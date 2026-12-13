@@ -1,0 +1,359 @@
+addToLibrary({
+  $SFNET: {
+    kinds: {
+      wsOpen: 1,
+      wsMessage: 2,
+      wsClose: 3,
+      wsError: 4,
+      pcDescription: 5,
+      pcState: 6,
+      pcError: 7,
+      dcIncoming: 8,
+      dcOpen: 9,
+      dcMessage: 10,
+      dcClose: 11,
+      dcError: 12,
+    },
+    descriptionFlags: {
+      offer: 1,
+      answer: 2,
+      gatheringTimedOut: 4,
+    },
+    connectionStates: ['new', 'connecting', 'connected', 'disconnected', 'failed', 'closed'],
+    headerSize: 16,
+    entries: new Map(),
+    events: [],
+    head: 0,
+    nextHandle: 1,
+    register(entry) {
+      const handle = SFNET.nextHandle++;
+      SFNET.entries.set(handle, entry);
+      return handle;
+    },
+    push(kind, handle, value, payload) {
+      SFNET.events.push({ kind, handle, value, payload });
+    },
+    shift() {
+      const event = SFNET.events[SFNET.head++];
+      if (SFNET.head >= 256 && SFNET.head * 2 >= SFNET.events.length) {
+        SFNET.events = SFNET.events.slice(SFNET.head);
+        SFNET.head = 0;
+      }
+      return event;
+    },
+    release(handle, kind, value, payload) {
+      const entry = SFNET.entries.get(handle);
+      if (!entry) {
+        return;
+      }
+      SFNET.entries.delete(handle);
+      const owner = entry.owner ? SFNET.entries.get(entry.owner) : null;
+      if (owner) {
+        owner.channels.delete(handle);
+      }
+      SFNET.push(kind, handle, value, payload);
+    },
+    describe(error) {
+      return String((error && (error.message || error.name)) || error);
+    },
+    socket(handle) {
+      const entry = SFNET.entries.get(handle);
+      return entry ? entry.socket : null;
+    },
+    connection(handle) {
+      const entry = SFNET.entries.get(handle);
+      return entry ? entry.connection : null;
+    },
+    channel(handle) {
+      const entry = SFNET.entries.get(handle);
+      return entry ? entry.channel : null;
+    },
+    attachChannel(owner, channel) {
+      channel.binaryType = 'arraybuffer';
+      const entry = { channel, owner, opened: false };
+      const handle = SFNET.register(entry);
+      SFNET.entries.get(owner).channels.add(handle);
+      channel.onopen = () => {
+        if (!entry.opened) {
+          entry.opened = true;
+          SFNET.push(SFNET.kinds.dcOpen, handle, owner, null);
+        }
+      };
+      channel.onmessage = (event) =>
+        SFNET.push(SFNET.kinds.dcMessage, handle, typeof event.data === 'string' ? 0 : 1, event.data);
+      channel.onerror = (event) =>
+        SFNET.push(SFNET.kinds.dcError, handle, owner, SFNET.describe(event.error || event));
+      channel.onclose = () => SFNET.release(handle, SFNET.kinds.dcClose, owner, null);
+      return handle;
+    },
+    waitForGathering(connection, timeoutMs) {
+      return new Promise((resolve) => {
+        if (connection.iceGatheringState === 'complete') {
+          resolve(false);
+          return;
+        }
+        let timer = 0;
+        const finish = (timedOut) => {
+          clearTimeout(timer);
+          connection.removeEventListener('icegatheringstatechange', onStateChange);
+          connection.removeEventListener('icecandidate', onCandidate);
+          resolve(timedOut);
+        };
+        const onStateChange = () => {
+          if (connection.iceGatheringState === 'complete') {
+            finish(false);
+          }
+        };
+        const onCandidate = (event) => {
+          if (!event.candidate) {
+            finish(false);
+          }
+        };
+        connection.addEventListener('icegatheringstatechange', onStateChange);
+        connection.addEventListener('icecandidate', onCandidate);
+        timer = setTimeout(() => finish(true), Math.max(0, timeoutMs));
+      });
+    },
+    publishDescription(handle, connection, timedOut) {
+      if (!SFNET.entries.has(handle)) {
+        return;
+      }
+      const description = connection.localDescription;
+      const typeFlag = description.type === 'offer' ? SFNET.descriptionFlags.offer : SFNET.descriptionFlags.answer;
+      const timeoutFlag = timedOut ? SFNET.descriptionFlags.gatheringTimedOut : 0;
+      const json = JSON.stringify({ type: description.type, sdp: description.sdp });
+      SFNET.push(SFNET.kinds.pcDescription, handle, typeFlag | timeoutFlag, json);
+    },
+    fail(handle, error) {
+      if (SFNET.entries.has(handle)) {
+        SFNET.push(SFNET.kinds.pcError, handle, 0, SFNET.describe(error));
+      }
+    },
+  },
+
+  sf_ws_open__deps: ['$SFNET', '$UTF8ToString'],
+  sf_ws_open__sig: 'ip',
+  sf_ws_open: (url) => {
+    let socket;
+    try {
+      socket = new WebSocket(UTF8ToString(url));
+    } catch (error) {
+      return -1;
+    }
+    socket.binaryType = 'arraybuffer';
+    const handle = SFNET.register({ socket });
+    socket.onopen = () => SFNET.push(SFNET.kinds.wsOpen, handle, 0, null);
+    socket.onmessage = (event) =>
+      SFNET.push(SFNET.kinds.wsMessage, handle, typeof event.data === 'string' ? 0 : 1, event.data);
+    socket.onerror = () => SFNET.push(SFNET.kinds.wsError, handle, 0, null);
+    socket.onclose = (event) => SFNET.release(handle, SFNET.kinds.wsClose, event.code, event.reason);
+    return handle;
+  },
+
+  sf_ws_send_text__deps: ['$SFNET', '$UTF8ToString'],
+  sf_ws_send_text__sig: 'iip',
+  sf_ws_send_text: (handle, text) => {
+    const socket = SFNET.socket(handle);
+    if (!socket || socket.readyState !== WebSocket.OPEN) {
+      return -1;
+    }
+    try {
+      socket.send(UTF8ToString(text));
+      return 0;
+    } catch (error) {
+      return -2;
+    }
+  },
+
+  sf_ws_close__deps: ['$SFNET'],
+  sf_ws_close__sig: 'ii',
+  sf_ws_close: (handle) => {
+    const socket = SFNET.socket(handle);
+    if (!socket) {
+      return -1;
+    }
+    socket.close(1000);
+    return 0;
+  },
+
+  sf_pc_create__deps: ['$SFNET', '$UTF8ToString'],
+  sf_pc_create__sig: 'ip',
+  sf_pc_create: (config) => {
+    let connection;
+    try {
+      const parsed = JSON.parse(UTF8ToString(config));
+      connection = new RTCPeerConnection(Array.isArray(parsed) ? { iceServers: parsed } : parsed);
+    } catch (error) {
+      return -1;
+    }
+    const handle = SFNET.register({ connection, channels: new Set() });
+    connection.onconnectionstatechange = () => {
+      const state = connection.connectionState;
+      SFNET.push(SFNET.kinds.pcState, handle, SFNET.connectionStates.indexOf(state), state);
+    };
+    connection.ondatachannel = (event) => {
+      const channelHandle = SFNET.attachChannel(handle, event.channel);
+      SFNET.push(SFNET.kinds.dcIncoming, channelHandle, handle, event.channel.label);
+    };
+    return handle;
+  },
+
+  sf_pc_create_channel__deps: ['$SFNET', '$UTF8ToString'],
+  sf_pc_create_channel__sig: 'iipiii',
+  sf_pc_create_channel: (handle, label, ordered, maxRetransmits, negotiatedId) => {
+    const connection = SFNET.connection(handle);
+    if (!connection) {
+      return -1;
+    }
+    const options = { ordered: ordered !== 0 };
+    if (maxRetransmits >= 0) {
+      options.maxRetransmits = maxRetransmits;
+    }
+    if (negotiatedId >= 0) {
+      options.negotiated = true;
+      options.id = negotiatedId;
+    }
+    try {
+      return SFNET.attachChannel(handle, connection.createDataChannel(UTF8ToString(label), options));
+    } catch (error) {
+      return -2;
+    }
+  },
+
+  sf_pc_create_offer__deps: ['$SFNET'],
+  sf_pc_create_offer__sig: 'iii',
+  sf_pc_create_offer: (handle, gatherTimeoutMs) => {
+    const connection = SFNET.connection(handle);
+    if (!connection) {
+      return -1;
+    }
+    connection
+      .createOffer()
+      .then((offer) => connection.setLocalDescription(offer))
+      .then(() => SFNET.waitForGathering(connection, gatherTimeoutMs))
+      .then((timedOut) => SFNET.publishDescription(handle, connection, timedOut))
+      .catch((error) => SFNET.fail(handle, error));
+    return 0;
+  },
+
+  sf_pc_accept_offer__deps: ['$SFNET', '$UTF8ToString'],
+  sf_pc_accept_offer__sig: 'iipi',
+  sf_pc_accept_offer: (handle, description, gatherTimeoutMs) => {
+    const connection = SFNET.connection(handle);
+    if (!connection) {
+      return -1;
+    }
+    let offer;
+    try {
+      offer = JSON.parse(UTF8ToString(description));
+    } catch (error) {
+      return -2;
+    }
+    connection
+      .setRemoteDescription(offer)
+      .then(() => connection.createAnswer())
+      .then((answer) => connection.setLocalDescription(answer))
+      .then(() => SFNET.waitForGathering(connection, gatherTimeoutMs))
+      .then((timedOut) => SFNET.publishDescription(handle, connection, timedOut))
+      .catch((error) => SFNET.fail(handle, error));
+    return 0;
+  },
+
+  sf_pc_accept_answer__deps: ['$SFNET', '$UTF8ToString'],
+  sf_pc_accept_answer__sig: 'iip',
+  sf_pc_accept_answer: (handle, description) => {
+    const connection = SFNET.connection(handle);
+    if (!connection) {
+      return -1;
+    }
+    let answer;
+    try {
+      answer = JSON.parse(UTF8ToString(description));
+    } catch (error) {
+      return -2;
+    }
+    connection.setRemoteDescription(answer).catch((error) => SFNET.fail(handle, error));
+    return 0;
+  },
+
+  sf_dc_send__deps: ['$SFNET'],
+  sf_dc_send__sig: 'iipi',
+  sf_dc_send: (handle, data, length) => {
+    const channel = SFNET.channel(handle);
+    if (!channel || channel.readyState !== 'open') {
+      return -1;
+    }
+    try {
+      channel.send(HEAPU8.slice(data, data + length));
+      return 0;
+    } catch (error) {
+      return -2;
+    }
+  },
+
+  sf_dc_buffered_amount__deps: ['$SFNET'],
+  sf_dc_buffered_amount__sig: 'ii',
+  sf_dc_buffered_amount: (handle) => {
+    const channel = SFNET.channel(handle);
+    return channel ? channel.bufferedAmount : -1;
+  },
+
+  sf_dc_close__deps: ['$SFNET'],
+  sf_dc_close__sig: 'ii',
+  sf_dc_close: (handle) => {
+    const channel = SFNET.channel(handle);
+    if (!channel) {
+      return -1;
+    }
+    channel.close();
+    return 0;
+  },
+
+  sf_pc_close__deps: ['$SFNET'],
+  sf_pc_close__sig: 'ii',
+  sf_pc_close: (handle) => {
+    const entry = SFNET.entries.get(handle);
+    if (!entry || !entry.connection) {
+      return -1;
+    }
+    for (const channelHandle of entry.channels) {
+      SFNET.entries.delete(channelHandle);
+    }
+    SFNET.entries.delete(handle);
+    entry.connection.close();
+    return 0;
+  },
+
+  sf_net_poll__deps: ['$SFNET', '$lengthBytesUTF8', '$stringToUTF8'],
+  sf_net_poll__sig: 'ipi',
+  sf_net_poll: (buffer, capacity) => {
+    const event = SFNET.events[SFNET.head];
+    if (!event) {
+      return 0;
+    }
+    const payload = event.payload;
+    const text = typeof payload === 'string';
+    const bytes = payload === null || text ? null : new Uint8Array(payload);
+    const length = text ? lengthBytesUTF8(payload) : bytes ? bytes.length : 0;
+    const required = SFNET.headerSize + length + 1;
+    if (required > capacity) {
+      return required;
+    }
+    SFNET.shift();
+    const header = new DataView(HEAPU8.buffer, buffer, SFNET.headerSize);
+    header.setUint32(0, event.kind, true);
+    header.setUint32(4, event.handle, true);
+    header.setInt32(8, event.value, true);
+    header.setUint32(12, length, true);
+    const body = buffer + SFNET.headerSize;
+    if (text) {
+      stringToUTF8(payload, body, length + 1);
+    } else {
+      if (bytes) {
+        HEAPU8.set(bytes, body);
+      }
+      HEAPU8[body + length] = 0;
+    }
+    return required;
+  },
+});
