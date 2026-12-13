@@ -1,7 +1,9 @@
+mod audio;
 mod image;
 mod palette;
 mod sheet;
 
+pub use audio::{SAMPLE_RATE, Sfx, SynthParams, Wave, encode_wav, render};
 pub use image::{Mask, Rgba, RgbaImage};
 pub use palette::{PALETTE, Team, TeamColors, palette_color};
 pub use sheet::{

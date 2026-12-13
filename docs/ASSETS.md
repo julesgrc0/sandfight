@@ -87,3 +87,11 @@ Les chiffres `1`, `2` et `3` d'un sprite sont remplacés par la couleur claire, 
 | Cyan | #7af0f0 | #20b8c8 | #107a8a |
 | Orange | #ffb060 | #f07820 | #a04210 |
 | Rose | #ffa0d0 | #e85aa8 | #9a2a6a |
+## Sons
+
+Les effets sonores sont synthétisés sans aucune lecture de fichier : chaque préréglage de `Sfx` décrit un `SynthParams` et `Sfx::wav()` renvoie les octets d'un WAV mono, 44 100 Hz, PCM 16 bits.
+
+- Le rendu est déterministe : le bruit vient d'un xorshift local initialisé par `seed`, jamais du système.
+- Chaque préréglage dure au plus 2,5 s.
+- Les paramètres hors limites sont ramenés dans leur intervalle ; une valeur non finie prend la valeur de `SynthParams::default()`.
+- Les 28 préréglages : `ui_click`, `ui_hover`, `ui_confirm`, `ui_back`, `paint`, `jump`, `land`, `step`, `hurt`, `death`, `shoot`, `rocket_launch`, `grenade_bounce`, `explosion_small`, `explosion_large`, `dig`, `splash`, `sizzle`, `teleport`, `mine_place`, `mine_beep`, `airstrike`, `crate_drop`, `pickup`, `turn_start`, `timer_tick`, `victory`, `defeat`.
