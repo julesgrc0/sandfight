@@ -38,6 +38,8 @@ objc2 = "0.6"
 objc2-foundation = "0.3"
 proptest = "1"
 criterion = "0.8"
+png = "0.18"
+resvg = { version = "0.51", default-features = false }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

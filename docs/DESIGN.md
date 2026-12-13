@@ -210,10 +210,11 @@ Plateforme : lien sf:// enregistré par l'application (registre Windows HKCU, fi
 
 ## 10. Assets
 
-- Sprites : format texte maison `.sfs` (palette de caractères et grilles de pixels), versionné et lisible, converti en textures au démarrage ; couleurs d'équipe par substitution de palette.
-- Polices : police pixel sous licence OFL ou CC0 couvrant les accents français.
-- Sons : synthèse de type sfxr en Rust (explosions, tirs, sauts, éclaboussures, interface).
-- Tous les assets sont embarqués dans le binaire : aucun système de fichiers à gérer, idéal pour le web et le mobile.
+- Sprites : format texte maison `.sfs` (grilles de caractères sur une palette partagée de 32 couleurs), versionné et lisible, converti en textures au démarrage ; couleurs d'équipe par substitution des clés `1`, `2`, `3`.
+- Police : police bitmap originale dessinée pour le jeu dans le même format texte, couvrant l'ASCII et les accents français.
+- Icônes d'interface : uniquement des icônes Lucide (licence ISC), SVG vendorisés puis convertis en masques pixel 16x16 par un outil de développement. Le contenu du jeu (personnages, armes, projectiles, caisses, effets, cadres d'interface) reste en pixel art original.
+- Sons : synthèse procédurale de type sfxr écrite en Rust (explosions, tirs, sauts, éclaboussures, interface), rendue en WAV au démarrage.
+- Tous les assets sont embarqués dans le binaire : aucun système de fichiers à gérer, idéal pour le web et le mobile. Des planches PNG de contrôle sont produites par `cargo run -p sf-assets --example contact_sheet -- target/sheets`.
 
 ## 11. Performance
 
