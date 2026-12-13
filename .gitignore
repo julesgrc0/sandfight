@@ -1,0 +1,5 @@
+/target
+/dist
+.DS_Store
+*.profraw
+/.claude/settings.local.json

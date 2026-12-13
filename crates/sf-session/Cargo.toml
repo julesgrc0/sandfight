@@ -1,0 +1,19 @@
+[package]
+name = "sf-session"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+sf-core.workspace = true
+sf-sim.workspace = true
+sf-game.workspace = true
+sf-net.workspace = true
+serde.workspace = true
+postcard.workspace = true
+thiserror.workspace = true
+log.workspace = true
+
+[lints]
+workspace = true

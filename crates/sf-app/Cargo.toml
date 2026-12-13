@@ -1,0 +1,33 @@
+[package]
+name = "sf-app"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "sandfight"
+path = "src/main.rs"
+
+[dependencies]
+sf-core.workspace = true
+sf-sim.workspace = true
+sf-game.workspace = true
+sf-net.workspace = true
+sf-session.workspace = true
+sf-assets.workspace = true
+raylib.workspace = true
+log.workspace = true
+
+[target.'cfg(not(target_os = "emscripten"))'.dependencies]
+env_logger.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2.workspace = true
+objc2-foundation.workspace = true
+
+[lints]
+workspace = true

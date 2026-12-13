@@ -1,0 +1,247 @@
+# Sand Fight - Conception
+
+Version 1 du 2026-12-13. Ce document fixe le quoi et le pourquoi. Le comment, tâche par tâche, est dans `docs/PLAN.md` et `docs/superpowers/plans/`.
+
+## 1. Intention
+
+Sand Fight est un jeu d'artillerie 2D au tour par tour, en pixel art, joué en pair-à-pair. Tout le terrain est une simulation de matériaux en temps réel (sable, roche, eau, lave, acide, feu...) et ce sont les joueurs qui fabriquent la carte.
+
+Déroulement d'une manche :
+
+1. L'hôte crée la partie et choisit les réglages ; les autres rejoignent avec un code ou un lien.
+2. Construction : chaque joueur reçoit une bande verticale de la grille et y dessine son terrain à la souris avec les matériaux autorisés, sans voir les zones des autres.
+3. Révélation : la carte complète est assemblée, la simulation démarre et les matériaux se mettent en place (sable qui tombe, eau qui coule, lave qui brûle le bois...).
+4. Largage : un avion traverse la carte et largue les unités de tous les joueurs à des positions aléatoires.
+5. Combat au tour par tour : l'unité active se déplace, vise et tire ; le terrain se détruit et continue de vivre (éboulements, coulées, incendies).
+6. La manche se termine quand un seul joueur a encore des unités vivantes. Le match se joue en N manches gagnantes.
+
+Inspiration : le genre de Worms (unités qui détruisent le décor, vent, caisses, tour par tour). Sand Fight ne reprend ni ses personnages, ni son art, ni ses noms, ni ses armes emblématiques : unités, armes et visuels sont originaux.
+
+Ce qui rend le jeu unique :
+
+- la carte est co-construite à l'aveugle et découverte au lancement ;
+- des armes injectent des matériaux dans la simulation (bombe de sable pour ensevelir, bombe d'eau, cocktail de lave, fiole d'acide) ;
+- le terrain vit pendant tout le combat.
+
+## 2. Objectifs, non-objectifs, anti-objectifs
+
+Objectifs v1 :
+
+- Plateformes : Web (wasm), macOS, Windows, Linux. iOS et Android plus tard : aucune hypothèse desktop dans les crates de logique, entrées abstraites en actions, UI utilisable au tactile.
+- 2 à 8 joueurs en ligne, 1 à 4 unités par joueur, plus un mode local (hot-seat) et un bac à sable hors ligne.
+- Rejoindre avec un code de 6 caractères, un lien `sf://join/CODE` ou un lien web `https://<site>/#join=CODE`.
+- Le serveur gratuit ne sert qu'à la mise en relation ; ensuite tout passe en direct entre pairs.
+- Réglages de l'hôte : taille de grille, matériaux disponibles, joueurs max, unités par joueur, points de vie, armes, caisses, durée de construction, durée de tour, vent, dégâts de chute, budget de construction, nombre de manches, mort subite.
+- Simulation à 60 ticks/s fluide jusqu'à 960x540 cellules.
+- Tout le code de logique est testé (unitaires, propriétés, intégration réseau simulée, déterminisme natif contre wasm) et mesuré (benchmarks).
+
+Non-objectifs v1 : matchmaking public, comptes, classements, anti-triche, serveur TURN payant, rollback netcode, migration d'hôte, spectateurs.
+
+Anti-objectifs (échec même si le reste fonctionne) :
+
+- une désynchronisation silencieuse entre joueurs : toute divergence est détectée et corrigée ;
+- dépendre d'un serveur pendant la partie ;
+- une ressemblance directe avec Worms ;
+- un asset dont la licence n'est pas claire ;
+- un terrain qui gèle le jeu (simulation qui dépasse son budget de temps).
+
+## 3. Contraintes
+
+- Rust uniquement : toolchain 1.100.1, édition 2024. Exception unique et minimale : `web/sf_net.js`, bibliothèque JS emscripten qui expose WebSocket et RTCPeerConnection au wasm. Ces API n'existent qu'en JS dans le navigateur et raylib impose la cible `wasm32-unknown-emscripten` (donc pas de wasm-bindgen).
+- Rendu, fenêtre, entrées, audio : raylib via la crate `raylib` 6.0.0.
+- UI : raygui (fourni par raylib-rs) avec un style et une police pixel, plus une couche maison pour le HUD.
+- Règles du dépôt (CLAUDE.md) : aucun commentaire dans le code, les tests, les scripts et la configuration ; ASCII plus accents français uniquement ; aucune icône en caractère Unicode.
+- Assets : CC0, OFL ou créés pour le projet ; chaque source est tracée dans `assets/CREDITS.md`.
+
+## 4. Approches envisagées et choix
+
+### 4.1 Modèle réseau
+
+- **A. Lockstep déterministe, hôte autoritaire (retenu).** Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Exige un déterminisme strict : virgule fixe pour la physique, aléatoire par hash, ordre de mise à jour fixe.
+- B. L'hôte diffuse l'état. Simple, mais la grille (jusqu'à 500 000 cellules en mouvement) coûte trop de bande passante.
+- C. Rollback (GGRS). Masque la latence mais impose de sauvegarder la grille à chaque tick ; inutile en tour par tour.
+
+Filet de sécurité : checksum de l'état toutes les 60 ticks ; en cas d'écart, l'hôte envoie un snapshot compressé (le principe de B, rarement).
+
+### 4.2 Topologie et mise en relation
+
+- **Etoile autour de l'hôte et serveur PeerJS public (retenu).** 0.peerjs.com est gratuit, sans compte ni déploiement, et sert de simple relais de messages de signalisation. L'hôte s'enregistre sous l'identifiant `sandfight-v1-<CODE>` : le code court suffit pour le trouver. Les messages de jeu passent ensuite par les DataChannels et l'hôte relaie entre clients.
+- Maillage complet : N(N-1)/2 connexions, plus de risques NAT, ordre global plus difficile.
+- Serveur maison uniquement : il faut l'héberger.
+- Echange manuel de SDP par lien : deux copier-coller aller-retour, mauvaise expérience.
+
+On écrit aussi `sf-signal`, un serveur Rust compatible avec le sous-ensemble PeerJS utilisé : tests d'intégration, dev hors ligne et auto-hébergement gratuit (Fly.io, Render) si le service public disparaît. Le lien `sf://join/CODE?s=hote:port` permet de choisir le serveur.
+
+### 4.3 WebRTC natif
+
+webrtc-rs (crate `webrtc`) : pur Rust, complet (ICE, STUN, TURN, SCTP), asynchrone sous tokio dans un thread dédié relié à la boucle de jeu par des canaux. Alternatives étudiées dans `docs/research/webrtc.md` : str0m (sans-IO, collecte STUN à écrire soi-même) et datachannel (bindings de libdatachannel, build C++ plus lourd sur Windows et mobile).
+
+### 4.4 Simulation
+
+- **Grille découpée en chunks 64x64 avec rectangles sales (retenu).** Seules les zones qui bougent sont mises à jour ; un chunk au repos ne coûte rien ; le découpage permet ensuite un parallélisme en damier (4 passes) sans perdre le déterminisme.
+- Quadtree : utile pour d'immenses zones vides, mais accès cellule plus lent et mal adapté à une grille dense. Non retenu pour la grille. Les entités (moins de 100) n'ont pas besoin de structure spatiale.
+- Mise à jour complète : triviale mais 500 000 cellules par tick.
+
+### 4.5 Interface
+
+- **raygui (retenu)** : fourni avec raylib, marche partout où raylib marche (web compris), styles chargeables.
+- egui : très propre mais exige d'écrire un backend de rendu raylib.
+- UI entièrement maison : trop coûteuse au départ ; on garde une couche maison pour le HUD de combat.
+
+## 5. Architecture
+
+Workspace Cargo, une responsabilité par crate :
+
+| Crate | Rôle | Dépendances internes |
+|---|---|---|
+| `sf-core` | virgule fixe `Fx`, vecteurs, angles binaires, RNG et hash déterministes, rectangles, hasher d'état | aucune |
+| `sf-sim` | grille, matériaux, règles de mise à jour, chunks et rectangles sales, peinture, explosions, particules, encodage, snapshots, couleurs | sf-core |
+| `sf-game` | réglages, joueurs, unités, physique, armes, projectiles, tours, vent, caisses, dégâts, manches, bots | sf-core, sf-sim |
+| `sf-net` | transport abstrait (mémoire, WebRTC natif, WebRTC navigateur), fragmentation, compression, signalisation PeerJS, codes et liens | aucune |
+| `sf-session` | lobby, phase de construction, lockstep, checksums, resynchronisation, départs de joueurs | sf-game, sf-net |
+| `sf-assets` | sprites au format texte, synthèse des sons, polices embarquées | sf-core |
+| `sf-app` | binaire `sandfight` : écrans, rendu raylib, UI, entrées, audio, plateforme (liens sf://, presse-papiers), boucle web | toutes |
+| `sf-signal` | serveur de signalisation compatible PeerJS | aucune |
+| `xtask` | build web, serveur local, bundle macOS, vérifications CI, déterminisme natif contre wasm | aucune |
+
+Règle d'or : seuls `sf-app` et les backends de `sf-net` touchent à la plateforme. Simulation, jeu et session tournent sans fenêtre ni réseau, donc se testent en CI.
+
+## 6. Simulation (sf-sim)
+
+Cellule : 4 octets `{ mat, shade, life, flags }`. `shade` (0 à 3) est la variation de couleur tirée d'un hash à la création ; `life` sert aux matériaux éphémères (feu, fumée, vapeur) ; `flags` porte le bit d'horloge qui empêche une cellule de bouger deux fois dans le même tick.
+
+| Matériau | Type | Comportement |
+|---|---|---|
+| Vide | - | - |
+| Socle | statique | indestructible (bords, option de sol) |
+| Roche | statique | dure |
+| Terre | statique | tendre, se creuse facilement |
+| Sable | poudre | tombe, forme des pentes, coule dans l'eau |
+| Poudre noire | poudre | explose au contact du feu ou de la lave |
+| Bois | statique | brûle |
+| Glace | statique | fond en eau près du feu ou de la lave |
+| Eau | liquide | s'étale, éteint le feu, se change en vapeur sur la lave |
+| Huile | liquide | flotte sur l'eau, très inflammable |
+| Lave | liquide lent | enflamme, fait fondre la glace, devient obsidienne au contact de l'eau |
+| Acide | liquide | ronge les solides et se consume |
+| Feu | éphémère | monte, se propage, devient fumée |
+| Fumée | gaz | monte et disparaît |
+| Vapeur | gaz | monte puis se condense en eau |
+| Obsidienne | statique | produite par lave et eau, très dure |
+| Corps | statique interne | silhouette des unités, invisible |
+
+Mise à jour d'un tick :
+
+- lignes du bas vers le haut, sens gauche-droite alterné à chaque tick ;
+- poudres : bas, puis diagonales dans un ordre tiré au hash ; échange avec un liquide ou un gaz moins dense ;
+- liquides : bas, diagonales, puis écoulement horizontal jusqu'à `dispersion` cellules ;
+- gaz : haut, diagonales hautes, horizontal ; durée de vie ;
+- réactions avec les voisins (feu, lave, acide, glace, poudre noire) ; une cellule qui peut encore réagir garde son chunk éveillé ;
+- aléatoire uniquement par `hash32(x, y, tick ^ seed)` : aucun état de RNG partagé.
+
+Chunks : 64x64, chacun avec un rectangle sale courant et un rectangle sale pour le tick suivant. Toute modification élargit le rectangle suivant du chunk, et des voisins quand elle touche un bord. Un chunk dont le rectangle est vide dort. Invariant testé : forcer le réveil de tous les chunks à chaque tick donne exactement le même état (le sommeil ne change jamais le résultat).
+
+Explosions : retirent les cellules d'un disque selon leur dureté (bord irrégulier par hash), projettent une partie des débris en particules balistiques qui se redéposent, enflamment le bord et font détonner la poudre noire (événements `SimEvent::Explosion` remontés au jeu pour les dégâts).
+
+Corps : avant chaque tick, la silhouette des unités est tamponnée en cellules Corps pour que le sable s'empile sur leurs têtes et que les liquides les contournent ; elles sont retirées après le tick.
+
+Encodages : RLE des matériaux seuls pour les zones de construction et la carte initiale (les teintes se recalculent par hash) ; snapshot complet pour la resynchronisation, compressé en LZ4 par la couche réseau.
+
+Rendu : la grille expose les rectangles modifiés depuis la dernière image et sait écrire les pixels RGBA d'un rectangle ; l'app ne téléverse que ces zones vers la texture.
+
+## 7. Jeu (sf-game)
+
+Réglages par défaut : grille moyenne 480x270 (petite 320x180, grande 640x360, immense 960x540), 4 joueurs max (2 à 8), 2 unités par joueur (1 à 4), 100 PV, construction 90 s, tour 45 s, retraite 3 s après un tir, vent activé, dégâts de chute activés, 2 manches gagnantes, caisses normales, budget de construction illimité, mort subite après 20 tours (la lave monte du fond).
+
+Zones de construction : la largeur de la grille est découpée en autant de bandes verticales que de joueurs. Chacun ne voit que sa bande ; les autres sont masquées par un brouillard animé. Pinceau rond de rayon 1 à 12, ligne continue entre deux positions de souris, gomme, compteur de budget.
+
+Unités : boîte de collision 5x9, sprite 8x10. Marche (marches jusqu'à 3 cellules), saut avant, saut arrière, chute avec dégâts au-delà d'une vitesse seuil, ralenties dans les liquides, dégâts continus dans la lave, l'acide et le feu. Physique en virgule fixe 16.16, gravité 0.15 cellule par tick au carré, 60 ticks/s.
+
+Armes de départ (noms originaux) :
+
+| Arme | Effet |
+|---|---|
+| Roquette | projectile sensible au vent, explose au contact |
+| Grenade | rebondit, mèche réglable de 1 à 5 s |
+| Fusil | deux tirs instantanés, petits cratères |
+| Dynamite | posée au sol, mèche 5 s, grosse explosion |
+| Foreuse | creuse un tunnel vers le bas pendant 3 s |
+| Frappe aérienne | 5 missiles sur la colonne visée |
+| Bombe de sable | libère une masse de sable (ensevelir) |
+| Bombe d'eau | libère de l'eau |
+| Cocktail de lave | libère de la lave |
+| Fiole d'acide | libère de l'acide |
+| Téléporteur | déplace l'unité vers un point libre |
+| Mine | se pose, s'arme en 2 s, explose à proximité |
+| Mur de roche | trace un segment de roche (pont, abri) |
+| Coup de poing | corps à corps, projette l'adversaire |
+
+Tour : début (caméra sur l'unité, vent tiré), action en temps limité, un tir par tour, retraite, attente que projectiles et unités se stabilisent (6 s au plus), puis joueur suivant (rotation des joueurs vivants et de leurs unités). Caisses : chance à chaque début de tour, parachutées, elles donnent des munitions ou des soins.
+
+Déroulé déterministe : `Game::step(&TickInput)` à 60 Hz ; l'entrée ne contient que l'intention du joueur actif (boutons maintenus, angle de visée, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable pour les snapshots.
+
+Bots : IA simple (choix de cible, recherche d'angle et de puissance par simulation de trajectoire) pour le mode local et les tests d'endurance.
+
+## 8. Réseau et session
+
+Code de salon : 6 caractères parmi `ABCDEFGHJKLMNPQRSTUVWXYZ23456789` (sans 0, O, 1, I). Identifiant PeerJS de l'hôte : `sandfight-v1-<CODE>` ; d'un joueur : `sandfight-v1-<CODE>-<8 hex>`. Liens acceptés : `sf://join/CODE`, `sf://join/CODE?s=hote:port`, `https://<site>/#join=CODE`, ou le code seul.
+
+Connexion : le joueur ouvre la signalisation et envoie une offre SDP complète (ICE non-trickle, attente de fin de collecte avec délai maximal) à l'hôte, qui répond. Un DataChannel fiable et ordonné par client. STUN publics par défaut, TURN configurable.
+
+Messages (postcard, version de protocole dans `Hello`) : `Hello`, `Welcome`, `Reject`, `LobbyState`, `StartBuild`, `ZoneSubmit`, `MatchStart`, `Input`, `Frame`, `Checksum`, `Resync`, `RoundEnd`, `Ping`, `Pong`, `Chat`, `Leave`. Au-delà de 16 Ko un message est fragmenté ; les gros contenus (zones, carte, snapshot) sont compressés en LZ4.
+
+Lockstep : l'hôte est l'horloge. A chaque tick il émet `Frame { tick, input }` avec la dernière entrée reçue du joueur actif (boutons maintenus) et les actions ponctuelles en file (tir, changement d'arme...) appliquées une seule fois. Chaque pair applique les frames dans l'ordre ; un client en retard rattrape en enchaînant plusieurs ticks par image. Toutes les 60 ticks, chaque client envoie son checksum ; en cas d'écart l'hôte envoie `Resync` (snapshot compressé).
+
+Construction en ligne : chaque client peint localement dans sa bande ; à la fin du temps (horloge de l'hôte) il envoie `ZoneSubmit` (RLE). L'hôte assemble et diffuse `MatchStart { carte, seed }`. Personne ne reçoit les zones des autres avant le lancement.
+
+Départ d'un joueur : ses unités sont retirées (ou confiées à un bot si l'hôte le choisit). Départ de l'hôte : la partie se termine (v1).
+
+## 9. Application (sf-app)
+
+Ecrans : démarrage, menu principal (Héberger, Rejoindre, Local, Bac à sable, Options, Crédits, Quitter), réglages de l'hôte, salon (code, lien copiable, joueurs), construction, combat, fin de manche, fin de match.
+
+Rendu : la grille vit dans une texture de sa taille (filtre point) mise à jour par rectangles sales et affichée par une caméra 2D (zoom entier de 1x à 6x, déplacement, suivi de l'unité active et des projectiles). Sprites et particules à l'échelle de la grille ; UI à la résolution de l'écran avec une police pixel en facteur entier.
+
+Entrées : une couche d'actions (gauche, droite, saut, viser, tirer, choisir une arme, cible, caméra) alimentée par le clavier, la souris et plus tard le tactile.
+
+Audio : sons synthétisés au démarrage (aucun fichier), volume réglable ; sur le web, l'audio démarre au premier clic.
+
+Plateforme : lien sf:// enregistré par l'application (registre Windows HKCU, fichier .desktop sous Linux, Info.plist du bundle macOS avec gestion de l'Apple Event d'URL) ; sur le web le code arrive par `#join=CODE`.
+
+## 10. Assets
+
+- Sprites : format texte maison `.sfs` (palette de caractères et grilles de pixels), versionné et lisible, converti en textures au démarrage ; couleurs d'équipe par substitution de palette.
+- Polices : police pixel sous licence OFL ou CC0 couvrant les accents français.
+- Sons : synthèse de type sfxr en Rust (explosions, tirs, sauts, éclaboussures, interface).
+- Tous les assets sont embarqués dans le binaire : aucun système de fichiers à gérer, idéal pour le web et le mobile.
+
+## 11. Performance
+
+Budgets (machine de référence : Apple M4) :
+
+| Mesure | Natif | Web |
+|---|---|---|
+| tick de simulation 640x360, pire cas (tout en mouvement) | < 4 ms | < 8 ms |
+| tick de simulation, monde au repos | < 0.2 ms | < 0.4 ms |
+| image complète (simulation et rendu) en combat | < 8 ms | < 16 ms |
+| mémoire | < 200 Mo | < 256 Mo |
+
+Mesures : benchmarks criterion (`cargo bench -p sf-sim`), profil `profiling` (release avec symboles) et samply, compteurs en jeu (F3 : temps de tick, chunks actifs, texels téléversés). Résultats consignés dans `docs/PERF.md` à chaque passe.
+
+## 12. Qualité
+
+- Tests unitaires et de propriétés (proptest) dans chaque crate de logique.
+- Tests de session complets en mémoire : hôte et clients avec latence et gigue simulées, comparaison des checksums.
+- Déterminisme multiplateforme : même scénario en natif et en wasm (node), checksums identiques.
+- Endurance : matchs entiers joués par des bots.
+- Fumée web avec Playwright : la page charge, le canvas s'affiche, aucune erreur console.
+- CI GitHub Actions : fmt, clippy en erreur, tests sur Linux, macOS et Windows, build web.
+
+## 13. Choix faits par l'agent (à corriger si besoin)
+
+- Zones de construction en bandes verticales égales, une par joueur.
+- "Largués aux quatre coins de la carte" compris comme : positions aléatoires sur toute la carte, au-dessus du terrain.
+- Une manche = construction puis combat ; nouvelle construction à chaque manche.
+- 2 unités par joueur par défaut, 8 joueurs maximum.
+- Le départ de l'hôte termine la partie en v1.
+- Textes de l'interface en français.
