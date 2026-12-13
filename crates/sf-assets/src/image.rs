@@ -110,6 +110,28 @@ impl RgbaImage {
     }
 }
 
+pub fn compose_grid(items: &[RgbaImage], columns: usize, gap: u32, background: Rgba) -> RgbaImage {
+    if items.is_empty() {
+        return RgbaImage::filled(1, 1, background);
+    }
+    let columns = columns.max(1);
+    let rows = items.len().div_ceil(columns);
+    let cell_width = items.iter().map(|item| item.width).max().unwrap_or(0);
+    let cell_height = items.iter().map(|item| item.height).max().unwrap_or(0);
+    let used_columns = columns.min(items.len()) as u32;
+    let width = gap + used_columns * (cell_width + gap);
+    let height = gap + rows as u32 * (cell_height + gap);
+    let mut grid = RgbaImage::filled(width, height, background);
+    for (index, item) in items.iter().enumerate() {
+        let column = (index % columns) as u32;
+        let row = (index / columns) as u32;
+        let x = gap + column * (cell_width + gap);
+        let y = gap + row * (cell_height + gap);
+        grid.blit(item, x as i32, y as i32);
+    }
+    grid
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Mask {
     pub width: u32,

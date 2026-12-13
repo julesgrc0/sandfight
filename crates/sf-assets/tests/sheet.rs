@@ -1,7 +1,7 @@
 use proptest::prelude::*;
 use sf_assets::{
-    Mask, PALETTE, Pixel, Rgba, RgbaImage, SheetError, SheetErrorKind, Team, palette_color,
-    parse_font, parse_icons, parse_sprites,
+    Mask, PALETTE, Pixel, Rgba, RgbaImage, SheetError, SheetErrorKind, Team, compose_grid,
+    palette_color, parse_font, parse_icons, parse_sprites,
 };
 
 #[test]
@@ -207,4 +207,31 @@ proptest! {
     ) {
         parse_everything(&format!("{header}\n{}", rows.join("\n")));
     }
+}
+
+#[test]
+fn grid_layout() {
+    let red = Rgba::opaque(255, 0, 0);
+    let green = Rgba::opaque(0, 255, 0);
+    let blue = Rgba::opaque(0, 0, 255);
+    let background = Rgba::opaque(10, 10, 10);
+    let items = [
+        RgbaImage::filled(2, 2, red),
+        RgbaImage::filled(2, 2, green),
+        RgbaImage::filled(3, 1, blue),
+    ];
+    let grid = compose_grid(&items, 2, 1, background);
+    assert_eq!((grid.width, grid.height), (9, 7));
+    assert_eq!(grid.get(1, 1), red);
+    assert_eq!(grid.get(5, 1), green);
+    assert_eq!(grid.get(1, 4), blue);
+    assert_eq!(grid.get(0, 0), background);
+    assert_eq!(grid.get(8, 6), background);
+
+    let empty = compose_grid(&[], 3, 4, background);
+    assert_eq!((empty.width, empty.height), (1, 1));
+    assert_eq!(empty.get(0, 0), background);
+
+    let single_column = compose_grid(&items[..2], 0, 1, background);
+    assert_eq!((single_column.width, single_column.height), (4, 7));
 }
