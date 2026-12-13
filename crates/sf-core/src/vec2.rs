@@ -28,7 +28,7 @@ impl FxVec2 {
     pub fn length(self) -> Fx {
         let x = self.x.raw() as i64;
         let y = self.y.raw() as i64;
-        let squared_length = (x * x + y * y) as u64;
+        let squared_length = (x * x) as u64 + (y * y) as u64;
         Fx::from_raw(squared_length.isqrt().min(i32::MAX as u64) as i32)
     }
 
@@ -93,6 +93,12 @@ impl SubAssign for FxVec2 {
 mod tests {
     use super::*;
     use crate::Fx;
+
+    #[test]
+    fn length_saturates_without_overflow() {
+        assert_eq!(FxVec2::new(Fx::MIN, Fx::MIN).length(), Fx::MAX);
+        assert_eq!(FxVec2::new(Fx::MAX, Fx::MAX).length(), Fx::MAX);
+    }
 
     #[test]
     fn vector_length() {
