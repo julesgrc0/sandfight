@@ -1,0 +1,369 @@
+use crate::path::line_walk;
+use crate::tuning::{
+    ACID_DAMAGE, DROWN_DAMAGE, FALL_DAMAGE_PER_SPEED, FIRE_DAMAGE, GRAVITY, HAZARD_INTERVAL_TICKS,
+    JUMP_BACK, JUMP_FORWARD, LAVA_DAMAGE, LIQUID_FALL_SPEED, LIQUID_WALK_TICKS_PER_CELL,
+    MAX_FALL_SPEED, MAX_STEP_UP, PARACHUTE_DRIFT_PER_WIND, PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED,
+    UNIT_HEIGHT, UNIT_WIDTH, WALK_TICKS_PER_CELL,
+};
+use serde::{Deserialize, Serialize};
+use sf_core::{Fx, FxVec2, IRect, IVec2};
+use sf_sim::{Material, MaterialKind, World};
+
+const LIQUID_CELLS_TO_SWIM: u32 = 23;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Facing {
+    Left,
+    Right,
+}
+
+impl Facing {
+    pub fn sign(self) -> i32 {
+        match self {
+            Facing::Left => -1,
+            Facing::Right => 1,
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Motion {
+    Grounded,
+    Airborne,
+    Parachute,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Unit {
+    pub id: u8,
+    pub player: u8,
+    pub pos: FxVec2,
+    pub vel: FxVec2,
+    pub hp: i32,
+    pub alive: bool,
+    pub facing: Facing,
+    pub motion: Motion,
+    pub aim_degrees: i32,
+    pub walk_clock: u32,
+    pub hazard_clock: u32,
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct UnitControl {
+    pub left: bool,
+    pub right: bool,
+    pub jump: bool,
+    pub backflip: bool,
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct UnitStep {
+    pub landed: bool,
+    pub jumped: bool,
+    pub damage: i32,
+    pub died: bool,
+}
+
+impl Unit {
+    pub fn new(id: u8, player: u8, top_left: IVec2, hp: i32) -> Unit {
+        Unit {
+            id,
+            player,
+            pos: FxVec2::from_ints(top_left.x, top_left.y),
+            vel: FxVec2::ZERO,
+            hp,
+            alive: true,
+            facing: Facing::Right,
+            motion: Motion::Parachute,
+            aim_degrees: 0,
+            walk_clock: 0,
+            hazard_clock: 0,
+        }
+    }
+
+    pub fn rect(&self) -> IRect {
+        let cell = self.pos.floor();
+        rect_at(cell)
+    }
+
+    pub fn center(&self) -> IVec2 {
+        let rect = self.rect();
+        IVec2 {
+            x: rect.min_x + UNIT_WIDTH / 2,
+            y: rect.min_y + UNIT_HEIGHT / 2,
+        }
+    }
+
+    pub fn is_grounded(&self, world: &World) -> bool {
+        is_grounded_at(world, self.pos.floor())
+    }
+
+    pub fn apply_damage(&mut self, amount: i32) -> bool {
+        if amount <= 0 || !self.alive {
+            return false;
+        }
+        self.hp = self.hp.saturating_sub(amount);
+        if self.hp <= 0 {
+            self.hp = 0;
+            self.alive = false;
+            return true;
+        }
+        false
+    }
+
+    pub fn knock(&mut self, vel: FxVec2) {
+        self.vel = vel;
+        self.motion = Motion::Airborne;
+    }
+}
+
+fn rect_at(cell: IVec2) -> IRect {
+    IRect::from_pos_size(cell.x, cell.y, UNIT_WIDTH, UNIT_HEIGHT)
+}
+
+fn is_free(world: &World, cell: IVec2) -> bool {
+    !world.rect_blocked(rect_at(cell))
+}
+
+fn is_grounded_at(world: &World, cell: IVec2) -> bool {
+    let rect = rect_at(cell);
+    let row = IRect::new(rect.min_x, rect.max_y + 1, rect.max_x, rect.max_y + 1);
+    world.rect_blocked(row)
+}
+
+fn is_liquid(material: Material) -> bool {
+    material.kind() == MaterialKind::Liquid
+}
+
+pub fn step_unit(
+    unit: &mut Unit,
+    world: &World,
+    control: UnitControl,
+    wind: i32,
+    fall_damage: bool,
+) -> UnitStep {
+    let mut step = UnitStep::default();
+    if !unit.alive {
+        return step;
+    }
+    if !world.rect_blocked(unit.rect()) {
+        let liquid = world.count_in_rect(unit.rect(), is_liquid) >= LIQUID_CELLS_TO_SWIM;
+        if unit.motion == Motion::Grounded {
+            step_grounded(unit, world, control, liquid, &mut step);
+        }
+        if unit.motion != Motion::Grounded {
+            step_flying(unit, world, wind, fall_damage, liquid, &mut step);
+        }
+    }
+    if unit.alive {
+        apply_hazards(unit, world, &mut step);
+    }
+    step
+}
+
+fn step_grounded(
+    unit: &mut Unit,
+    world: &World,
+    control: UnitControl,
+    liquid: bool,
+    step: &mut UnitStep,
+) {
+    if !unit.is_grounded(world) {
+        unit.motion = Motion::Airborne;
+        return;
+    }
+    if control.jump || control.backflip {
+        let launch = if control.jump {
+            JUMP_FORWARD
+        } else {
+            JUMP_BACK
+        };
+        unit.vel = FxVec2::new(launch.x * unit.facing.sign(), launch.y);
+        unit.motion = Motion::Airborne;
+        step.jumped = true;
+        return;
+    }
+    let direction = i32::from(control.right) - i32::from(control.left);
+    if direction == 0 {
+        unit.walk_clock = 0;
+        return;
+    }
+    unit.facing = if direction < 0 {
+        Facing::Left
+    } else {
+        Facing::Right
+    };
+    unit.walk_clock += 1;
+    let ticks_per_cell = if liquid {
+        LIQUID_WALK_TICKS_PER_CELL
+    } else {
+        WALK_TICKS_PER_CELL
+    };
+    if unit.walk_clock < ticks_per_cell {
+        return;
+    }
+    unit.walk_clock = 0;
+    walk_one_cell(unit, world, direction);
+}
+
+fn walk_one_cell(unit: &mut Unit, world: &World, direction: i32) {
+    let cell = unit.pos.floor();
+    let Some(target) = sideways_target(world, cell, direction) else {
+        return;
+    };
+    unit.pos = FxVec2::from_ints(target.x, target.y);
+    if is_grounded_at(world, target) {
+        return;
+    }
+    let snapped = (1..=MAX_STEP_UP)
+        .map(|k| IVec2 {
+            x: target.x,
+            y: target.y + k,
+        })
+        .find(|&below| is_free(world, below) && is_grounded_at(world, below));
+    match snapped {
+        Some(below) => unit.pos = FxVec2::from_ints(below.x, below.y),
+        None => {
+            unit.motion = Motion::Airborne;
+            unit.vel = FxVec2::ZERO;
+        }
+    }
+}
+
+fn sideways_target(world: &World, cell: IVec2, direction: i32) -> Option<IVec2> {
+    let flat = IVec2 {
+        x: cell.x + direction,
+        y: cell.y,
+    };
+    if is_free(world, flat) {
+        return Some(flat);
+    }
+    (1..=MAX_STEP_UP)
+        .map(|k| IVec2 {
+            x: cell.x + direction,
+            y: cell.y - k,
+        })
+        .find(|&raised| is_free(world, raised))
+}
+
+fn step_flying(
+    unit: &mut Unit,
+    world: &World,
+    wind: i32,
+    fall_damage: bool,
+    liquid: bool,
+    step: &mut UnitStep,
+) {
+    let parachute = unit.motion == Motion::Parachute;
+    if parachute {
+        unit.vel.y = (unit.vel.y + GRAVITY).min(PARACHUTE_FALL_SPEED);
+        unit.vel.x = PARACHUTE_DRIFT_PER_WIND * wind;
+    } else {
+        let cap = if liquid {
+            LIQUID_FALL_SPEED
+        } else {
+            MAX_FALL_SPEED
+        };
+        unit.vel.y = (unit.vel.y + GRAVITY).min(cap);
+        if liquid {
+            unit.vel.x = unit.vel.x * 9 / 10;
+        }
+    }
+    let impact_speed = unit.vel.y;
+    let outcome = fly(unit, world);
+    if outcome.landed {
+        unit.motion = Motion::Grounded;
+        unit.vel = FxVec2::ZERO;
+        step.landed = true;
+        if fall_damage && !parachute {
+            let excess = (impact_speed - SAFE_FALL_SPEED) * FALL_DAMAGE_PER_SPEED;
+            hurt(unit, excess.floor(), step);
+        }
+    }
+}
+
+struct Flight {
+    landed: bool,
+}
+
+fn fly(unit: &mut Unit, world: &World) -> Flight {
+    let start = unit.pos.floor();
+    let target = (unit.pos + unit.vel).floor();
+    let mut at = start;
+    let mut collided = false;
+    let mut landed = false;
+    for next in line_walk(start, target) {
+        if is_free(world, next) {
+            at = next;
+            continue;
+        }
+        collided = true;
+        let dx = next.x - at.x;
+        let dy = next.y - at.y;
+        let vertical = IVec2 { x: at.x, y: next.y };
+        let horizontal = IVec2 { x: next.x, y: at.y };
+        let mut horizontal_blocked = dx != 0;
+        let mut vertical_blocked = dy != 0;
+        if dx != 0 && dy != 0 {
+            if is_free(world, vertical) {
+                at = vertical;
+                vertical_blocked = false;
+            } else if is_free(world, horizontal) {
+                at = horizontal;
+                horizontal_blocked = false;
+            }
+        }
+        if horizontal_blocked {
+            unit.vel.x = Fx::ZERO;
+        }
+        if vertical_blocked {
+            if dy > 0 {
+                landed = true;
+            } else {
+                unit.vel.y = Fx::ZERO;
+            }
+        }
+        break;
+    }
+    if collided {
+        unit.pos = FxVec2::from_ints(at.x, at.y);
+    } else {
+        unit.pos += unit.vel;
+    }
+    Flight { landed }
+}
+
+fn hurt(unit: &mut Unit, amount: i32, step: &mut UnitStep) {
+    if amount <= 0 {
+        return;
+    }
+    step.damage += amount;
+    if unit.apply_damage(amount) {
+        step.died = true;
+    }
+}
+
+fn apply_hazards(unit: &mut Unit, world: &World, step: &mut UnitStep) {
+    unit.hazard_clock += 1;
+    if unit.hazard_clock < HAZARD_INTERVAL_TICKS {
+        return;
+    }
+    unit.hazard_clock = 0;
+    let rect = unit.rect();
+    let around = rect.expand(1);
+    let touching = |material: Material| world.count_in_rect(around, |m| m == material) > 0;
+    let top_row = IRect::new(rect.min_x, rect.min_y, rect.max_x, rect.min_y);
+    let submerged = world.count_in_rect(top_row, |m| m == Material::Water) == UNIT_WIDTH as u32;
+    let amount = if touching(Material::Lava) {
+        LAVA_DAMAGE
+    } else if touching(Material::Acid) {
+        ACID_DAMAGE
+    } else if touching(Material::Fire) {
+        FIRE_DAMAGE
+    } else if submerged {
+        DROWN_DAMAGE
+    } else {
+        0
+    };
+    hurt(unit, amount, step);
+}
