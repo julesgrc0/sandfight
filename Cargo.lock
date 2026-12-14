@@ -2614,6 +2614,7 @@ name = "sf-game"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.13.2",
+ "postcard",
  "proptest",
  "serde",
  "sf-core",
