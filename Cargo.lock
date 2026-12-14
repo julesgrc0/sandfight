@@ -2662,6 +2662,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "sf-net",
  "tokio",
  "tokio-tungstenite",
 ]
