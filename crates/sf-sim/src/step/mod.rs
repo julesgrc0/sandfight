@@ -1,0 +1,247 @@
+mod gas;
+mod liquid;
+mod powder;
+mod reaction;
+
+use crate::{CHUNK_SIZE, Cell, Material, MaterialKind, StepStats, World};
+use sf_core::{IRect, hash32};
+
+pub(crate) const STEP_FLAGS: u8 = Cell::FLAG_MOVED | Cell::FLAG_CLOCK;
+
+struct Tick {
+    clock: u8,
+    key: u32,
+}
+
+impl Tick {
+    fn new(number: u64, seed: u64) -> Tick {
+        let mixed = number ^ seed;
+        Tick {
+            clock: if number & 1 == 0 { 0 } else { Cell::FLAG_CLOCK },
+            key: (mixed ^ (mixed >> 32)) as u32,
+        }
+    }
+
+    fn left_to_right(&self) -> bool {
+        self.clock == 0
+    }
+
+    fn moved_this_tick(&self, cell: Cell) -> bool {
+        cell.flags & STEP_FLAGS == Cell::FLAG_MOVED | self.clock
+    }
+
+    fn stamp_moved(&self, cell: Cell) -> Cell {
+        Cell {
+            flags: (cell.flags & !STEP_FLAGS) | Cell::FLAG_MOVED | self.clock,
+            ..cell
+        }
+    }
+
+    fn hash(&self, x: i32, y: i32) -> u32 {
+        hash32(x as u32, y as u32, self.key)
+    }
+
+    fn side(&self, x: i32, y: i32, mask: u32) -> i32 {
+        if self.hash(x, y) & mask == 0 { -1 } else { 1 }
+    }
+
+    fn dice(&self, x: i32, y: i32) -> Dice {
+        Dice {
+            seed: self.hash(x, y),
+            key: self.key,
+            rolls: 0,
+        }
+    }
+
+    fn spawn(&self, mat: Material, x: i32, y: i32) -> Cell {
+        Cell::spawn(mat, x, y, u64::from(self.key))
+    }
+}
+
+struct Dice {
+    seed: u32,
+    key: u32,
+    rolls: u32,
+}
+
+impl Dice {
+    fn chance(&mut self, numerator: u32, denominator: u32) -> bool {
+        self.rolls += 1;
+        hash32(self.seed, self.rolls, self.key) % denominator < numerator
+    }
+}
+
+fn can_displace(mover: Material, target: Material) -> bool {
+    match target.kind() {
+        MaterialKind::Empty | MaterialKind::Gas | MaterialKind::Fire => true,
+        MaterialKind::Liquid => target.props().density < mover.props().density,
+        MaterialKind::Static | MaterialKind::Powder => false,
+    }
+}
+
+fn age(cell: Cell) -> Option<Cell> {
+    match cell.life.saturating_sub(1) {
+        0 => None,
+        life => Some(Cell { life, ..cell }),
+    }
+}
+
+impl World {
+    pub fn step(&mut self) {
+        let tick = Tick::new(self.tick, self.seed);
+        self.chunks.begin_tick();
+        self.stats = StepStats::default();
+        for y in (0..self.height).rev() {
+            self.step_row(y, &tick);
+        }
+        self.stats.active_chunks = self.chunks.scanned() as u32;
+        self.step_particles();
+        self.apply_pending_explosions();
+        self.tick = self.tick.wrapping_add(1);
+    }
+
+    fn step_row(&mut self, y: i32, tick: &Tick) {
+        let row = y / CHUNK_SIZE;
+        let columns = self.chunks.columns();
+        if tick.left_to_right() {
+            for column in 0..columns {
+                self.scan_rightward(column, row, y, tick);
+            }
+        } else {
+            for column in (0..columns).rev() {
+                self.scan_leftward(column, row, y, tick);
+            }
+        }
+    }
+
+    fn scan_rightward(&mut self, column: i32, row: i32, y: i32, tick: &Tick) {
+        let dirty = self.chunks.dirty(column, row);
+        if !(dirty.min_y..=dirty.max_y).contains(&y) {
+            return;
+        }
+        let mut x = dirty.min_x;
+        while x <= self.chunks.dirty(column, row).max_x {
+            self.visit(x, y, tick);
+            x += 1;
+        }
+    }
+
+    fn scan_leftward(&mut self, column: i32, row: i32, y: i32, tick: &Tick) {
+        let dirty = self.chunks.dirty(column, row);
+        if !(dirty.min_y..=dirty.max_y).contains(&y) {
+            return;
+        }
+        let mut x = dirty.max_x;
+        while x >= self.chunks.dirty(column, row).min_x {
+            self.visit(x, y, tick);
+            x -= 1;
+        }
+    }
+
+    fn visit(&mut self, x: i32, y: i32, tick: &Tick) {
+        self.stats.visited_cells += 1;
+        let index = self.index(x, y);
+        let mut cell = self.cells[index];
+        if cell.flags & Cell::FLAG_MOVED != 0 {
+            if tick.moved_this_tick(cell) {
+                return;
+            }
+            cell.flags &= !STEP_FLAGS;
+            self.cells[index] = cell;
+        }
+        match cell.mat.kind() {
+            MaterialKind::Static if cell.mat == Material::Ice => reaction::thaw(self, x, y, tick),
+            MaterialKind::Empty | MaterialKind::Static => {}
+            MaterialKind::Powder => powder::update(self, x, y, cell, tick),
+            MaterialKind::Liquid => liquid::update(self, x, y, cell, tick),
+            MaterialKind::Gas => gas::update(self, x, y, cell, tick),
+            MaterialKind::Fire => reaction::burn(self, x, y, cell, tick),
+        }
+    }
+
+    fn fall(&mut self, x: i32, y: i32, mover: Material, first_side: i32, tick: &Tick) -> bool {
+        self.drift(x, y, 1, first_side, tick, |target| {
+            can_displace(mover, target)
+        })
+    }
+
+    fn rise(&mut self, x: i32, y: i32, first_side: i32, tick: &Tick) -> bool {
+        self.drift(x, y, -1, first_side, tick, |target| {
+            target == Material::Empty
+        })
+    }
+
+    fn drift(
+        &mut self,
+        x: i32,
+        y: i32,
+        dy: i32,
+        first_side: i32,
+        tick: &Tick,
+        enters: impl Fn(Material) -> bool,
+    ) -> bool {
+        for dx in [0, first_side, -first_side] {
+            if enters(self.material(x + dx, y + dy)) {
+                self.move_cell(x, y, x + dx, y + dy, tick);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn flow(&mut self, x: i32, y: i32, preferred_side: i32, reach: i32, tick: &Tick) {
+        for side in [preferred_side, -preferred_side] {
+            let distance = self.empty_run(x, y, side, reach);
+            if distance > 0 {
+                self.move_cell(x, y, x + side * distance, y, tick);
+                return;
+            }
+        }
+    }
+
+    fn can_fall(&self, x: i32, y: i32, mover: Material) -> bool {
+        (-1..=1).any(|dx| can_displace(mover, self.material(x + dx, y + 1)))
+    }
+
+    fn can_flow(&self, x: i32, y: i32, reach: i32) -> bool {
+        self.empty_run(x, y, -1, reach) > 0 || self.empty_run(x, y, 1, reach) > 0
+    }
+
+    fn empty_run(&self, x: i32, y: i32, side: i32, reach: i32) -> i32 {
+        let mut distance = 0;
+        while distance < reach && self.material(x + side * (distance + 1), y) == Material::Empty {
+            distance += 1;
+        }
+        distance
+    }
+
+    fn transform(&mut self, x: i32, y: i32, product: Material, tick: &Tick) {
+        let cell = if product == Material::Empty {
+            Cell::EMPTY
+        } else {
+            tick.stamp_moved(tick.spawn(product, x, y))
+        };
+        self.replace(x, y, cell);
+    }
+
+    fn move_cell(&mut self, x: i32, y: i32, to_x: i32, to_y: i32, tick: &Tick) {
+        let from = self.index(x, y);
+        let to = self.index(to_x, to_y);
+        let displaced = self.cells[to];
+        self.cells[to] = tick.stamp_moved(self.cells[from]);
+        self.cells[from] = if displaced.mat == Material::Empty {
+            Cell::EMPTY
+        } else {
+            tick.stamp_moved(displaced)
+        };
+        self.chunks.mark_render(x, y);
+        self.chunks.mark_render(to_x, to_y);
+        self.chunks.mark(IRect::new(
+            x.min(to_x) - 1,
+            y.min(to_y) - 1,
+            x.max(to_x) + 1,
+            y.max(to_y) + 1,
+        ));
+        self.stats.moved_cells += 1;
+    }
+}
