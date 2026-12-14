@@ -61,6 +61,10 @@ impl GridView {
         }
     }
 
+    pub fn invalidate(&mut self) {
+        self.needs_whole_upload = true;
+    }
+
     pub fn sync(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, world: &mut World) {
         let size = (world.width(), world.height());
         if size != self.grid_size {

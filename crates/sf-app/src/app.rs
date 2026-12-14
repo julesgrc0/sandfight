@@ -1,4 +1,6 @@
-use crate::brush::Brush;
+use crate::actions::{Effect, Selection, UiAction, apply_action};
+use crate::audio::SoundBank;
+use crate::brush::{Brush, Stroke};
 use crate::camera::Camera;
 use crate::gfx::{GridView, color};
 use crate::input::{ALL_KEYS, Command, FrameInput, Key, commands};
@@ -7,6 +9,7 @@ use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::stats::{Census, FrameStats};
 use crate::theme::theme;
 use crate::timestep::Timestep;
+use crate::ui::{PanelState, UiResources, overlay_lines};
 use raylib::prelude::*;
 use sf_sim::Material;
 
@@ -80,6 +83,9 @@ pub struct App {
     stats: FrameStats,
     census: Census,
     show_stats: bool,
+    selection: Selection,
+    audio: Option<SoundBank>,
+    ui: UiResources,
     pub(crate) rl: RaylibHandle,
     thread: RaylibThread,
 }
@@ -106,6 +112,8 @@ impl App {
             rl.set_target_fps(60);
             rl.set_window_min_size(640, 360);
         }
+        let ui_resources = UiResources::load(&mut rl, &thread);
+        let audio = SoundBank::new();
         let mut sandbox = Sandbox::new(SandboxSize::Moyenne, SEED);
         sandbox.load(Scene::Animee, SandboxSize::Moyenne);
         let world_size = (sandbox.world().width(), sandbox.world().height());
@@ -127,6 +135,13 @@ impl App {
             stats: FrameStats::new(),
             census: Census::new(),
             show_stats: false,
+            selection: Selection {
+                material: Material::Sand,
+                size: SandboxSize::Moyenne,
+                scene: Scene::Animee,
+            },
+            audio,
+            ui: ui_resources,
             rl,
             thread,
         }
@@ -135,9 +150,47 @@ impl App {
     pub fn load(&mut self, scene: Scene, size: SandboxSize) {
         self.sandbox.load(scene, size);
         self.census.reset();
+        self.grid.invalidate();
         let world = self.sandbox.world();
         let ui = layout(screen_size(&self.rl), Material::paintable().count());
         self.camera = Camera::fit((world.width(), world.height()), viewport_screen(&ui));
+    }
+
+    fn clear(&mut self) {
+        self.sandbox.clear();
+        self.census.reset();
+        self.grid.invalidate();
+    }
+
+    fn play_stroke_sound(&self, stroke: Stroke, started: bool) {
+        let Some(audio) = &self.audio else {
+            return;
+        };
+        match stroke {
+            Stroke::Line { .. } if started => audio.paint(),
+            Stroke::Explode { radius, .. } => audio.explosion(radius),
+            Stroke::Line { .. } => {}
+        }
+    }
+
+    fn handle_action(&mut self, action: UiAction) {
+        if let Some(audio) = &self.audio {
+            audio.click();
+        }
+        let effect = apply_action(
+            action,
+            &mut self.selection,
+            &mut self.brush,
+            &mut self.sandbox,
+        );
+        match effect {
+            Effect::None => {}
+            Effect::Reload(scene, size) => self.load(scene, size),
+            Effect::Cleared => {
+                self.census.reset();
+                self.grid.invalidate();
+            }
+        }
     }
 
     pub fn frame(&mut self) {
@@ -161,7 +214,7 @@ impl App {
                 Command::PanCells(dx, dy) => self.camera.pan_cells((dx, dy)),
                 Command::TogglePause => self.sandbox.toggle_pause(),
                 Command::Step => self.sandbox.request_step(),
-                Command::Clear => self.sandbox.clear(),
+                Command::Clear => self.clear(),
                 Command::ToggleStats => self.show_stats = !self.show_stats,
                 Command::BrushBigger => self.brush.bigger(),
                 Command::BrushSmaller => self.brush.smaller(),
@@ -176,6 +229,7 @@ impl App {
             input.left_pressed && !over_ui,
         );
         if let Some(stroke) = stroke {
+            self.play_stroke_sound(stroke, input.left_pressed);
             self.sandbox.apply(stroke);
         }
 
@@ -200,33 +254,26 @@ impl App {
         let fps = self.stats.fps();
         let sim_ms = self.stats.sim_ms();
         let chunks = self.sandbox.world().active_chunks();
+        let state = PanelState {
+            selection: self.selection,
+            tool: self.brush.tool,
+            radius: self.brush.radius(),
+            explosion_radius: self.brush.explosion_radius(),
+            paused: self.sandbox.paused,
+        };
+        let lines = self
+            .show_stats
+            .then(|| overlay_lines(fps, sim_ms, chunks, self.census.counts()));
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(colors.background));
         self.grid.draw(&mut d, &self.camera, &ui.viewport);
-        d.draw_rectangle(
-            ui.panel.x,
-            ui.panel.y,
-            ui.panel.w,
-            ui.panel.h,
-            color(colors.panel),
-        );
-        if self.show_stats {
-            let rect = ui.stats;
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.panel));
-            let lines = [
-                format!("fps {fps:.0}"),
-                format!("sim {sim_ms:.2} ms"),
-                format!("chunks {chunks}"),
-            ];
-            for (index, line) in lines.iter().enumerate() {
-                d.draw_text(
-                    line,
-                    rect.x + 2 * ui.scale,
-                    rect.y + (2 + 16 * index as i32) * ui.scale,
-                    10 * ui.scale,
-                    color(colors.text),
-                );
-            }
+        let actions = self.ui.draw_panel(&mut d, &ui, &state);
+        if let Some(lines) = &lines {
+            self.ui.draw_stats(&mut d, &ui, lines);
+        }
+        drop(d);
+        for action in actions {
+            self.handle_action(action);
         }
     }
 }

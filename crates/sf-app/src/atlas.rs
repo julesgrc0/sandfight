@@ -83,6 +83,17 @@ pub fn font_atlas(font: &Font) -> FontAtlas {
     FontAtlas { image, cells }
 }
 
+pub fn to_png(image: &RgbaImage) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut writer = encoder.write_header().expect("png header");
+    writer.write_image_data(&image.pixels).expect("png data");
+    writer.finish().expect("png end");
+    bytes
+}
+
 pub fn scan_cells(image: &RgbaImage, key: Rgba) -> Vec<Rect> {
     let (width, height) = (image.width as i32, image.height as i32);
     let is_key = |x: i32, y: i32| image.get(x as u32, y as u32) == key;
@@ -133,6 +144,22 @@ mod tests {
         for pair in atlas.cells.windows(2) {
             assert!((pair[0].y, pair[0].x) < (pair[1].y, pair[1].x));
         }
+    }
+
+    #[test]
+    fn png_round_trips() {
+        let atlas = font_atlas(&Font::load());
+        let bytes = to_png(&atlas.image);
+        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
+            .read_info()
+            .expect("decode header");
+        let mut pixels = vec![0; reader.output_buffer_size().expect("buffer size")];
+        let info = reader.next_frame(&mut pixels).expect("decode frame");
+        assert_eq!(
+            (info.width, info.height),
+            (atlas.image.width, atlas.image.height)
+        );
+        assert_eq!(&pixels[..info.buffer_size()], &atlas.image.pixels[..]);
     }
 
     #[test]

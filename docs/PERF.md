@@ -34,3 +34,18 @@ Les budgets web (x2) sont respectés a fortiori. Le budget d'image complète et 
 - Snapshot : la compression par plages compare cellule par cellule et pousse les octets un à un.
 
 Aucune optimisation n'a été faite au-delà de l'existant dans cette passe.
+
+## Application
+
+Date : 2026-12-14
+
+Commande : `cargo bench -p sf-sim --bench sim -- step_ --warm-up-time 1 --measurement-time 3`
+
+| Mesure | Valeur | Verdict |
+|---|---|---|
+| step_sand_rain_640x360 | 1,05 ms | respecté (< 4 ms) |
+| step_water_pool_640x360 | 477 µs | respecté (< 4 ms) |
+| step_busy_480x270 | 28 µs | indicatif |
+| step_idle_640x360 | 4,4 µs | respecté (< 0,2 ms) |
+| Taille du wasm web (cargo xtask web --release) | 587415 octets | mesuré |
+| M5 : grille Immense entièrement sale, temps d'image | à mesurer manuellement | à mesurer manuellement |

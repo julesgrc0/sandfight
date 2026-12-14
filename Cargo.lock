@@ -2581,6 +2581,7 @@ dependencies = [
  "log",
  "objc2",
  "objc2-foundation",
+ "png",
  "raylib",
  "sf-assets",
  "sf-core",

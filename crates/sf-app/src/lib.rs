@@ -1,5 +1,7 @@
+pub mod actions;
 pub mod app;
 pub mod atlas;
+pub mod audio;
 pub mod brush;
 pub mod camera;
 pub mod gfx;
@@ -9,6 +11,7 @@ pub mod sandbox;
 pub mod stats;
 pub mod theme;
 pub mod timestep;
+pub mod ui;
 pub mod upload;
 #[cfg(target_os = "emscripten")]
 #[allow(unsafe_code)]

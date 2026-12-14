@@ -25,7 +25,7 @@ impl Rect {
 pub const PANEL_WIDTH: i32 = 120;
 pub const PAD: i32 = 4;
 pub const ROW: i32 = 14;
-pub const STATS_SIZE: (i32, i32) = (150, 52);
+pub const STATS_SIZE: (i32, i32) = (150, 76);
 
 pub fn ui_scale(screen: (i32, i32)) -> i32 {
     if screen.0 >= 1100 && screen.1 >= 700 {

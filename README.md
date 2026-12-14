@@ -25,5 +25,9 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | Commande | Effet |
 |---|---|
 | `cargo run -p sf-app` | lance le jeu natif |
+| `cargo run -p sf-app --release` | lance le bac à sable natif en mode optimisé |
+| `cargo xtask web --release` | construit la version web dans target/web-dist |
+| `cargo xtask serve` | sert la version web en local |
+| `cargo xtask ci` | lance les contrôles de l'intégration continue |
 | `cargo test --workspace` | lance tous les tests |
 | `cargo bench -p sf-sim` | benchmarks de la simulation |
