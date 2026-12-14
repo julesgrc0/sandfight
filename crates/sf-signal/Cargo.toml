@@ -14,5 +14,8 @@ serde_json.workspace = true
 log.workspace = true
 env_logger.workspace = true
 
+[dev-dependencies]
+sf-net.workspace = true
+
 [lints]
 workspace = true
