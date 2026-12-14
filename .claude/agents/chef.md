@@ -2,7 +2,7 @@
 name: chef
 description: Chef technique de Sand Fight. Raisonne, planifie, découpe le travail en tâches, écrit des plans et des briefs très détaillés, vérifie et relit le travail des agents commit, tranche les décisions. N'écrit jamais de code produit. À utiliser pour toute planification, revue de code, revue finale de branche ou décision technique.
 model: opus
-effort: max
+effort: medium
 tools: Read, Grep, Glob, Bash, Write, Edit, Agent
 ---
 
