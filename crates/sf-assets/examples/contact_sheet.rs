@@ -3,12 +3,15 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::Path;
 
-use sf_assets::{PALETTE, Rgba, RgbaImage, Team, compose_grid};
+use sf_assets::{Catalog, PALETTE, Rgba, RgbaImage, SpriteId, Team, compose_grid};
 
 const SHEET_BACKGROUND: Rgba = Rgba::hex(0x303038);
 const SWATCH_SIZE: u32 = 16;
 const SWATCH_GAP: u32 = 2;
 const PALETTE_COLUMNS: usize = 8;
+const SPRITE_SCALE: u32 = 4;
+const SPRITE_GAP: u32 = 4;
+const SPRITE_BACKDROP: Rgba = Rgba::hex(0x8fa3b0);
 
 fn write_png(path: &Path, image: &RgbaImage) -> Result<(), Box<dyn Error>> {
     let mut encoder = png::Encoder::new(
@@ -37,6 +40,57 @@ fn palette_sheet() -> RgbaImage {
     compose_grid(&swatches, PALETTE_COLUMNS, SWATCH_GAP, SHEET_BACKGROUND)
 }
 
+fn sprite_cell(sprite: &RgbaImage, cell_size: (u32, u32)) -> RgbaImage {
+    let (cell_width, cell_height) = cell_size;
+    let scaled = sprite.scaled(SPRITE_SCALE);
+    let mut cell = RgbaImage::filled(cell_width, cell_height, SPRITE_BACKDROP);
+    let x = (cell_width - scaled.width) / 2;
+    let y = (cell_height - scaled.height) / 2;
+    cell.blit(&scaled, x as i32, y as i32);
+    cell
+}
+
+fn sprite_row(catalog: &Catalog, ids: &[SpriteId], team: Team, cell_size: (u32, u32)) -> RgbaImage {
+    let cells: Vec<RgbaImage> = ids
+        .iter()
+        .flat_map(|&id| {
+            (0..catalog.sprite(id).frames.len())
+                .map(move |frame| sprite_cell(&catalog.render(id, frame, team), cell_size))
+        })
+        .collect();
+    compose_grid(&cells, cells.len(), SPRITE_GAP, SHEET_BACKGROUND)
+}
+
+fn sprite_category(id: SpriteId) -> &'static str {
+    id.name().split('_').next().unwrap_or_default()
+}
+
+fn sprite_sheet() -> RgbaImage {
+    let catalog = Catalog::load();
+    let cell_size = SpriteId::ALL
+        .into_iter()
+        .fold((0, 0), |(width, height), id| {
+            let sprite = catalog.sprite(id);
+            (
+                width.max(sprite.width * SPRITE_SCALE),
+                height.max(sprite.height * SPRITE_SCALE),
+            )
+        });
+    let (team_ids, other_ids): (Vec<SpriteId>, Vec<SpriteId>) = SpriteId::ALL
+        .into_iter()
+        .partition(|&id| catalog.sprite(id).uses_team());
+    let mut rows: Vec<RgbaImage> = Team::ALL
+        .into_iter()
+        .map(|team| sprite_row(&catalog, &team_ids, team, cell_size))
+        .collect();
+    rows.extend(
+        other_ids
+            .chunk_by(|a, b| sprite_category(*a) == sprite_category(*b))
+            .map(|group| sprite_row(&catalog, group, Team::Red, cell_size)),
+    );
+    compose_grid(&rows, 1, 0, SHEET_BACKGROUND)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let out_dir = std::env::args()
         .nth(1)
@@ -44,5 +98,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let out_dir = Path::new(&out_dir);
     fs::create_dir_all(out_dir)?;
     write_png(&out_dir.join("palette.png"), &palette_sheet())?;
+    write_png(&out_dir.join("sprites.png"), &sprite_sheet())?;
     Ok(())
 }

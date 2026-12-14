@@ -87,6 +87,61 @@ Les chiffres `1`, `2` et `3` d'un sprite sont remplacés par la couleur claire, 
 | Cyan | #7af0f0 | #20b8c8 | #107a8a |
 | Orange | #ffb060 | #f07820 | #a04210 |
 | Rose | #ffa0d0 | #e85aa8 | #9a2a6a |
+
+## Catalogue des sprites
+
+`Catalog::load()` lit les six fichiers de `crates/sf-assets/data/sprites`, intégrés au binaire, et range chaque sprite sous son identifiant `SpriteId`. `Catalog::render(id, frame, team)` renvoie l'image RGBA de l'image `frame` du sprite aux couleurs de l'équipe `team` ; l'indice `frame` boucle sur le nombre d'images du sprite. Un fichier invalide ou un sprite absent arrête le chargement avec un message qui nomme le fichier ou le sprite ; les tests de `tests/catalog.rs` rendent ce cas impossible.
+
+Règles de dessin :
+
+- contour sombre de 1 px (`k`) autour des personnages et des objets ;
+- lumière venant d'en haut à gauche, au plus 4 nuances par teinte ;
+- chaque sprite regarde vers la droite, l'application le retourne au besoin ;
+- couleurs de la palette uniquement, couleurs d'équipe seulement par `1`, `2` et `3` ;
+- les unités sont des petites créatures originales : corps rond couleur sable, casque rond aux couleurs de l'équipe avec des lunettes, deux yeux sombres, petits pieds.
+
+Les cadres `ui_panel`, `ui_button` et `ui_field` se découpent en 9 parties : coins de 3x3 px, bords de 3 px répétés, centre de 3x3 px répété.
+
+| Fichier | Sprite | Taille | Images | Équipe | Contenu |
+| --- | --- | --- | --- | --- | --- |
+| `units.sfs` | `unit_idle` | 8x10 | 2 | oui | debout, respiration de 1 px |
+| `units.sfs` | `unit_walk` | 8x10 | 4 | oui | cycle de marche |
+| `units.sfs` | `unit_jump` | 8x10 | 1 | oui | impulsion du saut |
+| `units.sfs` | `unit_fall` | 8x10 | 1 | oui | chute, bras levés |
+| `units.sfs` | `unit_aim` | 8x10 | 1 | oui | visée, un oeil fermé ; l'application dessine l'arme à la main |
+| `units.sfs` | `unit_hurt` | 8x10 | 1 | oui | écrasé, yeux fermés, étoile |
+| `units.sfs` | `unit_victory` | 8x10 | 2 | oui | saut de joie, bras levés |
+| `units.sfs` | `unit_grave` | 7x9 | 1 | oui | petite pierre tombale et fanion d'équipe |
+| `weapons.sfs` | `weapon_rocket` | 9x4 | 1 | non | lance-roquettes |
+| `weapons.sfs` | `weapon_rifle` | 9x3 | 1 | non | fusil |
+| `weapons.sfs` | `weapon_grenade` | 4x4 | 1 | non | grenade |
+| `weapons.sfs` | `weapon_fist` | 5x4 | 1 | non | gant de boxe |
+| `weapons.sfs` | `weapon_dynamite` | 3x6 | 1 | non | bâton et mèche |
+| `weapons.sfs` | `weapon_drill` | 7x4 | 1 | non | perceuse |
+| `weapons.sfs` | `weapon_mine` | 6x3 | 1 | non | mine |
+| `weapons.sfs` | `weapon_radio` | 4x6 | 1 | non | radio à antenne (frappe aérienne) |
+| `weapons.sfs` | `weapon_sand_bomb` | 5x5 | 1 | non | sac de sable |
+| `weapons.sfs` | `weapon_water_bomb` | 5x5 | 1 | non | ballon d'eau |
+| `weapons.sfs` | `weapon_teleporter` | 5x5 | 1 | non | téléporteur |
+| `weapons.sfs` | `weapon_lava_cocktail` | 4x6 | 1 | non | bouteille de lave |
+| `weapons.sfs` | `weapon_acid_flask` | 4x6 | 1 | non | fiole d'acide |
+| `weapons.sfs` | `weapon_rock_wall` | 6x5 | 1 | non | blocs de pierre |
+| `cards.sfs` | `card_rocket`, `card_grenade`, `card_rifle`, `card_dynamite`, `card_drill`, `card_airstrike`, `card_sand_bomb`, `card_water_bomb`, `card_lava_cocktail`, `card_acid_flask`, `card_teleporter`, `card_mine`, `card_rock_wall`, `card_fist` | 12x12 | 1 | non | images d'inventaire, plus détaillées que l'arme tenue |
+| `projectiles.sfs` | `proj_rocket` | 6x3 | 2 | non | roquette, flamme qui vacille |
+| `projectiles.sfs` | `proj_missile` | 3x6 | 2 | non | missile de frappe aérienne, pointe en bas |
+| `projectiles.sfs` | `proj_dynamite_lit` | 3x6 | 2 | non | mèche allumée qui crépite |
+| `projectiles.sfs` | `proj_mine_armed` | 6x3 | 2 | non | voyant qui clignote |
+| `props.sfs` | `crate_weapon` | 9x9 | 1 | non | caisse en bois |
+| `props.sfs` | `crate_health` | 9x9 | 1 | non | caisse blanche à coeur rouge, sans croix |
+| `props.sfs` | `parachute` | 11x7 | 1 | non | voile et suspentes |
+| `props.sfs` | `crosshair` | 7x7 | 1 | oui | réticule de visée |
+| `props.sfs` | `smoke` | 7x7 | 4 | non | bouffée qui grossit puis se dissipe |
+| `props.sfs` | `spark` | 3x3 | 2 | non | étincelle |
+| `ui.sfs` | `ui_panel` | 9x9 | 1 | non | panneau |
+| `ui.sfs` | `ui_button` | 9x9 | 3 | non | bouton normal, survolé, enfoncé |
+| `ui.sfs` | `ui_field` | 9x9 | 2 | non | champ de texte normal, actif |
+| `ui.sfs` | `ui_knob` | 5x7 | 1 | non | curseur de glissière |
+
 ## Sons
 
 Les effets sonores sont synthétisés sans aucune lecture de fichier : chaque préréglage de `Sfx` décrit un `SynthParams` et `Sfx::wav()` renvoie les octets d'un WAV mono, 44 100 Hz, PCM 16 bits.
