@@ -1,6 +1,10 @@
+pub mod atlas;
 pub mod brush;
 pub mod camera;
 pub mod input;
+pub mod layout;
 pub mod sandbox;
+pub mod stats;
+pub mod theme;
 pub mod timestep;
 pub mod upload;
