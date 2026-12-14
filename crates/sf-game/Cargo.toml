@@ -9,6 +9,7 @@ publish.workspace = true
 sf-core.workspace = true
 sf-sim.workspace = true
 serde.workspace = true
+postcard.workspace = true
 bitflags.workspace = true
 thiserror.workspace = true
 

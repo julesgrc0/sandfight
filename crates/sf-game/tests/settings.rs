@@ -1,0 +1,190 @@
+use sf_core::Fx;
+use sf_game::tuning::TICKS_PER_SECOND;
+use sf_game::{Aiming, CrateRate, GameSettings, MapSize, WeaponKind};
+use sf_sim::Material;
+use std::collections::HashSet;
+
+fn extreme(low: bool) -> GameSettings {
+    let (small, big) = (0, 1_000_000_000);
+    let pick = |value: u32| if low { small } else { value.max(big) };
+    GameSettings {
+        max_players: if low { 0 } else { 255 },
+        units_per_player: if low { 0 } else { 255 },
+        unit_hp: if low { i32::MIN } else { i32::MAX },
+        build_seconds: pick(1),
+        turn_seconds: pick(1),
+        retreat_seconds: pick(1),
+        rounds_to_win: if low { 0 } else { 255 },
+        build_budget: Some(pick(1)),
+        sudden_death_turn: Some(pick(1)),
+        ammo: [if low { -100 } else { 100 }; WeaponKind::COUNT],
+        ..GameSettings::default()
+    }
+}
+
+#[test]
+fn defaults_match_design() {
+    let settings = GameSettings::default();
+    assert_eq!(settings.map_size, MapSize::Medium);
+    assert_eq!(settings.max_players, 4);
+    assert_eq!(settings.units_per_player, 2);
+    assert_eq!(settings.unit_hp, 100);
+    assert_eq!(settings.build_seconds, 90);
+    assert_eq!(settings.turn_seconds, 45);
+    assert_eq!(settings.retreat_seconds, 3);
+    assert!(settings.wind);
+    assert!(settings.fall_damage);
+    assert_eq!(settings.rounds_to_win, 2);
+    assert_eq!(settings.crates, CrateRate::Normal);
+    assert_eq!(settings.build_budget, None);
+    assert_eq!(settings.sudden_death_turn, Some(20));
+    assert_eq!(
+        settings.materials,
+        Material::paintable().collect::<Vec<_>>()
+    );
+    for weapon in WeaponKind::ALL {
+        assert_eq!(settings.ammo[weapon.index()], weapon.spec().default_ammo);
+    }
+    assert_eq!(GameSettings::ticks(3), 3 * TICKS_PER_SECOND);
+    assert_eq!(CrateRate::Off.chance(), (0, 1));
+    assert_eq!(CrateRate::Rare.chance(), (1, 6));
+    assert_eq!(CrateRate::Normal.chance(), (1, 3));
+    assert_eq!(CrateRate::Frequent.chance(), (1, 2));
+}
+
+#[test]
+fn map_dimensions() {
+    assert_eq!(MapSize::Small.dimensions(), (320, 180));
+    assert_eq!(MapSize::Medium.dimensions(), (480, 270));
+    assert_eq!(MapSize::Large.dimensions(), (640, 360));
+    assert_eq!(MapSize::Huge.dimensions(), (960, 540));
+    assert_eq!(MapSize::Small.name_fr(), "Petite");
+    assert_eq!(MapSize::Medium.name_fr(), "Moyenne");
+    assert_eq!(MapSize::Large.name_fr(), "Grande");
+    assert_eq!(MapSize::Huge.name_fr(), "Immense");
+    assert_eq!(MapSize::ALL.len(), 4);
+}
+
+#[test]
+fn sanitize_clamps_everything() {
+    let low = extreme(true).sanitized();
+    assert_eq!(low.max_players, 2);
+    assert_eq!(low.units_per_player, 1);
+    assert_eq!(low.unit_hp, 10);
+    assert_eq!(low.build_seconds, 15);
+    assert_eq!(low.turn_seconds, 5);
+    assert_eq!(low.retreat_seconds, 0);
+    assert_eq!(low.rounds_to_win, 1);
+    assert_eq!(low.build_budget, Some(50));
+    assert_eq!(low.sudden_death_turn, Some(1));
+    assert_eq!(low.ammo, [-1; WeaponKind::COUNT]);
+
+    let high = extreme(false).sanitized();
+    assert_eq!(high.max_players, 8);
+    assert_eq!(high.units_per_player, 4);
+    assert_eq!(high.unit_hp, 200);
+    assert_eq!(high.build_seconds, 600);
+    assert_eq!(high.turn_seconds, 180);
+    assert_eq!(high.retreat_seconds, 10);
+    assert_eq!(high.rounds_to_win, 9);
+    assert_eq!(high.build_budget, Some(1_000_000));
+    assert_eq!(high.sudden_death_turn, Some(999));
+    assert_eq!(high.ammo, [9; WeaponKind::COUNT]);
+}
+
+#[test]
+fn sanitize_materials() {
+    let settings = GameSettings {
+        materials: vec![
+            Material::Sand,
+            Material::Bedrock,
+            Material::Water,
+            Material::Sand,
+            Material::Body,
+            Material::Rock,
+            Material::Water,
+        ],
+        ..GameSettings::default()
+    };
+    assert_eq!(
+        settings.sanitized().materials,
+        vec![Material::Sand, Material::Water, Material::Rock]
+    );
+    let empty = GameSettings {
+        materials: Vec::new(),
+        ..GameSettings::default()
+    };
+    assert_eq!(
+        empty.sanitized().materials,
+        Material::paintable().collect::<Vec<_>>()
+    );
+    let only_forbidden = GameSettings {
+        materials: vec![Material::Bedrock, Material::Body],
+        ..GameSettings::default()
+    };
+    assert_eq!(
+        only_forbidden.sanitized().materials,
+        Material::paintable().collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn ammo_all_zero_falls_back() {
+    let settings = GameSettings {
+        ammo: [0; WeaponKind::COUNT],
+        ..GameSettings::default()
+    };
+    assert_eq!(settings.sanitized().ammo, GameSettings::default().ammo);
+}
+
+#[test]
+fn weapon_table() {
+    let rocket = WeaponKind::Rocket.spec();
+    assert_eq!(rocket.name_fr, "Roquette");
+    assert_eq!(rocket.aiming, Aiming::AngleAndPower);
+    assert!(!rocket.uses_fuse);
+    assert_eq!(rocket.shots, 1);
+    assert_eq!(rocket.default_ammo, -1);
+    assert_eq!(rocket.radius, 10);
+    assert_eq!(rocket.damage, 45);
+    assert_eq!(rocket.knockback, Fx::from_ratio(5, 2));
+    assert!(rocket.wind);
+
+    let fist = WeaponKind::Fist.spec();
+    assert_eq!(fist.name_fr, "Coup de poing");
+    assert_eq!(fist.aiming, Aiming::None);
+    assert!(!fist.uses_fuse);
+    assert_eq!(fist.shots, 1);
+    assert_eq!(fist.default_ammo, -1);
+    assert_eq!(fist.radius, 0);
+    assert_eq!(fist.damage, 30);
+    assert_eq!(fist.knockback, Fx::from_int(3));
+    assert!(!fist.wind);
+
+    assert_eq!(WeaponKind::Rifle.spec().shots, 2);
+    assert!(WeaponKind::Grenade.spec().uses_fuse);
+    assert_eq!(WeaponKind::Airstrike.spec().aiming, Aiming::Target);
+    assert_eq!(WeaponKind::Teleporter.spec().aiming, Aiming::Target);
+    assert_eq!(WeaponKind::COUNT, WeaponKind::ALL.len());
+    for weapon in WeaponKind::ALL {
+        assert_eq!(WeaponKind::from_index(weapon.index()), Some(weapon));
+    }
+    assert_eq!(WeaponKind::from_index(WeaponKind::COUNT), None);
+    let names: HashSet<&str> = WeaponKind::ALL
+        .iter()
+        .map(|weapon| weapon.spec().name_fr)
+        .collect();
+    assert_eq!(names.len(), WeaponKind::COUNT);
+}
+
+#[test]
+fn settings_roundtrip_postcard() {
+    let settings = GameSettings {
+        build_budget: Some(1234),
+        sudden_death_turn: None,
+        ..GameSettings::default()
+    };
+    let bytes = postcard::to_allocvec(&settings).unwrap();
+    let decoded: GameSettings = postcard::from_bytes(&bytes).unwrap();
+    assert_eq!(decoded, settings);
+}

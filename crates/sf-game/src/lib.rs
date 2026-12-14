@@ -1,1 +1,26 @@
+pub mod event;
+pub mod explosion;
+pub mod game;
+pub mod input;
+pub mod path;
+pub mod projectile;
+pub mod save;
+pub mod settings;
+pub mod spawn;
+pub mod tuning;
+pub mod unit;
+pub mod weapon;
+pub mod zones;
 
+pub use event::GameEvent;
+pub use explosion::{ExplosionOutcome, apply_explosion, damage_units};
+pub use game::{Game, Phase};
+pub use input::{Buttons, Command, TickInput};
+pub use projectile::{Projectile, ProjectileStep, step_projectile};
+pub use save::LoadError;
+pub use settings::{CrateRate, GameSettings, MapSize};
+pub use spawn::drop_positions;
+pub use tuning::*;
+pub use unit::{Facing, Motion, Unit, UnitControl, UnitStep, step_unit};
+pub use weapon::{Aiming, WeaponKind, WeaponSpec};
+pub use zones::{BuildCanvas, ZoneData, assemble_world, zone_rect};
