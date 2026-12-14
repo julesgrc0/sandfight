@@ -1,4 +1,5 @@
 use crate::chunk::ChunkGrid;
+use crate::particle::Particle;
 use crate::step::STEP_FLAGS;
 use crate::{Cell, Material, SimEvent};
 use sf_core::{IRect, StateHasher};
@@ -25,7 +26,8 @@ pub struct World {
     pub(crate) tick: u64,
     pub(crate) cells: Vec<Cell>,
     pub(crate) chunks: ChunkGrid,
-    pending_explosions: VecDeque<SimEvent>,
+    pub(crate) pending_explosions: VecDeque<SimEvent>,
+    pub(crate) particles: Vec<Particle>,
     events: Vec<SimEvent>,
     pub(crate) stats: StepStats,
 }
@@ -42,6 +44,7 @@ impl World {
             cells: vec![Cell::EMPTY; width as usize * height as usize],
             chunks: ChunkGrid::new(width, height),
             pending_explosions: VecDeque::new(),
+            particles: Vec::new(),
             events: Vec::new(),
             stats: StepStats::default(),
         }

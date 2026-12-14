@@ -372,3 +372,73 @@ fn active_chunks_counts_chunks_woken_during_the_tick() {
     world.step();
     assert_eq!(world.last_stats().active_chunks, 2);
 }
+
+#[test]
+fn paint_respects_clip() {
+    let mut world = World::new(20, 20, 40);
+    let clip = IRect::new(5, 5, 9, 9);
+    let changed = world.paint_circle(7, 7, 10, Material::Sand, clip);
+    assert_eq!(changed, 25);
+    assert_eq!(world.count(Material::Sand), 25);
+    assert_eq!(world.material(4, 7), Material::Empty);
+    assert_eq!(world.material(5, 5), Material::Sand);
+}
+
+#[test]
+fn paint_never_overwrites_bedrock_or_body() {
+    let mut world = World::new(12, 12, 41);
+    world.place(5, 5, Material::Bedrock);
+    world.place(6, 5, Material::Body);
+    world.paint_circle(5, 5, 3, Material::Sand, world.bounds());
+    world.paint_circle(5, 5, 3, Material::Empty, world.bounds());
+    assert_eq!(world.material(5, 5), Material::Bedrock);
+    assert_eq!(world.material(6, 5), Material::Body);
+}
+
+#[test]
+fn paint_radius_zero_is_one_cell() {
+    let mut world = World::new(12, 12, 42);
+    assert_eq!(
+        world.paint_circle(5, 5, 0, Material::Sand, world.bounds()),
+        1
+    );
+    assert_eq!(
+        world.paint_circle(8, 8, -4, Material::Sand, world.bounds()),
+        1
+    );
+    assert_eq!(world.count(Material::Sand), 2);
+}
+
+#[test]
+fn paint_huge_radius_is_clipped() {
+    let mut world = World::new(30, 20, 43);
+    let changed = world.paint_circle(-50, -50, 10_000, Material::Sand, world.bounds());
+    assert_eq!(changed, 600);
+    assert_eq!(world.count(Material::Sand), 600);
+}
+
+#[test]
+fn paint_returns_changed_count() {
+    let mut world = World::new(30, 30, 44);
+    let first = world.paint_circle(15, 15, 5, Material::Water, world.bounds());
+    assert!(first > 0);
+    assert_eq!(first as usize, world.count(Material::Water));
+    assert_eq!(
+        world.paint_circle(15, 15, 5, Material::Water, world.bounds()),
+        0
+    );
+    assert_eq!(
+        world.paint_circle(15, 15, 5, Material::Empty, world.bounds()),
+        first
+    );
+}
+
+#[test]
+fn paint_line_covers_every_step_of_the_line() {
+    let mut world = World::new(30, 30, 45);
+    let changed = world.paint_line(2, 3, 20, 12, 1, Material::Dirt, world.bounds());
+    assert_eq!(changed as usize, world.count(Material::Dirt));
+    for (x, y) in [(2, 3), (11, 7), (20, 12)] {
+        assert_eq!(world.material(x, y), Material::Dirt);
+    }
+}
