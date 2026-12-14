@@ -4,7 +4,8 @@ use std::io::BufWriter;
 use std::path::Path;
 
 use sf_assets::{
-    Catalog, FONT_CHARS, Font, PALETTE, Rgba, RgbaImage, SpriteId, Team, compose_grid,
+    Catalog, FONT_CHARS, Font, Icon, IconSet, PALETTE, Rgba, RgbaImage, SpriteId, Team,
+    compose_grid,
 };
 
 const SHEET_BACKGROUND: Rgba = Rgba::hex(0x303038);
@@ -20,6 +21,10 @@ const FONT_GAP: u32 = 6;
 const FONT_INK: Rgba = Rgba::hex(0xfffaf0);
 const GLYPH_BODY: Rgba = Rgba::hex(0x425468);
 const GLYPH_DESCENT: Rgba = Rgba::hex(0x2a3a66);
+const ICON_SCALE: u32 = 4;
+const ICON_COLUMNS: usize = 10;
+const ICON_GAP: u32 = 8;
+const ICON_LABEL_GAP: u32 = 3;
 const FONT_SAMPLES: [&str; 4] = [
     "SAND FIGHT",
     "Portez ce vieux whisky au juge blond qui fume !",
@@ -129,6 +134,29 @@ fn font_sheet() -> RgbaImage {
     sheet
 }
 
+fn icon_cell(icons: &IconSet, font: &Font, icon: Icon) -> RgbaImage {
+    let mut picture = RgbaImage::filled(icons.size(), icons.size(), GLYPH_BODY);
+    picture.blit(&icons.render(icon, FONT_INK), 0, 0);
+    let picture = picture.scaled(ICON_SCALE);
+    let label = font.render(icon.lucide_name(), FONT_INK);
+    let width = picture.width.max(label.width);
+    let height = picture.height + ICON_LABEL_GAP + label.height;
+    let mut cell = RgbaImage::filled(width, height, SHEET_BACKGROUND);
+    cell.blit(&picture, 0, 0);
+    cell.blit(&label, 0, (picture.height + ICON_LABEL_GAP) as i32);
+    cell
+}
+
+fn icon_sheet() -> RgbaImage {
+    let icons = IconSet::load();
+    let font = Font::load();
+    let cells: Vec<RgbaImage> = Icon::ALL
+        .into_iter()
+        .map(|icon| icon_cell(&icons, &font, icon))
+        .collect();
+    compose_grid(&cells, ICON_COLUMNS, ICON_GAP, SHEET_BACKGROUND)
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let out_dir = std::env::args()
         .nth(1)
@@ -138,5 +166,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     write_png(&out_dir.join("palette.png"), &palette_sheet())?;
     write_png(&out_dir.join("sprites.png"), &sprite_sheet())?;
     write_png(&out_dir.join("font.png"), &font_sheet())?;
+    write_png(&out_dir.join("icons.png"), &icon_sheet())?;
     Ok(())
 }

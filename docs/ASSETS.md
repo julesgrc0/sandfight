@@ -162,6 +162,23 @@ L'en-tête `font 11 9` donne des glyphes de 11 lignes, la ligne de base passant 
 - `layout(texte)` renvoie un `GlyphPlacement` par caractère dessiné, espaces compris, au coin haut gauche du glyphe, lignes alignées à gauche.
 - `render(texte, couleur)` renvoie une image de la taille donnée par `measure`, l'encre dans la couleur demandée, le reste transparent.
 
+## Icônes d'interface
+
+Les icônes d'interface sont uniquement des icônes Lucide (`lucide-static` 1.91.0, licence ISC, voir `CREDITS.md`). Les SVG d'origine et la licence sont dans `crates/sf-assets/vendor/lucide/`, leur version 16x16 dans `crates/sf-assets/data/icons16.sfs`, un fichier généré.
+
+`IconSet::load()` lit ce fichier, intégré au binaire, et range chaque masque sous son `Icon`. `size()` vaut 16, `mask(icon)` renvoie le masque et `render(icon, couleur)` l'image RGBA, l'encre dans la couleur demandée, le reste transparent.
+
+`Icon::lucide_name` donne le nom du fichier Lucide. Il reprend le nom de la variante en kebab-case, sauf pour `Close` (`x`), `Volume` (`volume-2`), `VolumeOff` (`volume-x`), `Undo` (`undo-2`), `Refresh` (`refresh-cw`), `Alert` (`triangle-alert`), `Home` (`house`), `Gamepad` (`gamepad-2`) et `Trash` (`trash-2`).
+
+`cargo run -p sf-assets --example rasterize_icons` produit `data/icons16.sfs` :
+
+- chaque SVG de `vendor/lucide`, dans l'ordre des noms de fichiers, passe de `stroke-width="2"` à `stroke-width="1.5"`, soit des traits de 1 px à l'échelle 16/24 ;
+- resvg le rend dans une image de 16x16 px, à l'échelle 16/24, décalé d'un demi-pixel vers la droite et vers le bas ;
+- un pixel d'alpha supérieur ou égal à 96 devient de l'encre ;
+- la sortie est identique octet pour octet d'une exécution à l'autre.
+
+Le décalage et le seuil viennent de l'échelle 2/3. Sans décalage, un trait posé sur une coordonnée Lucide multiple de 3 tombe entre deux pixels couverts chacun à 50 % : il disparaît ou double selon l'arrondi. Avec le décalage, un trait droit couvre un pixel entier, ou un pixel aux deux tiers et son voisin au tiers. Le seuil de 96 (37,5 %) garde le pixel aux deux tiers et les pixels des courbes et des diagonales, et rejette le voisin au tiers ; un seuil de 128 coupait les courbes de nombreuses icônes (engrenage, haut-parleur, manette, carte, coeur). Aucun réglage par icône n'est utilisé.
+
 ## Sons
 
 Les effets sonores sont synthétisés sans aucune lecture de fichier : chaque préréglage de `Sfx` décrit un `SynthParams` et `Sfx::wav()` renvoie les octets d'un WAV mono, 44 100 Hz, PCM 16 bits.
@@ -170,3 +187,28 @@ Les effets sonores sont synthétisés sans aucune lecture de fichier : chaque pr
 - Chaque préréglage dure au plus 2,5 s.
 - Les paramètres hors limites sont ramenés dans leur intervalle ; une valeur non finie prend la valeur de `SynthParams::default()`.
 - Les 28 préréglages : `ui_click`, `ui_hover`, `ui_confirm`, `ui_back`, `paint`, `jump`, `land`, `step`, `hurt`, `death`, `shoot`, `rocket_launch`, `grenade_bounce`, `explosion_small`, `explosion_large`, `dig`, `splash`, `sizzle`, `teleport`, `mine_place`, `mine_beep`, `airstrike`, `crate_drop`, `pickup`, `turn_start`, `timer_tick`, `victory`, `defeat`.
+
+## Ajouter un sprite
+
+1. Dessiner le sprite dans le fichier de `crates/sf-assets/data/sprites/` de sa catégorie, avec un bloc `sprite <nom> <largeur> <hauteur> <images>` qui suit les règles de dessin du catalogue.
+2. Ajouter la variante à `SpriteId`, à `SpriteId::ALL` et à `SpriteId::name` dans `crates/sf-assets/src/catalog.rs`, en augmentant la taille de `ALL`.
+3. Ajouter la ligne du sprite au tableau `EXPECTED` de `crates/sf-assets/tests/catalog.rs`, mettre à jour le nombre total de sprites vérifié par ce test, et compléter le tableau du catalogue ci-dessus.
+4. Lancer `cargo test -p sf-assets`, régénérer les planches et regarder `sprites.png`.
+
+## Planches de contrôle
+
+`cargo run -p sf-assets --example contact_sheet -- target/sheets` écrit dans `target/sheets` :
+
+- `palette.png` : les 32 couleurs de la palette, puis les trois teintes de chaque équipe ;
+- `sprites.png` : chaque image de chaque sprite à l'échelle 4, les sprites d'équipe une fois par équipe ;
+- `font.png` : chaque glyphe à l'échelle 3 sur un fond qui montre sa largeur et la zone sous la ligne de base, puis les phrases d'exemple ;
+- `icons.png` : chaque icône à l'échelle 4 avec son nom Lucide écrit avec la police du jeu.
+
+Regarder la planche concernée après chaque modification d'un sprite, d'un glyphe ou d'une icône.
+
+## Régénérer les icônes
+
+1. Lire la dernière version de `lucide-static` sur `https://registry.npmjs.org/lucide-static`, télécharger l'archive dans un dossier temporaire neuf et l'extraire avec `tar`, sans rien exécuter du paquet.
+2. Copier dans `crates/sf-assets/vendor/lucide/` le fichier `icons/<nom>.svg` de chaque nom renvoyé par `Icon::lucide_name` et le fichier `LICENSE`, rien d'autre. Si Lucide a renommé une icône, mettre à jour `Icon::lucide_name` et la liste `LUCIDE_NAMES` de `tests/icons.rs`.
+3. Lancer `cargo run -p sf-assets --example rasterize_icons`, puis `cargo test -p sf-assets`, et regarder `icons.png`.
+4. Mettre à jour la version dans `CREDITS.md` et dans ce document.
