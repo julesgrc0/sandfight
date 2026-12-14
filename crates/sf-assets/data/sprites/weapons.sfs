@@ -1,0 +1,93 @@
+sprite weapon_rocket 9 4 1
+kkkkkkkkk
+knGGyGGmk
+koHHzHHnk
+kkkkkkkkk
+
+sprite weapon_rifle 9 3 1
+.kkkkkk..
+kppqnmkkk
+kkk.kk...
+
+sprite weapon_grenade 4 4 1
+.kmk
+kbGk
+kGHk
+.kk.
+
+sprite weapon_fist 5 4 1
+.kkk.
+kwzlk
+kwltk
+.kkk.
+
+sprite weapon_dynamite 3 6 1
+e..
+.e.
+kkk
+klk
+ktk
+kkk
+
+sprite weapon_drill 7 4 1
+kkkkk..
+kyyzkmk
+kzzzkk.
+.kqk...
+
+sprite weapon_mine 6 3 1
+..kt..
+knmmok
+kkkkkk
+
+sprite weapon_radio 4 6 1
+..k.
+..k.
+kkkk
+kHyk
+kHok
+kkkk
+
+sprite weapon_sand_bomb 5 5 1
+.kqk.
+.kdk.
+ksdek
+kdeek
+.kkk.
+
+sprite weapon_water_bomb 5 5 1
+.kkk.
+kwuvk
+kuvxk
+.kxk.
+..k..
+
+sprite weapon_teleporter 5 5 1
+.kkk.
+knunk
+kuwuk
+knunk
+.kkk.
+
+sprite weapon_lava_cocktail 4 6 1
+.pk.
+.kk.
+kyzk
+kzlk
+kltk
+.kk.
+
+sprite weapon_acid_flask 4 6 1
+.qk.
+.mk.
+kbGk
+kbGk
+kGHk
+.kk.
+
+sprite weapon_rock_wall 6 5 1
+kkkkkk
+kghigk
+kiiiik
+kgighk
+kkkkkk

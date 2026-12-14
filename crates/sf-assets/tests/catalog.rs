@@ -1,0 +1,254 @@
+use std::collections::HashSet;
+use std::fs;
+use std::path::Path;
+
+use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
+
+type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
+
+const EXPECTED: [ExpectedSprite; 50] = [
+    (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
+    (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
+    (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
+    (SpriteId::UnitFall, "unit_fall", (8, 10), 1, true),
+    (SpriteId::UnitAim, "unit_aim", (8, 10), 1, true),
+    (SpriteId::UnitHurt, "unit_hurt", (8, 10), 1, true),
+    (SpriteId::UnitVictory, "unit_victory", (8, 10), 2, true),
+    (SpriteId::UnitGrave, "unit_grave", (7, 9), 1, true),
+    (SpriteId::WeaponRocket, "weapon_rocket", (9, 4), 1, false),
+    (SpriteId::WeaponRifle, "weapon_rifle", (9, 3), 1, false),
+    (SpriteId::WeaponGrenade, "weapon_grenade", (4, 4), 1, false),
+    (SpriteId::WeaponFist, "weapon_fist", (5, 4), 1, false),
+    (
+        SpriteId::WeaponDynamite,
+        "weapon_dynamite",
+        (3, 6),
+        1,
+        false,
+    ),
+    (SpriteId::WeaponDrill, "weapon_drill", (7, 4), 1, false),
+    (SpriteId::WeaponMine, "weapon_mine", (6, 3), 1, false),
+    (SpriteId::WeaponRadio, "weapon_radio", (4, 6), 1, false),
+    (
+        SpriteId::WeaponSandBomb,
+        "weapon_sand_bomb",
+        (5, 5),
+        1,
+        false,
+    ),
+    (
+        SpriteId::WeaponWaterBomb,
+        "weapon_water_bomb",
+        (5, 5),
+        1,
+        false,
+    ),
+    (
+        SpriteId::WeaponTeleporter,
+        "weapon_teleporter",
+        (5, 5),
+        1,
+        false,
+    ),
+    (
+        SpriteId::WeaponLavaCocktail,
+        "weapon_lava_cocktail",
+        (4, 6),
+        1,
+        false,
+    ),
+    (
+        SpriteId::WeaponAcidFlask,
+        "weapon_acid_flask",
+        (4, 6),
+        1,
+        false,
+    ),
+    (
+        SpriteId::WeaponRockWall,
+        "weapon_rock_wall",
+        (6, 5),
+        1,
+        false,
+    ),
+    (SpriteId::CardRocket, "card_rocket", (12, 12), 1, false),
+    (SpriteId::CardGrenade, "card_grenade", (12, 12), 1, false),
+    (SpriteId::CardRifle, "card_rifle", (12, 12), 1, false),
+    (SpriteId::CardDynamite, "card_dynamite", (12, 12), 1, false),
+    (SpriteId::CardDrill, "card_drill", (12, 12), 1, false),
+    (
+        SpriteId::CardAirstrike,
+        "card_airstrike",
+        (12, 12),
+        1,
+        false,
+    ),
+    (SpriteId::CardSandBomb, "card_sand_bomb", (12, 12), 1, false),
+    (
+        SpriteId::CardWaterBomb,
+        "card_water_bomb",
+        (12, 12),
+        1,
+        false,
+    ),
+    (
+        SpriteId::CardLavaCocktail,
+        "card_lava_cocktail",
+        (12, 12),
+        1,
+        false,
+    ),
+    (
+        SpriteId::CardAcidFlask,
+        "card_acid_flask",
+        (12, 12),
+        1,
+        false,
+    ),
+    (
+        SpriteId::CardTeleporter,
+        "card_teleporter",
+        (12, 12),
+        1,
+        false,
+    ),
+    (SpriteId::CardMine, "card_mine", (12, 12), 1, false),
+    (SpriteId::CardRockWall, "card_rock_wall", (12, 12), 1, false),
+    (SpriteId::CardFist, "card_fist", (12, 12), 1, false),
+    (SpriteId::ProjRocket, "proj_rocket", (6, 3), 2, false),
+    (SpriteId::ProjMissile, "proj_missile", (3, 6), 2, false),
+    (
+        SpriteId::ProjDynamiteLit,
+        "proj_dynamite_lit",
+        (3, 6),
+        2,
+        false,
+    ),
+    (SpriteId::ProjMineArmed, "proj_mine_armed", (6, 3), 2, false),
+    (SpriteId::CrateWeapon, "crate_weapon", (9, 9), 1, false),
+    (SpriteId::CrateHealth, "crate_health", (9, 9), 1, false),
+    (SpriteId::Parachute, "parachute", (11, 7), 1, false),
+    (SpriteId::Crosshair, "crosshair", (7, 7), 1, true),
+    (SpriteId::Smoke, "smoke", (7, 7), 4, false),
+    (SpriteId::Spark, "spark", (3, 3), 2, false),
+    (SpriteId::UiPanel, "ui_panel", (9, 9), 1, false),
+    (SpriteId::UiButton, "ui_button", (9, 9), 3, false),
+    (SpriteId::UiField, "ui_field", (9, 9), 2, false),
+    (SpriteId::UiKnob, "ui_knob", (5, 7), 1, false),
+];
+
+const OUTLINED_PREFIXES: [&str; 4] = ["unit_", "weapon_", "proj_", "crate_"];
+
+fn sprite_files_names() -> Vec<String> {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/sprites");
+    let mut paths: Vec<_> = fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|extension| extension == "sfs"))
+        .collect();
+    paths.sort();
+    paths
+        .iter()
+        .flat_map(|path| parse_sprites(&fs::read_to_string(path).unwrap()).unwrap())
+        .map(|sprite| sprite.name)
+        .collect()
+}
+
+#[test]
+fn catalog_is_complete() {
+    let catalog = Catalog::load();
+    let listed: Vec<SpriteId> = EXPECTED.iter().map(|(id, ..)| *id).collect();
+    assert_eq!(listed, SpriteId::ALL);
+    for (id, name, size, frame_count, uses_team) in EXPECTED {
+        let sprite = catalog.sprite(id);
+        assert_eq!(id.name(), name);
+        assert_eq!(sprite.name, name);
+        assert_eq!((sprite.width, sprite.height), size, "{name}");
+        assert_eq!(sprite.frames.len(), frame_count, "{name}");
+        assert_eq!(sprite.uses_team(), uses_team, "{name}");
+    }
+    let file_names = sprite_files_names();
+    assert_eq!(file_names.len(), 50);
+    let unique: HashSet<String> = file_names.iter().cloned().collect();
+    assert_eq!(unique.len(), file_names.len());
+    let expected: HashSet<String> = EXPECTED
+        .iter()
+        .map(|(_, name, ..)| name.to_string())
+        .collect();
+    assert_eq!(unique, expected);
+}
+
+#[test]
+fn non_team_sprites_ignore_team() {
+    let catalog = Catalog::load();
+    for (id, name, _, frame_count, _) in EXPECTED.into_iter().filter(|&(.., uses_team)| !uses_team)
+    {
+        for frame in 0..frame_count {
+            let reference = catalog.render(id, frame, Team::Red);
+            for team in Team::ALL {
+                assert_eq!(catalog.render(id, frame, team), reference, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn units_use_team_colors() {
+    let catalog = Catalog::load();
+    for (id, name, _, frame_count, _) in EXPECTED.into_iter().filter(|&(.., uses_team)| uses_team) {
+        for frame in 0..frame_count {
+            let red = catalog.render(id, frame, Team::Red);
+            let blue = catalog.render(id, frame, Team::Blue);
+            assert_ne!(red, blue, "{name} {frame}");
+        }
+    }
+}
+
+#[test]
+fn frames_differ() {
+    let catalog = Catalog::load();
+    for id in SpriteId::ALL {
+        let frame_count = catalog.sprite(id).frames.len();
+        if frame_count < 2 {
+            continue;
+        }
+        for frame in 0..frame_count {
+            let current = catalog.render(id, frame, Team::Red);
+            let next = catalog.render(id, frame + 1, Team::Red);
+            assert_ne!(current, next, "{} {frame}", id.name());
+        }
+    }
+}
+
+#[test]
+fn every_frame_has_ink() {
+    let catalog = Catalog::load();
+    for id in SpriteId::ALL {
+        for frame in 0..catalog.sprite(id).frames.len() {
+            let image = catalog.render(id, frame, Team::Red);
+            let has_ink = image
+                .pixels
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .any(|&[.., alpha]| alpha != 0);
+            assert!(has_ink, "{} {frame}", id.name());
+        }
+    }
+}
+
+#[test]
+fn characters_are_outlined() {
+    let catalog = Catalog::load();
+    let outline = Pixel::Color(palette_color('k').unwrap());
+    let outlined = SpriteId::ALL.into_iter().filter(|id| {
+        OUTLINED_PREFIXES
+            .iter()
+            .any(|prefix| id.name().starts_with(prefix))
+    });
+    for id in outlined {
+        for (frame, pixels) in catalog.sprite(id).frames.iter().enumerate() {
+            assert!(pixels.contains(&outline), "{} {frame}", id.name());
+        }
+    }
+}

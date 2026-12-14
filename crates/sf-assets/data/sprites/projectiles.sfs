@@ -1,0 +1,43 @@
+sprite proj_rocket 6 3 2
+..kkk.
+zykmlk
+..kkk.
+..kkk.
+ywkmlk
+..kkk.
+
+sprite proj_missile 3 6 2
+.y.
+kkk
+kmk
+knk
+klk
+.k.
+.z.
+kkk
+kmk
+knk
+klk
+.k.
+
+sprite proj_dynamite_lit 3 6 2
+y..
+.e.
+kkk
+klk
+ktk
+kkk
+wz.
+.e.
+kkk
+klk
+ktk
+kkk
+
+sprite proj_mine_armed 6 3 2
+..kl..
+knmmok
+kkkkkk
+..kt..
+knmmok
+kkkkkk

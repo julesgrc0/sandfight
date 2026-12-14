@@ -1,0 +1,77 @@
+sprite crate_weapon 9 9 1
+kkkkkkkkk
+keeeeeepk
+keqppppqk
+kepqpppqk
+keppqppqk
+kepppqpqk
+keppppqqk
+kpqqqqqqk
+kkkkkkkkk
+
+sprite crate_health 9 9 1
+kkkkkkkkk
+kwwwwwwgk
+kwzlwllgk
+kwlllllgk
+kwlllltgk
+kwwlltggk
+kwwwtgggk
+khhhhhhhk
+kkkkkkkkk
+
+sprite parachute 11 7 1
+...kkkkk...
+.kkwlllwkk.
+kwwwlllwwwk
+kgggtttgggk
+.i...i...i.
+..i..i..i..
+...i.i.i...
+
+sprite crosshair 7 7 1
+..k.k..
+.k1.1k.
+k1...1k
+...3...
+k1...1k
+.k1.1k.
+..k.k..
+
+sprite smoke 7 7 4
+.......
+.......
+.......
+..wg...
+..ggh..
+.......
+.......
+.......
+..ww...
+.wwgg..
+.wgggh.
+..ghh..
+.......
+.......
+..www..
+.wwgggh
+wwggggh
+wgggghh
+.gghhh.
+..hhh..
+.......
+..w.w..
+.w.g.h.
+w.g.g.h
+.g.g.h.
+g.h.h..
+..h.h..
+.......
+
+sprite spark 3 3 2
+.y.
+ywy
+.y.
+y.y
+.w.
+y.y
