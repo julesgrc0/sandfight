@@ -251,9 +251,16 @@ impl World {
         if !reader.finished() {
             return Err(DecodeError::SizeMismatch);
         }
+        world.bodies = body_cells(&world);
         world.wake_all();
         Ok(world)
     }
+}
+
+fn body_cells(world: &World) -> Vec<(i32, i32)> {
+    rows_of(world.bounds())
+        .filter(|&(x, y)| world.material(x, y) == Material::Body)
+        .collect()
 }
 
 fn rows_of(rect: IRect) -> impl Iterator<Item = (i32, i32)> {

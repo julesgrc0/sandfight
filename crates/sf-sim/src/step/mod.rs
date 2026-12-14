@@ -95,6 +95,7 @@ impl World {
             self.step_row(y, &tick);
         }
         self.stats.active_chunks = self.chunks.scanned() as u32;
+        self.step_particles();
         self.apply_pending_explosions();
         self.tick = self.tick.wrapping_add(1);
     }

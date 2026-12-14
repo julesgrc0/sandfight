@@ -1,3 +1,4 @@
+use crate::line::line_points;
 use crate::{Material, World};
 use sf_core::IRect;
 
@@ -44,29 +45,9 @@ impl World {
         mat: Material,
         clip: IRect,
     ) -> u32 {
-        let (end_x, end_y) = (i64::from(x1), i64::from(y1));
-        let (mut x, mut y) = (i64::from(x0), i64::from(y0));
-        let step_x = if x < end_x { 1 } else { -1 };
-        let step_y = if y < end_y { 1 } else { -1 };
-        let span_x = (end_x - x).abs();
-        let span_y = -(end_y - y).abs();
-        let mut error = span_x + span_y;
-        let mut changed = 0;
-        loop {
-            changed += self.paint_circle(x as i32, y as i32, radius, mat, clip);
-            if x == end_x && y == end_y {
-                return changed;
-            }
-            let doubled = 2 * error;
-            if doubled >= span_y {
-                error += span_y;
-                x += step_x;
-            }
-            if doubled <= span_x {
-                error += span_x;
-                y += step_y;
-            }
-        }
+        line_points(x0, y0, x1, y1)
+            .map(|(x, y)| self.paint_circle(x, y, radius, mat, clip))
+            .sum()
     }
 
     fn paint_cell(&mut self, x: i32, y: i32, mat: Material) -> bool {

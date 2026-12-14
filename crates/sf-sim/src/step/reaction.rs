@@ -1,8 +1,8 @@
 use super::{Dice, Tick, age};
+use crate::explode::CHAIN_BLAST_RADIUS;
 use crate::{Cell, Material, MaterialKind, World};
 
 const NEIGHBOURS: [(i32, i32); 4] = [(0, -1), (-1, 0), (1, 0), (0, 1)];
-const GUNPOWDER_BLAST_RADIUS: i32 = 4;
 
 pub(super) fn burn(world: &mut World, x: i32, y: i32, cell: Cell, tick: &Tick) {
     let mut dice = tick.dice(x, y);
@@ -108,7 +108,7 @@ fn ignite(
     }
     if target == Material::Gunpowder {
         world.transform(x, y, Material::Fire, tick);
-        world.queue_explosion(x, y, GUNPOWDER_BLAST_RADIUS);
+        world.queue_explosion(x, y, CHAIN_BLAST_RADIUS);
     } else if dice.chance(flammability, 256) {
         world.transform(x, y, Material::Fire, tick);
     }

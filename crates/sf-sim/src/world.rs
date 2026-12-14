@@ -28,7 +28,8 @@ pub struct World {
     pub(crate) chunks: ChunkGrid,
     pub(crate) pending_explosions: VecDeque<SimEvent>,
     pub(crate) particles: Vec<Particle>,
-    events: Vec<SimEvent>,
+    pub(crate) events: Vec<SimEvent>,
+    pub(crate) bodies: Vec<(i32, i32)>,
     pub(crate) stats: StepStats,
 }
 
@@ -46,6 +47,7 @@ impl World {
             pending_explosions: VecDeque::new(),
             particles: Vec::new(),
             events: Vec::new(),
+            bodies: Vec::new(),
             stats: StepStats::default(),
         }
     }
@@ -115,7 +117,7 @@ impl World {
     }
 
     pub fn is_settled(&self) -> bool {
-        self.active_chunks() == 0 && self.pending_explosions.is_empty()
+        self.active_chunks() == 0 && self.pending_explosions.is_empty() && self.particles.is_empty()
     }
 
     pub fn count(&self, mat: Material) -> usize {
@@ -137,6 +139,14 @@ impl World {
             hasher.write_i32(y);
             hasher.write_i32(radius);
         }
+        hasher.write_u64(self.particles.len() as u64);
+        for particle in &self.particles {
+            hasher.write_i32(particle.x.raw());
+            hasher.write_i32(particle.y.raw());
+            hasher.write_i32(particle.vx.raw());
+            hasher.write_i32(particle.vy.raw());
+            hasher.write_u8(particle.mat as u8);
+        }
         hasher.finish()
     }
 
@@ -153,13 +163,18 @@ impl World {
     }
 
     pub(crate) fn queue_explosion(&mut self, x: i32, y: i32, radius: i32) {
-        self.pending_explosions
-            .push_back(SimEvent::Explosion { x, y, radius });
+        let explosion = SimEvent::Explosion { x, y, radius };
+        if !self.pending_explosions.contains(&explosion) {
+            self.pending_explosions.push_back(explosion);
+        }
     }
 
     pub(crate) fn apply_pending_explosions(&mut self) {
         let count = self.pending_explosions.len().min(EXPLOSIONS_PER_TICK);
-        self.events.extend(self.pending_explosions.drain(..count));
+        let due: Vec<SimEvent> = self.pending_explosions.drain(..count).collect();
+        for SimEvent::Explosion { x, y, radius } in due {
+            self.explode(x, y, radius);
+        }
     }
 
     pub(crate) fn replace(&mut self, x: i32, y: i32, cell: Cell) {
