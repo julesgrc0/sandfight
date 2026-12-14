@@ -1,0 +1,30 @@
+---
+name: sandfight-web
+description: Construire et tester la version web (wasm32-unknown-emscripten) de Sand Fight.
+---
+
+# Version web de Sand Fight
+
+Toutes les commandes se lancent depuis la racine du workspace.
+
+- emsdk doit se trouver dans `~/emsdk` ou dans le dossier indiqué par `EMSDK`.
+- `cargo xtask web --release` construit la version web dans `target/web-dist`.
+- `cargo xtask serve --port 8080` sert ce dossier.
+
+Vérification dans le navigateur avec le Playwright MCP :
+
+1. naviguer vers http://127.0.0.1:8080 ;
+2. cliquer sur "Cliquer pour jouer" ;
+3. prendre une capture d'écran ;
+4. lire les messages de la console : aucune erreur.
+
+Pièges (docs/research/raylib-rs.md, section 10, points 1 à 8) :
+
+1. `EMCC_CFLAGS` doit être défini, même vide, sinon build.rs panique sur la cible emscripten.
+2. Définir `BINDGEN_EXTRA_CLANG_ARGS_wasm32_unknown_emscripten` vers le sysroot emscripten, sinon bindgen ne trouve pas `math.h`.
+3. `-sUSE_GLFW=3` est obligatoire ; `RUSTFLAGS` dans l'environnement remplace silencieusement les rustflags de la configuration.
+4. `simulate_infinite_loop = true` corrompt l'état et gèle l'onglet : utiliser `false`.
+5. Ne pas utiliser `window_should_close()` ni `set_target_fps` sur le web : utiliser la boucle `emscripten_set_main_loop_arg`.
+6. `get_clipboard_text()` fait avorter l'application sur le web : le garder derrière `#[cfg(not(target_os = "emscripten"))]`.
+7. L'audio web ne se débloque que sur un `click` ou `touchend` : prévoir un écran "Cliquer pour jouer".
+8. Un appui et un relâchement dans la même frame sont invisibles pour `is_key_pressed`, `is_mouse_button_pressed` et raygui : maintenir les touches et boutons au moins une frame (150 ms) dans les tests automatisés.

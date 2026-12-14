@@ -1,0 +1,189 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+
+use crate::run::{cargo, run_step, workspace_root};
+
+pub const WEB_TARGET: &str = "wasm32-unknown-emscripten";
+pub const BINDGEN_VAR: &str = "BINDGEN_EXTRA_CLANG_ARGS_wasm32_unknown_emscripten";
+pub const CLEARED_VARS: [&str; 3] = [
+    "RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CARGO_BUILD_RUSTFLAGS",
+];
+pub const DIST_FILES: [&str; 2] = ["sandfight.js", "sandfight.wasm"];
+
+pub fn profile_dir(release: bool) -> &'static str {
+    if release { "web" } else { "debug" }
+}
+
+pub fn build_args(release: bool) -> Vec<&'static str> {
+    let mut args = vec!["build", "-p", "sf-app", "--target", WEB_TARGET];
+    if release {
+        args.extend(["--profile", "web"]);
+    }
+    args
+}
+
+pub fn parse_env_dump(dump: &[u8]) -> HashMap<String, String> {
+    String::from_utf8_lossy(dump)
+        .split('\0')
+        .filter_map(|entry| entry.split_once('='))
+        .filter(|(key, _)| !key.is_empty())
+        .map(|(key, value)| (key.to_string(), value.to_string()))
+        .collect()
+}
+
+pub fn sysroot_arg(cache: &str) -> String {
+    format!("--sysroot={}/sysroot", cache.trim())
+}
+
+fn emsdk_env() -> Result<HashMap<String, String>> {
+    let emcc_ready = Command::new("emcc")
+        .arg("--version")
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if emcc_ready {
+        return Ok(HashMap::new());
+    }
+    let emsdk = std::env::var_os("EMSDK")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join("emsdk")))
+        .context("emsdk introuvable : définissez EMSDK ou installez emsdk dans ~/emsdk")?;
+    let script = emsdk.join("emsdk_env.sh");
+    if !script.is_file() {
+        bail!(
+            "emsdk introuvable : {} n'existe pas (voir docs/research/raylib-rs.md section 4)",
+            script.display()
+        );
+    }
+    let out = Command::new("bash")
+        .args(["-c", ". \"$1\" >/dev/null 2>&1 && env -0", "emsdk_env"])
+        .arg(&script)
+        .output()
+        .context("bash est requis pour charger emsdk_env.sh")?;
+    if !out.status.success() {
+        bail!("échec du chargement de {}", script.display());
+    }
+    Ok(parse_env_dump(&out.stdout))
+}
+
+fn em_config_cache(env: &HashMap<String, String>) -> Result<String> {
+    let out = Command::new("em-config")
+        .arg("CACHE")
+        .envs(env)
+        .output()
+        .context("em-config introuvable : emsdk est-il activé ?")?;
+    if !out.status.success() {
+        bail!("em-config CACHE a échoué");
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+}
+
+fn copy_file(from: &Path, to: &Path) -> Result<()> {
+    std::fs::copy(from, to)
+        .with_context(|| format!("copie de {} vers {}", from.display(), to.display()))?;
+    Ok(())
+}
+
+pub fn build(release: bool) -> Result<()> {
+    let root = workspace_root();
+    let env = emsdk_env()?;
+    let cache = em_config_cache(&env)?;
+    let mut command = cargo();
+    command.envs(&env);
+    for var in CLEARED_VARS {
+        command.env_remove(var);
+    }
+    command
+        .env(BINDGEN_VAR, sysroot_arg(&cache))
+        .args(build_args(release));
+    run_step(&mut command, "build wasm32-unknown-emscripten")?;
+    let out_dir = root
+        .join("target")
+        .join(WEB_TARGET)
+        .join(profile_dir(release));
+    let dist = root.join("target").join("web-dist");
+    std::fs::create_dir_all(&dist).with_context(|| format!("création de {}", dist.display()))?;
+    for name in DIST_FILES {
+        copy_file(&out_dir.join(name), &dist.join(name))?;
+    }
+    copy_file(
+        &root.join("web").join("index.html"),
+        &dist.join("index.html"),
+    )?;
+    let wasm_bytes = std::fs::metadata(dist.join("sandfight.wasm"))?.len();
+    println!(
+        "web : {} (sandfight.wasm {wasm_bytes} octets)",
+        dist.display()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn env_dump_is_split_on_nul() {
+        let env = parse_env_dump(b"PATH=/a:/b\0EMSDK=/home/u/emsdk\0\0=ignored\0");
+        assert_eq!(env.len(), 2);
+        assert_eq!(env["PATH"], "/a:/b");
+        assert_eq!(env["EMSDK"], "/home/u/emsdk");
+    }
+
+    #[test]
+    fn values_may_contain_equals() {
+        let env = parse_env_dump(b"EMCC_CFLAGS=-sA=1 -sB=2\0");
+        assert_eq!(env["EMCC_CFLAGS"], "-sA=1 -sB=2");
+    }
+
+    #[test]
+    fn sysroot_follows_cache() {
+        assert_eq!(
+            sysroot_arg("/home/u/emsdk/upstream/emscripten/cache\n"),
+            "--sysroot=/home/u/emsdk/upstream/emscripten/cache/sysroot"
+        );
+    }
+
+    #[test]
+    fn release_uses_web_profile() {
+        assert_eq!(profile_dir(true), "web");
+        assert_eq!(profile_dir(false), "debug");
+        assert_eq!(
+            build_args(false),
+            [
+                "build",
+                "-p",
+                "sf-app",
+                "--target",
+                "wasm32-unknown-emscripten"
+            ]
+        );
+        assert_eq!(
+            build_args(true),
+            [
+                "build",
+                "-p",
+                "sf-app",
+                "--target",
+                "wasm32-unknown-emscripten",
+                "--profile",
+                "web"
+            ]
+        );
+    }
+
+    #[test]
+    fn rustflags_are_cleared() {
+        for var in [
+            "RUSTFLAGS",
+            "CARGO_ENCODED_RUSTFLAGS",
+            "CARGO_BUILD_RUSTFLAGS",
+        ] {
+            assert!(CLEARED_VARS.contains(&var), "{var}");
+        }
+    }
+}

@@ -1,0 +1,31 @@
+pub mod actions;
+pub mod app;
+pub mod atlas;
+pub mod audio;
+pub mod brush;
+pub mod camera;
+pub mod gfx;
+pub mod input;
+pub mod layout;
+pub mod sandbox;
+pub mod stats;
+pub mod theme;
+pub mod timestep;
+pub mod ui;
+pub mod upload;
+#[cfg(target_os = "emscripten")]
+#[allow(unsafe_code)]
+pub mod web;
+
+pub fn run() {
+    #[cfg(not(target_os = "emscripten"))]
+    {
+        env_logger::init();
+        let mut app = app::App::new();
+        while !app.rl.window_should_close() {
+            app.frame();
+        }
+    }
+    #[cfg(target_os = "emscripten")]
+    web::start(app::App::new());
+}
