@@ -16,7 +16,7 @@ sf-game.workspace = true
 sf-net.workspace = true
 sf-session.workspace = true
 sf-assets.workspace = true
-raylib.workspace = true
+raylib = { workspace = true, features = ["raygui", "SUPPORT_IMAGE_GENERATION"] }
 log.workspace = true
 
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]

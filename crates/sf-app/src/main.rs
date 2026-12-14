@@ -1,1 +1,3 @@
-fn main() {}
+fn main() {
+    sf_app::run();
+}
