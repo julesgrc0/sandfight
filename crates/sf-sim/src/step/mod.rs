@@ -1,3 +1,4 @@
+mod liquid;
 mod powder;
 
 use crate::{CHUNK_SIZE, Cell, Material, MaterialKind, StepStats, World};
@@ -109,8 +110,11 @@ impl World {
             cell.flags &= !STEP_FLAGS;
             self.cells[index] = cell;
         }
-        if cell.mat.kind() == MaterialKind::Powder {
-            powder::update(self, x, y, cell, tick);
+        match cell.mat.kind() {
+            MaterialKind::Powder => powder::update(self, x, y, cell, tick),
+            MaterialKind::Liquid => liquid::update(self, x, y, cell, tick),
+            MaterialKind::Empty | MaterialKind::Static | MaterialKind::Gas | MaterialKind::Fire => {
+            }
         }
     }
 
@@ -123,6 +127,24 @@ impl World {
             }
         }
         false
+    }
+
+    fn flow(&mut self, x: i32, y: i32, preferred_side: i32, reach: i32, tick: &Tick) {
+        for side in [preferred_side, -preferred_side] {
+            let distance = self.empty_run(x, y, side, reach);
+            if distance > 0 {
+                self.move_cell(x, y, x + side * distance, y, tick);
+                return;
+            }
+        }
+    }
+
+    fn empty_run(&self, x: i32, y: i32, side: i32, reach: i32) -> i32 {
+        let mut distance = 0;
+        while distance < reach && self.material(x + side * (distance + 1), y) == Material::Empty {
+            distance += 1;
+        }
+        distance
     }
 
     fn move_cell(&mut self, x: i32, y: i32, to_x: i32, to_y: i32, tick: &Tick) {

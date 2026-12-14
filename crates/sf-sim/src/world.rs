@@ -147,7 +147,7 @@ impl World {
         }
     }
 
-    fn mark_around(&mut self, x: i32, y: i32) {
+    pub(crate) fn mark_around(&mut self, x: i32, y: i32) {
         self.chunks.mark(IRect::new(x - 1, y - 1, x + 1, y + 1));
     }
 }

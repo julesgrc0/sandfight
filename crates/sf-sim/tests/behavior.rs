@@ -266,3 +266,101 @@ fn powders_never_leave_the_world() {
     }
     assert_eq!(world.count(Material::Sand), sand);
 }
+
+#[test]
+fn water_levels_out() {
+    let mut world = World::new(40, 10, 14);
+    fill(&mut world, IRect::new(0, 0, 2, 9), Material::Water);
+    for _ in 0..600 {
+        world.step();
+    }
+    let water = cells_of(&world, Material::Water);
+    assert_eq!(water.len(), 30);
+    assert!(water.iter().all(|&(_, y)| y == 9), "{water:?}");
+}
+
+#[test]
+fn oil_floats_on_water() {
+    let mut world = World::new(10, 12, 16);
+    fill(&mut world, IRect::new(0, 8, 9, 11), Material::Oil);
+    fill(&mut world, IRect::new(0, 4, 9, 7), Material::Water);
+    for _ in 0..600 {
+        world.step();
+    }
+    let oil = cells_of(&world, Material::Oil);
+    let water = cells_of(&world, Material::Water);
+    assert_eq!((oil.len(), water.len()), (40, 40));
+    let deepest_oil = oil.iter().map(|&(_, y)| y).max();
+    let highest_water = water.iter().map(|&(_, y)| y).min();
+    assert!(deepest_oil < highest_water, "oil {oil:?} water {water:?}");
+}
+
+#[test]
+fn lava_flows_slower_than_water() {
+    let reach = |mat: Material| {
+        let mut world = World::new(60, 6, 18);
+        fill(&mut world, IRect::new(0, 3, 2, 5), mat);
+        for _ in 0..60 {
+            world.step();
+        }
+        let cells = cells_of(&world, mat);
+        assert_eq!(cells.len(), 9);
+        cells.iter().map(|&(x, _)| x).max().unwrap_or(0)
+    };
+    let water = reach(Material::Water);
+    let lava = reach(Material::Lava);
+    assert!(water > lava, "water reached {water}, lava reached {lava}");
+}
+
+#[test]
+fn liquids_conserve_mass() {
+    let mut world = World::new(32, 32, 20);
+    for y in 4..28 {
+        for x in 2..30 {
+            let mat = if (x + y) % 2 == 0 {
+                Material::Water
+            } else {
+                Material::Oil
+            };
+            world.place(x, y, mat);
+        }
+    }
+    let water = world.count(Material::Water);
+    let oil = world.count(Material::Oil);
+    for _ in 0..1000 {
+        world.step();
+    }
+    assert_eq!(world.count(Material::Water), water);
+    assert_eq!(world.count(Material::Oil), oil);
+}
+
+#[test]
+fn liquids_flow_to_the_farthest_empty_cell_within_dispersion() {
+    for (mat, open_reach) in [(Material::Water, 5), (Material::Oil, 4)] {
+        let mut open = World::new(12, 10, 22);
+        open.place(0, 9, mat);
+        open.step();
+        assert_eq!(
+            open.material(open_reach, 9),
+            mat,
+            "{mat:?} on an open floor"
+        );
+        let mut walled = World::new(12, 10, 22);
+        walled.place(0, 9, mat);
+        walled.place(3, 9, Material::Rock);
+        walled.step();
+        assert_eq!(walled.material(2, 9), mat, "{mat:?} before a wall");
+    }
+}
+
+#[test]
+fn lava_stays_awake_while_it_can_move() {
+    let mut world = World::new(8, 30, 24);
+    world.place(3, 0, Material::Lava);
+    for _ in 0..300 {
+        world.step();
+    }
+    let lava = cells_of(&world, Material::Lava);
+    assert_eq!(lava.len(), 1);
+    assert_eq!(lava[0].1, 29, "{lava:?}");
+}
