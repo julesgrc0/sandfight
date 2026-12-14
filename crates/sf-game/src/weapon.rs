@@ -1,0 +1,224 @@
+use serde::{Deserialize, Serialize};
+use sf_core::Fx;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum WeaponKind {
+    Rocket,
+    Grenade,
+    Rifle,
+    Dynamite,
+    Drill,
+    Airstrike,
+    SandBomb,
+    WaterBomb,
+    LavaCocktail,
+    AcidFlask,
+    Teleporter,
+    Mine,
+    RockWall,
+    Fist,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Aiming {
+    None,
+    Angle,
+    AngleAndPower,
+    Target,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct WeaponSpec {
+    pub name_fr: &'static str,
+    pub aiming: Aiming,
+    pub uses_fuse: bool,
+    pub shots: u8,
+    pub default_ammo: i8,
+    pub radius: i32,
+    pub damage: i32,
+    pub knockback: Fx,
+    pub wind: bool,
+}
+
+const fn spec(
+    name_fr: &'static str,
+    aiming: Aiming,
+    uses_fuse: bool,
+    shots: u8,
+    default_ammo: i8,
+    (radius, damage, knockback): (i32, i32, Fx),
+    wind: bool,
+) -> WeaponSpec {
+    WeaponSpec {
+        name_fr,
+        aiming,
+        uses_fuse,
+        shots,
+        default_ammo,
+        radius,
+        damage,
+        knockback,
+        wind,
+    }
+}
+
+static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
+    spec(
+        "Roquette",
+        Aiming::AngleAndPower,
+        false,
+        1,
+        -1,
+        (10, 45, Fx::from_ratio(5, 2)),
+        true,
+    ),
+    spec(
+        "Grenade",
+        Aiming::AngleAndPower,
+        true,
+        1,
+        -1,
+        (9, 40, Fx::from_ratio(11, 5)),
+        false,
+    ),
+    spec(
+        "Fusil",
+        Aiming::Angle,
+        false,
+        2,
+        -1,
+        (2, 20, Fx::ONE),
+        false,
+    ),
+    spec(
+        "Dynamite",
+        Aiming::None,
+        false,
+        1,
+        1,
+        (18, 70, Fx::from_ratio(7, 2)),
+        false,
+    ),
+    spec(
+        "Foreuse",
+        Aiming::None,
+        false,
+        1,
+        2,
+        (4, 0, Fx::ZERO),
+        false,
+    ),
+    spec(
+        "Frappe aérienne",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (8, 30, Fx::from_ratio(3, 2)),
+        true,
+    ),
+    spec(
+        "Bombe de sable",
+        Aiming::AngleAndPower,
+        false,
+        1,
+        2,
+        (12, 0, Fx::ZERO),
+        true,
+    ),
+    spec(
+        "Bombe d'eau",
+        Aiming::AngleAndPower,
+        false,
+        1,
+        2,
+        (12, 0, Fx::ZERO),
+        true,
+    ),
+    spec(
+        "Cocktail de lave",
+        Aiming::AngleAndPower,
+        false,
+        1,
+        1,
+        (7, 0, Fx::ZERO),
+        true,
+    ),
+    spec(
+        "Fiole d'acide",
+        Aiming::AngleAndPower,
+        false,
+        1,
+        1,
+        (8, 0, Fx::ZERO),
+        true,
+    ),
+    spec(
+        "Téléporteur",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
+    spec(
+        "Mine",
+        Aiming::None,
+        false,
+        1,
+        2,
+        (10, 40, Fx::from_int(2)),
+        false,
+    ),
+    spec(
+        "Mur de roche",
+        Aiming::Angle,
+        false,
+        1,
+        2,
+        (20, 0, Fx::ZERO),
+        false,
+    ),
+    spec(
+        "Coup de poing",
+        Aiming::None,
+        false,
+        1,
+        -1,
+        (0, 30, Fx::from_int(3)),
+        false,
+    ),
+];
+
+impl WeaponKind {
+    pub const COUNT: usize = 14;
+    pub const ALL: [WeaponKind; 14] = [
+        WeaponKind::Rocket,
+        WeaponKind::Grenade,
+        WeaponKind::Rifle,
+        WeaponKind::Dynamite,
+        WeaponKind::Drill,
+        WeaponKind::Airstrike,
+        WeaponKind::SandBomb,
+        WeaponKind::WaterBomb,
+        WeaponKind::LavaCocktail,
+        WeaponKind::AcidFlask,
+        WeaponKind::Teleporter,
+        WeaponKind::Mine,
+        WeaponKind::RockWall,
+        WeaponKind::Fist,
+    ];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn from_index(index: usize) -> Option<WeaponKind> {
+        WeaponKind::ALL.get(index).copied()
+    }
+
+    pub fn spec(self) -> &'static WeaponSpec {
+        &SPECS[self.index()]
+    }
+}

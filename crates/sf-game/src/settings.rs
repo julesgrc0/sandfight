@@ -1,0 +1,146 @@
+use crate::tuning::{MAX_HP, TICKS_PER_SECOND};
+use crate::weapon::WeaponKind;
+use serde::{Deserialize, Serialize};
+use sf_sim::Material;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MapSize {
+    Small,
+    Medium,
+    Large,
+    Huge,
+}
+
+impl MapSize {
+    pub const ALL: [MapSize; 4] = [
+        MapSize::Small,
+        MapSize::Medium,
+        MapSize::Large,
+        MapSize::Huge,
+    ];
+
+    pub fn dimensions(self) -> (i32, i32) {
+        match self {
+            MapSize::Small => (320, 180),
+            MapSize::Medium => (480, 270),
+            MapSize::Large => (640, 360),
+            MapSize::Huge => (960, 540),
+        }
+    }
+
+    pub fn name_fr(self) -> &'static str {
+        match self {
+            MapSize::Small => "Petite",
+            MapSize::Medium => "Moyenne",
+            MapSize::Large => "Grande",
+            MapSize::Huge => "Immense",
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CrateRate {
+    Off,
+    Rare,
+    Normal,
+    Frequent,
+}
+
+impl CrateRate {
+    pub fn chance(self) -> (u32, u32) {
+        match self {
+            CrateRate::Off => (0, 1),
+            CrateRate::Rare => (1, 6),
+            CrateRate::Normal => (1, 3),
+            CrateRate::Frequent => (1, 2),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct GameSettings {
+    pub map_size: MapSize,
+    pub max_players: u8,
+    pub units_per_player: u8,
+    pub unit_hp: i32,
+    pub build_seconds: u32,
+    pub turn_seconds: u32,
+    pub retreat_seconds: u32,
+    pub wind: bool,
+    pub fall_damage: bool,
+    pub rounds_to_win: u8,
+    pub crates: CrateRate,
+    pub build_budget: Option<u32>,
+    pub sudden_death_turn: Option<u32>,
+    pub materials: Vec<Material>,
+    pub ammo: [i8; WeaponKind::COUNT],
+}
+
+fn default_materials() -> Vec<Material> {
+    Material::paintable().collect()
+}
+
+fn default_ammo() -> [i8; WeaponKind::COUNT] {
+    WeaponKind::ALL.map(|weapon| weapon.spec().default_ammo)
+}
+
+impl Default for GameSettings {
+    fn default() -> GameSettings {
+        GameSettings {
+            map_size: MapSize::Medium,
+            max_players: 4,
+            units_per_player: 2,
+            unit_hp: 100,
+            build_seconds: 90,
+            turn_seconds: 45,
+            retreat_seconds: 3,
+            wind: true,
+            fall_damage: true,
+            rounds_to_win: 2,
+            crates: CrateRate::Normal,
+            build_budget: None,
+            sudden_death_turn: Some(20),
+            materials: default_materials(),
+            ammo: default_ammo(),
+        }
+    }
+}
+
+impl GameSettings {
+    pub fn sanitized(&self) -> GameSettings {
+        let mut materials: Vec<Material> = Vec::new();
+        for &material in &self.materials {
+            if material.is_paintable() && !materials.contains(&material) {
+                materials.push(material);
+            }
+        }
+        if materials.is_empty() {
+            materials = default_materials();
+        }
+        let mut ammo = self.ammo.map(|count| count.clamp(-1, 9));
+        if ammo.iter().all(|&count| count == 0) {
+            ammo = default_ammo();
+        }
+        GameSettings {
+            map_size: self.map_size,
+            max_players: self.max_players.clamp(2, 8),
+            units_per_player: self.units_per_player.clamp(1, 4),
+            unit_hp: self.unit_hp.clamp(10, MAX_HP),
+            build_seconds: self.build_seconds.clamp(15, 600),
+            turn_seconds: self.turn_seconds.clamp(5, 180),
+            retreat_seconds: self.retreat_seconds.clamp(0, 10),
+            wind: self.wind,
+            fall_damage: self.fall_damage,
+            rounds_to_win: self.rounds_to_win.clamp(1, 9),
+            crates: self.crates,
+            build_budget: self.build_budget.map(|budget| budget.clamp(50, 1_000_000)),
+            sudden_death_turn: self.sudden_death_turn.map(|turn| turn.clamp(1, 999)),
+            materials,
+            ammo,
+        }
+    }
+
+    pub fn ticks(seconds: u32) -> u32 {
+        seconds * TICKS_PER_SECOND
+    }
+}
