@@ -8,6 +8,8 @@ const DUNE_LEFT: i32 = 20;
 const DUNE_RIGHT: i32 = 170;
 const DUNE_HEIGHT: i32 = 30;
 
+const IDLE_SETTLE_LIMIT: u32 = 20_000;
+
 const CALM_WIDTH: i32 = 128;
 const CALM_HEIGHT: i32 = 96;
 const CALM_FLOOR_TOP: i32 = 88;
@@ -114,5 +116,75 @@ pub fn calm_scene(seed: u64) -> World {
         CALM_WATER_TOP - 1,
         Material::Sand,
     );
+    world
+}
+
+pub fn sand_rain(width: i32, height: i32, seed: u64) -> World {
+    let mut world = World::new(width, height, seed);
+    fill(&mut world, 0, 0, width - 1, height / 3 - 1, Material::Sand);
+    world
+}
+
+pub fn water_pool(width: i32, height: i32, seed: u64) -> World {
+    let mut world = World::new(width, height, seed);
+    let dam_x = width / 2;
+    let surface = height / 2;
+    fill(
+        &mut world,
+        0,
+        surface,
+        dam_x - 1,
+        height - 1,
+        Material::Water,
+    );
+    fill(
+        &mut world,
+        dam_x,
+        surface,
+        dam_x,
+        height - 1,
+        Material::Rock,
+    );
+    world
+}
+
+pub fn idle_terrain(width: i32, height: i32, seed: u64) -> World {
+    let mut world = World::new(width, height, seed);
+    let rock_top = height * 5 / 6;
+    let dirt_top = height * 3 / 4;
+    fill(
+        &mut world,
+        0,
+        rock_top,
+        width - 1,
+        height - 1,
+        Material::Rock,
+    );
+    fill(
+        &mut world,
+        0,
+        dirt_top,
+        width - 1,
+        rock_top - 1,
+        Material::Dirt,
+    );
+    let pile_middle = width / 2;
+    let pile_half_width = width / 8;
+    for x in pile_middle - pile_half_width..=pile_middle + pile_half_width {
+        let pile_height = pile_half_width - (x - pile_middle).abs();
+        fill(
+            &mut world,
+            x,
+            dirt_top - pile_height,
+            x,
+            dirt_top - 1,
+            Material::Sand,
+        );
+    }
+    let mut steps = 0;
+    while !world.is_settled() && steps < IDLE_SETTLE_LIMIT {
+        world.step();
+        steps += 1;
+    }
     world
 }

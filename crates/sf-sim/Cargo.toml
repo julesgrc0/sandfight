@@ -14,5 +14,9 @@ thiserror.workspace = true
 proptest.workspace = true
 criterion.workspace = true
 
+[[bench]]
+name = "sim"
+harness = false
+
 [lints]
 workspace = true
