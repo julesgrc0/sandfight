@@ -32,12 +32,13 @@ pub enum Phase {
     MatchOver,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Game {
     pub(crate) settings: GameSettings,
     pub(crate) player_count: usize,
     pub(crate) map_snapshot: Vec<u8>,
     pub(crate) spawns: Vec<IVec2>,
+    #[serde(with = "crate::save::world_bytes")]
     pub(crate) world: World,
     pub(crate) rng: Rng,
     pub(crate) tick: u64,
@@ -46,6 +47,7 @@ pub struct Game {
     pub(crate) phase_limit: u32,
     pub(crate) units: Vec<Unit>,
     pub(crate) projectiles: Vec<Projectile>,
+    #[serde(skip)]
     pub(crate) events: Vec<GameEvent>,
     pub(crate) wind: i32,
     pub(crate) active_player: Option<u8>,

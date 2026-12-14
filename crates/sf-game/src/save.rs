@@ -1,0 +1,192 @@
+use crate::game::Game;
+use crate::projectile::Projectile;
+use crate::unit::{Facing, Motion, Unit};
+use sf_core::{Fx, FxVec2, StateHasher};
+
+const SAVE_VERSION: u8 = 1;
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum LoadError {
+    #[error("sauvegarde illisible")]
+    Corrupt,
+    #[error("version de sauvegarde inconnue : {0}")]
+    BadVersion(u8),
+}
+
+pub(crate) mod world_bytes {
+    use serde::de::Error;
+    use serde::{Deserialize, Deserializer, Serializer};
+    use sf_sim::World;
+
+    pub fn serialize<S: Serializer>(world: &World, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(&world.snapshot())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<World, D::Error> {
+        let bytes = Vec::<u8>::deserialize(deserializer)?;
+        World::from_snapshot(&bytes).map_err(D::Error::custom)
+    }
+}
+
+impl Game {
+    pub fn checksum(&self) -> u64 {
+        let mut hasher = StateHasher::new();
+        hasher.write_u64(self.tick);
+        hasher.write_u8(self.phase as u8);
+        hasher.write_u32(self.phase_elapsed);
+        hasher.write_u32(self.phase_limit);
+        hasher.write_u64(self.rng.state());
+        hasher.write_i32(self.wind);
+        write_option_u8(&mut hasher, self.active_player);
+        write_option_u8(&mut hasher, self.active_unit);
+        write_option_u8(&mut hasher, self.last_player);
+        for slot in &self.last_slots {
+            write_option_u8(&mut hasher, *slot);
+        }
+        hasher.write_u8(self.selected_weapon.index() as u8);
+        hasher.write_u32(self.power);
+        hasher.write_u8(u8::from(self.charging));
+        hasher.write_u8(self.fuse_seconds);
+        match self.target {
+            Some(target) => {
+                hasher.write_u8(1);
+                hasher.write_i32(target.x);
+                hasher.write_i32(target.y);
+            }
+            None => hasher.write_u8(0),
+        }
+        hasher.write_u8(self.shots_left);
+        hasher.write_u8(u8::from(self.shot_fired));
+        hasher.write_u16(self.previous_buttons.bits());
+        hasher.write_u32(self.units.len() as u32);
+        for unit in &self.units {
+            write_unit(&mut hasher, unit);
+        }
+        hasher.write_u32(self.projectiles.len() as u32);
+        for projectile in &self.projectiles {
+            write_projectile(&mut hasher, projectile);
+        }
+        for table in &self.ammo {
+            for &count in table {
+                hasher.write_u8(count as u8);
+            }
+        }
+        for &score in &self.scores {
+            hasher.write_u8(score);
+        }
+        hasher.write_u32(self.round);
+        hasher.write_u32(self.drawn_rounds);
+        hasher.write_u64(self.world.checksum());
+        hasher.finish()
+    }
+
+    pub fn save(&self) -> Vec<u8> {
+        let mut bytes = vec![SAVE_VERSION];
+        if let Ok(body) = postcard::to_allocvec(self) {
+            bytes.extend_from_slice(&body);
+        }
+        bytes
+    }
+
+    pub fn load(data: &[u8]) -> Result<Game, LoadError> {
+        let (&version, body) = data.split_first().ok_or(LoadError::Corrupt)?;
+        if version != SAVE_VERSION {
+            return Err(LoadError::BadVersion(version));
+        }
+        let (game, rest) =
+            postcard::take_from_bytes::<Game>(body).map_err(|_| LoadError::Corrupt)?;
+        if !rest.is_empty() || !game.is_consistent() {
+            return Err(LoadError::Corrupt);
+        }
+        Ok(game)
+    }
+
+    pub fn winner(&self) -> Option<u8> {
+        if self.phase == crate::game::Phase::MatchOver {
+            self.leader()
+        } else {
+            None
+        }
+    }
+
+    fn is_consistent(&self) -> bool {
+        let per_player = usize::from(self.settings.units_per_player);
+        let total = self.player_count * per_player;
+        let players = self.player_count;
+        let units_valid = self.units.is_empty()
+            || (self.units.len() == total
+                && self.units.iter().enumerate().all(|(index, unit)| {
+                    usize::from(unit.id) == index && usize::from(unit.player) == index / per_player
+                }));
+        self.settings == self.settings.sanitized()
+            && (2..=usize::from(self.settings.max_players)).contains(&players)
+            && self.ammo.len() == players
+            && self.scores.len() == players
+            && self.last_slots.len() == players
+            && units_valid
+            && self.active_player.is_none_or(|p| usize::from(p) < players)
+            && self.last_player.is_none_or(|p| usize::from(p) < players)
+            && self
+                .active_unit
+                .is_none_or(|id| usize::from(id) < self.units.len())
+            && self
+                .last_slots
+                .iter()
+                .all(|slot| slot.is_none_or(|s| usize::from(s) < per_player))
+    }
+}
+
+fn write_option_u8(hasher: &mut StateHasher, value: Option<u8>) {
+    match value {
+        Some(value) => {
+            hasher.write_u8(1);
+            hasher.write_u8(value);
+        }
+        None => hasher.write_u8(0),
+    }
+}
+
+fn write_fx(hasher: &mut StateHasher, value: Fx) {
+    hasher.write_i32(value.raw());
+}
+
+fn write_vec(hasher: &mut StateHasher, value: FxVec2) {
+    write_fx(hasher, value.x);
+    write_fx(hasher, value.y);
+}
+
+fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
+    hasher.write_u8(unit.id);
+    hasher.write_u8(unit.player);
+    write_vec(hasher, unit.pos);
+    write_vec(hasher, unit.vel);
+    hasher.write_i32(unit.hp);
+    hasher.write_u8(u8::from(unit.alive));
+    hasher.write_u8(match unit.facing {
+        Facing::Left => 0,
+        Facing::Right => 1,
+    });
+    hasher.write_u8(match unit.motion {
+        Motion::Grounded => 0,
+        Motion::Airborne => 1,
+        Motion::Parachute => 2,
+    });
+    hasher.write_i32(unit.aim_degrees);
+    hasher.write_u32(unit.walk_clock);
+    hasher.write_u32(unit.hazard_clock);
+}
+
+fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
+    hasher.write_u8(projectile.weapon.index() as u8);
+    hasher.write_u8(projectile.owner);
+    write_vec(hasher, projectile.pos);
+    write_vec(hasher, projectile.vel);
+    hasher.write_u32(projectile.age);
+    match projectile.fuse {
+        Some(fuse) => {
+            hasher.write_u8(1);
+            hasher.write_u32(fuse);
+        }
+        None => hasher.write_u8(0),
+    }
+}
