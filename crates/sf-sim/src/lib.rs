@@ -2,6 +2,7 @@ mod cell;
 mod chunk;
 mod event;
 mod material;
+pub mod scenes;
 mod step;
 mod world;
 
