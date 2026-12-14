@@ -1,15 +1,22 @@
-use crate::{CHUNK_SIZE, Cell, StepStats, World};
+mod powder;
+
+use crate::{CHUNK_SIZE, Cell, Material, MaterialKind, StepStats, World};
+use sf_core::{IRect, hash32};
 
 pub(crate) const STEP_FLAGS: u8 = Cell::FLAG_MOVED | Cell::FLAG_CLOCK;
 
 struct Tick {
     clock: u8,
+    key: u32,
 }
 
 impl Tick {
-    fn new(number: u64) -> Tick {
-        let clock = if number & 1 == 0 { 0 } else { Cell::FLAG_CLOCK };
-        Tick { clock }
+    fn new(number: u64, seed: u64) -> Tick {
+        let mixed = number ^ seed;
+        Tick {
+            clock: if number & 1 == 0 { 0 } else { Cell::FLAG_CLOCK },
+            key: (mixed ^ (mixed >> 32)) as u32,
+        }
     }
 
     fn left_to_right(&self) -> bool {
@@ -19,11 +26,30 @@ impl Tick {
     fn moved_this_tick(&self, cell: Cell) -> bool {
         cell.flags & STEP_FLAGS == Cell::FLAG_MOVED | self.clock
     }
+
+    fn stamp_moved(&self, cell: Cell) -> Cell {
+        Cell {
+            flags: (cell.flags & !STEP_FLAGS) | Cell::FLAG_MOVED | self.clock,
+            ..cell
+        }
+    }
+
+    fn hash(&self, x: i32, y: i32) -> u32 {
+        hash32(x as u32, y as u32, self.key)
+    }
+}
+
+fn can_displace(mover: Material, target: Material) -> bool {
+    match target.kind() {
+        MaterialKind::Empty | MaterialKind::Gas | MaterialKind::Fire => true,
+        MaterialKind::Liquid => target.props().density < mover.props().density,
+        MaterialKind::Static | MaterialKind::Powder => false,
+    }
 }
 
 impl World {
     pub fn step(&mut self) {
-        let tick = Tick::new(self.tick);
+        let tick = Tick::new(self.tick, self.seed);
         self.stats = StepStats {
             active_chunks: self.chunks.begin_tick(),
             ..StepStats::default()
@@ -75,9 +101,46 @@ impl World {
     fn visit(&mut self, x: i32, y: i32, tick: &Tick) {
         self.stats.visited_cells += 1;
         let index = self.index(x, y);
-        let cell = self.cells[index];
-        if cell.flags & Cell::FLAG_MOVED != 0 && !tick.moved_this_tick(cell) {
-            self.cells[index].flags &= !STEP_FLAGS;
+        let mut cell = self.cells[index];
+        if cell.flags & Cell::FLAG_MOVED != 0 {
+            if tick.moved_this_tick(cell) {
+                return;
+            }
+            cell.flags &= !STEP_FLAGS;
+            self.cells[index] = cell;
         }
+        if cell.mat.kind() == MaterialKind::Powder {
+            powder::update(self, x, y, cell, tick);
+        }
+    }
+
+    fn fall(&mut self, x: i32, y: i32, mover: Material, first_side: i32, tick: &Tick) -> bool {
+        let below = y + 1;
+        for dx in [0, first_side, -first_side] {
+            if can_displace(mover, self.material(x + dx, below)) {
+                self.move_cell(x, y, x + dx, below, tick);
+                return true;
+            }
+        }
+        false
+    }
+
+    fn move_cell(&mut self, x: i32, y: i32, to_x: i32, to_y: i32, tick: &Tick) {
+        let from = self.index(x, y);
+        let to = self.index(to_x, to_y);
+        let displaced = self.cells[to];
+        self.cells[to] = tick.stamp_moved(self.cells[from]);
+        self.cells[from] = if displaced.mat == Material::Empty {
+            Cell::EMPTY
+        } else {
+            tick.stamp_moved(displaced)
+        };
+        self.chunks.mark(IRect::new(
+            x.min(to_x) - 1,
+            y.min(to_y) - 1,
+            x.max(to_x) + 1,
+            y.max(to_y) + 1,
+        ));
+        self.stats.moved_cells += 1;
     }
 }

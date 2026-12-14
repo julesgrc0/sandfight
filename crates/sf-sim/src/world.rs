@@ -19,7 +19,7 @@ pub struct StepStats {
 pub struct World {
     width: i32,
     pub(crate) height: i32,
-    seed: u64,
+    pub(crate) seed: u64,
     pub(crate) tick: u64,
     pub(crate) cells: Vec<Cell>,
     pub(crate) chunks: ChunkGrid,

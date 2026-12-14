@@ -170,3 +170,99 @@ fn wake_rect_is_clipped_to_the_world() {
     world.step();
     assert_eq!(world.last_stats().visited_cells, 11 * 6);
 }
+
+fn fill(world: &mut World, rect: IRect, mat: Material) {
+    for y in rect.min_y..=rect.max_y {
+        for x in rect.min_x..=rect.max_x {
+            world.place(x, y, mat);
+        }
+    }
+}
+
+fn cells_of(world: &World, mat: Material) -> Vec<(i32, i32)> {
+    let mut found = Vec::new();
+    for y in 0..world.height() {
+        for x in 0..world.width() {
+            if world.material(x, y) == mat {
+                found.push((x, y));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn sand_falls_to_floor() {
+    let mut world = World::new(16, 16, 4);
+    world.place(5, 0, Material::Sand);
+    for _ in 0..20 {
+        world.step();
+    }
+    assert_eq!(world.material(5, 15), Material::Sand);
+    assert_eq!(world.count(Material::Sand), 1);
+}
+
+#[test]
+fn sand_forms_a_pile() {
+    let mut world = World::new(17, 12, 6);
+    for _ in 0..9 {
+        world.place(8, 0, Material::Sand);
+        for _ in 0..3 {
+            world.step();
+        }
+    }
+    for _ in 0..200 {
+        world.step();
+    }
+    let sand = cells_of(&world, Material::Sand);
+    let on_floor = sand.iter().filter(|&&(_, y)| y == 11).count();
+    assert_eq!(sand.len(), 9);
+    assert!(on_floor >= 3, "{on_floor} grains on the floor");
+    assert!(sand.iter().all(|&(_, y)| y >= 8), "{sand:?}");
+}
+
+#[test]
+fn sand_sinks_through_water() {
+    let mut world = World::new(8, 10, 8);
+    fill(&mut world, IRect::new(0, 6, 7, 9), Material::Water);
+    fill(&mut world, IRect::new(2, 3, 5, 4), Material::Sand);
+    let water = world.count(Material::Water);
+    for _ in 0..300 {
+        world.step();
+    }
+    let sand = cells_of(&world, Material::Sand);
+    assert_eq!(sand.len(), 8);
+    assert!(sand.iter().all(|&(_, y)| y >= 6), "{sand:?}");
+    assert_eq!(world.count(Material::Water), water);
+}
+
+#[test]
+fn sand_falls_through_smoke_and_rests_on_lava() {
+    let mut world = World::new(5, 8, 12);
+    fill(&mut world, IRect::new(0, 7, 4, 7), Material::Lava);
+    fill(&mut world, IRect::new(2, 2, 2, 5), Material::Smoke);
+    world.place(2, 0, Material::Sand);
+    for _ in 0..30 {
+        world.step();
+    }
+    assert_eq!(world.material(2, 6), Material::Sand);
+    assert_eq!(world.count(Material::Lava), 5);
+}
+
+#[test]
+fn powders_never_leave_the_world() {
+    let mut world = World::new(30, 20, 10);
+    for x in 0..30 {
+        world.place(x, 0, Material::Sand);
+        world.place(x, 19, Material::Sand);
+    }
+    for y in 0..20 {
+        world.place(0, y, Material::Sand);
+        world.place(29, y, Material::Sand);
+    }
+    let sand = world.count(Material::Sand);
+    for _ in 0..300 {
+        world.step();
+    }
+    assert_eq!(world.count(Material::Sand), sand);
+}
