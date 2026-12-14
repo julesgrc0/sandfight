@@ -8,6 +8,8 @@ pub(crate) struct ChunkGrid {
     columns: i32,
     current: Vec<IRect>,
     next: Vec<IRect>,
+    render: Vec<IRect>,
+    render_all: bool,
 }
 
 impl ChunkGrid {
@@ -19,6 +21,8 @@ impl ChunkGrid {
             columns,
             current: vec![IRect::EMPTY; count],
             next: vec![IRect::EMPTY; count],
+            render: vec![IRect::EMPTY; count],
+            render_all: true,
         }
     }
 
@@ -56,6 +60,26 @@ impl ChunkGrid {
                 self.next[index] = self.next[index].union(&part);
             }
         }
+    }
+
+    pub(crate) fn mark_render(&mut self, x: i32, y: i32) {
+        let index = self.index(x / CHUNK_SIZE, y / CHUNK_SIZE);
+        self.render[index].include(x, y);
+    }
+
+    pub(crate) fn take_render(&mut self) -> Vec<IRect> {
+        if std::mem::take(&mut self.render_all) {
+            self.render.fill(IRect::EMPTY);
+            return vec![self.bounds];
+        }
+        let dirty = self
+            .render
+            .iter()
+            .copied()
+            .filter(|rect| !rect.is_empty())
+            .collect();
+        self.render.fill(IRect::EMPTY);
+        dirty
     }
 
     fn index(&self, column: i32, row: i32) -> usize {

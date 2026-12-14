@@ -182,6 +182,7 @@ impl World {
         let index = self.index(x, y);
         if self.cells[index] != cell {
             self.cells[index] = cell;
+            self.chunks.mark_render(x, y);
             self.mark_around(x, y);
         }
     }

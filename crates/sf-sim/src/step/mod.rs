@@ -234,6 +234,8 @@ impl World {
         } else {
             tick.stamp_moved(displaced)
         };
+        self.chunks.mark_render(x, y);
+        self.chunks.mark_render(to_x, to_y);
         self.chunks.mark(IRect::new(
             x.min(to_x) - 1,
             y.min(to_y) - 1,
