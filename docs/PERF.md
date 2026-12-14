@@ -1,0 +1,36 @@
+# Performances de la simulation
+
+Date : 2026-12-14
+
+Machine : Apple M4 (machine de référence de la section 11 de DESIGN.md), profil bench de cargo (release), exécution native.
+
+Commande : `cargo bench -p sf-sim --bench sim -- --warm-up-time 1 --measurement-time 3`
+
+## Mesures
+
+| Mesure | Médiane | Budget natif (DESIGN.md section 11) | Verdict |
+|---|---|---|---|
+| step_sand_rain_640x360 (tiers supérieur en chute, pire cas de mouvement) | 997 µs | < 4 ms | respecté, marge x4 |
+| step_water_pool_640x360 (bassin qui se vide après retrait du barrage) | 462 µs | < 4 ms | respecté, marge x8 |
+| step_busy_480x270 (scène chargée après 100 ticks) | 12 µs | aucun budget dédié | indicatif |
+| step_idle_640x360 (terrain au repos) | 1,5 µs | < 0,2 ms | respecté, marge x130 |
+| explode_r16 | 9,5 µs | aucun budget dédié | indicatif |
+| snapshot_640x360 | 385 µs | aucun budget dédié | indicatif |
+| checksum_640x360 | 222 µs | aucun budget dédié | indicatif |
+
+Les budgets web (x2) sont respectés a fortiori. Le budget d'image complète et la mémoire ne sont pas mesurés ici : ils dépendent du rendu et de l'application.
+
+## Remarques
+
+- La scène chargée est presque entièrement au repos après 100 ticks : le sommeil des chunks fonctionne, mais cette mesure ne représente pas un pire cas. Le pire cas est couvert par step_sand_rain_640x360.
+- Les mesures de step et d'explosion excluent le clonage du monde (iter_batched).
+
+## Points chauds suspectés
+
+- Parcours des rectangles sales : chaque cellule visitée relit son chunk (`chunks.dirty`) à chaque itération de la boucle de balayage.
+- Réveil des chunks à chaque déplacement : `move_cell` recalcule l'intersection et l'union de rectangles pour une zone de 3x3 cellules, puis marque deux cellules pour le rendu.
+- Tirage aléatoire : chaque cellule active appelle `hash32` plusieurs fois (côté, dés de réaction).
+- Checksum : le hachage d'état traite quatre octets par cellule sans traitement par blocs.
+- Snapshot : la compression par plages compare cellule par cellule et pousse les octets un à un.
+
+Aucune optimisation n'a été faite au-delà de l'existant dans cette passe.
