@@ -142,6 +142,26 @@ Les cadres `ui_panel`, `ui_button` et `ui_field` se découpent en 9 parties : co
 | `ui.sfs` | `ui_field` | 9x9 | 2 | non | champ de texte normal, actif |
 | `ui.sfs` | `ui_knob` | 5x7 | 1 | non | curseur de glissière |
 
+## Police bitmap
+
+`Font::load()` lit `crates/sf-assets/data/font.sfs`, intégré au binaire. La police couvre exactement les caractères de `FONT_CHARS` : l'ASCII imprimable, de l'espace à `~`, et les lettres accentuées du français `éèêëàâäùûüîïôöç` et `ÉÈÊËÀÂÄÙÛÜÎÏÔÖÇ`.
+
+L'en-tête `font 11 9` donne des glyphes de 11 lignes, la ligne de base passant sous la ligne 8 :
+
+| Lignes | Contenu |
+| --- | --- |
+| 0 et 1 | accents des capitales |
+| 2 à 8 | capitales et chiffres (la queue du `Q` peut descendre en 9), hampes de `b d f h k l t` |
+| 2 et 3 | accents des minuscules, points de `i` et `j` |
+| 4 à 8 | hauteur d'x des minuscules |
+| 9 et 10 | jambages de `g j p q y` et cédilles |
+
+- Chaque glyphe a sa largeur : 5 px pour la plupart des lettres et des chiffres, 1 à 3 px pour la ponctuation étroite, 3 px pour l'espace. `advance` vaut la largeur plus 1 et `line_height` vaut 12.
+- Un caractère absent de `FONT_CHARS` prend le glyphe et l'avance de `?`. `\n` passe à la ligne sans rien dessiner, `\r` est ignoré.
+- `measure(texte)` renvoie la largeur de la ligne la plus large (somme des avances moins 1, 0 pour une ligne vide) et la hauteur `lignes * 12 - 1`.
+- `layout(texte)` renvoie un `GlyphPlacement` par caractère dessiné, espaces compris, au coin haut gauche du glyphe, lignes alignées à gauche.
+- `render(texte, couleur)` renvoie une image de la taille donnée par `measure`, l'encre dans la couleur demandée, le reste transparent.
+
 ## Sons
 
 Les effets sonores sont synthétisés sans aucune lecture de fichier : chaque préréglage de `Sfx` décrit un `SynthParams` et `Sfx::wav()` renvoie les octets d'un WAV mono, 44 100 Hz, PCM 16 bits.

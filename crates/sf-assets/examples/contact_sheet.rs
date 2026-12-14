@@ -3,7 +3,9 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::Path;
 
-use sf_assets::{Catalog, PALETTE, Rgba, RgbaImage, SpriteId, Team, compose_grid};
+use sf_assets::{
+    Catalog, FONT_CHARS, Font, PALETTE, Rgba, RgbaImage, SpriteId, Team, compose_grid,
+};
 
 const SHEET_BACKGROUND: Rgba = Rgba::hex(0x303038);
 const SWATCH_SIZE: u32 = 16;
@@ -12,6 +14,18 @@ const PALETTE_COLUMNS: usize = 8;
 const SPRITE_SCALE: u32 = 4;
 const SPRITE_GAP: u32 = 4;
 const SPRITE_BACKDROP: Rgba = Rgba::hex(0x8fa3b0);
+const FONT_SCALE: u32 = 3;
+const FONT_COLUMNS: usize = 16;
+const FONT_GAP: u32 = 6;
+const FONT_INK: Rgba = Rgba::hex(0xfffaf0);
+const GLYPH_BODY: Rgba = Rgba::hex(0x425468);
+const GLYPH_DESCENT: Rgba = Rgba::hex(0x2a3a66);
+const FONT_SAMPLES: [&str; 4] = [
+    "SAND FIGHT",
+    "Portez ce vieux whisky au juge blond qui fume !",
+    "Équipe Zoé : à l'assaut, ça déménage ! 0123456789",
+    "ÀÂÄÇÉÈÊËÎÏÔÖÙÛÜ àâäçéèêëîïôöùûü",
+];
 
 fn write_png(path: &Path, image: &RgbaImage) -> Result<(), Box<dyn Error>> {
     let mut encoder = png::Encoder::new(
@@ -91,6 +105,30 @@ fn sprite_sheet() -> RgbaImage {
     compose_grid(&rows, 1, 0, SHEET_BACKGROUND)
 }
 
+fn glyph_cell(font: &Font, ch: char) -> RgbaImage {
+    let glyph = font.glyph(ch);
+    let mut cell = RgbaImage::filled(glyph.width, font.height(), GLYPH_BODY);
+    let descent = RgbaImage::filled(glyph.width, font.height() - font.baseline(), GLYPH_DESCENT);
+    cell.blit(&descent, 0, font.baseline() as i32);
+    cell.blit(&glyph.to_image(FONT_INK), 0, 0);
+    cell.scaled(FONT_SCALE)
+}
+
+fn font_sheet() -> RgbaImage {
+    let font = Font::load();
+    let cells: Vec<RgbaImage> = FONT_CHARS.chars().map(|ch| glyph_cell(&font, ch)).collect();
+    let glyphs = compose_grid(&cells, FONT_COLUMNS, FONT_GAP, SHEET_BACKGROUND);
+    let samples = font
+        .render(&FONT_SAMPLES.join("\n"), FONT_INK)
+        .scaled(FONT_SCALE);
+    let width = glyphs.width.max(samples.width + 2 * FONT_GAP);
+    let height = glyphs.height + samples.height + FONT_GAP;
+    let mut sheet = RgbaImage::filled(width, height, SHEET_BACKGROUND);
+    sheet.blit(&glyphs, 0, 0);
+    sheet.blit(&samples, FONT_GAP as i32, glyphs.height as i32);
+    sheet
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
     let out_dir = std::env::args()
         .nth(1)
@@ -99,5 +137,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(out_dir)?;
     write_png(&out_dir.join("palette.png"), &palette_sheet())?;
     write_png(&out_dir.join("sprites.png"), &sprite_sheet())?;
+    write_png(&out_dir.join("font.png"), &font_sheet())?;
     Ok(())
 }
