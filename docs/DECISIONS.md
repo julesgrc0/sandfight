@@ -27,3 +27,13 @@
 - Ruling: fire touching water always goes out and the water turns to steam with chance 1/4; is_settled also requires an empty explosion queue - implementer reading of an ambiguous brief sentence, consistent with the reaction table - if wrong, a cosmetic reaction rate.
 - Ruling: batch B minors 1, 2, 3, 4, 5 and 7 are folded into batch C as Task 8b (cleanups done first by the commit agent); minors 6, 8, 9 and 10 stay deferred to the final review - they are cheap now and 1 and 7 guard Tasks 10, 11 and 13 - if wrong, a small refactor commit to revert.
 - Ruling: no separate final whole-branch review for sim-core (batches A and B had independent reviews, batch C controller checks) - if wrong, latent issues surface in game-core integration.
+
+
+## Application web et règles de combat (2026-12-14)
+
+- feat/app-web fusionnée (8359a30) : bac à sable raylib natif et web, police pixel, icônes Lucide, sons, CI GitHub et xtask. Contrôle navigateur fait par la session principale (Playwright) : rendu, peinture, overlay F3 à 60 images/s.
+- feat/game-core fusionnée (c5353ca) : réglages, zones, physique des unités, projectiles, déroulé du combat, manches, checksum et sauvegarde.
+- Ruling : pas de revue finale de branche séparée pour ces deux plans ; contrôles du chef (règles de commentaires et ASCII, tests, clippy, fmt, CI locale 337 tests) - coût si faux : défauts trouvés plus tard en phase d'audit.
+- Ruling : borne fall_damage_thresholds 30..=33 (mesure 32) car la discrétisation en ticks change vel.y à l'impact ; règle inchangée.
+- Ruling : STATS_SIZE 150x76 ; GridView::invalidate après chargement et effacement.
+- Mineurs ouverts : libellé "Poudre noire" qui déborde à l'échelle 1, "Animée" tronqué, avertissement de manifeste postcard, dépendance sf-session inutilisée dans sf-app, favicon absent.
