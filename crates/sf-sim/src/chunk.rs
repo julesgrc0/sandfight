@@ -34,10 +34,13 @@ impl ChunkGrid {
         self.next.iter().filter(|rect| !rect.is_empty()).count()
     }
 
-    pub(crate) fn begin_tick(&mut self) -> u32 {
+    pub(crate) fn scanned(&self) -> usize {
+        self.current.iter().filter(|rect| !rect.is_empty()).count()
+    }
+
+    pub(crate) fn begin_tick(&mut self) {
         std::mem::swap(&mut self.current, &mut self.next);
         self.next.fill(IRect::EMPTY);
-        self.current.iter().filter(|rect| !rect.is_empty()).count() as u32
     }
 
     pub(crate) fn mark(&mut self, rect: IRect) {

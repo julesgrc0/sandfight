@@ -28,7 +28,7 @@ pub(super) fn burn(world: &mut World, x: i32, y: i32, cell: Cell, tick: &Tick) {
         ignite(world, nx, ny, neighbour, &mut dice, tick);
     }
     if dice.chance(1, 2) {
-        let side = if tick.hash(x, y) & 1 == 0 { -1 } else { 1 };
+        let side = tick.side(x, y, 1);
         world.rise(x, y, side, tick);
     }
 }
@@ -47,7 +47,7 @@ pub(super) fn thaw(world: &mut World, x: i32, y: i32, tick: &Tick) {
     }
 }
 
-pub(super) fn lava_solidifies(world: &mut World, x: i32, y: i32, tick: &Tick) -> bool {
+pub(super) fn react_lava(world: &mut World, x: i32, y: i32, tick: &Tick) -> bool {
     let mut dice = tick.dice(x, y);
     let mut reactive = false;
     for (nx, ny) in neighbours(x, y) {
@@ -72,7 +72,7 @@ pub(super) fn lava_solidifies(world: &mut World, x: i32, y: i32, tick: &Tick) ->
     false
 }
 
-pub(super) fn acid_is_spent(world: &mut World, x: i32, y: i32, tick: &Tick) -> bool {
+pub(super) fn react_acid(world: &mut World, x: i32, y: i32, tick: &Tick) -> bool {
     let mut dice = tick.dice(x, y);
     let mut reactive = false;
     for (nx, ny) in neighbours(x, y) {

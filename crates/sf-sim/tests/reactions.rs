@@ -194,3 +194,12 @@ fn long_run_ephemeral_cells_expire() {
         + world.count(Material::Water);
     assert_eq!(remaining, 24 * 24);
 }
+
+#[test]
+fn ice_next_to_fire_thaws_into_water() {
+    let mut world = walled_box(7, 7, 36);
+    fill(&mut world, IRect::new(1, 1, 5, 5), Material::Fire);
+    world.place(3, 3, Material::Ice);
+    run(&mut world, 25);
+    assert_eq!(world.count(Material::Ice), 0);
+}

@@ -160,6 +160,7 @@ impl World {
     }
 
     pub(crate) fn replace(&mut self, x: i32, y: i32, cell: Cell) {
+        debug_assert!(self.in_bounds(x, y));
         let index = self.index(x, y);
         if self.cells[index] != cell {
             self.cells[index] = cell;

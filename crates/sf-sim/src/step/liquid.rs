@@ -1,13 +1,13 @@
-use super::{Tick, can_displace, reaction};
+use super::{Tick, reaction};
 use crate::{Cell, Material, World};
 
 pub(super) fn update(world: &mut World, x: i32, y: i32, cell: Cell, tick: &Tick) {
-    let transformed = match cell.mat {
-        Material::Lava => reaction::lava_solidifies(world, x, y, tick),
-        Material::Acid => reaction::acid_is_spent(world, x, y, tick),
+    let consumed = match cell.mat {
+        Material::Lava => reaction::react_lava(world, x, y, tick),
+        Material::Acid => reaction::react_acid(world, x, y, tick),
         _ => false,
     };
-    if transformed {
+    if consumed {
         return;
     }
     let hash = tick.hash(x, y);
@@ -17,17 +17,16 @@ pub(super) fn update(world: &mut World, x: i32, y: i32, cell: Cell, tick: &Tick)
         }
         return;
     }
-    let fall_side = if hash & 2 == 0 { -1 } else { 1 };
+    let fall_side = tick.side(x, y, 2);
     if world.fall(x, y, cell.mat, fall_side, tick) {
         return;
     }
-    let flow_side = if hash & 4 == 0 { -1 } else { 1 };
+    let flow_side = tick.side(x, y, 4);
     let dispersion = i32::from(cell.mat.props().dispersion);
     world.flow(x, y, flow_side, dispersion, tick);
 }
 
 fn can_move(world: &World, x: i32, y: i32, liquid: Material) -> bool {
-    (-1..=1).any(|dx| can_displace(liquid, world.material(x + dx, y + 1)))
-        || world.material(x - 1, y) == Material::Empty
-        || world.material(x + 1, y) == Material::Empty
+    let dispersion = i32::from(liquid.props().dispersion);
+    world.can_fall(x, y, liquid) || world.can_flow(x, y, dispersion)
 }

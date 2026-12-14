@@ -364,3 +364,11 @@ fn lava_stays_awake_while_it_can_move() {
     assert_eq!(lava.len(), 1);
     assert_eq!(lava[0].1, 29, "{lava:?}");
 }
+
+#[test]
+fn active_chunks_counts_chunks_woken_during_the_tick() {
+    let mut world = World::new(64, 128, 25);
+    world.place(10, 62, Material::Sand);
+    world.step();
+    assert_eq!(world.last_stats().active_chunks, 2);
+}

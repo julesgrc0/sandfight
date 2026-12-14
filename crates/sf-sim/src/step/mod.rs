@@ -41,6 +41,10 @@ impl Tick {
         hash32(x as u32, y as u32, self.key)
     }
 
+    fn side(&self, x: i32, y: i32, mask: u32) -> i32 {
+        if self.hash(x, y) & mask == 0 { -1 } else { 1 }
+    }
+
     fn dice(&self, x: i32, y: i32) -> Dice {
         Dice {
             seed: self.hash(x, y),
@@ -85,13 +89,12 @@ fn age(cell: Cell) -> Option<Cell> {
 impl World {
     pub fn step(&mut self) {
         let tick = Tick::new(self.tick, self.seed);
-        self.stats = StepStats {
-            active_chunks: self.chunks.begin_tick(),
-            ..StepStats::default()
-        };
+        self.chunks.begin_tick();
+        self.stats = StepStats::default();
         for y in (0..self.height).rev() {
             self.step_row(y, &tick);
         }
+        self.stats.active_chunks = self.chunks.scanned() as u32;
         self.apply_pending_explosions();
         self.tick = self.tick.wrapping_add(1);
     }
@@ -193,6 +196,14 @@ impl World {
                 return;
             }
         }
+    }
+
+    fn can_fall(&self, x: i32, y: i32, mover: Material) -> bool {
+        (-1..=1).any(|dx| can_displace(mover, self.material(x + dx, y + 1)))
+    }
+
+    fn can_flow(&self, x: i32, y: i32, reach: i32) -> bool {
+        self.empty_run(x, y, -1, reach) > 0 || self.empty_run(x, y, 1, reach) > 0
     }
 
     fn empty_run(&self, x: i32, y: i32, side: i32, reach: i32) -> i32 {
