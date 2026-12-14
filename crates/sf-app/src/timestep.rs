@@ -1,0 +1,68 @@
+pub const TICK_SECONDS: f32 = 1.0 / 60.0;
+pub const MAX_TICKS_PER_FRAME: u32 = 4;
+pub const MAX_FRAME_SECONDS: f32 = 0.25;
+
+#[derive(Clone, Debug, Default)]
+pub struct Timestep {
+    accumulator: f32,
+}
+
+impl Timestep {
+    pub fn new() -> Self {
+        Self { accumulator: 0.0 }
+    }
+
+    pub fn advance(&mut self, frame_seconds: f32, paused: bool) -> u32 {
+        if paused {
+            self.accumulator = 0.0;
+            return 0;
+        }
+        self.accumulator += frame_seconds.clamp(0.0, MAX_FRAME_SECONDS);
+        let ticks = ((self.accumulator + 1e-4) / TICK_SECONDS).floor() as u32;
+        if ticks > MAX_TICKS_PER_FRAME {
+            self.accumulator = 0.0;
+            return MAX_TICKS_PER_FRAME;
+        }
+        self.accumulator = (self.accumulator - ticks as f32 * TICK_SECONDS).max(0.0);
+        ticks
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sixty_hz_frames_run_one_tick_each() {
+        let mut timestep = Timestep::new();
+        let total: u32 = (0..60).map(|_| timestep.advance(TICK_SECONDS, false)).sum();
+        assert_eq!(total, 60);
+    }
+
+    #[test]
+    fn thirty_hz_frame_runs_two_ticks() {
+        let mut timestep = Timestep::new();
+        assert_eq!(timestep.advance(1.0 / 30.0, false), 2);
+    }
+
+    #[test]
+    fn slow_frame_is_capped_and_backlog_dropped() {
+        let mut timestep = Timestep::new();
+        assert_eq!(timestep.advance(1.0, false), 4);
+        assert_eq!(timestep.advance(0.0, false), 0);
+    }
+
+    #[test]
+    fn paused_runs_nothing_and_resets() {
+        let mut timestep = Timestep::new();
+        timestep.advance(0.01, false);
+        assert_eq!(timestep.advance(1.0, true), 0);
+        assert_eq!(timestep.advance(0.01, false), 0);
+    }
+
+    #[test]
+    fn negative_time_is_ignored() {
+        let mut timestep = Timestep::new();
+        assert_eq!(timestep.advance(-1.0, false), 0);
+    }
+}
