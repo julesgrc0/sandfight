@@ -2,11 +2,13 @@ use crate::chunk::ChunkGrid;
 use crate::step::STEP_FLAGS;
 use crate::{Cell, Material, SimEvent};
 use sf_core::{IRect, StateHasher};
+use std::collections::VecDeque;
 
 const OUT_OF_BOUNDS: Cell = Cell {
     mat: Material::Bedrock,
     ..Cell::EMPTY
 };
+const EXPLOSIONS_PER_TICK: usize = 64;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct StepStats {
@@ -23,6 +25,7 @@ pub struct World {
     pub(crate) tick: u64,
     pub(crate) cells: Vec<Cell>,
     pub(crate) chunks: ChunkGrid,
+    pending_explosions: VecDeque<SimEvent>,
     events: Vec<SimEvent>,
     pub(crate) stats: StepStats,
 }
@@ -38,6 +41,7 @@ impl World {
             tick: 0,
             cells: vec![Cell::EMPTY; width as usize * height as usize],
             chunks: ChunkGrid::new(width, height),
+            pending_explosions: VecDeque::new(),
             events: Vec::new(),
             stats: StepStats::default(),
         }
@@ -108,7 +112,7 @@ impl World {
     }
 
     pub fn is_settled(&self) -> bool {
-        self.active_chunks() == 0
+        self.active_chunks() == 0 && self.pending_explosions.is_empty()
     }
 
     pub fn count(&self, mat: Material) -> usize {
@@ -123,6 +127,12 @@ impl World {
         hasher.write_u64(self.tick);
         for cell in &self.cells {
             hasher.write_bytes(&[cell.mat as u8, cell.shade, cell.life, cell.flags]);
+        }
+        hasher.write_u64(self.pending_explosions.len() as u64);
+        for &SimEvent::Explosion { x, y, radius } in &self.pending_explosions {
+            hasher.write_i32(x);
+            hasher.write_i32(y);
+            hasher.write_i32(radius);
         }
         hasher.finish()
     }
@@ -139,7 +149,17 @@ impl World {
         y as usize * self.width as usize + x as usize
     }
 
-    fn replace(&mut self, x: i32, y: i32, cell: Cell) {
+    pub(crate) fn queue_explosion(&mut self, x: i32, y: i32, radius: i32) {
+        self.pending_explosions
+            .push_back(SimEvent::Explosion { x, y, radius });
+    }
+
+    pub(crate) fn apply_pending_explosions(&mut self) {
+        let count = self.pending_explosions.len().min(EXPLOSIONS_PER_TICK);
+        self.events.extend(self.pending_explosions.drain(..count));
+    }
+
+    pub(crate) fn replace(&mut self, x: i32, y: i32, cell: Cell) {
         let index = self.index(x, y);
         if self.cells[index] != cell {
             self.cells[index] = cell;
@@ -149,5 +169,39 @@ impl World {
 
     pub(crate) fn mark_around(&mut self, x: i32, y: i32) {
         self.chunks.mark(IRect::new(x - 1, y - 1, x + 1, y + 1));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_explosions_keep_the_world_unsettled() {
+        let mut world = World::new(16, 16, 3);
+        world.queue_explosion(4, 5, 4);
+        assert_eq!(world.active_chunks(), 0);
+        assert!(!world.is_settled());
+        world.step();
+        assert!(world.is_settled());
+        assert_eq!(
+            world.drain_events(),
+            vec![SimEvent::Explosion {
+                x: 4,
+                y: 5,
+                radius: 4
+            }]
+        );
+    }
+
+    #[test]
+    fn checksum_covers_pending_explosions() {
+        let quiet = World::new(16, 16, 3);
+        let mut first = quiet.clone();
+        let mut second = quiet.clone();
+        first.queue_explosion(4, 5, 4);
+        second.queue_explosion(5, 4, 4);
+        assert_ne!(first.checksum(), quiet.checksum());
+        assert_ne!(first.checksum(), second.checksum());
     }
 }

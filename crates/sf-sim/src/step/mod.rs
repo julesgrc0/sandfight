@@ -1,5 +1,7 @@
+mod gas;
 mod liquid;
 mod powder;
+mod reaction;
 
 use crate::{CHUNK_SIZE, Cell, Material, MaterialKind, StepStats, World};
 use sf_core::{IRect, hash32};
@@ -38,6 +40,31 @@ impl Tick {
     fn hash(&self, x: i32, y: i32) -> u32 {
         hash32(x as u32, y as u32, self.key)
     }
+
+    fn dice(&self, x: i32, y: i32) -> Dice {
+        Dice {
+            seed: self.hash(x, y),
+            key: self.key,
+            rolls: 0,
+        }
+    }
+
+    fn spawn(&self, mat: Material, x: i32, y: i32) -> Cell {
+        Cell::spawn(mat, x, y, u64::from(self.key))
+    }
+}
+
+struct Dice {
+    seed: u32,
+    key: u32,
+    rolls: u32,
+}
+
+impl Dice {
+    fn chance(&mut self, numerator: u32, denominator: u32) -> bool {
+        self.rolls += 1;
+        hash32(self.seed, self.rolls, self.key) % denominator < numerator
+    }
 }
 
 fn can_displace(mover: Material, target: Material) -> bool {
@@ -45,6 +72,13 @@ fn can_displace(mover: Material, target: Material) -> bool {
         MaterialKind::Empty | MaterialKind::Gas | MaterialKind::Fire => true,
         MaterialKind::Liquid => target.props().density < mover.props().density,
         MaterialKind::Static | MaterialKind::Powder => false,
+    }
+}
+
+fn age(cell: Cell) -> Option<Cell> {
+    match cell.life.saturating_sub(1) {
+        0 => None,
+        life => Some(Cell { life, ..cell }),
     }
 }
 
@@ -58,6 +92,7 @@ impl World {
         for y in (0..self.height).rev() {
             self.step_row(y, &tick);
         }
+        self.apply_pending_explosions();
         self.tick = self.tick.wrapping_add(1);
     }
 
@@ -111,18 +146,39 @@ impl World {
             self.cells[index] = cell;
         }
         match cell.mat.kind() {
+            MaterialKind::Static if cell.mat == Material::Ice => reaction::thaw(self, x, y, tick),
+            MaterialKind::Empty | MaterialKind::Static => {}
             MaterialKind::Powder => powder::update(self, x, y, cell, tick),
             MaterialKind::Liquid => liquid::update(self, x, y, cell, tick),
-            MaterialKind::Empty | MaterialKind::Static | MaterialKind::Gas | MaterialKind::Fire => {
-            }
+            MaterialKind::Gas => gas::update(self, x, y, cell, tick),
+            MaterialKind::Fire => reaction::burn(self, x, y, cell, tick),
         }
     }
 
     fn fall(&mut self, x: i32, y: i32, mover: Material, first_side: i32, tick: &Tick) -> bool {
-        let below = y + 1;
+        self.drift(x, y, 1, first_side, tick, |target| {
+            can_displace(mover, target)
+        })
+    }
+
+    fn rise(&mut self, x: i32, y: i32, first_side: i32, tick: &Tick) -> bool {
+        self.drift(x, y, -1, first_side, tick, |target| {
+            target == Material::Empty
+        })
+    }
+
+    fn drift(
+        &mut self,
+        x: i32,
+        y: i32,
+        dy: i32,
+        first_side: i32,
+        tick: &Tick,
+        enters: impl Fn(Material) -> bool,
+    ) -> bool {
         for dx in [0, first_side, -first_side] {
-            if can_displace(mover, self.material(x + dx, below)) {
-                self.move_cell(x, y, x + dx, below, tick);
+            if enters(self.material(x + dx, y + dy)) {
+                self.move_cell(x, y, x + dx, y + dy, tick);
                 return true;
             }
         }
@@ -145,6 +201,15 @@ impl World {
             distance += 1;
         }
         distance
+    }
+
+    fn transform(&mut self, x: i32, y: i32, product: Material, tick: &Tick) {
+        let cell = if product == Material::Empty {
+            Cell::EMPTY
+        } else {
+            tick.stamp_moved(tick.spawn(product, x, y))
+        };
+        self.replace(x, y, cell);
     }
 
     fn move_cell(&mut self, x: i32, y: i32, to_x: i32, to_y: i32, tick: &Tick) {

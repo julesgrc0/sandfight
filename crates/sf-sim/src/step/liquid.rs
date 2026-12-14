@@ -1,7 +1,15 @@
-use super::{Tick, can_displace};
+use super::{Tick, can_displace, reaction};
 use crate::{Cell, Material, World};
 
 pub(super) fn update(world: &mut World, x: i32, y: i32, cell: Cell, tick: &Tick) {
+    let transformed = match cell.mat {
+        Material::Lava => reaction::lava_solidifies(world, x, y, tick),
+        Material::Acid => reaction::acid_is_spent(world, x, y, tick),
+        _ => false,
+    };
+    if transformed {
+        return;
+    }
     let hash = tick.hash(x, y);
     if cell.mat == Material::Lava && hash & 1 != 0 {
         if can_move(world, x, y, cell.mat) {
