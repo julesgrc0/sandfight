@@ -1,0 +1,177 @@
+use sf_game::{Game, Projectile, Unit, WeaponKind};
+
+pub const TELEPORT_CELLS: f32 = 24.0;
+
+pub fn lead(previous: (f32, f32), current: (f32, f32), alpha: f32) -> (f32, f32) {
+    let delta = (current.0 - previous.0, current.1 - previous.1);
+    if delta.0.abs() > TELEPORT_CELLS || delta.1.abs() > TELEPORT_CELLS {
+        return (0.0, 0.0);
+    }
+    let behind = 1.0 - alpha.clamp(0.0, 1.0);
+    (-delta.0 * behind, -delta.1 * behind)
+}
+
+pub fn pixel_offset(lead: (f32, f32), zoom: f32) -> (i32, i32) {
+    (
+        (lead.0 * zoom).round() as i32,
+        (lead.1 * zoom).round() as i32,
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Flight {
+    weapon: WeaponKind,
+    owner: u8,
+    age: u32,
+    pos: (f32, f32),
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Motion {
+    units: Vec<(f32, f32)>,
+    flights: Vec<Flight>,
+}
+
+fn unit_position(unit: &Unit) -> (f32, f32) {
+    (unit.pos.x.to_f32(), unit.pos.y.to_f32())
+}
+
+fn flight_of(projectile: &Projectile) -> Flight {
+    Flight {
+        weapon: projectile.weapon,
+        owner: projectile.owner,
+        age: projectile.age,
+        pos: (projectile.pos.x.to_f32(), projectile.pos.y.to_f32()),
+    }
+}
+
+impl Motion {
+    pub fn new() -> Motion {
+        Motion::default()
+    }
+
+    pub fn clear(&mut self) {
+        self.units.clear();
+        self.flights.clear();
+    }
+
+    pub fn capture(&mut self, game: &Game) {
+        self.units.clear();
+        self.units.extend(game.units().iter().map(unit_position));
+        self.flights.clear();
+        self.flights
+            .extend(game.projectiles().iter().map(flight_of));
+    }
+
+    pub fn unit_lead(&self, unit: &Unit, alpha: f32) -> (f32, f32) {
+        let Some(previous) = self.units.get(usize::from(unit.id)) else {
+            return (0.0, 0.0);
+        };
+        lead(*previous, unit_position(unit), alpha)
+    }
+
+    pub fn projectile_lead(&self, projectile: &Projectile, alpha: f32) -> (f32, f32) {
+        let current = flight_of(projectile);
+        let previous = self.flights.iter().find(|flight| {
+            flight.weapon == current.weapon
+                && flight.owner == current.owner
+                && flight.age + 1 == current.age
+        });
+        match previous {
+            Some(previous) => lead(previous.pos, current.pos, alpha),
+            None => (0.0, 0.0),
+        }
+    }
+
+    pub fn focus_lead(&self, game: &Game, alpha: f32) -> (f32, f32) {
+        if let Some(projectile) = game.projectiles().last() {
+            return self.projectile_lead(projectile, alpha);
+        }
+        game.active_unit()
+            .and_then(|id| game.units().get(usize::from(id)))
+            .map_or((0.0, 0.0), |unit| self.unit_lead(unit, alpha))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_game::game_in_action;
+    use sf_game::{Buttons, TickInput};
+
+    #[test]
+    fn lead_goes_from_previous_to_current() {
+        let previous = (10.0, 4.0);
+        let current = (12.0, 4.0);
+        assert_eq!(lead(previous, current, 0.0), (-2.0, 0.0));
+        assert_eq!(lead(previous, current, 0.5), (-1.0, 0.0));
+        assert_eq!(lead(previous, current, 1.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn lead_never_overshoots() {
+        assert_eq!(lead((0.0, 0.0), (1.0, 1.0), 3.0), (0.0, 0.0));
+        assert_eq!(lead((0.0, 0.0), (1.0, 1.0), -2.0), (-1.0, -1.0));
+    }
+
+    #[test]
+    fn teleports_are_not_interpolated() {
+        assert_eq!(lead((0.0, 0.0), (60.0, 0.0), 0.0), (0.0, 0.0));
+        assert_eq!(lead((0.0, 0.0), (0.0, -30.0), 0.0), (0.0, 0.0));
+    }
+
+    #[test]
+    fn pixel_offset_scales_with_zoom() {
+        assert_eq!(pixel_offset((-1.0, 0.5), 4.0), (-4, 2));
+        assert_eq!(pixel_offset((0.0, 0.0), 6.0), (0, 0));
+    }
+
+    #[test]
+    fn unit_that_fell_one_tick_is_drawn_between_positions() {
+        let mut game = game_in_action();
+        let mut motion = Motion::new();
+        let walk = TickInput {
+            buttons: Buttons::RIGHT | Buttons::JUMP,
+            commands: Vec::new(),
+        };
+        for _ in 0..600 {
+            motion.capture(&game);
+            let before: Vec<_> = game.units().iter().map(unit_position).collect();
+            game.step(&walk);
+            let moved = game
+                .units()
+                .iter()
+                .zip(&before)
+                .find(|(unit, old)| unit_position(unit) != **old);
+            if let Some((unit, old)) = moved {
+                let now = unit_position(unit);
+                let start = motion.unit_lead(unit, 0.0);
+                let end = motion.unit_lead(unit, 1.0);
+                assert_eq!(end, (0.0, 0.0));
+                assert!((now.0 + start.0 - old.0).abs() < 1e-4);
+                assert!((now.1 + start.1 - old.1).abs() < 1e-4);
+                return;
+            }
+        }
+        panic!("no unit moved");
+    }
+
+    #[test]
+    fn unknown_unit_or_projectile_has_no_lead() {
+        let game = game_in_action();
+        let motion = Motion::new();
+        let unit = &game.units()[0];
+        assert_eq!(motion.unit_lead(unit, 0.0), (0.0, 0.0));
+        assert_eq!(motion.focus_lead(&game, 0.3), (0.0, 0.0));
+    }
+
+    #[test]
+    fn clear_forgets_positions() {
+        let game = game_in_action();
+        let mut motion = Motion::new();
+        motion.capture(&game);
+        assert_eq!(motion.units.len(), game.units().len());
+        motion.clear();
+        assert!(motion.units.is_empty() && motion.flights.is_empty());
+    }
+}

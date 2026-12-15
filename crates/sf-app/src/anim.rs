@@ -38,6 +38,12 @@ pub fn damp2(current: (f32, f32), target: (f32, f32), rate: f32, dt: f32) -> (f3
     )
 }
 
+pub const INSTANT_SECONDS: f32 = 1.0e6;
+
+pub fn motion_dt(dt: f32, animated: bool) -> f32 {
+    if animated { dt } else { INSTANT_SECONDS }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Easing {
     Linear,
@@ -99,6 +105,22 @@ mod tests {
     use super::*;
 
     const EASINGS: [fn(f32) -> f32; 3] = [ease_out_cubic, ease_in_out_cubic, ease_out_back];
+
+    #[test]
+    fn instant_motion_reaches_the_target_in_one_step() {
+        let dt = motion_dt(0.016, false);
+        assert_eq!(damp(0.0, 10.0, 20.0, dt), 10.0);
+        assert_eq!(damp2((0.0, 5.0), (3.0, -2.0), 0.5, dt), (3.0, -2.0));
+        let mut tween = Tween::new(0.0, 4.0, 0.5, Easing::OutCubic);
+        tween.advance(dt);
+        assert!(tween.done());
+        assert_eq!(tween.value(), 4.0);
+    }
+
+    #[test]
+    fn animated_motion_keeps_the_real_step() {
+        assert_eq!(motion_dt(0.016, true), 0.016);
+    }
 
     #[test]
     fn lerp_hits_both_ends_and_the_middle() {

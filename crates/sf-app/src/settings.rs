@@ -1,5 +1,6 @@
 use crate::bindings::Bindings;
-use serde::{Deserialize, Serialize};
+use crate::graphics::GraphicsSettings;
+use serde::{Deserialize, Deserializer, Serialize};
 #[cfg(not(target_os = "emscripten"))]
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,15 @@ pub const SETTINGS_VERSION: u32 = 1;
 pub struct Settings {
     pub version: u32,
     pub bindings: Bindings,
+    #[serde(deserialize_with = "lenient_graphics")]
+    pub graphics: GraphicsSettings,
+}
+
+fn lenient_graphics<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<GraphicsSettings, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 impl Default for Settings {
@@ -17,6 +27,7 @@ impl Default for Settings {
         Settings {
             version: SETTINGS_VERSION,
             bindings: Bindings::default(),
+            graphics: GraphicsSettings::default(),
         }
     }
 }
@@ -164,6 +175,7 @@ pub fn save(settings: &Settings) {
 mod tests {
     use super::*;
     use crate::bindings::Action;
+    use crate::graphics::Preset;
     use crate::input::Key;
 
     #[test]
@@ -193,6 +205,44 @@ mod tests {
     fn unknown_fields_are_ignored() {
         let loaded = Settings::parse(r#"{"version":1,"graphics":{"x":1},"extra":true}"#).unwrap();
         assert_eq!(loaded, Settings::default());
+    }
+
+    #[test]
+    fn graphics_round_trip() {
+        let settings = Settings {
+            graphics: GraphicsSettings {
+                vsync: false,
+                show_stats: true,
+                ..GraphicsSettings::for_preset(Preset::Ultra, false)
+            },
+            ..Settings::default()
+        };
+        let loaded = Settings::parse(&settings.to_json()).unwrap();
+        assert_eq!(loaded, settings);
+    }
+
+    #[test]
+    fn partial_graphics_keep_defaults() {
+        let loaded = Settings::parse(r#"{"graphics":{"interpolation":true}}"#).unwrap();
+        assert!(loaded.graphics.interpolation);
+        assert_eq!(
+            GraphicsSettings {
+                interpolation: false,
+                ..loaded.graphics
+            },
+            GraphicsSettings::default()
+        );
+    }
+
+    #[test]
+    fn bad_graphics_values_keep_the_bindings() {
+        let text = r#"{"bindings":{"Fire":[{"key":"F"}]},"graphics":{"particles":"Lots"}}"#;
+        let loaded = Settings::parse(text).unwrap();
+        assert_eq!(loaded.graphics, GraphicsSettings::default());
+        assert_eq!(
+            loaded.bindings.keys(Action::Fire).collect::<Vec<_>>(),
+            [Key::F]
+        );
     }
 
     #[test]
