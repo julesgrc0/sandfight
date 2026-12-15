@@ -112,6 +112,16 @@ pub struct NavInput {
     pub mouse_active: bool,
 }
 
+impl NavInput {
+    pub fn with_keyboard(self, direction: Option<Dir>, activate: bool) -> Self {
+        Self {
+            direction: self.direction.or(direction),
+            activate: self.activate || activate,
+            ..self
+        }
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct NavState {
     previous: Vec<Zone>,
@@ -267,6 +277,17 @@ mod tests {
         nav.begin_frame(NavInput::default());
         let (focused, _) = nav.claim(column()[0]);
         assert!(focused);
+    }
+
+    #[test]
+    fn keyboard_completes_pad_input_without_overriding_it() {
+        let pad = press(Some(Dir::Left), false);
+        let merged = pad.with_keyboard(Some(Dir::Down), true);
+        assert_eq!(merged.direction, Some(Dir::Left));
+        assert!(merged.activate);
+        let idle = press(None, false).with_keyboard(Some(Dir::Up), false);
+        assert_eq!(idle.direction, Some(Dir::Up));
+        assert!(!idle.activate);
     }
 
     #[test]

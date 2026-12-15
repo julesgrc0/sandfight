@@ -30,7 +30,7 @@ use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
 use crate::layout::{Layout, Rect as ViewRect, layout, ui_scale};
 use crate::match_source::MatchSource;
-use crate::nav::NavInput;
+use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
 use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows};
 use crate::particles::{Particles, palette_from_rgba};
@@ -328,8 +328,10 @@ impl App {
             .size(WINDOW_SIZE.0, WINDOW_SIZE.1)
             .title("Sand Fight")
             .resizable()
-            .highdpi()
             .log_level(TraceLogLevel::LOG_WARNING);
+        if !IS_WEB {
+            builder.highdpi();
+        }
         if IS_WEB || settings.graphics.vsync {
             builder.vsync();
         }
@@ -846,13 +848,44 @@ impl App {
             (pointer.x, pointer.y),
             self.rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT),
         );
-        self.ui.begin_nav(NavInput {
-            direction: frame.step.filter(|_| navigating),
-            activate: frame.confirm && navigating && (!build || self.ui.nav_visible()),
-            mouse_active,
-        });
+        let keyboard_navigates =
+            navigating && !build && self.screen != Screen::Sandbox && self.join_editing.is_none();
+        let key_direction = keyboard_navigates
+            .then(|| self.keyboard_direction())
+            .flatten();
+        let key_activate = keyboard_navigates && self.keyboard_confirms();
+        self.ui.begin_nav(
+            NavInput {
+                direction: frame.step.filter(|_| navigating),
+                activate: frame.confirm && navigating && (!build || self.ui.nav_visible()),
+                mouse_active,
+            }
+            .with_keyboard(key_direction, key_activate),
+        );
         self.pad_state = state;
         self.pad_frame = frame;
+    }
+
+    fn keyboard_direction(&self) -> Option<Dir> {
+        [
+            (KeyboardKey::KEY_UP, Dir::Up),
+            (KeyboardKey::KEY_DOWN, Dir::Down),
+            (KeyboardKey::KEY_LEFT, Dir::Left),
+            (KeyboardKey::KEY_RIGHT, Dir::Right),
+        ]
+        .into_iter()
+        .find(|(key, _)| self.rl.is_key_pressed(*key) || self.rl.is_key_pressed_repeat(*key))
+        .map(|(_, direction)| direction)
+    }
+
+    fn keyboard_confirms(&self) -> bool {
+        [
+            KeyboardKey::KEY_ENTER,
+            KeyboardKey::KEY_KP_ENTER,
+            KeyboardKey::KEY_SPACE,
+        ]
+        .into_iter()
+        .any(|key| self.rl.is_key_pressed(key))
     }
 
     fn read_frame_input(&self) -> FrameInput {
