@@ -22,7 +22,7 @@ impl Rect {
     }
 }
 
-pub const PANEL_WIDTH: i32 = 120;
+pub const PANEL_WIDTH: i32 = 176;
 pub const PAD: i32 = 4;
 pub const ROW: i32 = 14;
 pub const STATS_SIZE: (i32, i32) = (150, 76);
@@ -182,6 +182,46 @@ mod tests {
             let last = l.controls.iter().map(|r| r.y + r.h).max().unwrap();
             assert!(last <= screen.1);
             assert_eq!(l.viewport.x, l.panel.x + l.panel.w);
+        }
+    }
+
+    #[test]
+    fn labels_fit_their_buttons() {
+        use crate::sandbox::{SandboxSize, Scene};
+        use crate::ui::{SWATCH_INSET, SWATCH_MARGIN};
+        use sf_assets::Font;
+        use sf_sim::Material;
+
+        let font = Font::load();
+        let width = |text: &str, scale: i32| font.measure(text).0 as i32 * scale;
+        let count = Material::paintable().count();
+        for screen in [(800, 600), (1280, 720)] {
+            let l = layout(screen, count);
+            let scale = l.scale;
+            let side = ROW * scale - 4;
+            for (rect, material) in l.materials.iter().zip(Material::paintable()) {
+                let needed =
+                    SWATCH_INSET + side + SWATCH_MARGIN + width(material.props().name_fr, scale);
+                assert!(
+                    needed <= rect.w - 2,
+                    "{} {needed} {}",
+                    material.props().name_fr,
+                    rect.w
+                );
+            }
+            for (rect, scene) in l.scenes.iter().zip(Scene::ALL) {
+                let needed = width(scene.label(), scale);
+                assert!(
+                    needed <= rect.w - 4,
+                    "{} {needed} {}",
+                    scene.label(),
+                    rect.w
+                );
+            }
+            for (rect, size) in l.sizes.iter().zip(SandboxSize::ALL) {
+                let needed = width(size.label(), scale);
+                assert!(needed <= rect.w - 4, "{} {needed} {}", size.label(), rect.w);
+            }
         }
     }
 
