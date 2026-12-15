@@ -1,4 +1,5 @@
 use crate::layout::Rect;
+use crate::setup::MAX_SEATS;
 use std::ops::Range;
 
 pub const MENU_WIDTH: i32 = 200;
@@ -10,6 +11,7 @@ const FINE_BUTTON: i32 = 16;
 const COARSE_LEGEND: i32 = 6;
 const FINE_LEGEND: i32 = 8;
 const BLOCK_PAD: i32 = 4;
+const FILL_LABELS: i32 = 4;
 const FOOT_GAP: i32 = 2 * BLOCK_PAD;
 const WIDE_COLUMN: i32 = MENU_WIDTH + 2 * EDGE;
 
@@ -27,6 +29,7 @@ pub enum Item {
     Big,
     Spacer,
     Legend,
+    Fill,
     Foot,
 }
 
@@ -60,11 +63,11 @@ impl MenuMetrics {
             Item::Button | Item::Big | Item::Foot => self.button(),
             Item::Label | Item::Title => self.label(),
             Item::Legend => self.legend(),
-            Item::Spacer => 0,
+            Item::Spacer | Item::Fill => 0,
         }
     }
 
-    fn pitch(&self, item: Item, split: bool) -> i32 {
+    fn pitch(&self, item: Item, split: bool, stacked: bool) -> i32 {
         let row = self.button() + MENU_GAP;
         match item {
             Item::Button => row,
@@ -73,6 +76,8 @@ impl MenuMetrics {
             Item::Legend => self.legend() + MENU_GAP,
             Item::Big if self.coarse => row,
             Item::Big => row + FOOT_GAP,
+            Item::Fill if split && stacked => FILL_LABELS * (self.label() + MENU_GAP),
+            Item::Fill => 0,
             Item::Spacer if split => 0,
             Item::Spacer => FOOT_GAP,
         }
@@ -156,18 +161,21 @@ impl MenuPlan {
         right: Option<Range<usize>>,
     ) -> MenuPlan {
         let scale = metrics.scale;
-        let single: i32 = items.iter().map(|item| metrics.pitch(*item, false)).sum();
+        let single: i32 = items
+            .iter()
+            .map(|item| metrics.pitch(*item, false, false))
+            .sum();
         let wide = screen.0 >= 2 * WIDE_COLUMN * scale;
         let split = right.is_some() && (single * scale > screen.1 || wide);
         let range = right.filter(|_| split).unwrap_or(0..0);
         let in_right = |index: usize| range.contains(&index);
         let is_foot = |index: usize| split && items[index] == Item::Foot;
-        let heights = |on_right: bool| -> i32 {
+        let heights = |on_right: bool, stacked: bool| -> i32 {
             items
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| !split || (in_right(*index) == on_right && !is_foot(*index)))
-                .map(|(_, item)| metrics.pitch(*item, split))
+                .map(|(_, item)| metrics.pitch(*item, split, stacked))
                 .sum::<i32>()
                 * scale
         };
@@ -175,16 +183,16 @@ impl MenuPlan {
             .iter()
             .enumerate()
             .filter(|(index, _)| is_foot(*index))
-            .map(|(_, item)| metrics.pitch(*item, split))
+            .map(|(_, item)| metrics.pitch(*item, split, false))
             .sum::<i32>()
             * scale;
         let titled = items.first() == Some(&Item::Title);
-        let head_height = metrics.pitch(Item::Title, split) * scale;
+        let head_height = metrics.pitch(Item::Title, split, false) * scale;
         let head_room = head_height + BLOCK_PAD * scale;
-        let headless_left = heights(false) - head_height;
+        let headless_left = heights(false, true) - head_height;
         let stacked = split
             && titled
-            && head_room + headless_left.max(heights(true)) + foot_height <= screen.1;
+            && head_room + headless_left.max(heights(true, true)) + foot_height <= screen.1;
         let is_head = |index: usize| stacked && index == 0;
         let column_height = |on_right: bool| -> i32 {
             items
@@ -193,16 +201,16 @@ impl MenuPlan {
                 .filter(|(index, _)| {
                     !split || (in_right(*index) == on_right && !is_foot(*index) && !is_head(*index))
                 })
-                .map(|(_, item)| metrics.pitch(*item, split))
+                .map(|(_, item)| metrics.pitch(*item, split, stacked))
                 .sum::<i32>()
                 * scale
         };
         let tallest = if stacked {
             head_room + column_height(false).max(column_height(true)) + foot_height
         } else if split {
-            (heights(false) + foot_height).max(heights(true))
+            (heights(false, false) + foot_height).max(heights(true, false))
         } else {
-            heights(false)
+            heights(false, false)
         };
         let top = ((screen.1 - tallest) / 2).max(0);
         let half = screen.0 / 2;
@@ -251,11 +259,11 @@ impl MenuPlan {
                     0
                 } else if is_foot(index) {
                     let placed = tallest - foot_height + foot_used;
-                    foot_used += metrics.pitch(*item, split) * scale;
+                    foot_used += metrics.pitch(*item, split, stacked) * scale;
                     placed + lead
                 } else {
                     let placed = used[column] + if stacked { head_room } else { 0 };
-                    used[column] += metrics.pitch(*item, split) * scale;
+                    used[column] += metrics.pitch(*item, split, stacked) * scale;
                     placed + lead
                 };
                 let (slot_area, full) = if is_head(index) {
@@ -400,9 +408,10 @@ pub fn settings_items() -> Vec<Item> {
     ]
 }
 
-pub fn setup_items(seats: usize) -> (Vec<Item>, Range<usize>) {
+pub fn setup_items() -> (Vec<Item>, Range<usize>) {
     let mut items = vec![Item::Title, Item::Legend];
-    items.extend(std::iter::repeat_n(Item::Button, seats));
+    items.extend(std::iter::repeat_n(Item::Button, MAX_SEATS));
+    items.push(Item::Fill);
     items.push(Item::Button);
     items.push(Item::Spacer);
     let start = items.len();
@@ -485,7 +494,7 @@ mod tests {
     ) {
         let plan = MenuPlan::new(screen, metrics, items, right);
         for (index, slot) in plan.slots().iter().enumerate() {
-            if items[index] == Item::Spacer {
+            if matches!(items[index], Item::Spacer | Item::Fill) {
                 continue;
             }
             for (columns, column, span) in [(1, 0, 1), (2, 0, 1), (2, 1, 1), (3, 2, 1), (2, 0, 2)] {
@@ -494,12 +503,12 @@ mod tests {
             }
         }
         for (index, a) in plan.slots().iter().enumerate() {
-            if items[index] == Item::Spacer {
+            if matches!(items[index], Item::Spacer | Item::Fill) {
                 continue;
             }
             let a = a.cell(metrics, 1, 0, 1);
             for (other, b) in plan.slots().iter().enumerate().skip(index + 1) {
-                if items[other] == Item::Spacer {
+                if matches!(items[other], Item::Spacer | Item::Fill) {
                     continue;
                 }
                 assert!(
@@ -513,10 +522,8 @@ mod tests {
     fn check_every_screen(metrics: &MenuMetrics, screen: (i32, i32)) {
         check(screen, metrics, &titled_items(6), None);
         check(screen, metrics, &titled_items(3), None);
-        for seats in [2, 3, 4] {
-            let (items, right) = setup_items(seats);
-            check(screen, metrics, &items, Some(right));
-        }
+        let (items, right) = setup_items();
+        check(screen, metrics, &items, Some(right));
         for players in [1, 2, 3, 4] {
             let (items, right) = host_items(players);
             check(screen, metrics, &items, Some(right));
@@ -576,13 +583,13 @@ mod tests {
             scale: 2,
             coarse: true,
         };
-        let (items, right) = setup_items(4);
+        let (items, right) = setup_items();
         assert!(MenuPlan::new((740, 360), &metrics, &items, Some(right.clone())).is_split());
         let desktop = MenuMetrics {
             scale: 1,
             coarse: false,
         };
-        let (items, right) = setup_items(4);
+        let (items, right) = setup_items();
         assert!(MenuPlan::new((800, 600), &desktop, &items, Some(right.clone())).is_split());
         assert!(!MenuPlan::new((400, 800), &desktop, &items, Some(right)).is_split());
     }
@@ -595,10 +602,8 @@ mod tests {
             (result_items(4), None),
             (client_items(3, false), None),
         ];
-        for seats in [2, 3, 4] {
-            let (items, right) = setup_items(seats);
-            plans.push((items, Some(right)));
-        }
+        let (items, right) = setup_items();
+        plans.push((items, Some(right)));
         for players in [1, 2, 3, 4] {
             let (items, right) = host_items(players);
             plans.push((items, Some(right)));
@@ -630,7 +635,7 @@ mod tests {
 
     #[test]
     fn setup_has_two_blocks_and_a_bottom_foot() {
-        let (items, right) = setup_items(4);
+        let (items, right) = setup_items();
         for (screen, coarse, scale) in [((800, 600), false, 1), ((740, 360), true, 2)] {
             let metrics = MenuMetrics { scale, coarse };
             let plan = MenuPlan::new(screen, &metrics, &items, Some(right.clone()));
@@ -654,7 +659,7 @@ mod tests {
                 scale,
                 coarse: false,
             };
-            for (items, right) in [setup_items(4), host_items(3)] {
+            for (items, right) in [setup_items(), host_items(3)] {
                 let plan = MenuPlan::new(screen, &metrics, &items, Some(right));
                 assert!(plan.is_split());
                 let cards = plan.cards(&metrics, screen);
@@ -680,6 +685,29 @@ mod tests {
     }
 
     #[test]
+    fn setup_offers_every_seat_slot_and_one_remove_button() {
+        let (items, right) = setup_items();
+        let buttons = items[..right.start]
+            .iter()
+            .filter(|item| **item == Item::Button)
+            .count();
+        assert_eq!(buttons, MAX_SEATS + 1);
+    }
+
+    #[test]
+    fn setup_left_block_matches_the_right_block_height() {
+        for (scale, coarse) in [(1, false), (2, true)] {
+            let metrics = MenuMetrics { scale, coarse };
+            let (items, right) = setup_items();
+            let plan = MenuPlan::new((1280, 720), &metrics, &items, Some(right.clone()));
+            assert!(plan.is_split());
+            let remove = plan.slots()[right.start - 2];
+            let last = plan.slots()[right.end - 1];
+            assert_eq!(remove.top + remove.height, last.top + last.height);
+        }
+    }
+
+    #[test]
     fn titled_menu_keeps_its_title_close_to_the_first_button() {
         let metrics = MenuMetrics {
             scale: 2,
@@ -698,7 +726,7 @@ mod tests {
             scale: 2,
             coarse: true,
         };
-        let (items, right) = setup_items(4);
+        let (items, right) = setup_items();
         let plan = MenuPlan::new((740, 360), &metrics, &items, Some(right));
         let slot = plan.slots()[plan.slots().len() - 2];
         let cell = slot.cell(&metrics, 2, 1, 1);
