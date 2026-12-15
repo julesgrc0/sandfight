@@ -8,3 +8,4 @@ static/game/
 .env.*
 !.env.example
 vite.config.ts.timestamp-*
+/.game-hidden
