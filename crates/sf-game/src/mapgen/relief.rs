@@ -20,7 +20,10 @@ const LAKE_RADIUS_CAP: (i32, i32) = (10, 36);
 const LAKE_RADIUS_DIVISOR: i32 = 12;
 const LAKE_EDGE_MARGIN: i32 = 8;
 const LAKE_GAP: i32 = 14;
-const LAKE_ATTEMPTS: u32 = 8;
+const LAKE_ATTEMPTS: u32 = 24;
+const BANK_STEP: i32 = 3;
+const BANK_REACH: i32 = 14;
+const BANK_WALL_LIMIT: i32 = 6;
 const LAKE_DEPTH_MIN: i32 = 5;
 const LAKE_DEPTH_BASE: i32 = 8;
 const LAKE_DEPTH_DIVISOR: i32 = 60;
@@ -65,8 +68,8 @@ pub(crate) fn shape(rng: &mut Rng, biome: Biome, seed: u32, width: i32, height: 
     };
     let lake_count = match biome {
         Biome::Desert => 0,
-        _ if width >= LARGE_WIDTH => rng.range_i32(1, 2),
-        _ if width >= MEDIUM_WIDTH => 1,
+        _ if width >= LARGE_WIDTH => rng.range_i32(1, 3),
+        _ if width >= MEDIUM_WIDTH => rng.range_i32(1, 2),
         _ => rng.range_i32(0, 1),
     };
     for _ in 0..lake_count {
@@ -93,6 +96,7 @@ fn dig_lake(terrain: &mut Terrain, rng: &mut Rng, width: i32, height: i32) {
             LAKE_DEPTH_MIN,
             LAKE_DEPTH_BASE + height / LAKE_DEPTH_DIVISOR,
         );
+        let previous = terrain.surface.clone();
         for x in left..=right {
             let distance = i64::from((x - centre).abs()) * i64::from(ONE) / i64::from(radius);
             let squared = scaled(distance as i32, distance as i32);
@@ -100,12 +104,42 @@ fn dig_lake(terrain: &mut Terrain, rng: &mut Rng, width: i32, height: i32) {
             let cell = &mut terrain.surface[x as usize];
             *cell = (*cell).max(floor).min(height - FLOOR_MARGIN);
         }
+        soften_banks(terrain, left, right);
+        if steepest_wall(terrain, left - 1, right + 1) > BANK_WALL_LIMIT {
+            terrain.surface = previous;
+            continue;
+        }
         terrain.lakes.push(Lake { left, right, level });
         terrain
             .occupied
             .push((left - LAKE_BEACH - 1, right + LAKE_BEACH + 1));
         return;
     }
+}
+
+fn soften_banks(terrain: &mut Terrain, left: i32, right: i32) {
+    let last = terrain.surface.len() as i32 - 1;
+    for step in 1..=BANK_REACH {
+        let outer_left = left - step;
+        if outer_left >= 0 {
+            let limit = terrain.surface[(outer_left + 1) as usize] - BANK_STEP;
+            let cell = &mut terrain.surface[outer_left as usize];
+            *cell = (*cell).max(limit);
+        }
+        let outer_right = right + step;
+        if outer_right <= last {
+            let limit = terrain.surface[(outer_right - 1) as usize] - BANK_STEP;
+            let cell = &mut terrain.surface[outer_right as usize];
+            *cell = (*cell).max(limit);
+        }
+    }
+}
+
+fn steepest_wall(terrain: &Terrain, from: i32, to: i32) -> i32 {
+    (from..to)
+        .map(|x| (terrain.surface_at(x + 1) - terrain.surface_at(x)).abs())
+        .max()
+        .unwrap_or(0)
 }
 
 pub(crate) fn lay_layers(canvas: &mut Canvas, terrain: &Terrain, soil_seed: u32, skin_seed: u32) {

@@ -57,7 +57,7 @@ fn generation_is_deterministic_and_seeded() {
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
     let world = generate(&settings(MapSize::Small), 2, 7);
-    assert_eq!(world.checksum(), 11_388_630_812_228_371_192);
+    assert_eq!(world.checksum(), 1_476_642_172_417_429_973);
 }
 
 #[test]
@@ -214,14 +214,184 @@ fn caves_hollow_out_the_ground_without_swallowing_it() {
             }
         }
         assert!(
-            hollow * 100 >= underground,
+            hollow * 100 >= underground * 6,
             "{seed}: {hollow} of {underground}"
         );
         assert!(
-            hollow * 100 <= underground * 30,
+            hollow * 100 <= underground * 20,
             "{seed}: {hollow} of {underground}"
         );
     }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Climate {
+    Temperate,
+    Desert,
+    Frozen,
+}
+
+fn climate(world: &World) -> Climate {
+    let tops: Vec<Material> = (0..world.width())
+        .filter_map(|x| first_solid(world, x).map(|(_, material)| material))
+        .collect();
+    let share = |material: Material| tops.iter().filter(|&&top| top == material).count() * 2;
+    if share(Material::Sand) > tops.len() {
+        Climate::Desert
+    } else if share(Material::Ice) > tops.len() {
+        Climate::Frozen
+    } else {
+        Climate::Temperate
+    }
+}
+
+fn grass_run_on_top(world: &World, x: i32) -> i32 {
+    let Some((top, _)) = first_solid(world, x) else {
+        return 0;
+    };
+    (top..world.height())
+        .take_while(|&y| world.material(x, y) == Material::Grass)
+        .count() as i32
+}
+
+fn tuft_columns(world: &World) -> usize {
+    (0..world.width())
+        .filter(|&x| grass_run_on_top(world, x) >= 3)
+        .count()
+}
+
+#[test]
+fn tall_grass_tufts_stand_above_temperate_ground() {
+    let mut temperate = 0;
+    for seed in 0..SEEDS {
+        let world = generate(&settings(MapSize::Large), 4, seed);
+        if climate(&world) == Climate::Temperate {
+            temperate += 1;
+            assert!(
+                tuft_columns(&world) * 100 >= world.width() as usize * 4,
+                "{seed}: {} tuft columns",
+                tuft_columns(&world)
+            );
+        }
+    }
+    assert!(temperate >= 10, "{temperate}");
+}
+
+#[test]
+fn tufts_are_rare_on_ice_and_absent_from_deserts() {
+    let mut frozen = 0;
+    let mut desert = 0;
+    for seed in 0..SEEDS {
+        let world = generate(&settings(MapSize::Large), 4, seed);
+        match climate(&world) {
+            Climate::Desert => {
+                desert += 1;
+                assert_eq!(world.count(Material::Grass), 0, "{seed}");
+            }
+            Climate::Frozen => {
+                frozen += 1;
+                assert!(
+                    tuft_columns(&world) * 100 <= world.width() as usize * 10,
+                    "{seed}"
+                );
+            }
+            Climate::Temperate => {}
+        }
+    }
+    assert!(frozen >= 1 && desert >= 1, "{frozen} {desert}");
+}
+
+#[test]
+fn lava_only_fills_local_basins() {
+    let mut with_lava = 0;
+    for size in MapSize::ALL {
+        for seed in 0..SEEDS {
+            let world = generate(&settings(size), 4, seed);
+            let width = world.width();
+            let mut total = 0;
+            for y in 0..world.height() {
+                let lava = (0..width)
+                    .filter(|&x| world.material(x, y) == Material::Lava)
+                    .count() as i32;
+                assert!(lava * 3 <= width, "{size:?} {seed} row {y}: {lava}");
+                total += lava;
+            }
+            with_lava += usize::from(total > 0);
+            let zone = world.height() - world.height() / 6;
+            for y in 0..zone {
+                for x in 0..width {
+                    assert_ne!(world.material(x, y), Material::Lava, "{size:?} {seed}");
+                }
+            }
+        }
+    }
+    assert!(with_lava > 0);
+}
+
+fn ground_top(world: &World, x: i32) -> i32 {
+    (0..world.height())
+        .find(|&y| {
+            let lid = world.material(x, y) == Material::Ice
+                && matches!(world.material(x, y + 1), Material::Water | Material::Wood);
+            !lid && !matches!(
+                world.material(x, y),
+                Material::Empty | Material::Water | Material::Wood | Material::Leaves
+            )
+        })
+        .unwrap_or(world.height())
+}
+
+fn water_spans(world: &World) -> Vec<(i32, i32)> {
+    let wet: Vec<bool> = (0..world.width())
+        .map(|x| (0..world.height()).any(|y| world.material(x, y) == Material::Water))
+        .collect();
+    let mut spans = Vec::new();
+    let mut x = 0;
+    while x < wet.len() {
+        if wet[x] {
+            let start = x;
+            while x < wet.len() && wet[x] {
+                x += 1;
+            }
+            spans.push((start as i32, x as i32 - 1));
+        } else {
+            x += 1;
+        }
+    }
+    spans
+}
+
+#[test]
+fn lake_banks_slope_instead_of_standing_as_walls() {
+    const WALL_LIMIT: i32 = 6 + 3;
+    let mut lakes = 0;
+    for size in [MapSize::Medium, MapSize::Large, MapSize::Huge] {
+        for seed in 0..SEEDS {
+            let world = generate(&settings(size), 4, seed);
+            for (left, right) in water_spans(&world) {
+                lakes += 1;
+                for x in (left - 1).max(0)..=right.min(world.width() - 2) {
+                    let step = (ground_top(&world, x + 1) - ground_top(&world, x)).abs();
+                    assert!(step <= WALL_LIMIT, "{size:?} {seed} x={x}: {step}");
+                }
+            }
+        }
+    }
+    assert!(lakes > 0);
+}
+
+#[test]
+fn temperate_large_maps_usually_hold_lakes() {
+    let mut temperate = 0;
+    let mut wet = 0;
+    for seed in 0..SEEDS {
+        let world = generate(&settings(MapSize::Large), 4, seed);
+        if climate(&world) == Climate::Temperate {
+            temperate += 1;
+            wet += usize::from(!water_spans(&world).is_empty());
+        }
+    }
+    assert!(wet * 100 >= temperate * 80, "{wet} of {temperate}");
 }
 
 #[test]

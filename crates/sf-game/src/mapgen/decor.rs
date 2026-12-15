@@ -2,8 +2,11 @@ use super::{Biome, Canvas, Terrain};
 use sf_core::{Rng, hash32};
 use sf_sim::Material;
 
-const BLADE_DENOMINATOR: u32 = 6;
-const BLADE_MAX: u32 = 3;
+const TUFT_GAP: (u32, u32) = (3, 9);
+const TUFT_GAP_FROZEN: (u32, u32) = (20, 45);
+const TUFT_WIDTH_SPREAD: u32 = 3;
+const TUFT_HEIGHT_SPREAD: u32 = 2;
+const TUFT_HEIGHT_FROZEN: i32 = 2;
 const BLADE_SALT: u32 = 0x6B;
 const CROWN_SALT: u32 = 0xC7;
 const EDGE_MARGIN: i32 = 8;
@@ -31,19 +34,33 @@ fn tree_ground(biome: Biome) -> Material {
 }
 
 pub(crate) fn tall_grass(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
-    if terrain.biome != Biome::Temperate {
-        return;
-    }
-    for x in 0..canvas.width() {
-        let surface = terrain.surface_at(x);
+    let (gap, ground) = match terrain.biome {
+        Biome::Temperate => (TUFT_GAP, Material::Grass),
+        Biome::Frozen => (TUFT_GAP_FROZEN, Material::Ice),
+        Biome::Desert => return,
+    };
+    let mut x = 0;
+    while x < canvas.width() {
         let hash = hash32(seed, x as u32, BLADE_SALT);
-        if canvas.get(x, surface) != Material::Grass || !hash.is_multiple_of(BLADE_DENOMINATOR) {
-            continue;
+        let width = 2 + (hash % TUFT_WIDTH_SPREAD) as i32;
+        let peak = match terrain.biome {
+            Biome::Frozen => TUFT_HEIGHT_FROZEN,
+            _ => 2 + (hash / TUFT_WIDTH_SPREAD % TUFT_HEIGHT_SPREAD) as i32,
+        };
+        for offset in 0..width {
+            let column = x + offset;
+            let surface = terrain.surface_at(column);
+            if canvas.get(column, surface) != ground {
+                continue;
+            }
+            let edge = offset == 0 || offset == width - 1;
+            let blades = if edge { peak - 1 } else { peak };
+            for lift in 1..=blades {
+                canvas.set_if_empty(column, surface - lift, Material::Grass);
+            }
         }
-        let blades = 1 + (hash / BLADE_DENOMINATOR % BLADE_MAX) as i32;
-        for lift in 1..=blades {
-            canvas.set_if_empty(x, surface - lift, Material::Grass);
-        }
+        let span = gap.1 - gap.0 + 1;
+        x += width + (gap.0 + hash / 64 % span) as i32;
     }
 }
 
