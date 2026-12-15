@@ -118,7 +118,18 @@ pub fn settings_layout(
     coarse: bool,
     web: bool,
 ) -> SettingsLayout {
-    build_layout(screen, scale, coarse, tab.has_presets(), tab.row_count(web))
+    let tabs: Vec<(bool, usize)> = SETTINGS_TABS
+        .iter()
+        .map(|tab| (tab.has_presets(), tab.row_count(web)))
+        .collect();
+    build_layout(
+        screen,
+        scale,
+        coarse,
+        tab.has_presets(),
+        tab.row_count(web),
+        &tabs,
+    )
 }
 
 fn build_layout(
@@ -127,6 +138,7 @@ fn build_layout(
     coarse: bool,
     preset_row: bool,
     rows: usize,
+    all_tabs: &[(bool, usize)],
 ) -> SettingsLayout {
     let gap = GAP * scale;
     let width = (PANEL_WIDTH * scale).min((screen.0 - 4 * gap).max(1));
@@ -134,12 +146,21 @@ fn build_layout(
     let row = if coarse { COARSE_ROW } else { ROW } * scale;
     let pitch = row + gap;
     let margin = MARGIN_TOP * scale;
-    let preset_height = if preset_row { pitch + gap } else { 0 };
-    let fixed = 2 * (pitch + 2 * gap) + preset_height + gap + pitch + row;
-    let fitting = ((screen.1 - 2 * margin - fixed) / pitch).max(1) as usize;
-    let visible_rows = rows.clamp(1, fitting);
+    let measure = |has_presets: bool, tab_rows: usize| {
+        let presets = if has_presets { pitch + gap } else { 0 };
+        let fixed = 2 * (pitch + 2 * gap) + presets + gap + pitch + row;
+        let fitting = ((screen.1 - 2 * margin - fixed) / pitch).max(1) as usize;
+        let visible = tab_rows.clamp(1, fitting);
+        (presets, visible, fixed + visible as i32 * pitch)
+    };
+    let (preset_height, visible_rows, _) = measure(preset_row, rows);
     let list_height = visible_rows as i32 * pitch;
-    let top = ((screen.1 - fixed - list_height) / 2).max(0);
+    let tallest = all_tabs
+        .iter()
+        .map(|&(has_presets, tab_rows)| measure(has_presets, tab_rows).2)
+        .max()
+        .unwrap_or(0);
+    let top = ((screen.1 - tallest) / 2).max(0);
     let title = Rect {
         x,
         y: top,
@@ -429,6 +450,15 @@ mod tests {
                     let rows = tab.row_count(web);
                     let pitch = layout.row_pitch;
                     let bottom = layout.back.y + layout.back.h;
+                    let tallest = SETTINGS_TABS
+                        .iter()
+                        .map(|other| {
+                            let other_layout = settings_layout(*other, screen, scale, coarse, web);
+                            other_layout.back.y + other_layout.back.h - other_layout.title.y
+                        })
+                        .max()
+                        .unwrap();
+                    let is_tallest = bottom - layout.title.y == tallest;
                     if layout.visible_rows < rows {
                         assert!(
                             screen.1 - bottom <= MARGIN_TOP * scale + pitch,
@@ -438,7 +468,27 @@ mod tests {
                         assert_eq!(layout.list.h, rows as i32 * pitch, "{tab:?} {screen:?}");
                         let above = layout.title.y;
                         let below = screen.1 - bottom;
-                        assert!((above - below).abs() <= 1, "{tab:?} {screen:?}");
+                        if is_tallest {
+                            assert!((above - below).abs() <= 1, "{tab:?} {screen:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tabs_stay_at_the_same_height() {
+        for web in [false, true] {
+            for (screen, scale, coarse) in SIZES {
+                let layouts: Vec<_> = SETTINGS_TABS
+                    .iter()
+                    .map(|tab| settings_layout(*tab, screen, scale, coarse, web))
+                    .collect();
+                for layout in &layouts {
+                    assert_eq!(layout.title.y, layouts[0].title.y, "{screen:?} {web}");
+                    for (index, tab) in layout.tabs.iter().enumerate() {
+                        assert_eq!(tab.y, layouts[0].tabs[index].y, "{screen:?} {web}");
                     }
                 }
             }
