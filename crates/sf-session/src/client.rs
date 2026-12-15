@@ -2,7 +2,8 @@ use crate::protocol::{CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS};
 use crate::protocol::{
     LobbyPlayer, Message, PROTOCOL_VERSION, RejectReason, decode, encode, sanitize_name,
 };
-use sf_game::{BuildCanvas, Buttons, Command, Game, GameSettings, Phase, TickInput};
+use sf_core::IRect;
+use sf_game::{BuildCanvas, Buttons, Command, Game, GameEvent, GameSettings, Phase, TickInput};
 use sf_net::{HOST, PeerId, Transport, TransportEvent, decompress};
 use sf_sim::World;
 use std::collections::BTreeMap;
@@ -206,8 +207,18 @@ impl<T: Transport> ClientSession<T> {
         self.game.as_ref()
     }
 
-    pub fn game_mut(&mut self) -> Option<&mut Game> {
-        self.game.as_mut()
+    pub fn drain_game_events(&mut self) -> Vec<GameEvent> {
+        self.game
+            .as_mut()
+            .map(Game::drain_events)
+            .unwrap_or_default()
+    }
+
+    pub fn take_game_render_dirty(&mut self) -> Vec<IRect> {
+        self.game
+            .as_mut()
+            .map(Game::take_render_dirty)
+            .unwrap_or_default()
     }
 
     fn send(&mut self, message: &Message) {

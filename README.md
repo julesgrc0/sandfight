@@ -32,6 +32,12 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `cargo test --workspace` | lance tous les tests |
 | `cargo bench -p sf-sim` | benchmarks de la simulation |
 
+## Rejoindre une partie
+
+- Code : l'hôte affiche un code de six caractères ; dans "Rejoindre", saisissez-le (minuscules et espaces acceptés).
+- Lien : "Copier le lien" donne `sf://join/CODE` sur ordinateur et `#join=CODE` sur le web ; le coller dans "Rejoindre" fonctionne, et ouvrir le lien lance le jeu et rejoint directement. Un second lancement démarre une nouvelle instance qui rejoint.
+- Serveur de signalisation : `SF_SIGNAL=hote:port` sur ordinateur, ou `?signal=hote:port` dans l'adresse de la page web, remplace le serveur public ; le lien copié porte alors `?s=` ou `&s=` avec ce serveur.
+
 ## Commandes de combat
 
 | Action | Touches |

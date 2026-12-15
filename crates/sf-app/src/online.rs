@@ -1,4 +1,5 @@
-use sf_game::{BuildCanvas, Game, GameSettings, TickInput};
+use sf_core::IRect;
+use sf_game::{BuildCanvas, Game, GameEvent, GameSettings, TickInput};
 use sf_net::{JoinLink, RoomCode, Transport};
 use sf_session::{
     ClientPhase, ClientSession, HostPhase, HostSession, LobbyPlayer, RejectReason, sanitize_name,
@@ -218,10 +219,17 @@ impl<T: Transport> OnlineMatch<T> {
         }
     }
 
-    pub fn game_mut(&mut self) -> Option<&mut Game> {
+    pub fn drain_game_events(&mut self) -> Vec<GameEvent> {
         match &mut self.session {
-            Session::Host { session, .. } => session.game_mut(),
-            Session::Client(session) => session.game_mut(),
+            Session::Host { session, .. } => session.drain_game_events(),
+            Session::Client(session) => session.drain_game_events(),
+        }
+    }
+
+    pub fn take_game_render_dirty(&mut self) -> Vec<IRect> {
+        match &mut self.session {
+            Session::Host { session, .. } => session.take_game_render_dirty(),
+            Session::Client(session) => session.take_game_render_dirty(),
         }
     }
 
@@ -436,6 +444,18 @@ mod tests {
             assert!(join_form_state(refused, "").link.is_none(), "{refused}");
         }
         assert_eq!(join_form_state("K7Q2MX", "  ").name, "Joueur");
+    }
+
+    #[test]
+    fn drain_game_events_hands_over_events_once() {
+        let mut rig = Rig::new();
+        rig.start_match(1);
+        rig.play(120);
+        assert!(!rig.host.drain_game_events().is_empty());
+        assert!(rig.host.drain_game_events().is_empty());
+        rig.pump(300);
+        assert!(!rig.clients[0].drain_game_events().is_empty());
+        assert!(rig.clients[0].drain_game_events().is_empty());
     }
 
     #[test]

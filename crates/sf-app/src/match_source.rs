@@ -1,7 +1,8 @@
 use crate::hotseat::LocalMatch;
 use crate::net_backend::AppTransport;
 use crate::online::OnlineMatch;
-use sf_game::{BuildCanvas, Game, TickInput};
+use sf_core::IRect;
+use sf_game::{BuildCanvas, Game, GameEvent, TickInput};
 
 pub enum MatchSource {
     Local(Box<LocalMatch>),
@@ -16,10 +17,17 @@ impl MatchSource {
         }
     }
 
-    pub fn game_mut(&mut self) -> Option<&mut Game> {
+    pub fn drain_events(&mut self) -> Vec<GameEvent> {
         match self {
-            MatchSource::Local(local) => Some(local.game_mut()),
-            MatchSource::Online(online) => online.game_mut(),
+            MatchSource::Local(local) => local.game_mut().drain_events(),
+            MatchSource::Online(online) => online.drain_game_events(),
+        }
+    }
+
+    pub fn take_render_dirty(&mut self) -> Vec<IRect> {
+        match self {
+            MatchSource::Local(local) => local.game_mut().take_render_dirty(),
+            MatchSource::Online(online) => online.take_game_render_dirty(),
         }
     }
 

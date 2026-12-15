@@ -2,7 +2,10 @@ use crate::protocol::{
     BUILD_GRACE_MS, CHECKSUM_INTERVAL, LobbyPlayer, Message, PING_INTERVAL_MS, PROTOCOL_VERSION,
     RejectReason, decode, encode, sanitize_chat, sanitize_name,
 };
-use sf_game::{BuildCanvas, Game, GameSettings, Phase, TickInput, ZoneData, assemble_world};
+use sf_core::IRect;
+use sf_game::{
+    BuildCanvas, Game, GameEvent, GameSettings, Phase, TickInput, ZoneData, assemble_world,
+};
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
 use std::collections::VecDeque;
 
@@ -227,8 +230,18 @@ impl<T: Transport> HostSession<T> {
         self.game.as_ref()
     }
 
-    pub fn game_mut(&mut self) -> Option<&mut Game> {
-        self.game.as_mut()
+    pub fn drain_game_events(&mut self) -> Vec<GameEvent> {
+        self.game
+            .as_mut()
+            .map(Game::drain_events)
+            .unwrap_or_default()
+    }
+
+    pub fn take_game_render_dirty(&mut self) -> Vec<IRect> {
+        self.game
+            .as_mut()
+            .map(Game::take_render_dirty)
+            .unwrap_or_default()
     }
 
     pub fn settings(&self) -> &GameSettings {

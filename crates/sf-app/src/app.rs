@@ -16,7 +16,7 @@ use crate::match_source::MatchSource;
 use crate::net_backend::{self, AppTransport};
 use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
-use crate::screens::{MENU_ITEMS, MenuItem, Screen, ScreenEvent, next_screen};
+use crate::screens::{MENU_ITEMS, MenuItem, Screen, ScreenEvent, next_screen, resume_event};
 use crate::setup::{LocalSetup, Seat};
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats};
@@ -345,6 +345,7 @@ impl App {
         let starting_local = event == ScreenEvent::StartLocal;
         let starting_online = matches!(event, ScreenEvent::StartOnline | ScreenEvent::OnlineBuild);
         let opening_host = event == ScreenEvent::Menu(MenuItem::Host);
+        let resuming = event == ScreenEvent::Resume;
         if let Some(next) = next_screen(&self.screen, &event) {
             self.screen = next;
         }
@@ -355,6 +356,17 @@ impl App {
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
             _ => {}
+        }
+        if resuming && let Some(event) = self.online_resume_event() {
+            self.dispatch(event);
+        }
+    }
+
+    fn online_resume_event(&self) -> Option<ScreenEvent> {
+        let source = self.run.as_ref()?.source.as_ref()?;
+        match source {
+            MatchSource::Online(online) => resume_event(online.game()?.phase()),
+            MatchSource::Local(_) => None,
         }
     }
 
@@ -385,6 +397,15 @@ impl App {
         ));
     }
 
+    pub fn open_join_link(&mut self, link: &sf_net::JoinLink) {
+        self.screen = Screen::JoinForm;
+        self.join_code.clear();
+        self.join_code.push_str(&link.to_sf_url());
+        if self.start_join() {
+            self.dispatch(ScreenEvent::JoinOnline);
+        }
+    }
+
     fn start_join(&mut self) -> bool {
         let state = join_form_state(&self.join_code, &self.join_name);
         let Some(link) = state.link else {
@@ -400,10 +421,7 @@ impl App {
         let Ok(code) = sf_net::RoomCode::parse(code) else {
             return;
         };
-        let link = sf_net::JoinLink {
-            code,
-            signaling: None,
-        };
+        let link = net_backend::shared_link(code, &net_backend::default_server());
         #[cfg(not(target_os = "emscripten"))]
         let url = link.to_sf_url();
         #[cfg(target_os = "emscripten")]
@@ -871,17 +889,19 @@ impl App {
         for _ in 0..run.timestep.advance(frame_seconds, false) {
             online.tick();
         }
-        let winner =
-            online
-                .game_mut()?
-                .drain_events()
-                .into_iter()
-                .find_map(|event| match event {
-                    GameEvent::MatchOver { winner } => Some(winner),
-                    _ => None,
-                })?;
-        run.match_winner = winner;
-        Some(ScreenEvent::MatchOver)
+        let round = online.game()?.round();
+        let mut outcome = None;
+        for event in online.drain_game_events() {
+            match event {
+                GameEvent::RoundOver { winner } => run.round_summary = Some((round, winner)),
+                GameEvent::MatchOver { winner } => {
+                    run.match_winner = winner;
+                    outcome = Some(ScreenEvent::MatchOver);
+                }
+                _ => {}
+            }
+        }
+        outcome
     }
 
     fn play_click(&self) {
@@ -1116,7 +1136,7 @@ impl App {
                 buttons: human.buttons,
                 commands,
             });
-            let game = source.game_mut()?;
+            let game = source.game()?;
             if let Some(cue) = timer_cue(game.phase(), game.phase_ticks_left())
                 && let Some(audio) = &self.audio
             {
@@ -1124,7 +1144,7 @@ impl App {
             }
             let tick = game.tick();
             let round = game.round();
-            for event in game.drain_events() {
+            for event in source.drain_events() {
                 if let Some(cue) = cue_for(&event)
                     && let Some(audio) = &self.audio
                 {
@@ -1151,7 +1171,7 @@ impl App {
                 break;
             }
         }
-        let dirty = source.game_mut()?.take_render_dirty();
+        let dirty = source.take_render_dirty();
         let game = source.game()?;
         run.tracker.observe(game.units(), game.tick());
         run.effects.advance();

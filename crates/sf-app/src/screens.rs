@@ -1,3 +1,5 @@
+use sf_game::Phase;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screen {
     Menu,
@@ -48,6 +50,14 @@ pub const MENU_ITEMS: [(MenuItem, &str, bool); 5] = [
     (MenuItem::Join, "Rejoindre", true),
     (MenuItem::Quit, "Quitter", true),
 ];
+
+pub fn resume_event(phase: Phase) -> Option<ScreenEvent> {
+    match phase {
+        Phase::RoundOver => Some(ScreenEvent::RoundOver),
+        Phase::MatchOver => Some(ScreenEvent::MatchOver),
+        _ => None,
+    }
+}
 
 pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
     match (current, event) {
@@ -192,6 +202,38 @@ mod tests {
             assert_eq!(paused, Screen::Paused(Box::new(screen.clone())));
             assert_eq!(go(paused, ScreenEvent::Resume), Some(screen));
         }
+    }
+
+    #[test]
+    fn resume_routes_finished_rounds_and_matches() {
+        assert_eq!(resume_event(Phase::RoundOver), Some(ScreenEvent::RoundOver));
+        assert_eq!(resume_event(Phase::MatchOver), Some(ScreenEvent::MatchOver));
+        for phase in [
+            Phase::Settle,
+            Phase::Drop,
+            Phase::TurnIntro,
+            Phase::Action,
+            Phase::Retreat,
+            Phase::Resolve,
+        ] {
+            assert_eq!(resume_event(phase), None);
+        }
+        assert_eq!(
+            go(Screen::Battle, resume_event(Phase::RoundOver).unwrap()),
+            Some(Screen::RoundEnd)
+        );
+        assert_eq!(
+            go(Screen::Battle, resume_event(Phase::MatchOver).unwrap()),
+            Some(Screen::MatchEnd)
+        );
+        assert_eq!(
+            go(Screen::RoundEnd, resume_event(Phase::MatchOver).unwrap()),
+            Some(Screen::MatchEnd)
+        );
+        assert_eq!(
+            go(Screen::RoundEnd, resume_event(Phase::RoundOver).unwrap()),
+            None
+        );
     }
 
     #[test]
