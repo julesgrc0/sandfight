@@ -1,0 +1,104 @@
+use crate::app::App;
+use crate::bench::{
+    BENCH_SEED, BenchReport, BenchResult, CHECKSUM_TICK, REPORT_FILE, checksums_equal,
+};
+use crate::bench_checks::animation_checks;
+use crate::graphics::{FpsLimit, GraphicsSettings, PRESETS, Preset};
+use std::time::{Duration, Instant};
+
+const WINDOW: (i32, i32) = (1280, 720);
+const GIVE_UP_FACTOR: f32 = 4.0;
+const GIVE_UP_MARGIN_SECONDS: f32 = 30.0;
+
+#[derive(Clone, Copy)]
+enum Mode {
+    Free,
+    Capped,
+    Synced,
+}
+
+const MODES: [Mode; 3] = [Mode::Free, Mode::Capped, Mode::Synced];
+
+impl Mode {
+    fn label(self) -> &'static str {
+        match self {
+            Mode::Free => "libre",
+            Mode::Capped => "limite",
+            Mode::Synced => "vsync",
+        }
+    }
+
+    fn graphics(self, preset: Preset) -> GraphicsSettings {
+        let mut graphics = GraphicsSettings::for_preset(preset, false);
+        graphics.vsync = matches!(self, Mode::Synced);
+        if matches!(self, Mode::Free) {
+            graphics.fps_limit = FpsLimit::Unlimited;
+        }
+        graphics
+    }
+}
+
+fn measure(app: &mut App, preset: Preset, mode: Mode, seconds: f32) -> BenchResult {
+    app.start_bench_match(mode.graphics(preset), BENCH_SEED);
+    let started = Instant::now();
+    let give_up = Duration::from_secs_f32(seconds * GIVE_UP_FACTOR + GIVE_UP_MARGIN_SECONDS);
+    let mut completed = true;
+    while app.bench_elapsed() < seconds {
+        if app.rl.window_should_close() || started.elapsed() > give_up {
+            completed = false;
+            break;
+        }
+        app.frame();
+    }
+    let probe = app.finish_bench_match();
+    probe
+        .map(|probe| probe.finish(preset.label(), mode.label(), completed))
+        .unwrap_or_else(|| {
+            crate::bench::BenchProbe::new(0.0).finish(preset.label(), mode.label(), false)
+        })
+}
+
+pub fn run(seconds: f32) {
+    let mut app = App::new();
+    let mut results = Vec::new();
+    for mode in MODES {
+        for preset in PRESETS {
+            let result = measure(&mut app, preset, mode, seconds);
+            println!("{}", result.line());
+            results.push(result);
+        }
+    }
+    let animation_checks = animation_checks();
+    for check in &animation_checks {
+        println!(
+            "animation {} : {:.3} s a 30 images/s, {:.3} s a 144 images/s, {}",
+            check.name,
+            check.seconds_at_30,
+            check.seconds_at_144,
+            if check.within_tolerance {
+                "ok"
+            } else {
+                "ECART"
+            }
+        );
+    }
+    let equal = checksums_equal(&results);
+    println!(
+        "sommes de controle du monde au tick {CHECKSUM_TICK} : {}",
+        if equal { "identiques" } else { "DIFFERENTES" }
+    );
+    let report = BenchReport {
+        seconds,
+        map: "Immense",
+        seed: BENCH_SEED,
+        window: WINDOW,
+        checksum_tick: CHECKSUM_TICK,
+        checksums_equal: equal,
+        results,
+        animation_checks,
+    };
+    match std::fs::write(REPORT_FILE, report.json()) {
+        Ok(()) => println!("rapport ecrit dans {REPORT_FILE}"),
+        Err(error) => eprintln!("ecriture de {REPORT_FILE} impossible : {error}"),
+    }
+}

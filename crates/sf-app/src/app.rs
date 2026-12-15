@@ -2,6 +2,8 @@ use crate::actions::{Effect, Selection, UiAction, apply_action};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
 use crate::battle_view::{BattleView, Blend, HudFrame, WorldFrame};
+use crate::battle_zoom::{ZoomSource, zoom_camera};
+use crate::bench::{BenchProbe, FrameSample, WARMUP_SECONDS};
 use crate::bindings::ALL_ACTIONS;
 use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
@@ -46,7 +48,7 @@ use raylib::prelude::*;
 use sf_assets::{Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
-use sf_game::{GameEvent, GameSettings, TickInput};
+use sf_game::{BotLevel, GameEvent, GameSettings, MapSize, TickInput};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -97,6 +99,14 @@ fn timed<T>(rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     let start = rl.get_time();
     let result = run();
     (result, ((rl.get_time() - start) * 1000.0) as f32)
+}
+
+fn bench_setup() -> LocalSetup {
+    let mut setup = LocalSetup::new();
+    setup.set_seat_count(4);
+    setup.seats = vec![Seat::Bot(BotLevel::Moyen); 4];
+    setup.settings.map_size = MapSize::Huge;
+    setup
 }
 
 fn terrain_palette(world: &World, center: (i32, i32), radius: i32) -> Vec<Rgba> {
@@ -246,6 +256,7 @@ pub struct App {
     settings_state: SettingsState,
     audio: Option<SoundBank>,
     ui: UiResources,
+    probe: Option<BenchProbe>,
     pub(crate) rl: RaylibHandle,
     thread: RaylibThread,
 }
@@ -320,6 +331,7 @@ impl App {
             settings_state: SettingsState::default(),
             audio,
             ui: ui_resources,
+            probe: None,
             rl,
             thread,
         };
@@ -549,6 +561,30 @@ impl App {
 
     fn start_match(&mut self) {
         let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
+        self.start_match_seeded(seed);
+    }
+
+    pub(crate) fn start_bench_match(&mut self, graphics: GraphicsSettings, seed: u64) {
+        self.settings.graphics = graphics;
+        self.apply_graphics();
+        self.setup = bench_setup();
+        self.run = None;
+        self.screen = Screen::Build;
+        self.probe = Some(BenchProbe::new(WARMUP_SECONDS));
+        self.start_match_seeded(seed);
+    }
+
+    pub(crate) fn bench_elapsed(&self) -> f32 {
+        self.probe.as_ref().map_or(0.0, BenchProbe::elapsed)
+    }
+
+    pub(crate) fn finish_bench_match(&mut self) -> Option<BenchProbe> {
+        self.run = None;
+        self.screen = Screen::Menu;
+        self.probe.take()
+    }
+
+    fn start_match_seeded(&mut self, seed: u64) {
         let settings = self.setup.settings.sanitized();
         let seats = self.setup.seats.clone();
         let build = HotSeatBuild::new(&self.setup, seed);
@@ -1455,7 +1491,12 @@ impl App {
         run.pan_idle += dt;
         for command in commands(&input, false) {
             match command {
-                Command::Zoom(steps) => run.camera.zoom_by(steps, input.mouse, screen),
+                Command::Zoom(steps) => {
+                    let wheel = ZoomSource::Wheel;
+                    if zoom_camera(&mut run.camera, steps, wheel, input.mouse, screen) {
+                        run.pan_idle = 0.0;
+                    }
+                }
                 Command::PanScreen(dx, dy) => {
                     run.camera.pan_screen((dx, dy));
                     run.pan_idle = 0.0;
@@ -1465,9 +1506,13 @@ impl App {
             }
         }
         let key_zoom = run.controls.zoom_steps(&input);
-        if key_zoom != 0 {
-            run.camera.zoom_by(key_zoom, input.mouse, screen);
-        }
+        zoom_camera(
+            &mut run.camera,
+            key_zoom,
+            ZoomSource::Keys,
+            input.mouse,
+            screen,
+        );
         run.camera.step(anim_dt, screen);
         let source = run.source.as_mut()?;
         let cell = run.camera.cell_at(input.mouse, screen);
@@ -1491,6 +1536,9 @@ impl App {
             });
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
+            if let Some(probe) = self.probe.as_mut() {
+                probe.observe_tick(game.tick(), || game.world().checksum());
+            }
             if let Some(cue) = timer_cue(game.phase(), game.phase_ticks_left())
                 && let Some(audio) = &self.audio
             {
@@ -1581,8 +1629,10 @@ impl App {
             timer_is_urgent(game.phase_ticks_left()),
             run.controls.menu_open(),
         );
+        let upload_started = self.rl.get_time();
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
+        let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
         run.grid.render(
             &mut self.rl,
             &self.thread,
@@ -1590,6 +1640,18 @@ impl App {
             &viewport,
             theme().background,
         );
+        if let Some(probe) = self.probe.as_mut() {
+            probe.record(FrameSample {
+                seconds: frame_seconds,
+                sim_ms: (steps > 0).then(|| sim_seconds as f32 * 1000.0 / steps as f32),
+                upload_ms,
+                particles: run.particles.len(),
+                camera_px: (
+                    run.camera.center.0 * run.camera.zoom,
+                    run.camera.center.1 * run.camera.zoom,
+                ),
+            });
+        }
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
