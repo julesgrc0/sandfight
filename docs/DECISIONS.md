@@ -60,3 +60,12 @@
 - fix/web-polish fusionnée : le canvas suit sa taille CSS à chaque frame (resize_target) ; les scripts d'installation ne remplacent que les fichiers de l'archive.
 - Hébergement : /play est généré en play.html et /sh, /ps sans extension ; l'hébergeur doit servir /play -> play.html et /sh, /ps en text/plain.
 - Ouverts : install.ps1 jamais exécuté ; workflows non validés par actionlint ; pause en combat vérifiée par le raisonnement et les tests, Escape vérifié dans le navigateur sur Bac à sable seulement ; espace vide entre les cartes et le footer.
+
+## GitHub Pages et téléchargements directs (2026-12-15, plan 13)
+
+- feat/pages fusionnée : site/ déployé sur GitHub Pages par pages.yml (push sur main, workflow_dispatch, workflow_call) ; release.yml appelle pages.yml après l'envoi des archives, car une release créée avec GITHUB_TOKEN ne déclenche aucun autre workflow.
+- Ruling : paths.base lu depuis BASE_PATH (fourni par actions/configure-pages) ; static/.nojekyll pour que Pages serve _app.
+- Ruling : script Windows servi en /ps.txt (Pages déduit le type MIME de l'extension ; un fichier sans extension part en octet-stream).
+- Ruling : la dernière release est lue au build dans +page.server.ts (jeton GITHUB_TOKEN côté build uniquement) ; sans release, les liens pointent vers releases/latest/download.
+- Contrôle du chef (Playwright, build servi sous /sandfight) : aucune requête en erreur hormis /favicon.ico à la racine du domaine, commande et liens de téléchargement corrects, Jouer mène à /sandfight/play, canvas 1440x900 sans étirement. Captures lues par l'explorateur.
+- Réglage manuel requis : Settings > Pages > Source = GitHub Actions.

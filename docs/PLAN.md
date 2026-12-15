@@ -81,3 +81,4 @@ Tests, audit, optimisation, nouvelles armes et matériaux, mobile (iOS et Androi
 | 2026-12-15 | armes, bots, session, WebRTC, partie locale | fait |
 | 2026-12-15 | jeu en ligne (plan 11) | en cours |
 | 2026-12-15 | Escape, site web, installation (plan 12) | fait |
+| 2026-12-15 | GitHub Pages et téléchargements directs (plan 13) | fait |
