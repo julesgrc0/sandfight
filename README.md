@@ -32,6 +32,15 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `cargo test --workspace` | lance tous les tests |
 | `cargo bench -p sf-sim` | benchmarks de la simulation |
 
+## Site web
+
+Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il est reconstruit à chaque modification sur main et à chaque release (workflow `pages`).
+
+- macOS et Linux : `curl -fsSL https://<owner>.github.io/<repo>/sh | sh`
+- Windows : `irm https://<owner>.github.io/<repo>/ps.txt | iex`
+- `cargo xtask site --release` construit le jeu web et le site dans `site/build` ; `BASE_PATH`, `PUBLIC_SITE_URL` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et les liens.
+- Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
+
 ## Rejoindre une partie
 
 - Code : l'hôte affiche un code de six caractères ; dans "Rejoindre", saisissez-le (minuscules et espaces acceptés).
