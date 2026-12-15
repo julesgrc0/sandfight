@@ -13,6 +13,7 @@ pub enum GameEvent {
     UnitDied { unit: u8 },
     UnitLanded { unit: u8 },
     UnitJumped { unit: u8 },
+    Payload { x: i32, y: i32, weapon: WeaponKind },
     ProjectileLost,
     RoundOver { winner: Option<u8> },
     MatchOver { winner: Option<u8> },

@@ -44,3 +44,7 @@ pub const MAX_DRAWN_ROUNDS: u32 = 3;
 pub const DROP_MIN_SPACING: i32 = 16;
 pub const SKY_FRACTION: i32 = 5;
 pub const MAX_HP: i32 = 200;
+pub const GRENADE_RESTITUTION: Fx = Fx::HALF;
+pub const REST_SPEED: Fx = Fx::from_ratio(1, 10);
+pub const DYNAMITE_FUSE_TICKS: u32 = 300;
+pub const PLACE_OFFSET: i32 = 3;

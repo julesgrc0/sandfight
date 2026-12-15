@@ -5,13 +5,13 @@ use crate::projectile::{Projectile, ProjectileStep, step_projectile};
 use crate::settings::GameSettings;
 use crate::spawn::drop_positions;
 use crate::tuning::{
-    AIM_MAX_DEGREES, AIM_MIN_DEGREES, DROP_MAX_TICKS, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS,
-    MAX_LAUNCH_SPEED, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS,
-    ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, TURN_INTRO_TICKS,
-    WIND_MAX,
+    AIM_MAX_DEGREES, AIM_MIN_DEGREES, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, LAUNCH_OFFSET,
+    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
+    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
+    SIM_EXPLOSION_DAMAGE_PER_RADIUS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit};
-use crate::weapon::{Aiming, WeaponKind};
+use crate::weapon::{Aiming, Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Angle, Fx, FxVec2, IRect, IVec2, Rng};
 use sf_sim::{SimEvent, World};
@@ -284,9 +284,40 @@ impl Game {
             return;
         };
         self.aim(index, buttons);
-        if self.selected_weapon == WeaponKind::Rocket {
+        if self.selected_weapon.spec().aiming == Aiming::AngleAndPower {
             self.charge_and_fire(index, buttons);
+        } else {
+            self.fire_on_press(index, buttons);
         }
+    }
+
+    fn fire_on_press(&mut self, index: usize, buttons: Buttons) {
+        let player = self.units[index].player;
+        if !self.pressed(buttons, Buttons::FIRE) || self.ammo(player, self.selected_weapon) == 0 {
+            return;
+        }
+        if self.selected_weapon.behavior() == Behavior::Placed {
+            self.place_dynamite(index);
+        }
+    }
+
+    fn place_dynamite(&mut self, index: usize) {
+        let unit = &self.units[index];
+        let center = unit.center();
+        let pos = FxVec2::from_ints(
+            center.x + unit.facing.sign() * PLACE_OFFSET,
+            unit.rect().max_y,
+        );
+        let owner = unit.id;
+        self.projectiles.push(Projectile {
+            weapon: self.selected_weapon,
+            owner,
+            pos,
+            vel: FxVec2::ZERO,
+            age: 0,
+            fuse: Some(DYNAMITE_FUSE_TICKS),
+        });
+        self.finish_shot(index, self.selected_weapon);
     }
 
     fn aim(&mut self, index: usize, buttons: Buttons) {
@@ -337,18 +368,28 @@ impl Game {
             FxVec2::from_ints(center.x, center.y) + direction.scale(Fx::from_int(LAUNCH_OFFSET));
         let speed = MAX_LAUNCH_SPEED * self.power.max(1) as i32 / POWER_TICKS as i32;
         let owner = unit.id;
-        let player = unit.player;
+        let fuse = (weapon.behavior() == Behavior::Bouncing)
+            .then(|| u32::from(self.fuse_seconds) * TICKS_PER_SECOND);
         self.projectiles.push(Projectile {
             weapon,
             owner,
             pos: origin,
             vel: direction.scale(speed),
             age: 0,
-            fuse: None,
+            fuse,
         });
-        let remaining = &mut self.ammo[usize::from(player)][weapon.index()];
-        if *remaining > 0 {
-            *remaining -= 1;
+        self.finish_shot(index, weapon);
+    }
+
+    fn finish_shot(&mut self, unit_index: usize, weapon: WeaponKind) {
+        let unit = &self.units[unit_index];
+        let owner = unit.id;
+        let player = unit.player;
+        if self.shots_left == weapon.spec().shots {
+            let remaining = &mut self.ammo[usize::from(player)][weapon.index()];
+            if *remaining > 0 {
+                *remaining -= 1;
+            }
         }
         self.events.push(GameEvent::WeaponFired {
             unit: owner,
@@ -424,6 +465,15 @@ impl Game {
 
     fn detonate(&mut self, weapon: WeaponKind, at: IVec2) {
         let spec = weapon.spec();
+        if let Behavior::Payload(material) = weapon.behavior() {
+            self.world.spawn_blob(at.x, at.y, spec.radius, material);
+            self.events.push(GameEvent::Payload {
+                x: at.x,
+                y: at.y,
+                weapon,
+            });
+            return;
+        }
         let outcome = apply_explosion(
             &mut self.world,
             &mut self.units,
