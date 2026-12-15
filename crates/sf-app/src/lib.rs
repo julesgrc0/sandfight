@@ -25,6 +25,7 @@ pub mod layout;
 pub mod match_source;
 pub mod net_backend;
 pub mod online;
+pub mod particles;
 pub mod resize;
 pub mod reveal;
 pub mod sandbox;

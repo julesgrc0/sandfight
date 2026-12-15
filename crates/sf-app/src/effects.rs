@@ -3,6 +3,7 @@ use crate::anim::ease_out_cubic;
 pub const RING_SECONDS: f32 = 0.2;
 pub const SHAKE_SECONDS: f32 = 1.0 / 6.0;
 pub const WHITE_SECONDS: f32 = 0.1;
+pub const LIGHT_SECONDS: f32 = 0.2;
 const SHAKE_HORIZONTAL_HZ: f32 = 30.0;
 const SHAKE_VERTICAL_HZ: f32 = 15.0;
 const TAU: f32 = std::f32::consts::TAU;
@@ -19,6 +20,14 @@ pub struct Ring {
     pub y: i32,
     pub radius: f32,
     pub phase: RingPhase,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Light {
+    pub x: i32,
+    pub y: i32,
+    pub radius: f32,
+    pub intensity: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -93,6 +102,19 @@ impl Effects {
                 } else {
                     RingPhase::Orange
                 },
+            })
+            .collect()
+    }
+
+    pub fn lights(&self) -> Vec<Light> {
+        self.bursts
+            .iter()
+            .filter(|burst| burst.age < LIGHT_SECONDS)
+            .map(|burst| Light {
+                x: burst.x,
+                y: burst.y,
+                radius: burst.radius as f32,
+                intensity: 1.0 - ease_out_cubic(burst.age / LIGHT_SECONDS),
             })
             .collect()
     }
@@ -188,6 +210,22 @@ mod tests {
             assert!(effects.shake_magnitude() > 0.0, "{rate}");
             run(&mut effects, 0.1, rate);
             assert_eq!(effects.shake_magnitude(), 0.0, "{rate}");
+        }
+    }
+
+    #[test]
+    fn light_fades_out_in_two_tenths_of_a_second() {
+        for rate in [30, 60, 144] {
+            let mut effects = Effects::new();
+            effects.explode(5, 6, 20);
+            let first = effects.lights()[0];
+            assert_eq!((first.x, first.y, first.radius), (5, 6, 20.0));
+            assert_eq!(first.intensity, 1.0);
+            run(&mut effects, 0.1, rate);
+            let middle = effects.lights()[0].intensity;
+            assert!(middle > 0.0 && middle < 1.0, "{rate}");
+            run(&mut effects, 0.12, rate);
+            assert!(effects.lights().is_empty(), "{rate}");
         }
     }
 

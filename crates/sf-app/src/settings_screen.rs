@@ -1,4 +1,5 @@
 use crate::bindings::{Action, SLOTS, displayable_glyph};
+use crate::graphics::PRESETS;
 use crate::input::Key;
 use crate::layout::Rect;
 
@@ -8,20 +9,23 @@ const ROW: i32 = 16;
 const GAP: i32 = 2;
 const BAR_WIDTH: i32 = 6;
 const LABEL_WIDTH: i32 = 140;
+const OPTION_LABEL_WIDTH: i32 = 190;
 const MIN_THUMB: i32 = 8;
 pub const WHEEL_ROWS: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsTab {
     Controls,
+    Performance,
 }
 
-pub const SETTINGS_TABS: [SettingsTab; 1] = [SettingsTab::Controls];
+pub const SETTINGS_TABS: [SettingsTab; 2] = [SettingsTab::Controls, SettingsTab::Performance];
 
 impl SettingsTab {
     pub fn label(self) -> &'static str {
         match self {
             SettingsTab::Controls => "Commandes",
+            SettingsTab::Performance => "Performances",
         }
     }
 }
@@ -59,6 +63,7 @@ pub struct SettingsLayout {
     pub scale: i32,
     pub title: Rect,
     pub tabs: Vec<Rect>,
+    pub presets: Vec<Rect>,
     pub list: Rect,
     pub bar: Rect,
     pub row_pitch: i32,
@@ -70,7 +75,23 @@ pub struct SettingsLayout {
     row_width: i32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct OptionRects {
+    pub label: Rect,
+    pub left: Rect,
+    pub value: Rect,
+    pub right: Rect,
+}
+
 pub fn settings_layout(screen: (i32, i32), scale: i32) -> SettingsLayout {
+    build_layout(screen, scale, false)
+}
+
+pub fn performance_layout(screen: (i32, i32), scale: i32) -> SettingsLayout {
+    build_layout(screen, scale, true)
+}
+
+fn build_layout(screen: (i32, i32), scale: i32, preset_row: bool) -> SettingsLayout {
     let width = PANEL_WIDTH * scale;
     let x = ((screen.0 - width) / 2).max(0);
     let row = ROW * scale;
@@ -112,7 +133,23 @@ pub fn settings_layout(screen: (i32, i32), scale: i32) -> SettingsLayout {
         w: width,
         h: row,
     };
-    let list_y = tab_y + pitch + gap * 2;
+    let mut list_y = tab_y + pitch + gap * 2;
+    let presets = if preset_row {
+        let count = PRESETS.len() as i32;
+        let preset_width = (width - gap * (count - 1)) / count;
+        let row_y = list_y;
+        list_y += pitch + gap;
+        (0..count)
+            .map(|index| Rect {
+                x: x + index * (preset_width + gap),
+                y: row_y,
+                w: preset_width,
+                h: row,
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let list_height = (notice.y - gap - list_y).max(pitch);
     let visible_rows = ((list_height / pitch) as usize).max(1);
     let bar_width = BAR_WIDTH * scale;
@@ -132,6 +169,7 @@ pub fn settings_layout(screen: (i32, i32), scale: i32) -> SettingsLayout {
         scale,
         title,
         tabs,
+        presets,
         list,
         bar,
         row_pitch: pitch,
@@ -167,6 +205,44 @@ impl SettingsLayout {
             ..first
         };
         (label, [first, second])
+    }
+}
+
+impl SettingsLayout {
+    pub fn option_rects(&self, visible_index: usize) -> OptionRects {
+        let gap = GAP * self.scale;
+        let row = ROW * self.scale;
+        let y = self.list.y + visible_index as i32 * self.row_pitch;
+        let label = Rect {
+            x: self.row_x,
+            y,
+            w: OPTION_LABEL_WIDTH * self.scale,
+            h: row,
+        };
+        let left = Rect {
+            x: label.x + label.w + gap,
+            y,
+            w: row,
+            h: row,
+        };
+        let right = Rect {
+            x: self.row_x + self.row_width - row,
+            y,
+            w: row,
+            h: row,
+        };
+        let value = Rect {
+            x: left.x + left.w + gap,
+            y,
+            w: (right.x - gap - left.x - left.w - gap).max(1),
+            h: row,
+        };
+        OptionRects {
+            label,
+            left,
+            value,
+            right,
+        }
     }
 }
 
@@ -256,6 +332,39 @@ mod tests {
             assert!(last.y + last.h <= layout.list.y + layout.list.h);
             assert!(last.x + last.w <= layout.bar.x);
         }
+    }
+
+    #[test]
+    fn performance_layout_fits_every_window_size() {
+        for (screen, scale) in SIZES {
+            let layout = performance_layout(screen, scale);
+            assert_eq!(layout.presets.len(), PRESETS.len());
+            for preset in &layout.presets {
+                assert!(preset.x >= layout.list.x);
+                assert!(preset.x + preset.w <= layout.list.x + layout.list.w);
+                assert!(preset.y + preset.h <= layout.list.y);
+            }
+            assert!(layout.list.y + layout.list.h <= layout.notice.y);
+            assert!(layout.visible_rows >= 3);
+            let last = layout.option_rects(layout.visible_rows - 1);
+            assert!(last.right.y + last.right.h <= layout.list.y + layout.list.h);
+            assert!(last.right.x + last.right.w <= layout.bar.x);
+            assert!(last.label.x + last.label.w < last.left.x);
+            assert!(last.left.x + last.left.w < last.value.x);
+            assert!(last.value.x + last.value.w < last.right.x);
+            assert!(last.value.w >= 60 * scale);
+        }
+    }
+
+    #[test]
+    fn controls_layout_has_no_preset_row() {
+        assert!(settings_layout((1280, 720), 2).presets.is_empty());
+    }
+
+    #[test]
+    fn every_tab_has_a_label() {
+        let labels: Vec<_> = SETTINGS_TABS.iter().map(|tab| tab.label()).collect();
+        assert_eq!(labels, ["Commandes", "Performances"]);
     }
 
     #[test]

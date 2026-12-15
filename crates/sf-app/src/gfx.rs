@@ -1,7 +1,7 @@
 use crate::anim::lerp;
 use crate::camera::Camera;
 use crate::layout::Rect as ViewRect;
-use crate::upload::{Upload, plan_upload};
+use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_core::IRect;
@@ -68,6 +68,8 @@ pub struct GridView {
     grid_size: (i32, i32),
     target_size: (i32, i32),
     needs_whole_upload: bool,
+    pending: DirtyBuffer,
+    upload_interval: Option<f32>,
 }
 
 impl GridView {
@@ -84,16 +86,28 @@ impl GridView {
             grid_size,
             target_size,
             needs_whole_upload: true,
+            pending: DirtyBuffer::new(),
+            upload_interval: None,
         }
+    }
+
+    pub fn set_upload_interval(&mut self, interval: Option<f32>) {
+        self.upload_interval = interval;
     }
 
     pub fn invalidate(&mut self) {
         self.needs_whole_upload = true;
     }
 
-    pub fn sync(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, world: &mut World) {
+    pub fn sync(
+        &mut self,
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        world: &mut World,
+        dt: f32,
+    ) {
         let dirty = world.take_render_dirty();
-        self.sync_dirty(rl, thread, world, dirty);
+        self.sync_dirty(rl, thread, world, dirty, dt);
     }
 
     pub fn sync_dirty(
@@ -102,6 +116,7 @@ impl GridView {
         thread: &RaylibThread,
         world: &World,
         dirty: Vec<IRect>,
+        dt: f32,
     ) {
         let size = (world.width(), world.height());
         if size != self.grid_size {
@@ -109,10 +124,12 @@ impl GridView {
             self.grid_size = size;
             self.needs_whole_upload = true;
         }
+        let ready = self.pending.collect(dirty, dt, self.upload_interval);
         let plan = if std::mem::take(&mut self.needs_whole_upload) {
+            self.pending.clear();
             Upload::Whole
         } else {
-            plan_upload(&dirty, size)
+            plan_upload(&ready, size)
         };
         match plan {
             Upload::Nothing => {}

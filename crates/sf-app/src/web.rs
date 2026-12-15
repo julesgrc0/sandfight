@@ -17,6 +17,7 @@ unsafe extern "C" {
         width: *mut f64,
         height: *mut f64,
     ) -> c_int;
+    fn emscripten_set_main_loop_timing(mode: c_int, value: c_int) -> c_int;
     fn emscripten_set_main_loop_arg(
         func: unsafe extern "C" fn(*mut c_void),
         arg: *mut c_void,
@@ -106,7 +107,14 @@ pub fn follow_canvas_size(app: &mut App) {
     }
 }
 
+const TIMING_RAF: c_int = 1;
+
+pub fn set_frame_divisor(divisor: i32) {
+    unsafe { emscripten_set_main_loop_timing(TIMING_RAF, divisor.max(1)) };
+}
+
 pub fn start(app: App) {
-    let arg = Box::into_raw(Box::new(app)) as *mut c_void;
-    unsafe { emscripten_set_main_loop_arg(frame_trampoline, arg, 0, false) };
+    let app = Box::into_raw(Box::new(app));
+    unsafe { emscripten_set_main_loop_arg(frame_trampoline, app as *mut c_void, 0, false) };
+    unsafe { &mut *app }.apply_graphics();
 }

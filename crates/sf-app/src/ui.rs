@@ -3,6 +3,7 @@ use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
 use crate::gfx::{color, faded};
+use crate::graphics::{GraphicsOption, GraphicsSettings, PRESETS, Preset, options};
 use crate::layout::{Layout, ROW, Rect as ViewRect};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::reveal::Reveal;
@@ -437,6 +438,34 @@ impl UiResources {
             if self.icon_button(d, rect, icon, highlighted, layout.scale) {
                 actions.push(action);
             }
+        }
+    }
+
+    pub fn draw_overlay(
+        &self,
+        d: &mut impl RaylibDraw,
+        origin: (i32, i32),
+        scale: i32,
+        lines: &[String],
+    ) {
+        let colors = theme();
+        let pitch = self.text_size(scale);
+        let widest = lines
+            .iter()
+            .map(|line| self.text_width(line, scale))
+            .max()
+            .unwrap_or(0);
+        let pad = 2 * scale;
+        d.draw_rectangle(
+            origin.0,
+            origin.1,
+            widest + 2 * pad,
+            lines.len() as i32 * pitch + 2 * pad,
+            color(colors.panel),
+        );
+        for (index, line) in lines.iter().enumerate() {
+            let position = (origin.0 + pad, origin.1 + pad + index as i32 * pitch);
+            self.draw_text(d, line, position, scale, colors.text);
         }
     }
 
@@ -1086,6 +1115,21 @@ mod tests {
     }
 }
 
+pub fn performance_hint<'a>(view: &SettingsView<'a>) -> Option<&'a str> {
+    let choices = options(view.web);
+    let hovered = (0..view.layout.visible_rows).find(|index| {
+        let rects = view.layout.option_rects(*index);
+        let row = ViewRect {
+            w: rects.right.x + rects.right.w - rects.label.x,
+            ..rects.label
+        };
+        row.contains(view.mouse)
+    })?;
+    choices
+        .get(view.first_row + hovered)
+        .map(|option| option.help())
+}
+
 pub struct SettingsView<'a> {
     pub layout: &'a SettingsLayout,
     pub tab: SettingsTab,
@@ -1095,6 +1139,8 @@ pub struct SettingsView<'a> {
     pub notice: Option<&'a str>,
     pub mouse: (f32, f32),
     pub right_pressed: bool,
+    pub graphics: &'a GraphicsSettings,
+    pub web: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1102,6 +1148,8 @@ pub enum SettingsAction {
     Tab(SettingsTab),
     Capture(Action, usize),
     Clear(Action, usize),
+    ChoosePreset(Preset),
+    StepOption(GraphicsOption, i32),
     Defaults,
     Back,
 }
@@ -1136,11 +1184,19 @@ impl UiResources {
         }
         match view.tab {
             SettingsTab::Controls => self.draw_controls_rows(d, scale, view, rise, &mut actions),
+            SettingsTab::Performance => {
+                self.draw_performance_rows(d, scale, view, rise, &mut actions)
+            }
         }
-        let status = match (view.capture, view.notice) {
-            (Some(_), _) => Some(("Appuyez sur une touche", colors.accent)),
-            (None, Some(text)) => Some((text, colors.text_dim)),
-            (None, None) => None,
+        let hint = match view.tab {
+            SettingsTab::Controls => None,
+            SettingsTab::Performance => performance_hint(view),
+        };
+        let status = match (view.capture, view.notice, hint) {
+            (Some(_), _, _) => Some(("Appuyez sur une touche", colors.accent)),
+            (None, Some(text), _) => Some((text, colors.text_dim)),
+            (None, None, Some(text)) => Some((text, colors.text_dim)),
+            (None, None, None) => None,
         };
         if let Some((text, tint)) = status {
             self.draw_centered(d, text, &shifted(&layout.notice, rise), scale, tint);
@@ -1153,6 +1209,60 @@ impl UiResources {
         }
         self.end_reveal(d);
         actions
+    }
+
+    fn draw_performance_rows(
+        &self,
+        d: &mut impl RaylibDraw,
+        scale: i32,
+        view: &SettingsView,
+        rise: i32,
+        actions: &mut Vec<SettingsAction>,
+    ) {
+        let colors = theme();
+        let layout = view.layout;
+        for (preset, rect) in PRESETS.iter().zip(&layout.presets) {
+            let mut active = *preset == view.graphics.preset;
+            if toggled(d, bounds(&shifted(rect, rise)), preset.label(), &mut active) {
+                actions.push(SettingsAction::ChoosePreset(*preset));
+            }
+        }
+        let choices = options(view.web);
+        let rows = choices
+            .iter()
+            .skip(view.first_row)
+            .take(layout.visible_rows);
+        for (visible_index, option) in rows.enumerate() {
+            let rects = layout.option_rects(visible_index);
+            let label = shifted(&rects.label, rise);
+            let text_y = label.y + (label.h - self.text_size(scale)) / 2;
+            self.draw_text(
+                d,
+                option.label(),
+                (label.x + 2 * scale, text_y),
+                scale,
+                colors.text,
+            );
+            let left = shifted(&rects.left, rise);
+            let value = shifted(&rects.value, rise);
+            let right = shifted(&rects.right, rise);
+            if self.icon_button(d, &left, Icon::ChevronLeft, false, scale) {
+                actions.push(SettingsAction::StepOption(*option, -1));
+            }
+            let text = view.graphics.value_label(*option);
+            if d.gui_button(bounds(&value), &text) {
+                actions.push(SettingsAction::StepOption(*option, 1));
+            }
+            if self.icon_button(d, &right, Icon::ChevronRight, false, scale) {
+                actions.push(SettingsAction::StepOption(*option, 1));
+            }
+        }
+        if choices.len() > layout.visible_rows {
+            let bar = &shifted(&layout.bar, rise);
+            d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, self.tint(colors.button));
+            let thumb = thumb_rect(bar, view.first_row, choices.len(), layout.visible_rows);
+            d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, self.tint(colors.accent));
+        }
     }
 
     fn draw_controls_rows(

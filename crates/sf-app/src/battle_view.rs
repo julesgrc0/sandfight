@@ -3,7 +3,9 @@ use crate::effects::{Effects, RingPhase};
 use crate::gfx::{color, faded, mixed};
 use crate::hud::{HudLayout, ammo_label, bar_width, team_totals, timer_seconds, wind_bar};
 use crate::hud_anim::{BarAnim, HudAnim};
+use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
+use crate::particles::Particles;
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
     projectile_sprite, unit_sprite,
@@ -23,6 +25,7 @@ const MARKER_BOB_SECONDS: f32 = 1.0;
 const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
 const MENU_RISE: i32 = 6;
 const TRAIL_LIGHTEN: f32 = 0.55;
+const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
 
 #[derive(Clone, Copy)]
 struct Placement {
@@ -50,12 +53,21 @@ pub struct BattleView {
     fog: Texture2D,
 }
 
+#[derive(Clone, Copy)]
+pub struct Blend<'a> {
+    pub motion: &'a Motion,
+    pub alpha: f32,
+}
+
 pub struct WorldFrame<'a> {
     pub game: &'a Game,
     pub camera: &'a Camera,
     pub viewport: ViewRect,
     pub effects: &'a Effects,
     pub tracker: &'a UnitTracker,
+    pub particles: &'a Particles,
+    pub blend: Option<Blend<'a>>,
+    pub light: bool,
     pub seconds: f32,
 }
 
@@ -204,7 +216,11 @@ impl BattleView {
             let (width, height) = self.sprite_size(id);
             let rect = unit.rect();
             let center_x = (rect.min_x + rect.max_x + 1) / 2;
-            let origin = to_screen((center_x - width / 2, rect.max_y + 1 - height));
+            let ahead = frame.blend.map_or((0, 0), |blend| {
+                pixel_offset(blend.motion.unit_lead(unit, blend.alpha), zoom)
+            });
+            let base = to_screen((center_x - width / 2, rect.max_y + 1 - height));
+            let origin = (base.0 + ahead.0, base.1 + ahead.1);
             let team = usize::from(unit.player);
             let placement = Placement {
                 team,
@@ -242,7 +258,11 @@ impl BattleView {
             let id = projectile_sprite(projectile.weapon);
             let (width, height) = self.sprite_size(id);
             let cell = projectile.pos.floor();
-            let origin = to_screen((cell.x - width / 2, cell.y - height / 2));
+            let ahead = frame.blend.map_or((0, 0), |blend| {
+                pixel_offset(blend.motion.projectile_lead(projectile, blend.alpha), zoom)
+            });
+            let base = to_screen((cell.x - width / 2, cell.y - height / 2));
+            let origin = (base.0 + ahead.0, base.1 + ahead.1);
             self.draw_sprite(
                 d,
                 id,
@@ -250,6 +270,10 @@ impl BattleView {
             );
         }
         self.draw_crosshair(d, game, zoom, &to_screen);
+        self.draw_grains(d, frame.particles, zoom, &to_screen);
+        if frame.light {
+            self.draw_lights(d, frame.effects, zoom, &to_screen);
+        }
         for ring in frame.effects.rings() {
             let center = to_screen((ring.x, ring.y));
             let tint = match ring.phase {
@@ -259,6 +283,44 @@ impl BattleView {
             let radius = ring.radius * zoom;
             d.draw_circle_lines(center.0, center.1, radius, color(tint));
             d.draw_circle_lines(center.0, center.1, radius - 1.0, color(tint));
+        }
+    }
+
+    fn draw_grains(
+        &self,
+        d: &mut impl RaylibDraw,
+        particles: &Particles,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let side = zoom.round().max(1.0) as i32;
+        for grain in particles.grains() {
+            let at = to_screen((grain.x.floor() as i32, grain.y.floor() as i32));
+            d.draw_rectangle(
+                at.0,
+                at.1,
+                side,
+                side,
+                color(faded(grain.tint, grain.alpha())),
+            );
+        }
+    }
+
+    fn draw_lights(
+        &self,
+        d: &mut impl RaylibDraw,
+        effects: &Effects,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let mut additive = d.begin_blend_mode(BlendMode::BLEND_ADDITIVE);
+        for light in effects.lights() {
+            let center = to_screen((light.x, light.y));
+            for (scale, strength) in LIGHT_LAYERS {
+                let radius = (light.radius * scale * zoom).round();
+                let alpha = (strength * light.intensity * 255.0).round() as u8;
+                additive.draw_circle(center.0, center.1, radius, Color::new(255, 150, 60, alpha));
+            }
         }
     }
 

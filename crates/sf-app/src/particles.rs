@@ -1,0 +1,290 @@
+use crate::graphics::ParticleLevel;
+use sf_assets::Rgba;
+
+pub const GRAVITY: f32 = 220.0;
+pub const MIN_LIFE_SECONDS: f32 = 0.35;
+pub const MAX_LIFE_SECONDS: f32 = 0.9;
+const FADE_FRACTION: f32 = 0.3;
+const MIN_SPEED: f32 = 18.0;
+const SPEED_PER_RADIUS: f32 = 2.4;
+const SAMPLE_COLORS: usize = 8;
+pub const FALLBACK_COLOR: Rgba = Rgba {
+    r: 194,
+    g: 160,
+    b: 96,
+    a: 255,
+};
+
+#[derive(Clone, Debug)]
+pub struct XorShift {
+    state: u32,
+}
+
+impl XorShift {
+    pub fn new(seed: u32) -> XorShift {
+        XorShift {
+            state: if seed == 0 { 0x9e37_79b9 } else { seed },
+        }
+    }
+
+    pub fn next_u32(&mut self) -> u32 {
+        let mut x = self.state;
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        self.state = x;
+        x
+    }
+
+    pub fn unit(&mut self) -> f32 {
+        (self.next_u32() >> 8) as f32 / (1u32 << 24) as f32
+    }
+
+    pub fn between(&mut self, low: f32, high: f32) -> f32 {
+        low + (high - low) * self.unit()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grain {
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub age: f32,
+    pub life: f32,
+    pub tint: Rgba,
+}
+
+impl Grain {
+    pub fn alpha(&self) -> f32 {
+        let remaining = 1.0 - self.age / self.life;
+        (remaining / FADE_FRACTION).clamp(0.0, 1.0)
+    }
+}
+
+pub fn palette_from_rgba(pixels: &[u8]) -> Vec<Rgba> {
+    let opaque: Vec<Rgba> = pixels
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|pixel| pixel[3] == 255)
+        .map(|pixel| Rgba {
+            r: pixel[0],
+            g: pixel[1],
+            b: pixel[2],
+            a: 255,
+        })
+        .collect();
+    if opaque.is_empty() {
+        return Vec::new();
+    }
+    let stride = (opaque.len() / SAMPLE_COLORS).max(1);
+    opaque
+        .into_iter()
+        .step_by(stride)
+        .take(SAMPLE_COLORS)
+        .collect()
+}
+
+#[derive(Clone, Debug)]
+pub struct Particles {
+    grains: Vec<Grain>,
+    rng: XorShift,
+}
+
+impl Default for Particles {
+    fn default() -> Particles {
+        Particles::new(0x2545_f491)
+    }
+}
+
+impl Particles {
+    pub fn new(seed: u32) -> Particles {
+        Particles {
+            grains: Vec::new(),
+            rng: XorShift::new(seed),
+        }
+    }
+
+    pub fn grains(&self) -> &[Grain] {
+        &self.grains
+    }
+
+    pub fn len(&self) -> usize {
+        self.grains.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.grains.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.grains.clear();
+    }
+
+    pub fn burst(
+        &mut self,
+        center: (i32, i32),
+        radius: i32,
+        palette: &[Rgba],
+        level: ParticleLevel,
+    ) {
+        let room = level.cap().saturating_sub(self.grains.len());
+        let count = level.per_explosion().min(room);
+        let fallback = [FALLBACK_COLOR];
+        let palette = if palette.is_empty() {
+            &fallback
+        } else {
+            palette
+        };
+        let top_speed = MIN_SPEED + SPEED_PER_RADIUS * radius.max(1) as f32;
+        for _ in 0..count {
+            let angle = self.rng.between(0.0, std::f32::consts::PI);
+            let speed = self.rng.between(0.3, 1.0) * top_speed;
+            let tint = palette[self.rng.next_u32() as usize % palette.len()];
+            let spread = radius.max(1) as f32 * 0.5;
+            self.grains.push(Grain {
+                x: center.0 as f32 + self.rng.between(-spread, spread),
+                y: center.1 as f32 + self.rng.between(-spread, spread) * 0.5,
+                vx: angle.cos() * speed,
+                vy: -angle.sin() * speed,
+                age: 0.0,
+                life: self.rng.between(MIN_LIFE_SECONDS, MAX_LIFE_SECONDS),
+                tint,
+            });
+        }
+    }
+
+    pub fn advance(&mut self, dt: f32) {
+        let dt = dt.max(0.0);
+        for grain in &mut self.grains {
+            grain.age += dt;
+            grain.vy += GRAVITY * dt;
+            grain.x += grain.vx * dt;
+            grain.y += grain.vy * dt;
+        }
+        self.grains.retain(|grain| grain.age < grain.life);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SAND: Rgba = Rgba {
+        r: 10,
+        g: 20,
+        b: 30,
+        a: 255,
+    };
+
+    fn burst(level: ParticleLevel) -> Particles {
+        let mut particles = Particles::new(7);
+        particles.burst((50, 50), 20, &[SAND], level);
+        particles
+    }
+
+    #[test]
+    fn counts_follow_the_level() {
+        assert_eq!(burst(ParticleLevel::None).len(), 0);
+        assert_eq!(burst(ParticleLevel::Reduced).len(), 12);
+        assert_eq!(burst(ParticleLevel::Normal).len(), 32);
+        assert_eq!(burst(ParticleLevel::Many).len(), 80);
+    }
+
+    #[test]
+    fn the_global_cap_is_never_exceeded() {
+        let mut particles = Particles::new(3);
+        for _ in 0..100 {
+            particles.burst((10, 10), 30, &[SAND], ParticleLevel::Many);
+            assert!(particles.len() <= ParticleLevel::Many.cap());
+        }
+        assert_eq!(particles.len(), ParticleLevel::Many.cap());
+        let mut small = Particles::new(3);
+        for _ in 0..100 {
+            small.burst((10, 10), 30, &[SAND], ParticleLevel::Reduced);
+        }
+        assert_eq!(small.len(), ParticleLevel::Reduced.cap());
+    }
+
+    #[test]
+    fn grains_take_the_terrain_colors() {
+        let particles = burst(ParticleLevel::Normal);
+        assert!(particles.grains().iter().all(|grain| grain.tint == SAND));
+        let mut fallback = Particles::new(1);
+        fallback.burst((0, 0), 5, &[], ParticleLevel::Reduced);
+        assert!(
+            fallback
+                .grains()
+                .iter()
+                .all(|grain| grain.tint == FALLBACK_COLOR)
+        );
+    }
+
+    #[test]
+    fn grains_fall_and_expire_in_real_time() {
+        for rate in [30, 60, 144] {
+            let mut particles = burst(ParticleLevel::Many);
+            let dt = 1.0 / rate as f32;
+            for _ in 0..(rate as f32 * (MAX_LIFE_SECONDS + 0.1)) as usize {
+                particles.advance(dt);
+            }
+            assert!(particles.is_empty(), "{rate}");
+        }
+    }
+
+    #[test]
+    fn gravity_pulls_grains_down() {
+        let mut particles = Particles::new(5);
+        particles.burst((0, 0), 10, &[SAND], ParticleLevel::Reduced);
+        let before: Vec<f32> = particles.grains().iter().map(|grain| grain.vy).collect();
+        particles.advance(0.1);
+        for (grain, old) in particles.grains().iter().zip(before) {
+            assert!(grain.vy > old);
+        }
+    }
+
+    #[test]
+    fn same_seed_gives_the_same_grains() {
+        assert_eq!(
+            burst(ParticleLevel::Normal).grains(),
+            burst(ParticleLevel::Normal).grains()
+        );
+    }
+
+    #[test]
+    fn random_values_stay_in_range() {
+        let mut rng = XorShift::new(0);
+        for _ in 0..1000 {
+            let value = rng.between(2.0, 3.0);
+            assert!((2.0..3.0).contains(&value));
+        }
+    }
+
+    #[test]
+    fn fade_applies_only_at_the_end_of_life() {
+        let mut grain = Grain {
+            x: 0.0,
+            y: 0.0,
+            vx: 0.0,
+            vy: 0.0,
+            age: 0.0,
+            life: 1.0,
+            tint: SAND,
+        };
+        assert_eq!(grain.alpha(), 1.0);
+        grain.age = 0.9;
+        assert!(grain.alpha() < 0.5);
+    }
+
+    #[test]
+    fn palette_keeps_opaque_pixels_only() {
+        let pixels = [0, 0, 0, 0, 5, 6, 7, 255, 0, 0, 0, 0, 8, 9, 10, 255];
+        let palette = palette_from_rgba(&pixels);
+        assert_eq!(palette.len(), 2);
+        assert_eq!((palette[0].r, palette[1].g), (5, 9));
+        assert!(palette_from_rgba(&[0, 0, 0, 0]).is_empty());
+        assert!(palette_from_rgba(&[]).is_empty());
+    }
+}
