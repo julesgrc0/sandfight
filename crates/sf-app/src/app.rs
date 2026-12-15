@@ -4,7 +4,7 @@ use crate::audio::SoundBank;
 use crate::battle_view::{BattleView, Blend, HudFrame, WorldFrame};
 use crate::battle_zoom::{ZoomSource, zoom_camera};
 use crate::bench::{BenchProbe, FrameSample};
-use crate::bindings::ALL_ACTIONS;
+use crate::bindings::{ALL_ACTIONS, Action};
 use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
 use crate::controls::BattleControls;
@@ -12,6 +12,9 @@ use crate::cues::{cue_for, match_end_cue, timer_cue};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
 use crate::follow::Follow;
+use crate::gamepad::{
+    Capture, Gamepad, PadFrame, PadState, PadTracker, captured_button, cursor_step, pause_requested,
+};
 use crate::gfx::{GridView, color, faded};
 use crate::graphics::{GraphicsSettings, IS_WEB, ParticleLevel, options};
 use crate::hotseat::HotSeatBuild;
@@ -25,6 +28,7 @@ use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
 use crate::layout::{Layout, Rect as ViewRect, layout, ui_scale};
 use crate::match_source::MatchSource;
+use crate::nav::NavInput;
 use crate::net_backend::{self, AppTransport};
 use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows};
 use crate::particles::{Particles, palette_from_rgba};
@@ -62,6 +66,7 @@ const NAME_TEXT_CAPACITY: usize = 33;
 const DEFAULT_PLAYER_NAME: &str = "Joueur";
 const NOTICE_SECONDS: f64 = 2.5;
 const PALETTE_MARGIN: i32 = 3;
+const PAD_CURSOR_SPEED: f32 = 500.0;
 
 fn read_input(rl: &RaylibHandle) -> FrameInput {
     let mouse = rl.get_mouse_position();
@@ -85,6 +90,7 @@ fn read_input(rl: &RaylibHandle) -> FrameInput {
             .copied()
             .filter(|key| rl.is_key_down(keyboard_key(*key)))
             .collect(),
+        ..FrameInput::default()
     }
 }
 
@@ -254,6 +260,11 @@ pub struct App {
     quit_requested: bool,
     escape: EscapeLatch,
     escape_pressed: bool,
+    pad: Gamepad,
+    pad_tracker: PadTracker,
+    pad_state: PadState,
+    pad_frame: PadFrame,
+    nav_screen: Option<std::mem::Discriminant<Screen>>,
     settings: Settings,
     settings_state: SettingsState,
     audio: Option<SoundBank>,
@@ -330,6 +341,11 @@ impl App {
             quit_requested: false,
             escape: EscapeLatch::default(),
             escape_pressed: false,
+            pad: Gamepad,
+            pad_tracker: PadTracker::default(),
+            pad_state: PadState::default(),
+            pad_frame: PadFrame::default(),
+            nav_screen: None,
             settings,
             settings_state: SettingsState::default(),
             audio,
@@ -679,6 +695,7 @@ impl App {
         self.escape_pressed = self
             .escape
             .update(self.rl.is_key_down(KeyboardKey::KEY_ESCAPE));
+        self.poll_pad();
         match self.screen.clone() {
             Screen::Menu => self.frame_menu(),
             Screen::LocalSetup => self.frame_setup(),
@@ -693,6 +710,76 @@ impl App {
             Screen::JoinForm => self.frame_join_form(),
             Screen::ClientLobby => self.frame_client_lobby(),
             Screen::Failed(reason) => self.frame_failed(&reason),
+        }
+    }
+
+    fn poll_pad(&mut self) {
+        let dt = self.rl.get_frame_time();
+        let state = self.pad.poll(&self.rl);
+        let battle = self.screen == Screen::Battle;
+        let build = self.screen == Screen::Build;
+        let menu_open = battle
+            && self
+                .run
+                .as_ref()
+                .is_some_and(|run| run.controls.menu_open());
+        let frame = self
+            .pad_tracker
+            .frame(&state, &self.settings.gamepad, menu_open, !build, dt);
+        let capturing =
+            matches!(self.screen, Screen::Settings(_)) && self.settings_state.capture.is_some();
+        let cancels = matches!(
+            self.screen,
+            Screen::LocalSetup
+                | Screen::Sandbox
+                | Screen::Paused(_)
+                | Screen::Settings(_)
+                | Screen::HostLobby
+                | Screen::JoinForm
+                | Screen::ClientLobby
+                | Screen::Failed(_)
+        );
+        self.escape_pressed |= pause_requested(&frame) || (frame.cancel && cancels && !capturing);
+        let discriminant = std::mem::discriminant(&self.screen);
+        if self.nav_screen != Some(discriminant) {
+            self.nav_screen = Some(discriminant);
+            self.ui.reset_nav();
+        }
+        let delta = self.rl.get_mouse_delta();
+        let mouse_active = delta.x != 0.0
+            || delta.y != 0.0
+            || self
+                .rl
+                .is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT);
+        let navigating = !battle && !capturing;
+        self.ui.begin_nav(NavInput {
+            direction: frame.step.filter(|_| navigating),
+            activate: frame.confirm && navigating && (!build || self.ui.nav_visible()),
+            mouse_active,
+        });
+        self.pad_state = state;
+        self.pad_frame = frame;
+    }
+
+    fn read_frame_input(&self) -> FrameInput {
+        let mut input = read_input(&self.rl);
+        input.actions_down = self.pad_frame.actions_down.clone();
+        input.actions_pressed = self.pad_frame.actions_pressed.clone();
+        input
+    }
+
+    fn move_pad_cursor(&mut self, screen: (i32, i32), dt: f32) {
+        let stick = self.pad_frame.stick;
+        let position = self.rl.get_mouse_position();
+        let next = cursor_step(
+            (position.x, position.y),
+            stick,
+            dt,
+            PAD_CURSOR_SPEED,
+            (screen.0 as f32, screen.1 as f32),
+        );
+        if next != (position.x, position.y) {
+            self.rl.set_mouse_position(Vector2::new(next.0, next.1));
         }
     }
 
@@ -959,7 +1046,7 @@ impl App {
         let scale = ui_scale(screen);
         let tab = self.settings_state.tab;
         let layout = match tab {
-            SettingsTab::Controls => settings_layout(screen, scale),
+            SettingsTab::Controls | SettingsTab::Gamepad => settings_layout(screen, scale),
             SettingsTab::Performance => performance_layout(screen, scale),
         };
         let input = read_input(&self.rl);
@@ -973,23 +1060,42 @@ impl App {
                 self.dispatch(ScreenEvent::Back);
                 return;
             }
-        } else if let Some((action, slot)) = self.settings_state.capture
-            && let Some((key, glyph)) = captured(&input.pressed, &typed)
-        {
-            let released = self.settings.bindings.assign(action, slot, key, glyph);
-            self.settings_state.capture = None;
-            self.settings_state.notice =
-                released_notice(&released).map(|text| (text, now + NOTICE_SECONDS));
-            self.commit_settings();
+        } else if let Some((action, slot)) = self.settings_state.capture {
+            let released = match tab {
+                SettingsTab::Gamepad => match captured_button(&self.pad_frame.pressed) {
+                    Capture::Bind(button) => {
+                        Some(self.settings.gamepad.assign(action, slot, button))
+                    }
+                    Capture::Nothing | Capture::Cancel => None,
+                },
+                _ => captured(&input.pressed, &typed)
+                    .map(|(key, glyph)| self.settings.bindings.assign(action, slot, key, glyph)),
+            };
+            if let Some(released) = released {
+                self.settings_state.capture = None;
+                self.settings_state.notice =
+                    released_notice(&released).map(|text| (text, now + NOTICE_SECONDS));
+                self.commit_settings();
+            }
         }
         let total = match tab {
-            SettingsTab::Controls => ALL_ACTIONS.len(),
+            SettingsTab::Controls | SettingsTab::Gamepad => ALL_ACTIONS.len(),
             SettingsTab::Performance => options(IS_WEB).len(),
         };
         let visible = layout.visible_rows;
         let mut first_row = self.settings_state.first_row;
         if layout.list.contains(input.mouse) {
             first_row = scrolled(first_row, input.wheel, total, visible);
+        }
+        let pad_wheel = if self.pad_frame.pressed.contains(&crate::gamepad::Button::L1) {
+            1.0
+        } else if self.pad_frame.pressed.contains(&crate::gamepad::Button::R1) {
+            -1.0
+        } else {
+            0.0
+        };
+        if pad_wheel != 0.0 {
+            first_row = scrolled(first_row, pad_wheel, total, visible);
         }
         if input.left_down && total > visible && layout.bar.contains(input.mouse) {
             first_row = first_row_at(&layout.bar, input.mouse.1, total, visible);
@@ -1000,6 +1106,8 @@ impl App {
             tab: self.settings_state.tab,
             bindings: &self.settings.bindings,
             key_names: &self.key_names,
+            pad: &self.settings.gamepad,
+            pad_connected: self.pad_state.connected,
             capture: self.settings_state.capture,
             first_row: self.settings_state.first_row,
             notice: self.settings_state.notice_at(now),
@@ -1035,13 +1143,17 @@ impl App {
                     self.settings_state.notice = None;
                 }
                 SettingsAction::Clear(action, slot) => {
-                    self.settings.bindings.clear(action, slot);
+                    match tab {
+                        SettingsTab::Gamepad => self.settings.gamepad.clear(action, slot),
+                        _ => self.settings.bindings.clear(action, slot),
+                    }
                     self.settings_state.capture = None;
                     self.commit_settings();
                 }
                 SettingsAction::Defaults => {
                     match tab {
                         SettingsTab::Controls => self.settings.bindings.reset(),
+                        SettingsTab::Gamepad => self.settings.gamepad.reset(),
                         SettingsTab::Performance => {
                             self.settings.graphics = GraphicsSettings::default();
                         }
@@ -1335,7 +1447,12 @@ impl App {
         }
         let dt = self.rl.get_frame_time().min(MAX_ANIMATION_STEP);
         run.clock += dt;
-        let input = read_input(&self.rl);
+        self.move_pad_cursor(screen, dt);
+        let mut input = self.read_frame_input();
+        if !self.ui.nav_visible() {
+            input.left_down |= input.actions_down.contains(&Action::Fire);
+            input.left_pressed |= input.actions_pressed.contains(&Action::Fire);
+        }
         let over_ui = ui.over_ui(input.mouse, false);
         let viewport_mouse = (
             input.mouse.0 - ui.viewport.x as f32,
@@ -1488,9 +1605,10 @@ impl App {
             w: screen.0,
             h: screen.1,
         };
-        let input = read_input(&self.rl);
+        let input = self.read_frame_input();
         let hud = hud_layout(screen, scale);
         run.controls.set_layout(hud.clone());
+        run.controls.pad_menu_step(self.pad_frame.step);
         let graphics = self.settings.graphics;
         let frame_seconds = self.rl.get_frame_time();
         let dt = frame_seconds.min(MAX_ANIMATION_STEP);
@@ -1692,6 +1810,7 @@ impl App {
                 screen,
                 scale,
                 anim: &run.hud_anim,
+                menu_cursor: run.controls.menu_cursor(),
             },
         );
         if graphics.show_stats {

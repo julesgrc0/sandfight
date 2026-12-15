@@ -1,6 +1,7 @@
 use crate::bindings::{Action, Bindings};
 use crate::hud::HudLayout;
 use crate::input::FrameInput;
+use crate::nav::{Dir, Zone, move_focus};
 use sf_core::IVec2;
 use sf_game::{Aiming, Buttons, Command, Game, TickInput, WeaponKind};
 
@@ -31,6 +32,15 @@ pub struct BattleControls {
     menu_open: bool,
     right_press: Option<RightPress>,
     layout: Option<HudLayout>,
+    menu_cursor: Option<usize>,
+    pad_step: Option<Dir>,
+}
+
+fn virtual_actions(frame: &FrameInput, action: Action) -> (bool, bool) {
+    (
+        frame.actions_down.contains(&action),
+        frame.actions_pressed.contains(&action),
+    )
 }
 
 const CLICK_SLOP: f32 = 4.0;
@@ -64,7 +74,9 @@ impl BattleControls {
     }
 
     pub fn zoom_steps(&self, frame: &FrameInput) -> i32 {
-        let pressed = |action| self.bindings.is_down(action, &frame.pressed);
+        let pressed = |action| {
+            self.bindings.is_down(action, &frame.pressed) || virtual_actions(frame, action).1
+        };
         i32::from(pressed(Action::ZoomIn)) - i32::from(pressed(Action::ZoomOut))
     }
 
@@ -72,6 +84,15 @@ impl BattleControls {
         self.waiting_for_release = true;
         self.menu_open = false;
         self.right_press = None;
+        self.menu_cursor = None;
+    }
+
+    pub fn pad_menu_step(&mut self, direction: Option<Dir>) {
+        self.pad_step = direction;
+    }
+
+    pub fn menu_cursor(&self) -> Option<usize> {
+        self.menu_cursor.filter(|_| self.menu_open)
     }
 
     pub fn menu_open(&self) -> bool {
@@ -94,31 +115,67 @@ impl BattleControls {
             self.reset();
         }
         if self.waiting_for_release {
-            if !frame.down.is_empty() || frame.left_down || frame.right_down {
+            if !frame.down.is_empty()
+                || !frame.actions_down.is_empty()
+                || frame.left_down
+                || frame.right_down
+            {
                 return TickInput::default();
             }
             self.waiting_for_release = false;
         }
         let mut commands = Vec::new();
         for (action, fuse) in FUSE_ACTIONS {
-            if self.bindings.is_down(action, &frame.pressed) {
+            if self.bindings.is_down(action, &frame.pressed) || virtual_actions(frame, action).1 {
                 commands.push(Command::SetFuse(fuse));
             }
         }
-        if self.bindings.is_down(Action::WeaponMenu, &frame.pressed) {
+        if self.bindings.is_down(Action::WeaponMenu, &frame.pressed)
+            || virtual_actions(frame, Action::WeaponMenu).1
+        {
             self.menu_open = !self.menu_open;
         }
         self.track_right_button(frame);
+        self.pad_menu(frame, game, &mut commands);
         if frame.left_pressed {
             self.click(frame.mouse, mouse_cell, game, &mut commands);
         }
         let mut buttons = Buttons::empty();
         for (action, button) in BUTTON_ACTIONS {
-            if self.bindings.is_down(action, &frame.down) {
+            if self.bindings.is_down(action, &frame.down) || virtual_actions(frame, action).0 {
                 buttons |= button;
             }
         }
         TickInput { buttons, commands }
+    }
+
+    fn pad_menu(&mut self, frame: &FrameInput, game: &Game, commands: &mut Vec<Command>) {
+        let step = self.pad_step.take();
+        if !self.menu_open {
+            self.menu_cursor = None;
+            return;
+        }
+        let selected = WeaponKind::ALL
+            .iter()
+            .position(|weapon| *weapon == game.selected_weapon())
+            .unwrap_or(0);
+        let cursor = *self.menu_cursor.get_or_insert(selected);
+        let Some(layout) = &self.layout else {
+            return;
+        };
+        let zones: Vec<Zone> = layout.weapon_cells.iter().map(Zone::from).collect();
+        let cursor = match step {
+            Some(direction) => move_focus(&zones, cursor, direction),
+            None => cursor,
+        };
+        self.menu_cursor = Some(cursor);
+        if virtual_actions(frame, Action::Fire).1
+            && let Some(weapon) = WeaponKind::from_index(cursor)
+        {
+            commands.push(Command::SelectWeapon(weapon));
+            self.menu_open = false;
+            self.menu_cursor = None;
+        }
     }
 
     fn track_right_button(&mut self, frame: &FrameInput) {
@@ -421,5 +478,108 @@ mod tests {
         assert!(!controls.menu_open());
         controls.input(&pressed(&[Key::E]), None, &game);
         assert!(controls.menu_open());
+    }
+
+    fn pad_frame(down: &[Action], pressed: &[Action]) -> FrameInput {
+        FrameInput {
+            actions_down: down.to_vec(),
+            actions_pressed: pressed.to_vec(),
+            ..FrameInput::default()
+        }
+    }
+
+    #[test]
+    fn virtual_actions_report_held_and_pressed() {
+        let frame = pad_frame(&[Action::Fire], &[Action::Jump]);
+        assert_eq!(virtual_actions(&frame, Action::Fire), (true, false));
+        assert_eq!(virtual_actions(&frame, Action::Jump), (false, true));
+        assert_eq!(virtual_actions(&frame, Action::Left), (false, false));
+    }
+
+    #[test]
+    fn held_virtual_actions_press_buttons_like_keys() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        let input = controls.input(
+            &pad_frame(&[Action::Left, Action::Fire, Action::Precise], &[]),
+            None,
+            &game,
+        );
+        assert_eq!(
+            input.buttons,
+            Buttons::LEFT | Buttons::FIRE | Buttons::PRECISE
+        );
+    }
+
+    #[test]
+    fn pressed_virtual_fuse_sets_the_fuse() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        let input = controls.input(&pad_frame(&[], &[Action::Fuse3]), None, &game);
+        assert_eq!(input.commands, [Command::SetFuse(3)]);
+    }
+
+    #[test]
+    fn pressed_virtual_menu_action_toggles_the_menu() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.input(&pad_frame(&[], &[Action::WeaponMenu]), None, &game);
+        assert!(controls.menu_open());
+        controls.input(&pad_frame(&[], &[Action::WeaponMenu]), None, &game);
+        assert!(!controls.menu_open());
+    }
+
+    #[test]
+    fn virtual_zoom_gives_one_step() {
+        let controls = BattleControls::new();
+        assert_eq!(controls.zoom_steps(&pad_frame(&[], &[Action::ZoomIn])), 1);
+        assert_eq!(controls.zoom_steps(&pad_frame(&[], &[Action::ZoomOut])), -1);
+        assert_eq!(controls.zoom_steps(&pad_frame(&[Action::ZoomIn], &[])), 0);
+    }
+
+    #[test]
+    fn held_virtual_action_blocks_input_until_released() {
+        let game = game_in_action();
+        let mut controls = BattleControls::new();
+        let held = pad_frame(&[Action::Fire], &[]);
+        assert_eq!(controls.input(&held, None, &game).buttons, Buttons::empty());
+        controls.input(&FrameInput::default(), None, &game);
+        assert_eq!(controls.input(&held, None, &game).buttons, Buttons::FIRE);
+    }
+
+    #[test]
+    fn pad_menu_moves_the_cursor_and_confirms_with_fire() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.set_layout(crate::hud::hud_layout((1280, 720), 2));
+        controls.input(&pad_frame(&[], &[Action::WeaponMenu]), None, &game);
+        controls.input(&FrameInput::default(), None, &game);
+        let start = controls.menu_cursor().unwrap();
+        controls.pad_menu_step(Some(Dir::Right));
+        controls.input(&FrameInput::default(), None, &game);
+        let moved = controls.menu_cursor().unwrap();
+        assert_eq!(moved, start + 1);
+        controls.pad_menu_step(Some(Dir::Left));
+        controls.input(&FrameInput::default(), None, &game);
+        assert_eq!(controls.menu_cursor(), Some(start));
+        controls.pad_menu_step(Some(Dir::Right));
+        controls.input(&FrameInput::default(), None, &game);
+        let chosen = controls.input(&pad_frame(&[], &[Action::Fire]), None, &game);
+        assert_eq!(
+            chosen.commands,
+            [Command::SelectWeapon(
+                WeaponKind::from_index(moved).unwrap()
+            )]
+        );
+        assert!(!controls.menu_open());
+        assert_eq!(controls.menu_cursor(), None);
+    }
+
+    #[test]
+    fn fire_without_the_menu_selects_nothing() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        let input = controls.input(&pad_frame(&[], &[Action::Fire]), None, &game);
+        assert!(input.commands.is_empty());
     }
 }

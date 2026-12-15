@@ -91,7 +91,7 @@ impl Action {
         ALL_ACTIONS.into_iter().find(|action| action.name() == name)
     }
 
-    fn index(self) -> usize {
+    pub(crate) fn index(self) -> usize {
         ALL_ACTIONS
             .iter()
             .position(|action| *action == self)
