@@ -138,6 +138,26 @@ fn viewport_screen(layout: &Layout) -> (i32, i32) {
     (layout.viewport.w, layout.viewport.h)
 }
 
+#[cfg(target_os = "emscripten")]
+fn detect_coarse_pointer() -> bool {
+    crate::web::pointer_coarse()
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn detect_coarse_pointer() -> bool {
+    false
+}
+
+#[cfg(target_os = "emscripten")]
+fn user_has_gestured() -> bool {
+    crate::web::user_has_gestured()
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn user_has_gestured() -> bool {
+    true
+}
+
 fn screen_size(rl: &RaylibHandle) -> (i32, i32) {
     (rl.get_screen_width(), rl.get_screen_height())
 }
@@ -273,6 +293,8 @@ pub struct App {
     settings: Settings,
     settings_state: SettingsState,
     audio: Option<SoundBank>,
+    audio_pending: bool,
+    coarse: bool,
     ui: UiResources,
     probe: Option<BenchProbe>,
     key_names: KeyNames,
@@ -303,14 +325,21 @@ impl App {
         rl.set_exit_key(None);
         #[cfg(not(target_os = "emscripten"))]
         rl.set_window_min_size(640, 360);
-        let ui_resources = UiResources::load(&mut rl, &thread);
+        let mut ui_resources = UiResources::load(&mut rl, &thread);
         let battle = BattleView::load(&mut rl, &thread);
-        let audio = SoundBank::new();
+        let audio_pending = cfg!(target_os = "emscripten");
+        let audio = if audio_pending {
+            None
+        } else {
+            SoundBank::new()
+        };
         let mut sandbox = Sandbox::new(SandboxSize::Moyenne, SEED);
         sandbox.load(Scene::Animee, SandboxSize::Moyenne);
         let world_size = (sandbox.world().width(), sandbox.world().height());
         let screen = screen_size(&rl);
-        let ui = layout(screen, Material::paintable().count());
+        let coarse = detect_coarse_pointer();
+        ui_resources.set_coarse(coarse);
+        let ui = layout(screen, Material::paintable().count(), coarse);
         let camera = Camera::fit(world_size, viewport_screen(&ui));
         let grid = GridView::new(
             &mut rl,
@@ -356,6 +385,8 @@ impl App {
             settings_state: SettingsState::default(),
             audio,
             ui: ui_resources,
+            audio_pending,
+            coarse,
             probe: None,
             key_names: KeyNames::default(),
             rl,
@@ -402,7 +433,11 @@ impl App {
         self.census.reset();
         self.grid.invalidate();
         let world = self.sandbox.world();
-        let ui = layout(screen_size(&self.rl), Material::paintable().count());
+        let ui = layout(
+            screen_size(&self.rl),
+            Material::paintable().count(),
+            self.coarse,
+        );
         self.camera = Camera::fit((world.width(), world.height()), viewport_screen(&ui));
     }
 
@@ -695,7 +730,15 @@ impl App {
         draw_veil(&mut d, screen, veil);
     }
 
+    fn unlock_audio(&mut self) {
+        if self.audio_pending && user_has_gestured() {
+            self.audio_pending = false;
+            self.audio = SoundBank::new();
+        }
+    }
+
     pub fn frame(&mut self) {
+        self.unlock_audio();
         let reveal = self.reveal();
         self.ui.set_reveal(reveal);
         self.escape_pressed = self
@@ -812,7 +855,7 @@ impl App {
         let escape = self.escape_pressed;
         let copied = self.rl.get_time() < self.link_copied_until;
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let Some(online) = self.online.as_mut() else {
             self.blank_frame();
             return;
@@ -872,7 +915,7 @@ impl App {
     fn frame_join_form(&mut self) {
         let escape = self.escape_pressed && self.join_editing.is_none();
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let can_join = join_form_state(&self.join_code, &self.join_name)
             .link
             .is_some();
@@ -923,7 +966,7 @@ impl App {
         let now_ms = self.now_ms();
         let escape = self.escape_pressed;
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let rows = self
             .online
             .as_ref()
@@ -949,7 +992,7 @@ impl App {
     fn frame_failed(&mut self, reason: &str) {
         let escape = self.escape_pressed;
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let lines = [reason.to_string()];
         let card = ResultCard {
             title: "Erreur",
@@ -971,7 +1014,7 @@ impl App {
 
     fn frame_menu(&mut self) {
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS.to_vec();
         let labels: Vec<(&str, bool)> = items.iter().map(|(_, label, on)| (*label, *on)).collect();
         let veil = self.veil();
@@ -1001,7 +1044,7 @@ impl App {
 
     fn frame_setup(&mut self) {
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let escape = self.escape_pressed;
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
@@ -1050,12 +1093,14 @@ impl App {
         }
         let now = self.rl.get_time();
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let tab = self.settings_state.tab;
         let layout = match tab {
-            SettingsTab::Controls | SettingsTab::Gamepad => settings_layout(screen, scale),
-            SettingsTab::Performance => performance_layout(screen, scale),
-            SettingsTab::Touch => settings_layout(screen, scale),
+            SettingsTab::Controls | SettingsTab::Gamepad => {
+                settings_layout(screen, scale, self.coarse)
+            }
+            SettingsTab::Performance => performance_layout(screen, scale, self.coarse),
+            SettingsTab::Touch => settings_layout(screen, scale, self.coarse),
         };
         let input = read_input(&self.rl);
         let mut typed = Vec::new();
@@ -1192,7 +1237,7 @@ impl App {
             return;
         }
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let escape = self.escape_pressed;
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
@@ -1228,7 +1273,7 @@ impl App {
         let frame_seconds = self.rl.get_frame_time();
         let dt = frame_seconds.min(MAX_ANIMATION_STEP);
         self.stats.push_frame(frame_seconds);
-        let ui = layout(screen, Material::paintable().count());
+        let ui = layout(screen, Material::paintable().count(), self.coarse);
         let viewport_size = viewport_screen(&ui);
         let mut input = read_input(&self.rl);
         self.touch
@@ -1390,7 +1435,7 @@ impl App {
 
     fn turn_card(&mut self, player: usize) -> bool {
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let tint = team_tint(Some(player as u8));
         let title = format!("Au tour de {}", player_name(player as u8));
         let veil = self.veil();
@@ -1413,7 +1458,7 @@ impl App {
             return Some(ScreenEvent::Pause);
         }
         let screen = screen_size(&self.rl);
-        let ui = layout(screen, run.settings.materials.len());
+        let ui = layout(screen, run.settings.materials.len(), self.coarse);
         let viewport_size = viewport_screen(&ui);
         let now_ms = self.now_ms();
         let online_phase = match run.source.as_ref() {
@@ -1619,7 +1664,7 @@ impl App {
             return Some(ScreenEvent::Pause);
         }
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let viewport = ViewRect {
             x: 0,
             y: 0,
@@ -1895,7 +1940,7 @@ impl App {
             return Some(ScreenEvent::Pause);
         }
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let (round, winner) = run.round_summary.unwrap_or((1, None));
         let lines = score_lines(&run.scores());
         let headline = winner_label(winner);
@@ -1922,7 +1967,7 @@ impl App {
 
     fn match_end_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen);
+        let scale = ui_scale(screen, self.coarse);
         let lines = score_lines(&run.scores());
         let headline = winner_label(run.match_winner);
         let card = ResultCard {

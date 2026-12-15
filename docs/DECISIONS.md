@@ -86,6 +86,12 @@
 - /play est généré en play.html, que GitHub Pages sert pour /play.
 - Les scripts d'installation ne remplacent que les fichiers de l'archive.
 - Mobile : /play et web/index.html interdisent le zoom (meta viewport modifiée à la volée sur /play puis restaurée), mettent touch-action: none et bloquent la sélection et le menu contextuel de l'appui long, demandent le plein écran au premier touchend (seul événement qui donne l'activation utilisateur) quand l'API existe, et affichent "Tournez votre appareil pour jouer" en portrait sur un pointeur grossier. Les applications Android et iOS natives ne sont pas faites.
+- Mobile : la boucle web relit la taille CSS du canvas à chaque frame, donc toute rotation ou barre d'adresse est suivie sans événement ; /play garde la taille CSS libre (aucun style inline) et réserve les zones sûres (env(safe-area-inset-*)) par du padding autour du canvas, pour que rien ne passe sous l'encoche.
+- Mobile : sf_pointer_coarse (matchMedia pointer: coarse) indique un écran tactile ; ui_scale passe à 2 sur un écran tactile dont le plus petit côté fait au moins 340 px, et les lignes de menu et de réglages montent à 20 unités (40 px CSS à l'échelle 2). Le panneau de dessin et le bac à sable retombent à l'échelle 1 quand l'échelle 2 ne tient pas en hauteur.
+- Menus : menu_plan.rs calcule la position de chaque ligne (hauteurs bouton, libellé, grand titre) ; la partie locale et le salon hôte passent en deux colonnes quand une seule ne tient pas en hauteur, la largeur des cellules est bornée à l'écran, et les tests vérifient 844x390, 740x360 et 667x375 à l'échelle 2.
+- Réglages : le panneau est limité à la largeur de l'écran et les lignes tactiles font 20 unités.
+- HUD : la bande des équipes s'arrête avant le chrono et le menu des armes reste sous le bouton Options de la manette tactile.
+- Audio web : RaylibAudio n'est créé qu'une fois navigator.userActivation.hasBeenActive vrai (sf_user_gestured), ce qui supprime l'avertissement AudioContext ; les sons demandés avant sont ignorés. Le natif initialise l'audio au démarrage.
 
 ## Outillage et CI
 

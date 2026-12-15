@@ -1,4 +1,5 @@
 use crate::layout::{PAD, ROW, Rect};
+use crate::touch::options_rect;
 use sf_game::{Unit, WIND_MAX, WeaponKind};
 
 const MENU_COLUMNS: usize = 4;
@@ -43,7 +44,7 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
     let teams = Rect {
         x: pad,
         y: pad,
-        w: screen.0 / 2 - pad,
+        w: (screen.0 / 2 - pad).min(timer.x - 2 * pad).max(1),
         h: row,
     };
     let side = row * 2;
@@ -58,9 +59,13 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
     let columns = MENU_COLUMNS as i32;
     let menu_w = columns * side + (columns + 1) * pad;
     let menu_h = rows * side + (rows + 1) * pad;
+    let clear_of_options =
+        options_rect(screen, top_bar.h).y + options_rect(screen, top_bar.h).h + pad;
     let weapon_menu = Rect {
         x: (screen.0 - menu_w) / 2,
-        y: (screen.1 - menu_h) / 2,
+        y: ((screen.1 - menu_h) / 2)
+            .max(clear_of_options)
+            .min((screen.1 - menu_h).max(0)),
         w: menu_w,
         h: menu_h,
     };
@@ -170,8 +175,15 @@ mod tests {
 
     #[test]
     fn hud_fits_every_screen() {
-        for screen in [(640, 360), (1280, 720), (2560, 1440)] {
-            let hud = hud_layout(screen, ui_scale(screen));
+        for (screen, coarse) in [
+            ((640, 360), false),
+            ((1280, 720), false),
+            ((2560, 1440), false),
+            ((844, 390), true),
+            ((740, 360), true),
+            ((667, 375), true),
+        ] {
+            let hud = hud_layout(screen, ui_scale(screen, coarse));
             let window = Rect {
                 x: 0,
                 y: 0,

@@ -87,7 +87,7 @@
 </svelte:head>
 
 <div
-	class="fixed inset-0 touch-none overscroll-none bg-black select-none [-webkit-touch-callout:none]"
+	class="fixed inset-0 touch-none overscroll-none bg-black pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] select-none [-webkit-touch-callout:none]"
 >
 	<canvas
 		id="canvas"
