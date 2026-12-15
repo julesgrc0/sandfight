@@ -29,7 +29,7 @@
 - SignalPayload reprend la forme PeerJS OFFER/ANSWER avec nos données dans metadata ; pas de Reject, pas d'envoi de Candidate.
 - sf-signal copie le cloud : pas de file, EXPIRE immédiat, refus de handshake en 403 et 400, 1009 au-dessus de 20000 octets, schéma strict optionnel.
 - La version des métadonnées est vérifiée par sf-session et non par le coeur de connexion ; le coeur est sans I/O.
-- Le backend natif utilise webrtc 0.21.3 avec un bind UDP sur 0.0.0.0:0 ; le backend navigateur est web/sf_net.js.
+- Le backend natif utilise webrtc 0.21.3 avec un bind UDP sur 0.0.0.0:0 ; le backend navigateur est crates/sf-app/js/sf_net.js.
 - Le lockstep est cadencé par l'hôte ; corrupt_for_test désynchronise par un pas local de plus.
 - Les mentions de version et de checksum servent à détecter les désynchronisations, avec resynchronisation depuis l'hôte.
 
@@ -94,7 +94,21 @@
 - La dernière release est lue au build dans +page.server.ts (GITHUB_TOKEN côté build uniquement) ; sans release, les liens pointent vers releases/latest/download.
 - /play est généré en play.html, que GitHub Pages sert pour /play.
 - Les scripts d'installation ne remplacent que les fichiers de l'archive.
-- Mobile : /play et web/index.html interdisent le zoom (meta viewport modifiée à la volée sur /play puis restaurée), mettent touch-action: none et bloquent la sélection et le menu contextuel de l'appui long, demandent le plein écran au premier touchend (seul événement qui donne l'activation utilisateur) quand l'API existe, et affichent "Tournez votre appareil pour jouer" en portrait sur un pointeur grossier. Les applications Android et iOS natives ne sont pas faites.
+- Mobile : /play interdit le zoom (meta viewport modifiée à la volée sur /play puis restaurée), mettent touch-action: none et bloquent la sélection et le menu contextuel de l'appui long, demandent le plein écran au premier touchend (seul événement qui donne l'activation utilisateur) quand l'API existe, et affichent "Tournez votre appareil pour jouer" en portrait sur un pointeur grossier. Les applications Android et iOS natives ne sont pas faites.
+- web/ n'existe plus : sf_net.js vit dans crates/sf-app/js/ (référencé par build.rs) et cargo xtask serve est supprimé ; cargo xtask web ne produit que sandfight.js et sandfight.wasm, et le test manuel passe par cargo xtask site puis bun run preview dans site/.
+- Le build web utilise raylib en OpenGL ES 3.0 (feature opengl_es_30 de raylib, uniquement sur emscripten) avec -sMIN_WEBGL_VERSION=2 et -sMAX_WEBGL_VERSION=2, ce qui supprime l'avertissement NPOT de WebGL1 ; raylib-sys émet -lGLdispatch, absente d'emscripten, donc build.rs de sf-app fournit une archive vide libGLdispatch.a.
+- Le ScriptProcessorNode déprécié reste : l'AudioWorklet de miniaudio exige MA_ENABLE_AUDIO_WORKLETS, -sAUDIO_WORKLET=1 et -sWASM_WORKERS=1, donc SharedArrayBuffer et les en-têtes COOP/COEP, impossibles à poser sur GitHub Pages.
+- Héro : SandCanvas passe de setInterval à requestAnimationFrame avec pas fixe de 50 ms (3 pas de rattrapage au plus), arrêté hors écran ; le survol verse un filet de grains le long du segment entre deux positions (tracé de Bresenham), l'appui creuse un cratère de rayon 6 et replace une partie des cellules vidées au-dessus ; au plus 1200 grains (versés et apparus), parallaxe de 10 px par translate du canvas agrandi de 12 px de chaque côté ; avec prefers-reduced-motion, 120 pas puis plus rien (aucun écouteur, aucune parallaxe).
+- SEO : titre, description, canonique, Open Graph et Twitter card viennent de site/src/lib/seo.ts (table par route, URL absolues bâties sur PUBLIC_SITE_URL) ; /play est en noindex, follow ; robots.txt et sitemap.xml sont des routes prérendues (URL absolues) ; JSON-LD VideoGame uniquement sur l'accueil ; manifest.webmanifest en plein écran paysage.
+- Icônes : site/scripts/generate-icons.ts dessine favicon.ico, favicon-32.png, apple-touch-icon.png, icon-192.png et icon-512.png (sans dépendance, pixels agrandis au plus proche) à partir des rectangles de favicon.svg ; site/scripts/generate-og.ts capture static/og.png (1200x630) depuis une page servie avec CHROME_PATH. Les liens d'icône sont dans app.html pour que /play ne demande plus /favicon.ico à la racine du domaine.
+- Performances : les deux graisses utilisées de Pixelify Sans (latin 400 et 700, woff2) sont préchargées sur l'accueil ; inlineStyleThreshold à 80000 insère la feuille de style (60 Ko) dans le HTML pour supprimer la ressource bloquant le rendu.
+- Mobile : la boucle web relit la taille CSS du canvas à chaque frame, donc toute rotation ou barre d'adresse est suivie sans événement ; /play garde la taille CSS libre (aucun style inline) et réserve les zones sûres (env(safe-area-inset-*)) par du padding autour du canvas, pour que rien ne passe sous l'encoche.
+- Mobile : sf_pointer_coarse (matchMedia pointer: coarse) indique un écran tactile ; ui_scale passe à 2 sur un écran tactile dont le plus petit côté fait au moins 340 px, et les lignes de menu et de réglages montent à 20 unités (40 px CSS à l'échelle 2). Le panneau de dessin et le bac à sable retombent à l'échelle 1 quand l'échelle 2 ne tient pas en hauteur.
+- Menus : menu_plan.rs calcule la position de chaque ligne (hauteurs bouton, libellé, grand titre) ; la partie locale et le salon hôte passent en deux colonnes quand une seule ne tient pas en hauteur, la largeur des cellules est bornée à l'écran, et les tests vérifient 844x390, 740x360 et 667x375 à l'échelle 2.
+- Menus : la ligne Terrain (Généré ou Dessiné) ouvre les réglages de la partie locale et du salon hôte ; sur écran tactile les libellés de menu passent de 12 à 10 unités pour que les deux colonnes tiennent à 740x360 à l'échelle 2.
+- Réglages : le panneau est limité à la largeur de l'écran et les lignes tactiles font 20 unités.
+- HUD : la bande des équipes s'arrête avant le chrono et le menu des armes reste sous le bouton Options de la manette tactile.
+- Audio web : RaylibAudio n'est créé qu'une fois navigator.userActivation.hasBeenActive vrai (sf_user_gestured), ce qui supprime l'avertissement AudioContext ; les sons demandés avant sont ignorés. Le natif initialise l'audio au démarrage.
 
 ## Outillage et CI
 

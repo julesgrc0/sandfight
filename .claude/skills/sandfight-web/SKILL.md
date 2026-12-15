@@ -8,12 +8,13 @@ description: Construire et tester la version web (wasm32-unknown-emscripten) de 
 Toutes les commandes se lancent depuis la racine du workspace.
 
 - emsdk doit se trouver dans `~/emsdk` ou dans le dossier indiqué par `EMSDK`.
-- `cargo xtask web --release` construit la version web dans `target/web-dist`.
-- `cargo xtask serve --port 8080` sert ce dossier.
+- `cargo xtask web --release` construit sandfight.js et sandfight.wasm dans `target/web-dist`.
+- `cargo xtask site --release` copie ce dossier dans `site/static/game/` et construit le site.
+- `bun run preview` dans `site/` sert le site (BASE_PATH vide en local) ; le jeu est sur /play.
 
 Vérification dans le navigateur avec le Playwright MCP :
 
-1. naviguer vers http://127.0.0.1:8080 ;
+1. naviguer vers l'adresse affichée par `bun run preview` suivie de /play (http://localhost:4173/play par défaut ; vérifier qu'aucun autre serveur n'occupe le port) ;
 2. attendre que le menu du jeu soit rendu ;
 3. prendre une capture d'écran ;
 4. lire les messages de la console : aucune erreur.

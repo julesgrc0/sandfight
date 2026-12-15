@@ -12,6 +12,8 @@ unsafe extern "C" {
     fn sf_location_search(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_storage_get(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_storage_set(text: *const c_char);
+    fn sf_pointer_coarse() -> c_int;
+    fn sf_user_gestured() -> c_int;
     fn emscripten_get_element_css_size(
         target: *const c_char,
         width: *mut f64,
@@ -87,6 +89,14 @@ pub fn storage_write(text: &str) -> bool {
 
 pub fn web_launch_link() -> Option<JoinLink> {
     link_from_hash(&page_hash())
+}
+
+pub fn pointer_coarse() -> bool {
+    unsafe { sf_pointer_coarse() != 0 }
+}
+
+pub fn user_has_gestured() -> bool {
+    unsafe { sf_user_gestured() != 0 }
 }
 
 pub fn canvas_css_size() -> Option<(f64, f64)> {

@@ -27,12 +27,12 @@ pub const PAD: i32 = 4;
 pub const ROW: i32 = 14;
 pub const STATS_SIZE: (i32, i32) = (150, 76);
 
-pub fn ui_scale(screen: (i32, i32)) -> i32 {
-    if screen.0 >= 1100 && screen.1 >= 700 {
-        2
-    } else {
-        1
-    }
+pub const COARSE_MIN_SIDE: i32 = 340;
+
+pub fn ui_scale(screen: (i32, i32), coarse: bool) -> i32 {
+    let large = screen.0 >= 1100 && screen.1 >= 700;
+    let touch = coarse && screen.0.min(screen.1) >= COARSE_MIN_SIDE;
+    if large || touch { 2 } else { 1 }
 }
 
 #[derive(Clone, Debug)]
@@ -51,6 +51,10 @@ pub struct Layout {
 }
 
 impl Layout {
+    pub fn content_bottom(&self) -> i32 {
+        self.controls.iter().map(|r| r.y + r.h).max().unwrap_or(0)
+    }
+
     pub fn widgets(&self) -> Vec<Rect> {
         let mut all = self.materials.clone();
         all.extend_from_slice(&self.tools);
@@ -101,8 +105,17 @@ impl Cursor {
     }
 }
 
-pub fn layout(screen: (i32, i32), material_count: usize) -> Layout {
-    let scale = ui_scale(screen);
+pub fn layout(screen: (i32, i32), material_count: usize, coarse: bool) -> Layout {
+    let wanted = ui_scale(screen, coarse);
+    let layout = layout_at(screen, material_count, wanted);
+    if wanted > 1 && layout.content_bottom() > screen.1 {
+        layout_at(screen, material_count, 1)
+    } else {
+        layout
+    }
+}
+
+fn layout_at(screen: (i32, i32), material_count: usize, scale: i32) -> Layout {
     let mut cursor = Cursor {
         scale,
         y: PAD * scale,
@@ -160,16 +173,41 @@ mod tests {
 
     #[test]
     fn ui_scale_switches_at_1100x700() {
-        assert_eq!(ui_scale((1099, 700)), 1);
-        assert_eq!(ui_scale((1100, 699)), 1);
-        assert_eq!(ui_scale((1100, 700)), 2);
-        assert_eq!(ui_scale((2560, 1440)), 2);
+        assert_eq!(ui_scale((1099, 700), false), 1);
+        assert_eq!(ui_scale((1100, 699), false), 1);
+        assert_eq!(ui_scale((1100, 700), false), 2);
+        assert_eq!(ui_scale((2560, 1440), false), 2);
+    }
+
+    #[test]
+    fn touch_screens_scale_up_from_340_pixels() {
+        assert_eq!(ui_scale((844, 390), true), 2);
+        assert_eq!(ui_scale((740, 360), true), 2);
+        assert_eq!(ui_scale((667, 375), true), 2);
+        assert_eq!(ui_scale((640, 339), true), 1);
+        assert_eq!(ui_scale((844, 390), false), 1);
+    }
+
+    #[test]
+    fn layout_fits_phone_screens_in_both_scales() {
+        for screen in [(844, 390), (740, 360), (667, 375), (568, 320)] {
+            let l = layout(screen, 13, true);
+            assert!(l.content_bottom() <= screen.1, "{screen:?}");
+            for (i, a) in l.widgets().iter().enumerate() {
+                assert!(a.x >= 0 && a.x + a.w <= l.panel.w);
+                assert!(a.y >= 0 && a.y + a.h <= screen.1);
+                for b in &l.widgets()[i + 1..] {
+                    assert!(!a.intersects(b), "{a:?} {b:?}");
+                }
+            }
+            assert!(l.viewport.w >= screen.0 / 2, "{screen:?}");
+        }
     }
 
     #[test]
     fn layout_fits_small_and_large_windows() {
         for screen in [(800, 600), (1920, 1080)] {
-            let l = layout(screen, 13);
+            let l = layout(screen, 13, false);
             let widgets = l.widgets();
             assert_eq!(widgets.len(), 13 + 3 + 2 + 4 + 4 + 3);
             for (i, a) in widgets.iter().enumerate() {
@@ -196,7 +234,7 @@ mod tests {
         let width = |text: &str, scale: i32| font.measure(text).0 as i32 * scale;
         let count = Material::paintable().count();
         for screen in [(800, 600), (1280, 720)] {
-            let l = layout(screen, count);
+            let l = layout(screen, count, false);
             let scale = l.scale;
             let side = ROW * scale - 4;
             for (rect, material) in l.materials.iter().zip(Material::paintable()) {
@@ -228,7 +266,7 @@ mod tests {
     #[test]
     fn tiny_screen_does_not_panic() {
         for screen in [(0, 0), (1, 1), (-5, -5)] {
-            let l = layout(screen, 13);
+            let l = layout(screen, 13, false);
             assert!(l.viewport.w >= 1);
             assert!(l.viewport.h >= 1);
         }
@@ -236,7 +274,7 @@ mod tests {
 
     #[test]
     fn over_ui_respects_stats_visibility() {
-        let l = layout((1280, 720), 13);
+        let l = layout((1280, 720), 13, false);
         let in_stats = (l.stats.x as f32 + 1.0, l.stats.y as f32 + 1.0);
         assert!(l.over_ui(in_stats, true));
         assert!(!l.over_ui(in_stats, false));

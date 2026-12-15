@@ -75,15 +75,31 @@ Mesures : `sandfight --bench-graphics 20` (natif, release, Apple M4, fenêtre 12
 
 | Préréglage | Libre : image moy. (ms) | Libre : p99 / max (ms) | Limite : images/s | Limite : image moy. (ms) | Simulation (ms/tick) | Envoi texture (ms) | Particules max |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Économie | 0,68 | 1,89 / 7,03 | 29,1 | 34,3 | 0,03 | 0,02 | 0 |
-| Équilibré | 0,66 | 1,76 / 6,52 | 55,1 | 18,2 | 0,03 | 0,02 | 60 |
-| Qualité (avec lumière) | 1,22 | 2,86 / 7,03 | 104,1 | 9,6 | 0,04 | 0,01 | 160 |
-| Ultra | 1,21 | 2,77 / 6,48 | 803 | 1,24 | 0,03 | 0,00 | 400 |
+| Économie | 0,72 | 2,58 / 5,61 | 29,2 | 34,2 | 0,03 | 0,02 | 0 |
+| Équilibré | 0,65 | 1,71 / 5,17 | 57,0 | 17,5 | 0,03 | 0,02 | 60 |
+| Qualité | 0,66 | 1,67 / 2,77 | 110,0 | 9,1 | 0,04 | 0,01 | 160 |
+| Ultra (avec lumière) | 1,17 | 2,89 / 6,43 | 916 | 1,09 | 0,02 | 0,00 | 400 |
 
-Coût de chaque option, à partir de Équilibré en mode libre (image moyenne) : base 0,66 ms ; interpolation 0,66 ms (gratuite) ; particules au maximum 0,67 ms (gratuites, 400 grains) ; sans particules 0,67 ms ; terrain à 30 Hz 0,66 ms (même moyenne, mais image maximale 2,9 ms au lieu de 5,7 ms) ; lumière des explosions 1,24 ms (+0,58 ms, presque le double). Seule la lumière coûte réellement : elle est donc réservée à Ultra (Qualité l'avait avant cette mesure). Une seconde passe après ce changement (interrompue : la session graphique a disparu) a donné 0,77 ms pour Qualité sans lumière. L'option Animations et le brouillard animé n'ont pas été isolés (le brouillard n'existe que pendant la construction, absente d'une partie de bots) ; Économie et Équilibré sont indiscernables en libre (0,68 et 0,66 ms), le gain d'Économie vient de la limite à 30 images/s (charge par seconde moitié moindre) et du terrain à 30 Hz.
+Coût de chaque option, à partir de Équilibré en mode libre (image moyenne) : base 0,62 ms ; interpolation 0,67 ms ; particules au maximum 0,65 ms (400 grains) ; sans particules 0,68 ms ; sans animations 0,66 ms ; terrain à 30 Hz 0,66 ms ; lumière des explosions 1,19 ms (+0,57 ms, presque le double). Seule la lumière coûte réellement : elle est donc réservée à Ultra. L'option Animations et le brouillard animé n'ont pas été isolés (le brouillard n'existe que pendant la construction, absente d'une partie de bots) ; Économie et Équilibré sont indiscernables en libre (0,68 et 0,66 ms), le gain d'Économie vient de la limite à 30 images/s (charge par seconde moitié moindre) et du terrain à 30 Hz.
 
-Avec synchro verticale (écran 60 Hz de cette machine) : Économie 29 images/s, Équilibré 57, Qualité 111 en limite 120, Ultra 94, image maximale 9 à 18 ms. Simulation : 0,02 à 0,04 ms par tick, soit moins de 0,3 % du budget de 16,7 ms, quel que soit le préréglage.
+Avec synchro verticale (écran 60 Hz de cette machine) : Économie 29,2 images/s, Équilibré 58,1, Qualité et Ultra 60,0, image maximale 20 à 23 ms. Simulation : 0,02 à 0,04 ms par tick, soit moins de 0,3 % du budget de 16,7 ms, quel que soit le préréglage.
 
-Les chiffres de ce tableau précèdent le ressort de suivi de la caméra et Animations activé en Économie ; le banc n'a pas pu être relancé après ces changements (GLFW : Failed to determine Monitor to center Window, puis Failed to initialize platform : aucune fenêtre ne s'ouvre dans cette session).
+Mesures du 2026-12-15, après le ressort de suivi de la caméra et Animations activé en Économie.
 
-Vérifications automatiques du même banc : la somme de contrôle du monde au tick 600 est identique pour toutes les parties du banc (préréglages, modes et variantes), et un test d'intégration (crates/sf-app/tests/determinism.rs) montre le même monde pour des pas d'image de 1/30 à 1/240 s. Les fondus et animations durent la même chose à 30 et 144 images/s à 1 % près (zoom de caméra 0,118 s contre 0,115 s, traînée de barre 1,661 s contre 1,669 s). Caméra : sauts (pas supérieur à 4 px et à 3 fois la vitesse médiane) de 9 à 139 par partie ; en Économie le pas maximal est de 542 px car, sans animations, la caméra se téléporte sur sa cible (comportement voulu) ; en Équilibré et Qualité à 55 et 104 images/s des pas de 41 à 82 px par image apparaissent lors des changements de cible du suivi.
+Vérifications automatiques du même banc : la somme de contrôle du monde au tick 600 est identique pour toutes les parties du banc (préréglages, modes et variantes), et un test d'intégration (crates/sf-app/tests/determinism.rs) montre le même monde pour des pas d'image de 1/30 à 1/240 s. Les fondus et animations durent la même chose à 30 et 144 images/s à 1 % près (zoom de caméra 0,118 s contre 0,115 s, traînée de barre 1,661 s contre 1,669 s). Caméra : avec le ressort amorti et la vitesse plafonnée, le pas maximal par image tombe à 1,2 à 1,8 px en mode libre, 4,5 px à 110 images/s, 8,5 px à 57 images/s et 22,6 px à 29 images/s (contre 41 à 82 px avant). Le compteur de sauts (pas supérieur à 4 px et à 3 fois la vitesse médiane) monte à 97 à 286 en mode limite : la caméra est immobile la plupart du temps, la vitesse médiane est quasi nulle et le plancher de 4 px est franchi par tout déplacement normal à basse cadence ; seul le pas maximal reste significatif. Sans animations, la caméra se téléporte sur sa cible (542 px, comportement voulu).
+
+## Site
+
+Lighthouse (version 13, Chrome for Testing headless, préréglages desktop et mobile) sur l'accueil. Avant : production https://julesgrc0.github.io/sandfight/. Après : build local servi par bun run preview avec BASE_PATH=/sandfight (sans latence réseau, donc FCP et LCP plus bas par construction).
+
+| Mesure | Avant desktop | Après desktop | Avant mobile | Après mobile |
+| --- | --- | --- | --- | --- |
+| Performance | 100 | 100 | 100 | 100 |
+| Accessibilité | 100 | 100 | 100 | 100 |
+| Bonnes pratiques | 100 | 100 | 100 | 100 |
+| SEO | 100 | 100 | 100 | 100 |
+| FCP / LCP | 0,4 s / 0,4 s | 0,2 s / 0,2 s | 1,0 s / 1,0 s | 0,6 s / 0,6 s |
+| TBT | 70 ms | 0 ms | 0 ms | 0 ms |
+| CLS | 0,007 | 0 | 0,056 | 0 |
+
+Audits en échec avant : ressource bloquant le rendu (feuille de style), chaîne de dépendances réseau (CSS puis polices), cache (69 Kio, en-têtes imposés par GitHub Pages, non corrigeable côté site). Après : plus aucun audit sous 0,9. Le CLS mobile venait du remplacement de la police ; les polices sont désormais préchargées.

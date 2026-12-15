@@ -179,6 +179,18 @@ pub struct PadLayout {
     pub buttons: Vec<(PadControl, Rect)>,
 }
 
+pub fn options_rect(screen: (i32, i32), top: i32) -> Rect {
+    let unit = screen.0.min(screen.1) as f32;
+    let gap = unit * 0.02;
+    let width = (unit * 0.18).round() as i32;
+    Rect {
+        x: (screen.0 as f32 / 2.0).round() as i32 - width / 2,
+        y: top + gap.round() as i32,
+        w: width,
+        h: (unit * 0.07).round() as i32,
+    }
+}
+
 pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
     let width = screen.0 as f32;
     let height = screen.1 as f32;
@@ -215,13 +227,7 @@ pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
         w: shoulder_w,
         h: shoulder_h,
     };
-    let options_w = (unit * 0.18).round() as i32;
-    let options = Rect {
-        x: (width / 2.0).round() as i32 - options_w / 2,
-        y: first_row,
-        w: options_w,
-        h: (unit * 0.07).round() as i32,
-    };
+    let options = options_rect(screen, top);
     PadLayout {
         dpad,
         face,
@@ -613,15 +619,18 @@ mod tests {
     fn pad_parts_never_touch_the_hud() {
         use crate::hud::{hud_layout, weapon_card_band};
         use crate::layout::ui_scale;
-        for screen in [
-            (640, 360),
-            (844, 390),
-            (932, 430),
-            (1280, 720),
-            (1024, 768),
-            (2048, 1536),
+        for (screen, coarse) in [
+            ((640, 360), false),
+            ((844, 390), false),
+            ((844, 390), true),
+            ((740, 360), true),
+            ((667, 375), true),
+            ((932, 430), true),
+            ((1280, 720), false),
+            ((1024, 768), false),
+            ((2048, 1536), false),
         ] {
-            let scale = ui_scale(screen);
+            let scale = ui_scale(screen, coarse);
             let hud = hud_layout(screen, scale);
             let layout = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
             let mut hud_rects = vec![
@@ -648,6 +657,9 @@ mod tests {
     fn layouts_never_overlap_each_other_or_the_hud() {
         for (screen, top, card) in [
             ((844, 390), 22, 36),
+            ((844, 390), 36, 72),
+            ((740, 360), 36, 72),
+            ((667, 375), 36, 72),
             ((667, 375), 22, 36),
             ((568, 320), 22, 36),
             ((926, 428), 22, 36),

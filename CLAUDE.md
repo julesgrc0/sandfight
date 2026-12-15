@@ -4,9 +4,8 @@ Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + ray
 
 ## Structure
 
-- `crates/` : workspace cargo. `sf-core` et `sf-sim` (simulation déterministe), `sf-game` (règles), `sf-net`, `sf-session`, `sf-signal` (réseau et signalisation), `sf-assets` (sprites, police, sons, icônes Lucide), `sf-app` (application raylib).
-- `xtask/` : outillage (`cargo xtask ci | web | serve | sheets | site | package`).
-- `web/` : page HTML minimale et bibliothèque JS emscripten (`sf_net.js`) de la version web.
+- `crates/` : workspace cargo. `sf-core` et `sf-sim` (simulation déterministe), `sf-game` (règles), `sf-net`, `sf-session`, `sf-signal` (réseau et signalisation), `sf-assets` (sprites, police, sons, icônes Lucide), `sf-app` (application raylib ; `crates/sf-app/js/sf_net.js` est la bibliothèque JS emscripten de la version web).
+- `xtask/` : outillage (`cargo xtask ci | web | sheets | site | package`).
 - `site/` : site SvelteKit (landing page, jeu plein écran sur `/play`, scripts d'installation `/sh` et `/ps`).
 - `docs/` : DESIGN (jeu), DECISIONS (choix techniques), PERF (objectifs et référence), ASSETS, research.
 - Les plans, briefs et rapports de travail vont dans `.superpowers/` (non versionné) et ne sont jamais committés.
@@ -14,7 +13,7 @@ Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + ray
 ## Commandes
 
 - Rust : `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace -q`, `cargo xtask ci`.
-- Web : `cargo xtask web --release` (sortie `target/web-dist`), `cargo xtask serve --port 8080`.
+- Web : `cargo xtask web --release` (sortie `target/web-dist` : sandfight.js et sandfight.wasm), test manuel via `cargo xtask site` puis `bun run preview` dans `site/`.
 - Site : toujours `bun` (jamais npm, pnpm ou yarn) dans `site/` : `bun install`, `bun run dev`, `bun run check`, `bun run build`, `bun run verify` (contrôle dans l'état de la CI, sans `static/game/` ; inclus dans `cargo xtask ci`). `cargo xtask site --release` construit le wasm, le copie dans `site/static/game/` et construit le site.
 
 ## Site web

@@ -1,7 +1,6 @@
 mod cli;
 mod package;
 mod run;
-mod serve;
 mod site;
 mod web;
 
@@ -12,7 +11,6 @@ fn main() -> anyhow::Result<()> {
     match cli::parse(&args)? {
         Command::Ci => run::ci(),
         Command::Web { release } => web::build(release),
-        Command::Serve { port } => serve::serve(port),
         Command::Sheets => run::sheets(),
         Command::Package => package::package(),
         Command::Site { release } => site::build(release),

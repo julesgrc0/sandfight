@@ -47,7 +47,7 @@ Anti-objectifs (échec même si le reste fonctionne) :
 
 ## 3. Contraintes
 
-- Rust uniquement : toolchain 1.100.1, édition 2024. Exception unique et minimale : `web/sf_net.js`, bibliothèque JS emscripten qui expose WebSocket et RTCPeerConnection au wasm. Ces API n'existent qu'en JS dans le navigateur et raylib impose la cible `wasm32-unknown-emscripten` (donc pas de wasm-bindgen).
+- Rust uniquement : toolchain 1.100.1, édition 2024. Exception unique et minimale : `crates/sf-app/js/sf_net.js`, bibliothèque JS emscripten qui expose WebSocket et RTCPeerConnection au wasm. Ces API n'existent qu'en JS dans le navigateur et raylib impose la cible `wasm32-unknown-emscripten` (donc pas de wasm-bindgen).
 - Rendu, fenêtre, entrées, audio : raylib via la crate `raylib` 6.0.0.
 - UI : raygui (fourni par raylib-rs) avec un style et une police pixel, plus une couche maison pour le HUD.
 - Règles du dépôt (CLAUDE.md) : aucun commentaire dans le code, les tests, les scripts et la configuration ; ASCII plus accents français uniquement ; aucune icône en caractère Unicode.
@@ -104,7 +104,7 @@ Workspace Cargo, une responsabilité par crate :
 | `sf-assets` | sprites au format texte, synthèse des sons, polices embarquées | sf-core |
 | `sf-app` | binaire `sandfight` : écrans, rendu raylib, UI, entrées, audio, plateforme (liens sf://, presse-papiers), boucle web | toutes |
 | `sf-signal` | serveur de signalisation compatible PeerJS | aucune |
-| `xtask` | build web, serveur local, bundle macOS, vérifications CI, déterminisme natif contre wasm | aucune |
+| `xtask` | build web, build du site, bundle macOS, vérifications CI, déterminisme natif contre wasm | aucune |
 
 Règle d'or : seuls `sf-app` et les backends de `sf-net` touchent à la plateforme. Simulation, jeu et session tournent sans fenêtre ni réseau, donc se testent en CI.
 

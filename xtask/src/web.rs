@@ -110,10 +110,6 @@ pub fn build(release: bool) -> Result<()> {
     for name in DIST_FILES {
         copy_file(&out_dir.join(name), &dist.join(name))?;
     }
-    copy_file(
-        &root.join("web").join("index.html"),
-        &dist.join("index.html"),
-    )?;
     let wasm_bytes = std::fs::metadata(dist.join("sandfight.wasm"))?.len();
     println!(
         "web : {} (sandfight.wasm {wasm_bytes} octets)",
