@@ -116,19 +116,33 @@ pub fn settings_layout(
     screen: (i32, i32),
     scale: i32,
     coarse: bool,
+    web: bool,
 ) -> SettingsLayout {
-    build_layout(screen, scale, coarse, tab.has_presets())
+    build_layout(screen, scale, coarse, tab.has_presets(), tab.row_count(web))
 }
 
-fn build_layout(screen: (i32, i32), scale: i32, coarse: bool, preset_row: bool) -> SettingsLayout {
+fn build_layout(
+    screen: (i32, i32),
+    scale: i32,
+    coarse: bool,
+    preset_row: bool,
+    rows: usize,
+) -> SettingsLayout {
     let gap = GAP * scale;
     let width = (PANEL_WIDTH * scale).min((screen.0 - 4 * gap).max(1));
     let x = ((screen.0 - width) / 2).max(0);
     let row = if coarse { COARSE_ROW } else { ROW } * scale;
     let pitch = row + gap;
+    let margin = MARGIN_TOP * scale;
+    let preset_height = if preset_row { pitch + gap } else { 0 };
+    let fixed = 2 * (pitch + 2 * gap) + preset_height + gap + pitch + row;
+    let fitting = ((screen.1 - 2 * margin - fixed) / pitch).max(1) as usize;
+    let visible_rows = rows.clamp(1, fitting);
+    let list_height = visible_rows as i32 * pitch;
+    let top = ((screen.1 - fixed - list_height) / 2).max(0);
     let title = Rect {
         x,
-        y: MARGIN_TOP * scale,
+        y: top,
         w: width,
         h: row,
     };
@@ -142,7 +156,9 @@ fn build_layout(screen: (i32, i32), scale: i32, coarse: bool, preset_row: bool) 
             h: row,
         })
         .collect();
-    let buttons_y = screen.1 - (MARGIN_TOP * scale + row);
+    let list_start = tab_y + pitch + 2 * gap + preset_height;
+    let notice_y = list_start + list_height + gap;
+    let buttons_y = notice_y + pitch;
     let half = (width - gap) / 2;
     let defaults = Rect {
         x,
@@ -158,7 +174,7 @@ fn build_layout(screen: (i32, i32), scale: i32, coarse: bool, preset_row: bool) 
     };
     let notice = Rect {
         x,
-        y: buttons_y - pitch,
+        y: notice_y,
         w: width,
         h: row,
     };
@@ -179,8 +195,6 @@ fn build_layout(screen: (i32, i32), scale: i32, coarse: bool, preset_row: bool) 
     } else {
         Vec::new()
     };
-    let list_height = (notice.y - gap - list_y).max(pitch);
-    let visible_rows = ((list_height / pitch) as usize).max(1);
     let bar_width = BAR_WIDTH * scale;
     let list = Rect {
         x,
@@ -365,7 +379,7 @@ mod tests {
     fn layout_fits_every_tab_and_window_size() {
         for tab in SETTINGS_TABS {
             for (screen, scale, coarse) in SIZES {
-                let layout = settings_layout(tab, screen, scale, coarse);
+                let layout = settings_layout(tab, screen, scale, coarse, false);
                 assert!(layout.title.x >= 0);
                 assert!(layout.title.x + layout.title.w <= screen.0);
                 assert!(layout.tabs.iter().all(|tab| tab.x + tab.w <= screen.0));
@@ -396,7 +410,7 @@ mod tests {
     fn settings_card_stays_on_screen() {
         for tab in SETTINGS_TABS {
             for (screen, scale, coarse) in SIZES {
-                let layout = settings_layout(tab, screen, scale, coarse);
+                let layout = settings_layout(tab, screen, scale, coarse, false);
                 let card = crate::menu_plan::card_around(layout.content(), scale, screen);
                 assert!(card.x >= 0 && card.y >= 0);
                 assert!(card.x + card.w <= screen.0 && card.y + card.h <= screen.1);
@@ -407,10 +421,42 @@ mod tests {
     }
 
     #[test]
+    fn settings_card_hugs_its_rows_and_stays_centered() {
+        for tab in SETTINGS_TABS {
+            for web in [false, true] {
+                for (screen, scale, coarse) in SIZES {
+                    let layout = settings_layout(tab, screen, scale, coarse, web);
+                    let rows = tab.row_count(web);
+                    let pitch = layout.row_pitch;
+                    let bottom = layout.back.y + layout.back.h;
+                    if layout.visible_rows < rows {
+                        assert!(
+                            screen.1 - bottom <= MARGIN_TOP * scale + pitch,
+                            "{tab:?} {screen:?}"
+                        );
+                    } else {
+                        assert_eq!(layout.list.h, rows as i32 * pitch, "{tab:?} {screen:?}");
+                        let above = layout.title.y;
+                        let below = screen.1 - bottom;
+                        assert!((above - below).abs() <= 1, "{tab:?} {screen:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn general_tab_is_much_shorter_than_the_controls_tabs() {
+        let general = settings_layout(SettingsTab::General, (1280, 720), 2, false, false);
+        let keyboard = settings_layout(SettingsTab::Keyboard, (1280, 720), 2, false, false);
+        assert!(general.content().h + 4 * general.row_pitch <= keyboard.content().h);
+    }
+
+    #[test]
     fn only_the_graphics_tab_has_presets() {
         for tab in SETTINGS_TABS {
             for (screen, scale, coarse) in SIZES {
-                let layout = settings_layout(tab, screen, scale, coarse);
+                let layout = settings_layout(tab, screen, scale, coarse, false);
                 if tab == SettingsTab::Graphics {
                     assert_eq!(layout.presets.len(), PRESETS.len());
                     for preset in &layout.presets {
@@ -440,7 +486,7 @@ mod tests {
 
     #[test]
     fn slot_buttons_hold_the_longest_labels() {
-        let layout = settings_layout(SettingsTab::Keyboard, (640, 360), 1, false);
+        let layout = settings_layout(SettingsTab::Keyboard, (640, 360), 1, false, false);
         let (_, buttons) = layout.row_rects(0);
         assert!(buttons[0].w >= 100);
         assert!(buttons[0].x + buttons[0].w < buttons[1].x);

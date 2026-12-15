@@ -165,6 +165,16 @@ mod tests {
     }
 
     #[test]
+    fn selected_options_use_dark_text_on_the_accent_fill() {
+        let colors = theme();
+        for state in [WidgetState::Idle, WidgetState::Hover, WidgetState::Pressed] {
+            let look = button_look(state, Emphasis::Selected, 2, &colors);
+            assert_eq!(look.fill, colors.button_pressed);
+            assert_eq!(look.text, colors.background);
+        }
+    }
+
+    #[test]
     fn handle_follows_the_value_inside_the_track() {
         assert_eq!(handle_position(10, 100, 10, 0.0), 10);
         assert_eq!(handle_position(10, 100, 10, 1.0), 100);

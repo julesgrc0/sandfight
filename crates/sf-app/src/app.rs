@@ -1185,7 +1185,7 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let tab = self.settings_state.tab;
-        let layout = settings_layout(tab, screen, scale, self.coarse);
+        let layout = settings_layout(tab, screen, scale, self.coarse, IS_WEB);
         let input = read_input(&self.rl);
         let mut typed = Vec::new();
         while let Some(character) = self.rl.get_char_pressed() {
