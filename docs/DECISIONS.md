@@ -56,6 +56,12 @@
 - Mise à jour du terrain à 30 Hz : GridView garde un DirtyBuffer qui accumule les rectangles sales et ne les rend à plan_upload qu'après 1/30 s de temps réel (tolérance 2 ms), donc une image sur deux à 60 images/s et aucune perte ; une invalidation totale vide le tampon.
 - Le brouillard non animé est dessiné avec un temps nul (même passe de tuiles) : une texture pré-rendue n'apporterait rien tant que le brouillard n'est dessiné que pendant la construction.
 - F3 est partagé entre le bac à sable et le combat : la valeur est sauvegardée dans graphics.show_stats, et en combat l'incrustation affiche images par seconde, durée d'image, coût moyen d'un tick et nombre de particules.
+- Manettes : pas de version native PS4/PS5 (kit Sony sous contrat) ; toute manette vue par raylib/GLFW (DualShock 4, DualSense, génériques) joue le jeu complet, première manette disponible seulement. gamepad.rs sépare la conversion pure (PadState vers actions, zone morte 0,25, stick gauche comme croix) de la lecture raylib.
+- Les actions de manette passent par FrameInput.actions_down et actions_pressed : BattleControls les traite comme des touches liées, sans toucher à la simulation. Liaisons manette dans Settings.gamepad (section tolérante), onglet Manette ; Options annule la capture, Share cycle les mèches 1 à 5 tant qu'aucune action n'utilise Share.
+- Menu des armes à la manette : la croix déplace un curseur entre les cases (move_focus sur hud.weapon_cells), Croix valide en SelectWeapon, Rond ou Triangle ferme ; la touche de tir reste muette jusqu'au relâchement pour ne pas tirer en validant.
+- Navigation des menus : nav.rs enregistre les zones cliquables de la frame dans ui.rs (boutons et bascules via UiResources::button et toggled), le focus est déplacé à la croix et au stick avec répétition (0,4 s puis 0,12 s), Croix valide, Rond revient comme Échap, Options met en pause. Le focus n'apparaît qu'après une pression de manette et disparaît au mouvement de souris.
+- Construction : le stick gauche déplace le curseur système (500 px/s) et Croix peint tant que le focus de menu est masqué ; la croix directionnelle montre le focus pour les boutons du panneau. L1 et R1 font défiler les listes de Réglages.
+- Web : raylib-emscripten lit navigator.getGamepads par emscripten_get_gamepad_status ; le navigateur n'expose la manette qu'après une première pression de bouton, donc l'écran peut ignorer la manette jusque-là. Aucune aide du HUD ne cite de touche, donc rien à remplacer par des noms de boutons.
 
 ## Web et site
 
