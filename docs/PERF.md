@@ -49,3 +49,13 @@ Commande : `cargo bench -p sf-sim --bench sim -- step_ --warm-up-time 1 --measur
 | step_idle_640x360 | 4,4 µs | respecté (< 0,2 ms) |
 | Taille du wasm web (cargo xtask web --release) | 587415 octets | mesuré |
 | M5 : grille Immense entièrement sale, temps d'image | à mesurer manuellement | à mesurer manuellement |
+
+## Bots
+
+Date : 2026-12-15
+
+Commande : `cargo bench -p sf-game --bench bot -- --warm-up-time 1 --measurement-time 3`
+
+| Mesure | Valeur | Verdict |
+|---|---|---|
+| bot_plan_turn (carte Moyenne chargée, 2x2 unités, Difficile) | 1,10 ms (médiane) | respecté (< 20 ms) |

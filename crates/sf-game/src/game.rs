@@ -83,13 +83,36 @@ pub struct Game {
     pub(crate) lava_level: i32,
 }
 
-fn aim_direction(unit: &Unit) -> FxVec2 {
+pub(crate) fn aim_direction(unit: &Unit) -> FxVec2 {
     let aim = Angle::from_degrees(unit.aim_degrees);
     let angle = match unit.facing {
         Facing::Right => aim,
         Facing::Left => aim.mirrored(),
     };
     angle.dir()
+}
+
+pub(crate) fn launch_projectile(
+    unit: &Unit,
+    weapon: WeaponKind,
+    power: u32,
+    fuse_seconds: u8,
+) -> Projectile {
+    let direction = aim_direction(unit);
+    let center = unit.center();
+    let origin =
+        FxVec2::from_ints(center.x, center.y) + direction.scale(Fx::from_int(LAUNCH_OFFSET));
+    let speed = MAX_LAUNCH_SPEED * power.max(1) as i32 / POWER_TICKS as i32;
+    let fuse = (weapon.behavior() == Behavior::Bouncing)
+        .then(|| u32::from(fuse_seconds) * TICKS_PER_SECOND);
+    Projectile {
+        weapon,
+        owner: unit.id,
+        pos: origin,
+        vel: direction.scale(speed),
+        age: 0,
+        fuse,
+    }
 }
 
 impl Game {
@@ -550,23 +573,9 @@ impl Game {
 
     fn fire(&mut self, index: usize) {
         let weapon = self.selected_weapon;
-        let unit = &self.units[index];
-        let direction = aim_direction(unit);
-        let center = unit.center();
-        let origin =
-            FxVec2::from_ints(center.x, center.y) + direction.scale(Fx::from_int(LAUNCH_OFFSET));
-        let speed = MAX_LAUNCH_SPEED * self.power.max(1) as i32 / POWER_TICKS as i32;
-        let owner = unit.id;
-        let fuse = (weapon.behavior() == Behavior::Bouncing)
-            .then(|| u32::from(self.fuse_seconds) * TICKS_PER_SECOND);
-        self.projectiles.push(Projectile {
-            weapon,
-            owner,
-            pos: origin,
-            vel: direction.scale(speed),
-            age: 0,
-            fuse,
-        });
+        let projectile =
+            launch_projectile(&self.units[index], weapon, self.power, self.fuse_seconds);
+        self.projectiles.push(projectile);
         self.finish_shot(index, weapon);
     }
 
