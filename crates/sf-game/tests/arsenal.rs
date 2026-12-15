@@ -7,7 +7,7 @@ use sf_game::{
     teleport_rect,
 };
 use sf_sim::Material;
-use support::{calm_settings, flat_map, held, idle, to_phase};
+use support::{calm_settings, flat_map, held, idle, step_until, to_phase};
 
 const GROUND_OFFSET: i32 = 70;
 
@@ -169,6 +169,27 @@ fn dynamite_rests_then_explodes_after_five_seconds() {
     }
     assert_eq!(found.len(), 1);
     assert!((298..=302).contains(&found[0]), "explosion at {}", found[0]);
+}
+
+#[test]
+fn selected_weapon_resets_when_the_next_player_has_no_ammo() {
+    let mut settings = duel_settings();
+    settings.ammo[WeaponKind::Dynamite.index()] = 1;
+    let mut game = action_game(settings);
+    let first = active_player(&game);
+    select(&mut game, WeaponKind::Dynamite);
+    game.step(&held(Buttons::FIRE));
+    assert!(step_until(&mut game, 5000, |game| {
+        game.phase() == Phase::TurnIntro && game.active_player() != Some(first)
+    }));
+    assert_eq!(game.selected_weapon(), WeaponKind::Dynamite);
+    to_phase(&mut game, Phase::Action);
+    game.step(&held(Buttons::FIRE));
+    assert!(step_until(&mut game, 5000, |game| {
+        game.phase() == Phase::TurnIntro && game.active_player() == Some(first)
+    }));
+    assert_eq!(game.ammo(first, WeaponKind::Dynamite), 0);
+    assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
 }
 
 #[test]
