@@ -324,6 +324,30 @@ addToLibrary({
     return 0;
   },
 
+  sf_location_hash__deps: ['$lengthBytesUTF8', '$stringToUTF8'],
+  sf_location_hash__sig: 'ipi',
+  sf_location_hash: (buffer, capacity) => {
+    const text = location.hash;
+    const length = lengthBytesUTF8(text);
+    if (length + 1 > capacity) {
+      return length + 1;
+    }
+    stringToUTF8(text, buffer, length + 1);
+    return length;
+  },
+
+  sf_location_search__deps: ['$lengthBytesUTF8', '$stringToUTF8'],
+  sf_location_search__sig: 'ipi',
+  sf_location_search: (buffer, capacity) => {
+    const text = location.search;
+    const length = lengthBytesUTF8(text);
+    if (length + 1 > capacity) {
+      return length + 1;
+    }
+    stringToUTF8(text, buffer, length + 1);
+    return length;
+  },
+
   sf_net_poll__deps: ['$SFNET', '$lengthBytesUTF8', '$stringToUTF8'],
   sf_net_poll__sig: 'ipi',
   sf_net_poll: (buffer, capacity) => {

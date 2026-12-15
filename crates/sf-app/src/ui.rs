@@ -3,6 +3,7 @@ use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
 use crate::gfx::color;
 use crate::layout::{Layout, ROW, Rect as ViewRect};
+use crate::online::CONNECT_HINT_TEXT;
 use crate::sandbox::{SandboxSize, Scene};
 use crate::setup::{
     LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, TURN_SECONDS_CHOICES, UNIT_CHOICES, seat_label,
@@ -10,7 +11,7 @@ use crate::setup::{
 use crate::theme::{raygui_color, theme};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
-use sf_game::MapSize;
+use sf_game::{GameSettings, MapSize};
 use sf_sim::{Material, World, cell_rgba};
 
 const SLIDER_GAP: i32 = 2;
@@ -555,6 +556,73 @@ impl UiResources {
         chosen
     }
 
+    fn settings_rows(
+        &self,
+        d: &mut impl RaylibDraw,
+        screen_width: i32,
+        scale: i32,
+        mut top: i32,
+        settings: &GameSettings,
+        actions: &mut Vec<SetupAction>,
+    ) -> i32 {
+        let colors = theme();
+        let pitch = (MENU_ROW + MENU_GAP) * scale;
+        let label_rect = menu_cell(screen_width, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Taille de la carte", &label_rect, scale, colors.text);
+        top += pitch;
+        let sizes: Vec<(MapSize, String)> = MapSize::ALL
+            .iter()
+            .map(|size| (*size, size.name_fr().to_string()))
+            .collect();
+        if let Some(size) = self.toggle_row(d, screen_width, scale, top, settings.map_size, &sizes)
+        {
+            actions.push(SetupAction::MapSize(size));
+        }
+        top += pitch;
+        let label_rect = menu_cell(screen_width, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Unités par joueur", &label_rect, scale, colors.text);
+        top += pitch;
+        let units: Vec<(u8, String)> = UNIT_CHOICES
+            .iter()
+            .map(|count| (*count, count.to_string()))
+            .collect();
+        if let Some(count) = self.toggle_row(
+            d,
+            screen_width,
+            scale,
+            top,
+            settings.units_per_player,
+            &units,
+        ) {
+            actions.push(SetupAction::Units(count));
+        }
+        top += pitch;
+        let label_rect = menu_cell(screen_width, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Temps par tour", &label_rect, scale, colors.text);
+        top += pitch;
+        let turns: Vec<(u32, String)> = TURN_SECONDS_CHOICES
+            .iter()
+            .map(|seconds| (*seconds, format!("{seconds} s")))
+            .collect();
+        if let Some(seconds) =
+            self.toggle_row(d, screen_width, scale, top, settings.turn_seconds, &turns)
+        {
+            actions.push(SetupAction::TurnSeconds(seconds));
+        }
+        top += pitch;
+        let wind = menu_cell(screen_width, scale, top, 2, 0, 1);
+        let fall = menu_cell(screen_width, scale, top, 2, 1, 1);
+        let mut wind_on = settings.wind;
+        if toggled(d, bounds(&wind), "Vent", &mut wind_on) {
+            actions.push(SetupAction::ToggleWind);
+        }
+        let mut fall_on = settings.fall_damage;
+        if toggled(d, bounds(&fall), "Dégâts de chute", &mut fall_on) {
+            actions.push(SetupAction::ToggleFallDamage);
+        }
+        top + pitch
+    }
+
     pub fn draw_setup(
         &mut self,
         d: &mut impl RaylibDraw,
@@ -589,60 +657,7 @@ impl UiResources {
             actions.push(SetupAction::RemoveSeat);
         }
         top += pitch;
-        let label_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
-        self.draw_centered(d, "Taille de la carte", &label_rect, scale, colors.text);
-        top += pitch;
-        let sizes: Vec<(MapSize, String)> = MapSize::ALL
-            .iter()
-            .map(|size| (*size, size.name_fr().to_string()))
-            .collect();
-        if let Some(size) =
-            self.toggle_row(d, screen.0, scale, top, setup.settings.map_size, &sizes)
-        {
-            actions.push(SetupAction::MapSize(size));
-        }
-        top += pitch;
-        let label_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
-        self.draw_centered(d, "Unités par joueur", &label_rect, scale, colors.text);
-        top += pitch;
-        let units: Vec<(u8, String)> = UNIT_CHOICES
-            .iter()
-            .map(|count| (*count, count.to_string()))
-            .collect();
-        if let Some(count) = self.toggle_row(
-            d,
-            screen.0,
-            scale,
-            top,
-            setup.settings.units_per_player,
-            &units,
-        ) {
-            actions.push(SetupAction::Units(count));
-        }
-        top += pitch;
-        let label_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
-        self.draw_centered(d, "Temps par tour", &label_rect, scale, colors.text);
-        top += pitch;
-        let turns: Vec<(u32, String)> = TURN_SECONDS_CHOICES
-            .iter()
-            .map(|seconds| (*seconds, format!("{seconds} s")))
-            .collect();
-        if let Some(seconds) =
-            self.toggle_row(d, screen.0, scale, top, setup.settings.turn_seconds, &turns)
-        {
-            actions.push(SetupAction::TurnSeconds(seconds));
-        }
-        top += pitch;
-        let wind = menu_cell(screen.0, scale, top, 2, 0, 1);
-        let fall = menu_cell(screen.0, scale, top, 2, 1, 1);
-        let mut wind_on = setup.settings.wind;
-        if toggled(d, bounds(&wind), "Vent", &mut wind_on) {
-            actions.push(SetupAction::ToggleWind);
-        }
-        let mut fall_on = setup.settings.fall_damage;
-        if toggled(d, bounds(&fall), "Dégâts de chute", &mut fall_on) {
-            actions.push(SetupAction::ToggleFallDamage);
-        }
+        top = self.settings_rows(d, screen.0, scale, top, &setup.settings, &mut actions);
         top += pitch;
         let start = menu_cell(screen.0, scale, top, 2, 0, 1);
         let back = menu_cell(screen.0, scale, top, 2, 1, 1);
@@ -823,6 +838,187 @@ impl UiResources {
         }
         d.draw_rectangle_lines(done.x, done.y, done.w, done.h, color(colors.accent));
         actions
+    }
+}
+
+pub struct HostLobbyView<'a> {
+    pub code: &'a str,
+    pub rows: &'a [(String, bool)],
+    pub settings: &'a GameSettings,
+    pub can_start: bool,
+    pub copied: bool,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum HostLobbyAction {
+    Setting(SetupAction),
+    CopyLink,
+    Start,
+    Back,
+}
+
+pub struct JoinFormView<'a> {
+    pub code: &'a mut String,
+    pub name: &'a mut String,
+    pub editing: &'a mut Option<usize>,
+    pub can_join: bool,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum JoinFormAction {
+    Join,
+    Back,
+}
+
+pub struct ClientLobbyView<'a> {
+    pub connecting: bool,
+    pub slow: bool,
+    pub rows: &'a [(String, bool)],
+}
+
+impl UiResources {
+    fn player_rows(
+        &self,
+        d: &mut impl RaylibDraw,
+        screen_width: i32,
+        scale: i32,
+        mut top: i32,
+        rows: &[(String, bool)],
+    ) -> i32 {
+        let colors = theme();
+        let pitch = (MENU_ROW + MENU_GAP) * scale;
+        for (name, is_you) in rows {
+            let rect = menu_cell(screen_width, scale, top, 1, 0, 1);
+            let tint = if *is_you { colors.accent } else { colors.text };
+            self.draw_centered(d, name, &rect, scale, tint);
+            top += pitch;
+        }
+        top
+    }
+
+    pub fn draw_host_lobby(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        view: &HostLobbyView,
+    ) -> Vec<HostLobbyAction> {
+        let colors = theme();
+        self.update_text_size(d, scale);
+        let pitch = (MENU_ROW + MENU_GAP) * scale;
+        let rows = view.rows.len() as i32 + 15;
+        let mut top = (screen.1 - rows * pitch) / 2;
+        let mut actions = Vec::new();
+        let title = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Héberger", &title, scale, colors.accent);
+        top += pitch;
+        let label = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Code du salon", &label, scale, colors.text);
+        top += pitch;
+        let code = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, view.code, &code, scale * 2, colors.accent);
+        top += 2 * pitch;
+        let copy = menu_cell(screen.0, scale, top, 1, 0, 1);
+        let copy_label = if view.copied {
+            "Lien copié"
+        } else {
+            "Copier le lien"
+        };
+        if d.gui_button(bounds(&copy), copy_label) {
+            actions.push(HostLobbyAction::CopyLink);
+        }
+        top += pitch;
+        let players = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Joueurs", &players, scale, colors.text);
+        top += pitch;
+        top = self.player_rows(d, screen.0, scale, top, view.rows);
+        let mut setting_actions = Vec::new();
+        top = self.settings_rows(d, screen.0, scale, top, view.settings, &mut setting_actions);
+        actions.extend(setting_actions.into_iter().map(HostLobbyAction::Setting));
+        let start = menu_cell(screen.0, scale, top, 2, 0, 1);
+        let back = menu_cell(screen.0, scale, top, 2, 1, 1);
+        if self.menu_button(d, &start, "Lancer la partie", view.can_start, scale) {
+            actions.push(HostLobbyAction::Start);
+        }
+        if d.gui_button(bounds(&back), "Retour") {
+            actions.push(HostLobbyAction::Back);
+        }
+        actions
+    }
+
+    pub fn draw_join_form(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        view: JoinFormView,
+    ) -> Option<JoinFormAction> {
+        let colors = theme();
+        self.update_text_size(d, scale);
+        let pitch = (MENU_ROW + MENU_GAP) * scale;
+        let mut top = (screen.1 - 7 * pitch) / 2;
+        let title = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Rejoindre", &title, scale, colors.accent);
+        top += pitch;
+        let fields = [("Code ou lien", view.code), ("Votre nom", view.name)];
+        for (index, (label, text)) in fields.into_iter().enumerate() {
+            let label_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+            self.draw_centered(d, label, &label_rect, scale, colors.text);
+            top += pitch;
+            let rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+            let editing = *view.editing == Some(index);
+            if d.gui_text_box(bounds(&rect), text, editing) {
+                *view.editing = if editing { None } else { Some(index) };
+            }
+            top += pitch;
+        }
+        let join = menu_cell(screen.0, scale, top, 2, 0, 1);
+        let back = menu_cell(screen.0, scale, top, 2, 1, 1);
+        let mut action = None;
+        if self.menu_button(d, &join, "Rejoindre", view.can_join, scale) {
+            action = Some(JoinFormAction::Join);
+        }
+        if d.gui_button(bounds(&back), "Retour") {
+            action = Some(JoinFormAction::Back);
+        }
+        action
+    }
+
+    pub fn draw_client_lobby(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        view: &ClientLobbyView,
+    ) -> bool {
+        let colors = theme();
+        self.update_text_size(d, scale);
+        let pitch = (MENU_ROW + MENU_GAP) * scale;
+        let rows = view.rows.len() as i32 + 5;
+        let mut top = (screen.1 - rows * pitch) / 2;
+        let title = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Rejoindre", &title, scale, colors.accent);
+        top += pitch;
+        if view.connecting {
+            let status = menu_cell(screen.0, scale, top, 1, 0, 1);
+            self.draw_centered(d, "Connexion...", &status, scale, colors.text);
+            top += pitch;
+            if view.slow {
+                let hint = menu_cell(screen.0, scale, top, 1, 0, 1);
+                self.draw_centered(d, CONNECT_HINT_TEXT, &hint, scale, colors.text_dim);
+            }
+            top += pitch;
+        } else {
+            let players = menu_cell(screen.0, scale, top, 1, 0, 1);
+            self.draw_centered(d, "Joueurs", &players, scale, colors.text);
+            top += pitch;
+            top = self.player_rows(d, screen.0, scale, top, view.rows);
+            let waiting = menu_cell(screen.0, scale, top, 1, 0, 1);
+            self.draw_centered(d, "En attente de l'hôte", &waiting, scale, colors.text_dim);
+            top += pitch;
+        }
+        let back = menu_cell(screen.0, scale, top, 1, 0, 1);
+        d.gui_button(bounds(&back), "Retour")
     }
 }
 

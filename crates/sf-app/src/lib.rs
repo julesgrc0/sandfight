@@ -7,6 +7,7 @@ pub mod brush;
 pub mod camera;
 pub mod controls;
 pub mod cues;
+pub mod deeplink;
 pub mod effects;
 pub mod follow;
 pub mod gfx;
@@ -14,6 +15,9 @@ pub mod hotseat;
 pub mod hud;
 pub mod input;
 pub mod layout;
+pub mod match_source;
+pub mod net_backend;
+pub mod online;
 pub mod sandbox;
 pub mod screens;
 pub mod setup;
@@ -33,11 +37,22 @@ pub fn run() {
     #[cfg(not(target_os = "emscripten"))]
     {
         env_logger::init();
+        deeplink::register_scheme();
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
         let mut app = app::App::new();
+        if let Some(link) = deeplink::launch_link(&arguments) {
+            app.open_join_link(&link);
+        }
         while !app.rl.window_should_close() && !app.quit_requested() {
             app.frame();
         }
     }
     #[cfg(target_os = "emscripten")]
-    web::start(app::App::new());
+    {
+        let mut app = app::App::new();
+        if let Some(link) = web::web_launch_link() {
+            app.open_join_link(&link);
+        }
+        web::start(app);
+    }
 }

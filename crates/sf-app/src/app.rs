@@ -8,27 +8,38 @@ use crate::cues::{cue_for, match_end_cue, timer_cue};
 use crate::effects::Effects;
 use crate::follow::Follow;
 use crate::gfx::{GridView, color};
-use crate::hotseat::{HotSeatBuild, LocalMatch};
+use crate::hotseat::HotSeatBuild;
 use crate::hud::{hud_layout, player_name, round_title, score_lines, winner_label};
 use crate::input::{ALL_KEYS, Command, FrameInput, Key, commands};
 use crate::layout::{Layout, Rect as ViewRect, layout, ui_scale};
+use crate::match_source::MatchSource;
+use crate::net_backend::{self, AppTransport};
+use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
-use crate::screens::{MENU_ITEMS, MenuItem, Screen, ScreenEvent, next_screen};
+use crate::screens::{MENU_ITEMS, MenuItem, Screen, ScreenEvent, next_screen, resume_event};
 use crate::setup::{LocalSetup, Seat};
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats};
 use crate::theme::theme;
 use crate::timestep::Timestep;
-use crate::ui::{BuildAction, BuildPanelState, PanelState, ResultCard, UiResources, overlay_lines};
+use crate::ui::{
+    BuildAction, BuildPanelState, ClientLobbyView, HostLobbyAction, HostLobbyView, JoinFormAction,
+    JoinFormView, PanelState, ResultCard, UiResources, overlay_lines,
+};
 use raylib::prelude::*;
 use sf_assets::{Rgba, Team};
 use sf_core::{IRect, IVec2};
+use sf_game::BuildCanvas;
 use sf_game::{GameEvent, GameSettings, TickInput};
 use sf_sim::Material;
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
 const SEED: u64 = 1;
 const MANUAL_PAN_FRAMES: u32 = 120;
+const LINK_COPIED_SECONDS: f64 = 2.0;
+const JOIN_TEXT_CAPACITY: usize = 160;
+const NAME_TEXT_CAPACITY: usize = 33;
+const DEFAULT_PLAYER_NAME: &str = "Joueur";
 
 fn keyboard_key(key: Key) -> KeyboardKey {
     match key {
@@ -108,7 +119,8 @@ struct MatchRun {
     seats: Vec<Seat>,
     settings: GameSettings,
     build: Option<HotSeatBuild>,
-    local: Option<LocalMatch>,
+    source: Option<MatchSource>,
+    build_ends_ms: u64,
     grid: GridView,
     camera: Camera,
     brush: Brush,
@@ -124,6 +136,33 @@ struct MatchRun {
     seen_round: u32,
     round_summary: Option<(u32, Option<u8>)>,
     match_winner: Option<u8>,
+}
+
+fn canvas_of<'a>(
+    build: &'a mut Option<HotSeatBuild>,
+    source: &'a mut Option<MatchSource>,
+) -> Option<&'a mut BuildCanvas> {
+    match build {
+        Some(build) => build.canvas_mut(),
+        None => source.as_mut()?.canvas_mut(),
+    }
+}
+
+impl MatchRun {
+    fn enter_battle(&mut self, screen: (i32, i32)) {
+        self.camera = Camera::fit(self.settings.map_size.dimensions(), screen);
+        self.grid.invalidate();
+        self.timestep = Timestep::new();
+        self.controls.reset();
+    }
+
+    fn scores(&self) -> Vec<u8> {
+        self.source
+            .as_ref()
+            .and_then(MatchSource::game)
+            .map(|game| game.scores().to_vec())
+            .unwrap_or_default()
+    }
 }
 
 fn team_tint(winner: Option<u8>) -> Rgba {
@@ -150,6 +189,12 @@ fn visible_part(rect: (i32, i32, i32, i32), viewport: &ViewRect) -> Option<(i32,
     (right > left && bottom > top).then_some((left, top, right - left, bottom - top))
 }
 
+fn player_name_buffer() -> String {
+    let mut name = String::with_capacity(NAME_TEXT_CAPACITY);
+    name.push_str(DEFAULT_PLAYER_NAME);
+    name
+}
+
 pub struct App {
     grid: GridView,
     sandbox: Sandbox,
@@ -163,6 +208,12 @@ pub struct App {
     screen: Screen,
     setup: LocalSetup,
     run: Option<MatchRun>,
+    online: Option<OnlineMatch<AppTransport>>,
+    join_code: String,
+    join_name: String,
+    join_editing: Option<usize>,
+    join_started_ms: u64,
+    link_copied_until: f64,
     battle: BattleView,
     quit_requested: bool,
     audio: Option<SoundBank>,
@@ -225,6 +276,12 @@ impl App {
             screen: Screen::Menu,
             setup: LocalSetup::new(),
             run: None,
+            online: None,
+            join_code: String::with_capacity(JOIN_TEXT_CAPACITY),
+            join_name: player_name_buffer(),
+            join_editing: None,
+            join_started_ms: 0,
+            link_copied_until: 0.0,
             battle,
             quit_requested: false,
             audio,
@@ -285,20 +342,123 @@ impl App {
     }
 
     fn dispatch(&mut self, event: ScreenEvent) {
-        let starting = event == ScreenEvent::StartLocal;
+        let starting_local = event == ScreenEvent::StartLocal;
+        let starting_online = matches!(event, ScreenEvent::StartOnline | ScreenEvent::OnlineBuild);
+        let opening_host = event == ScreenEvent::Menu(MenuItem::Host);
+        let resuming = event == ScreenEvent::Resume;
         if let Some(next) = next_screen(&self.screen, &event) {
             self.screen = next;
         }
         match self.screen {
-            Screen::Menu => self.run = None,
-            Screen::Build if starting => self.start_match(),
+            Screen::Menu => self.leave_online(),
+            Screen::Build if starting_local => self.start_match(),
+            Screen::Build if starting_online => self.start_online_match(),
+            Screen::HostLobby if opening_host => self.open_host_lobby(),
+            Screen::JoinForm => self.join_editing = None,
             _ => {}
+        }
+        if resuming && let Some(event) = self.online_resume_event() {
+            self.dispatch(event);
+        }
+    }
+
+    fn online_resume_event(&self) -> Option<ScreenEvent> {
+        let source = self.run.as_ref()?.source.as_ref()?;
+        match source {
+            MatchSource::Online(online) => resume_event(online.game()?.phase()),
+            MatchSource::Local(_) => None,
+        }
+    }
+
+    fn now_ms(&self) -> u64 {
+        (self.rl.get_time() * 1000.0) as u64
+    }
+
+    fn leave_online(&mut self) {
+        if let Some(mut online) = self.online.take() {
+            online.leave();
+        }
+        if let Some(mut source) = self.run.take().and_then(|run| run.source) {
+            source.leave();
+        }
+    }
+
+    fn open_host_lobby(&mut self) {
+        let code = net_backend::new_room_code();
+        let transport = net_backend::host_transport(code.clone(), net_backend::default_server());
+        let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
+        let name = join_form_state("", &self.join_name).name;
+        self.online = Some(OnlineMatch::host(
+            transport,
+            self.setup.settings.clone(),
+            &name,
+            seed,
+            code,
+        ));
+    }
+
+    pub fn open_join_link(&mut self, link: &sf_net::JoinLink) {
+        self.screen = Screen::JoinForm;
+        self.join_code.clear();
+        self.join_code.push_str(&link.to_sf_url());
+        if self.start_join() {
+            self.dispatch(ScreenEvent::JoinOnline);
+        }
+    }
+
+    fn start_join(&mut self) -> bool {
+        let state = join_form_state(&self.join_code, &self.join_name);
+        let Some(link) = state.link else {
+            return false;
+        };
+        let transport = net_backend::join_transport(&link, &state.name);
+        self.online = Some(OnlineMatch::join(transport, &state.name));
+        self.join_started_ms = self.now_ms();
+        true
+    }
+
+    fn copy_link(&mut self, code: &str) {
+        let Ok(code) = sf_net::RoomCode::parse(code) else {
+            return;
+        };
+        let link = net_backend::shared_link(code, &net_backend::default_server());
+        #[cfg(not(target_os = "emscripten"))]
+        let url = link.to_sf_url();
+        #[cfg(target_os = "emscripten")]
+        let url = link.to_web_url(&crate::web::page_base());
+        if self.rl.set_clipboard_text(&url).is_ok() {
+            self.link_copied_until = self.rl.get_time() + LINK_COPIED_SECONDS;
         }
     }
 
     fn start_match(&mut self) {
         let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
         let settings = self.setup.settings.sanitized();
+        let seats = self.setup.seats.clone();
+        let build = HotSeatBuild::new(&self.setup, seed);
+        self.new_run(seats, settings, Some(build), None, 0);
+    }
+
+    fn start_online_match(&mut self) {
+        let Some(online) = self.online.take() else {
+            self.screen = Screen::Menu;
+            return;
+        };
+        let settings = online.settings().unwrap_or_default().sanitized();
+        let seats = vec![Seat::Human; online.players().len()];
+        let now_ms = self.now_ms();
+        let source = MatchSource::Online(Box::new(online));
+        self.new_run(seats, settings, None, Some(source), now_ms);
+    }
+
+    fn new_run(
+        &mut self,
+        seats: Vec<Seat>,
+        settings: GameSettings,
+        build: Option<HotSeatBuild>,
+        source: Option<MatchSource>,
+        now_ms: u64,
+    ) {
         let world_size = settings.map_size.dimensions();
         let screen = screen_size(&self.rl);
         let camera = Camera::fit(world_size, screen);
@@ -316,10 +476,11 @@ impl App {
         let mut brush = Brush::new();
         brush.tool = Tool::Paint(material);
         self.run = Some(MatchRun {
-            seats: self.setup.seats.clone(),
+            seats,
+            build_ends_ms: now_ms + u64::from(settings.build_seconds) * 1000,
             settings,
-            build: Some(HotSeatBuild::new(&self.setup, seed)),
-            local: None,
+            build,
+            source,
             grid,
             camera,
             brush,
@@ -353,6 +514,181 @@ impl App {
             Screen::Battle => self.frame_run(Self::battle_frame),
             Screen::RoundEnd => self.frame_run(Self::round_end_frame),
             Screen::MatchEnd => self.frame_run(Self::match_end_frame),
+            Screen::HostLobby => self.frame_host_lobby(),
+            Screen::JoinForm => self.frame_join_form(),
+            Screen::ClientLobby => self.frame_client_lobby(),
+            Screen::Failed(reason) => self.frame_failed(&reason),
+        }
+    }
+
+    fn pump_lobby(&mut self) -> Option<OnlinePhase> {
+        let now_ms = self.now_ms();
+        let online = self.online.as_mut()?;
+        online.update(now_ms);
+        let phase = online.phase();
+        if let OnlinePhase::Failed(reason) = &phase {
+            let reason = reason.clone();
+            self.dispatch(ScreenEvent::Failed(reason));
+            return None;
+        }
+        Some(phase)
+    }
+
+    fn frame_host_lobby(&mut self) {
+        let Some(_) = self.pump_lobby() else {
+            self.blank_frame();
+            return;
+        };
+        let now_ms = self.now_ms();
+        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let copied = self.rl.get_time() < self.link_copied_until;
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen);
+        let Some(online) = self.online.as_mut() else {
+            self.blank_frame();
+            return;
+        };
+        let rows = lobby_rows(online.players(), online.local_index());
+        let code = online
+            .code()
+            .map(|code| code.as_str().to_string())
+            .unwrap_or_default();
+        let can_start = online.can_start();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        let actions = self.ui.draw_host_lobby(
+            &mut d,
+            screen,
+            scale,
+            &HostLobbyView {
+                code: &code,
+                rows: &rows,
+                settings: &self.setup.settings,
+                can_start,
+                copied,
+            },
+        );
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        for action in actions {
+            self.play_click();
+            match action {
+                HostLobbyAction::Setting(setting) => {
+                    self.setup.apply(setting);
+                    if let Some(online) = self.online.as_mut() {
+                        online.set_settings(self.setup.settings.clone());
+                    }
+                }
+                HostLobbyAction::CopyLink => self.copy_link(&code),
+                HostLobbyAction::Start => {
+                    if let Some(online) = self.online.as_mut() {
+                        online.start_build(now_ms);
+                    }
+                    self.dispatch(ScreenEvent::StartOnline);
+                    return;
+                }
+                HostLobbyAction::Back => {
+                    self.dispatch(ScreenEvent::Back);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn frame_join_form(&mut self) {
+        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE) && self.join_editing.is_none();
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen);
+        let can_join = join_form_state(&self.join_code, &self.join_name)
+            .link
+            .is_some();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        let action = self.ui.draw_join_form(
+            &mut d,
+            screen,
+            scale,
+            JoinFormView {
+                code: &mut self.join_code,
+                name: &mut self.join_name,
+                editing: &mut self.join_editing,
+                can_join,
+            },
+        );
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        match action {
+            Some(JoinFormAction::Join) => {
+                self.play_click();
+                if self.start_join() {
+                    self.dispatch(ScreenEvent::JoinOnline);
+                }
+            }
+            Some(JoinFormAction::Back) => {
+                self.play_click();
+                self.dispatch(ScreenEvent::Back);
+            }
+            None => {}
+        }
+    }
+
+    fn frame_client_lobby(&mut self) {
+        let Some(phase) = self.pump_lobby() else {
+            self.blank_frame();
+            return;
+        };
+        if phase == OnlinePhase::Build {
+            self.dispatch(ScreenEvent::OnlineBuild);
+            return;
+        }
+        let now_ms = self.now_ms();
+        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen);
+        let rows = self
+            .online
+            .as_ref()
+            .map(|online| lobby_rows(online.players(), online.local_index()))
+            .unwrap_or_default();
+        let view = ClientLobbyView {
+            connecting: phase == OnlinePhase::Connecting,
+            slow: connect_hint_due(self.join_started_ms, now_ms),
+            rows: &rows,
+        };
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        let back = self.ui.draw_client_lobby(&mut d, screen, scale, &view);
+        drop(d);
+        if back || escape {
+            self.play_click();
+            self.dispatch(ScreenEvent::Back);
+        }
+    }
+
+    fn frame_failed(&mut self, reason: &str) {
+        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen);
+        let lines = [reason.to_string()];
+        let card = ResultCard {
+            title: "Erreur",
+            headline: ("", theme().text),
+            lines: &lines,
+            button: "Retour",
+        };
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        let clicked = self.ui.draw_result(&mut d, screen, scale, &card);
+        drop(d);
+        if clicked || escape {
+            self.play_click();
+            self.dispatch(ScreenEvent::Back);
         }
     }
 
@@ -403,6 +739,14 @@ impl App {
     }
 
     fn frame_paused(&mut self) {
+        if let Some(mut run) = self.run.take() {
+            let event = self.pump_online(&mut run, true);
+            self.run = Some(run);
+            if let Some(event) = event {
+                self.dispatch(event);
+                return;
+            }
+        }
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
         let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
@@ -518,11 +862,46 @@ impl App {
             self.blank_frame();
             return;
         };
-        let event = step(self, &mut run);
+        let ticking = self.screen == Screen::RoundEnd;
+        let event = match self.pump_online(&mut run, ticking) {
+            Some(event) => Some(event),
+            None => step(self, &mut run),
+        };
         self.run = Some(run);
         if let Some(event) = event {
             self.dispatch(event);
         }
+    }
+
+    fn pump_online(&mut self, run: &mut MatchRun, ticking: bool) -> Option<ScreenEvent> {
+        let now_ms = self.now_ms();
+        let frame_seconds = self.rl.get_frame_time();
+        let Some(MatchSource::Online(online)) = run.source.as_mut() else {
+            return None;
+        };
+        online.update(now_ms);
+        if let OnlinePhase::Failed(reason) = online.phase() {
+            return Some(ScreenEvent::Failed(reason));
+        }
+        if !ticking {
+            return None;
+        }
+        for _ in 0..run.timestep.advance(frame_seconds, false) {
+            online.tick();
+        }
+        let round = online.game()?.round();
+        let mut outcome = None;
+        for event in online.drain_game_events() {
+            match event {
+                GameEvent::RoundOver { winner } => run.round_summary = Some((round, winner)),
+                GameEvent::MatchOver { winner } => {
+                    run.match_winner = winner;
+                    outcome = Some(ScreenEvent::MatchOver);
+                }
+                _ => {}
+            }
+        }
+        outcome
     }
 
     fn play_click(&self) {
@@ -555,21 +934,39 @@ impl App {
         let screen = screen_size(&self.rl);
         let ui = layout(screen, run.settings.materials.len());
         let viewport_size = viewport_screen(&ui);
-        let Some(current) = run.build.as_ref().and_then(HotSeatBuild::current) else {
-            let local = run.build.take()?.into_match();
-            run.local = Some(local);
-            run.camera = Camera::fit(run.settings.map_size.dimensions(), screen);
-            run.grid.invalidate();
-            run.timestep = Timestep::new();
-            run.controls.reset();
-            return Some(ScreenEvent::BuildDone);
+        let now_ms = self.now_ms();
+        let online_phase = match run.source.as_ref() {
+            Some(MatchSource::Online(online)) => Some((online.phase(), online.local_index())),
+            _ => None,
+        };
+        let is_online = online_phase.is_some();
+        let current = if let Some((phase, index)) = online_phase {
+            match phase {
+                OnlinePhase::Build => usize::from(index?),
+                OnlinePhase::Playing => {
+                    run.enter_battle(screen);
+                    return Some(ScreenEvent::BuildDone);
+                }
+                _ => {
+                    self.blank_frame();
+                    return None;
+                }
+            }
+        } else {
+            let Some(current) = run.build.as_ref().and_then(HotSeatBuild::current) else {
+                let local = run.build.take()?.into_match();
+                run.source = Some(MatchSource::Local(Box::new(local)));
+                run.enter_battle(screen);
+                return Some(ScreenEvent::BuildDone);
+            };
+            current
         };
         if run.acknowledged != Some(current) {
-            if self.turn_card(current) {
+            if is_online || self.turn_card(current) {
                 run.acknowledged = Some(current);
                 run.timestep = Timestep::new();
                 run.grid.invalidate();
-                let zone = run.build.as_ref()?.visible_cells()?;
+                let zone = canvas_of(&mut run.build, &mut run.source)?.zone();
                 run.camera = zone_camera(zone, viewport_size);
             }
             return None;
@@ -597,7 +994,6 @@ impl App {
             input.left_pressed && !over_ui,
         );
         let ticks = run.timestep.advance(self.rl.get_frame_time(), false);
-        let build = run.build.as_mut()?;
         if let (
             Some(Stroke::Line {
                 from,
@@ -606,7 +1002,7 @@ impl App {
                 mat,
             }),
             Some(canvas),
-        ) = (stroke, build.canvas_mut())
+        ) = (stroke, canvas_of(&mut run.build, &mut run.source))
         {
             canvas.stroke(
                 IVec2 {
@@ -623,16 +1019,21 @@ impl App {
                 audio.paint();
             }
         }
-        for _ in 0..ticks {
-            build.tick();
+        if let Some(build) = run.build.as_mut() {
+            for _ in 0..ticks {
+                build.tick();
+            }
+            if build.current() != Some(current) {
+                self.blank_frame();
+                return None;
+            }
         }
-        if build.current() != Some(current) {
-            self.blank_frame();
-            return None;
-        }
-        let zone = build.visible_cells()?;
-        let seconds_left = build.ticks_left().div_ceil(60);
-        let canvas = build.canvas_mut()?;
+        let seconds_left = match run.build.as_ref() {
+            Some(build) => build.ticks_left().div_ceil(60),
+            None => run.build_ends_ms.saturating_sub(now_ms).div_ceil(1000) as u32,
+        };
+        let canvas = canvas_of(&mut run.build, &mut run.source)?;
+        let zone = canvas.zone();
         let dirty = canvas.take_render_dirty();
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, canvas.world(), dirty);
@@ -683,7 +1084,10 @@ impl App {
                 BuildAction::Paint => run.brush.tool = Tool::Paint(run.material),
                 BuildAction::Erase => run.brush.tool = Tool::Erase,
                 BuildAction::SetBrush(radius) => run.brush.set_radius(radius),
-                BuildAction::Done => run.build.as_mut()?.finish_current(),
+                BuildAction::Done => match run.source.as_mut() {
+                    Some(MatchSource::Online(online)) => online.submit_zone(),
+                    _ => run.build.as_mut()?.finish_current(),
+                },
             }
         }
         None
@@ -716,22 +1120,23 @@ impl App {
                 _ => {}
             }
         }
-        let local = run.local.as_mut()?;
+        let source = run.source.as_mut()?;
         let cell = run.camera.cell_at(input.mouse, screen);
         let mouse_cell = Some(IVec2 {
             x: cell.0,
             y: cell.1,
         });
-        let mut human = run.controls.input(&input, mouse_cell, local.game());
+        let mut human = run.controls.input(&input, mouse_cell, source.game()?);
         let ticks = run.timestep.advance(self.rl.get_frame_time(), false);
+        let steps = if source.is_remote_client() { 1 } else { ticks };
         let mut outcome = None;
-        for _ in 0..ticks {
+        for _ in 0..steps {
             let commands = std::mem::take(&mut human.commands);
-            local.tick(TickInput {
+            source.advance(TickInput {
                 buttons: human.buttons,
                 commands,
             });
-            let game = local.game_mut();
+            let game = source.game()?;
             if let Some(cue) = timer_cue(game.phase(), game.phase_ticks_left())
                 && let Some(audio) = &self.audio
             {
@@ -739,7 +1144,7 @@ impl App {
             }
             let tick = game.tick();
             let round = game.round();
-            for event in game.drain_events() {
+            for event in source.drain_events() {
                 if let Some(cue) = cue_for(&event)
                     && let Some(audio) = &self.audio
                 {
@@ -766,12 +1171,13 @@ impl App {
                 break;
             }
         }
-        run.tracker
-            .observe(local.game().units(), local.game().tick());
+        let dirty = source.take_render_dirty();
+        let game = source.game()?;
+        run.tracker.observe(game.units(), game.tick());
         run.effects.advance();
-        let world_size = (local.game().world().width(), local.game().world().height());
+        let world_size = (game.world().width(), game.world().height());
         let manual_pan = run.frames_since_pan < MANUAL_PAN_FRAMES;
-        let focus = run.follow.update(local.game(), manual_pan);
+        let focus = run.follow.update(game, manual_pan);
         if !manual_pan {
             run.camera.center = (focus.0 as f32, focus.1 as f32);
         }
@@ -780,13 +1186,12 @@ impl App {
         let shake = run.effects.shake();
         view_camera.center.0 += shake.0 as f32;
         view_camera.center.1 += shake.1 as f32;
-        if local.game().round() != run.seen_round {
-            run.seen_round = local.game().round();
+        if game.round() != run.seen_round {
+            run.seen_round = game.round();
             run.grid.invalidate();
         }
-        let dirty = local.game_mut().take_render_dirty();
         run.grid
-            .sync_dirty(&mut self.rl, &self.thread, local.game().world(), dirty);
+            .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty);
         run.grid.render(
             &mut self.rl,
             &self.thread,
@@ -801,7 +1206,7 @@ impl App {
             &mut d,
             &self.ui,
             &WorldFrame {
-                game: local.game(),
+                game,
                 camera: &view_camera,
                 viewport,
                 effects: &run.effects,
@@ -812,7 +1217,7 @@ impl App {
             &mut d,
             &self.ui,
             &HudFrame {
-                game: local.game(),
+                game,
                 layout: &hud,
                 screen,
                 scale,
@@ -829,11 +1234,7 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
         let (round, winner) = run.round_summary.unwrap_or((1, None));
-        let scores = run
-            .local
-            .as_ref()
-            .map(|local| local.game().scores().to_vec());
-        let lines = score_lines(&scores.unwrap_or_default());
+        let lines = score_lines(&run.scores());
         let headline = winner_label(winner);
         let card = ResultCard {
             title: &round_title(round),
@@ -857,11 +1258,7 @@ impl App {
     fn match_end_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
-        let scores = run
-            .local
-            .as_ref()
-            .map(|local| local.game().scores().to_vec());
-        let lines = score_lines(&scores.unwrap_or_default());
+        let lines = score_lines(&run.scores());
         let headline = winner_label(run.match_winner);
         let card = ResultCard {
             title: "Fin de la partie",

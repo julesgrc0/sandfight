@@ -67,6 +67,19 @@ fn host_leaving_ends_match() {
 }
 
 #[test]
+fn host_leave_disconnects_every_client() {
+    let mut rig = Rig::new(settings(3));
+    rig.start_match(2);
+    rig.tick_n(30);
+    rig.host.leave();
+    rig.pump(500);
+    assert_eq!(*rig.host.phase(), HostPhase::Over);
+    for client in &rig.clients {
+        assert_eq!(*client.phase(), ClientPhase::Over);
+    }
+}
+
+#[test]
 fn leaving_during_build_drops_the_zone() {
     let settings = settings(3);
     let mut rig = Rig::new(settings.clone());
