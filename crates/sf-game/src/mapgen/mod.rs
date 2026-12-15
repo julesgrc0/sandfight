@@ -20,6 +20,7 @@ pub(crate) fn soil_base(height: i32) -> i32 {
 const STRUCTURE_CAP: i32 = 3;
 const LAVA_NUMERATOR: u32 = 1;
 const LAVA_DENOMINATOR: u32 = 2;
+const BASIN_MAX: i32 = 3;
 const DESERT_ROLL: i32 = 3;
 const FROZEN_ROLL: i32 = 4;
 const SEED_RELIEF: u32 = 1;
@@ -150,7 +151,11 @@ pub fn generate(settings: &GameSettings, player_count: usize, seed: u64) -> Worl
         stage_seed(folded, SEED_SKIN),
     );
     relief::fill_lakes(&mut canvas, &terrain);
-    caves::carve(&mut canvas, &terrain, stage_seed(folded, SEED_CAVES), lava);
+    caves::carve(&mut canvas, &terrain, stage_seed(folded, SEED_CAVES));
+    if lava {
+        let basins = rng.range_i32(1, BASIN_MAX);
+        caves::lava_basins(&mut canvas, &mut rng, basins);
+    }
     caves::pockets(&mut canvas, &terrain, &mut rng);
     let structures = (player_count as i32 / 2 + 1).clamp(1, STRUCTURE_CAP);
     structures::build(&mut canvas, &mut terrain, &mut rng, structures);
