@@ -48,3 +48,15 @@
 - feat/local-match fusionnée : menu, réglages, construction à tour de rôle, combat complet, fins de manche et de partie. Contrôle navigateur du chef. Défaut trouvé : GuiToggle de raygui ne renvoie jamais sa valeur, donc aucun toggle ne réagissait ; corrigé par le helper toggled(). Ruling : le menu d'armes bascule au relâchement du clic droit sans glisser (moins de 4 px).
 - Ruling : le test de partie à deux bots ne tourne qu'en release (trop lent en debug).
 - Mineurs ouverts : l'arme choisie reste celle du tour précédent pour l'équipe suivante ; motif du brouillard de construction chargé ; dépendances inutilisées (getrandom, postcard, objc2-foundation).
+
+## Escape, site web et installation (2026-12-15, plan 12)
+
+- fix/escape-latch fusionnée : la pause ne restait affichée qu'une frame. Cause : raylib ne met à jour le clavier que dans EndDrawing (rcore.c:927), et les écrans qui renvoyaient Pause sans dessiner laissaient Escape "pressé" pour la frame suivante. Correctif : EscapeLatch lu une fois par frame (is_key_down) et blank_frame avant chaque retour anticipé.
+- feat/site fusionnée : site/ SvelteKit 3 (bun, Svelte 5, Tailwind 4, daisyUI 5, thème sandfight, Pixelify Sans, @lucide/svelte), adapter-static. Accueil avec Hero (fond de sable animé, Jouer en plein écran puis /play) et section Installer ; /play embarque le wasm depuis /game/ ; /sh et /ps servent les scripts d'installation.
+- Ruling : les liens d'invitation web deviennent https://<site>/play#join=... (page_base = origin + pathname) ; l'accueil redirige un #join= vers /play.
+- Ruling : SvelteKit 3 n'a plus $env/static/public ni $lib : variables PUBLIC_SITE_URL et PUBLIC_GITHUB_REPO déclarées dans site/src/env.ts, alias #lib/.
+- Ruling : dépôt par défaut julesgrc0/sandfight et site https://sandfight.app tant qu'aucun remote n'existe ; modifiables par variables d'environnement au build.
+- feat/site-tooling fusionnée : cargo xtask package (archives sandfight-<os>-<arch>.tar.gz ou .zip), cargo xtask site, release.yml sur tag v*, job site dans ci.yml.
+- fix/web-polish fusionnée : le canvas suit sa taille CSS à chaque frame (resize_target) ; les scripts d'installation ne remplacent que les fichiers de l'archive.
+- Hébergement : /play est généré en play.html et /sh, /ps sans extension ; l'hébergeur doit servir /play -> play.html et /sh, /ps en text/plain.
+- Ouverts : install.ps1 jamais exécuté ; workflows non validés par actionlint ; pause en combat vérifiée par le raisonnement et les tests, Escape vérifié dans le navigateur sur Bac à sable seulement ; espace vide entre les cartes et le footer.
