@@ -4,13 +4,18 @@ pub mod atlas;
 pub mod audio;
 pub mod brush;
 pub mod camera;
+pub mod controls;
+pub mod follow;
 pub mod gfx;
+pub mod hud;
 pub mod input;
 pub mod layout;
 pub mod sandbox;
 pub mod screens;
 pub mod setup;
 pub mod stats;
+#[cfg(test)]
+mod test_game;
 pub mod theme;
 pub mod timestep;
 pub mod ui;

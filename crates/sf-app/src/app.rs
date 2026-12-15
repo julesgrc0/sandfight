@@ -30,6 +30,20 @@ fn keyboard_key(key: Key) -> KeyboardKey {
         Key::PageUp => KeyboardKey::KEY_PAGE_UP,
         Key::PageDown => KeyboardKey::KEY_PAGE_DOWN,
         Key::Delete => KeyboardKey::KEY_DELETE,
+        Key::A => KeyboardKey::KEY_A,
+        Key::D => KeyboardKey::KEY_D,
+        Key::W => KeyboardKey::KEY_W,
+        Key::S => KeyboardKey::KEY_S,
+        Key::Q => KeyboardKey::KEY_Q,
+        Key::Backspace => KeyboardKey::KEY_BACKSPACE,
+        Key::Tab => KeyboardKey::KEY_TAB,
+        Key::Shift => KeyboardKey::KEY_LEFT_SHIFT,
+        Key::Escape => KeyboardKey::KEY_ESCAPE,
+        Key::Num1 => KeyboardKey::KEY_ONE,
+        Key::Num2 => KeyboardKey::KEY_TWO,
+        Key::Num3 => KeyboardKey::KEY_THREE,
+        Key::Num4 => KeyboardKey::KEY_FOUR,
+        Key::Num5 => KeyboardKey::KEY_FIVE,
     }
 }
 
@@ -43,6 +57,7 @@ fn read_input(rl: &RaylibHandle) -> FrameInput {
         left_down: rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT),
         left_pressed: rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT),
         right_down: rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_RIGHT),
+        right_pressed: rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_RIGHT),
         pressed: ALL_KEYS
             .into_iter()
             .filter(|key| rl.is_key_pressed(keyboard_key(*key)))
