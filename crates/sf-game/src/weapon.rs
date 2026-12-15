@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 use sf_core::Fx;
+use sf_sim::Material;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum WeaponKind {
@@ -17,6 +18,21 @@ pub enum WeaponKind {
     Mine,
     RockWall,
     Fist,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Behavior {
+    Explosive,
+    Bouncing,
+    Payload(Material),
+    Hitscan,
+    Melee,
+    Placed,
+    Mine,
+    Drill,
+    Wall,
+    Teleport,
+    Airstrike,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -220,5 +236,24 @@ impl WeaponKind {
 
     pub fn spec(self) -> &'static WeaponSpec {
         &SPECS[self.index()]
+    }
+
+    pub fn behavior(self) -> Behavior {
+        match self {
+            WeaponKind::Rocket => Behavior::Explosive,
+            WeaponKind::Grenade => Behavior::Bouncing,
+            WeaponKind::Rifle => Behavior::Hitscan,
+            WeaponKind::Dynamite => Behavior::Placed,
+            WeaponKind::Drill => Behavior::Drill,
+            WeaponKind::Airstrike => Behavior::Airstrike,
+            WeaponKind::SandBomb => Behavior::Payload(Material::Sand),
+            WeaponKind::WaterBomb => Behavior::Payload(Material::Water),
+            WeaponKind::LavaCocktail => Behavior::Payload(Material::Lava),
+            WeaponKind::AcidFlask => Behavior::Payload(Material::Acid),
+            WeaponKind::Teleporter => Behavior::Teleport,
+            WeaponKind::Mine => Behavior::Mine,
+            WeaponKind::RockWall => Behavior::Wall,
+            WeaponKind::Fist => Behavior::Melee,
+        }
     }
 }

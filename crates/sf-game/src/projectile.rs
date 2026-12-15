@@ -1,11 +1,12 @@
 use crate::path::line_walk;
 use crate::tuning::{
-    GRAVITY, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS, WIND_ACCEL_PER_UNIT,
+    GRAVITY, GRENADE_RESTITUTION, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS,
+    REST_SPEED, WIND_ACCEL_PER_UNIT,
 };
 use crate::unit::Unit;
-use crate::weapon::WeaponKind;
+use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
-use sf_core::{FxVec2, IVec2};
+use sf_core::{Fx, FxVec2, IVec2};
 use sf_sim::World;
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -50,16 +51,56 @@ pub fn step_projectile(
         if cell.x < 0 || cell.x >= world.width() {
             return ProjectileStep::Lost;
         }
-        if cell.y >= world.height() {
-            return ProjectileStep::Impact(last);
-        }
-        if cell.y >= 0 && hits_anything(projectile, world, units, cell) {
-            return ProjectileStep::Impact(cell);
+        if projectile.fuse.is_some() {
+            if is_blocked(world, cell.x, cell.y) {
+                bounce(projectile, world, start, last, cell);
+                return ProjectileStep::Flying;
+            }
+        } else {
+            if cell.y >= world.height() {
+                return ProjectileStep::Impact(last);
+            }
+            if cell.y >= 0 && hits_anything(projectile, world, units, cell) {
+                return ProjectileStep::Impact(cell);
+            }
         }
         last = cell;
     }
     projectile.pos += projectile.vel;
     ProjectileStep::Flying
+}
+
+fn is_blocked(world: &World, x: i32, y: i32) -> bool {
+    y >= world.height() || (y >= 0 && world.is_blocking(x, y))
+}
+
+fn bounce(projectile: &mut Projectile, world: &World, start: IVec2, last: IVec2, cell: IVec2) {
+    projectile.pos += FxVec2::from_ints(last.x - start.x, last.y - start.y);
+    let flip_x = cell.x != last.x && is_blocked(world, cell.x, last.y);
+    let flip_y = cell.y != last.y && is_blocked(world, last.x, cell.y);
+    let both = !flip_x && !flip_y;
+    if flip_x || both {
+        projectile.vel.x = -projectile.vel.x;
+    }
+    if flip_y || both {
+        projectile.vel.y = -projectile.vel.y;
+    }
+    let restitution = if projectile.weapon.behavior() == Behavior::Placed {
+        Fx::ZERO
+    } else {
+        GRENADE_RESTITUTION
+    };
+    projectile.vel.x = damped(projectile.vel.x, restitution);
+    projectile.vel.y = damped(projectile.vel.y, restitution);
+}
+
+fn damped(speed: Fx, restitution: Fx) -> Fx {
+    let scaled = speed * restitution;
+    if scaled.abs() < REST_SPEED {
+        Fx::ZERO
+    } else {
+        scaled
+    }
 }
 
 fn accelerate(projectile: &mut Projectile, wind: i32) {
