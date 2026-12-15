@@ -4,8 +4,10 @@ use crate::brush::{Brush, Stroke};
 use crate::camera::Camera;
 use crate::gfx::{GridView, color};
 use crate::input::{ALL_KEYS, Command, FrameInput, Key, commands};
-use crate::layout::{Layout, layout};
+use crate::layout::{Layout, layout, ui_scale};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
+use crate::screens::{MENU_ITEMS, MenuItem, Screen, ScreenEvent, next_screen};
+use crate::setup::LocalSetup;
 use crate::stats::{Census, FrameStats};
 use crate::theme::theme;
 use crate::timestep::Timestep;
@@ -84,6 +86,9 @@ pub struct App {
     census: Census,
     show_stats: bool,
     selection: Selection,
+    screen: Screen,
+    setup: LocalSetup,
+    quit_requested: bool,
     audio: Option<SoundBank>,
     ui: UiResources,
     pub(crate) rl: RaylibHandle,
@@ -140,6 +145,9 @@ impl App {
                 size: SandboxSize::Moyenne,
                 scene: Scene::Animee,
             },
+            screen: Screen::Menu,
+            setup: LocalSetup::new(),
+            quit_requested: false,
             audio,
             ui: ui_resources,
             rl,
@@ -193,7 +201,117 @@ impl App {
         }
     }
 
+    pub fn quit_requested(&self) -> bool {
+        self.quit_requested
+    }
+
+    fn dispatch(&mut self, event: ScreenEvent) {
+        if let Some(next) = next_screen(&self.screen, &event) {
+            self.screen = next;
+        }
+    }
+
     pub fn frame(&mut self) {
+        match self.screen.clone() {
+            Screen::Menu => self.frame_menu(),
+            Screen::LocalSetup => self.frame_setup(),
+            Screen::Sandbox => self.frame_sandbox(),
+            Screen::Paused(_) => self.frame_paused(),
+            other => self.frame_placeholder(&other),
+        }
+    }
+
+    fn frame_menu(&mut self) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen);
+        let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS
+            .iter()
+            .copied()
+            .filter(|(item, _, _)| !(cfg!(target_os = "emscripten") && *item == MenuItem::Quit))
+            .collect();
+        let labels: Vec<(&str, bool)> = items.iter().map(|(_, label, on)| (*label, *on)).collect();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        let clicked = self.ui.draw_menu(&mut d, screen, scale, &labels);
+        drop(d);
+        let Some(index) = clicked else {
+            return;
+        };
+        if let Some(audio) = &self.audio {
+            audio.click();
+        }
+        match items[index].0 {
+            MenuItem::Quit => self.quit_requested = true,
+            item => self.dispatch(ScreenEvent::Menu(item)),
+        }
+    }
+
+    fn frame_setup(&mut self) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen);
+        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        let actions = self.ui.draw_setup(&mut d, screen, scale, &self.setup);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+        }
+        for action in actions {
+            if let Some(audio) = &self.audio {
+                audio.click();
+            }
+            if let Some(event) = self.setup.apply(action) {
+                self.dispatch(event);
+            }
+        }
+    }
+
+    fn frame_paused(&mut self) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen);
+        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        let clicked = self.ui.draw_buttons(
+            &mut d,
+            screen,
+            scale,
+            "Pause",
+            &[("Reprendre", true), ("Abandonner", true)],
+        );
+        drop(d);
+        match (clicked, escape) {
+            (Some(1), _) => self.dispatch(ScreenEvent::Abandon),
+            (Some(_), _) | (None, true) => self.dispatch(ScreenEvent::Resume),
+            (None, false) => {}
+        }
+    }
+
+    fn frame_placeholder(&mut self, screen_kind: &Screen) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen);
+        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let title = match screen_kind {
+            Screen::Build => "Construction",
+            Screen::Battle => "Combat",
+            Screen::RoundEnd => "Fin de manche",
+            _ => "Fin de partie",
+        };
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        self.ui.draw_buttons(&mut d, screen, scale, title, &[]);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Pause);
+        }
+    }
+
+    fn frame_sandbox(&mut self) {
+        if self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE) {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
         let screen = screen_size(&self.rl);
         let frame_seconds = self.rl.get_frame_time();
         self.stats.push_frame(frame_seconds);

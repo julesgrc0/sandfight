@@ -8,6 +8,8 @@ pub mod gfx;
 pub mod input;
 pub mod layout;
 pub mod sandbox;
+pub mod screens;
+pub mod setup;
 pub mod stats;
 pub mod theme;
 pub mod timestep;
@@ -22,7 +24,7 @@ pub fn run() {
     {
         env_logger::init();
         let mut app = app::App::new();
-        while !app.rl.window_should_close() {
+        while !app.rl.window_should_close() && !app.quit_requested() {
             app.frame();
         }
     }

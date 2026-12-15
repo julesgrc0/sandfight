@@ -4,9 +4,13 @@ use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_R
 use crate::gfx::color;
 use crate::layout::{Layout, ROW, Rect as ViewRect};
 use crate::sandbox::{SandboxSize, Scene};
+use crate::setup::{
+    LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, TURN_SECONDS_CHOICES, UNIT_CHOICES, seat_label,
+};
 use crate::theme::{raygui_color, theme};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
+use sf_game::MapSize;
 use sf_sim::{Material, World, cell_rgba};
 
 const SLIDER_GAP: i32 = 2;
@@ -398,6 +402,244 @@ impl UiResources {
             );
             self.draw_text(d, line, position, layout.scale, colors.text);
         }
+    }
+}
+
+const MENU_ROW: i32 = 16;
+const MENU_GAP: i32 = 2;
+const MENU_WIDTH: i32 = 200;
+const MENU_TITLE: &str = "Sand Fight";
+
+fn menu_cell(
+    screen_width: i32,
+    scale: i32,
+    top: i32,
+    columns: i32,
+    column: i32,
+    span: i32,
+) -> ViewRect {
+    let total = MENU_WIDTH * scale;
+    let gap = MENU_GAP * scale;
+    let cell = (total - gap * (columns - 1)) / columns;
+    ViewRect {
+        x: (screen_width - total) / 2 + column * (cell + gap),
+        y: top,
+        w: cell * span + gap * (span - 1),
+        h: MENU_ROW * scale,
+    }
+}
+
+impl UiResources {
+    fn draw_centered(
+        &self,
+        d: &mut impl RaylibDraw,
+        text: &str,
+        rect: &ViewRect,
+        scale: i32,
+        tint: Rgba,
+    ) {
+        let x = rect.x + (rect.w - self.text_width(text, scale)) / 2;
+        let y = rect.y + (rect.h - self.text_size(scale)) / 2;
+        self.draw_text(d, text, (x, y), scale, tint);
+    }
+
+    fn menu_button(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        label: &str,
+        enabled: bool,
+        scale: i32,
+    ) -> bool {
+        let colors = theme();
+        if enabled {
+            d.gui_button(bounds(rect), label)
+        } else {
+            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.panel));
+            self.draw_centered(d, label, rect, scale, colors.text_dim);
+            false
+        }
+    }
+
+    pub fn draw_buttons(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        title: &str,
+        items: &[(&str, bool)],
+    ) -> Option<usize> {
+        let colors = theme();
+        self.update_text_size(d, scale);
+        let pitch = (MENU_ROW + MENU_GAP) * scale;
+        let rows = items.len() as i32 + 2;
+        let mut top = (screen.1 - rows * pitch) / 2;
+        let title_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, title, &title_rect, scale * 2, colors.accent);
+        top += 2 * pitch;
+        let mut clicked = None;
+        for (index, (label, enabled)) in items.iter().enumerate() {
+            let rect = menu_cell(screen.0, scale, top + index as i32 * pitch, 1, 0, 1);
+            if self.menu_button(d, &rect, label, *enabled, scale) {
+                clicked = Some(index);
+            }
+        }
+        clicked
+    }
+
+    pub fn draw_menu(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        items: &[(&str, bool)],
+    ) -> Option<usize> {
+        self.draw_buttons(d, screen, scale, MENU_TITLE, items)
+    }
+
+    fn toggle_row<T: Copy + PartialEq>(
+        &self,
+        d: &mut impl RaylibDraw,
+        screen_width: i32,
+        scale: i32,
+        top: i32,
+        current: T,
+        options: &[(T, String)],
+    ) -> Option<T> {
+        let mut chosen = None;
+        for (column, (value, label)) in options.iter().enumerate() {
+            let rect = menu_cell(
+                screen_width,
+                scale,
+                top,
+                options.len() as i32,
+                column as i32,
+                1,
+            );
+            let mut active = current == *value;
+            if d.gui_toggle(bounds(&rect), label.as_str(), &mut active) {
+                chosen = Some(*value);
+            }
+        }
+        chosen
+    }
+
+    pub fn draw_setup(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        setup: &LocalSetup,
+    ) -> Vec<SetupAction> {
+        let colors = theme();
+        self.update_text_size(d, scale);
+        let pitch = (MENU_ROW + MENU_GAP) * scale;
+        let rows = setup.seats.len() as i32 + 11;
+        let mut top = (screen.1 - rows * pitch) / 2;
+        let mut actions = Vec::new();
+        let title = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Partie locale", &title, scale, colors.accent);
+        top += pitch;
+        for (index, seat) in setup.seats.iter().enumerate() {
+            let rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+            if d.gui_button(bounds(&rect), seat_label(*seat)) {
+                actions.push(SetupAction::CycleSeat(index));
+            }
+            top += pitch;
+        }
+        let add = menu_cell(screen.0, scale, top, 2, 0, 1);
+        let remove = menu_cell(screen.0, scale, top, 2, 1, 1);
+        let can_add = setup.seats.len() < MAX_SEATS;
+        let can_remove = setup.seats.len() > MIN_SEATS;
+        if self.seat_button(d, &add, Icon::Plus, "Ajouter", can_add, scale) {
+            actions.push(SetupAction::AddSeat);
+        }
+        if self.seat_button(d, &remove, Icon::Minus, "Retirer", can_remove, scale) {
+            actions.push(SetupAction::RemoveSeat);
+        }
+        top += pitch;
+        let label_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Taille de la carte", &label_rect, scale, colors.text);
+        top += pitch;
+        let sizes: Vec<(MapSize, String)> = MapSize::ALL
+            .iter()
+            .map(|size| (*size, size.name_fr().to_string()))
+            .collect();
+        if let Some(size) =
+            self.toggle_row(d, screen.0, scale, top, setup.settings.map_size, &sizes)
+        {
+            actions.push(SetupAction::MapSize(size));
+        }
+        top += pitch;
+        let label_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Unités par joueur", &label_rect, scale, colors.text);
+        top += pitch;
+        let units: Vec<(u8, String)> = UNIT_CHOICES
+            .iter()
+            .map(|count| (*count, count.to_string()))
+            .collect();
+        if let Some(count) = self.toggle_row(
+            d,
+            screen.0,
+            scale,
+            top,
+            setup.settings.units_per_player,
+            &units,
+        ) {
+            actions.push(SetupAction::Units(count));
+        }
+        top += pitch;
+        let label_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Temps par tour", &label_rect, scale, colors.text);
+        top += pitch;
+        let turns: Vec<(u32, String)> = TURN_SECONDS_CHOICES
+            .iter()
+            .map(|seconds| (*seconds, format!("{seconds} s")))
+            .collect();
+        if let Some(seconds) =
+            self.toggle_row(d, screen.0, scale, top, setup.settings.turn_seconds, &turns)
+        {
+            actions.push(SetupAction::TurnSeconds(seconds));
+        }
+        top += pitch;
+        let wind = menu_cell(screen.0, scale, top, 2, 0, 1);
+        let fall = menu_cell(screen.0, scale, top, 2, 1, 1);
+        let mut wind_on = setup.settings.wind;
+        if d.gui_toggle(bounds(&wind), "Vent", &mut wind_on) {
+            actions.push(SetupAction::ToggleWind);
+        }
+        let mut fall_on = setup.settings.fall_damage;
+        if d.gui_toggle(bounds(&fall), "Dégâts de chute", &mut fall_on) {
+            actions.push(SetupAction::ToggleFallDamage);
+        }
+        top += pitch;
+        let start = menu_cell(screen.0, scale, top, 2, 0, 1);
+        let back = menu_cell(screen.0, scale, top, 2, 1, 1);
+        if d.gui_button(bounds(&start), "Lancer") {
+            actions.push(SetupAction::Start);
+        }
+        if d.gui_button(bounds(&back), "Retour") {
+            actions.push(SetupAction::Back);
+        }
+        actions
+    }
+
+    fn seat_button(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        icon: Icon,
+        label: &str,
+        enabled: bool,
+        scale: i32,
+    ) -> bool {
+        let colors = theme();
+        if !enabled {
+            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.panel));
+            self.draw_centered(d, label, rect, scale, colors.text_dim);
+            return false;
+        }
+        self.icon_button(d, rect, icon, false, scale)
     }
 }
 
