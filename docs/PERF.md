@@ -90,7 +90,7 @@ Vérifications automatiques du même banc : la somme de contrôle du monde au ti
 
 ## Fond animé des menus
 
-Le monde de fond (320x180, généré, pluie de 2 grains par tick, 4000 grains au plus) est simulé à pas fixe de 60 Hz (30 Hz en Économie) et affiché en une texture mise à l'échelle entière. Mesure de la simulation seule (génération, pluie et `World::step`), release, Apple M4, 3000 ticks consécutifs : 0,043 ms par tick en moyenne, 0,21 ms au pire tick, génération initiale 0,76 ms ; une fois les 4000 grains posés et immobiles, les chunks s'endorment et le coût tombe à presque rien. Le coût de l'envoi de texture (rectangles sales seulement) s'ajoute au rendu ; la mesure par F3 en fenêtre n'a pas été faite dans cet environnement sans écran.
+Le monde de fond (320x180, généré, pluie de 2 grains par tick, 4000 grains au plus) est simulé à pas fixe de 60 Hz (30 Hz en Économie) et affiché en une texture mise à l'échelle entière. Mesure de la simulation seule (génération, pluie et `World::step`), release, Apple M4, 3000 ticks consécutifs : 0,043 ms par tick en moyenne, 0,21 ms au pire tick, génération initiale 0,76 ms ; une fois les 4000 grains posés et immobiles, les chunks s'endorment et le coût tombe à presque rien. Le coût de l'envoi de texture (rectangles sales seulement) s'ajoute au rendu ; la mesure en fenêtre reste à faire : `--bench-graphics` enregistre désormais, sous la clé `menu` du rapport, l'image moyenne, p95, p99, max, le temps de `Backdrop::update` et de `Backdrop::draw` sur le menu principal, avec et sans fond, en Économie et Équilibré (aucune fenêtre n'a pu être ouverte pour le moment, donc aucun chiffre).
 
 ## Site
 

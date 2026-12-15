@@ -4,6 +4,8 @@ use raylib::prelude::*;
 use sf_core::Rng;
 use sf_game::{GameSettings, MapSize, TerrainMode, mapgen};
 use sf_sim::{Material, World};
+use std::cell::Cell;
+use std::time::Instant;
 
 pub const FULL_TICK_SECONDS: f32 = 1.0 / 60.0;
 pub const ECONOMY_TICK_SECONDS: f32 = 1.0 / 30.0;
@@ -73,6 +75,10 @@ pub struct Backdrop {
     rain: Rain,
     view: GridView,
     accumulator: f32,
+    visible: bool,
+    timed: bool,
+    update_ms: f32,
+    draw_ms: Cell<f32>,
 }
 
 impl Backdrop {
@@ -89,7 +95,25 @@ impl Backdrop {
             rain: Rain::new(seed ^ 0x9E37_79B9),
             view: GridView::new(rl, thread, size, size),
             accumulator: 0.0,
+            visible: true,
+            timed: false,
+            update_ms: 0.0,
+            draw_ms: Cell::new(0.0),
         }
+    }
+
+    pub fn configure_bench(&mut self, visible: bool) {
+        self.visible = visible;
+        self.timed = true;
+    }
+
+    pub fn reset_bench(&mut self) {
+        self.visible = true;
+        self.timed = false;
+    }
+
+    pub fn timings_ms(&self) -> (f32, f32) {
+        (self.update_ms, self.draw_ms.get())
     }
 
     pub fn update(
@@ -100,6 +124,11 @@ impl Backdrop {
         animated: bool,
         economy: bool,
     ) {
+        if !self.visible {
+            self.update_ms = 0.0;
+            return;
+        }
+        let started = self.timed.then(Instant::now);
         if animated {
             let tick_seconds = if economy {
                 ECONOMY_TICK_SECONDS
@@ -112,13 +141,24 @@ impl Backdrop {
             }
         }
         self.view.sync(rl, thread, &mut self.world, frame_seconds);
+        if let Some(started) = started {
+            self.update_ms = started.elapsed().as_secs_f32() * 1000.0;
+        }
     }
 
     pub fn draw(&self, d: &mut impl RaylibDraw, screen: (i32, i32)) {
+        let started = self.timed.then(Instant::now);
         d.clear_background(color(theme().background));
+        if !self.visible {
+            self.draw_ms.set(0.0);
+            return;
+        }
         self.view.draw_cover(d, screen);
         let veil = faded(theme().background, VEIL_ALPHA);
         d.draw_rectangle(0, 0, screen.0, screen.1, color(veil));
+        if let Some(started) = started {
+            self.draw_ms.set(started.elapsed().as_secs_f32() * 1000.0);
+        }
     }
 }
 

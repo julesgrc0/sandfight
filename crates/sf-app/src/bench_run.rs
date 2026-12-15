@@ -1,6 +1,6 @@
 use crate::app::App;
 use crate::bench::{
-    BENCH_SEED, BenchReport, BenchResult, CHECKSUM_TICK, REPORT_FILE, checksums_equal,
+    BENCH_SEED, BenchReport, BenchResult, CHECKSUM_TICK, MenuResult, REPORT_FILE, checksums_equal,
 };
 use crate::bench_checks::animation_checks;
 use crate::graphics::{
@@ -86,6 +86,27 @@ fn measure(
         .unwrap_or_else(|| crate::bench::BenchProbe::new(0.0).finish(name, mode, false))
 }
 
+fn measure_menu(app: &mut App, preset: Preset, backdrop: bool, seconds: f32) -> MenuResult {
+    app.start_bench_menu(Mode::Free.graphics(preset), backdrop);
+    let started = Instant::now();
+    let give_up = Duration::from_secs_f32(seconds * GIVE_UP_FACTOR + GIVE_UP_MARGIN_SECONDS);
+    let mut completed = true;
+    while app.bench_menu_elapsed() < seconds {
+        if app.rl.window_should_close() || started.elapsed() > give_up {
+            completed = false;
+            break;
+        }
+        app.frame();
+    }
+    app.finish_bench_menu()
+        .map(|probe| probe.finish(preset.label(), backdrop, completed))
+        .unwrap_or_else(|| {
+            crate::bench::MenuProbe::new(0.0).finish(preset.label(), backdrop, false)
+        })
+}
+
+const MENU_PRESETS: [Preset; 2] = [Preset::Economy, Preset::Balanced];
+
 pub fn run(seconds: f32) {
     let mut app = App::new();
     let mut results = Vec::new();
@@ -108,6 +129,14 @@ pub fn run(seconds: f32) {
         let result = measure(&mut app, name, "variante", graphics, seconds);
         println!("{}", result.line());
         results.push(result);
+    }
+    let mut menu = Vec::new();
+    for preset in MENU_PRESETS {
+        for backdrop in [true, false] {
+            let result = measure_menu(&mut app, preset, backdrop, seconds);
+            println!("{}", result.line());
+            menu.push(result);
+        }
     }
     let animation_checks = animation_checks();
     for check in &animation_checks {
@@ -136,6 +165,7 @@ pub fn run(seconds: f32) {
         checksum_tick: CHECKSUM_TICK,
         checksums_equal: equal,
         results,
+        menu,
         animation_checks,
     };
     match std::fs::write(REPORT_FILE, report.json()) {

@@ -178,6 +178,94 @@ impl BenchProbe {
     }
 }
 
+#[derive(Clone, Debug)]
+pub struct MenuProbe {
+    warmup_left: f32,
+    elapsed: f32,
+    frames: Vec<f32>,
+    update: Vec<f32>,
+    draw: Vec<f32>,
+}
+
+impl MenuProbe {
+    pub fn new(warmup_seconds: f32) -> MenuProbe {
+        MenuProbe {
+            warmup_left: warmup_seconds,
+            elapsed: 0.0,
+            frames: Vec::new(),
+            update: Vec::new(),
+            draw: Vec::new(),
+        }
+    }
+
+    pub fn elapsed(&self) -> f32 {
+        self.elapsed
+    }
+
+    pub fn record(&mut self, seconds: f32, update_ms: f32, draw_ms: f32) {
+        if self.warmup_left > 0.0 {
+            self.warmup_left -= seconds;
+            return;
+        }
+        self.elapsed += seconds;
+        self.frames.push(seconds * 1000.0);
+        self.update.push(update_ms);
+        self.draw.push(draw_ms);
+    }
+
+    pub fn finish(&self, preset: &str, backdrop: bool, completed: bool) -> MenuResult {
+        MenuResult {
+            preset: preset.to_string(),
+            backdrop,
+            frames: self.frames.len(),
+            seconds: self.elapsed,
+            frame_ms: mean(&self.frames),
+            p95_ms: percentile(&self.frames, 0.95),
+            p99_ms: percentile(&self.frames, 0.99),
+            max_ms: maximum(&self.frames),
+            update_ms: mean(&self.update),
+            draw_ms: mean(&self.draw),
+            completed,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct MenuResult {
+    pub preset: String,
+    pub backdrop: bool,
+    pub frames: usize,
+    pub seconds: f32,
+    pub frame_ms: f32,
+    pub p95_ms: f32,
+    pub p99_ms: f32,
+    pub max_ms: f32,
+    pub update_ms: f32,
+    pub draw_ms: f32,
+    pub completed: bool,
+}
+
+impl MenuResult {
+    pub fn line(&self) -> String {
+        format!(
+            "menu {:<10} {:<9} image {:>6.3} ms p95 {:>6.3} p99 {:>6.3} max {:>6.3} update {:>6.3} ms draw {:>6.3} ms images {}",
+            self.preset,
+            if self.backdrop {
+                "avec fond"
+            } else {
+                "sans fond"
+            },
+            self.frame_ms,
+            self.p95_ms,
+            self.p99_ms,
+            self.max_ms,
+            self.update_ms,
+            self.draw_ms,
+            self.frames,
+        )
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct BenchResult {
     pub preset: String,
@@ -236,6 +324,7 @@ pub struct BenchReport {
     pub checksum_tick: u64,
     pub checksums_equal: bool,
     pub results: Vec<BenchResult>,
+    pub menu: Vec<MenuResult>,
     pub animation_checks: Vec<DurationCheck>,
 }
 
@@ -393,10 +482,29 @@ mod tests {
             checksum_tick: CHECKSUM_TICK,
             checksums_equal: true,
             results: vec![BenchProbe::new(0.0).finish("Économie", "libre", true)],
+            menu: vec![MenuProbe::new(0.0).finish("Économie", false, true)],
             animation_checks: Vec::new(),
         };
         let json = report.json();
         assert!(json.contains("\"preset\": \"Économie\""));
         assert!(json.contains("\"p99_ms\""));
+        assert!(json.contains("\"menu\""));
+        assert!(json.contains("\"backdrop\": false"));
+    }
+
+    #[test]
+    fn menu_probe_skips_warmup_and_averages() {
+        let mut probe = MenuProbe::new(0.03);
+        probe.record(0.02, 9.0, 9.0);
+        probe.record(0.02, 9.0, 9.0);
+        probe.record(0.01, 1.0, 3.0);
+        probe.record(0.03, 3.0, 5.0);
+        assert!((probe.elapsed() - 0.04).abs() < 1e-6);
+        let result = probe.finish("Test", true, true);
+        assert_eq!(result.frames, 2);
+        assert!((result.frame_ms - 20.0).abs() < 1e-3);
+        assert_eq!(result.update_ms, 2.0);
+        assert_eq!(result.draw_ms, 4.0);
+        assert!((result.max_ms - 30.0).abs() < 1e-3);
     }
 }
