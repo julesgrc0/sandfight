@@ -610,6 +610,41 @@ mod tests {
     }
 
     #[test]
+    fn pad_parts_never_touch_the_hud() {
+        use crate::hud::{hud_layout, weapon_card_band};
+        use crate::layout::ui_scale;
+        for screen in [
+            (640, 360),
+            (844, 390),
+            (932, 430),
+            (1280, 720),
+            (1024, 768),
+            (2048, 1536),
+        ] {
+            let scale = ui_scale(screen);
+            let hud = hud_layout(screen, scale);
+            let layout = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
+            let mut hud_rects = vec![
+                hud.top_bar,
+                hud.teams,
+                hud.timer,
+                hud.wind,
+                hud.weapon_card,
+                hud.weapon_menu,
+            ];
+            hud_rects.extend(hud.weapon_cells.iter().copied());
+            for (part, rect) in layout.parts() {
+                for area in &hud_rects {
+                    assert!(
+                        !rect.intersects(area),
+                        "{screen:?} {part:?} {rect:?} {area:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn layouts_never_overlap_each_other_or_the_hud() {
         for (screen, top, card) in [
             ((844, 390), 22, 36),

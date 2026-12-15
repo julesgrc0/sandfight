@@ -2,6 +2,7 @@ use crate::layout::{PAD, ROW, Rect};
 use sf_game::{Unit, WIND_MAX, WeaponKind};
 
 const MENU_COLUMNS: usize = 4;
+const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
 
 #[derive(Clone, Debug)]
 pub struct HudLayout {
@@ -9,6 +10,7 @@ pub struct HudLayout {
     pub wind: Rect,
     pub timer: Rect,
     pub teams: Rect,
+    pub weapon_card: Rect,
     pub weapon_menu: Rect,
     pub weapon_cells: Vec<Rect>,
 }
@@ -45,6 +47,13 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
         h: row,
     };
     let side = row * 2;
+    let band = weapon_card_band(scale);
+    let weapon_card = Rect {
+        x: 0,
+        y: screen.1 - band,
+        w: band * WEAPON_CARD_BAND_WIDTHS,
+        h: band,
+    };
     let rows = WeaponKind::COUNT.div_ceil(MENU_COLUMNS) as i32;
     let columns = MENU_COLUMNS as i32;
     let menu_w = columns * side + (columns + 1) * pad;
@@ -68,6 +77,7 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
         wind,
         timer,
         teams,
+        weapon_card,
         weapon_menu,
         weapon_cells,
     }
