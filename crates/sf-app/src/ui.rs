@@ -4,6 +4,7 @@ use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, GraphicsSettings, PRESETS, Preset, options};
+use crate::key_names::KeyNames;
 use crate::layout::{Layout, ROW, Rect as ViewRect};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::reveal::Reveal;
@@ -1134,6 +1135,7 @@ pub struct SettingsView<'a> {
     pub layout: &'a SettingsLayout,
     pub tab: SettingsTab,
     pub bindings: &'a Bindings,
+    pub key_names: &'a KeyNames,
     pub capture: Option<(Action, usize)>,
     pub first_row: usize,
     pub notice: Option<&'a str>,
@@ -1297,7 +1299,7 @@ impl UiResources {
                 let text = if capturing {
                     "...".to_string()
                 } else {
-                    view.bindings.slot(*action, slot).label()
+                    view.bindings.slot(*action, slot).label_in(view.key_names)
                 };
                 if capturing {
                     d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.accent));

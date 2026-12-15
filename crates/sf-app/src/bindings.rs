@@ -1,4 +1,5 @@
 use crate::input::Key;
+use crate::key_names::KeyNames;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -141,11 +142,19 @@ impl Slot {
     }
 
     pub fn label(&self) -> String {
-        match (self.key, self.glyph) {
-            (None, _) => "Aucune".to_string(),
-            (Some(key), Some(glyph)) if key.types_a_character() => glyph.to_string(),
-            (Some(key), _) => key.label().to_string(),
-        }
+        self.label_in(&KeyNames::default())
+    }
+
+    pub fn label_in(&self, names: &KeyNames) -> String {
+        let Some(key) = self.key else {
+            return "Aucune".to_string();
+        };
+        let glyph = match self.glyph {
+            Some(glyph) if key.types_a_character() => Some(glyph),
+            Some(_) => None,
+            None => names.glyph(key),
+        };
+        glyph.map_or_else(|| key.label().to_string(), |glyph| glyph.to_string())
     }
 }
 
@@ -310,6 +319,17 @@ mod tests {
         assert!(released.is_empty());
         assert_eq!(bindings.keys(Action::Left).collect::<Vec<_>>(), [Key::Left]);
         assert_eq!(bindings.slot(Action::Left, 0), Slot::default());
+    }
+
+    #[test]
+    fn layout_glyph_replaces_the_default_label_only_without_a_typed_glyph() {
+        let names = KeyNames::from_names([(Key::A, "q"), (Key::Space, " ")]);
+        let mut bindings = Bindings::default();
+        assert_eq!(bindings.slot(Action::Left, 1).label_in(&names), "Q");
+        assert_eq!(bindings.slot(Action::Left, 1).label(), "A");
+        assert_eq!(bindings.slot(Action::Fire, 0).label_in(&names), "Espace");
+        bindings.assign(Action::Left, 0, Key::A, Some('w'));
+        assert_eq!(bindings.slot(Action::Left, 0).label_in(&names), "W");
     }
 
     #[test]
