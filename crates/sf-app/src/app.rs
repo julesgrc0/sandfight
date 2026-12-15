@@ -3,7 +3,7 @@ use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
 use crate::battle_view::{BattleView, Blend, HudFrame, WorldFrame};
 use crate::battle_zoom::{ZoomSource, zoom_camera};
-use crate::bench::{BenchProbe, FrameSample, WARMUP_SECONDS};
+use crate::bench::{BenchProbe, FrameSample};
 use crate::bindings::ALL_ACTIONS;
 use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
@@ -49,7 +49,7 @@ use raylib::prelude::*;
 use sf_assets::{Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
-use sf_game::{BotLevel, GameEvent, GameSettings, MapSize, TickInput};
+use sf_game::{GameEvent, GameSettings, TickInput};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -102,11 +102,12 @@ fn timed<T>(rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     (result, ((rl.get_time() - start) * 1000.0) as f32)
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn bench_setup() -> LocalSetup {
     let mut setup = LocalSetup::new();
     setup.set_seat_count(4);
-    setup.seats = vec![Seat::Bot(BotLevel::Moyen); 4];
-    setup.settings.map_size = MapSize::Huge;
+    setup.seats = vec![Seat::Bot(sf_game::BotLevel::Moyen); 4];
+    setup.settings.map_size = sf_game::MapSize::Huge;
     setup
 }
 
@@ -568,20 +569,23 @@ impl App {
         self.start_match_seeded(seed);
     }
 
+    #[cfg(not(target_os = "emscripten"))]
     pub(crate) fn start_bench_match(&mut self, graphics: GraphicsSettings, seed: u64) {
         self.settings.graphics = graphics;
         self.apply_graphics();
         self.setup = bench_setup();
         self.run = None;
         self.screen = Screen::Build;
-        self.probe = Some(BenchProbe::new(WARMUP_SECONDS));
+        self.probe = Some(BenchProbe::new(crate::bench::WARMUP_SECONDS));
         self.start_match_seeded(seed);
     }
 
+    #[cfg(not(target_os = "emscripten"))]
     pub(crate) fn bench_elapsed(&self) -> f32 {
         self.probe.as_ref().map_or(0.0, BenchProbe::elapsed)
     }
 
+    #[cfg(not(target_os = "emscripten"))]
     pub(crate) fn finish_bench_match(&mut self) -> Option<BenchProbe> {
         self.run = None;
         self.screen = Screen::Menu;
