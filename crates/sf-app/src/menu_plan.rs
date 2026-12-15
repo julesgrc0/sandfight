@@ -7,6 +7,11 @@ const EDGE: i32 = 4;
 const COARSE_BUTTON: i32 = 20;
 const COARSE_LABEL: i32 = 10;
 const FINE_BUTTON: i32 = 16;
+const COARSE_LEGEND: i32 = 6;
+const FINE_LEGEND: i32 = 8;
+const BLOCK_PAD: i32 = 4;
+const FOOT_GAP: i32 = 2 * BLOCK_PAD;
+const WIDE_COLUMN: i32 = MENU_WIDTH + 2 * EDGE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct MenuMetrics {
@@ -20,6 +25,8 @@ pub enum Item {
     Label,
     Big,
     Spacer,
+    Legend,
+    Foot,
 }
 
 impl MenuMetrics {
@@ -39,10 +46,19 @@ impl MenuMetrics {
         }
     }
 
+    fn legend(&self) -> i32 {
+        if self.coarse {
+            COARSE_LEGEND
+        } else {
+            FINE_LEGEND
+        }
+    }
+
     fn height(&self, item: Item) -> i32 {
         match item {
-            Item::Button | Item::Big => self.button(),
+            Item::Button | Item::Big | Item::Foot => self.button(),
             Item::Label => self.label(),
+            Item::Legend => self.legend(),
             Item::Spacer => 0,
         }
     }
@@ -51,11 +67,13 @@ impl MenuMetrics {
         let row = self.button() + MENU_GAP;
         match item {
             Item::Button => row,
+            Item::Foot => row + FOOT_GAP,
             Item::Label => self.label() + MENU_GAP,
+            Item::Legend => self.legend() + MENU_GAP,
             Item::Big if self.coarse => row,
             Item::Big => 2 * row,
             Item::Spacer if split => 0,
-            Item::Spacer => row,
+            Item::Spacer => FOOT_GAP,
         }
     }
 }
@@ -71,6 +89,7 @@ pub struct Slot {
     pub area: MenuArea,
     pub top: i32,
     pub height: i32,
+    pub block: usize,
 }
 
 impl Slot {
@@ -92,9 +111,30 @@ impl Slot {
 #[derive(Clone, Debug)]
 pub struct MenuPlan {
     slots: Vec<Slot>,
+    kinds: Vec<Item>,
     cursor: usize,
     split: bool,
     rise: i32,
+}
+
+fn block_of_each(items: &[Item]) -> Vec<usize> {
+    let mut current = 0;
+    let mut last = 0;
+    items
+        .iter()
+        .map(|item| match item {
+            Item::Legend => {
+                last += 1;
+                current = last;
+                current
+            }
+            Item::Spacer | Item::Foot => {
+                current = 0;
+                0
+            }
+            _ => current,
+        })
+        .collect()
 }
 
 impl MenuPlan {
@@ -106,20 +146,29 @@ impl MenuPlan {
     ) -> MenuPlan {
         let scale = metrics.scale;
         let single: i32 = items.iter().map(|item| metrics.pitch(*item, false)).sum();
-        let split = right.is_some() && single * scale > screen.1;
+        let wide = screen.0 >= 2 * WIDE_COLUMN * scale;
+        let split = right.is_some() && (single * scale > screen.1 || wide);
         let range = right.filter(|_| split).unwrap_or(0..0);
         let in_right = |index: usize| range.contains(&index);
+        let is_foot = |index: usize| split && items[index] == Item::Foot;
         let heights = |on_right: bool| -> i32 {
             items
                 .iter()
                 .enumerate()
-                .filter(|(index, _)| !split || in_right(*index) == on_right)
+                .filter(|(index, _)| !split || (in_right(*index) == on_right && !is_foot(*index)))
                 .map(|(_, item)| metrics.pitch(*item, split))
                 .sum::<i32>()
                 * scale
         };
+        let foot_height: i32 = items
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| is_foot(*index))
+            .map(|(_, item)| metrics.pitch(*item, split))
+            .sum::<i32>()
+            * scale;
         let tallest = if split {
-            heights(false).max(heights(true))
+            (heights(false) + foot_height).max(heights(true))
         } else {
             heights(false)
         };
@@ -140,24 +189,40 @@ impl MenuPlan {
                 MenuArea { x: 0, width: half }
             }
         };
+        let blocks = block_of_each(items);
         let mut used = [0, 0];
+        let mut foot_used = 0;
         let slots = items
             .iter()
             .enumerate()
             .map(|(index, item)| {
                 let on_right = split && in_right(index);
                 let column = usize::from(on_right);
-                let slot = Slot {
-                    area: area(on_right),
-                    top: top + used[column],
-                    height: metrics.height(*item) * scale,
+                let lead = if *item == Item::Foot {
+                    FOOT_GAP * scale
+                } else {
+                    0
                 };
-                used[column] += metrics.pitch(*item, split) * scale;
-                slot
+                let offset = if is_foot(index) {
+                    let placed = tallest - foot_height + foot_used;
+                    foot_used += metrics.pitch(*item, split) * scale;
+                    placed + lead
+                } else {
+                    let placed = used[column];
+                    used[column] += metrics.pitch(*item, split) * scale;
+                    placed + lead
+                };
+                Slot {
+                    area: area(on_right),
+                    top: top + offset,
+                    height: metrics.height(*item) * scale,
+                    block: blocks[index],
+                }
             })
             .collect();
         MenuPlan {
             slots,
+            kinds: items.to_vec(),
             cursor: 0,
             split,
             rise: 0,
@@ -176,6 +241,51 @@ impl MenuPlan {
         self.rise = rise;
     }
 
+    pub fn cards(&self, metrics: &MenuMetrics, screen: (i32, i32)) -> Vec<Rect> {
+        let scale = metrics.scale;
+        let mut ids: Vec<usize> = self
+            .slots
+            .iter()
+            .map(|slot| slot.block)
+            .filter(|id| *id > 0)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let groups: Vec<Option<usize>> = if ids.is_empty() {
+            vec![None]
+        } else {
+            ids.into_iter().map(Some).collect()
+        };
+        groups
+            .into_iter()
+            .filter_map(|group| {
+                let cells: Vec<Rect> = self
+                    .slots
+                    .iter()
+                    .zip(&self.kinds)
+                    .filter(|(slot, kind)| {
+                        **kind != Item::Spacer && group.is_none_or(|id| slot.block == id)
+                    })
+                    .map(|(slot, _)| slot.cell(metrics, 1, 0, 1))
+                    .collect();
+                let left = cells.iter().map(|cell| cell.x).min()?;
+                let right = cells.iter().map(|cell| cell.x + cell.w).max()?;
+                let upper = cells.iter().map(|cell| cell.y).min()?;
+                let lower = cells.iter().map(|cell| cell.y + cell.h).max()?;
+                Some(card_around(
+                    Rect {
+                        x: left,
+                        y: upper,
+                        w: right - left,
+                        h: lower - upper,
+                    },
+                    scale,
+                    screen,
+                ))
+            })
+            .collect()
+    }
+
     pub fn take(&mut self) -> Slot {
         let slot = self.slots[self.cursor.min(self.slots.len() - 1)];
         self.cursor += 1;
@@ -186,49 +296,64 @@ impl MenuPlan {
     }
 }
 
-pub fn settings_items(coarse: bool) -> Vec<Item> {
-    let mut items = vec![
-        Item::Label,
-        Item::Button,
-        Item::Label,
-        Item::Button,
-        Item::Label,
-        Item::Button,
-        Item::Label,
-        Item::Button,
-        Item::Button,
-    ];
-    if coarse {
-        items.push(Item::Button);
+pub fn card_around(content: Rect, scale: i32, screen: (i32, i32)) -> Rect {
+    let pad = BLOCK_PAD * scale;
+    let room = crate::widget_style::card_shadow(scale);
+    let right = content.x + content.w;
+    let lower = content.y + content.h;
+    let x0 = (content.x - pad).max(0).min(content.x);
+    let y0 = (content.y - pad).max(0).min(content.y);
+    let x1 = (right + pad).min(screen.0 - room).max(right);
+    let y1 = (lower + pad).min(screen.1 - room).max(lower);
+    Rect {
+        x: x0,
+        y: y0,
+        w: x1 - x0,
+        h: y1 - y0,
     }
-    items
 }
 
-pub fn setup_items(seats: usize, coarse: bool) -> (Vec<Item>, Range<usize>) {
-    let mut items = vec![Item::Label];
+pub fn settings_items() -> Vec<Item> {
+    vec![
+        Item::Legend,
+        Item::Label,
+        Item::Button,
+        Item::Label,
+        Item::Button,
+        Item::Label,
+        Item::Button,
+        Item::Label,
+        Item::Button,
+        Item::Button,
+    ]
+}
+
+pub fn setup_items(seats: usize) -> (Vec<Item>, Range<usize>) {
+    let mut items = vec![Item::Label, Item::Legend];
     items.extend(std::iter::repeat_n(Item::Button, seats));
     items.push(Item::Button);
-    let start = items.len();
-    items.extend(settings_items(coarse));
-    let end = items.len();
     items.push(Item::Spacer);
-    items.push(Item::Button);
+    let start = items.len();
+    items.extend(settings_items());
+    let end = items.len();
+    items.push(Item::Foot);
     (items, start..end)
 }
 
-pub fn host_items(players: usize, coarse: bool) -> (Vec<Item>, Range<usize>) {
+pub fn host_items(players: usize) -> (Vec<Item>, Range<usize>) {
     let mut items = vec![
         Item::Label,
+        Item::Legend,
         Item::Label,
         Item::Big,
         Item::Button,
-        Item::Label,
     ];
     items.extend(std::iter::repeat_n(Item::Label, players));
+    items.push(Item::Spacer);
     let start = items.len();
-    items.extend(settings_items(coarse));
+    items.extend(settings_items());
     let end = items.len();
-    items.push(Item::Button);
+    items.push(Item::Foot);
     (items, start..end)
 }
 
@@ -314,15 +439,14 @@ mod tests {
     }
 
     fn check_every_screen(metrics: &MenuMetrics, screen: (i32, i32)) {
-        let coarse = metrics.coarse;
         check(screen, metrics, &titled_items(6), None);
         check(screen, metrics, &titled_items(3), None);
         for seats in [2, 3, 4] {
-            let (items, right) = setup_items(seats, coarse);
+            let (items, right) = setup_items(seats);
             check(screen, metrics, &items, Some(right));
         }
         for players in [1, 2, 3, 4] {
-            let (items, right) = host_items(players, coarse);
+            let (items, right) = host_items(players);
             check(screen, metrics, &items, Some(right));
             check(screen, metrics, &client_items(players, false), None);
         }
@@ -380,14 +504,89 @@ mod tests {
             scale: 2,
             coarse: true,
         };
-        let (items, right) = setup_items(4, true);
-        assert!(MenuPlan::new((844, 390), &metrics, &items, Some(right.clone())).is_split());
+        let (items, right) = setup_items(4);
+        assert!(MenuPlan::new((740, 360), &metrics, &items, Some(right.clone())).is_split());
         let desktop = MenuMetrics {
             scale: 1,
             coarse: false,
         };
-        let (items, right) = setup_items(4, false);
-        assert!(!MenuPlan::new((800, 600), &desktop, &items, Some(right)).is_split());
+        let (items, right) = setup_items(4);
+        assert!(MenuPlan::new((800, 600), &desktop, &items, Some(right.clone())).is_split());
+        assert!(!MenuPlan::new((400, 800), &desktop, &items, Some(right)).is_split());
+    }
+
+    fn every_plan() -> Vec<(Vec<Item>, Option<Range<usize>>)> {
+        let mut plans = vec![
+            (titled_items(6), None),
+            (titled_items(3), None),
+            (join_items(), None),
+            (result_items(4), None),
+            (client_items(3, false), None),
+        ];
+        for seats in [2, 3, 4] {
+            let (items, right) = setup_items(seats);
+            plans.push((items, Some(right)));
+        }
+        for players in [1, 2, 3, 4] {
+            let (items, right) = host_items(players);
+            plans.push((items, Some(right)));
+        }
+        plans
+    }
+
+    #[test]
+    fn cards_stay_on_screen_around_their_content() {
+        for screen in PHONES.into_iter().chain(DESKTOPS) {
+            let coarse = PHONES.contains(&screen);
+            let scale = if coarse || screen.0 >= 1100 { 2 } else { 1 };
+            let metrics = MenuMetrics { scale, coarse };
+            for (items, right) in every_plan() {
+                let plan = MenuPlan::new(screen, &metrics, &items, right);
+                let cards = plan.cards(&metrics, screen);
+                assert!(!cards.is_empty());
+                for card in &cards {
+                    assert!(inside(card, screen), "{screen:?} {card:?}");
+                }
+                for (index, a) in cards.iter().enumerate() {
+                    for b in &cards[index + 1..] {
+                        assert!(!a.intersects(b), "{screen:?} {a:?} {b:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn setup_has_two_blocks_and_a_bottom_foot() {
+        let (items, right) = setup_items(4);
+        for (screen, coarse, scale) in [((800, 600), false, 1), ((740, 360), true, 2)] {
+            let metrics = MenuMetrics { scale, coarse };
+            let plan = MenuPlan::new(screen, &metrics, &items, Some(right.clone()));
+            assert_eq!(plan.cards(&metrics, screen).len(), 2);
+            let foot = plan.slots().last().unwrap();
+            let lowest = plan
+                .slots()
+                .iter()
+                .map(|slot| slot.top + slot.height)
+                .max()
+                .unwrap();
+            assert_eq!(foot.top + foot.height, lowest);
+        }
+    }
+
+    #[test]
+    fn wind_and_fall_labels_fit_side_by_side_on_phones() {
+        let font = sf_assets::Font::load();
+        let metrics = MenuMetrics {
+            scale: 2,
+            coarse: true,
+        };
+        let (items, right) = setup_items(4);
+        let plan = MenuPlan::new((740, 360), &metrics, &items, Some(right));
+        let slot = plan.slots()[plan.slots().len() - 2];
+        let cell = slot.cell(&metrics, 2, 1, 1);
+        let (width, _) = font.measure("Dégâts de chute");
+        assert!(width as i32 * 2 + 8 <= cell.w, "{width} {}", cell.w);
     }
 
     #[test]

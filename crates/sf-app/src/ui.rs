@@ -9,8 +9,8 @@ use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
 use crate::layout::{Layout, ROW, Rect as ViewRect};
 use crate::menu_plan::{
-    MenuMetrics, MenuPlan, Slot, client_items, host_items, join_items, result_items, setup_items,
-    titled_items,
+    MenuMetrics, MenuPlan, Slot, card_around, client_items, host_items, join_items, result_items,
+    setup_items, titled_items,
 };
 use crate::nav::{NavInput, NavState, Zone};
 use crate::online::CONNECT_HINT_TEXT;
@@ -22,6 +22,9 @@ use crate::setup::{
     LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, TURN_SECONDS_CHOICES, UNIT_CHOICES, seat_label,
 };
 use crate::theme::{raygui_color, theme};
+use crate::widget_style::{
+    ButtonLook, Emphasis, SHADOW, WidgetState, border, button_look, card_shadow, handle_position,
+};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize, TerrainMode};
@@ -55,6 +58,8 @@ pub struct UiResources {
     reveal: Reveal,
     alpha: Cell<f32>,
     nav: RefCell<NavState>,
+    pointer: Cell<(f32, f32, bool)>,
+    dense: Cell<bool>,
 }
 
 fn bounds(rect: &ViewRect) -> Rectangle {
@@ -107,6 +112,37 @@ fn apply_style(rl: &mut RaylibHandle, font: &Font) {
         GuiDefaultProperty::BACKGROUND_COLOR,
         raygui_color(colors.panel),
     );
+    let clear = 0;
+    let transparent = [
+        GuiControlProperty::BASE_COLOR_NORMAL,
+        GuiControlProperty::BASE_COLOR_FOCUSED,
+        GuiControlProperty::BASE_COLOR_PRESSED,
+        GuiControlProperty::BORDER_COLOR_NORMAL,
+        GuiControlProperty::BORDER_COLOR_FOCUSED,
+        GuiControlProperty::BORDER_COLOR_PRESSED,
+        GuiControlProperty::TEXT_COLOR_NORMAL,
+        GuiControlProperty::TEXT_COLOR_FOCUSED,
+        GuiControlProperty::TEXT_COLOR_PRESSED,
+    ];
+    for control in [GuiControl::BUTTON, GuiControl::TOGGLE, GuiControl::SLIDER] {
+        for property in transparent {
+            rl.gui_set_style(control, property, clear);
+        }
+    }
+    let field = [
+        (GuiControlProperty::BASE_COLOR_NORMAL, colors.background),
+        (GuiControlProperty::BASE_COLOR_FOCUSED, colors.background),
+        (GuiControlProperty::BASE_COLOR_PRESSED, colors.background),
+        (GuiControlProperty::BORDER_COLOR_NORMAL, colors.text_dim),
+        (GuiControlProperty::BORDER_COLOR_FOCUSED, colors.accent),
+        (GuiControlProperty::BORDER_COLOR_PRESSED, colors.accent),
+        (GuiControlProperty::TEXT_COLOR_NORMAL, colors.text),
+        (GuiControlProperty::TEXT_COLOR_FOCUSED, colors.text),
+        (GuiControlProperty::TEXT_COLOR_PRESSED, colors.text),
+    ];
+    for (property, value) in field {
+        rl.gui_set_style(GuiControl::TEXTBOX, property, raygui_color(value));
+    }
 }
 
 pub fn overlay_lines(
@@ -164,6 +200,8 @@ impl UiResources {
             reveal: Reveal::DONE,
             alpha: Cell::new(1.0),
             nav: RefCell::new(NavState::default()),
+            pointer: Cell::new((-1.0, -1.0, false)),
+            dense: Cell::new(false),
         }
     }
 
@@ -183,23 +221,144 @@ impl UiResources {
         self.nav.borrow().visible()
     }
 
-    fn nav_claim(&self, d: &mut impl RaylibDraw, rect: Rectangle) -> bool {
+    pub fn set_pointer(&self, position: (f32, f32), down: bool) {
+        self.pointer.set((position.0, position.1, down));
+    }
+
+    fn scale(&self) -> i32 {
+        self.styled_scale.max(1)
+    }
+
+    fn nav_zone(&self, rect: Rectangle) -> (bool, bool) {
         let zone = Zone {
             x: rect.x,
             y: rect.y,
             w: rect.width,
             h: rect.height,
         };
-        let (focused, activated) = self.nav.borrow_mut().claim(zone);
-        if focused {
-            d.draw_rectangle_lines_ex(rect, FOCUS_THICKNESS, self.tint(theme().accent));
+        self.nav.borrow_mut().claim(zone)
+    }
+
+    fn pointer_state(&self, rect: Rectangle) -> WidgetState {
+        let (x, y, down) = self.pointer.get();
+        let inside =
+            x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height;
+        match (inside, down) {
+            (false, _) => WidgetState::Idle,
+            (true, false) => WidgetState::Hover,
+            (true, true) => WidgetState::Pressed,
         }
-        activated
+    }
+
+    fn look_of(&self, state: WidgetState, emphasis: Emphasis) -> ButtonLook {
+        let mut look = button_look(state, emphasis, self.scale(), &theme());
+        if self.dense.get() {
+            look.shadow = 0;
+            look.offset = 0;
+        }
+        look
+    }
+
+    fn paint_box(&self, d: &mut impl RaylibDraw, rect: &ViewRect, look: &ButtonLook) -> ViewRect {
+        let edge = border(self.scale());
+        if look.shadow > 0 {
+            d.draw_rectangle(
+                rect.x + look.shadow,
+                rect.y + look.shadow,
+                rect.w,
+                rect.h,
+                self.tint(SHADOW),
+            );
+        }
+        let body = ViewRect {
+            x: rect.x + look.offset,
+            y: rect.y + look.offset,
+            ..*rect
+        };
+        d.draw_rectangle(body.x, body.y, body.w, body.h, self.tint(look.border));
+        d.draw_rectangle(
+            body.x + edge,
+            body.y + edge,
+            (body.w - 2 * edge).max(0),
+            (body.h - 2 * edge).max(0),
+            self.tint(look.fill),
+        );
+        body
+    }
+
+    fn paint_face(
+        &self,
+        d: &mut impl RaylibDraw,
+        body: &ViewRect,
+        label: &str,
+        icon: Option<Icon>,
+        tint: Rgba,
+    ) {
+        let scale = self.scale();
+        if let Some(icon) = icon {
+            let side = self.icons[icon as usize].width * scale;
+            let slot = if label.is_empty() {
+                *body
+            } else {
+                ViewRect {
+                    x: body.x + 3 * scale,
+                    y: body.y,
+                    w: side,
+                    h: body.h,
+                }
+            };
+            self.draw_icon(d, &slot, icon, tint, scale);
+        }
+        if !label.is_empty() {
+            self.draw_centered(d, label, body, scale, tint);
+        }
+    }
+
+    fn focus_ring(&self, d: &mut impl RaylibDraw, body: &ViewRect) {
+        let thickness = FOCUS_THICKNESS * self.scale() as f32;
+        let rect = Rectangle::new(body.x as f32, body.y as f32, body.w as f32, body.h as f32);
+        d.draw_rectangle_lines_ex(rect, thickness, self.tint(theme().accent));
+    }
+
+    fn press(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: Rectangle,
+        face: (&str, Option<Icon>),
+        emphasis: Emphasis,
+        enabled: bool,
+    ) -> bool {
+        let view = ViewRect {
+            x: rect.x as i32,
+            y: rect.y as i32,
+            w: rect.width as i32,
+            h: rect.height as i32,
+        };
+        let (focused, activated) = if enabled {
+            self.nav_zone(rect)
+        } else {
+            (false, false)
+        };
+        let mut state = if enabled {
+            self.pointer_state(rect)
+        } else {
+            WidgetState::Disabled
+        };
+        if focused && state == WidgetState::Idle {
+            state = WidgetState::Hover;
+        }
+        let look = self.look_of(state, emphasis);
+        let body = self.paint_box(d, &view, &look);
+        self.paint_face(d, &body, face.0, face.1, look.text);
+        let clicked = enabled && d.gui_button(rect, "");
+        if focused {
+            self.focus_ring(d, &body);
+        }
+        activated || clicked
     }
 
     fn button(&self, d: &mut impl RaylibDraw, rect: Rectangle, label: &str) -> bool {
-        let pressed = d.gui_button(rect, label);
-        self.nav_claim(d, rect) || pressed
+        self.press(d, rect, (label, None), Emphasis::Normal, true)
     }
 
     fn toggled(
@@ -210,8 +369,30 @@ impl UiResources {
         active: &mut bool,
     ) -> bool {
         let before = *active;
-        d.gui_toggle(rect, label, active);
-        if self.nav_claim(d, rect) {
+        let view = ViewRect {
+            x: rect.x as i32,
+            y: rect.y as i32,
+            w: rect.width as i32,
+            h: rect.height as i32,
+        };
+        let (focused, activated) = self.nav_zone(rect);
+        let mut state = self.pointer_state(rect);
+        if focused && state == WidgetState::Idle {
+            state = WidgetState::Hover;
+        }
+        let emphasis = if before {
+            Emphasis::Selected
+        } else {
+            Emphasis::Normal
+        };
+        let look = self.look_of(state, emphasis);
+        let body = self.paint_box(d, &view, &look);
+        self.paint_face(d, &body, label, None, look.text);
+        d.gui_toggle(rect, "", active);
+        if focused {
+            self.focus_ring(d, &body);
+        }
+        if activated {
             *active = !before;
         }
         *active != before
@@ -290,17 +471,14 @@ impl UiResources {
         rect: &ViewRect,
         icon: Icon,
         highlighted: bool,
-        scale: i32,
+        _scale: i32,
     ) -> bool {
-        let colors = theme();
-        let pressed = self.button(d, bounds(rect), "");
-        let tint = if highlighted {
-            colors.accent
+        let emphasis = if highlighted {
+            Emphasis::Selected
         } else {
-            colors.text
+            Emphasis::Normal
         };
-        self.draw_icon(d, rect, icon, tint, scale);
-        pressed
+        self.press(d, bounds(rect), ("", Some(icon)), emphasis, true)
     }
 
     fn draw_icon(
@@ -345,6 +523,26 @@ impl UiResources {
             ..*rect
         };
         self.draw_label(d, &value.to_string(), &value_rect, scale, colors.text);
+        let edge = border(scale);
+        d.draw_rectangle(
+            bar.x,
+            bar.y + (bar.h - edge) / 2,
+            bar.w,
+            edge,
+            self.tint(colors.text_dim),
+        );
+        let span = (range.1 - range.0).max(1) as f32;
+        let fraction = (value - range.0) as f32 / span;
+        let side = (bar.h - 2 * edge).max(edge);
+        let handle = ViewRect {
+            x: handle_position(bar.x, bar.w, side, fraction),
+            y: bar.y + (bar.h - side) / 2,
+            w: side,
+            h: side,
+        };
+        let state = self.pointer_state(bounds(&bar));
+        let look = self.look_of(state, Emphasis::Normal);
+        self.paint_box(d, &handle, &look);
         let mut current = value as f32;
         d.gui_slider_bar(
             bounds(&bar),
@@ -365,6 +563,11 @@ impl UiResources {
                 GuiDefaultProperty::TEXT_SIZE,
                 self.text_size(scale),
             );
+            d.gui_set_style(
+                GuiControl::TEXTBOX,
+                GuiControlProperty::BORDER_WIDTH,
+                border(scale),
+            );
             self.styled_scale = scale;
         }
     }
@@ -375,16 +578,10 @@ impl UiResources {
         layout: &Layout,
         state: &PanelState,
     ) -> Vec<UiAction> {
-        let colors = theme();
         let scale = layout.scale;
         self.update_text_size(d, scale);
-        d.draw_rectangle(
-            layout.panel.x,
-            layout.panel.y,
-            layout.panel.w,
-            layout.panel.h,
-            color(colors.panel),
-        );
+        self.draw_side_panel(d, &layout.panel);
+        self.dense.set(true);
         let mut actions = Vec::new();
         self.draw_materials(d, layout, state, &mut actions);
         self.draw_tools(d, layout, state, &mut actions);
@@ -424,7 +621,28 @@ impl UiResources {
             }
         }
         self.draw_controls(d, layout, state, &mut actions);
+        self.dense.set(false);
         actions
+    }
+
+    fn draw_side_panel(&self, d: &mut impl RaylibDraw, panel: &ViewRect) {
+        let colors = theme();
+        let edge = border(self.scale());
+        d.draw_rectangle(
+            panel.x + panel.w,
+            panel.y,
+            card_shadow(self.scale()),
+            panel.h,
+            self.tint(SHADOW),
+        );
+        d.draw_rectangle(panel.x, panel.y, panel.w, panel.h, self.tint(colors.panel));
+        d.draw_rectangle(
+            panel.x + panel.w - edge,
+            panel.y,
+            edge,
+            panel.h,
+            self.tint(colors.button_hover),
+        );
     }
 
     fn draw_materials(
@@ -570,21 +788,85 @@ impl UiResources {
         self.draw_text(d, text, (x, y), scale, tint);
     }
 
-    fn menu_button(
+    fn menu_button(&self, d: &mut impl RaylibDraw, rect: &ViewRect, button: &MenuButton) -> bool {
+        let emphasis = if button.primary {
+            Emphasis::Primary
+        } else {
+            Emphasis::Normal
+        };
+        self.press(
+            d,
+            bounds(rect),
+            (button.label, button.icon),
+            emphasis,
+            button.enabled,
+        )
+    }
+
+    pub(crate) fn draw_title(
         &self,
         d: &mut impl RaylibDraw,
+        text: &str,
         rect: &ViewRect,
-        label: &str,
-        enabled: bool,
         scale: i32,
-    ) -> bool {
+        tint: Rgba,
+    ) {
+        let offset = scale.max(1);
+        let shadow = ViewRect {
+            x: rect.x + offset,
+            y: rect.y + offset,
+            ..*rect
+        };
+        self.draw_centered(d, text, &shadow, scale, SHADOW);
+        self.draw_centered(d, text, rect, scale, tint);
+    }
+
+    fn draw_legend(&self, d: &mut impl RaylibDraw, text: &str, rect: &ViewRect, scale: i32) {
+        self.draw_label(d, text, rect, scale, theme().text_dim);
+    }
+
+    pub(crate) fn draw_card(&self, d: &mut impl RaylibDraw, rect: &ViewRect) {
         let colors = theme();
-        if enabled {
-            self.button(d, bounds(rect), label)
-        } else {
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.panel));
-            self.draw_centered(d, label, rect, scale, colors.text_dim);
-            false
+        let scale = self.scale();
+        let edge = border(scale);
+        let shadow = card_shadow(scale);
+        d.draw_rectangle(
+            rect.x + shadow,
+            rect.y + shadow,
+            rect.w,
+            rect.h,
+            self.tint(SHADOW),
+        );
+        d.draw_rectangle(
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            self.tint(colors.button_hover),
+        );
+        d.draw_rectangle(
+            rect.x + edge,
+            rect.y + edge,
+            (rect.w - 2 * edge).max(0),
+            (rect.h - 2 * edge).max(0),
+            self.tint(colors.panel),
+        );
+    }
+
+    fn draw_cards(
+        &self,
+        d: &mut impl RaylibDraw,
+        plan: &MenuPlan,
+        metrics: &MenuMetrics,
+        screen: (i32, i32),
+        rise: i32,
+    ) {
+        for card in plan.cards(metrics, screen) {
+            let lifted = ViewRect {
+                y: card.y + rise,
+                ..card
+            };
+            self.draw_card(d, &lifted);
         }
     }
 
@@ -594,7 +876,7 @@ impl UiResources {
         screen: (i32, i32),
         scale: i32,
         title: &str,
-        items: &[(&str, bool)],
+        items: &[MenuButton],
     ) -> Option<usize> {
         self.draw_titled(d, screen, scale, (title, theme().accent), items)
     }
@@ -605,19 +887,21 @@ impl UiResources {
         screen: (i32, i32),
         scale: i32,
         title: (&str, Rgba),
-        items: &[(&str, bool)],
+        items: &[MenuButton],
     ) -> Option<usize> {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
         let mut plan = MenuPlan::new(screen, &metrics, &titled_items(items.len()), None);
-        plan.set_rise(self.begin_row(d, 0, scale));
+        let rise = self.begin_row(d, 0, scale);
+        plan.set_rise(rise);
+        self.draw_cards(d, &plan, &metrics, screen, rise);
         let title_rect = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(d, title.0, &title_rect, scale * 2, title.1);
+        self.draw_title(d, title.0, &title_rect, scale * 2, title.1);
         let mut clicked = None;
-        for (index, (label, enabled)) in items.iter().enumerate() {
+        for (index, button) in items.iter().enumerate() {
             plan.set_rise(self.begin_row(d, index + 1, scale));
             let rect = plan.take().cell(&metrics, 1, 0, 1);
-            if self.menu_button(d, &rect, label, *enabled, scale) {
+            if self.menu_button(d, &rect, button) {
                 clicked = Some(index);
             }
         }
@@ -630,7 +914,7 @@ impl UiResources {
         d: &mut impl RaylibDraw,
         screen: (i32, i32),
         scale: i32,
-        items: &[(&str, bool)],
+        items: &[MenuButton],
     ) -> Option<usize> {
         self.draw_buttons(d, screen, scale, MENU_TITLE, items)
     }
@@ -664,6 +948,8 @@ impl UiResources {
     ) {
         let colors = theme();
         let scale = metrics.scale;
+        let legend = plan.take().cell(metrics, 1, 0, 1);
+        self.draw_legend(d, "Règles", &legend, scale);
         let label_rect = plan.take().cell(metrics, 1, 0, 1);
         self.draw_centered(d, "Taille de la carte", &label_rect, scale, colors.text);
         let sizes: Vec<(MapSize, String)> = MapSize::ALL
@@ -706,15 +992,8 @@ impl UiResources {
         }
         let mut wind_on = settings.wind;
         let mut fall_on = settings.fall_damage;
-        let (wind, fall) = if metrics.coarse {
-            (
-                plan.take().cell(metrics, 1, 0, 1),
-                plan.take().cell(metrics, 1, 0, 1),
-            )
-        } else {
-            let slot = plan.take();
-            (slot.cell(metrics, 2, 0, 1), slot.cell(metrics, 2, 1, 1))
-        };
+        let slot = plan.take();
+        let (wind, fall) = (slot.cell(metrics, 2, 0, 1), slot.cell(metrics, 2, 1, 1));
         if self.toggled(d, bounds(&wind), "Vent", &mut wind_on) {
             actions.push(SetupAction::ToggleWind);
         }
@@ -733,12 +1012,16 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let (items, right) = setup_items(setup.seats.len(), metrics.coarse);
+        let (items, right) = setup_items(setup.seats.len());
         let mut plan = MenuPlan::new(screen, &metrics, &items, Some(right));
-        plan.set_rise(self.begin_row(d, 0, scale));
+        let rise = self.begin_row(d, 0, scale);
+        plan.set_rise(rise);
+        self.draw_cards(d, &plan, &metrics, screen, rise);
         let mut actions = Vec::new();
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(d, "Partie locale", &title, scale, colors.accent);
+        self.draw_title(d, "Partie locale", &title, scale, colors.accent);
+        let legend = plan.take().cell(&metrics, 1, 0, 1);
+        self.draw_legend(d, "Joueurs", &legend, scale);
         for (index, seat) in setup.seats.iter().enumerate() {
             let rect = plan.take().cell(&metrics, 1, 0, 1);
             if self.button(d, bounds(&rect), seat_label(*seat)) {
@@ -750,18 +1033,19 @@ impl UiResources {
         let remove = slot.cell(&metrics, 2, 1, 1);
         let can_add = setup.seats.len() < MAX_SEATS;
         let can_remove = setup.seats.len() > MIN_SEATS;
-        if self.seat_button(d, &add, Icon::Plus, can_add, scale) {
+        if self.seat_button(d, &add, Icon::Plus, can_add) {
             actions.push(SetupAction::AddSeat);
         }
-        if self.seat_button(d, &remove, Icon::Minus, can_remove, scale) {
+        if self.seat_button(d, &remove, Icon::Minus, can_remove) {
             actions.push(SetupAction::RemoveSeat);
         }
-        self.settings_rows(d, &mut plan, &metrics, &setup.settings, &mut actions);
         plan.take();
+        self.settings_rows(d, &mut plan, &metrics, &setup.settings, &mut actions);
         let slot = plan.take();
         let start = slot.cell(&metrics, 2, 0, 1);
         let back = slot.cell(&metrics, 2, 1, 1);
-        if self.button(d, bounds(&start), "Lancer") {
+        let launch = MenuButton::new("Lancer").primary();
+        if self.menu_button(d, &start, &launch) {
             actions.push(SetupAction::Start);
         }
         if self.button(d, bounds(&back), "Retour") {
@@ -777,15 +1061,42 @@ impl UiResources {
         rect: &ViewRect,
         icon: Icon,
         enabled: bool,
-        scale: i32,
     ) -> bool {
-        let colors = theme();
-        if !enabled {
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.panel));
-            self.draw_icon(d, rect, icon, colors.text_dim, scale);
-            return false;
+        let emphasis = Emphasis::Normal;
+        self.press(d, bounds(rect), ("", Some(icon)), emphasis, enabled)
+    }
+}
+
+pub struct MenuButton<'a> {
+    pub label: &'a str,
+    pub enabled: bool,
+    pub icon: Option<Icon>,
+    pub primary: bool,
+}
+
+impl<'a> MenuButton<'a> {
+    pub fn new(label: &'a str) -> Self {
+        MenuButton {
+            label,
+            enabled: true,
+            icon: None,
+            primary: false,
         }
-        self.icon_button(d, rect, icon, false, scale)
+    }
+
+    pub fn icon(mut self, icon: Icon) -> Self {
+        self.icon = Some(icon);
+        self
+    }
+
+    pub fn primary(mut self) -> Self {
+        self.primary = true;
+        self
+    }
+
+    pub fn enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
     }
 }
 
@@ -836,11 +1147,13 @@ impl UiResources {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
         let mut plan = MenuPlan::new(screen, &metrics, &result_items(card.lines.len()), None);
-        plan.set_rise(self.begin_row(d, 0, scale));
+        let rise = self.begin_row(d, 0, scale);
+        plan.set_rise(rise);
+        self.draw_cards(d, &plan, &metrics, screen, rise);
         let title_rect = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(d, card.title, &title_rect, scale * 2, colors.accent);
+        self.draw_title(d, card.title, &title_rect, scale * 2, colors.accent);
         let headline_rect = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(
+        self.draw_title(
             d,
             card.headline.0,
             &headline_rect,
@@ -852,7 +1165,13 @@ impl UiResources {
             self.draw_centered(d, line, &rect, scale, colors.text);
         }
         let rect = plan.take().cell(&metrics, 1, 0, 1);
-        let clicked = self.button(d, bounds(&rect), card.button);
+        let clicked = self.press(
+            d,
+            bounds(&rect),
+            (card.button, None),
+            Emphasis::Primary,
+            true,
+        );
         self.end_reveal(d);
         clicked
     }
@@ -867,13 +1186,8 @@ impl UiResources {
         let colors = theme();
         let scale = layout.scale;
         self.update_text_size(d, scale);
-        d.draw_rectangle(
-            layout.panel.x,
-            layout.panel.y,
-            layout.panel.w,
-            layout.panel.h,
-            color(colors.panel),
-        );
+        self.draw_side_panel(d, &layout.panel);
+        self.dense.set(true);
         let mut actions = Vec::new();
         let side = ROW * scale - 4;
         for (rect, material) in layout.materials.iter().zip(materials) {
@@ -933,10 +1247,10 @@ impl UiResources {
         );
         self.draw_label(d, &text, &header, scale, colors.accent);
         let done = span(&layout.controls[0], &layout.controls[2]);
-        if self.button(d, bounds(&done), "Terminé") {
+        if self.press(d, bounds(&done), ("Terminé", None), Emphasis::Primary, true) {
             actions.push(BuildAction::Done);
         }
-        d.draw_rectangle_lines(done.x, done.y, done.w, done.h, color(colors.accent));
+        self.dense.set(false);
         actions
     }
 }
@@ -1002,16 +1316,20 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let (items, right) = host_items(view.rows.len(), metrics.coarse);
+        let (items, right) = host_items(view.rows.len());
         let mut plan = MenuPlan::new(screen, &metrics, &items, Some(right));
-        plan.set_rise(self.begin_row(d, 0, scale));
+        let rise = self.begin_row(d, 0, scale);
+        plan.set_rise(rise);
+        self.draw_cards(d, &plan, &metrics, screen, rise);
         let mut actions = Vec::new();
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(d, "Héberger", &title, scale, colors.accent);
+        self.draw_title(d, "Héberger", &title, scale, colors.accent);
+        let legend = plan.take().cell(&metrics, 1, 0, 1);
+        self.draw_legend(d, "Joueurs", &legend, scale);
         let label = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(d, "Code du salon", &label, scale, colors.text);
+        self.draw_centered(d, "Code du salon", &label, scale, colors.text_dim);
         let code = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(d, view.code, &code, scale * 2, colors.accent);
+        self.draw_title(d, view.code, &code, scale * 2, colors.accent);
         let copy = plan.take().cell(&metrics, 1, 0, 1);
         let copy_label = if view.copied {
             "Lien copié"
@@ -1021,16 +1339,18 @@ impl UiResources {
         if self.button(d, bounds(&copy), copy_label) {
             actions.push(HostLobbyAction::CopyLink);
         }
-        let players = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(d, "Joueurs", &players, scale, colors.text);
         self.player_rows(d, &mut plan, &metrics, view.rows);
+        plan.take();
         let mut setting_actions = Vec::new();
         self.settings_rows(d, &mut plan, &metrics, view.settings, &mut setting_actions);
         actions.extend(setting_actions.into_iter().map(HostLobbyAction::Setting));
         let slot = plan.take();
         let start = slot.cell(&metrics, 2, 0, 1);
         let back = slot.cell(&metrics, 2, 1, 1);
-        if self.menu_button(d, &start, "Lancer la partie", view.can_start, scale) {
+        let launch = MenuButton::new("Lancer la partie")
+            .primary()
+            .enabled(view.can_start);
+        if self.menu_button(d, &start, &launch) {
             actions.push(HostLobbyAction::Start);
         }
         if self.button(d, bounds(&back), "Retour") {
@@ -1051,13 +1371,15 @@ impl UiResources {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
         let mut plan = MenuPlan::new(screen, &metrics, &join_items(), None);
-        plan.set_rise(self.begin_row(d, 0, scale));
+        let rise = self.begin_row(d, 0, scale);
+        plan.set_rise(rise);
+        self.draw_cards(d, &plan, &metrics, screen, rise);
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(d, "Rejoindre", &title, scale, colors.accent);
+        self.draw_title(d, "Rejoindre", &title, scale, colors.accent);
         let fields = [("Code ou lien", view.code), ("Votre nom", view.name)];
         for (index, (label, text)) in fields.into_iter().enumerate() {
             let label_rect = plan.take().cell(&metrics, 1, 0, 1);
-            self.draw_centered(d, label, &label_rect, scale, colors.text);
+            self.draw_centered(d, label, &label_rect, scale, colors.text_dim);
             let rect = plan.take().cell(&metrics, 1, 0, 1);
             let editing = *view.editing == Some(index);
             if d.gui_text_box(bounds(&rect), text, editing) {
@@ -1068,7 +1390,10 @@ impl UiResources {
         let join = slot.cell(&metrics, 2, 0, 1);
         let back = slot.cell(&metrics, 2, 1, 1);
         let mut action = None;
-        if self.menu_button(d, &join, "Rejoindre", view.can_join, scale) {
+        let join_button = MenuButton::new("Rejoindre")
+            .primary()
+            .enabled(view.can_join);
+        if self.menu_button(d, &join, &join_button) {
             action = Some(JoinFormAction::Join);
         }
         if self.button(d, bounds(&back), "Retour") {
@@ -1090,9 +1415,11 @@ impl UiResources {
         let metrics = self.metrics(scale);
         let items = client_items(view.rows.len(), view.connecting);
         let mut plan = MenuPlan::new(screen, &metrics, &items, None);
-        plan.set_rise(self.begin_row(d, 0, scale));
+        let rise = self.begin_row(d, 0, scale);
+        plan.set_rise(rise);
+        self.draw_cards(d, &plan, &metrics, screen, rise);
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(d, "Rejoindre", &title, scale, colors.accent);
+        self.draw_title(d, "Rejoindre", &title, scale, colors.accent);
         if view.connecting {
             let status = plan.take().cell(&metrics, 1, 0, 1);
             self.draw_centered(d, "Connexion...", &status, scale, colors.text);
@@ -1204,6 +1531,7 @@ impl UiResources {
     pub fn draw_settings(
         &mut self,
         d: &mut impl RaylibDraw,
+        screen: (i32, i32),
         scale: i32,
         view: &SettingsView,
     ) -> Vec<SettingsAction> {
@@ -1212,8 +1540,10 @@ impl UiResources {
         let layout = view.layout;
         let mut actions = Vec::new();
         let title_rise = self.begin_row(d, 0, scale);
+        let card = card_around(layout.content(), scale, screen);
+        self.draw_card(d, &shifted(&card, title_rise));
         let title = shifted(&layout.title, title_rise);
-        self.draw_centered(d, "Réglages", &title, scale * 2, colors.accent);
+        self.draw_title(d, "Réglages", &title, scale * 2, colors.accent);
         let rise = self.begin_row(d, 1, scale);
         for (tab, rect) in SETTINGS_TABS.iter().zip(&layout.tabs) {
             let mut active = *tab == view.tab;

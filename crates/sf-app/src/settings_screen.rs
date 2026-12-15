@@ -213,6 +213,15 @@ fn build_layout(screen: (i32, i32), scale: i32, coarse: bool, preset_row: bool) 
 }
 
 impl SettingsLayout {
+    pub fn content(&self) -> Rect {
+        Rect {
+            x: self.title.x,
+            y: self.title.y,
+            w: self.title.w,
+            h: self.back.y + self.back.h - self.title.y,
+        }
+    }
+
     pub fn row_rects(&self, visible_index: usize) -> (Rect, [Rect; SLOTS]) {
         let gap = GAP * self.scale;
         let y = self.list.y + visible_index as i32 * self.row_pitch;
@@ -379,6 +388,20 @@ mod tests {
                     assert!(last.y + last.h <= layout.list.y + layout.list.h);
                     assert!(last.x + last.w <= layout.bar.x);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn settings_card_stays_on_screen() {
+        for tab in SETTINGS_TABS {
+            for (screen, scale, coarse) in SIZES {
+                let layout = settings_layout(tab, screen, scale, coarse);
+                let card = crate::menu_plan::card_around(layout.content(), scale, screen);
+                assert!(card.x >= 0 && card.y >= 0);
+                assert!(card.x + card.w <= screen.0 && card.y + card.h <= screen.1);
+                assert!(card.x <= layout.title.x && card.y <= layout.title.y);
+                assert!(card.y + card.h >= layout.back.y + layout.back.h);
             }
         }
     }

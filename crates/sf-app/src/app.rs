@@ -52,11 +52,12 @@ use crate::touch::pad_layout;
 use crate::touch_view::{PadSpec, PadView, TouchRuntime, draw_pad};
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyView, HostLobbyAction, HostLobbyView, JoinFormAction,
-    JoinFormView, PanelState, ResultCard, SettingsAction, SettingsView, UiResources, overlay_lines,
+    JoinFormView, MenuButton, PanelState, ResultCard, SettingsAction, SettingsView, UiResources,
+    overlay_lines,
 };
 use crate::volume::Volume;
 use raylib::prelude::*;
-use sf_assets::{Rgba, Team};
+use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
 use sf_game::{GameEvent, GameSettings, TickInput};
@@ -817,6 +818,11 @@ impl App {
                 .rl
                 .is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT);
         let navigating = !battle && !capturing;
+        let pointer = self.rl.get_mouse_position();
+        self.ui.set_pointer(
+            (pointer.x, pointer.y),
+            self.rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT),
+        );
         self.ui.begin_nav(NavInput {
             direction: frame.step.filter(|_| navigating),
             activate: frame.confirm && navigating && (!build || self.ui.nav_visible()),
@@ -1031,7 +1037,17 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS.to_vec();
-        let labels: Vec<(&str, bool)> = items.iter().map(|(_, label, on)| (*label, *on)).collect();
+        let labels: Vec<MenuButton> = items
+            .iter()
+            .map(|(item, label, enabled)| {
+                let button = MenuButton::new(label).icon(item.icon()).enabled(*enabled);
+                if *item == MenuItem::Local {
+                    button.primary()
+                } else {
+                    button
+                }
+            })
+            .collect();
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
@@ -1061,11 +1077,13 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let escape = self.escape_pressed;
-        let mut labels: Vec<(&str, bool)> = ONLINE_ITEMS
+        let mut labels: Vec<MenuButton> = ONLINE_ITEMS
             .iter()
-            .map(|(_, label, enabled)| (*label, *enabled))
+            .map(|(item, label, enabled)| {
+                MenuButton::new(label).icon(item.icon()).enabled(*enabled)
+            })
             .collect();
-        labels.push(("Retour", true));
+        labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
@@ -1212,7 +1230,7 @@ impl App {
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
-        let actions = self.ui.draw_settings(&mut d, scale, &view);
+        let actions = self.ui.draw_settings(&mut d, screen, scale, &view);
         draw_veil(&mut d, screen, veil);
         drop(d);
         for action in actions {
@@ -1282,9 +1300,9 @@ impl App {
             scale,
             "Pause",
             &[
-                ("Reprendre", true),
-                ("Réglages", true),
-                ("Abandonner", true),
+                MenuButton::new("Reprendre").icon(Icon::Play).primary(),
+                MenuButton::new("Réglages").icon(Icon::Settings),
+                MenuButton::new("Abandonner").icon(Icon::LogOut),
             ],
         );
         draw_veil(&mut d, screen, veil);
@@ -1475,9 +1493,13 @@ impl App {
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
-        let clicked = self
-            .ui
-            .draw_titled(&mut d, screen, scale, (&title, tint), &[("Prêt", true)]);
+        let clicked = self.ui.draw_titled(
+            &mut d,
+            screen,
+            scale,
+            (&title, tint),
+            &[MenuButton::new("Prêt").primary()],
+        );
         draw_veil(&mut d, screen, veil);
         drop(d);
         if clicked.is_some() {

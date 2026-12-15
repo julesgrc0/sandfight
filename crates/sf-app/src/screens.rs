@@ -1,3 +1,4 @@
+use sf_assets::Icon;
 use sf_game::Phase;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,6 +61,20 @@ pub const ONLINE_ITEMS: [(MenuItem, &str, bool); 2] = [
     (MenuItem::Host, "Héberger", true),
     (MenuItem::Join, "Rejoindre", true),
 ];
+
+impl MenuItem {
+    pub fn icon(self) -> Icon {
+        match self {
+            MenuItem::Local => Icon::Play,
+            MenuItem::Online => Icon::Globe,
+            MenuItem::Sandbox => Icon::Paintbrush,
+            MenuItem::Host => Icon::Server,
+            MenuItem::Join => Icon::Wifi,
+            MenuItem::Settings => Icon::Settings,
+            MenuItem::Quit => Icon::LogOut,
+        }
+    }
+}
 
 pub fn resume_event(phase: Phase) -> Option<ScreenEvent> {
     match phase {

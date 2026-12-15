@@ -58,6 +58,7 @@ pub mod volume;
 #[cfg(target_os = "emscripten")]
 #[allow(unsafe_code)]
 pub mod web;
+pub mod widget_style;
 
 pub fn run() {
     #[cfg(not(target_os = "emscripten"))]
