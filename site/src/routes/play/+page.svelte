@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-	
+
 	type Phase = 'loading' | 'playing' | 'error';
 
 	let canvas: HTMLCanvasElement;
