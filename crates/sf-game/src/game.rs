@@ -818,6 +818,9 @@ impl Game {
         self.last_slots[player] = Some(unit % self.settings.units_per_player);
         self.active_player = Some(player as u8);
         self.active_unit = Some(unit);
+        if self.ammo(player as u8, self.selected_weapon) == 0 {
+            self.selected_weapon = WeaponKind::Rocket;
+        }
         self.wind = if self.settings.wind {
             self.rng.range_i32(-WIND_MAX, WIND_MAX)
         } else {

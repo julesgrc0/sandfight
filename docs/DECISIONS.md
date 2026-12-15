@@ -37,3 +37,14 @@
 - Ruling : borne fall_damage_thresholds 30..=33 (mesure 32) car la discrétisation en ticks change vel.y à l'impact ; règle inchangée.
 - Ruling : STATS_SIZE 150x76 ; GridView::invalidate après chargement et effacement.
 - Mineurs ouverts : libellé "Poudre noire" qui déborde à l'échelle 1, "Animée" tronqué, avertissement de manifeste postcard, dépendance sf-session inutilisée dans sf-app, favicon absent.
+
+## Armes, bots, session, transports et partie locale (2026-12-15)
+
+- feat/ui-polish fusionnée : panneau de 176 px, libellés tenus dans leurs boutons, favicon vide.
+- feat/arsenal fusionnée : 14 armes, mines, caisses, mort subite (SAVE_VERSION 2). Ruling : un tick qui porte SelectWeapon ne tire jamais une arme à l'appui.
+- feat/bots fusionnée : bots Facile, Moyen, Difficile (planif. médiane 1,10 ms). Ruling : le repli s'éloigne de l'ennemi le plus proche.
+- feat/session fusionnée : lobby, construction, lockstep cadencé par l'hôte, resynchronisation, départs. Rulings : corrupt_for_test désynchronise par un pas local de plus ; un forfait avant l'apparition des unités attend la phase Drop.
+- feat/rtc fusionnée : coeur de connexion sans I/O, RtcTransport, backend natif webrtc 0.21.3 (hôte et 2 joueurs connectés en 1,26 s en local), backend navigateur web/sf_net.js. Rulings : la version des métadonnées est vérifiée par sf-session et non par le coeur ; bind UDP 0.0.0.0:0.
+- feat/local-match fusionnée : menu, réglages, construction à tour de rôle, combat complet, fins de manche et de partie. Contrôle navigateur du chef. Défaut trouvé : GuiToggle de raygui ne renvoie jamais sa valeur, donc aucun toggle ne réagissait ; corrigé par le helper toggled(). Ruling : le menu d'armes bascule au relâchement du clic droit sans glisser (moins de 4 px).
+- Ruling : le test de partie à deux bots ne tourne qu'en release (trop lent en debug).
+- Mineurs ouverts : l'arme choisie reste celle du tour précédent pour l'équipe suivante ; motif du brouillard de construction chargé ; dépendances inutilisées (getrandom, postcard, objc2-foundation).

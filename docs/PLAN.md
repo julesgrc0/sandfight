@@ -76,4 +76,7 @@ Tests, audit, optimisation, nouvelles armes et matériaux, mobile (iOS et Androi
 
 | Date | Phase | Etat |
 |---|---|---|
-| 2026-12-13 | 0 | en cours |
+| 2026-12-13 | 0 | fait |
+| 2026-12-14 | sim, jeu, app web | fait |
+| 2026-12-15 | armes, bots, session, WebRTC, partie locale | fait |
+| 2026-12-15 | jeu en ligne (plan 11) | en cours |
