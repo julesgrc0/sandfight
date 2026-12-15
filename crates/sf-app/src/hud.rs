@@ -1,5 +1,5 @@
 use crate::layout::{PAD, ROW, Rect};
-use sf_game::WeaponKind;
+use sf_game::{Unit, WIND_MAX, WeaponKind};
 
 const MENU_COLUMNS: usize = 4;
 
@@ -69,6 +69,79 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
     }
 }
 
+const TICKS_PER_SECOND: u32 = 60;
+const URGENT_SECONDS: u32 = 5;
+
+pub fn timer_seconds(ticks_left: u32) -> u32 {
+    ticks_left / TICKS_PER_SECOND
+}
+
+pub fn timer_is_urgent(ticks_left: u32) -> bool {
+    timer_seconds(ticks_left) < URGENT_SECONDS
+}
+
+pub fn wind_bar(wind: i32, gauge: &Rect) -> Rect {
+    let half = gauge.w / 2;
+    let wind = wind.clamp(-WIND_MAX, WIND_MAX);
+    let length = half * wind.abs() / WIND_MAX;
+    let x = if wind >= 0 {
+        gauge.x + half
+    } else {
+        gauge.x + half - length
+    };
+    Rect {
+        x,
+        y: gauge.y,
+        w: length,
+        h: gauge.h,
+    }
+}
+
+pub fn ammo_label(ammo: i8) -> String {
+    if ammo < 0 {
+        "illimité".to_string()
+    } else {
+        ammo.to_string()
+    }
+}
+
+pub fn team_totals(units: &[Unit], players: usize) -> Vec<i32> {
+    let mut totals = vec![0; players];
+    for unit in units.iter().filter(|unit| unit.alive) {
+        if let Some(total) = totals.get_mut(usize::from(unit.player)) {
+            *total += unit.hp.max(0);
+        }
+    }
+    totals
+}
+
+pub fn bar_width(total: i32, maximum: i32, full: i32) -> i32 {
+    if maximum <= 0 {
+        return 0;
+    }
+    full * total.clamp(0, maximum) / maximum
+}
+
+pub fn player_name(player: u8) -> String {
+    format!("Joueur {}", u32::from(player) + 1)
+}
+
+pub fn winner_label(winner: Option<u8>) -> String {
+    winner.map_or_else(|| "Égalité".to_string(), player_name)
+}
+
+pub fn round_title(round: u32) -> String {
+    format!("Manche {round}")
+}
+
+pub fn score_lines(scores: &[u8]) -> Vec<String> {
+    scores
+        .iter()
+        .enumerate()
+        .map(|(player, score)| format!("{} : {score}", player_name(player as u8)))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +179,67 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn timer_counts_whole_seconds_and_turns_urgent_under_five() {
+        assert_eq!(timer_seconds(2700), 45);
+        assert_eq!(timer_seconds(59), 0);
+        assert!(!timer_is_urgent(300));
+        assert!(timer_is_urgent(299));
+        assert!(timer_is_urgent(0));
+    }
+
+    #[test]
+    fn wind_bar_grows_from_the_middle() {
+        let gauge = Rect {
+            x: 100,
+            y: 4,
+            w: 80,
+            h: 12,
+        };
+        assert_eq!(wind_bar(0, &gauge).w, 0);
+        let right = wind_bar(WIND_MAX, &gauge);
+        assert_eq!((right.x, right.w), (140, 40));
+        let left = wind_bar(-WIND_MAX, &gauge);
+        assert_eq!((left.x, left.w), (100, 40));
+        assert_eq!(wind_bar(WIND_MAX / 2, &gauge).w, 20);
+        assert_eq!(wind_bar(WIND_MAX * 3, &gauge).w, 40);
+        assert_eq!((right.y, right.h), (4, 12));
+    }
+
+    #[test]
+    fn unlimited_ammo_reads_illimite() {
+        assert_eq!(ammo_label(-1), "illimité");
+        assert_eq!(ammo_label(0), "0");
+        assert_eq!(ammo_label(3), "3");
+    }
+
+    #[test]
+    fn team_totals_sum_living_units_only() {
+        let mut units = vec![
+            Unit::new(0, 0, sf_core::IVec2 { x: 0, y: 0 }, 100),
+            Unit::new(1, 0, sf_core::IVec2 { x: 10, y: 0 }, 60),
+            Unit::new(2, 1, sf_core::IVec2 { x: 20, y: 0 }, 80),
+        ];
+        units[1].alive = false;
+        assert_eq!(team_totals(&units, 3), vec![100, 80, 0]);
+    }
+
+    #[test]
+    fn bar_width_is_proportional_and_clamped() {
+        assert_eq!(bar_width(50, 200, 100), 25);
+        assert_eq!(bar_width(300, 200, 100), 100);
+        assert_eq!(bar_width(-5, 200, 100), 0);
+        assert_eq!(bar_width(10, 0, 100), 0);
+    }
+
+    #[test]
+    fn end_screen_texts_are_french() {
+        assert_eq!(player_name(0), "Joueur 1");
+        assert_eq!(winner_label(Some(2)), "Joueur 3");
+        assert_eq!(winner_label(None), "Égalité");
+        assert_eq!(round_title(2), "Manche 2");
+        assert_eq!(score_lines(&[2, 1]), vec!["Joueur 1 : 2", "Joueur 2 : 1"]);
     }
 }

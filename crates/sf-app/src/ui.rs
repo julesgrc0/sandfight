@@ -41,7 +41,11 @@ fn bounds(rect: &ViewRect) -> Rectangle {
     Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32)
 }
 
-fn rgba_texture(rl: &mut RaylibHandle, thread: &RaylibThread, image: &RgbaImage) -> Texture2D {
+pub(crate) fn rgba_texture(
+    rl: &mut RaylibHandle,
+    thread: &RaylibThread,
+    image: &RgbaImage,
+) -> Texture2D {
     let blank = Image::gen_image_color(image.width as i32, image.height as i32, Color::BLANK);
     let mut texture = rl.load_texture_from_image(thread, &blank).expect("texture");
     texture
@@ -134,17 +138,17 @@ impl UiResources {
         }
     }
 
-    fn text_size(&self, scale: i32) -> i32 {
+    pub(crate) fn text_size(&self, scale: i32) -> i32 {
         self.font.base_size() * scale
     }
 
-    fn text_width(&self, text: &str, scale: i32) -> i32 {
+    pub(crate) fn text_width(&self, text: &str, scale: i32) -> i32 {
         self.font
             .measure_text(text, self.text_size(scale) as f32, 0.0)
             .x as i32
     }
 
-    fn draw_text(
+    pub(crate) fn draw_text(
         &self,
         d: &mut impl RaylibDraw,
         text: &str,
@@ -430,7 +434,7 @@ fn menu_cell(
 }
 
 impl UiResources {
-    fn draw_centered(
+    pub(crate) fn draw_centered(
         &self,
         d: &mut impl RaylibDraw,
         text: &str,
@@ -469,13 +473,23 @@ impl UiResources {
         title: &str,
         items: &[(&str, bool)],
     ) -> Option<usize> {
-        let colors = theme();
+        self.draw_titled(d, screen, scale, (title, theme().accent), items)
+    }
+
+    pub fn draw_titled(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        title: (&str, Rgba),
+        items: &[(&str, bool)],
+    ) -> Option<usize> {
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = items.len() as i32 + 2;
         let mut top = (screen.1 - rows * pitch) / 2;
         let title_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
-        self.draw_centered(d, title, &title_rect, scale * 2, colors.accent);
+        self.draw_centered(d, title.0, &title_rect, scale * 2, title.1);
         top += 2 * pitch;
         let mut clicked = None;
         for (index, (label, enabled)) in items.iter().enumerate() {
@@ -640,6 +654,158 @@ impl UiResources {
             return false;
         }
         self.icon_button(d, rect, icon, false, scale)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BuildAction {
+    Select(Material),
+    Paint,
+    Erase,
+    SetBrush(i32),
+    Done,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BuildPanelState {
+    pub material: Material,
+    pub erasing: bool,
+    pub radius: i32,
+    pub player: u8,
+    pub seconds_left: u32,
+    pub budget: Option<u32>,
+}
+
+fn span(first: &ViewRect, last: &ViewRect) -> ViewRect {
+    ViewRect {
+        x: first.x,
+        y: first.y,
+        w: last.x + last.w - first.x,
+        h: first.h,
+    }
+}
+
+pub struct ResultCard<'a> {
+    pub title: &'a str,
+    pub headline: (&'a str, Rgba),
+    pub lines: &'a [String],
+    pub button: &'a str,
+}
+
+impl UiResources {
+    pub fn draw_result(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        card: &ResultCard,
+    ) -> bool {
+        let colors = theme();
+        self.update_text_size(d, scale);
+        let pitch = (MENU_ROW + MENU_GAP) * scale;
+        let rows = card.lines.len() as i32 + 5;
+        let mut top = (screen.1 - rows * pitch) / 2;
+        let title_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(d, card.title, &title_rect, scale * 2, colors.accent);
+        top += 2 * pitch;
+        let headline_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+        self.draw_centered(
+            d,
+            card.headline.0,
+            &headline_rect,
+            scale * 2,
+            card.headline.1,
+        );
+        top += 2 * pitch;
+        for line in card.lines {
+            let rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+            self.draw_centered(d, line, &rect, scale, colors.text);
+            top += pitch;
+        }
+        let rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+        d.gui_button(bounds(&rect), card.button)
+    }
+
+    pub fn draw_build_panel(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        layout: &Layout,
+        state: &BuildPanelState,
+        materials: &[Material],
+    ) -> Vec<BuildAction> {
+        let colors = theme();
+        let scale = layout.scale;
+        self.update_text_size(d, scale);
+        d.draw_rectangle(
+            layout.panel.x,
+            layout.panel.y,
+            layout.panel.w,
+            layout.panel.h,
+            color(colors.panel),
+        );
+        let mut actions = Vec::new();
+        let side = ROW * scale - 4;
+        for (rect, material) in layout.materials.iter().zip(materials) {
+            let selected = !state.erasing && state.material == *material;
+            let mut active = selected;
+            if d.gui_toggle(bounds(rect), "", &mut active) {
+                actions.push(BuildAction::Select(*material));
+            }
+            if let Some((_, swatch)) = self.swatches.iter().find(|(m, _)| m == material) {
+                d.draw_rectangle(
+                    rect.x + SWATCH_INSET,
+                    rect.y + SWATCH_INSET,
+                    side,
+                    side,
+                    *swatch,
+                );
+            }
+            let label_rect = ViewRect {
+                x: rect.x + SWATCH_INSET + side + SWATCH_MARGIN,
+                ..*rect
+            };
+            let tint = if selected {
+                colors.background
+            } else {
+                colors.text
+            };
+            self.draw_label(d, material.props().name_fr, &label_rect, scale, tint);
+        }
+        let tools = [
+            (Icon::Paintbrush, !state.erasing, BuildAction::Paint),
+            (Icon::Eraser, state.erasing, BuildAction::Erase),
+        ];
+        for (rect, (icon, highlighted, action)) in layout.tools.iter().zip(tools) {
+            if self.icon_button(d, rect, icon, highlighted, scale) {
+                actions.push(action);
+            }
+        }
+        if let Some(changed) = self.slider(
+            d,
+            &layout.brush_slider,
+            LABEL_BRUSH,
+            state.radius,
+            (MIN_RADIUS, MAX_RADIUS),
+            scale,
+        ) {
+            actions.push(BuildAction::SetBrush(changed));
+        }
+        if let Some(budget) = state.budget {
+            let text = format!("Matière : {budget}");
+            self.draw_label(d, &text, &layout.explosion_slider, scale, colors.text);
+        }
+        let header = span(&layout.scenes[0], &layout.scenes[2]);
+        let text = format!(
+            "{} : {} s",
+            crate::hud::player_name(state.player),
+            state.seconds_left
+        );
+        self.draw_label(d, &text, &header, scale, colors.accent);
+        let done = span(&layout.controls[0], &layout.controls[2]);
+        if d.gui_button(bounds(&done), "Terminé") {
+            actions.push(BuildAction::Done);
+        }
+        actions
     }
 }
 

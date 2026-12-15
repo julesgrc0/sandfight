@@ -50,6 +50,16 @@ Commande : `cargo bench -p sf-sim --bench sim -- step_ --warm-up-time 1 --measur
 | Taille du wasm web (cargo xtask web --release) | 587415 octets | mesuré |
 | M5 : grille Immense entièrement sale, temps d'image | à mesurer manuellement | à mesurer manuellement |
 
+## Combat
+
+Date : 2026-12-15
+
+| Mesure | Valeur | Verdict |
+|---|---|---|
+| Taille du wasm web (cargo xtask web --release) | 722950 octets | mesuré |
+| Simulation d'une partie de 4 bots Moyen sur la carte Grande, 20000 ticks (natif, sans rendu) | 0,016 ms par tick en moyenne, 1,34 ms au pire | indicatif |
+| Temps d'image d'un combat de 4 bots sur la carte Grande (rendu compris) | à mesurer manuellement | à mesurer manuellement |
+
 ## Bots
 
 Date : 2026-12-15
