@@ -1,7 +1,9 @@
 use crate::setup::{LocalSetup, Seat};
 use sf_core::{IRect, IVec2, Rng};
+use sf_game::mapgen::generate;
 use sf_game::{
-    Bot, BuildCanvas, Game, GameSettings, Phase, TickInput, ZoneData, assemble_world, zone_rect,
+    Bot, BuildCanvas, Game, GameSettings, Phase, TerrainMode, TickInput, ZoneData, assemble_world,
+    zone_rect,
 };
 use sf_sim::{Material, World};
 
@@ -85,7 +87,10 @@ impl HotSeatBuild {
             canvas: None,
             ticks_left: 0,
         };
-        build.advance();
+        match setup.settings.terrain {
+            TerrainMode::Drawn => build.advance(),
+            TerrainMode::Generated => build.next_seat = setup.seats.len(),
+        }
         build
     }
 
@@ -158,7 +163,12 @@ impl HotSeatBuild {
             self.finish_current();
         }
         let seats = self.setup.seats.clone();
-        let world = assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed);
+        let world = match self.setup.settings.terrain {
+            TerrainMode::Generated => generate(&self.setup.settings, seats.len(), self.seed),
+            TerrainMode::Drawn => {
+                assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed)
+            }
+        };
         let game = Game::new(self.setup.settings.clone(), seats.len(), &world, self.seed);
         let bots = seats
             .iter()
@@ -225,6 +235,7 @@ mod tests {
         setup.set_seat_count(seats.len());
         setup.seats = seats;
         setup.settings.map_size = MapSize::Small;
+        setup.settings.terrain = TerrainMode::Drawn;
         setup
     }
 
@@ -258,6 +269,36 @@ mod tests {
             local.tick(TickInput::default());
         }
         assert_eq!(local.game().units().len(), 8);
+    }
+
+    #[test]
+    fn generated_terrain_skips_every_build() {
+        let mut generated = setup(vec![Seat::Human, Seat::Human]);
+        generated.settings.terrain = TerrainMode::Generated;
+        let mut build = HotSeatBuild::new(&generated, 7);
+        assert_eq!(build.current(), None);
+        assert!(build.canvas_mut().is_none());
+        assert_eq!(build.visible_cells(), None);
+        let mut local = build.into_match();
+        for _ in 0..5000 {
+            if local.game().units().len() == 4 {
+                break;
+            }
+            local.tick(TickInput::default());
+        }
+        assert_eq!(local.game().units().len(), 4);
+        assert!(local.game().world().count(Material::Dirt) > 0);
+    }
+
+    #[test]
+    fn generated_matches_are_reproducible_per_seed() {
+        let mut generated = setup(vec![Seat::Human, Seat::Bot(BotLevel::Moyen)]);
+        generated.settings.terrain = TerrainMode::Generated;
+        let first = HotSeatBuild::new(&generated, 21).into_match();
+        let second = HotSeatBuild::new(&generated, 21).into_match();
+        let other = HotSeatBuild::new(&generated, 22).into_match();
+        assert_eq!(first.game().checksum(), second.game().checksum());
+        assert_ne!(first.game().checksum(), other.game().checksum());
     }
 
     #[test]

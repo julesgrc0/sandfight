@@ -1,4 +1,6 @@
 use crate::brush::Stroke;
+use sf_game::mapgen::generate;
+use sf_game::{GameSettings, MapSize, TerrainMode};
 use sf_sim::World;
 use sf_sim::scenes::{busy_scene, calm_scene};
 
@@ -27,6 +29,15 @@ impl SandboxSize {
         }
     }
 
+    pub fn map_size(self) -> MapSize {
+        match self {
+            SandboxSize::Petite => MapSize::Small,
+            SandboxSize::Moyenne => MapSize::Medium,
+            SandboxSize::Grande => MapSize::Large,
+            SandboxSize::Immense => MapSize::Huge,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             SandboxSize::Petite => "Petite",
@@ -42,19 +53,23 @@ pub enum Scene {
     Vide,
     Animee,
     Calme,
+    Generee,
 }
 
 impl Scene {
-    pub const ALL: [Scene; 3] = [Scene::Vide, Scene::Animee, Scene::Calme];
+    pub const ALL: [Scene; 4] = [Scene::Vide, Scene::Animee, Scene::Calme, Scene::Generee];
 
     pub fn label(self) -> &'static str {
         match self {
             Scene::Vide => "Vide",
             Scene::Animee => "Animée",
             Scene::Calme => "Calme",
+            Scene::Generee => "Générée",
         }
     }
 }
+
+const GENERATED_PLAYERS: usize = 4;
 
 pub struct Sandbox {
     world: World,
@@ -82,8 +97,20 @@ impl Sandbox {
             }
             Scene::Animee => busy_scene(self.seed),
             Scene::Calme => calm_scene(self.seed),
+            Scene::Generee => {
+                let settings = GameSettings {
+                    map_size: size.map_size(),
+                    terrain: TerrainMode::Generated,
+                    ..GameSettings::default()
+                };
+                generate(&settings, GENERATED_PLAYERS, self.seed)
+            }
         };
         self.pending_steps = 0;
+    }
+
+    pub fn reseed(&mut self, seed: u64) {
+        self.seed = seed;
     }
 
     pub fn world(&self) -> &World {
@@ -236,6 +263,24 @@ mod tests {
             (sandbox.world().width(), sandbox.world().height()),
             (640, 360)
         );
+    }
+
+    #[test]
+    fn generated_scene_follows_the_size_and_the_seed() {
+        let mut sandbox = Sandbox::new(SandboxSize::Petite, 1);
+        sandbox.load(Scene::Generee, SandboxSize::Grande);
+        assert_eq!(
+            (sandbox.world().width(), sandbox.world().height()),
+            (640, 360)
+        );
+        assert!(sandbox.world().count(Material::Dirt) > 0);
+        let first = sandbox.world().checksum();
+        sandbox.reseed(2);
+        sandbox.load(Scene::Generee, SandboxSize::Grande);
+        assert_ne!(sandbox.world().checksum(), first);
+        sandbox.reseed(1);
+        sandbox.load(Scene::Generee, SandboxSize::Grande);
+        assert_eq!(sandbox.world().checksum(), first);
     }
 
     #[test]

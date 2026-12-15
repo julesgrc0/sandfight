@@ -23,6 +23,8 @@ pub enum Material {
     Steam = 14,
     Obsidian = 15,
     Body = 16,
+    Grass = 17,
+    Leaves = 18,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -47,7 +49,7 @@ pub struct MaterialProps {
     pub colors: [[u8; 4]; 4],
 }
 
-static PROPS: [MaterialProps; 17] = [
+static PROPS: [MaterialProps; Material::COUNT] = [
     MaterialProps {
         kind: MaterialKind::Empty,
         density: 0,
@@ -310,10 +312,44 @@ static PROPS: [MaterialProps; 17] = [
         name_fr: "Corps",
         colors: [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]],
     },
+    MaterialProps {
+        kind: MaterialKind::Static,
+        density: 255,
+        hardness: 30,
+        flammability: 60,
+        dispersion: 0,
+        base_life: 0,
+        paintable: false,
+        name_fr: "Herbe",
+        colors: [
+            [74, 160, 58, 255],
+            [86, 174, 66, 255],
+            [62, 144, 50, 255],
+            [98, 188, 78, 255],
+        ],
+    },
+    MaterialProps {
+        kind: MaterialKind::Static,
+        density: 255,
+        hardness: 10,
+        flammability: 120,
+        dispersion: 0,
+        base_life: 0,
+        paintable: false,
+        name_fr: "Feuillage",
+        colors: [
+            [44, 116, 52, 255],
+            [52, 130, 60, 255],
+            [36, 100, 44, 255],
+            [62, 144, 68, 255],
+        ],
+    },
 ];
 
 impl Material {
-    pub const ALL: [Material; 17] = [
+    pub const COUNT: usize = 19;
+
+    pub const ALL: [Material; Material::COUNT] = [
         Material::Empty,
         Material::Bedrock,
         Material::Rock,
@@ -331,6 +367,8 @@ impl Material {
         Material::Steam,
         Material::Obsidian,
         Material::Body,
+        Material::Grass,
+        Material::Leaves,
     ];
 
     pub fn props(self) -> &'static MaterialProps {
@@ -378,16 +416,18 @@ mod tests {
             (Material::Steam, 14),
             (Material::Obsidian, 15),
             (Material::Body, 16),
+            (Material::Grass, 17),
+            (Material::Leaves, 18),
         ];
         assert_eq!(expected.len(), Material::ALL.len());
         for (index, (material, id)) in expected.into_iter().enumerate() {
             assert_eq!(material as u8, id);
             assert_eq!(Material::ALL[index], material);
         }
-        for v in 0..=16u8 {
+        for v in 0..=18u8 {
             assert_eq!(Material::from_u8(v).map(|m| m as u8), Some(v));
         }
-        for v in 17..=255u8 {
+        for v in 19..=255u8 {
             assert_eq!(Material::from_u8(v), None);
         }
     }
@@ -426,6 +466,13 @@ mod tests {
         assert_eq!(Material::Steam.props().base_life, 120);
         assert_eq!(Material::Gunpowder.props().flammability, 255);
         assert_eq!(Material::Obsidian.props().hardness, 230);
+        let grass = Material::Grass.props();
+        assert_eq!(grass.kind, MaterialKind::Static);
+        assert_eq!((grass.hardness, grass.flammability), (30, 60));
+        let leaves = Material::Leaves.props();
+        assert_eq!(leaves.kind, MaterialKind::Static);
+        assert_eq!((leaves.hardness, leaves.flammability), (10, 120));
+        assert!(!Material::Grass.is_paintable() && !Material::Leaves.is_paintable());
     }
 
     #[test]
@@ -449,5 +496,7 @@ mod tests {
         assert_eq!(Material::Smoke.props().name_fr, "Fum\u{e9}e");
         assert_eq!(Material::Gunpowder.props().name_fr, "Poudre noire");
         assert_eq!(Material::Empty.props().name_fr, "Vide");
+        assert_eq!(Material::Grass.props().name_fr, "Herbe");
+        assert_eq!(Material::Leaves.props().name_fr, "Feuillage");
     }
 }

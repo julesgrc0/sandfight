@@ -2,9 +2,10 @@ use crate::arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells};
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
 use crate::input::{Buttons, Command, TickInput};
+use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
 use crate::projectile::{Projectile, ProjectileStep, step_projectile};
-use crate::settings::GameSettings;
+use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED,
@@ -934,9 +935,16 @@ impl Game {
         Some(first as u8)
     }
 
+    fn fresh_world(&self) -> World {
+        if self.settings.terrain == TerrainMode::Generated {
+            let round_seed = Rng::new(self.world.seed() ^ u64::from(self.round)).next_u64();
+            return mapgen::generate(&self.settings, self.player_count, round_seed);
+        }
+        World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone())
+    }
+
     fn restart_round(&mut self) {
-        self.world =
-            World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone());
+        self.world = self.fresh_world();
         self.units.clear();
         self.projectiles.clear();
         self.drill = None;

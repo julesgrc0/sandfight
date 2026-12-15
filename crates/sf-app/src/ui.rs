@@ -19,7 +19,7 @@ use crate::theme::{raygui_color, theme};
 use crate::touch_settings::{TOUCH_OPTIONS, TouchOption, TouchSettings};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
-use sf_game::{GameSettings, MapSize};
+use sf_game::{GameSettings, MapSize, TerrainMode};
 use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
 
@@ -103,7 +103,12 @@ fn apply_style(rl: &mut RaylibHandle, font: &Font) {
     );
 }
 
-pub fn overlay_lines(fps: f32, sim_ms: f32, chunks: usize, counts: &[u32; 17]) -> Vec<String> {
+pub fn overlay_lines(
+    fps: f32,
+    sim_ms: f32,
+    chunks: usize,
+    counts: &[u32; Material::COUNT],
+) -> Vec<String> {
     let mut lines = vec![
         format!("Images/s : {fps:.0}"),
         format!("Simulation : {sim_ms:.2} ms"),
@@ -687,6 +692,19 @@ impl UiResources {
         }
         top += pitch;
         let label_rect = menu_cell(screen_width, scale, top, 1, 0, 1);
+        self.draw_centered(d, "Terrain", &label_rect, scale, colors.text);
+        top += pitch;
+        let terrains: Vec<(TerrainMode, String)> = TerrainMode::ALL
+            .iter()
+            .map(|mode| (*mode, mode.name_fr().to_string()))
+            .collect();
+        if let Some(mode) =
+            self.toggle_row(d, screen_width, scale, top, settings.terrain, &terrains)
+        {
+            actions.push(SetupAction::Terrain(mode));
+        }
+        top += pitch;
+        let label_rect = menu_cell(screen_width, scale, top, 1, 0, 1);
         self.draw_centered(d, "Unités par joueur", &label_rect, scale, colors.text);
         top += pitch;
         let units: Vec<(u8, String)> = UNIT_CHOICES
@@ -740,7 +758,7 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
-        let rows = setup.seats.len() as i32 + 11;
+        let rows = setup.seats.len() as i32 + 13;
         let mut top = (screen.1 - rows * pitch) / 2 + self.begin_row(d, 0, scale);
         let mut actions = Vec::new();
         let title = menu_cell(screen.0, scale, top, 1, 0, 1);
@@ -935,7 +953,7 @@ impl UiResources {
             let text = format!("Matière : {budget}");
             self.draw_label(d, &text, &layout.explosion_slider, scale, colors.text);
         }
-        let header = span(&layout.scenes[0], &layout.scenes[2]);
+        let header = span(&layout.scenes[0], &layout.scenes[1]);
         let text = format!(
             "{} : {} s",
             crate::hud::player_name(state.player),
@@ -1016,7 +1034,7 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
-        let rows = view.rows.len() as i32 + 15;
+        let rows = view.rows.len() as i32 + 17;
         let mut top = (screen.1 - rows * pitch) / 2 + self.begin_row(d, 0, scale);
         let mut actions = Vec::new();
         let title = menu_cell(screen.0, scale, top, 1, 0, 1);
@@ -1142,7 +1160,7 @@ mod tests {
 
     #[test]
     fn overlay_lists_three_largest_non_empty_counts() {
-        let mut counts = [0u32; 17];
+        let mut counts = [0u32; Material::COUNT];
         counts[Material::Empty as usize] = 9000;
         counts[Material::Sand as usize] = 50;
         counts[Material::Water as usize] = 70;

@@ -1,6 +1,6 @@
 use sf_core::Fx;
 use sf_game::tuning::TICKS_PER_SECOND;
-use sf_game::{Aiming, CrateRate, GameSettings, MapSize, WeaponKind};
+use sf_game::{Aiming, CrateRate, GameSettings, MapSize, TerrainMode, WeaponKind};
 use sf_sim::Material;
 use std::collections::HashSet;
 
@@ -187,4 +187,16 @@ fn settings_roundtrip_postcard() {
     let bytes = postcard::to_allocvec(&settings).unwrap();
     let decoded: GameSettings = postcard::from_bytes(&bytes).unwrap();
     assert_eq!(decoded, settings);
+}
+
+#[test]
+fn terrain_mode_defaults_to_drawn_and_survives_sanitizing() {
+    assert_eq!(GameSettings::default().terrain, TerrainMode::Drawn);
+    let generated = GameSettings {
+        terrain: TerrainMode::Generated,
+        ..GameSettings::default()
+    };
+    assert_eq!(generated.sanitized().terrain, TerrainMode::Generated);
+    assert_eq!(TerrainMode::Generated.name_fr(), "Généré");
+    assert_eq!(TerrainMode::Drawn.name_fr(), "Dessiné");
 }

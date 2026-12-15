@@ -15,6 +15,13 @@
 - Un forfait avant l'apparition des unités attend la phase Drop.
 - Le menu d'armes bascule au relâchement du clic droit sans glisser (moins de 4 px).
 - Le test de partie à deux bots ne tourne qu'en release (trop lent en debug).
+- Herbe et Feuillage terminent l'enum Material (valeurs 17 et 18) pour garder les identifiants existants ; Material::COUNT remplace les tailles codées en dur, elles ne sont pas peignables et la liste du panneau de dessin ne change pas.
+- mapgen est dans sf-game et n'utilise aucun flottant : bruit de Perlin en virgule fixe 16.16 (noise1, noise2, fbm1), gradients de hash32(graine, xi, yi), et Fbm2 qui précalcule les gradients du réseau pour que les grottes d'une carte immense restent à quelques millisecondes (6 ms mesurées en release, objectif 50 ms).
+- Le Socle occupe les deux dernières lignes de la carte générée ; hors grille, les cellules lisent déjà Socle.
+- Les lacs sont creusés dans le relief puis remplis jusqu'au niveau du bord le plus bas, ce qui garantit une surface plane sans écoulement latéral ; au plus un lac sur une petite carte, un à deux sur une carte de 640 cellules et plus, aucun dans le désert.
+- drop_positions n'est pas modifié : sur les cartes générées, au moins 75 % des colonnes ont un sol solide (testé), le reste est de l'eau.
+- GameSettings.terrain vaut Dessiné par défaut (tests existants inchangés) ; LocalSetup::new vaut Généré. Le banc de mesure (bench_setup) reste en Dessiné pour garder la référence de docs/PERF.md. #[serde(default)] couvre les formats auto-descriptifs ; postcard n'est pas compatible, donc PROTOCOL_VERSION passe à 2 ; SAVE_VERSION reste à 2 car Game::save ne sert qu'à la resynchronisation entre pairs de même version.
+- Game::restart_round regénère la carte en mode Généré avec la graine Rng(seed du monde ^ numéro de manche) ; en mode Dessiné il restaure toujours le snapshot de départ.
 
 ## Réseau
 
@@ -25,6 +32,8 @@
 - Le backend natif utilise webrtc 0.21.3 avec un bind UDP sur 0.0.0.0:0 ; le backend navigateur est web/sf_net.js.
 - Le lockstep est cadencé par l'hôte ; corrupt_for_test désynchronise par un pas local de plus.
 - Les mentions de version et de checksum servent à détecter les désynchronisations, avec resynchronisation depuis l'hôte.
+
+- En mode Généré, HostSession::start_build appelle directement begin_match (aucun StartBuild ni ZoneSubmit) ; le client accepte MatchStart depuis le salon, avec les réglages du dernier LobbyState, et l'application passe de l'écran du salon à la bataille quand la phase en ligne devient Playing.
 
 ## Application
 

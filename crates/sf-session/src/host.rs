@@ -3,8 +3,10 @@ use crate::protocol::{
     RejectReason, decode, encode, sanitize_chat, sanitize_name, unique_name,
 };
 use sf_core::IRect;
+use sf_game::mapgen::generate;
 use sf_game::{
-    BuildCanvas, Game, GameEvent, GameSettings, Phase, TickInput, ZoneData, assemble_world,
+    BuildCanvas, Game, GameEvent, GameSettings, Phase, TerrainMode, TickInput, ZoneData,
+    assemble_world,
 };
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
 use std::collections::VecDeque;
@@ -178,6 +180,14 @@ impl<T: Transport> HostSession<T> {
         let player_count = self.players.len();
         for (index, player) in self.players.iter_mut().enumerate() {
             player.index = index as u8;
+        }
+        if self.settings.terrain == TerrainMode::Generated {
+            self.zones.clear();
+            self.departed.clear();
+            self.pending_forfeits.clear();
+            self.now_ms = now_ms;
+            self.begin_match();
+            return;
         }
         let seconds = self.settings.build_seconds;
         for player in self.players.clone() {
@@ -557,7 +567,12 @@ impl<T: Transport> HostSession<T> {
 
     fn begin_match(&mut self) {
         let player_count = self.players.len();
-        let world = assemble_world(&self.settings, player_count, &self.zones, self.seed);
+        let world = match self.settings.terrain {
+            TerrainMode::Generated => generate(&self.settings, player_count, self.seed),
+            TerrainMode::Drawn => {
+                assemble_world(&self.settings, player_count, &self.zones, self.seed)
+            }
+        };
         let game = Game::new(self.settings.clone(), player_count, &world, self.seed);
         let message = Message::MatchStart {
             map: compress(&world.snapshot()),

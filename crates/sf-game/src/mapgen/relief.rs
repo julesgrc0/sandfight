@@ -1,0 +1,174 @@
+use super::noise::{self, ONE};
+use super::{BEDROCK_ROWS, Biome, Canvas, Lake, Terrain, soil_base};
+use sf_core::{Rng, hash32};
+use sf_sim::Material;
+
+const TOP_PERCENT: i32 = 35;
+const BOTTOM_PERCENT: i32 = 75;
+const RELIEF_BOOST_NUMERATOR: i32 = 3;
+const RELIEF_BOOST_DENOMINATOR: i32 = 2;
+const RELIEF_PERIOD: (i32, i32) = (70, 120);
+const DUNE_PERIOD: (i32, i32) = (110, 160);
+const RELIEF_OCTAVES: u32 = 4;
+const DUNE_OCTAVES: u32 = 2;
+const SOIL_PERIOD: i64 = 24;
+const SOIL_OCTAVES: u32 = 2;
+const LARGE_WIDTH: i32 = 640;
+const MEDIUM_WIDTH: i32 = 480;
+const LAKE_RADIUS_MIN: i32 = 8;
+const LAKE_RADIUS_CAP: (i32, i32) = (10, 36);
+const LAKE_RADIUS_DIVISOR: i32 = 12;
+const LAKE_EDGE_MARGIN: i32 = 8;
+const LAKE_GAP: i32 = 14;
+const LAKE_ATTEMPTS: u32 = 8;
+const LAKE_DEPTH_MIN: i32 = 5;
+const LAKE_DEPTH_BASE: i32 = 8;
+const LAKE_DEPTH_DIVISOR: i32 = 60;
+const LAKE_BEACH: i32 = 3;
+const FLOOR_MARGIN: i32 = 12;
+const GENTLE_SLOPE: i32 = 2;
+const BEACH_ROWS: i32 = 3;
+const DESERT_SAND_MIN: i32 = 3;
+const DESERT_SAND_SPREAD: u32 = 4;
+const ICE_ROWS: i32 = 2;
+const MIN_ICE_WATER_DEPTH: i32 = 2;
+const SKIN_SALT: u32 = 0x5C;
+
+fn scaled(value: i32, factor: i32) -> i32 {
+    ((i64::from(value) * i64::from(factor)) >> 16) as i32
+}
+
+pub(crate) fn shape(rng: &mut Rng, biome: Biome, seed: u32, width: i32, height: i32) -> Terrain {
+    let top = height * TOP_PERCENT / 100;
+    let bottom = height * BOTTOM_PERCENT / 100;
+    let middle = (top + bottom) / 2;
+    let amplitude = (bottom - top) / 2;
+    let ((period_min, period_max), octaves) = match biome {
+        Biome::Desert => (DUNE_PERIOD, DUNE_OCTAVES),
+        _ => (RELIEF_PERIOD, RELIEF_OCTAVES),
+    };
+    let period = i64::from(rng.range_i32(period_min, period_max));
+    let surface = (0..width)
+        .map(|x| {
+            let position = (i64::from(x) * i64::from(ONE) / period) as i32;
+            let sample = noise::fbm1(seed, position, octaves);
+            let boosted =
+                (sample * RELIEF_BOOST_NUMERATOR / RELIEF_BOOST_DENOMINATOR).clamp(-ONE, ONE);
+            middle + scaled(boosted, amplitude)
+        })
+        .collect();
+    let mut terrain = Terrain {
+        biome,
+        surface,
+        lakes: Vec::new(),
+        occupied: Vec::new(),
+    };
+    let lake_count = match biome {
+        Biome::Desert => 0,
+        _ if width >= LARGE_WIDTH => rng.range_i32(1, 2),
+        _ if width >= MEDIUM_WIDTH => 1,
+        _ => rng.range_i32(0, 1),
+    };
+    for _ in 0..lake_count {
+        dig_lake(&mut terrain, rng, width, height);
+    }
+    terrain
+}
+
+fn dig_lake(terrain: &mut Terrain, rng: &mut Rng, width: i32, height: i32) {
+    let cap = (width / LAKE_RADIUS_DIVISOR).clamp(LAKE_RADIUS_CAP.0, LAKE_RADIUS_CAP.1);
+    for _ in 0..LAKE_ATTEMPTS {
+        let radius = rng.range_i32(LAKE_RADIUS_MIN, cap);
+        let centre = rng.range_i32(
+            radius + LAKE_EDGE_MARGIN,
+            width - radius - LAKE_EDGE_MARGIN - 1,
+        );
+        let left = centre - radius;
+        let right = centre + radius;
+        if terrain.is_occupied(left - LAKE_GAP, right + LAKE_GAP) {
+            continue;
+        }
+        let level = terrain.surface_at(left).max(terrain.surface_at(right));
+        let depth = rng.range_i32(
+            LAKE_DEPTH_MIN,
+            LAKE_DEPTH_BASE + height / LAKE_DEPTH_DIVISOR,
+        );
+        for x in left..=right {
+            let distance = i64::from((x - centre).abs()) * i64::from(ONE) / i64::from(radius);
+            let squared = scaled(distance as i32, distance as i32);
+            let floor = level + scaled(depth, ONE - squared);
+            let cell = &mut terrain.surface[x as usize];
+            *cell = (*cell).max(floor).min(height - FLOOR_MARGIN);
+        }
+        terrain.lakes.push(Lake { left, right, level });
+        terrain
+            .occupied
+            .push((left - LAKE_BEACH - 1, right + LAKE_BEACH + 1));
+        return;
+    }
+}
+
+pub(crate) fn lay_layers(canvas: &mut Canvas, terrain: &Terrain, soil_seed: u32, skin_seed: u32) {
+    let height = canvas.height();
+    let soil_base = soil_base(height);
+    for x in 0..canvas.width() {
+        let surface = terrain.surface_at(x);
+        let position = (i64::from(x) * i64::from(ONE) / SOIL_PERIOD) as i32;
+        let wobble = noise::fbm1(soil_seed, position, SOIL_OCTAVES);
+        let rock_top = surface + soil_base + scaled(wobble, soil_base / 2);
+        for y in surface..height {
+            let material = if y >= height - BEDROCK_ROWS {
+                Material::Bedrock
+            } else if y >= rock_top {
+                Material::Rock
+            } else {
+                Material::Dirt
+            };
+            canvas.set(x, y, material);
+        }
+        lay_skin(canvas, terrain, x, hash32(skin_seed, x as u32, SKIN_SALT));
+    }
+}
+
+fn near_lake(terrain: &Terrain, x: i32) -> bool {
+    terrain
+        .lakes
+        .iter()
+        .any(|lake| x >= lake.left - LAKE_BEACH && x <= lake.right + LAKE_BEACH)
+}
+
+fn is_gentle(terrain: &Terrain, x: i32) -> bool {
+    let (highest, lowest) = terrain.span_surface(x - 1, x + 1);
+    lowest - highest <= GENTLE_SLOPE
+}
+
+fn lay_skin(canvas: &mut Canvas, terrain: &Terrain, x: i32, hash: u32) {
+    let surface = terrain.surface_at(x);
+    let (material, rows) = match terrain.biome {
+        Biome::Desert => (
+            Material::Sand,
+            DESERT_SAND_MIN + (hash % DESERT_SAND_SPREAD) as i32,
+        ),
+        Biome::Frozen => (Material::Ice, ICE_ROWS),
+        Biome::Temperate if near_lake(terrain, x) => (Material::Sand, BEACH_ROWS),
+        Biome::Temperate if is_gentle(terrain, x) => (Material::Grass, 1 + (hash & 1) as i32),
+        Biome::Temperate => return,
+    };
+    for y in surface..surface + rows {
+        canvas.set(x, y, material);
+    }
+}
+
+pub(crate) fn fill_lakes(canvas: &mut Canvas, terrain: &Terrain) {
+    for lake in &terrain.lakes {
+        for x in lake.left..=lake.right {
+            let floor = terrain.surface_at(x);
+            for y in lake.level + 1..floor {
+                canvas.set(x, y, Material::Water);
+            }
+            if terrain.biome == Biome::Frozen && floor - lake.level > MIN_ICE_WATER_DEPTH {
+                canvas.set(x, lake.level + 1, Material::Ice);
+            }
+        }
+    }
+}

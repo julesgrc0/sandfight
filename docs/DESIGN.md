@@ -131,6 +131,8 @@ Cellule : 4 octets `{ mat, shade, life, flags }`. `shade` (0 à 3) est la variat
 | Vapeur | gaz | monte puis se condense en eau |
 | Obsidienne | statique | produite par lave et eau, très dure |
 | Corps | statique interne | silhouette des unités, invisible |
+| Herbe | statique | tendre, brûle ; décor des cartes générées, absente du panneau de dessin |
+| Feuillage | statique | très tendre, brûle vite ; houppiers des cartes générées, absent du panneau de dessin |
 
 Mise à jour d'un tick :
 
@@ -182,6 +184,8 @@ Tour : début (caméra sur l'unité, vent tiré), action en temps limité, un ti
 
 Déroulé déterministe : `Game::step(&TickInput)` à 60 Hz ; l'entrée ne contient que l'intention du joueur actif (boutons maintenus, angle de visée, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable pour les snapshots.
 
+Génération de carte : le réglage Terrain vaut Généré (défaut de la partie locale) ou Dessiné. En mode Généré, aucune phase de construction : `mapgen::generate(réglages, joueurs, graine)` produit la carte, uniquement en entiers (bruit de Perlin 1D et 2D en virgule fixe 16.16, gradients tirés de `hash32`, courbe quintique, fBm à deux à quatre octaves), donc identique en natif et en wasm. Le relief (fBm 1D) tient entre 35 % et 75 % de la hauteur depuis le haut, le ciel reste vide ; couches Socle (2 lignes), Roche (frontière bruitée), Terre, peau selon le biome (herbe sur les pentes douces, sable sur les plages et dans le désert, glace dans le biome froid) ; lacs creusés puis remplis jusqu'au niveau du bord le plus bas ; grottes en tunnels (bande autour de zéro d'un bruit 2D) jamais à moins de 8 cellules de la surface, de la lave dans leur fond une carte sur deux ; poches de poudre noire et d'huile dans la roche ; décor : herbes hautes, arbres (tronc de 2 à 3, houppier de feuillage), un à trois bunkers de roche, plateformes ou ponts de bois. Trois biomes tirés par la graine : tempéré, désert, glacé. À chaque manche suivante, la carte est regénérée avec une graine dérivée de celle du monde et du numéro de manche.
+
 Bots : IA simple (choix de cible, recherche d'angle et de puissance par simulation de trajectoire) pour le mode local et les tests d'endurance.
 
 ## 8. Réseau et session
@@ -193,6 +197,8 @@ Connexion : le joueur ouvre la signalisation et envoie une offre SDP complète (
 Messages (postcard, version de protocole dans `Hello`) : `Hello`, `Welcome`, `Reject`, `LobbyState`, `StartBuild`, `ZoneSubmit`, `MatchStart`, `Input`, `Frame`, `Checksum`, `Resync`, `RoundEnd`, `Ping`, `Pong`, `Chat`, `Leave`. Au-delà de 16 Ko un message est fragmenté ; les gros contenus (zones, carte, snapshot) sont compressés en LZ4.
 
 Lockstep : l'hôte est l'horloge. A chaque tick il émet `Frame { tick, input }` avec la dernière entrée reçue du joueur actif (boutons maintenus) et les actions ponctuelles en file (tir, changement d'arme...) appliquées une seule fois. Chaque pair applique les frames dans l'ordre ; un client en retard rattrape en enchaînant plusieurs ticks par image. Toutes les 60 ticks, chaque client envoie son checksum ; en cas d'écart l'hôte envoie `Resync` (snapshot compressé).
+
+Terrain généré en ligne : l'hôte saute `StartBuild` et `ZoneSubmit`, génère la carte et diffuse directement `MatchStart` ; les clients, encore au salon, reconstruisent le jeu depuis le snapshot et les réglages reçus avec `LobbyState`. Chaque pair régénère de la même façon les cartes des manches suivantes.
 
 Construction en ligne : chaque client peint localement dans sa bande ; à la fin du temps (horloge de l'hôte) il envoie `ZoneSubmit` (RLE). L'hôte assemble et diffuse `MatchStart { carte, seed }`. Personne ne reçoit les zones des autres avant le lancement.
 

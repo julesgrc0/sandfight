@@ -1,5 +1,5 @@
 use crate::screens::ScreenEvent;
-use sf_game::{BotLevel, GameSettings, MapSize};
+use sf_game::{BotLevel, GameSettings, MapSize, TerrainMode};
 
 pub const MIN_SEATS: usize = 2;
 pub const MAX_SEATS: usize = 4;
@@ -24,6 +24,7 @@ pub enum SetupAction {
     AddSeat,
     RemoveSeat,
     MapSize(MapSize),
+    Terrain(TerrainMode),
     Units(u8),
     TurnSeconds(u32),
     ToggleWind,
@@ -51,6 +52,7 @@ impl LocalSetup {
     pub fn new() -> LocalSetup {
         LocalSetup {
             settings: GameSettings {
+                terrain: TerrainMode::Generated,
                 max_players: 4,
                 ..GameSettings::default()
             },
@@ -89,6 +91,7 @@ impl LocalSetup {
             SetupAction::AddSeat => self.set_seat_count(self.seats.len() + 1),
             SetupAction::RemoveSeat => self.set_seat_count(self.seats.len().saturating_sub(1)),
             SetupAction::MapSize(size) => self.settings.map_size = size,
+            SetupAction::Terrain(mode) => self.settings.terrain = mode,
             SetupAction::Units(count) => self.settings.units_per_player = count.clamp(1, 4),
             SetupAction::TurnSeconds(seconds) => self.settings.turn_seconds = seconds,
             SetupAction::ToggleWind => self.settings.wind = !self.settings.wind,
@@ -110,6 +113,30 @@ mod tests {
         assert_eq!(setup.seats, vec![Seat::Human, Seat::Bot(BotLevel::Moyen)]);
         assert_eq!(setup.settings.max_players, 4);
         assert_eq!(setup.human_count(), 1);
+    }
+
+    #[test]
+    fn new_setup_generates_the_terrain() {
+        assert_eq!(LocalSetup::new().settings.terrain, TerrainMode::Generated);
+        assert_eq!(GameSettings::default().terrain, TerrainMode::Drawn);
+    }
+
+    #[test]
+    fn settings_without_a_terrain_field_load_as_drawn() {
+        let mut value = serde_json::to_value(GameSettings::default()).expect("serialize");
+        let object = value.as_object_mut().expect("object");
+        assert!(object.remove("terrain").is_some());
+        let loaded: GameSettings = serde_json::from_value(value).expect("deserialize");
+        assert_eq!(loaded.terrain, TerrainMode::Drawn);
+    }
+
+    #[test]
+    fn terrain_action_switches_the_mode() {
+        let mut setup = LocalSetup::new();
+        assert_eq!(setup.apply(SetupAction::Terrain(TerrainMode::Drawn)), None);
+        assert_eq!(setup.settings.terrain, TerrainMode::Drawn);
+        setup.apply(SetupAction::Terrain(TerrainMode::Generated));
+        assert_eq!(setup.settings.terrain, TerrainMode::Generated);
     }
 
     #[test]

@@ -297,7 +297,7 @@ impl<T: Transport> ClientSession<T> {
                 },
             ) => self.start_build(settings, player_count, index, seconds, seed),
             (
-                ClientPhase::Build,
+                ClientPhase::Build | ClientPhase::Lobby,
                 Message::MatchStart {
                     map,
                     seed,

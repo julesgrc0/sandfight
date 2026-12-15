@@ -1,4 +1,4 @@
-use sf_sim::World;
+use sf_sim::{Material, World};
 use std::collections::VecDeque;
 
 pub const HISTORY: usize = 120;
@@ -67,8 +67,8 @@ pub fn battle_lines(fps: f32, frame_ms: f32, sim_ms: f32, grains: usize) -> Vec<
 
 #[derive(Clone, Debug, Default)]
 pub struct Census {
-    counts: [u32; 17],
-    partial: [u32; 17],
+    counts: [u32; Material::COUNT],
+    partial: [u32; Material::COUNT],
     next_row: i32,
 }
 
@@ -87,12 +87,12 @@ impl Census {
         self.next_row = end;
         if self.next_row >= world.height() {
             self.counts = self.partial;
-            self.partial = [0; 17];
+            self.partial = [0; Material::COUNT];
             self.next_row = 0;
         }
     }
 
-    pub fn counts(&self) -> &[u32; 17] {
+    pub fn counts(&self) -> &[u32; Material::COUNT] {
         &self.counts
     }
 

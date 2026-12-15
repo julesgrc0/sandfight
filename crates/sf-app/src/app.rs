@@ -118,6 +118,7 @@ fn bench_setup() -> LocalSetup {
     setup.set_seat_count(4);
     setup.seats = vec![Seat::Bot(sf_game::BotLevel::Moyen); 4];
     setup.settings.map_size = sf_game::MapSize::Huge;
+    setup.settings.terrain = sf_game::TerrainMode::Drawn;
     setup
 }
 
@@ -398,6 +399,10 @@ impl App {
     }
 
     pub fn load(&mut self, scene: Scene, size: SandboxSize) {
+        if scene == Scene::Generee {
+            self.sandbox
+                .reseed(SEED ^ (self.rl.get_time() * 1000.0) as u64);
+        }
         self.sandbox.load(scene, size);
         self.census.reset();
         self.grid.invalidate();
@@ -916,7 +921,7 @@ impl App {
             self.blank_frame();
             return;
         };
-        if phase == OnlinePhase::Build {
+        if matches!(phase, OnlinePhase::Build | OnlinePhase::Playing) {
             self.dispatch(ScreenEvent::OnlineBuild);
             return;
         }

@@ -57,9 +57,29 @@ impl CrateRate {
     }
 }
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TerrainMode {
+    #[default]
+    Drawn,
+    Generated,
+}
+
+impl TerrainMode {
+    pub const ALL: [TerrainMode; 2] = [TerrainMode::Generated, TerrainMode::Drawn];
+
+    pub fn name_fr(self) -> &'static str {
+        match self {
+            TerrainMode::Drawn => "Dessiné",
+            TerrainMode::Generated => "Généré",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct GameSettings {
     pub map_size: MapSize,
+    #[serde(default)]
+    pub terrain: TerrainMode,
     pub max_players: u8,
     pub units_per_player: u8,
     pub unit_hp: i32,
@@ -88,6 +108,7 @@ impl Default for GameSettings {
     fn default() -> GameSettings {
         GameSettings {
             map_size: MapSize::Medium,
+            terrain: TerrainMode::Drawn,
             max_players: 4,
             units_per_player: 2,
             unit_hp: 100,
@@ -123,6 +144,7 @@ impl GameSettings {
         }
         GameSettings {
             map_size: self.map_size,
+            terrain: self.terrain,
             max_players: self.max_players.clamp(2, 8),
             units_per_player: self.units_per_player.clamp(1, 4),
             unit_hp: self.unit_hp.clamp(10, MAX_HP),

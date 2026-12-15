@@ -44,7 +44,7 @@ pub struct Layout {
     pub tools: [Rect; 3],
     pub brush_slider: Rect,
     pub explosion_slider: Rect,
-    pub scenes: [Rect; 3],
+    pub scenes: [Rect; 4],
     pub sizes: [Rect; 4],
     pub controls: [Rect; 3],
     pub stats: Rect,
@@ -129,7 +129,7 @@ pub fn layout(screen: (i32, i32), material_count: usize) -> Layout {
     let [brush_slider] = cursor.row::<1>(1);
     let [explosion_slider] = cursor.row::<1>(1);
     cursor.gap();
-    let scenes = cursor.row::<3>(3);
+    let scenes = cursor.row::<4>(2);
     let sizes = cursor.row::<4>(2);
     cursor.gap();
     let controls = cursor.row::<3>(3);
@@ -171,7 +171,7 @@ mod tests {
         for screen in [(800, 600), (1920, 1080)] {
             let l = layout(screen, 13);
             let widgets = l.widgets();
-            assert_eq!(widgets.len(), 13 + 3 + 2 + 3 + 4 + 3);
+            assert_eq!(widgets.len(), 13 + 3 + 2 + 4 + 4 + 3);
             for (i, a) in widgets.iter().enumerate() {
                 assert!(a.x >= l.panel.x && a.x + a.w <= l.panel.x + l.panel.w);
                 assert!(a.y >= 0 && a.y + a.h <= l.panel.h);
