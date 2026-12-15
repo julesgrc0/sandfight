@@ -25,6 +25,7 @@ pub mod hud;
 pub mod hud_anim;
 pub mod input;
 pub mod interp;
+pub mod key_names;
 pub mod keymap;
 pub mod layout;
 pub mod match_source;

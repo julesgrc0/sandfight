@@ -21,6 +21,7 @@ use crate::hud::{
 use crate::hud_anim::HudAnim;
 use crate::input::{ALL_KEYS, ARROW_PAN_CELLS, Command, FrameInput, commands};
 use crate::interp::Motion;
+use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
 use crate::layout::{Layout, Rect as ViewRect, layout, ui_scale};
 use crate::match_source::MatchSource;
@@ -257,6 +258,7 @@ pub struct App {
     audio: Option<SoundBank>,
     ui: UiResources,
     probe: Option<BenchProbe>,
+    key_names: KeyNames,
     pub(crate) rl: RaylibHandle,
     thread: RaylibThread,
 }
@@ -332,6 +334,7 @@ impl App {
             audio,
             ui: ui_resources,
             probe: None,
+            key_names: KeyNames::default(),
             rl,
             thread,
         };
@@ -444,6 +447,7 @@ impl App {
             Screen::JoinForm => self.join_editing = None,
             Screen::Settings(_) if opening_settings => {
                 self.settings_state = SettingsState::default();
+                self.key_names = read_layout(&self.rl);
             }
             _ => {}
         }
@@ -991,6 +995,7 @@ impl App {
             layout: &layout,
             tab: self.settings_state.tab,
             bindings: &self.settings.bindings,
+            key_names: &self.key_names,
             capture: self.settings_state.capture,
             first_row: self.settings_state.first_row,
             notice: self.settings_state.notice_at(now),

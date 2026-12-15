@@ -6,7 +6,7 @@ pub const WARMUP_SECONDS: f32 = 1.0;
 pub const CHECKSUM_TICK: u64 = 600;
 pub const BENCH_SEED: u64 = 7;
 pub const JUMP_FACTOR: f32 = 3.0;
-pub const MIN_JUMP_PIXELS: f32 = 1.0;
+pub const MIN_JUMP_PIXELS: f32 = 4.0;
 pub const REPORT_FILE: &str = "bench-graphics.json";
 const FLAG: &str = "--bench-graphics";
 
@@ -64,24 +64,30 @@ pub struct CameraSmoothness {
 pub struct CameraTrack {
     last: Option<(f32, f32)>,
     steps: Vec<f32>,
+    speeds: Vec<f32>,
 }
 
 impl CameraTrack {
-    pub fn push(&mut self, center_px: (f32, f32)) {
+    pub fn push(&mut self, center_px: (f32, f32), seconds: f32) {
         if let Some(last) = self.last {
-            self.steps
-                .push((center_px.0 - last.0).hypot(center_px.1 - last.1));
+            let step = (center_px.0 - last.0).hypot(center_px.1 - last.1);
+            self.steps.push(step);
+            self.speeds.push(step / seconds.max(f32::EPSILON));
         }
         self.last = Some(center_px);
     }
 
     pub fn summary(&self) -> CameraSmoothness {
-        let median_step_px = median(&self.steps);
-        let threshold = (median_step_px * JUMP_FACTOR).max(MIN_JUMP_PIXELS);
+        let limit = median(&self.speeds) * JUMP_FACTOR;
         CameraSmoothness {
             max_step_px: maximum(&self.steps),
-            median_step_px,
-            jumps: self.steps.iter().filter(|step| **step > threshold).count(),
+            median_step_px: median(&self.steps),
+            jumps: self
+                .steps
+                .iter()
+                .zip(&self.speeds)
+                .filter(|(step, speed)| **step > MIN_JUMP_PIXELS && **speed > limit)
+                .count(),
         }
     }
 }
@@ -137,7 +143,7 @@ impl BenchProbe {
         }
         self.upload.push(sample.upload_ms);
         self.max_particles = self.max_particles.max(sample.particles);
-        self.camera.push(sample.camera_px);
+        self.camera.push(sample.camera_px, sample.seconds);
     }
 
     pub fn observe_tick(&mut self, tick: u64, checksum: impl FnOnce() -> u64) {
@@ -295,7 +301,7 @@ mod tests {
     fn steady_camera_has_no_jump() {
         let mut track = CameraTrack::default();
         for index in 0..50 {
-            track.push((index as f32 * 2.0, 0.0));
+            track.push((index as f32 * 2.0, 0.0), 1.0 / 60.0);
         }
         let summary = track.summary();
         assert_eq!(summary.jumps, 0);
@@ -309,7 +315,7 @@ mod tests {
         let mut x = 0.0;
         for index in 0..50 {
             x += if index == 25 { 40.0 } else { 2.0 };
-            track.push((x, 0.0));
+            track.push((x, 0.0), 1.0 / 60.0);
         }
         let summary = track.summary();
         assert_eq!(summary.jumps, 1);
@@ -317,13 +323,25 @@ mod tests {
     }
 
     #[test]
-    fn a_still_camera_only_jumps_past_one_pixel() {
+    fn a_long_frame_with_a_matching_step_is_not_a_jump() {
+        let mut track = CameraTrack::default();
+        let mut x = 0.0;
+        for index in 0..50 {
+            let long = index == 25;
+            x += if long { 20.0 } else { 10.0 };
+            track.push((x, 0.0), if long { 2.0 / 60.0 } else { 1.0 / 60.0 });
+        }
+        assert_eq!(track.summary().jumps, 0);
+    }
+
+    #[test]
+    fn a_still_camera_only_jumps_past_four_pixels() {
         let mut track = CameraTrack::default();
         for _ in 0..10 {
-            track.push((5.0, 5.0));
+            track.push((5.0, 5.0), 1.0 / 60.0);
         }
-        track.push((5.5, 5.0));
-        track.push((9.0, 5.0));
+        track.push((5.5, 5.0), 1.0 / 60.0);
+        track.push((14.0, 5.0), 1.0 / 60.0);
         assert_eq!(track.summary().jumps, 1);
     }
 

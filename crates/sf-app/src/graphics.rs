@@ -312,7 +312,7 @@ impl GraphicsSettings {
                 true,
                 true,
                 Normal,
-                true,
+                false,
                 true,
                 TerrainRate::EveryFrame,
             ),
@@ -437,10 +437,10 @@ mod tests {
     }
 
     #[test]
-    fn quality_and_ultra_add_light_and_interpolation() {
+    fn quality_adds_interpolation_and_ultra_adds_the_light() {
         let quality = GraphicsSettings::for_preset(Preset::Quality, false);
         assert_eq!(quality.fps_limit, FpsLimit::Fps120);
-        assert!(quality.interpolation && quality.explosion_light);
+        assert!(quality.interpolation && !quality.explosion_light);
         assert_eq!(quality.particles, ParticleLevel::Normal);
         let ultra = GraphicsSettings::for_preset(Preset::Ultra, false);
         assert_eq!(ultra.fps_limit, FpsLimit::Unlimited);

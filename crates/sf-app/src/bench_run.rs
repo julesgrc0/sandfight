@@ -3,7 +3,9 @@ use crate::bench::{
     BENCH_SEED, BenchReport, BenchResult, CHECKSUM_TICK, REPORT_FILE, checksums_equal,
 };
 use crate::bench_checks::animation_checks;
-use crate::graphics::{FpsLimit, GraphicsSettings, PRESETS, Preset};
+use crate::graphics::{
+    FpsLimit, GraphicsOption, GraphicsSettings, PRESETS, ParticleLevel, Preset, TerrainRate,
+};
 use std::time::{Duration, Instant};
 
 const WINDOW: (i32, i32) = (1280, 720);
@@ -38,8 +40,36 @@ impl Mode {
     }
 }
 
-fn measure(app: &mut App, preset: Preset, mode: Mode, seconds: f32) -> BenchResult {
-    app.start_bench_match(mode.graphics(preset), BENCH_SEED);
+type Variation = (&'static str, fn(&mut GraphicsSettings));
+
+const VARIATIONS: [Variation; 7] = [
+    ("Equilibre", |_| {}),
+    ("+interpolation", |graphics| {
+        graphics.step(GraphicsOption::Interpolation, 1, false);
+    }),
+    ("+lumiere", |graphics| {
+        graphics.step(GraphicsOption::ExplosionLight, 1, false);
+    }),
+    ("+particules max", |graphics| {
+        graphics.particles = ParticleLevel::Many;
+    }),
+    ("-animations", |graphics| graphics.animations = false),
+    ("-particules", |graphics| {
+        graphics.particles = ParticleLevel::None;
+    }),
+    ("terrain 30 Hz", |graphics| {
+        graphics.terrain_rate = TerrainRate::ThirtyHz;
+    }),
+];
+
+fn measure(
+    app: &mut App,
+    name: &str,
+    mode: &str,
+    graphics: GraphicsSettings,
+    seconds: f32,
+) -> BenchResult {
+    app.start_bench_match(graphics, BENCH_SEED);
     let started = Instant::now();
     let give_up = Duration::from_secs_f32(seconds * GIVE_UP_FACTOR + GIVE_UP_MARGIN_SECONDS);
     let mut completed = true;
@@ -52,10 +82,8 @@ fn measure(app: &mut App, preset: Preset, mode: Mode, seconds: f32) -> BenchResu
     }
     let probe = app.finish_bench_match();
     probe
-        .map(|probe| probe.finish(preset.label(), mode.label(), completed))
-        .unwrap_or_else(|| {
-            crate::bench::BenchProbe::new(0.0).finish(preset.label(), mode.label(), false)
-        })
+        .map(|probe| probe.finish(name, mode, completed))
+        .unwrap_or_else(|| crate::bench::BenchProbe::new(0.0).finish(name, mode, false))
 }
 
 pub fn run(seconds: f32) {
@@ -63,10 +91,23 @@ pub fn run(seconds: f32) {
     let mut results = Vec::new();
     for mode in MODES {
         for preset in PRESETS {
-            let result = measure(&mut app, preset, mode, seconds);
+            let result = measure(
+                &mut app,
+                preset.label(),
+                mode.label(),
+                mode.graphics(preset),
+                seconds,
+            );
             println!("{}", result.line());
             results.push(result);
         }
+    }
+    for (name, vary) in VARIATIONS {
+        let mut graphics = Mode::Free.graphics(Preset::Balanced);
+        vary(&mut graphics);
+        let result = measure(&mut app, name, "variante", graphics, seconds);
+        println!("{}", result.line());
+        results.push(result);
     }
     let animation_checks = animation_checks();
     for check in &animation_checks {
