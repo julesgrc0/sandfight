@@ -12,9 +12,12 @@ pub use link::{JoinLink, LinkError};
 pub use memory::{MemoryNetwork, MemoryTransport};
 #[cfg(feature = "native-rtc")]
 pub use rtc::NativeBackend;
+#[cfg(target_os = "emscripten")]
+pub use rtc::WebBackend;
 pub use rtc::{
     Backend, BackendCommand, BackendEvent, CHANNEL_ID, CONNECT_TIMEOUT_MS, ConnId, DEFAULT_ICE,
-    GATHER_TIMEOUT_MS, MAX_REASSEMBLED, Role, RtcCore, RtcTransport,
+    GATHER_TIMEOUT_MS, HandleTable, MAX_REASSEMBLED, Role, RtcCore, RtcTransport, WebRecord,
+    parse_record, translate_record,
 };
 pub use signaling::{
     CHANNEL_LABEL, HEARTBEAT_INTERVAL_MS, MAX_SIGNAL_FRAME, PEERJS_CLIENT_VERSION, PEERJS_KEY,
