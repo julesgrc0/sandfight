@@ -1660,6 +1660,8 @@ impl App {
         if run.acknowledged != Some(current) {
             if run.card_for != Some(current) {
                 run.card_for = Some(current);
+                self.panel_view = PanelView::default();
+                self.panel_gesture = PanelGesture::default();
                 self.restart_screen_clock();
             }
             if is_online || self.turn_card(current) {
@@ -1689,7 +1691,8 @@ impl App {
         }
         let (ui, gesture) = self.scroll_panel(screen, run.settings.materials.len(), &input);
         let viewport_size = viewport_screen(&ui);
-        let over_ui = ui.over_ui(input.mouse, false) || gesture.captured;
+        let over_ui =
+            ui.over_ui(input.mouse, false) || ui.over_floating(input.mouse) || gesture.captured;
         let viewport_mouse = (
             input.mouse.0 - ui.viewport.x as f32,
             input.mouse.1 - ui.viewport.y as f32,
@@ -1811,13 +1814,16 @@ impl App {
             &run.settings.materials,
             gesture.dragged,
         );
+        let floating = self
+            .ui
+            .draw_build_floating(&mut d, &ui, &state, gesture.dragged);
         let fold_clicked = self.ui.draw_panel_chrome(&mut d, &ui, gesture.dragged);
         draw_veil(&mut d, screen, veil);
         drop(d);
         if fold_clicked {
             self.toggle_panel();
         }
-        for action in actions {
+        for action in actions.into_iter().chain(floating) {
             self.play_click();
             match action {
                 BuildAction::Select(material) => {

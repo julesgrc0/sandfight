@@ -7,7 +7,7 @@ use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
-use crate::layout::{Layout, ROW, Rect as ViewRect};
+use crate::layout::{Layout, PAD, ROW, Rect as ViewRect};
 use crate::menu_plan::{
     MenuMetrics, MenuPlan, Slot, card_around, client_items, host_items, join_items, result_items,
     setup_items, titled_items,
@@ -628,6 +628,55 @@ impl UiResources {
             }
         }
         self.draw_controls(d, layout, state, &mut actions);
+        d.gui_unlock();
+        self.dense.set(false);
+        actions
+    }
+
+    pub fn draw_build_floating(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        layout: &Layout,
+        state: &BuildPanelState,
+        locked: bool,
+    ) -> Vec<BuildAction> {
+        let mut actions = Vec::new();
+        let Some(bar) = layout.floating else {
+            return actions;
+        };
+        let colors = theme();
+        let scale = layout.scale;
+        self.update_text_size(d, scale);
+        d.draw_rectangle(
+            bar.timer.x,
+            bar.timer.y,
+            bar.timer.w,
+            bar.timer.h,
+            self.tint(colors.panel),
+        );
+        let text = format!(
+            "{} : {} s",
+            crate::hud::player_name(state.player),
+            state.seconds_left
+        );
+        let inner = ViewRect {
+            x: bar.timer.x + PAD * scale,
+            ..bar.timer
+        };
+        self.draw_label(d, &text, &inner, scale, colors.accent);
+        self.dense.set(true);
+        if locked {
+            d.gui_lock();
+        }
+        if self.press(
+            d,
+            bounds(&bar.done),
+            ("Terminé", None),
+            Emphasis::Primary,
+            true,
+        ) {
+            actions.push(BuildAction::Done);
+        }
         d.gui_unlock();
         self.dense.set(false);
         actions

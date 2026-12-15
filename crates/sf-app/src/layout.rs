@@ -33,6 +33,16 @@ pub const DRAG_THRESHOLD: f32 = 6.0;
 pub const SCROLLBAR_WIDTH: i32 = 2;
 pub const SCROLLBAR_MIN_THUMB: i32 = 8;
 
+pub const FLOATING_TIMER_WIDTH: i32 = 88;
+pub const FLOATING_DONE_WIDTH: i32 = 48;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FloatingBar {
+    pub group: Rect,
+    pub timer: Rect,
+    pub done: Rect,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct PanelView {
     pub scroll: i32,
@@ -124,9 +134,14 @@ pub struct Layout {
     pub max_scroll: i32,
     pub collapsed: bool,
     pub fold: Option<Rect>,
+    pub floating: Option<FloatingBar>,
 }
 
 impl Layout {
+    pub fn over_floating(&self, p: (f32, f32)) -> bool {
+        self.floating.is_some_and(|bar| bar.group.contains(p))
+    }
+
     pub fn content_bottom(&self) -> i32 {
         self.content
     }
@@ -178,6 +193,35 @@ impl Layout {
             y: PAD * scale,
             w: ROW * scale,
             h: ROW * scale,
+        });
+        self.floating = self.collapsed.then(|| {
+            let gap = PAD * scale;
+            let done_w = FLOATING_DONE_WIDTH * scale;
+            let timer_w = FLOATING_TIMER_WIDTH * scale;
+            let y = PAD * scale;
+            let h = ROW * scale;
+            let done_x = screen.0 - gap - done_w;
+            let timer_x = done_x - gap - timer_w;
+            FloatingBar {
+                group: Rect {
+                    x: timer_x,
+                    y,
+                    w: screen.0 - gap - timer_x,
+                    h,
+                },
+                timer: Rect {
+                    x: timer_x,
+                    y,
+                    w: timer_w,
+                    h,
+                },
+                done: Rect {
+                    x: done_x,
+                    y,
+                    w: done_w,
+                    h,
+                },
+            }
         });
         self
     }
@@ -301,6 +345,7 @@ fn layout_at(screen: (i32, i32), material_count: usize, scale: i32) -> Layout {
         max_scroll: 0,
         collapsed: false,
         fold: None,
+        floating: None,
     }
 }
 
@@ -414,6 +459,35 @@ mod tests {
             assert!(l.over_ui((fold.x as f32 + 1.0, fold.y as f32 + 1.0), false));
             assert!(l.scrollbar().is_none());
         }
+    }
+
+    #[test]
+    fn floating_bar_sits_top_right_inside_the_screen_clear_of_the_fold() {
+        for screen in [(844, 390), (740, 360), (667, 375)] {
+            let l = layout(screen, 13, true, view(0, true));
+            let bar = l.floating.unwrap();
+            let fold = l.fold.unwrap();
+            assert!(bar.group.x >= 0 && bar.group.x + bar.group.w <= screen.0);
+            assert!(bar.group.y >= 0 && bar.group.y + bar.group.h <= screen.1);
+            assert!(!bar.group.intersects(&fold), "{screen:?}");
+            assert!(!bar.timer.intersects(&bar.done));
+            assert_eq!(bar.done.x + bar.done.w, screen.0 - PAD * l.scale);
+            assert!(l.over_floating((bar.done.x as f32 + 1.0, bar.done.y as f32 + 1.0)));
+            assert!(!l.over_floating((fold.x as f32 + 1.0, fold.y as f32 + 1.0)));
+        }
+        let open = layout((844, 390), 13, true, PanelView::default());
+        assert!(open.floating.is_none());
+    }
+
+    #[test]
+    fn floating_bar_texts_fit_their_slots() {
+        use sf_assets::Font;
+        let font = Font::load();
+        let l = layout((844, 390), 13, true, view(0, true));
+        let bar = l.floating.unwrap();
+        let width = |text: &str| font.measure(text).0 as i32 * l.scale;
+        assert!(width("Joueur 4 : 120 s") + PAD * l.scale <= bar.timer.w);
+        assert!(width("Terminé") <= bar.done.w - 4);
     }
 
     #[test]
