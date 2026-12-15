@@ -10,6 +10,8 @@ unsafe extern "C" {
     fn emscripten_run_script(script: *const c_char);
     fn sf_location_hash(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_location_search(buffer: *mut u8, capacity: c_int) -> c_int;
+    fn sf_storage_get(buffer: *mut u8, capacity: c_int) -> c_int;
+    fn sf_storage_set(text: *const c_char);
     fn emscripten_get_element_css_size(
         target: *const c_char,
         width: *mut f64,
@@ -67,6 +69,19 @@ pub fn page_hash() -> String {
 
 pub fn page_search() -> String {
     page_string(sf_location_search)
+}
+
+pub fn storage_read() -> Option<String> {
+    let text = page_string(sf_storage_get);
+    (!text.is_empty()).then_some(text)
+}
+
+pub fn storage_write(text: &str) -> bool {
+    let Ok(text) = std::ffi::CString::new(text) else {
+        return false;
+    };
+    unsafe { sf_storage_set(text.as_ptr()) };
+    true
 }
 
 pub fn web_launch_link() -> Option<JoinLink> {

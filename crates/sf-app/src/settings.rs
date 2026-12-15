@@ -1,0 +1,270 @@
+use crate::bindings::Bindings;
+use serde::{Deserialize, Serialize};
+#[cfg(not(target_os = "emscripten"))]
+use std::path::{Path, PathBuf};
+
+pub const SETTINGS_VERSION: u32 = 1;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub version: u32,
+    pub bindings: Bindings,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            version: SETTINGS_VERSION,
+            bindings: Bindings::default(),
+        }
+    }
+}
+
+impl Settings {
+    pub fn parse(text: &str) -> Result<Settings, serde_json::Error> {
+        serde_json::from_str(text)
+    }
+
+    pub fn to_json(&self) -> String {
+        serde_json::to_string_pretty(self).unwrap_or_default()
+    }
+
+    pub fn from_stored(text: Option<&str>) -> Settings {
+        let Some(text) = text else {
+            return Settings::default();
+        };
+        match Settings::parse(text) {
+            Ok(settings) => settings,
+            Err(error) => {
+                log::warn!("settings unreadable, using defaults: {error}");
+                Settings::default()
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Platform {
+    MacOs,
+    Windows,
+    Linux,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Environment {
+    pub home: Option<String>,
+    pub xdg_config_home: Option<String>,
+    pub app_data: Option<String>,
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn non_empty(value: Option<&String>) -> Option<&str> {
+    value.map(String::as_str).filter(|value| !value.is_empty())
+}
+
+#[cfg(not(target_os = "emscripten"))]
+pub fn config_path(platform: Platform, env: &Environment) -> Option<PathBuf> {
+    let home = non_empty(env.home.as_ref());
+    match platform {
+        Platform::MacOs => Some(
+            PathBuf::from(home?)
+                .join("Library")
+                .join("Application Support")
+                .join("Sand Fight")
+                .join("settings.json"),
+        ),
+        Platform::Windows => Some(
+            PathBuf::from(non_empty(env.app_data.as_ref())?)
+                .join("Sand Fight")
+                .join("settings.json"),
+        ),
+        Platform::Linux => {
+            let base = match non_empty(env.xdg_config_home.as_ref()) {
+                Some(xdg) => PathBuf::from(xdg),
+                None => PathBuf::from(home?).join(".config"),
+            };
+            Some(base.join("sandfight").join("settings.json"))
+        }
+    }
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn current_platform() -> Platform {
+    if cfg!(target_os = "macos") {
+        Platform::MacOs
+    } else if cfg!(windows) {
+        Platform::Windows
+    } else {
+        Platform::Linux
+    }
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn current_environment() -> Environment {
+    Environment {
+        home: std::env::var("HOME").ok(),
+        xdg_config_home: std::env::var("XDG_CONFIG_HOME").ok(),
+        app_data: std::env::var("APPDATA").ok(),
+    }
+}
+
+#[cfg(not(target_os = "emscripten"))]
+pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(".tmp");
+    let temporary = PathBuf::from(temporary);
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(&temporary, path)
+}
+
+#[cfg(not(target_os = "emscripten"))]
+pub fn load() -> Settings {
+    let Some(path) = config_path(current_platform(), &current_environment()) else {
+        log::warn!("no settings directory, using defaults");
+        return Settings::default();
+    };
+    match std::fs::read_to_string(&path) {
+        Ok(text) => Settings::from_stored(Some(&text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+        Err(error) => {
+            log::warn!("settings unreadable, using defaults: {error}");
+            Settings::default()
+        }
+    }
+}
+
+#[cfg(not(target_os = "emscripten"))]
+pub fn save(settings: &Settings) {
+    let Some(path) = config_path(current_platform(), &current_environment()) else {
+        log::warn!("no settings directory, settings not saved");
+        return;
+    };
+    if let Err(error) = write_atomic(&path, &settings.to_json()) {
+        log::warn!("settings not saved: {error}");
+    }
+}
+
+#[cfg(target_os = "emscripten")]
+pub fn load() -> Settings {
+    Settings::from_stored(crate::web::storage_read().as_deref())
+}
+
+#[cfg(target_os = "emscripten")]
+pub fn save(settings: &Settings) {
+    if !crate::web::storage_write(&settings.to_json()) {
+        log::warn!("settings not saved");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bindings::Action;
+    use crate::input::Key;
+
+    #[test]
+    fn json_round_trip() {
+        let mut settings = Settings::default();
+        settings.bindings.assign(Action::Fire, 1, Key::F, Some('f'));
+        let loaded = Settings::parse(&settings.to_json()).unwrap();
+        assert_eq!(loaded, settings);
+    }
+
+    #[test]
+    fn partial_file_keeps_defaults() {
+        let loaded = Settings::parse(r#"{"bindings":{"Fire":[{"key":"F"}]}}"#).unwrap();
+        assert_eq!(loaded.version, SETTINGS_VERSION);
+        assert_eq!(
+            loaded.bindings.keys(Action::Fire).collect::<Vec<_>>(),
+            [Key::F]
+        );
+        assert_eq!(
+            loaded.bindings.keys(Action::Jump).collect::<Vec<_>>(),
+            [Key::Enter]
+        );
+        assert_eq!(Settings::parse("{}").unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn unknown_fields_are_ignored() {
+        let loaded = Settings::parse(r#"{"version":1,"graphics":{"x":1},"extra":true}"#).unwrap();
+        assert_eq!(loaded, Settings::default());
+    }
+
+    #[test]
+    fn invalid_content_gives_defaults() {
+        assert_eq!(Settings::from_stored(Some("not json")), Settings::default());
+        assert_eq!(Settings::from_stored(Some("[1,2]")), Settings::default());
+        assert_eq!(Settings::from_stored(None), Settings::default());
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn environment(home: &str, xdg: &str, app_data: &str) -> Environment {
+        let some = |value: &str| (!value.is_empty()).then(|| value.to_string());
+        Environment {
+            home: some(home),
+            xdg_config_home: some(xdg),
+            app_data: some(app_data),
+        }
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    #[test]
+    fn paths_per_platform() {
+        let env = environment("/home/ada", "", "");
+        assert_eq!(
+            config_path(Platform::MacOs, &env).unwrap(),
+            PathBuf::from("/home/ada")
+                .join("Library")
+                .join("Application Support")
+                .join("Sand Fight")
+                .join("settings.json")
+        );
+        assert_eq!(
+            config_path(Platform::Linux, &env).unwrap(),
+            PathBuf::from("/home/ada")
+                .join(".config")
+                .join("sandfight")
+                .join("settings.json")
+        );
+        let xdg = environment("/home/ada", "/cfg", "");
+        assert_eq!(
+            config_path(Platform::Linux, &xdg).unwrap(),
+            PathBuf::from("/cfg")
+                .join("sandfight")
+                .join("settings.json")
+        );
+        let windows = environment("", "", "C:\\Users\\ada\\AppData\\Roaming");
+        assert_eq!(
+            config_path(Platform::Windows, &windows).unwrap(),
+            PathBuf::from("C:\\Users\\ada\\AppData\\Roaming")
+                .join("Sand Fight")
+                .join("settings.json")
+        );
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    #[test]
+    fn missing_variables_give_no_path() {
+        let empty = Environment::default();
+        for platform in [Platform::MacOs, Platform::Windows, Platform::Linux] {
+            assert_eq!(config_path(platform, &empty), None);
+        }
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    #[test]
+    fn atomic_write_creates_directories_and_replaces() {
+        let root = std::env::temp_dir().join(format!("sandfight-settings-{}", std::process::id()));
+        let path = root.join("nested").join("settings.json");
+        write_atomic(&path, "first").unwrap();
+        write_atomic(&path, "second").unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
+        assert!(!root.join("nested").join("settings.json.tmp").exists());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+}

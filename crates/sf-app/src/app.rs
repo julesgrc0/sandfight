@@ -1,6 +1,7 @@
 use crate::actions::{Effect, Selection, UiAction, apply_action};
 use crate::audio::SoundBank;
 use crate::battle_view::{BattleView, HudFrame, WorldFrame};
+use crate::bindings::ALL_ACTIONS;
 use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::Camera;
 use crate::controls::BattleControls;
@@ -11,13 +12,19 @@ use crate::follow::Follow;
 use crate::gfx::{GridView, color};
 use crate::hotseat::HotSeatBuild;
 use crate::hud::{hud_layout, player_name, round_title, score_lines, winner_label};
-use crate::input::{ALL_KEYS, Command, FrameInput, Key, commands};
+use crate::input::{ALL_KEYS, Command, FrameInput, commands};
+use crate::keymap::keyboard_key;
 use crate::layout::{Layout, Rect as ViewRect, layout, ui_scale};
 use crate::match_source::MatchSource;
 use crate::net_backend::{self, AppTransport};
 use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::screens::{MENU_ITEMS, MenuItem, Screen, ScreenEvent, next_screen, resume_event};
+use crate::settings::{self, Settings};
+use crate::settings_screen::{
+    SettingsState, captured, clamp_first_row, first_row_at, released_notice, scrolled,
+    settings_layout,
+};
 use crate::setup::{LocalSetup, Seat};
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats};
@@ -25,7 +32,7 @@ use crate::theme::theme;
 use crate::timestep::Timestep;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyView, HostLobbyAction, HostLobbyView, JoinFormAction,
-    JoinFormView, PanelState, ResultCard, UiResources, overlay_lines,
+    JoinFormView, PanelState, ResultCard, SettingsAction, SettingsView, UiResources, overlay_lines,
 };
 use raylib::prelude::*;
 use sf_assets::{Rgba, Team};
@@ -41,35 +48,7 @@ const LINK_COPIED_SECONDS: f64 = 2.0;
 const JOIN_TEXT_CAPACITY: usize = 160;
 const NAME_TEXT_CAPACITY: usize = 33;
 const DEFAULT_PLAYER_NAME: &str = "Joueur";
-
-fn keyboard_key(key: Key) -> KeyboardKey {
-    match key {
-        Key::Space => KeyboardKey::KEY_SPACE,
-        Key::Enter => KeyboardKey::KEY_ENTER,
-        Key::F3 => KeyboardKey::KEY_F3,
-        Key::Left => KeyboardKey::KEY_LEFT,
-        Key::Right => KeyboardKey::KEY_RIGHT,
-        Key::Up => KeyboardKey::KEY_UP,
-        Key::Down => KeyboardKey::KEY_DOWN,
-        Key::PageUp => KeyboardKey::KEY_PAGE_UP,
-        Key::PageDown => KeyboardKey::KEY_PAGE_DOWN,
-        Key::Delete => KeyboardKey::KEY_DELETE,
-        Key::A => KeyboardKey::KEY_A,
-        Key::D => KeyboardKey::KEY_D,
-        Key::W => KeyboardKey::KEY_W,
-        Key::S => KeyboardKey::KEY_S,
-        Key::Q => KeyboardKey::KEY_Q,
-        Key::Backspace => KeyboardKey::KEY_BACKSPACE,
-        Key::Tab => KeyboardKey::KEY_TAB,
-        Key::Shift => KeyboardKey::KEY_LEFT_SHIFT,
-        Key::Escape => KeyboardKey::KEY_ESCAPE,
-        Key::Num1 => KeyboardKey::KEY_ONE,
-        Key::Num2 => KeyboardKey::KEY_TWO,
-        Key::Num3 => KeyboardKey::KEY_THREE,
-        Key::Num4 => KeyboardKey::KEY_FOUR,
-        Key::Num5 => KeyboardKey::KEY_FIVE,
-    }
-}
+const NOTICE_SECONDS: f64 = 2.5;
 
 fn read_input(rl: &RaylibHandle) -> FrameInput {
     let mouse = rl.get_mouse_position();
@@ -84,11 +63,13 @@ fn read_input(rl: &RaylibHandle) -> FrameInput {
         right_pressed: rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_RIGHT),
         right_released: rl.is_mouse_button_released(MouseButton::MOUSE_BUTTON_RIGHT),
         pressed: ALL_KEYS
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|key| rl.is_key_pressed(keyboard_key(*key)))
             .collect(),
         down: ALL_KEYS
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|key| rl.is_key_down(keyboard_key(*key)))
             .collect(),
     }
@@ -219,6 +200,8 @@ pub struct App {
     quit_requested: bool,
     escape: EscapeLatch,
     escape_pressed: bool,
+    settings: Settings,
+    settings_state: SettingsState,
     audio: Option<SoundBank>,
     ui: UiResources,
     pub(crate) rl: RaylibHandle,
@@ -247,6 +230,7 @@ impl App {
             rl.set_target_fps(60);
             rl.set_window_min_size(640, 360);
         }
+        let settings = settings::load();
         let ui_resources = UiResources::load(&mut rl, &thread);
         let battle = BattleView::load(&mut rl, &thread);
         let audio = SoundBank::new();
@@ -289,6 +273,8 @@ impl App {
             quit_requested: false,
             escape: EscapeLatch::default(),
             escape_pressed: false,
+            settings,
+            settings_state: SettingsState::default(),
             audio,
             ui: ui_resources,
             rl,
@@ -351,6 +337,10 @@ impl App {
         let starting_online = matches!(event, ScreenEvent::StartOnline | ScreenEvent::OnlineBuild);
         let opening_host = event == ScreenEvent::Menu(MenuItem::Host);
         let resuming = event == ScreenEvent::Resume;
+        let opening_settings = matches!(
+            event,
+            ScreenEvent::OpenSettings | ScreenEvent::Menu(MenuItem::Settings)
+        );
         if let Some(next) = next_screen(&self.screen, &event) {
             self.screen = next;
         }
@@ -360,6 +350,9 @@ impl App {
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
+            Screen::Settings(_) if opening_settings => {
+                self.settings_state = SettingsState::default();
+            }
             _ => {}
         }
         if resuming && let Some(event) = self.online_resume_event() {
@@ -491,7 +484,7 @@ impl App {
             brush,
             material,
             timestep: Timestep::new(),
-            controls: BattleControls::new(),
+            controls: BattleControls::with_bindings(self.settings.bindings.clone()),
             follow: Follow::new(),
             effects: Effects::new(),
             tracker: UnitTracker::new(),
@@ -518,6 +511,7 @@ impl App {
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
+            Screen::Settings(_) => self.frame_settings(),
             Screen::Build => self.frame_run(Self::build_frame),
             Screen::Battle => self.frame_run(Self::battle_frame),
             Screen::RoundEnd => self.frame_run(Self::round_end_frame),
@@ -749,15 +743,109 @@ impl App {
         }
     }
 
-    fn frame_paused(&mut self) {
-        if let Some(mut run) = self.run.take() {
-            let event = self.pump_online(&mut run, true);
-            self.run = Some(run);
-            if let Some(event) = event {
+    fn pump_paused(&mut self) -> bool {
+        let Some(mut run) = self.run.take() else {
+            return false;
+        };
+        let event = self.pump_online(&mut run, true);
+        self.run = Some(run);
+        let Some(event) = event else {
+            return false;
+        };
+        self.blank_frame();
+        self.dispatch(event);
+        true
+    }
+
+    fn commit_settings(&mut self) {
+        settings::save(&self.settings);
+        if let Some(run) = self.run.as_mut() {
+            run.controls.set_bindings(self.settings.bindings.clone());
+        }
+    }
+
+    fn frame_settings(&mut self) {
+        if self.pump_paused() {
+            return;
+        }
+        let now = self.rl.get_time();
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen);
+        let layout = settings_layout(screen, scale);
+        let input = read_input(&self.rl);
+        let mut typed = Vec::new();
+        while let Some(character) = self.rl.get_char_pressed() {
+            typed.push(character);
+        }
+        if self.escape_pressed {
+            if self.settings_state.capture.take().is_none() {
                 self.blank_frame();
-                self.dispatch(event);
+                self.dispatch(ScreenEvent::Back);
                 return;
             }
+        } else if let Some((action, slot)) = self.settings_state.capture
+            && let Some((key, glyph)) = captured(&input.pressed, &typed)
+        {
+            let released = self.settings.bindings.assign(action, slot, key, glyph);
+            self.settings_state.capture = None;
+            self.settings_state.notice =
+                released_notice(&released).map(|text| (text, now + NOTICE_SECONDS));
+            self.commit_settings();
+        }
+        let total = ALL_ACTIONS.len();
+        let visible = layout.visible_rows;
+        let mut first_row = self.settings_state.first_row;
+        if layout.list.contains(input.mouse) {
+            first_row = scrolled(first_row, input.wheel, total, visible);
+        }
+        if input.left_down && total > visible && layout.bar.contains(input.mouse) {
+            first_row = first_row_at(&layout.bar, input.mouse.1, total, visible);
+        }
+        self.settings_state.first_row = clamp_first_row(first_row, total, visible);
+        let view = SettingsView {
+            layout: &layout,
+            tab: self.settings_state.tab,
+            bindings: &self.settings.bindings,
+            capture: self.settings_state.capture,
+            first_row: self.settings_state.first_row,
+            notice: self.settings_state.notice_at(now),
+            mouse: input.mouse,
+            right_pressed: input.right_pressed,
+        };
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        let actions = self.ui.draw_settings(&mut d, scale, &view);
+        drop(d);
+        for action in actions {
+            self.play_click();
+            match action {
+                SettingsAction::Tab(tab) => self.settings_state.tab = tab,
+                SettingsAction::Capture(action, slot) => {
+                    self.settings_state.capture = Some((action, slot));
+                    self.settings_state.notice = None;
+                }
+                SettingsAction::Clear(action, slot) => {
+                    self.settings.bindings.clear(action, slot);
+                    self.settings_state.capture = None;
+                    self.commit_settings();
+                }
+                SettingsAction::Defaults => {
+                    self.settings.bindings.reset();
+                    self.settings_state.capture = None;
+                    self.settings_state.notice = None;
+                    self.commit_settings();
+                }
+                SettingsAction::Back => {
+                    self.dispatch(ScreenEvent::Back);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn frame_paused(&mut self) {
+        if self.pump_paused() {
+            return;
         }
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
@@ -769,11 +857,16 @@ impl App {
             screen,
             scale,
             "Pause",
-            &[("Reprendre", true), ("Abandonner", true)],
+            &[
+                ("Reprendre", true),
+                ("Réglages", true),
+                ("Abandonner", true),
+            ],
         );
         drop(d);
         match (clicked, escape) {
-            (Some(1), _) => self.dispatch(ScreenEvent::Abandon),
+            (Some(2), _) => self.dispatch(ScreenEvent::Abandon),
+            (Some(1), _) => self.dispatch(ScreenEvent::OpenSettings),
             (Some(_), _) | (None, true) => self.dispatch(ScreenEvent::Resume),
             (None, false) => {}
         }
@@ -1139,6 +1232,10 @@ impl App {
                 }
                 _ => {}
             }
+        }
+        let key_zoom = run.controls.zoom_steps(&input);
+        if key_zoom != 0 {
+            run.camera.zoom_by(key_zoom, input.mouse, screen);
         }
         let source = run.source.as_mut()?;
         let cell = run.camera.cell_at(input.mouse, screen);

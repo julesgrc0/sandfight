@@ -36,6 +36,11 @@
 - Les armes comptent 14 types, avec mines, caisses et mort subite ; SAVE_VERSION vaut 2.
 - Le rasterizer d'icônes garde un décalage d'un demi-pixel et un seuil d'encre alpha >= 96 plutôt que 128 : avec la règle littérale, les traits d'1 px aux échelles 2 et 3 tombent entre deux pixels et les contours cassent.
 
+- Les touches de combat sont des actions (bindings.rs) à deux emplacements ; le code touche suit la position physique QWERTY de raylib, donc à la capture on mémorise aussi le caractère tapé (get_char_pressed) pour afficher le bon libellé sur un clavier AZERTY. Échap n'est jamais personnalisable.
+- Les réglages sont un JSON versionné avec #[serde(default)] partout : fichier partiel ou ancien accepté, champ inconnu ignoré, touche inconnue ignorée, fichier invalide remplacé par les défauts avec un avertissement. Natif : fichier écrit atomiquement (temporaire puis rename) dans le dossier de configuration de l'OS ; web : localStorage clé sandfight.settings via sf_storage_get et sf_storage_set (sf_net.js).
+- L'écran Réglages défile par lignes entières (molette et barre) plutôt qu'au pixel : pas de scissor, et les lignes visibles sont toujours complètes. Pendant la capture d'une touche, le texte « Appuyez sur une touche » est affiché sous la liste car il ne tient pas dans un bouton.
+- Depuis la pause, l'écran Réglages pompe le réseau comme la pause (pump_paused) pour garder la connexion en ligne.
+
 ## Web et site
 
 - site/ : SvelteKit 3 (bun), Svelte 5, Tailwind 4, daisyUI 5 avec le thème sandfight, Pixelify Sans, @lucide/svelte, adapter-static.
