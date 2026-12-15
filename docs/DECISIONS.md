@@ -66,6 +66,11 @@
 - Navigation des menus : nav.rs enregistre les zones cliquables de la frame dans ui.rs (boutons et bascules via UiResources::button et toggled), le focus est déplacé à la croix et au stick avec répétition (0,4 s puis 0,12 s), Croix valide, Rond revient comme Échap, Options met en pause. Le focus n'apparaît qu'après une pression de manette et disparaît au mouvement de souris.
 - Construction : le stick gauche déplace le curseur système (500 px/s) et Croix peint tant que le focus de menu est masqué ; la croix directionnelle montre le focus pour les boutons du panneau. L1 et R1 font défiler les listes de Réglages.
 - Web : raylib-emscripten lit navigator.getGamepads par emscripten_get_gamepad_status ; le navigateur n'expose la manette qu'après une première pression de bouton, donc l'écran peut ignorer la manette jusque-là. Aucune aide du HUD ne cite de touche, donc rien à remplacer par des noms de boutons.
+- Clavier, manette et toucher alimentent ensemble FrameInput.actions_down et actions_pressed (concaténation sans doublon) ; la pause vient d'Échap, d'Options manette ou d'Options tactile, et le focus de navigation manette est masqué dès qu'un toucher est posé.
+- Manette tactile (touch.rs, touch_view.rs) : la partie pure reçoit des points (id, position) et rend actions_down, actions_pressed et une demande de pause dans FrameInput, que BattleControls traite comme des touches liées ; aucune action n'a été ajoutée à bindings. Un doigt qui commence sur la manette lui reste attaché jusqu'au relâchement (il glisse d'une branche de la croix ou d'un bouton à l'autre) et ne clique jamais le terrain ; un doigt qui commence ailleurs est un doigt de terrain.
+- Les touchers sont lus en wasm seulement (get_touch_point_count) : natif, raylib remplit déjà la souris et un toucher ne doit pas être compté deux fois. En wasm, raylib convertit le premier doigt en souris et le deuxième en clic droit ; tant qu'un doigt est posé, les champs souris de FrameInput sont donc remplacés par ceux du toucher (un doigt de terrain = clic gauche, deux doigts = right_down plus mouse_delta du centre pour déplacer la caméra, écart des doigts = molette). Le bac à sable et la construction reprennent ce chemin sans autre code, et raygui valide un toucher d'au moins une image à la relâche.
+- Commandes tactiles : Auto affiche la manette au premier toucher et la masque à la première touche ou au premier mouvement de souris, ignorés pendant 1 s après un toucher ; Toujours et Jamais forcent. La manette est dessinée au-dessus du combat seulement, avec des primitives raylib (pas de glyphe Unicode), à partir de la plus petite dimension de l'écran, sous la barre du haut et au-dessus de la carte de l'arme choisie ; une partie qui touche le menu des armes ouvert est désactivée.
+- Le bouton de mèche cycle de la mèche courante du jeu (fuse_seconds) vers la suivante, 1 à 5, et affiche cette valeur.
 
 ## Web et site
 
@@ -80,6 +85,7 @@
 - La dernière release est lue au build dans +page.server.ts (GITHUB_TOKEN côté build uniquement) ; sans release, les liens pointent vers releases/latest/download.
 - /play est généré en play.html, que GitHub Pages sert pour /play.
 - Les scripts d'installation ne remplacent que les fichiers de l'archive.
+- Mobile : /play et web/index.html interdisent le zoom (meta viewport modifiée à la volée sur /play puis restaurée), mettent touch-action: none et bloquent la sélection et le menu contextuel de l'appui long, demandent le plein écran au premier touchend (seul événement qui donne l'activation utilisateur) quand l'API existe, et affichent "Tournez votre appareil pour jouer" en portrait sur un pointeur grossier. Les applications Android et iOS natives ne sont pas faites.
 
 ## Outillage et CI
 

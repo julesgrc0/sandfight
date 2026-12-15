@@ -18,11 +18,13 @@ pub enum SettingsTab {
     Controls,
     Gamepad,
     Performance,
+    Touch,
 }
 
-pub const SETTINGS_TABS: [SettingsTab; 3] = [
+pub const SETTINGS_TABS: [SettingsTab; 4] = [
     SettingsTab::Controls,
     SettingsTab::Gamepad,
+    SettingsTab::Touch,
     SettingsTab::Performance,
 ];
 
@@ -32,6 +34,7 @@ impl SettingsTab {
             SettingsTab::Controls => "Commandes",
             SettingsTab::Gamepad => "Manette",
             SettingsTab::Performance => "Performances",
+            SettingsTab::Touch => "Tactile",
         }
     }
 }
@@ -370,7 +373,7 @@ mod tests {
     #[test]
     fn every_tab_has_a_label() {
         let labels: Vec<_> = SETTINGS_TABS.iter().map(|tab| tab.label()).collect();
-        assert_eq!(labels, ["Commandes", "Manette", "Performances"]);
+        assert_eq!(labels, ["Commandes", "Manette", "Tactile", "Performances"]);
     }
 
     #[test]
