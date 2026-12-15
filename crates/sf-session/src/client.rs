@@ -1,9 +1,13 @@
+use crate::protocol::{CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS};
 use crate::protocol::{
     LobbyPlayer, Message, PROTOCOL_VERSION, RejectReason, decode, encode, sanitize_name,
 };
-use sf_game::{BuildCanvas, Game, GameSettings};
+use sf_game::{BuildCanvas, Buttons, Command, Game, GameSettings, Phase, TickInput};
 use sf_net::{HOST, PeerId, Transport, TransportEvent, decompress};
 use sf_sim::World;
+use std::collections::BTreeMap;
+
+const MAX_QUEUED_FRAMES: usize = 7_200;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientPhase {
@@ -28,6 +32,7 @@ pub struct ClientSession<T: Transport> {
     build_ends_ms: u64,
     game: Option<Game>,
     events: Vec<TransportEvent>,
+    frames: BTreeMap<u64, TickInput>,
 }
 
 impl<T: Transport> ClientSession<T> {
@@ -45,6 +50,7 @@ impl<T: Transport> ClientSession<T> {
             build_ends_ms: 0,
             game: None,
             events: Vec::new(),
+            frames: BTreeMap::new(),
         }
     }
 
@@ -60,6 +66,84 @@ impl<T: Transport> ClientSession<T> {
         if self.phase == ClientPhase::Build && self.now_ms >= self.build_ends_ms {
             self.submit_zone();
         }
+        self.apply_frames();
+    }
+
+    pub fn set_local_input(&mut self, input: TickInput) {
+        let Some(game) = &self.game else {
+            return;
+        };
+        if self.phase != ClientPhase::Playing || game.active_player() != self.index {
+            return;
+        }
+        let tick = game.tick().saturating_sub(1);
+        self.send(&Message::Input { tick, input });
+    }
+
+    pub fn frames_behind(&self) -> u32 {
+        self.frames.len() as u32
+    }
+
+    #[doc(hidden)]
+    pub fn corrupt_for_test(&mut self) {
+        if let Some(game) = &mut self.game {
+            game.step(&TickInput {
+                buttons: Buttons::all(),
+                commands: vec![Command::SkipTurn],
+            });
+        }
+    }
+
+    fn apply_frames(&mut self) {
+        if self.phase != ClientPhase::Playing {
+            return;
+        }
+        let Some(mut game) = self.game.take() else {
+            return;
+        };
+        self.frames = self.frames.split_off(&game.tick());
+        let mut applied = 0;
+        while applied < MAX_CATCH_UP_TICKS {
+            let tick = game.tick();
+            let Some(input) = self.frames.remove(&tick) else {
+                break;
+            };
+            game.step(&input);
+            applied += 1;
+            if tick.is_multiple_of(CHECKSUM_INTERVAL) {
+                self.send(&Message::Checksum {
+                    tick,
+                    value: game.checksum(),
+                });
+            }
+            if game.phase() == Phase::MatchOver {
+                self.phase = ClientPhase::Over;
+                break;
+            }
+        }
+        self.game = Some(game);
+    }
+
+    fn queue_frame(&mut self, tick: u64, input: TickInput) {
+        let current = self.game.as_ref().map_or(0, |game| game.tick());
+        if tick < current || self.frames.len() >= MAX_QUEUED_FRAMES {
+            log::warn!("trame ignorée au tick {tick}");
+            return;
+        }
+        self.frames.insert(tick, input);
+    }
+
+    fn load_resync(&mut self, tick: u64, state: &[u8]) {
+        let current = self.game.as_ref().map_or(0, |game| game.tick());
+        let loaded = decompress(state)
+            .ok()
+            .and_then(|bytes| Game::load(&bytes).ok());
+        let Some(game) = loaded.filter(|game| game.tick() == tick && tick >= current) else {
+            log::warn!("resynchronisation ignorée au tick {tick}");
+            return;
+        };
+        self.frames = self.frames.split_off(&tick);
+        self.game = Some(game);
     }
 
     pub fn phase(&self) -> &ClientPhase {
@@ -155,6 +239,12 @@ impl<T: Transport> ClientSession<T> {
                     player_count,
                 },
             ) => self.start_match(&map, seed, player_count),
+            (ClientPhase::Playing, Message::Frame { tick, input }) => self.queue_frame(tick, input),
+            (ClientPhase::Playing, Message::Resync { tick, state }) => {
+                self.load_resync(tick, &state)
+            }
+            (ClientPhase::Playing, Message::Ping { nonce }) => self.send(&Message::Pong { nonce }),
+            (ClientPhase::Playing, Message::RoundEnd { .. }) => {}
             (_, other) => log::warn!("message inattendu de l'hôte: {other:?}"),
         }
     }

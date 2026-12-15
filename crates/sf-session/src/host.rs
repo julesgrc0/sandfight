@@ -1,12 +1,15 @@
 use crate::protocol::{
-    BUILD_GRACE_MS, LobbyPlayer, Message, PROTOCOL_VERSION, RejectReason, decode, encode,
-    sanitize_name,
+    BUILD_GRACE_MS, CHECKSUM_INTERVAL, LobbyPlayer, Message, PING_INTERVAL_MS, PROTOCOL_VERSION,
+    RejectReason, decode, encode, sanitize_name,
 };
-use sf_game::{BuildCanvas, Game, GameSettings, ZoneData, assemble_world};
+use sf_game::{BuildCanvas, Game, GameSettings, Phase, TickInput, ZoneData, assemble_world};
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
+use std::collections::VecDeque;
 
 const REJECT_LINGER_MS: u64 = 1_000;
 const HOST_INDEX: u8 = 0;
+const KEPT_CHECKSUMS: usize = 4;
+const MAX_PENDING_COMMANDS: usize = 32;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostPhase {
@@ -29,6 +32,15 @@ pub struct HostSession<T: Transport> {
     game: Option<Game>,
     lingering: Vec<(PeerId, u64)>,
     events: Vec<TransportEvent>,
+    local_input: TickInput,
+    remote_input: TickInput,
+    remote_player: Option<u8>,
+    checksums: VecDeque<(u64, u64)>,
+    desynced: Vec<PeerId>,
+    resynced_at: Vec<(PeerId, u64)>,
+    announced_round: u32,
+    next_ping_ms: u64,
+    ping_nonce: u32,
 }
 
 impl<T: Transport> HostSession<T> {
@@ -50,6 +62,15 @@ impl<T: Transport> HostSession<T> {
             game: None,
             lingering: Vec::new(),
             events: Vec::new(),
+            local_input: TickInput::default(),
+            remote_input: TickInput::default(),
+            remote_player: None,
+            checksums: VecDeque::new(),
+            desynced: Vec::new(),
+            resynced_at: Vec::new(),
+            announced_round: 0,
+            next_ping_ms: 0,
+            ping_nonce: 0,
         }
     }
 
@@ -64,6 +85,46 @@ impl<T: Transport> HostSession<T> {
         self.events = events;
         self.release_rejected();
         self.advance_build();
+        self.ping_clients();
+    }
+
+    pub fn tick(&mut self) {
+        if self.phase != HostPhase::Playing {
+            return;
+        }
+        let Some(mut game) = self.game.take() else {
+            return;
+        };
+        let input = self.take_input(game.active_player());
+        game.step(&input);
+        let tick = game.tick() - 1;
+        self.broadcast(&Message::Frame { tick, input });
+        if tick.is_multiple_of(CHECKSUM_INTERVAL) {
+            self.checksums.push_back((tick, game.checksum()));
+            if self.checksums.len() > KEPT_CHECKSUMS {
+                self.checksums.pop_front();
+            }
+        }
+        if game.round() > self.announced_round {
+            self.announced_round = game.round();
+            self.broadcast(&Message::RoundEnd {
+                round: self.announced_round,
+            });
+        }
+        if game.phase() == Phase::MatchOver {
+            self.phase = HostPhase::Over;
+        }
+        self.game = Some(game);
+    }
+
+    pub fn set_local_input(&mut self, input: TickInput) {
+        self.local_input.buttons = input.buttons;
+        self.local_input.commands.extend(input.commands);
+        self.local_input.commands.truncate(MAX_PENDING_COMMANDS);
+    }
+
+    pub fn desynced_peers(&self) -> u32 {
+        self.desynced.len() as u32
     }
 
     pub fn players(&self) -> &[LobbyPlayer] {
@@ -135,6 +196,115 @@ impl<T: Transport> HostSession<T> {
         self.game.as_ref()
     }
 
+    fn take_input(&mut self, active: Option<u8>) -> TickInput {
+        let local_commands = std::mem::take(&mut self.local_input.commands);
+        let remote_commands = std::mem::take(&mut self.remote_input.commands);
+        match active {
+            Some(HOST_INDEX) => {
+                self.reset_remote_input();
+                TickInput {
+                    buttons: self.local_input.buttons,
+                    commands: local_commands,
+                }
+            }
+            Some(player) if self.remote_player == Some(player) => TickInput {
+                buttons: self.remote_input.buttons,
+                commands: remote_commands,
+            },
+            _ => {
+                self.reset_remote_input();
+                TickInput::default()
+            }
+        }
+    }
+
+    fn reset_remote_input(&mut self) {
+        self.remote_input = TickInput::default();
+        self.remote_player = None;
+    }
+
+    fn player_index(&self, peer: PeerId) -> Option<u8> {
+        self.players
+            .iter()
+            .find(|player| player.peer == peer)
+            .map(|player| player.index)
+    }
+
+    fn broadcast(&mut self, message: &Message) {
+        for player in self.players.clone() {
+            if player.peer != HOST {
+                self.send(player.peer, message);
+            }
+        }
+    }
+
+    fn ping_clients(&mut self) {
+        if self.phase != HostPhase::Playing || self.now_ms < self.next_ping_ms {
+            return;
+        }
+        self.next_ping_ms = self.now_ms + PING_INTERVAL_MS;
+        self.ping_nonce = self.ping_nonce.wrapping_add(1);
+        self.broadcast(&Message::Ping {
+            nonce: self.ping_nonce,
+        });
+    }
+
+    fn handle_input(&mut self, peer: PeerId, input: TickInput) {
+        let Some(player) = self.player_index(peer) else {
+            log::warn!("entrée d'un pair inconnu {peer}");
+            return;
+        };
+        let active = self.game.as_ref().and_then(|game| game.active_player());
+        if self.phase != HostPhase::Playing || active != Some(player) {
+            log::warn!("entrée ignorée de {peer}: ce n'est pas son tour");
+            return;
+        }
+        if self.remote_player != Some(player) {
+            self.reset_remote_input();
+            self.remote_player = Some(player);
+        }
+        self.remote_input.buttons = input.buttons;
+        self.remote_input.commands.extend(input.commands);
+        self.remote_input.commands.truncate(MAX_PENDING_COMMANDS);
+    }
+
+    fn handle_checksum(&mut self, peer: PeerId, tick: u64, value: u64) {
+        if self.phase != HostPhase::Playing || self.player_index(peer).is_none() {
+            log::warn!("somme de contrôle inattendue de {peer}");
+            return;
+        }
+        let Some(expected) = self
+            .checksums
+            .iter()
+            .find(|(known, _)| *known == tick)
+            .map(|(_, checksum)| *checksum)
+        else {
+            return;
+        };
+        let already_repaired = self
+            .resynced_at
+            .iter()
+            .any(|(resynced, at)| *resynced == peer && tick < *at);
+        if value == expected || already_repaired {
+            return;
+        }
+        let Some(game) = &self.game else {
+            return;
+        };
+        let at = game.tick();
+        let message = Message::Resync {
+            tick: at,
+            state: compress(&game.save()),
+        };
+        log::warn!("désynchronisation de {peer} au tick {tick}");
+        self.resynced_at.retain(|(resynced, _)| *resynced != peer);
+        self.resynced_at.push((peer, at));
+        if !self.desynced.contains(&peer) {
+            self.desynced.push(peer);
+        }
+        self.send(peer, &message);
+    }
+
     fn has_zone(&self, index: u8) -> bool {
         self.zones.iter().any(|zone| zone.index == index)
     }
@@ -182,6 +352,9 @@ impl<T: Transport> HostSession<T> {
         match message {
             Message::Hello { version, name } => self.handle_hello(peer, version, &name),
             Message::ZoneSubmit(data) => self.handle_zone(peer, data),
+            Message::Input { input, .. } => self.handle_input(peer, input),
+            Message::Checksum { tick, value } => self.handle_checksum(peer, tick, value),
+            Message::Pong { .. } => {}
             other => log::warn!("message inattendu de {peer}: {other:?}"),
         }
     }
@@ -290,11 +463,7 @@ impl<T: Transport> HostSession<T> {
             seed: self.seed,
             player_count: player_count as u8,
         };
-        for player in self.players.clone() {
-            if player.peer != HOST {
-                self.send(player.peer, &message);
-            }
-        }
+        self.broadcast(&message);
         self.game = Some(game);
         self.canvas = None;
         self.zones.clear();
