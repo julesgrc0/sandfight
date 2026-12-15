@@ -7,7 +7,7 @@ use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
-use crate::layout::{Layout, ROW, Rect as ViewRect};
+use crate::layout::{Layout, PAD, ROW, Rect as ViewRect};
 use crate::menu_plan::{
     MenuMetrics, MenuPlan, Slot, card_around, client_items, host_items, join_items, result_items,
     setup_items, titled_items,
@@ -577,12 +577,19 @@ impl UiResources {
         d: &mut impl RaylibDraw,
         layout: &Layout,
         state: &PanelState,
+        locked: bool,
     ) -> Vec<UiAction> {
         let scale = layout.scale;
         self.update_text_size(d, scale);
+        let mut actions = Vec::new();
+        if layout.collapsed {
+            return actions;
+        }
         self.draw_side_panel(d, &layout.panel);
         self.dense.set(true);
-        let mut actions = Vec::new();
+        if locked {
+            d.gui_lock();
+        }
         self.draw_materials(d, layout, state, &mut actions);
         self.draw_tools(d, layout, state, &mut actions);
         let sliders = [
@@ -621,8 +628,93 @@ impl UiResources {
             }
         }
         self.draw_controls(d, layout, state, &mut actions);
+        d.gui_unlock();
         self.dense.set(false);
         actions
+    }
+
+    pub fn draw_build_floating(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        layout: &Layout,
+        state: &BuildPanelState,
+        locked: bool,
+    ) -> Vec<BuildAction> {
+        let mut actions = Vec::new();
+        let Some(bar) = layout.floating else {
+            return actions;
+        };
+        let colors = theme();
+        let scale = layout.scale;
+        self.update_text_size(d, scale);
+        d.draw_rectangle(
+            bar.timer.x,
+            bar.timer.y,
+            bar.timer.w,
+            bar.timer.h,
+            self.tint(colors.panel),
+        );
+        let text = format!(
+            "{} : {} s",
+            crate::hud::player_name(state.player),
+            state.seconds_left
+        );
+        let inner = ViewRect {
+            x: bar.timer.x + PAD * scale,
+            ..bar.timer
+        };
+        self.draw_label(d, &text, &inner, scale, colors.accent);
+        self.dense.set(true);
+        if locked {
+            d.gui_lock();
+        }
+        if self.press(
+            d,
+            bounds(&bar.done),
+            ("Terminé", None),
+            Emphasis::Primary,
+            true,
+        ) {
+            actions.push(BuildAction::Done);
+        }
+        d.gui_unlock();
+        self.dense.set(false);
+        actions
+    }
+
+    pub fn draw_panel_chrome(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        layout: &Layout,
+        locked: bool,
+    ) -> bool {
+        let colors = theme();
+        self.update_text_size(d, layout.scale);
+        if let Some(thumb) = layout.scrollbar() {
+            d.draw_rectangle(
+                thumb.x,
+                thumb.y,
+                thumb.w,
+                thumb.h,
+                self.tint(colors.text_dim),
+            );
+        }
+        let Some(fold) = layout.fold else {
+            return false;
+        };
+        let icon = if layout.collapsed {
+            Icon::ChevronRight
+        } else {
+            Icon::ChevronLeft
+        };
+        self.dense.set(true);
+        if locked {
+            d.gui_lock();
+        }
+        let clicked = self.icon_button(d, &fold, icon, layout.collapsed, layout.scale);
+        d.gui_unlock();
+        self.dense.set(false);
+        clicked
     }
 
     fn draw_side_panel(&self, d: &mut impl RaylibDraw, panel: &ViewRect) {
@@ -1177,13 +1269,20 @@ impl UiResources {
         layout: &Layout,
         state: &BuildPanelState,
         materials: &[Material],
+        locked: bool,
     ) -> Vec<BuildAction> {
         let colors = theme();
         let scale = layout.scale;
         self.update_text_size(d, scale);
+        let mut actions = Vec::new();
+        if layout.collapsed {
+            return actions;
+        }
         self.draw_side_panel(d, &layout.panel);
         self.dense.set(true);
-        let mut actions = Vec::new();
+        if locked {
+            d.gui_lock();
+        }
         let side = ROW * scale - 4;
         for (rect, material) in layout.materials.iter().zip(materials) {
             let selected = !state.erasing && state.material == *material;
@@ -1245,6 +1344,7 @@ impl UiResources {
         if self.press(d, bounds(&done), ("Terminé", None), Emphasis::Primary, true) {
             actions.push(BuildAction::Done);
         }
+        d.gui_unlock();
         self.dense.set(false);
         actions
     }
