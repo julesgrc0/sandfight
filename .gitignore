@@ -2,7 +2,10 @@
 /dist
 .DS_Store
 *.profraw
+
 /.claude/settings.local.json
+.claude/worktrees/
+
 /.worktrees
 /.superpowers
 /.playwright-mcp
