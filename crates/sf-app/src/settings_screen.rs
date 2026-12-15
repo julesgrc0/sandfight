@@ -17,15 +17,21 @@ pub const WHEEL_ROWS: usize = 2;
 pub enum SettingsTab {
     Controls,
     Performance,
+    Touch,
 }
 
-pub const SETTINGS_TABS: [SettingsTab; 2] = [SettingsTab::Controls, SettingsTab::Performance];
+pub const SETTINGS_TABS: [SettingsTab; 3] = [
+    SettingsTab::Controls,
+    SettingsTab::Performance,
+    SettingsTab::Touch,
+];
 
 impl SettingsTab {
     pub fn label(self) -> &'static str {
         match self {
             SettingsTab::Controls => "Commandes",
             SettingsTab::Performance => "Performances",
+            SettingsTab::Touch => "Tactile",
         }
     }
 }
@@ -364,7 +370,7 @@ mod tests {
     #[test]
     fn every_tab_has_a_label() {
         let labels: Vec<_> = SETTINGS_TABS.iter().map(|tab| tab.label()).collect();
-        assert_eq!(labels, ["Commandes", "Performances"]);
+        assert_eq!(labels, ["Commandes", "Performances", "Tactile"]);
     }
 
     #[test]

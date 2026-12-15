@@ -35,6 +35,14 @@ pub struct BattleControls {
 
 const CLICK_SLOP: f32 = 4.0;
 
+fn virtual_actions(frame: &FrameInput, pressed: bool) -> &[Action] {
+    if pressed {
+        &frame.actions_pressed
+    } else {
+        &frame.actions_down
+    }
+}
+
 struct RightPress {
     origin: (f32, f32),
     dragged: bool,
@@ -63,8 +71,18 @@ impl BattleControls {
         self.bindings = bindings;
     }
 
+    fn pressed(&self, action: Action, frame: &FrameInput) -> bool {
+        self.bindings.is_down(action, &frame.pressed)
+            || virtual_actions(frame, true).contains(&action)
+    }
+
+    fn held(&self, action: Action, frame: &FrameInput) -> bool {
+        self.bindings.is_down(action, &frame.down)
+            || virtual_actions(frame, false).contains(&action)
+    }
+
     pub fn zoom_steps(&self, frame: &FrameInput) -> i32 {
-        let pressed = |action| self.bindings.is_down(action, &frame.pressed);
+        let pressed = |action| self.pressed(action, frame);
         i32::from(pressed(Action::ZoomIn)) - i32::from(pressed(Action::ZoomOut))
     }
 
@@ -94,18 +112,22 @@ impl BattleControls {
             self.reset();
         }
         if self.waiting_for_release {
-            if !frame.down.is_empty() || frame.left_down || frame.right_down {
+            if !frame.down.is_empty()
+                || !frame.actions_down.is_empty()
+                || frame.left_down
+                || frame.right_down
+            {
                 return TickInput::default();
             }
             self.waiting_for_release = false;
         }
         let mut commands = Vec::new();
         for (action, fuse) in FUSE_ACTIONS {
-            if self.bindings.is_down(action, &frame.pressed) {
+            if self.pressed(action, frame) {
                 commands.push(Command::SetFuse(fuse));
             }
         }
-        if self.bindings.is_down(Action::WeaponMenu, &frame.pressed) {
+        if self.pressed(Action::WeaponMenu, frame) {
             self.menu_open = !self.menu_open;
         }
         self.track_right_button(frame);
@@ -114,7 +136,7 @@ impl BattleControls {
         }
         let mut buttons = Buttons::empty();
         for (action, button) in BUTTON_ACTIONS {
-            if self.bindings.is_down(action, &frame.down) {
+            if self.held(action, frame) {
                 buttons |= button;
             }
         }
@@ -291,6 +313,71 @@ mod tests {
         }
         let both = controls.input(&held(&[Key::Left, Key::Space]), None, &game);
         assert_eq!(both.buttons, Buttons::LEFT | Buttons::FIRE);
+    }
+
+    fn virtual_held(actions: &[Action]) -> FrameInput {
+        FrameInput {
+            actions_down: actions.to_vec(),
+            ..FrameInput::default()
+        }
+    }
+
+    fn virtual_pressed(actions: &[Action]) -> FrameInput {
+        FrameInput {
+            actions_down: actions.to_vec(),
+            actions_pressed: actions.to_vec(),
+            ..FrameInput::default()
+        }
+    }
+
+    #[test]
+    fn virtual_actions_map_to_buttons_like_keys() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        let cases = [
+            (Action::Left, Buttons::LEFT),
+            (Action::Right, Buttons::RIGHT),
+            (Action::AimUp, Buttons::UP),
+            (Action::AimDown, Buttons::DOWN),
+            (Action::Jump, Buttons::JUMP),
+            (Action::Backflip, Buttons::BACKFLIP),
+            (Action::Fire, Buttons::FIRE),
+            (Action::Precise, Buttons::PRECISE),
+        ];
+        for (action, button) in cases {
+            let input = controls.input(&virtual_held(&[action]), None, &game);
+            assert_eq!(input.buttons, button);
+        }
+        let both = controls.input(&virtual_held(&[Action::Left, Action::Fire]), None, &game);
+        assert_eq!(both.buttons, Buttons::LEFT | Buttons::FIRE);
+    }
+
+    #[test]
+    fn virtual_pressed_actions_set_fuse_and_toggle_menu() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        let fuse = controls.input(&virtual_pressed(&[Action::Fuse4]), None, &game);
+        assert_eq!(fuse.commands, [Command::SetFuse(4)]);
+        let held = controls.input(&virtual_held(&[Action::Fuse4]), None, &game);
+        assert!(held.commands.is_empty());
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(controls.menu_open());
+        controls.input(&virtual_held(&[Action::WeaponMenu]), None, &game);
+        assert!(controls.menu_open());
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(!controls.menu_open());
+    }
+
+    #[test]
+    fn virtual_zoom_actions_step_the_camera() {
+        let game = game_in_action();
+        let controls = controls_for(&game);
+        assert_eq!(controls.zoom_steps(&virtual_pressed(&[Action::ZoomIn])), 1);
+        assert_eq!(
+            controls.zoom_steps(&virtual_pressed(&[Action::ZoomOut])),
+            -1
+        );
+        assert_eq!(controls.zoom_steps(&virtual_held(&[Action::ZoomIn])), 0);
     }
 
     #[test]

@@ -38,6 +38,9 @@ use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats, battle_lines};
 use crate::theme::theme;
 use crate::timestep::Timestep;
+use crate::touch::pad_layout;
+use crate::touch_settings::{TOUCH_OPTIONS, TouchSettings};
+use crate::touch_view::{PadSpec, PadView, TouchRuntime, draw_pad};
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyView, HostLobbyAction, HostLobbyView, JoinFormAction,
     JoinFormView, PanelState, ResultCard, SettingsAction, SettingsView, UiResources, overlay_lines,
@@ -82,6 +85,8 @@ fn read_input(rl: &RaylibHandle) -> FrameInput {
             .copied()
             .filter(|key| rl.is_key_down(keyboard_key(*key)))
             .collect(),
+        actions_down: Vec::new(),
+        actions_pressed: Vec::new(),
     }
 }
 
@@ -242,6 +247,7 @@ pub struct App {
     quit_requested: bool,
     escape: EscapeLatch,
     escape_pressed: bool,
+    touch: TouchRuntime,
     settings: Settings,
     settings_state: SettingsState,
     audio: Option<SoundBank>,
@@ -316,6 +322,7 @@ impl App {
             quit_requested: false,
             escape: EscapeLatch::default(),
             escape_pressed: false,
+            touch: TouchRuntime::default(),
             settings,
             settings_state: SettingsState::default(),
             audio,
@@ -917,6 +924,7 @@ impl App {
         let layout = match tab {
             SettingsTab::Controls => settings_layout(screen, scale),
             SettingsTab::Performance => performance_layout(screen, scale),
+            SettingsTab::Touch => settings_layout(screen, scale),
         };
         let input = read_input(&self.rl);
         let mut typed = Vec::new();
@@ -941,6 +949,7 @@ impl App {
         let total = match tab {
             SettingsTab::Controls => ALL_ACTIONS.len(),
             SettingsTab::Performance => options(IS_WEB).len(),
+            SettingsTab::Touch => TOUCH_OPTIONS.len(),
         };
         let visible = layout.visible_rows;
         let mut first_row = self.settings_state.first_row;
@@ -961,6 +970,7 @@ impl App {
             mouse: input.mouse,
             right_pressed: input.right_pressed,
             graphics: &self.settings.graphics,
+            touch: &self.settings.touch,
             web: IS_WEB,
         };
         let veil = self.veil();
@@ -985,6 +995,10 @@ impl App {
                     self.settings.graphics.step(option, direction, IS_WEB);
                     self.commit_settings();
                 }
+                SettingsAction::StepTouch(option, direction) => {
+                    self.settings.touch.step(option, direction);
+                    self.commit_settings();
+                }
                 SettingsAction::Capture(action, slot) => {
                     self.settings_state.capture = Some((action, slot));
                     self.settings_state.notice = None;
@@ -999,6 +1013,9 @@ impl App {
                         SettingsTab::Controls => self.settings.bindings.reset(),
                         SettingsTab::Performance => {
                             self.settings.graphics = GraphicsSettings::default();
+                        }
+                        SettingsTab::Touch => {
+                            self.settings.touch = TouchSettings::default();
                         }
                     }
                     self.settings_state.capture = None;
@@ -1056,7 +1073,9 @@ impl App {
         self.stats.push_frame(frame_seconds);
         let ui = layout(screen, Material::paintable().count());
         let viewport_size = viewport_screen(&ui);
-        let input = read_input(&self.rl);
+        let mut input = read_input(&self.rl);
+        self.touch
+            .read(&self.rl, &mut input, self.settings.touch.controls, None);
         let over_ui = ui.over_ui(input.mouse, self.settings.graphics.show_stats);
         let viewport_mouse = (
             input.mouse.0 - ui.viewport.x as f32,
@@ -1290,7 +1309,9 @@ impl App {
         }
         let dt = self.rl.get_frame_time().min(MAX_ANIMATION_STEP);
         run.clock += dt;
-        let input = read_input(&self.rl);
+        let mut input = read_input(&self.rl);
+        self.touch
+            .read(&self.rl, &mut input, self.settings.touch.controls, None);
         let over_ui = ui.over_ui(input.mouse, false);
         let viewport_mouse = (
             input.mouse.0 - ui.viewport.x as f32,
@@ -1443,9 +1464,33 @@ impl App {
             w: screen.0,
             h: screen.1,
         };
-        let input = read_input(&self.rl);
+        let mut input = read_input(&self.rl);
         let hud = hud_layout(screen, scale);
         run.controls.set_layout(hud.clone());
+        let pad = pad_layout(screen, hud.top_bar.h);
+        let blocked = run.controls.menu_open().then_some(hud.weapon_menu);
+        let fuse_seconds = run
+            .source
+            .as_ref()
+            .and_then(|source| source.game())
+            .map_or(3, |game| game.fuse_seconds());
+        let pause_touched = self
+            .touch
+            .read(
+                &self.rl,
+                &mut input,
+                self.settings.touch.controls,
+                Some(PadSpec {
+                    layout: &pad,
+                    blocked,
+                    fuse_seconds,
+                }),
+            )
+            .pause_requested();
+        if pause_touched {
+            self.blank_frame();
+            return Some(ScreenEvent::Pause);
+        }
         let graphics = self.settings.graphics;
         let frame_seconds = self.rl.get_frame_time();
         let dt = frame_seconds.min(MAX_ANIMATION_STEP);
@@ -1623,6 +1668,20 @@ impl App {
                 anim: &run.hud_anim,
             },
         );
+        if self.touch.shown() {
+            draw_pad(
+                &mut d,
+                &self.ui,
+                &PadView {
+                    layout: &pad,
+                    frame: self.touch.frame(),
+                    blocked,
+                    opacity: self.settings.touch.opacity,
+                    fuse_seconds: game.fuse_seconds(),
+                    scale,
+                },
+            );
+        }
         if graphics.show_stats {
             let lines = battle_lines(
                 self.stats.fps(),

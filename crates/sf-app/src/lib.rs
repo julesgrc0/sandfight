@@ -39,6 +39,9 @@ pub mod stats;
 mod test_game;
 pub mod theme;
 pub mod timestep;
+pub mod touch;
+pub mod touch_settings;
+pub mod touch_view;
 pub mod ui;
 pub mod upload;
 #[cfg(target_os = "emscripten")]

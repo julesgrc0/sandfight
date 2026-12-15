@@ -212,6 +212,8 @@ pub struct FrameInput {
     pub right_released: bool,
     pub pressed: Vec<Key>,
     pub down: Vec<Key>,
+    pub actions_down: Vec<crate::bindings::Action>,
+    pub actions_pressed: Vec<crate::bindings::Action>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

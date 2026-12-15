@@ -13,6 +13,7 @@ use crate::setup::{
     LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, TURN_SECONDS_CHOICES, UNIT_CHOICES, seat_label,
 };
 use crate::theme::{raygui_color, theme};
+use crate::touch_settings::{TOUCH_OPTIONS, TouchOption, TouchSettings};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize};
@@ -1130,6 +1131,18 @@ pub fn performance_hint<'a>(view: &SettingsView<'a>) -> Option<&'a str> {
         .map(|option| option.help())
 }
 
+pub fn touch_hint<'a>(view: &SettingsView<'a>) -> Option<&'static str> {
+    let hovered = (0..view.layout.visible_rows.min(TOUCH_OPTIONS.len())).find(|index| {
+        let rects = view.layout.option_rects(*index);
+        let row = ViewRect {
+            w: rects.right.x + rects.right.w - rects.label.x,
+            ..rects.label
+        };
+        row.contains(view.mouse)
+    })?;
+    TOUCH_OPTIONS.get(hovered).map(|option| option.help())
+}
+
 pub struct SettingsView<'a> {
     pub layout: &'a SettingsLayout,
     pub tab: SettingsTab,
@@ -1140,6 +1153,7 @@ pub struct SettingsView<'a> {
     pub mouse: (f32, f32),
     pub right_pressed: bool,
     pub graphics: &'a GraphicsSettings,
+    pub touch: &'a TouchSettings,
     pub web: bool,
 }
 
@@ -1150,6 +1164,7 @@ pub enum SettingsAction {
     Clear(Action, usize),
     ChoosePreset(Preset),
     StepOption(GraphicsOption, i32),
+    StepTouch(TouchOption, i32),
     Defaults,
     Back,
 }
@@ -1187,10 +1202,12 @@ impl UiResources {
             SettingsTab::Performance => {
                 self.draw_performance_rows(d, scale, view, rise, &mut actions)
             }
+            SettingsTab::Touch => self.draw_touch_rows(d, scale, view, rise, &mut actions),
         }
         let hint = match view.tab {
             SettingsTab::Controls => None,
             SettingsTab::Performance => performance_hint(view),
+            SettingsTab::Touch => touch_hint(view),
         };
         let status = match (view.capture, view.notice, hint) {
             (Some(_), _, _) => Some(("Appuyez sur une touche", colors.accent)),
@@ -1209,6 +1226,45 @@ impl UiResources {
         }
         self.end_reveal(d);
         actions
+    }
+
+    fn draw_touch_rows(
+        &self,
+        d: &mut impl RaylibDraw,
+        scale: i32,
+        view: &SettingsView,
+        rise: i32,
+        actions: &mut Vec<SettingsAction>,
+    ) {
+        let colors = theme();
+        for (visible_index, option) in TOUCH_OPTIONS
+            .iter()
+            .enumerate()
+            .take(view.layout.visible_rows)
+        {
+            let rects = view.layout.option_rects(visible_index);
+            let label = shifted(&rects.label, rise);
+            let text_y = label.y + (label.h - self.text_size(scale)) / 2;
+            self.draw_text(
+                d,
+                option.label(),
+                (label.x + 2 * scale, text_y),
+                scale,
+                colors.text,
+            );
+            let left = shifted(&rects.left, rise);
+            let value = shifted(&rects.value, rise);
+            let right = shifted(&rects.right, rise);
+            if self.icon_button(d, &left, Icon::ChevronLeft, false, scale) {
+                actions.push(SettingsAction::StepTouch(*option, -1));
+            }
+            if d.gui_button(bounds(&value), view.touch.value_label(*option)) {
+                actions.push(SettingsAction::StepTouch(*option, 1));
+            }
+            if self.icon_button(d, &right, Icon::ChevronRight, false, scale) {
+                actions.push(SettingsAction::StepTouch(*option, 1));
+            }
+        }
     }
 
     fn draw_performance_rows(
