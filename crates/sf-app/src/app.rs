@@ -35,7 +35,9 @@ use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state,
 use crate::particles::{Particles, palette_from_rgba};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
-use crate::screens::{MENU_ITEMS, MenuItem, Screen, ScreenEvent, next_screen, resume_event};
+use crate::screens::{
+    MENU_ITEMS, MenuItem, ONLINE_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
+};
 use crate::settings::{self, Settings};
 use crate::settings_screen::{
     SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, performance_layout,
@@ -503,7 +505,7 @@ impl App {
             self.screen = next;
         }
         match self.screen {
-            Screen::Menu => self.leave_online(),
+            Screen::Menu | Screen::OnlineMenu => self.leave_online(),
             Screen::Build if starting_local => self.start_match(),
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
@@ -573,7 +575,7 @@ impl App {
     fn reveal(&self) -> Reveal {
         let age = self.screen_age();
         match self.screen {
-            Screen::Menu => Reveal {
+            Screen::Menu | Screen::OnlineMenu => Reveal {
                 age,
                 stagger: MENU_STAGGER_SECONDS,
                 style: RevealStyle::Cubic,
@@ -752,6 +754,7 @@ impl App {
         self.poll_pad();
         match self.screen.clone() {
             Screen::Menu => self.frame_menu(),
+            Screen::OnlineMenu => self.frame_online_menu(),
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
@@ -785,6 +788,7 @@ impl App {
         let cancels = matches!(
             self.screen,
             Screen::LocalSetup
+                | Screen::OnlineMenu
                 | Screen::Sandbox
                 | Screen::Paused(_)
                 | Screen::Settings(_)
@@ -1044,6 +1048,37 @@ impl App {
                 }
             }
             item => self.dispatch(ScreenEvent::Menu(item)),
+        }
+    }
+
+    fn frame_online_menu(&mut self) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let escape = self.escape_pressed;
+        let mut labels: Vec<(&str, bool)> = ONLINE_ITEMS
+            .iter()
+            .map(|(_, label, enabled)| (*label, *enabled))
+            .collect();
+        labels.push(("Retour", true));
+        let veil = self.veil();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        let clicked = self
+            .ui
+            .draw_buttons(&mut d, screen, scale, "En ligne", &labels);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        let Some(index) = clicked else {
+            return;
+        };
+        self.play_click();
+        match ONLINE_ITEMS.get(index) {
+            Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
+            None => self.dispatch(ScreenEvent::Back),
         }
     }
 
