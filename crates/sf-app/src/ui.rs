@@ -2,9 +2,11 @@ use crate::actions::{Selection, ToolKind, UiAction};
 use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
+use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, GraphicsSettings, PRESETS, Preset, options};
 use crate::layout::{Layout, ROW, Rect as ViewRect};
+use crate::nav::{NavInput, NavState, Zone};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::reveal::Reveal;
 use crate::sandbox::{SandboxSize, Scene};
@@ -17,9 +19,10 @@ use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize};
 use sf_sim::{Material, World, cell_rgba};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 const SLIDER_GAP: i32 = 2;
+const FOCUS_THICKNESS: f32 = 2.0;
 pub(crate) const SWATCH_INSET: i32 = 2;
 pub(crate) const SWATCH_MARGIN: i32 = 4;
 const TOP_COUNTS: usize = 3;
@@ -43,6 +46,7 @@ pub struct UiResources {
     styled_scale: i32,
     reveal: Reveal,
     alpha: Cell<f32>,
+    nav: RefCell<NavState>,
 }
 
 fn bounds(rect: &ViewRect) -> Rectangle {
@@ -68,12 +72,6 @@ fn material_swatch(material: Material) -> Color {
     world.place(0, 0, material);
     let [r, g, b, a] = cell_rgba(world.get(0, 0));
     Color::new(r, g, b, a)
-}
-
-fn toggled(d: &mut impl RaylibDraw, rect: Rectangle, label: &str, active: &mut bool) -> bool {
-    let before = *active;
-    d.gui_toggle(rect, label, active);
-    *active != before
 }
 
 fn apply_style(rl: &mut RaylibHandle, font: &Font) {
@@ -151,11 +149,58 @@ impl UiResources {
             styled_scale: 0,
             reveal: Reveal::DONE,
             alpha: Cell::new(1.0),
+            nav: RefCell::new(NavState::default()),
         }
     }
 
     pub fn set_reveal(&mut self, reveal: Reveal) {
         self.reveal = reveal;
+    }
+
+    pub fn begin_nav(&self, input: NavInput) {
+        self.nav.borrow_mut().begin_frame(input);
+    }
+
+    pub fn reset_nav(&self) {
+        self.nav.borrow_mut().reset();
+    }
+
+    pub fn nav_visible(&self) -> bool {
+        self.nav.borrow().visible()
+    }
+
+    fn nav_claim(&self, d: &mut impl RaylibDraw, rect: Rectangle) -> bool {
+        let zone = Zone {
+            x: rect.x,
+            y: rect.y,
+            w: rect.width,
+            h: rect.height,
+        };
+        let (focused, activated) = self.nav.borrow_mut().claim(zone);
+        if focused {
+            d.draw_rectangle_lines_ex(rect, FOCUS_THICKNESS, self.tint(theme().accent));
+        }
+        activated
+    }
+
+    fn button(&self, d: &mut impl RaylibDraw, rect: Rectangle, label: &str) -> bool {
+        let pressed = d.gui_button(rect, label);
+        self.nav_claim(d, rect) || pressed
+    }
+
+    fn toggled(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: Rectangle,
+        label: &str,
+        active: &mut bool,
+    ) -> bool {
+        let before = *active;
+        d.gui_toggle(rect, label, active);
+        if self.nav_claim(d, rect) {
+            *active = !before;
+        }
+        *active != before
     }
 
     fn begin_row(&self, d: &mut impl RaylibDraw, row: usize, scale: i32) -> i32 {
@@ -223,7 +268,7 @@ impl UiResources {
         scale: i32,
     ) -> bool {
         let colors = theme();
-        let pressed = d.gui_button(bounds(rect), "");
+        let pressed = self.button(d, bounds(rect), "");
         let tint = if highlighted {
             colors.accent
         } else {
@@ -343,13 +388,13 @@ impl UiResources {
         }
         for (rect, scene) in layout.scenes.iter().zip(Scene::ALL) {
             let mut active = state.selection.scene == scene;
-            if toggled(d, bounds(rect), scene.label(), &mut active) {
+            if self.toggled(d, bounds(rect), scene.label(), &mut active) {
                 actions.push(UiAction::LoadScene(scene));
             }
         }
         for (rect, size) in layout.sizes.iter().zip(SandboxSize::ALL) {
             let mut active = state.selection.size == size;
-            if toggled(d, bounds(rect), size.label(), &mut active) {
+            if self.toggled(d, bounds(rect), size.label(), &mut active) {
                 actions.push(UiAction::SetSize(size));
             }
         }
@@ -370,7 +415,7 @@ impl UiResources {
         for (rect, (material, swatch)) in layout.materials.iter().zip(&self.swatches) {
             let selected = state.selection.material == *material;
             let mut active = selected;
-            if toggled(d, bounds(rect), "", &mut active) {
+            if self.toggled(d, bounds(rect), "", &mut active) {
                 actions.push(UiAction::SelectMaterial(*material));
             }
             d.draw_rectangle(
@@ -532,7 +577,7 @@ impl UiResources {
     ) -> bool {
         let colors = theme();
         if enabled {
-            d.gui_button(bounds(rect), label)
+            self.button(d, bounds(rect), label)
         } else {
             d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.panel));
             self.draw_centered(d, label, rect, scale, colors.text_dim);
@@ -609,7 +654,7 @@ impl UiResources {
                 1,
             );
             let mut active = current == *value;
-            if toggled(d, bounds(&rect), label.as_str(), &mut active) {
+            if self.toggled(d, bounds(&rect), label.as_str(), &mut active) {
                 chosen = Some(*value);
             }
         }
@@ -673,11 +718,11 @@ impl UiResources {
         let wind = menu_cell(screen_width, scale, top, 2, 0, 1);
         let fall = menu_cell(screen_width, scale, top, 2, 1, 1);
         let mut wind_on = settings.wind;
-        if toggled(d, bounds(&wind), "Vent", &mut wind_on) {
+        if self.toggled(d, bounds(&wind), "Vent", &mut wind_on) {
             actions.push(SetupAction::ToggleWind);
         }
         let mut fall_on = settings.fall_damage;
-        if toggled(d, bounds(&fall), "Dégâts de chute", &mut fall_on) {
+        if self.toggled(d, bounds(&fall), "Dégâts de chute", &mut fall_on) {
             actions.push(SetupAction::ToggleFallDamage);
         }
         top + pitch
@@ -701,7 +746,7 @@ impl UiResources {
         top += pitch;
         for (index, seat) in setup.seats.iter().enumerate() {
             let rect = menu_cell(screen.0, scale, top, 1, 0, 1);
-            if d.gui_button(bounds(&rect), seat_label(*seat)) {
+            if self.button(d, bounds(&rect), seat_label(*seat)) {
                 actions.push(SetupAction::CycleSeat(index));
             }
             top += pitch;
@@ -721,10 +766,10 @@ impl UiResources {
         top += pitch;
         let start = menu_cell(screen.0, scale, top, 2, 0, 1);
         let back = menu_cell(screen.0, scale, top, 2, 1, 1);
-        if d.gui_button(bounds(&start), "Lancer") {
+        if self.button(d, bounds(&start), "Lancer") {
             actions.push(SetupAction::Start);
         }
-        if d.gui_button(bounds(&back), "Retour") {
+        if self.button(d, bounds(&back), "Retour") {
             actions.push(SetupAction::Back);
         }
         self.end_reveal(d);
@@ -815,7 +860,7 @@ impl UiResources {
             top += pitch;
         }
         let rect = menu_cell(screen.0, scale, top, 1, 0, 1);
-        let clicked = d.gui_button(bounds(&rect), card.button);
+        let clicked = self.button(d, bounds(&rect), card.button);
         self.end_reveal(d);
         clicked
     }
@@ -842,7 +887,7 @@ impl UiResources {
         for (rect, material) in layout.materials.iter().zip(materials) {
             let selected = !state.erasing && state.material == *material;
             let mut active = selected;
-            if toggled(d, bounds(rect), "", &mut active) {
+            if self.toggled(d, bounds(rect), "", &mut active) {
                 actions.push(BuildAction::Select(*material));
             }
             if let Some((_, swatch)) = self.swatches.iter().find(|(m, _)| m == material) {
@@ -896,7 +941,7 @@ impl UiResources {
         );
         self.draw_label(d, &text, &header, scale, colors.accent);
         let done = span(&layout.controls[0], &layout.controls[2]);
-        if d.gui_button(bounds(&done), "Terminé") {
+        if self.button(d, bounds(&done), "Terminé") {
             actions.push(BuildAction::Done);
         }
         d.draw_rectangle_lines(done.x, done.y, done.w, done.h, color(colors.accent));
@@ -987,7 +1032,7 @@ impl UiResources {
         } else {
             "Copier le lien"
         };
-        if d.gui_button(bounds(&copy), copy_label) {
+        if self.button(d, bounds(&copy), copy_label) {
             actions.push(HostLobbyAction::CopyLink);
         }
         top += pitch;
@@ -1003,7 +1048,7 @@ impl UiResources {
         if self.menu_button(d, &start, "Lancer la partie", view.can_start, scale) {
             actions.push(HostLobbyAction::Start);
         }
-        if d.gui_button(bounds(&back), "Retour") {
+        if self.button(d, bounds(&back), "Retour") {
             actions.push(HostLobbyAction::Back);
         }
         self.end_reveal(d);
@@ -1042,7 +1087,7 @@ impl UiResources {
         if self.menu_button(d, &join, "Rejoindre", view.can_join, scale) {
             action = Some(JoinFormAction::Join);
         }
-        if d.gui_button(bounds(&back), "Retour") {
+        if self.button(d, bounds(&back), "Retour") {
             action = Some(JoinFormAction::Back);
         }
         self.end_reveal(d);
@@ -1083,7 +1128,7 @@ impl UiResources {
             top += pitch;
         }
         let back = menu_cell(screen.0, scale, top, 1, 0, 1);
-        let clicked = d.gui_button(bounds(&back), "Retour");
+        let clicked = self.button(d, bounds(&back), "Retour");
         self.end_reveal(d);
         clicked
     }
@@ -1134,6 +1179,8 @@ pub struct SettingsView<'a> {
     pub layout: &'a SettingsLayout,
     pub tab: SettingsTab,
     pub bindings: &'a Bindings,
+    pub pad: &'a PadBindings,
+    pub pad_connected: bool,
     pub capture: Option<(Action, usize)>,
     pub first_row: usize,
     pub notice: Option<&'a str>,
@@ -1178,22 +1225,31 @@ impl UiResources {
         let rise = self.begin_row(d, 1, scale);
         for (tab, rect) in SETTINGS_TABS.iter().zip(&layout.tabs) {
             let mut active = *tab == view.tab;
-            if toggled(d, bounds(&shifted(rect, rise)), tab.label(), &mut active) {
+            if self.toggled(d, bounds(&shifted(rect, rise)), tab.label(), &mut active) {
                 actions.push(SettingsAction::Tab(*tab));
             }
         }
         match view.tab {
-            SettingsTab::Controls => self.draw_controls_rows(d, scale, view, rise, &mut actions),
+            SettingsTab::Controls | SettingsTab::Gamepad => {
+                self.draw_controls_rows(d, scale, view, rise, &mut actions)
+            }
             SettingsTab::Performance => {
                 self.draw_performance_rows(d, scale, view, rise, &mut actions)
             }
         }
         let hint = match view.tab {
             SettingsTab::Controls => None,
+            SettingsTab::Gamepad if view.pad_connected => Some(STICK_HINT),
+            SettingsTab::Gamepad => Some(NO_PAD_HINT),
             SettingsTab::Performance => performance_hint(view),
         };
+        let capture_text = if view.tab == SettingsTab::Gamepad {
+            "Appuyez sur un bouton (Options annule)"
+        } else {
+            "Appuyez sur une touche"
+        };
         let status = match (view.capture, view.notice, hint) {
-            (Some(_), _, _) => Some(("Appuyez sur une touche", colors.accent)),
+            (Some(_), _, _) => Some((capture_text, colors.accent)),
             (None, Some(text), _) => Some((text, colors.text_dim)),
             (None, None, Some(text)) => Some((text, colors.text_dim)),
             (None, None, None) => None,
@@ -1201,10 +1257,10 @@ impl UiResources {
         if let Some((text, tint)) = status {
             self.draw_centered(d, text, &shifted(&layout.notice, rise), scale, tint);
         }
-        if d.gui_button(bounds(&shifted(&layout.defaults, rise)), "Par défaut") {
+        if self.button(d, bounds(&shifted(&layout.defaults, rise)), "Par défaut") {
             actions.push(SettingsAction::Defaults);
         }
-        if d.gui_button(bounds(&shifted(&layout.back, rise)), "Retour") {
+        if self.button(d, bounds(&shifted(&layout.back, rise)), "Retour") {
             actions.push(SettingsAction::Back);
         }
         self.end_reveal(d);
@@ -1223,7 +1279,7 @@ impl UiResources {
         let layout = view.layout;
         for (preset, rect) in PRESETS.iter().zip(&layout.presets) {
             let mut active = *preset == view.graphics.preset;
-            if toggled(d, bounds(&shifted(rect, rise)), preset.label(), &mut active) {
+            if self.toggled(d, bounds(&shifted(rect, rise)), preset.label(), &mut active) {
                 actions.push(SettingsAction::ChoosePreset(*preset));
             }
         }
@@ -1250,7 +1306,7 @@ impl UiResources {
                 actions.push(SettingsAction::StepOption(*option, -1));
             }
             let text = view.graphics.value_label(*option);
-            if d.gui_button(bounds(&value), &text) {
+            if self.button(d, bounds(&value), &text) {
                 actions.push(SettingsAction::StepOption(*option, 1));
             }
             if self.icon_button(d, &right, Icon::ChevronRight, false, scale) {
@@ -1297,12 +1353,15 @@ impl UiResources {
                 let text = if capturing {
                     "...".to_string()
                 } else {
-                    view.bindings.slot(*action, slot).label()
+                    match view.tab {
+                        SettingsTab::Gamepad => view.pad.slot_label(*action, slot),
+                        _ => view.bindings.slot(*action, slot).label(),
+                    }
                 };
                 if capturing {
                     d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.accent));
                     self.draw_centered(d, &text, rect, scale, colors.background);
-                } else if d.gui_button(bounds(rect), &text) {
+                } else if self.button(d, bounds(rect), &text) {
                     actions.push(SettingsAction::Capture(*action, slot));
                 }
                 if view.right_pressed && rect.contains(view.mouse) {

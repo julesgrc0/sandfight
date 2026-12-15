@@ -1,4 +1,5 @@
 use crate::bindings::Bindings;
+use crate::gamepad::PadBindings;
 use crate::graphics::GraphicsSettings;
 use serde::{Deserialize, Deserializer, Serialize};
 #[cfg(not(target_os = "emscripten"))]
@@ -11,6 +12,8 @@ pub const SETTINGS_VERSION: u32 = 1;
 pub struct Settings {
     pub version: u32,
     pub bindings: Bindings,
+    #[serde(deserialize_with = "lenient_gamepad")]
+    pub gamepad: PadBindings,
     #[serde(deserialize_with = "lenient_graphics")]
     pub graphics: GraphicsSettings,
 }
@@ -22,11 +25,17 @@ fn lenient_graphics<'de, D: Deserializer<'de>>(
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
+fn lenient_gamepad<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PadBindings, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             version: SETTINGS_VERSION,
             bindings: Bindings::default(),
+            gamepad: PadBindings::default(),
             graphics: GraphicsSettings::default(),
         }
     }
@@ -199,6 +208,29 @@ mod tests {
             [Key::Enter]
         );
         assert_eq!(Settings::parse("{}").unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn gamepad_bindings_round_trip() {
+        let mut settings = Settings::default();
+        settings
+            .gamepad
+            .assign(Action::Fire, 1, crate::gamepad::Button::R1);
+        let loaded = Settings::parse(&settings.to_json()).unwrap();
+        assert_eq!(loaded, settings);
+    }
+
+    #[test]
+    fn missing_or_broken_gamepad_section_keeps_defaults() {
+        let missing = Settings::parse(r#"{"bindings":{"Fire":[{"key":"F"}]}}"#).unwrap();
+        assert_eq!(missing.gamepad, PadBindings::default());
+        let broken =
+            Settings::parse(r#"{"gamepad":[1,2],"bindings":{"Fire":[{"key":"F"}]}}"#).unwrap();
+        assert_eq!(broken.gamepad, PadBindings::default());
+        assert_eq!(
+            broken.bindings.keys(Action::Fire).collect::<Vec<_>>(),
+            [Key::F]
+        );
     }
 
     #[test]
