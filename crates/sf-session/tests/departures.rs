@@ -175,7 +175,6 @@ proptest! {
 }
 
 #[test]
-#[ignore = "needs sudden death from main"]
 fn endurance_match_terminates() {
     let settings = GameSettings {
         map_size: MapSize::Small,
