@@ -1,3 +1,4 @@
+pub mod arsenal;
 pub mod event;
 pub mod explosion;
 pub mod game;
@@ -12,9 +13,10 @@ pub mod unit;
 pub mod weapon;
 pub mod zones;
 
+pub use arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells};
 pub use event::GameEvent;
 pub use explosion::{ExplosionOutcome, apply_explosion, damage_units};
-pub use game::{Game, Phase};
+pub use game::{Drill, Game, Phase};
 pub use input::{Buttons, Command, TickInput};
 pub use projectile::{Projectile, ProjectileStep, step_projectile};
 pub use save::LoadError;

@@ -1,3 +1,4 @@
+use crate::arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells};
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
 use crate::input::{Buttons, Command, TickInput};
@@ -5,16 +6,17 @@ use crate::projectile::{Projectile, ProjectileStep, step_projectile};
 use crate::settings::GameSettings;
 use crate::spawn::drop_positions;
 use crate::tuning::{
-    AIM_MAX_DEGREES, AIM_MIN_DEGREES, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, LAUNCH_OFFSET,
-    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
-    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
+    AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED,
+    AIRSTRIKE_START_Y, DRILL_TICKS, DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS,
+    FIST_LIFT, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS,
+    PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
     SIM_EXPLOSION_DAMAGE_PER_RADIUS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit};
 use crate::weapon::{Aiming, Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Angle, Fx, FxVec2, IRect, IVec2, Rng};
-use sf_sim::{SimEvent, World};
+use sf_sim::{Material, SimEvent, World};
 
 const DEFAULT_FUSE_SECONDS: u8 = 3;
 const MIN_FUSE_SECONDS: u8 = 1;
@@ -30,6 +32,12 @@ pub enum Phase {
     Resolve,
     RoundOver,
     MatchOver,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Drill {
+    pub unit: u8,
+    pub ticks_left: u32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -66,6 +74,16 @@ pub struct Game {
     pub(crate) round: u32,
     pub(crate) scores: Vec<u8>,
     pub(crate) drawn_rounds: u32,
+    pub(crate) drill: Option<Drill>,
+}
+
+fn aim_direction(unit: &Unit) -> FxVec2 {
+    let aim = Angle::from_degrees(unit.aim_degrees);
+    let angle = match unit.facing {
+        Facing::Right => aim,
+        Facing::Left => aim.mirrored(),
+    };
+    angle.dir()
 }
 
 impl Game {
@@ -114,6 +132,7 @@ impl Game {
             round: 1,
             scores: vec![0; player_count],
             drawn_rounds: 0,
+            drill: None,
             settings,
         }
     }
@@ -126,6 +145,7 @@ impl Game {
         self.world.clear_bodies();
         self.run_phase_input(input);
         self.step_units(input.buttons);
+        self.step_drill();
         self.step_projectiles();
         self.stamp_units();
         self.step_world();
@@ -212,6 +232,10 @@ impl Game {
         &self.scores
     }
 
+    pub fn drill(&self) -> Option<Drill> {
+        self.drill
+    }
+
     pub fn drain_events(&mut self) -> Vec<GameEvent> {
         std::mem::take(&mut self.events)
     }
@@ -243,7 +267,11 @@ impl Game {
             }
         }
         if self.phase == Phase::Action {
-            self.run_action_input(input.buttons);
+            let selecting = input
+                .commands
+                .iter()
+                .any(|command| matches!(command, Command::SelectWeapon(_)));
+            self.run_action_input(input.buttons, !selecting);
         }
     }
 
@@ -279,14 +307,14 @@ impl Game {
         self.events.push(GameEvent::WeaponSelected { weapon });
     }
 
-    fn run_action_input(&mut self, buttons: Buttons) {
+    fn run_action_input(&mut self, buttons: Buttons, may_fire_on_press: bool) {
         let Some(index) = self.active_unit.map(usize::from) else {
             return;
         };
         self.aim(index, buttons);
         if self.selected_weapon.spec().aiming == Aiming::AngleAndPower {
             self.charge_and_fire(index, buttons);
-        } else {
+        } else if may_fire_on_press {
             self.fire_on_press(index, buttons);
         }
     }
@@ -296,8 +324,141 @@ impl Game {
         if !self.pressed(buttons, Buttons::FIRE) || self.ammo(player, self.selected_weapon) == 0 {
             return;
         }
-        if self.selected_weapon.behavior() == Behavior::Placed {
-            self.place_dynamite(index);
+        let target = self.target;
+        match self.selected_weapon.behavior() {
+            Behavior::Placed => self.place_dynamite(index),
+            Behavior::Hitscan => self.fire_rifle(index),
+            Behavior::Melee => self.punch(index),
+            Behavior::Wall => self.build_wall(index),
+            Behavior::Drill => self.start_drill(index),
+            Behavior::Teleport => {
+                if let Some(target) = target {
+                    self.teleport(index, target);
+                }
+            }
+            Behavior::Airstrike => {
+                if let Some(target) = target {
+                    self.call_airstrike(index, target);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn fire_rifle(&mut self, index: usize) {
+        let unit = &self.units[index];
+        let spec = self.selected_weapon.spec();
+        let hit = rifle_ray(
+            &self.world,
+            &self.units,
+            unit.id,
+            unit.center(),
+            aim_direction(unit),
+        );
+        if let Some(at) = hit {
+            self.explode_at(at, spec.radius, spec.damage, spec.knockback);
+        }
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn punch(&mut self, index: usize) {
+        let spec = self.selected_weapon.spec();
+        let sign = self.units[index].facing.sign();
+        for target in fist_targets(&self.units, &self.units[index]) {
+            let unit = &mut self.units[target];
+            let id = unit.id;
+            let died = unit.apply_damage(spec.damage);
+            unit.knock(FxVec2::new(spec.knockback * sign, -FIST_LIFT));
+            self.events.push(GameEvent::UnitDamaged {
+                unit: id,
+                amount: spec.damage,
+            });
+            if died {
+                self.events.push(GameEvent::UnitDied { unit: id });
+            }
+        }
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn build_wall(&mut self, index: usize) {
+        let unit = &self.units[index];
+        let center = FxVec2::from_ints(unit.center().x, unit.center().y);
+        let direction = aim_direction(unit);
+        let radius = self.selected_weapon.spec().radius;
+        let from = (center + direction.scale(Fx::from_int(LAUNCH_OFFSET))).floor();
+        let to = (center + direction.scale(Fx::from_int(LAUNCH_OFFSET + radius))).floor();
+        let cells = wall_cells(&self.world, &self.units, from, to);
+        for cell in &cells {
+            self.world.place(cell.x, cell.y, Material::Rock);
+        }
+        self.events.push(GameEvent::WallBuilt {
+            cells: cells.len() as u32,
+        });
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn start_drill(&mut self, index: usize) {
+        let unit = self.units[index].id;
+        self.drill = Some(Drill {
+            unit,
+            ticks_left: DRILL_TICKS,
+        });
+        self.events.push(GameEvent::DrillStarted { unit });
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn teleport(&mut self, index: usize, target: IVec2) {
+        let id = self.units[index].id;
+        let Some(top_left) = teleport_rect(&self.world, &self.units, id, target) else {
+            self.events.push(GameEvent::TeleportFailed);
+            return;
+        };
+        let unit = &mut self.units[index];
+        unit.pos = FxVec2::from_ints(top_left.x, top_left.y);
+        unit.vel = FxVec2::ZERO;
+        unit.motion = Motion::Airborne;
+        self.events.push(GameEvent::Teleported { unit: id });
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn call_airstrike(&mut self, index: usize, target: IVec2) {
+        let owner = self.units[index].id;
+        for missile in 0..AIRSTRIKE_MISSILES {
+            let offset = (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING;
+            self.projectiles.push(Projectile {
+                weapon: self.selected_weapon,
+                owner,
+                pos: FxVec2::from_ints(target.x + offset, AIRSTRIKE_START_Y),
+                vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
+                age: 0,
+                fuse: None,
+            });
+        }
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn step_drill(&mut self) {
+        let Some(mut drill) = self.drill else {
+            return;
+        };
+        let unit = &self.units[usize::from(drill.unit)];
+        if !unit.alive {
+            self.drill = None;
+            return;
+        }
+        if drill.ticks_left.is_multiple_of(DRILL_TICKS_PER_ROW) {
+            let rect = unit.rect();
+            self.clear_row(rect.min_x - 1, rect.max_x + 1, rect.max_y + 1);
+        }
+        drill.ticks_left -= 1;
+        self.drill = (drill.ticks_left > 0).then_some(drill);
+    }
+
+    fn clear_row(&mut self, min_x: i32, max_x: i32, y: i32) {
+        for x in min_x..=max_x {
+            if self.world.in_bounds(x, y) && self.world.material(x, y) != Material::Bedrock {
+                self.world.place(x, y, Material::Empty);
+            }
         }
     }
 
@@ -357,12 +518,7 @@ impl Game {
     fn fire(&mut self, index: usize) {
         let weapon = self.selected_weapon;
         let unit = &self.units[index];
-        let aim = Angle::from_degrees(unit.aim_degrees);
-        let angle = match unit.facing {
-            Facing::Right => aim,
-            Facing::Left => aim.mirrored(),
-        };
-        let direction = angle.dir();
+        let direction = aim_direction(unit);
         let center = unit.center();
         let origin =
             FxVec2::from_ints(center.x, center.y) + direction.scale(Fx::from_int(LAUNCH_OFFSET));
@@ -409,6 +565,9 @@ impl Game {
         let controlled =
             matches!(self.phase, Phase::Action | Phase::Retreat) && self.active_unit == Some(id);
         if !controlled {
+            return UnitControl::default();
+        }
+        if self.drill.is_some_and(|drill| drill.unit == id) {
             return UnitControl::default();
         }
         let charging_power_weapon = self.phase == Phase::Action
@@ -463,6 +622,19 @@ impl Game {
         }
     }
 
+    fn explode_at(&mut self, at: IVec2, radius: i32, damage: i32, knockback: Fx) {
+        let outcome = apply_explosion(
+            &mut self.world,
+            &mut self.units,
+            at,
+            radius,
+            damage,
+            knockback,
+        );
+        self.world.drain_events();
+        self.report_explosion(at, radius, &outcome);
+    }
+
     fn detonate(&mut self, weapon: WeaponKind, at: IVec2) {
         let spec = weapon.spec();
         if let Behavior::Payload(material) = weapon.behavior() {
@@ -474,16 +646,7 @@ impl Game {
             });
             return;
         }
-        let outcome = apply_explosion(
-            &mut self.world,
-            &mut self.units,
-            at,
-            spec.radius,
-            spec.damage,
-            spec.knockback,
-        );
-        self.world.drain_events();
-        self.report_explosion(at, spec.radius, &outcome);
+        self.explode_at(at, spec.radius, spec.damage, spec.knockback);
     }
 
     fn report_explosion(&mut self, at: IVec2, radius: i32, outcome: &ExplosionOutcome) {
@@ -559,6 +722,7 @@ impl Game {
     fn resolved(&self) -> bool {
         self.phase_elapsed >= RESOLVE_MIN_TICKS
             && self.projectiles.is_empty()
+            && self.drill.is_none()
             && self.all_grounded()
     }
 
@@ -703,6 +867,7 @@ impl Game {
             World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone());
         self.units.clear();
         self.projectiles.clear();
+        self.drill = None;
         self.ammo = vec![self.settings.ammo; self.player_count];
         self.round += 1;
         self.wind = 0;
