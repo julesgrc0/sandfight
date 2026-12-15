@@ -30,6 +30,7 @@ pub mod key_names;
 pub mod keymap;
 pub mod layout;
 pub mod match_source;
+pub mod menu_plan;
 pub mod nav;
 pub mod net_backend;
 pub mod online;

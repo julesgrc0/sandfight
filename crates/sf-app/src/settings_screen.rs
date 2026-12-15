@@ -6,6 +6,7 @@ use crate::layout::Rect;
 pub const PANEL_WIDTH: i32 = 400;
 const MARGIN_TOP: i32 = 6;
 const ROW: i32 = 16;
+const COARSE_ROW: i32 = 20;
 const GAP: i32 = 2;
 const BAR_WIDTH: i32 = 6;
 const LABEL_WIDTH: i32 = 140;
@@ -76,6 +77,7 @@ pub struct SettingsLayout {
     pub list: Rect,
     pub bar: Rect,
     pub row_pitch: i32,
+    pub row: i32,
     pub visible_rows: usize,
     pub notice: Rect,
     pub defaults: Rect,
@@ -92,19 +94,19 @@ pub struct OptionRects {
     pub right: Rect,
 }
 
-pub fn settings_layout(screen: (i32, i32), scale: i32) -> SettingsLayout {
-    build_layout(screen, scale, false)
+pub fn settings_layout(screen: (i32, i32), scale: i32, coarse: bool) -> SettingsLayout {
+    build_layout(screen, scale, coarse, false)
 }
 
-pub fn performance_layout(screen: (i32, i32), scale: i32) -> SettingsLayout {
-    build_layout(screen, scale, true)
+pub fn performance_layout(screen: (i32, i32), scale: i32, coarse: bool) -> SettingsLayout {
+    build_layout(screen, scale, coarse, true)
 }
 
-fn build_layout(screen: (i32, i32), scale: i32, preset_row: bool) -> SettingsLayout {
-    let width = PANEL_WIDTH * scale;
-    let x = ((screen.0 - width) / 2).max(0);
-    let row = ROW * scale;
+fn build_layout(screen: (i32, i32), scale: i32, coarse: bool, preset_row: bool) -> SettingsLayout {
     let gap = GAP * scale;
+    let width = (PANEL_WIDTH * scale).min((screen.0 - 4 * gap).max(1));
+    let x = ((screen.0 - width) / 2).max(0);
+    let row = if coarse { COARSE_ROW } else { ROW } * scale;
     let pitch = row + gap;
     let title = Rect {
         x,
@@ -182,6 +184,7 @@ fn build_layout(screen: (i32, i32), scale: i32, preset_row: bool) -> SettingsLay
         list,
         bar,
         row_pitch: pitch,
+        row,
         visible_rows,
         notice,
         defaults,
@@ -201,7 +204,7 @@ impl SettingsLayout {
             x: self.row_x,
             y,
             w: label_width,
-            h: ROW * self.scale,
+            h: self.row,
         };
         let first = Rect {
             x: self.row_x + label_width + gap,
@@ -220,7 +223,7 @@ impl SettingsLayout {
 impl SettingsLayout {
     pub fn option_rects(&self, visible_index: usize) -> OptionRects {
         let gap = GAP * self.scale;
-        let row = ROW * self.scale;
+        let row = self.row;
         let y = self.list.y + visible_index as i32 * self.row_pitch;
         let label = Rect {
             x: self.row_x,
@@ -321,18 +324,25 @@ pub fn released_notice(released: &[Action]) -> Option<String> {
 mod tests {
     use super::*;
 
-    const SIZES: [((i32, i32), i32); 4] = [
-        ((640, 360), 1),
-        ((800, 600), 1),
-        ((1280, 720), 2),
-        ((1920, 1080), 2),
+    const SIZES: [((i32, i32), i32, bool); 7] = [
+        ((640, 360), 1, false),
+        ((800, 600), 1, false),
+        ((1280, 720), 2, false),
+        ((1920, 1080), 2, false),
+        ((844, 390), 2, true),
+        ((740, 360), 2, true),
+        ((667, 375), 2, true),
     ];
 
     #[test]
     fn layout_fits_every_window_size() {
-        for (screen, scale) in SIZES {
-            let layout = settings_layout(screen, scale);
+        for (screen, scale, coarse) in SIZES {
+            let layout = settings_layout(screen, scale, coarse);
             assert!(layout.title.x >= 0);
+            assert!(layout.title.x + layout.title.w <= screen.0);
+            assert!(layout.tabs.iter().all(|tab| tab.x + tab.w <= screen.0));
+            assert!(layout.defaults.x + layout.defaults.w + layout.back.w <= screen.0);
+            assert!(layout.back.h >= if coarse { 40 } else { 0 });
             assert!(layout.list.x + layout.list.w <= screen.0);
             assert!(layout.back.y + layout.back.h <= screen.1);
             assert!(layout.list.y + layout.list.h <= layout.notice.y);
@@ -345,8 +355,8 @@ mod tests {
 
     #[test]
     fn performance_layout_fits_every_window_size() {
-        for (screen, scale) in SIZES {
-            let layout = performance_layout(screen, scale);
+        for (screen, scale, coarse) in SIZES {
+            let layout = performance_layout(screen, scale, coarse);
             assert_eq!(layout.presets.len(), PRESETS.len());
             for preset in &layout.presets {
                 assert!(preset.x >= layout.list.x);
@@ -354,20 +364,20 @@ mod tests {
                 assert!(preset.y + preset.h <= layout.list.y);
             }
             assert!(layout.list.y + layout.list.h <= layout.notice.y);
-            assert!(layout.visible_rows >= 3);
+            assert!(layout.visible_rows >= if coarse { 2 } else { 3 });
             let last = layout.option_rects(layout.visible_rows - 1);
             assert!(last.right.y + last.right.h <= layout.list.y + layout.list.h);
             assert!(last.right.x + last.right.w <= layout.bar.x);
             assert!(last.label.x + last.label.w < last.left.x);
             assert!(last.left.x + last.left.w < last.value.x);
             assert!(last.value.x + last.value.w < last.right.x);
-            assert!(last.value.w >= 60 * scale);
+            assert!(last.value.w >= 40 * scale);
         }
     }
 
     #[test]
     fn controls_layout_has_no_preset_row() {
-        assert!(settings_layout((1280, 720), 2).presets.is_empty());
+        assert!(settings_layout((1280, 720), 2, false).presets.is_empty());
     }
 
     #[test]
@@ -378,7 +388,7 @@ mod tests {
 
     #[test]
     fn slot_buttons_hold_the_longest_labels() {
-        let layout = settings_layout((640, 360), 1);
+        let layout = settings_layout((640, 360), 1, false);
         let (_, buttons) = layout.row_rects(0);
         assert!(buttons[0].w >= 100);
         assert!(buttons[0].x + buttons[0].w < buttons[1].x);

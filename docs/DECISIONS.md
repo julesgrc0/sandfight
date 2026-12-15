@@ -93,6 +93,12 @@
 - SEO : titre, description, canonique, Open Graph et Twitter card viennent de site/src/lib/seo.ts (table par route, URL absolues bâties sur PUBLIC_SITE_URL) ; /play est en noindex, follow ; robots.txt et sitemap.xml sont des routes prérendues (URL absolues) ; JSON-LD VideoGame uniquement sur l'accueil ; manifest.webmanifest en plein écran paysage.
 - Icônes : site/scripts/generate-icons.ts dessine favicon.ico, favicon-32.png, apple-touch-icon.png, icon-192.png et icon-512.png (sans dépendance, pixels agrandis au plus proche) à partir des rectangles de favicon.svg ; site/scripts/generate-og.ts capture static/og.png (1200x630) depuis une page servie avec CHROME_PATH. Les liens d'icône sont dans app.html pour que /play ne demande plus /favicon.ico à la racine du domaine.
 - Performances : les deux graisses utilisées de Pixelify Sans (latin 400 et 700, woff2) sont préchargées sur l'accueil ; inlineStyleThreshold à 80000 insère la feuille de style (60 Ko) dans le HTML pour supprimer la ressource bloquant le rendu.
+- Mobile : la boucle web relit la taille CSS du canvas à chaque frame, donc toute rotation ou barre d'adresse est suivie sans événement ; /play garde la taille CSS libre (aucun style inline) et réserve les zones sûres (env(safe-area-inset-*)) par du padding autour du canvas, pour que rien ne passe sous l'encoche.
+- Mobile : sf_pointer_coarse (matchMedia pointer: coarse) indique un écran tactile ; ui_scale passe à 2 sur un écran tactile dont le plus petit côté fait au moins 340 px, et les lignes de menu et de réglages montent à 20 unités (40 px CSS à l'échelle 2). Le panneau de dessin et le bac à sable retombent à l'échelle 1 quand l'échelle 2 ne tient pas en hauteur.
+- Menus : menu_plan.rs calcule la position de chaque ligne (hauteurs bouton, libellé, grand titre) ; la partie locale et le salon hôte passent en deux colonnes quand une seule ne tient pas en hauteur, la largeur des cellules est bornée à l'écran, et les tests vérifient 844x390, 740x360 et 667x375 à l'échelle 2.
+- Réglages : le panneau est limité à la largeur de l'écran et les lignes tactiles font 20 unités.
+- HUD : la bande des équipes s'arrête avant le chrono et le menu des armes reste sous le bouton Options de la manette tactile.
+- Audio web : RaylibAudio n'est créé qu'une fois navigator.userActivation.hasBeenActive vrai (sf_user_gestured), ce qui supprime l'avertissement AudioContext ; les sons demandés avant sont ignorés. Le natif initialise l'audio au démarrage.
 
 ## Outillage et CI
 
