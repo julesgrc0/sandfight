@@ -143,6 +143,15 @@ impl<T: Transport> HostSession<T> {
         self.local_input.commands.truncate(MAX_PENDING_COMMANDS);
     }
 
+    pub fn leave(&mut self) {
+        for player in self.players.clone() {
+            if player.peer != HOST {
+                self.transport.disconnect(player.peer);
+            }
+        }
+        self.phase = HostPhase::Over;
+    }
+
     pub fn desynced_peers(&self) -> u32 {
         self.desynced.len() as u32
     }

@@ -13,7 +13,6 @@ path = "src/main.rs"
 sf-core.workspace = true
 sf-sim.workspace = true
 sf-game.workspace = true
-sf-net.workspace = true
 sf-session.workspace = true
 sf-assets.workspace = true
 raylib = { workspace = true, features = ["raygui", "SUPPORT_IMAGE_GENERATION"] }
@@ -22,6 +21,10 @@ png.workspace = true
 
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]
 env_logger.workspace = true
+sf-net = { workspace = true, features = ["native-rtc"] }
+
+[target.'cfg(target_os = "emscripten")'.dependencies]
+sf-net.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true

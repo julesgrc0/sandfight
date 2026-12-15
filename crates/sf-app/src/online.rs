@@ -1,0 +1,376 @@
+use sf_game::{BuildCanvas, Game, GameSettings, TickInput};
+use sf_net::{RoomCode, Transport};
+use sf_session::{ClientPhase, ClientSession, HostPhase, HostSession, LobbyPlayer, RejectReason};
+
+pub const MAX_ONLINE_PLAYERS: usize = 4;
+pub const CONNECT_HINT_MS: u64 = 8_000;
+
+const MIN_ONLINE_PLAYERS: usize = 2;
+const HOST_LEFT_TEXT: &str = "L'hôte a quitté la partie";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OnlinePhase {
+    Connecting,
+    Lobby,
+    Build,
+    Playing,
+    Over,
+    Failed(String),
+}
+
+enum Session<T: Transport> {
+    Host {
+        session: Box<HostSession<T>>,
+        code: RoomCode,
+    },
+    Client(Box<ClientSession<T>>),
+}
+
+pub struct OnlineMatch<T: Transport> {
+    session: Session<T>,
+    left: bool,
+}
+
+pub fn rejection_text(reason: RejectReason) -> &'static str {
+    match reason {
+        RejectReason::Full => "Salon plein",
+        RejectReason::AlreadyStarted => "Partie déjà commencée",
+        RejectReason::BadVersion => "Version différente",
+    }
+}
+
+fn online_settings(mut settings: GameSettings) -> GameSettings {
+    settings.max_players = settings.max_players.min(MAX_ONLINE_PLAYERS as u8);
+    settings
+}
+
+impl<T: Transport> OnlineMatch<T> {
+    pub fn host(
+        transport: T,
+        settings: GameSettings,
+        name: &str,
+        seed: u64,
+        code: RoomCode,
+    ) -> Self {
+        OnlineMatch {
+            session: Session::Host {
+                session: Box::new(HostSession::new(
+                    transport,
+                    online_settings(settings),
+                    name,
+                    seed,
+                )),
+                code,
+            },
+            left: false,
+        }
+    }
+
+    pub fn join(transport: T, name: &str) -> Self {
+        OnlineMatch {
+            session: Session::Client(Box::new(ClientSession::new(transport, name))),
+            left: false,
+        }
+    }
+
+    pub fn update(&mut self, now_ms: u64) {
+        match &mut self.session {
+            Session::Host { session, .. } => session.update(now_ms),
+            Session::Client(session) => session.update(now_ms),
+        }
+    }
+
+    pub fn tick(&mut self) {
+        if let Session::Host { session, .. } = &mut self.session {
+            session.tick();
+        }
+    }
+
+    pub fn set_local_input(&mut self, input: TickInput) {
+        match &mut self.session {
+            Session::Host { session, .. } => session.set_local_input(input),
+            Session::Client(session) => session.set_local_input(input),
+        }
+    }
+
+    pub fn phase(&self) -> OnlinePhase {
+        match &self.session {
+            Session::Host { session, .. } => match session.phase() {
+                HostPhase::Lobby => OnlinePhase::Lobby,
+                HostPhase::Build { .. } => OnlinePhase::Build,
+                HostPhase::Playing => OnlinePhase::Playing,
+                HostPhase::Over => OnlinePhase::Over,
+            },
+            Session::Client(session) => match session.phase() {
+                ClientPhase::Connecting => OnlinePhase::Connecting,
+                ClientPhase::Lobby => OnlinePhase::Lobby,
+                ClientPhase::Build => OnlinePhase::Build,
+                ClientPhase::Playing => OnlinePhase::Playing,
+                ClientPhase::Rejected(reason) => {
+                    OnlinePhase::Failed(rejection_text(*reason).to_string())
+                }
+                ClientPhase::Over if self.left || self.client_match_finished(session) => {
+                    OnlinePhase::Over
+                }
+                ClientPhase::Over => OnlinePhase::Failed(HOST_LEFT_TEXT.to_string()),
+            },
+        }
+    }
+
+    fn client_match_finished(&self, session: &ClientSession<T>) -> bool {
+        session
+            .game()
+            .is_some_and(|game| game.phase() == sf_game::Phase::MatchOver)
+    }
+
+    pub fn is_host(&self) -> bool {
+        matches!(self.session, Session::Host { .. })
+    }
+
+    pub fn code(&self) -> Option<RoomCode> {
+        match &self.session {
+            Session::Host { code, .. } => Some(code.clone()),
+            Session::Client(_) => None,
+        }
+    }
+
+    pub fn players(&self) -> &[LobbyPlayer] {
+        match &self.session {
+            Session::Host { session, .. } => session.players(),
+            Session::Client(session) => session.players(),
+        }
+    }
+
+    pub fn local_index(&self) -> Option<u8> {
+        match &self.session {
+            Session::Host { .. } => Some(0),
+            Session::Client(session) => session.index(),
+        }
+    }
+
+    pub fn can_start(&self) -> bool {
+        self.is_host()
+            && self.phase() == OnlinePhase::Lobby
+            && (MIN_ONLINE_PLAYERS..=MAX_ONLINE_PLAYERS).contains(&self.players().len())
+    }
+
+    pub fn start_build(&mut self, now_ms: u64) {
+        if !self.can_start() {
+            return;
+        }
+        if let Session::Host { session, .. } = &mut self.session {
+            session.start_build(now_ms);
+        }
+    }
+
+    pub fn set_settings(&mut self, settings: GameSettings) {
+        if let Session::Host { session, .. } = &mut self.session {
+            session.set_settings(online_settings(settings));
+        }
+    }
+
+    pub fn canvas_mut(&mut self) -> Option<&mut BuildCanvas> {
+        match &mut self.session {
+            Session::Host { session, .. } => session.canvas_mut(),
+            Session::Client(session) => session.canvas_mut(),
+        }
+    }
+
+    pub fn submit_zone(&mut self) {
+        match &mut self.session {
+            Session::Host { session, .. } => session.submit_zone(),
+            Session::Client(session) => session.submit_zone(),
+        }
+    }
+
+    pub fn game(&self) -> Option<&Game> {
+        match &self.session {
+            Session::Host { session, .. } => session.game(),
+            Session::Client(session) => session.game(),
+        }
+    }
+
+    pub fn leave(&mut self) {
+        self.left = true;
+        match &mut self.session {
+            Session::Host { session, .. } => session.leave(),
+            Session::Client(session) => session.leave(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_net::{MemoryNetwork, MemoryTransport};
+
+    const STEP_MS: u32 = 16;
+
+    struct Rig {
+        network: MemoryNetwork,
+        host: OnlineMatch<MemoryTransport>,
+        clients: Vec<OnlineMatch<MemoryTransport>>,
+        now: u64,
+    }
+
+    impl Rig {
+        fn new() -> Rig {
+            let network = MemoryNetwork::new(7);
+            network.set_latency(30, 10);
+            let code = RoomCode::parse("K7Q2PX").unwrap();
+            let host = OnlineMatch::host(network.host(), GameSettings::default(), "Hôte", 99, code);
+            Rig {
+                network,
+                host,
+                clients: Vec::new(),
+                now: 0,
+            }
+        }
+
+        fn add_client(&mut self) {
+            let name = format!("Joueur{}", self.clients.len());
+            let client = OnlineMatch::join(self.network.join(), &name);
+            self.clients.push(client);
+            self.pump(300);
+        }
+
+        fn step(&mut self, tick_host: bool) {
+            self.now += u64::from(STEP_MS);
+            self.network.advance(STEP_MS);
+            self.host.update(self.now);
+            if tick_host {
+                self.host.tick();
+            }
+            for client in &mut self.clients {
+                client.update(self.now);
+            }
+        }
+
+        fn pump(&mut self, ms: u64) {
+            for _ in 0..ms.div_ceil(u64::from(STEP_MS)) {
+                self.step(false);
+            }
+        }
+
+        fn play(&mut self, ticks: u32) {
+            for _ in 0..ticks {
+                self.step(true);
+            }
+        }
+
+        fn start_match(&mut self, client_count: usize) {
+            for _ in 0..client_count {
+                self.add_client();
+            }
+            self.host.start_build(self.now);
+            self.pump(200);
+            self.host.submit_zone();
+            for client in &mut self.clients {
+                client.submit_zone();
+            }
+            self.pump(1000);
+        }
+    }
+
+    #[test]
+    fn host_and_client_reach_playing_in_sync() {
+        let mut rig = Rig::new();
+        rig.start_match(1);
+        assert_eq!(rig.host.phase(), OnlinePhase::Playing);
+        assert_eq!(rig.clients[0].phase(), OnlinePhase::Playing);
+        rig.play(600);
+        rig.pump(500);
+        let host_game = rig.host.game().unwrap();
+        let client_game = rig.clients[0].game().unwrap();
+        assert_eq!(host_game.tick(), client_game.tick());
+        assert_eq!(host_game.checksum(), client_game.checksum());
+    }
+
+    #[test]
+    fn client_sees_host_departure() {
+        let mut rig = Rig::new();
+        rig.start_match(1);
+        rig.play(30);
+        rig.network.sever(1);
+        rig.pump(500);
+        assert_eq!(
+            rig.clients[0].phase(),
+            OnlinePhase::Failed("L'hôte a quitté la partie".to_string())
+        );
+    }
+
+    #[test]
+    fn host_leaving_the_lobby_fails_the_client() {
+        let mut rig = Rig::new();
+        rig.add_client();
+        rig.host.leave();
+        rig.pump(500);
+        assert_eq!(
+            rig.clients[0].phase(),
+            OnlinePhase::Failed("L'hôte a quitté la partie".to_string())
+        );
+    }
+
+    #[test]
+    fn leaving_client_is_over_not_failed() {
+        let mut rig = Rig::new();
+        rig.add_client();
+        rig.clients[0].leave();
+        rig.pump(200);
+        assert_eq!(rig.clients[0].phase(), OnlinePhase::Over);
+    }
+
+    #[test]
+    fn host_survives_client_departure() {
+        let mut rig = Rig::new();
+        rig.start_match(2);
+        assert_eq!(rig.host.phase(), OnlinePhase::Playing);
+        rig.network.sever(1);
+        rig.play(120);
+        assert_eq!(rig.host.phase(), OnlinePhase::Playing);
+        assert!(rig.host.game().unwrap().tick() > 100);
+        assert_eq!(rig.clients[1].phase(), OnlinePhase::Playing);
+    }
+
+    #[test]
+    fn rejections_map_to_french_reasons() {
+        let mut rig = Rig::new();
+        for _ in 0..4 {
+            rig.add_client();
+        }
+        assert_eq!(rig.host.players().len(), MAX_ONLINE_PLAYERS);
+        assert_eq!(
+            rig.clients[3].phase(),
+            OnlinePhase::Failed("Salon plein".to_string())
+        );
+        assert_eq!(rig.clients[2].phase(), OnlinePhase::Lobby);
+        assert_eq!(
+            rejection_text(RejectReason::BadVersion),
+            "Version différente"
+        );
+    }
+
+    #[test]
+    fn late_joiner_sees_started_match() {
+        let mut rig = Rig::new();
+        rig.start_match(1);
+        rig.add_client();
+        assert_eq!(
+            rig.clients[1].phase(),
+            OnlinePhase::Failed("Partie déjà commencée".to_string())
+        );
+    }
+
+    #[test]
+    fn can_start_needs_two_players() {
+        let mut rig = Rig::new();
+        assert!(!rig.host.can_start());
+        rig.add_client();
+        assert!(rig.host.can_start());
+        assert!(!rig.clients[0].can_start());
+        assert_eq!(rig.clients[0].local_index(), Some(1));
+        assert_eq!(rig.host.local_index(), Some(0));
+        assert_eq!(rig.host.code().unwrap().as_str(), "K7Q2PX");
+        assert!(rig.clients[0].code().is_none());
+    }
+}
