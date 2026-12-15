@@ -66,13 +66,23 @@ impl GridView {
     }
 
     pub fn sync(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, world: &mut World) {
+        let dirty = world.take_render_dirty();
+        self.sync_dirty(rl, thread, world, dirty);
+    }
+
+    pub fn sync_dirty(
+        &mut self,
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        world: &World,
+        dirty: Vec<IRect>,
+    ) {
         let size = (world.width(), world.height());
         if size != self.grid_size {
             self.texture = point_filtered_texture(rl, thread, size);
             self.grid_size = size;
             self.needs_whole_upload = true;
         }
-        let dirty = world.take_render_dirty();
         let plan = if std::mem::take(&mut self.needs_whole_upload) {
             Upload::Whole
         } else {

@@ -1,0 +1,245 @@
+use crate::layout::{PAD, ROW, Rect};
+use sf_game::{Unit, WIND_MAX, WeaponKind};
+
+const MENU_COLUMNS: usize = 4;
+
+#[derive(Clone, Debug)]
+pub struct HudLayout {
+    pub top_bar: Rect,
+    pub wind: Rect,
+    pub timer: Rect,
+    pub teams: Rect,
+    pub weapon_menu: Rect,
+    pub weapon_cells: Vec<Rect>,
+}
+
+pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
+    let pad = PAD * scale;
+    let row = ROW * scale;
+    let top_bar = Rect {
+        x: 0,
+        y: 0,
+        w: screen.0,
+        h: row + 2 * pad,
+    };
+    let wind = Rect {
+        x: screen.0 - pad - row * 8,
+        y: pad,
+        w: row * 8,
+        h: row,
+    };
+    let timer = Rect {
+        x: wind.x - pad - row * 4,
+        y: pad,
+        w: row * 4,
+        h: row,
+    };
+    let teams = Rect {
+        x: pad,
+        y: pad,
+        w: screen.0 / 2 - pad,
+        h: row,
+    };
+    let side = row * 2;
+    let rows = WeaponKind::COUNT.div_ceil(MENU_COLUMNS) as i32;
+    let columns = MENU_COLUMNS as i32;
+    let menu_w = columns * side + (columns + 1) * pad;
+    let menu_h = rows * side + (rows + 1) * pad;
+    let weapon_menu = Rect {
+        x: (screen.0 - menu_w) / 2,
+        y: (screen.1 - menu_h) / 2,
+        w: menu_w,
+        h: menu_h,
+    };
+    let weapon_cells = (0..WeaponKind::COUNT as i32)
+        .map(|i| Rect {
+            x: weapon_menu.x + pad + (i % columns) * (side + pad),
+            y: weapon_menu.y + pad + (i / columns) * (side + pad),
+            w: side,
+            h: side,
+        })
+        .collect();
+    HudLayout {
+        top_bar,
+        wind,
+        timer,
+        teams,
+        weapon_menu,
+        weapon_cells,
+    }
+}
+
+const TICKS_PER_SECOND: u32 = 60;
+const URGENT_SECONDS: u32 = 5;
+
+pub fn timer_seconds(ticks_left: u32) -> u32 {
+    ticks_left / TICKS_PER_SECOND
+}
+
+pub fn timer_is_urgent(ticks_left: u32) -> bool {
+    timer_seconds(ticks_left) < URGENT_SECONDS
+}
+
+pub fn wind_bar(wind: i32, gauge: &Rect) -> Rect {
+    let half = gauge.w / 2;
+    let wind = wind.clamp(-WIND_MAX, WIND_MAX);
+    let length = half * wind.abs() / WIND_MAX;
+    let x = if wind >= 0 {
+        gauge.x + half
+    } else {
+        gauge.x + half - length
+    };
+    Rect {
+        x,
+        y: gauge.y,
+        w: length,
+        h: gauge.h,
+    }
+}
+
+pub fn ammo_label(ammo: i8) -> String {
+    if ammo < 0 {
+        "illimité".to_string()
+    } else {
+        ammo.to_string()
+    }
+}
+
+pub fn team_totals(units: &[Unit], players: usize) -> Vec<i32> {
+    let mut totals = vec![0; players];
+    for unit in units.iter().filter(|unit| unit.alive) {
+        if let Some(total) = totals.get_mut(usize::from(unit.player)) {
+            *total += unit.hp.max(0);
+        }
+    }
+    totals
+}
+
+pub fn bar_width(total: i32, maximum: i32, full: i32) -> i32 {
+    if maximum <= 0 {
+        return 0;
+    }
+    full * total.clamp(0, maximum) / maximum
+}
+
+pub fn player_name(player: u8) -> String {
+    format!("Joueur {}", u32::from(player) + 1)
+}
+
+pub fn winner_label(winner: Option<u8>) -> String {
+    winner.map_or_else(|| "Égalité".to_string(), player_name)
+}
+
+pub fn round_title(round: u32) -> String {
+    format!("Manche {round}")
+}
+
+pub fn score_lines(scores: &[u8]) -> Vec<String> {
+    scores
+        .iter()
+        .enumerate()
+        .map(|(player, score)| format!("{} : {score}", player_name(player as u8)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::ui_scale;
+
+    fn inside(inner: &Rect, outer: &Rect) -> bool {
+        inner.x >= outer.x
+            && inner.y >= outer.y
+            && inner.x + inner.w <= outer.x + outer.w
+            && inner.y + inner.h <= outer.y + outer.h
+    }
+
+    #[test]
+    fn hud_fits_every_screen() {
+        for screen in [(640, 360), (1280, 720), (2560, 1440)] {
+            let hud = hud_layout(screen, ui_scale(screen));
+            let window = Rect {
+                x: 0,
+                y: 0,
+                w: screen.0,
+                h: screen.1,
+            };
+            assert!(inside(&hud.top_bar, &window));
+            for part in [&hud.teams, &hud.timer, &hud.wind] {
+                assert!(inside(part, &hud.top_bar), "{part:?} {screen:?}");
+            }
+            assert!(!hud.teams.intersects(&hud.timer));
+            assert!(!hud.timer.intersects(&hud.wind));
+            assert!(inside(&hud.weapon_menu, &window));
+            assert_eq!(hud.weapon_cells.len(), WeaponKind::COUNT);
+            for (i, a) in hud.weapon_cells.iter().enumerate() {
+                assert!(inside(a, &hud.weapon_menu));
+                for b in &hud.weapon_cells[i + 1..] {
+                    assert!(!a.intersects(b), "{a:?} {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn timer_counts_whole_seconds_and_turns_urgent_under_five() {
+        assert_eq!(timer_seconds(2700), 45);
+        assert_eq!(timer_seconds(59), 0);
+        assert!(!timer_is_urgent(300));
+        assert!(timer_is_urgent(299));
+        assert!(timer_is_urgent(0));
+    }
+
+    #[test]
+    fn wind_bar_grows_from_the_middle() {
+        let gauge = Rect {
+            x: 100,
+            y: 4,
+            w: 80,
+            h: 12,
+        };
+        assert_eq!(wind_bar(0, &gauge).w, 0);
+        let right = wind_bar(WIND_MAX, &gauge);
+        assert_eq!((right.x, right.w), (140, 40));
+        let left = wind_bar(-WIND_MAX, &gauge);
+        assert_eq!((left.x, left.w), (100, 40));
+        assert_eq!(wind_bar(WIND_MAX / 2, &gauge).w, 20);
+        assert_eq!(wind_bar(WIND_MAX * 3, &gauge).w, 40);
+        assert_eq!((right.y, right.h), (4, 12));
+    }
+
+    #[test]
+    fn unlimited_ammo_reads_illimite() {
+        assert_eq!(ammo_label(-1), "illimité");
+        assert_eq!(ammo_label(0), "0");
+        assert_eq!(ammo_label(3), "3");
+    }
+
+    #[test]
+    fn team_totals_sum_living_units_only() {
+        let mut units = vec![
+            Unit::new(0, 0, sf_core::IVec2 { x: 0, y: 0 }, 100),
+            Unit::new(1, 0, sf_core::IVec2 { x: 10, y: 0 }, 60),
+            Unit::new(2, 1, sf_core::IVec2 { x: 20, y: 0 }, 80),
+        ];
+        units[1].alive = false;
+        assert_eq!(team_totals(&units, 3), vec![100, 80, 0]);
+    }
+
+    #[test]
+    fn bar_width_is_proportional_and_clamped() {
+        assert_eq!(bar_width(50, 200, 100), 25);
+        assert_eq!(bar_width(300, 200, 100), 100);
+        assert_eq!(bar_width(-5, 200, 100), 0);
+        assert_eq!(bar_width(10, 0, 100), 0);
+    }
+
+    #[test]
+    fn end_screen_texts_are_french() {
+        assert_eq!(player_name(0), "Joueur 1");
+        assert_eq!(winner_label(Some(2)), "Joueur 3");
+        assert_eq!(winner_label(None), "Égalité");
+        assert_eq!(round_title(2), "Manche 2");
+        assert_eq!(score_lines(&[2, 1]), vec!["Joueur 1 : 2", "Joueur 2 : 1"]);
+    }
+}

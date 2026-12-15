@@ -10,9 +10,23 @@ pub enum Key {
     PageUp,
     PageDown,
     Delete,
+    A,
+    D,
+    W,
+    S,
+    Q,
+    Backspace,
+    Tab,
+    Shift,
+    Escape,
+    Num1,
+    Num2,
+    Num3,
+    Num4,
+    Num5,
 }
 
-pub const ALL_KEYS: [Key; 10] = [
+pub const ALL_KEYS: [Key; 24] = [
     Key::Space,
     Key::Enter,
     Key::F3,
@@ -23,6 +37,20 @@ pub const ALL_KEYS: [Key; 10] = [
     Key::PageUp,
     Key::PageDown,
     Key::Delete,
+    Key::A,
+    Key::D,
+    Key::W,
+    Key::S,
+    Key::Q,
+    Key::Backspace,
+    Key::Tab,
+    Key::Shift,
+    Key::Escape,
+    Key::Num1,
+    Key::Num2,
+    Key::Num3,
+    Key::Num4,
+    Key::Num5,
 ];
 
 #[derive(Clone, Debug, Default)]
@@ -33,6 +61,8 @@ pub struct FrameInput {
     pub left_down: bool,
     pub left_pressed: bool,
     pub right_down: bool,
+    pub right_pressed: bool,
+    pub right_released: bool,
     pub pressed: Vec<Key>,
     pub down: Vec<Key>,
 }

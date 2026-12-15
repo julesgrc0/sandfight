@@ -1,0 +1,360 @@
+use crate::setup::{LocalSetup, Seat};
+use sf_core::{IRect, IVec2, Rng};
+use sf_game::{
+    Bot, BuildCanvas, Game, GameSettings, Phase, TickInput, ZoneData, assemble_world, zone_rect,
+};
+use sf_sim::{Material, World};
+
+const TICKS_PER_SECOND: u32 = 60;
+const MIN_HEIGHT_PERCENT: i32 = 30;
+const MAX_HEIGHT_PERCENT: i32 = 60;
+const ROCK_PERCENT: i32 = 40;
+const WAVE_SCALE: i32 = 1000;
+const LONG_PERIOD: (i32, i32) = (40, 90);
+const SHORT_PERIOD: (i32, i32) = (15, 35);
+
+fn triangle_wave(x: i32, period: i32) -> i32 {
+    let phase = x.rem_euclid(period);
+    let rise = if phase * 2 < period {
+        phase * 2
+    } else {
+        (period - phase) * 2
+    };
+    rise * WAVE_SCALE / period
+}
+
+pub fn bot_zone(rect: IRect, map_height: i32, seed: u64) -> Vec<(IVec2, Material)> {
+    let mut rng = Rng::new(seed);
+    let long = rng.range_i32(LONG_PERIOD.0, LONG_PERIOD.1);
+    let short = rng.range_i32(SHORT_PERIOD.0, SHORT_PERIOD.1);
+    let long_offset = rng.range_i32(0, long);
+    let short_offset = rng.range_i32(0, short);
+    let lowest = map_height * MIN_HEIGHT_PERCENT / 100;
+    let span = map_height * MAX_HEIGHT_PERCENT / 100 - lowest;
+    let mut cells = Vec::new();
+    for x in rect.min_x..=rect.max_x {
+        let wave =
+            (triangle_wave(x + long_offset, long) + triangle_wave(x + short_offset, short)) / 2;
+        let height = lowest + span * wave / WAVE_SCALE;
+        let top = map_height - height;
+        let rock_top = map_height - height * ROCK_PERCENT / 100;
+        for y in top.max(rect.min_y)..=(map_height - 1).min(rect.max_y) {
+            let material = if y >= rock_top {
+                Material::Rock
+            } else {
+                Material::Dirt
+            };
+            cells.push((IVec2 { x, y }, material));
+        }
+    }
+    cells
+}
+
+fn bot_zone_data(settings: &GameSettings, count: usize, index: usize, seed: u64) -> ZoneData {
+    let settings = settings.sanitized();
+    let (width, height) = settings.map_size.dimensions();
+    let rect = zone_rect(width, height, count, index);
+    let mut world = World::new(width, height, seed);
+    for (position, material) in bot_zone(rect, height, seed) {
+        world.place(position.x, position.y, material);
+    }
+    ZoneData {
+        index: index as u8,
+        encoded: world.encode_materials(rect),
+    }
+}
+
+pub struct HotSeatBuild {
+    setup: LocalSetup,
+    seed: u64,
+    zones: Vec<ZoneData>,
+    next_seat: usize,
+    current: Option<usize>,
+    canvas: Option<BuildCanvas>,
+    ticks_left: u32,
+}
+
+impl HotSeatBuild {
+    pub fn new(setup: &LocalSetup, seed: u64) -> HotSeatBuild {
+        let mut build = HotSeatBuild {
+            setup: setup.clone(),
+            seed,
+            zones: Vec::new(),
+            next_seat: 0,
+            current: None,
+            canvas: None,
+            ticks_left: 0,
+        };
+        build.advance();
+        build
+    }
+
+    fn advance(&mut self) {
+        self.current = None;
+        self.canvas = None;
+        self.ticks_left = 0;
+        let count = self.setup.seats.len();
+        while self.next_seat < count {
+            let index = self.next_seat;
+            self.next_seat += 1;
+            let zone_seed = self.seed ^ index as u64;
+            match self.setup.seats[index] {
+                Seat::Bot(_) => {
+                    let data = bot_zone_data(&self.setup.settings, count, index, zone_seed);
+                    self.zones.push(data);
+                }
+                Seat::Human => {
+                    self.canvas = Some(BuildCanvas::new(
+                        &self.setup.settings,
+                        count,
+                        index,
+                        zone_seed,
+                    ));
+                    self.current = Some(index);
+                    self.ticks_left =
+                        self.setup.settings.sanitized().build_seconds * TICKS_PER_SECOND;
+                    return;
+                }
+            }
+        }
+    }
+
+    pub fn current(&self) -> Option<usize> {
+        self.current
+    }
+
+    pub fn canvas_mut(&mut self) -> Option<&mut BuildCanvas> {
+        self.canvas.as_mut()
+    }
+
+    pub fn ticks_left(&self) -> u32 {
+        self.ticks_left
+    }
+
+    pub fn tick(&mut self) {
+        if self.canvas.is_none() {
+            return;
+        }
+        self.ticks_left = self.ticks_left.saturating_sub(1);
+        if self.ticks_left == 0 {
+            self.finish_current();
+        }
+    }
+
+    pub fn finish_current(&mut self) {
+        let Some(canvas) = self.canvas.take() else {
+            return;
+        };
+        self.zones.push(canvas.submit());
+        self.advance();
+    }
+
+    pub fn visible_cells(&self) -> Option<IRect> {
+        self.canvas.as_ref().map(BuildCanvas::zone)
+    }
+
+    pub fn into_match(mut self) -> LocalMatch {
+        while self.canvas.is_some() {
+            self.finish_current();
+        }
+        let seats = self.setup.seats.clone();
+        let world = assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed);
+        let game = Game::new(self.setup.settings.clone(), seats.len(), &world, self.seed);
+        let bots = seats
+            .iter()
+            .enumerate()
+            .map(|(index, seat)| match seat {
+                Seat::Bot(level) => Some(Bot::new(index as u8, *level, self.seed ^ index as u64)),
+                Seat::Human => None,
+            })
+            .collect();
+        LocalMatch { game, seats, bots }
+    }
+}
+
+pub struct LocalMatch {
+    game: Game,
+    seats: Vec<Seat>,
+    bots: Vec<Option<Bot>>,
+}
+
+impl LocalMatch {
+    pub fn game(&self) -> &Game {
+        &self.game
+    }
+
+    pub fn game_mut(&mut self) -> &mut Game {
+        &mut self.game
+    }
+
+    pub fn active_seat(&self) -> Option<Seat> {
+        let player = usize::from(self.game.active_player()?);
+        self.seats.get(player).copied()
+    }
+
+    pub fn tick(&mut self, human: TickInput) {
+        let input = self.input_for_tick(human);
+        self.game.step(&input);
+    }
+
+    fn input_for_tick(&mut self, human: TickInput) -> TickInput {
+        let controlled = matches!(
+            self.game.phase(),
+            Phase::TurnIntro | Phase::Action | Phase::Retreat
+        );
+        let Some(player) = self.game.active_player().map(usize::from) else {
+            return TickInput::default();
+        };
+        if !controlled {
+            return TickInput::default();
+        }
+        match self.bots.get_mut(player) {
+            Some(Some(bot)) => bot.input(&self.game),
+            _ => human,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_game::{BotLevel, Buttons, MapSize};
+
+    fn setup(seats: Vec<Seat>) -> LocalSetup {
+        let mut setup = LocalSetup::new();
+        setup.set_seat_count(seats.len());
+        setup.seats = seats;
+        setup.settings.map_size = MapSize::Small;
+        setup
+    }
+
+    fn fire() -> TickInput {
+        TickInput {
+            buttons: Buttons::FIRE,
+            commands: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn bots_build_instantly_and_humans_in_order() {
+        let setup = setup(vec![
+            Seat::Bot(BotLevel::Facile),
+            Seat::Human,
+            Seat::Bot(BotLevel::Moyen),
+            Seat::Human,
+        ]);
+        let mut build = HotSeatBuild::new(&setup, 7);
+        assert_eq!(build.current(), Some(1));
+        build.finish_current();
+        assert_eq!(build.current(), Some(3));
+        build.finish_current();
+        assert_eq!(build.current(), None);
+        assert!(build.canvas_mut().is_none());
+        let mut local = build.into_match();
+        for _ in 0..5000 {
+            if local.game().units().len() == 8 {
+                break;
+            }
+            local.tick(TickInput::default());
+        }
+        assert_eq!(local.game().units().len(), 8);
+    }
+
+    #[test]
+    fn build_timer_finishes_the_seat() {
+        let mut setup = setup(vec![Seat::Human, Seat::Human]);
+        setup.settings.build_seconds = 15;
+        let mut build = HotSeatBuild::new(&setup, 3);
+        assert_eq!(build.ticks_left(), 15 * 60);
+        for _ in 0..(15 * 60 - 1) {
+            build.tick();
+        }
+        assert_eq!(build.current(), Some(0));
+        assert_eq!(build.ticks_left(), 1);
+        build.tick();
+        assert_eq!(build.current(), Some(1));
+        assert_eq!(build.ticks_left(), 15 * 60);
+        for _ in 0..(15 * 60) {
+            build.tick();
+        }
+        assert_eq!(build.current(), None);
+        assert_eq!(build.ticks_left(), 0);
+    }
+
+    #[test]
+    fn build_view_hides_other_zones() {
+        let setup = setup(vec![Seat::Human, Seat::Human]);
+        let (width, height) = setup.settings.sanitized().map_size.dimensions();
+        let mut build = HotSeatBuild::new(&setup, 5);
+        assert_eq!(build.visible_cells(), Some(zone_rect(width, height, 2, 0)));
+        assert_eq!(
+            build.canvas_mut().map(|canvas| canvas.zone()),
+            build.visible_cells()
+        );
+        build.finish_current();
+        assert_eq!(build.visible_cells(), Some(zone_rect(width, height, 2, 1)));
+        build.finish_current();
+        assert_eq!(build.visible_cells(), None);
+    }
+
+    #[test]
+    fn bot_zone_stays_inside_its_rect() {
+        let rect = zone_rect(480, 270, 3, 1);
+        let cells = bot_zone(rect, 270, 42);
+        assert!(!cells.is_empty());
+        for (position, _) in &cells {
+            assert!(position.x >= rect.min_x && position.x <= rect.max_x);
+            assert!(position.y >= rect.min_y && position.y <= rect.max_y);
+        }
+        assert!(cells.iter().any(|(_, mat)| *mat == Material::Rock));
+        assert!(cells.iter().any(|(_, mat)| *mat == Material::Dirt));
+        assert_eq!(cells, bot_zone(rect, 270, 42));
+    }
+
+    fn match_with(seats: Vec<Seat>, seed: u64) -> LocalMatch {
+        HotSeatBuild::new(&setup(seats), seed).into_match()
+    }
+
+    #[test]
+    fn seats_drive_the_right_inputs() {
+        let seats = vec![Seat::Human, Seat::Bot(BotLevel::Moyen)];
+        let mut held = match_with(seats.clone(), 11);
+        let mut idle = match_with(seats, 11);
+        let mut bot_turn_ticks = 0;
+        for _ in 0..20_000 {
+            if held.active_seat() == Some(Seat::Bot(BotLevel::Moyen))
+                && held.game().phase() == Phase::Action
+            {
+                bot_turn_ticks += 1;
+                held.tick(fire());
+                idle.tick(TickInput::default());
+                assert_eq!(held.game().tick(), idle.game().tick());
+                assert_eq!(held.game().projectiles(), idle.game().projectiles());
+                assert_eq!(held.game().units(), idle.game().units());
+            } else {
+                held.tick(TickInput::default());
+                idle.tick(TickInput::default());
+            }
+            if bot_turn_ticks > 0 && held.active_seat() == Some(Seat::Human) {
+                break;
+            }
+        }
+        assert!(bot_turn_ticks > 0);
+        assert_eq!(held.active_seat(), Some(Seat::Human));
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn two_bots_play_a_local_match_to_the_end() {
+        let mut local = match_with(
+            vec![Seat::Bot(BotLevel::Moyen), Seat::Bot(BotLevel::Moyen)],
+            9,
+        );
+        let mut ticks = 0;
+        while local.game().phase() != Phase::MatchOver && ticks < 150_000 {
+            local.tick(TickInput::default());
+            ticks += 1;
+        }
+        assert_eq!(local.game().phase(), Phase::MatchOver);
+    }
+}

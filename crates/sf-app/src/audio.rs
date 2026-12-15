@@ -3,10 +3,7 @@ use raylib::prelude::*;
 use sf_assets::Sfx;
 
 pub struct SoundBank {
-    click: Sound<'static>,
-    paint: Sound<'static>,
-    explosion_small: Sound<'static>,
-    explosion_large: Sound<'static>,
+    sounds: Vec<Sound<'static>>,
 }
 
 const LARGE_EXPLOSION_RADIUS: i32 = 20;
@@ -26,16 +23,10 @@ impl SoundBank {
             }
         };
         let audio: &'static RaylibAudio = Box::leak(Box::new(device));
-        let bank = (|| {
-            Ok::<_, LoadSoundError>(Self {
-                click: load_sound(audio, Sfx::UiClick)?,
-                paint: load_sound(audio, Sfx::Paint)?,
-                explosion_small: load_sound(audio, Sfx::ExplosionSmall)?,
-                explosion_large: load_sound(audio, Sfx::ExplosionLarge)?,
-            })
-        })();
-        match bank {
-            Ok(bank) => Some(bank),
+        let sounds: Result<Vec<_>, LoadSoundError> =
+            Sfx::ALL.iter().map(|sfx| load_sound(audio, *sfx)).collect();
+        match sounds {
+            Ok(sounds) => Some(Self { sounds }),
             Err(error) => {
                 log::warn!("sons indisponibles : {error}");
                 None
@@ -43,19 +34,26 @@ impl SoundBank {
         }
     }
 
+    pub fn play(&self, sfx: Sfx) {
+        let index = Sfx::ALL.iter().position(|candidate| *candidate == sfx);
+        if let Some(sound) = index.and_then(|index| self.sounds.get(index)) {
+            sound.play();
+        }
+    }
+
     pub fn click(&self) {
-        self.click.play();
+        self.play(Sfx::UiClick);
     }
 
     pub fn paint(&self) {
-        self.paint.play();
+        self.play(Sfx::Paint);
     }
 
     pub fn explosion(&self, radius: i32) {
         if radius < LARGE_EXPLOSION_RADIUS {
-            self.explosion_small.play();
+            self.play(Sfx::ExplosionSmall);
         } else {
-            self.explosion_large.play();
+            self.play(Sfx::ExplosionLarge);
         }
     }
 }

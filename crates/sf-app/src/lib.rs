@@ -2,13 +2,25 @@ pub mod actions;
 pub mod app;
 pub mod atlas;
 pub mod audio;
+pub mod battle_view;
 pub mod brush;
 pub mod camera;
+pub mod controls;
+pub mod cues;
+pub mod effects;
+pub mod follow;
 pub mod gfx;
+pub mod hotseat;
+pub mod hud;
 pub mod input;
 pub mod layout;
 pub mod sandbox;
+pub mod screens;
+pub mod setup;
+pub mod sprites;
 pub mod stats;
+#[cfg(test)]
+mod test_game;
 pub mod theme;
 pub mod timestep;
 pub mod ui;
@@ -22,7 +34,7 @@ pub fn run() {
     {
         env_logger::init();
         let mut app = app::App::new();
-        while !app.rl.window_should_close() {
+        while !app.rl.window_should_close() && !app.quit_requested() {
             app.frame();
         }
     }

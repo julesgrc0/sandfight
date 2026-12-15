@@ -31,3 +31,20 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `cargo xtask ci` | lance les contrôles de l'intégration continue |
 | `cargo test --workspace` | lance tous les tests |
 | `cargo bench -p sf-sim` | benchmarks de la simulation |
+
+## Commandes de combat
+
+| Action | Touches |
+|---|---|
+| Marcher | flèches gauche et droite, ou A et D |
+| Viser | flèches haut et bas, ou W et S |
+| Sauter | Entrée |
+| Saut arrière | Q ou Retour arrière |
+| Tirer, charger la puissance | Espace (maintenu puis relâché) |
+| Visée précise | Maj maintenu |
+| Durée de la mèche | touches 1 à 5 |
+| Choisir une arme | Tab ou clic droit, puis clic sur une carte |
+| Cibler (frappe aérienne) | clic gauche sur la carte |
+| Déplacer la caméra | glisser avec le bouton droit |
+| Zoom | molette |
+| Pause | Échap |

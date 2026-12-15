@@ -1,0 +1,327 @@
+use sf_assets::SpriteId;
+use sf_core::{Angle, Fx, IVec2};
+use sf_game::{CrateKind, Facing, Motion, Unit, WeaponKind};
+
+pub const ANIMATION_TICKS: u64 = 8;
+pub const HURT_TICKS: u64 = 6;
+pub const MOVING_TICKS: u64 = 6;
+pub const CROSSHAIR_DISTANCE: i32 = 16;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitPose {
+    pub alive: bool,
+    pub motion: Motion,
+    pub rising: bool,
+    pub moving: bool,
+    pub aiming: bool,
+    pub hurt: bool,
+}
+
+#[derive(Default)]
+pub struct UnitTracker {
+    hurt_until: Vec<u64>,
+    moving_until: Vec<u64>,
+    last_x: Vec<Option<i32>>,
+}
+
+pub fn animation_frame(tick: u64, frames: usize) -> usize {
+    ((tick / ANIMATION_TICKS) % frames.max(1) as u64) as usize
+}
+
+pub fn unit_sprite(pose: &UnitPose) -> SpriteId {
+    if !pose.alive {
+        return SpriteId::UnitGrave;
+    }
+    if pose.hurt {
+        return SpriteId::UnitHurt;
+    }
+    match pose.motion {
+        Motion::Parachute => SpriteId::UnitFall,
+        Motion::Airborne if pose.rising => SpriteId::UnitJump,
+        Motion::Airborne => SpriteId::UnitFall,
+        Motion::Grounded if pose.moving => SpriteId::UnitWalk,
+        Motion::Grounded if pose.aiming => SpriteId::UnitAim,
+        Motion::Grounded => SpriteId::UnitIdle,
+    }
+}
+
+pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
+    match weapon {
+        WeaponKind::Rocket => SpriteId::CardRocket,
+        WeaponKind::Grenade => SpriteId::CardGrenade,
+        WeaponKind::Rifle => SpriteId::CardRifle,
+        WeaponKind::Dynamite => SpriteId::CardDynamite,
+        WeaponKind::Drill => SpriteId::CardDrill,
+        WeaponKind::Airstrike => SpriteId::CardAirstrike,
+        WeaponKind::SandBomb => SpriteId::CardSandBomb,
+        WeaponKind::WaterBomb => SpriteId::CardWaterBomb,
+        WeaponKind::LavaCocktail => SpriteId::CardLavaCocktail,
+        WeaponKind::AcidFlask => SpriteId::CardAcidFlask,
+        WeaponKind::Teleporter => SpriteId::CardTeleporter,
+        WeaponKind::Mine => SpriteId::CardMine,
+        WeaponKind::RockWall => SpriteId::CardRockWall,
+        WeaponKind::Fist => SpriteId::CardFist,
+    }
+}
+
+fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
+    match weapon {
+        WeaponKind::Rocket => SpriteId::WeaponRocket,
+        WeaponKind::Grenade => SpriteId::WeaponGrenade,
+        WeaponKind::Rifle => SpriteId::WeaponRifle,
+        WeaponKind::Dynamite => SpriteId::WeaponDynamite,
+        WeaponKind::Drill => SpriteId::WeaponDrill,
+        WeaponKind::Airstrike => SpriteId::WeaponRadio,
+        WeaponKind::SandBomb => SpriteId::WeaponSandBomb,
+        WeaponKind::WaterBomb => SpriteId::WeaponWaterBomb,
+        WeaponKind::LavaCocktail => SpriteId::WeaponLavaCocktail,
+        WeaponKind::AcidFlask => SpriteId::WeaponAcidFlask,
+        WeaponKind::Teleporter => SpriteId::WeaponTeleporter,
+        WeaponKind::Mine => SpriteId::WeaponMine,
+        WeaponKind::RockWall => SpriteId::WeaponRockWall,
+        WeaponKind::Fist => SpriteId::WeaponFist,
+    }
+}
+
+pub fn projectile_sprite(weapon: WeaponKind) -> SpriteId {
+    match weapon {
+        WeaponKind::Rocket => SpriteId::ProjRocket,
+        WeaponKind::Airstrike => SpriteId::ProjMissile,
+        WeaponKind::Dynamite => SpriteId::ProjDynamiteLit,
+        other => weapon_sprite(other),
+    }
+}
+
+pub fn crate_sprite(kind: CrateKind) -> SpriteId {
+    match kind {
+        CrateKind::Health => SpriteId::CrateHealth,
+        CrateKind::Ammo(_) => SpriteId::CrateWeapon,
+    }
+}
+
+pub fn crosshair_cell(unit: &Unit) -> IVec2 {
+    let aim = Angle::from_degrees(unit.aim_degrees);
+    let angle = match unit.facing {
+        Facing::Right => aim,
+        Facing::Left => aim.mirrored(),
+    };
+    let center = unit.center();
+    let offset = angle.dir().scale(Fx::from_int(CROSSHAIR_DISTANCE));
+    IVec2 {
+        x: center.x + offset.x.floor(),
+        y: center.y + offset.y.floor(),
+    }
+}
+
+impl UnitTracker {
+    pub fn new() -> UnitTracker {
+        UnitTracker::default()
+    }
+
+    fn fit(&mut self, len: usize) {
+        if self.hurt_until.len() < len {
+            self.hurt_until.resize(len, 0);
+            self.moving_until.resize(len, 0);
+            self.last_x.resize(len, None);
+        }
+    }
+
+    pub fn mark_hurt(&mut self, unit: u8, tick: u64) {
+        self.fit(usize::from(unit) + 1);
+        self.hurt_until[usize::from(unit)] = tick + HURT_TICKS;
+    }
+
+    pub fn observe(&mut self, units: &[Unit], tick: u64) {
+        self.fit(units.len());
+        for (index, unit) in units.iter().enumerate() {
+            let x = unit.pos.x.floor();
+            if self.last_x[index].is_some_and(|previous| previous != x) {
+                self.moving_until[index] = tick + MOVING_TICKS;
+            }
+            self.last_x[index] = Some(x);
+        }
+    }
+
+    pub fn is_hurt(&self, unit: u8, tick: u64) -> bool {
+        self.hurt_until
+            .get(usize::from(unit))
+            .is_some_and(|until| tick < *until)
+    }
+
+    pub fn is_moving(&self, unit: u8, tick: u64) -> bool {
+        self.moving_until
+            .get(usize::from(unit))
+            .is_some_and(|until| tick < *until)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_core::FxVec2;
+
+    fn pose() -> UnitPose {
+        UnitPose {
+            alive: true,
+            motion: Motion::Grounded,
+            rising: false,
+            moving: false,
+            aiming: false,
+            hurt: false,
+        }
+    }
+
+    #[test]
+    fn animation_advances_every_eight_ticks() {
+        assert_eq!(animation_frame(0, 4), 0);
+        assert_eq!(animation_frame(7, 4), 0);
+        assert_eq!(animation_frame(8, 4), 1);
+        assert_eq!(animation_frame(32, 4), 0);
+        assert_eq!(animation_frame(100, 0), 0);
+    }
+
+    #[test]
+    fn unit_sprite_follows_the_pose() {
+        assert_eq!(unit_sprite(&pose()), SpriteId::UnitIdle);
+        assert_eq!(
+            unit_sprite(&UnitPose {
+                moving: true,
+                ..pose()
+            }),
+            SpriteId::UnitWalk
+        );
+        assert_eq!(
+            unit_sprite(&UnitPose {
+                aiming: true,
+                ..pose()
+            }),
+            SpriteId::UnitAim
+        );
+        assert_eq!(
+            unit_sprite(&UnitPose {
+                motion: Motion::Airborne,
+                rising: true,
+                ..pose()
+            }),
+            SpriteId::UnitJump
+        );
+        assert_eq!(
+            unit_sprite(&UnitPose {
+                motion: Motion::Airborne,
+                ..pose()
+            }),
+            SpriteId::UnitFall
+        );
+        assert_eq!(
+            unit_sprite(&UnitPose {
+                motion: Motion::Parachute,
+                ..pose()
+            }),
+            SpriteId::UnitFall
+        );
+    }
+
+    #[test]
+    fn hurt_and_dead_override_the_pose() {
+        assert_eq!(
+            unit_sprite(&UnitPose {
+                hurt: true,
+                moving: true,
+                ..pose()
+            }),
+            SpriteId::UnitHurt
+        );
+        assert_eq!(
+            unit_sprite(&UnitPose {
+                alive: false,
+                hurt: true,
+                ..pose()
+            }),
+            SpriteId::UnitGrave
+        );
+    }
+
+    #[test]
+    fn every_weapon_has_its_sprites() {
+        assert_eq!(card_sprite(WeaponKind::Airstrike), SpriteId::CardAirstrike);
+        assert_eq!(card_sprite(WeaponKind::Fist), SpriteId::CardFist);
+        assert_eq!(projectile_sprite(WeaponKind::Rocket), SpriteId::ProjRocket);
+        assert_eq!(
+            projectile_sprite(WeaponKind::Airstrike),
+            SpriteId::ProjMissile
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::Dynamite),
+            SpriteId::ProjDynamiteLit
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::Grenade),
+            SpriteId::WeaponGrenade
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::WaterBomb),
+            SpriteId::WeaponWaterBomb
+        );
+        let distinct: std::collections::HashSet<SpriteId> = WeaponKind::ALL
+            .iter()
+            .map(|kind| card_sprite(*kind))
+            .collect();
+        assert_eq!(distinct.len(), WeaponKind::COUNT);
+    }
+
+    #[test]
+    fn crates_use_their_sprite() {
+        assert_eq!(crate_sprite(CrateKind::Health), SpriteId::CrateHealth);
+        assert_eq!(
+            crate_sprite(CrateKind::Ammo(WeaponKind::Rocket)),
+            SpriteId::CrateWeapon
+        );
+    }
+
+    fn unit_aiming(facing: Facing, degrees: i32) -> Unit {
+        let mut unit = Unit::new(0, 0, IVec2 { x: 100, y: 100 }, 100);
+        unit.facing = facing;
+        unit.aim_degrees = degrees;
+        unit
+    }
+
+    #[test]
+    fn crosshair_is_sixteen_cells_along_the_aim() {
+        let right = unit_aiming(Facing::Right, 0);
+        let center = right.center();
+        let cell = crosshair_cell(&right);
+        assert_eq!((cell.x - center.x, cell.y - center.y), (16, 0));
+        let left = unit_aiming(Facing::Left, 0);
+        let cell = crosshair_cell(&left);
+        assert!((cell.x - (left.center().x - 16)).abs() <= 1);
+        assert!((cell.y - left.center().y).abs() <= 1);
+        let up = unit_aiming(Facing::Right, 90);
+        let cell = crosshair_cell(&up);
+        assert!((cell.x - up.center().x).abs() <= 1);
+        assert!((cell.y - (up.center().y - 16)).abs() <= 1);
+    }
+
+    #[test]
+    fn tracker_marks_hurt_for_six_ticks() {
+        let mut tracker = UnitTracker::new();
+        tracker.mark_hurt(1, 100);
+        assert!(tracker.is_hurt(1, 100));
+        assert!(tracker.is_hurt(1, 105));
+        assert!(!tracker.is_hurt(1, 106));
+        assert!(!tracker.is_hurt(0, 100));
+        assert!(!tracker.is_hurt(7, 100));
+    }
+
+    #[test]
+    fn tracker_detects_horizontal_movement() {
+        let mut tracker = UnitTracker::new();
+        let mut unit = Unit::new(0, 0, IVec2 { x: 10, y: 10 }, 100);
+        tracker.observe(std::slice::from_ref(&unit), 0);
+        assert!(!tracker.is_moving(0, 0));
+        unit.pos = FxVec2::from_ints(11, 10);
+        tracker.observe(std::slice::from_ref(&unit), 1);
+        assert!(tracker.is_moving(0, 1));
+        assert!(tracker.is_moving(0, 6));
+        assert!(!tracker.is_moving(0, 7));
+    }
+}

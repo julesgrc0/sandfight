@@ -1,0 +1,155 @@
+use crate::setup::Seat;
+use sf_assets::Sfx;
+use sf_game::{GameEvent, Phase, WeaponKind};
+
+pub const LARGE_EXPLOSION_RADIUS: i32 = 14;
+pub const WARNING_SECONDS: u32 = 5;
+const TICKS_PER_SECOND: u32 = 60;
+
+pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
+    match event {
+        GameEvent::TurnStarted { .. } => Some(Sfx::TurnStart),
+        GameEvent::WeaponFired { weapon, .. } => Some(match weapon {
+            WeaponKind::Rocket | WeaponKind::Airstrike => Sfx::RocketLaunch,
+            _ => Sfx::Shoot,
+        }),
+        GameEvent::Explosion { radius, .. } => Some(if *radius < LARGE_EXPLOSION_RADIUS {
+            Sfx::ExplosionSmall
+        } else {
+            Sfx::ExplosionLarge
+        }),
+        GameEvent::UnitDamaged { .. } => Some(Sfx::Hurt),
+        GameEvent::UnitDied { .. } => Some(Sfx::Death),
+        GameEvent::UnitJumped { .. } => Some(Sfx::Jump),
+        GameEvent::UnitLanded { .. } => Some(Sfx::Land),
+        GameEvent::Payload { weapon, .. } => {
+            (*weapon == WeaponKind::WaterBomb).then_some(Sfx::Splash)
+        }
+        GameEvent::Teleported { .. } => Some(Sfx::Teleport),
+        GameEvent::MinePlaced { .. } => Some(Sfx::MinePlace),
+        GameEvent::MineTriggered { .. } => Some(Sfx::MineBeep),
+        GameEvent::CrateDropped { .. } => Some(Sfx::CrateDrop),
+        GameEvent::CratePicked { .. } => Some(Sfx::Pickup),
+        _ => None,
+    }
+}
+
+pub fn timer_cue(phase: Phase, ticks_left: u32) -> Option<Sfx> {
+    let on_second = ticks_left > 0 && ticks_left.is_multiple_of(TICKS_PER_SECOND);
+    let warning = ticks_left / TICKS_PER_SECOND < WARNING_SECONDS;
+    (phase == Phase::Action && on_second && warning).then_some(Sfx::TimerTick)
+}
+
+pub fn match_end_cue(winner: Option<u8>, seats: &[Seat]) -> Sfx {
+    let human_won = winner
+        .and_then(|player| seats.get(usize::from(player)))
+        .is_some_and(|seat| matches!(seat, Seat::Human));
+    if human_won { Sfx::Victory } else { Sfx::Defeat }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_game::{BotLevel, CrateKind};
+
+    #[test]
+    fn turn_start_plays_the_jingle() {
+        let event = GameEvent::TurnStarted {
+            player: 0,
+            unit: 0,
+            wind: 0,
+        };
+        assert_eq!(cue_for(&event), Some(Sfx::TurnStart));
+    }
+
+    #[test]
+    fn firing_picks_launch_or_shot() {
+        let fired = |weapon| GameEvent::WeaponFired { unit: 0, weapon };
+        assert_eq!(cue_for(&fired(WeaponKind::Rocket)), Some(Sfx::RocketLaunch));
+        assert_eq!(
+            cue_for(&fired(WeaponKind::Airstrike)),
+            Some(Sfx::RocketLaunch)
+        );
+        assert_eq!(cue_for(&fired(WeaponKind::Rifle)), Some(Sfx::Shoot));
+        assert_eq!(cue_for(&fired(WeaponKind::Grenade)), Some(Sfx::Shoot));
+    }
+
+    #[test]
+    fn explosion_size_picks_the_sample() {
+        let explosion = |radius| GameEvent::Explosion { x: 0, y: 0, radius };
+        assert_eq!(cue_for(&explosion(13)), Some(Sfx::ExplosionSmall));
+        assert_eq!(cue_for(&explosion(14)), Some(Sfx::ExplosionLarge));
+    }
+
+    #[test]
+    fn unit_events_have_their_sounds() {
+        assert_eq!(
+            cue_for(&GameEvent::UnitDamaged { unit: 0, amount: 5 }),
+            Some(Sfx::Hurt)
+        );
+        assert_eq!(cue_for(&GameEvent::UnitDied { unit: 0 }), Some(Sfx::Death));
+        assert_eq!(cue_for(&GameEvent::UnitJumped { unit: 0 }), Some(Sfx::Jump));
+        assert_eq!(cue_for(&GameEvent::UnitLanded { unit: 0 }), Some(Sfx::Land));
+        assert_eq!(
+            cue_for(&GameEvent::Teleported { unit: 0 }),
+            Some(Sfx::Teleport)
+        );
+    }
+
+    #[test]
+    fn only_water_payloads_splash() {
+        let payload = |weapon| GameEvent::Payload { x: 0, y: 0, weapon };
+        assert_eq!(cue_for(&payload(WeaponKind::WaterBomb)), Some(Sfx::Splash));
+        assert_eq!(cue_for(&payload(WeaponKind::SandBomb)), None);
+    }
+
+    #[test]
+    fn mines_and_crates_have_their_sounds() {
+        assert_eq!(
+            cue_for(&GameEvent::MinePlaced { x: 0, y: 0 }),
+            Some(Sfx::MinePlace)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::MineTriggered { x: 0, y: 0 }),
+            Some(Sfx::MineBeep)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::CrateDropped {
+                x: 0,
+                kind: CrateKind::Health
+            }),
+            Some(Sfx::CrateDrop)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::CratePicked {
+                unit: 0,
+                kind: CrateKind::Health
+            }),
+            Some(Sfx::Pickup)
+        );
+    }
+
+    #[test]
+    fn other_events_are_silent() {
+        assert_eq!(cue_for(&GameEvent::PhaseChanged(Phase::Action)), None);
+        assert_eq!(cue_for(&GameEvent::ProjectileLost), None);
+    }
+
+    #[test]
+    fn timer_ticks_each_second_under_five() {
+        assert_eq!(timer_cue(Phase::Action, 240), Some(Sfx::TimerTick));
+        assert_eq!(timer_cue(Phase::Action, 60), Some(Sfx::TimerTick));
+        assert_eq!(timer_cue(Phase::Action, 300), None);
+        assert_eq!(timer_cue(Phase::Action, 241), None);
+        assert_eq!(timer_cue(Phase::Action, 0), None);
+        assert_eq!(timer_cue(Phase::Resolve, 120), None);
+    }
+
+    #[test]
+    fn match_end_depends_on_a_human_winner() {
+        let seats = [Seat::Human, Seat::Bot(BotLevel::Moyen)];
+        assert_eq!(match_end_cue(Some(0), &seats), Sfx::Victory);
+        assert_eq!(match_end_cue(Some(1), &seats), Sfx::Defeat);
+        assert_eq!(match_end_cue(None, &seats), Sfx::Defeat);
+    }
+}
