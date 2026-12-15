@@ -36,6 +36,15 @@
 - Les armes comptent 14 types, avec mines, caisses et mort subite ; SAVE_VERSION vaut 2.
 - Le rasterizer d'icônes garde un décalage d'un demi-pixel et un seuil d'encre alpha >= 96 plutôt que 128 : avec la règle littérale, les traits d'1 px aux échelles 2 et 3 tombent entre deux pixels et les contours cassent.
 
+- Toute animation visuelle avance avec le temps réel (get_frame_time plafonné à 0,1 s), jamais avec le nombre d'images ; la simulation garde son pas fixe de 1/60 s (Timestep) et le rendu ne lit que son état.
+- anim.rs : lissage exponentiel damp(courant, cible, taux, dt) = courant + (cible - courant) * (1 - exp(-taux * dt)), identique à 30, 60 ou 144 images/s ; easings cubic et back et Tween pour les durées fixes.
+- Caméra : le niveau de zoom visé reste entier (1 à 6) et le zoom affiché est un f32 qui le rejoint en environ 0,2 s ; il se cale exactement sur l'entier au repos, donc le rendu reste pixel parfait. La cellule sous le curseur est mémorisée au cran de molette et replacée à chaque pas.
+- GridView garde sa cible de rendu pendant une animation de zoom (taille calquée sur le zoom le plus petit entre l'affiché et le visé) et ne la redimensionne qu'une fois au repos : pas de réallocation à chaque image.
+- Suivi : le foyer est un f32 lissé (taux 9 pour un projectile, 5 pour une unité) ; après un déplacement manuel il repart de la position courante de la caméra ; l'entrée en combat et le changement de zone en construction glissent au lieu de sauter.
+- Les effets (anneaux d'explosion, secousse, brouillard, marqueur d'unité active) sont en secondes : 0,2 s pour l'anneau, 1/6 s pour la secousse, 15 cellules/s pour le brouillard ; la secousse décroît en carré et oscille à 30 et 15 Hz.
+- Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s, dessiné en dernier ; les écrans de menu y ajoutent une entrée de contenu (fondu et montée de 10 px, cascade de 35 ms au menu principal) via GuiSetAlpha et un décalage vertical : les boutons sont dessinés et testés à la même position, un clic ne peut pas viser un autre bouton.
+- L'état d'animation du HUD (barres d'équipe avec traînée de dégâts, jauge de vent, menu des armes, pulsation du minuteur) vit dans HudAnim côté rendu, jamais dans Game ; les zones cliquables du menu des armes restent celles de hud_layout.
+
 ## Web et site
 
 - site/ : SvelteKit 3 (bun), Svelte 5, Tailwind 4, daisyUI 5 avec le thème sandfight, Pixelify Sans, @lucide/svelte, adapter-static.
@@ -54,3 +63,4 @@
 
 - cargo xtask package produit sandfight-<os>-<arch>.tar.gz ou .zip ; release.yml tourne sur les tags v* ; cargo xtask ci inclut bun run verify du site, qui contrôle les types sans static/game comme en CI.
 - Les plans, briefs et rapports de travail vivent dans .superpowers/, non versionné.
+- Les actions officielles et softprops/action-gh-release sont sur les majeures qui déclarent node24 dans action.yml (checkout v7, configure-pages v6, upload-pages-artifact v5, deploy-pages v5, upload-artifact v7, action-gh-release v3) ; rust-cache v2 et setup-bun v2 y sont déjà.
