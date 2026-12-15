@@ -1,6 +1,6 @@
 # Sand Fight - Conception
 
-Version 1 du 2026-12-13. Ce document fixe le quoi et le pourquoi. Le comment, tâche par tâche, est dans `docs/PLAN.md` et `docs/superpowers/plans/`.
+Ce document fixe le quoi et le pourquoi du jeu.
 
 ## 1. Intention
 

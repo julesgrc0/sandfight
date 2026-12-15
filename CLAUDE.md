@@ -8,7 +8,8 @@ Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + ray
 - `xtask/` : outillage (`cargo xtask ci | web | serve | sheets | site | package`).
 - `web/` : page HTML minimale et bibliothèque JS emscripten (`sf_net.js`) de la version web.
 - `site/` : site SvelteKit (landing page, jeu plein écran sur `/play`, scripts d'installation `/sh` et `/ps`).
-- `docs/` : DESIGN, DECISIONS, PLAN, PERF, ASSETS, recherches, plans et rapports (`docs/superpowers/`).
+- `docs/` : DESIGN (jeu), DECISIONS (choix techniques), PERF (objectifs et référence), ASSETS, research.
+- Les plans, briefs et rapports de travail vont dans `.superpowers/` (non versionné) et ne sont jamais committés.
 
 ## Commandes
 
