@@ -1,5 +1,34 @@
 # SAND FIGHT
 
+Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + raylib), jouable en natif, dans le navigateur (wasm32-unknown-emscripten) et en ligne en pair à pair (WebRTC).
+
+## Structure
+
+- `crates/` : workspace cargo. `sf-core` et `sf-sim` (simulation déterministe), `sf-game` (règles), `sf-net`, `sf-session`, `sf-signal` (réseau et signalisation), `sf-assets` (sprites, police, sons, icônes Lucide), `sf-app` (application raylib).
+- `xtask/` : outillage (`cargo xtask ci | web | serve | sheets | site | package`).
+- `web/` : page HTML minimale et bibliothèque JS emscripten (`sf_net.js`) de la version web.
+- `site/` : site SvelteKit (landing page, jeu plein écran sur `/play`, scripts d'installation `/sh` et `/ps`).
+- `docs/` : DESIGN, DECISIONS, PLAN, PERF, ASSETS, recherches, plans et rapports (`docs/superpowers/`).
+
+## Commandes
+
+- Rust : `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace -q`, `cargo xtask ci`.
+- Web : `cargo xtask web --release` (sortie `target/web-dist`), `cargo xtask serve --port 8080`.
+- Site : toujours `bun` (jamais npm, pnpm ou yarn) dans `site/` : `bun install`, `bun run dev`, `bun run check`, `bun run build`. `cargo xtask site --release` construit le wasm, le copie dans `site/static/game/` et construit le site.
+
+## Site web
+
+- SvelteKit avec `adapter-static`, Svelte 5 (runes uniquement : `$state`, `$derived`, `$effect`, `$props`), TypeScript strict.
+- Style : Tailwind CSS 4 et daisyUI 5 avec le thème `sandfight` (couleurs de `crates/sf-app/src/theme.rs`, coins carrés, bordures 2 px, ombres dures, police pixel). Pas de composant fait main quand daisyUI en fournit un ; pas de dégradé ni de flou : le site reste pixelisé comme le jeu.
+- Icônes : `@lucide/svelte` uniquement.
+- Textes de l'interface en français.
+
+## Agents
+
+- La session principale (Opus) joue le chef : plans, briefs, revues, décisions. Elle n'écrit pas de code produit.
+- `commit` (Sonnet) : implémente un brief, lance les commandes, committe dans une branche ou un worktree. Ne pousse jamais.
+- `explorateur` (Haiku, lecture seule) : lectures et recherches factuelles, et lecture de toutes les captures d'écran (Playwright, tests visuels, images fournies). La session principale ne lit pas elle-même les captures : elle les confie à l'explorateur avec des questions précises.
+
 ## Commentaires
 
 Le code doit être auto-explicatif grâce au nommage, à la structure et à l'organisation.
