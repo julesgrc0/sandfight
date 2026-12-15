@@ -9,6 +9,7 @@ pub mod controls;
 pub mod cues;
 pub mod deeplink;
 pub mod effects;
+pub mod escape;
 pub mod follow;
 pub mod gfx;
 pub mod hotseat;
