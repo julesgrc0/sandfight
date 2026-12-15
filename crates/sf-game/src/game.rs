@@ -11,7 +11,8 @@ use crate::tuning::{
     AIRSTRIKE_START_Y, DRILL_TICKS, DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS,
     FIST_LIFT, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS,
     PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
-    SIM_EXPLOSION_DAMAGE_PER_RADIUS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
+    SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND, TURN_INTRO_TICKS,
+    WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit};
 use crate::weapon::{Aiming, Behavior, WeaponKind};
@@ -78,6 +79,8 @@ pub struct Game {
     pub(crate) drill: Option<Drill>,
     pub(crate) mines: Vec<Mine>,
     pub(crate) crates: Vec<SupplyCrate>,
+    pub(crate) turns_played: u32,
+    pub(crate) lava_level: i32,
 }
 
 fn aim_direction(unit: &Unit) -> FxVec2 {
@@ -138,6 +141,8 @@ impl Game {
             drill: None,
             mines: Vec::new(),
             crates: Vec::new(),
+            turns_played: 0,
+            lava_level: 0,
             settings,
         }
     }
@@ -241,6 +246,14 @@ impl Game {
 
     pub fn drill(&self) -> Option<Drill> {
         self.drill
+    }
+
+    pub fn lava_level(&self) -> i32 {
+        self.lava_level
+    }
+
+    pub fn turns_played(&self) -> u32 {
+        self.turns_played
     }
 
     pub fn drain_events(&mut self) -> Vec<GameEvent> {
@@ -802,6 +815,8 @@ impl Game {
             0
         };
         self.drop_crate();
+        self.turns_played += 1;
+        self.rise_lava();
         self.power = 0;
         self.charging = false;
         self.target = None;
@@ -813,6 +828,27 @@ impl Game {
             player: player as u8,
             unit,
             wind: self.wind,
+        });
+    }
+
+    fn rise_lava(&mut self) {
+        let Some(limit) = self.settings.sudden_death_turn else {
+            return;
+        };
+        if self.turns_played <= limit {
+            return;
+        }
+        let height = self.world.height();
+        self.lava_level = (self.lava_level + SUDDEN_DEATH_RISE).min(height);
+        for y in height - self.lava_level..height {
+            for x in 0..self.world.width() {
+                if !self.world.is_blocking(x, y) && self.world.material(x, y) != Material::Lava {
+                    self.world.place(x, y, Material::Lava);
+                }
+            }
+        }
+        self.events.push(GameEvent::SuddenDeath {
+            level: self.lava_level,
         });
     }
 
@@ -894,6 +930,8 @@ impl Game {
         self.drill = None;
         self.mines.clear();
         self.crates.clear();
+        self.turns_played = 0;
+        self.lava_level = 0;
         self.ammo = vec![self.settings.ammo; self.player_count];
         self.round += 1;
         self.wind = 0;

@@ -24,6 +24,7 @@ pub enum GameEvent {
     CrateDropped { x: i32, kind: CrateKind },
     CratePicked { unit: u8, kind: CrateKind },
     CrateDestroyed { x: i32, y: i32 },
+    SuddenDeath { level: i32 },
     ProjectileLost,
     RoundOver { winner: Option<u8> },
     MatchOver { winner: Option<u8> },
