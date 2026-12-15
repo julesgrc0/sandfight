@@ -10,8 +10,8 @@ use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_sim::{Material, World, cell_rgba};
 
 const SLIDER_GAP: i32 = 2;
-const SWATCH_INSET: i32 = 2;
-const SWATCH_MARGIN: i32 = 4;
+pub(crate) const SWATCH_INSET: i32 = 2;
+pub(crate) const SWATCH_MARGIN: i32 = 4;
 const TOP_COUNTS: usize = 3;
 const LABEL_BRUSH: &str = "Pinceau";
 const LABEL_EXPLOSION: &str = "Explosion";
