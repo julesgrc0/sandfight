@@ -1,6 +1,7 @@
 mod code;
 mod link;
 mod memory;
+mod rtc;
 mod signaling;
 mod splitmix;
 mod transport;
@@ -9,6 +10,15 @@ mod wire;
 pub use code::{CODE_ALPHABET, CODE_LEN, CodeError, PEER_PREFIX, RoomCode};
 pub use link::{JoinLink, LinkError};
 pub use memory::{MemoryNetwork, MemoryTransport};
+#[cfg(feature = "native-rtc")]
+pub use rtc::NativeBackend;
+#[cfg(target_os = "emscripten")]
+pub use rtc::WebBackend;
+pub use rtc::{
+    Backend, BackendCommand, BackendEvent, CHANNEL_ID, CONNECT_TIMEOUT_MS, ConnId, DEFAULT_ICE,
+    GATHER_TIMEOUT_MS, HandleTable, MAX_REASSEMBLED, Role, RtcCore, RtcTransport, WebRecord,
+    parse_record, translate_record,
+};
 pub use signaling::{
     CHANNEL_LABEL, HEARTBEAT_INTERVAL_MS, MAX_SIGNAL_FRAME, PEERJS_CLIENT_VERSION, PEERJS_KEY,
     RelayKind, SIGNAL_PROTOCOL_VERSION, ServerMessage, SignalError, SignalEvent, SignalMetadata,

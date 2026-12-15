@@ -2628,6 +2628,8 @@ dependencies = [
 name = "sf-net"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
+ "bytes",
  "crossbeam-channel",
  "futures-util",
  "log",
@@ -2636,6 +2638,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "sf-signal",
  "thiserror 2.0.21",
  "tokio",
  "tokio-tungstenite",
