@@ -11,7 +11,6 @@ const FINE_BUTTON: i32 = 16;
 const COARSE_LEGEND: i32 = 6;
 const FINE_LEGEND: i32 = 8;
 const BLOCK_PAD: i32 = 4;
-const FILL_LABELS: i32 = 4;
 const FOOT_GAP: i32 = 2 * BLOCK_PAD;
 const WIDE_COLUMN: i32 = MENU_WIDTH + 2 * EDGE;
 
@@ -67,7 +66,7 @@ impl MenuMetrics {
         }
     }
 
-    fn pitch(&self, item: Item, split: bool, stacked: bool) -> i32 {
+    fn pitch(&self, item: Item, split: bool) -> i32 {
         let row = self.button() + MENU_GAP;
         match item {
             Item::Button => row,
@@ -76,7 +75,6 @@ impl MenuMetrics {
             Item::Legend => self.legend() + MENU_GAP,
             Item::Big if self.coarse => row,
             Item::Big => row + FOOT_GAP,
-            Item::Fill if split && stacked => FILL_LABELS * (self.label() + MENU_GAP),
             Item::Fill => 0,
             Item::Spacer if split => 0,
             Item::Spacer => FOOT_GAP,
@@ -161,21 +159,18 @@ impl MenuPlan {
         right: Option<Range<usize>>,
     ) -> MenuPlan {
         let scale = metrics.scale;
-        let single: i32 = items
-            .iter()
-            .map(|item| metrics.pitch(*item, false, false))
-            .sum();
+        let single: i32 = items.iter().map(|item| metrics.pitch(*item, false)).sum();
         let wide = screen.0 >= 2 * WIDE_COLUMN * scale;
         let split = right.is_some() && (single * scale > screen.1 || wide);
         let range = right.filter(|_| split).unwrap_or(0..0);
         let in_right = |index: usize| range.contains(&index);
         let is_foot = |index: usize| split && items[index] == Item::Foot;
-        let heights = |on_right: bool, stacked: bool| -> i32 {
+        let heights = |on_right: bool| -> i32 {
             items
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| !split || (in_right(*index) == on_right && !is_foot(*index)))
-                .map(|(_, item)| metrics.pitch(*item, split, stacked))
+                .map(|(_, item)| metrics.pitch(*item, split))
                 .sum::<i32>()
                 * scale
         };
@@ -183,16 +178,16 @@ impl MenuPlan {
             .iter()
             .enumerate()
             .filter(|(index, _)| is_foot(*index))
-            .map(|(_, item)| metrics.pitch(*item, split, false))
+            .map(|(_, item)| metrics.pitch(*item, split))
             .sum::<i32>()
             * scale;
         let titled = items.first() == Some(&Item::Title);
-        let head_height = metrics.pitch(Item::Title, split, false) * scale;
+        let head_height = metrics.pitch(Item::Title, split) * scale;
         let head_room = head_height + BLOCK_PAD * scale;
-        let headless_left = heights(false, true) - head_height;
+        let headless_left = heights(false) - head_height;
         let stacked = split
             && titled
-            && head_room + headless_left.max(heights(true, true)) + foot_height <= screen.1;
+            && head_room + headless_left.max(heights(true)) + foot_height <= screen.1;
         let is_head = |index: usize| stacked && index == 0;
         let column_height = |on_right: bool| -> i32 {
             items
@@ -201,16 +196,21 @@ impl MenuPlan {
                 .filter(|(index, _)| {
                     !split || (in_right(*index) == on_right && !is_foot(*index) && !is_head(*index))
                 })
-                .map(|(_, item)| metrics.pitch(*item, split, stacked))
+                .map(|(_, item)| metrics.pitch(*item, split))
                 .sum::<i32>()
                 * scale
+        };
+        let fill = if stacked {
+            (column_height(true) - column_height(false)).max(0)
+        } else {
+            0
         };
         let tallest = if stacked {
             head_room + column_height(false).max(column_height(true)) + foot_height
         } else if split {
-            (heights(false, false) + foot_height).max(heights(true, false))
+            (heights(false) + foot_height).max(heights(true))
         } else {
-            heights(false, false)
+            heights(false)
         };
         let top = ((screen.1 - tallest) / 2).max(0);
         let half = screen.0 / 2;
@@ -259,11 +259,14 @@ impl MenuPlan {
                     0
                 } else if is_foot(index) {
                     let placed = tallest - foot_height + foot_used;
-                    foot_used += metrics.pitch(*item, split, stacked) * scale;
+                    foot_used += metrics.pitch(*item, split) * scale;
                     placed + lead
                 } else {
                     let placed = used[column] + if stacked { head_room } else { 0 };
-                    used[column] += metrics.pitch(*item, split, stacked) * scale;
+                    used[column] += metrics.pitch(*item, split) * scale;
+                    if *item == Item::Fill {
+                        used[column] += fill;
+                    }
                     placed + lead
                 };
                 let (slot_area, full) = if is_head(index) {
@@ -699,11 +702,22 @@ mod tests {
         for (scale, coarse) in [(1, false), (2, true)] {
             let metrics = MenuMetrics { scale, coarse };
             let (items, right) = setup_items();
-            let plan = MenuPlan::new((1280, 720), &metrics, &items, Some(right.clone()));
-            assert!(plan.is_split());
-            let remove = plan.slots()[right.start - 2];
-            let last = plan.slots()[right.end - 1];
-            assert_eq!(remove.top + remove.height, last.top + last.height);
+            let mut stacked = 0;
+            for screen in PHONES.into_iter().chain(DESKTOPS) {
+                let plan = MenuPlan::new(screen, &metrics, &items, Some(right.clone()));
+                if !plan.stacked {
+                    continue;
+                }
+                stacked += 1;
+                let remove = plan.slots()[right.start - 2];
+                let last = plan.slots()[right.end - 1];
+                assert_eq!(
+                    remove.top + remove.height,
+                    last.top + last.height,
+                    "{screen:?}"
+                );
+            }
+            assert!(stacked > 0);
         }
     }
 
