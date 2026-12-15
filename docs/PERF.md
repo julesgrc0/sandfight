@@ -59,3 +59,16 @@ Commande : `cargo bench -p sf-game --bench bot -- --warm-up-time 1 --measurement
 | Mesure | Valeur | Verdict |
 |---|---|---|
 | bot_plan_turn (carte Moyenne chargée, 2x2 unités, Difficile) | 1,10 ms (médiane) | respecté (< 20 ms) |
+
+## Réseau
+
+Date : 2026-12-15
+
+Machine : Apple M4, exécution native, serveur de signalisation sf-signal local sur 127.0.0.1, serveurs ICE vides (candidats hôte uniquement).
+
+Commande : `cargo test -p sf-net --features native-rtc --test rtc_native -- --nocapture --test-threads=1`
+
+| Mesure | Valeur |
+|---|---|
+| Connexion d'un hôte et de deux joueurs, du lancement des trois transports jusqu'aux trois canaux ouverts | 1,26 s |
+| Messages de 1 Mo dans les deux sens sur un canal | transmis intacts |

@@ -10,6 +10,8 @@ mod wire;
 pub use code::{CODE_ALPHABET, CODE_LEN, CodeError, PEER_PREFIX, RoomCode};
 pub use link::{JoinLink, LinkError};
 pub use memory::{MemoryNetwork, MemoryTransport};
+#[cfg(feature = "native-rtc")]
+pub use rtc::NativeBackend;
 pub use rtc::{
     Backend, BackendCommand, BackendEvent, CHANNEL_ID, CONNECT_TIMEOUT_MS, ConnId, DEFAULT_ICE,
     GATHER_TIMEOUT_MS, MAX_REASSEMBLED, Role, RtcCore, RtcTransport,
