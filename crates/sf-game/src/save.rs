@@ -1,9 +1,11 @@
 use crate::game::Game;
+use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::unit::{Facing, Motion, Unit};
 use sf_core::{Fx, FxVec2, StateHasher};
 
-const SAVE_VERSION: u8 = 1;
+const SAVE_VERSION: u8 = 2;
+const HEALTH_CRATE_CODE: u8 = 255;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum LoadError {
@@ -76,8 +78,47 @@ impl Game {
         }
         hasher.write_u32(self.round);
         hasher.write_u32(self.drawn_rounds);
+        self.write_arsenal(&mut hasher);
         hasher.write_u64(self.world.checksum());
         hasher.finish()
+    }
+
+    fn write_arsenal(&self, hasher: &mut StateHasher) {
+        match self.drill {
+            Some(drill) => {
+                hasher.write_u8(1);
+                hasher.write_u8(drill.unit);
+                hasher.write_u32(drill.ticks_left);
+            }
+            None => hasher.write_u8(0),
+        }
+        hasher.write_u32(self.mines.len() as u32);
+        for mine in &self.mines {
+            hasher.write_i32(mine.pos.x);
+            hasher.write_i32(mine.pos.y);
+            hasher.write_u8(mine.owner);
+            hasher.write_u32(mine.arm_ticks);
+            match mine.fuse {
+                Some(fuse) => {
+                    hasher.write_u8(1);
+                    hasher.write_u32(fuse);
+                }
+                None => hasher.write_u8(0),
+            }
+        }
+        hasher.write_u32(self.crates.len() as u32);
+        for supply in &self.crates {
+            hasher.write_i32(supply.pos.x);
+            hasher.write_i32(supply.pos.y);
+            hasher.write_u8(match supply.kind {
+                CrateKind::Health => HEALTH_CRATE_CODE,
+                CrateKind::Ammo(weapon) => weapon.index() as u8,
+            });
+            hasher.write_u32(supply.fall_clock);
+            hasher.write_u8(u8::from(supply.grounded));
+        }
+        hasher.write_u32(self.turns_played);
+        hasher.write_i32(self.lava_level);
     }
 
     pub fn save(&self) -> Vec<u8> {

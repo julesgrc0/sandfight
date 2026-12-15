@@ -1,0 +1,89 @@
+use crate::path::line_walk;
+use crate::tuning::{FIST_REACH, RIFLE_RANGE, UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS};
+use crate::unit::Unit;
+use sf_core::{Fx, FxVec2, IRect, IVec2};
+use sf_sim::World;
+
+pub fn rifle_ray(
+    world: &World,
+    units: &[Unit],
+    shooter: u8,
+    from: IVec2,
+    dir: FxVec2,
+) -> Option<IVec2> {
+    let end = (FxVec2::from_ints(from.x, from.y) + dir.scale(Fx::from_int(RIFLE_RANGE))).floor();
+    for cell in line_walk(from, end) {
+        if !world.in_bounds(cell.x, cell.y) {
+            return None;
+        }
+        if world.is_blocking(cell.x, cell.y) || inside_other_unit(units, shooter, cell) {
+            return Some(cell);
+        }
+    }
+    None
+}
+
+fn inside_other_unit(units: &[Unit], shooter: u8, cell: IVec2) -> bool {
+    units
+        .iter()
+        .any(|unit| unit.alive && unit.id != shooter && unit.rect().contains(cell.x, cell.y))
+}
+
+pub fn fist_targets(units: &[Unit], puncher: &Unit) -> Vec<usize> {
+    let sign = puncher.facing.sign();
+    let center = puncher.center();
+    let near = center.x + sign;
+    let far = center.x + sign * FIST_REACH;
+    let rect = puncher.rect();
+    let reach = IRect::new(near.min(far), rect.min_y, near.max(far), rect.max_y);
+    units
+        .iter()
+        .enumerate()
+        .filter(|(_, unit)| {
+            unit.alive && unit.id != puncher.id && !unit.rect().intersect(&reach).is_empty()
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+pub fn wall_cells(world: &World, units: &[Unit], from: IVec2, to: IVec2) -> Vec<IVec2> {
+    let mut cells = Vec::new();
+    for origin in line_walk(from, to) {
+        for dy in 0..WALL_THICKNESS {
+            for dx in 0..WALL_THICKNESS {
+                let cell = IVec2 {
+                    x: origin.x + dx,
+                    y: origin.y + dy,
+                };
+                if world.in_bounds(cell.x, cell.y)
+                    && !world.is_blocking(cell.x, cell.y)
+                    && !inside_living_unit(units, cell)
+                    && !cells.contains(&cell)
+                {
+                    cells.push(cell);
+                }
+            }
+        }
+    }
+    cells
+}
+
+fn inside_living_unit(units: &[Unit], cell: IVec2) -> bool {
+    units
+        .iter()
+        .any(|unit| unit.alive && unit.rect().contains(cell.x, cell.y))
+}
+
+pub fn teleport_rect(world: &World, units: &[Unit], mover: u8, target: IVec2) -> Option<IVec2> {
+    let top_left = IVec2 {
+        x: target.x - UNIT_WIDTH / 2,
+        y: target.y - (UNIT_HEIGHT - 1),
+    };
+    let rect = IRect::from_pos_size(top_left.x, top_left.y, UNIT_WIDTH, UNIT_HEIGHT);
+    let free = !world.rect_blocked(rect)
+        && units
+            .iter()
+            .filter(|unit| unit.alive && unit.id != mover)
+            .all(|unit| unit.rect().intersect(&rect).is_empty());
+    free.then_some(top_left)
+}

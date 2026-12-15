@@ -1,4 +1,5 @@
 use crate::game::Phase;
+use crate::objects::CrateKind;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 
@@ -13,6 +14,17 @@ pub enum GameEvent {
     UnitDied { unit: u8 },
     UnitLanded { unit: u8 },
     UnitJumped { unit: u8 },
+    Payload { x: i32, y: i32, weapon: WeaponKind },
+    Teleported { unit: u8 },
+    TeleportFailed,
+    WallBuilt { cells: u32 },
+    DrillStarted { unit: u8 },
+    MinePlaced { x: i32, y: i32 },
+    MineTriggered { x: i32, y: i32 },
+    CrateDropped { x: i32, kind: CrateKind },
+    CratePicked { unit: u8, kind: CrateKind },
+    CrateDestroyed { x: i32, y: i32 },
+    SuddenDeath { level: i32 },
     ProjectileLost,
     RoundOver { winner: Option<u8> },
     MatchOver { winner: Option<u8> },
