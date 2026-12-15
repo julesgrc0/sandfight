@@ -1,0 +1,239 @@
+mod support;
+
+use sf_core::{IRect, IVec2};
+use sf_game::{BuildCanvas, GameSettings, ZoneData, zone_rect};
+use sf_net::{HOST, Transport, TransportEvent};
+use sf_session::{ClientPhase, HostPhase, Message, PROTOCOL_VERSION, RejectReason, decode, encode};
+use sf_sim::{Material, World};
+use support::Rig;
+
+fn settings(max_players: u8) -> GameSettings {
+    GameSettings {
+        max_players,
+        build_seconds: 15,
+        ..GameSettings::default()
+    }
+}
+
+fn join_all(rig: &mut Rig, count: usize) {
+    for index in 0..count {
+        rig.add_client(&format!("Joueur{index}"));
+        rig.pump(300);
+    }
+}
+
+fn start_build(rig: &mut Rig) {
+    rig.host.start_build(rig.now);
+    rig.pump(200);
+}
+
+fn paint(canvas: &mut BuildCanvas, material: Material) {
+    let zone = canvas.zone();
+    let y = zone.max_y - 4;
+    let from = IVec2 {
+        x: zone.min_x + 10,
+        y,
+    };
+    let to = IVec2 {
+        x: zone.min_x + 40,
+        y,
+    };
+    canvas.stroke(from, to, 3, material);
+}
+
+fn count(world: &World, rect: IRect, material: Material) -> u32 {
+    world.count_in_rect(rect, |found| found == material)
+}
+
+fn whole(world: &World) -> IRect {
+    IRect::new(0, 0, world.width() - 1, world.height() - 1)
+}
+
+fn zone_of(settings: &GameSettings, player_count: usize, index: usize) -> IRect {
+    let (width, height) = settings.map_size.dimensions();
+    zone_rect(width, height, player_count, index)
+}
+
+fn received(transport: &mut impl Transport) -> Vec<Message> {
+    let mut events = Vec::new();
+    transport.poll(&mut events);
+    events
+        .into_iter()
+        .filter_map(|event| match event {
+            TransportEvent::Message(_, bytes) => decode(&bytes).ok(),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn clients_join_and_see_the_lobby() {
+    let mut rig = Rig::new(settings(4));
+    join_all(&mut rig, 2);
+    assert_eq!(rig.clients[0].index(), Some(1));
+    assert_eq!(rig.clients[1].index(), Some(2));
+    for client in &rig.clients {
+        assert_eq!(*client.phase(), ClientPhase::Lobby);
+        assert_eq!(client.players().len(), 3);
+        assert_eq!(client.players()[0].peer, HOST);
+        assert_eq!(client.players()[0].name, "Hôte");
+        assert_eq!(client.players(), rig.host.players());
+        assert!(client.settings().is_some());
+    }
+    assert_eq!(*rig.host.phase(), HostPhase::Lobby);
+}
+
+#[test]
+fn full_lobby_rejects() {
+    let mut rig = Rig::new(settings(2));
+    join_all(&mut rig, 2);
+    assert_eq!(*rig.clients[0].phase(), ClientPhase::Lobby);
+    assert_eq!(
+        *rig.clients[1].phase(),
+        ClientPhase::Rejected(RejectReason::Full)
+    );
+    assert_eq!(rig.host.players().len(), 2);
+}
+
+#[test]
+fn bad_version_rejects() {
+    let mut rig = Rig::new(settings(4));
+    let mut raw = rig.network.join();
+    rig.pump(200);
+    let hello = Message::Hello {
+        version: PROTOCOL_VERSION + 98,
+        name: "Vieux".to_string(),
+    };
+    raw.send(HOST, &encode(&hello));
+    rig.pump(500);
+    assert!(received(&mut raw).contains(&Message::Reject(RejectReason::BadVersion)));
+    assert_eq!(rig.host.players().len(), 1);
+}
+
+#[test]
+fn late_join_rejected() {
+    let mut rig = Rig::new(settings(4));
+    join_all(&mut rig, 1);
+    start_build(&mut rig);
+    rig.add_client("Retard");
+    rig.pump(500);
+    assert_eq!(
+        *rig.clients[1].phase(),
+        ClientPhase::Rejected(RejectReason::AlreadyStarted)
+    );
+    assert_eq!(rig.host.players().len(), 2);
+}
+
+#[test]
+fn leaving_lobby_frees_the_slot() {
+    let mut rig = Rig::new(settings(4));
+    join_all(&mut rig, 2);
+    rig.network.sever(1);
+    rig.pump(300);
+    assert_eq!(rig.host.players().len(), 2);
+    assert_eq!(rig.clients[1].players().len(), 2);
+    rig.add_client("Nouveau");
+    rig.pump(300);
+    assert_eq!(rig.clients[2].index(), Some(1));
+    assert_eq!(rig.host.players().len(), 3);
+}
+
+#[test]
+fn build_then_match_start_is_identical_everywhere() {
+    let settings = settings(3);
+    let mut rig = Rig::new(settings.clone());
+    join_all(&mut rig, 2);
+    start_build(&mut rig);
+    assert_eq!(rig.host.canvas_mut().map(|_| ()), Some(()));
+    assert!(
+        rig.clients
+            .iter()
+            .all(|client| *client.phase() == ClientPhase::Build)
+    );
+    let materials = [Material::Rock, Material::Dirt, Material::Sand];
+    paint(rig.host.canvas_mut().unwrap(), materials[0]);
+    rig.host.submit_zone();
+    for (index, client) in rig.clients.iter_mut().enumerate() {
+        paint(client.canvas_mut().unwrap(), materials[index + 1]);
+        client.submit_zone();
+        client.submit_zone();
+    }
+    rig.pump(1000);
+    assert_eq!(*rig.host.phase(), HostPhase::Playing);
+    assert!(
+        rig.clients
+            .iter()
+            .all(|client| *client.phase() == ClientPhase::Playing)
+    );
+    let mut games = vec![rig.host.game().unwrap()];
+    games.extend(rig.clients.iter().map(|client| client.game().unwrap()));
+    let reference = games[0].checksum();
+    for game in games {
+        assert_eq!(game.checksum(), reference);
+        for (index, material) in materials.iter().enumerate() {
+            let in_zone = count(game.world(), zone_of(&settings, 3, index), *material);
+            assert!(in_zone > 0);
+            assert_eq!(count(game.world(), whole(game.world()), *material), in_zone);
+        }
+    }
+}
+
+#[test]
+fn missing_zone_is_empty_after_deadline() {
+    let settings = settings(3);
+    let mut rig = Rig::new(settings.clone());
+    join_all(&mut rig, 2);
+    start_build(&mut rig);
+    rig.muted.push(1);
+    paint(rig.host.canvas_mut().unwrap(), Material::Rock);
+    rig.host.submit_zone();
+    paint(rig.clients[0].canvas_mut().unwrap(), Material::Dirt);
+    rig.clients[0].submit_zone();
+    rig.pump(10_000);
+    assert!(matches!(rig.host.phase(), HostPhase::Build { .. }));
+    rig.pump(12_000);
+    assert_eq!(*rig.host.phase(), HostPhase::Playing);
+    let game = rig.host.game().unwrap();
+    let solid = |index: usize| {
+        game.world()
+            .count_in_rect(zone_of(&settings, 3, index), |found| {
+                found != Material::Empty
+            })
+    };
+    assert!(solid(0) > 0);
+    assert!(solid(1) > 0);
+    assert_eq!(solid(2), 0);
+}
+
+#[test]
+fn forged_zone_index_is_ignored() {
+    let settings = settings(3);
+    let mut rig = Rig::new(settings.clone());
+    join_all(&mut rig, 1);
+    let mut raw = rig.network.join();
+    rig.pump(200);
+    let hello = Message::Hello {
+        version: PROTOCOL_VERSION,
+        name: "Faux".to_string(),
+    };
+    raw.send(HOST, &encode(&hello));
+    rig.pump(300);
+    start_build(&mut rig);
+    let mut canvas = BuildCanvas::new(&settings, 3, 2, 1);
+    paint(&mut canvas, Material::Sand);
+    let forged = ZoneData {
+        index: 0,
+        encoded: canvas.submit().encoded,
+    };
+    raw.send(HOST, &encode(&Message::ZoneSubmit(forged)));
+    paint(rig.host.canvas_mut().unwrap(), Material::Rock);
+    rig.host.submit_zone();
+    rig.clients[0].submit_zone();
+    rig.pump(1000);
+    assert_eq!(*rig.host.phase(), HostPhase::Playing);
+    let world = rig.host.game().unwrap().world();
+    assert!(count(world, zone_of(&settings, 3, 0), Material::Rock) > 0);
+    assert_eq!(count(world, zone_of(&settings, 3, 0), Material::Sand), 0);
+    assert_eq!(count(world, zone_of(&settings, 3, 1), Material::Sand), 0);
+    assert!(count(world, zone_of(&settings, 3, 2), Material::Sand) > 0);
+}
