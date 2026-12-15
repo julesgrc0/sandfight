@@ -1,0 +1,57 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import Download from '@lucide/svelte/icons/download';
+	import Play from '@lucide/svelte/icons/play';
+	import SandCanvas from '#lib/sand/SandCanvas.svelte';
+	import InstallSection from '#lib/install/InstallSection.svelte';
+	import { githubRepo } from '#lib/config.ts';
+
+	const credits = `https://github.com/${githubRepo()}/blob/main/CREDITS.md`;
+	const year = new Date().getFullYear();
+
+	function play() {
+		document.documentElement.requestFullscreen?.().catch(() => {});
+		goto('/play');
+	}
+
+	onMount(() => {
+		if (location.hash.startsWith('#join=')) {
+			location.replace('/play' + location.hash);
+		}
+	});
+</script>
+
+<main>
+	<section class="relative flex min-h-dvh items-center justify-center overflow-hidden bg-base-100">
+		<SandCanvas />
+		<div class="relative z-10 flex flex-col items-center gap-8 px-4 text-center">
+			<h1 class="text-6xl font-bold tracking-wider text-primary drop-shadow-[4px_4px_0_#000] sm:text-8xl">
+				SAND FIGHT
+			</h1>
+			<p class="max-w-xl text-xl sm:text-2xl">
+				Artillerie sur terrain de sable destructible. De 2 à 4 joueurs, en ligne ou contre des
+				bots.
+			</p>
+			<div class="flex flex-col gap-4 sm:flex-row">
+				<button class="btn btn-primary btn-lg pixel-shadow" onclick={play}>
+					<Play />
+					Jouer
+				</button>
+				<a class="btn btn-secondary btn-lg pixel-shadow" href="#installer">
+					<Download />
+					Installer
+				</a>
+			</div>
+		</div>
+	</section>
+
+	<InstallSection />
+</main>
+
+<footer class="footer footer-center bg-base-300 p-6">
+	<p>
+		<a class="link link-hover" href={credits}>Crédits</a>
+		&middot; Sand Fight &copy; {year}
+	</p>
+</footer>
