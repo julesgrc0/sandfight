@@ -28,7 +28,9 @@ use crate::input::{ALL_KEYS, ARROW_PAN_CELLS, Command, FrameInput, commands};
 use crate::interp::Motion;
 use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
-use crate::layout::{Layout, Rect as ViewRect, layout, ui_scale};
+use crate::layout::{
+    GestureStep, Layout, PanelGesture, PanelView, Rect as ViewRect, layout, ui_scale, wheel_scroll,
+};
 use crate::match_source::MatchSource;
 use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
@@ -306,6 +308,8 @@ pub struct App {
     audio: Option<SoundBank>,
     audio_pending: bool,
     coarse: bool,
+    panel_view: PanelView,
+    panel_gesture: PanelGesture,
     backdrop: Backdrop,
     ui: UiResources,
     probe: Option<BenchProbe>,
@@ -354,7 +358,12 @@ impl App {
         let coarse = detect_coarse_pointer();
         ui_resources.set_coarse(coarse);
         let backdrop = Backdrop::new(&mut rl, &thread, backdrop::launch_seed());
-        let ui = layout(screen, Material::paintable().count(), coarse);
+        let ui = layout(
+            screen,
+            Material::paintable().count(),
+            coarse,
+            PanelView::default(),
+        );
         let camera = Camera::fit(world_size, viewport_screen(&ui));
         let grid = GridView::new(
             &mut rl,
@@ -402,6 +411,8 @@ impl App {
             ui: ui_resources,
             audio_pending,
             coarse,
+            panel_view: PanelView::default(),
+            panel_gesture: PanelGesture::default(),
             backdrop,
             probe: None,
             key_names: KeyNames::default(),
@@ -457,8 +468,43 @@ impl App {
             screen_size(&self.rl),
             Material::paintable().count(),
             self.coarse,
+            self.panel_view,
         );
         self.camera = Camera::fit((world.width(), world.height()), viewport_screen(&ui));
+    }
+
+    fn scroll_panel(
+        &mut self,
+        screen: (i32, i32),
+        material_count: usize,
+        input: &FrameInput,
+    ) -> (Layout, GestureStep) {
+        let ui = layout(screen, material_count, self.coarse, self.panel_view);
+        let in_panel = ui.panel.contains(input.mouse);
+        let scrolls = ui.max_scroll > 0 && !ui.collapsed;
+        let step = self.panel_gesture.step(
+            input.mouse,
+            input.left_pressed,
+            input.left_down,
+            in_panel,
+            scrolls,
+        );
+        let wheel = if scrolls && in_panel {
+            wheel_scroll(input.wheel, ui.scale)
+        } else {
+            0
+        };
+        self.panel_view.scroll =
+            (self.panel_view.scroll + step.scroll_delta + wheel).clamp(0, ui.max_scroll);
+        (
+            layout(screen, material_count, self.coarse, self.panel_view),
+            step,
+        )
+    }
+
+    fn toggle_panel(&mut self) {
+        self.panel_view.collapsed = !self.panel_view.collapsed;
+        self.panel_gesture = PanelGesture::default();
     }
 
     fn clear(&mut self) {
@@ -1381,12 +1427,13 @@ impl App {
         let frame_seconds = self.rl.get_frame_time();
         let dt = frame_seconds.min(MAX_ANIMATION_STEP);
         self.stats.push_frame(frame_seconds);
-        let ui = layout(screen, Material::paintable().count(), self.coarse);
-        let viewport_size = viewport_screen(&ui);
         let mut input = read_input(&self.rl);
         self.touch
             .read(&self.rl, &mut input, self.settings.touch.controls, None);
-        let over_ui = ui.over_ui(input.mouse, self.settings.graphics.show_stats);
+        let (ui, gesture) = self.scroll_panel(screen, Material::paintable().count(), &input);
+        let viewport_size = viewport_screen(&ui);
+        let over_ui =
+            ui.over_ui(input.mouse, self.settings.graphics.show_stats) || gesture.captured;
         let viewport_mouse = (
             input.mouse.0 - ui.viewport.x as f32,
             input.mouse.1 - ui.viewport.y as f32,
@@ -1472,12 +1519,16 @@ impl App {
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(colors.background));
         self.grid.draw(&mut d, &self.camera, &ui.viewport);
-        let actions = self.ui.draw_panel(&mut d, &ui, &state);
+        let actions = self.ui.draw_panel(&mut d, &ui, &state, gesture.dragged);
         if let Some(lines) = &lines {
             self.ui.draw_stats(&mut d, &ui, lines);
         }
+        let fold_clicked = self.ui.draw_panel_chrome(&mut d, &ui, gesture.dragged);
         draw_veil(&mut d, screen, veil);
         drop(d);
+        if fold_clicked {
+            self.toggle_panel();
+        }
         for action in actions {
             self.handle_action(action);
         }
@@ -1570,7 +1621,12 @@ impl App {
             return Some(ScreenEvent::Pause);
         }
         let screen = screen_size(&self.rl);
-        let ui = layout(screen, run.settings.materials.len(), self.coarse);
+        let ui = layout(
+            screen,
+            run.settings.materials.len(),
+            self.coarse,
+            self.panel_view,
+        );
         let viewport_size = viewport_screen(&ui);
         let now_ms = self.now_ms();
         let online_phase = match run.source.as_ref() {
@@ -1631,7 +1687,9 @@ impl App {
             input.left_down |= input.actions_down.contains(&Action::Fire);
             input.left_pressed |= input.actions_pressed.contains(&Action::Fire);
         }
-        let over_ui = ui.over_ui(input.mouse, false);
+        let (ui, gesture) = self.scroll_panel(screen, run.settings.materials.len(), &input);
+        let viewport_size = viewport_screen(&ui);
+        let over_ui = ui.over_ui(input.mouse, false) || gesture.captured;
         let viewport_mouse = (
             input.mouse.0 - ui.viewport.x as f32,
             input.mouse.1 - ui.viewport.y as f32,
@@ -1746,11 +1804,19 @@ impl App {
             let mut clipped = d.begin_scissor_mode(x, y, w, h);
             run.grid.draw(&mut clipped, &run.camera, &ui.viewport);
         }
-        let actions = self
-            .ui
-            .draw_build_panel(&mut d, &ui, &state, &run.settings.materials);
+        let actions = self.ui.draw_build_panel(
+            &mut d,
+            &ui,
+            &state,
+            &run.settings.materials,
+            gesture.dragged,
+        );
+        let fold_clicked = self.ui.draw_panel_chrome(&mut d, &ui, gesture.dragged);
         draw_veil(&mut d, screen, veil);
         drop(d);
+        if fold_clicked {
+            self.toggle_panel();
+        }
         for action in actions {
             self.play_click();
             match action {
