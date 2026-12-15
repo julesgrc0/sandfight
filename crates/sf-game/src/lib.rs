@@ -1,4 +1,5 @@
 pub mod arsenal;
+pub mod bot;
 pub mod event;
 pub mod explosion;
 pub mod game;
@@ -15,6 +16,7 @@ pub mod weapon;
 pub mod zones;
 
 pub use arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells};
+pub use bot::{Bot, BotLevel, ShotPlan, simulated_ticks_last_plan};
 pub use event::GameEvent;
 pub use explosion::{ExplosionOutcome, apply_explosion, damage_units};
 pub use game::{Drill, Game, Phase};
