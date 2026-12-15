@@ -703,11 +703,7 @@ impl App {
     fn frame_menu(&mut self) {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
-        let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS
-            .iter()
-            .copied()
-            .filter(|(item, _, _)| !(cfg!(target_os = "emscripten") && *item == MenuItem::Quit))
-            .collect();
+        let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS.to_vec();
         let labels: Vec<(&str, bool)> = items.iter().map(|(_, label, on)| (*label, *on)).collect();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
@@ -720,7 +716,14 @@ impl App {
             audio.click();
         }
         match items[index].0 {
-            MenuItem::Quit => self.quit_requested = true,
+            MenuItem::Quit => {
+                #[cfg(target_os = "emscripten")]
+                crate::web::leave_page();
+                #[cfg(not(target_os = "emscripten"))]
+                {
+                    self.quit_requested = true;
+                }
+            }
             item => self.dispatch(ScreenEvent::Menu(item)),
         }
     }

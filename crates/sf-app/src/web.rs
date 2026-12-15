@@ -7,6 +7,7 @@ use std::os::raw::{c_int, c_void};
 
 unsafe extern "C" {
     fn emscripten_run_script_string(script: *const c_char) -> *const c_char;
+    fn emscripten_run_script(script: *const c_char);
     fn sf_location_hash(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_location_search(buffer: *mut u8, capacity: c_int) -> c_int;
     fn emscripten_get_element_css_size(
@@ -50,6 +51,14 @@ fn page_string(read: unsafe extern "C" fn(*mut u8, c_int) -> c_int) -> String {
     }
     let length = (written.max(0) as usize).min(buffer.len());
     String::from_utf8_lossy(&buffer[..length]).into_owned()
+}
+
+pub fn leave_page() {
+    unsafe {
+        emscripten_run_script(
+            c"(window.sandfightQuit || function () { history.back(); })()".as_ptr(),
+        )
+    };
 }
 
 pub fn page_hash() -> String {
