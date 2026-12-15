@@ -87,3 +87,19 @@ Avec synchro verticale (écran 60 Hz de cette machine) : Économie 29,2 images/s
 Mesures du 2026-12-15, après le ressort de suivi de la caméra et Animations activé en Économie.
 
 Vérifications automatiques du même banc : la somme de contrôle du monde au tick 600 est identique pour toutes les parties du banc (préréglages, modes et variantes), et un test d'intégration (crates/sf-app/tests/determinism.rs) montre le même monde pour des pas d'image de 1/30 à 1/240 s. Les fondus et animations durent la même chose à 30 et 144 images/s à 1 % près (zoom de caméra 0,118 s contre 0,115 s, traînée de barre 1,661 s contre 1,669 s). Caméra : avec le ressort amorti et la vitesse plafonnée, le pas maximal par image tombe à 1,2 à 1,8 px en mode libre, 4,5 px à 110 images/s, 8,5 px à 57 images/s et 22,6 px à 29 images/s (contre 41 à 82 px avant). Le compteur de sauts (pas supérieur à 4 px et à 3 fois la vitesse médiane) monte à 97 à 286 en mode limite : la caméra est immobile la plupart du temps, la vitesse médiane est quasi nulle et le plancher de 4 px est franchi par tout déplacement normal à basse cadence ; seul le pas maximal reste significatif. Sans animations, la caméra se téléporte sur sa cible (542 px, comportement voulu).
+
+## Site
+
+Lighthouse (version 13, Chrome for Testing headless, préréglages desktop et mobile) sur l'accueil. Avant : production https://julesgrc0.github.io/sandfight/. Après : build local servi par bun run preview avec BASE_PATH=/sandfight (sans latence réseau, donc FCP et LCP plus bas par construction).
+
+| Mesure | Avant desktop | Après desktop | Avant mobile | Après mobile |
+| --- | --- | --- | --- | --- |
+| Performance | 100 | 100 | 100 | 100 |
+| Accessibilité | 100 | 100 | 100 | 100 |
+| Bonnes pratiques | 100 | 100 | 100 | 100 |
+| SEO | 100 | 100 | 100 | 100 |
+| FCP / LCP | 0,4 s / 0,4 s | 0,2 s / 0,2 s | 1,0 s / 1,0 s | 0,6 s / 0,6 s |
+| TBT | 70 ms | 0 ms | 0 ms | 0 ms |
+| CLS | 0,007 | 0 | 0,056 | 0 |
+
+Audits en échec avant : ressource bloquant le rendu (feuille de style), chaîne de dépendances réseau (CSS puis polices), cache (69 Kio, en-têtes imposés par GitHub Pages, non corrigeable côté site). Après : plus aucun audit sous 0,9. Le CLS mobile venait du remplacement de la police ; les polices sont désormais préchargées.
