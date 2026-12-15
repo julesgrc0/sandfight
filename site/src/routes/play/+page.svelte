@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { asset, resolve } from '$app/paths';
+	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import X from '@lucide/svelte/icons/x';
 
@@ -61,7 +61,7 @@
 
 		if (!document.querySelector('script[data-sandfight]')) {
 			const script = document.createElement('script');
-			script.src = asset('game/sandfight.js');
+			script.src = `${resolve('/')}game/sandfight.js`;
 			script.dataset.sandfight = '';
 			script.onerror = () => fail('Impossible de charger le jeu.');
 			document.body.appendChild(script);

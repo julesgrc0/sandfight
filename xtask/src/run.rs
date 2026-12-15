@@ -20,6 +20,11 @@ pub const CI_STEPS: [(&str, &[&str]); 4] = [
     ("build sf-app", &["build", "-p", "sf-app"]),
 ];
 
+pub const SITE_STEPS: [(&str, &[&str]); 2] = [
+    ("site install", &["install", "--frozen-lockfile"]),
+    ("site verify", &["run", "verify"]),
+];
+
 pub fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -32,6 +37,19 @@ pub fn cargo() -> Command {
     let mut command = Command::new(program);
     command.current_dir(workspace_root());
     command
+}
+
+pub fn bun() -> Result<Command> {
+    let available = Command::new("bun")
+        .arg("--version")
+        .output()
+        .is_ok_and(|output| output.status.success());
+    if !available {
+        bail!("bun est introuvable : installez-le (https://bun.sh) pour verifier le site");
+    }
+    let mut command = Command::new("bun");
+    command.current_dir(workspace_root().join("site"));
+    Ok(command)
 }
 
 pub fn run_step(command: &mut Command, label: &str) -> Result<()> {
@@ -48,6 +66,9 @@ pub fn run_step(command: &mut Command, label: &str) -> Result<()> {
 pub fn ci() -> Result<()> {
     for (label, args) in CI_STEPS {
         run_step(cargo().args(args), label)?;
+    }
+    for (label, args) in SITE_STEPS {
+        run_step(bun()?.args(args), label)?;
     }
     println!("CI locale : tout est vert");
     Ok(())
@@ -73,6 +94,10 @@ mod tests {
     fn ci_steps_run_in_order() {
         let labels: Vec<&str> = CI_STEPS.iter().map(|(label, _)| *label).collect();
         assert_eq!(labels, ["format", "clippy", "tests", "build sf-app"]);
+        let site_labels: Vec<&str> = SITE_STEPS.iter().map(|(label, _)| *label).collect();
+        assert_eq!(site_labels, ["site install", "site verify"]);
+        assert_eq!(SITE_STEPS[0].1, ["install", "--frozen-lockfile"]);
+        assert_eq!(SITE_STEPS[1].1, ["run", "verify"]);
         assert_eq!(CI_STEPS[0].1, ["fmt", "--all", "--", "--check"]);
         assert_eq!(
             CI_STEPS[1].1,
