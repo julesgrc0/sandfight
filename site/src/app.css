@@ -1,0 +1,66 @@
+@import 'tailwindcss';
+@import '@fontsource/pixelify-sans/latin-400.css';
+@import '@fontsource/pixelify-sans/latin-700.css';
+
+@plugin 'daisyui' {
+	themes: false;
+}
+
+@plugin 'daisyui/theme' {
+	name: 'sandfight';
+	default: true;
+	prefersdark: true;
+	color-scheme: dark;
+	--color-base-100: #16121c;
+	--color-base-200: #2a2533;
+	--color-base-300: #3d3647;
+	--color-base-content: #fffaf0;
+	--color-primary: #ffd23f;
+	--color-primary-content: #16121c;
+	--color-secondary: #ff8a1f;
+	--color-secondary-content: #16121c;
+	--color-accent: #a59fb0;
+	--color-accent-content: #16121c;
+	--color-neutral: #524a5e;
+	--color-neutral-content: #fffaf0;
+	--color-info: #a59fb0;
+	--color-info-content: #16121c;
+	--color-success: #ffd23f;
+	--color-success-content: #16121c;
+	--color-warning: #ff8a1f;
+	--color-warning-content: #16121c;
+	--color-error: #e8453c;
+	--color-error-content: #fffaf0;
+	--radius-selector: 0;
+	--radius-field: 0;
+	--radius-box: 0;
+	--size-selector: 0.25rem;
+	--size-field: 0.25rem;
+	--border: 2px;
+	--depth: 0;
+	--noise: 0;
+}
+
+@theme {
+	--font-sans: 'Pixelify Sans', ui-monospace, monospace;
+}
+
+@utility pixel-shadow {
+	box-shadow: 4px 4px 0 0 #000;
+}
+
+@layer base {
+	html {
+		scroll-behavior: smooth;
+		font-family: var(--font-sans);
+	}
+	canvas,
+	img {
+		image-rendering: pixelated;
+	}
+	@media (prefers-reduced-motion: reduce) {
+		html {
+			scroll-behavior: auto;
+		}
+	}
+}

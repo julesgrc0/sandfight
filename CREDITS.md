@@ -4,9 +4,15 @@
 
 Les sprites (`crates/sf-assets/data/sprites/`), la police bitmap (`crates/sf-assets/data/font.sfs`) et les effets sonores, synthétisés par `crates/sf-assets/src/audio/`, sont des créations originales faites pour Sand Fight.
 
+## Police Pixelify Sans
+
+Le site web utilise la police Pixelify Sans, paquet `@fontsource/pixelify-sans`, sous licence SIL Open Font License 1.1 :
+
+Copyright 2021 The Pixelify Sans Project Authors (https://github.com/eifetx/Pixelify-Sans)
+
 ## Icônes Lucide
 
-Les icônes d'interface viennent de Lucide, https://lucide.dev, paquet `lucide-static` version 1.91.0, sous licence ISC :
+Les icônes d'interface et celles du site web (paquet `@lucide/svelte`) viennent de Lucide, https://lucide.dev, paquet `lucide-static` version 1.91.0, sous licence ISC :
 
 Copyright (c) 2026 Lucide Icons and Contributors
 
