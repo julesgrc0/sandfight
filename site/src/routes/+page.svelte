@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import CloudCheck from '@lucide/svelte/icons/cloud-check';
 	import Download from '@lucide/svelte/icons/download';
 	import Play from '@lucide/svelte/icons/play';
 	import SandCanvas from '#lib/sand/SandCanvas.svelte';
@@ -14,12 +15,18 @@
 	const credits = `https://github.com/${githubRepo()}/blob/main/CREDITS.md`;
 	const year = new Date().getFullYear();
 
+	let offlineReady = $state(false);
+
 	function play() {
 		document.documentElement.requestFullscreen?.().catch(() => {});
 		goto(resolve('/play'));
 	}
 
 	onMount(() => {
+		navigator.serviceWorker?.ready.then(() => {
+			offlineReady = true;
+		});
+
 		if (location.hash.startsWith('#join=')) {
 			location.replace(resolve('/play') + location.hash);
 		}
@@ -47,6 +54,12 @@
 					Installer
 				</a>
 			</div>
+			{#if offlineReady}
+				<span class="badge badge-accent badge-lg">
+					<CloudCheck />
+					Disponible hors ligne
+				</span>
+			{/if}
 		</div>
 	</section>
 
