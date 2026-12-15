@@ -1,8 +1,9 @@
-use crate::game::{Game, aim_direction, launch_projectile};
+use crate::game::{Game, Phase, aim_direction, launch_projectile};
+use crate::input::{Buttons, Command, TickInput};
 use crate::projectile::{ProjectileStep, step_projectile};
 use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING};
 use crate::unit::{Facing, Unit};
-use crate::weapon::{Behavior, WeaponKind};
+use crate::weapon::{Aiming, Behavior, WeaponKind};
 use crate::{damage_units, fist_targets, rifle_ray};
 use serde::{Deserialize, Serialize};
 use sf_core::{IVec2, Rng};
@@ -16,6 +17,8 @@ pub const KILL_BONUS: i32 = 50;
 pub const FACILE_TOP: usize = 6;
 pub const FACILE_AIM_NOISE: i32 = 10;
 pub const MOYEN_TOP: usize = 3;
+pub const THINK_DELAY_TICKS: u32 = 30;
+pub const RETREAT_STEPS: u32 = 40;
 
 const PLAN_AIM_MIN: i32 = -30;
 const PLAN_AIM_MAX: i32 = 80;
@@ -45,6 +48,41 @@ pub struct Bot {
     pub level: BotLevel,
     rng: Rng,
     simulated_ticks: u32,
+    turn: TurnState,
+}
+
+#[derive(Default)]
+struct TurnState {
+    number: u32,
+    action_ticks: u32,
+    retreat_ticks: u32,
+    planned: bool,
+    plan: Option<ShotPlan>,
+    selected: bool,
+    fused: bool,
+    targeted: bool,
+    fire_step: u32,
+}
+
+fn command_input(command: Command) -> TickInput {
+    TickInput {
+        buttons: Buttons::empty(),
+        commands: vec![command],
+    }
+}
+
+fn buttons_input(buttons: Buttons) -> TickInput {
+    TickInput {
+        buttons,
+        commands: Vec::new(),
+    }
+}
+
+fn facing_button(facing: Facing) -> Buttons {
+    match facing {
+        Facing::Left => Buttons::LEFT,
+        Facing::Right => Buttons::RIGHT,
+    }
 }
 
 pub fn simulated_ticks_last_plan(bot: &Bot) -> u32 {
@@ -65,7 +103,114 @@ impl Bot {
             level,
             rng: Rng::new(seed),
             simulated_ticks: 0,
+            turn: TurnState::default(),
         }
+    }
+
+    pub fn input(&mut self, game: &Game) -> TickInput {
+        if game.active_player() != Some(self.player) {
+            return TickInput::default();
+        }
+        if self.turn.number != game.turns_played() {
+            self.turn = TurnState {
+                number: game.turns_played(),
+                ..TurnState::default()
+            };
+        }
+        match game.phase() {
+            Phase::Action => self.act(game),
+            Phase::Retreat => self.retreat(game),
+            _ => TickInput::default(),
+        }
+    }
+
+    fn act(&mut self, game: &Game) -> TickInput {
+        self.turn.action_ticks += 1;
+        if self.turn.action_ticks <= THINK_DELAY_TICKS {
+            return TickInput::default();
+        }
+        if !self.turn.planned {
+            self.turn.planned = true;
+            self.turn.plan = self.plan_turn(game);
+        }
+        let Some(plan) = self.turn.plan else {
+            return command_input(Command::SkipTurn);
+        };
+        let Some(unit) = game
+            .active_unit()
+            .and_then(|id| game.units().iter().find(|unit| unit.id == id))
+        else {
+            return TickInput::default();
+        };
+        if !self.turn.selected {
+            self.turn.selected = true;
+            return command_input(Command::SelectWeapon(plan.weapon));
+        }
+        if plan.weapon.spec().uses_fuse && !self.turn.fused {
+            self.turn.fused = true;
+            return command_input(Command::SetFuse(plan.fuse_seconds));
+        }
+        if let Some(target) = plan.target
+            && !self.turn.targeted
+        {
+            self.turn.targeted = true;
+            return command_input(Command::SetTarget(target));
+        }
+        if unit.facing != plan.facing {
+            return buttons_input(facing_button(plan.facing));
+        }
+        if unit.aim_degrees < plan.aim_degrees {
+            return buttons_input(Buttons::UP);
+        }
+        if unit.aim_degrees > plan.aim_degrees {
+            return buttons_input(Buttons::DOWN);
+        }
+        self.fire(&plan)
+    }
+
+    fn fire(&mut self, plan: &ShotPlan) -> TickInput {
+        let step = self.turn.fire_step;
+        self.turn.fire_step += 1;
+        let spec = plan.weapon.spec();
+        if spec.aiming == Aiming::AngleAndPower {
+            return if step < plan.power_ticks {
+                buttons_input(Buttons::FIRE)
+            } else {
+                TickInput::default()
+            };
+        }
+        let last_step = 2 * u32::from(spec.shots).saturating_sub(1);
+        if step > last_step + 1 {
+            return command_input(Command::SkipTurn);
+        }
+        if step <= last_step && step.is_multiple_of(2) {
+            buttons_input(Buttons::FIRE)
+        } else {
+            TickInput::default()
+        }
+    }
+
+    fn retreat(&mut self, game: &Game) -> TickInput {
+        self.turn.retreat_ticks += 1;
+        if self.turn.retreat_ticks > RETREAT_STEPS {
+            return TickInput::default();
+        }
+        let Some(unit) = game
+            .active_unit()
+            .and_then(|id| game.units().iter().find(|unit| unit.id == id))
+        else {
+            return TickInput::default();
+        };
+        let nearest = game
+            .units()
+            .iter()
+            .filter(|other| other.alive && other.player != self.player)
+            .min_by_key(|other| (other.center().x - unit.center().x).abs());
+        let facing = match nearest {
+            Some(enemy) if enemy.center().x > unit.center().x => Facing::Left,
+            _ => Facing::Right,
+        };
+        buttons_input(facing_button(facing))
     }
 
     pub fn plan_turn(&mut self, game: &Game) -> Option<ShotPlan> {

@@ -3,10 +3,10 @@ mod support;
 use sf_core::IVec2;
 use sf_game::bot::{MAX_SIM_TICKS, PLAN_TICK_BUDGET};
 use sf_game::{
-    Bot, BotLevel, Buttons, Command, Facing, Game, GameSettings, Phase, ShotPlan, TickInput,
-    WeaponKind, simulated_ticks_last_plan,
+    Bot, BotLevel, Buttons, Command, Facing, Game, GameSettings, MapSize, Phase, ShotPlan,
+    TickInput, WeaponKind, simulated_ticks_last_plan,
 };
-use support::{calm_settings, fill, flat_map, held, idle, to_phase};
+use support::{calm_settings, fill, flat_map, flat_map_of, held, idle, to_phase};
 
 const SEED: u64 = 7;
 const GAP: i32 = 120;
@@ -166,4 +166,174 @@ fn no_plan_without_targets() {
         assert!(plan.score > 0);
         assert_ne!(plan.weapon, WeaponKind::Dynamite);
     }
+}
+
+const MATCH_TICK_LIMIT: u32 = 150_000;
+
+fn bot_match_settings(units_per_player: u8) -> GameSettings {
+    GameSettings {
+        units_per_player,
+        rounds_to_win: 1,
+        sudden_death_turn: Some(10),
+        map_size: MapSize::Small,
+        ..calm_settings()
+    }
+}
+
+fn busy_small_map() -> sf_sim::World {
+    let mut map = flat_map_of(MapSize::Small);
+    fill(
+        &mut map,
+        sf_core::IRect::new(60, 100, 90, 109),
+        sf_sim::Material::Sand,
+    );
+    fill(
+        &mut map,
+        sf_core::IRect::new(200, 120, 240, 129),
+        sf_sim::Material::Rock,
+    );
+    fill(
+        &mut map,
+        sf_core::IRect::new(140, 108, 170, 109),
+        sf_sim::Material::Water,
+    );
+    map
+}
+
+fn bots_for(players: usize, seed: u64) -> Vec<Bot> {
+    (0..players)
+        .map(|player| Bot::new(player as u8, BotLevel::Moyen, seed + player as u64))
+        .collect()
+}
+
+fn bot_input(bots: &mut [Bot], game: &Game) -> TickInput {
+    match game.active_player() {
+        Some(player) => bots[usize::from(player)].input(game),
+        None => idle(),
+    }
+}
+
+fn play_match(
+    game: &mut Game,
+    bots: &mut [Bot],
+    mut observe: impl FnMut(&Game, &TickInput),
+) -> bool {
+    for _ in 0..MATCH_TICK_LIMIT {
+        if game.phase() == Phase::MatchOver {
+            return true;
+        }
+        let input = bot_input(bots, game);
+        observe(game, &input);
+        game.step(&input);
+    }
+    game.phase() == Phase::MatchOver
+}
+
+#[test]
+fn bot_always_ends_its_turn() {
+    let spawns = [
+        IVec2 { x: FIRST_X, y: 0 },
+        IVec2 {
+            x: FIRST_X + GAP,
+            y: 0,
+        },
+    ];
+    let mut map = flat_map();
+    let height = map.height();
+    fill(
+        &mut map,
+        sf_core::IRect::new(
+            FIRST_X + GAP - 20,
+            height - 70,
+            FIRST_X + GAP + 20,
+            height - 1,
+        ),
+        sf_sim::Material::Rock,
+    );
+    let mut ammo = [0; WeaponKind::COUNT];
+    for weapon in WeaponKind::ALL {
+        let default = weapon.spec().default_ammo;
+        ammo[weapon.index()] = if default < 0 { default } else { 0 };
+    }
+    let settings = GameSettings {
+        ammo,
+        ..settings(1)
+    };
+    let mut game = Game::with_spawns(settings, 2, &map, 1, &spawns);
+    let mut bots = bots_for(2, SEED);
+    let turn_ticks = GameSettings::ticks(game.settings().turn_seconds);
+    let mut turns_checked = 0;
+    for _ in 0..40_000 {
+        if game.phase() == Phase::Action {
+            let mut action_ticks = 0;
+            while game.phase() == Phase::Action {
+                let input = bot_input(&mut bots, &game);
+                game.step(&input);
+                action_ticks += 1;
+                assert!(action_ticks < turn_ticks, "turn ran to the timer");
+            }
+            turns_checked += 1;
+            if turns_checked == 4 {
+                return;
+            }
+        }
+        let input = bot_input(&mut bots, &game);
+        game.step(&input);
+    }
+    panic!("only {turns_checked} turns checked");
+}
+
+#[test]
+fn bot_respects_ammo_and_phases() {
+    let mut game = Game::new(bot_match_settings(2), 2, &busy_small_map(), 5);
+    let mut bots = bots_for(2, SEED);
+    let mut selections = 0;
+    let finished = play_match(&mut game, &mut bots, |game, input| {
+        if input.commands.is_empty() {
+            return;
+        }
+        assert!(
+            matches!(game.phase(), Phase::TurnIntro | Phase::Action),
+            "command in {:?}",
+            game.phase()
+        );
+        let player = game.active_player().expect("active player");
+        for command in &input.commands {
+            if let Command::SelectWeapon(weapon) = command {
+                assert_ne!(game.ammo(player, *weapon), 0, "{weapon:?} has no ammo");
+                selections += 1;
+            }
+        }
+    });
+    assert!(finished);
+    assert!(selections > 5, "only {selections} selections");
+}
+
+#[test]
+fn bot_matches_terminate() {
+    for players in 2..=4usize {
+        let mut game = Game::new(bot_match_settings(2), players, &busy_small_map(), 11);
+        let mut bots = bots_for(players, SEED);
+        let finished = play_match(&mut game, &mut bots, |_, _| {});
+        assert!(
+            finished,
+            "{players} players: phase {:?} tick {} turns {} hp {:?} lava {}",
+            game.phase(),
+            game.tick(),
+            game.turns_played(),
+            game.units().iter().map(|unit| unit.hp).collect::<Vec<_>>(),
+            game.lava_level()
+        );
+    }
+}
+
+#[test]
+fn bot_match_is_reproducible() {
+    let run = |seed: u64| {
+        let mut game = Game::new(bot_match_settings(2), 3, &busy_small_map(), seed);
+        let mut bots = bots_for(3, seed);
+        assert!(play_match(&mut game, &mut bots, |_, _| {}));
+        game.checksum()
+    };
+    assert_eq!(run(21), run(21));
 }
