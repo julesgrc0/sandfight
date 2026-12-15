@@ -1,9 +1,10 @@
 use crate::actions::{Selection, ToolKind, UiAction};
 use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
-use crate::gfx::color;
+use crate::gfx::{color, faded};
 use crate::layout::{Layout, ROW, Rect as ViewRect};
 use crate::online::CONNECT_HINT_TEXT;
+use crate::reveal::Reveal;
 use crate::sandbox::{SandboxSize, Scene};
 use crate::setup::{
     LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, TURN_SECONDS_CHOICES, UNIT_CHOICES, seat_label,
@@ -13,6 +14,7 @@ use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize};
 use sf_sim::{Material, World, cell_rgba};
+use std::cell::Cell;
 
 const SLIDER_GAP: i32 = 2;
 pub(crate) const SWATCH_INSET: i32 = 2;
@@ -36,6 +38,8 @@ pub struct UiResources {
     icons: Vec<Texture2D>,
     swatches: Vec<(Material, Color)>,
     styled_scale: i32,
+    reveal: Reveal,
+    alpha: Cell<f32>,
 }
 
 fn bounds(rect: &ViewRect) -> Rectangle {
@@ -142,7 +146,29 @@ impl UiResources {
             icons,
             swatches,
             styled_scale: 0,
+            reveal: Reveal::DONE,
+            alpha: Cell::new(1.0),
         }
+    }
+
+    pub fn set_reveal(&mut self, reveal: Reveal) {
+        self.reveal = reveal;
+    }
+
+    fn begin_row(&self, d: &mut impl RaylibDraw, row: usize, scale: i32) -> i32 {
+        let state = self.reveal.row(row, scale);
+        self.alpha.set(state.alpha);
+        d.gui_set_alpha(state.alpha);
+        state.offset
+    }
+
+    fn end_reveal(&self, d: &mut impl RaylibDraw) {
+        self.alpha.set(1.0);
+        d.gui_set_alpha(1.0);
+    }
+
+    fn tint(&self, rgba: Rgba) -> Color {
+        color(faded(rgba, self.alpha.get()))
     }
 
     pub(crate) fn text_size(&self, scale: i32) -> i32 {
@@ -169,7 +195,7 @@ impl UiResources {
             Vector2::new(position.0 as f32, position.1 as f32),
             self.text_size(scale) as f32,
             0.0,
-            color(tint),
+            self.tint(tint),
         );
     }
 
@@ -218,7 +244,7 @@ impl UiResources {
             (rect.x + (rect.w - side) / 2) as f32,
             (rect.y + (rect.h - texture.height * scale) / 2) as f32,
         );
-        d.draw_texture_ex(texture, position, 0.0, scale as f32, color(tint));
+        d.draw_texture_ex(texture, position, 0.0, scale as f32, self.tint(tint));
     }
 
     fn slider(
@@ -477,7 +503,7 @@ impl UiResources {
         if enabled {
             d.gui_button(bounds(rect), label)
         } else {
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.panel));
+            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.panel));
             self.draw_centered(d, label, rect, scale, colors.text_dim);
             false
         }
@@ -506,16 +532,19 @@ impl UiResources {
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = items.len() as i32 + 2;
         let mut top = (screen.1 - rows * pitch) / 2;
-        let title_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+        let rise = self.begin_row(d, 0, scale);
+        let title_rect = menu_cell(screen.0, scale, top + rise, 1, 0, 1);
         self.draw_centered(d, title.0, &title_rect, scale * 2, title.1);
         top += 2 * pitch;
         let mut clicked = None;
         for (index, (label, enabled)) in items.iter().enumerate() {
-            let rect = menu_cell(screen.0, scale, top + index as i32 * pitch, 1, 0, 1);
+            let rise = self.begin_row(d, index + 1, scale);
+            let rect = menu_cell(screen.0, scale, top + index as i32 * pitch + rise, 1, 0, 1);
             if self.menu_button(d, &rect, label, *enabled, scale) {
                 clicked = Some(index);
             }
         }
+        self.end_reveal(d);
         clicked
     }
 
@@ -634,7 +663,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = setup.seats.len() as i32 + 11;
-        let mut top = (screen.1 - rows * pitch) / 2;
+        let mut top = (screen.1 - rows * pitch) / 2 + self.begin_row(d, 0, scale);
         let mut actions = Vec::new();
         let title = menu_cell(screen.0, scale, top, 1, 0, 1);
         self.draw_centered(d, "Partie locale", &title, scale, colors.accent);
@@ -667,6 +696,7 @@ impl UiResources {
         if d.gui_button(bounds(&back), "Retour") {
             actions.push(SetupAction::Back);
         }
+        self.end_reveal(d);
         actions
     }
 
@@ -680,7 +710,7 @@ impl UiResources {
     ) -> bool {
         let colors = theme();
         if !enabled {
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.panel));
+            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.panel));
             self.draw_icon(d, rect, icon, colors.text_dim, scale);
             return false;
         }
@@ -735,7 +765,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = card.lines.len() as i32 + 5;
-        let mut top = (screen.1 - rows * pitch) / 2;
+        let mut top = (screen.1 - rows * pitch) / 2 + self.begin_row(d, 0, scale);
         let title_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
         self.draw_centered(d, card.title, &title_rect, scale * 2, colors.accent);
         top += 2 * pitch;
@@ -754,7 +784,9 @@ impl UiResources {
             top += pitch;
         }
         let rect = menu_cell(screen.0, scale, top, 1, 0, 1);
-        d.gui_button(bounds(&rect), card.button)
+        let clicked = d.gui_button(bounds(&rect), card.button);
+        self.end_reveal(d);
+        clicked
     }
 
     pub fn draw_build_panel(
@@ -907,7 +939,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = view.rows.len() as i32 + 15;
-        let mut top = (screen.1 - rows * pitch) / 2;
+        let mut top = (screen.1 - rows * pitch) / 2 + self.begin_row(d, 0, scale);
         let mut actions = Vec::new();
         let title = menu_cell(screen.0, scale, top, 1, 0, 1);
         self.draw_centered(d, "Héberger", &title, scale, colors.accent);
@@ -943,6 +975,7 @@ impl UiResources {
         if d.gui_button(bounds(&back), "Retour") {
             actions.push(HostLobbyAction::Back);
         }
+        self.end_reveal(d);
         actions
     }
 
@@ -956,7 +989,7 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
-        let mut top = (screen.1 - 7 * pitch) / 2;
+        let mut top = (screen.1 - 7 * pitch) / 2 + self.begin_row(d, 0, scale);
         let title = menu_cell(screen.0, scale, top, 1, 0, 1);
         self.draw_centered(d, "Rejoindre", &title, scale, colors.accent);
         top += pitch;
@@ -981,6 +1014,7 @@ impl UiResources {
         if d.gui_button(bounds(&back), "Retour") {
             action = Some(JoinFormAction::Back);
         }
+        self.end_reveal(d);
         action
     }
 
@@ -995,7 +1029,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = view.rows.len() as i32 + 5;
-        let mut top = (screen.1 - rows * pitch) / 2;
+        let mut top = (screen.1 - rows * pitch) / 2 + self.begin_row(d, 0, scale);
         let title = menu_cell(screen.0, scale, top, 1, 0, 1);
         self.draw_centered(d, "Rejoindre", &title, scale, colors.accent);
         top += pitch;
@@ -1018,7 +1052,9 @@ impl UiResources {
             top += pitch;
         }
         let back = menu_cell(screen.0, scale, top, 1, 0, 1);
-        d.gui_button(bounds(&back), "Retour")
+        let clicked = d.gui_button(bounds(&back), "Retour");
+        self.end_reveal(d);
+        clicked
     }
 }
 
