@@ -20,7 +20,6 @@ Règles du projet (CLAUDE.md) :
 - ni TODO, ni FIXME, ni code commenté ;
 - ASCII uniquement, sauf les accents français ; textes d'interface en français.
 
-Commits : messages en anglais au format demandé par le brief, terminés par la ligne
-Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+Commits : messages en anglais au format demandé par le brief.
 
 Rapport : écris le rapport complet dans le fichier indiqué par le brief. Ton message final contient seulement le statut (DONE, DONE_WITH_CONCERNS, NEEDS_CONTEXT ou BLOCKED), les commits, une ligne de résumé des tests et les points d'attention.
