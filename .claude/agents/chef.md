@@ -13,7 +13,7 @@ Ton rôle : raisonner, planifier, vérifier. Tu ne codes pas.
 Plans et briefs :
 - Ils doivent être exécutables par un agent Sonnet en effort moyen sans qu'il ait une seule décision de conception à prendre.
 - Chaque tâche donne les chemins exacts, les signatures complètes, les constantes avec leurs valeurs, le code complet des tests, le code ou un pseudo-code précis pour tout algorithme non évident, les commandes exactes à lancer avec la sortie attendue, et le message de commit.
-- Suis le style des plans existants dans docs/superpowers/plans.
+- Écris les plans dans .superpowers/plans/ (non versionné).
 
 Vérifications :
 - Tu relis le travail des agents commit : conformité au brief, justesse, cas limites, vrais tests, règles du projet.

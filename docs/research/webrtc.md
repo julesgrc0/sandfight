@@ -622,7 +622,7 @@ The web backend gives the same shape through `sf_net_poll` (section 3), so `sf-n
 
 ## 3. Web build: emscripten JS library
 
-The library is `docs/research/sf_net_draft.js`, planned to move to `web/sf_net.js` (see PLAN.md). It is comment-free and ASCII only, and passes `node --check`. It uses `addToLibrary` (available since emscripten 3.1.45; tested with 7.0.5) and one `$SFNET` state object. Every exported function declares `__deps` and `__sig`.
+The library is `docs/research/sf_net_draft.js`, planned to move to `web/sf_net.js`. It is comment-free and ASCII only, and passes `node --check`. It uses `addToLibrary` (available since emscripten 3.1.45; tested with 7.0.5) and one `$SFNET` state object. Every exported function declares `__deps` and `__sig`.
 
 ### 3.1 Functions
 
@@ -771,7 +771,7 @@ Twilio and Xirsys were not evaluated (paid plans or trial credit).
 
 1. The PeerJS cloud is a free third-party service with no SLA, and it sits behind a Cloudflare rate limit: about 180 connections in 10 minutes earned a one-hour ban. Mitigations: one socket per client, backoff, no CI usage, and `sf-signal` as a configurable fallback URL.
 2. The cloud keeps no queue and sends no LEAVE. Offers to an offline id are dropped with an immediate EXPIRE. A host that leaves is detected through EXPIRE replies or through the data channel state.
-3. Native-to-browser interop (webrtc-rs 0.21.3 against Chrome, Firefox and Safari) was not tested here. Only native-native and browser-browser were. This must be the first integration test (see the PLAN.md criterion).
+3. Native-to-browser interop (webrtc-rs 0.21.3 against Chrome, Firefox and Safari) was not tested here. Only native-native and browser-browser were. This must be the first integration test.
 4. The webrtc-rs 0.21 rewrite is young. The 1.2 to 2.2 s channel open on loopback (SCTP INIT retransmission) needs checking on real networks. Negotiated channels help.
 5. Browsers obfuscate host candidates as mDNS `.local` names. LAN play between a native peer and a browser depends on webrtc-rs mDNS resolution, or falls back to srflx. Not tested.
 6. max-message-size differs per stack (webrtc-rs 65536, Chrome 262144). Fragment at 16 KiB or less.
