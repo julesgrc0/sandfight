@@ -25,7 +25,7 @@ Machine : Apple M4, profil bench de cargo (release), exécution native.
 
 ## Référence
 
-Commit 4afd712.
+Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remplace la ligne correspondante.
 
 | Mesure | Valeur | Budget |
 |---|---|---|

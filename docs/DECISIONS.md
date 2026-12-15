@@ -39,7 +39,7 @@
 ## Web et site
 
 - site/ : SvelteKit 3 (bun), Svelte 5, Tailwind 4, daisyUI 5 avec le thème sandfight, Pixelify Sans, @lucide/svelte, adapter-static.
-- L'accueil lance le jeu en plein écran sur /play, qui embarque le wasm depuis /game/ ; /sh et /ps servent les scripts d'installation.
+- L'accueil lance le jeu en plein écran sur /play, qui embarque le wasm depuis /game/ ; /sh et /ps.txt servent les scripts d'installation.
 - Les liens d'invitation web sont https://<site>/play#join=... (page_base = origin + pathname) ; l'accueil redirige un #join= vers /play.
 - SvelteKit 3 n'a plus $env/static/public ni $lib : PUBLIC_SITE_URL et PUBLIC_GITHUB_REPO sont déclarées dans site/src/env.ts et l'alias est #lib/.
 - Dépôt par défaut julesgrc0/sandfight et site https://sandfight.app tant qu'aucun remote n'existe ; modifiables par variables d'environnement au build.
@@ -47,10 +47,10 @@
 - paths.base est lu depuis BASE_PATH (fourni par actions/configure-pages) ; static/.nojekyll fait servir _app.
 - Le script Windows est servi en /ps.txt : Pages déduit le type MIME de l'extension et un fichier sans extension part en octet-stream.
 - La dernière release est lue au build dans +page.server.ts (GITHUB_TOKEN côté build uniquement) ; sans release, les liens pointent vers releases/latest/download.
-- /play est généré en play.html et /sh, /ps sans extension ; l'hébergeur doit servir /play vers play.html et /sh, /ps en text/plain.
+- /play est généré en play.html, que GitHub Pages sert pour /play.
 - Les scripts d'installation ne remplacent que les fichiers de l'archive.
 
 ## Outillage et CI
 
-- cargo xtask package produit sandfight-<os>-<arch>.tar.gz ou .zip ; release.yml tourne sur les tags v* ; un job site est dans ci.yml.
+- cargo xtask package produit sandfight-<os>-<arch>.tar.gz ou .zip ; release.yml tourne sur les tags v* ; cargo xtask ci inclut bun run verify du site, qui contrôle les types sans static/game comme en CI.
 - Les plans, briefs et rapports de travail vivent dans .superpowers/, non versionné.
