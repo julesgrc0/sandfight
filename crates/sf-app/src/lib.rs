@@ -7,6 +7,7 @@ pub mod camera;
 pub mod controls;
 pub mod follow;
 pub mod gfx;
+pub mod hotseat;
 pub mod hud;
 pub mod input;
 pub mod layout;
