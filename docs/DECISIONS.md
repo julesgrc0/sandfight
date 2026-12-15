@@ -22,7 +22,7 @@
 - SignalPayload reprend la forme PeerJS OFFER/ANSWER avec nos données dans metadata ; pas de Reject, pas d'envoi de Candidate.
 - sf-signal copie le cloud : pas de file, EXPIRE immédiat, refus de handshake en 403 et 400, 1009 au-dessus de 20000 octets, schéma strict optionnel.
 - La version des métadonnées est vérifiée par sf-session et non par le coeur de connexion ; le coeur est sans I/O.
-- Le backend natif utilise webrtc 0.21.3 avec un bind UDP sur 0.0.0.0:0 ; le backend navigateur est web/sf_net.js.
+- Le backend natif utilise webrtc 0.21.3 avec un bind UDP sur 0.0.0.0:0 ; le backend navigateur est crates/sf-app/js/sf_net.js.
 - Le lockstep est cadencé par l'hôte ; corrupt_for_test désynchronise par un pas local de plus.
 - Les mentions de version et de checksum servent à détecter les désynchronisations, avec resynchronisation depuis l'hôte.
 
@@ -85,7 +85,10 @@
 - La dernière release est lue au build dans +page.server.ts (GITHUB_TOKEN côté build uniquement) ; sans release, les liens pointent vers releases/latest/download.
 - /play est généré en play.html, que GitHub Pages sert pour /play.
 - Les scripts d'installation ne remplacent que les fichiers de l'archive.
-- Mobile : /play et web/index.html interdisent le zoom (meta viewport modifiée à la volée sur /play puis restaurée), mettent touch-action: none et bloquent la sélection et le menu contextuel de l'appui long, demandent le plein écran au premier touchend (seul événement qui donne l'activation utilisateur) quand l'API existe, et affichent "Tournez votre appareil pour jouer" en portrait sur un pointeur grossier. Les applications Android et iOS natives ne sont pas faites.
+- Mobile : /play interdit le zoom (meta viewport modifiée à la volée sur /play puis restaurée), mettent touch-action: none et bloquent la sélection et le menu contextuel de l'appui long, demandent le plein écran au premier touchend (seul événement qui donne l'activation utilisateur) quand l'API existe, et affichent "Tournez votre appareil pour jouer" en portrait sur un pointeur grossier. Les applications Android et iOS natives ne sont pas faites.
+- web/ n'existe plus : sf_net.js vit dans crates/sf-app/js/ (référencé par build.rs) et cargo xtask serve est supprimé ; cargo xtask web ne produit que sandfight.js et sandfight.wasm, et le test manuel passe par cargo xtask site puis bun run preview dans site/.
+- Le build web utilise raylib en OpenGL ES 3.0 (feature opengl_es_30 de raylib, uniquement sur emscripten) avec -sMIN_WEBGL_VERSION=2 et -sMAX_WEBGL_VERSION=2, ce qui supprime l'avertissement NPOT de WebGL1 ; raylib-sys émet -lGLdispatch, absente d'emscripten, donc build.rs de sf-app fournit une archive vide libGLdispatch.a.
+- Le ScriptProcessorNode déprécié reste : l'AudioWorklet de miniaudio exige MA_ENABLE_AUDIO_WORKLETS, -sAUDIO_WORKLET=1 et -sWASM_WORKERS=1, donc SharedArrayBuffer et les en-têtes COOP/COEP, impossibles à poser sur GitHub Pages.
 
 ## Outillage et CI
 

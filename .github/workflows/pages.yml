@@ -6,7 +6,6 @@ on:
     paths:
       - "site/**"
       - "crates/**"
-      - "web/**"
       - "xtask/**"
       - "Cargo.lock"
       - ".github/workflows/pages.yml"

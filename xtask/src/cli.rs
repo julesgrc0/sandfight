@@ -1,13 +1,12 @@
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | web [--release] | serve [--port N] | sheets | package | site [--release]>";
-pub const DEFAULT_PORT: u16 = 8080;
+pub const USAGE: &str =
+    "usage : cargo xtask <ci | web [--release] | sheets | package | site [--release]>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Ci,
     Web { release: bool },
-    Serve { port: u16 },
     Sheets,
     Package,
     Site { release: bool },
@@ -23,11 +22,6 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["site", "--release"] => Ok(Command::Site { release: true }),
         ["web"] => Ok(Command::Web { release: false }),
         ["web", "--release"] => Ok(Command::Web { release: true }),
-        ["serve"] => Ok(Command::Serve { port: DEFAULT_PORT }),
-        ["serve", "--port", port] => match port.parse::<u16>() {
-            Ok(port) if port > 0 => Ok(Command::Serve { port }),
-            _ => bail!("port invalide : {port}\n{USAGE}"),
-        },
         _ => bail!("{USAGE}"),
     }
 }
@@ -61,14 +55,6 @@ mod tests {
             parse(&args("web --release")).unwrap(),
             Command::Web { release: true }
         );
-        assert_eq!(
-            parse(&args("serve")).unwrap(),
-            Command::Serve { port: 8080 }
-        );
-        assert_eq!(
-            parse(&args("serve --port 9000")).unwrap(),
-            Command::Serve { port: 9000 }
-        );
     }
 
     #[test]
@@ -77,9 +63,7 @@ mod tests {
             "",
             "build",
             "web --fast",
-            "serve --port 0",
-            "serve --port http",
-            "serve --port",
+            "serve",
             "ci extra",
             "package --release",
             "site --fast",

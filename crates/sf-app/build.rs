@@ -1,19 +1,23 @@
 use std::env;
+use std::fs;
 use std::path::PathBuf;
+
+const EMPTY_ARCHIVE: &[u8] = b"!<arch>\n";
 
 fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("emscripten") {
         return;
     }
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let library = manifest_dir
-        .join("..")
-        .join("..")
-        .join("web")
-        .join("sf_net.js");
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let library = manifest_dir.join("js").join("sf_net.js");
     println!(
         "cargo:rustc-link-arg-bins=--js-library={}",
         library.display()
     );
     println!("cargo:rerun-if-changed={}", library.display());
+    fs::write(out_dir.join("libGLdispatch.a"), EMPTY_ARCHIVE).unwrap();
+    println!("cargo:rustc-link-search=native={}", out_dir.display());
+    println!("cargo:rustc-link-arg-bins=-sMIN_WEBGL_VERSION=2");
+    println!("cargo:rustc-link-arg-bins=-sMAX_WEBGL_VERSION=2");
 }
