@@ -46,7 +46,7 @@
 - L'état d'animation du HUD (barres d'équipe avec traînée de dégâts, jauge de vent, menu des armes, pulsation du minuteur) vit dans HudAnim côté rendu, jamais dans Game ; les zones cliquables du menu des armes restent celles de hud_layout.
 - Les touches de combat sont des actions (bindings.rs) à deux emplacements ; le code touche suit la position physique QWERTY de raylib, donc à la capture on mémorise aussi le caractère tapé (get_char_pressed) pour afficher le bon libellé sur un clavier AZERTY. Échap n'est jamais personnalisable.
 - Les réglages sont un JSON versionné avec #[serde(default)] partout : fichier partiel ou ancien accepté, champ inconnu ignoré, touche inconnue ignorée, fichier invalide remplacé par les défauts avec un avertissement. Natif : fichier écrit atomiquement (temporaire puis rename) dans le dossier de configuration de l'OS ; web : localStorage clé sandfight.settings via sf_storage_get et sf_storage_set (sf_net.js).
-- L'écran Réglages défile par lignes entières (molette et barre) plutôt qu'au pixel : pas de scissor, et les lignes visibles sont toujours complètes. Pendant la capture d'une touche, le texte « Appuyez sur une touche » est affiché sous la liste car il ne tient pas dans un bouton.
+- L'écran Réglages défile par lignes entières (molette et barre) plutôt qu'au pixel : pas de scissor, et les lignes visibles sont toujours complètes. Pendant la capture d'une touche, le texte "Appuyez sur une touche" est affiché sous la liste car il ne tient pas dans un bouton.
 - Depuis la pause, l'écran Réglages pompe le réseau comme la pause (pump_paused) pour garder la connexion en ligne.
 
 ## Web et site

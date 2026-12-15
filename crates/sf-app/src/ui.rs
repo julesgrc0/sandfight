@@ -1106,6 +1106,13 @@ pub enum SettingsAction {
     Back,
 }
 
+fn shifted(rect: &ViewRect, dy: i32) -> ViewRect {
+    ViewRect {
+        y: rect.y + dy,
+        ..*rect
+    }
+}
+
 impl UiResources {
     pub fn draw_settings(
         &mut self,
@@ -1117,15 +1124,18 @@ impl UiResources {
         let colors = theme();
         let layout = view.layout;
         let mut actions = Vec::new();
-        self.draw_centered(d, "Réglages", &layout.title, scale * 2, colors.accent);
+        let title_rise = self.begin_row(d, 0, scale);
+        let title = shifted(&layout.title, title_rise);
+        self.draw_centered(d, "Réglages", &title, scale * 2, colors.accent);
+        let rise = self.begin_row(d, 1, scale);
         for (tab, rect) in SETTINGS_TABS.iter().zip(&layout.tabs) {
             let mut active = *tab == view.tab;
-            if toggled(d, bounds(rect), tab.label(), &mut active) {
+            if toggled(d, bounds(&shifted(rect, rise)), tab.label(), &mut active) {
                 actions.push(SettingsAction::Tab(*tab));
             }
         }
         match view.tab {
-            SettingsTab::Controls => self.draw_controls_rows(d, scale, view, &mut actions),
+            SettingsTab::Controls => self.draw_controls_rows(d, scale, view, rise, &mut actions),
         }
         let status = match (view.capture, view.notice) {
             (Some(_), _) => Some(("Appuyez sur une touche", colors.accent)),
@@ -1133,14 +1143,15 @@ impl UiResources {
             (None, None) => None,
         };
         if let Some((text, tint)) = status {
-            self.draw_centered(d, text, &layout.notice, scale, tint);
+            self.draw_centered(d, text, &shifted(&layout.notice, rise), scale, tint);
         }
-        if d.gui_button(bounds(&layout.defaults), "Par défaut") {
+        if d.gui_button(bounds(&shifted(&layout.defaults, rise)), "Par défaut") {
             actions.push(SettingsAction::Defaults);
         }
-        if d.gui_button(bounds(&layout.back), "Retour") {
+        if d.gui_button(bounds(&shifted(&layout.back, rise)), "Retour") {
             actions.push(SettingsAction::Back);
         }
+        self.end_reveal(d);
         actions
     }
 
@@ -1149,6 +1160,7 @@ impl UiResources {
         d: &mut impl RaylibDraw,
         scale: i32,
         view: &SettingsView,
+        rise: i32,
         actions: &mut Vec<SettingsAction>,
     ) {
         let colors = theme();
@@ -1160,6 +1172,7 @@ impl UiResources {
             .take(layout.visible_rows);
         for (visible_index, action) in rows.enumerate() {
             let (label, buttons) = layout.row_rects(visible_index);
+            let label = shifted(&label, rise);
             let text_y = label.y + (label.h - self.text_size(scale)) / 2;
             self.draw_text(
                 d,
@@ -1168,7 +1181,8 @@ impl UiResources {
                 scale,
                 colors.text,
             );
-            for (slot, rect) in buttons.iter().enumerate() {
+            for (slot, rect) in buttons.iter().map(|rect| shifted(rect, rise)).enumerate() {
+                let rect = &rect;
                 let capturing = view.capture == Some((*action, slot));
                 let text = if capturing {
                     "...".to_string()
@@ -1176,7 +1190,7 @@ impl UiResources {
                     view.bindings.slot(*action, slot).label()
                 };
                 if capturing {
-                    d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.accent));
+                    d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.accent));
                     self.draw_centered(d, &text, rect, scale, colors.background);
                 } else if d.gui_button(bounds(rect), &text) {
                     actions.push(SettingsAction::Capture(*action, slot));
@@ -1187,10 +1201,10 @@ impl UiResources {
             }
         }
         if total > layout.visible_rows {
-            let bar = &layout.bar;
-            d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, color(colors.button));
+            let bar = &shifted(&layout.bar, rise);
+            d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, self.tint(colors.button));
             let thumb = thumb_rect(bar, view.first_row, total, layout.visible_rows);
-            d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, color(colors.accent));
+            d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, self.tint(colors.accent));
         }
     }
 }

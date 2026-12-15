@@ -892,9 +892,11 @@ impl App {
             mouse: input.mouse,
             right_pressed: input.right_pressed,
         };
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let actions = self.ui.draw_settings(&mut d, scale, &view);
+        draw_veil(&mut d, screen, veil);
         drop(d);
         for action in actions {
             self.play_click();
@@ -1204,6 +1206,10 @@ impl App {
                 _ => {}
             }
         }
+        let key_zoom = run.controls.zoom_steps(&input);
+        if key_zoom != 0 {
+            run.camera.zoom_by(key_zoom, viewport_mouse, viewport_size);
+        }
         run.camera.step(dt, viewport_size);
         let (map_width, map_height) = run.settings.map_size.dimensions();
         run.camera.clamp_to((map_width, map_height));
@@ -1347,11 +1353,11 @@ impl App {
                 _ => {}
             }
         }
-        run.camera.step(dt, screen);
         let key_zoom = run.controls.zoom_steps(&input);
         if key_zoom != 0 {
             run.camera.zoom_by(key_zoom, input.mouse, screen);
         }
+        run.camera.step(dt, screen);
         let source = run.source.as_mut()?;
         let cell = run.camera.cell_at(input.mouse, screen);
         let mouse_cell = Some(IVec2 {
