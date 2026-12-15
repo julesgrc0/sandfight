@@ -6,6 +6,7 @@ use crate::camera::Camera;
 use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
 use crate::effects::Effects;
+use crate::escape::EscapeLatch;
 use crate::follow::Follow;
 use crate::gfx::{GridView, color};
 use crate::hotseat::HotSeatBuild;
@@ -216,6 +217,8 @@ pub struct App {
     link_copied_until: f64,
     battle: BattleView,
     quit_requested: bool,
+    escape: EscapeLatch,
+    escape_pressed: bool,
     audio: Option<SoundBank>,
     ui: UiResources,
     pub(crate) rl: RaylibHandle,
@@ -284,6 +287,8 @@ impl App {
             link_copied_until: 0.0,
             battle,
             quit_requested: false,
+            escape: EscapeLatch::default(),
+            escape_pressed: false,
             audio,
             ui: ui_resources,
             rl,
@@ -505,6 +510,9 @@ impl App {
     }
 
     pub fn frame(&mut self) {
+        self.escape_pressed = self
+            .escape
+            .update(self.rl.is_key_down(KeyboardKey::KEY_ESCAPE));
         match self.screen.clone() {
             Screen::Menu => self.frame_menu(),
             Screen::LocalSetup => self.frame_setup(),
@@ -540,7 +548,7 @@ impl App {
             return;
         };
         let now_ms = self.now_ms();
-        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let escape = self.escape_pressed;
         let copied = self.rl.get_time() < self.link_copied_until;
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
@@ -599,7 +607,7 @@ impl App {
     }
 
     fn frame_join_form(&mut self) {
-        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE) && self.join_editing.is_none();
+        let escape = self.escape_pressed && self.join_editing.is_none();
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
         let can_join = join_form_state(&self.join_code, &self.join_name)
@@ -648,7 +656,7 @@ impl App {
             return;
         }
         let now_ms = self.now_ms();
-        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let escape = self.escape_pressed;
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
         let rows = self
@@ -672,7 +680,7 @@ impl App {
     }
 
     fn frame_failed(&mut self, reason: &str) {
-        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let escape = self.escape_pressed;
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
         let lines = [reason.to_string()];
@@ -720,7 +728,7 @@ impl App {
     fn frame_setup(&mut self) {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
-        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let escape = self.escape_pressed;
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let actions = self.ui.draw_setup(&mut d, screen, scale, &self.setup);
@@ -743,13 +751,14 @@ impl App {
             let event = self.pump_online(&mut run, true);
             self.run = Some(run);
             if let Some(event) = event {
+                self.blank_frame();
                 self.dispatch(event);
                 return;
             }
         }
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
-        let escape = self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE);
+        let escape = self.escape_pressed;
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let clicked = self.ui.draw_buttons(
@@ -768,7 +777,8 @@ impl App {
     }
 
     fn frame_sandbox(&mut self) {
-        if self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE) {
+        if self.escape_pressed {
+            self.blank_frame();
             self.dispatch(ScreenEvent::Back);
             return;
         }
@@ -864,7 +874,10 @@ impl App {
         };
         let ticking = self.screen == Screen::RoundEnd;
         let event = match self.pump_online(&mut run, ticking) {
-            Some(event) => Some(event),
+            Some(event) => {
+                self.blank_frame();
+                Some(event)
+            }
             None => step(self, &mut run),
         };
         self.run = Some(run);
@@ -928,7 +941,8 @@ impl App {
     }
 
     fn build_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
-        if self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE) {
+        if self.escape_pressed {
+            self.blank_frame();
             return Some(ScreenEvent::Pause);
         }
         let screen = screen_size(&self.rl);
@@ -945,6 +959,7 @@ impl App {
                 OnlinePhase::Build => usize::from(index?),
                 OnlinePhase::Playing => {
                     run.enter_battle(screen);
+                    self.blank_frame();
                     return Some(ScreenEvent::BuildDone);
                 }
                 _ => {
@@ -957,6 +972,7 @@ impl App {
                 let local = run.build.take()?.into_match();
                 run.source = Some(MatchSource::Local(Box::new(local)));
                 run.enter_battle(screen);
+                self.blank_frame();
                 return Some(ScreenEvent::BuildDone);
             };
             current
@@ -1094,7 +1110,8 @@ impl App {
     }
 
     fn battle_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
-        if self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE) {
+        if self.escape_pressed {
+            self.blank_frame();
             return Some(ScreenEvent::Pause);
         }
         let screen = screen_size(&self.rl);
@@ -1228,7 +1245,8 @@ impl App {
     }
 
     fn round_end_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
-        if self.rl.is_key_pressed(KeyboardKey::KEY_ESCAPE) {
+        if self.escape_pressed {
+            self.blank_frame();
             return Some(ScreenEvent::Pause);
         }
         let screen = screen_size(&self.rl);
