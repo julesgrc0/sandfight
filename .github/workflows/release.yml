@@ -29,20 +29,11 @@ jobs:
         with:
           files: target/dist/sandfight-*
 
-  site:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: Swatinem/rust-cache@v2
-      - uses: oven-sh/setup-bun@v2
-      - name: emsdk
-        run: |
-          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
-          "$HOME/emsdk/emsdk" install 7.0.5
-          "$HOME/emsdk/emsdk" activate 7.0.5
-      - name: site build
-        run: cargo xtask site --release
-      - uses: actions/upload-artifact@v4
-        with:
-          name: site-build
-          path: site/build
+  pages:
+    needs: package
+    uses: ./.github/workflows/pages.yml
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    secrets: inherit

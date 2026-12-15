@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { resolve } from '$app/paths';
+	import Download from '@lucide/svelte/icons/download';
 	import Check from '@lucide/svelte/icons/check';
 	import Copy from '@lucide/svelte/icons/copy';
 	import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -7,20 +9,32 @@
 	import Globe from '@lucide/svelte/icons/globe';
 	import Mountain from '@lucide/svelte/icons/mountain';
 	import { githubRepo, siteUrl } from '#lib/config.ts';
+	import {
+		detectOs,
+		formatSize,
+		isHighlighted,
+		versionLabel,
+		type DetectedOs,
+		type Downloads
+	} from './downloads.ts';
 
 	type Platform = 'unix' | 'windows';
 
+	let { downloads }: { downloads: Downloads } = $props();
+
 	let platform = $state<Platform>('unix');
+	let detected = $state<DetectedOs>('other');
 	let origin = $state(siteUrl());
 	let copied = $state(false);
 	let resetTimer: ReturnType<typeof setTimeout> | undefined;
 
 	const commands: Record<Platform, (base: string) => string> = {
 		unix: (base) => `curl -fsSL ${base}/sh | sh`,
-		windows: (base) => `irm ${base}/ps | iex`
+		windows: (base) => `irm ${base}/ps.txt | iex`
 	};
 
 	const command = $derived(commands[platform](origin));
+	const version = $derived(versionLabel(downloads));
 	const releases = `https://github.com/${githubRepo()}/releases/latest`;
 
 	const features = [
@@ -49,7 +63,11 @@
 	}
 
 	onMount(() => {
-		origin = location.origin;
+		origin = location.origin + resolve('/').replace(/\/$/, '');
+		const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
+			.userAgentData;
+		detected = detectOs(userAgentData?.platform ?? '', navigator.userAgent);
+		if (detected === 'windows') platform = 'windows';
 		return () => clearTimeout(resetTimer);
 	});
 </script>
@@ -83,6 +101,25 @@
 				{/if}
 				Copier
 			</button>
+		</div>
+		<div class="flex flex-col gap-3">
+			<div class="flex flex-wrap gap-3">
+				{#each downloads.items as item (item.os)}
+					<a
+						class="btn pixel-shadow {isHighlighted(item.os, detected) ? 'btn-primary' : 'btn-outline'}"
+						href={item.url}
+					>
+						<Download size={16} />
+						{item.os === 'macos-arm64' ? 'Télécharger pour ' : ''}{item.label}
+						{#if item.size !== null}
+							<span class="opacity-70">{formatSize(item.size)}</span>
+						{/if}
+					</a>
+				{/each}
+			</div>
+			{#if version}
+				<p class="text-sm opacity-70">{version}</p>
+			{/if}
 		</div>
 		<a class="link link-hover inline-flex items-center gap-2" href={releases}>
 			<ExternalLink size={16} />

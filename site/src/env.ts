@@ -6,6 +6,9 @@ export const variables = defineEnvVars({
 		static: true,
 		schema: (value) => value || 'https://sandfight.app'
 	},
+	GITHUB_TOKEN: {
+		schema: (value) => value || undefined
+	},
 	PUBLIC_GITHUB_REPO: {
 		public: true,
 		static: true,

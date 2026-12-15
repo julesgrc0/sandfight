@@ -1,23 +1,27 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	import { resolve } from '$app/paths';
 	import Download from '@lucide/svelte/icons/download';
 	import Play from '@lucide/svelte/icons/play';
 	import SandCanvas from '#lib/sand/SandCanvas.svelte';
 	import InstallSection from '#lib/install/InstallSection.svelte';
 	import { githubRepo } from '#lib/config.ts';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
 
 	const credits = `https://github.com/${githubRepo()}/blob/main/CREDITS.md`;
 	const year = new Date().getFullYear();
 
 	function play() {
 		document.documentElement.requestFullscreen?.().catch(() => {});
-		goto('/play');
+		goto(resolve('/play'));
 	}
 
 	onMount(() => {
 		if (location.hash.startsWith('#join=')) {
-			location.replace('/play' + location.hash);
+			location.replace(resolve('/play') + location.hash);
 		}
 	});
 </script>
@@ -46,7 +50,7 @@
 		</div>
 	</section>
 
-	<InstallSection />
+	<InstallSection downloads={data.downloads} />
 </main>
 
 <footer class="footer footer-center bg-base-300 p-6">

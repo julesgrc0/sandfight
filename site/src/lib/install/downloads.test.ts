@@ -1,0 +1,127 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+	detectOs,
+	fetchDownloads,
+	formatDate,
+	formatSize,
+	isHighlighted,
+	toDownloads,
+	versionLabel
+} from './downloads';
+
+const release = {
+	tag_name: 'v0.1.0',
+	published_at: '2026-12-15T10:00:00Z',
+	assets: [
+		{
+			name: 'sandfight-linux-x64.tar.gz',
+			browser_download_url: 'https://example.test/linux',
+			size: 5242880
+		},
+		{ name: 'other.txt', browser_download_url: 'https://example.test/other', size: 1 }
+	]
+};
+
+describe('toDownloads', () => {
+	it('keeps the tag, the date and the contract archives', () => {
+		const result = toDownloads('x/y', release);
+		expect(result.tag).toBe('v0.1.0');
+		expect(result.publishedAt).toBe('2026-12-15T10:00:00Z');
+		expect(result.items.map((item) => item.archive)).toEqual([
+			'sandfight-macos-arm64.tar.gz',
+			'sandfight-macos-x64.tar.gz',
+			'sandfight-linux-x64.tar.gz',
+			'sandfight-windows-x64.zip'
+		]);
+		const linux = result.items.find((item) => item.os === 'linux');
+		expect(linux?.url).toBe('https://example.test/linux');
+		expect(linux?.size).toBe(5242880);
+	});
+
+	it('falls back to the latest download links without a release', () => {
+		for (const input of [null, undefined, {}, 'oops', { assets: 3 }]) {
+			const result = toDownloads('x/y', input);
+			expect(result.tag).toBeNull();
+			expect(result.publishedAt).toBeNull();
+			expect(result.items).toHaveLength(4);
+			expect(result.items[0].url).toBe(
+				'https://github.com/x/y/releases/latest/download/sandfight-macos-arm64.tar.gz'
+			);
+			expect(result.items[0].size).toBeNull();
+		}
+	});
+
+	it('falls back for archives missing from the release', () => {
+		const windows = toDownloads('x/y', release).items.find((item) => item.os === 'windows');
+		expect(windows?.url).toBe(
+			'https://github.com/x/y/releases/latest/download/sandfight-windows-x64.zip'
+		);
+		expect(windows?.size).toBeNull();
+	});
+});
+
+describe('fetchDownloads', () => {
+	it('sends the token and parses the release', async () => {
+		const fetcher = vi.fn(async () => Response.json(release));
+		const result = await fetchDownloads('x/y', 'secret', fetcher as unknown as typeof fetch);
+		expect(result.tag).toBe('v0.1.0');
+		const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+		expect(url).toBe('https://api.github.com/repos/x/y/releases/latest');
+		expect((init.headers as Record<string, string>).authorization).toBe('Bearer secret');
+	});
+
+	it('omits the authorization header without token', async () => {
+		const fetcher = vi.fn(async () => Response.json(release));
+		await fetchDownloads('x/y', undefined, fetcher as unknown as typeof fetch);
+		const [, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+		expect((init.headers as Record<string, string>).authorization).toBeUndefined();
+	});
+
+	it('falls back on http errors and network failures', async () => {
+		const missing = vi.fn(async () => new Response('{}', { status: 404 }));
+		expect((await fetchDownloads('x/y', undefined, missing as unknown as typeof fetch)).tag).toBeNull();
+		const broken = vi.fn(async () => {
+			throw new Error('offline');
+		});
+		const result = await fetchDownloads('x/y', undefined, broken as unknown as typeof fetch);
+		expect(result.tag).toBeNull();
+		expect(result.items).toHaveLength(4);
+	});
+});
+
+describe('formatting', () => {
+	it('formats sizes in Mo', () => {
+		expect(formatSize(5242880)).toBe('5,0 Mo');
+	});
+
+	it('formats dates', () => {
+		expect(formatDate('2026-12-15T10:00:00Z')).toBe('15/12/2026');
+		expect(formatDate('nope')).toBe('');
+	});
+
+	it('builds the version label', () => {
+		expect(versionLabel(toDownloads('x/y', release))).toBe('Version v0.1.0 du 15/12/2026');
+		expect(versionLabel(toDownloads('x/y', null))).toBeNull();
+		expect(versionLabel({ tag: 'v1', publishedAt: null, items: [] })).toBe('Version v1');
+	});
+});
+
+describe('detectOs', () => {
+	it('detects the platform', () => {
+		expect(detectOs('Windows', '')).toBe('windows');
+		expect(detectOs('', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)')).toBe('windows');
+		expect(detectOs('macOS', '')).toBe('macos');
+		expect(detectOs('', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('macos');
+		expect(detectOs('', 'Mozilla/5.0 (X11; Linux x86_64)')).toBe('linux');
+		expect(detectOs('', 'Mozilla/5.0 (Linux; Android 14)')).toBe('other');
+		expect(detectOs('', '')).toBe('other');
+	});
+
+	it('highlights Apple Silicon on mac', () => {
+		expect(isHighlighted('macos-arm64', 'macos')).toBe(true);
+		expect(isHighlighted('macos-x64', 'macos')).toBe(false);
+		expect(isHighlighted('linux', 'linux')).toBe(true);
+		expect(isHighlighted('windows', 'linux')).toBe(false);
+		expect(isHighlighted('windows', 'other')).toBe(false);
+	});
+});
