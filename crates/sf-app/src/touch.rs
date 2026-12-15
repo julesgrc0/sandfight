@@ -1,0 +1,1105 @@
+use crate::bindings::Action;
+use crate::input::FrameInput;
+use crate::layout::Rect;
+use crate::touch_settings::TouchControls;
+use std::collections::HashMap;
+
+pub type Point = (f32, f32);
+
+const DPAD_SLACK: f32 = 0.6;
+const FACE_SLACK: f32 = 1.2;
+const PINCH_STEP: f32 = 1.25;
+const REAL_INPUT_GRACE_SECONDS: f64 = 1.0;
+const FUSE_COUNT: u8 = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchPoint {
+    pub id: i32,
+    pub position: Point,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PadControl {
+    Cross,
+    Circle,
+    Square,
+    Triangle,
+    L1,
+    R1,
+    L2,
+    Options,
+    Fuse,
+}
+
+impl PadControl {
+    pub fn action(self) -> Option<Action> {
+        match self {
+            PadControl::Cross => Some(Action::Fire),
+            PadControl::Circle => Some(Action::Jump),
+            PadControl::Square => Some(Action::Backflip),
+            PadControl::Triangle => Some(Action::WeaponMenu),
+            PadControl::L1 => Some(Action::ZoomOut),
+            PadControl::R1 => Some(Action::ZoomIn),
+            PadControl::L2 => Some(Action::Precise),
+            PadControl::Options | PadControl::Fuse => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DpadState {
+    pub left: bool,
+    pub right: bool,
+    pub up: bool,
+    pub down: bool,
+}
+
+impl DpadState {
+    pub fn any(self) -> bool {
+        self.left || self.right || self.up || self.down
+    }
+
+    fn merge(&mut self, other: DpadState) {
+        self.left |= other.left;
+        self.right |= other.right;
+        self.up |= other.up;
+        self.down |= other.down;
+    }
+
+    fn actions(self) -> Vec<Action> {
+        let mut actions = Vec::new();
+        for (held, action) in [
+            (self.left, Action::Left),
+            (self.right, Action::Right),
+            (self.up, Action::AimUp),
+            (self.down, Action::AimDown),
+        ] {
+            if held {
+                actions.push(action);
+            }
+        }
+        actions
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadPart {
+    Dpad,
+    Face,
+    Button(PadControl),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Dpad {
+    pub center: Point,
+    pub size: f32,
+}
+
+impl Dpad {
+    pub fn dead_zone(&self) -> f32 {
+        self.size / 6.0
+    }
+
+    pub fn bounds(&self) -> Rect {
+        square_bounds(self.center, self.size)
+    }
+
+    fn state_at(&self, point: Point) -> Option<DpadState> {
+        let dx = point.0 - self.center.0;
+        let dy = point.1 - self.center.1;
+        if dx.abs().max(dy.abs()) > self.size * DPAD_SLACK {
+            return None;
+        }
+        let dead = self.dead_zone();
+        Some(DpadState {
+            left: dx < -dead,
+            right: dx > dead,
+            up: dy < -dead,
+            down: dy > dead,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Face {
+    pub center: Point,
+    pub offset: f32,
+    pub radius: f32,
+}
+
+impl Face {
+    pub fn button_center(&self, control: PadControl) -> Option<Point> {
+        let (dx, dy) = match control {
+            PadControl::Triangle => (0.0, -self.offset),
+            PadControl::Cross => (0.0, self.offset),
+            PadControl::Square => (-self.offset, 0.0),
+            PadControl::Circle => (self.offset, 0.0),
+            _ => return None,
+        };
+        Some((self.center.0 + dx, self.center.1 + dy))
+    }
+
+    pub fn bounds(&self) -> Rect {
+        square_bounds(self.center, (self.offset + self.radius) * 2.0)
+    }
+
+    fn control_at(&self, point: Point) -> Option<PadControl> {
+        FACE_CONTROLS
+            .iter()
+            .filter_map(|control| {
+                let center = self.button_center(*control)?;
+                let distance = (point.0 - center.0).hypot(point.1 - center.1);
+                (distance <= self.radius * FACE_SLACK).then_some((*control, distance))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(control, _)| control)
+    }
+}
+
+pub const FACE_CONTROLS: [PadControl; 4] = [
+    PadControl::Triangle,
+    PadControl::Circle,
+    PadControl::Cross,
+    PadControl::Square,
+];
+
+fn square_bounds(center: Point, size: f32) -> Rect {
+    Rect {
+        x: (center.0 - size / 2.0).floor() as i32,
+        y: (center.1 - size / 2.0).floor() as i32,
+        w: size.ceil() as i32,
+        h: size.ceil() as i32,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PadLayout {
+    pub dpad: Dpad,
+    pub face: Face,
+    pub buttons: Vec<(PadControl, Rect)>,
+}
+
+pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
+    let width = screen.0 as f32;
+    let height = screen.1 as f32;
+    let unit = width.min(height);
+    let inset_x = unit * 0.07;
+    let inset_y = unit * 0.05;
+    let gap = unit * 0.02;
+    let dpad_size = unit * 0.34;
+    let dpad = Dpad {
+        center: (
+            inset_x + dpad_size / 2.0,
+            height - inset_y - bottom_left as f32 - dpad_size / 2.0,
+        ),
+        size: dpad_size,
+    };
+    let extent = unit * 0.38;
+    let face = Face {
+        center: (
+            width - inset_x - extent / 2.0,
+            height - inset_y - extent / 2.0,
+        ),
+        offset: extent * 0.3,
+        radius: extent * 0.2,
+    };
+    let shoulder_w = (unit * 0.2).round() as i32;
+    let shoulder_h = (unit * 0.09).round() as i32;
+    let step = shoulder_h + gap.round() as i32;
+    let left = inset_x.round() as i32;
+    let right = (width - inset_x).round() as i32 - shoulder_w;
+    let first_row = top + gap.round() as i32;
+    let shoulder = |x: i32, row: i32| Rect {
+        x,
+        y: first_row + step * row,
+        w: shoulder_w,
+        h: shoulder_h,
+    };
+    let options_w = (unit * 0.18).round() as i32;
+    let options = Rect {
+        x: (width / 2.0).round() as i32 - options_w / 2,
+        y: first_row,
+        w: options_w,
+        h: (unit * 0.07).round() as i32,
+    };
+    PadLayout {
+        dpad,
+        face,
+        buttons: vec![
+            (PadControl::L1, shoulder(left, 0)),
+            (PadControl::L2, shoulder(left, 1)),
+            (PadControl::R1, shoulder(right, 0)),
+            (PadControl::Fuse, shoulder(right, 1)),
+            (PadControl::Options, options),
+        ],
+    }
+}
+
+impl PadLayout {
+    pub fn parts(&self) -> Vec<(PadPart, Rect)> {
+        let mut parts = vec![
+            (PadPart::Dpad, self.dpad.bounds()),
+            (PadPart::Face, self.face.bounds()),
+        ];
+        parts.extend(
+            self.buttons
+                .iter()
+                .map(|(control, rect)| (PadPart::Button(*control), *rect)),
+        );
+        parts
+    }
+
+    pub fn enabled_parts(&self, blocked: Option<&Rect>) -> Vec<(PadPart, Rect)> {
+        self.parts()
+            .into_iter()
+            .filter(|(_, rect)| blocked.is_none_or(|area| !rect.intersects(area)))
+            .collect()
+    }
+
+    pub fn hit(&self, point: Point, blocked: Option<&Rect>) -> Option<PadHit> {
+        let enabled = self.enabled_parts(blocked);
+        let has = |part: PadPart| enabled.iter().any(|(candidate, _)| *candidate == part);
+        if has(PadPart::Dpad)
+            && let Some(state) = self.dpad.state_at(point)
+        {
+            return Some(PadHit::Dpad(state));
+        }
+        if has(PadPart::Face)
+            && let Some(control) = self.face.control_at(point)
+        {
+            return Some(PadHit::Control(control));
+        }
+        self.buttons
+            .iter()
+            .filter(|(control, _)| has(PadPart::Button(*control)))
+            .find(|(_, rect)| rect.contains(point))
+            .map(|(control, _)| PadHit::Control(*control))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PadHit {
+    Dpad(DpadState),
+    Control(PadControl),
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct FieldInput {
+    pub fingers: usize,
+    pub mouse: Point,
+    pub mouse_delta: Point,
+    pub left_down: bool,
+    pub left_pressed: bool,
+    pub panning: bool,
+    pub wheel: f32,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TouchFrame {
+    pub touching: bool,
+    pub actions_down: Vec<Action>,
+    pub actions_pressed: Vec<Action>,
+    pub options_pressed: bool,
+    pub held_controls: Vec<PadControl>,
+    pub dpad: DpadState,
+    pub field: FieldInput,
+}
+
+fn merge_actions(target: &mut Vec<Action>, extra: &[Action]) {
+    for action in extra {
+        if !target.contains(action) {
+            target.push(*action);
+        }
+    }
+}
+
+impl TouchFrame {
+    pub fn pause_requested(&self) -> bool {
+        self.options_pressed
+    }
+
+    pub fn apply(&self, frame: &mut FrameInput) {
+        merge_actions(&mut frame.actions_down, &self.actions_down);
+        merge_actions(&mut frame.actions_pressed, &self.actions_pressed);
+        if !self.touching {
+            return;
+        }
+        if self.field.fingers > 0 {
+            frame.mouse = self.field.mouse;
+        }
+        frame.mouse_delta = self.field.mouse_delta;
+        frame.left_down = self.field.left_down;
+        frame.left_pressed = self.field.left_pressed;
+        frame.right_down = self.field.panning;
+        frame.right_pressed = false;
+        frame.right_released = false;
+        frame.wheel = self.field.wheel;
+    }
+}
+
+#[derive(Default)]
+pub struct TouchTracker {
+    pad_fingers: Vec<i32>,
+    field_fingers: Vec<i32>,
+    positions: HashMap<i32, Point>,
+    previous_controls: Vec<PadControl>,
+    previous_actions: Vec<Action>,
+    previous_centroid: Option<Point>,
+    pinch_reference: Option<f32>,
+    gesture_spent: bool,
+    field_was_down: bool,
+}
+
+pub struct PadContext<'a> {
+    pub layout: &'a PadLayout,
+    pub blocked: Option<Rect>,
+    pub fuse_seconds: u8,
+}
+
+fn next_fuse(current: u8) -> u8 {
+    current % FUSE_COUNT + 1
+}
+
+fn fuse_action(seconds: u8) -> Action {
+    match seconds {
+        1 => Action::Fuse1,
+        2 => Action::Fuse2,
+        3 => Action::Fuse3,
+        4 => Action::Fuse4,
+        _ => Action::Fuse5,
+    }
+}
+
+fn distance(a: Point, b: Point) -> f32 {
+    (a.0 - b.0).hypot(a.1 - b.1)
+}
+
+fn midpoint(a: Point, b: Point) -> Point {
+    ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0)
+}
+
+impl TouchTracker {
+    pub fn update(&mut self, points: &[TouchPoint], pad: Option<&PadContext>) -> TouchFrame {
+        self.forget_lifted(points);
+        for point in points {
+            if self.pad_fingers.contains(&point.id) || self.field_fingers.contains(&point.id) {
+                continue;
+            }
+            let on_pad = pad.is_some_and(|context| {
+                context
+                    .layout
+                    .hit(point.position, context.blocked.as_ref())
+                    .is_some()
+            });
+            if on_pad {
+                self.pad_fingers.push(point.id);
+            } else {
+                self.field_fingers.push(point.id);
+            }
+        }
+        self.positions = points.iter().map(|p| (p.id, p.position)).collect();
+        let mut frame = TouchFrame {
+            touching: !points.is_empty(),
+            ..TouchFrame::default()
+        };
+        if let Some(context) = pad {
+            self.read_pad(context, &mut frame);
+        } else {
+            self.previous_controls.clear();
+            self.previous_actions.clear();
+        }
+        frame.field = self.read_field();
+        frame
+    }
+
+    fn forget_lifted(&mut self, points: &[TouchPoint]) {
+        let present = |id: &i32| points.iter().any(|point| point.id == *id);
+        self.pad_fingers.retain(present);
+        self.field_fingers.retain(present);
+    }
+
+    fn read_pad(&mut self, context: &PadContext, frame: &mut TouchFrame) {
+        let mut dpad = DpadState::default();
+        let mut controls = Vec::new();
+        for id in &self.pad_fingers {
+            let Some(position) = self.positions.get(id) else {
+                continue;
+            };
+            match context.layout.hit(*position, context.blocked.as_ref()) {
+                Some(PadHit::Dpad(state)) => dpad.merge(state),
+                Some(PadHit::Control(control)) if !controls.contains(&control) => {
+                    controls.push(control);
+                }
+                _ => {}
+            }
+        }
+        let mut down = dpad.actions();
+        down.extend(controls.iter().filter_map(|control| control.action()));
+        let mut pressed: Vec<Action> = down
+            .iter()
+            .copied()
+            .filter(|action| !self.previous_actions.contains(action))
+            .collect();
+        let newly = |control: PadControl, previous: &[PadControl]| {
+            controls.contains(&control) && !previous.contains(&control)
+        };
+        if newly(PadControl::Fuse, &self.previous_controls) {
+            pressed.push(fuse_action(next_fuse(context.fuse_seconds)));
+        }
+        frame.options_pressed = newly(PadControl::Options, &self.previous_controls);
+        self.previous_actions.clone_from(&down);
+        self.previous_controls.clone_from(&controls);
+        frame.actions_down = down;
+        frame.actions_pressed = pressed;
+        frame.held_controls = controls;
+        frame.dpad = dpad;
+    }
+
+    fn read_field(&mut self) -> FieldInput {
+        let positions: Vec<Point> = self
+            .field_fingers
+            .iter()
+            .filter_map(|id| self.positions.get(id).copied())
+            .collect();
+        let mut field = FieldInput {
+            fingers: positions.len(),
+            ..FieldInput::default()
+        };
+        match positions.as_slice() {
+            [] => {
+                self.gesture_spent = false;
+                self.field_was_down = false;
+                self.previous_centroid = None;
+                self.pinch_reference = None;
+            }
+            [single] => {
+                field.mouse = *single;
+                if !self.gesture_spent {
+                    field.left_down = true;
+                    field.left_pressed = !self.field_was_down;
+                }
+                self.field_was_down = field.left_down;
+                self.previous_centroid = None;
+                self.pinch_reference = None;
+            }
+            [first, second, ..] => {
+                self.gesture_spent = true;
+                self.field_was_down = false;
+                let center = midpoint(*first, *second);
+                field.mouse = center;
+                field.panning = true;
+                if let Some(previous) = self.previous_centroid {
+                    field.mouse_delta = (center.0 - previous.0, center.1 - previous.1);
+                }
+                self.previous_centroid = Some(center);
+                field.wheel = self.pinch(distance(*first, *second));
+            }
+        }
+        field
+    }
+
+    fn pinch(&mut self, spread: f32) -> f32 {
+        let Some(reference) = self.pinch_reference else {
+            self.pinch_reference = Some(spread);
+            return 0.0;
+        };
+        if reference <= 0.0 {
+            self.pinch_reference = Some(spread);
+            return 0.0;
+        }
+        let ratio = spread / reference;
+        if ratio >= PINCH_STEP {
+            self.pinch_reference = Some(spread);
+            1.0
+        } else if ratio <= 1.0 / PINCH_STEP {
+            self.pinch_reference = Some(spread);
+            -1.0
+        } else {
+            0.0
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct PadVisibility {
+    shown: bool,
+    last_touch: Option<f64>,
+}
+
+impl PadVisibility {
+    pub fn update(
+        &mut self,
+        mode: TouchControls,
+        touching: bool,
+        real_input: bool,
+        now: f64,
+    ) -> bool {
+        match mode {
+            TouchControls::Always => true,
+            TouchControls::Never => false,
+            TouchControls::Auto => {
+                if touching {
+                    self.shown = true;
+                    self.last_touch = Some(now);
+                } else if real_input
+                    && self
+                        .last_touch
+                        .is_none_or(|last| now - last > REAL_INPUT_GRACE_SECONDS)
+                {
+                    self.shown = false;
+                }
+                self.shown
+            }
+        }
+    }
+}
+
+pub fn real_input_used(frame: &FrameInput) -> bool {
+    !frame.down.is_empty()
+        || frame.mouse_delta != (0.0, 0.0)
+        || frame.wheel != 0.0
+        || frame.left_down
+        || frame.right_down
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SCREEN: (i32, i32) = (844, 390);
+    const TOP: i32 = 22;
+    const BOTTOM_LEFT: i32 = 36;
+
+    fn layout() -> PadLayout {
+        pad_layout(SCREEN, TOP, BOTTOM_LEFT)
+    }
+
+    fn touch(id: i32, x: f32, y: f32) -> TouchPoint {
+        TouchPoint {
+            id,
+            position: (x, y),
+        }
+    }
+
+    fn context(layout: &PadLayout) -> PadContext<'_> {
+        PadContext {
+            layout,
+            blocked: None,
+            fuse_seconds: 3,
+        }
+    }
+
+    fn at(layout: &PadLayout, control: PadControl) -> Point {
+        if let Some(center) = layout.face.button_center(control) {
+            return center;
+        }
+        let rect = layout
+            .buttons
+            .iter()
+            .find(|(candidate, _)| *candidate == control)
+            .unwrap()
+            .1;
+        (
+            rect.x as f32 + rect.w as f32 / 2.0,
+            rect.y as f32 + rect.h as f32 / 2.0,
+        )
+    }
+
+    fn run(tracker: &mut TouchTracker, layout: &PadLayout, points: &[TouchPoint]) -> TouchFrame {
+        tracker.update(points, Some(&context(layout)))
+    }
+
+    #[test]
+    fn pad_parts_never_touch_the_hud() {
+        use crate::hud::{hud_layout, weapon_card_band};
+        use crate::layout::ui_scale;
+        for screen in [
+            (640, 360),
+            (844, 390),
+            (932, 430),
+            (1280, 720),
+            (1024, 768),
+            (2048, 1536),
+        ] {
+            let scale = ui_scale(screen);
+            let hud = hud_layout(screen, scale);
+            let layout = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
+            let mut hud_rects = vec![
+                hud.top_bar,
+                hud.teams,
+                hud.timer,
+                hud.wind,
+                hud.weapon_card,
+                hud.weapon_menu,
+            ];
+            hud_rects.extend(hud.weapon_cells.iter().copied());
+            for (part, rect) in layout.parts() {
+                for area in &hud_rects {
+                    assert!(
+                        !rect.intersects(area),
+                        "{screen:?} {part:?} {rect:?} {area:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn layouts_never_overlap_each_other_or_the_hud() {
+        for (screen, top, card) in [
+            ((844, 390), 22, 36),
+            ((667, 375), 22, 36),
+            ((568, 320), 22, 36),
+            ((926, 428), 22, 36),
+            ((1280, 720), 44, 72),
+            ((1920, 1080), 44, 72),
+            ((2400, 1080), 44, 72),
+        ] {
+            let layout = pad_layout(screen, top, card);
+            let weapon_card = Rect {
+                x: 0,
+                y: screen.1 - card,
+                w: card * 5,
+                h: card,
+            };
+            let parts = layout.parts();
+            for (index, (_, rect)) in parts.iter().enumerate() {
+                assert!(!rect.intersects(&weapon_card), "{screen:?} {rect:?}");
+                assert!(rect.y >= top, "{screen:?} {rect:?}");
+                assert!(rect.x >= 0 && rect.x + rect.w <= screen.0, "{screen:?}");
+                assert!(rect.y + rect.h <= screen.1, "{screen:?}");
+                for (_, other) in parts.iter().skip(index + 1) {
+                    assert!(!rect.intersects(other), "{screen:?} {rect:?} {other:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn layout_scales_with_the_smaller_dimension() {
+        let small = pad_layout((844, 390), 22, 0);
+        let large = pad_layout((1688, 780), 22, 0);
+        assert!((large.dpad.size / small.dpad.size - 2.0).abs() < 0.01);
+        assert!((large.face.radius / small.face.radius - 2.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn dpad_centre_is_neutral_and_arms_map_to_actions() {
+        let layout = layout();
+        let center = layout.dpad.center;
+        let reach = layout.dpad.size * 0.4;
+        let mut tracker = TouchTracker::default();
+        let frame = run(&mut tracker, &layout, &[touch(1, center.0, center.1)]);
+        assert!(frame.actions_down.is_empty());
+        let mut tracker = TouchTracker::default();
+        let frame = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, center.0 - reach, center.1)],
+        );
+        assert_eq!(frame.actions_down, [Action::Left]);
+        let mut tracker = TouchTracker::default();
+        let frame = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, center.0 + reach, center.1)],
+        );
+        assert_eq!(frame.actions_down, [Action::Right]);
+        let mut tracker = TouchTracker::default();
+        let frame = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, center.0, center.1 - reach)],
+        );
+        assert_eq!(frame.actions_down, [Action::AimUp]);
+        let mut tracker = TouchTracker::default();
+        let frame = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, center.0, center.1 + reach)],
+        );
+        assert_eq!(frame.actions_down, [Action::AimDown]);
+    }
+
+    #[test]
+    fn dpad_diagonals_press_two_directions() {
+        let layout = layout();
+        let center = layout.dpad.center;
+        let reach = layout.dpad.size * 0.4;
+        let mut tracker = TouchTracker::default();
+        let frame = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, center.0 + reach, center.1 - reach)],
+        );
+        assert_eq!(frame.actions_down, [Action::Right, Action::AimUp]);
+    }
+
+    #[test]
+    fn sliding_across_the_dpad_changes_direction() {
+        let layout = layout();
+        let center = layout.dpad.center;
+        let reach = layout.dpad.size * 0.4;
+        let mut tracker = TouchTracker::default();
+        let first = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, center.0 - reach, center.1)],
+        );
+        assert_eq!(first.actions_down, [Action::Left]);
+        assert_eq!(first.actions_pressed, [Action::Left]);
+        let second = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, center.0, center.1 - reach)],
+        );
+        assert_eq!(second.actions_down, [Action::AimUp]);
+        assert_eq!(second.actions_pressed, [Action::AimUp]);
+        let held = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, center.0, center.1 - reach)],
+        );
+        assert_eq!(held.actions_down, [Action::AimUp]);
+        assert!(held.actions_pressed.is_empty());
+        let released = run(&mut tracker, &layout, &[]);
+        assert!(released.actions_down.is_empty());
+    }
+
+    #[test]
+    fn face_buttons_map_to_actions() {
+        let layout = layout();
+        for (control, action) in [
+            (PadControl::Cross, Action::Fire),
+            (PadControl::Circle, Action::Jump),
+            (PadControl::Square, Action::Backflip),
+            (PadControl::Triangle, Action::WeaponMenu),
+        ] {
+            let mut tracker = TouchTracker::default();
+            let point = at(&layout, control);
+            let frame = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+            assert_eq!(frame.actions_down, [action]);
+            assert_eq!(frame.held_controls, [control]);
+        }
+    }
+
+    #[test]
+    fn shoulders_and_precise_map_to_actions() {
+        let layout = layout();
+        for (control, action) in [
+            (PadControl::L1, Action::ZoomOut),
+            (PadControl::R1, Action::ZoomIn),
+            (PadControl::L2, Action::Precise),
+        ] {
+            let mut tracker = TouchTracker::default();
+            let point = at(&layout, control);
+            let frame = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+            assert_eq!(frame.actions_down, [action]);
+        }
+    }
+
+    #[test]
+    fn two_fingers_hold_dpad_and_fire_together() {
+        let layout = layout();
+        let center = layout.dpad.center;
+        let reach = layout.dpad.size * 0.4;
+        let fire = at(&layout, PadControl::Cross);
+        let mut tracker = TouchTracker::default();
+        let frame = run(
+            &mut tracker,
+            &layout,
+            &[
+                touch(1, center.0 + reach, center.1),
+                touch(2, fire.0, fire.1),
+            ],
+        );
+        assert_eq!(frame.actions_down, [Action::Right, Action::Fire]);
+        assert_eq!(frame.field.fingers, 0);
+    }
+
+    #[test]
+    fn releasing_one_finger_keeps_the_other_action() {
+        let layout = layout();
+        let center = layout.dpad.center;
+        let reach = layout.dpad.size * 0.4;
+        let fire = at(&layout, PadControl::Cross);
+        let mut tracker = TouchTracker::default();
+        let both = [
+            touch(1, center.0 + reach, center.1),
+            touch(2, fire.0, fire.1),
+        ];
+        run(&mut tracker, &layout, &both);
+        let frame = run(&mut tracker, &layout, &both[..1]);
+        assert_eq!(frame.actions_down, [Action::Right]);
+        assert!(frame.actions_pressed.is_empty());
+    }
+
+    #[test]
+    fn fuse_button_cycles_from_the_current_fuse() {
+        let layout = layout();
+        let point = at(&layout, PadControl::Fuse);
+        let mut tracker = TouchTracker::default();
+        let frame = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+        assert_eq!(frame.actions_pressed, [Action::Fuse4]);
+        let held = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+        assert!(held.actions_pressed.is_empty());
+        let wrapped = PadContext {
+            fuse_seconds: 5,
+            ..context(&layout)
+        };
+        let mut tracker = TouchTracker::default();
+        let frame = tracker.update(&[touch(1, point.0, point.1)], Some(&wrapped));
+        assert_eq!(frame.actions_pressed, [Action::Fuse1]);
+    }
+
+    #[test]
+    fn options_button_requests_pause_once() {
+        let layout = layout();
+        let point = at(&layout, PadControl::Options);
+        let mut tracker = TouchTracker::default();
+        let first = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+        assert!(first.pause_requested());
+        let held = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+        assert!(!held.pause_requested());
+    }
+
+    #[test]
+    fn open_weapon_menu_disables_overlapping_controls() {
+        let layout = layout();
+        let blocked = layout.dpad.bounds();
+        let center = layout.dpad.center;
+        let mut tracker = TouchTracker::default();
+        let context = PadContext {
+            blocked: Some(blocked),
+            ..context(&layout)
+        };
+        let frame = tracker.update(
+            &[touch(1, center.0 - layout.dpad.size * 0.4, center.1)],
+            Some(&context),
+        );
+        assert!(frame.actions_down.is_empty());
+        assert_eq!(frame.field.fingers, 1);
+        let fire = at(&layout, PadControl::Cross);
+        let frame = tracker.update(&[touch(2, fire.0, fire.1)], Some(&context));
+        assert_eq!(frame.actions_down, [Action::Fire]);
+    }
+
+    #[test]
+    fn field_touch_acts_as_a_left_click() {
+        let layout = layout();
+        let mut tracker = TouchTracker::default();
+        let first = run(&mut tracker, &layout, &[touch(1, 420.0, 150.0)]);
+        assert_eq!(first.field.mouse, (420.0, 150.0));
+        assert!(first.field.left_down && first.field.left_pressed);
+        let held = run(&mut tracker, &layout, &[touch(1, 424.0, 150.0)]);
+        assert!(held.field.left_down && !held.field.left_pressed);
+        let up = run(&mut tracker, &layout, &[]);
+        assert!(!up.field.left_down);
+    }
+
+    #[test]
+    fn a_finger_that_started_on_the_pad_never_clicks_the_field() {
+        let layout = layout();
+        let fire = at(&layout, PadControl::Cross);
+        let mut tracker = TouchTracker::default();
+        run(&mut tracker, &layout, &[touch(1, fire.0, fire.1)]);
+        let frame = run(&mut tracker, &layout, &[touch(1, 420.0, 150.0)]);
+        assert_eq!(frame.field.fingers, 0);
+        assert!(!frame.field.left_down);
+        assert!(frame.actions_down.is_empty());
+    }
+
+    #[test]
+    fn a_field_finger_sliding_onto_the_pad_stays_a_field_finger() {
+        let layout = layout();
+        let fire = at(&layout, PadControl::Cross);
+        let mut tracker = TouchTracker::default();
+        run(&mut tracker, &layout, &[touch(1, 420.0, 150.0)]);
+        let frame = run(&mut tracker, &layout, &[touch(1, fire.0, fire.1)]);
+        assert!(frame.actions_down.is_empty());
+        assert_eq!(frame.field.fingers, 1);
+    }
+
+    #[test]
+    fn two_field_fingers_pan_and_stop_clicking() {
+        let layout = layout();
+        let mut tracker = TouchTracker::default();
+        let one = run(&mut tracker, &layout, &[touch(1, 400.0, 150.0)]);
+        assert!(one.field.left_pressed);
+        let start = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 400.0, 150.0), touch(2, 500.0, 150.0)],
+        );
+        assert!(start.field.panning && !start.field.left_down);
+        assert_eq!(start.field.mouse_delta, (0.0, 0.0));
+        assert_eq!(start.field.mouse, (450.0, 150.0));
+        let moved = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 410.0, 160.0), touch(2, 510.0, 160.0)],
+        );
+        assert_eq!(moved.field.mouse_delta, (10.0, 10.0));
+        assert_eq!(moved.field.wheel, 0.0);
+        let remaining = run(&mut tracker, &layout, &[touch(2, 510.0, 160.0)]);
+        assert!(!remaining.field.left_down && !remaining.field.panning);
+        let lifted = run(&mut tracker, &layout, &[]);
+        assert!(!lifted.field.left_down);
+        let again = run(&mut tracker, &layout, &[touch(3, 300.0, 100.0)]);
+        assert!(again.field.left_pressed);
+    }
+
+    #[test]
+    fn pinching_emits_zoom_steps() {
+        let layout = layout();
+        let mut tracker = TouchTracker::default();
+        run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 400.0, 150.0), touch(2, 500.0, 150.0)],
+        );
+        let wider = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 380.0, 150.0), touch(2, 520.0, 150.0)],
+        );
+        assert_eq!(wider.field.wheel, 1.0);
+        let steady = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 380.0, 150.0), touch(2, 520.0, 150.0)],
+        );
+        assert_eq!(steady.field.wheel, 0.0);
+        let closer = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 430.0, 150.0), touch(2, 470.0, 150.0)],
+        );
+        assert_eq!(closer.field.wheel, -1.0);
+    }
+
+    #[test]
+    fn without_pad_every_finger_is_a_field_finger() {
+        let layout = layout();
+        let fire = at(&layout, PadControl::Cross);
+        let mut tracker = TouchTracker::default();
+        let frame = tracker.update(&[touch(1, fire.0, fire.1)], None);
+        assert!(frame.actions_down.is_empty());
+        assert!(frame.field.left_pressed);
+    }
+
+    #[test]
+    fn apply_replaces_emulated_mouse_while_touching() {
+        let layout = layout();
+        let fire = at(&layout, PadControl::Cross);
+        let mut tracker = TouchTracker::default();
+        let frame = run(&mut tracker, &layout, &[touch(1, fire.0, fire.1)]);
+        let mut input = FrameInput {
+            mouse: fire,
+            left_down: true,
+            left_pressed: true,
+            right_down: true,
+            right_pressed: true,
+            right_released: true,
+            wheel: 3.0,
+            ..FrameInput::default()
+        };
+        frame.apply(&mut input);
+        assert!(!input.left_down && !input.left_pressed);
+        assert!(!input.right_down && !input.right_pressed && !input.right_released);
+        assert_eq!(input.wheel, 0.0);
+        assert_eq!(input.mouse, fire);
+        assert_eq!(input.actions_down, [Action::Fire]);
+        assert_eq!(input.actions_pressed, [Action::Fire]);
+    }
+
+    #[test]
+    fn apply_merges_actions_without_duplicates() {
+        let frame = TouchFrame {
+            actions_down: vec![Action::Fire, Action::Left],
+            actions_pressed: vec![Action::Fire],
+            ..TouchFrame::default()
+        };
+        let mut input = FrameInput {
+            actions_down: vec![Action::Left, Action::Jump],
+            actions_pressed: vec![Action::Fire],
+            ..FrameInput::default()
+        };
+        frame.apply(&mut input);
+        assert_eq!(
+            input.actions_down,
+            [Action::Left, Action::Jump, Action::Fire]
+        );
+        assert_eq!(input.actions_pressed, [Action::Fire]);
+    }
+
+    #[test]
+    fn apply_leaves_the_real_mouse_alone_without_touches() {
+        let layout = layout();
+        let mut tracker = TouchTracker::default();
+        let frame = run(&mut tracker, &layout, &[]);
+        let mut input = FrameInput {
+            mouse: (10.0, 20.0),
+            left_down: true,
+            wheel: 1.0,
+            ..FrameInput::default()
+        };
+        frame.apply(&mut input);
+        assert!(input.left_down);
+        assert_eq!(input.wheel, 1.0);
+        assert_eq!(input.mouse, (10.0, 20.0));
+    }
+
+    #[test]
+    fn apply_moves_the_mouse_to_the_two_finger_centre() {
+        let layout = layout();
+        let mut tracker = TouchTracker::default();
+        let frame = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 400.0, 150.0), touch(2, 500.0, 250.0)],
+        );
+        let mut input = FrameInput::default();
+        frame.apply(&mut input);
+        assert_eq!(input.mouse, (450.0, 200.0));
+        assert!(input.right_down && !input.right_pressed);
+    }
+
+    #[test]
+    fn auto_shows_on_touch_and_hides_on_real_input() {
+        let mut visibility = PadVisibility::default();
+        assert!(!visibility.update(TouchControls::Auto, false, false, 0.0));
+        assert!(visibility.update(TouchControls::Auto, true, false, 1.0));
+        assert!(visibility.update(TouchControls::Auto, false, false, 2.0));
+        assert!(visibility.update(TouchControls::Auto, false, true, 1.5));
+        assert!(!visibility.update(TouchControls::Auto, false, true, 5.0));
+        assert!(visibility.update(TouchControls::Auto, true, true, 6.0));
+    }
+
+    #[test]
+    fn always_and_never_ignore_input() {
+        let mut visibility = PadVisibility::default();
+        assert!(visibility.update(TouchControls::Always, false, true, 0.0));
+        assert!(!visibility.update(TouchControls::Never, true, false, 1.0));
+    }
+
+    #[test]
+    fn real_input_detects_keys_mouse_and_wheel() {
+        assert!(!real_input_used(&FrameInput::default()));
+        let keyed = FrameInput {
+            down: vec![crate::input::Key::A],
+            ..FrameInput::default()
+        };
+        assert!(real_input_used(&keyed));
+        let moved = FrameInput {
+            mouse_delta: (1.0, 0.0),
+            ..FrameInput::default()
+        };
+        assert!(real_input_used(&moved));
+        let wheeled = FrameInput {
+            wheel: -1.0,
+            ..FrameInput::default()
+        };
+        assert!(real_input_used(&wheeled));
+    }
+}

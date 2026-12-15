@@ -1,12 +1,16 @@
-use crate::anim::damp2;
+use crate::anim::Spring;
 use sf_game::Game;
 
-const PROJECTILE_RATE: f32 = 9.0;
-const UNIT_RATE: f32 = 5.0;
-const SETTLE_DISTANCE: f32 = 0.05;
+const PROJECTILE_RATE: f32 = 20.0;
+const UNIT_RATE: f32 = 12.0;
+const MAX_SPEED: f32 = 480.0;
+const SETTLE_DISTANCE: f32 = 0.1;
+const SETTLE_SPEED: f32 = 4.0;
+const INSTANT_STEP: f32 = 1.0;
 
 pub struct Follow {
     pub focus: (f32, f32),
+    spring: Spring,
     started: bool,
 }
 
@@ -41,12 +45,14 @@ impl Follow {
     pub fn new() -> Follow {
         Follow {
             focus: (0.0, 0.0),
+            spring: Spring::default(),
             started: false,
         }
     }
 
     pub fn restart_from(&mut self, center: (f32, f32)) {
         self.focus = center;
+        self.spring = Spring::at(center);
         self.started = true;
     }
 
@@ -64,14 +70,17 @@ impl Follow {
         }
         let (target, rate) = target_of(game);
         let target = (target.0 + lead.0, target.1 + lead.1);
-        if self.started {
-            let next = damp2(self.focus, target, rate, dt);
-            let close = (next.0 - target.0).abs() < SETTLE_DISTANCE
-                && (next.1 - target.1).abs() < SETTLE_DISTANCE;
-            self.focus = if close { target } else { next };
+        if !self.started || dt >= INSTANT_STEP {
+            self.restart_from(target);
         } else {
-            self.focus = target;
-            self.started = true;
+            self.spring.step(target, rate, MAX_SPEED, dt);
+            let close = (self.spring.position.0 - target.0).abs() < SETTLE_DISTANCE
+                && (self.spring.position.1 - target.1).abs() < SETTLE_DISTANCE
+                && self.spring.speed() < SETTLE_SPEED;
+            if close {
+                self.spring = Spring::at(target);
+            }
+            self.focus = self.spring.position;
         }
         self.focus
     }
@@ -168,6 +177,53 @@ mod tests {
             let focus = after_a_third_of_a_second(rate);
             assert!((focus.0 - reference.0).abs() < 1.5, "{rate}");
             assert!((focus.1 - reference.1).abs() < 1.5, "{rate}");
+        }
+    }
+
+    fn travel(rate: u32, zoom: f32) -> (f32, f32, bool) {
+        let game = game_in_action();
+        let unit = unit_center(&game);
+        let mut follow = Follow::new();
+        follow.restart_from((unit.0 - 300.0, unit.1));
+        let mut previous = follow.focus;
+        let mut largest = 0.0f32;
+        let frame = 1.0 / rate as f32;
+        for index in 1..=(rate * 3) {
+            let focus = follow.update(&game, frame, false, (0.0, 0.0), (0.0, 0.0));
+            largest = largest.max((focus.0 - previous.0).hypot(focus.1 - previous.1) * zoom);
+            previous = focus;
+            if focus == unit {
+                return (largest, index as f32 * frame, true);
+            }
+        }
+        (largest, 3.0, false)
+    }
+
+    #[test]
+    fn a_far_target_is_reached_in_small_steps() {
+        let (largest, seconds, reached) = travel(60, 3.0);
+        assert!(reached);
+        assert!(largest <= 25.0, "{largest}");
+        assert!(seconds < 1.2, "{seconds}");
+    }
+
+    #[test]
+    fn the_first_step_toward_a_far_target_is_gentle() {
+        let game = game_in_action();
+        let unit = unit_center(&game);
+        let mut follow = Follow::new();
+        follow.restart_from((unit.0 - 300.0, unit.1));
+        let focus = follow.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0));
+        assert!((focus.0 - (unit.0 - 300.0)) * 3.0 < 20.0);
+    }
+
+    #[test]
+    fn the_far_target_trajectory_matches_at_other_frame_rates() {
+        let reference = travel(60, 3.0).1;
+        for rate in [30, 144] {
+            let (_, seconds, reached) = travel(rate, 3.0);
+            assert!(reached, "{rate}");
+            assert!((seconds - reference).abs() < 0.1, "{rate} {seconds}");
         }
     }
 

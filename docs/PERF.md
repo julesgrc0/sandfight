@@ -62,13 +62,28 @@ Seuls le rendu et la cadence varient ; la simulation reste à 60 ticks/s pour to
 | --- | --- | --- | --- | --- |
 | Limite d'images (natif / web) | 30 / 30 | 60 / Écran | 120 / Écran | Illimitée / Écran |
 | Interpolation | non | non | oui | oui |
-| Animations | non | oui | oui | oui |
+| Animations | oui | oui | oui | oui |
 | Secousses | non | oui | oui | oui |
 | Particules (par explosion, plafond) | aucune | 12, 200 | 32, 600 | 80, 2000 |
-| Éclairage des explosions | non | non | oui | oui |
+| Éclairage des explosions | non | non | non | oui |
 | Brouillard animé | non | oui | oui | oui |
 | Terrain | 30 Hz | chaque image | chaque image | chaque image |
 
 La synchro verticale (native, oui par défaut) et l'affichage des performances ne dépendent pas du préréglage.
 
-Coût de chaque option : non mesuré. Aucune mesure n'a pu être faite sans pilotage de l'interface (partie de 4 bots sur Immense, F3 en combat) ; la procédure est : lancer cargo run --release, créer une partie locale de 4 bots sur Immense, ouvrir Réglages > Performances, choisir un préréglage puis lire les lignes Images/s, Image et Simulation de l'incrustation F3.
+Mesures : `sandfight --bench-graphics 20` (natif, release, Apple M4, fenêtre 1280x720 Retina, partie de 4 bots moyens sur Immense, graine 7, 1 s d'échauffement exclue puis 20 s de combat par ligne ; résultats aussi écrits dans bench-graphics.json). Mode libre : limite illimitée, sans synchro verticale (coût de rendu seul). Mode limite : limite du préréglage, sans synchro verticale.
+
+| Préréglage | Libre : image moy. (ms) | Libre : p99 / max (ms) | Limite : images/s | Limite : image moy. (ms) | Simulation (ms/tick) | Envoi texture (ms) | Particules max |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Économie | 0,68 | 1,89 / 7,03 | 29,1 | 34,3 | 0,03 | 0,02 | 0 |
+| Équilibré | 0,66 | 1,76 / 6,52 | 55,1 | 18,2 | 0,03 | 0,02 | 60 |
+| Qualité (avec lumière) | 1,22 | 2,86 / 7,03 | 104,1 | 9,6 | 0,04 | 0,01 | 160 |
+| Ultra | 1,21 | 2,77 / 6,48 | 803 | 1,24 | 0,03 | 0,00 | 400 |
+
+Coût de chaque option, à partir de Équilibré en mode libre (image moyenne) : base 0,66 ms ; interpolation 0,66 ms (gratuite) ; particules au maximum 0,67 ms (gratuites, 400 grains) ; sans particules 0,67 ms ; terrain à 30 Hz 0,66 ms (même moyenne, mais image maximale 2,9 ms au lieu de 5,7 ms) ; lumière des explosions 1,24 ms (+0,58 ms, presque le double). Seule la lumière coûte réellement : elle est donc réservée à Ultra (Qualité l'avait avant cette mesure). Une seconde passe après ce changement (interrompue : la session graphique a disparu) a donné 0,77 ms pour Qualité sans lumière. L'option Animations et le brouillard animé n'ont pas été isolés (le brouillard n'existe que pendant la construction, absente d'une partie de bots) ; Économie et Équilibré sont indiscernables en libre (0,68 et 0,66 ms), le gain d'Économie vient de la limite à 30 images/s (charge par seconde moitié moindre) et du terrain à 30 Hz.
+
+Avec synchro verticale (écran 60 Hz de cette machine) : Économie 29 images/s, Équilibré 57, Qualité 111 en limite 120, Ultra 94, image maximale 9 à 18 ms. Simulation : 0,02 à 0,04 ms par tick, soit moins de 0,3 % du budget de 16,7 ms, quel que soit le préréglage.
+
+Les chiffres de ce tableau précèdent le ressort de suivi de la caméra et Animations activé en Économie ; le banc n'a pas pu être relancé après ces changements (GLFW : Failed to determine Monitor to center Window, puis Failed to initialize platform : aucune fenêtre ne s'ouvre dans cette session).
+
+Vérifications automatiques du même banc : la somme de contrôle du monde au tick 600 est identique pour toutes les parties du banc (préréglages, modes et variantes), et un test d'intégration (crates/sf-app/tests/determinism.rs) montre le même monde pour des pas d'image de 1/30 à 1/240 s. Les fondus et animations durent la même chose à 30 et 144 images/s à 1 % près (zoom de caméra 0,118 s contre 0,115 s, traînée de barre 1,661 s contre 1,669 s). Caméra : sauts (pas supérieur à 4 px et à 3 fois la vitesse médiane) de 9 à 139 par partie ; en Économie le pas maximal est de 542 px car, sans animations, la caméra se téléporte sur sa cible (comportement voulu) ; en Équilibré et Qualité à 55 et 104 images/s des pas de 41 à 82 px par image apparaissent lors des changements de cible du suivi.

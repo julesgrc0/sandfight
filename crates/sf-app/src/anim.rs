@@ -38,6 +38,55 @@ pub fn damp2(current: (f32, f32), target: (f32, f32), rate: f32, dt: f32) -> (f3
     )
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Spring {
+    pub position: (f32, f32),
+    pub velocity: (f32, f32),
+}
+
+impl Spring {
+    pub fn at(position: (f32, f32)) -> Spring {
+        Spring {
+            position,
+            velocity: (0.0, 0.0),
+        }
+    }
+
+    pub fn step(&mut self, target: (f32, f32), rate: f32, max_speed: f32, dt: f32) {
+        let dt = dt.max(0.0);
+        let x = spring_axis(self.position.0, self.velocity.0, target.0, rate, dt);
+        let y = spring_axis(self.position.1, self.velocity.1, target.1, rate, dt);
+        let shift = (x.0 - self.position.0, y.0 - self.position.1);
+        let shift = limited(shift, max_speed * dt);
+        self.position = (self.position.0 + shift.0, self.position.1 + shift.1);
+        self.velocity = limited((x.1, y.1), max_speed);
+    }
+
+    pub fn speed(&self) -> f32 {
+        self.velocity.0.hypot(self.velocity.1)
+    }
+}
+
+fn spring_axis(position: f32, speed: f32, goal: f32, rate: f32, dt: f32) -> (f32, f32) {
+    let decay = (-rate * dt).exp();
+    let offset = position - goal;
+    let drive = speed + rate * offset;
+    (
+        goal + (offset + drive * dt) * decay,
+        (speed - rate * drive * dt) * decay,
+    )
+}
+
+fn limited(vector: (f32, f32), maximum: f32) -> (f32, f32) {
+    let length = vector.0.hypot(vector.1);
+    if length > maximum && length > 0.0 {
+        let ratio = maximum / length;
+        (vector.0 * ratio, vector.1 * ratio)
+    } else {
+        vector
+    }
+}
+
 pub const INSTANT_SECONDS: f32 = 1.0e6;
 
 pub fn motion_dt(dt: f32, animated: bool) -> f32 {
@@ -196,6 +245,27 @@ mod tests {
         let reference = after_one_second(60);
         for steps in [30, 144, 240] {
             assert!((after_one_second(steps) - reference).abs() < 0.05);
+        }
+    }
+
+    #[test]
+    fn spring_reaches_a_still_target_without_overshoot() {
+        let mut spring = Spring::at((0.0, 0.0));
+        let mut previous = 0.0;
+        for _ in 0..600 {
+            spring.step((10.0, 0.0), 8.0, 1000.0, 1.0 / 60.0);
+            assert!(spring.position.0 >= previous && spring.position.0 <= 10.0);
+            previous = spring.position.0;
+        }
+        assert!((spring.position.0 - 10.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn spring_speed_never_exceeds_the_maximum() {
+        let mut spring = Spring::at((0.0, 0.0));
+        for _ in 0..120 {
+            spring.step((500.0, 300.0), 20.0, 100.0, 1.0 / 60.0);
+            assert!(spring.speed() <= 100.001);
         }
     }
 

@@ -4,6 +4,11 @@ pub mod app;
 pub mod atlas;
 pub mod audio;
 pub mod battle_view;
+pub mod battle_zoom;
+pub mod bench;
+pub mod bench_checks;
+#[cfg(not(target_os = "emscripten"))]
+pub mod bench_run;
 pub mod bindings;
 pub mod brush;
 pub mod camera;
@@ -13,6 +18,7 @@ pub mod deeplink;
 pub mod effects;
 pub mod escape;
 pub mod follow;
+pub mod gamepad;
 pub mod gfx;
 pub mod graphics;
 pub mod hotseat;
@@ -20,9 +26,11 @@ pub mod hud;
 pub mod hud_anim;
 pub mod input;
 pub mod interp;
+pub mod key_names;
 pub mod keymap;
 pub mod layout;
 pub mod match_source;
+pub mod nav;
 pub mod net_backend;
 pub mod online;
 pub mod particles;
@@ -39,6 +47,9 @@ pub mod stats;
 mod test_game;
 pub mod theme;
 pub mod timestep;
+pub mod touch;
+pub mod touch_settings;
+pub mod touch_view;
 pub mod ui;
 pub mod upload;
 #[cfg(target_os = "emscripten")]
@@ -51,6 +62,10 @@ pub fn run() {
         env_logger::init();
         deeplink::register_scheme();
         let arguments: Vec<String> = std::env::args().skip(1).collect();
+        if let Some(seconds) = bench::parse_seconds(&arguments) {
+            bench_run::run(seconds);
+            return;
+        }
         let mut app = app::App::new();
         if let Some(link) = deeplink::launch_link(&arguments) {
             app.open_join_link(&link);

@@ -77,6 +77,7 @@ pub struct HudFrame<'a> {
     pub screen: (i32, i32),
     pub scale: i32,
     pub anim: &'a HudAnim,
+    pub menu_cursor: Option<usize>,
 }
 
 fn fog_image() -> RgbaImage {
@@ -564,7 +565,11 @@ impl BattleView {
             color(faded(colors.panel, progress)),
         );
         let player = game.active_player();
-        for (weapon, cell) in WeaponKind::ALL.iter().zip(&frame.layout.weapon_cells) {
+        for (index, (weapon, cell)) in WeaponKind::ALL
+            .iter()
+            .zip(&frame.layout.weapon_cells)
+            .enumerate()
+        {
             let cell = slide(cell);
             let ammo = player.map_or(-1, |player| game.ammo(player, *weapon));
             self.draw_card(d, *weapon, &cell, ammo == 0, progress);
@@ -572,6 +577,11 @@ impl BattleView {
                 let outline = color(faded(colors.accent, progress));
                 d.draw_rectangle_lines(cell.x, cell.y, cell.w, cell.h, outline);
                 d.draw_rectangle_lines(cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2, outline);
+            }
+            if frame.menu_cursor == Some(index) {
+                let outline = color(faded(colors.accent, progress));
+                d.draw_rectangle_lines(cell.x - 2, cell.y - 2, cell.w + 4, cell.h + 4, outline);
+                d.draw_rectangle_lines(cell.x - 3, cell.y - 3, cell.w + 6, cell.h + 6, outline);
             }
             if ammo >= 0 {
                 let label = ammo.to_string();

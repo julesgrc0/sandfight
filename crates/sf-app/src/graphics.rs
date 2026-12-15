@@ -289,7 +289,7 @@ impl GraphicsSettings {
             Preset::Economy => (
                 Fps30,
                 false,
-                false,
+                true,
                 false,
                 ParticleLevel::None,
                 false,
@@ -312,7 +312,7 @@ impl GraphicsSettings {
                 true,
                 true,
                 Normal,
-                true,
+                false,
                 true,
                 TerrainRate::EveryFrame,
             ),
@@ -426,21 +426,21 @@ mod tests {
     }
 
     #[test]
-    fn economy_turns_everything_off() {
+    fn economy_turns_the_costly_options_off_and_keeps_animations() {
         let economy = GraphicsSettings::for_preset(Preset::Economy, false);
         assert_eq!(economy.preset, Preset::Economy);
         assert_eq!(economy.fps_limit, FpsLimit::Fps30);
-        assert!(!economy.interpolation && !economy.animations && !economy.screen_shake);
+        assert!(!economy.interpolation && economy.animations && !economy.screen_shake);
         assert_eq!(economy.particles, ParticleLevel::None);
         assert!(!economy.explosion_light && !economy.animated_fog);
         assert_eq!(economy.terrain_rate, TerrainRate::ThirtyHz);
     }
 
     #[test]
-    fn quality_and_ultra_add_light_and_interpolation() {
+    fn quality_adds_interpolation_and_ultra_adds_the_light() {
         let quality = GraphicsSettings::for_preset(Preset::Quality, false);
         assert_eq!(quality.fps_limit, FpsLimit::Fps120);
-        assert!(quality.interpolation && quality.explosion_light);
+        assert!(quality.interpolation && !quality.explosion_light);
         assert_eq!(quality.particles, ParticleLevel::Normal);
         let ultra = GraphicsSettings::for_preset(Preset::Ultra, false);
         assert_eq!(ultra.fps_limit, FpsLimit::Unlimited);

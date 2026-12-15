@@ -2,6 +2,8 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+	import Smartphone from '@lucide/svelte/icons/smartphone';
+	import { PORTRAIT_QUERY, enterFullscreen, lockViewport } from '#lib/play/mobile.ts';
 
 	type Phase = 'loading' | 'playing' | 'error';
 
@@ -9,6 +11,7 @@
 	let phase = $state<Phase>('loading');
 	let progress = $state(0);
 	let message = $state('');
+	let portrait = $state(false);
 
 	const quit = () => {
 		location.href = resolve('/');
@@ -25,6 +28,20 @@
 
 	onMount(() => {
 		window.addEventListener('keydown', onKeydown, true);
+
+		const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+		const unlockViewport = viewport ? lockViewport(viewport) : () => {};
+		const orientation = window.matchMedia(PORTRAIT_QUERY);
+		portrait = orientation.matches;
+		const onOrientation = (event: MediaQueryListEvent) => {
+			portrait = event.matches;
+		};
+		orientation.addEventListener('change', onOrientation);
+		const onFirstTouch = () => {
+			window.removeEventListener('touchend', onFirstTouch, true);
+			enterFullscreen(document.documentElement);
+		};
+		window.addEventListener('touchend', onFirstTouch, true);
 
 		window.sandfightQuit = quit;
 		window.Module = {
@@ -57,6 +74,9 @@
 
 		return () => {
 			window.removeEventListener('keydown', onKeydown, true);
+			window.removeEventListener('touchend', onFirstTouch, true);
+			orientation.removeEventListener('change', onOrientation);
+			unlockViewport();
 			delete window.sandfightQuit;
 		};
 	});
@@ -66,14 +86,26 @@
 	<title>Jouer - Sand Fight</title>
 </svelte:head>
 
-<div class="fixed inset-0 bg-black">
+<div
+	class="fixed inset-0 touch-none overscroll-none bg-black select-none [-webkit-touch-callout:none]"
+>
 	<canvas
 		id="canvas"
 		bind:this={canvas}
 		tabindex="-1"
 		oncontextmenu={(event) => event.preventDefault()}
-		class="block h-full w-full"
+		class="block h-full w-full touch-none"
 	></canvas>
+
+	{#if portrait}
+		<div
+			class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-base-100 p-6 text-center"
+			role="alert"
+		>
+			<Smartphone class="size-16 rotate-90" />
+			<p class="text-2xl">Tournez votre appareil pour jouer</p>
+		</div>
+	{/if}
 
 	{#if phase !== 'playing'}
 		<div class="absolute inset-0 flex items-center justify-center bg-base-100/90 p-4">
