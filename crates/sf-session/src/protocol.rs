@@ -10,6 +10,7 @@ pub const CHECKSUM_INTERVAL: u64 = 60;
 pub const MAX_CATCH_UP_TICKS: u32 = 8;
 pub const BUILD_GRACE_MS: u64 = 5_000;
 pub const PING_INTERVAL_MS: u64 = 2_000;
+pub const HOST_SILENCE_MS: u64 = 6_000;
 
 const DEFAULT_NAME: &str = "Joueur";
 const FRENCH_LETTERS: &str = "éèêëàâäùûüîïôöçÉÈÊËÀÂÄÙÛÜÎÏÔÖÇ";
@@ -128,6 +129,21 @@ pub fn sanitize_name(raw: &str) -> String {
     } else {
         name
     }
+}
+
+pub fn unique_name(wanted: &str, taken: &[&str]) -> String {
+    if !taken.contains(&wanted) {
+        return wanted.to_string();
+    }
+    (2u32..)
+        .map(|number| {
+            let suffix = format!(" {number}");
+            let room = MAX_NAME_CHARS.saturating_sub(suffix.chars().count());
+            let base: String = wanted.chars().take(room).collect();
+            format!("{}{suffix}", base.trim_end())
+        })
+        .find(|candidate| !taken.contains(&candidate.as_str()))
+        .unwrap_or_else(|| wanted.to_string())
 }
 
 pub fn sanitize_chat(raw: &str) -> String {

@@ -1,4 +1,4 @@
-use crate::protocol::{CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS};
+use crate::protocol::{CHECKSUM_INTERVAL, HOST_SILENCE_MS, MAX_CATCH_UP_TICKS};
 use crate::protocol::{
     LobbyPlayer, Message, PROTOCOL_VERSION, RejectReason, decode, encode, sanitize_name,
 };
@@ -26,6 +26,7 @@ pub struct ClientSession<T: Transport> {
     transport: T,
     name: String,
     now_ms: u64,
+    last_host_ms: u64,
     phase: ClientPhase,
     index: Option<u8>,
     players: Vec<LobbyPlayer>,
@@ -45,6 +46,7 @@ impl<T: Transport> ClientSession<T> {
             transport,
             name: sanitize_name(name),
             now_ms: 0,
+            last_host_ms: 0,
             phase: ClientPhase::Connecting,
             index: None,
             players: Vec::new(),
@@ -68,10 +70,20 @@ impl<T: Transport> ClientSession<T> {
             self.handle_event(event);
         }
         self.events = events;
+        self.check_host_silence();
         if self.phase == ClientPhase::Build && self.now_ms >= self.build_ends_ms {
             self.submit_zone();
         }
         self.apply_frames();
+    }
+
+    fn check_host_silence(&mut self) {
+        let watching = matches!(self.phase, ClientPhase::Build | ClientPhase::Playing);
+        if watching && self.now_ms.saturating_sub(self.last_host_ms) >= HOST_SILENCE_MS {
+            log::warn!("hôte silencieux");
+            self.transport.disconnect(HOST);
+            self.phase = ClientPhase::Over;
+        }
     }
 
     pub fn set_local_input(&mut self, input: TickInput) {
@@ -261,6 +273,7 @@ impl<T: Transport> ClientSession<T> {
             log::warn!("message d'un pair qui n'est pas l'hôte: {peer}");
             return;
         }
+        self.last_host_ms = self.now_ms;
         match (&self.phase, message) {
             (ClientPhase::Connecting, Message::Welcome { index }) => {
                 self.index = Some(index);
@@ -295,7 +308,9 @@ impl<T: Transport> ClientSession<T> {
             (ClientPhase::Playing, Message::Resync { tick, state }) => {
                 self.load_resync(tick, &state)
             }
-            (ClientPhase::Playing, Message::Ping { nonce }) => self.send(&Message::Pong { nonce }),
+            (ClientPhase::Build | ClientPhase::Playing, Message::Ping { nonce }) => {
+                self.send(&Message::Pong { nonce })
+            }
             (ClientPhase::Playing, Message::RoundEnd { .. }) => {}
             (ClientPhase::Playing, Message::Forfeit { tick, player }) => {
                 self.queue_forfeit(tick, player)
@@ -327,6 +342,7 @@ impl<T: Transport> ClientSession<T> {
         self.index = Some(index);
         self.submitted = false;
         self.build_ends_ms = self.now_ms + u64::from(seconds) * 1000;
+        self.last_host_ms = self.now_ms;
         self.phase = ClientPhase::Build;
     }
 
@@ -346,6 +362,7 @@ impl<T: Transport> ClientSession<T> {
         }
         self.game = Some(Game::new(settings, usize::from(player_count), &world, seed));
         self.canvas = None;
+        self.last_host_ms = self.now_ms;
         self.phase = ClientPhase::Playing;
     }
 

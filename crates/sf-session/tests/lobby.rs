@@ -22,6 +22,23 @@ fn join_all(rig: &mut Rig, count: usize) {
     }
 }
 
+#[test]
+fn duplicate_names_are_made_unique() {
+    let mut rig = Rig::new(settings(4));
+    rig.add_client("Joueur");
+    rig.pump(300);
+    rig.add_client("Joueur");
+    rig.pump(300);
+    rig.add_client("Joueur");
+    rig.pump(300);
+    let names: Vec<&str> = rig.clients[0]
+        .players()
+        .iter()
+        .map(|player| player.name.as_str())
+        .collect();
+    assert_eq!(names, ["Hôte", "Joueur", "Joueur 2", "Joueur 3"]);
+}
+
 fn start_build(rig: &mut Rig) {
     rig.host.start_build(rig.now);
     rig.pump(200);

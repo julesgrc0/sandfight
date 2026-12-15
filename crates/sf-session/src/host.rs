@@ -1,6 +1,6 @@
 use crate::protocol::{
     BUILD_GRACE_MS, CHECKSUM_INTERVAL, LobbyPlayer, Message, PING_INTERVAL_MS, PROTOCOL_VERSION,
-    RejectReason, decode, encode, sanitize_chat, sanitize_name,
+    RejectReason, decode, encode, sanitize_chat, sanitize_name, unique_name,
 };
 use sf_core::IRect;
 use sf_game::{
@@ -325,7 +325,8 @@ impl<T: Transport> HostSession<T> {
     }
 
     fn ping_clients(&mut self) {
-        if self.phase != HostPhase::Playing || self.now_ms < self.next_ping_ms {
+        let pinging = matches!(self.phase, HostPhase::Build { .. } | HostPhase::Playing);
+        if !pinging || self.now_ms < self.next_ping_ms {
             return;
         }
         self.next_ping_ms = self.now_ms + PING_INTERVAL_MS;
@@ -484,14 +485,16 @@ impl<T: Transport> HostSession<T> {
             .iter()
             .position(|player| player.index > index)
             .unwrap_or(self.players.len());
-        self.players.insert(
-            position,
-            LobbyPlayer {
-                peer,
-                index,
-                name: sanitize_name(name),
-            },
-        );
+        let name = {
+            let taken: Vec<&str> = self
+                .players
+                .iter()
+                .map(|player| player.name.as_str())
+                .collect();
+            unique_name(&sanitize_name(name), &taken)
+        };
+        self.players
+            .insert(position, LobbyPlayer { peer, index, name });
         self.send(peer, &Message::Welcome { index });
         self.broadcast_lobby();
     }

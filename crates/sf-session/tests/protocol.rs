@@ -1,7 +1,7 @@
 use sf_game::{Buttons, Command, GameSettings, TickInput, ZoneData};
 use sf_session::{
     LobbyPlayer, MAX_CHAT_CHARS, MAX_MESSAGE, MAX_NAME_CHARS, Message, PROTOCOL_VERSION,
-    ProtocolError, RejectReason, decode, encode, sanitize_chat, sanitize_name,
+    ProtocolError, RejectReason, decode, encode, sanitize_chat, sanitize_name, unique_name,
 };
 
 fn sample_input() -> TickInput {
@@ -129,6 +129,25 @@ fn names_are_sanitized() {
     assert_eq!(sanitize_name(""), "Joueur");
     assert_eq!(sanitize_name("<>"), "Joueur");
     assert_eq!(sanitize_name("Jean-Luc_2 ç"), "Jean-Luc_2 ç");
+}
+
+#[test]
+fn names_are_made_unique() {
+    assert_eq!(unique_name("Joueur", &[]), "Joueur");
+    assert_eq!(unique_name("Joueur", &["Hôte"]), "Joueur");
+    assert_eq!(unique_name("Joueur", &["Joueur"]), "Joueur 2");
+    assert_eq!(unique_name("Joueur", &["Joueur", "Joueur 2"]), "Joueur 3");
+    assert_eq!(unique_name("Joueur", &["Joueur", "Joueur 3"]), "Joueur 2");
+}
+
+#[test]
+fn unique_names_are_truncated_to_the_limit() {
+    let long = "a".repeat(MAX_NAME_CHARS);
+    let second = unique_name(&long, &[long.as_str()]);
+    assert_eq!(second.chars().count(), MAX_NAME_CHARS);
+    assert_eq!(second, format!("{} 2", "a".repeat(MAX_NAME_CHARS - 2)));
+    let third = unique_name(&long, &[long.as_str(), second.as_str()]);
+    assert_eq!(third, format!("{} 3", "a".repeat(MAX_NAME_CHARS - 2)));
 }
 
 #[test]
