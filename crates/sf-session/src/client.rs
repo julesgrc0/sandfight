@@ -17,6 +17,7 @@ pub enum ClientPhase {
     Build,
     Playing,
     Rejected(RejectReason),
+    Failed(String),
     Over,
 }
 
@@ -205,6 +206,10 @@ impl<T: Transport> ClientSession<T> {
         self.game.as_ref()
     }
 
+    pub fn game_mut(&mut self) -> Option<&mut Game> {
+        self.game.as_mut()
+    }
+
     fn send(&mut self, message: &Message) {
         self.transport.send(HOST, &encode(message));
     }
@@ -219,7 +224,10 @@ impl<T: Transport> ClientSession<T> {
                 self.send(&hello);
             }
             TransportEvent::Disconnected(HOST) => {
-                if !matches!(self.phase, ClientPhase::Rejected(_)) {
+                if !matches!(
+                    self.phase,
+                    ClientPhase::Rejected(_) | ClientPhase::Failed(_)
+                ) {
                     self.phase = ClientPhase::Over;
                 }
             }
@@ -228,7 +236,12 @@ impl<T: Transport> ClientSession<T> {
                 Ok(message) => self.handle_message(peer, message),
                 Err(error) => log::warn!("message ignoré de {peer}: {error}"),
             },
-            TransportEvent::Failed(reason) => log::warn!("transport en échec: {reason}"),
+            TransportEvent::Failed(reason) => {
+                log::warn!("transport en échec: {reason}");
+                if !matches!(self.phase, ClientPhase::Rejected(_) | ClientPhase::Over) {
+                    self.phase = ClientPhase::Failed(reason);
+                }
+            }
         }
     }
 

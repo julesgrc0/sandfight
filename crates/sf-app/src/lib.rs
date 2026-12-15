@@ -14,6 +14,7 @@ pub mod hotseat;
 pub mod hud;
 pub mod input;
 pub mod layout;
+pub mod match_source;
 pub mod net_backend;
 pub mod online;
 pub mod sandbox;

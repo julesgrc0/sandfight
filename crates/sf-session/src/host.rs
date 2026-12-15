@@ -227,6 +227,14 @@ impl<T: Transport> HostSession<T> {
         self.game.as_ref()
     }
 
+    pub fn game_mut(&mut self) -> Option<&mut Game> {
+        self.game.as_mut()
+    }
+
+    pub fn settings(&self) -> &GameSettings {
+        &self.settings
+    }
+
     fn take_input(&mut self, active: Option<u8>) -> TickInput {
         let local_commands = std::mem::take(&mut self.local_input.commands);
         let remote_commands = std::mem::take(&mut self.remote_input.commands);

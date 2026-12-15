@@ -60,13 +60,22 @@ pub fn host_transport(code: RoomCode, server: SignalingServer) -> AppTransport {
     ))
 }
 
+pub fn new_room_code() -> RoomCode {
+    RoomCode::generate(entropy())
+}
+
 pub fn join_transport(link: &JoinLink, name: &str) -> AppTransport {
+    let server = link
+        .signaling
+        .as_deref()
+        .and_then(|spec| SignalingServer::parse(spec).ok())
+        .unwrap_or_else(default_server);
     open(RtcCore::new(
         Role::Join {
             link: link.clone(),
             name: name.to_string(),
         },
-        default_server(),
+        server,
         ice_servers(),
         entropy(),
     ))

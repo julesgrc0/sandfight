@@ -7,6 +7,10 @@ pub enum Screen {
     RoundEnd,
     MatchEnd,
     Sandbox,
+    HostLobby,
+    JoinForm,
+    ClientLobby,
+    Failed(String),
     Paused(Box<Screen>),
 }
 
@@ -23,6 +27,10 @@ pub enum MenuItem {
 pub enum ScreenEvent {
     Menu(MenuItem),
     StartLocal,
+    StartOnline,
+    JoinOnline,
+    OnlineBuild,
+    Failed(String),
     BuildDone,
     RoundOver,
     MatchOver,
@@ -36,8 +44,8 @@ pub enum ScreenEvent {
 pub const MENU_ITEMS: [(MenuItem, &str, bool); 5] = [
     (MenuItem::Local, "Partie locale", true),
     (MenuItem::Sandbox, "Bac à sable", true),
-    (MenuItem::Host, "Héberger", false),
-    (MenuItem::Join, "Rejoindre", false),
+    (MenuItem::Host, "Héberger", true),
+    (MenuItem::Join, "Rejoindre", true),
     (MenuItem::Quit, "Quitter", true),
 ];
 
@@ -45,7 +53,22 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
     match (current, event) {
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Local)) => Some(Screen::LocalSetup),
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Sandbox)) => Some(Screen::Sandbox),
-        (Screen::Sandbox | Screen::LocalSetup, ScreenEvent::Back) => Some(Screen::Menu),
+        (Screen::Menu, ScreenEvent::Menu(MenuItem::Host)) => Some(Screen::HostLobby),
+        (Screen::Menu, ScreenEvent::Menu(MenuItem::Join)) => Some(Screen::JoinForm),
+        (
+            Screen::Sandbox
+            | Screen::LocalSetup
+            | Screen::HostLobby
+            | Screen::JoinForm
+            | Screen::ClientLobby
+            | Screen::Failed(_),
+            ScreenEvent::Back,
+        ) => Some(Screen::Menu),
+        (Screen::JoinForm, ScreenEvent::JoinOnline) => Some(Screen::ClientLobby),
+        (Screen::HostLobby, ScreenEvent::StartOnline) => Some(Screen::Build),
+        (Screen::ClientLobby, ScreenEvent::OnlineBuild) => Some(Screen::Build),
+        (Screen::Menu | Screen::Failed(_), ScreenEvent::Failed(_)) => None,
+        (_, ScreenEvent::Failed(reason)) => Some(Screen::Failed(reason.clone())),
         (Screen::LocalSetup, ScreenEvent::StartLocal) => Some(Screen::Build),
         (Screen::Build, ScreenEvent::BuildDone) => Some(Screen::Battle),
         (Screen::Battle, ScreenEvent::RoundOver) => Some(Screen::RoundEnd),
@@ -115,6 +138,54 @@ mod tests {
     }
 
     #[test]
+    fn online_screen_transitions() {
+        assert_eq!(
+            go(Screen::Menu, ScreenEvent::Menu(MenuItem::Host)),
+            Some(Screen::HostLobby)
+        );
+        assert_eq!(
+            go(Screen::Menu, ScreenEvent::Menu(MenuItem::Join)),
+            Some(Screen::JoinForm)
+        );
+        assert_eq!(
+            go(Screen::JoinForm, ScreenEvent::JoinOnline),
+            Some(Screen::ClientLobby)
+        );
+        assert_eq!(
+            go(Screen::HostLobby, ScreenEvent::StartOnline),
+            Some(Screen::Build)
+        );
+        assert_eq!(
+            go(Screen::ClientLobby, ScreenEvent::OnlineBuild),
+            Some(Screen::Build)
+        );
+        assert_eq!(
+            go(Screen::Build, ScreenEvent::BuildDone),
+            Some(Screen::Battle)
+        );
+        for screen in [Screen::HostLobby, Screen::JoinForm, Screen::ClientLobby] {
+            assert_eq!(go(screen, ScreenEvent::Back), Some(Screen::Menu));
+        }
+        let failed = Screen::Failed("Salon plein".to_string());
+        for screen in [
+            Screen::JoinForm,
+            Screen::ClientLobby,
+            Screen::HostLobby,
+            Screen::Build,
+            Screen::Battle,
+            Screen::RoundEnd,
+        ] {
+            assert_eq!(
+                go(screen, ScreenEvent::Failed("Salon plein".to_string())),
+                Some(failed.clone())
+            );
+        }
+        assert_eq!(go(failed, ScreenEvent::Back), Some(Screen::Menu));
+        assert_eq!(go(Screen::Menu, ScreenEvent::Failed("x".to_string())), None);
+        assert_eq!(go(Screen::Menu, ScreenEvent::JoinOnline), None);
+    }
+
+    #[test]
     fn pause_resume_returns_to_the_same_screen() {
         for screen in [Screen::Build, Screen::Battle, Screen::RoundEnd] {
             let paused = go(screen.clone(), ScreenEvent::Pause).unwrap();
@@ -136,7 +207,6 @@ mod tests {
     #[test]
     fn invalid_events_are_ignored() {
         assert_eq!(go(Screen::Menu, ScreenEvent::Back), None);
-        assert_eq!(go(Screen::Menu, ScreenEvent::Menu(MenuItem::Host)), None);
         assert_eq!(go(Screen::Menu, ScreenEvent::Menu(MenuItem::Quit)), None);
         assert_eq!(go(Screen::Battle, ScreenEvent::BuildDone), None);
         assert_eq!(go(Screen::Menu, ScreenEvent::Pause), None);
@@ -153,8 +223,8 @@ mod tests {
             vec![
                 (MenuItem::Local, "Partie locale", true),
                 (MenuItem::Sandbox, "Bac à sable", true),
-                (MenuItem::Host, "Héberger", false),
-                (MenuItem::Join, "Rejoindre", false),
+                (MenuItem::Host, "Héberger", true),
+                (MenuItem::Join, "Rejoindre", true),
                 (MenuItem::Quit, "Quitter", true),
             ]
         );

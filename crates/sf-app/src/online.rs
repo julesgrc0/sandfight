@@ -1,12 +1,39 @@
 use sf_game::{BuildCanvas, Game, GameSettings, TickInput};
-use sf_net::{RoomCode, Transport};
-use sf_session::{ClientPhase, ClientSession, HostPhase, HostSession, LobbyPlayer, RejectReason};
+use sf_net::{JoinLink, RoomCode, Transport};
+use sf_session::{
+    ClientPhase, ClientSession, HostPhase, HostSession, LobbyPlayer, RejectReason, sanitize_name,
+};
 
 pub const MAX_ONLINE_PLAYERS: usize = 4;
 pub const CONNECT_HINT_MS: u64 = 8_000;
 
 const MIN_ONLINE_PLAYERS: usize = 2;
 const HOST_LEFT_TEXT: &str = "L'hôte a quitté la partie";
+pub const CONNECT_HINT_TEXT: &str = "Connexion lente : vérifiez le code ou le réseau";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct JoinFormState {
+    pub link: Option<JoinLink>,
+    pub name: String,
+}
+
+pub fn join_form_state(code_text: &str, name_text: &str) -> JoinFormState {
+    JoinFormState {
+        link: JoinLink::parse(code_text.trim()).ok(),
+        name: sanitize_name(name_text),
+    }
+}
+
+pub fn lobby_rows(players: &[LobbyPlayer], local_index: Option<u8>) -> Vec<(String, bool)> {
+    players
+        .iter()
+        .map(|player| (player.name.clone(), Some(player.index) == local_index))
+        .collect()
+}
+
+pub fn connect_hint_due(started_ms: u64, now_ms: u64) -> bool {
+    now_ms.saturating_sub(started_ms) >= CONNECT_HINT_MS
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OnlinePhase {
@@ -109,6 +136,7 @@ impl<T: Transport> OnlineMatch<T> {
                 ClientPhase::Rejected(reason) => {
                     OnlinePhase::Failed(rejection_text(*reason).to_string())
                 }
+                ClientPhase::Failed(reason) => OnlinePhase::Failed(reason.clone()),
                 ClientPhase::Over if self.left || self.client_match_finished(session) => {
                     OnlinePhase::Over
                 }
@@ -190,6 +218,20 @@ impl<T: Transport> OnlineMatch<T> {
         }
     }
 
+    pub fn game_mut(&mut self) -> Option<&mut Game> {
+        match &mut self.session {
+            Session::Host { session, .. } => session.game_mut(),
+            Session::Client(session) => session.game_mut(),
+        }
+    }
+
+    pub fn settings(&self) -> Option<GameSettings> {
+        match &self.session {
+            Session::Host { session, .. } => Some(session.settings().clone()),
+            Session::Client(session) => session.settings().cloned(),
+        }
+    }
+
     pub fn leave(&mut self) {
         self.left = true;
         match &mut self.session {
@@ -202,7 +244,25 @@ impl<T: Transport> OnlineMatch<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_net::{MemoryNetwork, MemoryTransport};
+    use sf_net::{MemoryNetwork, MemoryTransport, PeerId, TransportEvent};
+
+    struct FailingTransport {
+        reason: String,
+    }
+
+    impl Transport for FailingTransport {
+        fn poll(&mut self, out: &mut Vec<TransportEvent>) {
+            out.push(TransportEvent::Failed(self.reason.clone()));
+        }
+
+        fn send(&mut self, _to: PeerId, _payload: &[u8]) {}
+
+        fn disconnect(&mut self, _peer: PeerId) {}
+
+        fn peers(&self) -> Vec<PeerId> {
+            Vec::new()
+        }
+    }
 
     const STEP_MS: u32 = 16;
 
@@ -358,6 +418,67 @@ mod tests {
         assert_eq!(
             rig.clients[1].phase(),
             OnlinePhase::Failed("Partie déjà commencée".to_string())
+        );
+    }
+
+    #[test]
+    fn join_form_accepts_codes_and_links() {
+        for accepted in [" k7q2mx ", "sf://join/K7Q2MX", "https://x.y/#join=K7Q2MX"] {
+            let state = join_form_state(accepted, "Zoé");
+            assert_eq!(
+                state.link.map(|link| link.code.as_str().to_string()),
+                Some("K7Q2MX".to_string()),
+                "{accepted}"
+            );
+            assert_eq!(state.name, "Zoé");
+        }
+        for refused in ["", "K7Q2", "hello world"] {
+            assert!(join_form_state(refused, "").link.is_none(), "{refused}");
+        }
+        assert_eq!(join_form_state("K7Q2MX", "  ").name, "Joueur");
+    }
+
+    #[test]
+    fn lobby_rows_mark_the_local_player() {
+        let players = vec![
+            LobbyPlayer {
+                peer: 0,
+                index: 0,
+                name: "Hôte".to_string(),
+            },
+            LobbyPlayer {
+                peer: 1,
+                index: 1,
+                name: "Zoé".to_string(),
+            },
+        ];
+        assert_eq!(
+            lobby_rows(&players, Some(1)),
+            vec![("Hôte".to_string(), false), ("Zoé".to_string(), true)]
+        );
+        assert_eq!(
+            lobby_rows(&players, None),
+            vec![("Hôte".to_string(), false), ("Zoé".to_string(), false)]
+        );
+    }
+
+    #[test]
+    fn connect_hint_appears_after_the_delay() {
+        assert!(!connect_hint_due(1_000, 1_000 + CONNECT_HINT_MS - 1));
+        assert!(connect_hint_due(1_000, 1_000 + CONNECT_HINT_MS));
+    }
+
+    #[test]
+    fn wrong_code_fails_with_reason() {
+        let transport = FailingTransport {
+            reason: "salon introuvable".to_string(),
+        };
+        let mut online = OnlineMatch::join(transport, "Joueur");
+        assert_eq!(online.phase(), OnlinePhase::Connecting);
+        online.update(16);
+        assert_eq!(
+            online.phase(),
+            OnlinePhase::Failed("salon introuvable".to_string())
         );
     }
 
