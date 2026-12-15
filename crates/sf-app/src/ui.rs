@@ -1012,7 +1012,7 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let (items, right) = setup_items(setup.seats.len());
+        let (items, right) = setup_items();
         let mut plan = MenuPlan::new(screen, &metrics, &items, Some(right));
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
@@ -1022,21 +1022,27 @@ impl UiResources {
         self.draw_title(d, "Partie locale", &title, scale, colors.accent);
         let legend = plan.take().cell(&metrics, 1, 0, 1);
         self.draw_legend(d, "Joueurs", &legend, scale);
-        for (index, seat) in setup.seats.iter().enumerate() {
+        for index in 0..MAX_SEATS {
             let rect = plan.take().cell(&metrics, 1, 0, 1);
-            if self.button(d, bounds(&rect), seat_label(*seat)) {
-                actions.push(SetupAction::CycleSeat(index));
+            if let Some(seat) = setup.seats.get(index) {
+                if self.button(d, bounds(&rect), seat_label(*seat)) {
+                    actions.push(SetupAction::CycleSeat(index));
+                }
+            } else {
+                let free = MenuButton::new("Ajouter")
+                    .icon(Icon::Plus)
+                    .enabled(index == setup.seats.len());
+                if self.menu_button(d, &rect, &free) {
+                    actions.push(SetupAction::AddSeat);
+                }
             }
         }
-        let slot = plan.take();
-        let add = slot.cell(&metrics, 2, 0, 1);
-        let remove = slot.cell(&metrics, 2, 1, 1);
-        let can_add = setup.seats.len() < MAX_SEATS;
-        let can_remove = setup.seats.len() > MIN_SEATS;
-        if self.seat_button(d, &add, Icon::Plus, can_add) {
-            actions.push(SetupAction::AddSeat);
-        }
-        if self.seat_button(d, &remove, Icon::Minus, can_remove) {
+        plan.take();
+        let rect = plan.take().cell(&metrics, 1, 0, 1);
+        let remove = MenuButton::new("Retirer")
+            .icon(Icon::Minus)
+            .enabled(setup.seats.len() > MIN_SEATS);
+        if self.menu_button(d, &rect, &remove) {
             actions.push(SetupAction::RemoveSeat);
         }
         plan.take();
@@ -1053,17 +1059,6 @@ impl UiResources {
         }
         self.end_reveal(d);
         actions
-    }
-
-    fn seat_button(
-        &self,
-        d: &mut impl RaylibDraw,
-        rect: &ViewRect,
-        icon: Icon,
-        enabled: bool,
-    ) -> bool {
-        let emphasis = Emphasis::Normal;
-        self.press(d, bounds(rect), ("", Some(icon)), emphasis, enabled)
     }
 }
 
