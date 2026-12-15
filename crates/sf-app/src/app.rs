@@ -4,7 +4,7 @@ use crate::audio::SoundBank;
 use crate::backdrop::{self, Backdrop};
 use crate::battle_view::{BattleView, Blend, HudFrame, WorldFrame};
 use crate::battle_zoom::{ZoomSource, zoom_camera};
-use crate::bench::{BenchProbe, FrameSample};
+use crate::bench::{BenchProbe, FrameSample, MenuProbe};
 use crate::bindings::Action;
 use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
@@ -309,6 +309,7 @@ pub struct App {
     backdrop: Backdrop,
     ui: UiResources,
     probe: Option<BenchProbe>,
+    menu_probe: Option<MenuProbe>,
     key_names: KeyNames,
     pub(crate) rl: RaylibHandle,
     thread: RaylibThread,
@@ -404,6 +405,7 @@ impl App {
             coarse,
             backdrop,
             probe: None,
+            menu_probe: None,
             key_names: KeyNames::default(),
             rl,
             thread,
@@ -669,6 +671,35 @@ impl App {
         self.probe.take()
     }
 
+    #[cfg(not(target_os = "emscripten"))]
+    pub(crate) fn start_bench_menu(&mut self, graphics: GraphicsSettings, backdrop_visible: bool) {
+        self.settings.graphics = graphics;
+        self.apply_graphics();
+        self.run = None;
+        self.screen = Screen::Menu;
+        self.backdrop.configure_bench(backdrop_visible);
+        self.menu_probe = Some(MenuProbe::new(crate::bench::WARMUP_SECONDS));
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    pub(crate) fn bench_menu_elapsed(&self) -> f32 {
+        self.menu_probe.as_ref().map_or(0.0, MenuProbe::elapsed)
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    pub(crate) fn finish_bench_menu(&mut self) -> Option<MenuProbe> {
+        self.backdrop.reset_bench();
+        self.menu_probe.take()
+    }
+
+    fn record_menu_frame(&mut self) {
+        let seconds = self.rl.get_frame_time();
+        if let Some(probe) = self.menu_probe.as_mut() {
+            let (update_ms, draw_ms) = self.backdrop.timings_ms();
+            probe.record(seconds, update_ms, draw_ms);
+        }
+    }
+
     fn start_match_seeded(&mut self, seed: u64) {
         let settings = self.setup.settings.sanitized();
         let seats = self.setup.seats.clone();
@@ -800,6 +831,7 @@ impl App {
             Screen::ClientLobby => self.frame_client_lobby(),
             Screen::Failed(reason) => self.frame_failed(&reason),
         }
+        self.record_menu_frame();
     }
 
     fn poll_pad(&mut self) {
