@@ -57,6 +57,7 @@ pub(super) fn react_lava(world: &mut World, x: i32, y: i32, tick: &Tick) -> bool
                 world.transform(nx, ny, Material::Steam, tick);
                 return true;
             }
+            Material::Empty | Material::Lava => {}
             Material::Ice => {
                 reactive = true;
                 if dice.chance(1, 8) {

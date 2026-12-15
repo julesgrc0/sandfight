@@ -115,24 +115,26 @@ impl World {
     }
 
     fn scan_rightward(&mut self, column: i32, row: i32, y: i32, tick: &Tick) {
-        let dirty = self.chunks.dirty(column, row);
-        if !(dirty.min_y..=dirty.max_y).contains(&y) {
+        let slot = self.chunks.slot(column, row);
+        let dirty = self.chunks.dirty_at(slot);
+        if y < dirty.min_y || y > dirty.max_y {
             return;
         }
         let mut x = dirty.min_x;
-        while x <= self.chunks.dirty(column, row).max_x {
+        while x <= self.chunks.dirty_at(slot).max_x {
             self.visit(x, y, tick);
             x += 1;
         }
     }
 
     fn scan_leftward(&mut self, column: i32, row: i32, y: i32, tick: &Tick) {
-        let dirty = self.chunks.dirty(column, row);
-        if !(dirty.min_y..=dirty.max_y).contains(&y) {
+        let slot = self.chunks.slot(column, row);
+        let dirty = self.chunks.dirty_at(slot);
+        if y < dirty.min_y || y > dirty.max_y {
             return;
         }
         let mut x = dirty.max_x;
-        while x >= self.chunks.dirty(column, row).min_x {
+        while x >= self.chunks.dirty_at(slot).min_x {
             self.visit(x, y, tick);
             x -= 1;
         }

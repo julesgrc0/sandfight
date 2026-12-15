@@ -187,3 +187,26 @@ Le wasm a grossi de 40 % depuis la dernière mesure (ajout du réseau).
 | 1 | World::step, liquides sur Immense | 3,55 ms (40 % de chunks éveillés) | Chaque liquide actif relit les cellules voisines à chaque tick : `flow` appelle `empty_run` dans les deux sens (crates/sf-sim/src/step/mod.rs:192 et :210), `fall` teste trois cases (:162, :174), et la lave refait `can_fall`/`can_flow` (crates/sf-sim/src/step/liquid.rs:16-24, :29-32) plus `react_lava`. Chaque déplacement appelle `move_cell` (crates/sf-sim/src/step/mod.rs:227) qui remarque deux cellules pour le rendu et réveille un rectangle 3x3 via `ChunkGrid::mark` (crates/sf-sim/src/chunk.rs:50), ce qui maintient les chunks éveillés. |
 | 2 | World::step, sable sur Immense | 2,07 ms (39 % de chunks éveillés) | Même mécanique : réveil par `mark` à chaque déplacement (crates/sf-sim/src/step/mod.rs:239, crates/sf-sim/src/chunk.rs:50-62) et relecture de `chunks.dirty` à chaque cellule dans la boucle de balayage (crates/sf-sim/src/step/mod.rs:117-139) ; le balayage visite aussi toutes les cellules des rectangles sales, vides comprises (:141). |
 | 3 | Resync et snapshot sur Immense | 475 Ko de resync, 0,96 ms de World::snapshot, 1,11 ms de Game::save, 0,51 ms de checksum | `Game::save` sérialise toute la grille via postcard sans compression par plages (crates/sf-game/src/save.rs:124-129), d'où 1,08 Mo avant lz4 ; le snapshot de monde pousse des plages cellule par cellule (crates/sf-sim/src/encode.rs:102-123, :153-155, :210-228) ; le checksum traite quatre octets par cellule (crates/sf-sim/src/world.rs:127-136). |
+
+## Optimisation de World::step 2026-12-15
+
+Branche perf/sim-step, même machine et même exemple (`cargo run --release -p sf-sim --example perf_audit`). Le test `crates/sf-sim/tests/golden_step.rs` fige le checksum après 600 ticks des trois scènes sur Grande ; il est resté vert, le résultat est donc identique bit à bit.
+
+Gardé : `ChunkGrid::mark` sans intersection ni union générique (bornes bornées à la main, chunk calculé par division non signée, cas d'un seul chunk traité directement, écriture des bornes seulement si elles changent), lecture de l'index du chunk une seule fois par rangée dans le balayage, `react_lava` qui ignore les voisins vides ou de lave.
+
+Essayé et abandonné, sans gain mesurable ou plus lent : hachage de la cellule calculé une seule fois pour les liquides, accès direct aux cellules dans `drift` et `empty_run`, tête du hachage précalculée par colonne, `mark_render` sans branche.
+
+Médiane en ms par tick (120 ticks depuis l'état initial) :
+
+| Taille | Scène | Avant | Après |
+|---|---|---|---|
+| Petite | sable | 0,398 | 0,167 |
+| Petite | liquides | 0,436 | 0,351 |
+| Moyenne | sable | 0,509 | 0,360 |
+| Moyenne | liquides | 0,935 | 0,763 |
+| Grande | sable | 0,911 | 0,641 |
+| Grande | liquides | 1,634 | 1,335 |
+| Immense | sable | 2,065 | 1,447 |
+| Immense | liquides | 3,547 | 2,823 |
+
+Objectifs sur Immense : sable < 1,2 ms (atteint 1,45 ms) et liquides < 2,0 ms (atteint 2,82 ms). Ils ne sont pas atteints : le sable déplace environ 155 000 cellules par tick (9 ns par déplacement) et les liquides environ 110 000 pour 186 000 visites ; descendre plus bas demanderait de changer l'ordre de parcours ou les tirages, donc le comportement.
