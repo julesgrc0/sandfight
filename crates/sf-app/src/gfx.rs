@@ -180,6 +180,25 @@ impl GridView {
         mode.draw_texture(&self.texture, -origin.0, -origin.1, Color::WHITE);
     }
 
+    pub fn draw_cover(&self, d: &mut impl RaylibDraw, screen: (i32, i32)) {
+        let scale = crate::backdrop::cover_scale(self.grid_size, screen);
+        let width = (self.grid_size.0 * scale) as f32;
+        let height = (self.grid_size.1 * scale) as f32;
+        d.draw_texture_pro(
+            &self.texture,
+            Rectangle::new(0.0, 0.0, self.grid_size.0 as f32, self.grid_size.1 as f32),
+            Rectangle::new(
+                ((screen.0 as f32 - width) / 2.0).floor(),
+                ((screen.1 as f32 - height) / 2.0).floor(),
+                width,
+                height,
+            ),
+            Vector2::zero(),
+            0.0,
+            Color::WHITE,
+        );
+    }
+
     pub fn draw(&self, d: &mut impl RaylibDraw, camera: &Camera, viewport: &ViewRect) {
         let offset = camera.target_offset_px((viewport.w, viewport.h));
         let (width, height) = (self.target_size.0 as f32, self.target_size.1 as f32);

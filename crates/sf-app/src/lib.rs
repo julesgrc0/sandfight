@@ -3,6 +3,7 @@ pub mod anim;
 pub mod app;
 pub mod atlas;
 pub mod audio;
+pub mod backdrop;
 pub mod battle_view;
 pub mod battle_zoom;
 pub mod bench;
