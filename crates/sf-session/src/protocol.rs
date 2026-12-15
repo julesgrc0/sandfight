@@ -1,0 +1,136 @@
+use serde::{Deserialize, Serialize};
+use sf_game::{GameSettings, TickInput, ZoneData};
+use sf_net::PeerId;
+
+pub const PROTOCOL_VERSION: u16 = 1;
+pub const MAX_MESSAGE: usize = 4 * 1024 * 1024;
+pub const MAX_NAME_CHARS: usize = 16;
+pub const MAX_CHAT_CHARS: usize = 200;
+pub const CHECKSUM_INTERVAL: u64 = 60;
+pub const MAX_CATCH_UP_TICKS: u32 = 8;
+pub const BUILD_GRACE_MS: u64 = 5_000;
+pub const PING_INTERVAL_MS: u64 = 2_000;
+
+const DEFAULT_NAME: &str = "Joueur";
+const FRENCH_LETTERS: &str = "éèêëàâäùûüîïôöçÉÈÊËÀÂÄÙÛÜÎÏÔÖÇ";
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LobbyPlayer {
+    pub peer: PeerId,
+    pub index: u8,
+    pub name: String,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RejectReason {
+    Full,
+    BadVersion,
+    AlreadyStarted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Message {
+    Hello {
+        version: u16,
+        name: String,
+    },
+    Welcome {
+        index: u8,
+    },
+    Reject(RejectReason),
+    LobbyState {
+        settings: GameSettings,
+        players: Vec<LobbyPlayer>,
+    },
+    StartBuild {
+        settings: GameSettings,
+        player_count: u8,
+        index: u8,
+        seconds: u32,
+        seed: u64,
+    },
+    ZoneSubmit(ZoneData),
+    MatchStart {
+        map: Vec<u8>,
+        seed: u64,
+        player_count: u8,
+    },
+    Input {
+        tick: u64,
+        input: TickInput,
+    },
+    Frame {
+        tick: u64,
+        input: TickInput,
+    },
+    Checksum {
+        tick: u64,
+        value: u64,
+    },
+    Resync {
+        tick: u64,
+        state: Vec<u8>,
+    },
+    RoundEnd {
+        round: u32,
+    },
+    Ping {
+        nonce: u32,
+    },
+    Pong {
+        nonce: u32,
+    },
+    Chat {
+        from: u8,
+        text: String,
+    },
+    Leave,
+}
+
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+pub enum ProtocolError {
+    #[error("message trop grand")]
+    TooLarge,
+    #[error("message illisible")]
+    Malformed,
+}
+
+pub fn encode(message: &Message) -> Vec<u8> {
+    postcard::to_allocvec(message).unwrap_or_default()
+}
+
+pub fn decode(bytes: &[u8]) -> Result<Message, ProtocolError> {
+    if bytes.len() > MAX_MESSAGE {
+        return Err(ProtocolError::TooLarge);
+    }
+    let (message, rest) =
+        postcard::take_from_bytes::<Message>(bytes).map_err(|_| ProtocolError::Malformed)?;
+    if rest.is_empty() {
+        Ok(message)
+    } else {
+        Err(ProtocolError::Malformed)
+    }
+}
+
+fn is_name_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || FRENCH_LETTERS.contains(c) || matches!(c, ' ' | '-' | '_')
+}
+
+pub fn sanitize_name(raw: &str) -> String {
+    let kept: String = raw.chars().filter(|&c| is_name_char(c)).collect();
+    let name: String = kept.trim().chars().take(MAX_NAME_CHARS).collect();
+    if name.is_empty() {
+        DEFAULT_NAME.to_string()
+    } else {
+        name
+    }
+}
+
+pub fn sanitize_chat(raw: &str) -> String {
+    let kept: String = raw
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(MAX_CHAT_CHARS)
+        .collect();
+    kept.trim().to_string()
+}

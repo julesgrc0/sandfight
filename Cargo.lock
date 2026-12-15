@@ -2647,6 +2647,7 @@ version = "0.1.0"
 dependencies = [
  "log",
  "postcard",
+ "proptest",
  "serde",
  "sf-core",
  "sf-game",

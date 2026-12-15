@@ -667,3 +667,27 @@ impl Game {
         self.enter(Phase::Settle, SETTLE_MAX_TICKS);
     }
 }
+
+impl Game {
+    pub fn forfeit(&mut self, player: u8) {
+        if usize::from(player) >= self.player_count {
+            return;
+        }
+        for unit in self
+            .units
+            .iter_mut()
+            .filter(|unit| unit.alive && unit.player == player)
+        {
+            unit.alive = false;
+            unit.hp = 0;
+            self.events.push(GameEvent::UnitDied { unit: unit.id });
+        }
+        let turn_running = matches!(
+            self.phase,
+            Phase::TurnIntro | Phase::Action | Phase::Retreat
+        );
+        if turn_running && self.active_player == Some(player) {
+            self.enter(Phase::Resolve, RESOLVE_MAX_TICKS);
+        }
+    }
+}
