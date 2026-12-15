@@ -43,7 +43,7 @@ Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il e
 
 ## Rejoindre une partie
 
-- Code : l'hôte affiche un code de six caractères ; dans "Rejoindre", saisissez-le (minuscules et espaces acceptés).
+- Code : l'hôte affiche un code de six caractères ; dans En ligne puis "Rejoindre", saisissez-le (minuscules et espaces acceptés).
 - Lien : "Copier le lien" donne `sf://join/CODE` sur ordinateur et `#join=CODE` sur le web ; le coller dans "Rejoindre" fonctionne, et ouvrir le lien lance le jeu et rejoint directement. Un second lancement démarre une nouvelle instance qui rejoint.
 - Serveur de signalisation : `SF_SIGNAL=hote:port` sur ordinateur, ou `?signal=hote:port` dans l'adresse de la page web, remplace le serveur public ; le lien copié porte alors `?s=` ou `&s=` avec ce serveur.
 
