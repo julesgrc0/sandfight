@@ -15,7 +15,8 @@ describe('renderInstallScript', () => {
 	});
 
 	it('ships scripts without comments', () => {
-		expect(installSh).not.toMatch(/^\s*#/m);
+		expect(installSh.replace(/^#!\/bin\/sh\n/, '')).not.toMatch(/^\s*#/m);
+		expect(installSh.startsWith('#!/bin/sh\n')).toBe(true);
 		expect(installPs1).not.toMatch(/^\s*#/m);
 	});
 });

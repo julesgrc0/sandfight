@@ -1,3 +1,4 @@
+#!/bin/sh
 set -eu
 
 REPO="__REPO__"
@@ -41,9 +42,13 @@ else
 	fail "curl ou wget est nécessaire"
 fi
 
-rm -rf "$HOME_DIR"
-mkdir -p "$HOME_DIR" "$BIN_DIR"
-tar -xzf "$tmp/$archive" -C "$HOME_DIR"
+mkdir -p "$tmp/extract" "$HOME_DIR" "$BIN_DIR"
+tar -xzf "$tmp/$archive" -C "$tmp/extract"
+for item in sandfight README.md CREDITS.md; do
+	[ -f "$tmp/extract/$item" ] || continue
+	cp -f "$tmp/extract/$item" "$HOME_DIR/$item"
+done
+[ -f "$HOME_DIR/sandfight" ] || fail "archive invalide : sandfight est absent"
 chmod +x "$HOME_DIR/sandfight"
 ln -sf "$HOME_DIR/sandfight" "$BIN_DIR/sandfight"
 
@@ -52,5 +57,5 @@ printf 'Lancez le jeu avec la commande : sandfight\n'
 
 case ":$PATH:" in
 	*":$BIN_DIR:"*) ;;
-	*) printf 'Attention : %s n est pas dans votre PATH. Ajoutez-le pour lancer sandfight depuis un terminal.\n' "$BIN_DIR" ;;
+	*) printf "Attention : %s n'est pas dans votre PATH. Ajoutez-le pour lancer sandfight depuis un terminal.\n" "$BIN_DIR" ;;
 esac

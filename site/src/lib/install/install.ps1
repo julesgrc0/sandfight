@@ -21,11 +21,19 @@ $temp = Join-Path ([System.IO.Path]::GetTempPath()) $archive
 Write-Host "Téléchargement de $url"
 Invoke-WebRequest -Uri $url -OutFile $temp -UseBasicParsing
 
-if (Test-Path $target) {
-    Remove-Item -Recurse -Force $target
+$extract = Join-Path ([System.IO.Path]::GetTempPath()) 'sandfight-extract'
+if (Test-Path $extract) {
+    Remove-Item -Recurse -Force $extract
 }
+Expand-Archive -Path $temp -DestinationPath $extract -Force
 New-Item -ItemType Directory -Force -Path $target | Out-Null
-Expand-Archive -Path $temp -DestinationPath $target -Force
+foreach ($item in 'sandfight.exe', 'README.md', 'CREDITS.md') {
+    $source = Join-Path $extract $item
+    if (Test-Path $source) {
+        Copy-Item -Force -Path $source -Destination (Join-Path $target $item)
+    }
+}
+Remove-Item -Recurse -Force $extract
 Remove-Item -Force $temp
 
 $shell = New-Object -ComObject WScript.Shell
