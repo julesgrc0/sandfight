@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | web [--release] | serve [--port N] | sheets>";
+pub const USAGE: &str = "usage : cargo xtask <ci | web [--release] | serve [--port N] | sheets | package | site [--release]>";
 pub const DEFAULT_PORT: u16 = 8080;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -9,6 +9,8 @@ pub enum Command {
     Web { release: bool },
     Serve { port: u16 },
     Sheets,
+    Package,
+    Site { release: bool },
 }
 
 pub fn parse(args: &[String]) -> Result<Command> {
@@ -16,6 +18,9 @@ pub fn parse(args: &[String]) -> Result<Command> {
     match words.as_slice() {
         ["ci"] => Ok(Command::Ci),
         ["sheets"] => Ok(Command::Sheets),
+        ["package"] => Ok(Command::Package),
+        ["site"] => Ok(Command::Site { release: false }),
+        ["site", "--release"] => Ok(Command::Site { release: true }),
         ["web"] => Ok(Command::Web { release: false }),
         ["web", "--release"] => Ok(Command::Web { release: true }),
         ["serve"] => Ok(Command::Serve { port: DEFAULT_PORT }),
@@ -39,6 +44,15 @@ mod tests {
     fn parses_every_command() {
         assert_eq!(parse(&args("ci")).unwrap(), Command::Ci);
         assert_eq!(parse(&args("sheets")).unwrap(), Command::Sheets);
+        assert_eq!(parse(&args("package")).unwrap(), Command::Package);
+        assert_eq!(
+            parse(&args("site")).unwrap(),
+            Command::Site { release: false }
+        );
+        assert_eq!(
+            parse(&args("site --release")).unwrap(),
+            Command::Site { release: true }
+        );
         assert_eq!(
             parse(&args("web")).unwrap(),
             Command::Web { release: false }
@@ -67,6 +81,8 @@ mod tests {
             "serve --port http",
             "serve --port",
             "ci extra",
+            "package --release",
+            "site --fast",
         ] {
             assert!(parse(&args(line)).is_err(), "{line}");
         }
