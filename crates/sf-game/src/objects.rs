@@ -1,0 +1,233 @@
+use crate::event::GameEvent;
+use crate::game::Game;
+use crate::tuning::{
+    CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
+    MINE_FUSE_TICKS, MINE_TRIGGER_RADIUS,
+};
+use crate::weapon::WeaponKind;
+use serde::{Deserialize, Serialize};
+use sf_core::{IRect, IVec2};
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct Mine {
+    pub pos: IVec2,
+    pub owner: u8,
+    pub arm_ticks: u32,
+    pub fuse: Option<u32>,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CrateKind {
+    Health,
+    Ammo(WeaponKind),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct SupplyCrate {
+    pub pos: IVec2,
+    pub kind: CrateKind,
+    pub fall_clock: u32,
+    pub grounded: bool,
+}
+
+impl SupplyCrate {
+    pub fn rect(&self) -> IRect {
+        IRect::from_pos_size(self.pos.x, self.pos.y, CRATE_SIZE, CRATE_SIZE)
+    }
+
+    pub fn center(&self) -> IVec2 {
+        IVec2 {
+            x: self.pos.x + CRATE_SIZE / 2,
+            y: self.pos.y + CRATE_SIZE / 2,
+        }
+    }
+}
+
+fn squared_distance(a: IVec2, b: IVec2) -> i64 {
+    let dx = i64::from(a.x) - i64::from(b.x);
+    let dy = i64::from(a.y) - i64::from(b.y);
+    dx * dx + dy * dy
+}
+
+fn within(a: IVec2, b: IVec2, radius: i32) -> bool {
+    squared_distance(a, b) <= i64::from(radius) * i64::from(radius)
+}
+
+impl Game {
+    pub fn mines(&self) -> &[Mine] {
+        &self.mines
+    }
+
+    pub fn crates(&self) -> &[SupplyCrate] {
+        &self.crates
+    }
+
+    pub fn place_mine(&mut self, at: IVec2, owner: u8) {
+        self.mines.push(Mine {
+            pos: at,
+            owner,
+            arm_ticks: MINE_ARM_TICKS,
+            fuse: None,
+        });
+    }
+
+    pub fn spawn_crate(&mut self, top_left: IVec2, kind: CrateKind) {
+        self.crates.push(SupplyCrate {
+            pos: top_left,
+            kind,
+            fall_clock: 0,
+            grounded: false,
+        });
+    }
+
+    pub(crate) fn drop_crate(&mut self) {
+        let (num, den) = self.settings.crates.chance();
+        if num == 0 || self.rng.range_i32(0, den as i32 - 1) >= num as i32 {
+            return;
+        }
+        let kind = if self.rng.range_i32(0, 1) == 0 {
+            CrateKind::Health
+        } else {
+            self.draw_ammo_kind()
+        };
+        let x = self.rng.range_i32(
+            CRATE_MARGIN,
+            self.world.width() - 1 - CRATE_MARGIN - CRATE_SIZE,
+        );
+        self.spawn_crate(IVec2 { x, y: 0 }, kind);
+        self.events.push(GameEvent::CrateDropped { x, kind });
+    }
+
+    fn draw_ammo_kind(&mut self) -> CrateKind {
+        let stocked: Vec<WeaponKind> = WeaponKind::ALL
+            .into_iter()
+            .filter(|weapon| self.settings.ammo[weapon.index()] >= 0)
+            .collect();
+        if stocked.is_empty() {
+            return CrateKind::Health;
+        }
+        let pick = self.rng.range_i32(0, stocked.len() as i32 - 1);
+        CrateKind::Ammo(stocked[pick as usize])
+    }
+
+    pub(crate) fn disturb_objects(&mut self, at: IVec2, radius: i32) {
+        for mine in &mut self.mines {
+            if within(mine.pos, at, radius + 2) && mine.fuse.is_none_or(|fuse| fuse > 1) {
+                mine.fuse = Some(1);
+            }
+        }
+        let crates = std::mem::take(&mut self.crates);
+        for supply in crates {
+            if within(supply.center(), at, radius + CRATE_SIZE) {
+                let center = supply.center();
+                self.events.push(GameEvent::CrateDestroyed {
+                    x: center.x,
+                    y: center.y,
+                });
+            } else {
+                self.crates.push(supply);
+            }
+        }
+    }
+
+    pub(crate) fn step_mines(&mut self) {
+        let height = self.world.height();
+        let mines = std::mem::take(&mut self.mines);
+        let mut blasts = Vec::new();
+        for mut mine in mines {
+            if mine.pos.y + 1 >= height {
+                continue;
+            }
+            if !self.world.is_blocking(mine.pos.x, mine.pos.y + 1) {
+                mine.pos.y += 1;
+            }
+            match mine.fuse {
+                Some(fuse) if fuse <= 1 => {
+                    blasts.push(mine.pos);
+                    continue;
+                }
+                Some(fuse) => mine.fuse = Some(fuse - 1),
+                None => {
+                    mine.arm_ticks = mine.arm_ticks.saturating_sub(1);
+                    if mine.arm_ticks == 0 && self.unit_near(mine.pos) {
+                        mine.fuse = Some(MINE_FUSE_TICKS);
+                        self.events.push(GameEvent::MineTriggered {
+                            x: mine.pos.x,
+                            y: mine.pos.y,
+                        });
+                    }
+                }
+            }
+            self.mines.push(mine);
+        }
+        let spec = WeaponKind::Mine.spec();
+        for at in blasts {
+            self.explode_at(at, spec.radius, spec.damage, spec.knockback);
+        }
+    }
+
+    fn unit_near(&self, at: IVec2) -> bool {
+        self.units
+            .iter()
+            .any(|unit| unit.alive && within(unit.center(), at, MINE_TRIGGER_RADIUS))
+    }
+
+    pub(crate) fn step_crates(&mut self) {
+        let height = self.world.height();
+        let crates = std::mem::take(&mut self.crates);
+        for mut supply in crates {
+            let rect = supply.rect();
+            if rect.max_y + 1 >= height {
+                continue;
+            }
+            let below = IRect::new(rect.min_x, rect.max_y + 1, rect.max_x, rect.max_y + 1);
+            let supported = self.world.rect_blocked(below);
+            if supply.grounded && !supported {
+                supply.grounded = false;
+                supply.fall_clock = 0;
+            }
+            if !supply.grounded {
+                supply.fall_clock += 1;
+                if supply.fall_clock >= CRATE_FALL_TICKS {
+                    supply.fall_clock = 0;
+                    if supported {
+                        supply.grounded = true;
+                    } else {
+                        supply.pos.y += 1;
+                    }
+                }
+            }
+            if !self.pick_up(&supply) {
+                self.crates.push(supply);
+            }
+        }
+    }
+
+    fn pick_up(&mut self, supply: &SupplyCrate) -> bool {
+        let rect = supply.rect();
+        let Some(index) = self
+            .units
+            .iter()
+            .position(|unit| unit.alive && !unit.rect().intersect(&rect).is_empty())
+        else {
+            return false;
+        };
+        let max_hp = self.settings.unit_hp;
+        let unit = &mut self.units[index];
+        let id = unit.id;
+        match supply.kind {
+            CrateKind::Health => unit.hp = (unit.hp + CRATE_HEAL).min(max_hp),
+            CrateKind::Ammo(weapon) => {
+                let count = &mut self.ammo[usize::from(unit.player)][weapon.index()];
+                if *count >= 0 {
+                    *count = (*count + 1).min(MAX_AMMO);
+                }
+            }
+        }
+        self.events.push(GameEvent::CratePicked {
+            unit: id,
+            kind: supply.kind,
+        });
+        true
+    }
+}

@@ -2,6 +2,7 @@ use crate::arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells};
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
 use crate::input::{Buttons, Command, TickInput};
+use crate::objects::{Mine, SupplyCrate};
 use crate::projectile::{Projectile, ProjectileStep, step_projectile};
 use crate::settings::GameSettings;
 use crate::spawn::drop_positions;
@@ -75,6 +76,8 @@ pub struct Game {
     pub(crate) scores: Vec<u8>,
     pub(crate) drawn_rounds: u32,
     pub(crate) drill: Option<Drill>,
+    pub(crate) mines: Vec<Mine>,
+    pub(crate) crates: Vec<SupplyCrate>,
 }
 
 fn aim_direction(unit: &Unit) -> FxVec2 {
@@ -133,6 +136,8 @@ impl Game {
             scores: vec![0; player_count],
             drawn_rounds: 0,
             drill: None,
+            mines: Vec::new(),
+            crates: Vec::new(),
             settings,
         }
     }
@@ -147,6 +152,8 @@ impl Game {
         self.step_units(input.buttons);
         self.step_drill();
         self.step_projectiles();
+        self.step_mines();
+        self.step_crates();
         self.stamp_units();
         self.step_world();
         self.advance_phase();
@@ -331,6 +338,7 @@ impl Game {
             Behavior::Melee => self.punch(index),
             Behavior::Wall => self.build_wall(index),
             Behavior::Drill => self.start_drill(index),
+            Behavior::Mine => self.lay_mine(index),
             Behavior::Teleport => {
                 if let Some(target) = target {
                     self.teleport(index, target);
@@ -394,6 +402,18 @@ impl Game {
         self.events.push(GameEvent::WallBuilt {
             cells: cells.len() as u32,
         });
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn lay_mine(&mut self, index: usize) {
+        let unit = &self.units[index];
+        let at = IVec2 {
+            x: unit.center().x + unit.facing.sign() * PLACE_OFFSET,
+            y: unit.rect().max_y,
+        };
+        let owner = unit.id;
+        self.place_mine(at, owner);
+        self.events.push(GameEvent::MinePlaced { x: at.x, y: at.y });
         self.finish_shot(index, self.selected_weapon);
     }
 
@@ -622,7 +642,7 @@ impl Game {
         }
     }
 
-    fn explode_at(&mut self, at: IVec2, radius: i32, damage: i32, knockback: Fx) {
+    pub(crate) fn explode_at(&mut self, at: IVec2, radius: i32, damage: i32, knockback: Fx) {
         let outcome = apply_explosion(
             &mut self.world,
             &mut self.units,
@@ -650,6 +670,7 @@ impl Game {
     }
 
     fn report_explosion(&mut self, at: IVec2, radius: i32, outcome: &ExplosionOutcome) {
+        self.disturb_objects(at, radius);
         self.events.push(GameEvent::Explosion {
             x: at.x,
             y: at.y,
@@ -723,6 +744,8 @@ impl Game {
         self.phase_elapsed >= RESOLVE_MIN_TICKS
             && self.projectiles.is_empty()
             && self.drill.is_none()
+            && self.mines.iter().all(|mine| mine.fuse.is_none())
+            && self.crates.iter().all(|supply| supply.grounded)
             && self.all_grounded()
     }
 
@@ -778,6 +801,7 @@ impl Game {
         } else {
             0
         };
+        self.drop_crate();
         self.power = 0;
         self.charging = false;
         self.target = None;
@@ -868,6 +892,8 @@ impl Game {
         self.units.clear();
         self.projectiles.clear();
         self.drill = None;
+        self.mines.clear();
+        self.crates.clear();
         self.ammo = vec![self.settings.ammo; self.player_count];
         self.round += 1;
         self.wind = 0;
