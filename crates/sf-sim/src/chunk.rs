@@ -30,8 +30,12 @@ impl ChunkGrid {
         self.columns
     }
 
-    pub(crate) fn dirty(&self, column: i32, row: i32) -> IRect {
-        self.current[self.index(column, row)]
+    pub(crate) fn slot(&self, column: i32, row: i32) -> usize {
+        self.index(column, row)
+    }
+
+    pub(crate) fn dirty_at(&self, slot: usize) -> IRect {
+        self.current[slot]
     }
 
     pub(crate) fn pending(&self) -> usize {
@@ -48,16 +52,31 @@ impl ChunkGrid {
     }
 
     pub(crate) fn mark(&mut self, rect: IRect) {
-        let rect = rect.intersect(&self.bounds);
+        let rect = IRect::new(
+            rect.min_x.max(self.bounds.min_x),
+            rect.min_y.max(self.bounds.min_y),
+            rect.max_x.min(self.bounds.max_x),
+            rect.max_y.min(self.bounds.max_y),
+        );
         if rect.is_empty() {
             return;
         }
-        for row in rect.min_y / CHUNK_SIZE..=rect.max_y / CHUNK_SIZE {
-            for column in rect.min_x / CHUNK_SIZE..=rect.max_x / CHUNK_SIZE {
+        let first_column = chunk_of(rect.min_x);
+        let last_column = chunk_of(rect.max_x);
+        let first_row = chunk_of(rect.min_y);
+        let last_row = chunk_of(rect.max_y);
+        if first_column == last_column && first_row == last_row {
+            let index = self.index(first_column, first_row);
+            grow(&mut self.current[index], &rect);
+            grow(&mut self.next[index], &rect);
+            return;
+        }
+        for row in first_row..=last_row {
+            for column in first_column..=last_column {
                 let part = rect.intersect(&chunk_area(column, row));
                 let index = self.index(column, row);
-                self.current[index] = self.current[index].union(&part);
-                self.next[index] = self.next[index].union(&part);
+                grow(&mut self.current[index], &part);
+                grow(&mut self.next[index], &part);
             }
         }
     }
@@ -84,6 +103,25 @@ impl ChunkGrid {
 
     fn index(&self, column: i32, row: i32) -> usize {
         row as usize * self.columns as usize + column as usize
+    }
+}
+
+fn chunk_of(cell: i32) -> i32 {
+    (cell as u32 / CHUNK_SIZE as u32) as i32
+}
+
+fn grow(slot: &mut IRect, part: &IRect) {
+    if part.min_x < slot.min_x {
+        slot.min_x = part.min_x;
+    }
+    if part.min_y < slot.min_y {
+        slot.min_y = part.min_y;
+    }
+    if part.max_x > slot.max_x {
+        slot.max_x = part.max_x;
+    }
+    if part.max_y > slot.max_y {
+        slot.max_y = part.max_y;
     }
 }
 
