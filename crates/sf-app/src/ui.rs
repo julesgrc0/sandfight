@@ -3,8 +3,9 @@ use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
+use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
-use crate::graphics::{GraphicsOption, GraphicsSettings, PRESETS, Preset, options};
+use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
 use crate::layout::{Layout, ROW, Rect as ViewRect};
 use crate::menu_plan::{
@@ -15,12 +16,12 @@ use crate::nav::{NavInput, NavState, Zone};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::reveal::Reveal;
 use crate::sandbox::{SandboxSize, Scene};
+use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, thumb_rect};
 use crate::setup::{
     LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, TURN_SECONDS_CHOICES, UNIT_CHOICES, seat_label,
 };
 use crate::theme::{raygui_color, theme};
-use crate::touch_settings::{TOUCH_OPTIONS, TouchOption, TouchSettings};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize, TerrainMode};
@@ -1139,8 +1140,7 @@ mod tests {
     }
 }
 
-pub fn performance_hint<'a>(view: &SettingsView<'a>) -> Option<&'a str> {
-    let choices = options(view.web);
+pub fn option_hint<'a>(view: &SettingsView<'a>) -> Option<&'static str> {
     let hovered = (0..view.layout.visible_rows).find(|index| {
         let rects = view.layout.option_rects(*index);
         let row = ViewRect {
@@ -1149,21 +1149,12 @@ pub fn performance_hint<'a>(view: &SettingsView<'a>) -> Option<&'a str> {
         };
         row.contains(view.mouse)
     })?;
-    choices
-        .get(view.first_row + hovered)
-        .map(|option| option.help())
-}
-
-pub fn touch_hint<'a>(view: &SettingsView<'a>) -> Option<&'static str> {
-    let hovered = (0..view.layout.visible_rows.min(TOUCH_OPTIONS.len())).find(|index| {
-        let rects = view.layout.option_rects(*index);
-        let row = ViewRect {
-            w: rects.right.x + rects.right.w - rects.label.x,
-            ..rects.label
-        };
-        row.contains(view.mouse)
-    })?;
-    TOUCH_OPTIONS.get(hovered).map(|option| option.help())
+    let index = view.first_row + hovered;
+    match view.tab {
+        SettingsTab::General => GENERAL_OPTIONS.get(index).map(|option| option.help()),
+        SettingsTab::Graphics => options(view.web).get(index).map(|option| option.help()),
+        SettingsTab::Keyboard | SettingsTab::Gamepad => None,
+    }
 }
 
 pub struct SettingsView<'a> {
@@ -1178,8 +1169,7 @@ pub struct SettingsView<'a> {
     pub notice: Option<&'a str>,
     pub mouse: (f32, f32),
     pub right_pressed: bool,
-    pub graphics: &'a GraphicsSettings,
-    pub touch: &'a TouchSettings,
+    pub settings: &'a Settings,
     pub web: bool,
 }
 
@@ -1190,9 +1180,17 @@ pub enum SettingsAction {
     Clear(Action, usize),
     ChoosePreset(Preset),
     StepOption(GraphicsOption, i32),
-    StepTouch(TouchOption, i32),
+    StepGeneral(GeneralOption, i32),
     Defaults,
     Back,
+}
+
+struct OptionRow<'a> {
+    visible_index: usize,
+    label: &'a str,
+    value: &'a str,
+    previous: SettingsAction,
+    next: SettingsAction,
 }
 
 fn shifted(rect: &ViewRect, dy: i32) -> ViewRect {
@@ -1224,20 +1222,17 @@ impl UiResources {
             }
         }
         match view.tab {
-            SettingsTab::Controls | SettingsTab::Gamepad => {
+            SettingsTab::Keyboard | SettingsTab::Gamepad => {
                 self.draw_controls_rows(d, scale, view, rise, &mut actions)
             }
-            SettingsTab::Performance => {
-                self.draw_performance_rows(d, scale, view, rise, &mut actions)
-            }
-            SettingsTab::Touch => self.draw_touch_rows(d, scale, view, rise, &mut actions),
+            SettingsTab::Graphics => self.draw_graphics_rows(d, scale, view, rise, &mut actions),
+            SettingsTab::General => self.draw_general_rows(d, scale, view, rise, &mut actions),
         }
         let hint = match view.tab {
-            SettingsTab::Controls => None,
+            SettingsTab::Keyboard => None,
             SettingsTab::Gamepad if view.pad_connected => Some(STICK_HINT),
             SettingsTab::Gamepad => Some(NO_PAD_HINT),
-            SettingsTab::Performance => performance_hint(view),
-            SettingsTab::Touch => touch_hint(view),
+            SettingsTab::Graphics | SettingsTab::General => option_hint(view),
         };
         let capture_text = if view.tab == SettingsTab::Gamepad {
             "Appuyez sur un bouton (Options annule)"
@@ -1263,46 +1258,65 @@ impl UiResources {
         actions
     }
 
-    fn draw_touch_rows(
+    fn option_row(
         &self,
         d: &mut impl RaylibDraw,
         scale: i32,
         view: &SettingsView,
         rise: i32,
+        row: OptionRow,
         actions: &mut Vec<SettingsAction>,
     ) {
+        let OptionRow {
+            visible_index,
+            label: label_text,
+            value: value_text,
+            previous,
+            next,
+        } = row;
         let colors = theme();
-        for (visible_index, option) in TOUCH_OPTIONS
-            .iter()
-            .enumerate()
-            .take(view.layout.visible_rows)
-        {
-            let rects = view.layout.option_rects(visible_index);
-            let label = shifted(&rects.label, rise);
-            let text_y = label.y + (label.h - self.text_size(scale)) / 2;
-            self.draw_text(
-                d,
-                option.label(),
-                (label.x + 2 * scale, text_y),
-                scale,
-                colors.text,
-            );
-            let left = shifted(&rects.left, rise);
-            let value = shifted(&rects.value, rise);
-            let right = shifted(&rects.right, rise);
-            if self.icon_button(d, &left, Icon::ChevronLeft, false, scale) {
-                actions.push(SettingsAction::StepTouch(*option, -1));
-            }
-            if d.gui_button(bounds(&value), view.touch.value_label(*option)) {
-                actions.push(SettingsAction::StepTouch(*option, 1));
-            }
-            if self.icon_button(d, &right, Icon::ChevronRight, false, scale) {
-                actions.push(SettingsAction::StepTouch(*option, 1));
-            }
+        let rects = view.layout.option_rects(visible_index);
+        let label = shifted(&rects.label, rise);
+        let text_y = label.y + (label.h - self.text_size(scale)) / 2;
+        self.draw_text(
+            d,
+            label_text,
+            (label.x + 2 * scale, text_y),
+            scale,
+            colors.text,
+        );
+        let left = shifted(&rects.left, rise);
+        let value = shifted(&rects.value, rise);
+        let right = shifted(&rects.right, rise);
+        if self.icon_button(d, &left, Icon::ChevronLeft, false, scale) {
+            actions.push(previous);
+        }
+        if self.button(d, bounds(&value), value_text) {
+            actions.push(next);
+        }
+        if self.icon_button(d, &right, Icon::ChevronRight, false, scale) {
+            actions.push(next);
         }
     }
 
-    fn draw_performance_rows(
+    fn draw_scroll_bar(
+        &self,
+        d: &mut impl RaylibDraw,
+        view: &SettingsView,
+        rise: i32,
+        total: usize,
+    ) {
+        let colors = theme();
+        let layout = view.layout;
+        if total > layout.visible_rows {
+            let bar = &shifted(&layout.bar, rise);
+            d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, self.tint(colors.button));
+            let thumb = thumb_rect(bar, view.first_row, total, layout.visible_rows);
+            d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, self.tint(colors.accent));
+        }
+    }
+
+    fn draw_general_rows(
         &self,
         d: &mut impl RaylibDraw,
         scale: i32,
@@ -1310,10 +1324,35 @@ impl UiResources {
         rise: i32,
         actions: &mut Vec<SettingsAction>,
     ) {
-        let colors = theme();
+        let rows = GENERAL_OPTIONS
+            .iter()
+            .skip(view.first_row)
+            .take(view.layout.visible_rows);
+        for (visible_index, option) in rows.enumerate() {
+            let value = view.settings.general_value(*option);
+            let row = OptionRow {
+                visible_index,
+                label: option.label(),
+                value: value.as_str(),
+                previous: SettingsAction::StepGeneral(*option, -1),
+                next: SettingsAction::StepGeneral(*option, 1),
+            };
+            self.option_row(d, scale, view, rise, row, actions);
+        }
+        self.draw_scroll_bar(d, view, rise, GENERAL_OPTIONS.len());
+    }
+
+    fn draw_graphics_rows(
+        &self,
+        d: &mut impl RaylibDraw,
+        scale: i32,
+        view: &SettingsView,
+        rise: i32,
+        actions: &mut Vec<SettingsAction>,
+    ) {
         let layout = view.layout;
         for (preset, rect) in PRESETS.iter().zip(&layout.presets) {
-            let mut active = *preset == view.graphics.preset;
+            let mut active = *preset == view.settings.graphics.preset;
             if self.toggled(d, bounds(&shifted(rect, rise)), preset.label(), &mut active) {
                 actions.push(SettingsAction::ChoosePreset(*preset));
             }
@@ -1324,36 +1363,17 @@ impl UiResources {
             .skip(view.first_row)
             .take(layout.visible_rows);
         for (visible_index, option) in rows.enumerate() {
-            let rects = layout.option_rects(visible_index);
-            let label = shifted(&rects.label, rise);
-            let text_y = label.y + (label.h - self.text_size(scale)) / 2;
-            self.draw_text(
-                d,
-                option.label(),
-                (label.x + 2 * scale, text_y),
-                scale,
-                colors.text,
-            );
-            let left = shifted(&rects.left, rise);
-            let value = shifted(&rects.value, rise);
-            let right = shifted(&rects.right, rise);
-            if self.icon_button(d, &left, Icon::ChevronLeft, false, scale) {
-                actions.push(SettingsAction::StepOption(*option, -1));
-            }
-            let text = view.graphics.value_label(*option);
-            if self.button(d, bounds(&value), &text) {
-                actions.push(SettingsAction::StepOption(*option, 1));
-            }
-            if self.icon_button(d, &right, Icon::ChevronRight, false, scale) {
-                actions.push(SettingsAction::StepOption(*option, 1));
-            }
+            let value = view.settings.graphics.value_label(*option);
+            let row = OptionRow {
+                visible_index,
+                label: option.label(),
+                value: value.as_str(),
+                previous: SettingsAction::StepOption(*option, -1),
+                next: SettingsAction::StepOption(*option, 1),
+            };
+            self.option_row(d, scale, view, rise, row, actions);
         }
-        if choices.len() > layout.visible_rows {
-            let bar = &shifted(&layout.bar, rise);
-            d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, self.tint(colors.button));
-            let thumb = thumb_rect(bar, view.first_row, choices.len(), layout.visible_rows);
-            d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, self.tint(colors.accent));
-        }
+        self.draw_scroll_bar(d, view, rise, choices.len());
     }
 
     fn draw_controls_rows(
@@ -1404,11 +1424,6 @@ impl UiResources {
                 }
             }
         }
-        if total > layout.visible_rows {
-            let bar = &shifted(&layout.bar, rise);
-            d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, self.tint(colors.button));
-            let thumb = thumb_rect(bar, view.first_row, total, layout.visible_rows);
-            d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, self.tint(colors.accent));
-        }
+        self.draw_scroll_bar(d, view, rise, total);
     }
 }

@@ -1,5 +1,6 @@
-use crate::bindings::{Action, SLOTS, displayable_glyph};
-use crate::graphics::PRESETS;
+use crate::bindings::{ALL_ACTIONS, Action, SLOTS, displayable_glyph};
+use crate::general_settings::GENERAL_OPTIONS;
+use crate::graphics::{PRESETS, options};
 use crate::input::Key;
 use crate::layout::Rect;
 
@@ -10,33 +11,49 @@ const COARSE_ROW: i32 = 20;
 const GAP: i32 = 2;
 const BAR_WIDTH: i32 = 6;
 const LABEL_WIDTH: i32 = 140;
-const OPTION_LABEL_WIDTH: i32 = 190;
+pub const OPTION_LABEL_WIDTH: i32 = 190;
 const MIN_THUMB: i32 = 8;
 pub const WHEEL_ROWS: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsTab {
-    Controls,
+    General,
+    Graphics,
+    Keyboard,
     Gamepad,
-    Performance,
-    Touch,
 }
 
 pub const SETTINGS_TABS: [SettingsTab; 4] = [
-    SettingsTab::Controls,
+    SettingsTab::General,
+    SettingsTab::Graphics,
+    SettingsTab::Keyboard,
     SettingsTab::Gamepad,
-    SettingsTab::Touch,
-    SettingsTab::Performance,
 ];
 
 impl SettingsTab {
     pub fn label(self) -> &'static str {
         match self {
-            SettingsTab::Controls => "Commandes",
+            SettingsTab::General => "Général",
+            SettingsTab::Graphics => "Graphismes",
+            SettingsTab::Keyboard => "Clavier",
             SettingsTab::Gamepad => "Manette",
-            SettingsTab::Performance => "Performances",
-            SettingsTab::Touch => "Tactile",
         }
+    }
+
+    pub fn row_count(self, web: bool) -> usize {
+        match self {
+            SettingsTab::General => GENERAL_OPTIONS.len(),
+            SettingsTab::Graphics => options(web).len(),
+            SettingsTab::Keyboard | SettingsTab::Gamepad => ALL_ACTIONS.len(),
+        }
+    }
+
+    pub fn has_presets(self) -> bool {
+        self == SettingsTab::Graphics
+    }
+
+    pub fn has_options(self) -> bool {
+        matches!(self, SettingsTab::General | SettingsTab::Graphics)
     }
 }
 
@@ -51,7 +68,7 @@ pub struct SettingsState {
 impl Default for SettingsState {
     fn default() -> Self {
         SettingsState {
-            tab: SettingsTab::Controls,
+            tab: SettingsTab::General,
             capture: None,
             first_row: 0,
             notice: None,
@@ -94,12 +111,13 @@ pub struct OptionRects {
     pub right: Rect,
 }
 
-pub fn settings_layout(screen: (i32, i32), scale: i32, coarse: bool) -> SettingsLayout {
-    build_layout(screen, scale, coarse, false)
-}
-
-pub fn performance_layout(screen: (i32, i32), scale: i32, coarse: bool) -> SettingsLayout {
-    build_layout(screen, scale, coarse, true)
+pub fn settings_layout(
+    tab: SettingsTab,
+    screen: (i32, i32),
+    scale: i32,
+    coarse: bool,
+) -> SettingsLayout {
+    build_layout(screen, scale, coarse, tab.has_presets())
 }
 
 fn build_layout(screen: (i32, i32), scale: i32, coarse: bool, preset_row: bool) -> SettingsLayout {
@@ -335,60 +353,71 @@ mod tests {
     ];
 
     #[test]
-    fn layout_fits_every_window_size() {
-        for (screen, scale, coarse) in SIZES {
-            let layout = settings_layout(screen, scale, coarse);
-            assert!(layout.title.x >= 0);
-            assert!(layout.title.x + layout.title.w <= screen.0);
-            assert!(layout.tabs.iter().all(|tab| tab.x + tab.w <= screen.0));
-            assert!(layout.defaults.x + layout.defaults.w + layout.back.w <= screen.0);
-            assert!(layout.back.h >= if coarse { 40 } else { 0 });
-            assert!(layout.list.x + layout.list.w <= screen.0);
-            assert!(layout.back.y + layout.back.h <= screen.1);
-            assert!(layout.list.y + layout.list.h <= layout.notice.y);
-            assert!(layout.visible_rows >= 1);
-            let last = layout.row_rects(layout.visible_rows - 1).1[1];
-            assert!(last.y + last.h <= layout.list.y + layout.list.h);
-            assert!(last.x + last.w <= layout.bar.x);
-        }
-    }
-
-    #[test]
-    fn performance_layout_fits_every_window_size() {
-        for (screen, scale, coarse) in SIZES {
-            let layout = performance_layout(screen, scale, coarse);
-            assert_eq!(layout.presets.len(), PRESETS.len());
-            for preset in &layout.presets {
-                assert!(preset.x >= layout.list.x);
-                assert!(preset.x + preset.w <= layout.list.x + layout.list.w);
-                assert!(preset.y + preset.h <= layout.list.y);
+    fn layout_fits_every_tab_and_window_size() {
+        for tab in SETTINGS_TABS {
+            for (screen, scale, coarse) in SIZES {
+                let layout = settings_layout(tab, screen, scale, coarse);
+                assert!(layout.title.x >= 0);
+                assert!(layout.title.x + layout.title.w <= screen.0);
+                assert!(layout.tabs.iter().all(|tab| tab.x + tab.w <= screen.0));
+                assert!(layout.defaults.x + layout.defaults.w + layout.back.w <= screen.0);
+                assert!(layout.back.h >= if coarse { 40 } else { 0 });
+                assert!(layout.list.x + layout.list.w <= screen.0);
+                assert!(layout.back.y + layout.back.h <= screen.1);
+                assert!(layout.list.y + layout.list.h <= layout.notice.y);
+                assert!(layout.visible_rows >= 1);
+                if tab.has_options() {
+                    let last = layout.option_rects(layout.visible_rows - 1);
+                    assert!(last.right.y + last.right.h <= layout.list.y + layout.list.h);
+                    assert!(last.right.x + last.right.w <= layout.bar.x);
+                    assert!(last.label.x + last.label.w < last.left.x);
+                    assert!(last.left.x + last.left.w < last.value.x);
+                    assert!(last.value.x + last.value.w < last.right.x);
+                    assert!(last.value.w >= 40 * scale, "{tab:?} {screen:?}");
+                } else {
+                    let last = layout.row_rects(layout.visible_rows - 1).1[1];
+                    assert!(last.y + last.h <= layout.list.y + layout.list.h);
+                    assert!(last.x + last.w <= layout.bar.x);
+                }
             }
-            assert!(layout.list.y + layout.list.h <= layout.notice.y);
-            assert!(layout.visible_rows >= if coarse { 2 } else { 3 });
-            let last = layout.option_rects(layout.visible_rows - 1);
-            assert!(last.right.y + last.right.h <= layout.list.y + layout.list.h);
-            assert!(last.right.x + last.right.w <= layout.bar.x);
-            assert!(last.label.x + last.label.w < last.left.x);
-            assert!(last.left.x + last.left.w < last.value.x);
-            assert!(last.value.x + last.value.w < last.right.x);
-            assert!(last.value.w >= 40 * scale);
         }
     }
 
     #[test]
-    fn controls_layout_has_no_preset_row() {
-        assert!(settings_layout((1280, 720), 2, false).presets.is_empty());
+    fn only_the_graphics_tab_has_presets() {
+        for tab in SETTINGS_TABS {
+            for (screen, scale, coarse) in SIZES {
+                let layout = settings_layout(tab, screen, scale, coarse);
+                if tab == SettingsTab::Graphics {
+                    assert_eq!(layout.presets.len(), PRESETS.len());
+                    for preset in &layout.presets {
+                        assert!(preset.x >= layout.list.x);
+                        assert!(preset.x + preset.w <= layout.list.x + layout.list.w);
+                        assert!(preset.y + preset.h <= layout.list.y);
+                    }
+                    assert!(layout.visible_rows >= if coarse { 2 } else { 3 });
+                } else {
+                    assert!(layout.presets.is_empty());
+                }
+            }
+        }
     }
 
     #[test]
-    fn every_tab_has_a_label() {
+    fn every_tab_has_a_label_and_rows() {
         let labels: Vec<_> = SETTINGS_TABS.iter().map(|tab| tab.label()).collect();
-        assert_eq!(labels, ["Commandes", "Manette", "Tactile", "Performances"]);
+        assert_eq!(labels, ["Général", "Graphismes", "Clavier", "Manette"]);
+        assert_eq!(SettingsTab::General.row_count(false), 4);
+        assert_eq!(SettingsTab::Graphics.row_count(false), 9);
+        assert_eq!(SettingsTab::Graphics.row_count(true), 8);
+        assert_eq!(SettingsTab::Keyboard.row_count(false), ALL_ACTIONS.len());
+        assert_eq!(SettingsTab::Gamepad.row_count(false), ALL_ACTIONS.len());
+        assert_eq!(SettingsState::default().tab, SettingsTab::General);
     }
 
     #[test]
     fn slot_buttons_hold_the_longest_labels() {
-        let layout = settings_layout((640, 360), 1, false);
+        let layout = settings_layout(SettingsTab::Keyboard, (640, 360), 1, false);
         let (_, buttons) = layout.row_rects(0);
         assert!(buttons[0].w >= 100);
         assert!(buttons[0].x + buttons[0].w < buttons[1].x);

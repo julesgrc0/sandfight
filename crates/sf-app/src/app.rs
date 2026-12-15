@@ -4,7 +4,7 @@ use crate::audio::SoundBank;
 use crate::battle_view::{BattleView, Blend, HudFrame, WorldFrame};
 use crate::battle_zoom::{ZoomSource, zoom_camera};
 use crate::bench::{BenchProbe, FrameSample};
-use crate::bindings::{ALL_ACTIONS, Action};
+use crate::bindings::Action;
 use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
 use crate::controls::BattleControls;
@@ -16,7 +16,7 @@ use crate::gamepad::{
     Capture, Gamepad, PadFrame, PadState, PadTracker, captured_button, cursor_step, pause_requested,
 };
 use crate::gfx::{GridView, color, faded};
-use crate::graphics::{GraphicsSettings, IS_WEB, ParticleLevel, options};
+use crate::graphics::{GraphicsSettings, IS_WEB, ParticleLevel};
 use crate::hotseat::HotSeatBuild;
 use crate::hud::{
     hud_layout, player_name, round_title, score_lines, team_totals, timer_is_urgent,
@@ -40,8 +40,8 @@ use crate::screens::{
 };
 use crate::settings::{self, Settings};
 use crate::settings_screen::{
-    SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, performance_layout,
-    released_notice, scrolled, settings_layout,
+    SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, released_notice, scrolled,
+    settings_layout,
 };
 use crate::setup::{LocalSetup, Seat};
 use crate::sprites::UnitTracker;
@@ -49,12 +49,12 @@ use crate::stats::{Census, FrameStats, battle_lines};
 use crate::theme::theme;
 use crate::timestep::Timestep;
 use crate::touch::pad_layout;
-use crate::touch_settings::{TOUCH_OPTIONS, TouchSettings};
 use crate::touch_view::{PadSpec, PadView, TouchRuntime, draw_pad};
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyView, HostLobbyAction, HostLobbyView, JoinFormAction,
     JoinFormView, PanelState, ResultCard, SettingsAction, SettingsView, UiResources, overlay_lines,
 };
+use crate::volume::Volume;
 use raylib::prelude::*;
 use sf_assets::{Rgba, Team};
 use sf_core::{IRect, IVec2};
@@ -257,6 +257,12 @@ fn player_name_buffer() -> String {
     name
 }
 
+fn sound_bank(volume: Volume) -> Option<SoundBank> {
+    let bank = SoundBank::new()?;
+    bank.set_volume(volume);
+    Some(bank)
+}
+
 fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
     if veil.a > 0 {
         d.draw_rectangle(0, 0, screen.0, screen.1, veil);
@@ -334,7 +340,7 @@ impl App {
         let audio = if audio_pending {
             None
         } else {
-            SoundBank::new()
+            sound_bank(settings.volume)
         };
         let mut sandbox = Sandbox::new(SandboxSize::Moyenne, SEED);
         sandbox.load(Scene::Animee, SandboxSize::Moyenne);
@@ -740,7 +746,7 @@ impl App {
     fn unlock_audio(&mut self) {
         if self.audio_pending && user_has_gestured() {
             self.audio_pending = false;
-            self.audio = SoundBank::new();
+            self.audio = sound_bank(self.settings.volume);
         }
     }
 
@@ -1125,6 +1131,9 @@ impl App {
             run.controls.set_bindings(self.settings.bindings.clone());
         }
         self.apply_graphics();
+        if let Some(audio) = &self.audio {
+            audio.set_volume(self.settings.volume);
+        }
     }
 
     fn frame_settings(&mut self) {
@@ -1135,13 +1144,7 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let tab = self.settings_state.tab;
-        let layout = match tab {
-            SettingsTab::Controls | SettingsTab::Gamepad => {
-                settings_layout(screen, scale, self.coarse)
-            }
-            SettingsTab::Performance => performance_layout(screen, scale, self.coarse),
-            SettingsTab::Touch => settings_layout(screen, scale, self.coarse),
-        };
+        let layout = settings_layout(tab, screen, scale, self.coarse);
         let input = read_input(&self.rl);
         let mut typed = Vec::new();
         while let Some(character) = self.rl.get_char_pressed() {
@@ -1171,11 +1174,7 @@ impl App {
                 self.commit_settings();
             }
         }
-        let total = match tab {
-            SettingsTab::Controls | SettingsTab::Gamepad => ALL_ACTIONS.len(),
-            SettingsTab::Performance => options(IS_WEB).len(),
-            SettingsTab::Touch => TOUCH_OPTIONS.len(),
-        };
+        let total = tab.row_count(IS_WEB);
         let visible = layout.visible_rows;
         let mut first_row = self.settings_state.first_row;
         if layout.list.contains(input.mouse) {
@@ -1207,8 +1206,7 @@ impl App {
             notice: self.settings_state.notice_at(now),
             mouse: input.mouse,
             right_pressed: input.right_pressed,
-            graphics: &self.settings.graphics,
-            touch: &self.settings.touch,
+            settings: &self.settings,
             web: IS_WEB,
         };
         let veil = self.veil();
@@ -1233,8 +1231,8 @@ impl App {
                     self.settings.graphics.step(option, direction, IS_WEB);
                     self.commit_settings();
                 }
-                SettingsAction::StepTouch(option, direction) => {
-                    self.settings.touch.step(option, direction);
+                SettingsAction::StepGeneral(option, direction) => {
+                    self.settings.step_general(option, direction);
                     self.commit_settings();
                 }
                 SettingsAction::Capture(action, slot) => {
@@ -1251,14 +1249,10 @@ impl App {
                 }
                 SettingsAction::Defaults => {
                     match tab {
-                        SettingsTab::Controls => self.settings.bindings.reset(),
+                        SettingsTab::General => self.settings.reset_general(),
+                        SettingsTab::Graphics => self.settings.reset_graphics(),
+                        SettingsTab::Keyboard => self.settings.bindings.reset(),
                         SettingsTab::Gamepad => self.settings.gamepad.reset(),
-                        SettingsTab::Performance => {
-                            self.settings.graphics = GraphicsSettings::default();
-                        }
-                        SettingsTab::Touch => {
-                            self.settings.touch = TouchSettings::default();
-                        }
                     }
                     self.settings_state.capture = None;
                     self.settings_state.notice = None;

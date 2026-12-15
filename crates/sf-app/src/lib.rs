@@ -19,6 +19,7 @@ pub mod effects;
 pub mod escape;
 pub mod follow;
 pub mod gamepad;
+pub mod general_settings;
 pub mod gfx;
 pub mod graphics;
 pub mod hotseat;
@@ -53,6 +54,7 @@ pub mod touch_settings;
 pub mod touch_view;
 pub mod ui;
 pub mod upload;
+pub mod volume;
 #[cfg(target_os = "emscripten")]
 #[allow(unsafe_code)]
 pub mod web;

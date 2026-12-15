@@ -1,0 +1,138 @@
+use crate::settings::Settings;
+use crate::touch_settings::TouchOption;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GeneralOption {
+    Volume,
+    Touch(TouchOption),
+    ShowStats,
+}
+
+pub const GENERAL_OPTIONS: [GeneralOption; 4] = [
+    GeneralOption::Volume,
+    GeneralOption::Touch(TouchOption::Controls),
+    GeneralOption::Touch(TouchOption::Opacity),
+    GeneralOption::ShowStats,
+];
+
+impl GeneralOption {
+    pub fn label(self) -> &'static str {
+        match self {
+            GeneralOption::Volume => "Volume",
+            GeneralOption::Touch(option) => option.label(),
+            GeneralOption::ShowStats => "Afficher les performances",
+        }
+    }
+
+    pub fn help(self) -> &'static str {
+        match self {
+            GeneralOption::Volume => "Niveau sonore de tous les effets",
+            GeneralOption::Touch(option) => option.help(),
+            GeneralOption::ShowStats => {
+                "Affiche les images par seconde et le coût de la simulation (F3)"
+            }
+        }
+    }
+}
+
+impl Settings {
+    pub fn general_value(&self, option: GeneralOption) -> String {
+        match option {
+            GeneralOption::Volume => self.volume.label().to_string(),
+            GeneralOption::Touch(option) => self.touch.value_label(option).to_string(),
+            GeneralOption::ShowStats => if self.graphics.show_stats {
+                "Oui"
+            } else {
+                "Non"
+            }
+            .to_string(),
+        }
+    }
+
+    pub fn step_general(&mut self, option: GeneralOption, direction: i32) {
+        match option {
+            GeneralOption::Volume => self.volume = self.volume.stepped(direction),
+            GeneralOption::Touch(option) => self.touch.step(option, direction),
+            GeneralOption::ShowStats => self.graphics.show_stats = !self.graphics.show_stats,
+        }
+    }
+
+    pub fn reset_general(&mut self) {
+        self.volume = Default::default();
+        self.touch = Default::default();
+        self.graphics.show_stats = false;
+    }
+
+    pub fn reset_graphics(&mut self) {
+        let show_stats = self.graphics.show_stats;
+        self.graphics = Default::default();
+        self.graphics.show_stats = show_stats;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::touch_settings::TouchControls;
+    use crate::volume::Volume;
+
+    #[test]
+    fn general_options_follow_the_menu_order() {
+        let labels: Vec<_> = GENERAL_OPTIONS
+            .iter()
+            .map(|option| option.label())
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Volume",
+                "Commandes tactiles",
+                "Opacité",
+                "Afficher les performances"
+            ]
+        );
+        assert!(
+            GENERAL_OPTIONS
+                .iter()
+                .all(|option| !option.help().is_empty())
+        );
+    }
+
+    #[test]
+    fn labels_fit_the_option_label_column() {
+        let font = sf_assets::Font::load();
+        for option in GENERAL_OPTIONS {
+            let (width, _) = font.measure(option.label());
+            assert!(width as i32 + 4 <= crate::settings_screen::OPTION_LABEL_WIDTH);
+        }
+    }
+
+    #[test]
+    fn stepping_edits_the_matching_field() {
+        let mut settings = Settings::default();
+        assert_eq!(settings.general_value(GeneralOption::Volume), "75 %");
+        settings.step_general(GeneralOption::Volume, 1);
+        assert_eq!(settings.volume, Volume::Full);
+        settings.step_general(GeneralOption::Touch(TouchOption::Controls), 1);
+        assert_eq!(settings.touch.controls, TouchControls::Always);
+        assert_eq!(settings.general_value(GeneralOption::ShowStats), "Non");
+        settings.step_general(GeneralOption::ShowStats, 1);
+        assert!(settings.graphics.show_stats);
+        assert_eq!(settings.general_value(GeneralOption::ShowStats), "Oui");
+    }
+
+    #[test]
+    fn resets_only_touch_the_current_tab() {
+        let mut settings = Settings::default();
+        settings.step_general(GeneralOption::Volume, -1);
+        settings.step_general(GeneralOption::ShowStats, 1);
+        settings.graphics.vsync = false;
+        settings.reset_graphics();
+        assert!(settings.graphics.vsync);
+        assert!(settings.graphics.show_stats);
+        assert_eq!(settings.volume, Volume::Half);
+        settings.reset_general();
+        assert_eq!(settings.volume, Volume::default());
+        assert!(!settings.graphics.show_stats);
+    }
+}
