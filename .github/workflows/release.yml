@@ -18,14 +18,14 @@ jobs:
         os: [macos-26, macos-26-intel, ubuntu-24.04, windows-2022]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: raylib system packages
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y cmake clang libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libwayland-dev libxkbcommon-dev
       - uses: Swatinem/rust-cache@v2
       - name: package
         run: cargo xtask package
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: target/dist/sandfight-*
 
