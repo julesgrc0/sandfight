@@ -62,7 +62,7 @@ Seuls le rendu et la cadence varient ; la simulation reste à 60 ticks/s pour to
 | --- | --- | --- | --- | --- |
 | Limite d'images (natif / web) | 30 / 30 | 60 / Écran | 120 / Écran | Illimitée / Écran |
 | Interpolation | non | non | oui | oui |
-| Animations | non | oui | oui | oui |
+| Animations | oui | oui | oui | oui |
 | Secousses | non | oui | oui | oui |
 | Particules (par explosion, plafond) | aucune | 12, 200 | 32, 600 | 80, 2000 |
 | Éclairage des explosions | non | non | non | oui |
