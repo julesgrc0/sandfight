@@ -1,6 +1,7 @@
+use crate::anim::lerp;
 use crate::camera::Camera;
 use crate::layout::Rect as ViewRect;
-use crate::upload::{Upload, plan_upload};
+use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_core::IRect;
@@ -8,6 +9,23 @@ use sf_sim::World;
 
 pub fn color(rgba: Rgba) -> Color {
     Color::new(rgba.r, rgba.g, rgba.b, rgba.a)
+}
+
+pub fn faded(rgba: Rgba, alpha: f32) -> Rgba {
+    Rgba {
+        a: (f32::from(rgba.a) * alpha.clamp(0.0, 1.0)).round() as u8,
+        ..rgba
+    }
+}
+
+pub fn mixed(from: Rgba, to: Rgba, amount: f32) -> Rgba {
+    let mix = |a: u8, b: u8| lerp(f32::from(a), f32::from(b), amount.clamp(0.0, 1.0)).round() as u8;
+    Rgba {
+        r: mix(from.r, to.r),
+        g: mix(from.g, to.g),
+        b: mix(from.b, to.b),
+        a: mix(from.a, to.a),
+    }
 }
 
 fn point_filtered_texture(
@@ -35,6 +53,14 @@ fn point_filtered_target(
     target
 }
 
+fn target_needs_reallocation(allocated: (i32, i32), wanted: (i32, i32), zooming: bool) -> bool {
+    if zooming {
+        allocated.0 < wanted.0 || allocated.1 < wanted.1
+    } else {
+        allocated != wanted
+    }
+}
+
 pub struct GridView {
     texture: Texture2D,
     target: RenderTexture2D,
@@ -42,6 +68,8 @@ pub struct GridView {
     grid_size: (i32, i32),
     target_size: (i32, i32),
     needs_whole_upload: bool,
+    pending: DirtyBuffer,
+    upload_interval: Option<f32>,
 }
 
 impl GridView {
@@ -58,16 +86,28 @@ impl GridView {
             grid_size,
             target_size,
             needs_whole_upload: true,
+            pending: DirtyBuffer::new(),
+            upload_interval: None,
         }
+    }
+
+    pub fn set_upload_interval(&mut self, interval: Option<f32>) {
+        self.upload_interval = interval;
     }
 
     pub fn invalidate(&mut self) {
         self.needs_whole_upload = true;
     }
 
-    pub fn sync(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, world: &mut World) {
+    pub fn sync(
+        &mut self,
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        world: &mut World,
+        dt: f32,
+    ) {
         let dirty = world.take_render_dirty();
-        self.sync_dirty(rl, thread, world, dirty);
+        self.sync_dirty(rl, thread, world, dirty, dt);
     }
 
     pub fn sync_dirty(
@@ -76,6 +116,7 @@ impl GridView {
         thread: &RaylibThread,
         world: &World,
         dirty: Vec<IRect>,
+        dt: f32,
     ) {
         let size = (world.width(), world.height());
         if size != self.grid_size {
@@ -83,10 +124,12 @@ impl GridView {
             self.grid_size = size;
             self.needs_whole_upload = true;
         }
+        let ready = self.pending.collect(dirty, dt, self.upload_interval);
         let plan = if std::mem::take(&mut self.needs_whole_upload) {
+            self.pending.clear();
             Upload::Whole
         } else {
-            plan_upload(&dirty, size)
+            plan_upload(&ready, size)
         };
         match plan {
             Upload::Nothing => {}
@@ -126,8 +169,8 @@ impl GridView {
         background: Rgba,
     ) {
         let screen = (viewport.w, viewport.h);
-        let wanted = camera.target_size(screen);
-        if wanted != self.target_size {
+        let wanted = camera.covering_size(screen);
+        if target_needs_reallocation(self.target_size, wanted, camera.is_zooming()) {
             self.target = point_filtered_target(rl, thread, wanted);
             self.target_size = wanted;
         }
@@ -140,13 +183,13 @@ impl GridView {
     pub fn draw(&self, d: &mut impl RaylibDraw, camera: &Camera, viewport: &ViewRect) {
         let offset = camera.target_offset_px((viewport.w, viewport.h));
         let (width, height) = (self.target_size.0 as f32, self.target_size.1 as f32);
-        let zoom = camera.zoom as f32;
+        let zoom = camera.zoom;
         d.draw_texture_pro(
             &self.target,
             Rectangle::new(0.0, 0.0, width, -height),
             Rectangle::new(
-                (viewport.x + offset.0) as f32,
-                (viewport.y + offset.1) as f32,
+                viewport.x as f32 + offset.0,
+                viewport.y as f32 + offset.1,
                 width * zoom,
                 height * zoom,
             ),
@@ -154,5 +197,65 @@ impl GridView {
             0.0,
             Color::WHITE,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn faded_scales_only_the_alpha() {
+        let rgba = Rgba {
+            r: 10,
+            g: 20,
+            b: 30,
+            a: 200,
+        };
+        assert_eq!(
+            faded(rgba, 0.5),
+            Rgba {
+                r: 10,
+                g: 20,
+                b: 30,
+                a: 100
+            }
+        );
+        assert_eq!(faded(rgba, 2.0).a, 200);
+        assert_eq!(faded(rgba, -1.0).a, 0);
+    }
+
+    #[test]
+    fn mixed_blends_every_channel() {
+        let black = Rgba {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 255,
+        };
+        let white = Rgba {
+            r: 255,
+            g: 255,
+            b: 255,
+            a: 255,
+        };
+        assert_eq!(mixed(black, white, 0.0), black);
+        assert_eq!(mixed(black, white, 1.0), white);
+        assert_eq!(mixed(black, white, 0.5).r, 128);
+    }
+
+    #[test]
+    fn target_is_kept_while_zooming_unless_too_small() {
+        assert!(!target_needs_reallocation((300, 200), (250, 150), true));
+        assert!(!target_needs_reallocation((300, 200), (300, 200), true));
+        assert!(target_needs_reallocation((300, 200), (301, 200), true));
+        assert!(target_needs_reallocation((300, 200), (300, 201), true));
+    }
+
+    #[test]
+    fn target_is_resized_exactly_once_at_rest() {
+        assert!(!target_needs_reallocation((300, 200), (300, 200), false));
+        assert!(target_needs_reallocation((300, 200), (250, 150), false));
+        assert!(target_needs_reallocation((300, 200), (350, 200), false));
     }
 }

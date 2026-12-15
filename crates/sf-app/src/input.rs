@@ -1,57 +1,204 @@
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Key {
-    Space,
-    Enter,
-    F3,
-    Left,
-    Right,
-    Up,
-    Down,
-    PageUp,
-    PageDown,
-    Delete,
-    A,
-    D,
-    W,
-    S,
-    Q,
-    Backspace,
-    Tab,
-    Shift,
-    Escape,
-    Num1,
-    Num2,
-    Num3,
-    Num4,
-    Num5,
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+macro_rules! keys {
+    ($($variant:ident => $label:expr),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+        pub enum Key {
+            $($variant),+
+        }
+
+        pub const ALL_KEYS: &[Key] = &[$(Key::$variant),+];
+
+        impl Key {
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Key::$variant => stringify!($variant)),+
+                }
+            }
+
+            pub fn label(self) -> &'static str {
+                match self {
+                    $(Key::$variant => $label),+
+                }
+            }
+
+            pub fn from_name(name: &str) -> Option<Key> {
+                match name {
+                    $(stringify!($variant) => Some(Key::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+    };
 }
 
-pub const ALL_KEYS: [Key; 24] = [
-    Key::Space,
-    Key::Enter,
-    Key::F3,
-    Key::Left,
-    Key::Right,
-    Key::Up,
-    Key::Down,
-    Key::PageUp,
-    Key::PageDown,
-    Key::Delete,
-    Key::A,
-    Key::D,
-    Key::W,
-    Key::S,
-    Key::Q,
-    Key::Backspace,
-    Key::Tab,
-    Key::Shift,
-    Key::Escape,
-    Key::Num1,
-    Key::Num2,
-    Key::Num3,
-    Key::Num4,
-    Key::Num5,
-];
+keys! {
+    A => "A",
+    B => "B",
+    C => "C",
+    D => "D",
+    E => "E",
+    F => "F",
+    G => "G",
+    H => "H",
+    I => "I",
+    J => "J",
+    K => "K",
+    L => "L",
+    M => "M",
+    N => "N",
+    O => "O",
+    P => "P",
+    Q => "Q",
+    R => "R",
+    S => "S",
+    T => "T",
+    U => "U",
+    V => "V",
+    W => "W",
+    X => "X",
+    Y => "Y",
+    Z => "Z",
+    Num0 => "0",
+    Num1 => "1",
+    Num2 => "2",
+    Num3 => "3",
+    Num4 => "4",
+    Num5 => "5",
+    Num6 => "6",
+    Num7 => "7",
+    Num8 => "8",
+    Num9 => "9",
+    F1 => "F1",
+    F2 => "F2",
+    F3 => "F3",
+    F4 => "F4",
+    F5 => "F5",
+    F6 => "F6",
+    F7 => "F7",
+    F8 => "F8",
+    F9 => "F9",
+    F10 => "F10",
+    F11 => "F11",
+    F12 => "F12",
+    Left => "Flèche gauche",
+    Right => "Flèche droite",
+    Up => "Flèche haut",
+    Down => "Flèche bas",
+    Space => "Espace",
+    Enter => "Entrée",
+    Tab => "Tab",
+    Backspace => "Retour arrière",
+    Delete => "Suppr",
+    Insert => "Inser",
+    Home => "Début",
+    End => "Fin",
+    PageUp => "Page préc.",
+    PageDown => "Page suiv.",
+    LeftShift => "Maj gauche",
+    RightShift => "Maj droite",
+    LeftControl => "Ctrl gauche",
+    RightControl => "Ctrl droit",
+    LeftAlt => "Alt gauche",
+    RightAlt => "Alt droit",
+    Escape => "Échap",
+    Kp0 => "Pavé 0",
+    Kp1 => "Pavé 1",
+    Kp2 => "Pavé 2",
+    Kp3 => "Pavé 3",
+    Kp4 => "Pavé 4",
+    Kp5 => "Pavé 5",
+    Kp6 => "Pavé 6",
+    Kp7 => "Pavé 7",
+    Kp8 => "Pavé 8",
+    Kp9 => "Pavé 9",
+    KpAdd => "Pavé +",
+    KpSubtract => "Pavé -",
+    KpMultiply => "Pavé *",
+    KpDivide => "Pavé /",
+    KpDecimal => "Pavé .",
+    KpEnter => "Pavé Entrée",
+    KpEqual => "Pavé =",
+    Comma => ",",
+    Period => ".",
+    Slash => "/",
+    Semicolon => ";",
+    Apostrophe => "'",
+    Minus => "-",
+    Equal => "=",
+    LeftBracket => "[",
+    RightBracket => "]",
+    Backslash => "\\",
+    Grave => "`",
+}
+
+impl Key {
+    pub fn types_a_character(self) -> bool {
+        matches!(
+            self,
+            Key::A
+                | Key::B
+                | Key::C
+                | Key::D
+                | Key::E
+                | Key::F
+                | Key::G
+                | Key::H
+                | Key::I
+                | Key::J
+                | Key::K
+                | Key::L
+                | Key::M
+                | Key::N
+                | Key::O
+                | Key::P
+                | Key::Q
+                | Key::R
+                | Key::S
+                | Key::T
+                | Key::U
+                | Key::V
+                | Key::W
+                | Key::X
+                | Key::Y
+                | Key::Z
+                | Key::Num0
+                | Key::Num1
+                | Key::Num2
+                | Key::Num3
+                | Key::Num4
+                | Key::Num5
+                | Key::Num6
+                | Key::Num7
+                | Key::Num8
+                | Key::Num9
+                | Key::Comma
+                | Key::Period
+                | Key::Slash
+                | Key::Semicolon
+                | Key::Apostrophe
+                | Key::Minus
+                | Key::Equal
+                | Key::LeftBracket
+                | Key::RightBracket
+                | Key::Backslash
+                | Key::Grave
+        )
+    }
+}
+
+impl Serialize for Key {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.name())
+    }
+}
+
+impl<'de> Deserialize<'de> for Key {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Key, D::Error> {
+        let name = String::deserialize(deserializer)?;
+        Key::from_name(&name).ok_or_else(|| serde::de::Error::custom("unknown key"))
+    }
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct FrameInput {
@@ -128,6 +275,48 @@ mod tests {
             pressed: keys.to_vec(),
             ..FrameInput::default()
         }
+    }
+
+    #[test]
+    fn all_keys_lists_each_key_once() {
+        let names: std::collections::HashSet<&str> =
+            ALL_KEYS.iter().map(|key| key.name()).collect();
+        assert_eq!(names.len(), ALL_KEYS.len());
+        assert_eq!(ALL_KEYS.len(), 26 + 10 + 12 + 4 + 17 + 10 + 7 + 11);
+        for key in ALL_KEYS {
+            assert_eq!(Key::from_name(key.name()), Some(*key));
+        }
+        assert_eq!(Key::from_name("Nothing"), None);
+    }
+
+    #[test]
+    fn labels_are_ascii_or_french() {
+        let allowed = "éèêëàâäùûüîïôöçÉÈÊËÀÂÄÙÛÜÎÏÔÖÇ";
+        for key in ALL_KEYS {
+            assert!(!key.label().is_empty());
+            assert!(
+                key.label()
+                    .chars()
+                    .all(|c| c.is_ascii() || allowed.contains(c)),
+                "{}",
+                key.name()
+            );
+        }
+        assert_eq!(Key::Space.label(), "Espace");
+        assert_eq!(Key::LeftShift.label(), "Maj gauche");
+        assert_eq!(Key::Kp1.label(), "Pavé 1");
+        assert_eq!(Key::Left.label(), "Flèche gauche");
+        assert_eq!(Key::F5.label(), "F5");
+    }
+
+    #[test]
+    fn key_serializes_as_its_name() {
+        assert_eq!(
+            serde_json::to_string(&Key::LeftShift).unwrap(),
+            "\"LeftShift\""
+        );
+        assert_eq!(serde_json::from_str::<Key>("\"Kp1\"").unwrap(), Key::Kp1);
+        assert!(serde_json::from_str::<Key>("\"Bogus\"").is_err());
     }
 
     #[test]

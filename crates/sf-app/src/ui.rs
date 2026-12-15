@@ -1,10 +1,14 @@
 use crate::actions::{Selection, ToolKind, UiAction};
 use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
+use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
-use crate::gfx::color;
+use crate::gfx::{color, faded};
+use crate::graphics::{GraphicsOption, GraphicsSettings, PRESETS, Preset, options};
 use crate::layout::{Layout, ROW, Rect as ViewRect};
 use crate::online::CONNECT_HINT_TEXT;
+use crate::reveal::Reveal;
 use crate::sandbox::{SandboxSize, Scene};
+use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, thumb_rect};
 use crate::setup::{
     LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, TURN_SECONDS_CHOICES, UNIT_CHOICES, seat_label,
 };
@@ -13,6 +17,7 @@ use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize};
 use sf_sim::{Material, World, cell_rgba};
+use std::cell::Cell;
 
 const SLIDER_GAP: i32 = 2;
 pub(crate) const SWATCH_INSET: i32 = 2;
@@ -36,6 +41,8 @@ pub struct UiResources {
     icons: Vec<Texture2D>,
     swatches: Vec<(Material, Color)>,
     styled_scale: i32,
+    reveal: Reveal,
+    alpha: Cell<f32>,
 }
 
 fn bounds(rect: &ViewRect) -> Rectangle {
@@ -142,7 +149,29 @@ impl UiResources {
             icons,
             swatches,
             styled_scale: 0,
+            reveal: Reveal::DONE,
+            alpha: Cell::new(1.0),
         }
+    }
+
+    pub fn set_reveal(&mut self, reveal: Reveal) {
+        self.reveal = reveal;
+    }
+
+    fn begin_row(&self, d: &mut impl RaylibDraw, row: usize, scale: i32) -> i32 {
+        let state = self.reveal.row(row, scale);
+        self.alpha.set(state.alpha);
+        d.gui_set_alpha(state.alpha);
+        state.offset
+    }
+
+    fn end_reveal(&self, d: &mut impl RaylibDraw) {
+        self.alpha.set(1.0);
+        d.gui_set_alpha(1.0);
+    }
+
+    fn tint(&self, rgba: Rgba) -> Color {
+        color(faded(rgba, self.alpha.get()))
     }
 
     pub(crate) fn text_size(&self, scale: i32) -> i32 {
@@ -169,7 +198,7 @@ impl UiResources {
             Vector2::new(position.0 as f32, position.1 as f32),
             self.text_size(scale) as f32,
             0.0,
-            color(tint),
+            self.tint(tint),
         );
     }
 
@@ -218,7 +247,7 @@ impl UiResources {
             (rect.x + (rect.w - side) / 2) as f32,
             (rect.y + (rect.h - texture.height * scale) / 2) as f32,
         );
-        d.draw_texture_ex(texture, position, 0.0, scale as f32, color(tint));
+        d.draw_texture_ex(texture, position, 0.0, scale as f32, self.tint(tint));
     }
 
     fn slider(
@@ -412,6 +441,34 @@ impl UiResources {
         }
     }
 
+    pub fn draw_overlay(
+        &self,
+        d: &mut impl RaylibDraw,
+        origin: (i32, i32),
+        scale: i32,
+        lines: &[String],
+    ) {
+        let colors = theme();
+        let pitch = self.text_size(scale);
+        let widest = lines
+            .iter()
+            .map(|line| self.text_width(line, scale))
+            .max()
+            .unwrap_or(0);
+        let pad = 2 * scale;
+        d.draw_rectangle(
+            origin.0,
+            origin.1,
+            widest + 2 * pad,
+            lines.len() as i32 * pitch + 2 * pad,
+            color(colors.panel),
+        );
+        for (index, line) in lines.iter().enumerate() {
+            let position = (origin.0 + pad, origin.1 + pad + index as i32 * pitch);
+            self.draw_text(d, line, position, scale, colors.text);
+        }
+    }
+
     pub fn draw_stats(&self, d: &mut impl RaylibDraw, layout: &Layout, lines: &[String]) {
         let colors = theme();
         let rect = layout.stats;
@@ -477,7 +534,7 @@ impl UiResources {
         if enabled {
             d.gui_button(bounds(rect), label)
         } else {
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.panel));
+            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.panel));
             self.draw_centered(d, label, rect, scale, colors.text_dim);
             false
         }
@@ -506,16 +563,19 @@ impl UiResources {
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = items.len() as i32 + 2;
         let mut top = (screen.1 - rows * pitch) / 2;
-        let title_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
+        let rise = self.begin_row(d, 0, scale);
+        let title_rect = menu_cell(screen.0, scale, top + rise, 1, 0, 1);
         self.draw_centered(d, title.0, &title_rect, scale * 2, title.1);
         top += 2 * pitch;
         let mut clicked = None;
         for (index, (label, enabled)) in items.iter().enumerate() {
-            let rect = menu_cell(screen.0, scale, top + index as i32 * pitch, 1, 0, 1);
+            let rise = self.begin_row(d, index + 1, scale);
+            let rect = menu_cell(screen.0, scale, top + index as i32 * pitch + rise, 1, 0, 1);
             if self.menu_button(d, &rect, label, *enabled, scale) {
                 clicked = Some(index);
             }
         }
+        self.end_reveal(d);
         clicked
     }
 
@@ -634,7 +694,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = setup.seats.len() as i32 + 11;
-        let mut top = (screen.1 - rows * pitch) / 2;
+        let mut top = (screen.1 - rows * pitch) / 2 + self.begin_row(d, 0, scale);
         let mut actions = Vec::new();
         let title = menu_cell(screen.0, scale, top, 1, 0, 1);
         self.draw_centered(d, "Partie locale", &title, scale, colors.accent);
@@ -667,6 +727,7 @@ impl UiResources {
         if d.gui_button(bounds(&back), "Retour") {
             actions.push(SetupAction::Back);
         }
+        self.end_reveal(d);
         actions
     }
 
@@ -680,7 +741,7 @@ impl UiResources {
     ) -> bool {
         let colors = theme();
         if !enabled {
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.panel));
+            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.panel));
             self.draw_icon(d, rect, icon, colors.text_dim, scale);
             return false;
         }
@@ -735,7 +796,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = card.lines.len() as i32 + 5;
-        let mut top = (screen.1 - rows * pitch) / 2;
+        let mut top = (screen.1 - rows * pitch) / 2 + self.begin_row(d, 0, scale);
         let title_rect = menu_cell(screen.0, scale, top, 1, 0, 1);
         self.draw_centered(d, card.title, &title_rect, scale * 2, colors.accent);
         top += 2 * pitch;
@@ -754,7 +815,9 @@ impl UiResources {
             top += pitch;
         }
         let rect = menu_cell(screen.0, scale, top, 1, 0, 1);
-        d.gui_button(bounds(&rect), card.button)
+        let clicked = d.gui_button(bounds(&rect), card.button);
+        self.end_reveal(d);
+        clicked
     }
 
     pub fn draw_build_panel(
@@ -907,7 +970,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = view.rows.len() as i32 + 15;
-        let mut top = (screen.1 - rows * pitch) / 2;
+        let mut top = (screen.1 - rows * pitch) / 2 + self.begin_row(d, 0, scale);
         let mut actions = Vec::new();
         let title = menu_cell(screen.0, scale, top, 1, 0, 1);
         self.draw_centered(d, "Héberger", &title, scale, colors.accent);
@@ -943,6 +1006,7 @@ impl UiResources {
         if d.gui_button(bounds(&back), "Retour") {
             actions.push(HostLobbyAction::Back);
         }
+        self.end_reveal(d);
         actions
     }
 
@@ -956,7 +1020,7 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
-        let mut top = (screen.1 - 7 * pitch) / 2;
+        let mut top = (screen.1 - 7 * pitch) / 2 + self.begin_row(d, 0, scale);
         let title = menu_cell(screen.0, scale, top, 1, 0, 1);
         self.draw_centered(d, "Rejoindre", &title, scale, colors.accent);
         top += pitch;
@@ -981,6 +1045,7 @@ impl UiResources {
         if d.gui_button(bounds(&back), "Retour") {
             action = Some(JoinFormAction::Back);
         }
+        self.end_reveal(d);
         action
     }
 
@@ -995,7 +1060,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let pitch = (MENU_ROW + MENU_GAP) * scale;
         let rows = view.rows.len() as i32 + 5;
-        let mut top = (screen.1 - rows * pitch) / 2;
+        let mut top = (screen.1 - rows * pitch) / 2 + self.begin_row(d, 0, scale);
         let title = menu_cell(screen.0, scale, top, 1, 0, 1);
         self.draw_centered(d, "Rejoindre", &title, scale, colors.accent);
         top += pitch;
@@ -1018,7 +1083,9 @@ impl UiResources {
             top += pitch;
         }
         let back = menu_cell(screen.0, scale, top, 1, 0, 1);
-        d.gui_button(bounds(&back), "Retour")
+        let clicked = d.gui_button(bounds(&back), "Retour");
+        self.end_reveal(d);
+        clicked
     }
 }
 
@@ -1045,5 +1112,209 @@ mod tests {
         );
         assert_eq!(lines[4], format!("{} : 50", Material::Sand.props().name_fr));
         assert_eq!(lines[5], format!("{} : 10", Material::Oil.props().name_fr));
+    }
+}
+
+pub fn performance_hint<'a>(view: &SettingsView<'a>) -> Option<&'a str> {
+    let choices = options(view.web);
+    let hovered = (0..view.layout.visible_rows).find(|index| {
+        let rects = view.layout.option_rects(*index);
+        let row = ViewRect {
+            w: rects.right.x + rects.right.w - rects.label.x,
+            ..rects.label
+        };
+        row.contains(view.mouse)
+    })?;
+    choices
+        .get(view.first_row + hovered)
+        .map(|option| option.help())
+}
+
+pub struct SettingsView<'a> {
+    pub layout: &'a SettingsLayout,
+    pub tab: SettingsTab,
+    pub bindings: &'a Bindings,
+    pub capture: Option<(Action, usize)>,
+    pub first_row: usize,
+    pub notice: Option<&'a str>,
+    pub mouse: (f32, f32),
+    pub right_pressed: bool,
+    pub graphics: &'a GraphicsSettings,
+    pub web: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsAction {
+    Tab(SettingsTab),
+    Capture(Action, usize),
+    Clear(Action, usize),
+    ChoosePreset(Preset),
+    StepOption(GraphicsOption, i32),
+    Defaults,
+    Back,
+}
+
+fn shifted(rect: &ViewRect, dy: i32) -> ViewRect {
+    ViewRect {
+        y: rect.y + dy,
+        ..*rect
+    }
+}
+
+impl UiResources {
+    pub fn draw_settings(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        scale: i32,
+        view: &SettingsView,
+    ) -> Vec<SettingsAction> {
+        self.update_text_size(d, scale);
+        let colors = theme();
+        let layout = view.layout;
+        let mut actions = Vec::new();
+        let title_rise = self.begin_row(d, 0, scale);
+        let title = shifted(&layout.title, title_rise);
+        self.draw_centered(d, "Réglages", &title, scale * 2, colors.accent);
+        let rise = self.begin_row(d, 1, scale);
+        for (tab, rect) in SETTINGS_TABS.iter().zip(&layout.tabs) {
+            let mut active = *tab == view.tab;
+            if toggled(d, bounds(&shifted(rect, rise)), tab.label(), &mut active) {
+                actions.push(SettingsAction::Tab(*tab));
+            }
+        }
+        match view.tab {
+            SettingsTab::Controls => self.draw_controls_rows(d, scale, view, rise, &mut actions),
+            SettingsTab::Performance => {
+                self.draw_performance_rows(d, scale, view, rise, &mut actions)
+            }
+        }
+        let hint = match view.tab {
+            SettingsTab::Controls => None,
+            SettingsTab::Performance => performance_hint(view),
+        };
+        let status = match (view.capture, view.notice, hint) {
+            (Some(_), _, _) => Some(("Appuyez sur une touche", colors.accent)),
+            (None, Some(text), _) => Some((text, colors.text_dim)),
+            (None, None, Some(text)) => Some((text, colors.text_dim)),
+            (None, None, None) => None,
+        };
+        if let Some((text, tint)) = status {
+            self.draw_centered(d, text, &shifted(&layout.notice, rise), scale, tint);
+        }
+        if d.gui_button(bounds(&shifted(&layout.defaults, rise)), "Par défaut") {
+            actions.push(SettingsAction::Defaults);
+        }
+        if d.gui_button(bounds(&shifted(&layout.back, rise)), "Retour") {
+            actions.push(SettingsAction::Back);
+        }
+        self.end_reveal(d);
+        actions
+    }
+
+    fn draw_performance_rows(
+        &self,
+        d: &mut impl RaylibDraw,
+        scale: i32,
+        view: &SettingsView,
+        rise: i32,
+        actions: &mut Vec<SettingsAction>,
+    ) {
+        let colors = theme();
+        let layout = view.layout;
+        for (preset, rect) in PRESETS.iter().zip(&layout.presets) {
+            let mut active = *preset == view.graphics.preset;
+            if toggled(d, bounds(&shifted(rect, rise)), preset.label(), &mut active) {
+                actions.push(SettingsAction::ChoosePreset(*preset));
+            }
+        }
+        let choices = options(view.web);
+        let rows = choices
+            .iter()
+            .skip(view.first_row)
+            .take(layout.visible_rows);
+        for (visible_index, option) in rows.enumerate() {
+            let rects = layout.option_rects(visible_index);
+            let label = shifted(&rects.label, rise);
+            let text_y = label.y + (label.h - self.text_size(scale)) / 2;
+            self.draw_text(
+                d,
+                option.label(),
+                (label.x + 2 * scale, text_y),
+                scale,
+                colors.text,
+            );
+            let left = shifted(&rects.left, rise);
+            let value = shifted(&rects.value, rise);
+            let right = shifted(&rects.right, rise);
+            if self.icon_button(d, &left, Icon::ChevronLeft, false, scale) {
+                actions.push(SettingsAction::StepOption(*option, -1));
+            }
+            let text = view.graphics.value_label(*option);
+            if d.gui_button(bounds(&value), &text) {
+                actions.push(SettingsAction::StepOption(*option, 1));
+            }
+            if self.icon_button(d, &right, Icon::ChevronRight, false, scale) {
+                actions.push(SettingsAction::StepOption(*option, 1));
+            }
+        }
+        if choices.len() > layout.visible_rows {
+            let bar = &shifted(&layout.bar, rise);
+            d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, self.tint(colors.button));
+            let thumb = thumb_rect(bar, view.first_row, choices.len(), layout.visible_rows);
+            d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, self.tint(colors.accent));
+        }
+    }
+
+    fn draw_controls_rows(
+        &self,
+        d: &mut impl RaylibDraw,
+        scale: i32,
+        view: &SettingsView,
+        rise: i32,
+        actions: &mut Vec<SettingsAction>,
+    ) {
+        let colors = theme();
+        let layout = view.layout;
+        let total = ALL_ACTIONS.len();
+        let rows = ALL_ACTIONS
+            .iter()
+            .skip(view.first_row)
+            .take(layout.visible_rows);
+        for (visible_index, action) in rows.enumerate() {
+            let (label, buttons) = layout.row_rects(visible_index);
+            let label = shifted(&label, rise);
+            let text_y = label.y + (label.h - self.text_size(scale)) / 2;
+            self.draw_text(
+                d,
+                action.label(),
+                (label.x + 2 * scale, text_y),
+                scale,
+                colors.text,
+            );
+            for (slot, rect) in buttons.iter().map(|rect| shifted(rect, rise)).enumerate() {
+                let rect = &rect;
+                let capturing = view.capture == Some((*action, slot));
+                let text = if capturing {
+                    "...".to_string()
+                } else {
+                    view.bindings.slot(*action, slot).label()
+                };
+                if capturing {
+                    d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, self.tint(colors.accent));
+                    self.draw_centered(d, &text, rect, scale, colors.background);
+                } else if d.gui_button(bounds(rect), &text) {
+                    actions.push(SettingsAction::Capture(*action, slot));
+                }
+                if view.right_pressed && rect.contains(view.mouse) {
+                    actions.push(SettingsAction::Clear(*action, slot));
+                }
+            }
+        }
+        if total > layout.visible_rows {
+            let bar = &shifted(&layout.bar, rise);
+            d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, self.tint(colors.button));
+            let thumb = thumb_rect(bar, view.first_row, total, layout.visible_rows);
+            d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, self.tint(colors.accent));
+        }
     }
 }

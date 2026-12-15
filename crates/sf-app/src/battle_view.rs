@@ -1,10 +1,11 @@
 use crate::camera::Camera;
 use crate::effects::{Effects, RingPhase};
-use crate::gfx::color;
-use crate::hud::{
-    HudLayout, ammo_label, bar_width, team_totals, timer_is_urgent, timer_seconds, wind_bar,
-};
+use crate::gfx::{color, faded, mixed};
+use crate::hud::{HudLayout, ammo_label, bar_width, team_totals, timer_seconds, wind_bar};
+use crate::hud_anim::{BarAnim, HudAnim};
+use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
+use crate::particles::Particles;
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
     projectile_sprite, unit_sprite,
@@ -17,23 +18,26 @@ use sf_game::{Aiming, CRATE_SIZE, Facing, Game, Phase, WeaponKind};
 
 const FOG_SIZE: u32 = 64;
 const FOG_SHADES: usize = 4;
-const FOG_SCROLL_TICKS: u64 = 4;
+const FOG_SCROLL_CELLS_PER_SECOND: f32 = 15.0;
 const MARKER_HALF_WIDTH: i32 = 3;
 const MARKER_HEIGHT: i32 = 4;
-const MARKER_BOB_PERIOD: u64 = 30;
+const MARKER_BOB_SECONDS: f32 = 1.0;
 const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
+const MENU_RISE: i32 = 6;
+const TRAIL_LIGHTEN: f32 = 0.55;
+const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
 
 #[derive(Clone, Copy)]
 struct Placement {
     team: usize,
     frame: usize,
     at: (i32, i32),
-    zoom: i32,
+    zoom: f32,
     mirrored: bool,
 }
 
 impl Placement {
-    fn neutral(frame: usize, at: (i32, i32), zoom: i32) -> Placement {
+    fn neutral(frame: usize, at: (i32, i32), zoom: f32) -> Placement {
         Placement {
             team: 0,
             frame,
@@ -49,12 +53,22 @@ pub struct BattleView {
     fog: Texture2D,
 }
 
+#[derive(Clone, Copy)]
+pub struct Blend<'a> {
+    pub motion: &'a Motion,
+    pub alpha: f32,
+}
+
 pub struct WorldFrame<'a> {
     pub game: &'a Game,
     pub camera: &'a Camera,
     pub viewport: ViewRect,
     pub effects: &'a Effects,
     pub tracker: &'a UnitTracker,
+    pub particles: &'a Particles,
+    pub blend: Option<Blend<'a>>,
+    pub light: bool,
+    pub seconds: f32,
 }
 
 pub struct HudFrame<'a> {
@@ -62,7 +76,7 @@ pub struct HudFrame<'a> {
     pub layout: &'a HudLayout,
     pub screen: (i32, i32),
     pub scale: i32,
-    pub menu_open: bool,
+    pub anim: &'a HudAnim,
 }
 
 fn fog_image() -> RgbaImage {
@@ -84,20 +98,21 @@ fn fog_image() -> RgbaImage {
     image
 }
 
-pub fn marker_points(center_x: i32, bottom_y: i32, zoom: i32, tick: u64) -> [(i32, i32); 3] {
-    let bob = if (tick / MARKER_BOB_PERIOD).is_multiple_of(2) {
-        0
-    } else {
-        zoom
-    };
-    let half = MARKER_HALF_WIDTH * zoom;
+pub fn marker_points(center_x: i32, bottom_y: i32, zoom: f32, seconds: f32) -> [(i32, i32); 3] {
+    let phase = std::f32::consts::TAU * seconds / MARKER_BOB_SECONDS;
+    let bob = ((0.5 - 0.5 * phase.cos()) * zoom).round() as i32;
+    let half = (MARKER_HALF_WIDTH as f32 * zoom).round() as i32;
     let tip = bottom_y - bob;
-    let top = tip - MARKER_HEIGHT * zoom;
+    let top = tip - (MARKER_HEIGHT as f32 * zoom).round() as i32;
     [
         (center_x, tip),
         (center_x + half, top),
         (center_x - half, top),
     ]
+}
+
+pub fn fog_shift(seconds: f32, zoom: f32, tile: i32) -> i32 {
+    ((seconds * FOG_SCROLL_CELLS_PER_SECOND * zoom).floor() as i32).rem_euclid(tile.max(1))
 }
 
 fn team_color(player: u8) -> Rgba {
@@ -146,12 +161,7 @@ impl BattleView {
         let texture = &frames[frame % frames.len()];
         let (width, height) = (texture.width as f32, texture.height as f32);
         let source = Rectangle::new(0.0, 0.0, if mirrored { -width } else { width }, height);
-        let target = Rectangle::new(
-            at.0 as f32,
-            at.1 as f32,
-            width * zoom as f32,
-            height * zoom as f32,
-        );
+        let target = Rectangle::new(at.0 as f32, at.1 as f32, width * zoom, height * zoom);
         d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, Color::WHITE);
     }
 
@@ -164,20 +174,16 @@ impl BattleView {
         animation_frame(tick, self.frames(id, 0).len())
     }
 
-    pub fn draw_fog(&self, d: &mut impl RaylibDraw, viewport: &ViewRect, zoom: i32, frame: u64) {
-        let tile = FOG_SIZE as i32 * zoom;
-        let shift = ((frame / FOG_SCROLL_TICKS) % u64::from(FOG_SIZE)) as i32 * zoom;
-        let mut y = viewport.y - shift;
-        while y < viewport.y + viewport.h {
-            let mut x = viewport.x - shift;
-            while x < viewport.x + viewport.w {
-                d.draw_texture_ex(
-                    &self.fog,
-                    Vector2::new(x as f32, y as f32),
-                    0.0,
-                    zoom as f32,
-                    Color::WHITE,
-                );
+    pub fn draw_fog(&self, d: &mut impl RaylibDraw, viewport: &ViewRect, zoom: f32, seconds: f32) {
+        let tile = FOG_SIZE as f32 * zoom;
+        let shift = fog_shift(seconds, zoom, tile.round() as i32) as f32;
+        let right = (viewport.x + viewport.w) as f32;
+        let bottom = (viewport.y + viewport.h) as f32;
+        let mut y = viewport.y as f32 - shift;
+        while y < bottom {
+            let mut x = viewport.x as f32 - shift;
+            while x < right {
+                d.draw_texture_ex(&self.fog, Vector2::new(x, y), 0.0, zoom, Color::WHITE);
                 x += tile;
             }
             y += tile;
@@ -193,6 +199,7 @@ impl BattleView {
             (point.0 + viewport.x, point.1 + viewport.y)
         };
         let tick = game.tick();
+        let gap = zoom.round() as i32;
         self.draw_crates(d, game, tick, zoom, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         for unit in game.units() {
@@ -209,7 +216,11 @@ impl BattleView {
             let (width, height) = self.sprite_size(id);
             let rect = unit.rect();
             let center_x = (rect.min_x + rect.max_x + 1) / 2;
-            let origin = to_screen((center_x - width / 2, rect.max_y + 1 - height));
+            let ahead = frame.blend.map_or((0, 0), |blend| {
+                pixel_offset(blend.motion.unit_lead(unit, blend.alpha), zoom)
+            });
+            let base = to_screen((center_x - width / 2, rect.max_y + 1 - height));
+            let origin = (base.0 + ahead.0, base.1 + ahead.1);
             let team = usize::from(unit.player);
             let placement = Placement {
                 team,
@@ -225,14 +236,15 @@ impl BattleView {
                 let label = unit.hp.to_string();
                 let label_width = ui.text_width(&label, 1);
                 let position = (
-                    origin.0 + (width * zoom - label_width) / 2,
-                    origin.1 - ui.text_size(1) - zoom,
+                    origin.0 + (width as f32 * zoom).round() as i32 / 2 - label_width / 2,
+                    origin.1 - ui.text_size(1) - gap,
                 );
                 ui.draw_text(d, &label, position, 1, team_color(unit.player));
                 if marked {
-                    let label_top = position.1 - zoom;
+                    let label_top = position.1 - gap;
+                    let center_x = origin.0 + (width as f32 * zoom / 2.0).round() as i32;
                     let [tip, right, left] =
-                        marker_points(origin.0 + width * zoom / 2, label_top, zoom, tick);
+                        marker_points(center_x, label_top, zoom, frame.seconds);
                     d.draw_triangle(
                         Vector2::new(tip.0 as f32, tip.1 as f32),
                         Vector2::new(right.0 as f32, right.1 as f32),
@@ -246,7 +258,11 @@ impl BattleView {
             let id = projectile_sprite(projectile.weapon);
             let (width, height) = self.sprite_size(id);
             let cell = projectile.pos.floor();
-            let origin = to_screen((cell.x - width / 2, cell.y - height / 2));
+            let ahead = frame.blend.map_or((0, 0), |blend| {
+                pixel_offset(blend.motion.projectile_lead(projectile, blend.alpha), zoom)
+            });
+            let base = to_screen((cell.x - width / 2, cell.y - height / 2));
+            let origin = (base.0 + ahead.0, base.1 + ahead.1);
             self.draw_sprite(
                 d,
                 id,
@@ -254,15 +270,57 @@ impl BattleView {
             );
         }
         self.draw_crosshair(d, game, zoom, &to_screen);
+        self.draw_grains(d, frame.particles, zoom, &to_screen);
+        if frame.light {
+            self.draw_lights(d, frame.effects, zoom, &to_screen);
+        }
         for ring in frame.effects.rings() {
             let center = to_screen((ring.x, ring.y));
             let tint = match ring.phase {
                 RingPhase::White => theme().text,
                 RingPhase::Orange => theme().button_pressed,
             };
-            let radius = (ring.radius * zoom) as f32;
+            let radius = ring.radius * zoom;
             d.draw_circle_lines(center.0, center.1, radius, color(tint));
             d.draw_circle_lines(center.0, center.1, radius - 1.0, color(tint));
+        }
+    }
+
+    fn draw_grains(
+        &self,
+        d: &mut impl RaylibDraw,
+        particles: &Particles,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let side = zoom.round().max(1.0) as i32;
+        for grain in particles.grains() {
+            let at = to_screen((grain.x.floor() as i32, grain.y.floor() as i32));
+            d.draw_rectangle(
+                at.0,
+                at.1,
+                side,
+                side,
+                color(faded(grain.tint, grain.alpha())),
+            );
+        }
+    }
+
+    fn draw_lights(
+        &self,
+        d: &mut impl RaylibDraw,
+        effects: &Effects,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let mut additive = d.begin_blend_mode(BlendMode::BLEND_ADDITIVE);
+        for light in effects.lights() {
+            let center = to_screen((light.x, light.y));
+            for (scale, strength) in LIGHT_LAYERS {
+                let radius = (light.radius * scale * zoom).round();
+                let alpha = (strength * light.intensity * 255.0).round() as u8;
+                additive.draw_circle(center.0, center.1, radius, Color::new(255, 150, 60, alpha));
+            }
         }
     }
 
@@ -271,7 +329,7 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         game: &Game,
         tick: u64,
-        zoom: i32,
+        zoom: f32,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         for supply in game.crates() {
@@ -307,7 +365,7 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         game: &Game,
         tick: u64,
-        zoom: i32,
+        zoom: f32,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         let (width, height) = self.sprite_size(SpriteId::ProjMineArmed);
@@ -326,7 +384,7 @@ impl BattleView {
         &self,
         d: &mut impl RaylibDraw,
         game: &Game,
-        zoom: i32,
+        zoom: f32,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         if game.phase() != Phase::Action {
@@ -368,11 +426,7 @@ impl BattleView {
         );
         self.draw_teams(d, ui, frame);
         let ticks_left = game.phase_ticks_left();
-        let timer_tint = if timer_is_urgent(ticks_left) {
-            colors.danger
-        } else {
-            colors.text
-        };
+        let timer_tint = mixed(colors.text, colors.danger, frame.anim.urgency());
         ui.draw_centered(
             d,
             &timer_seconds(ticks_left).to_string(),
@@ -382,7 +436,7 @@ impl BattleView {
         );
         let wind = &layout.wind;
         d.draw_rectangle(wind.x, wind.y, wind.w, wind.h, color(colors.button));
-        let fill = wind_bar(game.wind(), wind);
+        let fill = wind_bar(frame.anim.wind(), wind);
         d.draw_rectangle(fill.x, fill.y, fill.w, fill.h, color(colors.accent));
         d.draw_rectangle(
             wind.x + wind.w / 2,
@@ -392,7 +446,7 @@ impl BattleView {
             color(colors.text),
         );
         self.draw_selected_weapon(d, ui, frame);
-        if frame.menu_open {
+        if frame.anim.menu_visible() {
             self.draw_weapon_menu(d, ui, frame);
         }
     }
@@ -414,8 +468,19 @@ impl BattleView {
                 h: teams.h,
             };
             d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, color(colors.button));
-            let fill = bar_width(total, maximum, bar.w);
-            d.draw_rectangle(bar.x, bar.y, fill, bar.h, color(team_color(player as u8)));
+            let shown = frame.anim.bar(player).map_or(total as f32, BarAnim::shown);
+            let trail = frame.anim.bar(player).map_or(total as f32, BarAnim::trail);
+            let tint = team_color(player as u8);
+            let trail_width = bar_width(trail, maximum, bar.w);
+            d.draw_rectangle(
+                bar.x,
+                bar.y,
+                trail_width,
+                bar.h,
+                color(mixed(tint, colors.text, TRAIL_LIGHTEN)),
+            );
+            let fill = bar_width(shown, maximum, bar.w);
+            d.draw_rectangle(bar.x, bar.y, fill, bar.h, color(tint));
             let label = format!("J{} {total}", player + 1);
             ui.draw_centered(d, &label, &bar, frame.scale, colors.text);
         }
@@ -437,7 +502,7 @@ impl BattleView {
             w: side,
             h: side,
         };
-        self.draw_card(d, weapon, &card, false);
+        self.draw_card(d, weapon, &card, false, 1.0);
         let text_x = card.x + side + pad;
         ui.draw_text(
             d,
@@ -456,35 +521,57 @@ impl BattleView {
         );
     }
 
-    fn draw_card(&self, d: &mut impl RaylibDraw, weapon: WeaponKind, rect: &ViewRect, dim: bool) {
+    fn draw_card(
+        &self,
+        d: &mut impl RaylibDraw,
+        weapon: WeaponKind,
+        rect: &ViewRect,
+        dim: bool,
+        alpha: f32,
+    ) {
         let frames = self.frames(card_sprite(weapon), 0);
         let texture = &frames[0];
         let source = Rectangle::new(0.0, 0.0, texture.width as f32, texture.height as f32);
         let target = Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32);
-        d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, Color::WHITE);
+        let tint = color(faded(Rgba::hex(0xffffff), alpha));
+        d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, tint);
         if dim {
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, WEAPON_MENU_DIM);
+            let shade = Rgba {
+                r: 0,
+                g: 0,
+                b: 0,
+                a: WEAPON_MENU_DIM.a,
+            };
+            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(faded(shade, alpha)));
         }
     }
 
     fn draw_weapon_menu(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame) {
         let colors = theme();
         let game = frame.game;
-        let menu = &frame.layout.weapon_menu;
-        d.draw_rectangle(menu.x, menu.y, menu.w, menu.h, color(colors.panel));
+        let progress = frame.anim.menu_progress();
+        let rise = ((1.0 - progress) * (MENU_RISE * frame.scale) as f32).round() as i32;
+        let slide = |rect: &ViewRect| ViewRect {
+            y: rect.y + rise,
+            ..*rect
+        };
+        let menu = slide(&frame.layout.weapon_menu);
+        d.draw_rectangle(
+            menu.x,
+            menu.y,
+            menu.w,
+            menu.h,
+            color(faded(colors.panel, progress)),
+        );
         let player = game.active_player();
         for (weapon, cell) in WeaponKind::ALL.iter().zip(&frame.layout.weapon_cells) {
+            let cell = slide(cell);
             let ammo = player.map_or(-1, |player| game.ammo(player, *weapon));
-            self.draw_card(d, *weapon, cell, ammo == 0);
+            self.draw_card(d, *weapon, &cell, ammo == 0, progress);
             if *weapon == game.selected_weapon() {
-                d.draw_rectangle_lines(cell.x, cell.y, cell.w, cell.h, color(colors.accent));
-                d.draw_rectangle_lines(
-                    cell.x + 1,
-                    cell.y + 1,
-                    cell.w - 2,
-                    cell.h - 2,
-                    color(colors.accent),
-                );
+                let outline = color(faded(colors.accent, progress));
+                d.draw_rectangle_lines(cell.x, cell.y, cell.w, cell.h, outline);
+                d.draw_rectangle_lines(cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2, outline);
             }
             if ammo >= 0 {
                 let label = ammo.to_string();
@@ -492,7 +579,13 @@ impl BattleView {
                     cell.x + cell.w - ui.text_width(&label, frame.scale) - frame.scale,
                     cell.y + cell.h - ui.text_size(frame.scale),
                 );
-                ui.draw_text(d, &label, position, frame.scale, colors.text);
+                ui.draw_text(
+                    d,
+                    &label,
+                    position,
+                    frame.scale,
+                    faded(colors.text, progress),
+                );
             }
         }
     }
@@ -504,16 +597,56 @@ mod tests {
 
     #[test]
     fn marker_points_down_above_the_given_line() {
-        let [tip, right, left] = marker_points(100, 50, 2, 0);
+        let [tip, right, left] = marker_points(100, 50, 2.0, 0.0);
         assert_eq!(tip, (100, 50));
         assert_eq!(right, (106, 42));
         assert_eq!(left, (94, 42));
     }
 
     #[test]
-    fn marker_bobs_by_one_cell() {
-        let still = marker_points(100, 50, 2, 0);
-        let lifted = marker_points(100, 50, 2, MARKER_BOB_PERIOD);
+    fn marker_bobs_by_one_cell_and_comes_back() {
+        let still = marker_points(100, 50, 2.0, 0.0);
+        let lifted = marker_points(100, 50, 2.0, MARKER_BOB_SECONDS / 2.0);
+        let back = marker_points(100, 50, 2.0, MARKER_BOB_SECONDS);
         assert_eq!(lifted[0].1, still[0].1 - 2);
+        assert_eq!(back, still);
+    }
+
+    #[test]
+    fn marker_bob_is_smooth() {
+        let mut previous = marker_points(0, 100, 4.0, 0.0)[0].1;
+        for step in 1..=120 {
+            let tip = marker_points(0, 100, 4.0, step as f32 / 120.0)[0].1;
+            assert!((tip - previous).abs() <= 1);
+            previous = tip;
+        }
+    }
+
+    #[test]
+    fn marker_scales_with_fractional_zoom() {
+        let [tip, right, left] = marker_points(100, 50, 1.5, 0.0);
+        assert_eq!(tip, (100, 50));
+        assert_eq!(right.0 - 100, 100 - left.0);
+        assert!(right.1 < tip.1);
+    }
+
+    #[test]
+    fn fog_scrolls_with_time_not_with_frames() {
+        let tile = 64 * 4;
+        assert_eq!(fog_shift(0.0, 4.0, tile), 0);
+        assert_eq!(fog_shift(1.0, 4.0, tile), 60);
+        let wrapped = fog_shift(64.0 / FOG_SCROLL_CELLS_PER_SECOND + 0.001, 4.0, tile);
+        assert!(wrapped < 8);
+    }
+
+    #[test]
+    fn fog_shift_moves_in_small_steps() {
+        let tile = 64 * 3;
+        let mut previous = fog_shift(0.0, 3.0, tile);
+        for step in 1..600 {
+            let shift = fog_shift(step as f32 / 144.0, 3.0, tile);
+            assert!((shift - previous).rem_euclid(tile) <= 1);
+            previous = shift;
+        }
     }
 }

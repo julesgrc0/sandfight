@@ -1,36 +1,31 @@
+use crate::bindings::{Action, Bindings};
 use crate::hud::HudLayout;
-use crate::input::{FrameInput, Key};
+use crate::input::FrameInput;
 use sf_core::IVec2;
 use sf_game::{Aiming, Buttons, Command, Game, TickInput, WeaponKind};
 
-const HELD_BUTTONS: [(Key, Buttons); 9] = [
-    (Key::Left, Buttons::LEFT),
-    (Key::A, Buttons::LEFT),
-    (Key::Right, Buttons::RIGHT),
-    (Key::D, Buttons::RIGHT),
-    (Key::Up, Buttons::UP),
-    (Key::W, Buttons::UP),
-    (Key::Down, Buttons::DOWN),
-    (Key::S, Buttons::DOWN),
-    (Key::Enter, Buttons::JUMP),
+const BUTTON_ACTIONS: [(Action, Buttons); 8] = [
+    (Action::Left, Buttons::LEFT),
+    (Action::Right, Buttons::RIGHT),
+    (Action::AimUp, Buttons::UP),
+    (Action::AimDown, Buttons::DOWN),
+    (Action::Jump, Buttons::JUMP),
+    (Action::Backflip, Buttons::BACKFLIP),
+    (Action::Fire, Buttons::FIRE),
+    (Action::Precise, Buttons::PRECISE),
 ];
 
-const EXTRA_BUTTONS: [(Key, Buttons); 3] = [
-    (Key::Q, Buttons::BACKFLIP),
-    (Key::Backspace, Buttons::BACKFLIP),
-    (Key::Space, Buttons::FIRE),
-];
-
-const FUSE_KEYS: [(Key, u8); 5] = [
-    (Key::Num1, 1),
-    (Key::Num2, 2),
-    (Key::Num3, 3),
-    (Key::Num4, 4),
-    (Key::Num5, 5),
+const FUSE_ACTIONS: [(Action, u8); 5] = [
+    (Action::Fuse1, 1),
+    (Action::Fuse2, 2),
+    (Action::Fuse3, 3),
+    (Action::Fuse4, 4),
+    (Action::Fuse5, 5),
 ];
 
 #[derive(Default)]
 pub struct BattleControls {
+    bindings: Bindings,
     previous_active: Option<(u8, u8)>,
     waiting_for_release: bool,
     menu_open: bool,
@@ -55,6 +50,22 @@ impl RightPress {
 impl BattleControls {
     pub fn new() -> BattleControls {
         BattleControls::default()
+    }
+
+    pub fn with_bindings(bindings: Bindings) -> BattleControls {
+        BattleControls {
+            bindings,
+            ..BattleControls::default()
+        }
+    }
+
+    pub fn set_bindings(&mut self, bindings: Bindings) {
+        self.bindings = bindings;
+    }
+
+    pub fn zoom_steps(&self, frame: &FrameInput) -> i32 {
+        let pressed = |action| self.bindings.is_down(action, &frame.pressed);
+        i32::from(pressed(Action::ZoomIn)) - i32::from(pressed(Action::ZoomOut))
     }
 
     pub fn reset(&mut self) {
@@ -89,12 +100,12 @@ impl BattleControls {
             self.waiting_for_release = false;
         }
         let mut commands = Vec::new();
-        for (key, fuse) in FUSE_KEYS {
-            if frame.pressed.contains(&key) {
+        for (action, fuse) in FUSE_ACTIONS {
+            if self.bindings.is_down(action, &frame.pressed) {
                 commands.push(Command::SetFuse(fuse));
             }
         }
-        if frame.pressed.contains(&Key::Tab) {
+        if self.bindings.is_down(Action::WeaponMenu, &frame.pressed) {
             self.menu_open = !self.menu_open;
         }
         self.track_right_button(frame);
@@ -102,13 +113,10 @@ impl BattleControls {
             self.click(frame.mouse, mouse_cell, game, &mut commands);
         }
         let mut buttons = Buttons::empty();
-        for (key, button) in HELD_BUTTONS.into_iter().chain(EXTRA_BUTTONS) {
-            if frame.down.contains(&key) {
+        for (action, button) in BUTTON_ACTIONS {
+            if self.bindings.is_down(action, &frame.down) {
                 buttons |= button;
             }
-        }
-        if frame.down.contains(&Key::Shift) {
-            buttons |= Buttons::PRECISE;
         }
         TickInput { buttons, commands }
     }
@@ -163,6 +171,7 @@ impl BattleControls {
 mod tests {
     use super::*;
     use crate::hud::hud_layout;
+    use crate::input::Key;
     use crate::test_game::game_in_action;
 
     fn held(keys: &[Key]) -> FrameInput {
@@ -274,7 +283,8 @@ mod tests {
             (Key::Q, Buttons::BACKFLIP),
             (Key::Backspace, Buttons::BACKFLIP),
             (Key::Space, Buttons::FIRE),
-            (Key::Shift, Buttons::PRECISE),
+            (Key::LeftShift, Buttons::PRECISE),
+            (Key::RightShift, Buttons::PRECISE),
         ];
         for (key, button) in cases {
             assert_eq!(controls.input(&held(&[key]), None, &game).buttons, button);
@@ -343,5 +353,73 @@ mod tests {
             TickInput::default()
         );
         assert_eq!(controls.input(&fire, None, &game).buttons, Buttons::FIRE);
+    }
+
+    #[test]
+    fn rebound_key_replaces_the_default() {
+        let game = game_in_action();
+        let mut bindings = Bindings::default();
+        bindings.assign(Action::Fire, 0, Key::F, None);
+        let mut controls = BattleControls::with_bindings(bindings);
+        controls.input(&FrameInput::default(), None, &game);
+        assert_eq!(
+            controls.input(&held(&[Key::F]), None, &game).buttons,
+            Buttons::FIRE
+        );
+        assert_eq!(
+            controls.input(&held(&[Key::Space]), None, &game).buttons,
+            Buttons::empty()
+        );
+    }
+
+    #[test]
+    fn unbound_action_does_nothing() {
+        let game = game_in_action();
+        let mut bindings = Bindings::default();
+        bindings.clear(Action::Fire, 0);
+        let mut controls = BattleControls::with_bindings(bindings);
+        controls.input(&FrameInput::default(), None, &game);
+        assert_eq!(
+            controls.input(&held(&[Key::Space]), None, &game).buttons,
+            Buttons::empty()
+        );
+    }
+
+    #[test]
+    fn shared_key_triggers_every_action_using_it() {
+        let game = game_in_action();
+        let bindings: Bindings =
+            serde_json::from_str(r#"{"Jump":[{"key":"Space"}],"Fire":[{"key":"Space"}]}"#).unwrap();
+        let mut controls = BattleControls::with_bindings(bindings);
+        controls.input(&FrameInput::default(), None, &game);
+        let both = controls.input(&held(&[Key::Space]), None, &game);
+        assert_eq!(both.buttons, Buttons::JUMP | Buttons::FIRE);
+    }
+
+    #[test]
+    fn zoom_keys_give_one_step_per_press() {
+        let controls = BattleControls::new();
+        assert_eq!(controls.zoom_steps(&pressed(&[Key::Equal])), 1);
+        assert_eq!(controls.zoom_steps(&pressed(&[Key::KpSubtract])), -1);
+        assert_eq!(controls.zoom_steps(&pressed(&[Key::Equal, Key::Minus])), 0);
+        assert_eq!(controls.zoom_steps(&held(&[Key::Equal])), 0);
+        assert_eq!(controls.zoom_steps(&FrameInput::default()), 0);
+    }
+
+    #[test]
+    fn rebound_weapon_menu_and_fuse() {
+        let game = game_in_action();
+        let mut bindings = Bindings::default();
+        bindings.assign(Action::WeaponMenu, 0, Key::E, None);
+        bindings.assign(Action::Fuse1, 0, Key::Num9, None);
+        let mut controls = BattleControls::with_bindings(bindings);
+        controls.input(&FrameInput::default(), None, &game);
+        let fuse = controls.input(&pressed(&[Key::Num9]), None, &game);
+        assert_eq!(fuse.commands, [Command::SetFuse(1)]);
+        controls.input(&FrameInput::default(), None, &game);
+        controls.input(&pressed(&[Key::Tab]), None, &game);
+        assert!(!controls.menu_open());
+        controls.input(&pressed(&[Key::E]), None, &game);
+        assert!(controls.menu_open());
     }
 }

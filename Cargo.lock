@@ -2583,6 +2583,8 @@ dependencies = [
  "objc2-foundation",
  "png",
  "raylib",
+ "serde",
+ "serde_json",
  "sf-assets",
  "sf-core",
  "sf-game",

@@ -12,6 +12,10 @@ impl Timestep {
         Self { accumulator: 0.0 }
     }
 
+    pub fn alpha(&self) -> f32 {
+        (self.accumulator / TICK_SECONDS).clamp(0.0, 1.0)
+    }
+
     pub fn advance(&mut self, frame_seconds: f32, paused: bool) -> u32 {
         if paused {
             self.accumulator = 0.0;
@@ -58,6 +62,25 @@ mod tests {
         timestep.advance(0.01, false);
         assert_eq!(timestep.advance(1.0, true), 0);
         assert_eq!(timestep.advance(0.01, false), 0);
+    }
+
+    #[test]
+    fn alpha_is_the_fraction_of_the_next_tick() {
+        let mut timestep = Timestep::new();
+        assert_eq!(timestep.alpha(), 0.0);
+        timestep.advance(TICK_SECONDS * 0.25, false);
+        assert!((timestep.alpha() - 0.25).abs() < 1e-4);
+        timestep.advance(TICK_SECONDS * 1.5, false);
+        assert!((timestep.alpha() - 0.75).abs() < 1e-3);
+    }
+
+    #[test]
+    fn alpha_stays_in_range_at_high_frame_rates() {
+        let mut timestep = Timestep::new();
+        for _ in 0..1000 {
+            timestep.advance(1.0 / 144.0, false);
+            assert!((0.0..=1.0).contains(&timestep.alpha()));
+        }
     }
 
     #[test]

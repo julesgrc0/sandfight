@@ -1,9 +1,12 @@
+use crate::anim::damp2;
 use sf_game::Game;
 
-const MAX_STEP: i32 = 8;
+const PROJECTILE_RATE: f32 = 9.0;
+const UNIT_RATE: f32 = 5.0;
+const SETTLE_DISTANCE: f32 = 0.05;
 
 pub struct Follow {
-    pub focus: (i32, i32),
+    pub focus: (f32, f32),
     started: bool,
 }
 
@@ -13,43 +16,59 @@ impl Default for Follow {
     }
 }
 
-fn approach(current: i32, target: i32) -> i32 {
-    current + (target - current).clamp(-MAX_STEP, MAX_STEP)
-}
-
-fn target_cell(game: &Game) -> (i32, i32) {
+fn target_of(game: &Game) -> ((f32, f32), f32) {
     if let Some(projectile) = game.projectiles().last() {
         let cell = projectile.pos.floor();
-        return (cell.x, cell.y);
+        return ((cell.x as f32, cell.y as f32), PROJECTILE_RATE);
     }
     if let Some(unit) = game
         .active_unit()
         .and_then(|id| game.units().get(usize::from(id)))
     {
         let center = unit.center();
-        return (center.x, center.y);
+        return ((center.x as f32, center.y as f32), UNIT_RATE);
     }
-    (game.world().width() / 2, game.world().height() / 2)
+    (
+        (
+            (game.world().width() / 2) as f32,
+            (game.world().height() / 2) as f32,
+        ),
+        UNIT_RATE,
+    )
 }
 
 impl Follow {
     pub fn new() -> Follow {
         Follow {
-            focus: (0, 0),
+            focus: (0.0, 0.0),
             started: false,
         }
     }
 
-    pub fn update(&mut self, game: &Game, manual_pan: bool) -> (i32, i32) {
+    pub fn restart_from(&mut self, center: (f32, f32)) {
+        self.focus = center;
+        self.started = true;
+    }
+
+    pub fn update(
+        &mut self,
+        game: &Game,
+        dt: f32,
+        manual_pan: bool,
+        camera_center: (f32, f32),
+        lead: (f32, f32),
+    ) -> (f32, f32) {
         if manual_pan {
+            self.restart_from(camera_center);
             return self.focus;
         }
-        let target = target_cell(game);
+        let (target, rate) = target_of(game);
+        let target = (target.0 + lead.0, target.1 + lead.1);
         if self.started {
-            self.focus = (
-                approach(self.focus.0, target.0),
-                approach(self.focus.1, target.1),
-            );
+            let next = damp2(self.focus, target, rate, dt);
+            let close = (next.0 - target.0).abs() < SETTLE_DISTANCE
+                && (next.1 - target.1).abs() < SETTLE_DISTANCE;
+            self.focus = if close { target } else { next };
         } else {
             self.focus = target;
             self.started = true;
@@ -63,6 +82,8 @@ mod tests {
     use super::*;
     use crate::test_game::game_in_action;
     use sf_game::{Buttons, TickInput};
+
+    const FRAME: f32 = 1.0 / 60.0;
 
     fn fire_until_projectile(game: &mut Game) {
         let hold = TickInput {
@@ -80,40 +101,124 @@ mod tests {
         }
     }
 
-    #[test]
-    fn follow_prefers_projectiles_and_moves_gradually() {
-        let mut game = game_in_action();
-        let unit = game.units()[usize::from(game.active_unit().unwrap())].center();
-        let mut follow = Follow::new();
-        assert_eq!(follow.update(&game, false), (unit.x, unit.y));
-        fire_until_projectile(&mut game);
-        let projectile = game.projectiles().last().expect("projectile").pos.floor();
-        let before = follow.focus;
-        let after = follow.update(&game, false);
-        assert!((after.0 - before.0).abs() <= MAX_STEP);
-        assert!((after.1 - before.1).abs() <= MAX_STEP);
-        let distance = |focus: (i32, i32)| {
-            (focus.0 - projectile.x)
-                .abs()
-                .max((focus.1 - projectile.y).abs())
-        };
-        assert!(distance(after) <= distance(before));
-        let mut focus = after;
-        for _ in 0..200 {
-            focus = follow.update(&game, false);
-        }
-        assert_eq!(focus, (projectile.x, projectile.y));
+    fn unit_center(game: &Game) -> (f32, f32) {
+        let center = game.units()[usize::from(game.active_unit().unwrap())].center();
+        (center.x as f32, center.y as f32)
     }
 
     #[test]
-    fn manual_pan_suspends_follow() {
+    fn first_update_places_the_focus_on_the_active_unit() {
+        let game = game_in_action();
+        let mut follow = Follow::new();
+        assert_eq!(
+            follow.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0)),
+            unit_center(&game)
+        );
+    }
+
+    #[test]
+    fn follow_prefers_projectiles_and_converges_without_overshoot() {
         let mut game = game_in_action();
         let mut follow = Follow::new();
-        follow.update(&game, false);
-        let held = follow.focus;
+        follow.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0));
         fire_until_projectile(&mut game);
-        assert_eq!(follow.update(&game, true), held);
-        assert_eq!(follow.focus, held);
+        let projectile = game.projectiles().last().expect("projectile").pos.floor();
+        let target = (projectile.x as f32, projectile.y as f32);
+        let distance = |focus: (f32, f32)| (focus.0 - target.0).hypot(focus.1 - target.1);
+        let mut previous = distance(follow.focus);
+        assert!(previous > 0.0);
+        for _ in 0..240 {
+            let focus = follow.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0));
+            assert!(distance(focus) <= previous);
+            previous = distance(focus);
+        }
+        assert_eq!(follow.focus, target);
+    }
+
+    #[test]
+    fn projectiles_are_followed_faster_than_units() {
+        let mut game = game_in_action();
+        let mut slow = Follow::new();
+        slow.restart_from((0.0, 0.0));
+        let unit = unit_center(&game);
+        slow.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0));
+        let unit_progress = slow.focus.0 / unit.0;
+        fire_until_projectile(&mut game);
+        let projectile = game.projectiles().last().unwrap().pos.floor();
+        let mut fast = Follow::new();
+        fast.restart_from((0.0, 0.0));
+        fast.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0));
+        let projectile_progress = fast.focus.0 / projectile.x as f32;
+        assert!(projectile_progress > unit_progress);
+    }
+
+    #[test]
+    fn follow_is_independent_of_the_frame_rate() {
+        let game = game_in_action();
+        let after_a_third_of_a_second = |rate: u32| {
+            let mut follow = Follow::new();
+            follow.restart_from((0.0, 0.0));
+            for _ in 0..(rate / 3) {
+                follow.update(&game, 1.0 / rate as f32, false, (0.0, 0.0), (0.0, 0.0));
+            }
+            follow.focus
+        };
+        let reference = after_a_third_of_a_second(60);
+        for rate in [30, 120, 240] {
+            let focus = after_a_third_of_a_second(rate);
+            assert!((focus.0 - reference.0).abs() < 1.5, "{rate}");
+            assert!((focus.1 - reference.1).abs() < 1.5, "{rate}");
+        }
+    }
+
+    #[test]
+    fn manual_pan_hands_the_camera_position_to_the_focus() {
+        let mut game = game_in_action();
+        let mut follow = Follow::new();
+        follow.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0));
+        fire_until_projectile(&mut game);
+        let panned = (12.0, 34.0);
+        assert_eq!(
+            follow.update(&game, FRAME, true, panned, (0.0, 0.0)),
+            panned
+        );
+        assert_eq!(follow.focus, panned);
+    }
+
+    #[test]
+    fn follow_resumes_from_the_panned_position_without_a_jump() {
+        let game = game_in_action();
+        let mut follow = Follow::new();
+        let panned = (12.0, 34.0);
+        follow.update(&game, FRAME, true, panned, (0.0, 0.0));
+        let target = unit_center(&game);
+        let resumed = follow.update(&game, FRAME, false, panned, (0.0, 0.0));
+        let step = (resumed.0 - panned.0).hypot(resumed.1 - panned.1);
+        let gap = (target.0 - panned.0).hypot(target.1 - panned.1);
+        assert!(step > 0.0);
+        assert!(step < gap * 0.2);
+    }
+
+    #[test]
+    fn restart_from_makes_the_focus_glide_to_the_new_target() {
+        let game = game_in_action();
+        let mut follow = Follow::new();
+        follow.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0));
+        follow.restart_from((5.0, 5.0));
+        let resumed = follow.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0));
+        assert!(resumed != unit_center(&game));
+        assert!(resumed.0 > 5.0);
+    }
+
+    #[test]
+    fn lead_shifts_the_target_and_vanishes_when_zero() {
+        let game = game_in_action();
+        let unit = unit_center(&game);
+        let mut follow = Follow::new();
+        let focus = follow.update(&game, FRAME, false, (0.0, 0.0), (-3.0, 2.0));
+        assert_eq!(focus, (unit.0 - 3.0, unit.1 + 2.0));
+        let settled = follow.update(&game, 10.0, false, (0.0, 0.0), (0.0, 0.0));
+        assert_eq!(settled, unit);
     }
 
     #[test]
@@ -125,6 +230,9 @@ mod tests {
             1,
         );
         let mut follow = Follow::new();
-        assert_eq!(follow.update(&game, false), (80, 45));
+        assert_eq!(
+            follow.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0)),
+            (80.0, 45.0)
+        );
     }
 }

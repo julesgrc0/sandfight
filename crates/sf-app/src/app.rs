@@ -1,75 +1,64 @@
 use crate::actions::{Effect, Selection, UiAction, apply_action};
+use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
-use crate::battle_view::{BattleView, HudFrame, WorldFrame};
+use crate::battle_view::{BattleView, Blend, HudFrame, WorldFrame};
+use crate::bindings::ALL_ACTIONS;
 use crate::brush::{Brush, Stroke, Tool};
-use crate::camera::Camera;
+use crate::camera::{Camera, PanMotion};
 use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
 use crate::follow::Follow;
-use crate::gfx::{GridView, color};
+use crate::gfx::{GridView, color, faded};
+use crate::graphics::{GraphicsSettings, IS_WEB, ParticleLevel, options};
 use crate::hotseat::HotSeatBuild;
-use crate::hud::{hud_layout, player_name, round_title, score_lines, winner_label};
-use crate::input::{ALL_KEYS, Command, FrameInput, Key, commands};
+use crate::hud::{
+    hud_layout, player_name, round_title, score_lines, team_totals, timer_is_urgent, winner_label,
+};
+use crate::hud_anim::HudAnim;
+use crate::input::{ALL_KEYS, ARROW_PAN_CELLS, Command, FrameInput, commands};
+use crate::interp::Motion;
+use crate::keymap::keyboard_key;
 use crate::layout::{Layout, Rect as ViewRect, layout, ui_scale};
 use crate::match_source::MatchSource;
 use crate::net_backend::{self, AppTransport};
 use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows};
+use crate::particles::{Particles, palette_from_rgba};
+use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::screens::{MENU_ITEMS, MenuItem, Screen, ScreenEvent, next_screen, resume_event};
+use crate::settings::{self, Settings};
+use crate::settings_screen::{
+    SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, performance_layout,
+    released_notice, scrolled, settings_layout,
+};
 use crate::setup::{LocalSetup, Seat};
 use crate::sprites::UnitTracker;
-use crate::stats::{Census, FrameStats};
+use crate::stats::{Census, FrameStats, battle_lines};
 use crate::theme::theme;
 use crate::timestep::Timestep;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyView, HostLobbyAction, HostLobbyView, JoinFormAction,
-    JoinFormView, PanelState, ResultCard, UiResources, overlay_lines,
+    JoinFormView, PanelState, ResultCard, SettingsAction, SettingsView, UiResources, overlay_lines,
 };
 use raylib::prelude::*;
 use sf_assets::{Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
 use sf_game::{GameEvent, GameSettings, TickInput};
-use sf_sim::Material;
+use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
 const SEED: u64 = 1;
-const MANUAL_PAN_FRAMES: u32 = 120;
+const MANUAL_PAN_SECONDS: f32 = 2.0;
+const MAX_ANIMATION_STEP: f32 = 0.1;
 const LINK_COPIED_SECONDS: f64 = 2.0;
 const JOIN_TEXT_CAPACITY: usize = 160;
 const NAME_TEXT_CAPACITY: usize = 33;
 const DEFAULT_PLAYER_NAME: &str = "Joueur";
-
-fn keyboard_key(key: Key) -> KeyboardKey {
-    match key {
-        Key::Space => KeyboardKey::KEY_SPACE,
-        Key::Enter => KeyboardKey::KEY_ENTER,
-        Key::F3 => KeyboardKey::KEY_F3,
-        Key::Left => KeyboardKey::KEY_LEFT,
-        Key::Right => KeyboardKey::KEY_RIGHT,
-        Key::Up => KeyboardKey::KEY_UP,
-        Key::Down => KeyboardKey::KEY_DOWN,
-        Key::PageUp => KeyboardKey::KEY_PAGE_UP,
-        Key::PageDown => KeyboardKey::KEY_PAGE_DOWN,
-        Key::Delete => KeyboardKey::KEY_DELETE,
-        Key::A => KeyboardKey::KEY_A,
-        Key::D => KeyboardKey::KEY_D,
-        Key::W => KeyboardKey::KEY_W,
-        Key::S => KeyboardKey::KEY_S,
-        Key::Q => KeyboardKey::KEY_Q,
-        Key::Backspace => KeyboardKey::KEY_BACKSPACE,
-        Key::Tab => KeyboardKey::KEY_TAB,
-        Key::Shift => KeyboardKey::KEY_LEFT_SHIFT,
-        Key::Escape => KeyboardKey::KEY_ESCAPE,
-        Key::Num1 => KeyboardKey::KEY_ONE,
-        Key::Num2 => KeyboardKey::KEY_TWO,
-        Key::Num3 => KeyboardKey::KEY_THREE,
-        Key::Num4 => KeyboardKey::KEY_FOUR,
-        Key::Num5 => KeyboardKey::KEY_FIVE,
-    }
-}
+const NOTICE_SECONDS: f64 = 2.5;
+const PALETTE_MARGIN: i32 = 3;
 
 fn read_input(rl: &RaylibHandle) -> FrameInput {
     let mouse = rl.get_mouse_position();
@@ -84,11 +73,13 @@ fn read_input(rl: &RaylibHandle) -> FrameInput {
         right_pressed: rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_RIGHT),
         right_released: rl.is_mouse_button_released(MouseButton::MOUSE_BUTTON_RIGHT),
         pressed: ALL_KEYS
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|key| rl.is_key_pressed(keyboard_key(*key)))
             .collect(),
         down: ALL_KEYS
-            .into_iter()
+            .iter()
+            .copied()
             .filter(|key| rl.is_key_down(keyboard_key(*key)))
             .collect(),
     }
@@ -106,6 +97,19 @@ fn timed<T>(rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     let start = rl.get_time();
     let result = run();
     (result, ((rl.get_time() - start) * 1000.0) as f32)
+}
+
+fn terrain_palette(world: &World, center: (i32, i32), radius: i32) -> Vec<Rgba> {
+    let reach = radius + PALETTE_MARGIN;
+    let area = IRect::new(
+        center.0 - reach,
+        center.1 - reach,
+        center.0 + reach,
+        center.1 + reach,
+    );
+    let mut pixels = Vec::new();
+    world.write_rgba(area, &mut pixels);
+    palette_from_rgba(&pixels)
 }
 
 fn viewport_screen(layout: &Layout) -> (i32, i32) {
@@ -130,10 +134,14 @@ struct MatchRun {
     controls: BattleControls,
     follow: Follow,
     effects: Effects,
+    particles: Particles,
+    motion: Motion,
     tracker: UnitTracker,
     acknowledged: Option<usize>,
-    frames: u64,
-    frames_since_pan: u32,
+    card_for: Option<usize>,
+    clock: f32,
+    pan_idle: f32,
+    hud_anim: HudAnim,
     seen_round: u32,
     round_summary: Option<(u32, Option<u8>)>,
     match_winner: Option<u8>,
@@ -151,10 +159,18 @@ fn canvas_of<'a>(
 
 impl MatchRun {
     fn enter_battle(&mut self, screen: (i32, i32)) {
-        self.camera = Camera::fit(self.settings.map_size.dimensions(), screen);
+        self.camera.set_level(Camera::fit_level(
+            self.settings.map_size.dimensions(),
+            screen,
+        ));
+        self.follow.restart_from(self.camera.center);
+        self.pan_idle = MANUAL_PAN_SECONDS;
+        self.hud_anim.snap();
         self.grid.invalidate();
         self.timestep = Timestep::new();
         self.controls.reset();
+        self.motion.clear();
+        self.particles.clear();
     }
 
     fn scores(&self) -> Vec<u8> {
@@ -196,6 +212,12 @@ fn player_name_buffer() -> String {
     name
 }
 
+fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
+    if veil.a > 0 {
+        d.draw_rectangle(0, 0, screen.0, screen.1, veil);
+    }
+}
+
 pub struct App {
     grid: GridView,
     sandbox: Sandbox,
@@ -204,7 +226,6 @@ pub struct App {
     timestep: Timestep,
     stats: FrameStats,
     census: Census,
-    show_stats: bool,
     selection: Selection,
     screen: Screen,
     setup: LocalSetup,
@@ -215,10 +236,14 @@ pub struct App {
     join_editing: Option<usize>,
     join_started_ms: u64,
     link_copied_until: f64,
+    screen_entered_at: f64,
+    key_pan: PanMotion,
     battle: BattleView,
     quit_requested: bool,
     escape: EscapeLatch,
     escape_pressed: bool,
+    settings: Settings,
+    settings_state: SettingsState,
     audio: Option<SoundBank>,
     ui: UiResources,
     pub(crate) rl: RaylibHandle,
@@ -233,20 +258,21 @@ impl Default for App {
 
 impl App {
     pub fn new() -> Self {
-        let (mut rl, thread) = raylib::init()
+        let settings = settings::load();
+        let mut builder = raylib::init();
+        builder
             .size(WINDOW_SIZE.0, WINDOW_SIZE.1)
             .title("Sand Fight")
             .resizable()
-            .vsync()
             .highdpi()
-            .log_level(TraceLogLevel::LOG_WARNING)
-            .build();
+            .log_level(TraceLogLevel::LOG_WARNING);
+        if IS_WEB || settings.graphics.vsync {
+            builder.vsync();
+        }
+        let (mut rl, thread) = builder.build();
         rl.set_exit_key(None);
         #[cfg(not(target_os = "emscripten"))]
-        {
-            rl.set_target_fps(60);
-            rl.set_window_min_size(640, 360);
-        }
+        rl.set_window_min_size(640, 360);
         let ui_resources = UiResources::load(&mut rl, &thread);
         let battle = BattleView::load(&mut rl, &thread);
         let audio = SoundBank::new();
@@ -262,7 +288,7 @@ impl App {
             world_size,
             camera.target_size(viewport_screen(&ui)),
         );
-        Self {
+        let app = Self {
             grid,
             sandbox,
             brush: Brush::new(),
@@ -270,7 +296,6 @@ impl App {
             timestep: Timestep::new(),
             stats: FrameStats::new(),
             census: Census::new(),
-            show_stats: false,
             selection: Selection {
                 material: Material::Sand,
                 size: SandboxSize::Moyenne,
@@ -285,15 +310,53 @@ impl App {
             join_editing: None,
             join_started_ms: 0,
             link_copied_until: 0.0,
+            screen_entered_at: 0.0,
+            key_pan: PanMotion::default(),
             battle,
             quit_requested: false,
             escape: EscapeLatch::default(),
             escape_pressed: false,
+            settings,
+            settings_state: SettingsState::default(),
             audio,
             ui: ui_resources,
             rl,
             thread,
+        };
+        #[cfg(not(target_os = "emscripten"))]
+        let app = {
+            let mut app = app;
+            app.apply_graphics();
+            app
+        };
+        app
+    }
+
+    pub(crate) fn apply_graphics(&mut self) {
+        let graphics = self.settings.graphics.sanitized(IS_WEB);
+        self.settings.graphics = graphics;
+        #[cfg(not(target_os = "emscripten"))]
+        {
+            self.rl.set_target_fps(graphics.fps_limit.native_target());
+            let vsync = WindowState::default().set_vsync_hint(true);
+            if graphics.vsync {
+                self.rl.set_window_state(vsync);
+            } else {
+                self.rl.clear_window_state(vsync);
+            }
         }
+        #[cfg(target_os = "emscripten")]
+        crate::web::set_frame_divisor(graphics.fps_limit.web_frame_divisor());
+        let interval = graphics.terrain_interval();
+        self.grid.set_upload_interval(interval);
+        if let Some(run) = self.run.as_mut() {
+            run.grid.set_upload_interval(interval);
+        }
+    }
+
+    fn toggle_stats(&mut self) {
+        self.settings.graphics.show_stats = !self.settings.graphics.show_stats;
+        settings::save(&self.settings);
     }
 
     pub fn load(&mut self, scene: Scene, size: SandboxSize) {
@@ -351,7 +414,14 @@ impl App {
         let starting_online = matches!(event, ScreenEvent::StartOnline | ScreenEvent::OnlineBuild);
         let opening_host = event == ScreenEvent::Menu(MenuItem::Host);
         let resuming = event == ScreenEvent::Resume;
+        let opening_settings = matches!(
+            event,
+            ScreenEvent::OpenSettings | ScreenEvent::Menu(MenuItem::Settings)
+        );
         if let Some(next) = next_screen(&self.screen, &event) {
+            if next != self.screen {
+                self.restart_screen_clock();
+            }
             self.screen = next;
         }
         match self.screen {
@@ -360,6 +430,9 @@ impl App {
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
+            Screen::Settings(_) if opening_settings => {
+                self.settings_state = SettingsState::default();
+            }
             _ => {}
         }
         if resuming && let Some(event) = self.online_resume_event() {
@@ -402,7 +475,45 @@ impl App {
         ));
     }
 
+    fn restart_screen_clock(&mut self) {
+        self.screen_entered_at = self.rl.get_time();
+    }
+
+    fn screen_age(&self) -> f32 {
+        if !self.settings.graphics.animations {
+            return INSTANT_SECONDS;
+        }
+        (self.rl.get_time() - self.screen_entered_at) as f32
+    }
+
+    fn veil(&self) -> Color {
+        let background = theme().background;
+        color(faded(background, screen_fade_alpha(self.screen_age())))
+    }
+
+    fn reveal(&self) -> Reveal {
+        let age = self.screen_age();
+        match self.screen {
+            Screen::Menu => Reveal {
+                age,
+                stagger: MENU_STAGGER_SECONDS,
+                style: RevealStyle::Cubic,
+            },
+            Screen::Build | Screen::RoundEnd | Screen::MatchEnd | Screen::Failed(_) => Reveal {
+                age,
+                stagger: 0.0,
+                style: RevealStyle::Back,
+            },
+            _ => Reveal {
+                age,
+                stagger: 0.0,
+                style: RevealStyle::Cubic,
+            },
+        }
+    }
+
     pub fn open_join_link(&mut self, link: &sf_net::JoinLink) {
+        self.restart_screen_clock();
         self.screen = Screen::JoinForm;
         self.join_code.clear();
         self.join_code.push_str(&link.to_sf_url());
@@ -467,12 +578,14 @@ impl App {
         let world_size = settings.map_size.dimensions();
         let screen = screen_size(&self.rl);
         let camera = Camera::fit(world_size, screen);
-        let grid = GridView::new(
+        let mut grid = GridView::new(
             &mut self.rl,
             &self.thread,
             world_size,
             camera.target_size(screen),
         );
+        grid.set_upload_interval(self.settings.graphics.terrain_interval());
+        self.stats = FrameStats::new();
         let material = settings
             .materials
             .first()
@@ -491,13 +604,17 @@ impl App {
             brush,
             material,
             timestep: Timestep::new(),
-            controls: BattleControls::new(),
+            controls: BattleControls::with_bindings(self.settings.bindings.clone()),
             follow: Follow::new(),
             effects: Effects::new(),
+            particles: Particles::default(),
+            motion: Motion::new(),
             tracker: UnitTracker::new(),
             acknowledged: None,
-            frames: 0,
-            frames_since_pan: MANUAL_PAN_FRAMES,
+            card_for: None,
+            clock: 0.0,
+            pan_idle: MANUAL_PAN_SECONDS,
+            hud_anim: HudAnim::new(),
             seen_round: 1,
             round_summary: None,
             match_winner: None,
@@ -505,11 +622,16 @@ impl App {
     }
 
     fn blank_frame(&mut self) {
+        let screen = screen_size(&self.rl);
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
+        draw_veil(&mut d, screen, veil);
     }
 
     pub fn frame(&mut self) {
+        let reveal = self.reveal();
+        self.ui.set_reveal(reveal);
         self.escape_pressed = self
             .escape
             .update(self.rl.is_key_down(KeyboardKey::KEY_ESCAPE));
@@ -518,6 +640,7 @@ impl App {
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
+            Screen::Settings(_) => self.frame_settings(),
             Screen::Build => self.frame_run(Self::build_frame),
             Screen::Battle => self.frame_run(Self::battle_frame),
             Screen::RoundEnd => self.frame_run(Self::round_end_frame),
@@ -562,6 +685,7 @@ impl App {
             .map(|code| code.as_str().to_string())
             .unwrap_or_default();
         let can_start = online.can_start();
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let actions = self.ui.draw_host_lobby(
@@ -576,6 +700,7 @@ impl App {
                 copied,
             },
         );
+        draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {
             self.dispatch(ScreenEvent::Back);
@@ -613,6 +738,7 @@ impl App {
         let can_join = join_form_state(&self.join_code, &self.join_name)
             .link
             .is_some();
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let action = self.ui.draw_join_form(
@@ -626,6 +752,7 @@ impl App {
                 can_join,
             },
         );
+        draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {
             self.dispatch(ScreenEvent::Back);
@@ -669,9 +796,11 @@ impl App {
             slow: connect_hint_due(self.join_started_ms, now_ms),
             rows: &rows,
         };
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let back = self.ui.draw_client_lobby(&mut d, screen, scale, &view);
+        draw_veil(&mut d, screen, veil);
         drop(d);
         if back || escape {
             self.play_click();
@@ -690,9 +819,11 @@ impl App {
             lines: &lines,
             button: "Retour",
         };
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let clicked = self.ui.draw_result(&mut d, screen, scale, &card);
+        draw_veil(&mut d, screen, veil);
         drop(d);
         if clicked || escape {
             self.play_click();
@@ -705,9 +836,11 @@ impl App {
         let scale = ui_scale(screen);
         let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS.to_vec();
         let labels: Vec<(&str, bool)> = items.iter().map(|(_, label, on)| (*label, *on)).collect();
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let clicked = self.ui.draw_menu(&mut d, screen, scale, &labels);
+        draw_veil(&mut d, screen, veil);
         drop(d);
         let Some(index) = clicked else {
             return;
@@ -732,9 +865,11 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
         let escape = self.escape_pressed;
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let actions = self.ui.draw_setup(&mut d, screen, scale, &self.setup);
+        draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {
             self.dispatch(ScreenEvent::Back);
@@ -749,19 +884,143 @@ impl App {
         }
     }
 
-    fn frame_paused(&mut self) {
-        if let Some(mut run) = self.run.take() {
-            let event = self.pump_online(&mut run, true);
-            self.run = Some(run);
-            if let Some(event) = event {
+    fn pump_paused(&mut self) -> bool {
+        let Some(mut run) = self.run.take() else {
+            return false;
+        };
+        let event = self.pump_online(&mut run, true);
+        self.run = Some(run);
+        let Some(event) = event else {
+            return false;
+        };
+        self.blank_frame();
+        self.dispatch(event);
+        true
+    }
+
+    fn commit_settings(&mut self) {
+        settings::save(&self.settings);
+        if let Some(run) = self.run.as_mut() {
+            run.controls.set_bindings(self.settings.bindings.clone());
+        }
+        self.apply_graphics();
+    }
+
+    fn frame_settings(&mut self) {
+        if self.pump_paused() {
+            return;
+        }
+        let now = self.rl.get_time();
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen);
+        let tab = self.settings_state.tab;
+        let layout = match tab {
+            SettingsTab::Controls => settings_layout(screen, scale),
+            SettingsTab::Performance => performance_layout(screen, scale),
+        };
+        let input = read_input(&self.rl);
+        let mut typed = Vec::new();
+        while let Some(character) = self.rl.get_char_pressed() {
+            typed.push(character);
+        }
+        if self.escape_pressed {
+            if self.settings_state.capture.take().is_none() {
                 self.blank_frame();
-                self.dispatch(event);
+                self.dispatch(ScreenEvent::Back);
                 return;
             }
+        } else if let Some((action, slot)) = self.settings_state.capture
+            && let Some((key, glyph)) = captured(&input.pressed, &typed)
+        {
+            let released = self.settings.bindings.assign(action, slot, key, glyph);
+            self.settings_state.capture = None;
+            self.settings_state.notice =
+                released_notice(&released).map(|text| (text, now + NOTICE_SECONDS));
+            self.commit_settings();
+        }
+        let total = match tab {
+            SettingsTab::Controls => ALL_ACTIONS.len(),
+            SettingsTab::Performance => options(IS_WEB).len(),
+        };
+        let visible = layout.visible_rows;
+        let mut first_row = self.settings_state.first_row;
+        if layout.list.contains(input.mouse) {
+            first_row = scrolled(first_row, input.wheel, total, visible);
+        }
+        if input.left_down && total > visible && layout.bar.contains(input.mouse) {
+            first_row = first_row_at(&layout.bar, input.mouse.1, total, visible);
+        }
+        self.settings_state.first_row = clamp_first_row(first_row, total, visible);
+        let view = SettingsView {
+            layout: &layout,
+            tab: self.settings_state.tab,
+            bindings: &self.settings.bindings,
+            capture: self.settings_state.capture,
+            first_row: self.settings_state.first_row,
+            notice: self.settings_state.notice_at(now),
+            mouse: input.mouse,
+            right_pressed: input.right_pressed,
+            graphics: &self.settings.graphics,
+            web: IS_WEB,
+        };
+        let veil = self.veil();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        d.clear_background(color(theme().background));
+        let actions = self.ui.draw_settings(&mut d, scale, &view);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        for action in actions {
+            self.play_click();
+            match action {
+                SettingsAction::Tab(tab) => {
+                    self.settings_state.tab = tab;
+                    self.settings_state.first_row = 0;
+                    self.settings_state.capture = None;
+                }
+                SettingsAction::ChoosePreset(preset) => {
+                    self.settings.graphics.choose_preset(preset, IS_WEB);
+                    self.commit_settings();
+                }
+                SettingsAction::StepOption(option, direction) => {
+                    self.settings.graphics.step(option, direction, IS_WEB);
+                    self.commit_settings();
+                }
+                SettingsAction::Capture(action, slot) => {
+                    self.settings_state.capture = Some((action, slot));
+                    self.settings_state.notice = None;
+                }
+                SettingsAction::Clear(action, slot) => {
+                    self.settings.bindings.clear(action, slot);
+                    self.settings_state.capture = None;
+                    self.commit_settings();
+                }
+                SettingsAction::Defaults => {
+                    match tab {
+                        SettingsTab::Controls => self.settings.bindings.reset(),
+                        SettingsTab::Performance => {
+                            self.settings.graphics = GraphicsSettings::default();
+                        }
+                    }
+                    self.settings_state.capture = None;
+                    self.settings_state.notice = None;
+                    self.commit_settings();
+                }
+                SettingsAction::Back => {
+                    self.dispatch(ScreenEvent::Back);
+                    return;
+                }
+            }
+        }
+    }
+
+    fn frame_paused(&mut self) {
+        if self.pump_paused() {
+            return;
         }
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen);
         let escape = self.escape_pressed;
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let clicked = self.ui.draw_buttons(
@@ -769,11 +1028,17 @@ impl App {
             screen,
             scale,
             "Pause",
-            &[("Reprendre", true), ("Abandonner", true)],
+            &[
+                ("Reprendre", true),
+                ("Réglages", true),
+                ("Abandonner", true),
+            ],
         );
+        draw_veil(&mut d, screen, veil);
         drop(d);
         match (clicked, escape) {
-            (Some(1), _) => self.dispatch(ScreenEvent::Abandon),
+            (Some(2), _) => self.dispatch(ScreenEvent::Abandon),
+            (Some(1), _) => self.dispatch(ScreenEvent::OpenSettings),
             (Some(_), _) | (None, true) => self.dispatch(ScreenEvent::Resume),
             (None, false) => {}
         }
@@ -787,29 +1052,42 @@ impl App {
         }
         let screen = screen_size(&self.rl);
         let frame_seconds = self.rl.get_frame_time();
+        let dt = frame_seconds.min(MAX_ANIMATION_STEP);
         self.stats.push_frame(frame_seconds);
         let ui = layout(screen, Material::paintable().count());
         let viewport_size = viewport_screen(&ui);
         let input = read_input(&self.rl);
-        let over_ui = ui.over_ui(input.mouse, self.show_stats);
+        let over_ui = ui.over_ui(input.mouse, self.settings.graphics.show_stats);
         let viewport_mouse = (
             input.mouse.0 - ui.viewport.x as f32,
             input.mouse.1 - ui.viewport.y as f32,
         );
         let grid_size = (self.sandbox.world().width(), self.sandbox.world().height());
 
+        let mut key_pan = (0.0, 0.0);
         for command in commands(&input, over_ui) {
             match command {
                 Command::Zoom(steps) => self.camera.zoom_by(steps, viewport_mouse, viewport_size),
                 Command::PanScreen(dx, dy) => self.camera.pan_screen((dx, dy)),
-                Command::PanCells(dx, dy) => self.camera.pan_cells((dx, dy)),
+                Command::PanCells(dx, dy) => {
+                    key_pan.0 += dx / ARROW_PAN_CELLS;
+                    key_pan.1 += dy / ARROW_PAN_CELLS;
+                }
                 Command::TogglePause => self.sandbox.toggle_pause(),
                 Command::Step => self.sandbox.request_step(),
                 Command::Clear => self.clear(),
-                Command::ToggleStats => self.show_stats = !self.show_stats,
+                Command::ToggleStats => self.toggle_stats(),
                 Command::BrushBigger => self.brush.bigger(),
                 Command::BrushSmaller => self.brush.smaller(),
             }
+        }
+        self.camera.step(
+            motion_dt(dt, self.settings.graphics.animations),
+            viewport_size,
+        );
+        let key_move = self.key_pan.advance(key_pan, dt);
+        if key_move != (0.0, 0.0) {
+            self.camera.pan_cells(key_move);
         }
         self.camera.clamp_to(grid_size);
 
@@ -831,8 +1109,12 @@ impl App {
             self.stats.push_sim(elapsed_ms / ran as f32);
         }
         self.census.advance(self.sandbox.world());
-        self.grid
-            .sync(&mut self.rl, &self.thread, self.sandbox.world_mut());
+        self.grid.sync(
+            &mut self.rl,
+            &self.thread,
+            self.sandbox.world_mut(),
+            frame_seconds,
+        );
 
         let colors = theme();
         self.grid.render(
@@ -853,8 +1135,11 @@ impl App {
             paused: self.sandbox.paused,
         };
         let lines = self
+            .settings
+            .graphics
             .show_stats
             .then(|| overlay_lines(fps, sim_ms, chunks, self.census.counts()));
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(colors.background));
         self.grid.draw(&mut d, &self.camera, &ui.viewport);
@@ -862,6 +1147,7 @@ impl App {
         if let Some(lines) = &lines {
             self.ui.draw_stats(&mut d, &ui, lines);
         }
+        draw_veil(&mut d, screen, veil);
         drop(d);
         for action in actions {
             self.handle_action(action);
@@ -931,11 +1217,13 @@ impl App {
         let scale = ui_scale(screen);
         let tint = team_tint(Some(player as u8));
         let title = format!("Au tour de {}", player_name(player as u8));
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let clicked = self
             .ui
             .draw_titled(&mut d, screen, scale, (&title, tint), &[("Prêt", true)]);
+        draw_veil(&mut d, screen, veil);
         drop(d);
         if clicked.is_some() {
             self.play_click();
@@ -981,16 +1269,27 @@ impl App {
             current
         };
         if run.acknowledged != Some(current) {
+            if run.card_for != Some(current) {
+                run.card_for = Some(current);
+                self.restart_screen_clock();
+            }
             if is_online || self.turn_card(current) {
+                let first_zone = run.acknowledged.is_none();
                 run.acknowledged = Some(current);
                 run.timestep = Timestep::new();
                 run.grid.invalidate();
                 let zone = canvas_of(&mut run.build, &mut run.source)?.zone();
-                run.camera = zone_camera(zone, viewport_size);
+                let framing = zone_camera(zone, viewport_size);
+                if first_zone {
+                    run.camera = framing;
+                } else {
+                    run.camera.glide_to(framing.center, framing.level);
+                }
             }
             return None;
         }
-        run.frames += 1;
+        let dt = self.rl.get_frame_time().min(MAX_ANIMATION_STEP);
+        run.clock += dt;
         let input = read_input(&self.rl);
         let over_ui = ui.over_ui(input.mouse, false);
         let viewport_mouse = (
@@ -1001,9 +1300,17 @@ impl App {
             match command {
                 Command::Zoom(steps) => run.camera.zoom_by(steps, viewport_mouse, viewport_size),
                 Command::PanScreen(dx, dy) => run.camera.pan_screen((dx, dy)),
+                Command::ToggleStats => self.toggle_stats(),
                 _ => {}
             }
         }
+        let key_zoom = run.controls.zoom_steps(&input);
+        if key_zoom != 0 {
+            run.camera.zoom_by(key_zoom, viewport_mouse, viewport_size);
+        }
+        let graphics = self.settings.graphics;
+        run.camera
+            .step(motion_dt(dt, graphics.animations), viewport_size);
         let (map_width, map_height) = run.settings.map_size.dimensions();
         run.camera.clamp_to((map_width, map_height));
         let cell = run.camera.cell_at(viewport_mouse, viewport_size);
@@ -1055,7 +1362,7 @@ impl App {
         let zone = canvas.zone();
         let dirty = canvas.take_render_dirty();
         run.grid
-            .sync_dirty(&mut self.rl, &self.thread, canvas.world(), dirty);
+            .sync_dirty(&mut self.rl, &self.thread, canvas.world(), dirty, dt);
         let budget = canvas.remaining_budget();
         run.grid.render(
             &mut self.rl,
@@ -1076,15 +1383,25 @@ impl App {
         let origin = run
             .camera
             .cell_to_screen((zone.min_x, zone.min_y), viewport_size);
+        let far_corner = run
+            .camera
+            .cell_to_screen((zone.max_x + 1, zone.max_y + 1), viewport_size);
         let zone_pixels = (
             origin.0 + ui.viewport.x,
             origin.1 + ui.viewport.y,
-            (zone.max_x - zone.min_x + 1) * zoom,
-            (zone.max_y - zone.min_y + 1) * zoom,
+            far_corner.0 - origin.0,
+            far_corner.1 - origin.1,
         );
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
-        self.battle.draw_fog(&mut d, &ui.viewport, zoom, run.frames);
+        let fog_seconds = if graphics.animated_fog {
+            run.clock
+        } else {
+            0.0
+        };
+        self.battle
+            .draw_fog(&mut d, &ui.viewport, zoom, fog_seconds);
         if let Some((x, y, w, h)) = visible_part(zone_pixels, &ui.viewport) {
             let mut clipped = d.begin_scissor_mode(x, y, w, h);
             run.grid.draw(&mut clipped, &run.camera, &ui.viewport);
@@ -1092,6 +1409,7 @@ impl App {
         let actions = self
             .ui
             .draw_build_panel(&mut d, &ui, &state, &run.settings.materials);
+        draw_veil(&mut d, screen, veil);
         drop(d);
         for action in actions {
             self.play_click();
@@ -1128,18 +1446,29 @@ impl App {
         let input = read_input(&self.rl);
         let hud = hud_layout(screen, scale);
         run.controls.set_layout(hud.clone());
-        run.frames += 1;
-        run.frames_since_pan = run.frames_since_pan.saturating_add(1);
+        let graphics = self.settings.graphics;
+        let frame_seconds = self.rl.get_frame_time();
+        let dt = frame_seconds.min(MAX_ANIMATION_STEP);
+        let anim_dt = motion_dt(dt, graphics.animations);
+        self.stats.push_frame(frame_seconds);
+        run.clock += dt;
+        run.pan_idle += dt;
         for command in commands(&input, false) {
             match command {
                 Command::Zoom(steps) => run.camera.zoom_by(steps, input.mouse, screen),
                 Command::PanScreen(dx, dy) => {
                     run.camera.pan_screen((dx, dy));
-                    run.frames_since_pan = 0;
+                    run.pan_idle = 0.0;
                 }
+                Command::ToggleStats => self.toggle_stats(),
                 _ => {}
             }
         }
+        let key_zoom = run.controls.zoom_steps(&input);
+        if key_zoom != 0 {
+            run.camera.zoom_by(key_zoom, input.mouse, screen);
+        }
+        run.camera.step(anim_dt, screen);
         let source = run.source.as_mut()?;
         let cell = run.camera.cell_at(input.mouse, screen);
         let mouse_cell = Some(IVec2 {
@@ -1147,15 +1476,20 @@ impl App {
             y: cell.1,
         });
         let mut human = run.controls.input(&input, mouse_cell, source.game()?);
-        let ticks = run.timestep.advance(self.rl.get_frame_time(), false);
+        let ticks = run.timestep.advance(frame_seconds, false);
         let steps = if source.is_remote_client() { 1 } else { ticks };
+        let interpolate = graphics.interpolation && !source.is_remote_client();
         let mut outcome = None;
+        let mut sim_seconds = 0.0;
         for _ in 0..steps {
             let commands = std::mem::take(&mut human.commands);
+            run.motion.capture(source.game()?);
+            let started = self.rl.get_time();
             source.advance(TickInput {
                 buttons: human.buttons,
                 commands,
             });
+            sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
             if let Some(cue) = timer_cue(game.phase(), game.phase_ticks_left())
                 && let Some(audio) = &self.audio
@@ -1171,7 +1505,14 @@ impl App {
                     audio.play(cue);
                 }
                 match event {
-                    GameEvent::Explosion { x, y, radius } => run.effects.explode(x, y, radius),
+                    GameEvent::Explosion { x, y, radius } => {
+                        run.effects.explode(x, y, radius);
+                        if graphics.particles != ParticleLevel::None {
+                            let palette = terrain_palette(source.game()?.world(), (x, y), radius);
+                            run.particles
+                                .burst((x, y), radius, &palette, graphics.particles);
+                        }
+                    }
                     GameEvent::UnitDamaged { unit, .. } => run.tracker.mark_hurt(unit, tick),
                     GameEvent::RoundOver { winner } => {
                         run.round_summary = Some((round, winner));
@@ -1191,27 +1532,57 @@ impl App {
                 break;
             }
         }
+        if steps > 0 {
+            self.stats
+                .push_sim(sim_seconds as f32 * 1000.0 / steps as f32);
+        }
         let dirty = source.take_render_dirty();
         let game = source.game()?;
         run.tracker.observe(game.units(), game.tick());
-        run.effects.advance();
+        run.effects.advance(dt);
+        run.particles.advance(dt);
+        let alpha = run.timestep.alpha();
         let world_size = (game.world().width(), game.world().height());
-        let manual_pan = run.frames_since_pan < MANUAL_PAN_FRAMES;
-        let focus = run.follow.update(game, manual_pan);
+        let manual_pan = run.pan_idle < MANUAL_PAN_SECONDS;
+        let lead = if interpolate {
+            run.motion.focus_lead(game, alpha)
+        } else {
+            (0.0, 0.0)
+        };
+        let focus = run
+            .follow
+            .update(game, anim_dt, manual_pan, run.camera.center, lead);
         if !manual_pan {
-            run.camera.center = (focus.0 as f32, focus.1 as f32);
+            run.camera.center = focus;
         }
         run.camera.clamp_to(world_size);
         let mut view_camera = run.camera;
-        let shake = run.effects.shake();
-        view_camera.center.0 += shake.0 as f32;
-        view_camera.center.1 += shake.1 as f32;
+        let shake = if graphics.screen_shake {
+            run.effects.shake()
+        } else {
+            (0.0, 0.0)
+        };
+        view_camera.center.0 += shake.0;
+        view_camera.center.1 += shake.1;
         if game.round() != run.seen_round {
             run.seen_round = game.round();
+            run.hud_anim.snap();
             run.grid.invalidate();
+            run.motion.clear();
         }
+        if !graphics.animations {
+            run.hud_anim.snap();
+        }
+        let players = game.scores().len().max(1);
+        run.hud_anim.update(
+            dt,
+            &team_totals(game.units(), players),
+            game.wind(),
+            timer_is_urgent(game.phase_ticks_left()),
+            run.controls.menu_open(),
+        );
         run.grid
-            .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty);
+            .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         run.grid.render(
             &mut self.rl,
             &self.thread,
@@ -1219,6 +1590,7 @@ impl App {
             &viewport,
             theme().background,
         );
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         run.grid.draw(&mut d, &view_camera, &viewport);
@@ -1231,6 +1603,13 @@ impl App {
                 viewport,
                 effects: &run.effects,
                 tracker: &run.tracker,
+                particles: &run.particles,
+                blend: interpolate.then_some(Blend {
+                    motion: &run.motion,
+                    alpha,
+                }),
+                light: graphics.explosion_light,
+                seconds: run.clock,
             },
         );
         self.battle.draw_hud(
@@ -1241,9 +1620,23 @@ impl App {
                 layout: &hud,
                 screen,
                 scale,
-                menu_open: run.controls.menu_open(),
+                anim: &run.hud_anim,
             },
         );
+        if graphics.show_stats {
+            let lines = battle_lines(
+                self.stats.fps(),
+                self.stats.frame_ms(),
+                self.stats.sim_ms(),
+                run.particles.len(),
+            );
+            let origin = (
+                hud.top_bar.x + scale * 2,
+                hud.top_bar.y + hud.top_bar.h + scale * 2,
+            );
+            self.ui.draw_overlay(&mut d, origin, scale, &lines);
+        }
+        draw_veil(&mut d, screen, veil);
         outcome
     }
 
@@ -1263,9 +1656,11 @@ impl App {
             lines: &lines,
             button: "Continuer",
         };
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let clicked = self.ui.draw_result(&mut d, screen, scale, &card);
+        draw_veil(&mut d, screen, veil);
         drop(d);
         if !clicked {
             return None;
@@ -1287,9 +1682,11 @@ impl App {
             lines: &lines,
             button: "Menu principal",
         };
+        let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(theme().background));
         let clicked = self.ui.draw_result(&mut d, screen, scale, &card);
+        draw_veil(&mut d, screen, veil);
         drop(d);
         if !clicked {
             return None;

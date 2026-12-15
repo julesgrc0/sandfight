@@ -50,6 +50,19 @@ impl FrameStats {
     pub fn sim_ms(&self) -> f32 {
         mean(&self.sim_ms)
     }
+
+    pub fn frame_ms(&self) -> f32 {
+        mean(&self.frame_ms)
+    }
+}
+
+pub fn battle_lines(fps: f32, frame_ms: f32, sim_ms: f32, grains: usize) -> Vec<String> {
+    vec![
+        format!("Images/s : {fps:.0}"),
+        format!("Image : {frame_ms:.2} ms"),
+        format!("Simulation : {sim_ms:.2} ms"),
+        format!("Particules : {grains}"),
+    ]
 }
 
 #[derive(Clone, Debug, Default)]
@@ -101,6 +114,23 @@ mod tests {
             stats.push_frame(1.0 / 60.0);
         }
         assert!((stats.fps() - 60.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn battle_lines_list_the_costs() {
+        let lines = battle_lines(143.6, 6.5, 0.25, 31);
+        assert_eq!(lines[0], "Images/s : 144");
+        assert_eq!(lines[1], "Image : 6.50 ms");
+        assert_eq!(lines[2], "Simulation : 0.25 ms");
+        assert_eq!(lines[3], "Particules : 31");
+    }
+
+    #[test]
+    fn frame_time_is_the_mean() {
+        let mut stats = FrameStats::new();
+        stats.push_frame(0.010);
+        stats.push_frame(0.020);
+        assert!((stats.frame_ms() - 15.0).abs() < 1e-3);
     }
 
     #[test]
