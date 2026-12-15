@@ -88,6 +88,10 @@ Mesures du 2026-12-15, après le ressort de suivi de la caméra et Animations ac
 
 Vérifications automatiques du même banc : la somme de contrôle du monde au tick 600 est identique pour toutes les parties du banc (préréglages, modes et variantes), et un test d'intégration (crates/sf-app/tests/determinism.rs) montre le même monde pour des pas d'image de 1/30 à 1/240 s. Les fondus et animations durent la même chose à 30 et 144 images/s à 1 % près (zoom de caméra 0,118 s contre 0,115 s, traînée de barre 1,661 s contre 1,669 s). Caméra : avec le ressort amorti et la vitesse plafonnée, le pas maximal par image tombe à 1,2 à 1,8 px en mode libre, 4,5 px à 110 images/s, 8,5 px à 57 images/s et 22,6 px à 29 images/s (contre 41 à 82 px avant). Le compteur de sauts (pas supérieur à 4 px et à 3 fois la vitesse médiane) monte à 97 à 286 en mode limite : la caméra est immobile la plupart du temps, la vitesse médiane est quasi nulle et le plancher de 4 px est franchi par tout déplacement normal à basse cadence ; seul le pas maximal reste significatif. Sans animations, la caméra se téléporte sur sa cible (542 px, comportement voulu).
 
+## Fond animé des menus
+
+Le monde de fond (320x180, généré, pluie de 2 grains par tick, 4000 grains au plus) est simulé à pas fixe de 60 Hz (30 Hz en Économie) et affiché en une texture mise à l'échelle entière. Mesure de la simulation seule (génération, pluie et `World::step`), release, Apple M4, 3000 ticks consécutifs : 0,043 ms par tick en moyenne, 0,21 ms au pire tick, génération initiale 0,76 ms ; une fois les 4000 grains posés et immobiles, les chunks s'endorment et le coût tombe à presque rien. Le coût de l'envoi de texture (rectangles sales seulement) s'ajoute au rendu ; la mesure par F3 en fenêtre n'a pas été faite dans cet environnement sans écran.
+
 ## Site
 
 Lighthouse (version 13, Chrome for Testing headless, préréglages desktop et mobile) sur l'accueil. Avant : production https://julesgrc0.github.io/sandfight/. Après : build local servi par bun run preview avec BASE_PATH=/sandfight (sans latence réseau, donc FCP et LCP plus bas par construction).

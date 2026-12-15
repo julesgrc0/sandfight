@@ -1,10 +1,11 @@
 use crate::actions::{Effect, Selection, UiAction, apply_action};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
+use crate::backdrop::{self, Backdrop};
 use crate::battle_view::{BattleView, Blend, HudFrame, WorldFrame};
 use crate::battle_zoom::{ZoomSource, zoom_camera};
 use crate::bench::{BenchProbe, FrameSample};
-use crate::bindings::{ALL_ACTIONS, Action};
+use crate::bindings::Action;
 use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
 use crate::controls::BattleControls;
@@ -16,7 +17,7 @@ use crate::gamepad::{
     Capture, Gamepad, PadFrame, PadState, PadTracker, captured_button, cursor_step, pause_requested,
 };
 use crate::gfx::{GridView, color, faded};
-use crate::graphics::{GraphicsSettings, IS_WEB, ParticleLevel, options};
+use crate::graphics::{GraphicsSettings, IS_WEB, ParticleLevel, Preset};
 use crate::hotseat::HotSeatBuild;
 use crate::hud::{
     hud_layout, player_name, round_title, score_lines, team_totals, timer_is_urgent,
@@ -35,11 +36,13 @@ use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state,
 use crate::particles::{Particles, palette_from_rgba};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
-use crate::screens::{MENU_ITEMS, MenuItem, Screen, ScreenEvent, next_screen, resume_event};
+use crate::screens::{
+    MENU_ITEMS, MenuItem, ONLINE_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
+};
 use crate::settings::{self, Settings};
 use crate::settings_screen::{
-    SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, performance_layout,
-    released_notice, scrolled, settings_layout,
+    SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, released_notice, scrolled,
+    settings_layout,
 };
 use crate::setup::{LocalSetup, Seat};
 use crate::sprites::UnitTracker;
@@ -47,14 +50,15 @@ use crate::stats::{Census, FrameStats, battle_lines};
 use crate::theme::theme;
 use crate::timestep::Timestep;
 use crate::touch::pad_layout;
-use crate::touch_settings::{TOUCH_OPTIONS, TouchSettings};
 use crate::touch_view::{PadSpec, PadView, TouchRuntime, draw_pad};
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyView, HostLobbyAction, HostLobbyView, JoinFormAction,
-    JoinFormView, PanelState, ResultCard, SettingsAction, SettingsView, UiResources, overlay_lines,
+    JoinFormView, MenuButton, PanelState, ResultCard, SettingsAction, SettingsView, UiResources,
+    overlay_lines,
 };
+use crate::volume::Volume;
 use raylib::prelude::*;
-use sf_assets::{Rgba, Team};
+use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
 use sf_game::{GameEvent, GameSettings, TickInput};
@@ -255,6 +259,12 @@ fn player_name_buffer() -> String {
     name
 }
 
+fn sound_bank(volume: Volume) -> Option<SoundBank> {
+    let bank = SoundBank::new()?;
+    bank.set_volume(volume);
+    Some(bank)
+}
+
 fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
     if veil.a > 0 {
         d.draw_rectangle(0, 0, screen.0, screen.1, veil);
@@ -296,6 +306,7 @@ pub struct App {
     audio: Option<SoundBank>,
     audio_pending: bool,
     coarse: bool,
+    backdrop: Backdrop,
     ui: UiResources,
     probe: Option<BenchProbe>,
     key_names: KeyNames,
@@ -332,7 +343,7 @@ impl App {
         let audio = if audio_pending {
             None
         } else {
-            SoundBank::new()
+            sound_bank(settings.volume)
         };
         let mut sandbox = Sandbox::new(SandboxSize::Moyenne, SEED);
         sandbox.load(Scene::Animee, SandboxSize::Moyenne);
@@ -340,6 +351,7 @@ impl App {
         let screen = screen_size(&rl);
         let coarse = detect_coarse_pointer();
         ui_resources.set_coarse(coarse);
+        let backdrop = Backdrop::new(&mut rl, &thread, backdrop::launch_seed());
         let ui = layout(screen, Material::paintable().count(), coarse);
         let camera = Camera::fit(world_size, viewport_screen(&ui));
         let grid = GridView::new(
@@ -388,6 +400,7 @@ impl App {
             ui: ui_resources,
             audio_pending,
             coarse,
+            backdrop,
             probe: None,
             key_names: KeyNames::default(),
             rl,
@@ -503,7 +516,7 @@ impl App {
             self.screen = next;
         }
         match self.screen {
-            Screen::Menu => self.leave_online(),
+            Screen::Menu | Screen::OnlineMenu => self.leave_online(),
             Screen::Build if starting_local => self.start_match(),
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
@@ -573,7 +586,7 @@ impl App {
     fn reveal(&self) -> Reveal {
         let age = self.screen_age();
         match self.screen {
-            Screen::Menu => Reveal {
+            Screen::Menu | Screen::OnlineMenu => Reveal {
                 age,
                 stagger: MENU_STAGGER_SECONDS,
                 style: RevealStyle::Cubic,
@@ -731,19 +744,38 @@ impl App {
         let screen = screen_size(&self.rl);
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        self.backdrop.draw(&mut d, screen);
         draw_veil(&mut d, screen, veil);
     }
 
     fn unlock_audio(&mut self) {
         if self.audio_pending && user_has_gestured() {
             self.audio_pending = false;
-            self.audio = SoundBank::new();
+            self.audio = sound_bank(self.settings.volume);
+        }
+    }
+
+    fn update_backdrop(&mut self) {
+        let shown = !matches!(
+            self.screen,
+            Screen::Sandbox | Screen::Build | Screen::Battle
+        );
+        if shown {
+            let graphics = self.settings.graphics;
+            let frame_seconds = self.rl.get_frame_time();
+            self.backdrop.update(
+                &mut self.rl,
+                &self.thread,
+                frame_seconds,
+                graphics.animations,
+                graphics.preset == Preset::Economy,
+            );
         }
     }
 
     pub fn frame(&mut self) {
         self.unlock_audio();
+        self.update_backdrop();
         let reveal = self.reveal();
         self.ui.set_reveal(reveal);
         self.escape_pressed = self
@@ -752,6 +784,7 @@ impl App {
         self.poll_pad();
         match self.screen.clone() {
             Screen::Menu => self.frame_menu(),
+            Screen::OnlineMenu => self.frame_online_menu(),
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
@@ -785,6 +818,7 @@ impl App {
         let cancels = matches!(
             self.screen,
             Screen::LocalSetup
+                | Screen::OnlineMenu
                 | Screen::Sandbox
                 | Screen::Paused(_)
                 | Screen::Settings(_)
@@ -807,6 +841,11 @@ impl App {
                 .rl
                 .is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT);
         let navigating = !battle && !capturing;
+        let pointer = self.rl.get_mouse_position();
+        self.ui.set_pointer(
+            (pointer.x, pointer.y),
+            self.rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT),
+        );
         self.ui.begin_nav(NavInput {
             direction: frame.step.filter(|_| navigating),
             activate: frame.confirm && navigating && (!build || self.ui.nav_visible()),
@@ -873,7 +912,7 @@ impl App {
         let can_start = online.can_start();
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        self.backdrop.draw(&mut d, screen);
         let actions = self.ui.draw_host_lobby(
             &mut d,
             screen,
@@ -926,7 +965,7 @@ impl App {
             .is_some();
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        self.backdrop.draw(&mut d, screen);
         let action = self.ui.draw_join_form(
             &mut d,
             screen,
@@ -984,7 +1023,7 @@ impl App {
         };
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        self.backdrop.draw(&mut d, screen);
         let back = self.ui.draw_client_lobby(&mut d, screen, scale, &view);
         draw_veil(&mut d, screen, veil);
         drop(d);
@@ -1007,7 +1046,7 @@ impl App {
         };
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        self.backdrop.draw(&mut d, screen);
         let clicked = self.ui.draw_result(&mut d, screen, scale, &card);
         draw_veil(&mut d, screen, veil);
         drop(d);
@@ -1021,10 +1060,20 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS.to_vec();
-        let labels: Vec<(&str, bool)> = items.iter().map(|(_, label, on)| (*label, *on)).collect();
+        let labels: Vec<MenuButton> = items
+            .iter()
+            .map(|(item, label, enabled)| {
+                let button = MenuButton::new(label).icon(item.icon()).enabled(*enabled);
+                if *item == MenuItem::Local {
+                    button.primary()
+                } else {
+                    button
+                }
+            })
+            .collect();
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        self.backdrop.draw(&mut d, screen);
         let clicked = self.ui.draw_menu(&mut d, screen, scale, &labels);
         draw_veil(&mut d, screen, veil);
         drop(d);
@@ -1047,13 +1096,46 @@ impl App {
         }
     }
 
+    fn frame_online_menu(&mut self) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let escape = self.escape_pressed;
+        let mut labels: Vec<MenuButton> = ONLINE_ITEMS
+            .iter()
+            .map(|(item, label, enabled)| {
+                MenuButton::new(label).icon(item.icon()).enabled(*enabled)
+            })
+            .collect();
+        labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
+        let veil = self.veil();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        let clicked = self
+            .ui
+            .draw_buttons(&mut d, screen, scale, "En ligne", &labels);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        let Some(index) = clicked else {
+            return;
+        };
+        self.play_click();
+        match ONLINE_ITEMS.get(index) {
+            Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
+            None => self.dispatch(ScreenEvent::Back),
+        }
+    }
+
     fn frame_setup(&mut self) {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let escape = self.escape_pressed;
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        self.backdrop.draw(&mut d, screen);
         let actions = self.ui.draw_setup(&mut d, screen, scale, &self.setup);
         draw_veil(&mut d, screen, veil);
         drop(d);
@@ -1090,6 +1172,9 @@ impl App {
             run.controls.set_bindings(self.settings.bindings.clone());
         }
         self.apply_graphics();
+        if let Some(audio) = &self.audio {
+            audio.set_volume(self.settings.volume);
+        }
     }
 
     fn frame_settings(&mut self) {
@@ -1100,13 +1185,7 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let tab = self.settings_state.tab;
-        let layout = match tab {
-            SettingsTab::Controls | SettingsTab::Gamepad => {
-                settings_layout(screen, scale, self.coarse)
-            }
-            SettingsTab::Performance => performance_layout(screen, scale, self.coarse),
-            SettingsTab::Touch => settings_layout(screen, scale, self.coarse),
-        };
+        let layout = settings_layout(tab, screen, scale, self.coarse);
         let input = read_input(&self.rl);
         let mut typed = Vec::new();
         while let Some(character) = self.rl.get_char_pressed() {
@@ -1136,11 +1215,7 @@ impl App {
                 self.commit_settings();
             }
         }
-        let total = match tab {
-            SettingsTab::Controls | SettingsTab::Gamepad => ALL_ACTIONS.len(),
-            SettingsTab::Performance => options(IS_WEB).len(),
-            SettingsTab::Touch => TOUCH_OPTIONS.len(),
-        };
+        let total = tab.row_count(IS_WEB);
         let visible = layout.visible_rows;
         let mut first_row = self.settings_state.first_row;
         if layout.list.contains(input.mouse) {
@@ -1172,14 +1247,13 @@ impl App {
             notice: self.settings_state.notice_at(now),
             mouse: input.mouse,
             right_pressed: input.right_pressed,
-            graphics: &self.settings.graphics,
-            touch: &self.settings.touch,
+            settings: &self.settings,
             web: IS_WEB,
         };
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
-        let actions = self.ui.draw_settings(&mut d, scale, &view);
+        self.backdrop.draw(&mut d, screen);
+        let actions = self.ui.draw_settings(&mut d, screen, scale, &view);
         draw_veil(&mut d, screen, veil);
         drop(d);
         for action in actions {
@@ -1198,8 +1272,8 @@ impl App {
                     self.settings.graphics.step(option, direction, IS_WEB);
                     self.commit_settings();
                 }
-                SettingsAction::StepTouch(option, direction) => {
-                    self.settings.touch.step(option, direction);
+                SettingsAction::StepGeneral(option, direction) => {
+                    self.settings.step_general(option, direction);
                     self.commit_settings();
                 }
                 SettingsAction::Capture(action, slot) => {
@@ -1216,14 +1290,10 @@ impl App {
                 }
                 SettingsAction::Defaults => {
                     match tab {
-                        SettingsTab::Controls => self.settings.bindings.reset(),
+                        SettingsTab::General => self.settings.reset_general(),
+                        SettingsTab::Graphics => self.settings.reset_graphics(),
+                        SettingsTab::Keyboard => self.settings.bindings.reset(),
                         SettingsTab::Gamepad => self.settings.gamepad.reset(),
-                        SettingsTab::Performance => {
-                            self.settings.graphics = GraphicsSettings::default();
-                        }
-                        SettingsTab::Touch => {
-                            self.settings.touch = TouchSettings::default();
-                        }
                     }
                     self.settings_state.capture = None;
                     self.settings_state.notice = None;
@@ -1246,16 +1316,16 @@ impl App {
         let escape = self.escape_pressed;
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        self.backdrop.draw(&mut d, screen);
         let clicked = self.ui.draw_buttons(
             &mut d,
             screen,
             scale,
             "Pause",
             &[
-                ("Reprendre", true),
-                ("Réglages", true),
-                ("Abandonner", true),
+                MenuButton::new("Reprendre").icon(Icon::Play).primary(),
+                MenuButton::new("Réglages").icon(Icon::Settings),
+                MenuButton::new("Abandonner").icon(Icon::LogOut),
             ],
         );
         draw_veil(&mut d, screen, veil);
@@ -1445,10 +1515,14 @@ impl App {
         let title = format!("Au tour de {}", player_name(player as u8));
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
-        let clicked = self
-            .ui
-            .draw_titled(&mut d, screen, scale, (&title, tint), &[("Prêt", true)]);
+        self.backdrop.draw(&mut d, screen);
+        let clicked = self.ui.draw_titled(
+            &mut d,
+            screen,
+            scale,
+            (&title, tint),
+            &[MenuButton::new("Prêt").primary()],
+        );
         draw_veil(&mut d, screen, veil);
         drop(d);
         if clicked.is_some() {
@@ -1957,7 +2031,7 @@ impl App {
         };
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        self.backdrop.draw(&mut d, screen);
         let clicked = self.ui.draw_result(&mut d, screen, scale, &card);
         draw_veil(&mut d, screen, veil);
         drop(d);
@@ -1983,7 +2057,7 @@ impl App {
         };
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        self.backdrop.draw(&mut d, screen);
         let clicked = self.ui.draw_result(&mut d, screen, scale, &card);
         draw_veil(&mut d, screen, veil);
         drop(d);

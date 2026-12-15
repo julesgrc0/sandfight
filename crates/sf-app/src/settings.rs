@@ -2,6 +2,7 @@ use crate::bindings::Bindings;
 use crate::gamepad::PadBindings;
 use crate::graphics::GraphicsSettings;
 use crate::touch_settings::TouchSettings;
+use crate::volume::Volume;
 use serde::{Deserialize, Deserializer, Serialize};
 #[cfg(not(target_os = "emscripten"))]
 use std::path::{Path, PathBuf};
@@ -19,6 +20,8 @@ pub struct Settings {
     pub graphics: GraphicsSettings,
     #[serde(deserialize_with = "lenient_touch")]
     pub touch: TouchSettings,
+    #[serde(deserialize_with = "lenient_volume")]
+    pub volume: Volume,
 }
 
 fn lenient_graphics<'de, D: Deserializer<'de>>(
@@ -29,6 +32,11 @@ fn lenient_graphics<'de, D: Deserializer<'de>>(
 }
 
 fn lenient_gamepad<'de, D: Deserializer<'de>>(deserializer: D) -> Result<PadBindings, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+fn lenient_volume<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Volume, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
@@ -46,6 +54,7 @@ impl Default for Settings {
             gamepad: PadBindings::default(),
             graphics: GraphicsSettings::default(),
             touch: TouchSettings::default(),
+            volume: Volume::default(),
         }
     }
 }
@@ -209,6 +218,45 @@ mod tests {
             loaded.touch.controls,
             crate::touch_settings::TouchControls::Never
         );
+    }
+
+    #[test]
+    fn volume_defaults_for_old_files_and_round_trips() {
+        let old = Settings::parse(r#"{"version":1,"graphics":{"show_stats":true}}"#).unwrap();
+        assert_eq!(old.volume, Volume::ThreeQuarters);
+        assert!(old.graphics.show_stats);
+        let broken = Settings::parse(r#"{"volume":"Loud"}"#).unwrap();
+        assert_eq!(broken.volume, Volume::ThreeQuarters);
+        let settings = Settings {
+            volume: Volume::Muted,
+            ..Settings::default()
+        };
+        assert_eq!(
+            Settings::parse(&settings.to_json()).unwrap().volume,
+            Volume::Muted
+        );
+    }
+
+    #[test]
+    fn previous_release_file_stays_readable() {
+        let text = r#"{
+            "version": 1,
+            "touch": {"controls": "Never", "opacity": "High"},
+            "graphics": {"preset": "Quality", "vsync": false, "show_stats": true}
+        }"#;
+        let loaded = Settings::parse(text).unwrap();
+        assert_eq!(
+            loaded.touch.controls,
+            crate::touch_settings::TouchControls::Never
+        );
+        assert_eq!(
+            loaded.touch.opacity,
+            crate::touch_settings::PadOpacity::High
+        );
+        assert_eq!(loaded.graphics.preset, Preset::Quality);
+        assert!(!loaded.graphics.vsync);
+        assert!(loaded.graphics.show_stats);
+        assert_eq!(loaded.volume, Volume::default());
     }
 
     #[test]

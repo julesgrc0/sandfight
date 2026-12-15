@@ -1,8 +1,10 @@
+use crate::volume::Volume;
 use raylib::core::error::LoadSoundError;
 use raylib::prelude::*;
 use sf_assets::Sfx;
 
 pub struct SoundBank {
+    device: &'static RaylibAudio,
     sounds: Vec<Sound<'static>>,
 }
 
@@ -26,12 +28,19 @@ impl SoundBank {
         let sounds: Result<Vec<_>, LoadSoundError> =
             Sfx::ALL.iter().map(|sfx| load_sound(audio, *sfx)).collect();
         match sounds {
-            Ok(sounds) => Some(Self { sounds }),
+            Ok(sounds) => Some(Self {
+                device: audio,
+                sounds,
+            }),
             Err(error) => {
                 log::warn!("sons indisponibles : {error}");
                 None
             }
         }
+    }
+
+    pub fn set_volume(&self, volume: Volume) {
+        self.device.set_master_volume(volume.gain());
     }
 
     pub fn play(&self, sfx: Sfx) {

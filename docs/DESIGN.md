@@ -206,7 +206,13 @@ Départ d'un joueur : ses unités sont retirées (ou confiées à un bot si l'h�
 
 ## 9. Application (sf-app)
 
-Ecrans : démarrage, menu principal (Héberger, Rejoindre, Local, Bac à sable, Options, Crédits, Quitter), réglages de l'hôte, salon (code, lien copiable, joueurs), construction, combat, fin de manche, fin de match.
+Ecrans : menu principal (Jouer, En ligne, Bac à sable, Réglages, Quitter), sous-menu En ligne (Héberger, Rejoindre, Retour), partie locale et salon hôte, salon client, construction, combat, pause, fin de manche, fin de match, réglages.
+
+Interface : le menu principal ouvre la partie locale par Jouer ; En ligne ouvre un sous-menu, et Échap ou Retour ramène d'un salon ou du formulaire à ce sous-menu. Les réglages ont quatre onglets : Général (Volume Coupé, 25, 50, 75 ou 100 %, défaut 75 % ; commandes tactiles ; opacité ; afficher les performances), Graphismes (préréglages puis Limite d'images, Synchro verticale, Particules, Animations, Secousses, Interpolation, Lumière explosions, Brouillard animé, Mise à jour terrain), Clavier et Manette ; Par défaut réinitialise l'onglet courant. La partie locale et le salon hôte forment deux blocs titrés, Joueurs et Règles, côte à côte quand la largeur le permet (ou quand une colonne ne tient pas en hauteur) et empilés sinon ; Lancer et Retour restent en bas.
+
+Style : cartes (fond panneau, bordure de 2 unités, ombre noire dure de 4 unités, 2 à l'échelle 1) ; boutons dessinés par une fonction commune (fond bouton, bordure sombre, ombre de 2 unités ; survol : bordure accent et fond plus clair ; appui : décalage sur l'ombre qui disparaît et fond orange ; désactivé : texte atténué sans ombre ; bouton principal en accent ; focus manette ou clavier : bordure accent épaisse) ; bascules et sélecteurs assortis ; curseur à piste fine et poignée carrée ombrée ; titres accent avec ombre portée noire ; icônes Lucide à gauche des entrées du menu principal. Le HUD de combat garde son dessin propre.
+
+Fond des menus : un monde sf-sim de 320x180 généré par `mapgen::generate` (graine tirée au lancement) reçoit une pluie de sable (2 grains par tick, 4000 au plus), simulé à pas fixe, affiché en plein écran à l'échelle entière qui couvre l'écran (filtre point, recadrage centré) sous un voile à 60 % de la couleur de fond. Animations désactivées : image figée ; préréglage Économie : 30 Hz.
 
 Rendu : la grille vit dans une texture de sa taille (filtre point) mise à jour par rectangles sales et affichée par une caméra 2D (zoom entier de 1x à 6x, déplacement, suivi de l'unité active et des projectiles). Sprites et particules à l'échelle de la grille ; UI à la résolution de l'écran avec une police pixel en facteur entier.
 

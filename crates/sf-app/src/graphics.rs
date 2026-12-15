@@ -151,20 +151,18 @@ pub enum GraphicsOption {
     ExplosionLight,
     AnimatedFog,
     TerrainRate,
-    ShowStats,
 }
 
-const ALL_OPTIONS: [GraphicsOption; 10] = [
+const ALL_OPTIONS: [GraphicsOption; 9] = [
     GraphicsOption::FpsLimit,
     GraphicsOption::Vsync,
-    GraphicsOption::Interpolation,
+    GraphicsOption::Particles,
     GraphicsOption::Animations,
     GraphicsOption::ScreenShake,
-    GraphicsOption::Particles,
+    GraphicsOption::Interpolation,
     GraphicsOption::ExplosionLight,
     GraphicsOption::AnimatedFog,
     GraphicsOption::TerrainRate,
-    GraphicsOption::ShowStats,
 ];
 
 pub fn options(web: bool) -> Vec<GraphicsOption> {
@@ -187,7 +185,6 @@ impl GraphicsOption {
             GraphicsOption::ExplosionLight => "Lumière explosions",
             GraphicsOption::AnimatedFog => "Brouillard animé",
             GraphicsOption::TerrainRate => "Mise à jour terrain",
-            GraphicsOption::ShowStats => "Performances",
         }
     }
 
@@ -210,14 +207,11 @@ impl GraphicsOption {
             GraphicsOption::TerrainRate => {
                 "30 Hz allège le dessin du terrain sur les machines lentes"
             }
-            GraphicsOption::ShowStats => {
-                "Affiche les images par seconde et le coût de la simulation (F3)"
-            }
         }
     }
 
     pub fn changes_preset(self) -> bool {
-        !matches!(self, GraphicsOption::Vsync | GraphicsOption::ShowStats)
+        self != GraphicsOption::Vsync
     }
 }
 
@@ -374,7 +368,6 @@ impl GraphicsSettings {
                 TerrainRate::EveryFrame => "Chaque image".to_string(),
                 TerrainRate::ThirtyHz => "30 Hz".to_string(),
             },
-            GraphicsOption::ShowStats => yes_no(self.show_stats),
         }
     }
 
@@ -395,7 +388,6 @@ impl GraphicsSettings {
             GraphicsOption::TerrainRate => {
                 self.terrain_rate = cycled(&TERRAIN_RATES, self.terrain_rate, direction);
             }
-            GraphicsOption::ShowStats => self.show_stats = !self.show_stats,
         }
         if option.changes_preset() {
             self.preset = Preset::Custom;
@@ -572,7 +564,25 @@ mod tests {
             assert!(!option.help().is_empty());
             assert!(!settings.value_label(option).is_empty());
         }
-        assert_eq!(values(&settings).len(), 10);
+        assert_eq!(values(&settings).len(), 9);
+    }
+
+    #[test]
+    fn options_follow_the_menu_order() {
+        assert_eq!(
+            options(false),
+            [
+                GraphicsOption::FpsLimit,
+                GraphicsOption::Vsync,
+                GraphicsOption::Particles,
+                GraphicsOption::Animations,
+                GraphicsOption::ScreenShake,
+                GraphicsOption::Interpolation,
+                GraphicsOption::ExplosionLight,
+                GraphicsOption::AnimatedFog,
+                GraphicsOption::TerrainRate,
+            ]
+        );
     }
 
     #[test]

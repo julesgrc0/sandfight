@@ -3,6 +3,7 @@ pub mod anim;
 pub mod app;
 pub mod atlas;
 pub mod audio;
+pub mod backdrop;
 pub mod battle_view;
 pub mod battle_zoom;
 pub mod bench;
@@ -19,6 +20,7 @@ pub mod effects;
 pub mod escape;
 pub mod follow;
 pub mod gamepad;
+pub mod general_settings;
 pub mod gfx;
 pub mod graphics;
 pub mod hotseat;
@@ -53,9 +55,11 @@ pub mod touch_settings;
 pub mod touch_view;
 pub mod ui;
 pub mod upload;
+pub mod volume;
 #[cfg(target_os = "emscripten")]
 #[allow(unsafe_code)]
 pub mod web;
+pub mod widget_style;
 
 pub fn run() {
     #[cfg(not(target_os = "emscripten"))]
