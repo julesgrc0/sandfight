@@ -19,6 +19,7 @@ pub mod layout;
 pub mod match_source;
 pub mod net_backend;
 pub mod online;
+pub mod resize;
 pub mod sandbox;
 pub mod screens;
 pub mod setup;

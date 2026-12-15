@@ -1,5 +1,6 @@
 use crate::app::App;
 use crate::deeplink::link_from_hash;
+use crate::resize::resize_target;
 use sf_net::JoinLink;
 use std::ffi::{CStr, c_char};
 use std::os::raw::{c_int, c_void};
@@ -8,6 +9,11 @@ unsafe extern "C" {
     fn emscripten_run_script_string(script: *const c_char) -> *const c_char;
     fn sf_location_hash(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_location_search(buffer: *mut u8, capacity: c_int) -> c_int;
+    fn emscripten_get_element_css_size(
+        target: *const c_char,
+        width: *mut f64,
+        height: *mut f64,
+    ) -> c_int;
     fn emscripten_set_main_loop_arg(
         func: unsafe extern "C" fn(*mut c_void),
         arg: *mut c_void,
@@ -18,6 +24,7 @@ unsafe extern "C" {
 
 unsafe extern "C" fn frame_trampoline(arg: *mut c_void) {
     let app = unsafe { &mut *(arg as *mut App) };
+    crate::web::follow_canvas_size(app);
     app.frame();
 }
 
@@ -55,6 +62,24 @@ pub fn page_search() -> String {
 
 pub fn web_launch_link() -> Option<JoinLink> {
     link_from_hash(&page_hash())
+}
+
+pub fn canvas_css_size() -> Option<(f64, f64)> {
+    let mut width = 0.0;
+    let mut height = 0.0;
+    let status =
+        unsafe { emscripten_get_element_css_size(c"#canvas".as_ptr(), &mut width, &mut height) };
+    (status == 0).then_some((width, height))
+}
+
+pub fn follow_canvas_size(app: &mut App) {
+    let Some(css) = canvas_css_size() else {
+        return;
+    };
+    let current = (app.rl.get_screen_width(), app.rl.get_screen_height());
+    if let Some((width, height)) = resize_target(css, current) {
+        app.rl.set_window_size(width, height);
+    }
 }
 
 pub fn start(app: App) {
