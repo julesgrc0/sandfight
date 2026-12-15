@@ -80,11 +80,11 @@ pub fn timer_is_urgent(ticks_left: u32) -> bool {
     timer_seconds(ticks_left) < URGENT_SECONDS
 }
 
-pub fn wind_bar(wind: i32, gauge: &Rect) -> Rect {
+pub fn wind_bar(wind: f32, gauge: &Rect) -> Rect {
     let half = gauge.w / 2;
-    let wind = wind.clamp(-WIND_MAX, WIND_MAX);
-    let length = half * wind.abs() / WIND_MAX;
-    let x = if wind >= 0 {
+    let wind = wind.clamp(-WIND_MAX as f32, WIND_MAX as f32);
+    let length = (half as f32 * wind.abs() / WIND_MAX as f32).round() as i32;
+    let x = if wind >= 0.0 {
         gauge.x + half
     } else {
         gauge.x + half - length
@@ -115,11 +115,11 @@ pub fn team_totals(units: &[Unit], players: usize) -> Vec<i32> {
     totals
 }
 
-pub fn bar_width(total: i32, maximum: i32, full: i32) -> i32 {
+pub fn bar_width(total: f32, maximum: i32, full: i32) -> i32 {
     if maximum <= 0 {
         return 0;
     }
-    full * total.clamp(0, maximum) / maximum
+    (full as f32 * total.clamp(0.0, maximum as f32) / maximum as f32).round() as i32
 }
 
 pub fn player_name(player: u8) -> String {
@@ -198,13 +198,15 @@ mod tests {
             w: 80,
             h: 12,
         };
-        assert_eq!(wind_bar(0, &gauge).w, 0);
-        let right = wind_bar(WIND_MAX, &gauge);
+        let max = WIND_MAX as f32;
+        assert_eq!(wind_bar(0.0, &gauge).w, 0);
+        let right = wind_bar(max, &gauge);
         assert_eq!((right.x, right.w), (140, 40));
-        let left = wind_bar(-WIND_MAX, &gauge);
+        let left = wind_bar(-max, &gauge);
         assert_eq!((left.x, left.w), (100, 40));
-        assert_eq!(wind_bar(WIND_MAX / 2, &gauge).w, 20);
-        assert_eq!(wind_bar(WIND_MAX * 3, &gauge).w, 40);
+        assert_eq!(wind_bar(max / 2.0, &gauge).w, 20);
+        assert_eq!(wind_bar(max * 3.0, &gauge).w, 40);
+        assert_eq!(wind_bar(max / 4.0, &gauge).w, 10);
         assert_eq!((right.y, right.h), (4, 12));
     }
 
@@ -228,10 +230,11 @@ mod tests {
 
     #[test]
     fn bar_width_is_proportional_and_clamped() {
-        assert_eq!(bar_width(50, 200, 100), 25);
-        assert_eq!(bar_width(300, 200, 100), 100);
-        assert_eq!(bar_width(-5, 200, 100), 0);
-        assert_eq!(bar_width(10, 0, 100), 0);
+        assert_eq!(bar_width(50.0, 200, 100), 25);
+        assert_eq!(bar_width(300.0, 200, 100), 100);
+        assert_eq!(bar_width(-5.0, 200, 100), 0);
+        assert_eq!(bar_width(10.0, 0, 100), 0);
+        assert_eq!(bar_width(50.4, 200, 100), 25);
     }
 
     #[test]

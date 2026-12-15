@@ -1,6 +1,11 @@
-pub const RING_FRAMES: u32 = 12;
-pub const SHAKE_FRAMES: u32 = 10;
-pub const WHITE_FRAMES: u32 = 6;
+use crate::anim::ease_out_cubic;
+
+pub const RING_SECONDS: f32 = 0.2;
+pub const SHAKE_SECONDS: f32 = 1.0 / 6.0;
+pub const WHITE_SECONDS: f32 = 0.1;
+const SHAKE_HORIZONTAL_HZ: f32 = 30.0;
+const SHAKE_VERTICAL_HZ: f32 = 15.0;
+const TAU: f32 = std::f32::consts::TAU;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RingPhase {
@@ -8,11 +13,11 @@ pub enum RingPhase {
     Orange,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ring {
     pub x: i32,
     pub y: i32,
-    pub radius: i32,
+    pub radius: f32,
     pub phase: RingPhase,
 }
 
@@ -21,13 +26,13 @@ struct Burst {
     x: i32,
     y: i32,
     radius: i32,
-    age: u32,
+    age: f32,
 }
 
 pub struct Effects {
     bursts: Vec<Burst>,
-    shake_amplitude: i32,
-    shake_age: u32,
+    shake_amplitude: f32,
+    shake_age: f32,
 }
 
 impl Default for Effects {
@@ -40,8 +45,8 @@ impl Effects {
     pub fn new() -> Effects {
         Effects {
             bursts: Vec::new(),
-            shake_amplitude: 0,
-            shake_age: SHAKE_FRAMES,
+            shake_amplitude: 0.0,
+            shake_age: SHAKE_SECONDS,
         }
     }
 
@@ -50,30 +55,30 @@ impl Effects {
             x,
             y,
             radius,
-            age: 0,
+            age: 0.0,
         });
-        let amplitude = radius / 4;
+        let amplitude = (radius / 4) as f32;
         if amplitude >= self.shake_magnitude() {
             self.shake_amplitude = amplitude;
-            self.shake_age = 0;
+            self.shake_age = 0.0;
         }
     }
 
-    fn shake_magnitude(&self) -> i32 {
-        if self.shake_age >= SHAKE_FRAMES {
-            return 0;
+    pub fn shake_magnitude(&self) -> f32 {
+        if self.shake_age >= SHAKE_SECONDS {
+            return 0.0;
         }
-        self.shake_amplitude * (SHAKE_FRAMES - self.shake_age) as i32 / SHAKE_FRAMES as i32
+        let remaining = 1.0 - self.shake_age / SHAKE_SECONDS;
+        self.shake_amplitude * remaining * remaining
     }
 
-    pub fn advance(&mut self) {
+    pub fn advance(&mut self, dt: f32) {
+        let dt = dt.max(0.0);
         for burst in &mut self.bursts {
-            burst.age += 1;
+            burst.age += dt;
         }
-        self.bursts.retain(|burst| burst.age < RING_FRAMES);
-        if self.shake_age < SHAKE_FRAMES {
-            self.shake_age += 1;
-        }
+        self.bursts.retain(|burst| burst.age < RING_SECONDS);
+        self.shake_age = (self.shake_age + dt).min(SHAKE_SECONDS);
     }
 
     pub fn rings(&self) -> Vec<Ring> {
@@ -82,8 +87,8 @@ impl Effects {
             .map(|burst| Ring {
                 x: burst.x,
                 y: burst.y,
-                radius: burst.radius * (burst.age + 1) as i32 / RING_FRAMES as i32,
-                phase: if burst.age < WHITE_FRAMES {
+                radius: burst.radius as f32 * ease_out_cubic(burst.age / RING_SECONDS),
+                phase: if burst.age < WHITE_SECONDS {
                     RingPhase::White
                 } else {
                     RingPhase::Orange
@@ -92,19 +97,12 @@ impl Effects {
             .collect()
     }
 
-    pub fn shake(&self) -> (i32, i32) {
+    pub fn shake(&self) -> (f32, f32) {
         let magnitude = self.shake_magnitude();
-        let horizontal = if self.shake_age.is_multiple_of(2) {
-            1
-        } else {
-            -1
-        };
-        let vertical = if (self.shake_age / 2).is_multiple_of(2) {
-            -1
-        } else {
-            1
-        };
-        (horizontal * magnitude, vertical * magnitude / 2)
+        (
+            magnitude * (TAU * SHAKE_HORIZONTAL_HZ * self.shake_age).cos(),
+            -magnitude * 0.5 * (TAU * SHAKE_VERTICAL_HZ * self.shake_age).cos(),
+        )
     }
 }
 
@@ -112,17 +110,35 @@ impl Effects {
 mod tests {
     use super::*;
 
+    fn run(effects: &mut Effects, seconds: f32, rate: u32) {
+        for _ in 0..(seconds * rate as f32).round() as u32 {
+            effects.advance(1.0 / rate as f32);
+        }
+    }
+
     #[test]
-    fn ring_expands_to_the_radius_over_twelve_frames() {
+    fn ring_expands_to_the_radius_then_disappears() {
         let mut effects = Effects::new();
         effects.explode(10, 20, 24);
-        assert_eq!(effects.rings()[0].radius, 2);
-        for _ in 0..11 {
-            effects.advance();
-        }
-        assert_eq!(effects.rings()[0].radius, 24);
-        effects.advance();
+        assert_eq!(effects.rings()[0].radius, 0.0);
+        run(&mut effects, RING_SECONDS - 0.01, 100);
+        let radius = effects.rings()[0].radius;
+        assert!(radius > 23.0 && radius <= 24.0);
+        run(&mut effects, 0.02, 100);
         assert!(effects.rings().is_empty());
+    }
+
+    #[test]
+    fn ring_grows_monotonically() {
+        let mut effects = Effects::new();
+        effects.explode(0, 0, 30);
+        let mut previous = 0.0;
+        for _ in 0..11 {
+            effects.advance(0.017);
+            let radius = effects.rings()[0].radius;
+            assert!(radius >= previous);
+            previous = radius;
+        }
     }
 
     #[test]
@@ -130,32 +146,56 @@ mod tests {
         let mut effects = Effects::new();
         effects.explode(0, 0, 12);
         assert_eq!(effects.rings()[0].phase, RingPhase::White);
-        for _ in 0..6 {
-            effects.advance();
-        }
+        run(&mut effects, WHITE_SECONDS + 0.005, 200);
         assert_eq!(effects.rings()[0].phase, RingPhase::Orange);
     }
 
     #[test]
-    fn shake_is_a_quarter_of_the_radius_and_decays() {
+    fn ring_duration_is_the_same_at_every_frame_rate() {
+        for rate in [30, 60, 144, 240] {
+            let mut effects = Effects::new();
+            effects.explode(0, 0, 24);
+            run(&mut effects, 0.15, rate);
+            assert_eq!(effects.rings().len(), 1, "{rate}");
+            run(&mut effects, 0.1, rate);
+            assert!(effects.rings().is_empty(), "{rate}");
+        }
+    }
+
+    #[test]
+    fn shake_is_a_quarter_of_the_radius_and_decays_smoothly() {
         let mut effects = Effects::new();
         effects.explode(0, 0, 40);
-        assert_eq!(effects.shake().0.abs(), 10);
-        let mut previous = 10;
-        for _ in 0..SHAKE_FRAMES {
-            effects.advance();
-            let magnitude = effects.shake().0.abs();
+        assert_eq!(effects.shake_magnitude(), 10.0);
+        assert!((effects.shake().0.abs() - 10.0).abs() < 1e-4);
+        let mut previous = 10.0;
+        for _ in 0..20 {
+            effects.advance(0.01);
+            let magnitude = effects.shake_magnitude();
             assert!(magnitude <= previous);
+            assert!(effects.shake().0.abs() <= magnitude + 1e-4);
             previous = magnitude;
         }
-        assert_eq!(effects.shake(), (0, 0));
+        assert_eq!(effects.shake(), (0.0, 0.0));
+    }
+
+    #[test]
+    fn shake_lasts_the_same_time_at_every_frame_rate() {
+        for rate in [30, 60, 144] {
+            let mut effects = Effects::new();
+            effects.explode(0, 0, 40);
+            run(&mut effects, 0.1, rate);
+            assert!(effects.shake_magnitude() > 0.0, "{rate}");
+            run(&mut effects, 0.1, rate);
+            assert_eq!(effects.shake_magnitude(), 0.0, "{rate}");
+        }
     }
 
     #[test]
     fn small_explosions_do_not_shake() {
         let mut effects = Effects::new();
         effects.explode(0, 0, 3);
-        assert_eq!(effects.shake(), (0, 0));
+        assert_eq!(effects.shake(), (0.0, 0.0));
     }
 
     #[test]
@@ -163,6 +203,14 @@ mod tests {
         let mut effects = Effects::new();
         effects.explode(0, 0, 40);
         effects.explode(0, 0, 8);
-        assert_eq!(effects.shake().0.abs(), 10);
+        assert_eq!(effects.shake_magnitude(), 10.0);
+    }
+
+    #[test]
+    fn negative_time_changes_nothing() {
+        let mut effects = Effects::new();
+        effects.explode(0, 0, 40);
+        effects.advance(-1.0);
+        assert_eq!(effects.shake_magnitude(), 10.0);
     }
 }
