@@ -70,6 +70,7 @@ fn read_input(rl: &RaylibHandle) -> FrameInput {
         left_pressed: rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT),
         right_down: rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_RIGHT),
         right_pressed: rl.is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_RIGHT),
+        right_released: rl.is_mouse_button_released(MouseButton::MOUSE_BUTTON_RIGHT),
         pressed: ALL_KEYS
             .into_iter()
             .filter(|key| rl.is_key_pressed(keyboard_key(*key)))

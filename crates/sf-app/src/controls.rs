@@ -34,7 +34,22 @@ pub struct BattleControls {
     previous_active: Option<(u8, u8)>,
     waiting_for_release: bool,
     menu_open: bool,
+    right_press: Option<RightPress>,
     layout: Option<HudLayout>,
+}
+
+const CLICK_SLOP: f32 = 4.0;
+
+struct RightPress {
+    origin: (f32, f32),
+    dragged: bool,
+}
+
+impl RightPress {
+    fn track(&mut self, mouse: (f32, f32)) {
+        let distance = (mouse.0 - self.origin.0).hypot(mouse.1 - self.origin.1);
+        self.dragged |= distance >= CLICK_SLOP;
+    }
 }
 
 impl BattleControls {
@@ -45,6 +60,7 @@ impl BattleControls {
     pub fn reset(&mut self) {
         self.waiting_for_release = true;
         self.menu_open = false;
+        self.right_press = None;
     }
 
     pub fn menu_open(&self) -> bool {
@@ -78,9 +94,10 @@ impl BattleControls {
                 commands.push(Command::SetFuse(fuse));
             }
         }
-        if frame.pressed.contains(&Key::Tab) || frame.right_pressed {
+        if frame.pressed.contains(&Key::Tab) {
             self.menu_open = !self.menu_open;
         }
+        self.track_right_button(frame);
         if frame.left_pressed {
             self.click(frame.mouse, mouse_cell, game, &mut commands);
         }
@@ -94,6 +111,24 @@ impl BattleControls {
             buttons |= Buttons::PRECISE;
         }
         TickInput { buttons, commands }
+    }
+
+    fn track_right_button(&mut self, frame: &FrameInput) {
+        if frame.right_pressed {
+            self.right_press = Some(RightPress {
+                origin: frame.mouse,
+                dragged: false,
+            });
+        }
+        if let Some(press) = &mut self.right_press {
+            press.track(frame.mouse);
+        }
+        if frame.right_released
+            && let Some(press) = self.right_press.take()
+            && !press.dragged
+        {
+            self.menu_open = !self.menu_open;
+        }
     }
 
     fn click(
@@ -171,6 +206,57 @@ mod tests {
         }
     }
 
+    fn right_press(point: (f32, f32)) -> FrameInput {
+        FrameInput {
+            mouse: point,
+            right_pressed: true,
+            right_down: true,
+            ..FrameInput::default()
+        }
+    }
+
+    fn right_hold(point: (f32, f32)) -> FrameInput {
+        FrameInput {
+            mouse: point,
+            right_down: true,
+            ..FrameInput::default()
+        }
+    }
+
+    fn right_release(point: (f32, f32)) -> FrameInput {
+        FrameInput {
+            mouse: point,
+            right_released: true,
+            ..FrameInput::default()
+        }
+    }
+
+    #[test]
+    fn right_click_toggles_menu_on_release_only() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.input(&right_press((100.0, 100.0)), None, &game);
+        assert!(!controls.menu_open());
+        controls.input(&right_release((102.0, 101.0)), None, &game);
+        assert!(controls.menu_open());
+        controls.input(&right_press((100.0, 100.0)), None, &game);
+        controls.input(&right_release((100.0, 100.0)), None, &game);
+        assert!(!controls.menu_open());
+    }
+
+    #[test]
+    fn right_drag_never_toggles_menu() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.input(&right_press((100.0, 100.0)), None, &game);
+        controls.input(&right_hold((110.0, 100.0)), None, &game);
+        controls.input(&right_release((100.0, 100.0)), None, &game);
+        assert!(!controls.menu_open());
+        controls.input(&right_press((100.0, 100.0)), None, &game);
+        controls.input(&right_release((140.0, 100.0)), None, &game);
+        assert!(!controls.menu_open());
+    }
+
     #[test]
     fn keys_map_to_buttons() {
         let game = game_in_action();
@@ -227,14 +313,8 @@ mod tests {
         let cell = Some(IVec2 { x: 40, y: 20 });
         let open = controls.input(&click_at((1.0, 1.0)), cell, &game);
         assert_eq!(open.commands, [Command::SetTarget(IVec2 { x: 40, y: 20 })]);
-        controls.input(
-            &FrameInput {
-                right_pressed: true,
-                ..FrameInput::default()
-            },
-            cell,
-            &game,
-        );
+        controls.input(&right_press((0.0, 0.0)), cell, &game);
+        controls.input(&right_release((0.0, 0.0)), cell, &game);
         assert!(controls.menu_open());
         let blocked = controls.input(&click_at((1.0, 1.0)), cell, &game);
         assert!(blocked.commands.is_empty());

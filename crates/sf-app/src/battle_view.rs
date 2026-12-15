@@ -18,6 +18,9 @@ use sf_game::{Aiming, CRATE_SIZE, Facing, Game, Phase, WeaponKind};
 const FOG_SIZE: u32 = 64;
 const FOG_SHADES: usize = 4;
 const FOG_SCROLL_TICKS: u64 = 4;
+const MARKER_HALF_WIDTH: i32 = 3;
+const MARKER_HEIGHT: i32 = 4;
+const MARKER_BOB_PERIOD: u64 = 30;
 const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
 
 #[derive(Clone, Copy)]
@@ -79,6 +82,22 @@ fn fog_image() -> RgbaImage {
         }
     }
     image
+}
+
+pub fn marker_points(center_x: i32, bottom_y: i32, zoom: i32, tick: u64) -> [(i32, i32); 3] {
+    let bob = if (tick / MARKER_BOB_PERIOD).is_multiple_of(2) {
+        0
+    } else {
+        zoom
+    };
+    let half = MARKER_HALF_WIDTH * zoom;
+    let tip = bottom_y - bob;
+    let top = tip - MARKER_HEIGHT * zoom;
+    [
+        (center_x, tip),
+        (center_x + half, top),
+        (center_x - half, top),
+    ]
 }
 
 fn team_color(player: u8) -> Rgba {
@@ -200,6 +219,8 @@ impl BattleView {
                 mirrored: unit.facing == Facing::Left,
             };
             self.draw_sprite(d, id, &placement);
+            let marked = game.active_unit() == Some(unit.id)
+                && matches!(game.phase(), Phase::TurnIntro | Phase::Action);
             if unit.alive {
                 let label = unit.hp.to_string();
                 let label_width = ui.text_width(&label, 1);
@@ -208,6 +229,17 @@ impl BattleView {
                     origin.1 - ui.text_size(1) - zoom,
                 );
                 ui.draw_text(d, &label, position, 1, team_color(unit.player));
+                if marked {
+                    let label_top = position.1 - zoom;
+                    let [tip, right, left] =
+                        marker_points(origin.0 + width * zoom / 2, label_top, zoom, tick);
+                    d.draw_triangle(
+                        Vector2::new(tip.0 as f32, tip.1 as f32),
+                        Vector2::new(right.0 as f32, right.1 as f32),
+                        Vector2::new(left.0 as f32, left.1 as f32),
+                        color(team_color(unit.player)),
+                    );
+                }
             }
         }
         for projectile in game.projectiles() {
@@ -463,5 +495,25 @@ impl BattleView {
                 ui.draw_text(d, &label, position, frame.scale, colors.text);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marker_points_down_above_the_given_line() {
+        let [tip, right, left] = marker_points(100, 50, 2, 0);
+        assert_eq!(tip, (100, 50));
+        assert_eq!(right, (106, 42));
+        assert_eq!(left, (94, 42));
+    }
+
+    #[test]
+    fn marker_bobs_by_one_cell() {
+        let still = marker_points(100, 50, 2, 0);
+        let lifted = marker_points(100, 50, 2, MARKER_BOB_PERIOD);
+        assert_eq!(lifted[0].1, still[0].1 - 2);
     }
 }

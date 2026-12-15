@@ -62,6 +62,12 @@ fn material_swatch(material: Material) -> Color {
     Color::new(r, g, b, a)
 }
 
+fn toggled(d: &mut impl RaylibDraw, rect: Rectangle, label: &str, active: &mut bool) -> bool {
+    let before = *active;
+    d.gui_toggle(rect, label, active);
+    *active != before
+}
+
 fn apply_style(rl: &mut RaylibHandle, font: &Font) {
     let colors = theme();
     rl.gui_set_font(font);
@@ -188,19 +194,30 @@ impl UiResources {
     ) -> bool {
         let colors = theme();
         let pressed = d.gui_button(bounds(rect), "");
+        let tint = if highlighted {
+            colors.accent
+        } else {
+            colors.text
+        };
+        self.draw_icon(d, rect, icon, tint, scale);
+        pressed
+    }
+
+    fn draw_icon(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        icon: Icon,
+        tint: Rgba,
+        scale: i32,
+    ) {
         let texture = &self.icons[icon as usize];
         let side = texture.width * scale;
         let position = Vector2::new(
             (rect.x + (rect.w - side) / 2) as f32,
             (rect.y + (rect.h - texture.height * scale) / 2) as f32,
         );
-        let tint = if highlighted {
-            colors.accent
-        } else {
-            colors.text
-        };
         d.draw_texture_ex(texture, position, 0.0, scale as f32, color(tint));
-        pressed
     }
 
     fn slider(
@@ -296,13 +313,13 @@ impl UiResources {
         }
         for (rect, scene) in layout.scenes.iter().zip(Scene::ALL) {
             let mut active = state.selection.scene == scene;
-            if d.gui_toggle(bounds(rect), scene.label(), &mut active) {
+            if toggled(d, bounds(rect), scene.label(), &mut active) {
                 actions.push(UiAction::LoadScene(scene));
             }
         }
         for (rect, size) in layout.sizes.iter().zip(SandboxSize::ALL) {
             let mut active = state.selection.size == size;
-            if d.gui_toggle(bounds(rect), size.label(), &mut active) {
+            if toggled(d, bounds(rect), size.label(), &mut active) {
                 actions.push(UiAction::SetSize(size));
             }
         }
@@ -323,7 +340,7 @@ impl UiResources {
         for (rect, (material, swatch)) in layout.materials.iter().zip(&self.swatches) {
             let selected = state.selection.material == *material;
             let mut active = selected;
-            if d.gui_toggle(bounds(rect), "", &mut active) {
+            if toggled(d, bounds(rect), "", &mut active) {
                 actions.push(UiAction::SelectMaterial(*material));
             }
             d.draw_rectangle(
@@ -531,7 +548,7 @@ impl UiResources {
                 1,
             );
             let mut active = current == *value;
-            if d.gui_toggle(bounds(&rect), label.as_str(), &mut active) {
+            if toggled(d, bounds(&rect), label.as_str(), &mut active) {
                 chosen = Some(*value);
             }
         }
@@ -565,10 +582,10 @@ impl UiResources {
         let remove = menu_cell(screen.0, scale, top, 2, 1, 1);
         let can_add = setup.seats.len() < MAX_SEATS;
         let can_remove = setup.seats.len() > MIN_SEATS;
-        if self.seat_button(d, &add, Icon::Plus, "Ajouter", can_add, scale) {
+        if self.seat_button(d, &add, Icon::Plus, can_add, scale) {
             actions.push(SetupAction::AddSeat);
         }
-        if self.seat_button(d, &remove, Icon::Minus, "Retirer", can_remove, scale) {
+        if self.seat_button(d, &remove, Icon::Minus, can_remove, scale) {
             actions.push(SetupAction::RemoveSeat);
         }
         top += pitch;
@@ -619,11 +636,11 @@ impl UiResources {
         let wind = menu_cell(screen.0, scale, top, 2, 0, 1);
         let fall = menu_cell(screen.0, scale, top, 2, 1, 1);
         let mut wind_on = setup.settings.wind;
-        if d.gui_toggle(bounds(&wind), "Vent", &mut wind_on) {
+        if toggled(d, bounds(&wind), "Vent", &mut wind_on) {
             actions.push(SetupAction::ToggleWind);
         }
         let mut fall_on = setup.settings.fall_damage;
-        if d.gui_toggle(bounds(&fall), "Dégâts de chute", &mut fall_on) {
+        if toggled(d, bounds(&fall), "Dégâts de chute", &mut fall_on) {
             actions.push(SetupAction::ToggleFallDamage);
         }
         top += pitch;
@@ -643,14 +660,13 @@ impl UiResources {
         d: &mut impl RaylibDraw,
         rect: &ViewRect,
         icon: Icon,
-        label: &str,
         enabled: bool,
         scale: i32,
     ) -> bool {
         let colors = theme();
         if !enabled {
             d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.panel));
-            self.draw_centered(d, label, rect, scale, colors.text_dim);
+            self.draw_icon(d, rect, icon, colors.text_dim, scale);
             return false;
         }
         self.icon_button(d, rect, icon, false, scale)
@@ -748,7 +764,7 @@ impl UiResources {
         for (rect, material) in layout.materials.iter().zip(materials) {
             let selected = !state.erasing && state.material == *material;
             let mut active = selected;
-            if d.gui_toggle(bounds(rect), "", &mut active) {
+            if toggled(d, bounds(rect), "", &mut active) {
                 actions.push(BuildAction::Select(*material));
             }
             if let Some((_, swatch)) = self.swatches.iter().find(|(m, _)| m == material) {
@@ -805,6 +821,7 @@ impl UiResources {
         if d.gui_button(bounds(&done), "Terminé") {
             actions.push(BuildAction::Done);
         }
+        d.draw_rectangle_lines(done.x, done.y, done.w, done.h, color(colors.accent));
         actions
     }
 }

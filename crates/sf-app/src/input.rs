@@ -62,6 +62,7 @@ pub struct FrameInput {
     pub left_pressed: bool,
     pub right_down: bool,
     pub right_pressed: bool,
+    pub right_released: bool,
     pub pressed: Vec<Key>,
     pub down: Vec<Key>,
 }
