@@ -8,37 +8,19 @@
 <style>
 html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
 canvas#canvas { display: block; image-rendering: pixelated; }
-#overlay { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(22, 18, 28, 0.85); }
-#overlay[hidden] { display: none; }
-#start { font: bold 20px monospace; color: #16121c; background: #ffd23f; border: 3px solid #ff8a1f; padding: 12px 28px; cursor: pointer; }
-#start:disabled { color: #fffaf0; background: #56545f; border-color: #34323c; cursor: wait; }
 </style>
 </head>
 <body>
 <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
-<div id="overlay"><button id="start" type="button" disabled>Chargement...</button></div>
 <script>
-var overlay = document.getElementById('overlay');
-var startButton = document.getElementById('start');
 var canvas = document.getElementById('canvas');
 var Module = {
   canvas: canvas,
   print: function (text) { console.log(text); },
   printErr: function (text) { console.error(text); },
-  postRun: [function () {
-    startButton.disabled = false;
-    startButton.textContent = 'Cliquer pour jouer';
-  }],
-  onAbort: function (what) {
-    overlay.hidden = false;
-    startButton.disabled = true;
-    startButton.textContent = 'Erreur : ' + what;
-  }
+  postRun: [function () { canvas.focus(); }]
 };
-startButton.addEventListener('click', function () {
-  overlay.hidden = true;
-  canvas.focus();
-});
+window.sandfightQuit = function () { location.reload(); };
 window.addEventListener('keydown', function (event) {
   if (event.key === 'F3') {
     event.preventDefault();

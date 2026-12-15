@@ -14,7 +14,7 @@ Toutes les commandes se lancent depuis la racine du workspace.
 Vérification dans le navigateur avec le Playwright MCP :
 
 1. naviguer vers http://127.0.0.1:8080 ;
-2. cliquer sur "Cliquer pour jouer" ;
+2. attendre que le menu du jeu soit rendu ;
 3. prendre une capture d'écran ;
 4. lire les messages de la console : aucune erreur.
 
@@ -26,5 +26,5 @@ Pièges (docs/research/raylib-rs.md, section 10, points 1 à 8) :
 4. `simulate_infinite_loop = true` corrompt l'état et gèle l'onglet : utiliser `false`.
 5. Ne pas utiliser `window_should_close()` ni `set_target_fps` sur le web : utiliser la boucle `emscripten_set_main_loop_arg`.
 6. `get_clipboard_text()` fait avorter l'application sur le web : le garder derrière `#[cfg(not(target_os = "emscripten"))]`.
-7. L'audio web ne se débloque que sur un `click` ou `touchend` : prévoir un écran "Cliquer pour jouer".
+7. L'audio web ne se débloque que sur un `click` ou `touchend` : miniaudio reprend seul l'AudioContext au premier `click` ou `touchend` dans la page, un clic dans le menu du jeu suffit.
 8. Un appui et un relâchement dans la même frame sont invisibles pour `is_key_pressed`, `is_mouse_button_pressed` et raygui : maintenir les touches et boutons au moins une frame (150 ms) dans les tests automatisés.

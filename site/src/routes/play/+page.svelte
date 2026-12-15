@@ -2,27 +2,17 @@
 	import { onMount } from 'svelte';
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-	import X from '@lucide/svelte/icons/x';
-
-	type Phase = 'loading' | 'ready' | 'playing' | 'error';
+	
+	type Phase = 'loading' | 'playing' | 'error';
 
 	let canvas: HTMLCanvasElement;
 	let phase = $state<Phase>('loading');
 	let progress = $state(0);
 	let message = $state('');
-	let fullscreen = $state(false);
 
 	const quit = () => {
 		location.href = resolve('/');
 	};
-
-	function start() {
-		phase = 'playing';
-		if (!document.fullscreenElement) {
-			document.documentElement.requestFullscreen?.().catch(() => {});
-		}
-		canvas.focus();
-	}
 
 	function fail(what: string) {
 		message = what;
@@ -33,15 +23,10 @@
 		if (event.key === 'F3') event.preventDefault();
 	}
 
-	function onFullscreenChange() {
-		fullscreen = document.fullscreenElement !== null;
-	}
-
 	onMount(() => {
-		fullscreen = document.fullscreenElement !== null;
 		window.addEventListener('keydown', onKeydown, true);
-		document.addEventListener('fullscreenchange', onFullscreenChange);
 
+		window.sandfightQuit = quit;
 		window.Module = {
 			canvas,
 			print: (text: string) => console.log(text),
@@ -53,7 +38,10 @@
 			postRun: [
 				() => {
 					progress = 100;
-					if (phase === 'loading') phase = 'ready';
+					if (phase === 'loading') {
+						phase = 'playing';
+						canvas.focus();
+					}
 				}
 			],
 			onAbort: (what: string) => fail(String(what))
@@ -69,7 +57,7 @@
 
 		return () => {
 			window.removeEventListener('keydown', onKeydown, true);
-			document.removeEventListener('fullscreenchange', onFullscreenChange);
+			delete window.sandfightQuit;
 		};
 	});
 </script>
@@ -95,10 +83,6 @@
 					<progress class="progress progress-primary w-full" value={progress} max="100"
 					></progress>
 				</div>
-			{:else if phase === 'ready'}
-				<button class="btn btn-primary btn-lg pixel-shadow" onclick={start}>
-					Cliquer pour jouer
-				</button>
 			{:else}
 				<div class="card card-border pixel-shadow bg-base-200">
 					<div class="card-body items-center text-center">
@@ -112,12 +96,5 @@
 				</div>
 			{/if}
 		</div>
-	{/if}
-
-	{#if !fullscreen && phase !== 'error'}
-		<button class="btn btn-ghost btn-sm absolute top-2 right-2 opacity-60" onclick={quit}>
-			<X size={16} />
-			Quitter
-		</button>
 	{/if}
 </div>
