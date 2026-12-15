@@ -14,6 +14,7 @@ pub enum Screen {
     ClientLobby,
     Failed(String),
     Paused(Box<Screen>),
+    Settings(Box<Screen>),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -22,6 +23,7 @@ pub enum MenuItem {
     Sandbox,
     Host,
     Join,
+    Settings,
     Quit,
 }
 
@@ -40,14 +42,16 @@ pub enum ScreenEvent {
     Pause,
     Resume,
     Abandon,
+    OpenSettings,
     Back,
 }
 
-pub const MENU_ITEMS: [(MenuItem, &str, bool); 5] = [
+pub const MENU_ITEMS: [(MenuItem, &str, bool); 6] = [
     (MenuItem::Local, "Partie locale", true),
     (MenuItem::Sandbox, "Bac à sable", true),
     (MenuItem::Host, "Héberger", true),
     (MenuItem::Join, "Rejoindre", true),
+    (MenuItem::Settings, "Réglages", true),
     (MenuItem::Quit, "Quitter", true),
 ];
 
@@ -65,6 +69,13 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Sandbox)) => Some(Screen::Sandbox),
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Host)) => Some(Screen::HostLobby),
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Join)) => Some(Screen::JoinForm),
+        (Screen::Menu, ScreenEvent::Menu(MenuItem::Settings)) => {
+            Some(Screen::Settings(Box::new(Screen::Menu)))
+        }
+        (Screen::Paused(_), ScreenEvent::OpenSettings) => {
+            Some(Screen::Settings(Box::new(current.clone())))
+        }
+        (Screen::Settings(previous), ScreenEvent::Back) => Some((**previous).clone()),
         (
             Screen::Sandbox
             | Screen::LocalSetup
@@ -237,6 +248,32 @@ mod tests {
     }
 
     #[test]
+    fn settings_open_from_menu_and_pause_and_return() {
+        let from_menu = go(Screen::Menu, ScreenEvent::Menu(MenuItem::Settings)).unwrap();
+        assert_eq!(from_menu, Screen::Settings(Box::new(Screen::Menu)));
+        assert_eq!(go(from_menu, ScreenEvent::Back), Some(Screen::Menu));
+        for screen in [Screen::Build, Screen::Battle, Screen::RoundEnd] {
+            let paused = Screen::Paused(Box::new(screen));
+            let settings = go(paused.clone(), ScreenEvent::OpenSettings).unwrap();
+            assert_eq!(settings, Screen::Settings(Box::new(paused.clone())));
+            assert_eq!(go(settings, ScreenEvent::Back), Some(paused));
+        }
+    }
+
+    #[test]
+    fn settings_ignore_unrelated_events() {
+        let settings = Screen::Settings(Box::new(Screen::Menu));
+        assert_eq!(go(settings.clone(), ScreenEvent::Resume), None);
+        assert_eq!(go(settings.clone(), ScreenEvent::Abandon), None);
+        assert_eq!(go(settings.clone(), ScreenEvent::OpenSettings), None);
+        assert_eq!(go(Screen::Battle, ScreenEvent::OpenSettings), None);
+        assert_eq!(
+            go(settings, ScreenEvent::Failed("x".to_string())),
+            Some(Screen::Failed("x".to_string()))
+        );
+    }
+
+    #[test]
     fn abandon_returns_to_menu() {
         for screen in [Screen::Battle, Screen::Build] {
             assert_eq!(
@@ -267,6 +304,7 @@ mod tests {
                 (MenuItem::Sandbox, "Bac à sable", true),
                 (MenuItem::Host, "Héberger", true),
                 (MenuItem::Join, "Rejoindre", true),
+                (MenuItem::Settings, "Réglages", true),
                 (MenuItem::Quit, "Quitter", true),
             ]
         );

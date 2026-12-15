@@ -336,6 +336,33 @@ addToLibrary({
     return length;
   },
 
+  sf_storage_get__deps: ['$lengthBytesUTF8', '$stringToUTF8'],
+  sf_storage_get__sig: 'ipi',
+  sf_storage_get: (buffer, capacity) => {
+    let text = '';
+    try {
+      text = localStorage.getItem('sandfight.settings') || '';
+    } catch (error) {
+      text = '';
+    }
+    const length = lengthBytesUTF8(text);
+    if (length + 1 > capacity) {
+      return length + 1;
+    }
+    stringToUTF8(text, buffer, length + 1);
+    return length;
+  },
+
+  sf_storage_set__deps: ['$UTF8ToString'],
+  sf_storage_set__sig: 'vp',
+  sf_storage_set: (text) => {
+    try {
+      localStorage.setItem('sandfight.settings', UTF8ToString(text));
+    } catch (error) {
+      return;
+    }
+  },
+
   sf_location_search__deps: ['$lengthBytesUTF8', '$stringToUTF8'],
   sf_location_search__sig: 'ipi',
   sf_location_search: (buffer, capacity) => {

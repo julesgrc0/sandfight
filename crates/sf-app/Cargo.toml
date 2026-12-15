@@ -17,6 +17,8 @@ sf-session.workspace = true
 sf-assets.workspace = true
 raylib = { workspace = true, features = ["raygui", "SUPPORT_IMAGE_GENERATION"] }
 log.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 png.workspace = true
 
 [target.'cfg(not(target_os = "emscripten"))'.dependencies]

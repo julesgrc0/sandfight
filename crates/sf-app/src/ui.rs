@@ -1,11 +1,13 @@
 use crate::actions::{Selection, ToolKind, UiAction};
 use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
+use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
 use crate::gfx::{color, faded};
 use crate::layout::{Layout, ROW, Rect as ViewRect};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::reveal::Reveal;
 use crate::sandbox::{SandboxSize, Scene};
+use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, thumb_rect};
 use crate::setup::{
     LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, TURN_SECONDS_CHOICES, UNIT_CHOICES, seat_label,
 };
@@ -1081,5 +1083,114 @@ mod tests {
         );
         assert_eq!(lines[4], format!("{} : 50", Material::Sand.props().name_fr));
         assert_eq!(lines[5], format!("{} : 10", Material::Oil.props().name_fr));
+    }
+}
+
+pub struct SettingsView<'a> {
+    pub layout: &'a SettingsLayout,
+    pub tab: SettingsTab,
+    pub bindings: &'a Bindings,
+    pub capture: Option<(Action, usize)>,
+    pub first_row: usize,
+    pub notice: Option<&'a str>,
+    pub mouse: (f32, f32),
+    pub right_pressed: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsAction {
+    Tab(SettingsTab),
+    Capture(Action, usize),
+    Clear(Action, usize),
+    Defaults,
+    Back,
+}
+
+impl UiResources {
+    pub fn draw_settings(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        scale: i32,
+        view: &SettingsView,
+    ) -> Vec<SettingsAction> {
+        self.update_text_size(d, scale);
+        let colors = theme();
+        let layout = view.layout;
+        let mut actions = Vec::new();
+        self.draw_centered(d, "Réglages", &layout.title, scale * 2, colors.accent);
+        for (tab, rect) in SETTINGS_TABS.iter().zip(&layout.tabs) {
+            let mut active = *tab == view.tab;
+            if toggled(d, bounds(rect), tab.label(), &mut active) {
+                actions.push(SettingsAction::Tab(*tab));
+            }
+        }
+        match view.tab {
+            SettingsTab::Controls => self.draw_controls_rows(d, scale, view, &mut actions),
+        }
+        let status = match (view.capture, view.notice) {
+            (Some(_), _) => Some(("Appuyez sur une touche", colors.accent)),
+            (None, Some(text)) => Some((text, colors.text_dim)),
+            (None, None) => None,
+        };
+        if let Some((text, tint)) = status {
+            self.draw_centered(d, text, &layout.notice, scale, tint);
+        }
+        if d.gui_button(bounds(&layout.defaults), "Par défaut") {
+            actions.push(SettingsAction::Defaults);
+        }
+        if d.gui_button(bounds(&layout.back), "Retour") {
+            actions.push(SettingsAction::Back);
+        }
+        actions
+    }
+
+    fn draw_controls_rows(
+        &self,
+        d: &mut impl RaylibDraw,
+        scale: i32,
+        view: &SettingsView,
+        actions: &mut Vec<SettingsAction>,
+    ) {
+        let colors = theme();
+        let layout = view.layout;
+        let total = ALL_ACTIONS.len();
+        let rows = ALL_ACTIONS
+            .iter()
+            .skip(view.first_row)
+            .take(layout.visible_rows);
+        for (visible_index, action) in rows.enumerate() {
+            let (label, buttons) = layout.row_rects(visible_index);
+            let text_y = label.y + (label.h - self.text_size(scale)) / 2;
+            self.draw_text(
+                d,
+                action.label(),
+                (label.x + 2 * scale, text_y),
+                scale,
+                colors.text,
+            );
+            for (slot, rect) in buttons.iter().enumerate() {
+                let capturing = view.capture == Some((*action, slot));
+                let text = if capturing {
+                    "...".to_string()
+                } else {
+                    view.bindings.slot(*action, slot).label()
+                };
+                if capturing {
+                    d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.accent));
+                    self.draw_centered(d, &text, rect, scale, colors.background);
+                } else if d.gui_button(bounds(rect), &text) {
+                    actions.push(SettingsAction::Capture(*action, slot));
+                }
+                if view.right_pressed && rect.contains(view.mouse) {
+                    actions.push(SettingsAction::Clear(*action, slot));
+                }
+            }
+        }
+        if total > layout.visible_rows {
+            let bar = &layout.bar;
+            d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, color(colors.button));
+            let thumb = thumb_rect(bar, view.first_row, total, layout.visible_rows);
+            d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, color(colors.accent));
+        }
     }
 }

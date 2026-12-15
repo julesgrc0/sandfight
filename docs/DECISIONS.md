@@ -44,6 +44,10 @@
 - Les effets (anneaux d'explosion, secousse, brouillard, marqueur d'unité active) sont en secondes : 0,2 s pour l'anneau, 1/6 s pour la secousse, 15 cellules/s pour le brouillard ; la secousse décroît en carré et oscille à 30 et 15 Hz.
 - Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s, dessiné en dernier ; les écrans de menu y ajoutent une entrée de contenu (fondu et montée de 10 px, cascade de 35 ms au menu principal) via GuiSetAlpha et un décalage vertical : les boutons sont dessinés et testés à la même position, un clic ne peut pas viser un autre bouton.
 - L'état d'animation du HUD (barres d'équipe avec traînée de dégâts, jauge de vent, menu des armes, pulsation du minuteur) vit dans HudAnim côté rendu, jamais dans Game ; les zones cliquables du menu des armes restent celles de hud_layout.
+- Les touches de combat sont des actions (bindings.rs) à deux emplacements ; le code touche suit la position physique QWERTY de raylib, donc à la capture on mémorise aussi le caractère tapé (get_char_pressed) pour afficher le bon libellé sur un clavier AZERTY. Échap n'est jamais personnalisable.
+- Les réglages sont un JSON versionné avec #[serde(default)] partout : fichier partiel ou ancien accepté, champ inconnu ignoré, touche inconnue ignorée, fichier invalide remplacé par les défauts avec un avertissement. Natif : fichier écrit atomiquement (temporaire puis rename) dans le dossier de configuration de l'OS ; web : localStorage clé sandfight.settings via sf_storage_get et sf_storage_set (sf_net.js).
+- L'écran Réglages défile par lignes entières (molette et barre) plutôt qu'au pixel : pas de scissor, et les lignes visibles sont toujours complètes. Pendant la capture d'une touche, le texte « Appuyez sur une touche » est affiché sous la liste car il ne tient pas dans un bouton.
+- Depuis la pause, l'écran Réglages pompe le réseau comme la pause (pump_paused) pour garder la connexion en ligne.
 
 ## Web et site
 
