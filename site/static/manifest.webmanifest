@@ -1,0 +1,29 @@
+{
+	"name": "Sand Fight",
+	"short_name": "Sand Fight",
+	"description": "Artillerie sur terrain de sable destructible, de 2 à 4 joueurs.",
+	"lang": "fr",
+	"start_url": "./",
+	"scope": "./",
+	"display": "fullscreen",
+	"orientation": "landscape",
+	"background_color": "#16121c",
+	"theme_color": "#16121c",
+	"icons": [
+		{
+			"src": "icon-192.png",
+			"sizes": "192x192",
+			"type": "image/png"
+		},
+		{
+			"src": "icon-512.png",
+			"sizes": "512x512",
+			"type": "image/png"
+		},
+		{
+			"src": "favicon.svg",
+			"sizes": "any",
+			"type": "image/svg+xml"
+		}
+	]
+}

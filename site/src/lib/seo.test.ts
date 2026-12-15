@@ -1,0 +1,52 @@
+import { describe, expect, it } from 'vitest';
+import { absoluteUrl, gameJsonLd, jsonLdScript, robotsTxt, seoFor, sitemapXml } from './seo';
+
+const site = 'https://example.github.io/sandfight/';
+
+describe('absoluteUrl', () => {
+	it('keeps the base path and avoids double slashes', () => {
+		expect(absoluteUrl(site, '/')).toBe('https://example.github.io/sandfight/');
+		expect(absoluteUrl(site, '/play')).toBe('https://example.github.io/sandfight/play');
+	});
+});
+
+describe('seoFor', () => {
+	it('falls back to the home page', () => {
+		expect(seoFor(null).path).toBe('/');
+		expect(seoFor('/unknown').path).toBe('/');
+	});
+
+	it('marks the play page noindex', () => {
+		expect(seoFor('/play').noindex).toBe(true);
+		expect(seoFor('/').noindex).toBe(false);
+	});
+});
+
+describe('gameJsonLd', () => {
+	it('describes a free French video game', () => {
+		const data = gameJsonLd(site) as Record<string, any>;
+		expect(data['@type']).toBe('VideoGame');
+		expect(data.applicationCategory).toBe('Game');
+		expect(data.inLanguage).toBe('fr');
+		expect(data.offers.price).toBe('0');
+		expect(data.url).toBe('https://example.github.io/sandfight/');
+	});
+
+	it('cannot close its script tag', () => {
+		const script = jsonLdScript({ name: '</script><b>' });
+		expect(script.slice(1, -9)).not.toContain('</script');
+		expect(script.endsWith('</script>')).toBe(true);
+	});
+});
+
+describe('sitemap and robots', () => {
+	it('lists only indexable pages', () => {
+		const xml = sitemapXml(site);
+		expect(xml).toContain('<loc>https://example.github.io/sandfight/</loc>');
+		expect(xml).not.toContain('/play');
+	});
+
+	it('points robots.txt to the sitemap', () => {
+		expect(robotsTxt(site)).toContain('Sitemap: https://example.github.io/sandfight/sitemap.xml');
+	});
+});
