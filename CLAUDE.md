@@ -14,7 +14,7 @@ Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + ray
 
 - Rust : `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace -q`, `cargo xtask ci`.
 - Web : `cargo xtask web --release` (sortie `target/web-dist`), `cargo xtask serve --port 8080`.
-- Site : toujours `bun` (jamais npm, pnpm ou yarn) dans `site/` : `bun install`, `bun run dev`, `bun run check`, `bun run build`. `cargo xtask site --release` construit le wasm, le copie dans `site/static/game/` et construit le site.
+- Site : toujours `bun` (jamais npm, pnpm ou yarn) dans `site/` : `bun install`, `bun run dev`, `bun run check`, `bun run build`, `bun run verify` (contrôle dans l'état de la CI, sans `static/game/` ; inclus dans `cargo xtask ci`). `cargo xtask site --release` construit le wasm, le copie dans `site/static/game/` et construit le site.
 
 ## Site web
 
