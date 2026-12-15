@@ -1,6 +1,6 @@
 use crate::protocol::{
     BUILD_GRACE_MS, CHECKSUM_INTERVAL, LobbyPlayer, Message, PING_INTERVAL_MS, PROTOCOL_VERSION,
-    RejectReason, decode, encode, sanitize_name,
+    RejectReason, decode, encode, sanitize_chat, sanitize_name,
 };
 use sf_game::{BuildCanvas, Game, GameSettings, Phase, TickInput, ZoneData, assemble_world};
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
@@ -41,6 +41,8 @@ pub struct HostSession<T: Transport> {
     announced_round: u32,
     next_ping_ms: u64,
     ping_nonce: u32,
+    departed: Vec<u8>,
+    pending_forfeits: Vec<u8>,
 }
 
 impl<T: Transport> HostSession<T> {
@@ -71,6 +73,8 @@ impl<T: Transport> HostSession<T> {
             announced_round: 0,
             next_ping_ms: 0,
             ping_nonce: 0,
+            departed: Vec::new(),
+            pending_forfeits: Vec::new(),
         }
     }
 
@@ -92,9 +96,25 @@ impl<T: Transport> HostSession<T> {
         if self.phase != HostPhase::Playing {
             return;
         }
+        if self.every_client_departed() {
+            self.phase = HostPhase::Over;
+            return;
+        }
         let Some(mut game) = self.game.take() else {
             return;
         };
+        let ready_forfeits = if game.units().is_empty() {
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.pending_forfeits)
+        };
+        for player in ready_forfeits {
+            game.forfeit(player);
+            self.broadcast(&Message::Forfeit {
+                tick: game.tick(),
+                player,
+            });
+        }
         let input = self.take_input(game.active_player());
         game.step(&input);
         let tick = game.tick() - 1;
@@ -168,6 +188,8 @@ impl<T: Transport> HostSession<T> {
             self.seed,
         ));
         self.zones.clear();
+        self.departed.clear();
+        self.pending_forfeits.clear();
         self.now_ms = now_ms;
         self.build_ends_ms = now_ms + u64::from(seconds) * 1000;
         self.phase = HostPhase::Build {
@@ -232,8 +254,42 @@ impl<T: Transport> HostSession<T> {
 
     fn broadcast(&mut self, message: &Message) {
         for player in self.players.clone() {
-            if player.peer != HOST {
+            if player.peer != HOST && !self.departed.contains(&player.index) {
                 self.send(player.peer, message);
+            }
+        }
+    }
+
+    fn every_client_departed(&self) -> bool {
+        self.players
+            .iter()
+            .filter(|player| player.peer != HOST)
+            .all(|player| self.departed.contains(&player.index))
+    }
+
+    fn handle_leave(&mut self, peer: PeerId) {
+        if self.player_index(peer).is_none() {
+            log::warn!("départ d'un pair inconnu {peer}");
+            return;
+        }
+        self.handle_disconnect(peer);
+        self.transport.disconnect(peer);
+    }
+
+    fn handle_chat(&mut self, peer: PeerId, text: &str) {
+        let Some(from) = self.player_index(peer) else {
+            log::warn!("message de discussion d'un pair inconnu {peer}");
+            return;
+        };
+        let text = sanitize_chat(text);
+        if text.is_empty() {
+            return;
+        }
+        let message = Message::Chat { from, text };
+        for player in self.players.clone() {
+            if player.peer != HOST && player.peer != peer && !self.departed.contains(&player.index)
+            {
+                self.send(player.peer, &message);
             }
         }
     }
@@ -338,13 +394,23 @@ impl<T: Transport> HostSession<T> {
     }
 
     fn handle_disconnect(&mut self, peer: PeerId) {
-        if self.phase != HostPhase::Lobby {
+        let Some(index) = self.player_index(peer) else {
             return;
-        }
-        let before = self.players.len();
-        self.players.retain(|player| player.peer != peer);
-        if self.players.len() != before {
-            self.broadcast_lobby();
+        };
+        match self.phase {
+            HostPhase::Lobby => {
+                self.players.retain(|player| player.peer != peer);
+                self.broadcast_lobby();
+            }
+            HostPhase::Build { .. } if !self.departed.contains(&index) => {
+                self.departed.push(index);
+                self.zones.retain(|zone| zone.index != index);
+            }
+            HostPhase::Playing if !self.departed.contains(&index) => {
+                self.departed.push(index);
+                self.pending_forfeits.push(index);
+            }
+            _ => {}
         }
     }
 
@@ -355,6 +421,8 @@ impl<T: Transport> HostSession<T> {
             Message::Input { input, .. } => self.handle_input(peer, input),
             Message::Checksum { tick, value } => self.handle_checksum(peer, tick, value),
             Message::Pong { .. } => {}
+            Message::Chat { text, .. } => self.handle_chat(peer, &text),
+            Message::Leave => self.handle_leave(peer),
             other => log::warn!("message inattendu de {peer}: {other:?}"),
         }
     }
@@ -416,8 +484,8 @@ impl<T: Transport> HostSession<T> {
             log::warn!("zone d'un pair inconnu {peer}");
             return;
         };
-        if self.has_zone(index) {
-            log::warn!("zone en double de {peer}");
+        if self.departed.contains(&index) || self.has_zone(index) {
+            log::warn!("zone refusée de {peer}");
             return;
         }
         data.index = index;
@@ -448,7 +516,7 @@ impl<T: Transport> HostSession<T> {
         let complete = self
             .players
             .iter()
-            .all(|player| self.has_zone(player.index));
+            .all(|player| self.departed.contains(&player.index) || self.has_zone(player.index));
         if complete || self.now_ms >= deadline_ms {
             self.begin_match();
         }
@@ -464,6 +532,7 @@ impl<T: Transport> HostSession<T> {
             player_count: player_count as u8,
         };
         self.broadcast(&message);
+        self.pending_forfeits = self.departed.clone();
         self.game = Some(game);
         self.canvas = None;
         self.zones.clear();

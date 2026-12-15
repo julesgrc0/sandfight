@@ -8,6 +8,7 @@ use sf_sim::World;
 use std::collections::BTreeMap;
 
 const MAX_QUEUED_FRAMES: usize = 7_200;
+const MAX_QUEUED_FORFEITS: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientPhase {
@@ -33,6 +34,7 @@ pub struct ClientSession<T: Transport> {
     game: Option<Game>,
     events: Vec<TransportEvent>,
     frames: BTreeMap<u64, TickInput>,
+    forfeits: BTreeMap<u64, Vec<u8>>,
 }
 
 impl<T: Transport> ClientSession<T> {
@@ -51,6 +53,7 @@ impl<T: Transport> ClientSession<T> {
             game: None,
             events: Vec::new(),
             frames: BTreeMap::new(),
+            forfeits: BTreeMap::new(),
         }
     }
 
@@ -80,6 +83,12 @@ impl<T: Transport> ClientSession<T> {
         self.send(&Message::Input { tick, input });
     }
 
+    pub fn leave(&mut self) {
+        self.send(&Message::Leave);
+        self.transport.disconnect(HOST);
+        self.phase = ClientPhase::Over;
+    }
+
     pub fn frames_behind(&self) -> u32 {
         self.frames.len() as u32
     }
@@ -102,12 +111,16 @@ impl<T: Transport> ClientSession<T> {
             return;
         };
         self.frames = self.frames.split_off(&game.tick());
+        self.forfeits = self.forfeits.split_off(&game.tick());
         let mut applied = 0;
         while applied < MAX_CATCH_UP_TICKS {
             let tick = game.tick();
             let Some(input) = self.frames.remove(&tick) else {
                 break;
             };
+            for player in self.forfeits.remove(&tick).unwrap_or_default() {
+                game.forfeit(player);
+            }
             game.step(&input);
             applied += 1;
             if tick.is_multiple_of(CHECKSUM_INTERVAL) {
@@ -133,6 +146,15 @@ impl<T: Transport> ClientSession<T> {
         self.frames.insert(tick, input);
     }
 
+    fn queue_forfeit(&mut self, tick: u64, player: u8) {
+        let current = self.game.as_ref().map_or(0, |game| game.tick());
+        if tick < current || self.forfeits.len() >= MAX_QUEUED_FORFEITS {
+            log::warn!("abandon ignoré au tick {tick}");
+            return;
+        }
+        self.forfeits.entry(tick).or_default().push(player);
+    }
+
     fn load_resync(&mut self, tick: u64, state: &[u8]) {
         let current = self.game.as_ref().map_or(0, |game| game.tick());
         let loaded = decompress(state)
@@ -143,6 +165,7 @@ impl<T: Transport> ClientSession<T> {
             return;
         };
         self.frames = self.frames.split_off(&tick);
+        self.forfeits = self.forfeits.split_off(&tick);
         self.game = Some(game);
     }
 
@@ -195,6 +218,11 @@ impl<T: Transport> ClientSession<T> {
                 };
                 self.send(&hello);
             }
+            TransportEvent::Disconnected(HOST) => {
+                if !matches!(self.phase, ClientPhase::Rejected(_)) {
+                    self.phase = ClientPhase::Over;
+                }
+            }
             TransportEvent::Connected(_) | TransportEvent::Disconnected(_) => {}
             TransportEvent::Message(peer, bytes) => match decode(&bytes) {
                 Ok(message) => self.handle_message(peer, message),
@@ -245,6 +273,10 @@ impl<T: Transport> ClientSession<T> {
             }
             (ClientPhase::Playing, Message::Ping { nonce }) => self.send(&Message::Pong { nonce }),
             (ClientPhase::Playing, Message::RoundEnd { .. }) => {}
+            (ClientPhase::Playing, Message::Forfeit { tick, player }) => {
+                self.queue_forfeit(tick, player)
+            }
+            (_, Message::Chat { .. }) => {}
             (_, other) => log::warn!("message inattendu de l'hôte: {other:?}"),
         }
     }

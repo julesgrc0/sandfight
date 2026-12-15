@@ -79,6 +79,10 @@ fn one_of_each() -> Vec<Message> {
             from: 1,
             text: "salut".to_string(),
         },
+        Message::Forfeit {
+            tick: 12,
+            player: 2,
+        },
         Message::Leave,
     ]
 }

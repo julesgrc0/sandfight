@@ -84,6 +84,10 @@ pub enum Message {
         from: u8,
         text: String,
     },
+    Forfeit {
+        tick: u64,
+        player: u8,
+    },
     Leave,
 }
 
