@@ -822,7 +822,7 @@ impl UiResources {
     }
 
     fn draw_legend(&self, d: &mut impl RaylibDraw, text: &str, rect: &ViewRect, scale: i32) {
-        self.draw_label(d, text, rect, scale, theme().text_dim);
+        self.draw_centered(d, text, rect, scale, theme().accent);
     }
 
     pub(crate) fn draw_card(&self, d: &mut impl RaylibDraw, rect: &ViewRect) {

@@ -23,6 +23,7 @@ pub struct MenuMetrics {
 pub enum Item {
     Button,
     Label,
+    Title,
     Big,
     Spacer,
     Legend,
@@ -57,7 +58,7 @@ impl MenuMetrics {
     fn height(&self, item: Item) -> i32 {
         match item {
             Item::Button | Item::Big | Item::Foot => self.button(),
-            Item::Label => self.label(),
+            Item::Label | Item::Title => self.label(),
             Item::Legend => self.legend(),
             Item::Spacer => 0,
         }
@@ -68,10 +69,10 @@ impl MenuMetrics {
         match item {
             Item::Button => row,
             Item::Foot => row + FOOT_GAP,
-            Item::Label => self.label() + MENU_GAP,
+            Item::Label | Item::Title => self.label() + MENU_GAP,
             Item::Legend => self.legend() + MENU_GAP,
             Item::Big if self.coarse => row,
-            Item::Big => 2 * row,
+            Item::Big => row + FOOT_GAP,
             Item::Spacer if split => 0,
             Item::Spacer => FOOT_GAP,
         }
@@ -90,13 +91,18 @@ pub struct Slot {
     pub top: i32,
     pub height: i32,
     pub block: usize,
+    full: bool,
 }
 
 impl Slot {
     pub fn cell(&self, metrics: &MenuMetrics, columns: i32, column: i32, span: i32) -> Rect {
         let scale = metrics.scale;
         let available = (self.area.width - 2 * EDGE * scale).max(columns);
-        let total = (MENU_WIDTH * scale).min(available);
+        let total = if self.full {
+            available
+        } else {
+            (MENU_WIDTH * scale).min(available)
+        };
         let gap = MENU_GAP * scale;
         let cell = ((total - gap * (columns - 1)) / columns).max(1);
         Rect {
@@ -114,7 +120,12 @@ pub struct MenuPlan {
     kinds: Vec<Item>,
     cursor: usize,
     split: bool,
+    stacked: bool,
     rise: i32,
+}
+
+fn column_width(area: i32, scale: i32) -> i32 {
+    (MENU_WIDTH * scale).min((area - 2 * EDGE * scale).max(1))
 }
 
 fn block_of_each(items: &[Item]) -> Vec<usize> {
@@ -167,13 +178,38 @@ impl MenuPlan {
             .map(|(_, item)| metrics.pitch(*item, split))
             .sum::<i32>()
             * scale;
-        let tallest = if split {
+        let titled = items.first() == Some(&Item::Title);
+        let head_height = metrics.pitch(Item::Title, split) * scale;
+        let head_room = head_height + BLOCK_PAD * scale;
+        let headless_left = heights(false) - head_height;
+        let stacked = split
+            && titled
+            && head_room + headless_left.max(heights(true)) + foot_height <= screen.1;
+        let is_head = |index: usize| stacked && index == 0;
+        let column_height = |on_right: bool| -> i32 {
+            items
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| {
+                    !split || (in_right(*index) == on_right && !is_foot(*index) && !is_head(*index))
+                })
+                .map(|(_, item)| metrics.pitch(*item, split))
+                .sum::<i32>()
+                * scale
+        };
+        let tallest = if stacked {
+            head_room + column_height(false).max(column_height(true)) + foot_height
+        } else if split {
             (heights(false) + foot_height).max(heights(true))
         } else {
             heights(false)
         };
         let top = ((screen.1 - tallest) / 2).max(0);
         let half = screen.0 / 2;
+        let left_width = column_width(half, scale);
+        let right_width = column_width(screen.0 - half, scale);
+        let block_left = (half - left_width) / 2;
+        let block_right = half + (screen.0 - half - right_width) / 2 + right_width;
         let area = |on_right: bool| {
             if !split {
                 MenuArea {
@@ -189,6 +225,14 @@ impl MenuPlan {
                 MenuArea { x: 0, width: half }
             }
         };
+        let span_area = MenuArea {
+            x: block_left - EDGE * scale,
+            width: block_right - block_left + 2 * EDGE * scale,
+        };
+        let whole_area = MenuArea {
+            x: 0,
+            width: screen.0,
+        };
         let blocks = block_of_each(items);
         let mut used = [0, 0];
         let mut foot_used = 0;
@@ -203,20 +247,30 @@ impl MenuPlan {
                 } else {
                     0
                 };
-                let offset = if is_foot(index) {
+                let offset = if is_head(index) {
+                    0
+                } else if is_foot(index) {
                     let placed = tallest - foot_height + foot_used;
                     foot_used += metrics.pitch(*item, split) * scale;
                     placed + lead
                 } else {
-                    let placed = used[column];
+                    let placed = used[column] + if stacked { head_room } else { 0 };
                     used[column] += metrics.pitch(*item, split) * scale;
                     placed + lead
                 };
+                let (slot_area, full) = if is_head(index) {
+                    (whole_area, false)
+                } else if stacked && is_foot(index) {
+                    (span_area, true)
+                } else {
+                    (area(on_right), false)
+                };
                 Slot {
-                    area: area(on_right),
+                    area: slot_area,
                     top: top + offset,
                     height: metrics.height(*item) * scale,
                     block: blocks[index],
+                    full,
                 }
             })
             .collect();
@@ -225,6 +279,7 @@ impl MenuPlan {
             kinds: items.to_vec(),
             cursor: 0,
             split,
+            stacked,
             rise: 0,
         }
     }
@@ -256,7 +311,7 @@ impl MenuPlan {
         } else {
             ids.into_iter().map(Some).collect()
         };
-        groups
+        let contents: Vec<Rect> = groups
             .into_iter()
             .filter_map(|group| {
                 let cells: Vec<Rect> = self
@@ -272,16 +327,33 @@ impl MenuPlan {
                 let right = cells.iter().map(|cell| cell.x + cell.w).max()?;
                 let upper = cells.iter().map(|cell| cell.y).min()?;
                 let lower = cells.iter().map(|cell| cell.y + cell.h).max()?;
-                Some(card_around(
+                Some(Rect {
+                    x: left,
+                    y: upper,
+                    w: right - left,
+                    h: lower - upper,
+                })
+            })
+            .collect();
+        let top = contents.iter().map(|rect| rect.y).min().unwrap_or(0);
+        let bottom = contents
+            .iter()
+            .map(|rect| rect.y + rect.h)
+            .max()
+            .unwrap_or(0);
+        contents
+            .into_iter()
+            .map(|rect| {
+                let aligned = if self.stacked {
                     Rect {
-                        x: left,
-                        y: upper,
-                        w: right - left,
-                        h: lower - upper,
-                    },
-                    scale,
-                    screen,
-                ))
+                        y: top,
+                        h: bottom - top,
+                        ..rect
+                    }
+                } else {
+                    rect
+                };
+                card_around(aligned, scale, screen)
             })
             .collect()
     }
@@ -329,7 +401,7 @@ pub fn settings_items() -> Vec<Item> {
 }
 
 pub fn setup_items(seats: usize) -> (Vec<Item>, Range<usize>) {
-    let mut items = vec![Item::Label, Item::Legend];
+    let mut items = vec![Item::Title, Item::Legend];
     items.extend(std::iter::repeat_n(Item::Button, seats));
     items.push(Item::Button);
     items.push(Item::Spacer);
@@ -342,7 +414,7 @@ pub fn setup_items(seats: usize) -> (Vec<Item>, Range<usize>) {
 
 pub fn host_items(players: usize) -> (Vec<Item>, Range<usize>) {
     let mut items = vec![
-        Item::Label,
+        Item::Title,
         Item::Legend,
         Item::Label,
         Item::Big,
@@ -572,6 +644,51 @@ mod tests {
                 .unwrap();
             assert_eq!(foot.top + foot.height, lowest);
         }
+    }
+
+    #[test]
+    fn local_and_host_cards_share_their_top_and_height_with_a_centered_foot() {
+        for screen in DESKTOPS {
+            let scale = if screen.0 >= 1100 { 2 } else { 1 };
+            let metrics = MenuMetrics {
+                scale,
+                coarse: false,
+            };
+            for (items, right) in [setup_items(4), host_items(3)] {
+                let plan = MenuPlan::new(screen, &metrics, &items, Some(right));
+                assert!(plan.is_split());
+                let cards = plan.cards(&metrics, screen);
+                assert_eq!(cards.len(), 2, "{screen:?}");
+                assert_eq!(cards[0].y, cards[1].y, "{screen:?}");
+                assert_eq!(cards[0].h, cards[1].h, "{screen:?}");
+                let title = plan.slots()[0].cell(&metrics, 1, 0, 1);
+                assert!(title.y + title.h <= cards[0].y, "{screen:?}");
+                assert_eq!(title.x + title.w / 2, screen.0 / 2, "{screen:?}");
+                let foot = plan.slots().last().unwrap().cell(&metrics, 2, 0, 2);
+                assert!(foot.y >= cards[0].y + cards[0].h, "{screen:?}");
+                let block_left = cards[0].x.min(cards[1].x);
+                let block_right = (cards[0].x + cards[0].w).max(cards[1].x + cards[1].w);
+                let gap_left = foot.x - block_left;
+                let gap_right = block_right - (foot.x + foot.w);
+                assert!(
+                    (gap_left - gap_right).abs() <= 2 * BLOCK_PAD * scale,
+                    "{screen:?}"
+                );
+                assert!(foot.w >= (block_right - block_left) / 2, "{screen:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn titled_menu_keeps_its_title_close_to_the_first_button() {
+        let metrics = MenuMetrics {
+            scale: 2,
+            coarse: false,
+        };
+        let plan = MenuPlan::new((1280, 720), &metrics, &titled_items(4), None);
+        let title = plan.slots()[0];
+        let first = plan.slots()[1];
+        assert!(first.top - (title.top + title.height) <= 12 * metrics.scale);
     }
 
     #[test]
