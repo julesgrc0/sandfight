@@ -1,5 +1,6 @@
 use crate::bindings::Bindings;
 use crate::graphics::GraphicsSettings;
+use crate::touch_settings::TouchSettings;
 use serde::{Deserialize, Deserializer, Serialize};
 #[cfg(not(target_os = "emscripten"))]
 use std::path::{Path, PathBuf};
@@ -13,11 +14,18 @@ pub struct Settings {
     pub bindings: Bindings,
     #[serde(deserialize_with = "lenient_graphics")]
     pub graphics: GraphicsSettings,
+    #[serde(deserialize_with = "lenient_touch")]
+    pub touch: TouchSettings,
 }
 
 fn lenient_graphics<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<GraphicsSettings, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
+fn lenient_touch<'de, D: Deserializer<'de>>(deserializer: D) -> Result<TouchSettings, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
@@ -28,6 +36,7 @@ impl Default for Settings {
             version: SETTINGS_VERSION,
             bindings: Bindings::default(),
             graphics: GraphicsSettings::default(),
+            touch: TouchSettings::default(),
         }
     }
 }
@@ -177,6 +186,21 @@ mod tests {
     use crate::bindings::Action;
     use crate::graphics::Preset;
     use crate::input::Key;
+
+    #[test]
+    fn touch_section_defaults_and_survives_garbage() {
+        let old = Settings::parse("{\"version\":1}").unwrap();
+        assert_eq!(old.touch, TouchSettings::default());
+        let broken = Settings::parse("{\"touch\":{\"controls\":\"Bogus\"}}").unwrap();
+        assert_eq!(broken.touch, TouchSettings::default());
+        let mut settings = Settings::default();
+        settings.touch.controls = crate::touch_settings::TouchControls::Never;
+        let loaded = Settings::parse(&settings.to_json()).unwrap();
+        assert_eq!(
+            loaded.touch.controls,
+            crate::touch_settings::TouchControls::Never
+        );
+    }
 
     #[test]
     fn json_round_trip() {
