@@ -13,6 +13,10 @@ pub struct HudLayout {
     pub weapon_cells: Vec<Rect>,
 }
 
+pub fn weapon_card_band(scale: i32) -> i32 {
+    (ROW * 2 + PAD * 2) * scale
+}
+
 pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
     let pad = PAD * scale;
     let row = ROW * scale;

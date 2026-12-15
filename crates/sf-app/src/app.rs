@@ -14,7 +14,8 @@ use crate::gfx::{GridView, color, faded};
 use crate::graphics::{GraphicsSettings, IS_WEB, ParticleLevel, options};
 use crate::hotseat::HotSeatBuild;
 use crate::hud::{
-    hud_layout, player_name, round_title, score_lines, team_totals, timer_is_urgent, winner_label,
+    hud_layout, player_name, round_title, score_lines, team_totals, timer_is_urgent,
+    weapon_card_band, winner_label,
 };
 use crate::hud_anim::HudAnim;
 use crate::input::{ALL_KEYS, ARROW_PAN_CELLS, Command, FrameInput, commands};
@@ -1467,7 +1468,7 @@ impl App {
         let mut input = read_input(&self.rl);
         let hud = hud_layout(screen, scale);
         run.controls.set_layout(hud.clone());
-        let pad = pad_layout(screen, hud.top_bar.h);
+        let pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
         let blocked = run.controls.menu_open().then_some(hud.weapon_menu);
         let fuse_seconds = run
             .source

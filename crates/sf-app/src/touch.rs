@@ -179,7 +179,7 @@ pub struct PadLayout {
     pub buttons: Vec<(PadControl, Rect)>,
 }
 
-pub fn pad_layout(screen: (i32, i32), top: i32) -> PadLayout {
+pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
     let width = screen.0 as f32;
     let height = screen.1 as f32;
     let unit = width.min(height);
@@ -190,7 +190,7 @@ pub fn pad_layout(screen: (i32, i32), top: i32) -> PadLayout {
     let dpad = Dpad {
         center: (
             inset_x + dpad_size / 2.0,
-            height - inset_y - dpad_size / 2.0,
+            height - inset_y - bottom_left as f32 - dpad_size / 2.0,
         ),
         size: dpad_size,
     };
@@ -560,9 +560,10 @@ mod tests {
 
     const SCREEN: (i32, i32) = (844, 390);
     const TOP: i32 = 22;
+    const BOTTOM_LEFT: i32 = 36;
 
     fn layout() -> PadLayout {
-        pad_layout(SCREEN, TOP)
+        pad_layout(SCREEN, TOP, BOTTOM_LEFT)
     }
 
     fn touch(id: i32, x: f32, y: f32) -> TouchPoint {
@@ -602,18 +603,25 @@ mod tests {
 
     #[test]
     fn layouts_never_overlap_each_other_or_the_hud() {
-        for (screen, top) in [
-            ((844, 390), 22),
-            ((667, 375), 22),
-            ((568, 320), 22),
-            ((926, 428), 22),
-            ((1280, 720), 44),
-            ((1920, 1080), 44),
-            ((2400, 1080), 44),
+        for (screen, top, card) in [
+            ((844, 390), 22, 36),
+            ((667, 375), 22, 36),
+            ((568, 320), 22, 36),
+            ((926, 428), 22, 36),
+            ((1280, 720), 44, 72),
+            ((1920, 1080), 44, 72),
+            ((2400, 1080), 44, 72),
         ] {
-            let layout = pad_layout(screen, top);
+            let layout = pad_layout(screen, top, card);
+            let weapon_card = Rect {
+                x: 0,
+                y: screen.1 - card,
+                w: card * 5,
+                h: card,
+            };
             let parts = layout.parts();
             for (index, (_, rect)) in parts.iter().enumerate() {
+                assert!(!rect.intersects(&weapon_card), "{screen:?} {rect:?}");
                 assert!(rect.y >= top, "{screen:?} {rect:?}");
                 assert!(rect.x >= 0 && rect.x + rect.w <= screen.0, "{screen:?}");
                 assert!(rect.y + rect.h <= screen.1, "{screen:?}");
@@ -626,8 +634,8 @@ mod tests {
 
     #[test]
     fn layout_scales_with_the_smaller_dimension() {
-        let small = pad_layout((844, 390), 22);
-        let large = pad_layout((1688, 780), 22);
+        let small = pad_layout((844, 390), 22, 0);
+        let large = pad_layout((1688, 780), 22, 0);
         assert!((large.dpad.size / small.dpad.size - 2.0).abs() < 0.01);
         assert!((large.face.radius / small.face.radius - 2.0).abs() < 0.01);
     }

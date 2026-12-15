@@ -56,6 +56,10 @@
 - Mise à jour du terrain à 30 Hz : GridView garde un DirtyBuffer qui accumule les rectangles sales et ne les rend à plan_upload qu'après 1/30 s de temps réel (tolérance 2 ms), donc une image sur deux à 60 images/s et aucune perte ; une invalidation totale vide le tampon.
 - Le brouillard non animé est dessiné avec un temps nul (même passe de tuiles) : une texture pré-rendue n'apporterait rien tant que le brouillard n'est dessiné que pendant la construction.
 - F3 est partagé entre le bac à sable et le combat : la valeur est sauvegardée dans graphics.show_stats, et en combat l'incrustation affiche images par seconde, durée d'image, coût moyen d'un tick et nombre de particules.
+- Manette tactile (touch.rs, touch_view.rs) : la partie pure reçoit des points (id, position) et rend actions_down, actions_pressed et une demande de pause dans FrameInput, que BattleControls traite comme des touches liées ; aucune action n'a été ajoutée à bindings. Un doigt qui commence sur la manette lui reste attaché jusqu'au relâchement (il glisse d'une branche de la croix ou d'un bouton à l'autre) et ne clique jamais le terrain ; un doigt qui commence ailleurs est un doigt de terrain.
+- Les touchers sont lus en wasm seulement (get_touch_point_count) : natif, raylib remplit déjà la souris et un toucher ne doit pas être compté deux fois. En wasm, raylib convertit le premier doigt en souris et le deuxième en clic droit ; tant qu'un doigt est posé, les champs souris de FrameInput sont donc remplacés par ceux du toucher (un doigt de terrain = clic gauche, deux doigts = right_down plus mouse_delta du centre pour déplacer la caméra, écart des doigts = molette). Le bac à sable et la construction reprennent ce chemin sans autre code, et raygui valide un toucher d'au moins une image à la relâche.
+- Commandes tactiles : Auto affiche la manette au premier toucher et la masque à la première touche ou au premier mouvement de souris, ignorés pendant 1 s après un toucher ; Toujours et Jamais forcent. La manette est dessinée au-dessus du combat seulement, avec des primitives raylib (pas de glyphe Unicode), à partir de la plus petite dimension de l'écran, sous la barre du haut et au-dessus de la carte de l'arme choisie ; une partie qui touche le menu des armes ouvert est désactivée.
+- Le bouton de mèche cycle de la mèche courante du jeu (fuse_seconds) vers la suivante, 1 à 5, et affiche cette valeur.
 
 ## Web et site
 
@@ -70,6 +74,7 @@
 - La dernière release est lue au build dans +page.server.ts (GITHUB_TOKEN côté build uniquement) ; sans release, les liens pointent vers releases/latest/download.
 - /play est généré en play.html, que GitHub Pages sert pour /play.
 - Les scripts d'installation ne remplacent que les fichiers de l'archive.
+- Mobile : /play et web/index.html interdisent le zoom (meta viewport modifiée à la volée sur /play puis restaurée), mettent touch-action: none et bloquent la sélection et le menu contextuel de l'appui long, demandent le plein écran au premier touchend (seul événement qui donne l'activation utilisateur) quand l'API existe, et affichent "Tournez votre appareil pour jouer" en portrait sur un pointeur grossier. Les applications Android et iOS natives ne sont pas faites.
 
 ## Outillage et CI
 
