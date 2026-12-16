@@ -527,7 +527,7 @@ impl Game {
                 } else {
                     rect.min_x - 1
                 };
-                self.clear_column(x, rect.min_y - 1, rect.max_y + 1);
+                self.clear_column(x, rect.min_y - 1, rect.max_y);
             }
             if drill.dy > 0 {
                 self.clear_row(rect.min_x - 1, rect.max_x + 1, rect.max_y + 1);

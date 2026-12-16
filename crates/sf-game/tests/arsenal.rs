@@ -1,7 +1,7 @@
 mod support;
 
 use sf_core::{IRect, IVec2};
-use sf_game::tuning::DRILL_TICKS;
+use sf_game::tuning::{DRILL_TICKS, DRILL_TICKS_PER_ROW};
 use sf_game::{
     Aiming, Buttons, Command, Game, GameEvent, GameSettings, Motion, Phase, TickInput, WeaponKind,
     teleport_rect,
@@ -447,9 +447,15 @@ fn drill_tunnels_sideways_while_a_direction_is_held() {
         }
     }
     let (mut game, id) = drill_game(&world);
+    let start = game.units()[id].rect();
     game.step(&held(Buttons::FIRE));
+    hold_for(&mut game, Buttons::RIGHT, 10 * DRILL_TICKS_PER_ROW);
+    let end = game.units()[id].rect();
+    assert_eq!(end.max_y, start.max_y);
+    assert!(end.max_x > start.max_x);
     hold_for(&mut game, Buttons::RIGHT, DRILL_TICKS);
     let end = game.units()[id].rect();
+    assert_eq!(end.max_y, start.max_y);
     assert!(end.max_x >= 340);
     let block = IRect::new(325, ground - 20, 419, ground - 1);
     assert!(rock_in(&game, block) + 100 < 95 * 20);
