@@ -7,13 +7,13 @@ use crate::run::{run_step, workspace_root};
 use crate::web::{self, DIST_FILES};
 
 pub fn site_dir() -> PathBuf {
-    workspace_root().join("site")
+    workspace_root().join("web")
 }
 
 pub fn ensure_site(dir: &Path) -> Result<()> {
     if !dir.join("package.json").is_file() {
         bail!(
-            "site introuvable : {} n'existe pas (le projet SvelteKit doit être présent dans site/)",
+            "site introuvable : {} n'existe pas (le projet SvelteKit doit être présent dans web/)",
             dir.join("package.json").display()
         );
     }
@@ -78,6 +78,6 @@ mod tests {
 
     #[test]
     fn game_files_land_in_static_game() {
-        assert!(game_dir(Path::new("site")).ends_with("static/game"));
+        assert!(game_dir(Path::new("web")).ends_with("static/game"));
     }
 }
