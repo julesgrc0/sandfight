@@ -103,6 +103,8 @@ Mesures du 2026-12-16 avec `cargo run --release -p sf-app -- --bench-graphics 10
 
 Le fond coûte environ 0,01 ms par image (update + draw), soit un écart dans le bruit de mesure ; seul un pic isolé (max 2,46 ms en Économie) apparaît avec le fond.
 
+Ville du fond : `Town::tick` mesuré en release sur Apple M4 pendant 90 s simulées par préréglage, hors dessin : 0,0023 ms par tick en moyenne et 0,084 ms au pire à 60 Hz ; 0,0044 ms en moyenne et 0,165 ms au pire à 30 Hz (Économie). Par phase, la moyenne va de 0,0005 ms (Calme, Alerte, Fête) à 0,0057 ms (Accalmie) à 60 Hz et 0,0207 ms à 30 Hz. Le coût du dessin de la ville sera mesuré à l'intégration avec `--bench-graphics`.
+
 ## Site
 
 Lighthouse (version 13, Chrome for Testing headless, préréglages desktop et mobile) sur l'accueil. Avant : production https://julesgrc0.github.io/sandfight/. Après : build local servi par bun run preview avec BASE_PATH=/sandfight (sans latence réseau, donc FCP et LCP plus bas par construction).
