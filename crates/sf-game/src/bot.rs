@@ -1,35 +1,144 @@
-use crate::game::{Game, Phase, aim_direction, launch_projectile};
+use crate::bot_planner::PlanJob;
+use crate::bot_terrain::{Environment, Threat, distance, facing_button};
+use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
-use crate::projectile::{ProjectileStep, step_projectile};
-use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING};
+use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, POWER_TICKS};
 use crate::unit::{Facing, Unit};
-use crate::weapon::{Aiming, Behavior, WeaponKind};
-use crate::{damage_units, fist_targets, rifle_ray};
+use crate::weapon::{Aiming, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{IVec2, Rng};
 
 pub const AIM_STEP: i32 = 5;
-pub const POWER_STEPS: [u32; 8] = [15, 25, 35, 45, 55, 65, 75, 90];
+pub const COARSE_POWER_STEPS: [u32; 4] = [25, 45, 65, 90];
+pub const FINE_POWER_STEPS: [u32; 4] = [15, 35, 55, 75];
 pub const MAX_SIM_TICKS: u32 = 240;
-pub const PLAN_TICK_BUDGET: u32 = 60_000;
+pub const FAIBLE_TICK_BUDGET: u32 = 20_000;
+pub const MOYEN_TICK_BUDGET: u32 = 60_000;
+pub const FORT_TICK_BUDGET: u32 = 150_000;
+pub const PLAN_OVERRUN_TICKS: u32 = 8_000;
 pub const SELF_DAMAGE_WEIGHT: i32 = 2;
 pub const KILL_BONUS: i32 = 50;
-pub const FACILE_TOP: usize = 6;
-pub const FACILE_AIM_NOISE: i32 = 10;
+pub const FAIBLE_TOP: usize = 6;
+pub const FAIBLE_AIM_NOISE: i32 = 10;
+pub const FAIBLE_POWER_NOISE_PERCENT: i32 = 15;
+pub const FAIBLE_DESTINATIONS: usize = 2;
 pub const MOYEN_TOP: usize = 3;
+pub const MOYEN_AIM_NOISE: i32 = 3;
+pub const MOYEN_DESTINATIONS: usize = 5;
+pub const FORT_DESTINATIONS: usize = 16;
 pub const THINK_DELAY_TICKS: u32 = 30;
-pub const RETREAT_STEPS: u32 = 40;
+pub const DIVERGENCE_CELLS: i32 = 3;
 
-const PLAN_AIM_MIN: i32 = -30;
-const PLAN_AIM_MAX: i32 = 80;
-const PLANNED_FUSE_SECONDS: u8 = 3;
-const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Sweep {
+    pub aim_offset: usize,
+    pub powers: &'static [u32],
+}
+
+const FAIBLE_SWEEPS: [Sweep; 1] = [Sweep {
+    aim_offset: 0,
+    powers: &COARSE_POWER_STEPS,
+}];
+const MOYEN_SWEEPS: [Sweep; 2] = [
+    Sweep {
+        aim_offset: 0,
+        powers: &COARSE_POWER_STEPS,
+    },
+    Sweep {
+        aim_offset: 1,
+        powers: &COARSE_POWER_STEPS,
+    },
+];
+const FORT_SWEEPS: [Sweep; 4] = [
+    Sweep {
+        aim_offset: 0,
+        powers: &COARSE_POWER_STEPS,
+    },
+    Sweep {
+        aim_offset: 1,
+        powers: &COARSE_POWER_STEPS,
+    },
+    Sweep {
+        aim_offset: 0,
+        powers: &FINE_POWER_STEPS,
+    },
+    Sweep {
+        aim_offset: 1,
+        powers: &FINE_POWER_STEPS,
+    },
+];
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum BotLevel {
-    Facile,
+    #[serde(alias = "Facile")]
+    Faible,
     Moyen,
-    Difficile,
+    #[serde(alias = "Difficile")]
+    Fort,
+}
+
+impl BotLevel {
+    pub fn tick_budget(self) -> u32 {
+        match self {
+            BotLevel::Faible => FAIBLE_TICK_BUDGET,
+            BotLevel::Moyen => MOYEN_TICK_BUDGET,
+            BotLevel::Fort => FORT_TICK_BUDGET,
+        }
+    }
+
+    pub fn max_destinations(self) -> usize {
+        match self {
+            BotLevel::Faible => FAIBLE_DESTINATIONS,
+            BotLevel::Moyen => MOYEN_DESTINATIONS,
+            BotLevel::Fort => FORT_DESTINATIONS,
+        }
+    }
+
+    pub fn walk_lengths(self) -> &'static [u32] {
+        match self {
+            BotLevel::Faible => &crate::bot_terrain::SHORT_WALK_LENGTHS,
+            _ => &crate::bot_terrain::WALK_LENGTHS,
+        }
+    }
+
+    pub fn sweeps(self) -> &'static [Sweep] {
+        match self {
+            BotLevel::Faible => &FAIBLE_SWEEPS,
+            BotLevel::Moyen => &MOYEN_SWEEPS,
+            BotLevel::Fort => &FORT_SWEEPS,
+        }
+    }
+
+    pub fn allows(self, weapon: WeaponKind) -> bool {
+        match weapon {
+            WeaponKind::Mine => self == BotLevel::Fort,
+            WeaponKind::Teleporter | WeaponKind::Drill => self != BotLevel::Faible,
+            _ => true,
+        }
+    }
+
+    fn top(self) -> usize {
+        match self {
+            BotLevel::Faible => FAIBLE_TOP,
+            BotLevel::Moyen => MOYEN_TOP,
+            BotLevel::Fort => 1,
+        }
+    }
+
+    fn aim_noise(self) -> i32 {
+        match self {
+            BotLevel::Faible => FAIBLE_AIM_NOISE,
+            BotLevel::Moyen => MOYEN_AIM_NOISE,
+            BotLevel::Fort => 0,
+        }
+    }
+
+    fn power_noise_percent(self) -> i32 {
+        match self {
+            BotLevel::Faible => FAIBLE_POWER_NOISE_PERCENT,
+            _ => 0,
+        }
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -40,6 +149,14 @@ pub struct ShotPlan {
     pub power_ticks: u32,
     pub fuse_seconds: u8,
     pub target: Option<IVec2>,
+    pub score: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TurnPlan {
+    pub moves: Vec<Buttons>,
+    pub destination: IVec2,
+    pub shot: Option<ShotPlan>,
     pub score: i32,
 }
 
@@ -56,12 +173,17 @@ struct TurnState {
     number: u32,
     action_ticks: u32,
     retreat_ticks: u32,
+    job: Option<PlanJob>,
     planned: bool,
-    plan: Option<ShotPlan>,
+    plan: Option<TurnPlan>,
+    move_index: usize,
+    verified: bool,
+    replanned: bool,
     selected: bool,
     fused: bool,
     targeted: bool,
     fire_step: u32,
+    retreat_moves: Option<Vec<Buttons>>,
 }
 
 fn command_input(command: Command) -> TickInput {
@@ -78,22 +200,13 @@ fn buttons_input(buttons: Buttons) -> TickInput {
     }
 }
 
-fn facing_button(facing: Facing) -> Buttons {
-    match facing {
-        Facing::Left => Buttons::LEFT,
-        Facing::Right => Buttons::RIGHT,
-    }
+fn active_unit(game: &Game) -> Option<&Unit> {
+    game.active_unit()
+        .and_then(|id| game.units().iter().find(|unit| unit.id == id))
 }
 
 pub fn simulated_ticks_last_plan(bot: &Bot) -> u32 {
     bot.simulated_ticks
-}
-
-struct Planner<'a> {
-    game: &'a Game,
-    shooter: &'a Unit,
-    simulated_ticks: u32,
-    candidates: Vec<ShotPlan>,
 }
 
 impl Bot {
@@ -127,45 +240,89 @@ impl Bot {
     fn act(&mut self, game: &Game) -> TickInput {
         self.turn.action_ticks += 1;
         if self.turn.action_ticks <= THINK_DELAY_TICKS {
+            self.advance_plan(game, false);
             return TickInput::default();
         }
-        if !self.turn.planned {
-            self.turn.planned = true;
-            self.turn.plan = self.plan_turn(game);
-        }
-        let Some(plan) = self.turn.plan else {
-            return command_input(Command::SkipTurn);
+        self.advance_plan(game, true);
+        let Some(unit) = active_unit(game) else {
+            return TickInput::default();
         };
-        let Some(unit) = game
-            .active_unit()
-            .and_then(|id| game.units().iter().find(|unit| unit.id == id))
-        else {
-            return TickInput::default();
+        let (destination, shot) = match &self.turn.plan {
+            Some(plan) => {
+                if let Some(&buttons) = plan.moves.get(self.turn.move_index) {
+                    self.turn.move_index += 1;
+                    return buttons_input(buttons);
+                }
+                (plan.destination, plan.shot)
+            }
+            None => return command_input(Command::SkipTurn),
+        };
+        if !self.turn.verified {
+            self.turn.verified = true;
+            if distance(unit.center(), destination) > DIVERGENCE_CELLS && !self.turn.replanned {
+                self.turn.replanned = true;
+                self.turn.planned = false;
+                self.turn.plan = None;
+                self.turn.job = None;
+                self.turn.move_index = 0;
+                return TickInput::default();
+            }
+        }
+        let Some(shot) = shot else {
+            return command_input(Command::SkipTurn);
         };
         if !self.turn.selected {
             self.turn.selected = true;
-            return command_input(Command::SelectWeapon(plan.weapon));
+            return command_input(Command::SelectWeapon(shot.weapon));
         }
-        if plan.weapon.spec().uses_fuse && !self.turn.fused {
+        if shot.weapon.spec().uses_fuse && !self.turn.fused {
             self.turn.fused = true;
-            return command_input(Command::SetFuse(plan.fuse_seconds));
+            return command_input(Command::SetFuse(shot.fuse_seconds));
         }
-        if let Some(target) = plan.target
+        if let Some(target) = shot.target
             && !self.turn.targeted
         {
             self.turn.targeted = true;
             return command_input(Command::SetTarget(target));
         }
-        if unit.facing != plan.facing {
-            return buttons_input(facing_button(plan.facing));
+        if unit.facing != shot.facing {
+            return buttons_input(facing_button(shot.facing));
         }
-        if unit.aim_degrees < plan.aim_degrees {
+        if unit.aim_degrees < shot.aim_degrees {
             return buttons_input(Buttons::UP);
         }
-        if unit.aim_degrees > plan.aim_degrees {
+        if unit.aim_degrees > shot.aim_degrees {
             return buttons_input(Buttons::DOWN);
         }
-        self.fire(&plan)
+        self.fire(&shot)
+    }
+
+    fn advance_plan(&mut self, game: &Game, to_end: bool) {
+        if self.turn.planned {
+            return;
+        }
+        if self.turn.job.is_none() {
+            let wind_known = self.level != BotLevel::Faible || self.rng.chance(1, 2);
+            self.turn.job = PlanJob::new(game, self.level, wind_known, !self.turn.replanned);
+            if self.turn.job.is_none() {
+                self.turn.planned = true;
+                return;
+            }
+        }
+        let Some(job) = self.turn.job.as_mut() else {
+            return;
+        };
+        while !job.step(game) {
+            if !to_end {
+                return;
+            }
+        }
+        if let Some(job) = self.turn.job.take() {
+            self.simulated_ticks = job.simulated_ticks;
+            let plans = job.finish();
+            self.turn.plan = self.choose(plans);
+        }
+        self.turn.planned = true;
     }
 
     fn fire(&mut self, plan: &ShotPlan) -> TickInput {
@@ -192,264 +349,89 @@ impl Bot {
 
     fn retreat(&mut self, game: &Game) -> TickInput {
         self.turn.retreat_ticks += 1;
-        if self.turn.retreat_ticks > RETREAT_STEPS {
-            return TickInput::default();
+        if self.turn.retreat_moves.is_none() {
+            self.turn.retreat_moves = Some(self.plan_retreat(game));
         }
-        let Some(unit) = game
-            .active_unit()
-            .and_then(|id| game.units().iter().find(|unit| unit.id == id))
-        else {
-            return TickInput::default();
+        let index = self.turn.retreat_ticks as usize - 1;
+        match self
+            .turn
+            .retreat_moves
+            .as_ref()
+            .and_then(|moves| moves.get(index))
+        {
+            Some(&buttons) => buttons_input(buttons),
+            None => TickInput::default(),
+        }
+    }
+
+    fn plan_retreat(&self, game: &Game) -> Vec<Buttons> {
+        let Some(unit) = active_unit(game) else {
+            return Vec::new();
         };
-        let nearest = game
-            .units()
+        let mut terrain = game.world().clone();
+        terrain.clear_bodies();
+        let environment = Environment::new(game, &terrain);
+        let threats: Vec<Threat> = game
+            .projectiles()
             .iter()
-            .filter(|other| other.alive && other.player != self.player)
-            .min_by_key(|other| (other.center().x - unit.center().x).abs());
-        let facing = match nearest {
-            Some(enemy) if enemy.center().x > unit.center().x => Facing::Left,
-            _ => Facing::Right,
-        };
-        buttons_input(facing_button(facing))
+            .map(|projectile| Threat {
+                at: projectile.pos.floor(),
+                radius: projectile.weapon.spec().radius,
+            })
+            .collect();
+        environment
+            .best_retreat(
+                unit,
+                game.phase_ticks_left(),
+                &threats,
+                self.level == BotLevel::Faible,
+            )
+            .reach
+            .buttons
     }
 
-    pub fn plan_turn(&mut self, game: &Game) -> Option<ShotPlan> {
+    pub fn plan_turn(&mut self, game: &Game) -> Option<TurnPlan> {
         self.simulated_ticks = 0;
-        let active = game.active_unit()?;
-        let shooter = game.units().iter().find(|unit| unit.id == active)?;
-        let mut planner = Planner {
-            game,
-            shooter,
-            simulated_ticks: 0,
-            candidates: Vec::new(),
-        };
-        planner.collect();
-        self.simulated_ticks = planner.simulated_ticks;
-        let mut candidates = planner.candidates;
-        candidates.sort_by_key(|plan| std::cmp::Reverse(plan.score));
-        self.choose(&candidates)
+        self.turn.job = None;
+        self.turn.planned = false;
+        self.turn.plan = None;
+        self.advance_plan(game, true);
+        self.turn.planned = false;
+        self.turn.plan.take()
     }
 
-    fn choose(&mut self, candidates: &[ShotPlan]) -> Option<ShotPlan> {
-        if candidates.is_empty() {
+    fn choose(&mut self, mut plans: Vec<TurnPlan>) -> Option<TurnPlan> {
+        if plans.is_empty() {
             return None;
         }
-        match self.level {
-            BotLevel::Difficile => Some(candidates[0]),
-            BotLevel::Moyen => Some(candidates[self.pick(candidates.len().min(MOYEN_TOP))]),
-            BotLevel::Facile => {
-                let mut plan = candidates[self.pick(candidates.len().min(FACILE_TOP))];
-                let noise = self.rng.range_i32(-FACILE_AIM_NOISE, FACILE_AIM_NOISE);
-                plan.aim_degrees =
-                    (plan.aim_degrees + noise).clamp(AIM_MIN_DEGREES, AIM_MAX_DEGREES);
-                Some(plan)
-            }
+        plans.sort_by_key(|plan| std::cmp::Reverse(plan.score));
+        let index = self.pick(plans.len().min(self.level.top()));
+        let mut plan = plans.swap_remove(index);
+        if let Some(shot) = plan.shot.as_mut() {
+            self.add_noise(shot);
+        }
+        Some(plan)
+    }
+
+    fn add_noise(&mut self, shot: &mut ShotPlan) {
+        let spec = shot.weapon.spec();
+        if !matches!(spec.aiming, Aiming::Angle | Aiming::AngleAndPower) {
+            return;
+        }
+        let aim_noise = self.level.aim_noise();
+        if aim_noise > 0 {
+            let noise = self.rng.range_i32(-aim_noise, aim_noise);
+            shot.aim_degrees = (shot.aim_degrees + noise).clamp(AIM_MIN_DEGREES, AIM_MAX_DEGREES);
+        }
+        let power_noise = self.level.power_noise_percent();
+        if power_noise > 0 && spec.aiming == Aiming::AngleAndPower {
+            let percent = 100 + self.rng.range_i32(-power_noise, power_noise);
+            shot.power_ticks =
+                (shot.power_ticks as i32 * percent / 100).clamp(1, POWER_TICKS as i32) as u32;
         }
     }
 
     fn pick(&mut self, count: usize) -> usize {
         self.rng.range_i32(0, count as i32 - 1) as usize
-    }
-}
-
-impl Planner<'_> {
-    fn collect(&mut self) {
-        let player = self.shooter.player;
-        for weapon in WeaponKind::ALL {
-            if self.game.ammo(player, weapon) == 0 {
-                continue;
-            }
-            match weapon.behavior() {
-                Behavior::Explosive | Behavior::Bouncing => self.plan_power_weapon(weapon),
-                Behavior::Hitscan => self.plan_rifle(weapon),
-                Behavior::Melee => self.plan_fist(weapon),
-                Behavior::Airstrike => self.plan_airstrike(weapon),
-                _ => {}
-            }
-        }
-    }
-
-    fn budget_left(&self) -> bool {
-        self.simulated_ticks < PLAN_TICK_BUDGET
-    }
-
-    fn aimed(&self, facing: Facing, aim_degrees: i32) -> Unit {
-        let mut unit = self.shooter.clone();
-        unit.facing = facing;
-        unit.aim_degrees = aim_degrees;
-        unit
-    }
-
-    fn plan_power_weapon(&mut self, weapon: WeaponKind) {
-        for facing in FACINGS {
-            for aim_degrees in (PLAN_AIM_MIN..=PLAN_AIM_MAX).step_by(AIM_STEP as usize) {
-                let unit = self.aimed(facing, aim_degrees);
-                for power_ticks in POWER_STEPS {
-                    if !self.budget_left() {
-                        return;
-                    }
-                    let Some(impact) = self.fly(&unit, weapon, power_ticks) else {
-                        continue;
-                    };
-                    let score = self.explosion_score(weapon, &[impact]);
-                    self.keep(ShotPlan {
-                        weapon,
-                        facing,
-                        aim_degrees,
-                        power_ticks,
-                        fuse_seconds: PLANNED_FUSE_SECONDS,
-                        target: None,
-                        score,
-                    });
-                }
-            }
-        }
-    }
-
-    fn fly(&mut self, unit: &Unit, weapon: WeaponKind, power_ticks: u32) -> Option<IVec2> {
-        let mut projectile = launch_projectile(unit, weapon, power_ticks, PLANNED_FUSE_SECONDS);
-        for _ in 0..MAX_SIM_TICKS {
-            self.simulated_ticks += 1;
-            match step_projectile(
-                &mut projectile,
-                self.game.world(),
-                self.game.units(),
-                self.game.wind(),
-            ) {
-                ProjectileStep::Flying => {}
-                ProjectileStep::Impact(at) => return Some(at),
-                ProjectileStep::Lost => return None,
-            }
-        }
-        None
-    }
-
-    fn plan_rifle(&mut self, weapon: WeaponKind) {
-        let from = self.shooter.center();
-        for facing in FACINGS {
-            for aim_degrees in (PLAN_AIM_MIN..=PLAN_AIM_MAX).step_by(AIM_STEP as usize) {
-                let unit = self.aimed(facing, aim_degrees);
-                let hit = rifle_ray(
-                    self.game.world(),
-                    self.game.units(),
-                    unit.id,
-                    from,
-                    aim_direction(&unit),
-                );
-                let Some(at) = hit else {
-                    continue;
-                };
-                let score = self.explosion_score(weapon, &[at]);
-                self.keep(ShotPlan {
-                    weapon,
-                    facing,
-                    aim_degrees,
-                    power_ticks: 0,
-                    fuse_seconds: PLANNED_FUSE_SECONDS,
-                    target: None,
-                    score,
-                });
-            }
-        }
-    }
-
-    fn plan_fist(&mut self, weapon: WeaponKind) {
-        let damage = weapon.spec().damage;
-        for facing in FACINGS {
-            let puncher = self.aimed(facing, self.shooter.aim_degrees);
-            let mut units = self.game.units().to_vec();
-            for index in fist_targets(&units, &puncher) {
-                units[index].apply_damage(damage);
-            }
-            let score = self.score_against(&units);
-            self.keep(ShotPlan {
-                weapon,
-                facing,
-                aim_degrees: self.shooter.aim_degrees,
-                power_ticks: 0,
-                fuse_seconds: PLANNED_FUSE_SECONDS,
-                target: None,
-                score,
-            });
-        }
-    }
-
-    fn plan_airstrike(&mut self, weapon: WeaponKind) {
-        let player = self.shooter.player;
-        let targets: Vec<IVec2> = self
-            .game
-            .units()
-            .iter()
-            .filter(|unit| unit.alive && unit.player != player)
-            .map(Unit::center)
-            .collect();
-        for target in targets {
-            let impacts = self.missile_impacts(target.x);
-            let score = self.explosion_score(weapon, &impacts);
-            self.keep(ShotPlan {
-                weapon,
-                facing: self.shooter.facing,
-                aim_degrees: self.shooter.aim_degrees,
-                power_ticks: 0,
-                fuse_seconds: PLANNED_FUSE_SECONDS,
-                target: Some(target),
-                score,
-            });
-        }
-    }
-
-    fn missile_impacts(&self, center_x: i32) -> Vec<IVec2> {
-        let world = self.game.world();
-        (0..AIRSTRIKE_MISSILES)
-            .filter_map(|missile| {
-                let x = center_x + (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING;
-                (0..world.height())
-                    .find(|&y| {
-                        world.is_blocking(x, y)
-                            || self
-                                .game
-                                .units()
-                                .iter()
-                                .any(|unit| unit.alive && unit.rect().contains(x, y))
-                    })
-                    .map(|y| IVec2 { x, y })
-            })
-            .collect()
-    }
-
-    fn explosion_score(&self, weapon: WeaponKind, impacts: &[IVec2]) -> i32 {
-        let spec = weapon.spec();
-        let mut units = self.game.units().to_vec();
-        for &at in impacts {
-            damage_units(&mut units, at, spec.radius, spec.damage, spec.knockback);
-        }
-        self.score_against(&units)
-    }
-
-    fn score_against(&self, after: &[Unit]) -> i32 {
-        let player = self.shooter.player;
-        let mut score = 0;
-        for (before, after) in self.game.units().iter().zip(after) {
-            let dealt = before.hp - after.hp;
-            let killed = before.alive && !after.alive;
-            if before.player == player {
-                score -= SELF_DAMAGE_WEIGHT * dealt;
-                if killed {
-                    score -= KILL_BONUS * SELF_DAMAGE_WEIGHT;
-                }
-            } else {
-                score += dealt;
-                if killed {
-                    score += KILL_BONUS;
-                }
-            }
-        }
-        score
-    }
-
-    fn keep(&mut self, plan: ShotPlan) {
-        if plan.score > 0 {
-            self.candidates.push(plan);
-        }
     }
 }

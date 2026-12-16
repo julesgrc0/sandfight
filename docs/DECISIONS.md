@@ -11,7 +11,7 @@
 
 - STATS_SIZE vaut 150x76 ; GridView::invalidate est appelé après chargement et effacement.
 - Un tick qui porte SelectWeapon ne tire jamais une arme à l'appui.
-- Le repli des bots s'éloigne de l'ennemi le plus proche ; trois niveaux : Facile, Moyen, Difficile.
+- Les bots simulent leurs déplacements avec step_unit sur une copie de l'unité (sans corps d'unités dans le terrain), choisissent un couple (déplacement, tir) par destination atteignable, puis replanifient une fois si la position réelle s'écarte de plus de 3 cases. La planification est étalée sur les ticks de réflexion, un budget de ticks simulés par niveau (Faible 20 000, Moyen 60 000, Fort 150 000) et une part par destination. Le repli simule les marches possibles et évite lave, acide, eau profonde et vide mortel ; trois niveaux : Faible, Moyen, Fort.
 - Un forfait avant l'apparition des unités attend la phase Drop.
 - Le menu d'armes bascule au relâchement du clic droit sans glisser (moins de 4 px).
 - Le test de partie à deux bots ne tourne qu'en release (trop lent en debug).

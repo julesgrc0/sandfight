@@ -37,9 +37,9 @@ pub enum SetupAction {
 pub fn seat_label(seat: Seat) -> &'static str {
     match seat {
         Seat::Human => "Humain",
-        Seat::Bot(BotLevel::Facile) => "Bot facile",
+        Seat::Bot(BotLevel::Faible) => "Bot faible",
         Seat::Bot(BotLevel::Moyen) => "Bot moyen",
-        Seat::Bot(BotLevel::Difficile) => "Bot difficile",
+        Seat::Bot(BotLevel::Fort) => "Bot fort",
     }
 }
 
@@ -72,10 +72,10 @@ impl LocalSetup {
             return;
         };
         *seat = match *seat {
-            Seat::Human => Seat::Bot(BotLevel::Facile),
-            Seat::Bot(BotLevel::Facile) => Seat::Bot(BotLevel::Moyen),
-            Seat::Bot(BotLevel::Moyen) => Seat::Bot(BotLevel::Difficile),
-            Seat::Bot(BotLevel::Difficile) => Seat::Human,
+            Seat::Human => Seat::Bot(BotLevel::Faible),
+            Seat::Bot(BotLevel::Faible) => Seat::Bot(BotLevel::Moyen),
+            Seat::Bot(BotLevel::Moyen) => Seat::Bot(BotLevel::Fort),
+            Seat::Bot(BotLevel::Fort) => Seat::Human,
         };
     }
 
@@ -184,9 +184,9 @@ mod tests {
         assert_eq!(
             seen,
             vec![
-                Seat::Bot(BotLevel::Facile),
+                Seat::Bot(BotLevel::Faible),
                 Seat::Bot(BotLevel::Moyen),
-                Seat::Bot(BotLevel::Difficile),
+                Seat::Bot(BotLevel::Fort),
                 Seat::Human,
             ]
         );
@@ -221,8 +221,8 @@ mod tests {
     #[test]
     fn seat_labels_are_french() {
         assert_eq!(seat_label(Seat::Human), "Humain");
-        assert_eq!(seat_label(Seat::Bot(BotLevel::Facile)), "Bot facile");
+        assert_eq!(seat_label(Seat::Bot(BotLevel::Faible)), "Bot faible");
         assert_eq!(seat_label(Seat::Bot(BotLevel::Moyen)), "Bot moyen");
-        assert_eq!(seat_label(Seat::Bot(BotLevel::Difficile)), "Bot difficile");
+        assert_eq!(seat_label(Seat::Bot(BotLevel::Fort)), "Bot fort");
     }
 }
