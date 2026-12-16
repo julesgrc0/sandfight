@@ -1,15 +1,19 @@
 use crate::bindings::{ALL_ACTIONS, Action, SLOTS, displayable_glyph};
+use crate::compact_plan::{compact_plan, is_compact};
 use crate::general_settings::GENERAL_OPTIONS;
-use crate::graphics::{PRESETS, options};
+use crate::graphics::{PRESETS, Preset, options};
 use crate::input::Key;
 use crate::layout::Rect;
+use crate::menu_plan::MenuMetrics;
 
 pub const PANEL_WIDTH: i32 = 400;
 const MARGIN_TOP: i32 = 6;
-const ROW: i32 = 16;
-const COARSE_ROW: i32 = 20;
+const ROW: i32 = 18;
+const COARSE_ROW: i32 = 22;
 const GAP: i32 = 2;
-const BAR_WIDTH: i32 = 6;
+const FINE_BAR_WIDTH: i32 = 6;
+const COARSE_BAR_WIDTH: i32 = 8;
+pub const BAR_HIT_WIDTH: i32 = 16;
 const LABEL_WIDTH: i32 = 140;
 pub const OPTION_LABEL_WIDTH: i32 = 190;
 const MIN_THUMB: i32 = 8;
@@ -63,6 +67,8 @@ pub struct SettingsState {
     pub capture: Option<(Action, usize)>,
     pub first_row: usize,
     pub notice: Option<(String, f64)>,
+    pub bar_held: bool,
+    pub drag: ListDrag,
 }
 
 impl Default for SettingsState {
@@ -72,6 +78,8 @@ impl Default for SettingsState {
             capture: None,
             first_row: 0,
             notice: None,
+            bar_held: false,
+            drag: ListDrag::default(),
         }
     }
 }
@@ -93,12 +101,16 @@ pub struct SettingsLayout {
     pub presets: Vec<Rect>,
     pub list: Rect,
     pub bar: Rect,
+    pub bar_hit: Rect,
     pub row_pitch: i32,
     pub row: i32,
     pub visible_rows: usize,
     pub notice: Rect,
     pub defaults: Rect,
     pub back: Rect,
+    pub compact: bool,
+    pub total_rows: usize,
+    pub row_offset: usize,
     row_x: i32,
     row_width: i32,
 }
@@ -118,6 +130,9 @@ pub fn settings_layout(
     coarse: bool,
     web: bool,
 ) -> SettingsLayout {
+    if is_compact(screen, MenuMetrics { scale, coarse }) {
+        return compact_layout(tab, screen, scale, coarse, web);
+    }
     let tabs: Vec<(bool, usize)> = SETTINGS_TABS
         .iter()
         .map(|tab| (tab.has_presets(), tab.row_count(web)))
@@ -130,6 +145,84 @@ pub fn settings_layout(
         tab.row_count(web),
         &tabs,
     )
+}
+
+fn compact_layout(
+    tab: SettingsTab,
+    screen: (i32, i32),
+    scale: i32,
+    coarse: bool,
+    web: bool,
+) -> SettingsLayout {
+    let metrics = MenuMetrics { scale, coarse };
+    let plan = compact_plan(screen, metrics, true, true);
+    let gap = GAP * scale;
+    let row = plan.back.h;
+    let pitch = row + gap;
+    let row_offset = usize::from(tab.has_presets());
+    let total_rows = tab.row_count(web) + row_offset;
+    let fitting = (plan.body.h / pitch).max(1) as usize;
+    let visible_rows = total_rows.clamp(1, fitting);
+    let list = Rect {
+        x: plan.body.x,
+        y: plan.body.y,
+        w: plan.body.w,
+        h: visible_rows as i32 * pitch,
+    };
+    let tab_band = plan.tabs.map_or(plan.body, |tabs| Rect {
+        x: tabs[0].x,
+        y: tabs[0].y,
+        w: tabs[1].x + tabs[1].w - tabs[0].x,
+        h: tabs[0].h,
+    });
+    let count = SETTINGS_TABS.len() as i32;
+    let tab_width = (tab_band.w - gap * (count - 1)) / count;
+    let tabs = (0..count)
+        .map(|index| Rect {
+            x: tab_band.x + index * (tab_width + gap),
+            y: tab_band.y,
+            w: tab_width,
+            h: row,
+        })
+        .collect();
+    let hit_width = BAR_HIT_WIDTH * scale;
+    let bar_width = if coarse {
+        COARSE_BAR_WIDTH
+    } else {
+        FINE_BAR_WIDTH
+    } * scale;
+    let bar_hit = Rect {
+        x: list.x + list.w - hit_width,
+        y: list.y,
+        w: hit_width,
+        h: list.h,
+    };
+    let bar = Rect {
+        x: bar_hit.x + (hit_width - bar_width) / 2,
+        y: list.y,
+        w: bar_width,
+        h: list.h,
+    };
+    SettingsLayout {
+        scale,
+        title: plan.title,
+        tabs,
+        presets: Vec::new(),
+        list,
+        bar,
+        bar_hit,
+        row_pitch: pitch,
+        row,
+        visible_rows,
+        notice: plan.title,
+        defaults: plan.action.unwrap_or(plan.title),
+        back: plan.back,
+        compact: true,
+        total_rows,
+        row_offset,
+        row_x: list.x,
+        row_width: list.w - hit_width - gap,
+    }
 }
 
 fn build_layout(
@@ -216,15 +309,26 @@ fn build_layout(
     } else {
         Vec::new()
     };
-    let bar_width = BAR_WIDTH * scale;
+    let bar_width = if coarse {
+        COARSE_BAR_WIDTH
+    } else {
+        FINE_BAR_WIDTH
+    } * scale;
+    let hit_width = BAR_HIT_WIDTH * scale;
     let list = Rect {
         x,
         y: list_y,
         w: width,
         h: list_height,
     };
+    let bar_hit = Rect {
+        x: x + width - hit_width,
+        y: list_y,
+        w: hit_width,
+        h: list_height,
+    };
     let bar = Rect {
-        x: x + width - bar_width,
+        x: bar_hit.x + (hit_width - bar_width) / 2,
         y: list_y,
         w: bar_width,
         h: list_height,
@@ -236,19 +340,31 @@ fn build_layout(
         presets,
         list,
         bar,
+        bar_hit,
         row_pitch: pitch,
         row,
         visible_rows,
         notice,
         defaults,
         back,
+        compact: false,
+        total_rows: rows,
+        row_offset: 0,
         row_x: x,
-        row_width: width - bar_width - gap,
+        row_width: width - hit_width - gap,
     }
 }
 
 impl SettingsLayout {
     pub fn content(&self) -> Rect {
+        if self.compact {
+            return Rect {
+                x: self.back.x,
+                y: self.back.y,
+                w: self.defaults.x + self.defaults.w - self.back.x,
+                h: self.list.y + self.list.h - self.back.y,
+            };
+        }
         Rect {
             x: self.title.x,
             y: self.title.y,
@@ -367,6 +483,86 @@ pub fn first_row_at(track: &Rect, mouse_y: f32, total: usize, visible: usize) ->
     (ratio * hidden as f32).round() as usize
 }
 
+pub fn cycle_preset(current: Preset, direction: i32) -> Preset {
+    let count = PRESETS.len() as i32;
+    let next = match PRESETS.iter().position(|preset| *preset == current) {
+        Some(position) => (position as i32 + direction).rem_euclid(count),
+        None if direction >= 0 => 0,
+        None => count - 1,
+    };
+    PRESETS[next as usize]
+}
+
+pub fn page_first_row(
+    first: usize,
+    total: usize,
+    visible: usize,
+    tap_y: f32,
+    thumb: &Rect,
+) -> usize {
+    let page = visible.saturating_sub(1).max(1);
+    let moved = if tap_y < thumb.y as f32 {
+        first.saturating_sub(page)
+    } else {
+        first + page
+    };
+    clamp_first_row(moved, total, visible)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ListDrag {
+    origin: Option<(f32, f32, usize)>,
+    moved: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DragStep {
+    pub first_row: usize,
+    pub dragged: bool,
+}
+
+pub struct DragInput {
+    pub pointer: (f32, f32),
+    pub pressed: bool,
+    pub down: bool,
+    pub in_list: bool,
+    pub pitch: i32,
+    pub first: usize,
+    pub total: usize,
+    pub visible: usize,
+}
+
+impl ListDrag {
+    pub fn step(&mut self, input: &DragInput) -> DragStep {
+        if input.pressed && input.in_list {
+            self.origin = Some((input.pointer.0, input.pointer.1, input.first));
+            self.moved = false;
+        }
+        let mut first_row = input.first;
+        if let Some((x, y, anchor)) = self.origin
+            && input.down
+        {
+            let travelled = (input.pointer.0 - x).hypot(input.pointer.1 - y);
+            if travelled > crate::layout::DRAG_THRESHOLD {
+                self.moved = true;
+            }
+            if self.moved {
+                let rows = ((y - input.pointer.1) / input.pitch.max(1) as f32).round() as i64;
+                let target = (anchor as i64 + rows).max(0) as usize;
+                first_row = clamp_first_row(target, input.total, input.visible);
+            }
+        }
+        let step = DragStep {
+            first_row,
+            dragged: self.origin.is_some() && self.moved,
+        };
+        if !input.down {
+            *self = Self::default();
+        }
+        step
+    }
+}
+
 pub fn captured(pressed: &[Key], typed: &[char]) -> Option<(Key, Option<char>)> {
     let key = pressed.iter().copied().find(|key| *key != Key::Escape)?;
     let glyph = typed
@@ -404,12 +600,25 @@ mod tests {
                 assert!(layout.title.x >= 0);
                 assert!(layout.title.x + layout.title.w <= screen.0);
                 assert!(layout.tabs.iter().all(|tab| tab.x + tab.w <= screen.0));
-                assert!(layout.defaults.x + layout.defaults.w + layout.back.w <= screen.0);
-                assert!(layout.back.h >= if coarse { 40 } else { 0 });
+                if layout.compact {
+                    assert!(layout.defaults.x + layout.defaults.w <= screen.0);
+                } else {
+                    assert!(layout.defaults.x + layout.defaults.w + layout.back.w <= screen.0);
+                }
+                assert!(layout.back.h >= if coarse { 44 } else { 0 });
                 assert!(layout.list.x + layout.list.w <= screen.0);
                 assert!(layout.back.y + layout.back.h <= screen.1);
-                assert!(layout.list.y + layout.list.h <= layout.notice.y);
-                assert!(layout.visible_rows >= 1);
+                if !layout.compact {
+                    assert!(layout.list.y + layout.list.h <= layout.notice.y);
+                }
+                assert!(
+                    layout.visible_rows
+                        >= if layout.compact {
+                            layout.total_rows.min(4)
+                        } else {
+                            1
+                        }
+                );
                 if tab.has_options() {
                     let last = layout.option_rects(layout.visible_rows - 1);
                     assert!(last.right.y + last.right.h <= layout.list.y + layout.list.h);
@@ -427,12 +636,168 @@ mod tests {
         }
     }
 
+    const PHONE_SIZES: [(i32, i32); 3] = [(844, 390), (740, 360), (667, 375)];
+
+    #[test]
+    fn compact_settings_show_at_least_four_rows() {
+        for tab in SETTINGS_TABS {
+            for screen in PHONE_SIZES {
+                let layout = settings_layout(tab, screen, 2, true, false);
+                assert!(layout.compact);
+                assert!(
+                    layout.visible_rows >= layout.total_rows.min(4),
+                    "{tab:?} {screen:?} {}",
+                    layout.visible_rows
+                );
+                let mut zones = vec![layout.back, layout.defaults, layout.title, layout.list];
+                zones.extend(layout.tabs.iter().copied());
+                for zone in &zones {
+                    assert!(zone.x >= 0 && zone.y >= 0, "{tab:?} {screen:?} {zone:?}");
+                    assert!(zone.x + zone.w <= screen.0, "{tab:?} {screen:?} {zone:?}");
+                    assert!(zone.y + zone.h <= screen.1, "{tab:?} {screen:?} {zone:?}");
+                }
+                assert!(layout.back.y + layout.back.h <= layout.tabs[0].y);
+                assert!(layout.tabs[0].y + layout.tabs[0].h <= layout.list.y);
+                let last = layout.row_rects(layout.visible_rows - 1).1[1];
+                assert!(last.y + last.h <= layout.list.y + layout.list.h);
+                assert!(last.x + last.w <= layout.bar_hit.x);
+            }
+        }
+    }
+
+    #[test]
+    fn compact_settings_keep_back_left_and_defaults_right() {
+        for tab in SETTINGS_TABS {
+            for screen in PHONE_SIZES {
+                let layout = settings_layout(tab, screen, 2, true, false);
+                assert!(layout.back.x < screen.0 / 2);
+                assert!(layout.defaults.x > screen.0 / 2);
+                assert_eq!(layout.back.y, layout.defaults.y);
+                assert!(layout.back.x + layout.back.w <= layout.title.x);
+                assert!(layout.title.x + layout.title.w <= layout.defaults.x);
+            }
+        }
+    }
+
+    #[test]
+    fn preset_row_cycles_presets() {
+        use crate::graphics::GraphicsSettings;
+        let mut graphics = GraphicsSettings::for_preset(Preset::Balanced, false);
+        let start = graphics.preset;
+        for _ in 0..PRESETS.len() {
+            let next = cycle_preset(graphics.preset, 1);
+            graphics.choose_preset(next, false);
+            assert_eq!(graphics.preset, next);
+        }
+        assert_eq!(graphics.preset, start);
+        assert_eq!(cycle_preset(Preset::Economy, -1), Preset::Ultra);
+        assert_eq!(cycle_preset(Preset::Custom, 1), Preset::Economy);
+        assert_eq!(cycle_preset(Preset::Custom, -1), Preset::Ultra);
+        assert_eq!(
+            cycle_preset(cycle_preset(Preset::Quality, 1), -1),
+            Preset::Quality
+        );
+    }
+
+    #[test]
+    fn bar_hit_area_is_sixteen_units() {
+        for tab in SETTINGS_TABS {
+            for (screen, scale, coarse) in SIZES {
+                let layout = settings_layout(tab, screen, scale, coarse, false);
+                let hit = layout.bar_hit;
+                assert_eq!(hit.w, 16 * scale);
+                assert_eq!(hit.h, layout.bar.h);
+                let visible = if coarse { 8 } else { 6 } * scale;
+                assert_eq!(layout.bar.w, visible);
+                assert_eq!(
+                    layout.bar.x - hit.x,
+                    hit.x + hit.w - (layout.bar.x + layout.bar.w)
+                );
+                assert!(layout.list.x + layout.list.w >= hit.x + hit.w);
+                let last = layout.row_rects(0).1[1];
+                assert!(last.x + last.w <= hit.x);
+            }
+        }
+    }
+
+    #[test]
+    fn track_tap_pages_toward_the_tap() {
+        let thumb = Rect {
+            x: 0,
+            y: 40,
+            w: 8,
+            h: 20,
+        };
+        assert_eq!(page_first_row(10, 40, 8, 100.0, &thumb), 17);
+        assert_eq!(page_first_row(10, 40, 8, 5.0, &thumb), 3);
+        assert_eq!(page_first_row(2, 40, 8, 5.0, &thumb), 0);
+        assert_eq!(page_first_row(30, 40, 8, 100.0, &thumb), 32);
+    }
+
+    fn drag_input(pointer: (f32, f32), pressed: bool, down: bool, first: usize) -> DragInput {
+        DragInput {
+            pointer,
+            pressed,
+            down,
+            in_list: true,
+            pitch: 24,
+            first,
+            total: 30,
+            visible: 6,
+        }
+    }
+
+    #[test]
+    fn drag_in_list_scrolls_by_rows() {
+        let mut drag = ListDrag::default();
+        let press = drag.step(&drag_input((50.0, 200.0), true, true, 4));
+        assert_eq!(
+            press,
+            DragStep {
+                first_row: 4,
+                dragged: false
+            }
+        );
+        let small = drag.step(&drag_input((50.0, 196.0), false, true, 4));
+        assert!(!small.dragged);
+        let up = drag.step(&drag_input((50.0, 128.0), false, true, 4));
+        assert_eq!(
+            up,
+            DragStep {
+                first_row: 7,
+                dragged: true
+            }
+        );
+        let down = drag.step(&drag_input((50.0, 272.0), false, true, 7));
+        assert_eq!(
+            down,
+            DragStep {
+                first_row: 1,
+                dragged: true
+            }
+        );
+        let release = drag.step(&drag_input((50.0, 272.0), false, false, 1));
+        assert!(release.dragged);
+        let idle = drag.step(&drag_input((50.0, 272.0), false, false, 1));
+        assert!(!idle.dragged);
+    }
+
+    #[test]
+    fn tap_in_list_is_not_a_drag() {
+        let mut drag = ListDrag::default();
+        drag.step(&drag_input((50.0, 200.0), true, true, 4));
+        let release = drag.step(&drag_input((52.0, 201.0), false, false, 4));
+        assert!(!release.dragged);
+        assert_eq!(release.first_row, 4);
+    }
+
     #[test]
     fn settings_card_stays_on_screen() {
         for tab in SETTINGS_TABS {
             for (screen, scale, coarse) in SIZES {
                 let layout = settings_layout(tab, screen, scale, coarse, false);
-                let card = crate::menu_plan::card_around(layout.content(), scale, screen);
+                let metrics = crate::menu_plan::MenuMetrics { scale, coarse };
+                let card = crate::menu_plan::card_around(layout.content(), &metrics, screen);
                 assert!(card.x >= 0 && card.y >= 0);
                 assert!(card.x + card.w <= screen.0 && card.y + card.h <= screen.1);
                 assert!(card.x <= layout.title.x && card.y <= layout.title.y);
@@ -447,6 +812,9 @@ mod tests {
             for web in [false, true] {
                 for (screen, scale, coarse) in SIZES {
                     let layout = settings_layout(tab, screen, scale, coarse, web);
+                    if layout.compact {
+                        continue;
+                    }
                     let rows = tab.row_count(web);
                     let pitch = layout.row_pitch;
                     let bottom = layout.back.y + layout.back.h;
@@ -507,14 +875,17 @@ mod tests {
         for tab in SETTINGS_TABS {
             for (screen, scale, coarse) in SIZES {
                 let layout = settings_layout(tab, screen, scale, coarse, false);
-                if tab == SettingsTab::Graphics {
+                if tab == SettingsTab::Graphics && layout.compact {
+                    assert!(layout.presets.is_empty());
+                    assert_eq!(layout.row_offset, 1);
+                } else if tab == SettingsTab::Graphics {
                     assert_eq!(layout.presets.len(), PRESETS.len());
                     for preset in &layout.presets {
                         assert!(preset.x >= layout.list.x);
                         assert!(preset.x + preset.w <= layout.list.x + layout.list.w);
                         assert!(preset.y + preset.h <= layout.list.y);
                     }
-                    assert!(layout.visible_rows >= if coarse { 2 } else { 3 });
+                    assert!(layout.visible_rows >= if coarse { 4 } else { 3 });
                 } else {
                     assert!(layout.presets.is_empty());
                 }

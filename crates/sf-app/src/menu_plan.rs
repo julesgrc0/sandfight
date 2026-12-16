@@ -3,15 +3,16 @@ use crate::setup::MAX_SEATS;
 use std::ops::Range;
 
 pub const MENU_WIDTH: i32 = 200;
-pub const MENU_GAP: i32 = 2;
-const EDGE: i32 = 4;
-const COARSE_BUTTON: i32 = 20;
+pub const EDGE: i32 = 4;
+const COARSE_GAP: i32 = 4;
+const FINE_GAP: i32 = 3;
+const COARSE_BUTTON: i32 = 22;
 const COARSE_LABEL: i32 = 8;
-const FINE_BUTTON: i32 = 16;
+const FINE_BUTTON: i32 = 18;
 const COARSE_LEGEND: i32 = 6;
 const FINE_LEGEND: i32 = 8;
-const BLOCK_PAD: i32 = 4;
-const FOOT_GAP: i32 = 2 * BLOCK_PAD;
+const COARSE_PAD: i32 = 6;
+const FINE_PAD: i32 = 4;
 const WIDE_COLUMN: i32 = MENU_WIDTH + 2 * EDGE;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,6 +42,18 @@ impl MenuMetrics {
         }
     }
 
+    pub fn pad(&self) -> i32 {
+        if self.coarse { COARSE_PAD } else { FINE_PAD }
+    }
+
+    fn foot_gap(&self) -> i32 {
+        2 * self.pad()
+    }
+
+    pub fn gap(&self) -> i32 {
+        if self.coarse { COARSE_GAP } else { FINE_GAP }
+    }
+
     fn label(&self) -> i32 {
         if self.coarse {
             COARSE_LABEL
@@ -67,17 +80,18 @@ impl MenuMetrics {
     }
 
     fn pitch(&self, item: Item, split: bool) -> i32 {
-        let row = self.button() + MENU_GAP;
+        let gap = self.gap();
+        let row = self.button() + gap;
         match item {
             Item::Button => row,
-            Item::Foot => row + FOOT_GAP,
-            Item::Label | Item::Title => self.label() + MENU_GAP,
-            Item::Legend => self.legend() + MENU_GAP,
+            Item::Foot => row + self.foot_gap(),
+            Item::Label | Item::Title => self.label() + gap,
+            Item::Legend => self.legend() + gap,
             Item::Big if self.coarse => row,
-            Item::Big => row + FOOT_GAP,
+            Item::Big => row + self.foot_gap(),
             Item::Fill => 0,
             Item::Spacer if split => 0,
-            Item::Spacer => FOOT_GAP,
+            Item::Spacer => self.foot_gap(),
         }
     }
 }
@@ -106,7 +120,7 @@ impl Slot {
         } else {
             (MENU_WIDTH * scale).min(available)
         };
-        let gap = MENU_GAP * scale;
+        let gap = metrics.gap() * scale;
         let cell = ((total - gap * (columns - 1)) / columns).max(1);
         Rect {
             x: self.area.x + (self.area.width - total) / 2 + column * (cell + gap),
@@ -183,7 +197,7 @@ impl MenuPlan {
             * scale;
         let titled = items.first() == Some(&Item::Title);
         let head_height = metrics.pitch(Item::Title, split) * scale;
-        let head_room = head_height + BLOCK_PAD * scale;
+        let head_room = head_height + metrics.pad() * scale;
         let headless_left = heights(false) - head_height;
         let stacked = split
             && titled
@@ -251,7 +265,7 @@ impl MenuPlan {
                 let on_right = split && in_right(index);
                 let column = usize::from(on_right);
                 let lead = if *item == Item::Foot {
-                    FOOT_GAP * scale
+                    metrics.foot_gap() * scale
                 } else {
                     0
                 };
@@ -308,7 +322,6 @@ impl MenuPlan {
     }
 
     pub fn cards(&self, metrics: &MenuMetrics, screen: (i32, i32)) -> Vec<Rect> {
-        let scale = metrics.scale;
         let mut ids: Vec<usize> = self
             .slots
             .iter()
@@ -364,9 +377,21 @@ impl MenuPlan {
                 } else {
                     rect
                 };
-                card_around(aligned, scale, screen)
+                card_around(aligned, metrics, screen)
             })
             .collect()
+    }
+
+    pub fn anchored_high(mut self, metrics: &MenuMetrics, screen: (i32, i32)) -> MenuPlan {
+        let Some(card) = self.cards(metrics, screen).first().copied() else {
+            return self;
+        };
+        let target = (EDGE * metrics.scale).max((screen.1 - card.h) * 15 / 100);
+        let shift = target - card.y;
+        for slot in &mut self.slots {
+            slot.top += shift;
+        }
+        self
     }
 
     pub fn take(&mut self) -> Slot {
@@ -379,8 +404,9 @@ impl MenuPlan {
     }
 }
 
-pub fn card_around(content: Rect, scale: i32, screen: (i32, i32)) -> Rect {
-    let pad = BLOCK_PAD * scale;
+pub fn card_around(content: Rect, metrics: &MenuMetrics, screen: (i32, i32)) -> Rect {
+    let scale = metrics.scale;
+    let pad = metrics.pad() * scale;
     let room = crate::widget_style::card_shadow(scale);
     let right = content.x + content.w;
     let lower = content.y + content.h;
@@ -524,11 +550,16 @@ mod tests {
     fn check_every_screen(metrics: &MenuMetrics, screen: (i32, i32)) {
         check(screen, metrics, &titled_items(6), None);
         check(screen, metrics, &titled_items(3), None);
-        let (items, right) = setup_items();
-        check(screen, metrics, &items, Some(right));
-        for players in [1, 2, 3, 4] {
-            let (items, right) = host_items(players);
+        let compact = crate::compact_plan::is_compact(screen, *metrics);
+        if !compact {
+            let (items, right) = setup_items();
             check(screen, metrics, &items, Some(right));
+        }
+        for players in [1, 2, 3, 4] {
+            if !compact {
+                let (items, right) = host_items(players);
+                check(screen, metrics, &items, Some(right));
+            }
             check(screen, metrics, &client_items(players, false), None);
         }
         check(screen, metrics, &client_items(0, true), None);
@@ -554,7 +585,7 @@ mod tests {
     #[test]
     fn every_menu_fits_desktop_screens() {
         for screen in DESKTOPS {
-            let scale = if screen.0 >= 1100 { 2 } else { 1 };
+            let scale = crate::layout::ui_scale(screen, false);
             check_every_screen(
                 &MenuMetrics {
                     scale,
@@ -566,7 +597,7 @@ mod tests {
     }
 
     #[test]
-    fn touch_buttons_are_at_least_forty_css_pixels_tall() {
+    fn touch_buttons_are_at_least_forty_four_css_pixels_tall() {
         for screen in PHONES {
             let metrics = MenuMetrics {
                 scale: 2,
@@ -574,9 +605,61 @@ mod tests {
             };
             let plan = MenuPlan::new(screen, &metrics, &titled_items(6), None);
             for slot in &plan.slots()[1..] {
-                assert!(slot.height >= 40, "{screen:?} {}", slot.height);
+                assert!(slot.height >= 44, "{screen:?} {}", slot.height);
             }
         }
+    }
+
+    #[test]
+    fn home_card_sits_in_the_upper_third() {
+        for screen in PHONES.into_iter().chain(DESKTOPS) {
+            let coarse = PHONES.contains(&screen);
+            let scale = crate::layout::ui_scale(screen, coarse);
+            let metrics = MenuMetrics { scale, coarse };
+            for buttons in [3, 4] {
+                let plan = MenuPlan::new(screen, &metrics, &titled_items(buttons), None)
+                    .anchored_high(&metrics, screen);
+                let cards = plan.cards(&metrics, screen);
+                assert_eq!(cards.len(), 1);
+                let card = cards[0];
+                assert!(inside(&card, screen), "{screen:?} {card:?}");
+                assert!(card.y + card.h / 2 < screen.1 / 2, "{screen:?} {card:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn fine_buttons_are_at_least_eighteen_units_tall() {
+        for (screen, scale) in [((640, 360), 1), ((800, 600), 1), ((1280, 720), 2)] {
+            let metrics = MenuMetrics {
+                scale,
+                coarse: false,
+            };
+            let plan = MenuPlan::new(screen, &metrics, &titled_items(6), None);
+            for slot in &plan.slots()[1..] {
+                assert!(slot.height >= 18 * scale, "{screen:?} {}", slot.height);
+            }
+        }
+    }
+
+    #[test]
+    fn menu_gaps_follow_the_pointer() {
+        let touch = MenuMetrics {
+            scale: 2,
+            coarse: true,
+        };
+        let mouse = MenuMetrics {
+            scale: 1,
+            coarse: false,
+        };
+        assert_eq!(touch.gap(), 4);
+        assert_eq!(mouse.gap(), 3);
+        let plan = MenuPlan::new((844, 390), &touch, &titled_items(3), None);
+        let slots = plan.slots();
+        assert_eq!(slots[2].top - (slots[1].top + slots[1].height), 4 * 2);
+        let plan = MenuPlan::new((800, 600), &mouse, &titled_items(3), None);
+        let slots = plan.slots();
+        assert_eq!(slots[2].top - (slots[1].top + slots[1].height), 3);
     }
 
     #[test]
@@ -586,7 +669,7 @@ mod tests {
             coarse: true,
         };
         let (items, right) = setup_items();
-        assert!(MenuPlan::new((740, 360), &metrics, &items, Some(right.clone())).is_split());
+        assert!(MenuPlan::new((1024, 360), &metrics, &items, Some(right.clone())).is_split());
         let desktop = MenuMetrics {
             scale: 1,
             coarse: false,
@@ -596,7 +679,7 @@ mod tests {
         assert!(!MenuPlan::new((400, 800), &desktop, &items, Some(right)).is_split());
     }
 
-    fn every_plan() -> Vec<(Vec<Item>, Option<Range<usize>>)> {
+    fn every_plan(compact: bool) -> Vec<(Vec<Item>, Option<Range<usize>>)> {
         let mut plans = vec![
             (titled_items(6), None),
             (titled_items(3), None),
@@ -604,6 +687,9 @@ mod tests {
             (result_items(4), None),
             (client_items(3, false), None),
         ];
+        if compact {
+            return plans;
+        }
         let (items, right) = setup_items();
         plans.push((items, Some(right)));
         for players in [1, 2, 3, 4] {
@@ -617,9 +703,9 @@ mod tests {
     fn cards_stay_on_screen_around_their_content() {
         for screen in PHONES.into_iter().chain(DESKTOPS) {
             let coarse = PHONES.contains(&screen);
-            let scale = if coarse || screen.0 >= 1100 { 2 } else { 1 };
+            let scale = crate::layout::ui_scale(screen, coarse);
             let metrics = MenuMetrics { scale, coarse };
-            for (items, right) in every_plan() {
+            for (items, right) in every_plan(crate::compact_plan::is_compact(screen, metrics)) {
                 let plan = MenuPlan::new(screen, &metrics, &items, right);
                 let cards = plan.cards(&metrics, screen);
                 assert!(!cards.is_empty());
@@ -638,7 +724,7 @@ mod tests {
     #[test]
     fn setup_has_two_blocks_and_a_bottom_foot() {
         let (items, right) = setup_items();
-        for (screen, coarse, scale) in [((800, 600), false, 1), ((740, 360), true, 2)] {
+        for (screen, coarse, scale) in [((800, 600), false, 1), ((1024, 768), true, 2)] {
             let metrics = MenuMetrics { scale, coarse };
             let plan = MenuPlan::new(screen, &metrics, &items, Some(right.clone()));
             assert_eq!(plan.cards(&metrics, screen).len(), 2);
@@ -656,7 +742,7 @@ mod tests {
     #[test]
     fn local_and_host_cards_share_their_top_and_height_with_a_centered_foot() {
         for screen in DESKTOPS {
-            let scale = if screen.0 >= 1100 { 2 } else { 1 };
+            let scale = crate::layout::ui_scale(screen, false);
             let metrics = MenuMetrics {
                 scale,
                 coarse: false,
@@ -678,7 +764,7 @@ mod tests {
                 let gap_left = foot.x - block_left;
                 let gap_right = block_right - (foot.x + foot.w);
                 assert!(
-                    (gap_left - gap_right).abs() <= 2 * BLOCK_PAD * scale,
+                    (gap_left - gap_right).abs() <= 2 * metrics.pad() * scale,
                     "{screen:?}"
                 );
                 assert!(foot.w >= (block_right - block_left) / 2, "{screen:?}");
@@ -730,21 +816,6 @@ mod tests {
         let title = plan.slots()[0];
         let first = plan.slots()[1];
         assert!(first.top - (title.top + title.height) <= 12 * metrics.scale);
-    }
-
-    #[test]
-    fn wind_and_fall_labels_fit_side_by_side_on_phones() {
-        let font = sf_assets::Font::load();
-        let metrics = MenuMetrics {
-            scale: 2,
-            coarse: true,
-        };
-        let (items, right) = setup_items();
-        let plan = MenuPlan::new((740, 360), &metrics, &items, Some(right));
-        let slot = plan.slots()[plan.slots().len() - 2];
-        let cell = slot.cell(&metrics, 2, 1, 1);
-        let (width, _) = font.measure("Dégâts de chute");
-        assert!(width as i32 * 2 + 8 <= cell.w, "{width} {}", cell.w);
     }
 
     #[test]

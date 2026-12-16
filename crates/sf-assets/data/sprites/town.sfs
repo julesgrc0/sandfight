@@ -1,0 +1,135 @@
+sprite town_villager_walk 5 8 2
+.fff.
+.fck.
+.ccc.
+.122.
+c223c
+.ooo.
+.o.o.
+.k.k.
+.fff.
+.fck.
+.ccc.
+.122.
+c223c
+.ooo.
+..o..
+..kk.
+
+sprite town_villager_run 5 8 2
+cfffc
+1fck1
+.ccc.
+.122.
+.223.
+.ooo.
+o...o
+k...k
+.fffc
+.fck1
+1ccc.
+c122.
+.223.
+.ooo.
+.o.o.
+.k.k.
+
+sprite town_villager_work 5 8 2
+.fffh
+.fckh
+.cccp
+.122p
+c223c
+.ooo.
+.o.o.
+.k.k.
+.fff.
+.fck.
+.ccc.
+.122.
+c223c
+.ooop
+.o.oh
+.k.kh
+
+sprite town_villager_cheer 5 8 2
+cfffc
+1fck1
+.ccc.
+.122.
+.223.
+.ooo.
+.o.o.
+.k.k.
+.fff.
+cfckc
+1ccc1
+.122.
+.223.
+.ooo.
+.o.o.
+.k.k.
+
+sprite town_bomber 14 5 2
+kk....kkk.....
+kijkkkjhhkkkkh
+kiihhhhhhhhhhk
+.kkkjjjjjjkkkh
+.......kk.....
+kk....kkk....g
+kijkkkjhhkkkk.
+kiihhhhhhhhhhk
+.kkkjjjjjjkkk.
+.......kk....g
+
+sprite town_bomb 2 4 1
+kk
+ij
+ij
+hh
+
+sprite town_pumpkin 7 6 1
+...H...
+.zzHzz.
+zzzzzzz
+zkzzzkz
+zzkkkzz
+.zlllz.
+
+sprite town_bat 7 3 2
+jj...jj
+.jjkjj.
+...k...
+.......
+kjjkjjk
+..k.k..
+
+sprite town_egg 3 4 1
+.1.
+1w2
+223
+.3.
+
+sprite town_heart 5 4 1
+.l.l.
+lwlll
+.lll.
+..l..
+
+sprite town_star 5 5 1
+..y..
+.yyy.
+yyyyy
+.yzy.
+y.z.y
+
+sprite town_flag 3 3 3
+kkk
+xxx
+.x.
+kkk
+www
+.w.
+kkk
+lll
+.l.

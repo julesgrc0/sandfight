@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 8] = [
+const SPRITE_FILES: [(&str, &str); 9] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -36,6 +36,10 @@ const SPRITE_FILES: [(&str, &str); 8] = [
     (
         "data/sprites/planes.sfs",
         include_str!("../data/sprites/planes.sfs"),
+    ),
+    (
+        "data/sprites/town.sfs",
+        include_str!("../data/sprites/town.sfs"),
     ),
 ];
 
@@ -101,10 +105,22 @@ pub enum SpriteId {
     EmoteIcon,
     PlaneCargo,
     PlaneJet,
+    TownVillagerWalk,
+    TownVillagerRun,
+    TownVillagerWork,
+    TownVillagerCheer,
+    TownBomber,
+    TownBomb,
+    TownPumpkin,
+    TownEgg,
+    TownBat,
+    TownHeart,
+    TownStar,
+    TownFlag,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 60] = [
+    pub const ALL: [SpriteId; 72] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -165,6 +181,18 @@ impl SpriteId {
         SpriteId::EmoteIcon,
         SpriteId::PlaneCargo,
         SpriteId::PlaneJet,
+        SpriteId::TownVillagerWalk,
+        SpriteId::TownVillagerRun,
+        SpriteId::TownVillagerWork,
+        SpriteId::TownVillagerCheer,
+        SpriteId::TownBomber,
+        SpriteId::TownBomb,
+        SpriteId::TownPumpkin,
+        SpriteId::TownEgg,
+        SpriteId::TownBat,
+        SpriteId::TownHeart,
+        SpriteId::TownStar,
+        SpriteId::TownFlag,
     ];
 
     pub fn name(self) -> &'static str {
@@ -229,6 +257,18 @@ impl SpriteId {
             SpriteId::UiKnob => "ui_knob",
             SpriteId::PlaneCargo => "plane_cargo",
             SpriteId::PlaneJet => "plane_jet",
+            SpriteId::TownVillagerWalk => "town_villager_walk",
+            SpriteId::TownVillagerRun => "town_villager_run",
+            SpriteId::TownVillagerWork => "town_villager_work",
+            SpriteId::TownVillagerCheer => "town_villager_cheer",
+            SpriteId::TownBomber => "town_bomber",
+            SpriteId::TownBomb => "town_bomb",
+            SpriteId::TownPumpkin => "town_pumpkin",
+            SpriteId::TownEgg => "town_egg",
+            SpriteId::TownBat => "town_bat",
+            SpriteId::TownHeart => "town_heart",
+            SpriteId::TownStar => "town_star",
+            SpriteId::TownFlag => "town_flag",
         }
     }
 }
