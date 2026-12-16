@@ -8,7 +8,7 @@ use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
-use crate::layout::{Layout, PAD, Rect as ViewRect};
+use crate::layout::{Layout, PAD, Rect as ViewRect, fitted_material_label};
 use crate::menu_plan::{
     MenuMetrics, MenuPlan, Slot, card_around, client_items, host_items, join_items, result_items,
     setup_items, titled_items,
@@ -18,7 +18,9 @@ use crate::online::CONNECT_HINT_TEXT;
 use crate::reveal::Reveal;
 use crate::sandbox::{SandboxSize, Scene};
 use crate::settings::Settings;
-use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, thumb_rect};
+use crate::settings_screen::{
+    SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset, thumb_rect,
+};
 use crate::setup::{
     LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, SetupTab, TURN_SECONDS_CHOICES, UNIT_CHOICES,
     seat_label,
@@ -813,7 +815,9 @@ impl UiResources {
             } else {
                 colors.text
             };
-            self.draw_label(d, material.props().name_fr, &label_rect, scale, tint);
+            let room = label_rect.w - 2;
+            let name = fitted_material_label(*material, room, |text| self.text_width(text, scale));
+            self.draw_label(d, name, &label_rect, scale, tint);
         }
     }
 
@@ -1391,7 +1395,9 @@ impl UiResources {
             } else {
                 colors.text
             };
-            self.draw_label(d, material.props().name_fr, &label_rect, scale, tint);
+            let room = label_rect.w - 2;
+            let name = fitted_material_label(*material, room, |text| self.text_width(text, scale));
+            self.draw_label(d, name, &label_rect, scale, tint);
         }
         let tools = [
             (Icon::Paintbrush, !state.erasing, BuildAction::Paint),
@@ -1721,11 +1727,46 @@ impl UiResources {
         let colors = theme();
         let layout = view.layout;
         let mut actions = Vec::new();
+        let compact = layout.compact;
+        let hint = match view.tab {
+            _ if compact => None,
+            SettingsTab::Keyboard => None,
+            SettingsTab::Gamepad if view.pad_connected => Some(STICK_HINT),
+            SettingsTab::Gamepad => Some(NO_PAD_HINT),
+            SettingsTab::Graphics | SettingsTab::General => option_hint(view),
+        };
+        let capture_text = match (view.tab == SettingsTab::Gamepad, compact) {
+            (true, true) => "Appuyez sur un bouton",
+            (true, false) => "Appuyez sur un bouton (Options annule)",
+            (false, _) => "Appuyez sur une touche",
+        };
+        let status = match (view.capture, view.notice, hint) {
+            (Some(_), _, _) => Some((capture_text, colors.accent)),
+            (None, Some(text), _) => Some((text, colors.text_dim)),
+            (None, None, Some(text)) => Some((text, colors.text_dim)),
+            (None, None, None) => None,
+        };
         let title_rise = self.begin_row(d, 0, scale);
-        let card = card_around(layout.content(), &self.metrics(scale), screen);
-        self.draw_card(d, &shifted(&card, title_rise));
-        let title = shifted(&layout.title, title_rise);
-        self.draw_title(d, "Réglages", &title, scale * 2, colors.accent);
+        if compact {
+            let back = MenuButton::new("Retour").icon(Icon::ArrowLeft);
+            if self.menu_button(d, &shifted(&layout.back, title_rise), &back) {
+                actions.push(SettingsAction::Back);
+            }
+            let title = shifted(&layout.title, title_rise);
+            match status {
+                Some((text, tint)) => self.draw_centered(d, text, &title, scale, tint),
+                None => self.draw_title(d, "Réglages", &title, scale, colors.accent),
+            }
+            let defaults = MenuButton::new("Par défaut");
+            if self.menu_button(d, &shifted(&layout.defaults, title_rise), &defaults) {
+                actions.push(SettingsAction::Defaults);
+            }
+        } else {
+            let card = card_around(layout.content(), &self.metrics(scale), screen);
+            self.draw_card(d, &shifted(&card, title_rise));
+            let title = shifted(&layout.title, title_rise);
+            self.draw_title(d, "Réglages", &title, scale * 2, colors.accent);
+        }
         let rise = self.begin_row(d, 1, scale);
         for (tab, rect) in SETTINGS_TABS.iter().zip(&layout.tabs) {
             let mut active = *tab == view.tab;
@@ -1740,31 +1781,16 @@ impl UiResources {
             SettingsTab::Graphics => self.draw_graphics_rows(d, scale, view, rise, &mut actions),
             SettingsTab::General => self.draw_general_rows(d, scale, view, rise, &mut actions),
         }
-        let hint = match view.tab {
-            SettingsTab::Keyboard => None,
-            SettingsTab::Gamepad if view.pad_connected => Some(STICK_HINT),
-            SettingsTab::Gamepad => Some(NO_PAD_HINT),
-            SettingsTab::Graphics | SettingsTab::General => option_hint(view),
-        };
-        let capture_text = if view.tab == SettingsTab::Gamepad {
-            "Appuyez sur un bouton (Options annule)"
-        } else {
-            "Appuyez sur une touche"
-        };
-        let status = match (view.capture, view.notice, hint) {
-            (Some(_), _, _) => Some((capture_text, colors.accent)),
-            (None, Some(text), _) => Some((text, colors.text_dim)),
-            (None, None, Some(text)) => Some((text, colors.text_dim)),
-            (None, None, None) => None,
-        };
-        if let Some((text, tint)) = status {
-            self.draw_centered(d, text, &shifted(&layout.notice, rise), scale, tint);
-        }
-        if self.button(d, bounds(&shifted(&layout.defaults, rise)), "Par défaut") {
-            actions.push(SettingsAction::Defaults);
-        }
-        if self.button(d, bounds(&shifted(&layout.back, rise)), "Retour") {
-            actions.push(SettingsAction::Back);
+        if !compact {
+            if let Some((text, tint)) = status {
+                self.draw_centered(d, text, &shifted(&layout.notice, rise), scale, tint);
+            }
+            if self.button(d, bounds(&shifted(&layout.defaults, rise)), "Par défaut") {
+                actions.push(SettingsAction::Defaults);
+            }
+            if self.button(d, bounds(&shifted(&layout.back, rise)), "Retour") {
+                actions.push(SettingsAction::Back);
+            }
         }
         self.end_reveal(d);
         actions
@@ -1870,11 +1896,24 @@ impl UiResources {
             }
         }
         let choices = options(view.web);
-        let rows = choices
-            .iter()
-            .skip(view.first_row)
-            .take(layout.visible_rows);
-        for (visible_index, option) in rows.enumerate() {
+        let offset = layout.row_offset;
+        for visible_index in 0..layout.visible_rows {
+            let global = view.first_row + visible_index;
+            if global < offset {
+                let current = view.settings.graphics.preset;
+                let row = OptionRow {
+                    visible_index,
+                    label: "Préréglage",
+                    value: current.label(),
+                    previous: SettingsAction::ChoosePreset(cycle_preset(current, -1)),
+                    next: SettingsAction::ChoosePreset(cycle_preset(current, 1)),
+                };
+                self.option_row(d, scale, view, rise, row, actions);
+                continue;
+            }
+            let Some(option) = choices.get(global - offset) else {
+                break;
+            };
             let value = view.settings.graphics.value_label(*option);
             let row = OptionRow {
                 visible_index,
@@ -1885,7 +1924,7 @@ impl UiResources {
             };
             self.option_row(d, scale, view, rise, row, actions);
         }
-        self.draw_scroll_bar(d, view, rise, choices.len());
+        self.draw_scroll_bar(d, view, rise, layout.total_rows);
     }
 
     fn draw_controls_rows(

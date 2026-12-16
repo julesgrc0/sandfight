@@ -166,6 +166,24 @@ impl ScrollbarGrab {
     }
 }
 
+pub fn fitted_material_label(
+    material: sf_sim::Material,
+    room: i32,
+    width: impl Fn(&str) -> i32,
+) -> &'static str {
+    use sf_sim::Material;
+    let full = material.props().name_fr;
+    if width(full) <= room {
+        return full;
+    }
+    match material {
+        Material::Gunpowder => "Poudre",
+        Material::Obsidian => "Obsid.",
+        Material::Leaves => "Feuilles",
+        _ => full,
+    }
+}
+
 pub fn wheel_scroll(wheel: f32, scale: i32) -> i32 {
     (-wheel * (SCROLL_STEP * scale) as f32).round() as i32
 }
@@ -828,6 +846,32 @@ mod tests {
             assert!(last <= screen.1);
             assert_eq!(l.viewport.x, l.panel.x + l.panel.w);
         }
+    }
+
+    #[test]
+    fn sandbox_labels_fit_on_phones() {
+        use crate::ui::{SWATCH_INSET, SWATCH_MARGIN};
+        use sf_assets::Font;
+        use sf_sim::Material;
+
+        let font = Font::load();
+        let count = Material::paintable().count();
+        for screen in PHONE_SCREENS {
+            let l = sandbox_layout(screen, count, true, PanelView::default());
+            let scale = l.scale;
+            let width = |text: &str| font.measure(text).0 as i32 * scale;
+            let side = l.row * scale - 4;
+            for (rect, material) in l.materials.iter().zip(Material::paintable()) {
+                let room = rect.w - (SWATCH_INSET + side + SWATCH_MARGIN) - 2;
+                let label = fitted_material_label(material, room, width);
+                assert!(width(label) <= room, "{screen:?} {label} {}", width(label));
+            }
+        }
+        let wide = |text: &str| text.len() as i32 * 6;
+        assert_eq!(
+            fitted_material_label(Material::Gunpowder, 1000, wide),
+            Material::Gunpowder.props().name_fr
+        );
     }
 
     #[test]

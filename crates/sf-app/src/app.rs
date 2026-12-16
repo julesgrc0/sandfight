@@ -1412,7 +1412,7 @@ impl App {
                 self.commit_settings();
             }
         }
-        let total = tab.row_count(IS_WEB);
+        let total = layout.total_rows;
         let visible = layout.visible_rows;
         let mut first_row = self.settings_state.first_row;
         if layout.list.contains(input.mouse) {

@@ -1,8 +1,10 @@
 use crate::bindings::{ALL_ACTIONS, Action, SLOTS, displayable_glyph};
+use crate::compact_plan::{compact_plan, is_compact};
 use crate::general_settings::GENERAL_OPTIONS;
-use crate::graphics::{PRESETS, options};
+use crate::graphics::{PRESETS, Preset, options};
 use crate::input::Key;
 use crate::layout::Rect;
+use crate::menu_plan::MenuMetrics;
 
 pub const PANEL_WIDTH: i32 = 400;
 const MARGIN_TOP: i32 = 6;
@@ -106,6 +108,9 @@ pub struct SettingsLayout {
     pub notice: Rect,
     pub defaults: Rect,
     pub back: Rect,
+    pub compact: bool,
+    pub total_rows: usize,
+    pub row_offset: usize,
     row_x: i32,
     row_width: i32,
 }
@@ -125,6 +130,9 @@ pub fn settings_layout(
     coarse: bool,
     web: bool,
 ) -> SettingsLayout {
+    if is_compact(screen, MenuMetrics { scale, coarse }) {
+        return compact_layout(tab, screen, scale, coarse, web);
+    }
     let tabs: Vec<(bool, usize)> = SETTINGS_TABS
         .iter()
         .map(|tab| (tab.has_presets(), tab.row_count(web)))
@@ -137,6 +145,84 @@ pub fn settings_layout(
         tab.row_count(web),
         &tabs,
     )
+}
+
+fn compact_layout(
+    tab: SettingsTab,
+    screen: (i32, i32),
+    scale: i32,
+    coarse: bool,
+    web: bool,
+) -> SettingsLayout {
+    let metrics = MenuMetrics { scale, coarse };
+    let plan = compact_plan(screen, metrics, true, true);
+    let gap = GAP * scale;
+    let row = plan.back.h;
+    let pitch = row + gap;
+    let row_offset = usize::from(tab.has_presets());
+    let total_rows = tab.row_count(web) + row_offset;
+    let fitting = (plan.body.h / pitch).max(1) as usize;
+    let visible_rows = total_rows.clamp(1, fitting);
+    let list = Rect {
+        x: plan.body.x,
+        y: plan.body.y,
+        w: plan.body.w,
+        h: visible_rows as i32 * pitch,
+    };
+    let tab_band = plan.tabs.map_or(plan.body, |tabs| Rect {
+        x: tabs[0].x,
+        y: tabs[0].y,
+        w: tabs[1].x + tabs[1].w - tabs[0].x,
+        h: tabs[0].h,
+    });
+    let count = SETTINGS_TABS.len() as i32;
+    let tab_width = (tab_band.w - gap * (count - 1)) / count;
+    let tabs = (0..count)
+        .map(|index| Rect {
+            x: tab_band.x + index * (tab_width + gap),
+            y: tab_band.y,
+            w: tab_width,
+            h: row,
+        })
+        .collect();
+    let hit_width = BAR_HIT_WIDTH * scale;
+    let bar_width = if coarse {
+        COARSE_BAR_WIDTH
+    } else {
+        FINE_BAR_WIDTH
+    } * scale;
+    let bar_hit = Rect {
+        x: list.x + list.w - hit_width,
+        y: list.y,
+        w: hit_width,
+        h: list.h,
+    };
+    let bar = Rect {
+        x: bar_hit.x + (hit_width - bar_width) / 2,
+        y: list.y,
+        w: bar_width,
+        h: list.h,
+    };
+    SettingsLayout {
+        scale,
+        title: plan.title,
+        tabs,
+        presets: Vec::new(),
+        list,
+        bar,
+        bar_hit,
+        row_pitch: pitch,
+        row,
+        visible_rows,
+        notice: plan.title,
+        defaults: plan.action.unwrap_or(plan.title),
+        back: plan.back,
+        compact: true,
+        total_rows,
+        row_offset,
+        row_x: list.x,
+        row_width: list.w - hit_width - gap,
+    }
 }
 
 fn build_layout(
@@ -261,6 +347,9 @@ fn build_layout(
         notice,
         defaults,
         back,
+        compact: false,
+        total_rows: rows,
+        row_offset: 0,
         row_x: x,
         row_width: width - hit_width - gap,
     }
@@ -268,6 +357,14 @@ fn build_layout(
 
 impl SettingsLayout {
     pub fn content(&self) -> Rect {
+        if self.compact {
+            return Rect {
+                x: self.back.x,
+                y: self.back.y,
+                w: self.defaults.x + self.defaults.w - self.back.x,
+                h: self.list.y + self.list.h - self.back.y,
+            };
+        }
         Rect {
             x: self.title.x,
             y: self.title.y,
@@ -386,6 +483,16 @@ pub fn first_row_at(track: &Rect, mouse_y: f32, total: usize, visible: usize) ->
     (ratio * hidden as f32).round() as usize
 }
 
+pub fn cycle_preset(current: Preset, direction: i32) -> Preset {
+    let count = PRESETS.len() as i32;
+    let next = match PRESETS.iter().position(|preset| *preset == current) {
+        Some(position) => (position as i32 + direction).rem_euclid(count),
+        None if direction >= 0 => 0,
+        None => count - 1,
+    };
+    PRESETS[next as usize]
+}
+
 pub fn page_first_row(
     first: usize,
     total: usize,
@@ -493,12 +600,25 @@ mod tests {
                 assert!(layout.title.x >= 0);
                 assert!(layout.title.x + layout.title.w <= screen.0);
                 assert!(layout.tabs.iter().all(|tab| tab.x + tab.w <= screen.0));
-                assert!(layout.defaults.x + layout.defaults.w + layout.back.w <= screen.0);
+                if layout.compact {
+                    assert!(layout.defaults.x + layout.defaults.w <= screen.0);
+                } else {
+                    assert!(layout.defaults.x + layout.defaults.w + layout.back.w <= screen.0);
+                }
                 assert!(layout.back.h >= if coarse { 44 } else { 0 });
                 assert!(layout.list.x + layout.list.w <= screen.0);
                 assert!(layout.back.y + layout.back.h <= screen.1);
-                assert!(layout.list.y + layout.list.h <= layout.notice.y);
-                assert!(layout.visible_rows >= 1);
+                if !layout.compact {
+                    assert!(layout.list.y + layout.list.h <= layout.notice.y);
+                }
+                assert!(
+                    layout.visible_rows
+                        >= if layout.compact {
+                            layout.total_rows.min(4)
+                        } else {
+                            1
+                        }
+                );
                 if tab.has_options() {
                     let last = layout.option_rects(layout.visible_rows - 1);
                     assert!(last.right.y + last.right.h <= layout.list.y + layout.list.h);
@@ -514,6 +634,69 @@ mod tests {
                 }
             }
         }
+    }
+
+    const PHONE_SIZES: [(i32, i32); 3] = [(844, 390), (740, 360), (667, 375)];
+
+    #[test]
+    fn compact_settings_show_at_least_four_rows() {
+        for tab in SETTINGS_TABS {
+            for screen in PHONE_SIZES {
+                let layout = settings_layout(tab, screen, 2, true, false);
+                assert!(layout.compact);
+                assert!(
+                    layout.visible_rows >= layout.total_rows.min(4),
+                    "{tab:?} {screen:?} {}",
+                    layout.visible_rows
+                );
+                let mut zones = vec![layout.back, layout.defaults, layout.title, layout.list];
+                zones.extend(layout.tabs.iter().copied());
+                for zone in &zones {
+                    assert!(zone.x >= 0 && zone.y >= 0, "{tab:?} {screen:?} {zone:?}");
+                    assert!(zone.x + zone.w <= screen.0, "{tab:?} {screen:?} {zone:?}");
+                    assert!(zone.y + zone.h <= screen.1, "{tab:?} {screen:?} {zone:?}");
+                }
+                assert!(layout.back.y + layout.back.h <= layout.tabs[0].y);
+                assert!(layout.tabs[0].y + layout.tabs[0].h <= layout.list.y);
+                let last = layout.row_rects(layout.visible_rows - 1).1[1];
+                assert!(last.y + last.h <= layout.list.y + layout.list.h);
+                assert!(last.x + last.w <= layout.bar_hit.x);
+            }
+        }
+    }
+
+    #[test]
+    fn compact_settings_keep_back_left_and_defaults_right() {
+        for tab in SETTINGS_TABS {
+            for screen in PHONE_SIZES {
+                let layout = settings_layout(tab, screen, 2, true, false);
+                assert!(layout.back.x < screen.0 / 2);
+                assert!(layout.defaults.x > screen.0 / 2);
+                assert_eq!(layout.back.y, layout.defaults.y);
+                assert!(layout.back.x + layout.back.w <= layout.title.x);
+                assert!(layout.title.x + layout.title.w <= layout.defaults.x);
+            }
+        }
+    }
+
+    #[test]
+    fn preset_row_cycles_presets() {
+        use crate::graphics::GraphicsSettings;
+        let mut graphics = GraphicsSettings::for_preset(Preset::Balanced, false);
+        let start = graphics.preset;
+        for _ in 0..PRESETS.len() {
+            let next = cycle_preset(graphics.preset, 1);
+            graphics.choose_preset(next, false);
+            assert_eq!(graphics.preset, next);
+        }
+        assert_eq!(graphics.preset, start);
+        assert_eq!(cycle_preset(Preset::Economy, -1), Preset::Ultra);
+        assert_eq!(cycle_preset(Preset::Custom, 1), Preset::Economy);
+        assert_eq!(cycle_preset(Preset::Custom, -1), Preset::Ultra);
+        assert_eq!(
+            cycle_preset(cycle_preset(Preset::Quality, 1), -1),
+            Preset::Quality
+        );
     }
 
     #[test]
@@ -629,6 +812,9 @@ mod tests {
             for web in [false, true] {
                 for (screen, scale, coarse) in SIZES {
                     let layout = settings_layout(tab, screen, scale, coarse, web);
+                    if layout.compact {
+                        continue;
+                    }
                     let rows = tab.row_count(web);
                     let pitch = layout.row_pitch;
                     let bottom = layout.back.y + layout.back.h;
@@ -689,14 +875,17 @@ mod tests {
         for tab in SETTINGS_TABS {
             for (screen, scale, coarse) in SIZES {
                 let layout = settings_layout(tab, screen, scale, coarse, false);
-                if tab == SettingsTab::Graphics {
+                if tab == SettingsTab::Graphics && layout.compact {
+                    assert!(layout.presets.is_empty());
+                    assert_eq!(layout.row_offset, 1);
+                } else if tab == SettingsTab::Graphics {
                     assert_eq!(layout.presets.len(), PRESETS.len());
                     for preset in &layout.presets {
                         assert!(preset.x >= layout.list.x);
                         assert!(preset.x + preset.w <= layout.list.x + layout.list.w);
                         assert!(preset.y + preset.h <= layout.list.y);
                     }
-                    assert!(layout.visible_rows >= if coarse { 1 } else { 3 });
+                    assert!(layout.visible_rows >= if coarse { 4 } else { 3 });
                 } else {
                     assert!(layout.presets.is_empty());
                 }
