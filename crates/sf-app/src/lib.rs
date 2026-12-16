@@ -13,6 +13,7 @@ pub mod bench_checks;
 pub mod bench_run;
 pub mod bindings;
 pub mod brush;
+pub mod calendar;
 pub mod camera;
 pub mod controls;
 pub mod cues;
