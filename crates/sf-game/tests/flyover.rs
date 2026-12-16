@@ -6,8 +6,8 @@ use sf_game::tuning::{
 };
 use sf_game::tuning::{PLANE_MARGIN, TRANSPORT_CROSSING_TICKS};
 use sf_game::{
-    Buttons, Command, CrateRate, Flyover, FlyoverKind, Game, GameEvent, GameSettings, MapSize,
-    Motion, Phase, TickInput, Unit, UnitControl, WeaponKind, damage_units, step_unit,
+    Buttons, Command, CrateRate, Flyover, FlyoverKind, Game, GameEvent, GameSettings, LoadError,
+    MapSize, Motion, Phase, TickInput, Unit, UnitControl, WeaponKind, damage_units, step_unit,
 };
 use support::{calm_settings, flat_map, flat_map_of, held, idle, step_until, to_phase};
 
@@ -329,4 +329,66 @@ fn resolve_waits_for_planes() {
         game.step(&idle());
     }
     assert!(game.flyovers().is_empty());
+}
+
+fn plane_run(seed: u64) -> Vec<u64> {
+    let settings = GameSettings {
+        units_per_player: 1,
+        turn_seconds: 5,
+        crates: CrateRate::Frequent,
+        ..calm_settings()
+    };
+    let spawns = [IVec2 { x: 225, y: 0 }, IVec2 { x: 315, y: 0 }];
+    let mut game = Game::with_spawns(settings, 2, &flat_map(), seed, &spawns);
+    to_phase(&mut game, Phase::Action);
+    call_strike(&mut game, 240);
+    let mut hashes = Vec::new();
+    let mut crate_flights = 0;
+    for _ in 0..3000 {
+        game.step(&idle());
+        crate_flights += game
+            .drain_events()
+            .iter()
+            .filter(|event| {
+                matches!(
+                    event,
+                    GameEvent::FlyoverStarted {
+                        kind: FlyoverKind::Supply
+                    }
+                )
+            })
+            .count();
+        hashes.push(game.checksum());
+    }
+    assert!(crate_flights > 0);
+    hashes
+}
+
+#[test]
+fn two_runs_stay_identical_with_planes() {
+    assert_eq!(plane_run(9), plane_run(9));
+}
+
+#[test]
+fn flyovers_survive_save_and_load() {
+    let mut original = dropping_game(crowded_settings(), 2);
+    for _ in 0..40 {
+        original.step(&idle());
+    }
+    assert!(!original.flyovers().is_empty());
+    let mut loaded = Game::load(&original.save()).expect("load");
+    assert_eq!(loaded.flyovers(), original.flyovers());
+    assert_eq!(loaded.checksum(), original.checksum());
+    for _ in 0..600 {
+        original.step(&idle());
+        loaded.step(&idle());
+        assert_eq!(loaded.checksum(), original.checksum());
+    }
+}
+
+#[test]
+fn version_three_saves_are_rejected() {
+    let mut bytes = dropping_game(crowded_settings(), 2).save();
+    bytes[0] = 3;
+    assert!(matches!(Game::load(&bytes), Err(LoadError::BadVersion(3))));
 }

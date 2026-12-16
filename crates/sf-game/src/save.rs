@@ -1,10 +1,11 @@
+use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::game::Game;
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::unit::{Facing, Motion, Unit};
 use sf_core::{Fx, FxVec2, StateHasher};
 
-const SAVE_VERSION: u8 = 3;
+const SAVE_VERSION: u8 = 4;
 const HEALTH_CRATE_CODE: u8 = 255;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -122,6 +123,10 @@ impl Game {
         hasher.write_u32(self.turns_played);
         hasher.write_i32(self.lava_level);
         hasher.write_u8(self.season.map_or(u8::MAX, |season| season.index() as u8));
+        hasher.write_u32(self.flyovers.len() as u32);
+        for flyover in &self.flyovers {
+            write_flyover(hasher, flyover);
+        }
     }
 
     pub fn save(&self) -> Vec<u8> {
@@ -153,6 +158,15 @@ impl Game {
         }
     }
 
+    fn flyovers_consistent(&self) -> bool {
+        self.flyovers.iter().all(|flyover| {
+            flyover.cargo.iter().all(|item| match *item {
+                Cargo::Unit(id) => usize::from(id) < self.units.len(),
+                _ => true,
+            })
+        })
+    }
+
     fn is_consistent(&self) -> bool {
         let per_player = usize::from(self.settings.units_per_player);
         let total = self.player_count * per_player;
@@ -170,6 +184,7 @@ impl Game {
             && units_valid
             && self.active_player.is_none_or(|p| usize::from(p) < players)
             && self.last_player.is_none_or(|p| usize::from(p) < players)
+            && self.flyovers_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -220,6 +235,40 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     hasher.write_i32(unit.aim_degrees);
     hasher.write_u32(unit.walk_clock);
     hasher.write_u32(unit.hazard_clock);
+}
+
+fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
+    match flyover.kind {
+        FlyoverKind::Transport => hasher.write_u8(0),
+        FlyoverKind::Supply => hasher.write_u8(1),
+        FlyoverKind::Strike { owner } => {
+            hasher.write_u8(2);
+            hasher.write_u8(owner);
+        }
+    }
+    hasher.write_u64(flyover.started);
+    hasher.write_u8(u8::from(flyover.from_left));
+    hasher.write_u32(flyover.cargo.len() as u32);
+    for item in &flyover.cargo {
+        match *item {
+            Cargo::Unit(id) => {
+                hasher.write_u8(0);
+                hasher.write_u8(id);
+            }
+            Cargo::Crate { kind, x } => {
+                hasher.write_u8(1);
+                hasher.write_u8(match kind {
+                    CrateKind::Health => HEALTH_CRATE_CODE,
+                    CrateKind::Ammo(weapon) => weapon.index() as u8,
+                });
+                hasher.write_i32(x);
+            }
+            Cargo::Missile { x } => {
+                hasher.write_u8(2);
+                hasher.write_i32(x);
+            }
+        }
+    }
 }
 
 fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
