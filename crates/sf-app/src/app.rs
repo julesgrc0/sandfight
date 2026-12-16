@@ -37,6 +37,7 @@ use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
 use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows};
 use crate::particles::{Particles, palette_from_rgba};
+use crate::reactions::Reactions;
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::screens::{
@@ -192,6 +193,7 @@ struct MatchRun {
     season_banner: Option<(Season, f32)>,
     motion: Motion,
     tracker: UnitTracker,
+    reactions: Reactions,
     acknowledged: Option<usize>,
     card_for: Option<usize>,
     clock: f32,
@@ -239,6 +241,7 @@ impl MatchRun {
         self.controls.reset();
         self.motion.clear();
         self.particles.clear();
+        self.reactions.clear();
         self.season_fall.clear();
         self.season_banner = None;
     }
@@ -833,6 +836,7 @@ impl App {
             season_banner: None,
             motion: Motion::new(),
             tracker: UnitTracker::new(),
+            reactions: Reactions::new((SEED ^ (self.rl.get_time() * 1000.0) as u64) as u32),
             acknowledged: None,
             card_for: None,
             clock: 0.0,
@@ -2005,7 +2009,9 @@ impl App {
             run.power_marks.observe(game);
             let tick = game.tick();
             let round = game.round();
-            for event in source.drain_events() {
+            let events = source.drain_events();
+            run.reactions.observe(&events, source.game()?);
+            for event in events {
                 if let Some(cue) = cue_for(&event)
                     && let Some(audio) = &self.audio
                 {
@@ -2066,6 +2072,7 @@ impl App {
         let dirty = source.take_render_dirty();
         let game = source.game()?;
         run.tracker.observe(game.units(), game.tick());
+        run.reactions.sense(game, frame_seconds);
         run.effects.advance(dt);
         run.particles.advance(dt);
         run.season_fall
@@ -2102,6 +2109,7 @@ impl App {
             run.hud_anim.snap();
             run.grid.invalidate();
             run.motion.clear();
+            run.reactions.clear();
         }
         if !graphics.animations {
             run.hud_anim.snap();
@@ -2159,6 +2167,8 @@ impl App {
                 seconds: run.clock,
                 guide,
                 marks: &run.power_marks,
+                reactions: &run.reactions,
+                animations: graphics.animations,
             },
         );
         run.season_fall.draw(&mut d, scale);
