@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod aim_guide;
 pub mod anim;
 pub mod app;
 pub mod atlas;

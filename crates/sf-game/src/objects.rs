@@ -1,7 +1,7 @@
 use crate::event::GameEvent;
 use crate::game::Game;
 use crate::tuning::{
-    CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
+    CRATE_AMMO, CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
     MINE_FUSE_TICKS, MINE_TRIGGER_RADIUS,
 };
 use crate::weapon::WeaponKind;
@@ -220,7 +220,7 @@ impl Game {
             CrateKind::Ammo(weapon) => {
                 let count = &mut self.ammo[usize::from(unit.player)][weapon.index()];
                 if *count >= 0 {
-                    *count = (*count + 1).min(MAX_AMMO);
+                    *count = (*count + CRATE_AMMO).min(MAX_AMMO);
                 }
             }
         }

@@ -1,3 +1,6 @@
+use crate::aim_guide::{
+    GuideShape, PowerMarks, gauge_rects, gauge_tint, guide_dots, power_fraction, power_percent,
+};
 use crate::camera::Camera;
 use crate::effects::{Effects, RingPhase};
 use crate::gfx::{color, faded, mixed};
@@ -69,6 +72,8 @@ pub struct WorldFrame<'a> {
     pub blend: Option<Blend<'a>>,
     pub light: bool,
     pub seconds: f32,
+    pub guide: Option<&'a GuideShape>,
+    pub marks: &'a PowerMarks,
 }
 
 pub struct HudFrame<'a> {
@@ -231,6 +236,30 @@ impl BattleView {
                 mirrored: unit.facing == Facing::Left,
             };
             self.draw_sprite(d, id, &placement);
+            if active
+                && game.charging()
+                && game.selected_weapon().spec().aiming == Aiming::AngleAndPower
+            {
+                let center = origin.0 + (width as f32 * zoom / 2.0).round() as i32;
+                let top = origin.1 + (height as f32 * zoom).round() as i32 + gap;
+                let rects = gauge_rects(
+                    center,
+                    top,
+                    zoom,
+                    game.power(),
+                    frame.marks.mark(unit.player),
+                );
+                for (rect, tint) in [
+                    (&rects.frame, theme().background),
+                    (&rects.track, theme().button),
+                    (&rects.fill, gauge_tint(power_fraction(game.power()))),
+                ] {
+                    d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(tint));
+                }
+                if let Some(mark) = &rects.mark {
+                    d.draw_rectangle(mark.x, mark.y, mark.w, mark.h, color(theme().text));
+                }
+            }
             let marked = game.active_unit() == Some(unit.id)
                 && matches!(game.phase(), Phase::TurnIntro | Phase::Action);
             if unit.alive {
@@ -270,10 +299,23 @@ impl BattleView {
                 &Placement::neutral(self.animation(id, tick), origin, zoom),
             );
         }
+        if let Some(guide) = frame.guide {
+            self.draw_guide(d, guide, zoom, &to_screen);
+        }
         self.draw_crosshair(d, game, zoom, &to_screen);
         self.draw_grains(d, frame.particles, zoom, &to_screen);
         if frame.light {
             self.draw_lights(d, frame.effects, zoom, &to_screen);
+        }
+        for floater in frame.effects.floaters() {
+            let (x, y) = to_screen((floater.x, floater.y.round() as i32));
+            let size = ui.text_width(floater.text, 1);
+            let at = (x - size / 2, y - ui.text_size(1));
+            for (dx, dy) in [(-gap, 0), (gap, 0), (0, -gap), (0, gap)] {
+                let outline = faded(theme().background, floater.alpha);
+                ui.draw_text(d, floater.text, (at.0 + dx, at.1 + dy), 1, outline);
+            }
+            ui.draw_text(d, floater.text, at, 1, faded(theme().accent, floater.alpha));
         }
         for ring in frame.effects.rings() {
             let center = to_screen((ring.x, ring.y));
@@ -378,6 +420,21 @@ impl BattleView {
                 SpriteId::ProjMineArmed,
                 &Placement::neutral(frame, origin, zoom),
             );
+        }
+    }
+
+    fn draw_guide(
+        &self,
+        d: &mut impl RaylibDraw,
+        guide: &GuideShape,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let dot = zoom.round().max(1.0) as i32;
+        let tint = color(theme().text);
+        for cell in guide_dots(guide) {
+            let at = to_screen(cell);
+            d.draw_rectangle(at.0, at.1, dot, dot, tint);
         }
     }
 
@@ -520,6 +577,17 @@ impl BattleView {
             scale,
             colors.text_dim,
         );
+        if game.charging() && weapon.spec().aiming == Aiming::AngleAndPower {
+            let percent = format!("Puissance : {} %", power_percent(game.power()));
+            let tint = gauge_tint(power_fraction(game.power()));
+            ui.draw_text(
+                d,
+                &percent,
+                (text_x, card.y + 2 * ui.text_size(scale)),
+                scale,
+                tint,
+            );
+        }
     }
 
     fn draw_card(

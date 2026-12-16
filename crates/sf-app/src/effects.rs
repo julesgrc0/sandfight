@@ -4,6 +4,9 @@ pub const RING_SECONDS: f32 = 0.2;
 pub const SHAKE_SECONDS: f32 = 1.0 / 6.0;
 pub const WHITE_SECONDS: f32 = 0.1;
 pub const LIGHT_SECONDS: f32 = 0.2;
+pub const FLOATER_SECONDS: f32 = 1.5;
+pub const FLOATER_RISE_CELLS: f32 = 12.0;
+const FLOATER_FADE_START: f32 = 0.6;
 const SHAKE_HORIZONTAL_HZ: f32 = 30.0;
 const SHAKE_VERTICAL_HZ: f32 = 15.0;
 const TAU: f32 = std::f32::consts::TAU;
@@ -38,8 +41,24 @@ struct Burst {
     age: f32,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Floater<'a> {
+    pub x: i32,
+    pub y: f32,
+    pub text: &'a str,
+    pub alpha: f32,
+}
+
+struct Announcement {
+    x: i32,
+    y: i32,
+    text: String,
+    age: f32,
+}
+
 pub struct Effects {
     bursts: Vec<Burst>,
+    announcements: Vec<Announcement>,
     shake_amplitude: f32,
     shake_age: f32,
 }
@@ -54,6 +73,7 @@ impl Effects {
     pub fn new() -> Effects {
         Effects {
             bursts: Vec::new(),
+            announcements: Vec::new(),
             shake_amplitude: 0.0,
             shake_age: SHAKE_SECONDS,
         }
@@ -73,6 +93,29 @@ impl Effects {
         }
     }
 
+    pub fn announce(&mut self, x: i32, y: i32, text: String) {
+        self.announcements.push(Announcement {
+            x,
+            y,
+            text,
+            age: 0.0,
+        });
+    }
+
+    pub fn floaters(&self) -> impl Iterator<Item = Floater<'_>> {
+        self.announcements.iter().map(|announcement| {
+            let progress = (announcement.age / FLOATER_SECONDS).clamp(0.0, 1.0);
+            let fading =
+                ((progress - FLOATER_FADE_START) / (1.0 - FLOATER_FADE_START)).clamp(0.0, 1.0);
+            Floater {
+                x: announcement.x,
+                y: announcement.y as f32 - FLOATER_RISE_CELLS * ease_out_cubic(progress),
+                text: &announcement.text,
+                alpha: 1.0 - fading,
+            }
+        })
+    }
+
     pub fn shake_magnitude(&self) -> f32 {
         if self.shake_age >= SHAKE_SECONDS {
             return 0.0;
@@ -87,6 +130,11 @@ impl Effects {
             burst.age += dt;
         }
         self.bursts.retain(|burst| burst.age < RING_SECONDS);
+        for announcement in &mut self.announcements {
+            announcement.age += dt;
+        }
+        self.announcements
+            .retain(|announcement| announcement.age < FLOATER_SECONDS);
         self.shake_age = (self.shake_age + dt).min(SHAKE_SECONDS);
     }
 
@@ -242,6 +290,24 @@ mod tests {
         effects.explode(0, 0, 40);
         effects.explode(0, 0, 8);
         assert_eq!(effects.shake_magnitude(), 10.0);
+    }
+
+    #[test]
+    fn announcement_rises_fades_and_disappears_after_a_second_and_a_half() {
+        for rate in [30, 60, 144] {
+            let mut effects = Effects::new();
+            effects.announce(4, 40, "+25 PV".to_string());
+            let first = effects.floaters().next().expect("floater");
+            assert_eq!((first.x, first.y, first.alpha), (4, 40.0, 1.0));
+            run(&mut effects, 0.75, rate);
+            let middle = effects.floaters().next().expect("floater");
+            assert!(middle.y < 40.0 && middle.alpha == 1.0, "{rate}");
+            run(&mut effects, 0.6, rate);
+            let late = effects.floaters().next().expect("floater");
+            assert!(late.alpha < 1.0 && late.alpha > 0.0, "{rate}");
+            run(&mut effects, 0.2, rate);
+            assert_eq!(effects.floaters().count(), 0, "{rate}");
+        }
     }
 
     #[test]
