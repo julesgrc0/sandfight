@@ -50,7 +50,7 @@ pub(crate) fn tall_grass(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
         for offset in 0..width {
             let column = x + offset;
             let surface = terrain.surface_at(column);
-            if canvas.get(column, surface) != ground {
+            if terrain.is_occupied(column, column) || canvas.get(column, surface) != ground {
                 continue;
             }
             let edge = offset == 0 || offset == width - 1;
