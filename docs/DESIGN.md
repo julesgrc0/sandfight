@@ -237,6 +237,15 @@ Audio : sons synthétisés au démarrage (aucun fichier), volume réglable ; sur
 
 Plateforme : lien sf:// enregistré par l'application (registre Windows HKCU, fichier .desktop sous Linux, Info.plist du bundle macOS avec gestion de l'Apple Event d'URL) ; sur le web le code arrive par `#join=CODE`.
 
+### 9.1 Décor de l'île
+
+- Derrière le terrain, dans l'ordre : ciel en quatre bandes (chaque raccord est un damier de deux rangées, les bandes viennent de la teinte du ciel de la saison et s'éclaircissent vers l'horizon, orangées à Halloween, rosées à la Saint-Valentin), îles lointaines (parallaxe 0,2), mer lointaine (horizon clair, deux bandes de teintes moyennes, fond sombre, au plus 32 reflets qui changent toutes les demi-secondes), nuages lointains (parallaxe 0,45, transparents, sans interaction), nuages proches, oiseaux et flotteurs, puis le terrain.
+- Les nuages proches dérivent avec le vent (0,8 cellule par seconde vers la droite plus 5 fois le vent normalisé) et reviennent par l'autre bord. Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées qui s'écartent de la ligne de vol et s'effacent en 1,5 s ; un nouveau nuage arrive du bord au vent 8 à 14 s plus tard.
+- Les oiseaux suivent le look : mouettes (printemps, été, Pâques, fête nationale), oies en V (automne), chauves-souris (Halloween), rien en hiver, à Noël, au Nouvel An et à la Saint-Valentin. Au plus deux vols à la fois. Une explosion à 30 cellules ou moins fait fuir un oiseau pendant 1,5 s, à vitesse double, vers le haut. Bateaux (été, fête nationale) et banquises (hiver, Noël, Nouvel An) flottent sur la mer ouverte.
+- Les grottes et les tunnels montrent une paroi de roche sombre (Rock à 40 %) au lieu du ciel : toute cellule vide sous la première cellule qui bloque le ciel de sa colonne. Le bois, les feuilles, l'herbe, la neige, la fumée, la vapeur, le feu et les corps ne bloquent pas le ciel.
+- Réglages : le niveau de particules divise par deux (arrondi au-dessus) les nuages, les oiseaux et les flotteurs ; à Aucune il ne reste que la moitié des nuages proches, sans bouffées. Sans animations, rien ne bouge et aucun oiseau ne vole.
+- Le décor est visuel seulement : il n'entre ni dans l'état du jeu ni dans le hachage et utilise son propre générateur de hasard. Il est actif en combat et sur l'accueil, pas dans le bac à sable ni en construction.
+
 ## 10. Assets
 
 - Sprites : format texte maison `.sfs` (grilles de caractères sur une palette partagée de 32 couleurs), versionné et lisible, converti en textures au démarrage ; couleurs d'équipe par substitution des clés `1`, `2`, `3`.
