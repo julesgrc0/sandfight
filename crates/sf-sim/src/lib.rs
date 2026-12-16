@@ -21,5 +21,5 @@ pub use event::SimEvent;
 pub use explode::ExplosionReport;
 pub use material::{Material, MaterialKind, MaterialProps};
 pub use query::RayHit;
-pub use render::cell_rgba;
+pub use render::{Accent, RenderPalette, cell_rgba};
 pub use world::{StepStats, World};

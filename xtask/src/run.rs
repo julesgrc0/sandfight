@@ -82,6 +82,12 @@ pub fn sheets() -> Result<()> {
             .arg(&out),
         "planches de contact",
     )?;
+    run_step(
+        cargo()
+            .args(["run", "-p", "sf-app", "--example", "season_swatches", "--"])
+            .arg(&out),
+        "planche des saisons",
+    )?;
     println!("planches : {}", out.display());
     Ok(())
 }

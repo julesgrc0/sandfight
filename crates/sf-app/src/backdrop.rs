@@ -1,6 +1,7 @@
 use crate::calendar::Theme;
 use crate::gfx::{GridView, color, faded};
 use crate::graphics::ParticleLevel;
+use crate::look::Look;
 use crate::particles::Particles;
 use crate::town::Town;
 use crate::town::cycle::TownPhase;
@@ -198,6 +199,17 @@ impl TownSprites {
     }
 }
 
+fn palette_view(
+    rl: &mut RaylibHandle,
+    thread: &RaylibThread,
+    size: (i32, i32),
+    theme: Theme,
+) -> GridView {
+    let mut view = GridView::new(rl, thread, size, size);
+    view.set_palette(Look::resolve(None, theme).palette());
+    view
+}
+
 pub struct Backdrop {
     town: Town,
     decor: Decor,
@@ -223,7 +235,7 @@ impl Backdrop {
             decor: Decor::new(&town, seed),
             town,
             particles: Particles::new(seed as u32 | 1),
-            view: GridView::new(rl, thread, size, size),
+            view: palette_view(rl, thread, size, theme),
             sprites: TownSprites::load(rl, thread),
             theme,
             seed,
@@ -241,6 +253,7 @@ impl Backdrop {
         self.town = Town::new(seed, theme, false);
         self.decor = Decor::new(&self.town, seed);
         self.particles.clear();
+        self.view.set_palette(Look::resolve(None, theme).palette());
         self.view.invalidate();
         self.accumulator = 0.0;
         self.flash = 0.0;
@@ -294,11 +307,10 @@ impl Backdrop {
             economy,
         );
         if animated {
-            let screen = (rl.get_screen_width(), rl.get_screen_height());
             let step = frame_seconds.clamp(0.0, 0.1);
             self.react(&blasts, level);
             self.particles.advance(step);
-            self.decor.advance(step, self.town.phase(), screen, level);
+            self.decor.advance(step, self.town.phase(), level);
             self.flash = (self.flash - FLASH_DECAY_PER_SECOND * step).max(0.0);
         }
         self.view
@@ -358,7 +370,6 @@ impl Backdrop {
                 color(faded(grain.tint, grain.alpha())),
             );
         }
-        self.decor.fall().draw(d, (cover.scale + 1) / 2);
         if self.flash > 0.0 {
             d.draw_rectangle(
                 0,
