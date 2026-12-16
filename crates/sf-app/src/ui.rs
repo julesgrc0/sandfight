@@ -8,7 +8,7 @@ use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
-use crate::layout::{Layout, PAD, ROW, Rect as ViewRect};
+use crate::layout::{Layout, PAD, Rect as ViewRect};
 use crate::menu_plan::{
     MenuMetrics, MenuPlan, Slot, card_around, client_items, host_items, join_items, result_items,
     setup_items, titled_items,
@@ -721,6 +721,46 @@ impl UiResources {
         clicked
     }
 
+    pub fn draw_sandbox_back(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        layout: &Layout,
+        locked: bool,
+    ) -> bool {
+        if !layout.has_back() {
+            return false;
+        }
+        self.update_text_size(d, layout.scale);
+        if !layout.collapsed {
+            let band = layout.header_band();
+            d.draw_rectangle(
+                band.x,
+                band.y,
+                (band.w - border(self.scale())).max(0),
+                band.h,
+                self.tint(theme().panel),
+            );
+        }
+        self.dense.set(true);
+        if locked {
+            d.gui_lock();
+        }
+        let clicked = if layout.collapsed {
+            self.icon_button(d, &layout.back, Icon::ArrowLeft, false, layout.scale)
+        } else {
+            self.press(
+                d,
+                bounds(&layout.back),
+                ("Retour", Some(Icon::ArrowLeft)),
+                Emphasis::Normal,
+                true,
+            )
+        };
+        d.gui_unlock();
+        self.dense.set(false);
+        clicked
+    }
+
     fn draw_side_panel(&self, d: &mut impl RaylibDraw, panel: &ViewRect) {
         let colors = theme();
         let edge = border(self.scale());
@@ -750,7 +790,7 @@ impl UiResources {
     ) {
         let colors = theme();
         let scale = layout.scale;
-        let side = ROW * scale - 4;
+        let side = layout.row * scale - 4;
         for (rect, (material, swatch)) in layout.materials.iter().zip(&self.swatches) {
             let selected = state.selection.material == *material;
             let mut active = selected;
@@ -1326,7 +1366,7 @@ impl UiResources {
         if locked {
             d.gui_lock();
         }
-        let side = ROW * scale - 4;
+        let side = layout.row * scale - 4;
         for (rect, material) in layout.materials.iter().zip(materials) {
             let selected = !state.erasing && state.material == *material;
             let mut active = selected;
@@ -1682,7 +1722,7 @@ impl UiResources {
         let layout = view.layout;
         let mut actions = Vec::new();
         let title_rise = self.begin_row(d, 0, scale);
-        let card = card_around(layout.content(), scale, screen);
+        let card = card_around(layout.content(), &self.metrics(scale), screen);
         self.draw_card(d, &shifted(&card, title_rise));
         let title = shifted(&layout.title, title_rise);
         self.draw_title(d, "Réglages", &title, scale * 2, colors.accent);

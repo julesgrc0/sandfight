@@ -393,6 +393,16 @@ mod tests {
     }
 
     #[test]
+    fn sandbox_back_returns_to_play_menu() {
+        let next = go(Screen::Sandbox, ScreenEvent::Back);
+        assert_eq!(next, Some(Screen::PlayMenu));
+        assert_eq!(
+            go(next.unwrap(), ScreenEvent::Menu(MenuItem::Sandbox)),
+            Some(Screen::Sandbox)
+        );
+    }
+
+    #[test]
     fn back_from_play_children_returns_to_play_menu() {
         for screen in [Screen::LocalSetup, Screen::OnlineMenu, Screen::Sandbox] {
             assert_eq!(go(screen, ScreenEvent::Back), Some(Screen::PlayMenu));
