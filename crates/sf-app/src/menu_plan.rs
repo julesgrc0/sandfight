@@ -399,13 +399,11 @@ pub fn card_around(content: Rect, scale: i32, screen: (i32, i32)) -> Rect {
 pub fn settings_items() -> Vec<Item> {
     vec![
         Item::Legend,
-        Item::Label,
+        Item::Button,
+        Item::Button,
         Item::Button,
         Item::Label,
         Item::Button,
-        Item::Label,
-        Item::Button,
-        Item::Label,
         Item::Button,
         Item::Button,
         Item::Button,

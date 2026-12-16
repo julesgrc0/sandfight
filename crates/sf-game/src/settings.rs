@@ -1,3 +1,4 @@
+use crate::season::SeasonMode;
 use crate::tuning::{MAX_HP, TICKS_PER_SECOND};
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
@@ -109,6 +110,8 @@ pub struct GameSettings {
     #[serde(default)]
     pub terrain: TerrainMode,
     #[serde(default)]
+    pub seasons: SeasonMode,
+    #[serde(default)]
     pub aim_guide: AimGuide,
     pub max_players: u8,
     pub units_per_player: u8,
@@ -139,6 +142,7 @@ impl Default for GameSettings {
         GameSettings {
             map_size: MapSize::Medium,
             terrain: TerrainMode::Drawn,
+            seasons: SeasonMode::Off,
             aim_guide: AimGuide::Short,
             max_players: 4,
             units_per_player: 2,
@@ -176,6 +180,10 @@ impl GameSettings {
         GameSettings {
             map_size: self.map_size,
             terrain: self.terrain,
+            seasons: match self.terrain {
+                TerrainMode::Generated => self.seasons,
+                TerrainMode::Drawn => SeasonMode::Off,
+            },
             aim_guide: self.aim_guide,
             max_players: self.max_players.clamp(2, 8),
             units_per_player: self.units_per_player.clamp(1, 4),

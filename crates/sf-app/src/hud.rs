@@ -9,6 +9,7 @@ const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
 pub struct HudLayout {
     pub top_bar: Rect,
     pub wind: Rect,
+    pub season: Rect,
     pub timer: Rect,
     pub teams: Rect,
     pub weapon_card: Rect,
@@ -35,8 +36,14 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
         w: row * 8,
         h: row,
     };
+    let season = Rect {
+        x: wind.x - pad - row * 6,
+        y: pad,
+        w: row * 6,
+        h: row,
+    };
     let timer = Rect {
-        x: wind.x - pad - row * 4,
+        x: season.x - pad - row * 4,
         y: pad,
         w: row * 4,
         h: row,
@@ -80,6 +87,7 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
     HudLayout {
         top_bar,
         wind,
+        season,
         timer,
         teams,
         weapon_card,
@@ -191,11 +199,12 @@ mod tests {
                 h: screen.1,
             };
             assert!(inside(&hud.top_bar, &window));
-            for part in [&hud.teams, &hud.timer, &hud.wind] {
+            for part in [&hud.teams, &hud.timer, &hud.season, &hud.wind] {
                 assert!(inside(part, &hud.top_bar), "{part:?} {screen:?}");
             }
             assert!(!hud.teams.intersects(&hud.timer));
-            assert!(!hud.timer.intersects(&hud.wind));
+            assert!(!hud.timer.intersects(&hud.season));
+            assert!(!hud.season.intersects(&hud.wind));
             assert!(inside(&hud.weapon_menu, &window));
             assert_eq!(hud.weapon_cells.len(), WeaponKind::COUNT);
             for (i, a) in hud.weapon_cells.iter().enumerate() {

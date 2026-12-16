@@ -27,7 +27,7 @@ use crate::widget_style::{
 };
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
-use sf_game::{GameSettings, MapSize, TerrainMode};
+use sf_game::{GameSettings, MapSize, SeasonMode, TerrainMode};
 use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
 
@@ -1042,8 +1042,6 @@ impl UiResources {
         let scale = metrics.scale;
         let legend = plan.take().cell(metrics, 1, 0, 1);
         self.draw_legend(d, "Règles", &legend, scale);
-        let label_rect = plan.take().cell(metrics, 1, 0, 1);
-        self.draw_centered(d, "Taille de la carte", &label_rect, scale, colors.text);
         let sizes: Vec<(MapSize, String)> = MapSize::ALL
             .iter()
             .map(|size| (*size, size.name_fr().to_string()))
@@ -1051,14 +1049,23 @@ impl UiResources {
         if let Some(size) = self.toggle_row(d, &plan.take(), metrics, settings.map_size, &sizes) {
             actions.push(SetupAction::MapSize(size));
         }
-        let label_rect = plan.take().cell(metrics, 1, 0, 1);
-        self.draw_centered(d, "Terrain", &label_rect, scale, colors.text);
         let terrains: Vec<(TerrainMode, String)> = TerrainMode::ALL
             .iter()
-            .map(|mode| (*mode, mode.name_fr().to_string()))
+            .map(|mode| (*mode, format!("Terrain {}", mode.name_fr().to_lowercase())))
             .collect();
         if let Some(mode) = self.toggle_row(d, &plan.take(), metrics, settings.terrain, &terrains) {
             actions.push(SetupAction::Terrain(mode));
+        }
+        let generated = settings.terrain == TerrainMode::Generated;
+        let shown = if generated {
+            settings.seasons
+        } else {
+            SeasonMode::Off
+        };
+        let label = format!("Saisons : {}", shown.name_fr());
+        let seasons = MenuButton::new(&label).enabled(generated);
+        if self.menu_button(d, &plan.take().cell(metrics, 1, 0, 1), &seasons) {
+            actions.push(SetupAction::Seasons(shown.next()));
         }
         let label_rect = plan.take().cell(metrics, 1, 0, 1);
         self.draw_centered(d, "Unités par joueur", &label_rect, scale, colors.text);
@@ -1071,11 +1078,9 @@ impl UiResources {
         {
             actions.push(SetupAction::Units(count));
         }
-        let label_rect = plan.take().cell(metrics, 1, 0, 1);
-        self.draw_centered(d, "Temps par tour", &label_rect, scale, colors.text);
         let turns: Vec<(u32, String)> = TURN_SECONDS_CHOICES
             .iter()
-            .map(|seconds| (*seconds, format!("{seconds} s")))
+            .map(|seconds| (*seconds, format!("Tour {seconds} s")))
             .collect();
         if let Some(seconds) =
             self.toggle_row(d, &plan.take(), metrics, settings.turn_seconds, &turns)

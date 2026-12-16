@@ -1,5 +1,5 @@
 use crate::screens::ScreenEvent;
-use sf_game::{AimGuide, BotLevel, GameSettings, MapSize, TerrainMode};
+use sf_game::{AimGuide, BotLevel, GameSettings, MapSize, SeasonMode, TerrainMode};
 
 pub const MIN_SEATS: usize = 2;
 pub const MAX_SEATS: usize = 4;
@@ -25,6 +25,7 @@ pub enum SetupAction {
     RemoveSeat,
     MapSize(MapSize),
     Terrain(TerrainMode),
+    Seasons(SeasonMode),
     Units(u8),
     TurnSeconds(u32),
     AimGuide(AimGuide),
@@ -93,6 +94,11 @@ impl LocalSetup {
             SetupAction::RemoveSeat => self.set_seat_count(self.seats.len().saturating_sub(1)),
             SetupAction::MapSize(size) => self.settings.map_size = size,
             SetupAction::Terrain(mode) => self.settings.terrain = mode,
+            SetupAction::Seasons(mode) => {
+                if self.settings.terrain == TerrainMode::Generated {
+                    self.settings.seasons = mode;
+                }
+            }
             SetupAction::Units(count) => self.settings.units_per_player = count.clamp(1, 4),
             SetupAction::TurnSeconds(seconds) => self.settings.turn_seconds = seconds,
             SetupAction::AimGuide(guide) => self.settings.aim_guide = guide,
@@ -130,6 +136,30 @@ mod tests {
         assert!(object.remove("terrain").is_some());
         let loaded: GameSettings = serde_json::from_value(value).expect("deserialize");
         assert_eq!(loaded.terrain, TerrainMode::Drawn);
+    }
+
+    #[test]
+    fn settings_without_a_seasons_field_load_as_off() {
+        let settings = GameSettings {
+            seasons: SeasonMode::Auto,
+            ..GameSettings::default()
+        };
+        let mut value = serde_json::to_value(settings).expect("serialize");
+        let object = value.as_object_mut().expect("object");
+        assert!(object.remove("seasons").is_some());
+        let loaded: GameSettings = serde_json::from_value(value).expect("deserialize");
+        assert_eq!(loaded.seasons, SeasonMode::Off);
+    }
+
+    #[test]
+    fn seasons_action_needs_a_generated_terrain() {
+        let mut setup = LocalSetup::new();
+        setup.apply(SetupAction::Seasons(SeasonMode::Auto));
+        assert_eq!(setup.settings.seasons, SeasonMode::Auto);
+        setup.apply(SetupAction::Terrain(TerrainMode::Drawn));
+        setup.apply(SetupAction::Seasons(SeasonMode::Off));
+        assert_eq!(setup.settings.seasons, SeasonMode::Auto);
+        assert_eq!(setup.settings.sanitized().seasons, SeasonMode::Off);
     }
 
     #[test]

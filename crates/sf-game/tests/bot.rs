@@ -351,6 +351,26 @@ fn bot_match_is_reproducible() {
     assert_eq!(run(21), run(21));
 }
 
+fn winter_settings() -> GameSettings {
+    GameSettings {
+        terrain: sf_game::TerrainMode::Generated,
+        seasons: sf_game::SeasonMode::Fixed(sf_game::Season::Hiver),
+        ..bot_match_settings(2)
+    }
+}
+
+#[test]
+fn bot_match_in_winter_terminates_and_is_reproducible() {
+    let run = |seed: u64| {
+        let mut game = Game::new(winter_settings(), 3, &busy_small_map(), seed);
+        let mut bots = bots_for(3, seed);
+        assert!(play_match(&mut game, &mut bots, |_, _| {}));
+        assert!(game.world().count(sf_sim::Material::Snow) > 0 || game.turns_played() > 0);
+        game.checksum()
+    };
+    assert_eq!(run(21), run(21));
+}
+
 const OPEN_ROCK_TOP: i32 = 200;
 
 fn ammo_of(entries: &[(WeaponKind, i8)]) -> [i8; WeaponKind::COUNT] {
