@@ -39,7 +39,7 @@ pub fn unit_sprite(pose: &UnitPose) -> SpriteId {
         return SpriteId::UnitHurt;
     }
     match pose.motion {
-        Motion::Parachute => SpriteId::UnitFall,
+        Motion::Parachute | Motion::Aboard => SpriteId::UnitFall,
         Motion::Climbing => SpriteId::UnitWalk,
         Motion::Airborne if pose.rising => SpriteId::UnitJump,
         Motion::Airborne => SpriteId::UnitFall,

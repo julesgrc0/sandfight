@@ -1,6 +1,7 @@
 use crate::arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells};
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
+use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::input::{Buttons, Command, TickInput};
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
@@ -9,10 +10,10 @@ use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
 use crate::tuning::{
-    AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED,
-    AIRSTRIKE_START_Y, DRILL_TICKS, DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS,
-    FIST_LIFT, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS,
-    PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
+    AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, DRILL_TICKS,
+    DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, LAUNCH_OFFSET,
+    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
+    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
     SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND, TURN_INTRO_TICKS,
     WIND_MAX,
 };
@@ -86,6 +87,7 @@ pub struct Game {
     pub(crate) turns_played: u32,
     pub(crate) lava_level: i32,
     pub(crate) season: Option<Season>,
+    pub(crate) flyovers: Vec<Flyover>,
 }
 
 pub(crate) fn aim_direction(unit: &Unit) -> FxVec2 {
@@ -172,6 +174,7 @@ impl Game {
             turns_played: 0,
             lava_level: 0,
             season: None,
+            flyovers: Vec::new(),
             settings,
         };
         game.begin_season();
@@ -185,6 +188,7 @@ impl Game {
         }
         self.world.clear_bodies();
         self.run_phase_input(input);
+        self.step_flyovers();
         self.step_units(input.buttons);
         self.step_drill(input.buttons);
         self.step_projectiles();
@@ -506,17 +510,13 @@ impl Game {
 
     fn call_airstrike(&mut self, index: usize, target: IVec2) {
         let owner = self.units[index].id;
-        for missile in 0..AIRSTRIKE_MISSILES {
-            let offset = (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING;
-            self.projectiles.push(Projectile {
-                weapon: self.selected_weapon,
-                owner,
-                pos: FxVec2::from_ints(target.x + offset, AIRSTRIKE_START_Y),
-                vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
-                age: 0,
-                fuse: None,
-            });
-        }
+        let from_left = self.units[index].center().x <= target.x;
+        let cargo = (0..AIRSTRIKE_MISSILES)
+            .map(|missile| Cargo::Missile {
+                x: target.x + (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING,
+            })
+            .collect();
+        self.launch_flyover(FlyoverKind::Strike { owner }, from_left, cargo);
         self.finish_shot(index, self.selected_weapon);
     }
 
@@ -763,7 +763,11 @@ impl Game {
     }
 
     fn stamp_units(&mut self) {
-        for unit in self.units.iter().filter(|unit| unit.alive) {
+        for unit in self
+            .units
+            .iter()
+            .filter(|unit| unit.alive && unit.motion != Motion::Aboard)
+        {
             self.world.stamp_body(unit.rect());
         }
     }
@@ -791,7 +795,11 @@ impl Game {
             Phase::Settle if expired || self.world.is_settled() => {
                 self.enter(Phase::Drop, DROP_MAX_TICKS);
             }
-            Phase::Drop if expired || self.all_grounded() => self.start_turn(),
+            Phase::Drop if expired => {
+                self.release_aboard_units();
+                self.start_turn();
+            }
+            Phase::Drop if self.all_grounded() => self.start_turn(),
             Phase::TurnIntro if expired => {
                 let limit = GameSettings::ticks(self.settings.turn_seconds);
                 self.enter(Phase::Action, limit);
@@ -822,6 +830,7 @@ impl Game {
         self.phase_elapsed >= RESOLVE_MIN_TICKS
             && self.projectiles.is_empty()
             && self.drill.is_none()
+            && self.flyovers.is_empty()
             && self.mines.iter().all(|mine| mine.fuse.is_none())
             && self.crates.iter().all(|supply| supply.grounded)
             && self.all_grounded()
@@ -855,13 +864,12 @@ impl Game {
                 .copied()
                 .unwrap_or_default();
             let player = id / per_player;
-            self.units.push(Unit::new(
-                id as u8,
-                player as u8,
-                position,
-                self.settings.unit_hp,
-            ));
+            let mut unit = Unit::new(id as u8, player as u8, position, self.settings.unit_hp);
+            unit.motion = Motion::Aboard;
+            self.units.push(unit);
         }
+        let cargo = (0..total).map(|id| Cargo::Unit(id as u8)).collect();
+        self.launch_flyover(FlyoverKind::Transport, self.round % 2 == 1, cargo);
     }
 
     fn start_turn(&mut self) {
@@ -999,13 +1007,14 @@ impl Game {
         World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone())
     }
 
-    fn restart_round(&mut self) {
+    pub(crate) fn restart_round(&mut self) {
         self.world = self.fresh_world();
         self.units.clear();
         self.projectiles.clear();
         self.drill = None;
         self.mines.clear();
         self.crates.clear();
+        self.flyovers.clear();
         self.turns_played = 0;
         self.lava_level = 0;
         self.begin_season();

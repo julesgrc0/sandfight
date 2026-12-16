@@ -88,6 +88,11 @@ fn one_of_each() -> Vec<Message> {
 }
 
 #[test]
+fn protocol_version_follows_the_plane_model() {
+    assert_eq!(PROTOCOL_VERSION, 4);
+}
+
+#[test]
 fn every_message_round_trips() {
     for message in one_of_each() {
         assert_eq!(decode(&encode(&message)), Ok(message));
