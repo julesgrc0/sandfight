@@ -25,6 +25,7 @@ pub enum Material {
     Body = 16,
     Grass = 17,
     Leaves = 18,
+    Snow = 19,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -344,10 +345,26 @@ static PROPS: [MaterialProps; Material::COUNT] = [
             [62, 144, 68, 255],
         ],
     },
+    MaterialProps {
+        kind: MaterialKind::Powder,
+        density: 60,
+        hardness: 5,
+        flammability: 0,
+        dispersion: 0,
+        base_life: 0,
+        paintable: false,
+        name_fr: "Neige",
+        colors: [
+            [240, 244, 250, 255],
+            [230, 236, 246, 255],
+            [250, 252, 255, 255],
+            [220, 228, 240, 255],
+        ],
+    },
 ];
 
 impl Material {
-    pub const COUNT: usize = 19;
+    pub const COUNT: usize = 20;
 
     pub const ALL: [Material; Material::COUNT] = [
         Material::Empty,
@@ -369,6 +386,7 @@ impl Material {
         Material::Body,
         Material::Grass,
         Material::Leaves,
+        Material::Snow,
     ];
 
     pub fn props(self) -> &'static MaterialProps {
@@ -418,16 +436,17 @@ mod tests {
             (Material::Body, 16),
             (Material::Grass, 17),
             (Material::Leaves, 18),
+            (Material::Snow, 19),
         ];
         assert_eq!(expected.len(), Material::ALL.len());
         for (index, (material, id)) in expected.into_iter().enumerate() {
             assert_eq!(material as u8, id);
             assert_eq!(Material::ALL[index], material);
         }
-        for v in 0..=18u8 {
+        for v in 0..=19u8 {
             assert_eq!(Material::from_u8(v).map(|m| m as u8), Some(v));
         }
-        for v in 19..=255u8 {
+        for v in 20..=255u8 {
             assert_eq!(Material::from_u8(v), None);
         }
     }
@@ -472,7 +491,11 @@ mod tests {
         let leaves = Material::Leaves.props();
         assert_eq!(leaves.kind, MaterialKind::Static);
         assert_eq!((leaves.hardness, leaves.flammability), (10, 120));
+        let snow = Material::Snow.props();
+        assert_eq!(snow.kind, MaterialKind::Powder);
+        assert_eq!((snow.density, snow.hardness, snow.flammability), (60, 5, 0));
         assert!(!Material::Grass.is_paintable() && !Material::Leaves.is_paintable());
+        assert!(!Material::Snow.is_paintable());
     }
 
     #[test]
@@ -498,5 +521,6 @@ mod tests {
         assert_eq!(Material::Empty.props().name_fr, "Vide");
         assert_eq!(Material::Grass.props().name_fr, "Herbe");
         assert_eq!(Material::Leaves.props().name_fr, "Feuillage");
+        assert_eq!(Material::Snow.props().name_fr, "Neige");
     }
 }

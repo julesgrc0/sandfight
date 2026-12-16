@@ -6,6 +6,7 @@ use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
 use crate::particles::Particles;
+use crate::season_view::draw_indicator;
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
     projectile_sprite, unit_sprite,
@@ -446,6 +447,9 @@ impl BattleView {
             wind.h,
             color(colors.text),
         );
+        if let Some(season) = game.season() {
+            draw_indicator(d, ui, &layout.season, season, scale);
+        }
         self.draw_selected_weapon(d, ui, frame);
         if frame.anim.menu_visible() {
             self.draw_weapon_menu(d, ui, frame);

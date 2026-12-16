@@ -203,3 +203,34 @@ fn ice_next_to_fire_thaws_into_water() {
     run(&mut world, 25);
     assert_eq!(world.count(Material::Ice), 0);
 }
+
+#[test]
+fn snow_falls_and_piles_on_the_ground() {
+    let mut world = World::new(20, 20, 40);
+    fill(&mut world, IRect::new(0, 19, 19, 19), Material::Rock);
+    world.place(10, 2, Material::Snow);
+    run(&mut world, 60);
+    assert_eq!(world.count(Material::Snow), 1);
+    assert_eq!(world.material(10, 18), Material::Snow);
+}
+
+#[test]
+fn snow_melts_next_to_fire() {
+    let mut world = World::new(12, 12, 41);
+    fill(&mut world, IRect::new(0, 11, 11, 11), Material::Rock);
+    fill(&mut world, IRect::new(3, 10, 8, 10), Material::Snow);
+    fill(&mut world, IRect::new(3, 8, 8, 9), Material::Fire);
+    run(&mut world, 200);
+    assert!(world.count(Material::Snow) < 6);
+    assert!(world.count(Material::Water) > 0);
+}
+
+#[test]
+fn snow_melts_on_lava() {
+    let mut world = World::new(12, 12, 42);
+    fill(&mut world, IRect::new(0, 11, 11, 11), Material::Rock);
+    fill(&mut world, IRect::new(3, 10, 8, 10), Material::Lava);
+    fill(&mut world, IRect::new(3, 9, 8, 9), Material::Snow);
+    run(&mut world, 300);
+    assert_eq!(world.count(Material::Snow), 0);
+}

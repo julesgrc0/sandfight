@@ -401,7 +401,7 @@ pub fn settings_items() -> Vec<Item> {
         Item::Legend,
         Item::Label,
         Item::Button,
-        Item::Label,
+        Item::Button,
         Item::Button,
         Item::Label,
         Item::Button,

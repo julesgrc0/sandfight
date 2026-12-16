@@ -1,5 +1,6 @@
 use crate::game::Phase;
 use crate::objects::CrateKind;
+use crate::season::Season;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,7 @@ pub enum GameEvent {
     CratePicked { unit: u8, kind: CrateKind },
     CrateDestroyed { x: i32, y: i32 },
     SuddenDeath { level: i32 },
+    SeasonChanged { season: Season },
     ProjectileLost,
     RoundOver { winner: Option<u8> },
     MatchOver { winner: Option<u8> },

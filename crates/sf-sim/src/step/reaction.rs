@@ -47,6 +47,21 @@ pub(super) fn thaw(world: &mut World, x: i32, y: i32, tick: &Tick) {
     }
 }
 
+pub(super) fn melt_snow(world: &mut World, x: i32, y: i32, tick: &Tick) -> bool {
+    let near_heat = neighbours(x, y)
+        .into_iter()
+        .any(|(nx, ny)| matches!(world.material(nx, ny), Material::Fire | Material::Lava));
+    if !near_heat {
+        return false;
+    }
+    if tick.dice(x, y).chance(1, 8) {
+        world.transform(x, y, Material::Water, tick);
+        return true;
+    }
+    world.mark_around(x, y);
+    false
+}
+
 pub(super) fn react_lava(world: &mut World, x: i32, y: i32, tick: &Tick) -> bool {
     let mut dice = tick.dice(x, y);
     let mut reactive = false;
@@ -58,7 +73,7 @@ pub(super) fn react_lava(world: &mut World, x: i32, y: i32, tick: &Tick) -> bool
                 return true;
             }
             Material::Empty | Material::Lava => {}
-            Material::Ice => {
+            Material::Ice | Material::Snow => {
                 reactive = true;
                 if dice.chance(1, 8) {
                     world.transform(nx, ny, Material::Water, tick);

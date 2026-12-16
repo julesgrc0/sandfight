@@ -5,6 +5,7 @@ use crate::input::{Buttons, Command, TickInput};
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
 use crate::projectile::{Projectile, ProjectileStep, step_projectile};
+use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
 use crate::tuning::{
@@ -82,6 +83,7 @@ pub struct Game {
     pub(crate) crates: Vec<SupplyCrate>,
     pub(crate) turns_played: u32,
     pub(crate) lava_level: i32,
+    pub(crate) season: Option<Season>,
 }
 
 pub(crate) fn aim_direction(unit: &Unit) -> FxVec2 {
@@ -132,7 +134,7 @@ impl Game {
         let player_count = player_count.clamp(2, usize::from(settings.max_players));
         let map_snapshot = map.snapshot();
         let ammo = vec![settings.ammo; player_count];
-        Game {
+        let mut game = Game {
             player_count,
             world: map.clone(),
             map_snapshot,
@@ -167,8 +169,11 @@ impl Game {
             crates: Vec::new(),
             turns_played: 0,
             lava_level: 0,
+            season: None,
             settings,
-        }
+        };
+        game.begin_season();
+        game
     }
 
     pub fn step(&mut self, input: &TickInput) {
@@ -183,6 +188,7 @@ impl Game {
         self.step_projectiles();
         self.step_mines();
         self.step_crates();
+        self.step_seasons_in_turn();
         self.stamp_units();
         self.step_world();
         self.advance_phase();
@@ -289,6 +295,15 @@ impl Game {
         self.phase_elapsed = 0;
         self.phase_limit = limit;
         self.events.push(GameEvent::PhaseChanged(phase));
+    }
+
+    fn step_seasons_in_turn(&mut self) {
+        if matches!(
+            self.phase,
+            Phase::TurnIntro | Phase::Action | Phase::Retreat | Phase::Resolve
+        ) {
+            self.step_season();
+        }
     }
 
     fn pressed(&self, buttons: Buttons, button: Buttons) -> bool {
@@ -828,6 +843,7 @@ impl Game {
             0
         };
         self.drop_crate();
+        self.update_season(self.turns_played);
         self.turns_played += 1;
         self.rise_lava();
         self.power = 0;
@@ -952,6 +968,7 @@ impl Game {
         self.crates.clear();
         self.turns_played = 0;
         self.lava_level = 0;
+        self.begin_season();
         self.ammo = vec![self.settings.ammo; self.player_count];
         self.round += 1;
         self.wind = 0;

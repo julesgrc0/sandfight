@@ -41,6 +41,7 @@ use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::screens::{
     MENU_ITEMS, MenuItem, ONLINE_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
 };
+use crate::season_view::{BANNER_SECONDS, SeasonFall, draw_banner, sky_color};
 use crate::settings::{self, Settings};
 use crate::settings_screen::{
     SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, released_notice, scrolled,
@@ -63,7 +64,7 @@ use raylib::prelude::*;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
-use sf_game::{GameEvent, GameSettings, TickInput};
+use sf_game::{GameEvent, GameSettings, Season, TickInput};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -184,6 +185,8 @@ struct MatchRun {
     follow: Follow,
     effects: Effects,
     particles: Particles,
+    season_fall: SeasonFall,
+    season_banner: Option<(Season, f32)>,
     motion: Motion,
     tracker: UnitTracker,
     acknowledged: Option<usize>,
@@ -220,6 +223,8 @@ impl MatchRun {
         self.controls.reset();
         self.motion.clear();
         self.particles.clear();
+        self.season_fall.clear();
+        self.season_banner = None;
     }
 
     fn scores(&self) -> Vec<u8> {
@@ -806,6 +811,8 @@ impl App {
             follow: Follow::new(),
             effects: Effects::new(),
             particles: Particles::default(),
+            season_fall: SeasonFall::default(),
+            season_banner: None,
             motion: Motion::new(),
             tracker: UnitTracker::new(),
             acknowledged: None,
@@ -1995,6 +2002,9 @@ impl App {
                         }
                     }
                     GameEvent::UnitDamaged { unit, .. } => run.tracker.mark_hurt(unit, tick),
+                    GameEvent::SeasonChanged { season } => {
+                        run.season_banner = Some((season, BANNER_SECONDS));
+                    }
                     GameEvent::RoundOver { winner } => {
                         run.round_summary = Some((round, winner));
                         outcome = Some(ScreenEvent::RoundOver);
@@ -2022,6 +2032,12 @@ impl App {
         run.tracker.observe(game.units(), game.tick());
         run.effects.advance(dt);
         run.particles.advance(dt);
+        run.season_fall
+            .advance(dt, screen, game.season(), graphics.particles);
+        run.season_banner = run
+            .season_banner
+            .map(|(season, left)| (season, left - dt))
+            .filter(|&(_, left)| left > 0.0);
         let alpha = run.timestep.alpha();
         let world_size = (game.world().width(), game.world().height());
         let manual_pan = run.pan_idle < MANUAL_PAN_SECONDS;
@@ -2066,13 +2082,9 @@ impl App {
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
-        run.grid.render(
-            &mut self.rl,
-            &self.thread,
-            &view_camera,
-            &viewport,
-            theme().background,
-        );
+        let sky = sky_color(game.season());
+        run.grid
+            .render(&mut self.rl, &self.thread, &view_camera, &viewport, sky);
         if let Some(probe) = self.probe.as_mut() {
             probe.record(FrameSample {
                 seconds: frame_seconds,
@@ -2087,7 +2099,7 @@ impl App {
         }
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(theme().background));
+        d.clear_background(color(sky));
         run.grid.draw(&mut d, &view_camera, &viewport);
         self.battle.draw_world(
             &mut d,
@@ -2107,6 +2119,7 @@ impl App {
                 seconds: run.clock,
             },
         );
+        run.season_fall.draw(&mut d, scale);
         self.battle.draw_hud(
             &mut d,
             &self.ui,
@@ -2119,6 +2132,17 @@ impl App {
                 menu_cursor: run.controls.menu_cursor(),
             },
         );
+        if let Some((season, left)) = run.season_banner {
+            draw_banner(
+                &mut d,
+                &self.ui,
+                screen,
+                hud.top_bar.y + hud.top_bar.h,
+                season,
+                left,
+                scale,
+            );
+        }
         if self.touch.shown() {
             draw_pad(
                 &mut d,

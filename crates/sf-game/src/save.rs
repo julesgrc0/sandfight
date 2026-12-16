@@ -4,7 +4,7 @@ use crate::projectile::Projectile;
 use crate::unit::{Facing, Motion, Unit};
 use sf_core::{Fx, FxVec2, StateHasher};
 
-const SAVE_VERSION: u8 = 2;
+const SAVE_VERSION: u8 = 3;
 const HEALTH_CRATE_CODE: u8 = 255;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -119,6 +119,7 @@ impl Game {
         }
         hasher.write_u32(self.turns_played);
         hasher.write_i32(self.lava_level);
+        hasher.write_u8(self.season.map_or(u8::MAX, |season| season.index() as u8));
     }
 
     pub fn save(&self) -> Vec<u8> {
