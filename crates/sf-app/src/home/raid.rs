@@ -1,18 +1,18 @@
-use crate::town::{span, unit};
+use crate::home::{span, unit};
 use sf_core::Rng;
+use sf_game::{AIRSTRIKE_START_Y, JET_TOP};
 use sf_sim::{MaterialKind, World};
 
 pub const GRAVITY: f32 = 120.0;
 pub const INHERITED_SPEED: f32 = 0.3;
-pub const SPAWN_WINDOW_SECONDS: f32 = 8.0;
+pub const SPAWN_WINDOW_SECONDS: f32 = 5.0;
 pub const ENTRY_X: f32 = -20.0;
 pub const EXIT_X: f32 = 340.0;
-pub const TOWN_LEFT: f32 = 16.0;
-pub const TOWN_RIGHT: f32 = 304.0;
-pub const LANE_TOP: f32 = 28.0;
-pub const LANE_BOTTOM: f32 = 70.0;
+pub const DROP_LEFT: f32 = 16.0;
+pub const DROP_RIGHT: f32 = 304.0;
+pub const BLAST_RADIUS: i32 = 5;
+pub const TEAM_COUNT: i32 = 8;
 const OFFSCREEN_MARGIN: f32 = 25.0;
-const BOMB_DROP_OFFSET: f32 = 5.0;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Blast {
@@ -22,25 +22,26 @@ pub struct Blast {
 }
 
 #[derive(Clone, Debug)]
-pub struct Bomber {
+pub struct Jet {
     pub x: f32,
     pub y: f32,
     pub vx: f32,
+    pub team: usize,
     pub delay: f32,
     pub launched: bool,
-    pub bombs_left: u32,
+    pub missiles_left: u32,
     interval: f32,
     timer: f32,
 }
 
-impl Bomber {
+impl Jet {
     pub fn facing_right(&self) -> bool {
         self.vx > 0.0
     }
 }
 
 #[derive(Copy, Clone, Debug)]
-pub struct Bomb {
+pub struct Missile {
     pub x: f32,
     pub y: f32,
     pub vx: f32,
@@ -51,8 +52,8 @@ pub struct Bomb {
 pub struct Raid {
     rng: Rng,
     elapsed: f32,
-    bombers: Vec<Bomber>,
-    bombs: Vec<Bomb>,
+    jets: Vec<Jet>,
+    missiles: Vec<Missile>,
 }
 
 impl Raid {
@@ -60,49 +61,50 @@ impl Raid {
         Raid {
             rng: Rng::new(seed),
             elapsed: 0.0,
-            bombers: Vec::new(),
-            bombs: Vec::new(),
+            jets: Vec::new(),
+            missiles: Vec::new(),
         }
     }
 
-    pub fn bombers(&self) -> &[Bomber] {
-        &self.bombers
+    pub fn jets(&self) -> &[Jet] {
+        &self.jets
     }
 
-    pub fn bombs(&self) -> &[Bomb] {
-        &self.bombs
+    pub fn missiles(&self) -> &[Missile] {
+        &self.missiles
     }
 
     pub fn clear(&mut self) {
-        self.bombers.clear();
-        self.bombs.clear();
+        self.jets.clear();
+        self.missiles.clear();
     }
 
     pub fn start(&mut self) {
         self.clear();
         self.elapsed = 0.0;
-        let count = self.rng.range_i32(3, 4) as u32;
+        let count = self.rng.range_i32(2, 3) as u32;
         let slot = SPAWN_WINDOW_SECONDS / count as f32;
         for index in 0..count {
-            let speed = span(&mut self.rng, 50.0, 70.0);
+            let speed = span(&mut self.rng, 55.0, 75.0);
             let rightwards = self.rng.chance(1, 2);
-            let bombs = self.rng.range_i32(6, 9) as u32;
-            let crossing = (TOWN_RIGHT - TOWN_LEFT) / speed;
-            self.bombers.push(Bomber {
+            let missiles = self.rng.range_i32(5, 7) as u32;
+            let crossing = (DROP_RIGHT - DROP_LEFT) / speed;
+            self.jets.push(Jet {
                 x: if rightwards { ENTRY_X } else { EXIT_X },
-                y: span(&mut self.rng, LANE_TOP, LANE_BOTTOM),
+                y: JET_TOP as f32,
                 vx: if rightwards { speed } else { -speed },
+                team: self.rng.range_i32(0, TEAM_COUNT - 1) as usize,
                 delay: slot * index as f32 + unit(&mut self.rng) * slot * 0.9,
                 launched: false,
-                bombs_left: bombs,
-                interval: crossing / (bombs as f32 + 1.0),
+                missiles_left: missiles,
+                interval: crossing / (missiles as f32 + 1.0),
                 timer: 0.0,
             });
         }
     }
 
-    pub fn drop_bomb(&mut self, x: f32, y: f32, vx: f32) {
-        self.bombs.push(Bomb {
+    pub fn drop_missile(&mut self, x: f32, y: f32, vx: f32) {
+        self.missiles.push(Missile {
             x,
             y,
             vx: vx * INHERITED_SPEED,
@@ -113,57 +115,55 @@ impl Raid {
     pub fn step(&mut self, world: &mut World, dt: f32, dropping: bool) -> Vec<Blast> {
         self.elapsed += dt;
         let mut drops = Vec::new();
-        for bomber in &mut self.bombers {
-            if !bomber.launched {
-                if self.elapsed < bomber.delay {
+        for jet in &mut self.jets {
+            if !jet.launched {
+                if self.elapsed < jet.delay {
                     continue;
                 }
-                bomber.launched = true;
+                jet.launched = true;
             }
-            bomber.x += bomber.vx * dt;
-            let over_town = (TOWN_LEFT..=TOWN_RIGHT).contains(&bomber.x);
-            if dropping && over_town && bomber.bombs_left > 0 {
-                bomber.timer += dt;
-                if bomber.timer >= bomber.interval {
-                    bomber.timer -= bomber.interval;
-                    bomber.bombs_left -= 1;
-                    drops.push((bomber.x, bomber.y + BOMB_DROP_OFFSET, bomber.vx));
+            jet.x += jet.vx * dt;
+            let over_map = (DROP_LEFT..=DROP_RIGHT).contains(&jet.x);
+            if dropping && over_map && jet.missiles_left > 0 {
+                jet.timer += dt;
+                if jet.timer >= jet.interval {
+                    jet.timer -= jet.interval;
+                    jet.missiles_left -= 1;
+                    drops.push((jet.x, AIRSTRIKE_START_Y as f32, jet.vx));
                 }
             }
         }
         for (x, y, vx) in drops {
-            self.drop_bomb(x, y, vx);
+            self.drop_missile(x, y, vx);
         }
-        self.bombers.retain(|bomber| {
-            !bomber.launched
-                || (bomber.x > ENTRY_X - OFFSCREEN_MARGIN && bomber.x < EXIT_X + OFFSCREEN_MARGIN)
+        self.jets.retain(|jet| {
+            !jet.launched
+                || (jet.x > ENTRY_X - OFFSCREEN_MARGIN && jet.x < EXIT_X + OFFSCREEN_MARGIN)
         });
         let mut blasts = Vec::new();
         let mut falling = Vec::new();
-        for bomb in std::mem::take(&mut self.bombs) {
-            match fall(bomb, world, dt) {
+        for missile in std::mem::take(&mut self.missiles) {
+            match fall(missile, world, dt) {
                 Ok(blast) => {
-                    let radius = self.rng.range_i32(4, 6);
-                    let blast = Blast { radius, ..blast };
                     world.explode(blast.x, blast.y, blast.radius);
                     blasts.push(blast);
                 }
-                Err(bomb) => falling.push(bomb),
+                Err(missile) => falling.push(missile),
             }
         }
-        self.bombs = falling;
+        self.missiles = falling;
         blasts
     }
 }
 
-fn fall(mut bomb: Bomb, world: &World, dt: f32) -> Result<Blast, Bomb> {
-    bomb.vy += GRAVITY * dt;
-    let (dx, dy) = (bomb.vx * dt, bomb.vy * dt);
+fn fall(mut missile: Missile, world: &World, dt: f32) -> Result<Blast, Missile> {
+    missile.vy += GRAVITY * dt;
+    let (dx, dy) = (missile.vx * dt, missile.vy * dt);
     let steps = dx.abs().max(dy.abs()).ceil().max(1.0) as i32;
     for step in 1..=steps {
         let fraction = step as f32 / steps as f32;
-        let x = (bomb.x + dx * fraction).floor() as i32;
-        let y = (bomb.y + dy * fraction).floor() as i32;
+        let x = (missile.x + dx * fraction).floor() as i32;
+        let y = (missile.y + dy * fraction).floor() as i32;
         let below_world = y >= world.height();
         let hit = world.in_bounds(x, y)
             && !matches!(
@@ -174,13 +174,13 @@ fn fall(mut bomb: Bomb, world: &World, dt: f32) -> Result<Blast, Bomb> {
             return Ok(Blast {
                 x: x.clamp(0, world.width() - 1),
                 y: y.min(world.height() - 1),
-                radius: 4,
+                radius: BLAST_RADIUS,
             });
         }
     }
-    bomb.x += dx;
-    bomb.y += dy;
-    Err(bomb)
+    missile.x += dx;
+    missile.y += dy;
+    Err(missile)
 }
 
 #[cfg(test)]
@@ -199,70 +199,89 @@ mod tests {
     }
 
     #[test]
-    fn bombs_only_fall_during_raid() {
+    fn missiles_only_fall_during_the_raid() {
         let mut world = world_with_ground();
         let mut raid = Raid::new(9);
         raid.start();
         for _ in 0..(20 * 60) {
             raid.step(&mut world, 1.0 / 60.0, false);
-            assert!(raid.bombs().is_empty());
+            assert!(raid.missiles().is_empty());
         }
         let mut raid = Raid::new(9);
         raid.start();
         let mut dropped = false;
         for _ in 0..(12 * 60) {
             raid.step(&mut world, 1.0 / 60.0, true);
-            dropped |= !raid.bombs().is_empty();
+            dropped |= !raid.missiles().is_empty();
         }
         assert!(dropped);
     }
 
     #[test]
-    fn bombers_cross_the_whole_town() {
+    fn jets_cross_the_whole_map_at_airstrike_height() {
         let mut world = world_with_ground();
         let mut raid = Raid::new(4);
         raid.start();
-        let count = raid.bombers().len();
-        assert!((3..=4).contains(&count));
-        let mut extents = std::collections::HashMap::new();
+        let count = raid.jets().len();
+        assert!((2..=3).contains(&count));
+        let mut extents = std::collections::BTreeMap::new();
         for _ in 0..(25 * 60) {
             raid.step(&mut world, 1.0 / 60.0, true);
-            for bomber in raid.bombers() {
-                if bomber.launched {
-                    assert!((LANE_TOP..=LANE_BOTTOM).contains(&bomber.y));
+            for jet in raid.jets() {
+                if jet.launched {
+                    assert_eq!(jet.y, JET_TOP as f32);
                     let extent = extents
-                        .entry(bomber.delay.to_bits())
+                        .entry(jet.delay.to_bits())
                         .or_insert((f32::MAX, f32::MIN));
-                    *extent = (extent.0.min(bomber.x), extent.1.max(bomber.x));
+                    *extent = (extent.0.min(jet.x), extent.1.max(jet.x));
                 }
             }
         }
         assert_eq!(extents.len(), count);
-        assert!(raid.bombers().is_empty());
+        assert!(raid.jets().is_empty());
         for (low, high) in extents.into_values() {
-            assert!(low <= TOWN_LEFT && high >= TOWN_RIGHT, "{low} {high}");
+            assert!(low <= DROP_LEFT && high >= DROP_RIGHT, "{low} {high}");
         }
     }
 
     #[test]
-    fn bombs_explode_on_contact() {
+    fn each_jet_drops_five_to_seven_missiles() {
+        let mut world = world_with_ground();
+        let mut raid = Raid::new(21);
+        raid.start();
+        let planned: Vec<u32> = raid.jets().iter().map(|jet| jet.missiles_left).collect();
+        assert!(planned.iter().all(|count| (5..=7).contains(count)));
+        let mut dropped = 0;
+        let mut seen = 0;
+        for _ in 0..(25 * 60) {
+            let before = raid.missiles().len();
+            let blasts = raid.step(&mut world, 1.0 / 60.0, true);
+            dropped += (raid.missiles().len() + blasts.len()).saturating_sub(before);
+            seen += blasts.len();
+        }
+        assert_eq!(dropped as u32, planned.iter().sum::<u32>());
+        assert_eq!(seen as u32, planned.iter().sum::<u32>());
+    }
+
+    #[test]
+    fn missiles_explode_on_contact() {
         let mut world = world_with_ground();
         let mut raid = Raid::new(1);
-        raid.drop_bomb(100.0, 40.0, 0.0);
+        raid.drop_missile(100.0, 40.0, 0.0);
         let before = world.count(Material::Dirt);
         let mut blasts = Vec::new();
         for _ in 0..180 {
             blasts.extend(raid.step(&mut world, 1.0 / 60.0, false));
         }
         assert_eq!(blasts.len(), 1);
-        assert!((4..=6).contains(&blasts[0].radius));
+        assert_eq!(blasts[0].radius, BLAST_RADIUS);
         assert!((blasts[0].y - 120).abs() <= 1, "{:?}", blasts[0]);
-        assert!(raid.bombs().is_empty());
+        assert!(raid.missiles().is_empty());
         assert!(world.count(Material::Dirt) < before);
     }
 
     #[test]
-    fn no_bomb_survives_the_lull() {
+    fn no_missile_survives_the_lull() {
         let mut world = world_with_ground();
         let mut raid = Raid::new(12);
         raid.start();
@@ -272,6 +291,6 @@ mod tests {
         for _ in 0..(3 * 60) {
             raid.step(&mut world, 1.0 / 60.0, false);
         }
-        assert!(raid.bombs().is_empty());
+        assert!(raid.missiles().is_empty());
     }
 }

@@ -142,6 +142,8 @@ Les cadres `ui_panel`, `ui_button` et `ui_field` se découpent en 9 parties : co
 | `ui.sfs` | `ui_field` | 9x9 | 2 | non | champ de texte normal, actif |
 | `ui.sfs` | `ui_knob` | 5x7 | 1 | non | curseur de glissière |
 
+Le fond de l'accueil n'a pas de sprites propres : les sprites `town_*` (habitants, bombardier, bombe, citrouille, oeuf, chauve-souris, coeur, étoile, drapeau) sont retirés et le fond réutilise ceux du jeu (`unit_*` aux couleurs des équipes, `weapon_rock_wall`, `plane_jet`, `plane_cargo`, `proj_missile`, `crate_weapon`, `crate_health`, `parachute`, `emote_bubble`, `emote_icon`).
+
 ## Police bitmap
 
 `Font::load()` lit `crates/sf-assets/data/font.sfs`, intégré au binaire. La police couvre exactement les caractères de `FONT_CHARS` : l'ASCII imprimable, de l'espace à `~`, et les lettres accentuées du français `éèêëàâäùûüîïôöç` et `ÉÈÊËÀÂÄÙÛÜÎÏÔÖÇ`.
