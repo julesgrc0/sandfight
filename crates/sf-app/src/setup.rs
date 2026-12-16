@@ -1,4 +1,4 @@
-use crate::screens::ScreenEvent;
+use crate::screens::{ScreenEvent, SkinTarget};
 use sf_game::{AimGuide, BotLevel, GameSettings, MapSize, SeasonMode, TerrainMode};
 
 pub const RULE_COUNT: usize = 8;
@@ -42,6 +42,7 @@ pub enum SetupAction {
     ToggleWind,
     ToggleFallDamage,
     Tab(SetupTab),
+    Skin(usize),
     Start,
     Back,
 }
@@ -162,6 +163,9 @@ impl LocalSetup {
             SetupAction::ToggleWind => self.settings.wind = !self.settings.wind,
             SetupAction::ToggleFallDamage => self.settings.fall_damage = !self.settings.fall_damage,
             SetupAction::Tab(tab) => self.tab = tab,
+            SetupAction::Skin(index) => {
+                return Some(ScreenEvent::OpenSkins(SkinTarget::Seat(index)));
+            }
             SetupAction::Start => return Some(ScreenEvent::StartLocal),
             SetupAction::Back => return Some(ScreenEvent::Back),
         }
@@ -172,6 +176,15 @@ impl LocalSetup {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn skin_action_opens_the_editor_for_its_seat() {
+        let mut setup = LocalSetup::new();
+        assert_eq!(
+            setup.apply(SetupAction::Skin(1)),
+            Some(ScreenEvent::OpenSkins(SkinTarget::Seat(1)))
+        );
+    }
 
     #[test]
     fn new_setup_has_a_human_and_a_medium_bot() {

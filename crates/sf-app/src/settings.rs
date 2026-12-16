@@ -4,6 +4,7 @@ use crate::graphics::GraphicsSettings;
 use crate::touch_settings::TouchSettings;
 use crate::volume::Volume;
 use serde::{Deserialize, Deserializer, Serialize};
+use sf_assets::skin::Skin;
 #[cfg(not(target_os = "emscripten"))]
 use std::path::{Path, PathBuf};
 
@@ -22,7 +23,32 @@ pub struct Settings {
     pub touch: TouchSettings,
     #[serde(deserialize_with = "lenient_volume")]
     pub volume: Volume,
+    #[serde(deserialize_with = "lenient_skins")]
+    pub skins: SkinSettings,
     pub player_bubbles: bool,
+}
+
+pub const SKIN_SEATS: usize = 4;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SkinSettings {
+    pub seats: [[u8; 4]; SKIN_SEATS],
+    pub online: [u8; 4],
+}
+
+impl Default for SkinSettings {
+    fn default() -> Self {
+        SkinSettings {
+            seats: std::array::from_fn(|seat| Skin::default_for(seat).to_code()),
+            online: Skin::default_for(0).to_code(),
+        }
+    }
+}
+
+fn lenient_skins<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SkinSettings, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
 fn lenient_graphics<'de, D: Deserializer<'de>>(
@@ -56,6 +82,7 @@ impl Default for Settings {
             graphics: GraphicsSettings::default(),
             touch: TouchSettings::default(),
             volume: Volume::default(),
+            skins: SkinSettings::default(),
             player_bubbles: false,
         }
     }
@@ -206,6 +233,21 @@ mod tests {
     use crate::bindings::Action;
     use crate::graphics::Preset;
     use crate::input::Key;
+
+    #[test]
+    fn seat_skins_persist() {
+        let old = Settings::parse("{\"version\":1}").unwrap();
+        assert_eq!(old.skins, SkinSettings::default());
+        assert_eq!(old.skins.seats[2], Skin::default_for(2).to_code());
+        assert_eq!(old.skins.online, Skin::default_for(0).to_code());
+        let broken = Settings::parse("{\"skins\":{\"seats\":\"x\"}}").unwrap();
+        assert_eq!(broken.skins, SkinSettings::default());
+        let mut settings = Settings::default();
+        settings.skins.seats[1] = [5, 3, 2, 4];
+        settings.skins.online = [6, 1, 4, 2];
+        let loaded = Settings::parse(&settings.to_json()).unwrap();
+        assert_eq!(loaded.skins, settings.skins);
+    }
 
     #[test]
     fn player_bubbles_default_to_off() {

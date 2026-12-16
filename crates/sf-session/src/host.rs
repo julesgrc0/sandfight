@@ -13,6 +13,7 @@ use std::collections::VecDeque;
 
 const REJECT_LINGER_MS: u64 = 1_000;
 const HOST_INDEX: u8 = 0;
+const DEFAULT_SKIN: [u8; 4] = [0; 4];
 const KEPT_CHECKSUMS: usize = 4;
 const MAX_PENDING_COMMANDS: usize = 32;
 
@@ -62,6 +63,7 @@ impl<T: Transport> HostSession<T> {
                 peer: HOST,
                 index: HOST_INDEX,
                 name: sanitize_name(host_name),
+                skin: DEFAULT_SKIN,
             }],
             phase: HostPhase::Lobby,
             canvas: None,
@@ -165,6 +167,24 @@ impl<T: Transport> HostSession<T> {
 
     pub fn players(&self) -> &[LobbyPlayer] {
         &self.players
+    }
+
+    pub fn set_skin(&mut self, skin: [u8; 4]) {
+        self.update_skin(HOST, skin);
+    }
+
+    fn update_skin(&mut self, peer: PeerId, skin: [u8; 4]) {
+        if self.phase != HostPhase::Lobby {
+            return;
+        }
+        let Some(player) = self.players.iter_mut().find(|player| player.peer == peer) else {
+            return;
+        };
+        if player.skin == skin {
+            return;
+        }
+        player.skin = skin;
+        self.broadcast_lobby();
     }
 
     pub fn set_settings(&mut self, settings: GameSettings) {
@@ -440,13 +460,23 @@ impl<T: Transport> HostSession<T> {
         }
     }
 
+    fn reject(&mut self, peer: PeerId, reason: RejectReason) {
+        self.send(peer, &Message::Reject(reason));
+        self.lingering.push((peer, self.now_ms + REJECT_LINGER_MS));
+    }
+
     fn handle_event(&mut self, event: TransportEvent) {
         match event {
             TransportEvent::Connected(_) => {}
             TransportEvent::Disconnected(peer) => self.handle_disconnect(peer),
             TransportEvent::Message(peer, bytes) => match decode(&bytes) {
                 Ok(message) => self.handle_message(peer, message),
-                Err(error) => log::warn!("message ignoré de {peer}: {error}"),
+                Err(error) => {
+                    log::warn!("message ignoré de {peer}: {error}");
+                    if self.player_index(peer).is_none() {
+                        self.reject(peer, RejectReason::BadVersion);
+                    }
+                }
             },
             TransportEvent::Failed(reason) => log::warn!("transport en échec: {reason}"),
         }
@@ -475,7 +505,12 @@ impl<T: Transport> HostSession<T> {
 
     fn handle_message(&mut self, peer: PeerId, message: Message) {
         match message {
-            Message::Hello { version, name } => self.handle_hello(peer, version, &name),
+            Message::Hello {
+                version,
+                name,
+                skin,
+            } => self.handle_hello(peer, version, &name, skin),
+            Message::SetSkin { skin } => self.update_skin(peer, skin),
             Message::ZoneSubmit(data) => self.handle_zone(peer, data),
             Message::Input { input, .. } => self.handle_input(peer, input),
             Message::Checksum { tick, value } => self.handle_checksum(peer, tick, value),
@@ -486,7 +521,7 @@ impl<T: Transport> HostSession<T> {
         }
     }
 
-    fn handle_hello(&mut self, peer: PeerId, version: u16, name: &str) {
+    fn handle_hello(&mut self, peer: PeerId, version: u16, name: &str, skin: [u8; 4]) {
         if self.players.iter().any(|player| player.peer == peer) {
             log::warn!("hello en double de {peer}");
             return;
@@ -501,8 +536,7 @@ impl<T: Transport> HostSession<T> {
             None
         };
         if let Some(reason) = refusal {
-            self.send(peer, &Message::Reject(reason));
-            self.lingering.push((peer, self.now_ms + REJECT_LINGER_MS));
+            self.reject(peer, reason);
             return;
         }
         let Some(index) = (0..=u8::MAX).find(|&index| self.free_index(index)) else {
@@ -521,8 +555,15 @@ impl<T: Transport> HostSession<T> {
                 .collect();
             unique_name(&sanitize_name(name), &taken)
         };
-        self.players
-            .insert(position, LobbyPlayer { peer, index, name });
+        self.players.insert(
+            position,
+            LobbyPlayer {
+                peer,
+                index,
+                name,
+                skin,
+            },
+        );
         self.send(peer, &Message::Welcome { index });
         self.broadcast_lobby();
     }
