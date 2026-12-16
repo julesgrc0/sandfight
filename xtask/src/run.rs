@@ -48,7 +48,7 @@ pub fn bun() -> Result<Command> {
         bail!("bun est introuvable : installez-le (https://bun.sh) pour vérifier le site");
     }
     let mut command = Command::new("bun");
-    command.current_dir(workspace_root().join("site"));
+    command.current_dir(workspace_root().join("web"));
     Ok(command)
 }
 

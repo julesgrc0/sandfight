@@ -15,9 +15,22 @@
 		jsonLdScript,
 		seoFor
 	} from '#lib/seo.ts';
+	import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+	import { startUpdates } from '#lib/updates.ts';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	let updateReady = $state(false);
+
+	$effect(() =>
+		startUpdates({
+			routeId: () => page.route.id,
+			onGameUpdate: () => {
+				updateReady = true;
+			}
+		})
+	);
 
 	const seo = $derived(seoFor(page.route.id));
 	const canonical = $derived(absoluteUrl(siteUrl(), seo.path));
@@ -57,3 +70,15 @@
 </svelte:head>
 
 {@render children()}
+
+{#if updateReady}
+	<div class="toast toast-center z-50">
+		<div class="alert alert-info pixel-shadow" role="alert">
+			<span>Nouvelle version disponible</span>
+			<button class="btn btn-sm btn-primary" onclick={() => location.reload()}>
+				<RefreshCw />
+				Recharger
+			</button>
+		</div>
+	</div>
+{/if}

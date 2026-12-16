@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
+	import { trackAudioContexts } from '#lib/play/audio.ts';
+	import { leaveAction } from '#lib/play/leave.ts';
 	import { PORTRAIT_QUERY, enterFullscreen, lockViewport } from '#lib/play/mobile.ts';
 
 	type Phase = 'loading' | 'playing' | 'error';
@@ -16,6 +19,17 @@
 	const quit = () => {
 		location.href = resolve('/');
 	};
+
+	beforeNavigate(({ type, to, cancel }) => {
+		const action = leaveAction(type, to?.route.id ?? null);
+		if (!to || action === 'none') return;
+		if (action === 'assign') {
+			cancel();
+			location.assign(to.url);
+		} else {
+			location.replace(to.url);
+		}
+	});
 
 	function fail(what: string) {
 		message = what;
@@ -43,6 +57,7 @@
 		};
 		window.addEventListener('touchend', onFirstTouch, true);
 
+		const audio = trackAudioContexts(window);
 		window.sandfightQuit = quit;
 		window.Module = {
 			canvas,
@@ -77,6 +92,8 @@
 			window.removeEventListener('touchend', onFirstTouch, true);
 			orientation.removeEventListener('change', onOrientation);
 			unlockViewport();
+			audio.silence();
+			audio.restore();
 			delete window.sandfightQuit;
 		};
 	});

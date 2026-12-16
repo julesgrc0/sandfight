@@ -1,5 +1,5 @@
 {
-	"name": "site",
+	"name": "sandfight-web",
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
@@ -17,6 +17,7 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"test:unit": "vitest",
 		"test": "vitest --run",
+		"test:e2e": "bun scripts/e2e-leave.ts",
 		"verify": "bun run check:clean && bun run test && bun run build"
 	},
 	"devDependencies": {
@@ -25,6 +26,7 @@
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
 		"@tailwindcss/vite": "^4.3.5",
 		"@types/node": "^26.6.12",
+		"playwright": "1.66.0",
 		"svelte": "^5.57.3",
 		"svelte-check": "^4.7.8",
 		"tailwindcss": "^4.3.5",
