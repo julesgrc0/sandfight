@@ -36,7 +36,7 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | explode_r16 | 9,7 us | indicatif |
 | snapshot_640x360 | 389 us | indicatif |
 | checksum_640x360 | 226 us | indicatif |
-| bot_plan_turn | 970 us | < 20 ms |
+| bot_plan_turn | 2,15 ms | < 20 ms |
 | World::step Petite 320x180, sable / liquides | 0,167 / 0,351 ms | indicatif |
 | World::step Moyenne 480x270, sable / liquides | 0,360 / 0,763 ms | indicatif |
 | World::step Grande 640x360, sable / liquides | 0,641 / 1,335 ms | indicatif |

@@ -34,7 +34,7 @@ fn plan_turn(c: &mut Criterion) {
     let player = game.active_player().expect("active player");
     c.bench_function("bot_plan_turn", |b| {
         b.iter(|| {
-            let mut bot = Bot::new(player, BotLevel::Difficile, SEED);
+            let mut bot = Bot::new(player, BotLevel::Fort, SEED);
             black_box(bot.plan_turn(black_box(&game)))
         })
     });
