@@ -7,6 +7,7 @@ use crate::sheet::{Pixel, SheetSprite, parse_sprites};
 
 const LAYERS_TEXT: &str = include_str!("../data/sprites/looks.sfs");
 const SCARF_ROW_OFFSET: u32 = 4;
+const SCARF_MIN_PIXELS: usize = 3;
 const SCARF_COLUMNS: std::ops::RangeInclusive<u32> = 1..=6;
 const HELMET_COLUMNS: std::ops::RangeInclusive<u32> = 2..=5;
 const OUTLINE_KEY: char = 'k';
@@ -198,10 +199,29 @@ fn snow_cap(image: &mut RgbaImage) {
     }
 }
 
-fn scarf(image: &mut RgbaImage, row: u32, (even, odd): (char, char)) {
-    if row >= image.height {
+fn scarf_row(image: &RgbaImage, head_top: u32) -> Option<u32> {
+    let outline = key_color(OUTLINE_KEY);
+    let width = image.width;
+    (head_top + SCARF_ROW_OFFSET..image.height).find(|&row| {
+        let outlines: Vec<u32> = (0..width)
+            .filter(|&x| image.get(x, row) == outline)
+            .collect();
+        let interior_is_clear = match (outlines.first(), outlines.last()) {
+            (Some(&first), Some(&last)) => outlines.iter().all(|&x| x <= first || x >= last),
+            _ => true,
+        };
+        let covered = SCARF_COLUMNS
+            .filter(|&x| x < width)
+            .filter(|&x| is_opaque(image.get(x, row)) && image.get(x, row) != outline)
+            .count();
+        interior_is_clear && covered >= SCARF_MIN_PIXELS
+    })
+}
+
+fn scarf(image: &mut RgbaImage, head_top: u32, (even, odd): (char, char)) {
+    let Some(row) = scarf_row(image, head_top) else {
         return;
-    }
+    };
     let outline = key_color(OUTLINE_KEY);
     let width = image.width;
     for x in SCARF_COLUMNS.filter(|&x| x < width) {
@@ -224,7 +244,7 @@ pub fn styled(catalog: &Catalog, id: SpriteId, frame: usize, team: Team, look: L
     if let Some(colors) = look.scarf().filter(|_| wears_scarf(id))
         && let Some(top) = head_top(catalog.sprite(id), frame)
     {
-        scarf(&mut image, top + SCARF_ROW_OFFSET, colors);
+        scarf(&mut image, top, colors);
     }
     image
 }
@@ -315,20 +335,50 @@ mod tests {
     }
 
     #[test]
-    fn scarf_sits_four_rows_below_the_head_top() {
+    fn the_scarf_sits_on_the_neck_below_the_eyes() {
         let catalog = Catalog::load();
         let base = catalog.render(SpriteId::UnitIdle, 0, Team::Red);
         let scarfed = styled(&catalog, SpriteId::UnitIdle, 0, Team::Red, Look::Hiver);
-        let top = head_top(catalog.sprite(SpriteId::UnitIdle), 0).unwrap();
-        let row = top + 4;
+        let row = 6;
+        assert_eq!(scarf_row(&base, 0), Some(row));
         assert_eq!(scarfed.get(1, row), key_color('w'));
         assert_eq!(scarfed.get(2, row), key_color('x'));
-        assert_eq!(scarfed.get(3, row), base.get(3, row));
         assert_eq!(scarfed.get(0, row), base.get(0, row));
         assert_eq!(scarfed.get(7, row), base.get(7, row));
         for y in (0..base.height).filter(|&y| y != row) {
             for x in 0..base.width {
                 assert_eq!(scarfed.get(x, y), base.get(x, y));
+            }
+        }
+    }
+
+    #[test]
+    fn the_scarf_never_covers_the_eyes() {
+        let catalog = Catalog::load();
+        let outline = key_color('k');
+        for id in SpriteId::ALL.into_iter().filter(|&id| wears_scarf(id)) {
+            for frame in 0..catalog.sprite(id).frames.len() {
+                let base = catalog.render(id, frame, Team::Red);
+                for look in [Look::Hiver, Look::Noel, Look::NouvelAn] {
+                    let scarfed = styled(&catalog, id, frame, Team::Red, look);
+                    for y in 0..base.height {
+                        for x in 0..base.width {
+                            if base.get(x, y) == outline {
+                                assert_eq!(scarfed.get(x, y), outline, "{} {frame}", id.name());
+                            }
+                        }
+                    }
+                    if let Some(top) = head_top(catalog.sprite(id), frame)
+                        && let Some(row) = scarf_row(&base, top)
+                    {
+                        let outlines: Vec<u32> = (0..base.width)
+                            .filter(|&x| base.get(x, row) == outline)
+                            .collect();
+                        if let (Some(&first), Some(&last)) = (outlines.first(), outlines.last()) {
+                            assert!((first + 1..last).all(|x| base.get(x, row) != outline));
+                        }
+                    }
+                }
             }
         }
     }
