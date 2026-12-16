@@ -380,7 +380,7 @@ fn airstrike_drops_five_missiles_on_target_column() {
     select(&mut game, WeaponKind::Airstrike);
     set_target(&mut game, 240, 60);
     game.step(&held(Buttons::FIRE));
-    assert_eq!(game.projectiles().len(), 5);
+    assert!(step_until(&mut game, 120, |game| game.projectiles().len() == 5));
     for missile in game.projectiles() {
         assert_eq!(missile.weapon, WeaponKind::Airstrike);
         assert!((228..=252).contains(&missile.pos.floor().x));

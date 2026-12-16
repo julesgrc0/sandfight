@@ -1,6 +1,6 @@
 use crate::setup::Seat;
 use sf_assets::Sfx;
-use sf_game::{GameEvent, Phase, WeaponKind};
+use sf_game::{FlyoverKind, GameEvent, Phase, WeaponKind};
 
 pub const LARGE_EXPLOSION_RADIUS: i32 = 14;
 pub const WARNING_SECONDS: u32 = 5;
@@ -9,9 +9,14 @@ const TICKS_PER_SECOND: u32 = 60;
 pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
     match event {
         GameEvent::TurnStarted { .. } => Some(Sfx::TurnStart),
-        GameEvent::WeaponFired { weapon, .. } => Some(match weapon {
-            WeaponKind::Rocket | WeaponKind::Airstrike => Sfx::RocketLaunch,
-            _ => Sfx::Shoot,
+        GameEvent::WeaponFired { weapon, .. } => match weapon {
+            WeaponKind::Airstrike => None,
+            WeaponKind::Rocket => Some(Sfx::RocketLaunch),
+            _ => Some(Sfx::Shoot),
+        },
+        GameEvent::FlyoverStarted { kind } => Some(match kind {
+            FlyoverKind::Transport | FlyoverKind::Supply => Sfx::PlaneDrone,
+            FlyoverKind::Strike { .. } => Sfx::JetPass,
         }),
         GameEvent::Explosion { radius, .. } => Some(if *radius < LARGE_EXPLOSION_RADIUS {
             Sfx::ExplosionSmall
@@ -66,10 +71,6 @@ mod tests {
     fn firing_picks_launch_or_shot() {
         let fired = |weapon| GameEvent::WeaponFired { unit: 0, weapon };
         assert_eq!(cue_for(&fired(WeaponKind::Rocket)), Some(Sfx::RocketLaunch));
-        assert_eq!(
-            cue_for(&fired(WeaponKind::Airstrike)),
-            Some(Sfx::RocketLaunch)
-        );
         assert_eq!(cue_for(&fired(WeaponKind::Rifle)), Some(Sfx::Shoot));
         assert_eq!(cue_for(&fired(WeaponKind::Grenade)), Some(Sfx::Shoot));
     }
@@ -126,6 +127,30 @@ mod tests {
                 kind: CrateKind::Health
             }),
             Some(Sfx::Pickup)
+        );
+    }
+
+    #[test]
+    fn planes_have_their_own_sounds() {
+        let started = |kind| GameEvent::FlyoverStarted { kind };
+        assert_eq!(
+            cue_for(&started(FlyoverKind::Transport)),
+            Some(Sfx::PlaneDrone)
+        );
+        assert_eq!(
+            cue_for(&started(FlyoverKind::Supply)),
+            Some(Sfx::PlaneDrone)
+        );
+        assert_eq!(
+            cue_for(&started(FlyoverKind::Strike { owner: 0 })),
+            Some(Sfx::JetPass)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::WeaponFired {
+                unit: 0,
+                weapon: WeaponKind::Airstrike
+            }),
+            None
         );
     }
 

@@ -113,6 +113,20 @@ fn full_lobby_rejects() {
 }
 
 #[test]
+fn previous_protocol_version_rejects() {
+    let mut rig = Rig::new(settings(4));
+    let mut raw = rig.network.join();
+    rig.pump(200);
+    let hello = Message::Hello {
+        version: PROTOCOL_VERSION - 1,
+        name: "Ancien".to_string(),
+    };
+    raw.send(HOST, &encode(&hello));
+    rig.pump(500);
+    assert!(received(&mut raw).contains(&Message::Reject(RejectReason::BadVersion)));
+}
+
+#[test]
 fn bad_version_rejects() {
     let mut rig = Rig::new(settings(4));
     let mut raw = rig.network.join();

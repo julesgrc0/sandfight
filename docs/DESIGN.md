@@ -11,7 +11,7 @@ Déroulement d'une manche :
 1. L'hôte crée la partie et choisit les réglages ; les autres rejoignent avec un code ou un lien.
 2. Construction : chaque joueur reçoit une bande verticale de la grille et y dessine son terrain à la souris avec les matériaux autorisés, sans voir les zones des autres.
 3. Révélation : la carte complète est assemblée, la simulation démarre et les matériaux se mettent en place (sable qui tombe, eau qui coule, lave qui brûle le bois...).
-4. Largage : un avion traverse la carte et largue les unités de tous les joueurs à des positions aléatoires.
+4. Largage : un avion de transport traverse la carte et largue, dans l'ordre de son vol, les unités de tous les joueurs à des positions aléatoires ; la manche impaire vient de la gauche, la paire de la droite, et le tour commence quand tout le monde a touché le sol.
 5. Combat au tour par tour : l'unité active se déplace, vise et tire ; le terrain se détruit et continue de vivre (éboulements, coulées, incendies).
 6. La manche se termine quand un seul joueur a encore des unités vivantes. Le match se joue en N manches gagnantes.
 
@@ -171,7 +171,7 @@ Armes de départ (noms originaux) :
 | Fusil | deux tirs instantanés, petits cratères |
 | Dynamite | posée au sol, mèche 5 s, grosse explosion |
 | Foreuse | creuse pendant 3 s ; sans direction elle creuse vers le bas, gauche ou droite creuse devant l'unité (qui peut marcher pour suivre le tunnel), haut creuse au-dessus ; la roche mère reste intacte |
-| Frappe aérienne | 5 missiles sur la colonne visée |
+| Frappe aérienne | un chasseur arrive dans le dos du tireur et lâche 5 missiles de son ventre sur la colonne visée |
 | Bombe de sable | libère une masse de sable (ensevelir) |
 | Bombe d'eau | libère de l'eau |
 | Cocktail de lave | libère de la lave |
@@ -181,7 +181,7 @@ Armes de départ (noms originaux) :
 | Mur de roche | trace un segment de roche (pont, abri) |
 | Coup de poing | corps à corps, projette l'adversaire |
 
-Tour : début (caméra sur l'unité, vent tiré), action en temps limité, un tir par tour, retraite, attente que projectiles et unités se stabilisent (6 s au plus), puis joueur suivant (rotation des joueurs vivants et de leurs unités). Caisses : chance à chaque début de tour, parachutées, elles donnent des munitions ou des soins.
+Tour : début (caméra sur l'unité, vent tiré), action en temps limité, un tir par tour, retraite, attente que projectiles et unités se stabilisent (6 s au plus), puis joueur suivant (rotation des joueurs vivants et de leurs unités). Caisses : chance à chaque début de tour, larguées par un avion cargo qui traverse la carte puis parachutées, elles donnent des munitions ou des soins.
 
 Déroulé déterministe : `Game::step(&TickInput)` à 60 Hz ; l'entrée ne contient que l'intention du joueur actif (boutons maintenus, angle de visée, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable pour les snapshots.
 

@@ -34,6 +34,7 @@ pub enum Motion {
     Airborne,
     Parachute,
     Climbing,
+    Aboard,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -146,7 +147,7 @@ pub fn step_unit(
     fall_damage: bool,
 ) -> UnitStep {
     let mut step = UnitStep::default();
-    if !unit.alive {
+    if !unit.alive || unit.motion == Motion::Aboard {
         return step;
     }
     if !world.rect_blocked(unit.rect()) {

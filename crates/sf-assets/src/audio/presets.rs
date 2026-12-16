@@ -31,10 +31,12 @@ pub enum Sfx {
     TimerTick,
     Victory,
     Defeat,
+    PlaneDrone,
+    JetPass,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 28] = [
+    pub const ALL: [Sfx; 30] = [
         Sfx::UiClick,
         Sfx::UiHover,
         Sfx::UiConfirm,
@@ -63,6 +65,8 @@ impl Sfx {
         Sfx::TimerTick,
         Sfx::Victory,
         Sfx::Defeat,
+        Sfx::PlaneDrone,
+        Sfx::JetPass,
     ];
 
     pub fn name(self) -> &'static str {
@@ -95,6 +99,8 @@ impl Sfx {
             Sfx::TimerTick => "timer_tick",
             Sfx::Victory => "victory",
             Sfx::Defeat => "defeat",
+            Sfx::PlaneDrone => "plane_drone",
+            Sfx::JetPass => "jet_pass",
         }
     }
 
@@ -325,6 +331,29 @@ impl Sfx {
                 sustain_s: 0.6,
                 decay_s: 0.3,
                 volume: 0.4,
+                ..base
+            },
+            Sfx::PlaneDrone => SynthParams {
+                wave: Wave::Saw,
+                freq_hz: 70.0,
+                vibrato_depth: 0.05,
+                vibrato_hz: 6.0,
+                lowpass_hz: 600.0,
+                attack_s: 0.2,
+                sustain_s: 0.8,
+                decay_s: 0.2,
+                volume: 0.3,
+                ..base
+            },
+            Sfx::JetPass => SynthParams {
+                wave: Wave::Noise,
+                freq_hz: 900.0,
+                lowpass_hz: 2500.0,
+                highpass_hz: 300.0,
+                attack_s: 0.35,
+                sustain_s: 0.1,
+                decay_s: 0.35,
+                volume: 0.35,
                 ..base
             },
             Sfx::CrateDrop => SynthParams {

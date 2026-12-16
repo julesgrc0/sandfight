@@ -1,9 +1,11 @@
 use crate::event::GameEvent;
+use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::Game;
 use crate::tuning::{
     CRATE_AMMO, CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
     MINE_FUSE_TICKS, MINE_TRIGGER_RADIUS,
 };
+use crate::unit::Motion;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 use sf_core::{IRect, IVec2};
@@ -94,8 +96,12 @@ impl Game {
             CRATE_MARGIN,
             self.world.width() - 1 - CRATE_MARGIN - CRATE_SIZE,
         );
-        self.spawn_crate(IVec2 { x, y: 0 }, kind);
-        self.events.push(GameEvent::CrateDropped { x, kind });
+        let from_left = x >= self.world.width() / 2;
+        self.launch_flyover(
+            FlyoverKind::Supply,
+            from_left,
+            vec![Cargo::Crate { kind, x }],
+        );
     }
 
     fn draw_ammo_kind(&mut self) -> CrateKind {
@@ -167,9 +173,11 @@ impl Game {
     }
 
     fn unit_near(&self, at: IVec2) -> bool {
-        self.units
-            .iter()
-            .any(|unit| unit.alive && within(unit.center(), at, MINE_TRIGGER_RADIUS))
+        self.units.iter().any(|unit| {
+            unit.alive
+                && unit.motion != Motion::Aboard
+                && within(unit.center(), at, MINE_TRIGGER_RADIUS)
+        })
     }
 
     pub(crate) fn step_crates(&mut self) {
@@ -205,11 +213,9 @@ impl Game {
 
     fn pick_up(&mut self, supply: &SupplyCrate) -> bool {
         let rect = supply.rect();
-        let Some(index) = self
-            .units
-            .iter()
-            .position(|unit| unit.alive && !unit.rect().intersect(&rect).is_empty())
-        else {
+        let Some(index) = self.units.iter().position(|unit| {
+            unit.alive && unit.motion != Motion::Aboard && !unit.rect().intersect(&rect).is_empty()
+        }) else {
             return false;
         };
         let max_hp = self.settings.unit_hp;
