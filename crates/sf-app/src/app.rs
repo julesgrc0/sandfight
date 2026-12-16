@@ -258,13 +258,13 @@ fn chat_sender(run: &MatchRun) -> Option<u8> {
     }
 }
 
-fn chat_player_name(source: &MatchSource, player: u8) -> String {
+fn chat_player_name(source: &MatchSource, teams: &[Team], player: u8) -> String {
     if let MatchSource::Online(online) = source
         && let Some(found) = online.players().iter().find(|found| found.index == player)
     {
         return found.name.clone();
     }
-    Team::from_index(usize::from(player)).map_or_else(
+    teams.get(usize::from(player)).map_or_else(
         || format!("Joueur {}", u32::from(player) + 1),
         |team| team.name().to_string(),
     )
@@ -2496,9 +2496,9 @@ impl App {
         let chat_bubbles = run
             .chat
             .bubbles(game.units(), game.active_player().zip(game.active_unit()));
-        let feed_lines = run
-            .chat
-            .feed(game.units(), |player| chat_player_name(source, player));
+        let feed_lines = run.chat.feed(game.units(), |player| {
+            chat_player_name(source, &run.teams, player)
+        });
         let feed_rise = if graphics.show_stats {
             (STATS_SIZE.1 + 2) * scale
         } else {

@@ -829,7 +829,7 @@ impl BattleView {
         if let Some(menu) = &frame.chat {
             Self::draw_chat_menu(d, ui, menu, scale);
         }
-        Self::draw_feed(d, ui, frame, scale);
+        self.draw_feed(d, ui, frame, scale);
     }
 
     fn draw_chat_menu(d: &mut impl RaylibDraw, ui: &UiResources, menu: &ChatMenuView, scale: i32) {
@@ -852,11 +852,10 @@ impl BattleView {
         }
     }
 
-    fn draw_feed(d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame, scale: i32) {
+    fn draw_feed(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame, scale: i32) {
         let step = ui.text_size(scale) + scale;
         for (index, line) in frame.feed.iter().enumerate() {
-            let tint = Team::from_index(usize::from(line.player))
-                .map_or(theme().text, |team| team.colors().base);
+            let tint = self.team_color(line.player);
             let at = (
                 frame.feed_origin.0,
                 frame.feed_origin.1 + index as i32 * step,
