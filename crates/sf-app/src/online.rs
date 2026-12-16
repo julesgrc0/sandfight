@@ -219,6 +219,20 @@ impl<T: Transport> OnlineMatch<T> {
         }
     }
 
+    pub fn send_chat(&mut self, text: &str) {
+        match &mut self.session {
+            Session::Host { session, .. } => session.send_chat(text),
+            Session::Client(session) => session.send_chat(text),
+        }
+    }
+
+    pub fn drain_chat(&mut self) -> Vec<(u8, String)> {
+        match &mut self.session {
+            Session::Host { session, .. } => session.drain_chat(),
+            Session::Client(session) => session.drain_chat(),
+        }
+    }
+
     pub fn drain_game_events(&mut self) -> Vec<GameEvent> {
         match &mut self.session {
             Session::Host { session, .. } => session.drain_game_events(),
@@ -352,6 +366,17 @@ mod tests {
         let client_game = rig.clients[0].game().unwrap();
         assert_eq!(host_game.tick(), client_game.tick());
         assert_eq!(host_game.checksum(), client_game.checksum());
+    }
+
+    #[test]
+    fn online_matches_carry_chat_both_ways() {
+        let mut rig = Rig::new();
+        rig.start_match(1);
+        rig.clients[0].send_chat("Bravo !");
+        rig.host.send_chat("Merci !");
+        rig.pump(300);
+        assert_eq!(rig.host.drain_chat(), [(1, "Bravo !".to_string())]);
+        assert_eq!(rig.clients[0].drain_chat(), [(0, "Merci !".to_string())]);
     }
 
     #[test]

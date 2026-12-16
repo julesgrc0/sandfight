@@ -9,9 +9,10 @@ use crate::touch::{
 use crate::touch_settings::{PadOpacity, TouchControls};
 use crate::ui::UiResources;
 use raylib::prelude::*;
-use sf_assets::Rgba;
+use sf_assets::{Icon, Rgba};
 
 const BORDER: f32 = 2.0;
+const CHAT_ICON_SIZE: i32 = 16;
 
 #[cfg(target_os = "emscripten")]
 fn read_points(rl: &RaylibHandle) -> Vec<TouchPoint> {
@@ -303,6 +304,12 @@ pub fn draw_pad(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
             PadPart::Face => draw_face(d, view.layout, &view.frame.held_controls, &palette),
             PadPart::Button(control) => {
                 let held = view.frame.held_controls.contains(&control);
+                if control == PadControl::Chat {
+                    box_button(d, &rect, held, &palette);
+                    let icon_scale = (rect.h / CHAT_ICON_SIZE).clamp(1, view.scale);
+                    ui.draw_glyph(d, &rect, Icon::MessageCircle, palette.glyph, icon_scale);
+                    continue;
+                }
                 let text = button_text(control, view.fuse_seconds);
                 let fitted = if ui.text_width(&text, view.scale) < rect.w {
                     text

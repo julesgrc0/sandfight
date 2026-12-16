@@ -57,10 +57,11 @@ pub enum Icon {
     Map,
     Save,
     Trash,
+    MessageCircle,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 50] = [
+    pub const ALL: [Icon; 51] = [
         Icon::Play,
         Icon::Pause,
         Icon::Settings,
@@ -111,6 +112,7 @@ impl Icon {
         Icon::Map,
         Icon::Save,
         Icon::Trash,
+        Icon::MessageCircle,
     ];
 
     pub fn lucide_name(self) -> &'static str {
@@ -165,6 +167,7 @@ impl Icon {
             Icon::Map => "map",
             Icon::Save => "save",
             Icon::Trash => "trash-2",
+            Icon::MessageCircle => "message-circle",
         }
     }
 }

@@ -48,6 +48,7 @@ pub struct HostSession<T: Transport> {
     ping_nonce: u32,
     departed: Vec<u8>,
     pending_forfeits: Vec<u8>,
+    chat: Vec<(u8, String)>,
 }
 
 impl<T: Transport> HostSession<T> {
@@ -80,6 +81,7 @@ impl<T: Transport> HostSession<T> {
             ping_nonce: 0,
             departed: Vec::new(),
             pending_forfeits: Vec::new(),
+            chat: Vec::new(),
         }
     }
 
@@ -316,6 +318,21 @@ impl<T: Transport> HostSession<T> {
         self.transport.disconnect(peer);
     }
 
+    pub fn send_chat(&mut self, text: &str) {
+        let text = sanitize_chat(text);
+        if text.is_empty() {
+            return;
+        }
+        self.broadcast(&Message::Chat {
+            from: HOST_INDEX,
+            text,
+        });
+    }
+
+    pub fn drain_chat(&mut self) -> Vec<(u8, String)> {
+        std::mem::take(&mut self.chat)
+    }
+
     fn handle_chat(&mut self, peer: PeerId, text: &str) {
         let Some(from) = self.player_index(peer) else {
             log::warn!("message de discussion d'un pair inconnu {peer}");
@@ -325,6 +342,7 @@ impl<T: Transport> HostSession<T> {
         if text.is_empty() {
             return;
         }
+        self.chat.push((from, text.clone()));
         let message = Message::Chat { from, text };
         for player in self.players.clone() {
             if player.peer != HOST && player.peer != peer && !self.departed.contains(&player.index)

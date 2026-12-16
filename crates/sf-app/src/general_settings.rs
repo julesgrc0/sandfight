@@ -5,13 +5,15 @@ use crate::touch_settings::TouchOption;
 pub enum GeneralOption {
     Volume,
     Touch(TouchOption),
+    PlayerBubbles,
     ShowStats,
 }
 
-pub const GENERAL_OPTIONS: [GeneralOption; 4] = [
+pub const GENERAL_OPTIONS: [GeneralOption; 5] = [
     GeneralOption::Volume,
     GeneralOption::Touch(TouchOption::Controls),
     GeneralOption::Touch(TouchOption::Opacity),
+    GeneralOption::PlayerBubbles,
     GeneralOption::ShowStats,
 ];
 
@@ -20,6 +22,7 @@ impl GeneralOption {
         match self {
             GeneralOption::Volume => "Volume",
             GeneralOption::Touch(option) => option.label(),
+            GeneralOption::PlayerBubbles => "Bulles des joueurs",
             GeneralOption::ShowStats => "Afficher les performances",
         }
     }
@@ -28,6 +31,9 @@ impl GeneralOption {
         match self {
             GeneralOption::Volume => "Niveau sonore de tous les effets",
             GeneralOption::Touch(option) => option.help(),
+            GeneralOption::PlayerBubbles => {
+                "Répliques automatiques au-dessus des personnages des joueurs humains. Les bots parlent toujours."
+            }
             GeneralOption::ShowStats => {
                 "Affiche les images par seconde et le coût de la simulation (F3)"
             }
@@ -35,17 +41,17 @@ impl GeneralOption {
     }
 }
 
+fn yes_no(value: bool) -> String {
+    if value { "Oui" } else { "Non" }.to_string()
+}
+
 impl Settings {
     pub fn general_value(&self, option: GeneralOption) -> String {
         match option {
             GeneralOption::Volume => self.volume.label().to_string(),
             GeneralOption::Touch(option) => self.touch.value_label(option).to_string(),
-            GeneralOption::ShowStats => if self.graphics.show_stats {
-                "Oui"
-            } else {
-                "Non"
-            }
-            .to_string(),
+            GeneralOption::PlayerBubbles => yes_no(self.player_bubbles),
+            GeneralOption::ShowStats => yes_no(self.graphics.show_stats),
         }
     }
 
@@ -53,6 +59,7 @@ impl Settings {
         match option {
             GeneralOption::Volume => self.volume = self.volume.stepped(direction),
             GeneralOption::Touch(option) => self.touch.step(option, direction),
+            GeneralOption::PlayerBubbles => self.player_bubbles = !self.player_bubbles,
             GeneralOption::ShowStats => self.graphics.show_stats = !self.graphics.show_stats,
         }
     }
@@ -60,6 +67,7 @@ impl Settings {
     pub fn reset_general(&mut self) {
         self.volume = Default::default();
         self.touch = Default::default();
+        self.player_bubbles = false;
         self.graphics.show_stats = false;
     }
 
@@ -88,6 +96,7 @@ mod tests {
                 "Volume",
                 "Commandes tactiles",
                 "Opacité",
+                "Bulles des joueurs",
                 "Afficher les performances"
             ]
         );
@@ -96,6 +105,22 @@ mod tests {
                 .iter()
                 .all(|option| !option.help().is_empty())
         );
+    }
+
+    #[test]
+    fn the_general_tab_lists_player_bubbles() {
+        assert!(GENERAL_OPTIONS.contains(&GeneralOption::PlayerBubbles));
+        let mut settings = Settings::default();
+        assert_eq!(settings.general_value(GeneralOption::PlayerBubbles), "Non");
+        settings.step_general(GeneralOption::PlayerBubbles, 1);
+        assert!(settings.player_bubbles);
+        assert_eq!(settings.general_value(GeneralOption::PlayerBubbles), "Oui");
+        assert_eq!(
+            GeneralOption::PlayerBubbles.help(),
+            "Répliques automatiques au-dessus des personnages des joueurs humains. Les bots parlent toujours."
+        );
+        settings.reset_general();
+        assert!(!settings.player_bubbles);
     }
 
     #[test]
