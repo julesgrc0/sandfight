@@ -3,7 +3,7 @@ use crate::aim_guide::{AimGuideCache, PowerMarks, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
 use crate::backdrop::{self, Backdrop};
-use crate::battle_view::{BattleView, Blend, HudFrame, WorldFrame};
+use crate::battle_view::{BattleView, Blend, ChatMenuView, HudFrame, WorldFrame};
 use crate::battle_zoom::{ZoomSource, zoom_camera};
 use crate::bench::{BenchProbe, FrameSample, MenuProbe};
 use crate::bindings::Action;
@@ -30,14 +30,17 @@ use crate::interp::Motion;
 use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
 use crate::layout::{
-    GestureStep, Layout, PanelGesture, PanelView, Rect as ViewRect, ScrollbarGrab, layout,
-    sandbox_layout, ui_scale, wheel_scroll,
+    GestureStep, Layout, PanelGesture, PanelView, Rect as ViewRect, STATS_SIZE, ScrollbarGrab,
+    layout, sandbox_layout, ui_scale, wheel_scroll,
 };
 use crate::match_source::MatchSource;
 use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
 use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows};
 use crate::particles::{Particles, palette_from_rgba};
+use crate::quick_chat::{
+    ALL_MESSAGES, MenuInput, QuickChat, QuickMessage, hotseat_sender, menu_layout, row_text,
+};
 use crate::reactions::Reactions;
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
@@ -199,6 +202,7 @@ struct MatchRun {
     motion: Motion,
     tracker: UnitTracker,
     reactions: Reactions,
+    chat: QuickChat,
     acknowledged: Option<usize>,
     card_for: Option<usize>,
     clock: f32,
@@ -234,6 +238,28 @@ fn local_players(seats: &[Seat], source: &MatchSource) -> Vec<u8> {
             .collect(),
         MatchSource::Online(online) => online.local_index().into_iter().collect(),
     }
+}
+
+fn chat_sender(run: &MatchRun) -> Option<u8> {
+    match run.source.as_ref()? {
+        MatchSource::Online(online) => online.local_index(),
+        MatchSource::Local(local) => {
+            let game = local.game();
+            hotseat_sender(&run.seats, game.active_player(), game.units())
+        }
+    }
+}
+
+fn chat_player_name(source: &MatchSource, player: u8) -> String {
+    if let MatchSource::Online(online) = source
+        && let Some(found) = online.players().iter().find(|found| found.index == player)
+    {
+        return found.name.clone();
+    }
+    Team::from_index(usize::from(player)).map_or_else(
+        || format!("Joueur {}", u32::from(player) + 1),
+        |team| team.name().to_string(),
+    )
 }
 
 fn watching_now(run: &MatchRun) -> bool {
@@ -278,6 +304,7 @@ impl MatchRun {
         self.motion.clear();
         self.particles.clear();
         self.reactions.clear();
+        self.chat.reset();
         self.season_fall.clear();
         self.season_banner = None;
     }
@@ -893,6 +920,7 @@ impl App {
             motion: Motion::new(),
             tracker: UnitTracker::new(),
             reactions: Reactions::new((SEED ^ (self.rl.get_time() * 1000.0) as u64) as u32),
+            chat: QuickChat::new(),
             acknowledged: None,
             card_for: None,
             clock: 0.0,
@@ -977,7 +1005,7 @@ impl App {
             && self
                 .run
                 .as_ref()
-                .is_some_and(|run| run.controls.menu_open());
+                .is_some_and(|run| run.controls.menu_open() || run.chat.is_open());
         let frame = self
             .pad_tracker
             .frame(&state, &self.settings.gamepad, menu_open, !build, dt);
@@ -1768,6 +1796,15 @@ impl App {
             return None;
         };
         online.update(now_ms);
+        let local = online.local_index();
+        for (from, text) in online.drain_chat() {
+            if Some(from) != local
+                && usize::from(from) < run.seats.len()
+                && let Some(message) = QuickMessage::from_text(&text)
+            {
+                run.chat.post(from, message);
+            }
+        }
         if let OnlinePhase::Failed(reason) = online.phase() {
             return Some(ScreenEvent::Failed(reason));
         }
@@ -2049,7 +2086,7 @@ impl App {
     }
 
     fn battle_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
-        if self.escape_pressed {
+        if self.escape_pressed && !run.chat.is_open() {
             self.blank_frame();
             return Some(ScreenEvent::Pause);
         }
@@ -2064,6 +2101,16 @@ impl App {
         let watching = watching_now(run);
         run.spectator.update_watching(watching);
         run.controls.set_watching(watching);
+        let bots: Vec<u8> = run
+            .seats
+            .iter()
+            .enumerate()
+            .filter(|(_, seat)| matches!(seat, Seat::Bot(_)))
+            .map(|(index, _)| index as u8)
+            .collect();
+        run.reactions.set_bots(&bots);
+        run.reactions
+            .set_player_bubbles(self.settings.player_bubbles);
         let mut input = self.read_frame_input();
         let hud = hud_layout(screen, scale);
         let bar = bar_layout(screen, scale);
@@ -2071,7 +2118,16 @@ impl App {
         run.controls.pad_menu_step(self.pad_frame.step);
         let mut pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
         pad.options_only = watching;
-        let blocked = run.controls.menu_open().then_some(hud.weapon_menu);
+        let label_width = (0..ALL_MESSAGES.len())
+            .map(|index| self.ui.text_width(&row_text(index), scale))
+            .max()
+            .unwrap_or(0);
+        let chat_layout = menu_layout(scale, self.coarse, &hud, label_width);
+        let blocked = if run.chat.is_open() {
+            Some(chat_layout.panel)
+        } else {
+            run.controls.menu_open().then_some(hud.weapon_menu)
+        };
         let fuse_seconds = run
             .source
             .as_ref()
@@ -2094,9 +2150,29 @@ impl App {
             self.blank_frame();
             return Some(ScreenEvent::Pause);
         }
+        let sender = chat_sender(run);
+        let chat_was_open = run.chat.is_open();
+        let picked = run.chat.update(
+            &MenuInput {
+                frame: &input,
+                bindings: &self.settings.bindings,
+                step: self.pad_frame.step,
+                escape: self.escape_pressed,
+                rows: &chat_layout.rows,
+            },
+            sender.is_some(),
+        );
+        if let (Some(message), Some(player)) = (picked, sender)
+            && run.chat.post(player, message)
+            && let Some(MatchSource::Online(online)) = run.source.as_mut()
+        {
+            online.send_chat(message.text());
+        }
+        run.controls.set_chat_open(run.chat.is_open());
         let graphics = self.settings.graphics;
         let frame_seconds = self.rl.get_frame_time();
         let dt = frame_seconds.min(MAX_ANIMATION_STEP);
+        run.chat.advance(dt);
         let anim_dt = motion_dt(dt, graphics.animations);
         self.stats.push_frame(frame_seconds);
         run.clock += dt;
@@ -2120,11 +2196,14 @@ impl App {
                 _ => {}
             }
         }
-        let over_bar = bar.contains(input.mouse);
+        let over_bar = bar.contains(input.mouse) || chat_was_open;
         let drag = run
             .drag
             .update(input.left_pressed, input.left_down, input.mouse, over_bar);
-        if watching && let Some(game) = run.source.as_ref().and_then(MatchSource::game) {
+        if watching
+            && !chat_was_open
+            && let Some(game) = run.source.as_ref().and_then(MatchSource::game)
+        {
             let living = living_players(game);
             run.spectator.drop_dead(&living);
             let mut step = run.controls.spectator_step(&input);
@@ -2256,6 +2335,17 @@ impl App {
         let game = source.game()?;
         run.tracker.observe(game.units(), game.tick());
         run.reactions.sense(game, frame_seconds);
+        let chat_bubbles = run
+            .chat
+            .bubbles(game.units(), game.active_player().zip(game.active_unit()));
+        let feed_lines = run
+            .chat
+            .feed(game.units(), |player| chat_player_name(source, player));
+        let feed_rise = if graphics.show_stats {
+            (STATS_SIZE.1 + 2) * scale
+        } else {
+            0
+        };
         run.effects.advance(dt);
         run.particles.advance(dt);
         run.season_fall
@@ -2356,6 +2446,7 @@ impl App {
                 guide,
                 marks: &run.power_marks,
                 reactions: &run.reactions,
+                chat_bubbles: &chat_bubbles,
                 animations: graphics.animations,
             },
         );
@@ -2374,6 +2465,15 @@ impl App {
                     layout: bar,
                     mode: run.spectator.mode(),
                 }),
+                chat: run.chat.is_open().then(|| ChatMenuView {
+                    layout: &chat_layout,
+                    cursor: run.chat.cursor(),
+                }),
+                feed: &feed_lines,
+                feed_origin: (
+                    hud.top_bar.x + scale * 2,
+                    hud.top_bar.y + hud.top_bar.h + scale * 2 + feed_rise,
+                ),
             },
         );
         if let Some((season, left)) = run.season_banner {

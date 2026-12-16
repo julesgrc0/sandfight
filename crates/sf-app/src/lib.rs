@@ -40,6 +40,7 @@ pub mod nav;
 pub mod net_backend;
 pub mod online;
 pub mod particles;
+pub mod quick_chat;
 pub mod reactions;
 pub mod reactions_view;
 pub mod resize;

@@ -152,6 +152,7 @@ fn defaults(action: Action) -> PadSlots {
         Action::WeaponMenu => [Some(Button::Triangle), None],
         Action::ZoomIn => [Some(Button::R1), None],
         Action::ZoomOut => [Some(Button::L1), None],
+        Action::QuickChat => [Some(Button::Share), None],
         Action::Fuse1 | Action::Fuse2 | Action::Fuse3 | Action::Fuse4 | Action::Fuse5 => {
             [None, None]
         }
@@ -392,7 +393,7 @@ impl PadTracker {
         });
         let step = self.repeater.update(raw, dt);
         let mut actions = bindings.actions(state);
-        if !bindings.uses(Button::Share) && state.pressed.contains(&Button::Share) && !menu_open {
+        if !bindings.uses(Button::R3) && state.pressed.contains(&Button::R3) && !menu_open {
             actions.pressed.push(self.fuse.advance());
         }
         let confirm = state.pressed.contains(&Button::Cross);
@@ -403,7 +404,7 @@ impl PadTracker {
             actions.down.clear();
             actions
                 .pressed
-                .retain(|action| *action == Action::WeaponMenu);
+                .retain(|action| matches!(action, Action::WeaponMenu | Action::QuickChat));
             if leave && !actions.pressed.contains(&Action::WeaponMenu) {
                 actions.pressed.push(Action::WeaponMenu);
             }
@@ -534,9 +535,9 @@ mod tests {
     }
 
     #[test]
-    fn share_cycles_through_the_five_fuses() {
+    fn the_right_stick_click_cycles_through_the_five_fuses() {
         let mut tracker = PadTracker::default();
-        let share = state(&[Button::Share], &[Button::Share], (0.0, 0.0));
+        let share = state(&[Button::R3], &[Button::R3], (0.0, 0.0));
         let picked: Vec<Action> = (0..6)
             .map(|_| frame(&mut tracker, &share, false).actions_pressed[0])
             .collect();
@@ -554,11 +555,11 @@ mod tests {
     }
 
     #[test]
-    fn share_bound_to_an_action_no_longer_cycles() {
+    fn the_right_stick_click_bound_to_an_action_no_longer_cycles() {
         let mut bindings = PadBindings::default();
-        bindings.assign(Action::Backflip, 1, Button::Share);
+        bindings.assign(Action::Backflip, 1, Button::R3);
         let mut tracker = PadTracker::default();
-        let share = state(&[Button::Share], &[Button::Share], (0.0, 0.0));
+        let share = state(&[Button::R3], &[Button::R3], (0.0, 0.0));
         let result = tracker.frame(&share, &bindings, false, true, 0.016);
         assert_eq!(result.actions_pressed, [Action::Backflip]);
     }
@@ -582,6 +583,16 @@ mod tests {
         let circle = state(&[Button::Circle], &[Button::Circle], (0.0, 0.0));
         let result = frame(&mut tracker, &circle, true);
         assert_eq!(result.actions_pressed, [Action::WeaponMenu]);
+    }
+
+    #[test]
+    fn open_menu_keeps_the_quick_chat_press() {
+        let mut tracker = PadTracker::default();
+        let share = state(&[Button::Share], &[Button::Share], (0.0, 0.0));
+        let result = frame(&mut tracker, &share, true);
+        assert_eq!(result.actions_pressed, [Action::QuickChat]);
+        let closed = frame(&mut tracker, &share, false);
+        assert_eq!(closed.actions_pressed, [Action::QuickChat]);
     }
 
     #[test]

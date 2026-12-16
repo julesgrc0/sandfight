@@ -71,10 +71,14 @@ pub fn limit_lines(specs: &mut [BubbleSpec]) {
 pub fn bubble_specs<'a>(
     units: &[Unit],
     reaction_of: impl Fn(u8) -> Option<&'a Reaction>,
+    speaks: impl Fn(&Unit) -> bool,
+    chat: &[BubbleSpec],
 ) -> Vec<BubbleSpec> {
-    let mut specs: Vec<BubbleSpec> = units
+    let mut specs: Vec<BubbleSpec> = chat.to_vec();
+    let automatic = units
         .iter()
-        .filter(|unit| unit.alive)
+        .filter(|unit| unit.alive && speaks(unit))
+        .filter(|unit| chat.iter().all(|spec| spec.unit != unit.id))
         .filter_map(|unit| reaction_of(unit.id))
         .filter(|reaction| fade(reaction) > 0.0)
         .map(|reaction| BubbleSpec {
@@ -82,8 +86,8 @@ pub fn bubble_specs<'a>(
             emote: emote_of(reaction.mood),
             line: reaction.line,
             alpha: fade(reaction),
-        })
-        .collect();
+        });
+    specs.extend(automatic);
     limit_lines(&mut specs);
     specs
 }
@@ -131,6 +135,59 @@ mod tests {
         };
         assert!(!overlaps(&bubble, &label()));
         assert_eq!(bubble_origin((130, 90), 18, &label(), 2), (130, 90));
+    }
+
+    fn unit_of(id: u8, player: u8) -> Unit {
+        let mut unit = Unit::new(id, player, sf_core::IVec2 { x: 10, y: 10 }, 100);
+        unit.motion = sf_game::Motion::Grounded;
+        unit
+    }
+
+    fn reaction_for(unit: u8) -> Reaction {
+        Reaction {
+            unit,
+            mood: Mood::Hurt,
+            line: Some("Aïe !"),
+            age: 0.0,
+            duration: 2.0,
+        }
+    }
+
+    #[test]
+    fn automatic_bubbles_follow_the_speaking_rule() {
+        let units = [unit_of(0, 0), unit_of(1, 1)];
+        let reactions = [reaction_for(0), reaction_for(1)];
+        let specs = bubble_specs(
+            &units,
+            |unit| reactions.get(usize::from(unit)),
+            |unit| unit.player == 1,
+            &[],
+        );
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].unit, 1);
+    }
+
+    #[test]
+    fn quick_messages_come_first_and_replace_the_automatic_bubble() {
+        let units = [unit_of(0, 0), unit_of(1, 1), unit_of(2, 2), unit_of(3, 3)];
+        let reactions: Vec<Reaction> = (0..4).map(reaction_for).collect();
+        let chat = [BubbleSpec {
+            unit: 3,
+            emote: Emote::Heart,
+            line: Some("Bravo !"),
+            alpha: 1.0,
+        }];
+        let specs = bubble_specs(
+            &units,
+            |unit| reactions.get(usize::from(unit)),
+            |_| true,
+            &chat,
+        );
+        assert_eq!(specs.len(), 4);
+        assert_eq!(specs[0].line, Some("Bravo !"));
+        assert_eq!(specs.iter().filter(|spec| spec.unit == 3).count(), 1);
+        assert_eq!(specs.iter().filter(|spec| spec.line.is_some()).count(), 3);
+        assert_eq!(specs[3].line, None);
     }
 
     #[test]

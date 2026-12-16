@@ -9,9 +9,10 @@ use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
 use crate::particles::Particles;
+use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
 use crate::reactions::{Emote, Reactions, surroundings};
 use crate::reactions_view::{
-    BUBBLE_OFFSET, BUBBLE_SIZE, ICON_INSET, bubble_origin, bubble_specs, pose_offset,
+    BUBBLE_OFFSET, BUBBLE_SIZE, BubbleSpec, ICON_INSET, bubble_origin, bubble_specs, pose_offset,
 };
 use crate::season_view::draw_indicator;
 use crate::spectator::{BarView, CameraMode, camera_label};
@@ -84,6 +85,7 @@ pub struct WorldFrame<'a> {
     pub guide: Option<&'a GuideShape>,
     pub marks: &'a PowerMarks,
     pub reactions: &'a Reactions,
+    pub chat_bubbles: &'a [BubbleSpec],
     pub animations: bool,
 }
 
@@ -101,6 +103,14 @@ pub struct HudFrame<'a> {
     pub anim: &'a HudAnim,
     pub menu_cursor: Option<usize>,
     pub spectator: Option<BarView>,
+    pub chat: Option<ChatMenuView<'a>>,
+    pub feed: &'a [FeedLine],
+    pub feed_origin: (i32, i32),
+}
+
+pub struct ChatMenuView<'a> {
+    pub layout: &'a ChatMenuLayout,
+    pub cursor: Option<usize>,
 }
 
 fn fog_image() -> RgbaImage {
@@ -414,7 +424,12 @@ impl BattleView {
         let game = frame.game;
         let zoom = frame.camera.zoom;
         let gap = zoom.round() as i32;
-        let specs = bubble_specs(game.units(), |unit| frame.reactions.of(unit));
+        let specs = bubble_specs(
+            game.units(),
+            |unit| frame.reactions.of(unit),
+            |unit| frame.reactions.bubbles_for(unit.player),
+            frame.chat_bubbles,
+        );
         for spec in specs {
             let (Some(unit), Some(over)) = (
                 game.units().get(usize::from(spec.unit)),
@@ -701,6 +716,51 @@ impl BattleView {
         }
         if frame.anim.menu_visible() {
             self.draw_weapon_menu(d, ui, frame);
+        }
+        if let Some(menu) = &frame.chat {
+            Self::draw_chat_menu(d, ui, menu, scale);
+        }
+        Self::draw_feed(d, ui, frame, scale);
+    }
+
+    fn draw_chat_menu(d: &mut impl RaylibDraw, ui: &UiResources, menu: &ChatMenuView, scale: i32) {
+        let colors = theme();
+        let panel = &menu.layout.panel;
+        d.draw_rectangle(panel.x, panel.y, panel.w, panel.h, color(colors.panel));
+        for (index, row) in menu.layout.rows.iter().enumerate() {
+            let selected = menu.cursor == Some(index);
+            let body = if selected {
+                colors.button_pressed
+            } else {
+                colors.button
+            };
+            d.draw_rectangle(row.x, row.y, row.w, row.h, color(body));
+            if selected {
+                d.draw_rectangle_lines(row.x, row.y, row.w, row.h, color(colors.accent));
+            }
+            let at = (row.x + 2 * scale, row.y + (row.h - ui.text_size(scale)) / 2);
+            ui.draw_text(d, &row_text(index), at, scale, colors.text);
+        }
+    }
+
+    fn draw_feed(d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame, scale: i32) {
+        let step = ui.text_size(scale) + scale;
+        for (index, line) in frame.feed.iter().enumerate() {
+            let tint = Team::from_index(usize::from(line.player))
+                .map_or(theme().text, |team| team.colors().base);
+            let at = (
+                frame.feed_origin.0,
+                frame.feed_origin.1 + index as i32 * step,
+            );
+            let shadow = (at.0 + scale, at.1 + scale);
+            ui.draw_text(
+                d,
+                &line.text,
+                shadow,
+                scale,
+                faded(theme().background, line.alpha),
+            );
+            ui.draw_text(d, &line.text, at, scale, faded(tint, line.alpha));
         }
     }
 

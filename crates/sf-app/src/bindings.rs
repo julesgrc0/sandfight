@@ -23,9 +23,10 @@ pub enum Action {
     Fuse5,
     ZoomIn,
     ZoomOut,
+    QuickChat,
 }
 
-pub const ALL_ACTIONS: [Action; 16] = [
+pub const ALL_ACTIONS: [Action; 17] = [
     Action::Left,
     Action::Right,
     Action::AimUp,
@@ -42,6 +43,7 @@ pub const ALL_ACTIONS: [Action; 16] = [
     Action::Fuse5,
     Action::ZoomIn,
     Action::ZoomOut,
+    Action::QuickChat,
 ];
 
 impl Action {
@@ -63,6 +65,7 @@ impl Action {
             Action::Fuse5 => "Fuse5",
             Action::ZoomIn => "ZoomIn",
             Action::ZoomOut => "ZoomOut",
+            Action::QuickChat => "QuickChat",
         }
     }
 
@@ -84,6 +87,7 @@ impl Action {
             Action::Fuse5 => "Mèche 5",
             Action::ZoomIn => "Zoom avant",
             Action::ZoomOut => "Zoom arrière",
+            Action::QuickChat => "Messages rapides",
         }
     }
 
@@ -116,6 +120,7 @@ impl Action {
             Action::Fuse5 => [Some(Key::Num5), None],
             Action::ZoomIn => [Some(Key::Equal), Some(Key::KpAdd)],
             Action::ZoomOut => [Some(Key::Minus), Some(Key::KpSubtract)],
+            Action::QuickChat => [Some(Key::T), None],
         }
     }
 }
@@ -298,6 +303,32 @@ mod tests {
         assert_eq!(keys(Action::Precise), [Key::LeftShift, Key::RightShift]);
         assert_eq!(keys(Action::ZoomIn), [Key::Equal, Key::KpAdd]);
         assert_eq!(keys(Action::ZoomOut), [Key::Minus, Key::KpSubtract]);
+    }
+
+    #[test]
+    fn quick_chat_defaults_to_t_and_share() {
+        let bindings = Bindings::default();
+        assert_eq!(
+            bindings.keys(Action::QuickChat).collect::<Vec<_>>(),
+            [Key::T]
+        );
+        assert_eq!(Action::QuickChat.name(), "QuickChat");
+        assert_eq!(Action::QuickChat.label(), "Messages rapides");
+        let pad = crate::gamepad::PadBindings::default();
+        assert_eq!(
+            pad.buttons(Action::QuickChat).collect::<Vec<_>>(),
+            [crate::gamepad::Button::Share]
+        );
+    }
+
+    #[test]
+    fn old_bindings_get_the_quick_chat_default() {
+        let old: Bindings = serde_json::from_str(r#"{"Left":[{"key":"A"}]}"#).unwrap();
+        assert_eq!(old.keys(Action::QuickChat).collect::<Vec<_>>(), [Key::T]);
+        assert_eq!(old.keys(Action::Left).collect::<Vec<_>>(), [Key::A]);
+        let pad: crate::gamepad::PadBindings =
+            serde_json::from_str(r#"{"Left":[null,null]}"#).unwrap();
+        assert!(pad.buttons(Action::QuickChat).next().is_some());
     }
 
     #[test]
