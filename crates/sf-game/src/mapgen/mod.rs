@@ -1,10 +1,12 @@
 mod caves;
 mod decor;
+mod island;
 pub mod noise;
 mod relief;
 mod structures;
 
 use crate::settings::GameSettings;
+pub use island::sea_level;
 use noise::fold_seed;
 use sf_core::{Rng, hash32};
 use sf_sim::{Material, World};
@@ -28,6 +30,8 @@ const SEED_SOIL: u32 = 2;
 const SEED_SKIN: u32 = 3;
 const SEED_CAVES: u32 = 4;
 const SEED_DECOR: u32 = 5;
+const SEED_SEA: u32 = 6;
+const SEED_TUNNELS: u32 = 7;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Biome {
@@ -103,6 +107,7 @@ pub(crate) struct Terrain {
     pub surface: Vec<i32>,
     pub lakes: Vec<Lake>,
     pub occupied: Vec<(i32, i32)>,
+    pub inland: (i32, i32),
 }
 
 impl Terrain {
@@ -137,21 +142,29 @@ pub fn generate(settings: &GameSettings, player_count: usize, seed: u64) -> Worl
     let biome = Biome::pick(&mut rng);
     let lava = rng.chance(LAVA_NUMERATOR, LAVA_DENOMINATOR);
     let mut canvas = Canvas::new(width, height);
+    let sea_seed = stage_seed(folded, SEED_SEA);
     let mut terrain = relief::shape(
         &mut rng,
         biome,
         stage_seed(folded, SEED_RELIEF),
-        width,
-        height,
+        (width, height),
+        island::inland_span(width, sea_seed),
     );
+    island::shape(&mut terrain, sea_seed, height);
     relief::lay_layers(
         &mut canvas,
         &terrain,
         stage_seed(folded, SEED_SOIL),
         stage_seed(folded, SEED_SKIN),
     );
+    island::lay_beach(&mut canvas, &terrain);
     relief::fill_lakes(&mut canvas, &terrain);
+    island::fill_sea(&mut canvas, &terrain);
+    let original = canvas.cells.clone();
     caves::carve(&mut canvas, &terrain, stage_seed(folded, SEED_CAVES));
+    caves::seal_unusable(&mut canvas, &original);
+    caves::connect(&mut canvas, &mut terrain, stage_seed(folded, SEED_TUNNELS));
+    caves::seal_unusable(&mut canvas, &original);
     if lava {
         let basins = rng.range_i32(1, BASIN_MAX);
         caves::lava_basins(&mut canvas, &mut rng, basins);
