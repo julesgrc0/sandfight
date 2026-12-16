@@ -1,12 +1,15 @@
 mod support;
 
 use sf_core::{Fx, IVec2};
+use sf_game::tuning::{
+    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_START_Y, SUPPLY_CROSSING_TICKS,
+};
 use sf_game::tuning::{PLANE_MARGIN, TRANSPORT_CROSSING_TICKS};
 use sf_game::{
-    Buttons, Flyover, FlyoverKind, Game, GameSettings, MapSize, Motion, Phase, Unit, UnitControl,
-    damage_units, step_unit,
+    Buttons, Command, CrateRate, Flyover, FlyoverKind, Game, GameEvent, GameSettings, MapSize,
+    Motion, Phase, TickInput, Unit, UnitControl, WeaponKind, damage_units, step_unit,
 };
-use support::{calm_settings, flat_map, flat_map_of, held, idle, to_phase};
+use support::{calm_settings, flat_map, flat_map_of, held, idle, step_until, to_phase};
 
 const WIDTH: i32 = 400;
 
@@ -157,4 +160,173 @@ fn drop_positions_are_unchanged() {
     let xs: Vec<i32> = game.units().iter().map(|unit| unit.pos.floor().x).collect();
     assert_eq!(xs, vec![65, 206, 284, 101]);
     assert!(game.units().iter().all(|unit| unit.pos.floor().y == 0));
+}
+
+fn strike_game(retreat_seconds: u32) -> Game {
+    let settings = GameSettings {
+        units_per_player: 1,
+        retreat_seconds,
+        ..calm_settings()
+    };
+    let spawns = [IVec2 { x: 225, y: 0 }, IVec2 { x: 315, y: 0 }];
+    let mut game = Game::with_spawns(settings, 2, &flat_map(), 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    game.drain_events();
+    game
+}
+
+fn command(command: Command) -> TickInput {
+    TickInput {
+        buttons: Buttons::empty(),
+        commands: vec![command],
+    }
+}
+
+fn call_strike(game: &mut Game, x: i32) {
+    game.step(&command(Command::SelectWeapon(WeaponKind::Airstrike)));
+    game.step(&command(Command::SetTarget(IVec2 { x, y: 60 })));
+    game.step(&held(Buttons::FIRE));
+    game.drain_events();
+}
+
+fn frequent_game() -> Game {
+    let settings = GameSettings {
+        units_per_player: 2,
+        crates: CrateRate::Frequent,
+        ..calm_settings()
+    };
+    Game::new(settings, 2, &flat_map_of(MapSize::Small), 7)
+}
+
+fn crate_drops(game: &mut Game, wanted: usize) -> Vec<(i32, sf_game::CrateKind)> {
+    let mut drops = Vec::new();
+    for _ in 0..40_000 {
+        game.step(&idle());
+        for event in game.drain_events() {
+            if let GameEvent::CrateDropped { x, kind } = event {
+                drops.push((x, kind));
+            }
+        }
+        if drops.len() >= wanted {
+            break;
+        }
+    }
+    drops
+}
+
+#[test]
+fn supply_crate_appears_when_the_plane_passes() {
+    let mut game = frequent_game();
+    let mut announced = None;
+    for _ in 0..40_000 {
+        game.step(&idle());
+        let events = game.drain_events();
+        if announced.is_none()
+            && events.iter().any(|event| {
+                matches!(
+                    event,
+                    GameEvent::FlyoverStarted {
+                        kind: FlyoverKind::Supply
+                    }
+                )
+            })
+        {
+            announced = Some(game.tick());
+            assert!(game.crates().is_empty());
+            assert_eq!(game.flyovers().len(), 1);
+            assert!(
+                !events
+                    .iter()
+                    .any(|event| matches!(event, GameEvent::CrateDropped { .. }))
+            );
+        }
+        if events
+            .iter()
+            .any(|event| matches!(event, GameEvent::CrateDropped { .. }))
+        {
+            break;
+        }
+        if announced.is_some() {
+            assert!(game.crates().is_empty());
+        }
+    }
+    let announced = announced.expect("supply plane announced");
+    assert_eq!(game.crates().len(), 1);
+    let delay = game.tick() - announced;
+    assert!(delay > 0 && delay <= u64::from(SUPPLY_CROSSING_TICKS));
+}
+
+#[test]
+fn supply_keeps_crate_draws() {
+    use sf_game::CrateKind;
+    let mut game = frequent_game();
+    let drops = crate_drops(&mut game, 3);
+    assert_eq!(
+        drops,
+        vec![
+            (171, CrateKind::Health),
+            (53, CrateKind::Health),
+            (169, CrateKind::Health)
+        ]
+    );
+}
+
+#[test]
+fn airstrike_missiles_leave_the_jet_one_by_one() {
+    let mut game = strike_game(3);
+    call_strike(&mut game, 240);
+    let flyover = game.flyovers()[0].clone();
+    let FlyoverKind::Strike { owner } = flyover.kind else {
+        panic!("strike expected");
+    };
+    assert_eq!(owner, game.active_unit().unwrap());
+    assert!(game.projectiles().is_empty());
+    let mut expected: Vec<i32> = (0..AIRSTRIKE_MISSILES)
+        .map(|missile| 240 + (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING)
+        .collect();
+    if !flyover.from_left {
+        expected.reverse();
+    }
+    let mut appearances: Vec<(u64, i32)> = Vec::new();
+    for _ in 0..200 {
+        game.step(&idle());
+        for missile in game.projectiles().iter().filter(|missile| missile.age == 1) {
+            let y = missile.pos.floor().y;
+            assert!((AIRSTRIKE_START_Y..=AIRSTRIKE_START_Y + 4).contains(&y));
+            assert_eq!(missile.owner, owner);
+            appearances.push((game.tick(), missile.pos.floor().x));
+        }
+    }
+    let xs: Vec<i32> = appearances.iter().map(|&(_, x)| x).collect();
+    assert_eq!(xs, expected);
+    assert!(appearances.windows(2).all(|pair| pair[0].0 <= pair[1].0));
+    assert!(appearances.first().unwrap().0 < appearances.last().unwrap().0);
+}
+
+#[test]
+fn strike_comes_from_behind_the_shooter() {
+    for target in [100, 450] {
+        let mut game = strike_game(3);
+        let shooter = game.units()[usize::from(game.active_unit().unwrap())]
+            .center()
+            .x;
+        call_strike(&mut game, target);
+        assert_eq!(game.flyovers()[0].from_left, shooter <= target);
+    }
+}
+
+#[test]
+fn resolve_waits_for_planes() {
+    let mut game = strike_game(0);
+    call_strike(&mut game, 240);
+    assert!(step_until(&mut game, 10, |game| game.phase() == Phase::Resolve));
+    assert!(!game.flyovers().is_empty());
+    for _ in 0..100 {
+        if game.flyovers().is_empty() {
+            break;
+        }
+        assert_eq!(game.phase(), Phase::Resolve);
+        game.step(&idle());
+    }
+    assert!(game.flyovers().is_empty());
 }

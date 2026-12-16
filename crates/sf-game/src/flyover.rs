@@ -201,7 +201,12 @@ mod tests {
         game.phase_elapsed = DROP_MAX_TICKS - 1;
         game.step(&TickInput::default());
         assert!(game.units.iter().all(|unit| unit.motion != Motion::Aboard));
-        assert!(game.flyovers.iter().all(|flyover| flyover.cargo.is_empty()));
+        assert!(game.flyovers.iter().all(|flyover| {
+            !flyover
+                .cargo
+                .iter()
+                .any(|item| matches!(item, Cargo::Unit(_)))
+        }));
         assert_ne!(game.phase(), Phase::Drop);
     }
 

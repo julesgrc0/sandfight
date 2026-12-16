@@ -1,4 +1,5 @@
 use crate::event::GameEvent;
+use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::Game;
 use crate::tuning::{
     CRATE_AMMO, CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
@@ -95,8 +96,12 @@ impl Game {
             CRATE_MARGIN,
             self.world.width() - 1 - CRATE_MARGIN - CRATE_SIZE,
         );
-        self.spawn_crate(IVec2 { x, y: 0 }, kind);
-        self.events.push(GameEvent::CrateDropped { x, kind });
+        let from_left = x >= self.world.width() / 2;
+        self.launch_flyover(
+            FlyoverKind::Supply,
+            from_left,
+            vec![Cargo::Crate { kind, x }],
+        );
     }
 
     fn draw_ammo_kind(&mut self) -> CrateKind {

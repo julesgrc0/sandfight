@@ -10,10 +10,10 @@ use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
 use crate::tuning::{
-    AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED,
-    AIRSTRIKE_START_Y, DRILL_TICKS, DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS,
-    FIST_LIFT, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS,
-    PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
+    AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, DRILL_TICKS,
+    DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, LAUNCH_OFFSET,
+    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
+    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
     SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND, TURN_INTRO_TICKS,
     WIND_MAX,
 };
@@ -510,17 +510,13 @@ impl Game {
 
     fn call_airstrike(&mut self, index: usize, target: IVec2) {
         let owner = self.units[index].id;
-        for missile in 0..AIRSTRIKE_MISSILES {
-            let offset = (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING;
-            self.projectiles.push(Projectile {
-                weapon: self.selected_weapon,
-                owner,
-                pos: FxVec2::from_ints(target.x + offset, AIRSTRIKE_START_Y),
-                vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
-                age: 0,
-                fuse: None,
-            });
-        }
+        let from_left = self.units[index].center().x <= target.x;
+        let cargo = (0..AIRSTRIKE_MISSILES)
+            .map(|missile| Cargo::Missile {
+                x: target.x + (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING,
+            })
+            .collect();
+        self.launch_flyover(FlyoverKind::Strike { owner }, from_left, cargo);
         self.finish_shot(index, self.selected_weapon);
     }
 
