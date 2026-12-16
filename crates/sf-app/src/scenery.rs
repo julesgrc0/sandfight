@@ -878,6 +878,44 @@ mod tests {
     }
 
     #[test]
+    #[ignore]
+    fn advance_cost_over_ninety_seconds() {
+        let config = SceneryConfig {
+            world: (960, 540),
+            sea_level: 400,
+            seed: 11,
+        };
+        let mut scenery = Scenery::new(config, Look::Ete, ParticleLevel::Many);
+        scenery.place_floaters(&[(100, 800)]);
+        let steps = 90 * 60;
+        let mut slowest = 0.0f64;
+        let started = std::time::Instant::now();
+        for step in 0..steps {
+            let seconds = step as f32 / 60.0;
+            let planes: Vec<PlaneSpot> = (0..4)
+                .map(|index| PlaneSpot {
+                    x: (seconds * 40.0 + index as f32 * 240.0) % 960.0,
+                    y: 3.0 + index as f32,
+                })
+                .collect();
+            let frame = std::time::Instant::now();
+            scenery.advance(&SceneryInput {
+                view: (0.0, 0.0, 960.0, 540.0),
+                planes: &planes,
+                ..input(1.0 / 60.0, 0.5, &[], &[], Look::Ete)
+            });
+            let _ = scenery.items().count();
+            slowest = slowest.max(frame.elapsed().as_secs_f64());
+        }
+        let average = started.elapsed().as_secs_f64() * 1000.0 / f64::from(steps);
+        println!(
+            "advance average {average:.4} ms, slowest {:.4} ms",
+            slowest * 1000.0
+        );
+        assert!(average < 0.05);
+    }
+
+    #[test]
     fn birds_follow_the_look() {
         for look in [
             Look::Printemps,

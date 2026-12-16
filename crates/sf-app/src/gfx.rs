@@ -1,6 +1,7 @@
 use crate::anim::lerp;
 use crate::camera::Camera;
 use crate::layout::Rect as ViewRect;
+use crate::scenery_view::SceneryMapping;
 use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
 use sf_assets::Rgba;
@@ -313,6 +314,18 @@ impl GridView {
         viewport: &ViewRect,
         background: Rgba,
     ) {
+        self.render_with(rl, thread, camera, viewport, background, |_, _| {});
+    }
+
+    pub fn render_with(
+        &mut self,
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        camera: &Camera,
+        viewport: &ViewRect,
+        background: Rgba,
+        under: impl FnOnce(&mut RaylibTextureMode<'_, '_, RaylibHandle>, SceneryMapping),
+    ) {
         let screen = (viewport.w, viewport.h);
         let wanted = camera.covering_size(screen);
         if target_needs_reallocation(self.target_size, wanted, camera.is_zooming()) {
@@ -322,6 +335,15 @@ impl GridView {
         let origin = camera.target_origin_cell(screen);
         let mut mode = rl.begin_texture_mode(thread, &mut self.target);
         mode.clear_background(color(background));
+        under(
+            &mut mode,
+            SceneryMapping {
+                origin_cell: origin,
+                size_cells: self.target_size,
+                scale: 1,
+                offset_px: (0, 0),
+            },
+        );
         mode.draw_texture(&self.texture, -origin.0, -origin.1, Color::WHITE);
     }
 
@@ -481,6 +503,34 @@ mod tests {
         world.set(3, 2, Cell::default());
         let rects = refresh_skylines(&world, &mut skylines, &[IRect::new(2, 2, 3, 2)]);
         assert_eq!(rects, vec![IRect::new(2, 2, 3, 8)]);
+    }
+
+    #[test]
+    #[ignore]
+    fn cave_wall_cost_on_a_huge_map() {
+        let settings = sf_game::GameSettings {
+            map_size: sf_game::MapSize::Huge,
+            ..sf_game::GameSettings::default()
+        };
+        let world = sf_game::mapgen::generate(&settings, 2, 1);
+        let palette = RenderPalette::standard();
+        let runs = 50;
+        let mut pixels = Vec::new();
+        let started = std::time::Instant::now();
+        for _ in 0..runs {
+            world.write_rgba_with(world.bounds(), &mut pixels, &palette);
+        }
+        let plain = started.elapsed().as_secs_f64() * 1000.0 / f64::from(runs);
+        let started = std::time::Instant::now();
+        for _ in 0..runs {
+            world.write_rgba_with(world.bounds(), &mut pixels, &palette);
+            let mut skylines = Vec::new();
+            refresh_skylines(&world, &mut skylines, &[]);
+            paint_cave_wall(&mut pixels, world.bounds(), &world, &skylines, &palette);
+        }
+        let walled = started.elapsed().as_secs_f64() * 1000.0 / f64::from(runs);
+        println!("whole upload plain {plain:.3} ms, with cave wall {walled:.3} ms");
+        assert!(walled < plain + 4.0);
     }
 
     #[test]

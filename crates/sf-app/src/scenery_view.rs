@@ -160,6 +160,7 @@ pub struct SceneryView {
     sea: SeaColors,
     islands: Texture2D,
     checker: Texture2D,
+    applied: Option<(Look, Rgba, RenderPalette)>,
 }
 
 fn repeated(texture: Texture2D, thread: &RaylibThread) -> Texture2D {
@@ -197,6 +198,7 @@ impl SceneryView {
             sea: sea_colors(&palette, sky),
             islands: repeated(rgba_texture(rl, thread, &island_image(0, sky)), thread),
             checker: repeated(rgba_texture(rl, thread, &checker_image()), thread),
+            applied: None,
         };
         view.reload_sprites(rl, thread, Look::Printemps);
         view
@@ -232,6 +234,11 @@ impl SceneryView {
         sky: Rgba,
         palette: &RenderPalette,
     ) {
+        let wanted = (look, sky, palette.clone());
+        if self.applied.as_ref() == Some(&wanted) {
+            return;
+        }
+        self.applied = Some(wanted);
         self.sea = sea_colors(palette, sky);
         self.bands = sky_bands(sky, look);
         if self.sky != sky {
