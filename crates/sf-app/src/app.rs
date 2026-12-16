@@ -366,7 +366,7 @@ impl App {
         if IS_WEB || settings.graphics.vsync {
             builder.vsync();
         }
-        let (mut rl, thread) = builder.build();
+        let (mut rl, thread) = crate::window_guard::exit_on_panic(|| builder.build());
         rl.set_exit_key(None);
         #[cfg(not(target_os = "emscripten"))]
         rl.set_window_min_size(640, 360);
