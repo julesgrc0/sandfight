@@ -306,7 +306,7 @@ mod tests {
     }
 
     #[test]
-    fn quick_chat_defaults_to_t_and_share() {
+    fn quick_chat_defaults_to_t_and_r3() {
         let bindings = Bindings::default();
         assert_eq!(
             bindings.keys(Action::QuickChat).collect::<Vec<_>>(),
@@ -317,7 +317,7 @@ mod tests {
         let pad = crate::gamepad::PadBindings::default();
         assert_eq!(
             pad.buttons(Action::QuickChat).collect::<Vec<_>>(),
-            [crate::gamepad::Button::Share]
+            [crate::gamepad::Button::R3]
         );
     }
 
