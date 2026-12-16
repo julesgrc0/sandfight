@@ -121,9 +121,9 @@ impl Default for SeasonFall {
 pub fn target_count(season: Option<Season>, level: ParticleLevel) -> usize {
     let base = match level {
         ParticleLevel::None => 0,
-        ParticleLevel::Reduced => 36,
-        ParticleLevel::Normal => 80,
-        ParticleLevel::Many => 160,
+        ParticleLevel::Reduced => 60,
+        ParticleLevel::Normal => 110,
+        ParticleLevel::Many => 200,
     };
     match season {
         Some(Season::Hiver) => base,
@@ -189,7 +189,7 @@ impl SeasonFall {
                 y: -2.0,
                 speed: self.rng.between(FALL_SPEED * 0.6, FALL_SPEED * 1.4),
                 phase: self.rng.between(0.0, std::f32::consts::TAU),
-                side: 1 + (self.rng.next_u32() & 1) as i32,
+                side: 2 + (self.rng.next_u32() & 1) as i32,
                 tint: Rgba::hex(colors[pick]),
             });
         }

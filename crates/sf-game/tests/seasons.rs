@@ -132,6 +132,37 @@ fn winter_freezes_a_pond_during_a_real_game() {
     assert!(game.world().count(Material::Ice) > width / 2);
 }
 
+fn resting_snow(game: &Game) -> usize {
+    let world = game.world();
+    let mut count = 0;
+    for x in 0..world.width() {
+        for y in 1..world.height() - 1 {
+            if world.material(x, y) == Material::Snow && world.material(x, y + 1) != Material::Empty
+            {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+#[test]
+fn winter_lays_a_visible_snow_cover_in_thirty_seconds() {
+    let settings = GameSettings {
+        map_size: MapSize::Medium,
+        ..seasonal(SeasonMode::Fixed(Season::Hiver))
+    };
+    let world = generate(&settings.sanitized(), 2, 4);
+    let mut game = Game::new(settings, 2, &world, 4);
+    for _ in 0..1800 {
+        game.step(&skipping_input(&game));
+    }
+    println!("resting snow: {}", resting_snow(&game));
+    assert!(resting_snow(&game) >= MIN_SNOW_AFTER_THIRTY_SECONDS);
+}
+
+const MIN_SNOW_AFTER_THIRTY_SECONDS: usize = 200;
+
 fn played_hash(seed: u64) -> u64 {
     let settings = seasonal(SeasonMode::Auto);
     let world = generate(&settings.sanitized(), 2, seed);

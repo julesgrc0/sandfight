@@ -1,6 +1,7 @@
 use crate::game::Game;
 use crate::tuning::{
-    AUTUMN_LEAF_FALL, SEASON_COLUMNS_PER_TICK, SPRING_GRASS_GROWTH, SUMMER_MELT, WINTER_SNOWFALL,
+    AUTUMN_LEAF_FALL, SEASON_COLUMNS_PER_TICK, SNOW_DEPTH_CAP, SPRING_GRASS_GROWTH, SUMMER_MELT,
+    WINTER_SNOWFALL,
 };
 use serde::{Deserialize, Serialize};
 use sf_core::hash32;
@@ -120,19 +121,25 @@ impl Game {
     }
 
     fn apply_season_to_column(&mut self, season: Season, x: i32, roll: u32) {
+        let Some(y) = self.surface_row(x) else {
+            return;
+        };
         if season == Season::Hiver && roll.is_multiple_of(WINTER_SNOWFALL) {
-            if self.world.material(x, 0) == Material::Empty {
+            if y > 0 && self.snow_depth(x, y) < SNOW_DEPTH_CAP {
                 self.world.place(x, 0, Material::Snow);
             }
             return;
         }
-        let Some(y) = self.surface_row(x) else {
-            return;
-        };
         let surface = self.world.material(x, y);
         let above_is_empty = y > 0 && self.world.material(x, y - 1) == Material::Empty;
         match (season, surface) {
             (Season::Hiver, Material::Water) => self.world.place(x, y, Material::Ice),
+            (Season::Hiver, Material::Snow) => {
+                let below = y + self.snow_depth(x, y);
+                if self.world.material(x, below) == Material::Water {
+                    self.world.place(x, below, Material::Ice);
+                }
+            }
             (Season::Printemps, Material::Dirt)
                 if above_is_empty && roll.is_multiple_of(SPRING_GRASS_GROWTH) =>
             {
@@ -146,6 +153,12 @@ impl Game {
             }
             _ => {}
         }
+    }
+
+    fn snow_depth(&self, x: i32, top: i32) -> i32 {
+        (top..self.world.height())
+            .take_while(|&y| self.world.material(x, y) == Material::Snow)
+            .count() as i32
     }
 
     fn surface_row(&self, x: i32) -> Option<i32> {
