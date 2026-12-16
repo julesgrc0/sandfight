@@ -369,6 +369,18 @@ impl MenuPlan {
             .collect()
     }
 
+    pub fn anchored_high(mut self, metrics: &MenuMetrics, screen: (i32, i32)) -> MenuPlan {
+        let Some(card) = self.cards(metrics, screen).first().copied() else {
+            return self;
+        };
+        let target = (EDGE * metrics.scale).max((screen.1 - card.h) * 15 / 100);
+        let shift = target - card.y;
+        for slot in &mut self.slots {
+            slot.top += shift;
+        }
+        self
+    }
+
     pub fn take(&mut self) -> Slot {
         let slot = self.slots[self.cursor.min(self.slots.len() - 1)];
         self.cursor += 1;
@@ -575,6 +587,24 @@ mod tests {
             let plan = MenuPlan::new(screen, &metrics, &titled_items(6), None);
             for slot in &plan.slots()[1..] {
                 assert!(slot.height >= 40, "{screen:?} {}", slot.height);
+            }
+        }
+    }
+
+    #[test]
+    fn home_card_sits_in_the_upper_third() {
+        for screen in PHONES.into_iter().chain(DESKTOPS) {
+            let coarse = PHONES.contains(&screen);
+            let scale = crate::layout::ui_scale(screen, coarse);
+            let metrics = MenuMetrics { scale, coarse };
+            for buttons in [3, 4] {
+                let plan = MenuPlan::new(screen, &metrics, &titled_items(buttons), None)
+                    .anchored_high(&metrics, screen);
+                let cards = plan.cards(&metrics, screen);
+                assert_eq!(cards.len(), 1);
+                let card = cards[0];
+                assert!(inside(&card, screen), "{screen:?} {card:?}");
+                assert!(card.y + card.h / 2 < screen.1 / 2, "{screen:?} {card:?}");
             }
         }
     }

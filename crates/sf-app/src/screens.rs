@@ -4,6 +4,7 @@ use sf_game::Phase;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screen {
     Menu,
+    PlayMenu,
     OnlineMenu,
     LocalSetup,
     Build,
@@ -21,6 +22,7 @@ pub enum Screen {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum MenuItem {
+    Play,
     Local,
     Online,
     Sandbox,
@@ -49,12 +51,16 @@ pub enum ScreenEvent {
     Back,
 }
 
-pub const MENU_ITEMS: [(MenuItem, &str, bool); 5] = [
-    (MenuItem::Local, "Jouer", true),
-    (MenuItem::Online, "En ligne", true),
-    (MenuItem::Sandbox, "Bac à sable", true),
+pub const MENU_ITEMS: [(MenuItem, &str, bool); 3] = [
+    (MenuItem::Play, "Jouer", true),
     (MenuItem::Settings, "Réglages", true),
     (MenuItem::Quit, "Quitter", true),
+];
+
+pub const PLAY_ITEMS: [(MenuItem, &str, bool); 3] = [
+    (MenuItem::Local, "Locale", true),
+    (MenuItem::Online, "En ligne", true),
+    (MenuItem::Sandbox, "Bac à sable", true),
 ];
 
 pub const ONLINE_ITEMS: [(MenuItem, &str, bool); 2] = [
@@ -65,7 +71,8 @@ pub const ONLINE_ITEMS: [(MenuItem, &str, bool); 2] = [
 impl MenuItem {
     pub fn icon(self) -> Icon {
         match self {
-            MenuItem::Local => Icon::Play,
+            MenuItem::Play => Icon::Play,
+            MenuItem::Local => Icon::Users,
             MenuItem::Online => Icon::Globe,
             MenuItem::Sandbox => Icon::Paintbrush,
             MenuItem::Host => Icon::Server,
@@ -86,9 +93,11 @@ pub fn resume_event(phase: Phase) -> Option<ScreenEvent> {
 
 pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
     match (current, event) {
-        (Screen::Menu, ScreenEvent::Menu(MenuItem::Local)) => Some(Screen::LocalSetup),
-        (Screen::Menu, ScreenEvent::Menu(MenuItem::Online)) => Some(Screen::OnlineMenu),
-        (Screen::Menu, ScreenEvent::Menu(MenuItem::Sandbox)) => Some(Screen::Sandbox),
+        (Screen::Menu, ScreenEvent::Menu(MenuItem::Play)) => Some(Screen::PlayMenu),
+        (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Local)) => Some(Screen::LocalSetup),
+        (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Online)) => Some(Screen::OnlineMenu),
+        (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)) => Some(Screen::Sandbox),
+        (Screen::PlayMenu, ScreenEvent::Back) => Some(Screen::Menu),
         (Screen::OnlineMenu, ScreenEvent::Menu(MenuItem::Host)) => Some(Screen::HostLobby),
         (Screen::OnlineMenu, ScreenEvent::Menu(MenuItem::Join)) => Some(Screen::JoinForm),
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Settings)) => {
@@ -101,10 +110,10 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::HostLobby | Screen::JoinForm | Screen::ClientLobby, ScreenEvent::Back) => {
             Some(Screen::OnlineMenu)
         }
-        (
-            Screen::Sandbox | Screen::LocalSetup | Screen::OnlineMenu | Screen::Failed(_),
-            ScreenEvent::Back,
-        ) => Some(Screen::Menu),
+        (Screen::Sandbox | Screen::LocalSetup | Screen::OnlineMenu, ScreenEvent::Back) => {
+            Some(Screen::PlayMenu)
+        }
+        (Screen::Failed(_), ScreenEvent::Back) => Some(Screen::OnlineMenu),
         (Screen::JoinForm, ScreenEvent::JoinOnline) => Some(Screen::ClientLobby),
         (Screen::HostLobby, ScreenEvent::StartOnline) => Some(Screen::Build),
         (Screen::ClientLobby, ScreenEvent::OnlineBuild) => Some(Screen::Build),
@@ -136,17 +145,20 @@ mod tests {
     #[test]
     fn menu_transitions() {
         assert_eq!(
-            go(Screen::Menu, ScreenEvent::Menu(MenuItem::Local)),
+            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Local)),
             Some(Screen::LocalSetup)
         );
         assert_eq!(
-            go(Screen::Menu, ScreenEvent::Menu(MenuItem::Sandbox)),
+            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)),
             Some(Screen::Sandbox)
         );
-        assert_eq!(go(Screen::Sandbox, ScreenEvent::Back), Some(Screen::Menu));
+        assert_eq!(
+            go(Screen::Sandbox, ScreenEvent::Back),
+            Some(Screen::PlayMenu)
+        );
         assert_eq!(
             go(Screen::LocalSetup, ScreenEvent::Back),
-            Some(Screen::Menu)
+            Some(Screen::PlayMenu)
         );
         assert_eq!(
             go(Screen::LocalSetup, ScreenEvent::StartLocal),
@@ -181,7 +193,7 @@ mod tests {
     #[test]
     fn online_screen_transitions() {
         assert_eq!(
-            go(Screen::Menu, ScreenEvent::Menu(MenuItem::Online)),
+            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Online)),
             Some(Screen::OnlineMenu)
         );
         assert_eq!(
@@ -196,7 +208,7 @@ mod tests {
         assert_eq!(go(Screen::Menu, ScreenEvent::Menu(MenuItem::Join)), None);
         assert_eq!(
             go(Screen::OnlineMenu, ScreenEvent::Back),
-            Some(Screen::Menu)
+            Some(Screen::PlayMenu)
         );
         assert_eq!(
             go(Screen::JoinForm, ScreenEvent::JoinOnline),
@@ -231,7 +243,7 @@ mod tests {
                 Some(failed.clone())
             );
         }
-        assert_eq!(go(failed, ScreenEvent::Back), Some(Screen::Menu));
+        assert_eq!(go(failed, ScreenEvent::Back), Some(Screen::OnlineMenu));
         assert_eq!(go(Screen::Menu, ScreenEvent::Failed("x".to_string())), None);
         assert_eq!(
             go(Screen::OnlineMenu, ScreenEvent::Failed("x".to_string())),
@@ -329,18 +341,66 @@ mod tests {
     }
 
     #[test]
-    fn menu_items_order_and_availability() {
+    fn home_offers_play_settings_quit() {
         let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS.to_vec();
         assert_eq!(
             items,
             vec![
-                (MenuItem::Local, "Jouer", true),
-                (MenuItem::Online, "En ligne", true),
-                (MenuItem::Sandbox, "Bac à sable", true),
+                (MenuItem::Play, "Jouer", true),
                 (MenuItem::Settings, "Réglages", true),
                 (MenuItem::Quit, "Quitter", true),
             ]
         );
+    }
+
+    #[test]
+    fn play_menu_offers_local_online_sandbox() {
+        let items: Vec<(MenuItem, &str, bool)> = PLAY_ITEMS.to_vec();
+        assert_eq!(
+            items,
+            vec![
+                (MenuItem::Local, "Locale", true),
+                (MenuItem::Online, "En ligne", true),
+                (MenuItem::Sandbox, "Bac à sable", true),
+            ]
+        );
+    }
+
+    #[test]
+    fn play_menu_transitions() {
+        assert_eq!(
+            go(Screen::Menu, ScreenEvent::Menu(MenuItem::Play)),
+            Some(Screen::PlayMenu)
+        );
+        assert_eq!(
+            go(Screen::Menu, ScreenEvent::Menu(MenuItem::Settings)),
+            Some(Screen::Settings(Box::new(Screen::Menu)))
+        );
+        assert_eq!(
+            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Local)),
+            Some(Screen::LocalSetup)
+        );
+        assert_eq!(
+            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Online)),
+            Some(Screen::OnlineMenu)
+        );
+        assert_eq!(
+            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)),
+            Some(Screen::Sandbox)
+        );
+        assert_eq!(go(Screen::PlayMenu, ScreenEvent::Back), Some(Screen::Menu));
+        assert_eq!(go(Screen::Menu, ScreenEvent::Menu(MenuItem::Local)), None);
+    }
+
+    #[test]
+    fn back_from_play_children_returns_to_play_menu() {
+        for screen in [Screen::LocalSetup, Screen::OnlineMenu, Screen::Sandbox] {
+            assert_eq!(go(screen, ScreenEvent::Back), Some(Screen::PlayMenu));
+        }
+    }
+
+    #[test]
+    fn menu_items_order_and_availability() {
         let online: Vec<(MenuItem, &str, bool)> = ONLINE_ITEMS.to_vec();
         assert_eq!(
             online,

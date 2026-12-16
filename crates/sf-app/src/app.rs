@@ -40,7 +40,7 @@ use crate::particles::{Particles, palette_from_rgba};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::screens::{
-    MENU_ITEMS, MenuItem, ONLINE_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
+    MENU_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
 };
 use crate::season_view::{BANNER_SECONDS, SeasonFall, draw_banner, sky_color};
 use crate::settings::{self, Settings};
@@ -587,7 +587,7 @@ impl App {
             self.screen = next;
         }
         match self.screen {
-            Screen::Menu | Screen::OnlineMenu => self.leave_online(),
+            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => self.leave_online(),
             Screen::Build if starting_local => self.start_match(),
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
@@ -657,7 +657,7 @@ impl App {
     fn reveal(&self) -> Reveal {
         let age = self.screen_age();
         match self.screen {
-            Screen::Menu | Screen::OnlineMenu => Reveal {
+            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => Reveal {
                 age,
                 stagger: MENU_STAGGER_SECONDS,
                 style: RevealStyle::Cubic,
@@ -888,6 +888,7 @@ impl App {
         self.poll_pad();
         match self.screen.clone() {
             Screen::Menu => self.frame_menu(),
+            Screen::PlayMenu => self.frame_play_menu(),
             Screen::OnlineMenu => self.frame_online_menu(),
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
@@ -923,6 +924,7 @@ impl App {
         let cancels = matches!(
             self.screen,
             Screen::LocalSetup
+                | Screen::PlayMenu
                 | Screen::OnlineMenu
                 | Screen::Sandbox
                 | Screen::Paused(_)
@@ -1200,7 +1202,7 @@ impl App {
             .iter()
             .map(|(item, label, enabled)| {
                 let button = MenuButton::new(label).icon(item.icon()).enabled(*enabled);
-                if *item == MenuItem::Local {
+                if *item == MenuItem::Play {
                     button.primary()
                 } else {
                     button
@@ -1229,6 +1231,44 @@ impl App {
                 }
             }
             item => self.dispatch(ScreenEvent::Menu(item)),
+        }
+    }
+
+    fn frame_play_menu(&mut self) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let escape = self.escape_pressed;
+        let mut labels: Vec<MenuButton> = PLAY_ITEMS
+            .iter()
+            .map(|(item, label, enabled)| {
+                let button = MenuButton::new(label).icon(item.icon()).enabled(*enabled);
+                if *item == MenuItem::Local {
+                    button.primary()
+                } else {
+                    button
+                }
+            })
+            .collect();
+        labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
+        let veil = self.veil();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        let clicked = self
+            .ui
+            .draw_buttons_high(&mut d, screen, scale, "Jouer", &labels);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        let Some(index) = clicked else {
+            return;
+        };
+        self.play_click();
+        match PLAY_ITEMS.get(index) {
+            Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
+            None => self.dispatch(ScreenEvent::Back),
         }
     }
 
