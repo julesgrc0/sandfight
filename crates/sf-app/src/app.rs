@@ -1061,6 +1061,7 @@ impl App {
                 settings: &self.setup.settings,
                 can_start,
                 copied,
+                tab: self.setup.tab,
             },
         );
         draw_veil(&mut d, screen, veil);

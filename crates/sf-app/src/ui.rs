@@ -2,6 +2,7 @@ use crate::actions::{Selection, ToolKind, UiAction};
 use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
+use crate::compact_plan::is_compact;
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
 use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
@@ -19,7 +20,8 @@ use crate::sandbox::{SandboxSize, Scene};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, thumb_rect};
 use crate::setup::{
-    LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, TURN_SECONDS_CHOICES, UNIT_CHOICES, seat_label,
+    LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, SetupTab, TURN_SECONDS_CHOICES, UNIT_CHOICES,
+    seat_label,
 };
 use crate::theme::{raygui_color, theme};
 use crate::widget_style::{
@@ -30,6 +32,8 @@ use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize, SeasonMode, TerrainMode};
 use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
+
+mod compact;
 
 const SLIDER_GAP: i32 = 2;
 const FOCUS_THICKNESS: f32 = 2.0;
@@ -1140,6 +1144,9 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
+        if is_compact(screen, metrics) {
+            return self.draw_setup_compact(d, screen, scale, setup);
+        }
         let (items, right) = setup_items();
         let mut plan = MenuPlan::new(screen, &metrics, &items, Some(right));
         let rise = self.begin_row(d, 0, scale);
@@ -1392,6 +1399,7 @@ pub struct HostLobbyView<'a> {
     pub settings: &'a GameSettings,
     pub can_start: bool,
     pub copied: bool,
+    pub tab: SetupTab,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -1447,6 +1455,9 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
+        if is_compact(screen, metrics) {
+            return self.draw_host_lobby_compact(d, screen, scale, view);
+        }
         let (items, right) = host_items(view.rows.len());
         let mut plan = MenuPlan::new(screen, &metrics, &items, Some(right));
         let rise = self.begin_row(d, 0, scale);

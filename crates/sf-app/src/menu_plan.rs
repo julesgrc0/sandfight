@@ -3,11 +3,12 @@ use crate::setup::MAX_SEATS;
 use std::ops::Range;
 
 pub const MENU_WIDTH: i32 = 200;
-pub const MENU_GAP: i32 = 2;
-const EDGE: i32 = 4;
-const COARSE_BUTTON: i32 = 20;
+pub const EDGE: i32 = 4;
+const COARSE_GAP: i32 = 4;
+const FINE_GAP: i32 = 3;
+const COARSE_BUTTON: i32 = 22;
 const COARSE_LABEL: i32 = 8;
-const FINE_BUTTON: i32 = 16;
+const FINE_BUTTON: i32 = 18;
 const COARSE_LEGEND: i32 = 6;
 const FINE_LEGEND: i32 = 8;
 const BLOCK_PAD: i32 = 4;
@@ -41,6 +42,10 @@ impl MenuMetrics {
         }
     }
 
+    pub fn gap(&self) -> i32 {
+        if self.coarse { COARSE_GAP } else { FINE_GAP }
+    }
+
     fn label(&self) -> i32 {
         if self.coarse {
             COARSE_LABEL
@@ -67,12 +72,13 @@ impl MenuMetrics {
     }
 
     fn pitch(&self, item: Item, split: bool) -> i32 {
-        let row = self.button() + MENU_GAP;
+        let gap = self.gap();
+        let row = self.button() + gap;
         match item {
             Item::Button => row,
             Item::Foot => row + FOOT_GAP,
-            Item::Label | Item::Title => self.label() + MENU_GAP,
-            Item::Legend => self.legend() + MENU_GAP,
+            Item::Label | Item::Title => self.label() + gap,
+            Item::Legend => self.legend() + gap,
             Item::Big if self.coarse => row,
             Item::Big => row + FOOT_GAP,
             Item::Fill => 0,
@@ -106,7 +112,7 @@ impl Slot {
         } else {
             (MENU_WIDTH * scale).min(available)
         };
-        let gap = MENU_GAP * scale;
+        let gap = metrics.gap() * scale;
         let cell = ((total - gap * (columns - 1)) / columns).max(1);
         Rect {
             x: self.area.x + (self.area.width - total) / 2 + column * (cell + gap),
@@ -536,11 +542,16 @@ mod tests {
     fn check_every_screen(metrics: &MenuMetrics, screen: (i32, i32)) {
         check(screen, metrics, &titled_items(6), None);
         check(screen, metrics, &titled_items(3), None);
-        let (items, right) = setup_items();
-        check(screen, metrics, &items, Some(right));
-        for players in [1, 2, 3, 4] {
-            let (items, right) = host_items(players);
+        let compact = crate::compact_plan::is_compact(screen, *metrics);
+        if !compact {
+            let (items, right) = setup_items();
             check(screen, metrics, &items, Some(right));
+        }
+        for players in [1, 2, 3, 4] {
+            if !compact {
+                let (items, right) = host_items(players);
+                check(screen, metrics, &items, Some(right));
+            }
             check(screen, metrics, &client_items(players, false), None);
         }
         check(screen, metrics, &client_items(0, true), None);
@@ -616,7 +627,7 @@ mod tests {
             coarse: true,
         };
         let (items, right) = setup_items();
-        assert!(MenuPlan::new((740, 360), &metrics, &items, Some(right.clone())).is_split());
+        assert!(MenuPlan::new((1024, 360), &metrics, &items, Some(right.clone())).is_split());
         let desktop = MenuMetrics {
             scale: 1,
             coarse: false,
@@ -626,7 +637,7 @@ mod tests {
         assert!(!MenuPlan::new((400, 800), &desktop, &items, Some(right)).is_split());
     }
 
-    fn every_plan() -> Vec<(Vec<Item>, Option<Range<usize>>)> {
+    fn every_plan(compact: bool) -> Vec<(Vec<Item>, Option<Range<usize>>)> {
         let mut plans = vec![
             (titled_items(6), None),
             (titled_items(3), None),
@@ -634,6 +645,9 @@ mod tests {
             (result_items(4), None),
             (client_items(3, false), None),
         ];
+        if compact {
+            return plans;
+        }
         let (items, right) = setup_items();
         plans.push((items, Some(right)));
         for players in [1, 2, 3, 4] {
@@ -649,7 +663,7 @@ mod tests {
             let coarse = PHONES.contains(&screen);
             let scale = if coarse || screen.0 >= 1100 { 2 } else { 1 };
             let metrics = MenuMetrics { scale, coarse };
-            for (items, right) in every_plan() {
+            for (items, right) in every_plan(crate::compact_plan::is_compact(screen, metrics)) {
                 let plan = MenuPlan::new(screen, &metrics, &items, right);
                 let cards = plan.cards(&metrics, screen);
                 assert!(!cards.is_empty());
@@ -668,7 +682,7 @@ mod tests {
     #[test]
     fn setup_has_two_blocks_and_a_bottom_foot() {
         let (items, right) = setup_items();
-        for (screen, coarse, scale) in [((800, 600), false, 1), ((740, 360), true, 2)] {
+        for (screen, coarse, scale) in [((800, 600), false, 1), ((1024, 768), true, 2)] {
             let metrics = MenuMetrics { scale, coarse };
             let plan = MenuPlan::new(screen, &metrics, &items, Some(right.clone()));
             assert_eq!(plan.cards(&metrics, screen).len(), 2);
@@ -760,21 +774,6 @@ mod tests {
         let title = plan.slots()[0];
         let first = plan.slots()[1];
         assert!(first.top - (title.top + title.height) <= 12 * metrics.scale);
-    }
-
-    #[test]
-    fn wind_and_fall_labels_fit_side_by_side_on_phones() {
-        let font = sf_assets::Font::load();
-        let metrics = MenuMetrics {
-            scale: 2,
-            coarse: true,
-        };
-        let (items, right) = setup_items();
-        let plan = MenuPlan::new((740, 360), &metrics, &items, Some(right));
-        let slot = plan.slots()[plan.slots().len() - 2];
-        let cell = slot.cell(&metrics, 2, 1, 1);
-        let (width, _) = font.measure("Dégâts de chute");
-        assert!(width as i32 * 2 + 8 <= cell.w, "{width} {}", cell.w);
     }
 
     #[test]

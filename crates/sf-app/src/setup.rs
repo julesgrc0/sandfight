@@ -1,6 +1,8 @@
 use crate::screens::ScreenEvent;
 use sf_game::{AimGuide, BotLevel, GameSettings, MapSize, SeasonMode, TerrainMode};
 
+pub const RULE_COUNT: usize = 8;
+
 pub const MIN_SEATS: usize = 2;
 pub const MAX_SEATS: usize = 4;
 pub const TURN_SECONDS_CHOICES: [u32; 3] = [30, 45, 60];
@@ -12,10 +14,18 @@ pub enum Seat {
     Bot(BotLevel),
 }
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum SetupTab {
+    #[default]
+    Players,
+    Rules,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct LocalSetup {
     pub settings: GameSettings,
     pub seats: Vec<Seat>,
+    pub tab: SetupTab,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -31,6 +41,7 @@ pub enum SetupAction {
     AimGuide(AimGuide),
     ToggleWind,
     ToggleFallDamage,
+    Tab(SetupTab),
     Start,
     Back,
 }
@@ -42,6 +53,51 @@ pub fn seat_label(seat: Seat) -> &'static str {
         Seat::Bot(BotLevel::Moyen) => "Bot moyen",
         Seat::Bot(BotLevel::Fort) => "Bot fort",
     }
+}
+
+fn next_in<T: Copy + PartialEq>(all: &[T], current: T) -> T {
+    let index = all.iter().position(|value| *value == current).unwrap_or(0);
+    all[(index + 1) % all.len()]
+}
+
+fn yes_no(value: bool) -> &'static str {
+    if value { "Oui" } else { "Non" }
+}
+
+pub fn rule_labels(settings: &GameSettings) -> [String; RULE_COUNT] {
+    let seasons = if settings.terrain == TerrainMode::Generated {
+        settings.seasons
+    } else {
+        SeasonMode::Off
+    };
+    [
+        format!("Carte : {}", settings.map_size.name_fr()),
+        format!("Terrain : {}", settings.terrain.name_fr()),
+        format!("Saisons : {}", seasons.name_fr()),
+        format!("Unités : {}", settings.units_per_player),
+        format!("Tour : {} s", settings.turn_seconds),
+        format!("Courbe : {}", settings.aim_guide.name_fr()),
+        format!("Vent : {}", yes_no(settings.wind)),
+        format!("Chute : {}", yes_no(settings.fall_damage)),
+    ]
+}
+
+pub fn rule_cycles(settings: &GameSettings) -> [SetupAction; RULE_COUNT] {
+    let seasons = if settings.terrain == TerrainMode::Generated {
+        settings.seasons
+    } else {
+        SeasonMode::Off
+    };
+    [
+        SetupAction::MapSize(next_in(&MapSize::ALL, settings.map_size)),
+        SetupAction::Terrain(next_in(&TerrainMode::ALL, settings.terrain)),
+        SetupAction::Seasons(seasons.next()),
+        SetupAction::Units(next_in(&UNIT_CHOICES, settings.units_per_player)),
+        SetupAction::TurnSeconds(next_in(&TURN_SECONDS_CHOICES, settings.turn_seconds)),
+        SetupAction::AimGuide(settings.aim_guide.next()),
+        SetupAction::ToggleWind,
+        SetupAction::ToggleFallDamage,
+    ]
 }
 
 impl Default for LocalSetup {
@@ -59,6 +115,7 @@ impl LocalSetup {
                 ..GameSettings::default()
             },
             seats: vec![Seat::Human, Seat::Bot(BotLevel::Moyen)],
+            tab: SetupTab::Players,
         }
     }
 
@@ -104,6 +161,7 @@ impl LocalSetup {
             SetupAction::AimGuide(guide) => self.settings.aim_guide = guide,
             SetupAction::ToggleWind => self.settings.wind = !self.settings.wind,
             SetupAction::ToggleFallDamage => self.settings.fall_damage = !self.settings.fall_damage,
+            SetupAction::Tab(tab) => self.tab = tab,
             SetupAction::Start => return Some(ScreenEvent::StartLocal),
             SetupAction::Back => return Some(ScreenEvent::Back),
         }
@@ -246,6 +304,56 @@ mod tests {
             Some(ScreenEvent::StartLocal)
         );
         assert_eq!(setup.apply(SetupAction::Back), Some(ScreenEvent::Back));
+    }
+
+    #[test]
+    fn rules_cycle_wraps() {
+        let lengths = [4, 2, 6, 4, 3, 3, 2, 2];
+        for (rule, length) in lengths.into_iter().enumerate() {
+            let mut setup = LocalSetup::new();
+            let start = setup.settings.clone();
+            for step in 1..=length {
+                let action = rule_cycles(&setup.settings)[rule];
+                assert_eq!(setup.apply(action), None);
+                assert_eq!(
+                    setup.settings == start,
+                    step == length,
+                    "rule {rule} step {step}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn rule_labels_show_the_current_values() {
+        let mut setup = LocalSetup::new();
+        setup.apply(SetupAction::Units(3));
+        setup.apply(SetupAction::TurnSeconds(45));
+        setup.apply(SetupAction::ToggleWind);
+        let labels = rule_labels(&setup.settings);
+        assert_eq!(
+            labels[0],
+            format!("Carte : {}", GameSettings::default().map_size.name_fr())
+        );
+        assert_eq!(labels[3], "Unités : 3");
+        assert_eq!(labels[4], "Tour : 45 s");
+        assert_eq!(labels[6], "Vent : Non");
+        assert_eq!(labels[7], "Chute : Oui");
+        setup.apply(SetupAction::Terrain(TerrainMode::Drawn));
+        assert_eq!(rule_labels(&setup.settings)[2], "Saisons : Désactivées");
+    }
+
+    #[test]
+    fn tab_switches_without_touching_settings() {
+        let mut setup = LocalSetup::new();
+        let before = setup.settings.clone();
+        assert_eq!(setup.tab, SetupTab::Players);
+        assert_eq!(setup.apply(SetupAction::Tab(SetupTab::Rules)), None);
+        assert_eq!(setup.tab, SetupTab::Rules);
+        assert_eq!(setup.settings, before);
+        assert_eq!(setup.seats.len(), 2);
+        setup.apply(SetupAction::Tab(SetupTab::Players));
+        assert_eq!(setup.tab, SetupTab::Players);
     }
 
     #[test]
