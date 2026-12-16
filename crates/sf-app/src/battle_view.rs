@@ -17,7 +17,7 @@ use crate::theme::theme;
 use crate::ui::{UiResources, rgba_texture};
 use raylib::prelude::*;
 use sf_assets::{Catalog, PALETTE, Rgba, RgbaImage, SpriteId, Team};
-use sf_game::{Aiming, CRATE_SIZE, Facing, Game, Phase, WeaponKind};
+use sf_game::{Aiming, CRATE_SIZE, Facing, Game, Motion as UnitMotion, Phase, WeaponKind};
 
 const FOG_SIZE: u32 = 64;
 const FOG_SHADES: usize = 4;
@@ -226,7 +226,12 @@ impl BattleView {
                 pixel_offset(blend.motion.unit_lead(unit, blend.alpha), zoom)
             });
             let base = to_screen((center_x - width / 2, rect.max_y + 1 - height));
-            let origin = (base.0 + ahead.0, base.1 + ahead.1);
+            let wall_shift = if unit.motion == UnitMotion::Climbing {
+                unit.facing.sign() * zoom.round() as i32
+            } else {
+                0
+            };
+            let origin = (base.0 + ahead.0 + wall_shift, base.1 + ahead.1);
             let team = usize::from(unit.player);
             let placement = Placement {
                 team,

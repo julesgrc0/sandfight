@@ -1,5 +1,5 @@
 use sf_core::{Fx, FxVec2, IRect, IVec2};
-use sf_game::tuning::{LIQUID_FALL_SPEED, PARACHUTE_FALL_SPEED};
+use sf_game::tuning::{CLIMB_TICKS_PER_CELL, LIQUID_FALL_SPEED, PARACHUTE_FALL_SPEED};
 use sf_game::{Motion, Unit, UnitControl, UnitStep, step_unit};
 use sf_sim::{Material, World};
 
@@ -394,4 +394,129 @@ fn apply_damage_reports_only_the_killing_call() {
     assert!(unit.apply_damage(100));
     assert_eq!((unit.hp, unit.alive), (0, false));
     assert!(!unit.apply_damage(5));
+}
+
+fn wall_world(material: Material) -> World {
+    let mut world = flat_world();
+    fill(&mut world, IRect::new(100, 70, 105, 99), material);
+    world
+}
+
+fn jump_right() -> UnitControl {
+    UnitControl {
+        right: true,
+        jump: true,
+        ..UnitControl::default()
+    }
+}
+
+fn grab_the_wall(unit: &mut Unit, world: &World) {
+    step_unit(unit, world, jump_right(), 0, true);
+    step_unit(unit, world, right(), 0, true);
+}
+
+#[test]
+fn unit_hangs_on_a_wall_after_a_jump_toward_it() {
+    let world = wall_world(Material::Rock);
+    let mut unit = grounded_unit(95, GROUND_TOP);
+    grab_the_wall(&mut unit, &world);
+    assert_eq!(unit.motion, Motion::Climbing);
+    assert_eq!(unit.vel, FxVec2::ZERO);
+}
+
+#[test]
+fn unit_climbs_a_tall_wall_and_stands_on_top() {
+    let world = wall_world(Material::Rock);
+    let mut unit = grounded_unit(95, GROUND_TOP);
+    grab_the_wall(&mut unit, &world);
+    let limit = 30 * CLIMB_TICKS_PER_CELL + 60;
+    let mut ticks = 0;
+    while unit.motion != Motion::Grounded && ticks < limit {
+        step_unit(&mut unit, &world, right(), 0, true);
+        ticks += 1;
+    }
+    assert_eq!(unit.motion, Motion::Grounded);
+    assert!(unit.rect().max_y < 70);
+    assert!(unit.rect().max_x >= 100);
+}
+
+#[test]
+fn releasing_the_direction_drops_the_unit() {
+    let world = wall_world(Material::Rock);
+    let mut unit = grounded_unit(95, GROUND_TOP);
+    grab_the_wall(&mut unit, &world);
+    run(
+        &mut unit,
+        &world,
+        right(),
+        5 * CLIMB_TICKS_PER_CELL,
+        0,
+        true,
+    );
+    let height = unit.pos.y;
+    assert_eq!(unit.motion, Motion::Climbing);
+    step_unit(&mut unit, &world, UnitControl::default(), 0, true);
+    assert_eq!(unit.motion, Motion::Airborne);
+    run(&mut unit, &world, UnitControl::default(), 200, 0, true);
+    assert_eq!(unit.motion, Motion::Grounded);
+    assert!(unit.pos.y > height);
+}
+
+#[test]
+fn jumping_while_hanging_pushes_away_from_the_wall() {
+    let world = wall_world(Material::Rock);
+    let mut unit = grounded_unit(95, GROUND_TOP);
+    grab_the_wall(&mut unit, &world);
+    run(
+        &mut unit,
+        &world,
+        right(),
+        3 * CLIMB_TICKS_PER_CELL,
+        0,
+        true,
+    );
+    let step = step_unit(&mut unit, &world, jump_right(), 0, true);
+    assert!(step.jumped);
+    assert_eq!(unit.motion, Motion::Airborne);
+    assert_eq!(unit.facing, sf_game::Facing::Left);
+    assert!(unit.vel.x < Fx::ZERO);
+}
+
+#[test]
+fn climbing_unit_falls_when_the_wall_disappears() {
+    let mut world = wall_world(Material::Rock);
+    let mut unit = grounded_unit(95, GROUND_TOP);
+    grab_the_wall(&mut unit, &world);
+    fill(&mut world, IRect::new(100, 70, 105, 99), Material::Empty);
+    step_unit(&mut unit, &world, right(), 0, true);
+    assert_ne!(unit.motion, Motion::Climbing);
+}
+
+#[test]
+fn unit_cannot_climb_a_wall_of_lava() {
+    let world = wall_world(Material::Lava);
+    let mut unit = grounded_unit(95, GROUND_TOP);
+    step_unit(&mut unit, &world, jump_right(), 0, false);
+    for _ in 0..100 {
+        step_unit(&mut unit, &world, right(), 0, false);
+        assert_ne!(unit.motion, Motion::Climbing);
+    }
+}
+
+#[test]
+fn ceiling_keeps_the_unit_hanging_in_place() {
+    let mut world = wall_world(Material::Rock);
+    fill(&mut world, IRect::new(90, 80, 99, 81), Material::Rock);
+    let mut unit = grounded_unit(95, GROUND_TOP);
+    grab_the_wall(&mut unit, &world);
+    run(
+        &mut unit,
+        &world,
+        right(),
+        20 * CLIMB_TICKS_PER_CELL,
+        0,
+        true,
+    );
+    assert_eq!(unit.motion, Motion::Climbing);
+    assert!(unit.rect().min_y >= 82);
 }

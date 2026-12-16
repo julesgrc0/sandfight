@@ -89,6 +89,8 @@ impl Game {
                 hasher.write_u8(1);
                 hasher.write_u8(drill.unit);
                 hasher.write_u32(drill.ticks_left);
+                hasher.write_u8(drill.dx as u8);
+                hasher.write_u8(drill.dy as u8);
             }
             None => hasher.write_u8(0),
         }
@@ -211,6 +213,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
         Motion::Grounded => 0,
         Motion::Airborne => 1,
         Motion::Parachute => 2,
+        Motion::Climbing => 3,
     });
     hasher.write_i32(unit.aim_degrees);
     hasher.write_u32(unit.walk_clock);
