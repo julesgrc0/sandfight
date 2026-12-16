@@ -13,7 +13,7 @@ fn battle() -> Game {
     };
     let world = generate(&settings, 2, 7);
     let mut game = Game::new(settings, 2, &world, 7);
-    for _ in 0..600 {
+    for _ in 0..1200 {
         if game.phase() == Phase::Action {
             break;
         }

@@ -9,6 +9,10 @@ use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
 use crate::particles::Particles;
+use crate::reactions::{Emote, Reactions, surroundings};
+use crate::reactions_view::{
+    BUBBLE_OFFSET, BUBBLE_SIZE, ICON_INSET, bubble_origin, bubble_specs, pose_offset,
+};
 use crate::season_view::draw_indicator;
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
@@ -17,8 +21,10 @@ use crate::sprites::{
 use crate::theme::theme;
 use crate::ui::{UiResources, rgba_texture};
 use raylib::prelude::*;
-use sf_assets::{Catalog, PALETTE, Rgba, RgbaImage, SpriteId, Team};
-use sf_game::{Aiming, CRATE_SIZE, Facing, Game, Motion as UnitMotion, Phase, WeaponKind};
+use sf_assets::{Catalog, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
+use sf_game::{
+    Aiming, CRATE_SIZE, Facing, Flyover, FlyoverKind, Game, Motion as UnitMotion, Phase, WeaponKind,
+};
 
 const FOG_SIZE: u32 = 64;
 const FOG_SHADES: usize = 4;
@@ -29,6 +35,7 @@ const MARKER_BOB_SECONDS: f32 = 1.0;
 const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
 const MENU_RISE: i32 = 6;
 const TRAIL_LIGHTEN: f32 = 0.55;
+const PLANE_FRAME_SECONDS: f32 = 0.1;
 const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
 
 #[derive(Clone, Copy)]
@@ -75,6 +82,14 @@ pub struct WorldFrame<'a> {
     pub seconds: f32,
     pub guide: Option<&'a GuideShape>,
     pub marks: &'a PowerMarks,
+    pub reactions: &'a Reactions,
+    pub animations: bool,
+}
+
+struct Overhead {
+    unit: u8,
+    ahead: (i32, i32),
+    hp_label: ViewRect,
 }
 
 pub struct HudFrame<'a> {
@@ -118,8 +133,22 @@ pub fn marker_points(center_x: i32, bottom_y: i32, zoom: f32, seconds: f32) -> [
     ]
 }
 
+pub fn plane_center_x(flyover: &Flyover, tick: u64, width: i32, alpha: f32) -> f32 {
+    let now = flyover.center_x(tick, width) as f32;
+    let next = flyover.center_x(tick + 1, width) as f32;
+    now + (next - now) * alpha.clamp(0.0, 1.0)
+}
+
+pub fn plane_mirrored(flyover: &Flyover) -> bool {
+    !flyover.from_left
+}
+
 pub fn fog_shift(seconds: f32, zoom: f32, tile: i32) -> i32 {
     ((seconds * FOG_SCROLL_CELLS_PER_SECOND * zoom).floor() as i32).rem_euclid(tile.max(1))
+}
+
+fn emote_of_frame(emote: Emote) -> usize {
+    emote as usize
 }
 
 fn team_color(player: u8) -> Rgba {
@@ -157,6 +186,16 @@ impl BattleView {
     }
 
     fn draw_sprite(&self, d: &mut impl RaylibDraw, id: SpriteId, placement: &Placement) {
+        self.draw_tinted(d, id, placement, Color::WHITE);
+    }
+
+    fn draw_tinted(
+        &self,
+        d: &mut impl RaylibDraw,
+        id: SpriteId,
+        placement: &Placement,
+        tint: Color,
+    ) {
         let Placement {
             team,
             frame,
@@ -169,7 +208,7 @@ impl BattleView {
         let (width, height) = (texture.width as f32, texture.height as f32);
         let source = Rectangle::new(0.0, 0.0, if mirrored { -width } else { width }, height);
         let target = Rectangle::new(at.0 as f32, at.1 as f32, width * zoom, height * zoom);
-        d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, Color::WHITE);
+        d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, tint);
     }
 
     fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
@@ -209,8 +248,14 @@ impl BattleView {
         let gap = zoom.round() as i32;
         self.draw_crates(d, game, tick, zoom, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
+        let mut overheads = Vec::new();
         for unit in game.units() {
+            if unit.motion == UnitMotion::Aboard {
+                continue;
+            }
             let active = game.active_unit() == Some(unit.id) && game.phase() == Phase::Action;
+            let reaction = frame.reactions.of(unit.id).filter(|_| unit.alive);
+            let mood = reaction.map(|reaction| reaction.mood);
             let pose = UnitPose {
                 alive: unit.alive,
                 motion: unit.motion,
@@ -218,6 +263,8 @@ impl BattleView {
                 moving: frame.tracker.is_moving(unit.id, tick),
                 aiming: active,
                 hurt: frame.tracker.is_hurt(unit.id, tick),
+                in_water: unit.alive && surroundings(game.world(), unit.rect()).in_water,
+                mood,
             };
             let id = unit_sprite(&pose);
             let (width, height) = self.sprite_size(id);
@@ -234,10 +281,17 @@ impl BattleView {
             };
             let origin = (base.0 + ahead.0 + wall_shift, base.1 + ahead.1);
             let team = usize::from(unit.player);
+            let shake = match (reaction, frame.animations) {
+                (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
+                _ => (0.0, 0.0),
+            };
             let placement = Placement {
                 team,
                 frame: self.animation(id, tick),
-                at: origin,
+                at: (
+                    origin.0 + (shake.0 * zoom).round() as i32,
+                    origin.1 + (shake.1 * zoom).round() as i32,
+                ),
                 zoom,
                 mirrored: unit.facing == Facing::Left,
             };
@@ -276,6 +330,16 @@ impl BattleView {
                     origin.1 - ui.text_size(1) - gap,
                 );
                 ui.draw_text(d, &label, position, 1, team_color(unit.player));
+                overheads.push(Overhead {
+                    unit: unit.id,
+                    ahead,
+                    hp_label: ViewRect {
+                        x: position.0,
+                        y: position.1,
+                        w: label_width,
+                        h: ui.text_size(1),
+                    },
+                });
                 if marked {
                     let label_top = position.1 - gap;
                     let center_x = origin.0 + (width as f32 * zoom / 2.0).round() as i32;
@@ -305,6 +369,7 @@ impl BattleView {
                 &Placement::neutral(self.animation(id, tick), origin, zoom),
             );
         }
+        self.draw_flyovers(d, frame, &to_screen);
         if let Some(guide) = frame.guide {
             self.draw_guide(d, guide, zoom, &to_screen);
         }
@@ -323,6 +388,7 @@ impl BattleView {
             }
             ui.draw_text(d, floater.text, at, 1, faded(theme().accent, floater.alpha));
         }
+        self.draw_bubbles(d, ui, frame, &overheads, &to_screen);
         for ring in frame.effects.rings() {
             let center = to_screen((ring.x, ring.y));
             let tint = match ring.phase {
@@ -332,6 +398,85 @@ impl BattleView {
             let radius = ring.radius * zoom;
             d.draw_circle_lines(center.0, center.1, radius, color(tint));
             d.draw_circle_lines(center.0, center.1, radius - 1.0, color(tint));
+        }
+    }
+
+    fn draw_bubbles(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        frame: &WorldFrame,
+        overheads: &[Overhead],
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let game = frame.game;
+        let zoom = frame.camera.zoom;
+        let gap = zoom.round() as i32;
+        let specs = bubble_specs(game.units(), |unit| frame.reactions.of(unit));
+        for spec in specs {
+            let (Some(unit), Some(over)) = (
+                game.units().get(usize::from(spec.unit)),
+                overheads.iter().find(|over| over.unit == spec.unit),
+            ) else {
+                continue;
+            };
+            let rect = unit.rect();
+            let corner = to_screen((rect.max_x + BUBBLE_OFFSET.0, rect.min_y + BUBBLE_OFFSET.1));
+            let size = (BUBBLE_SIZE as f32 * zoom).round() as i32;
+            let (x, y) = bubble_origin(
+                (corner.0 + over.ahead.0, corner.1 + over.ahead.1),
+                size,
+                &over.hp_label,
+                gap,
+            );
+            let tint = Color::new(255, 255, 255, (spec.alpha * 255.0).round() as u8);
+            self.draw_tinted(
+                d,
+                SpriteId::EmoteBubble,
+                &Placement::neutral(0, (x, y), zoom),
+                tint,
+            );
+            let icon_at = (
+                x + (ICON_INSET.0 as f32 * zoom).round() as i32,
+                y + (ICON_INSET.1 as f32 * zoom).round() as i32,
+            );
+            self.draw_tinted(
+                d,
+                SpriteId::EmoteIcon,
+                &Placement::neutral(emote_of_frame(spec.emote), icon_at, zoom),
+                tint,
+            );
+            if let Some(line) = spec.line {
+                let text_width = ui.text_width(line, 1);
+                let text_height = ui.text_size(1);
+                let pad = gap * 2;
+                let box_width = text_width + 2 * pad;
+                let box_height = text_height + 2 * pad;
+                let left = x + size / 2 - box_width / 2;
+                let top = y - gap - box_height;
+                let outline = faded(palette_color('k').unwrap_or(theme().background), spec.alpha);
+                d.draw_rectangle(
+                    left - gap,
+                    top - gap,
+                    box_width + 2 * gap,
+                    box_height + 2 * gap,
+                    color(outline),
+                );
+                d.draw_rectangle(
+                    left,
+                    top,
+                    box_width,
+                    box_height,
+                    color(faded(theme().panel, spec.alpha)),
+                );
+                ui.draw_text(
+                    d,
+                    line,
+                    (left + pad, top + pad),
+                    1,
+                    faded(theme().text, spec.alpha),
+                );
+            }
         }
     }
 
@@ -370,6 +515,41 @@ impl BattleView {
                 let alpha = (strength * light.intensity * 255.0).round() as u8;
                 additive.draw_circle(center.0, center.1, radius, Color::new(255, 150, 60, alpha));
             }
+        }
+    }
+
+    fn draw_flyovers(
+        &self,
+        d: &mut impl RaylibDraw,
+        frame: &WorldFrame,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let game = frame.game;
+        let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
+        let width = game.world().width();
+        let plane_frame = (frame.seconds / PLANE_FRAME_SECONDS) as usize;
+        for flyover in game.flyovers() {
+            let (id, team) = match flyover.kind {
+                FlyoverKind::Transport | FlyoverKind::Supply => (SpriteId::PlaneCargo, 0),
+                FlyoverKind::Strike { owner } => (
+                    SpriteId::PlaneJet,
+                    game.units()
+                        .get(usize::from(owner))
+                        .map_or(0, |unit| usize::from(unit.player)),
+                ),
+            };
+            let (sprite_width, _) = self.sprite_size(id);
+            let center = plane_center_x(flyover, game.tick(), width, alpha);
+            let left = (center - sprite_width as f32 / 2.0).round() as i32;
+            let origin = to_screen((left, flyover.top()));
+            let placement = Placement {
+                team,
+                frame: plane_frame,
+                at: origin,
+                zoom: frame.camera.zoom,
+                mirrored: plane_mirrored(flyover),
+            };
+            self.draw_sprite(d, id, &placement);
         }
     }
 
@@ -681,6 +861,37 @@ impl BattleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_game::Cargo;
+
+    fn flyover(from_left: bool) -> Flyover {
+        Flyover {
+            kind: FlyoverKind::Transport,
+            started: 0,
+            from_left,
+            cargo: Vec::<Cargo>::new(),
+        }
+    }
+
+    #[test]
+    fn plane_position_interpolates_between_ticks() {
+        let plane = flyover(true);
+        let now = plane.center_x(40, 400) as f32;
+        let next = plane.center_x(41, 400) as f32;
+        assert!(next > now);
+        assert_eq!(plane_center_x(&plane, 40, 400, 0.0), now);
+        assert_eq!(plane_center_x(&plane, 40, 400, 1.0), next);
+        let half = plane_center_x(&plane, 40, 400, 0.5);
+        assert!((half - (now + next) / 2.0).abs() < 1e-3);
+        assert_eq!(plane_center_x(&plane, 40, 400, 3.0), next);
+    }
+
+    #[test]
+    fn planes_mirror_when_flying_left() {
+        assert!(!plane_mirrored(&flyover(true)));
+        assert!(plane_mirrored(&flyover(false)));
+        let leftward = flyover(false);
+        assert!(plane_center_x(&leftward, 41, 400, 0.0) < plane_center_x(&leftward, 40, 400, 0.0));
+    }
 
     #[test]
     fn marker_points_down_above_the_given_line() {

@@ -6,7 +6,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 62] = [
+const EXPECTED: [ExpectedSprite; 72] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -135,6 +135,16 @@ const EXPECTED: [ExpectedSprite; 62] = [
     (SpriteId::UiButton, "ui_button", (9, 9), 3, false),
     (SpriteId::UiField, "ui_field", (9, 9), 2, false),
     (SpriteId::UiKnob, "ui_knob", (5, 7), 1, false),
+    (SpriteId::UnitLaugh, "unit_laugh", (8, 10), 2, true),
+    (SpriteId::UnitScared, "unit_scared", (8, 10), 1, true),
+    (SpriteId::UnitCold, "unit_cold", (8, 10), 1, true),
+    (SpriteId::UnitHot, "unit_hot", (8, 10), 2, true),
+    (SpriteId::UnitSad, "unit_sad", (8, 10), 1, true),
+    (SpriteId::UnitSwim, "unit_swim", (8, 10), 2, true),
+    (SpriteId::EmoteBubble, "emote_bubble", (9, 9), 1, false),
+    (SpriteId::EmoteIcon, "emote_icon", (5, 5), 9, false),
+    (SpriteId::PlaneCargo, "plane_cargo", (26, 9), 2, false),
+    (SpriteId::PlaneJet, "plane_jet", (18, 7), 2, true),
     (
         SpriteId::TownVillagerWalk,
         "town_villager_walk",
@@ -204,7 +214,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 62);
+    assert_eq!(file_names.len(), 72);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED

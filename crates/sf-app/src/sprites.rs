@@ -1,3 +1,4 @@
+use crate::reactions::Mood;
 use sf_assets::SpriteId;
 use sf_core::{Angle, Fx, IVec2};
 use sf_game::{CrateKind, Facing, Motion, Unit, WeaponKind};
@@ -15,6 +16,8 @@ pub struct UnitPose {
     pub moving: bool,
     pub aiming: bool,
     pub hurt: bool,
+    pub in_water: bool,
+    pub mood: Option<Mood>,
 }
 
 #[derive(Default)]
@@ -36,13 +39,39 @@ pub fn unit_sprite(pose: &UnitPose) -> SpriteId {
         return SpriteId::UnitHurt;
     }
     match pose.motion {
-        Motion::Parachute => SpriteId::UnitFall,
+        Motion::Parachute | Motion::Aboard => SpriteId::UnitFall,
         Motion::Climbing => SpriteId::UnitWalk,
         Motion::Airborne if pose.rising => SpriteId::UnitJump,
         Motion::Airborne => SpriteId::UnitFall,
-        Motion::Grounded if pose.moving => SpriteId::UnitWalk,
-        Motion::Grounded if pose.aiming => SpriteId::UnitAim,
-        Motion::Grounded => SpriteId::UnitIdle,
+        Motion::Grounded => grounded_sprite(pose),
+    }
+}
+
+fn grounded_sprite(pose: &UnitPose) -> SpriteId {
+    let calm = !matches!(pose.mood, Some(Mood::Drowning | Mood::Hot));
+    if pose.aiming && !pose.moving && calm {
+        return SpriteId::UnitAim;
+    }
+    match pose.mood {
+        Some(Mood::Mock | Mood::Laugh) => SpriteId::UnitLaugh,
+        Some(Mood::Scared) => SpriteId::UnitScared,
+        Some(Mood::Cold) => SpriteId::UnitCold,
+        Some(Mood::Hot) => SpriteId::UnitHot,
+        Some(Mood::Sad) => SpriteId::UnitSad,
+        Some(Mood::Drowning) => SpriteId::UnitSwim,
+        Some(Mood::Happy) => SpriteId::UnitVictory,
+        Some(Mood::Dizzy) => SpriteId::UnitHurt,
+        Some(Mood::Hurt | Mood::Relieved | Mood::Sweat) | None => resting_sprite(pose),
+    }
+}
+
+fn resting_sprite(pose: &UnitPose) -> SpriteId {
+    if pose.in_water {
+        SpriteId::UnitSwim
+    } else if pose.moving {
+        SpriteId::UnitWalk
+    } else {
+        SpriteId::UnitIdle
     }
 }
 
@@ -169,6 +198,8 @@ mod tests {
             moving: false,
             aiming: false,
             hurt: false,
+            in_water: false,
+            mood: None,
         }
     }
 
@@ -227,6 +258,80 @@ mod tests {
             }),
             SpriteId::UnitFall
         );
+    }
+
+    #[test]
+    fn moods_pick_their_pose() {
+        for (mood, expected) in [
+            (Mood::Mock, SpriteId::UnitLaugh),
+            (Mood::Laugh, SpriteId::UnitLaugh),
+            (Mood::Scared, SpriteId::UnitScared),
+            (Mood::Cold, SpriteId::UnitCold),
+            (Mood::Hot, SpriteId::UnitHot),
+            (Mood::Sad, SpriteId::UnitSad),
+            (Mood::Drowning, SpriteId::UnitSwim),
+            (Mood::Happy, SpriteId::UnitVictory),
+            (Mood::Dizzy, SpriteId::UnitHurt),
+            (Mood::Relieved, SpriteId::UnitIdle),
+            (Mood::Sweat, SpriteId::UnitIdle),
+        ] {
+            let pose = UnitPose {
+                mood: Some(mood),
+                ..pose()
+            };
+            assert_eq!(unit_sprite(&pose), expected, "{mood:?}");
+        }
+    }
+
+    #[test]
+    fn aiming_keeps_the_aim_pose_except_drowning_and_hot() {
+        let aiming = UnitPose {
+            aiming: true,
+            ..pose()
+        };
+        for mood in [Mood::Scared, Mood::Happy, Mood::Sad, Mood::Mock] {
+            let pose = UnitPose {
+                mood: Some(mood),
+                ..aiming
+            };
+            assert_eq!(unit_sprite(&pose), SpriteId::UnitAim, "{mood:?}");
+        }
+        let drowning = UnitPose {
+            mood: Some(Mood::Drowning),
+            ..aiming
+        };
+        assert_eq!(unit_sprite(&drowning), SpriteId::UnitSwim);
+        let hot = UnitPose {
+            mood: Some(Mood::Hot),
+            ..aiming
+        };
+        assert_eq!(unit_sprite(&hot), SpriteId::UnitHot);
+    }
+
+    #[test]
+    fn airborne_ignores_moods() {
+        for motion in [Motion::Airborne, Motion::Parachute, Motion::Climbing] {
+            let plain = UnitPose { motion, ..pose() };
+            let moody = UnitPose {
+                mood: Some(Mood::Scared),
+                ..plain
+            };
+            assert_eq!(unit_sprite(&moody), unit_sprite(&plain));
+        }
+    }
+
+    #[test]
+    fn water_without_mood_swims() {
+        let wet = UnitPose {
+            in_water: true,
+            ..pose()
+        };
+        assert_eq!(unit_sprite(&wet), SpriteId::UnitSwim);
+        let happy = UnitPose {
+            mood: Some(Mood::Happy),
+            ..wet
+        };
+        assert_eq!(unit_sprite(&happy), SpriteId::UnitVictory);
     }
 
     #[test]

@@ -11,7 +11,7 @@ Déroulement d'une manche :
 1. L'hôte crée la partie et choisit les réglages ; les autres rejoignent avec un code ou un lien.
 2. Construction : chaque joueur reçoit une bande verticale de la grille et y dessine son terrain à la souris avec les matériaux autorisés, sans voir les zones des autres.
 3. Révélation : la carte complète est assemblée, la simulation démarre et les matériaux se mettent en place (sable qui tombe, eau qui coule, lave qui brûle le bois...).
-4. Largage : un avion traverse la carte et largue les unités de tous les joueurs à des positions aléatoires.
+4. Largage : un avion de transport traverse la carte et largue, dans l'ordre de son vol, les unités de tous les joueurs à des positions aléatoires ; la manche impaire vient de la gauche, la paire de la droite, et le tour commence quand tout le monde a touché le sol.
 5. Combat au tour par tour : l'unité active se déplace, vise et tire ; le terrain se détruit et continue de vivre (éboulements, coulées, incendies).
 6. La manche se termine quand un seul joueur a encore des unités vivantes. Le match se joue en N manches gagnantes.
 
@@ -171,7 +171,7 @@ Armes de départ (noms originaux) :
 | Fusil | deux tirs instantanés, petits cratères |
 | Dynamite | posée au sol, mèche 5 s, grosse explosion |
 | Foreuse | creuse pendant 3 s ; sans direction elle creuse vers le bas, gauche ou droite creuse devant l'unité (qui peut marcher pour suivre le tunnel), haut creuse au-dessus ; la roche mère reste intacte |
-| Frappe aérienne | 5 missiles sur la colonne visée |
+| Frappe aérienne | un chasseur arrive dans le dos du tireur et lâche 5 missiles de son ventre sur la colonne visée |
 | Bombe de sable | libère une masse de sable (ensevelir) |
 | Bombe d'eau | libère de l'eau |
 | Cocktail de lave | libère de la lave |
@@ -181,7 +181,7 @@ Armes de départ (noms originaux) :
 | Mur de roche | trace un segment de roche (pont, abri) |
 | Coup de poing | corps à corps, projette l'adversaire |
 
-Tour : début (caméra sur l'unité, vent tiré), action en temps limité, un tir par tour, retraite, attente que projectiles et unités se stabilisent (6 s au plus), puis joueur suivant (rotation des joueurs vivants et de leurs unités). Caisses : chance à chaque début de tour, parachutées, elles donnent des munitions ou des soins.
+Tour : début (caméra sur l'unité, vent tiré), action en temps limité, un tir par tour, retraite, attente que projectiles et unités se stabilisent (6 s au plus), puis joueur suivant (rotation des joueurs vivants et de leurs unités). Caisses : chance à chaque début de tour, larguées par un avion cargo qui traverse la carte puis parachutées, elles donnent des munitions ou des soins.
 
 Déroulé déterministe : `Game::step(&TickInput)` à 60 Hz ; l'entrée ne contient que l'intention du joueur actif (boutons maintenus, angle de visée, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable pour les snapshots.
 
@@ -220,6 +220,8 @@ Fond des menus : un monde sf-sim de 320x180 généré par `mapgen::generate` (gr
 Ville du fond : le fond du menu principal est une petite ville vivante dont le plan est déterministe (rue, bâtiments en pierre avec volets et linteaux de porte en bois, habitants). Le calendrier choisit un thème (saison ou fête) qui règle la palette, la météo et les décors. Un cycle Calme, Alerte, Raid, Reconstruction, Accalmie, Fête fait attaquer la ville par un raid puis la relève : les habitants fuient, réparent les dégâts, puis la fête reprend. Les habitants marchent dans la rue, devant les bâtiments, et jamais sur les toits.
 
 Rendu : la grille vit dans une texture de sa taille (filtre point) mise à jour par rectangles sales et affichée par une caméra 2D (zoom entier de 1x à 6x, déplacement, suivi de l'unité active et des projectiles). Sprites et particules à l'échelle de la grille ; UI à la résolution de l'écran avec une police pixel en facteur entier.
+
+Réactions des personnages : purement visuelles (rien ne change dans la simulation, l'état ni le réseau). Une réaction par unité, choisie par priorité (Blessé, Noyade, Chaud, Peur, Froid, Moquerie, Rire, Joie, Tristesse, Soulagement, Étourdissement, Sueur) : une nouvelle réaction remplace la courante si elle est au moins aussi prioritaire ou si la courante est finie. Déclencheurs d'événements : explosion proche sans dégât (peur, parfois soulagement), dégât (blessé, ou étourdi après une chute), tir jugé raté (le tireur est triste, un ou deux ennemis se moquent), touché (le tireur est content), tir ami (le tireur dit Oups), mort d'un coéquipier (tristesse), caisse ramassée (joie), téléportation (étourdissement), mort subite et mine (peur). Déclencheurs d'état : tête sous l'eau (noyade), feu, lave ou acide à proximité (chaud), sortie de l'eau ou immobilité de 3 s sur la neige (froid), 25 PV ou moins (sueur). Une unité morte ou en parachute ne réagit pas. Une bulle d'émoticône apparaît en haut à droite de la tête, avec une réplique facultative : trois répliques au plus à l'écran, une toutes les 4 s par unité, fondu sur les 0,3 dernières secondes.
 
 Entrées : une couche d'actions (gauche, droite, saut, viser, tirer, choisir une arme, cible, caméra) alimentée par le clavier, la souris et plus tard le tactile.
 

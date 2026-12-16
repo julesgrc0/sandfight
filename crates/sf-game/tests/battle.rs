@@ -62,7 +62,7 @@ fn settle_drop_then_first_turn() {
     assert!(
         game.units()
             .iter()
-            .all(|unit| unit.motion == Motion::Parachute)
+            .all(|unit| unit.motion == Motion::Aboard)
     );
     to_phase(&mut game, Phase::TurnIntro);
     assert!(

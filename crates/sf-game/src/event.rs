@@ -1,3 +1,4 @@
+use crate::flyover::FlyoverKind;
 use crate::game::Phase;
 use crate::objects::CrateKind;
 use crate::season::Season;
@@ -27,6 +28,7 @@ pub enum GameEvent {
     CrateDestroyed { x: i32, y: i32 },
     SuddenDeath { level: i32 },
     SeasonChanged { season: Season },
+    FlyoverStarted { kind: FlyoverKind },
     ProjectileLost,
     RoundOver { winner: Option<u8> },
     MatchOver { winner: Option<u8> },

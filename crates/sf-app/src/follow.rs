@@ -1,5 +1,5 @@
 use crate::anim::Spring;
-use sf_game::Game;
+use sf_game::{FlyoverKind, Game, Phase};
 
 const PROJECTILE_RATE: f32 = 20.0;
 const UNIT_RATE: f32 = 12.0;
@@ -7,6 +7,7 @@ const MAX_SPEED: f32 = 480.0;
 const SETTLE_DISTANCE: f32 = 0.1;
 const SETTLE_SPEED: f32 = 4.0;
 const INSTANT_STEP: f32 = 1.0;
+const PLANE_FOCUS_DEPTH: i32 = 20;
 
 pub struct Follow {
     pub focus: (f32, f32),
@@ -20,7 +21,35 @@ impl Default for Follow {
     }
 }
 
+fn flyover_target(game: &Game, kind: impl Fn(FlyoverKind) -> bool) -> Option<(f32, f32)> {
+    let width = game.world().width();
+    game.flyovers()
+        .iter()
+        .find(|flyover| kind(flyover.kind))
+        .map(|flyover| {
+            (
+                flyover.center_x(game.tick(), width) as f32,
+                (flyover.top() + PLANE_FOCUS_DEPTH) as f32,
+            )
+        })
+}
+
 fn target_of(game: &Game) -> ((f32, f32), f32) {
+    if game.phase() == Phase::Drop
+        && let Some(point) = flyover_target(game, |kind| kind == FlyoverKind::Transport)
+    {
+        return (point, UNIT_RATE);
+    }
+    if let Some(flyover) = game.flyovers().iter().find(|flyover| {
+        matches!(flyover.kind, FlyoverKind::Strike { .. }) && !flyover.cargo.is_empty()
+    }) {
+        let width = game.world().width();
+        let point = (
+            flyover.center_x(game.tick(), width) as f32,
+            (flyover.top() + PLANE_FOCUS_DEPTH) as f32,
+        );
+        return (point, PROJECTILE_RATE);
+    }
     if let Some(projectile) = game.projectiles().last() {
         let cell = projectile.pos.floor();
         return ((cell.x as f32, cell.y as f32), PROJECTILE_RATE);
@@ -90,7 +119,8 @@ impl Follow {
 mod tests {
     use super::*;
     use crate::test_game::game_in_action;
-    use sf_game::{Buttons, TickInput};
+    use sf_core::IVec2;
+    use sf_game::{Buttons, Command, GameSettings, TickInput, WeaponKind};
 
     const FRAME: f32 = 1.0 / 60.0;
 
@@ -113,6 +143,77 @@ mod tests {
     fn unit_center(game: &Game) -> (f32, f32) {
         let center = game.units()[usize::from(game.active_unit().unwrap())].center();
         (center.x as f32, center.y as f32)
+    }
+
+    fn started_game(phase: Phase) -> Game {
+        let mut game = Game::new(GameSettings::default(), 2, &crate::test_game::arena(), 1);
+        while game.phase() != phase {
+            game.step(&TickInput::default());
+        }
+        game.step(&TickInput::default());
+        game
+    }
+
+    #[test]
+    fn camera_follows_the_transport_during_drop() {
+        let mut game = started_game(Phase::Drop);
+        for _ in 0..30 {
+            game.step(&TickInput::default());
+        }
+        let flyover = &game.flyovers()[0];
+        let expected = (
+            flyover.center_x(game.tick(), game.world().width()) as f32,
+            (flyover.top() + 20) as f32,
+        );
+        let mut follow = Follow::new();
+        assert_eq!(
+            follow.update(&game, 2.0, false, (0.0, 0.0), (0.0, 0.0)),
+            expected
+        );
+    }
+
+    #[test]
+    fn camera_follows_the_jet_until_release() {
+        let mut game = game_in_action();
+        let command = |command| TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![command],
+        };
+        game.step(&command(Command::SelectWeapon(WeaponKind::Airstrike)));
+        game.step(&command(Command::SetTarget(IVec2 { x: 80, y: 40 })));
+        game.step(&TickInput {
+            buttons: Buttons::FIRE,
+            commands: Vec::new(),
+        });
+        let mut follow = Follow::new();
+        let mut tracked_jet = false;
+        for _ in 0..200 {
+            game.step(&TickInput::default());
+            let boarded = game
+                .flyovers()
+                .iter()
+                .find(|flyover| {
+                    matches!(flyover.kind, FlyoverKind::Strike { .. }) && !flyover.cargo.is_empty()
+                })
+                .cloned();
+            let focus = follow.update(&game, 2.0, false, (0.0, 0.0), (0.0, 0.0));
+            if let Some(flyover) = boarded {
+                tracked_jet = true;
+                assert_eq!(
+                    focus,
+                    (
+                        flyover.center_x(game.tick(), game.world().width()) as f32,
+                        (flyover.top() + 20) as f32
+                    )
+                );
+            } else if let Some(projectile) = game.projectiles().last() {
+                let cell = projectile.pos.floor();
+                assert_eq!(focus, (cell.x as f32, cell.y as f32));
+                assert!(tracked_jet);
+                return;
+            }
+        }
+        panic!("the jet never released a missile");
     }
 
     #[test]

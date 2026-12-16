@@ -39,6 +39,8 @@ pub mod nav;
 pub mod net_backend;
 pub mod online;
 pub mod particles;
+pub mod reactions;
+pub mod reactions_view;
 pub mod resize;
 pub mod reveal;
 pub mod sandbox;
