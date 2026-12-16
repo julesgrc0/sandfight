@@ -487,6 +487,17 @@ impl UiResources {
         self.press(d, bounds(rect), ("", Some(icon)), emphasis, true)
     }
 
+    pub(crate) fn draw_glyph(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        icon: Icon,
+        tint: Rgba,
+        scale: i32,
+    ) {
+        self.draw_icon(d, rect, icon, tint, scale);
+    }
+
     fn draw_icon(
         &self,
         d: &mut impl RaylibDraw,

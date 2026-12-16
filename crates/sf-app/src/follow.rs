@@ -99,6 +99,14 @@ impl Follow {
         }
         let (target, rate) = target_of(game);
         let target = (target.0 + lead.0, target.1 + lead.1);
+        self.chase(target, rate, dt)
+    }
+
+    pub fn update_to(&mut self, target: (f32, f32), dt: f32) -> (f32, f32) {
+        self.chase(target, UNIT_RATE, dt)
+    }
+
+    fn chase(&mut self, target: (f32, f32), rate: f32, dt: f32) -> (f32, f32) {
         if !self.started || dt >= INSTANT_STEP {
             self.restart_from(target);
         } else {
@@ -152,6 +160,25 @@ mod tests {
         }
         game.step(&TickInput::default());
         game
+    }
+
+    #[test]
+    fn update_to_eases_toward_the_target_and_settles() {
+        let mut follow = Follow::new();
+        follow.restart_from((0.0, 0.0));
+        let first = follow.update_to((100.0, 50.0), FRAME);
+        assert!(first.0 > 0.0 && first.0 < 100.0);
+        let mut focus = first;
+        for _ in 0..600 {
+            focus = follow.update_to((100.0, 50.0), FRAME);
+        }
+        assert_eq!(focus, (100.0, 50.0));
+    }
+
+    #[test]
+    fn update_to_starts_on_the_target_after_a_long_pause() {
+        let mut follow = Follow::new();
+        assert_eq!(follow.update_to((40.0, 20.0), 2.0), (40.0, 20.0));
     }
 
     #[test]
