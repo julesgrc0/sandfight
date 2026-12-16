@@ -191,7 +191,10 @@ fn sprite_files_names() -> Vec<String> {
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "sfs"))
-        .filter(|path| path.file_name().is_some_and(|name| name != "looks.sfs"))
+        .filter(|path| {
+            path.file_name()
+                .is_some_and(|name| name != "looks.sfs" && name != "skins.sfs")
+        })
         .collect();
     paths.sort();
     paths
