@@ -379,7 +379,12 @@ impl App {
         let screen = screen_size(&rl);
         let coarse = detect_coarse_pointer();
         ui_resources.set_coarse(coarse);
-        let backdrop = Backdrop::new(&mut rl, &thread, backdrop::launch_seed());
+        let backdrop = Backdrop::new(
+            &mut rl,
+            &thread,
+            backdrop::launch_seed(),
+            crate::calendar::launch_theme(),
+        );
         let ui = layout(
             screen,
             Material::paintable().count(),
@@ -1209,7 +1214,7 @@ impl App {
             .collect();
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
-        self.backdrop.draw(&mut d, screen);
+        self.backdrop.draw_lively(&mut d, screen);
         let clicked = self.ui.draw_menu(&mut d, screen, scale, &labels);
         draw_veil(&mut d, screen, veil);
         drop(d);

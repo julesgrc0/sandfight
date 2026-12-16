@@ -19,8 +19,8 @@ const PLAN_SALT: u64 = 0x70_77_6E_00;
 const WINDOW_MARGIN: i32 = 3;
 const WINDOW_STEP: i32 = 7;
 const WINDOW_SIZE: i32 = 3;
-const FIR_HEIGHT: i32 = 16;
-const FIR_TRUNK: i32 = 5;
+pub const FIR_HEIGHT: i32 = 16;
+pub const FIR_TRUNK: i32 = 5;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Building {

@@ -141,6 +141,13 @@ impl Rebuild {
         targets
     }
 
+    pub fn restore_all(&mut self, world: &mut World) {
+        for fix in self.fixes.iter_mut().filter(|fix| !fix.done) {
+            world.place(fix.x, fix.y, fix.target);
+            fix.done = true;
+        }
+    }
+
     pub fn restore(&mut self, world: &mut World, around: f32, budget: usize) -> usize {
         let mut restored = 0;
         for fix in self.fixes.iter_mut().filter(|fix| !fix.done) {

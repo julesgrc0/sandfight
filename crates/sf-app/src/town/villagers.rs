@@ -89,6 +89,7 @@ pub fn walk_y(world: &World, plan: &TownPlan, x: i32) -> i32 {
 #[derive(Clone, Debug)]
 pub struct Villagers {
     pub people: Vec<Villager>,
+    pub active: usize,
     rng: Rng,
     last_blast: Option<f32>,
 }
@@ -96,7 +97,7 @@ pub struct Villagers {
 impl Villagers {
     pub fn new(seed: u64, count: usize, world: &World, plan: &TownPlan) -> Villagers {
         let mut rng = Rng::new(seed);
-        let people = (0..count)
+        let people: Vec<Villager> = (0..count)
             .map(|index| {
                 let x = span(&mut rng, 20.0, 300.0);
                 Villager {
@@ -116,18 +117,19 @@ impl Villagers {
             })
             .collect();
         Villagers {
+            active: people.len(),
             people,
             rng,
             last_blast: None,
         }
     }
 
-    pub fn trim_to(&mut self, count: usize) {
-        self.people.truncate(count);
+    pub fn visible(&self) -> impl Iterator<Item = &Villager> {
+        self.people.iter().take(self.active)
     }
 
     pub fn positions(&self) -> Vec<f32> {
-        self.people.iter().map(|villager| villager.x).collect()
+        self.visible().map(|villager| villager.x).collect()
     }
 
     pub fn forget_blasts(&mut self) {
@@ -146,7 +148,8 @@ impl Villagers {
         if let Some(blast) = blasts.last() {
             self.last_blast = Some(blast.x as f32);
         }
-        for (index, villager) in self.people.iter_mut().enumerate() {
+        let active = self.active;
+        for (index, villager) in self.people.iter_mut().enumerate().take(active) {
             let target = targets.get(index).copied().flatten();
             scare(villager, &mut self.rng, blasts, self.last_blast);
             fall_or_rise(villager, dt);
