@@ -1,8 +1,12 @@
 use crate::game::Game;
 use crate::input::Buttons;
-use crate::objects::Mine;
+use crate::objects::{Mine, SupplyCrate};
 use crate::path::line_walk;
-use crate::tuning::{MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND};
+use crate::projectile::{Projectile, ProjectileStep, step_projectile};
+use crate::tuning::{
+    DRILL_TICKS, DRILL_TICKS_PER_ROW, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE,
+    TICKS_PER_SECOND,
+};
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit};
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
@@ -32,11 +36,18 @@ pub const LINE_OF_SIGHT_BONUS: i32 = 20;
 pub const DISTANCE_DIVISOR: i32 = 8;
 pub const DAMAGE_PENALTY: i32 = 3;
 pub const SAFETY_CLAMP_MIN: i32 = -20;
-pub const SAFETY_CLAMP_MAX: i32 = 30;
+pub const SAFETY_CLAMP_MAX: i32 = 8;
 pub const SAFETY_WEIGHT: i32 = 4;
 pub const ENEMY_GAP_CLAMP: i32 = 80;
 pub const ENEMY_GAP_DIVISOR: i32 = 2;
 pub const RETREAT_DANGER_WEIGHT: i32 = 2;
+pub const EDGE_HARD_MARGIN: i32 = 3;
+pub const LAVA_HARD_GAP: i32 = 6;
+pub const MINE_HARD_MARGIN: i32 = 1;
+pub const COVER_BONUS: i32 = 60;
+pub const MAX_HOLLOW_ROWS: i32 = 3;
+pub const ESCAPE_MARGIN: i32 = 1;
+pub const SUBMERGED_DANGER: i32 = 60;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Walk {
@@ -51,6 +62,8 @@ pub struct Reach {
     pub buttons: Vec<Buttons>,
     pub damage: i32,
     pub died: bool,
+    pub safe: bool,
+    pub collects: bool,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -78,6 +91,8 @@ pub struct Environment<'a> {
     pub world: &'a World,
     pub units: &'a [Unit],
     pub mines: &'a [Mine],
+    pub crates: &'a [SupplyCrate],
+    pub unit_hp: i32,
     pub lava_level: i32,
     pub wind: i32,
     pub fall_damage: bool,
@@ -111,16 +126,26 @@ struct Traveler {
     previous: Buttons,
     damage: i32,
     died: bool,
+    hard_landing: bool,
+    crossed_hazard: bool,
+    crossed_mine: bool,
+    collected: bool,
+    burning_at_start: bool,
 }
 
 impl Traveler {
-    fn new(unit: Unit) -> Traveler {
+    fn new(unit: Unit, burning_at_start: bool) -> Traveler {
         Traveler {
+            burning_at_start,
             unit,
             buttons: Vec::new(),
             previous: Buttons::empty(),
             damage: 0,
             died: false,
+            hard_landing: false,
+            crossed_hazard: false,
+            crossed_mine: false,
+            collected: false,
         }
     }
 
@@ -135,6 +160,10 @@ impl Traveler {
         );
         self.damage += step.damage;
         self.died |= step.died;
+        self.hard_landing |= environment.fall_damage && step.landed && step.damage > 0;
+        self.crossed_hazard |= !self.burning_at_start && environment.touches_hazard(&self.unit);
+        self.crossed_mine |= environment.near_mine(&self.unit);
+        self.collected |= environment.touches_crate(&self.unit);
         self.previous = pressed;
         self.buttons.push(pressed);
     }
@@ -143,12 +172,19 @@ impl Traveler {
         self.died || self.unit.motion == Motion::Grounded
     }
 
-    fn into_reach(self) -> Reach {
+    fn into_reach(self, environment: &Environment) -> Reach {
+        let safe = !self.died
+            && !self.hard_landing
+            && !self.crossed_hazard
+            && !self.crossed_mine
+            && environment.rests_safely(&self.unit);
         Reach {
             unit: self.unit,
             buttons: self.buttons,
             damage: self.damage,
             died: self.died,
+            safe,
+            collects: self.collected,
         }
     }
 }
@@ -159,6 +195,8 @@ impl<'a> Environment<'a> {
             world,
             units: game.units(),
             mines: game.mines(),
+            crates: game.crates(),
+            unit_hp: game.settings().unit_hp,
             lava_level: game.lava_level(),
             wind: game.wind(),
             fall_damage: game.settings().fall_damage,
@@ -168,7 +206,7 @@ impl<'a> Environment<'a> {
     }
 
     pub fn simulate(&self, start: &Unit, walk: Walk) -> Reach {
-        let mut traveler = Traveler::new(start.clone());
+        let mut traveler = Traveler::new(start.clone(), self.touches_hazard(start));
         let mut stalled = 0;
         for _ in 0..walk.ticks {
             let mut pressed = facing_button(walk.facing);
@@ -184,7 +222,7 @@ impl<'a> Environment<'a> {
             let blocked = grounded && traveler.unit.pos.floor() == before;
             stalled = if blocked { stalled + 1 } else { 0 };
             if traveler.died {
-                return traveler.into_reach();
+                return traveler.into_reach(self);
             }
         }
         let mut waited = 0;
@@ -192,7 +230,108 @@ impl<'a> Environment<'a> {
             traveler.advance(self, Buttons::empty());
             waited += 1;
         }
-        traveler.into_reach()
+        traveler.into_reach(self)
+    }
+
+    pub fn touches_hazard(&self, unit: &Unit) -> bool {
+        self.world.count_in_rect(unit.rect().expand(1), |material| {
+            matches!(material, Material::Lava | Material::Acid | Material::Fire)
+        }) > 0
+    }
+
+    pub fn head_under_water(&self, unit: &Unit) -> bool {
+        let rect = unit.rect();
+        let head = IRect::new(rect.min_x, rect.min_y, rect.max_x, rect.min_y);
+        self.world
+            .count_in_rect(head, |material| material == Material::Water)
+            > 0
+    }
+
+    pub fn near_mine(&self, unit: &Unit) -> bool {
+        let center = unit.center();
+        self.mines
+            .iter()
+            .any(|mine| distance(mine.pos, center) <= MINE_TRIGGER_RADIUS + MINE_HARD_MARGIN)
+    }
+
+    pub fn touches_crate(&self, unit: &Unit) -> bool {
+        let rect = unit.rect();
+        self.crates
+            .iter()
+            .any(|supply| !rect.intersect(&supply.rect()).is_empty())
+    }
+
+    fn lava_gap(&self, unit: &Unit) -> i32 {
+        let surface = self.world.height() - self.lava_level - SUDDEN_DEATH_RISE;
+        surface - unit.rect().max_y
+    }
+
+    pub fn drill_is_safe(&self, unit: &Unit) -> bool {
+        let rect = unit.rect();
+        let depth = (DRILL_TICKS / DRILL_TICKS_PER_ROW) as i32;
+        let mut hollow_rows = 0;
+        for y in rect.max_y + 1..=rect.max_y + depth {
+            if y + EDGE_HARD_MARGIN >= self.world.height() {
+                return false;
+            }
+            let row = IRect::new(rect.min_x - 1, y, rect.max_x + 1, y);
+            let hazard = self.world.count_in_rect(row, |material| {
+                matches!(
+                    material,
+                    Material::Lava | Material::Acid | Material::Fire | Material::Water
+                )
+            });
+            if hazard > 0 {
+                return false;
+            }
+            let hollow = self
+                .world
+                .count_in_rect(row, |material| material == Material::Empty)
+                == row.width() as u32;
+            hollow_rows = if hollow { hollow_rows + 1 } else { 0 };
+            if hollow_rows > MAX_HOLLOW_ROWS {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn predicted_threats(&self, projectiles: &[Projectile], max_ticks: u32) -> Vec<Threat> {
+        projectiles
+            .iter()
+            .filter_map(|projectile| {
+                let mut flying = projectile.clone();
+                let radius = projectile.weapon.spec().radius;
+                for _ in 0..max_ticks {
+                    match step_projectile(&mut flying, self.world, self.units, self.wind) {
+                        ProjectileStep::Flying => {}
+                        ProjectileStep::Impact(at) => return Some(Threat { at, radius }),
+                        ProjectileStep::Lost => return None,
+                    }
+                }
+                Some(Threat {
+                    at: flying.pos.floor(),
+                    radius,
+                })
+            })
+            .collect()
+    }
+
+    pub fn rests_safely(&self, unit: &Unit) -> bool {
+        if !unit.alive || self.touches_hazard(unit) || self.head_under_water(unit) {
+            return false;
+        }
+        if self.near_mine(unit) {
+            return false;
+        }
+        let center = unit.center();
+        let beyond_edge = center.x < EDGE_HARD_MARGIN
+            || center.x >= self.world.width() - EDGE_HARD_MARGIN
+            || unit.rect().max_y + EDGE_HARD_MARGIN >= self.world.height();
+        if beyond_edge {
+            return false;
+        }
+        self.lava_level <= 0 || self.lava_gap(unit) >= LAVA_HARD_GAP
     }
 
     fn wall_ahead(&self, unit: &Unit, facing: Facing) -> bool {
@@ -222,6 +361,8 @@ impl<'a> Environment<'a> {
                 jump: false,
             },
         )];
+        let stay_safe = found[0].safe;
+        let stay_danger = self.danger(&found[0].unit);
         for &ticks in lengths
             .iter()
             .filter(|&&ticks| ticks > 0 && ticks <= max_ticks)
@@ -243,7 +384,10 @@ impl<'a> Environment<'a> {
                     let distinct = found.iter().all(|other| {
                         distance(other.unit.center(), spot) >= MIN_DESTINATION_SPACING
                     });
-                    if !reach.died && distinct {
+                    let escapes = !stay_safe
+                        && !reach.died
+                        && self.danger(&reach.unit) + ESCAPE_MARGIN < stay_danger;
+                    if (reach.safe || escapes) && distinct {
                         found.push(reach);
                     }
                 }
@@ -278,11 +422,10 @@ impl<'a> Environment<'a> {
             }
         }
         danger += water / WATER_CELL_DIVISOR;
-        let contact = unit.rect().expand(1);
-        let burning = self.world.count_in_rect(contact, |material| {
-            matches!(material, Material::Lava | Material::Acid | Material::Fire)
-        });
-        if burning > 0 {
+        if self.head_under_water(unit) {
+            danger += SUBMERGED_DANGER;
+        }
+        if self.touches_hazard(unit) {
             danger += HAZARD_CONTACT_DANGER;
         }
         if unit.motion != Motion::Grounded {
@@ -300,8 +443,7 @@ impl<'a> Environment<'a> {
         if self.lava_level <= 0 {
             return 0;
         }
-        let surface = self.world.height() - self.lava_level - SUDDEN_DEATH_RISE;
-        let gap = surface - unit.rect().max_y;
+        let gap = self.lava_gap(unit);
         (LAVA_SAFE_GAP - gap).clamp(0, 2 * LAVA_SAFE_GAP) * LAVA_RISE_DANGER_PER_CELL
     }
 
@@ -345,6 +487,19 @@ impl<'a> Environment<'a> {
             0
         };
         tactics.height_advantage + sight - tactics.nearest_distance / DISTANCE_DIVISOR
+    }
+
+    pub fn cover_value(&self, unit: &Unit) -> i32 {
+        let Some(tactics) = self.tactics(unit) else {
+            return 0;
+        };
+        let cover = if tactics.line_of_sight {
+            0
+        } else {
+            COVER_BONUS
+        };
+        cover + tactics.nearest_distance.min(ENEMY_GAP_CLAMP) / ENEMY_GAP_DIVISOR
+            - self.danger(unit) * RETREAT_DANGER_WEIGHT
     }
 
     pub fn rank(&self, reach: &Reach) -> i32 {
