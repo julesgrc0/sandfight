@@ -1042,8 +1042,6 @@ impl UiResources {
         let scale = metrics.scale;
         let legend = plan.take().cell(metrics, 1, 0, 1);
         self.draw_legend(d, "Règles", &legend, scale);
-        let label_rect = plan.take().cell(metrics, 1, 0, 1);
-        self.draw_centered(d, "Taille de la carte", &label_rect, scale, colors.text);
         let sizes: Vec<(MapSize, String)> = MapSize::ALL
             .iter()
             .map(|size| (*size, size.name_fr().to_string()))
@@ -1080,16 +1078,19 @@ impl UiResources {
         {
             actions.push(SetupAction::Units(count));
         }
-        let label_rect = plan.take().cell(metrics, 1, 0, 1);
-        self.draw_centered(d, "Temps par tour", &label_rect, scale, colors.text);
         let turns: Vec<(u32, String)> = TURN_SECONDS_CHOICES
             .iter()
-            .map(|seconds| (*seconds, format!("{seconds} s")))
+            .map(|seconds| (*seconds, format!("Tour {seconds} s")))
             .collect();
         if let Some(seconds) =
             self.toggle_row(d, &plan.take(), metrics, settings.turn_seconds, &turns)
         {
             actions.push(SetupAction::TurnSeconds(seconds));
+        }
+        let guide_rect = plan.take().cell(metrics, 1, 0, 1);
+        let guide_label = format!("Courbe de tir : {}", settings.aim_guide.name_fr());
+        if self.button(d, bounds(&guide_rect), &guide_label) {
+            actions.push(SetupAction::AimGuide(settings.aim_guide.next()));
         }
         let mut wind_on = settings.wind;
         let mut fall_on = settings.fall_damage;

@@ -1,4 +1,5 @@
 use crate::actions::{Effect, Selection, UiAction, apply_action};
+use crate::aim_guide::{AimGuideCache, PowerMarks, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
 use crate::backdrop::{self, Backdrop};
@@ -64,7 +65,7 @@ use raylib::prelude::*;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
-use sf_game::{GameEvent, GameSettings, Season, TickInput};
+use sf_game::{Aiming, Game, GameEvent, GameSettings, Season, TickInput};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -184,6 +185,8 @@ struct MatchRun {
     controls: BattleControls,
     follow: Follow,
     effects: Effects,
+    aim_guide: AimGuideCache,
+    power_marks: PowerMarks,
     particles: Particles,
     season_fall: SeasonFall,
     season_banner: Option<(Season, f32)>,
@@ -197,6 +200,19 @@ struct MatchRun {
     seen_round: u32,
     round_summary: Option<(u32, Option<u8>)>,
     match_winner: Option<u8>,
+}
+
+const ANNOUNCE_LIFT: i32 = 6;
+
+fn local_human_turn(seats: &[Seat], source: &MatchSource, game: &Game) -> bool {
+    let Some(active) = game.active_player() else {
+        return false;
+    };
+    let human = seats.get(usize::from(active)) == Some(&Seat::Human);
+    match source {
+        MatchSource::Local(_) => human,
+        MatchSource::Online(online) => human && online.local_index() == Some(active),
+    }
 }
 
 fn canvas_of<'a>(
@@ -810,6 +826,8 @@ impl App {
             controls: BattleControls::with_bindings(self.settings.bindings.clone()),
             follow: Follow::new(),
             effects: Effects::new(),
+            aim_guide: AimGuideCache::default(),
+            power_marks: PowerMarks::default(),
             particles: Particles::default(),
             season_fall: SeasonFall::default(),
             season_banner: None,
@@ -1984,6 +2002,7 @@ impl App {
             {
                 audio.play(cue);
             }
+            run.power_marks.observe(game);
             let tick = game.tick();
             let round = game.round();
             for event in source.drain_events() {
@@ -2004,6 +2023,23 @@ impl App {
                     GameEvent::UnitDamaged { unit, .. } => run.tracker.mark_hurt(unit, tick),
                     GameEvent::SeasonChanged { season } => {
                         run.season_banner = Some((season, BANNER_SECONDS));
+                    }
+                    GameEvent::WeaponFired { unit, weapon } => {
+                        if weapon.spec().aiming == Aiming::AngleAndPower
+                            && let Some(shooter) = source.game()?.units().get(usize::from(unit))
+                        {
+                            run.power_marks.fired(shooter.player);
+                        }
+                    }
+                    GameEvent::CratePicked { unit, kind } => {
+                        if let Some(picker) = source.game()?.units().get(usize::from(unit)) {
+                            let rect = picker.rect();
+                            run.effects.announce(
+                                (rect.min_x + rect.max_x) / 2,
+                                rect.min_y - ANNOUNCE_LIFT,
+                                crate_message(kind),
+                            );
+                        }
                     }
                     GameEvent::RoundOver { winner } => {
                         run.round_summary = Some((round, winner));
@@ -2097,6 +2133,10 @@ impl App {
                 ),
             });
         }
+        let local_turn = local_human_turn(&run.seats, source, game);
+        let guide = run
+            .aim_guide
+            .refresh(game, game.settings().aim_guide, local_turn);
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(sky));
@@ -2117,6 +2157,8 @@ impl App {
                 }),
                 light: graphics.explosion_light,
                 seconds: run.clock,
+                guide,
+                marks: &run.power_marks,
             },
         );
         run.season_fall.draw(&mut d, scale);

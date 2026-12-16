@@ -160,7 +160,7 @@ Réglages par défaut : grille moyenne 480x270 (petite 320x180, grande 640x360, 
 
 Zones de construction : la largeur de la grille est découpée en autant de bandes verticales que de joueurs. Chacun ne voit que sa bande ; les autres sont masquées par un brouillard animé. Pinceau rond de rayon 1 à 12, ligne continue entre deux positions de souris, gomme, compteur de budget.
 
-Unités : boîte de collision 5x9, sprite 8x10. Marche (marches jusqu'à 3 cellules), saut avant, saut arrière, chute avec dégâts au-delà d'une vitesse seuil, ralenties dans les liquides, dégâts continus dans la lave, l'acide et le feu. Physique en virgule fixe 16.16, gravité 0.15 cellule par tick au carré, 60 ticks/s.
+Unités : boîte de collision 5x9, sprite 8x10. Marche (marches jusqu'à 3 cellules), saut avant, saut arrière, escalade (en l'air, tenir la direction face à un mur d'au moins la moitié de la hauteur de l'unité l'accroche ; elle monte d'une cellule toutes les 8 ticks tant que la direction est tenue, se hisse sur le rebord, se décroche en lâchant la direction ou saute en arrière avec le saut ; ni lave, eau ni unités ne sont escaladables), chute avec dégâts au-delà d'une vitesse seuil, ralenties dans les liquides, dégâts continus dans la lave, l'acide et le feu. Physique en virgule fixe 16.16, gravité 0.15 cellule par tick au carré, 60 ticks/s.
 
 Armes de départ (noms originaux) :
 
@@ -170,7 +170,7 @@ Armes de départ (noms originaux) :
 | Grenade | rebondit, mèche réglable de 1 à 5 s |
 | Fusil | deux tirs instantanés, petits cratères |
 | Dynamite | posée au sol, mèche 5 s, grosse explosion |
-| Foreuse | creuse un tunnel vers le bas pendant 3 s |
+| Foreuse | creuse pendant 3 s ; sans direction elle creuse vers le bas, gauche ou droite creuse devant l'unité (qui peut marcher pour suivre le tunnel), haut creuse au-dessus ; la roche mère reste intacte |
 | Frappe aérienne | 5 missiles sur la colonne visée |
 | Bombe de sable | libère une masse de sable (ensevelir) |
 | Bombe d'eau | libère de l'eau |

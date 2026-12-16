@@ -1,5 +1,5 @@
 use crate::screens::ScreenEvent;
-use sf_game::{BotLevel, GameSettings, MapSize, SeasonMode, TerrainMode};
+use sf_game::{AimGuide, BotLevel, GameSettings, MapSize, SeasonMode, TerrainMode};
 
 pub const MIN_SEATS: usize = 2;
 pub const MAX_SEATS: usize = 4;
@@ -28,6 +28,7 @@ pub enum SetupAction {
     Seasons(SeasonMode),
     Units(u8),
     TurnSeconds(u32),
+    AimGuide(AimGuide),
     ToggleWind,
     ToggleFallDamage,
     Start,
@@ -37,9 +38,9 @@ pub enum SetupAction {
 pub fn seat_label(seat: Seat) -> &'static str {
     match seat {
         Seat::Human => "Humain",
-        Seat::Bot(BotLevel::Facile) => "Bot facile",
+        Seat::Bot(BotLevel::Faible) => "Bot faible",
         Seat::Bot(BotLevel::Moyen) => "Bot moyen",
-        Seat::Bot(BotLevel::Difficile) => "Bot difficile",
+        Seat::Bot(BotLevel::Fort) => "Bot fort",
     }
 }
 
@@ -72,10 +73,10 @@ impl LocalSetup {
             return;
         };
         *seat = match *seat {
-            Seat::Human => Seat::Bot(BotLevel::Facile),
-            Seat::Bot(BotLevel::Facile) => Seat::Bot(BotLevel::Moyen),
-            Seat::Bot(BotLevel::Moyen) => Seat::Bot(BotLevel::Difficile),
-            Seat::Bot(BotLevel::Difficile) => Seat::Human,
+            Seat::Human => Seat::Bot(BotLevel::Faible),
+            Seat::Bot(BotLevel::Faible) => Seat::Bot(BotLevel::Moyen),
+            Seat::Bot(BotLevel::Moyen) => Seat::Bot(BotLevel::Fort),
+            Seat::Bot(BotLevel::Fort) => Seat::Human,
         };
     }
 
@@ -100,6 +101,7 @@ impl LocalSetup {
             }
             SetupAction::Units(count) => self.settings.units_per_player = count.clamp(1, 4),
             SetupAction::TurnSeconds(seconds) => self.settings.turn_seconds = seconds,
+            SetupAction::AimGuide(guide) => self.settings.aim_guide = guide,
             SetupAction::ToggleWind => self.settings.wind = !self.settings.wind,
             SetupAction::ToggleFallDamage => self.settings.fall_damage = !self.settings.fall_damage,
             SetupAction::Start => return Some(ScreenEvent::StartLocal),
@@ -161,6 +163,25 @@ mod tests {
     }
 
     #[test]
+    fn settings_without_an_aim_guide_field_load_as_short() {
+        let mut value = serde_json::to_value(GameSettings::default()).expect("serialize");
+        let object = value.as_object_mut().expect("object");
+        assert!(object.remove("aim_guide").is_some());
+        let loaded: GameSettings = serde_json::from_value(value).expect("deserialize");
+        assert_eq!(loaded.aim_guide, AimGuide::Short);
+    }
+
+    #[test]
+    fn aim_guide_action_switches_the_guide() {
+        let mut setup = LocalSetup::new();
+        assert_eq!(setup.settings.aim_guide, AimGuide::Short);
+        assert_eq!(setup.apply(SetupAction::AimGuide(AimGuide::Full)), None);
+        assert_eq!(setup.settings.aim_guide, AimGuide::Full);
+        setup.apply(SetupAction::AimGuide(AimGuide::Off));
+        assert_eq!(setup.settings.aim_guide, AimGuide::Off);
+    }
+
+    #[test]
     fn terrain_action_switches_the_mode() {
         let mut setup = LocalSetup::new();
         assert_eq!(setup.apply(SetupAction::Terrain(TerrainMode::Drawn)), None);
@@ -193,9 +214,9 @@ mod tests {
         assert_eq!(
             seen,
             vec![
-                Seat::Bot(BotLevel::Facile),
+                Seat::Bot(BotLevel::Faible),
                 Seat::Bot(BotLevel::Moyen),
-                Seat::Bot(BotLevel::Difficile),
+                Seat::Bot(BotLevel::Fort),
                 Seat::Human,
             ]
         );
@@ -230,8 +251,8 @@ mod tests {
     #[test]
     fn seat_labels_are_french() {
         assert_eq!(seat_label(Seat::Human), "Humain");
-        assert_eq!(seat_label(Seat::Bot(BotLevel::Facile)), "Bot facile");
+        assert_eq!(seat_label(Seat::Bot(BotLevel::Faible)), "Bot faible");
         assert_eq!(seat_label(Seat::Bot(BotLevel::Moyen)), "Bot moyen");
-        assert_eq!(seat_label(Seat::Bot(BotLevel::Difficile)), "Bot difficile");
+        assert_eq!(seat_label(Seat::Bot(BotLevel::Fort)), "Bot fort");
     }
 }

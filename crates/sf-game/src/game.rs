@@ -42,6 +42,8 @@ pub enum Phase {
 pub struct Drill {
     pub unit: u8,
     pub ticks_left: u32,
+    pub dx: i8,
+    pub dy: i8,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -184,7 +186,7 @@ impl Game {
         self.world.clear_bodies();
         self.run_phase_input(input);
         self.step_units(input.buttons);
-        self.step_drill();
+        self.step_drill(input.buttons);
         self.step_projectiles();
         self.step_mines();
         self.step_crates();
@@ -248,6 +250,10 @@ impl Game {
         self.ammo
             .get(usize::from(player))
             .map_or(0, |table| table[weapon.index()])
+    }
+
+    pub fn charging(&self) -> bool {
+        self.charging
     }
 
     pub fn power(&self) -> u32 {
@@ -474,9 +480,14 @@ impl Game {
         self.drill = Some(Drill {
             unit,
             ticks_left: DRILL_TICKS,
+            dx: 0,
+            dy: 1,
         });
         self.events.push(GameEvent::DrillStarted { unit });
         self.finish_shot(index, self.selected_weapon);
+        if self.phase == Phase::Retreat {
+            self.phase_limit = self.phase_limit.max(DRILL_TICKS);
+        }
     }
 
     fn teleport(&mut self, index: usize, target: IVec2) {
@@ -509,7 +520,7 @@ impl Game {
         self.finish_shot(index, self.selected_weapon);
     }
 
-    fn step_drill(&mut self) {
+    fn step_drill(&mut self, buttons: Buttons) {
         let Some(mut drill) = self.drill else {
             return;
         };
@@ -520,17 +531,49 @@ impl Game {
         }
         if drill.ticks_left.is_multiple_of(DRILL_TICKS_PER_ROW) {
             let rect = unit.rect();
-            self.clear_row(rect.min_x - 1, rect.max_x + 1, rect.max_y + 1);
+            let controlled = matches!(self.phase, Phase::Action | Phase::Retreat)
+                && self.active_unit == Some(drill.unit);
+            let held = |button| controlled && buttons.contains(button);
+            let dx = i8::from(held(Buttons::RIGHT)) - i8::from(held(Buttons::LEFT));
+            let up = held(Buttons::UP);
+            let down = held(Buttons::DOWN);
+            let dy = i8::from(down) - i8::from(up);
+            drill.dx = dx;
+            drill.dy = if dx == 0 && dy == 0 { 1 } else { dy };
+            if dx != 0 {
+                let x = if dx > 0 {
+                    rect.max_x + 1
+                } else {
+                    rect.min_x - 1
+                };
+                self.clear_column(x, rect.min_y - 1, rect.max_y);
+            }
+            if drill.dy > 0 {
+                self.clear_row(rect.min_x - 1, rect.max_x + 1, rect.max_y + 1);
+            }
+            if drill.dy < 0 {
+                self.clear_row(rect.min_x - 1, rect.max_x + 1, rect.min_y - 1);
+            }
         }
         drill.ticks_left -= 1;
         self.drill = (drill.ticks_left > 0).then_some(drill);
     }
 
+    fn clear_column(&mut self, x: i32, min_y: i32, max_y: i32) {
+        for y in min_y..=max_y {
+            self.clear_cell(x, y);
+        }
+    }
+
+    fn clear_cell(&mut self, x: i32, y: i32) {
+        if self.world.in_bounds(x, y) && self.world.material(x, y) != Material::Bedrock {
+            self.world.place(x, y, Material::Empty);
+        }
+    }
+
     fn clear_row(&mut self, min_x: i32, max_x: i32, y: i32) {
         for x in min_x..=max_x {
-            if self.world.in_bounds(x, y) && self.world.material(x, y) != Material::Bedrock {
-                self.world.place(x, y, Material::Empty);
-            }
+            self.clear_cell(x, y);
         }
     }
 
@@ -623,9 +666,6 @@ impl Game {
         let controlled =
             matches!(self.phase, Phase::Action | Phase::Retreat) && self.active_unit == Some(id);
         if !controlled {
-            return UnitControl::default();
-        }
-        if self.drill.is_some_and(|drill| drill.unit == id) {
             return UnitControl::default();
         }
         let charging_power_weapon = self.phase == Phase::Action

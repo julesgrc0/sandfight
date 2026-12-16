@@ -249,7 +249,7 @@ mod tests {
     #[test]
     fn bots_build_instantly_and_humans_in_order() {
         let setup = setup(vec![
-            Seat::Bot(BotLevel::Facile),
+            Seat::Bot(BotLevel::Faible),
             Seat::Human,
             Seat::Bot(BotLevel::Moyen),
             Seat::Human,

@@ -37,6 +37,7 @@ pub fn unit_sprite(pose: &UnitPose) -> SpriteId {
     }
     match pose.motion {
         Motion::Parachute => SpriteId::UnitFall,
+        Motion::Climbing => SpriteId::UnitWalk,
         Motion::Airborne if pose.rising => SpriteId::UnitJump,
         Motion::Airborne => SpriteId::UnitFall,
         Motion::Grounded if pose.moving => SpriteId::UnitWalk,
@@ -211,6 +212,13 @@ mod tests {
                 ..pose()
             }),
             SpriteId::UnitFall
+        );
+        assert_eq!(
+            unit_sprite(&UnitPose {
+                motion: Motion::Climbing,
+                ..pose()
+            }),
+            SpriteId::UnitWalk
         );
         assert_eq!(
             unit_sprite(&UnitPose {
