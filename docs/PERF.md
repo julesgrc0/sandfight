@@ -86,11 +86,22 @@ Avec synchro verticale (écran 60 Hz de cette machine) : Économie 29,2 images/s
 
 Mesures du 2026-12-15, après le ressort de suivi de la caméra et Animations activé en Économie.
 
-Vérifications automatiques du même banc : la somme de contrôle du monde au tick 600 est identique pour toutes les parties du banc (préréglages, modes et variantes), et un test d'intégration (crates/sf-app/tests/determinism.rs) montre le même monde pour des pas d'image de 1/30 à 1/240 s. Les fondus et animations durent la même chose à 30 et 144 images/s à 1 % près (zoom de caméra 0,118 s contre 0,115 s, traînée de barre 1,661 s contre 1,669 s). Caméra : avec le ressort amorti et la vitesse plafonnée, le pas maximal par image tombe à 1,2 à 1,8 px en mode libre, 4,5 px à 110 images/s, 8,5 px à 57 images/s et 22,6 px à 29 images/s (contre 41 à 82 px avant). Le compteur de sauts (pas supérieur à 4 px et à 3 fois la vitesse médiane) monte à 97 à 286 en mode limite : la caméra est immobile la plupart du temps, la vitesse médiane est quasi nulle et le plancher de 4 px est franchi par tout déplacement normal à basse cadence ; seul le pas maximal reste significatif. Sans animations, la caméra se téléporte sur sa cible (542 px, comportement voulu).
+Vérifications automatiques du même banc : la somme de contrôle du monde au tick 600 est identique pour toutes les parties du banc (préréglages, modes et variantes), et un test d'intégration (crates/sf-app/tests/determinism.rs) montre le même monde pour des pas d'image de 1/30 à 1/240 s. Les fondus et animations durent la même chose à 30 et 144 images/s à 1 % près (zoom de caméra 0,118 s contre 0,115 s, traînée de barre 1,661 s contre 1,669 s). Caméra : avec le ressort amorti et la vitesse plafonnée, le pas maximal par image tombe à 0,8 à 1,8 px en mode libre, 4,4 px à 111 images/s, 8,5 px à 57 images/s et 16,5 px à 29 images/s (contre 41 à 82 px avant). Le compteur de sauts (pas supérieur à 4 px et à 3 fois la vitesse médiane) monte à 97 à 286 en mode limite : la caméra est immobile la plupart du temps, la vitesse médiane est quasi nulle et le plancher de 4 px est franchi par tout déplacement normal à basse cadence ; seul le pas maximal reste significatif. Sans animations, la caméra se téléporte sur sa cible (184 px, comportement voulu).
 
 ## Fond animé des menus
 
-Le monde de fond (320x180, généré, pluie de 2 grains par tick, 4000 grains au plus) est simulé à pas fixe de 60 Hz (30 Hz en Économie) et affiché en une texture mise à l'échelle entière. Mesure de la simulation seule (génération, pluie et `World::step`), release, Apple M4, 3000 ticks consécutifs : 0,043 ms par tick en moyenne, 0,21 ms au pire tick, génération initiale 0,76 ms ; une fois les 4000 grains posés et immobiles, les chunks s'endorment et le coût tombe à presque rien. Le coût de l'envoi de texture (rectangles sales seulement) s'ajoute au rendu ; la mesure en fenêtre reste à faire : `--bench-graphics` enregistre désormais, sous la clé `menu` du rapport, l'image moyenne, p95, p99, max, le temps de `Backdrop::update` et de `Backdrop::draw` sur le menu principal, avec et sans fond, en Économie et Équilibré (aucune fenêtre n'a pu être ouverte pour le moment, donc aucun chiffre).
+Le monde de fond (320x180, généré, pluie de 2 grains par tick, 4000 grains au plus) est simulé à pas fixe de 60 Hz (30 Hz en Économie) et affiché en une texture mise à l'échelle entière. Mesure de la simulation seule (génération, pluie et `World::step`), release, Apple M4, 3000 ticks consécutifs : 0,043 ms par tick en moyenne, 0,21 ms au pire tick, génération initiale 0,76 ms ; une fois les 4000 grains posés et immobiles, les chunks s'endorment et le coût tombe à presque rien. Le coût de l'envoi de texture (rectangles sales seulement) s'ajoute au rendu ; `--bench-graphics` enregistre, sous la clé `menu` du rapport, l'image moyenne, p95, p99, max, le temps de `Backdrop::update` et de `Backdrop::draw` sur le menu principal, avec et sans fond, en Économie et Équilibré.
+
+Mesures du 2026-12-16 avec `cargo run --release -p sf-app -- --bench-graphics 10` (Apple M4, fenêtre 1280x720, 10 s par mesure, menu principal) :
+
+| Préréglage | Fond | Image moy. (ms) | p95 (ms) | p99 (ms) | Max (ms) | Update (ms) | Draw (ms) |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Économie | avec | 0,303 | 0,534 | 0,908 | 2,459 | 0,003 | 0,006 |
+| Économie | sans | 0,308 | 0,510 | 0,959 | 1,296 | - | - |
+| Équilibré | avec | 0,306 | 0,539 | 0,940 | 1,467 | 0,005 | 0,006 |
+| Équilibré | sans | 0,308 | 0,515 | 0,992 | 1,284 | - | - |
+
+Le fond coûte environ 0,01 ms par image (update + draw), soit un écart dans le bruit de mesure ; seul un pic isolé (max 2,46 ms en Économie) apparaît avec le fond.
 
 ## Site
 
