@@ -426,3 +426,60 @@ fn drill_digs_down_three_seconds() {
     );
     assert!(rock_after < rock_before);
 }
+
+fn drill_game(world: &sf_sim::World) -> (Game, usize) {
+    let spawns = [IVec2 { x: 225, y: 0 }, IVec2 { x: 315, y: 0 }];
+    let mut game = Game::with_spawns(duel_settings(), 2, world, 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    game.drain_events();
+    select(&mut game, WeaponKind::Drill);
+    let id = usize::from(game.active_unit().unwrap());
+    (game, id)
+}
+
+#[test]
+fn drill_tunnels_sideways_while_a_direction_is_held() {
+    let mut world = flat_map();
+    let ground = world.height() - GROUND_OFFSET;
+    for y in ground - 20..ground {
+        for x in 325..420 {
+            world.place(x, y, Material::Rock);
+        }
+    }
+    let (mut game, id) = drill_game(&world);
+    game.step(&held(Buttons::FIRE));
+    hold_for(&mut game, Buttons::RIGHT, DRILL_TICKS);
+    let end = game.units()[id].rect();
+    assert!(end.max_x >= 340);
+    let block = IRect::new(325, ground - 20, 419, ground - 1);
+    assert!(rock_in(&game, block) + 100 < 95 * 20);
+}
+
+#[test]
+fn drill_without_direction_still_digs_down() {
+    let (mut game, id) = drill_game(&flat_map());
+    let start = game.units()[id].rect();
+    game.step(&held(Buttons::FIRE));
+    hold_for(&mut game, Buttons::empty(), DRILL_TICKS);
+    let end = game.units()[id].rect();
+    assert!(end.max_y >= start.max_y + 10);
+    assert_eq!(end.min_x, start.min_x);
+}
+
+#[test]
+fn drill_never_removes_bedrock() {
+    let mut world = flat_map();
+    let ground = world.height() - GROUND_OFFSET;
+    for x in 0..world.width() {
+        world.place(x, ground + 4, Material::Bedrock);
+    }
+    let (mut game, id) = drill_game(&world);
+    game.step(&held(Buttons::FIRE));
+    hold_for(&mut game, Buttons::DOWN, DRILL_TICKS);
+    let rect = game.units()[id].rect();
+    assert_eq!(
+        game.world().material(rect.min_x, ground + 4),
+        Material::Bedrock
+    );
+    assert!(rect.max_y < ground + 4);
+}

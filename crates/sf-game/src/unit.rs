@@ -1,15 +1,17 @@
 use crate::path::line_walk;
 use crate::tuning::{
-    ACID_DAMAGE, DROWN_DAMAGE, FALL_DAMAGE_PER_SPEED, FIRE_DAMAGE, GRAVITY, HAZARD_INTERVAL_TICKS,
-    JUMP_BACK, JUMP_FORWARD, LAVA_DAMAGE, LIQUID_FALL_SPEED, LIQUID_WALK_TICKS_PER_CELL,
-    MAX_FALL_SPEED, MAX_STEP_UP, PARACHUTE_DRIFT_PER_WIND, PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED,
-    UNIT_HEIGHT, UNIT_WIDTH, WALK_TICKS_PER_CELL,
+    ACID_DAMAGE, CLIMB_RELEASE_JUMP, CLIMB_TICKS_PER_CELL, DROWN_DAMAGE, FALL_DAMAGE_PER_SPEED,
+    FIRE_DAMAGE, GRAVITY, HAZARD_INTERVAL_TICKS, JUMP_BACK, JUMP_FORWARD, LAVA_DAMAGE,
+    LIQUID_FALL_SPEED, LIQUID_WALK_TICKS_PER_CELL, MAX_FALL_SPEED, MAX_STEP_UP,
+    PARACHUTE_DRIFT_PER_WIND, PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED, UNIT_HEIGHT, UNIT_WIDTH,
+    WALK_TICKS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, MaterialKind, World};
 
 const LIQUID_CELLS_TO_SWIM: u32 = 23;
+const GRAB_MIN_ROWS: i32 = (UNIT_HEIGHT + 1) / 2;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Facing {
@@ -31,6 +33,7 @@ pub enum Motion {
     Grounded,
     Airborne,
     Parachute,
+    Climbing,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -151,8 +154,14 @@ pub fn step_unit(
         if unit.motion == Motion::Grounded {
             step_grounded(unit, world, control, liquid, &mut step);
         }
-        if unit.motion != Motion::Grounded {
-            step_flying(unit, world, wind, fall_damage, liquid, &mut step);
+        if unit.motion == Motion::Climbing {
+            step_climbing(unit, world, control);
+            if unit.motion == Motion::Airborne && (control.jump || control.backflip) {
+                step.jumped = true;
+            }
+        }
+        if matches!(unit.motion, Motion::Airborne | Motion::Parachute) {
+            step_flying(unit, world, control, wind, fall_damage, liquid, &mut step);
         }
     }
     if unit.alive {
@@ -172,6 +181,10 @@ fn step_grounded(
         unit.motion = Motion::Airborne;
         return;
     }
+    let direction = i32::from(control.right) - i32::from(control.left);
+    if control.jump && direction != 0 {
+        unit.facing = facing_of(direction);
+    }
     if control.jump || control.backflip {
         let launch = if control.jump {
             JUMP_FORWARD
@@ -183,16 +196,11 @@ fn step_grounded(
         step.jumped = true;
         return;
     }
-    let direction = i32::from(control.right) - i32::from(control.left);
     if direction == 0 {
         unit.walk_clock = 0;
         return;
     }
-    unit.facing = if direction < 0 {
-        Facing::Left
-    } else {
-        Facing::Right
-    };
+    unit.facing = facing_of(direction);
     unit.walk_clock += 1;
     let ticks_per_cell = if liquid {
         LIQUID_WALK_TICKS_PER_CELL
@@ -204,6 +212,75 @@ fn step_grounded(
     }
     unit.walk_clock = 0;
     walk_one_cell(unit, world, direction);
+}
+
+fn facing_of(direction: i32) -> Facing {
+    if direction < 0 {
+        Facing::Left
+    } else {
+        Facing::Right
+    }
+}
+
+fn wall_ahead(world: &World, rect: IRect, sign: i32, required_rows: i32) -> bool {
+    let x = if sign > 0 {
+        rect.max_x + 1
+    } else {
+        rect.min_x - 1
+    };
+    let blocked = (rect.min_y..=rect.max_y)
+        .filter(|&y| world.is_blocking(x, y))
+        .count() as i32;
+    blocked >= required_rows
+}
+
+fn step_climbing(unit: &mut Unit, world: &World, control: UnitControl) {
+    let sign = unit.facing.sign();
+    if control.jump || control.backflip {
+        unit.vel = FxVec2::new(CLIMB_RELEASE_JUMP.x * -sign, CLIMB_RELEASE_JUMP.y);
+        unit.facing = facing_of(-sign);
+        unit.motion = Motion::Airborne;
+        return;
+    }
+    let direction = i32::from(control.right) - i32::from(control.left);
+    if direction != sign {
+        release_wall(unit);
+        return;
+    }
+    let cell = unit.pos.floor();
+    if let Some(ledge) = sideways_target(world, cell, sign) {
+        unit.pos = FxVec2::from_ints(ledge.x, ledge.y);
+        unit.vel = FxVec2::ZERO;
+        unit.walk_clock = 0;
+        unit.motion = if is_grounded_at(world, ledge) {
+            Motion::Grounded
+        } else {
+            Motion::Airborne
+        };
+        return;
+    }
+    if !wall_ahead(world, unit.rect(), sign, 1) {
+        release_wall(unit);
+        return;
+    }
+    unit.walk_clock += 1;
+    if unit.walk_clock < CLIMB_TICKS_PER_CELL {
+        return;
+    }
+    unit.walk_clock = 0;
+    let above = IVec2 {
+        x: cell.x,
+        y: cell.y - 1,
+    };
+    if is_free(world, above) {
+        unit.pos = FxVec2::from_ints(above.x, above.y);
+    }
+}
+
+fn release_wall(unit: &mut Unit) {
+    unit.motion = Motion::Airborne;
+    unit.vel = FxVec2::ZERO;
+    unit.walk_clock = 0;
 }
 
 fn walk_one_cell(unit: &mut Unit, world: &World, direction: i32) {
@@ -249,6 +326,7 @@ fn sideways_target(world: &World, cell: IVec2, direction: i32) -> Option<IVec2> 
 fn step_flying(
     unit: &mut Unit,
     world: &World,
+    control: UnitControl,
     wind: i32,
     fall_damage: bool,
     liquid: bool,
@@ -271,6 +349,17 @@ fn step_flying(
     }
     let impact_speed = unit.vel.y;
     let outcome = fly(unit, world);
+    let direction = i32::from(control.right) - i32::from(control.left);
+    if !outcome.landed
+        && unit.motion == Motion::Airborne
+        && direction == unit.facing.sign()
+        && wall_ahead(world, unit.rect(), direction, GRAB_MIN_ROWS)
+    {
+        unit.motion = Motion::Climbing;
+        unit.vel = FxVec2::ZERO;
+        unit.walk_clock = 0;
+        return;
+    }
     if outcome.landed {
         unit.motion = Motion::Grounded;
         unit.vel = FxVec2::ZERO;
