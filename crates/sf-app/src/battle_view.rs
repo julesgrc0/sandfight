@@ -9,6 +9,10 @@ use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
 use crate::particles::Particles;
+use crate::reactions::{Emote, Reactions, surroundings};
+use crate::reactions_view::{
+    BUBBLE_OFFSET, BUBBLE_SIZE, ICON_INSET, bubble_origin, bubble_specs, pose_offset,
+};
 use crate::season_view::draw_indicator;
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
@@ -17,7 +21,7 @@ use crate::sprites::{
 use crate::theme::theme;
 use crate::ui::{UiResources, rgba_texture};
 use raylib::prelude::*;
-use sf_assets::{Catalog, PALETTE, Rgba, RgbaImage, SpriteId, Team};
+use sf_assets::{Catalog, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_game::{Aiming, CRATE_SIZE, Facing, Game, Motion as UnitMotion, Phase, WeaponKind};
 
 const FOG_SIZE: u32 = 64;
@@ -75,6 +79,14 @@ pub struct WorldFrame<'a> {
     pub seconds: f32,
     pub guide: Option<&'a GuideShape>,
     pub marks: &'a PowerMarks,
+    pub reactions: &'a Reactions,
+    pub animations: bool,
+}
+
+struct Overhead {
+    unit: u8,
+    ahead: (i32, i32),
+    hp_label: ViewRect,
 }
 
 pub struct HudFrame<'a> {
@@ -122,6 +134,10 @@ pub fn fog_shift(seconds: f32, zoom: f32, tile: i32) -> i32 {
     ((seconds * FOG_SCROLL_CELLS_PER_SECOND * zoom).floor() as i32).rem_euclid(tile.max(1))
 }
 
+fn emote_of_frame(emote: Emote) -> usize {
+    emote as usize
+}
+
 fn team_color(player: u8) -> Rgba {
     Team::from_index(usize::from(player)).map_or(theme().text, |team| team.colors().base)
 }
@@ -157,6 +173,16 @@ impl BattleView {
     }
 
     fn draw_sprite(&self, d: &mut impl RaylibDraw, id: SpriteId, placement: &Placement) {
+        self.draw_tinted(d, id, placement, Color::WHITE);
+    }
+
+    fn draw_tinted(
+        &self,
+        d: &mut impl RaylibDraw,
+        id: SpriteId,
+        placement: &Placement,
+        tint: Color,
+    ) {
         let Placement {
             team,
             frame,
@@ -169,7 +195,7 @@ impl BattleView {
         let (width, height) = (texture.width as f32, texture.height as f32);
         let source = Rectangle::new(0.0, 0.0, if mirrored { -width } else { width }, height);
         let target = Rectangle::new(at.0 as f32, at.1 as f32, width * zoom, height * zoom);
-        d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, Color::WHITE);
+        d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, tint);
     }
 
     fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
@@ -209,8 +235,11 @@ impl BattleView {
         let gap = zoom.round() as i32;
         self.draw_crates(d, game, tick, zoom, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
+        let mut overheads = Vec::new();
         for unit in game.units() {
             let active = game.active_unit() == Some(unit.id) && game.phase() == Phase::Action;
+            let reaction = frame.reactions.of(unit.id).filter(|_| unit.alive);
+            let mood = reaction.map(|reaction| reaction.mood);
             let pose = UnitPose {
                 alive: unit.alive,
                 motion: unit.motion,
@@ -218,6 +247,8 @@ impl BattleView {
                 moving: frame.tracker.is_moving(unit.id, tick),
                 aiming: active,
                 hurt: frame.tracker.is_hurt(unit.id, tick),
+                in_water: unit.alive && surroundings(game.world(), unit.rect()).in_water,
+                mood,
             };
             let id = unit_sprite(&pose);
             let (width, height) = self.sprite_size(id);
@@ -234,10 +265,17 @@ impl BattleView {
             };
             let origin = (base.0 + ahead.0 + wall_shift, base.1 + ahead.1);
             let team = usize::from(unit.player);
+            let shake = match (reaction, frame.animations) {
+                (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
+                _ => (0.0, 0.0),
+            };
             let placement = Placement {
                 team,
                 frame: self.animation(id, tick),
-                at: origin,
+                at: (
+                    origin.0 + (shake.0 * zoom).round() as i32,
+                    origin.1 + (shake.1 * zoom).round() as i32,
+                ),
                 zoom,
                 mirrored: unit.facing == Facing::Left,
             };
@@ -276,6 +314,16 @@ impl BattleView {
                     origin.1 - ui.text_size(1) - gap,
                 );
                 ui.draw_text(d, &label, position, 1, team_color(unit.player));
+                overheads.push(Overhead {
+                    unit: unit.id,
+                    ahead,
+                    hp_label: ViewRect {
+                        x: position.0,
+                        y: position.1,
+                        w: label_width,
+                        h: ui.text_size(1),
+                    },
+                });
                 if marked {
                     let label_top = position.1 - gap;
                     let center_x = origin.0 + (width as f32 * zoom / 2.0).round() as i32;
@@ -323,6 +371,7 @@ impl BattleView {
             }
             ui.draw_text(d, floater.text, at, 1, faded(theme().accent, floater.alpha));
         }
+        self.draw_bubbles(d, ui, frame, &overheads, &to_screen);
         for ring in frame.effects.rings() {
             let center = to_screen((ring.x, ring.y));
             let tint = match ring.phase {
@@ -332,6 +381,85 @@ impl BattleView {
             let radius = ring.radius * zoom;
             d.draw_circle_lines(center.0, center.1, radius, color(tint));
             d.draw_circle_lines(center.0, center.1, radius - 1.0, color(tint));
+        }
+    }
+
+    fn draw_bubbles(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        frame: &WorldFrame,
+        overheads: &[Overhead],
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let game = frame.game;
+        let zoom = frame.camera.zoom;
+        let gap = zoom.round() as i32;
+        let specs = bubble_specs(game.units(), |unit| frame.reactions.of(unit));
+        for spec in specs {
+            let (Some(unit), Some(over)) = (
+                game.units().get(usize::from(spec.unit)),
+                overheads.iter().find(|over| over.unit == spec.unit),
+            ) else {
+                continue;
+            };
+            let rect = unit.rect();
+            let corner = to_screen((rect.max_x + BUBBLE_OFFSET.0, rect.min_y + BUBBLE_OFFSET.1));
+            let size = (BUBBLE_SIZE as f32 * zoom).round() as i32;
+            let (x, y) = bubble_origin(
+                (corner.0 + over.ahead.0, corner.1 + over.ahead.1),
+                size,
+                &over.hp_label,
+                gap,
+            );
+            let tint = Color::new(255, 255, 255, (spec.alpha * 255.0).round() as u8);
+            self.draw_tinted(
+                d,
+                SpriteId::EmoteBubble,
+                &Placement::neutral(0, (x, y), zoom),
+                tint,
+            );
+            let icon_at = (
+                x + (ICON_INSET.0 as f32 * zoom).round() as i32,
+                y + (ICON_INSET.1 as f32 * zoom).round() as i32,
+            );
+            self.draw_tinted(
+                d,
+                SpriteId::EmoteIcon,
+                &Placement::neutral(emote_of_frame(spec.emote), icon_at, zoom),
+                tint,
+            );
+            if let Some(line) = spec.line {
+                let text_width = ui.text_width(line, 1);
+                let text_height = ui.text_size(1);
+                let pad = gap * 2;
+                let box_width = text_width + 2 * pad;
+                let box_height = text_height + 2 * pad;
+                let left = x + size / 2 - box_width / 2;
+                let top = y - gap - box_height;
+                let outline = faded(palette_color('k').unwrap_or(theme().background), spec.alpha);
+                d.draw_rectangle(
+                    left - gap,
+                    top - gap,
+                    box_width + 2 * gap,
+                    box_height + 2 * gap,
+                    color(outline),
+                );
+                d.draw_rectangle(
+                    left,
+                    top,
+                    box_width,
+                    box_height,
+                    color(faded(theme().panel, spec.alpha)),
+                );
+                ui.draw_text(
+                    d,
+                    line,
+                    (left + pad, top + pad),
+                    1,
+                    faded(theme().text, spec.alpha),
+                );
+            }
         }
     }
 
