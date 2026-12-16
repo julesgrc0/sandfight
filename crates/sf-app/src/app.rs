@@ -52,6 +52,7 @@ use crate::settings_screen::{
     released_notice, scrolled, settings_layout, thumb_rect,
 };
 use crate::setup::{LocalSetup, Seat};
+use crate::skins::{default_skins, player_color, resolved_skins, winner_color};
 use crate::spectator::{
     BarHit, BarView, CameraMode, DragTracker, Spectator, bar_layout, living_players,
     local_has_units, watching,
@@ -180,6 +181,7 @@ fn screen_size(rl: &RaylibHandle) -> (i32, i32) {
 
 struct MatchRun {
     seats: Vec<Seat>,
+    teams: Vec<Team>,
     settings: GameSettings,
     build: Option<HotSeatBuild>,
     source: Option<MatchSource>,
@@ -288,12 +290,6 @@ impl MatchRun {
             .map(|game| game.scores().to_vec())
             .unwrap_or_default()
     }
-}
-
-fn team_tint(winner: Option<u8>) -> Rgba {
-    winner
-        .and_then(|player| Team::from_index(usize::from(player)))
-        .map_or(theme().text, |team| team.colors().base)
 }
 
 fn zone_camera(zone: IRect, viewport: (i32, i32)) -> Camera {
@@ -868,7 +864,10 @@ impl App {
             .unwrap_or(Material::Sand);
         let mut brush = Brush::new();
         brush.tool = Tool::Paint(material);
+        let skins = resolved_skins(&default_skins(seats.len()));
+        self.battle.set_skins(&mut self.rl, &self.thread, &skins);
         self.run = Some(MatchRun {
+            teams: skins.iter().map(|skin| skin.color).collect(),
             seats,
             build_ends_ms: now_ms + u64::from(settings.build_seconds) * 1000,
             settings,
@@ -1798,10 +1797,10 @@ impl App {
         }
     }
 
-    fn turn_card(&mut self, player: usize) -> bool {
+    fn turn_card(&mut self, teams: &[Team], player: usize) -> bool {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
-        let tint = team_tint(Some(player as u8));
+        let tint = player_color(teams, player as u8);
         let title = format!("Au tour de {}", player_name(player as u8));
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
@@ -1870,7 +1869,7 @@ impl App {
                 self.panel_gesture = PanelGesture::default();
                 self.restart_screen_clock();
             }
-            if is_online || self.turn_card(current) {
+            if is_online || self.turn_card(&run.teams, current) {
                 let first_zone = run.acknowledged.is_none();
                 run.acknowledged = Some(current);
                 run.timestep = Timestep::new();
@@ -2433,7 +2432,7 @@ impl App {
         let headline = winner_label(winner);
         let card = ResultCard {
             title: &round_title(round),
-            headline: (&headline, team_tint(winner)),
+            headline: (&headline, winner_color(&run.teams, winner)),
             lines: &lines,
             button: "Continuer",
         };
@@ -2459,7 +2458,7 @@ impl App {
         let headline = winner_label(run.match_winner);
         let card = ResultCard {
             title: "Fin de la partie",
-            headline: (&headline, team_tint(run.match_winner)),
+            headline: (&headline, winner_color(&run.teams, run.match_winner)),
             lines: &lines,
             button: "Menu principal",
         };
