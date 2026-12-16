@@ -14,6 +14,7 @@ pub mod bench_run;
 pub mod bindings;
 pub mod brush;
 pub mod camera;
+pub mod compact_plan;
 pub mod controls;
 pub mod cues;
 pub mod deeplink;

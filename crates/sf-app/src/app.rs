@@ -30,7 +30,8 @@ use crate::interp::Motion;
 use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
 use crate::layout::{
-    GestureStep, Layout, PanelGesture, PanelView, Rect as ViewRect, layout, ui_scale, wheel_scroll,
+    GestureStep, Layout, PanelGesture, PanelView, Rect as ViewRect, ScrollbarGrab, layout,
+    sandbox_layout, ui_scale, wheel_scroll,
 };
 use crate::match_source::MatchSource;
 use crate::nav::{Dir, NavInput};
@@ -41,13 +42,13 @@ use crate::reactions::Reactions;
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::screens::{
-    MENU_ITEMS, MenuItem, ONLINE_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
+    MENU_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
 };
 use crate::season_view::{BANNER_SECONDS, SeasonFall, draw_banner, sky_color};
 use crate::settings::{self, Settings};
 use crate::settings_screen::{
-    SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, released_notice, scrolled,
-    settings_layout,
+    DragInput, SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, page_first_row,
+    released_notice, scrolled, settings_layout, thumb_rect,
 };
 use crate::setup::{LocalSetup, Seat};
 use crate::sprites::UnitTracker;
@@ -334,6 +335,7 @@ pub struct App {
     coarse: bool,
     panel_view: PanelView,
     panel_gesture: PanelGesture,
+    panel_grab: ScrollbarGrab,
     backdrop: Backdrop,
     ui: UiResources,
     probe: Option<BenchProbe>,
@@ -438,6 +440,7 @@ impl App {
             coarse,
             panel_view: PanelView::default(),
             panel_gesture: PanelGesture::default(),
+            panel_grab: ScrollbarGrab::default(),
             backdrop,
             probe: None,
             menu_probe: None,
@@ -504,11 +507,26 @@ impl App {
         screen: (i32, i32),
         material_count: usize,
         input: &FrameInput,
+        with_back: bool,
     ) -> (Layout, GestureStep) {
-        let ui = layout(screen, material_count, self.coarse, self.panel_view);
-        let in_panel = ui.panel.contains(input.mouse);
+        let coarse = self.coarse;
+        let make = |view: PanelView| {
+            if with_back {
+                sandbox_layout(screen, material_count, coarse, view)
+            } else {
+                layout(screen, material_count, coarse, view)
+            }
+        };
+        let ui = make(self.panel_view);
+        let track = self
+            .panel_grab
+            .step(&ui, input.mouse, input.left_pressed, input.left_down);
+        if let Some(scroll) = track.scroll {
+            self.panel_view.scroll = scroll;
+        }
+        let in_panel = ui.panel.contains(input.mouse) && !track.captured;
         let scrolls = ui.max_scroll > 0 && !ui.collapsed;
-        let step = self.panel_gesture.step(
+        let mut step = self.panel_gesture.step(
             input.mouse,
             input.left_pressed,
             input.left_down,
@@ -522,10 +540,8 @@ impl App {
         };
         self.panel_view.scroll =
             (self.panel_view.scroll + step.scroll_delta + wheel).clamp(0, ui.max_scroll);
-        (
-            layout(screen, material_count, self.coarse, self.panel_view),
-            step,
-        )
+        step.captured |= track.captured;
+        (make(self.panel_view), step)
     }
 
     fn toggle_panel(&mut self) {
@@ -590,7 +606,7 @@ impl App {
             self.screen = next;
         }
         match self.screen {
-            Screen::Menu | Screen::OnlineMenu => self.leave_online(),
+            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => self.leave_online(),
             Screen::Build if starting_local => self.start_match(),
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
@@ -660,7 +676,7 @@ impl App {
     fn reveal(&self) -> Reveal {
         let age = self.screen_age();
         match self.screen {
-            Screen::Menu | Screen::OnlineMenu => Reveal {
+            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => Reveal {
                 age,
                 stagger: MENU_STAGGER_SECONDS,
                 style: RevealStyle::Cubic,
@@ -892,6 +908,7 @@ impl App {
         self.poll_pad();
         match self.screen.clone() {
             Screen::Menu => self.frame_menu(),
+            Screen::PlayMenu => self.frame_play_menu(),
             Screen::OnlineMenu => self.frame_online_menu(),
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
@@ -927,6 +944,7 @@ impl App {
         let cancels = matches!(
             self.screen,
             Screen::LocalSetup
+                | Screen::PlayMenu
                 | Screen::OnlineMenu
                 | Screen::Sandbox
                 | Screen::Paused(_)
@@ -1063,6 +1081,7 @@ impl App {
                 settings: &self.setup.settings,
                 can_start,
                 copied,
+                tab: self.setup.tab,
             },
         );
         draw_veil(&mut d, screen, veil);
@@ -1204,7 +1223,7 @@ impl App {
             .iter()
             .map(|(item, label, enabled)| {
                 let button = MenuButton::new(label).icon(item.icon()).enabled(*enabled);
-                if *item == MenuItem::Local {
+                if *item == MenuItem::Play {
                     button.primary()
                 } else {
                     button
@@ -1233,6 +1252,44 @@ impl App {
                 }
             }
             item => self.dispatch(ScreenEvent::Menu(item)),
+        }
+    }
+
+    fn frame_play_menu(&mut self) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let escape = self.escape_pressed;
+        let mut labels: Vec<MenuButton> = PLAY_ITEMS
+            .iter()
+            .map(|(item, label, enabled)| {
+                let button = MenuButton::new(label).icon(item.icon()).enabled(*enabled);
+                if *item == MenuItem::Local {
+                    button.primary()
+                } else {
+                    button
+                }
+            })
+            .collect();
+        labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
+        let veil = self.veil();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        let clicked = self
+            .ui
+            .draw_buttons_high(&mut d, screen, scale, "Jouer", &labels);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        let Some(index) = clicked else {
+            return;
+        };
+        self.play_click();
+        match PLAY_ITEMS.get(index) {
+            Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
+            None => self.dispatch(ScreenEvent::Back),
         }
     }
 
@@ -1355,7 +1412,7 @@ impl App {
                 self.commit_settings();
             }
         }
-        let total = tab.row_count(IS_WEB);
+        let total = layout.total_rows;
         let visible = layout.visible_rows;
         let mut first_row = self.settings_state.first_row;
         if layout.list.contains(input.mouse) {
@@ -1371,8 +1428,41 @@ impl App {
         if pad_wheel != 0.0 {
             first_row = scrolled(first_row, pad_wheel, total, visible);
         }
-        if input.left_down && total > visible && layout.bar.contains(input.mouse) {
-            first_row = first_row_at(&layout.bar, input.mouse.1, total, visible);
+        if total > visible {
+            let thumb = thumb_rect(&layout.bar, first_row, total, visible);
+            if input.left_pressed && layout.bar_hit.contains(input.mouse) {
+                let on_thumb =
+                    input.mouse.1 >= thumb.y as f32 && input.mouse.1 < (thumb.y + thumb.h) as f32;
+                if on_thumb {
+                    self.settings_state.bar_held = true;
+                } else {
+                    first_row = page_first_row(first_row, total, visible, input.mouse.1, &thumb);
+                }
+            }
+            if self.settings_state.bar_held {
+                if input.left_down {
+                    first_row = first_row_at(&layout.bar, input.mouse.1, total, visible);
+                } else {
+                    self.settings_state.bar_held = false;
+                }
+            }
+        }
+        let mut list_dragged = false;
+        if self.coarse && total > visible {
+            let step = self.settings_state.drag.step(&DragInput {
+                pointer: input.mouse,
+                pressed: input.left_pressed,
+                down: input.left_down,
+                in_list: layout.list.contains(input.mouse) && !layout.bar_hit.contains(input.mouse),
+                pitch: layout.row_pitch,
+                first: first_row,
+                total,
+                visible,
+            });
+            if step.dragged {
+                first_row = step.first_row;
+            }
+            list_dragged = step.dragged;
         }
         self.settings_state.first_row = clamp_first_row(first_row, total, visible);
         let view = SettingsView {
@@ -1393,7 +1483,11 @@ impl App {
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
+        if list_dragged {
+            d.gui_lock();
+        }
         let actions = self.ui.draw_settings(&mut d, screen, scale, &view);
+        d.gui_unlock();
         draw_veil(&mut d, screen, veil);
         drop(d);
         for action in actions {
@@ -1491,7 +1585,7 @@ impl App {
         let mut input = read_input(&self.rl);
         self.touch
             .read(&self.rl, &mut input, self.settings.touch.controls, None);
-        let (ui, gesture) = self.scroll_panel(screen, Material::paintable().count(), &input);
+        let (ui, gesture) = self.scroll_panel(screen, Material::paintable().count(), &input, true);
         let viewport_size = viewport_screen(&ui);
         let over_ui =
             ui.over_ui(input.mouse, self.settings.graphics.show_stats) || gesture.captured;
@@ -1580,13 +1674,22 @@ impl App {
         let mut d = self.rl.begin_drawing(&self.thread);
         d.clear_background(color(colors.background));
         self.grid.draw(&mut d, &self.camera, &ui.viewport);
-        let actions = self.ui.draw_panel(&mut d, &ui, &state, gesture.dragged);
+        let under_header = !ui.collapsed && ui.header_band().contains(input.mouse);
+        let actions = self
+            .ui
+            .draw_panel(&mut d, &ui, &state, gesture.dragged || under_header);
+        let back_clicked = self.ui.draw_sandbox_back(&mut d, &ui, gesture.dragged);
         if let Some(lines) = &lines {
             self.ui.draw_stats(&mut d, &ui, lines);
         }
         let fold_clicked = self.ui.draw_panel_chrome(&mut d, &ui, gesture.dragged);
         draw_veil(&mut d, screen, veil);
         drop(d);
+        if back_clicked {
+            self.blank_frame();
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
         if fold_clicked {
             self.toggle_panel();
         }
@@ -1750,7 +1853,7 @@ impl App {
             input.left_down |= input.actions_down.contains(&Action::Fire);
             input.left_pressed |= input.actions_pressed.contains(&Action::Fire);
         }
-        let (ui, gesture) = self.scroll_panel(screen, run.settings.materials.len(), &input);
+        let (ui, gesture) = self.scroll_panel(screen, run.settings.materials.len(), &input, false);
         let viewport_size = viewport_screen(&ui);
         let over_ui =
             ui.over_ui(input.mouse, false) || ui.over_floating(input.mouse) || gesture.captured;
