@@ -215,6 +215,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
         Motion::Airborne => 1,
         Motion::Parachute => 2,
         Motion::Climbing => 3,
+        Motion::Aboard => 4,
     });
     hasher.write_i32(unit.aim_degrees);
     hasher.write_u32(unit.walk_clock);

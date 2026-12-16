@@ -3,7 +3,7 @@ use crate::tuning::{
     GRAVITY, GRENADE_RESTITUTION, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS,
     REST_SPEED, WIND_ACCEL_PER_UNIT,
 };
-use crate::unit::Unit;
+use crate::unit::{Motion, Unit};
 use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IVec2};
@@ -122,6 +122,7 @@ fn hits_anything(projectile: &Projectile, world: &World, units: &[Unit], cell: I
     world.is_blocking(cell.x, cell.y)
         || units.iter().any(|unit| {
             unit.alive
+                && unit.motion != Motion::Aboard
                 && unit.rect().contains(cell.x, cell.y)
                 && (unit.id != projectile.owner || projectile.age > OWNER_GRACE_TICKS)
         })

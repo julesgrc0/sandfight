@@ -210,6 +210,9 @@ impl BattleView {
         self.draw_crates(d, game, tick, zoom, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         for unit in game.units() {
+            if unit.motion == UnitMotion::Aboard {
+                continue;
+            }
             let active = game.active_unit() == Some(unit.id) && game.phase() == Phase::Action;
             let pose = UnitPose {
                 alive: unit.alive,

@@ -1,5 +1,5 @@
 use crate::tuning::{EXPLOSION_FALLOFF_MARGIN, MIN_KNOCKBACK_LIFT};
-use crate::unit::Unit;
+use crate::unit::{Motion, Unit};
 use sf_core::{Fx, FxVec2, IVec2};
 use sf_sim::World;
 
@@ -19,7 +19,10 @@ pub fn damage_units(
 ) -> ExplosionOutcome {
     let mut outcome = ExplosionOutcome::default();
     let influence = Fx::from_int(radius.saturating_add(EXPLOSION_FALLOFF_MARGIN));
-    for unit in units.iter_mut().filter(|unit| unit.alive) {
+    for unit in units
+        .iter_mut()
+        .filter(|unit| unit.alive && unit.motion != Motion::Aboard)
+    {
         let center = unit.center();
         let offset = FxVec2::from_ints(center.x - at.x, center.y - at.y);
         let distance = offset.length();
