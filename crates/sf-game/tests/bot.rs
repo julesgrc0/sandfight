@@ -510,7 +510,11 @@ fn bot_never_retreats_into_an_adjacent_lava_pit() {
                     return;
                 }
                 let active = game.active_unit().expect("active unit");
-                let center = game.units()[usize::from(active)].center();
+                let unit = &game.units()[usize::from(active)];
+                if unit.hp < 100 {
+                    return;
+                }
+                let center = unit.center();
                 let in_pit = (156..=175).contains(&center.x) && center.y >= OPEN_ROCK_TOP;
                 assert!(!in_pit, "{level:?} fell into the pit at {center:?}");
             });

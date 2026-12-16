@@ -1,0 +1,391 @@
+use crate::bot::{Bot, BotLevel, BotState};
+use crate::game::{Game, Phase};
+use crate::input::TickInput;
+use crate::settings::{CrateRate, GameSettings};
+use crate::weapon::WeaponKind;
+use sf_core::{IRect, IVec2};
+use sf_sim::{Material, World};
+
+const FLOOR: i32 = 200;
+const WIDTH: i32 = 480;
+const HEIGHT: i32 = 270;
+const PHASE_LIMIT: u32 = 5000;
+const TURN_LIMIT: u32 = 20_000;
+const LEVELS: [BotLevel; 3] = [BotLevel::Faible, BotLevel::Moyen, BotLevel::Fort];
+const SEEDS: [u64; 4] = [1, 2, 3, 4];
+
+fn fill(world: &mut World, rect: IRect, material: Material) {
+    for y in rect.min_y..=rect.max_y {
+        for x in rect.min_x..=rect.max_x {
+            world.place(x, y, material);
+        }
+    }
+}
+
+fn flat() -> World {
+    let mut world = World::new(WIDTH, HEIGHT, 11);
+    fill(
+        &mut world,
+        IRect::new(0, FLOOR, WIDTH - 1, HEIGHT - 1),
+        Material::Rock,
+    );
+    world
+}
+
+fn ammo_of(entries: &[(WeaponKind, i8)]) -> [i8; WeaponKind::COUNT] {
+    let mut ammo = [0; WeaponKind::COUNT];
+    for &(weapon, count) in entries {
+        ammo[weapon.index()] = count;
+    }
+    ammo
+}
+
+fn basic_ammo() -> [i8; WeaponKind::COUNT] {
+    ammo_of(&[
+        (WeaponKind::Rocket, -1),
+        (WeaponKind::Grenade, -1),
+        (WeaponKind::Rifle, -1),
+        (WeaponKind::Fist, -1),
+    ])
+}
+
+fn settings(ammo: [i8; WeaponKind::COUNT], unit_hp: i32) -> GameSettings {
+    GameSettings {
+        units_per_player: 1,
+        wind: false,
+        unit_hp,
+        ammo,
+        crates: CrateRate::Off,
+        rounds_to_win: 1,
+        ..GameSettings::default()
+    }
+}
+
+fn to_action(game: &mut Game) {
+    for _ in 0..PHASE_LIMIT {
+        if game.phase() == Phase::Action {
+            return;
+        }
+        game.step(&TickInput::default());
+    }
+    panic!("never reached the action phase");
+}
+
+fn active(game: &Game) -> u8 {
+    game.active_player().expect("active player")
+}
+
+struct Duel {
+    game: Game,
+    subject: u8,
+}
+
+fn duel(
+    map: &World,
+    subject: IVec2,
+    other: IVec2,
+    ammo: [i8; WeaponKind::COUNT],
+    unit_hp: i32,
+) -> Duel {
+    let build = |spawns: &[IVec2]| {
+        let mut game = Game::with_spawns(settings(ammo, unit_hp), 2, map, 1, spawns);
+        to_action(&mut game);
+        game
+    };
+    let first = usize::from(active(&build(&[subject, other])));
+    let mut spawns = [other, other];
+    spawns[first] = subject;
+    let game = build(&spawns);
+    let subject = active(&game);
+    Duel { game, subject }
+}
+
+impl Duel {
+    fn weaken_subject(&mut self, hp: i32) {
+        let subject = self.subject;
+        for unit in self.game.units.iter_mut().filter(|u| u.player == subject) {
+            unit.hp = hp;
+        }
+    }
+
+    fn hp(&self, player: u8) -> i32 {
+        self.game
+            .units()
+            .iter()
+            .filter(|unit| unit.player == player)
+            .map(|unit| unit.hp)
+            .sum()
+    }
+
+    fn plan(&self, level: BotLevel, seed: u64) -> Option<crate::bot::TurnPlan> {
+        Bot::new(self.subject, level, seed).plan_turn(&self.game)
+    }
+
+    fn play_turn(&mut self, level: BotLevel, seed: u64, mut observe: impl FnMut(&Game)) {
+        let mut bot = Bot::new(self.subject, level, seed);
+        let turn = self.game.turns_played();
+        for _ in 0..TURN_LIMIT {
+            if self.game.turns_played() != turn || self.game.phase() == Phase::MatchOver {
+                return;
+            }
+            let input = match self.game.active_player() {
+                Some(player) if player == self.subject => bot.input(&self.game),
+                _ => TickInput::default(),
+            };
+            self.game.step(&input);
+            observe(&self.game);
+        }
+        panic!("turn never ended");
+    }
+}
+
+fn submerged(game: &Game, unit_player: u8) -> bool {
+    game.units()
+        .iter()
+        .filter(|unit| unit.player == unit_player && unit.alive)
+        .any(|unit| {
+            let rect = unit.rect();
+            let head = IRect::new(rect.min_x, rect.min_y, rect.max_x, rect.min_y);
+            game.world()
+                .count_in_rect(head, |material| material == Material::Water)
+                > 0
+        })
+}
+
+#[test]
+fn bot_never_takes_a_self_lethal_shot() {
+    for level in LEVELS {
+        for seed in SEEDS {
+            let mut duel = duel(
+                &flat(),
+                IVec2 { x: 150, y: 0 },
+                IVec2 { x: 162, y: 0 },
+                basic_ammo(),
+                100,
+            );
+            duel.weaken_subject(15);
+            let subject = duel.subject;
+            duel.play_turn(level, seed, |_| {});
+            assert!(duel.hp(subject) > 0, "{level:?} seed {seed} killed itself");
+        }
+    }
+}
+
+#[test]
+fn bot_does_not_fire_into_a_wall_at_point_blank() {
+    let mut map = flat();
+    fill(
+        &mut map,
+        IRect::new(154, FLOOR - 70, 159, FLOOR - 1),
+        Material::Rock,
+    );
+    for level in LEVELS {
+        for seed in SEEDS {
+            let mut duel = duel(
+                &map,
+                IVec2 { x: 148, y: 0 },
+                IVec2 { x: 260, y: 0 },
+                basic_ammo(),
+                100,
+            );
+            let subject = duel.subject;
+            let before = duel.hp(subject);
+            duel.play_turn(level, seed, |_| {});
+            assert_eq!(
+                duel.hp(subject),
+                before,
+                "{level:?} seed {seed} hurt itself"
+            );
+        }
+    }
+}
+
+#[test]
+fn bot_does_not_walk_into_deep_water() {
+    let mut map = flat();
+    let basin = IRect::new(180, FLOOR, 260, FLOOR + 30);
+    fill(&mut map, basin, Material::Empty);
+    fill(&mut map, basin, Material::Water);
+    for level in LEVELS {
+        for seed in SEEDS {
+            let mut duel = duel(
+                &map,
+                IVec2 { x: 168, y: 0 },
+                IVec2 { x: 340, y: 0 },
+                basic_ammo(),
+                100,
+            );
+            let subject = duel.subject;
+            let mut drowned = false;
+            duel.play_turn(level, seed, |game| {
+                drowned |= submerged(game, subject);
+            });
+            assert!(!drowned, "{level:?} seed {seed} went under water");
+        }
+    }
+}
+
+#[test]
+fn bot_does_not_walk_off_a_lethal_cliff() {
+    let mut map = flat();
+    fill(
+        &mut map,
+        IRect::new(0, FLOOR - 100, 199, FLOOR - 1),
+        Material::Rock,
+    );
+    for level in LEVELS {
+        for seed in SEEDS {
+            let mut duel = duel(
+                &map,
+                IVec2 { x: 190, y: 0 },
+                IVec2 { x: 330, y: 0 },
+                basic_ammo(),
+                60,
+            );
+            let subject = duel.subject;
+            duel.play_turn(level, seed, |_| {});
+            assert_eq!(duel.hp(subject), 60, "{level:?} seed {seed} took a fall");
+        }
+    }
+}
+
+#[test]
+fn bot_does_not_teleport_into_a_hazard() {
+    let mut map = flat();
+    let flood = IRect::new(0, FLOOR - 20, WIDTH - 1, FLOOR - 1);
+    fill(&mut map, flood, Material::Water);
+    let island = IRect::new(126, FLOOR - 24, 179, FLOOR - 1);
+    fill(&mut map, island, Material::Empty);
+    fill(
+        &mut map,
+        IRect::new(126, FLOOR - 24, 127, FLOOR - 1),
+        Material::Rock,
+    );
+    fill(
+        &mut map,
+        IRect::new(178, FLOOR - 24, 179, FLOOR - 1),
+        Material::Rock,
+    );
+    fill(
+        &mut map,
+        IRect::new(140, FLOOR - 3, 165, FLOOR - 1),
+        Material::Lava,
+    );
+    let ammo = ammo_of(&[(WeaponKind::Teleporter, 1), (WeaponKind::Fist, -1)]);
+    for level in [BotLevel::Moyen, BotLevel::Fort] {
+        let mut duel = duel(
+            &map,
+            IVec2 { x: 150, y: 0 },
+            IVec2 { x: 300, y: 0 },
+            ammo,
+            100,
+        );
+        let subject = duel.subject;
+        let planned = duel.plan(level, 1).and_then(|plan| plan.shot);
+        assert!(
+            planned.is_none_or(|shot| shot.weapon != WeaponKind::Teleporter),
+            "{level:?} planned a teleport into a hazard"
+        );
+        let mut drowned = false;
+        duel.play_turn(level, 1, |game| {
+            drowned |= submerged(game, subject);
+        });
+        assert!(!drowned, "{level:?} ended under water");
+    }
+}
+
+#[test]
+fn bot_repositions_when_no_shot_is_safe() {
+    let mut map = flat();
+    fill(
+        &mut map,
+        IRect::new(130, FLOOR - 40, 230, FLOOR - 1),
+        Material::Rock,
+    );
+    fill(
+        &mut map,
+        IRect::new(130, FLOOR - 12, 199, FLOOR - 1),
+        Material::Empty,
+    );
+    for level in [BotLevel::Moyen, BotLevel::Fort] {
+        let mut duel = duel(
+            &map,
+            IVec2 {
+                x: 170,
+                y: FLOOR - 12,
+            },
+            IVec2 { x: 330, y: 0 },
+            basic_ammo(),
+            100,
+        );
+        let subject = duel.subject;
+        let plan = duel.plan(level, 1).expect("a plan");
+        assert!(!plan.moves.is_empty(), "{level:?} stayed in the tunnel");
+        assert_eq!(plan.state, BotState::Reposition);
+        let before = duel.hp(subject);
+        duel.play_turn(level, 1, |_| {});
+        assert_eq!(duel.hp(subject), before, "{level:?} blasted its own tunnel");
+    }
+}
+
+#[test]
+fn bot_retreats_when_it_cannot_win_the_trade() {
+    let mut map = flat();
+    for x in 100..=149 {
+        let depth = (149 - x).min(12);
+        fill(
+            &mut map,
+            IRect::new(x, FLOOR, x, FLOOR + depth - 1),
+            Material::Empty,
+        );
+    }
+    for level in [BotLevel::Moyen, BotLevel::Fort] {
+        let mut duel = duel(
+            &map,
+            IVec2 { x: 150, y: 0 },
+            IVec2 { x: 250, y: 0 },
+            basic_ammo(),
+            100,
+        );
+        duel.weaken_subject(20);
+        let plan = duel.plan(level, 1).expect("a plan");
+        assert_eq!(plan.state, BotState::Retreat, "{level:?}");
+        assert!(
+            plan.destination.x <= 140,
+            "{level:?} {:?}",
+            plan.destination
+        );
+    }
+}
+
+#[test]
+fn bot_state_follows_the_turn() {
+    let mut duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 270, y: 0 },
+        basic_ammo(),
+        100,
+    );
+    let mut bot = Bot::new(duel.subject, BotLevel::Moyen, 1);
+    assert_eq!(bot.state(), BotState::Assess);
+    let mut seen: Vec<BotState> = Vec::new();
+    let turn = duel.game.turns_played();
+    for _ in 0..TURN_LIMIT {
+        if duel.game.turns_played() != turn {
+            break;
+        }
+        let input = match duel.game.active_player() {
+            Some(player) if player == duel.subject => bot.input(&duel.game),
+            _ => TickInput::default(),
+        };
+        duel.game.step(&input);
+        if seen.last() != Some(&bot.state()) {
+            seen.push(bot.state());
+        }
+    }
+    assert_eq!(seen.first(), Some(&BotState::Assess));
+    assert!(seen.contains(&BotState::Aim), "{seen:?}");
+    assert!(seen.contains(&BotState::Fire), "{seen:?}");
+    assert!(seen.contains(&BotState::Retreat), "{seen:?}");
+}

@@ -105,7 +105,7 @@ Mesures du 2026-12-16 avec `cargo run --release -p sf-app -- --bench-graphics 10
 
 Le fond coûte environ 0,01 ms par image (update + draw), soit un écart dans le bruit de mesure ; seul un pic isolé (max 2,46 ms en Économie) apparaît avec le fond.
 
-Ville du fond : `Town::tick` mesuré en release sur Apple M4 pendant 90 s simulées par préréglage, hors dessin : 0,0023 ms par tick en moyenne et 0,084 ms au pire à 60 Hz ; 0,0044 ms en moyenne et 0,165 ms au pire à 30 Hz (Économie). Par phase, la moyenne va de 0,0005 ms (Calme, Alerte, Fête) à 0,0057 ms (Accalmie) à 60 Hz et 0,0207 ms à 30 Hz. Le coût du dessin de la ville sera mesuré à l'intégration avec `--bench-graphics`.
+Carte vivante du fond : budget de mise à jour inférieur à 0,5 ms par tick en moyenne et de dessin inférieur à 1,5 ms en moyenne (natif, release). `Home::tick` (génération de carte, habitants, avions, caisse, reconstruction et World::step) mesuré par le test ignoré `home::tests::update_cost_stays_within_budget` en release sur Apple M4 pendant 90 s simulées : 0,0038 ms par tick en moyenne et 0,37 ms au pire. Le coût du dessin sera mesuré à l'intégration avec `--bench-graphics`.
 
 ## Site
 
@@ -122,3 +122,19 @@ Lighthouse (version 13, Chrome for Testing headless, préréglages desktop et mo
 | CLS | 0,007 | 0 | 0,056 | 0 |
 
 Audits en échec avant : ressource bloquant le rendu (feuille de style), chaîne de dépendances réseau (CSS puis polices), cache (69 Kio, en-têtes imposés par GitHub Pages, non corrigeable côté site). Après : plus aucun audit sous 0,9. Le CLS mobile venait du remplacement de la police ; les polices sont désormais préchargées.
+
+## Bots en 1 contre 1
+
+Banc : cargo test -p sf-game --release --test bot_duels -- --ignored --nocapture (cartes générées en île, chaque niveau contre lui-même, 20 graines, tailles Small et Medium, jusqu'à la fin de la manche ou 60 tours). Mort de son propre fait : tir ou explosion de son camp, lave ou acide lancé par son camp, ou danger du terrain (eau, lave, chute, mine, bord) subi pendant son propre tour alors qu'il n'y était pas au début, ou après plus de 30 points de dégâts de feu sans en sortir. Une mort pendant l'introduction du tour adverse n'est jamais de son fait.
+
+| Niveau / taille | Morts | De son fait avant | De son fait après | Tours avant | Tours après | Tours sans tir avant | Tours sans tir après |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Faible / Small | 22 puis 20 | 5 | 1 | 290 | 300 | 7 | 4 |
+| Moyen / Small | 20 | 2 | 0 | 179 | 171 | 6 | 5 |
+| Fort / Small | 20 | 1 | 0 | 113 | 95 | 4 | 3 |
+| Faible / Medium | 22 | 9 | 1 | 253 | 264 | 6 | 10 |
+| Moyen / Medium | 20 | 1 | 0 | 246 | 258 | 4 | 4 |
+| Fort / Medium | 20 | 1 | 0 | 183 | 141 | 3 | 2 |
+| Total | 124 puis 122 | 19 (15 %) | 2 (1,6 %) | 1264 | 1229 | 30 | 28 |
+
+Noyades (mort de n'importe quelle origine) : 33 avant, 6 après. benches/bot.rs, bot_plan_turn (Fort) : 4,69 ms avant, 4,92 ms après (+5 %, limite 25 %).

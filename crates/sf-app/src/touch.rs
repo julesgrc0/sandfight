@@ -28,6 +28,7 @@ pub enum PadControl {
     R1,
     L2,
     Options,
+    Chat,
     Fuse,
 }
 
@@ -41,6 +42,7 @@ impl PadControl {
             PadControl::L1 => Some(Action::ZoomOut),
             PadControl::R1 => Some(Action::ZoomIn),
             PadControl::L2 => Some(Action::Precise),
+            PadControl::Chat => Some(Action::QuickChat),
             PadControl::Options | PadControl::Fuse => None,
         }
     }
@@ -192,6 +194,15 @@ pub fn options_rect(screen: (i32, i32), top: i32) -> Rect {
     }
 }
 
+pub fn chat_rect(screen: (i32, i32), top: i32) -> Rect {
+    let options = options_rect(screen, top);
+    let unit = screen.0.min(screen.1) as f32;
+    Rect {
+        x: options.x + options.w + (unit * 0.02).round() as i32,
+        ..options
+    }
+}
+
 pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
     let width = screen.0 as f32;
     let height = screen.1 as f32;
@@ -238,6 +249,7 @@ pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
             (PadControl::R1, shoulder(right, 0)),
             (PadControl::Fuse, shoulder(right, 1)),
             (PadControl::Options, options),
+            (PadControl::Chat, chat_rect(screen, top)),
         ],
         options_only: false,
     }
@@ -249,7 +261,7 @@ impl PadLayout {
             return self
                 .buttons
                 .iter()
-                .filter(|(control, _)| *control == PadControl::Options)
+                .filter(|(control, _)| matches!(control, PadControl::Options | PadControl::Chat))
                 .map(|(control, rect)| (PadPart::Button(*control), *rect))
                 .collect();
         }
@@ -698,6 +710,48 @@ mod tests {
     }
 
     #[test]
+    fn chat_button_does_not_overlap_the_pad() {
+        use crate::hud::{hud_layout, weapon_card_band};
+        use crate::layout::ui_scale;
+        for screen in [(844, 390), (740, 360), (667, 375), (640, 360)] {
+            let scale = ui_scale(screen, true);
+            let hud = hud_layout(screen, scale);
+            let layout = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
+            let chat = layout
+                .buttons
+                .iter()
+                .find(|(control, _)| *control == PadControl::Chat)
+                .unwrap()
+                .1;
+            let options = options_rect(screen, hud.top_bar.h);
+            assert!(chat.x >= options.x + options.w, "{screen:?}");
+            assert_eq!((chat.y, chat.h), (options.y, options.h));
+            assert!(chat.x + chat.w <= screen.0, "{screen:?}");
+            for (part, rect) in layout.parts() {
+                if rect != chat {
+                    assert!(!chat.intersects(&rect), "{screen:?} {part:?} {rect:?}");
+                }
+            }
+            for area in [hud.top_bar, hud.timer, hud.wind, hud.season, hud.teams] {
+                assert!(!chat.intersects(&area), "{screen:?} {area:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn chat_button_presses_the_quick_chat_action_once() {
+        let layout = layout();
+        let point = at(&layout, PadControl::Chat);
+        let mut tracker = TouchTracker::default();
+        let first = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+        assert_eq!(first.actions_pressed, [Action::QuickChat]);
+        let held = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+        assert!(held.actions_pressed.is_empty());
+        assert_eq!(held.actions_down, [Action::QuickChat]);
+        assert!(!first.pause_requested());
+    }
+
+    #[test]
     fn options_only_layout_hides_the_pad_but_keeps_pause() {
         let mut layout = layout();
         layout.options_only = true;
@@ -715,7 +769,7 @@ mod tests {
         let mut tracker = TouchTracker::default();
         let frame = run(&mut tracker, &layout, &[touch(1, face.0, face.1)]);
         assert!(frame.actions_pressed.is_empty());
-        assert_eq!(layout.enabled_parts(None).len(), 1);
+        assert_eq!(layout.enabled_parts(None).len(), 2);
         let options = layout
             .buttons
             .iter()

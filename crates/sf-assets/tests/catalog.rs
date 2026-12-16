@@ -6,7 +6,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 81] = [
+const EXPECTED: [ExpectedSprite; 69] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -145,42 +145,6 @@ const EXPECTED: [ExpectedSprite; 81] = [
     (SpriteId::EmoteIcon, "emote_icon", (5, 5), 9, false),
     (SpriteId::PlaneCargo, "plane_cargo", (26, 9), 2, false),
     (SpriteId::PlaneJet, "plane_jet", (18, 7), 2, true),
-    (
-        SpriteId::TownVillagerWalk,
-        "town_villager_walk",
-        (5, 8),
-        2,
-        true,
-    ),
-    (
-        SpriteId::TownVillagerRun,
-        "town_villager_run",
-        (5, 8),
-        2,
-        true,
-    ),
-    (
-        SpriteId::TownVillagerWork,
-        "town_villager_work",
-        (5, 8),
-        2,
-        true,
-    ),
-    (
-        SpriteId::TownVillagerCheer,
-        "town_villager_cheer",
-        (5, 8),
-        2,
-        true,
-    ),
-    (SpriteId::TownBomber, "town_bomber", (14, 5), 2, false),
-    (SpriteId::TownBomb, "town_bomb", (2, 4), 1, false),
-    (SpriteId::TownPumpkin, "town_pumpkin", (7, 6), 1, false),
-    (SpriteId::TownEgg, "town_egg", (3, 4), 1, true),
-    (SpriteId::TownBat, "town_bat", (7, 3), 2, false),
-    (SpriteId::TownHeart, "town_heart", (5, 4), 1, false),
-    (SpriteId::TownStar, "town_star", (5, 5), 1, false),
-    (SpriteId::TownFlag, "town_flag", (3, 3), 3, false),
     (SpriteId::SkyGull, "sky_gull", (7, 3), 2, false),
     (SpriteId::SkyGoose, "sky_goose", (7, 4), 2, false),
     (SpriteId::SkyBat, "sky_bat", (7, 4), 2, false),
@@ -211,6 +175,20 @@ fn sprite_files_names() -> Vec<String> {
 }
 
 #[test]
+fn no_town_sprite_remains() {
+    assert!(
+        SpriteId::ALL
+            .iter()
+            .all(|id| !id.name().starts_with("town_"))
+    );
+    assert!(
+        sprite_files_names()
+            .iter()
+            .all(|name| !name.starts_with("town_"))
+    );
+}
+
+#[test]
 fn catalog_is_complete() {
     let catalog = Catalog::load();
     let listed: Vec<SpriteId> = EXPECTED.iter().map(|(id, ..)| *id).collect();
@@ -224,7 +202,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 81);
+    assert_eq!(file_names.len(), 69);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED

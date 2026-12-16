@@ -35,6 +35,7 @@ pub struct BattleControls {
     menu_cursor: Option<usize>,
     pad_step: Option<Dir>,
     watching: bool,
+    chat_open: bool,
 }
 
 const CLICK_SLOP: f32 = 4.0;
@@ -99,6 +100,17 @@ impl BattleControls {
         }
     }
 
+    pub fn set_chat_open(&mut self, open: bool) {
+        if open {
+            self.menu_open = false;
+            self.menu_cursor = None;
+            self.right_press = None;
+        } else if self.chat_open {
+            self.reset();
+        }
+        self.chat_open = open;
+    }
+
     pub fn spectator_step(&self, frame: &FrameInput) -> i32 {
         i32::from(self.pressed(Action::Right, frame)) - i32::from(self.pressed(Action::Left, frame))
     }
@@ -136,7 +148,7 @@ impl BattleControls {
         mouse_cell: Option<IVec2>,
         game: &Game,
     ) -> TickInput {
-        if self.watching {
+        if self.watching || self.chat_open {
             return TickInput::default();
         }
         let active = game.active_player().zip(game.active_unit());
@@ -341,6 +353,40 @@ mod tests {
         controls.set_watching(true);
         assert!(!controls.menu_open());
         assert_eq!(controls.menu_cursor(), None);
+    }
+
+    #[test]
+    fn no_game_input_while_the_quick_chat_menu_is_open() {
+        let game = game_with_target_weapon();
+        let mut controls = controls_for(&game);
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(controls.menu_open());
+        controls.set_chat_open(true);
+        assert!(!controls.menu_open());
+        assert_eq!(controls.menu_cursor(), None);
+        let busy = FrameInput {
+            down: vec![Key::Left, Key::Space, Key::Enter, Key::Num3],
+            pressed: vec![Key::Num3, Key::Space],
+            actions_down: vec![Action::Fire, Action::Jump],
+            actions_pressed: vec![Action::Fuse3, Action::Fire, Action::WeaponMenu],
+            mouse: (50.0, 50.0),
+            left_pressed: true,
+            left_down: true,
+            ..FrameInput::default()
+        };
+        let cell = Some(IVec2 { x: 10, y: 10 });
+        assert_eq!(controls.input(&busy, cell, &game), TickInput::default());
+        assert!(!controls.menu_open());
+        controls.set_chat_open(false);
+        assert_eq!(controls.input(&busy, cell, &game), TickInput::default());
+        assert_eq!(
+            controls.input(&held(&[Key::Space]), cell, &game),
+            TickInput::default()
+        );
+        let released = controls.input(&FrameInput::default(), cell, &game);
+        assert_eq!(released, TickInput::default());
+        let fire = controls.input(&held(&[Key::Space]), cell, &game);
+        assert!(fire.buttons.contains(Buttons::FIRE));
     }
 
     #[test]

@@ -6,7 +6,7 @@ pub const REBUILD_SECONDS: f32 = 16.0;
 pub const PARTY_SECONDS: f32 = 3.0;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum TownPhase {
+pub enum HomePhase {
     Calm,
     Alert,
     Raid,
@@ -15,51 +15,51 @@ pub enum TownPhase {
     Party,
 }
 
-impl TownPhase {
-    pub fn next(self) -> TownPhase {
+impl HomePhase {
+    pub fn next(self) -> HomePhase {
         match self {
-            TownPhase::Calm => TownPhase::Alert,
-            TownPhase::Alert => TownPhase::Raid,
-            TownPhase::Raid => TownPhase::Lull,
-            TownPhase::Lull => TownPhase::Rebuild,
-            TownPhase::Rebuild => TownPhase::Party,
-            TownPhase::Party => TownPhase::Calm,
+            HomePhase::Calm => HomePhase::Alert,
+            HomePhase::Alert => HomePhase::Raid,
+            HomePhase::Raid => HomePhase::Lull,
+            HomePhase::Lull => HomePhase::Rebuild,
+            HomePhase::Rebuild => HomePhase::Party,
+            HomePhase::Party => HomePhase::Calm,
         }
     }
 
     pub fn seconds(self) -> f32 {
         match self {
-            TownPhase::Calm => CALM_SECONDS,
-            TownPhase::Alert => ALERT_SECONDS,
-            TownPhase::Raid => RAID_SECONDS,
-            TownPhase::Lull => LULL_SECONDS,
-            TownPhase::Rebuild => REBUILD_SECONDS,
-            TownPhase::Party => PARTY_SECONDS,
+            HomePhase::Calm => CALM_SECONDS,
+            HomePhase::Alert => ALERT_SECONDS,
+            HomePhase::Raid => RAID_SECONDS,
+            HomePhase::Lull => LULL_SECONDS,
+            HomePhase::Rebuild => REBUILD_SECONDS,
+            HomePhase::Party => PARTY_SECONDS,
         }
     }
 }
 
 #[derive(Clone, Debug)]
-pub struct TownCycle {
-    phase: TownPhase,
+pub struct HomeCycle {
+    phase: HomePhase,
     elapsed: f32,
 }
 
-impl Default for TownCycle {
-    fn default() -> TownCycle {
-        TownCycle::new()
+impl Default for HomeCycle {
+    fn default() -> HomeCycle {
+        HomeCycle::new()
     }
 }
 
-impl TownCycle {
-    pub fn new() -> TownCycle {
-        TownCycle {
-            phase: TownPhase::Calm,
+impl HomeCycle {
+    pub fn new() -> HomeCycle {
+        HomeCycle {
+            phase: HomePhase::Calm,
             elapsed: 0.0,
         }
     }
 
-    pub fn phase(&self) -> TownPhase {
+    pub fn phase(&self) -> HomePhase {
         self.phase
     }
 
@@ -67,10 +67,10 @@ impl TownCycle {
         self.elapsed
     }
 
-    pub fn advance(&mut self, seconds: f32, rebuilt: bool) -> Option<TownPhase> {
+    pub fn advance(&mut self, seconds: f32, rebuilt: bool) -> Option<HomePhase> {
         self.elapsed += seconds;
         let finished =
-            self.elapsed >= self.phase.seconds() || (self.phase == TownPhase::Rebuild && rebuilt);
+            self.elapsed >= self.phase.seconds() || (self.phase == HomePhase::Rebuild && rebuilt);
         if !finished {
             return None;
         }
@@ -84,7 +84,7 @@ impl TownCycle {
 mod tests {
     use super::*;
 
-    fn run_until_change(cycle: &mut TownCycle, rebuilt: bool) -> (TownPhase, f32) {
+    fn run_until_change(cycle: &mut HomeCycle, rebuilt: bool) -> (HomePhase, f32) {
         let mut seconds = 0.0;
         loop {
             seconds += 0.1;
@@ -96,16 +96,16 @@ mod tests {
 
     #[test]
     fn cycle_runs_in_order_and_loops() {
-        let mut cycle = TownCycle::new();
-        assert_eq!(cycle.phase(), TownPhase::Calm);
+        let mut cycle = HomeCycle::new();
+        assert_eq!(cycle.phase(), HomePhase::Calm);
         let expected = [
-            (TownPhase::Alert, CALM_SECONDS),
-            (TownPhase::Raid, ALERT_SECONDS),
-            (TownPhase::Lull, RAID_SECONDS),
-            (TownPhase::Rebuild, LULL_SECONDS),
-            (TownPhase::Party, REBUILD_SECONDS),
-            (TownPhase::Calm, PARTY_SECONDS),
-            (TownPhase::Alert, CALM_SECONDS),
+            (HomePhase::Alert, CALM_SECONDS),
+            (HomePhase::Raid, ALERT_SECONDS),
+            (HomePhase::Lull, RAID_SECONDS),
+            (HomePhase::Rebuild, LULL_SECONDS),
+            (HomePhase::Party, REBUILD_SECONDS),
+            (HomePhase::Calm, PARTY_SECONDS),
+            (HomePhase::Alert, CALM_SECONDS),
         ];
         for (phase, seconds) in expected {
             let (started, elapsed) = run_until_change(&mut cycle, false);
@@ -118,25 +118,25 @@ mod tests {
 
     #[test]
     fn rebuild_ends_early_when_done() {
-        let mut cycle = TownCycle::new();
-        while cycle.phase() != TownPhase::Rebuild {
+        let mut cycle = HomeCycle::new();
+        while cycle.phase() != HomePhase::Rebuild {
             cycle.advance(0.5, false);
         }
         assert_eq!(cycle.advance(0.5, false), None);
-        assert_eq!(cycle.advance(0.5, true), Some(TownPhase::Party));
+        assert_eq!(cycle.advance(0.5, true), Some(HomePhase::Party));
     }
 
     #[test]
     fn rebuilt_flag_is_ignored_outside_rebuild() {
-        let mut cycle = TownCycle::new();
+        let mut cycle = HomeCycle::new();
         assert_eq!(cycle.advance(1.0, true), None);
-        assert_eq!(cycle.phase(), TownPhase::Calm);
+        assert_eq!(cycle.phase(), HomePhase::Calm);
     }
 
     #[test]
     fn rebuild_is_capped() {
-        let mut cycle = TownCycle::new();
-        while cycle.phase() != TownPhase::Rebuild {
+        let mut cycle = HomeCycle::new();
+        while cycle.phase() != HomePhase::Rebuild {
             cycle.advance(0.5, false);
         }
         let mut seconds = 0.0;
@@ -144,6 +144,6 @@ mod tests {
             seconds += 0.5;
         }
         assert!((seconds + 0.5 - REBUILD_SECONDS).abs() < 0.01);
-        assert_eq!(cycle.phase(), TownPhase::Party);
+        assert_eq!(cycle.phase(), HomePhase::Party);
     }
 }

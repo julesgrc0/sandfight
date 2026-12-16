@@ -22,6 +22,7 @@ pub struct Settings {
     pub touch: TouchSettings,
     #[serde(deserialize_with = "lenient_volume")]
     pub volume: Volume,
+    pub player_bubbles: bool,
 }
 
 fn lenient_graphics<'de, D: Deserializer<'de>>(
@@ -55,6 +56,7 @@ impl Default for Settings {
             graphics: GraphicsSettings::default(),
             touch: TouchSettings::default(),
             volume: Volume::default(),
+            player_bubbles: false,
         }
     }
 }
@@ -204,6 +206,23 @@ mod tests {
     use crate::bindings::Action;
     use crate::graphics::Preset;
     use crate::input::Key;
+
+    #[test]
+    fn player_bubbles_default_to_off() {
+        assert!(!Settings::default().player_bubbles);
+        let settings = Settings {
+            player_bubbles: true,
+            ..Settings::default()
+        };
+        let loaded = Settings::parse(&settings.to_json()).unwrap();
+        assert!(loaded.player_bubbles);
+    }
+
+    #[test]
+    fn a_settings_file_without_player_bubbles_keeps_them_off() {
+        let old = Settings::parse(r#"{"version":1,"graphics":{"show_stats":true}}"#).unwrap();
+        assert!(!old.player_bubbles);
+    }
 
     #[test]
     fn touch_section_defaults_and_survives_garbage() {
