@@ -195,6 +195,17 @@ Les effets sonores sont synthétisés sans aucune lecture de fichier : chaque pr
 3. Ajouter la ligne du sprite au tableau `EXPECTED` de `crates/sf-assets/tests/catalog.rs`, mettre à jour le nombre total de sprites vérifié par ce test, et compléter le tableau du catalogue ci-dessus.
 4. Lancer `cargo test -p sf-assets`, régénérer les planches et regarder `sprites.png`.
 
+## Apparences saisonnières
+
+Les sprites ne sont pas dupliqués par saison : `crates/sf-assets/src/look.rs` calcule le sprite d'une apparence (`Look` : quatre saisons et six fêtes) à partir du sprite de base, dans cet ordre :
+
+1. recoloration : chaque paire `de>vers` de clés de palette remplace la couleur de la clé `de` par celle de la clé `vers` (CrateWeapon, PlaneCargo, PlaneJet, Parachute) ;
+2. calque : `crates/sf-assets/data/sprites/looks.sfs` (chargé directement, hors `SPRITE_FILES`) contient des sprites `look_<apparence>_<sprite>` de mêmes dimensions et même nombre d'images que le sprite visé ; `.` garde le pixel de base ;
+3. chapeau de neige (Hiver, Noël, Nouvel An ; caisses, parachute, avions) : dans chaque colonne, le premier pixel opaque devient `w`, le suivant devient `m` s'il n'est pas `k` et si la colonne est paire ;
+4. écharpe (Hiver, Noël, Nouvel An ; sprites Unit* sauf la tombe) : à la ligne `head_top + 4`, colonnes 1 à 6, chaque pixel opaque qui n'est pas `k` prend la première couleur en colonne paire et la seconde en colonne impaire. `head_top` est la première ligne dont les colonnes 2 à 5 sont toutes `k`.
+
+`changed_sprites(look)` liste les sprites touchés ; `BattleView::set_look` ne re-rend que ceux-là.
+
 ## Planches de contrôle
 
 `cargo run -p sf-assets --example contact_sheet -- target/sheets` écrit dans `target/sheets` :
@@ -202,7 +213,10 @@ Les effets sonores sont synthétisés sans aucune lecture de fichier : chaque pr
 - `palette.png` : les 32 couleurs de la palette, puis les trois teintes de chaque équipe ;
 - `sprites.png` : chaque image de chaque sprite à l'échelle 4, les sprites d'équipe une fois par équipe ;
 - `font.png` : chaque glyphe à l'échelle 3 sur un fond qui montre sa largeur et la zone sous la ligne de base, puis les phrases d'exemple ;
-- `icons.png` : chaque icône à l'échelle 4 avec son nom Lucide écrit avec la police du jeu.
+- `icons.png` : chaque icône à l'échelle 4 avec son nom Lucide écrit avec la police du jeu ;
+- `looks.png` : une ligne par apparence (quatre saisons puis six fêtes, dans l'ordre de `Look::ALL`) avec la caisse d'arme, la caisse de soin, le parachute, l'avion cargo, le jet et le soldat au repos de l'équipe rouge, à l'échelle 6.
+
+`cargo run -p sf-app --example season_swatches -- target/sheets` écrit `seasons.png` : une ligne par saison puis par fête, avec pour l'herbe, le feuillage, le bois, l'eau, le sable et la terre les quatre nuances puis les deux accents de la palette de rendu. `cargo xtask sheets` lance les deux exemples.
 
 Regarder la planche concernée après chaque modification d'un sprite, d'un glyphe ou d'une icône.
 

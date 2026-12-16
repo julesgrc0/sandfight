@@ -1,10 +1,47 @@
+use crate::mapgen::sea_level;
 use crate::tuning::{DROP_MIN_SPACING, UNIT_HEIGHT, UNIT_WIDTH};
 use sf_core::{IRect, IVec2, Rng};
-use sf_sim::World;
+use sf_sim::{Material, World};
 
 const CANDIDATES_PER_UNIT: u32 = 64;
 const FALLBACK_X: i32 = 2;
 const MARGIN: i32 = 2;
+
+pub fn land_span(world: &World) -> (i32, i32) {
+    let last_column = world.width() - 1;
+    let first = (0..=last_column).find(|&x| is_land_column(world, x));
+    let last = (0..=last_column).rev().find(|&x| is_land_column(world, x));
+    first.zip(last).unwrap_or((0, last_column))
+}
+
+fn is_land_column(world: &World, x: i32) -> bool {
+    let level = sea_level(world.height());
+    (0..level)
+        .map(|y| world.material(x, y))
+        .find(|&material| material != Material::Empty)
+        .is_some_and(|material| {
+            !matches!(material, Material::Water | Material::Ice | Material::Lava)
+        })
+}
+
+pub(crate) fn land_bounds(world: &World, lowest: i32, highest: i32) -> (i32, i32) {
+    let (first, last) = land_span(world);
+    let from = if first <= lowest {
+        lowest
+    } else {
+        (first + DROP_MIN_SPACING).max(lowest)
+    };
+    let to = if last >= highest {
+        highest
+    } else {
+        (last - DROP_MIN_SPACING).min(highest)
+    };
+    if from <= to {
+        (from, to)
+    } else {
+        (lowest, highest)
+    }
+}
 
 pub fn drop_positions(world: &World, count: usize, rng: &mut Rng) -> Vec<IVec2> {
     let mut chosen: Vec<i32> = Vec::with_capacity(count);
@@ -17,7 +54,8 @@ pub fn drop_positions(world: &World, count: usize, rng: &mut Rng) -> Vec<IVec2> 
 fn pick_column(world: &World, chosen: &[i32], rng: &mut Rng) -> i32 {
     let mut best: Option<(i32, i32)> = None;
     for _ in 0..CANDIDATES_PER_UNIT {
-        let x = rng.range_i32(MARGIN, world.width() - UNIT_WIDTH - MARGIN);
+        let (lowest, highest) = land_bounds(world, MARGIN, world.width() - UNIT_WIDTH - MARGIN);
+        let x = rng.range_i32(lowest, highest);
         if world.rect_blocked(IRect::from_pos_size(x, 0, UNIT_WIDTH, UNIT_HEIGHT)) {
             continue;
         }
@@ -34,4 +72,54 @@ fn pick_column(world: &World, chosen: &[i32], rng: &mut Rng) -> i32 {
         }
     }
     best.map_or(FALLBACK_X, |(x, _)| x)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const WIDTH: i32 = 300;
+    const HEIGHT: i32 = 100;
+
+    fn island_world(first: i32, last: i32) -> World {
+        let mut world = World::new(WIDTH, HEIGHT, 1);
+        for x in 0..WIDTH {
+            if (first..=last).contains(&x) {
+                world.place(x, 60, Material::Rock);
+            } else {
+                world.place(x, 85, Material::Water);
+            }
+        }
+        world
+    }
+
+    #[test]
+    fn land_span_skips_the_sea() {
+        let world = island_world(100, 199);
+        assert_eq!(land_span(&world), (100, 199));
+    }
+
+    #[test]
+    fn land_span_ignores_ice_and_lava() {
+        let mut world = island_world(100, 199);
+        world.place(100, 60, Material::Ice);
+        world.place(199, 60, Material::Lava);
+        assert_eq!(land_span(&world), (101, 198));
+    }
+
+    #[test]
+    fn land_span_covers_everything_without_land() {
+        let world = World::new(WIDTH, HEIGHT, 1);
+        assert_eq!(land_span(&world), (0, WIDTH - 1));
+    }
+
+    #[test]
+    fn drops_stay_inside_the_reduced_span() {
+        let world = island_world(100, 199);
+        let mut rng = Rng::new(3);
+        for position in drop_positions(&world, 32, &mut rng) {
+            assert!(position.x >= 100 + DROP_MIN_SPACING);
+            assert!(position.x <= 199 - DROP_MIN_SPACING);
+        }
+    }
 }

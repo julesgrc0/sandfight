@@ -1,6 +1,7 @@
 use crate::event::GameEvent;
 use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::Game;
+use crate::spawn::land_bounds;
 use crate::tuning::{
     CRATE_AMMO, CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
     MINE_FUSE_TICKS, MINE_TRIGGER_RADIUS,
@@ -92,10 +93,12 @@ impl Game {
         } else {
             self.draw_ammo_kind()
         };
-        let x = self.rng.range_i32(
+        let (lowest, highest) = land_bounds(
+            &self.world,
             CRATE_MARGIN,
             self.world.width() - 1 - CRATE_MARGIN - CRATE_SIZE,
         );
+        let x = self.rng.range_i32(lowest, highest);
         let from_left = x >= self.world.width() / 2;
         self.launch_flyover(
             FlyoverKind::Supply,
@@ -235,5 +238,47 @@ impl Game {
             kind: supply.kind,
         });
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::Game;
+    use crate::flyover::Cargo;
+    use crate::mapgen::generate;
+    use crate::settings::{CrateRate, GameSettings, TerrainMode};
+    use crate::spawn::land_span;
+
+    const SEEDS: u64 = 6;
+    const ATTEMPTS: u32 = 40;
+
+    #[test]
+    fn crates_drop_over_land() {
+        for seed in 0..SEEDS {
+            let settings = GameSettings {
+                terrain: TerrainMode::Generated,
+                crates: CrateRate::Frequent,
+                ..GameSettings::default()
+            };
+            let world = generate(&settings, 2, seed);
+            let (first, last) = land_span(&world);
+            let mut game = Game::new(settings, 2, &world, seed);
+            for _ in 0..ATTEMPTS {
+                game.drop_crate();
+            }
+            let mut dropped = 0;
+            for flyover in game.flyovers() {
+                for cargo in &flyover.cargo {
+                    if let Cargo::Crate { x, .. } = *cargo {
+                        dropped += 1;
+                        assert!(
+                            x >= first && x <= last,
+                            "{seed}: {x} outside {first}..{last}"
+                        );
+                    }
+                }
+            }
+            assert!(dropped > 0, "{seed}");
+        }
     }
 }

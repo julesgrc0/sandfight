@@ -5,7 +5,7 @@ use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_core::IRect;
-use sf_sim::World;
+use sf_sim::{RenderPalette, World};
 
 pub fn color(rgba: Rgba) -> Color {
     Color::new(rgba.r, rgba.g, rgba.b, rgba.a)
@@ -61,6 +61,10 @@ fn target_needs_reallocation(allocated: (i32, i32), wanted: (i32, i32), zooming:
     }
 }
 
+pub fn palette_changed(old: &RenderPalette, new: &RenderPalette) -> bool {
+    old != new
+}
+
 pub struct GridView {
     texture: Texture2D,
     target: RenderTexture2D,
@@ -70,6 +74,7 @@ pub struct GridView {
     needs_whole_upload: bool,
     pending: DirtyBuffer,
     upload_interval: Option<f32>,
+    palette: RenderPalette,
 }
 
 impl GridView {
@@ -88,6 +93,14 @@ impl GridView {
             needs_whole_upload: true,
             pending: DirtyBuffer::new(),
             upload_interval: None,
+            palette: RenderPalette::standard(),
+        }
+    }
+
+    pub fn set_palette(&mut self, palette: RenderPalette) {
+        if palette_changed(&self.palette, &palette) {
+            self.palette = palette;
+            self.needs_whole_upload = true;
         }
     }
 
@@ -134,7 +147,7 @@ impl GridView {
         match plan {
             Upload::Nothing => {}
             Upload::Whole => {
-                world.write_rgba(world.bounds(), &mut self.staging);
+                world.write_rgba_with(world.bounds(), &mut self.staging, &self.palette);
                 self.texture
                     .update_texture(&self.staging)
                     .expect("update_texture");
@@ -148,7 +161,7 @@ impl GridView {
     }
 
     fn upload_rect(&mut self, world: &World, rect: IRect) {
-        world.write_rgba(rect, &mut self.staging);
+        world.write_rgba_with(rect, &mut self.staging, &self.palette);
         let area = Rectangle::new(
             rect.min_x as f32,
             rect.min_y as f32,
@@ -215,6 +228,25 @@ impl GridView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_sim::{Accent, Material};
+
+    #[test]
+    fn palette_change_forces_a_full_upload() {
+        let standard = RenderPalette::standard();
+        assert!(!palette_changed(&standard, &RenderPalette::standard()));
+        let mut accented = RenderPalette::standard();
+        accented.set_accent(
+            Material::Grass,
+            Some(Accent {
+                colors: [[255, 255, 255, 255]; 2],
+                chance: 10,
+            }),
+        );
+        assert!(palette_changed(&standard, &accented));
+        let mut recolored = RenderPalette::standard();
+        recolored.set_colors(Material::Sand, [[1, 2, 3, 255]; 4]);
+        assert!(palette_changed(&standard, &recolored));
+    }
 
     #[test]
     fn faded_scales_only_the_alpha() {

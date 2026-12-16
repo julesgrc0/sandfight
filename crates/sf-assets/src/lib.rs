@@ -3,6 +3,7 @@ mod catalog;
 mod font;
 mod icons;
 mod image;
+pub mod look;
 mod palette;
 mod sheet;
 

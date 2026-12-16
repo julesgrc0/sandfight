@@ -3,6 +3,7 @@ use std::fs::{self, File};
 use std::io::BufWriter;
 use std::path::Path;
 
+use sf_assets::look::{Look, styled};
 use sf_assets::{
     Catalog, FONT_CHARS, Font, Icon, IconSet, PALETTE, Rgba, RgbaImage, SpriteId, Team,
     compose_grid,
@@ -15,6 +16,15 @@ const PALETTE_COLUMNS: usize = 8;
 const SPRITE_SCALE: u32 = 4;
 const SPRITE_GAP: u32 = 4;
 const SPRITE_BACKDROP: Rgba = Rgba::hex(0x8fa3b0);
+const LOOK_SCALE: u32 = 6;
+const LOOK_SPRITES: [SpriteId; 6] = [
+    SpriteId::CrateWeapon,
+    SpriteId::CrateHealth,
+    SpriteId::Parachute,
+    SpriteId::PlaneCargo,
+    SpriteId::PlaneJet,
+    SpriteId::UnitIdle,
+];
 const FONT_SCALE: u32 = 3;
 const FONT_COLUMNS: usize = 16;
 const FONT_GAP: u32 = 6;
@@ -110,6 +120,35 @@ fn sprite_sheet() -> RgbaImage {
     compose_grid(&rows, 1, 0, SHEET_BACKGROUND)
 }
 
+fn looks_sheet() -> RgbaImage {
+    let catalog = Catalog::load();
+    let cell_size = LOOK_SPRITES.iter().fold((0, 0), |(width, height), &id| {
+        let sprite = catalog.sprite(id);
+        (
+            width.max(sprite.width * LOOK_SCALE),
+            height.max(sprite.height * LOOK_SCALE),
+        )
+    });
+    let rows: Vec<RgbaImage> = Look::ALL
+        .into_iter()
+        .map(|look| {
+            let cells: Vec<RgbaImage> = LOOK_SPRITES
+                .iter()
+                .map(|&id| {
+                    let image = styled(&catalog, id, 0, Team::Red, look).scaled(LOOK_SCALE);
+                    let mut cell = RgbaImage::filled(cell_size.0, cell_size.1, SPRITE_BACKDROP);
+                    let x = (cell_size.0 - image.width) / 2;
+                    let y = (cell_size.1 - image.height) / 2;
+                    cell.blit(&image, x as i32, y as i32);
+                    cell
+                })
+                .collect();
+            compose_grid(&cells, cells.len(), SPRITE_GAP, SHEET_BACKGROUND)
+        })
+        .collect();
+    compose_grid(&rows, 1, SPRITE_GAP, SHEET_BACKGROUND)
+}
+
 fn glyph_cell(font: &Font, ch: char) -> RgbaImage {
     let glyph = font.glyph(ch);
     let mut cell = RgbaImage::filled(glyph.width, font.height(), GLYPH_BODY);
@@ -165,6 +204,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(out_dir)?;
     write_png(&out_dir.join("palette.png"), &palette_sheet())?;
     write_png(&out_dir.join("sprites.png"), &sprite_sheet())?;
+    write_png(&out_dir.join("looks.png"), &looks_sheet())?;
     write_png(&out_dir.join("font.png"), &font_sheet())?;
     write_png(&out_dir.join("icons.png"), &icon_sheet())?;
     Ok(())
