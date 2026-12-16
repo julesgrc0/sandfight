@@ -152,6 +152,7 @@ fn defaults(action: Action) -> PadSlots {
         Action::WeaponMenu => [Some(Button::Triangle), None],
         Action::ZoomIn => [Some(Button::R1), None],
         Action::ZoomOut => [Some(Button::L1), None],
+        Action::QuickChat => [Some(Button::R3), None],
         Action::Fuse1 | Action::Fuse2 | Action::Fuse3 | Action::Fuse4 | Action::Fuse5 => {
             [None, None]
         }
@@ -403,7 +404,7 @@ impl PadTracker {
             actions.down.clear();
             actions
                 .pressed
-                .retain(|action| *action == Action::WeaponMenu);
+                .retain(|action| matches!(action, Action::WeaponMenu | Action::QuickChat));
             if leave && !actions.pressed.contains(&Action::WeaponMenu) {
                 actions.pressed.push(Action::WeaponMenu);
             }
@@ -582,6 +583,16 @@ mod tests {
         let circle = state(&[Button::Circle], &[Button::Circle], (0.0, 0.0));
         let result = frame(&mut tracker, &circle, true);
         assert_eq!(result.actions_pressed, [Action::WeaponMenu]);
+    }
+
+    #[test]
+    fn open_menu_keeps_the_quick_chat_press() {
+        let mut tracker = PadTracker::default();
+        let stick = state(&[Button::R3], &[Button::R3], (0.0, 0.0));
+        let result = frame(&mut tracker, &stick, true);
+        assert_eq!(result.actions_pressed, [Action::QuickChat]);
+        let closed = frame(&mut tracker, &stick, false);
+        assert_eq!(closed.actions_pressed, [Action::QuickChat]);
     }
 
     #[test]

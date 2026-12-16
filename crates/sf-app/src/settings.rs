@@ -25,6 +25,7 @@ pub struct Settings {
     pub volume: Volume,
     #[serde(deserialize_with = "lenient_skins")]
     pub skins: SkinSettings,
+    pub player_bubbles: bool,
 }
 
 pub const SKIN_SEATS: usize = 4;
@@ -82,6 +83,7 @@ impl Default for Settings {
             touch: TouchSettings::default(),
             volume: Volume::default(),
             skins: SkinSettings::default(),
+            player_bubbles: false,
         }
     }
 }
@@ -245,6 +247,23 @@ mod tests {
         settings.skins.online = [6, 1, 4, 2];
         let loaded = Settings::parse(&settings.to_json()).unwrap();
         assert_eq!(loaded.skins, settings.skins);
+    }
+
+    #[test]
+    fn player_bubbles_default_to_off() {
+        assert!(!Settings::default().player_bubbles);
+        let settings = Settings {
+            player_bubbles: true,
+            ..Settings::default()
+        };
+        let loaded = Settings::parse(&settings.to_json()).unwrap();
+        assert!(loaded.player_bubbles);
+    }
+
+    #[test]
+    fn a_settings_file_without_player_bubbles_keeps_them_off() {
+        let old = Settings::parse(r#"{"version":1,"graphics":{"show_stats":true}}"#).unwrap();
+        assert!(!old.player_bubbles);
     }
 
     #[test]

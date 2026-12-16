@@ -1,5 +1,5 @@
-use crate::bot_planner::PlanJob;
-use crate::bot_terrain::{Environment, Threat, distance, facing_button};
+use crate::bot_planner::{PlanJob, shot_is_safe};
+use crate::bot_terrain::{Environment, distance, facing_button};
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
 use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, POWER_TICKS};
@@ -141,6 +141,17 @@ impl BotLevel {
     }
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum BotState {
+    Assess,
+    Collect,
+    Reposition,
+    Aim,
+    Fire,
+    Retreat,
+    EndTurn,
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct ShotPlan {
     pub weapon: WeaponKind,
@@ -154,6 +165,7 @@ pub struct ShotPlan {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TurnPlan {
+    pub state: BotState,
     pub moves: Vec<Buttons>,
     pub destination: IVec2,
     pub shot: Option<ShotPlan>,
@@ -165,11 +177,23 @@ pub struct Bot {
     pub level: BotLevel,
     rng: Rng,
     simulated_ticks: u32,
+    state: BotState,
+    memory: Memory,
     turn: TurnState,
 }
 
 #[derive(Default)]
+struct Memory {
+    enemy_hp_at_fire: Option<i32>,
+    fruitless: u32,
+}
+
+#[derive(Default)]
 struct TurnState {
+    clean_shot: Option<ShotPlan>,
+    checked: bool,
+    safety_replans: u32,
+    wind_forced: bool,
     number: u32,
     action_ticks: u32,
     retreat_ticks: u32,
@@ -200,6 +224,14 @@ fn buttons_input(buttons: Buttons) -> TickInput {
     }
 }
 
+fn enemy_hp(game: &Game, player: u8) -> i32 {
+    game.units()
+        .iter()
+        .filter(|unit| unit.alive && unit.player != player)
+        .map(|unit| unit.hp)
+        .sum()
+}
+
 fn active_unit(game: &Game) -> Option<&Unit> {
     game.active_unit()
         .and_then(|id| game.units().iter().find(|unit| unit.id == id))
@@ -216,8 +248,14 @@ impl Bot {
             level,
             rng: Rng::new(seed),
             simulated_ticks: 0,
+            state: BotState::Assess,
+            memory: Memory::default(),
             turn: TurnState::default(),
         }
+    }
+
+    pub fn state(&self) -> BotState {
+        self.state
     }
 
     pub fn input(&mut self, game: &Game) -> TickInput {
@@ -225,6 +263,8 @@ impl Bot {
             return TickInput::default();
         }
         if self.turn.number != game.turns_played() {
+            self.observe_results(game);
+            self.state = BotState::Assess;
             self.turn = TurnState {
                 number: game.turns_played(),
                 ..TurnState::default()
@@ -237,9 +277,31 @@ impl Bot {
         }
     }
 
+    fn observe_results(&mut self, game: &Game) {
+        if let Some(before) = self.memory.enemy_hp_at_fire.take() {
+            self.memory.fruitless = if enemy_hp(game, self.player) >= before {
+                self.memory.fruitless + 1
+            } else {
+                0
+            };
+        }
+    }
+
+    fn burning(game: &Game) -> bool {
+        let Some(unit) = active_unit(game) else {
+            return false;
+        };
+        Environment::new(game, game.world()).touches_hazard(unit)
+    }
+
+    fn end_turn(&mut self) -> TickInput {
+        self.state = BotState::EndTurn;
+        command_input(Command::SkipTurn)
+    }
+
     fn act(&mut self, game: &Game) -> TickInput {
         self.turn.action_ticks += 1;
-        if self.turn.action_ticks <= THINK_DELAY_TICKS {
+        if self.turn.action_ticks <= THINK_DELAY_TICKS && !Self::burning(game) {
             self.advance_plan(game, false);
             return TickInput::default();
         }
@@ -251,11 +313,12 @@ impl Bot {
             Some(plan) => {
                 if let Some(&buttons) = plan.moves.get(self.turn.move_index) {
                     self.turn.move_index += 1;
+                    self.state = plan.state;
                     return buttons_input(buttons);
                 }
                 (plan.destination, plan.shot)
             }
-            None => return command_input(Command::SkipTurn),
+            None => return self.end_turn(),
         };
         if !self.turn.verified {
             self.turn.verified = true;
@@ -269,8 +332,9 @@ impl Bot {
             }
         }
         let Some(shot) = shot else {
-            return command_input(Command::SkipTurn);
+            return self.end_turn();
         };
+        self.state = BotState::Aim;
         if !self.turn.selected {
             self.turn.selected = true;
             return command_input(Command::SelectWeapon(shot.weapon));
@@ -294,7 +358,47 @@ impl Bot {
         if unit.aim_degrees > shot.aim_degrees {
             return buttons_input(Buttons::DOWN);
         }
+        if !self.turn.checked {
+            self.turn.checked = true;
+            if !shot_is_safe(game, &shot) {
+                return self.recover_unsafe_shot();
+            }
+        }
+        if self.turn.fire_step == 0 {
+            self.memory.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
+        }
+        self.state = BotState::Fire;
         self.fire(&shot)
+    }
+
+    fn recover_unsafe_shot(&mut self) -> TickInput {
+        let clean = self.turn.clean_shot.take();
+        if let Some(plan) = self.turn.plan.as_mut()
+            && let Some(shot) = plan.shot.as_mut()
+            && let Some(clean) = clean
+            && *shot != clean
+        {
+            *shot = clean;
+            self.turn.checked = false;
+            return TickInput::default();
+        }
+        if self.turn.safety_replans > 0 {
+            return self.end_turn();
+        }
+        self.turn.safety_replans = 1;
+        self.turn.wind_forced = true;
+        self.turn.replanned = true;
+        self.turn.planned = false;
+        self.turn.plan = None;
+        self.turn.job = None;
+        self.turn.move_index = 0;
+        self.turn.selected = false;
+        self.turn.fused = false;
+        self.turn.targeted = false;
+        self.turn.checked = false;
+        self.turn.fire_step = 0;
+        self.state = BotState::Assess;
+        TickInput::default()
     }
 
     fn advance_plan(&mut self, game: &Game, to_end: bool) {
@@ -302,8 +406,15 @@ impl Bot {
             return;
         }
         if self.turn.job.is_none() {
-            let wind_known = self.level != BotLevel::Faible || self.rng.chance(1, 2);
-            self.turn.job = PlanJob::new(game, self.level, wind_known, !self.turn.replanned);
+            let wind_known =
+                self.turn.wind_forced || self.level != BotLevel::Faible || self.rng.chance(1, 2);
+            self.turn.job = PlanJob::new(
+                game,
+                self.level,
+                wind_known,
+                !self.turn.replanned,
+                self.memory.fruitless,
+            );
             if self.turn.job.is_none() {
                 self.turn.planned = true;
                 return;
@@ -348,6 +459,7 @@ impl Bot {
     }
 
     fn retreat(&mut self, game: &Game) -> TickInput {
+        self.state = BotState::Retreat;
         self.turn.retreat_ticks += 1;
         if self.turn.retreat_moves.is_none() {
             self.turn.retreat_moves = Some(self.plan_retreat(game));
@@ -371,14 +483,7 @@ impl Bot {
         let mut terrain = game.world().clone();
         terrain.clear_bodies();
         let environment = Environment::new(game, &terrain);
-        let threats: Vec<Threat> = game
-            .projectiles()
-            .iter()
-            .map(|projectile| Threat {
-                at: projectile.pos.floor(),
-                radius: projectile.weapon.spec().radius,
-            })
-            .collect();
+        let threats = environment.predicted_threats(game.projectiles(), MAX_SIM_TICKS);
         environment
             .best_retreat(
                 unit,
@@ -407,6 +512,7 @@ impl Bot {
         plans.sort_by_key(|plan| std::cmp::Reverse(plan.score));
         let index = self.pick(plans.len().min(self.level.top()));
         let mut plan = plans.swap_remove(index);
+        self.turn.clean_shot = plan.shot;
         if let Some(shot) = plan.shot.as_mut() {
             self.add_noise(shot);
         }
