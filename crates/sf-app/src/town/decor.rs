@@ -1,7 +1,8 @@
 use crate::calendar::{Holiday, Theme};
 use crate::gfx::{faded, mixed};
 use crate::graphics::ParticleLevel;
-use crate::season_view::{SeasonFall, season_tint, sky_color};
+use crate::look::season_sky;
+use crate::season_view::season_tint;
 use crate::theme::theme;
 use crate::town::cycle::TownPhase;
 use crate::town::plan::{FIR_HEIGHT, FIR_TRUNK, GROUND_Y, TOWN_WIDTH, TreeKind};
@@ -70,13 +71,13 @@ fn hex(value: u32) -> Rgba {
 
 pub fn sky_for(theme_of_town: Theme) -> Rgba {
     match theme_of_town {
-        Theme::Season(season) => sky_color(Some(season)),
-        Theme::Holiday(Holiday::Noel) => sky_color(Some(Season::Hiver)),
+        Theme::Season(season) => season_sky(season),
+        Theme::Holiday(Holiday::Noel) => season_sky(Season::Hiver),
         Theme::Holiday(Holiday::NouvelAn) => hex(SKY_NEW_YEAR),
         Theme::Holiday(Holiday::Halloween) => hex(SKY_HALLOWEEN),
-        Theme::Holiday(Holiday::Paques) => sky_color(Some(Season::Printemps)),
-        Theme::Holiday(Holiday::FeteNationale) => sky_color(Some(Season::Ete)),
-        Theme::Holiday(Holiday::SaintValentin) => sky_color(None),
+        Theme::Holiday(Holiday::Paques) => season_sky(Season::Printemps),
+        Theme::Holiday(Holiday::FeteNationale) => season_sky(Season::Ete),
+        Theme::Holiday(Holiday::SaintValentin) => theme().background,
     }
 }
 
@@ -94,16 +95,6 @@ pub fn burst_palette(theme_of_town: Theme) -> Vec<Rgba> {
         Theme::Holiday(Holiday::Noel) => vec![hex(0xe0381f), hex(0x6cb04a), hex(0xffd23f)],
         Theme::Holiday(Holiday::Halloween) => vec![hex(0xff8a1f), hex(0x8a52d8), hex(0xff8a1f)],
         _ => vec![hex(0xc2a060), hex(0x82808a), hex(0x7a3a2a), hex(0xd9b46c)],
-    }
-}
-
-fn fall_season(theme_of_town: Theme) -> Option<Season> {
-    match theme_of_town {
-        Theme::Season(Season::Ete) => None,
-        Theme::Season(season) => Some(season),
-        Theme::Holiday(Holiday::Noel) => Some(Season::Hiver),
-        Theme::Holiday(Holiday::Paques) => Some(Season::Printemps),
-        Theme::Holiday(_) => None,
     }
 }
 
@@ -144,7 +135,6 @@ pub struct Decor {
     hearts: Vec<Heart>,
     firework_timer: f32,
     heart_timer: f32,
-    fall: SeasonFall,
 }
 
 impl Decor {
@@ -168,17 +158,10 @@ impl Decor {
             hearts: Vec::new(),
             firework_timer: 0.0,
             heart_timer: 0.0,
-            fall: SeasonFall::new(key | 1),
         }
     }
 
-    pub fn fall(&self) -> &SeasonFall {
-        &self.fall
-    }
-
-    pub fn advance(&mut self, dt: f32, phase: TownPhase, screen: (i32, i32), level: ParticleLevel) {
-        self.fall
-            .advance(dt, screen, fall_season(self.theme), level);
+    pub fn advance(&mut self, dt: f32, phase: TownPhase, level: ParticleLevel) {
         self.advance_fireworks(dt, phase, level);
         self.advance_hearts(dt, phase);
     }
@@ -633,21 +616,11 @@ mod tests {
         let town = town(Theme::Holiday(Holiday::FeteNationale));
         let mut decor = Decor::new(&town, 1);
         for _ in 0..180 {
-            decor.advance(
-                1.0 / 60.0,
-                TownPhase::Calm,
-                (640, 360),
-                ParticleLevel::Normal,
-            );
+            decor.advance(1.0 / 60.0, TownPhase::Calm, ParticleLevel::Normal);
         }
         assert!(decor.above(TownPhase::Calm, 0.0).is_empty());
         for _ in 0..180 {
-            decor.advance(
-                1.0 / 60.0,
-                TownPhase::Party,
-                (640, 360),
-                ParticleLevel::Normal,
-            );
+            decor.advance(1.0 / 60.0, TownPhase::Party, ParticleLevel::Normal);
         }
         assert!(decor.above(TownPhase::Party, 0.0).len() > 20);
         assert!(!flags_of(&town).is_empty());
@@ -664,12 +637,7 @@ mod tests {
         let town = town(Theme::Holiday(Holiday::NouvelAn));
         let mut decor = Decor::new(&town, 1);
         for _ in 0..(3 * 60) {
-            decor.advance(
-                1.0 / 60.0,
-                TownPhase::Calm,
-                (640, 360),
-                ParticleLevel::Normal,
-            );
+            decor.advance(1.0 / 60.0, TownPhase::Calm, ParticleLevel::Normal);
         }
         assert!(!decor.above(TownPhase::Calm, 0.0).is_empty());
         assert!(!decor.windows.is_empty());
@@ -681,24 +649,14 @@ mod tests {
         let town = town(Theme::Holiday(Holiday::SaintValentin));
         let mut decor = Decor::new(&town, 1);
         for _ in 0..(5 * 60) {
-            decor.advance(
-                1.0 / 60.0,
-                TownPhase::Raid,
-                (640, 360),
-                ParticleLevel::Normal,
-            );
+            decor.advance(1.0 / 60.0, TownPhase::Raid, ParticleLevel::Normal);
         }
         assert_eq!(
             sprites_of(&decor.above(TownPhase::Raid, 0.0), SpriteId::TownHeart),
             0
         );
         for _ in 0..(5 * 60) {
-            decor.advance(
-                1.0 / 60.0,
-                TownPhase::Calm,
-                (640, 360),
-                ParticleLevel::Normal,
-            );
+            decor.advance(1.0 / 60.0, TownPhase::Calm, ParticleLevel::Normal);
         }
         assert!(sprites_of(&decor.above(TownPhase::Calm, 0.0), SpriteId::TownHeart) > 3);
     }

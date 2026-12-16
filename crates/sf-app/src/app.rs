@@ -33,6 +33,7 @@ use crate::layout::{
     GestureStep, Layout, PanelGesture, PanelView, Rect as ViewRect, ScrollbarGrab, layout,
     sandbox_layout, ui_scale, wheel_scroll,
 };
+use crate::look::Look;
 use crate::match_source::MatchSource;
 use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
@@ -44,7 +45,7 @@ use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::screens::{
     MENU_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
 };
-use crate::season_view::{BANNER_SECONDS, SeasonFall, draw_banner, sky_color};
+use crate::season_view::{BANNER_SECONDS, draw_banner};
 use crate::settings::{self, Settings};
 use crate::settings_screen::{
     DragInput, SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, page_first_row,
@@ -190,7 +191,6 @@ struct MatchRun {
     aim_guide: AimGuideCache,
     power_marks: PowerMarks,
     particles: Particles,
-    season_fall: SeasonFall,
     season_banner: Option<(Season, f32)>,
     motion: Motion,
     tracker: UnitTracker,
@@ -243,7 +243,6 @@ impl MatchRun {
         self.motion.clear();
         self.particles.clear();
         self.reactions.clear();
-        self.season_fall.clear();
         self.season_banner = None;
     }
 
@@ -337,6 +336,7 @@ pub struct App {
     panel_gesture: PanelGesture,
     panel_grab: ScrollbarGrab,
     backdrop: Backdrop,
+    launch_theme: crate::calendar::Theme,
     ui: UiResources,
     probe: Option<BenchProbe>,
     menu_probe: Option<MenuProbe>,
@@ -384,12 +384,8 @@ impl App {
         let screen = screen_size(&rl);
         let coarse = detect_coarse_pointer();
         ui_resources.set_coarse(coarse);
-        let backdrop = Backdrop::new(
-            &mut rl,
-            &thread,
-            backdrop::launch_seed(),
-            crate::calendar::launch_theme(),
-        );
+        let launch_theme = crate::calendar::launch_theme();
+        let backdrop = Backdrop::new(&mut rl, &thread, backdrop::launch_seed(), launch_theme);
         let ui = layout(
             screen,
             Material::paintable().count(),
@@ -447,6 +443,7 @@ impl App {
             panel_gesture: PanelGesture::default(),
             panel_grab: ScrollbarGrab::default(),
             backdrop,
+            launch_theme,
             probe: None,
             menu_probe: None,
             key_names: KeyNames::default(),
@@ -853,7 +850,6 @@ impl App {
             aim_guide: AimGuideCache::default(),
             power_marks: PowerMarks::default(),
             particles: Particles::default(),
-            season_fall: SeasonFall::default(),
             season_banner: None,
             motion: Motion::new(),
             tracker: UnitTracker::new(),
@@ -1645,6 +1641,10 @@ impl App {
             self.stats.push_sim(elapsed_ms / ran as f32);
         }
         self.census.advance(self.sandbox.world());
+        let look = Look::resolve(None, self.launch_theme);
+        self.grid.set_palette(look.palette());
+        self.battle
+            .set_look(&mut self.rl, &self.thread, look.sprites());
         self.grid.sync(
             &mut self.rl,
             &self.thread,
@@ -1932,6 +1932,8 @@ impl App {
         let zone = canvas.zone();
         let dirty = canvas.take_render_dirty();
         run.grid
+            .set_palette(Look::resolve(None, self.launch_theme).palette());
+        run.grid
             .sync_dirty(&mut self.rl, &self.thread, canvas.world(), dirty, dt);
         let budget = canvas.remaining_budget();
         run.grid.render(
@@ -2183,8 +2185,6 @@ impl App {
         run.reactions.sense(game, frame_seconds);
         run.effects.advance(dt);
         run.particles.advance(dt);
-        run.season_fall
-            .advance(dt, screen, game.season(), graphics.particles);
         run.season_banner = run
             .season_banner
             .map(|(season, left)| (season, left - dt))
@@ -2234,7 +2234,11 @@ impl App {
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
-        let sky = sky_color(game.season());
+        let look = Look::resolve(game.season(), self.launch_theme);
+        run.grid.set_palette(look.palette());
+        self.battle
+            .set_look(&mut self.rl, &self.thread, look.sprites());
+        let sky = look.sky();
         run.grid
             .render(&mut self.rl, &self.thread, &view_camera, &viewport, sky);
         if let Some(probe) = self.probe.as_mut() {
@@ -2279,7 +2283,6 @@ impl App {
                 animations: graphics.animations,
             },
         );
-        run.season_fall.draw(&mut d, scale);
         self.battle.draw_hud(
             &mut d,
             &self.ui,

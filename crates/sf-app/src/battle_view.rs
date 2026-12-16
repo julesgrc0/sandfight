@@ -21,6 +21,7 @@ use crate::sprites::{
 use crate::theme::theme;
 use crate::ui::{UiResources, rgba_texture};
 use raylib::prelude::*;
+use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
 use sf_assets::{Catalog, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_game::{
     Aiming, CRATE_SIZE, Facing, Flyover, FlyoverKind, Game, Motion as UnitMotion, Phase, WeaponKind,
@@ -60,8 +61,39 @@ impl Placement {
 }
 
 pub struct BattleView {
+    catalog: Catalog,
     sprites: Vec<Vec<Vec<Texture2D>>>,
+    look: Option<SpriteLook>,
     fog: Texture2D,
+}
+
+fn render_sprite(
+    catalog: &Catalog,
+    rl: &mut RaylibHandle,
+    thread: &RaylibThread,
+    id: SpriteId,
+    look: Option<SpriteLook>,
+) -> Vec<Vec<Texture2D>> {
+    let sprite = catalog.sprite(id);
+    let teams = if sprite.uses_team() {
+        &Team::ALL[..]
+    } else {
+        &Team::ALL[..1]
+    };
+    teams
+        .iter()
+        .map(|&team| {
+            (0..sprite.frames.len())
+                .map(|frame| {
+                    let image = match look {
+                        Some(look) => styled(catalog, id, frame, team, look),
+                        None => catalog.render(id, frame, team),
+                    };
+                    rgba_texture(rl, thread, &image)
+                })
+                .collect()
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -158,26 +190,33 @@ fn team_color(player: u8) -> Rgba {
 impl BattleView {
     pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> Self {
         let catalog = Catalog::load();
-        let mut sprites = Vec::new();
-        for id in SpriteId::ALL {
-            let sprite = catalog.sprite(id);
-            let teams = if sprite.uses_team() {
-                &Team::ALL[..]
-            } else {
-                &Team::ALL[..1]
-            };
-            let mut per_team = Vec::new();
-            for team in teams {
-                let mut frames = Vec::new();
-                for frame in 0..sprite.frames.len() {
-                    frames.push(rgba_texture(rl, thread, &catalog.render(id, frame, *team)));
-                }
-                per_team.push(frames);
-            }
-            sprites.push(per_team);
-        }
+        let sprites = SpriteId::ALL
+            .into_iter()
+            .map(|id| render_sprite(&catalog, rl, thread, id, None))
+            .collect();
         let fog = rgba_texture(rl, thread, &fog_image());
-        Self { sprites, fog }
+        Self {
+            catalog,
+            sprites,
+            look: None,
+            fog,
+        }
+    }
+
+    pub fn set_look(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, look: SpriteLook) {
+        if self.look == Some(look) {
+            return;
+        }
+        let mut ids = changed_sprites(look);
+        if let Some(previous) = self.look {
+            ids.extend(changed_sprites(previous));
+        }
+        ids.sort_by_key(|id| *id as usize);
+        ids.dedup();
+        for id in ids {
+            self.sprites[id as usize] = render_sprite(&self.catalog, rl, thread, id, Some(look));
+        }
+        self.look = Some(look);
     }
 
     fn frames(&self, id: SpriteId, team: usize) -> &[Texture2D] {
