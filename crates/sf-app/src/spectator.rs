@@ -1,0 +1,489 @@
+use crate::hud::player_name;
+use crate::layout::{DRAG_THRESHOLD, PAD, Rect};
+use sf_game::Game;
+
+const TARGET: i32 = 22;
+const LABEL_TARGETS: i32 = 4;
+
+pub fn watching(
+    local_human_turn: bool,
+    has_active_player: bool,
+    local_has_units: bool,
+    previous: bool,
+) -> bool {
+    if !local_has_units {
+        return true;
+    }
+    if has_active_player {
+        return !local_human_turn;
+    }
+    previous
+}
+
+pub fn local_has_units(game: &Game, players: &[u8]) -> bool {
+    game.units()
+        .iter()
+        .any(|unit| unit.alive && players.contains(&unit.player))
+}
+
+pub fn living_players(game: &Game) -> Vec<u8> {
+    let mut players: Vec<u8> = game
+        .units()
+        .iter()
+        .filter(|unit| unit.alive)
+        .map(|unit| unit.player)
+        .collect();
+    players.sort_unstable();
+    players.dedup();
+    players
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CameraMode {
+    Auto,
+    Player(u8),
+    Free,
+}
+
+#[derive(Clone, Debug)]
+pub struct Spectator {
+    mode: CameraMode,
+    watching: bool,
+}
+
+impl Default for Spectator {
+    fn default() -> Spectator {
+        Spectator::new()
+    }
+}
+
+impl Spectator {
+    pub fn new() -> Spectator {
+        Spectator {
+            mode: CameraMode::Auto,
+            watching: false,
+        }
+    }
+
+    pub fn mode(&self) -> CameraMode {
+        self.mode
+    }
+
+    pub fn is_watching(&self) -> bool {
+        self.watching
+    }
+
+    pub fn auto(&mut self) {
+        self.mode = CameraMode::Auto;
+    }
+
+    pub fn free(&mut self) {
+        self.mode = CameraMode::Free;
+    }
+
+    pub fn update_watching(&mut self, watching: bool) {
+        if self.watching && !watching {
+            self.mode = CameraMode::Auto;
+        }
+        self.watching = watching;
+    }
+
+    pub fn drop_dead(&mut self, living_players: &[u8]) {
+        if let CameraMode::Player(player) = self.mode
+            && !living_players.contains(&player)
+        {
+            self.mode = CameraMode::Auto;
+        }
+    }
+
+    pub fn cycle(&mut self, living_players: &[u8], active: Option<u8>, step: i32) {
+        self.drop_dead(living_players);
+        if living_players.is_empty() {
+            self.mode = CameraMode::Auto;
+            return;
+        }
+        let start = match self.mode {
+            CameraMode::Player(player) => Some(player),
+            CameraMode::Auto | CameraMode::Free => active,
+        };
+        let position = start
+            .and_then(|player| living_players.iter().position(|&living| living == player))
+            .unwrap_or(0);
+        let count = living_players.len() as i32;
+        let next = (position as i32 + step).rem_euclid(count) as usize;
+        self.mode = CameraMode::Player(living_players[next]);
+    }
+
+    pub fn focus(&self, game: &Game) -> Option<(f32, f32)> {
+        let CameraMode::Player(player) = self.mode else {
+            return None;
+        };
+        let units = game.units();
+        let active = game
+            .active_unit()
+            .and_then(|id| units.get(usize::from(id)))
+            .filter(|unit| unit.alive && unit.player == player);
+        let unit = active.or_else(|| {
+            units
+                .iter()
+                .find(|unit| unit.alive && unit.player == player)
+        })?;
+        let center = unit.center();
+        Some((center.x as f32, center.y as f32))
+    }
+}
+
+pub fn camera_label(mode: CameraMode) -> String {
+    match mode {
+        CameraMode::Auto => "Caméra auto".to_string(),
+        CameraMode::Player(player) => player_name(player),
+        CameraMode::Free => "Caméra libre".to_string(),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarHit {
+    Previous,
+    Next,
+    Auto,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BarLayout {
+    pub previous: Rect,
+    pub label: Rect,
+    pub next: Rect,
+    pub eye: Rect,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct BarView {
+    pub layout: BarLayout,
+    pub mode: CameraMode,
+}
+
+pub fn bar_layout(screen: (i32, i32), scale: i32) -> BarLayout {
+    let side = TARGET * scale;
+    let gap = PAD * scale;
+    let label_w = side * LABEL_TARGETS;
+    let total = side * 3 + label_w + gap * 3;
+    let x = (screen.0 - total) / 2;
+    let y = screen.1 - side - gap;
+    let previous = Rect {
+        x,
+        y,
+        w: side,
+        h: side,
+    };
+    let label = Rect {
+        x: previous.x + side + gap,
+        y,
+        w: label_w,
+        h: side,
+    };
+    let next = Rect {
+        x: label.x + label_w + gap,
+        y,
+        w: side,
+        h: side,
+    };
+    let eye = Rect {
+        x: next.x + side + gap,
+        y,
+        w: side,
+        h: side,
+    };
+    BarLayout {
+        previous,
+        label,
+        next,
+        eye,
+    }
+}
+
+impl BarLayout {
+    pub fn hit(&self, point: (f32, f32)) -> Option<BarHit> {
+        if self.previous.contains(point) {
+            Some(BarHit::Previous)
+        } else if self.next.contains(point) {
+            Some(BarHit::Next)
+        } else if self.eye.contains(point) {
+            Some(BarHit::Auto)
+        } else {
+            None
+        }
+    }
+
+    pub fn contains(&self, point: (f32, f32)) -> bool {
+        [self.previous, self.label, self.next, self.eye]
+            .iter()
+            .any(|rect| rect.contains(point))
+    }
+}
+
+#[derive(Default)]
+pub struct DragTracker {
+    origin: Option<(f32, f32)>,
+    last: (f32, f32),
+    dragging: bool,
+    blocked: bool,
+}
+
+impl DragTracker {
+    pub fn update(
+        &mut self,
+        pressed: bool,
+        down: bool,
+        mouse: (f32, f32),
+        over_bar: bool,
+    ) -> Option<(f32, f32)> {
+        if !down {
+            self.origin = None;
+            self.dragging = false;
+            return None;
+        }
+        if pressed || self.origin.is_none() {
+            self.origin = Some(mouse);
+            self.last = mouse;
+            self.dragging = false;
+            self.blocked = over_bar;
+            return None;
+        }
+        if self.blocked {
+            return None;
+        }
+        let origin = self.origin?;
+        if !self.dragging {
+            let distance = (mouse.0 - origin.0).hypot(mouse.1 - origin.1);
+            if distance < DRAG_THRESHOLD {
+                return None;
+            }
+            self.dragging = true;
+        }
+        let delta = (mouse.0 - self.last.0, mouse.1 - self.last.1);
+        self.last = mouse;
+        (delta != (0.0, 0.0)).then_some(delta)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::ui_scale;
+    use crate::test_game::game_in_action;
+
+    #[test]
+    fn watching_is_false_on_a_local_human_turn() {
+        assert!(!watching(true, true, true, true));
+        assert!(!watching(true, true, true, false));
+    }
+
+    #[test]
+    fn watching_is_true_on_a_bot_or_remote_turn() {
+        assert!(watching(false, true, true, false));
+        assert!(watching(false, true, true, true));
+    }
+
+    #[test]
+    fn watching_keeps_its_state_without_active_player() {
+        assert!(watching(false, false, true, true));
+        assert!(!watching(false, false, true, false));
+    }
+
+    #[test]
+    fn a_local_player_without_units_watches() {
+        assert!(watching(false, true, false, false));
+        assert!(watching(true, true, false, false));
+        assert!(watching(false, false, false, false));
+    }
+
+    #[test]
+    fn units_of_local_players_are_counted_alive_only() {
+        let game = game_in_action();
+        assert!(local_has_units(&game, &[0]));
+        assert!(!local_has_units(&game, &[]));
+        assert!(!local_has_units(&game, &[9]));
+        let living = living_players(&game);
+        assert_eq!(living, vec![0, 1]);
+    }
+
+    #[test]
+    fn cycling_players_wraps_and_skips_the_dead() {
+        let living = [0, 2, 3];
+        let mut spectator = Spectator::new();
+        spectator.cycle(&living, Some(0), 1);
+        assert_eq!(spectator.mode(), CameraMode::Player(2));
+        spectator.cycle(&living, Some(0), 1);
+        assert_eq!(spectator.mode(), CameraMode::Player(3));
+        spectator.cycle(&living, Some(0), 1);
+        assert_eq!(spectator.mode(), CameraMode::Player(0));
+        spectator.cycle(&living, Some(0), -1);
+        assert_eq!(spectator.mode(), CameraMode::Player(3));
+        spectator.cycle(&living, Some(0), -1);
+        assert_eq!(spectator.mode(), CameraMode::Player(2));
+    }
+
+    #[test]
+    fn cycling_starts_from_the_active_player_or_the_first_living() {
+        let living = [0, 2, 3];
+        let mut from_active = Spectator::new();
+        from_active.cycle(&living, Some(2), 1);
+        assert_eq!(from_active.mode(), CameraMode::Player(3));
+        let mut from_free = Spectator::new();
+        from_free.free();
+        from_free.cycle(&living, Some(3), -1);
+        assert_eq!(from_free.mode(), CameraMode::Player(2));
+        let mut without_active = Spectator::new();
+        without_active.cycle(&living, None, 1);
+        assert_eq!(without_active.mode(), CameraMode::Player(2));
+        let mut nobody = Spectator::new();
+        nobody.cycle(&[], Some(0), 1);
+        assert_eq!(nobody.mode(), CameraMode::Auto);
+    }
+
+    #[test]
+    fn a_followed_player_without_units_returns_to_auto() {
+        let mut spectator = Spectator::new();
+        spectator.cycle(&[0, 1, 2], Some(0), 1);
+        assert_eq!(spectator.mode(), CameraMode::Player(1));
+        spectator.drop_dead(&[0, 1, 2]);
+        assert_eq!(spectator.mode(), CameraMode::Player(1));
+        spectator.drop_dead(&[0, 2]);
+        assert_eq!(spectator.mode(), CameraMode::Auto);
+    }
+
+    #[test]
+    fn auto_is_the_default_and_comes_back_on_fire() {
+        let mut spectator = Spectator::new();
+        assert_eq!(spectator.mode(), CameraMode::Auto);
+        assert!(!spectator.is_watching());
+        spectator.free();
+        assert_eq!(spectator.mode(), CameraMode::Free);
+        spectator.auto();
+        assert_eq!(spectator.mode(), CameraMode::Auto);
+    }
+
+    #[test]
+    fn dragging_switches_to_free_and_stays() {
+        let mut spectator = Spectator::new();
+        spectator.update_watching(true);
+        assert!(spectator.is_watching());
+        spectator.free();
+        spectator.update_watching(true);
+        assert_eq!(spectator.mode(), CameraMode::Free);
+        assert_eq!(spectator.focus(&game_in_action()), None);
+    }
+
+    #[test]
+    fn player_mode_focuses_that_player_unit() {
+        let game = game_in_action();
+        let active = game.active_player().unwrap();
+        let other = 1 - active;
+        let mut spectator = Spectator::new();
+        spectator.cycle(&[0, 1], Some(active), 1);
+        assert_eq!(spectator.mode(), CameraMode::Player(other));
+        let first = game
+            .units()
+            .iter()
+            .find(|unit| unit.alive && unit.player == other)
+            .unwrap()
+            .center();
+        assert_eq!(
+            spectator.focus(&game),
+            Some((first.x as f32, first.y as f32))
+        );
+        spectator.cycle(&[0, 1], Some(active), 1);
+        assert_eq!(spectator.mode(), CameraMode::Player(active));
+        let current = game.units()[usize::from(game.active_unit().unwrap())].center();
+        assert_eq!(
+            spectator.focus(&game),
+            Some((current.x as f32, current.y as f32))
+        );
+    }
+
+    #[test]
+    fn auto_mode_has_no_focus_of_its_own() {
+        assert_eq!(Spectator::new().focus(&game_in_action()), None);
+    }
+
+    #[test]
+    fn turn_start_returns_to_auto() {
+        let mut spectator = Spectator::new();
+        spectator.update_watching(true);
+        spectator.free();
+        spectator.update_watching(false);
+        assert_eq!(spectator.mode(), CameraMode::Auto);
+        spectator.update_watching(true);
+        spectator.cycle(&[0, 1], Some(0), 1);
+        spectator.update_watching(false);
+        assert_eq!(spectator.mode(), CameraMode::Auto);
+    }
+
+    #[test]
+    fn labels_name_the_camera() {
+        assert_eq!(camera_label(CameraMode::Auto), "Caméra auto");
+        assert_eq!(camera_label(CameraMode::Free), "Caméra libre");
+        assert_eq!(camera_label(CameraMode::Player(2)), "Joueur 3");
+    }
+
+    #[test]
+    fn a_short_press_is_not_a_drag() {
+        let mut drag = DragTracker::default();
+        assert_eq!(drag.update(true, true, (100.0, 100.0), false), None);
+        assert_eq!(drag.update(false, true, (102.0, 101.0), false), None);
+        assert_eq!(drag.update(false, false, (102.0, 101.0), false), None);
+    }
+
+    #[test]
+    fn a_long_press_moves_the_camera_by_the_pointer_delta() {
+        let mut drag = DragTracker::default();
+        drag.update(true, true, (100.0, 100.0), false);
+        let first = drag.update(false, true, (110.0, 100.0), false);
+        assert_eq!(first, Some((10.0, 0.0)));
+        let next = drag.update(false, true, (114.0, 97.0), false);
+        assert_eq!(next, Some((4.0, -3.0)));
+        assert_eq!(drag.update(false, false, (114.0, 97.0), false), None);
+        assert_eq!(drag.update(false, true, (150.0, 97.0), false), None);
+    }
+
+    #[test]
+    fn a_press_on_the_bar_never_drags() {
+        let mut drag = DragTracker::default();
+        drag.update(true, true, (100.0, 100.0), true);
+        assert_eq!(drag.update(false, true, (160.0, 100.0), false), None);
+    }
+
+    #[test]
+    fn spectator_bar_targets_are_large_enough() {
+        for screen in [(844, 390), (740, 360), (667, 375), (1280, 720)] {
+            let scale = ui_scale(screen, true);
+            assert_eq!(scale, 2, "{screen:?}");
+            let bar = bar_layout(screen, scale);
+            for target in [bar.previous, bar.next, bar.eye] {
+                assert!(target.w >= 22 * scale, "{screen:?} {target:?}");
+                assert!(target.h >= 22 * scale, "{screen:?} {target:?}");
+            }
+            assert!(bar.label.h >= 22 * scale, "{screen:?}");
+            let rects = [bar.previous, bar.label, bar.next, bar.eye];
+            for (index, rect) in rects.iter().enumerate() {
+                assert!(rect.x >= 0 && rect.x + rect.w <= screen.0, "{screen:?}");
+                assert!(rect.y >= 0 && rect.y + rect.h <= screen.1, "{screen:?}");
+                for other in &rects[index + 1..] {
+                    assert!(!rect.intersects(other), "{screen:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn spectator_bar_hits_its_buttons_only() {
+        let bar = bar_layout((844, 390), 2);
+        let center = |rect: Rect| ((rect.x + rect.w / 2) as f32, (rect.y + rect.h / 2) as f32);
+        assert_eq!(bar.hit(center(bar.previous)), Some(BarHit::Previous));
+        assert_eq!(bar.hit(center(bar.next)), Some(BarHit::Next));
+        assert_eq!(bar.hit(center(bar.eye)), Some(BarHit::Auto));
+        assert_eq!(bar.hit(center(bar.label)), None);
+        assert!(bar.contains(center(bar.label)));
+        assert!(!bar.contains((10.0, 10.0)));
+    }
+}

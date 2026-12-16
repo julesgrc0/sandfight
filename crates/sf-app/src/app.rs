@@ -51,6 +51,10 @@ use crate::settings_screen::{
     released_notice, scrolled, settings_layout, thumb_rect,
 };
 use crate::setup::{LocalSetup, Seat};
+use crate::spectator::{
+    BarHit, BarView, CameraMode, DragTracker, Spectator, bar_layout, living_players,
+    local_has_units, watching,
+};
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats, battle_lines};
 use crate::theme::theme;
@@ -199,6 +203,8 @@ struct MatchRun {
     card_for: Option<usize>,
     clock: f32,
     pan_idle: f32,
+    spectator: Spectator,
+    drag: DragTracker,
     hud_anim: HudAnim,
     seen_round: u32,
     round_summary: Option<(u32, Option<u8>)>,
@@ -216,6 +222,33 @@ fn local_human_turn(seats: &[Seat], source: &MatchSource, game: &Game) -> bool {
         MatchSource::Local(_) => human,
         MatchSource::Online(online) => human && online.local_index() == Some(active),
     }
+}
+
+fn local_players(seats: &[Seat], source: &MatchSource) -> Vec<u8> {
+    match source {
+        MatchSource::Local(_) => seats
+            .iter()
+            .enumerate()
+            .filter(|(_, seat)| **seat == Seat::Human)
+            .map(|(index, _)| index as u8)
+            .collect(),
+        MatchSource::Online(online) => online.local_index().into_iter().collect(),
+    }
+}
+
+fn watching_now(run: &MatchRun) -> bool {
+    let Some(source) = run.source.as_ref() else {
+        return false;
+    };
+    let Some(game) = source.game() else {
+        return false;
+    };
+    watching(
+        local_human_turn(&run.seats, source, game),
+        game.active_player().is_some(),
+        local_has_units(game, &local_players(&run.seats, source)),
+        run.spectator.is_watching(),
+    )
 }
 
 fn canvas_of<'a>(
@@ -236,6 +269,8 @@ impl MatchRun {
         ));
         self.follow.restart_from(self.camera.center);
         self.pan_idle = MANUAL_PAN_SECONDS;
+        self.spectator = Spectator::new();
+        self.drag = DragTracker::default();
         self.hud_anim.snap();
         self.grid.invalidate();
         self.timestep = Timestep::new();
@@ -862,6 +897,8 @@ impl App {
             card_for: None,
             clock: 0.0,
             pan_idle: MANUAL_PAN_SECONDS,
+            spectator: Spectator::new(),
+            drag: DragTracker::default(),
             hud_anim: HudAnim::new(),
             seen_round: 1,
             round_summary: None,
@@ -2024,11 +2061,16 @@ impl App {
             w: screen.0,
             h: screen.1,
         };
+        let watching = watching_now(run);
+        run.spectator.update_watching(watching);
+        run.controls.set_watching(watching);
         let mut input = self.read_frame_input();
         let hud = hud_layout(screen, scale);
+        let bar = bar_layout(screen, scale);
         run.controls.set_layout(hud.clone());
         run.controls.pad_menu_step(self.pad_frame.step);
-        let pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
+        let mut pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
+        pad.options_only = watching;
         let blocked = run.controls.menu_open().then_some(hud.weapon_menu);
         let fuse_seconds = run
             .source
@@ -2070,9 +2112,42 @@ impl App {
                 Command::PanScreen(dx, dy) => {
                     run.camera.pan_screen((dx, dy));
                     run.pan_idle = 0.0;
+                    if watching {
+                        run.spectator.free();
+                    }
                 }
                 Command::ToggleStats => self.toggle_stats(),
                 _ => {}
+            }
+        }
+        let over_bar = bar.contains(input.mouse);
+        let drag = run
+            .drag
+            .update(input.left_pressed, input.left_down, input.mouse, over_bar);
+        if watching && let Some(game) = run.source.as_ref().and_then(MatchSource::game) {
+            let living = living_players(game);
+            run.spectator.drop_dead(&living);
+            let mut step = run.controls.spectator_step(&input);
+            let mut auto = run.controls.spectator_auto(&input);
+            if input.left_pressed {
+                match bar.hit(input.mouse) {
+                    Some(BarHit::Previous) => step = -1,
+                    Some(BarHit::Next) => step = 1,
+                    Some(BarHit::Auto) => auto = true,
+                    None => {}
+                }
+            }
+            if step != 0 {
+                run.spectator
+                    .cycle(&living, game.active_player(), step.signum());
+            }
+            if auto {
+                run.spectator.auto();
+            }
+            if let Some(delta) = drag {
+                run.camera.pan_screen(delta);
+                run.spectator.free();
+                run.pan_idle = 0.0;
             }
         }
         let key_zoom = run.controls.zoom_steps(&input);
@@ -2191,15 +2266,20 @@ impl App {
             .filter(|&(_, left)| left > 0.0);
         let alpha = run.timestep.alpha();
         let world_size = (game.world().width(), game.world().height());
-        let manual_pan = run.pan_idle < MANUAL_PAN_SECONDS;
+        let manual_pan = run.pan_idle < MANUAL_PAN_SECONDS
+            || (watching && run.spectator.mode() == CameraMode::Free);
         let lead = if interpolate {
             run.motion.focus_lead(game, alpha)
         } else {
             (0.0, 0.0)
         };
-        let focus = run
-            .follow
-            .update(game, anim_dt, manual_pan, run.camera.center, lead);
+        let watched = watching.then(|| run.spectator.focus(game)).flatten();
+        let focus = match watched {
+            Some(target) if !manual_pan => run.follow.update_to(target, anim_dt),
+            _ => run
+                .follow
+                .update(game, anim_dt, manual_pan, run.camera.center, lead),
+        };
         if !manual_pan {
             run.camera.center = focus;
         }
@@ -2290,6 +2370,10 @@ impl App {
                 scale,
                 anim: &run.hud_anim,
                 menu_cursor: run.controls.menu_cursor(),
+                spectator: watching.then(|| BarView {
+                    layout: bar,
+                    mode: run.spectator.mode(),
+                }),
             },
         );
         if let Some((season, left)) = run.season_banner {

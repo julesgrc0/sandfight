@@ -50,6 +50,7 @@ pub mod season_view;
 pub mod settings;
 pub mod settings_screen;
 pub mod setup;
+pub mod spectator;
 pub mod sprites;
 pub mod stats;
 #[cfg(test)]

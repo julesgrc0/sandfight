@@ -91,6 +91,7 @@
 - La ville est reconstruite quand deux relevés propres se suivent (environ 1 s après la dernière réparation).
 - Le point d'exclamation de l'alerte fait 1x2 cellules plus un point, soit 4 cellules de haut.
 - Backdrop::update garde sa signature ; le niveau de particules se déduit de l'Économie (Reduced en Économie, Normal sinon). Le banc graphique force le thème d'été dans configure_bench.
+- Spectateur : la logique est pure dans spectator.rs (watching, Spectator, CameraMode, DragTracker, bar_layout) et l'état vit dans MatchRun. Le glisser à un doigt ou à la souris ne devient un déplacement qu'après 6 unités (DRAG_THRESHOLD), pour qu'un appui court ne bascule pas en caméra libre ; un appui commencé sur la barre ne déplace jamais la caméra. Le pavé tactile reste dans la mise en page mais PadLayout::options_only le réduit au bouton Options pendant que l'on regarde. BattleControls::set_watching ferme le menu et renvoie un TickInput vide ; la navigation (Gauche, Droite, Tir, Saut) est lue à part par spectator_step et spectator_auto. Follow::update_to réutilise le ressort du suivi automatique pour la caméra d'un joueur.
 
 ## Web et site
 
