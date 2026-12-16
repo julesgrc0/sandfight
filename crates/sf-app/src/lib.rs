@@ -46,6 +46,7 @@ pub mod reactions_view;
 pub mod resize;
 pub mod reveal;
 pub mod sandbox;
+pub mod scenery;
 pub mod screens;
 pub mod season_view;
 pub mod settings;
