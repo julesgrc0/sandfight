@@ -56,6 +56,7 @@ pub mod timestep;
 pub mod touch;
 pub mod touch_settings;
 pub mod touch_view;
+pub mod town;
 pub mod ui;
 pub mod upload;
 pub mod volume;
