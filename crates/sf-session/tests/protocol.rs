@@ -89,7 +89,7 @@ fn one_of_each() -> Vec<Message> {
 
 #[test]
 fn protocol_version_follows_the_plane_model() {
-    assert_eq!(PROTOCOL_VERSION, 4);
+    assert_eq!(PROTOCOL_VERSION, 5);
 }
 
 #[test]

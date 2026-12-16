@@ -27,7 +27,7 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `cargo run -p sf-app` | lance le jeu natif |
 | `cargo run -p sf-app --release` | lance le bac à sable natif en mode optimisé |
 | `cargo xtask web --release` | construit le wasm dans target/web-dist |
-| `cargo xtask site` | construit le wasm et le site, à tester avec `bun run preview` dans site/ |
+| `cargo xtask site` | construit le wasm et le site, à tester avec `bun run preview` dans web/ |
 | `cargo xtask ci` | lance les contrôles de l'intégration continue |
 | `cargo test --workspace` | lance tous les tests |
 | `cargo bench -p sf-sim` | benchmarks de la simulation |
@@ -38,7 +38,7 @@ Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il e
 
 - macOS et Linux : `curl -fsSL https://<owner>.github.io/<repo>/sh | sh`
 - Windows : `irm https://<owner>.github.io/<repo>/ps.txt | iex`
-- `cargo xtask site --release` construit le jeu web et le site dans `site/build` ; `BASE_PATH`, `PUBLIC_SITE_URL` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et les liens.
+- `cargo xtask site --release` construit le jeu web et le site dans `web/build` ; `BASE_PATH`, `PUBLIC_SITE_URL` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et les liens.
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
 
 ## Rejoindre une partie

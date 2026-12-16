@@ -9,8 +9,8 @@ Toutes les commandes se lancent depuis la racine du workspace.
 
 - emsdk doit se trouver dans `~/emsdk` ou dans le dossier indiqué par `EMSDK`.
 - `cargo xtask web --release` construit sandfight.js et sandfight.wasm dans `target/web-dist`.
-- `cargo xtask site --release` copie ce dossier dans `site/static/game/` et construit le site.
-- `bun run preview` dans `site/` sert le site (BASE_PATH vide en local) ; le jeu est sur /play.
+- `cargo xtask site --release` copie ce dossier dans `web/static/game/` et construit le site.
+- `bun run preview` dans `web/` sert le site (BASE_PATH vide en local) ; le jeu est sur /play.
 
 Vérification dans le navigateur avec le Playwright MCP :
 

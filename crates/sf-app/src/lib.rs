@@ -35,6 +35,7 @@ pub mod interp;
 pub mod key_names;
 pub mod keymap;
 pub mod layout;
+pub mod look;
 pub mod match_source;
 pub mod menu_plan;
 pub mod nav;
@@ -51,6 +52,7 @@ pub mod season_view;
 pub mod settings;
 pub mod settings_screen;
 pub mod setup;
+pub mod spectator;
 pub mod sprites;
 pub mod stats;
 #[cfg(test)]

@@ -1,6 +1,8 @@
 use crate::home::ground::{cell, dry_surface, is_liquid, supports};
+use crate::home::people::bounded;
 use crate::home::{span, unit};
 use sf_core::Rng;
+use sf_game::spawn::land_span;
 use sf_game::{CARGO_TOP, CRATE_SIZE};
 use sf_sim::World;
 
@@ -98,10 +100,13 @@ impl CargoDrop {
     }
 
     pub fn start(&mut self, world: &World) {
+        let land = land_span(world);
+        let low = RELEASE_MIN.max(bounded(land, f32::MIN));
+        let high = RELEASE_MAX.min(bounded(land, f32::MAX)).max(low);
         let release_x = (0..SPOT_TRIES)
-            .map(|_| span(&mut self.rng, RELEASE_MIN, RELEASE_MAX))
+            .map(|_| span(&mut self.rng, low, high))
             .find(|x| dry_surface(world, *x as i32).is_some())
-            .unwrap_or((RELEASE_MIN + RELEASE_MAX) / 2.0);
+            .unwrap_or((low + high) / 2.0);
         let rightwards = self.rng.chance(1, 2);
         self.supply = None;
         self.plane = Some(Cargo {

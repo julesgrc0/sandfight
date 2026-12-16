@@ -41,7 +41,13 @@ fn scaled(value: i32, factor: i32) -> i32 {
     ((i64::from(value) * i64::from(factor)) >> 16) as i32
 }
 
-pub(crate) fn shape(rng: &mut Rng, biome: Biome, seed: u32, width: i32, height: i32) -> Terrain {
+pub(crate) fn shape(
+    rng: &mut Rng,
+    biome: Biome,
+    seed: u32,
+    (width, height): (i32, i32),
+    inland: (i32, i32),
+) -> Terrain {
     let top = height * TOP_PERCENT / 100;
     let bottom = height * BOTTOM_PERCENT / 100;
     let middle = (top + bottom) / 2;
@@ -65,6 +71,7 @@ pub(crate) fn shape(rng: &mut Rng, biome: Biome, seed: u32, width: i32, height: 
         surface,
         lakes: Vec::new(),
         occupied: Vec::new(),
+        inland,
     };
     let lake_count = match biome {
         Biome::Desert => 0,
@@ -73,18 +80,20 @@ pub(crate) fn shape(rng: &mut Rng, biome: Biome, seed: u32, width: i32, height: 
         _ => rng.range_i32(0, 1),
     };
     for _ in 0..lake_count {
-        dig_lake(&mut terrain, rng, width, height);
+        dig_lake(&mut terrain, rng, height);
     }
     terrain
 }
 
-fn dig_lake(terrain: &mut Terrain, rng: &mut Rng, width: i32, height: i32) {
+fn dig_lake(terrain: &mut Terrain, rng: &mut Rng, height: i32) {
+    let (first, last) = terrain.inland;
+    let width = terrain.surface.len() as i32;
     let cap = (width / LAKE_RADIUS_DIVISOR).clamp(LAKE_RADIUS_CAP.0, LAKE_RADIUS_CAP.1);
     for _ in 0..LAKE_ATTEMPTS {
         let radius = rng.range_i32(LAKE_RADIUS_MIN, cap);
         let centre = rng.range_i32(
-            radius + LAKE_EDGE_MARGIN,
-            width - radius - LAKE_EDGE_MARGIN - 1,
+            first + radius + LAKE_EDGE_MARGIN,
+            last - radius - LAKE_EDGE_MARGIN,
         );
         let left = centre - radius;
         let right = centre + radius;

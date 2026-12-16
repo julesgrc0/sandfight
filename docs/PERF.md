@@ -16,6 +16,7 @@ Machine : Apple M4, profil bench de cargo (release), exécution native.
 
 - `cargo bench -p sf-sim --bench sim -- --warm-up-time 1 --measurement-time 3` : bancs criterion de la simulation (step, explosion, snapshot, checksum).
 - `cargo bench -p sf-game --bench bot -- --warm-up-time 1 --measurement-time 3` : planification des bots.
+- `cargo test --release -p sf-game --test island -- --ignored --nocapture` : durée moyenne de mapgen::generate en Immense sur 20 graines.
 - `cargo run --release -p sf-sim --example perf_audit` : World::step par taille de carte et par scène (repos, sable, liquides), 120 ticks depuis l'état initial.
 - `cargo run --release -p sf-session --example perf_audit` : tailles des messages réseau.
 - `cargo test -p sf-net --features native-rtc --test rtc_native -- --nocapture --test-threads=1` : connexion d'un hôte et de deux joueurs (serveur sf-signal local, candidats hôte uniquement).
@@ -44,6 +45,7 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | World::step Immense, repos | 0,003 ms | indicatif |
 | Game::step, partie de 4x4 unités sur Immense, pire tick | 0,343 ms | indicatif |
 | World::checksum / snapshot Immense | 0,507 / 0,961 ms | indicatif |
+| mapgen::generate Immense (moyenne de 20 graines, release) | 14,3 ms, contre 19,9 ms avant l'île et les tunnels | < 150 ms et moins de 2 fois l'ancien |
 | Game::save Immense | 1,111 ms, 888 281 octets | indicatif |
 | MatchStart Immense, terrain plein | 236 989 octets | indicatif |
 | Frame sans entrée / avec bouton et commande | 6 / 8 octets | indicatif |

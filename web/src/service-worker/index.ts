@@ -33,7 +33,13 @@ function isPageRequest(request: Request, url: URL) {
 
 async function precache() {
 	const cache = await caches.open(cacheName);
-	await cache.addAll([...staticPaths, ...pagePaths]);
+	await Promise.all(
+		[...staticPaths, ...pagePaths].map(async (path) => {
+			const response = await fetch(new Request(path, { cache: 'reload' }));
+			if (!response.ok) throw new Error(`precache ${path}: ${response.status}`);
+			await cache.put(path, response);
+		})
+	);
 }
 
 async function dropOldCaches() {
@@ -70,11 +76,11 @@ async function networkFirst(request: Request) {
 }
 
 self.addEventListener('install', (event) => {
-	event.waitUntil(precache());
+	event.waitUntil(precache().then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
-	event.waitUntil(dropOldCaches());
+	event.waitUntil(dropOldCaches().then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (event) => {

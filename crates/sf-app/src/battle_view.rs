@@ -14,6 +14,7 @@ use crate::reactions_view::{
     BUBBLE_OFFSET, BUBBLE_SIZE, ICON_INSET, bubble_origin, bubble_specs, pose_offset,
 };
 use crate::season_view::draw_indicator;
+use crate::spectator::{BarView, CameraMode, camera_label};
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
     projectile_sprite, unit_sprite,
@@ -21,7 +22,8 @@ use crate::sprites::{
 use crate::theme::theme;
 use crate::ui::{UiResources, rgba_texture};
 use raylib::prelude::*;
-use sf_assets::{Catalog, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
+use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
+use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_game::{
     Aiming, CRATE_SIZE, Facing, Flyover, FlyoverKind, Game, Motion as UnitMotion, Phase, WeaponKind,
 };
@@ -60,8 +62,39 @@ impl Placement {
 }
 
 pub struct BattleView {
+    catalog: Catalog,
     sprites: Vec<Vec<Vec<Texture2D>>>,
+    look: Option<SpriteLook>,
     fog: Texture2D,
+}
+
+fn render_sprite(
+    catalog: &Catalog,
+    rl: &mut RaylibHandle,
+    thread: &RaylibThread,
+    id: SpriteId,
+    look: Option<SpriteLook>,
+) -> Vec<Vec<Texture2D>> {
+    let sprite = catalog.sprite(id);
+    let teams = if sprite.uses_team() {
+        &Team::ALL[..]
+    } else {
+        &Team::ALL[..1]
+    };
+    teams
+        .iter()
+        .map(|&team| {
+            (0..sprite.frames.len())
+                .map(|frame| {
+                    let image = match look {
+                        Some(look) => styled(catalog, id, frame, team, look),
+                        None => catalog.render(id, frame, team),
+                    };
+                    rgba_texture(rl, thread, &image)
+                })
+                .collect()
+        })
+        .collect()
 }
 
 #[derive(Clone, Copy)]
@@ -99,6 +132,7 @@ pub struct HudFrame<'a> {
     pub scale: i32,
     pub anim: &'a HudAnim,
     pub menu_cursor: Option<usize>,
+    pub spectator: Option<BarView>,
 }
 
 fn fog_image() -> RgbaImage {
@@ -158,26 +192,33 @@ fn team_color(player: u8) -> Rgba {
 impl BattleView {
     pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> Self {
         let catalog = Catalog::load();
-        let mut sprites = Vec::new();
-        for id in SpriteId::ALL {
-            let sprite = catalog.sprite(id);
-            let teams = if sprite.uses_team() {
-                &Team::ALL[..]
-            } else {
-                &Team::ALL[..1]
-            };
-            let mut per_team = Vec::new();
-            for team in teams {
-                let mut frames = Vec::new();
-                for frame in 0..sprite.frames.len() {
-                    frames.push(rgba_texture(rl, thread, &catalog.render(id, frame, *team)));
-                }
-                per_team.push(frames);
-            }
-            sprites.push(per_team);
-        }
+        let sprites = SpriteId::ALL
+            .into_iter()
+            .map(|id| render_sprite(&catalog, rl, thread, id, None))
+            .collect();
         let fog = rgba_texture(rl, thread, &fog_image());
-        Self { sprites, fog }
+        Self {
+            catalog,
+            sprites,
+            look: None,
+            fog,
+        }
+    }
+
+    pub fn set_look(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, look: SpriteLook) {
+        if self.look == Some(look) {
+            return;
+        }
+        let mut ids = changed_sprites(look);
+        if let Some(previous) = self.look {
+            ids.extend(changed_sprites(previous));
+        }
+        ids.sort_by_key(|id| *id as usize);
+        ids.dedup();
+        for id in ids {
+            self.sprites[id as usize] = render_sprite(&self.catalog, rl, thread, id, Some(look));
+        }
+        self.look = Some(look);
     }
 
     fn frames(&self, id: SpriteId, team: usize) -> &[Texture2D] {
@@ -692,10 +733,47 @@ impl BattleView {
         if let Some(season) = game.season() {
             draw_indicator(d, ui, &layout.season, season, scale);
         }
-        self.draw_selected_weapon(d, ui, frame);
+        if let Some(bar) = &frame.spectator {
+            self.draw_spectator_bar(d, ui, bar, scale);
+        } else {
+            self.draw_selected_weapon(d, ui, frame);
+        }
         if frame.anim.menu_visible() {
             self.draw_weapon_menu(d, ui, frame);
         }
+    }
+
+    fn draw_spectator_bar<D: RaylibDraw>(
+        &self,
+        d: &mut D,
+        ui: &UiResources,
+        bar: &BarView,
+        scale: i32,
+    ) {
+        let colors = theme();
+        let layout = &bar.layout;
+        let frame_box = |d: &mut D, rect: &ViewRect, fill: Rgba| {
+            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(fill));
+            d.draw_rectangle_lines_ex(
+                Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32),
+                scale as f32,
+                color(colors.text_dim),
+            );
+        };
+        for (rect, icon) in [
+            (&layout.previous, Icon::ChevronLeft),
+            (&layout.next, Icon::ChevronRight),
+            (&layout.eye, Icon::Eye),
+        ] {
+            frame_box(d, rect, colors.button);
+            ui.draw_glyph(d, rect, icon, colors.text, scale);
+        }
+        frame_box(d, &layout.label, colors.panel);
+        let tint = match bar.mode {
+            CameraMode::Player(player) => team_color(player),
+            CameraMode::Auto | CameraMode::Free => colors.text,
+        };
+        ui.draw_centered(d, &camera_label(bar.mode), &layout.label, scale, tint);
     }
 
     fn draw_teams(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame) {

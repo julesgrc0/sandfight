@@ -6,6 +6,7 @@ use crate::home::raid::{Blast, GRAVITY, Missile};
 use crate::home::{span, unit};
 use sf_assets::Team;
 use sf_core::Rng;
+use sf_game::spawn::land_span;
 use sf_sim::{Material, World};
 
 pub const FULL_COUNT: usize = 8;
@@ -31,7 +32,11 @@ pub const MAX_FALL_SPEED: f32 = 70.0;
 pub const SPOT_SEARCH: i32 = 40;
 pub const RESPAWN_TRIES: u32 = 40;
 pub const CHEER_HOP: f32 = 1.5;
-pub const STUCK_SECONDS: f32 = 1.5;
+pub const STUCK_SECONDS: f32 = 3.0;
+pub const LAND_MARGIN: i32 = 8;
+pub const REFUGE_MIN: f32 = 20.0;
+pub const REFUGE_MAX: f32 = 40.0;
+pub const SHUFFLE_STEP: i32 = 3;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -68,6 +73,9 @@ pub struct Person {
     pause: f32,
     flee: f32,
     shore_timer: f32,
+    refuge: Option<f32>,
+    shuffle_timer: f32,
+    shuffle_to: f32,
 }
 
 impl Person {
@@ -138,18 +146,35 @@ fn place_on_surface(world: &World, person: &mut Person, x: i32) -> bool {
 pub struct People {
     pub people: Vec<Person>,
     pub active: usize,
+    pub puffs: Vec<(i32, i32)>,
+    pub land: (i32, i32),
     rng: Rng,
     last_blast: Option<f32>,
 }
 
+pub fn bounded(land: (i32, i32), column: f32) -> f32 {
+    let (low, high) = ((land.0 + LAND_MARGIN) as f32, (land.1 - LAND_MARGIN) as f32);
+    if low > high {
+        return (land.0 + land.1) as f32 / 2.0;
+    }
+    column.clamp(low, high)
+}
+
 impl People {
+    pub fn bound(&self, column: f32) -> f32 {
+        bounded(self.land, column)
+    }
+
     pub fn new(seed: u64, count: usize, world: &World) -> People {
         let mut rng = Rng::new(seed);
-        let lane = world.width() as f32 / count.max(1) as f32;
+        let land = land_span(world);
+        let first = bounded(land, land.0 as f32);
+        let lane = (bounded(land, land.1 as f32) - first).max(1.0) / count.max(1) as f32;
         let people: Vec<Person> = (0..count)
             .map(|index| {
-                let wanted =
-                    (lane * (index as f32 + 0.5) + span(&mut rng, -lane / 4.0, lane / 4.0)) as i32;
+                let wanted = (first
+                    + lane * (index as f32 + 0.5)
+                    + span(&mut rng, -lane / 4.0, lane / 4.0)) as i32;
                 let mut person = Person {
                     x: wanted as f32,
                     y: 0.0,
@@ -168,6 +193,9 @@ impl People {
                     pause: 0.0,
                     flee: 0.0,
                     shore_timer: 0.0,
+                    refuge: None,
+                    shuffle_timer: 0.0,
+                    shuffle_to: 0.0,
                 };
                 place_on_surface(world, &mut person, wanted);
                 person
@@ -176,6 +204,8 @@ impl People {
         People {
             active: people.len(),
             people,
+            puffs: Vec::new(),
+            land,
             rng,
             last_blast: None,
         }
@@ -201,9 +231,9 @@ impl People {
         for (index, person) in self.people.iter_mut().enumerate().take(active) {
             let target = view.targets.get(index).copied().flatten();
             person.clock += dt;
-            keep_inside(world, person, &mut self.rng);
+            keep_inside(world, person, &mut self.rng, self.land);
             scare(person, &mut self.rng, view.blasts, self.last_blast);
-            let speed = decide(person, &mut self.rng, phase, dt, target, view);
+            let speed = decide(person, &mut self.rng, phase, dt, target, view, self.land);
             let fleeing = phase == HomePhase::Raid;
             person.moved = false;
             match person.mode {
@@ -211,12 +241,18 @@ impl People {
                 Mode::Air => fly(world, person, speed, dt),
                 Mode::Water => swim(world, person, dt),
             }
-            warp_when_stuck(world, person, speed, dt);
+            warp_when_stuck(world, person, speed, dt, &mut self.puffs);
         }
     }
 }
 
-fn warp_when_stuck(world: &World, person: &mut Person, speed: f32, dt: f32) {
+fn warp_when_stuck(
+    world: &World,
+    person: &mut Person,
+    speed: f32,
+    dt: f32,
+    puffs: &mut Vec<(i32, i32)>,
+) {
     let Some(column) = person.seeking else {
         person.stuck = 0.0;
         return;
@@ -228,23 +264,25 @@ fn warp_when_stuck(world: &World, person: &mut Person, speed: f32, dt: f32) {
     }
     if person.stuck > STUCK_SECONDS {
         person.stuck = 0.0;
+        puffs.push((person.col(), person.row()));
         place_on_surface(world, person, column as i32);
+        puffs.push((person.col(), person.row()));
     }
 }
 
-fn keep_inside(world: &World, person: &mut Person, rng: &mut Rng) {
+fn keep_inside(world: &World, person: &mut Person, rng: &mut Rng, land: (i32, i32)) {
     let lost =
         person.row() >= world.height() - 2 || person.col() < 0 || person.col() >= world.width();
     if lost {
-        respawn(world, person, rng);
+        respawn(world, person, rng, land);
     } else if person.mode != Mode::Ground && !clear_body(world, person.col(), person.row()) {
-        emerge(world, person, rng);
+        emerge(world, person, rng, land);
     }
 }
 
-fn respawn(world: &World, person: &mut Person, rng: &mut Rng) {
+fn respawn(world: &World, person: &mut Person, rng: &mut Rng, land: (i32, i32)) {
     for _ in 0..RESPAWN_TRIES {
-        let wanted = rng.range_i32(20, world.width() - 20);
+        let wanted = rng.range_i32(land.0, land.1.max(land.0));
         if place_on_surface(world, person, wanted) {
             return;
         }
@@ -254,7 +292,7 @@ fn respawn(world: &World, person: &mut Person, rng: &mut Rng) {
     person.fall();
 }
 
-fn emerge(world: &World, person: &mut Person, rng: &mut Rng) {
+fn emerge(world: &World, person: &mut Person, rng: &mut Rng, land: (i32, i32)) {
     let column = person.col();
     let free = (0..=person.row())
         .rev()
@@ -264,7 +302,7 @@ fn emerge(world: &World, person: &mut Person, rng: &mut Rng) {
             person.y = row as f32;
             person.fall();
         }
-        None => respawn(world, person, rng),
+        None => respawn(world, person, rng, land),
     }
 }
 
@@ -321,37 +359,24 @@ fn decide(
     dt: f32,
     target: Option<i32>,
     view: &View,
+    land: (i32, i32),
 ) -> f32 {
     person.frightened = false;
     person.seeking = None;
+    if phase != HomePhase::Raid {
+        person.refuge = None;
+    }
     match phase {
         HomePhase::Calm => match view.crate_x {
             Some(column) => seek(person, column, person.walk_speed),
-            None => wander(person, rng, dt),
+            None => wander(person, rng, dt, land),
         },
         HomePhase::Alert => {
             person.doing = Doing::Idle;
             person.frightened = true;
             0.0
         }
-        HomePhase::Raid => {
-            person.doing = Doing::Run;
-            person.flee = (person.flee - dt).max(0.0);
-            match nearest_missile(person, view.missiles) {
-                Some((distance, danger)) => {
-                    person.dir = away_from(person.x, danger);
-                    person.frightened = distance <= SCARE_RANGE;
-                    person.flee = FLEE_SECONDS;
-                }
-                None if person.flee > 0.0 => {}
-                None => {
-                    if unit(rng) < dt * 0.8 {
-                        person.dir = -person.dir;
-                    }
-                }
-            }
-            person.run_speed
-        }
+        HomePhase::Raid => flee(person, rng, dt, view, land),
         HomePhase::Lull => match (target, view.crate_x) {
             (Some(column), _) if (column as f32 - person.x).abs() > ARRIVAL => {
                 seek(person, column as f32, LULL_SPEED)
@@ -391,7 +416,67 @@ fn decide(
     }
 }
 
-fn wander(person: &mut Person, rng: &mut Rng, dt: f32) -> f32 {
+fn flee(person: &mut Person, rng: &mut Rng, dt: f32, view: &View, land: (i32, i32)) -> f32 {
+    person.doing = Doing::Run;
+    person.flee = (person.flee - dt).max(0.0);
+    let nearest = nearest_missile(person, view.missiles);
+    if let Some(blast) = view.blasts.last()
+        && (person.x - blast.x as f32).abs() < REFUGE_MAX
+    {
+        let side = away_from(person.x, blast.x as f32);
+        let distance = span(rng, REFUGE_MIN, REFUGE_MAX);
+        person.refuge = Some(bounded(land, blast.x as f32 + side * distance));
+    }
+    person.frightened = nearest.is_some_and(|(distance, _)| distance <= SCARE_RANGE);
+    if let Some(refuge) = person.refuge {
+        if (refuge - person.x).abs() > ARRIVAL {
+            face(person, refuge);
+            return person.run_speed;
+        }
+        return shuffle(person, rng, dt, refuge, land);
+    }
+    let Some((_, danger)) = nearest else {
+        if person.flee <= 0.0 && unit(rng) < dt * 0.8 {
+            person.dir = -person.dir;
+        }
+        return person.run_speed;
+    };
+    person.dir = away_from(person.x, danger);
+    person.flee = FLEE_SECONDS;
+    let (low, high) = (bounded(land, f32::MIN), bounded(land, f32::MAX));
+    let cornered = (person.dir > 0.0 && person.x >= high) || (person.dir < 0.0 && person.x <= low);
+    if cornered {
+        person.frightened = true;
+        person.doing = Doing::Idle;
+        return 0.0;
+    }
+    person.run_speed
+}
+
+fn shuffle(person: &mut Person, rng: &mut Rng, dt: f32, refuge: f32, land: (i32, i32)) -> f32 {
+    person.frightened = true;
+    person.doing = Doing::Idle;
+    person.shuffle_timer -= dt;
+    if person.shuffle_timer <= 0.0 {
+        person.shuffle_timer = span(rng, 0.4, 0.9);
+        let offset = rng.range_i32(-SHUFFLE_STEP, SHUFFLE_STEP) as f32;
+        person.shuffle_to = bounded(land, refuge + offset);
+    }
+    if (person.shuffle_to - person.x).abs() > 0.5 {
+        face(person, person.shuffle_to);
+        person.walk_speed * 0.5
+    } else {
+        0.0
+    }
+}
+
+fn wander(person: &mut Person, rng: &mut Rng, dt: f32, land: (i32, i32)) -> f32 {
+    let (low, high) = (bounded(land, f32::MIN), bounded(land, f32::MAX));
+    if person.x <= low {
+        person.dir = 1.0;
+    } else if person.x >= high {
+        person.dir = -1.0;
+    }
     if person.pause > 0.0 {
         person.pause -= dt;
         person.doing = Doing::Idle;
@@ -761,6 +846,60 @@ mod tests {
             crowd.update(&world, HomePhase::Calm, 1.0 / 60.0, &view);
         }
         assert!(crowd.people[0].x < 195.0);
+    }
+
+    #[test]
+    fn stuck_people_hop_before_warping() {
+        let mut world = flat_world();
+        for y in 112..120 {
+            for x in 150..153 {
+                world.place(x, y, Material::Rock);
+            }
+        }
+        let mut crowd = lone_person(&world, 140.0);
+        let targets = [Some(200)];
+        let view = View {
+            targets: &targets,
+            ..View::empty()
+        };
+        let mut hopped = false;
+        let mut previous = crowd.people[0].x;
+        for _ in 0..(10 * 60) {
+            crowd.update(&world, HomePhase::Rebuild, 1.0 / 60.0, &view);
+            let person = &crowd.people[0];
+            hopped |= person.mode == Mode::Air;
+            assert!((person.x - previous).abs() < 2.0);
+            previous = person.x;
+        }
+        assert!(hopped);
+        assert!(crowd.people[0].x > 190.0);
+        assert!(crowd.puffs.is_empty());
+    }
+
+    #[test]
+    fn people_warp_after_three_seconds_of_blockage_with_sand_puffs() {
+        let mut world = flat_world();
+        for y in 40..120 {
+            for x in 150..170 {
+                world.place(x, y, Material::Rock);
+            }
+        }
+        let mut crowd = lone_person(&world, 146.0);
+        let targets = [Some(250)];
+        let view = View {
+            targets: &targets,
+            ..View::empty()
+        };
+        for _ in 0..(2 * 60 + 30) {
+            crowd.update(&world, HomePhase::Rebuild, 1.0 / 60.0, &view);
+        }
+        assert!(crowd.people[0].x < 150.0);
+        assert!(crowd.puffs.is_empty());
+        for _ in 0..(3 * 60) {
+            crowd.update(&world, HomePhase::Rebuild, 1.0 / 60.0, &view);
+        }
+        assert_eq!(crowd.puffs.len(), 2);
+        assert!(crowd.people[0].x > 200.0);
     }
 
     #[test]

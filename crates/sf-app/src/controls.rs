@@ -34,6 +34,7 @@ pub struct BattleControls {
     layout: Option<HudLayout>,
     menu_cursor: Option<usize>,
     pad_step: Option<Dir>,
+    watching: bool,
 }
 
 const CLICK_SLOP: f32 = 4.0;
@@ -89,6 +90,23 @@ impl BattleControls {
         i32::from(pressed(Action::ZoomIn)) - i32::from(pressed(Action::ZoomOut))
     }
 
+    pub fn set_watching(&mut self, watching: bool) {
+        self.watching = watching;
+        if watching {
+            self.menu_open = false;
+            self.menu_cursor = None;
+            self.right_press = None;
+        }
+    }
+
+    pub fn spectator_step(&self, frame: &FrameInput) -> i32 {
+        i32::from(self.pressed(Action::Right, frame)) - i32::from(self.pressed(Action::Left, frame))
+    }
+
+    pub fn spectator_auto(&self, frame: &FrameInput) -> bool {
+        self.pressed(Action::Fire, frame) || self.pressed(Action::Jump, frame)
+    }
+
     pub fn reset(&mut self) {
         self.waiting_for_release = true;
         self.menu_open = false;
@@ -118,6 +136,9 @@ impl BattleControls {
         mouse_cell: Option<IVec2>,
         game: &Game,
     ) -> TickInput {
+        if self.watching {
+            return TickInput::default();
+        }
         let active = game.active_player().zip(game.active_unit());
         if active != self.previous_active {
             self.previous_active = active;
@@ -302,6 +323,64 @@ mod tests {
             right_released: true,
             ..FrameInput::default()
         }
+    }
+
+    #[test]
+    fn the_weapon_menu_cannot_open_while_watching() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.set_watching(true);
+        controls.input(&pressed(&[Key::Tab]), None, &game);
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        controls.input(&right_press((100.0, 100.0)), None, &game);
+        controls.input(&right_release((100.0, 100.0)), None, &game);
+        assert!(!controls.menu_open());
+        controls.set_watching(false);
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(controls.menu_open());
+        controls.set_watching(true);
+        assert!(!controls.menu_open());
+        assert_eq!(controls.menu_cursor(), None);
+    }
+
+    #[test]
+    fn no_game_input_is_sent_while_watching() {
+        let game = game_with_target_weapon();
+        let mut controls = controls_for(&game);
+        controls.set_watching(true);
+        let busy = FrameInput {
+            down: vec![Key::Left, Key::Space, Key::Enter],
+            actions_down: vec![Action::Fire, Action::Jump],
+            actions_pressed: vec![Action::Fuse3, Action::Fire],
+            mouse: (50.0, 50.0),
+            left_pressed: true,
+            left_down: true,
+            ..FrameInput::default()
+        };
+        let cell = Some(IVec2 { x: 10, y: 10 });
+        assert_eq!(controls.input(&busy, cell, &game), TickInput::default());
+        assert_eq!(
+            controls.input(&virtual_pressed(&[Action::Fuse1]), None, &game),
+            TickInput::default()
+        );
+    }
+
+    #[test]
+    fn spectator_navigation_reads_the_bound_actions() {
+        let game = game_in_action();
+        let controls = controls_for(&game);
+        assert_eq!(controls.spectator_step(&pressed(&[Key::Left])), -1);
+        assert_eq!(controls.spectator_step(&pressed(&[Key::Right])), 1);
+        assert_eq!(
+            controls.spectator_step(&virtual_pressed(&[Action::Left])),
+            -1
+        );
+        assert_eq!(controls.spectator_step(&held(&[Key::Right])), 0);
+        assert_eq!(controls.spectator_step(&FrameInput::default()), 0);
+        assert!(controls.spectator_auto(&pressed(&[Key::Space])));
+        assert!(controls.spectator_auto(&virtual_pressed(&[Action::Jump])));
+        assert!(!controls.spectator_auto(&held(&[Key::Space])));
+        assert!(!controls.spectator_auto(&pressed(&[Key::Left])));
     }
 
     #[test]

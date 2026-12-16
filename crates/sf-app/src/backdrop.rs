@@ -1,14 +1,15 @@
-use crate::calendar::{Holiday, Theme};
+use crate::calendar::Theme;
 use crate::gfx::{GridView, color, faded};
 use crate::graphics::ParticleLevel;
 use crate::home::cycle::HomePhase;
 use crate::home::scene::{self, Placed};
 use crate::home::{Events, Home, map_size};
+use crate::look::Look;
 use crate::particles::Particles;
-use crate::season_view::sky_color;
 use crate::theme::theme;
 use crate::ui::rgba_texture;
 use raylib::prelude::*;
+use sf_assets::look::styled;
 use sf_assets::{Catalog, Rgba, SpriteId, Team};
 use sf_game::Season;
 use std::cell::Cell;
@@ -28,6 +29,8 @@ const BURST_COLORS: [u32; 7] = [
 ];
 const PICKUP_COLORS: [u32; 2] = [0xffd23f, 0xfffaf0];
 const PICKUP_RADIUS: i32 = 3;
+const SAND_COLORS: [u32; 2] = [0xd9b46c, 0xc2a060];
+const PUFF_RADIUS: i32 = 2;
 
 pub fn ticks_due(accumulator: &mut f32, frame_seconds: f32, tick_seconds: f32) -> u32 {
     *accumulator += frame_seconds.clamp(0.0, 0.25);
@@ -91,14 +94,8 @@ impl Cover {
     }
 }
 
-pub fn theme_season(theme: Theme) -> Season {
-    match theme {
-        Theme::Season(season) => season,
-        Theme::Holiday(Holiday::Noel | Holiday::NouvelAn) => Season::Hiver,
-        Theme::Holiday(Holiday::Paques | Holiday::SaintValentin) => Season::Printemps,
-        Theme::Holiday(Holiday::FeteNationale) => Season::Ete,
-        Theme::Holiday(Holiday::Halloween) => Season::Automne,
-    }
+pub fn home_look(theme: Theme) -> Look {
+    Look::resolve(None, theme)
 }
 
 pub fn advance_home(
@@ -122,6 +119,7 @@ pub fn advance_home(
         let tick = home.tick(tick_seconds);
         events.blasts.extend(tick.blasts);
         events.pickups.extend(tick.pickups);
+        events.puffs.extend(tick.puffs);
     }
     events
 }
@@ -131,7 +129,7 @@ struct HomeSprites {
 }
 
 impl HomeSprites {
-    fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> HomeSprites {
+    fn load(rl: &mut RaylibHandle, thread: &RaylibThread, look: Look) -> HomeSprites {
         let catalog = Catalog::load();
         let mut textures = Vec::new();
         for id in SpriteId::ALL {
@@ -145,7 +143,13 @@ impl HomeSprites {
                 };
                 for team in teams {
                     let frames = (0..sprite.frames.len())
-                        .map(|frame| rgba_texture(rl, thread, &catalog.render(id, frame, *team)))
+                        .map(|frame| {
+                            rgba_texture(
+                                rl,
+                                thread,
+                                &styled(&catalog, id, frame, *team, look.sprites()),
+                            )
+                        })
                         .collect();
                     per_team.push(frames);
                 }
@@ -180,6 +184,17 @@ impl HomeSprites {
     }
 }
 
+fn palette_view(
+    rl: &mut RaylibHandle,
+    thread: &RaylibThread,
+    size: (i32, i32),
+    theme: Theme,
+) -> GridView {
+    let mut view = GridView::new(rl, thread, size, size);
+    view.set_palette(home_look(theme).palette());
+    view
+}
+
 pub struct Backdrop {
     home: Home,
     particles: Particles,
@@ -202,8 +217,8 @@ impl Backdrop {
         Backdrop {
             home: Home::new(seed, false),
             particles: Particles::new(seed as u32 | 1),
-            view: GridView::new(rl, thread, size, size),
-            sprites: HomeSprites::load(rl, thread),
+            view: palette_view(rl, thread, size, theme),
+            sprites: HomeSprites::load(rl, thread, home_look(theme)),
             theme,
             seed,
             accumulator: 0.0,
@@ -222,6 +237,7 @@ impl Backdrop {
         self.view.invalidate();
         self.accumulator = 0.0;
         self.flash = 0.0;
+        self.view.set_palette(home_look(theme).palette());
         self.theme = theme;
     }
 
@@ -295,6 +311,10 @@ impl Backdrop {
             .iter()
             .map(|value| Rgba::hex(*value))
             .collect();
+        let sand: Vec<Rgba> = SAND_COLORS.iter().map(|value| Rgba::hex(*value)).collect();
+        for puff in &events.puffs {
+            self.particles.burst(*puff, PUFF_RADIUS, &sand, level);
+        }
         for pickup in &events.pickups {
             self.particles.burst(*pickup, PICKUP_RADIUS, &sparks, level);
         }
@@ -310,7 +330,7 @@ impl Backdrop {
 
     fn render(&self, d: &mut impl RaylibDraw, screen: (i32, i32), veil_alpha: f32) {
         let started = self.timed.then(Instant::now);
-        d.clear_background(color(sky_color(Some(theme_season(self.theme)))));
+        d.clear_background(color(home_look(self.theme).sky()));
         if !self.visible {
             self.draw_ms.set(0.0);
             return;
@@ -350,6 +370,7 @@ impl Backdrop {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::calendar::Holiday;
     use crate::home::people::{ECONOMY_COUNT, FULL_COUNT};
 
     #[test]
@@ -450,12 +471,19 @@ mod tests {
     }
 
     #[test]
-    fn every_theme_has_a_sky_season() {
-        assert_eq!(theme_season(Theme::Season(Season::Hiver)), Season::Hiver);
-        assert_eq!(theme_season(Theme::Holiday(Holiday::Noel)), Season::Hiver);
+    fn home_look_follows_the_theme() {
+        let christmas = home_look(Theme::Holiday(Holiday::Noel));
+        assert_eq!(christmas.holiday, Some(Holiday::Noel));
         assert_eq!(
-            theme_season(Theme::Holiday(Holiday::Halloween)),
-            Season::Automne
+            christmas,
+            Look::resolve(None, Theme::Holiday(Holiday::Noel))
         );
+        let summer = home_look(Theme::Season(Season::Ete));
+        assert_eq!((summer.season, summer.holiday), (Season::Ete, None));
+        assert_eq!(
+            summer.sky(),
+            Look::resolve(None, Theme::Season(Season::Ete)).sky()
+        );
+        assert_ne!(summer.sky(), christmas.sky());
     }
 }

@@ -45,6 +45,7 @@ pub fn generated_map(seed: u64) -> World {
 pub struct Events {
     pub blasts: Vec<Blast>,
     pub pickups: Vec<(i32, i32)>,
+    pub puffs: Vec<(i32, i32)>,
 }
 
 pub struct Home {
@@ -122,7 +123,12 @@ impl Home {
         if let Some(started) = self.cycle.advance(dt, self.rebuild.is_rebuilt()) {
             self.begin(started);
         }
-        Events { blasts, pickups }
+        let puffs = std::mem::take(&mut self.crowd.puffs);
+        Events {
+            blasts,
+            pickups,
+            puffs,
+        }
     }
 
     fn collect(&mut self) -> Vec<(i32, i32)> {
@@ -143,7 +149,12 @@ impl Home {
 
     fn survey(&mut self) {
         self.rebuild.refresh(&self.world, &self.plan);
-        self.targets = self.rebuild.assign(&self.crowd.positions());
+        self.targets = self
+            .rebuild
+            .assign(&self.crowd.positions())
+            .into_iter()
+            .map(|target| target.map(|column| self.crowd.bound(column as f32) as i32))
+            .collect();
     }
 
     fn work(&mut self) {
@@ -318,6 +329,25 @@ mod tests {
         let average = started.elapsed().as_secs_f32() * 1000.0 / ticks as f32;
         println!("update average {average:.4} ms worst {worst:.4} ms");
         assert!(average < 0.5, "{average}");
+    }
+
+    #[test]
+    fn fleeing_people_spread_out() {
+        let mut home = Home::new(36, false);
+        let (first, last) = sf_game::spawn::land_span(&home.world);
+        while home.phase() != HomePhase::Raid {
+            home.tick(STEP);
+        }
+        while home.phase() == HomePhase::Raid {
+            home.tick(STEP);
+        }
+        let columns: Vec<f32> = home.crowd.visible().map(|person| person.x).collect();
+        for x in &columns {
+            assert!(*x >= (first + 8) as f32 && *x <= (last - 8) as f32, "{x}");
+        }
+        let left = columns.iter().cloned().fold(f32::MAX, f32::min);
+        let right = columns.iter().cloned().fold(f32::MIN, f32::max);
+        assert!(right - left > (last - first) as f32 / 3.0, "{left} {right}");
     }
 
     #[test]

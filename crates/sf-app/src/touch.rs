@@ -177,6 +177,7 @@ pub struct PadLayout {
     pub dpad: Dpad,
     pub face: Face,
     pub buttons: Vec<(PadControl, Rect)>,
+    pub options_only: bool,
 }
 
 pub fn options_rect(screen: (i32, i32), top: i32) -> Rect {
@@ -238,11 +239,20 @@ pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
             (PadControl::Fuse, shoulder(right, 1)),
             (PadControl::Options, options),
         ],
+        options_only: false,
     }
 }
 
 impl PadLayout {
     pub fn parts(&self) -> Vec<(PadPart, Rect)> {
+        if self.options_only {
+            return self
+                .buttons
+                .iter()
+                .filter(|(control, _)| *control == PadControl::Options)
+                .map(|(control, rect)| (PadPart::Button(*control), *rect))
+                .collect();
+        }
         let mut parts = vec![
             (PadPart::Dpad, self.dpad.bounds()),
             (PadPart::Face, self.face.bounds()),
@@ -685,6 +695,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn options_only_layout_hides_the_pad_but_keeps_pause() {
+        let mut layout = layout();
+        layout.options_only = true;
+        let center = layout.dpad.center;
+        let reach = layout.dpad.size * 0.4;
+        let mut tracker = TouchTracker::default();
+        let frame = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, center.0 - reach, center.1)],
+        );
+        assert!(frame.actions_down.is_empty());
+        assert_eq!(frame.field.fingers, 1);
+        let face = layout.face.button_center(PadControl::Cross).unwrap();
+        let mut tracker = TouchTracker::default();
+        let frame = run(&mut tracker, &layout, &[touch(1, face.0, face.1)]);
+        assert!(frame.actions_pressed.is_empty());
+        assert_eq!(layout.enabled_parts(None).len(), 1);
+        let options = layout
+            .buttons
+            .iter()
+            .find(|(control, _)| *control == PadControl::Options)
+            .unwrap()
+            .1;
+        let mut tracker = TouchTracker::default();
+        let frame = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, options.x as f32 + 1.0, options.y as f32 + 1.0)],
+        );
+        assert!(frame.pause_requested());
     }
 
     #[test]

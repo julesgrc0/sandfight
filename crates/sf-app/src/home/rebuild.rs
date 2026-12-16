@@ -4,7 +4,7 @@ pub const REACH: i32 = 18;
 pub const REFRESH_SECONDS: f32 = 0.5;
 pub const CELLS_PER_TICK: usize = 6;
 pub const ECONOMY_CELLS_PER_TICK: usize = 12;
-pub const MOVING_TOLERANCE: usize = 8;
+pub const MOVING_TOLERANCE: usize = 150;
 pub const CLEAN_REFRESHES: u32 = 2;
 pub const WORKER_SPACING: i32 = 12;
 
