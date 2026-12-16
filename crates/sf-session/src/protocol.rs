@@ -40,9 +40,6 @@ pub enum Message {
     Welcome {
         index: u8,
     },
-    SetSkin {
-        skin: [u8; 4],
-    },
     Reject(RejectReason),
     LobbyState {
         settings: GameSettings,
@@ -95,6 +92,9 @@ pub enum Message {
         player: u8,
     },
     Leave,
+    SetSkin {
+        skin: [u8; 4],
+    },
 }
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]

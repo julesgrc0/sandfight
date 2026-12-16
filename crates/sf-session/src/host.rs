@@ -460,13 +460,23 @@ impl<T: Transport> HostSession<T> {
         }
     }
 
+    fn reject(&mut self, peer: PeerId, reason: RejectReason) {
+        self.send(peer, &Message::Reject(reason));
+        self.lingering.push((peer, self.now_ms + REJECT_LINGER_MS));
+    }
+
     fn handle_event(&mut self, event: TransportEvent) {
         match event {
             TransportEvent::Connected(_) => {}
             TransportEvent::Disconnected(peer) => self.handle_disconnect(peer),
             TransportEvent::Message(peer, bytes) => match decode(&bytes) {
                 Ok(message) => self.handle_message(peer, message),
-                Err(error) => log::warn!("message ignoré de {peer}: {error}"),
+                Err(error) => {
+                    log::warn!("message ignoré de {peer}: {error}");
+                    if self.player_index(peer).is_none() {
+                        self.reject(peer, RejectReason::BadVersion);
+                    }
+                }
             },
             TransportEvent::Failed(reason) => log::warn!("transport en échec: {reason}"),
         }
@@ -526,8 +536,7 @@ impl<T: Transport> HostSession<T> {
             None
         };
         if let Some(reason) = refusal {
-            self.send(peer, &Message::Reject(reason));
-            self.lingering.push((peer, self.now_ms + REJECT_LINGER_MS));
+            self.reject(peer, reason);
             return;
         }
         let Some(index) = (0..=u8::MAX).find(|&index| self.free_index(index)) else {

@@ -316,3 +316,28 @@ fn set_skin_is_ignored_after_start() {
     rig.host.set_skin([4, 4, 4, 4]);
     assert_eq!(rig.host.players(), before.as_slice());
 }
+
+#[test]
+fn undecodable_hello_is_rejected_as_bad_version() {
+    let mut rig = Rig::new(settings(4));
+    let mut raw = rig.network.join();
+    rig.pump(200);
+    let mut old_hello = vec![0u8, 5, 5];
+    old_hello.extend_from_slice(b"Ancie");
+    raw.send(HOST, &old_hello);
+    rig.pump(500);
+    assert!(received(&mut raw).contains(&Message::Reject(RejectReason::BadVersion)));
+    assert_eq!(rig.host.players().len(), 1);
+}
+
+#[test]
+fn existing_message_indices_are_unchanged() {
+    let hello = Message::Hello {
+        version: PROTOCOL_VERSION,
+        name: "Zoe".to_string(),
+        skin: [0; 4],
+    };
+    assert_eq!(encode(&hello)[0], 0);
+    assert_eq!(encode(&Message::Welcome { index: 1 })[0], 1);
+    assert_eq!(encode(&Message::Reject(RejectReason::Full))[0], 2);
+}
