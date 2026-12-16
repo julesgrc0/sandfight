@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 6] = [
+const SPRITE_FILES: [(&str, &str); 7] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -28,6 +28,10 @@ const SPRITE_FILES: [(&str, &str); 6] = [
     (
         "data/sprites/ui.sfs",
         include_str!("../data/sprites/ui.sfs"),
+    ),
+    (
+        "data/sprites/emotes.sfs",
+        include_str!("../data/sprites/emotes.sfs"),
     ),
 ];
 
@@ -83,10 +87,18 @@ pub enum SpriteId {
     UiButton,
     UiField,
     UiKnob,
+    UnitLaugh,
+    UnitScared,
+    UnitCold,
+    UnitHot,
+    UnitSad,
+    UnitSwim,
+    EmoteBubble,
+    EmoteIcon,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 50] = [
+    pub const ALL: [SpriteId; 58] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -137,11 +149,27 @@ impl SpriteId {
         SpriteId::UiButton,
         SpriteId::UiField,
         SpriteId::UiKnob,
+        SpriteId::UnitLaugh,
+        SpriteId::UnitScared,
+        SpriteId::UnitCold,
+        SpriteId::UnitHot,
+        SpriteId::UnitSad,
+        SpriteId::UnitSwim,
+        SpriteId::EmoteBubble,
+        SpriteId::EmoteIcon,
     ];
 
     pub fn name(self) -> &'static str {
         match self {
             SpriteId::UnitIdle => "unit_idle",
+            SpriteId::UnitLaugh => "unit_laugh",
+            SpriteId::UnitScared => "unit_scared",
+            SpriteId::UnitCold => "unit_cold",
+            SpriteId::UnitHot => "unit_hot",
+            SpriteId::UnitSad => "unit_sad",
+            SpriteId::UnitSwim => "unit_swim",
+            SpriteId::EmoteBubble => "emote_bubble",
+            SpriteId::EmoteIcon => "emote_icon",
             SpriteId::UnitWalk => "unit_walk",
             SpriteId::UnitJump => "unit_jump",
             SpriteId::UnitFall => "unit_fall",

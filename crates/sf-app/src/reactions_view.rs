@@ -1,0 +1,182 @@
+use crate::layout::Rect;
+use crate::reactions::{Emote, Mood, Reaction, emote_of};
+use sf_game::Unit;
+
+pub const MAX_LINES: usize = 3;
+pub const FADE_SECONDS: f32 = 0.3;
+pub const BUBBLE_SIZE: i32 = 9;
+pub const ICON_INSET: (i32, i32) = (2, 1);
+pub const BUBBLE_OFFSET: (i32, i32) = (1, -11);
+const BOUNCE_SECONDS: f32 = 0.2;
+const SCARED_HZ: f32 = 20.0;
+const COLD_HZ: f32 = 12.0;
+const HAPPY_JUMP_CELLS: f32 = 2.0;
+const HAPPY_JUMP_SECONDS: f32 = 0.5;
+const DROWN_SINK_CELLS: f32 = 3.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BubbleSpec {
+    pub unit: u8,
+    pub emote: Emote,
+    pub line: Option<&'static str>,
+    pub alpha: f32,
+}
+
+pub fn pose_offset(mood: Mood, age: f32) -> (f32, f32) {
+    match mood {
+        Mood::Laugh | Mood::Mock => {
+            let raised = age.rem_euclid(BOUNCE_SECONDS) < BOUNCE_SECONDS / 2.0;
+            (0.0, if raised { -1.0 } else { 0.0 })
+        }
+        Mood::Scared => (shiver(age, SCARED_HZ), 0.0),
+        Mood::Cold => (shiver(age, COLD_HZ), 0.0),
+        Mood::Happy => {
+            let phase = age.rem_euclid(HAPPY_JUMP_SECONDS) / HAPPY_JUMP_SECONDS;
+            (
+                0.0,
+                -HAPPY_JUMP_CELLS * (phase * std::f32::consts::PI).sin(),
+            )
+        }
+        Mood::Drowning => (0.0, DROWN_SINK_CELLS),
+        _ => (0.0, 0.0),
+    }
+}
+
+fn shiver(age: f32, hertz: f32) -> f32 {
+    if (age * hertz * 2.0).floor() as i64 % 2 == 0 {
+        0.5
+    } else {
+        -0.5
+    }
+}
+
+pub fn fade(reaction: &Reaction) -> f32 {
+    ((reaction.duration - reaction.age) / FADE_SECONDS).clamp(0.0, 1.0)
+}
+
+pub fn limit_lines(specs: &mut [BubbleSpec]) {
+    let mut shown = 0;
+    for spec in specs.iter_mut() {
+        if spec.line.is_none() {
+            continue;
+        }
+        if shown == MAX_LINES {
+            spec.line = None;
+        } else {
+            shown += 1;
+        }
+    }
+}
+
+pub fn bubble_specs<'a>(
+    units: &[Unit],
+    reaction_of: impl Fn(u8) -> Option<&'a Reaction>,
+) -> Vec<BubbleSpec> {
+    let mut specs: Vec<BubbleSpec> = units
+        .iter()
+        .filter(|unit| unit.alive)
+        .filter_map(|unit| reaction_of(unit.id))
+        .filter(|reaction| fade(reaction) > 0.0)
+        .map(|reaction| BubbleSpec {
+            unit: reaction.unit,
+            emote: emote_of(reaction.mood),
+            line: reaction.line,
+            alpha: fade(reaction),
+        })
+        .collect();
+    limit_lines(&mut specs);
+    specs
+}
+
+fn overlaps(a: &Rect, b: &Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+pub fn bubble_origin(wanted: (i32, i32), size: i32, hp_label: &Rect, gap: i32) -> (i32, i32) {
+    let bubble = Rect {
+        x: wanted.0,
+        y: wanted.1,
+        w: size,
+        h: size,
+    };
+    if overlaps(&bubble, hp_label) {
+        (wanted.0, hp_label.y - size - gap)
+    } else {
+        wanted
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn label() -> Rect {
+        Rect {
+            x: 100,
+            y: 100,
+            w: 20,
+            h: 8,
+        }
+    }
+
+    #[test]
+    fn bubble_sits_above_the_hp_label() {
+        let moved = bubble_origin((110, 96), 18, &label(), 2);
+        assert_eq!(moved, (110, 100 - 18 - 2));
+        let bubble = Rect {
+            x: moved.0,
+            y: moved.1,
+            w: 18,
+            h: 18,
+        };
+        assert!(!overlaps(&bubble, &label()));
+        assert_eq!(bubble_origin((130, 90), 18, &label(), 2), (130, 90));
+    }
+
+    #[test]
+    fn at_most_three_lines_are_drawn() {
+        let mut specs: Vec<BubbleSpec> = (0..5)
+            .map(|unit| BubbleSpec {
+                unit,
+                emote: Emote::Alert,
+                line: Some("Aïe !"),
+                alpha: 1.0,
+            })
+            .collect();
+        limit_lines(&mut specs);
+        assert_eq!(specs.iter().filter(|spec| spec.line.is_some()).count(), 3);
+        assert_eq!(specs.len(), 5);
+    }
+
+    #[test]
+    fn bubbles_fade_over_the_last_third_of_a_second() {
+        let mut reaction = Reaction {
+            unit: 0,
+            mood: Mood::Sad,
+            line: None,
+            age: 0.0,
+            duration: 2.0,
+        };
+        assert_eq!(fade(&reaction), 1.0);
+        reaction.age = 1.85;
+        assert!((fade(&reaction) - 0.5).abs() < 1e-4);
+        reaction.age = 2.0;
+        assert_eq!(fade(&reaction), 0.0);
+    }
+
+    #[test]
+    fn poses_move_as_specified() {
+        assert_eq!(pose_offset(Mood::Laugh, 0.05), (0.0, -1.0));
+        assert_eq!(pose_offset(Mood::Mock, 0.15), (0.0, 0.0));
+        assert_eq!(pose_offset(Mood::Scared, 0.0).0.abs(), 0.5);
+        assert_ne!(
+            pose_offset(Mood::Scared, 0.0).0,
+            pose_offset(Mood::Scared, 0.026).0
+        );
+        assert_eq!(pose_offset(Mood::Cold, 0.0).0.abs(), 0.5);
+        assert_eq!(pose_offset(Mood::Drowning, 1.0), (0.0, 3.0));
+        assert!((pose_offset(Mood::Happy, 0.25).1 + 2.0).abs() < 1e-4);
+        assert!(pose_offset(Mood::Happy, 0.0).1.abs() < 1e-4);
+        assert_eq!(pose_offset(Mood::Sad, 0.3), (0.0, 0.0));
+    }
+}
