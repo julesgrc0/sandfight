@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 6] = [
+const SPRITE_FILES: [(&str, &str); 7] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -28,6 +28,10 @@ const SPRITE_FILES: [(&str, &str); 6] = [
     (
         "data/sprites/ui.sfs",
         include_str!("../data/sprites/ui.sfs"),
+    ),
+    (
+        "data/sprites/planes.sfs",
+        include_str!("../data/sprites/planes.sfs"),
     ),
 ];
 
@@ -83,10 +87,12 @@ pub enum SpriteId {
     UiButton,
     UiField,
     UiKnob,
+    PlaneCargo,
+    PlaneJet,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 50] = [
+    pub const ALL: [SpriteId; 52] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -137,6 +143,8 @@ impl SpriteId {
         SpriteId::UiButton,
         SpriteId::UiField,
         SpriteId::UiKnob,
+        SpriteId::PlaneCargo,
+        SpriteId::PlaneJet,
     ];
 
     pub fn name(self) -> &'static str {
@@ -191,6 +199,8 @@ impl SpriteId {
             SpriteId::UiButton => "ui_button",
             SpriteId::UiField => "ui_field",
             SpriteId::UiKnob => "ui_knob",
+            SpriteId::PlaneCargo => "plane_cargo",
+            SpriteId::PlaneJet => "plane_jet",
         }
     }
 }

@@ -18,7 +18,9 @@ use crate::theme::theme;
 use crate::ui::{UiResources, rgba_texture};
 use raylib::prelude::*;
 use sf_assets::{Catalog, PALETTE, Rgba, RgbaImage, SpriteId, Team};
-use sf_game::{Aiming, CRATE_SIZE, Facing, Game, Motion as UnitMotion, Phase, WeaponKind};
+use sf_game::{
+    Aiming, CRATE_SIZE, Facing, Flyover, FlyoverKind, Game, Motion as UnitMotion, Phase, WeaponKind,
+};
 
 const FOG_SIZE: u32 = 64;
 const FOG_SHADES: usize = 4;
@@ -29,6 +31,7 @@ const MARKER_BOB_SECONDS: f32 = 1.0;
 const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
 const MENU_RISE: i32 = 6;
 const TRAIL_LIGHTEN: f32 = 0.55;
+const PLANE_FRAME_SECONDS: f32 = 0.1;
 const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
 
 #[derive(Clone, Copy)]
@@ -116,6 +119,16 @@ pub fn marker_points(center_x: i32, bottom_y: i32, zoom: f32, seconds: f32) -> [
         (center_x + half, top),
         (center_x - half, top),
     ]
+}
+
+pub fn plane_center_x(flyover: &Flyover, tick: u64, width: i32, alpha: f32) -> f32 {
+    let now = flyover.center_x(tick, width) as f32;
+    let next = flyover.center_x(tick + 1, width) as f32;
+    now + (next - now) * alpha.clamp(0.0, 1.0)
+}
+
+pub fn plane_mirrored(flyover: &Flyover) -> bool {
+    !flyover.from_left
 }
 
 pub fn fog_shift(seconds: f32, zoom: f32, tile: i32) -> i32 {
@@ -308,6 +321,7 @@ impl BattleView {
                 &Placement::neutral(self.animation(id, tick), origin, zoom),
             );
         }
+        self.draw_flyovers(d, frame, &to_screen);
         if let Some(guide) = frame.guide {
             self.draw_guide(d, guide, zoom, &to_screen);
         }
@@ -373,6 +387,41 @@ impl BattleView {
                 let alpha = (strength * light.intensity * 255.0).round() as u8;
                 additive.draw_circle(center.0, center.1, radius, Color::new(255, 150, 60, alpha));
             }
+        }
+    }
+
+    fn draw_flyovers(
+        &self,
+        d: &mut impl RaylibDraw,
+        frame: &WorldFrame,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let game = frame.game;
+        let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
+        let width = game.world().width();
+        let plane_frame = (frame.seconds / PLANE_FRAME_SECONDS) as usize;
+        for flyover in game.flyovers() {
+            let (id, team) = match flyover.kind {
+                FlyoverKind::Transport | FlyoverKind::Supply => (SpriteId::PlaneCargo, 0),
+                FlyoverKind::Strike { owner } => (
+                    SpriteId::PlaneJet,
+                    game.units()
+                        .get(usize::from(owner))
+                        .map_or(0, |unit| usize::from(unit.player)),
+                ),
+            };
+            let (sprite_width, _) = self.sprite_size(id);
+            let center = plane_center_x(flyover, game.tick(), width, alpha);
+            let left = (center - sprite_width as f32 / 2.0).round() as i32;
+            let origin = to_screen((left, flyover.top()));
+            let placement = Placement {
+                team,
+                frame: plane_frame,
+                at: origin,
+                zoom: frame.camera.zoom,
+                mirrored: plane_mirrored(flyover),
+            };
+            self.draw_sprite(d, id, &placement);
         }
     }
 
@@ -684,6 +733,37 @@ impl BattleView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_game::Cargo;
+
+    fn flyover(from_left: bool) -> Flyover {
+        Flyover {
+            kind: FlyoverKind::Transport,
+            started: 0,
+            from_left,
+            cargo: Vec::<Cargo>::new(),
+        }
+    }
+
+    #[test]
+    fn plane_position_interpolates_between_ticks() {
+        let plane = flyover(true);
+        let now = plane.center_x(40, 400) as f32;
+        let next = plane.center_x(41, 400) as f32;
+        assert!(next > now);
+        assert_eq!(plane_center_x(&plane, 40, 400, 0.0), now);
+        assert_eq!(plane_center_x(&plane, 40, 400, 1.0), next);
+        let half = plane_center_x(&plane, 40, 400, 0.5);
+        assert!((half - (now + next) / 2.0).abs() < 1e-3);
+        assert_eq!(plane_center_x(&plane, 40, 400, 3.0), next);
+    }
+
+    #[test]
+    fn planes_mirror_when_flying_left() {
+        assert!(!plane_mirrored(&flyover(true)));
+        assert!(plane_mirrored(&flyover(false)));
+        let leftward = flyover(false);
+        assert!(plane_center_x(&leftward, 41, 400, 0.0) < plane_center_x(&leftward, 40, 400, 0.0));
+    }
 
     #[test]
     fn marker_points_down_above_the_given_line() {
