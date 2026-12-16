@@ -301,6 +301,10 @@ impl Scenery {
         scenery
     }
 
+    pub fn config(&self) -> &SceneryConfig {
+        &self.config
+    }
+
     pub fn place_floaters(&mut self, runs: &[(i32, i32)]) {
         self.runs = runs.to_vec();
         self.place_floaters_on_runs();
