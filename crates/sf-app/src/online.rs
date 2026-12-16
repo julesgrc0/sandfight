@@ -1,3 +1,5 @@
+use crate::skins::resolved_skins;
+use sf_assets::skin::Skin;
 use sf_core::IRect;
 use sf_game::{BuildCanvas, Game, GameEvent, GameSettings, TickInput};
 use sf_net::{JoinLink, RoomCode, Transport};
@@ -30,6 +32,14 @@ pub fn lobby_rows(players: &[LobbyPlayer], local_index: Option<u8>) -> Vec<(Stri
         .iter()
         .map(|player| (player.name.clone(), Some(player.index) == local_index))
         .collect()
+}
+
+pub fn lobby_skins(players: &[LobbyPlayer]) -> Vec<Skin> {
+    let wanted: Vec<Skin> = players
+        .iter()
+        .map(|player| Skin::from_code(player.skin))
+        .collect();
+    resolved_skins(&wanted)
 }
 
 pub fn connect_hint_due(started_ms: u64, now_ms: u64) -> bool {
@@ -79,25 +89,32 @@ impl<T: Transport> OnlineMatch<T> {
         name: &str,
         seed: u64,
         code: RoomCode,
+        skin: [u8; 4],
     ) -> Self {
+        let mut session = HostSession::new(transport, online_settings(settings), name, seed);
+        session.set_skin(skin);
         OnlineMatch {
             session: Session::Host {
-                session: Box::new(HostSession::new(
-                    transport,
-                    online_settings(settings),
-                    name,
-                    seed,
-                )),
+                session: Box::new(session),
                 code,
             },
             left: false,
         }
     }
 
-    pub fn join(transport: T, name: &str) -> Self {
+    pub fn join(transport: T, name: &str, skin: [u8; 4]) -> Self {
+        let mut session = ClientSession::new(transport, name);
+        session.set_skin(skin);
         OnlineMatch {
-            session: Session::Client(Box::new(ClientSession::new(transport, name))),
+            session: Session::Client(Box::new(session)),
             left: false,
+        }
+    }
+
+    pub fn set_skin(&mut self, skin: [u8; 4]) {
+        match &mut self.session {
+            Session::Host { session, .. } => session.set_skin(skin),
+            Session::Client(session) => session.set_skin(skin),
         }
     }
 
@@ -252,6 +269,7 @@ impl<T: Transport> OnlineMatch<T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_assets::Team;
     use sf_net::{MemoryNetwork, MemoryTransport, PeerId, TransportEvent};
 
     struct FailingTransport {
@@ -286,7 +304,14 @@ mod tests {
             let network = MemoryNetwork::new(7);
             network.set_latency(30, 10);
             let code = RoomCode::parse("K7Q2PX").unwrap();
-            let host = OnlineMatch::host(network.host(), GameSettings::default(), "Hôte", 99, code);
+            let host = OnlineMatch::host(
+                network.host(),
+                GameSettings::default(),
+                "Hôte",
+                99,
+                code,
+                [0; 4],
+            );
             Rig {
                 network,
                 host,
@@ -297,7 +322,7 @@ mod tests {
 
         fn add_client(&mut self) {
             let name = format!("Joueur{}", self.clients.len());
-            let client = OnlineMatch::join(self.network.join(), &name);
+            let client = OnlineMatch::join(self.network.join(), &name, [0; 4]);
             self.clients.push(client);
             self.pump(300);
         }
@@ -465,11 +490,13 @@ mod tests {
                 peer: 0,
                 index: 0,
                 name: "Hôte".to_string(),
+                skin: [0; 4],
             },
             LobbyPlayer {
                 peer: 1,
                 index: 1,
                 name: "Zoé".to_string(),
+                skin: [0; 4],
             },
         ];
         assert_eq!(
@@ -483,6 +510,27 @@ mod tests {
     }
 
     #[test]
+    fn host_resolves_duplicate_colors() {
+        let mut rig = Rig::new();
+        rig.add_client();
+        rig.add_client();
+        rig.clients[0].set_skin([0, 3, 2, 1]);
+        rig.clients[1].set_skin([1, 5, 4, 2]);
+        rig.pump(300);
+        let teams = |online: &OnlineMatch<MemoryTransport>| -> Vec<Team> {
+            lobby_skins(online.players())
+                .iter()
+                .map(|skin| skin.color)
+                .collect()
+        };
+        let expected = vec![Team::Red, Team::Blue, Team::Green];
+        assert_eq!(teams(&rig.host), expected);
+        assert_eq!(teams(&rig.clients[0]), expected);
+        assert_eq!(teams(&rig.clients[1]), expected);
+        assert_eq!(lobby_skins(rig.host.players())[1].headgear.index(), 3);
+    }
+
+    #[test]
     fn connect_hint_appears_after_the_delay() {
         assert!(!connect_hint_due(1_000, 1_000 + CONNECT_HINT_MS - 1));
         assert!(connect_hint_due(1_000, 1_000 + CONNECT_HINT_MS));
@@ -493,7 +541,7 @@ mod tests {
         let transport = FailingTransport {
             reason: "salon introuvable".to_string(),
         };
-        let mut online = OnlineMatch::join(transport, "Joueur");
+        let mut online = OnlineMatch::join(transport, "Joueur", [0; 4]);
         assert_eq!(online.phase(), OnlinePhase::Connecting);
         online.update(16);
         assert_eq!(

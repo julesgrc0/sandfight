@@ -37,7 +37,9 @@ use crate::look::Look;
 use crate::match_source::MatchSource;
 use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
-use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows};
+use crate::online::{
+    OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows, lobby_skins,
+};
 use crate::particles::{Particles, palette_from_rgba};
 use crate::reactions::Reactions;
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
@@ -52,7 +54,7 @@ use crate::settings_screen::{
     released_notice, scrolled, settings_layout, thumb_rect,
 };
 use crate::setup::{LocalSetup, Seat};
-use crate::skins::{default_skins, player_color, resolved_skins, winner_color};
+use crate::skins::{player_color, resolved_skins, winner_color};
 use crate::spectator::{
     BarHit, BarView, CameraMode, DragTracker, Spectator, bar_layout, living_players,
     local_has_units, watching,
@@ -70,6 +72,7 @@ use crate::ui::{
 };
 use crate::volume::Volume;
 use raylib::prelude::*;
+use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
@@ -687,6 +690,7 @@ impl App {
             &name,
             seed,
             code,
+            self.settings.skins.online,
         ));
     }
 
@@ -743,7 +747,11 @@ impl App {
             return false;
         };
         let transport = net_backend::join_transport(&link, &state.name);
-        self.online = Some(OnlineMatch::join(transport, &state.name));
+        self.online = Some(OnlineMatch::join(
+            transport,
+            &state.name,
+            self.settings.skins.online,
+        ));
         self.join_started_ms = self.now_ms();
         true
     }
@@ -823,7 +831,8 @@ impl App {
         let settings = self.setup.settings.sanitized();
         let seats = self.setup.seats.clone();
         let build = HotSeatBuild::new(&self.setup, seed);
-        self.new_run(seats, settings, Some(build), None, 0);
+        let skins = self.seat_skins(seats.len());
+        self.new_run(seats, skins, settings, Some(build), None, 0);
     }
 
     fn start_online_match(&mut self) {
@@ -833,14 +842,26 @@ impl App {
         };
         let settings = online.settings().unwrap_or_default().sanitized();
         let seats = vec![Seat::Human; online.players().len()];
+        let skins = lobby_skins(online.players());
         let now_ms = self.now_ms();
         let source = MatchSource::Online(Box::new(online));
-        self.new_run(seats, settings, None, Some(source), now_ms);
+        self.new_run(seats, skins, settings, None, Some(source), now_ms);
+    }
+
+    fn seat_skins(&self, seats: usize) -> Vec<Skin> {
+        self.settings
+            .skins
+            .seats
+            .iter()
+            .take(seats)
+            .map(|code| Skin::from_code(*code))
+            .collect()
     }
 
     fn new_run(
         &mut self,
         seats: Vec<Seat>,
+        skins: Vec<Skin>,
         settings: GameSettings,
         build: Option<HotSeatBuild>,
         source: Option<MatchSource>,
@@ -864,7 +885,7 @@ impl App {
             .unwrap_or(Material::Sand);
         let mut brush = Brush::new();
         brush.tool = Tool::Paint(material);
-        let skins = resolved_skins(&default_skins(seats.len()));
+        let skins = resolved_skins(&skins);
         self.battle.set_skins(&mut self.rl, &self.thread, &skins);
         self.run = Some(MatchRun {
             teams: skins.iter().map(|skin| skin.color).collect(),

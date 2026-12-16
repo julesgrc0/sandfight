@@ -112,6 +112,7 @@ impl Rig {
         raw.send(&Message::Hello {
             version: PROTOCOL_VERSION,
             name: "Brut".to_string(),
+            skin: [0; 4],
         });
         self.pump(300);
         raw

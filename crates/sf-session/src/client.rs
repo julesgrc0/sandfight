@@ -25,6 +25,7 @@ pub enum ClientPhase {
 pub struct ClientSession<T: Transport> {
     transport: T,
     name: String,
+    skin: [u8; 4],
     now_ms: u64,
     last_host_ms: u64,
     phase: ClientPhase,
@@ -45,6 +46,7 @@ impl<T: Transport> ClientSession<T> {
         ClientSession {
             transport,
             name: sanitize_name(name),
+            skin: [0; 4],
             now_ms: 0,
             last_host_ms: 0,
             phase: ClientPhase::Connecting,
@@ -95,6 +97,16 @@ impl<T: Transport> ClientSession<T> {
         }
         let tick = game.tick().saturating_sub(1);
         self.send(&Message::Input { tick, input });
+    }
+
+    pub fn set_skin(&mut self, skin: [u8; 4]) {
+        if self.skin == skin {
+            return;
+        }
+        self.skin = skin;
+        if self.index.is_some() && self.phase == ClientPhase::Lobby {
+            self.send(&Message::SetSkin { skin });
+        }
     }
 
     pub fn leave(&mut self) {
@@ -243,6 +255,7 @@ impl<T: Transport> ClientSession<T> {
                 let hello = Message::Hello {
                     version: PROTOCOL_VERSION,
                     name: self.name.clone(),
+                    skin: self.skin,
                 };
                 self.send(&hello);
             }
