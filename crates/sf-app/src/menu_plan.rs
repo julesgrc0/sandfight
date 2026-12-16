@@ -456,6 +456,7 @@ pub fn host_items(players: usize) -> (Vec<Item>, Range<usize>) {
         Item::Label,
         Item::Big,
         Item::Button,
+        Item::Button,
     ];
     items.extend(std::iter::repeat_n(Item::Label, players));
     items.push(Item::Spacer);
@@ -472,6 +473,7 @@ pub fn join_items() -> Vec<Item> {
         Item::Label,
         Item::Button,
         Item::Label,
+        Item::Button,
         Item::Button,
         Item::Button,
     ]
@@ -493,6 +495,7 @@ pub fn client_items(players: usize, connecting: bool) -> Vec<Item> {
         items.extend(std::iter::repeat_n(Item::Label, players));
         items.push(Item::Label);
     }
+    items.push(Item::Button);
     items.push(Item::Button);
     items
 }

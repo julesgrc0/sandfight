@@ -40,12 +40,13 @@ use crate::net_backend::{self, AppTransport};
 use crate::online::{
     OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows, lobby_skins,
 };
-use crate::particles::{Particles, palette_from_rgba};
+use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::reactions::Reactions;
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::screens::{
-    MENU_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
+    MENU_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, SkinTarget, next_screen,
+    resume_event,
 };
 use crate::season_view::{BANNER_SECONDS, draw_banner};
 use crate::settings::{self, Settings};
@@ -54,6 +55,8 @@ use crate::settings_screen::{
     released_notice, scrolled, settings_layout, thumb_rect,
 };
 use crate::setup::{LocalSetup, Seat};
+use crate::skin_preview::SkinPreviews;
+use crate::skin_screen::{apply_edit, random_skin};
 use crate::skins::{player_color, resolved_skins, winner_color};
 use crate::spectator::{
     BarHit, BarView, CameraMode, DragTracker, Spectator, bar_layout, living_players,
@@ -66,9 +69,9 @@ use crate::timestep::Timestep;
 use crate::touch::pad_layout;
 use crate::touch_view::{PadSpec, PadView, TouchRuntime, draw_pad};
 use crate::ui::{
-    BuildAction, BuildPanelState, ClientLobbyView, HostLobbyAction, HostLobbyView, JoinFormAction,
-    JoinFormView, MenuButton, PanelState, ResultCard, SettingsAction, SettingsView, UiResources,
-    overlay_lines,
+    BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, HostLobbyAction,
+    HostLobbyView, JoinFormAction, JoinFormView, MenuButton, PanelState, ResultCard,
+    SettingsAction, SettingsView, SkinAction, SkinView, UiResources, overlay_lines,
 };
 use crate::volume::Volume;
 use raylib::prelude::*;
@@ -347,6 +350,8 @@ pub struct App {
     join_code: String,
     join_name: String,
     join_editing: Option<usize>,
+    skin_previews: SkinPreviews,
+    skin_draft: Skin,
     join_started_ms: u64,
     link_copied_until: f64,
     screen_entered_at: f64,
@@ -453,6 +458,8 @@ impl App {
             join_code: String::with_capacity(JOIN_TEXT_CAPACITY),
             join_name: player_name_buffer(),
             join_editing: None,
+            skin_previews: SkinPreviews::new(),
+            skin_draft: Skin::default_for(0),
             join_started_ms: 0,
             link_copied_until: 0.0,
             screen_entered_at: 0.0,
@@ -630,6 +637,7 @@ impl App {
         let starting_local = event == ScreenEvent::StartLocal;
         let starting_online = matches!(event, ScreenEvent::StartOnline | ScreenEvent::OnlineBuild);
         let opening_host = event == ScreenEvent::Menu(MenuItem::Host);
+        let opening_skins = matches!(event, ScreenEvent::OpenSkins(_));
         let resuming = event == ScreenEvent::Resume;
         let opening_settings = matches!(
             event,
@@ -647,6 +655,7 @@ impl App {
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
+            Screen::Skins(target, _) if opening_skins => self.begin_skin_edit(target),
             Screen::Settings(_) if opening_settings => {
                 self.settings_state = SettingsState::default();
                 self.key_names = read_layout(&self.rl);
@@ -972,6 +981,7 @@ impl App {
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
             Screen::Settings(_) => self.frame_settings(),
+            Screen::Skins(target, _) => self.frame_skins(target),
             Screen::Build => self.frame_run(Self::build_frame),
             Screen::Battle => self.frame_run(Self::battle_frame),
             Screen::RoundEnd => self.frame_run(Self::round_end_frame),
@@ -1007,6 +1017,7 @@ impl App {
                 | Screen::Sandbox
                 | Screen::Paused(_)
                 | Screen::Settings(_)
+                | Screen::Skins(..)
                 | Screen::HostLobby
                 | Screen::JoinForm
                 | Screen::ClientLobby
@@ -1158,6 +1169,10 @@ impl App {
                     }
                 }
                 HostLobbyAction::CopyLink => self.copy_link(&code),
+                HostLobbyAction::Skin => {
+                    self.dispatch(ScreenEvent::OpenSkins(SkinTarget::Online));
+                    return;
+                }
                 HostLobbyAction::Start => {
                     if let Some(online) = self.online.as_mut() {
                         online.start_build(now_ms);
@@ -1207,6 +1222,10 @@ impl App {
                     self.dispatch(ScreenEvent::JoinOnline);
                 }
             }
+            Some(JoinFormAction::Skin) => {
+                self.play_click();
+                self.dispatch(ScreenEvent::OpenSkins(SkinTarget::Online));
+            }
             Some(JoinFormAction::Back) => {
                 self.play_click();
                 self.dispatch(ScreenEvent::Back);
@@ -1241,12 +1260,15 @@ impl App {
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
-        let back = self.ui.draw_client_lobby(&mut d, screen, scale, &view);
+        let action = self.ui.draw_client_lobby(&mut d, screen, scale, &view);
         draw_veil(&mut d, screen, veil);
         drop(d);
-        if back || escape {
+        if escape || action == Some(ClientLobbyAction::Back) {
             self.play_click();
             self.dispatch(ScreenEvent::Back);
+        } else if action == Some(ClientLobbyAction::Skin) {
+            self.play_click();
+            self.dispatch(ScreenEvent::OpenSkins(SkinTarget::Online));
         }
     }
 
@@ -1389,9 +1411,23 @@ impl App {
         let scale = ui_scale(screen, self.coarse);
         let escape = self.escape_pressed;
         let veil = self.veil();
+        let seat_skins = self.seat_skins(self.setup.seats.len());
+        let look = self.preview_look();
+        self.skin_previews
+            .prepare(&mut self.rl, &self.thread, look, &seat_skins);
+        let previews: Vec<Option<&Texture2D>> = seat_skins
+            .iter()
+            .map(|skin| {
+                self.skin_previews
+                    .frames(skin)
+                    .and_then(|frames| frames.first())
+            })
+            .collect();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
-        let actions = self.ui.draw_setup(&mut d, screen, scale, &self.setup);
+        let actions = self
+            .ui
+            .draw_setup(&mut d, screen, scale, &self.setup, &previews);
         draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {
@@ -1419,6 +1455,106 @@ impl App {
         self.blank_frame();
         self.dispatch(event);
         true
+    }
+
+    fn preview_look(&self) -> Option<sf_assets::look::Look> {
+        Some(Look::resolve(None, self.launch_theme).sprites())
+    }
+
+    fn skin_code_of(&self, target: SkinTarget) -> [u8; 4] {
+        match target {
+            SkinTarget::Seat(seat) => self
+                .settings
+                .skins
+                .seats
+                .get(seat)
+                .copied()
+                .unwrap_or_else(|| Skin::default_for(seat).to_code()),
+            SkinTarget::Online => self.settings.skins.online,
+        }
+    }
+
+    fn begin_skin_edit(&mut self, target: SkinTarget) {
+        self.skin_draft = Skin::from_code(self.skin_code_of(target));
+    }
+
+    fn commit_skin(&mut self, target: SkinTarget) {
+        let code = self.skin_draft.to_code();
+        match target {
+            SkinTarget::Seat(seat) => {
+                if let Some(slot) = self.settings.skins.seats.get_mut(seat) {
+                    *slot = code;
+                }
+            }
+            SkinTarget::Online => {
+                self.settings.skins.online = code;
+                if let Some(online) = self.online.as_mut() {
+                    online.set_skin(code);
+                }
+            }
+        }
+        settings::save(&self.settings);
+    }
+
+    fn frame_skins(&mut self, target: SkinTarget) {
+        if target == SkinTarget::Online && self.online.is_some() {
+            let Some(phase) = self.pump_lobby() else {
+                self.blank_frame();
+                return;
+            };
+            if matches!(phase, OnlinePhase::Build | OnlinePhase::Playing) {
+                self.screen = Screen::ClientLobby;
+                self.dispatch(ScreenEvent::OnlineBuild);
+                return;
+            }
+        }
+        let escape = self.escape_pressed;
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let draft = self.skin_draft;
+        let look = self.preview_look();
+        self.skin_previews
+            .prepare(&mut self.rl, &self.thread, look, &[draft]);
+        let frame = if self.settings.graphics.animations {
+            (self.rl.get_time() * 2.0) as usize % 2
+        } else {
+            0
+        };
+        let veil = self.veil();
+        let frames = self.skin_previews.frames(&draft).unwrap_or(&[]);
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        let view = SkinView {
+            skin: draft,
+            frames,
+            frame,
+        };
+        let actions = self.ui.draw_skins(&mut d, screen, scale, &view);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        for action in actions {
+            self.play_click();
+            match action {
+                SkinAction::Edit(edit) => self.skin_draft = apply_edit(self.skin_draft, edit),
+                SkinAction::Shuffle => {
+                    let mut rng = XorShift::new((self.rl.get_time() * 1000.0) as u32);
+                    self.skin_draft = random_skin(self.skin_draft, &mut rng);
+                }
+                SkinAction::Confirm => {
+                    self.commit_skin(target);
+                    self.dispatch(ScreenEvent::Back);
+                    return;
+                }
+                SkinAction::Back => {
+                    self.dispatch(ScreenEvent::Back);
+                    return;
+                }
+            }
+        }
     }
 
     fn commit_settings(&mut self) {

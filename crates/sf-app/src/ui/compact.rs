@@ -81,6 +81,7 @@ impl UiResources {
         screen: (i32, i32),
         scale: i32,
         setup: &LocalSetup,
+        previews: &[Option<&Texture2D>],
     ) -> Vec<SetupAction> {
         let metrics = self.metrics(scale);
         let plan = compact_plan(screen, metrics, true, true);
@@ -105,8 +106,14 @@ impl UiResources {
                 for (index, cell) in cells.iter().enumerate().take(MAX_SEATS) {
                     let rect = lifted(cell, rise);
                     if let Some(seat) = setup.seats.get(index) {
-                        if self.button(d, bounds(&rect), seat_label(*seat)) {
+                        let preview = previews.get(index).copied().flatten();
+                        let (cycle, skin) =
+                            self.draw_seat_row(d, &rect, seat_label(*seat), preview, scale);
+                        if cycle {
                             actions.push(SetupAction::CycleSeat(index));
+                        }
+                        if skin {
+                            actions.push(SetupAction::Skin(index));
                         }
                     } else {
                         let free = MenuButton::new("Ajouter")
@@ -162,7 +169,7 @@ impl UiResources {
         let rise = self.begin_row(d, 2, scale);
         match view.tab {
             SetupTab::Players => {
-                let cells = grid(plan.body, metrics, 2, 3);
+                let cells = grid(plan.body, metrics, 2, 4);
                 for (cell, (name, is_you)) in cells.iter().zip(view.rows) {
                     let rect = lifted(cell, rise);
                     self.draw_card(d, &rect);
@@ -180,6 +187,10 @@ impl UiResources {
                 };
                 if self.button(d, bounds(&lifted(&cells[5], rise)), copy_label) {
                     actions.push(HostLobbyAction::CopyLink);
+                }
+                let skin = MenuButton::new("Apparence").icon(Icon::Shirt);
+                if self.menu_button(d, &lifted(&cells[6], rise), &skin) {
+                    actions.push(HostLobbyAction::Skin);
                 }
             }
             SetupTab::Rules => {

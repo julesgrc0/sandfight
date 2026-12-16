@@ -44,6 +44,7 @@ pub enum Icon {
     Skull,
     Trophy,
     Shuffle,
+    Shirt,
     Flag,
     LogOut,
     Refresh,
@@ -60,7 +61,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 50] = [
+    pub const ALL: [Icon; 51] = [
         Icon::Play,
         Icon::Pause,
         Icon::Settings,
@@ -98,6 +99,7 @@ impl Icon {
         Icon::Skull,
         Icon::Trophy,
         Icon::Shuffle,
+        Icon::Shirt,
         Icon::Flag,
         Icon::LogOut,
         Icon::Refresh,
@@ -152,6 +154,7 @@ impl Icon {
             Icon::Skull => "skull",
             Icon::Trophy => "trophy",
             Icon::Shuffle => "shuffle",
+            Icon::Shirt => "shirt",
             Icon::Flag => "flag",
             Icon::LogOut => "log-out",
             Icon::Refresh => "refresh-cw",
