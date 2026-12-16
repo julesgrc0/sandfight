@@ -13,6 +13,8 @@ const COAST_PERCENT: i32 = 7;
 const SHORE_SALT: u32 = 0x5E;
 const SHORE_BAND: i32 = 3;
 const BEACH_ROWS: i32 = 3;
+const REPOSE_SLOPE: i32 = 1;
+const LOOSE_SKIN_ROWS: i32 = 6;
 const SEA_ICE_ROWS: i32 = 2;
 
 pub fn sea_level(height: i32) -> i32 {
@@ -93,14 +95,26 @@ fn mark_shore(terrain: &mut Terrain, height: i32) {
     }
 }
 
+fn steepness(terrain: &Terrain, x: i32) -> i32 {
+    let here = terrain.surface_at(x);
+    (here - terrain.surface_at(x - 1))
+        .abs()
+        .max((terrain.surface_at(x + 1) - here).abs())
+}
+
 pub(crate) fn lay_beach(canvas: &mut Canvas, terrain: &Terrain) {
     for x in 0..canvas.width() {
         if is_inland(terrain, x) {
             continue;
         }
         let surface = terrain.surface_at(x);
-        for y in surface..surface + BEACH_ROWS {
-            canvas.set(x, y, Material::Sand);
+        let stable = steepness(terrain, x) <= REPOSE_SLOPE;
+        for y in surface..surface + BEACH_ROWS.max(LOOSE_SKIN_ROWS) {
+            if stable && y < surface + BEACH_ROWS {
+                canvas.set(x, y, Material::Sand);
+            } else if !stable && canvas.get(x, y) == Material::Sand {
+                canvas.set(x, y, Material::Dirt);
+            }
         }
     }
 }

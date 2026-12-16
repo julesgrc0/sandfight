@@ -31,6 +31,7 @@ const LAKE_BEACH: i32 = 3;
 const FLOOR_MARGIN: i32 = 12;
 const GENTLE_SLOPE: i32 = 2;
 const BEACH_ROWS: i32 = 3;
+const REPOSE_SLOPE: i32 = 1;
 const DESERT_SAND_MIN: i32 = 3;
 const DESERT_SAND_SPREAD: u32 = 4;
 const ICE_ROWS: i32 = 2;
@@ -180,6 +181,13 @@ fn near_lake(terrain: &Terrain, x: i32) -> bool {
         .any(|lake| x >= lake.left - LAKE_BEACH && x <= lake.right + LAKE_BEACH)
 }
 
+fn at_repose(terrain: &Terrain, x: i32) -> bool {
+    let (highest, lowest) = terrain.span_surface(x - 1, x + 1);
+    lowest - highest <= REPOSE_SLOPE * 2
+        && (terrain.surface_at(x + 1) - terrain.surface_at(x)).abs() <= REPOSE_SLOPE
+        && (terrain.surface_at(x) - terrain.surface_at(x - 1)).abs() <= REPOSE_SLOPE
+}
+
 fn is_gentle(terrain: &Terrain, x: i32) -> bool {
     let (highest, lowest) = terrain.span_surface(x - 1, x + 1);
     lowest - highest <= GENTLE_SLOPE
@@ -193,7 +201,9 @@ fn lay_skin(canvas: &mut Canvas, terrain: &Terrain, x: i32, hash: u32) {
             DESERT_SAND_MIN + (hash % DESERT_SAND_SPREAD) as i32,
         ),
         Biome::Frozen => (Material::Ice, ICE_ROWS),
-        Biome::Temperate if near_lake(terrain, x) => (Material::Sand, BEACH_ROWS),
+        Biome::Temperate if near_lake(terrain, x) && at_repose(terrain, x) => {
+            (Material::Sand, BEACH_ROWS)
+        }
         Biome::Temperate if is_gentle(terrain, x) => (Material::Grass, 1 + (hash & 1) as i32),
         Biome::Temperate => return,
     };
