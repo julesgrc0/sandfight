@@ -105,6 +105,21 @@ fn recolors(look: Look, id: SpriteId) -> &'static [(char, char)] {
         (SpriteId::Parachute, Look::Halloween) => &[('w', 'z'), ('l', 'j'), ('t', 'k')],
         (SpriteId::Parachute, Look::Paques) => &[('w', 'B'), ('l', 'u'), ('t', 'v')],
         (SpriteId::Parachute, Look::FeteNationale) => &[('l', 'x'), ('t', 'N')],
+        (
+            SpriteId::CloudSmall
+            | SpriteId::CloudMedium
+            | SpriteId::CloudLarge
+            | SpriteId::CloudPuff,
+            Look::Halloween,
+        ) => &[('w', 'g'), ('m', 'h')],
+        (
+            SpriteId::CloudSmall
+            | SpriteId::CloudMedium
+            | SpriteId::CloudLarge
+            | SpriteId::CloudPuff,
+            Look::Automne,
+        ) => &[('m', 'g')],
+        (SpriteId::SkyBoat, Look::FeteNationale) => &[('r', 'x'), ('t', 'N')],
         _ => &[],
     }
 }
