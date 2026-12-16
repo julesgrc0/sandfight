@@ -22,6 +22,7 @@ const POCKET_RADIUS: (i32, i32) = (2, 4);
 const POCKET_EDGE_MARGIN: i32 = 8;
 const POCKET_DEPTH_MARGIN: i32 = 8;
 const POCKET_SALT: u32 = 0x70;
+const POCKET_SEAL_MARGIN: i32 = 2;
 const OIL_NUMERATOR: u32 = 1;
 const OIL_DENOMINATOR: u32 = 2;
 const WET_REACH: usize = 5;
@@ -613,8 +614,22 @@ pub(crate) fn pockets(canvas: &mut Canvas, terrain: &Terrain, rng: &mut Rng) {
             continue;
         }
         let y = rng.range_i32(top, bottom);
-        fill_pocket(canvas, (x, y), radius, material);
+        if !touches_open_space(canvas, (x, y), radius) {
+            fill_pocket(canvas, (x, y), radius, material);
+        }
     }
+}
+
+fn touches_open_space(canvas: &Canvas, centre: (i32, i32), radius: i32) -> bool {
+    let reach = radius + POCKET_SEAL_MARGIN;
+    (centre.1 - reach..=centre.1 + reach).any(|y| {
+        (centre.0 - reach..=centre.0 + reach).any(|x| {
+            matches!(
+                canvas.get(x, y),
+                Material::Empty | Material::Water | Material::Lava | Material::Sand
+            )
+        })
+    })
 }
 
 fn fill_pocket(canvas: &mut Canvas, centre: (i32, i32), radius: i32, material: Material) {
