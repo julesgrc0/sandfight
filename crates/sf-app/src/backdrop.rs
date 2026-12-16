@@ -1,15 +1,15 @@
-use crate::calendar::Theme;
+use crate::calendar::{Holiday, Theme};
 use crate::gfx::{GridView, color, faded};
 use crate::graphics::ParticleLevel;
+use crate::home::cycle::HomePhase;
+use crate::home::scene::{self, Placed};
+use crate::home::{Events, Home, map_size};
 use crate::particles::Particles;
-use crate::town::Town;
-use crate::town::cycle::TownPhase;
-use crate::town::decor::{self, Decor, Item};
-use crate::town::plan::{TOWN_HEIGHT, TOWN_WIDTH};
-use crate::town::raid::Blast;
+use crate::season_view::sky_color;
+use crate::theme::theme;
 use crate::ui::rgba_texture;
 use raylib::prelude::*;
-use sf_assets::{Catalog, SpriteId, Team};
+use sf_assets::{Catalog, Rgba, SpriteId, Team};
 use sf_game::Season;
 use std::cell::Cell;
 use std::time::Instant;
@@ -23,20 +23,11 @@ const FLASH_STEP: f32 = 0.03;
 const FLASH_MAX: f32 = 0.07;
 const FLASH_DECAY_PER_SECOND: f32 = 0.4;
 const BENCH_SEED: u64 = 0xBE_4C;
-const TOWN_SPRITES: [SpriteId; 12] = [
-    SpriteId::TownVillagerWalk,
-    SpriteId::TownVillagerRun,
-    SpriteId::TownVillagerWork,
-    SpriteId::TownVillagerCheer,
-    SpriteId::TownBomber,
-    SpriteId::TownBomb,
-    SpriteId::TownPumpkin,
-    SpriteId::TownEgg,
-    SpriteId::TownBat,
-    SpriteId::TownHeart,
-    SpriteId::TownStar,
-    SpriteId::TownFlag,
+const BURST_COLORS: [u32; 7] = [
+    0xc2a060, 0x82808a, 0x7a3a2a, 0xd9b46c, 0x4a4a52, 0xffd23f, 0xff8a1f,
 ];
+const PICKUP_COLORS: [u32; 2] = [0xffd23f, 0xfffaf0];
+const PICKUP_RADIUS: i32 = 3;
 
 pub fn ticks_due(accumulator: &mut f32, frame_seconds: f32, tick_seconds: f32) -> u32 {
     *accumulator += frame_seconds.clamp(0.0, 0.25);
@@ -100,40 +91,52 @@ impl Cover {
     }
 }
 
-pub fn advance_town(
-    town: &mut Town,
+pub fn theme_season(theme: Theme) -> Season {
+    match theme {
+        Theme::Season(season) => season,
+        Theme::Holiday(Holiday::Noel | Holiday::NouvelAn) => Season::Hiver,
+        Theme::Holiday(Holiday::Paques | Holiday::SaintValentin) => Season::Printemps,
+        Theme::Holiday(Holiday::FeteNationale) => Season::Ete,
+        Theme::Holiday(Holiday::Halloween) => Season::Automne,
+    }
+}
+
+pub fn advance_home(
+    home: &mut Home,
     accumulator: &mut f32,
     frame_seconds: f32,
     animated: bool,
     economy: bool,
-) -> Vec<Blast> {
-    town.set_economy(economy);
+) -> Events {
+    home.set_economy(economy);
+    let mut events = Events::default();
     if !animated {
-        return Vec::new();
+        return events;
     }
     let tick_seconds = if economy {
         ECONOMY_TICK_SECONDS
     } else {
         FULL_TICK_SECONDS
     };
-    let mut blasts = Vec::new();
     for _ in 0..ticks_due(accumulator, frame_seconds, tick_seconds) {
-        blasts.extend(town.tick(tick_seconds));
+        let tick = home.tick(tick_seconds);
+        events.blasts.extend(tick.blasts);
+        events.pickups.extend(tick.pickups);
     }
-    blasts
+    events
 }
 
-struct TownSprites {
+struct HomeSprites {
     textures: Vec<Vec<Vec<Texture2D>>>,
 }
 
-impl TownSprites {
-    fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> TownSprites {
+impl HomeSprites {
+    fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> HomeSprites {
         let catalog = Catalog::load();
         let mut textures = Vec::new();
         for id in SpriteId::ALL {
             let mut per_team = Vec::new();
-            if TOWN_SPRITES.contains(&id) {
+            if scene::SPRITES.contains(&id) {
                 let sprite = catalog.sprite(id);
                 let teams = if sprite.uses_team() {
                     &Team::ALL[..]
@@ -149,61 +152,39 @@ impl TownSprites {
             }
             textures.push(per_team);
         }
-        TownSprites { textures }
+        HomeSprites { textures }
     }
 
-    fn draw(&self, d: &mut impl RaylibDraw, cover: &Cover, item: &Item) {
-        match *item {
-            Item::Rect {
-                x,
-                y,
-                w,
-                h,
-                color: tint,
-            } => {
-                let at = cover.cell(x, y);
-                d.draw_rectangle(at.0, at.1, w * cover.scale, h * cover.scale, color(tint));
-            }
-            Item::Sprite {
-                id,
-                frame,
-                team,
-                x,
-                y,
-                mirrored,
-            } => {
-                let per_team = &self.textures[id as usize];
-                if per_team.is_empty() {
-                    return;
-                }
-                let frames = &per_team[team.min(per_team.len() - 1)];
-                let texture = &frames[frame % frames.len()];
-                let (width, height) = (texture.width as f32, texture.height as f32);
-                let at = cover.cell(x, y);
-                d.draw_texture_pro(
-                    texture,
-                    Rectangle::new(0.0, 0.0, if mirrored { -width } else { width }, height),
-                    Rectangle::new(
-                        at.0 as f32,
-                        at.1 as f32,
-                        width * cover.scale as f32,
-                        height * cover.scale as f32,
-                    ),
-                    Vector2::zero(),
-                    0.0,
-                    Color::WHITE,
-                );
-            }
+    fn draw(&self, d: &mut impl RaylibDraw, cover: &Cover, item: &Placed) {
+        let per_team = &self.textures[item.id as usize];
+        if per_team.is_empty() {
+            return;
         }
+        let frames = &per_team[item.team.min(per_team.len() - 1)];
+        let texture = &frames[item.frame % frames.len()];
+        let (width, height) = (texture.width as f32, texture.height as f32);
+        let at = cover.cell(item.x, item.y);
+        d.draw_texture_pro(
+            texture,
+            Rectangle::new(0.0, 0.0, if item.mirrored { -width } else { width }, height),
+            Rectangle::new(
+                at.0 as f32,
+                at.1 as f32,
+                width * cover.scale as f32,
+                height * cover.scale as f32,
+            ),
+            Vector2::zero(),
+            0.0,
+            Color::WHITE,
+        );
     }
 }
 
 pub struct Backdrop {
-    town: Town,
-    decor: Decor,
+    home: Home,
     particles: Particles,
     view: GridView,
-    sprites: TownSprites,
+    sprites: HomeSprites,
     theme: Theme,
     seed: u64,
     accumulator: f32,
@@ -217,14 +198,12 @@ pub struct Backdrop {
 
 impl Backdrop {
     pub fn new(rl: &mut RaylibHandle, thread: &RaylibThread, seed: u64, theme: Theme) -> Backdrop {
-        let town = Town::new(seed, theme, false);
-        let size = (TOWN_WIDTH, TOWN_HEIGHT);
+        let size = map_size();
         Backdrop {
-            decor: Decor::new(&town, seed),
-            town,
+            home: Home::new(seed, false),
             particles: Particles::new(seed as u32 | 1),
             view: GridView::new(rl, thread, size, size),
-            sprites: TownSprites::load(rl, thread),
+            sprites: HomeSprites::load(rl, thread),
             theme,
             seed,
             accumulator: 0.0,
@@ -237,9 +216,8 @@ impl Backdrop {
         }
     }
 
-    fn rebuild_town(&mut self, seed: u64, theme: Theme) {
-        self.town = Town::new(seed, theme, false);
-        self.decor = Decor::new(&self.town, seed);
+    fn rebuild_home(&mut self, seed: u64, theme: Theme) {
+        self.home = Home::new(seed, false);
         self.particles.clear();
         self.view.invalidate();
         self.accumulator = 0.0;
@@ -250,21 +228,21 @@ impl Backdrop {
     pub fn configure_bench(&mut self, visible: bool) {
         self.visible = visible;
         self.timed = true;
-        self.rebuild_town(BENCH_SEED, Theme::Season(Season::Ete));
+        self.rebuild_home(BENCH_SEED, Theme::Season(Season::Ete));
     }
 
     pub fn reset_bench(&mut self) {
         self.visible = true;
         self.timed = false;
-        self.rebuild_town(self.seed, self.theme);
+        self.rebuild_home(self.seed, self.theme);
     }
 
     pub fn timings_ms(&self) -> (f32, f32) {
         (self.update_ms, self.draw_ms.get())
     }
 
-    pub fn phase(&self) -> TownPhase {
-        self.town.phase()
+    pub fn phase(&self) -> HomePhase {
+        self.home.phase()
     }
 
     pub fn update(
@@ -286,34 +264,39 @@ impl Backdrop {
         } else {
             ParticleLevel::Normal
         };
-        let blasts = advance_town(
-            &mut self.town,
+        let events = advance_home(
+            &mut self.home,
             &mut self.accumulator,
             frame_seconds,
             animated,
             economy,
         );
         if animated {
-            let screen = (rl.get_screen_width(), rl.get_screen_height());
             let step = frame_seconds.clamp(0.0, 0.1);
-            self.react(&blasts, level);
+            self.react(&events, level);
             self.particles.advance(step);
-            self.decor.advance(step, self.town.phase(), screen, level);
             self.flash = (self.flash - FLASH_DECAY_PER_SECOND * step).max(0.0);
         }
         self.view
-            .sync(rl, thread, &mut self.town.world, frame_seconds);
+            .sync(rl, thread, &mut self.home.world, frame_seconds);
         if let Some(started) = started {
             self.update_ms = started.elapsed().as_secs_f32() * 1000.0;
         }
     }
 
-    fn react(&mut self, blasts: &[Blast], level: ParticleLevel) {
-        let palette = decor::burst_palette(self.theme);
-        for blast in blasts {
+    fn react(&mut self, events: &Events, level: ParticleLevel) {
+        let burst: Vec<Rgba> = BURST_COLORS.iter().map(|value| Rgba::hex(*value)).collect();
+        for blast in &events.blasts {
             self.particles
-                .burst((blast.x, blast.y), blast.radius, &palette, level);
+                .burst((blast.x, blast.y), blast.radius, &burst, level);
             self.flash = (self.flash + FLASH_STEP).min(FLASH_MAX);
+        }
+        let sparks: Vec<Rgba> = PICKUP_COLORS
+            .iter()
+            .map(|value| Rgba::hex(*value))
+            .collect();
+        for pickup in &events.pickups {
+            self.particles.burst(*pickup, PICKUP_RADIUS, &sparks, level);
         }
     }
 
@@ -327,26 +310,15 @@ impl Backdrop {
 
     fn render(&self, d: &mut impl RaylibDraw, screen: (i32, i32), veil_alpha: f32) {
         let started = self.timed.then(Instant::now);
-        d.clear_background(color(decor::sky_for(self.theme)));
+        d.clear_background(color(sky_color(Some(theme_season(self.theme)))));
         if !self.visible {
             self.draw_ms.set(0.0);
             return;
         }
-        let cover = Cover::new((TOWN_WIDTH, TOWN_HEIGHT), screen);
-        let clock = if self.animated { self.town.clock } else { 0.0 };
-        let phase = self.town.phase();
-        for item in self.decor.behind_world() {
-            self.sprites.draw(d, &cover, &item);
-        }
+        let cover = Cover::new(map_size(), screen);
         self.view.draw_cover(d, screen);
-        let layers = [
-            self.decor.on_world(&self.town, clock),
-            decor::villager_items(&self.town),
-            decor::raid_items(&self.town),
-            self.decor.above(phase, clock),
-        ];
-        for item in layers.iter().flatten() {
-            self.sprites.draw(d, &cover, item);
+        for item in scene::placements(&self.home, self.animated) {
+            self.sprites.draw(d, &cover, &item);
         }
         for grain in self.particles.grains() {
             let at = cover.cell(grain.x.floor() as i32, grain.y.floor() as i32);
@@ -358,17 +330,16 @@ impl Backdrop {
                 color(faded(grain.tint, grain.alpha())),
             );
         }
-        self.decor.fall().draw(d, (cover.scale + 1) / 2);
         if self.flash > 0.0 {
             d.draw_rectangle(
                 0,
                 0,
                 screen.0,
                 screen.1,
-                color(faded(sf_assets::Rgba::hex(0xfffaf0), self.flash)),
+                color(faded(Rgba::hex(0xfffaf0), self.flash)),
             );
         }
-        let veil = faded(decor::veil_base(self.theme), veil_alpha);
+        let veil = faded(theme().background, veil_alpha);
         d.draw_rectangle(0, 0, screen.0, screen.1, color(veil));
         if let Some(started) = started {
             self.draw_ms.set(started.elapsed().as_secs_f32() * 1000.0);
@@ -379,7 +350,7 @@ impl Backdrop {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::town::plan::GROUND_Y;
+    use crate::home::people::{ECONOMY_COUNT, FULL_COUNT};
 
     #[test]
     fn sixty_hz_runs_one_tick_per_frame() {
@@ -424,12 +395,13 @@ mod tests {
 
     #[test]
     fn sprites_align_with_world_cells() {
+        let (width, height) = map_size();
         for screen in [(1280, 720), (844, 390), (390, 844), (800, 600)] {
-            let cover = Cover::new((TOWN_WIDTH, TOWN_HEIGHT), screen);
+            let cover = Cover::new((width, height), screen);
             let world = cover.world_rect();
             assert_eq!(cover.cell(0, 0), (world.x as i32, world.y as i32));
             assert_eq!(
-                cover.cell(TOWN_WIDTH, TOWN_HEIGHT),
+                cover.cell(width, height),
                 (
                     (world.x + world.width) as i32,
                     (world.y + world.height) as i32
@@ -439,38 +411,51 @@ mod tests {
             assert_eq!((b.0 - a.0, b.1 - a.1), (cover.scale, cover.scale));
             assert!(cover.origin.0 <= 0 && cover.origin.1 <= 0);
         }
-        let ground = Cover::new((TOWN_WIDTH, TOWN_HEIGHT), (1280, 720)).cell(0, GROUND_Y);
-        assert_eq!(ground.1, GROUND_Y * 4);
+        let ground = Cover::new((width, height), (1280, 720)).cell(0, 90);
+        assert_eq!(ground.1, 90 * 4);
     }
 
     #[test]
-    fn static_mode_keeps_a_calm_town() {
-        let mut town = Town::new(3, Theme::Season(Season::Ete), false);
+    fn static_mode_keeps_a_calm_map() {
+        let mut home = Home::new(3, false);
+        let before = home.world.checksum();
         let mut accumulator = 0.0;
         for _ in 0..(60 * 60) {
-            let blasts = advance_town(&mut town, &mut accumulator, FULL_TICK_SECONDS, false, false);
-            assert!(blasts.is_empty());
+            let events = advance_home(&mut home, &mut accumulator, FULL_TICK_SECONDS, false, false);
+            assert!(events.blasts.is_empty() && events.pickups.is_empty());
         }
-        assert_eq!(town.phase(), TownPhase::Calm);
-        assert_eq!(town.cycle.elapsed(), 0.0);
-        assert!(town.raid.bombers().is_empty());
-        for _ in 0..(60 * 12) {
-            advance_town(&mut town, &mut accumulator, FULL_TICK_SECONDS, true, false);
+        assert_eq!(home.phase(), HomePhase::Calm);
+        assert_eq!(home.cycle.elapsed(), 0.0);
+        assert!(home.raid.jets().is_empty());
+        assert_eq!(home.world.checksum(), before);
+        for _ in 0..(60 * 14) {
+            advance_home(&mut home, &mut accumulator, FULL_TICK_SECONDS, true, false);
         }
-        assert_ne!(town.phase(), TownPhase::Calm);
+        assert_ne!(home.phase(), HomePhase::Calm);
     }
 
     #[test]
-    fn economy_runs_the_town_at_half_rate() {
-        let mut full = Town::new(3, Theme::Season(Season::Ete), false);
-        let mut economy = Town::new(3, Theme::Season(Season::Ete), true);
+    fn economy_runs_the_scene_at_half_rate() {
+        let mut full = Home::new(3, false);
+        let mut economy = Home::new(3, true);
         let (mut a, mut b) = (0.0, 0.0);
         for _ in 0..120 {
-            advance_town(&mut full, &mut a, FULL_TICK_SECONDS, true, false);
-            advance_town(&mut economy, &mut b, FULL_TICK_SECONDS, true, true);
+            advance_home(&mut full, &mut a, FULL_TICK_SECONDS, true, false);
+            advance_home(&mut economy, &mut b, FULL_TICK_SECONDS, true, true);
         }
         assert!((full.clock - 2.0).abs() < 0.05);
         assert!((economy.clock - 2.0).abs() < 0.07);
-        assert_eq!(economy.crowd.visible().count(), 8);
+        assert_eq!(full.crowd.visible().count(), FULL_COUNT);
+        assert_eq!(economy.crowd.visible().count(), ECONOMY_COUNT);
+    }
+
+    #[test]
+    fn every_theme_has_a_sky_season() {
+        assert_eq!(theme_season(Theme::Season(Season::Hiver)), Season::Hiver);
+        assert_eq!(theme_season(Theme::Holiday(Holiday::Noel)), Season::Hiver);
+        assert_eq!(
+            theme_season(Theme::Holiday(Holiday::Halloween)),
+            Season::Automne
+        );
     }
 }

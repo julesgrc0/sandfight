@@ -1,0 +1,353 @@
+pub mod cycle;
+pub mod drop;
+pub mod ground;
+pub mod people;
+pub mod raid;
+pub mod rebuild;
+pub mod scene;
+
+use cycle::{HomeCycle, HomePhase};
+use drop::CargoDrop;
+use people::{ECONOMY_COUNT, FULL_COUNT, PICKUP_REACH, People, View};
+use raid::{Blast, Raid};
+use rebuild::{CELLS_PER_TICK, ECONOMY_CELLS_PER_TICK, Rebuild};
+use scene::SpriteSizes;
+use sf_core::Rng;
+use sf_game::{GameSettings, MapSize, TerrainMode, mapgen};
+use sf_sim::World;
+
+pub const MAP_PLAYERS: usize = 2;
+pub const PICKUP_HEIGHT: f32 = 6.0;
+pub const WORK_REACH: f32 = 12.0;
+
+pub fn unit(rng: &mut Rng) -> f32 {
+    (rng.next_u32() >> 8) as f32 / 16_777_216.0
+}
+
+pub fn span(rng: &mut Rng, low: f32, high: f32) -> f32 {
+    low + (high - low) * unit(rng)
+}
+
+pub fn map_size() -> (i32, i32) {
+    MapSize::Small.dimensions()
+}
+
+pub fn generated_map(seed: u64) -> World {
+    let settings = GameSettings {
+        map_size: MapSize::Small,
+        terrain: TerrainMode::Generated,
+        ..GameSettings::default()
+    };
+    mapgen::generate(&settings, MAP_PLAYERS, seed)
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Events {
+    pub blasts: Vec<Blast>,
+    pub pickups: Vec<(i32, i32)>,
+}
+
+pub struct Home {
+    pub world: World,
+    pub plan: World,
+    pub cycle: HomeCycle,
+    pub raid: Raid,
+    pub cargo: CargoDrop,
+    pub crowd: People,
+    pub clock: f32,
+    pub sizes: SpriteSizes,
+    rebuild: Rebuild,
+    targets: Vec<Option<i32>>,
+    economy: bool,
+}
+
+impl Home {
+    pub fn new(seed: u64, economy: bool) -> Home {
+        let plan = generated_map(seed);
+        let world = plan.clone();
+        let mut crowd = People::new(seed ^ 0x0511_1A6E, FULL_COUNT, &world);
+        crowd.active = if economy { ECONOMY_COUNT } else { FULL_COUNT };
+        let mut cargo = CargoDrop::new(seed ^ 0xC4A6_0D20);
+        cargo.start(&world);
+        Home {
+            world,
+            plan,
+            cycle: HomeCycle::new(),
+            raid: Raid::new(seed ^ 0xB0AB_5EED),
+            cargo,
+            crowd,
+            clock: 0.0,
+            sizes: SpriteSizes::load(),
+            rebuild: Rebuild::new(),
+            targets: Vec::new(),
+            economy,
+        }
+    }
+
+    pub fn phase(&self) -> HomePhase {
+        self.cycle.phase()
+    }
+
+    pub fn set_economy(&mut self, economy: bool) {
+        self.economy = economy;
+        self.crowd.active = if economy { ECONOMY_COUNT } else { FULL_COUNT };
+    }
+
+    pub fn is_rebuilt(&self) -> bool {
+        self.rebuild.is_rebuilt()
+    }
+
+    pub fn tick(&mut self, dt: f32) -> Events {
+        self.clock += dt;
+        let phase = self.cycle.phase();
+        let blasts = self
+            .raid
+            .step(&mut self.world, dt, phase == HomePhase::Raid);
+        if matches!(phase, HomePhase::Lull | HomePhase::Rebuild) && self.rebuild.refresh_due(dt) {
+            self.survey();
+        }
+        if phase == HomePhase::Rebuild {
+            self.work();
+        }
+        self.cargo.step(&self.world, dt);
+        let view = View {
+            targets: &self.targets,
+            crate_x: self.cargo.landed().map(|supply| supply.center_x()),
+            missiles: self.raid.missiles(),
+            blasts: &blasts,
+        };
+        self.crowd.update(&self.world, phase, dt, &view);
+        let pickups = self.collect();
+        self.world.step();
+        if let Some(started) = self.cycle.advance(dt, self.rebuild.is_rebuilt()) {
+            self.begin(started);
+        }
+        Events { blasts, pickups }
+    }
+
+    fn collect(&mut self) -> Vec<(i32, i32)> {
+        let Some(supply) = self.cargo.landed() else {
+            return Vec::new();
+        };
+        let (center, bottom) = (supply.center_x(), supply.bottom_y());
+        let reached = self.crowd.visible().any(|person| {
+            person.mode == people::Mode::Ground
+                && (person.x - center).abs() <= PICKUP_REACH
+                && (person.y + 1.0 - bottom).abs() <= PICKUP_HEIGHT
+        });
+        if reached && self.cargo.take().is_some() {
+            return vec![(center as i32, bottom as i32 - 2)];
+        }
+        Vec::new()
+    }
+
+    fn survey(&mut self) {
+        self.rebuild.refresh(&self.world, &self.plan);
+        self.targets = self.rebuild.assign(&self.crowd.positions());
+    }
+
+    fn work(&mut self) {
+        let budget = if self.economy {
+            ECONOMY_CELLS_PER_TICK
+        } else {
+            CELLS_PER_TICK
+        };
+        for (index, target) in self.targets.iter().enumerate() {
+            let Some(column) = target else {
+                continue;
+            };
+            let Some(worker) = self.crowd.people.get(index) else {
+                continue;
+            };
+            if (worker.x - *column as f32).abs() <= WORK_REACH {
+                self.rebuild.restore(&mut self.world, worker.x, budget);
+            }
+        }
+    }
+
+    fn begin(&mut self, phase: HomePhase) {
+        match phase {
+            HomePhase::Calm => self.cargo.start(&self.world),
+            HomePhase::Raid => {
+                self.raid.start();
+                self.crowd.forget_blasts();
+            }
+            HomePhase::Lull => self.survey(),
+            HomePhase::Rebuild => {
+                self.raid.clear();
+                self.survey();
+            }
+            HomePhase::Party => {
+                if !self.rebuild.is_rebuilt() {
+                    self.rebuild.refresh(&self.world, &self.plan);
+                    self.rebuild.restore_all(&mut self.world);
+                }
+                rebuild::top_up_liquids(&mut self.world, &self.plan);
+                self.targets.clear();
+            }
+            HomePhase::Alert => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_sim::MaterialKind;
+
+    const STEP: f32 = 1.0 / 60.0;
+
+    fn run(home: &mut Home, seconds: f32) -> Vec<HomePhase> {
+        let mut seen = vec![home.phase()];
+        for _ in 0..(seconds * 60.0) as usize {
+            home.tick(STEP);
+            if seen.last() != Some(&home.phase()) {
+                seen.push(home.phase());
+            }
+        }
+        seen
+    }
+
+    fn solid(material: sf_sim::Material) -> bool {
+        matches!(material.kind(), MaterialKind::Static | MaterialKind::Powder)
+    }
+
+    #[test]
+    fn the_backdrop_map_is_a_generated_map() {
+        let home = Home::new(21, false);
+        let expected = generated_map(21);
+        assert_eq!((home.world.width(), home.world.height()), (320, 180));
+        assert_eq!(home.world.checksum(), expected.checksum());
+        for y in 0..180 {
+            for x in 0..320 {
+                assert_eq!(home.world.material(x, y), expected.material(x, y));
+                assert_eq!(home.plan.material(x, y), expected.material(x, y));
+            }
+        }
+        assert_ne!(Home::new(22, false).world.checksum(), home.world.checksum());
+    }
+
+    #[test]
+    fn the_cycle_loops_in_order() {
+        let mut home = Home::new(31, false);
+        let seen = run(&mut home, 75.0);
+        assert!(seen.starts_with(&[
+            HomePhase::Calm,
+            HomePhase::Alert,
+            HomePhase::Raid,
+            HomePhase::Lull,
+            HomePhase::Rebuild,
+            HomePhase::Party,
+            HomePhase::Calm,
+            HomePhase::Alert,
+        ]));
+    }
+
+    #[test]
+    fn raid_carves_craters_in_the_map() {
+        let mut home = Home::new(32, false);
+        let mut explosions = 0;
+        let mut worst = 0;
+        for _ in 0..(40 * 60) {
+            explosions += home.tick(STEP).blasts.len();
+            if home.phase() == HomePhase::Lull {
+                worst = worst.max(rebuild::differences(&home.world, &home.plan).len());
+            }
+        }
+        assert!(explosions >= 8, "{explosions}");
+        assert!(worst > 150, "{worst}");
+    }
+
+    #[test]
+    fn rebuild_restores_the_original_map() {
+        let mut home = Home::new(33, false);
+        let mut seen_party = false;
+        for _ in 0..(60 * 60) {
+            home.tick(STEP);
+            if home.phase() == HomePhase::Party {
+                seen_party = true;
+                break;
+            }
+        }
+        assert!(seen_party);
+        let mut original = 0;
+        let mut back = 0;
+        for y in 0..180 {
+            for x in 0..320 {
+                let planned = home.plan.material(x, y);
+                if solid(planned) {
+                    original += 1;
+                    back += usize::from(home.world.material(x, y) == planned);
+                }
+            }
+        }
+        assert!(back * 100 >= original * 98, "{back} of {original}");
+        assert!(home.raid.missiles().is_empty());
+    }
+
+    #[test]
+    fn the_cargo_drop_lands_and_is_collected() {
+        let mut home = Home::new(34, false);
+        let mut released = false;
+        let mut pickups = 0;
+        for _ in 0..(70 * 60) {
+            let events = home.tick(STEP);
+            released |= home.cargo.supply().is_some();
+            pickups += events.pickups.len();
+            if pickups > 0 {
+                break;
+            }
+        }
+        assert!(released);
+        assert_eq!(pickups, 1);
+        assert!(home.cargo.supply().is_none());
+    }
+
+    #[test]
+    #[ignore]
+    fn update_cost_stays_within_budget() {
+        let mut home = Home::new(40, false);
+        let ticks = 90 * 60;
+        let mut worst = 0.0f32;
+        let started = std::time::Instant::now();
+        for _ in 0..ticks {
+            let tick_started = std::time::Instant::now();
+            home.tick(STEP);
+            worst = worst.max(tick_started.elapsed().as_secs_f32() * 1000.0);
+        }
+        let average = started.elapsed().as_secs_f32() * 1000.0 / ticks as f32;
+        println!("update average {average:.4} ms worst {worst:.4} ms");
+        assert!(average < 0.5, "{average}");
+    }
+
+    #[test]
+    fn home_is_deterministic_per_seed() {
+        let checksum = |seed| {
+            let mut home = Home::new(seed, false);
+            run(&mut home, 25.0);
+            home.world.checksum()
+        };
+        assert_eq!(checksum(5), checksum(5));
+        assert_ne!(checksum(5), checksum(6));
+    }
+
+    #[test]
+    fn economy_keeps_fewer_people() {
+        let mut home = Home::new(1, true);
+        assert_eq!(home.crowd.visible().count(), ECONOMY_COUNT);
+        home.set_economy(false);
+        assert_eq!(home.crowd.visible().count(), FULL_COUNT);
+    }
+
+    #[test]
+    fn a_whole_cycle_keeps_people_on_the_map() {
+        let mut home = Home::new(35, false);
+        for _ in 0..(80 * 60) {
+            home.tick(STEP);
+            for person in home.crowd.visible() {
+                assert!((0.0..320.0).contains(&person.x));
+                assert!((0.0..180.0).contains(&person.y));
+            }
+        }
+    }
+}

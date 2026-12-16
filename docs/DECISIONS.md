@@ -85,12 +85,11 @@
 - Commandes tactiles : Auto affiche la manette au premier toucher et la masque à la première touche ou au premier mouvement de souris, ignorés pendant 1 s après un toucher ; Toujours et Jamais forcent. La manette est dessinée au-dessus du combat seulement, avec des primitives raylib (pas de glyphe Unicode), à partir de la plus petite dimension de l'écran, sous la barre du haut et au-dessus de la carte de l'arme choisie ; une partie qui touche le menu des armes ouvert est désactivée.
 - Le bouton de mèche cycle de la mèche courante du jeu (fuse_seconds) vers la suivante, 1 à 5, et affiche cette valeur.
 - Réactions des personnages (reactions.rs) : purement visuelles et hors de Game, donc sans effet sur l'état, le hachage ni le réseau, et identiques en local et en ligne puisqu'elles lisent les mêmes événements. Reactions::observe reçoit tous les événements d'un pas de simulation en une fois, car la peur (explosion sans UnitDamaged) et l'étourdissement (UnitLanded avec UnitDamaged) dépendent du lot entier. Le hasard des répliques vient d'un XorShift local semé par l'horloge au lancement de la partie, jamais du Rng du jeu. Une chute blessante donne Étourdi à la place de Blessé. Le moteur travaille sur des tranches d'unités et un World pour être testé sans partie complète ; le dessin des bulles et les décalages de pose vivent dans reactions_view.rs (fonctions pures).
-- Ville du fond des menus : les façades sont en Rock et non en Wood, car le bois est inflammable (12/256) et l'herbe ou les feuilles encore plus ; le bois ne sert qu'aux volets et aux linteaux de porte.
-- walk_y ignore les cellules du plan situées au-dessus de la rue : les habitants passent devant les bâtiments et marchent sur les gravats, mais jamais sur les toits.
-- Les échanges Snow/Empty ne comptent pas comme dégâts, car la neige glisse sur les toits.
-- La ville est reconstruite quand deux relevés propres se suivent (environ 1 s après la dernière réparation).
-- Le point d'exclamation de l'alerte fait 1x2 cellules plus un point, soit 4 cellules de haut.
 - Backdrop::update garde sa signature ; le niveau de particules se déduit de l'Économie (Reduced en Économie, Normal sinon). Le banc graphique force le thème d'été dans configure_bench.
+- Le fond de l'accueil est une vraie carte générée (module home/) et utilise les sprites du jeu à la place de la ville et des sprites town_* : la carte d'origine (clone de la sortie de mapgen::generate) sert de plan de reconstruction, et les assets restent communs avec le combat.
+- Les échanges entre liquides et vide ne comptent pas comme dégâts (l'huile et l'eau coulent sans cesse) ; la Fête remplit à nouveau les liquides prévus par le plan. Les échanges Snow/Empty restent ignorés.
+- La carte est reconstruite quand deux relevés propres se suivent (matière mobile tolérée) ; un habitant bloqué plus de 1,5 s en allant vers un dégât ou une caisse réapparaît à la surface près de sa cible.
+- Les habitants du fond ne dépendent pas de la simulation du jeu : marche sur les cellules statiques ou poudreuses (feuilles traversables), montée de 3 cellules au plus, saut jusqu'à 8, nage vers la rive.
 
 ## Web et site
 
