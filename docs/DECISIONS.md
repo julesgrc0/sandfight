@@ -84,6 +84,12 @@
 - Les touchers sont lus en wasm seulement (get_touch_point_count) : natif, raylib remplit déjà la souris et un toucher ne doit pas être compté deux fois. En wasm, raylib convertit le premier doigt en souris et le deuxième en clic droit ; tant qu'un doigt est posé, les champs souris de FrameInput sont donc remplacés par ceux du toucher (un doigt de terrain = clic gauche, deux doigts = right_down plus mouse_delta du centre pour déplacer la caméra, écart des doigts = molette). Le bac à sable et la construction reprennent ce chemin sans autre code, et raygui valide un toucher d'au moins une image à la relâche.
 - Commandes tactiles : Auto affiche la manette au premier toucher et la masque à la première touche ou au premier mouvement de souris, ignorés pendant 1 s après un toucher ; Toujours et Jamais forcent. La manette est dessinée au-dessus du combat seulement, avec des primitives raylib (pas de glyphe Unicode), à partir de la plus petite dimension de l'écran, sous la barre du haut et au-dessus de la carte de l'arme choisie ; une partie qui touche le menu des armes ouvert est désactivée.
 - Le bouton de mèche cycle de la mèche courante du jeu (fuse_seconds) vers la suivante, 1 à 5, et affiche cette valeur.
+- Ville du fond des menus : les façades sont en Rock et non en Wood, car le bois est inflammable (12/256) et l'herbe ou les feuilles encore plus ; le bois ne sert qu'aux volets et aux linteaux de porte.
+- walk_y ignore les cellules du plan situées au-dessus de la rue : les habitants passent devant les bâtiments et marchent sur les gravats, mais jamais sur les toits.
+- Les échanges Snow/Empty ne comptent pas comme dégâts, car la neige glisse sur les toits.
+- La ville est reconstruite quand deux relevés propres se suivent (environ 1 s après la dernière réparation).
+- Le point d'exclamation de l'alerte fait 1x2 cellules plus un point, soit 4 cellules de haut.
+- Backdrop::update garde sa signature ; le niveau de particules se déduit de l'Économie (Reduced en Économie, Normal sinon). Le banc graphique force le thème d'été dans configure_bench.
 
 ## Web et site
 

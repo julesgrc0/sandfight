@@ -217,6 +217,8 @@ Style : cartes (fond panneau, bordure de 2 unités, ombre noire dure de 4 unité
 
 Fond des menus : un monde sf-sim de 320x180 généré par `mapgen::generate` (graine tirée au lancement) reçoit une pluie de sable (2 grains par tick, 4000 au plus), simulé à pas fixe, affiché en plein écran à l'échelle entière qui couvre l'écran (filtre point, recadrage centré) sous un voile à 60 % de la couleur de fond. Animations désactivées : image figée ; préréglage Économie : 30 Hz.
 
+Ville du fond : le fond du menu principal est une petite ville vivante dont le plan est déterministe (rue, bâtiments en pierre avec volets et linteaux de porte en bois, habitants). Le calendrier choisit un thème (saison ou fête) qui règle la palette, la météo et les décors. Un cycle Calme, Alerte, Raid, Reconstruction, Accalmie, Fête fait attaquer la ville par un raid puis la relève : les habitants fuient, réparent les dégâts, puis la fête reprend. Les habitants marchent dans la rue, devant les bâtiments, et jamais sur les toits.
+
 Rendu : la grille vit dans une texture de sa taille (filtre point) mise à jour par rectangles sales et affichée par une caméra 2D (zoom entier de 1x à 6x, déplacement, suivi de l'unité active et des projectiles). Sprites et particules à l'échelle de la grille ; UI à la résolution de l'écran avec une police pixel en facteur entier.
 
 Entrées : une couche d'actions (gauche, droite, saut, viser, tirer, choisir une arme, cible, caméra) alimentée par le clavier, la souris et plus tard le tactile.
