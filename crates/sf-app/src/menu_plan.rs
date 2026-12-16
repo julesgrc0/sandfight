@@ -6,7 +6,7 @@ pub const MENU_WIDTH: i32 = 200;
 pub const MENU_GAP: i32 = 2;
 const EDGE: i32 = 4;
 const COARSE_BUTTON: i32 = 20;
-const COARSE_LABEL: i32 = 10;
+const COARSE_LABEL: i32 = 8;
 const FINE_BUTTON: i32 = 16;
 const COARSE_LEGEND: i32 = 6;
 const FINE_LEGEND: i32 = 8;
@@ -406,6 +406,7 @@ pub fn settings_items() -> Vec<Item> {
         Item::Label,
         Item::Button,
         Item::Label,
+        Item::Button,
         Item::Button,
         Item::Button,
     ]

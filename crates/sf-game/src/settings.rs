@@ -75,11 +75,41 @@ impl TerrainMode {
     }
 }
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AimGuide {
+    Off,
+    #[default]
+    Short,
+    Full,
+}
+
+impl AimGuide {
+    pub const ALL: [AimGuide; 3] = [AimGuide::Off, AimGuide::Short, AimGuide::Full];
+
+    pub fn next(self) -> AimGuide {
+        match self {
+            AimGuide::Off => AimGuide::Short,
+            AimGuide::Short => AimGuide::Full,
+            AimGuide::Full => AimGuide::Off,
+        }
+    }
+
+    pub fn name_fr(self) -> &'static str {
+        match self {
+            AimGuide::Off => "Désactivée",
+            AimGuide::Short => "Début de courbe",
+            AimGuide::Full => "Complète",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct GameSettings {
     pub map_size: MapSize,
     #[serde(default)]
     pub terrain: TerrainMode,
+    #[serde(default)]
+    pub aim_guide: AimGuide,
     pub max_players: u8,
     pub units_per_player: u8,
     pub unit_hp: i32,
@@ -109,6 +139,7 @@ impl Default for GameSettings {
         GameSettings {
             map_size: MapSize::Medium,
             terrain: TerrainMode::Drawn,
+            aim_guide: AimGuide::Short,
             max_players: 4,
             units_per_player: 2,
             unit_hp: 100,
@@ -145,6 +176,7 @@ impl GameSettings {
         GameSettings {
             map_size: self.map_size,
             terrain: self.terrain,
+            aim_guide: self.aim_guide,
             max_players: self.max_players.clamp(2, 8),
             units_per_player: self.units_per_player.clamp(1, 4),
             unit_hp: self.unit_hp.clamp(10, MAX_HP),

@@ -244,6 +244,10 @@ impl Game {
             .map_or(0, |table| table[weapon.index()])
     }
 
+    pub fn charging(&self) -> bool {
+        self.charging
+    }
+
     pub fn power(&self) -> u32 {
         self.power
     }

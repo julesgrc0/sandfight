@@ -1082,6 +1082,11 @@ impl UiResources {
         {
             actions.push(SetupAction::TurnSeconds(seconds));
         }
+        let guide_rect = plan.take().cell(metrics, 1, 0, 1);
+        let guide_label = format!("Courbe de tir : {}", settings.aim_guide.name_fr());
+        if self.button(d, bounds(&guide_rect), &guide_label) {
+            actions.push(SetupAction::AimGuide(settings.aim_guide.next()));
+        }
         let mut wind_on = settings.wind;
         let mut fall_on = settings.fall_damage;
         let slot = plan.take();

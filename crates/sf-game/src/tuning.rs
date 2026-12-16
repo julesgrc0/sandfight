@@ -66,4 +66,5 @@ pub const CRATE_FALL_TICKS: u32 = 2;
 pub const CRATE_MARGIN: i32 = 8;
 pub const CRATE_HEAL: i32 = 25;
 pub const MAX_AMMO: i8 = 9;
+pub const CRATE_AMMO: i8 = 1;
 pub const SUDDEN_DEATH_RISE: i32 = 4;

@@ -1,0 +1,387 @@
+use crate::layout::Rect;
+use crate::theme::theme;
+use sf_assets::Rgba;
+use sf_core::IVec2;
+use sf_game::{
+    AimGuide, Aiming, CRATE_AMMO, CRATE_HEAL, CrateKind, Game, POWER_TICKS, Phase, Trajectory,
+    WeaponKind, aim_trajectory, sight_line,
+};
+
+pub const SHORT_TICKS: u32 = 25;
+pub const FULL_TICKS: u32 = 400;
+pub const REFERENCE_POWER: u32 = POWER_TICKS / 2;
+pub const SHORT_SIGHT: i32 = 30;
+pub const DOT_SPACING_TICKS: usize = 3;
+pub const GAUGE_WIDTH: i32 = 20;
+pub const GAUGE_HEIGHT: i32 = 2;
+const TINT_STEPS: f32 = 6.0;
+const CROSS_OFFSETS: [(i32, i32); 5] = [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GuideShape {
+    Arc(Trajectory),
+    Line { from: IVec2, to: IVec2 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GuideKey {
+    unit: u8,
+    at: IVec2,
+    aim_degrees: i32,
+    facing: i32,
+    power: u32,
+    wind: i32,
+    weapon: WeaponKind,
+    fuse_seconds: u8,
+    mode: AimGuide,
+}
+
+impl GuideKey {
+    fn of(game: &Game, mode: AimGuide) -> Option<GuideKey> {
+        if mode == AimGuide::Off || game.phase() != Phase::Action {
+            return None;
+        }
+        let unit = game.units().get(usize::from(game.active_unit()?))?;
+        let weapon = game.selected_weapon();
+        let power = match weapon.spec().aiming {
+            Aiming::AngleAndPower if game.charging() => game.power().max(1),
+            Aiming::AngleAndPower => REFERENCE_POWER,
+            Aiming::Angle => 0,
+            _ => return None,
+        };
+        Some(GuideKey {
+            unit: unit.id,
+            at: unit.center(),
+            aim_degrees: unit.aim_degrees,
+            facing: unit.facing.sign(),
+            power,
+            wind: game.wind(),
+            weapon,
+            fuse_seconds: game.fuse_seconds(),
+            mode,
+        })
+    }
+
+    fn shape(&self, game: &Game) -> Option<GuideShape> {
+        let unit = game.units().get(usize::from(self.unit))?;
+        let full = self.mode == AimGuide::Full;
+        Some(match self.weapon.spec().aiming {
+            Aiming::AngleAndPower => {
+                let ticks = if full { FULL_TICKS } else { SHORT_TICKS };
+                GuideShape::Arc(aim_trajectory(game, unit, self.weapon, self.power, ticks))
+            }
+            _ => {
+                let reach = (!full).then_some(SHORT_SIGHT);
+                let (from, to) = sight_line(game, unit, reach);
+                GuideShape::Line { from, to }
+            }
+        })
+    }
+}
+
+#[derive(Default)]
+pub struct AimGuideCache {
+    key: Option<GuideKey>,
+    shape: Option<GuideShape>,
+    computations: u32,
+}
+
+impl AimGuideCache {
+    pub fn refresh(
+        &mut self,
+        game: &Game,
+        mode: AimGuide,
+        local_turn: bool,
+    ) -> Option<&GuideShape> {
+        let key = GuideKey::of(game, mode).filter(|_| local_turn);
+        if key != self.key {
+            self.shape = key.and_then(|key| key.shape(game));
+            self.key = key;
+            self.computations += 1;
+        }
+        self.shape.as_ref()
+    }
+
+    pub fn computations(&self) -> u32 {
+        self.computations
+    }
+}
+
+#[derive(Default)]
+pub struct PowerMarks {
+    marks: Vec<Option<u32>>,
+    last_charge: u32,
+}
+
+impl PowerMarks {
+    pub fn observe(&mut self, game: &Game) {
+        if game.charging() {
+            self.last_charge = game.power().max(1);
+        }
+    }
+
+    pub fn fired(&mut self, player: u8) {
+        let index = usize::from(player);
+        if self.marks.len() <= index {
+            self.marks.resize(index + 1, None);
+        }
+        self.marks[index] = Some(self.last_charge.clamp(1, POWER_TICKS));
+        self.last_charge = 0;
+    }
+
+    pub fn mark(&self, player: u8) -> Option<u32> {
+        self.marks.get(usize::from(player)).copied().flatten()
+    }
+}
+
+pub fn power_fraction(power: u32) -> f32 {
+    power.min(POWER_TICKS) as f32 / POWER_TICKS as f32
+}
+
+pub fn power_percent(power: u32) -> u32 {
+    (power.min(POWER_TICKS) * 100 + POWER_TICKS / 2) / POWER_TICKS
+}
+
+pub fn gauge_tint(fraction: f32) -> Rgba {
+    let colors = theme();
+    let step = (fraction.clamp(0.0, 1.0) * TINT_STEPS).round() / TINT_STEPS;
+    if step <= 0.5 {
+        crate::gfx::mixed(colors.accent, colors.button_pressed, step * 2.0)
+    } else {
+        crate::gfx::mixed(colors.button_pressed, colors.danger, (step - 0.5) * 2.0)
+    }
+}
+
+pub fn guide_dots(guide: &GuideShape) -> Vec<(i32, i32)> {
+    match guide {
+        GuideShape::Arc(path) => {
+            let mut dots: Vec<(i32, i32)> = path
+                .points
+                .iter()
+                .skip(DOT_SPACING_TICKS - 1)
+                .step_by(DOT_SPACING_TICKS)
+                .map(|point| (point.x, point.y))
+                .collect();
+            if let Some(impact) = path.impact {
+                dots.extend(CROSS_OFFSETS.map(|(dx, dy)| (impact.x + dx, impact.y + dy)));
+            }
+            dots
+        }
+        GuideShape::Line { from, to } => {
+            let (dx, dy) = ((to.x - from.x) as f32, (to.y - from.y) as f32);
+            let length = dx.hypot(dy);
+            let steps = (length / DOT_SPACING_TICKS as f32) as i32;
+            (1..=steps)
+                .map(|step| {
+                    let t = (step * DOT_SPACING_TICKS as i32) as f32 / length;
+                    (
+                        from.x + (dx * t).round() as i32,
+                        from.y + (dy * t).round() as i32,
+                    )
+                })
+                .collect()
+        }
+    }
+}
+
+pub struct GaugeRects {
+    pub frame: Rect,
+    pub track: Rect,
+    pub fill: Rect,
+    pub mark: Option<Rect>,
+}
+
+pub fn gauge_rects(
+    center_x: i32,
+    top: i32,
+    zoom: f32,
+    power: u32,
+    mark: Option<u32>,
+) -> GaugeRects {
+    let unit = zoom.round().max(1.0) as i32;
+    let inner_width = GAUGE_WIDTH * unit;
+    let inner_height = GAUGE_HEIGHT * unit;
+    let frame = Rect {
+        x: center_x - inner_width / 2 - unit,
+        y: top,
+        w: inner_width + 2 * unit,
+        h: inner_height + 2 * unit,
+    };
+    let track = Rect {
+        x: frame.x + unit,
+        y: frame.y + unit,
+        w: inner_width,
+        h: inner_height,
+    };
+    let fill = Rect {
+        w: (inner_width as f32 * power_fraction(power)).round() as i32,
+        ..track
+    };
+    let mark = mark.map(|power| Rect {
+        x: track.x + (inner_width as f32 * power_fraction(power)).round() as i32 - unit / 2,
+        y: frame.y - unit,
+        w: unit,
+        h: frame.h + 2 * unit,
+    });
+    GaugeRects {
+        frame,
+        track,
+        fill,
+        mark,
+    }
+}
+
+pub fn crate_message(kind: CrateKind) -> String {
+    match kind {
+        CrateKind::Health => format!("+{CRATE_HEAL} PV"),
+        CrateKind::Ammo(weapon) => format!("+{CRATE_AMMO} {}", weapon.spec().name_fr),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_game::mapgen::generate;
+    use sf_game::{Buttons, GameSettings, MapSize, TerrainMode, TickInput};
+
+    fn battle(aim_guide: AimGuide) -> Game {
+        let settings = GameSettings {
+            map_size: MapSize::Small,
+            terrain: TerrainMode::Generated,
+            wind: false,
+            aim_guide,
+            ..GameSettings::default()
+        };
+        let world = generate(&settings, 2, 7);
+        let mut game = Game::new(settings, 2, &world, 7);
+        for _ in 0..600 {
+            if game.phase() == Phase::Action {
+                break;
+            }
+            game.step(&TickInput::default());
+        }
+        game
+    }
+
+    fn press(game: &mut Game, buttons: Buttons) {
+        game.step(&TickInput {
+            buttons,
+            commands: Vec::new(),
+        });
+    }
+
+    #[test]
+    fn short_guide_flies_at_most_twenty_five_ticks() {
+        let game = battle(AimGuide::Short);
+        let mut cache = AimGuideCache::default();
+        let Some(GuideShape::Arc(path)) = cache.refresh(&game, AimGuide::Short, true) else {
+            panic!("no arc");
+        };
+        assert!(path.points.len() <= SHORT_TICKS as usize);
+    }
+
+    #[test]
+    fn full_guide_ends_at_the_impact() {
+        let game = battle(AimGuide::Full);
+        let mut cache = AimGuideCache::default();
+        let Some(GuideShape::Arc(path)) = cache.refresh(&game, AimGuide::Full, true) else {
+            panic!("no arc");
+        };
+        assert_eq!(path.points.last().copied(), path.impact);
+    }
+
+    #[test]
+    fn off_and_foreign_turns_show_nothing() {
+        let game = battle(AimGuide::Off);
+        let mut cache = AimGuideCache::default();
+        assert!(cache.refresh(&game, AimGuide::Off, true).is_none());
+        assert!(cache.refresh(&game, AimGuide::Full, false).is_none());
+    }
+
+    #[test]
+    fn cache_is_reused_until_the_angle_changes() {
+        let mut game = battle(AimGuide::Full);
+        let mut cache = AimGuideCache::default();
+        cache.refresh(&game, AimGuide::Full, true);
+        let first = cache.computations();
+        press(&mut game, Buttons::empty());
+        cache.refresh(&game, AimGuide::Full, true);
+        assert_eq!(cache.computations(), first);
+        press(&mut game, Buttons::UP);
+        cache.refresh(&game, AimGuide::Full, true);
+        assert_eq!(cache.computations(), first + 1);
+    }
+
+    #[test]
+    fn arc_dots_are_spaced_every_three_ticks_with_a_cross_at_the_impact() {
+        let points: Vec<IVec2> = (0..9).map(|x| IVec2 { x, y: 0 }).collect();
+        let arc = GuideShape::Arc(Trajectory {
+            points,
+            impact: None,
+        });
+        assert_eq!(guide_dots(&arc), vec![(2, 0), (5, 0), (8, 0)]);
+        let hit = GuideShape::Arc(Trajectory {
+            points: vec![IVec2 { x: 1, y: 1 }],
+            impact: Some(IVec2 { x: 10, y: 10 }),
+        });
+        assert_eq!(guide_dots(&hit).len(), 5);
+    }
+
+    #[test]
+    fn line_dots_stay_on_the_segment() {
+        let line = GuideShape::Line {
+            from: IVec2 { x: 0, y: 0 },
+            to: IVec2 { x: 10, y: 0 },
+        };
+        assert_eq!(guide_dots(&line), vec![(3, 0), (6, 0), (9, 0)]);
+    }
+
+    #[test]
+    fn power_marks_remember_the_last_shot_per_player() {
+        let mut marks = PowerMarks::default();
+        assert_eq!(marks.mark(1), None);
+        marks.fired(1);
+        assert_eq!(marks.mark(1), Some(1));
+        assert_eq!(marks.mark(0), None);
+    }
+
+    #[test]
+    fn power_is_shown_as_a_percentage() {
+        assert_eq!(power_percent(0), 0);
+        assert_eq!(power_percent(45), 50);
+        assert_eq!(power_percent(POWER_TICKS), 100);
+        assert_eq!(power_percent(POWER_TICKS * 2), 100);
+        assert_eq!(power_fraction(POWER_TICKS / 3), 1.0 / 3.0);
+    }
+
+    #[test]
+    fn gauge_goes_from_accent_to_danger_in_steps() {
+        let colors = theme();
+        assert_eq!(gauge_tint(0.0), colors.accent);
+        assert_eq!(gauge_tint(1.0), colors.danger);
+        assert_eq!(gauge_tint(0.50), colors.button_pressed);
+        assert_eq!(gauge_tint(0.51), gauge_tint(0.5));
+    }
+
+    #[test]
+    fn gauge_fill_follows_the_power_inside_a_one_cell_frame() {
+        let empty = gauge_rects(100, 50, 2.0, 0, None);
+        assert_eq!(empty.fill.w, 0);
+        assert_eq!(empty.track.x - empty.frame.x, 2);
+        assert_eq!(empty.track.w, GAUGE_WIDTH * 2);
+        let half = gauge_rects(100, 50, 2.0, POWER_TICKS / 2, None);
+        assert_eq!(half.fill.w, GAUGE_WIDTH);
+        let full = gauge_rects(100, 50, 2.0, POWER_TICKS, Some(POWER_TICKS / 2));
+        assert_eq!(full.fill.w, full.track.w);
+        let mark = full.mark.expect("mark");
+        assert!(mark.x > full.track.x && mark.x < full.track.x + full.track.w);
+    }
+
+    #[test]
+    fn crate_messages_name_what_was_picked() {
+        assert_eq!(crate_message(CrateKind::Health), "+25 PV");
+        let message = crate_message(CrateKind::Ammo(WeaponKind::Rocket));
+        assert_eq!(message, format!("+1 {}", WeaponKind::Rocket.spec().name_fr));
+        assert!(message.starts_with("+1 "));
+    }
+}
