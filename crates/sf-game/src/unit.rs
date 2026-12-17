@@ -1,9 +1,11 @@
 use crate::path::line_walk;
 use crate::tuning::{
-    ACID_DAMAGE, CLIMB_RELEASE_JUMP, CLIMB_TICKS_PER_CELL, DROWN_DAMAGE, FALL_DAMAGE_PER_SPEED,
-    FIRE_DAMAGE, GRAVITY, HAZARD_INTERVAL_TICKS, JUMP_BACK, JUMP_FORWARD, LAVA_DAMAGE,
-    LIQUID_FALL_SPEED, LIQUID_WALK_TICKS_PER_CELL, MAX_FALL_SPEED, MAX_STEP_UP,
-    PARACHUTE_DRIFT_PER_WIND, PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED, UNIT_HEIGHT, UNIT_WIDTH,
+    ACID_DAMAGE, BURN_DAMAGE, BURN_TICKS, CLIMB_RELEASE_JUMP, CLIMB_TICKS_PER_CELL, DROWN_DAMAGE,
+    ESCAPE_HOP, ESCAPE_HOP_TICKS, ESCAPE_RADIUS, FALL_DAMAGE_PER_SPEED, FIRE_DAMAGE, GRAVITY,
+    HAZARD_INTERVAL_TICKS, JUMP_BACK, JUMP_FORWARD, LAVA_DAMAGE, LAVA_LAKE_CELLS, LAVA_POOL_DAMAGE,
+    LAVA_SPLASH_CELLS, LAVA_SPLASH_DAMAGE, LIQUID_FALL_SPEED, LIQUID_RISE_SPEED,
+    LIQUID_WALK_TICKS_PER_CELL, MAX_FALL_SPEED, MAX_STEP_UP, PARACHUTE_DRIFT_PER_WIND,
+    PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED, SINK_TICKS, UNIT_HEIGHT, UNIT_WIDTH,
     WALK_TICKS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
@@ -50,6 +52,11 @@ pub struct Unit {
     pub aim_degrees: i32,
     pub walk_clock: u32,
     pub hazard_clock: u32,
+    pub sink_ticks: u32,
+    pub burning_ticks: u32,
+    pub escape_clock: u32,
+    pub watched_hp: i32,
+    pub at_surface: bool,
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -82,7 +89,20 @@ impl Unit {
             aim_degrees: 0,
             walk_clock: 0,
             hazard_clock: 0,
+            sink_ticks: 0,
+            burning_ticks: 0,
+            escape_clock: 0,
+            watched_hp: hp,
+            at_surface: false,
         }
+    }
+
+    pub fn floating(&self) -> bool {
+        self.at_surface
+    }
+
+    pub fn burning(&self) -> bool {
+        self.burning_ticks > 0
     }
 
     pub fn rect(&self) -> IRect {
@@ -150,25 +170,206 @@ pub fn step_unit(
     if !unit.alive || unit.motion == Motion::Aboard {
         return step;
     }
-    if !world.rect_blocked(unit.rect()) {
+    unit.sink_ticks = unit.sink_ticks.saturating_sub(1);
+    unit.at_surface = false;
+    let blocked = world.rect_blocked(unit.rect());
+    let in_water = !blocked && count_water(world, unit.rect()) >= LIQUID_CELLS_TO_SWIM;
+    note_water_damage(unit, in_water);
+    if !blocked {
         let liquid = world.count_in_rect(unit.rect(), is_liquid) >= LIQUID_CELLS_TO_SWIM;
-        if unit.motion == Motion::Grounded {
-            step_grounded(unit, world, control, liquid, &mut step);
+        let escaping = is_escaping(unit, world);
+        let control = if escaping && is_walking_motion(unit.motion) {
+            UnitControl::default()
+        } else {
+            control
+        };
+        if escaping {
+            escape_hop(unit, world, liquid);
+        } else {
+            unit.escape_clock = 0;
         }
-        if unit.motion == Motion::Climbing {
-            step_climbing(unit, world, control);
-            if unit.motion == Motion::Airborne && (control.jump || control.backflip) {
-                step.jumped = true;
-            }
-        }
-        if matches!(unit.motion, Motion::Airborne | Motion::Parachute) {
-            step_flying(unit, world, control, wind, fall_damage, liquid, &mut step);
+        if floats(unit, in_water) {
+            step_floating(unit, world, control, &mut step);
+        } else {
+            step_on_foot_or_air(unit, world, control, wind, fall_damage, liquid, &mut step);
         }
     }
+    note_water_damage(unit, in_water);
     if unit.alive {
         apply_hazards(unit, world, &mut step);
     }
+    unit.watched_hp = unit.hp;
     step
+}
+
+fn step_on_foot_or_air(
+    unit: &mut Unit,
+    world: &World,
+    control: UnitControl,
+    wind: i32,
+    fall_damage: bool,
+    liquid: bool,
+    step: &mut UnitStep,
+) {
+    if unit.motion == Motion::Grounded {
+        step_grounded(unit, world, control, liquid, step);
+    }
+    if unit.motion == Motion::Climbing {
+        step_climbing(unit, world, control);
+        if unit.motion == Motion::Airborne && (control.jump || control.backflip) {
+            step.jumped = true;
+        }
+    }
+    if matches!(unit.motion, Motion::Airborne | Motion::Parachute) {
+        step_flying(unit, world, control, wind, fall_damage, liquid, step);
+    }
+}
+
+fn is_walking_motion(motion: Motion) -> bool {
+    matches!(motion, Motion::Grounded | Motion::Airborne)
+}
+
+fn count_water(world: &World, rect: IRect) -> u32 {
+    world.count_in_rect(rect, |material| material == Material::Water)
+}
+
+fn note_water_damage(unit: &mut Unit, in_water: bool) {
+    if unit.hp < unit.watched_hp && in_water {
+        unit.sink_ticks = SINK_TICKS;
+        if unit.motion == Motion::Grounded {
+            unit.motion = Motion::Airborne;
+            unit.vel = FxVec2::ZERO;
+        }
+    }
+    unit.watched_hp = unit.hp;
+}
+
+fn floats(unit: &Unit, in_water: bool) -> bool {
+    in_water
+        && unit.sink_ticks == 0
+        && match unit.motion {
+            Motion::Grounded => true,
+            Motion::Airborne => unit.vel.y >= Fx::ZERO,
+            _ => false,
+        }
+}
+
+fn step_floating(unit: &mut Unit, world: &World, control: UnitControl, step: &mut UnitStep) {
+    unit.motion = Motion::Grounded;
+    let rect = unit.rect();
+    let head = IRect::new(rect.min_x, rect.min_y, rect.max_x, rect.min_y + 2);
+    let rising = count_water(world, head) > 0;
+    unit.vel = if rising {
+        FxVec2::new(Fx::ZERO, -LIQUID_RISE_SPEED)
+    } else {
+        FxVec2::ZERO
+    };
+    if rising {
+        fly(unit, world);
+    }
+    unit.vel = FxVec2::ZERO;
+    unit.at_surface = !rising;
+    let direction = i32::from(control.right) - i32::from(control.left);
+    if control.jump && direction != 0 {
+        unit.facing = facing_of(direction);
+    }
+    if launch(unit, control, step) {
+        return;
+    }
+    if !step_walk_clock(unit, direction, LIQUID_WALK_TICKS_PER_CELL) {
+        return;
+    }
+    if let Some(target) = sideways_target(world, unit.pos.floor(), direction) {
+        unit.pos = FxVec2::from_ints(target.x, target.y);
+    }
+}
+
+fn launch(unit: &mut Unit, control: UnitControl, step: &mut UnitStep) -> bool {
+    if !(control.jump || control.backflip) {
+        return false;
+    }
+    let launch = if control.jump {
+        JUMP_FORWARD
+    } else {
+        JUMP_BACK
+    };
+    unit.vel = FxVec2::new(launch.x * unit.facing.sign(), launch.y);
+    unit.motion = Motion::Airborne;
+    step.jumped = true;
+    true
+}
+
+fn step_walk_clock(unit: &mut Unit, direction: i32, ticks_per_cell: u32) -> bool {
+    if direction == 0 {
+        unit.walk_clock = 0;
+        return false;
+    }
+    unit.facing = facing_of(direction);
+    unit.walk_clock += 1;
+    if unit.walk_clock < ticks_per_cell {
+        return false;
+    }
+    unit.walk_clock = 0;
+    true
+}
+
+fn is_escaping(unit: &Unit, world: &World) -> bool {
+    unit.burning() || count_lava(world, unit.rect().expand(1)) > 0
+}
+
+fn count_lava(world: &World, rect: IRect) -> u32 {
+    world.count_in_rect(rect, |material| material == Material::Lava)
+}
+
+fn escape_hop(unit: &mut Unit, world: &World, liquid: bool) {
+    let eligible = match unit.motion {
+        Motion::Grounded => true,
+        Motion::Airborne => liquid,
+        _ => false,
+    };
+    if !eligible {
+        return;
+    }
+    unit.escape_clock += 1;
+    if unit.escape_clock < ESCAPE_HOP_TICKS {
+        return;
+    }
+    unit.escape_clock = 0;
+    let direction = escape_direction(world, unit);
+    unit.vel = FxVec2::new(ESCAPE_HOP.x * direction, ESCAPE_HOP.y);
+    unit.motion = Motion::Airborne;
+    if direction != 0 {
+        unit.facing = facing_of(direction);
+    }
+}
+
+pub fn escape_direction(world: &World, unit: &Unit) -> i32 {
+    let rect = unit.rect();
+    let center = rect.min_x + UNIT_WIDTH / 2;
+    if is_safe_column(world, rect, center) {
+        return 0;
+    }
+    for distance in 1..=ESCAPE_RADIUS {
+        for sign in [-1, 1] {
+            if is_safe_column(world, rect, center + sign * distance) {
+                return sign;
+            }
+        }
+    }
+    0
+}
+
+fn is_safe_column(world: &World, rect: IRect, x: i32) -> bool {
+    if !world.in_bounds(x, rect.max_y + 1) || !world.is_blocking(x, rect.max_y + 1) {
+        return false;
+    }
+    let reach = UNIT_WIDTH / 2 + 1;
+    (x - reach..=x + reach)
+        .filter(|&column| world.in_bounds(column, rect.min_y))
+        .all(|column| {
+            (rect.min_y..=rect.max_y)
+                .all(|y| !matches!(world.material(column, y), Material::Lava | Material::Fire))
+        })
 }
 
 fn step_grounded(
@@ -186,33 +387,17 @@ fn step_grounded(
     if control.jump && direction != 0 {
         unit.facing = facing_of(direction);
     }
-    if control.jump || control.backflip {
-        let launch = if control.jump {
-            JUMP_FORWARD
-        } else {
-            JUMP_BACK
-        };
-        unit.vel = FxVec2::new(launch.x * unit.facing.sign(), launch.y);
-        unit.motion = Motion::Airborne;
-        step.jumped = true;
+    if launch(unit, control, step) {
         return;
     }
-    if direction == 0 {
-        unit.walk_clock = 0;
-        return;
-    }
-    unit.facing = facing_of(direction);
-    unit.walk_clock += 1;
     let ticks_per_cell = if liquid {
         LIQUID_WALK_TICKS_PER_CELL
     } else {
         WALK_TICKS_PER_CELL
     };
-    if unit.walk_clock < ticks_per_cell {
-        return;
+    if step_walk_clock(unit, direction, ticks_per_cell) {
+        walk_one_cell(unit, world, direction);
     }
-    unit.walk_clock = 0;
-    walk_one_cell(unit, world, direction);
 }
 
 fn facing_of(direction: i32) -> Facing {
@@ -434,26 +619,50 @@ fn hurt(unit: &mut Unit, amount: i32, step: &mut UnitStep) {
 }
 
 fn apply_hazards(unit: &mut Unit, world: &World, step: &mut UnitStep) {
+    let around = unit.rect().expand(1);
+    let touching = |material: Material| world.count_in_rect(around, |m| m == material) > 0;
+    if unit.burning_ticks > 0 {
+        unit.burning_ticks = if touching(Material::Water) {
+            0
+        } else {
+            unit.burning_ticks - 1
+        };
+    }
     unit.hazard_clock += 1;
     if unit.hazard_clock < HAZARD_INTERVAL_TICKS {
         return;
     }
     unit.hazard_clock = 0;
     let rect = unit.rect();
-    let around = rect.expand(1);
-    let touching = |material: Material| world.count_in_rect(around, |m| m == material) > 0;
     let top_row = IRect::new(rect.min_x, rect.min_y, rect.max_x, rect.min_y);
-    let submerged = world.count_in_rect(top_row, |m| m == Material::Water) == UNIT_WIDTH as u32;
-    let amount = if touching(Material::Lava) {
-        LAVA_DAMAGE
+    let submerged = count_water(world, top_row) == UNIT_WIDTH as u32;
+    let lava = count_lava(world, around);
+    let fire = touching(Material::Fire);
+    if lava > 0 || fire {
+        unit.burning_ticks = BURN_TICKS;
+    }
+    let amount = if lava > 0 {
+        lava_damage(lava)
     } else if touching(Material::Acid) {
         ACID_DAMAGE
-    } else if touching(Material::Fire) {
+    } else if fire {
         FIRE_DAMAGE
+    } else if unit.burning() {
+        BURN_DAMAGE
     } else if submerged {
         DROWN_DAMAGE
     } else {
         0
     };
     hurt(unit, amount, step);
+}
+
+fn lava_damage(cells: u32) -> i32 {
+    if cells <= LAVA_SPLASH_CELLS {
+        LAVA_SPLASH_DAMAGE
+    } else if cells < LAVA_LAKE_CELLS {
+        LAVA_POOL_DAMAGE
+    } else {
+        LAVA_DAMAGE
+    }
 }
