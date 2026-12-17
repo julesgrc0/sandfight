@@ -241,7 +241,7 @@ fn palette_view(
     theme: Theme,
 ) -> GridView {
     let mut view = GridView::new(rl, thread, size, size);
-    view.set_palette(home_look(theme).palette());
+    view.set_look(home_look(theme));
     view.set_cave_wall(true);
     view
 }
@@ -316,7 +316,7 @@ impl Backdrop {
         self.view.invalidate();
         self.accumulator = 0.0;
         self.flash = 0.0;
-        self.view.set_palette(home_look(theme).palette());
+        self.view.set_look(home_look(theme));
         self.theme = theme;
     }
 
@@ -391,7 +391,7 @@ impl Backdrop {
         let look = home_look(self.theme);
         self.scenery_level = level;
         self.scenery_view
-            .set_look(rl, thread, look.sprites(), &look.palette());
+            .set_look(rl, thread, look.sprites(), look.water());
         let blasts: Vec<(f32, f32)> = events
             .blasts
             .iter()

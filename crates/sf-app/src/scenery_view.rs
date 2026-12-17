@@ -1,19 +1,18 @@
 use crate::gfx::{color, faded, mixed};
-use crate::look::sky_bands;
+use crate::look::{Look as GameLook, WaterColors, sky_bands};
 use crate::scenery::{Layer, Scenery, SceneryItem};
 use crate::ui::rgba_texture;
 use raylib::prelude::*;
 use sf_assets::look::{Look, styled};
 use sf_assets::{Catalog, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_core::hash32;
-use sf_sim::{Material, RenderPalette};
+use sf_game::Season;
 
 const ISLAND_TINT: Rgba = Rgba::hex(0x6d8096);
 const BAND_EDGES: [f32; 3] = [0.6, 0.35, 0.15];
 const BAND_BLEND_ROWS: i32 = 2;
-const HORIZON_LINE_LIGHT: f32 = 0.3;
-const SEA_BAND_SKY: f32 = 0.25;
 const SEA_BAND_DEPTH: f32 = 0.08;
+const SEA_BAND_DEEPENING: f32 = 0.5;
 const SPARKLE_COUNT: u32 = 32;
 const SPARKLE_ROWS: i32 = 6;
 const SPARKLE_SECONDS: f32 = 0.5;
@@ -112,21 +111,14 @@ pub struct SeaColors {
     pub deep: Rgba,
 }
 
-pub fn sea_colors(palette: &RenderPalette, sky: Rgba) -> SeaColors {
-    let mut shades: Vec<Rgba> = palette
-        .colors(Material::Water)
-        .iter()
-        .map(|&[r, g, b, a]| Rgba { r, g, b, a })
-        .collect();
-    shades.sort_by_key(|shade| shade.luma());
-    let white = palette_color('w').unwrap_or(sky);
+pub fn sea_colors(water: WaterColors) -> SeaColors {
     SeaColors {
-        horizon: mixed(shades[3], white, HORIZON_LINE_LIGHT),
+        horizon: water.surface,
         shallow: [
-            mixed(shades[2], sky, SEA_BAND_SKY),
-            mixed(shades[1], sky, SEA_BAND_SKY),
+            water.body,
+            mixed(water.body, water.deep, SEA_BAND_DEEPENING),
         ],
-        deep: shades[0],
+        deep: water.deep,
     }
 }
 
@@ -140,7 +132,7 @@ pub struct SceneryView {
     sea: SeaColors,
     islands: Texture2D,
     checker: Texture2D,
-    applied: Option<(Look, RenderPalette)>,
+    applied: Option<(Look, WaterColors)>,
 }
 
 fn repeated(texture: Texture2D, thread: &RaylibThread) -> Texture2D {
@@ -167,7 +159,11 @@ impl SceneryView {
     pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) -> SceneryView {
         let bands = sky_bands(Look::Printemps);
         let sky = bands[2];
-        let palette = RenderPalette::standard();
+        let water = GameLook {
+            season: Season::Printemps,
+            holiday: None,
+        }
+        .water();
         let mut view = SceneryView {
             catalog,
             sprites: SpriteId::ALL.iter().map(|_| Vec::new()).collect(),
@@ -175,7 +171,7 @@ impl SceneryView {
             sky,
             seed: 0,
             bands,
-            sea: sea_colors(&palette, sky),
+            sea: sea_colors(water),
             islands: repeated(rgba_texture(rl, thread, &island_image(0, sky)), thread),
             checker: repeated(rgba_texture(rl, thread, &checker_image()), thread),
             applied: None,
@@ -216,16 +212,16 @@ impl SceneryView {
         rl: &mut RaylibHandle,
         thread: &RaylibThread,
         look: Look,
-        palette: &RenderPalette,
+        water: WaterColors,
     ) {
-        let wanted = (look, palette.clone());
+        let wanted = (look, water);
         if self.applied.as_ref() == Some(&wanted) {
             return;
         }
         self.applied = Some(wanted);
         self.bands = sky_bands(look);
         let sky = self.bands[2];
-        self.sea = sea_colors(palette, sky);
+        self.sea = sea_colors(water);
         if self.sky != sky {
             self.sky = sky;
             self.islands = repeated(
@@ -382,6 +378,30 @@ impl SceneryView {
         }
     }
 
+    pub fn draw_foreground(
+        &self,
+        d: &mut impl RaylibDraw,
+        scenery: &Scenery,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        for item in scenery.foreground_items() {
+            let Some(texture) = self.sprites[item.id as usize].get(item.frame) else {
+                continue;
+            };
+            let at = to_screen((item.x.round() as i32, item.y.round() as i32));
+            let (width, height) = (texture.width() as f32, texture.height() as f32);
+            d.draw_texture_pro(
+                texture,
+                Rectangle::new(0.0, 0.0, width, height),
+                Rectangle::new(at.0 as f32, at.1 as f32, width * zoom, height * zoom),
+                Vector2::zero(),
+                0.0,
+                color(faded(Rgba::hex(0xffffff), item.alpha)),
+            );
+        }
+    }
+
     fn draw_item(
         &self,
         d: &mut impl RaylibDraw,
@@ -414,6 +434,14 @@ impl SceneryView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn water() -> WaterColors {
+        GameLook {
+            season: Season::Printemps,
+            holiday: None,
+        }
+        .water()
+    }
 
     fn sky() -> Rgba {
         Rgba::hex(0x8fa3b0)
@@ -457,7 +485,7 @@ mod tests {
 
     #[test]
     fn sea_gets_darker_with_depth() {
-        let sea = sea_colors(&RenderPalette::standard(), sky());
+        let sea = sea_colors(water());
         assert!(sea.deep.luma() < sea.shallow[0].luma());
         assert!(sea.horizon.luma() > sea.shallow[1].luma());
     }

@@ -8,6 +8,22 @@ const FADE_FRACTION: f32 = 0.3;
 const MIN_SPEED: f32 = 18.0;
 const SPEED_PER_RADIUS: f32 = 2.4;
 const SAMPLE_COLORS: usize = 8;
+pub const FLAME_INTERVAL_SECONDS: f32 = 0.1;
+pub const FLAME_LIFE_SECONDS: f32 = 0.4;
+const FLAME_COLORS: [Rgba; 2] = [
+    Rgba {
+        r: 255,
+        g: 140,
+        b: 30,
+        a: 255,
+    },
+    Rgba {
+        r: 255,
+        g: 210,
+        b: 60,
+        a: 255,
+    },
+];
 pub const FALLBACK_COLOR: Rgba = Rgba {
     r: 194,
     g: 160,
@@ -91,6 +107,7 @@ pub fn palette_from_rgba(pixels: &[u8]) -> Vec<Rgba> {
 pub struct Particles {
     grains: Vec<Grain>,
     rng: XorShift,
+    flame_clock: f32,
 }
 
 impl Default for Particles {
@@ -104,6 +121,7 @@ impl Particles {
         Particles {
             grains: Vec::new(),
             rng: XorShift::new(seed),
+            flame_clock: 0.0,
         }
     }
 
@@ -156,6 +174,42 @@ impl Particles {
         }
     }
 
+    pub fn ignite(
+        &mut self,
+        dt: f32,
+        level: ParticleLevel,
+        heads: impl IntoIterator<Item = (f32, f32)> + Clone,
+    ) {
+        self.flame_clock += dt.max(0.0);
+        while self.flame_clock >= FLAME_INTERVAL_SECONDS {
+            self.flame_clock -= FLAME_INTERVAL_SECONDS;
+            for head in heads.clone() {
+                self.flames(head, level);
+            }
+        }
+    }
+
+    fn flames(&mut self, head: (f32, f32), level: ParticleLevel) {
+        let wanted = match level {
+            ParticleLevel::None => 0,
+            ParticleLevel::Reduced => 1,
+            ParticleLevel::Normal | ParticleLevel::Many => 2 + (self.rng.next_u32() & 1) as usize,
+        };
+        let count = wanted.min(level.cap().saturating_sub(self.grains.len()));
+        for _ in 0..count {
+            let tint = FLAME_COLORS[(self.rng.next_u32() & 1) as usize];
+            self.grains.push(Grain {
+                x: head.0 + self.rng.between(-2.0, 2.0),
+                y: head.1,
+                vx: self.rng.between(-6.0, 6.0),
+                vy: self.rng.between(-70.0, -40.0),
+                age: 0.0,
+                life: FLAME_LIFE_SECONDS,
+                tint,
+            });
+        }
+    }
+
     pub fn advance(&mut self, dt: f32) {
         let dt = dt.max(0.0);
         for grain in &mut self.grains {
@@ -183,6 +237,28 @@ mod tests {
         let mut particles = Particles::new(7);
         particles.burst((50, 50), 20, &[SAND], level);
         particles
+    }
+
+    #[test]
+    fn burning_units_emit_flames() {
+        let mut particles = Particles::new(5);
+        particles.ignite(0.1, ParticleLevel::Normal, [(30.0, 40.0)]);
+        assert!((2..=3).contains(&particles.len()));
+        for grain in particles.grains() {
+            assert_eq!(grain.life, FLAME_LIFE_SECONDS);
+            assert!(grain.tint.r == 255 && grain.tint.g >= 140 && grain.tint.b <= 60);
+            assert!(grain.vy < 0.0);
+        }
+        particles.ignite(0.04, ParticleLevel::Normal, [(30.0, 40.0)]);
+        assert!((2..=3).contains(&particles.len()));
+        particles.advance(0.5);
+        assert!(particles.is_empty());
+        let mut silent = Particles::new(5);
+        silent.ignite(1.0, ParticleLevel::None, [(30.0, 40.0)]);
+        assert!(silent.is_empty());
+        let mut reduced = Particles::new(5);
+        reduced.ignite(0.1, ParticleLevel::Reduced, [(30.0, 40.0), (50.0, 40.0)]);
+        assert_eq!(reduced.len(), 2);
     }
 
     #[test]

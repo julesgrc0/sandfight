@@ -40,6 +40,7 @@ use crate::layout::{
     GestureStep, Layout, PanelGesture, PanelView, Rect as ViewRect, STATS_SIZE, ScrollbarGrab,
     layout, sandbox_layout, ui_scale, wheel_scroll,
 };
+use crate::liquids::LiquidTints;
 use crate::look::Look;
 use crate::match_source::MatchSource;
 use crate::nav::{Dir, NavInput};
@@ -51,8 +52,9 @@ use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::quick_chat::{
     ALL_MESSAGES, MenuInput, QuickChat, QuickMessage, hotseat_sender, menu_layout, row_text,
 };
-use crate::reactions::Reactions;
+use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
+use crate::ripples::{RippleMode, Ripples, Swimmer, blast_surface, surface_row};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::SceneryView;
@@ -217,6 +219,7 @@ struct MatchRun {
     aim_guide: AimGuideCache,
     power_marks: PowerMarks,
     particles: Particles,
+    ripples: Ripples,
     season_banner: Option<(Season, f32)>,
     motion: Motion,
     tracker: UnitTracker,
@@ -322,6 +325,7 @@ impl MatchRun {
         self.controls.reset();
         self.motion.clear();
         self.particles.clear();
+        self.ripples.clear();
         self.reactions.clear();
         self.chat.reset();
         self.season_banner = None;
@@ -982,6 +986,7 @@ impl App {
             aim_guide: AimGuideCache::default(),
             power_marks: PowerMarks::default(),
             particles: Particles::default(),
+            ripples: Ripples::new(),
             season_banner: None,
             motion: Motion::new(),
             tracker: UnitTracker::new(),
@@ -2116,7 +2121,7 @@ impl App {
         }
         self.census.advance(self.sandbox.world());
         let look = Look::resolve(None, self.launch_theme);
-        self.grid.set_palette(look.palette());
+        self.grid.set_look(look);
         self.battle
             .set_look(&mut self.rl, &self.thread, look.sprites());
         self.grid.sync(
@@ -2415,8 +2420,7 @@ impl App {
         let zone = canvas.zone();
         let dirty = canvas.take_render_dirty();
         run.grid.set_cave_wall(false);
-        run.grid
-            .set_palette(Look::resolve(None, self.launch_theme).palette());
+        run.grid.set_look(Look::resolve(None, self.launch_theme));
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, canvas.world(), dirty, dt);
         let budget = canvas.remaining_budget();
@@ -2696,6 +2700,16 @@ impl App {
                     GameEvent::Explosion { x, y, radius } => {
                         blasts.push((x as f32, y as f32));
                         run.effects.explode(x, y, radius);
+                        if let Some(row) = blast_surface(source.game()?.world(), x, y, radius) {
+                            run.ripples.splash(
+                                x as f32,
+                                row as f32,
+                                RippleMode {
+                                    animated: graphics.animations,
+                                    level: graphics.particles,
+                                },
+                            );
+                        }
                         if graphics.particles != ParticleLevel::None {
                             let palette = terrain_palette(source.game()?.world(), (x, y), radius);
                             run.particles
@@ -2762,6 +2776,43 @@ impl App {
         };
         run.effects.advance(dt);
         run.particles.advance(dt);
+        run.ripples.advance(dt);
+        let ripple_mode = RippleMode {
+            animated: graphics.animations,
+            level: graphics.particles,
+        };
+        for unit in game.units() {
+            let rect = unit.rect();
+            let center_x = (rect.min_x + rect.max_x + 1) / 2;
+            let surface = surface_row(game.world(), center_x, rect.max_y);
+            let wet = unit.alive && surroundings(game.world(), rect).in_water;
+            run.ripples.observe(
+                Swimmer {
+                    unit: unit.id,
+                    wet,
+                    floating: unit.floating(),
+                    moving: run.tracker.is_moving(unit.id, game.tick()),
+                    x: center_x as f32,
+                    surface: surface.unwrap_or(rect.max_y) as f32,
+                },
+                ripple_mode,
+                dt,
+            );
+        }
+        run.particles.ignite(
+            dt,
+            graphics.particles,
+            game.units()
+                .iter()
+                .filter(|unit| unit.alive && unit.burning())
+                .map(|unit| {
+                    let rect = unit.rect();
+                    (
+                        ((rect.min_x + rect.max_x + 1) / 2) as f32,
+                        rect.min_y as f32 - 1.0,
+                    )
+                }),
+        );
         run.season_banner = run
             .season_banner
             .map(|(season, left)| (season, left - dt))
@@ -2800,6 +2851,7 @@ impl App {
             run.grid.invalidate();
             run.scenery = None;
             run.motion.clear();
+            run.ripples.clear();
             run.reactions.clear();
         }
         if !graphics.animations {
@@ -2819,9 +2871,10 @@ impl App {
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
         let look = Look::resolve(game.season(), self.launch_theme);
-        run.grid.set_palette(look.palette());
+        run.grid.set_look(look);
         self.battle
             .set_look(&mut self.rl, &self.thread, look.sprites());
+        self.battle.set_liquids(LiquidTints::of(look));
         let sky = look.sky();
         let screen_cells = (viewport.w, viewport.h);
         let view_origin = view_camera.target_origin_cell(screen_cells);
@@ -2877,7 +2930,7 @@ impl App {
             0.0
         };
         self.scenery_view
-            .set_look(&mut self.rl, &self.thread, look.sprites(), &look.palette());
+            .set_look(&mut self.rl, &self.thread, look.sprites(), look.water());
         let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
         let scenery_view = &self.scenery_view;
         let scenery = run.scenery.as_ref();
@@ -2940,8 +2993,16 @@ impl App {
                 reactions: &run.reactions,
                 chat_bubbles: &chat_bubbles,
                 animations: graphics.animations,
+                ripples: &run.ripples,
             },
         );
+        if let Some(scenery) = scenery {
+            let origin = (viewport.x, viewport.y);
+            scenery_view.draw_foreground(&mut d, scenery, view_camera.zoom, &|cell| {
+                let point = view_camera.cell_to_screen(cell, (viewport.w, viewport.h));
+                (point.0 + origin.0, point.1 + origin.1)
+            });
+        }
         self.battle.draw_hud(
             &mut d,
             &self.ui,

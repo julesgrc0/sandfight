@@ -251,6 +251,15 @@ Plateforme : lien sf:// enregistré par l'application (registre Windows HKCU, fi
 - Réglages : le niveau de particules divise par deux (arrondi au-dessus) les nuages, les oiseaux et les flotteurs ; à Aucune il ne reste que la moitié des nuages proches, sans bouffées. Sans animations, rien ne bouge et aucun oiseau ne vole.
 - Le décor est visuel seulement : il n'entre ni dans l'état du jeu ni dans le hachage et utilise son propre générateur de hasard. Il est actif en combat et sur l'accueil, pas dans le bac à sable ni en construction.
 
+### 9.2 Eau, liquides et effets
+
+- L'eau du terrain a exactement les couleurs de la mer du décor du look courant : une couleur de corps unique (sans bruit ni accent), la cellule d'eau la plus haute de chaque colonne (au contact du vide) prend la couleur de l'horizon, et les cellules à 25 cellules ou plus sous la surface prennent la couleur du fond.
+- L'eau est écrite avec une opacité de 190 sur 255 et la lave de 220 : la paroi des grottes et le décor se voient légèrement derrière. Une unité dans un liquide reçoit en plus un voile sur les rangées qui sont dans le liquide (eau : couleur du corps à 140, lave : couleur de lave à 120).
+- Une unité qui entre dans l'eau, ou une explosion qui touche la surface, lance une onde : deux arcs clairs qui s'éloignent à 12 cellules par seconde pendant 0,8 s en s'estompant. Une unité qui flotte et se déplace laisse une petite ride toutes les 0,4 s. Au plus 32 ondes ; aucune sans animations ni avec des particules à Aucune.
+- Une unité qui flotte porte une bouée de 7 x 3 pixels (deux pixels rouges, deux blancs, en alternance) à hauteur de taille ; elle balance d'un pixel toutes les 0,5 s si les animations sont actives.
+- Une unité qui brûle émet 2 ou 3 flammes orange et jaunes toutes les 0,1 s (1 seule avec des particules réduites, aucune à Aucune) pendant 0,4 s et prend une teinte orangée de 25 %.
+- Quand un avion traverse des bouffées de nuage (à 16 cellules ou moins), ces bouffées sont aussi dessinées devant lui, à demi transparentes.
+
 ## 10. Assets
 
 - Sprites : format texte maison `.sfs` (grilles de caractères sur une palette partagée de 32 couleurs), versionné et lisible, converti en textures au démarrage ; couleurs d'équipe par substitution des clés `1`, `2`, `3`.
