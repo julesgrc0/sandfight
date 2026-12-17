@@ -16,6 +16,7 @@ use crate::dev::session::DevSession;
 use crate::dev::sound_view::SoundEvent;
 use crate::dev::source::SpriteSource;
 use crate::dev::sprite_view::{FrameContext, LeaveChoice, ViewEvent, draw_leave_dialog};
+use crate::draw_stats::{self, Category, CountingDraw};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
 use crate::follow::Follow;
@@ -99,6 +100,7 @@ use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
 const SEED: u64 = 1;
+const STRESS_SEED: u64 = 7;
 const MANUAL_PAN_SECONDS: f32 = 2.0;
 const MAX_ANIMATION_STEP: f32 = 0.1;
 const LINK_COPIED_SECONDS: f64 = 2.0;
@@ -145,6 +147,16 @@ fn launch_timings_requested() -> bool {
     false
 }
 
+#[cfg(target_os = "emscripten")]
+fn launch_stress_requested() -> bool {
+    crate::launch_log::stress_requested(&crate::web::page_search())
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn launch_stress_requested() -> bool {
+    false
+}
+
 #[cfg(not(target_os = "emscripten"))]
 fn timed<T>(_rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     let start = std::time::Instant::now();
@@ -160,6 +172,16 @@ fn timed<T>(rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
 }
 
 #[cfg(not(target_os = "emscripten"))]
+fn stress_setup() -> LocalSetup {
+    let mut setup = LocalSetup::new();
+    setup.set_seat_count(4);
+    setup.seats = vec![Seat::Bot(sf_game::BotLevel::Fort); 4];
+    setup.settings.map_size = sf_game::MapSize::Huge;
+    setup.settings.terrain = sf_game::TerrainMode::Generated;
+    setup.settings.units_per_player = 4;
+    setup
+}
+
 fn bench_setup() -> LocalSetup {
     let mut setup = LocalSetup::new();
     setup.set_seat_count(4);
@@ -435,6 +457,7 @@ pub struct App {
     ui: UiResources,
     probe: Option<BenchProbe>,
     launch_timings: bool,
+    stress_pending: bool,
     bench_scenery: bool,
     menu_probe: Option<MenuProbe>,
     key_names: KeyNames,
@@ -559,6 +582,7 @@ impl App {
             launch_theme,
             probe: None,
             launch_timings: launch_timings_requested(),
+            stress_pending: launch_stress_requested(),
             bench_scenery: true,
             menu_probe: None,
             key_names: KeyNames::default(),
@@ -855,6 +879,13 @@ impl App {
         }
     }
 
+    fn start_stress_match(&mut self) {
+        self.setup = stress_setup();
+        self.run = None;
+        self.screen = Screen::Build;
+        self.start_match_seeded(STRESS_SEED);
+    }
+
     fn start_match(&mut self) {
         let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
         self.start_match_seeded(seed);
@@ -1065,6 +1096,9 @@ impl App {
     }
 
     pub fn frame(&mut self) {
+        if std::mem::take(&mut self.stress_pending) {
+            self.start_stress_match();
+        }
         self.unlock_audio();
         self.update_backdrop();
         let reveal = self.reveal();
@@ -2984,6 +3018,7 @@ impl App {
         let scenery_view = &self.scenery_view;
         let scenery = run.scenery.as_ref();
         let mut draw_ms = 0.0;
+        draw_stats::begin_frame();
         run.grid.render_with(
             &mut self.rl,
             &self.thread,
@@ -2993,7 +3028,11 @@ impl App {
             |mode, mapping| {
                 if let Some(scenery) = scenery {
                     let started = measure.then(std::time::Instant::now);
-                    scenery_view.draw(mode, scenery, &mapping, scenery_seconds);
+                    draw_stats::section(Category::Scenery);
+                    draw_stats::record_state_change();
+                    let mut counted = CountingDraw::new(mode);
+                    scenery_view.draw(&mut counted, scenery, &mapping, scenery_seconds);
+                    draw_stats::record_state_change();
                     if let Some(started) = started {
                         draw_ms = started.elapsed().as_secs_f32() * 1000.0;
                     }
@@ -3011,6 +3050,7 @@ impl App {
                     run.camera.center.0 * run.camera.zoom,
                     run.camera.center.1 * run.camera.zoom,
                 ),
+                draw: draw_stats::last_frame(),
             });
         }
         let local_turn = local_human_turn(&run.seats, source, game);
@@ -3018,8 +3058,10 @@ impl App {
             .aim_guide
             .refresh(game, game.settings().aim_guide, local_turn);
         let veil = self.veil();
-        let mut d = self.rl.begin_drawing(&self.thread);
+        let mut raw = self.rl.begin_drawing(&self.thread);
+        let mut d = CountingDraw::new(&mut raw);
         d.clear_background(color(sky));
+        draw_stats::section(Category::World);
         run.grid.draw(&mut d, &view_camera, &viewport);
         self.battle.draw_world(
             &mut d,
@@ -3047,12 +3089,14 @@ impl App {
             },
         );
         if let Some(scenery) = scenery {
+            draw_stats::section(Category::Scenery);
             let origin = (viewport.x, viewport.y);
             scenery_view.draw_foreground(&mut d, scenery, view_camera.zoom, &|cell| {
                 let point = view_camera.cell_to_screen(cell, (viewport.w, viewport.h));
                 (point.0 + origin.0, point.1 + origin.1)
             });
         }
+        draw_stats::section(Category::Hud);
         self.battle.draw_hud(
             &mut d,
             &self.ui,
@@ -3104,12 +3148,13 @@ impl App {
             );
         }
         if graphics.show_stats {
-            let lines = battle_lines(
+            let mut lines = battle_lines(
                 self.stats.fps(),
                 self.stats.frame_ms(),
                 self.stats.sim_ms(),
                 run.particles.len(),
             );
+            lines.extend(draw_stats::last_frame().lines());
             let origin = (
                 hud.top_bar.x + scale * 2,
                 hud.top_bar.y + hud.top_bar.h + scale * 2,

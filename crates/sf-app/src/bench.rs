@@ -1,5 +1,7 @@
 use crate::bench_checks::DurationCheck;
+use crate::draw_stats::{Category, DrawStats};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 pub const DEFAULT_SECONDS: f32 = 20.0;
 pub const WARMUP_SECONDS: f32 = 1.0;
@@ -104,6 +106,41 @@ pub struct FrameSample {
     pub scenery_ms: f32,
     pub particles: usize,
     pub camera_px: (f32, f32),
+    pub draw: DrawStats,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct DrawSummary {
+    pub calls_mean: f32,
+    pub calls_max: u32,
+    pub texture_switches_mean: f32,
+    pub texture_switches_max: u32,
+    pub estimated_flushes_mean: f32,
+    pub estimated_flushes_max: u32,
+    pub calls_by_category: BTreeMap<&'static str, f32>,
+}
+
+pub fn summarize_draws(draws: &[DrawStats]) -> DrawSummary {
+    let average = |read: &dyn Fn(&DrawStats) -> u32| -> f32 {
+        if draws.is_empty() {
+            0.0
+        } else {
+            draws.iter().map(|draw| read(draw) as f32).sum::<f32>() / draws.len() as f32
+        }
+    };
+    let peak = |read: &dyn Fn(&DrawStats) -> u32| draws.iter().map(read).max().unwrap_or(0);
+    DrawSummary {
+        calls_mean: average(&DrawStats::total_calls),
+        calls_max: peak(&DrawStats::total_calls),
+        texture_switches_mean: average(&DrawStats::texture_switches),
+        texture_switches_max: peak(&DrawStats::texture_switches),
+        estimated_flushes_mean: average(&DrawStats::estimated_flushes),
+        estimated_flushes_max: peak(&DrawStats::estimated_flushes),
+        calls_by_category: Category::ALL
+            .iter()
+            .map(|&category| (category.key(), average(&|draw| draw.calls(category))))
+            .collect(),
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -115,6 +152,7 @@ pub struct BenchProbe {
     upload: Vec<f32>,
     scenery: Vec<f32>,
     max_particles: usize,
+    draws: Vec<DrawStats>,
     camera: CameraTrack,
     checksum: Option<u64>,
 }
@@ -129,6 +167,7 @@ impl BenchProbe {
             upload: Vec::new(),
             scenery: Vec::new(),
             max_particles: 0,
+            draws: Vec::new(),
             camera: CameraTrack::default(),
             checksum: None,
         }
@@ -151,6 +190,7 @@ impl BenchProbe {
         self.upload.push(sample.upload_ms);
         self.scenery.push(sample.scenery_ms);
         self.max_particles = self.max_particles.max(sample.particles);
+        self.draws.push(sample.draw);
         self.camera.push(sample.camera_px, sample.seconds);
     }
 
@@ -180,6 +220,7 @@ impl BenchProbe {
             upload_ms: mean(&self.upload),
             scenery_ms: mean(&self.scenery),
             max_particles: self.max_particles,
+            draw_calls: summarize_draws(&self.draws),
             camera: self.camera.summary(),
             checksum: self.checksum,
             completed,
@@ -290,6 +331,7 @@ pub struct BenchResult {
     pub upload_ms: f32,
     pub scenery_ms: f32,
     pub max_particles: usize,
+    pub draw_calls: DrawSummary,
     pub camera: CameraSmoothness,
     pub checksum: Option<u64>,
     pub completed: bool,
@@ -298,7 +340,7 @@ pub struct BenchResult {
 impl BenchResult {
     pub fn line(&self) -> String {
         format!(
-            "{:<10} {:<7} fps {:>7.1} image {:>6.2} ms p95 {:>6.2} p99 {:>6.2} max {:>6.2} sim {:>5.2} ms/tick envoi {:>5.2} ms décor {:>5.2} ms particules {:>4} camera max {:>5.2} px sauts {} somme {}",
+            "{:<10} {:<7} fps {:>7.1} image {:>6.2} ms p95 {:>6.2} p99 {:>6.2} max {:>6.2} sim {:>5.2} ms/tick envoi {:>5.2} ms décor {:>5.2} ms particules {:>4} appels {:>6.1} max {:>4} textures {:>6.1} lots {:>6.1} camera max {:>5.2} px sauts {} somme {}",
             self.preset,
             self.mode,
             self.fps,
@@ -310,6 +352,10 @@ impl BenchResult {
             self.upload_ms,
             self.scenery_ms,
             self.max_particles,
+            self.draw_calls.calls_mean,
+            self.draw_calls.calls_max,
+            self.draw_calls.texture_switches_mean,
+            self.draw_calls.estimated_flushes_mean,
             self.camera.max_step_px,
             self.camera.jumps,
             self.checksum
@@ -361,6 +407,7 @@ mod tests {
             scenery_ms: 0.25,
             particles: 3,
             camera_px: (camera_x, 0.0),
+            draw: DrawStats::new(),
         }
     }
 
@@ -503,6 +550,41 @@ mod tests {
         assert!(checksums_equal(&[make(Some(4)), make(Some(4))]));
         assert!(!checksums_equal(&[make(Some(4)), make(Some(5))]));
         assert!(!checksums_equal(&[make(None)]));
+    }
+
+    #[test]
+    fn bench_summary_averages_draw_calls_by_category() {
+        let mut first = DrawStats::new();
+        first.set_category(Category::Units);
+        first.record_texture(1);
+        first.record_texture(1);
+        let mut second = DrawStats::new();
+        second.set_category(Category::Units);
+        second.record_texture(1);
+        let summary = summarize_draws(&[first, second]);
+        assert_eq!(summary.calls_mean, 1.5);
+        assert_eq!(summary.calls_max, 2);
+        assert_eq!(summary.calls_by_category["units"], 1.5);
+        assert_eq!(summary.calls_by_category["hud"], 0.0);
+        let empty = summarize_draws(&[]);
+        assert_eq!(empty.calls_mean, 0.0);
+        assert_eq!(empty.calls_max, 0);
+    }
+
+    #[test]
+    fn report_json_has_the_draw_calls() {
+        let report = BenchReport {
+            seconds: 1.0,
+            map: "Immense",
+            seed: 7,
+            window: (1280, 720),
+            checksum_tick: CHECKSUM_TICK,
+            checksums_equal: true,
+            results: vec![BenchProbe::new(0.0).finish("Test", "libre", true)],
+            menu: Vec::new(),
+            animation_checks: Vec::new(),
+        };
+        assert!(report.json().contains("\"draw_calls\""));
     }
 
     #[test]
