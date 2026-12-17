@@ -329,7 +329,7 @@ impl UiResources {
         d.draw_rectangle_lines_ex(rect, thickness, self.tint(theme().accent));
     }
 
-    fn press(
+    pub(crate) fn press(
         &self,
         d: &mut impl RaylibDraw,
         rect: Rectangle,
@@ -474,7 +474,7 @@ impl UiResources {
         self.draw_text(d, text, (rect.x, y), scale, tint);
     }
 
-    fn icon_button(
+    pub(crate) fn icon_button(
         &self,
         d: &mut impl RaylibDraw,
         rect: &ViewRect,
@@ -576,7 +576,7 @@ impl UiResources {
         (changed != value).then_some(changed)
     }
 
-    fn update_text_size(&mut self, d: &mut impl RaylibDraw, scale: i32) {
+    pub(crate) fn update_text_size(&mut self, d: &mut impl RaylibDraw, scale: i32) {
         if self.styled_scale != scale {
             d.gui_set_style(
                 GuiControl::DEFAULT,

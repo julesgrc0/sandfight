@@ -131,8 +131,12 @@ struct HomeSprites {
 }
 
 impl HomeSprites {
-    fn load(rl: &mut RaylibHandle, thread: &RaylibThread, look: Look) -> HomeSprites {
-        let catalog = Catalog::load();
+    fn load(
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        look: Look,
+        catalog: &Catalog,
+    ) -> HomeSprites {
         let mut textures = Vec::new();
         for id in SpriteId::ALL {
             let mut per_team = Vec::new();
@@ -149,7 +153,7 @@ impl HomeSprites {
                             rgba_texture(
                                 rl,
                                 thread,
-                                &styled(&catalog, id, frame, *team, look.sprites()),
+                                &styled(catalog, id, frame, *team, look.sprites()),
                             )
                         })
                         .collect();
@@ -262,12 +266,18 @@ pub struct Backdrop {
 }
 
 impl Backdrop {
-    pub fn new(rl: &mut RaylibHandle, thread: &RaylibThread, seed: u64, theme: Theme) -> Backdrop {
+    pub fn new(
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        seed: u64,
+        theme: Theme,
+        catalog: &Catalog,
+    ) -> Backdrop {
         let size = map_size();
         let home = Home::new(seed, false);
         let scenery_level = ParticleLevel::Normal;
         let scenery = home_scenery(&home, seed, theme, scenery_level);
-        let mut scenery_view = SceneryView::load(rl, thread);
+        let mut scenery_view = SceneryView::load(rl, thread, catalog.clone());
         scenery_view.set_seed(rl, thread, seed);
         Backdrop {
             home,
@@ -276,7 +286,7 @@ impl Backdrop {
             scenery_level,
             particles: Particles::new(seed as u32 | 1),
             view: palette_view(rl, thread, size, theme),
-            sprites: HomeSprites::load(rl, thread, home_look(theme)),
+            sprites: HomeSprites::load(rl, thread, home_look(theme), catalog),
             theme,
             seed,
             accumulator: 0.0,
@@ -287,6 +297,16 @@ impl Backdrop {
             update_ms: 0.0,
             draw_ms: Cell::new(0.0),
         }
+    }
+
+    pub fn reload_sprites(
+        &mut self,
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        catalog: &Catalog,
+    ) {
+        self.sprites = HomeSprites::load(rl, thread, home_look(self.theme), catalog);
+        self.scenery_view.reload(rl, thread, catalog.clone());
     }
 
     fn rebuild_home(&mut self, seed: u64, theme: Theme) {

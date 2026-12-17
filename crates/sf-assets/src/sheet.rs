@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
 use crate::image::{Mask, Rgba, RgbaImage};
-use crate::palette::{Team, palette_color};
+use crate::palette::{Team, palette_color, palette_key};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Pixel {
@@ -258,6 +258,58 @@ pub fn parse_sprites(text: &str) -> Result<Vec<SheetSprite>, SheetError> {
         });
     }
     Ok(sprites)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum SheetWriteError {
+    #[error("couleur hors palette dans {sprite} (image {frame}, pixel {x},{y})")]
+    UnknownColor {
+        sprite: String,
+        frame: usize,
+        x: u32,
+        y: u32,
+    },
+}
+
+fn pixel_key(pixel: Pixel) -> Option<char> {
+    match pixel {
+        Pixel::Clear => Some('.'),
+        Pixel::TeamLight => Some('1'),
+        Pixel::TeamBase => Some('2'),
+        Pixel::TeamDark => Some('3'),
+        Pixel::Color(color) => palette_key(color),
+    }
+}
+
+pub fn write_sprites(sprites: &[SheetSprite]) -> Result<String, SheetWriteError> {
+    let mut text = String::new();
+    for (index, sprite) in sprites.iter().enumerate() {
+        if index > 0 {
+            text.push('\n');
+        }
+        text.push_str(&format!(
+            "sprite {} {} {} {}\n",
+            sprite.name,
+            sprite.width,
+            sprite.height,
+            sprite.frames.len()
+        ));
+        for (frame, pixels) in sprite.frames.iter().enumerate() {
+            for (row, line) in pixels.chunks(sprite.width as usize).enumerate() {
+                for (column, pixel) in line.iter().enumerate() {
+                    let key = pixel_key(*pixel).ok_or_else(|| SheetWriteError::UnknownColor {
+                        sprite: sprite.name.clone(),
+                        frame,
+                        x: column as u32,
+                        y: row as u32,
+                    })?;
+                    text.push(key);
+                }
+                text.push('\n');
+            }
+        }
+    }
+    Ok(text)
 }
 
 pub fn parse_font(text: &str) -> Result<FontSheet, SheetError> {

@@ -159,3 +159,7 @@
 - cargo xtask package produit sandfight-<os>-<arch>.tar.gz ou .zip ; release.yml tourne sur les tags v* ; cargo xtask ci inclut bun run verify du site, qui contrôle les types sans static/game comme en CI.
 - Les plans, briefs et rapports de travail vivent dans .superpowers/, non versionné.
 - Les actions officielles et softprops/action-gh-release sont sur les majeures qui déclarent node24 dans action.yml (checkout v7, configure-pages v6, upload-pages-artifact v5, deploy-pages v5, upload-artifact v7, action-gh-release v3) ; rust-cache v2 et setup-bun v2 y sont déjà.
+
+## Éditeur de développement natif seulement
+
+Le menu Développement et l'éditeur de sprites n'existent pas sur le web : l'éditeur écrit dans les sources du dépôt, en passant par `CARGO_MANIFEST_DIR` de sf-assets (`SOURCE_DIR`). Si le dossier n'existe pas (binaire copié ailleurs), rien n'est écrit et un message l'indique. Le catalogue courant de sf-app passe par une seule source (`SpriteSource`) qui retient les fichiers enregistrés.

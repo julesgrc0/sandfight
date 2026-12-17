@@ -184,8 +184,7 @@ fn sprite_ids() -> impl Iterator<Item = SpriteId> {
 }
 
 impl SceneryView {
-    pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> SceneryView {
-        let catalog = Catalog::load();
+    pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) -> SceneryView {
         let sky = Rgba::hex(0x8fa3b0);
         let palette = RenderPalette::standard();
         let mut view = SceneryView {
@@ -202,6 +201,11 @@ impl SceneryView {
         };
         view.reload_sprites(rl, thread, Look::Printemps);
         view
+    }
+
+    pub fn reload(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) {
+        self.catalog = catalog;
+        self.reload_sprites(rl, thread, self.look.unwrap_or(Look::Printemps));
     }
 
     fn reload_sprites(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, look: Look) {

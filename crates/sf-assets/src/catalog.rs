@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 9] = [
+const SPRITE_FILES: [(&str, &str); 11] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -38,10 +38,35 @@ const SPRITE_FILES: [(&str, &str); 9] = [
         include_str!("../data/sprites/planes.sfs"),
     ),
     (
+        "data/sprites/looks.sfs",
+        include_str!("../data/sprites/looks.sfs"),
+    ),
+    (
+        "data/sprites/skins.sfs",
+        include_str!("../data/sprites/skins.sfs"),
+    ),
+    (
         "data/sprites/sky.sfs",
         include_str!("../data/sprites/sky.sfs"),
     ),
 ];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpriteFile {
+    pub path: &'static str,
+    pub sprites: Vec<SheetSprite>,
+}
+
+pub fn sprite_files() -> Vec<SpriteFile> {
+    SPRITE_FILES
+        .iter()
+        .map(|(path, text)| SpriteFile {
+            path,
+            sprites: parse_sprites(text)
+                .unwrap_or_else(|error| panic!("sprites invalides dans {path} : {error}")),
+        })
+        .collect()
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum SpriteId {
@@ -264,20 +289,23 @@ impl SpriteId {
     }
 }
 
+#[derive(Clone)]
 pub struct Catalog {
     sprites: Vec<SheetSprite>,
 }
 
 impl Catalog {
     pub fn load() -> Catalog {
+        Catalog::from_files(&sprite_files())
+    }
+
+    pub fn from_files(files: &[SpriteFile]) -> Catalog {
         let mut by_name = HashMap::new();
-        for (path, text) in SPRITE_FILES {
-            let sprites = parse_sprites(text)
-                .unwrap_or_else(|error| panic!("sprites invalides dans {path} : {error}"));
+        for file in files {
             by_name.extend(
-                sprites
-                    .into_iter()
-                    .map(|sprite| (sprite.name.clone(), sprite)),
+                file.sprites
+                    .iter()
+                    .map(|sprite| (sprite.name.clone(), sprite.clone())),
             );
         }
         let sprites = SpriteId::ALL

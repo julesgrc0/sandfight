@@ -43,7 +43,7 @@ const MARKER_BOB_SECONDS: f32 = 1.0;
 const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
 const MENU_RISE: i32 = 6;
 const TRAIL_LIGHTEN: f32 = 0.55;
-const PLANE_FRAME_SECONDS: f32 = 0.1;
+pub(crate) const PLANE_FRAME_SECONDS: f32 = 0.1;
 const PLANE_CARGO_HEIGHT: f32 = 9.0;
 const PLANE_JET_HEIGHT: f32 = 7.0;
 const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
@@ -222,8 +222,7 @@ fn emote_of_frame(emote: Emote) -> usize {
 }
 
 impl BattleView {
-    pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> Self {
-        let catalog = Catalog::load();
+    pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) -> Self {
         let sprites = SpriteId::ALL
             .into_iter()
             .map(|id| render_sprite(&catalog, rl, thread, id, None))
@@ -240,6 +239,15 @@ impl BattleView {
         };
         view.set_skins(rl, thread, &default_skins(DISPLAYED_SEATS));
         view
+    }
+
+    pub fn reload(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) {
+        self.catalog = catalog;
+        self.sprites = SpriteId::ALL
+            .into_iter()
+            .map(|id| render_sprite(&self.catalog, rl, thread, id, self.look))
+            .collect();
+        self.rebuild_unit_textures(rl, thread, &unit_sprites());
     }
 
     pub fn set_skins(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, skins: &[Skin]) {

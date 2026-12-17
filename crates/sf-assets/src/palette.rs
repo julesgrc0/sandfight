@@ -106,6 +106,13 @@ pub const PALETTE: [(char, Rgba); 32] = [
     ('O', Rgba::hex(0x1a2444)),
 ];
 
+pub fn palette_key(color: Rgba) -> Option<char> {
+    PALETTE
+        .iter()
+        .find(|(_, palette_color)| *palette_color == color)
+        .map(|(key, _)| *key)
+}
+
 pub fn palette_color(key: char) -> Option<Rgba> {
     PALETTE
         .iter()
