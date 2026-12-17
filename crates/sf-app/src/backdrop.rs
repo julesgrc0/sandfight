@@ -511,7 +511,8 @@ mod tests {
             let spots = home_plane_spots(&home);
             assert_eq!(spots.len(), expected(&home));
             for spot in spots {
-                assert!(spot.y >= CARGO_TOP as f32 && spot.y <= 12.0);
+                assert!(spot.y >= JET_TOP as f32);
+                assert!(spot.y <= (CARGO_TOP + sf_game::CARGO_HEIGHT) as f32);
             }
         }
     }

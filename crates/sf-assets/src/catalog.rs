@@ -126,9 +126,12 @@ pub enum SpriteId {
     UnitHot,
     UnitSad,
     UnitSwim,
+    UnitBuoy,
+    UnitBuoySwim,
     EmoteBubble,
     EmoteIcon,
     PlaneCargo,
+    PlaneCargoOpen,
     PlaneJet,
     SkyGull,
     SkyGoose,
@@ -142,7 +145,7 @@ pub enum SpriteId {
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 69] = [
+    pub const ALL: [SpriteId; 72] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -199,9 +202,12 @@ impl SpriteId {
         SpriteId::UnitHot,
         SpriteId::UnitSad,
         SpriteId::UnitSwim,
+        SpriteId::UnitBuoy,
+        SpriteId::UnitBuoySwim,
         SpriteId::EmoteBubble,
         SpriteId::EmoteIcon,
         SpriteId::PlaneCargo,
+        SpriteId::PlaneCargoOpen,
         SpriteId::PlaneJet,
         SpriteId::SkyGull,
         SpriteId::SkyGoose,
@@ -223,6 +229,8 @@ impl SpriteId {
             SpriteId::UnitHot => "unit_hot",
             SpriteId::UnitSad => "unit_sad",
             SpriteId::UnitSwim => "unit_swim",
+            SpriteId::UnitBuoy => "unit_buoy",
+            SpriteId::UnitBuoySwim => "unit_buoy_swim",
             SpriteId::EmoteBubble => "emote_bubble",
             SpriteId::EmoteIcon => "emote_icon",
             SpriteId::UnitWalk => "unit_walk",
@@ -275,6 +283,7 @@ impl SpriteId {
             SpriteId::UiField => "ui_field",
             SpriteId::UiKnob => "ui_knob",
             SpriteId::PlaneCargo => "plane_cargo",
+            SpriteId::PlaneCargoOpen => "plane_cargo_open",
             SpriteId::PlaneJet => "plane_jet",
             SpriteId::SkyGull => "sky_gull",
             SpriteId::SkyGoose => "sky_goose",

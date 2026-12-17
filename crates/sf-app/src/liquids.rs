@@ -7,8 +7,6 @@ use sf_sim::{Material, World};
 
 const WATER_VEIL_ALPHA: u8 = 140;
 const LAVA_VEIL_ALPHA: u8 = 120;
-const BUOY_SWAY_SECONDS: f32 = 0.5;
-const BUOY_PIXEL_COUNT: usize = 12;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Liquid {
@@ -80,48 +78,6 @@ pub fn liquid_rows(world: &World, rect: IRect) -> Vec<(i32, Liquid)> {
     rows
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct BuoyPixel {
-    pub dx: i32,
-    pub dy: i32,
-    pub red: bool,
-}
-
-const BUOY_RING: [(i32, i32); BUOY_PIXEL_COUNT] = [
-    (1, 0),
-    (2, 0),
-    (3, 0),
-    (4, 0),
-    (5, 0),
-    (6, 1),
-    (5, 2),
-    (4, 2),
-    (3, 2),
-    (2, 2),
-    (1, 2),
-    (0, 1),
-];
-
-pub fn buoy_pixels(sway: i32) -> [BuoyPixel; BUOY_PIXEL_COUNT] {
-    let mut index = 0;
-    BUOY_RING.map(|(dx, dy)| {
-        index += 1;
-        BuoyPixel {
-            dx,
-            dy: dy + sway,
-            red: (index - 1) / 2 % 2 == 0,
-        }
-    })
-}
-
-pub fn buoy_sway(seconds: f32, animated: bool) -> i32 {
-    if animated {
-        (seconds / BUOY_SWAY_SECONDS).max(0.0) as i32 % 2
-    } else {
-        0
-    }
-}
-
 pub fn buoy_row(unit: &Unit, rows: &[(i32, Liquid)]) -> Option<i32> {
     if !unit.alive {
         return None;
@@ -138,6 +94,10 @@ pub fn buoy_row(unit: &Unit, rows: &[(i32, Liquid)]) -> Option<i32> {
         None if unit.floating() => Some(waist_row(rect)),
         _ => None,
     }
+}
+
+pub fn buoy_lift(rect: IRect, surface: i32) -> i32 {
+    surface - waist_row(rect)
 }
 
 pub fn waist_row(rect: IRect) -> i32 {
@@ -185,16 +145,6 @@ mod tests {
         assert_eq!(buoy_row(&unit, &[]), Some(waist_row(unit.rect())));
         unit.alive = false;
         assert_eq!(buoy_row(&unit, &[]), None);
-        let pixels = buoy_pixels(0);
-        let width = pixels.iter().map(|pixel| pixel.dx).max().unwrap() + 1;
-        let height = pixels.iter().map(|pixel| pixel.dy).max().unwrap() + 1;
-        assert_eq!((width, height), (7, 3));
-        let pattern: Vec<bool> = pixels.iter().map(|pixel| pixel.red).collect();
-        assert_eq!(pattern.iter().filter(|&&red| red).count(), 6);
-        for pair in pattern.chunks(2) {
-            assert_eq!(pair[0], pair[1]);
-        }
-        assert_ne!(pattern[0], pattern[2]);
     }
 
     #[test]
@@ -218,11 +168,11 @@ mod tests {
     }
 
     #[test]
-    fn the_buoy_sways_one_pixel_every_half_second() {
-        assert_eq!(buoy_sway(0.2, true), 0);
-        assert_eq!(buoy_sway(0.6, true), 1);
-        assert_eq!(buoy_sway(1.1, true), 0);
-        assert_eq!(buoy_sway(0.6, false), 0);
-        assert_eq!(buoy_pixels(1)[0].dy, buoy_pixels(0)[0].dy + 1);
+    fn buoy_lift_moves_the_waterline_onto_the_surface() {
+        let unit = Unit::new(0, 0, IVec2 { x: 10, y: 10 }, 100);
+        let rect = unit.rect();
+        assert_eq!(buoy_lift(rect, waist_row(rect)), 0);
+        assert_eq!(buoy_lift(rect, waist_row(rect) - 3), -3);
+        assert_eq!(buoy_lift(rect, waist_row(rect) + 1), 1);
     }
 }

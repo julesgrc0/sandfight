@@ -17,6 +17,7 @@ pub struct UnitPose {
     pub aiming: bool,
     pub hurt: bool,
     pub in_water: bool,
+    pub floating: bool,
     pub mood: Option<Mood>,
 }
 
@@ -34,6 +35,13 @@ pub fn animation_frame(tick: u64, frames: usize) -> usize {
 pub fn unit_sprite(pose: &UnitPose) -> SpriteId {
     if !pose.alive {
         return SpriteId::UnitGrave;
+    }
+    if pose.floating {
+        return if pose.moving {
+            SpriteId::UnitBuoySwim
+        } else {
+            SpriteId::UnitBuoy
+        };
     }
     if pose.hurt {
         return SpriteId::UnitHurt;
@@ -199,6 +207,7 @@ mod tests {
             aiming: false,
             hurt: false,
             in_water: false,
+            floating: false,
             mood: None,
         }
     }
@@ -332,6 +341,54 @@ mod tests {
             ..wet
         };
         assert_eq!(unit_sprite(&happy), SpriteId::UnitVictory);
+    }
+
+    #[test]
+    fn floating_units_use_the_buoy_sprite() {
+        let floating = UnitPose {
+            floating: true,
+            in_water: true,
+            ..pose()
+        };
+        assert_eq!(unit_sprite(&floating), SpriteId::UnitBuoy);
+        for override_pose in [
+            UnitPose {
+                hurt: true,
+                ..floating
+            },
+            UnitPose {
+                mood: Some(Mood::Drowning),
+                ..floating
+            },
+            UnitPose {
+                mood: Some(Mood::Scared),
+                aiming: true,
+                ..floating
+            },
+        ] {
+            assert_eq!(unit_sprite(&override_pose), SpriteId::UnitBuoy);
+        }
+    }
+
+    #[test]
+    fn swimming_floating_units_use_the_buoy_swim_sprite() {
+        let swimming = UnitPose {
+            floating: true,
+            moving: true,
+            ..pose()
+        };
+        assert_eq!(unit_sprite(&swimming), SpriteId::UnitBuoySwim);
+    }
+
+    #[test]
+    fn dead_units_still_use_the_grave() {
+        let dead = UnitPose {
+            alive: false,
+            floating: true,
+            hurt: true,
+            ..pose()
+        };
+        assert_eq!(unit_sprite(&dead), SpriteId::UnitGrave);
     }
 
     #[test]

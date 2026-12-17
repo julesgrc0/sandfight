@@ -1,4 +1,5 @@
 use crate::home::Home;
+use crate::home::drop::{PARACHUTE_OPEN_CELLS, PLANE_HEIGHT, SupplyKind};
 use crate::home::people::{Doing, Mode, Person};
 use crate::reactions::{Emote, Mood};
 use crate::sprites::{UnitPose, unit_sprite};
@@ -14,7 +15,7 @@ pub const HELD_LIFT: i32 = 3;
 pub const BODY_WIDTH: i32 = 5;
 pub const BODY_HEIGHT: i32 = 9;
 
-pub const SPRITES: [SpriteId; 18] = [
+pub const SPRITES: [SpriteId; 19] = [
     SpriteId::UnitIdle,
     SpriteId::UnitWalk,
     SpriteId::UnitJump,
@@ -27,6 +28,7 @@ pub const SPRITES: [SpriteId; 18] = [
     SpriteId::WeaponRockWall,
     SpriteId::PlaneJet,
     SpriteId::PlaneCargo,
+    SpriteId::PlaneCargoOpen,
     SpriteId::ProjMissile,
     SpriteId::CrateWeapon,
     SpriteId::CrateHealth,
@@ -93,6 +95,7 @@ fn pose_of(person: &Person) -> UnitPose {
         aiming: person.doing == Doing::Work,
         hurt: false,
         in_water: person.mode == Mode::Water,
+        floating: false,
         mood,
     }
 }
@@ -172,13 +175,38 @@ fn person_items(
     }
 }
 
+fn supply_sprite(kind: SupplyKind) -> SpriteId {
+    match kind {
+        SupplyKind::Weapon => SpriteId::CrateWeapon,
+        SupplyKind::Health => SpriteId::CrateHealth,
+    }
+}
+
 fn sky_items(home: &Home, items: &mut Vec<Placed>) {
     let sizes = &home.sizes;
     let clock = home.clock;
     if let Some(plane) = home.cargo.plane() {
         let (width, _) = sizes.of(SpriteId::PlaneCargo);
+        if let Some((kind, progress)) = plane.emerging() {
+            let id = supply_sprite(kind);
+            let (crate_width, crate_height) = sizes.of(id);
+            items.push(Placed {
+                id,
+                frame: 0,
+                team: 0,
+                x: plane.x.round() as i32 - crate_width / 2,
+                y: CARGO_TOP + PLANE_HEIGHT - crate_height
+                    + (progress * crate_height as f32).round() as i32,
+                mirrored: false,
+            });
+        }
+        let id = if plane.bay_open() {
+            SpriteId::PlaneCargoOpen
+        } else {
+            SpriteId::PlaneCargo
+        };
         items.push(Placed {
-            id: SpriteId::PlaneCargo,
+            id,
             frame: frame_of(clock, 0.0, PLANE_FRAME_SECONDS),
             team: 0,
             x: (plane.x - width as f32 / 2.0).round() as i32,
@@ -187,10 +215,7 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
         });
     }
     if let Some(supply) = home.cargo.supply() {
-        let id = match supply.kind {
-            crate::home::drop::SupplyKind::Weapon => SpriteId::CrateWeapon,
-            crate::home::drop::SupplyKind::Health => SpriteId::CrateHealth,
-        };
+        let id = supply_sprite(supply.kind);
         let (width, height) = sizes.of(id);
         items.push(Placed {
             id,
@@ -200,7 +225,8 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
             y: supply.y.floor() as i32 + CRATE_SIZE - height,
             mirrored: false,
         });
-        if !supply.grounded {
+        let opened = supply.y - (CARGO_TOP + PLANE_HEIGHT) as f32 >= PARACHUTE_OPEN_CELLS;
+        if !supply.grounded && opened {
             let (chute_width, chute_height) = sizes.of(SpriteId::Parachute);
             items.push(Placed {
                 id: SpriteId::Parachute,
