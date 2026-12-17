@@ -1035,17 +1035,6 @@ impl UiResources {
         self.draw_titled(d, screen, scale, (title, theme().accent), items)
     }
 
-    pub fn draw_buttons_high(
-        &mut self,
-        d: &mut impl RaylibDraw,
-        screen: (i32, i32),
-        scale: i32,
-        title: &str,
-        items: &[MenuButton],
-    ) -> Option<usize> {
-        self.draw_titled_at(d, screen, scale, (title, theme().accent), items, true)
-    }
-
     pub fn draw_titled(
         &mut self,
         d: &mut impl RaylibDraw,
@@ -1054,24 +1043,9 @@ impl UiResources {
         title: (&str, Rgba),
         items: &[MenuButton],
     ) -> Option<usize> {
-        self.draw_titled_at(d, screen, scale, title, items, false)
-    }
-
-    fn draw_titled_at(
-        &mut self,
-        d: &mut impl RaylibDraw,
-        screen: (i32, i32),
-        scale: i32,
-        title: (&str, Rgba),
-        items: &[MenuButton],
-        high: bool,
-    ) -> Option<usize> {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
         let mut plan = MenuPlan::new(screen, &metrics, &titled_items(items.len()), None);
-        if high {
-            plan = plan.anchored_high(&metrics, screen);
-        }
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1096,7 +1070,7 @@ impl UiResources {
         scale: i32,
         items: &[MenuButton],
     ) -> Option<usize> {
-        self.draw_buttons_high(d, screen, scale, MENU_TITLE, items)
+        self.draw_buttons(d, screen, scale, MENU_TITLE, items)
     }
 
     fn toggle_row<T: Copy + PartialEq>(

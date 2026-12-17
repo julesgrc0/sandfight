@@ -138,6 +138,19 @@ struct OutlineStyle {
     outline: Rgba,
 }
 
+fn hp_label_fill(team: Rgba) -> Rgba {
+    mixed(team, theme().text, 0.35)
+}
+
+fn hp_label_style(team: Rgba) -> OutlineStyle {
+    OutlineStyle {
+        scale: 1,
+        gap: 1,
+        tint: hp_label_fill(team),
+        outline: theme().background,
+    }
+}
+
 fn outline_offsets(gap: i32) -> [(i32, i32); 4] {
     [(-gap, 0), (gap, 0), (0, -gap), (0, gap)]
 }
@@ -506,12 +519,7 @@ impl BattleView {
                     ui,
                     &label,
                     position,
-                    OutlineStyle {
-                        scale: 1,
-                        gap,
-                        tint: self.team_color(unit.player),
-                        outline: theme().background,
-                    },
+                    hp_label_style(self.team_color(unit.player)),
                 );
                 overheads.push(Overhead {
                     unit: unit.id,
@@ -572,7 +580,7 @@ impl BattleView {
                 at,
                 OutlineStyle {
                     scale: 1,
-                    gap,
+                    gap: 1,
                     tint: faded(theme().accent, floater.alpha),
                     outline: faded(theme().background, floater.alpha),
                 },
@@ -1146,6 +1154,32 @@ mod tests {
     fn outline_surrounds_text_on_four_sides() {
         assert_eq!(outline_offsets(1), [(-1, 0), (1, 0), (0, -1), (0, 1)]);
         assert_eq!(outline_offsets(3), [(-3, 0), (3, 0), (0, -3), (0, 3)]);
+    }
+
+    #[test]
+    fn hp_label_outline_does_not_grow_with_zoom() {
+        let team = Rgba {
+            r: 40,
+            g: 90,
+            b: 200,
+            a: 255,
+        };
+        let style = hp_label_style(team);
+        assert_eq!(style.gap, style.scale);
+        assert_eq!(outline_offsets(style.gap), outline_offsets(1));
+    }
+
+    #[test]
+    fn hp_label_fill_is_lighter_than_the_team_color() {
+        let team = Rgba {
+            r: 40,
+            g: 90,
+            b: 200,
+            a: 255,
+        };
+        let fill = hp_label_fill(team);
+        assert!(fill.r > team.r && fill.g > team.g && fill.b > team.b);
+        assert_eq!(fill.a, 255);
     }
 
     fn flyover(from_left: bool) -> Flyover {
