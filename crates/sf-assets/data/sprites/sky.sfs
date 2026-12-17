@@ -1,0 +1,70 @@
+sprite sky_gull 7 3 2
+k.....k
+.h...h.
+..hwh..
+.......
+khhwhhk
+.......
+
+sprite sky_goose 7 4 2
+..h....
+..hh...
+.iiiikk
+.......
+.......
+.iiiikk
+..hh...
+..h....
+
+sprite sky_bat 7 4 2
+k.....k
+kk.j.kk
+.kkkkk.
+...k...
+...j...
+.kkkkk.
+kk...kk
+k.....k
+
+sprite cloud_small 12 5 1
+....wwww....
+..wwwwwwwww.
+.wwwwwwwwwww
+wwwwwwwwwwww
+.mmmmmmmmmm.
+
+sprite cloud_medium 18 6 1
+.....wwww.........
+...wwwwwwww.www...
+..wwwwwwwwwwwwwww.
+.wwwwwwwwwwwwwwwww
+wwwwwwwwwwwwwwwwww
+.mmmmmmmmmmmmmmmm.
+
+sprite cloud_large 26 8 1
+.........wwww.............
+.......wwwwwwww...wwww....
+.....wwwwwwwwwwwwwwwwwww..
+...wwwwwwwwwwwwwwwwwwwwww.
+..wwwwwwwwwwwwwwwwwwwwwwww
+.wwwwwwwwwwwwwwwwwwwwwwwww
+wwwwwwwwwwwwwwwwwwwwwwwwww
+.mmmmmmmmmmmmmmmmmmmmmmmm.
+
+sprite cloud_puff 6 4 1
+.ww...
+wwwww.
+wwwwww
+.mmmm.
+
+sprite sky_boat 7 6 1
+...k...
+..wk...
+.wwk...
+wwwk...
+rrrrrrr
+.ttttt.
+
+sprite sky_floe 7 2 1
+.wwww..
+mmmmmmm

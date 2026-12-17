@@ -3,7 +3,7 @@ use crate::aim_guide::{AimGuideCache, PowerMarks, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
 use crate::backdrop::{self, Backdrop};
-use crate::battle_view::{BattleView, Blend, ChatMenuView, HudFrame, WorldFrame};
+use crate::battle_view::{BattleView, Blend, ChatMenuView, HudFrame, WorldFrame, plane_spots};
 use crate::battle_zoom::{ZoomSource, zoom_camera};
 use crate::bench::{BenchProbe, FrameSample, MenuProbe};
 use crate::bindings::Action;
@@ -51,6 +51,8 @@ use crate::quick_chat::{
 use crate::reactions::Reactions;
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
+use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
+use crate::scenery_view::SceneryView;
 use crate::screens::{
     DEV_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, SkinTarget, menu_items,
     next_screen, resume_event,
@@ -86,7 +88,8 @@ use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
-use sf_game::{Aiming, Game, GameEvent, GameSettings, Season, TickInput};
+use sf_game::mapgen::sea_level;
+use sf_game::{Aiming, Game, GameEvent, GameSettings, Season, TickInput, WIND_MAX};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -200,6 +203,7 @@ struct MatchRun {
     source: Option<MatchSource>,
     build_ends_ms: u64,
     grid: GridView,
+    scenery: Option<Scenery>,
     camera: Camera,
     brush: Brush,
     material: Material,
@@ -388,6 +392,7 @@ pub struct App {
     screen_entered_at: f64,
     key_pan: PanMotion,
     battle: BattleView,
+    scenery_view: SceneryView,
     quit_requested: bool,
     escape: EscapeLatch,
     escape_pressed: bool,
@@ -448,6 +453,7 @@ impl App {
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         let dev_menu = dev_enabled(cfg!(debug_assertions), &arguments);
         let battle = BattleView::load(&mut rl, &thread, source.catalog());
+        let scenery_view = SceneryView::load(&mut rl, &thread, source.catalog());
         let audio_pending = cfg!(target_os = "emscripten");
         let audio = if audio_pending {
             None
@@ -508,6 +514,7 @@ impl App {
             screen_entered_at: 0.0,
             key_pan: PanMotion::default(),
             battle,
+            scenery_view,
             quit_requested: false,
             escape: EscapeLatch::default(),
             escape_pressed: false,
@@ -951,6 +958,7 @@ impl App {
             build,
             source,
             grid,
+            scenery: None,
             camera,
             brush,
             material,
@@ -1530,6 +1538,8 @@ impl App {
             std::path::Path::new(sf_assets::SOURCE_DIR),
         ) {
             let catalog = self.source.catalog();
+            self.scenery_view
+                .reload(&mut self.rl, &self.thread, self.source.catalog());
             self.battle.reload(&mut self.rl, &self.thread, catalog);
             self.backdrop
                 .reload_sprites(&mut self.rl, &self.thread, &self.source.catalog());
@@ -2296,6 +2306,7 @@ impl App {
         let canvas = canvas_of(&mut run.build, &mut run.source)?;
         let zone = canvas.zone();
         let dirty = canvas.take_render_dirty();
+        run.grid.set_cave_wall(false);
         run.grid
             .set_palette(Look::resolve(None, self.launch_theme).palette());
         run.grid
@@ -2543,6 +2554,7 @@ impl App {
         let interpolate = graphics.interpolation && !source.is_remote_client();
         let mut outcome = None;
         let mut sim_seconds = 0.0;
+        let mut blasts: Vec<(f32, f32)> = Vec::new();
         for _ in 0..steps {
             let commands = std::mem::take(&mut human.commands);
             run.motion.capture(source.game()?);
@@ -2574,6 +2586,7 @@ impl App {
                 }
                 match event {
                     GameEvent::Explosion { x, y, radius } => {
+                        blasts.push((x as f32, y as f32));
                         run.effects.explode(x, y, radius);
                         if graphics.particles != ParticleLevel::None {
                             let palette = terrain_palette(source.game()?.world(), (x, y), radius);
@@ -2677,6 +2690,7 @@ impl App {
             run.seen_round = game.round();
             run.hud_anim.snap();
             run.grid.invalidate();
+            run.scenery = None;
             run.motion.clear();
             run.reactions.clear();
         }
@@ -2692,6 +2706,7 @@ impl App {
             run.controls.menu_open(),
         );
         let upload_started = self.rl.get_time();
+        run.grid.set_cave_wall(true);
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
@@ -2700,8 +2715,64 @@ impl App {
         self.battle
             .set_look(&mut self.rl, &self.thread, look.sprites());
         let sky = look.sky();
-        run.grid
-            .render(&mut self.rl, &self.thread, &view_camera, &viewport, sky);
+        let screen_cells = (viewport.w, viewport.h);
+        let view_origin = view_camera.target_origin_cell(screen_cells);
+        let view_size = view_camera.covering_size(screen_cells);
+        let (world_width, world_height) = world_size;
+        let sea = sea_level(world_height);
+        if run.scenery.is_none() {
+            let seed = game.world().seed() ^ u64::from(game.round());
+            self.scenery_view.set_seed(&mut self.rl, &self.thread, seed);
+            let mut scenery = Scenery::new(
+                SceneryConfig {
+                    world: world_size,
+                    sea_level: sea,
+                    seed,
+                },
+                look.sprites(),
+                graphics.particles,
+            );
+            scenery.place_floaters(&open_sea_runs(game.world(), sea));
+            run.scenery = Some(scenery);
+        }
+        let scenery = run.scenery.as_mut()?;
+        scenery.advance(&SceneryInput {
+            dt,
+            wind: game.wind() as f32 / WIND_MAX as f32,
+            planes: &plane_spots(
+                game.flyovers(),
+                game.tick(),
+                world_width,
+                if interpolate { alpha } else { 0.0 },
+            ),
+            blasts: &blasts,
+            view: (
+                view_origin.0 as f32,
+                view_origin.1 as f32,
+                view_size.0 as f32,
+                view_size.1 as f32,
+            ),
+            look: look.sprites(),
+            level: graphics.particles,
+            animated: graphics.animations,
+        });
+        self.scenery_view.set_look(
+            &mut self.rl,
+            &self.thread,
+            look.sprites(),
+            sky,
+            &look.palette(),
+        );
+        let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
+        let scenery_view = &self.scenery_view;
+        run.grid.render_with(
+            &mut self.rl,
+            &self.thread,
+            &view_camera,
+            &viewport,
+            sky,
+            |mode, mapping| scenery_view.draw(mode, scenery, &mapping, scenery_seconds),
+        );
         if let Some(probe) = self.probe.as_mut() {
             probe.record(FrameSample {
                 seconds: frame_seconds,

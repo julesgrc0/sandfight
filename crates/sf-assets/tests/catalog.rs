@@ -6,7 +6,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 60] = [
+const EXPECTED: [ExpectedSprite; 69] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -145,6 +145,15 @@ const EXPECTED: [ExpectedSprite; 60] = [
     (SpriteId::EmoteIcon, "emote_icon", (5, 5), 9, false),
     (SpriteId::PlaneCargo, "plane_cargo", (26, 9), 2, false),
     (SpriteId::PlaneJet, "plane_jet", (18, 7), 2, true),
+    (SpriteId::SkyGull, "sky_gull", (7, 3), 2, false),
+    (SpriteId::SkyGoose, "sky_goose", (7, 4), 2, false),
+    (SpriteId::SkyBat, "sky_bat", (7, 4), 2, false),
+    (SpriteId::CloudSmall, "cloud_small", (12, 5), 1, false),
+    (SpriteId::CloudMedium, "cloud_medium", (18, 6), 1, false),
+    (SpriteId::CloudLarge, "cloud_large", (26, 8), 1, false),
+    (SpriteId::CloudPuff, "cloud_puff", (6, 4), 1, false),
+    (SpriteId::SkyBoat, "sky_boat", (7, 6), 1, false),
+    (SpriteId::SkyFloe, "sky_floe", (7, 2), 1, false),
 ];
 
 const OUTLINED_PREFIXES: [&str; 4] = ["unit_", "weapon_", "proj_", "crate_"];
@@ -196,7 +205,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 60);
+    assert_eq!(file_names.len(), 69);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED

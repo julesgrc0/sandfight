@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 10] = [
+const SPRITE_FILES: [(&str, &str); 11] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -44,6 +44,10 @@ const SPRITE_FILES: [(&str, &str); 10] = [
     (
         "data/sprites/skins.sfs",
         include_str!("../data/sprites/skins.sfs"),
+    ),
+    (
+        "data/sprites/sky.sfs",
+        include_str!("../data/sprites/sky.sfs"),
     ),
 ];
 
@@ -126,10 +130,19 @@ pub enum SpriteId {
     EmoteIcon,
     PlaneCargo,
     PlaneJet,
+    SkyGull,
+    SkyGoose,
+    SkyBat,
+    CloudSmall,
+    CloudMedium,
+    CloudLarge,
+    CloudPuff,
+    SkyBoat,
+    SkyFloe,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 60] = [
+    pub const ALL: [SpriteId; 69] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -190,6 +203,15 @@ impl SpriteId {
         SpriteId::EmoteIcon,
         SpriteId::PlaneCargo,
         SpriteId::PlaneJet,
+        SpriteId::SkyGull,
+        SpriteId::SkyGoose,
+        SpriteId::SkyBat,
+        SpriteId::CloudSmall,
+        SpriteId::CloudMedium,
+        SpriteId::CloudLarge,
+        SpriteId::CloudPuff,
+        SpriteId::SkyBoat,
+        SpriteId::SkyFloe,
     ];
 
     pub fn name(self) -> &'static str {
@@ -254,10 +276,20 @@ impl SpriteId {
             SpriteId::UiKnob => "ui_knob",
             SpriteId::PlaneCargo => "plane_cargo",
             SpriteId::PlaneJet => "plane_jet",
+            SpriteId::SkyGull => "sky_gull",
+            SpriteId::SkyGoose => "sky_goose",
+            SpriteId::SkyBat => "sky_bat",
+            SpriteId::CloudSmall => "cloud_small",
+            SpriteId::CloudMedium => "cloud_medium",
+            SpriteId::CloudLarge => "cloud_large",
+            SpriteId::CloudPuff => "cloud_puff",
+            SpriteId::SkyBoat => "sky_boat",
+            SpriteId::SkyFloe => "sky_floe",
         }
     }
 }
 
+#[derive(Clone)]
 pub struct Catalog {
     sprites: Vec<SheetSprite>,
 }
