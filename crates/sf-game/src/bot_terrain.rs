@@ -7,7 +7,7 @@ use crate::tuning::{
     DRILL_TICKS, DRILL_TICKS_PER_ROW, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE,
     TICKS_PER_SECOND,
 };
-use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit};
+use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_reaching};
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
 
@@ -96,6 +96,7 @@ pub struct Environment<'a> {
     pub lava_level: i32,
     pub wind: i32,
     pub fall_damage: bool,
+    pub outside_reach: i32,
     pub player: u8,
     pub retreat_ticks: u32,
 }
@@ -151,12 +152,13 @@ impl Traveler {
 
     fn advance(&mut self, environment: &Environment, pressed: Buttons) {
         let control = control_of(pressed, self.previous);
-        let step = step_unit(
+        let step = step_unit_reaching(
             &mut self.unit,
             environment.world,
             control,
             environment.wind,
             environment.fall_damage,
+            environment.outside_reach,
         );
         self.damage += step.damage;
         self.died |= step.died;
@@ -200,6 +202,7 @@ impl<'a> Environment<'a> {
             lava_level: game.lava_level(),
             wind: game.wind(),
             fall_damage: game.settings().fall_damage,
+            outside_reach: game.outside_reach(),
             player: game.active_player().unwrap_or_default(),
             retreat_ticks: game.settings().retreat_seconds * TICKS_PER_SECOND,
         }
@@ -387,7 +390,8 @@ impl<'a> Environment<'a> {
                     let escapes = !stay_safe
                         && !reach.died
                         && self.danger(&reach.unit) + ESCAPE_MARGIN < stay_danger;
-                    if (reach.safe || escapes) && distinct {
+                    let inside = (0..self.world.width()).contains(&spot.x);
+                    if (reach.safe || escapes) && distinct && inside {
                         found.push(reach);
                     }
                 }
@@ -555,5 +559,72 @@ impl<'a> Environment<'a> {
             reach,
             simulated_ticks,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tuning::OUTSIDE_REACH;
+
+    const WIDTH: i32 = 200;
+    const HEIGHT: i32 = 120;
+    const SEA_TOP: i32 = 60;
+
+    fn sea() -> World {
+        let mut world = World::new(WIDTH, HEIGHT, 5);
+        for y in SEA_TOP..HEIGHT {
+            for x in 0..WIDTH {
+                let material = if y >= 110 {
+                    Material::Rock
+                } else {
+                    Material::Water
+                };
+                world.place(x, y, material);
+            }
+        }
+        world
+    }
+
+    fn environment<'a>(world: &'a World, units: &'a [Unit]) -> Environment<'a> {
+        Environment {
+            world,
+            units,
+            mines: &[],
+            crates: &[],
+            unit_hp: 200,
+            lava_level: 0,
+            wind: 0,
+            fall_damage: true,
+            outside_reach: OUTSIDE_REACH,
+            player: 0,
+            retreat_ticks: 120,
+        }
+    }
+
+    #[test]
+    fn bots_never_plan_outside_the_map() {
+        let world = sea();
+        let mut unit = Unit::new(
+            0,
+            0,
+            IVec2 {
+                x: 6,
+                y: SEA_TOP - 4,
+            },
+            200,
+        );
+        unit.motion = Motion::Airborne;
+        let units = [unit.clone()];
+        let env = environment(&world, &units);
+        let options = env.reachable(&unit, 300, &WALK_LENGTHS, true);
+        assert!(!options.is_empty());
+        for reach in options {
+            let x = reach.unit.center().x;
+            assert!((0..WIDTH).contains(&x), "planned a destination at {x}");
+        }
+        let mut outside = unit.clone();
+        outside.pos.x = sf_core::Fx::from_int(-10);
+        assert!(!env.rests_safely(&outside));
     }
 }

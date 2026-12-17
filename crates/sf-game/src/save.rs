@@ -240,6 +240,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     hasher.write_u32(unit.escape_clock);
     hasher.write_i32(unit.watched_hp);
     hasher.write_u8(u8::from(unit.at_surface));
+    hasher.write_u32(unit.outside_clock);
 }
 
 fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {

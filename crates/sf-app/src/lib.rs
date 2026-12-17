@@ -23,6 +23,7 @@ pub mod dev;
 pub mod effects;
 pub mod escape;
 pub mod follow;
+pub mod fringe;
 pub mod gamepad;
 pub mod general_settings;
 pub mod gfx;

@@ -1,3 +1,4 @@
+use crate::fringe::inside_grid;
 use crate::particles::XorShift;
 use sf_core::IRect;
 use sf_game::{Game, GameEvent, Motion, Phase, Unit, WeaponKind};
@@ -272,6 +273,7 @@ fn count_in(world: &World, rect: IRect, rows: Option<i32>, wanted: &[Material]) 
 }
 
 pub fn surroundings(world: &World, rect: IRect) -> Surroundings {
+    let rect = inside_grid(rect, world.width());
     let below = IRect::new(rect.min_x, rect.max_y + 1, rect.max_x, rect.max_y + 1);
     Surroundings {
         head_under_water: count_in(world, rect, Some(HEAD_ROWS), &[Material::Water])

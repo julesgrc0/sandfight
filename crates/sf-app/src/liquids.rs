@@ -1,3 +1,4 @@
+use crate::fringe::inside_grid;
 use crate::look::Look;
 use sf_assets::Rgba;
 use sf_core::IRect;
@@ -54,6 +55,7 @@ impl LiquidTints {
 
 pub fn liquid_rows_into(world: &World, rect: IRect, out: &mut Vec<(i32, Liquid)>) {
     out.clear();
+    let rect = inside_grid(rect, world.width());
     let width = rect.width();
     for y in rect.min_y..=rect.max_y {
         let (mut water, mut lava) = (0, 0);

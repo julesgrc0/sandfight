@@ -165,7 +165,14 @@ impl Camera {
     }
 
     pub fn clamp_to(&mut self, grid: (i32, i32)) {
-        self.center.0 = self.center.0.clamp(0.0, grid.0 as f32);
+        self.clamp_beyond(grid, 0);
+    }
+
+    pub fn clamp_beyond(&mut self, grid: (i32, i32), margin: i32) {
+        self.center.0 = self
+            .center
+            .0
+            .clamp(-margin as f32, (grid.0 + margin) as f32);
         self.center.1 = self.center.1.clamp(0.0, grid.1 as f32);
     }
 

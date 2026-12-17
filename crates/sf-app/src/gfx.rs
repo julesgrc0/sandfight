@@ -1,5 +1,6 @@
 use crate::anim::lerp;
 use crate::camera::Camera;
+use crate::fringe::{Fringe, REBAKE_SECONDS, compose, edges_touched, fringe_seed, sample_edges};
 use crate::layout::Rect as ViewRect;
 use crate::look::{Look, WaterColors};
 use crate::scenery_view::SceneryMapping;
@@ -228,6 +229,14 @@ pub struct GridView {
     palette: RenderPalette,
     water: Option<WaterColors>,
     cave_wall: CaveWall,
+    fringe: Option<FringeState>,
+}
+
+struct FringeState {
+    sea: i32,
+    baked: Option<Fringe>,
+    stale: bool,
+    since_bake: f32,
 }
 
 impl GridView {
@@ -249,6 +258,22 @@ impl GridView {
             palette: RenderPalette::standard(),
             water: None,
             cave_wall: CaveWall::default(),
+            fringe: None,
+        }
+    }
+
+    pub fn set_fringe(&mut self, sea: Option<i32>) {
+        match (sea, self.fringe.as_mut()) {
+            (None, _) => self.fringe = None,
+            (Some(level), Some(state)) if state.sea == level => {}
+            (Some(level), _) => {
+                self.fringe = Some(FringeState {
+                    sea: level,
+                    baked: None,
+                    stale: true,
+                    since_bake: REBAKE_SECONDS,
+                });
+            }
         }
     }
 
@@ -347,6 +372,35 @@ impl GridView {
                 }
             }
         }
+        self.refresh_fringe(rl, thread, world, whole, &ready, dt);
+    }
+
+    fn refresh_fringe(
+        &mut self,
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        world: &World,
+        whole: bool,
+        ready: &[IRect],
+        dt: f32,
+    ) {
+        let grid = self.grid_size;
+        let Some(state) = self.fringe.as_mut() else {
+            return;
+        };
+        state.since_bake += dt;
+        state.stale |= whole || ready.iter().any(|&rect| edges_touched(rect, grid));
+        let Some(water) = self.water else {
+            return;
+        };
+        if !state.stale || state.since_bake < REBAKE_SECONDS {
+            return;
+        }
+        let edges = sample_edges(world, &self.palette, water, state.sea);
+        let image = compose(&edges, fringe_seed(world.seed()));
+        state.baked = Some(Fringe::new(rl, thread, &image, grid));
+        state.stale = false;
+        state.since_bake = 0.0;
     }
 
     fn paint_cave_wall(&mut self, world: &World, rect: IRect) {
@@ -411,15 +465,16 @@ impl GridView {
         let origin = camera.target_origin_cell(screen);
         let mut mode = rl.begin_texture_mode(thread, &mut self.target);
         mode.clear_background(color(background));
-        under(
-            &mut mode,
-            SceneryMapping {
-                origin_cell: origin,
-                size_cells: self.target_size,
-                scale: 1,
-                offset_px: (0, 0),
-            },
-        );
+        let mapping = SceneryMapping {
+            origin_cell: origin,
+            size_cells: self.target_size,
+            scale: 1,
+            offset_px: (0, 0),
+        };
+        under(&mut mode, mapping);
+        if let Some(baked) = self.fringe.as_ref().and_then(|state| state.baked.as_ref()) {
+            baked.draw(&mut mode, &mapping);
+        }
         mode.draw_texture(&self.texture, -origin.0, -origin.1, Color::WHITE);
     }
 
