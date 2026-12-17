@@ -1,13 +1,18 @@
 use crate::bindings::ALL_ACTIONS;
 use crate::chat_table::table;
-use crate::fit::fit_text;
+use crate::fit::{choices_fit_side_by_side, fit_text, selector_value_width};
 use crate::general_settings::GENERAL_OPTIONS;
 use crate::graphics::{PRESETS, options};
 use crate::layout::ui_scale;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics};
+use crate::online::CONNECT_HINT_TEXT;
 use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsTab, settings_layout};
+use crate::setup::{
+    FALL_DAMAGE_LABEL, TURN_SECONDS_CHOICES, UNIT_CHOICES, WIND_LABEL, aim_guide_choice_label,
+    season_choice_label, terrain_choice_label, turn_choice_label,
+};
 use sf_assets::Font;
 use sf_game::{AimGuide, MapSize, SeasonMode, TerrainMode};
 
@@ -142,6 +147,73 @@ fn every_static_label_fits_its_box() {
                 audit.check("slot", "Aucune", slots[0].w - 2 * inset, slots[0].h);
             }
         }
+    }
+    let cell = MENU_WIDTH * scale;
+    let gap = metrics.gap() * scale;
+    let choice_groups: Vec<Vec<String>> = vec![
+        MapSize::ALL
+            .iter()
+            .map(|size| size.name_fr().to_string())
+            .collect(),
+        TerrainMode::ALL
+            .iter()
+            .copied()
+            .map(terrain_choice_label)
+            .collect(),
+        TURN_SECONDS_CHOICES
+            .iter()
+            .copied()
+            .map(turn_choice_label)
+            .collect(),
+        UNIT_CHOICES.iter().map(|count| count.to_string()).collect(),
+    ];
+    for labels in &choice_groups {
+        let side_by_side =
+            choices_fit_side_by_side(labels, cell, gap, inset, |text| audit.width(text));
+        if !side_by_side {
+            for label in labels {
+                audit.check(
+                    "rule selector",
+                    label,
+                    selector_value_width(cell, button_height, gap) - 2 * inset,
+                    button_height,
+                );
+            }
+        }
+    }
+    for mode in SeasonMode::ALL {
+        audit.check(
+            "rule",
+            &season_choice_label(mode),
+            cell - 2 * inset,
+            button_height,
+        );
+    }
+    for guide in AimGuide::ALL {
+        audit.check(
+            "rule",
+            &aim_guide_choice_label(guide),
+            cell - 2 * inset,
+            button_height,
+        );
+    }
+    let half = (cell - gap) / 2 - 2 * inset;
+    for label in [WIND_LABEL, FALL_DAMAGE_LABEL] {
+        audit.check("rule", label, half, button_height);
+    }
+    for text in [
+        "Héberger",
+        "Joueurs",
+        "Code du salon",
+        "Rejoindre",
+        "Code ou lien",
+        "Votre nom",
+        "Apparence",
+        "Connexion...",
+        "En attente de l'hôte",
+        CONNECT_HINT_TEXT,
+    ] {
+        audit.check("lobby", text, cell, button_height);
     }
     let row = (MENU_WIDTH * scale, button_height);
     for message in table().messages() {

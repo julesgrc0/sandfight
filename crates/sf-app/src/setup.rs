@@ -47,6 +47,25 @@ pub enum SetupAction {
     Back,
 }
 
+pub const WIND_LABEL: &str = "Vent";
+pub const FALL_DAMAGE_LABEL: &str = "Dégâts chute";
+
+pub fn terrain_choice_label(mode: TerrainMode) -> String {
+    format!("Terrain {}", mode.name_fr().to_lowercase())
+}
+
+pub fn turn_choice_label(seconds: u32) -> String {
+    format!("Tour {seconds} s")
+}
+
+pub fn season_choice_label(mode: SeasonMode) -> String {
+    format!("Saisons : {}", mode.name_fr())
+}
+
+pub fn aim_guide_choice_label(guide: AimGuide) -> String {
+    format!("Courbe de tir : {}", guide.name_fr())
+}
+
 pub fn seat_label(seat: Seat) -> &'static str {
     match seat {
         Seat::Human => "Humain",

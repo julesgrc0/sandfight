@@ -3,7 +3,7 @@ use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
 use crate::compact_plan::is_compact;
-use crate::fit::{FittedText, fit_text};
+use crate::fit::{FittedText, choices_fit_side_by_side, fit_text, selector_value_width};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
 use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
@@ -23,8 +23,9 @@ use crate::settings_screen::{
     SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset, thumb_rect,
 };
 use crate::setup::{
-    LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, SetupTab, TURN_SECONDS_CHOICES, UNIT_CHOICES,
-    seat_label,
+    FALL_DAMAGE_LABEL, LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, SetupTab,
+    TURN_SECONDS_CHOICES, UNIT_CHOICES, WIND_LABEL, aim_guide_choice_label, season_choice_label,
+    seat_label, terrain_choice_label, turn_choice_label,
 };
 use crate::theme::{raygui_color, theme};
 use crate::widget_style::{
@@ -1116,6 +1117,18 @@ impl UiResources {
         current: T,
         options: &[(T, String)],
     ) -> Option<T> {
+        let labels: Vec<String> = options.iter().map(|(_, label)| label.clone()).collect();
+        let scale = metrics.scale;
+        let whole = slot.cell(metrics, 1, 0, 1);
+        if !choices_fit_side_by_side(
+            &labels,
+            whole.w,
+            metrics.gap() * scale,
+            metrics.text_pad() * scale,
+            |text| self.text_width(text, scale),
+        ) {
+            return self.selector_row(d, &whole, metrics, current, options);
+        }
         let mut chosen = None;
         for (column, (value, label)) in options.iter().enumerate() {
             let rect = slot.cell(metrics, options.len() as i32, column as i32, 1);
@@ -1125,6 +1138,45 @@ impl UiResources {
             }
         }
         chosen
+    }
+
+    fn selector_row<T: Copy + PartialEq>(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        metrics: &MenuMetrics,
+        current: T,
+        options: &[(T, String)],
+    ) -> Option<T> {
+        let gap = metrics.gap() * metrics.scale;
+        let side = rect.h;
+        let index = options
+            .iter()
+            .position(|(value, _)| *value == current)
+            .unwrap_or(0);
+        let count = options.len();
+        let left = ViewRect { w: side, ..*rect };
+        let right = ViewRect {
+            x: rect.x + rect.w - side,
+            w: side,
+            ..*rect
+        };
+        let value = ViewRect {
+            x: rect.x + side + gap,
+            w: selector_value_width(rect.w, side, gap).max(0),
+            ..*rect
+        };
+        let mut step = 0;
+        if self.icon_button(d, &left, Icon::ChevronLeft, false, metrics.scale) {
+            step = count - 1;
+        }
+        if self.button(d, bounds(&value), &options[index].1) {
+            step = 1;
+        }
+        if self.icon_button(d, &right, Icon::ChevronRight, false, metrics.scale) {
+            step = 1;
+        }
+        (step != 0).then(|| options[(index + step) % count].0)
     }
 
     fn settings_rows(
@@ -1148,7 +1200,7 @@ impl UiResources {
         }
         let terrains: Vec<(TerrainMode, String)> = TerrainMode::ALL
             .iter()
-            .map(|mode| (*mode, format!("Terrain {}", mode.name_fr().to_lowercase())))
+            .map(|mode| (*mode, terrain_choice_label(*mode)))
             .collect();
         if let Some(mode) = self.toggle_row(d, &plan.take(), metrics, settings.terrain, &terrains) {
             actions.push(SetupAction::Terrain(mode));
@@ -1159,7 +1211,7 @@ impl UiResources {
         } else {
             SeasonMode::Off
         };
-        let label = format!("Saisons : {}", shown.name_fr());
+        let label = season_choice_label(shown);
         let seasons = MenuButton::new(&label).enabled(generated);
         if self.menu_button(d, &plan.take().cell(metrics, 1, 0, 1), &seasons) {
             actions.push(SetupAction::Seasons(shown.next()));
@@ -1177,7 +1229,7 @@ impl UiResources {
         }
         let turns: Vec<(u32, String)> = TURN_SECONDS_CHOICES
             .iter()
-            .map(|seconds| (*seconds, format!("Tour {seconds} s")))
+            .map(|seconds| (*seconds, turn_choice_label(*seconds)))
             .collect();
         if let Some(seconds) =
             self.toggle_row(d, &plan.take(), metrics, settings.turn_seconds, &turns)
@@ -1185,7 +1237,7 @@ impl UiResources {
             actions.push(SetupAction::TurnSeconds(seconds));
         }
         let guide_rect = plan.take().cell(metrics, 1, 0, 1);
-        let guide_label = format!("Courbe de tir : {}", settings.aim_guide.name_fr());
+        let guide_label = aim_guide_choice_label(settings.aim_guide);
         if self.button(d, bounds(&guide_rect), &guide_label) {
             actions.push(SetupAction::AimGuide(settings.aim_guide.next()));
         }
@@ -1193,10 +1245,10 @@ impl UiResources {
         let mut fall_on = settings.fall_damage;
         let slot = plan.take();
         let (wind, fall) = (slot.cell(metrics, 2, 0, 1), slot.cell(metrics, 2, 1, 1));
-        if self.toggled(d, bounds(&wind), "Vent", &mut wind_on) {
+        if self.toggled(d, bounds(&wind), WIND_LABEL, &mut wind_on) {
             actions.push(SetupAction::ToggleWind);
         }
-        if self.toggled(d, bounds(&fall), "Dégâts de chute", &mut fall_on) {
+        if self.toggled(d, bounds(&fall), FALL_DAMAGE_LABEL, &mut fall_on) {
             actions.push(SetupAction::ToggleFallDamage);
         }
     }
