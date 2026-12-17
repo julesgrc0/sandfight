@@ -153,6 +153,7 @@ fn defaults(action: Action) -> PadSlots {
         Action::ZoomIn => [Some(Button::R1), None],
         Action::ZoomOut => [Some(Button::L1), None],
         Action::QuickChat => [Some(Button::R3), None],
+        Action::CenterOnUnit => [Some(Button::L3), None],
         Action::Fuse1 | Action::Fuse2 | Action::Fuse3 | Action::Fuse4 | Action::Fuse5 => {
             [None, None]
         }

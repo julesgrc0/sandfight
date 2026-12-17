@@ -9,6 +9,7 @@ use crate::bench::{BenchProbe, FrameSample, MenuProbe};
 use crate::bindings::Action;
 use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
+use crate::camera_mode::{CameraIntent, PointerGesture, Tracking, TurnFacts};
 use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
 use crate::dev::dev_enabled;
@@ -18,7 +19,7 @@ use crate::dev::source::SpriteSource;
 use crate::dev::sprite_view::{FrameContext, LeaveChoice, ViewEvent, draw_leave_dialog};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
-use crate::follow::Follow;
+use crate::follow::{Follow, active_unit_center, shot_in_flight, transport_in_view};
 use crate::gamepad::{
     Capture, Gamepad, PadFrame, PadState, PadTracker, captured_button, cursor_step, pause_requested,
 };
@@ -100,6 +101,7 @@ use sf_sim::{Material, World};
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
 const SEED: u64 = 1;
 const MANUAL_PAN_SECONDS: f32 = 2.0;
+const GLIDE_ARRIVAL_CELLS: f32 = 1.5;
 const MAX_ANIMATION_STEP: f32 = 0.1;
 const LINK_COPIED_SECONDS: f64 = 2.0;
 const JOIN_TEXT_CAPACITY: usize = 160;
@@ -241,6 +243,8 @@ struct MatchRun {
     pan_idle: f32,
     spectator: Spectator,
     drag: DragTracker,
+    intent: CameraIntent,
+    pointer: PointerGesture,
     hud_anim: HudAnim,
     seen_round: u32,
     round_summary: Option<(u32, Option<u8>)>,
@@ -329,6 +333,8 @@ impl MatchRun {
         self.pan_idle = MANUAL_PAN_SECONDS;
         self.spectator = Spectator::new();
         self.drag = DragTracker::default();
+        self.intent = CameraIntent::default();
+        self.pointer = PointerGesture::default();
         self.hud_anim.snap();
         self.grid.invalidate();
         self.timestep = Timestep::new();
@@ -1024,6 +1030,8 @@ impl App {
             pan_idle: MANUAL_PAN_SECONDS,
             spectator: Spectator::new(),
             drag: DragTracker::default(),
+            intent: CameraIntent::default(),
+            pointer: PointerGesture::default(),
             hud_anim: HudAnim::new(),
             seen_round: 1,
             round_summary: None,
@@ -2630,6 +2638,7 @@ impl App {
         self.stats.push_frame(frame_seconds);
         run.clock += dt;
         run.pan_idle += dt;
+        let mut panned = false;
         for command in commands(&input, false) {
             match command {
                 Command::Zoom(steps) => {
@@ -2641,6 +2650,7 @@ impl App {
                 Command::PanScreen(dx, dy) => {
                     run.camera.pan_screen((dx, dy));
                     run.pan_idle = 0.0;
+                    panned = true;
                     if watching {
                         run.spectator.free();
                     }
@@ -2682,6 +2692,27 @@ impl App {
                 run.pan_idle = 0.0;
             }
         }
+        let mut control_input = input.clone();
+        if watching {
+            run.pointer = PointerGesture::default();
+        } else {
+            let over_hud = chat_was_open
+                || run.controls.menu_open()
+                || hud.top_bar.contains(input.mouse)
+                || hud.weapon_card.contains(input.mouse);
+            let gesture =
+                run.pointer
+                    .update(input.left_down, input.mouse, over_hud, input.right_down);
+            if let Some(delta) = gesture.pan {
+                run.camera.pan_screen(delta);
+                panned = true;
+            }
+            control_input.left_pressed = gesture.click.is_some();
+            if let Some(point) = gesture.click {
+                control_input.mouse = point;
+            }
+        }
+        let recenter = run.controls.center_requested(&input);
         let key_zoom = run.controls.zoom_steps(&input);
         zoom_camera(
             &mut run.camera,
@@ -2692,12 +2723,14 @@ impl App {
         );
         run.camera.step(anim_dt, screen);
         let source = run.source.as_mut()?;
-        let cell = run.camera.cell_at(input.mouse, screen);
+        let cell = run.camera.cell_at(control_input.mouse, screen);
         let mouse_cell = Some(IVec2 {
             x: cell.0,
             y: cell.1,
         });
-        let mut human = run.controls.input(&input, mouse_cell, source.game()?);
+        let mut human = run
+            .controls
+            .input(&control_input, mouse_cell, source.game()?);
         let ticks = run.timestep.advance(frame_seconds, false);
         let steps = if source.is_remote_client() { 1 } else { ticks };
         let interpolate = graphics.interpolation && !source.is_remote_client();
@@ -2856,8 +2889,34 @@ impl App {
             .filter(|&(_, left)| left > 0.0);
         let alpha = run.timestep.alpha();
         let world_size = (game.world().width(), game.world().height());
-        let manual_pan = run.pan_idle < MANUAL_PAN_SECONDS
-            || (watching && run.spectator.mode() == CameraMode::Free);
+        let own_turn = !watching && game.active_player().is_some();
+        let unit_center = active_unit_center(game);
+        let tracking = if own_turn {
+            let facts = TurnFacts {
+                own_turn,
+                active: game.active_player().zip(game.active_unit()),
+                shot_in_flight: shot_in_flight(game),
+                transport: transport_in_view(game),
+                panned,
+                recenter,
+                settled: unit_center
+                    .is_none_or(|center| run.follow.at_focus(center, GLIDE_ARRIVAL_CELLS)),
+            };
+            let tracking = run.intent.update(facts, dt);
+            if run.intent.glide_started() {
+                run.follow.restart_from(run.camera.center);
+            }
+            tracking
+        } else {
+            run.intent.update(TurnFacts::default(), dt);
+            Tracking::Free
+        };
+        let manual_pan = if own_turn {
+            tracking == Tracking::Free
+        } else {
+            run.pan_idle < MANUAL_PAN_SECONDS
+                || (watching && run.spectator.mode() == CameraMode::Free)
+        };
         let lead = if interpolate {
             run.motion.focus_lead(game, alpha)
         } else {
@@ -2865,6 +2924,11 @@ impl App {
         };
         let watched = watching.then(|| run.spectator.focus(game)).flatten();
         let focus = match watched {
+            _ if own_turn && tracking == Tracking::Glide => {
+                let target = unit_center.unwrap_or(run.camera.center);
+                run.follow
+                    .update_to((target.0 + lead.0, target.1 + lead.1), anim_dt)
+            }
             Some(target) if !manual_pan => run.follow.update_to(target, anim_dt),
             _ => run
                 .follow

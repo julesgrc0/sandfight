@@ -91,6 +91,10 @@ impl BattleControls {
         i32::from(pressed(Action::ZoomIn)) - i32::from(pressed(Action::ZoomOut))
     }
 
+    pub fn center_requested(&self, frame: &FrameInput) -> bool {
+        !self.watching && !self.chat_open && self.pressed(Action::CenterOnUnit, frame)
+    }
+
     pub fn set_watching(&mut self, watching: bool) {
         self.watching = watching;
         if watching {

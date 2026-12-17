@@ -70,6 +70,26 @@ fn target_of(game: &Game) -> ((f32, f32), f32) {
     )
 }
 
+pub fn shot_in_flight(game: &Game) -> bool {
+    !game.projectiles().is_empty()
+        || game.flyovers().iter().any(|flyover| {
+            matches!(flyover.kind, FlyoverKind::Strike { .. }) && !flyover.cargo.is_empty()
+        })
+}
+
+pub fn transport_in_view(game: &Game) -> bool {
+    game.phase() == Phase::Drop
+        && flyover_target(game, |kind| kind == FlyoverKind::Transport).is_some()
+}
+
+pub fn active_unit_center(game: &Game) -> Option<(f32, f32)> {
+    let unit = game
+        .active_unit()
+        .and_then(|id| game.units().get(usize::from(id)))?;
+    let center = unit.center();
+    Some((center.x as f32, center.y as f32))
+}
+
 impl Follow {
     pub fn new() -> Follow {
         Follow {
@@ -100,6 +120,10 @@ impl Follow {
         let (target, rate) = target_of(game);
         let target = (target.0 + lead.0, target.1 + lead.1);
         self.chase(target, rate, dt)
+    }
+
+    pub fn at_focus(&self, target: (f32, f32), distance: f32) -> bool {
+        (self.focus.0 - target.0).abs() < distance && (self.focus.1 - target.1).abs() < distance
     }
 
     pub fn update_to(&mut self, target: (f32, f32), dt: f32) -> (f32, f32) {

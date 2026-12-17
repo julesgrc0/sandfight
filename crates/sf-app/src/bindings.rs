@@ -24,9 +24,10 @@ pub enum Action {
     ZoomIn,
     ZoomOut,
     QuickChat,
+    CenterOnUnit,
 }
 
-pub const ALL_ACTIONS: [Action; 17] = [
+pub const ALL_ACTIONS: [Action; 18] = [
     Action::Left,
     Action::Right,
     Action::AimUp,
@@ -44,6 +45,7 @@ pub const ALL_ACTIONS: [Action; 17] = [
     Action::ZoomIn,
     Action::ZoomOut,
     Action::QuickChat,
+    Action::CenterOnUnit,
 ];
 
 impl Action {
@@ -66,6 +68,7 @@ impl Action {
             Action::ZoomIn => "ZoomIn",
             Action::ZoomOut => "ZoomOut",
             Action::QuickChat => "QuickChat",
+            Action::CenterOnUnit => "CenterOnUnit",
         }
     }
 
@@ -88,6 +91,7 @@ impl Action {
             Action::ZoomIn => "Zoom avant",
             Action::ZoomOut => "Zoom arrière",
             Action::QuickChat => "Messages rapides",
+            Action::CenterOnUnit => "Centrer sur l'unité",
         }
     }
 
@@ -121,6 +125,7 @@ impl Action {
             Action::ZoomIn => [Some(Key::Equal), Some(Key::KpAdd)],
             Action::ZoomOut => [Some(Key::Minus), Some(Key::KpSubtract)],
             Action::QuickChat => [Some(Key::T), None],
+            Action::CenterOnUnit => [Some(Key::C), None],
         }
     }
 }
@@ -303,6 +308,21 @@ mod tests {
         assert_eq!(keys(Action::Precise), [Key::LeftShift, Key::RightShift]);
         assert_eq!(keys(Action::ZoomIn), [Key::Equal, Key::KpAdd]);
         assert_eq!(keys(Action::ZoomOut), [Key::Minus, Key::KpSubtract]);
+    }
+
+    #[test]
+    fn center_on_unit_defaults_to_c_and_l3() {
+        let bindings = Bindings::default();
+        assert_eq!(
+            bindings.keys(Action::CenterOnUnit).collect::<Vec<_>>(),
+            [Key::C]
+        );
+        assert_eq!(Action::CenterOnUnit.name(), "CenterOnUnit");
+        let pad = crate::gamepad::PadBindings::default();
+        assert_eq!(
+            pad.buttons(Action::CenterOnUnit).collect::<Vec<_>>(),
+            [crate::gamepad::Button::L3]
+        );
     }
 
     #[test]
