@@ -227,10 +227,13 @@ mod tests {
     fn the_backdrop_map_is_a_generated_map() {
         let home = Home::new(21, false);
         let expected = generated_map(21);
-        assert_eq!((home.world.width(), home.world.height()), (320, 180));
+        assert_eq!(
+            (home.world.width(), home.world.height()),
+            MapSize::Small.dimensions()
+        );
         assert_eq!(home.world.checksum(), expected.checksum());
-        for y in 0..180 {
-            for x in 0..320 {
+        for y in 0..home.world.height() {
+            for x in 0..home.world.width() {
                 assert_eq!(home.world.material(x, y), expected.material(x, y));
                 assert_eq!(home.plan.material(x, y), expected.material(x, y));
             }
@@ -372,11 +375,13 @@ mod tests {
     #[test]
     fn a_whole_cycle_keeps_people_on_the_map() {
         let mut home = Home::new(35, false);
+        let width = home.world.width() as f32;
+        let height = home.world.height() as f32;
         for _ in 0..(80 * 60) {
             home.tick(STEP);
             for person in home.crowd.visible() {
-                assert!((0.0..320.0).contains(&person.x));
-                assert!((0.0..180.0).contains(&person.y));
+                assert!((0.0..width).contains(&person.x));
+                assert!((0.0..height).contains(&person.y));
             }
         }
     }

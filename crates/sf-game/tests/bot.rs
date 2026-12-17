@@ -188,7 +188,7 @@ fn bot_match_settings(units_per_player: u8) -> GameSettings {
 }
 
 fn busy_small_map() -> sf_sim::World {
-    let mut map = flat_map_of(MapSize::Small);
+    let mut map = flat_map_of(MapSize::Small.dimensions());
     fill(
         &mut map,
         sf_core::IRect::new(60, 100, 90, 109),

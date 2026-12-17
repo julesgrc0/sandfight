@@ -5,16 +5,15 @@ use sf_sim::Material;
 
 const TOP_PERCENT: i32 = 35;
 const BOTTOM_PERCENT: i32 = 75;
-const RELIEF_BOOST_NUMERATOR: i32 = 3;
-const RELIEF_BOOST_DENOMINATOR: i32 = 2;
-const RELIEF_PERIOD: (i32, i32) = (70, 120);
+const RELIEF_PERIOD: (i32, i32) = (105, 180);
+const SMOOTH_RADIUS: i32 = 4;
 const DUNE_PERIOD: (i32, i32) = (110, 160);
-const RELIEF_OCTAVES: u32 = 4;
+const RELIEF_OCTAVES: u32 = 3;
 const DUNE_OCTAVES: u32 = 2;
 const SOIL_PERIOD: i64 = 24;
 const SOIL_OCTAVES: u32 = 2;
-const LARGE_WIDTH: i32 = 640;
-const MEDIUM_WIDTH: i32 = 480;
+const LARGE_WIDTH: i32 = 864;
+const MEDIUM_WIDTH: i32 = 640;
 const LAKE_RADIUS_MIN: i32 = 8;
 const LAKE_RADIUS_CAP: (i32, i32) = (10, 36);
 const LAKE_RADIUS_DIVISOR: i32 = 12;
@@ -58,15 +57,14 @@ pub(crate) fn shape(
         _ => (RELIEF_PERIOD, RELIEF_OCTAVES),
     };
     let period = i64::from(rng.range_i32(period_min, period_max));
-    let surface = (0..width)
+    let raw: Vec<i32> = (0..width)
         .map(|x| {
             let position = (i64::from(x) * i64::from(ONE) / period) as i32;
-            let sample = noise::fbm1(seed, position, octaves);
-            let boosted =
-                (sample * RELIEF_BOOST_NUMERATOR / RELIEF_BOOST_DENOMINATOR).clamp(-ONE, ONE);
-            middle + scaled(boosted, amplitude)
+            let sample = noise::fbm1(seed, position, octaves).clamp(-ONE, ONE);
+            middle + scaled(sample, amplitude)
         })
         .collect();
+    let surface = smoothed(&raw);
     let mut terrain = Terrain {
         biome,
         surface,
@@ -88,6 +86,19 @@ pub(crate) fn shape(
         dig_lake(&mut terrain, rng, height);
     }
     terrain
+}
+
+fn smoothed(raw: &[i32]) -> Vec<i32> {
+    let last = raw.len() as i32 - 1;
+    let window = 2 * SMOOTH_RADIUS + 1;
+    (0..=last)
+        .map(|x| {
+            let total: i32 = (x - SMOOTH_RADIUS..=x + SMOOTH_RADIUS)
+                .map(|column| raw[column.clamp(0, last) as usize])
+                .sum();
+            total / window
+        })
+        .collect()
 }
 
 fn dig_lake(terrain: &mut Terrain, rng: &mut Rng, height: i32) {
@@ -226,6 +237,43 @@ pub(crate) fn fill_lakes(canvas: &mut Canvas, terrain: &Terrain) {
             }
             if terrain.biome == Biome::Frozen && floor - lake.level > MIN_ICE_WATER_DEPTH {
                 canvas.set(x, lake.level + 1, Material::Ice);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SEEDS: u64 = 16;
+    const MAX_STEP: i32 = 2;
+    const SIZE: (i32, i32) = (640, 324);
+
+    fn shaped(seed: u64, biome: Biome) -> Terrain {
+        let mut rng = Rng::new(seed);
+        shape(&mut rng, biome, seed as u32, SIZE, (0, SIZE.0 - 1))
+    }
+
+    fn near_lake_wall(terrain: &Terrain, x: i32) -> bool {
+        terrain
+            .lakes
+            .iter()
+            .any(|lake| x >= lake.left - BANK_REACH - 1 && x <= lake.right + BANK_REACH)
+    }
+
+    #[test]
+    fn surface_steps_stay_gentle() {
+        for seed in 0..SEEDS {
+            for biome in [Biome::Temperate, Biome::Desert, Biome::Frozen] {
+                let terrain = shaped(seed, biome);
+                for x in 0..SIZE.0 - 1 {
+                    let step = (terrain.surface_at(x + 1) - terrain.surface_at(x)).abs();
+                    assert!(
+                        step <= MAX_STEP || near_lake_wall(&terrain, x),
+                        "seed {seed} column {x}: step {step}"
+                    );
+                }
             }
         }
     }

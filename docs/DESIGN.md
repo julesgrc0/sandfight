@@ -32,7 +32,7 @@ Objectifs v1 :
 - Rejoindre avec un code de 6 caractères, un lien `sf://join/CODE` ou un lien web `https://<site>/#join=CODE`.
 - Le serveur gratuit ne sert qu'à la mise en relation ; ensuite tout passe en direct entre pairs.
 - Réglages de l'hôte : taille de grille, matériaux disponibles, joueurs max, unités par joueur, points de vie, armes, caisses, durée de construction, durée de tour, vent, dégâts de chute, budget de construction, nombre de manches, mort subite.
-- Simulation à 60 ticks/s fluide jusqu'à 960x540 cellules.
+- Simulation à 60 ticks/s fluide jusqu'à 1280x648 cellules.
 - Tout le code de logique est testé (unitaires, propriétés, intégration réseau simulée, déterminisme natif contre wasm) et mesuré (benchmarks).
 
 Non-objectifs v1 : matchmaking public, comptes, classements, anti-triche, serveur TURN payant, rollback netcode, migration d'hôte, spectateurs.
@@ -156,7 +156,7 @@ Rendu : la grille expose les rectangles modifiés depuis la dernière image et s
 
 ## 7. Jeu (sf-game)
 
-Réglages par défaut : grille moyenne 480x270 (petite 320x180, grande 640x360, immense 960x540), 4 joueurs max (2 à 8), 2 unités par joueur (1 à 4), 100 PV, construction 90 s, tour 45 s, retraite 3 s après un tir, vent activé, dégâts de chute activés, 2 manches gagnantes, caisses normales, budget de construction illimité, mort subite après 20 tours (la lave monte du fond).
+Réglages par défaut : grille moyenne 640x324 (petite 416x216, grande 864x432, immense 1280x648), 4 joueurs max (2 à 8), 2 unités par joueur (1 à 4), 100 PV, construction 90 s, tour 45 s, retraite 3 s après un tir, vent activé, dégâts de chute activés, 2 manches gagnantes, caisses normales, budget de construction illimité, mort subite après 20 tours (la lave monte du fond).
 
 Zones de construction : la largeur de la grille est découpée en autant de bandes verticales que de joueurs. Chacun ne voit que sa bande ; les autres sont masquées par un brouillard animé. Pinceau rond de rayon 1 à 12, ligne continue entre deux positions de souris, gomme, compteur de budget.
 
@@ -219,9 +219,9 @@ Interface : le menu principal ouvre le sous-menu Jouer (Locale, En ligne, Bac à
 
 Style : cartes (fond panneau, bordure de 2 unités, ombre noire dure de 4 unités, 2 à l'échelle 1) ; boutons dessinés par une fonction commune (fond bouton, bordure sombre, ombre de 2 unités ; survol : bordure accent et fond plus clair ; appui : décalage sur l'ombre qui disparaît et fond orange ; désactivé : texte atténué sans ombre ; bouton principal en accent ; focus manette ou clavier : bordure accent épaisse) ; bascules et sélecteurs assortis ; curseur à piste fine et poignée carrée ombrée ; titres accent avec ombre portée noire ; icônes Lucide à gauche des entrées du menu principal. Le HUD de combat garde son dessin propre.
 
-Fond des menus : un monde sf-sim de 320x180 généré par `mapgen::generate` (graine tirée au lancement) reçoit une pluie de sable (2 grains par tick, 4000 au plus), simulé à pas fixe, affiché en plein écran à l'échelle entière qui couvre l'écran (filtre point, recadrage centré) sous un voile à 60 % de la couleur de fond. Animations désactivées : image figée ; préréglage Économie : 30 Hz.
+Fond des menus : un monde sf-sim de 416x216 généré par `mapgen::generate` (graine tirée au lancement) reçoit une pluie de sable (2 grains par tick, 4000 au plus), simulé à pas fixe, affiché en plein écran à l'échelle entière qui couvre l'écran (filtre point, recadrage centré) sous un voile à 60 % de la couleur de fond. Animations désactivées : image figée ; préréglage Économie : 30 Hz.
 
-Carte vivante du fond : le fond du menu principal est une vraie carte générée (`mapgen::generate`, Petite 320x180, 2 joueurs, graine du lancement), avec les personnages et les avions du jeu (mêmes sprites, couleurs de `Team::ALL`). Un cycle Calme (10 s), Alerte (2 s), Raid (12 s), Accalmie (3 s), Reconstruction (16 s au plus), Fête (3 s) se répète. Pendant le Calme, un avion cargo largue une caisse sous parachute que le premier habitant atteint ramasse. Pendant le Raid, 2 ou 3 avions de frappe lâchent chacun 5 à 7 missiles qui creusent la carte (explosion de rayon 5) ; les habitants (8, 6 en Économie) ne meurent jamais, courent loin du missile le plus proche, nagent vers la rive dans l'eau, puis reconstruisent la carte avec un mur de roche en main jusqu'à retrouver la copie d'origine, et fêtent le résultat avec une bulle. Le ciel suit la saison du thème du calendrier.
+Carte vivante du fond : le fond du menu principal est une vraie carte générée (`mapgen::generate`, Petite 416x216, 2 joueurs, graine du lancement), avec les personnages et les avions du jeu (mêmes sprites, couleurs de `Team::ALL`). Un cycle Calme (10 s), Alerte (2 s), Raid (12 s), Accalmie (3 s), Reconstruction (16 s au plus), Fête (3 s) se répète. Pendant le Calme, un avion cargo largue une caisse sous parachute que le premier habitant atteint ramasse. Pendant le Raid, 2 ou 3 avions de frappe lâchent chacun 5 à 7 missiles qui creusent la carte (explosion de rayon 5) ; les habitants (8, 6 en Économie) ne meurent jamais, courent loin du missile le plus proche, nagent vers la rive dans l'eau, puis reconstruisent la carte avec un mur de roche en main jusqu'à retrouver la copie d'origine, et fêtent le résultat avec une bulle. Le ciel suit la saison du thème du calendrier.
 
 Rendu : la grille vit dans une texture de sa taille (filtre point) mise à jour par rectangles sales et affichée par une caméra 2D (zoom entier de 1x à 6x, déplacement, suivi de l'unité active et des projectiles). Sprites et particules à l'échelle de la grille ; UI à la résolution de l'écran avec une police pixel en facteur entier.
 
@@ -289,3 +289,7 @@ Mesures : benchmarks criterion (`cargo bench -p sf-sim`), profil `profiling` (re
 - 2 unités par joueur par défaut, 8 joueurs maximum.
 - Le départ de l'hôte termine la partie en v1.
 - Textes de l'interface en français.
+
+Relief doux et débris isolés : le relief généré utilise 3 octaves de bruit, sans amplification, avec des périodes de 105 à 180 colonnes, puis la ligne de surface est lissée par une moyenne glissante de 9 colonnes ; deux colonnes voisines diffèrent d'au plus 2 cellules hors des berges de lacs, et la surface garde plus de 12 % de la hauteur d'écart sur la partie terrestre. Après chaque explosion, dans le rectangle du souffle agrandi de 2 cellules, tout amas de 4 cellules solides statiques au plus (voisinage à 4, hors liquides, poudres, fumée, particules, matériaux incassables et corps d'unités) qui ne touche aucune autre cellule solide est retiré : chaque cellule devient une particule de débris tant que la limite de particules le permet, sinon du vide.
+
+Altitude des avions : les avions cargo (transport et ravitaillement) volent à 14 % de la hauteur de la carte, les jets de frappe 2 cellules plus bas ; les missiles d'une frappe partent du bas du jet.

@@ -59,7 +59,7 @@ fn generation_is_deterministic_and_seeded() {
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
     let world = generate(&settings(MapSize::Small), 2, 7);
-    assert_eq!(world.checksum(), 18_037_416_371_015_064_088);
+    assert_eq!(world.checksum(), 18_885_591_087_302_897);
 }
 
 #[test]
@@ -478,4 +478,32 @@ fn a_huge_map_generates_quickly() {
     }
     let average = start.elapsed() / 10;
     assert!(average.as_millis() < 50, "{average:?}");
+}
+
+const GENTLE_SEEDS: u64 = 16;
+const MIN_VARIETY_PERCENT: i32 = 12;
+
+fn land_columns(world: &World) -> std::ops::Range<i32> {
+    let margin = world.width() * 22 / 100;
+    margin..world.width() - margin
+}
+
+fn dry_surface(world: &World, x: i32) -> Option<i32> {
+    let (top, material) = first_solid(world, x)?;
+    (!matches!(material, Material::Water | Material::Ice | Material::Lava)).then_some(top)
+}
+
+#[test]
+fn relief_keeps_some_height_variety() {
+    for seed in 0..GENTLE_SEEDS {
+        let world = generate(&settings(MapSize::Medium), 4, seed);
+        let tops: Vec<i32> = land_columns(&world)
+            .filter_map(|x| dry_surface(&world, x))
+            .collect();
+        let spread = tops.iter().max().unwrap() - tops.iter().min().unwrap();
+        assert!(
+            spread * 100 > world.height() * MIN_VARIETY_PERCENT,
+            "seed {seed}: spread {spread}"
+        );
+    }
 }

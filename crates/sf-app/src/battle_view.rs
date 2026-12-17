@@ -230,17 +230,23 @@ pub fn plane_center_x(flyover: &Flyover, tick: u64, width: i32, alpha: f32) -> f
     now + (next - now) * alpha.clamp(0.0, 1.0)
 }
 
-pub fn plane_spots(flyovers: &[Flyover], tick: u64, width: i32, alpha: f32) -> Vec<PlaneSpot> {
+pub fn plane_spots(
+    flyovers: &[Flyover],
+    tick: u64,
+    width: i32,
+    world_height: i32,
+    alpha: f32,
+) -> Vec<PlaneSpot> {
     flyovers
         .iter()
         .map(|flyover| {
-            let height = match flyover.kind {
+            let sprite_height = match flyover.kind {
                 FlyoverKind::Transport | FlyoverKind::Supply => PLANE_CARGO_HEIGHT,
                 FlyoverKind::Strike { .. } => PLANE_JET_HEIGHT,
             };
             PlaneSpot {
                 x: plane_center_x(flyover, tick, width, alpha),
-                y: flyover.top() as f32 + height / 2.0,
+                y: flyover.top(world_height) as f32 + sprite_height / 2.0,
             }
         })
         .collect()
@@ -744,7 +750,7 @@ impl BattleView {
             let (sprite_width, _) = self.sprite_size(id);
             let center = plane_center_x(flyover, game.tick(), width, alpha);
             let left = (center - sprite_width as f32 / 2.0).round() as i32;
-            let origin = to_screen((left, flyover.top()));
+            let origin = to_screen((left, flyover.top(game.world().height())));
             let placement = Placement {
                 team,
                 frame: plane_frame,
@@ -1148,7 +1154,8 @@ impl BattleView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_game::{CARGO_TOP, Cargo, JET_TOP};
+    use sf_game::Cargo;
+    use sf_game::tuning::{cargo_top, jet_top};
 
     #[test]
     fn outline_surrounds_text_on_four_sides() {
@@ -1199,13 +1206,13 @@ mod tests {
             ..flyover(false)
         };
         let flyovers = [cargo.clone(), jet.clone()];
-        let spots = plane_spots(&flyovers, 40, 400, 0.0);
+        let spots = plane_spots(&flyovers, 40, 400, 300, 0.0);
         assert_eq!(spots.len(), 2);
         assert_eq!(spots[0].x, plane_center_x(&cargo, 40, 400, 0.0));
-        assert_eq!(spots[0].y, CARGO_TOP as f32 + PLANE_CARGO_HEIGHT / 2.0);
+        assert_eq!(spots[0].y, cargo_top(300) as f32 + PLANE_CARGO_HEIGHT / 2.0);
         assert_eq!(spots[1].x, plane_center_x(&jet, 40, 400, 0.0));
-        assert_eq!(spots[1].y, JET_TOP as f32 + PLANE_JET_HEIGHT / 2.0);
-        assert!(plane_spots(&[], 40, 400, 0.0).is_empty());
+        assert_eq!(spots[1].y, jet_top(300) as f32 + PLANE_JET_HEIGHT / 2.0);
+        assert!(plane_spots(&[], 40, 400, 300, 0.0).is_empty());
     }
 
     #[test]

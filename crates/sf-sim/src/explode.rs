@@ -13,6 +13,10 @@ const SPEED_SHIFT: u32 = 8;
 const SPEED_MIN_MILLI: u32 = 1000;
 const SPEED_SPAN_MILLI: u32 = 1501;
 const IGNITION_SALT: u32 = 0x9e37_79b9;
+const LOOSE_SALT: u32 = 0x85eb_ca6b;
+const LOOSE_REACH: i32 = 2;
+const LOOSE_DEBRIS_CELLS: usize = 4;
+const NEIGHBOURS: [(i32, i32); 4] = [(0, -1), (-1, 0), (1, 0), (0, 1)];
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExplosionReport {
@@ -74,7 +78,64 @@ impl World {
             }
         }
         report.ignited = self.ignite_ring(&blast, radius);
+        self.sweep_loose_debris(&blast, radius);
         report
+    }
+
+    fn is_loose_candidate(&self, x: i32, y: i32) -> bool {
+        self.in_bounds(x, y) && self.material(x, y).kind() == MaterialKind::Static
+    }
+
+    fn loose_component(&self, x: i32, y: i32) -> Option<Vec<(i32, i32)>> {
+        let mut cells = vec![(x, y)];
+        let mut next = 0;
+        while next < cells.len() {
+            let (cx, cy) = cells[next];
+            next += 1;
+            for (dx, dy) in NEIGHBOURS {
+                let neighbour = (cx + dx, cy + dy);
+                if self.is_loose_candidate(neighbour.0, neighbour.1) && !cells.contains(&neighbour)
+                {
+                    cells.push(neighbour);
+                    if cells.len() > LOOSE_DEBRIS_CELLS {
+                        return None;
+                    }
+                }
+            }
+        }
+        let fixed = cells.iter().any(|&(cx, cy)| {
+            let mat = self.material(cx, cy);
+            mat == Material::Body || mat.props().hardness == UNBREAKABLE
+        });
+        (!fixed).then_some(cells)
+    }
+
+    fn sweep_loose_debris(&mut self, blast: &Blast, radius: i32) {
+        let area = disc_area(blast.cx, blast.cy, radius.saturating_add(LOOSE_REACH))
+            .intersect(&self.bounds());
+        for y in area.min_y..=area.max_y {
+            for x in area.min_x..=area.max_x {
+                if !self.is_loose_candidate(x, y) {
+                    continue;
+                }
+                if let Some(cells) = self.loose_component(x, y) {
+                    for (cx, cy) in cells {
+                        self.release_loose_cell(cx, cy, blast);
+                    }
+                }
+            }
+        }
+    }
+
+    fn release_loose_cell(&mut self, x: i32, y: i32, blast: &Blast) {
+        let cell = self.get(x, y);
+        let fate = hash32(x as u32, y as u32, blast.key ^ LOOSE_SALT);
+        if self.particles.len() < MAX_PARTICLES {
+            let distance_squared = blast.distance_squared(x, y);
+            let particle = debris_particle(x, y, distance_squared, blast, cell, fate);
+            self.particles.push(particle);
+        }
+        self.place(x, y, Material::Empty);
     }
 
     pub fn spawn_blob(&mut self, cx: i32, cy: i32, radius: i32, mat: Material) -> u32 {

@@ -53,11 +53,11 @@ fn defaults_match_design() {
 }
 
 #[test]
-fn map_dimensions() {
-    assert_eq!(MapSize::Small.dimensions(), (320, 180));
-    assert_eq!(MapSize::Medium.dimensions(), (480, 270));
-    assert_eq!(MapSize::Large.dimensions(), (640, 360));
-    assert_eq!(MapSize::Huge.dimensions(), (960, 540));
+fn map_sizes_offer_more_room() {
+    assert_eq!(MapSize::Small.dimensions(), (416, 216));
+    assert_eq!(MapSize::Medium.dimensions(), (640, 324));
+    assert_eq!(MapSize::Large.dimensions(), (864, 432));
+    assert_eq!(MapSize::Huge.dimensions(), (1280, 648));
     assert_eq!(MapSize::Small.name_fr(), "Petite");
     assert_eq!(MapSize::Medium.name_fr(), "Moyenne");
     assert_eq!(MapSize::Large.name_fr(), "Grande");
