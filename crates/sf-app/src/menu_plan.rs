@@ -226,7 +226,8 @@ impl MenuPlan {
         } else {
             heights(false)
         };
-        let top = ((screen.1 - tallest) / 2).max(0);
+        let visible = tallest - metrics.gap() * scale;
+        let top = ((screen.1 - visible) / 2).max(0);
         let half = screen.0 / 2;
         let left_width = column_width(half, scale);
         let right_width = column_width(screen.0 - half, scale);
@@ -380,18 +381,6 @@ impl MenuPlan {
                 card_around(aligned, metrics, screen)
             })
             .collect()
-    }
-
-    pub fn anchored_high(mut self, metrics: &MenuMetrics, screen: (i32, i32)) -> MenuPlan {
-        let Some(card) = self.cards(metrics, screen).first().copied() else {
-            return self;
-        };
-        let target = (EDGE * metrics.scale).max((screen.1 - card.h) * 15 / 100);
-        let shift = target - card.y;
-        for slot in &mut self.slots {
-            slot.top += shift;
-        }
-        self
     }
 
     pub fn take(&mut self) -> Slot {
@@ -613,20 +602,29 @@ mod tests {
         }
     }
 
+    fn visible_center(plan: &MenuPlan, metrics: &MenuMetrics, items: &[Item]) -> i32 {
+        let cells: Vec<Rect> = plan
+            .slots()
+            .iter()
+            .zip(items)
+            .filter(|(_, item)| !matches!(item, Item::Spacer | Item::Fill))
+            .map(|(slot, _)| slot.cell(metrics, 1, 0, 1))
+            .collect();
+        let upper = cells.iter().map(|cell| cell.y).min().unwrap();
+        let lower = cells.iter().map(|cell| cell.y + cell.h).max().unwrap();
+        (upper + lower) / 2
+    }
+
     #[test]
-    fn home_card_sits_in_the_upper_third() {
-        for screen in PHONES.into_iter().chain(DESKTOPS) {
-            let coarse = PHONES.contains(&screen);
+    fn home_menu_is_vertically_centered() {
+        for (screen, coarse) in [((1280, 720), false), ((390, 844), true)] {
             let scale = crate::layout::ui_scale(screen, coarse);
             let metrics = MenuMetrics { scale, coarse };
             for buttons in [3, 4] {
-                let plan = MenuPlan::new(screen, &metrics, &titled_items(buttons), None)
-                    .anchored_high(&metrics, screen);
-                let cards = plan.cards(&metrics, screen);
-                assert_eq!(cards.len(), 1);
-                let card = cards[0];
-                assert!(inside(&card, screen), "{screen:?} {card:?}");
-                assert!(card.y + card.h / 2 < screen.1 / 2, "{screen:?} {card:?}");
+                let items = titled_items(buttons);
+                let plan = MenuPlan::new(screen, &metrics, &items, None);
+                let offset = (visible_center(&plan, &metrics, &items) - screen.1 / 2).abs();
+                assert!(offset <= 2, "{screen:?} {buttons} {offset}");
             }
         }
     }

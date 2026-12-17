@@ -213,3 +213,71 @@ fn body_supports_sand() {
     }
     assert_eq!(world.material(10, 37), Material::Sand);
 }
+
+fn place_all(world: &mut World, cells: &[(i32, i32)], mat: Material) {
+    for &(x, y) in cells {
+        world.place(x, y, mat);
+    }
+}
+
+fn solid_count(world: &World, cells: &[(i32, i32)]) -> usize {
+    cells
+        .iter()
+        .filter(|&&(x, y)| world.material(x, y) != Material::Empty)
+        .count()
+}
+
+#[test]
+fn explosions_remove_loose_specks() {
+    let mut world = World::new(64, 64, 60);
+    let one = [(37, 32)];
+    let three = [(27, 28), (28, 28), (29, 28)];
+    let four = [(26, 36), (27, 36), (26, 37), (27, 37)];
+    let five = [(28, 26), (29, 26), (30, 26), (31, 26), (32, 26)];
+    let grounded = [(37, 36), (37, 37), (37, 38), (36, 38), (35, 38), (34, 38)];
+    for cells in [&one[..], &three[..], &four[..], &five[..]] {
+        place_all(&mut world, cells, Material::Dirt);
+    }
+    place_all(&mut world, &grounded, Material::Rock);
+    for x in 30..=38 {
+        world.place(x, 39, Material::Rock);
+    }
+    world.explode(32, 32, 4);
+    assert_eq!(solid_count(&world, &one), 0);
+    assert_eq!(solid_count(&world, &three), 0);
+    assert_eq!(solid_count(&world, &four), 0);
+    assert_eq!(solid_count(&world, &five), 5);
+    assert_eq!(solid_count(&world, &grounded), grounded.len());
+}
+
+#[test]
+fn loose_specks_far_from_the_blast_are_left_alone() {
+    let mut world = World::new(64, 64, 61);
+    world.place(5, 5, Material::Dirt);
+    world.explode(48, 48, 4);
+    assert_eq!(world.material(5, 5), Material::Dirt);
+}
+
+#[test]
+fn loose_speck_cleanup_spares_liquids_and_unbreakable_cells() {
+    let mut world = World::new(64, 64, 62);
+    world.place(37, 32, Material::Water);
+    world.place(38, 30, Material::Bedrock);
+    world.place(27, 30, Material::Sand);
+    world.place(26, 34, Material::Bedrock);
+    world.place(27, 34, Material::Dirt);
+    world.explode(32, 32, 4);
+    assert_eq!(world.material(37, 32), Material::Water);
+    assert_eq!(world.material(38, 30), Material::Bedrock);
+    assert_eq!(world.material(27, 30), Material::Sand);
+    assert_eq!(world.material(26, 34), Material::Bedrock);
+    assert_eq!(world.material(27, 34), Material::Dirt);
+}
+
+#[test]
+fn loose_specks_become_debris_particles() {
+    let mut world = World::new(64, 64, 63);
+    world.place(37, 32, Material::Dirt);
+    world.explode(32, 32, 4);
+    assert_eq!(world.particle_count(), 1);
+}

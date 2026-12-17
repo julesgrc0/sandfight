@@ -263,7 +263,7 @@ pub fn compose(
         dress(&mut image, skin, top);
     }
     if let Some(look) = look {
-        apply_look(&mut image, catalog, id, frame, look);
+        apply_look(&mut image, id, frame, look);
     }
     let mut composed = RgbaImage::new(image.width, image.height + HEAD_ROOM);
     composed.blit(&image, 0, HEAD_ROOM as i32);

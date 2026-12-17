@@ -22,10 +22,10 @@ impl MapSize {
 
     pub fn dimensions(self) -> (i32, i32) {
         match self {
-            MapSize::Small => (320, 180),
-            MapSize::Medium => (480, 270),
-            MapSize::Large => (640, 360),
-            MapSize::Huge => (960, 540),
+            MapSize::Small => (416, 216),
+            MapSize::Medium => (640, 324),
+            MapSize::Large => (864, 432),
+            MapSize::Huge => (1280, 648),
         }
     }
 

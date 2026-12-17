@@ -2,10 +2,9 @@ use crate::event::GameEvent;
 use crate::game::Game;
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
-use crate::tuning::{AIRSTRIKE_SPEED, AIRSTRIKE_START_Y};
+use crate::tuning::{AIRSTRIKE_SPEED, airstrike_start_y, cargo_top, jet_top};
 use crate::tuning::{
-    CARGO_TOP, JET_TOP, PLANE_MARGIN, STRIKE_CROSSING_TICKS, SUPPLY_CROSSING_TICKS,
-    TRANSPORT_CROSSING_TICKS,
+    PLANE_MARGIN, STRIKE_CROSSING_TICKS, SUPPLY_CROSSING_TICKS, TRANSPORT_CROSSING_TICKS,
 };
 use crate::unit::Motion;
 use crate::weapon::WeaponKind;
@@ -59,10 +58,10 @@ impl Flyover {
         tick.saturating_sub(self.started) >= self.duration()
     }
 
-    pub fn top(&self) -> i32 {
+    pub fn top(&self, world_height: i32) -> i32 {
         match self.kind {
-            FlyoverKind::Transport | FlyoverKind::Supply => CARGO_TOP,
-            FlyoverKind::Strike { .. } => JET_TOP,
+            FlyoverKind::Transport | FlyoverKind::Supply => cargo_top(world_height),
+            FlyoverKind::Strike { .. } => jet_top(world_height),
         }
     }
 
@@ -159,7 +158,7 @@ impl Game {
                 self.projectiles.push(Projectile {
                     weapon: WeaponKind::Airstrike,
                     owner,
-                    pos: FxVec2::from_ints(x, AIRSTRIKE_START_Y),
+                    pos: FxVec2::from_ints(x, airstrike_start_y(self.world.height())),
                     vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
                     age: 0,
                     fuse: None,

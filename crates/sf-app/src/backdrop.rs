@@ -575,8 +575,8 @@ mod tests {
             assert_eq!((b.0 - a.0, b.1 - a.1), (cover.scale, cover.scale));
             assert!(cover.origin.0 <= 0 && cover.origin.1 <= 0);
         }
-        let ground = Cover::new((width, height), (1280, 720)).cell(0, 90);
-        assert_eq!(ground.1, 90 * 4);
+        let cover = Cover::new((width, height), (1280, 720));
+        assert_eq!(cover.cell(0, 90).1, cover.origin.1 + 90 * cover.scale);
     }
 
     #[test]

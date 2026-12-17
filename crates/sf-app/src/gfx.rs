@@ -7,7 +7,7 @@ use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_core::{IRect, hash32};
-use sf_sim::{Material, RenderPalette, World};
+use sf_sim::{Material, MaterialKind, RenderPalette, World};
 
 const CAVE_WALL_PERCENT: u32 = 40;
 const CAVE_WALL_SALT: u32 = 0xCA5E;
@@ -52,10 +52,25 @@ pub fn sky_blocking(material: Material) -> bool {
     )
 }
 
+pub const SKYLINE_MIN_DEPTH: i32 = 3;
+
+fn skyline_solid(material: Material) -> bool {
+    sky_blocking(material) && matches!(material.kind(), MaterialKind::Static | MaterialKind::Powder)
+}
+
 pub fn skyline(world: &World, x: i32) -> i32 {
-    (0..world.height())
-        .find(|&y| sky_blocking(world.material(x, y)))
-        .unwrap_or(world.height())
+    let mut run = 0;
+    for y in 0..world.height() {
+        if skyline_solid(world.material(x, y)) {
+            run += 1;
+            if run == SKYLINE_MIN_DEPTH {
+                return y + 1 - SKYLINE_MIN_DEPTH;
+            }
+        } else {
+            run = 0;
+        }
+    }
+    world.height()
 }
 
 pub fn cave_wall_rgba(palette: &RenderPalette, x: i32, y: i32) -> [u8; 4] {
@@ -448,6 +463,12 @@ mod tests {
     use sf_game::Season;
     use sf_sim::{Accent, Cell};
 
+    fn slab(x: i32, top: i32, material: Material) -> Vec<(i32, i32, Material)> {
+        (top..top + SKYLINE_MIN_DEPTH)
+            .map(|y| (x, y, material))
+            .collect()
+    }
+
     fn world_with(columns: &[(i32, i32, Material)]) -> World {
         let mut world = World::new(8, 12, 1);
         for &(x, y, material) in columns {
@@ -600,11 +621,58 @@ mod tests {
         }
     }
 
+    fn painted_wall_cells(world: &World) -> usize {
+        let palette = RenderPalette::standard();
+        let skylines: Vec<i32> = (0..world.width()).map(|x| skyline(world, x)).collect();
+        let mut pixels = Vec::new();
+        world.write_rgba_with(world.bounds(), &mut pixels, &palette);
+        let before = pixels.clone();
+        paint_cave_wall(&mut pixels, world.bounds(), world, &skylines, &palette);
+        before
+            .chunks(4)
+            .zip(pixels.chunks(4))
+            .filter(|(a, b)| a != b)
+            .count()
+    }
+
+    #[test]
+    fn a_single_floating_cell_casts_no_cave_shadow() {
+        let world = world_with(&[(3, 2, Material::Dirt), (6, 3, Material::Sand)]);
+        assert_eq!(skyline(&world, 3), world.height());
+        assert_eq!(skyline(&world, 6), world.height());
+        assert_eq!(painted_wall_cells(&world), 0);
+    }
+
+    #[test]
+    fn rain_casts_no_cave_shadow() {
+        let cells: Vec<_> = (0..8).flat_map(|x| slab(x, 9, Material::Rock)).collect();
+        let mut world = world_with(&cells);
+        for (x, y) in [(1, 2), (4, 5), (6, 7), (4, 8)] {
+            world.set(x, y, Cell::spawn(Material::Water, x, y, 1));
+        }
+        for x in [1, 4, 6] {
+            assert_eq!(skyline(&world, x), 9);
+        }
+    }
+
+    #[test]
+    fn a_thick_overhang_still_shades_the_cave() {
+        let world = world_with(&[
+            (3, 2, Material::Dirt),
+            (3, 3, Material::Dirt),
+            (3, 4, Material::Rock),
+        ]);
+        assert_eq!(skyline(&world, 3), 2);
+        assert_eq!(painted_wall_cells(&world), 7);
+    }
+
     #[test]
     fn skyline_finds_the_first_blocking_cell() {
         let world = world_with(&[
             (1, 3, Material::Grass),
             (1, 5, Material::Dirt),
+            (1, 6, Material::Dirt),
+            (1, 7, Material::Rock),
             (1, 9, Material::Rock),
             (2, 2, Material::Leaves),
         ]);
@@ -615,7 +683,9 @@ mod tests {
 
     #[test]
     fn cave_cells_get_the_wall_color() {
-        let world = world_with(&[(1, 3, Material::Dirt), (1, 8, Material::Rock)]);
+        let mut cells = slab(1, 3, Material::Dirt);
+        cells.extend(slab(1, 8, Material::Rock));
+        let world = world_with(&cells);
         let palette = RenderPalette::standard();
         let skylines: Vec<i32> = (0..8).map(|x| skyline(&world, x)).collect();
         let mut pixels = Vec::new();
@@ -624,10 +694,10 @@ mod tests {
         paint_cave_wall(&mut pixels, world.bounds(), &world, &skylines, &palette);
         let at = |x: i32, y: i32| ((y * 8 + x) * 4) as usize;
         assert_eq!(
-            pixels[at(1, 5)..at(1, 5) + 4],
-            cave_wall_rgba(&palette, 1, 5)
+            pixels[at(1, 6)..at(1, 6) + 4],
+            cave_wall_rgba(&palette, 1, 6)
         );
-        assert_ne!(cave_wall_rgba(&palette, 1, 5)[3], 0);
+        assert_ne!(cave_wall_rgba(&palette, 1, 6)[3], 0);
         assert_eq!(
             pixels[at(1, 2)..at(1, 2) + 4],
             before[at(1, 2)..at(1, 2) + 4]
@@ -651,33 +721,40 @@ mod tests {
 
     #[test]
     fn opening_a_cave_reuploads_the_column() {
-        let mut world = world_with(&[(3, 2, Material::Rock), (3, 9, Material::Rock)]);
+        let mut cells = slab(3, 2, Material::Rock);
+        cells.extend(slab(3, 9, Material::Rock));
+        let mut world = world_with(&cells);
         let mut skylines = Vec::new();
         assert!(refresh_skylines(&world, &mut skylines, &[]).is_empty());
         assert_eq!(skylines[3], 2);
-        world.set(3, 2, Cell::default());
-        let rects = refresh_skylines(&world, &mut skylines, &[IRect::new(2, 1, 4, 3)]);
+        for y in 2..5 {
+            world.set(3, y, Cell::default());
+        }
+        let rects = refresh_skylines(&world, &mut skylines, &[IRect::new(2, 1, 4, 5)]);
         assert_eq!(rects, vec![IRect::new(3, 2, 3, 9)]);
         assert_eq!(skylines[3], 9);
-        assert!(refresh_skylines(&world, &mut skylines, &[IRect::new(2, 1, 4, 3)]).is_empty());
-        world.set(3, 2, Cell::spawn(Material::Rock, 3, 2, 1));
-        let rects = refresh_skylines(&world, &mut skylines, &[IRect::new(3, 2, 3, 2)]);
+        assert!(refresh_skylines(&world, &mut skylines, &[IRect::new(2, 1, 4, 5)]).is_empty());
+        for y in 2..5 {
+            world.set(3, y, Cell::spawn(Material::Rock, 3, y, 1));
+        }
+        let rects = refresh_skylines(&world, &mut skylines, &[IRect::new(3, 2, 3, 4)]);
         assert_eq!(rects, vec![IRect::new(3, 2, 3, 9)]);
     }
 
     #[test]
     fn adjacent_opened_columns_share_one_rect() {
-        let mut world = world_with(&[
-            (2, 2, Material::Rock),
-            (3, 2, Material::Rock),
-            (2, 8, Material::Rock),
-            (3, 8, Material::Rock),
-        ]);
+        let mut cells = Vec::new();
+        for x in [2, 3] {
+            cells.extend(slab(x, 2, Material::Rock));
+            cells.extend(slab(x, 8, Material::Rock));
+        }
+        let mut world = world_with(&cells);
         let mut skylines = Vec::new();
         refresh_skylines(&world, &mut skylines, &[]);
-        world.set(2, 2, Cell::default());
-        world.set(3, 2, Cell::default());
-        let rects = refresh_skylines(&world, &mut skylines, &[IRect::new(2, 2, 3, 2)]);
+        for (x, y) in [2, 3].into_iter().flat_map(|x| (2..5).map(move |y| (x, y))) {
+            world.set(x, y, Cell::default());
+        }
+        let rects = refresh_skylines(&world, &mut skylines, &[IRect::new(2, 2, 3, 4)]);
         assert_eq!(rects, vec![IRect::new(2, 2, 3, 8)]);
     }
 

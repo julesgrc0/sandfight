@@ -76,6 +76,20 @@ pub const CARGO_TOP: i32 = 1;
 pub const JET_TOP: i32 = 2;
 pub const JET_HEIGHT: i32 = 7;
 pub const AIRSTRIKE_START_Y: i32 = JET_TOP + JET_HEIGHT;
+pub const PLANE_ALTITUDE_PERCENT: i32 = 14;
+pub const JET_DROP: i32 = 2;
+
+pub fn cargo_top(world_height: i32) -> i32 {
+    world_height * PLANE_ALTITUDE_PERCENT / 100
+}
+
+pub fn jet_top(world_height: i32) -> i32 {
+    cargo_top(world_height) + JET_DROP
+}
+
+pub fn airstrike_start_y(world_height: i32) -> i32 {
+    jet_top(world_height) + JET_HEIGHT
+}
 pub const DRILL_TICKS: u32 = 180;
 pub const DRILL_TICKS_PER_ROW: u32 = 6;
 pub const MINE_ARM_TICKS: u32 = 120;

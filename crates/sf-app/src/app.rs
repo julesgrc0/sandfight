@@ -1437,7 +1437,7 @@ impl App {
         self.backdrop.draw(&mut d, screen);
         let clicked = self
             .ui
-            .draw_buttons_high(&mut d, screen, scale, "Jouer", &labels);
+            .draw_buttons(&mut d, screen, scale, "Jouer", &labels);
         draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {
@@ -1470,7 +1470,7 @@ impl App {
         self.backdrop.draw(&mut d, screen);
         let clicked = self
             .ui
-            .draw_buttons_high(&mut d, screen, scale, "Développement", &labels);
+            .draw_buttons(&mut d, screen, scale, "Développement", &labels);
         draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {
@@ -2908,6 +2908,7 @@ impl App {
                     game.flyovers(),
                     game.tick(),
                     world_width,
+                    world_height,
                     if interpolate { alpha } else { 0.0 },
                 ),
                 blasts: &blasts,
