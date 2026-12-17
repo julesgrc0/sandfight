@@ -138,3 +138,11 @@ Banc : cargo test -p sf-game --release --test bot_duels -- --ignored --nocapture
 | Total | 124 puis 122 | 19 (15 %) | 2 (1,6 %) | 1264 | 1229 | 30 | 28 |
 
 Noyades (mort de n'importe quelle origine) : 33 avant, 6 après. benches/bot.rs, bot_plan_turn (Fort) : 4,69 ms avant, 4,92 ms après (+5 %, limite 25 %).
+
+## Décor de l'île
+
+Bancs en release (ignorés par défaut) : cargo test --release -p sf-app --lib -- --ignored --nocapture advance_cost cave_wall_cost.
+
+- Scenery::advance, 90 s simulées à 60 images par seconde, carte 960 x 540, 10 nuages proches, 6 lointains, 2 vols, 2 flotteurs et 4 avions : 0,0002 ms en moyenne, 0,0017 ms au pire (budget 0,05 ms).
+- Paroi des grottes, envoi entier d'une carte Huge (960 x 540) : 0,785 ms sans paroi, 1,245 ms avec (écriture RGBA, lignes de ciel et remplacement), soit environ +0,46 ms, payés seulement aux envois entiers et aux rectangles sales.
+- Dessin du décor : non mesuré (aucune fenêtre ne peut s'ouvrir dans l'environnement de travail) ; le banc graphique reste à lancer. Au pire environ 80 quads : 4 bandes, 3 damiers, 1 bande d'îles, 4 rectangles de mer, 32 reflets, 6 nuages lointains, 10 proches, une dizaine de bouffées, 14 oiseaux et 2 flotteurs.

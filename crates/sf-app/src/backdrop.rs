@@ -6,12 +6,14 @@ use crate::home::scene::{self, Placed};
 use crate::home::{Events, Home, map_size};
 use crate::look::Look;
 use crate::particles::Particles;
+use crate::scenery::{PlaneSpot, Scenery, SceneryConfig, SceneryInput, open_sea_runs};
+use crate::scenery_view::{SceneryMapping, SceneryView};
 use crate::theme::theme;
 use crate::ui::rgba_texture;
 use raylib::prelude::*;
 use sf_assets::look::styled;
 use sf_assets::{Catalog, Rgba, SpriteId, Team};
-use sf_game::Season;
+use sf_game::{CARGO_TOP, JET_TOP, Season, mapgen};
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -184,6 +186,50 @@ impl HomeSprites {
     }
 }
 
+pub fn scenery_mapping(cover: &Cover) -> SceneryMapping {
+    SceneryMapping {
+        origin_cell: (0, 0),
+        size_cells: cover.grid,
+        scale: cover.scale,
+        offset_px: cover.origin,
+    }
+}
+
+pub fn home_plane_spots(home: &Home) -> Vec<PlaneSpot> {
+    let cargo_height = home.sizes.of(SpriteId::PlaneCargo).1 as f32;
+    let jet_height = home.sizes.of(SpriteId::PlaneJet).1 as f32;
+    let cargo = home.cargo.plane().map(|plane| PlaneSpot {
+        x: plane.x,
+        y: CARGO_TOP as f32 + cargo_height / 2.0,
+    });
+    let jets = home
+        .raid
+        .jets()
+        .iter()
+        .filter(|jet| jet.launched)
+        .map(|jet| PlaneSpot {
+            x: jet.x,
+            y: JET_TOP as f32 + jet_height / 2.0,
+        });
+    cargo.into_iter().chain(jets).collect()
+}
+
+fn home_scenery(home: &Home, seed: u64, theme: Theme, level: ParticleLevel) -> Scenery {
+    let size = map_size();
+    let sea_level = mapgen::sea_level(size.1);
+    let mut scenery = Scenery::new(
+        SceneryConfig {
+            world: size,
+            sea_level,
+            seed,
+        },
+        home_look(theme).sprites(),
+        level,
+    );
+    scenery.place_floaters(&open_sea_runs(&home.world, sea_level));
+    scenery
+}
+
 fn palette_view(
     rl: &mut RaylibHandle,
     thread: &RaylibThread,
@@ -192,6 +238,7 @@ fn palette_view(
 ) -> GridView {
     let mut view = GridView::new(rl, thread, size, size);
     view.set_palette(home_look(theme).palette());
+    view.set_cave_wall(true);
     view
 }
 
@@ -200,6 +247,9 @@ pub struct Backdrop {
     particles: Particles,
     view: GridView,
     sprites: HomeSprites,
+    scenery: Scenery,
+    scenery_view: SceneryView,
+    scenery_level: ParticleLevel,
     theme: Theme,
     seed: u64,
     accumulator: f32,
@@ -214,8 +264,16 @@ pub struct Backdrop {
 impl Backdrop {
     pub fn new(rl: &mut RaylibHandle, thread: &RaylibThread, seed: u64, theme: Theme) -> Backdrop {
         let size = map_size();
+        let home = Home::new(seed, false);
+        let scenery_level = ParticleLevel::Normal;
+        let scenery = home_scenery(&home, seed, theme, scenery_level);
+        let mut scenery_view = SceneryView::load(rl, thread);
+        scenery_view.set_seed(rl, thread, seed);
         Backdrop {
-            home: Home::new(seed, false),
+            home,
+            scenery,
+            scenery_view,
+            scenery_level,
             particles: Particles::new(seed as u32 | 1),
             view: palette_view(rl, thread, size, theme),
             sprites: HomeSprites::load(rl, thread, home_look(theme)),
@@ -233,6 +291,7 @@ impl Backdrop {
 
     fn rebuild_home(&mut self, seed: u64, theme: Theme) {
         self.home = Home::new(seed, false);
+        self.scenery = home_scenery(&self.home, seed, theme, self.scenery_level);
         self.particles.clear();
         self.view.invalidate();
         self.accumulator = 0.0;
@@ -293,11 +352,42 @@ impl Backdrop {
             self.particles.advance(step);
             self.flash = (self.flash - FLASH_DECAY_PER_SECOND * step).max(0.0);
         }
+        self.advance_scenery(rl, thread, frame_seconds, level, &events);
         self.view
             .sync(rl, thread, &mut self.home.world, frame_seconds);
         if let Some(started) = started {
             self.update_ms = started.elapsed().as_secs_f32() * 1000.0;
         }
+    }
+
+    fn advance_scenery(
+        &mut self,
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        frame_seconds: f32,
+        level: ParticleLevel,
+        events: &Events,
+    ) {
+        let look = home_look(self.theme);
+        self.scenery_level = level;
+        self.scenery_view
+            .set_look(rl, thread, look.sprites(), look.sky(), &look.palette());
+        let blasts: Vec<(f32, f32)> = events
+            .blasts
+            .iter()
+            .map(|blast| (blast.x as f32, blast.y as f32))
+            .collect();
+        let (width, height) = map_size();
+        self.scenery.advance(&SceneryInput {
+            dt: frame_seconds,
+            wind: 0.0,
+            planes: &home_plane_spots(&self.home),
+            blasts: &blasts,
+            view: (0.0, 0.0, width as f32, height as f32),
+            look: look.sprites(),
+            level,
+            animated: self.animated,
+        });
     }
 
     fn react(&mut self, events: &Events, level: ParticleLevel) {
@@ -336,6 +426,9 @@ impl Backdrop {
             return;
         }
         let cover = Cover::new(map_size(), screen);
+        let seconds = if self.animated { self.home.clock } else { 0.0 };
+        self.scenery_view
+            .draw(d, &self.scenery, &scenery_mapping(&cover), seconds);
         self.view.draw_cover(d, screen);
         for item in scene::placements(&self.home, self.animated) {
             self.sprites.draw(d, &cover, &item);
@@ -372,6 +465,36 @@ mod tests {
     use super::*;
     use crate::calendar::Holiday;
     use crate::home::people::{ECONOMY_COUNT, FULL_COUNT};
+
+    #[test]
+    fn scenery_mapping_follows_the_cover() {
+        for screen in [(1280, 720), (844, 390), (390, 844)] {
+            let cover = Cover::new(map_size(), screen);
+            let mapping = scenery_mapping(&cover);
+            for (x, y) in [(0, 0), (17, 42), (100, 90)] {
+                let at = cover.cell(x, y);
+                assert_eq!(mapping.column_px(x as f32, 1.0), at.0);
+                assert_eq!(mapping.row_px(y), at.1);
+            }
+        }
+    }
+
+    #[test]
+    fn plane_spots_follow_the_cargo_plane_and_the_jets() {
+        let mut home = Home::new(3, false);
+        let expected = |home: &Home| {
+            usize::from(home.cargo.plane().is_some())
+                + home.raid.jets().iter().filter(|jet| jet.launched).count()
+        };
+        for _ in 0..4000 {
+            home.tick(FULL_TICK_SECONDS);
+            let spots = home_plane_spots(&home);
+            assert_eq!(spots.len(), expected(&home));
+            for spot in spots {
+                assert!(spot.y >= CARGO_TOP as f32 && spot.y <= 12.0);
+            }
+        }
+    }
 
     #[test]
     fn sixty_hz_runs_one_tick_per_frame() {
