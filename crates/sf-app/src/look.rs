@@ -1,13 +1,8 @@
 use crate::calendar::{Holiday, Theme};
-use crate::gfx::mixed;
-use crate::season_view::season_tint;
-use crate::theme::theme;
 use sf_assets::Rgba;
 use sf_assets::look::Look as SpriteLook;
 use sf_game::Season;
 use sf_sim::{Accent, Material, RenderPalette};
-
-const SKY_TINT_AMOUNT: f32 = 0.16;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Look {
@@ -27,8 +22,20 @@ fn accent(first: [u8; 3], second: [u8; 3], chance: u8) -> Option<Accent> {
     })
 }
 
-pub fn season_sky(season: Season) -> Rgba {
-    mixed(theme().background, season_tint(season), SKY_TINT_AMOUNT)
+pub fn sky_bands(look: SpriteLook) -> [Rgba; 4] {
+    let hexes = match look {
+        SpriteLook::Printemps => [0x4a80c8, 0x5e96d4, 0x7cb0e0, 0xc4e2ee],
+        SpriteLook::Ete => [0x3a78d0, 0x4c90de, 0x68aae8, 0xb4dcf0],
+        SpriteLook::Automne => [0x5873a6, 0x6f86b0, 0x8c9cb8, 0xd8b088],
+        SpriteLook::Hiver => [0x6f8fc0, 0x86a3cc, 0x9fb8d8, 0xcfdcea],
+        SpriteLook::Noel => [0x2a3c70, 0x3e5488, 0x5a70a2, 0xb8c8de],
+        SpriteLook::NouvelAn => [0x1a2048, 0x26305e, 0x3a4476, 0x7a6aa8],
+        SpriteLook::Halloween => [0x2c1e4e, 0x45286a, 0x6a3a7c, 0xe07a3a],
+        SpriteLook::Paques => [0x4a86cc, 0x64a0da, 0x86bce6, 0xf0e2a0],
+        SpriteLook::FeteNationale => [0x3a78d0, 0x4c90de, 0x68aae8, 0xe8eef0],
+        SpriteLook::SaintValentin => [0x6f8fc0, 0x8ea2cc, 0xb4a8cc, 0xf0b8cc],
+    };
+    hexes.map(Rgba::hex)
 }
 
 fn natural_season(theme_of_day: Theme) -> Season {
@@ -39,17 +46,6 @@ fn natural_season(theme_of_day: Theme) -> Season {
         Theme::Holiday(Holiday::FeteNationale) => Season::Ete,
         Theme::Holiday(Holiday::Halloween) => Season::Automne,
     }
-}
-
-fn holiday_tint(holiday: Holiday) -> Rgba {
-    Rgba::hex(match holiday {
-        Holiday::Halloween => 0x8a52d8,
-        Holiday::Noel => 0xaad6e2,
-        Holiday::NouvelAn => 0x6d8096,
-        Holiday::Paques => 0xffd23f,
-        Holiday::FeteNationale => 0x7ab8ff,
-        Holiday::SaintValentin => 0xffa0d0,
-    })
 }
 
 fn season_palette(palette: &mut RenderPalette, season: Season) {
@@ -231,11 +227,12 @@ impl Look {
         palette
     }
 
+    pub fn sky_bands(self) -> [Rgba; 4] {
+        sky_bands(self.sprites())
+    }
+
     pub fn sky(self) -> Rgba {
-        let tint = self
-            .holiday
-            .map_or_else(|| season_tint(self.season), holiday_tint);
-        mixed(theme().background, tint, SKY_TINT_AMOUNT)
+        self.sky_bands()[2]
     }
 
     pub fn sprites(self) -> SpriteLook {
@@ -248,6 +245,10 @@ impl Look {
 mod tests {
     use super::*;
     use sf_sim::Cell;
+
+    fn luminance(color: Rgba) -> f32 {
+        0.299 * f32::from(color.r) + 0.587 * f32::from(color.g) + 0.114 * f32::from(color.b)
+    }
 
     const HOLIDAYS: [Holiday; 6] = [
         Holiday::Noel,
@@ -360,14 +361,85 @@ mod tests {
     }
 
     #[test]
+    fn sky_bands_lighten_toward_the_horizon() {
+        for look in SpriteLook::ALL {
+            let bands = sky_bands(look);
+            for pair in bands.windows(2) {
+                assert!(luminance(pair[0]) < luminance(pair[1]), "{look:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn day_skies_are_light() {
+        for look in [
+            SpriteLook::Printemps,
+            SpriteLook::Ete,
+            SpriteLook::Automne,
+            SpriteLook::Hiver,
+            SpriteLook::Paques,
+            SpriteLook::FeteNationale,
+            SpriteLook::SaintValentin,
+        ] {
+            assert!(luminance(sky_bands(look)[2]) >= 140.0, "{look:?}");
+        }
+    }
+
+    #[test]
+    fn evening_skies_stay_dark() {
+        for look in [
+            SpriteLook::Halloween,
+            SpriteLook::Noel,
+            SpriteLook::NouvelAn,
+        ] {
+            assert!(luminance(sky_bands(look)[0]) <= 70.0, "{look:?}");
+        }
+    }
+
+    #[test]
+    fn halloween_horizon_turns_orange() {
+        let horizon = sky_bands(SpriteLook::Halloween)[3];
+        assert!(horizon.r > horizon.g && horizon.g > horizon.b);
+    }
+
+    #[test]
+    fn every_look_has_its_own_sky() {
+        for (index, first) in SpriteLook::ALL.iter().enumerate() {
+            for second in &SpriteLook::ALL[index + 1..] {
+                assert_ne!(sky_bands(*first), sky_bands(*second));
+            }
+        }
+    }
+
+    #[test]
+    fn sky_is_the_middle_band() {
+        for season in [
+            Season::Printemps,
+            Season::Ete,
+            Season::Automne,
+            Season::Hiver,
+        ] {
+            let plain = Look::resolve(None, Theme::Season(season));
+            assert_eq!(plain.sky(), plain.sky_bands()[2]);
+            for holiday in HOLIDAYS {
+                let look = Look {
+                    season,
+                    holiday: Some(holiday),
+                };
+                assert_eq!(look.sky(), look.sky_bands()[2]);
+            }
+        }
+    }
+
+    #[test]
     fn sky_follows_the_holiday() {
         let halloween = Look::resolve(None, Theme::Holiday(Holiday::Halloween));
         let autumn = Look::resolve(None, Theme::Season(Season::Automne));
         assert_ne!(halloween.sky(), autumn.sky());
-        assert_eq!(autumn.sky(), season_sky(Season::Automne));
+        assert_eq!(autumn.sky(), sky_bands(SpriteLook::Automne)[2]);
         for holiday in HOLIDAYS {
             let look = Look::resolve(None, Theme::Holiday(holiday));
-            assert_ne!(look.sky(), theme().background);
+            assert_ne!(look.sky(), autumn.sky());
         }
     }
 }

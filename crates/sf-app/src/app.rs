@@ -2853,13 +2853,8 @@ impl App {
             level: graphics.particles,
             animated: graphics.animations,
         });
-        self.scenery_view.set_look(
-            &mut self.rl,
-            &self.thread,
-            look.sprites(),
-            sky,
-            &look.palette(),
-        );
+        self.scenery_view
+            .set_look(&mut self.rl, &self.thread, look.sprites(), &look.palette());
         let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
         let scenery_view = &self.scenery_view;
         run.grid.render_with(
