@@ -18,6 +18,7 @@ pub mod save;
 pub mod season;
 pub mod settings;
 pub mod spawn;
+pub mod stress;
 pub mod trajectory;
 pub mod tuning;
 pub mod unit;
