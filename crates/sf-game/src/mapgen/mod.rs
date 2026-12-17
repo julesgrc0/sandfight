@@ -54,6 +54,8 @@ pub(crate) struct Canvas {
     width: i32,
     height: i32,
     cells: Vec<Material>,
+    reserved: Vec<bool>,
+    kept: Vec<bool>,
 }
 
 impl Canvas {
@@ -62,6 +64,8 @@ impl Canvas {
             width,
             height,
             cells: vec![Material::Empty; width as usize * height as usize],
+            reserved: vec![false; width as usize * height as usize],
+            kept: vec![false; width as usize * height as usize],
         }
     }
 
@@ -96,6 +100,18 @@ impl Canvas {
     }
 }
 
+pub struct Layout {
+    pub entrances: Vec<Entrance>,
+    pub filled_caves: usize,
+    pub caves: Vec<(i32, i32)>,
+    pub tunnels: Vec<Vec<(i32, i32)>>,
+}
+
+pub struct Entrance {
+    pub bottom: (i32, i32),
+    pub galleries: Vec<(i32, i32)>,
+}
+
 pub(crate) struct Lake {
     pub left: i32,
     pub right: i32,
@@ -108,6 +124,10 @@ pub(crate) struct Terrain {
     pub lakes: Vec<Lake>,
     pub occupied: Vec<(i32, i32)>,
     pub inland: (i32, i32),
+    pub entrances: Vec<Entrance>,
+    pub filled_caves: usize,
+    pub anchors: Vec<(i32, i32)>,
+    pub routes: Vec<Vec<(i32, i32)>>,
 }
 
 impl Terrain {
@@ -135,6 +155,14 @@ fn stage_seed(seed: u32, stage: u32) -> u32 {
 }
 
 pub fn generate(settings: &GameSettings, player_count: usize, seed: u64) -> World {
+    generate_with_entrances(settings, player_count, seed).0
+}
+
+pub fn generate_with_entrances(
+    settings: &GameSettings,
+    player_count: usize,
+    seed: u64,
+) -> (World, Layout) {
     let settings = settings.sanitized();
     let (width, height) = settings.map_size.dimensions();
     let folded = fold_seed(seed);
@@ -163,19 +191,39 @@ pub fn generate(settings: &GameSettings, player_count: usize, seed: u64) -> Worl
     let original = canvas.cells.clone();
     caves::carve(&mut canvas, &terrain, stage_seed(folded, SEED_CAVES));
     caves::seal_unusable(&mut canvas, &original);
-    caves::connect(&mut canvas, &mut terrain, stage_seed(folded, SEED_TUNNELS));
-    caves::seal_unusable(&mut canvas, &original);
     if lava {
         let basins = rng.range_i32(1, BASIN_MAX);
         caves::lava_basins(&mut canvas, &mut rng, basins);
     }
+    caves::connect(&mut canvas, &mut terrain, stage_seed(folded, SEED_TUNNELS));
+    caves::seal_unusable(&mut canvas, &original);
+    caves::settle(&mut canvas, &mut terrain);
     caves::pockets(&mut canvas, &terrain, &mut rng);
     let structures = (player_count as i32 / 2 + 1).clamp(1, STRUCTURE_CAP);
     structures::build(&mut canvas, &mut terrain, &mut rng, structures);
     let decor_seed = stage_seed(folded, SEED_DECOR);
     decor::tall_grass(&mut canvas, &terrain, decor_seed);
     decor::trees(&mut canvas, &mut terrain, &mut rng);
-    into_world(&canvas, seed)
+    let layout = Layout {
+        entrances: terrain.entrances,
+        filled_caves: terrain.filled_caves,
+        caves: terrain
+            .anchors
+            .iter()
+            .copied()
+            .filter(|&(x, y)| canvas.get(x, y) == Material::Empty)
+            .collect(),
+        tunnels: terrain
+            .routes
+            .into_iter()
+            .filter(|route| {
+                route
+                    .iter()
+                    .any(|&(x, y)| canvas.get(x, y) == Material::Empty)
+            })
+            .collect(),
+    };
+    (into_world(&canvas, seed), layout)
 }
 
 fn into_world(canvas: &Canvas, seed: u64) -> World {

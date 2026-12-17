@@ -16,6 +16,7 @@ Machine : Apple M4, profil bench de cargo (release), exécution native.
 
 - `cargo bench -p sf-sim --bench sim -- --warm-up-time 1 --measurement-time 3` : bancs criterion de la simulation (step, explosion, snapshot, checksum).
 - `cargo bench -p sf-game --bench bot -- --warm-up-time 1 --measurement-time 3` : planification des bots.
+- `cargo run --release -p sf-game --example mapgen_timing` : generate puis Game::new pour 64 graines (1 à 64), les quatre tailles, 2 et 4 joueurs : moyenne, p95, maximum et graine du maximum.
 - `cargo test --release -p sf-game --test island -- --ignored --nocapture` : durée moyenne de mapgen::generate en Immense sur 20 graines.
 - `cargo run --release -p sf-sim --example perf_audit` : World::step par taille de carte et par scène (repos, sable, liquides), 120 ticks depuis l'état initial.
 - `cargo run --release -p sf-session --example perf_audit` : tailles des messages réseau.
@@ -45,7 +46,9 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | World::step Immense, repos | 0,003 ms | indicatif |
 | Game::step, partie de 4x4 unités sur Immense, pire tick | 0,343 ms | indicatif |
 | World::checksum / snapshot Immense | 0,507 / 0,961 ms | indicatif |
-| mapgen::generate Immense (moyenne de 20 graines, release) | 14,3 ms, contre 19,9 ms avant l'île et les tunnels | < 150 ms et moins de 2 fois l'ancien |
+| mapgen::generate Immense (moyenne de 64 graines, release) | 22,5 ms (maximum 27 ms), contre 14,3 ms après l'île et 19,9 ms avant | < 40 ms |
+| mapgen::generate Moyenne (moyenne de 64 graines, release) | 5,1 ms (maximum 6,2 ms) | < 15 ms avec Game::new |
+| Game::new Moyenne / Immense | 0,30 / 1,2 ms | indicatif |
 | Game::save Immense | 1,111 ms, 888 281 octets | indicatif |
 | MatchStart Immense, terrain plein | 236 989 octets | indicatif |
 | Frame sans entrée / avec bouton et commande | 6 / 8 octets | indicatif |
@@ -55,6 +58,10 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
 Le coût du step est proportionnel à la surface en mouvement. Le temps d'image d'un combat de 4 bots avec rendu et la grille Immense entièrement sale se mesurent à la main avec F3.
+
+## Génération de carte
+
+Mesures de `mapgen_timing` (release, Apple M4, graines 1 à 64) : generate + Game::new au pire cas, Petite 2,9 ms, Moyenne 6,5 ms, Grande 11,1 ms, Immense 28,1 ms, identiques à 2 et 4 joueurs ; budgets 15 ms (Moyenne) et 40 ms (Immense) tenus, avec un écart maximum / moyenne inférieur à 20 % : aucune graine n'est anormalement lente. Le blocage de 1 s relevé sur le web ne vient donc pas de mapgen::generate ni de Game::new. Avant le correctif des tunnels, la version précédente prenait 160 ms en Immense (boucle de liaisons sur toutes les paires d'ancres) : les liaisons ne tentent plus que les 4 plus proches voisines de chaque ancre et s'arrêtent dès que le réseau est relié.
 
 ## Réglages graphiques
 

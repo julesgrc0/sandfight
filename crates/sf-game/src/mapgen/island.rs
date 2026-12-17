@@ -9,7 +9,8 @@ const SEABED_WAVE: i32 = 2;
 const SEABED_PERIOD: i64 = 40;
 const OPEN_SEA_BASE: i32 = 6;
 const OPEN_SEA_SPREAD: u32 = 4;
-const COAST_PERCENT: i32 = 7;
+const COAST_PERCENT: i32 = 12;
+const COAST_MAX_STEP: i32 = 3;
 const SHORE_SALT: u32 = 0x5E;
 const SHORE_BAND: i32 = 3;
 const BEACH_ROWS: i32 = 3;
@@ -48,7 +49,7 @@ fn inland_weight(x: i32, width: i32, seed: u32) -> i32 {
     } else if nearest >= coast {
         ONE
     } else {
-        noise::fade((i64::from(nearest) * i64::from(ONE) / i64::from(coast)) as i32)
+        (i64::from(nearest) * i64::from(ONE) / i64::from(coast)) as i32
     }
 }
 
@@ -74,7 +75,27 @@ pub(crate) fn shape(terrain: &mut Terrain, seed: u32, height: i32) {
             terrain.surface[x as usize] = blend(seabed(x, height, seed), relief, weight);
         }
     }
+    walkable_coast(terrain);
     mark_shore(terrain, height);
+}
+
+fn walkable_coast(terrain: &mut Terrain) {
+    let width = terrain.surface.len() as i32;
+    let (left, right) = terrain.inland;
+    let limit = |surface: &mut Vec<i32>, from: i32, to: i32| {
+        let direction = if to >= from { 1 } else { -1 };
+        let mut x = from + direction;
+        while x != to + direction {
+            let anchor = surface[(x - direction) as usize];
+            let cell = &mut surface[x as usize];
+            *cell = (*cell).clamp(anchor - COAST_MAX_STEP, anchor + COAST_MAX_STEP);
+            x += direction;
+        }
+    };
+    limit(&mut terrain.surface, left, 0);
+    limit(&mut terrain.surface, 0, left - 1);
+    limit(&mut terrain.surface, right, width - 1);
+    limit(&mut terrain.surface, width - 1, right + 1);
 }
 
 fn mark_shore(terrain: &mut Terrain, height: i32) {
@@ -153,6 +174,10 @@ mod tests {
             lakes: Vec::new(),
             occupied: Vec::new(),
             inland: (left, right),
+            entrances: Vec::new(),
+            filled_caves: 0,
+            anchors: Vec::new(),
+            routes: Vec::new(),
         }
     }
 
@@ -166,9 +191,9 @@ mod tests {
     fn inland_span_leaves_open_sea_and_a_coast_on_each_side() {
         for seed in 0..20 {
             let (left, right) = inland_span(WIDTH, seed);
-            assert!((WIDTH * 12 / 100..=WIDTH * 16 / 100).contains(&left));
-            assert!(WIDTH - 1 - right >= WIDTH * 12 / 100);
-            assert!(WIDTH - 1 - right <= WIDTH * 16 / 100);
+            assert!((WIDTH * 17 / 100..=WIDTH * 21 / 100).contains(&left));
+            assert!(WIDTH - 1 - right >= WIDTH * 17 / 100);
+            assert!(WIDTH - 1 - right <= WIDTH * 21 / 100);
         }
     }
 

@@ -1,12 +1,12 @@
-use sf_core::IRect;
-use sf_game::mapgen::{generate, sea_level};
+use sf_core::{IRect, IVec2};
+use sf_game::mapgen::{generate, generate_with_entrances, sea_level};
 use sf_game::spawn::land_span;
 use sf_game::{
-    Cargo, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Phase, TerrainMode,
-    TickInput, UNIT_HEIGHT, UNIT_WIDTH, drop_positions,
+    Cargo, Command, CrateRate, Facing, Game, GameEvent, GameSettings, MapSize, Motion, Phase,
+    TerrainMode, TickInput, UNIT_HEIGHT, UNIT_WIDTH, Unit, UnitControl, drop_positions, step_unit,
 };
 use sf_sim::{Material, World};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Instant;
 
 const SEEDS: u64 = 20;
@@ -20,6 +20,16 @@ const MIN_DRY_PERCENT: usize = 95;
 const GALLERY_DEPTH: i32 = 12;
 const OPEN_SEA_PERCENT: i32 = 6;
 const COAST_END_PERCENT: i32 = 13;
+const TRAVERSE_SMALL_SEEDS: u64 = 12;
+const TRAVERSE_MEDIUM_SEEDS: u64 = 4;
+const WIDE_SMALL_SEEDS: u64 = 60;
+const WIDE_MEDIUM_SEEDS: u64 = 16;
+const UNIT_HP: i32 = 1000;
+const MOVE_TICKS: u32 = 900;
+const WALK_TICKS: u32 = 30;
+const LAND_TICKS: u32 = 3000;
+const NEAR_COLUMNS: i32 = 6;
+const NEAR_ROWS: i32 = 12;
 const TURNS: u32 = 30;
 const TICK_LIMIT: u32 = 400_000;
 
@@ -275,6 +285,231 @@ fn generated_maps_come_to_rest() {
             }
         }
     }
+}
+
+type Node = (i32, i32);
+
+#[derive(Copy, Clone)]
+enum Move {
+    Walk(i32),
+    Jump(i32),
+    Backflip(Facing),
+}
+
+const MOVES: [Move; 6] = [
+    Move::Walk(-1),
+    Move::Walk(1),
+    Move::Jump(-1),
+    Move::Jump(1),
+    Move::Backflip(Facing::Left),
+    Move::Backflip(Facing::Right),
+];
+
+fn standing_unit(node: Node) -> Unit {
+    let mut unit = Unit::new(
+        0,
+        0,
+        IVec2 {
+            x: node.0,
+            y: node.1,
+        },
+        UNIT_HP,
+    );
+    unit.motion = Motion::Grounded;
+    unit
+}
+
+fn is_hurting(world: &World, unit: &Unit) -> bool {
+    let rect = unit.rect();
+    let around = rect.expand(1);
+    let touching = |material: Material| world.count_in_rect(around, |m| m == material) > 0;
+    let top_row = IRect::new(rect.min_x, rect.min_y, rect.max_x, rect.min_y);
+    let submerged = world.count_in_rect(top_row, |m| m == Material::Water) == UNIT_WIDTH as u32;
+    touching(Material::Lava) || touching(Material::Acid) || touching(Material::Fire) || submerged
+}
+
+fn perform(world: &World, start: Node, action: Move) -> Option<Node> {
+    let mut unit = standing_unit(start);
+    let mut moved = false;
+    for tick in 0..MOVE_TICKS {
+        let mut control = UnitControl::default();
+        let airborne = unit.motion != Motion::Grounded;
+        match action {
+            Move::Walk(direction) => {
+                if !moved && tick < WALK_TICKS {
+                    control.left = direction < 0;
+                    control.right = direction > 0;
+                }
+            }
+            Move::Jump(direction) => {
+                control.jump = tick == 0;
+                control.left = direction < 0 && (tick == 0 || airborne);
+                control.right = direction > 0 && (tick == 0 || airborne);
+            }
+            Move::Backflip(facing) => {
+                unit.facing = if tick == 0 { facing } else { unit.facing };
+                control.backflip = tick == 0;
+            }
+        }
+        let outcome = step_unit(&mut unit, world, control, 0, true);
+        if outcome.damage > 0 || !unit.alive || unit.hp < UNIT_HP || is_hurting(world, &unit) {
+            return None;
+        }
+        let cell = unit.pos.floor();
+        if cell.x != start.0 || cell.y != start.1 {
+            moved = true;
+        }
+        if unit.motion == Motion::Grounded && (moved || tick >= WALK_TICKS) {
+            return (moved).then_some((cell.x, cell.y));
+        }
+    }
+    None
+}
+
+fn spawn_nodes(world: &World) -> Vec<Node> {
+    let (first, last) = land_span(world);
+    let mut nodes = Vec::new();
+    for x in first..=last {
+        let mut unit = Unit::new(0, 0, IVec2 { x, y: 0 }, UNIT_HP);
+        for _ in 0..LAND_TICKS {
+            step_unit(&mut unit, world, UnitControl::default(), 0, false);
+            if unit.motion == Motion::Grounded {
+                let cell = unit.pos.floor();
+                nodes.push((cell.x, cell.y));
+                break;
+            }
+        }
+    }
+    nodes.sort_unstable();
+    nodes.dedup();
+    nodes
+}
+
+struct Graph {
+    nodes: Vec<Node>,
+    index: HashMap<Node, usize>,
+    outgoing: Vec<Vec<usize>>,
+}
+
+fn explore(world: &World, spawns: &[Node]) -> Graph {
+    let mut graph = Graph {
+        nodes: Vec::new(),
+        index: HashMap::new(),
+        outgoing: Vec::new(),
+    };
+    let mut queue = VecDeque::new();
+    let add = |graph: &mut Graph, node: Node, queue: &mut VecDeque<usize>| -> usize {
+        if let Some(&known) = graph.index.get(&node) {
+            return known;
+        }
+        let id = graph.nodes.len();
+        graph.nodes.push(node);
+        graph.index.insert(node, id);
+        graph.outgoing.push(Vec::new());
+        queue.push_back(id);
+        id
+    };
+    for &spawn in spawns {
+        add(&mut graph, spawn, &mut queue);
+    }
+    while let Some(id) = queue.pop_front() {
+        let node = graph.nodes[id];
+        for action in MOVES {
+            if let Some(next) = perform(world, node, action) {
+                let target = add(&mut graph, next, &mut queue);
+                graph.outgoing[id].push(target);
+            }
+        }
+    }
+    graph
+}
+
+fn reached_near(nodes: &[Node], (x, y): (i32, i32)) -> bool {
+    nodes.iter().any(|&(left, top)| {
+        (left + UNIT_WIDTH / 2 - x).abs() <= NEAR_COLUMNS
+            && (top + UNIT_HEIGHT - 1 - y).abs() <= NEAR_ROWS
+    })
+}
+
+fn check_traversal(size: MapSize, seed: u64) -> Vec<String> {
+    let mut problems = Vec::new();
+    let (world, layout) = generate_with_entrances(&settings(size), 4, seed);
+    let spawns = spawn_nodes(&world);
+    let graph = explore(&world, &spawns);
+    for &cave in &layout.caves {
+        if !reached_near(&graph.nodes, cave) {
+            problems.push(format!(
+                "{size:?} {seed}: no reachable standing position in the cave at {cave:?}"
+            ));
+        }
+    }
+    for (index, tunnel) in layout.tunnels.iter().enumerate() {
+        if !tunnel
+            .iter()
+            .any(|&point| reached_near(&graph.nodes, point))
+        {
+            problems.push(format!(
+                "{size:?} {seed}: tunnel {index} of {} has no reachable standing position",
+                layout.tunnels.len()
+            ));
+        }
+    }
+    let mut incoming = vec![Vec::new(); graph.nodes.len()];
+    for (from, targets) in graph.outgoing.iter().enumerate() {
+        for &to in targets {
+            incoming[to].push(from);
+        }
+    }
+    let mut returns = vec![false; graph.nodes.len()];
+    let mut queue: VecDeque<usize> = spawns.iter().map(|spawn| graph.index[spawn]).collect();
+    for &id in &queue {
+        returns[id] = true;
+    }
+    while let Some(id) = queue.pop_front() {
+        for &from in &incoming[id] {
+            if !returns[from] {
+                returns[from] = true;
+                queue.push_back(from);
+            }
+        }
+    }
+    let traps: Vec<Node> = (0..graph.nodes.len())
+        .filter(|&id| !returns[id])
+        .map(|id| graph.nodes[id])
+        .collect();
+    if !traps.is_empty() {
+        problems.push(format!(
+            "{size:?} {seed}: {} of {} positions are traps, for example {:?}",
+            traps.len(),
+            graph.nodes.len(),
+            &traps[..traps.len().min(4)]
+        ));
+    }
+    problems
+}
+
+fn traversal_problems(small: u64, medium: u64) -> Vec<String> {
+    let mut problems = Vec::new();
+    for seed in 0..small {
+        problems.extend(check_traversal(MapSize::Small, seed));
+    }
+    for seed in 0..medium {
+        problems.extend(check_traversal(MapSize::Medium, seed));
+    }
+    problems
+}
+
+#[test]
+fn tunnels_are_traversable() {
+    let problems = traversal_problems(TRAVERSE_SMALL_SEEDS, TRAVERSE_MEDIUM_SEEDS);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+#[ignore]
+fn tunnels_are_traversable_on_many_seeds() {
+    let problems = traversal_problems(WIDE_SMALL_SEEDS, WIDE_MEDIUM_SEEDS);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
 #[test]
