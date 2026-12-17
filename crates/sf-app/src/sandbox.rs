@@ -271,7 +271,7 @@ mod tests {
         sandbox.load(Scene::Generee, SandboxSize::Grande);
         assert_eq!(
             (sandbox.world().width(), sandbox.world().height()),
-            (640, 360)
+            sf_game::MapSize::Large.dimensions()
         );
         assert!(sandbox.world().count(Material::Dirt) > 0);
         let first = sandbox.world().checksum();

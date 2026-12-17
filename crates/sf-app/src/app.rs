@@ -2855,6 +2855,7 @@ impl App {
                     game.flyovers(),
                     game.tick(),
                     world_width,
+                    world_height,
                     if interpolate { alpha } else { 0.0 },
                 ),
                 blasts: &blasts,

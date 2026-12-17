@@ -29,7 +29,7 @@ fn flyover_target(game: &Game, kind: impl Fn(FlyoverKind) -> bool) -> Option<(f3
         .map(|flyover| {
             (
                 flyover.center_x(game.tick(), width) as f32,
-                (flyover.top() + PLANE_FOCUS_DEPTH) as f32,
+                (flyover.top(game.world().height()) + PLANE_FOCUS_DEPTH) as f32,
             )
         })
 }
@@ -46,7 +46,7 @@ fn target_of(game: &Game) -> ((f32, f32), f32) {
         let width = game.world().width();
         let point = (
             flyover.center_x(game.tick(), width) as f32,
-            (flyover.top() + PLANE_FOCUS_DEPTH) as f32,
+            (flyover.top(game.world().height()) + PLANE_FOCUS_DEPTH) as f32,
         );
         return (point, PROJECTILE_RATE);
     }
@@ -190,7 +190,7 @@ mod tests {
         let flyover = &game.flyovers()[0];
         let expected = (
             flyover.center_x(game.tick(), game.world().width()) as f32,
-            (flyover.top() + 20) as f32,
+            (flyover.top(game.world().height()) + 20) as f32,
         );
         let mut follow = Follow::new();
         assert_eq!(
@@ -230,7 +230,7 @@ mod tests {
                     focus,
                     (
                         flyover.center_x(game.tick(), game.world().width()) as f32,
-                        (flyover.top() + 20) as f32
+                        (flyover.top(game.world().height()) + 20) as f32
                     )
                 );
             } else if let Some(projectile) = game.projectiles().last() {

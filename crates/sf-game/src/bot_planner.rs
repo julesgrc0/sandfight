@@ -8,7 +8,7 @@ use crate::bot_terrain::{
 use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{ProjectileStep, step_projectile};
-use crate::tuning::{AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_START_Y, PLACE_OFFSET};
+use crate::tuning::{AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, PLACE_OFFSET, airstrike_start_y};
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit};
 use crate::weapon::{Aiming, Behavior, WeaponKind};
 use sf_core::{FxVec2, IVec2};
@@ -699,7 +699,7 @@ impl Planner<'_> {
         (0..AIRSTRIKE_MISSILES)
             .filter_map(|missile| {
                 let x = center_x + (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING;
-                (AIRSTRIKE_START_Y.max(0)..world.height())
+                (airstrike_start_y(world.height()).max(0)..world.height())
                     .find(|&y| {
                         world.is_blocking(x, y)
                             || self

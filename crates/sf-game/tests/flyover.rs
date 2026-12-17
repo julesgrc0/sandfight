@@ -2,7 +2,7 @@ mod support;
 
 use sf_core::{Fx, IVec2};
 use sf_game::tuning::{
-    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_START_Y, SUPPLY_CROSSING_TICKS,
+    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, SUPPLY_CROSSING_TICKS, airstrike_start_y,
 };
 use sf_game::tuning::{PLANE_MARGIN, TRANSPORT_CROSSING_TICKS};
 use sf_game::{
@@ -30,7 +30,12 @@ fn crowded_settings() -> GameSettings {
 }
 
 fn dropping_game(settings: GameSettings, players: usize) -> Game {
-    let mut game = Game::new(settings, players, &flat_map_of(MapSize::Small), 7);
+    let mut game = Game::new(
+        settings,
+        players,
+        &flat_map_of(MapSize::Small.dimensions()),
+        7,
+    );
     to_phase(&mut game, Phase::Drop);
     game.step(&idle());
     game
@@ -158,7 +163,7 @@ fn drop_positions_are_unchanged() {
     };
     let game = dropping_game(settings, 2);
     let xs: Vec<i32> = game.units().iter().map(|unit| unit.pos.floor().x).collect();
-    assert_eq!(xs, vec![65, 206, 284, 101]);
+    assert_eq!(xs, vec![257, 230, 116, 149]);
     assert!(game.units().iter().all(|unit| unit.pos.floor().y == 0));
 }
 
@@ -166,6 +171,7 @@ fn strike_game(retreat_seconds: u32) -> Game {
     let settings = GameSettings {
         units_per_player: 1,
         retreat_seconds,
+        crates: CrateRate::Off,
         ..calm_settings()
     };
     let spawns = [IVec2 { x: 225, y: 0 }, IVec2 { x: 315, y: 0 }];
@@ -195,7 +201,7 @@ fn frequent_game() -> Game {
         crates: CrateRate::Frequent,
         ..calm_settings()
     };
-    Game::new(settings, 2, &flat_map_of(MapSize::Small), 7)
+    Game::new(settings, 2, &flat_map_of(MapSize::Small.dimensions()), 7)
 }
 
 fn crate_drops(game: &mut Game, wanted: usize) -> Vec<(i32, sf_game::CrateKind)> {
@@ -264,9 +270,9 @@ fn supply_keeps_crate_draws() {
     assert_eq!(
         drops,
         vec![
-            (171, CrateKind::Health),
-            (53, CrateKind::Health),
-            (169, CrateKind::Health)
+            (283, CrateKind::Health),
+            (187, CrateKind::Health),
+            (130, CrateKind::Health)
         ]
     );
 }
@@ -292,7 +298,8 @@ fn airstrike_missiles_leave_the_jet_one_by_one() {
         game.step(&idle());
         for missile in game.projectiles().iter().filter(|missile| missile.age == 1) {
             let y = missile.pos.floor().y;
-            assert!((AIRSTRIKE_START_Y..=AIRSTRIKE_START_Y + 4).contains(&y));
+            let start = airstrike_start_y(game.world().height());
+            assert!((start..=start + 4).contains(&y));
             assert_eq!(missile.owner, owner);
             appearances.push((game.tick(), missile.pos.floor().x));
         }
@@ -391,4 +398,27 @@ fn version_three_saves_are_rejected() {
     let mut bytes = dropping_game(crowded_settings(), 2).save();
     bytes[0] = 3;
     assert!(matches!(Game::load(&bytes), Err(LoadError::BadVersion(3))));
+}
+
+#[test]
+fn planes_fly_lower_than_before() {
+    for size in MapSize::ALL {
+        let height = size.dimensions().1;
+        let cargo = flyover(true);
+        let jet = Flyover {
+            kind: FlyoverKind::Strike { owner: 0 },
+            ..flyover(true)
+        };
+        let supply = Flyover {
+            kind: FlyoverKind::Supply,
+            ..flyover(true)
+        };
+        for plane in [&cargo, &supply, &jet] {
+            let top = plane.top(height);
+            assert!(top >= height * 10 / 100, "{size:?} {top}");
+            assert!(top <= height * 20 / 100, "{size:?} {top}");
+        }
+        assert_eq!(jet.top(height), cargo.top(height) + 2);
+        assert_eq!(airstrike_start_y(height), jet.top(height) + 7);
+    }
 }

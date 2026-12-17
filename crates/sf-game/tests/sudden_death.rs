@@ -211,7 +211,7 @@ proptest! {
             sudden_death_turn: Some(5),
             ..GameSettings::default()
         };
-        let mut game = Game::new(settings, players, &flat_map_of(MapSize::Small), seed);
+        let mut game = Game::new(settings, players, &flat_map_of(MapSize::Small.dimensions()), seed);
         for input in &inputs {
             game.step(input);
         }

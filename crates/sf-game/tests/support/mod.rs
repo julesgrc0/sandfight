@@ -1,9 +1,11 @@
 use sf_core::IRect;
-use sf_game::{Buttons, Game, GameSettings, MapSize, Phase, TickInput};
+use sf_game::{Buttons, Game, GameSettings, Phase, TickInput};
 use sf_sim::{Material, World};
 
-pub fn flat_map_of(size: MapSize) -> World {
-    let (width, height) = size.dimensions();
+const FLAT_WIDTH: i32 = 480;
+const FLAT_HEIGHT: i32 = 270;
+
+pub fn flat_map_of((width, height): (i32, i32)) -> World {
     let mut world = World::new(width, height, 11);
     fill(
         &mut world,
@@ -14,7 +16,7 @@ pub fn flat_map_of(size: MapSize) -> World {
 }
 
 pub fn flat_map() -> World {
-    flat_map_of(MapSize::Medium)
+    flat_map_of((FLAT_WIDTH, FLAT_HEIGHT))
 }
 
 pub fn fill(world: &mut World, rect: IRect, mat: Material) {
