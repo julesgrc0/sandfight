@@ -37,7 +37,7 @@ const MARKER_BOB_SECONDS: f32 = 1.0;
 const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
 const MENU_RISE: i32 = 6;
 const TRAIL_LIGHTEN: f32 = 0.55;
-const PLANE_FRAME_SECONDS: f32 = 0.1;
+pub(crate) const PLANE_FRAME_SECONDS: f32 = 0.1;
 const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
 
 #[derive(Clone, Copy)]
@@ -190,8 +190,7 @@ fn team_color(player: u8) -> Rgba {
 }
 
 impl BattleView {
-    pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> Self {
-        let catalog = Catalog::load();
+    pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) -> Self {
         let sprites = SpriteId::ALL
             .into_iter()
             .map(|id| render_sprite(&catalog, rl, thread, id, None))
@@ -203,6 +202,14 @@ impl BattleView {
             look: None,
             fog,
         }
+    }
+
+    pub fn reload(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) {
+        self.catalog = catalog;
+        self.sprites = SpriteId::ALL
+            .into_iter()
+            .map(|id| render_sprite(&self.catalog, rl, thread, id, self.look))
+            .collect();
     }
 
     pub fn set_look(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, look: SpriteLook) {

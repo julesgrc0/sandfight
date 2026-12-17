@@ -129,8 +129,7 @@ struct TownSprites {
 }
 
 impl TownSprites {
-    fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> TownSprites {
-        let catalog = Catalog::load();
+    fn load(rl: &mut RaylibHandle, thread: &RaylibThread, catalog: &Catalog) -> TownSprites {
         let mut textures = Vec::new();
         for id in SpriteId::ALL {
             let mut per_team = Vec::new();
@@ -228,7 +227,13 @@ pub struct Backdrop {
 }
 
 impl Backdrop {
-    pub fn new(rl: &mut RaylibHandle, thread: &RaylibThread, seed: u64, theme: Theme) -> Backdrop {
+    pub fn new(
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        seed: u64,
+        theme: Theme,
+        catalog: &Catalog,
+    ) -> Backdrop {
         let town = Town::new(seed, theme, false);
         let size = (TOWN_WIDTH, TOWN_HEIGHT);
         Backdrop {
@@ -236,7 +241,7 @@ impl Backdrop {
             town,
             particles: Particles::new(seed as u32 | 1),
             view: palette_view(rl, thread, size, theme),
-            sprites: TownSprites::load(rl, thread),
+            sprites: TownSprites::load(rl, thread, catalog),
             theme,
             seed,
             accumulator: 0.0,
@@ -247,6 +252,15 @@ impl Backdrop {
             update_ms: 0.0,
             draw_ms: Cell::new(0.0),
         }
+    }
+
+    pub fn reload_sprites(
+        &mut self,
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        catalog: &Catalog,
+    ) {
+        self.sprites = TownSprites::load(rl, thread, catalog);
     }
 
     fn rebuild_town(&mut self, seed: u64, theme: Theme) {

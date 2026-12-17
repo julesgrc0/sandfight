@@ -121,9 +121,13 @@ fn layer_name(look: Look, id: SpriteId) -> String {
     format!("look_{}_{}", look.name().replace('-', "_"), id.name())
 }
 
-fn layer(look: Look, id: SpriteId) -> Option<&'static SheetSprite> {
+fn layer_in(layers: &[SheetSprite], look: Look, id: SpriteId) -> Option<&SheetSprite> {
     let name = layer_name(look, id);
-    layers().iter().find(|layer| layer.name == name)
+    layers.iter().find(|layer| layer.name == name)
+}
+
+fn layer(look: Look, id: SpriteId) -> Option<&'static SheetSprite> {
+    layer_in(layers(), look, id)
 }
 
 fn wears_scarf(id: SpriteId) -> bool {
@@ -233,9 +237,20 @@ fn scarf(image: &mut RgbaImage, head_top: u32, (even, odd): (char, char)) {
 }
 
 pub fn styled(catalog: &Catalog, id: SpriteId, frame: usize, team: Team, look: Look) -> RgbaImage {
+    styled_with(catalog, layers(), id, frame, team, look)
+}
+
+pub fn styled_with(
+    catalog: &Catalog,
+    layers: &[SheetSprite],
+    id: SpriteId,
+    frame: usize,
+    team: Team,
+    look: Look,
+) -> RgbaImage {
     let mut image = catalog.render(id, frame, team);
     recolor(&mut image, recolors(look, id));
-    if let Some(layer) = layer(look, id) {
+    if let Some(layer) = layer_in(layers, look, id) {
         overlay(&mut image, layer, frame);
     }
     if look.has_snow_cap() && SNOW_SPRITES.contains(&id) {

@@ -19,6 +19,7 @@ pub mod compact_plan;
 pub mod controls;
 pub mod cues;
 pub mod deeplink;
+pub mod dev;
 pub mod effects;
 pub mod escape;
 pub mod follow;

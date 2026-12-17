@@ -11,6 +11,10 @@ use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
 use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
+use crate::dev::dev_enabled;
+use crate::dev::session::DevSession;
+use crate::dev::source::SpriteSource;
+use crate::dev::sprite_view::{FrameContext, LeaveChoice, ViewEvent, draw_leave_dialog};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
 use crate::follow::Follow;
@@ -43,7 +47,8 @@ use crate::reactions::Reactions;
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::screens::{
-    MENU_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
+    DEV_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, menu_items, next_screen,
+    resume_event,
 };
 use crate::season_view::{BANNER_SECONDS, draw_banner};
 use crate::settings::{self, Settings};
@@ -371,6 +376,9 @@ pub struct App {
     panel_gesture: PanelGesture,
     panel_grab: ScrollbarGrab,
     backdrop: Backdrop,
+    source: SpriteSource,
+    dev: DevSession,
+    dev_menu: bool,
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
     probe: Option<BenchProbe>,
@@ -406,7 +414,10 @@ impl App {
         #[cfg(not(target_os = "emscripten"))]
         rl.set_window_min_size(640, 360);
         let mut ui_resources = UiResources::load(&mut rl, &thread);
-        let battle = BattleView::load(&mut rl, &thread);
+        let source = SpriteSource::new();
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        let dev_menu = dev_enabled(cfg!(debug_assertions), &arguments);
+        let battle = BattleView::load(&mut rl, &thread, source.catalog());
         let audio_pending = cfg!(target_os = "emscripten");
         let audio = if audio_pending {
             None
@@ -420,7 +431,13 @@ impl App {
         let coarse = detect_coarse_pointer();
         ui_resources.set_coarse(coarse);
         let launch_theme = crate::calendar::launch_theme();
-        let backdrop = Backdrop::new(&mut rl, &thread, backdrop::launch_seed(), launch_theme);
+        let backdrop = Backdrop::new(
+            &mut rl,
+            &thread,
+            backdrop::launch_seed(),
+            launch_theme,
+            &source.catalog(),
+        );
         let ui = layout(
             screen,
             Material::paintable().count(),
@@ -478,6 +495,9 @@ impl App {
             panel_gesture: PanelGesture::default(),
             panel_grab: ScrollbarGrab::default(),
             backdrop,
+            source,
+            dev: DevSession::default(),
+            dev_menu,
             launch_theme,
             probe: None,
             menu_probe: None,
@@ -648,6 +668,7 @@ impl App {
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
+            Screen::DevSprites => self.dev.open(&self.source),
             Screen::Settings(_) if opening_settings => {
                 self.settings_state = SettingsState::default();
                 self.key_names = read_layout(&self.rl);
@@ -713,7 +734,7 @@ impl App {
     fn reveal(&self) -> Reveal {
         let age = self.screen_age();
         match self.screen {
-            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => Reveal {
+            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu | Screen::Dev => Reveal {
                 age,
                 stagger: MENU_STAGGER_SECONDS,
                 style: RevealStyle::Cubic,
@@ -948,6 +969,8 @@ impl App {
             Screen::Menu => self.frame_menu(),
             Screen::PlayMenu => self.frame_play_menu(),
             Screen::OnlineMenu => self.frame_online_menu(),
+            Screen::Dev => self.frame_dev(),
+            Screen::DevSprites => self.frame_dev_sprites(),
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
@@ -984,6 +1007,8 @@ impl App {
             Screen::LocalSetup
                 | Screen::PlayMenu
                 | Screen::OnlineMenu
+                | Screen::Dev
+                | Screen::DevSprites
                 | Screen::Sandbox
                 | Screen::Paused(_)
                 | Screen::Settings(_)
@@ -1005,7 +1030,7 @@ impl App {
             || self
                 .rl
                 .is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT);
-        let navigating = !battle && !capturing;
+        let navigating = !battle && !capturing && self.screen != Screen::DevSprites;
         let pointer = self.rl.get_mouse_position();
         self.ui.set_pointer(
             (pointer.x, pointer.y),
@@ -1256,7 +1281,7 @@ impl App {
     fn frame_menu(&mut self) {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
-        let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS.to_vec();
+        let items = menu_items(self.dev_menu);
         let labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label, enabled)| {
@@ -1328,6 +1353,117 @@ impl App {
         match PLAY_ITEMS.get(index) {
             Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
             None => self.dispatch(ScreenEvent::Back),
+        }
+    }
+
+    fn frame_dev(&mut self) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let escape = self.escape_pressed;
+        let mut labels: Vec<MenuButton> = DEV_ITEMS
+            .iter()
+            .map(|(item, label, enabled)| {
+                MenuButton::new(label).icon(item.icon()).enabled(*enabled)
+            })
+            .collect();
+        labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
+        let veil = self.veil();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        let clicked = self
+            .ui
+            .draw_buttons_high(&mut d, screen, scale, "Développement", &labels);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        let Some(index) = clicked else {
+            return;
+        };
+        self.play_click();
+        match DEV_ITEMS.get(index) {
+            Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
+            None => self.dispatch(ScreenEvent::Back),
+        }
+    }
+
+    fn frame_dev_sprites(&mut self) {
+        self.dev.open(&self.source);
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let input = read_input(&self.rl);
+        let seconds = self.rl.get_frame_time();
+        let escape = self.escape_pressed;
+        let confirming = self.dev.confirm_leave;
+        let (events, choice) = {
+            let DevSession {
+                editor,
+                view,
+                status,
+                ..
+            } = &mut self.dev;
+            let Some(editor) = editor.as_mut() else {
+                return;
+            };
+            let context = FrameContext {
+                input: &input,
+                screen,
+                scale,
+                seconds,
+                status,
+                locked: confirming,
+            };
+            let mut d = self.rl.begin_drawing(&self.thread);
+            let events = view.frame(&mut d, &mut self.ui, editor, &context);
+            let choice = if confirming {
+                draw_leave_dialog(&mut d, &mut self.ui, screen, scale)
+            } else {
+                None
+            };
+            (events, choice)
+        };
+        let mut leave = false;
+        if confirming {
+            match choice {
+                Some(LeaveChoice::Save) => {
+                    self.save_sprites();
+                    leave = !self.dev.is_dirty();
+                    self.dev.confirm_leave = false;
+                }
+                Some(LeaveChoice::Discard) => leave = true,
+                Some(LeaveChoice::Cancel) => self.dev.confirm_leave = false,
+                None if escape => self.dev.confirm_leave = false,
+                None => {}
+            }
+        } else {
+            let mut back = escape;
+            for event in events {
+                match event {
+                    ViewEvent::Save => self.save_sprites(),
+                    ViewEvent::Back => back = true,
+                }
+            }
+            if back {
+                leave = self.dev.request_leave();
+            }
+        }
+        if leave {
+            self.dev.close();
+            self.dispatch(ScreenEvent::Back);
+        }
+    }
+
+    fn save_sprites(&mut self) {
+        if self.dev.save(
+            &mut self.source,
+            std::path::Path::new(sf_assets::SOURCE_DIR),
+        ) {
+            let catalog = self.source.catalog();
+            self.battle.reload(&mut self.rl, &self.thread, catalog);
+            self.backdrop
+                .reload_sprites(&mut self.rl, &self.thread, &self.source.catalog());
         }
     }
 
