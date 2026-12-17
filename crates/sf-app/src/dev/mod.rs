@@ -1,3 +1,5 @@
+pub mod chat_editor;
+pub mod chat_view;
 pub mod session;
 pub mod shortcuts;
 pub mod sound_editor;

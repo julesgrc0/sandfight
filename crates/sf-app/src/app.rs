@@ -12,6 +12,7 @@ use crate::camera::{Camera, PanMotion};
 use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
+use crate::dev::chat_view::ChatEvent;
 use crate::dev::dev_enabled;
 use crate::dev::session::DevSession;
 use crate::dev::sound_view::SoundEvent;
@@ -732,6 +733,7 @@ impl App {
             Screen::JoinForm => self.join_editing = None,
             Screen::DevSprites => self.dev.open(&self.source),
             Screen::DevSounds => self.dev.open_sounds(),
+            Screen::DevChat => self.dev.open_chat(),
             Screen::Skins(target, _) if opening_skins => self.begin_skin_edit(target),
             Screen::Settings(_) if opening_settings => {
                 self.settings_state = SettingsState::default();
@@ -1081,6 +1083,7 @@ impl App {
             Screen::Dev => self.frame_dev(),
             Screen::DevSprites => self.frame_dev_sprites(),
             Screen::DevSounds => self.frame_dev_sounds(),
+            Screen::DevChat => self.frame_dev_chat(),
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
@@ -1121,6 +1124,7 @@ impl App {
                 | Screen::Dev
                 | Screen::DevSprites
                 | Screen::DevSounds
+                | Screen::DevChat
                 | Screen::Sandbox
                 | Screen::Paused(_)
                 | Screen::Settings(_)
@@ -1143,8 +1147,12 @@ impl App {
             || self
                 .rl
                 .is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT);
-        let navigating =
-            !battle && !capturing && !matches!(self.screen, Screen::DevSprites | Screen::DevSounds);
+        let navigating = !battle
+            && !capturing
+            && !matches!(
+                self.screen,
+                Screen::DevSprites | Screen::DevSounds | Screen::DevChat
+            );
         let pointer = self.rl.get_mouse_position();
         self.ui.set_pointer(
             (pointer.x, pointer.y),
@@ -1635,6 +1643,76 @@ impl App {
                     SoundEvent::Play => self.preview_sound(),
                     SoundEvent::Save => self.save_sounds(),
                     SoundEvent::Back => back = true,
+                }
+            }
+            if back {
+                leave = self.dev.request_leave();
+            }
+        }
+        if leave {
+            self.dev.close();
+            self.dispatch(ScreenEvent::Back);
+        }
+    }
+
+    fn frame_dev_chat(&mut self) {
+        self.dev.open_chat();
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let input = read_input(&self.rl);
+        let seconds = self.rl.get_frame_time();
+        let escape = self.escape_pressed;
+        let confirming = self.dev.confirm_leave;
+        let (events, choice) = {
+            let DevSession {
+                chat,
+                chat_view,
+                status,
+                ..
+            } = &mut self.dev;
+            let Some(editor) = chat.as_mut() else {
+                return;
+            };
+            let context = FrameContext {
+                input: &input,
+                screen,
+                scale,
+                seconds,
+                status,
+                locked: confirming,
+            };
+            let mut d = self.rl.begin_drawing(&self.thread);
+            let events = chat_view.frame(&mut d, &mut self.ui, &self.battle, editor, &context);
+            let choice = if confirming {
+                draw_leave_dialog(&mut d, &mut self.ui, screen, scale)
+            } else {
+                None
+            };
+            (events, choice)
+        };
+        let mut leave = false;
+        if confirming {
+            match choice {
+                Some(LeaveChoice::Save) => {
+                    self.dev
+                        .save_chat(std::path::Path::new(sf_assets::SOURCE_DIR));
+                    leave = !self.dev.is_dirty();
+                    self.dev.confirm_leave = false;
+                }
+                Some(LeaveChoice::Discard) => leave = true,
+                Some(LeaveChoice::Cancel) => self.dev.confirm_leave = false,
+                None if escape => self.dev.confirm_leave = false,
+                None => {}
+            }
+        } else {
+            let mut back = escape;
+            for event in events {
+                match event {
+                    ChatEvent::Save => {
+                        self.dev
+                            .save_chat(std::path::Path::new(sf_assets::SOURCE_DIR));
+                    }
+                    ChatEvent::Back => back = true,
                 }
             }
             if back {

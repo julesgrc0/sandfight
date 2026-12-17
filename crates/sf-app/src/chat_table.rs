@@ -43,6 +43,19 @@ impl ChatPool {
         POOL_NAMES[self as usize]
     }
 
+    pub fn emote(self) -> Emote {
+        match self {
+            ChatPool::Hurt | ChatPool::Panic => Emote::Alert,
+            ChatPool::Relief => Emote::Sweat,
+            ChatPool::Miss | ChatPool::Friendly | ChatPool::Mourn => Emote::Sad,
+            ChatPool::Mock => Emote::Laugh,
+            ChatPool::Hit => Emote::Heart,
+            ChatPool::Drown => Emote::Bubbles,
+            ChatPool::Hot => Emote::Hot,
+            ChatPool::Cold => Emote::Cold,
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             ChatPool::Hurt => "Blessé",
@@ -69,6 +82,7 @@ pub struct PoolLine {
 
 #[derive(Debug)]
 pub struct ChatTable {
+    data: ChatData,
     messages: Vec<QuickMessage>,
     texts: Vec<Vec<&'static str>>,
     lines: Vec<Vec<PoolLine>>,
@@ -113,10 +127,15 @@ impl ChatTable {
             .map(|pool| pool.iter().map(|line| line.text).collect())
             .collect();
         ChatTable {
+            data: data.clone(),
             messages,
             texts,
             lines,
         }
+    }
+
+    pub fn data(&self) -> &ChatData {
+        &self.data
     }
 
     pub fn messages(&self) -> &[QuickMessage] {
@@ -161,6 +180,10 @@ pub fn table() -> &'static ChatTable {
         Ok(guard) => *guard,
         Err(poisoned) => *poisoned.into_inner(),
     }
+}
+
+pub fn current_data() -> ChatData {
+    table().data().clone()
 }
 
 pub fn reload(data: &ChatData) {
