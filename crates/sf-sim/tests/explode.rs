@@ -239,14 +239,14 @@ fn explosions_remove_loose_specks() {
         place_all(&mut world, cells, Material::Dirt);
     }
     place_all(&mut world, &grounded, Material::Rock);
-    for x in 30..=38 {
+    for x in 30..=63 {
         world.place(x, 39, Material::Rock);
     }
     world.explode(32, 32, 4);
     assert_eq!(solid_count(&world, &one), 0);
     assert_eq!(solid_count(&world, &three), 0);
     assert_eq!(solid_count(&world, &four), 0);
-    assert_eq!(solid_count(&world, &five), 5);
+    assert_eq!(solid_count(&world, &five), 0);
     assert_eq!(solid_count(&world, &grounded), grounded.len());
 }
 

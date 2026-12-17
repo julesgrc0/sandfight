@@ -1,6 +1,6 @@
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use sf_sim::scenes::{busy_scene, idle_terrain, sand_rain, water_pool};
-use sf_sim::{Material, World};
+use sf_sim::{CLUSTER_REACH, Material, World};
 use std::hint::black_box;
 
 const WIDTH: i32 = 640;
@@ -50,6 +50,15 @@ fn explosion(c: &mut Criterion) {
             terrain.place(x, y, Material::Dirt);
         }
     }
+    let region = sf_core::IRect::new(
+        WIDTH / 2 - EXPLOSION_RADIUS - CLUSTER_REACH,
+        HEIGHT / 2 - EXPLOSION_RADIUS - CLUSTER_REACH,
+        WIDTH / 2 + EXPLOSION_RADIUS + CLUSTER_REACH,
+        HEIGHT / 2 + EXPLOSION_RADIUS + CLUSTER_REACH,
+    );
+    c.bench_function("cluster_analysis_r16", |b| {
+        b.iter(|| black_box(&terrain).clusters(region))
+    });
     c.bench_function("explode_r16", |b| {
         b.iter_batched(
             || terrain.clone(),

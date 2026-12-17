@@ -1,6 +1,7 @@
 mod body;
 mod cell;
 mod chunk;
+mod cluster;
 mod encode;
 mod event;
 mod explode;
@@ -16,6 +17,9 @@ mod world;
 
 pub use cell::Cell;
 pub use chunk::CHUNK_SIZE;
+pub use cluster::{
+    CLUSTER_DESTROY, CLUSTER_FALL, CLUSTER_REACH, Cluster, LEAF_SIZE, NodeClass, Quadtree,
+};
 pub use encode::DecodeError;
 pub use event::SimEvent;
 pub use explode::ExplosionReport;

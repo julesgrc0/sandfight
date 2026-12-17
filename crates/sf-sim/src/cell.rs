@@ -22,6 +22,7 @@ impl Cell {
     };
     pub const FLAG_MOVED: u8 = 1;
     pub const FLAG_CLOCK: u8 = 2;
+    pub const FLAG_FALLING: u8 = 4;
 
     pub fn spawn(mat: Material, x: i32, y: i32, seed: u64) -> Cell {
         let hash = hash32(x as u32, y as u32, seed as u32 ^ mat as u32);
@@ -80,5 +81,6 @@ mod tests {
         assert_eq!(Cell::EMPTY.mat, Material::Empty);
         assert_eq!(Cell::FLAG_MOVED, 1);
         assert_eq!(Cell::FLAG_CLOCK, 2);
+        assert_eq!(Cell::FLAG_FALLING, 4);
     }
 }

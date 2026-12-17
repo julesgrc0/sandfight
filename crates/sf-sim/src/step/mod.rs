@@ -152,12 +152,23 @@ impl World {
             self.cells[index] = cell;
         }
         match cell.mat.kind() {
+            MaterialKind::Static if cell.flags & Cell::FLAG_FALLING != 0 => {
+                self.update_falling(x, y, cell, tick)
+            }
             MaterialKind::Static if cell.mat == Material::Ice => reaction::thaw(self, x, y, tick),
             MaterialKind::Empty | MaterialKind::Static => {}
             MaterialKind::Powder => powder::update(self, x, y, cell, tick),
             MaterialKind::Liquid => liquid::update(self, x, y, cell, tick),
             MaterialKind::Gas => gas::update(self, x, y, cell, tick),
             MaterialKind::Fire => reaction::burn(self, x, y, cell, tick),
+        }
+    }
+
+    fn update_falling(&mut self, x: i32, y: i32, cell: Cell, tick: &Tick) {
+        let first_side = tick.side(x, y, 1);
+        if !self.fall(x, y, cell.mat, first_side, tick) {
+            let index = self.index(x, y);
+            self.cells[index].flags &= !Cell::FLAG_FALLING;
         }
     }
 

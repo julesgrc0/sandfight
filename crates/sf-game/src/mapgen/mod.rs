@@ -236,6 +236,7 @@ fn into_world(canvas: &Canvas, seed: u64) -> World {
             }
         }
     }
+    world.prune_floating_clusters();
     world.wake_all();
     world
 }
