@@ -9,7 +9,7 @@ use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{ProjectileStep, step_projectile};
 use crate::tuning::{AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, PLACE_OFFSET, airstrike_start_y};
-use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit};
+use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_reaching};
 use crate::weapon::{Aiming, Behavior, WeaponKind};
 use sf_core::{FxVec2, IVec2};
 use sf_sim::{Material, World};
@@ -919,12 +919,13 @@ impl Planner<'_> {
             let hp = unit.hp;
             for _ in 0..KNOCK_SIM_TICKS {
                 self.simulated_ticks += 1;
-                step_unit(
+                step_unit_reaching(
                     unit,
                     self.env.world,
                     UnitControl::default(),
                     self.env.wind,
                     self.env.fall_damage,
+                    self.env.outside_reach,
                 );
                 if !unit.alive || unit.motion == Motion::Grounded {
                     break;
