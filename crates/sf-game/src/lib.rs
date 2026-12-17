@@ -28,7 +28,7 @@ pub use arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells};
 pub use bot::{Bot, BotLevel, BotState, ShotPlan, TurnPlan, simulated_ticks_last_plan};
 pub use event::GameEvent;
 pub use explosion::{ExplosionOutcome, apply_explosion, damage_units};
-pub use flyover::{Cargo, Flyover, FlyoverKind};
+pub use flyover::{Bay, Cargo, Emerging, Flyover, FlyoverKind};
 pub use game::{Drill, Game, Phase};
 pub use input::{Buttons, Command, TickInput};
 pub use objects::{CrateKind, Mine, SupplyCrate};

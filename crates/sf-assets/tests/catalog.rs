@@ -6,7 +6,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 69] = [
+const EXPECTED: [ExpectedSprite; 72] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -141,10 +141,19 @@ const EXPECTED: [ExpectedSprite; 69] = [
     (SpriteId::UnitHot, "unit_hot", (8, 10), 2, true),
     (SpriteId::UnitSad, "unit_sad", (8, 10), 1, true),
     (SpriteId::UnitSwim, "unit_swim", (8, 10), 2, true),
+    (SpriteId::UnitBuoy, "unit_buoy", (8, 10), 2, true),
+    (SpriteId::UnitBuoySwim, "unit_buoy_swim", (8, 10), 2, true),
     (SpriteId::EmoteBubble, "emote_bubble", (9, 9), 1, false),
     (SpriteId::EmoteIcon, "emote_icon", (5, 5), 9, false),
-    (SpriteId::PlaneCargo, "plane_cargo", (26, 9), 2, false),
-    (SpriteId::PlaneJet, "plane_jet", (18, 7), 2, true),
+    (SpriteId::PlaneCargo, "plane_cargo", (48, 18), 2, false),
+    (
+        SpriteId::PlaneCargoOpen,
+        "plane_cargo_open",
+        (48, 18),
+        2,
+        false,
+    ),
+    (SpriteId::PlaneJet, "plane_jet", (32, 12), 2, true),
     (SpriteId::SkyGull, "sky_gull", (7, 3), 2, false),
     (SpriteId::SkyGoose, "sky_goose", (7, 4), 2, false),
     (SpriteId::SkyBat, "sky_bat", (7, 4), 2, false),
@@ -205,7 +214,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 69);
+    assert_eq!(file_names.len(), 72);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED
@@ -213,6 +222,21 @@ fn catalog_is_complete() {
         .map(|(_, name, ..)| name.to_string())
         .collect();
     assert_eq!(unique, expected);
+}
+
+#[test]
+fn planes_dwarf_the_units() {
+    let catalog = Catalog::load();
+    let unit_height = catalog.sprite(SpriteId::UnitIdle).height as f32;
+    for id in [
+        SpriteId::PlaneCargo,
+        SpriteId::PlaneCargoOpen,
+        SpriteId::PlaneJet,
+    ] {
+        let plane = catalog.sprite(id);
+        assert!(plane.height as f32 > unit_height, "{}", id.name());
+        assert!(plane.width as f32 > unit_height * 3.0, "{}", id.name());
+    }
 }
 
 #[test]

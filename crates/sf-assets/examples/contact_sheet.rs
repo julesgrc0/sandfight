@@ -18,13 +18,15 @@ const SPRITE_SCALE: u32 = 4;
 const SPRITE_GAP: u32 = 4;
 const SPRITE_BACKDROP: Rgba = Rgba::hex(0x8fa3b0);
 const LOOK_SCALE: u32 = 6;
-const LOOK_SPRITES: [SpriteId; 9] = [
+const LOOK_SPRITES: [SpriteId; 11] = [
     SpriteId::CrateWeapon,
     SpriteId::CrateHealth,
     SpriteId::Parachute,
     SpriteId::PlaneCargo,
+    SpriteId::PlaneCargoOpen,
     SpriteId::PlaneJet,
     SpriteId::UnitIdle,
+    SpriteId::UnitBuoy,
     SpriteId::CloudMedium,
     SpriteId::SkyGull,
     SpriteId::SkyBoat,

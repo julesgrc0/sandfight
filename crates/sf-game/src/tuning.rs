@@ -73,19 +73,26 @@ pub const PLANE_MARGIN: i32 = 32;
 pub const TRANSPORT_CROSSING_TICKS: u32 = 240;
 pub const SUPPLY_CROSSING_TICKS: u32 = 180;
 pub const STRIKE_CROSSING_TICKS: u32 = 75;
-pub const CARGO_TOP: i32 = 1;
 pub const JET_TOP: i32 = 2;
-pub const JET_HEIGHT: i32 = 7;
+pub const JET_HEIGHT: i32 = 12;
+pub const CARGO_HEIGHT: i32 = 18;
+pub const PLANE_GAP: i32 = 2;
+pub const CARGO_TOP: i32 = JET_TOP + JET_HEIGHT + PLANE_GAP;
 pub const AIRSTRIKE_START_Y: i32 = JET_TOP + JET_HEIGHT;
-pub const PLANE_ALTITUDE_PERCENT: i32 = 14;
-pub const JET_DROP: i32 = 2;
+pub const PLANE_ALTITUDE_PERCENT: i32 = 4;
+pub const RELEASE_OPEN_TICKS: u32 = 20;
+pub const PARACHUTE_OPEN_TICKS: u32 = 8;
 
 pub fn cargo_top(world_height: i32) -> i32 {
-    world_height * PLANE_ALTITUDE_PERCENT / 100
+    CARGO_TOP + world_height * PLANE_ALTITUDE_PERCENT / 100
 }
 
 pub fn jet_top(world_height: i32) -> i32 {
-    cargo_top(world_height) + JET_DROP
+    JET_TOP + world_height * PLANE_ALTITUDE_PERCENT / 100
+}
+
+pub fn cargo_bay_row(world_height: i32) -> i32 {
+    cargo_top(world_height) + CARGO_HEIGHT
 }
 
 pub fn airstrike_start_y(world_height: i32) -> i32 {
