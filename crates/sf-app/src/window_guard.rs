@@ -1,5 +1,3 @@
-use std::panic;
-
 pub fn window_failure_message(detail: &str) -> String {
     format!(
         "Sand Fight n'a pas pu ouvrir sa fenêtre ({detail}). Vérifiez qu'un écran est disponible et que les pilotes graphiques sont à jour."
@@ -8,6 +6,8 @@ pub fn window_failure_message(detail: &str) -> String {
 
 #[cfg(not(target_os = "emscripten"))]
 pub fn exit_on_panic<T>(run: impl FnOnce() -> T) -> T {
+    use std::panic;
+
     let previous = panic::take_hook();
     panic::set_hook(Box::new(|info| {
         let payload = info.payload();

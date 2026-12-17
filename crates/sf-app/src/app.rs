@@ -23,7 +23,9 @@ use crate::gamepad::{
     Capture, Gamepad, PadFrame, PadState, PadTracker, captured_button, cursor_step, pause_requested,
 };
 use crate::gfx::{GridView, color, faded};
-use crate::graphics::{GraphicsSettings, IS_WEB, ParticleLevel, Preset};
+#[cfg(not(target_os = "emscripten"))]
+use crate::graphics::GraphicsSettings;
+use crate::graphics::{IS_WEB, ParticleLevel, Preset};
 use crate::hotseat::HotSeatBuild;
 use crate::hud::{
     hud_layout, player_name, round_title, score_lines, team_totals, timer_is_urgent,
