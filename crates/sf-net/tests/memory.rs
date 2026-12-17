@@ -210,3 +210,34 @@ fn same_seed_same_trace() {
     assert!(trace.len() > 200);
     assert_ne!(trace, drive(100));
 }
+
+#[test]
+fn loss_delays_packets_but_keeps_them_in_order() {
+    let network = MemoryNetwork::new(5);
+    network.set_latency(20, 0);
+    network.set_loss(50);
+    let (mut host, mut client) = connected_pair(&network);
+    for i in 0..100u8 {
+        client.send(HOST, &[i]);
+    }
+    network.advance(20);
+    let early = messages(poll_all(&mut host));
+    assert!(early.len() < 100);
+    network.advance(10_000);
+    let late = messages(poll_all(&mut host));
+    let all: Vec<Vec<u8>> = early.into_iter().chain(late).collect();
+    let expected: Vec<Vec<u8>> = (0..100u8).map(|i| vec![i]).collect();
+    assert_eq!(all, expected);
+}
+
+#[test]
+fn traffic_counts_payload_bytes_per_direction() {
+    let network = MemoryNetwork::new(1);
+    let (mut host, mut client) = connected_pair(&network);
+    client.send(HOST, b"abc");
+    host.send(1, b"hello");
+    host.send(1, b"!");
+    let traffic = network.traffic();
+    assert_eq!(traffic.sent_by_clients, 3);
+    assert_eq!(traffic.sent_by_host, 6);
+}

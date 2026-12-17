@@ -2,6 +2,7 @@ use crate::aim_guide::{
     GuideShape, PowerMarks, gauge_rects, gauge_tint, guide_dots, power_fraction, power_percent,
 };
 use crate::camera::Camera;
+use crate::draw_stats::{self, Category};
 use crate::effects::{Effects, RingPhase};
 use crate::gfx::{color, faded, mixed};
 use crate::hud::{HudLayout, ammo_label, bar_width, team_totals, timer_seconds, wind_bar};
@@ -568,7 +569,9 @@ impl BattleView {
         let label_scale = world_text_scale(frame.scale);
         let mut scratch = self.scratch.borrow_mut();
         let scratch = &mut *scratch;
+        draw_stats::section(Category::Effects);
         self.draw_ripples(d, frame.ripples, zoom, &to_screen);
+        draw_stats::section(Category::Units);
         self.draw_crates(d, game, tick, zoom, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         let mut overheads = Vec::new();
@@ -718,11 +721,14 @@ impl BattleView {
             );
         }
         self.draw_flyovers(d, frame, &to_screen);
+        draw_stats::section(Category::Effects);
         if let Some(guide) = frame.guide {
             self.draw_guide(d, guide, zoom, &to_screen);
         }
         self.draw_crosshair(d, game, zoom, &to_screen);
+        draw_stats::section(Category::Particles);
         self.draw_grains(d, frame.particles, zoom, &to_screen);
+        draw_stats::section(Category::Effects);
         if frame.light {
             self.draw_lights(d, frame.effects, zoom, &to_screen);
         }
@@ -891,15 +897,18 @@ impl BattleView {
         zoom: f32,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
+        draw_stats::record_state_change();
         let mut additive = d.begin_blend_mode(BlendMode::BLEND_ADDITIVE);
         for light in effects.lights() {
             let center = to_screen((light.x, light.y));
             for (scale, strength) in LIGHT_LAYERS {
+                draw_stats::record_shape();
                 let radius = (light.radius * scale * zoom).round();
                 let alpha = (strength * light.intensity * 255.0).round() as u8;
                 additive.draw_circle(center.0, center.1, radius, Color::new(255, 150, 60, alpha));
             }
         }
+        draw_stats::record_state_change();
     }
 
     fn draw_flyovers(

@@ -1,5 +1,6 @@
 use crate::anim::lerp;
 use crate::camera::Camera;
+use crate::draw_stats::{self, Category, CountingDraw};
 use crate::fringe::{Fringe, REBAKE_SECONDS, compose, edges_touched, fringe_seed, sample_edges};
 use crate::layout::Rect as ViewRect;
 use crate::look::{Look, WaterColors};
@@ -483,7 +484,10 @@ impl GridView {
         };
         under(&mut mode, mapping);
         if let Some(baked) = self.fringe.as_ref().and_then(|state| state.baked.as_ref()) {
-            baked.draw(&mut mode, &mapping);
+            draw_stats::section(Category::World);
+            draw_stats::record_state_change();
+            baked.draw(&mut CountingDraw::new(&mut mode), &mapping);
+            draw_stats::record_state_change();
         }
         mode.draw_texture(&self.texture, -origin.0, -origin.1, Color::WHITE);
         over(&mut mode, mapping);

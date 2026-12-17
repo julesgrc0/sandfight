@@ -234,6 +234,10 @@ impl Game {
         &self.world
     }
 
+    pub(crate) fn world_mut(&mut self) -> &mut World {
+        &mut self.world
+    }
+
     pub fn take_render_dirty(&mut self) -> Vec<IRect> {
         self.world.take_render_dirty()
     }

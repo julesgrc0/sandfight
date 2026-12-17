@@ -22,6 +22,7 @@ pub mod controls;
 pub mod cues;
 pub mod deeplink;
 pub mod dev;
+pub mod draw_stats;
 pub mod effects;
 pub mod escape;
 pub mod fit;

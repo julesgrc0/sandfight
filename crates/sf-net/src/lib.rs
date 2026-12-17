@@ -9,7 +9,7 @@ mod wire;
 
 pub use code::{CODE_ALPHABET, CODE_LEN, CodeError, PEER_PREFIX, RoomCode};
 pub use link::{JoinLink, LinkError};
-pub use memory::{MemoryNetwork, MemoryTransport};
+pub use memory::{MemoryNetwork, MemoryTransport, Traffic};
 #[cfg(feature = "native-rtc")]
 pub use rtc::NativeBackend;
 #[cfg(target_os = "emscripten")]

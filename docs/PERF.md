@@ -1,31 +1,71 @@
-# Performances de la simulation
+# Performances
 
-## Objectifs et budgets
+## Rapport
 
-Budgets natifs (DESIGN.md section 11), machine de référence Apple M4 ; les budgets web sont x2.
+### Méthode
 
-| Mesure | Budget natif |
-|---|---|
-| World::step, pire cas de mouvement sur 640x360 | < 4 ms |
-| World::step, terrain au repos sur 640x360 | < 0,2 ms |
-| bot_plan_turn | < 20 ms |
+Machine : Apple M4, release, exécution native pour la simulation et le réseau ; Chromium headless (SwiftShader, 1280x720) pour le web. Graine 1 pour les scénarios de stress, graine 7 pour la partie web `?stress`.
 
-## Méthode
+Commandes :
 
-Machine : Apple M4, profil bench de cargo (release), exécution native.
+- `cargo run --release -p sf-game --example stress` : scénarios de stress de la simulation, tailles Moyenne et Immense (options `--size`, `--scenario`, `--ticks`, `--repeat`).
+- `cargo test --release -p sf-session --test latency -- --ignored --nocapture` : matrice de latence et de perte entre 4 pairs ; `cargo test -p sf-session --test latency` vérifie sans rapport que les pairs restent synchronisés.
+- `cargo xtask site --release`, puis servir le dossier `web/build` tel quel sur le port 4173 avec un serveur statique (le `bun run preview` de SvelteKit a servi un ancien wasm pendant ces mesures : vérifier que la taille de `/game/sandfight.wasm` servie est celle de `web/build/game/sandfight.wasm`), puis `bun scripts/draw-calls.ts` dans `web/` : draw calls WebGL réels par image (variables `STRESS_SECONDS`, `MENU_SECONDS`, `WARMUP_FRAMES`, `E2E_URL`, `SHOTS_DIR`). Le script enveloppe drawArrays, drawElements, bindTexture et useProgram avant le chargement du wasm.
+- Natif, à lancer par l'utilisateur (ouvre une fenêtre) : `cargo run --release -p sf-app -- --bench-graphics 20`. Il écrit `bench-graphics.json`, qui contient maintenant les appels de dessin par catégorie (monde, décor, unités, effets, particules, HUD, texte), les changements de texture et les flushs estimés, en moyenne et au maximum par variation. Les mêmes compteurs s'affichent dans l'overlay F3.
 
-- `cargo bench -p sf-sim --bench sim -- --warm-up-time 1 --measurement-time 3` : bancs criterion de la simulation (step, explosion, snapshot, checksum).
-- `cargo bench -p sf-game --bench bot -- --warm-up-time 1 --measurement-time 3` : planification des bots.
-- `cargo run --release -p sf-game --example mapgen_timing` : generate puis Game::new pour 64 graines (1 à 64), les quatre tailles, 2 et 4 joueurs : moyenne, p95, maximum et graine du maximum.
-- `cargo test --release -p sf-game --test island -- --ignored --nocapture` : durée moyenne de mapgen::generate en Immense sur 20 graines.
-- `cargo run --release -p sf-sim --example perf_audit` : World::step par taille de carte et par scène (repos, sable, liquides), 120 ticks depuis l'état initial.
-- `cargo run --release -p sf-session --example perf_audit` : tailles des messages réseau.
-- `cargo test -p sf-net --features native-rtc --test rtc_native -- --nocapture --test-threads=1` : connexion d'un hôte et de deux joueurs (serveur sf-signal local, candidats hôte uniquement).
-- `cargo xtask web --release` : taille du wasm et temps de build web.
-- F3 dans l'application : fps, ms de simulation par tick, chunks actifs.
-- Les mesures de step et d'explosion excluent le clonage du monde (iter_batched).
+### Scénarios de stress de la simulation
 
-## Référence
+4 joueurs, 4 unités par joueur, 3 répétitions, ticks de simulation seuls (sans rendu). Colonnes : ms par tick (moyenne, p95, p99, max), chunks actifs et cellules visitées au maximum, cellules bougées au maximum, snapshot en octets et en ms, somme de contrôle en ms.
+
+| Scénario | Carte | Ticks | Moy. | p95 | p99 | Max | Cellules bougées max | Snapshot | Somme |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| explosions | Moyenne | 1200 | 0,063 | 0,091 | 0,100 | 0,450 | 1 441 | 432 612 o / 0,57 ms | 0,21 ms |
+| déluge | Moyenne | 1200 | 0,177 | 0,943 | 1,182 | 1,502 | 54 448 | 757 490 o / 0,65 ms | 0,21 ms |
+| réactions | Moyenne | 1200 | 0,042 | 0,086 | 0,099 | 0,703 | 1 244 | 540 863 o / 0,58 ms | 0,21 ms |
+| avions | Moyenne | 1800 | 0,034 | 0,047 | 0,066 | 0,701 | 1 734 | 523 061 o / 0,59 ms | 0,21 ms |
+| partie de bots | Moyenne | 20000 | 0,028 | 0,043 | 0,065 | 0,702 | 3 042 | 546 264 o / 0,60 ms | 0,21 ms |
+| tout | Moyenne | 1200 | 0,437 | 0,913 | 1,142 | 1,408 | 47 191 | 532 771 o / 0,60 ms | 0,21 ms |
+| explosions | Immense | 1200 | 0,073 | 0,152 | 0,191 | 1,782 | 4 881 | 2 220 960 o / 2,52 ms | 0,85 ms |
+| déluge | Immense | 1200 | 1,015 | 4,046 | 4,448 | 5,658 | 202 604 | 3 250 739 o / 2,63 ms | 0,85 ms |
+| réactions | Immense | 1200 | 0,058 | 0,105 | 0,117 | 1,745 | 1 798 | 2 349 907 o / 2,40 ms | 0,85 ms |
+| avions | Immense | 1800 | 0,040 | 0,053 | 0,070 | 1,786 | 4 254 | 2 331 954 o / 2,44 ms | 0,85 ms |
+| partie de bots | Immense | 20000 | 0,028 | 0,035 | 0,040 | 1,848 | 335 | 2 327 490 o / 2,73 ms | 0,85 ms |
+| tout | Immense | 1200 | 1,657 | 4,295 | 8,035 | 10,753 | 199 755 | 2 958 721 o / 2,57 ms | 0,85 ms |
+
+Les colonnes chunks actifs, cellules visitées et pixels sales atteignent la carte entière (Moyenne 60 chunks, 207 360 cellules ; Immense 220 chunks, 829 440 cellules) : le maximum est dominé par le premier tick, où tout le monde est sale. Il ne dit rien du régime établi ; les rectangles sales maximaux vont de 20 à 43 (Moyenne) et de 22 à 114 (Immense). Les pires ticks du déluge et de "tout" tombent au tick 120 (effondrement du barrage) et 190 (Immense, "tout").
+
+Constats : hors eau, la simulation coûte moins de 0,2 ms en moyenne même sur Immense. Le déluge est le seul scénario qui approche le budget : 4,4 ms de p99 sur Immense, 8,0 ms avec tout le reste. La somme de contrôle (0,85 ms Immense) et le snapshot (2,5 ms Immense, 2,2 à 3,3 Mo) pèsent plus qu'un tick ordinaire : ils ne doivent jamais être calculés à chaque tick.
+
+### Réseau avec latence
+
+4 pairs (1 hôte, 3 clients), gigue 30 ms, 3000 ticks de 16 ms simulés par profil. "Délai" : temps entre l'envoi d'une commande par le joueur actif et son application chez lui (moyenne, p95, max). "Arrêts" : part des ticks où un client ne progresse pas alors que l'hôte avance ; "arrêt" : plus longue attente continue ; "retard" : pic d'images de retard d'un client. Octets par seconde envoyés par l'hôte et par un client. Toutes les lignes se terminent avec des sommes de contrôle égales, aucun pair désynchronisé.
+
+| Profil | Délai moy. | p95 | max | Entrées perdues | Arrêts | Plus longue attente | Retard max | Hôte B/s | Client B/s | Sync |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 50 ms, 2 % | 150 ms | 368 ms | 368 ms | 0 | 36 % | 288 ms | 12 | 933 | 244 | ok |
+| 50 ms, 5 % | 200 ms | 624 ms | 624 ms | 0 | 51 % | 448 ms | 20 | 933 | 243 | ok |
+| 150 ms, 2 % | 584 ms | 1152 ms | 1152 ms | 1 | 56 % | 656 ms | 49 | 933 | 237 | ok |
+| 150 ms, 5 % | 659 ms | 992 ms | 992 ms | 1 | 77 % | 1056 ms | 51 | 933 | 231 | ok |
+| 300 ms, 2 % | 701 ms | 1536 ms | 1536 ms | 0 | 72 % | 1792 ms | 105 | 933 | 229 | ok |
+| 300 ms, 5 % | 920 ms | 1840 ms | 1840 ms | 2 | 84 % | 2000 ms | 146 | 933 | 223 | ok |
+
+Constats : le modèle (le pair attend les entrées de tous avant d'avancer) ne désynchronise jamais, et le débit est faible (moins de 1 Ko/s). En revanche les clients restent à l'arrêt une grande partie du temps dès 50 ms, et jusqu'à 2 s d'attente d'affilée à 300 ms ; quelques commandes (jusqu'à 2) n'ont jamais été appliquées dans le délai de 6 s du banc avec 150 ms ou plus de latence.
+
+### Draw calls web mesurés
+
+Chromium headless, 1280x720, 120 images d'échauffement exclues. Compteurs : drawArrays, drawElements (et instanciés), bindTexture, useProgram, par image. L'accueil et le menu Jouer sont mesurés sur 5 s, la partie sur 30 s.
+
+| Scénario | Draw calls moy. / p95 / max | Changements de texture moy. / p95 / max | Programmes moy. / max |
+| --- | --- | --- | --- |
+| accueil | 33,0 / 35 / 35 | 34,0 / 36 / 36 | 2 / 2 |
+| menu Jouer | 31,0 / 31 / 31 | 32,0 / 32 / 32 | 2 / 2 |
+| partie de 4 bots (`?stress`, Immense, 4 unités chacun) | 61,3 / 68 / 69 | 75,7 / 82 / 83 | 5 / 5 |
+
+Les captures sont dans `.superpowers/shots/PERF/` du worktree (non versionné). La partie `?stress` lance directement un match de 4 bots forts sur Immense, sans passer par les menus. Le détail par catégorie (monde, décor, unités, effets, particules, HUD, texte) n'est disponible que dans F3 et dans `--bench-graphics`.
+
+Constat : une image de menu coûte déjà 33 draw calls et presque autant de changements de texture, pour un écran presque statique ; en partie, il y a plus de changements de texture (76) que de draw calls (61), signe que chaque appel change de texture et que le lot rlgl est vidé à chaque fois.
+
+### Référence précédente
 
 Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remplace la ligne correspondante.
 
@@ -57,15 +97,7 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | sandfight.wasm | 1 013 820 octets | mesuré |
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
-Le coût du step est proportionnel à la surface en mouvement. Le temps d'image d'un combat de 4 bots avec rendu et la grille Immense entièrement sale se mesurent à la main avec F3.
-
-## Génération de carte
-
-Nouvelles tailles (416x216, 640x324, 864x432, 1280x648), mesures de mapgen_timing sur 64 graines, release, Apple M4 : moyenne de generate Petite 3,6 ms, Moyenne 8,9 ms, Grande 16,5 ms, Immense 39,6 ms ; maxima Moyenne 14,2 ms et Immense 51,2 ms (generate + Game::new), budgets de 15 ms et 60 ms tenus. Sur une machine chargée par d'autres processus, certaines passes montent à 20 ms (Moyenne) et 100 ms (Immense) sur une graine isolée : relancer le banc au calme avant de conclure.
-
-Mesures de `mapgen_timing` (release, Apple M4, graines 1 à 64) : generate + Game::new au pire cas, Petite 2,9 ms, Moyenne 6,5 ms, Grande 11,1 ms, Immense 28,1 ms, identiques à 2 et 4 joueurs ; budgets 15 ms (Moyenne) et 40 ms (Immense) tenus, avec un écart maximum / moyenne inférieur à 20 % : aucune graine n'est anormalement lente. Le blocage de 1 s relevé sur le web ne vient donc pas de mapgen::generate ni de Game::new. Avant le correctif des tunnels, la version précédente prenait 160 ms en Immense (boucle de liaisons sur toutes les paires d'ancres) : les liaisons ne tentent plus que les 4 plus proches voisines de chaque ancre et s'arrêtent dès que le réseau est relié.
-
-## Réglages graphiques
+### Réglages graphiques et banc natif
 
 Seuls le rendu et la cadence varient ; la simulation reste à 60 ticks/s pour tous les préréglages.
 
@@ -99,80 +131,42 @@ Mesures du 2026-12-15, après le ressort de suivi de la caméra et Animations ac
 
 Vérifications automatiques du même banc : la somme de contrôle du monde au tick 600 est identique pour toutes les parties du banc (préréglages, modes et variantes), et un test d'intégration (crates/sf-app/tests/determinism.rs) montre le même monde pour des pas d'image de 1/30 à 1/240 s. Les fondus et animations durent la même chose à 30 et 144 images/s à 1 % près (zoom de caméra 0,118 s contre 0,115 s, traînée de barre 1,661 s contre 1,669 s). Caméra : avec le ressort amorti et la vitesse plafonnée, le pas maximal par image tombe à 0,8 à 1,8 px en mode libre, 4,4 px à 111 images/s, 8,5 px à 57 images/s et 16,5 px à 29 images/s (contre 41 à 82 px avant). Le compteur de sauts (pas supérieur à 4 px et à 3 fois la vitesse médiane) monte à 97 à 286 en mode limite : la caméra est immobile la plupart du temps, la vitesse médiane est quasi nulle et le plancher de 4 px est franchi par tout déplacement normal à basse cadence ; seul le pas maximal reste significatif. Sans animations, la caméra se téléporte sur sa cible (184 px, comportement voulu).
 
-## Fond animé des menus
+Sections détaillées de la version précédente, en résumé : génération de carte et lancement d'une partie (Immense 41,5 ms en moyenne, 46,3 ms au pire, budget 60 ms ; Moyenne 9,4 ms contre 20 ms), simulation au repos (0,006 à 0,017 ms par tick, aucun chunk éveillé), décor de l'île (Scenery::advance 0,0002 ms en moyenne ; paroi des grottes environ +0,46 ms par envoi entier), fond animé du menu (0,043 ms par tick en moyenne), bots en 1 contre 1 (morts de leur propre fait de 15 % à 1,6 %, bot_plan_turn Fort 4,92 ms), audit Lighthouse du site (scores de 100 hors performance mobile). Les détails complets sont dans l'historique git de ce fichier.
 
-Le monde de fond (320x180, généré, pluie de 2 grains par tick, 4000 grains au plus) est simulé à pas fixe de 60 Hz (30 Hz en Économie) et affiché en une texture mise à l'échelle entière. Mesure de la simulation seule (génération, pluie et `World::step`), release, Apple M4, 3000 ticks consécutifs : 0,043 ms par tick en moyenne, 0,21 ms au pire tick, génération initiale 0,76 ms ; une fois les 4000 grains posés et immobiles, les chunks s'endorment et le coût tombe à presque rien. Le coût de l'envoi de texture (rectangles sales seulement) s'ajoute au rendu ; `--bench-graphics` enregistre, sous la clé `menu` du rapport, l'image moyenne, p95, p99, max, le temps de `Backdrop::update` et de `Backdrop::draw` sur le menu principal, avec et sans fond, en Économie et Équilibré.
+## Objectifs d'amélioration
 
-Mesures du 2026-12-16 avec `cargo run --release -p sf-app -- --bench-graphics 10` (Apple M4, fenêtre 1280x720, 10 s par mesure, menu principal) :
+### Budgets par scénario
 
-| Préréglage | Fond | Image moy. (ms) | p95 (ms) | p99 (ms) | Max (ms) | Update (ms) | Draw (ms) |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Économie | avec | 0,303 | 0,534 | 0,908 | 2,459 | 0,003 | 0,006 |
-| Économie | sans | 0,308 | 0,510 | 0,959 | 1,296 | - | - |
-| Équilibré | avec | 0,306 | 0,539 | 0,940 | 1,467 | 0,005 | 0,006 |
-| Équilibré | sans | 0,308 | 0,515 | 0,992 | 1,284 | - | - |
+Budgets natifs sur la machine de référence ; les budgets web sont le double.
 
-Le fond coûte environ 0,01 ms par image (update + draw), soit un écart dans le bruit de mesure ; seul un pic isolé (max 2,46 ms en Économie) apparaît avec le fond.
-
-Carte vivante du fond : budget de mise à jour inférieur à 0,5 ms par tick en moyenne et de dessin inférieur à 1,5 ms en moyenne (natif, release). `Home::tick` (génération de carte, habitants, avions, caisse, reconstruction et World::step) mesuré par le test ignoré `home::tests::update_cost_stays_within_budget` en release sur Apple M4 pendant 90 s simulées : 0,0038 ms par tick en moyenne et 0,37 ms au pire. Le coût du dessin sera mesuré à l'intégration avec `--bench-graphics`.
-
-## Site
-
-Lighthouse (version 13, Chrome for Testing headless, préréglages desktop et mobile) sur l'accueil. Avant : production https://julesgrc0.github.io/sandfight/. Après : build local servi par bun run preview avec BASE_PATH=/sandfight (sans latence réseau, donc FCP et LCP plus bas par construction).
-
-| Mesure | Avant desktop | Après desktop | Avant mobile | Après mobile |
-| --- | --- | --- | --- | --- |
-| Performance | 100 | 100 | 100 | 100 |
-| Accessibilité | 100 | 100 | 100 | 100 |
-| Bonnes pratiques | 100 | 100 | 100 | 100 |
-| SEO | 100 | 100 | 100 | 100 |
-| FCP / LCP | 0,4 s / 0,4 s | 0,2 s / 0,2 s | 1,0 s / 1,0 s | 0,6 s / 0,6 s |
-| TBT | 70 ms | 0 ms | 0 ms | 0 ms |
-| CLS | 0,007 | 0 | 0,056 | 0 |
-
-Audits en échec avant : ressource bloquant le rendu (feuille de style), chaîne de dépendances réseau (CSS puis polices), cache (69 Kio, en-têtes imposés par GitHub Pages, non corrigeable côté site). Après : plus aucun audit sous 0,9. Le CLS mobile venait du remplacement de la police ; les polices sont désormais préchargées.
-
-## Bots en 1 contre 1
-
-Banc : cargo test -p sf-game --release --test bot_duels -- --ignored --nocapture (cartes générées en île, chaque niveau contre lui-même, 20 graines, tailles Small et Medium, jusqu'à la fin de la manche ou 60 tours). Mort de son propre fait : tir ou explosion de son camp, lave ou acide lancé par son camp, ou danger du terrain (eau, lave, chute, mine, bord) subi pendant son propre tour alors qu'il n'y était pas au début, ou après plus de 30 points de dégâts de feu sans en sortir. Une mort pendant l'introduction du tour adverse n'est jamais de son fait.
-
-| Niveau / taille | Morts | De son fait avant | De son fait après | Tours avant | Tours après | Tours sans tir avant | Tours sans tir après |
-| --- | --- | --- | --- | --- | --- | --- | --- |
-| Faible / Small | 22 puis 20 | 5 | 1 | 290 | 300 | 7 | 4 |
-| Moyen / Small | 20 | 2 | 0 | 179 | 171 | 6 | 5 |
-| Fort / Small | 20 | 1 | 0 | 113 | 95 | 4 | 3 |
-| Faible / Medium | 22 | 9 | 1 | 253 | 264 | 6 | 10 |
-| Moyen / Medium | 20 | 1 | 0 | 246 | 258 | 4 | 4 |
-| Fort / Medium | 20 | 1 | 0 | 183 | 141 | 3 | 2 |
-| Total | 124 puis 122 | 19 (15 %) | 2 (1,6 %) | 1264 | 1229 | 30 | 28 |
-
-Noyades (mort de n'importe quelle origine) : 33 avant, 6 après. benches/bot.rs, bot_plan_turn (Fort) : 4,69 ms avant, 4,92 ms après (+5 %, limite 25 %).
-
-## Décor de l'île
-
-Bancs en release (ignorés par défaut) : cargo test --release -p sf-app --lib -- --ignored --nocapture advance_cost cave_wall_cost.
-
-- Scenery::advance, 90 s simulées à 60 images par seconde, carte 960 x 540, 10 nuages proches, 6 lointains, 2 vols, 2 flotteurs et 4 avions : 0,0002 ms en moyenne, 0,0017 ms au pire (budget 0,05 ms).
-- Paroi des grottes, envoi entier d'une carte Huge (960 x 540) : 0,785 ms sans paroi, 1,245 ms avec (écriture RGBA, lignes de ciel et remplacement), soit environ +0,46 ms, payés seulement aux envois entiers et aux rectangles sales.
-- Dessin du décor : non mesuré (aucune fenêtre ne peut s'ouvrir dans l'environnement de travail) ; le banc graphique reste à lancer. Au pire environ 80 quads : 4 bandes, 3 damiers, 1 bande d'îles, 4 rectangles de mer, 32 reflets, 6 nuages lointains, 10 proches, une dizaine de bouffées, 14 oiseaux et 2 flotteurs.
-
-## Lancement d'une partie et simulation au repos
-
-Mesures en release, Apple M4, avant et après ce lot (aucune optimisation n'a été nécessaire : les budgets sont tenus, seul l'outillage de mesure est ajouté).
-
-Natif, `cargo run --release -p sf-game --example match_start_timing` (graines 1 à 32, 2 et 4 joueurs, 1 à 3 bots), au pire cas de chaque taille, somme de generate + Game::new + Bot::new + premier Game::step :
-
-| Taille | Total moyen | Total au pire | Budget |
+| Scénario | Budget par tick | Mesure actuelle | État |
 | --- | --- | --- | --- |
-| Petite | 4 à 7 ms | 15 ms | |
-| Moyenne | 9,4 ms | 10,8 ms | 20 ms |
-| Grande | 18 ms | 20 ms | |
-| Immense | 41,5 ms | 46,3 ms | 60 ms |
+| explosions, réactions, avions, partie de bots (Moyenne et Immense) | p99 < 0,5 ms | p99 0,10 à 0,19 ms | tenu |
+| déluge Moyenne | p99 < 2 ms | 1,18 ms | tenu |
+| déluge Immense | p99 < 3 ms, max < 6 ms | 4,45 ms, 5,66 ms | à améliorer |
+| tout Immense | p99 < 5 ms, max < 8 ms | 8,04 ms, 10,75 ms | à améliorer |
+| snapshot Immense (hors tick) | < 1,5 ms | 2,4 à 2,7 ms | à améliorer |
+| somme de contrôle Immense | < 0,5 ms | 0,85 ms | à améliorer |
+| image de rendu (natif, Équilibré) | < 8 ms | à mesurer par l'utilisateur avec `--bench-graphics` | ouvert |
+| réseau 150 ms, 5 % de perte | arrêts < 20 %, plus longue attente < 500 ms | 77 %, 1056 ms | à améliorer |
+| réseau, toutes lignes | aucune désynchronisation | 0 | tenu |
 
-Détail Immense : generate 39 ms en moyenne (44 à 53 ms au pire), Game::new 1,9 ms, premier step 1,8 ms, Bot::new moins de 0,01 ms. Une passe réalisée sous charge a montré 57 ms en Moyenne et 51 ms de generate : bruit de la machine, non reproduit sur deux passes calmes.
+### Cibles de draw calls par image (web)
 
-Web (Chromium headless, SwiftShader, 1280x720, Immense, 1 bot, 5 lancements), journal `?timings` de la console : grid create 1,3 à 1,6 ms, into_match 47 à 55 ms (world 42 à 50 ms, Game::new 4,4 à 5,0 ms, bots 0 ms), premier envoi de la texture 2,8 à 3,1 ms, set_seed 0,1 ms, Scenery::new 0 ms, open_sea_runs 0,7 à 1,3 ms, place_floaters 0 ms. La tâche longue observée au lancement dure 50 à 58 ms ; aucune étape ne dépasse 150 ms. Le blocage de 1 024 ms relevé auparavant n'a pas été reproduit dans cet environnement.
+| Scénario | Draw calls | Changements de texture | Programmes |
+| --- | --- | --- | --- |
+| accueil | 33 -> 12 ou moins | 34 -> 6 ou moins | 2 |
+| partie de 4 bots | 61 -> 25 ou moins | 76 -> 10 ou moins | 5 -> 3 |
 
-Au repos, `cargo run --release -p sf-game --example idle_step_timing` (ticks 180 à 1 200, 8 graines, via Game::step) : moyenne de 0,006 à 0,017 ms par tick (Immense 0,012 ms à 2 joueurs, 0,017 ms à 4), maximum 0,12 ms, 0 chunk éveillé sur toutes les tailles. Budget de 0,2 ms tenu ; la génération d'une île laisse déjà le monde stabilisé, aucune correction ni test de chunks éveillés n'est nécessaire.
+### Optimisations priorisées par gain estimé
 
-Outillage : `sf_game::launch::match_start_steps` renvoie les étapes nommées avec une horloge injectée ; l'application journalise ses étapes (grid create, set skins, into_match et ses sous-étapes, first upload, scenery set_seed, scenery new, open_sea_runs, place_floaters) quand l'URL contient `?timings`, quand F3 est actif ou pendant le banc.
+Les gains sont des estimations à vérifier avec `web/scripts/draw-calls.ts` après chaque étape.
+
+1. Atlas unique pour les sprites, la police et les icônes : le plus gros poste. Il supprime la plupart des 76 changements de texture de la partie (cible 10) et permet au lot rlgl de regrouper les unités, les textes et le HUD ; gain estimé de 40 à 50 draw calls par image en partie et de 20 à 25 sur le menu.
+2. Regroupement du HUD et du texte : dessiner tous les rectangles du HUD d'abord, puis tous les textes, au lieu de les entrelacer par panneau ; gain estimé de 8 à 12 draw calls par image, sans effet sur la simulation.
+3. Menu et fond : mettre le menu fixe dans une seule texture mise à jour seulement quand il change ; gain estimé de 15 à 20 draw calls par image sur l'accueil.
+4. Particules en un seul lot trié par texture : gain de 3 à 6 draw calls pendant les explosions, plus avec les préréglages Qualité et Ultra.
+5. Eau en simulation : le déluge Immense (202 604 cellules bougées au pire) est le seul scénario au-dessus du budget ; piste : sauter les passes sur les chunks d'eau déjà au niveau, et traiter l'eau par lignes plutôt que par cellule. Gain estimé de 30 à 50 % sur le p99 du déluge.
+6. Snapshot et somme de contrôle Immense : calculer la somme sur des chunks marqués sales et la combiner, et ne produire le snapshot que sur demande de resynchronisation ; gain estimé de 50 % sur 0,85 ms.
+7. Réseau : l'attente des entrées de tous les pairs bloque les clients dès 50 ms de latence ; piste : délai d'entrée adaptatif plus long que la latence mesurée, avec retransmission rapide des entrées perdues. Gain visé : arrêts sous 20 % à 150 ms.
+8. Envoi de texture du terrain : n'envoyer que les rectangles sales fusionnés (jusqu'à 114 rectangles en "tout" Immense) en un seul upload quand ils couvrent plus de la moitié de la carte.
