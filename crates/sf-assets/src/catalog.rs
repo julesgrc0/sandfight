@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 11] = [
+const SPRITE_FILES: [(&str, &str); 12] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -48,6 +48,10 @@ const SPRITE_FILES: [(&str, &str); 11] = [
     (
         "data/sprites/sky.sfs",
         include_str!("../data/sprites/sky.sfs"),
+    ),
+    (
+        "data/sprites/decor.sfs",
+        include_str!("../data/sprites/decor.sfs"),
     ),
 ];
 
@@ -139,10 +143,14 @@ pub enum SpriteId {
     CloudPuff,
     SkyBoat,
     SkyFloe,
+    DecorFir,
+    DecorTree,
+    DecorPumpkin,
+    DecorFlowers,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 69] = [
+    pub const ALL: [SpriteId; 73] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -212,6 +220,10 @@ impl SpriteId {
         SpriteId::CloudPuff,
         SpriteId::SkyBoat,
         SpriteId::SkyFloe,
+        SpriteId::DecorFir,
+        SpriteId::DecorTree,
+        SpriteId::DecorPumpkin,
+        SpriteId::DecorFlowers,
     ];
 
     pub fn name(self) -> &'static str {
@@ -285,6 +297,10 @@ impl SpriteId {
             SpriteId::CloudPuff => "cloud_puff",
             SpriteId::SkyBoat => "sky_boat",
             SpriteId::SkyFloe => "sky_floe",
+            SpriteId::DecorFir => "decor_fir",
+            SpriteId::DecorTree => "decor_tree",
+            SpriteId::DecorPumpkin => "decor_pumpkin",
+            SpriteId::DecorFlowers => "decor_flowers",
         }
     }
 }

@@ -257,6 +257,7 @@ pub struct Backdrop {
     scenery_view: SceneryView,
     scenery_level: ParticleLevel,
     weather: Weather,
+    decor: scene::DecorPlan,
     weather_level: ParticleLevel,
     theme: Theme,
     seed: u64,
@@ -289,6 +290,7 @@ impl Backdrop {
             scenery_view,
             scenery_level,
             weather: Weather::new(WeatherKind::of(theme), seed),
+            decor: scene::decor_plan(home_look(theme).sprites(), seed, size.0),
             weather_level: ParticleLevel::Normal,
             particles: Particles::new(seed as u32 | 1),
             view: palette_view(rl, thread, size, theme),
@@ -325,6 +327,7 @@ impl Backdrop {
         self.view.set_look(home_look(theme));
         self.theme = theme;
         self.weather = Weather::new(WeatherKind::of(theme), seed);
+        self.decor = scene::decor_plan(home_look(theme).sprites(), seed, map_size().0);
     }
 
     pub fn configure_bench(&mut self, visible: bool) {
@@ -473,6 +476,9 @@ impl Backdrop {
             .draw(d, &self.scenery, &scenery_mapping(&cover), seconds);
         self.weather.draw(d, &|x, y| cover.cell(x, y), cover.scale);
         self.view.draw_cover(d, screen);
+        for item in scene::decor_items(&self.home, &self.decor) {
+            self.sprites.draw(d, &cover, &item);
+        }
         for item in scene::placements(&self.home, self.animated) {
             self.sprites.draw(d, &cover, &item);
         }

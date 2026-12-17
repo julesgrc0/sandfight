@@ -10,7 +10,8 @@ const HELMET_COLUMNS: std::ops::RangeInclusive<u32> = 2..=5;
 const OUTLINE_KEY: char = 'k';
 const SNOW_KEY: char = 'w';
 const SNOW_SHADE_KEY: char = 'm';
-const SNOW_SPRITES: [SpriteId; 5] = [
+const SNOW_SPRITES: [SpriteId; 6] = [
+    SpriteId::DecorFir,
     SpriteId::CrateWeapon,
     SpriteId::CrateHealth,
     SpriteId::Parachute,
@@ -107,6 +108,8 @@ fn recolors(look: Look, id: SpriteId) -> &'static [(char, char)] {
             | SpriteId::CloudPuff,
             Look::Automne,
         ) => &[('m', 'g')],
+        (SpriteId::DecorTree, Look::Automne) => &[('G', 'z'), ('H', 'r'), ('b', 'y')],
+        (SpriteId::DecorFlowers, Look::SaintValentin) => &[('y', 'l'), ('w', 'c')],
         (SpriteId::SkyBoat, Look::FeteNationale) => &[('r', 'x'), ('t', 'N')],
         _ => &[],
     }
@@ -362,6 +365,20 @@ mod tests {
                 catalog.render(SpriteId::UnitIdle, frame, Team::Blue)
             );
         }
+    }
+
+    #[test]
+    fn winter_firs_wear_snow_and_noel_firs_wear_ornaments() {
+        let catalog = Catalog::load();
+        let base = catalog.render(SpriteId::DecorFir, 0, Team::Red);
+        let winter = styled(&catalog, SpriteId::DecorFir, 0, Team::Red, Look::Hiver);
+        let noel = styled(&catalog, SpriteId::DecorFir, 0, Team::Red, Look::Noel);
+        assert_ne!(base, winter);
+        assert_ne!(winter, noel);
+        assert_eq!(
+            base,
+            styled(&catalog, SpriteId::DecorFir, 0, Team::Red, Look::Ete)
+        );
     }
 
     #[test]

@@ -2,7 +2,9 @@ use crate::home::Home;
 use crate::home::people::{Doing, Mode, Person};
 use crate::reactions::{Emote, Mood};
 use crate::sprites::{UnitPose, unit_sprite};
+use sf_assets::look::Look as SpriteLook;
 use sf_assets::{Catalog, SpriteId};
+use sf_core::hash32;
 use sf_game::{CARGO_TOP, CRATE_SIZE, JET_TOP, Motion};
 
 pub const FRAME_SECONDS: f32 = 8.0 / 60.0;
@@ -14,7 +16,11 @@ pub const HELD_LIFT: i32 = 3;
 pub const BODY_WIDTH: i32 = 5;
 pub const BODY_HEIGHT: i32 = 9;
 
-pub const SPRITES: [SpriteId; 18] = [
+pub const SPRITES: [SpriteId; 22] = [
+    SpriteId::DecorFir,
+    SpriteId::DecorTree,
+    SpriteId::DecorPumpkin,
+    SpriteId::DecorFlowers,
     SpriteId::UnitIdle,
     SpriteId::UnitWalk,
     SpriteId::UnitJump,
@@ -236,6 +242,57 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
     }
 }
 
+const FIR_COUNT: i32 = 8;
+const TREE_COUNT: i32 = 6;
+const PUMPKIN_COUNT: i32 = 7;
+const FLOWER_COUNT: i32 = 12;
+const DECOR_MARGIN: i32 = 6;
+const DECOR_SALT: u32 = 0xDEC0;
+
+#[derive(Clone, Debug)]
+pub struct DecorPlan {
+    pub id: SpriteId,
+    pub columns: Vec<i32>,
+}
+
+pub fn decor_plan(look: SpriteLook, seed: u64, width: i32) -> DecorPlan {
+    let (id, count) = match look {
+        SpriteLook::Hiver | SpriteLook::Noel | SpriteLook::NouvelAn => {
+            (SpriteId::DecorFir, FIR_COUNT)
+        }
+        SpriteLook::Ete | SpriteLook::FeteNationale | SpriteLook::Automne => {
+            (SpriteId::DecorTree, TREE_COUNT)
+        }
+        SpriteLook::Halloween => (SpriteId::DecorPumpkin, PUMPKIN_COUNT),
+        SpriteLook::Printemps | SpriteLook::Paques | SpriteLook::SaintValentin => {
+            (SpriteId::DecorFlowers, FLOWER_COUNT)
+        }
+    };
+    let slot = (width - 2 * DECOR_MARGIN) / count;
+    let columns = (0..count)
+        .map(|index| {
+            let roll = hash32(seed as u32, (seed >> 32) as u32, DECOR_SALT + index as u32);
+            DECOR_MARGIN + index * slot + (roll % slot.max(1) as u32) as i32
+        })
+        .collect();
+    DecorPlan { id, columns }
+}
+
+pub fn decor_items<'a>(home: &'a Home, plan: &'a DecorPlan) -> impl Iterator<Item = Placed> + 'a {
+    let (width, height) = home.sizes.of(plan.id);
+    plan.columns.iter().filter_map(move |&column| {
+        let row = crate::home::ground::dry_surface(&home.world, column)?;
+        Some(Placed {
+            id: plan.id,
+            frame: 0,
+            team: 0,
+            x: column - width / 2,
+            y: row + 1 - height,
+            mirrored: column % 2 == 0,
+        })
+    })
+}
+
 pub fn placements(home: &Home, animated: bool) -> Vec<Placed> {
     let mut items = Vec::new();
     if animated {
@@ -250,6 +307,38 @@ pub fn placements(home: &Home, animated: bool) -> Vec<Placed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decor_follows_the_look() {
+        assert_eq!(decor_plan(SpriteLook::Hiver, 1, 300).id, SpriteId::DecorFir);
+        assert_eq!(decor_plan(SpriteLook::Noel, 1, 300).id, SpriteId::DecorFir);
+        assert_eq!(decor_plan(SpriteLook::Ete, 1, 300).id, SpriteId::DecorTree);
+        assert_eq!(
+            decor_plan(SpriteLook::Automne, 1, 300).id,
+            SpriteId::DecorTree
+        );
+        assert_eq!(
+            decor_plan(SpriteLook::Halloween, 1, 300).id,
+            SpriteId::DecorPumpkin
+        );
+        assert_eq!(
+            decor_plan(SpriteLook::Printemps, 1, 300).id,
+            SpriteId::DecorFlowers
+        );
+    }
+
+    #[test]
+    fn decor_stands_on_dry_ground_inside_the_map() {
+        let home = Home::new(3, false);
+        let plan = decor_plan(SpriteLook::Ete, 3, crate::home::map_size().0);
+        for item in decor_items(&home, &plan) {
+            let (width, height) = home.sizes.of(item.id);
+            let column = item.x + width / 2;
+            let row = crate::home::ground::dry_surface(&home.world, column).unwrap();
+            assert_eq!(item.y + height, row + 1);
+            assert!((0..home.world.width()).contains(&column));
+        }
+    }
 
     #[test]
     fn static_scene_shows_only_idle_people() {
