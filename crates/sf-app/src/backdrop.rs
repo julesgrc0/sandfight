@@ -10,6 +10,7 @@ use crate::scenery::{PlaneSpot, Scenery, SceneryConfig, SceneryInput, open_sea_r
 use crate::scenery_view::{SceneryMapping, SceneryView};
 use crate::theme::theme;
 use crate::ui::rgba_texture;
+use crate::weather::{Weather, WeatherKind};
 use raylib::prelude::*;
 use sf_assets::look::styled;
 use sf_assets::{Catalog, Rgba, SpriteId, Team};
@@ -22,6 +23,7 @@ pub const ECONOMY_TICK_SECONDS: f32 = 1.0 / 30.0;
 pub const MAX_TICKS_PER_FRAME: u32 = 4;
 pub const VEIL_ALPHA: f32 = 0.6;
 pub const LIVELY_VEIL_ALPHA: f32 = 0.3;
+const WEATHER_DENSITY: usize = 100;
 const FLASH_STEP: f32 = 0.03;
 const FLASH_MAX: f32 = 0.07;
 const FLASH_DECAY_PER_SECOND: f32 = 0.4;
@@ -254,6 +256,8 @@ pub struct Backdrop {
     scenery: Scenery,
     scenery_view: SceneryView,
     scenery_level: ParticleLevel,
+    weather: Weather,
+    weather_level: ParticleLevel,
     theme: Theme,
     seed: u64,
     accumulator: f32,
@@ -284,6 +288,8 @@ impl Backdrop {
             scenery,
             scenery_view,
             scenery_level,
+            weather: Weather::new(WeatherKind::of(theme), seed),
+            weather_level: ParticleLevel::Normal,
             particles: Particles::new(seed as u32 | 1),
             view: palette_view(rl, thread, size, theme),
             sprites: HomeSprites::load(rl, thread, home_look(theme), catalog),
@@ -318,6 +324,7 @@ impl Backdrop {
         self.flash = 0.0;
         self.view.set_look(home_look(theme));
         self.theme = theme;
+        self.weather = Weather::new(WeatherKind::of(theme), seed);
     }
 
     pub fn configure_bench(&mut self, visible: bool) {
@@ -371,6 +378,21 @@ impl Backdrop {
             self.react(&events, level);
             self.particles.advance(step);
             self.flash = (self.flash - FLASH_DECAY_PER_SECOND * step).max(0.0);
+        }
+        self.weather_level = if economy {
+            ParticleLevel::None
+        } else {
+            ParticleLevel::Normal
+        };
+        if animated {
+            let (width, height) = map_size();
+            self.weather.advance(
+                frame_seconds,
+                0.0,
+                (width as f32, height as f32),
+                self.weather_level,
+                WEATHER_DENSITY,
+            );
         }
         self.advance_scenery(rl, thread, frame_seconds, level, &events);
         self.view
@@ -449,6 +471,7 @@ impl Backdrop {
         let seconds = if self.animated { self.home.clock } else { 0.0 };
         self.scenery_view
             .draw(d, &self.scenery, &scenery_mapping(&cover), seconds);
+        self.weather.draw(d, &|x, y| cover.cell(x, y), cover.scale);
         self.view.draw_cover(d, screen);
         for item in scene::placements(&self.home, self.animated) {
             self.sprites.draw(d, &cover, &item);

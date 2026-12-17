@@ -88,6 +88,7 @@ use crate::ui::{
     SettingsAction, SettingsView, SkinAction, SkinView, UiResources, overlay_lines,
 };
 use crate::volume::Volume;
+use crate::weather::{Weather, WeatherKind};
 use raylib::prelude::*;
 use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
@@ -99,6 +100,8 @@ use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
 const SEED: u64 = 1;
+const WEATHER_WIND: f32 = 6.0;
+const WEATHER_GAME_DENSITY: usize = 50;
 const MANUAL_PAN_SECONDS: f32 = 2.0;
 const MAX_ANIMATION_STEP: f32 = 0.1;
 const LINK_COPIED_SECONDS: f64 = 2.0;
@@ -219,6 +222,7 @@ struct MatchRun {
     build_ends_ms: u64,
     grid: GridView,
     scenery: Option<Scenery>,
+    weather: Weather,
     camera: Camera,
     brush: Brush,
     material: Material,
@@ -1002,6 +1006,7 @@ impl App {
             source,
             grid,
             scenery: None,
+            weather: Weather::new(WeatherKind::of(self.launch_theme), now_ms),
             camera,
             brush,
             material,
@@ -2945,6 +2950,20 @@ impl App {
             self.log_launch_since("place_floaters", started);
             run.scenery = Some(scenery);
         }
+        if run.scenery.is_some() {
+            run.weather.set_kind(WeatherKind::of_look(look));
+            run.weather.advance(
+                dt,
+                game.wind() as f32 / WIND_MAX as f32 * WEATHER_WIND,
+                (view_size.0 as f32, view_size.1 as f32),
+                if graphics.animations {
+                    graphics.particles
+                } else {
+                    ParticleLevel::None
+                },
+                WEATHER_GAME_DENSITY,
+            );
+        }
         let measure = crate::bench::measures_scenery(self.probe.is_some());
         let mut advance = || {
             let Some(scenery) = run.scenery.as_mut() else {
@@ -2983,6 +3002,7 @@ impl App {
         let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
         let scenery_view = &self.scenery_view;
         let scenery = run.scenery.as_ref();
+        let weather = &run.weather;
         let mut draw_ms = 0.0;
         run.grid.render_with(
             &mut self.rl,
@@ -2994,6 +3014,11 @@ impl App {
                 if let Some(scenery) = scenery {
                     let started = measure.then(std::time::Instant::now);
                     scenery_view.draw(mode, scenery, &mapping, scenery_seconds);
+                    weather.draw(
+                        mode,
+                        &|x, y| (x - mapping.origin_cell.0, y - mapping.origin_cell.1),
+                        1,
+                    );
                     if let Some(started) = started {
                         draw_ms = started.elapsed().as_secs_f32() * 1000.0;
                     }
