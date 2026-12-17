@@ -60,6 +60,12 @@ const BURN_TINT_AMOUNT: f32 = 0.25;
 const RIPPLE_ARC_WIDTH: i32 = 3;
 const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
 
+pub struct BubbleFace<'a> {
+    pub emote: Emote,
+    pub line: Option<&'a str>,
+    pub alpha: f32,
+}
+
 #[derive(Clone, Copy)]
 struct Placement {
     team: usize,
@@ -784,54 +790,77 @@ impl BattleView {
                 &over.hp_label,
                 gap,
             );
-            let tint = Color::new(255, 255, 255, (spec.alpha * 255.0).round() as u8);
-            self.draw_tinted(
+            self.draw_bubble(
                 d,
-                SpriteId::EmoteBubble,
-                &Placement::neutral(0, (x, y), zoom),
-                tint,
+                ui,
+                &BubbleFace {
+                    emote: spec.emote,
+                    line: spec.line,
+                    alpha: spec.alpha,
+                },
+                (x, y),
+                (zoom, label_scale),
             );
-            let icon_at = (
-                x + (ICON_INSET.0 as f32 * zoom).round() as i32,
-                y + (ICON_INSET.1 as f32 * zoom).round() as i32,
+        }
+    }
+
+    pub fn draw_bubble(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        spec: &BubbleFace,
+        (x, y): (i32, i32),
+        (zoom, label_scale): (f32, i32),
+    ) {
+        let gap = zoom.round() as i32;
+        let size = (BUBBLE_SIZE as f32 * zoom).round() as i32;
+        let tint = Color::new(255, 255, 255, (spec.alpha * 255.0).round() as u8);
+        self.draw_tinted(
+            d,
+            SpriteId::EmoteBubble,
+            &Placement::neutral(0, (x, y), zoom),
+            tint,
+        );
+        let icon_at = (
+            x + (ICON_INSET.0 as f32 * zoom).round() as i32,
+            y + (ICON_INSET.1 as f32 * zoom).round() as i32,
+        );
+        self.draw_tinted(
+            d,
+            SpriteId::EmoteIcon,
+            &Placement::neutral(emote_of_frame(spec.emote), icon_at, zoom),
+            tint,
+        );
+        if let Some(line) = spec.line {
+            let text_width = ui.text_width(line, label_scale);
+            let text_height = ui.text_size(label_scale);
+            let pad = gap * 2;
+            let box_width = text_width + 2 * pad;
+            let box_height = text_height + 2 * pad;
+            let left = x + size / 2 - box_width / 2;
+            let top = y - gap - box_height;
+            let outline = faded(palette_color('k').unwrap_or(theme().background), spec.alpha);
+            d.draw_rectangle(
+                left - gap,
+                top - gap,
+                box_width + 2 * gap,
+                box_height + 2 * gap,
+                color(outline),
             );
-            self.draw_tinted(
+            d.draw_rectangle(
+                left,
+                top,
+                box_width,
+                box_height,
+                color(faded(theme().panel, spec.alpha)),
+            );
+            ui.draw_text(
                 d,
-                SpriteId::EmoteIcon,
-                &Placement::neutral(emote_of_frame(spec.emote), icon_at, zoom),
-                tint,
+                line,
+                (left + pad, top + pad),
+                label_scale,
+                faded(theme().text, spec.alpha),
             );
-            if let Some(line) = spec.line {
-                let text_width = ui.text_width(line, label_scale);
-                let text_height = ui.text_size(label_scale);
-                let pad = gap * 2;
-                let box_width = text_width + 2 * pad;
-                let box_height = text_height + 2 * pad;
-                let left = x + size / 2 - box_width / 2;
-                let top = y - gap - box_height;
-                let outline = faded(palette_color('k').unwrap_or(theme().background), spec.alpha);
-                d.draw_rectangle(
-                    left - gap,
-                    top - gap,
-                    box_width + 2 * gap,
-                    box_height + 2 * gap,
-                    color(outline),
-                );
-                d.draw_rectangle(
-                    left,
-                    top,
-                    box_width,
-                    box_height,
-                    color(faded(theme().panel, spec.alpha)),
-                );
-                ui.draw_text(
-                    d,
-                    line,
-                    (left + pad, top + pad),
-                    label_scale,
-                    faded(theme().text, spec.alpha),
-                );
-            }
         }
     }
 

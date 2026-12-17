@@ -1,10 +1,10 @@
 use crate::bindings::ALL_ACTIONS;
+use crate::chat_table::table;
 use crate::fit::fit_text;
 use crate::general_settings::GENERAL_OPTIONS;
 use crate::graphics::{PRESETS, options};
 use crate::layout::ui_scale;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics};
-use crate::quick_chat::ALL_MESSAGES;
 use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsTab, settings_layout};
@@ -144,8 +144,8 @@ fn every_static_label_fits_its_box() {
         }
     }
     let row = (MENU_WIDTH * scale, button_height);
-    for message in ALL_MESSAGES {
-        audit.check("quick chat", message.text(), row.0 - 2 * inset, row.1);
+    for message in table().messages() {
+        audit.check("quick chat", message.text, row.0 - 2 * inset, row.1);
     }
     assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
 }

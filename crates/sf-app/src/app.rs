@@ -10,9 +10,13 @@ use crate::bindings::Action;
 use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
 use crate::camera_mode::{CameraIntent, PointerGesture, Tracking, TurnFacts};
+use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
+use crate::dev::chat_view::ChatEvent;
 use crate::dev::dev_enabled;
+use crate::dev::playground::Playground;
+use crate::dev::playground_view::{OverlayFrame, draw_overlays, draw_panel, playground_layout};
 use crate::dev::session::DevSession;
 use crate::dev::sound_view::SoundEvent;
 use crate::dev::source::SpriteSource;
@@ -51,7 +55,7 @@ use crate::online::{
 };
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::quick_chat::{
-    ALL_MESSAGES, MenuInput, QuickChat, QuickMessage, hotseat_sender, menu_layout, row_text,
+    MenuInput, QuickChat, hotseat_sender, menu_layout, message_count, row_text,
 };
 use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
@@ -436,6 +440,7 @@ pub struct App {
     backdrop: Backdrop,
     source: SpriteSource,
     dev: DevSession,
+    playground: Option<Playground>,
     dev_menu: bool,
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
@@ -561,6 +566,7 @@ impl App {
             backdrop,
             source,
             dev: DevSession::default(),
+            playground: None,
             dev_menu,
             launch_theme,
             probe: None,
@@ -717,6 +723,7 @@ impl App {
         let starting_local = event == ScreenEvent::StartLocal;
         let starting_online = matches!(event, ScreenEvent::StartOnline | ScreenEvent::OnlineBuild);
         let opening_host = event == ScreenEvent::Menu(MenuItem::Host);
+        let starting_playground = event == ScreenEvent::Menu(MenuItem::DevPlayground);
         let opening_skins = matches!(event, ScreenEvent::OpenSkins(_));
         let resuming = event == ScreenEvent::Resume;
         let opening_settings = matches!(
@@ -730,13 +737,18 @@ impl App {
             self.screen = next;
         }
         match self.screen {
-            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => self.leave_online(),
+            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => {
+                self.leave_online();
+                self.end_playground();
+            }
+            Screen::Build if starting_playground => self.start_playground(),
             Screen::Build if starting_local => self.start_match(),
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
             Screen::DevSprites => self.dev.open(&self.source),
             Screen::DevSounds => self.dev.open_sounds(),
+            Screen::DevChat => self.dev.open_chat(),
             Screen::Skins(target, _) if opening_skins => self.begin_skin_edit(target),
             Screen::Settings(_) if opening_settings => {
                 self.settings_state = SettingsState::default();
@@ -943,6 +955,27 @@ impl App {
         self.new_run(seats, skins, settings, Some(build), None, 0);
     }
 
+    fn start_playground(&mut self) {
+        self.end_playground();
+        let mut setup = LocalSetup::new();
+        setup.set_seat_count(2);
+        setup.seats = vec![Seat::Human, Seat::Human];
+        setup.settings.map_size = sf_game::MapSize::Medium;
+        setup.settings.terrain = sf_game::TerrainMode::Generated;
+        let previous = std::mem::replace(&mut self.setup, setup);
+        self.playground = Some(Playground::new(previous, self.launch_theme));
+        self.run = None;
+        let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
+        self.start_match_seeded(seed);
+    }
+
+    fn end_playground(&mut self) {
+        if let Some(playground) = self.playground.take() {
+            self.setup = playground.restore_setup;
+            self.launch_theme = playground.restore_theme;
+        }
+    }
+
     fn start_online_match(&mut self) {
         let Some(online) = self.online.take() else {
             self.screen = Screen::Menu;
@@ -1088,6 +1121,7 @@ impl App {
             Screen::Dev => self.frame_dev(),
             Screen::DevSprites => self.frame_dev_sprites(),
             Screen::DevSounds => self.frame_dev_sounds(),
+            Screen::DevChat => self.frame_dev_chat(),
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
@@ -1128,6 +1162,7 @@ impl App {
                 | Screen::Dev
                 | Screen::DevSprites
                 | Screen::DevSounds
+                | Screen::DevChat
                 | Screen::Sandbox
                 | Screen::Paused(_)
                 | Screen::Settings(_)
@@ -1150,8 +1185,12 @@ impl App {
             || self
                 .rl
                 .is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT);
-        let navigating =
-            !battle && !capturing && !matches!(self.screen, Screen::DevSprites | Screen::DevSounds);
+        let navigating = !battle
+            && !capturing
+            && !matches!(
+                self.screen,
+                Screen::DevSprites | Screen::DevSounds | Screen::DevChat
+            );
         let pointer = self.rl.get_mouse_position();
         self.ui.set_pointer(
             (pointer.x, pointer.y),
@@ -1642,6 +1681,76 @@ impl App {
                     SoundEvent::Play => self.preview_sound(),
                     SoundEvent::Save => self.save_sounds(),
                     SoundEvent::Back => back = true,
+                }
+            }
+            if back {
+                leave = self.dev.request_leave();
+            }
+        }
+        if leave {
+            self.dev.close();
+            self.dispatch(ScreenEvent::Back);
+        }
+    }
+
+    fn frame_dev_chat(&mut self) {
+        self.dev.open_chat();
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let input = read_input(&self.rl);
+        let seconds = self.rl.get_frame_time();
+        let escape = self.escape_pressed;
+        let confirming = self.dev.confirm_leave;
+        let (events, choice) = {
+            let DevSession {
+                chat,
+                chat_view,
+                status,
+                ..
+            } = &mut self.dev;
+            let Some(editor) = chat.as_mut() else {
+                return;
+            };
+            let context = FrameContext {
+                input: &input,
+                screen,
+                scale,
+                seconds,
+                status,
+                locked: confirming,
+            };
+            let mut d = self.rl.begin_drawing(&self.thread);
+            let events = chat_view.frame(&mut d, &mut self.ui, &self.battle, editor, &context);
+            let choice = if confirming {
+                draw_leave_dialog(&mut d, &mut self.ui, screen, scale)
+            } else {
+                None
+            };
+            (events, choice)
+        };
+        let mut leave = false;
+        if confirming {
+            match choice {
+                Some(LeaveChoice::Save) => {
+                    self.dev
+                        .save_chat(std::path::Path::new(sf_assets::SOURCE_DIR));
+                    leave = !self.dev.is_dirty();
+                    self.dev.confirm_leave = false;
+                }
+                Some(LeaveChoice::Discard) => leave = true,
+                Some(LeaveChoice::Cancel) => self.dev.confirm_leave = false,
+                None if escape => self.dev.confirm_leave = false,
+                None => {}
+            }
+        } else {
+            let mut back = escape;
+            for event in events {
+                match event {
+                    ChatEvent::Save => {
+                        self.dev
+                            .save_chat(std::path::Path::new(sf_assets::SOURCE_DIR));
+                    }
+                    ChatEvent::Back => back = true,
                 }
             }
             if back {
@@ -2571,15 +2680,39 @@ impl App {
             .collect();
         run.reactions.set_bots(&bots);
         run.reactions
-            .set_player_bubbles(self.settings.player_bubbles);
+            .set_player_bubbles(self.settings.player_bubbles || self.playground.is_some());
         let mut input = self.read_frame_input();
         let hud = hud_layout(screen, scale);
         let bar = bar_layout(screen, scale);
+        let mut playground_click = None;
+        let playground_layout = self.playground.as_ref().map(|play| {
+            playground_layout(
+                screen,
+                scale,
+                self.ui.text_size(scale),
+                play.tab,
+                hud.top_bar.y + hud.top_bar.h,
+            )
+        });
+        if let (Some(play), Some(layout)) = (self.playground.as_ref(), playground_layout.as_ref()) {
+            if layout.panel.contains(input.mouse) {
+                input.left_pressed = false;
+                input.left_down = false;
+                input.wheel = 0.0;
+            } else if play.tool.is_some()
+                && input.left_pressed
+                && !hud.top_bar.contains(input.mouse)
+            {
+                playground_click = Some(run.camera.cell_at(input.mouse, screen));
+                input.left_pressed = false;
+                input.left_down = false;
+            }
+        }
         run.controls.set_layout(hud.clone());
         run.controls.pad_menu_step(self.pad_frame.step);
         let mut pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
         pad.options_only = watching;
-        let label_width = (0..ALL_MESSAGES.len())
+        let label_width = (0..message_count())
             .map(|index| self.ui.text_width(&row_text(index), scale))
             .max()
             .unwrap_or(0);
@@ -2627,7 +2760,7 @@ impl App {
             && run.chat.post(player, message)
             && let Some(MatchSource::Online(online)) = run.source.as_mut()
         {
-            online.send_chat(message.text());
+            online.send_chat(message.text);
         }
         run.controls.set_chat_open(run.chat.is_open());
         let graphics = self.settings.graphics;
@@ -2731,7 +2864,31 @@ impl App {
         let mut human = run
             .controls
             .input(&control_input, mouse_cell, source.game()?);
-        let ticks = run.timestep.advance(frame_seconds, false);
+
+        if let (Some(play), MatchSource::Local(local)) = (self.playground.as_mut(), &mut *source) {
+            if let Some(cell) = playground_click {
+                play.click(cell);
+            }
+            for command in play.take_commands() {
+                local.game_mut().apply_dev(command);
+            }
+            if let Some(mood) = play.take_mood() {
+                let game = local.game();
+                let target = game
+                    .active_unit()
+                    .and_then(|id| game.units().get(usize::from(id)))
+                    .filter(|unit| unit.alive)
+                    .or_else(|| game.units().iter().find(|unit| unit.alive));
+                if let Some(unit) = target {
+                    run.reactions.trigger(unit, mood);
+                }
+            }
+            if let Some(theme) = play.take_theme() {
+                self.launch_theme = theme;
+            }
+        }
+        let speed = self.playground.as_ref().map_or(1.0, Playground::speed);
+        let ticks = run.timestep.advance(frame_seconds * speed, false);
         let steps = if source.is_remote_client() { 1 } else { ticks };
         let interpolate = graphics.interpolation && !source.is_remote_client();
         let mut outcome = None;
@@ -2830,6 +2987,12 @@ impl App {
                 .push_sim(sim_seconds as f32 * 1000.0 / steps as f32);
         }
         let dirty = source.take_render_dirty();
+        let dirty_overlay = self
+            .playground
+            .as_ref()
+            .filter(|play| play.overlays.dirty_rects)
+            .map(|_| dirty.clone())
+            .unwrap_or_default();
         let game = source.game()?;
         run.tracker.observe(game.units(), game.tick());
         run.reactions.sense(game, frame_seconds);
@@ -3144,6 +3307,22 @@ impl App {
                 ),
             },
         );
+        if let Some(play) = self.playground.as_mut() {
+            draw_overlays(
+                &mut d,
+                play.overlays,
+                &OverlayFrame {
+                    game,
+                    camera: &view_camera,
+                    viewport: (viewport.w, viewport.h),
+                    origin: (viewport.x, viewport.y),
+                    dirty: &dirty_overlay,
+                },
+            );
+            if let Some(layout) = playground_layout.as_ref() {
+                draw_panel(&mut d, &self.ui, play, layout, scale);
+            }
+        }
         if let Some((season, left)) = run.season_banner {
             draw_banner(
                 &mut d,

@@ -1,6 +1,10 @@
 use std::path::Path;
 
-use sf_assets::{SOUNDS_FILE, Sfx, SynthParams, write_sounds};
+use sf_assets::{CHAT_FILE, SOUNDS_FILE, Sfx, SynthParams, chat_data, write_sounds};
+
+use crate::chat_table;
+use crate::dev::chat_editor::ChatEditor;
+use crate::dev::chat_view::ChatView;
 
 use crate::dev::sound_editor::SoundEditor;
 use crate::dev::sound_view::SoundView;
@@ -74,8 +78,24 @@ pub fn save_sounds(
     Ok(changed)
 }
 
+pub fn save_chat(editor: &mut ChatEditor, root: &Path) -> Result<(), String> {
+    if !root.join("data").is_dir() {
+        return Err(format!(
+            "Dossier des assets introuvable : {}",
+            root.display()
+        ));
+    }
+    std::fs::write(root.join(CHAT_FILE), editor.file_text())
+        .map_err(|error| format!("Erreur d'écriture de {CHAT_FILE} : {error}"))?;
+    editor.mark_saved();
+    Ok(())
+}
+
 #[derive(Default)]
 pub struct DevSession {
+    pub chat: Option<ChatEditor>,
+    pub chat_view: ChatView,
+    pub chat_saved: bool,
     pub editor: Option<SpriteEditor>,
     pub view: SpriteView,
     pub sounds: Option<SoundEditor>,
@@ -127,7 +147,43 @@ impl DevSession {
         }
     }
 
+    pub fn open_chat(&mut self) {
+        if self.chat.is_none() {
+            let data = if self.chat_saved {
+                chat_table::current_data()
+            } else {
+                chat_data().clone()
+            };
+            self.chat = Some(ChatEditor::new(data));
+            self.chat_view = ChatView::default();
+            self.status.clear();
+        }
+    }
+
+    pub fn save_chat(&mut self, root: &Path) -> bool {
+        let Some(editor) = self.chat.as_mut() else {
+            return false;
+        };
+        if !editor.is_dirty() {
+            self.status = "Rien à enregistrer".to_string();
+            return false;
+        }
+        match save_chat(editor, root) {
+            Ok(()) => {
+                chat_table::reload(editor.data());
+                self.chat_saved = true;
+                self.status = "Enregistré : chat.sft".to_string();
+                true
+            }
+            Err(message) => {
+                self.status = message;
+                false
+            }
+        }
+    }
+
     pub fn close(&mut self) {
+        self.chat = None;
         self.editor = None;
         self.sounds = None;
         self.confirm_leave = false;
@@ -158,6 +214,7 @@ impl DevSession {
     pub fn is_dirty(&self) -> bool {
         self.editor.as_ref().is_some_and(SpriteEditor::is_dirty)
             || self.sounds.as_ref().is_some_and(SoundEditor::is_dirty)
+            || self.chat.as_ref().is_some_and(ChatEditor::is_dirty)
     }
 }
 
@@ -256,6 +313,52 @@ mod tests {
         assert!(session.save_sounds(&root).is_empty());
         assert_eq!(session.sound_table.as_ref().unwrap()[0].1.volume, 0.01);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn chat_session() -> DevSession {
+        DevSession {
+            chat: Some(ChatEditor::new(chat_data().clone())),
+            ..DevSession::default()
+        }
+    }
+
+    #[test]
+    fn saving_chat_writes_the_file_and_reloads_the_table() {
+        let root = scratch("chat");
+        let mut session = chat_session();
+        assert!(!session.save_chat(&root));
+        assert!(!root.join(CHAT_FILE).exists());
+        session
+            .chat
+            .as_mut()
+            .unwrap()
+            .adjust_weight(0, 0, 1)
+            .unwrap();
+        assert!(session.is_dirty());
+        assert!(session.save_chat(&root));
+        let text = std::fs::read_to_string(root.join(CHAT_FILE)).unwrap();
+        assert_eq!(
+            sf_assets::parse_chat(&text).unwrap(),
+            chat_table::current_data()
+        );
+        assert!(text.contains("line w=2 "));
+        assert!(!session.is_dirty());
+        chat_table::reload(chat_data());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn the_chat_editor_never_writes_without_the_source_tree() {
+        let root = std::env::temp_dir().join(format!("sf_dev_{}_nochat", std::process::id()));
+        let mut session = chat_session();
+        session.chat.as_mut().unwrap().add_quick().unwrap();
+        assert!(!session.save_chat(&root));
+        assert!(!root.exists());
+        assert_eq!(
+            session.status,
+            format!("Dossier des assets introuvable : {}", root.display())
+        );
+        assert!(session.is_dirty());
     }
 
     #[test]
