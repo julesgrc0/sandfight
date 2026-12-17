@@ -7,11 +7,17 @@ import {
 	createGrid,
 	isGrain,
 	pour,
+	repel,
 	segment,
 	spawn,
 	step,
 	terrain,
-	toCell
+	terrainTop,
+	toCell,
+	CELL_PX,
+	REPEL_RADIUS,
+	grainLimit,
+	gridSize
 } from './sand';
 
 const never = () => 0.9;
@@ -156,6 +162,91 @@ describe('crater', () => {
 		for (let y = 15; y < 30; y++) for (let x = 0; x < 30; x++) small[y * 30 + x] = ROCK;
 		crater(small, 30, 30, 15, 20, 5, () => 0.2, 3);
 		expect(countGrains(small)).toBeLessThanOrEqual(3);
+	});
+});
+
+const grainsWithin = (grid: Uint8Array, width: number, cx: number, cy: number, radius: number) => {
+	let count = 0;
+	for (let i = 0; i < grid.length; i++) {
+		if (!isGrain(grid[i])) continue;
+		const x = i % width;
+		const y = Math.floor(i / width);
+		if ((x - cx) ** 2 + (y - cy) ** 2 <= radius * radius) count++;
+	}
+	return count;
+};
+
+describe('repel', () => {
+	it('repel_moves_grains_out_of_the_circle', () => {
+		const grid = createGrid(40, 30);
+		for (const [dx, dy] of [[0, 0], [1, 0], [-2, 1], [0, 2], [2, -2], [-1, -3], [3, 0], [0, -3]]) {
+			grid[(10 + dy) * 40 + 20 + dx] = 1;
+		}
+		const scattered = countGrains(grid);
+		for (let i = 0; i < 40; i++) repel(grid, 40, 30, [20, 10], REPEL_RADIUS, never);
+		expect(countGrains(grid)).toBe(scattered);
+		expect(grainsWithin(grid, 40, 20, 10, REPEL_RADIUS)).toBe(0);
+	});
+
+	it('leaves rock and distant grains alone', () => {
+		const grid = createGrid(40, 30);
+		grid[10 * 40 + 21] = ROCK;
+		grid[2 * 40 + 2] = 3;
+		const moved = repel(grid, 40, 30, [20, 10], REPEL_RADIUS, never);
+		expect(moved).toBe(0);
+		expect(grid[10 * 40 + 21]).toBe(ROCK);
+		expect(grid[2 * 40 + 2]).toBe(3);
+	});
+
+	it('repelled_grains_fall_back', () => {
+		const width = 40;
+		const height = 30;
+		let grid = createGrid(width, height);
+		for (let y = 27; y < height; y++) for (let x = 0; x < width; x++) grid[y * width + x] = ROCK;
+		for (let x = 18; x <= 22; x++) grid[26 * width + x] = 1;
+		grid[25 * width + 20] = 2;
+		const before = countGrains(grid);
+		for (let i = 0; i < 10; i++) repel(grid, width, height, [20, 25], REPEL_RADIUS, never);
+		for (let i = 0; i < 60; i++) grid = step(grid, width, height, never);
+		expect(countGrains(grid)).toBe(before);
+		for (let i = 0; i < grid.length; i++) {
+			if (!isGrain(grid[i])) continue;
+			expect(grid[i + width]).not.toBe(EMPTY);
+		}
+	});
+
+	it('is deterministic for a given random sequence', () => {
+		const make = () => {
+			const grid = createGrid(30, 30);
+			for (let x = 12; x <= 18; x++) grid[15 * 30 + x] = 1;
+			let value = 0;
+			const random = () => ((value += 0.37) % 1);
+			for (let i = 0; i < 6; i++) repel(grid, 30, 30, [15, 15], 5, random);
+			return Array.from(grid).join(',');
+		};
+		expect(make()).toBe(make());
+	});
+});
+
+describe('layout helpers', () => {
+	it('derives the grid from the section size and clamps it', () => {
+		expect(gridSize(1280, 800)).toEqual([1280 / CELL_PX, 100]);
+		expect(gridSize(10, 10)).toEqual([40, 30]);
+		expect(gridSize(9999, 9999)).toEqual([240, 140]);
+		expect(gridSize(390, 844)).toEqual([49, 106]);
+	});
+
+	it('scales the grain limit with the width', () => {
+		expect(grainLimit(160)).toBe(1200);
+		expect(grainLimit(240)).toBe(1800);
+	});
+
+	it('keeps the terrain surface near the bottom', () => {
+		for (let x = 0; x < 200; x++) {
+			const top = terrainTop(x, 90);
+			expect(top).toBeGreaterThan(70);
+			expect(top).toBeLessThan(90);
+		}
 	});
 });
 

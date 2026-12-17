@@ -7,6 +7,7 @@
 	import Play from '@lucide/svelte/icons/play';
 	import SandCanvas from '#lib/sand/SandCanvas.svelte';
 	import InstallSection from '#lib/install/InstallSection.svelte';
+	import { currentTheme, taglineOf } from '#lib/season.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -14,6 +15,7 @@
 	const year = new Date().getFullYear();
 
 	let offlineReady = $state(false);
+	let tagline = $state('');
 
 	function play() {
 		document.documentElement.requestFullscreen?.().catch(() => {});
@@ -21,6 +23,7 @@
 	}
 
 	onMount(() => {
+		tagline = taglineOf(currentTheme(location.search, new Date()));
 		navigator.serviceWorker?.ready.then(() => {
 			offlineReady = true;
 		});
@@ -38,7 +41,8 @@
 			<h1 class="text-6xl font-bold tracking-wider text-primary drop-shadow-[4px_4px_0_#000] sm:text-8xl">
 				SAND FIGHT
 			</h1>
-			<p class="max-w-xl text-xl sm:text-2xl">
+			<p class="min-h-8 text-xl font-bold text-secondary sm:text-2xl">{tagline}</p>
+			<p class="max-w-xl bg-base-100/70 px-3 py-2 text-xl sm:text-2xl">
 				Artillerie sur terrain de sable destructible. De 2 à 4 joueurs, en ligne ou contre des
 				bots.
 			</p>

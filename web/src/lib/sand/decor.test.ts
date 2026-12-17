@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { THEME_NAMES } from '../season';
+import { buildDecor, seededRandom, themeSeed } from './decor';
+import { heroLook } from './look';
+import { terrainTop } from './sand';
+
+const colorsOf = (name: (typeof THEME_NAMES)[number], width = 160, height = 90): Set<string> => {
+	const decor = buildDecor(name, width, height);
+	const used = new Set<string>();
+	for (const cell of decor.cells) if (cell !== 0) used.add(decor.palette[cell].toLowerCase());
+	return used;
+};
+
+describe('seededRandom', () => {
+	it('is deterministic and stays in [0, 1)', () => {
+		const first = seededRandom(5);
+		const second = seededRandom(5);
+		for (let i = 0; i < 50; i++) {
+			const value = first();
+			expect(value).toBe(second());
+			expect(value).toBeGreaterThanOrEqual(0);
+			expect(value).toBeLessThan(1);
+		}
+		expect(new Set(THEME_NAMES.map(themeSeed)).size).toBe(THEME_NAMES.length);
+	});
+});
+
+describe('buildDecor', () => {
+	it('is deterministic per theme', () => {
+		for (const name of THEME_NAMES) {
+			const a = buildDecor(name, 120, 70);
+			const b = buildDecor(name, 120, 70);
+			expect(Array.from(a.cells)).toEqual(Array.from(b.cells));
+			expect(a.palette).toEqual(b.palette);
+		}
+	});
+
+	it('draws trees standing on the terrain for every theme', () => {
+		for (const name of THEME_NAMES) {
+			const decor = buildDecor(name, 160, 90);
+			expect(decor.trees.length).toBeGreaterThanOrEqual(5);
+			for (const [x, base] of decor.trees) {
+				expect(base).toBe(terrainTop(x, 90) + 1);
+				expect(decor.cells.some((cell, index) => cell !== 0 && index % 160 === x)).toBe(true);
+			}
+		}
+	});
+
+	it('keeps the palette small and indices valid', () => {
+		for (const name of THEME_NAMES) {
+			const decor = buildDecor(name, 160, 90);
+			expect(decor.palette.length).toBeLessThanOrEqual(32);
+			expect(decor.cells.every((cell) => cell < decor.palette.length)).toBe(true);
+		}
+	});
+
+	it('covers snow on the winter pines only', () => {
+		expect(colorsOf('hiver').has('#fafcff')).toBe(true);
+		expect(colorsOf('noel').has('#fafcff')).toBe(true);
+		expect(colorsOf('ete').has('#fafcff')).toBe(false);
+		expect(colorsOf('automne').has('#fafcff')).toBe(false);
+	});
+
+	it('uses the game palette per season', () => {
+		expect(colorsOf('ete').has('#22682c')).toBe(true);
+		expect(colorsOf('automne').has('#e88030')).toBe(true);
+		expect(colorsOf('printemps').has('#469640')).toBe(true);
+	});
+
+	it('hangs a garland for noel and bunting for the national day', () => {
+		const lights = colorsOf('noel');
+		expect(heroLook('noel').garland).toBe('lights');
+		for (const color of heroLook('noel').garlandColors) expect(lights.has(color)).toBe(true);
+		expect(heroLook('fete-nationale').garland).toBe('bunting');
+		expect(heroLook('hiver').garland).toBeUndefined();
+	});
+
+	it('adds a sun in summer and a moon at halloween', () => {
+		expect(colorsOf('ete').has('#ffd23f')).toBe(true);
+		expect(colorsOf('halloween').has('#f0a040')).toBe(true);
+	});
+
+	it('works on a narrow tall layout', () => {
+		const decor = buildDecor('hiver', 49, 106);
+		expect(decor.cells.length).toBe(49 * 106);
+		expect(decor.trees.length).toBeGreaterThan(0);
+	});
+});
+
+describe('heroLook', () => {
+	it('has four grain colors and capped particles for every theme', () => {
+		for (const name of THEME_NAMES) {
+			const look = heroLook(name);
+			expect(look.grains.length).toBe(4);
+			expect(look.density).toBeLessThanOrEqual(120);
+			expect(look.particleColors.length).toBeGreaterThan(0);
+		}
+	});
+});
