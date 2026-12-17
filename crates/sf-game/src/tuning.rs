@@ -7,6 +7,7 @@ pub const GRAVITY: Fx = Fx::from_ratio(15, 100);
 pub const MAX_FALL_SPEED: Fx = Fx::from_int(6);
 pub const WALK_TICKS_PER_CELL: u32 = 5;
 pub const LIQUID_WALK_TICKS_PER_CELL: u32 = 10;
+pub const SHORE_SLIP_TICKS: u32 = 4;
 pub const MAX_STEP_UP: i32 = 3;
 pub const CLIMB_TICKS_PER_CELL: u32 = 8;
 pub const CLIMB_RELEASE_JUMP: FxVec2 = FxVec2::new(Fx::from_ratio(3, 5), Fx::from_ratio(-16, 10));

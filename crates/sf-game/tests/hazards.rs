@@ -284,3 +284,40 @@ fn units_sink_into_lava_and_acid() {
         );
     }
 }
+
+fn shore_world(liquid: Material) -> World {
+    let mut world = World::new(200, 200, 7);
+    fill(&mut world, IRect::new(0, 100, 199, 199), Material::Rock);
+    fill(&mut world, IRect::new(93, 100, 130, 130), liquid);
+    world
+}
+
+#[test]
+fn a_unit_perched_on_a_shore_edge_slips_into_the_water() {
+    let world = shore_world(Material::Water);
+    let mut unit = unit_at(91, 91, Motion::Grounded);
+    run(&mut unit, &world, idle(), 4);
+    assert_eq!(unit.pos.floor().x, 92);
+    run(&mut unit, &world, idle(), 200);
+    assert!(unit.pos.floor().x >= 93);
+    assert!(unit.floating());
+}
+
+#[test]
+fn cliff_edges_do_not_slip() {
+    let mut world = World::new(200, 200, 7);
+    fill(&mut world, IRect::new(0, 100, 92, 199), Material::Rock);
+    let mut unit = unit_at(91, 91, Motion::Grounded);
+    run(&mut unit, &world, idle(), 100);
+    assert_eq!(unit.pos.floor(), IVec2 { x: 91, y: 91 });
+    assert_eq!(unit.motion, Motion::Grounded);
+}
+
+#[test]
+fn a_unit_with_three_supported_columns_stays() {
+    let world = shore_world(Material::Water);
+    let mut unit = unit_at(90, 91, Motion::Grounded);
+    run(&mut unit, &world, idle(), 100);
+    assert_eq!(unit.pos.floor(), IVec2 { x: 90, y: 91 });
+    assert!(!unit.floating());
+}

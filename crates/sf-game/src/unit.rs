@@ -5,7 +5,7 @@ use crate::tuning::{
     HAZARD_INTERVAL_TICKS, JUMP_BACK, JUMP_FORWARD, LAVA_DAMAGE, LAVA_LAKE_CELLS, LAVA_POOL_DAMAGE,
     LAVA_SPLASH_CELLS, LAVA_SPLASH_DAMAGE, LIQUID_FALL_SPEED, LIQUID_RISE_SPEED,
     LIQUID_WALK_TICKS_PER_CELL, MAX_FALL_SPEED, MAX_STEP_UP, PARACHUTE_DRIFT_PER_WIND,
-    PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED, SINK_TICKS, UNIT_HEIGHT, UNIT_WIDTH,
+    PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED, SHORE_SLIP_TICKS, SINK_TICKS, UNIT_HEIGHT, UNIT_WIDTH,
     WALK_TICKS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,8 @@ use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, MaterialKind, World};
 
 const LIQUID_CELLS_TO_SWIM: u32 = 23;
+const MAX_SLIP_SUPPORT: i32 = 2;
+const MIN_SLIP_LIQUID: i32 = 3;
 const GRAB_MIN_ROWS: i32 = (UNIT_HEIGHT + 1) / 2;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -372,6 +374,46 @@ fn is_safe_column(world: &World, rect: IRect, x: i32) -> bool {
         })
 }
 
+fn shore_slip_direction(world: &World, cell: IVec2) -> i32 {
+    let rect = rect_at(cell);
+    let row = rect.max_y + 1;
+    let mut supported = 0;
+    let mut liquid_left = 0_i32;
+    let mut liquid_right = 0_i32;
+    let mut liquid_total = 0;
+    for x in rect.min_x..=rect.max_x {
+        if world.is_blocking(x, row) {
+            supported += 1;
+        } else if is_liquid(world.material(x, row)) {
+            liquid_total += 1;
+            match (x - rect.min_x).cmp(&(UNIT_WIDTH / 2)) {
+                std::cmp::Ordering::Less => liquid_left += 1,
+                std::cmp::Ordering::Greater => liquid_right += 1,
+                std::cmp::Ordering::Equal => {}
+            }
+        }
+    }
+    if supported > MAX_SLIP_SUPPORT || liquid_total < MIN_SLIP_LIQUID {
+        return 0;
+    }
+    (liquid_right - liquid_left).signum()
+}
+
+fn slip_off_shore(unit: &mut Unit, world: &World, direction: i32) {
+    unit.walk_clock += 1;
+    if unit.walk_clock < SHORE_SLIP_TICKS {
+        return;
+    }
+    unit.walk_clock = 0;
+    let target = IVec2 {
+        x: unit.pos.floor().x + direction,
+        y: unit.pos.floor().y,
+    };
+    if is_free(world, target) {
+        unit.pos = FxVec2::from_ints(target.x, target.y);
+    }
+}
+
 fn step_grounded(
     unit: &mut Unit,
     world: &World,
@@ -388,6 +430,11 @@ fn step_grounded(
         unit.facing = facing_of(direction);
     }
     if launch(unit, control, step) {
+        return;
+    }
+    let slip = shore_slip_direction(world, unit.pos.floor());
+    if slip != 0 && direction != -slip {
+        slip_off_shore(unit, world, slip);
         return;
     }
     let ticks_per_cell = if liquid {
