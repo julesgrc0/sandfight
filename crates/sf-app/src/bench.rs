@@ -92,6 +92,10 @@ impl CameraTrack {
     }
 }
 
+pub fn measures_scenery(probe_active: bool) -> bool {
+    cfg!(not(target_os = "emscripten")) && probe_active
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameSample {
     pub seconds: f32,
@@ -458,6 +462,12 @@ mod tests {
         assert_eq!(result.max_particles, 3);
         assert_eq!(result.sim_ms_per_tick, 1.0);
         assert_eq!(result.upload_ms, 0.5);
+    }
+
+    #[test]
+    fn scenery_is_timed_only_with_an_active_probe() {
+        assert!(measures_scenery(true));
+        assert!(!measures_scenery(false));
     }
 
     #[test]

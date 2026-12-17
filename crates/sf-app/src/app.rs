@@ -2843,7 +2843,8 @@ impl App {
             scenery.place_floaters(&open_sea_runs(game.world(), sea));
             run.scenery = Some(scenery);
         }
-        let (_, advance_ms) = timed(&self.rl, || {
+        let measure = crate::bench::measures_scenery(self.probe.is_some());
+        let mut advance = || {
             let Some(scenery) = run.scenery.as_mut() else {
                 return;
             };
@@ -2867,7 +2868,13 @@ impl App {
                 level: graphics.particles,
                 animated: graphics.animations,
             });
-        });
+        };
+        let advance_ms = if measure {
+            timed(&self.rl, advance).1
+        } else {
+            advance();
+            0.0
+        };
         self.scenery_view
             .set_look(&mut self.rl, &self.thread, look.sprites(), &look.palette());
         let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
@@ -2882,9 +2889,11 @@ impl App {
             sky,
             |mode, mapping| {
                 if let Some(scenery) = scenery {
-                    let started = std::time::Instant::now();
+                    let started = measure.then(std::time::Instant::now);
                     scenery_view.draw(mode, scenery, &mapping, scenery_seconds);
-                    draw_ms = started.elapsed().as_secs_f32() * 1000.0;
+                    if let Some(started) = started {
+                        draw_ms = started.elapsed().as_secs_f32() * 1000.0;
+                    }
                 }
             },
         );
