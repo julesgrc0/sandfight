@@ -46,6 +46,15 @@ describe('daisyui themes', () => {
 	});
 });
 
+describe('event line', () => {
+	it('is readable on base-100 for every theme', () => {
+		for (const name of THEME_NAMES) {
+			const theme = blockOf(daisyThemeName(name));
+			expect(contrast(theme['color-primary'], theme['color-base-100'])).toBeGreaterThanOrEqual(4.5);
+		}
+	});
+});
+
 const runInlineScript = (search: string, now: Date): string => {
 	const source = /<script>([\s\S]*?)<\/script>/.exec(html)?.[1] ?? '';
 	let applied = '';

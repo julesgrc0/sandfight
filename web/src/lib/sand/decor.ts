@@ -175,20 +175,29 @@ function paintGarland(painter: Painter, look: HeroLook, random: Random): void {
 
 function paintSky(painter: Painter, look: HeroLook, random: Random): void {
 	const { width, height } = painter;
+	const narrow = width < 100;
+	const bodyX = (ratio: number, radius: number): number =>
+		narrow ? width - radius - 4 : Math.round(width * ratio);
+	const bodyY = (ratio: number, radius: number): number =>
+		narrow ? radius + 4 : Math.round(height * ratio);
 	if (look.sun) {
-		const cx = Math.round(width * 0.84);
-		const cy = Math.round(height * 0.2);
-		painter.disc(cx, cy, 4, () => look.sun ?? '#ffd23f');
-		for (const [dx, dy] of [[0, -7], [0, 7], [-7, 0], [7, 0], [5, 5], [-5, -5], [5, -5], [-5, 5]]) {
-			painter.put(cx + dx, cy + dy, look.sun);
+		const radius = narrow ? 3 : 4;
+		const cx = bodyX(0.84, radius);
+		const cy = bodyY(0.2, radius);
+		painter.disc(cx, cy, radius, () => look.sun ?? '#ffd23f');
+		if (!narrow) {
+			for (const [dx, dy] of [[0, -7], [0, 7], [-7, 0], [7, 0], [5, 5], [-5, -5], [5, -5], [-5, 5]]) {
+				painter.put(cx + dx, cy + dy, look.sun);
+			}
 		}
 	}
 	if (look.moon) {
-		const cx = Math.round(width * 0.8);
-		const cy = Math.round(height * 0.22);
-		painter.disc(cx, cy, 7, () => look.moon ?? '#f0a040');
+		const radius = narrow ? 4 : 7;
+		const cx = bodyX(0.8, radius);
+		const cy = bodyY(0.22, radius);
+		painter.disc(cx, cy, radius, () => look.moon ?? '#f0a040');
 		painter.put(cx - 2, cy - 1, '#d88830');
-		painter.put(cx + 2, cy + 2, '#d88830');
+		painter.put(cx + 2, cy + 2 > cy + radius ? cy + 1 : cy + 2, '#d88830');
 		painter.put(cx + 1, cy - 3, '#d88830');
 	}
 	if (look.stars) {

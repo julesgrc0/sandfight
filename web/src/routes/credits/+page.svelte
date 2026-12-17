@@ -23,13 +23,25 @@
 				<h2 class="card-title text-2xl text-secondary">{section.title}</h2>
 				<p class="break-words">{section.intro}</p>
 				{#if section.entries.length > 0}
-					<div class="overflow-x-auto">
+					<ul class="flex flex-col gap-3 sm:hidden">
+						{#each section.entries as entry (entry.name)}
+							<li class="flex flex-col gap-1 border-2 border-base-300 bg-base-100 p-3">
+								<a class="link link-hover inline-flex items-center gap-2 font-bold break-words" href={entry.url}>
+									{entry.name}
+									<ExternalLink class="size-4 shrink-0" />
+								</a>
+								<span class="badge badge-accent h-auto w-fit py-1 text-left">{entry.license}</span>
+								<span class="break-words">{entry.description}</span>
+							</li>
+						{/each}
+					</ul>
+					<div class="hidden overflow-x-auto sm:block">
 						<table class="table">
 							<thead>
 								<tr>
 									<th>Nom</th>
 									<th>Licence</th>
-									<th class="hidden sm:table-cell">Usage</th>
+									<th>Usage</th>
 								</tr>
 							</thead>
 							<tbody>
@@ -42,7 +54,7 @@
 											</a>
 										</td>
 										<td><span class="badge badge-accent whitespace-nowrap">{entry.license}</span></td>
-										<td class="hidden break-words sm:table-cell">{entry.description}</td>
+										<td class="break-words">{entry.description}</td>
 									</tr>
 								{/each}
 							</tbody>

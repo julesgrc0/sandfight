@@ -80,6 +80,22 @@ describe('buildDecor', () => {
 		expect(colorsOf('halloween').has('#f0a040')).toBe(true);
 	});
 
+	it('keeps the sun and moon in the top corner on narrow layouts', () => {
+		for (const [name, color] of [['ete', '#ffd23f'], ['halloween', '#f0a040']] as const) {
+			const decor = buildDecor(name, 49, 106);
+			const index = decor.palette.indexOf(color);
+			let leftmost = Infinity;
+			let lowest = 0;
+			decor.cells.forEach((cell, i) => {
+				if (cell !== index || i >= 49 * 40) return;
+				leftmost = Math.min(leftmost, i % 49);
+				lowest = Math.max(lowest, Math.floor(i / 49));
+			});
+			expect(leftmost).toBeGreaterThanOrEqual(49 - 12);
+			expect(lowest).toBeLessThanOrEqual(14);
+		}
+	});
+
 	it('works on a narrow tall layout', () => {
 		const decor = buildDecor('hiver', 49, 106);
 		expect(decor.cells.length).toBe(49 * 106);
