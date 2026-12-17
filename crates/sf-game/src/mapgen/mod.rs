@@ -8,6 +8,7 @@ mod structures;
 use crate::settings::GameSettings;
 pub use island::sea_level;
 use noise::fold_seed;
+pub use relief::smooth_profile;
 use sf_core::{Rng, hash32};
 use sf_sim::{Material, World};
 
