@@ -2116,7 +2116,7 @@ impl App {
         }
         self.census.advance(self.sandbox.world());
         let look = Look::resolve(None, self.launch_theme);
-        self.grid.set_palette(look.palette());
+        self.grid.set_look(look);
         self.battle
             .set_look(&mut self.rl, &self.thread, look.sprites());
         self.grid.sync(
@@ -2415,8 +2415,7 @@ impl App {
         let zone = canvas.zone();
         let dirty = canvas.take_render_dirty();
         run.grid.set_cave_wall(false);
-        run.grid
-            .set_palette(Look::resolve(None, self.launch_theme).palette());
+        run.grid.set_look(Look::resolve(None, self.launch_theme));
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, canvas.world(), dirty, dt);
         let budget = canvas.remaining_budget();
@@ -2819,7 +2818,7 @@ impl App {
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
         let look = Look::resolve(game.season(), self.launch_theme);
-        run.grid.set_palette(look.palette());
+        run.grid.set_look(look);
         self.battle
             .set_look(&mut self.rl, &self.thread, look.sprites());
         let sky = look.sky();
@@ -2876,7 +2875,7 @@ impl App {
             0.0
         };
         self.scenery_view
-            .set_look(&mut self.rl, &self.thread, look.sprites(), &look.palette());
+            .set_look(&mut self.rl, &self.thread, look.sprites(), look.water());
         let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
         let scenery_view = &self.scenery_view;
         let scenery = run.scenery.as_ref();

@@ -1,8 +1,21 @@
 use crate::calendar::{Holiday, Theme};
-use sf_assets::Rgba;
+use crate::gfx::mixed;
 use sf_assets::look::Look as SpriteLook;
+use sf_assets::{Rgba, palette_color};
 use sf_game::Season;
 use sf_sim::{Accent, Material, RenderPalette};
+
+const HORIZON_LINE_LIGHT: f32 = 0.3;
+const SEA_BAND_SKY: f32 = 0.25;
+const WATER_ALPHA: u8 = 190;
+const LAVA_ALPHA: u8 = 220;
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct WaterColors {
+    pub surface: Rgba,
+    pub body: Rgba,
+    pub deep: Rgba,
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Look {
@@ -38,6 +51,49 @@ pub fn sky_bands(look: SpriteLook) -> [Rgba; 4] {
     hexes.map(Rgba::hex)
 }
 
+fn season_water(season: Season) -> [[u8; 4]; 4] {
+    match season {
+        Season::Printemps => shades([
+            [52, 150, 176],
+            [60, 162, 188],
+            [44, 138, 164],
+            [72, 174, 198],
+        ]),
+        Season::Ete => Material::Water.props().colors,
+        Season::Automne => shades([
+            [44, 120, 132],
+            [52, 132, 144],
+            [38, 108, 120],
+            [62, 144, 154],
+        ]),
+        Season::Hiver => shades([
+            [36, 100, 140],
+            [42, 112, 152],
+            [30, 88, 128],
+            [52, 124, 164],
+        ]),
+    }
+}
+
+pub fn water_colors(look: Look) -> WaterColors {
+    let mut shades: Vec<Rgba> = season_water(look.season)
+        .iter()
+        .map(|&[r, g, b, a]| Rgba { r, g, b, a })
+        .collect();
+    shades.sort_by_key(|shade| shade.luma());
+    let sky = look.sky();
+    let white = palette_color('w').unwrap_or(sky);
+    let translucent = |color: Rgba| Rgba {
+        a: WATER_ALPHA,
+        ..color
+    };
+    WaterColors {
+        surface: translucent(mixed(shades[3], white, HORIZON_LINE_LIGHT)),
+        body: translucent(mixed(shades[2], sky, SEA_BAND_SKY)),
+        deep: translucent(shades[0]),
+    }
+}
+
 fn natural_season(theme_of_day: Theme) -> Season {
     match theme_of_day {
         Theme::Season(season) => season,
@@ -63,15 +119,6 @@ fn season_palette(palette: &mut RenderPalette, season: Season) {
             palette.set_accent(
                 Material::Leaves,
                 accent([255, 250, 240], [255, 160, 208], 20),
-            );
-            palette.set_colors(
-                Material::Water,
-                shades([
-                    [52, 150, 176],
-                    [60, 162, 188],
-                    [44, 138, 164],
-                    [72, 174, 198],
-                ]),
             );
         }
         Season::Ete => {
@@ -117,15 +164,6 @@ fn season_palette(palette: &mut RenderPalette, season: Season) {
                 Material::Wood,
                 shades([[122, 80, 46], [134, 90, 52], [110, 70, 40], [146, 100, 58]]),
             );
-            palette.set_colors(
-                Material::Water,
-                shades([
-                    [44, 120, 132],
-                    [52, 132, 144],
-                    [38, 108, 120],
-                    [62, 144, 154],
-                ]),
-            );
         }
         Season::Hiver => {
             palette.set_colors(
@@ -148,15 +186,6 @@ fn season_palette(palette: &mut RenderPalette, season: Season) {
             palette.set_accent(
                 Material::Leaves,
                 accent([240, 244, 250], [250, 252, 255], 72),
-            );
-            palette.set_colors(
-                Material::Water,
-                shades([
-                    [36, 100, 140],
-                    [42, 112, 152],
-                    [30, 88, 128],
-                    [52, 124, 164],
-                ]),
             );
             palette.set_colors(
                 Material::Dirt,
@@ -224,11 +253,22 @@ impl Look {
         if let Some(holiday) = self.holiday {
             holiday_palette(&mut palette, holiday);
         }
+        let body = water_colors(self).body;
+        palette.set_colors(Material::Water, [[body.r, body.g, body.b, body.a]; 4]);
+        palette.set_accent(Material::Water, None);
+        let lava = palette
+            .colors(Material::Lava)
+            .map(|[r, g, b, _]| [r, g, b, LAVA_ALPHA]);
+        palette.set_colors(Material::Lava, lava);
         palette
     }
 
     pub fn sky_bands(self) -> [Rgba; 4] {
         sky_bands(self.sprites())
+    }
+
+    pub fn water(self) -> WaterColors {
+        water_colors(self)
     }
 
     pub fn sky(self) -> Rgba {

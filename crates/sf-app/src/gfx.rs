@@ -1,6 +1,7 @@
 use crate::anim::lerp;
 use crate::camera::Camera;
 use crate::layout::Rect as ViewRect;
+use crate::look::{Look, WaterColors};
 use crate::scenery_view::SceneryMapping;
 use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
@@ -11,6 +12,7 @@ use sf_sim::{Material, RenderPalette, World};
 const CAVE_WALL_PERCENT: u32 = 40;
 const CAVE_WALL_SALT: u32 = 0xCA5E;
 const CAVE_WALL_SHADES: [usize; 2] = [0, 2];
+const DEEP_WATER_DEPTH: i32 = 25;
 
 pub fn color(rgba: Rgba) -> Color {
     Color::new(rgba.r, rgba.g, rgba.b, rgba.a)
@@ -83,6 +85,41 @@ pub fn paint_cave_wall(
                 let index = ((y - rect.min_y) as usize * width + (x - rect.min_x) as usize) * 4;
                 pixels[index..index + 4].copy_from_slice(&cave_wall_rgba(palette, x, y));
             }
+        }
+    }
+}
+
+fn water_cells_above(world: &World, x: i32, y: i32) -> i32 {
+    (1..=DEEP_WATER_DEPTH)
+        .take_while(|&rise| y - rise >= 0 && world.material(x, y - rise) == Material::Water)
+        .count() as i32
+}
+
+pub fn paint_water(pixels: &mut [u8], rect: IRect, world: &World, water: WaterColors) {
+    let rect = rect.intersect(&world.bounds());
+    if rect.is_empty() {
+        return;
+    }
+    let width = rect.width() as usize;
+    for x in rect.min_x..=rect.max_x {
+        let mut depth = water_cells_above(world, x, rect.min_y);
+        for y in rect.min_y..=rect.max_y {
+            if world.material(x, y) != Material::Water {
+                depth = 0;
+                continue;
+            }
+            let tint = if y > 0 && world.material(x, y - 1) == Material::Empty {
+                Some(water.surface)
+            } else if depth >= DEEP_WATER_DEPTH {
+                Some(water.deep)
+            } else {
+                None
+            };
+            if let Some(tint) = tint {
+                let index = ((y - rect.min_y) as usize * width + (x - rect.min_x) as usize) * 4;
+                pixels[index..index + 4].copy_from_slice(&[tint.r, tint.g, tint.b, tint.a]);
+            }
+            depth += 1;
         }
     }
 }
@@ -174,6 +211,7 @@ pub struct GridView {
     pending: DirtyBuffer,
     upload_interval: Option<f32>,
     palette: RenderPalette,
+    water: Option<WaterColors>,
     cave_wall: CaveWall,
 }
 
@@ -194,6 +232,7 @@ impl GridView {
             pending: DirtyBuffer::new(),
             upload_interval: None,
             palette: RenderPalette::standard(),
+            water: None,
             cave_wall: CaveWall::default(),
         }
     }
@@ -208,6 +247,15 @@ impl GridView {
     pub fn set_palette(&mut self, palette: RenderPalette) {
         if palette_changed(&self.palette, &palette) {
             self.palette = palette;
+            self.needs_whole_upload = true;
+        }
+    }
+
+    pub fn set_look(&mut self, look: Look) {
+        self.set_palette(look.palette());
+        let water = Some(look.water());
+        if self.water != water {
+            self.water = water;
             self.needs_whole_upload = true;
         }
     }
@@ -257,6 +305,11 @@ impl GridView {
                 &ready,
             ));
         }
+        if self.water.is_some() {
+            for rect in ready.iter_mut().filter(|rect| !rect.is_empty()) {
+                rect.max_y = (rect.max_y + 1).min(size.1 - 1);
+            }
+        }
         let plan = if whole {
             self.pending.clear();
             Upload::Whole
@@ -268,6 +321,7 @@ impl GridView {
             Upload::Whole => {
                 world.write_rgba_with(world.bounds(), &mut self.staging, &self.palette);
                 self.paint_cave_wall(world, world.bounds());
+                self.paint_water(world, world.bounds());
                 self.texture
                     .update_texture(&self.staging)
                     .expect("update_texture");
@@ -292,9 +346,16 @@ impl GridView {
         }
     }
 
+    fn paint_water(&mut self, world: &World, rect: IRect) {
+        if let Some(water) = self.water {
+            paint_water(&mut self.staging, rect, world, water);
+        }
+    }
+
     fn upload_rect(&mut self, world: &World, rect: IRect) {
         world.write_rgba_with(rect, &mut self.staging, &self.palette);
         self.paint_cave_wall(world, rect);
+        self.paint_water(world, rect);
         let area = Rectangle::new(
             rect.min_x as f32,
             rect.min_y as f32,
@@ -382,6 +443,9 @@ impl GridView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::calendar::Holiday;
+    use crate::scenery_view::sea_colors;
+    use sf_game::Season;
     use sf_sim::{Accent, Cell};
 
     fn world_with(columns: &[(i32, i32, Material)]) -> World {
@@ -390,6 +454,118 @@ mod tests {
             world.set(x, y, Cell::spawn(material, x, y, 1));
         }
         world
+    }
+
+    fn pool(depth: i32) -> World {
+        let mut world = World::new(4, depth + 8, 1);
+        for y in 4..4 + depth {
+            for x in 0..4 {
+                world.set(x, y, Cell::spawn(Material::Water, x, y, 1));
+            }
+        }
+        world
+    }
+
+    fn painted(world: &World, look: Look) -> Vec<u8> {
+        let mut pixels = Vec::new();
+        world.write_rgba_with(world.bounds(), &mut pixels, &look.palette());
+        paint_water(&mut pixels, world.bounds(), world, look.water());
+        pixels
+    }
+
+    fn pixel(pixels: &[u8], width: i32, x: i32, y: i32) -> [u8; 4] {
+        let at = ((y * width + x) * 4) as usize;
+        [pixels[at], pixels[at + 1], pixels[at + 2], pixels[at + 3]]
+    }
+
+    const HOLIDAYS: [Holiday; 6] = [
+        Holiday::Noel,
+        Holiday::NouvelAn,
+        Holiday::Halloween,
+        Holiday::Paques,
+        Holiday::FeteNationale,
+        Holiday::SaintValentin,
+    ];
+
+    fn every_look() -> Vec<Look> {
+        let mut looks = Vec::new();
+        for season in Season::ALL {
+            looks.push(Look {
+                season,
+                holiday: None,
+            });
+            for holiday in HOLIDAYS {
+                looks.push(Look {
+                    season,
+                    holiday: Some(holiday),
+                });
+            }
+        }
+        looks
+    }
+
+    #[test]
+    fn terrain_water_matches_the_background_sea() {
+        for look in every_look() {
+            let sea = sea_colors(look.water());
+            let world = pool(6);
+            let pixels = painted(&world, look);
+            let rgb = |color: Rgba| [color.r, color.g, color.b];
+            for x in 0..4 {
+                assert_eq!(
+                    pixel(&pixels, 4, x, 7)[..3],
+                    rgb(sea.shallow[0]),
+                    "{look:?}"
+                );
+                assert_eq!(pixel(&pixels, 4, x, 4)[..3], rgb(sea.horizon), "{look:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn water_surface_cells_use_the_surface_color() {
+        let look = every_look()[0];
+        let water = look.water();
+        let mut world = pool(6);
+        world.set(1, 4, Cell::EMPTY);
+        let pixels = painted(&world, look);
+        let color = |color: Rgba| [color.r, color.g, color.b, color.a];
+        assert_eq!(pixel(&pixels, 4, 0, 4), color(water.surface));
+        assert_eq!(pixel(&pixels, 4, 1, 5), color(water.surface));
+        assert_eq!(pixel(&pixels, 4, 1, 6), color(water.body));
+        assert_ne!(color(water.surface), color(water.body));
+    }
+
+    #[test]
+    fn deep_water_uses_the_deep_color() {
+        let look = every_look()[0];
+        let water = look.water();
+        let world = pool(40);
+        let pixels = painted(&world, look);
+        let color = |color: Rgba| [color.r, color.g, color.b, color.a];
+        assert_eq!(pixel(&pixels, 4, 2, 4 + 24), color(water.body));
+        assert_eq!(pixel(&pixels, 4, 2, 4 + 25), color(water.deep));
+        assert_eq!(pixel(&pixels, 4, 2, 4 + 39), color(water.deep));
+        let mut rect_pixels = Vec::new();
+        let rect = IRect::new(0, 30, 3, 36);
+        world.write_rgba_with(rect, &mut rect_pixels, &look.palette());
+        paint_water(&mut rect_pixels, rect, &world, water);
+        assert_eq!(pixel(&rect_pixels, 4, 1, 0), color(water.deep));
+    }
+
+    #[test]
+    fn water_and_lava_are_translucent() {
+        for look in every_look() {
+            let palette = look.palette();
+            for shade in 0..4 {
+                let mut water = Cell::spawn(Material::Water, 0, 0, 1);
+                water.shade = shade;
+                assert_eq!(palette.rgba(water, 3, 4)[3], 190, "{look:?}");
+                let mut lava = Cell::spawn(Material::Lava, 0, 0, 1);
+                lava.shade = shade;
+                assert_eq!(palette.rgba(lava, 3, 4)[3], 220, "{look:?}");
+            }
+        }
     }
 
     #[test]
