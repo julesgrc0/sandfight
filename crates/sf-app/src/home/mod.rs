@@ -17,7 +17,7 @@ use sf_game::{GameSettings, MapSize, TerrainMode, mapgen};
 use sf_sim::{Material, World};
 
 pub const MAP_PLAYERS: usize = 2;
-pub const SNOW_ROWS: i32 = 4;
+pub const SNOW_ROWS: i32 = 6;
 pub const PICKUP_HEIGHT: f32 = 6.0;
 pub const WORK_REACH: f32 = 12.0;
 

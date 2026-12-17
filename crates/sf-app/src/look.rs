@@ -192,6 +192,15 @@ fn season_palette(palette: &mut RenderPalette, season: Season) {
                 shades([[100, 76, 60], [110, 86, 68], [90, 68, 54], [120, 94, 76]]),
             );
             palette.set_colors(
+                Material::Snow,
+                shades([
+                    [242, 246, 255],
+                    [246, 249, 255],
+                    [242, 246, 255],
+                    [214, 226, 240],
+                ]),
+            );
+            palette.set_colors(
                 Material::Sand,
                 shades([
                     [214, 196, 160],
