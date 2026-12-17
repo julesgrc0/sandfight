@@ -14,9 +14,10 @@ use rebuild::{CELLS_PER_TICK, ECONOMY_CELLS_PER_TICK, Rebuild};
 use scene::SpriteSizes;
 use sf_core::Rng;
 use sf_game::{GameSettings, MapSize, TerrainMode, mapgen};
-use sf_sim::World;
+use sf_sim::{Material, World};
 
 pub const MAP_PLAYERS: usize = 2;
+pub const SNOW_ROWS: i32 = 6;
 pub const PICKUP_HEIGHT: f32 = 6.0;
 pub const WORK_REACH: f32 = 12.0;
 
@@ -26,6 +27,24 @@ pub fn unit(rng: &mut Rng) -> f32 {
 
 pub fn span(rng: &mut Rng, low: f32, high: f32) -> f32 {
     low + (high - low) * unit(rng)
+}
+
+pub fn snow_over(world: &mut World, rows: i32) {
+    for x in 0..world.width() {
+        let top = (0..world.height()).find(|&y| ground::cell(world, x, y) != Material::Empty);
+        let Some(top) = top else {
+            continue;
+        };
+        if !ground::supports(ground::cell(world, x, top)) {
+            continue;
+        }
+        for y in top..top + rows {
+            if !ground::supports(ground::cell(world, x, y)) {
+                break;
+            }
+            world.place(x, y, Material::Snow);
+        }
+    }
 }
 
 pub fn map_size() -> (i32, i32) {
@@ -83,6 +102,25 @@ impl Home {
             targets: Vec::new(),
             economy,
         }
+    }
+
+    pub fn new_for(seed: u64, theme: crate::calendar::Theme) -> Home {
+        let mut home = Home::new(seed, false);
+        let look = crate::look::Look::resolve(None, theme).sprites();
+        if matches!(
+            look,
+            sf_assets::look::Look::Hiver
+                | sf_assets::look::Look::Noel
+                | sf_assets::look::Look::NouvelAn
+        ) {
+            home.cover_in_snow(SNOW_ROWS);
+        }
+        home
+    }
+
+    pub fn cover_in_snow(&mut self, rows: i32) {
+        snow_over(&mut self.world, rows);
+        snow_over(&mut self.plan, rows);
     }
 
     pub fn phase(&self) -> HomePhase {
@@ -203,6 +241,33 @@ impl Home {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn winter_homes_are_blanketed_in_snow() {
+        use crate::calendar::{Holiday, Theme};
+        use sf_game::Season;
+        for theme in [Theme::Season(Season::Hiver), Theme::Holiday(Holiday::Noel)] {
+            let home = Home::new_for(5, theme);
+            let snowy = (0..home.world.width())
+                .filter(|&x| {
+                    let top = (0..home.world.height())
+                        .find(|&y| ground::cell(&home.world, x, y) != Material::Empty);
+                    top.is_some_and(|y| ground::cell(&home.world, x, y) == Material::Snow)
+                })
+                .count();
+            assert!(snowy > home.world.width() as usize / 2, "{theme:?}");
+            assert_eq!(home.plan.checksum(), {
+                let mut again = Home::new_for(5, theme);
+                again.world.step();
+                again.plan.checksum()
+            });
+        }
+        let summer = Home::new_for(5, Theme::Season(Season::Ete));
+        assert_eq!(
+            summer.world.checksum(),
+            Home::new(5, false).world.checksum()
+        );
+    }
+
     use super::*;
     use sf_sim::MaterialKind;
 

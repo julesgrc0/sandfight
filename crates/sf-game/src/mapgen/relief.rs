@@ -89,6 +89,25 @@ pub(crate) fn shape(
     terrain
 }
 
+pub fn smooth_profile(seed: u64, width: i32, min: i32, max: i32) -> Vec<i32> {
+    let mut rng = Rng::new(seed);
+    let noise_seed = noise::fold_seed(seed);
+    let period = i64::from(rng.range_i32(RELIEF_PERIOD.0, RELIEF_PERIOD.1));
+    let middle = (min + max) / 2;
+    let amplitude = (max - min) / 2;
+    let raw: Vec<i32> = (0..width.max(0))
+        .map(|x| {
+            let position = (i64::from(x) * i64::from(ONE) / period) as i32;
+            let sample = noise::fbm1(noise_seed, position, RELIEF_OCTAVES).clamp(-ONE, ONE);
+            middle + scaled(sample, amplitude)
+        })
+        .collect();
+    smoothed(&raw)
+        .into_iter()
+        .map(|height| height.clamp(min, max))
+        .collect()
+}
+
 fn smoothed(raw: &[i32]) -> Vec<i32> {
     let last = raw.len() as i32 - 1;
     let window = 2 * SMOOTH_RADIUS + 1;

@@ -115,3 +115,50 @@ sprite decor_leaves 5 2 2
 tzyzt
 ..y..
 rzytz
+
+sprite decor_fir 9 14 1
+....k....
+...kGk...
+..kGGGk..
+.kGGHGGk.
+..kkkkk..
+..kGGGk..
+.kGGGHGk.
+kGGHGGGGk
+.kkkkkkk.
+.kGGGGGk.
+kGGHGGHGk
+kkkkqkkkk
+....q....
+....q....
+
+sprite decor_tree 11 12 1
+...kkkkk...
+..kGbbbGk..
+.kGbbGGGGk.
+kGGbGGHGGGk
+kGGGGGGGHGk
+kGHGGbGGGGk
+.kGGGGGHGk.
+..kkGGGkk..
+....kqk....
+....kqk....
+....kqk....
+...kqqqk...
+
+sprite decor_pumpkin 9 8 1
+....G....
+...kGk...
+.kkkkkkk.
+kzzrzzrzk
+kzykzkyzk
+kzzrzzrzk
+kzkyyykzk
+.kkkkkkk.
+
+sprite decor_flowers 9 5 1
+.y..w..l.
+yHywHwlHl
+.H..H..H.
+.H.GH.GH.
+.HG.H.GH.

@@ -31,7 +31,8 @@ const FLOCK_EXIT_MARGIN: f32 = 16.0;
 const FLOCK_MAX_AGE: f32 = 120.0;
 const FIRST_FLOCK_SECONDS: (f32, f32) = (2.0, 6.0);
 const FLOCK_GAP_SECONDS: (f32, f32) = (8.0, 20.0);
-const BAT_GAP_SECONDS: (f32, f32) = (6.0, 12.0);
+const BAT_GAP_SECONDS: (f32, f32) = (5.0, 9.0);
+const FIRST_BAT_SECONDS: (f32, f32) = (0.5, 2.0);
 const GULL_COUNT: (i32, i32) = (2, 4);
 const GULL_SPEED: (f32, f32) = (7.0, 10.0);
 const GULL_WAVE_ROWS: f32 = 2.0;
@@ -339,7 +340,12 @@ impl Scenery {
         }
         self.puffs.clear();
         self.flocks.clear();
-        self.next_flock = between(&mut self.rng, FIRST_FLOCK_SECONDS);
+        let first = if flock_kind(self.look) == Some(FlockKind::ChauvesSouris) {
+            FIRST_BAT_SECONDS
+        } else {
+            FIRST_FLOCK_SECONDS
+        };
+        self.next_flock = between(&mut self.rng, first);
         self.place_floaters_on_runs();
     }
 

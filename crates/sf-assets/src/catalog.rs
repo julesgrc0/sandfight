@@ -154,10 +154,15 @@ pub enum SpriteId {
     DecorCactus,
     DecorDryGrass,
     DecorLeaves,
+    DecorFir,
+    DecorTree,
+    DecorPumpkin,
+    DecorFlowers,
+    SkySun,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 80] = [
+    pub const ALL: [SpriteId; 85] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -238,6 +243,11 @@ impl SpriteId {
         SpriteId::DecorCactus,
         SpriteId::DecorDryGrass,
         SpriteId::DecorLeaves,
+        SpriteId::DecorFir,
+        SpriteId::DecorTree,
+        SpriteId::DecorPumpkin,
+        SpriteId::DecorFlowers,
+        SpriteId::SkySun,
     ];
 
     pub fn name(self) -> &'static str {
@@ -322,6 +332,11 @@ impl SpriteId {
             SpriteId::DecorCactus => "decor_cactus",
             SpriteId::DecorDryGrass => "decor_dry_grass",
             SpriteId::DecorLeaves => "decor_leaves",
+            SpriteId::DecorFir => "decor_fir",
+            SpriteId::DecorTree => "decor_tree",
+            SpriteId::DecorPumpkin => "decor_pumpkin",
+            SpriteId::DecorFlowers => "decor_flowers",
+            SpriteId::SkySun => "sky_sun",
         }
     }
 }

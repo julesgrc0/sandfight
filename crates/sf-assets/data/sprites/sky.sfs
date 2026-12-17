@@ -68,3 +68,18 @@ rrrrrrr
 sprite sky_floe 7 2 1
 .wwww..
 mmmmmmm
+
+sprite sky_sun 13 13 1
+......y......
+.y....y....y.
+..y.zzzzz.y..
+...zyyyyyz...
+y..zyyyyyz..y
+..zyyyyyyyz..
+yyzyyyyyyyzyy
+..zyyyyyyyz..
+y..zyyyyyz..y
+...zyyyyyz...
+..y.zzzzz.y..
+.y....y....y.
+......y......
