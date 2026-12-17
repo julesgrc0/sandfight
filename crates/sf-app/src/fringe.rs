@@ -1,0 +1,453 @@
+use crate::gfx::paint_water;
+use crate::look::WaterColors;
+use crate::scenery_view::SceneryMapping;
+use crate::ui::rgba_texture;
+use raylib::prelude::*;
+use sf_assets::RgbaImage;
+use sf_core::{IRect, hash32};
+use sf_sim::{Material, RenderPalette, World};
+
+pub const FRINGE_COLUMNS: i32 = 64;
+pub const BOTTOM_ROWS: i32 = 32;
+pub const REBAKE_SECONDS: f32 = 1.0;
+const EDGE_MIN: i32 = 12;
+const EDGE_SPAN: i32 = 10;
+const EDGE_JITTER: u32 = 3;
+const EDGE_LATTICE: i32 = 6;
+const SEABED_LATTICE: i32 = 4;
+const SEABED_BUMP: i32 = 2;
+const SEABED_RAMP: i32 = 6;
+const DARKEN: [(i32, u8); 4] = [(16, 70), (20, 140), (24, 210), (28, 255)];
+const ABYSS: [u8; 3] = [5, 8, 14];
+const NOISE_SALT: u32 = 0xF21;
+const JITTER_SALT: u32 = 0xF22;
+const DITHER_SALT: u32 = 0xF23;
+const LEFT_SALT: u32 = 0x1;
+const RIGHT_SALT: u32 = 0x2;
+const FAR_PX: i32 = 65536;
+const CLEAR: [u8; 4] = [0, 0, 0, 0];
+
+type Pixel = [u8; 4];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EdgeColumns {
+    pub width: i32,
+    pub height: i32,
+    pub left: Vec<Pixel>,
+    pub right: Vec<Pixel>,
+    pub left_floor: i32,
+    pub right_floor: i32,
+    pub bottom: Vec<Pixel>,
+}
+
+pub fn image_size(grid: (i32, i32)) -> (i32, i32) {
+    (grid.0 + 2 * FRINGE_COLUMNS, grid.1 + BOTTOM_ROWS)
+}
+
+pub fn edges_touched(rect: IRect, grid: (i32, i32)) -> bool {
+    !rect.is_empty() && (rect.min_x <= 0 || rect.max_x >= grid.0 - 1 || rect.max_y >= grid.1 - 2)
+}
+
+fn smooth(seed: u32, position: i32, lattice: i32, range: i32) -> i32 {
+    let cell = position.div_euclid(lattice);
+    let offset = position.rem_euclid(lattice);
+    let at = |lattice_cell: i32| {
+        (hash32(seed, lattice_cell as u32, NOISE_SALT) % (range as u32 + 1)) as i32
+    };
+    let (from, to) = (at(cell), at(cell + 1));
+    from + (to - from) * offset / lattice
+}
+
+pub fn bottom_edge(x: i32, seed: u32, height: i32) -> i32 {
+    let jitter = (hash32(seed, x as u32, JITTER_SALT) % EDGE_JITTER) as i32;
+    height + EDGE_MIN + smooth(seed, x, EDGE_LATTICE, EDGE_SPAN) + jitter
+}
+
+pub fn inside_grid(rect: IRect, width: i32) -> IRect {
+    let shift = (-rect.min_x).max(0) - (rect.max_x - width + 1).max(0);
+    IRect::new(
+        rect.min_x + shift,
+        rect.min_y,
+        rect.max_x + shift,
+        rect.max_y,
+    )
+}
+
+pub fn edge_floor(world: &World, x: i32, sea: i32) -> i32 {
+    (sea..world.height())
+        .find(|&y| {
+            !matches!(
+                world.material(x, y),
+                Material::Water | Material::Empty | Material::Ice
+            )
+        })
+        .unwrap_or(world.height())
+}
+
+pub fn seabed_profile(floor: i32, bottom: i32, seed: u32, columns: i32) -> Vec<i32> {
+    (1..=columns)
+        .map(|distance| {
+            let descent = (distance - 1) * (bottom - floor) / (columns - 1).max(1);
+            let ramp = (distance - 1).min(SEABED_RAMP);
+            let bump = (smooth(seed, distance, SEABED_LATTICE, 2 * SEABED_BUMP) - SEABED_BUMP)
+                * ramp
+                / SEABED_RAMP;
+            (floor + descent + bump).max(floor)
+        })
+        .collect()
+}
+
+fn column_pixels(
+    world: &World,
+    rect: IRect,
+    palette: &RenderPalette,
+    water: WaterColors,
+) -> Vec<Pixel> {
+    let mut bytes = Vec::new();
+    world.write_rgba_with(rect, &mut bytes, palette);
+    paint_water(&mut bytes, rect, world, water);
+    bytes.as_chunks::<4>().0.to_vec()
+}
+
+pub fn sample_edges(
+    world: &World,
+    palette: &RenderPalette,
+    water: WaterColors,
+    sea: i32,
+) -> EdgeColumns {
+    let (width, height) = (world.width(), world.height());
+    let column = |x: i32| column_pixels(world, IRect::new(x, 0, x, height - 1), palette, water);
+    let bottom_rect = IRect::new(0, (height - 2).max(0), width - 1, height - 1);
+    EdgeColumns {
+        width,
+        height,
+        left: column(0),
+        right: column(width - 1),
+        left_floor: edge_floor(world, 0, sea),
+        right_floor: edge_floor(world, width - 1, sea),
+        bottom: column_pixels(world, bottom_rect, palette, water),
+    }
+}
+
+fn darkened(pixel: Pixel, y: i32, height: i32) -> Pixel {
+    let Some(&(_, strength)) = DARKEN.iter().rev().find(|(start, _)| y - height >= *start) else {
+        return pixel;
+    };
+    let amount = u32::from(strength);
+    let mix = |from: u8, to: u8| {
+        ((u32::from(from) * (255 - amount) + u32::from(to) * amount) / 255) as u8
+    };
+    let base = if pixel[3] == 0 {
+        [ABYSS[0], ABYSS[1], ABYSS[2]]
+    } else {
+        [pixel[0], pixel[1], pixel[2]]
+    };
+    [
+        mix(base[0], ABYSS[0]),
+        mix(base[1], ABYSS[1]),
+        mix(base[2], ABYSS[2]),
+        pixel[3].max(strength),
+    ]
+}
+
+struct Side<'a> {
+    column: &'a [Pixel],
+    floor: i32,
+    floor_here: i32,
+    x: i32,
+    seed: u32,
+    height: i32,
+}
+
+impl Side<'_> {
+    fn pixel(&self, y: i32) -> Pixel {
+        let last = self.height - 1;
+        let sunk = self.floor_here - self.floor;
+        if y < self.floor {
+            return self.column[y.min(last) as usize];
+        }
+        if y < self.floor_here {
+            return self.column[(self.floor - 1).clamp(0, last) as usize];
+        }
+        if y >= bottom_edge(self.x, self.seed, self.height) {
+            return CLEAR;
+        }
+        let source = (y - sunk).min(last);
+        let dither = (hash32(self.seed, self.x as u32, y as u32 ^ DITHER_SALT) & 1) as i32;
+        self.column[(source + dither).min(last) as usize]
+    }
+}
+
+fn put(image: &mut RgbaImage, x: i32, y: i32, pixel: Pixel) {
+    let index = (y as usize * image.width as usize + x as usize) * 4;
+    image.pixels[index..index + 4].copy_from_slice(&pixel);
+}
+
+pub fn compose(edges: &EdgeColumns, seed: u32) -> RgbaImage {
+    let (width, height) = (edges.width, edges.height);
+    let (image_width, image_height) = image_size((width, height));
+    let mut image = RgbaImage::new(image_width as u32, image_height as u32);
+    let bottom_target = height + BOTTOM_ROWS + SEABED_BUMP;
+    let sides = [
+        (&edges.left, edges.left_floor, seed ^ LEFT_SALT, true),
+        (&edges.right, edges.right_floor, seed ^ RIGHT_SALT, false),
+    ];
+    for (column, floor, side_seed, is_left) in sides {
+        let profile = seabed_profile(floor, bottom_target, side_seed, FRINGE_COLUMNS);
+        for distance in 1..=FRINGE_COLUMNS {
+            let (image_x, x) = if is_left {
+                (FRINGE_COLUMNS - distance, -distance)
+            } else {
+                (FRINGE_COLUMNS + width + distance - 1, width - 1 + distance)
+            };
+            let side = Side {
+                column,
+                floor,
+                floor_here: profile[(distance - 1) as usize],
+                x,
+                seed: side_seed,
+                height,
+            };
+            for y in 0..image_height {
+                put(&mut image, image_x, y, darkened(side.pixel(y), y, height));
+            }
+        }
+    }
+    for x in 0..width {
+        let edge = bottom_edge(x, seed, height);
+        for y in height..image_height {
+            let pixel = if y >= edge {
+                CLEAR
+            } else {
+                let row = (hash32(seed, x as u32, y as u32 ^ DITHER_SALT) & 1) as usize;
+                edges.bottom[row * width as usize + x as usize]
+            };
+            put(
+                &mut image,
+                FRINGE_COLUMNS + x,
+                y,
+                darkened(pixel, y, height),
+            );
+        }
+    }
+    image
+}
+
+pub struct Fringe {
+    texture: Texture2D,
+    grid: (i32, i32),
+}
+
+impl Fringe {
+    pub fn new(
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        image: &RgbaImage,
+        grid: (i32, i32),
+    ) -> Fringe {
+        Fringe {
+            texture: rgba_texture(rl, thread, image),
+            grid,
+        }
+    }
+
+    pub fn draw(&self, d: &mut impl RaylibDraw, mapping: &SceneryMapping) {
+        let (image_width, image_height) = image_size(self.grid);
+        let scale = mapping.scale;
+        let left = mapping.column_px(-FRINGE_COLUMNS as f32, 1.0);
+        let top = mapping.row_px(0);
+        let (width_px, height_px) = (image_width * scale, image_height * scale);
+        let tint = Color::WHITE;
+        d.draw_texture_pro(
+            &self.texture,
+            Rectangle::new(0.0, 0.0, image_width as f32, image_height as f32),
+            Rectangle::new(left as f32, top as f32, width_px as f32, height_px as f32),
+            Vector2::zero(),
+            0.0,
+            tint,
+        );
+        let far = |source_x: f32, dest_x: i32| {
+            (
+                Rectangle::new(source_x, 0.0, 1.0, image_height as f32),
+                Rectangle::new(dest_x as f32, top as f32, FAR_PX as f32, height_px as f32),
+            )
+        };
+        let (source, dest) = far(0.0, left - FAR_PX);
+        d.draw_texture_pro(&self.texture, source, dest, Vector2::zero(), 0.0, tint);
+        let (source, dest) = far((image_width - 1) as f32, left + width_px);
+        d.draw_texture_pro(&self.texture, source, dest, Vector2::zero(), 0.0, tint);
+        d.draw_rectangle(
+            left - FAR_PX,
+            top + height_px,
+            width_px + 2 * FAR_PX,
+            FAR_PX,
+            Color::new(ABYSS[0], ABYSS[1], ABYSS[2], 255),
+        );
+    }
+}
+
+pub fn fringe_seed(world_seed: u64) -> u32 {
+    (world_seed ^ (world_seed >> 32)) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::look::Look;
+    use sf_game::Season;
+
+    const WIDTH: i32 = 40;
+    const HEIGHT: i32 = 120;
+    const SEA: i32 = 30;
+    const BED: i32 = 100;
+
+    fn look() -> Look {
+        Look {
+            season: Season::Printemps,
+            holiday: None,
+        }
+    }
+
+    fn sea_world() -> World {
+        let mut world = World::new(WIDTH, HEIGHT, 4);
+        for x in 0..WIDTH {
+            for y in SEA..HEIGHT {
+                let material = if y >= HEIGHT - 2 {
+                    Material::Bedrock
+                } else if y >= BED {
+                    Material::Rock
+                } else {
+                    Material::Water
+                };
+                world.place(x, y, material);
+            }
+        }
+        world
+    }
+
+    fn edges() -> EdgeColumns {
+        let look = look();
+        sample_edges(&sea_world(), &look.palette(), look.water(), SEA)
+    }
+
+    fn pixel_at(image: &RgbaImage, x: i32, y: i32) -> Pixel {
+        let color = image.get(x as u32, y as u32);
+        [color.r, color.g, color.b, color.a]
+    }
+
+    #[test]
+    fn off_grid_sea_matches_the_edge_column_colors() {
+        let edges = edges();
+        assert_eq!(edges.left_floor, BED);
+        let image = compose(&edges, 9);
+        for distance in 1..=FRINGE_COLUMNS {
+            let left = FRINGE_COLUMNS - distance;
+            let right = FRINGE_COLUMNS + WIDTH + distance - 1;
+            for y in 0..BED {
+                assert_eq!(
+                    pixel_at(&image, left, y),
+                    edges.left[y as usize],
+                    "{distance} {y}"
+                );
+                assert_eq!(
+                    pixel_at(&image, right, y),
+                    edges.right[y as usize],
+                    "{distance} {y}"
+                );
+            }
+        }
+        let water = look().water();
+        assert_eq!(
+            edges.left[SEA as usize],
+            [
+                water.surface.r,
+                water.surface.g,
+                water.surface.b,
+                water.surface.a
+            ]
+        );
+        assert_eq!(
+            edges.left[BED as usize - 1],
+            [water.deep.r, water.deep.g, water.deep.b, water.deep.a]
+        );
+    }
+
+    #[test]
+    fn seabed_profile_starts_at_the_edge_floor() {
+        for seed in 0..32 {
+            let profile = seabed_profile(
+                BED,
+                HEIGHT + BOTTOM_ROWS + SEABED_BUMP,
+                seed,
+                FRINGE_COLUMNS,
+            );
+            assert_eq!(profile.len(), FRINGE_COLUMNS as usize);
+            assert_eq!(profile[0], BED);
+            assert!(profile.iter().all(|&floor| floor >= BED));
+            assert!(profile[FRINGE_COLUMNS as usize - 1] >= HEIGHT + BOTTOM_ROWS);
+            assert!(
+                profile
+                    .windows(2)
+                    .all(|pair| pair[1] >= pair[0] - 2 * SEABED_BUMP)
+            );
+        }
+    }
+
+    #[test]
+    fn grid_bottom_edge_is_not_straight() {
+        let image = compose(&edges(), 5);
+        let mut ends: Vec<i32> = (0..480).map(|x| bottom_edge(x, 5, HEIGHT)).collect();
+        assert!(
+            ends.iter()
+                .all(|&end| (HEIGHT + 12..=HEIGHT + 24).contains(&end))
+        );
+        ends.sort_unstable();
+        ends.dedup();
+        assert!(ends.len() >= 8, "{ends:?}");
+        for x in 0..WIDTH {
+            let end = bottom_edge(x, 5, HEIGHT);
+            assert_eq!(pixel_at(&image, FRINGE_COLUMNS + x, HEIGHT)[3], 255);
+            if end < HEIGHT + DARKEN[0].0 {
+                assert_eq!(pixel_at(&image, FRINGE_COLUMNS + x, end)[3], 0);
+                assert_eq!(pixel_at(&image, FRINGE_COLUMNS + x, end - 1)[3], 255);
+            }
+        }
+    }
+
+    #[test]
+    fn the_abyss_is_opaque_below_the_fringe() {
+        let image = compose(&edges(), 5);
+        let last = image.height as i32 - 1;
+        for x in 0..image.width as i32 {
+            let pixel = pixel_at(&image, x, last);
+            assert_eq!(pixel[3], 255);
+            assert_eq!(pixel[..3], ABYSS);
+        }
+    }
+
+    #[test]
+    fn rects_outside_the_grid_sample_the_edge_column() {
+        assert_eq!(
+            inside_grid(IRect::new(-7, 3, -3, 12), 40),
+            IRect::new(0, 3, 4, 12)
+        );
+        assert_eq!(
+            inside_grid(IRect::new(38, 3, 42, 12), 40),
+            IRect::new(35, 3, 39, 12)
+        );
+        assert_eq!(
+            inside_grid(IRect::new(10, 3, 14, 12), 40),
+            IRect::new(10, 3, 14, 12)
+        );
+    }
+
+    #[test]
+    fn only_edge_changes_stale_the_fringe() {
+        let grid = (480, 270);
+        assert!(edges_touched(IRect::new(0, 10, 3, 20), grid));
+        assert!(edges_touched(IRect::new(470, 10, 479, 20), grid));
+        assert!(edges_touched(IRect::new(100, 260, 120, 269), grid));
+        assert!(!edges_touched(IRect::new(100, 10, 120, 20), grid));
+        assert!(!edges_touched(IRect::EMPTY, grid));
+    }
+}

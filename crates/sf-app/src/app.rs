@@ -2873,7 +2873,7 @@ impl App {
         if !manual_pan {
             run.camera.center = focus;
         }
-        run.camera.clamp_to(world_size);
+        run.camera.clamp_beyond(world_size, game.outside_reach());
         let mut view_camera = run.camera;
         let shake = if graphics.screen_shake {
             run.effects.shake()
@@ -2904,6 +2904,8 @@ impl App {
         );
         let upload_started = self.rl.get_time();
         run.grid.set_cave_wall(self.bench_scenery);
+        run.grid
+            .set_fringe((game.outside_reach() > 0).then(|| sea_level(world_size.1)));
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;

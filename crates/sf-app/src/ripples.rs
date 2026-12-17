@@ -139,6 +139,7 @@ impl Ripples {
 }
 
 pub fn surface_row(world: &World, x: i32, from_row: i32) -> Option<i32> {
+    let x = x.clamp(0, world.width() - 1);
     let mut row = (0..=SURFACE_REACH)
         .map(|rise| from_row - rise)
         .find(|&row| world.material(x, row) == Material::Water)?;
