@@ -1,5 +1,5 @@
 use sf_core::IRect;
-use sf_sim::{CLUSTER_DESTROY, CLUSTER_FALL, Material, NodeClass, World};
+use sf_sim::{CLUSTER_DESTROY, CLUSTER_FALL, Cell, Material, NodeClass, World};
 
 fn fill(world: &mut World, rect: IRect, mat: Material) {
     for y in rect.min_y..=rect.max_y {
@@ -130,15 +130,27 @@ fn medium_floating_clusters_fall_as_grains() {
     let cells = solid_count(&world, slab);
     assert!(cells > CLUSTER_DESTROY && cells <= CLUSTER_FALL);
     world.explode(45, 44, 5);
-    assert_eq!(world.count(Material::Dirt), 0);
-    assert_eq!(world.count(Material::Sand), cells);
-    assert!(world.material(44, 20) == Material::Sand);
+    assert_eq!(world.count(Material::Sand), 0);
+    assert_eq!(world.count(Material::Dirt), cells);
+    assert!(world.get(44, 20).flags & Cell::FLAG_FALLING != 0);
     for _ in 0..400 {
         world.step();
     }
-    assert_eq!(world.count(Material::Sand), cells);
+    assert_eq!(world.count(Material::Dirt), cells);
+    assert_eq!(world.count(Material::Sand), 0);
     assert_eq!(solid_count(&world, slab), 0);
     assert!(world.is_settled());
+    for y in 0..world.height() {
+        for x in 0..world.width() {
+            assert_eq!(world.get(x, y).flags & Cell::FLAG_FALLING, 0, "({x}, {y})");
+        }
+    }
+    assert!(
+        world
+            .clusters(world.bounds())
+            .iter()
+            .all(|cluster| cluster.anchored)
+    );
 }
 
 #[test]

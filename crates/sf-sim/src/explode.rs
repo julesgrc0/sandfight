@@ -91,7 +91,11 @@ impl World {
         for (x, y, fate) in plan {
             match fate {
                 Fate::Destroy => self.release_loose_cell(x, y, blast),
-                Fate::Fall => self.place(x, y, Material::Sand),
+                Fate::Fall => {
+                    let cell = self.get(x, y);
+                    let flags = cell.flags | Cell::FLAG_FALLING;
+                    self.set(x, y, Cell { flags, ..cell });
+                }
             }
         }
     }
