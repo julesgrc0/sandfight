@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 11] = [
+const SPRITE_FILES: [(&str, &str); 12] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -48,6 +48,10 @@ const SPRITE_FILES: [(&str, &str); 11] = [
     (
         "data/sprites/sky.sfs",
         include_str!("../data/sprites/sky.sfs"),
+    ),
+    (
+        "data/sprites/decor.sfs",
+        include_str!("../data/sprites/decor.sfs"),
     ),
 ];
 
@@ -142,10 +146,18 @@ pub enum SpriteId {
     CloudPuff,
     SkyBoat,
     SkyFloe,
+    DecorFlower,
+    DecorBush,
+    DecorPebble,
+    DecorMushroom,
+    DecorReed,
+    DecorCactus,
+    DecorDryGrass,
+    DecorLeaves,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 72] = [
+    pub const ALL: [SpriteId; 80] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -218,6 +230,14 @@ impl SpriteId {
         SpriteId::CloudPuff,
         SpriteId::SkyBoat,
         SpriteId::SkyFloe,
+        SpriteId::DecorFlower,
+        SpriteId::DecorBush,
+        SpriteId::DecorPebble,
+        SpriteId::DecorMushroom,
+        SpriteId::DecorReed,
+        SpriteId::DecorCactus,
+        SpriteId::DecorDryGrass,
+        SpriteId::DecorLeaves,
     ];
 
     pub fn name(self) -> &'static str {
@@ -294,6 +314,14 @@ impl SpriteId {
             SpriteId::CloudPuff => "cloud_puff",
             SpriteId::SkyBoat => "sky_boat",
             SpriteId::SkyFloe => "sky_floe",
+            SpriteId::DecorFlower => "decor_flower",
+            SpriteId::DecorBush => "decor_bush",
+            SpriteId::DecorPebble => "decor_pebble",
+            SpriteId::DecorMushroom => "decor_mushroom",
+            SpriteId::DecorReed => "decor_reed",
+            SpriteId::DecorCactus => "decor_cactus",
+            SpriteId::DecorDryGrass => "decor_dry_grass",
+            SpriteId::DecorLeaves => "decor_leaves",
         }
     }
 }

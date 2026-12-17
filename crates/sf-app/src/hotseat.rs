@@ -1,7 +1,7 @@
 use crate::setup::{LocalSetup, Seat};
 use sf_core::{IRect, IVec2, Rng};
 use sf_game::launch::LaunchStep;
-use sf_game::mapgen::generate;
+use sf_game::mapgen::generate_scene;
 use sf_game::{
     Bot, BuildCanvas, Game, GameSettings, Phase, TerrainMode, TickInput, ZoneData, assemble_world,
     zone_rect,
@@ -179,16 +179,18 @@ impl HotSeatBuild {
         };
         let seats = self.setup.seats.clone();
         let started = clock();
-        let world = match self.setup.settings.terrain {
-            TerrainMode::Generated => generate(&self.setup.settings, seats.len(), self.seed),
-            TerrainMode::Drawn => {
-                assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed)
-            }
+        let (world, interiors) = match self.setup.settings.terrain {
+            TerrainMode::Generated => generate_scene(&self.setup.settings, seats.len(), self.seed),
+            TerrainMode::Drawn => (
+                assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed),
+                Vec::new(),
+            ),
         };
         let ended = clock();
         record("world", started, ended);
         let started = clock();
-        let game = Game::new(self.setup.settings.clone(), seats.len(), &world, self.seed);
+        let game = Game::new(self.setup.settings.clone(), seats.len(), &world, self.seed)
+            .with_interiors(interiors);
         let ended = clock();
         record("Game::new", started, ended);
         let started = clock();

@@ -444,7 +444,14 @@ impl GridView {
         viewport: &ViewRect,
         background: Rgba,
     ) {
-        self.render_with(rl, thread, camera, viewport, background, |_, _| {});
+        self.render_with(
+            rl,
+            thread,
+            camera,
+            viewport,
+            background,
+            (|_, _| {}, |_, _| {}),
+        );
     }
 
     pub fn render_with(
@@ -454,7 +461,10 @@ impl GridView {
         camera: &Camera,
         viewport: &ViewRect,
         background: Rgba,
-        under: impl FnOnce(&mut RaylibTextureMode<'_, '_, RaylibHandle>, SceneryMapping),
+        (under, over): (
+            impl FnOnce(&mut RaylibTextureMode<'_, '_, RaylibHandle>, SceneryMapping),
+            impl FnOnce(&mut RaylibTextureMode<'_, '_, RaylibHandle>, SceneryMapping),
+        ),
     ) {
         let screen = (viewport.w, viewport.h);
         let wanted = camera.covering_size(screen);
@@ -476,6 +486,7 @@ impl GridView {
             baked.draw(&mut mode, &mapping);
         }
         mode.draw_texture(&self.texture, -origin.0, -origin.1, Color::WHITE);
+        over(&mut mode, mapping);
     }
 
     pub fn draw_cover(&self, d: &mut impl RaylibDraw, screen: (i32, i32)) {

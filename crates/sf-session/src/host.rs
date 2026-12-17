@@ -3,7 +3,7 @@ use crate::protocol::{
     RejectReason, decode, encode, sanitize_chat, sanitize_name, unique_name,
 };
 use sf_core::IRect;
-use sf_game::mapgen::generate;
+use sf_game::mapgen::generate_scene;
 use sf_game::{
     BuildCanvas, Game, GameEvent, GameSettings, Phase, TerrainMode, TickInput, ZoneData,
     assemble_world,
@@ -626,13 +626,15 @@ impl<T: Transport> HostSession<T> {
 
     fn begin_match(&mut self) {
         let player_count = self.players.len();
-        let world = match self.settings.terrain {
-            TerrainMode::Generated => generate(&self.settings, player_count, self.seed),
-            TerrainMode::Drawn => {
-                assemble_world(&self.settings, player_count, &self.zones, self.seed)
-            }
+        let (world, interiors) = match self.settings.terrain {
+            TerrainMode::Generated => generate_scene(&self.settings, player_count, self.seed),
+            TerrainMode::Drawn => (
+                assemble_world(&self.settings, player_count, &self.zones, self.seed),
+                Vec::new(),
+            ),
         };
-        let game = Game::new(self.settings.clone(), player_count, &world, self.seed);
+        let game = Game::new(self.settings.clone(), player_count, &world, self.seed)
+            .with_interiors(interiors);
         let message = Message::MatchStart {
             map: compress(&world.snapshot()),
             seed: self.seed,

@@ -16,6 +16,7 @@ pub mod objects;
 pub mod path;
 pub mod projectile;
 pub mod save;
+pub mod scene;
 pub mod season;
 pub mod settings;
 pub mod spawn;
@@ -36,6 +37,10 @@ pub use input::{Buttons, Command, TickInput};
 pub use objects::{CrateKind, Mine, SupplyCrate};
 pub use projectile::{Projectile, ProjectileStep, step_projectile};
 pub use save::LoadError;
+pub use scene::{
+    BuildingInterior, BuildingKind, DecorForm, DecorKind, DecorLook, DecorSprite, MapScene,
+    decor_look,
+};
 pub use season::{Season, SeasonMode};
 pub use settings::{AimGuide, CrateRate, GameSettings, MapSize, TerrainMode};
 pub use spawn::drop_positions;

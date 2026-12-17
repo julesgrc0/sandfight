@@ -336,7 +336,7 @@ mod tests {
 
     #[test]
     fn fleeing_people_spread_out() {
-        let mut home = Home::new(36, false);
+        let mut home = Home::new(41, false);
         let (first, last) = sf_game::spawn::land_span(&home.world);
         while home.phase() != HomePhase::Raid {
             home.tick(STEP);

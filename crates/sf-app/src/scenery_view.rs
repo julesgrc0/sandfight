@@ -151,6 +151,14 @@ fn sprite_ids() -> impl Iterator<Item = SpriteId> {
         SpriteId::CloudPuff,
         SpriteId::SkyBoat,
         SpriteId::SkyFloe,
+        SpriteId::DecorFlower,
+        SpriteId::DecorBush,
+        SpriteId::DecorPebble,
+        SpriteId::DecorMushroom,
+        SpriteId::DecorReed,
+        SpriteId::DecorCactus,
+        SpriteId::DecorDryGrass,
+        SpriteId::DecorLeaves,
     ]
     .into_iter()
 }
@@ -233,6 +241,10 @@ impl SceneryView {
             self.reload_sprites(rl, thread, look);
             self.look = Some(look);
         }
+    }
+
+    pub fn sprite_texture(&self, id: SpriteId, frame: usize) -> Option<&Texture2D> {
+        self.sprites[id as usize].get(frame)
     }
 
     fn fill_rows(d: &mut impl RaylibDraw, mapping: &SceneryMapping, rows: (i32, i32), tint: Rgba) {

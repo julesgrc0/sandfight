@@ -61,6 +61,7 @@ use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::ripples::{RippleMode, Ripples, Swimmer, blast_surface, surface_row};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
+use crate::scene_view::{BuildingTextures, InteriorFade, draw_decor, draw_dim, dust_palette};
 use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::SceneryView;
 use crate::screens::{
@@ -99,7 +100,7 @@ use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
 use sf_game::mapgen::sea_level;
-use sf_game::{Aiming, Game, GameEvent, GameSettings, Season, TickInput, WIND_MAX};
+use sf_game::{Aiming, Game, GameEvent, GameSettings, MapScene, Season, TickInput, WIND_MAX};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -251,11 +252,16 @@ struct MatchRun {
     pointer: PointerGesture,
     hud_anim: HudAnim,
     seen_round: u32,
+    scene: MapScene,
+    scene_round: u32,
+    buildings: BuildingTextures,
+    interior_fade: InteriorFade,
     round_summary: Option<(u32, Option<u8>)>,
     match_winner: Option<u8>,
 }
 
 const ANNOUNCE_LIFT: i32 = 6;
+const DECOR_DUST_RADIUS: i32 = 2;
 
 fn local_human_turn(seats: &[Seat], source: &MatchSource, game: &Game) -> bool {
     let Some(active) = game.active_player() else {
@@ -1067,6 +1073,10 @@ impl App {
             pointer: PointerGesture::default(),
             hud_anim: HudAnim::new(),
             seen_round: 1,
+            scene: MapScene::default(),
+            scene_round: 0,
+            buildings: BuildingTextures::default(),
+            interior_fade: InteriorFade::new(),
             round_summary: None,
             match_winner: None,
         });
@@ -2926,6 +2936,7 @@ impl App {
                 match event {
                     GameEvent::Explosion { x, y, radius } => {
                         blasts.push((x as f32, y as f32));
+                        run.scene.explode(x, y, radius);
                         run.effects.explode(x, y, radius);
                         if let Some(row) = blast_surface(source.game()?.world(), x, y, radius) {
                             run.ripples.splash(
@@ -2994,6 +3005,24 @@ impl App {
             .map(|_| dirty.clone())
             .unwrap_or_default();
         let game = source.game()?;
+        if run.scene_round != game.round() {
+            run.scene_round = game.round();
+            run.scene = game.scene().clone();
+            run.buildings.invalidate();
+            run.interior_fade.reset();
+        }
+        for rect in &dirty {
+            for sprite in run.scene.prune(game.world(), *rect) {
+                if graphics.particles != ParticleLevel::None {
+                    run.particles.burst(
+                        (sprite.x, sprite.y - 1),
+                        DECOR_DUST_RADIUS,
+                        &dust_palette(&sprite, game.season()),
+                        graphics.particles,
+                    );
+                }
+            }
+        }
         run.tracker.observe(game.units(), game.tick());
         run.reactions.sense(game, frame_seconds);
         let chat_bubbles = run
@@ -3136,6 +3165,19 @@ impl App {
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
+        let followed = watched
+            .map(|point| (point.0 as i32, point.1 as i32))
+            .or_else(|| {
+                game.active_unit()
+                    .and_then(|id| game.units().get(usize::from(id)))
+                    .map(|unit| {
+                        let center = unit.center();
+                        (center.x, center.y)
+                    })
+            });
+        run.interior_fade
+            .update(dt, followed.and_then(|(x, y)| run.scene.interior_at(x, y)));
+        run.buildings.sync(&mut self.rl, &self.thread, &run.scene);
         let look = Look::resolve(game.season(), self.launch_theme);
         run.grid.set_look(look);
         self.battle
@@ -3212,6 +3254,8 @@ impl App {
         let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
         let scenery_view = &self.scenery_view;
         let scenery = run.scenery.as_ref();
+        let (buildings, map_scene) = (&run.buildings, &run.scene);
+        let (match_season, dim) = (game.season(), run.interior_fade.dim());
         let mut draw_ms = 0.0;
         run.grid.render_with(
             &mut self.rl,
@@ -3219,15 +3263,22 @@ impl App {
             &view_camera,
             &viewport,
             sky,
-            |mode, mapping| {
-                if let Some(scenery) = scenery {
-                    let started = measure.then(std::time::Instant::now);
-                    scenery_view.draw(mode, scenery, &mapping, scenery_seconds);
-                    if let Some(started) = started {
-                        draw_ms = started.elapsed().as_secs_f32() * 1000.0;
+            (
+                |mode, mapping| {
+                    if let Some(scenery) = scenery {
+                        let started = measure.then(std::time::Instant::now);
+                        scenery_view.draw(mode, scenery, &mapping, scenery_seconds);
+                        if let Some(started) = started {
+                            draw_ms = started.elapsed().as_secs_f32() * 1000.0;
+                        }
                     }
-                }
-            },
+                    buildings.draw(mode, &mapping, map_scene);
+                },
+                |mode, mapping| {
+                    draw_decor(mode, scenery_view, &mapping, map_scene, match_season);
+                    draw_dim(mode, &mapping, map_scene, dim);
+                },
+            ),
         );
         if let Some(probe) = self.probe.as_mut() {
             probe.record(FrameSample {

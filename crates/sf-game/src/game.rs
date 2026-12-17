@@ -6,6 +6,7 @@ use crate::input::{Buttons, Command, TickInput};
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
 use crate::projectile::{Projectile, ProjectileStep, step_projectile};
+use crate::scene::{BuildingInterior, MapScene};
 use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
@@ -88,6 +89,8 @@ pub struct Game {
     pub(crate) lava_level: i32,
     pub(crate) season: Option<Season>,
     pub(crate) flyovers: Vec<Flyover>,
+    #[serde(skip)]
+    pub(crate) scene: MapScene,
 }
 
 pub(crate) fn aim_direction(unit: &Unit) -> FxVec2 {
@@ -175,6 +178,7 @@ impl Game {
             lava_level: 0,
             season: None,
             flyovers: Vec::new(),
+            scene: MapScene::scan(map, map.seed()),
             settings,
         };
         game.begin_season();
@@ -1009,16 +1013,28 @@ impl Game {
         Some(first as u8)
     }
 
-    fn fresh_world(&self) -> World {
+    fn fresh_world(&self) -> (World, Vec<BuildingInterior>) {
         if self.settings.terrain == TerrainMode::Generated {
             let round_seed = Rng::new(self.world.seed() ^ u64::from(self.round)).next_u64();
-            return mapgen::generate(&self.settings, self.player_count, round_seed);
+            return mapgen::generate_scene(&self.settings, self.player_count, round_seed);
         }
-        World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone())
+        let world = World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone());
+        (world, Vec::new())
+    }
+
+    pub fn scene(&self) -> &MapScene {
+        &self.scene
+    }
+
+    pub fn with_interiors(mut self, interiors: Vec<BuildingInterior>) -> Game {
+        self.scene = self.scene.with_interiors(interiors);
+        self
     }
 
     pub(crate) fn restart_round(&mut self) {
-        self.world = self.fresh_world();
+        let (world, interiors) = self.fresh_world();
+        self.scene = MapScene::scan(&world, world.seed()).with_interiors(interiors);
+        self.world = world;
         self.units.clear();
         self.projectiles.clear();
         self.drill = None;
