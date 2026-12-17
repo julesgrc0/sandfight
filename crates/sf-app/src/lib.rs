@@ -35,6 +35,7 @@ pub mod input;
 pub mod interp;
 pub mod key_names;
 pub mod keymap;
+pub mod launch_log;
 pub mod layout;
 pub mod liquids;
 pub mod look;

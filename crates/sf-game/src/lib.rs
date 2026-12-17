@@ -9,6 +9,7 @@ pub mod explosion;
 pub mod flyover;
 pub mod game;
 pub mod input;
+pub mod launch;
 pub mod mapgen;
 pub mod objects;
 pub mod path;

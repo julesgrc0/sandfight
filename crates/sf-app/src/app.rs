@@ -135,6 +135,16 @@ fn read_input(rl: &RaylibHandle) -> FrameInput {
     }
 }
 
+#[cfg(target_os = "emscripten")]
+fn launch_timings_requested() -> bool {
+    crate::launch_log::timings_requested(&crate::web::page_search())
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn launch_timings_requested() -> bool {
+    false
+}
+
 #[cfg(not(target_os = "emscripten"))]
 fn timed<T>(_rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     let start = std::time::Instant::now();
@@ -424,6 +434,7 @@ pub struct App {
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
     probe: Option<BenchProbe>,
+    launch_timings: bool,
     bench_scenery: bool,
     menu_probe: Option<MenuProbe>,
     key_names: KeyNames,
@@ -547,6 +558,7 @@ impl App {
             dev_menu,
             launch_theme,
             probe: None,
+            launch_timings: launch_timings_requested(),
             bench_scenery: true,
             menu_probe: None,
             key_names: KeyNames::default(),
@@ -907,6 +919,16 @@ impl App {
         }
     }
 
+    fn logs_launch(&self) -> bool {
+        self.launch_timings || self.probe.is_some() || self.settings.graphics.show_stats
+    }
+
+    fn log_launch_since(&self, label: &str, started: f64) {
+        if self.logs_launch() {
+            crate::launch_log::report(label, (self.rl.get_time() - started) * 1000.0);
+        }
+    }
+
     fn start_match_seeded(&mut self, seed: u64) {
         let settings = self.setup.settings.sanitized();
         let seats = self.setup.seats.clone();
@@ -950,12 +972,14 @@ impl App {
         let world_size = settings.map_size.dimensions();
         let screen = screen_size(&self.rl);
         let camera = Camera::fit(world_size, screen);
+        let started = self.rl.get_time();
         let mut grid = GridView::new(
             &mut self.rl,
             &self.thread,
             world_size,
             camera.target_size(screen),
         );
+        self.log_launch_since("grid create", started);
         grid.set_upload_interval(self.settings.graphics.terrain_interval());
         self.stats = FrameStats::new();
         let material = settings
@@ -966,7 +990,9 @@ impl App {
         let mut brush = Brush::new();
         brush.tool = Tool::Paint(material);
         let skins = resolved_skins(&skins);
+        let started = self.rl.get_time();
         self.battle.set_skins(&mut self.rl, &self.thread, &skins);
+        self.log_launch_since("set skins", started);
         self.run = Some(MatchRun {
             teams: skins.iter().map(|skin| skin.color).collect(),
             seats,
@@ -2306,7 +2332,18 @@ impl App {
             }
         } else {
             let Some(current) = run.build.as_ref().and_then(HotSeatBuild::current) else {
-                let local = run.build.take()?.into_match();
+                let started = self.rl.get_time();
+                let mut clock = || self.rl.get_time();
+                let (local, steps) = run.build.take()?.into_match_timed(&mut clock);
+                if self.logs_launch() {
+                    for step in &steps {
+                        crate::launch_log::report(
+                            &format!("into_match {}", step.name),
+                            step.millis,
+                        );
+                    }
+                }
+                self.log_launch_since("into_match", started);
                 run.source = Some(MatchSource::Local(Box::new(local)));
                 run.enter_battle(screen);
                 self.blank_frame();
@@ -2883,7 +2920,13 @@ impl App {
         let sea = sea_level(world_height);
         if self.bench_scenery && run.scenery.is_none() {
             let seed = game.world().seed() ^ u64::from(game.round());
+            if self.logs_launch() {
+                crate::launch_log::report("first upload", f64::from(upload_ms));
+            }
+            let started = self.rl.get_time();
             self.scenery_view.set_seed(&mut self.rl, &self.thread, seed);
+            self.log_launch_since("scenery set_seed", started);
+            let started = self.rl.get_time();
             let mut scenery = Scenery::new(
                 SceneryConfig {
                     world: world_size,
@@ -2893,7 +2936,13 @@ impl App {
                 look.sprites(),
                 graphics.particles,
             );
-            scenery.place_floaters(&open_sea_runs(game.world(), sea));
+            self.log_launch_since("scenery new", started);
+            let started = self.rl.get_time();
+            let runs = open_sea_runs(game.world(), sea);
+            self.log_launch_since("open_sea_runs", started);
+            let started = self.rl.get_time();
+            scenery.place_floaters(&runs);
+            self.log_launch_since("place_floaters", started);
             run.scenery = Some(scenery);
         }
         let measure = crate::bench::measures_scenery(self.probe.is_some());

@@ -155,3 +155,24 @@ Bancs en release (ignorés par défaut) : cargo test --release -p sf-app --lib -
 - Scenery::advance, 90 s simulées à 60 images par seconde, carte 960 x 540, 10 nuages proches, 6 lointains, 2 vols, 2 flotteurs et 4 avions : 0,0002 ms en moyenne, 0,0017 ms au pire (budget 0,05 ms).
 - Paroi des grottes, envoi entier d'une carte Huge (960 x 540) : 0,785 ms sans paroi, 1,245 ms avec (écriture RGBA, lignes de ciel et remplacement), soit environ +0,46 ms, payés seulement aux envois entiers et aux rectangles sales.
 - Dessin du décor : non mesuré (aucune fenêtre ne peut s'ouvrir dans l'environnement de travail) ; le banc graphique reste à lancer. Au pire environ 80 quads : 4 bandes, 3 damiers, 1 bande d'îles, 4 rectangles de mer, 32 reflets, 6 nuages lointains, 10 proches, une dizaine de bouffées, 14 oiseaux et 2 flotteurs.
+
+## Lancement d'une partie et simulation au repos
+
+Mesures en release, Apple M4, avant et après ce lot (aucune optimisation n'a été nécessaire : les budgets sont tenus, seul l'outillage de mesure est ajouté).
+
+Natif, `cargo run --release -p sf-game --example match_start_timing` (graines 1 à 32, 2 et 4 joueurs, 1 à 3 bots), au pire cas de chaque taille, somme de generate + Game::new + Bot::new + premier Game::step :
+
+| Taille | Total moyen | Total au pire | Budget |
+| --- | --- | --- | --- |
+| Petite | 4 à 7 ms | 15 ms | |
+| Moyenne | 9,4 ms | 10,8 ms | 20 ms |
+| Grande | 18 ms | 20 ms | |
+| Immense | 41,5 ms | 46,3 ms | 60 ms |
+
+Détail Immense : generate 39 ms en moyenne (44 à 53 ms au pire), Game::new 1,9 ms, premier step 1,8 ms, Bot::new moins de 0,01 ms. Une passe réalisée sous charge a montré 57 ms en Moyenne et 51 ms de generate : bruit de la machine, non reproduit sur deux passes calmes.
+
+Web (Chromium headless, SwiftShader, 1280x720, Immense, 1 bot, 5 lancements), journal `?timings` de la console : grid create 1,3 à 1,6 ms, into_match 47 à 55 ms (world 42 à 50 ms, Game::new 4,4 à 5,0 ms, bots 0 ms), premier envoi de la texture 2,8 à 3,1 ms, set_seed 0,1 ms, Scenery::new 0 ms, open_sea_runs 0,7 à 1,3 ms, place_floaters 0 ms. La tâche longue observée au lancement dure 50 à 58 ms ; aucune étape ne dépasse 150 ms. Le blocage de 1 024 ms relevé auparavant n'a pas été reproduit dans cet environnement.
+
+Au repos, `cargo run --release -p sf-game --example idle_step_timing` (ticks 180 à 1 200, 8 graines, via Game::step) : moyenne de 0,006 à 0,017 ms par tick (Immense 0,012 ms à 2 joueurs, 0,017 ms à 4), maximum 0,12 ms, 0 chunk éveillé sur toutes les tailles. Budget de 0,2 ms tenu ; la génération d'une île laisse déjà le monde stabilisé, aucune correction ni test de chunks éveillés n'est nécessaire.
+
+Outillage : `sf_game::launch::match_start_steps` renvoie les étapes nommées avec une horloge injectée ; l'application journalise ses étapes (grid create, set skins, into_match et ses sous-étapes, first upload, scenery set_seed, scenery new, open_sea_runs, place_floaters) quand l'URL contient `?timings`, quand F3 est actif ou pendant le banc.

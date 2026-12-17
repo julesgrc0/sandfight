@@ -190,3 +190,9 @@ Les paramètres des 30 sons vivent dans `crates/sf-assets/data/sounds.sfx` (form
 Une seule fonction, `water_colors(look)` (`look.rs`), donne la couleur de surface, de corps et de fond de l'eau : la palette du terrain (corps) et `sea_colors` du décor (horizon, bande proche, fond) la lisent toutes les deux, donc les deux eaux ne peuvent plus diverger. La surface et le fond ne passent pas par la palette de sf-sim (déterministe, indexée par matériau et nuance) : `GridView` les peint pendant l'écriture des rectangles sales (`paint_water`, comme la paroi des grottes), ce qui évite une passe supplémentaire par image. Comme la surface dépend de la cellule du dessus, chaque rectangle sale est étendu d'une rangée vers le bas avant l'envoi.
 
 Les ondes (`ripples.rs`), le voile des liquides et la bouée (`liquids.rs`) sont de la présentation en f32 : ils ne touchent ni sf-sim ni sf-game. Les tampons du voile sont réutilisés (`RefCell` dans `BattleView`) pour éviter toute allocation par image. Les flammes passent par le système de particules existant (`Particles::ignite`). Les bouffées de nuage proches d'un avion sont redessinées après les avions par `SceneryView::draw_foreground`.
+
+## Mesure du lancement d'une partie
+
+- sf_game::launch::match_start_steps chronomètre generate, Game::new, chaque Bot::new et le premier Game::step avec une horloge passée en paramètre (le module n'appelle aucune horloge lui-même, la simulation reste sans temps). Les exemples match_start_timing et idle_step_timing l'utilisent avec std::time::Instant.
+- HotSeatBuild::into_match_timed renvoie les étapes world, Game::new et bots avec l'horloge de raylib (rl.get_time), valable sur le web ; into_match l'appelle avec une horloge nulle.
+- Le journal de lancement de l'application (module launch_log) écrit sur la sortie standard, donc dans la console du navigateur, seulement si l'URL contient `timings`, si F3 est actif ou si le banc est en cours.
