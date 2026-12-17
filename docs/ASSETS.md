@@ -166,7 +166,7 @@ L'en-tête `font 11 9` donne des glyphes de 11 lignes, la ligne de base passant 
 
 ## Icônes d'interface
 
-Les icônes d'interface sont uniquement des icônes Lucide (`lucide-static` 1.91.0, licence ISC, voir `CREDITS.md`). Les SVG d'origine et la licence sont dans `crates/sf-assets/vendor/lucide/`, leur version 16x16 dans `crates/sf-assets/data/icons16.sfs`, un fichier généré.
+Les icônes d'interface sont uniquement des icônes Lucide (`lucide-static` 1.91.0, licence ISC, voir la page `/credits` du site). Les SVG d'origine et la licence sont dans `crates/sf-assets/vendor/lucide/`, leur version 16x16 dans `crates/sf-assets/data/icons16.sfs`, un fichier généré.
 
 `IconSet::load()` lit ce fichier, intégré au binaire, et range chaque masque sous son `Icon`. `size()` vaut 16, `mask(icon)` renvoie le masque et `render(icon, couleur)` l'image RGBA, l'encre dans la couleur demandée, le reste transparent.
 
@@ -227,7 +227,7 @@ Regarder la planche concernée après chaque modification d'un sprite, d'un glyp
 1. Lire la dernière version de `lucide-static` sur `https://registry.npmjs.org/lucide-static`, télécharger l'archive dans un dossier temporaire neuf et l'extraire avec `tar`, sans rien exécuter du paquet.
 2. Copier dans `crates/sf-assets/vendor/lucide/` le fichier `icons/<nom>.svg` de chaque nom renvoyé par `Icon::lucide_name` et le fichier `LICENSE`, rien d'autre. Si Lucide a renommé une icône, mettre à jour `Icon::lucide_name` et la liste `LUCIDE_NAMES` de `tests/icons.rs`.
 3. Lancer `cargo run -p sf-assets --example rasterize_icons`, puis `cargo test -p sf-assets`, et regarder `icons.png`.
-4. Mettre à jour la version dans `CREDITS.md` et dans ce document.
+4. Mettre à jour la version dans `web/src/lib/credits.ts` et dans ce document.
 
 ## Éditeur de sprites et d'animations
 

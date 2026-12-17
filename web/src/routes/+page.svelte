@@ -7,15 +7,15 @@
 	import Play from '@lucide/svelte/icons/play';
 	import SandCanvas from '#lib/sand/SandCanvas.svelte';
 	import InstallSection from '#lib/install/InstallSection.svelte';
-	import { githubRepo } from '#lib/config.ts';
+	import { currentTheme, taglineOf } from '#lib/season.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const credits = `https://github.com/${githubRepo()}/blob/main/CREDITS.md`;
 	const year = new Date().getFullYear();
 
 	let offlineReady = $state(false);
+	let tagline = $state('');
 
 	function play() {
 		document.documentElement.requestFullscreen?.().catch(() => {});
@@ -23,6 +23,7 @@
 	}
 
 	onMount(() => {
+		tagline = taglineOf(currentTheme(location.search, new Date()));
 		navigator.serviceWorker?.ready.then(() => {
 			offlineReady = true;
 		});
@@ -40,7 +41,8 @@
 			<h1 class="text-6xl font-bold tracking-wider text-primary drop-shadow-[4px_4px_0_#000] sm:text-8xl">
 				SAND FIGHT
 			</h1>
-			<p class="max-w-xl text-xl sm:text-2xl">
+			<p class="min-h-8 text-xl font-bold text-primary sm:text-2xl">{tagline}</p>
+			<p class="max-w-xl bg-base-100/70 px-3 py-2 text-xl sm:text-2xl">
 				Artillerie sur terrain de sable destructible. De 2 à 4 joueurs, en ligne ou contre des
 				bots.
 			</p>
@@ -55,7 +57,7 @@
 				</a>
 			</div>
 			{#if offlineReady}
-				<span class="badge badge-accent badge-lg">
+				<span class="badge badge-lg border-accent bg-base-200 text-base-content pixel-shadow">
 					<CloudCheck />
 					Disponible hors ligne
 				</span>
@@ -68,7 +70,7 @@
 
 <footer class="footer footer-center bg-base-300 p-6">
 	<p>
-		<a class="link link-hover" href={credits}>Crédits</a>
+		<a class="link link-hover" href={resolve('/credits')}>Crédits</a>
 		&middot; Sand Fight &copy; {year}
 	</p>
 </footer>
