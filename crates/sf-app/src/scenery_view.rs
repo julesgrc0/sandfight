@@ -1,4 +1,5 @@
 use crate::gfx::{color, faded, mixed};
+use crate::look::sky_bands;
 use crate::scenery::{Layer, Scenery, SceneryItem};
 use crate::ui::rgba_texture;
 use raylib::prelude::*;
@@ -7,14 +8,7 @@ use sf_assets::{Catalog, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_core::hash32;
 use sf_sim::{Material, RenderPalette};
 
-const NIGHT: Rgba = Rgba::hex(0x2a3a66);
 const ISLAND_TINT: Rgba = Rgba::hex(0x6d8096);
-const VALENTINE_GLOW: Rgba = Rgba::hex(0xffa0d0);
-const TOP_BAND_NIGHT: f32 = 0.12;
-const UPPER_BAND_NIGHT: f32 = 0.06;
-const HORIZON_GLOW: f32 = 0.12;
-const HALLOWEEN_GLOW: f32 = 0.22;
-const VALENTINE_GLOW_AMOUNT: f32 = 0.18;
 const BAND_EDGES: [f32; 3] = [0.6, 0.35, 0.15];
 const BAND_BLEND_ROWS: i32 = 2;
 const HORIZON_LINE_LIGHT: f32 = 0.3;
@@ -60,20 +54,6 @@ impl SceneryMapping {
 
 pub fn repeated_texture_sizes() -> [(i32, i32); 2] {
     REPEATED_TEXTURES
-}
-
-pub fn sky_bands(sky: Rgba, look: Look) -> [Rgba; 4] {
-    let glow = match look {
-        Look::Halloween => (palette_color('z').unwrap_or(sky), HALLOWEEN_GLOW),
-        Look::SaintValentin => (VALENTINE_GLOW, VALENTINE_GLOW_AMOUNT),
-        _ => (palette_color('w').unwrap_or(sky), HORIZON_GLOW),
-    };
-    [
-        mixed(sky, NIGHT, TOP_BAND_NIGHT),
-        mixed(sky, NIGHT, UPPER_BAND_NIGHT),
-        sky,
-        mixed(sky, glow.0, glow.1),
-    ]
 }
 
 pub fn island_heights(seed: u64) -> Vec<u8> {
@@ -160,7 +140,7 @@ pub struct SceneryView {
     sea: SeaColors,
     islands: Texture2D,
     checker: Texture2D,
-    applied: Option<(Look, Rgba, RenderPalette)>,
+    applied: Option<(Look, RenderPalette)>,
 }
 
 fn repeated(texture: Texture2D, thread: &RaylibThread) -> Texture2D {
@@ -185,7 +165,8 @@ fn sprite_ids() -> impl Iterator<Item = SpriteId> {
 
 impl SceneryView {
     pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) -> SceneryView {
-        let sky = Rgba::hex(0x8fa3b0);
+        let bands = sky_bands(Look::Printemps);
+        let sky = bands[2];
         let palette = RenderPalette::standard();
         let mut view = SceneryView {
             catalog,
@@ -193,7 +174,7 @@ impl SceneryView {
             look: None,
             sky,
             seed: 0,
-            bands: sky_bands(sky, Look::Printemps),
+            bands,
             sea: sea_colors(&palette, sky),
             islands: repeated(rgba_texture(rl, thread, &island_image(0, sky)), thread),
             checker: repeated(rgba_texture(rl, thread, &checker_image()), thread),
@@ -235,16 +216,16 @@ impl SceneryView {
         rl: &mut RaylibHandle,
         thread: &RaylibThread,
         look: Look,
-        sky: Rgba,
         palette: &RenderPalette,
     ) {
-        let wanted = (look, sky, palette.clone());
+        let wanted = (look, palette.clone());
         if self.applied.as_ref() == Some(&wanted) {
             return;
         }
         self.applied = Some(wanted);
+        self.bands = sky_bands(look);
+        let sky = self.bands[2];
         self.sea = sea_colors(palette, sky);
-        self.bands = sky_bands(sky, look);
         if self.sky != sky {
             self.sky = sky;
             self.islands = repeated(
@@ -436,32 +417,6 @@ mod tests {
 
     fn sky() -> Rgba {
         Rgba::hex(0x8fa3b0)
-    }
-
-    #[test]
-    fn sky_bands_lighten_toward_the_horizon() {
-        for look in [
-            Look::Printemps,
-            Look::Hiver,
-            Look::Halloween,
-            Look::SaintValentin,
-        ] {
-            let bands = sky_bands(sky(), look);
-            assert_eq!(bands[2], sky());
-            assert!(bands[0].luma() < bands[1].luma(), "{look:?}");
-            assert!(bands[1].luma() < bands[2].luma(), "{look:?}");
-            assert!(bands[2].luma() < bands[3].luma(), "{look:?}");
-        }
-    }
-
-    #[test]
-    fn halloween_horizon_turns_orange() {
-        let plain = sky_bands(sky(), Look::Printemps)[3];
-        let spooky = sky_bands(sky(), Look::Halloween)[3];
-        assert!(spooky.r > plain.r);
-        assert!(
-            i32::from(spooky.r) - i32::from(spooky.b) > i32::from(plain.r) - i32::from(plain.b)
-        );
     }
 
     #[test]

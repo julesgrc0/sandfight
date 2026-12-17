@@ -131,6 +131,30 @@ pub struct WorldFrame<'a> {
     pub animations: bool,
 }
 
+struct OutlineStyle {
+    scale: i32,
+    gap: i32,
+    tint: Rgba,
+    outline: Rgba,
+}
+
+fn outline_offsets(gap: i32) -> [(i32, i32); 4] {
+    [(-gap, 0), (gap, 0), (0, -gap), (0, gap)]
+}
+
+fn draw_outlined(
+    d: &mut impl RaylibDraw,
+    ui: &UiResources,
+    text: &str,
+    at: (i32, i32),
+    style: OutlineStyle,
+) {
+    for (dx, dy) in outline_offsets(style.gap) {
+        ui.draw_text(d, text, (at.0 + dx, at.1 + dy), style.scale, style.outline);
+    }
+    ui.draw_text(d, text, at, style.scale, style.tint);
+}
+
 struct Overhead {
     unit: u8,
     ahead: (i32, i32),
@@ -477,7 +501,18 @@ impl BattleView {
                     origin.0 + (width as f32 * zoom).round() as i32 / 2 - label_width / 2,
                     origin.1 - ui.text_size(1) - gap,
                 );
-                ui.draw_text(d, &label, position, 1, self.team_color(unit.player));
+                draw_outlined(
+                    d,
+                    ui,
+                    &label,
+                    position,
+                    OutlineStyle {
+                        scale: 1,
+                        gap,
+                        tint: self.team_color(unit.player),
+                        outline: theme().background,
+                    },
+                );
                 overheads.push(Overhead {
                     unit: unit.id,
                     ahead,
@@ -530,11 +565,18 @@ impl BattleView {
             let (x, y) = to_screen((floater.x, floater.y.round() as i32));
             let size = ui.text_width(floater.text, 1);
             let at = (x - size / 2, y - ui.text_size(1));
-            for (dx, dy) in [(-gap, 0), (gap, 0), (0, -gap), (0, gap)] {
-                let outline = faded(theme().background, floater.alpha);
-                ui.draw_text(d, floater.text, (at.0 + dx, at.1 + dy), 1, outline);
-            }
-            ui.draw_text(d, floater.text, at, 1, faded(theme().accent, floater.alpha));
+            draw_outlined(
+                d,
+                ui,
+                floater.text,
+                at,
+                OutlineStyle {
+                    scale: 1,
+                    gap,
+                    tint: faded(theme().accent, floater.alpha),
+                    outline: faded(theme().background, floater.alpha),
+                },
+            );
         }
         self.draw_bubbles(d, ui, frame, &overheads, &to_screen);
         for ring in frame.effects.rings() {
@@ -887,15 +929,18 @@ impl BattleView {
                 frame.feed_origin.0,
                 frame.feed_origin.1 + index as i32 * step,
             );
-            let shadow = (at.0 + scale, at.1 + scale);
-            ui.draw_text(
+            draw_outlined(
                 d,
+                ui,
                 &line.text,
-                shadow,
-                scale,
-                faded(theme().background, line.alpha),
+                at,
+                OutlineStyle {
+                    scale,
+                    gap: scale,
+                    tint: faded(tint, line.alpha),
+                    outline: faded(theme().background, line.alpha),
+                },
             );
-            ui.draw_text(d, &line.text, at, scale, faded(tint, line.alpha));
         }
     }
 
@@ -1096,6 +1141,12 @@ impl BattleView {
 mod tests {
     use super::*;
     use sf_game::{CARGO_TOP, Cargo, JET_TOP};
+
+    #[test]
+    fn outline_surrounds_text_on_four_sides() {
+        assert_eq!(outline_offsets(1), [(-1, 0), (1, 0), (0, -1), (0, 1)]);
+        assert_eq!(outline_offsets(3), [(-3, 0), (3, 0), (0, -3), (0, 3)]);
+    }
 
     fn flyover(from_left: bool) -> Flyover {
         Flyover {

@@ -391,7 +391,7 @@ impl Backdrop {
         let look = home_look(self.theme);
         self.scenery_level = level;
         self.scenery_view
-            .set_look(rl, thread, look.sprites(), look.sky(), &look.palette());
+            .set_look(rl, thread, look.sprites(), &look.palette());
         let blasts: Vec<(f32, f32)> = events
             .blasts
             .iter()
