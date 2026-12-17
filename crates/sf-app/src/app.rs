@@ -418,6 +418,7 @@ pub struct App {
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
     probe: Option<BenchProbe>,
+    bench_scenery: bool,
     menu_probe: Option<MenuProbe>,
     key_names: KeyNames,
     pub(crate) rl: RaylibHandle,
@@ -540,6 +541,7 @@ impl App {
             dev_menu,
             launch_theme,
             probe: None,
+            bench_scenery: true,
             menu_probe: None,
             key_names: KeyNames::default(),
             rl,
@@ -841,7 +843,13 @@ impl App {
     }
 
     #[cfg(not(target_os = "emscripten"))]
-    pub(crate) fn start_bench_match(&mut self, graphics: GraphicsSettings, seed: u64) {
+    pub(crate) fn start_bench_match(
+        &mut self,
+        graphics: GraphicsSettings,
+        seed: u64,
+        scenery: bool,
+    ) {
+        self.bench_scenery = scenery;
         self.settings.graphics = graphics;
         self.apply_graphics();
         self.setup = bench_setup();
@@ -860,6 +868,7 @@ impl App {
     pub(crate) fn finish_bench_match(&mut self) -> Option<BenchProbe> {
         self.run = None;
         self.screen = Screen::Menu;
+        self.bench_scenery = true;
         self.probe.take()
     }
 
@@ -2803,7 +2812,7 @@ impl App {
             run.controls.menu_open(),
         );
         let upload_started = self.rl.get_time();
-        run.grid.set_cave_wall(true);
+        run.grid.set_cave_wall(self.bench_scenery);
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
@@ -2817,7 +2826,7 @@ impl App {
         let view_size = view_camera.covering_size(screen_cells);
         let (world_width, world_height) = world_size;
         let sea = sea_level(world_height);
-        if run.scenery.is_none() {
+        if self.bench_scenery && run.scenery.is_none() {
             let seed = game.world().seed() ^ u64::from(game.round());
             self.scenery_view.set_seed(&mut self.rl, &self.thread, seed);
             let mut scenery = Scenery::new(
@@ -2832,44 +2841,57 @@ impl App {
             scenery.place_floaters(&open_sea_runs(game.world(), sea));
             run.scenery = Some(scenery);
         }
-        let scenery = run.scenery.as_mut()?;
-        scenery.advance(&SceneryInput {
-            dt,
-            wind: game.wind() as f32 / WIND_MAX as f32,
-            planes: &plane_spots(
-                game.flyovers(),
-                game.tick(),
-                world_width,
-                if interpolate { alpha } else { 0.0 },
-            ),
-            blasts: &blasts,
-            view: (
-                view_origin.0 as f32,
-                view_origin.1 as f32,
-                view_size.0 as f32,
-                view_size.1 as f32,
-            ),
-            look: look.sprites(),
-            level: graphics.particles,
-            animated: graphics.animations,
+        let (_, advance_ms) = timed(&self.rl, || {
+            let Some(scenery) = run.scenery.as_mut() else {
+                return;
+            };
+            scenery.advance(&SceneryInput {
+                dt,
+                wind: game.wind() as f32 / WIND_MAX as f32,
+                planes: &plane_spots(
+                    game.flyovers(),
+                    game.tick(),
+                    world_width,
+                    if interpolate { alpha } else { 0.0 },
+                ),
+                blasts: &blasts,
+                view: (
+                    view_origin.0 as f32,
+                    view_origin.1 as f32,
+                    view_size.0 as f32,
+                    view_size.1 as f32,
+                ),
+                look: look.sprites(),
+                level: graphics.particles,
+                animated: graphics.animations,
+            });
         });
         self.scenery_view
             .set_look(&mut self.rl, &self.thread, look.sprites(), &look.palette());
         let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
         let scenery_view = &self.scenery_view;
+        let scenery = run.scenery.as_ref();
+        let mut draw_ms = 0.0;
         run.grid.render_with(
             &mut self.rl,
             &self.thread,
             &view_camera,
             &viewport,
             sky,
-            |mode, mapping| scenery_view.draw(mode, scenery, &mapping, scenery_seconds),
+            |mode, mapping| {
+                if let Some(scenery) = scenery {
+                    let started = std::time::Instant::now();
+                    scenery_view.draw(mode, scenery, &mapping, scenery_seconds);
+                    draw_ms = started.elapsed().as_secs_f32() * 1000.0;
+                }
+            },
         );
         if let Some(probe) = self.probe.as_mut() {
             probe.record(FrameSample {
                 seconds: frame_seconds,
                 sim_ms: (steps > 0).then(|| sim_seconds as f32 * 1000.0 / steps as f32),
                 upload_ms,
+                scenery_ms: advance_ms + draw_ms,
                 particles: run.particles.len(),
                 camera_px: (
                     run.camera.center.0 * run.camera.zoom,

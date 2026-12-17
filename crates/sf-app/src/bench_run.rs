@@ -40,24 +40,41 @@ impl Mode {
     }
 }
 
-type Variation = (&'static str, fn(&mut GraphicsSettings));
+struct Variation {
+    name: &'static str,
+    apply: fn(&mut GraphicsSettings),
+    scenery: bool,
+}
 
-const VARIATIONS: [Variation; 7] = [
-    ("Equilibre", |_| {}),
-    ("+interpolation", |graphics| {
+const fn variation(name: &'static str, apply: fn(&mut GraphicsSettings)) -> Variation {
+    Variation {
+        name,
+        apply,
+        scenery: true,
+    }
+}
+
+const VARIATIONS: [Variation; 8] = [
+    variation("Equilibre", |_| {}),
+    Variation {
+        name: "-décor",
+        apply: |_| {},
+        scenery: false,
+    },
+    variation("+interpolation", |graphics| {
         graphics.step(GraphicsOption::Interpolation, 1, false);
     }),
-    ("+lumiere", |graphics| {
+    variation("+lumiere", |graphics| {
         graphics.step(GraphicsOption::ExplosionLight, 1, false);
     }),
-    ("+particules max", |graphics| {
+    variation("+particules max", |graphics| {
         graphics.particles = ParticleLevel::Many;
     }),
-    ("-animations", |graphics| graphics.animations = false),
-    ("-particules", |graphics| {
+    variation("-animations", |graphics| graphics.animations = false),
+    variation("-particules", |graphics| {
         graphics.particles = ParticleLevel::None;
     }),
-    ("terrain 30 Hz", |graphics| {
+    variation("terrain 30 Hz", |graphics| {
         graphics.terrain_rate = TerrainRate::ThirtyHz;
     }),
 ];
@@ -67,9 +84,10 @@ fn measure(
     name: &str,
     mode: &str,
     graphics: GraphicsSettings,
+    scenery: bool,
     seconds: f32,
 ) -> BenchResult {
-    app.start_bench_match(graphics, BENCH_SEED);
+    app.start_bench_match(graphics, BENCH_SEED, scenery);
     let started = Instant::now();
     let give_up = Duration::from_secs_f32(seconds * GIVE_UP_FACTOR + GIVE_UP_MARGIN_SECONDS);
     let mut completed = true;
@@ -117,16 +135,24 @@ pub fn run(seconds: f32) {
                 preset.label(),
                 mode.label(),
                 mode.graphics(preset),
+                true,
                 seconds,
             );
             println!("{}", result.line());
             results.push(result);
         }
     }
-    for (name, vary) in VARIATIONS {
+    for variation in VARIATIONS {
         let mut graphics = Mode::Free.graphics(Preset::Balanced);
-        vary(&mut graphics);
-        let result = measure(&mut app, name, "variante", graphics, seconds);
+        (variation.apply)(&mut graphics);
+        let result = measure(
+            &mut app,
+            variation.name,
+            "variante",
+            graphics,
+            variation.scenery,
+            seconds,
+        );
         println!("{}", result.line());
         results.push(result);
     }
@@ -171,5 +197,20 @@ pub fn run(seconds: f32) {
     match std::fs::write(REPORT_FILE, report.json()) {
         Ok(()) => println!("rapport ecrit dans {REPORT_FILE}"),
         Err(error) => eprintln!("ecriture de {REPORT_FILE} impossible : {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn variations_include_one_without_scenery() {
+        let without: Vec<&str> = VARIATIONS
+            .iter()
+            .filter(|variation| !variation.scenery)
+            .map(|variation| variation.name)
+            .collect();
+        assert_eq!(without, ["-décor"]);
     }
 }
