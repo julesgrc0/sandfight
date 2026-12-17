@@ -44,7 +44,7 @@ fi
 
 mkdir -p "$tmp/extract" "$HOME_DIR" "$BIN_DIR"
 tar -xzf "$tmp/$archive" -C "$tmp/extract"
-for item in sandfight README.md CREDITS.md; do
+for item in sandfight README.md; do
 	[ -f "$tmp/extract/$item" ] || continue
 	cp -f "$tmp/extract/$item" "$HOME_DIR/$item"
 done

@@ -16,6 +16,12 @@ describe('seoFor', () => {
 		expect(seoFor('/unknown').path).toBe('/');
 	});
 
+	it('indexes the credits page', () => {
+		expect(seoFor('/credits').path).toBe('/credits');
+		expect(seoFor('/credits').noindex).toBe(false);
+		expect(sitemapXml(site)).toContain('<loc>https://example.github.io/sandfight/credits</loc>');
+	});
+
 	it('marks the play page noindex', () => {
 		expect(seoFor('/play').noindex).toBe(true);
 		expect(seoFor('/').noindex).toBe(false);

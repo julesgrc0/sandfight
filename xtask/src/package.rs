@@ -39,8 +39,8 @@ pub fn executable_name(os: &str) -> &'static str {
     }
 }
 
-pub fn archive_files(os: &str) -> [&'static str; 3] {
-    [executable_name(os), "README.md", "CREDITS.md"]
+pub fn archive_files(os: &str) -> [&'static str; 2] {
+    [executable_name(os), "README.md"]
 }
 
 pub fn archive_args(os: &str, archive: &Path, stage: &Path) -> Vec<String> {
@@ -76,10 +76,7 @@ pub fn package() -> Result<()> {
     let built = root.join("target").join("release").join(executable);
     std::fs::copy(&built, stage.join(executable))
         .with_context(|| format!("copie de {}", built.display()))?;
-    for document in ["README.md", "CREDITS.md"] {
-        std::fs::copy(root.join(document), stage.join(document))
-            .with_context(|| format!("copie de {document}"))?;
-    }
+    std::fs::copy(root.join("README.md"), stage.join("README.md")).context("copie de README.md")?;
     let archive = dist.join(&name);
     if archive.exists() {
         std::fs::remove_file(&archive)
@@ -125,21 +122,15 @@ mod tests {
 
     #[test]
     fn archive_lists_the_executable_and_documents() {
-        assert_eq!(
-            archive_files("linux"),
-            ["sandfight", "README.md", "CREDITS.md"]
-        );
-        assert_eq!(
-            archive_files("windows"),
-            ["sandfight.exe", "README.md", "CREDITS.md"]
-        );
+        assert_eq!(archive_files("linux"), ["sandfight", "README.md"]);
+        assert_eq!(archive_files("windows"), ["sandfight.exe", "README.md"]);
     }
 
     #[test]
     fn tar_arguments_pick_the_format() {
         let unix = archive_args("macos", Path::new("/o/a.tar.gz"), Path::new("/s"));
         assert_eq!(unix[..6], ["-z", "-c", "-f", "/o/a.tar.gz", "-C", "/s"]);
-        assert_eq!(unix[6..], ["sandfight", "README.md", "CREDITS.md"]);
+        assert_eq!(unix[6..], ["sandfight", "README.md"]);
         let windows = archive_args("windows", Path::new("/o/a.zip"), Path::new("/s"));
         assert_eq!(windows[0], "-a");
         assert_eq!(windows[6], "sandfight.exe");

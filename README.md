@@ -39,6 +39,7 @@ Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il e
 - macOS et Linux : `curl -fsSL https://<owner>.github.io/<repo>/sh | sh`
 - Windows : `irm https://<owner>.github.io/<repo>/ps.txt | iex`
 - `cargo xtask site --release` construit le jeu web et le site dans `web/build` ; `BASE_PATH`, `PUBLIC_SITE_URL` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et les liens.
+- Crédits des ressources open source : page `https://<owner>.github.io/<repo>/credits`, données dans `web/src/lib/credits.ts`.
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
 
 ## Rejoindre une partie

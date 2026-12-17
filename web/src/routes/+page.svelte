@@ -7,12 +7,10 @@
 	import Play from '@lucide/svelte/icons/play';
 	import SandCanvas from '#lib/sand/SandCanvas.svelte';
 	import InstallSection from '#lib/install/InstallSection.svelte';
-	import { githubRepo } from '#lib/config.ts';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
 
-	const credits = `https://github.com/${githubRepo()}/blob/main/CREDITS.md`;
 	const year = new Date().getFullYear();
 
 	let offlineReady = $state(false);
@@ -68,7 +66,7 @@
 
 <footer class="footer footer-center bg-base-300 p-6">
 	<p>
-		<a class="link link-hover" href={credits}>Crédits</a>
+		<a class="link link-hover" href={resolve('/credits')}>Crédits</a>
 		&middot; Sand Fight &copy; {year}
 	</p>
 </footer>

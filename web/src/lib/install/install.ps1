@@ -27,7 +27,7 @@ if (Test-Path $extract) {
 }
 Expand-Archive -Path $temp -DestinationPath $extract -Force
 New-Item -ItemType Directory -Force -Path $target | Out-Null
-foreach ($item in 'sandfight.exe', 'README.md', 'CREDITS.md') {
+foreach ($item in 'sandfight.exe', 'README.md') {
     $source = Join-Path $extract $item
     if (Test-Path $source) {
         Copy-Item -Force -Path $source -Destination (Join-Path $target $item)
