@@ -184,3 +184,9 @@ Les paramètres des 30 sons vivent dans `crates/sf-assets/data/sounds.sfx` (form
 - Débris isolés : World::explode appelle sweep_loose_debris, qui parcourt en ordre fixe (rangées puis colonnes) le rectangle du souffle élargi de LOOSE_REACH = 2 et retire toute composante de 4 cellules statiques au plus ; une composante contenant une cellule incassable (dureté 255) ou un corps d'unité est conservée entière. Le parcours utilise des Vec et aucun HashSet.
 - Avions : tuning::cargo_top, jet_top et airstrike_start_y calculent les hauteurs à partir de la hauteur du monde (PLANE_ALTITUDE_PERCENT = 14, JET_DROP = 2). Flyover::top prend la hauteur du monde. Les constantes CARGO_TOP, JET_TOP et AIRSTRIKE_START_Y restent pour les scènes d'accueil (menu), qui ne dépendent pas d'une carte de jeu.
 - PROTOCOL_VERSION n'est pas modifié par ce lot (P1a le monte à 7) ; la somme de contrôle de golden_checksum_for_a_fixed_seed est mise à jour.
+
+## Mesure du lancement d'une partie
+
+- sf_game::launch::match_start_steps chronomètre generate, Game::new, chaque Bot::new et le premier Game::step avec une horloge passée en paramètre (le module n'appelle aucune horloge lui-même, la simulation reste sans temps). Les exemples match_start_timing et idle_step_timing l'utilisent avec std::time::Instant.
+- HotSeatBuild::into_match_timed renvoie les étapes world, Game::new et bots avec l'horloge de raylib (rl.get_time), valable sur le web ; into_match l'appelle avec une horloge nulle.
+- Le journal de lancement de l'application (module launch_log) écrit sur la sortie standard, donc dans la console du navigateur, seulement si l'URL contient `timings`, si F3 est actif ou si le banc est en cours.
