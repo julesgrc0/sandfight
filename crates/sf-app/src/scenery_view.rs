@@ -378,6 +378,30 @@ impl SceneryView {
         }
     }
 
+    pub fn draw_foreground(
+        &self,
+        d: &mut impl RaylibDraw,
+        scenery: &Scenery,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        for item in scenery.foreground_items() {
+            let Some(texture) = self.sprites[item.id as usize].get(item.frame) else {
+                continue;
+            };
+            let at = to_screen((item.x.round() as i32, item.y.round() as i32));
+            let (width, height) = (texture.width() as f32, texture.height() as f32);
+            d.draw_texture_pro(
+                texture,
+                Rectangle::new(0.0, 0.0, width, height),
+                Rectangle::new(at.0 as f32, at.1 as f32, width * zoom, height * zoom),
+                Vector2::zero(),
+                0.0,
+                color(faded(Rgba::hex(0xffffff), item.alpha)),
+            );
+        }
+    }
+
     fn draw_item(
         &self,
         d: &mut impl RaylibDraw,

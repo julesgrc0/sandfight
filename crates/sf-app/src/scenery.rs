@@ -17,6 +17,7 @@ const FAR_PARALLAX: f32 = 0.45;
 const FAR_ROWS: (f32, f32) = (0.1, 0.6);
 const FAR_WRAP_MARGIN: f32 = 40.0;
 const SCATTER_DISTANCE: f32 = 16.0;
+const FOREGROUND_ALPHA: f32 = 0.5;
 const PUFF_COUNT: (i32, i32) = (3, 5);
 const PUFF_SPEED: (f32, f32) = (6.0, 12.0);
 const PUFF_DRAG: f32 = 2.0;
@@ -652,6 +653,19 @@ impl Scenery {
             .chain(self.floater_items())
     }
 
+    pub fn foreground_items(&self) -> impl Iterator<Item = SceneryItem> + '_ {
+        self.puff_items()
+            .filter(|item| {
+                self.previous_planes
+                    .iter()
+                    .any(|plane| (plane.x - item.x).hypot(plane.y - item.y) <= SCATTER_DISTANCE)
+            })
+            .map(|item| SceneryItem {
+                alpha: item.alpha * FOREGROUND_ALPHA,
+                ..item
+            })
+    }
+
     fn far_items(&self) -> impl Iterator<Item = SceneryItem> + '_ {
         let left = self.view.0 * FAR_PARALLAX;
         let period = self.view.2 + FAR_WRAP_MARGIN;
@@ -1000,6 +1014,26 @@ mod tests {
         assert!(removed >= 1);
         assert!((3..=5).contains(&puffs));
         assert_eq!(scatter(40.0), (0, 0));
+    }
+
+    #[test]
+    fn planes_pass_through_nearby_clouds() {
+        let mut scenery = Scenery::new(CONFIG, Look::Printemps, ParticleLevel::Normal);
+        assert_eq!(scenery.foreground_items().count(), 0);
+        let cloud = near_clouds(&scenery)[0];
+        let (width, height) = sprite_size(cloud.id);
+        let plane = [PlaneSpot {
+            x: cloud.x + width / 2.0,
+            y: cloud.y + height / 2.0,
+        }];
+        scenery.advance(&input(0.05, 0.0, &plane, &[], Look::Printemps));
+        let front: Vec<SceneryItem> = scenery.foreground_items().collect();
+        assert!(!front.is_empty());
+        assert!(front.iter().all(|item| item.id == SpriteId::CloudPuff));
+        assert!(front.iter().all(|item| item.alpha <= FOREGROUND_ALPHA));
+        assert!(front.iter().all(|item| item.alpha > 0.0));
+        scenery.advance(&input(0.05, 0.0, &[], &[], Look::Printemps));
+        assert_eq!(scenery.foreground_items().count(), 0);
     }
 
     #[test]

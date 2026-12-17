@@ -174,3 +174,9 @@ Le menu Développement et l'éditeur de sprites n'existent pas sur le web : l'é
 ## Préréglages sonores en données
 
 Les paramètres des 30 sons vivent dans `crates/sf-assets/data/sounds.sfx` (format texte, un bloc par son) plutôt qu'en Rust : l'éditeur de sons peut les réécrire sans toucher au code. `Sfx::params()` lit la table analysée une seule fois (`OnceLock` sur `include_str!`) et panique avec un message clair si le fichier est invalide, comme `Catalog::load`. Le déplacement a été validé par l'empreinte FNV-1a du WAV de chaque son, conservée dans `tests/sounds.rs`. Cmd vaut Ctrl pour les raccourcis des éditeurs sur macOS (touches Super).
+
+## Eau harmonisée
+
+Une seule fonction, `water_colors(look)` (`look.rs`), donne la couleur de surface, de corps et de fond de l'eau : la palette du terrain (corps) et `sea_colors` du décor (horizon, bande proche, fond) la lisent toutes les deux, donc les deux eaux ne peuvent plus diverger. La surface et le fond ne passent pas par la palette de sf-sim (déterministe, indexée par matériau et nuance) : `GridView` les peint pendant l'écriture des rectangles sales (`paint_water`, comme la paroi des grottes), ce qui évite une passe supplémentaire par image. Comme la surface dépend de la cellule du dessus, chaque rectangle sale est étendu d'une rangée vers le bas avant l'envoi.
+
+Les ondes (`ripples.rs`), le voile des liquides et la bouée (`liquids.rs`) sont de la présentation en f32 : ils ne touchent ni sf-sim ni sf-game. Les tampons du voile sont réutilisés (`RefCell` dans `BattleView`) pour éviter toute allocation par image. Les flammes passent par le système de particules existant (`Particles::ignite`). Les bouffées de nuage proches d'un avion sont redessinées après les avions par `SceneryView::draw_foreground`.

@@ -8,12 +8,17 @@ use crate::hud::{HudLayout, ammo_label, bar_width, team_totals, timer_seconds, w
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
+use crate::liquids::{
+    LiquidTints, buoy_pixels, buoy_sway, liquid_rows_into, waist_row, wears_buoy,
+};
+use crate::look::Look;
 use crate::particles::Particles;
 use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
 use crate::reactions::{Emote, Reactions, surroundings};
 use crate::reactions_view::{
     BUBBLE_OFFSET, BUBBLE_SIZE, BubbleSpec, ICON_INSET, bubble_origin, bubble_specs, pose_offset,
 };
+use crate::ripples::Ripples;
 use crate::scenery::PlaneSpot;
 use crate::season_view::draw_indicator;
 use crate::skins::{
@@ -31,8 +36,10 @@ use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
 use sf_assets::skin::{HEAD_ROOM, Skin};
 use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_game::{
-    Aiming, CRATE_SIZE, Facing, Flyover, FlyoverKind, Game, Motion as UnitMotion, Phase, WeaponKind,
+    Aiming, CRATE_SIZE, Facing, Flyover, FlyoverKind, Game, Motion as UnitMotion, Phase, Season,
+    WeaponKind,
 };
+use std::cell::RefCell;
 
 const FOG_SIZE: u32 = 64;
 const FOG_SHADES: usize = 4;
@@ -46,6 +53,15 @@ const TRAIL_LIGHTEN: f32 = 0.55;
 pub(crate) const PLANE_FRAME_SECONDS: f32 = 0.1;
 const PLANE_CARGO_HEIGHT: f32 = 9.0;
 const PLANE_JET_HEIGHT: f32 = 7.0;
+const BURN_TINT: Rgba = Rgba {
+    r: 255,
+    g: 150,
+    b: 60,
+    a: 255,
+};
+const BURN_TINT_AMOUNT: f32 = 0.25;
+const BUOY_HALF_WIDTH: i32 = 3;
+const RIPPLE_ARC_WIDTH: i32 = 3;
 const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
 
 #[derive(Clone, Copy)]
@@ -77,6 +93,27 @@ pub struct BattleView {
     skins: Vec<Skin>,
     teams: Vec<Team>,
     unit_textures: Vec<Vec<Vec<Texture2D>>>,
+    liquids: LiquidTints,
+    scratch: RefCell<Scratch>,
+}
+
+#[derive(Default)]
+struct Scratch {
+    rows: Vec<(i32, crate::liquids::Liquid)>,
+    veil: Vec<(i32, Color)>,
+}
+
+pub fn burn_tint(burning: bool) -> Color {
+    if burning {
+        color(mixed(Rgba::hex(0xffffff), BURN_TINT, BURN_TINT_AMOUNT))
+    } else {
+        Color::WHITE
+    }
+}
+
+struct UnitLook<'a> {
+    tint: Color,
+    veil: &'a [(i32, Color)],
 }
 
 fn render_sprite(
@@ -129,6 +166,7 @@ pub struct WorldFrame<'a> {
     pub reactions: &'a Reactions,
     pub chat_bubbles: &'a [BubbleSpec],
     pub animations: bool,
+    pub ripples: &'a Ripples,
 }
 
 struct OutlineStyle {
@@ -260,9 +298,18 @@ impl BattleView {
             skins: Vec::new(),
             teams: Vec::new(),
             unit_textures: Vec::new(),
+            liquids: LiquidTints::of(Look {
+                season: Season::Printemps,
+                holiday: None,
+            }),
+            scratch: RefCell::new(Scratch::default()),
         };
         view.set_skins(rl, thread, &default_skins(DISPLAYED_SEATS));
         view
+    }
+
+    pub fn set_liquids(&mut self, liquids: LiquidTints) {
+        self.liquids = liquids;
     }
 
     pub fn reload(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) {
@@ -367,20 +414,103 @@ impl BattleView {
         d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, tint);
     }
 
-    fn draw_unit(&self, d: &mut impl RaylibDraw, id: SpriteId, player: u8, placement: &Placement) {
+    fn draw_veil(
+        d: &mut impl RaylibDraw,
+        frames: &[Texture2D],
+        frame: usize,
+        (at, zoom, mirrored): ((i32, i32), f32, bool),
+        veil: &[(i32, Color)],
+    ) {
+        let texture = &frames[frame % frames.len()];
+        let (width, height) = (texture.width as f32, texture.height);
+        for &(from_bottom, tint) in veil {
+            let row = height - from_bottom;
+            if !(0..height).contains(&row) {
+                continue;
+            }
+            let top = (row as f32 * zoom).round() as i32;
+            let bottom = ((row + 1) as f32 * zoom).round() as i32;
+            let source =
+                Rectangle::new(0.0, row as f32, if mirrored { -width } else { width }, 1.0);
+            let target = Rectangle::new(
+                at.0 as f32,
+                (at.1 + top) as f32,
+                width * zoom,
+                (bottom - top) as f32,
+            );
+            d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, tint);
+        }
+    }
+
+    fn draw_unit(
+        &self,
+        d: &mut impl RaylibDraw,
+        id: SpriteId,
+        player: u8,
+        placement: &Placement,
+        look: &UnitLook,
+    ) {
         let skinned = self
             .unit_textures
             .get(usize::from(player))
             .map(|per_sprite| per_sprite[id as usize].as_slice())
             .filter(|frames| !frames.is_empty());
         let Some(frames) = skinned else {
-            self.draw_sprite(d, id, placement);
+            self.draw_tinted(d, id, placement, look.tint);
+            let shape = (placement.at, placement.zoom, placement.mirrored);
+            Self::draw_veil(
+                d,
+                self.frames(id, placement.team),
+                placement.frame,
+                shape,
+                look.veil,
+            );
             return;
         };
         let lift = (HEAD_ROOM as f32 * placement.zoom).round() as i32;
         let at = (placement.at.0, placement.at.1 - lift);
         let shape = (at, placement.zoom, placement.mirrored);
-        self.draw_frames(d, frames, placement.frame, shape, Color::WHITE);
+        self.draw_frames(d, frames, placement.frame, shape, look.tint);
+        Self::draw_veil(d, frames, placement.frame, shape, look.veil);
+    }
+
+    fn draw_ripples(
+        &self,
+        d: &mut impl RaylibDraw,
+        ripples: &Ripples,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let side = zoom.round().max(1.0) as i32;
+        for wave in ripples.waves() {
+            let tint = color(faded(self.liquids.surface, wave.alpha()));
+            for direction in [-1.0, 1.0] {
+                let column = (wave.x + direction * wave.reach()).round() as i32;
+                let at = to_screen((column - RIPPLE_ARC_WIDTH / 2, wave.y.round() as i32 - 1));
+                d.draw_rectangle(at.0, at.1, RIPPLE_ARC_WIDTH * side, side, tint);
+            }
+        }
+    }
+
+    fn draw_buoy(
+        &self,
+        d: &mut impl RaylibDraw,
+        center: (i32, i32),
+        zoom: f32,
+        shift: ((i32, i32), i32),
+    ) {
+        let (ahead, sway) = shift;
+        let side = zoom.round().max(1.0) as i32;
+        let red = palette_color('r').unwrap_or(Rgba::hex(0xe0381f));
+        let white = palette_color('w').unwrap_or(Rgba::hex(0xffffff));
+        for pixel in buoy_pixels(sway) {
+            let at = (
+                center.0 + (pixel.dx - BUOY_HALF_WIDTH) * side + ahead.0,
+                center.1 + pixel.dy * side + ahead.1,
+            );
+            let tint = if pixel.red { red } else { white };
+            d.draw_rectangle(at.0, at.1, side, side, color(tint));
+        }
     }
 
     fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
@@ -418,6 +548,9 @@ impl BattleView {
         };
         let tick = game.tick();
         let gap = zoom.round() as i32;
+        let mut scratch = self.scratch.borrow_mut();
+        let scratch = &mut *scratch;
+        self.draw_ripples(d, frame.ripples, zoom, &to_screen);
         self.draw_crates(d, game, tick, zoom, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         let mut overheads = Vec::new();
@@ -467,7 +600,25 @@ impl BattleView {
                 zoom,
                 mirrored: unit.facing == Facing::Left,
             };
-            self.draw_unit(d, id, unit.player, &placement);
+            let bottom_row = rect.max_y + 1;
+            liquid_rows_into(game.world(), rect, &mut scratch.rows);
+            scratch.veil.clear();
+            scratch.veil.extend(
+                scratch
+                    .rows
+                    .iter()
+                    .map(|&(row, liquid)| (bottom_row - row, color(self.liquids.veil(liquid)))),
+            );
+            let look = UnitLook {
+                tint: burn_tint(unit.alive && unit.burning()),
+                veil: &scratch.veil,
+            };
+            self.draw_unit(d, id, unit.player, &placement, &look);
+            if wears_buoy(unit) {
+                let waist = to_screen((center_x, waist_row(rect)));
+                let sway = buoy_sway(frame.seconds, frame.animations);
+                self.draw_buoy(d, waist, zoom, (ahead, sway));
+            }
             if active
                 && game.charging()
                 && game.selected_weapon().spec().aiming == Aiming::AngleAndPower
