@@ -3,6 +3,7 @@ use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
 use crate::compact_plan::is_compact;
+use crate::fit::{FittedText, fit_text};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
 use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
@@ -319,7 +320,16 @@ impl UiResources {
             self.draw_icon(d, &slot, icon, tint, scale);
         }
         if !label.is_empty() {
-            self.draw_centered(d, label, body, scale, tint);
+            let mut inset = self.metrics(scale).text_pad() * scale;
+            if let Some(icon) = icon {
+                inset = inset.max(6 * scale + self.icons[icon as usize].width * scale);
+            }
+            let text_area = ViewRect {
+                x: body.x + inset,
+                w: (body.w - 2 * inset).max(0),
+                ..*body
+            };
+            self.draw_centered(d, label, &text_area, scale, tint);
         }
     }
 
@@ -462,7 +472,24 @@ impl UiResources {
         );
     }
 
-    fn draw_label(
+    pub(crate) fn fit_label<'a>(
+        &self,
+        text: &'a str,
+        max_width: i32,
+        scale: i32,
+    ) -> FittedText<'a> {
+        fit_text(text, max_width, 2, |part| self.text_width(part, scale))
+    }
+
+    fn fit_in<'a>(&self, text: &'a str, rect: &ViewRect, scale: i32) -> FittedText<'a> {
+        if rect.h >= 2 * self.text_size(scale) + 2 * scale {
+            self.fit_label(text, rect.w, scale)
+        } else {
+            fit_text(text, rect.w, 1, |part| self.text_width(part, scale))
+        }
+    }
+
+    pub(crate) fn draw_label(
         &self,
         d: &mut impl RaylibDraw,
         text: &str,
@@ -470,8 +497,12 @@ impl UiResources {
         scale: i32,
         tint: Rgba,
     ) {
-        let y = rect.y + (rect.h - self.text_size(scale)) / 2;
-        self.draw_text(d, text, (rect.x, y), scale, tint);
+        let fitted = self.fit_in(text, rect, scale);
+        let size = self.text_size(scale);
+        let top = rect.y + (rect.h - size * fitted.line_count() as i32) / 2;
+        for (index, line) in fitted.lines().enumerate() {
+            self.draw_text(d, line, (rect.x, top + index as i32 * size), scale, tint);
+        }
     }
 
     pub(crate) fn icon_button(
@@ -937,9 +968,13 @@ impl UiResources {
         scale: i32,
         tint: Rgba,
     ) {
-        let x = rect.x + (rect.w - self.text_width(text, scale)) / 2;
-        let y = rect.y + (rect.h - self.text_size(scale)) / 2;
-        self.draw_text(d, text, (x, y), scale, tint);
+        let fitted = self.fit_in(text, rect, scale);
+        let size = self.text_size(scale);
+        let top = rect.y + (rect.h - size * fitted.line_count() as i32) / 2;
+        for (index, line) in fitted.lines().enumerate() {
+            let x = rect.x + (rect.w - self.text_width(line, scale)) / 2;
+            self.draw_text(d, line, (x, top + index as i32 * size), scale, tint);
+        }
     }
 
     fn menu_button(&self, d: &mut impl RaylibDraw, rect: &ViewRect, button: &MenuButton) -> bool {
@@ -1835,14 +1870,12 @@ impl UiResources {
         let colors = theme();
         let rects = view.layout.option_rects(visible_index);
         let label = shifted(&rects.label, rise);
-        let text_y = label.y + (label.h - self.text_size(scale)) / 2;
-        self.draw_text(
-            d,
-            label_text,
-            (label.x + 2 * scale, text_y),
-            scale,
-            colors.text,
-        );
+        let label_area = ViewRect {
+            x: label.x + 2 * scale,
+            w: (label.w - 2 * scale).max(0),
+            ..label
+        };
+        self.draw_label(d, label_text, &label_area, scale, colors.text);
         let left = shifted(&rects.left, rise);
         let value = shifted(&rects.value, rise);
         let right = shifted(&rects.right, rise);
@@ -1965,14 +1998,12 @@ impl UiResources {
         for (visible_index, action) in rows.enumerate() {
             let (label, buttons) = layout.row_rects(visible_index);
             let label = shifted(&label, rise);
-            let text_y = label.y + (label.h - self.text_size(scale)) / 2;
-            self.draw_text(
-                d,
-                action.label(),
-                (label.x + 2 * scale, text_y),
-                scale,
-                colors.text,
-            );
+            let label_area = ViewRect {
+                x: label.x + 2 * scale,
+                w: (label.w - 2 * scale).max(0),
+                ..label
+            };
+            self.draw_label(d, action.label(), &label_area, scale, colors.text);
             for (slot, rect) in buttons.iter().map(|rect| shifted(rect, rise)).enumerate() {
                 let rect = &rect;
                 let capturing = view.capture == Some((*action, slot));

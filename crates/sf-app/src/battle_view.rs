@@ -1129,8 +1129,12 @@ impl BattleView {
             if selected {
                 d.draw_rectangle_lines(row.x, row.y, row.w, row.h, color(colors.accent));
             }
-            let at = (row.x + 2 * scale, row.y + (row.h - ui.text_size(scale)) / 2);
-            ui.draw_text(d, &row_text(index), at, scale, colors.text);
+            let text_area = ViewRect {
+                x: row.x + 2 * scale,
+                w: (row.w - 2 * scale).max(0),
+                ..*row
+            };
+            ui.draw_label(d, &row_text(index), &text_area, scale, colors.text);
         }
     }
 

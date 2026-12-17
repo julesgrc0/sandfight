@@ -6,9 +6,13 @@ pub const MENU_WIDTH: i32 = 200;
 pub const EDGE: i32 = 4;
 const COARSE_GAP: i32 = 4;
 const FINE_GAP: i32 = 3;
-const COARSE_BUTTON: i32 = 22;
+const COARSE_BUTTON: i32 = 28;
+const COARSE_TIGHT_BUTTON: i32 = 22;
+const FINE_TIGHT_BUTTON: i32 = 20;
 const COARSE_LABEL: i32 = 8;
-const FINE_BUTTON: i32 = 18;
+const FINE_BUTTON: i32 = 22;
+const FINE_TEXT_PAD: i32 = 8;
+const COARSE_TEXT_PAD: i32 = 10;
 const COARSE_LEGEND: i32 = 6;
 const FINE_LEGEND: i32 = 8;
 const COARSE_PAD: i32 = 6;
@@ -35,10 +39,27 @@ pub enum Item {
 
 impl MenuMetrics {
     pub fn button(&self) -> i32 {
+        self.button_sized(false)
+    }
+
+    pub fn compact_button(&self) -> i32 {
+        self.button_sized(true)
+    }
+
+    fn button_sized(&self, tight: bool) -> i32 {
+        match (self.coarse, tight) {
+            (true, false) => COARSE_BUTTON,
+            (true, true) => COARSE_TIGHT_BUTTON,
+            (false, false) => FINE_BUTTON,
+            (false, true) => FINE_TIGHT_BUTTON,
+        }
+    }
+
+    pub fn text_pad(&self) -> i32 {
         if self.coarse {
-            COARSE_BUTTON
+            COARSE_TEXT_PAD
         } else {
-            FINE_BUTTON
+            FINE_TEXT_PAD
         }
     }
 
@@ -54,11 +75,11 @@ impl MenuMetrics {
         if self.coarse { COARSE_GAP } else { FINE_GAP }
     }
 
-    fn label(&self) -> i32 {
+    fn label(&self, tight: bool) -> i32 {
         if self.coarse {
             COARSE_LABEL
         } else {
-            FINE_BUTTON
+            self.button_sized(tight)
         }
     }
 
@@ -70,22 +91,22 @@ impl MenuMetrics {
         }
     }
 
-    fn height(&self, item: Item) -> i32 {
+    fn height(&self, item: Item, tight: bool) -> i32 {
         match item {
-            Item::Button | Item::Big | Item::Foot => self.button(),
-            Item::Label | Item::Title => self.label(),
+            Item::Button | Item::Big | Item::Foot => self.button_sized(tight),
+            Item::Label | Item::Title => self.label(tight),
             Item::Legend => self.legend(),
             Item::Spacer | Item::Fill => 0,
         }
     }
 
-    fn pitch(&self, item: Item, split: bool) -> i32 {
+    fn pitch(&self, item: Item, split: bool, tight: bool) -> i32 {
         let gap = self.gap();
-        let row = self.button() + gap;
+        let row = self.button_sized(tight) + gap;
         match item {
             Item::Button => row,
             Item::Foot => row + self.foot_gap(),
-            Item::Label | Item::Title => self.label() + gap,
+            Item::Label | Item::Title => self.label(tight) + gap,
             Item::Legend => self.legend() + gap,
             Item::Big if self.coarse => row,
             Item::Big => row + self.foot_gap(),
@@ -172,8 +193,35 @@ impl MenuPlan {
         items: &[Item],
         right: Option<Range<usize>>,
     ) -> MenuPlan {
+        let roomy = Self::build(screen, metrics, items, right.clone(), false);
+        if roomy.fits(screen, metrics) {
+            roomy
+        } else {
+            Self::build(screen, metrics, items, right, true)
+        }
+    }
+
+    fn fits(&self, screen: (i32, i32), metrics: &MenuMetrics) -> bool {
+        let edge = EDGE * metrics.scale;
+        self.slots
+            .iter()
+            .zip(&self.kinds)
+            .filter(|(_, kind)| !matches!(kind, Item::Spacer | Item::Fill))
+            .all(|(slot, _)| slot.top >= edge && slot.top + slot.height <= screen.1 - edge)
+    }
+
+    fn build(
+        screen: (i32, i32),
+        metrics: &MenuMetrics,
+        items: &[Item],
+        right: Option<Range<usize>>,
+        tight: bool,
+    ) -> MenuPlan {
         let scale = metrics.scale;
-        let single: i32 = items.iter().map(|item| metrics.pitch(*item, false)).sum();
+        let single: i32 = items
+            .iter()
+            .map(|item| metrics.pitch(*item, false, tight))
+            .sum();
         let wide = screen.0 >= 2 * WIDE_COLUMN * scale;
         let split = right.is_some() && (single * scale > screen.1 || wide);
         let range = right.filter(|_| split).unwrap_or(0..0);
@@ -184,7 +232,7 @@ impl MenuPlan {
                 .iter()
                 .enumerate()
                 .filter(|(index, _)| !split || (in_right(*index) == on_right && !is_foot(*index)))
-                .map(|(_, item)| metrics.pitch(*item, split))
+                .map(|(_, item)| metrics.pitch(*item, split, tight))
                 .sum::<i32>()
                 * scale
         };
@@ -192,11 +240,11 @@ impl MenuPlan {
             .iter()
             .enumerate()
             .filter(|(index, _)| is_foot(*index))
-            .map(|(_, item)| metrics.pitch(*item, split))
+            .map(|(_, item)| metrics.pitch(*item, split, tight))
             .sum::<i32>()
             * scale;
         let titled = items.first() == Some(&Item::Title);
-        let head_height = metrics.pitch(Item::Title, split) * scale;
+        let head_height = metrics.pitch(Item::Title, split, tight) * scale;
         let head_room = head_height + metrics.pad() * scale;
         let headless_left = heights(false) - head_height;
         let stacked = split
@@ -210,7 +258,7 @@ impl MenuPlan {
                 .filter(|(index, _)| {
                     !split || (in_right(*index) == on_right && !is_foot(*index) && !is_head(*index))
                 })
-                .map(|(_, item)| metrics.pitch(*item, split))
+                .map(|(_, item)| metrics.pitch(*item, split, tight))
                 .sum::<i32>()
                 * scale
         };
@@ -274,11 +322,11 @@ impl MenuPlan {
                     0
                 } else if is_foot(index) {
                     let placed = tallest - foot_height + foot_used;
-                    foot_used += metrics.pitch(*item, split) * scale;
+                    foot_used += metrics.pitch(*item, split, tight) * scale;
                     placed + lead
                 } else {
                     let placed = used[column] + if stacked { head_room } else { 0 };
-                    used[column] += metrics.pitch(*item, split) * scale;
+                    used[column] += metrics.pitch(*item, split, tight) * scale;
                     if *item == Item::Fill {
                         used[column] += fill;
                     }
@@ -294,7 +342,7 @@ impl MenuPlan {
                 Slot {
                     area: slot_area,
                     top: top + offset,
-                    height: metrics.height(*item) * scale,
+                    height: metrics.height(*item, tight) * scale,
                     block: blocks[index],
                     full,
                 }
@@ -585,6 +633,46 @@ mod tests {
                 },
                 screen,
             );
+        }
+    }
+
+    #[test]
+    fn buttons_leave_padding_around_their_label() {
+        let font = sf_assets::Font::load();
+        let text_height = font.height() as i32;
+        let fine = MenuMetrics {
+            scale: 1,
+            coarse: false,
+        };
+        let coarse = MenuMetrics {
+            scale: 2,
+            coarse: true,
+        };
+        assert_eq!(fine.button(), 22);
+        assert_eq!(coarse.button(), 28);
+        assert_eq!(fine.text_pad(), 8);
+        assert_eq!(coarse.text_pad(), 10);
+        for metrics in [
+            fine,
+            coarse,
+            MenuMetrics {
+                scale: 1,
+                coarse: true,
+            },
+        ] {
+            for button in [metrics.button(), metrics.compact_button()] {
+                assert!((button - text_height) / 2 >= 4, "{button} {text_height}");
+            }
+            let plan = MenuPlan::new((1280, 720), &metrics, &titled_items(4), None);
+            for slot in &plan.slots()[1..] {
+                let cell = slot.cell(&metrics, 1, 0, 1);
+                let label = font.measure("Rejoindre").0 as i32 * metrics.scale;
+                assert!(
+                    cell.w - label >= 2 * metrics.text_pad() * metrics.scale,
+                    "{cell:?}"
+                );
+                assert!(cell.h - text_height * metrics.scale >= 8 * metrics.scale);
+            }
         }
     }
 

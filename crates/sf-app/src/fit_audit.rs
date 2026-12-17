@@ -1,0 +1,151 @@
+use crate::bindings::ALL_ACTIONS;
+use crate::fit::fit_text;
+use crate::general_settings::GENERAL_OPTIONS;
+use crate::graphics::{PRESETS, options};
+use crate::layout::ui_scale;
+use crate::menu_plan::{MENU_WIDTH, MenuMetrics};
+use crate::quick_chat::ALL_MESSAGES;
+use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
+use crate::settings::Settings;
+use crate::settings_screen::{SETTINGS_TABS, SettingsTab, settings_layout};
+use sf_assets::Font;
+use sf_game::{AimGuide, MapSize, SeasonMode, TerrainMode};
+
+const SCREEN: (i32, i32) = (800, 600);
+const ICON_SLOT: i32 = 6 + 16;
+
+struct Audit {
+    font: Font,
+    scale: i32,
+    failures: Vec<String>,
+}
+
+impl Audit {
+    fn new() -> Audit {
+        Audit {
+            font: Font::load(),
+            scale: ui_scale(SCREEN, false),
+            failures: Vec::new(),
+        }
+    }
+
+    fn width(&self, text: &str) -> i32 {
+        self.font.measure(text).0 as i32 * self.scale
+    }
+
+    fn lines_for(&self, height: i32) -> usize {
+        let size = self.font.height() as i32 * self.scale;
+        if height >= 2 * size + 2 * self.scale {
+            2
+        } else {
+            1
+        }
+    }
+
+    fn check(&mut self, what: &str, text: &str, width: i32, height: i32) {
+        let fitted = fit_text(text, width, self.lines_for(height), |part| self.width(part));
+        if fitted.truncated {
+            self.failures.push(format!("{what}: {text} ({width})"));
+        }
+    }
+}
+
+fn graphics_values(settings: &Settings, web: bool) -> Vec<(String, String)> {
+    let mut pairs = Vec::new();
+    for option in options(web) {
+        let mut probe = settings.graphics;
+        for _ in 0..16 {
+            pairs.push((option.label().to_string(), probe.value_label(option)));
+            probe.step(option, 1, web);
+        }
+    }
+    pairs
+}
+
+#[test]
+fn every_static_label_fits_its_box() {
+    let mut audit = Audit::new();
+    let metrics = MenuMetrics {
+        scale: audit.scale,
+        coarse: false,
+    };
+    let scale = audit.scale;
+    let button_height = metrics.button() * scale;
+    let inset = metrics.text_pad() * scale;
+    let button_text = MENU_WIDTH * scale - 2 * inset.max(ICON_SLOT * scale);
+    for (_, label, _) in menu_items(true)
+        .into_iter()
+        .chain(PLAY_ITEMS)
+        .chain(ONLINE_ITEMS)
+        .chain(DEV_ITEMS)
+    {
+        audit.check("menu", label, button_text, button_height);
+    }
+    for mode in SeasonMode::ALL {
+        audit.check("season", mode.name_fr(), button_text, button_height);
+    }
+    for mode in TerrainMode::ALL {
+        audit.check("terrain", mode.name_fr(), button_text, button_height);
+    }
+    for size in MapSize::ALL {
+        audit.check("map", size.name_fr(), button_text, button_height);
+    }
+    for guide in AimGuide::ALL {
+        audit.check("aim", guide.name_fr(), button_text, button_height);
+    }
+    let settings = Settings::default();
+    for web in [false, true] {
+        for tab in SETTINGS_TABS {
+            let layout = settings_layout(tab, SCREEN, scale, false, web);
+            let tab_width = layout.tabs[0].w - 2 * inset;
+            audit.check("tab", tab.label(), tab_width, layout.tabs[0].h);
+            if tab == SettingsTab::Graphics {
+                for preset in PRESETS {
+                    let rect = layout.presets[0];
+                    audit.check("preset", preset.label(), rect.w - 2 * inset, rect.h);
+                }
+            }
+            if tab.has_options() {
+                let rects = layout.option_rects(0);
+                if tab == SettingsTab::General {
+                    for option in GENERAL_OPTIONS {
+                        audit.check("general", option.label(), rects.label.w, rects.label.h);
+                        audit.check("help", option.help(), layout.notice.w, layout.notice.h);
+                        audit.check(
+                            "general value",
+                            &settings.general_value(option),
+                            rects.value.w,
+                            rects.value.h,
+                        );
+                    }
+                } else {
+                    for option in options(web) {
+                        audit.check("graphics", option.label(), rects.label.w, rects.label.h);
+                        audit.check("help", option.help(), layout.notice.w, layout.notice.h);
+                    }
+                    for (label, value) in graphics_values(&settings, web) {
+                        audit.check(&label, &value, rects.value.w, rects.value.h);
+                    }
+                }
+            } else {
+                let (label, slots) = layout.row_rects(0);
+                for action in ALL_ACTIONS {
+                    audit.check("action", action.label(), label.w, label.h);
+                }
+                for text in [
+                    "Appuyez sur une touche",
+                    "Appuyez sur un bouton",
+                    "Appuyez sur un bouton (Options annule)",
+                ] {
+                    audit.check("capture", text, layout.notice.w, layout.notice.h);
+                }
+                audit.check("slot", "Aucune", slots[0].w - 2 * inset, slots[0].h);
+            }
+        }
+    }
+    let row = (MENU_WIDTH * scale, button_height);
+    for message in ALL_MESSAGES {
+        audit.check("quick chat", message.text(), row.0 - 2 * inset, row.1);
+    }
+    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+}
