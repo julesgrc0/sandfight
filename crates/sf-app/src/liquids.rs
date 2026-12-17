@@ -1,7 +1,7 @@
 use crate::look::Look;
 use sf_assets::Rgba;
 use sf_core::IRect;
-use sf_game::Unit;
+use sf_game::{Motion, Unit};
 use sf_sim::{Material, World};
 
 const WATER_VEIL_ALPHA: u8 = 140;
@@ -120,8 +120,22 @@ pub fn buoy_sway(seconds: f32, animated: bool) -> i32 {
     }
 }
 
-pub fn wears_buoy(unit: &Unit) -> bool {
-    unit.alive && unit.floating()
+pub fn buoy_row(unit: &Unit, rows: &[(i32, Liquid)]) -> Option<i32> {
+    if !unit.alive {
+        return None;
+    }
+    let rect = unit.rect();
+    let surface = rows
+        .iter()
+        .find(|(_, liquid)| *liquid == Liquid::Water)
+        .map(|&(row, _)| row);
+    match surface {
+        Some(row) if unit.floating() || (unit.motion == Motion::Grounded && row > rect.min_y) => {
+            Some(row)
+        }
+        None if unit.floating() => Some(waist_row(rect)),
+        _ => None,
+    }
 }
 
 pub fn waist_row(rect: IRect) -> i32 {
@@ -164,11 +178,11 @@ mod tests {
     #[test]
     fn floating_units_wear_a_buoy() {
         let mut unit = Unit::new(0, 0, IVec2 { x: 10, y: 10 }, 100);
-        assert!(!wears_buoy(&unit));
+        assert_eq!(buoy_row(&unit, &[]), None);
         unit.at_surface = true;
-        assert!(wears_buoy(&unit));
+        assert_eq!(buoy_row(&unit, &[]), Some(waist_row(unit.rect())));
         unit.alive = false;
-        assert!(!wears_buoy(&unit));
+        assert_eq!(buoy_row(&unit, &[]), None);
         let pixels = buoy_pixels(0);
         let width = pixels.iter().map(|pixel| pixel.dx).max().unwrap() + 1;
         let height = pixels.iter().map(|pixel| pixel.dy).max().unwrap() + 1;
@@ -179,6 +193,26 @@ mod tests {
             assert_eq!(pair[0], pair[1]);
         }
         assert_ne!(pattern[0], pattern[2]);
+    }
+
+    #[test]
+    fn buoy_sits_on_the_surface_line_of_a_unit_resting_in_water() {
+        let mut unit = Unit::new(0, 0, IVec2 { x: 10, y: 10 }, 100);
+        unit.motion = Motion::Grounded;
+        unit.at_surface = false;
+        let rect = unit.rect();
+        let rows: Vec<(i32, Liquid)> = (rect.min_y + 3..=rect.max_y)
+            .map(|row| (row, Liquid::Water))
+            .collect();
+        assert_eq!(buoy_row(&unit, &rows), Some(rect.min_y + 3));
+        unit.at_surface = true;
+        assert_eq!(buoy_row(&unit, &rows), Some(rect.min_y + 3));
+        unit.at_surface = false;
+        unit.motion = Motion::Airborne;
+        assert_eq!(buoy_row(&unit, &rows), None);
+        let lava = [(rect.max_y, Liquid::Lava)];
+        unit.motion = Motion::Grounded;
+        assert_eq!(buoy_row(&unit, &lava), None);
     }
 
     #[test]
