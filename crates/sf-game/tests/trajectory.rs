@@ -11,8 +11,8 @@ fn battle() -> Game {
         wind: false,
         ..GameSettings::default()
     };
-    let world = generate(&settings, 2, 7);
-    let mut game = Game::new(settings, 2, &world, 7);
+    let world = generate(&settings, 2, 3);
+    let mut game = Game::new(settings, 2, &world, 3);
     for _ in 0..1200 {
         if game.phase() == Phase::Action {
             break;

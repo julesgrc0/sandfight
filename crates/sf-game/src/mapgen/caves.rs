@@ -1,5 +1,5 @@
 use super::noise::{Fbm2, ONE, noise1};
-use super::{BEDROCK_ROWS, Canvas, Terrain, soil_base};
+use super::{BEDROCK_ROWS, Canvas, Entrance, Terrain, soil_base};
 use sf_core::{Rng, hash32};
 use sf_sim::Material;
 
@@ -40,7 +40,17 @@ const ENTRANCE_ATTEMPTS: u32 = 12;
 const ENTRANCE_SLOPE_SPAN: i32 = 3;
 const ENTRANCE_MAX_SLOPE: i32 = 4;
 const ENTRANCE_LAKE_GAP: i32 = 12;
-const RAMP_POINTS: i32 = 18;
+const RAMP_MAX_POINTS: usize = 64;
+const ROOM_WIDTH: i32 = 9;
+const CLIMB_MAX_ROWS: i32 = 20;
+const CLIMB_NET: i32 = CLIMB_MAX_ROWS - ROOM_WIDTH;
+const WALL_SKIP: usize = 3;
+const LEVEL_SWEEPS: usize = 8;
+const LEVEL_STEP: i32 = 4;
+const LINK_NEIGHBOURS: usize = 4;
+const FLOAT_TOLERANCE: i32 = 3;
+const SAFE_FALL_ROWS: i32 = 25;
+const CLIMB_LIMIT: i32 = 40;
 const MOUTH_MARGIN: i32 = 3;
 const SAND_REACH: i32 = 2;
 const ENTRANCE_SALT: u32 = 0xE7;
@@ -170,24 +180,160 @@ fn gallery_anchors(canvas: &Canvas, terrain: &Terrain) -> Vec<(i32, i32)> {
         .collect()
 }
 
-fn path_points(from: (i32, i32), to: (i32, i32), seed: u32) -> Vec<(i32, i32)> {
+struct Room {
+    left: i32,
+    right: i32,
+    top: i32,
+    bottom: i32,
+}
+
+struct Wall {
+    x: i32,
+    top: i32,
+    bottom: i32,
+}
+
+struct Route {
+    points: Vec<(i32, i32)>,
+    skip: Vec<bool>,
+    rooms: Vec<Room>,
+    walls: Vec<Wall>,
+    stepped: bool,
+}
+
+fn slope_points(from: (i32, i32), to: (i32, i32), seed: u32) -> Option<Vec<(i32, i32)>> {
     let (dx, dy) = (to.0 - from.0, to.1 - from.1);
-    let steps = dx.abs().max(dy.abs()).max(1);
-    (0..=steps)
-        .map(|step| {
-            let position = (i64::from(step) * i64::from(ONE) / MEANDER_PERIOD) as i32;
-            let swing = noise1(seed, position) * MEANDER_AMPLITUDE / ONE;
-            let fade = step.min(steps - step).min(MEANDER_FADE);
-            (
-                from.0 + dx * step / steps,
-                from.1 + dy * step / steps + swing * fade / MEANDER_FADE,
-            )
-        })
-        .collect()
+    if dy.abs() > dx.abs() {
+        return None;
+    }
+    let steps = dx.abs();
+    let direction = if dx >= 0 { 1 } else { -1 };
+    let mut points: Vec<(i32, i32)> = Vec::with_capacity(steps as usize + 1);
+    for step in 0..=steps {
+        let base_y = if steps == 0 {
+            from.1
+        } else {
+            from.1 + dy * step / steps
+        };
+        let position = (i64::from(step) * i64::from(ONE) / MEANDER_PERIOD) as i32;
+        let swing = noise1(seed, position) * MEANDER_AMPLITUDE / ONE;
+        let fade = step.min(steps - step).min(MEANDER_FADE);
+        let wanted = base_y + swing * fade / MEANDER_FADE;
+        let y = match points.last() {
+            None => from.1,
+            Some(&(_, previous)) => {
+                let lowest = (from.1 - step).max(to.1 - (steps - step));
+                let highest = (from.1 + step).min(to.1 + (steps - step));
+                (previous + (wanted - previous).clamp(-1, 1)).clamp(lowest, highest)
+            }
+        };
+        points.push((from.0 + direction * step, y));
+    }
+    Some(points)
+}
+
+fn plan_route(from: (i32, i32), to: (i32, i32), seed: u32) -> Option<Route> {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    if dy.abs() <= dx.abs() {
+        let points = slope_points(from, to, seed)?;
+        let skip = vec![false; points.len()];
+        return Some(Route {
+            points,
+            skip,
+            rooms: Vec::new(),
+            walls: Vec::new(),
+            stepped: false,
+        });
+    }
+    let columns = dx.abs();
+    let drop = dy.abs();
+    let climbs = (drop - columns + CLIMB_NET - 1) / CLIMB_NET;
+    if columns < ROOM_WIDTH * climbs {
+        return None;
+    }
+    let ramp = (drop - CLIMB_MAX_ROWS * climbs).max(0);
+    let flat = columns - ramp - ROOM_WIDTH * climbs;
+    let direction = if dx >= 0 { 1 } else { -1 };
+    let sign = dy.signum();
+    let mut points = vec![from];
+    let mut skip = vec![false];
+    let mut rooms = Vec::new();
+    let mut walls = Vec::new();
+    let push = |points: &mut Vec<(i32, i32)>, skip: &mut Vec<bool>, rise: i32| {
+        let (x, y) = points[points.len() - 1];
+        points.push((x + direction, y + rise));
+        skip.push(false);
+    };
+    for _ in 0..flat {
+        push(&mut points, &mut skip, 0);
+    }
+    for _ in 0..ramp {
+        push(&mut points, &mut skip, sign);
+    }
+    let covered = drop - ramp;
+    for climb in 0..climbs {
+        let height = covered / climbs + i32::from(climb < covered % climbs);
+        let last = points.len() - 1;
+        if sign > 0 {
+            let (wall_x, upper) = points[last];
+            for _ in 0..ROOM_WIDTH {
+                push(&mut points, &mut skip, 0);
+                let index = points.len() - 1;
+                points[index].1 = upper + height;
+            }
+            let end = points.len() - 1;
+            skip[last + 1..=last + WALL_SKIP].fill(true);
+            rooms.push(Room {
+                left: (wall_x + direction).min(points[end].0),
+                right: (wall_x + direction).max(points[end].0),
+                top: upper - CAVE_BOX_HEIGHT + 1,
+                bottom: upper + height,
+            });
+            walls.push(Wall {
+                x: wall_x,
+                top: upper + 1,
+                bottom: upper + height,
+            });
+        } else {
+            let lower = points[last].1;
+            for _ in 0..ROOM_WIDTH - 1 {
+                push(&mut points, &mut skip, 0);
+            }
+            push(&mut points, &mut skip, -height);
+            let end = points.len() - 1;
+            skip[end - WALL_SKIP..end].fill(true);
+            let upper = lower - height;
+            rooms.push(Room {
+                left: points[last].0.min(points[end].0 - direction),
+                right: points[last].0.max(points[end].0 - direction),
+                top: upper - CAVE_BOX_HEIGHT + 1,
+                bottom: lower,
+            });
+            walls.push(Wall {
+                x: points[end].0,
+                top: upper + 1,
+                bottom: lower,
+            });
+        }
+    }
+    Some(Route {
+        points,
+        skip,
+        rooms,
+        walls,
+        stepped: true,
+    })
 }
 
 fn skin_or_stone(material: Material) -> bool {
     matches!(material, Material::Grass | Material::Ice | Material::Sand)
+}
+
+struct Dig {
+    centers: Vec<(i32, i32)>,
+    cells: Vec<Dug>,
+    marks: Vec<usize>,
+    kept: Vec<usize>,
 }
 
 struct Dug {
@@ -197,56 +343,262 @@ struct Dug {
     ramp: bool,
 }
 
+fn carve_cell(
+    canvas: &mut Canvas,
+    terrain: &Terrain,
+    wet: &[bool],
+    (x, y): (i32, i32),
+    ramp: bool,
+    dug: &mut Dig,
+) {
+    let (width, height) = (canvas.width(), canvas.height());
+    if x < 0 || x >= width || y < 0 || y >= height - BEDROCK_ROWS {
+        return;
+    }
+    let index = (y * width + x) as usize;
+    if !canvas.reserved[index] {
+        canvas.reserved[index] = true;
+        dug.marks.push(index);
+    }
+    let material = canvas.get(x, y);
+    let open = matches!(material, Material::Empty | Material::Dirt | Material::Rock)
+        || (ramp && skin_or_stone(material));
+    let covered = ramp || y >= terrain.surface_at(x) + COVER_ROWS;
+    if !open || !covered || wet[index] || canvas.kept[index] || material == Material::Empty {
+        return;
+    }
+    canvas.set(x, y, Material::Empty);
+    dug.cells.push(Dug {
+        x,
+        y,
+        before: material,
+        ramp,
+    });
+}
+
 fn dig_box(
     canvas: &mut Canvas,
     terrain: &Terrain,
     wet: &[bool],
     point: (i32, i32),
     ramp: bool,
-    dug: &mut Vec<Dug>,
+    dug: &mut Dig,
 ) {
-    let (width, height) = (canvas.width(), canvas.height());
     for x in point.0 - CAVE_BOX_WIDTH / 2..=point.0 + CAVE_BOX_WIDTH / 2 {
         for y in point.1 - CAVE_BOX_HEIGHT + 1..=point.1 {
-            if x < 0 || x >= width || y < 0 || y >= height - BEDROCK_ROWS {
-                continue;
-            }
-            let material = canvas.get(x, y);
-            let open = matches!(material, Material::Empty | Material::Dirt | Material::Rock)
-                || (ramp && skin_or_stone(material));
-            let covered = ramp || y >= terrain.surface_at(x) + COVER_ROWS;
-            if !open || !covered || wet[(y * width + x) as usize] || material == Material::Empty {
-                continue;
-            }
-            canvas.set(x, y, Material::Empty);
-            dug.push(Dug {
-                x,
-                y,
-                before: material,
-                ramp,
-            });
+            carve_cell(canvas, terrain, wet, (x, y), ramp, dug);
         }
     }
 }
 
-fn dig_path(
+fn keep_cell(canvas: &mut Canvas, (x, y): (i32, i32), dug: &mut Dig) {
+    let (width, height) = (canvas.width(), canvas.height());
+    if x < 0 || x >= width || y < 0 || y >= height {
+        return;
+    }
+    let index = (y * width + x) as usize;
+    if !canvas.kept[index] {
+        canvas.kept[index] = true;
+        dug.kept.push(index);
+    }
+}
+
+fn harden_wall(canvas: &mut Canvas, wall: &Wall, dug: &mut Dig) -> bool {
+    let (width, height) = (canvas.width(), canvas.height());
+    let mut solid = true;
+    for y in wall.top..=wall.bottom {
+        if wall.x < 0 || wall.x >= width || y < 0 || y >= height {
+            return false;
+        }
+        let index = (y * width + wall.x) as usize;
+        let material = canvas.get(wall.x, y);
+        if !canvas.kept[index] {
+            canvas.kept[index] = true;
+            dug.kept.push(index);
+        }
+        if matches!(material, Material::Dirt | Material::Rock) {
+            continue;
+        }
+        if (canvas.reserved[index] && material == Material::Empty) || material == Material::Water {
+            solid = false;
+            continue;
+        }
+        canvas.set(wall.x, y, Material::Rock);
+        dug.cells.push(Dug {
+            x: wall.x,
+            y,
+            before: material,
+            ramp: false,
+        });
+    }
+    solid
+}
+
+fn is_free_room(canvas: &Canvas, room: &Room) -> bool {
+    (room.left..=room.right)
+        .all(|x| (room.top..=room.bottom).all(|y| canvas.get(x, y) == Material::Empty))
+}
+
+fn ground_above(terrain: &Terrain, left: i32, right: i32) -> i32 {
+    (left..=right)
+        .map(|x| terrain.surface_at(x))
+        .max()
+        .unwrap_or(0)
+}
+
+fn is_covered(canvas: &Canvas, terrain: &Terrain, route: &Route, ramp_points: usize) -> bool {
+    let deepest = canvas.height() - BEDROCK_ROWS - 1;
+    let reach = CAVE_BOX_WIDTH / 2;
+    let points_fit = route.points.iter().enumerate().all(|(step, &(x, y))| {
+        route.skip[step]
+            || step < ramp_points
+            || (y <= deepest
+                && y - CAVE_BOX_HEIGHT + 1
+                    >= ground_above(terrain, x - reach, x + reach) + COVER_ROWS)
+    });
+    points_fit
+        && route.rooms.iter().all(|room| {
+            room.bottom <= deepest
+                && room.top >= ground_above(terrain, room.left, room.right) + COVER_ROWS
+        })
+}
+
+fn dig_route(
     canvas: &mut Canvas,
     terrain: &Terrain,
     wet: &[bool],
+    route: &Route,
+    ramp_points: usize,
+) -> (Dig, bool) {
+    let mut dug = Dig {
+        centers: Vec::new(),
+        cells: Vec::new(),
+        marks: Vec::new(),
+        kept: Vec::new(),
+    };
+    let points = if route.stepped {
+        if !is_covered(canvas, terrain, route, ramp_points) {
+            return (dug, false);
+        }
+        route.points.clone()
+    } else {
+        settled_points(canvas, terrain, &route.points, ramp_points)
+    };
+    let mut centers = Vec::new();
+    for (step, &point) in points.iter().enumerate() {
+        if !route.skip[step] {
+            dig_box(canvas, terrain, wet, point, step < ramp_points, &mut dug);
+            centers.push(point);
+        }
+    }
+    for room in &route.rooms {
+        for x in room.left..=room.right {
+            for y in room.top..=room.bottom {
+                carve_cell(canvas, terrain, wet, (x, y), false, &mut dug);
+                keep_cell(canvas, (x, y), &mut dug);
+            }
+        }
+    }
+    let mut walls_hold = true;
+    for wall in &route.walls {
+        walls_hold &= harden_wall(canvas, wall, &mut dug);
+    }
+    for &(cx, cy) in &centers {
+        for x in cx - CAVE_BOX_WIDTH / 2..=cx + CAVE_BOX_WIDTH / 2 {
+            for y in cy - CAVE_BOX_HEIGHT + 1..=cy {
+                keep_cell(canvas, (x, y), &mut dug);
+            }
+        }
+    }
+    let grounded = pave_floor(canvas, wet, &centers, &mut dug);
+    dug.centers = centers.clone();
+    let free = centers.iter().all(|&point| is_free_box(canvas, point))
+        && route.rooms.iter().all(|room| is_free_room(canvas, room));
+    (dug, walls_hold && free && grounded)
+}
+
+fn pave_floor(canvas: &mut Canvas, wet: &[bool], points: &[(i32, i32)], dug: &mut Dig) -> bool {
+    let reach = CAVE_BOX_WIDTH / 2;
+    let mut floating = false;
+    let Some(left) = points.iter().map(|&(x, _)| x - reach).min() else {
+        return true;
+    };
+    let right = points.iter().map(|&(x, _)| x + reach).max().unwrap_or(left);
+    let mut floors: Vec<Option<i32>> = vec![None; (right - left + 1) as usize];
+    for &(x, y) in points {
+        for column in x - reach..=x + reach {
+            let floor = &mut floors[(column - left) as usize];
+            *floor = Some(floor.map_or(y, |deepest| deepest.max(y)));
+        }
+    }
+    let (width, height) = (canvas.width(), canvas.height());
+    for (offset, floor) in floors.into_iter().enumerate() {
+        let (x, Some(y)) = (left + offset as i32, floor) else {
+            continue;
+        };
+        let y = y + 1;
+        if x < 0 || x >= width || y >= height - BEDROCK_ROWS {
+            continue;
+        }
+        let index = (y * width + x) as usize;
+        if wet[index] {
+            continue;
+        }
+        if canvas.reserved[index] {
+            if canvas.get(x, y) == Material::Empty {
+                let drop = (y..height)
+                    .take_while(|&row| canvas.get(x, row) == Material::Empty)
+                    .count() as i32;
+                if drop > FLOAT_TOLERANCE {
+                    floating = true;
+                }
+            }
+            continue;
+        }
+        if canvas.get(x, y) == Material::Empty {
+            canvas.set(x, y, Material::Rock);
+            dug.cells.push(Dug {
+                x,
+                y,
+                before: Material::Empty,
+                ramp: false,
+            });
+        }
+        if is_solid(canvas.get(x, y)) {
+            keep_cell(canvas, (x, y), dug);
+        }
+    }
+    !floating
+}
+
+fn settled_points(
+    canvas: &Canvas,
+    terrain: &Terrain,
     points: &[(i32, i32)],
     ramp_points: usize,
-) -> Vec<Dug> {
-    let mut dug = Vec::new();
-    for (step, &point) in points.iter().enumerate() {
-        let ramp = step < ramp_points;
-        let point = if ramp {
-            point
-        } else {
-            sunk_below_cover(canvas, terrain, point)
-        };
-        dig_box(canvas, terrain, wet, point, ramp, &mut dug);
+) -> Vec<(i32, i32)> {
+    let mut settled: Vec<(i32, i32)> = points
+        .iter()
+        .enumerate()
+        .map(|(step, &point)| {
+            if step < ramp_points {
+                point
+            } else {
+                sunk_below_cover(canvas, terrain, point)
+            }
+        })
+        .collect();
+    for step in ramp_points.max(1)..settled.len() {
+        settled[step].1 = settled[step].1.max(settled[step - 1].1 - 1);
     }
-    dug
+    for step in (ramp_points..settled.len().saturating_sub(1)).rev() {
+        settled[step].1 = settled[step].1.max(settled[step + 1].1 - 1);
+    }
+    let deepest = canvas.height() - BEDROCK_ROWS - 1;
+    for point in settled.iter_mut().skip(ramp_points) {
+        point.1 = point.1.min(deepest);
+    }
+    settled
 }
 
 fn sunk_below_cover(canvas: &Canvas, terrain: &Terrain, point: (i32, i32)) -> (i32, i32) {
@@ -265,25 +617,15 @@ fn is_free_box(canvas: &Canvas, point: (i32, i32)) -> bool {
     })
 }
 
-fn route_is_free(
-    canvas: &Canvas,
-    terrain: &Terrain,
-    points: &[(i32, i32)],
-    ramp_points: usize,
-) -> bool {
-    points.iter().enumerate().all(|(step, &point)| {
-        let point = if step < ramp_points {
-            point
-        } else {
-            sunk_below_cover(canvas, terrain, point)
-        };
-        is_free_box(canvas, point)
-    })
-}
-
-fn undo(canvas: &mut Canvas, dug: &[Dug]) {
-    for cell in dug {
+fn undo(canvas: &mut Canvas, dug: &Dig) {
+    for cell in &dug.cells {
         canvas.set(cell.x, cell.y, cell.before);
+    }
+    for &index in &dug.marks {
+        canvas.reserved[index] = false;
+    }
+    for &index in &dug.kept {
+        canvas.kept[index] = false;
     }
 }
 
@@ -321,33 +663,88 @@ fn link_galleries(
     wet: &[bool],
     anchors: &[(i32, i32)],
     seed: u32,
-) {
+) -> (Vec<usize>, Vec<Vec<(i32, i32)>>) {
+    let mut routes = Vec::new();
     let mut edges = Vec::new();
     for (i, a) in anchors.iter().enumerate() {
-        for (j, b) in anchors.iter().enumerate().skip(i + 1) {
-            edges.push((link_cost(*a, *b), i, j));
+        let mut nearest: Vec<(i64, usize)> = anchors
+            .iter()
+            .enumerate()
+            .filter(|&(j, _)| j != i)
+            .map(|(j, b)| (link_cost(*a, *b), j))
+            .collect();
+        nearest.sort_unstable();
+        for &(cost, j) in nearest.iter().take(LINK_NEIGHBOURS) {
+            edges.push((cost, i.min(j), i.max(j)));
         }
     }
     edges.sort_unstable();
+    edges.dedup();
     let mut parents: Vec<usize> = (0..anchors.len()).collect();
+    let mut joined = 0;
     for (_, i, j) in edges {
+        if joined + 1 >= anchors.len() {
+            break;
+        }
         let (root_i, root_j) = (find_root(&mut parents, i), find_root(&mut parents, j));
         if root_i == root_j {
             continue;
         }
-        let points = path_points(anchors[i], anchors[j], hash32(seed, i as u32, j as u32));
-        let dug = dig_path(canvas, terrain, wet, &points, 0);
-        if route_is_free(canvas, terrain, &points, 0) && reaches(canvas, anchors[i], anchors[j]) {
+        let Some(route) = plan_route(anchors[i], anchors[j], hash32(seed, i as u32, j as u32))
+        else {
+            continue;
+        };
+        let (dug, intact) = dig_route(canvas, terrain, wet, &route, 0);
+        if intact && reaches(canvas, anchors[i], anchors[j]) {
             parents[root_i] = root_j;
+            joined += 1;
+            routes.push(dug.centers.clone());
         } else {
             undo(canvas, &dug);
         }
     }
+    let roots = (0..anchors.len())
+        .map(|anchor| find_root(&mut parents, anchor))
+        .collect();
+    (roots, routes)
 }
 
 fn link_cost(a: (i32, i32), b: (i32, i32)) -> i64 {
     let (dx, dy) = (i64::from(a.0 - b.0), i64::from(a.1 - b.1));
     dx * dx + VERTICAL_WEIGHT * dy * dy
+}
+
+fn ramp_down(
+    canvas: &Canvas,
+    terrain: &Terrain,
+    wet: &[bool],
+    start: (i32, i32),
+    direction: i32,
+) -> Option<Vec<(i32, i32)>> {
+    let (width, height) = (canvas.width(), canvas.height());
+    let mut ramp = vec![start];
+    loop {
+        let (column, row) = ramp[ramp.len() - 1];
+        let ground = ground_above(
+            terrain,
+            column - CAVE_BOX_WIDTH / 2,
+            column + CAVE_BOX_WIDTH / 2,
+        );
+        if row >= ground + COVER_ROWS + CAVE_BOX_HEIGHT - 1 {
+            break;
+        }
+        if ramp.len() >= RAMP_MAX_POINTS {
+            return None;
+        }
+        ramp.push((column + direction, row + 1));
+    }
+    let blocked = ramp.iter().any(|&(px, py)| {
+        px < CAVE_BOX_WIDTH
+            || px >= width - CAVE_BOX_WIDTH
+            || py >= height
+            || wet[(py * width + px) as usize]
+    });
+    (!blocked).then_some(ramp)
 }
 
 fn entrance_route(
@@ -357,7 +754,7 @@ fn entrance_route(
     anchors: &[(i32, i32)],
     x: i32,
     seed: u32,
-) -> Option<Vec<(i32, i32)>> {
+) -> Option<(Route, usize)> {
     let rise =
         terrain.surface_at(x + ENTRANCE_SLOPE_SPAN) - terrain.surface_at(x - ENTRANCE_SLOPE_SPAN);
     if rise.abs() > ENTRANCE_MAX_SLOPE || terrain.is_occupied(x - MOUTH_MARGIN, x + MOUTH_MARGIN) {
@@ -371,27 +768,44 @@ fn entrance_route(
         return None;
     }
     let start = (x, terrain.surface_at(x));
-    let target = anchors
+    let nearest = anchors
         .iter()
         .copied()
         .min_by_key(|&anchor| (link_cost(start, anchor), anchor))?;
-    let direction = (target.0 - x).signum().max(0) * 2 - 1;
-    let ramp: Vec<(i32, i32)> = (0..RAMP_POINTS)
-        .map(|step| {
-            let column = x + direction * step;
-            (column, terrain.surface_at(column) + step)
-        })
-        .collect();
-    let (width, height) = (canvas.width(), canvas.height());
-    let blocked = ramp
-        .iter()
-        .any(|&(px, py)| px < 0 || px >= width || py >= height || wet[(py * width + px) as usize]);
-    if blocked {
-        return None;
+    let toward = if nearest.0 >= x { 1 } else { -1 };
+    for direction in [toward, -toward] {
+        let Some(ramp) = ramp_down(canvas, terrain, wet, start, direction) else {
+            continue;
+        };
+        let end = ramp[ramp.len() - 1];
+        let mut targets: Vec<(i32, i32)> = anchors
+            .iter()
+            .copied()
+            .filter(|anchor| (anchor.0 - end.0) * direction >= 0)
+            .collect();
+        targets.sort_by_key(|&anchor| (link_cost(end, anchor), anchor));
+        for target in targets {
+            let Some(plan) = plan_route(end, target, hash32(seed, x as u32, ENTRANCE_SALT)) else {
+                continue;
+            };
+            let ramp_points = ramp.len();
+            let mut points = ramp.clone();
+            points.extend(plan.points.iter().skip(1));
+            let mut skip = vec![false; ramp_points];
+            skip.extend(plan.skip.iter().skip(1));
+            return Some((
+                Route {
+                    points,
+                    skip,
+                    rooms: plan.rooms,
+                    walls: plan.walls,
+                    stepped: plan.stepped,
+                },
+                ramp_points,
+            ));
+        }
     }
-    let end = ramp[ramp.len() - 1];
-    let tunnel = path_points(end, target, hash32(seed, x as u32, ENTRANCE_SALT));
-    Some(ramp.into_iter().chain(tunnel.into_iter().skip(1)).collect())
+    None
 }
 
 fn open_entrances(
@@ -400,7 +814,8 @@ fn open_entrances(
     wet: &[bool],
     anchors: &[(i32, i32)],
     seed: u32,
-) {
+) -> Vec<(usize, (i32, i32))> {
+    let mut targets = Vec::new();
     let (first, last) = terrain.inland;
     let span = last - first + 1;
     let count = (canvas.width() / ENTRANCE_PER_WIDTH).clamp(ENTRANCE_COUNT.0, ENTRANCE_COUNT.1);
@@ -414,20 +829,29 @@ fn open_entrances(
                 ENTRANCE_SALT,
             );
             let x = from + (pick % (to - from + 1).max(1) as u32) as i32;
-            let Some(points) = entrance_route(canvas, terrain, wet, anchors, x, seed) else {
+            let Some((route, ramp_points)) = entrance_route(canvas, terrain, wet, anchors, x, seed)
+            else {
                 continue;
             };
-            let dug = dig_path(canvas, terrain, wet, &points, RAMP_POINTS as usize);
-            if !route_is_free(canvas, terrain, &points, RAMP_POINTS as usize) {
+            let (dug, intact) = dig_route(canvas, terrain, wet, &route, ramp_points);
+            let target = route.points[route.points.len() - 1];
+            if !intact || !reaches(canvas, route.points[0], target) {
                 undo(canvas, &dug);
                 continue;
             }
             let carved: Vec<(i32, i32)> = dug
+                .cells
                 .iter()
                 .filter(|cell| cell.ramp)
                 .map(|cell| (cell.x, cell.y))
                 .collect();
             harden_sand(canvas, &carved);
+            terrain.routes.push(dug.centers.clone());
+            targets.push((terrain.entrances.len(), target));
+            terrain.entrances.push(Entrance {
+                bottom: route.points[ramp_points - 1],
+                galleries: Vec::new(),
+            });
             if let Some((left, right)) = columns_of(&carved) {
                 terrain
                     .occupied
@@ -436,6 +860,7 @@ fn open_entrances(
             break;
         }
     }
+    targets
 }
 
 fn columns_of(cells: &[(i32, i32)]) -> Option<(i32, i32)> {
@@ -459,8 +884,210 @@ fn harden_sand(canvas: &mut Canvas, carved: &[(i32, i32)]) {
 pub(crate) fn connect(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) {
     let wet = wet_mask(canvas);
     let anchors = gallery_anchors(canvas, terrain);
-    link_galleries(canvas, terrain, &wet, &anchors, seed);
-    open_entrances(canvas, terrain, &wet, &anchors, seed);
+    let targets = open_entrances(canvas, terrain, &wet, &anchors, seed);
+    let (roots, routes) = link_galleries(canvas, terrain, &wet, &anchors, seed);
+    terrain.routes.extend(routes);
+    terrain.anchors = anchors.clone();
+    for (index, target) in targets {
+        let group = anchors
+            .iter()
+            .position(|&anchor| anchor == target)
+            .map(|position| roots[position]);
+        terrain.entrances[index].galleries = anchors
+            .iter()
+            .zip(&roots)
+            .filter(|&(_, &root)| Some(root) == group)
+            .map(|(&anchor, _)| anchor)
+            .collect();
+    }
+}
+
+pub(crate) fn settle(canvas: &mut Canvas, terrain: &mut Terrain) {
+    level_floors(canvas, terrain);
+    terrain.filled_caves = fill_isolated(canvas, terrain);
+}
+
+fn level_floors(canvas: &mut Canvas, terrain: &Terrain) {
+    let (width, height) = (canvas.width(), canvas.height());
+    let soil = soil_base(height);
+    for _ in 0..LEVEL_SWEEPS {
+        let mut changed = false;
+        for x in 0..width {
+            for side in [-1, 1] {
+                let neighbour = x + side;
+                if neighbour < 0 || neighbour >= width {
+                    continue;
+                }
+                let first = terrain.surface_at(x) + ROOF_CLEARANCE + 1;
+                for y in first..height - BEDROCK_ROWS {
+                    if canvas.get(x, y) != Material::Empty || !is_solid(canvas.get(x, y + 1)) {
+                        continue;
+                    }
+                    let mut floor = y;
+                    while canvas.get(neighbour, floor) == Material::Empty
+                        && canvas.get(neighbour, floor + 1) == Material::Empty
+                    {
+                        floor += 1;
+                    }
+                    if canvas.get(neighbour, y) != Material::Empty
+                        || floor - y < LEVEL_STEP
+                        || !is_solid(canvas.get(neighbour, floor + 1))
+                    {
+                        continue;
+                    }
+                    for row in y + LEVEL_STEP..=floor {
+                        let index = (row * width + neighbour) as usize;
+                        if canvas.kept[index] {
+                            continue;
+                        }
+                        let material = if row < terrain.surface_at(neighbour) + soil {
+                            Material::Dirt
+                        } else {
+                            Material::Rock
+                        };
+                        canvas.set(neighbour, row, material);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+}
+
+fn unit_fits(canvas: &Canvas, x: i32, y: i32) -> bool {
+    let reach = crate::tuning::UNIT_WIDTH / 2;
+    let rows = crate::tuning::UNIT_HEIGHT - 1;
+    (x - reach..=x + reach)
+        .all(|column| (y - rows..=y).all(|row| canvas.get(column, row) == Material::Empty))
+}
+
+fn unit_stands(canvas: &Canvas, x: i32, y: i32) -> bool {
+    let reach = crate::tuning::UNIT_WIDTH / 2;
+    unit_fits(canvas, x, y)
+        && (x - reach..=x + reach).any(|column| is_solid(canvas.get(column, y + 1)))
+}
+
+fn wall_rows(canvas: &Canvas, column: i32, y: i32) -> i32 {
+    let rows = crate::tuning::UNIT_HEIGHT - 1;
+    (y - rows..=y)
+        .filter(|&row| is_solid(canvas.get(column, row)))
+        .count() as i32
+}
+
+fn unit_moves(canvas: &Canvas, (x, y): (i32, i32)) -> Vec<(i32, i32)> {
+    use crate::tuning::{MAX_STEP_UP, UNIT_HEIGHT, UNIT_WIDTH};
+    let mut moves = Vec::new();
+    for side in [-1, 1] {
+        let column = x + side;
+        if let Some(row) = (y - MAX_STEP_UP..=y).find(|&row| {
+            unit_stands(canvas, column, row) && (row..=y).all(|clear| unit_fits(canvas, x, clear))
+        }) {
+            moves.push((column, row));
+        } else if unit_fits(canvas, column, y)
+            && let Some(row) =
+                (y + 1..=y + SAFE_FALL_ROWS).find(|&row| unit_stands(canvas, column, row))
+            && (y..=row).all(|clear| unit_fits(canvas, column, clear))
+        {
+            moves.push((column, row));
+        }
+        let wall = x + side * (UNIT_WIDTH / 2 + 1);
+        if wall_rows(canvas, wall, y) < (UNIT_HEIGHT + 1) / 2 {
+            continue;
+        }
+        let mut feet = y;
+        while feet > y - CLIMB_LIMIT
+            && unit_fits(canvas, x, feet - 1)
+            && wall_rows(canvas, wall, feet - 1) >= (UNIT_HEIGHT + 1) / 2
+        {
+            feet -= 1;
+            if let Some(row) = (feet - MAX_STEP_UP..=feet)
+                .rev()
+                .find(|&row| unit_fits(canvas, column, row))
+                && unit_stands(canvas, column, row)
+            {
+                moves.push((column, row));
+                break;
+            }
+        }
+    }
+    moves
+}
+
+fn walkable_cells(canvas: &Canvas, terrain: &Terrain) -> Vec<bool> {
+    let (width, height) = (canvas.width(), canvas.height());
+    let mut visited = vec![false; (width * height) as usize];
+    let mut queue = std::collections::VecDeque::new();
+    for entrance in &terrain.entrances {
+        let (x, y) = entrance.bottom;
+        if let Some(row) = (y..=y + SAFE_FALL_ROWS).find(|&row| unit_stands(canvas, x, row))
+            && !visited[(row * width + x) as usize]
+        {
+            visited[(row * width + x) as usize] = true;
+            queue.push_back((x, row));
+        }
+    }
+    while let Some(at) = queue.pop_front() {
+        for next in unit_moves(canvas, at) {
+            let index = (next.1 * width + next.0) as usize;
+            if next.0 >= 0 && next.0 < width && next.1 < height && !visited[index] {
+                visited[index] = true;
+                queue.push_back(next);
+            }
+        }
+    }
+    visited
+}
+
+fn fill_isolated(canvas: &mut Canvas, terrain: &Terrain) -> usize {
+    let (width, height) = (canvas.width(), canvas.height());
+    let index = |x: i32, y: i32| (y * width + x) as usize;
+    let underground = |canvas: &Canvas, x: i32, y: i32| {
+        canvas.get(x, y) == Material::Empty && y > terrain.surface_at(x) + ROOF_CLEARANCE
+    };
+    let walkable = walkable_cells(canvas, terrain);
+    let mut marked = vec![false; (width * height) as usize];
+    let mut stack: Vec<(i32, i32)> = Vec::new();
+    let soil = soil_base(height);
+    let mut filled = 0;
+    for y in 0..height {
+        for x in 0..width {
+            if !underground(canvas, x, y) || marked[index(x, y)] {
+                continue;
+            }
+            marked[index(x, y)] = true;
+            stack.push((x, y));
+            let mut cells = Vec::new();
+            while let Some((cx, cy)) = stack.pop() {
+                cells.push((cx, cy));
+                for (nx, ny) in [(cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)] {
+                    if underground(canvas, nx, ny) && !marked[index(nx, ny)] {
+                        marked[index(nx, ny)] = true;
+                        stack.push((nx, ny));
+                    }
+                }
+            }
+            let rows = crate::tuning::UNIT_HEIGHT - 1;
+            if cells
+                .iter()
+                .any(|&(cx, cy)| cy + rows < height && walkable[index(cx, cy)])
+            {
+                continue;
+            }
+            filled += 1;
+            for (cx, cy) in cells {
+                let material = if cy < terrain.surface_at(cx) + soil {
+                    Material::Dirt
+                } else {
+                    Material::Rock
+                };
+                canvas.set(cx, cy, material);
+            }
+        }
+    }
+    filled
 }
 
 pub(crate) fn seal_unusable(canvas: &mut Canvas, original: &[Material]) {
@@ -700,6 +1327,10 @@ mod tests {
             lakes: Vec::new(),
             occupied: Vec::new(),
             inland: (0, FLAT_WIDTH - 1),
+            entrances: Vec::new(),
+            filled_caves: 0,
+            anchors: Vec::new(),
+            routes: Vec::new(),
         }
     }
 
@@ -796,11 +1427,13 @@ mod tests {
         let mut canvas = flat_canvas(Material::Dirt);
         hollow_out(&mut canvas, 30, 90, 20, 14);
         hollow_out(&mut canvas, 170, 70, 20, 14);
-        let mut terrain = flat_terrain(Biome::Temperate);
-        let (first, second) = ((40, 103), (180, 83));
-        assert!(!connected(&canvas, first, second));
-        connect(&mut canvas, &mut terrain, 5);
-        assert!(connected(&canvas, first, second));
+        let terrain = flat_terrain(Biome::Temperate);
+        let wet = wet_mask(&canvas);
+        let anchors = gallery_anchors(&canvas, &terrain);
+        assert_eq!(anchors.len(), 2);
+        assert!(!connected(&canvas, anchors[0], anchors[1]));
+        link_galleries(&mut canvas, &terrain, &wet, &anchors, 5);
+        assert!(connected(&canvas, anchors[0], anchors[1]));
     }
 
     #[test]
@@ -879,9 +1512,13 @@ mod tests {
         let mut terrain = flat_terrain(Biome::Temperate);
         connect(&mut canvas, &mut terrain, 5);
         let air = (10, FLAT_SURFACE - 3);
-        let cave = (110, 99);
         assert!(canvas.get(air.0, air.1) == Material::Empty);
-        assert!(connected(&canvas, air, cave));
+        assert_eq!(terrain.anchors.len(), 1);
+        assert!(!terrain.entrances.is_empty());
+        for entrance in &terrain.entrances {
+            assert!(connected(&canvas, air, entrance.bottom));
+            assert!(connected(&canvas, entrance.bottom, terrain.anchors[0]));
+        }
         assert!(!terrain.occupied.is_empty());
     }
 
@@ -920,5 +1557,54 @@ mod tests {
             }
         }
         assert!(carved_skin > 0);
+    }
+
+    #[test]
+    fn routes_never_turn_back() {
+        for (from, to) in [
+            ((100, 60), (160, 100)),
+            ((160, 100), (100, 60)),
+            ((100, 60), (140, 120)),
+            ((140, 120), (100, 60)),
+        ] {
+            let route = plan_route(from, to, 3).expect("route");
+            let direction = (to.0 - from.0).signum();
+            assert_eq!(route.points[0], from);
+            assert_eq!(route.points[route.points.len() - 1], to);
+            for pair in route.points.windows(2) {
+                assert_eq!(pair[1].0 - pair[0].0, direction);
+            }
+        }
+    }
+
+    #[test]
+    fn gentle_routes_stay_within_forty_five_degrees() {
+        let route = plan_route((100, 60), (180, 120), 3).expect("route");
+        assert!(!route.stepped);
+        for pair in route.points.windows(2) {
+            assert!((pair[1].1 - pair[0].1).abs() <= 1);
+        }
+    }
+
+    #[test]
+    fn steep_routes_climb_in_nine_wide_shafts() {
+        for (from, to) in [((100, 60), (140, 120)), ((140, 120), (100, 60))] {
+            let route = plan_route(from, to, 3).expect("route");
+            assert!(route.stepped);
+            assert!(!route.rooms.is_empty());
+            assert_eq!(route.rooms.len(), route.walls.len());
+            for (room, wall) in route.rooms.iter().zip(&route.walls) {
+                assert_eq!(room.right - room.left + 1, ROOM_WIDTH);
+                assert!(wall.bottom - wall.top < CLIMB_MAX_ROWS);
+                assert_eq!(room.bottom, wall.bottom);
+                assert!(wall.x < room.left || wall.x > room.right);
+            }
+        }
+    }
+
+    #[test]
+    fn narrow_steep_pairs_have_no_route() {
+        assert!(plan_route((100, 60), (105, 200), 3).is_none());
+        assert!(plan_route((100, 60), (100, 90), 3).is_none());
     }
 }

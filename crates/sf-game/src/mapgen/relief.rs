@@ -73,6 +73,10 @@ pub(crate) fn shape(
         lakes: Vec::new(),
         occupied: Vec::new(),
         inland,
+        entrances: Vec::new(),
+        filled_caves: 0,
+        anchors: Vec::new(),
+        routes: Vec::new(),
     };
     let lake_count = match biome {
         Biome::Desert => 0,
@@ -196,10 +200,11 @@ fn is_gentle(terrain: &Terrain, x: i32) -> bool {
 fn lay_skin(canvas: &mut Canvas, terrain: &Terrain, x: i32, hash: u32) {
     let surface = terrain.surface_at(x);
     let (material, rows) = match terrain.biome {
-        Biome::Desert => (
+        Biome::Desert if at_repose(terrain, x) => (
             Material::Sand,
             DESERT_SAND_MIN + (hash % DESERT_SAND_SPREAD) as i32,
         ),
+        Biome::Desert => return,
         Biome::Frozen => (Material::Ice, ICE_ROWS),
         Biome::Temperate if near_lake(terrain, x) && at_repose(terrain, x) => {
             (Material::Sand, BEACH_ROWS)

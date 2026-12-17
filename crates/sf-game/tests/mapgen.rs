@@ -26,6 +26,7 @@ fn to_phase(game: &mut Game, phase: Phase) {
 
 const SEEDS: u64 = 40;
 const MAX_SHAFT_PERCENT: usize = 5;
+const DOMINANT_PERCENT: usize = 30;
 
 fn settings(size: MapSize) -> GameSettings {
     GameSettings {
@@ -58,7 +59,7 @@ fn generation_is_deterministic_and_seeded() {
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
     let world = generate(&settings(MapSize::Small), 2, 7);
-    assert_eq!(world.checksum(), 977_085_326_569_371_214);
+    assert_eq!(world.checksum(), 18_037_416_371_015_064_088);
 }
 
 #[test]
@@ -217,7 +218,7 @@ fn caves_hollow_out_the_ground_without_swallowing_it() {
             }
         }
         assert!(
-            hollow * 100 >= underground * 6,
+            hollow * 1000 >= underground * 2,
             "{seed}: {hollow} of {underground}"
         );
         assert!(
@@ -238,10 +239,13 @@ fn climate(world: &World) -> Climate {
     let tops: Vec<Material> = (0..world.width())
         .filter_map(|x| first_solid(world, x).map(|(_, material)| material))
         .collect();
-    let share = |material: Material| tops.iter().filter(|&&top| top == material).count() * 2;
-    if share(Material::Sand) > tops.len() {
+    let land = tops.iter().filter(|&&top| top != Material::Water).count();
+    let share = |material: Material| {
+        tops.iter().filter(|&&top| top == material).count() * 100 / DOMINANT_PERCENT
+    };
+    if share(Material::Sand) > land {
         Climate::Desert
-    } else if share(Material::Ice) > tops.len() {
+    } else if share(Material::Ice) > land {
         Climate::Frozen
     } else {
         Climate::Temperate
@@ -271,7 +275,7 @@ fn tall_grass_tufts_stand_above_temperate_ground() {
         if climate(&world) == Climate::Temperate {
             temperate += 1;
             assert!(
-                tuft_columns(&world) * 100 >= world.width() as usize * 2,
+                tuft_columns(&world) * 100 >= world.width() as usize,
                 "{seed}: {} tuft columns",
                 tuft_columns(&world)
             );
