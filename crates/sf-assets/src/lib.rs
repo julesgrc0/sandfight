@@ -8,7 +8,10 @@ mod palette;
 mod sheet;
 pub mod skin;
 
-pub use audio::{SAMPLE_RATE, Sfx, SynthParams, Wave, encode_wav, render};
+pub use audio::{
+    PARAM_FIELDS, ParamField, SAMPLE_RATE, Sfx, SoundFileError, SynthParams, Wave, duration_s,
+    encode_wav, envelope_track, frequency_track, parse_sounds, render, write_sounds,
+};
 pub use catalog::{Catalog, SpriteFile, SpriteId, sprite_files};
 pub use font::{FONT_CHARS, Font, GlyphPlacement};
 pub use icons::{Icon, IconSet};
@@ -19,4 +22,5 @@ pub use sheet::{
     parse_font, parse_icons, parse_sprites, write_sprites,
 };
 
+pub const SOUNDS_FILE: &str = "data/sounds.sfx";
 pub const SOURCE_DIR: &str = env!("CARGO_MANIFEST_DIR");
