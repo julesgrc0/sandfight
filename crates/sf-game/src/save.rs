@@ -5,7 +5,7 @@ use crate::projectile::Projectile;
 use crate::unit::{Facing, Motion, Unit};
 use sf_core::{Fx, FxVec2, StateHasher};
 
-const SAVE_VERSION: u8 = 4;
+const SAVE_VERSION: u8 = 5;
 const HEALTH_CRATE_CODE: u8 = 255;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -235,6 +235,11 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     hasher.write_i32(unit.aim_degrees);
     hasher.write_u32(unit.walk_clock);
     hasher.write_u32(unit.hazard_clock);
+    hasher.write_u32(unit.sink_ticks);
+    hasher.write_u32(unit.burning_ticks);
+    hasher.write_u32(unit.escape_clock);
+    hasher.write_i32(unit.watched_hp);
+    hasher.write_u8(u8::from(unit.at_surface));
 }
 
 fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {

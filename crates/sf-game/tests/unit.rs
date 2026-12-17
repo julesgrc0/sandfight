@@ -271,6 +271,7 @@ fn liquid_slows_falling_and_walking() {
     let mut world = flat_world();
     fill(&mut world, IRect::new(20, 40, 150, 99), Material::Water);
     let mut sinking = airborne_unit(50, 50);
+    sinking.sink_ticks = 60;
     run(&mut sinking, &world, UnitControl::default(), 30, 0, true);
     assert_eq!(sinking.vel.y, LIQUID_FALL_SPEED);
     assert!(sinking.pos.floor().y - 50 <= 19);
@@ -283,9 +284,9 @@ fn liquid_slows_falling_and_walking() {
 #[test]
 fn hazard_damage_rates() {
     let cases = [
-        (Material::Lava, 20),
+        (Material::Lava, 4),
         (Material::Acid, 12),
-        (Material::Fire, 8),
+        (Material::Fire, 6),
     ];
     for (material, expected) in cases {
         let mut world = flat_world();
@@ -305,7 +306,8 @@ fn hazard_damage_rates() {
 #[test]
 fn hazards_can_kill() {
     let mut world = flat_world();
-    world.place(49, 95, Material::Lava);
+    fill(&mut world, IRect::new(49, 90, 49, 99), Material::Lava);
+    fill(&mut world, IRect::new(55, 90, 55, 99), Material::Lava);
     let mut unit = grounded_unit(50, GROUND_TOP);
     unit.hp = 5;
     let result = run(&mut unit, &world, UnitControl::default(), 15, 0, true);
