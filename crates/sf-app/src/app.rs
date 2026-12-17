@@ -37,8 +37,10 @@ use crate::look::Look;
 use crate::match_source::MatchSource;
 use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
-use crate::online::{OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows};
-use crate::particles::{Particles, palette_from_rgba};
+use crate::online::{
+    OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows, lobby_skins,
+};
+use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::quick_chat::{
     ALL_MESSAGES, MenuInput, QuickChat, QuickMessage, hotseat_sender, menu_layout, row_text,
 };
@@ -48,7 +50,8 @@ use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::SceneryView;
 use crate::screens::{
-    MENU_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, next_screen, resume_event,
+    MENU_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, SkinTarget, next_screen,
+    resume_event,
 };
 use crate::season_view::{BANNER_SECONDS, draw_banner};
 use crate::settings::{self, Settings};
@@ -57,6 +60,9 @@ use crate::settings_screen::{
     released_notice, scrolled, settings_layout, thumb_rect,
 };
 use crate::setup::{LocalSetup, Seat};
+use crate::skin_preview::SkinPreviews;
+use crate::skin_screen::{apply_edit, random_skin};
+use crate::skins::{player_color, resolved_skins, winner_color};
 use crate::spectator::{
     BarHit, BarView, CameraMode, DragTracker, Spectator, bar_layout, living_players,
     local_has_units, watching,
@@ -68,12 +74,13 @@ use crate::timestep::Timestep;
 use crate::touch::pad_layout;
 use crate::touch_view::{PadSpec, PadView, TouchRuntime, draw_pad};
 use crate::ui::{
-    BuildAction, BuildPanelState, ClientLobbyView, HostLobbyAction, HostLobbyView, JoinFormAction,
-    JoinFormView, MenuButton, PanelState, ResultCard, SettingsAction, SettingsView, UiResources,
-    overlay_lines,
+    BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, HostLobbyAction,
+    HostLobbyView, JoinFormAction, JoinFormView, MenuButton, PanelState, ResultCard,
+    SettingsAction, SettingsView, SkinAction, SkinView, UiResources, overlay_lines,
 };
 use crate::volume::Volume;
 use raylib::prelude::*;
+use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
@@ -186,6 +193,7 @@ fn screen_size(rl: &RaylibHandle) -> (i32, i32) {
 
 struct MatchRun {
     seats: Vec<Seat>,
+    teams: Vec<Team>,
     settings: GameSettings,
     build: Option<HotSeatBuild>,
     source: Option<MatchSource>,
@@ -254,13 +262,13 @@ fn chat_sender(run: &MatchRun) -> Option<u8> {
     }
 }
 
-fn chat_player_name(source: &MatchSource, player: u8) -> String {
+fn chat_player_name(source: &MatchSource, teams: &[Team], player: u8) -> String {
     if let MatchSource::Online(online) = source
         && let Some(found) = online.players().iter().find(|found| found.index == player)
     {
         return found.name.clone();
     }
-    Team::from_index(usize::from(player)).map_or_else(
+    teams.get(usize::from(player)).map_or_else(
         || format!("Joueur {}", u32::from(player) + 1),
         |team| team.name().to_string(),
     )
@@ -321,12 +329,6 @@ impl MatchRun {
     }
 }
 
-fn team_tint(winner: Option<u8>) -> Rgba {
-    winner
-        .and_then(|player| Team::from_index(usize::from(player)))
-        .map_or(theme().text, |team| team.colors().base)
-}
-
 fn zone_camera(zone: IRect, viewport: (i32, i32)) -> Camera {
     let size = (zone.max_x - zone.min_x + 1, zone.max_y - zone.min_y + 1);
     let mut camera = Camera::fit(size, viewport);
@@ -379,6 +381,8 @@ pub struct App {
     join_code: String,
     join_name: String,
     join_editing: Option<usize>,
+    skin_previews: SkinPreviews,
+    skin_draft: Skin,
     join_started_ms: u64,
     link_copied_until: f64,
     screen_entered_at: f64,
@@ -487,6 +491,8 @@ impl App {
             join_code: String::with_capacity(JOIN_TEXT_CAPACITY),
             join_name: player_name_buffer(),
             join_editing: None,
+            skin_previews: SkinPreviews::new(),
+            skin_draft: Skin::default_for(0),
             join_started_ms: 0,
             link_copied_until: 0.0,
             screen_entered_at: 0.0,
@@ -665,6 +671,7 @@ impl App {
         let starting_local = event == ScreenEvent::StartLocal;
         let starting_online = matches!(event, ScreenEvent::StartOnline | ScreenEvent::OnlineBuild);
         let opening_host = event == ScreenEvent::Menu(MenuItem::Host);
+        let opening_skins = matches!(event, ScreenEvent::OpenSkins(_));
         let resuming = event == ScreenEvent::Resume;
         let opening_settings = matches!(
             event,
@@ -682,6 +689,7 @@ impl App {
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
+            Screen::Skins(target, _) if opening_skins => self.begin_skin_edit(target),
             Screen::Settings(_) if opening_settings => {
                 self.settings_state = SettingsState::default();
                 self.key_names = read_layout(&self.rl);
@@ -725,6 +733,7 @@ impl App {
             &name,
             seed,
             code,
+            self.settings.skins.online,
         ));
     }
 
@@ -781,7 +790,11 @@ impl App {
             return false;
         };
         let transport = net_backend::join_transport(&link, &state.name);
-        self.online = Some(OnlineMatch::join(transport, &state.name));
+        self.online = Some(OnlineMatch::join(
+            transport,
+            &state.name,
+            self.settings.skins.online,
+        ));
         self.join_started_ms = self.now_ms();
         true
     }
@@ -861,7 +874,8 @@ impl App {
         let settings = self.setup.settings.sanitized();
         let seats = self.setup.seats.clone();
         let build = HotSeatBuild::new(&self.setup, seed);
-        self.new_run(seats, settings, Some(build), None, 0);
+        let skins = self.seat_skins(seats.len());
+        self.new_run(seats, skins, settings, Some(build), None, 0);
     }
 
     fn start_online_match(&mut self) {
@@ -871,14 +885,26 @@ impl App {
         };
         let settings = online.settings().unwrap_or_default().sanitized();
         let seats = vec![Seat::Human; online.players().len()];
+        let skins = lobby_skins(online.players());
         let now_ms = self.now_ms();
         let source = MatchSource::Online(Box::new(online));
-        self.new_run(seats, settings, None, Some(source), now_ms);
+        self.new_run(seats, skins, settings, None, Some(source), now_ms);
+    }
+
+    fn seat_skins(&self, seats: usize) -> Vec<Skin> {
+        self.settings
+            .skins
+            .seats
+            .iter()
+            .take(seats)
+            .map(|code| Skin::from_code(*code))
+            .collect()
     }
 
     fn new_run(
         &mut self,
         seats: Vec<Seat>,
+        skins: Vec<Skin>,
         settings: GameSettings,
         build: Option<HotSeatBuild>,
         source: Option<MatchSource>,
@@ -902,7 +928,10 @@ impl App {
             .unwrap_or(Material::Sand);
         let mut brush = Brush::new();
         brush.tool = Tool::Paint(material);
+        let skins = resolved_skins(&skins);
+        self.battle.set_skins(&mut self.rl, &self.thread, &skins);
         self.run = Some(MatchRun {
+            teams: skins.iter().map(|skin| skin.color).collect(),
             seats,
             build_ends_ms: now_ms + u64::from(settings.build_seconds) * 1000,
             settings,
@@ -988,6 +1017,7 @@ impl App {
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
             Screen::Settings(_) => self.frame_settings(),
+            Screen::Skins(target, _) => self.frame_skins(target),
             Screen::Build => self.frame_run(Self::build_frame),
             Screen::Battle => self.frame_run(Self::battle_frame),
             Screen::RoundEnd => self.frame_run(Self::round_end_frame),
@@ -1023,6 +1053,7 @@ impl App {
                 | Screen::Sandbox
                 | Screen::Paused(_)
                 | Screen::Settings(_)
+                | Screen::Skins(..)
                 | Screen::HostLobby
                 | Screen::JoinForm
                 | Screen::ClientLobby
@@ -1174,6 +1205,10 @@ impl App {
                     }
                 }
                 HostLobbyAction::CopyLink => self.copy_link(&code),
+                HostLobbyAction::Skin => {
+                    self.dispatch(ScreenEvent::OpenSkins(SkinTarget::Online));
+                    return;
+                }
                 HostLobbyAction::Start => {
                     if let Some(online) = self.online.as_mut() {
                         online.start_build(now_ms);
@@ -1223,6 +1258,10 @@ impl App {
                     self.dispatch(ScreenEvent::JoinOnline);
                 }
             }
+            Some(JoinFormAction::Skin) => {
+                self.play_click();
+                self.dispatch(ScreenEvent::OpenSkins(SkinTarget::Online));
+            }
             Some(JoinFormAction::Back) => {
                 self.play_click();
                 self.dispatch(ScreenEvent::Back);
@@ -1257,12 +1296,15 @@ impl App {
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
-        let back = self.ui.draw_client_lobby(&mut d, screen, scale, &view);
+        let action = self.ui.draw_client_lobby(&mut d, screen, scale, &view);
         draw_veil(&mut d, screen, veil);
         drop(d);
-        if back || escape {
+        if escape || action == Some(ClientLobbyAction::Back) {
             self.play_click();
             self.dispatch(ScreenEvent::Back);
+        } else if action == Some(ClientLobbyAction::Skin) {
+            self.play_click();
+            self.dispatch(ScreenEvent::OpenSkins(SkinTarget::Online));
         }
     }
 
@@ -1405,9 +1447,23 @@ impl App {
         let scale = ui_scale(screen, self.coarse);
         let escape = self.escape_pressed;
         let veil = self.veil();
+        let seat_skins = self.seat_skins(self.setup.seats.len());
+        let look = self.preview_look();
+        self.skin_previews
+            .prepare(&mut self.rl, &self.thread, look, &seat_skins);
+        let previews: Vec<Option<&Texture2D>> = seat_skins
+            .iter()
+            .map(|skin| {
+                self.skin_previews
+                    .frames(skin)
+                    .and_then(|frames| frames.first())
+            })
+            .collect();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
-        let actions = self.ui.draw_setup(&mut d, screen, scale, &self.setup);
+        let actions = self
+            .ui
+            .draw_setup(&mut d, screen, scale, &self.setup, &previews);
         draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {
@@ -1435,6 +1491,106 @@ impl App {
         self.blank_frame();
         self.dispatch(event);
         true
+    }
+
+    fn preview_look(&self) -> Option<sf_assets::look::Look> {
+        Some(Look::resolve(None, self.launch_theme).sprites())
+    }
+
+    fn skin_code_of(&self, target: SkinTarget) -> [u8; 4] {
+        match target {
+            SkinTarget::Seat(seat) => self
+                .settings
+                .skins
+                .seats
+                .get(seat)
+                .copied()
+                .unwrap_or_else(|| Skin::default_for(seat).to_code()),
+            SkinTarget::Online => self.settings.skins.online,
+        }
+    }
+
+    fn begin_skin_edit(&mut self, target: SkinTarget) {
+        self.skin_draft = Skin::from_code(self.skin_code_of(target));
+    }
+
+    fn commit_skin(&mut self, target: SkinTarget) {
+        let code = self.skin_draft.to_code();
+        match target {
+            SkinTarget::Seat(seat) => {
+                if let Some(slot) = self.settings.skins.seats.get_mut(seat) {
+                    *slot = code;
+                }
+            }
+            SkinTarget::Online => {
+                self.settings.skins.online = code;
+                if let Some(online) = self.online.as_mut() {
+                    online.set_skin(code);
+                }
+            }
+        }
+        settings::save(&self.settings);
+    }
+
+    fn frame_skins(&mut self, target: SkinTarget) {
+        if target == SkinTarget::Online && self.online.is_some() {
+            let Some(phase) = self.pump_lobby() else {
+                self.blank_frame();
+                return;
+            };
+            if matches!(phase, OnlinePhase::Build | OnlinePhase::Playing) {
+                self.screen = Screen::ClientLobby;
+                self.dispatch(ScreenEvent::OnlineBuild);
+                return;
+            }
+        }
+        let escape = self.escape_pressed;
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let draft = self.skin_draft;
+        let look = self.preview_look();
+        self.skin_previews
+            .prepare(&mut self.rl, &self.thread, look, &[draft]);
+        let frame = if self.settings.graphics.animations {
+            (self.rl.get_time() * 2.0) as usize % 2
+        } else {
+            0
+        };
+        let veil = self.veil();
+        let frames = self.skin_previews.frames(&draft).unwrap_or(&[]);
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        let view = SkinView {
+            skin: draft,
+            frames,
+            frame,
+        };
+        let actions = self.ui.draw_skins(&mut d, screen, scale, &view);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        for action in actions {
+            self.play_click();
+            match action {
+                SkinAction::Edit(edit) => self.skin_draft = apply_edit(self.skin_draft, edit),
+                SkinAction::Shuffle => {
+                    let mut rng = XorShift::new((self.rl.get_time() * 1000.0) as u32);
+                    self.skin_draft = random_skin(self.skin_draft, &mut rng);
+                }
+                SkinAction::Confirm => {
+                    self.commit_skin(target);
+                    self.dispatch(ScreenEvent::Back);
+                    return;
+                }
+                SkinAction::Back => {
+                    self.dispatch(ScreenEvent::Back);
+                    return;
+                }
+            }
+        }
     }
 
     fn commit_settings(&mut self) {
@@ -1843,10 +1999,10 @@ impl App {
         }
     }
 
-    fn turn_card(&mut self, player: usize) -> bool {
+    fn turn_card(&mut self, teams: &[Team], player: usize) -> bool {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
-        let tint = team_tint(Some(player as u8));
+        let tint = player_color(teams, player as u8);
         let title = format!("Au tour de {}", player_name(player as u8));
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
@@ -1915,7 +2071,7 @@ impl App {
                 self.panel_gesture = PanelGesture::default();
                 self.restart_screen_clock();
             }
-            if is_online || self.turn_card(current) {
+            if is_online || self.turn_card(&run.teams, current) {
                 let first_zone = run.acknowledged.is_none();
                 run.acknowledged = Some(current);
                 run.timestep = Timestep::new();
@@ -2351,9 +2507,9 @@ impl App {
         let chat_bubbles = run
             .chat
             .bubbles(game.units(), game.active_player().zip(game.active_unit()));
-        let feed_lines = run
-            .chat
-            .feed(game.units(), |player| chat_player_name(source, player));
+        let feed_lines = run.chat.feed(game.units(), |player| {
+            chat_player_name(source, &run.teams, player)
+        });
         let feed_rise = if graphics.show_stats {
             (STATS_SIZE.1 + 2) * scale
         } else {
@@ -2602,7 +2758,7 @@ impl App {
         let headline = winner_label(winner);
         let card = ResultCard {
             title: &round_title(round),
-            headline: (&headline, team_tint(winner)),
+            headline: (&headline, winner_color(&run.teams, winner)),
             lines: &lines,
             button: "Continuer",
         };
@@ -2628,7 +2784,7 @@ impl App {
         let headline = winner_label(run.match_winner);
         let card = ResultCard {
             title: "Fin de la partie",
-            headline: (&headline, team_tint(run.match_winner)),
+            headline: (&headline, winner_color(&run.teams, run.match_winner)),
             lines: &lines,
             button: "Menu principal",
         };

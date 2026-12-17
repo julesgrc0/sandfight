@@ -36,6 +36,9 @@ use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
 
 mod compact;
+mod skins;
+
+pub use skins::{SkinAction, SkinView};
 
 const SLIDER_GAP: i32 = 2;
 const FOCUS_THICKNESS: f32 = 2.0;
@@ -1195,12 +1198,13 @@ impl UiResources {
         screen: (i32, i32),
         scale: i32,
         setup: &LocalSetup,
+        previews: &[Option<&Texture2D>],
     ) -> Vec<SetupAction> {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
         if is_compact(screen, metrics) {
-            return self.draw_setup_compact(d, screen, scale, setup);
+            return self.draw_setup_compact(d, screen, scale, setup, previews);
         }
         let (items, right) = setup_items();
         let mut plan = MenuPlan::new(screen, &metrics, &items, Some(right));
@@ -1215,8 +1219,13 @@ impl UiResources {
         for index in 0..MAX_SEATS {
             let rect = plan.take().cell(&metrics, 1, 0, 1);
             if let Some(seat) = setup.seats.get(index) {
-                if self.button(d, bounds(&rect), seat_label(*seat)) {
+                let preview = previews.get(index).copied().flatten();
+                let (cycle, skin) = self.draw_seat_row(d, &rect, seat_label(*seat), preview, scale);
+                if cycle {
                     actions.push(SetupAction::CycleSeat(index));
+                }
+                if skin {
+                    actions.push(SetupAction::Skin(index));
                 }
             } else {
                 let free = MenuButton::new("Ajouter")
@@ -1463,6 +1472,7 @@ pub struct HostLobbyView<'a> {
 pub enum HostLobbyAction {
     Setting(SetupAction),
     CopyLink,
+    Skin,
     Start,
     Back,
 }
@@ -1477,6 +1487,13 @@ pub struct JoinFormView<'a> {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum JoinFormAction {
     Join,
+    Skin,
+    Back,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ClientLobbyAction {
+    Skin,
     Back,
 }
 
@@ -1538,6 +1555,11 @@ impl UiResources {
         if self.button(d, bounds(&copy), copy_label) {
             actions.push(HostLobbyAction::CopyLink);
         }
+        let skin = plan.take().cell(&metrics, 1, 0, 1);
+        let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
+        if self.menu_button(d, &skin, &skin_button) {
+            actions.push(HostLobbyAction::Skin);
+        }
         self.player_rows(d, &mut plan, &metrics, view.rows);
         plan.take();
         let mut setting_actions = Vec::new();
@@ -1585,10 +1607,15 @@ impl UiResources {
                 *view.editing = if editing { None } else { Some(index) };
             }
         }
+        let skin = plan.take().cell(&metrics, 1, 0, 1);
+        let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
+        let mut action = None;
+        if self.menu_button(d, &skin, &skin_button) {
+            action = Some(JoinFormAction::Skin);
+        }
         let slot = plan.take();
         let join = slot.cell(&metrics, 2, 0, 1);
         let back = slot.cell(&metrics, 2, 1, 1);
-        let mut action = None;
         let join_button = MenuButton::new("Rejoindre")
             .primary()
             .enabled(view.can_join);
@@ -1608,7 +1635,7 @@ impl UiResources {
         screen: (i32, i32),
         scale: i32,
         view: &ClientLobbyView,
-    ) -> bool {
+    ) -> Option<ClientLobbyAction> {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
@@ -1633,10 +1660,18 @@ impl UiResources {
             let waiting = plan.take().cell(&metrics, 1, 0, 1);
             self.draw_centered(d, "En attente de l'hôte", &waiting, scale, colors.text_dim);
         }
+        let skin = plan.take().cell(&metrics, 1, 0, 1);
+        let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
+        let mut action = None;
+        if self.menu_button(d, &skin, &skin_button) {
+            action = Some(ClientLobbyAction::Skin);
+        }
         let back = plan.take().cell(&metrics, 1, 0, 1);
-        let clicked = self.button(d, bounds(&back), "Retour");
+        if self.button(d, bounds(&back), "Retour") {
+            action = Some(ClientLobbyAction::Back);
+        }
         self.end_reveal(d);
-        clicked
+        action
     }
 }
 

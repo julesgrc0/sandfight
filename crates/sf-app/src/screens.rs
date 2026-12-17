@@ -1,6 +1,12 @@
 use sf_assets::Icon;
 use sf_game::Phase;
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SkinTarget {
+    Seat(usize),
+    Online,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Screen {
     Menu,
@@ -18,6 +24,7 @@ pub enum Screen {
     Failed(String),
     Paused(Box<Screen>),
     Settings(Box<Screen>),
+    Skins(SkinTarget, Box<Screen>),
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -48,6 +55,7 @@ pub enum ScreenEvent {
     Resume,
     Abandon,
     OpenSettings,
+    OpenSkins(SkinTarget),
     Back,
 }
 
@@ -107,6 +115,11 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
             Some(Screen::Settings(Box::new(current.clone())))
         }
         (Screen::Settings(previous), ScreenEvent::Back) => Some((**previous).clone()),
+        (
+            Screen::LocalSetup | Screen::HostLobby | Screen::JoinForm | Screen::ClientLobby,
+            ScreenEvent::OpenSkins(target),
+        ) => Some(Screen::Skins(*target, Box::new(current.clone()))),
+        (Screen::Skins(_, origin), ScreenEvent::Back) => Some((**origin).clone()),
         (Screen::HostLobby | Screen::JoinForm | Screen::ClientLobby, ScreenEvent::Back) => {
             Some(Screen::OnlineMenu)
         }
@@ -304,6 +317,29 @@ mod tests {
             assert_eq!(settings, Screen::Settings(Box::new(paused.clone())));
             assert_eq!(go(settings, ScreenEvent::Back), Some(paused));
         }
+    }
+
+    #[test]
+    fn skins_screen_returns_to_its_origin() {
+        let cases = [
+            (Screen::LocalSetup, SkinTarget::Seat(2)),
+            (Screen::HostLobby, SkinTarget::Online),
+            (Screen::JoinForm, SkinTarget::Online),
+            (Screen::ClientLobby, SkinTarget::Online),
+        ];
+        for (origin, target) in cases {
+            let editor = go(origin.clone(), ScreenEvent::OpenSkins(target)).unwrap();
+            assert_eq!(editor, Screen::Skins(target, Box::new(origin.clone())));
+            assert_eq!(go(editor, ScreenEvent::Back), Some(origin));
+        }
+        assert_eq!(
+            go(Screen::Menu, ScreenEvent::OpenSkins(SkinTarget::Online)),
+            None
+        );
+        assert_eq!(
+            go(Screen::Battle, ScreenEvent::OpenSkins(SkinTarget::Online)),
+            None
+        );
     }
 
     #[test]
