@@ -171,7 +171,6 @@ fn timed<T>(rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     (result, ((rl.get_time() - start) * 1000.0) as f32)
 }
 
-#[cfg(not(target_os = "emscripten"))]
 fn stress_setup() -> LocalSetup {
     let mut setup = LocalSetup::new();
     setup.set_seat_count(4);
@@ -182,6 +181,7 @@ fn stress_setup() -> LocalSetup {
     setup
 }
 
+#[cfg(not(target_os = "emscripten"))]
 fn bench_setup() -> LocalSetup {
     let mut setup = LocalSetup::new();
     setup.set_seat_count(4);
