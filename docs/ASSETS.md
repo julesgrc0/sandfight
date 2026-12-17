@@ -204,7 +204,7 @@ Les sprites ne sont pas dupliqués par saison : `crates/sf-assets/src/look.rs` c
 1. recoloration : chaque paire `de>vers` de clés de palette remplace la couleur de la clé `de` par celle de la clé `vers` (CrateWeapon, PlaneCargo, PlaneJet, Parachute) ;
 2. calque : `crates/sf-assets/data/sprites/looks.sfs` (chargé directement, hors `SPRITE_FILES`) contient des sprites `look_<apparence>_<sprite>` de mêmes dimensions et même nombre d'images que le sprite visé ; `.` garde le pixel de base ;
 3. chapeau de neige (Hiver, Noël, Nouvel An ; caisses, parachute, avions) : dans chaque colonne, le premier pixel opaque devient `w`, le suivant devient `m` s'il n'est pas `k` et si la colonne est paire ;
-4. écharpe (Hiver, Noël, Nouvel An ; sprites Unit* sauf la tombe) : à la ligne `head_top + 4`, colonnes 1 à 6, chaque pixel opaque qui n'est pas `k` prend la première couleur en colonne paire et la seconde en colonne impaire. `head_top` est la première ligne dont les colonnes 2 à 5 sont toutes `k`.
+Les sprites d'unité ne reçoivent plus d'écharpe : hors recoloration et calque, une apparence ne change aucun pixel du corps (test `seasonal_looks_leave_the_unit_body_untouched`).
 
 `changed_sprites(look)` liste les sprites touchés ; `BattleView::set_look` ne re-rend que ceux-là.
 

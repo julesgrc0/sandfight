@@ -6,9 +6,6 @@ use crate::palette::{Team, palette_color};
 use crate::sheet::{Pixel, SheetSprite, parse_sprites};
 
 const LAYERS_TEXT: &str = include_str!("../data/sprites/looks.sfs");
-const SCARF_ROW_OFFSET: u32 = 4;
-const SCARF_MIN_PIXELS: usize = 3;
-const SCARF_COLUMNS: std::ops::RangeInclusive<u32> = 1..=6;
 const HELMET_COLUMNS: std::ops::RangeInclusive<u32> = 2..=5;
 const OUTLINE_KEY: char = 'k';
 const SNOW_KEY: char = 'w';
@@ -66,15 +63,6 @@ impl Look {
 
     fn has_snow_cap(self) -> bool {
         matches!(self, Look::Hiver | Look::Noel | Look::NouvelAn)
-    }
-
-    fn scarf(self) -> Option<(char, char)> {
-        match self {
-            Look::Hiver => Some(('x', 'w')),
-            Look::Noel => Some(('l', 'w')),
-            Look::NouvelAn => Some(('y', 'z')),
-            _ => None,
-        }
     }
 }
 
@@ -143,10 +131,6 @@ fn layer_in(layers: &[SheetSprite], look: Look, id: SpriteId) -> Option<&SheetSp
 
 fn layer(look: Look, id: SpriteId) -> Option<&'static SheetSprite> {
     layer_in(layers(), look, id)
-}
-
-fn wears_scarf(id: SpriteId) -> bool {
-    id.name().starts_with("unit_") && id != SpriteId::UnitGrave
 }
 
 pub(crate) fn key_color(key: char) -> Rgba {
@@ -218,39 +202,6 @@ fn snow_cap(image: &mut RgbaImage) {
     }
 }
 
-fn scarf_row(image: &RgbaImage, head_top: u32) -> Option<u32> {
-    let outline = key_color(OUTLINE_KEY);
-    let width = image.width;
-    (head_top + SCARF_ROW_OFFSET..image.height).find(|&row| {
-        let outlines: Vec<u32> = (0..width)
-            .filter(|&x| image.get(x, row) == outline)
-            .collect();
-        let interior_is_clear = match (outlines.first(), outlines.last()) {
-            (Some(&first), Some(&last)) => outlines.iter().all(|&x| x <= first || x >= last),
-            _ => true,
-        };
-        let covered = SCARF_COLUMNS
-            .filter(|&x| x < width)
-            .filter(|&x| is_opaque(image.get(x, row)) && image.get(x, row) != outline)
-            .count();
-        interior_is_clear && covered >= SCARF_MIN_PIXELS
-    })
-}
-
-fn scarf(image: &mut RgbaImage, head_top: u32, (even, odd): (char, char)) {
-    let Some(row) = scarf_row(image, head_top) else {
-        return;
-    };
-    let outline = key_color(OUTLINE_KEY);
-    let width = image.width;
-    for x in SCARF_COLUMNS.filter(|&x| x < width) {
-        let current = image.get(x, row);
-        if is_opaque(current) && current != outline {
-            image.set(x, row, key_color(if x % 2 == 0 { even } else { odd }));
-        }
-    }
-}
-
 pub fn styled(catalog: &Catalog, id: SpriteId, frame: usize, team: Team, look: Look) -> RgbaImage {
     styled_with(catalog, layers(), id, frame, team, look)
 }
@@ -264,23 +215,16 @@ pub fn styled_with(
     look: Look,
 ) -> RgbaImage {
     let mut image = catalog.render(id, frame, team);
-    apply_look_with(&mut image, catalog, layers, id, frame, look);
+    apply_look_with(&mut image, layers, id, frame, look);
     image
 }
 
-pub fn apply_look(
-    image: &mut RgbaImage,
-    catalog: &Catalog,
-    id: SpriteId,
-    frame: usize,
-    look: Look,
-) {
-    apply_look_with(image, catalog, layers(), id, frame, look);
+pub fn apply_look(image: &mut RgbaImage, id: SpriteId, frame: usize, look: Look) {
+    apply_look_with(image, layers(), id, frame, look);
 }
 
 fn apply_look_with(
     image: &mut RgbaImage,
-    catalog: &Catalog,
     layers: &[SheetSprite],
     id: SpriteId,
     frame: usize,
@@ -293,11 +237,6 @@ fn apply_look_with(
     if look.has_snow_cap() && SNOW_SPRITES.contains(&id) {
         snow_cap(image);
     }
-    if let Some(colors) = look.scarf().filter(|_| wears_scarf(id))
-        && let Some(top) = head_top(catalog.sprite(id), frame)
-    {
-        scarf(image, top, colors);
-    }
 }
 
 pub fn changed_sprites(look: Look) -> Vec<SpriteId> {
@@ -307,7 +246,6 @@ pub fn changed_sprites(look: Look) -> Vec<SpriteId> {
             !recolors(look, id).is_empty()
                 || layer(look, id).is_some()
                 || (look.has_snow_cap() && SNOW_SPRITES.contains(&id))
-                || (look.scarf().is_some() && wears_scarf(id))
         })
         .collect()
 }
@@ -386,62 +324,25 @@ mod tests {
     }
 
     #[test]
-    fn the_scarf_sits_on_the_neck_below_the_eyes() {
+    fn seasonal_looks_leave_the_unit_body_untouched() {
         let catalog = Catalog::load();
-        let base = catalog.render(SpriteId::UnitIdle, 0, Team::Red);
-        let scarfed = styled(&catalog, SpriteId::UnitIdle, 0, Team::Red, Look::Hiver);
-        let row = 6;
-        assert_eq!(scarf_row(&base, 0), Some(row));
-        assert_eq!(scarfed.get(1, row), key_color('w'));
-        assert_eq!(scarfed.get(2, row), key_color('x'));
-        assert_eq!(scarfed.get(0, row), base.get(0, row));
-        assert_eq!(scarfed.get(7, row), base.get(7, row));
-        for y in (0..base.height).filter(|&y| y != row) {
-            for x in 0..base.width {
-                assert_eq!(scarfed.get(x, y), base.get(x, y));
-            }
-        }
-    }
-
-    #[test]
-    fn the_scarf_never_covers_the_eyes() {
-        let catalog = Catalog::load();
-        let outline = key_color('k');
-        for id in SpriteId::ALL.into_iter().filter(|&id| wears_scarf(id)) {
-            for frame in 0..catalog.sprite(id).frames.len() {
-                let base = catalog.render(id, frame, Team::Red);
-                for look in [Look::Hiver, Look::Noel, Look::NouvelAn] {
-                    let scarfed = styled(&catalog, id, frame, Team::Red, look);
-                    for y in 0..base.height {
-                        for x in 0..base.width {
-                            if base.get(x, y) == outline {
-                                assert_eq!(scarfed.get(x, y), outline, "{} {frame}", id.name());
-                            }
-                        }
-                    }
-                    if let Some(top) = head_top(catalog.sprite(id), frame)
-                        && let Some(row) = scarf_row(&base, top)
-                    {
-                        let outlines: Vec<u32> = (0..base.width)
-                            .filter(|&x| base.get(x, row) == outline)
-                            .collect();
-                        if let (Some(&first), Some(&last)) = (outlines.first(), outlines.last()) {
-                            assert!((first + 1..last).all(|x| base.get(x, row) != outline));
+        for look in Look::ALL {
+            let replaced: Vec<Rgba> = recolors(look, SpriteId::UnitIdle)
+                .iter()
+                .map(|&(from, _)| key_color(from))
+                .collect();
+            for frame in 0..catalog.sprite(SpriteId::UnitIdle).frames.len() {
+                let base = catalog.render(SpriteId::UnitIdle, frame, Team::Red);
+                let styled = styled(&catalog, SpriteId::UnitIdle, frame, Team::Red, look);
+                for y in 0..base.height {
+                    for x in 0..base.width {
+                        if !replaced.contains(&base.get(x, y)) {
+                            assert_eq!(styled.get(x, y), base.get(x, y), "{} {x},{y}", look.name());
                         }
                     }
                 }
             }
         }
-    }
-
-    #[test]
-    fn scarf_is_skipped_without_head_top_or_below_the_sprite() {
-        let mut image = RgbaImage::filled(8, 3, key_color('s'));
-        let before = image.clone();
-        scarf(&mut image, 4, ('x', 'w'));
-        assert_eq!(image, before);
-        let headless = tiny("sprite t 8 2 1\n........\n........\n");
-        assert_eq!(head_top(&headless, 0), None);
     }
 
     #[test]
@@ -472,12 +373,10 @@ mod tests {
             SpriteId::Parachute,
             SpriteId::PlaneCargo,
             SpriteId::PlaneJet,
-            SpriteId::UnitIdle,
-            SpriteId::UnitSwim,
         ] {
             assert!(winter.contains(&id), "{}", id.name());
         }
-        assert!(!winter.contains(&SpriteId::UnitGrave));
+        assert!(!winter.contains(&SpriteId::UnitIdle));
         let summer = changed_sprites(Look::Ete);
         assert_eq!(summer, vec![SpriteId::CrateWeapon, SpriteId::Parachute]);
         assert_eq!(
