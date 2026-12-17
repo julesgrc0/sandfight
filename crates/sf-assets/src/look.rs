@@ -110,6 +110,7 @@ fn recolors(look: Look, id: SpriteId) -> &'static [(char, char)] {
         ) => &[('m', 'g')],
         (SpriteId::DecorTree, Look::Automne) => &[('G', 'z'), ('H', 'r'), ('b', 'y')],
         (SpriteId::DecorFlowers, Look::SaintValentin) => &[('y', 'l'), ('w', 'c')],
+        (SpriteId::SkyBat, Look::Halloween) => &[('k', 'h'), ('j', 'z')],
         (SpriteId::SkyBoat, Look::FeteNationale) => &[('r', 'x'), ('t', 'N')],
         _ => &[],
     }

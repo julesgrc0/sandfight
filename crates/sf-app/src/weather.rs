@@ -7,7 +7,8 @@ use sf_assets::Rgba;
 use sf_game::Season;
 
 pub const WEATHER_MAX: usize = 160;
-const FIREFLY_DIVISOR: usize = 4;
+const FIREFLY_DIVISOR: usize = 2;
+const FIREFLY_SIZE: i32 = 2;
 const FAR_SHARE: u32 = 2;
 const FAR_ALPHA: f32 = 0.6;
 const WRAP_MARGIN: f32 = 4.0;
@@ -111,6 +112,7 @@ pub struct Dot {
     pub y: i32,
     pub color: Rgba,
     pub heart: bool,
+    pub size: i32,
 }
 
 pub struct Weather {
@@ -243,13 +245,14 @@ impl Weather {
             let base = Rgba::hex(palette[mote.tint % palette.len()]);
             let mut alpha = if mote.far { FAR_ALPHA } else { 1.0 };
             if firefly {
-                alpha *= 0.5 + 0.5 * (clock * 2.0 + mote.phase).sin();
+                alpha *= 0.65 + 0.35 * (clock * 2.0 + mote.phase).sin();
             }
             Dot {
                 x: mote.x.floor() as i32,
                 y: mote.y.floor() as i32,
                 color: faded(base, alpha),
                 heart: heart && !mote.far,
+                size: if firefly { FIREFLY_SIZE } else { 1 },
             }
         })
     }
@@ -269,7 +272,7 @@ impl Weather {
                 }
             } else {
                 let at = to_screen(dot.x, dot.y);
-                d.draw_rectangle(at.0, at.1, pixel, pixel, tint);
+                d.draw_rectangle(at.0, at.1, pixel * dot.size, pixel * dot.size, tint);
             }
         }
     }

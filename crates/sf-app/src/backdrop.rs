@@ -279,7 +279,8 @@ impl Backdrop {
         catalog: &Catalog,
     ) -> Backdrop {
         let size = map_size();
-        let home = Home::new(seed, false);
+        let home = Home::new_for(seed, theme);
+        let decor = scene::decor_plan(home_look(theme).sprites(), seed, &home);
         let scenery_level = ParticleLevel::Normal;
         let scenery = home_scenery(&home, seed, theme, scenery_level);
         let mut scenery_view = SceneryView::load(rl, thread, catalog.clone());
@@ -290,7 +291,7 @@ impl Backdrop {
             scenery_view,
             scenery_level,
             weather: Weather::new(WeatherKind::of(theme), seed),
-            decor: scene::decor_plan(home_look(theme).sprites(), seed, size.0),
+            decor,
             weather_level: ParticleLevel::Normal,
             particles: Particles::new(seed as u32 | 1),
             view: palette_view(rl, thread, size, theme),
@@ -318,7 +319,7 @@ impl Backdrop {
     }
 
     fn rebuild_home(&mut self, seed: u64, theme: Theme) {
-        self.home = Home::new(seed, false);
+        self.home = Home::new_for(seed, theme);
         self.scenery = home_scenery(&self.home, seed, theme, self.scenery_level);
         self.particles.clear();
         self.view.invalidate();
@@ -327,7 +328,7 @@ impl Backdrop {
         self.view.set_look(home_look(theme));
         self.theme = theme;
         self.weather = Weather::new(WeatherKind::of(theme), seed);
-        self.decor = scene::decor_plan(home_look(theme).sprites(), seed, map_size().0);
+        self.decor = scene::decor_plan(home_look(theme).sprites(), seed, &self.home);
     }
 
     pub fn configure_bench(&mut self, visible: bool) {
@@ -475,6 +476,18 @@ impl Backdrop {
         self.scenery_view
             .draw(d, &self.scenery, &scenery_mapping(&cover), seconds);
         self.weather.draw(d, &|x, y| cover.cell(x, y), cover.scale);
+        if let Some(sun) = scene::sun_item(
+            home_look(self.theme).sprites(),
+            &self.home.sizes,
+            (
+                -cover.origin.0 / cover.scale,
+                -cover.origin.1 / cover.scale,
+                screen.0 / cover.scale,
+                screen.1 / cover.scale,
+            ),
+        ) {
+            self.sprites.draw(d, &cover, &sun);
+        }
         self.view.draw_cover(d, screen);
         for item in scene::decor_items(&self.home, &self.decor) {
             self.sprites.draw(d, &cover, &item);
