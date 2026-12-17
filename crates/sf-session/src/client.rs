@@ -1,6 +1,7 @@
 use crate::protocol::{CHECKSUM_INTERVAL, HOST_SILENCE_MS, MAX_CATCH_UP_TICKS};
 use crate::protocol::{
-    LobbyPlayer, Message, PROTOCOL_VERSION, RejectReason, decode, encode, sanitize_name,
+    LobbyPlayer, Message, PROTOCOL_VERSION, RejectReason, decode, encode, sanitize_chat,
+    sanitize_name,
 };
 use sf_core::IRect;
 use sf_game::{BuildCanvas, Buttons, Command, Game, GameEvent, GameSettings, Phase, TickInput};
@@ -25,6 +26,7 @@ pub enum ClientPhase {
 pub struct ClientSession<T: Transport> {
     transport: T,
     name: String,
+    skin: [u8; 4],
     now_ms: u64,
     last_host_ms: u64,
     phase: ClientPhase,
@@ -38,6 +40,7 @@ pub struct ClientSession<T: Transport> {
     events: Vec<TransportEvent>,
     frames: BTreeMap<u64, TickInput>,
     forfeits: BTreeMap<u64, Vec<u8>>,
+    chat: Vec<(u8, String)>,
 }
 
 impl<T: Transport> ClientSession<T> {
@@ -45,6 +48,7 @@ impl<T: Transport> ClientSession<T> {
         ClientSession {
             transport,
             name: sanitize_name(name),
+            skin: [0; 4],
             now_ms: 0,
             last_host_ms: 0,
             phase: ClientPhase::Connecting,
@@ -58,6 +62,7 @@ impl<T: Transport> ClientSession<T> {
             events: Vec::new(),
             frames: BTreeMap::new(),
             forfeits: BTreeMap::new(),
+            chat: Vec::new(),
         }
     }
 
@@ -95,6 +100,29 @@ impl<T: Transport> ClientSession<T> {
         }
         let tick = game.tick().saturating_sub(1);
         self.send(&Message::Input { tick, input });
+    }
+
+    pub fn set_skin(&mut self, skin: [u8; 4]) {
+        if self.skin == skin {
+            return;
+        }
+        self.skin = skin;
+        if self.index.is_some() && self.phase == ClientPhase::Lobby {
+            self.send(&Message::SetSkin { skin });
+        }
+    }
+
+    pub fn send_chat(&mut self, text: &str) {
+        let text = sanitize_chat(text);
+        if text.is_empty() {
+            return;
+        }
+        let from = self.index.unwrap_or_default();
+        self.send(&Message::Chat { from, text });
+    }
+
+    pub fn drain_chat(&mut self) -> Vec<(u8, String)> {
+        std::mem::take(&mut self.chat)
     }
 
     pub fn leave(&mut self) {
@@ -243,6 +271,7 @@ impl<T: Transport> ClientSession<T> {
                 let hello = Message::Hello {
                     version: PROTOCOL_VERSION,
                     name: self.name.clone(),
+                    skin: self.skin,
                 };
                 self.send(&hello);
             }
@@ -315,7 +344,12 @@ impl<T: Transport> ClientSession<T> {
             (ClientPhase::Playing, Message::Forfeit { tick, player }) => {
                 self.queue_forfeit(tick, player)
             }
-            (_, Message::Chat { .. }) => {}
+            (_, Message::Chat { from, text }) => {
+                let text = sanitize_chat(&text);
+                if !text.is_empty() {
+                    self.chat.push((from, text));
+                }
+            }
             (_, other) => log::warn!("message inattendu de l'hôte: {other:?}"),
         }
     }

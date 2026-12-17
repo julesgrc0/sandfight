@@ -6,6 +6,7 @@ mod image;
 pub mod look;
 mod palette;
 mod sheet;
+pub mod skin;
 
 pub use audio::{SAMPLE_RATE, Sfx, SynthParams, Wave, encode_wav, render};
 pub use catalog::{Catalog, SpriteFile, SpriteId, sprite_files};

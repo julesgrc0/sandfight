@@ -142,6 +142,8 @@ Les cadres `ui_panel`, `ui_button` et `ui_field` se découpent en 9 parties : co
 | `ui.sfs` | `ui_field` | 9x9 | 2 | non | champ de texte normal, actif |
 | `ui.sfs` | `ui_knob` | 5x7 | 1 | non | curseur de glissière |
 
+Le fond de l'accueil n'a pas de sprites propres : les sprites `town_*` (habitants, bombardier, bombe, citrouille, oeuf, chauve-souris, coeur, étoile, drapeau) sont retirés et le fond réutilise ceux du jeu (`unit_*` aux couleurs des équipes, `weapon_rock_wall`, `plane_jet`, `plane_cargo`, `proj_missile`, `crate_weapon`, `crate_health`, `parachute`, `emote_bubble`, `emote_icon`).
+
 ## Police bitmap
 
 `Font::load()` lit `crates/sf-assets/data/font.sfs`, intégré au binaire. La police couvre exactement les caractères de `FONT_CHARS` : l'ASCII imprimable, de l'espace à `~`, et les lettres accentuées du français `éèêëàâäùûüîïôöç` et `ÉÈÊËÀÂÄÙÛÜÎÏÔÖÇ`.
@@ -226,3 +228,13 @@ Regarder la planche concernée après chaque modification d'un sprite, d'un glyp
 2. Copier dans `crates/sf-assets/vendor/lucide/` le fichier `icons/<nom>.svg` de chaque nom renvoyé par `Icon::lucide_name` et le fichier `LICENSE`, rien d'autre. Si Lucide a renommé une icône, mettre à jour `Icon::lucide_name` et la liste `LUCIDE_NAMES` de `tests/icons.rs`.
 3. Lancer `cargo run -p sf-assets --example rasterize_icons`, puis `cargo test -p sf-assets`, et regarder `icons.png`.
 4. Mettre à jour la version dans `CREDITS.md` et dans ce document.
+
+## Éditeur de sprites et d'animations
+
+Accès : menu Développement de l'accueil, présent dans les versions debug ou avec l'argument `--dev` (natif uniquement, absent du web).
+
+Commandes : clic gauche maintenu pour peindre, clic droit pour la pipette, molette sur la toile pour le zoom, B pinceau, E gomme, Ctrl+Z annuler, Ctrl+S enregistrer, Gauche et Droite image précédente ou suivante, Espace lecture ou pause. Un coup de pinceau est une étape d'annulation (64 étapes au plus). Les sprites ont de 1 à 16 images ; la taille d'un sprite ne se change pas dans l'éditeur.
+
+Enregistrement : chaque fichier modifié est réécrit dans `crates/sf-assets/data/sprites/` (chemin de `CARGO_MANIFEST_DIR` compilé dans le binaire). Après l'enregistrement, les parties lancées ensuite, le fond d'accueil et la scène de l'accueil utilisent les nouveaux sprites. Les calques de saison (`looks.sfs`) et les pièces d'apparence (`skins.sfs`) sont lus par `include_str!` : leurs modifications ne s'appliquent au jeu qu'après recompilation, l'aperçu de l'éditeur les montre tout de suite pour les calques.
+
+Format normalisé : `write_sprites` écrit la ligne `sprite <nom> <largeur> <hauteur> <images>`, les lignes de chaque image, une ligne vide entre deux sprites et un saut de ligne final. Un test vérifie que chaque fichier de `data/sprites` se réécrit à l'identique et figure dans `sprite_files()` : un nouveau fichier `.sfs` doit y être enregistré.

@@ -134,7 +134,7 @@ fn wears_scarf(id: SpriteId) -> bool {
     id.name().starts_with("unit_") && id != SpriteId::UnitGrave
 }
 
-fn key_color(key: char) -> Rgba {
+pub(crate) fn key_color(key: char) -> Rgba {
     palette_color(key).unwrap_or_else(|| panic!("cle de palette inconnue : {key}"))
 }
 
@@ -154,7 +154,7 @@ pub fn head_top(sprite: &SheetSprite, frame: usize) -> Option<u32> {
     })
 }
 
-fn recolor(image: &mut RgbaImage, pairs: &[(char, char)]) {
+pub(crate) fn recolor(image: &mut RgbaImage, pairs: &[(char, char)]) {
     if pairs.is_empty() {
         return;
     }
@@ -249,19 +249,40 @@ pub fn styled_with(
     look: Look,
 ) -> RgbaImage {
     let mut image = catalog.render(id, frame, team);
-    recolor(&mut image, recolors(look, id));
+    apply_look_with(&mut image, catalog, layers, id, frame, look);
+    image
+}
+
+pub fn apply_look(
+    image: &mut RgbaImage,
+    catalog: &Catalog,
+    id: SpriteId,
+    frame: usize,
+    look: Look,
+) {
+    apply_look_with(image, catalog, layers(), id, frame, look);
+}
+
+fn apply_look_with(
+    image: &mut RgbaImage,
+    catalog: &Catalog,
+    layers: &[SheetSprite],
+    id: SpriteId,
+    frame: usize,
+    look: Look,
+) {
+    recolor(image, recolors(look, id));
     if let Some(layer) = layer_in(layers, look, id) {
-        overlay(&mut image, layer, frame);
+        overlay(image, layer, frame);
     }
     if look.has_snow_cap() && SNOW_SPRITES.contains(&id) {
-        snow_cap(&mut image);
+        snow_cap(image);
     }
     if let Some(colors) = look.scarf().filter(|_| wears_scarf(id))
         && let Some(top) = head_top(catalog.sprite(id), frame)
     {
-        scarf(&mut image, top, colors);
+        scarf(image, top, colors);
     }
-    image
 }
 
 pub fn changed_sprites(look: Look) -> Vec<SpriteId> {

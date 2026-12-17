@@ -4,6 +4,7 @@ use sf_game::{Game, GameEvent, Motion, Phase, Unit, WeaponKind};
 use sf_sim::{Material, World};
 
 const MAX_LINES: usize = 3;
+const RECENT_LINES: usize = 6;
 const LINE_COOLDOWN_SECONDS: f32 = 4.0;
 const SCARE_MARGIN: i32 = 12;
 const MINE_SCARE_RADIUS: i32 = 16;
@@ -16,17 +17,103 @@ const HEAD_ROWS: i32 = 2;
 const HEAD_WATER_CELLS: usize = 3;
 const BODY_WATER_CELLS: usize = 4;
 
-const HURT_LINES: [&str; 2] = ["Aïe !", "Ouille !"];
-const RELIEF_LINES: [&str; 2] = ["Ouf !", "C'était moins une !"];
-const MISS_LINES: [&str; 3] = ["Raté...", "Zut !", "Mince !"];
-const MOCK_LINES: [&str; 4] = ["Ha ha !", "Raté !", "Même pas mal !", "Loupé !"];
-const HIT_LINES: [&str; 3] = ["Yes !", "Dans le mille !", "Bien visé !"];
-const FRIENDLY_LINES: [&str; 1] = ["Oups !"];
-const MOURN_LINES: [&str; 1] = ["Non !"];
-const PANIC_LINES: [&str; 1] = ["Au secours !"];
-const DROWN_LINES: [&str; 1] = ["Glou glou..."];
-const HOT_LINES: [&str; 2] = ["Ça brûle !", "Chaud chaud !"];
-const COLD_LINES: [&str; 2] = ["Brr...", "Glagla !"];
+const HURT_LINES: [&str; 8] = [
+    "Aïe !",
+    "Ouille !",
+    "Ça pique !",
+    "Hé, doucement !",
+    "J'ai mal !",
+    "Pas la tête !",
+    "Ça fait mal !",
+    "Outch !",
+];
+const RELIEF_LINES: [&str; 6] = [
+    "Ouf !",
+    "C'était moins une !",
+    "Même pas peur !",
+    "Pas cette fois !",
+    "Encore en vie !",
+    "Ça passe !",
+];
+const MISS_LINES: [&str; 8] = [
+    "Raté...",
+    "Zut !",
+    "Mince !",
+    "Presque !",
+    "Le vent, sûrement.",
+    "J'ai glissé !",
+    "Visée à revoir...",
+    "La prochaine sera la bonne !",
+];
+const MOCK_LINES: [&str; 10] = [
+    "Ha ha !",
+    "Raté !",
+    "Même pas mal !",
+    "Loupé !",
+    "Tu vises où ?",
+    "Même pas proche !",
+    "Encore raté !",
+    "Joli feu d'artifice !",
+    "Merci pour le spectacle !",
+    "C'est tout ?",
+];
+const HIT_LINES: [&str; 7] = [
+    "Yes !",
+    "Dans le mille !",
+    "Bien visé !",
+    "En plein dans le mille !",
+    "Touché !",
+    "Prends ça !",
+    "Joli coup !",
+];
+const FRIENDLY_LINES: [&str; 6] = [
+    "Oups !",
+    "Pardon !",
+    "Désolé, collègue !",
+    "C'était pas pour toi !",
+    "Mes excuses !",
+    "Mauvaise cible !",
+];
+const MOURN_LINES: [&str; 6] = [
+    "Non !",
+    "Repose en paix...",
+    "On te vengera !",
+    "Pas lui !",
+    "Adieu, l'ami...",
+    "Il était si jeune...",
+];
+const PANIC_LINES: [&str; 6] = [
+    "Au secours !",
+    "Sauve qui peut !",
+    "Courez !",
+    "Pas de panique !",
+    "Tous aux abris !",
+    "Ça va exploser !",
+];
+const DROWN_LINES: [&str; 6] = [
+    "Glou glou...",
+    "Glouglou !",
+    "Je sais pas nager !",
+    "Bloup !",
+    "Ça mouille !",
+    "Une bouée !",
+];
+const HOT_LINES: [&str; 6] = [
+    "Ça brûle !",
+    "Chaud chaud !",
+    "Chaud devant !",
+    "Je fonds !",
+    "De l'eau, vite !",
+    "Aïe, le feu !",
+];
+const COLD_LINES: [&str; 6] = [
+    "Brr...",
+    "Glagla !",
+    "Brrr...",
+    "Il fait froid !",
+    "J'ai les pieds gelés !",
+    "Vivement l'été !",
+];
 const NO_LINES: [&str; 0] = [];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -101,6 +188,9 @@ pub struct Reactions {
     watch: Option<Watch>,
     rng: XorShift,
     clock: f32,
+    recent: Vec<&'static str>,
+    bots: Vec<u8>,
+    player_bubbles: bool,
 }
 
 pub fn emote_of(mood: Mood) -> Emote {
@@ -211,7 +301,23 @@ impl Reactions {
             watch: None,
             rng: XorShift::new(seed),
             clock: 0.0,
+            recent: Vec::new(),
+            bots: Vec::new(),
+            player_bubbles: false,
         }
+    }
+
+    pub fn set_player_bubbles(&mut self, enabled: bool) {
+        self.player_bubbles = enabled;
+    }
+
+    pub fn set_bots(&mut self, bots: &[u8]) {
+        self.bots.clear();
+        self.bots.extend_from_slice(bots);
+    }
+
+    pub fn bubbles_for(&self, player: u8) -> bool {
+        self.player_bubbles || self.bots.contains(&player)
     }
 
     pub fn clear(&mut self) {
@@ -248,7 +354,26 @@ impl Reactions {
     }
 
     fn pick(&mut self, options: &[&'static str]) -> &'static str {
-        options[self.rng.next_u32() as usize % options.len()]
+        let fresh: Vec<&'static str> = options
+            .iter()
+            .copied()
+            .filter(|line| !self.recent.contains(line))
+            .collect();
+        let line = if fresh.is_empty() {
+            self.recent
+                .iter()
+                .copied()
+                .find(|line| options.contains(line))
+                .unwrap_or(options[0])
+        } else {
+            fresh[self.rng.next_u32() as usize % fresh.len()]
+        };
+        self.recent.retain(|recent| *recent != line);
+        self.recent.push(line);
+        if self.recent.len() > RECENT_LINES {
+            self.recent.remove(0);
+        }
+        line
     }
 
     fn lines_showing(&self, except: usize) -> usize {
@@ -280,7 +405,8 @@ impl Reactions {
         if blocked {
             return;
         }
-        let line = if !lines.is_empty() && self.may_speak(index) {
+        let speaks = !lines.is_empty() && self.bubbles_for(unit.player) && self.may_speak(index);
+        let line = if speaks {
             self.states[index].last_line = Some(self.clock);
             Some(self.pick(lines))
         } else {
@@ -485,8 +611,7 @@ impl Reactions {
                 continue;
             }
             if finished == Some(Mood::Scared) && self.rng.next_u32().is_multiple_of(2) {
-                let line = self.pick(&RELIEF_LINES);
-                self.offer(unit, Mood::Relieved, &[line]);
+                self.offer(unit, Mood::Relieved, &RELIEF_LINES);
             }
             self.sense_unit(unit, world, seconds);
         }
@@ -576,7 +701,102 @@ mod tests {
     }
 
     fn reactions() -> Reactions {
-        Reactions::new(7)
+        let mut reactions = Reactions::new(7);
+        reactions.set_player_bubbles(true);
+        reactions
+    }
+
+    fn pools() -> [&'static [&'static str]; 11] {
+        [
+            &HURT_LINES,
+            &RELIEF_LINES,
+            &MISS_LINES,
+            &MOCK_LINES,
+            &HIT_LINES,
+            &FRIENDLY_LINES,
+            &MOURN_LINES,
+            &PANIC_LINES,
+            &DROWN_LINES,
+            &HOT_LINES,
+            &COLD_LINES,
+        ]
+    }
+
+    #[test]
+    fn every_pool_has_at_least_six_lines() {
+        for pool in pools() {
+            assert!(pool.len() >= 6, "{pool:?}");
+            let mut sorted = pool.to_vec();
+            sorted.sort_unstable();
+            sorted.dedup();
+            assert_eq!(sorted.len(), pool.len(), "{pool:?}");
+        }
+    }
+
+    #[test]
+    fn recent_lines_are_not_repeated() {
+        for pool in pools() {
+            let mut reactions = Reactions::new(3);
+            let picks: Vec<&str> = (0..40).map(|_| reactions.pick(pool)).collect();
+            for window in picks.windows(RECENT_LINES) {
+                let mut sorted = window.to_vec();
+                sorted.sort_unstable();
+                sorted.dedup();
+                assert_eq!(sorted.len(), RECENT_LINES, "{window:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn every_line_uses_font_glyphs() {
+        for pool in pools() {
+            for line in pool {
+                assert!(
+                    line.chars().all(|ch| sf_assets::FONT_CHARS.contains(ch)),
+                    "{line}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn human_bubbles_are_hidden_by_default() {
+        let units = squad();
+        let mut reactions = Reactions::new(7);
+        assert!(!reactions.bubbles_for(1));
+        reactions.observe_units(&[GameEvent::UnitDamaged { unit: 2, amount: 5 }], &units);
+        assert_eq!(mood_of(&reactions, 2), Some(Mood::Hurt));
+        assert_eq!(reactions.of(2).unwrap().line, None);
+    }
+
+    #[test]
+    fn bot_bubbles_stay_when_player_bubbles_are_off() {
+        let units = squad();
+        let mut reactions = Reactions::new(7);
+        reactions.set_bots(&[1]);
+        assert!(reactions.bubbles_for(1));
+        assert!(!reactions.bubbles_for(0));
+        reactions.observe_units(
+            &[
+                GameEvent::UnitDamaged { unit: 2, amount: 5 },
+                GameEvent::UnitDamaged { unit: 0, amount: 5 },
+            ],
+            &units,
+        );
+        assert!(reactions.of(2).unwrap().line.is_some());
+        assert_eq!(reactions.of(0).unwrap().line, None);
+    }
+
+    #[test]
+    fn player_bubbles_can_be_turned_on() {
+        let units = squad();
+        let mut reactions = Reactions::new(7);
+        reactions.set_player_bubbles(true);
+        assert!(reactions.bubbles_for(0) && reactions.bubbles_for(1));
+        reactions.observe_units(&[GameEvent::UnitDamaged { unit: 0, amount: 5 }], &units);
+        assert!(reactions.of(0).unwrap().line.is_some());
+        reactions.set_player_bubbles(false);
+        assert!(!reactions.bubbles_for(0));
     }
 
     fn mood_of(reactions: &Reactions, unit: u8) -> Option<Mood> {
@@ -709,7 +929,7 @@ mod tests {
             &units,
         );
         assert_eq!(mood_of(&reactions, 0), Some(Mood::Sad));
-        assert_eq!(reactions.of(0).unwrap().line, Some("Oups !"));
+        assert!(FRIENDLY_LINES.contains(&reactions.of(0).unwrap().line.unwrap()));
         assert_eq!(mood_of(&reactions, 2), None);
     }
 
@@ -864,9 +1084,10 @@ mod tests {
         let mut reactions = reactions();
         reactions.sense_units(&units, &world, 0.1);
         assert_eq!(mood_of(&reactions, 2), Some(Mood::Drowning));
-        assert_eq!(reactions.of(2).unwrap().line, Some("Glou glou..."));
+        let line = reactions.of(2).unwrap().line.unwrap();
+        assert!(DROWN_LINES.contains(&line));
         reactions.sense_units(&units, &world, 0.1);
-        assert_eq!(reactions.of(2).unwrap().line, Some("Glou glou..."));
+        assert_eq!(reactions.of(2).unwrap().line, Some(line));
         reactions.sense_units(&units, &arena(), 1.0);
         reactions.sense_units(&units, &arena(), 0.1);
         assert_eq!(mood_of(&reactions, 2), Some(Mood::Cold));

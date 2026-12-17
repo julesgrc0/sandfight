@@ -897,7 +897,7 @@ mod tests {
     fn every_tab_has_a_label_and_rows() {
         let labels: Vec<_> = SETTINGS_TABS.iter().map(|tab| tab.label()).collect();
         assert_eq!(labels, ["Général", "Graphismes", "Clavier", "Manette"]);
-        assert_eq!(SettingsTab::General.row_count(false), 4);
+        assert_eq!(SettingsTab::General.row_count(false), 5);
         assert_eq!(SettingsTab::Graphics.row_count(false), 9);
         assert_eq!(SettingsTab::Graphics.row_count(true), 8);
         assert_eq!(SettingsTab::Keyboard.row_count(false), ALL_ACTIONS.len());

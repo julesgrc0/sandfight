@@ -2,6 +2,8 @@ pub mod arsenal;
 pub mod bot;
 pub mod bot_planner;
 pub mod bot_terrain;
+#[cfg(test)]
+mod bot_tests;
 pub mod event;
 pub mod explosion;
 pub mod flyover;
@@ -22,7 +24,7 @@ pub mod weapon;
 pub mod zones;
 
 pub use arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells};
-pub use bot::{Bot, BotLevel, ShotPlan, TurnPlan, simulated_ticks_last_plan};
+pub use bot::{Bot, BotLevel, BotState, ShotPlan, TurnPlan, simulated_ticks_last_plan};
 pub use event::GameEvent;
 pub use explosion::{ExplosionOutcome, apply_explosion, damage_units};
 pub use flyover::{Cargo, Flyover, FlyoverKind};

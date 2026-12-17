@@ -4,6 +4,7 @@ use std::io::BufWriter;
 use std::path::Path;
 
 use sf_assets::look::{Look, styled};
+use sf_assets::skin::{HEAD_ROOM, Headgear, Outfit, Skin, Visor, compose};
 use sf_assets::{
     Catalog, FONT_CHARS, Font, Icon, IconSet, PALETTE, Rgba, RgbaImage, SpriteId, Team,
     compose_grid,
@@ -25,6 +26,7 @@ const LOOK_SPRITES: [SpriteId; 6] = [
     SpriteId::PlaneJet,
     SpriteId::UnitIdle,
 ];
+const SKIN_SCALE: u32 = 6;
 const FONT_SCALE: u32 = 3;
 const FONT_COLUMNS: usize = 16;
 const FONT_GAP: u32 = 6;
@@ -149,6 +151,39 @@ fn looks_sheet() -> RgbaImage {
     compose_grid(&rows, 1, SPRITE_GAP, SHEET_BACKGROUND)
 }
 
+fn skins_sheet() -> RgbaImage {
+    let catalog = Catalog::load();
+    let idle = catalog.sprite(SpriteId::UnitIdle);
+    let cell_size = (
+        idle.width * SKIN_SCALE,
+        (idle.height + HEAD_ROOM) * SKIN_SCALE,
+    );
+    let rows: Vec<RgbaImage> = Headgear::ALL
+        .into_iter()
+        .map(|headgear| {
+            let cells: Vec<RgbaImage> = [None, Some(Look::Hiver)]
+                .into_iter()
+                .flat_map(|look| Outfit::ALL.into_iter().map(move |outfit| (look, outfit)))
+                .map(|(look, outfit)| {
+                    let skin = Skin {
+                        color: Team::Blue,
+                        headgear,
+                        visor: Visor::Lunettes,
+                        outfit,
+                    };
+                    let image =
+                        compose(&catalog, SpriteId::UnitIdle, 0, &skin, look).scaled(SKIN_SCALE);
+                    let mut cell = RgbaImage::filled(cell_size.0, cell_size.1, SPRITE_BACKDROP);
+                    cell.blit(&image, 0, 0);
+                    cell
+                })
+                .collect();
+            compose_grid(&cells, cells.len(), SPRITE_GAP, SHEET_BACKGROUND)
+        })
+        .collect();
+    compose_grid(&rows, 1, SPRITE_GAP, SHEET_BACKGROUND)
+}
+
 fn glyph_cell(font: &Font, ch: char) -> RgbaImage {
     let glyph = font.glyph(ch);
     let mut cell = RgbaImage::filled(glyph.width, font.height(), GLYPH_BODY);
@@ -205,6 +240,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     write_png(&out_dir.join("palette.png"), &palette_sheet())?;
     write_png(&out_dir.join("sprites.png"), &sprite_sheet())?;
     write_png(&out_dir.join("looks.png"), &looks_sheet())?;
+    write_png(&out_dir.join("skins.png"), &skins_sheet())?;
     write_png(&out_dir.join("font.png"), &font_sheet())?;
     write_png(&out_dir.join("icons.png"), &icon_sheet())?;
     Ok(())

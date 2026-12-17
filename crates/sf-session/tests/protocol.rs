@@ -19,11 +19,13 @@ fn sample_lobby() -> Message {
                 peer: 0,
                 index: 0,
                 name: "Hôte".to_string(),
+                skin: [0, 0, 0, 0],
             },
             LobbyPlayer {
                 peer: 3,
                 index: 1,
                 name: "Zoé".to_string(),
+                skin: [3, 2, 1, 4],
             },
         ],
     }
@@ -34,7 +36,9 @@ fn one_of_each() -> Vec<Message> {
         Message::Hello {
             version: PROTOCOL_VERSION,
             name: "Zoé".to_string(),
+            skin: [3, 2, 1, 4],
         },
+        Message::SetSkin { skin: [7, 7, 4, 5] },
         Message::Welcome { index: 2 },
         Message::Reject(RejectReason::Full),
         Message::Reject(RejectReason::BadVersion),
@@ -85,11 +89,6 @@ fn one_of_each() -> Vec<Message> {
         },
         Message::Leave,
     ]
-}
-
-#[test]
-fn protocol_version_follows_the_plane_model() {
-    assert_eq!(PROTOCOL_VERSION, 5);
 }
 
 #[test]

@@ -10,6 +10,8 @@ use std::collections::HashSet;
 use std::time::Instant;
 
 const SEEDS: u64 = 20;
+const REST_SEEDS: u64 = 8;
+const REST_TICKS: u32 = 180;
 const CAVE_SEEDS: u64 = 50;
 const TIMING_SEEDS: u64 = 20;
 const SEALED_MAPS_PERCENT: usize = 90;
@@ -245,6 +247,33 @@ fn supply_crates_fall_on_the_island() {
             }
         }
         assert!(!checked.is_empty(), "seed {seed}");
+    }
+}
+
+fn ticks_to_rest(size: MapSize, players: usize, seed: u64) -> (u32, bool) {
+    let config = settings(size);
+    let world = generate(&config, players, seed);
+    let mut game = Game::new(config, players, &world, seed);
+    let mut ticks = 0;
+    while game.phase() == Phase::Settle && ticks < TICK_LIMIT {
+        game.step(&TickInput::default());
+        ticks += 1;
+    }
+    (ticks, game.world().is_settled())
+}
+
+#[test]
+fn generated_maps_come_to_rest() {
+    for size in [MapSize::Small, MapSize::Medium] {
+        for players in [2, 4] {
+            for seed in 0..REST_SEEDS {
+                let (ticks, settled) = ticks_to_rest(size, players, seed);
+                assert!(
+                    settled && ticks < REST_TICKS,
+                    "{size:?} {players} players seed {seed}: {ticks} ticks, settled {settled}"
+                );
+            }
+        }
     }
 }
 

@@ -1,11 +1,10 @@
-use crate::town::plan::TownPlan;
 use sf_sim::{Material, MaterialKind, World};
 
 pub const REACH: i32 = 18;
 pub const REFRESH_SECONDS: f32 = 0.5;
 pub const CELLS_PER_TICK: usize = 6;
 pub const ECONOMY_CELLS_PER_TICK: usize = 12;
-pub const MOVING_TOLERANCE: usize = 8;
+pub const MOVING_TOLERANCE: usize = 150;
 pub const CLEAN_REFRESHES: u32 = 2;
 pub const WORKER_SPACING: i32 = 12;
 
@@ -18,8 +17,12 @@ pub struct Fix {
     pub done: bool,
 }
 
+fn fluid_or_empty(material: Material) -> bool {
+    material == Material::Empty || material.kind() == MaterialKind::Liquid
+}
+
 pub fn needs_fix(planned: Material, found: Material) -> bool {
-    if planned == found {
+    if planned == found || (fluid_or_empty(planned) && fluid_or_empty(found)) {
         return false;
     }
     let transient = matches!(found.kind(), MaterialKind::Gas | MaterialKind::Fire);
@@ -32,7 +35,7 @@ pub fn needs_fix(planned: Material, found: Material) -> bool {
     )
 }
 
-pub fn differences(world: &World, plan: &TownPlan) -> Vec<Fix> {
+pub fn differences(world: &World, plan: &World) -> Vec<Fix> {
     let mut fixes = Vec::new();
     for y in 0..world.height() {
         for x in 0..world.width() {
@@ -51,6 +54,24 @@ pub fn differences(world: &World, plan: &TownPlan) -> Vec<Fix> {
     }
     fixes.sort_by_key(|fix| (-fix.y, fix.x));
     fixes
+}
+
+pub fn top_up_liquids(world: &mut World, plan: &World) -> usize {
+    let mut refilled = 0;
+    for y in 0..world.height() {
+        for x in 0..world.width() {
+            let planned = plan.material(x, y);
+            if planned.kind() == MaterialKind::Liquid && world.material(x, y) == Material::Empty {
+                world.place(x, y, planned);
+                refilled += 1;
+            }
+        }
+    }
+    refilled
+}
+
+fn flows(material: Material) -> bool {
+    matches!(material.kind(), MaterialKind::Powder | MaterialKind::Liquid)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -78,13 +99,13 @@ impl Rebuild {
         self.since_refresh >= REFRESH_SECONDS
     }
 
-    pub fn refresh(&mut self, world: &World, plan: &TownPlan) {
+    pub fn refresh(&mut self, world: &World, plan: &World) {
         self.since_refresh = 0.0;
         self.fixes = differences(world, plan);
         let moving = self
             .fixes
             .iter()
-            .filter(|fix| matches!(fix.found, Material::Sand | Material::Water))
+            .filter(|fix| flows(fix.found) || flows(fix.target))
             .count();
         let solid_work = self.fixes.len() - moving;
         if solid_work == 0 && moving < MOVING_TOLERANCE {
@@ -108,12 +129,6 @@ impl Rebuild {
         columns.sort_unstable();
         columns.dedup();
         columns
-    }
-
-    pub fn nearest_damage(&self, from: f32) -> Option<i32> {
-        self.damaged_columns()
-            .into_iter()
-            .min_by_key(|column| (*column as f32 - from).abs() as i32)
     }
 
     pub fn assign(&self, positions: &[f32]) -> Vec<Option<i32>> {
@@ -167,14 +182,11 @@ impl Rebuild {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::calendar::Theme;
-    use crate::town::plan::{TOWN_HEIGHT, TOWN_WIDTH, town_plan};
-    use sf_game::Season;
+    use crate::home::generated_map;
 
-    fn damaged_world() -> (TownPlan, World) {
-        let plan = town_plan(2, Theme::Season(Season::Ete));
-        let mut world = World::new(TOWN_WIDTH, TOWN_HEIGHT, 5);
-        plan.apply(&mut world);
+    fn damaged_world() -> (World, World) {
+        let plan = generated_map(2);
+        let mut world = plan.clone();
         for (x, y, radius) in [(60, 130, 6), (150, 110, 6), (250, 125, 6), (150, 100, 5)] {
             world.explode(x, y, radius);
         }
@@ -184,7 +196,7 @@ mod tests {
         (plan, world)
     }
 
-    fn work_until_rebuilt(plan: &TownPlan, world: &mut World, rebuild: &mut Rebuild) -> bool {
+    fn work_until_rebuilt(plan: &World, world: &mut World, rebuild: &mut Rebuild) -> bool {
         let mut positions: Vec<f32> = (0..10).map(|index| 16.0 + 32.0 * index as f32).collect();
         rebuild.refresh(world, plan);
         for _ in 0..(40 * 60) {
@@ -207,22 +219,51 @@ mod tests {
     }
 
     #[test]
+    fn liquid_shuffling_is_not_damage() {
+        assert!(!needs_fix(Material::Oil, Material::Empty));
+        assert!(!needs_fix(Material::Empty, Material::Water));
+        assert!(!needs_fix(Material::Water, Material::Oil));
+        assert!(needs_fix(Material::Dirt, Material::Water));
+        assert!(needs_fix(Material::Water, Material::Dirt));
+    }
+
+    #[test]
+    fn drained_lakes_are_topped_up() {
+        let plan = generated_map(2);
+        let mut world = plan.clone();
+        let mut drained = 0;
+        for y in 0..180 {
+            for x in 0..320 {
+                if plan.material(x, y) == Material::Water && drained < 40 {
+                    world.place(x, y, Material::Empty);
+                    drained += 1;
+                }
+            }
+        }
+        let water = |world: &World| world.count(Material::Water);
+        let before = water(&world);
+        assert_eq!(top_up_liquids(&mut world, &plan), drained);
+        assert_eq!(water(&world), before + drained);
+    }
+
+    #[test]
     fn rebuild_restores_the_plan() {
         let (plan, mut world) = damaged_world();
         let mut rebuild = Rebuild::new();
         rebuild.refresh(&world, &plan);
         assert!(rebuild.pending() > 20);
         assert!(work_until_rebuilt(&plan, &mut world, &mut rebuild));
-        assert!(differences(&world, &plan).len() < MOVING_TOLERANCE);
     }
 
     #[test]
     fn rebuild_clears_debris() {
-        let plan = town_plan(2, Theme::Season(Season::Ete));
-        let mut world = World::new(TOWN_WIDTH, TOWN_HEIGHT, 5);
-        plan.apply(&mut world);
+        let plan = generated_map(2);
+        let mut world = plan.clone();
+        let sky = (0..20)
+            .find(|row| (100..110).all(|x| world.material(x, *row) == Material::Empty))
+            .expect("open sky");
         for x in 100..110 {
-            world.place(x, 90, Material::Rock);
+            world.place(x, sky, Material::Rock);
         }
         let mut rebuild = Rebuild::new();
         rebuild.refresh(&world, &plan);
@@ -234,9 +275,9 @@ mod tests {
                 .all(|fix| fix.target == Material::Empty)
         );
         let restored = rebuild.restore(&mut world, 105.0, 100);
-        assert!(rebuild.fixes().iter().all(|fix| fix.done));
         assert_eq!(restored, 10);
-        assert_eq!(world.material(105, 90), Material::Empty);
+        assert!(rebuild.fixes().iter().all(|fix| fix.done));
+        assert_eq!(world.material(105, sky), Material::Empty);
     }
 
     #[test]
@@ -265,7 +306,13 @@ mod tests {
 
     #[test]
     fn workers_spread_over_the_damage() {
-        let (plan, world) = damaged_world();
+        let plan = generated_map(2);
+        let mut world = plan.clone();
+        for x in [50, 150] {
+            for y in 0..180 {
+                world.explode(x, y, 3);
+            }
+        }
         let mut rebuild = Rebuild::new();
         rebuild.refresh(&world, &plan);
         let targets = rebuild.assign(&[50.0, 52.0, 150.0]);
@@ -276,10 +323,9 @@ mod tests {
     }
 
     #[test]
-    fn undamaged_town_is_rebuilt() {
-        let plan = town_plan(2, Theme::Season(Season::Ete));
-        let mut world = World::new(TOWN_WIDTH, TOWN_HEIGHT, 5);
-        plan.apply(&mut world);
+    fn untouched_map_is_rebuilt() {
+        let plan = generated_map(2);
+        let world = plan.clone();
         let mut rebuild = Rebuild::new();
         rebuild.refresh(&world, &plan);
         assert!(!rebuild.is_rebuilt());

@@ -9,11 +9,15 @@ use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
 use crate::particles::Particles;
+use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
 use crate::reactions::{Emote, Reactions, surroundings};
 use crate::reactions_view::{
-    BUBBLE_OFFSET, BUBBLE_SIZE, ICON_INSET, bubble_origin, bubble_specs, pose_offset,
+    BUBBLE_OFFSET, BUBBLE_SIZE, BubbleSpec, ICON_INSET, bubble_origin, bubble_specs, pose_offset,
 };
 use crate::season_view::draw_indicator;
+use crate::skins::{
+    DISPLAYED_SEATS, default_skins, is_unit_sprite, player_color, skin_images, unit_sprites,
+};
 use crate::spectator::{BarView, CameraMode, camera_label};
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
@@ -23,6 +27,7 @@ use crate::theme::theme;
 use crate::ui::{UiResources, rgba_texture};
 use raylib::prelude::*;
 use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
+use sf_assets::skin::{HEAD_ROOM, Skin};
 use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_game::{
     Aiming, CRATE_SIZE, Facing, Flyover, FlyoverKind, Game, Motion as UnitMotion, Phase, WeaponKind,
@@ -66,6 +71,9 @@ pub struct BattleView {
     sprites: Vec<Vec<Vec<Texture2D>>>,
     look: Option<SpriteLook>,
     fog: Texture2D,
+    skins: Vec<Skin>,
+    teams: Vec<Team>,
+    unit_textures: Vec<Vec<Vec<Texture2D>>>,
 }
 
 fn render_sprite(
@@ -116,6 +124,7 @@ pub struct WorldFrame<'a> {
     pub guide: Option<&'a GuideShape>,
     pub marks: &'a PowerMarks,
     pub reactions: &'a Reactions,
+    pub chat_bubbles: &'a [BubbleSpec],
     pub animations: bool,
 }
 
@@ -133,6 +142,14 @@ pub struct HudFrame<'a> {
     pub anim: &'a HudAnim,
     pub menu_cursor: Option<usize>,
     pub spectator: Option<BarView>,
+    pub chat: Option<ChatMenuView<'a>>,
+    pub feed: &'a [FeedLine],
+    pub feed_origin: (i32, i32),
+}
+
+pub struct ChatMenuView<'a> {
+    pub layout: &'a ChatMenuLayout,
+    pub cursor: Option<usize>,
 }
 
 fn fog_image() -> RgbaImage {
@@ -185,10 +202,6 @@ fn emote_of_frame(emote: Emote) -> usize {
     emote as usize
 }
 
-fn team_color(player: u8) -> Rgba {
-    Team::from_index(usize::from(player)).map_or(theme().text, |team| team.colors().base)
-}
-
 impl BattleView {
     pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) -> Self {
         let sprites = SpriteId::ALL
@@ -196,12 +209,17 @@ impl BattleView {
             .map(|id| render_sprite(&catalog, rl, thread, id, None))
             .collect();
         let fog = rgba_texture(rl, thread, &fog_image());
-        Self {
+        let mut view = Self {
             catalog,
             sprites,
             look: None,
             fog,
-        }
+            skins: Vec::new(),
+            teams: Vec::new(),
+            unit_textures: Vec::new(),
+        };
+        view.set_skins(rl, thread, &default_skins(DISPLAYED_SEATS));
+        view
     }
 
     pub fn reload(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) {
@@ -210,6 +228,41 @@ impl BattleView {
             .into_iter()
             .map(|id| render_sprite(&self.catalog, rl, thread, id, self.look))
             .collect();
+        self.rebuild_unit_textures(rl, thread, &unit_sprites());
+    }
+
+    pub fn set_skins(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, skins: &[Skin]) {
+        self.skins = skins.to_vec();
+        self.teams = skins.iter().map(|skin| skin.color).collect();
+        self.unit_textures = skins
+            .iter()
+            .map(|_| SpriteId::ALL.iter().map(|_| Vec::new()).collect())
+            .collect();
+        self.rebuild_unit_textures(rl, thread, &unit_sprites());
+    }
+
+    fn rebuild_unit_textures(
+        &mut self,
+        rl: &mut RaylibHandle,
+        thread: &RaylibThread,
+        ids: &[SpriteId],
+    ) {
+        for (player, id, images) in skin_images(&self.catalog, &self.skins, self.look, ids) {
+            self.unit_textures[player][id as usize] = images
+                .iter()
+                .map(|image| rgba_texture(rl, thread, image))
+                .collect();
+        }
+    }
+
+    fn team_color(&self, player: u8) -> Rgba {
+        player_color(&self.teams, player)
+    }
+
+    fn team_index(&self, player: u8) -> usize {
+        self.teams
+            .get(usize::from(player))
+            .map_or(usize::from(player), |team| team.index())
     }
 
     pub fn set_look(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, look: SpriteLook) {
@@ -222,10 +275,12 @@ impl BattleView {
         }
         ids.sort_by_key(|id| *id as usize);
         ids.dedup();
-        for id in ids {
+        for &id in &ids {
             self.sprites[id as usize] = render_sprite(&self.catalog, rl, thread, id, Some(look));
         }
         self.look = Some(look);
+        let unit_ids: Vec<SpriteId> = ids.into_iter().filter(|&id| is_unit_sprite(id)).collect();
+        self.rebuild_unit_textures(rl, thread, &unit_ids);
     }
 
     fn frames(&self, id: SpriteId, team: usize) -> &[Texture2D] {
@@ -251,12 +306,38 @@ impl BattleView {
             zoom,
             mirrored,
         } = *placement;
-        let frames = self.frames(id, team);
+        self.draw_frames(d, self.frames(id, team), frame, (at, zoom, mirrored), tint);
+    }
+
+    fn draw_frames(
+        &self,
+        d: &mut impl RaylibDraw,
+        frames: &[Texture2D],
+        frame: usize,
+        (at, zoom, mirrored): ((i32, i32), f32, bool),
+        tint: Color,
+    ) {
         let texture = &frames[frame % frames.len()];
         let (width, height) = (texture.width as f32, texture.height as f32);
         let source = Rectangle::new(0.0, 0.0, if mirrored { -width } else { width }, height);
         let target = Rectangle::new(at.0 as f32, at.1 as f32, width * zoom, height * zoom);
         d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, tint);
+    }
+
+    fn draw_unit(&self, d: &mut impl RaylibDraw, id: SpriteId, player: u8, placement: &Placement) {
+        let skinned = self
+            .unit_textures
+            .get(usize::from(player))
+            .map(|per_sprite| per_sprite[id as usize].as_slice())
+            .filter(|frames| !frames.is_empty());
+        let Some(frames) = skinned else {
+            self.draw_sprite(d, id, placement);
+            return;
+        };
+        let lift = (HEAD_ROOM as f32 * placement.zoom).round() as i32;
+        let at = (placement.at.0, placement.at.1 - lift);
+        let shape = (at, placement.zoom, placement.mirrored);
+        self.draw_frames(d, frames, placement.frame, shape, Color::WHITE);
     }
 
     fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
@@ -328,7 +409,7 @@ impl BattleView {
                 0
             };
             let origin = (base.0 + ahead.0 + wall_shift, base.1 + ahead.1);
-            let team = usize::from(unit.player);
+            let team = self.team_index(unit.player);
             let shake = match (reaction, frame.animations) {
                 (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
                 _ => (0.0, 0.0),
@@ -343,7 +424,7 @@ impl BattleView {
                 zoom,
                 mirrored: unit.facing == Facing::Left,
             };
-            self.draw_sprite(d, id, &placement);
+            self.draw_unit(d, id, unit.player, &placement);
             if active
                 && game.charging()
                 && game.selected_weapon().spec().aiming == Aiming::AngleAndPower
@@ -377,7 +458,7 @@ impl BattleView {
                     origin.0 + (width as f32 * zoom).round() as i32 / 2 - label_width / 2,
                     origin.1 - ui.text_size(1) - gap,
                 );
-                ui.draw_text(d, &label, position, 1, team_color(unit.player));
+                ui.draw_text(d, &label, position, 1, self.team_color(unit.player));
                 overheads.push(Overhead {
                     unit: unit.id,
                     ahead,
@@ -397,7 +478,7 @@ impl BattleView {
                         Vector2::new(tip.0 as f32, tip.1 as f32),
                         Vector2::new(right.0 as f32, right.1 as f32),
                         Vector2::new(left.0 as f32, left.1 as f32),
-                        color(team_color(unit.player)),
+                        color(self.team_color(unit.player)),
                     );
                 }
             }
@@ -460,7 +541,12 @@ impl BattleView {
         let game = frame.game;
         let zoom = frame.camera.zoom;
         let gap = zoom.round() as i32;
-        let specs = bubble_specs(game.units(), |unit| frame.reactions.of(unit));
+        let specs = bubble_specs(
+            game.units(),
+            |unit| frame.reactions.of(unit),
+            |unit| frame.reactions.bubbles_for(unit.player),
+            frame.chat_bubbles,
+        );
         for spec in specs {
             let (Some(unit), Some(over)) = (
                 game.units().get(usize::from(spec.unit)),
@@ -583,7 +669,7 @@ impl BattleView {
                     SpriteId::PlaneJet,
                     game.units()
                         .get(usize::from(owner))
-                        .map_or(0, |unit| usize::from(unit.player)),
+                        .map_or(0, |unit| self.team_index(unit.player)),
                 ),
             };
             let (sprite_width, _) = self.sprite_size(id);
@@ -748,6 +834,50 @@ impl BattleView {
         if frame.anim.menu_visible() {
             self.draw_weapon_menu(d, ui, frame);
         }
+        if let Some(menu) = &frame.chat {
+            Self::draw_chat_menu(d, ui, menu, scale);
+        }
+        self.draw_feed(d, ui, frame, scale);
+    }
+
+    fn draw_chat_menu(d: &mut impl RaylibDraw, ui: &UiResources, menu: &ChatMenuView, scale: i32) {
+        let colors = theme();
+        let panel = &menu.layout.panel;
+        d.draw_rectangle(panel.x, panel.y, panel.w, panel.h, color(colors.panel));
+        for (index, row) in menu.layout.rows.iter().enumerate() {
+            let selected = menu.cursor == Some(index);
+            let body = if selected {
+                colors.button_pressed
+            } else {
+                colors.button
+            };
+            d.draw_rectangle(row.x, row.y, row.w, row.h, color(body));
+            if selected {
+                d.draw_rectangle_lines(row.x, row.y, row.w, row.h, color(colors.accent));
+            }
+            let at = (row.x + 2 * scale, row.y + (row.h - ui.text_size(scale)) / 2);
+            ui.draw_text(d, &row_text(index), at, scale, colors.text);
+        }
+    }
+
+    fn draw_feed(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame, scale: i32) {
+        let step = ui.text_size(scale) + scale;
+        for (index, line) in frame.feed.iter().enumerate() {
+            let tint = self.team_color(line.player);
+            let at = (
+                frame.feed_origin.0,
+                frame.feed_origin.1 + index as i32 * step,
+            );
+            let shadow = (at.0 + scale, at.1 + scale);
+            ui.draw_text(
+                d,
+                &line.text,
+                shadow,
+                scale,
+                faded(theme().background, line.alpha),
+            );
+            ui.draw_text(d, &line.text, at, scale, faded(tint, line.alpha));
+        }
     }
 
     fn draw_spectator_bar<D: RaylibDraw>(
@@ -777,7 +907,7 @@ impl BattleView {
         }
         frame_box(d, &layout.label, colors.panel);
         let tint = match bar.mode {
-            CameraMode::Player(player) => team_color(player),
+            CameraMode::Player(player) => self.team_color(player),
             CameraMode::Auto | CameraMode::Free => colors.text,
         };
         ui.draw_centered(d, &camera_label(bar.mode), &layout.label, scale, tint);
@@ -802,7 +932,7 @@ impl BattleView {
             d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, color(colors.button));
             let shown = frame.anim.bar(player).map_or(total as f32, BarAnim::shown);
             let trail = frame.anim.bar(player).map_or(total as f32, BarAnim::trail);
-            let tint = team_color(player as u8);
+            let tint = self.team_color(player as u8);
             let trail_width = bar_width(trail, maximum, bar.w);
             d.draw_rectangle(
                 bar.x,
