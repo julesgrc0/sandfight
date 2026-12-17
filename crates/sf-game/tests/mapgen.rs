@@ -5,7 +5,7 @@ use sf_game::{
     Game, GameSettings, MapSize, Phase, SKY_FRACTION, TerrainMode, UNIT_HEIGHT, UNIT_WIDTH,
     drop_positions,
 };
-use sf_sim::{Material, MaterialKind, World};
+use sf_sim::{CLUSTER_FALL, Material, MaterialKind, World};
 
 fn step_until(game: &mut Game, limit: u32, done: impl Fn(&Game) -> bool) -> bool {
     for _ in 0..limit {
@@ -59,7 +59,22 @@ fn generation_is_deterministic_and_seeded() {
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
     let world = generate(&settings(MapSize::Small), 2, 7);
-    assert_eq!(world.checksum(), 18_885_591_087_302_897);
+    assert_eq!(world.checksum(), 13_995_180_190_994_919_296);
+}
+
+#[test]
+fn mapgen_leaves_no_small_floating_cluster() {
+    for size in MapSize::ALL {
+        for seed in 0..SEEDS / 8 {
+            let world = generate(&settings(size), 4, seed);
+            let floating = world
+                .clusters(world.bounds())
+                .into_iter()
+                .filter(|cluster| !cluster.anchored && cluster.cells <= CLUSTER_FALL)
+                .count();
+            assert_eq!(floating, 0, "{size:?} {seed}");
+        }
+    }
 }
 
 #[test]
