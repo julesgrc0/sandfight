@@ -163,3 +163,7 @@
 ## Éditeur de développement natif seulement
 
 Le menu Développement et l'éditeur de sprites n'existent pas sur le web : l'éditeur écrit dans les sources du dépôt, en passant par `CARGO_MANIFEST_DIR` de sf-assets (`SOURCE_DIR`). Si le dossier n'existe pas (binaire copié ailleurs), rien n'est écrit et un message l'indique. Le catalogue courant de sf-app passe par une seule source (`SpriteSource`) qui retient les fichiers enregistrés.
+
+## Préréglages sonores en données
+
+Les paramètres des 30 sons vivent dans `crates/sf-assets/data/sounds.sfx` (format texte, un bloc par son) plutôt qu'en Rust : l'éditeur de sons peut les réécrire sans toucher au code. `Sfx::params()` lit la table analysée une seule fois (`OnceLock` sur `include_str!`) et panique avec un message clair si le fichier est invalide, comme `Catalog::load`. Le déplacement a été validé par l'empreinte FNV-1a du WAV de chaque son, conservée dans `tests/sounds.rs`. Cmd vaut Ctrl pour les raccourcis des éditeurs sur macOS (touches Super).

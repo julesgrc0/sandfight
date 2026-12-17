@@ -17,6 +17,84 @@ pub enum Wave {
     Noise,
 }
 
+impl Wave {
+    pub const ALL: [Wave; 5] = [
+        Wave::Square,
+        Wave::Saw,
+        Wave::Triangle,
+        Wave::Sine,
+        Wave::Noise,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Wave::Square => "square",
+            Wave::Saw => "saw",
+            Wave::Triangle => "triangle",
+            Wave::Sine => "sine",
+            Wave::Noise => "noise",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Wave> {
+        Wave::ALL.into_iter().find(|wave| wave.name() == name)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ParamField {
+    pub name: &'static str,
+    pub min: f32,
+    pub max: f32,
+}
+
+const fn field(name: &'static str, min: f32, max: f32) -> ParamField {
+    ParamField { name, min, max }
+}
+
+pub const PARAM_FIELDS: [ParamField; 22] = [
+    field("freq_hz", 20.0, 8000.0),
+    field("min_freq_hz", 0.0, 8000.0),
+    field("slide", -16.0, 16.0),
+    field("slide_accel", -64.0, 64.0),
+    field("vibrato_depth", 0.0, 1.0),
+    field("vibrato_hz", 0.0, 40.0),
+    field("attack_s", 0.0, 2.0),
+    field("sustain_s", 0.0, 2.0),
+    field("decay_s", 0.0, 2.0),
+    field("punch", 0.0, 1.0),
+    field("duty", 0.05, 0.95),
+    field("duty_sweep", -1.0, 1.0),
+    field("arp_ratio", 0.25, 4.0),
+    field("arp_time_s", 0.0, 2.0),
+    field("lowpass_hz", 20.0, 22_050.0),
+    field("lowpass_sweep", -8.0, 8.0),
+    field("resonance", 0.0, 0.95),
+    field("highpass_hz", 0.0, 8000.0),
+    field("repeat_s", 0.0, 2.0),
+    field("phaser_ms", 0.0, 10.0),
+    field("phaser_sweep_ms", -10.0, 10.0),
+    field("volume", 0.0, 1.0),
+];
+
+macro_rules! float_fields {
+    ($($name:ident),* $(,)?) => {
+        fn field_ref(&self, name: &str) -> Option<&f32> {
+            match name {
+                $(stringify!($name) => Some(&self.$name),)*
+                _ => None,
+            }
+        }
+
+        fn field_mut(&mut self, name: &str) -> Option<&mut f32> {
+            match name {
+                $(stringify!($name) => Some(&mut self.$name),)*
+                _ => None,
+            }
+        }
+    };
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct SynthParams {
     pub wave: Wave,
@@ -85,40 +163,66 @@ fn clamped(value: f32, min: f32, max: f32, default: f32) -> f32 {
 }
 
 impl SynthParams {
-    fn sanitized(&self) -> SynthParams {
-        let d = SynthParams::default();
-        SynthParams {
-            wave: self.wave,
-            freq_hz: clamped(self.freq_hz, 20.0, 8000.0, d.freq_hz),
-            min_freq_hz: clamped(self.min_freq_hz, 0.0, 8000.0, d.min_freq_hz),
-            slide: clamped(self.slide, -16.0, 16.0, d.slide),
-            slide_accel: clamped(self.slide_accel, -64.0, 64.0, d.slide_accel),
-            vibrato_depth: clamped(self.vibrato_depth, 0.0, 1.0, d.vibrato_depth),
-            vibrato_hz: clamped(self.vibrato_hz, 0.0, 40.0, d.vibrato_hz),
-            attack_s: clamped(self.attack_s, 0.0, 2.0, d.attack_s),
-            sustain_s: clamped(self.sustain_s, 0.0, 2.0, d.sustain_s),
-            decay_s: clamped(self.decay_s, 0.0, 2.0, d.decay_s),
-            punch: clamped(self.punch, 0.0, 1.0, d.punch),
-            duty: clamped(self.duty, 0.05, 0.95, d.duty),
-            duty_sweep: clamped(self.duty_sweep, -1.0, 1.0, d.duty_sweep),
-            arp_ratio: clamped(self.arp_ratio, 0.25, 4.0, d.arp_ratio),
-            arp_time_s: clamped(self.arp_time_s, 0.0, 2.0, d.arp_time_s),
-            lowpass_hz: clamped(self.lowpass_hz, 20.0, 22_050.0, d.lowpass_hz),
-            lowpass_sweep: clamped(self.lowpass_sweep, -8.0, 8.0, d.lowpass_sweep),
-            resonance: clamped(self.resonance, 0.0, 0.95, d.resonance),
-            highpass_hz: clamped(self.highpass_hz, 0.0, 8000.0, d.highpass_hz),
-            repeat_s: clamped(self.repeat_s, 0.0, 2.0, d.repeat_s),
-            phaser_ms: clamped(self.phaser_ms, 0.0, 10.0, d.phaser_ms),
-            phaser_sweep_ms: clamped(self.phaser_sweep_ms, -10.0, 10.0, d.phaser_sweep_ms),
-            volume: clamped(self.volume, 0.0, 1.0, d.volume),
-            seed: self.seed,
+    float_fields!(
+        freq_hz,
+        min_freq_hz,
+        slide,
+        slide_accel,
+        vibrato_depth,
+        vibrato_hz,
+        attack_s,
+        sustain_s,
+        decay_s,
+        punch,
+        duty,
+        duty_sweep,
+        arp_ratio,
+        arp_time_s,
+        lowpass_hz,
+        lowpass_sweep,
+        resonance,
+        highpass_hz,
+        repeat_s,
+        phaser_ms,
+        phaser_sweep_ms,
+        volume,
+    );
+
+    pub fn value(&self, name: &str) -> Option<f32> {
+        self.field_ref(name).copied()
+    }
+
+    pub fn set_value(&mut self, name: &str, value: f32) -> bool {
+        match self.field_mut(name) {
+            Some(slot) => {
+                *slot = value;
+                true
+            }
+            None => false,
         }
     }
 
+    pub fn sanitized(&self) -> SynthParams {
+        let default = SynthParams::default();
+        let mut result = self.clone();
+        for field in PARAM_FIELDS {
+            let fallback = default.value(field.name).unwrap_or(0.0);
+            let value = self.value(field.name).unwrap_or(fallback);
+            result.set_value(field.name, clamped(value, field.min, field.max, fallback));
+        }
+        result
+    }
+
+    pub fn duration_s(&self) -> f32 {
+        self.total_seconds() as f32
+    }
+
+    fn total_seconds(&self) -> f64 {
+        f64::from(self.attack_s) + f64::from(self.sustain_s) + f64::from(self.decay_s)
+    }
+
     fn sample_count(&self) -> usize {
-        let seconds =
-            f64::from(self.attack_s) + f64::from(self.sustain_s) + f64::from(self.decay_s);
-        (seconds * f64::from(SAMPLE_RATE)).round() as usize
+        (self.total_seconds() * f64::from(SAMPLE_RATE)).round() as usize
     }
 
     fn envelope(&self, t: f32) -> f32 {
@@ -267,16 +371,69 @@ impl Phaser {
     }
 }
 
+fn new_pitch(p: &SynthParams) -> Pitch {
+    Pitch {
+        octave_offset: 0.0,
+        octave_rate: p.slide,
+        restart_s: 0.0,
+    }
+}
+
+fn frequency_at(p: &SynthParams, pitch: &mut Pitch, t: f32) -> Option<f32> {
+    let mut freq = pitch.frequency(p, t);
+    if p.min_freq_hz > 0.0 && pitch.octave_rate < 0.0 && freq < p.min_freq_hz {
+        return None;
+    }
+    if p.arp_ratio != 1.0 && t - pitch.restart_s >= p.arp_time_s {
+        freq *= p.arp_ratio;
+    }
+    freq *= 1.0 + p.vibrato_depth * (TAU * p.vibrato_hz * t).sin();
+    Some(freq.clamp(1.0, MAX_FREQ_HZ))
+}
+
+pub fn duration_s(params: &SynthParams) -> f32 {
+    params.sanitized().duration_s()
+}
+
+fn point_time(duration: f32, point: usize, points: usize) -> f32 {
+    if points < 2 {
+        0.0
+    } else {
+        duration * point as f32 / (points - 1) as f32
+    }
+}
+
+pub fn envelope_track(params: &SynthParams, points: usize) -> Vec<f32> {
+    let p = params.sanitized();
+    let duration = p.duration_s();
+    (0..points)
+        .map(|point| p.envelope(point_time(duration, point, points)))
+        .collect()
+}
+
+pub fn frequency_track(params: &SynthParams, points: usize) -> Vec<f32> {
+    let p = params.sanitized();
+    let mut pitch = new_pitch(&p);
+    let frequencies: Vec<f32> = (0..p.sample_count())
+        .map_while(|index| frequency_at(&p, &mut pitch, index as f32 / RATE))
+        .collect();
+    let Some(last) = frequencies.len().checked_sub(1) else {
+        return vec![p.freq_hz; points];
+    };
+    (0..points)
+        .map(|point| {
+            let index = (point_time(1.0, point, points) * last as f32).round() as usize;
+            frequencies[index.min(last)]
+        })
+        .collect()
+}
+
 pub fn render(params: &SynthParams) -> Vec<f32> {
     let p = params.sanitized();
     let count = p.sample_count();
     let mut samples = Vec::with_capacity(count);
     let mut oscillator = Oscillator::new(p.seed);
-    let mut pitch = Pitch {
-        octave_offset: 0.0,
-        octave_rate: p.slide,
-        restart_s: 0.0,
-    };
+    let mut pitch = new_pitch(&p);
     let mut lowpass = LowPass {
         low: 0.0,
         band: 0.0,
@@ -294,15 +451,9 @@ pub fn render(params: &SynthParams) -> Vec<f32> {
 
     for index in 0..count {
         let t = index as f32 / RATE;
-        let mut freq = pitch.frequency(&p, t);
-        if p.min_freq_hz > 0.0 && pitch.octave_rate < 0.0 && freq < p.min_freq_hz {
+        let Some(freq) = frequency_at(&p, &mut pitch, t) else {
             break;
-        }
-        if p.arp_ratio != 1.0 && t - pitch.restart_s >= p.arp_time_s {
-            freq *= p.arp_ratio;
-        }
-        freq *= 1.0 + p.vibrato_depth * (TAU * p.vibrato_hz * t).sin();
-        let freq = freq.clamp(1.0, MAX_FREQ_HZ);
+        };
         let duty = (p.duty + p.duty_sweep * t).clamp(0.05, 0.95);
 
         let mut value = oscillator.sample(p.wave, freq, duty);

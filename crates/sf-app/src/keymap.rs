@@ -71,6 +71,8 @@ pub fn keyboard_key(key: Key) -> KeyboardKey {
         Key::RightControl => KeyboardKey::KEY_RIGHT_CONTROL,
         Key::LeftAlt => KeyboardKey::KEY_LEFT_ALT,
         Key::RightAlt => KeyboardKey::KEY_RIGHT_ALT,
+        Key::LeftSuper => KeyboardKey::KEY_LEFT_SUPER,
+        Key::RightSuper => KeyboardKey::KEY_RIGHT_SUPER,
         Key::Escape => KeyboardKey::KEY_ESCAPE,
         Key::Kp0 => KeyboardKey::KEY_KP_0,
         Key::Kp1 => KeyboardKey::KEY_KP_1,

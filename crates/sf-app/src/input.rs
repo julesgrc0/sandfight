@@ -101,6 +101,8 @@ keys! {
     RightControl => "Ctrl droit",
     LeftAlt => "Alt gauche",
     RightAlt => "Alt droit",
+    LeftSuper => "Cmd gauche",
+    RightSuper => "Cmd droit",
     Escape => "Échap",
     Kp0 => "Pavé 0",
     Kp1 => "Pavé 1",
@@ -284,7 +286,7 @@ mod tests {
         let names: std::collections::HashSet<&str> =
             ALL_KEYS.iter().map(|key| key.name()).collect();
         assert_eq!(names.len(), ALL_KEYS.len());
-        assert_eq!(ALL_KEYS.len(), 26 + 10 + 12 + 4 + 17 + 10 + 7 + 11);
+        assert_eq!(ALL_KEYS.len(), 26 + 10 + 12 + 4 + 17 + 10 + 7 + 11 + 2);
         for key in ALL_KEYS {
             assert_eq!(Key::from_name(key.name()), Some(*key));
         }
