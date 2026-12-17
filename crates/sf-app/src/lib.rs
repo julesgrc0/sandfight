@@ -22,6 +22,9 @@ pub mod deeplink;
 pub mod dev;
 pub mod effects;
 pub mod escape;
+pub mod fit;
+#[cfg(test)]
+mod fit_audit;
 pub mod follow;
 pub mod gamepad;
 pub mod general_settings;

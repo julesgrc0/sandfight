@@ -6,6 +6,16 @@ const ACTION_WIDTH: i32 = 88;
 const COMPACT_HEIGHT: i32 = 240;
 const COMPACT_WIDTH: i32 = 360;
 
+const ROOMY_HEIGHT: i32 = 360;
+
+pub fn compact_button(screen: (i32, i32), metrics: MenuMetrics) -> i32 {
+    if screen.1 >= ROOMY_HEIGHT * metrics.scale {
+        metrics.button()
+    } else {
+        metrics.compact_button()
+    }
+}
+
 pub fn is_compact(screen: (i32, i32), metrics: MenuMetrics) -> bool {
     screen.1 < COMPACT_HEIGHT * metrics.scale || screen.0 < COMPACT_WIDTH * metrics.scale
 }
@@ -27,7 +37,7 @@ pub fn compact_plan(
 ) -> CompactPlan {
     let scale = metrics.scale;
     let edge = EDGE * scale;
-    let button = metrics.button() * scale;
+    let button = compact_button(screen, metrics) * scale;
     let gap = metrics.gap() * scale;
     let back = Rect {
         x: edge,
@@ -90,7 +100,8 @@ pub fn compact_plan(
 pub fn grid(body: Rect, metrics: MenuMetrics, columns: i32, rows: i32) -> Vec<Rect> {
     let scale = metrics.scale;
     let gap = metrics.gap() * scale;
-    let button = metrics.button() * scale;
+    let rows_height = (body.h - gap * (rows - 1).max(0)) / rows.max(1);
+    let button = rows_height.clamp(metrics.compact_button() * scale, metrics.button() * scale);
     let width = (body.w - gap * (columns - 1)) / columns;
     (0..rows)
         .flat_map(|row| {

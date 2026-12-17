@@ -32,7 +32,7 @@ impl GeneralOption {
             GeneralOption::Volume => "Niveau sonore de tous les effets",
             GeneralOption::Touch(option) => option.help(),
             GeneralOption::PlayerBubbles => {
-                "Répliques automatiques au-dessus des personnages des joueurs humains. Les bots parlent toujours."
+                "Répliques au-dessus des joueurs humains. Les bots parlent toujours."
             }
             GeneralOption::ShowStats => {
                 "Affiche les images par seconde et le coût de la simulation (F3)"
@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(settings.general_value(GeneralOption::PlayerBubbles), "Oui");
         assert_eq!(
             GeneralOption::PlayerBubbles.help(),
-            "Répliques automatiques au-dessus des personnages des joueurs humains. Les bots parlent toujours."
+            "Répliques au-dessus des joueurs humains. Les bots parlent toujours."
         );
         settings.reset_general();
         assert!(!settings.player_bubbles);

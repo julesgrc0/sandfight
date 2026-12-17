@@ -8,8 +8,8 @@ use crate::menu_plan::MenuMetrics;
 
 pub const PANEL_WIDTH: i32 = 400;
 const MARGIN_TOP: i32 = 6;
-const ROW: i32 = 18;
-const COARSE_ROW: i32 = 22;
+const ROW: i32 = 22;
+const COARSE_ROW: i32 = 28;
 const GAP: i32 = 2;
 const FINE_BAR_WIDTH: i32 = 6;
 const COARSE_BAR_WIDTH: i32 = 8;
@@ -111,6 +111,7 @@ pub struct SettingsLayout {
     pub compact: bool,
     pub total_rows: usize,
     pub row_offset: usize,
+    block_bottom: i32,
     row_x: i32,
     row_width: i32,
 }
@@ -163,15 +164,23 @@ fn compact_layout(
     let total_rows = tab.row_count(web) + row_offset;
     let fitting = (plan.body.h / pitch).max(1) as usize;
     let visible_rows = total_rows.clamp(1, fitting);
+    let tallest_rows = SETTINGS_TABS
+        .iter()
+        .map(|other| other.row_count(web) + usize::from(other.has_presets()))
+        .max()
+        .unwrap_or(1)
+        .clamp(1, fitting);
+    let block_height = plan.body.y + tallest_rows as i32 * pitch - plan.back.y;
+    let shift = ((screen.1 - block_height) / 2 - plan.back.y).max(0);
     let list = Rect {
         x: plan.body.x,
-        y: plan.body.y,
+        y: plan.body.y + shift,
         w: plan.body.w,
         h: visible_rows as i32 * pitch,
     };
     let tab_band = plan.tabs.map_or(plan.body, |tabs| Rect {
         x: tabs[0].x,
-        y: tabs[0].y,
+        y: tabs[0].y + shift,
         w: tabs[1].x + tabs[1].w - tabs[0].x,
         h: tabs[0].h,
     });
@@ -203,9 +212,13 @@ fn compact_layout(
         w: bar_width,
         h: list.h,
     };
+    let down = |rect: Rect| Rect {
+        y: rect.y + shift,
+        ..rect
+    };
     SettingsLayout {
         scale,
-        title: plan.title,
+        title: down(plan.title),
         tabs,
         presets: Vec::new(),
         list,
@@ -214,9 +227,10 @@ fn compact_layout(
         row_pitch: pitch,
         row,
         visible_rows,
-        notice: plan.title,
-        defaults: plan.action.unwrap_or(plan.title),
-        back: plan.back,
+        notice: down(plan.title),
+        defaults: down(plan.action.unwrap_or(plan.title)),
+        back: down(plan.back),
+        block_bottom: plan.back.y + shift + block_height,
         compact: true,
         total_rows,
         row_offset,
@@ -246,7 +260,7 @@ fn build_layout(
         let visible = tab_rows.clamp(1, fitting);
         (presets, visible, fixed + visible as i32 * pitch)
     };
-    let (preset_height, visible_rows, _) = measure(preset_row, rows);
+    let (_, visible_rows, _) = measure(preset_row, rows);
     let list_height = visible_rows as i32 * pitch;
     let tallest = all_tabs
         .iter()
@@ -270,9 +284,8 @@ fn build_layout(
             h: row,
         })
         .collect();
-    let list_start = tab_y + pitch + 2 * gap + preset_height;
-    let notice_y = list_start + list_height + gap;
-    let buttons_y = notice_y + pitch;
+    let buttons_y = top + tallest - row;
+    let notice_y = buttons_y - pitch;
     let half = (width - gap) / 2;
     let defaults = Rect {
         x,
@@ -347,6 +360,7 @@ fn build_layout(
         notice,
         defaults,
         back,
+        block_bottom: back.y + back.h,
         compact: false,
         total_rows: rows,
         row_offset: 0,
@@ -362,7 +376,7 @@ impl SettingsLayout {
                 x: self.back.x,
                 y: self.back.y,
                 w: self.defaults.x + self.defaults.w - self.back.x,
-                h: self.list.y + self.list.h - self.back.y,
+                h: self.block_bottom - self.back.y,
             };
         }
         Rect {
@@ -807,6 +821,42 @@ mod tests {
     }
 
     #[test]
+    fn settings_panel_is_centered_for_every_tab_and_size() {
+        let screens: [((i32, i32), bool); 9] = [
+            ((1280, 720), false),
+            ((1920, 1080), false),
+            ((800, 600), false),
+            ((640, 360), false),
+            ((390, 844), true),
+            ((844, 390), true),
+            ((740, 360), true),
+            ((667, 375), true),
+            ((1024, 768), true),
+        ];
+        for tab in SETTINGS_TABS {
+            for web in [false, true] {
+                for (screen, coarse) in screens {
+                    let scale = crate::layout::ui_scale(screen, coarse);
+                    let layout = settings_layout(tab, screen, scale, coarse, web);
+                    let content = layout.content();
+                    let left = content.x;
+                    let right = screen.0 - content.x - content.w;
+                    let above = content.y;
+                    let below = screen.1 - content.y - content.h;
+                    assert!(
+                        (left - right).abs() <= 1,
+                        "{tab:?} {screen:?} {left} {right}"
+                    );
+                    assert!(
+                        (above - below).abs() <= 1,
+                        "{tab:?} {screen:?} {above} {below}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn settings_card_hugs_its_rows_and_stays_centered() {
         for tab in SETTINGS_TABS {
             for web in [false, true] {
@@ -864,10 +914,11 @@ mod tests {
     }
 
     #[test]
-    fn general_tab_is_much_shorter_than_the_controls_tabs() {
+    fn every_tab_shares_the_height_of_the_tallest_panel() {
         let general = settings_layout(SettingsTab::General, (1280, 720), 2, false, false);
         let keyboard = settings_layout(SettingsTab::Keyboard, (1280, 720), 2, false, false);
-        assert!(general.content().h + 4 * general.row_pitch <= keyboard.content().h);
+        assert_eq!(general.content(), keyboard.content());
+        assert!(general.list.h + 4 * general.row_pitch <= keyboard.list.h);
     }
 
     #[test]
