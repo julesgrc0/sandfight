@@ -116,6 +116,10 @@ impl World {
         self.chunks.pending()
     }
 
+    pub fn active_chunk_areas(&self) -> Vec<IRect> {
+        self.chunks.pending_areas()
+    }
+
     pub fn is_settled(&self) -> bool {
         self.active_chunks() == 0 && self.pending_explosions.is_empty() && self.particles.is_empty()
     }
@@ -195,6 +199,16 @@ impl World {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn active_chunk_areas_cover_the_woken_chunks() {
+        let mut world = World::new(200, 130, 3);
+        assert!(world.active_chunk_areas().is_empty());
+        world.wake_rect(IRect::from_pos_size(70, 70, 2, 2));
+        let areas = world.active_chunk_areas();
+        assert_eq!(areas.len(), world.active_chunks());
+        assert_eq!(areas, vec![IRect::from_pos_size(64, 64, 64, 64)]);
+    }
 
     #[test]
     fn pending_explosions_keep_the_world_unsettled() {

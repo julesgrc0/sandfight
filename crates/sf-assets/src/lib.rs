@@ -1,5 +1,6 @@
 mod audio;
 mod catalog;
+mod chat;
 mod font;
 mod icons;
 mod image;
@@ -13,6 +14,11 @@ pub use audio::{
     encode_wav, envelope_track, frequency_track, parse_sounds, render, write_sounds,
 };
 pub use catalog::{Catalog, SpriteFile, SpriteId, sprite_files};
+pub use chat::{
+    CHAT_FILE, ChatData, ChatError, ChatErrorKind, ChatLine, EMOTE_NAMES, MAX_COOLDOWN,
+    MAX_ID_CHARS, MAX_LINES_PER_POOL, MAX_QUICK_MESSAGES, MAX_TEXT_CHARS, MAX_WEIGHT, POOL_NAMES,
+    Pool, QuickEntry, chat_data, parse_chat, valid_id, valid_text, write_chat,
+};
 pub use font::{FONT_CHARS, Font, GlyphPlacement};
 pub use icons::{Icon, IconSet};
 pub use image::{Mask, Rgba, RgbaImage, compose_grid};

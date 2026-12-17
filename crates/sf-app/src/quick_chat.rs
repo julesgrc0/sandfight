@@ -1,21 +1,20 @@
 use crate::bindings::{Action, Bindings};
+use crate::chat_table::{QuickMessage, table};
 use crate::hud::HudLayout;
 use crate::input::{FrameInput, Key};
 use crate::layout::{PAD, ROW, Rect};
 use crate::nav::Dir;
-use crate::reactions::Emote;
 use crate::reactions_view::{BubbleSpec, FADE_SECONDS};
 use crate::setup::Seat;
 use sf_game::Unit;
 use sf_session::sanitize_chat;
 
-pub const MESSAGE_COUNT: usize = 8;
 pub const COOLDOWN_SECONDS: f32 = 2.0;
 pub const BUBBLE_SECONDS: f32 = 3.0;
 pub const FEED_SECONDS: f32 = 4.0;
 pub const FEED_LINES: usize = 3;
 const COARSE_ROW: i32 = 22;
-const NUMBER_KEYS: [Key; MESSAGE_COUNT] = [
+const NUMBER_KEYS: [Key; 8] = [
     Key::Num1,
     Key::Num2,
     Key::Num3,
@@ -26,63 +25,26 @@ const NUMBER_KEYS: [Key; MESSAGE_COUNT] = [
     Key::Num8,
 ];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum QuickMessage {
-    Bravo,
-    BienJoue,
-    Rate,
-    ACote,
-    ProchaineFois,
-    Oups,
-    Merci,
-    BonneChance,
+impl QuickMessage {
+    pub fn from_text(text: &str) -> Option<QuickMessage> {
+        table().message_for_text(&sanitize_chat(text))
+    }
 }
 
-pub const ALL_MESSAGES: [QuickMessage; MESSAGE_COUNT] = [
-    QuickMessage::Bravo,
-    QuickMessage::BienJoue,
-    QuickMessage::Rate,
-    QuickMessage::ACote,
-    QuickMessage::ProchaineFois,
-    QuickMessage::Oups,
-    QuickMessage::Merci,
-    QuickMessage::BonneChance,
-];
+pub fn message_count() -> usize {
+    table().messages().len()
+}
 
-impl QuickMessage {
-    pub fn text(self) -> &'static str {
-        match self {
-            QuickMessage::Bravo => "Bravo !",
-            QuickMessage::BienJoue => "Bien joué !",
-            QuickMessage::Rate => "Raté !",
-            QuickMessage::ACote => "À côté !",
-            QuickMessage::ProchaineFois => "La prochaine fois !",
-            QuickMessage::Oups => "Oups !",
-            QuickMessage::Merci => "Merci !",
-            QuickMessage::BonneChance => "Bonne chance !",
-        }
-    }
-
-    pub fn emote(self) -> Emote {
-        match self {
-            QuickMessage::Bravo | QuickMessage::BienJoue | QuickMessage::Merci => Emote::Heart,
-            QuickMessage::Rate | QuickMessage::ACote => Emote::Laugh,
-            QuickMessage::ProchaineFois => Emote::Sad,
-            QuickMessage::Oups => Emote::Sweat,
-            QuickMessage::BonneChance => Emote::Alert,
-        }
-    }
-
-    pub fn from_text(text: &str) -> Option<QuickMessage> {
-        let clean = sanitize_chat(text);
-        ALL_MESSAGES
-            .into_iter()
-            .find(|message| message.text() == clean)
-    }
+pub fn message_at(index: usize) -> Option<QuickMessage> {
+    table().message(index)
 }
 
 pub fn row_text(index: usize) -> String {
-    format!("{} {}", index + 1, ALL_MESSAGES[index].text())
+    format!(
+        "{} {}",
+        index + 1,
+        message_at(index).map_or("", |message| message.text)
+    )
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -93,7 +55,7 @@ pub struct ChatMenuLayout {
 
 pub fn menu_layout(scale: i32, coarse: bool, hud: &HudLayout, label_width: i32) -> ChatMenuLayout {
     let pad = PAD * scale;
-    let count = MESSAGE_COUNT as i32;
+    let count = message_count().max(1) as i32;
     let wanted = if coarse {
         (ROW * scale).max(COARSE_ROW)
     } else {
@@ -211,6 +173,10 @@ impl QuickChat {
         true
     }
 
+    pub fn post_index(&mut self, player: u8, index: usize) -> bool {
+        message_at(index).is_some_and(|message| self.post(player, message))
+    }
+
     pub fn update(&mut self, input: &MenuInput, available: bool) -> Option<QuickMessage> {
         if !available {
             self.open = false;
@@ -237,29 +203,33 @@ impl QuickChat {
 
     fn pick(&mut self, input: &MenuInput) -> Option<QuickMessage> {
         let frame = input.frame;
-        if let Some(index) = NUMBER_KEYS
+        if let Some(message) = NUMBER_KEYS
             .iter()
             .position(|key| frame.pressed.contains(key))
+            .and_then(message_at)
         {
-            return Some(ALL_MESSAGES[index]);
+            return Some(message);
         }
         if frame.left_pressed {
             if let Some(index) = input.rows.iter().position(|row| row.contains(frame.mouse)) {
-                return Some(ALL_MESSAGES[index]);
+                return message_at(index);
             }
             self.open = false;
             return None;
         }
         let up = input.step == Some(Dir::Up) || pressed(input, Action::AimUp);
         let down = input.step == Some(Dir::Down) || pressed(input, Action::AimDown);
+        let count = message_count().max(1);
         if up {
-            self.cursor = (self.cursor + MESSAGE_COUNT - 1) % MESSAGE_COUNT;
+            self.cursor = (self.cursor + count - 1) % count;
         }
         if down {
-            self.cursor = (self.cursor + 1) % MESSAGE_COUNT;
+            self.cursor = (self.cursor + 1) % count;
         }
-        (pressed(input, Action::Fire) || pressed(input, Action::Jump))
-            .then(|| ALL_MESSAGES[self.cursor])
+        if pressed(input, Action::Fire) || pressed(input, Action::Jump) {
+            return message_at(self.cursor);
+        }
+        None
     }
 
     pub fn bubbles(&self, units: &[Unit], active: Option<(u8, u8)>) -> Vec<BubbleSpec> {
@@ -278,8 +248,8 @@ impl QuickChat {
                 let unit = current.or_else(|| units.iter().find(living))?;
                 Some(BubbleSpec {
                     unit: unit.id,
-                    emote: post.message.emote(),
-                    line: Some(post.message.text()),
+                    emote: post.message.emote,
+                    line: Some(post.message.text),
                     alpha: fade(age, BUBBLE_SECONDS),
                 })
             })
@@ -297,7 +267,7 @@ impl QuickChat {
             })
             .map(|post| FeedLine {
                 player: post.player,
-                text: format!("{} : {}", name(post.player), post.message.text()),
+                text: format!("{} : {}", name(post.player), post.message.text),
                 alpha: fade(self.clock - post.born, FEED_SECONDS),
             })
             .collect();
@@ -323,6 +293,7 @@ mod tests {
     use super::*;
     use crate::hud::hud_layout;
     use crate::layout::ui_scale;
+    use crate::reactions::Emote;
     use sf_core::IVec2;
     use sf_game::Motion;
 
@@ -343,6 +314,15 @@ mod tests {
                 unit
             })
             .collect()
+    }
+
+    fn msg(id: &str) -> QuickMessage {
+        table()
+            .messages()
+            .iter()
+            .copied()
+            .find(|message| message.id == id)
+            .unwrap()
     }
 
     fn pressed_keys(keys: &[Key]) -> FrameInput {
@@ -396,21 +376,43 @@ mod tests {
 
     #[test]
     fn quick_message_texts_survive_sanitize_chat() {
-        for message in ALL_MESSAGES {
-            assert_eq!(sanitize_chat(message.text()), message.text());
-            assert_eq!(QuickMessage::from_text(message.text()), Some(message));
+        for message in table().messages().iter().copied() {
+            assert_eq!(sanitize_chat(message.text), message.text);
+            assert_eq!(QuickMessage::from_text(message.text), Some(message));
             assert!(
                 message
-                    .text()
+                    .text
                     .chars()
                     .all(|ch| sf_assets::FONT_CHARS.contains(ch))
             );
         }
-        assert_eq!(
-            QuickMessage::from_text("  Bravo !\t"),
-            Some(QuickMessage::Bravo)
-        );
-        assert_eq!(ALL_MESSAGES.len(), 8);
+        assert_eq!(QuickMessage::from_text("  Bravo !\t"), Some(msg("bravo")));
+        assert_eq!(message_count(), 8);
+    }
+
+    #[test]
+    fn quick_chat_uses_the_compiled_table() {
+        let compiled = sf_assets::chat_data();
+        let messages = table().messages();
+        assert_eq!(messages.len(), compiled.quick.len());
+        for (message, entry) in messages.iter().zip(&compiled.quick) {
+            assert_eq!(message.id, entry.id);
+            assert_eq!(message.text, entry.text);
+            assert_eq!(message.emote, Emote::from_name(&entry.emote).unwrap());
+        }
+        assert!(message_count() <= sf_assets::MAX_QUICK_MESSAGES);
+        assert_eq!(row_text(0), format!("1 {}", messages[0].text));
+    }
+
+    #[test]
+    fn remote_out_of_range_message_index_is_ignored() {
+        let mut chat = QuickChat::new();
+        assert!(!chat.post_index(0, message_count()));
+        assert!(!chat.post_index(0, usize::MAX));
+        assert!(!chat.post_index(0, 255));
+        assert!(chat.bubbles(&squad(), None).is_empty());
+        assert!(chat.post_index(0, message_count() - 1));
+        assert_eq!(chat.bubbles(&squad(), None).len(), 1);
     }
 
     #[test]
@@ -485,7 +487,7 @@ mod tests {
             let mut chat = opened();
             assert_eq!(
                 feed(&mut chat, &pressed_keys(&[key]), None, false),
-                Some(ALL_MESSAGES[index])
+                message_at(index)
             );
             assert!(!chat.is_open());
         }
@@ -507,16 +509,16 @@ mod tests {
         assert_eq!(chat.cursor(), Some(1));
         feed(&mut chat, &FrameInput::default(), Some(Dir::Up), false);
         feed(&mut chat, &FrameInput::default(), Some(Dir::Up), false);
-        assert_eq!(chat.cursor(), Some(MESSAGE_COUNT - 1));
+        assert_eq!(chat.cursor(), Some(message_count() - 1));
         assert_eq!(
             feed(&mut chat, &pressed_actions(&[Action::Fire]), None, false),
-            Some(QuickMessage::BonneChance)
+            Some(msg("bonne_chance"))
         );
         let mut chat = opened();
         feed(&mut chat, &FrameInput::default(), Some(Dir::Down), false);
         assert_eq!(
             feed(&mut chat, &pressed_keys(&[Key::Enter]), None, false),
-            Some(QuickMessage::BienJoue)
+            Some(msg("bien_joue"))
         );
     }
 
@@ -531,10 +533,7 @@ mod tests {
             left_down: true,
             ..FrameInput::default()
         };
-        assert_eq!(
-            feed(&mut chat, &click, None, false),
-            Some(QuickMessage::ACote)
-        );
+        assert_eq!(feed(&mut chat, &click, None, false), Some(msg("a_cote")));
         assert!(!chat.is_open());
     }
 
@@ -551,7 +550,7 @@ mod tests {
             let scale = ui_scale(screen, coarse);
             let hud = hud_layout(screen, scale);
             let layout = menu_layout(scale, coarse, &hud, 110 * scale);
-            assert_eq!(layout.rows.len(), MESSAGE_COUNT);
+            assert_eq!(layout.rows.len(), message_count());
             assert!(layout.panel.y >= hud.top_bar.h, "{screen:?}");
             assert!(
                 coarse || !layout.panel.intersects(&hud.weapon_card),
@@ -572,21 +571,21 @@ mod tests {
     #[test]
     fn a_player_waits_two_seconds_between_messages() {
         let mut chat = QuickChat::new();
-        assert!(chat.post(0, QuickMessage::Bravo));
-        assert!(!chat.post(0, QuickMessage::Oups));
-        assert!(chat.post(1, QuickMessage::Oups));
+        assert!(chat.post(0, msg("bravo")));
+        assert!(!chat.post(0, msg("oups")));
+        assert!(chat.post(1, msg("oups")));
         chat.advance(1.9);
         assert!(!chat.can_post(0));
         chat.advance(0.2);
         assert!(chat.can_post(0));
-        assert!(chat.post(0, QuickMessage::Merci));
+        assert!(chat.post(0, msg("merci")));
     }
 
     #[test]
     fn a_quick_message_shows_over_the_active_unit() {
         let units = squad();
         let mut chat = QuickChat::new();
-        chat.post(1, QuickMessage::Bravo);
+        chat.post(1, msg("bravo"));
         let specs = chat.bubbles(&units, Some((1, 3)));
         assert_eq!(specs.len(), 1);
         assert_eq!(specs[0].unit, 3);
@@ -610,7 +609,7 @@ mod tests {
         let mut units = squad();
         units[4].alive = false;
         let mut chat = QuickChat::new();
-        chat.post(2, QuickMessage::ProchaineFois);
+        chat.post(2, msg("prochaine_fois"));
         assert!(chat.bubbles(&units, None).is_empty());
         let lines = chat.feed(&units, |player| format!("Joueur {}", player + 1));
         assert_eq!(lines.len(), 1);
@@ -628,7 +627,7 @@ mod tests {
         units.iter_mut().for_each(|unit| unit.alive = false);
         let mut chat = QuickChat::new();
         for player in 0..4 {
-            chat.post(player, QuickMessage::Merci);
+            chat.post(player, msg("merci"));
             chat.advance(0.1);
         }
         let lines = chat.feed(&units, |player| player.to_string());

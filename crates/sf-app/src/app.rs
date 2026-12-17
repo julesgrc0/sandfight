@@ -9,6 +9,7 @@ use crate::bench::{BenchProbe, FrameSample, MenuProbe};
 use crate::bindings::Action;
 use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
+use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
 use crate::dev::dev_enabled;
@@ -50,7 +51,7 @@ use crate::online::{
 };
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::quick_chat::{
-    ALL_MESSAGES, MenuInput, QuickChat, QuickMessage, hotseat_sender, menu_layout, row_text,
+    MenuInput, QuickChat, hotseat_sender, menu_layout, message_count, row_text,
 };
 use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
@@ -2571,7 +2572,7 @@ impl App {
         run.controls.pad_menu_step(self.pad_frame.step);
         let mut pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
         pad.options_only = watching;
-        let label_width = (0..ALL_MESSAGES.len())
+        let label_width = (0..message_count())
             .map(|index| self.ui.text_width(&row_text(index), scale))
             .max()
             .unwrap_or(0);
@@ -2619,7 +2620,7 @@ impl App {
             && run.chat.post(player, message)
             && let Some(MatchSource::Online(online)) = run.source.as_mut()
         {
-            online.send_chat(message.text());
+            online.send_chat(message.text);
         }
         run.controls.set_chat_open(run.chat.is_open());
         let graphics = self.settings.graphics;

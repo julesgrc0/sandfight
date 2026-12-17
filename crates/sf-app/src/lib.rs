@@ -15,6 +15,7 @@ pub mod bindings;
 pub mod brush;
 pub mod calendar;
 pub mod camera;
+pub mod chat_table;
 pub mod compact_plan;
 pub mod controls;
 pub mod cues;

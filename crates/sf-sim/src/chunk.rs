@@ -42,6 +42,15 @@ impl ChunkGrid {
         self.next.iter().filter(|rect| !rect.is_empty()).count()
     }
 
+    pub(crate) fn pending_areas(&self) -> Vec<IRect> {
+        self.next
+            .iter()
+            .enumerate()
+            .filter(|(_, rect)| !rect.is_empty())
+            .map(|(slot, _)| chunk_area(slot as i32 % self.columns, slot as i32 / self.columns))
+            .collect()
+    }
+
     pub(crate) fn scanned(&self) -> usize {
         self.current.iter().filter(|rect| !rect.is_empty()).count()
     }
