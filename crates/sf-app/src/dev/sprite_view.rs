@@ -1,4 +1,5 @@
 use crate::battle_view::PLANE_FRAME_SECONDS;
+use crate::dev::shortcuts::command_held;
 use crate::dev::sprite_editor::{Ink, MAX_FRAMES, SpriteEditor, Tool};
 use crate::gfx::color;
 use crate::input::{FrameInput, Key};
@@ -138,7 +139,7 @@ impl SpriteLayout {
     }
 }
 
-fn split_row(area: Rect, parts: i32, gap: i32) -> Vec<Rect> {
+pub(crate) fn split_row(area: Rect, parts: i32, gap: i32) -> Vec<Rect> {
     let width = (area.w - gap * (parts - 1)) / parts;
     (0..parts)
         .map(|index| Rect {
@@ -150,7 +151,7 @@ fn split_row(area: Rect, parts: i32, gap: i32) -> Vec<Rect> {
         .collect()
 }
 
-fn stepper(area: Rect, gap: i32) -> [Rect; 3] {
+pub(crate) fn stepper(area: Rect, gap: i32) -> [Rect; 3] {
     let side = area.h;
     [
         Rect {
@@ -339,7 +340,7 @@ pub fn dialog_layout(screen: (i32, i32), scale: i32, text: i32) -> DialogLayout 
     }
 }
 
-fn bounds(rect: &Rect) -> Rectangle {
+pub(crate) fn bounds(rect: &Rect) -> Rectangle {
     Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32)
 }
 
@@ -604,8 +605,7 @@ impl SpriteView {
         input: &FrameInput,
         events: &mut Vec<ViewEvent>,
     ) {
-        let control =
-            input.down.contains(&Key::LeftControl) || input.down.contains(&Key::RightControl);
+        let control = command_held(&input.down);
         for key in &input.pressed {
             match key {
                 Key::Z if control => {

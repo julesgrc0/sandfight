@@ -1,4 +1,7 @@
 pub mod session;
+pub mod shortcuts;
+pub mod sound_editor;
+pub mod sound_view;
 pub mod source;
 pub mod sprite_editor;
 pub mod sprite_view;

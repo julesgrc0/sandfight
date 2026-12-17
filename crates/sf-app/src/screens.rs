@@ -20,6 +20,7 @@ pub enum Screen {
     Sandbox,
     Dev,
     DevSprites,
+    DevSounds,
     HostLobby,
     JoinForm,
     ClientLobby,
@@ -40,6 +41,7 @@ pub enum MenuItem {
     Settings,
     Dev,
     DevSprites,
+    DevSounds,
     Quit,
 }
 
@@ -63,8 +65,10 @@ pub enum ScreenEvent {
     Back,
 }
 
-pub const DEV_ITEMS: [(MenuItem, &str, bool); 1] =
-    [(MenuItem::DevSprites, "Sprites et animations", true)];
+pub const DEV_ITEMS: [(MenuItem, &str, bool); 2] = [
+    (MenuItem::DevSprites, "Sprites et animations", true),
+    (MenuItem::DevSounds, "Sons", true),
+];
 
 pub fn menu_items(dev: bool) -> Vec<(MenuItem, &'static str, bool)> {
     let mut items = vec![
@@ -100,6 +104,7 @@ impl MenuItem {
             MenuItem::Join => Icon::Wifi,
             MenuItem::Settings => Icon::Settings,
             MenuItem::Dev | MenuItem::DevSprites => Icon::Paintbrush,
+            MenuItem::DevSounds => Icon::Volume,
             MenuItem::Quit => Icon::LogOut,
         }
     }
@@ -118,8 +123,10 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Play)) => Some(Screen::PlayMenu),
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Dev)) => Some(Screen::Dev),
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevSprites)) => Some(Screen::DevSprites),
+        (Screen::Dev, ScreenEvent::Menu(MenuItem::DevSounds)) => Some(Screen::DevSounds),
         (Screen::Dev, ScreenEvent::Back) => Some(Screen::Menu),
         (Screen::DevSprites, ScreenEvent::Back) => Some(Screen::Dev),
+        (Screen::DevSounds, ScreenEvent::Back) => Some(Screen::Dev),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Local)) => Some(Screen::LocalSetup),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Online)) => Some(Screen::OnlineMenu),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)) => Some(Screen::Sandbox),
@@ -426,6 +433,12 @@ mod tests {
             Some(Screen::DevSprites)
         );
         assert_eq!(go(Screen::DevSprites, ScreenEvent::Back), Some(Screen::Dev));
+        assert_eq!(
+            go(Screen::Dev, ScreenEvent::Menu(MenuItem::DevSounds)),
+            Some(Screen::DevSounds)
+        );
+        assert_eq!(MenuItem::DevSounds.icon(), Icon::Volume);
+        assert_eq!(go(Screen::DevSounds, ScreenEvent::Back), Some(Screen::Dev));
         assert_eq!(go(Screen::Dev, ScreenEvent::Back), Some(Screen::Menu));
     }
 
