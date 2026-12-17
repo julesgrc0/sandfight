@@ -14,6 +14,8 @@ use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
 use crate::dev::chat_view::ChatEvent;
 use crate::dev::dev_enabled;
+use crate::dev::playground::Playground;
+use crate::dev::playground_view::{OverlayFrame, draw_overlays, draw_panel, playground_layout};
 use crate::dev::session::DevSession;
 use crate::dev::sound_view::SoundEvent;
 use crate::dev::source::SpriteSource;
@@ -432,6 +434,7 @@ pub struct App {
     backdrop: Backdrop,
     source: SpriteSource,
     dev: DevSession,
+    playground: Option<Playground>,
     dev_menu: bool,
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
@@ -557,6 +560,7 @@ impl App {
             backdrop,
             source,
             dev: DevSession::default(),
+            playground: None,
             dev_menu,
             launch_theme,
             probe: None,
@@ -713,6 +717,7 @@ impl App {
         let starting_local = event == ScreenEvent::StartLocal;
         let starting_online = matches!(event, ScreenEvent::StartOnline | ScreenEvent::OnlineBuild);
         let opening_host = event == ScreenEvent::Menu(MenuItem::Host);
+        let starting_playground = event == ScreenEvent::Menu(MenuItem::DevPlayground);
         let opening_skins = matches!(event, ScreenEvent::OpenSkins(_));
         let resuming = event == ScreenEvent::Resume;
         let opening_settings = matches!(
@@ -726,7 +731,11 @@ impl App {
             self.screen = next;
         }
         match self.screen {
-            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => self.leave_online(),
+            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => {
+                self.leave_online();
+                self.end_playground();
+            }
+            Screen::Build if starting_playground => self.start_playground(),
             Screen::Build if starting_local => self.start_match(),
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
@@ -938,6 +947,27 @@ impl App {
         let build = HotSeatBuild::new(&self.setup, seed);
         let skins = self.seat_skins(seats.len());
         self.new_run(seats, skins, settings, Some(build), None, 0);
+    }
+
+    fn start_playground(&mut self) {
+        self.end_playground();
+        let mut setup = LocalSetup::new();
+        setup.set_seat_count(2);
+        setup.seats = vec![Seat::Human, Seat::Human];
+        setup.settings.map_size = sf_game::MapSize::Medium;
+        setup.settings.terrain = sf_game::TerrainMode::Generated;
+        let previous = std::mem::replace(&mut self.setup, setup);
+        self.playground = Some(Playground::new(previous, self.launch_theme));
+        self.run = None;
+        let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
+        self.start_match_seeded(seed);
+    }
+
+    fn end_playground(&mut self) {
+        if let Some(playground) = self.playground.take() {
+            self.setup = playground.restore_setup;
+            self.launch_theme = playground.restore_theme;
+        }
     }
 
     fn start_online_match(&mut self) {
@@ -2642,10 +2672,34 @@ impl App {
             .collect();
         run.reactions.set_bots(&bots);
         run.reactions
-            .set_player_bubbles(self.settings.player_bubbles);
+            .set_player_bubbles(self.settings.player_bubbles || self.playground.is_some());
         let mut input = self.read_frame_input();
         let hud = hud_layout(screen, scale);
         let bar = bar_layout(screen, scale);
+        let mut playground_click = None;
+        let playground_layout = self.playground.as_ref().map(|play| {
+            playground_layout(
+                screen,
+                scale,
+                self.ui.text_size(scale),
+                play.tab,
+                hud.top_bar.y + hud.top_bar.h,
+            )
+        });
+        if let (Some(play), Some(layout)) = (self.playground.as_ref(), playground_layout.as_ref()) {
+            if layout.panel.contains(input.mouse) {
+                input.left_pressed = false;
+                input.left_down = false;
+                input.wheel = 0.0;
+            } else if play.tool.is_some()
+                && input.left_pressed
+                && !hud.top_bar.contains(input.mouse)
+            {
+                playground_click = Some(run.camera.cell_at(input.mouse, screen));
+                input.left_pressed = false;
+                input.left_down = false;
+            }
+        }
         run.controls.set_layout(hud.clone());
         run.controls.pad_menu_step(self.pad_frame.step);
         let mut pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
@@ -2777,7 +2831,30 @@ impl App {
             y: cell.1,
         });
         let mut human = run.controls.input(&input, mouse_cell, source.game()?);
-        let ticks = run.timestep.advance(frame_seconds, false);
+        if let (Some(play), MatchSource::Local(local)) = (self.playground.as_mut(), &mut *source) {
+            if let Some(cell) = playground_click {
+                play.click(cell);
+            }
+            for command in play.take_commands() {
+                local.game_mut().apply_dev(command);
+            }
+            if let Some(mood) = play.take_mood() {
+                let game = local.game();
+                let target = game
+                    .active_unit()
+                    .and_then(|id| game.units().get(usize::from(id)))
+                    .filter(|unit| unit.alive)
+                    .or_else(|| game.units().iter().find(|unit| unit.alive));
+                if let Some(unit) = target {
+                    run.reactions.trigger(unit, mood);
+                }
+            }
+            if let Some(theme) = play.take_theme() {
+                self.launch_theme = theme;
+            }
+        }
+        let speed = self.playground.as_ref().map_or(1.0, Playground::speed);
+        let ticks = run.timestep.advance(frame_seconds * speed, false);
         let steps = if source.is_remote_client() { 1 } else { ticks };
         let interpolate = graphics.interpolation && !source.is_remote_client();
         let mut outcome = None;
@@ -2876,6 +2953,12 @@ impl App {
                 .push_sim(sim_seconds as f32 * 1000.0 / steps as f32);
         }
         let dirty = source.take_render_dirty();
+        let dirty_overlay = self
+            .playground
+            .as_ref()
+            .filter(|play| play.overlays.dirty_rects)
+            .map(|_| dirty.clone())
+            .unwrap_or_default();
         let game = source.game()?;
         run.tracker.observe(game.units(), game.tick());
         run.reactions.sense(game, frame_seconds);
@@ -3157,6 +3240,22 @@ impl App {
                 ),
             },
         );
+        if let Some(play) = self.playground.as_mut() {
+            draw_overlays(
+                &mut d,
+                play.overlays,
+                &OverlayFrame {
+                    game,
+                    camera: &view_camera,
+                    viewport: (viewport.w, viewport.h),
+                    origin: (viewport.x, viewport.y),
+                    dirty: &dirty_overlay,
+                },
+            );
+            if let Some(layout) = playground_layout.as_ref() {
+                draw_panel(&mut d, &self.ui, play, layout, scale);
+            }
+        }
         if let Some((season, left)) = run.season_banner {
             draw_banner(
                 &mut d,
