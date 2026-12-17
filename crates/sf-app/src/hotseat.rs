@@ -1,5 +1,6 @@
 use crate::setup::{LocalSetup, Seat};
 use sf_core::{IRect, IVec2, Rng};
+use sf_game::launch::LaunchStep;
 use sf_game::mapgen::generate;
 use sf_game::{
     Bot, BuildCanvas, Game, GameSettings, Phase, TerrainMode, TickInput, ZoneData, assemble_world,
@@ -158,18 +159,39 @@ impl HotSeatBuild {
         self.canvas.as_ref().map(BuildCanvas::zone)
     }
 
-    pub fn into_match(mut self) -> LocalMatch {
+    pub fn into_match(self) -> LocalMatch {
+        self.into_match_timed(&mut || 0.0).0
+    }
+
+    pub fn into_match_timed(
+        mut self,
+        clock: &mut dyn FnMut() -> f64,
+    ) -> (LocalMatch, Vec<LaunchStep>) {
         while self.canvas.is_some() {
             self.finish_current();
         }
+        let mut steps = Vec::new();
+        let mut record = |name: &str, started: f64, ended: f64| {
+            steps.push(LaunchStep {
+                name: name.to_string(),
+                millis: (ended - started) * 1000.0,
+            });
+        };
         let seats = self.setup.seats.clone();
+        let started = clock();
         let world = match self.setup.settings.terrain {
             TerrainMode::Generated => generate(&self.setup.settings, seats.len(), self.seed),
             TerrainMode::Drawn => {
                 assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed)
             }
         };
+        let ended = clock();
+        record("world", started, ended);
+        let started = clock();
         let game = Game::new(self.setup.settings.clone(), seats.len(), &world, self.seed);
+        let ended = clock();
+        record("Game::new", started, ended);
+        let started = clock();
         let bots = seats
             .iter()
             .enumerate()
@@ -178,7 +200,9 @@ impl HotSeatBuild {
                 Seat::Human => None,
             })
             .collect();
-        LocalMatch { game, seats, bots }
+        let ended = clock();
+        record("bots", started, ended);
+        (LocalMatch { game, seats, bots }, steps)
     }
 }
 
@@ -288,6 +312,28 @@ mod tests {
         }
         assert_eq!(local.game().units().len(), 4);
         assert!(local.game().world().count(Material::Dirt) > 0);
+    }
+
+    #[test]
+    fn into_match_reports_its_launch_steps() {
+        let mut generated = setup(vec![Seat::Human, Seat::Bot(BotLevel::Moyen)]);
+        generated.settings.terrain = TerrainMode::Generated;
+        let mut now = 0.0;
+        let mut clock = || {
+            now += 0.002;
+            now
+        };
+        let (local, steps) = HotSeatBuild::new(&generated, 21).into_match_timed(&mut clock);
+        let names: Vec<&str> = steps.iter().map(|step| step.name.as_str()).collect();
+        assert_eq!(names, ["world", "Game::new", "bots"]);
+        assert!(steps.iter().all(|step| step.millis > 0.0));
+        assert_eq!(
+            local.game().checksum(),
+            HotSeatBuild::new(&generated, 21)
+                .into_match()
+                .game()
+                .checksum()
+        );
     }
 
     #[test]
