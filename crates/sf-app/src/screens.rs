@@ -18,6 +18,9 @@ pub enum Screen {
     RoundEnd,
     MatchEnd,
     Sandbox,
+    Dev,
+    DevSprites,
+    DevSounds,
     HostLobby,
     JoinForm,
     ClientLobby,
@@ -36,6 +39,9 @@ pub enum MenuItem {
     Host,
     Join,
     Settings,
+    Dev,
+    DevSprites,
+    DevSounds,
     Quit,
 }
 
@@ -59,11 +65,22 @@ pub enum ScreenEvent {
     Back,
 }
 
-pub const MENU_ITEMS: [(MenuItem, &str, bool); 3] = [
-    (MenuItem::Play, "Jouer", true),
-    (MenuItem::Settings, "Réglages", true),
-    (MenuItem::Quit, "Quitter", true),
+pub const DEV_ITEMS: [(MenuItem, &str, bool); 2] = [
+    (MenuItem::DevSprites, "Sprites et animations", true),
+    (MenuItem::DevSounds, "Sons", true),
 ];
+
+pub fn menu_items(dev: bool) -> Vec<(MenuItem, &'static str, bool)> {
+    let mut items = vec![
+        (MenuItem::Play, "Jouer", true),
+        (MenuItem::Settings, "Réglages", true),
+    ];
+    if dev {
+        items.push((MenuItem::Dev, "Développement", true));
+    }
+    items.push((MenuItem::Quit, "Quitter", true));
+    items
+}
 
 pub const PLAY_ITEMS: [(MenuItem, &str, bool); 3] = [
     (MenuItem::Local, "Locale", true),
@@ -86,6 +103,8 @@ impl MenuItem {
             MenuItem::Host => Icon::Server,
             MenuItem::Join => Icon::Wifi,
             MenuItem::Settings => Icon::Settings,
+            MenuItem::Dev | MenuItem::DevSprites => Icon::Paintbrush,
+            MenuItem::DevSounds => Icon::Volume,
             MenuItem::Quit => Icon::LogOut,
         }
     }
@@ -102,6 +121,12 @@ pub fn resume_event(phase: Phase) -> Option<ScreenEvent> {
 pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
     match (current, event) {
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Play)) => Some(Screen::PlayMenu),
+        (Screen::Menu, ScreenEvent::Menu(MenuItem::Dev)) => Some(Screen::Dev),
+        (Screen::Dev, ScreenEvent::Menu(MenuItem::DevSprites)) => Some(Screen::DevSprites),
+        (Screen::Dev, ScreenEvent::Menu(MenuItem::DevSounds)) => Some(Screen::DevSounds),
+        (Screen::Dev, ScreenEvent::Back) => Some(Screen::Menu),
+        (Screen::DevSprites, ScreenEvent::Back) => Some(Screen::Dev),
+        (Screen::DevSounds, ScreenEvent::Back) => Some(Screen::Dev),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Local)) => Some(Screen::LocalSetup),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Online)) => Some(Screen::OnlineMenu),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)) => Some(Screen::Sandbox),
@@ -378,15 +403,43 @@ mod tests {
 
     #[test]
     fn home_offers_play_settings_quit() {
-        let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS.to_vec();
         assert_eq!(
-            items,
+            menu_items(false),
             vec![
                 (MenuItem::Play, "Jouer", true),
                 (MenuItem::Settings, "Réglages", true),
                 (MenuItem::Quit, "Quitter", true),
             ]
         );
+    }
+
+    #[test]
+    fn menu_items_put_development_before_quit() {
+        let items = menu_items(true);
+        assert_eq!(items.len(), 4);
+        assert_eq!(items[2], (MenuItem::Dev, "Développement", true));
+        assert_eq!(items[3].0, MenuItem::Quit);
+        assert_eq!(MenuItem::Dev.icon(), Icon::Paintbrush);
+    }
+
+    #[test]
+    fn development_screens_chain_and_go_back() {
+        assert_eq!(
+            go(Screen::Menu, ScreenEvent::Menu(MenuItem::Dev)),
+            Some(Screen::Dev)
+        );
+        assert_eq!(
+            go(Screen::Dev, ScreenEvent::Menu(MenuItem::DevSprites)),
+            Some(Screen::DevSprites)
+        );
+        assert_eq!(go(Screen::DevSprites, ScreenEvent::Back), Some(Screen::Dev));
+        assert_eq!(
+            go(Screen::Dev, ScreenEvent::Menu(MenuItem::DevSounds)),
+            Some(Screen::DevSounds)
+        );
+        assert_eq!(MenuItem::DevSounds.icon(), Icon::Volume);
+        assert_eq!(go(Screen::DevSounds, ScreenEvent::Back), Some(Screen::Dev));
+        assert_eq!(go(Screen::Dev, ScreenEvent::Back), Some(Screen::Menu));
     }
 
     #[test]

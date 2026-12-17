@@ -8,13 +8,19 @@ mod palette;
 mod sheet;
 pub mod skin;
 
-pub use audio::{SAMPLE_RATE, Sfx, SynthParams, Wave, encode_wav, render};
-pub use catalog::{Catalog, SpriteId};
+pub use audio::{
+    PARAM_FIELDS, ParamField, SAMPLE_RATE, Sfx, SoundFileError, SynthParams, Wave, duration_s,
+    encode_wav, envelope_track, frequency_track, parse_sounds, render, write_sounds,
+};
+pub use catalog::{Catalog, SpriteFile, SpriteId, sprite_files};
 pub use font::{FONT_CHARS, Font, GlyphPlacement};
 pub use icons::{Icon, IconSet};
 pub use image::{Mask, Rgba, RgbaImage, compose_grid};
-pub use palette::{PALETTE, Team, TeamColors, palette_color};
+pub use palette::{PALETTE, Team, TeamColors, palette_color, palette_key};
 pub use sheet::{
-    FontSheet, IconSheet, Pixel, SheetError, SheetErrorKind, SheetSprite, parse_font, parse_icons,
-    parse_sprites,
+    FontSheet, IconSheet, Pixel, SheetError, SheetErrorKind, SheetSprite, SheetWriteError,
+    parse_font, parse_icons, parse_sprites, write_sprites,
 };
+
+pub const SOUNDS_FILE: &str = "data/sounds.sfx";
+pub const SOURCE_DIR: &str = env!("CARGO_MANIFEST_DIR");

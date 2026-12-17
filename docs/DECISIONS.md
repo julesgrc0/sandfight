@@ -108,6 +108,9 @@
 - Messages rapides : protocole inchangé, Message::Chat existant ; HostSession et ClientSession gagnent send_chat et drain_chat, l'hôte relaie aux autres clients et garde une copie pour lui. À la réception, seul un texte égal (après sanitize_chat) à un des huit messages est affiché. Le délai de 2 s est appliqué à l'envoi et à l'affichage. Les messages rapides sont sur R3 par défaut à la manette, Share garde le défilement des mèches.
 - Protocole : toute nouvelle variante de Message s'ajoute à la fin de l'énumération et le premier champ de Hello reste la version, pour que deux versions différentes sachent se dire « version différente » ; l'hôte répond Reject(BadVersion) à un pair non accueilli dont le message est illisible.
 
+- Décor de l'île : la paroi des grottes est écrite dans la texture du monde au moment de l'envoi (GridView remplace les cellules vides sous la ligne de ciel de leur colonne), ce qui ne coûte rien au dessin ; la ligne de ciel est recalculée par colonne sur les rectangles sales et, quand elle bouge, la colonne entre l'ancienne et la nouvelle valeur est renvoyée pour qu'une grotte ouverte par un cratère redevienne transparente. Le décor (Scenery) est un modèle en f32 sans raylib, seedé à part et nourri par l'application (vent, avions, explosions, rectangle visible), séparé de son dessin (SceneryView) ; les couches lointaines utilisent une parallaxe horizontale (îles 0,2, nuages 0,45) et le dessin se fait entre le clear de la cible et la texture du monde. Toute texture répétée (bande d'îles 1024 x 32, damier 2 x 2) a des côtés en puissance de deux car WebGL 1 ne répète pas les autres. Les flotteurs ne connaissent pas le monde : l'application leur donne les colonnes de mer ouverte (open_sea_runs). Une cellule de sable ou d'eau en chute dans une colonne vide abaisse un instant sa ligne de ciel, donc assombrit la colonne sous elle ; c'est le comportement demandé et il disparaît quand la matière se pose.
+- Le ciel ne dérive plus du fond de l'interface : il vient d'une table fixe de quatre bandes par look (`look.rs`, `sky_bands`), `Look::sky()` vaut la bande 2, et la mer lointaine et les îles lointaines prennent cette bande 2.
+
 ## Web et site
 
 - web/ : SvelteKit 3 (bun), Svelte 5, Tailwind 4, daisyUI 5 avec le thème sandfight, Pixelify Sans, @lucide/svelte, adapter-static.
@@ -161,3 +164,11 @@
 - cargo xtask package produit sandfight-<os>-<arch>.tar.gz ou .zip ; release.yml tourne sur les tags v* ; cargo xtask ci inclut bun run verify du site, qui contrôle les types sans static/game comme en CI.
 - Les plans, briefs et rapports de travail vivent dans .superpowers/, non versionné.
 - Les actions officielles et softprops/action-gh-release sont sur les majeures qui déclarent node24 dans action.yml (checkout v7, configure-pages v6, upload-pages-artifact v5, deploy-pages v5, upload-artifact v7, action-gh-release v3) ; rust-cache v2 et setup-bun v2 y sont déjà.
+
+## Éditeur de développement natif seulement
+
+Le menu Développement et l'éditeur de sprites n'existent pas sur le web : l'éditeur écrit dans les sources du dépôt, en passant par `CARGO_MANIFEST_DIR` de sf-assets (`SOURCE_DIR`). Si le dossier n'existe pas (binaire copié ailleurs), rien n'est écrit et un message l'indique. Le catalogue courant de sf-app passe par une seule source (`SpriteSource`) qui retient les fichiers enregistrés.
+
+## Préréglages sonores en données
+
+Les paramètres des 30 sons vivent dans `crates/sf-assets/data/sounds.sfx` (format texte, un bloc par son) plutôt qu'en Rust : l'éditeur de sons peut les réécrire sans toucher au code. `Sfx::params()` lit la table analysée une seule fois (`OnceLock` sur `include_str!`) et panique avec un message clair si le fichier est invalide, comme `Catalog::load`. Le déplacement a été validé par l'empreinte FNV-1a du WAV de chaque son, conservée dans `tests/sounds.rs`. Cmd vaut Ctrl pour les raccourcis des éditeurs sur macOS (touches Super).

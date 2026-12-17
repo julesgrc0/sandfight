@@ -1,0 +1,279 @@
+use std::path::Path;
+
+use sf_assets::{SOUNDS_FILE, Sfx, SynthParams, write_sounds};
+
+use crate::dev::sound_editor::SoundEditor;
+use crate::dev::sound_view::SoundView;
+use crate::dev::source::SpriteSource;
+use crate::dev::sprite_editor::SpriteEditor;
+use crate::dev::sprite_view::SpriteView;
+
+const SPRITES_DIR: &str = "data/sprites";
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SaveReport {
+    pub written: usize,
+    pub error: Option<String>,
+}
+
+pub fn save_dirty(editor: &mut SpriteEditor, root: &Path) -> SaveReport {
+    if !root.join(SPRITES_DIR).is_dir() {
+        return SaveReport {
+            written: 0,
+            error: Some(format!(
+                "Dossier des assets introuvable : {}",
+                root.display()
+            )),
+        };
+    }
+    let mut written = 0;
+    for file in editor.dirty_files() {
+        let path = editor.files()[file].path;
+        let text = match editor.file_text(file) {
+            Ok(text) => text,
+            Err(error) => {
+                return SaveReport {
+                    written,
+                    error: Some(format!("Erreur : {error}")),
+                };
+            }
+        };
+        if let Err(error) = std::fs::write(root.join(path), text) {
+            return SaveReport {
+                written,
+                error: Some(format!("Erreur d'écriture de {path} : {error}")),
+            };
+        }
+        editor.mark_saved(file);
+        written += 1;
+    }
+    SaveReport {
+        written,
+        error: None,
+    }
+}
+
+pub fn save_sounds(
+    editor: &mut SoundEditor,
+    root: &Path,
+) -> Result<Vec<(Sfx, SynthParams)>, String> {
+    if !root.join("data").is_dir() {
+        return Err(format!(
+            "Dossier des assets introuvable : {}",
+            root.display()
+        ));
+    }
+    let changed: Vec<(Sfx, SynthParams)> = editor
+        .modified()
+        .into_iter()
+        .map(|index| editor.table()[index].clone())
+        .collect();
+    std::fs::write(root.join(SOUNDS_FILE), write_sounds(editor.table()))
+        .map_err(|error| format!("Erreur d'écriture de {SOUNDS_FILE} : {error}"))?;
+    editor.mark_saved();
+    Ok(changed)
+}
+
+#[derive(Default)]
+pub struct DevSession {
+    pub editor: Option<SpriteEditor>,
+    pub view: SpriteView,
+    pub sounds: Option<SoundEditor>,
+    pub sound_view: SoundView,
+    pub sound_table: Option<Vec<(Sfx, SynthParams)>>,
+    pub confirm_leave: bool,
+    pub status: String,
+}
+
+impl DevSession {
+    pub fn open(&mut self, source: &SpriteSource) {
+        if self.editor.is_none() {
+            self.editor = Some(SpriteEditor::new(source.files()));
+            self.view = SpriteView::default();
+            self.status.clear();
+        }
+    }
+
+    pub fn open_sounds(&mut self) {
+        if self.sounds.is_none() {
+            let table = self
+                .sound_table
+                .clone()
+                .unwrap_or_else(|| Sfx::ALL.iter().map(|sfx| (*sfx, sfx.params())).collect());
+            self.sounds = Some(SoundEditor::new(table));
+            self.sound_view = SoundView::default();
+            self.status.clear();
+        }
+    }
+
+    pub fn save_sounds(&mut self, root: &Path) -> Vec<(Sfx, SynthParams)> {
+        let Some(editor) = self.sounds.as_mut() else {
+            return Vec::new();
+        };
+        match save_sounds(editor, root) {
+            Ok(changed) => {
+                self.sound_table = Some(editor.table().to_vec());
+                self.status = if changed.is_empty() {
+                    "Rien à enregistrer".to_string()
+                } else {
+                    format!("Enregistré : {} son(s)", changed.len())
+                };
+                changed
+            }
+            Err(message) => {
+                self.status = message;
+                Vec::new()
+            }
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.editor = None;
+        self.sounds = None;
+        self.confirm_leave = false;
+    }
+
+    pub fn request_leave(&mut self) -> bool {
+        let dirty = self.is_dirty();
+        self.confirm_leave = dirty;
+        !dirty
+    }
+
+    pub fn save(&mut self, source: &mut SpriteSource, root: &Path) -> bool {
+        let Some(editor) = self.editor.as_mut() else {
+            return false;
+        };
+        let report = save_dirty(editor, root);
+        if report.written > 0 {
+            source.record(editor.saved_files());
+        }
+        self.status = match report.error {
+            Some(message) => message,
+            None if report.written == 0 => "Rien à enregistrer".to_string(),
+            None => format!("Enregistré : {} fichier(s)", report.written),
+        };
+        report.written > 0
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.editor.as_ref().is_some_and(SpriteEditor::is_dirty)
+            || self.sounds.as_ref().is_some_and(SoundEditor::is_dirty)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dev::sprite_editor::Ink;
+    use sf_assets::{SpriteFile, parse_sprites, write_sprites};
+    use std::path::PathBuf;
+
+    fn scratch(name: &str) -> PathBuf {
+        let root = std::env::temp_dir().join(format!("sf_dev_{}_{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join(SPRITES_DIR)).unwrap();
+        root
+    }
+
+    fn editor() -> SpriteEditor {
+        let sprites = parse_sprites("sprite dot 2 1 1\n..\n").unwrap();
+        SpriteEditor::new(vec![SpriteFile {
+            path: "data/sprites/test.sfs",
+            sprites,
+        }])
+    }
+
+    fn draw_pixel(editor: &mut SpriteEditor) {
+        editor.set_ink(Ink::Key('w'));
+        editor.begin_stroke();
+        editor.paint(0, 0);
+        editor.end_stroke();
+    }
+
+    #[test]
+    fn leaving_with_unsaved_changes_asks_first() {
+        let mut session = DevSession {
+            editor: Some(editor()),
+            ..DevSession::default()
+        };
+        assert!(session.request_leave());
+        assert!(!session.confirm_leave);
+        draw_pixel(session.editor.as_mut().unwrap());
+        assert!(!session.request_leave());
+        assert!(session.confirm_leave);
+    }
+
+    #[test]
+    fn saving_writes_dirty_files_and_feeds_the_source() {
+        let root = scratch("write");
+        let mut session = DevSession {
+            editor: Some(editor()),
+            ..DevSession::default()
+        };
+        let mut source = SpriteSource::new();
+        draw_pixel(session.editor.as_mut().unwrap());
+        assert!(session.save(&mut source, &root));
+        let text = std::fs::read_to_string(root.join("data/sprites/test.sfs")).unwrap();
+        let expected = write_sprites(&session.editor.as_ref().unwrap().files()[0].sprites);
+        assert_eq!(Ok(text), expected);
+        assert!(!session.is_dirty());
+        assert!(source.has_saved());
+        assert!(!session.save(&mut source, &root));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    fn sound_editor() -> SoundEditor {
+        SoundEditor::new(Sfx::ALL.iter().map(|sfx| (*sfx, sfx.params())).collect())
+    }
+
+    #[test]
+    fn leaving_a_modified_sound_asks_first() {
+        let mut session = DevSession {
+            sounds: Some(sound_editor()),
+            ..DevSession::default()
+        };
+        assert!(session.request_leave());
+        session.sounds.as_mut().unwrap().set_field("volume", 0.01);
+        assert!(!session.request_leave());
+        assert!(session.confirm_leave);
+    }
+
+    #[test]
+    fn saving_sounds_writes_the_table_and_reports_the_changes() {
+        let root = scratch("sounds");
+        let mut session = DevSession {
+            sounds: Some(sound_editor()),
+            ..DevSession::default()
+        };
+        session.sounds.as_mut().unwrap().set_field("volume", 0.01);
+        let changed = session.save_sounds(&root);
+        assert_eq!(changed.len(), 1);
+        assert_eq!(changed[0].0, Sfx::UiClick);
+        let text = std::fs::read_to_string(root.join(SOUNDS_FILE)).unwrap();
+        let parsed = sf_assets::parse_sounds(&text).unwrap();
+        assert_eq!(parsed[0].1.volume, 0.01);
+        assert!(!session.is_dirty());
+        assert!(session.save_sounds(&root).is_empty());
+        assert_eq!(session.sound_table.as_ref().unwrap()[0].1.volume, 0.01);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_missing_assets_folder_writes_nothing() {
+        let root = std::env::temp_dir().join(format!("sf_dev_{}_missing", std::process::id()));
+        let mut session = DevSession {
+            editor: Some(editor()),
+            ..DevSession::default()
+        };
+        let mut source = SpriteSource::new();
+        draw_pixel(session.editor.as_mut().unwrap());
+        assert!(!session.save(&mut source, &root));
+        assert_eq!(
+            session.status,
+            format!("Dossier des assets introuvable : {}", root.display())
+        );
+        assert!(!root.exists());
+        assert!(session.is_dirty());
+        assert!(!source.has_saved());
+    }
+}

@@ -1,0 +1,271 @@
+sound ui_click
+freq_hz 1200
+sustain_s 0.01
+decay_s 0.04
+volume 0.35
+
+sound ui_hover
+wave sine
+freq_hz 800
+sustain_s 0
+decay_s 0.03
+volume 0.25
+
+sound ui_confirm
+freq_hz 600
+sustain_s 0.08
+decay_s 0.1
+arp_ratio 1.5
+arp_time_s 0.06
+volume 0.35
+
+sound ui_back
+freq_hz 700
+slide -3
+sustain_s 0.04
+decay_s 0.08
+volume 0.35
+
+sound paint
+wave noise
+freq_hz 1500
+sustain_s 0.08
+decay_s 0.12
+lowpass_hz 4000
+highpass_hz 500
+volume 0.35
+
+sound jump
+freq_hz 300
+slide 4
+sustain_s 0.06
+decay_s 0.12
+duty 0.4
+volume 0.4
+
+sound land
+wave noise
+freq_hz 200
+sustain_s 0.02
+decay_s 0.1
+punch 0.5
+lowpass_hz 600
+volume 0.6
+
+sound step
+wave noise
+freq_hz 400
+sustain_s 0.01
+decay_s 0.05
+lowpass_hz 900
+volume 0.4
+
+sound hurt
+wave saw
+freq_hz 400
+slide -2
+vibrato_depth 0.1
+vibrato_hz 30
+volume 0.45
+
+sound death
+wave saw
+freq_hz 300
+slide -1.5
+vibrato_depth 0.05
+vibrato_hz 8
+sustain_s 0.3
+decay_s 0.5
+lowpass_hz 3000
+lowpass_sweep -1
+volume 0.45
+
+sound shoot
+freq_hz 900
+slide -6
+sustain_s 0.05
+decay_s 0.15
+punch 0.4
+duty 0.3
+duty_sweep -0.3
+volume 0.45
+
+sound rocket_launch
+wave noise
+freq_hz 800
+attack_s 0.05
+sustain_s 0.6
+decay_s 0.5
+punch 0.3
+lowpass_hz 1500
+lowpass_sweep 1
+volume 0.6
+
+sound grenade_bounce
+wave triangle
+freq_hz 250
+slide -4
+sustain_s 0.02
+decay_s 0.12
+volume 0.6
+
+sound explosion_small
+wave noise
+freq_hz 500
+slide -1
+sustain_s 0.08
+decay_s 0.35
+punch 0.6
+lowpass_hz 2500
+lowpass_sweep -1.5
+volume 0.6
+
+sound explosion_large
+wave noise
+freq_hz 250
+slide -0.5
+attack_s 0.005
+sustain_s 0.3
+decay_s 1.2
+punch 0.8
+lowpass_hz 1800
+lowpass_sweep -1
+resonance 0.3
+volume 0.8
+
+sound dig
+wave noise
+freq_hz 1200
+slide -3
+sustain_s 0.2
+decay_s 0.1
+lowpass_hz 2500
+repeat_s 0.07
+volume 0.4
+
+sound splash
+wave noise
+freq_hz 3500
+sustain_s 0.05
+decay_s 0.35
+lowpass_hz 5000
+lowpass_sweep -1
+highpass_hz 800
+volume 0.45
+
+sound sizzle
+wave noise
+freq_hz 6000
+attack_s 0.05
+sustain_s 0.4
+decay_s 0.3
+highpass_hz 2500
+volume 0.4
+
+sound teleport
+wave sine
+freq_hz 300
+slide 3
+vibrato_depth 0.08
+vibrato_hz 20
+sustain_s 0.2
+decay_s 0.25
+phaser_ms 3
+phaser_sweep_ms 5
+
+sound mine_place
+freq_hz 200
+slide -1
+sustain_s 0.03
+decay_s 0.1
+arp_ratio 2
+arp_time_s 0.05
+volume 0.4
+
+sound mine_beep
+wave sine
+freq_hz 1500
+sustain_s 0.06
+decay_s 0.04
+volume 0.35
+
+sound airstrike
+wave saw
+freq_hz 500
+vibrato_depth 0.3
+vibrato_hz 4
+sustain_s 0.6
+decay_s 0.3
+lowpass_hz 2500
+volume 0.4
+
+sound crate_drop
+wave triangle
+freq_hz 150
+slide -2
+decay_s 0.3
+volume 0.6
+
+sound pickup
+freq_hz 800
+sustain_s 0.08
+decay_s 0.15
+duty 0.25
+arp_ratio 1.5
+arp_time_s 0.05
+volume 0.4
+
+sound turn_start
+wave triangle
+sustain_s 0.15
+decay_s 0.25
+arp_ratio 1.5
+arp_time_s 0.1
+
+sound timer_tick
+freq_hz 1000
+sustain_s 0.005
+decay_s 0.03
+duty 0.3
+volume 0.3
+
+sound victory
+freq_hz 392
+vibrato_depth 0.01
+vibrato_hz 6
+sustain_s 0.5
+decay_s 0.3
+arp_ratio 1.5
+arp_time_s 0.12
+repeat_s 0.24
+volume 0.4
+
+sound defeat
+wave saw
+freq_hz 330
+slide -0.8
+vibrato_depth 0.03
+vibrato_hz 6
+sustain_s 0.4
+decay_s 0.6
+lowpass_hz 1500
+volume 0.45
+
+sound plane_drone
+wave saw
+freq_hz 70
+vibrato_depth 0.05
+vibrato_hz 6
+attack_s 0.2
+sustain_s 0.8
+lowpass_hz 600
+volume 0.3
+
+sound jet_pass
+wave noise
+freq_hz 900
+attack_s 0.35
+decay_s 0.35
+lowpass_hz 2500
+highpass_hz 300
+volume 0.35

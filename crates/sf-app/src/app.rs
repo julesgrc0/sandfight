@@ -3,7 +3,7 @@ use crate::aim_guide::{AimGuideCache, PowerMarks, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
 use crate::backdrop::{self, Backdrop};
-use crate::battle_view::{BattleView, Blend, ChatMenuView, HudFrame, WorldFrame};
+use crate::battle_view::{BattleView, Blend, ChatMenuView, HudFrame, WorldFrame, plane_spots};
 use crate::battle_zoom::{ZoomSource, zoom_camera};
 use crate::bench::{BenchProbe, FrameSample, MenuProbe};
 use crate::bindings::Action;
@@ -11,6 +11,11 @@ use crate::brush::{Brush, Stroke, Tool};
 use crate::camera::{Camera, PanMotion};
 use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
+use crate::dev::dev_enabled;
+use crate::dev::session::DevSession;
+use crate::dev::sound_view::SoundEvent;
+use crate::dev::source::SpriteSource;
+use crate::dev::sprite_view::{FrameContext, LeaveChoice, ViewEvent, draw_leave_dialog};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
 use crate::follow::Follow;
@@ -47,9 +52,11 @@ use crate::quick_chat::{
 use crate::reactions::Reactions;
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
+use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
+use crate::scenery_view::SceneryView;
 use crate::screens::{
-    MENU_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, SkinTarget, next_screen,
-    resume_event,
+    DEV_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, SkinTarget, menu_items,
+    next_screen, resume_event,
 };
 use crate::season_view::{BANNER_SECONDS, draw_banner};
 use crate::settings::{self, Settings};
@@ -82,7 +89,8 @@ use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
-use sf_game::{Aiming, Game, GameEvent, GameSettings, Season, TickInput};
+use sf_game::mapgen::sea_level;
+use sf_game::{Aiming, Game, GameEvent, GameSettings, Season, TickInput, WIND_MAX};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -196,6 +204,7 @@ struct MatchRun {
     source: Option<MatchSource>,
     build_ends_ms: u64,
     grid: GridView,
+    scenery: Option<Scenery>,
     camera: Camera,
     brush: Brush,
     material: Material,
@@ -384,6 +393,7 @@ pub struct App {
     screen_entered_at: f64,
     key_pan: PanMotion,
     battle: BattleView,
+    scenery_view: SceneryView,
     quit_requested: bool,
     escape: EscapeLatch,
     escape_pressed: bool,
@@ -402,6 +412,9 @@ pub struct App {
     panel_gesture: PanelGesture,
     panel_grab: ScrollbarGrab,
     backdrop: Backdrop,
+    source: SpriteSource,
+    dev: DevSession,
+    dev_menu: bool,
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
     probe: Option<BenchProbe>,
@@ -437,7 +450,11 @@ impl App {
         #[cfg(not(target_os = "emscripten"))]
         rl.set_window_min_size(640, 360);
         let mut ui_resources = UiResources::load(&mut rl, &thread);
-        let battle = BattleView::load(&mut rl, &thread);
+        let source = SpriteSource::new();
+        let arguments: Vec<String> = std::env::args().skip(1).collect();
+        let dev_menu = dev_enabled(cfg!(debug_assertions), &arguments);
+        let battle = BattleView::load(&mut rl, &thread, source.catalog());
+        let scenery_view = SceneryView::load(&mut rl, &thread, source.catalog());
         let audio_pending = cfg!(target_os = "emscripten");
         let audio = if audio_pending {
             None
@@ -451,7 +468,13 @@ impl App {
         let coarse = detect_coarse_pointer();
         ui_resources.set_coarse(coarse);
         let launch_theme = crate::calendar::launch_theme();
-        let backdrop = Backdrop::new(&mut rl, &thread, backdrop::launch_seed(), launch_theme);
+        let backdrop = Backdrop::new(
+            &mut rl,
+            &thread,
+            backdrop::launch_seed(),
+            launch_theme,
+            &source.catalog(),
+        );
         let ui = layout(
             screen,
             Material::paintable().count(),
@@ -492,6 +515,7 @@ impl App {
             screen_entered_at: 0.0,
             key_pan: PanMotion::default(),
             battle,
+            scenery_view,
             quit_requested: false,
             escape: EscapeLatch::default(),
             escape_pressed: false,
@@ -511,6 +535,9 @@ impl App {
             panel_gesture: PanelGesture::default(),
             panel_grab: ScrollbarGrab::default(),
             backdrop,
+            source,
+            dev: DevSession::default(),
+            dev_menu,
             launch_theme,
             probe: None,
             menu_probe: None,
@@ -682,6 +709,8 @@ impl App {
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
+            Screen::DevSprites => self.dev.open(&self.source),
+            Screen::DevSounds => self.dev.open_sounds(),
             Screen::Skins(target, _) if opening_skins => self.begin_skin_edit(target),
             Screen::Settings(_) if opening_settings => {
                 self.settings_state = SettingsState::default();
@@ -749,7 +778,7 @@ impl App {
     fn reveal(&self) -> Reveal {
         let age = self.screen_age();
         match self.screen {
-            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => Reveal {
+            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu | Screen::Dev => Reveal {
                 age,
                 stagger: MENU_STAGGER_SECONDS,
                 style: RevealStyle::Cubic,
@@ -931,6 +960,7 @@ impl App {
             build,
             source,
             grid,
+            scenery: None,
             camera,
             brush,
             material,
@@ -1005,6 +1035,9 @@ impl App {
             Screen::Menu => self.frame_menu(),
             Screen::PlayMenu => self.frame_play_menu(),
             Screen::OnlineMenu => self.frame_online_menu(),
+            Screen::Dev => self.frame_dev(),
+            Screen::DevSprites => self.frame_dev_sprites(),
+            Screen::DevSounds => self.frame_dev_sounds(),
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
@@ -1042,6 +1075,9 @@ impl App {
             Screen::LocalSetup
                 | Screen::PlayMenu
                 | Screen::OnlineMenu
+                | Screen::Dev
+                | Screen::DevSprites
+                | Screen::DevSounds
                 | Screen::Sandbox
                 | Screen::Paused(_)
                 | Screen::Settings(_)
@@ -1064,7 +1100,8 @@ impl App {
             || self
                 .rl
                 .is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT);
-        let navigating = !battle && !capturing;
+        let navigating =
+            !battle && !capturing && !matches!(self.screen, Screen::DevSprites | Screen::DevSounds);
         let pointer = self.rl.get_mouse_position();
         self.ui.set_pointer(
             (pointer.x, pointer.y),
@@ -1326,7 +1363,7 @@ impl App {
     fn frame_menu(&mut self) {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
-        let items: Vec<(MenuItem, &str, bool)> = MENU_ITEMS.to_vec();
+        let items = menu_items(self.dev_menu);
         let labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label, enabled)| {
@@ -1398,6 +1435,211 @@ impl App {
         match PLAY_ITEMS.get(index) {
             Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
             None => self.dispatch(ScreenEvent::Back),
+        }
+    }
+
+    fn frame_dev(&mut self) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let escape = self.escape_pressed;
+        let mut labels: Vec<MenuButton> = DEV_ITEMS
+            .iter()
+            .map(|(item, label, enabled)| {
+                MenuButton::new(label).icon(item.icon()).enabled(*enabled)
+            })
+            .collect();
+        labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
+        let veil = self.veil();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        let clicked = self
+            .ui
+            .draw_buttons_high(&mut d, screen, scale, "Développement", &labels);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        let Some(index) = clicked else {
+            return;
+        };
+        self.play_click();
+        match DEV_ITEMS.get(index) {
+            Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
+            None => self.dispatch(ScreenEvent::Back),
+        }
+    }
+
+    fn frame_dev_sprites(&mut self) {
+        self.dev.open(&self.source);
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let input = read_input(&self.rl);
+        let seconds = self.rl.get_frame_time();
+        let escape = self.escape_pressed;
+        let confirming = self.dev.confirm_leave;
+        let (events, choice) = {
+            let DevSession {
+                editor,
+                view,
+                status,
+                ..
+            } = &mut self.dev;
+            let Some(editor) = editor.as_mut() else {
+                return;
+            };
+            let context = FrameContext {
+                input: &input,
+                screen,
+                scale,
+                seconds,
+                status,
+                locked: confirming,
+            };
+            let mut d = self.rl.begin_drawing(&self.thread);
+            let events = view.frame(&mut d, &mut self.ui, editor, &context);
+            let choice = if confirming {
+                draw_leave_dialog(&mut d, &mut self.ui, screen, scale)
+            } else {
+                None
+            };
+            (events, choice)
+        };
+        let mut leave = false;
+        if confirming {
+            match choice {
+                Some(LeaveChoice::Save) => {
+                    self.save_sprites();
+                    leave = !self.dev.is_dirty();
+                    self.dev.confirm_leave = false;
+                }
+                Some(LeaveChoice::Discard) => leave = true,
+                Some(LeaveChoice::Cancel) => self.dev.confirm_leave = false,
+                None if escape => self.dev.confirm_leave = false,
+                None => {}
+            }
+        } else {
+            let mut back = escape;
+            for event in events {
+                match event {
+                    ViewEvent::Save => self.save_sprites(),
+                    ViewEvent::Back => back = true,
+                }
+            }
+            if back {
+                leave = self.dev.request_leave();
+            }
+        }
+        if leave {
+            self.dev.close();
+            self.dispatch(ScreenEvent::Back);
+        }
+    }
+
+    fn frame_dev_sounds(&mut self) {
+        self.dev.open_sounds();
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let input = read_input(&self.rl);
+        let seconds = self.rl.get_frame_time();
+        let escape = self.escape_pressed;
+        let confirming = self.dev.confirm_leave;
+        let (events, choice) = {
+            let DevSession {
+                sounds,
+                sound_view,
+                status,
+                ..
+            } = &mut self.dev;
+            let Some(editor) = sounds.as_mut() else {
+                return;
+            };
+            let context = FrameContext {
+                input: &input,
+                screen,
+                scale,
+                seconds,
+                status,
+                locked: confirming,
+            };
+            let mut d = self.rl.begin_drawing(&self.thread);
+            let events = sound_view.frame(&mut d, &mut self.ui, editor, &context);
+            let choice = if confirming {
+                draw_leave_dialog(&mut d, &mut self.ui, screen, scale)
+            } else {
+                None
+            };
+            (events, choice)
+        };
+        let mut leave = false;
+        if confirming {
+            match choice {
+                Some(LeaveChoice::Save) => {
+                    self.save_sounds();
+                    leave = !self.dev.is_dirty();
+                    self.dev.confirm_leave = false;
+                }
+                Some(LeaveChoice::Discard) => leave = true,
+                Some(LeaveChoice::Cancel) => self.dev.confirm_leave = false,
+                None if escape => self.dev.confirm_leave = false,
+                None => {}
+            }
+        } else {
+            let mut back = escape;
+            for event in events {
+                match event {
+                    SoundEvent::Play => self.preview_sound(),
+                    SoundEvent::Save => self.save_sounds(),
+                    SoundEvent::Back => back = true,
+                }
+            }
+            if back {
+                leave = self.dev.request_leave();
+            }
+        }
+        if leave {
+            self.dev.close();
+            self.dispatch(ScreenEvent::Back);
+        }
+    }
+
+    fn preview_sound(&mut self) {
+        let Some(params) = self
+            .dev
+            .sounds
+            .as_ref()
+            .map(|editor| editor.params().clone())
+        else {
+            return;
+        };
+        if let Some(bank) = self.audio.as_mut() {
+            bank.preview(&params);
+        }
+    }
+
+    fn save_sounds(&mut self) {
+        let changed = self
+            .dev
+            .save_sounds(std::path::Path::new(sf_assets::SOURCE_DIR));
+        if let Some(bank) = self.audio.as_mut() {
+            for (sfx, params) in &changed {
+                bank.replace(*sfx, params);
+            }
+        }
+    }
+
+    fn save_sprites(&mut self) {
+        if self.dev.save(
+            &mut self.source,
+            std::path::Path::new(sf_assets::SOURCE_DIR),
+        ) {
+            let catalog = self.source.catalog();
+            self.scenery_view
+                .reload(&mut self.rl, &self.thread, self.source.catalog());
+            self.battle.reload(&mut self.rl, &self.thread, catalog);
+            self.backdrop
+                .reload_sprites(&mut self.rl, &self.thread, &self.source.catalog());
         }
     }
 
@@ -2161,6 +2403,7 @@ impl App {
         let canvas = canvas_of(&mut run.build, &mut run.source)?;
         let zone = canvas.zone();
         let dirty = canvas.take_render_dirty();
+        run.grid.set_cave_wall(false);
         run.grid
             .set_palette(Look::resolve(None, self.launch_theme).palette());
         run.grid
@@ -2408,6 +2651,7 @@ impl App {
         let interpolate = graphics.interpolation && !source.is_remote_client();
         let mut outcome = None;
         let mut sim_seconds = 0.0;
+        let mut blasts: Vec<(f32, f32)> = Vec::new();
         for _ in 0..steps {
             let commands = std::mem::take(&mut human.commands);
             run.motion.capture(source.game()?);
@@ -2439,6 +2683,7 @@ impl App {
                 }
                 match event {
                     GameEvent::Explosion { x, y, radius } => {
+                        blasts.push((x as f32, y as f32));
                         run.effects.explode(x, y, radius);
                         if graphics.particles != ParticleLevel::None {
                             let palette = terrain_palette(source.game()?.world(), (x, y), radius);
@@ -2542,6 +2787,7 @@ impl App {
             run.seen_round = game.round();
             run.hud_anim.snap();
             run.grid.invalidate();
+            run.scenery = None;
             run.motion.clear();
             run.reactions.clear();
         }
@@ -2557,6 +2803,7 @@ impl App {
             run.controls.menu_open(),
         );
         let upload_started = self.rl.get_time();
+        run.grid.set_cave_wall(true);
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
@@ -2565,8 +2812,59 @@ impl App {
         self.battle
             .set_look(&mut self.rl, &self.thread, look.sprites());
         let sky = look.sky();
-        run.grid
-            .render(&mut self.rl, &self.thread, &view_camera, &viewport, sky);
+        let screen_cells = (viewport.w, viewport.h);
+        let view_origin = view_camera.target_origin_cell(screen_cells);
+        let view_size = view_camera.covering_size(screen_cells);
+        let (world_width, world_height) = world_size;
+        let sea = sea_level(world_height);
+        if run.scenery.is_none() {
+            let seed = game.world().seed() ^ u64::from(game.round());
+            self.scenery_view.set_seed(&mut self.rl, &self.thread, seed);
+            let mut scenery = Scenery::new(
+                SceneryConfig {
+                    world: world_size,
+                    sea_level: sea,
+                    seed,
+                },
+                look.sprites(),
+                graphics.particles,
+            );
+            scenery.place_floaters(&open_sea_runs(game.world(), sea));
+            run.scenery = Some(scenery);
+        }
+        let scenery = run.scenery.as_mut()?;
+        scenery.advance(&SceneryInput {
+            dt,
+            wind: game.wind() as f32 / WIND_MAX as f32,
+            planes: &plane_spots(
+                game.flyovers(),
+                game.tick(),
+                world_width,
+                if interpolate { alpha } else { 0.0 },
+            ),
+            blasts: &blasts,
+            view: (
+                view_origin.0 as f32,
+                view_origin.1 as f32,
+                view_size.0 as f32,
+                view_size.1 as f32,
+            ),
+            look: look.sprites(),
+            level: graphics.particles,
+            animated: graphics.animations,
+        });
+        self.scenery_view
+            .set_look(&mut self.rl, &self.thread, look.sprites(), &look.palette());
+        let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
+        let scenery_view = &self.scenery_view;
+        run.grid.render_with(
+            &mut self.rl,
+            &self.thread,
+            &view_camera,
+            &viewport,
+            sky,
+            |mode, mapping| scenery_view.draw(mode, scenery, &mapping, scenery_seconds),
+        );
         if let Some(probe) = self.probe.as_mut() {
             probe.record(FrameSample {
                 seconds: frame_seconds,

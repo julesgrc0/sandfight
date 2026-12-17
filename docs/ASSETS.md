@@ -183,12 +183,12 @@ Le décalage et le seuil viennent de l'échelle 2/3. Sans décalage, un trait po
 
 ## Sons
 
-Les effets sonores sont synthétisés sans aucune lecture de fichier : chaque préréglage de `Sfx` décrit un `SynthParams` et `Sfx::wav()` renvoie les octets d'un WAV mono, 44 100 Hz, PCM 16 bits.
+Les effets sonores sont synthétisés : chaque préréglage de `Sfx` décrit un `SynthParams`, lu dans `crates/sf-assets/data/sounds.sfx` (inclus par `include_str!`, aucune lecture de fichier à l'exécution), et `Sfx::wav()` renvoie les octets d'un WAV mono, 44 100 Hz, PCM 16 bits.
 
 - Le rendu est déterministe : le bruit vient d'un xorshift local initialisé par `seed`, jamais du système.
 - Chaque préréglage dure au plus 2,5 s.
 - Les paramètres hors limites sont ramenés dans leur intervalle ; une valeur non finie prend la valeur de `SynthParams::default()`.
-- Les 28 préréglages : `ui_click`, `ui_hover`, `ui_confirm`, `ui_back`, `paint`, `jump`, `land`, `step`, `hurt`, `death`, `shoot`, `rocket_launch`, `grenade_bounce`, `explosion_small`, `explosion_large`, `dig`, `splash`, `sizzle`, `teleport`, `mine_place`, `mine_beep`, `airstrike`, `crate_drop`, `pickup`, `turn_start`, `timer_tick`, `victory`, `defeat`.
+- Les 30 préréglages : `ui_click`, `ui_hover`, `ui_confirm`, `ui_back`, `paint`, `jump`, `land`, `step`, `hurt`, `death`, `shoot`, `rocket_launch`, `grenade_bounce`, `explosion_small`, `explosion_large`, `dig`, `splash`, `sizzle`, `teleport`, `mine_place`, `mine_beep`, `airstrike`, `crate_drop`, `pickup`, `turn_start`, `timer_tick`, `victory`, `defeat`, `plane_drone`, `jet_pass`.
 
 ## Ajouter un sprite
 
@@ -228,3 +228,40 @@ Regarder la planche concernée après chaque modification d'un sprite, d'un glyp
 2. Copier dans `crates/sf-assets/vendor/lucide/` le fichier `icons/<nom>.svg` de chaque nom renvoyé par `Icon::lucide_name` et le fichier `LICENSE`, rien d'autre. Si Lucide a renommé une icône, mettre à jour `Icon::lucide_name` et la liste `LUCIDE_NAMES` de `tests/icons.rs`.
 3. Lancer `cargo run -p sf-assets --example rasterize_icons`, puis `cargo test -p sf-assets`, et regarder `icons.png`.
 4. Mettre à jour la version dans `CREDITS.md` et dans ce document.
+
+## Éditeur de sprites et d'animations
+
+Accès : menu Développement de l'accueil, présent dans les versions debug ou avec l'argument `--dev` (natif uniquement, absent du web).
+
+Commandes : clic gauche maintenu pour peindre, clic droit pour la pipette, molette sur la toile pour le zoom, B pinceau, E gomme, Ctrl+Z annuler, Ctrl+S enregistrer, Gauche et Droite image précédente ou suivante, Espace lecture ou pause. Un coup de pinceau est une étape d'annulation (64 étapes au plus). Les sprites ont de 1 à 16 images ; la taille d'un sprite ne se change pas dans l'éditeur.
+
+Enregistrement : chaque fichier modifié est réécrit dans `crates/sf-assets/data/sprites/` (chemin de `CARGO_MANIFEST_DIR` compilé dans le binaire). Après l'enregistrement, les parties lancées ensuite, le fond d'accueil et la scène de l'accueil utilisent les nouveaux sprites. Les calques de saison (`looks.sfs`) et les pièces d'apparence (`skins.sfs`) sont lus par `include_str!` : leurs modifications ne s'appliquent au jeu qu'après recompilation, l'aperçu de l'éditeur les montre tout de suite pour les calques.
+
+Format normalisé : `write_sprites` écrit la ligne `sprite <nom> <largeur> <hauteur> <images>`, les lignes de chaque image, une ligne vide entre deux sprites et un saut de ligne final. Un test vérifie que chaque fichier de `data/sprites` se réécrit à l'identique et figure dans `sprite_files()` : un nouveau fichier `.sfs` doit y être enregistré.
+
+### Format de sounds.sfx
+
+Un bloc par son, dans l'ordre de `Sfx::ALL`, séparés par une ligne vide :
+
+```
+sound ui_click
+freq_hz 1200
+sustain_s 0.01
+decay_s 0.04
+volume 0.35
+```
+
+- Le nom est `Sfx::name()` (snake_case). Seuls les champs différents de `SynthParams::default()` sont écrits, dans l'ordre de déclaration de `SynthParams` ; un champ absent prend la valeur par défaut.
+- `wave` vaut `square`, `saw`, `triangle`, `sine` ou `noise` ; `seed` est un entier ; les autres champs sont des flottants écrits avec la représentation la plus courte qui se relit à l'identique.
+- `parse_sounds` refuse un son inconnu, un champ inconnu, une valeur invalide, un son en double et un son manquant ; `write_sounds` écrit le format normalisé. Un test garde l'empreinte du WAV de chaque son.
+- `duration_s`, `envelope_track` et `frequency_track` (sf-assets) calculent la durée, l'amplitude et la fréquence avec les formules du synthétiseur ; l'éditeur s'en sert pour ses courbes.
+
+## Éditeur de sons
+
+Accès : bouton Sons du menu Développement (mêmes conditions que l'éditeur de sprites).
+
+- Gauche : les 30 sons ; un son modifié est suivi de ` *`. Centre : enveloppe, fréquence (échelle logarithmique de 20 à 8000 Hz) et forme d'onde sur un axe du temps commun (au moins 0,05 s).
+- Poignées à glisser : fin de l'attaque, fin du maintien (durée et impact), fin de l'extinction ; départ, pente au quart de la durée et fréquence minimale. Les positions sont cumulées : déplacer une poignée ne change que sa durée. L'axe est figé pendant un glissement.
+- Droite : forme d'onde, un curseur par paramètre avec boutons moins et plus (pas d'un centième de la plage), graine, Lecture auto (joue le son à la fin de chaque glisser ou clic), Jouer (Espace), Rétablir (valeurs enregistrées du son), Enregistrer.
+- Raccourcis : Ctrl ou Cmd (macOS) + S enregistre, + Z rétablit ; ils valent aussi pour l'éditeur de sprites.
+- Enregistrer réécrit `crates/sf-assets/data/sounds.sfx` en entier et remplace aussitôt les sons modifiés de la banque audio ; les préréglages de `Sfx::params()` ne changent qu'après recompilation.
