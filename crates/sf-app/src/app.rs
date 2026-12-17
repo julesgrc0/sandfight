@@ -3043,6 +3043,7 @@ impl App {
                 chat_bubbles: &chat_bubbles,
                 animations: graphics.animations,
                 ripples: &run.ripples,
+                scale,
             },
         );
         if let Some(scenery) = scenery {

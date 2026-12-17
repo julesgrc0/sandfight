@@ -194,6 +194,24 @@ pub fn ui_scale(screen: (i32, i32), coarse: bool) -> i32 {
     if large || touch { 2 } else { 1 }
 }
 
+pub const CANVAS_PIXEL_RATIO: f32 = 1.0;
+
+pub fn touch_ui_scale(screen_px: (i32, i32), device_pixel_ratio: f32, touch: bool) -> i32 {
+    if !touch {
+        return ui_scale(screen_px, false);
+    }
+    let ratio = if device_pixel_ratio.is_finite() && device_pixel_ratio >= 1.0 {
+        device_pixel_ratio
+    } else {
+        1.0
+    };
+    let css = (
+        (screen_px.0 as f32 / ratio) as i32,
+        (screen_px.1 as f32 / ratio) as i32,
+    );
+    (ui_scale(css, true) as f32 * ratio).ceil() as i32
+}
+
 #[derive(Clone, Debug)]
 pub struct Layout {
     pub scale: i32,
@@ -638,6 +656,42 @@ mod tests {
         assert_eq!(ui_scale((667, 375), true), 2);
         assert_eq!(ui_scale((640, 339), true), 1);
         assert_eq!(ui_scale((844, 390), false), 1);
+    }
+
+    #[test]
+    fn touch_screens_get_finger_sized_buttons() {
+        for (screen, ratio) in [
+            ((390, 844), 1.0),
+            ((844, 390), 1.0),
+            ((1170, 2532), 3.0),
+            ((2532, 1170), 3.0),
+            ((780, 1688), 2.0),
+        ] {
+            let scale = touch_ui_scale(screen, ratio, true);
+            let metrics = crate::menu_plan::MenuMetrics {
+                scale,
+                coarse: true,
+            };
+            let button_css = metrics.button() * scale;
+            assert!(button_css as f32 / ratio >= 44.0, "{screen:?} {ratio}");
+            let gap_css = metrics.gap() * scale;
+            assert!(gap_css as f32 / ratio >= 8.0, "{screen:?} {ratio}");
+        }
+        assert_eq!(touch_ui_scale((640, 339), 1.0, true), 1);
+    }
+
+    #[test]
+    fn desktop_scale_is_unchanged() {
+        for screen in [
+            (1280, 720),
+            (800, 600),
+            (959, 600),
+            (2560, 1440),
+            (844, 390),
+        ] {
+            assert_eq!(touch_ui_scale(screen, 1.0, false), ui_scale(screen, false));
+        }
+        assert_eq!(touch_ui_scale((1280, 720), 1.0, false), 2);
     }
 
     fn view(scroll: i32, collapsed: bool) -> PanelView {

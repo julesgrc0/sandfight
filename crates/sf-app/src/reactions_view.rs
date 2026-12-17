@@ -137,6 +137,27 @@ mod tests {
         assert_eq!(bubble_origin((130, 90), 18, &label(), 2), (130, 90));
     }
 
+    #[test]
+    fn bubbles_stay_above_a_larger_hp_label() {
+        for height in [8, 16, 24] {
+            let tall = Rect {
+                x: 100,
+                y: 100,
+                w: 20 * height / 8,
+                h: height,
+            };
+            let moved = bubble_origin((110, 100 + height - 6), 18, &tall, 2);
+            let bubble = Rect {
+                x: moved.0,
+                y: moved.1,
+                w: 18,
+                h: 18,
+            };
+            assert!(!overlaps(&bubble, &tall));
+            assert_eq!(moved.1, tall.y - 18 - 2);
+        }
+    }
+
     fn unit_of(id: u8, player: u8) -> Unit {
         let mut unit = Unit::new(id, player, sf_core::IVec2 { x: 10, y: 10 }, 100);
         unit.motion = sf_game::Motion::Grounded;

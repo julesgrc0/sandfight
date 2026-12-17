@@ -8,9 +8,7 @@ use crate::hud::{HudLayout, ammo_label, bar_width, team_totals, timer_seconds, w
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
-use crate::liquids::{
-    LiquidTints, buoy_pixels, buoy_sway, liquid_rows_into, waist_row, wears_buoy,
-};
+use crate::liquids::{LiquidTints, buoy_pixels, buoy_row, buoy_sway, liquid_rows_into};
 use crate::look::Look;
 use crate::particles::Particles;
 use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
@@ -167,6 +165,7 @@ pub struct WorldFrame<'a> {
     pub chat_bubbles: &'a [BubbleSpec],
     pub animations: bool,
     pub ripples: &'a Ripples,
+    pub scale: i32,
 }
 
 struct OutlineStyle {
@@ -180,13 +179,17 @@ fn hp_label_fill(team: Rgba) -> Rgba {
     mixed(team, theme().text, 0.35)
 }
 
-fn hp_label_style(team: Rgba) -> OutlineStyle {
+fn hp_label_style(team: Rgba, scale: i32) -> OutlineStyle {
     OutlineStyle {
-        scale: 1,
-        gap: 1,
+        scale,
+        gap: scale,
         tint: hp_label_fill(team),
         outline: theme().background,
     }
+}
+
+fn world_text_scale(interface_scale: i32) -> i32 {
+    interface_scale.max(1)
 }
 
 fn outline_offsets(gap: i32) -> [(i32, i32); 4] {
@@ -567,6 +570,7 @@ impl BattleView {
         };
         let tick = game.tick();
         let gap = zoom.round() as i32;
+        let label_scale = world_text_scale(frame.scale);
         let mut scratch = self.scratch.borrow_mut();
         let scratch = &mut *scratch;
         self.draw_ripples(d, frame.ripples, zoom, &to_screen);
@@ -633,8 +637,8 @@ impl BattleView {
                 veil: &scratch.veil,
             };
             self.draw_unit(d, id, unit.player, &placement, &look);
-            if wears_buoy(unit) {
-                let waist = to_screen((center_x, waist_row(rect)));
+            if let Some(surface) = buoy_row(unit, &scratch.rows) {
+                let waist = to_screen((center_x, surface - 1));
                 let sway = buoy_sway(frame.seconds, frame.animations);
                 self.draw_buoy(d, waist, zoom, (ahead, sway));
             }
@@ -666,17 +670,17 @@ impl BattleView {
                 && matches!(game.phase(), Phase::TurnIntro | Phase::Action);
             if unit.alive {
                 let label = unit.hp.to_string();
-                let label_width = ui.text_width(&label, 1);
+                let label_width = ui.text_width(&label, label_scale);
                 let position = (
                     origin.0 + (width as f32 * zoom).round() as i32 / 2 - label_width / 2,
-                    origin.1 - ui.text_size(1) - gap,
+                    origin.1 - ui.text_size(label_scale) - gap,
                 );
                 draw_outlined(
                     d,
                     ui,
                     &label,
                     position,
-                    hp_label_style(self.team_color(unit.player)),
+                    hp_label_style(self.team_color(unit.player), label_scale),
                 );
                 overheads.push(Overhead {
                     unit: unit.id,
@@ -685,7 +689,7 @@ impl BattleView {
                         x: position.0,
                         y: position.1,
                         w: label_width,
-                        h: ui.text_size(1),
+                        h: ui.text_size(label_scale),
                     },
                 });
                 if marked {
@@ -728,16 +732,16 @@ impl BattleView {
         }
         for floater in frame.effects.floaters() {
             let (x, y) = to_screen((floater.x, floater.y.round() as i32));
-            let size = ui.text_width(floater.text, 1);
-            let at = (x - size / 2, y - ui.text_size(1));
+            let size = ui.text_width(floater.text, label_scale);
+            let at = (x - size / 2, y - ui.text_size(label_scale));
             draw_outlined(
                 d,
                 ui,
                 floater.text,
                 at,
                 OutlineStyle {
-                    scale: 1,
-                    gap: 1,
+                    scale: label_scale,
+                    gap: label_scale,
                     tint: faded(theme().accent, floater.alpha),
                     outline: faded(theme().background, floater.alpha),
                 },
@@ -767,6 +771,7 @@ impl BattleView {
         let game = frame.game;
         let zoom = frame.camera.zoom;
         let gap = zoom.round() as i32;
+        let label_scale = world_text_scale(frame.scale);
         let specs = bubble_specs(
             game.units(),
             |unit| frame.reactions.of(unit),
@@ -807,8 +812,8 @@ impl BattleView {
                 tint,
             );
             if let Some(line) = spec.line {
-                let text_width = ui.text_width(line, 1);
-                let text_height = ui.text_size(1);
+                let text_width = ui.text_width(line, label_scale);
+                let text_height = ui.text_size(label_scale);
                 let pad = gap * 2;
                 let box_width = text_width + 2 * pad;
                 let box_height = text_height + 2 * pad;
@@ -833,7 +838,7 @@ impl BattleView {
                     d,
                     line,
                     (left + pad, top + pad),
-                    1,
+                    label_scale,
                     faded(theme().text, spec.alpha),
                 );
             }
@@ -1322,9 +1327,27 @@ mod tests {
             b: 200,
             a: 255,
         };
-        let style = hp_label_style(team);
+        let style = hp_label_style(team, 1);
         assert_eq!(style.gap, style.scale);
         assert_eq!(outline_offsets(style.gap), outline_offsets(1));
+    }
+
+    #[test]
+    fn hp_label_scales_with_the_interface() {
+        let team = Rgba {
+            r: 40,
+            g: 90,
+            b: 200,
+            a: 255,
+        };
+        for scale in [1, 2, 3] {
+            let style = hp_label_style(team, scale);
+            assert_eq!(style.scale, scale);
+            assert_eq!(style.gap, scale);
+        }
+        assert_eq!(world_text_scale(0), 1);
+        assert_eq!(world_text_scale(-2), 1);
+        assert_eq!(world_text_scale(3), 3);
     }
 
     #[test]

@@ -602,6 +602,36 @@ mod tests {
         }
     }
 
+    #[test]
+    fn touch_menus_fit_and_keep_finger_sized_buttons_in_both_orientations() {
+        for screen in [(390, 844), (844, 390)] {
+            let scale = crate::layout::touch_ui_scale(screen, 1.0, true);
+            let metrics = MenuMetrics {
+                scale,
+                coarse: true,
+            };
+            check_every_screen(&metrics, screen);
+            let items = titled_items(6);
+            let plan = MenuPlan::new(screen, &metrics, &items, None);
+            let cells: Vec<Rect> = plan
+                .slots()
+                .iter()
+                .zip(&items)
+                .filter(|(_, item)| matches!(item, Item::Button | Item::Big))
+                .map(|(slot, _)| slot.cell(&metrics, 1, 0, 1))
+                .collect();
+            for cell in &cells {
+                assert!(cell.h >= 44, "{screen:?} {cell:?}");
+            }
+            for pair in cells.windows(2) {
+                let (upper, lower) = (&pair[0], &pair[1]);
+                if lower.y > upper.y {
+                    assert!(lower.y - (upper.y + upper.h) >= 8, "{screen:?} {pair:?}");
+                }
+            }
+        }
+    }
+
     fn visible_center(plan: &MenuPlan, metrics: &MenuMetrics, items: &[Item]) -> i32 {
         let cells: Vec<Rect> = plan
             .slots()
