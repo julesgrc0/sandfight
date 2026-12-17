@@ -59,7 +59,7 @@ fn generation_is_deterministic_and_seeded() {
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
     let world = generate(&settings(MapSize::Small), 2, 7);
-    assert_eq!(world.checksum(), 18_885_591_087_302_897);
+    assert_eq!(world.checksum(), 5_243_011_102_781_875_598);
 }
 
 #[test]
@@ -506,4 +506,20 @@ fn relief_keeps_some_height_variety() {
             "seed {seed}: spread {spread}"
         );
     }
+}
+
+#[test]
+fn some_generated_maps_hold_buildings_with_back_walls() {
+    use sf_game::mapgen::generate_scene;
+    let settings = settings(MapSize::Large);
+    let mut buildings = 0;
+    for seed in 1..=SEEDS {
+        let (world, interiors) = generate_scene(&settings, 4, seed);
+        for interior in &interiors {
+            buildings += 1;
+            assert!(interior.rect.min_x >= 0 && interior.rect.max_x < world.width());
+            assert!(interior.back_wall_cells() > 0);
+        }
+    }
+    assert!(buildings > 0);
 }

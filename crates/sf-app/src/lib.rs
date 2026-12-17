@@ -52,6 +52,7 @@ pub mod resize;
 pub mod reveal;
 pub mod ripples;
 pub mod sandbox;
+pub mod scene_view;
 pub mod scenery;
 pub mod scenery_view;
 pub mod screens;
