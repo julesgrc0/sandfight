@@ -73,7 +73,7 @@ Seuls le rendu et la cadence varient ; la simulation reste à 60 ticks/s pour to
 
 La synchro verticale (native, oui par défaut) et l'affichage des performances ne dépendent pas du préréglage.
 
-Mesures : `sandfight --bench-graphics 20` (natif, release, Apple M4, fenêtre 1280x720 Retina, partie de 4 bots moyens sur Immense, graine 7, 1 s d'échauffement exclue puis 20 s de combat par ligne ; résultats aussi écrits dans bench-graphics.json). Mode libre : limite illimitée, sans synchro verticale (coût de rendu seul). Mode limite : limite du préréglage, sans synchro verticale.
+Mesures : `sandfight --bench-graphics 20` (natif, release, Apple M4, fenêtre 1280x720 Retina, partie de 4 bots moyens sur Immense, graine 7, 1 s d'échauffement exclue puis 20 s de combat par ligne ; résultats aussi écrits dans bench-graphics.json). Mode libre : limite illimitée, sans synchro verticale (coût de rendu seul). Mode limite : limite du préréglage, sans synchro verticale. La colonne décor (`scenery_ms` dans le JSON) est le temps CPU moyen par image de `Scenery::advance` et de `SceneryView::draw`, mesuré comme l'envoi de texture ; la ligne de variante "-décor" rejoue la partie Équilibré sans `Scenery` ni paroi des grottes, pour isoler le coût du décor dans le temps d'image.
 
 | Préréglage | Libre : image moy. (ms) | Libre : p99 / max (ms) | Limite : images/s | Limite : image moy. (ms) | Simulation (ms/tick) | Envoi texture (ms) | Particules max |
 | --- | --- | --- | --- | --- | --- | --- | --- |

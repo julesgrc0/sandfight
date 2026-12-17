@@ -92,11 +92,16 @@ impl CameraTrack {
     }
 }
 
+pub fn measures_scenery(probe_active: bool) -> bool {
+    cfg!(not(target_os = "emscripten")) && probe_active
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameSample {
     pub seconds: f32,
     pub sim_ms: Option<f32>,
     pub upload_ms: f32,
+    pub scenery_ms: f32,
     pub particles: usize,
     pub camera_px: (f32, f32),
 }
@@ -108,6 +113,7 @@ pub struct BenchProbe {
     frames: Vec<f32>,
     sim: Vec<f32>,
     upload: Vec<f32>,
+    scenery: Vec<f32>,
     max_particles: usize,
     camera: CameraTrack,
     checksum: Option<u64>,
@@ -121,6 +127,7 @@ impl BenchProbe {
             frames: Vec::new(),
             sim: Vec::new(),
             upload: Vec::new(),
+            scenery: Vec::new(),
             max_particles: 0,
             camera: CameraTrack::default(),
             checksum: None,
@@ -142,6 +149,7 @@ impl BenchProbe {
             self.sim.push(sim_ms);
         }
         self.upload.push(sample.upload_ms);
+        self.scenery.push(sample.scenery_ms);
         self.max_particles = self.max_particles.max(sample.particles);
         self.camera.push(sample.camera_px, sample.seconds);
     }
@@ -170,6 +178,7 @@ impl BenchProbe {
             max_ms: maximum(&self.frames),
             sim_ms_per_tick: mean(&self.sim),
             upload_ms: mean(&self.upload),
+            scenery_ms: mean(&self.scenery),
             max_particles: self.max_particles,
             camera: self.camera.summary(),
             checksum: self.checksum,
@@ -279,6 +288,7 @@ pub struct BenchResult {
     pub max_ms: f32,
     pub sim_ms_per_tick: f32,
     pub upload_ms: f32,
+    pub scenery_ms: f32,
     pub max_particles: usize,
     pub camera: CameraSmoothness,
     pub checksum: Option<u64>,
@@ -288,7 +298,7 @@ pub struct BenchResult {
 impl BenchResult {
     pub fn line(&self) -> String {
         format!(
-            "{:<10} {:<7} fps {:>7.1} image {:>6.2} ms p95 {:>6.2} p99 {:>6.2} max {:>6.2} sim {:>5.2} ms/tick envoi {:>5.2} ms particules {:>4} camera max {:>5.2} px sauts {} somme {}",
+            "{:<10} {:<7} fps {:>7.1} image {:>6.2} ms p95 {:>6.2} p99 {:>6.2} max {:>6.2} sim {:>5.2} ms/tick envoi {:>5.2} ms décor {:>5.2} ms particules {:>4} camera max {:>5.2} px sauts {} somme {}",
             self.preset,
             self.mode,
             self.fps,
@@ -298,6 +308,7 @@ impl BenchResult {
             self.max_ms,
             self.sim_ms_per_tick,
             self.upload_ms,
+            self.scenery_ms,
             self.max_particles,
             self.camera.max_step_px,
             self.camera.jumps,
@@ -347,6 +358,7 @@ mod tests {
             seconds,
             sim_ms: Some(1.0),
             upload_ms: 0.5,
+            scenery_ms: 0.25,
             particles: 3,
             camera_px: (camera_x, 0.0),
         }
@@ -453,6 +465,27 @@ mod tests {
     }
 
     #[test]
+    fn scenery_is_timed_only_with_an_active_probe() {
+        assert!(measures_scenery(true));
+        assert!(!measures_scenery(false));
+    }
+
+    #[test]
+    fn frame_samples_average_the_scenery_time() {
+        let mut probe = BenchProbe::new(0.05);
+        let mut warmup = sample(0.05, 0.0);
+        warmup.scenery_ms = 9.0;
+        probe.record(warmup);
+        let mut first = sample(0.02, 1.0);
+        first.scenery_ms = 1.0;
+        let mut second = sample(0.02, 2.0);
+        second.scenery_ms = 3.0;
+        probe.record(first);
+        probe.record(second);
+        assert_eq!(probe.finish("Test", "libre", true).scenery_ms, 2.0);
+    }
+
+    #[test]
     fn checksum_is_taken_once_at_the_chosen_tick() {
         let mut probe = BenchProbe::new(0.0);
         probe.observe_tick(CHECKSUM_TICK - 1, || 1);
@@ -473,6 +506,22 @@ mod tests {
     }
 
     #[test]
+    fn report_json_has_the_scenery_time() {
+        let report = BenchReport {
+            seconds: 1.0,
+            map: "Immense",
+            seed: 7,
+            window: (1280, 720),
+            checksum_tick: CHECKSUM_TICK,
+            checksums_equal: true,
+            results: vec![BenchProbe::new(0.0).finish("Test", "libre", true)],
+            menu: Vec::new(),
+            animation_checks: Vec::new(),
+        };
+        assert!(report.json().contains("\"scenery_ms\""));
+    }
+
+    #[test]
     fn report_serializes_to_json() {
         let report = BenchReport {
             seconds: 1.0,
@@ -488,6 +537,7 @@ mod tests {
         let json = report.json();
         assert!(json.contains("\"preset\": \"Économie\""));
         assert!(json.contains("\"p99_ms\""));
+        assert!(json.contains("\"scenery_ms\""));
         assert!(json.contains("\"menu\""));
         assert!(json.contains("\"backdrop\": false"));
     }
