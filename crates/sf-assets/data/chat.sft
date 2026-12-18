@@ -1,0 +1,105 @@
+quick bravo Heart Bravo !
+quick bien_joue Heart Bien joué !
+quick rate Laugh Raté !
+quick a_cote Laugh À côté !
+quick prochaine_fois Sad La prochaine fois !
+quick oups Sweat Oups !
+quick merci Heart Merci !
+quick bonne_chance Alert Bonne chance !
+
+pool hurt
+line Aïe !
+line Ouille !
+line Ça pique !
+line Hé, doucement !
+line J'ai mal !
+line Pas la tête !
+line Ça fait mal !
+line Outch !
+
+pool relief
+line Ouf !
+line C'était moins une !
+line Même pas peur !
+line Pas cette fois !
+line Encore en vie !
+line Ça passe !
+
+pool miss
+line Raté...
+line Zut !
+line Mince !
+line Presque !
+line Le vent, sûrement.
+line J'ai glissé !
+line Visée à revoir...
+line La prochaine sera la bonne !
+
+pool mock
+line Ha ha !
+line Raté !
+line Même pas mal !
+line Loupé !
+line Tu vises où ?
+line Même pas proche !
+line Encore raté !
+line Joli feu d'artifice !
+line Merci pour le spectacle !
+line C'est tout ?
+
+pool hit
+line Yes !
+line Dans le mille !
+line Bien visé !
+line En plein dans le mille !
+line Touché !
+line Prends ça !
+line Joli coup !
+
+pool friendly
+line Oups !
+line Pardon !
+line Désolé, collègue !
+line C'était pas pour toi !
+line Mes excuses !
+line Mauvaise cible !
+
+pool mourn
+line Non !
+line Repose en paix...
+line On te vengera !
+line Pas lui !
+line Adieu, l'ami...
+line Il était si jeune...
+
+pool panic
+line Au secours !
+line Sauve qui peut !
+line Courez !
+line Pas de panique !
+line Tous aux abris !
+line Ça va exploser !
+
+pool drown
+line Glou glou...
+line Glouglou !
+line Je sais pas nager !
+line Bloup !
+line Ça mouille !
+line Une bouée !
+
+pool hot
+line Ça brûle !
+line Chaud chaud !
+line Chaud devant !
+line Je fonds !
+line De l'eau, vite !
+line Aïe, le feu !
+
+pool cold
+line Brr...
+line Glagla !
+line Brrr...
+line Il fait froid !
+line J'ai les pieds gelés !
+line Vivement l'été !

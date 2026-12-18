@@ -7,11 +7,20 @@ import {
 	createGrid,
 	isGrain,
 	pour,
+	repel,
 	segment,
 	spawn,
 	step,
 	terrain,
-	toCell
+	terrainTop,
+	duneTop,
+	dune,
+	evict,
+	toCell,
+	CELL_PX,
+	REPEL_RADIUS,
+	grainLimit,
+	gridSize
 } from './sand';
 
 const never = () => 0.9;
@@ -156,6 +165,167 @@ describe('crater', () => {
 		for (let y = 15; y < 30; y++) for (let x = 0; x < 30; x++) small[y * 30 + x] = ROCK;
 		crater(small, 30, 30, 15, 20, 5, () => 0.2, 3);
 		expect(countGrains(small)).toBeLessThanOrEqual(3);
+	});
+});
+
+const grainsWithin = (grid: Uint8Array, width: number, cx: number, cy: number, radius: number) => {
+	let count = 0;
+	for (let i = 0; i < grid.length; i++) {
+		if (!isGrain(grid[i])) continue;
+		const x = i % width;
+		const y = Math.floor(i / width);
+		if ((x - cx) ** 2 + (y - cy) ** 2 <= radius * radius) count++;
+	}
+	return count;
+};
+
+describe('repel', () => {
+	it('repel_moves_grains_out_of_the_circle', () => {
+		const grid = createGrid(40, 30);
+		for (const [dx, dy] of [[0, 0], [1, 0], [-2, 1], [0, 2], [2, -2], [-1, -3], [3, 0], [0, -3]]) {
+			grid[(10 + dy) * 40 + 20 + dx] = 1;
+		}
+		const scattered = countGrains(grid);
+		for (let i = 0; i < 40; i++) repel(grid, 40, 30, [20, 10], REPEL_RADIUS, never);
+		expect(countGrains(grid)).toBe(scattered);
+		expect(grainsWithin(grid, 40, 20, 10, REPEL_RADIUS)).toBe(0);
+	});
+
+	it('leaves rock and distant grains alone', () => {
+		const grid = createGrid(40, 30);
+		grid[10 * 40 + 21] = ROCK;
+		grid[2 * 40 + 2] = 3;
+		const moved = repel(grid, 40, 30, [20, 10], REPEL_RADIUS, never);
+		expect(moved).toBe(0);
+		expect(grid[10 * 40 + 21]).toBe(ROCK);
+		expect(grid[2 * 40 + 2]).toBe(3);
+	});
+
+	it('repelled_grains_fall_back', () => {
+		const width = 40;
+		const height = 30;
+		let grid = createGrid(width, height);
+		for (let y = 27; y < height; y++) for (let x = 0; x < width; x++) grid[y * width + x] = ROCK;
+		for (let x = 18; x <= 22; x++) grid[26 * width + x] = 1;
+		grid[25 * width + 20] = 2;
+		const before = countGrains(grid);
+		for (let i = 0; i < 10; i++) repel(grid, width, height, [20, 25], REPEL_RADIUS, never);
+		for (let i = 0; i < 60; i++) grid = step(grid, width, height, never);
+		expect(countGrains(grid)).toBe(before);
+		for (let i = 0; i < grid.length; i++) {
+			if (!isGrain(grid[i])) continue;
+			expect(grid[i + width]).not.toBe(EMPTY);
+		}
+	});
+
+	it('is deterministic for a given random sequence', () => {
+		const make = () => {
+			const grid = createGrid(30, 30);
+			for (let x = 12; x <= 18; x++) grid[15 * 30 + x] = 1;
+			let value = 0;
+			const random = () => ((value += 0.37) % 1);
+			for (let i = 0; i < 6; i++) repel(grid, 30, 30, [15, 15], 5, random);
+			return Array.from(grid).join(',');
+		};
+		expect(make()).toBe(make());
+	});
+});
+
+describe('layout helpers', () => {
+	it('derives the grid from the section size and clamps it', () => {
+		expect(gridSize(1280, 800)).toEqual([1280 / CELL_PX, 100]);
+		expect(gridSize(10, 10)).toEqual([40, 30]);
+		expect(gridSize(9999, 9999)).toEqual([240, 140]);
+		expect(gridSize(390, 844)).toEqual([49, 106]);
+	});
+
+	it('scales the grain limit with the width', () => {
+		expect(grainLimit(160)).toBe(1200);
+		expect(grainLimit(240)).toBe(1800);
+	});
+
+	it('keeps the terrain surface near the bottom', () => {
+		for (let x = 0; x < 200; x++) {
+			const top = terrainTop(x, 90);
+			expect(top).toBeGreaterThan(70);
+			expect(top).toBeLessThan(90);
+		}
+	});
+});
+
+describe('dune', () => {
+	const build = (width: number, height: number) => {
+		const grid = createGrid(width, height);
+		terrain(grid, width, height);
+		dune(grid, width, height, never);
+		return grid;
+	};
+
+	it('piles sand on top of the rock in every column', () => {
+		const grid = build(160, 90);
+		for (let x = 0; x < 160; x++) {
+			const top = duneTop(x, 160, 90);
+			expect(top).toBeLessThan(terrainTop(x, 90) - 1);
+			for (let y = top; y < terrainTop(x, 90); y++) expect(isGrain(grid[y * 160 + x])).toBe(true);
+			expect(grid[(top - 1) * 160 + x]).toBe(EMPTY);
+		}
+	});
+
+	it('peaks in the middle of the width', () => {
+		const middle = terrainTop(80, 90) - duneTop(80, 160, 90);
+		const edge = terrainTop(4, 90) - duneTop(4, 160, 90);
+		expect(middle).toBeGreaterThanOrEqual(8);
+		expect(edge).toBeLessThan(middle);
+	});
+
+	it('rises to about a third of the grid height and keeps the rock intact', () => {
+		for (const [width, height] of [[160, 90], [240, 140], [163, 103]]) {
+			const grid = build(width, height);
+			const peak = terrainTop(width / 2, height) - duneTop(width / 2, width, height);
+			expect(peak).toBeGreaterThanOrEqual(Math.round(height * 0.33));
+			expect(grid[(height - 1) * width]).toBe(ROCK);
+		}
+		const narrow = build(49, 106);
+		expect(narrow[105 * 49]).toBe(ROCK);
+	});
+
+	it('survives the pointer repel with a visible hollow', () => {
+		const grid = build(160, 90);
+		const center: [number, number] = [80, duneTop(80, 160, 90) + 3];
+		repel(grid, 160, 90, center, REPEL_RADIUS, never);
+		repel(grid, 160, 90, center, REPEL_RADIUS, never);
+		expect(grid[center[1] * 160 + center[0]]).toBe(EMPTY);
+	});
+});
+
+describe('evict', () => {
+	const pile = () => {
+		const grid = createGrid(60, 40);
+		terrain(grid, 60, 40);
+		dune(grid, 60, 40, never);
+		return grid;
+	};
+	const inCircle = (x: number, y: number, c: readonly [number, number], r: number) =>
+		(x - c[0]) ** 2 + (y - c[1]) ** 2 <= r * r;
+
+	it('empties the circle of grains and keeps every grain', () => {
+		const grid = pile();
+		const center: [number, number] = [30, 20];
+		const before = countGrains(grid);
+		evict(grid, 60, 40, center, REPEL_RADIUS);
+		expect(countGrains(grid)).toBe(before);
+		for (let y = 0; y < 40; y++) {
+			for (let x = 0; x < 60; x++) {
+				if (inCircle(x, y, center, REPEL_RADIUS)) expect(isGrain(grid[y * 60 + x])).toBe(false);
+			}
+		}
+	});
+
+	it('works next to the border', () => {
+		const grid = pile();
+		const before = countGrains(grid);
+		evict(grid, 60, 40, [0, 25], REPEL_RADIUS);
+		expect(countGrains(grid)).toBe(before);
 	});
 });
 

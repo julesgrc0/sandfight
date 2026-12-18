@@ -2,13 +2,14 @@ use crate::aim_guide::{
     GuideShape, PowerMarks, gauge_rects, gauge_tint, guide_dots, power_fraction, power_percent,
 };
 use crate::camera::Camera;
+use crate::draw_stats::{self, Category};
 use crate::effects::{Effects, RingPhase};
 use crate::gfx::{color, faded, mixed};
 use crate::hud::{HudLayout, ammo_label, bar_width, team_totals, timer_seconds, wind_bar};
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
-use crate::liquids::{LiquidTints, buoy_pixels, buoy_row, buoy_sway, liquid_rows_into};
+use crate::liquids::{LiquidTints, buoy_lift, buoy_row, liquid_rows_into};
 use crate::look::Look;
 use crate::particles::Particles;
 use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
@@ -34,8 +35,9 @@ use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
 use sf_assets::skin::{HEAD_ROOM, Skin};
 use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_game::{
-    Aiming, CRATE_SIZE, Facing, Flyover, FlyoverKind, Game, Motion as UnitMotion, Phase, Season,
-    WeaponKind,
+    Aiming, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing, Flyover,
+    FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase, Season,
+    UNIT_HEIGHT, WeaponKind, cargo_bay_row,
 };
 use std::cell::RefCell;
 
@@ -49,8 +51,6 @@ const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
 const MENU_RISE: i32 = 6;
 const TRAIL_LIGHTEN: f32 = 0.55;
 pub(crate) const PLANE_FRAME_SECONDS: f32 = 0.1;
-const PLANE_CARGO_HEIGHT: f32 = 9.0;
-const PLANE_JET_HEIGHT: f32 = 7.0;
 const BURN_TINT: Rgba = Rgba {
     r: 255,
     g: 150,
@@ -58,9 +58,14 @@ const BURN_TINT: Rgba = Rgba {
     a: 255,
 };
 const BURN_TINT_AMOUNT: f32 = 0.25;
-const BUOY_HALF_WIDTH: i32 = 3;
 const RIPPLE_ARC_WIDTH: i32 = 3;
 const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
+
+pub struct BubbleFace<'a> {
+    pub emote: Emote,
+    pub line: Option<&'a str>,
+    pub alpha: f32,
+}
 
 #[derive(Clone, Copy)]
 struct Placement {
@@ -282,8 +287,8 @@ pub fn plane_spots(
         .iter()
         .map(|flyover| {
             let sprite_height = match flyover.kind {
-                FlyoverKind::Transport | FlyoverKind::Supply => PLANE_CARGO_HEIGHT,
-                FlyoverKind::Strike { .. } => PLANE_JET_HEIGHT,
+                FlyoverKind::Transport | FlyoverKind::Supply => CARGO_HEIGHT as f32,
+                FlyoverKind::Strike { .. } => JET_HEIGHT as f32,
             };
             PlaneSpot {
                 x: plane_center_x(flyover, tick, width, alpha),
@@ -291,6 +296,18 @@ pub fn plane_spots(
             }
         })
         .collect()
+}
+
+pub fn plane_sprite(kind: FlyoverKind, bay_open: bool) -> SpriteId {
+    match kind {
+        FlyoverKind::Transport | FlyoverKind::Supply if bay_open => SpriteId::PlaneCargoOpen,
+        FlyoverKind::Transport | FlyoverKind::Supply => SpriteId::PlaneCargo,
+        FlyoverKind::Strike { .. } => SpriteId::PlaneJet,
+    }
+}
+
+pub fn parachute_open(top_y: i32, bay_row: i32) -> bool {
+    top_y - bay_row >= (PARACHUTE_OPEN_TICKS / CRATE_FALL_TICKS) as i32
 }
 
 pub fn plane_mirrored(flyover: &Flyover) -> bool {
@@ -514,27 +531,6 @@ impl BattleView {
         }
     }
 
-    fn draw_buoy(
-        &self,
-        d: &mut impl RaylibDraw,
-        center: (i32, i32),
-        zoom: f32,
-        shift: ((i32, i32), i32),
-    ) {
-        let (ahead, sway) = shift;
-        let side = zoom.round().max(1.0) as i32;
-        let red = palette_color('r').unwrap_or(Rgba::hex(0xe0381f));
-        let white = palette_color('w').unwrap_or(Rgba::hex(0xffffff));
-        for pixel in buoy_pixels(sway) {
-            let at = (
-                center.0 + (pixel.dx - BUOY_HALF_WIDTH) * side + ahead.0,
-                center.1 + pixel.dy * side + ahead.1,
-            );
-            let tint = if pixel.red { red } else { white };
-            d.draw_rectangle(at.0, at.1, side, side, color(tint));
-        }
-    }
-
     fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
         let texture = &self.frames(id, 0)[0];
         (texture.width, texture.height)
@@ -573,7 +569,9 @@ impl BattleView {
         let label_scale = world_text_scale(frame.scale);
         let mut scratch = self.scratch.borrow_mut();
         let scratch = &mut *scratch;
+        draw_stats::section(Category::Effects);
         self.draw_ripples(d, frame.ripples, zoom, &to_screen);
+        draw_stats::section(Category::Units);
         self.draw_crates(d, game, tick, zoom, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         let mut overheads = Vec::new();
@@ -584,6 +582,9 @@ impl BattleView {
             let active = game.active_unit() == Some(unit.id) && game.phase() == Phase::Action;
             let reaction = frame.reactions.of(unit.id).filter(|_| unit.alive);
             let mood = reaction.map(|reaction| reaction.mood);
+            let rect = unit.rect();
+            liquid_rows_into(game.world(), rect, &mut scratch.rows);
+            let buoy = buoy_row(unit, &scratch.rows);
             let pose = UnitPose {
                 alive: unit.alive,
                 motion: unit.motion,
@@ -591,12 +592,12 @@ impl BattleView {
                 moving: frame.tracker.is_moving(unit.id, tick),
                 aiming: active,
                 hurt: frame.tracker.is_hurt(unit.id, tick),
-                in_water: unit.alive && surroundings(game.world(), unit.rect()).in_water,
+                in_water: unit.alive && surroundings(game.world(), rect).in_water,
+                floating: buoy.is_some(),
                 mood,
             };
             let id = unit_sprite(&pose);
             let (width, height) = self.sprite_size(id);
-            let rect = unit.rect();
             let center_x = (rect.min_x + rect.max_x + 1) / 2;
             let ahead = frame.blend.map_or((0, 0), |blend| {
                 pixel_offset(blend.motion.unit_lead(unit, blend.alpha), zoom)
@@ -607,7 +608,11 @@ impl BattleView {
             } else {
                 0
             };
-            let origin = (base.0 + ahead.0 + wall_shift, base.1 + ahead.1);
+            let lift = buoy.map_or(0, |surface| buoy_lift(rect, surface));
+            let origin = (
+                base.0 + ahead.0 + wall_shift,
+                base.1 + ahead.1 + (lift as f32 * zoom).round() as i32,
+            );
             let team = self.team_index(unit.player);
             let shake = match (reaction, frame.animations) {
                 (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
@@ -623,8 +628,7 @@ impl BattleView {
                 zoom,
                 mirrored: unit.facing == Facing::Left,
             };
-            let bottom_row = rect.max_y + 1;
-            liquid_rows_into(game.world(), rect, &mut scratch.rows);
+            let bottom_row = rect.max_y + 1 + lift;
             scratch.veil.clear();
             scratch.veil.extend(
                 scratch
@@ -637,11 +641,6 @@ impl BattleView {
                 veil: &scratch.veil,
             };
             self.draw_unit(d, id, unit.player, &placement, &look);
-            if let Some(surface) = buoy_row(unit, &scratch.rows) {
-                let waist = to_screen((center_x, surface - 1));
-                let sway = buoy_sway(frame.seconds, frame.animations);
-                self.draw_buoy(d, waist, zoom, (ahead, sway));
-            }
             if active
                 && game.charging()
                 && game.selected_weapon().spec().aiming == Aiming::AngleAndPower
@@ -722,11 +721,14 @@ impl BattleView {
             );
         }
         self.draw_flyovers(d, frame, &to_screen);
+        draw_stats::section(Category::Effects);
         if let Some(guide) = frame.guide {
             self.draw_guide(d, guide, zoom, &to_screen);
         }
         self.draw_crosshair(d, game, zoom, &to_screen);
+        draw_stats::section(Category::Particles);
         self.draw_grains(d, frame.particles, zoom, &to_screen);
+        draw_stats::section(Category::Effects);
         if frame.light {
             self.draw_lights(d, frame.effects, zoom, &to_screen);
         }
@@ -794,54 +796,77 @@ impl BattleView {
                 &over.hp_label,
                 gap,
             );
-            let tint = Color::new(255, 255, 255, (spec.alpha * 255.0).round() as u8);
-            self.draw_tinted(
+            self.draw_bubble(
                 d,
-                SpriteId::EmoteBubble,
-                &Placement::neutral(0, (x, y), zoom),
-                tint,
+                ui,
+                &BubbleFace {
+                    emote: spec.emote,
+                    line: spec.line,
+                    alpha: spec.alpha,
+                },
+                (x, y),
+                (zoom, label_scale),
             );
-            let icon_at = (
-                x + (ICON_INSET.0 as f32 * zoom).round() as i32,
-                y + (ICON_INSET.1 as f32 * zoom).round() as i32,
+        }
+    }
+
+    pub fn draw_bubble(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        spec: &BubbleFace,
+        (x, y): (i32, i32),
+        (zoom, label_scale): (f32, i32),
+    ) {
+        let gap = zoom.round() as i32;
+        let size = (BUBBLE_SIZE as f32 * zoom).round() as i32;
+        let tint = Color::new(255, 255, 255, (spec.alpha * 255.0).round() as u8);
+        self.draw_tinted(
+            d,
+            SpriteId::EmoteBubble,
+            &Placement::neutral(0, (x, y), zoom),
+            tint,
+        );
+        let icon_at = (
+            x + (ICON_INSET.0 as f32 * zoom).round() as i32,
+            y + (ICON_INSET.1 as f32 * zoom).round() as i32,
+        );
+        self.draw_tinted(
+            d,
+            SpriteId::EmoteIcon,
+            &Placement::neutral(emote_of_frame(spec.emote), icon_at, zoom),
+            tint,
+        );
+        if let Some(line) = spec.line {
+            let text_width = ui.text_width(line, label_scale);
+            let text_height = ui.text_size(label_scale);
+            let pad = gap * 2;
+            let box_width = text_width + 2 * pad;
+            let box_height = text_height + 2 * pad;
+            let left = x + size / 2 - box_width / 2;
+            let top = y - gap - box_height;
+            let outline = faded(palette_color('k').unwrap_or(theme().background), spec.alpha);
+            d.draw_rectangle(
+                left - gap,
+                top - gap,
+                box_width + 2 * gap,
+                box_height + 2 * gap,
+                color(outline),
             );
-            self.draw_tinted(
+            d.draw_rectangle(
+                left,
+                top,
+                box_width,
+                box_height,
+                color(faded(theme().panel, spec.alpha)),
+            );
+            ui.draw_text(
                 d,
-                SpriteId::EmoteIcon,
-                &Placement::neutral(emote_of_frame(spec.emote), icon_at, zoom),
-                tint,
+                line,
+                (left + pad, top + pad),
+                label_scale,
+                faded(theme().text, spec.alpha),
             );
-            if let Some(line) = spec.line {
-                let text_width = ui.text_width(line, label_scale);
-                let text_height = ui.text_size(label_scale);
-                let pad = gap * 2;
-                let box_width = text_width + 2 * pad;
-                let box_height = text_height + 2 * pad;
-                let left = x + size / 2 - box_width / 2;
-                let top = y - gap - box_height;
-                let outline = faded(palette_color('k').unwrap_or(theme().background), spec.alpha);
-                d.draw_rectangle(
-                    left - gap,
-                    top - gap,
-                    box_width + 2 * gap,
-                    box_height + 2 * gap,
-                    color(outline),
-                );
-                d.draw_rectangle(
-                    left,
-                    top,
-                    box_width,
-                    box_height,
-                    color(faded(theme().panel, spec.alpha)),
-                );
-                ui.draw_text(
-                    d,
-                    line,
-                    (left + pad, top + pad),
-                    label_scale,
-                    faded(theme().text, spec.alpha),
-                );
-            }
         }
     }
 
@@ -872,15 +897,18 @@ impl BattleView {
         zoom: f32,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
+        draw_stats::record_state_change();
         let mut additive = d.begin_blend_mode(BlendMode::BLEND_ADDITIVE);
         for light in effects.lights() {
             let center = to_screen((light.x, light.y));
             for (scale, strength) in LIGHT_LAYERS {
+                draw_stats::record_shape();
                 let radius = (light.radius * scale * zoom).round();
                 let alpha = (strength * light.intensity * 255.0).round() as u8;
                 additive.draw_circle(center.0, center.1, radius, Color::new(255, 150, 60, alpha));
             }
         }
+        draw_stats::record_state_change();
     }
 
     fn draw_flyovers(
@@ -894,17 +922,20 @@ impl BattleView {
         let width = game.world().width();
         let plane_frame = (frame.seconds / PLANE_FRAME_SECONDS) as usize;
         for flyover in game.flyovers() {
-            let (id, team) = match flyover.kind {
-                FlyoverKind::Transport | FlyoverKind::Supply => (SpriteId::PlaneCargo, 0),
-                FlyoverKind::Strike { owner } => (
-                    SpriteId::PlaneJet,
-                    game.units()
-                        .get(usize::from(owner))
-                        .map_or(0, |unit| self.team_index(unit.player)),
-                ),
+            let bay = game.bay(flyover);
+            let id = plane_sprite(flyover.kind, bay.open);
+            let team = match flyover.kind {
+                FlyoverKind::Transport | FlyoverKind::Supply => 0,
+                FlyoverKind::Strike { owner } => game
+                    .units()
+                    .get(usize::from(owner))
+                    .map_or(0, |unit| self.team_index(unit.player)),
             };
             let (sprite_width, _) = self.sprite_size(id);
             let center = plane_center_x(flyover, game.tick(), width, alpha);
+            if let Some(emerging) = bay.emerging {
+                self.draw_emerging(d, frame, emerging, center, to_screen);
+            }
             let left = (center - sprite_width as f32 / 2.0).round() as i32;
             let origin = to_screen((left, flyover.top(game.world().height())));
             let placement = Placement {
@@ -915,6 +946,55 @@ impl BattleView {
                 mirrored: plane_mirrored(flyover),
             };
             self.draw_sprite(d, id, &placement);
+        }
+    }
+
+    fn draw_emerging(
+        &self,
+        d: &mut impl RaylibDraw,
+        frame: &WorldFrame,
+        emerging: Emerging,
+        center: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let game = frame.game;
+        let zoom = frame.camera.zoom;
+        let row = cargo_bay_row(game.world().height());
+        let column = center.round() as i32;
+        let tick = game.tick();
+        match emerging.cargo {
+            Cargo::Unit(id) => {
+                let Some(unit) = game.units().get(usize::from(id)) else {
+                    return;
+                };
+                let sprite = SpriteId::UnitFall;
+                let (width, height) = self.sprite_size(sprite);
+                let bottom = row + emerging.percent * UNIT_HEIGHT / 100;
+                let placement = Placement {
+                    team: self.team_index(unit.player),
+                    frame: self.animation(sprite, tick),
+                    at: to_screen((column - width / 2, bottom - height)),
+                    zoom,
+                    mirrored: false,
+                };
+                let look = UnitLook {
+                    tint: burn_tint(false),
+                    veil: &[],
+                };
+                self.draw_unit(d, sprite, unit.player, &placement, &look);
+            }
+            Cargo::Crate { kind, .. } => {
+                let sprite = crate_sprite(kind);
+                let (width, height) = self.sprite_size(sprite);
+                let bottom = row + emerging.percent * CRATE_SIZE / 100;
+                let origin = to_screen((column - width / 2, bottom - height));
+                self.draw_sprite(
+                    d,
+                    sprite,
+                    &Placement::neutral(self.animation(sprite, tick), origin, zoom),
+                );
+            }
+            Cargo::Missile { .. } => {}
         }
     }
 
@@ -938,7 +1018,8 @@ impl BattleView {
                 id,
                 &Placement::neutral(self.animation(id, tick), origin, zoom),
             );
-            if !supply.grounded {
+            let bay_row = cargo_bay_row(game.world().height());
+            if !supply.grounded && parachute_open(supply.pos.y, bay_row) {
                 let (chute_width, chute_height) = self.sprite_size(SpriteId::Parachute);
                 let chute = to_screen((
                     supply.pos.x + (CRATE_SIZE - chute_width) / 2,
@@ -1086,8 +1167,12 @@ impl BattleView {
             if selected {
                 d.draw_rectangle_lines(row.x, row.y, row.w, row.h, color(colors.accent));
             }
-            let at = (row.x + 2 * scale, row.y + (row.h - ui.text_size(scale)) / 2);
-            ui.draw_text(d, &row_text(index), at, scale, colors.text);
+            let text_area = ViewRect {
+                x: row.x + 2 * scale,
+                w: (row.w - 2 * scale).max(0),
+                ..*row
+            };
+            ui.draw_label(d, &row_text(index), &text_area, scale, colors.text);
         }
     }
 
@@ -1369,7 +1454,36 @@ mod tests {
             started: 0,
             from_left,
             cargo: Vec::<Cargo>::new(),
+            released_at: None,
         }
+    }
+
+    #[test]
+    fn cargo_door_opens_before_release() {
+        assert_eq!(
+            plane_sprite(FlyoverKind::Transport, false),
+            SpriteId::PlaneCargo
+        );
+        assert_eq!(
+            plane_sprite(FlyoverKind::Transport, true),
+            SpriteId::PlaneCargoOpen
+        );
+        assert_eq!(
+            plane_sprite(FlyoverKind::Supply, true),
+            SpriteId::PlaneCargoOpen
+        );
+        assert_eq!(
+            plane_sprite(FlyoverKind::Strike { owner: 0 }, true),
+            SpriteId::PlaneJet
+        );
+    }
+
+    #[test]
+    fn parachutes_open_a_few_cells_below_the_bay() {
+        assert!(!parachute_open(40, 40));
+        assert!(!parachute_open(43, 40));
+        assert!(parachute_open(44, 40));
+        assert!(parachute_open(90, 40));
     }
 
     #[test]
@@ -1383,9 +1497,12 @@ mod tests {
         let spots = plane_spots(&flyovers, 40, 400, 300, 0.0);
         assert_eq!(spots.len(), 2);
         assert_eq!(spots[0].x, plane_center_x(&cargo, 40, 400, 0.0));
-        assert_eq!(spots[0].y, cargo_top(300) as f32 + PLANE_CARGO_HEIGHT / 2.0);
+        assert_eq!(
+            spots[0].y,
+            cargo_top(300) as f32 + CARGO_HEIGHT as f32 / 2.0
+        );
         assert_eq!(spots[1].x, plane_center_x(&jet, 40, 400, 0.0));
-        assert_eq!(spots[1].y, jet_top(300) as f32 + PLANE_JET_HEIGHT / 2.0);
+        assert_eq!(spots[1].y, jet_top(300) as f32 + JET_HEIGHT as f32 / 2.0);
         assert!(plane_spots(&[], 40, 400, 300, 0.0).is_empty());
     }
 

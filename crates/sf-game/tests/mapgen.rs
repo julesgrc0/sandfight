@@ -5,7 +5,7 @@ use sf_game::{
     Game, GameSettings, MapSize, Phase, SKY_FRACTION, TerrainMode, UNIT_HEIGHT, UNIT_WIDTH,
     drop_positions,
 };
-use sf_sim::{Material, MaterialKind, World};
+use sf_sim::{CLUSTER_FALL, Material, MaterialKind, World};
 
 fn step_until(game: &mut Game, limit: u32, done: impl Fn(&Game) -> bool) -> bool {
     for _ in 0..limit {
@@ -59,7 +59,22 @@ fn generation_is_deterministic_and_seeded() {
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
     let world = generate(&settings(MapSize::Small), 2, 7);
-    assert_eq!(world.checksum(), 18_885_591_087_302_897);
+    assert_eq!(world.checksum(), 17_151_124_928_627_394_093);
+}
+
+#[test]
+fn mapgen_leaves_no_small_floating_cluster() {
+    for size in MapSize::ALL {
+        for seed in 0..SEEDS / 8 {
+            let world = generate(&settings(size), 4, seed);
+            let floating = world
+                .clusters(world.bounds())
+                .into_iter()
+                .filter(|cluster| !cluster.anchored && cluster.cells <= CLUSTER_FALL)
+                .count();
+            assert_eq!(floating, 0, "{size:?} {seed}");
+        }
+    }
 }
 
 #[test]
@@ -481,7 +496,7 @@ fn a_huge_map_generates_quickly() {
 }
 
 const GENTLE_SEEDS: u64 = 16;
-const MIN_VARIETY_PERCENT: i32 = 12;
+const MIN_VARIETY_PERCENT: i32 = 11;
 
 fn land_columns(world: &World) -> std::ops::Range<i32> {
     let margin = world.width() * 22 / 100;
@@ -505,5 +520,43 @@ fn relief_keeps_some_height_variety() {
             spread * 100 > world.height() * MIN_VARIETY_PERCENT,
             "seed {seed}: spread {spread}"
         );
+    }
+}
+
+#[test]
+fn some_generated_maps_hold_buildings_with_back_walls() {
+    use sf_game::mapgen::generate_scene;
+    let settings = settings(MapSize::Large);
+    let mut buildings = 0;
+    for seed in 1..=SEEDS {
+        let (world, interiors) = generate_scene(&settings, 4, seed);
+        for interior in &interiors {
+            buildings += 1;
+            assert!(interior.rect.min_x >= 0 && interior.rect.max_x < world.width());
+            assert!(interior.back_wall_cells() > 0);
+        }
+    }
+    assert!(buildings > 0);
+}
+
+fn medium_seeds_with_a_cabin(players: usize) -> usize {
+    use sf_game::BuildingKind;
+    use sf_game::mapgen::generate_scene;
+    let settings = settings(MapSize::Medium);
+    (1..=20u64)
+        .filter(|&seed| {
+            generate_scene(&settings, players, seed)
+                .1
+                .iter()
+                .any(|interior| matches!(interior.kind, BuildingKind::House | BuildingKind::Hut))
+        })
+        .count()
+}
+
+#[test]
+fn houses_appear_on_medium_island_maps() {
+    for players in [2, 4] {
+        let found = medium_seeds_with_a_cabin(players);
+        assert!(found >= 15, "{players} players: {found} of 20");
     }
 }

@@ -3,14 +3,18 @@ use crate::home::people::bounded;
 use crate::home::{span, unit};
 use sf_core::Rng;
 use sf_game::spawn::land_span;
-use sf_game::{CARGO_TOP, CRATE_SIZE};
+use sf_game::tuning::{PARACHUTE_OPEN_TICKS, RELEASE_OPEN_TICKS, TICKS_PER_SECOND};
+use sf_game::{CARGO_HEIGHT, CARGO_TOP, CRATE_SIZE};
 use sf_sim::World;
 
 pub const PLANE_SPEED: f32 = 90.0;
 pub const PLANE_START_DELAY: f32 = 0.3;
 pub const PLANE_ENTRY_X: f32 = -30.0;
 pub const PLANE_EXIT_X: f32 = 350.0;
-pub const PLANE_HEIGHT: i32 = 9;
+pub const PLANE_HEIGHT: i32 = CARGO_HEIGHT;
+pub const RELEASE_OPEN_SECONDS: f32 = RELEASE_OPEN_TICKS as f32 / TICKS_PER_SECOND as f32;
+pub const PARACHUTE_OPEN_CELLS: f32 =
+    FALL_SPEED * PARACHUTE_OPEN_TICKS as f32 / TICKS_PER_SECOND as f32;
 pub const FALL_SPEED: f32 = 30.0;
 pub const LIFETIME_SECONDS: f32 = 30.0;
 pub const RELEASE_MIN: f32 = 60.0;
@@ -30,6 +34,27 @@ pub struct Cargo {
     release_x: f32,
     delay: f32,
     released: bool,
+    kind: SupplyKind,
+}
+
+impl Cargo {
+    fn seconds_to_release(&self) -> f32 {
+        (self.release_x - self.x) / self.vx
+    }
+
+    pub fn bay_open(&self) -> bool {
+        self.delay <= 0.0 && self.seconds_to_release().abs() <= RELEASE_OPEN_SECONDS
+    }
+
+    pub fn emerging(&self) -> Option<(SupplyKind, f32)> {
+        if self.released || self.delay > 0.0 {
+            return None;
+        }
+        let left = self.seconds_to_release();
+        (0.0..=RELEASE_OPEN_SECONDS)
+            .contains(&left)
+            .then(|| (self.kind, 1.0 - left / RELEASE_OPEN_SECONDS))
+    }
 }
 
 #[derive(Copy, Clone, Debug)]
@@ -108,6 +133,11 @@ impl CargoDrop {
             .find(|x| dry_surface(world, *x as i32).is_some())
             .unwrap_or((low + high) / 2.0);
         let rightwards = self.rng.chance(1, 2);
+        let kind = if unit(&mut self.rng) < 0.5 {
+            SupplyKind::Weapon
+        } else {
+            SupplyKind::Health
+        };
         self.supply = None;
         self.plane = Some(Cargo {
             x: if rightwards {
@@ -123,6 +153,7 @@ impl CargoDrop {
             release_x,
             delay: PLANE_START_DELAY,
             released: false,
+            kind,
         });
     }
 
@@ -144,11 +175,7 @@ impl CargoDrop {
         let crossed = (before - plane.release_x) * (plane.x - plane.release_x) <= 0.0;
         if !plane.released && crossed {
             plane.released = true;
-            let kind = if unit(&mut self.rng) < 0.5 {
-                SupplyKind::Weapon
-            } else {
-                SupplyKind::Health
-            };
+            let kind = plane.kind;
             self.supply = Some(Supply {
                 x: plane.release_x as i32 - CRATE_SIZE / 2,
                 y: (CARGO_TOP + PLANE_HEIGHT) as f32,
@@ -215,6 +242,49 @@ mod tests {
         assert!(released);
         assert!(rests_on_something(&world, landed.x, landed.y as i32));
         assert!(landed.bottom_y() < world.height() as f32);
+    }
+
+    #[test]
+    fn cargo_door_opens_before_release() {
+        let world = generated_map(3);
+        let mut cargo = CargoDrop::new(5);
+        cargo.start(&world);
+        let mut history = Vec::new();
+        let mut release = None;
+        for index in 0..(10 * 60) {
+            cargo.step(&world, 1.0 / 60.0);
+            if release.is_none() && cargo.supply().is_some() {
+                release = Some(index);
+            }
+            history.push(cargo.plane().is_some_and(Cargo::bay_open));
+        }
+        let release = release.expect("released");
+        let window = RELEASE_OPEN_TICKS as usize;
+        assert!(
+            history[release - window + 2..=release + window - 2]
+                .iter()
+                .all(|open| *open)
+        );
+        assert!(!history[release - window - 3]);
+        assert!(!history[release + window + 3]);
+    }
+
+    #[test]
+    fn crate_slides_out_before_it_falls() {
+        let world = generated_map(3);
+        let mut cargo = CargoDrop::new(5);
+        cargo.start(&world);
+        let mut last = None;
+        for _ in 0..(10 * 60) {
+            cargo.step(&world, 1.0 / 60.0);
+            if let Some((_, progress)) = cargo.plane().and_then(Cargo::emerging) {
+                assert!(cargo.supply().is_none());
+                assert!((0.0..=1.0).contains(&progress));
+                assert!(last.is_none_or(|previous| progress >= previous));
+                last = Some(progress);
+            }
+        }
+        assert!(last.is_some_and(|progress| progress > 0.9));
     }
 
     #[test]

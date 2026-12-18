@@ -1,9 +1,13 @@
 use crate::home::Home;
+use crate::home::drop::{PARACHUTE_OPEN_CELLS, PLANE_HEIGHT, SupplyKind};
 use crate::home::people::{Doing, Mode, Person};
 use crate::reactions::{Emote, Mood};
 use crate::sprites::{UnitPose, unit_sprite};
+use sf_assets::look::Look as SpriteLook;
 use sf_assets::{Catalog, SpriteId};
+use sf_core::hash32;
 use sf_game::{CARGO_TOP, CRATE_SIZE, JET_TOP, Motion};
+use sf_sim::World;
 
 pub const FRAME_SECONDS: f32 = 8.0 / 60.0;
 pub const PLANE_FRAME_SECONDS: f32 = 0.1;
@@ -14,7 +18,12 @@ pub const HELD_LIFT: i32 = 3;
 pub const BODY_WIDTH: i32 = 5;
 pub const BODY_HEIGHT: i32 = 9;
 
-pub const SPRITES: [SpriteId; 18] = [
+pub const SPRITES: [SpriteId; 24] = [
+    SpriteId::SkySun,
+    SpriteId::DecorFir,
+    SpriteId::DecorTree,
+    SpriteId::DecorPumpkin,
+    SpriteId::DecorFlowers,
     SpriteId::UnitIdle,
     SpriteId::UnitWalk,
     SpriteId::UnitJump,
@@ -27,6 +36,7 @@ pub const SPRITES: [SpriteId; 18] = [
     SpriteId::WeaponRockWall,
     SpriteId::PlaneJet,
     SpriteId::PlaneCargo,
+    SpriteId::PlaneCargoOpen,
     SpriteId::ProjMissile,
     SpriteId::CrateWeapon,
     SpriteId::CrateHealth,
@@ -93,6 +103,7 @@ fn pose_of(person: &Person) -> UnitPose {
         aiming: person.doing == Doing::Work,
         hurt: false,
         in_water: person.mode == Mode::Water,
+        floating: false,
         mood,
     }
 }
@@ -172,13 +183,38 @@ fn person_items(
     }
 }
 
+fn supply_sprite(kind: SupplyKind) -> SpriteId {
+    match kind {
+        SupplyKind::Weapon => SpriteId::CrateWeapon,
+        SupplyKind::Health => SpriteId::CrateHealth,
+    }
+}
+
 fn sky_items(home: &Home, items: &mut Vec<Placed>) {
     let sizes = &home.sizes;
     let clock = home.clock;
     if let Some(plane) = home.cargo.plane() {
         let (width, _) = sizes.of(SpriteId::PlaneCargo);
+        if let Some((kind, progress)) = plane.emerging() {
+            let id = supply_sprite(kind);
+            let (crate_width, crate_height) = sizes.of(id);
+            items.push(Placed {
+                id,
+                frame: 0,
+                team: 0,
+                x: plane.x.round() as i32 - crate_width / 2,
+                y: CARGO_TOP + PLANE_HEIGHT - crate_height
+                    + (progress * crate_height as f32).round() as i32,
+                mirrored: false,
+            });
+        }
+        let id = if plane.bay_open() {
+            SpriteId::PlaneCargoOpen
+        } else {
+            SpriteId::PlaneCargo
+        };
         items.push(Placed {
-            id: SpriteId::PlaneCargo,
+            id,
             frame: frame_of(clock, 0.0, PLANE_FRAME_SECONDS),
             team: 0,
             x: (plane.x - width as f32 / 2.0).round() as i32,
@@ -187,10 +223,7 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
         });
     }
     if let Some(supply) = home.cargo.supply() {
-        let id = match supply.kind {
-            crate::home::drop::SupplyKind::Weapon => SpriteId::CrateWeapon,
-            crate::home::drop::SupplyKind::Health => SpriteId::CrateHealth,
-        };
+        let id = supply_sprite(supply.kind);
         let (width, height) = sizes.of(id);
         items.push(Placed {
             id,
@@ -200,7 +233,8 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
             y: supply.y.floor() as i32 + CRATE_SIZE - height,
             mirrored: false,
         });
-        if !supply.grounded {
+        let opened = supply.y - (CARGO_TOP + PLANE_HEIGHT) as f32 >= PARACHUTE_OPEN_CELLS;
+        if !supply.grounded && opened {
             let (chute_width, chute_height) = sizes.of(SpriteId::Parachute);
             items.push(Placed {
                 id: SpriteId::Parachute,
@@ -236,6 +270,96 @@ fn sky_items(home: &Home, items: &mut Vec<Placed>) {
     }
 }
 
+const FIR_COUNT: i32 = 8;
+const TREE_COUNT: i32 = 6;
+const PUMPKIN_COUNT: i32 = 7;
+const FLOWER_COUNT: i32 = 12;
+const DECOR_MARGIN: i32 = 6;
+const SUN_DIVISOR: (i32, i32) = (8, 8);
+const DECOR_SALT: u32 = 0xDEC0;
+
+#[derive(Clone, Debug)]
+pub struct DecorPlan {
+    pub id: SpriteId,
+    pub spots: Vec<(i32, i32)>,
+}
+
+fn flat_ground(world: &World, column: i32, half_width: i32) -> Option<i32> {
+    let row = crate::home::ground::dry_surface(world, column)?;
+    (column - half_width..=column + half_width)
+        .all(|x| crate::home::ground::dry_surface(world, x).is_some_and(|r| (r - row).abs() <= 1))
+        .then_some(row)
+}
+
+pub fn decor_plan(look: SpriteLook, seed: u64, home: &Home) -> DecorPlan {
+    let (id, count) = match look {
+        SpriteLook::Hiver | SpriteLook::Noel | SpriteLook::NouvelAn => {
+            (SpriteId::DecorFir, FIR_COUNT)
+        }
+        SpriteLook::Ete | SpriteLook::FeteNationale | SpriteLook::Automne => {
+            (SpriteId::DecorTree, TREE_COUNT)
+        }
+        SpriteLook::Halloween => (SpriteId::DecorPumpkin, PUMPKIN_COUNT),
+        SpriteLook::Printemps | SpriteLook::Paques | SpriteLook::SaintValentin => {
+            (SpriteId::DecorFlowers, FLOWER_COUNT)
+        }
+    };
+    let width = home.plan.width();
+    let half_width = home.sizes.of(id).0 / 2 + 1;
+    let slot = ((width - 2 * DECOR_MARGIN) / count).max(1);
+    let spots = (0..count)
+        .filter_map(|index| {
+            let roll = hash32(seed as u32, (seed >> 32) as u32, DECOR_SALT + index as u32);
+            (0..slot).find_map(|attempt| {
+                let offset = (roll % slot as u32) as i32 + attempt;
+                let column = DECOR_MARGIN + index * slot + offset % slot;
+                flat_ground(&home.plan, column, half_width).map(|row| (column, row))
+            })
+        })
+        .collect();
+    DecorPlan { id, spots }
+}
+
+fn stands_on_ground(world: &World, column: i32, row: i32, half_width: i32) -> bool {
+    use crate::home::ground::{cell, supports};
+    (column - half_width..=column + half_width)
+        .all(|x| supports(cell(world, x, row + 1)) || supports(cell(world, x, row + 2)))
+        && crate::home::ground::dry_surface(world, column) == Some(row)
+}
+
+pub fn decor_items<'a>(home: &'a Home, plan: &'a DecorPlan) -> impl Iterator<Item = Placed> + 'a {
+    let (width, height) = home.sizes.of(plan.id);
+    plan.spots.iter().filter_map(move |&(column, row)| {
+        stands_on_ground(&home.world, column, row, width / 2).then_some(Placed {
+            id: plan.id,
+            frame: 0,
+            team: 0,
+            x: column - width / 2,
+            y: row + 1 - height,
+            mirrored: column % 2 == 0,
+        })
+    })
+}
+
+pub fn sun_item(
+    look: SpriteLook,
+    sizes: &SpriteSizes,
+    view: (i32, i32, i32, i32),
+) -> Option<Placed> {
+    if !matches!(look, SpriteLook::Ete | SpriteLook::FeteNationale) {
+        return None;
+    }
+    let (width, height) = sizes.of(SpriteId::SkySun);
+    Some(Placed {
+        id: SpriteId::SkySun,
+        frame: 0,
+        team: 0,
+        x: view.0 + view.2 / SUN_DIVISOR.0 - width / 2,
+        y: view.1 + view.3 / SUN_DIVISOR.1 - height / 2,
+        mirrored: false,
+    })
+}
+
 pub fn placements(home: &Home, animated: bool) -> Vec<Placed> {
     let mut items = Vec::new();
     if animated {
@@ -250,6 +374,77 @@ pub fn placements(home: &Home, animated: bool) -> Vec<Placed> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decor_follows_the_look() {
+        assert_eq!(
+            decor_plan(SpriteLook::Hiver, 1, &Home::new(3, false)).id,
+            SpriteId::DecorFir
+        );
+        assert_eq!(
+            decor_plan(SpriteLook::Noel, 1, &Home::new(3, false)).id,
+            SpriteId::DecorFir
+        );
+        assert_eq!(
+            decor_plan(SpriteLook::Ete, 1, &Home::new(3, false)).id,
+            SpriteId::DecorTree
+        );
+        assert_eq!(
+            decor_plan(SpriteLook::Automne, 1, &Home::new(3, false)).id,
+            SpriteId::DecorTree
+        );
+        assert_eq!(
+            decor_plan(SpriteLook::Halloween, 1, &Home::new(3, false)).id,
+            SpriteId::DecorPumpkin
+        );
+        assert_eq!(
+            decor_plan(SpriteLook::Printemps, 1, &Home::new(3, false)).id,
+            SpriteId::DecorFlowers
+        );
+    }
+
+    #[test]
+    fn decor_stands_on_dry_ground_inside_the_map() {
+        let home = Home::new(3, false);
+        let plan = decor_plan(SpriteLook::Ete, 3, &home);
+        for item in decor_items(&home, &plan) {
+            let (width, height) = home.sizes.of(item.id);
+            let column = item.x + width / 2;
+            let row = crate::home::ground::dry_surface(&home.world, column).unwrap();
+            assert_eq!(item.y + height, row + 1);
+            assert!((0..home.world.width()).contains(&column));
+        }
+    }
+
+    #[test]
+    fn decor_hides_when_the_ground_is_dug_away() {
+        let mut home = Home::new(3, false);
+        let plan = decor_plan(SpriteLook::Printemps, 3, &home);
+        assert!(!plan.spots.is_empty());
+        let before = decor_items(&home, &plan).count();
+        assert_eq!(before, plan.spots.len());
+        let (column, row) = plan.spots[0];
+        for y in row + 1..home.world.height() {
+            home.world.place(column, y, sf_sim::Material::Empty);
+        }
+        let reach = home.sizes.of(plan.id).0 / 2;
+        let unsupported = plan
+            .spots
+            .iter()
+            .filter(|spot| (spot.0 - column).abs() <= reach)
+            .count();
+        assert_eq!(decor_items(&home, &plan).count(), before - unsupported);
+    }
+
+    #[test]
+    fn sun_shines_only_in_summer_looks() {
+        let sizes = SpriteSizes::load();
+        let map = (0, 0, 416, 216);
+        assert!(sun_item(SpriteLook::Ete, &sizes, map).is_some());
+        assert!(sun_item(SpriteLook::FeteNationale, &sizes, map).is_some());
+        assert!(sun_item(SpriteLook::Hiver, &sizes, map).is_none());
+        assert!(sun_item(SpriteLook::Halloween, &sizes, map).is_none());
+    }
 
     #[test]
     fn static_scene_shows_only_idle_people() {

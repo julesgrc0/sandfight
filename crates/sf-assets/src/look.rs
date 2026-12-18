@@ -10,11 +10,13 @@ const HELMET_COLUMNS: std::ops::RangeInclusive<u32> = 2..=5;
 const OUTLINE_KEY: char = 'k';
 const SNOW_KEY: char = 'w';
 const SNOW_SHADE_KEY: char = 'm';
-const SNOW_SPRITES: [SpriteId; 5] = [
+const SNOW_SPRITES: [SpriteId; 7] = [
+    SpriteId::DecorFir,
     SpriteId::CrateWeapon,
     SpriteId::CrateHealth,
     SpriteId::Parachute,
     SpriteId::PlaneCargo,
+    SpriteId::PlaneCargoOpen,
     SpriteId::PlaneJet,
 ];
 
@@ -73,17 +75,33 @@ fn recolors(look: Look, id: SpriteId) -> &'static [(char, char)] {
         (SpriteId::CrateWeapon, Look::Halloween) => &[('e', 'z'), ('p', 'z'), ('q', 'r')],
         (SpriteId::CrateWeapon, Look::Paques) => &[('e', 'B'), ('p', 'C'), ('q', 'D')],
         (SpriteId::CrateWeapon, Look::SaintValentin) => &[('e', 'c'), ('p', 'c'), ('q', 'r')],
-        (SpriteId::PlaneCargo, Look::Printemps) => &[('d', 'B'), ('e', 'G'), ('f', 'H')],
-        (SpriteId::PlaneCargo, Look::Automne) => &[('d', 'c'), ('e', 'r'), ('f', 't')],
-        (SpriteId::PlaneCargo, Look::Hiver) => &[('d', 'm'), ('e', 'n'), ('f', 'o')],
-        (SpriteId::PlaneCargo, Look::Noel) => &[('d', 'l'), ('e', 'r'), ('f', 't'), ('m', 'y')],
-        (SpriteId::PlaneCargo, Look::NouvelAn) => &[('d', 'n'), ('e', 'o'), ('f', 'N'), ('m', 'y')],
-        (SpriteId::PlaneCargo, Look::Halloween) => {
+        (SpriteId::PlaneCargo | SpriteId::PlaneCargoOpen, Look::Printemps) => {
+            &[('d', 'B'), ('e', 'G'), ('f', 'H')]
+        }
+        (SpriteId::PlaneCargo | SpriteId::PlaneCargoOpen, Look::Automne) => {
+            &[('d', 'c'), ('e', 'r'), ('f', 't')]
+        }
+        (SpriteId::PlaneCargo | SpriteId::PlaneCargoOpen, Look::Hiver) => {
+            &[('d', 'm'), ('e', 'n'), ('f', 'o')]
+        }
+        (SpriteId::PlaneCargo | SpriteId::PlaneCargoOpen, Look::Noel) => {
+            &[('d', 'l'), ('e', 'r'), ('f', 't'), ('m', 'y')]
+        }
+        (SpriteId::PlaneCargo | SpriteId::PlaneCargoOpen, Look::NouvelAn) => {
+            &[('d', 'n'), ('e', 'o'), ('f', 'N'), ('m', 'y')]
+        }
+        (SpriteId::PlaneCargo | SpriteId::PlaneCargoOpen, Look::Halloween) => {
             &[('d', 'i'), ('e', 'j'), ('f', 'k'), ('m', 'z')]
         }
-        (SpriteId::PlaneCargo, Look::Paques) => &[('d', 'B'), ('e', 'u'), ('f', 'v')],
-        (SpriteId::PlaneCargo, Look::SaintValentin) => &[('d', 'w'), ('e', 'l'), ('f', 't')],
-        (SpriteId::PlaneCargo, Look::FeteNationale) => &[('d', 'w'), ('e', 'x'), ('f', 'N')],
+        (SpriteId::PlaneCargo | SpriteId::PlaneCargoOpen, Look::Paques) => {
+            &[('d', 'B'), ('e', 'u'), ('f', 'v')]
+        }
+        (SpriteId::PlaneCargo | SpriteId::PlaneCargoOpen, Look::SaintValentin) => {
+            &[('d', 'w'), ('e', 'l'), ('f', 't')]
+        }
+        (SpriteId::PlaneCargo | SpriteId::PlaneCargoOpen, Look::FeteNationale) => {
+            &[('d', 'w'), ('e', 'x'), ('f', 'N')]
+        }
         (SpriteId::PlaneJet, Look::Halloween) => &[('h', 'i'), ('i', 'j')],
         (SpriteId::Parachute, Look::Printemps) => &[('l', 'G'), ('t', 'H')],
         (SpriteId::Parachute, Look::Ete) => &[('w', 'y'), ('l', 'z'), ('t', 'r')],
@@ -107,6 +125,9 @@ fn recolors(look: Look, id: SpriteId) -> &'static [(char, char)] {
             | SpriteId::CloudPuff,
             Look::Automne,
         ) => &[('m', 'g')],
+        (SpriteId::DecorTree, Look::Automne) => &[('G', 'z'), ('H', 'r'), ('b', 'y')],
+        (SpriteId::DecorFlowers, Look::SaintValentin) => &[('y', 'l'), ('w', 'c')],
+        (SpriteId::SkyBat, Look::Halloween) => &[('k', 'h'), ('j', 'z')],
         (SpriteId::SkyBoat, Look::FeteNationale) => &[('r', 'x'), ('t', 'N')],
         _ => &[],
     }
@@ -365,6 +386,20 @@ mod tests {
     }
 
     #[test]
+    fn winter_firs_wear_snow_and_noel_firs_wear_ornaments() {
+        let catalog = Catalog::load();
+        let base = catalog.render(SpriteId::DecorFir, 0, Team::Red);
+        let winter = styled(&catalog, SpriteId::DecorFir, 0, Team::Red, Look::Hiver);
+        let noel = styled(&catalog, SpriteId::DecorFir, 0, Team::Red, Look::Noel);
+        assert_ne!(base, winter);
+        assert_ne!(winter, noel);
+        assert_eq!(
+            base,
+            styled(&catalog, SpriteId::DecorFir, 0, Team::Red, Look::Ete)
+        );
+    }
+
+    #[test]
     fn changed_sprites_lists_every_touched_sprite() {
         let winter = changed_sprites(Look::Hiver);
         for id in [
@@ -372,6 +407,7 @@ mod tests {
             SpriteId::CrateHealth,
             SpriteId::Parachute,
             SpriteId::PlaneCargo,
+            SpriteId::PlaneCargoOpen,
             SpriteId::PlaneJet,
         ] {
             assert!(winter.contains(&id), "{}", id.name());
@@ -385,7 +421,8 @@ mod tests {
                 SpriteId::CrateWeapon,
                 SpriteId::CrateHealth,
                 SpriteId::Parachute,
-                SpriteId::PlaneCargo
+                SpriteId::PlaneCargo,
+                SpriteId::PlaneCargoOpen
             ]
         );
         for look in Look::ALL {

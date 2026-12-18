@@ -178,6 +178,7 @@ mod tests {
             filled_caves: 0,
             anchors: Vec::new(),
             routes: Vec::new(),
+            interiors: Vec::new(),
         }
     }
 

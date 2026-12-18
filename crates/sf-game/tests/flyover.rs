@@ -4,7 +4,10 @@ use sf_core::{Fx, IVec2};
 use sf_game::tuning::{
     AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, SUPPLY_CROSSING_TICKS, airstrike_start_y,
 };
-use sf_game::tuning::{PLANE_MARGIN, TRANSPORT_CROSSING_TICKS};
+use sf_game::tuning::{
+    CARGO_HEIGHT, CRATE_SIZE, JET_HEIGHT, PLANE_MARGIN, RELEASE_OPEN_TICKS,
+    TRANSPORT_CROSSING_TICKS, UNIT_WIDTH, cargo_bay_row, cargo_top, jet_top,
+};
 use sf_game::{
     Buttons, Command, CrateRate, Flyover, FlyoverKind, Game, GameEvent, GameSettings, LoadError,
     MapSize, Motion, Phase, TickInput, Unit, UnitControl, WeaponKind, damage_units, step_unit,
@@ -19,6 +22,7 @@ fn flyover(from_left: bool) -> Flyover {
         started: 10,
         from_left,
         cargo: Vec::new(),
+        released_at: None,
     }
 }
 
@@ -96,7 +100,8 @@ fn transport_drops_every_unit_in_flight_order() {
             if released_at[id].is_none() && unit.motion != Motion::Aboard {
                 released_at[id] = Some(game.tick());
                 assert_eq!(unit.motion, Motion::Parachute);
-                assert_eq!(unit.pos.floor(), planned[id]);
+                assert_eq!(unit.pos.floor().y, cargo_bay_row(game.world().height()));
+                assert_eq!(unit.pos.floor().x, planned[id].x);
             }
         }
         if released_at.iter().all(Option::is_some) {
@@ -401,7 +406,7 @@ fn version_three_saves_are_rejected() {
 }
 
 #[test]
-fn planes_fly_lower_than_before() {
+fn planes_stay_inside_the_sky_without_overlapping() {
     for size in MapSize::ALL {
         let height = size.dimensions().1;
         let cargo = flyover(true);
@@ -409,16 +414,102 @@ fn planes_fly_lower_than_before() {
             kind: FlyoverKind::Strike { owner: 0 },
             ..flyover(true)
         };
-        let supply = Flyover {
-            kind: FlyoverKind::Supply,
-            ..flyover(true)
-        };
-        for plane in [&cargo, &supply, &jet] {
-            let top = plane.top(height);
-            assert!(top >= height * 10 / 100, "{size:?} {top}");
-            assert!(top <= height * 20 / 100, "{size:?} {top}");
-        }
-        assert_eq!(jet.top(height), cargo.top(height) + 2);
-        assert_eq!(airstrike_start_y(height), jet.top(height) + 7);
+        assert_eq!(cargo.top(height), cargo_top(height));
+        assert_eq!(jet.top(height), jet_top(height));
+        assert!(jet.top(height) >= 0);
+        assert!(
+            jet.top(height) + JET_HEIGHT <= cargo.top(height),
+            "{size:?}"
+        );
+        assert!(cargo_bay_row(height) <= height / 5, "{size:?}");
+        assert_eq!(cargo_bay_row(height), cargo.top(height) + CARGO_HEIGHT);
+        assert_eq!(airstrike_start_y(height), jet.top(height) + JET_HEIGHT);
     }
+}
+
+#[test]
+fn dropped_crates_appear_under_the_plane() {
+    let mut game = frequent_game();
+    for _ in 0..40_000 {
+        game.step(&idle());
+        if let Some(supply) = game.crates().first() {
+            let plane = game
+                .flyovers()
+                .iter()
+                .find(|flyover| flyover.kind == FlyoverKind::Supply)
+                .expect("supply plane still flying");
+            let center = plane.center_x(game.tick(), game.world().width());
+            assert_eq!(supply.pos.y, cargo_bay_row(game.world().height()));
+            assert!((supply.pos.x + CRATE_SIZE / 2 - center).abs() <= 3);
+            return;
+        }
+    }
+    panic!("no crate dropped");
+}
+
+#[test]
+fn dropped_units_leave_from_the_cargo_bay() {
+    let mut game = dropping_game(crowded_settings(), 2);
+    let row = cargo_bay_row(game.world().height());
+    let mut released = vec![false; game.units().len()];
+    for _ in 0..1000 {
+        let before = game
+            .flyovers()
+            .first()
+            .map(|plane| plane.center_x(game.tick(), game.world().width()));
+        game.step(&idle());
+        for unit in game.units() {
+            let index = usize::from(unit.id);
+            if released[index] || unit.motion == Motion::Aboard {
+                continue;
+            }
+            released[index] = true;
+            let before = before.expect("plane in flight");
+            assert_eq!(unit.pos.floor().y, row);
+            let unit_center = unit.pos.floor().x + UNIT_WIDTH / 2;
+            assert!((unit_center - before).abs() <= 4);
+        }
+        if aboard_count(&game) == 0 {
+            break;
+        }
+    }
+    assert!(released.iter().all(|&done| done));
+}
+
+#[test]
+fn bay_opens_before_each_release_and_closes_after() {
+    let mut game = dropping_game(
+        GameSettings {
+            units_per_player: 1,
+            ..calm_settings()
+        },
+        2,
+    );
+    let mut was_open = false;
+    let mut closed_after_last = false;
+    for _ in 0..1000 {
+        let Some(plane) = game.flyovers().first() else {
+            break;
+        };
+        let bay = game.bay(plane);
+        if let Some(emerging) = bay.emerging {
+            assert!(bay.open);
+            assert!((0..=100).contains(&emerging.percent));
+        }
+        if plane.cargo.is_empty()
+            && plane
+                .released_at
+                .is_some_and(|at| game.tick() > at + u64::from(RELEASE_OPEN_TICKS))
+        {
+            assert!(!bay.open);
+            closed_after_last = true;
+        }
+        was_open |= bay.open;
+        if !was_open {
+            assert!(bay.emerging.is_none());
+        }
+        game.step(&idle());
+    }
+    assert!(was_open);
+    assert!(closed_after_last);
 }

@@ -15,14 +15,21 @@ pub mod bindings;
 pub mod brush;
 pub mod calendar;
 pub mod camera;
+pub mod camera_mode;
+pub mod chat_table;
 pub mod compact_plan;
 pub mod controls;
 pub mod cues;
 pub mod deeplink;
 pub mod dev;
+pub mod draw_stats;
 pub mod effects;
 pub mod escape;
+pub mod fit;
+#[cfg(test)]
+mod fit_audit;
 pub mod follow;
+pub mod fringe;
 pub mod gamepad;
 pub mod general_settings;
 pub mod gfx;
@@ -52,6 +59,7 @@ pub mod resize;
 pub mod reveal;
 pub mod ripples;
 pub mod sandbox;
+pub mod scene_view;
 pub mod scenery;
 pub mod scenery_view;
 pub mod screens;
@@ -75,6 +83,7 @@ pub mod touch_view;
 pub mod ui;
 pub mod upload;
 pub mod volume;
+pub mod weather;
 #[cfg(target_os = "emscripten")]
 #[allow(unsafe_code)]
 pub mod web;

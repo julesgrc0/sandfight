@@ -2,9 +2,9 @@
 
 Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art et en pair-à-pair. Rust + raylib, pour le Web (wasm), macOS, Windows et Linux.
 
-- Conception : [docs/DESIGN.md](docs/DESIGN.md)
-- Choix techniques : [docs/DECISIONS.md](docs/DECISIONS.md)
-- Mesures de performance : [docs/PERF.md](docs/PERF.md)
+- Architecture et mécanismes : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Performances (rapport et objectifs) : [docs/PERF.md](docs/PERF.md)
+- Assets : [docs/ASSETS.md](docs/ASSETS.md)
 
 ## Structure
 
@@ -39,6 +39,7 @@ Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il e
 - macOS et Linux : `curl -fsSL https://<owner>.github.io/<repo>/sh | sh`
 - Windows : `irm https://<owner>.github.io/<repo>/ps.txt | iex`
 - `cargo xtask site --release` construit le jeu web et le site dans `web/build` ; `BASE_PATH`, `PUBLIC_SITE_URL` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et les liens.
+- Crédits des ressources open source : page `https://<owner>.github.io/<repo>/credits`, données dans `web/src/lib/credits.ts`.
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
 
 ## Rejoindre une partie

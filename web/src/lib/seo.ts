@@ -22,6 +22,12 @@ export const pages: Record<string, PageSeo> = {
 		path: '/',
 		noindex: false
 	},
+	'/credits': {
+		title: 'Crédits - Sand Fight',
+		description: 'Les ressources open source utilisées par Sand Fight : police, icônes, moteur et bibliothèques.',
+		path: '/credits',
+		noindex: false
+	},
 	'/play': {
 		title: 'Jouer - Sand Fight',
 		description: DESCRIPTION,

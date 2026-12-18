@@ -5,9 +5,11 @@ pub mod noise;
 mod relief;
 mod structures;
 
+use crate::scene::BuildingInterior;
 use crate::settings::GameSettings;
 pub use island::sea_level;
 use noise::fold_seed;
+pub use relief::smooth_profile;
 use sf_core::{Rng, hash32};
 use sf_sim::{Material, World};
 
@@ -105,6 +107,7 @@ pub struct Layout {
     pub filled_caves: usize,
     pub caves: Vec<(i32, i32)>,
     pub tunnels: Vec<Vec<(i32, i32)>>,
+    pub interiors: Vec<BuildingInterior>,
 }
 
 pub struct Entrance {
@@ -128,6 +131,7 @@ pub(crate) struct Terrain {
     pub filled_caves: usize,
     pub anchors: Vec<(i32, i32)>,
     pub routes: Vec<Vec<(i32, i32)>>,
+    pub interiors: Vec<BuildingInterior>,
 }
 
 impl Terrain {
@@ -156,6 +160,15 @@ fn stage_seed(seed: u32, stage: u32) -> u32 {
 
 pub fn generate(settings: &GameSettings, player_count: usize, seed: u64) -> World {
     generate_with_entrances(settings, player_count, seed).0
+}
+
+pub fn generate_scene(
+    settings: &GameSettings,
+    player_count: usize,
+    seed: u64,
+) -> (World, Vec<BuildingInterior>) {
+    let (world, layout) = generate_with_entrances(settings, player_count, seed);
+    (world, layout.interiors)
 }
 
 pub fn generate_with_entrances(
@@ -205,6 +218,7 @@ pub fn generate_with_entrances(
     decor::tall_grass(&mut canvas, &terrain, decor_seed);
     decor::trees(&mut canvas, &mut terrain, &mut rng);
     let layout = Layout {
+        interiors: terrain.interiors,
         entrances: terrain.entrances,
         filled_caves: terrain.filled_caves,
         caves: terrain
@@ -236,6 +250,7 @@ fn into_world(canvas: &Canvas, seed: u64) -> World {
             }
         }
     }
+    world.prune_floating_clusters();
     world.wake_all();
     world
 }

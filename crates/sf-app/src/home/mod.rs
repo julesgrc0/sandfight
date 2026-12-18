@@ -13,10 +13,12 @@ use raid::{Blast, Raid};
 use rebuild::{CELLS_PER_TICK, ECONOMY_CELLS_PER_TICK, Rebuild};
 use scene::SpriteSizes;
 use sf_core::Rng;
-use sf_game::{GameSettings, MapSize, TerrainMode, mapgen};
-use sf_sim::World;
+use sf_game::{BuildingInterior, GameSettings, MapScene, MapSize, TerrainMode, mapgen};
+use sf_sim::{Material, World};
 
 pub const MAP_PLAYERS: usize = 2;
+pub const SNOW_ROWS: i32 = 6;
+pub const GRASS_ROWS: i32 = 3;
 pub const PICKUP_HEIGHT: f32 = 6.0;
 pub const WORK_REACH: f32 = 12.0;
 
@@ -28,17 +30,47 @@ pub fn span(rng: &mut Rng, low: f32, high: f32) -> f32 {
     low + (high - low) * unit(rng)
 }
 
+pub fn snow_over(world: &mut World, rows: i32) {
+    layer_over(world, rows, Material::Snow);
+}
+
+pub fn grass_over(world: &mut World, rows: i32) {
+    layer_over(world, rows, Material::Grass);
+}
+
+fn layer_over(world: &mut World, rows: i32, layer: Material) {
+    for x in 0..world.width() {
+        let top = (0..world.height()).find(|&y| ground::cell(world, x, y) != Material::Empty);
+        let Some(top) = top else {
+            continue;
+        };
+        if !ground::supports(ground::cell(world, x, top)) {
+            continue;
+        }
+        for y in top..top + rows {
+            if !ground::supports(ground::cell(world, x, y)) {
+                break;
+            }
+            world.place(x, y, layer);
+        }
+    }
+}
+
 pub fn map_size() -> (i32, i32) {
     MapSize::Small.dimensions()
 }
 
-pub fn generated_map(seed: u64) -> World {
+pub fn generated_scene(seed: u64) -> (World, Vec<BuildingInterior>) {
     let settings = GameSettings {
         map_size: MapSize::Small,
         terrain: TerrainMode::Generated,
         ..GameSettings::default()
     };
-    mapgen::generate(&settings, MAP_PLAYERS, seed)
+    mapgen::generate_scene(&settings, MAP_PLAYERS, seed)
+}
+
+pub fn generated_map(seed: u64) -> World {
+    generated_scene(seed).0
 }
 
 #[derive(Clone, Debug, Default)]
@@ -51,6 +83,7 @@ pub struct Events {
 pub struct Home {
     pub world: World,
     pub plan: World,
+    pub scene: MapScene,
     pub cycle: HomeCycle,
     pub raid: Raid,
     pub cargo: CargoDrop,
@@ -64,7 +97,7 @@ pub struct Home {
 
 impl Home {
     pub fn new(seed: u64, economy: bool) -> Home {
-        let plan = generated_map(seed);
+        let (plan, interiors) = generated_scene(seed);
         let world = plan.clone();
         let mut crowd = People::new(seed ^ 0x0511_1A6E, FULL_COUNT, &world);
         crowd.active = if economy { ECONOMY_COUNT } else { FULL_COUNT };
@@ -73,6 +106,7 @@ impl Home {
         Home {
             world,
             plan,
+            scene: MapScene::default().with_interiors(interiors),
             cycle: HomeCycle::new(),
             raid: Raid::new(seed ^ 0xB0AB_5EED),
             cargo,
@@ -83,6 +117,40 @@ impl Home {
             targets: Vec::new(),
             economy,
         }
+    }
+
+    pub fn new_for(seed: u64, theme: crate::calendar::Theme) -> Home {
+        let mut home = Home::new(seed, false);
+        let look = crate::look::Look::resolve(None, theme).sprites();
+        if matches!(
+            look,
+            sf_assets::look::Look::Hiver
+                | sf_assets::look::Look::Noel
+                | sf_assets::look::Look::NouvelAn
+        ) {
+            home.cover_in_snow(SNOW_ROWS);
+        }
+        if matches!(
+            look,
+            sf_assets::look::Look::Printemps
+                | sf_assets::look::Look::Ete
+                | sf_assets::look::Look::Paques
+                | sf_assets::look::Look::FeteNationale
+                | sf_assets::look::Look::SaintValentin
+        ) {
+            home.cover_in_grass(GRASS_ROWS);
+        }
+        home
+    }
+
+    pub fn cover_in_grass(&mut self, rows: i32) {
+        grass_over(&mut self.world, rows);
+        grass_over(&mut self.plan, rows);
+    }
+
+    pub fn cover_in_snow(&mut self, rows: i32) {
+        snow_over(&mut self.world, rows);
+        snow_over(&mut self.plan, rows);
     }
 
     pub fn phase(&self) -> HomePhase {
@@ -203,6 +271,79 @@ impl Home {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn winter_homes_are_blanketed_in_snow() {
+        use crate::calendar::{Holiday, Theme};
+        use sf_game::Season;
+        for theme in [Theme::Season(Season::Hiver), Theme::Holiday(Holiday::Noel)] {
+            let home = Home::new_for(5, theme);
+            let snowy = (0..home.world.width())
+                .filter(|&x| {
+                    let top = (0..home.world.height())
+                        .find(|&y| ground::cell(&home.world, x, y) != Material::Empty);
+                    top.is_some_and(|y| ground::cell(&home.world, x, y) == Material::Snow)
+                })
+                .count();
+            assert!(snowy > home.world.width() as usize / 2, "{theme:?}");
+            assert_eq!(home.plan.checksum(), {
+                let mut again = Home::new_for(5, theme);
+                again.world.step();
+                again.plan.checksum()
+            });
+        }
+        let autumn = Home::new_for(5, Theme::Season(Season::Automne));
+        assert_eq!(
+            autumn.world.checksum(),
+            Home::new(5, false).world.checksum()
+        );
+    }
+
+    #[test]
+    fn green_homes_get_three_rows_of_grass_on_the_exposed_ground() {
+        use crate::calendar::{Holiday, Theme};
+        use sf_game::Season;
+        let themes = [
+            Theme::Season(Season::Printemps),
+            Theme::Season(Season::Ete),
+            Theme::Holiday(Holiday::Paques),
+            Theme::Holiday(Holiday::FeteNationale),
+            Theme::Holiday(Holiday::SaintValentin),
+        ];
+        for theme in themes {
+            let home = Home::new_for(5, theme);
+            let mut grassy = 0;
+            for x in 0..home.world.width() {
+                let top = (0..home.world.height())
+                    .find(|&y| ground::cell(&home.world, x, y) != Material::Empty);
+                let Some(top) = top else {
+                    continue;
+                };
+                if ground::cell(&home.world, x, top) == Material::Grass {
+                    grassy += 1;
+                    for row in 0..GRASS_ROWS {
+                        let material = ground::cell(&home.world, x, top + row);
+                        assert!(
+                            material == Material::Grass || !ground::supports(material),
+                            "{theme:?} {x} {row} {material:?}"
+                        );
+                    }
+                }
+            }
+            assert!(grassy > home.world.width() as usize / 2, "{theme:?}");
+        }
+        for theme in [
+            Theme::Season(Season::Automne),
+            Theme::Holiday(Holiday::Halloween),
+        ] {
+            let home = Home::new_for(5, theme);
+            assert_eq!(
+                home.world.checksum(),
+                Home::new(5, false).world.checksum(),
+                "{theme:?}"
+            );
+        }
+    }
+
     use super::*;
     use sf_sim::MaterialKind;
 
@@ -336,7 +477,7 @@ mod tests {
 
     #[test]
     fn fleeing_people_spread_out() {
-        let mut home = Home::new(36, false);
+        let mut home = Home::new(41, false);
         let (first, last) = sf_game::spawn::land_span(&home.world);
         while home.phase() != HomePhase::Raid {
             home.tick(STEP);

@@ -1,4 +1,4 @@
-use crate::compact_plan::{compact_plan, is_compact};
+use crate::compact_plan::{compact_button, compact_plan, is_compact};
 use crate::layout::Rect;
 use crate::menu_plan::{EDGE, MenuMetrics};
 use crate::particles::XorShift;
@@ -82,9 +82,8 @@ pub fn seat_cell(cell: Rect, metrics: &MenuMetrics) -> SeatCell {
     }
 }
 
-fn option_rows(x: i32, width: i32, top: i32, metrics: &MenuMetrics) -> [OptionRow; 3] {
+fn option_rows(x: i32, width: i32, top: i32, button: i32, metrics: &MenuMetrics) -> [OptionRow; 3] {
     let scale = metrics.scale;
-    let button = metrics.button() * scale;
     let gap = metrics.gap() * scale;
     std::array::from_fn(|index| {
         let y = top + index as i32 * (button + gap);
@@ -117,10 +116,10 @@ fn swatch_row(
     y: i32,
     columns: i32,
     row: i32,
+    button: i32,
     metrics: &MenuMetrics,
 ) -> Vec<Rect> {
     let scale = metrics.scale;
-    let button = metrics.button() * scale;
     let gap = metrics.gap() * scale;
     let each = (width - gap * (columns - 1)) / columns;
     (0..columns)
@@ -135,7 +134,7 @@ fn swatch_row(
 
 fn compact_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
     let scale = metrics.scale;
-    let button = metrics.button() * scale;
+    let button = compact_button(screen, metrics) * scale;
     let gap = metrics.gap() * scale;
     let plan = compact_plan(screen, metrics, false, true);
     let body = plan.body;
@@ -150,6 +149,7 @@ fn compact_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
             body.y,
             COMPACT_SWATCH_COLUMNS,
             row,
+            button,
             &metrics,
         ));
     }
@@ -166,7 +166,13 @@ fn compact_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
         },
         zoom: COMPACT_ZOOM * scale,
         swatches: std::array::from_fn(|index| swatches[index]),
-        rows: option_rows(right_x, right_width, body.y + 2 * (button + gap), &metrics),
+        rows: option_rows(
+            right_x,
+            right_width,
+            body.y + 2 * (button + gap),
+            button,
+            &metrics,
+        ),
         shuffle: Rect {
             x: body.x,
             y: body.y + body.h - button,
@@ -179,9 +185,14 @@ fn compact_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
 
 fn wide_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
     let scale = metrics.scale;
-    let button = metrics.button() * scale;
     let gap = metrics.gap() * scale;
     let pad = CARD_PAD * scale;
+    let roomy = metrics.button() * scale;
+    let button = if 6 * (roomy + gap) + 2 * pad <= screen.1 {
+        roomy
+    } else {
+        metrics.compact_button() * scale
+    };
     let width = (CARD_WIDTH * scale).min(screen.0 - 2 * EDGE * scale);
     let height = 6 * button + 6 * gap + 2 * pad;
     let card = Rect {
@@ -198,7 +209,7 @@ fn wide_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
     let title_y = card.y + pad;
     let first_y = title_y + button + 2 * gap;
     let buttons_y = first_y + 4 * (button + gap);
-    let swatches = swatch_row(right_x, right_width, first_y, 8, 0, &metrics);
+    let swatches = swatch_row(right_x, right_width, first_y, 8, 0, button, &metrics);
     let buttons_each = (inner_width - 2 * gap) / 3;
     let bottom = |column: i32| Rect {
         x: inner_x + column * (buttons_each + gap),
@@ -228,7 +239,13 @@ fn wide_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
         },
         zoom: WIDE_ZOOM * scale,
         swatches: std::array::from_fn(|index| swatches[index]),
-        rows: option_rows(right_x, right_width, first_y + button + gap, &metrics),
+        rows: option_rows(
+            right_x,
+            right_width,
+            first_y + button + gap,
+            button,
+            &metrics,
+        ),
         shuffle: bottom(0),
         confirm: bottom(2),
     }

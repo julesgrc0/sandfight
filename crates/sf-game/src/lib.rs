@@ -4,6 +4,7 @@ pub mod bot_planner;
 pub mod bot_terrain;
 #[cfg(test)]
 mod bot_tests;
+pub mod devtools;
 pub mod event;
 pub mod explosion;
 pub mod flyover;
@@ -15,9 +16,11 @@ pub mod objects;
 pub mod path;
 pub mod projectile;
 pub mod save;
+pub mod scene;
 pub mod season;
 pub mod settings;
 pub mod spawn;
+pub mod stress;
 pub mod trajectory;
 pub mod tuning;
 pub mod unit;
@@ -26,19 +29,26 @@ pub mod zones;
 
 pub use arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells};
 pub use bot::{Bot, BotLevel, BotState, ShotPlan, TurnPlan, simulated_ticks_last_plan};
+pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPlane};
 pub use event::GameEvent;
 pub use explosion::{ExplosionOutcome, apply_explosion, damage_units};
-pub use flyover::{Cargo, Flyover, FlyoverKind};
+pub use flyover::{Bay, Cargo, Emerging, Flyover, FlyoverKind};
 pub use game::{Drill, Game, Phase};
 pub use input::{Buttons, Command, TickInput};
 pub use objects::{CrateKind, Mine, SupplyCrate};
 pub use projectile::{Projectile, ProjectileStep, step_projectile};
 pub use save::LoadError;
+pub use scene::{
+    BuildingInterior, BuildingKind, DecorForm, DecorKind, DecorLook, DecorSprite, MapScene,
+    decor_look,
+};
 pub use season::{Season, SeasonMode};
 pub use settings::{AimGuide, CrateRate, GameSettings, MapSize, TerrainMode};
 pub use spawn::drop_positions;
 pub use trajectory::{Trajectory, aim_trajectory, sight_line};
 pub use tuning::*;
-pub use unit::{Facing, Motion, Unit, UnitControl, UnitStep, escape_direction, step_unit};
+pub use unit::{
+    Facing, Motion, Unit, UnitControl, UnitStep, escape_direction, step_unit, step_unit_reaching,
+};
 pub use weapon::{Aiming, Behavior, WeaponKind, WeaponSpec};
 pub use zones::{BuildCanvas, ZoneData, assemble_world, zone_rect};

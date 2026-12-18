@@ -6,6 +6,16 @@ const ACTION_WIDTH: i32 = 88;
 const COMPACT_HEIGHT: i32 = 240;
 const COMPACT_WIDTH: i32 = 360;
 
+const ROOMY_HEIGHT: i32 = 360;
+
+pub fn compact_button(screen: (i32, i32), metrics: MenuMetrics) -> i32 {
+    if screen.1 >= ROOMY_HEIGHT * metrics.scale {
+        metrics.button()
+    } else {
+        metrics.compact_button()
+    }
+}
+
 pub fn is_compact(screen: (i32, i32), metrics: MenuMetrics) -> bool {
     screen.1 < COMPACT_HEIGHT * metrics.scale || screen.0 < COMPACT_WIDTH * metrics.scale
 }
@@ -27,7 +37,7 @@ pub fn compact_plan(
 ) -> CompactPlan {
     let scale = metrics.scale;
     let edge = EDGE * scale;
-    let button = metrics.button() * scale;
+    let button = compact_button(screen, metrics) * scale;
     let gap = metrics.gap() * scale;
     let back = Rect {
         x: edge,
@@ -90,7 +100,8 @@ pub fn compact_plan(
 pub fn grid(body: Rect, metrics: MenuMetrics, columns: i32, rows: i32) -> Vec<Rect> {
     let scale = metrics.scale;
     let gap = metrics.gap() * scale;
-    let button = metrics.button() * scale;
+    let rows_height = (body.h - gap * (rows - 1).max(0)) / rows.max(1);
+    let button = rows_height.clamp(metrics.compact_button() * scale, metrics.button() * scale);
     let width = (body.w - gap * (columns - 1)) / columns;
     (0..rows)
         .flat_map(|row| {
@@ -215,27 +226,28 @@ mod tests {
     fn rule_labels_fit_their_cells_on_phones() {
         use sf_game::{AimGuide, GameSettings, MapSize, SeasonMode, TerrainMode};
         let font = sf_assets::Font::load();
-        let screen = (667, 375);
-        let plan = compact_plan(screen, phone_metrics(), true, true);
-        let cells = grid(plan.body, phone_metrics(), 2, 4);
         let mut settings = GameSettings::default();
-        for size in MapSize::ALL {
-            for mode in TerrainMode::ALL {
-                for seasons in SeasonMode::ALL {
-                    for guide in AimGuide::ALL {
-                        settings.map_size = size;
-                        settings.terrain = mode;
-                        settings.seasons = seasons;
-                        settings.aim_guide = guide;
-                        for (index, label) in
-                            crate::setup::rule_labels(&settings).iter().enumerate()
-                        {
-                            let (width, _) = font.measure(label);
-                            assert!(
-                                width as i32 * 2 + 4 * 2 * 2 <= cells[index].w,
-                                "{label} {width} {}",
-                                cells[index].w
-                            );
+        for screen in PHONES {
+            let plan = compact_plan(screen, phone_metrics(), true, true);
+            let cells = grid(plan.body, phone_metrics(), 2, 4);
+            for size in MapSize::ALL {
+                for mode in TerrainMode::ALL {
+                    for seasons in SeasonMode::ALL {
+                        for guide in AimGuide::ALL {
+                            settings.map_size = size;
+                            settings.terrain = mode;
+                            settings.seasons = seasons;
+                            settings.aim_guide = guide;
+                            for (index, label) in
+                                crate::setup::rule_labels(&settings).iter().enumerate()
+                            {
+                                let (width, _) = font.measure(label);
+                                assert!(
+                                    width as i32 * 2 + 4 * 2 * 2 <= cells[index].w,
+                                    "{label} {width} {}",
+                                    cells[index].w
+                                );
+                            }
                         }
                     }
                 }

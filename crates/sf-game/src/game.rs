@@ -6,18 +6,19 @@ use crate::input::{Buttons, Command, TickInput};
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
 use crate::projectile::{Projectile, ProjectileStep, step_projectile};
+use crate::scene::{BuildingInterior, MapScene};
 use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, DRILL_TICKS,
     DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, LAUNCH_OFFSET,
-    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
-    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
+    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, OUTSIDE_REACH, PLACE_OFFSET, POWER_TICKS,
+    PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
     SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND, TURN_INTRO_TICKS,
     WIND_MAX,
 };
-use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit};
+use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_reaching};
 use crate::weapon::{Aiming, Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Angle, Fx, FxVec2, IRect, IVec2, Rng};
@@ -88,6 +89,8 @@ pub struct Game {
     pub(crate) lava_level: i32,
     pub(crate) season: Option<Season>,
     pub(crate) flyovers: Vec<Flyover>,
+    #[serde(skip)]
+    pub(crate) scene: MapScene,
 }
 
 pub(crate) fn aim_direction(unit: &Unit) -> FxVec2 {
@@ -175,6 +178,7 @@ impl Game {
             lava_level: 0,
             season: None,
             flyovers: Vec::new(),
+            scene: MapScene::scan(map, map.seed()),
             settings,
         };
         game.begin_season();
@@ -218,8 +222,20 @@ impl Game {
         &self.settings
     }
 
+    pub fn outside_reach(&self) -> i32 {
+        if self.settings.terrain == TerrainMode::Generated {
+            OUTSIDE_REACH
+        } else {
+            0
+        }
+    }
+
     pub fn world(&self) -> &World {
         &self.world
+    }
+
+    pub(crate) fn world_mut(&mut self) -> &mut World {
+        &mut self.world
     }
 
     pub fn take_render_dirty(&mut self) -> Vec<IRect> {
@@ -680,15 +696,17 @@ impl Game {
     }
 
     fn step_units(&mut self, buttons: Buttons) {
+        let reach = self.outside_reach();
         for index in 0..self.units.len() {
             let id = self.units[index].id;
             let control = self.unit_control(id, buttons);
-            let step = step_unit(
+            let step = step_unit_reaching(
                 &mut self.units[index],
                 &self.world,
                 control,
                 self.wind,
                 self.settings.fall_damage,
+                reach,
             );
             if step.jumped {
                 self.events.push(GameEvent::UnitJumped { unit: id });
@@ -999,16 +1017,28 @@ impl Game {
         Some(first as u8)
     }
 
-    fn fresh_world(&self) -> World {
+    fn fresh_world(&self) -> (World, Vec<BuildingInterior>) {
         if self.settings.terrain == TerrainMode::Generated {
             let round_seed = Rng::new(self.world.seed() ^ u64::from(self.round)).next_u64();
-            return mapgen::generate(&self.settings, self.player_count, round_seed);
+            return mapgen::generate_scene(&self.settings, self.player_count, round_seed);
         }
-        World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone())
+        let world = World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone());
+        (world, Vec::new())
+    }
+
+    pub fn scene(&self) -> &MapScene {
+        &self.scene
+    }
+
+    pub fn with_interiors(mut self, interiors: Vec<BuildingInterior>) -> Game {
+        self.scene = self.scene.with_interiors(interiors);
+        self
     }
 
     pub(crate) fn restart_round(&mut self) {
-        self.world = self.fresh_world();
+        let (world, interiors) = self.fresh_world();
+        self.scene = MapScene::scan(&world, world.seed()).with_interiors(interiors);
+        self.world = world;
         self.units.clear();
         self.projectiles.clear();
         self.drill = None;

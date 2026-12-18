@@ -1,7 +1,7 @@
 use crate::setup::{LocalSetup, Seat};
-use sf_core::{IRect, IVec2, Rng};
+use sf_core::{IRect, IVec2};
 use sf_game::launch::LaunchStep;
-use sf_game::mapgen::generate;
+use sf_game::mapgen::{generate_scene, smooth_profile};
 use sf_game::{
     Bot, BuildCanvas, Game, GameSettings, Phase, TerrainMode, TickInput, ZoneData, assemble_world,
     zone_rect,
@@ -12,33 +12,13 @@ const TICKS_PER_SECOND: u32 = 60;
 const MIN_HEIGHT_PERCENT: i32 = 30;
 const MAX_HEIGHT_PERCENT: i32 = 60;
 const ROCK_PERCENT: i32 = 40;
-const WAVE_SCALE: i32 = 1000;
-const LONG_PERIOD: (i32, i32) = (40, 90);
-const SHORT_PERIOD: (i32, i32) = (15, 35);
-
-fn triangle_wave(x: i32, period: i32) -> i32 {
-    let phase = x.rem_euclid(period);
-    let rise = if phase * 2 < period {
-        phase * 2
-    } else {
-        (period - phase) * 2
-    };
-    rise * WAVE_SCALE / period
-}
-
 pub fn bot_zone(rect: IRect, map_height: i32, seed: u64) -> Vec<(IVec2, Material)> {
-    let mut rng = Rng::new(seed);
-    let long = rng.range_i32(LONG_PERIOD.0, LONG_PERIOD.1);
-    let short = rng.range_i32(SHORT_PERIOD.0, SHORT_PERIOD.1);
-    let long_offset = rng.range_i32(0, long);
-    let short_offset = rng.range_i32(0, short);
     let lowest = map_height * MIN_HEIGHT_PERCENT / 100;
-    let span = map_height * MAX_HEIGHT_PERCENT / 100 - lowest;
+    let highest = map_height * MAX_HEIGHT_PERCENT / 100;
+    let profile = smooth_profile(seed, rect.max_x - rect.min_x + 1, lowest, highest);
     let mut cells = Vec::new();
     for x in rect.min_x..=rect.max_x {
-        let wave =
-            (triangle_wave(x + long_offset, long) + triangle_wave(x + short_offset, short)) / 2;
-        let height = lowest + span * wave / WAVE_SCALE;
+        let height = profile[(x - rect.min_x) as usize];
         let top = map_height - height;
         let rock_top = map_height - height * ROCK_PERCENT / 100;
         for y in top.max(rect.min_y)..=(map_height - 1).min(rect.max_y) {
@@ -179,16 +159,18 @@ impl HotSeatBuild {
         };
         let seats = self.setup.seats.clone();
         let started = clock();
-        let world = match self.setup.settings.terrain {
-            TerrainMode::Generated => generate(&self.setup.settings, seats.len(), self.seed),
-            TerrainMode::Drawn => {
-                assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed)
-            }
+        let (world, interiors) = match self.setup.settings.terrain {
+            TerrainMode::Generated => generate_scene(&self.setup.settings, seats.len(), self.seed),
+            TerrainMode::Drawn => (
+                assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed),
+                Vec::new(),
+            ),
         };
         let ended = clock();
         record("world", started, ended);
         let started = clock();
-        let game = Game::new(self.setup.settings.clone(), seats.len(), &world, self.seed);
+        let game = Game::new(self.setup.settings.clone(), seats.len(), &world, self.seed)
+            .with_interiors(interiors);
         let ended = clock();
         record("Game::new", started, ended);
         let started = clock();
@@ -382,6 +364,65 @@ mod tests {
         assert_eq!(build.visible_cells(), Some(zone_rect(width, height, 2, 1)));
         build.finish_current();
         assert_eq!(build.visible_cells(), None);
+    }
+
+    fn column_heights(rect: IRect, map_height: i32, seed: u64) -> Vec<i32> {
+        let cells = bot_zone(rect, map_height, seed);
+        (rect.min_x..=rect.max_x)
+            .map(|x| {
+                let top = cells
+                    .iter()
+                    .filter(|(position, _)| position.x == x)
+                    .map(|(position, _)| position.y)
+                    .min()
+                    .unwrap();
+                map_height - top
+            })
+            .collect()
+    }
+
+    fn drawn_rect() -> IRect {
+        IRect {
+            min_x: 100,
+            min_y: 0,
+            max_x: 399,
+            max_y: 299,
+        }
+    }
+
+    #[test]
+    fn bot_zone_is_smooth() {
+        for seed in 0..40u64 {
+            let heights = column_heights(drawn_rect(), 300, seed);
+            for pair in heights.windows(2) {
+                assert!((pair[0] - pair[1]).abs() <= 2, "seed {seed}");
+            }
+            for triple in heights.windows(3) {
+                let peak = triple[1] - triple[0].max(triple[2]);
+                assert!(peak <= 2, "seed {seed}");
+            }
+        }
+    }
+
+    #[test]
+    fn bot_zone_is_deterministic() {
+        assert_eq!(
+            bot_zone(drawn_rect(), 300, 9),
+            bot_zone(drawn_rect(), 300, 9)
+        );
+        assert_ne!(
+            bot_zone(drawn_rect(), 300, 9),
+            bot_zone(drawn_rect(), 300, 10)
+        );
+    }
+
+    #[test]
+    fn bot_zone_stays_within_its_height_band() {
+        for seed in 0..40u64 {
+            for height in column_heights(drawn_rect(), 300, seed) {
+                assert!((90..=180).contains(&height), "seed {seed} height {height}");
+            }
+        }
     }
 
     #[test]

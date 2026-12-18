@@ -12,7 +12,7 @@ pub const CONNECT_HINT_MS: u64 = 8_000;
 
 const MIN_ONLINE_PLAYERS: usize = 2;
 const HOST_LEFT_TEXT: &str = "L'hôte a quitté la partie";
-pub const CONNECT_HINT_TEXT: &str = "Connexion lente : vérifiez le code ou le réseau";
+pub const CONNECT_HINT_TEXT: &str = "Connexion lente : vérifiez le code";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JoinFormState {

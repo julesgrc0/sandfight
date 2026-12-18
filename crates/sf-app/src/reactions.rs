@@ -1,3 +1,5 @@
+use crate::chat_table::{ChatPool, table};
+use crate::fringe::inside_grid;
 use crate::particles::XorShift;
 use sf_core::IRect;
 use sf_game::{Game, GameEvent, Motion, Phase, Unit, WeaponKind};
@@ -16,105 +18,6 @@ const SNOW_COLD_PERIOD_SECONDS: f32 = 10.0;
 const HEAD_ROWS: i32 = 2;
 const HEAD_WATER_CELLS: usize = 3;
 const BODY_WATER_CELLS: usize = 4;
-
-const HURT_LINES: [&str; 8] = [
-    "Aïe !",
-    "Ouille !",
-    "Ça pique !",
-    "Hé, doucement !",
-    "J'ai mal !",
-    "Pas la tête !",
-    "Ça fait mal !",
-    "Outch !",
-];
-const RELIEF_LINES: [&str; 6] = [
-    "Ouf !",
-    "C'était moins une !",
-    "Même pas peur !",
-    "Pas cette fois !",
-    "Encore en vie !",
-    "Ça passe !",
-];
-const MISS_LINES: [&str; 8] = [
-    "Raté...",
-    "Zut !",
-    "Mince !",
-    "Presque !",
-    "Le vent, sûrement.",
-    "J'ai glissé !",
-    "Visée à revoir...",
-    "La prochaine sera la bonne !",
-];
-const MOCK_LINES: [&str; 10] = [
-    "Ha ha !",
-    "Raté !",
-    "Même pas mal !",
-    "Loupé !",
-    "Tu vises où ?",
-    "Même pas proche !",
-    "Encore raté !",
-    "Joli feu d'artifice !",
-    "Merci pour le spectacle !",
-    "C'est tout ?",
-];
-const HIT_LINES: [&str; 7] = [
-    "Yes !",
-    "Dans le mille !",
-    "Bien visé !",
-    "En plein dans le mille !",
-    "Touché !",
-    "Prends ça !",
-    "Joli coup !",
-];
-const FRIENDLY_LINES: [&str; 6] = [
-    "Oups !",
-    "Pardon !",
-    "Désolé, collègue !",
-    "C'était pas pour toi !",
-    "Mes excuses !",
-    "Mauvaise cible !",
-];
-const MOURN_LINES: [&str; 6] = [
-    "Non !",
-    "Repose en paix...",
-    "On te vengera !",
-    "Pas lui !",
-    "Adieu, l'ami...",
-    "Il était si jeune...",
-];
-const PANIC_LINES: [&str; 6] = [
-    "Au secours !",
-    "Sauve qui peut !",
-    "Courez !",
-    "Pas de panique !",
-    "Tous aux abris !",
-    "Ça va exploser !",
-];
-const DROWN_LINES: [&str; 6] = [
-    "Glou glou...",
-    "Glouglou !",
-    "Je sais pas nager !",
-    "Bloup !",
-    "Ça mouille !",
-    "Une bouée !",
-];
-const HOT_LINES: [&str; 6] = [
-    "Ça brûle !",
-    "Chaud chaud !",
-    "Chaud devant !",
-    "Je fonds !",
-    "De l'eau, vite !",
-    "Aïe, le feu !",
-];
-const COLD_LINES: [&str; 6] = [
-    "Brr...",
-    "Glagla !",
-    "Brrr...",
-    "Il fait froid !",
-    "J'ai les pieds gelés !",
-    "Vivement l'été !",
-];
-const NO_LINES: [&str; 0] = [];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mood {
@@ -189,6 +92,7 @@ pub struct Reactions {
     rng: XorShift,
     clock: f32,
     recent: Vec<&'static str>,
+    used: Vec<(&'static str, f32)>,
     bots: Vec<u8>,
     player_bubbles: bool,
 }
@@ -204,6 +108,21 @@ pub fn emote_of(mood: Mood) -> Emote {
         Mood::Sad => Emote::Sad,
         Mood::Relieved | Mood::Sweat => Emote::Sweat,
         Mood::Dizzy => Emote::Dizzy,
+    }
+}
+
+pub fn pool_of(mood: Mood) -> Option<ChatPool> {
+    match mood {
+        Mood::Hurt => Some(ChatPool::Hurt),
+        Mood::Drowning => Some(ChatPool::Drown),
+        Mood::Hot => Some(ChatPool::Hot),
+        Mood::Scared => Some(ChatPool::Panic),
+        Mood::Cold => Some(ChatPool::Cold),
+        Mood::Mock => Some(ChatPool::Mock),
+        Mood::Happy => Some(ChatPool::Hit),
+        Mood::Sad => Some(ChatPool::Miss),
+        Mood::Relieved => Some(ChatPool::Relief),
+        Mood::Laugh | Mood::Dizzy | Mood::Sweat => None,
     }
 }
 
@@ -272,6 +191,7 @@ fn count_in(world: &World, rect: IRect, rows: Option<i32>, wanted: &[Material]) 
 }
 
 pub fn surroundings(world: &World, rect: IRect) -> Surroundings {
+    let rect = inside_grid(rect, world.width());
     let below = IRect::new(rect.min_x, rect.max_y + 1, rect.max_x, rect.max_y + 1);
     Surroundings {
         head_under_water: count_in(world, rect, Some(HEAD_ROWS), &[Material::Water])
@@ -294,6 +214,28 @@ fn within(unit: &Unit, x: i32, y: i32, radius: i64) -> bool {
     dx * dx + dy * dy <= radius * radius
 }
 
+impl Emote {
+    pub const ALL: [Emote; 9] = [
+        Emote::Alert,
+        Emote::Laugh,
+        Emote::Cold,
+        Emote::Hot,
+        Emote::Sad,
+        Emote::Heart,
+        Emote::Dizzy,
+        Emote::Sweat,
+        Emote::Bubbles,
+    ];
+
+    pub fn name(self) -> &'static str {
+        sf_assets::EMOTE_NAMES[self as usize]
+    }
+
+    pub fn from_name(name: &str) -> Option<Emote> {
+        Emote::ALL.into_iter().find(|emote| emote.name() == name)
+    }
+}
+
 impl Reactions {
     pub fn new(seed: u32) -> Reactions {
         Reactions {
@@ -302,6 +244,7 @@ impl Reactions {
             rng: XorShift::new(seed),
             clock: 0.0,
             recent: Vec::new(),
+            used: Vec::new(),
             bots: Vec::new(),
             player_bubbles: false,
         }
@@ -353,11 +296,24 @@ impl Reactions {
         }
     }
 
+    fn ready(&self, line: &'static str) -> bool {
+        if self.recent.contains(&line) {
+            return false;
+        }
+        let cooldown = table().line(line).map_or(0, |found| found.cooldown);
+        cooldown == 0
+            || self
+                .used
+                .iter()
+                .find(|(text, _)| *text == line)
+                .is_none_or(|(_, at)| self.clock - at >= f32::from(cooldown))
+    }
+
     fn pick(&mut self, options: &[&'static str]) -> &'static str {
         let fresh: Vec<&'static str> = options
             .iter()
             .copied()
-            .filter(|line| !self.recent.contains(line))
+            .filter(|line| self.ready(line))
             .collect();
         let line = if fresh.is_empty() {
             self.recent
@@ -366,14 +322,40 @@ impl Reactions {
                 .find(|line| options.contains(line))
                 .unwrap_or(options[0])
         } else {
-            fresh[self.rng.next_u32() as usize % fresh.len()]
+            let weight = |line: &&'static str| {
+                table()
+                    .line(line)
+                    .map_or(1, |found| u32::from(found.weight))
+            };
+            let total: u32 = fresh.iter().map(weight).sum();
+            let mut roll = self.rng.next_u32() % total.max(1);
+            let mut chosen = fresh[0];
+            for candidate in &fresh {
+                let share = weight(candidate);
+                if roll < share {
+                    chosen = *candidate;
+                    break;
+                }
+                roll -= share;
+            }
+            chosen
         };
         self.recent.retain(|recent| *recent != line);
         self.recent.push(line);
         if self.recent.len() > RECENT_LINES {
             self.recent.remove(0);
         }
+        self.used.retain(|(text, _)| *text != line);
+        self.used.push((line, self.clock));
         line
+    }
+
+    pub fn trigger(&mut self, unit: &Unit, mood: Mood) {
+        let index = usize::from(unit.id);
+        self.fit(index + 1);
+        self.states[index].reaction = None;
+        self.states[index].last_line = None;
+        self.offer(unit, mood, pool_of(mood));
     }
 
     fn lines_showing(&self, except: usize) -> usize {
@@ -393,7 +375,7 @@ impl Reactions {
                 .is_none_or(|spoke| self.clock - spoke >= LINE_COOLDOWN_SECONDS)
     }
 
-    fn offer(&mut self, unit: &Unit, mood: Mood, lines: &[&'static str]) {
+    fn offer(&mut self, unit: &Unit, mood: Mood, lines: Option<ChatPool>) {
         if !unit.alive || unit.motion == Motion::Parachute {
             return;
         }
@@ -405,13 +387,11 @@ impl Reactions {
         if blocked {
             return;
         }
-        let speaks = !lines.is_empty() && self.bubbles_for(unit.player) && self.may_speak(index);
-        let line = if speaks {
+        let pool = lines.filter(|_| self.bubbles_for(unit.player) && self.may_speak(index));
+        let line = pool.map(|pool| {
             self.states[index].last_line = Some(self.clock);
-            Some(self.pick(lines))
-        } else {
-            None
-        };
+            self.pick(table().texts(pool))
+        });
         self.states[index].reaction = Some(Reaction {
             unit: unit.id,
             mood,
@@ -421,7 +401,7 @@ impl Reactions {
         });
     }
 
-    fn sustain(&mut self, unit: &Unit, mood: Mood, lines: &[&'static str]) {
+    fn sustain(&mut self, unit: &Unit, mood: Mood, lines: Option<ChatPool>) {
         let index = usize::from(unit.id);
         self.fit(index + 1);
         if let Some(current) = self.states[index].reaction.as_mut()
@@ -456,16 +436,16 @@ impl Reactions {
                     let reach = i64::from(radius + SCARE_MARGIN);
                     for unit in units {
                         if within(unit, x, y, reach) && !damaged.contains(&unit.id) {
-                            self.offer(unit, Mood::Scared, &NO_LINES);
+                            self.offer(unit, Mood::Scared, None);
                         }
                     }
                 }
                 GameEvent::UnitDamaged { unit, .. } => {
                     if let Some(victim) = units.get(usize::from(unit)) {
                         if landed.contains(&unit) {
-                            self.offer(victim, Mood::Dizzy, &NO_LINES);
+                            self.offer(victim, Mood::Dizzy, None);
                         } else {
-                            self.offer(victim, Mood::Hurt, &HURT_LINES);
+                            self.offer(victim, Mood::Hurt, Some(ChatPool::Hurt));
                         }
                         self.record_damage(victim);
                     }
@@ -489,19 +469,19 @@ impl Reactions {
                 GameEvent::UnitDied { unit } => self.mourn(units, unit),
                 GameEvent::CratePicked { unit, .. } => {
                     if let Some(picker) = units.get(usize::from(unit)) {
-                        self.offer(picker, Mood::Happy, &NO_LINES);
+                        self.offer(picker, Mood::Happy, None);
                     }
                 }
                 GameEvent::Teleported { unit } => {
                     if let Some(traveller) = units.get(usize::from(unit)) {
-                        self.offer(traveller, Mood::Dizzy, &NO_LINES);
+                        self.offer(traveller, Mood::Dizzy, None);
                     }
                 }
                 GameEvent::SuddenDeath { .. } => self.panic(units),
                 GameEvent::MineTriggered { x, y } => {
                     for unit in units {
                         if within(unit, x, y, i64::from(MINE_SCARE_RADIUS)) {
-                            self.offer(unit, Mood::Scared, &NO_LINES);
+                            self.offer(unit, Mood::Scared, None);
                         }
                     }
                 }
@@ -528,11 +508,11 @@ impl Reactions {
             return;
         };
         if watch.hit {
-            self.offer(shooter, Mood::Happy, &HIT_LINES);
+            self.offer(shooter, Mood::Happy, Some(ChatPool::Hit));
         } else if watch.friendly {
-            self.offer(shooter, Mood::Sad, &FRIENDLY_LINES);
+            self.offer(shooter, Mood::Sad, Some(ChatPool::Friendly));
         } else {
-            self.offer(shooter, Mood::Sad, &MISS_LINES);
+            self.offer(shooter, Mood::Sad, Some(ChatPool::Miss));
             self.amuse_enemies(units, watch.player);
         }
     }
@@ -548,9 +528,9 @@ impl Reactions {
         for rank in 0..wanted.min(enemies.len()) {
             let chosen = enemies.remove(self.rng.next_u32() as usize % enemies.len());
             if rank == 0 || self.rng.next_u32().is_multiple_of(2) {
-                self.offer(&units[chosen], Mood::Mock, &MOCK_LINES);
+                self.offer(&units[chosen], Mood::Mock, Some(ChatPool::Mock));
             } else {
-                self.offer(&units[chosen], Mood::Laugh, &NO_LINES);
+                self.offer(&units[chosen], Mood::Laugh, None);
             }
         }
     }
@@ -570,10 +550,10 @@ impl Reactions {
         }
         let speaker = mates[self.rng.next_u32() as usize % mates.len()];
         for index in mates {
-            let lines: &[&'static str] = if index == speaker {
-                &MOURN_LINES
+            let lines: Option<ChatPool> = if index == speaker {
+                Some(ChatPool::Mourn)
             } else {
-                &NO_LINES
+                None
             };
             self.offer(&units[index], Mood::Sad, lines);
         }
@@ -591,10 +571,10 @@ impl Reactions {
         }
         let speaker = alive[self.rng.next_u32() as usize % alive.len()];
         for index in alive {
-            let lines: &[&'static str] = if index == speaker {
-                &PANIC_LINES
+            let lines: Option<ChatPool> = if index == speaker {
+                Some(ChatPool::Panic)
             } else {
-                &NO_LINES
+                None
             };
             self.offer(&units[index], Mood::Scared, lines);
         }
@@ -611,7 +591,7 @@ impl Reactions {
                 continue;
             }
             if finished == Some(Mood::Scared) && self.rng.next_u32().is_multiple_of(2) {
-                self.offer(unit, Mood::Relieved, &RELIEF_LINES);
+                self.offer(unit, Mood::Relieved, Some(ChatPool::Relief));
             }
             self.sense_unit(unit, world, seconds);
         }
@@ -643,10 +623,10 @@ impl Reactions {
         let was_in_water = state.was_in_water;
         state.was_in_water = around.in_water;
         if around.head_under_water {
-            let lines: &[&'static str] = if self.states[index].dive_line_given {
-                &NO_LINES
+            let lines: Option<ChatPool> = if self.states[index].dive_line_given {
+                None
             } else {
-                &DROWN_LINES
+                Some(ChatPool::Drown)
             };
             self.sustain(unit, Mood::Drowning, lines);
             let spoke = self
@@ -659,10 +639,10 @@ impl Reactions {
             self.states[index].dive_line_given = false;
         }
         if around.burning {
-            self.sustain(unit, Mood::Hot, &HOT_LINES);
+            self.sustain(unit, Mood::Hot, Some(ChatPool::Hot));
         }
         if was_in_water && !around.in_water {
-            self.offer(unit, Mood::Cold, &COLD_LINES);
+            self.offer(unit, Mood::Cold, Some(ChatPool::Cold));
         }
         let state = &self.states[index];
         let chilled = around.on_snow
@@ -672,11 +652,11 @@ impl Reactions {
                 .is_none_or(|at| self.clock - at >= SNOW_COLD_PERIOD_SECONDS);
         if chilled {
             self.states[index].snow_cold_at = Some(self.clock);
-            self.offer(unit, Mood::Cold, &NO_LINES);
+            self.offer(unit, Mood::Cold, None);
         }
         if unit.hp <= LOW_HEALTH && self.clock >= self.states[index].next_sweat {
             self.states[index].next_sweat = self.clock + SWEAT_PERIOD_SECONDS;
-            self.offer(unit, Mood::Sweat, &NO_LINES);
+            self.offer(unit, Mood::Sweat, None);
         }
     }
 }
@@ -707,19 +687,28 @@ mod tests {
     }
 
     fn pools() -> [&'static [&'static str]; 11] {
-        [
-            &HURT_LINES,
-            &RELIEF_LINES,
-            &MISS_LINES,
-            &MOCK_LINES,
-            &HIT_LINES,
-            &FRIENDLY_LINES,
-            &MOURN_LINES,
-            &PANIC_LINES,
-            &DROWN_LINES,
-            &HOT_LINES,
-            &COLD_LINES,
-        ]
+        ChatPool::ALL.map(|pool| table().texts(pool))
+    }
+
+    #[test]
+    fn reactions_use_the_compiled_lines() {
+        let compiled = sf_assets::chat_data();
+        for pool in ChatPool::ALL {
+            let expected: Vec<&str> = compiled
+                .pool(pool.name())
+                .unwrap()
+                .lines
+                .iter()
+                .map(|line| line.text.as_str())
+                .collect();
+            assert_eq!(table().texts(pool), expected.as_slice());
+        }
+        let mut reactions = reactions();
+        let mut unit = Unit::new(0, 0, IVec2 { x: 5, y: 5 }, 100);
+        unit.motion = Motion::Grounded;
+        reactions.trigger(&unit, Mood::Hurt);
+        let line = reactions.of(0).unwrap().line.unwrap();
+        assert!(table().texts(ChatPool::Hurt).contains(&line));
     }
 
     #[test]
@@ -849,7 +838,11 @@ mod tests {
             &units,
         );
         assert_eq!(mood_of(&reactions, 2), Some(Mood::Hurt));
-        assert!(HURT_LINES.contains(&reactions.of(2).unwrap().line.unwrap()));
+        assert!(
+            table()
+                .texts(ChatPool::Hurt)
+                .contains(&reactions.of(2).unwrap().line.unwrap())
+        );
     }
 
     #[test]
@@ -874,7 +867,11 @@ mod tests {
         let mut reactions = reactions();
         reactions.observe_units(&[fired(0, WeaponKind::Rocket), turn_intro()], &units);
         assert_eq!(mood_of(&reactions, 0), Some(Mood::Sad));
-        assert!(MISS_LINES.contains(&reactions.of(0).unwrap().line.unwrap()));
+        assert!(
+            table()
+                .texts(ChatPool::Miss)
+                .contains(&reactions.of(0).unwrap().line.unwrap())
+        );
         let amused: Vec<&Reaction> = [2, 3]
             .into_iter()
             .filter_map(|unit| reactions.of(unit))
@@ -909,7 +906,11 @@ mod tests {
             &units,
         );
         assert_eq!(mood_of(&reactions, 0), Some(Mood::Happy));
-        assert!(HIT_LINES.contains(&reactions.of(0).unwrap().line.unwrap()));
+        assert!(
+            table()
+                .texts(ChatPool::Hit)
+                .contains(&reactions.of(0).unwrap().line.unwrap())
+        );
         assert_eq!(mood_of(&reactions, 2), None);
     }
 
@@ -929,7 +930,11 @@ mod tests {
             &units,
         );
         assert_eq!(mood_of(&reactions, 0), Some(Mood::Sad));
-        assert!(FRIENDLY_LINES.contains(&reactions.of(0).unwrap().line.unwrap()));
+        assert!(
+            table()
+                .texts(ChatPool::Friendly)
+                .contains(&reactions.of(0).unwrap().line.unwrap())
+        );
         assert_eq!(mood_of(&reactions, 2), None);
     }
 
@@ -1085,7 +1090,7 @@ mod tests {
         reactions.sense_units(&units, &world, 0.1);
         assert_eq!(mood_of(&reactions, 2), Some(Mood::Drowning));
         let line = reactions.of(2).unwrap().line.unwrap();
-        assert!(DROWN_LINES.contains(&line));
+        assert!(table().texts(ChatPool::Drown).contains(&line));
         reactions.sense_units(&units, &world, 0.1);
         assert_eq!(reactions.of(2).unwrap().line, Some(line));
         reactions.sense_units(&units, &arena(), 1.0);

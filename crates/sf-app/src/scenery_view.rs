@@ -21,6 +21,9 @@ const ISLAND_PARALLAX: f32 = 0.2;
 const ISLAND_BODY_SKY: f32 = 0.5;
 const ISLAND_CREST_LIGHT: f32 = 0.25;
 const ISLAND_COUNT: u32 = 9;
+const ISLAND_SNOW_ROWS: u32 = 3;
+const SNOW_BASE: Rgba = Rgba::hex(0xf2f6ff);
+const SNOW_SHADE: Rgba = Rgba::hex(0xd6e2f0);
 const ISLAND_HALF_WIDTH: (u32, u32) = (24, 70);
 const ISLAND_PEAK: (u32, u32) = (6, 20);
 const FAR_PARALLAX: f32 = 0.45;
@@ -75,22 +78,26 @@ pub fn island_heights(seed: u64) -> Vec<u8> {
     heights
 }
 
-fn island_image(seed: u64, sky: Rgba) -> RgbaImage {
+fn island_image(seed: u64, sky: Rgba, snowy: bool) -> RgbaImage {
     let body = mixed(sky, ISLAND_TINT, ISLAND_BODY_SKY);
     let crest = mixed(body, palette_color('w').unwrap_or(body), ISLAND_CREST_LIGHT);
     let mut image = RgbaImage::new(ISLAND_SIZE.0 as u32, ISLAND_SIZE.1 as u32);
     for (column, &rows) in island_heights(seed).iter().enumerate() {
         for row in 0..u32::from(rows) {
             let y = ISLAND_SIZE.1 as u32 - 1 - row;
-            image.set(
-                column as u32,
-                y,
-                if row + 1 == u32::from(rows) {
-                    crest
+            let depth = u32::from(rows) - 1 - row;
+            let tint = if snowy && depth < ISLAND_SNOW_ROWS {
+                if depth + 1 == ISLAND_SNOW_ROWS {
+                    SNOW_SHADE
                 } else {
-                    body
-                },
-            );
+                    SNOW_BASE
+                }
+            } else if row + 1 == u32::from(rows) {
+                crest
+            } else {
+                body
+            };
+            image.set(column as u32, y, tint);
         }
     }
     image
@@ -128,6 +135,7 @@ pub struct SceneryView {
     look: Option<Look>,
     sky: Rgba,
     seed: u64,
+    snowy: bool,
     bands: [Rgba; 4],
     sea: SeaColors,
     islands: Texture2D,
@@ -151,6 +159,14 @@ fn sprite_ids() -> impl Iterator<Item = SpriteId> {
         SpriteId::CloudPuff,
         SpriteId::SkyBoat,
         SpriteId::SkyFloe,
+        SpriteId::DecorFlower,
+        SpriteId::DecorBush,
+        SpriteId::DecorPebble,
+        SpriteId::DecorMushroom,
+        SpriteId::DecorReed,
+        SpriteId::DecorCactus,
+        SpriteId::DecorDryGrass,
+        SpriteId::DecorLeaves,
     ]
     .into_iter()
 }
@@ -170,9 +186,13 @@ impl SceneryView {
             look: None,
             sky,
             seed: 0,
+            snowy: false,
             bands,
             sea: sea_colors(water),
-            islands: repeated(rgba_texture(rl, thread, &island_image(0, sky)), thread),
+            islands: repeated(
+                rgba_texture(rl, thread, &island_image(0, sky, false)),
+                thread,
+            ),
             checker: repeated(rgba_texture(rl, thread, &checker_image()), thread),
             applied: None,
         };
@@ -201,7 +221,7 @@ impl SceneryView {
         if self.seed != seed {
             self.seed = seed;
             self.islands = repeated(
-                rgba_texture(rl, thread, &island_image(seed, self.sky)),
+                rgba_texture(rl, thread, &island_image(seed, self.sky, self.snowy)),
                 thread,
             );
         }
@@ -222,10 +242,12 @@ impl SceneryView {
         self.bands = sky_bands(look);
         let sky = self.bands[2];
         self.sea = sea_colors(water);
-        if self.sky != sky {
+        let snowy = matches!(look, Look::Hiver | Look::Noel | Look::NouvelAn);
+        if self.sky != sky || self.snowy != snowy {
             self.sky = sky;
+            self.snowy = snowy;
             self.islands = repeated(
-                rgba_texture(rl, thread, &island_image(self.seed, sky)),
+                rgba_texture(rl, thread, &island_image(self.seed, sky, self.snowy)),
                 thread,
             );
         }
@@ -233,6 +255,10 @@ impl SceneryView {
             self.reload_sprites(rl, thread, look);
             self.look = Some(look);
         }
+    }
+
+    pub fn sprite_texture(&self, id: SpriteId, frame: usize) -> Option<&Texture2D> {
+        self.sprites[id as usize].get(frame)
     }
 
     fn fill_rows(d: &mut impl RaylibDraw, mapping: &SceneryMapping, rows: (i32, i32), tint: Rgba) {
@@ -472,6 +498,17 @@ mod tests {
     }
 
     #[test]
+    fn snowy_islands_have_white_crests() {
+        let snowy = island_image(5, sky(), true);
+        let plain = island_image(5, sky(), false);
+        assert_ne!(snowy, plain);
+        let heights = island_heights(5);
+        let column = heights.iter().position(|&rows| rows > 4).unwrap();
+        let top = ISLAND_SIZE.1 as u32 - u32::from(heights[column]);
+        assert_eq!(snowy.get(column as u32, top), SNOW_BASE);
+    }
+
+    #[test]
     fn islands_rise_from_the_horizon_and_wrap() {
         let heights = island_heights(5);
         assert_eq!(heights.len(), 1024);
@@ -479,7 +516,7 @@ mod tests {
         assert!(heights.iter().all(|&rows| rows <= 20));
         assert_eq!(heights, island_heights(5));
         assert_ne!(heights, island_heights(6));
-        let image = island_image(5, sky());
+        let image = island_image(5, sky(), false);
         assert_eq!(image.get(0, 0).a, 0);
     }
 

@@ -5,6 +5,13 @@ pub fn timings_requested(search: &str) -> bool {
         .any(|part| part == "timings" || part.starts_with("timings="))
 }
 
+pub fn stress_requested(search: &str) -> bool {
+    search
+        .trim_start_matches('?')
+        .split('&')
+        .any(|part| part == "stress" || part.starts_with("stress="))
+}
+
 pub fn launch_line(label: &str, millis: f64) -> String {
     format!("launch {label}: {millis:.1} ms")
 }
@@ -25,6 +32,15 @@ mod tests {
         assert!(!timings_requested(""));
         assert!(!timings_requested("?theme=ete"));
         assert!(!timings_requested("?timingsx"));
+    }
+
+    #[test]
+    fn stress_flag_is_read_from_the_query() {
+        assert!(stress_requested("?stress"));
+        assert!(stress_requested("?timings&stress=bots"));
+        assert!(!stress_requested(""));
+        assert!(!stress_requested("?timings"));
+        assert!(!stress_requested("?stressed"));
     }
 
     #[test]

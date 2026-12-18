@@ -1,4 +1,5 @@
 use crate::calendar::Theme;
+use crate::draw_stats::{self, Category, CountingDraw};
 use crate::gfx::{GridView, color, faded};
 use crate::graphics::ParticleLevel;
 use crate::home::cycle::HomePhase;
@@ -6,14 +7,16 @@ use crate::home::scene::{self, Placed};
 use crate::home::{Events, Home, map_size};
 use crate::look::Look;
 use crate::particles::Particles;
+use crate::scene_view::BuildingTextures;
 use crate::scenery::{PlaneSpot, Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::{SceneryMapping, SceneryView};
 use crate::theme::theme;
 use crate::ui::rgba_texture;
+use crate::weather::{Weather, WeatherKind};
 use raylib::prelude::*;
 use sf_assets::look::styled;
 use sf_assets::{Catalog, Rgba, SpriteId, Team};
-use sf_game::{CARGO_TOP, JET_TOP, Season, mapgen};
+use sf_game::{BuildingInterior, CARGO_TOP, JET_TOP, Season, mapgen};
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -22,6 +25,7 @@ pub const ECONOMY_TICK_SECONDS: f32 = 1.0 / 30.0;
 pub const MAX_TICKS_PER_FRAME: u32 = 4;
 pub const VEIL_ALPHA: f32 = 0.6;
 pub const LIVELY_VEIL_ALPHA: f32 = 0.3;
+const WEATHER_DENSITY: usize = 100;
 const FLASH_STEP: f32 = 0.03;
 const FLASH_MAX: f32 = 0.07;
 const FLASH_DECAY_PER_SECOND: f32 = 0.4;
@@ -97,7 +101,9 @@ impl Cover {
 }
 
 pub fn home_look(theme: Theme) -> Look {
-    Look::resolve(None, theme)
+    let season = (theme == Theme::Holiday(crate::calendar::Holiday::SaintValentin))
+        .then_some(Season::Printemps);
+    Look::resolve(season, theme)
 }
 
 pub fn advance_home(
@@ -239,9 +245,11 @@ fn palette_view(
     thread: &RaylibThread,
     size: (i32, i32),
     theme: Theme,
+    interiors: &[BuildingInterior],
 ) -> GridView {
     let mut view = GridView::new(rl, thread, size, size);
     view.set_look(home_look(theme));
+    view.set_cave_interiors(interiors);
     view.set_cave_wall(true);
     view
 }
@@ -254,6 +262,10 @@ pub struct Backdrop {
     scenery: Scenery,
     scenery_view: SceneryView,
     scenery_level: ParticleLevel,
+    weather: Weather,
+    decor: scene::DecorPlan,
+    buildings: BuildingTextures,
+    weather_level: ParticleLevel,
     theme: Theme,
     seed: u64,
     accumulator: f32,
@@ -274,7 +286,9 @@ impl Backdrop {
         catalog: &Catalog,
     ) -> Backdrop {
         let size = map_size();
-        let home = Home::new(seed, false);
+        let home = Home::new_for(seed, theme);
+        let view = palette_view(rl, thread, size, theme, home.scene.interiors());
+        let decor = scene::decor_plan(home_look(theme).sprites(), seed, &home);
         let scenery_level = ParticleLevel::Normal;
         let scenery = home_scenery(&home, seed, theme, scenery_level);
         let mut scenery_view = SceneryView::load(rl, thread, catalog.clone());
@@ -284,8 +298,12 @@ impl Backdrop {
             scenery,
             scenery_view,
             scenery_level,
+            weather: Weather::new(WeatherKind::of(theme), seed),
+            decor,
+            buildings: BuildingTextures::default(),
+            weather_level: ParticleLevel::Normal,
             particles: Particles::new(seed as u32 | 1),
-            view: palette_view(rl, thread, size, theme),
+            view,
             sprites: HomeSprites::load(rl, thread, home_look(theme), catalog),
             theme,
             seed,
@@ -310,14 +328,18 @@ impl Backdrop {
     }
 
     fn rebuild_home(&mut self, seed: u64, theme: Theme) {
-        self.home = Home::new(seed, false);
+        self.home = Home::new_for(seed, theme);
         self.scenery = home_scenery(&self.home, seed, theme, self.scenery_level);
         self.particles.clear();
+        self.view.set_cave_interiors(self.home.scene.interiors());
         self.view.invalidate();
+        self.buildings.invalidate();
         self.accumulator = 0.0;
         self.flash = 0.0;
         self.view.set_look(home_look(theme));
         self.theme = theme;
+        self.weather = Weather::new(WeatherKind::of(theme), seed);
+        self.decor = scene::decor_plan(home_look(theme).sprites(), seed, &self.home);
     }
 
     pub fn configure_bench(&mut self, visible: bool) {
@@ -372,6 +394,22 @@ impl Backdrop {
             self.particles.advance(step);
             self.flash = (self.flash - FLASH_DECAY_PER_SECOND * step).max(0.0);
         }
+        self.weather_level = if economy {
+            ParticleLevel::None
+        } else {
+            ParticleLevel::Normal
+        };
+        if animated {
+            let (width, height) = map_size();
+            self.weather.advance(
+                frame_seconds,
+                0.0,
+                (width as f32, height as f32),
+                self.weather_level,
+                WEATHER_DENSITY,
+            );
+        }
+        self.buildings.sync(rl, thread, &self.home.scene);
         self.advance_scenery(rl, thread, frame_seconds, level, &events);
         self.view
             .sync(rl, thread, &mut self.home.world, frame_seconds);
@@ -445,17 +483,46 @@ impl Backdrop {
             self.draw_ms.set(0.0);
             return;
         }
+        draw_stats::begin_frame();
+        draw_stats::section(Category::Scenery);
+        let mut counted = CountingDraw::new(d);
         let cover = Cover::new(map_size(), screen);
         let seconds = if self.animated { self.home.clock } else { 0.0 };
-        self.scenery_view
-            .draw(d, &self.scenery, &scenery_mapping(&cover), seconds);
-        self.view.draw_cover(d, screen);
-        for item in scene::placements(&self.home, self.animated) {
-            self.sprites.draw(d, &cover, &item);
+        self.scenery_view.draw(
+            &mut counted,
+            &self.scenery,
+            &scenery_mapping(&cover),
+            seconds,
+        );
+        draw_stats::section(Category::Particles);
+        self.weather
+            .draw(&mut counted, &|x, y| cover.cell(x, y), cover.scale);
+        draw_stats::section(Category::Scenery);
+        if let Some(sun) = scene::sun_item(
+            home_look(self.theme).sprites(),
+            &self.home.sizes,
+            (
+                -cover.origin.0 / cover.scale,
+                -cover.origin.1 / cover.scale,
+                screen.0 / cover.scale,
+                screen.1 / cover.scale,
+            ),
+        ) {
+            self.sprites.draw(&mut counted, &cover, &sun);
         }
+        self.buildings
+            .draw(&mut counted, &scenery_mapping(&cover), &self.home.scene);
+        self.view.draw_cover(&mut counted, screen);
+        for item in scene::decor_items(&self.home, &self.decor) {
+            self.sprites.draw(&mut counted, &cover, &item);
+        }
+        for item in scene::placements(&self.home, self.animated) {
+            self.sprites.draw(&mut counted, &cover, &item);
+        }
+        draw_stats::section(Category::Particles);
         for grain in self.particles.grains() {
             let at = cover.cell(grain.x.floor() as i32, grain.y.floor() as i32);
-            d.draw_rectangle(
+            counted.draw_rectangle(
                 at.0,
                 at.1,
                 cover.scale,
@@ -463,8 +530,9 @@ impl Backdrop {
                 color(faded(grain.tint, grain.alpha())),
             );
         }
+        draw_stats::section(Category::Effects);
         if self.flash > 0.0 {
-            d.draw_rectangle(
+            counted.draw_rectangle(
                 0,
                 0,
                 screen.0,
@@ -472,8 +540,9 @@ impl Backdrop {
                 color(faded(Rgba::hex(0xfffaf0), self.flash)),
             );
         }
+        draw_stats::section(Category::Hud);
         let veil = faded(theme().background, veil_alpha);
-        d.draw_rectangle(0, 0, screen.0, screen.1, color(veil));
+        counted.draw_rectangle(0, 0, screen.0, screen.1, color(veil));
         if let Some(started) = started {
             self.draw_ms.set(started.elapsed().as_secs_f32() * 1000.0);
         }
@@ -511,7 +580,8 @@ mod tests {
             let spots = home_plane_spots(&home);
             assert_eq!(spots.len(), expected(&home));
             for spot in spots {
-                assert!(spot.y >= CARGO_TOP as f32 && spot.y <= 12.0);
+                assert!(spot.y >= JET_TOP as f32);
+                assert!(spot.y <= (CARGO_TOP + sf_game::CARGO_HEIGHT) as f32);
             }
         }
     }

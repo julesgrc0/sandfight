@@ -6,6 +6,8 @@ use std::collections::VecDeque;
 use std::rc::Rc;
 
 const MAX_MESSAGE: usize = 16 * 1024 * 1024;
+const MAX_RETRANSMISSIONS: u32 = 8;
+const RETRANSMISSION_ROUND_TRIPS: u64 = 3;
 
 enum Item {
     Packet(Vec<u8>),
@@ -84,6 +86,9 @@ struct State {
     now: u64,
     base_ms: u32,
     jitter_ms: u32,
+    loss_percent: u32,
+    sent_by_host: u64,
+    sent_by_clients: u64,
     rng: SplitMix64,
     host_created: bool,
     links: Vec<Link>,
@@ -101,6 +106,12 @@ impl State {
 
     fn send(&mut self, client: PeerId, from_host: bool, payload: &[u8]) {
         let (now, base, jitter) = (self.now, u64::from(self.base_ms), self.jitter_ms);
+        let loss = self.loss_percent;
+        if from_host {
+            self.sent_by_host += payload.len() as u64;
+        } else {
+            self.sent_by_clients += payload.len() as u64;
+        }
         let Some(index) = Self::link_index(client) else {
             return;
         };
@@ -113,7 +124,14 @@ impl State {
             &mut link.to_host
         };
         for packet in lane.fragmenter.split(payload) {
-            let delay = u64::from(self.rng.up_to_inclusive(jitter));
+            let mut delay = u64::from(self.rng.up_to_inclusive(jitter));
+            if loss > 0 {
+                let mut retransmissions = 0;
+                while retransmissions < MAX_RETRANSMISSIONS && self.rng.up_to_inclusive(99) < loss {
+                    delay += RETRANSMISSION_ROUND_TRIPS * base.max(1);
+                    retransmissions += 1;
+                }
+            }
             lane.enqueue(now + base + delay, Item::Packet(packet));
         }
     }
@@ -131,6 +149,12 @@ impl State {
     }
 }
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Traffic {
+    pub sent_by_host: u64,
+    pub sent_by_clients: u64,
+}
+
 #[derive(Clone)]
 pub struct MemoryNetwork {
     state: Rc<RefCell<State>>,
@@ -143,6 +167,9 @@ impl MemoryNetwork {
                 now: 0,
                 base_ms: 0,
                 jitter_ms: 0,
+                loss_percent: 0,
+                sent_by_host: 0,
+                sent_by_clients: 0,
                 rng: SplitMix64::new(seed),
                 host_created: false,
                 links: Vec::new(),
@@ -154,6 +181,18 @@ impl MemoryNetwork {
         let mut state = self.state.borrow_mut();
         state.base_ms = base_ms;
         state.jitter_ms = jitter_ms;
+    }
+
+    pub fn set_loss(&self, percent: u32) {
+        self.state.borrow_mut().loss_percent = percent.min(99);
+    }
+
+    pub fn traffic(&self) -> Traffic {
+        let state = self.state.borrow();
+        Traffic {
+            sent_by_host: state.sent_by_host,
+            sent_by_clients: state.sent_by_clients,
+        }
     }
 
     pub fn host(&self) -> MemoryTransport {

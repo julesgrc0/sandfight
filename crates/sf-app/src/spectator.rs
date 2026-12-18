@@ -273,6 +273,14 @@ mod tests {
     use crate::test_game::game_in_action;
 
     #[test]
+    fn spectator_bar_is_hidden_during_own_turn() {
+        for previous in [false, true] {
+            assert!(!watching(true, true, true, previous));
+        }
+        assert!(watching(false, true, true, false));
+    }
+
+    #[test]
     fn watching_is_false_on_a_local_human_turn() {
         assert!(!watching(true, true, true, true));
         assert!(!watching(true, true, true, false));

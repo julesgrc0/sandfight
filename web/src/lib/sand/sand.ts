@@ -46,15 +46,61 @@ export function step(grid: Uint8Array, width: number, height: number, random: Ra
 	return next;
 }
 
+export const terrainTop = (x: number, height: number): number => {
+	const ridge = Math.sin(x / 11) * 4 + Math.sin(x / 4.3) * 1.5;
+	return Math.floor(height - 8 + ridge);
+};
+
 export function terrain(grid: Uint8Array, width: number, height: number): void {
 	for (let x = 0; x < width; x++) {
-		const ridge = Math.sin(x / 11) * 4 + Math.sin(x / 4.3) * 1.5;
-		const top = Math.floor(height - 8 + ridge);
-		for (let y = Math.max(top, 0); y < height; y++) {
+		for (let y = Math.max(terrainTop(x, height), 0); y < height; y++) {
 			grid[y * width + x] = ROCK;
 		}
 	}
 }
+
+export const DUNE_BASE = 3;
+export const DUNE_HEIGHT_RATIO = 0.35;
+export const DUNE_WIDTH_RATIO = 0.3;
+
+const duneDepth = (x: number, width: number, height: number): number => {
+	const peak = Math.min(
+		Math.round(height * DUNE_HEIGHT_RATIO),
+		Math.round(width * DUNE_WIDTH_RATIO)
+	);
+	const bell = Math.max(0, Math.cos((Math.PI * (x - width / 2)) / (width * 0.9)));
+	return DUNE_BASE + Math.round((peak - DUNE_BASE) * bell * bell);
+};
+
+export const duneTop = (x: number, width: number, height: number): number =>
+	terrainTop(x, height) - duneDepth(x, width, height);
+
+export function dune(grid: Uint8Array, width: number, height: number, random: Random): void {
+	for (let x = 0; x < width; x++) {
+		for (let y = Math.max(duneTop(x, width, height), 0); y < terrainTop(x, height); y++) {
+			grid[y * width + x] = 1 + Math.floor(random() * GRAIN_COLORS.length);
+		}
+	}
+}
+
+export const CELL_PX = 8;
+export const MIN_GRID: Cell = [40, 30];
+export const MAX_GRID: Cell = [240, 140];
+
+const clamp = (value: number, low: number, high: number): number =>
+	Math.min(Math.max(value, low), high);
+
+export function gridSize(widthPx: number, heightPx: number, cellPx: number = CELL_PX): Cell {
+	return [
+		clamp(Math.round(widthPx / cellPx), MIN_GRID[0], MAX_GRID[0]),
+		clamp(Math.round(heightPx / cellPx), MIN_GRID[1], MAX_GRID[1])
+	];
+}
+
+export const REFERENCE_WIDTH = 160;
+
+export const grainLimit = (width: number): number =>
+	Math.round((MAX_GRAINS * width) / REFERENCE_WIDTH);
 
 export function spawn(grid: Uint8Array, width: number, count: number, random: Random): void {
 	for (let n = 0; n < count; n++) {
@@ -153,6 +199,97 @@ export function crater(
 		debris.push([x + Math.floor(random() * 5) - 2, cy - lift]);
 	}
 	return pour(grid, width, height, debris, random, limit);
+}
+
+export const REPEL_RADIUS = 10;
+
+export function repel(
+	grid: Uint8Array,
+	width: number,
+	height: number,
+	center: Cell,
+	radius: number,
+	random: Random
+): number {
+	const [cx, cy] = center;
+	const inCircle: { index: number; distance: number }[] = [];
+	for (let y = cy - radius; y <= cy + radius; y++) {
+		for (let x = cx - radius; x <= cx + radius; x++) {
+			if (!inside(x, y, width, height)) continue;
+			const distance = (x - cx) ** 2 + (y - cy) ** 2;
+			if (distance > radius * radius) continue;
+			const index = y * width + x;
+			if (isGrain(grid[index])) inCircle.push({ index, distance });
+		}
+	}
+	inCircle.sort((a, b) => b.distance - a.distance || a.index - b.index);
+	let moved = 0;
+	for (const { index } of inCircle) {
+		const x = index % width;
+		const y = Math.floor(index / width);
+		const side = random() < 0.5 ? -1 : 1;
+		const sx = Math.sign(x - cx) || side;
+		const sy = Math.sign(y - cy) || side;
+		const horizontal = Math.abs(x - cx) >= Math.abs(y - cy);
+		const options: Cell[] = horizontal
+			? [[sx, 0], [sx, sy], [0, sy], [sx, -1]]
+			: [[0, sy], [sx, sy], [sx, 0], [sx, -1]];
+		for (const [dx, dy] of options) {
+			const nx = x + dx;
+			const ny = y + dy;
+			if (!inside(nx, ny, width, height) || grid[ny * width + nx] !== EMPTY) continue;
+			grid[ny * width + nx] = grid[index];
+			grid[index] = EMPTY;
+			moved++;
+			break;
+		}
+	}
+	return moved;
+}
+
+const EVICT_SPREAD = 14;
+
+export function evict(
+	grid: Uint8Array,
+	width: number,
+	height: number,
+	center: Cell,
+	radius: number
+): number {
+	const [cx, cy] = center;
+	const stuck: number[] = [];
+	for (let y = cy - radius; y <= cy + radius; y++) {
+		for (let x = cx - radius; x <= cx + radius; x++) {
+			if (!inside(x, y, width, height) || (x - cx) ** 2 + (y - cy) ** 2 > radius * radius) continue;
+			if (isGrain(grid[y * width + x])) stuck.push(y * width + x);
+		}
+	}
+	const surfaces = new Map<number, number>();
+	for (let offset = radius + 1; offset <= radius + EVICT_SPREAD; offset++) {
+		for (const column of [cx - offset, cx + offset]) {
+			if (column < 0 || column >= width) continue;
+			let surface = 0;
+			while (surface < height && grid[surface * width + column] === EMPTY) surface++;
+			surfaces.set(column, surface);
+		}
+	}
+	let relocated = 0;
+	for (const index of stuck) {
+		let best = -1;
+		let bestSurface = 0;
+		for (const [column, surface] of surfaces) {
+			if (surface > bestSurface) {
+				best = column;
+				bestSurface = surface;
+			}
+		}
+		if (best < 0) continue;
+		grid[(bestSurface - 1) * width + best] = grid[index];
+		grid[index] = EMPTY;
+		surfaces.set(best, bestSurface - 1);
+		relocated++;
+	}
+	return relocated;
 }
 
 export function toCell(

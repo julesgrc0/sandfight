@@ -18,13 +18,27 @@ const SPRITE_SCALE: u32 = 4;
 const SPRITE_GAP: u32 = 4;
 const SPRITE_BACKDROP: Rgba = Rgba::hex(0x8fa3b0);
 const LOOK_SCALE: u32 = 6;
-const LOOK_SPRITES: [SpriteId; 9] = [
+const REFERENCE_SCALE: u32 = 6;
+const BUOY_IDS: [SpriteId; 3] = [
+    SpriteId::UnitIdle,
+    SpriteId::UnitBuoy,
+    SpriteId::UnitBuoySwim,
+];
+const PLANE_IDS: [SpriteId; 4] = [
+    SpriteId::UnitIdle,
+    SpriteId::PlaneCargo,
+    SpriteId::PlaneCargoOpen,
+    SpriteId::PlaneJet,
+];
+const LOOK_SPRITES: [SpriteId; 11] = [
     SpriteId::CrateWeapon,
     SpriteId::CrateHealth,
     SpriteId::Parachute,
     SpriteId::PlaneCargo,
+    SpriteId::PlaneCargoOpen,
     SpriteId::PlaneJet,
     SpriteId::UnitIdle,
+    SpriteId::UnitBuoy,
     SpriteId::CloudMedium,
     SpriteId::SkyGull,
     SpriteId::SkyBoat,
@@ -74,9 +88,9 @@ fn palette_sheet() -> RgbaImage {
     compose_grid(&swatches, PALETTE_COLUMNS, SWATCH_GAP, SHEET_BACKGROUND)
 }
 
-fn sprite_cell(sprite: &RgbaImage, cell_size: (u32, u32)) -> RgbaImage {
+fn sprite_cell(sprite: &RgbaImage, cell_size: (u32, u32), scale: u32) -> RgbaImage {
     let (cell_width, cell_height) = cell_size;
-    let scaled = sprite.scaled(SPRITE_SCALE);
+    let scaled = sprite.scaled(scale);
     let mut cell = RgbaImage::filled(cell_width, cell_height, SPRITE_BACKDROP);
     let x = (cell_width - scaled.width) / 2;
     let y = (cell_height - scaled.height) / 2;
@@ -84,12 +98,18 @@ fn sprite_cell(sprite: &RgbaImage, cell_size: (u32, u32)) -> RgbaImage {
     cell
 }
 
-fn sprite_row(catalog: &Catalog, ids: &[SpriteId], team: Team, cell_size: (u32, u32)) -> RgbaImage {
+fn sprite_row(
+    catalog: &Catalog,
+    ids: &[SpriteId],
+    team: Team,
+    cell_size: (u32, u32),
+    scale: u32,
+) -> RgbaImage {
     let cells: Vec<RgbaImage> = ids
         .iter()
         .flat_map(|&id| {
             (0..catalog.sprite(id).frames.len())
-                .map(move |frame| sprite_cell(&catalog.render(id, frame, team), cell_size))
+                .map(move |frame| sprite_cell(&catalog.render(id, frame, team), cell_size, scale))
         })
         .collect();
     compose_grid(&cells, cells.len(), SPRITE_GAP, SHEET_BACKGROUND)
@@ -115,14 +135,41 @@ fn sprite_sheet() -> RgbaImage {
         .partition(|&id| catalog.sprite(id).uses_team());
     let mut rows: Vec<RgbaImage> = Team::ALL
         .into_iter()
-        .map(|team| sprite_row(&catalog, &team_ids, team, cell_size))
+        .map(|team| sprite_row(&catalog, &team_ids, team, cell_size, SPRITE_SCALE))
         .collect();
     rows.extend(
         other_ids
             .chunk_by(|a, b| sprite_category(*a) == sprite_category(*b))
-            .map(|group| sprite_row(&catalog, group, Team::Red, cell_size)),
+            .map(|group| sprite_row(&catalog, group, Team::Red, cell_size, SPRITE_SCALE)),
     );
+    rows.extend(reference_rows(&catalog));
     compose_grid(&rows, 1, 0, SHEET_BACKGROUND)
+}
+
+fn reference_rows(catalog: &Catalog) -> Vec<RgbaImage> {
+    let cell_size_for = |ids: &[SpriteId]| {
+        ids.iter().fold((0, 0), |(width, height), &id| {
+            let sprite = catalog.sprite(id);
+            (
+                width.max(sprite.width * REFERENCE_SCALE),
+                height.max(sprite.height * REFERENCE_SCALE),
+            )
+        })
+    };
+    let buoy_size = cell_size_for(&BUOY_IDS);
+    let plane_size = cell_size_for(&PLANE_IDS);
+    let mut rows: Vec<RgbaImage> = Team::ALL
+        .into_iter()
+        .map(|team| sprite_row(catalog, &BUOY_IDS, team, buoy_size, REFERENCE_SCALE))
+        .collect();
+    rows.push(sprite_row(
+        catalog,
+        &PLANE_IDS,
+        Team::Red,
+        plane_size,
+        REFERENCE_SCALE,
+    ));
+    rows
 }
 
 fn looks_sheet() -> RgbaImage {

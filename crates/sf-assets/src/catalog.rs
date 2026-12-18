@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 11] = [
+const SPRITE_FILES: [(&str, &str); 12] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -48,6 +48,10 @@ const SPRITE_FILES: [(&str, &str); 11] = [
     (
         "data/sprites/sky.sfs",
         include_str!("../data/sprites/sky.sfs"),
+    ),
+    (
+        "data/sprites/decor.sfs",
+        include_str!("../data/sprites/decor.sfs"),
     ),
 ];
 
@@ -126,9 +130,12 @@ pub enum SpriteId {
     UnitHot,
     UnitSad,
     UnitSwim,
+    UnitBuoy,
+    UnitBuoySwim,
     EmoteBubble,
     EmoteIcon,
     PlaneCargo,
+    PlaneCargoOpen,
     PlaneJet,
     SkyGull,
     SkyGoose,
@@ -139,10 +146,23 @@ pub enum SpriteId {
     CloudPuff,
     SkyBoat,
     SkyFloe,
+    DecorFlower,
+    DecorBush,
+    DecorPebble,
+    DecorMushroom,
+    DecorReed,
+    DecorCactus,
+    DecorDryGrass,
+    DecorLeaves,
+    DecorFir,
+    DecorTree,
+    DecorPumpkin,
+    DecorFlowers,
+    SkySun,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 69] = [
+    pub const ALL: [SpriteId; 85] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -199,9 +219,12 @@ impl SpriteId {
         SpriteId::UnitHot,
         SpriteId::UnitSad,
         SpriteId::UnitSwim,
+        SpriteId::UnitBuoy,
+        SpriteId::UnitBuoySwim,
         SpriteId::EmoteBubble,
         SpriteId::EmoteIcon,
         SpriteId::PlaneCargo,
+        SpriteId::PlaneCargoOpen,
         SpriteId::PlaneJet,
         SpriteId::SkyGull,
         SpriteId::SkyGoose,
@@ -212,6 +235,19 @@ impl SpriteId {
         SpriteId::CloudPuff,
         SpriteId::SkyBoat,
         SpriteId::SkyFloe,
+        SpriteId::DecorFlower,
+        SpriteId::DecorBush,
+        SpriteId::DecorPebble,
+        SpriteId::DecorMushroom,
+        SpriteId::DecorReed,
+        SpriteId::DecorCactus,
+        SpriteId::DecorDryGrass,
+        SpriteId::DecorLeaves,
+        SpriteId::DecorFir,
+        SpriteId::DecorTree,
+        SpriteId::DecorPumpkin,
+        SpriteId::DecorFlowers,
+        SpriteId::SkySun,
     ];
 
     pub fn name(self) -> &'static str {
@@ -223,6 +259,8 @@ impl SpriteId {
             SpriteId::UnitHot => "unit_hot",
             SpriteId::UnitSad => "unit_sad",
             SpriteId::UnitSwim => "unit_swim",
+            SpriteId::UnitBuoy => "unit_buoy",
+            SpriteId::UnitBuoySwim => "unit_buoy_swim",
             SpriteId::EmoteBubble => "emote_bubble",
             SpriteId::EmoteIcon => "emote_icon",
             SpriteId::UnitWalk => "unit_walk",
@@ -275,6 +313,7 @@ impl SpriteId {
             SpriteId::UiField => "ui_field",
             SpriteId::UiKnob => "ui_knob",
             SpriteId::PlaneCargo => "plane_cargo",
+            SpriteId::PlaneCargoOpen => "plane_cargo_open",
             SpriteId::PlaneJet => "plane_jet",
             SpriteId::SkyGull => "sky_gull",
             SpriteId::SkyGoose => "sky_goose",
@@ -285,6 +324,19 @@ impl SpriteId {
             SpriteId::CloudPuff => "cloud_puff",
             SpriteId::SkyBoat => "sky_boat",
             SpriteId::SkyFloe => "sky_floe",
+            SpriteId::DecorFlower => "decor_flower",
+            SpriteId::DecorBush => "decor_bush",
+            SpriteId::DecorPebble => "decor_pebble",
+            SpriteId::DecorMushroom => "decor_mushroom",
+            SpriteId::DecorReed => "decor_reed",
+            SpriteId::DecorCactus => "decor_cactus",
+            SpriteId::DecorDryGrass => "decor_dry_grass",
+            SpriteId::DecorLeaves => "decor_leaves",
+            SpriteId::DecorFir => "decor_fir",
+            SpriteId::DecorTree => "decor_tree",
+            SpriteId::DecorPumpkin => "decor_pumpkin",
+            SpriteId::DecorFlowers => "decor_flowers",
+            SpriteId::SkySun => "sky_sun",
         }
     }
 }

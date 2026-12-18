@@ -2603,6 +2603,7 @@ dependencies = [
  "postcard",
  "proptest",
  "serde",
+ "serde_json",
  "sf-core",
  "sf-sim",
  "thiserror 2.0.21",

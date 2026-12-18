@@ -2,10 +2,11 @@ use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::game::Game;
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
+use crate::scene::MapScene;
 use crate::unit::{Facing, Motion, Unit};
 use sf_core::{Fx, FxVec2, StateHasher};
 
-const SAVE_VERSION: u8 = 5;
+const SAVE_VERSION: u8 = 6;
 const HEALTH_CRATE_CODE: u8 = 255;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -142,8 +143,9 @@ impl Game {
         if version != SAVE_VERSION {
             return Err(LoadError::BadVersion(version));
         }
-        let (game, rest) =
+        let (mut game, rest) =
             postcard::take_from_bytes::<Game>(body).map_err(|_| LoadError::Corrupt)?;
+        game.scene = MapScene::scan(&game.world, game.world.seed());
         if !rest.is_empty() || !game.is_consistent() {
             return Err(LoadError::Corrupt);
         }
@@ -240,6 +242,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     hasher.write_u32(unit.escape_clock);
     hasher.write_i32(unit.watched_hp);
     hasher.write_u8(u8::from(unit.at_surface));
+    hasher.write_u32(unit.outside_clock);
 }
 
 fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {

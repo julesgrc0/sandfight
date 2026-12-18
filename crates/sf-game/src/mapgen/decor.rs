@@ -14,6 +14,9 @@ const TRUNK_WIDTH: (i32, i32) = (2, 3);
 const TRUNK_HEIGHT: (i32, i32) = (8, 14);
 const CROWN_RADIUS: (i32, i32) = (4, 7);
 const PALM_RADIUS: (i32, i32) = (3, 4);
+const SHAPE_SALT: u32 = 0x5A;
+const DEAD_ODDS: u32 = 12;
+const BRANCH_LENGTH: i32 = 3;
 const SITE_SLOPE: i32 = 3;
 const CROWN_REACH: i32 = 8;
 
@@ -98,11 +101,68 @@ fn tree_site_fits(
         && (x..x + trunk).all(|column| canvas.get(column, terrain.surface_at(column)) == ground)
 }
 
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Crown {
+    Round,
+    Tall,
+    Wide,
+    Pine,
+    Dead,
+}
+
+fn crown_for(biome: Biome, x: i32, height: i32) -> Crown {
+    let roll = hash32(x as u32, height as u32, SHAPE_SALT);
+    match biome {
+        Biome::Desert => Crown::Round,
+        Biome::Frozen if roll.is_multiple_of(DEAD_ODDS) => Crown::Dead,
+        Biome::Frozen => Crown::Pine,
+        Biome::Temperate if roll.is_multiple_of(DEAD_ODDS) => Crown::Dead,
+        Biome::Temperate => match roll / DEAD_ODDS % 3 {
+            0 => Crown::Round,
+            1 => Crown::Tall,
+            _ => Crown::Wide,
+        },
+    }
+}
+
 fn plant(canvas: &mut Canvas, terrain: &mut Terrain, x: i32, trunk: i32, height: i32, radius: i32) {
     let (base, _) = terrain.span_surface(x, x + trunk - 1);
     let top = base - height;
+    let crown = crown_for(terrain.biome, x, height);
+    let reach = match crown {
+        Crown::Round => {
+            ellipse_crown(canvas, x, trunk, top, radius + 1, radius);
+            radius + 1
+        }
+        Crown::Tall => {
+            ellipse_crown(canvas, x, trunk, top - 1, (radius - 1).max(2), radius + 2);
+            radius + 1
+        }
+        Crown::Wide => {
+            ellipse_crown(canvas, x, trunk, top, radius + 3, (radius - 1).max(2));
+            radius + 3
+        }
+        Crown::Pine => {
+            pine_crown(canvas, x, trunk, top, radius);
+            radius + 2
+        }
+        Crown::Dead => {
+            branches(canvas, x, trunk, top);
+            3
+        }
+    };
+    for column in x..x + trunk {
+        for y in top..terrain.surface_at(column) {
+            canvas.set(column, y, Material::Wood);
+        }
+    }
+    terrain
+        .occupied
+        .push((x - reach - 2, x + trunk + reach + 2));
+}
+
+fn ellipse_crown(canvas: &mut Canvas, x: i32, trunk: i32, top: i32, reach_x: i32, reach_y: i32) {
     let centre_x2 = 2 * x + trunk - 1;
-    let (reach_x, reach_y) = (radius + 1, radius);
     let limit = 4 * reach_x * reach_x * reach_y * reach_y;
     for dy in -reach_y..=reach_y {
         for column in x - reach_x..=x + trunk + reach_x {
@@ -117,12 +177,24 @@ fn plant(canvas: &mut Canvas, terrain: &mut Terrain, x: i32, trunk: i32, height:
             }
         }
     }
-    for column in x..x + trunk {
-        for y in top..terrain.surface_at(column) {
-            canvas.set(column, y, Material::Wood);
+}
+
+fn pine_crown(canvas: &mut Canvas, x: i32, trunk: i32, top: i32, radius: i32) {
+    let centre = x + trunk / 2;
+    let rows = 2 * radius + 3;
+    let tip = top - radius;
+    for row in 0..rows {
+        let flare = i32::from(row % 3 == 2 && row > 2);
+        let half = ((row + 1) / 2).min(radius + 1) + flare;
+        for column in centre - half..=centre + half {
+            canvas.set_if_empty(column, tip + row, Material::Leaves);
         }
     }
-    terrain
-        .occupied
-        .push((x - radius - 2, x + trunk + radius + 2));
+}
+
+fn branches(canvas: &mut Canvas, x: i32, trunk: i32, top: i32) {
+    for step in 0..BRANCH_LENGTH {
+        canvas.set_if_empty(x - 1 - step, top + 2 - step, Material::Wood);
+        canvas.set_if_empty(x + trunk + step, top + 4 - step, Material::Wood);
+    }
 }

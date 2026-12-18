@@ -3,6 +3,7 @@ use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
 use crate::compact_plan::is_compact;
+use crate::fit::{FittedText, choices_fit_side_by_side, fit_text, selector_value_width};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
 use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
@@ -22,8 +23,9 @@ use crate::settings_screen::{
     SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset, thumb_rect,
 };
 use crate::setup::{
-    LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, SetupTab, TURN_SECONDS_CHOICES, UNIT_CHOICES,
-    seat_label,
+    FALL_DAMAGE_LABEL, LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, SetupTab,
+    TURN_SECONDS_CHOICES, UNIT_CHOICES, WIND_LABEL, aim_guide_choice_label, season_choice_label,
+    seat_label, terrain_choice_label, turn_choice_label,
 };
 use crate::theme::{raygui_color, theme};
 use crate::widget_style::{
@@ -319,7 +321,16 @@ impl UiResources {
             self.draw_icon(d, &slot, icon, tint, scale);
         }
         if !label.is_empty() {
-            self.draw_centered(d, label, body, scale, tint);
+            let mut inset = self.metrics(scale).text_pad() * scale;
+            if let Some(icon) = icon {
+                inset = inset.max(6 * scale + self.icons[icon as usize].width * scale);
+            }
+            let text_area = ViewRect {
+                x: body.x + inset,
+                w: (body.w - 2 * inset).max(0),
+                ..*body
+            };
+            self.draw_centered(d, label, &text_area, scale, tint);
         }
     }
 
@@ -462,7 +473,24 @@ impl UiResources {
         );
     }
 
-    fn draw_label(
+    pub(crate) fn fit_label<'a>(
+        &self,
+        text: &'a str,
+        max_width: i32,
+        scale: i32,
+    ) -> FittedText<'a> {
+        fit_text(text, max_width, 2, |part| self.text_width(part, scale))
+    }
+
+    fn fit_in<'a>(&self, text: &'a str, rect: &ViewRect, scale: i32) -> FittedText<'a> {
+        if rect.h >= 2 * self.text_size(scale) + 2 * scale {
+            self.fit_label(text, rect.w, scale)
+        } else {
+            fit_text(text, rect.w, 1, |part| self.text_width(part, scale))
+        }
+    }
+
+    pub(crate) fn draw_label(
         &self,
         d: &mut impl RaylibDraw,
         text: &str,
@@ -470,8 +498,12 @@ impl UiResources {
         scale: i32,
         tint: Rgba,
     ) {
-        let y = rect.y + (rect.h - self.text_size(scale)) / 2;
-        self.draw_text(d, text, (rect.x, y), scale, tint);
+        let fitted = self.fit_in(text, rect, scale);
+        let size = self.text_size(scale);
+        let top = rect.y + (rect.h - size * fitted.line_count() as i32) / 2;
+        for (index, line) in fitted.lines().enumerate() {
+            self.draw_text(d, line, (rect.x, top + index as i32 * size), scale, tint);
+        }
     }
 
     pub(crate) fn icon_button(
@@ -927,6 +959,16 @@ impl UiResources {
 }
 
 const MENU_TITLE: &str = "Sand Fight";
+const TITLE_PLATE_PAD: i32 = 8;
+
+pub(crate) fn title_plate(rect: &ViewRect, text_width: i32, pad: i32) -> ViewRect {
+    let width = (text_width + 2 * pad).min(rect.w);
+    ViewRect {
+        x: rect.x + (rect.w - width) / 2,
+        w: width,
+        ..*rect
+    }
+}
 
 impl UiResources {
     pub(crate) fn draw_centered(
@@ -937,9 +979,13 @@ impl UiResources {
         scale: i32,
         tint: Rgba,
     ) {
-        let x = rect.x + (rect.w - self.text_width(text, scale)) / 2;
-        let y = rect.y + (rect.h - self.text_size(scale)) / 2;
-        self.draw_text(d, text, (x, y), scale, tint);
+        let fitted = self.fit_in(text, rect, scale);
+        let size = self.text_size(scale);
+        let top = rect.y + (rect.h - size * fitted.line_count() as i32) / 2;
+        for (index, line) in fitted.lines().enumerate() {
+            let x = rect.x + (rect.w - self.text_width(line, scale)) / 2;
+            self.draw_text(d, line, (x, top + index as i32 * size), scale, tint);
+        }
     }
 
     fn menu_button(&self, d: &mut impl RaylibDraw, rect: &ViewRect, button: &MenuButton) -> bool {
@@ -973,6 +1019,20 @@ impl UiResources {
         };
         self.draw_centered(d, text, &shadow, scale, SHADOW);
         self.draw_centered(d, text, rect, scale, tint);
+    }
+
+    pub(crate) fn draw_title_plate(
+        &self,
+        d: &mut impl RaylibDraw,
+        text: &str,
+        rect: &ViewRect,
+        scale: i32,
+        tint: Rgba,
+    ) {
+        let width = self.text_width(text, scale);
+        let plate = title_plate(rect, width, TITLE_PLATE_PAD * scale);
+        self.draw_card(d, &plate);
+        self.draw_title(d, text, rect, scale, tint);
     }
 
     fn draw_legend(&self, d: &mut impl RaylibDraw, text: &str, rect: &ViewRect, scale: i32) {
@@ -1081,6 +1141,18 @@ impl UiResources {
         current: T,
         options: &[(T, String)],
     ) -> Option<T> {
+        let labels: Vec<String> = options.iter().map(|(_, label)| label.clone()).collect();
+        let scale = metrics.scale;
+        let whole = slot.cell(metrics, 1, 0, 1);
+        if !choices_fit_side_by_side(
+            &labels,
+            whole.w,
+            metrics.gap() * scale,
+            metrics.text_pad() * scale,
+            |text| self.text_width(text, scale),
+        ) {
+            return self.selector_row(d, &whole, metrics, current, options);
+        }
         let mut chosen = None;
         for (column, (value, label)) in options.iter().enumerate() {
             let rect = slot.cell(metrics, options.len() as i32, column as i32, 1);
@@ -1090,6 +1162,45 @@ impl UiResources {
             }
         }
         chosen
+    }
+
+    fn selector_row<T: Copy + PartialEq>(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        metrics: &MenuMetrics,
+        current: T,
+        options: &[(T, String)],
+    ) -> Option<T> {
+        let gap = metrics.gap() * metrics.scale;
+        let side = rect.h;
+        let index = options
+            .iter()
+            .position(|(value, _)| *value == current)
+            .unwrap_or(0);
+        let count = options.len();
+        let left = ViewRect { w: side, ..*rect };
+        let right = ViewRect {
+            x: rect.x + rect.w - side,
+            w: side,
+            ..*rect
+        };
+        let value = ViewRect {
+            x: rect.x + side + gap,
+            w: selector_value_width(rect.w, side, gap).max(0),
+            ..*rect
+        };
+        let mut step = 0;
+        if self.icon_button(d, &left, Icon::ChevronLeft, false, metrics.scale) {
+            step = count - 1;
+        }
+        if self.button(d, bounds(&value), &options[index].1) {
+            step = 1;
+        }
+        if self.icon_button(d, &right, Icon::ChevronRight, false, metrics.scale) {
+            step = 1;
+        }
+        (step != 0).then(|| options[(index + step) % count].0)
     }
 
     fn settings_rows(
@@ -1113,7 +1224,7 @@ impl UiResources {
         }
         let terrains: Vec<(TerrainMode, String)> = TerrainMode::ALL
             .iter()
-            .map(|mode| (*mode, format!("Terrain {}", mode.name_fr().to_lowercase())))
+            .map(|mode| (*mode, terrain_choice_label(*mode)))
             .collect();
         if let Some(mode) = self.toggle_row(d, &plan.take(), metrics, settings.terrain, &terrains) {
             actions.push(SetupAction::Terrain(mode));
@@ -1124,7 +1235,7 @@ impl UiResources {
         } else {
             SeasonMode::Off
         };
-        let label = format!("Saisons : {}", shown.name_fr());
+        let label = season_choice_label(shown);
         let seasons = MenuButton::new(&label).enabled(generated);
         if self.menu_button(d, &plan.take().cell(metrics, 1, 0, 1), &seasons) {
             actions.push(SetupAction::Seasons(shown.next()));
@@ -1142,7 +1253,7 @@ impl UiResources {
         }
         let turns: Vec<(u32, String)> = TURN_SECONDS_CHOICES
             .iter()
-            .map(|seconds| (*seconds, format!("Tour {seconds} s")))
+            .map(|seconds| (*seconds, turn_choice_label(*seconds)))
             .collect();
         if let Some(seconds) =
             self.toggle_row(d, &plan.take(), metrics, settings.turn_seconds, &turns)
@@ -1150,7 +1261,7 @@ impl UiResources {
             actions.push(SetupAction::TurnSeconds(seconds));
         }
         let guide_rect = plan.take().cell(metrics, 1, 0, 1);
-        let guide_label = format!("Courbe de tir : {}", settings.aim_guide.name_fr());
+        let guide_label = aim_guide_choice_label(settings.aim_guide);
         if self.button(d, bounds(&guide_rect), &guide_label) {
             actions.push(SetupAction::AimGuide(settings.aim_guide.next()));
         }
@@ -1158,10 +1269,10 @@ impl UiResources {
         let mut fall_on = settings.fall_damage;
         let slot = plan.take();
         let (wind, fall) = (slot.cell(metrics, 2, 0, 1), slot.cell(metrics, 2, 1, 1));
-        if self.toggled(d, bounds(&wind), "Vent", &mut wind_on) {
+        if self.toggled(d, bounds(&wind), WIND_LABEL, &mut wind_on) {
             actions.push(SetupAction::ToggleWind);
         }
-        if self.toggled(d, bounds(&fall), "Dégâts de chute", &mut fall_on) {
+        if self.toggled(d, bounds(&fall), FALL_DAMAGE_LABEL, &mut fall_on) {
             actions.push(SetupAction::ToggleFallDamage);
         }
     }
@@ -1187,7 +1298,7 @@ impl UiResources {
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let mut actions = Vec::new();
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, "Partie locale", &title, scale, colors.accent);
+        self.draw_title_plate(d, "Partie locale", &title, scale, colors.accent);
         let legend = plan.take().cell(&metrics, 1, 0, 1);
         self.draw_legend(d, "Joueurs", &legend, scale);
         for index in 0..MAX_SEATS {
@@ -1513,7 +1624,7 @@ impl UiResources {
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let mut actions = Vec::new();
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, "Héberger", &title, scale, colors.accent);
+        self.draw_title_plate(d, "Héberger", &title, scale, colors.accent);
         let legend = plan.take().cell(&metrics, 1, 0, 1);
         self.draw_legend(d, "Joueurs", &legend, scale);
         let label = plan.take().cell(&metrics, 1, 0, 1);
@@ -1652,6 +1763,20 @@ impl UiResources {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_plate_wraps_the_text_inside_its_row() {
+        let row = ViewRect {
+            x: 10,
+            y: 20,
+            w: 200,
+            h: 22,
+        };
+        let plate = title_plate(&row, 80, 8);
+        assert_eq!((plate.x, plate.w, plate.y, plate.h), (62, 96, 20, 22));
+        let narrow = title_plate(&row, 300, 8);
+        assert_eq!((narrow.x, narrow.w), (10, 200));
+    }
 
     #[test]
     fn overlay_lists_three_largest_non_empty_counts() {
@@ -1835,14 +1960,12 @@ impl UiResources {
         let colors = theme();
         let rects = view.layout.option_rects(visible_index);
         let label = shifted(&rects.label, rise);
-        let text_y = label.y + (label.h - self.text_size(scale)) / 2;
-        self.draw_text(
-            d,
-            label_text,
-            (label.x + 2 * scale, text_y),
-            scale,
-            colors.text,
-        );
+        let label_area = ViewRect {
+            x: label.x + 2 * scale,
+            w: (label.w - 2 * scale).max(0),
+            ..label
+        };
+        self.draw_label(d, label_text, &label_area, scale, colors.text);
         let left = shifted(&rects.left, rise);
         let value = shifted(&rects.value, rise);
         let right = shifted(&rects.right, rise);
@@ -1965,14 +2088,12 @@ impl UiResources {
         for (visible_index, action) in rows.enumerate() {
             let (label, buttons) = layout.row_rects(visible_index);
             let label = shifted(&label, rise);
-            let text_y = label.y + (label.h - self.text_size(scale)) / 2;
-            self.draw_text(
-                d,
-                action.label(),
-                (label.x + 2 * scale, text_y),
-                scale,
-                colors.text,
-            );
+            let label_area = ViewRect {
+                x: label.x + 2 * scale,
+                w: (label.w - 2 * scale).max(0),
+                ..label
+            };
+            self.draw_label(d, action.label(), &label_area, scale, colors.text);
             for (slot, rect) in buttons.iter().map(|rect| shifted(rect, rise)).enumerate() {
                 let rect = &rect;
                 let capturing = view.capture == Some((*action, slot));

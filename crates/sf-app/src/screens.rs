@@ -21,6 +21,7 @@ pub enum Screen {
     Dev,
     DevSprites,
     DevSounds,
+    DevChat,
     HostLobby,
     JoinForm,
     ClientLobby,
@@ -42,6 +43,8 @@ pub enum MenuItem {
     Dev,
     DevSprites,
     DevSounds,
+    DevChat,
+    DevPlayground,
     Quit,
 }
 
@@ -65,9 +68,11 @@ pub enum ScreenEvent {
     Back,
 }
 
-pub const DEV_ITEMS: [(MenuItem, &str, bool); 2] = [
+pub const DEV_ITEMS: [(MenuItem, &str, bool); 4] = [
     (MenuItem::DevSprites, "Sprites et animations", true),
     (MenuItem::DevSounds, "Sons", true),
+    (MenuItem::DevChat, "Chat et réactions", true),
+    (MenuItem::DevPlayground, "Terrain d'essai", true),
 ];
 
 pub fn menu_items(dev: bool) -> Vec<(MenuItem, &'static str, bool)> {
@@ -105,6 +110,8 @@ impl MenuItem {
             MenuItem::Settings => Icon::Settings,
             MenuItem::Dev | MenuItem::DevSprites => Icon::Paintbrush,
             MenuItem::DevSounds => Icon::Volume,
+            MenuItem::DevChat => Icon::MessageCircle,
+            MenuItem::DevPlayground => Icon::Map,
             MenuItem::Quit => Icon::LogOut,
         }
     }
@@ -124,9 +131,12 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Dev)) => Some(Screen::Dev),
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevSprites)) => Some(Screen::DevSprites),
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevSounds)) => Some(Screen::DevSounds),
+        (Screen::Dev, ScreenEvent::Menu(MenuItem::DevChat)) => Some(Screen::DevChat),
+        (Screen::Dev, ScreenEvent::Menu(MenuItem::DevPlayground)) => Some(Screen::Build),
         (Screen::Dev, ScreenEvent::Back) => Some(Screen::Menu),
         (Screen::DevSprites, ScreenEvent::Back) => Some(Screen::Dev),
         (Screen::DevSounds, ScreenEvent::Back) => Some(Screen::Dev),
+        (Screen::DevChat, ScreenEvent::Back) => Some(Screen::Dev),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Local)) => Some(Screen::LocalSetup),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Online)) => Some(Screen::OnlineMenu),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)) => Some(Screen::Sandbox),
