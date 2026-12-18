@@ -412,7 +412,7 @@ impl GridView {
         }
         let edges = sample_edges(world, &self.palette, water, state.sea);
         let image = compose(&edges, fringe_seed(world.seed()));
-        state.baked = Some(Fringe::new(rl, thread, &image, grid));
+        state.baked = Some(Fringe::new(rl, thread, &image, grid, edges.seam_rows));
         state.stale = false;
         state.since_bake = 0.0;
     }
@@ -504,6 +504,9 @@ impl GridView {
             draw_stats::record_state_change();
         }
         mode.draw_texture(&self.texture, -origin.0, -origin.1, Color::WHITE);
+        if let Some(baked) = self.fringe.as_ref().and_then(|state| state.baked.as_ref()) {
+            baked.draw_seam(&mut CountingDraw::new(&mut mode), &mapping);
+        }
         over(&mut mode, mapping);
     }
 

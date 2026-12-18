@@ -11,7 +11,9 @@ pub const FRINGE_COLUMNS: i32 = 64;
 pub const BOTTOM_ROWS: i32 = 32;
 pub const REBAKE_SECONDS: f32 = 1.0;
 const EDGE_MIN: i32 = 12;
-const EDGE_SPAN: i32 = 10;
+const EDGE_SPAN: i32 = 8;
+const EDGE_FINE_LATTICE: i32 = 2;
+const EDGE_FINE_SPAN: i32 = 2;
 const EDGE_JITTER: u32 = 3;
 const EDGE_LATTICE: i32 = 6;
 const SEABED_LATTICE: i32 = 4;
@@ -23,6 +25,7 @@ const NOISE_SPREAD: i32 = 3;
 const ABYSS_PERCENT: u32 = 30;
 const FAR_TILE: i32 = 16;
 const NOISE_SALT: u32 = 0xF21;
+const FINE_SALT: u32 = 0xF24;
 const JITTER_SALT: u32 = 0xF22;
 const DITHER_SALT: u32 = 0xF23;
 const LEFT_SALT: u32 = 0x1;
@@ -39,6 +42,7 @@ pub struct EdgeColumns {
     pub left_floor: i32,
     pub right_floor: i32,
     pub bottom: Vec<Pixel>,
+    pub seam_rows: i32,
     pub deep: Pixel,
 }
 
@@ -62,7 +66,8 @@ fn smooth(seed: u32, position: i32, lattice: i32, range: i32) -> i32 {
 
 pub fn bottom_edge(x: i32, seed: u32, height: i32) -> i32 {
     let jitter = (hash32(seed, x as u32, JITTER_SALT) % EDGE_JITTER) as i32;
-    height + EDGE_MIN + smooth(seed, x, EDGE_LATTICE, EDGE_SPAN) + jitter
+    let fine = smooth(seed ^ FINE_SALT, x, EDGE_FINE_LATTICE, EDGE_FINE_SPAN);
+    height + EDGE_MIN + smooth(seed, x, EDGE_LATTICE, EDGE_SPAN) + fine + jitter
 }
 
 pub fn inside_grid(rect: IRect, width: i32) -> IRect {
@@ -87,9 +92,10 @@ pub fn edge_floor(world: &World, x: i32, sea: i32) -> i32 {
 }
 
 pub fn seabed_profile(floor: i32, bottom: i32, seed: u32, columns: i32) -> Vec<i32> {
+    let reach = (columns - FAR_TILE - 1).max(1);
     (1..=columns)
         .map(|distance| {
-            let descent = (distance - 1) * (bottom - floor) / (columns - 1).max(1);
+            let descent = ((distance - 1) * (bottom - floor) / reach).min(bottom - floor);
             let ramp = (distance - 1).min(SEABED_RAMP);
             let bump = (smooth(seed, distance, SEABED_LATTICE, 2 * SEABED_BUMP) - SEABED_BUMP)
                 * ramp
@@ -111,6 +117,13 @@ fn column_pixels(
     bytes.as_chunks::<4>().0.to_vec()
 }
 
+pub fn bedrock_rows(world: &World) -> i32 {
+    (0..world.height())
+        .rev()
+        .take_while(|&y| (0..world.width()).all(|x| world.material(x, y) == Material::Bedrock))
+        .count() as i32
+}
+
 pub fn sample_edges(
     world: &World,
     palette: &RenderPalette,
@@ -119,7 +132,9 @@ pub fn sample_edges(
 ) -> EdgeColumns {
     let (width, height) = (world.width(), world.height());
     let column = |x: i32| column_pixels(world, IRect::new(x, 0, x, height - 1), palette, water);
-    let bottom_rect = IRect::new(0, (height - 2).max(0), width - 1, height - 1);
+    let seam_rows = bedrock_rows(world);
+    let probe = (height - seam_rows - 2).max(0);
+    let bottom_rect = IRect::new(0, probe, width - 1, probe + 1);
     EdgeColumns {
         width,
         height,
@@ -128,6 +143,7 @@ pub fn sample_edges(
         left_floor: edge_floor(world, 0, sea),
         right_floor: edge_floor(world, width - 1, sea),
         bottom: column_pixels(world, bottom_rect, palette, water),
+        seam_rows,
         deep: [water.deep.r, water.deep.g, water.deep.b, water.deep.a],
     }
 }
@@ -231,7 +247,7 @@ pub fn compose(edges: &EdgeColumns, seed: u32) -> RgbaImage {
     }
     for x in 0..width {
         let edge = bottom_edge(x, seed, height);
-        for y in height..image_height {
+        for y in height - edges.seam_rows..image_height {
             let pixel = if y >= edge {
                 edges.deep
             } else {
@@ -287,6 +303,7 @@ pub struct Fringe {
     texture: Texture2D,
     grid: (i32, i32),
     abyss: Color,
+    seam_rows: i32,
 }
 
 impl Fringe {
@@ -295,13 +312,42 @@ impl Fringe {
         thread: &RaylibThread,
         image: &RgbaImage,
         grid: (i32, i32),
+        seam_rows: i32,
     ) -> Fringe {
         let last = image.get(0, image.height - 1);
         Fringe {
             texture: rgba_texture(rl, thread, image),
             grid,
             abyss: Color::new(last.r, last.g, last.b, 255),
+            seam_rows,
         }
+    }
+
+    pub fn draw_seam(&self, d: &mut impl RaylibDraw, mapping: &SceneryMapping) {
+        let (width, height) = self.grid;
+        let scale = mapping.scale;
+        let rows = self.seam_rows;
+        if rows == 0 {
+            return;
+        }
+        d.draw_texture_pro(
+            &self.texture,
+            Rectangle::new(
+                FRINGE_COLUMNS as f32,
+                (height - rows) as f32,
+                width as f32,
+                rows as f32,
+            ),
+            Rectangle::new(
+                mapping.column_px(0.0, 1.0) as f32,
+                mapping.row_px(height - rows) as f32,
+                (width * scale) as f32,
+                (rows * scale) as f32,
+            ),
+            Vector2::zero(),
+            0.0,
+            Color::WHITE,
+        );
     }
 
     pub fn draw(&self, d: &mut impl RaylibDraw, mapping: &SceneryMapping) {
@@ -327,12 +373,8 @@ impl Fringe {
         for (edge, direction, source_x) in sides {
             for tile in far_tiles(edge, direction, target_width) {
                 let sign = if tile.flipped { -1.0 } else { 1.0 };
-                let source = Rectangle::new(
-                    source_x + if sign < 0.0 { FAR_TILE as f32 } else { 0.0 },
-                    0.0,
-                    sign * FAR_TILE as f32,
-                    image_height as f32,
-                );
+                let source =
+                    Rectangle::new(source_x, 0.0, sign * FAR_TILE as f32, image_height as f32);
                 let dest = Rectangle::new(
                     tile.dest_x as f32,
                     top as f32,
@@ -456,6 +498,11 @@ mod tests {
             assert!(profile.iter().all(|&floor| floor >= BED));
             assert!(profile[FRINGE_COLUMNS as usize - 1] >= HEIGHT + BOTTOM_ROWS);
             assert!(
+                profile[(FRINGE_COLUMNS - FAR_TILE) as usize..]
+                    .iter()
+                    .all(|&floor| floor >= HEIGHT + BOTTOM_ROWS)
+            );
+            assert!(
                 profile
                     .windows(2)
                     .all(|pair| pair[1] >= pair[0] - 2 * SEABED_BUMP)
@@ -493,6 +540,21 @@ mod tests {
                     .filter(|&x| pixel_at(&image, x, y) == pixel_at(&image, x, y - 1))
                     .count();
                 assert!(unchanged > 0, "seed {seed} row {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bedrock_rows_are_hidden_behind_the_continued_rock() {
+        let edges = edges();
+        assert_eq!(edges.seam_rows, 2);
+        let image = compose(&edges, 5);
+        let bedrock = RenderPalette::standard().colors(Material::Bedrock);
+        for row in 0..edges.seam_rows {
+            for x in 0..WIDTH {
+                let pixel = pixel_at(&image, FRINGE_COLUMNS + x, HEIGHT - edges.seam_rows + row);
+                assert!(!bedrock.iter().any(|shade| shade[..3] == pixel[..3]));
+                assert_eq!(pixel[3], 255);
             }
         }
     }
