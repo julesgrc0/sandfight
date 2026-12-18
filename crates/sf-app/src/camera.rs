@@ -176,6 +176,11 @@ impl Camera {
         self.center.1 = self.center.1.clamp(0.0, grid.1 as f32);
     }
 
+    pub fn clamp_below(&mut self, grid: (i32, i32), screen: (i32, i32), rows: i32) {
+        let half_view = screen.1 as f32 / (2.0 * self.zoom);
+        self.center.1 = self.center.1.min((grid.1 + rows) as f32 - half_view);
+    }
+
     fn size_at(zoom: f32, screen: (i32, i32)) -> (i32, i32) {
         (
             (screen.0 as f32 / zoom).ceil() as i32 + 2,
@@ -219,6 +224,21 @@ mod tests {
         for _ in 0..(rate * 3) {
             camera.step(1.0 / rate as f32, screen);
         }
+    }
+
+    #[test]
+    fn clamp_below_keeps_the_view_inside_the_painted_rows() {
+        let screen = (1280, 720);
+        let grid = (480, 270);
+        for zoom in [1.0, 2.0, 3.5, 6.0] {
+            let mut camera = Camera::at(zoom, (240.0, 270.0));
+            camera.clamp_below(grid, screen, 28);
+            let bottom = camera.center.1 + screen.1 as f32 / (2.0 * zoom);
+            assert!(bottom <= 298.0 + 0.001, "{zoom} {bottom}");
+        }
+        let mut high = Camera::at(6.0, (240.0, 10.0));
+        high.clamp_below(grid, screen, 28);
+        assert_eq!(high.center.1, 10.0);
     }
 
     #[test]

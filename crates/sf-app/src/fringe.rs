@@ -18,14 +18,15 @@ const SEABED_LATTICE: i32 = 4;
 const SEABED_BUMP: i32 = 2;
 const SEABED_RAMP: i32 = 6;
 const DARKEN: [(i32, u8); 4] = [(16, 70), (20, 140), (24, 210), (28, 255)];
-const ABYSS: [u8; 3] = [5, 8, 14];
+pub const SAFE_BOTTOM_ROWS: i32 = 4;
+const NOISE_SPREAD: i32 = 3;
+const ABYSS_PERCENT: u32 = 30;
+const FAR_TILE: i32 = 16;
 const NOISE_SALT: u32 = 0xF21;
 const JITTER_SALT: u32 = 0xF22;
 const DITHER_SALT: u32 = 0xF23;
 const LEFT_SALT: u32 = 0x1;
 const RIGHT_SALT: u32 = 0x2;
-const FAR_PX: i32 = 65536;
-const CLEAR: [u8; 4] = [0, 0, 0, 0];
 
 type Pixel = [u8; 4];
 
@@ -38,6 +39,7 @@ pub struct EdgeColumns {
     pub left_floor: i32,
     pub right_floor: i32,
     pub bottom: Vec<Pixel>,
+    pub deep: Pixel,
 }
 
 pub fn image_size(grid: (i32, i32)) -> (i32, i32) {
@@ -126,27 +128,38 @@ pub fn sample_edges(
         left_floor: edge_floor(world, 0, sea),
         right_floor: edge_floor(world, width - 1, sea),
         bottom: column_pixels(world, bottom_rect, palette, water),
+        deep: [water.deep.r, water.deep.g, water.deep.b, water.deep.a],
     }
 }
 
-fn darkened(pixel: Pixel, y: i32, height: i32) -> Pixel {
-    let Some(&(_, strength)) = DARKEN.iter().rev().find(|(start, _)| y - height >= *start) else {
+pub fn abyss_color(deep: Pixel) -> Pixel {
+    let dim = |channel: u8| (u32::from(channel) * ABYSS_PERCENT / 100) as u8;
+    [dim(deep[0]), dim(deep[1]), dim(deep[2]), 255]
+}
+
+fn darkened(pixel: Pixel, deep: Pixel, x: i32, y: i32, height: i32, seed: u32) -> Pixel {
+    let depth = y - height;
+    let noise = (hash32(seed, x as u32, y as u32 ^ NOISE_SALT) % (2 * NOISE_SPREAD as u32 + 1))
+        as i32
+        - NOISE_SPREAD;
+    let Some(&(_, strength)) = DARKEN
+        .iter()
+        .rev()
+        .find(|(start, _)| depth + noise >= *start)
+    else {
         return pixel;
     };
     let amount = u32::from(strength);
+    let target = abyss_color(deep);
+    let base = if pixel[3] == 0 { deep } else { pixel };
     let mix = |from: u8, to: u8| {
         ((u32::from(from) * (255 - amount) + u32::from(to) * amount) / 255) as u8
     };
-    let base = if pixel[3] == 0 {
-        [ABYSS[0], ABYSS[1], ABYSS[2]]
-    } else {
-        [pixel[0], pixel[1], pixel[2]]
-    };
     [
-        mix(base[0], ABYSS[0]),
-        mix(base[1], ABYSS[1]),
-        mix(base[2], ABYSS[2]),
-        pixel[3].max(strength),
+        mix(base[0], target[0]),
+        mix(base[1], target[1]),
+        mix(base[2], target[2]),
+        255,
     ]
 }
 
@@ -157,6 +170,7 @@ struct Side<'a> {
     x: i32,
     seed: u32,
     height: i32,
+    deep: Pixel,
 }
 
 impl Side<'_> {
@@ -170,7 +184,7 @@ impl Side<'_> {
             return self.column[(self.floor - 1).clamp(0, last) as usize];
         }
         if y >= bottom_edge(self.x, self.seed, self.height) {
-            return CLEAR;
+            return self.deep;
         }
         let source = (y - sunk).min(last);
         let dither = (hash32(self.seed, self.x as u32, y as u32 ^ DITHER_SALT) & 1) as i32;
@@ -207,9 +221,11 @@ pub fn compose(edges: &EdgeColumns, seed: u32) -> RgbaImage {
                 x,
                 seed: side_seed,
                 height,
+                deep: edges.deep,
             };
             for y in 0..image_height {
-                put(&mut image, image_x, y, darkened(side.pixel(y), y, height));
+                let pixel = darkened(side.pixel(y), edges.deep, x, y, height, side_seed);
+                put(&mut image, image_x, y, pixel);
             }
         }
     }
@@ -217,7 +233,7 @@ pub fn compose(edges: &EdgeColumns, seed: u32) -> RgbaImage {
         let edge = bottom_edge(x, seed, height);
         for y in height..image_height {
             let pixel = if y >= edge {
-                CLEAR
+                edges.deep
             } else {
                 let row = (hash32(seed, x as u32, y as u32 ^ DITHER_SALT) & 1) as usize;
                 edges.bottom[row * width as usize + x as usize]
@@ -226,16 +242,51 @@ pub fn compose(edges: &EdgeColumns, seed: u32) -> RgbaImage {
                 &mut image,
                 FRINGE_COLUMNS + x,
                 y,
-                darkened(pixel, y, height),
+                darkened(pixel, edges.deep, x, y, height, seed),
             );
         }
     }
     image
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FarTile {
+    pub dest_x: i32,
+    pub width: i32,
+    pub flipped: bool,
+}
+
+pub fn far_tiles(edge: i32, direction: i32, span: i32) -> Vec<FarTile> {
+    let width = FAR_TILE;
+    let mut tiles = Vec::new();
+    let mut index = 0;
+    loop {
+        let dest_x = if direction < 0 {
+            edge - (index + 1) * width
+        } else {
+            edge + index * width
+        };
+        let visible = if direction < 0 {
+            dest_x + width > 0
+        } else {
+            dest_x < span
+        };
+        if !visible || (direction < 0 && edge <= 0) || (direction > 0 && edge >= span) {
+            return tiles;
+        }
+        tiles.push(FarTile {
+            dest_x,
+            width,
+            flipped: index % 2 == 0,
+        });
+        index += 1;
+    }
+}
+
 pub struct Fringe {
     texture: Texture2D,
     grid: (i32, i32),
+    abyss: Color,
 }
 
 impl Fringe {
@@ -245,9 +296,11 @@ impl Fringe {
         image: &RgbaImage,
         grid: (i32, i32),
     ) -> Fringe {
+        let last = image.get(0, image.height - 1);
         Fringe {
             texture: rgba_texture(rl, thread, image),
             grid,
+            abyss: Color::new(last.r, last.g, last.b, 255),
         }
     }
 
@@ -257,32 +310,49 @@ impl Fringe {
         let left = mapping.column_px(-FRINGE_COLUMNS as f32, 1.0);
         let top = mapping.row_px(0);
         let (width_px, height_px) = (image_width * scale, image_height * scale);
-        let tint = Color::WHITE;
+        let (target_width, target_height) = (mapping.width_px(), mapping.size_cells.1 * scale);
         d.draw_texture_pro(
             &self.texture,
             Rectangle::new(0.0, 0.0, image_width as f32, image_height as f32),
             Rectangle::new(left as f32, top as f32, width_px as f32, height_px as f32),
             Vector2::zero(),
             0.0,
-            tint,
+            Color::WHITE,
         );
-        let far = |source_x: f32, dest_x: i32| {
-            (
-                Rectangle::new(source_x, 0.0, 1.0, image_height as f32),
-                Rectangle::new(dest_x as f32, top as f32, FAR_PX as f32, height_px as f32),
-            )
-        };
-        let (source, dest) = far(0.0, left - FAR_PX);
-        d.draw_texture_pro(&self.texture, source, dest, Vector2::zero(), 0.0, tint);
-        let (source, dest) = far((image_width - 1) as f32, left + width_px);
-        d.draw_texture_pro(&self.texture, source, dest, Vector2::zero(), 0.0, tint);
-        d.draw_rectangle(
-            left - FAR_PX,
-            top + height_px,
-            width_px + 2 * FAR_PX,
-            FAR_PX,
-            Color::new(ABYSS[0], ABYSS[1], ABYSS[2], 255),
-        );
+        let tile_px = FAR_TILE * scale;
+        let sides = [
+            (left, -1, 0.0),
+            (left + width_px, 1, (image_width - FAR_TILE) as f32),
+        ];
+        for (edge, direction, source_x) in sides {
+            for tile in far_tiles(edge, direction, target_width) {
+                let sign = if tile.flipped { -1.0 } else { 1.0 };
+                let source = Rectangle::new(
+                    source_x + if sign < 0.0 { FAR_TILE as f32 } else { 0.0 },
+                    0.0,
+                    sign * FAR_TILE as f32,
+                    image_height as f32,
+                );
+                let dest = Rectangle::new(
+                    tile.dest_x as f32,
+                    top as f32,
+                    tile_px as f32,
+                    height_px as f32,
+                );
+                d.draw_texture_pro(
+                    &self.texture,
+                    source,
+                    dest,
+                    Vector2::zero(),
+                    0.0,
+                    Color::WHITE,
+                );
+            }
+        }
+        let below = top + height_px;
+        if below < target_height {
+            d.draw_rectangle(0, below, target_width, target_height - below, self.abyss);
+        }
     }
 }
 
@@ -407,22 +477,58 @@ mod tests {
         for x in 0..WIDTH {
             let end = bottom_edge(x, 5, HEIGHT);
             assert_eq!(pixel_at(&image, FRINGE_COLUMNS + x, HEIGHT)[3], 255);
-            if end < HEIGHT + DARKEN[0].0 {
-                assert_eq!(pixel_at(&image, FRINGE_COLUMNS + x, end)[3], 0);
-                assert_eq!(pixel_at(&image, FRINGE_COLUMNS + x, end - 1)[3], 255);
+            if end < HEIGHT + DARKEN[0].0 - NOISE_SPREAD {
+                assert_eq!(pixel_at(&image, FRINGE_COLUMNS + x, end), edges().deep);
+                assert_ne!(pixel_at(&image, FRINGE_COLUMNS + x, end - 1), edges().deep);
             }
         }
     }
 
     #[test]
-    fn the_abyss_is_opaque_below_the_fringe() {
-        let image = compose(&edges(), 5);
-        let last = image.height as i32 - 1;
-        for x in 0..image.width as i32 {
-            let pixel = pixel_at(&image, x, last);
-            assert_eq!(pixel[3], 255);
-            assert_eq!(pixel[..3], ABYSS);
+    fn no_straight_horizontal_edge_below_the_grid() {
+        for seed in 0..8 {
+            let image = compose(&edges(), seed);
+            for y in HEIGHT + 1..image.height as i32 {
+                let unchanged = (0..image.width as i32)
+                    .filter(|&x| pixel_at(&image, x, y) == pixel_at(&image, x, y - 1))
+                    .count();
+                assert!(unchanged > 0, "seed {seed} row {y}");
+            }
         }
+    }
+
+    #[test]
+    fn the_last_row_is_one_dark_deep_water_color() {
+        let edges = edges();
+        let image = compose(&edges, 5);
+        let last = image.height as i32 - 1;
+        let expected = abyss_color(edges.deep);
+        for x in 0..image.width as i32 {
+            assert_eq!(pixel_at(&image, x, last), expected);
+        }
+        assert_eq!(expected[3], 255);
+        assert!(expected[2] > expected[0]);
+    }
+
+    #[test]
+    fn rows_below_the_grid_are_never_transparent() {
+        let image = compose(&edges(), 5);
+        for y in HEIGHT..image.height as i32 {
+            for x in 0..image.width as i32 {
+                assert!(pixel_at(&image, x, y)[3] > 0, "{x} {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_far_tile_mirrors_the_outer_columns() {
+        let spans = far_tiles(100, -1, 400);
+        assert!(spans.iter().all(|tile| tile.width == FAR_TILE));
+        assert_eq!(spans[0].dest_x, 100 - FAR_TILE);
+        assert!(spans[0].flipped);
+        assert!(!spans[1].flipped);
+        assert!(spans.last().is_some_and(|tile| tile.dest_x + FAR_TILE > 0));
+        assert!(far_tiles(0, -1, 400).is_empty());
     }
 
     #[test]

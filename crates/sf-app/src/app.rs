@@ -3169,6 +3169,13 @@ impl App {
             run.camera.center = focus;
         }
         run.camera.clamp_beyond(world_size, game.outside_reach());
+        if game.outside_reach() > 0 {
+            run.camera.clamp_below(
+                world_size,
+                screen,
+                crate::fringe::BOTTOM_ROWS - crate::fringe::SAFE_BOTTOM_ROWS,
+            );
+        }
         let mut view_camera = run.camera;
         let shake = if graphics.screen_shake {
             run.effects.shake()
