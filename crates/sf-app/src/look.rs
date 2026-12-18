@@ -23,6 +23,14 @@ pub struct Look {
     pub holiday: Option<Holiday>,
 }
 
+const TENDER_GRASS: [[u8; 3]; 4] = [
+    [132, 206, 98],
+    [146, 216, 110],
+    [118, 194, 88],
+    [160, 226, 124],
+];
+const VIVID_GRASS: [[u8; 3]; 4] = [[58, 172, 40], [72, 188, 50], [48, 156, 34], [88, 202, 62]];
+
 fn shades(colors: [[u8; 3]; 4]) -> [[u8; 4]; 4] {
     colors.map(|[red, green, blue]| [red, green, blue, 255])
 }
@@ -107,10 +115,7 @@ fn natural_season(theme_of_day: Theme) -> Season {
 fn season_palette(palette: &mut RenderPalette, season: Season) {
     match season {
         Season::Printemps => {
-            palette.set_colors(
-                Material::Grass,
-                shades([[96, 186, 64], [110, 200, 74], [82, 170, 56], [124, 212, 86]]),
-            );
+            palette.set_colors(Material::Grass, shades(TENDER_GRASS));
             palette.set_accent(Material::Grass, accent([255, 250, 240], [255, 210, 63], 14));
             palette.set_colors(
                 Material::Leaves,
@@ -122,15 +127,7 @@ fn season_palette(palette: &mut RenderPalette, season: Season) {
             );
         }
         Season::Ete => {
-            palette.set_colors(
-                Material::Grass,
-                shades([
-                    [150, 170, 60],
-                    [164, 182, 70],
-                    [134, 154, 52],
-                    [178, 194, 84],
-                ]),
-            );
+            palette.set_colors(Material::Grass, shades(VIVID_GRASS));
             palette.set_colors(
                 Material::Leaves,
                 shades([[34, 104, 44], [42, 118, 52], [28, 90, 38], [52, 132, 60]]),
@@ -222,6 +219,9 @@ fn holiday_palette(palette: &mut RenderPalette, holiday: Holiday) {
         Holiday::SaintValentin => (Material::Leaves, [224, 56, 31], [255, 160, 208], 14),
         Holiday::FeteNationale => (Material::Grass, [255, 210, 63], [58, 154, 208], 6),
     };
+    if holiday == Holiday::SaintValentin {
+        palette.set_colors(Material::Grass, shades(TENDER_GRASS));
+    }
     palette.set_accent(material, accent(first, second, chance));
 }
 
@@ -317,6 +317,25 @@ mod tests {
                 palette.rgba(cell, 0, 0)
             })
             .collect()
+    }
+
+    #[test]
+    fn spring_and_summer_grass_are_green_and_summer_is_the_more_vivid() {
+        let green = |look: Look| look.palette().colors(Material::Grass).to_vec();
+        let spring = green(Look::resolve(None, Theme::Season(Season::Printemps)));
+        let summer = green(Look::resolve(None, Theme::Season(Season::Ete)));
+        let valentine = green(Look::resolve(None, Theme::Holiday(Holiday::SaintValentin)));
+        for shade in spring.iter().chain(&summer).chain(&valentine) {
+            let [red, green, blue] = [
+                i32::from(shade[0]),
+                i32::from(shade[1]),
+                i32::from(shade[2]),
+            ];
+            assert!(green > red + 40 && green > blue + 80, "{shade:?}");
+        }
+        for (tender, vivid) in spring.iter().zip(&summer) {
+            assert!(tender[0] > vivid[0] && tender[2] > vivid[2]);
+        }
     }
 
     #[test]
