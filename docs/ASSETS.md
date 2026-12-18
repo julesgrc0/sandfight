@@ -41,7 +41,7 @@ Le menu Développement (natif, debug ou `--dev`) propose l'éditeur de sprites e
 - `font.png` : chaque glyphe à l'échelle 3 avec sa largeur, puis des phrases d'exemple ;
 - `icons.png` : chaque icône à l'échelle 4 avec son nom Lucide ;
 - `looks.png` : une ligne par apparence (quatre saisons, six fêtes) ;
-- `seasons.png` : par saison et fête, les nuances et accents de la palette de rendu du terrain.
+- `seasons.png` : par saison et fête, les nuances et accents de la palette de rendu du terrain. La planche des apparences (`contact_sheet`) montre aussi l'herbe de chaque look ; l'herbe d'été est vert vif, celle du printemps et de la Saint-Valentin est tendre.
 
 Regarder la planche concernée après chaque modification d'un sprite, d'un glyphe ou d'une icône.
 
