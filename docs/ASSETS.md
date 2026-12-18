@@ -4,21 +4,21 @@ Tous les assets sont du texte versionné dans `crates/sf-assets/data/`, compile 
 
 ## Formats
 
-Pour tous les formats : les espaces et le retour chariot de fin de ligne sont ignorés, les lignes vides separent les blocs, aucun commentaire. Une erreur donne toujours le numéro de ligne (à partir de 1).
+Pour tous les formats : les espaces et le retour chariot de fin de ligne sont ignorés, les lignes vides séparent les blocs, aucun commentaire. Une erreur donne toujours le numéro de ligne (à partir de 1).
 
 | Fichier | Format | Contenu |
 |---|---|---|
 | `data/sprites/*.sfs` (12 fichiers : units, weapons, cards, projectiles, props, ui, emotes, planes, looks, skins, sky, décor) | `sprite <nom> <largeur> <hauteur> <images>` puis `hauteur x images` lignes de `largeur` caractères | sprites ; nom `[a-z0-9_]+`, largeur et hauteur de 1 à 64, 1 à 16 images empilées de haut en bas |
 | `data/font.sfs` | `font <hauteur> <ligne de base>` puis `glyph <nom> <largeur>` et `hauteur` lignes de `#` (encre) et `.` | police bitmap, hauteur 11, ASCII imprimable et accents français ; `?` sert de glyphe de repli |
-| `data/icons16.sfs` | `icons <taille>` puis `icon <nom>` et `taille` lignes de `#` et `.` | 52 icones Lucide 16x16, fichier généré |
+| `data/icons16.sfs` | `icons <taille>` puis `icon <nom>` et `taille` lignes de `#` et `.` | 52 icônes Lucide 16x16, fichier généré |
 | `data/sounds.sfx` | blocs `sound <nom>` puis une ligne par paramètre (`wave`, `freq_hz`, `sustain_s`, `decay_s`, `volume`...) | 30 presets de synthèse de type sfxr |
 | `data/chat.sft` | `quick <id> <Emote> <texte>` (8, 16 au plus), puis blocs `pool <nom>` de lignes `line [w=N] [c=N] <texte>` | messages rapides et répliques par situation |
 
-Dans un sprite : `.` transparent, `1`, `2`, `3` couleur d'équipe claire, de base et sombre, sinon une cle de la palette. Le pool de `chat.sft` doit exister, non vide, pour les 11 situations (hurt, relief, miss, mock, hit, friendly, mourn, panic, drown, hot, cold) ; `w` est le poids et `c` le délai de répétition.
+Dans un sprite : `.` transparent, `1`, `2`, `3` couleur d'équipe claire, de base et sombre, sinon une clé de la palette. Le pool de `chat.sft` doit exister, non vide, pour les 11 situations (hurt, relief, miss, mock, hit, friendly, mourn, panic, drown, hot, cold) ; `w` est le poids et `c` le délai de répétition.
 
 ## Palette et équipes
 
-`crates/sf-assets/src/palette.rs` fixe 32 couleurs partagées, une lettre par cle : `k` contour, `w` reflet, sable (`s d e f`), argile (`c r t`), roche (`g h i j`), métal (`m n o`), bois (`p q`), eau (`u v x`), feu (`y z`), lave `l`, acide `b`, feuillage (`G H`), corps (`B C D`), interface (`N O`). Règles de dessin : contour sombre d'1 px autour des personnages et objets, lumière en haut à gauche, au plus 4 nuances par teinte, sprites tournés vers la droite (l'application les retourne), couleurs d'équipe seulement par `1`, `2`, `3`. Les 8 équipes (Rouge, Bleu, Vert, Jaune, Violet, Cyan, Orange, Rose) sont dans `Team::ALL`.
+`crates/sf-assets/src/palette.rs` fixe 32 couleurs partagées, une lettre par clé : `k` contour, `w` reflet, sable (`s d e f`), argile (`c r t`), roche (`g h i j`), métal (`m n o`), bois (`p q`), eau (`u v x`), feu (`y z`), lave `l`, acide `b`, feuillage (`G H`), corps (`B C D`), interface (`N O`). Règles de dessin : contour sombre d'1 px autour des personnages et objets, lumière en haut à gauche, au plus 4 nuances par teinte, sprites tournés vers la droite (l'application les retourne), couleurs d'équipe seulement par `1`, `2`, `3`. Les 8 équipes (Rouge, Bleu, Vert, Jaune, Violet, Cyan, Orange, Rose) sont dans `Team::ALL`.
 
 ## Catalogue
 
@@ -39,11 +39,11 @@ Le menu Développement (natif, debug ou `--dev`) propose l'éditeur de sprites e
 - `palette.png` : les 32 couleurs puis les trois teintes de chaque équipe ;
 - `sprites.png` : chaque image de chaque sprite à l'échelle 4, les sprites d'équipe une fois par équipe ;
 - `font.png` : chaque glyphe à l'échelle 3 avec sa largeur, puis des phrases d'exemple ;
-- `icons.png` : chaque icone à l'échelle 4 avec son nom Lucide ;
+- `icons.png` : chaque icône à l'échelle 4 avec son nom Lucide ;
 - `looks.png` : une ligne par apparence (quatre saisons, six fêtes) ;
 - `seasons.png` : par saison et fête, les nuances et accents de la palette de rendu du terrain.
 
-Regarder la planche concernée après chaque modification d'un sprite, d'un glyphe ou d'une icone.
+Regarder la planche concernée après chaque modification d'un sprite, d'un glyphe ou d'une icône.
 
 ## Ajouter un sprite
 
@@ -54,14 +54,14 @@ Regarder la planche concernée après chaque modification d'un sprite, d'un glyp
 
 ## Apparences saisonnières
 
-Les sprites ne sont pas dupliques par saison : `look.rs` calcule le sprite d'un `Look` (quatre saisons et six fêtes) a partir du sprite de base, dans cet ordre : recoloration par paires de clés de palette (caisses, parachute, avions) ; calque `look_<apparence>_<sprite>` de `looks.sfs` (même taille, `.` garde le pixel de base) ; chapeau de neige en hiver, à Noël et au Nouvel An (premier pixel opaque de chaque colonne en `w`, le suivant en `m` si la colonne est paire et qu'il n'est pas `k`). Les soldats ne reçoivent aucun accessoire saisonnier (test `seasonal_looks_leave_the_unit_body_untouched`) ; leur apparence personnalisée (couleur, couvre-chef, visière, tenue) vient de `skins.sfs` et `skin.rs`. `changed_sprites(look)` liste les sprites touches ; `BattleView::set_look` ne re-rend que ceux-la. Le ciel (4 bandes par look), l'eau (`water_colors`) et la palette du terrain (`RenderPalette` de sf-sim) suivent le même look. Détails : `docs/ARCHITECTURE.md`, section Thèmes du jour.
+Les sprites ne sont pas dupliqués par saison : `look.rs` calcule le sprite d'un `Look` (quatre saisons et six fêtes) a partir du sprite de base, dans cet ordre : recoloration par paires de clés de palette (caisses, parachute, avions) ; calque `look_<apparence>_<sprite>` de `looks.sfs` (même taille, `.` garde le pixel de base) ; chapeau de neige en hiver, à Noël et au Nouvel An (premier pixel opaque de chaque colonne en `w`, le suivant en `m` si la colonne est paire et qu'il n'est pas `k`). Les soldats ne reçoivent aucun accessoire saisonnier (test `seasonal_looks_leave_the_unit_body_untouched`) ; leur apparence personnalisée (couleur, couvre-chef, visière, tenue) vient de `skins.sfs` et `skin.rs`. `changed_sprites(look)` liste les sprites touches ; `BattleView::set_look` ne re-rend que ceux-la. Le ciel (4 bandes par look), l'eau (`water_colors`) et la palette du terrain (`RenderPalette` de sf-sim) suivent le même look. Détails : `docs/ARCHITECTURE.md`, section Thèmes du jour.
 
-## Régénérer les icones
+## Régénérer les icônes
 
-Les icones d'interface sont uniquement des icones Lucide (licence ISC). Les SVG d'origine et la licence sont dans `crates/sf-assets/vendor/lucide/` ; `Icon::lucide_name` donne le nom de fichier de chaque icone.
+Les icônes d'interface sont uniquement des icônes Lucide (licence ISC). Les SVG d'origine et la licence sont dans `crates/sf-assets/vendor/lucide/` ; `Icon::lucide_name` donne le nom de fichier de chaque icône.
 
 1. Lire la dernière version de `lucide-static` sur le registre npm, télécharger l'archive dans un dossier temporaire neuf et l'extraire avec `tar`, sans rien exécuter du paquet.
-2. Copier dans `vendor/lucide/` le fichier `icons/<nom>.svg` de chaque nom utilisé et le fichier `LICENSE`, rien d'autre. Si Lucide a renommé une icone, mettre à jour `Icon::lucide_name` et la liste `LUCIDE_NAMES` de `tests/icons.rs`.
+2. Copier dans `vendor/lucide/` le fichier `icons/<nom>.svg` de chaque nom utilisé et le fichier `LICENSE`, rien d'autre. Si Lucide a renommé une icône, mettre à jour `Icon::lucide_name` et la liste `LUCIDE_NAMES` de `tests/icons.rs`.
 3. Lancer `cargo run -p sf-assets --example rasterize_icons` (resvg, traits de 1,5 en 24x24 donc 1 px à l'échelle 16/24, décalage d'un demi-pixel, pixel d'alpha 96 ou plus = encre ; sortie identique octet pour octet), puis `cargo test -p sf-assets` et regarder `icons.png`.
 4. Mettre à jour la version dans `web/src/lib/credits.ts`.
 
@@ -71,4 +71,4 @@ Chaque preset de `Sfx` décrit un `SynthParams` lu dans `sounds.sfx` (table anal
 
 ## Crédits
 
-La page `/credits` du site liste chaque source (police Pixelify Sans, icones Lucide, dépendances Rust et web) et la licence de chacune ; `web/src/lib/credits.ts` en est la source et son test échoue si une dépendance directe manque. Les archives de release ne contiennent plus de fichier de crédits : tout passe par la page.
+La page `/credits` du site liste chaque source (police Pixelify Sans, icônes Lucide, dépendances Rust et web) et la licence de chacune ; `web/src/lib/credits.ts` en est la source et son test échoue si une dépendance directe manque. Les archives de release ne contiennent plus de fichier de crédits : tout passe par la page.

@@ -1,6 +1,6 @@
 # Architecture
 
-Sand Fight est un jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible : simulation de cellules déterministe (sf-sim), règles de jeu (sf-game), réseau pair à pair en lockstep (sf-net, sf-session), application raylib native et web (sf-app). Ce document décrit l'état actuel du code, mécanisme par mécanisme. Les valeurs chiffrées viennent du code (fichiers cites) ; les réglages par défaut sont dans `crates/sf-game/src/settings.rs` et `crates/sf-game/src/tuning.rs`.
+Sand Fight est un jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible : simulation de cellules déterministe (sf-sim), règles de jeu (sf-game), réseau pair à pair en lockstep (sf-net, sf-session), application raylib native et web (sf-app). Ce document décrit l'état actuel du code, mécanisme par mécanisme. Les valeurs chiffrées viennent du code (fichiers cités) ; les réglages par défaut sont dans `crates/sf-game/src/settings.rs` et `crates/sf-game/src/tuning.rs`.
 
 ## Vue d'ensemble des crates
 
@@ -12,7 +12,7 @@ flowchart TD
     net["sf-net : transport, signalisation PeerJS"]
     signal["sf-signal : serveur de signalisation"]
     session["sf-session : lobby, lockstep, checksums, protocole"]
-    assets["sf-assets : sprites, police, icones, sons, looks"]
+    assets["sf-assets : sprites, police, icônes, sons, looks"]
     app["sf-app : application raylib native et web"]
     xtask["xtask : ci, web, site, sheets, package"]
     web["web : site SvelteKit, page /play, crédits"]
@@ -34,7 +34,7 @@ flowchart TD
 
 Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. Simulation, jeu et session tournent sans fenêtre ni réseau et se testent en CI. La seule exception en JavaScript est `crates/sf-app/js/sf_net.js` (WebSocket, RTCPeerConnection, localStorage, gestes utilisateur) pour la cible `wasm32-unknown-emscripten`.
 
-| Crate | Role |
+| Crate | Rôle |
 |---|---|
 | `sf-core` | virgule fixe `Fx` 16.16, vecteurs, angles, `Rng` et `hash32`, rectangles, hasher d'état |
 | `sf-sim` | `World` (grille 4 octets par cellule), 20 matières, chunks 64x64, explosions, particules, clusters, encodages, palette de rendu |
@@ -42,8 +42,8 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur), fragmentation, LZ4, signalisation, codes et liens |
 | `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
-| `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icones Lucide, looks saisonniers |
-| `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesuré |
+| `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
+| `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |
 | `xtask` | `cargo xtask ci / web / site / sheets / package` |
 
 ## Cycle de vie de l'application et des écrans
@@ -84,10 +84,10 @@ stateDiagram-v2
 ```
 
 - Menu principal : Jouer, Réglages, Quitter (plus Développement en natif debug). Sous-menu Jouer : Locale, En ligne, Bac à sable. Sous-menu En ligne : Héberger, Rejoindre.
-- Réglages : quatre onglets Général (volume Coupe, 25, 50, 75, 100 pour cent, défaut 75), Graphismes (préréglages Économie, Équilibré, Qualité, Ultra puis options), Clavier, Manette. Fichier JSON versionné avec `#[serde(default)]` partout ; natif : écriture atomique dans le dossier de configuration ; web : `localStorage` cle `sandfight.settings`. Les réglages graphiques ne touchent jamais l'état de jeu : deux joueurs avec des réglages différents restent synchronisés.
+- Réglages : quatre onglets Général (volume Coupe, 25, 50, 75, 100 pour cent, défaut 75), Graphismes (préréglages Économie, Équilibré, Qualité, Ultra puis options), Clavier, Manette. Fichier JSON versionné avec `#[serde(default)]` partout ; natif : écriture atomique dans le dossier de configuration ; web : `localStorage` clé `sandfight.settings`. Les réglages graphiques ne touchent jamais l'état de jeu : deux joueurs avec des réglages différents restent synchronisés.
 - Mise en page : `menu_plan.rs` (blocs Joueurs et Règles en deux colonnes quand deux colonnes de 208 unités tiennent en largeur), `compact_plan.rs` (écran compact : moins de 240 unités de haut ou 360 de large, barre du haut, onglets, grilles de deux colonnes), `fit.rs` (texte garde, coupe en deux lignes au dernier espace qui tient, sinon tronque avec "..." ; le test `every_static_label_fits_its_box` garantit que les libelles statiques tiennent à 800x600 ; les options à choix qui ne tiennent pas côte à côte deviennent un sélecteur à flèches).
 - Tactile : boutons de menu de 22 unités (44 px CSS à l'échelle 2), écarts de 4 unités ; échelle d'interface 2 des 960 x 600 ; sur le web le canvas suit la taille CSS à chaque image (`resize.rs`), l'écran de rotation s'affiche en portrait sur pointeur grossier.
-- Style : cartes avec bordure de 2 unités et ombre dure de 4, boutons dessines par `widget_style.rs` (survol, appui, desactive, focus), icones Lucide, police pixel en facteur entier. Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s.
+- Style : cartes avec bordure de 2 unités et ombre dure de 4, boutons dessinés par `widget_style.rs` (survol, appui, désactivé, focus), icônes Lucide, police pixel en facteur entier. Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s.
 
 ## Déroulé d'une partie
 
@@ -101,7 +101,7 @@ stateDiagram-v2
     Drop --> TurnIntro : unités au sol, 900 ticks au plus
     TurnIntro --> Action : 90 ticks
     Action --> Retreat : tir
-    Action --> Resolve : temps ecoule
+    Action --> Resolve : temps écoulé
     Retreat --> Resolve : 3 s par défaut
     Resolve --> TurnIntro : stable, 30 à 360 ticks
     Resolve --> RoundOver : un seul camp en vie
@@ -127,7 +127,7 @@ Pendant son propre tour le joueur local est en caméra libre : glisser, molette,
 stateDiagram-v2
     [*] --> Auto
     Auto --> Glide : début du tour local
-    Glide --> Libre : arrivee ou délai de 2,5 s
+    Glide --> Libre : arrivée ou délai de 2,5 s
     Libre --> SuiviTir : tir du joueur local
     SuiviTir --> Libre : impact
     SuiviTir --> Libre : déplacement manuel
@@ -145,7 +145,7 @@ stateDiagram-v2
 
 ## États d'une unité
 
-Une unité (`Unit`, boîte 5x9, sprite 8x10) a un mode de mouvement `Motion` (Grounded, Airborne, Parachute, Climbing, Aboard) plus des horloges de danger. Physique en virgule fixe, gravité 0,15 cellule par tick au carre.
+Une unité (`Unit`, boîte 5x9, sprite 8x10) a un mode de mouvement `Motion` (Grounded, Airborne, Parachute, Climbing, Aboard) plus des horloges de danger. Physique en virgule fixe, gravité 0,15 cellule par tick au carré.
 
 ```mermaid
 stateDiagram-v2
@@ -160,7 +160,7 @@ stateDiagram-v2
     Airborne --> Flottaison : eau, vitesse vers le bas
     Grounded --> Flottaison : entrée dans l'eau
     Flottaison --> Plongee : perte de PV dans l'eau, 60 ticks
-    Plongee --> Flottaison : remontee
+    Plongee --> Flottaison : remontée
     Flottaison --> Grounded : sortie de l'eau
     Grounded --> Brulure : lave ou feu, 90 ticks
     Brulure --> Fuite : saut de fuite toutes les 20 ticks
@@ -231,9 +231,9 @@ stateDiagram-v2
 
 - Chunks de `CHUNK_SIZE` = 64 avec un rectangle sale courant et un pour le tick suivant ; toute modification élargit le rectangle suivant (et celui des voisins au bord). Un chunk au repos ne coûte rien.
 - Un tick : lignes du bas vers le haut, sens gauche-droite alterne ; poudres (bas puis diagonales tirées au hash, échange avec un liquide ou un gaz moins dense), liquides (bas, diagonales, écoulement horizontal), gaz (haut, durée de vie), réactions avec les voisins (feu, lave, acide, glace, poudre noire) ; une cellule qui peut encore reagir garde son chunk éveillé.
-- Déterminisme : aucun état de RNG partage, seulement `hash32(x, y, tick ^ graine)` ; entiers et virgule fixe 16.16 uniquement. Invariant testé : reveiller tous les chunks à chaque tick donne exactement le même état. Somme de contrôle du monde et snapshot complet (compressé en LZ4 par le réseau) ; le natif et le wasm doivent donner les mêmes sommes (golden dans `crates/sf-game/tests/mapgen.rs`, tests de déterminisme dans `sf-app`).
+- Déterminisme : aucun état de RNG partage, seulement `hash32(x, y, tick ^ graine)` ; entiers et virgule fixe 16.16 uniquement. Invariant testé : réveiller tous les chunks à chaque tick donne exactement le même état. Somme de contrôle du monde et snapshot complet (compressé en LZ4 par le réseau) ; le natif et le wasm doivent donner les mêmes sommes (golden dans `crates/sf-game/tests/mapgen.rs`, tests de déterminisme dans `sf-app`).
 - Corps : avant chaque tick la silhouette des unités est tamponnée en cellules Corps (le sable s'empile sur leurs têtes), retirée après.
-- Rendu : la grille expose les rectangles modifies et écrit leurs pixels RGBA ; l'application ne téléverse que ces zones. La palette de rendu (`RenderPalette`) change par saison sans effet sur la simulation.
+- Rendu : la grille expose les rectangles modifiés et écrit leurs pixels RGBA ; l'application ne téléverse que ces zones. La palette de rendu (`RenderPalette`) change par saison sans effet sur la simulation.
 
 ## Avions
 
@@ -258,14 +258,14 @@ stateDiagram-v2
 
 ## Génération de carte et dessin des bots
 
-La génération (`crates/sf-game/src/mapgen/`) n'utilisé que des entiers : bruit de Perlin 1D et 2D en virgule fixe, gradients tirés de `hash32`, donc identique en natif et en wasm. Elle est appelée par `mapgen::generate` (monde) et `generate_scene` (monde et intérieurs de bâtiments).
+La génération (`crates/sf-game/src/mapgen/`) n'utilise que des entiers : bruit de Perlin 1D et 2D en virgule fixe, gradients tirés de `hash32`, donc identique en natif et en wasm. Elle est appelée par `mapgen::generate` (monde) et `generate_scene` (monde et intérieurs de bâtiments).
 
 ```mermaid
 stateDiagram-v2
     [*] --> Biome : graine
     Biome --> Relief : tempéré, désert ou glace
     Relief --> Ile : lacs, rives douces
-    Ile --> Couches : mer, cote, fond marin
+    Ile --> Couches : mer, côte, fond marin
     Couches --> Grottes : socle, roche, terre, peau
     Grottes --> Tunnels : bassins de lave, galeries
     Tunnels --> Structures : arbre couvrant, entrées
@@ -275,7 +275,7 @@ stateDiagram-v2
 ```
 
 - Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs.
-- Île : niveau de la mer à 80 pour cent de la hauteur (`SEA_PERCENT`), fond marin à 92 pour cent, mer ouverte de 6 à 9 pour cent de la largeur de chaque côté, côté de 12 pour cent de la largeur de pente 3 au plus par colonne. Trois biomes tirés par la graine : tempéré, désert, glace (couvercle de glace de 2 rangées sur la mer). Le sable n'est posé que ou la surface varie d'une cellule par colonne au plus (angle de repos).
+- Île : niveau de la mer à 80 pour cent de la hauteur (`SEA_PERCENT`), fond marin à 92 pour cent, mer ouverte de 6 à 9 pour cent de la largeur de chaque côté, côté de 12 pour cent de la largeur de pente 3 au plus par colonne. Trois biomes tirés par la graine : tempéré, désert, glace (couvercle de glace de 2 rangées sur la mer). Le sable n'est posé que où la surface varie d'une cellule par colonne au plus (angle de repos).
 - Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert. Grottes : bande étroite autour de zéro d'un bruit 2D, 12 à 16 pour cent de vide sous la surface, jamais à moins de 8 cellules de la surface ni à 5 cellules d'une eau ou d'une lave ; un à trois bassins de lave sur le plancher des grottes profondes une carte sur deux. Tunnels : toute galerie d'au moins 40 cellules est reliée par un arbre couvrant (Kruskal) de tunnels de 7 sur 11 cellules, rampes de pente 1 au plus ou puits d'escalade (9 colonnes, 20 rangées au plus) ; les galeries inaccessibles sont comblées, les sols nivelés (marche de 3 au plus) ; 1 à 4 entrées en rampe à 45 degrés.
 - Structures (`structures.rs`) : bunkers de roche, plateformes et ponts de bois, maisons (16 à 22 de large, 12 à 14 de haut, murs de bois de 2, toit de roche) et cabanes (10 à 13 de large, murs de 1, toit de feuillage). Chaque bâtiment enregistré un `BuildingInterior` (rectangle intérieur, paroi arrière) dans les métadonnées, hors de la grille. Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides).
 - Clusters de fin : `prune_floating_clusters` supprimé les amas flottants de 160 cellules ou moins après la génération, avec les mêmes règles que les explosions.
@@ -309,7 +309,7 @@ stateDiagram-v2
 
 ## Réseau et session
 
-Modele : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 7 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
+Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 7 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
 
 ```mermaid
 sequenceDiagram
@@ -368,12 +368,12 @@ flowchart TD
 
 - Texture du monde (`gfx.rs`, `GridView`) : une texture de la taille de la grille (filtre point), mise à jour par rectangles sales (mise à jour à 30 Hz en Économie, tampon `DirtyBuffer`), cible de rendu qui couvre l'écran. Paroi de grotte : toute cellule vide sous la ligne de ciel de sa colonne est écrite en roche sombre (Rock à 40 pour cent) au moment de l'envoi ; la ligne de ciel ne compte une cellule que si elle est statique ou poudre et suivie d'au moins `SKYLINE_MIN_DEPTH` = 3 cellules du même genre. Eau : mêmes couleurs que la mer du décor (`water_colors(look)`), opacité 190 sur 255 (lave 220), surface et fond peints à l'envoi.
 - Mer et fond continus hors grille (`fringe.rs`) : une image cuite à partir des pixels peints de la colonne de bord (64 colonnes de chaque côté, colonne externe étirée au-delà, fond marin qui descend, bas de grille assombri par paliers vers l'abîme) ; recuite au plus une fois par seconde (`REBAKE_SECONDS`) et seulement si un rectangle envoyé touche le bord ; 4 draw calls par image.
-- Décor (`scenery.rs`, `scenery_view.rs`) : modele en f32 sans raylib, seedé à part, nourri par l'application (vent, avions, explosions, rectangle visible), non haché. Îles lointaines (parallaxe 0,2), nuages lointains (0,45), nuages proches qui dérivent avec le vent (0,8 cellule par seconde plus 5 fois le vent normalise), au plus 2 vols d'oiseaux (mouettes, oies, chauves-souris selon le look), bateaux et banquises sur la mer ouverte (`open_sea_runs`). Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées. Toute texture répétée à des côtés en puissance de deux (WebGL).
+- Décor (`scenery.rs`, `scenery_view.rs`) : modèle en f32 sans raylib, seedé à part, nourri par l'application (vent, avions, explosions, rectangle visible), non haché. Îles lointaines (parallaxe 0,2), nuages lointains (0,45), nuages proches qui dérivent avec le vent (0,8 cellule par seconde plus 5 fois le vent normalise), au plus 2 vols d'oiseaux (mouettes, oies, chauves-souris selon le look), bateaux et banquises sur la mer ouverte (`open_sea_runs`). Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées. Toute texture répétée à des côtés en puissance de deux (WebGL).
 - Météo saisonnière (`weather.rs`) : neige (Hiver, Noël, Nouvel An), feuilles (Automne), feuilles sombres (Halloween), pétales (Printemps, Pâques), coeurs (Saint-Valentin), lucioles (Été, Fête nationale). Plafond `WEATHER_MAX` = 160 ; en partie densité 50 pour cent, vent du jeu ; à l'accueil la météo est dessinée après le décor lointain ; coupée en Économie et sans animations.
-- Intérieur des bâtiments (`scene_view.rs`) : la paroi de chaque bâtiment est assombrie de `INTERIOR_DIM` = 45 pour cent avec un fondu de `FADE_SECONDS` = 0,25 s ; le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe seche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
+- Intérieur des bâtiments (`scene_view.rs`) : la paroi de chaque bâtiment est assombrie de `INTERIOR_DIM` = 45 pour cent avec un fondu de `FADE_SECONDS` = 0,25 s ; le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe sèche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
 - Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture, frange de mer), Décor (décor lointain, bâtiments, décor riche, intérieurs, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc.
 - Options graphiques : particules (plafond par explosion), interpolation, secousses, lumière des explosions (trois cercles additifs, la seule option coûteuse), brouillard anime, animations, limite d'images, synchro verticale.
-- Étiquettes de PV, nombres flottants et bulles : dessines à l'échelle d'interface (au moins 1) avec contour d'un pixel de police ; couleur d'équipe mélangée à 35 pour cent de blanc.
+- Étiquettes de PV, nombres flottants et bulles : dessinés à l'échelle d'interface (au moins 1) avec contour d'un pixel de police ; couleur d'équipe mélangée à 35 pour cent de blanc.
 
 ## Thèmes du jour
 
@@ -383,7 +383,7 @@ Un thème (`Theme` dans `calendar.rs`) vaut une saison (Printemps, Été, Automn
 stateDiagram-v2
     [*] --> Calendrier
     Calendrier --> Theme : date du jour
-    Calendrier --> Theme : forcage ?thème ou argument
+    Calendrier --> Theme : forçage ?theme ou argument
     Theme --> Look : saison de la partie + fête
     Look --> PaletteTerrain : couleurs par matière
     Look --> Sprites : recoloration, calque, chapeau de neige
@@ -393,8 +393,8 @@ stateDiagram-v2
 ```
 
 - Saisons de partie (`season.rs`) : réglage Désactivées, Au fil de la partie ou saison fixe, terrain Généré seulement. Au fil de la partie, la saison avance toutes les `SEASON_TURNS` = 3 tours, au début d'un tour, en boucle depuis le printemps. Effets (4 colonnes tirées par tick, `hash32(tick, colonne)`) : Hiver, l'eau de surface gèle et la neige tombe (1 chance sur 8) ; Printemps, la terre nue se couvre d'herbe (1 sur 8) ; Été, glace et neige de surface fondent (1 sur 4) ; Automne, le feuillage de surface disparaît (1 sur 16).
-- Apparences (`crates/sf-assets/src/look.rs`) : les sprites ne sont pas dupliques ; le sprite d'un look = sprite de base, recoloration par paires de clés, calque (`looks.sfs`), chapeau de neige (Hiver, Noël, Nouvel An). Les soldats ne portent aucun accessoire saisonnier. La neige hivernale de l'accueil (6 rangées de matière Neige) et le soleil d'été (`sky_sun`) sont du décor.
-- Le site (`web/src/lib/season.ts` et le script inline de `app.html`) reprend exactement le calendrier de `calendar.rs` (test d'equivalence) ; `web/src/lib/credits.ts` liste les dépendances (page /crédits).
+- Apparences (`crates/sf-assets/src/look.rs`) : les sprites ne sont pas dupliqués ; le sprite d'un look = sprite de base, recoloration par paires de clés, calque (`looks.sfs`), chapeau de neige (Hiver, Noël, Nouvel An). Les soldats ne portent aucun accessoire saisonnier. La neige hivernale de l'accueil (6 rangées de matière Neige) et le soleil d'été (`sky_sun`) sont du décor.
+- Le site (`web/src/lib/season.ts` et le script inline de `app.html`) reprend exactement le calendrier de `calendar.rs` (test d'équivalence) ; `web/src/lib/credits.ts` liste les dépendances (page /crédits).
 
 ## Mode dev et intégration statique des données
 
@@ -417,7 +417,7 @@ stateDiagram-v2
 ```
 
 - Les éditeurs écrivent dans `crates/sf-assets/data/` via `SOURCE_DIR` (le `CARGO_MANIFEST_DIR` de sf-assets) seulement si ce dossier existe ; sinon rien n'est écrit et un message l'indique. Cmd vaut Ctrl pour les raccourcis sur macOS.
-- Chat et réactions : le fichier `chat.sft` (messages rapides et répliques par situation) alimente `chat_table.rs` ; les réactions des personnages (`reactions.rs`) sont purement visuelles, hors de `Game`, une par unité choisie par priorité (Blesse, Noyade, Chaud, Peur, Froid, Moquerie, Rire, Joie, Tristesse, Soulagement, Étourdissement, Sueur) ; bulle avec réplique facultative, trois au plus à l'écran, une toutes les 4 s par unité. Messages rapides : touche T (R3 à la manette, bouton de discussion en tactile), huit messages, délai de 2 s entre deux messages d'un joueur, bulle de 3 s.
+- Chat et réactions : le fichier `chat.sft` (messages rapides et répliques par situation) alimente `chat_table.rs` ; les réactions des personnages (`reactions.rs`) sont purement visuelles, hors de `Game`, une par unité choisie par priorité (Blessé, Noyade, Chaud, Peur, Froid, Moquerie, Rire, Joie, Tristesse, Soulagement, Étourdissement, Sueur) ; bulle avec réplique facultative, trois au plus à l'écran, une toutes les 4 s par unité. Messages rapides : touche T (R3 à la manette, bouton de discussion en tactile), huit messages, délai de 2 s entre deux messages d'un joueur, bulle de 3 s.
 - Terrain d'essai : applique des commandes de debug (`Game::apply_dev`), déclenché une humeur, change le thème, règle la vitesse de simulation.
 - Intégration statique : tout fichier de `data/` est inclus au binaire par `include_str!` ou `include_bytes!` ; hors `dev/`, les réglages, le lien profond et le banc, `sf-app` ne lit aucune donnée à l'exécution. Un test garantit que chaque fichier de `data/` est référence. Voir `docs/ASSETS.md`.
 
@@ -428,11 +428,11 @@ Le fond du menu principal est une carte générée Petite (416x216, 2 joueurs, g
 ```mermaid
 stateDiagram-v2
     [*] --> Calme
-    Calme --> Alerte : 10 s, caisse parachutee ramassee
+    Calme --> Alerte : 10 s, caisse parachutée ramassée
     Alerte --> Raid : 2 s
     Raid --> Accalmie : 12 s, 2 ou 3 avions, 5 à 7 missiles chacun
     Accalmie --> Reconstruction : 3 s
-    Reconstruction --> Fete : carte egale à la copie d'origine, 16 s au plus
+    Reconstruction --> Fete : carte égale à la copie d'origine, 16 s au plus
     Fete --> Calme : 3 s
 ```
 
