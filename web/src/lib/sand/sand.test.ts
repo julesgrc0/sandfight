@@ -15,6 +15,7 @@ import {
 	terrainTop,
 	duneTop,
 	dune,
+	evict,
 	toCell,
 	CELL_PX,
 	REPEL_RADIUS,
@@ -277,12 +278,15 @@ describe('dune', () => {
 		expect(edge).toBeLessThan(middle);
 	});
 
-	it('stays under the grain limit and keeps the rock intact', () => {
-		for (const [width, height] of [[160, 90], [49, 106], [240, 140]]) {
+	it('rises to about a third of the grid height and keeps the rock intact', () => {
+		for (const [width, height] of [[160, 90], [240, 140], [163, 103]]) {
 			const grid = build(width, height);
-			expect(countGrains(grid)).toBeLessThan(grainLimit(width));
+			const peak = terrainTop(width / 2, height) - duneTop(width / 2, width, height);
+			expect(peak).toBeGreaterThanOrEqual(Math.round(height * 0.33));
 			expect(grid[(height - 1) * width]).toBe(ROCK);
 		}
+		const narrow = build(49, 106);
+		expect(narrow[105 * 49]).toBe(ROCK);
 	});
 
 	it('survives the pointer repel with a visible hollow', () => {
@@ -291,6 +295,37 @@ describe('dune', () => {
 		repel(grid, 160, 90, center, REPEL_RADIUS, never);
 		repel(grid, 160, 90, center, REPEL_RADIUS, never);
 		expect(grid[center[1] * 160 + center[0]]).toBe(EMPTY);
+	});
+});
+
+describe('evict', () => {
+	const pile = () => {
+		const grid = createGrid(60, 40);
+		terrain(grid, 60, 40);
+		dune(grid, 60, 40, never);
+		return grid;
+	};
+	const inCircle = (x: number, y: number, c: readonly [number, number], r: number) =>
+		(x - c[0]) ** 2 + (y - c[1]) ** 2 <= r * r;
+
+	it('empties the circle of grains and keeps every grain', () => {
+		const grid = pile();
+		const center: [number, number] = [30, 20];
+		const before = countGrains(grid);
+		evict(grid, 60, 40, center, REPEL_RADIUS);
+		expect(countGrains(grid)).toBe(before);
+		for (let y = 0; y < 40; y++) {
+			for (let x = 0; x < 60; x++) {
+				if (inCircle(x, y, center, REPEL_RADIUS)) expect(isGrain(grid[y * 60 + x])).toBe(false);
+			}
+		}
+	});
+
+	it('works next to the border', () => {
+		const grid = pile();
+		const before = countGrains(grid);
+		evict(grid, 60, 40, [0, 25], REPEL_RADIUS);
+		expect(countGrains(grid)).toBe(before);
 	});
 });
 

@@ -140,6 +140,14 @@ describe('contrast', () => {
 			expect(luminance(look.rock)).toBeGreaterThanOrEqual(0.2);
 		}
 	});
+
+	it('keeps the rock clearly darker than the grains', () => {
+		for (const name of THEME_NAMES) {
+			const look = heroLook(name);
+			const mean = look.grains.map(luminance).reduce((sum, value) => sum + value, 0) / 4;
+			expect(mean - luminance(look.rock)).toBeGreaterThanOrEqual(0.25);
+		}
+	});
 });
 
 describe('heroLook', () => {

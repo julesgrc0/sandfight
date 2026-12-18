@@ -17,6 +17,7 @@
 		crater,
 		createGrid,
 		dune,
+		evict,
 		grainLimit,
 		gridSize,
 		repel,
@@ -82,6 +83,7 @@
 				}
 			}
 			grid = step(grid, width, height, Math.random);
+			if (pointer) evict(grid, width, height, pointer, REPEL_RADIUS);
 			stepParticles(particles, width, height, ticks, pointer, REPEL_RADIUS, Math.random);
 		};
 

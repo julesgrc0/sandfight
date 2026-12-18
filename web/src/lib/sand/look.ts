@@ -81,7 +81,7 @@ const looks: Record<ThemeName, HeroLook> = {
 	hiver: {
 		...base,
 		grains: [SNOW, '#e6eef6', '#cfdcea', '#aad6e2'],
-		rock: '#6f8aa0',
+		rock: '#3c5268',
 		tree: 'pine',
 		foliage: ['#245840', '#2c6448'],
 		snow: true,
@@ -92,7 +92,7 @@ const looks: Record<ThemeName, HeroLook> = {
 	noel: {
 		...base,
 		grains: [SNOW, '#cfdcea', '#e0381f', GOLD],
-		rock: '#6f8aa0',
+		rock: '#3c5268',
 		tree: 'pine',
 		foliage: ['#245840', '#2c6448'],
 		snow: true,
