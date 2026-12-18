@@ -65,6 +65,14 @@ Les captures sont dans `.superpowers/shots/PERF/` du worktree (non versionné). 
 
 Constat : une image de menu coûte déjà 33 draw calls et presque autant de changements de texture, pour un écran presque statique ; en partie, il y a plus de changements de texture (76) que de draw calls (61), signe que chaque appel change de texture et que le lot rlgl est vidé à chaque fois.
 
+### Mesures complémentaires (lot d'intégration)
+
+- Clusters (`crates/sf-sim/src/cluster.rs`) : analyse seule (quadtree et étiquetage, zone de rayon 16 + 24 en terre pleine) environ 0,11 ms ; `explode_r16` 324 us avec clusters contre 337 us avant (bruit de mesuré, budget de +0,3 ms tenu) ; `step_busy_480x270` environ 56 us contre 62 us (aucune régression). Sur Immense (1280x648) l'analyse de génération prend 1,5 à 5,0 ms, soit 3 à 6 pour cent d'une génération de 56 à 159 ms (une seule passe, forte variance).
+- Météo (`crates/sf-app/src/weather.rs`, `cargo run --release -p sf-app --example weather_cost`, 10 000 iterations, 160 particules) : mise à jour 0,68 à 0,70 us par appel, parcours des points 0,03 us. Dessin : 160 rectangles (420 pour les coeurs) dans le lot par défaut, soit un draw call de plus par image par déduction de rlgl, non mesuré en natif.
+- Frange de mer (`fringe.rs`) : une cuisson de 608x302 pixels (environ 180 000 écritures) au plus une fois par seconde après une modification du bord, rien par image sinon ; 4 draw calls par image.
+- Génération avec bâtiments (Petite, 2 joueurs) : 4,25 à 4,9 ms selon la série, aucune régression constante visible malgré le bruit de mesuré.
+- DrawStats classe les appels de dessin du décor, des bâtiments, de la frange, de la météo et du fond d'accueil en catégories Décor, Monde et Particules ; les chiffres de draw calls du tableau ci-dessus précédent ces ajouts et sont à refaire avec `web/scripts/draw-calls.ts`.
+
 ### Référence précédente
 
 Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remplace la ligne correspondante.
@@ -148,7 +156,7 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 | snapshot Immense (hors tick) | < 1,5 ms | 2,4 à 2,7 ms | à améliorer |
 | somme de contrôle Immense | < 0,5 ms | 0,85 ms | à améliorer |
 | image de rendu (natif, Équilibré) | < 8 ms | à mesurer par l'utilisateur avec `--bench-graphics` | ouvert |
-| réseau 150 ms, 5 % de perte | arrêts < 20 %, plus longue attente < 500 ms | 77 %, 1056 ms | à améliorer |
+| réseau 150 ms, 5 % de perte | arrêts < 20 %, plus longue attente < 500 ms | 77 %, 1056 ms (le pair attend les entrées de tous avant d'avancer ; arrêts dès 50 ms) | à améliorer |
 | réseau, toutes lignes | aucune désynchronisation | 0 | tenu |
 
 ### Cibles de draw calls par image (web)
@@ -169,4 +177,5 @@ Les gains sont des estimations à vérifier avec `web/scripts/draw-calls.ts` apr
 5. Eau en simulation : le déluge Immense (202 604 cellules bougées au pire) est le seul scénario au-dessus du budget ; piste : sauter les passes sur les chunks d'eau déjà au niveau, et traiter l'eau par lignes plutôt que par cellule. Gain estimé de 30 à 50 % sur le p99 du déluge.
 6. Snapshot et somme de contrôle Immense : calculer la somme sur des chunks marqués sales et la combiner, et ne produire le snapshot que sur demande de resynchronisation ; gain estimé de 50 % sur 0,85 ms.
 7. Réseau : l'attente des entrées de tous les pairs bloque les clients dès 50 ms de latence ; piste : délai d'entrée adaptatif plus long que la latence mesurée, avec retransmission rapide des entrées perdues. Gain visé : arrêts sous 20 % à 150 ms.
-8. Envoi de texture du terrain : n'envoyer que les rectangles sales fusionnés (jusqu'à 114 rectangles en "tout" Immense) en un seul upload quand ils couvrent plus de la moitié de la carte.
+8. Mesurer de nouveau les draw calls web après l'ajout du décor riche, de la frange de mer et de la météo (cible : ne pas dépasser les cibles du tableau ci-dessus) ; si la météo ou la frange alourdissent l'accueil, les regrouper dans la même texture que le décor de fond.
+9. Envoi de texture du terrain : n'envoyer que les rectangles sales fusionnés (jusqu'à 114 rectangles en "tout" Immense) en un seul upload quand ils couvrent plus de la moitié de la carte.

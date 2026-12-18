@@ -2,9 +2,9 @@
 
 Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art et en pair-à-pair. Rust + raylib, pour le Web (wasm), macOS, Windows et Linux.
 
-- Conception : [docs/DESIGN.md](docs/DESIGN.md)
-- Choix techniques : [docs/DECISIONS.md](docs/DECISIONS.md)
-- Mesures de performance : [docs/PERF.md](docs/PERF.md)
+- Architecture et mécanismes : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- Performances (rapport et objectifs) : [docs/PERF.md](docs/PERF.md)
+- Assets : [docs/ASSETS.md](docs/ASSETS.md)
 
 ## Structure
 

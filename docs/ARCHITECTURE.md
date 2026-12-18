@@ -1,0 +1,439 @@
+# Architecture
+
+Sand Fight est un jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible : simulation de cellules déterministe (sf-sim), règles de jeu (sf-game), réseau pair à pair en lockstep (sf-net, sf-session), application raylib native et web (sf-app). Ce document décrit l'état actuel du code, mécanisme par mécanisme. Les valeurs chiffrées viennent du code (fichiers cites) ; les réglages par défaut sont dans `crates/sf-game/src/settings.rs` et `crates/sf-game/src/tuning.rs`.
+
+## Vue d'ensemble des crates
+
+```mermaid
+flowchart TD
+    core["sf-core : Fx 16.16, RNG, hash32, rectangles"]
+    sim["sf-sim : grille, matières, chunks, explosions, clusters"]
+    game["sf-game : règles, unités, armes, avions, bots, mapgen"]
+    net["sf-net : transport, signalisation PeerJS"]
+    signal["sf-signal : serveur de signalisation"]
+    session["sf-session : lobby, lockstep, checksums, protocole"]
+    assets["sf-assets : sprites, police, icones, sons, looks"]
+    app["sf-app : application raylib native et web"]
+    xtask["xtask : ci, web, site, sheets, package"]
+    web["web : site SvelteKit, page /play, crédits"]
+    core --> sim
+    core --> game
+    sim --> game
+    game --> session
+    net --> session
+    net --> signal
+    session --> app
+    game --> app
+    sim --> app
+    assets --> app
+    net --> app
+    xtask -.-> app
+    xtask -.-> web
+    app -.->|"sandfight.wasm et sandfight.js"| web
+```
+
+Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. Simulation, jeu et session tournent sans fenêtre ni réseau et se testent en CI. La seule exception en JavaScript est `crates/sf-app/js/sf_net.js` (WebSocket, RTCPeerConnection, localStorage, gestes utilisateur) pour la cible `wasm32-unknown-emscripten`.
+
+| Crate | Role |
+|---|---|
+| `sf-core` | virgule fixe `Fx` 16.16, vecteurs, angles, `Rng` et `hash32`, rectangles, hasher d'état |
+| `sf-sim` | `World` (grille 4 octets par cellule), 20 matières, chunks 64x64, explosions, particules, clusters, encodages, palette de rendu |
+| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), bâtiments (`scene.rs`), sauvegarde |
+| `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur), fragmentation, LZ4, signalisation, codes et liens |
+| `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
+| `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
+| `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icones Lucide, looks saisonniers |
+| `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesuré |
+| `xtask` | `cargo xtask ci / web / site / sheets / package` |
+
+## Cycle de vie de l'application et des écrans
+
+Le type `Screen` (`crates/sf-app/src/screens.rs`) porte l'écran courant ; la pause, les réglages et l'apparence empilent l'écran d'origine pour y revenir. Le fond des menus est une vraie carte générée (`backdrop.rs`) ; Échap ou Retour remonte d'un niveau, une navigation clavier ou manette (`nav.rs`) alimente les mêmes boutons.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Menu
+    Menu --> PlayMenu : Jouer
+    Menu --> Settings : Réglages
+    Menu --> Dev : Développement (debug ou --dev, natif)
+    PlayMenu --> LocalSetup : Locale
+    PlayMenu --> OnlineMenu : En ligne
+    PlayMenu --> Sandbox : Bac à sable
+    OnlineMenu --> HostLobby : Héberger
+    OnlineMenu --> JoinForm : Rejoindre
+    JoinForm --> ClientLobby : connexion
+    LocalSetup --> Build : Lancer, terrain Dessiné
+    LocalSetup --> Battle : Lancer, terrain Généré
+    HostLobby --> Build : terrain Dessiné
+    HostLobby --> Battle : terrain Généré
+    ClientLobby --> Build
+    ClientLobby --> Battle
+    Build --> Battle : BuildDone
+    Battle --> RoundEnd : RoundOver
+    RoundEnd --> Build : manche suivante, terrain Dessiné
+    RoundEnd --> Battle : manche suivante, terrain Généré
+    Battle --> MatchEnd : MatchOver
+    MatchEnd --> Menu
+    Battle --> Paused : Échap
+    Paused --> Battle : Reprendre
+    Paused --> Menu : Abandonner
+    Dev --> DevSprites
+    Dev --> DevSounds
+    Dev --> DevChat
+    Failed --> OnlineMenu
+```
+
+- Menu principal : Jouer, Réglages, Quitter (plus Développement en natif debug). Sous-menu Jouer : Locale, En ligne, Bac à sable. Sous-menu En ligne : Héberger, Rejoindre.
+- Réglages : quatre onglets Général (volume Coupe, 25, 50, 75, 100 pour cent, défaut 75), Graphismes (préréglages Économie, Équilibré, Qualité, Ultra puis options), Clavier, Manette. Fichier JSON versionné avec `#[serde(default)]` partout ; natif : écriture atomique dans le dossier de configuration ; web : `localStorage` cle `sandfight.settings`. Les réglages graphiques ne touchent jamais l'état de jeu : deux joueurs avec des réglages différents restent synchronisés.
+- Mise en page : `menu_plan.rs` (blocs Joueurs et Règles en deux colonnes quand deux colonnes de 208 unités tiennent en largeur), `compact_plan.rs` (écran compact : moins de 240 unités de haut ou 360 de large, barre du haut, onglets, grilles de deux colonnes), `fit.rs` (texte garde, coupe en deux lignes au dernier espace qui tient, sinon tronque avec "..." ; le test `every_static_label_fits_its_box` garantit que les libelles statiques tiennent à 800x600 ; les options à choix qui ne tiennent pas côte à côte deviennent un sélecteur à flèches).
+- Tactile : boutons de menu de 22 unités (44 px CSS à l'échelle 2), écarts de 4 unités ; échelle d'interface 2 des 960 x 600 ; sur le web le canvas suit la taille CSS à chaque image (`resize.rs`), l'écran de rotation s'affiche en portrait sur pointeur grossier.
+- Style : cartes avec bordure de 2 unités et ombre dure de 4, boutons dessines par `widget_style.rs` (survol, appui, desactive, focus), icones Lucide, police pixel en facteur entier. Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s.
+
+## Déroulé d'une partie
+
+`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 6).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Genese
+    Genese --> Settle : carte prête
+    Settle --> Drop : matières stabilisées, 300 ticks au plus
+    Drop --> TurnIntro : unités au sol, 900 ticks au plus
+    TurnIntro --> Action : 90 ticks
+    Action --> Retreat : tir
+    Action --> Resolve : temps ecoule
+    Retreat --> Resolve : 3 s par défaut
+    Resolve --> TurnIntro : stable, 30 à 360 ticks
+    Resolve --> RoundOver : un seul camp en vie
+    RoundOver --> Settle : manche suivante, 240 ticks
+    RoundOver --> MatchOver : manches gagnantes atteintes
+    MatchOver --> [*]
+```
+
+- Genèse : en terrain Généré (défaut de la partie locale) `mapgen::generate_scene` produit la carte sans construction ; en terrain Dessiné, chaque joueur reçoit une bande verticale de la grille et la peint à l'aveugle pendant `build_seconds` (90 s), puis `assemble_world` assemble les zones (`zones.rs`). Le terrain Dessiné force les saisons à Désactivées.
+- Settle : les matières se mettent en place (sable qui tombe, eau qui coule), au plus `SETTLE_MAX_TICKS` = 300 ticks.
+- Drop : un avion de transport traverse la carte et largue les unités dans l'ordre de son vol ; manche impaire depuis la gauche, paire depuis la droite ; au plus `DROP_MAX_TICKS` = 900 ticks, après quoi tout ce qui reste est largue d'un coup. Les largages se font au-dessus de l'île (`spawn::land_span`), jamais au-dessus de la mer.
+- Tour : introduction `TURN_INTRO_TICKS` = 90, action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles et unités se stabilisent (30 à 360 ticks). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
+- Mort subite : à partir du tour 20 (`sudden_death_turn`) la lave monte du fond de `SUDDEN_DEATH_RISE` = 4 rangées.
+- Fin de manche : quand un seul joueur a des unités vivantes ; `RoundOver` dure 240 ticks ; égalités : au plus `MAX_DRAWN_ROUNDS` = 3 manches nulles. Le match se joue en `rounds_to_win` manches gagnantes (2 par défaut). En terrain Généré la carte de la manche suivante est régénérée avec une graine dérivée de celle du monde et du numéro de manche ; en Dessiné le snapshot de départ est restauré.
+- Réglages par défaut : carte Moyenne 640x324 (Petite 416x216, Grande 864x432, Immense 1280x648), 4 joueurs au plus, 2 unités chacun, 100 PV (maximum `MAX_HP` = 200), vent et dégâts de chute actifs, caisses Normales, budget de construction illimité.
+- Caisses : tirées au début des tours, larguées par un avion cargo puis parachutées (soin de `CRATE_HEAL` = 25 PV ou une munition, 9 au plus).
+
+## Tour d'un joueur et caméra
+
+Pendant son propre tour le joueur local est en caméra libre : glisser, molette, pincement et touches déplacent la caméra sans retour automatique. Trois cas la reprennent (`camera_mode.rs`) : le glissement initial vers l'unité active au début du tour (abandonné après 2,5 s), le suivi du tir jusqu'à l'impact, le suivi d'un transport. Un déplacement manuel annule le suivi du projectile. L'action `CenterOnUnit` (C, L3) recentre une fois. Le glisser ne devient un déplacement qu'au-delà de 6 pixels (`DRAG_THRESHOLD`) ; en dessous c'est un clic, différé au relâchement hors HUD. Un appui sur le HUD clique tout de suite et ne déplace jamais la caméra ; un second doigt annule le clic en attente.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Auto
+    Auto --> Glide : début du tour local
+    Glide --> Libre : arrivee ou délai de 2,5 s
+    Libre --> SuiviTir : tir du joueur local
+    SuiviTir --> Libre : impact
+    SuiviTir --> Libre : déplacement manuel
+    Libre --> Libre : glisser, zoom, C recentre
+    Libre --> Auto : tour d'un autre ou d'un bot
+    Auto --> Spectateur : plus d'unité vivante
+    Spectateur --> Auto : Tir, Saut ou oeil
+    Spectateur --> CameraLibre : glisser
+    CameraLibre --> Spectateur : tour du joueur local
+```
+
+- Spectateur (`spectator.rs`) : on regarde quand on n'a plus d'unité vivante ou pendant le tour d'un bot ou d'un joueur distant. Plus de menu d'armes ni de touche de jeu ; une barre en bas au centre (précédent, libelle Caméra auto ou Joueur n ou Caméra libre, suivant, oeil) ; Gauche et Droite changent de joueur ; le pavé tactile se réduit au bouton Options.
+- Zoom entier de 1x à 6x, zoom affiche lissé (environ 0,2 s) et cale sur l'entier au repos : le rendu reste pixel parfait. La molette zoome sous le curseur et suspend le suivi.
+- Toute animation avance avec le temps réel (plafonné à 0,1 s), jamais avec le nombre d'images ; la simulation garde son pas fixe (`timestep.rs`) et l'interpolation (`interp.rs`) n'est qu'un rendu.
+
+## États d'une unité
+
+Une unité (`Unit`, boîte 5x9, sprite 8x10) a un mode de mouvement `Motion` (Grounded, Airborne, Parachute, Climbing, Aboard) plus des horloges de danger. Physique en virgule fixe, gravité 0,15 cellule par tick au carre.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Aboard : naissance dans l'avion
+    Aboard --> Parachute : largage
+    Parachute --> Grounded : atterrissage
+    Grounded --> Airborne : saut ou chute
+    Airborne --> Grounded : sol
+    Airborne --> Climbing : direction tenue face à un mur
+    Climbing --> Grounded : hissage sur le rebord
+    Climbing --> Airborne : lâcher ou saut arrière
+    Airborne --> Flottaison : eau, vitesse vers le bas
+    Grounded --> Flottaison : entrée dans l'eau
+    Flottaison --> Plongee : perte de PV dans l'eau, 60 ticks
+    Plongee --> Flottaison : remontee
+    Flottaison --> Grounded : sortie de l'eau
+    Grounded --> Brulure : lave ou feu, 90 ticks
+    Brulure --> Fuite : saut de fuite toutes les 20 ticks
+    Fuite --> Grounded : colonne sûre atteinte, eau éteint
+    Grounded --> HorsCarte : colonne au-delà du bord
+    HorsCarte --> Grounded : courant vers la grille
+    Grounded --> Mort : PV à 0
+    Airborne --> Mort
+    Flottaison --> Mort
+    Mort --> [*]
+```
+
+- Marche : une cellule tous les 5 ticks (10 dans un liquide), marches jusqu'à 3 cellules (`MAX_STEP_UP`), sauts avant et arrière (`JUMP_FORWARD`, `JUMP_BACK`), chute avec dégâts au-delà de `SAFE_FALL_SPEED` (20 PV par unité de vitesse au-dessus). Escalade : tenir la direction face à un mur d'au moins la moitié de la hauteur de l'unité l'accroche ; une cellule toutes les 8 ticks ; ni lave, ni eau, ni unité ne s'escaladent.
+- Support : l'eau, l'acide et la lave ne sont jamais un sol (`is_blocking` ne compte que statiques, poudres et corps). Une unité qui arrive sur un bassin y entre. Une unité au sol perchée sur un bord (au plus 2 des 5 colonnes sous les pieds sont un support, au moins 3 ont un liquide dessous) glisse d'une cellule toutes les 4 ticks (`SHORE_SLIP_TICKS`) vers le liquide, sauf si le joueur pousse vers la terre.
+- Flottaison avec bouée : au moins 23 des 45 cellules de l'unité dans l'eau la font flotter ; elle remonte de 0,5 cellule par tick jusqu'à avoir 3 rangées hors de l'eau. Une perte de PV subie dans l'eau la fait couler 60 ticks (`SINK_TICKS`) ; la noyade (1 dégât par 15 ticks, `HAZARD_INTERVAL_TICKS`) ne relance pas la plongée. L'unité nage à la vitesse de marche, saute depuis la surface et tiré. Le sprite `unit_buoy` remplace tout état sauf la mort ; la bouée est portée des que l'unité est au sol dans l'eau.
+- Lave et brûlure : toutes les 15 ticks, 1 à 4 cellules de lave au contact font 1 dégât, 5 à 19 cellules 3, 20 et plus 5. Lave ou feu enflamment l'unité pour 90 ticks (1 PV par 15 ticks) ; l'eau éteint. Tant qu'elle brûle ou touche de la lave, l'unité fuit : un saut (0,4 ; -1,3) toutes les 20 ticks vers la colonne sûre la plus proche (rayon 48, sol solide, pas de lave ni de feu à 3 cellules de chaque côté), la gauche à égalité ; l'entrée du joueur ou du bot est ignorée.
+- Hors carte (terrain généré) : une unité peut sortir de la grille jusqu'à `OUTSIDE_REACH` = 48 colonnes de chaque côté ; une cellule hors grille se lit comme la cellule de la colonne de bord à la même ligne (eau flottable, roche bloquante) ; 2 PV toutes les 30 ticks, courant de 1/5 de cellule par tick vers la grille ; bloquée au-delà. `Unit.outside_clock` est dans l'état haché. Projectiles et caisses ne sont pas concernés.
+- Bots et joueurs partagent ces règles ; un bot ne finit jamais un déplacement dans l'eau profonde, la lave, l'acide ou hors carte.
+
+## Projectiles, explosions et clusters
+
+Les armes (`WeaponKind`, 14 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing. Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse `DRILL_TICKS` = 180, mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
+
+```mermaid
+sequenceDiagram
+    participant J as Game
+    participant W as World
+    participant C as cluster.rs
+    participant R as Rendu
+    J->>W: explode(centre, rayon)
+    W->>W: retire les cellules selon la durete
+    W->>W: projette des particules de debris
+    W-->>J: SimEvent::Explosion
+    W->>C: analyse de la zone rayon + 24
+    C->>C: quadtree, union-find, ancrage
+    alt amas non ancre de 12 cellules ou moins
+        C->>R: debris visuels, cellules retirees
+    else amas non ancre de 13 a 160 cellules
+        C->>W: FLAG_FALLING, chute comme une poudre
+    else amas plus gros ou ancre
+        C->>W: reste en place
+    end
+    J->>J: degats et reactions (GameEvent)
+```
+
+- Explosion : disque à bord irrégulier (hash), dureté par matière, débris balistiques (au plus 8192 particules), bord enflamme, poudre noire détonée. `SimEvent::Explosion` remonte au jeu pour les dégâts.
+- Clusters (`crates/sf-sim/src/cluster.rs`) : après chaque explosion, les amas non ancrés de la zone souffle + `CLUSTER_REACH` (24) sont détruits s'ils font au plus `CLUSTER_DESTROY` (12) cellules (débris visuels) ou tombent s'ils en font jusqu'à `CLUSTER_FALL` (160) ; au-delà ils restent. Ancrage : bord du rectangle analyse, cellule incassable ou corps d'unité ; connectivité à 4 voisins sur statiques et poudres. Structure : quadtree à feuilles 8x8, morceaux locaux par masque u64, union-find global, parcours en ordre fixe (z-order). Un amas qui tombe garde sa matière et sa nuance (`Cell::FLAG_FALLING`, bit 4) et redevient un solide statique quand il ne peut plus bouger. La génération de carte applique la même analyse à toute la carte (`World::prune_floating_clusters`).
+- Avions (`flyover.rs`) voir plus bas. Les largages ne tirent aucun nombre aléatoire de plus : les sens se déduisent de l'état.
+
+## Simulation des cellules
+
+Cellule de 4 octets (matière, nuance 0 à 3 tirée d'un hash, durée de vie, drapeaux : bouge, horloge, tombe). 20 matières (`Material`) : Vide, Socle, Roche, Terre, Sable, Poudre noire, Bois, Glace, Eau, Huile, Lave, Acide, Feu, Fumée, Vapeur, Obsidienne, Corps, Herbe, Feuillage, Neige. Herbe, Feuillage et Neige sont du décor de carte générée, absents du panneau de dessin.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Endormi
+    Endormi --> Eveille : modification d'une cellule du chunk ou d'un voisin
+    Eveille --> Eveille : rectangle sale non vide au tick suivant
+    Eveille --> Endormi : rectangle sale vide
+    state Eveille {
+        [*] --> Poudres
+        Poudres --> Liquides
+        Liquides --> Gaz
+        Gaz --> Reactions
+        Reactions --> [*]
+    }
+```
+
+- Chunks de `CHUNK_SIZE` = 64 avec un rectangle sale courant et un pour le tick suivant ; toute modification élargit le rectangle suivant (et celui des voisins au bord). Un chunk au repos ne coûte rien.
+- Un tick : lignes du bas vers le haut, sens gauche-droite alterne ; poudres (bas puis diagonales tirées au hash, échange avec un liquide ou un gaz moins dense), liquides (bas, diagonales, écoulement horizontal), gaz (haut, durée de vie), réactions avec les voisins (feu, lave, acide, glace, poudre noire) ; une cellule qui peut encore reagir garde son chunk éveillé.
+- Déterminisme : aucun état de RNG partage, seulement `hash32(x, y, tick ^ graine)` ; entiers et virgule fixe 16.16 uniquement. Invariant testé : reveiller tous les chunks à chaque tick donne exactement le même état. Somme de contrôle du monde et snapshot complet (compressé en LZ4 par le réseau) ; le natif et le wasm doivent donner les mêmes sommes (golden dans `crates/sf-game/tests/mapgen.rs`, tests de déterminisme dans `sf-app`).
+- Corps : avant chaque tick la silhouette des unités est tamponnée en cellules Corps (le sable s'empile sur leurs têtes), retirée après.
+- Rendu : la grille expose les rectangles modifies et écrit leurs pixels RGBA ; l'application ne téléverse que ces zones. La palette de rendu (`RenderPalette`) change par saison sans effet sur la simulation.
+
+## Avions
+
+Un survol (`Flyover`, `flyover.rs`) est un calcul entier sur le tick : traversée de -32 à largeur + 32 (`PLANE_MARGIN`), en 240 ticks (Transport), 180 (Supply, ravitaillement) ou 75 (Strike, frappe).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Entree
+    Entree --> Croisiere : bord de la carte
+    Croisiere --> PorteOuverte : 20 ticks avant le largage
+    PorteOuverte --> Largage : centre de l'avion au-delà de la cargaison
+    Largage --> Glissement : objet glisse hors de la soute
+    Glissement --> PorteOuverte : cargaison suivante
+    Largage --> PorteFermee : 20 ticks après le dernier largage
+    PorteFermee --> Sortie
+    Sortie --> [*]
+```
+
+- Altitude : le cargo vole à `CARGO_TOP` + 4 pour cent de la hauteur du monde (`PLANE_ALTITUDE_PERCENT`), le jet à `JET_TOP` + 4 pour cent ; la rangée de soute est `cargo_bay_row` (haut du cargo + 18). Les constantes sans pourcentage servent aux scènes d'accueil.
+- Frappe aérienne : un chasseur arrive dans le dos du tireur et lâche 5 missiles de son ventre (espaces de 6 cellules) sur la colonne visée.
+- Largage : une cargaison (unité, caisse, missile) est lâchée au premier tick ou le centre de l'avion la dépasse, dans l'ordre du vol ; un survol termine lâche tout ce qui reste. Porte ouverte `RELEASE_OPEN_TICKS` = 20 ticks avant et après, parachute de caisse à 4 cases sous la soute (ouverture en `PARACHUTE_OPEN_TICKS` = 8). Les unités naissent en `Motion::Aboard` (ni simulées, ni blessées, ignorées par projectiles, mines et caisses) puis passent en Parachute au largage ; aucun parachute n'est dessiné pour les unités. La phase Drop attend la fin des survols.
+
+## Génération de carte et dessin des bots
+
+La génération (`crates/sf-game/src/mapgen/`) n'utilisé que des entiers : bruit de Perlin 1D et 2D en virgule fixe, gradients tirés de `hash32`, donc identique en natif et en wasm. Elle est appelée par `mapgen::generate` (monde) et `generate_scene` (monde et intérieurs de bâtiments).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Biome : graine
+    Biome --> Relief : tempéré, désert ou glace
+    Relief --> Ile : lacs, rives douces
+    Ile --> Couches : mer, cote, fond marin
+    Couches --> Grottes : socle, roche, terre, peau
+    Grottes --> Tunnels : bassins de lave, galeries
+    Tunnels --> Structures : arbre couvrant, entrées
+    Structures --> Decor : bunkers, plateformes, ponts, maisons, cabanes
+    Decor --> Clusters : herbe, arbres, poches
+    Clusters --> [*] : prune_floating_clusters
+```
+
+- Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs.
+- Île : niveau de la mer à 80 pour cent de la hauteur (`SEA_PERCENT`), fond marin à 92 pour cent, mer ouverte de 6 à 9 pour cent de la largeur de chaque côté, côté de 12 pour cent de la largeur de pente 3 au plus par colonne. Trois biomes tirés par la graine : tempéré, désert, glace (couvercle de glace de 2 rangées sur la mer). Le sable n'est posé que ou la surface varie d'une cellule par colonne au plus (angle de repos).
+- Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert. Grottes : bande étroite autour de zéro d'un bruit 2D, 12 à 16 pour cent de vide sous la surface, jamais à moins de 8 cellules de la surface ni à 5 cellules d'une eau ou d'une lave ; un à trois bassins de lave sur le plancher des grottes profondes une carte sur deux. Tunnels : toute galerie d'au moins 40 cellules est reliée par un arbre couvrant (Kruskal) de tunnels de 7 sur 11 cellules, rampes de pente 1 au plus ou puits d'escalade (9 colonnes, 20 rangées au plus) ; les galeries inaccessibles sont comblées, les sols nivelés (marche de 3 au plus) ; 1 à 4 entrées en rampe à 45 degrés.
+- Structures (`structures.rs`) : bunkers de roche, plateformes et ponts de bois, maisons (16 à 22 de large, 12 à 14 de haut, murs de bois de 2, toit de roche) et cabanes (10 à 13 de large, murs de 1, toit de feuillage). Chaque bâtiment enregistré un `BuildingInterior` (rectangle intérieur, paroi arrière) dans les métadonnées, hors de la grille. Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides).
+- Clusters de fin : `prune_floating_clusters` supprimé les amas flottants de 160 cellules ou moins après la génération, avec les mêmes règles que les explosions.
+- Largages, caisses et habitants restent sur l'île (`spawn::land_span`).
+
+Dessin des bots : en terrain Dessiné, les zones des bots sont tracées par `bot_zone` (`crates/sf-app/src/hotseat.rs`) avec `mapgen::smooth_profile` (fBm 1D à 3 octaves lissé sur un rayon de 4, déterministe selon la graine) : hauteur entre 30 et 60 pour cent, roche sur 40 pour cent du bas, terre au-dessus. Les colonnes partent toutes du bas, donc aucun amas flottant : le même assemblage (`assemble_world`) que les zones humaines n'a pas besoin du passage de clusters ni de bâtiments.
+
+## Bots
+
+IA du mode local et des tests d'endurance (jamais en ligne : un seul pair les calcule, le protocole ne change pas). Trois niveaux, Faible, Moyen, Fort, avec un budget de ticks simulés par plan (20 000, 60 000, 150 000).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Assess
+    Assess --> Collect : caisse accessible
+    Assess --> Reposition : pas de tir solide
+    Assess --> Aim : tir solide
+    Collect --> Reposition
+    Reposition --> Aim : destination atteinte
+    Reposition --> Retreat : sous 25 pour cent de PV sans tir qui tue
+    Aim --> Fire : tir réel vérifié
+    Aim --> Reposition : tir dangereux pour son camp
+    Fire --> Retreat
+    Retreat --> EndTurn
+    EndTurn --> [*]
+```
+
+- Planification (`bot_planner.rs`) : pour chaque destination atteignable un couple (déplacement, tir) est simulé avec `step_unit` sur une copie de l'unité ; replanification une fois si la position réelle s'écarte de plus de 3 cases. Étalée sur les ticks de réflexion.
+- Terrain (`bot_terrain.rs`) : évalue eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre tous les déplacements, donc jamais hors carte, en eau profonde, lave ou acide.
+- Tirs : jamais si la simulation tue une unité de son camp, blesse son camp sans toucher l'adversaire ou explose à moins de rayon + 2 cellules d'une unité de son camp (lave et acide : 40 cellules) ; le tir réel (bruit de visée compris) est vérifié juste avant de tirer. Tir solide si le score est d'au moins 12, distance d'engagement 120 cellules, avance minimale 10, deux tirs sans dégât déclenchent l'avance, couverture +60, seuil de santé 25 pour cent. La retraite fuit l'impact prévu avec une marge de 8 cellules.
+
+## Réseau et session
+
+Modele : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 7 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
+
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant S as Signalisation PeerJS
+    participant H as Hote
+    H->>S: enregistrement sandfight-v1-CODE, HEARTBEAT 5 s
+    C->>S: OFFER (SDP complete, metadonnees)
+    S->>H: OFFER
+    H->>S: ANSWER
+    S->>C: ANSWER
+    Note over C,H: DataChannel fiable et ordonne
+    C->>H: Hello (version, nom, apparence)
+    H->>C: Welcome ou Reject
+    H->>C: LobbyState
+    alt terrain Dessine
+        H->>C: StartBuild
+        C->>H: ZoneSubmit (RLE)
+        H->>C: MatchStart (carte, graine)
+    else terrain Genere
+        H->>C: MatchStart (carte, graine)
+    end
+    loop chaque tick
+        C->>H: Input
+        H->>C: Frame (tick, entree)
+    end
+    C->>H: Checksum toutes les 60 ticks
+    H->>C: Resync (snapshot) si ecart
+```
+
+- Code de salon : 6 caractères parmi `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. Identifiant PeerJS de l'hôte `sandfight-v1-<CODE>`, d'un joueur `sandfight-v1-<CODE>-<8 hex>`. Liens : `sf://join/CODE`, `sf://join/CODE?s=hote:port`, `https://<site>/play#join=CODE` ou le code seul.
+- Signalisation : le service public 0.peerjs.com valide strictement le format (OFFER et ANSWER, SDP réelle, données du jeu dans `metadata`, ICE sans trickle), n'a aucune file (offre vers un hôte absent : EXPIRE immédiat), limite les trames à 20000 octets et bannit après environ 180 connexions en 10 minutes (reconnexion avec attente exponentielle de 1 s à 60 s, arrêt sur HTTP 429). `sf-signal` reproduit ce comportement pour les tests et l'auto-hébergement. Détails mesures : `docs/research/webrtc.md`.
+- WebRTC : natif `webrtc` 0.21.3 dans un thread réseau avec runtime tokio ; web : `sf_net.js` ; même API d'événements dans `sf-net`. Un canal de données négocié (id 0, ordonné, fiable), messages fragmentés à 16 Kio, grands contenus compressés en LZ4. STUN publics, TURN optionnel configure par l'hôte.
+- Lockstep : l'hôte est l'horloge ; chaque pair applique les frames dans l'ordre, un client en retard enchaîne plusieurs ticks par image. Somme de contrôle toutes les `CHECKSUM_INTERVAL` = 60 ticks ; un écart déclenché `Resync` avec snapshot de l'hôte. Le pair attend les entrées de tous avant d'avancer : le banc de latence (voir `docs/PERF.md`) ne montre jamais de désynchronisation, mais des arrêts des clients des 50 ms.
+- Terrain Généré en ligne : pas de `StartBuild` ni `ZoneSubmit` ; les clients reconstruisent le jeu depuis les réglages du dernier `LobbyState` et `MatchStart` ; chaque pair régénère pareil les manches suivantes.
+- Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées ; départ de l'hôte : fin de partie.
+- Versions : `PROTOCOL_VERSION` (7) pour les pairs, `SAVE_VERSION` (6) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons et `outside_clock` ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+
+## Rendu
+
+L'ordre de dessin d'une image de combat :
+
+```mermaid
+flowchart TD
+    A["Cible du monde : fond uni"] --> B["Ciel en 4 bandes, îles lointaines, mer lointaine"]
+    B --> C["Nuages, oiseaux, flotteurs, météo (décor)"]
+    C --> D["Intérieurs de bâtiments assombris (45 pour cent)"]
+    D --> E["Frange de mer cuite : mer et fond hors grille"]
+    E --> F["Texture du monde : cellules, paroi de grotte, eau"]
+    F --> G["Décor riche : fleurs, buissons, roseaux"]
+    G --> H["Écran : unités, projectiles, avions, effets, particules"]
+    H --> I["Bouffées de nuage devant les avions"]
+    I --> J["HUD, bulles, bandeau de saison, pavé tactile"]
+    J --> K["Voile de transition"]
+```
+
+- Texture du monde (`gfx.rs`, `GridView`) : une texture de la taille de la grille (filtre point), mise à jour par rectangles sales (mise à jour à 30 Hz en Économie, tampon `DirtyBuffer`), cible de rendu qui couvre l'écran. Paroi de grotte : toute cellule vide sous la ligne de ciel de sa colonne est écrite en roche sombre (Rock à 40 pour cent) au moment de l'envoi ; la ligne de ciel ne compte une cellule que si elle est statique ou poudre et suivie d'au moins `SKYLINE_MIN_DEPTH` = 3 cellules du même genre. Eau : mêmes couleurs que la mer du décor (`water_colors(look)`), opacité 190 sur 255 (lave 220), surface et fond peints à l'envoi.
+- Mer et fond continus hors grille (`fringe.rs`) : une image cuite à partir des pixels peints de la colonne de bord (64 colonnes de chaque côté, colonne externe étirée au-delà, fond marin qui descend, bas de grille assombri par paliers vers l'abîme) ; recuite au plus une fois par seconde (`REBAKE_SECONDS`) et seulement si un rectangle envoyé touche le bord ; 4 draw calls par image.
+- Décor (`scenery.rs`, `scenery_view.rs`) : modele en f32 sans raylib, seedé à part, nourri par l'application (vent, avions, explosions, rectangle visible), non haché. Îles lointaines (parallaxe 0,2), nuages lointains (0,45), nuages proches qui dérivent avec le vent (0,8 cellule par seconde plus 5 fois le vent normalise), au plus 2 vols d'oiseaux (mouettes, oies, chauves-souris selon le look), bateaux et banquises sur la mer ouverte (`open_sea_runs`). Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées. Toute texture répétée à des côtés en puissance de deux (WebGL).
+- Météo saisonnière (`weather.rs`) : neige (Hiver, Noël, Nouvel An), feuilles (Automne), feuilles sombres (Halloween), pétales (Printemps, Pâques), coeurs (Saint-Valentin), lucioles (Été, Fête nationale). Plafond `WEATHER_MAX` = 160 ; en partie densité 50 pour cent, vent du jeu ; à l'accueil la météo est dessinée après le décor lointain ; coupée en Économie et sans animations.
+- Intérieur des bâtiments (`scene_view.rs`) : la paroi de chaque bâtiment est assombrie de `INTERIOR_DIM` = 45 pour cent avec un fondu de `FADE_SECONDS` = 0,25 s ; le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe seche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
+- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture, frange de mer), Décor (décor lointain, bâtiments, décor riche, intérieurs, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc.
+- Options graphiques : particules (plafond par explosion), interpolation, secousses, lumière des explosions (trois cercles additifs, la seule option coûteuse), brouillard anime, animations, limite d'images, synchro verticale.
+- Étiquettes de PV, nombres flottants et bulles : dessines à l'échelle d'interface (au moins 1) avec contour d'un pixel de police ; couleur d'équipe mélangée à 35 pour cent de blanc.
+
+## Thèmes du jour
+
+Un thème (`Theme` dans `calendar.rs`) vaut une saison (Printemps, Été, Automne, Hiver) ou une fête (Noël, Nouvel An, Halloween, Pâques, Fête nationale, Saint-Valentin). En partie la saison vient de la partie, la fête toujours du calendrier ; sans saison de partie (accueil, bac à sable) tout vient de la date. Le paramètre `?theme=<nom>` (noms : `printemps`, `ete`, `automne`, `hiver`, `noel`, `nouvel-an`, `halloween`, `paques`, `fete-nationale`, `saint-valentin`) et l'argument de ligne de commande forcent un thème.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Calendrier
+    Calendrier --> Theme : date du jour
+    Calendrier --> Theme : forcage ?thème ou argument
+    Theme --> Look : saison de la partie + fête
+    Look --> PaletteTerrain : couleurs par matière
+    Look --> Sprites : recoloration, calque, chapeau de neige
+    Look --> Ciel : 4 bandes par look
+    Look --> Meteo : neige, feuilles, pétales, coeurs
+    Look --> Site : même calendrier en TypeScript
+```
+
+- Saisons de partie (`season.rs`) : réglage Désactivées, Au fil de la partie ou saison fixe, terrain Généré seulement. Au fil de la partie, la saison avance toutes les `SEASON_TURNS` = 3 tours, au début d'un tour, en boucle depuis le printemps. Effets (4 colonnes tirées par tick, `hash32(tick, colonne)`) : Hiver, l'eau de surface gèle et la neige tombe (1 chance sur 8) ; Printemps, la terre nue se couvre d'herbe (1 sur 8) ; Été, glace et neige de surface fondent (1 sur 4) ; Automne, le feuillage de surface disparaît (1 sur 16).
+- Apparences (`crates/sf-assets/src/look.rs`) : les sprites ne sont pas dupliques ; le sprite d'un look = sprite de base, recoloration par paires de clés, calque (`looks.sfs`), chapeau de neige (Hiver, Noël, Nouvel An). Les soldats ne portent aucun accessoire saisonnier. La neige hivernale de l'accueil (6 rangées de matière Neige) et le soleil d'été (`sky_sun`) sont du décor.
+- Le site (`web/src/lib/season.ts` et le script inline de `app.html`) reprend exactement le calendrier de `calendar.rs` (test d'equivalence) ; `web/src/lib/credits.ts` liste les dépendances (page /crédits).
+
+## Mode dev et intégration statique des données
+
+Le menu Développement (natif, debug ou `--dev`, absent du web) ouvre quatre outils : éditeur de sprites et d'animations, éditeur de sons, éditeur de chat et réactions, terrain d'essai.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Dev
+    Dev --> Sprites : Sprites
+    Dev --> Sons : Sons
+    Dev --> Chat : Chat et réactions
+    Dev --> Essai : Terrain d'essai
+    Sprites --> Fichier : Ctrl+S
+    Sons --> Fichier : enregistrer
+    Chat --> Fichier : enregistrer
+    Fichier --> Sources : SOURCE_DIR existe
+    Fichier --> Memoire : sinon, message
+    Sources --> Rechargement : table rechargée
+    Essai --> Partie : commandes de debug, humeurs, thème, vitesse
+```
+
+- Les éditeurs écrivent dans `crates/sf-assets/data/` via `SOURCE_DIR` (le `CARGO_MANIFEST_DIR` de sf-assets) seulement si ce dossier existe ; sinon rien n'est écrit et un message l'indique. Cmd vaut Ctrl pour les raccourcis sur macOS.
+- Chat et réactions : le fichier `chat.sft` (messages rapides et répliques par situation) alimente `chat_table.rs` ; les réactions des personnages (`reactions.rs`) sont purement visuelles, hors de `Game`, une par unité choisie par priorité (Blesse, Noyade, Chaud, Peur, Froid, Moquerie, Rire, Joie, Tristesse, Soulagement, Étourdissement, Sueur) ; bulle avec réplique facultative, trois au plus à l'écran, une toutes les 4 s par unité. Messages rapides : touche T (R3 à la manette, bouton de discussion en tactile), huit messages, délai de 2 s entre deux messages d'un joueur, bulle de 3 s.
+- Terrain d'essai : applique des commandes de debug (`Game::apply_dev`), déclenché une humeur, change le thème, règle la vitesse de simulation.
+- Intégration statique : tout fichier de `data/` est inclus au binaire par `include_str!` ou `include_bytes!` ; hors `dev/`, les réglages, le lien profond et le banc, `sf-app` ne lit aucune donnée à l'exécution. Un test garantit que chaque fichier de `data/` est référence. Voir `docs/ASSETS.md`.
+
+## Accueil vivant
+
+Le fond du menu principal est une carte générée Petite (416x216, 2 joueurs, graine du lancement) peuplée d'habitants (8, 6 en Économie) qui ne meurent jamais ; sprites du jeu aux couleurs de `Team::ALL`. Cycle (`home/cycle.rs`) : Calme 10 s, Alerte 2 s, Raid 12 s, Accalmie 3 s, Reconstruction 16 s au plus, Fête 3 s.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Calme
+    Calme --> Alerte : 10 s, caisse parachutee ramassee
+    Alerte --> Raid : 2 s
+    Raid --> Accalmie : 12 s, 2 ou 3 avions, 5 à 7 missiles chacun
+    Accalmie --> Reconstruction : 3 s
+    Reconstruction --> Fete : carte egale à la copie d'origine, 16 s au plus
+    Fete --> Calme : 3 s
+```
+
+Pendant le Raid les habitants courent à 20 à 40 colonnes du dernier impact ; ensuite ils reconstruisent la carte avec un mur de roche jusqu'à retrouver la copie d'origine (la carte est reconstruite quand deux relevés propres se suivent, matière mobile toléré jusqu'à 150 cellules). Ils restent à 8 colonnes au moins des bords de l'île (`LAND_MARGIN`). Le décor saisonnier de l'accueil (sapins, arbres, citrouilles, fleurs selon le look : 8, 6, 7 et 12 par plan, `home/scene.rs`) est posé sur le sol sec à chaque image et masque si le sol est creuse ; le soleil d'été est dessiné derrière le terrain.
