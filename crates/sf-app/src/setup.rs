@@ -62,8 +62,16 @@ pub fn season_choice_label(mode: SeasonMode) -> String {
     format!("Saisons : {}", mode.name_fr())
 }
 
+pub fn aim_guide_short_name(guide: AimGuide) -> &'static str {
+    match guide {
+        AimGuide::Off => "aucune",
+        AimGuide::Short => "début",
+        AimGuide::Full => "complète",
+    }
+}
+
 pub fn aim_guide_choice_label(guide: AimGuide) -> String {
-    format!("Courbe de tir : {}", guide.name_fr())
+    format!("Courbe : {}", aim_guide_short_name(guide))
 }
 
 pub fn seat_label(seat: Seat) -> &'static str {
@@ -96,7 +104,7 @@ pub fn rule_labels(settings: &GameSettings) -> [String; RULE_COUNT] {
         format!("Saisons : {}", seasons.name_fr()),
         format!("Unités : {}", settings.units_per_player),
         format!("Tour : {} s", settings.turn_seconds),
-        format!("Courbe : {}", settings.aim_guide.name_fr()),
+        aim_guide_choice_label(settings.aim_guide),
         format!("Vent : {}", yes_no(settings.wind)),
         format!("Chute : {}", yes_no(settings.fall_damage)),
     ]

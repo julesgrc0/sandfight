@@ -67,6 +67,33 @@ fn graphics_values(settings: &Settings, web: bool) -> Vec<(String, String)> {
     pairs
 }
 
+const MIN_MARGIN: i32 = 8;
+const COMPACT_SCREENS: [(i32, i32); 5] =
+    [(390, 844), (360, 640), (320, 568), (844, 390), (667, 375)];
+
+#[test]
+fn rule_labels_keep_a_margin_in_compact_layouts() {
+    let font = Font::load();
+    for screen in COMPACT_SCREENS {
+        let scale = ui_scale(screen, true);
+        let cell = (MENU_WIDTH * scale).min(screen.0 - 2 * MIN_MARGIN * scale);
+        let mut labels: Vec<String> = SeasonMode::ALL
+            .into_iter()
+            .map(season_choice_label)
+            .collect();
+        labels.extend(AimGuide::ALL.into_iter().map(aim_guide_choice_label));
+        labels.extend(TerrainMode::ALL.into_iter().map(terrain_choice_label));
+        labels.extend([WIND_LABEL.to_string(), FALL_DAMAGE_LABEL.to_string()]);
+        for label in labels {
+            let width = font.measure(&label).0 as i32 * scale;
+            assert!(
+                width + 2 * MIN_MARGIN * scale <= cell,
+                "{screen:?} {label} {width} {cell}"
+            );
+        }
+    }
+}
+
 #[test]
 fn every_static_label_fits_its_box() {
     let mut audit = Audit::new();

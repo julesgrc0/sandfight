@@ -22,7 +22,7 @@ impl UiResources {
         let back = MenuButton::new("Retour").icon(Icon::ArrowLeft);
         let back_clicked = self.menu_button(d, &lifted(&plan.back, rise), &back);
         let title_rect = lifted(&plan.title, rise);
-        self.draw_title(d, title, &title_rect, scale, theme().accent);
+        self.draw_title_plate(d, title, &title_rect, scale, theme().accent);
         let action_clicked = plan
             .action
             .is_some_and(|rect| self.menu_button(d, &lifted(&rect, rise), &action));

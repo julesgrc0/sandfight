@@ -59,7 +59,7 @@ fn generation_is_deterministic_and_seeded() {
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
     let world = generate(&settings(MapSize::Small), 2, 7);
-    assert_eq!(world.checksum(), 16_124_183_516_157_066_004);
+    assert_eq!(world.checksum(), 17_151_124_928_627_394_093);
 }
 
 #[test]
@@ -537,4 +537,26 @@ fn some_generated_maps_hold_buildings_with_back_walls() {
         }
     }
     assert!(buildings > 0);
+}
+
+fn medium_seeds_with_a_cabin(players: usize) -> usize {
+    use sf_game::BuildingKind;
+    use sf_game::mapgen::generate_scene;
+    let settings = settings(MapSize::Medium);
+    (1..=20u64)
+        .filter(|&seed| {
+            generate_scene(&settings, players, seed)
+                .1
+                .iter()
+                .any(|interior| matches!(interior.kind, BuildingKind::House | BuildingKind::Hut))
+        })
+        .count()
+}
+
+#[test]
+fn houses_appear_on_medium_island_maps() {
+    for players in [2, 4] {
+        let found = medium_seeds_with_a_cabin(players);
+        assert!(found >= 15, "{players} players: {found} of 20");
+    }
 }

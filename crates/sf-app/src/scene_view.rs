@@ -11,12 +11,12 @@ pub const FADE_SECONDS: f32 = 0.25;
 const VIEW_MARGIN: i32 = 8;
 const PLANK_WIDTH: i32 = 4;
 const PLANK_TONES: [Rgba; 3] = [
-    Rgba::hex(0x4a3626),
-    Rgba::hex(0x41301f),
-    Rgba::hex(0x4e3a28),
+    Rgba::hex(0x8a6340),
+    Rgba::hex(0x7a5736),
+    Rgba::hex(0x96704a),
 ];
-const PLANK_SEAM: Rgba = Rgba::hex(0x2b2018);
-const PLANK_NAIL: Rgba = Rgba::hex(0x6a5238);
+const PLANK_SEAM: Rgba = Rgba::hex(0x4d3720);
+const PLANK_NAIL: Rgba = Rgba::hex(0xb89466);
 const BRICK_HEIGHT: i32 = 3;
 const BRICK_WIDTH: i32 = 6;
 const BRICK_TONES: [Rgba; 2] = [Rgba::hex(0x45454f), Rgba::hex(0x3d3d47)];
@@ -158,10 +158,17 @@ impl BuildingTextures {
             if !visible(mapping, interior) {
                 continue;
             }
-            d.draw_texture(
+            d.draw_texture_pro(
                 texture,
-                mapping.column_px(interior.rect.min_x as f32, 1.0),
-                mapping.row_px(interior.rect.min_y),
+                Rectangle::new(0.0, 0.0, texture.width as f32, texture.height as f32),
+                Rectangle::new(
+                    mapping.column_px(interior.rect.min_x as f32, 1.0) as f32,
+                    mapping.row_px(interior.rect.min_y) as f32,
+                    (texture.width * mapping.scale) as f32,
+                    (texture.height * mapping.scale) as f32,
+                ),
+                Vector2::zero(),
+                0.0,
                 Color::WHITE,
             );
         }
@@ -291,6 +298,26 @@ mod tests {
         let image = back_wall_image(&scene.interiors()[0]);
         assert_eq!(image.get(2, 2).a, 0);
         assert_eq!(image.get(9, 9).a, 255);
+    }
+
+    #[test]
+    fn plank_walls_are_readable_brown_without_black() {
+        for kind in [BuildingKind::House, BuildingKind::Hut] {
+            let mut colors: Vec<Rgba> = Vec::new();
+            for y in 0..8 {
+                for x in 0..16 {
+                    let color = back_wall_color(kind, x, y);
+                    if !colors.contains(&color) {
+                        colors.push(color);
+                    }
+                }
+            }
+            assert!(colors.len() >= 3);
+            for color in colors {
+                assert!(color.r > color.g && color.g > color.b, "{color:?}");
+                assert!(color.r >= 0x48, "{color:?}");
+            }
+        }
     }
 
     #[test]

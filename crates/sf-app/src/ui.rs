@@ -959,6 +959,16 @@ impl UiResources {
 }
 
 const MENU_TITLE: &str = "Sand Fight";
+const TITLE_PLATE_PAD: i32 = 8;
+
+pub(crate) fn title_plate(rect: &ViewRect, text_width: i32, pad: i32) -> ViewRect {
+    let width = (text_width + 2 * pad).min(rect.w);
+    ViewRect {
+        x: rect.x + (rect.w - width) / 2,
+        w: width,
+        ..*rect
+    }
+}
 
 impl UiResources {
     pub(crate) fn draw_centered(
@@ -1009,6 +1019,20 @@ impl UiResources {
         };
         self.draw_centered(d, text, &shadow, scale, SHADOW);
         self.draw_centered(d, text, rect, scale, tint);
+    }
+
+    pub(crate) fn draw_title_plate(
+        &self,
+        d: &mut impl RaylibDraw,
+        text: &str,
+        rect: &ViewRect,
+        scale: i32,
+        tint: Rgba,
+    ) {
+        let width = self.text_width(text, scale);
+        let plate = title_plate(rect, width, TITLE_PLATE_PAD * scale);
+        self.draw_card(d, &plate);
+        self.draw_title(d, text, rect, scale, tint);
     }
 
     fn draw_legend(&self, d: &mut impl RaylibDraw, text: &str, rect: &ViewRect, scale: i32) {
@@ -1274,7 +1298,7 @@ impl UiResources {
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let mut actions = Vec::new();
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, "Partie locale", &title, scale, colors.accent);
+        self.draw_title_plate(d, "Partie locale", &title, scale, colors.accent);
         let legend = plan.take().cell(&metrics, 1, 0, 1);
         self.draw_legend(d, "Joueurs", &legend, scale);
         for index in 0..MAX_SEATS {
@@ -1600,7 +1624,7 @@ impl UiResources {
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let mut actions = Vec::new();
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, "Héberger", &title, scale, colors.accent);
+        self.draw_title_plate(d, "Héberger", &title, scale, colors.accent);
         let legend = plan.take().cell(&metrics, 1, 0, 1);
         self.draw_legend(d, "Joueurs", &legend, scale);
         let label = plan.take().cell(&metrics, 1, 0, 1);
@@ -1739,6 +1763,20 @@ impl UiResources {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn title_plate_wraps_the_text_inside_its_row() {
+        let row = ViewRect {
+            x: 10,
+            y: 20,
+            w: 200,
+            h: 22,
+        };
+        let plate = title_plate(&row, 80, 8);
+        assert_eq!((plate.x, plate.w, plate.y, plate.h), (62, 96, 20, 22));
+        let narrow = title_plate(&row, 300, 8);
+        assert_eq!((narrow.x, narrow.w), (10, 200));
+    }
 
     #[test]
     fn overlay_lists_three_largest_non_empty_counts() {

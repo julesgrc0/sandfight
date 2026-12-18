@@ -70,7 +70,18 @@ enum Kind {
 
 pub(crate) fn build(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng, count: i32) {
     let mut bridged = 0;
-    for _ in 0..count {
+    for index in 0..count {
+        if index == 0 {
+            let (first, second) = if rng.chance(1, 2) {
+                (&HOUSE, &HUT)
+            } else {
+                (&HUT, &HOUSE)
+            };
+            if !cabin(canvas, terrain, rng, first) {
+                cabin(canvas, terrain, rng, second);
+            }
+            continue;
+        }
         let kind = match rng.range_i32(0, KIND_ROLLS) {
             0 => Kind::Bunker,
             1 => Kind::Platform,
@@ -82,8 +93,12 @@ pub(crate) fn build(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng, c
         match kind {
             Kind::Bunker => bunker(canvas, terrain, rng),
             Kind::Platform => platform(canvas, terrain, rng),
-            Kind::House => cabin(canvas, terrain, rng, &HOUSE),
-            Kind::Hut => cabin(canvas, terrain, rng, &HUT),
+            Kind::House => {
+                cabin(canvas, terrain, rng, &HOUSE);
+            }
+            Kind::Hut => {
+                cabin(canvas, terrain, rng, &HUT);
+            }
             Kind::Bridge => {
                 bridge(canvas, terrain, bridged);
                 bridged += 1;
@@ -178,12 +193,12 @@ fn record_interior(
         .push(BuildingInterior::new(kind, rect, outer, roof_rows, back));
 }
 
-fn cabin(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng, spec: &Cabin) {
+fn cabin(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng, spec: &Cabin) -> bool {
     let width = rng.range_i32(spec.width.0, spec.width.1);
     let height = rng.range_i32(spec.height.0, spec.height.1);
     let door_on_left = rng.chance(1, 2);
     let Some((left, base)) = find_site(terrain, rng, width, spec.slope) else {
-        return;
+        return false;
     };
     let ceiling = base - height - spec.wall;
     for dx in 0..width {
@@ -236,6 +251,7 @@ fn cabin(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng, spec: &Cabin
     terrain
         .occupied
         .push((left - SITE_GAP, left + width + SITE_GAP));
+    true
 }
 
 fn platform(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) {
