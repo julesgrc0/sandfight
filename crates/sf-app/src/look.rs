@@ -219,9 +219,6 @@ fn holiday_palette(palette: &mut RenderPalette, holiday: Holiday) {
         Holiday::SaintValentin => (Material::Leaves, [224, 56, 31], [255, 160, 208], 14),
         Holiday::FeteNationale => (Material::Grass, [255, 210, 63], [58, 154, 208], 6),
     };
-    if holiday == Holiday::SaintValentin {
-        palette.set_colors(Material::Grass, shades(TENDER_GRASS));
-    }
     palette.set_accent(material, accent(first, second, chance));
 }
 
@@ -324,7 +321,9 @@ mod tests {
         let green = |look: Look| look.palette().colors(Material::Grass).to_vec();
         let spring = green(Look::resolve(None, Theme::Season(Season::Printemps)));
         let summer = green(Look::resolve(None, Theme::Season(Season::Ete)));
-        let valentine = green(Look::resolve(None, Theme::Holiday(Holiday::SaintValentin)));
+        let valentine = green(crate::backdrop::home_look(Theme::Holiday(
+            Holiday::SaintValentin,
+        )));
         for shade in spring.iter().chain(&summer).chain(&valentine) {
             let [red, green, blue] = [
                 i32::from(shade[0]),
@@ -336,6 +335,16 @@ mod tests {
         for (tender, vivid) in spring.iter().zip(&summer) {
             assert!(tender[0] > vivid[0] && tender[2] > vivid[2]);
         }
+    }
+
+    #[test]
+    fn grass_follows_the_match_season_not_the_holiday() {
+        let winter = Look::resolve(Some(Season::Hiver), Theme::Season(Season::Hiver));
+        let valentine = Look::resolve(Some(Season::Hiver), Theme::Holiday(Holiday::SaintValentin));
+        assert_eq!(
+            valentine.palette().colors(Material::Grass),
+            winter.palette().colors(Material::Grass)
+        );
     }
 
     #[test]

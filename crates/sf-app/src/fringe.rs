@@ -43,6 +43,7 @@ pub struct EdgeColumns {
     pub right_floor: i32,
     pub bottom: Vec<Pixel>,
     pub seam_rows: i32,
+    pub sample_rows: i32,
     pub deep: Pixel,
 }
 
@@ -62,6 +63,17 @@ fn smooth(seed: u32, position: i32, lattice: i32, range: i32) -> i32 {
     };
     let (from, to) = (at(cell), at(cell + 1));
     from + (to - from) * offset / lattice
+}
+
+const EDGE_BAND: i32 = 8;
+const SAMPLE_ROWS: i32 = 8;
+const SAMPLE_SALT: u32 = 0xF25;
+
+pub fn is_rock_at(x: i32, y: i32, seed: u32, height: i32) -> bool {
+    let depth = y - (bottom_edge(x, seed, height) - EDGE_BAND / 2);
+    depth <= 0
+        || (depth < EDGE_BAND
+            && (hash32(seed, x as u32, y as u32 ^ NOISE_SALT) % EDGE_BAND as u32) as i32 >= depth)
 }
 
 pub fn bottom_edge(x: i32, seed: u32, height: i32) -> i32 {
@@ -133,8 +145,9 @@ pub fn sample_edges(
     let (width, height) = (world.width(), world.height());
     let column = |x: i32| column_pixels(world, IRect::new(x, 0, x, height - 1), palette, water);
     let seam_rows = bedrock_rows(world);
-    let probe = (height - seam_rows - 2).max(0);
-    let bottom_rect = IRect::new(0, probe, width - 1, probe + 1);
+    let sample_rows = SAMPLE_ROWS.min((height - seam_rows).max(1));
+    let probe = (height - seam_rows - sample_rows).max(0);
+    let bottom_rect = IRect::new(0, probe, width - 1, probe + sample_rows - 1);
     EdgeColumns {
         width,
         height,
@@ -144,6 +157,7 @@ pub fn sample_edges(
         right_floor: edge_floor(world, width - 1, sea),
         bottom: column_pixels(world, bottom_rect, palette, water),
         seam_rows,
+        sample_rows,
         deep: [water.deep.r, water.deep.g, water.deep.b, water.deep.a],
     }
 }
@@ -199,7 +213,7 @@ impl Side<'_> {
         if y < self.floor_here {
             return self.column[(self.floor - 1).clamp(0, last) as usize];
         }
-        if y >= bottom_edge(self.x, self.seed, self.height) {
+        if !is_rock_at(self.x, y, self.seed, self.height) {
             return self.deep;
         }
         let source = (y - sunk).min(last);
@@ -246,13 +260,16 @@ pub fn compose(edges: &EdgeColumns, seed: u32) -> RgbaImage {
         }
     }
     for x in 0..width {
-        let edge = bottom_edge(x, seed, height);
         for y in height - edges.seam_rows..image_height {
-            let pixel = if y >= edge {
-                edges.deep
+            let pixel = if is_rock_at(x, y, seed, height) {
+                let noise = hash32(seed, x as u32, (y as u32) << 8 ^ SAMPLE_SALT);
+                let row = (noise % edges.sample_rows as u32) as usize;
+                let shift = ((noise >> 8) % 3) as i32 - 1;
+                let column = (x + shift).clamp(0, width - 1) as usize;
+                let sample = edges.bottom[row * width as usize + column];
+                if sample[3] == 0 { edges.deep } else { sample }
             } else {
-                let row = (hash32(seed, x as u32, y as u32 ^ DITHER_SALT) & 1) as usize;
-                edges.bottom[row * width as usize + x as usize]
+                edges.deep
             };
             put(
                 &mut image,
@@ -525,10 +542,49 @@ mod tests {
             let end = bottom_edge(x, 5, HEIGHT);
             assert_eq!(pixel_at(&image, FRINGE_COLUMNS + x, HEIGHT)[3], 255);
             if end < HEIGHT + DARKEN[0].0 - NOISE_SPREAD {
-                assert_eq!(pixel_at(&image, FRINGE_COLUMNS + x, end), edges().deep);
-                assert_ne!(pixel_at(&image, FRINGE_COLUMNS + x, end - 1), edges().deep);
+                assert_eq!(
+                    pixel_at(&image, FRINGE_COLUMNS + x, end + EDGE_BAND),
+                    edges().deep
+                );
+                assert_ne!(
+                    pixel_at(&image, FRINGE_COLUMNS + x, end - EDGE_BAND),
+                    edges().deep
+                );
             }
         }
+    }
+
+    #[test]
+    fn the_island_underside_dithers_into_deep_water_over_the_band() {
+        let (mut rock, mut water) = (0, 0);
+        for x in 0..480 {
+            let start = bottom_edge(x, 5, HEIGHT) - EDGE_BAND / 2;
+            for y in start..start + EDGE_BAND {
+                if is_rock_at(x, y, 5, HEIGHT) {
+                    rock += 1;
+                } else {
+                    water += 1;
+                }
+            }
+        }
+        assert!(rock > 480 && water > 480, "{rock} {water}");
+    }
+
+    #[test]
+    fn the_underside_has_no_vertical_stripes() {
+        let image = compose(&edges(), 5);
+        let (mut equal, mut total) = (0, 0);
+        for x in 0..WIDTH - 1 {
+            for y in HEIGHT..HEIGHT + 8 {
+                total += 1;
+                if pixel_at(&image, FRINGE_COLUMNS + x, y)
+                    == pixel_at(&image, FRINGE_COLUMNS + x + 1, y)
+                {
+                    equal += 1;
+                }
+            }
+        }
+        assert!(equal * 2 < total, "{equal} {total}");
     }
 
     #[test]

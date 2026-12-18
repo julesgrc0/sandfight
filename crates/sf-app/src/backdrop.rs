@@ -101,7 +101,9 @@ impl Cover {
 }
 
 pub fn home_look(theme: Theme) -> Look {
-    Look::resolve(None, theme)
+    let season = (theme == Theme::Holiday(crate::calendar::Holiday::SaintValentin))
+        .then_some(Season::Printemps);
+    Look::resolve(season, theme)
 }
 
 pub fn advance_home(
