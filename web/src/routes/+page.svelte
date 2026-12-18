@@ -57,7 +57,7 @@
 				</a>
 			</div>
 			{#if offlineReady}
-				<span class="badge badge-lg border-accent bg-base-200 text-base-content pixel-shadow">
+				<span class="badge badge-lg border-accent bg-base-100 text-base-content pixel-shadow">
 					<CloudCheck />
 					Disponible hors ligne
 				</span>
@@ -71,6 +71,6 @@
 <footer class="footer footer-center bg-base-300 p-6">
 	<p>
 		<a class="link link-hover" href={resolve('/credits')}>Crédits</a>
-		&middot; Sand Fight &copy; {year}
+		&middot; Sand Fight {year}
 	</p>
 </footer>

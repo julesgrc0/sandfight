@@ -1,4 +1,4 @@
-import { segment, terrainTop, type Cell, type Random } from './sand';
+import { duneTop, segment, terrainTop, type Cell, type Random } from './sand';
 import { heroLook, type HeroLook } from './look';
 import { THEME_NAMES, type ThemeName } from '../season';
 
@@ -207,10 +207,37 @@ function paintSky(painter: Painter, look: HeroLook, random: Random): void {
 	}
 }
 
+function pumpkin(painter: Painter, x: number, bottom: number): void {
+	const halves = [2, 3, 3, 3, 2];
+	halves.forEach((half, row) => {
+		const y = bottom - halves.length + 1 + row;
+		for (let dx = -half; dx <= half; dx++) {
+			painter.put(x + dx, y, Math.abs(dx) === 2 || (dx === 0 && row > 0) ? '#c85a14' : '#f0801e');
+		}
+	});
+	const top = bottom - halves.length + 1;
+	painter.put(x, top - 1, '#3a6a2a');
+	painter.put(x + 1, top - 2, '#3a6a2a');
+	painter.put(x - 1, top + 1, '#1c1226');
+	painter.put(x + 1, top + 1, '#1c1226');
+	for (let dx = -1; dx <= 1; dx++) painter.put(x + dx, top + 3, '#1c1226');
+}
+
+function paintPumpkins(painter: Painter, look: HeroLook, random: Random): void {
+	if (!look.pumpkins) return;
+	const { width, height } = painter;
+	const spacing = Math.max(14, Math.round(width / 8));
+	for (let x = Math.round(spacing / 2); x < width - 4; x += spacing) {
+		const jitter = Math.floor((random() - 0.5) * spacing * 0.5);
+		const pumpkinX = Math.min(Math.max(x + jitter, 4), width - 5);
+		pumpkin(painter, pumpkinX, duneTop(pumpkinX, width, height) + 1);
+	}
+}
+
 function paintGround(painter: Painter, look: HeroLook, random: Random): void {
 	const { width, height } = painter;
 	for (let x = 0; x < width; x++) {
-		const top = terrainTop(x, height);
+		const top = duneTop(x, width, height);
 		if (look.flowers.length > 0 && random() < 0.16) {
 			const color = look.flowers[Math.floor(random() * look.flowers.length)];
 			painter.put(x, top - 1, '#3a8a3a');
@@ -243,6 +270,7 @@ export function buildDecor(name: ThemeName, width: number, height: number): Deco
 		trees.push([treeX, base]);
 	}
 	paintGround(painter, look, random);
+	paintPumpkins(painter, look, random);
 	paintGarland(painter, look, random);
 	return { width, height, cells: painter.cells, palette: painter.palette, trees };
 }

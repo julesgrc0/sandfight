@@ -13,6 +13,8 @@ import {
 	step,
 	terrain,
 	terrainTop,
+	duneTop,
+	dune,
 	toCell,
 	CELL_PX,
 	REPEL_RADIUS,
@@ -247,6 +249,48 @@ describe('layout helpers', () => {
 			expect(top).toBeGreaterThan(70);
 			expect(top).toBeLessThan(90);
 		}
+	});
+});
+
+describe('dune', () => {
+	const build = (width: number, height: number) => {
+		const grid = createGrid(width, height);
+		terrain(grid, width, height);
+		dune(grid, width, height, never);
+		return grid;
+	};
+
+	it('piles sand on top of the rock in every column', () => {
+		const grid = build(160, 90);
+		for (let x = 0; x < 160; x++) {
+			const top = duneTop(x, 160, 90);
+			expect(top).toBeLessThan(terrainTop(x, 90) - 1);
+			for (let y = top; y < terrainTop(x, 90); y++) expect(isGrain(grid[y * 160 + x])).toBe(true);
+			expect(grid[(top - 1) * 160 + x]).toBe(EMPTY);
+		}
+	});
+
+	it('peaks in the middle of the width', () => {
+		const middle = terrainTop(80, 90) - duneTop(80, 160, 90);
+		const edge = terrainTop(4, 90) - duneTop(4, 160, 90);
+		expect(middle).toBeGreaterThanOrEqual(8);
+		expect(edge).toBeLessThan(middle);
+	});
+
+	it('stays under the grain limit and keeps the rock intact', () => {
+		for (const [width, height] of [[160, 90], [49, 106], [240, 140]]) {
+			const grid = build(width, height);
+			expect(countGrains(grid)).toBeLessThan(grainLimit(width));
+			expect(grid[(height - 1) * width]).toBe(ROCK);
+		}
+	});
+
+	it('survives the pointer repel with a visible hollow', () => {
+		const grid = build(160, 90);
+		const center: [number, number] = [80, duneTop(80, 160, 90) + 3];
+		repel(grid, 160, 90, center, REPEL_RADIUS, never);
+		repel(grid, 160, 90, center, REPEL_RADIUS, never);
+		expect(grid[center[1] * 160 + center[0]]).toBe(EMPTY);
 	});
 });
 

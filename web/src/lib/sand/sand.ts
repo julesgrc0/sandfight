@@ -59,6 +59,25 @@ export function terrain(grid: Uint8Array, width: number, height: number): void {
 	}
 }
 
+export const DUNE_BASE = 3;
+export const DUNE_PEAK = 9;
+
+const duneDepth = (x: number, width: number): number => {
+	const bell = Math.max(0, Math.cos((Math.PI * (x - width / 2)) / (width * 0.9)));
+	return DUNE_BASE + Math.round(DUNE_PEAK * bell * bell);
+};
+
+export const duneTop = (x: number, width: number, height: number): number =>
+	terrainTop(x, height) - duneDepth(x, width);
+
+export function dune(grid: Uint8Array, width: number, height: number, random: Random): void {
+	for (let x = 0; x < width; x++) {
+		for (let y = Math.max(duneTop(x, width, height), 0); y < terrainTop(x, height); y++) {
+			grid[y * width + x] = 1 + Math.floor(random() * GRAIN_COLORS.length);
+		}
+	}
+}
+
 export const CELL_PX = 8;
 export const MIN_GRID: Cell = [40, 30];
 export const MAX_GRID: Cell = [240, 140];

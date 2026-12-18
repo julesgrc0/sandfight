@@ -16,6 +16,7 @@ export type HeroLook = {
 	moon: string | undefined;
 	stars: boolean;
 	eggs: readonly string[];
+	pumpkins: boolean;
 	garland: Garland | undefined;
 	garlandColors: readonly string[];
 	particle: ParticleKind;
@@ -40,6 +41,7 @@ const base: HeroLook = {
 	moon: undefined,
 	stars: false,
 	eggs: [],
+	pumpkins: false,
 	garland: undefined,
 	garlandColors: [],
 	particle: 'snow',
@@ -69,7 +71,7 @@ const looks: Record<ThemeName, HeroLook> = {
 	},
 	automne: {
 		...base,
-		grains: ['#e88030', '#d0502a', '#f0b040', '#a84020'],
+		grains: ['#e88030', '#d0502a', '#f0b040', '#c85a30'],
 		rock: '#4a3424',
 		foliage: ['#e88030', '#d0502a'],
 		particle: 'leaf',
@@ -114,14 +116,15 @@ const looks: Record<ThemeName, HeroLook> = {
 	},
 	halloween: {
 		...base,
-		grains: ['#ff8a1f', '#e07a3a', '#b070e0', '#56545f'],
-		rock: '#3a2a4a',
+		grains: ['#ff8a1f', '#e07a3a', '#b070e0', '#9a8aa8'],
+		rock: '#4a3a5c',
 		tree: 'bare',
 		trunk: '#2a1c36',
 		moon: '#f0a040',
+		pumpkins: true,
 		particle: 'bat',
-		particleColors: ['#1c1226'],
-		density: 8
+		particleColors: ['#9a6ad0', '#e07a3a'],
+		density: 14
 	},
 	paques: {
 		...base,
