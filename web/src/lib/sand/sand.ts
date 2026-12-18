@@ -59,6 +59,30 @@ export function terrain(grid: Uint8Array, width: number, height: number): void {
 	}
 }
 
+export const DUNE_BASE = 3;
+export const DUNE_HEIGHT_RATIO = 0.35;
+export const DUNE_WIDTH_RATIO = 0.3;
+
+const duneDepth = (x: number, width: number, height: number): number => {
+	const peak = Math.min(
+		Math.round(height * DUNE_HEIGHT_RATIO),
+		Math.round(width * DUNE_WIDTH_RATIO)
+	);
+	const bell = Math.max(0, Math.cos((Math.PI * (x - width / 2)) / (width * 0.9)));
+	return DUNE_BASE + Math.round((peak - DUNE_BASE) * bell * bell);
+};
+
+export const duneTop = (x: number, width: number, height: number): number =>
+	terrainTop(x, height) - duneDepth(x, width, height);
+
+export function dune(grid: Uint8Array, width: number, height: number, random: Random): void {
+	for (let x = 0; x < width; x++) {
+		for (let y = Math.max(duneTop(x, width, height), 0); y < terrainTop(x, height); y++) {
+			grid[y * width + x] = 1 + Math.floor(random() * GRAIN_COLORS.length);
+		}
+	}
+}
+
 export const CELL_PX = 8;
 export const MIN_GRID: Cell = [40, 30];
 export const MAX_GRID: Cell = [240, 140];
@@ -177,7 +201,7 @@ export function crater(
 	return pour(grid, width, height, debris, random, limit);
 }
 
-export const REPEL_RADIUS = 7;
+export const REPEL_RADIUS = 10;
 
 export function repel(
 	grid: Uint8Array,
@@ -221,6 +245,51 @@ export function repel(
 		}
 	}
 	return moved;
+}
+
+const EVICT_SPREAD = 14;
+
+export function evict(
+	grid: Uint8Array,
+	width: number,
+	height: number,
+	center: Cell,
+	radius: number
+): number {
+	const [cx, cy] = center;
+	const stuck: number[] = [];
+	for (let y = cy - radius; y <= cy + radius; y++) {
+		for (let x = cx - radius; x <= cx + radius; x++) {
+			if (!inside(x, y, width, height) || (x - cx) ** 2 + (y - cy) ** 2 > radius * radius) continue;
+			if (isGrain(grid[y * width + x])) stuck.push(y * width + x);
+		}
+	}
+	const surfaces = new Map<number, number>();
+	for (let offset = radius + 1; offset <= radius + EVICT_SPREAD; offset++) {
+		for (const column of [cx - offset, cx + offset]) {
+			if (column < 0 || column >= width) continue;
+			let surface = 0;
+			while (surface < height && grid[surface * width + column] === EMPTY) surface++;
+			surfaces.set(column, surface);
+		}
+	}
+	let relocated = 0;
+	for (const index of stuck) {
+		let best = -1;
+		let bestSurface = 0;
+		for (const [column, surface] of surfaces) {
+			if (surface > bestSurface) {
+				best = column;
+				bestSurface = surface;
+			}
+		}
+		if (best < 0) continue;
+		grid[(bestSurface - 1) * width + best] = grid[index];
+		grid[index] = EMPTY;
+		surfaces.set(best, bestSurface - 1);
+		relocated++;
+	}
+	return relocated;
 }
 
 export function toCell(

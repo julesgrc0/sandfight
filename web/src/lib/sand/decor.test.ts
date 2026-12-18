@@ -4,6 +4,11 @@ import { buildDecor, seededRandom, themeSeed } from './decor';
 import { heroLook } from './look';
 import { terrainTop } from './sand';
 
+const luminance = (hex: string): number => {
+	const value = parseInt(hex.slice(1), 16);
+	return (0.299 * ((value >> 16) & 255) + 0.587 * ((value >> 8) & 255) + 0.114 * (value & 255)) / 255;
+};
+
 const colorsOf = (name: (typeof THEME_NAMES)[number], width = 160, height = 90): Set<string> => {
 	const decor = buildDecor(name, width, height);
 	const used = new Set<string>();
@@ -100,6 +105,48 @@ describe('buildDecor', () => {
 		const decor = buildDecor('hiver', 49, 106);
 		expect(decor.cells.length).toBe(49 * 106);
 		expect(decor.trees.length).toBeGreaterThan(0);
+	});
+});
+
+describe('halloween decor', () => {
+	it('sets pumpkins on the sand and flies visible bats', () => {
+		expect(colorsOf('halloween').has('#f0801e')).toBe(true);
+		expect(colorsOf('ete').has('#f0801e')).toBe(false);
+		expect(heroLook('halloween').particle).toBe('bat');
+		expect(heroLook('halloween').particleColors.map(luminance).every((value) => value >= 0.3)).toBe(
+			true
+		);
+	});
+
+	it('rests the pumpkins on the dune surface', () => {
+		const decor = buildDecor('halloween', 160, 90);
+		const index = decor.palette.indexOf('#f0801e');
+		const bases = new Set<number>();
+		decor.cells.forEach((cell, i) => {
+			if (cell === index) bases.add(i % 160);
+		});
+		expect(bases.size).toBeGreaterThanOrEqual(6);
+		decor.cells.forEach((cell, i) => {
+			if (cell === index) expect(Math.floor(i / 160)).toBeLessThan(terrainTop(i % 160, 90));
+		});
+	});
+});
+
+describe('contrast', () => {
+	it('keeps grains and rock bright enough against the dark backgrounds', () => {
+		for (const name of THEME_NAMES) {
+			const look = heroLook(name);
+			for (const grain of look.grains) expect(luminance(grain)).toBeGreaterThanOrEqual(0.4);
+			expect(luminance(look.rock)).toBeGreaterThanOrEqual(0.2);
+		}
+	});
+
+	it('keeps the rock clearly darker than the grains', () => {
+		for (const name of THEME_NAMES) {
+			const look = heroLook(name);
+			const mean = look.grains.map(luminance).reduce((sum, value) => sum + value, 0) / 4;
+			expect(mean - luminance(look.rock)).toBeGreaterThanOrEqual(0.25);
+		}
 	});
 });
 

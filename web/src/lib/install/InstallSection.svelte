@@ -91,7 +91,7 @@
 		</div>
 		<div class="flex flex-col gap-4 sm:flex-row sm:items-stretch">
 			<div class="mockup-code pixel-shadow min-w-0 flex-1 bg-base-100">
-				<pre data-prefix={platform === 'unix' ? '$' : '>'}><code>{command}</code></pre>
+				<pre class="w-full break-all whitespace-pre-wrap" data-prefix={platform === 'unix' ? '$' : '>'}><code>{command}</code></pre>
 			</div>
 			<button class="btn btn-secondary pixel-shadow h-auto sm:w-40" onclick={copy}>
 				{#if copied}

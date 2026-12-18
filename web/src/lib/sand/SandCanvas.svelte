@@ -16,6 +16,8 @@
 		countGrains,
 		crater,
 		createGrid,
+		dune,
+		evict,
 		grainLimit,
 		gridSize,
 		repel,
@@ -81,6 +83,7 @@
 				}
 			}
 			grid = step(grid, width, height, Math.random);
+			if (pointer) evict(grid, width, height, pointer, REPEL_RADIUS);
 			stepParticles(particles, width, height, ticks, pointer, REPEL_RADIUS, Math.random);
 		};
 
@@ -115,6 +118,7 @@
 			decorPixels = new Uint32Array(decorImage.data.buffer);
 			grid = createGrid(width, height);
 			terrain(grid, width, height);
+			dune(grid, width, height, Math.random);
 			decor = buildDecor(theme, width, height);
 			const decorColors = decor.palette.map(parse);
 			decorBase = new Uint32Array(width * height);
@@ -244,11 +248,11 @@
 
 <canvas
 	bind:this={decorCanvas}
-	class="pointer-events-none absolute -inset-3 h-[calc(100%+1.5rem)] w-[calc(100%+1.5rem)] max-w-none opacity-80"
+	class="pointer-events-none absolute -inset-3 h-[calc(100%+1.5rem)] w-[calc(100%+1.5rem)] max-w-none"
 	aria-hidden="true"
 ></canvas>
 <canvas
 	bind:this={sandCanvas}
-	class="pointer-events-none absolute -inset-3 h-[calc(100%+1.5rem)] w-[calc(100%+1.5rem)] max-w-none opacity-70 transition-transform duration-150 ease-out"
+	class="pointer-events-none absolute -inset-3 h-[calc(100%+1.5rem)] w-[calc(100%+1.5rem)] max-w-none transition-transform duration-150 ease-out"
 	aria-hidden="true"
 ></canvas>
