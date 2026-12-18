@@ -226,27 +226,28 @@ mod tests {
     fn rule_labels_fit_their_cells_on_phones() {
         use sf_game::{AimGuide, GameSettings, MapSize, SeasonMode, TerrainMode};
         let font = sf_assets::Font::load();
-        let screen = (667, 375);
-        let plan = compact_plan(screen, phone_metrics(), true, true);
-        let cells = grid(plan.body, phone_metrics(), 2, 4);
         let mut settings = GameSettings::default();
-        for size in MapSize::ALL {
-            for mode in TerrainMode::ALL {
-                for seasons in SeasonMode::ALL {
-                    for guide in AimGuide::ALL {
-                        settings.map_size = size;
-                        settings.terrain = mode;
-                        settings.seasons = seasons;
-                        settings.aim_guide = guide;
-                        for (index, label) in
-                            crate::setup::rule_labels(&settings).iter().enumerate()
-                        {
-                            let (width, _) = font.measure(label);
-                            assert!(
-                                width as i32 * 2 + 4 * 2 * 2 <= cells[index].w,
-                                "{label} {width} {}",
-                                cells[index].w
-                            );
+        for screen in PHONES {
+            let plan = compact_plan(screen, phone_metrics(), true, true);
+            let cells = grid(plan.body, phone_metrics(), 2, 4);
+            for size in MapSize::ALL {
+                for mode in TerrainMode::ALL {
+                    for seasons in SeasonMode::ALL {
+                        for guide in AimGuide::ALL {
+                            settings.map_size = size;
+                            settings.terrain = mode;
+                            settings.seasons = seasons;
+                            settings.aim_guide = guide;
+                            for (index, label) in
+                                crate::setup::rule_labels(&settings).iter().enumerate()
+                            {
+                                let (width, _) = font.measure(label);
+                                assert!(
+                                    width as i32 * 2 + 4 * 2 * 2 <= cells[index].w,
+                                    "{label} {width} {}",
+                                    cells[index].w
+                                );
+                            }
                         }
                     }
                 }
