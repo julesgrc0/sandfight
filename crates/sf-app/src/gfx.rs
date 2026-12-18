@@ -9,6 +9,7 @@ use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_core::{IRect, hash32};
+use sf_game::BuildingInterior;
 use sf_sim::{Material, MaterialKind, RenderPalette, World};
 
 const CAVE_WALL_PERCENT: u32 = 40;
@@ -88,6 +89,7 @@ pub fn paint_cave_wall(
     rect: IRect,
     world: &World,
     skylines: &[i32],
+    interiors: &[BuildingInterior],
     palette: &RenderPalette,
 ) {
     let rect = rect.intersect(&world.bounds());
@@ -98,7 +100,10 @@ pub fn paint_cave_wall(
     for y in rect.min_y..=rect.max_y {
         for x in rect.min_x..=rect.max_x {
             let under_sky = skylines.get(x as usize).is_some_and(|&line| y > line);
-            if under_sky && world.material(x, y) == Material::Empty {
+            if under_sky
+                && world.material(x, y) == Material::Empty
+                && !interiors.iter().any(|interior| interior.back_wall_at(x, y))
+            {
                 let index = ((y - rect.min_y) as usize * width + (x - rect.min_x) as usize) * 4;
                 pixels[index..index + 4].copy_from_slice(&cave_wall_rgba(palette, x, y));
             }
@@ -216,6 +221,7 @@ pub fn palette_changed(old: &RenderPalette, new: &RenderPalette) -> bool {
 struct CaveWall {
     enabled: bool,
     skylines: Vec<i32>,
+    interiors: Vec<BuildingInterior>,
 }
 
 pub struct GridView {
@@ -275,6 +281,13 @@ impl GridView {
                     since_bake: REBAKE_SECONDS,
                 });
             }
+        }
+    }
+
+    pub fn set_cave_interiors(&mut self, interiors: &[BuildingInterior]) {
+        if self.cave_wall.interiors != interiors {
+            self.cave_wall.interiors = interiors.to_vec();
+            self.needs_whole_upload |= self.cave_wall.enabled;
         }
     }
 
@@ -411,6 +424,7 @@ impl GridView {
                 rect,
                 world,
                 &self.cave_wall.skylines,
+                &self.cave_wall.interiors,
                 &self.palette,
             );
         }
@@ -697,7 +711,7 @@ mod tests {
         let mut pixels = Vec::new();
         world.write_rgba_with(world.bounds(), &mut pixels, &palette);
         let before = pixels.clone();
-        paint_cave_wall(&mut pixels, world.bounds(), world, &skylines, &palette);
+        paint_cave_wall(&mut pixels, world.bounds(), world, &skylines, &[], &palette);
         before
             .chunks(4)
             .zip(pixels.chunks(4))
@@ -761,7 +775,14 @@ mod tests {
         let mut pixels = Vec::new();
         world.write_rgba_with(world.bounds(), &mut pixels, &palette);
         let before = pixels.clone();
-        paint_cave_wall(&mut pixels, world.bounds(), &world, &skylines, &palette);
+        paint_cave_wall(
+            &mut pixels,
+            world.bounds(),
+            &world,
+            &skylines,
+            &[],
+            &palette,
+        );
         let at = |x: i32, y: i32| ((y * 8 + x) * 4) as usize;
         assert_eq!(
             pixels[at(1, 6)..at(1, 6) + 4],
@@ -787,6 +808,38 @@ mod tests {
         let rock = palette.colors(Material::Rock)[0];
         let wall = cave_wall_rgba(&palette, 0, 0);
         assert!(wall[0] <= rock[0] * 2 / 5 + 1);
+    }
+
+    #[test]
+    fn cave_wall_never_covers_a_building_interior() {
+        let mut cells = slab(1, 3, Material::Dirt);
+        cells.extend(slab(1, 8, Material::Rock));
+        let world = world_with(&cells);
+        let palette = RenderPalette::standard();
+        let skylines: Vec<i32> = (0..8).map(|x| skyline(&world, x)).collect();
+        let rect = IRect::new(1, 5, 2, 6);
+        let interior =
+            BuildingInterior::new(sf_game::BuildingKind::House, rect, rect, 1, vec![true; 4]);
+        let mut pixels = Vec::new();
+        world.write_rgba_with(world.bounds(), &mut pixels, &palette);
+        let before = pixels.clone();
+        paint_cave_wall(
+            &mut pixels,
+            world.bounds(),
+            &world,
+            &skylines,
+            &[interior],
+            &palette,
+        );
+        let at = |x: i32, y: i32| ((y * 8 + x) * 4) as usize;
+        assert_eq!(
+            pixels[at(1, 6)..at(1, 6) + 4],
+            before[at(1, 6)..at(1, 6) + 4]
+        );
+        assert_ne!(
+            pixels[at(1, 7)..at(1, 7) + 4],
+            before[at(1, 7)..at(1, 7) + 4]
+        );
     }
 
     #[test]
@@ -849,7 +902,14 @@ mod tests {
             world.write_rgba_with(world.bounds(), &mut pixels, &palette);
             let mut skylines = Vec::new();
             refresh_skylines(&world, &mut skylines, &[]);
-            paint_cave_wall(&mut pixels, world.bounds(), &world, &skylines, &palette);
+            paint_cave_wall(
+                &mut pixels,
+                world.bounds(),
+                &world,
+                &skylines,
+                &[],
+                &palette,
+            );
         }
         let walled = started.elapsed().as_secs_f64() * 1000.0 / f64::from(runs);
         println!("whole upload plain {plain:.3} ms, with cave wall {walled:.3} ms");
