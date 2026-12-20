@@ -1,12 +1,13 @@
 use crate::path::line_walk;
 use crate::tuning::{
-    ACID_DAMAGE, BURN_DAMAGE, BURN_TICKS, CLIMB_RELEASE_JUMP, CLIMB_TICKS_PER_CELL, DROWN_DAMAGE,
-    ESCAPE_HOP, ESCAPE_HOP_TICKS, ESCAPE_RADIUS, FALL_DAMAGE_PER_SPEED, FIRE_DAMAGE, GRAVITY,
-    HAZARD_INTERVAL_TICKS, JUMP_BACK, JUMP_FORWARD, LAVA_DAMAGE, LAVA_LAKE_CELLS, LAVA_POOL_DAMAGE,
-    LAVA_SPLASH_CELLS, LAVA_SPLASH_DAMAGE, LIQUID_FALL_SPEED, LIQUID_RISE_SPEED,
-    LIQUID_WALK_TICKS_PER_CELL, MAX_FALL_SPEED, MAX_STEP_UP, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS,
-    OUTSIDE_PULL, PARACHUTE_DRIFT_PER_WIND, PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED,
-    SHORE_SLIP_TICKS, SINK_TICKS, UNIT_HEIGHT, UNIT_WIDTH, WALK_TICKS_PER_CELL,
+    ACID_DAMAGE, AIR_JUMP, AIR_JUMPS, BURN_DAMAGE, BURN_TICKS, CLIMB_RELEASE_JUMP,
+    CLIMB_TICKS_PER_CELL, DROWN_DAMAGE, ESCAPE_HOP, ESCAPE_HOP_TICKS, ESCAPE_RADIUS,
+    FALL_DAMAGE_PER_SPEED, FIRE_DAMAGE, GRAVITY, HAZARD_INTERVAL_TICKS, JUMP_BACK, JUMP_FORWARD,
+    LAVA_DAMAGE, LAVA_LAKE_CELLS, LAVA_POOL_DAMAGE, LAVA_SPLASH_CELLS, LAVA_SPLASH_DAMAGE,
+    LIQUID_FALL_SPEED, LIQUID_RISE_SPEED, LIQUID_WALK_TICKS_PER_CELL, MAX_FALL_SPEED, MAX_STEP_UP,
+    OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, OUTSIDE_PULL, PARACHUTE_DRIFT_PER_WIND,
+    PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED, SHORE_SLIP_TICKS, SINK_TICKS, UNIT_HEIGHT, UNIT_WIDTH,
+    WALK_TICKS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
@@ -60,6 +61,7 @@ pub struct Unit {
     pub watched_hp: i32,
     pub at_surface: bool,
     pub outside_clock: u32,
+    pub air_jumps: u8,
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -98,6 +100,7 @@ impl Unit {
             watched_hp: hp,
             at_surface: false,
             outside_clock: 0,
+            air_jumps: 0,
         }
     }
 
@@ -354,6 +357,7 @@ fn floats(unit: &Unit, in_water: bool) -> bool {
 
 fn step_floating(unit: &mut Unit, world: &Field, control: UnitControl, step: &mut UnitStep) {
     unit.motion = Motion::Grounded;
+    unit.air_jumps = AIR_JUMPS;
     let rect = unit.rect();
     let head = IRect::new(rect.min_x, rect.min_y, rect.max_x, rect.min_y + 2);
     let rising = count_water(world, head) > 0;
@@ -525,6 +529,7 @@ fn step_grounded(
         unit.motion = Motion::Airborne;
         return;
     }
+    unit.air_jumps = AIR_JUMPS;
     let direction = i32::from(control.right) - i32::from(control.left);
     if control.jump && direction != 0 {
         unit.facing = facing_of(direction);
@@ -656,6 +661,25 @@ fn sideways_target(world: &Field, cell: IVec2, direction: i32) -> Option<IVec2> 
         .find(|&raised| is_free(world, raised))
 }
 
+fn air_jump(unit: &mut Unit, control: UnitControl, liquid: bool, step: &mut UnitStep) -> bool {
+    if unit.motion != Motion::Airborne
+        || liquid
+        || step.jumped
+        || !(control.jump || control.backflip)
+        || unit.air_jumps == 0
+    {
+        return false;
+    }
+    let direction = i32::from(control.right) - i32::from(control.left);
+    if direction != 0 {
+        unit.facing = facing_of(direction);
+    }
+    unit.vel = FxVec2::new(AIR_JUMP.x * unit.facing.sign(), AIR_JUMP.y);
+    unit.air_jumps -= 1;
+    step.jumped = true;
+    true
+}
+
 fn step_flying(
     unit: &mut Unit,
     world: &Field,
@@ -665,6 +689,7 @@ fn step_flying(
     liquid: bool,
     step: &mut UnitStep,
 ) {
+    air_jump(unit, control, liquid, step);
     let parachute = unit.motion == Motion::Parachute;
     if parachute {
         unit.vel.y = (unit.vel.y + GRAVITY).min(PARACHUTE_FALL_SPEED);

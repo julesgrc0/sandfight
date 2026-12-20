@@ -1,5 +1,7 @@
 use sf_core::{Fx, FxVec2, IRect, IVec2};
-use sf_game::tuning::{CLIMB_TICKS_PER_CELL, LIQUID_FALL_SPEED, PARACHUTE_FALL_SPEED};
+use sf_game::tuning::{
+    AIR_JUMP, AIR_JUMPS, CLIMB_TICKS_PER_CELL, GRAVITY, LIQUID_FALL_SPEED, PARACHUTE_FALL_SPEED,
+};
 use sf_game::{Motion, Unit, UnitControl, UnitStep, step_unit};
 use sf_sim::{Material, World};
 
@@ -521,4 +523,116 @@ fn ceiling_keeps_the_unit_hanging_in_place() {
     );
     assert_eq!(unit.motion, Motion::Climbing);
     assert!(unit.rect().min_y >= 82);
+}
+
+fn ledge_world() -> World {
+    let mut world = flat_world();
+    fill(&mut world, IRect::new(66, 86, 199, 99), Material::Rock);
+    world
+}
+
+fn jump_at_wall(world: &World, air_jump_after: Option<u32>) -> Unit {
+    let mut unit = grounded_unit(50, GROUND_TOP);
+    step_unit(&mut unit, world, jump(), 0, false);
+    for tick in 0..120 {
+        let control = if Some(tick) == air_jump_after {
+            jump()
+        } else {
+            UnitControl::default()
+        };
+        step_unit(&mut unit, world, control, 0, false);
+    }
+    unit
+}
+
+#[test]
+fn double_jump_reaches_a_ledge_a_single_jump_cannot() {
+    let world = ledge_world();
+    let single = jump_at_wall(&world, None);
+    assert_eq!(single.motion, Motion::Grounded);
+    assert_eq!(single.pos.floor().y, GROUND_TOP);
+    assert!(single.pos.floor().x < 66);
+
+    let double = jump_at_wall(&world, Some(10));
+    assert_eq!(double.motion, Motion::Grounded);
+    assert_eq!(double.pos.floor().y, 86 - 9);
+    assert!(double.pos.floor().x >= 66);
+}
+
+#[test]
+fn spamming_jump_cannot_fly() {
+    let world = flat_world();
+    let mut unit = grounded_unit(20, GROUND_TOP);
+    let mut highest = 0;
+    let mut jumps_since_landing = 0;
+    for tick in 0..600 {
+        let control = if tick % 2 == 0 {
+            jump()
+        } else {
+            UnitControl::default()
+        };
+        let step = step_unit(&mut unit, &world, control, 0, false);
+        if step.jumped {
+            jumps_since_landing += 1;
+        }
+        assert!(jumps_since_landing <= 2, "tick {tick}");
+        if step.landed {
+            jumps_since_landing = 0;
+        }
+        highest = highest.max(GROUND_TOP - unit.pos.floor().y);
+    }
+    assert!(highest > 9, "highest {highest}");
+    assert!(highest < 20, "highest {highest}");
+}
+
+#[test]
+fn air_jump_recharges_only_on_landing() {
+    let world = flat_world();
+    let mut unit = grounded_unit(50, GROUND_TOP);
+    step_unit(&mut unit, &world, jump(), 0, false);
+    assert_eq!(unit.air_jumps, AIR_JUMPS);
+    run(&mut unit, &world, UnitControl::default(), 10, 0, false);
+    let step = step_unit(&mut unit, &world, jump(), 0, false);
+    assert!(step.jumped);
+    assert_eq!(unit.air_jumps, 0);
+    assert_eq!(unit.vel.x, AIR_JUMP.x);
+    run(&mut unit, &world, UnitControl::default(), 3, 0, false);
+    let before = unit.vel;
+    let step = step_unit(&mut unit, &world, jump(), 0, false);
+    assert!(!step.jumped);
+    assert_eq!(unit.vel.x, before.x);
+    assert_eq!(unit.vel.y, before.y + GRAVITY);
+    assert_eq!(unit.air_jumps, 0);
+    for _ in 0..200 {
+        if step_unit(&mut unit, &world, UnitControl::default(), 0, false).landed {
+            break;
+        }
+    }
+    assert_eq!(unit.motion, Motion::Grounded);
+    step_unit(&mut unit, &world, UnitControl::default(), 0, false);
+    assert_eq!(unit.air_jumps, AIR_JUMPS);
+}
+
+#[test]
+fn knock_does_not_recharge_air_jump() {
+    let world = flat_world();
+    let mut unit = grounded_unit(50, 40);
+    unit.air_jumps = 0;
+    unit.knock(FxVec2::new(Fx::ZERO, Fx::from_int(-1)));
+    let step = step_unit(&mut unit, &world, jump(), 0, false);
+    assert!(!step.jumped);
+    assert_eq!(unit.vel.y, Fx::from_int(-1) + GRAVITY);
+    assert_eq!(unit.air_jumps, 0);
+}
+
+#[test]
+fn parachute_cannot_air_jump() {
+    let world = tall_world();
+    let mut unit = Unit::new(0, 0, IVec2 { x: 50, y: 41 }, 200);
+    unit.air_jumps = AIR_JUMPS;
+    let step = step_unit(&mut unit, &world, jump(), 0, false);
+    assert!(!step.jumped);
+    assert_eq!(unit.motion, Motion::Parachute);
+    assert!(unit.vel.y > Fx::ZERO);
+    assert_eq!(unit.air_jumps, AIR_JUMPS);
 }
