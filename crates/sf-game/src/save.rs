@@ -6,7 +6,7 @@ use crate::scene::MapScene;
 use crate::unit::{Facing, Motion, Unit};
 use sf_core::{Fx, FxVec2, StateHasher};
 
-const SAVE_VERSION: u8 = 6;
+const SAVE_VERSION: u8 = 7;
 const HEALTH_CRATE_CODE: u8 = 255;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -243,6 +243,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     hasher.write_i32(unit.watched_hp);
     hasher.write_u8(u8::from(unit.at_surface));
     hasher.write_u32(unit.outside_clock);
+    hasher.write_u8(unit.air_jumps);
 }
 
 fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {

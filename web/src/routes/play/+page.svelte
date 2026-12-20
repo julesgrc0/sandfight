@@ -100,19 +100,19 @@
 </script>
 
 <div
-	class="fixed inset-0 touch-none overscroll-none bg-black pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] select-none [-webkit-touch-callout:none]"
+	class="fixed inset-0 touch-none overscroll-none bg-black select-none [-webkit-touch-callout:none]"
 >
 	<canvas
 		id="canvas"
 		bind:this={canvas}
 		tabindex="-1"
 		oncontextmenu={(event) => event.preventDefault()}
-		class="block h-full w-full touch-none"
+		class="absolute inset-0 block h-full w-full touch-none"
 	></canvas>
 
 	{#if portrait}
 		<div
-			class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-base-100 p-6 text-center"
+			class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-base-100 pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1.5rem,env(safe-area-inset-left))] text-center"
 			role="alert"
 		>
 			<Smartphone class="size-16 rotate-90" />
@@ -121,7 +121,7 @@
 	{/if}
 
 	{#if phase !== 'playing'}
-		<div class="absolute inset-0 flex items-center justify-center bg-base-100/90 p-4">
+		<div class="absolute inset-0 flex items-center justify-center bg-base-100/90 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
 			{#if phase === 'loading'}
 				<div class="flex w-full max-w-md flex-col gap-4 text-center">
 					<p class="text-2xl">Chargement...</p>
