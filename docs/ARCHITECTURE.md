@@ -91,7 +91,7 @@ stateDiagram-v2
 
 ## Déroulé d'une partie
 
-`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 8).
+`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 9).
 
 ```mermaid
 stateDiagram-v2
@@ -183,7 +183,7 @@ stateDiagram-v2
 
 ## Projectiles, explosions et clusters
 
-Les armes (`WeaponKind`, 14 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing. Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse `DRILL_TICKS` = 180, mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
+Les armes (`WeaponKind`, 20 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing, Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation (ces six dernières pas encore disponibles). Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse `DRILL_TICKS` = 180, mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
 
 ```mermaid
 sequenceDiagram
@@ -311,7 +311,7 @@ stateDiagram-v2
 
 ## Réseau et session
 
-Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 8 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
+Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 9 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
 
 ```mermaid
 sequenceDiagram
@@ -348,7 +348,7 @@ sequenceDiagram
 - Lockstep : l'hôte est l'horloge ; chaque pair applique les frames dans l'ordre, un client en retard enchaîne plusieurs ticks par image. Somme de contrôle toutes les `CHECKSUM_INTERVAL` = 60 ticks ; un écart déclenché `Resync` avec snapshot de l'hôte. Le pair attend les entrées de tous avant d'avancer : le banc de latence (voir `docs/PERF.md`) ne montre jamais de désynchronisation, mais des arrêts des clients des 50 ms.
 - Terrain Généré en ligne : pas de `StartBuild` ni `ZoneSubmit` ; les clients reconstruisent le jeu depuis les réglages du dernier `LobbyState` et `MatchStart` ; chaque pair régénère pareil les manches suivantes.
 - Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées ; départ de l'hôte : fin de partie.
-- Versions : `PROTOCOL_VERSION` (8) pour les pairs, `SAVE_VERSION` (8) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+- Versions : `PROTOCOL_VERSION` (9) pour les pairs, `SAVE_VERSION` (9) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
 
 ## Rendu
 

@@ -99,6 +99,12 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Mine => SpriteId::CardMine,
         WeaponKind::RockWall => SpriteId::CardRockWall,
         WeaponKind::Fist => SpriteId::CardFist,
+        WeaponKind::Grapple => SpriteId::CardGrapple,
+        WeaponKind::TimePill => SpriteId::CardTimePill,
+        WeaponKind::AtomicBomb => SpriteId::CardAtomicBomb,
+        WeaponKind::XRay => SpriteId::CardXray,
+        WeaponKind::Clone => SpriteId::CardClone,
+        WeaponKind::FragGrenade => SpriteId::CardFragGrenade,
     }
 }
 
@@ -118,6 +124,12 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Mine => SpriteId::WeaponMine,
         WeaponKind::RockWall => SpriteId::WeaponRockWall,
         WeaponKind::Fist => SpriteId::WeaponFist,
+        WeaponKind::Grapple => SpriteId::WeaponGrapple,
+        WeaponKind::TimePill => SpriteId::WeaponTimePill,
+        WeaponKind::AtomicBomb => SpriteId::WeaponAtomicBomb,
+        WeaponKind::XRay => SpriteId::WeaponXray,
+        WeaponKind::Clone => SpriteId::WeaponClone,
+        WeaponKind::FragGrenade => SpriteId::WeaponFragGrenade,
     }
 }
 
@@ -126,6 +138,7 @@ pub fn projectile_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Rocket => SpriteId::ProjRocket,
         WeaponKind::Airstrike => SpriteId::ProjMissile,
         WeaponKind::Dynamite => SpriteId::ProjDynamiteLit,
+        WeaponKind::AtomicBomb => SpriteId::ProjAtomic,
         other => weapon_sprite(other),
     }
 }
@@ -437,6 +450,15 @@ mod tests {
             .map(|kind| card_sprite(*kind))
             .collect();
         assert_eq!(distinct.len(), WeaponKind::COUNT);
+        assert_eq!(distinct.len(), 20);
+        assert_eq!(
+            projectile_sprite(WeaponKind::AtomicBomb),
+            SpriteId::ProjAtomic
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::FragGrenade),
+            SpriteId::WeaponFragGrenade
+        );
     }
 
     #[test]

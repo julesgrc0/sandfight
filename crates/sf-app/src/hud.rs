@@ -2,7 +2,7 @@ use crate::layout::{PAD, ROW, Rect};
 use crate::touch::options_rect;
 use sf_game::{Unit, WIND_MAX, WeaponKind};
 
-const MENU_COLUMNS: usize = 4;
+const MENU_COLUMNS: usize = 5;
 const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
 
 #[derive(Clone, Debug)]
@@ -214,6 +214,14 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_weapon_menu_has_four_rows() {
+        let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
+        let rows: std::collections::HashSet<i32> =
+            hud.weapon_cells.iter().map(|cell| cell.y).collect();
+        assert_eq!(rows.len(), 4);
     }
 
     #[test]

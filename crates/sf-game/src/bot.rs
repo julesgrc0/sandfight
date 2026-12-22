@@ -113,6 +113,12 @@ impl BotLevel {
         match weapon {
             WeaponKind::Mine => self == BotLevel::Fort,
             WeaponKind::Teleporter | WeaponKind::Drill => self != BotLevel::Faible,
+            WeaponKind::Grapple
+            | WeaponKind::TimePill
+            | WeaponKind::AtomicBomb
+            | WeaponKind::XRay
+            | WeaponKind::Clone
+            | WeaponKind::FragGrenade => false,
             _ => true,
         }
     }
@@ -440,7 +446,7 @@ impl Bot {
         let step = self.turn.fire_step;
         self.turn.fire_step += 1;
         let spec = plan.weapon.spec();
-        if spec.aiming == Aiming::AngleAndPower {
+        if spec.aiming.charges() {
             return if step < plan.power_ticks {
                 buttons_input(Buttons::FIRE)
             } else {
@@ -530,7 +536,7 @@ impl Bot {
             shot.aim_degrees = (shot.aim_degrees + noise).clamp(AIM_MIN_DEGREES, AIM_MAX_DEGREES);
         }
         let power_noise = self.level.power_noise_percent();
-        if power_noise > 0 && spec.aiming == Aiming::AngleAndPower {
+        if power_noise > 0 && spec.aiming.charges() {
             let percent = 100 + self.rng.range_i32(-power_noise, power_noise);
             shot.power_ticks =
                 (shot.power_ticks as i32 * percent / 100).clamp(1, POWER_TICKS as i32) as u32;

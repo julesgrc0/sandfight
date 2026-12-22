@@ -101,7 +101,7 @@ use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
-use sf_game::{Aiming, Game, GameEvent, GameSettings, MapScene, Season, TickInput, WIND_MAX};
+use sf_game::{Game, GameEvent, GameSettings, MapScene, Season, TickInput, WIND_MAX};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -3006,7 +3006,7 @@ impl App {
                         run.season_banner = Some((season, BANNER_SECONDS));
                     }
                     GameEvent::WeaponFired { unit, weapon } => {
-                        if weapon.spec().aiming == Aiming::AngleAndPower
+                        if weapon.spec().aiming.charges()
                             && let Some(shooter) = source.game()?.units().get(usize::from(unit))
                         {
                             run.power_marks.fired(shooter.player);

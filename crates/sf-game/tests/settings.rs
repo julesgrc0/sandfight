@@ -1,6 +1,6 @@
 use sf_core::Fx;
 use sf_game::tuning::TICKS_PER_SECOND;
-use sf_game::{Aiming, CrateRate, GameSettings, MapSize, TerrainMode, WeaponKind};
+use sf_game::{Aiming, Behavior, CrateRate, GameSettings, MapSize, TerrainMode, WeaponKind};
 use sf_sim::Material;
 use std::collections::HashSet;
 
@@ -20,6 +20,19 @@ fn extreme(low: bool) -> GameSettings {
         ammo: [if low { -100 } else { 100 }; WeaponKind::COUNT],
         ..GameSettings::default()
     }
+}
+
+const NEW_WEAPONS: [WeaponKind; 6] = [
+    WeaponKind::Grapple,
+    WeaponKind::TimePill,
+    WeaponKind::AtomicBomb,
+    WeaponKind::XRay,
+    WeaponKind::Clone,
+    WeaponKind::FragGrenade,
+];
+
+fn reachable(count: i8) -> [i8; WeaponKind::COUNT] {
+    WeaponKind::ALL.map(|weapon| if weapon.available() { count } else { 0 })
 }
 
 #[test]
@@ -43,7 +56,12 @@ fn defaults_match_design() {
         Material::paintable().collect::<Vec<_>>()
     );
     for weapon in WeaponKind::ALL {
-        assert_eq!(settings.ammo[weapon.index()], weapon.spec().default_ammo);
+        let expected = if weapon.available() {
+            weapon.spec().default_ammo
+        } else {
+            0
+        };
+        assert_eq!(settings.ammo[weapon.index()], expected, "{weapon:?}");
     }
     assert_eq!(GameSettings::ticks(3), 3 * TICKS_PER_SECOND);
     assert_eq!(CrateRate::Off.chance(), (0, 1));
@@ -77,7 +95,7 @@ fn sanitize_clamps_everything() {
     assert_eq!(low.rounds_to_win, 1);
     assert_eq!(low.build_budget, Some(50));
     assert_eq!(low.sudden_death_turn, Some(1));
-    assert_eq!(low.ammo, [-1; WeaponKind::COUNT]);
+    assert_eq!(low.ammo, reachable(-1));
 
     let high = extreme(false).sanitized();
     assert_eq!(high.max_players, 8);
@@ -89,7 +107,7 @@ fn sanitize_clamps_everything() {
     assert_eq!(high.rounds_to_win, 9);
     assert_eq!(high.build_budget, Some(1_000_000));
     assert_eq!(high.sudden_death_turn, Some(999));
-    assert_eq!(high.ammo, [9; WeaponKind::COUNT]);
+    assert_eq!(high.ammo, reachable(9));
 }
 
 #[test]
@@ -175,6 +193,91 @@ fn weapon_table() {
         .map(|weapon| weapon.spec().name_fr)
         .collect();
     assert_eq!(names.len(), WeaponKind::COUNT);
+    assert_eq!(WeaponKind::COUNT, 20);
+    assert_eq!(WeaponKind::ALL[14..], NEW_WEAPONS);
+    let rows = [
+        (
+            "Grappin",
+            Aiming::Angle,
+            false,
+            2,
+            (0, 0, Fx::ZERO),
+            Behavior::Grapple,
+        ),
+        (
+            "Pilule temporelle",
+            Aiming::None,
+            false,
+            1,
+            (0, 0, Fx::ZERO),
+            Behavior::TimePill,
+        ),
+        (
+            "Bombe atomique",
+            Aiming::Target,
+            false,
+            1,
+            (48, 150, Fx::from_int(5)),
+            Behavior::Atomic,
+        ),
+        (
+            "Rayon X",
+            Aiming::Angle,
+            false,
+            2,
+            (0, 35, Fx::ZERO),
+            Behavior::Beam,
+        ),
+        (
+            "Clone zombie",
+            Aiming::Power,
+            false,
+            1,
+            (12, 50, Fx::from_ratio(5, 2)),
+            Behavior::Clone,
+        ),
+        (
+            "Grenade à fragmentation",
+            Aiming::AngleAndPower,
+            true,
+            2,
+            (6, 20, Fx::from_ratio(3, 2)),
+            Behavior::Bouncing,
+        ),
+    ];
+    for (weapon, row) in NEW_WEAPONS.into_iter().zip(rows) {
+        let (name, aiming, uses_fuse, ammo, blast, behavior) = row;
+        let spec = weapon.spec();
+        assert_eq!(spec.name_fr, name);
+        assert_eq!(spec.aiming, aiming, "{weapon:?}");
+        assert_eq!(spec.uses_fuse, uses_fuse, "{weapon:?}");
+        assert_eq!(spec.shots, 1, "{weapon:?}");
+        assert_eq!(spec.default_ammo, ammo, "{weapon:?}");
+        assert_eq!((spec.radius, spec.damage, spec.knockback), blast);
+        assert!(!spec.wind, "{weapon:?}");
+        assert_eq!(weapon.behavior(), behavior);
+    }
+    assert!(Aiming::AngleAndPower.charges());
+    assert!(Aiming::Power.charges());
+    for aiming in [Aiming::None, Aiming::Angle, Aiming::Target] {
+        assert!(!aiming.charges(), "{aiming:?}");
+    }
+}
+
+#[test]
+fn unavailable_weapons_stay_out_of_reach() {
+    let settings = GameSettings {
+        ammo: [9; WeaponKind::COUNT],
+        ..GameSettings::default()
+    };
+    let sanitized = settings.sanitized();
+    for weapon in WeaponKind::ALL {
+        let new = NEW_WEAPONS.contains(&weapon);
+        assert_eq!(weapon.available(), !new, "{weapon:?}");
+        let expected = if new { 0 } else { 9 };
+        assert_eq!(sanitized.ammo[weapon.index()], expected, "{weapon:?}");
+    }
+    assert_eq!(GameSettings::default(), GameSettings::default().sanitized());
 }
 
 #[test]

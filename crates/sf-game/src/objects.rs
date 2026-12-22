@@ -110,7 +110,7 @@ impl Game {
     fn draw_ammo_kind(&mut self) -> CrateKind {
         let stocked: Vec<WeaponKind> = WeaponKind::ALL
             .into_iter()
-            .filter(|weapon| self.settings.ammo[weapon.index()] >= 0)
+            .filter(|weapon| weapon.available() && self.settings.ammo[weapon.index()] >= 0)
             .collect();
         if stocked.is_empty() {
             return CrateKind::Health;
@@ -244,6 +244,7 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
+    use super::CrateKind;
     use crate::Game;
     use crate::flyover::Cargo;
     use crate::mapgen::generate;
@@ -252,6 +253,18 @@ mod tests {
 
     const SEEDS: u64 = 6;
     const ATTEMPTS: u32 = 40;
+
+    #[test]
+    fn crates_never_hold_an_unavailable_weapon() {
+        let settings = GameSettings::default();
+        let world = generate(&settings, 2, 0);
+        let mut game = Game::new(settings, 2, &world, 0);
+        for _ in 0..500 {
+            if let CrateKind::Ammo(weapon) = game.draw_ammo_kind() {
+                assert!(weapon.available(), "{weapon:?}");
+            }
+        }
+    }
 
     #[test]
     fn crates_drop_over_land() {

@@ -641,10 +641,7 @@ impl BattleView {
                 veil: &scratch.veil,
             };
             self.draw_unit(d, id, unit.player, &placement, &look);
-            if active
-                && game.charging()
-                && game.selected_weapon().spec().aiming == Aiming::AngleAndPower
-            {
+            if active && game.charging() && game.selected_weapon().spec().aiming.charges() {
                 let center = origin.0 + (width as f32 * zoom / 2.0).round() as i32;
                 let top = origin.1 + (height as f32 * zoom).round() as i32 + gap;
                 let rects = gauge_rects(
@@ -1087,7 +1084,7 @@ impl BattleView {
             return;
         };
         let cell = match game.selected_weapon().spec().aiming {
-            Aiming::None => return,
+            Aiming::None | Aiming::Power => return,
             Aiming::Target => match game.target() {
                 Some(target) => (target.x, target.y),
                 None => return,
@@ -1300,7 +1297,7 @@ impl BattleView {
             scale,
             colors.text_dim,
         );
-        if game.charging() && weapon.spec().aiming == Aiming::AngleAndPower {
+        if game.charging() && weapon.spec().aiming.charges() {
             let percent = format!("Puissance : {} %", power_percent(game.power()));
             let tint = gauge_tint(power_fraction(game.power()));
             ui.draw_text(

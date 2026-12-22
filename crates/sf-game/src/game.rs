@@ -19,7 +19,7 @@ use crate::tuning::{
     TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
-use crate::weapon::{Aiming, Behavior, WeaponKind};
+use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Angle, Fx, FxVec2, IRect, IVec2, Rng};
 use sf_sim::{Material, SimEvent, World};
@@ -396,12 +396,18 @@ impl Game {
         self.events.push(GameEvent::WeaponSelected { weapon });
     }
 
+    fn may_shoot(&self, unit: u8) -> bool {
+        let shots = self.selected_weapon.spec().shots;
+        let salvo_started = self.shots_left > 0 && self.shots_left < shots;
+        salvo_started || self.ammo(unit, self.selected_weapon) != 0
+    }
+
     fn run_action_input(&mut self, buttons: Buttons, may_fire_on_press: bool) {
         let Some(index) = self.active_unit.map(usize::from) else {
             return;
         };
         self.aim(index, buttons);
-        if self.selected_weapon.spec().aiming == Aiming::AngleAndPower {
+        if self.selected_weapon.spec().aiming.charges() {
             self.charge_and_fire(index, buttons);
         } else if may_fire_on_press {
             self.fire_on_press(index, buttons);
@@ -410,7 +416,7 @@ impl Game {
 
     fn fire_on_press(&mut self, index: usize, buttons: Buttons) {
         let unit = self.units[index].id;
-        if !self.pressed(buttons, Buttons::FIRE) || self.ammo(unit, self.selected_weapon) == 0 {
+        if !self.pressed(buttons, Buttons::FIRE) || !self.may_shoot(unit) {
             return;
         }
         let target = self.target;
@@ -633,10 +639,7 @@ impl Game {
     fn charge_and_fire(&mut self, index: usize, buttons: Buttons) {
         let unit = self.units[index].id;
         let held = buttons.contains(Buttons::FIRE);
-        if !self.charging
-            && self.pressed(buttons, Buttons::FIRE)
-            && self.ammo(unit, self.selected_weapon) != 0
-        {
+        if !self.charging && self.pressed(buttons, Buttons::FIRE) && self.may_shoot(unit) {
             self.charging = true;
             self.power = 0;
         }
@@ -691,7 +694,7 @@ impl Game {
         }
         let charging_power_weapon = self.phase == Phase::Action
             && buttons.contains(Buttons::FIRE)
-            && self.selected_weapon.spec().aiming == Aiming::AngleAndPower;
+            && self.selected_weapon.spec().aiming.charges();
         UnitControl {
             left: buttons.contains(Buttons::LEFT) && !charging_power_weapon,
             right: buttons.contains(Buttons::RIGHT) && !charging_power_weapon,

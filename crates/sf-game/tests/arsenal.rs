@@ -3,7 +3,7 @@ mod support;
 use sf_core::{IRect, IVec2};
 use sf_game::tuning::{DRILL_TICKS, DRILL_TICKS_PER_ROW, MAX_HP};
 use sf_game::{
-    Aiming, Buttons, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings, Motion, Phase,
+    Buttons, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings, Motion, Phase,
     TickInput, WeaponKind, teleport_rect,
 };
 use sf_sim::Material;
@@ -166,11 +166,76 @@ fn the_next_unit_falls_back_to_the_rocket_when_empty() {
     assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
 }
 
+fn fired(events: &[GameEvent], wanted: WeaponKind) -> usize {
+    events
+        .iter()
+        .filter(|event| matches!(event, GameEvent::WeaponFired { weapon, .. } if *weapon == wanted))
+        .count()
+}
+
+#[test]
+fn an_unavailable_weapon_cannot_be_selected() {
+    let mut settings = duel_settings();
+    settings.ammo = [9; WeaponKind::COUNT];
+    let mut game = action_game(settings);
+    let before = game.selected_weapon();
+    for weapon in WeaponKind::ALL
+        .into_iter()
+        .filter(|weapon| !weapon.available())
+    {
+        game.step(&command(Command::SelectWeapon(weapon)));
+        assert_eq!(game.selected_weapon(), before, "{weapon:?}");
+        assert!(game.projectiles().is_empty(), "{weapon:?}");
+    }
+}
+
+#[test]
+fn a_two_shot_weapon_fires_twice_with_one_round() {
+    let mut settings = duel_settings();
+    settings.ammo[WeaponKind::Rifle.index()] = 1;
+    let mut game = action_game(settings);
+    let unit = active_unit(&game);
+    select(&mut game, WeaponKind::Rifle);
+    hold_for(&mut game, Buttons::DOWN, 30);
+    game.drain_events();
+    press_fire(&mut game);
+    press_fire(&mut game);
+    assert_eq!(fired(&game.drain_events(), WeaponKind::Rifle), 2);
+    assert_eq!(game.ammo(unit, WeaponKind::Rifle), 0);
+    assert_eq!(game.phase(), Phase::Retreat);
+}
+
+#[test]
+fn an_empty_weapon_still_refuses_to_fire() {
+    let mut game = squad_game();
+    let first = active_unit(&game);
+    select(&mut game, WeaponKind::Dynamite);
+    game.step(&held(Buttons::FIRE));
+    for _ in 1..SQUAD_SIZE {
+        next_turn(&mut game);
+        to_phase(&mut game, Phase::Action);
+        game.step(&held(Buttons::FIRE));
+    }
+    assert_eq!(next_turn(&mut game), first);
+    to_phase(&mut game, Phase::Action);
+    assert_eq!(game.ammo(first, WeaponKind::Dynamite), 0);
+    game.drain_events();
+    game.step(&command(Command::SelectWeapon(WeaponKind::Dynamite)));
+    assert_ne!(game.selected_weapon(), WeaponKind::Dynamite);
+    press_fire(&mut game);
+    assert_eq!(fired(&game.drain_events(), WeaponKind::Dynamite), 0);
+    assert!(
+        game.projectiles()
+            .iter()
+            .all(|projectile| projectile.weapon != WeaponKind::Dynamite)
+    );
+}
+
 #[test]
 fn every_power_weapon_charges_and_fires() {
     for weapon in WeaponKind::ALL
         .into_iter()
-        .filter(|weapon| weapon.spec().aiming == Aiming::AngleAndPower)
+        .filter(|weapon| weapon.available() && weapon.spec().aiming.charges())
     {
         let mut game = action_game(duel_settings());
         select(&mut game, weapon);

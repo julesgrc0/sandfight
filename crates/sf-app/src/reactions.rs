@@ -167,13 +167,19 @@ pub fn judged(weapon: WeaponKind) -> bool {
         | WeaponKind::Airstrike
         | WeaponKind::LavaCocktail
         | WeaponKind::AcidFlask
-        | WeaponKind::Fist => true,
+        | WeaponKind::Fist
+        | WeaponKind::AtomicBomb
+        | WeaponKind::XRay
+        | WeaponKind::Clone
+        | WeaponKind::FragGrenade => true,
         WeaponKind::Drill
         | WeaponKind::SandBomb
         | WeaponKind::WaterBomb
         | WeaponKind::Teleporter
         | WeaponKind::Mine
-        | WeaponKind::RockWall => false,
+        | WeaponKind::RockWall
+        | WeaponKind::Grapple
+        | WeaponKind::TimePill => false,
     }
 }
 
