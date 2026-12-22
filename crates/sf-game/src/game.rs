@@ -15,8 +15,8 @@ use crate::tuning::{
     DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, LAUNCH_OFFSET,
     MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
     RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
-    SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND, TURN_INTRO_TICKS,
-    WIND_MAX,
+    SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
+    TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::weapon::{Aiming, Behavior, WeaponKind};
@@ -529,13 +529,12 @@ impl Game {
 
     fn call_airstrike(&mut self, index: usize, target: IVec2) {
         let owner = self.units[index].id;
-        let from_left = self.units[index].center().x <= target.x;
         let cargo = (0..AIRSTRIKE_MISSILES)
             .map(|missile| Cargo::Missile {
                 x: target.x + (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING,
             })
             .collect();
-        self.launch_flyover(FlyoverKind::Strike { owner }, from_left, cargo);
+        self.launch_from_nearest_edge(FlyoverKind::Strike { owner }, cargo);
         self.finish_shot(index, self.selected_weapon);
     }
 
@@ -879,7 +878,7 @@ impl Game {
         self.phase_elapsed >= RESOLVE_MIN_TICKS
             && self.projectiles.is_empty()
             && self.drill.is_none()
-            && self.flyovers.is_empty()
+            && self.flyovers.iter().all(|flyover| flyover.cargo.is_empty())
             && self.mines.iter().all(|mine| mine.fuse.is_none())
             && self.crates.iter().all(|supply| supply.grounded)
             && self.all_grounded()
@@ -942,7 +941,9 @@ impl Game {
         } else {
             0
         };
-        self.drop_crate();
+        let intro = self.drop_crate().map_or(TURN_INTRO_TICKS, |delay| {
+            delay.min(u64::from(SUPPLY_INTRO_TICKS)) as u32
+        });
         self.update_season(self.turns_played);
         self.turns_played += 1;
         self.rise_lava();
@@ -952,7 +953,7 @@ impl Game {
         self.shot_fired = false;
         self.shots_left = self.selected_weapon.spec().shots;
         self.fuse_seconds = DEFAULT_FUSE_SECONDS;
-        self.enter(Phase::TurnIntro, TURN_INTRO_TICKS);
+        self.enter(Phase::TurnIntro, intro.max(TURN_INTRO_TICKS));
         self.events.push(GameEvent::TurnStarted {
             player: player as u8,
             unit,

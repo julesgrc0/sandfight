@@ -98,8 +98,8 @@ stateDiagram-v2
     [*] --> Genese
     Genese --> Settle : carte prête
     Settle --> Drop : matières stabilisées, 300 ticks au plus
-    Drop --> TurnIntro : unités au sol, 900 ticks au plus
-    TurnIntro --> Action : 90 ticks
+    Drop --> TurnIntro : unités au sol, 1500 ticks au plus
+    TurnIntro --> Action : 90 ticks, 300 au plus avec ravitaillement
     Action --> Retreat : tir
     Action --> Resolve : temps écoulé
     Retreat --> Resolve : 3 s par défaut
@@ -112,8 +112,8 @@ stateDiagram-v2
 
 - Genèse : en terrain Généré (défaut de la partie locale) `mapgen::generate_scene` produit la carte sans construction ; en terrain Dessiné, chaque joueur reçoit une bande verticale de la grille et la peint à l'aveugle pendant `build_seconds` (90 s), puis `assemble_world` assemble les zones (`zones.rs`). Le terrain Dessiné force les saisons à Désactivées.
 - Settle : les matières se mettent en place (sable qui tombe, eau qui coule), au plus `SETTLE_MAX_TICKS` = 300 ticks.
-- Drop : un avion de transport traverse la carte et largue les unités dans l'ordre de son vol ; manche impaire depuis la gauche, paire depuis la droite ; au plus `DROP_MAX_TICKS` = 900 ticks, après quoi tout ce qui reste est largue d'un coup. Les largages se font au-dessus de l'île (`spawn::land_span`), jamais au-dessus de la mer.
-- Tour : introduction `TURN_INTRO_TICKS` = 90, action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles et unités se stabilisent (30 à 360 ticks). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
+- Drop : un avion de transport traverse la carte et largue les unités dans l'ordre de son vol ; manche impaire depuis la gauche, paire depuis la droite ; au plus `DROP_MAX_TICKS` = 1500 ticks, après quoi tout ce qui reste est largue d'un coup. Les largages se font au-dessus de l'île (`spawn::land_span`), jamais au-dessus de la mer.
+- Tour : introduction `TURN_INTRO_TICKS` = 90, prolongée jusqu'au largage de la caisse quand un ravitaillement part à ce tour (`SUPPLY_INTRO_TICKS` = 300 au plus), action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles et unités se stabilisent (30 à 360 ticks). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
 - Mort subite : à partir du tour 20 (`sudden_death_turn`) la lave monte du fond de `SUDDEN_DEATH_RISE` = 4 rangées.
 - Fin de manche : quand un seul joueur a des unités vivantes ; `RoundOver` dure 240 ticks ; égalités : au plus `MAX_DRAWN_ROUNDS` = 3 manches nulles. Le match se joue en `rounds_to_win` manches gagnantes (2 par défaut). En terrain Généré la carte de la manche suivante est régénérée avec une graine dérivée de celle du monde et du numéro de manche ; en Dessiné le snapshot de départ est restauré.
 - Réglages par défaut : carte Moyenne 640x324 (Petite 416x216, Grande 864x432, Immense 1280x648 ; en terrain généré la grille ajoute 320 colonnes de mer : 736x216, 960x324, 1184x432, 1600x648), 4 joueurs au plus, 2 unités chacun, 100 PV (maximum `MAX_HP` = 200), vent et dégâts de chute actifs, caisses Normales, budget de construction illimité.
@@ -238,7 +238,7 @@ stateDiagram-v2
 
 ## Avions
 
-Un survol (`Flyover`, `flyover.rs`) est un calcul entier sur le tick : traversée de -32 à largeur + 32 (`PLANE_MARGIN`), en 240 ticks (Transport), 180 (Supply, ravitaillement) ou 75 (Strike, frappe).
+Un survol (`Flyover`, `flyover.rs`) est un calcul entier sur le tick : traversée de -32 à largeur + 32 (`PLANE_MARGIN`), largeur réelle du monde, à vitesse constante en cellules par tick : `TRANSPORT_SPEED` = 3, `SUPPLY_SPEED` = 3 (ravitaillement), `STRIKE_SPEED` = 4 (frappe). La durée est la distance divisée par la vitesse, arrondie au-dessus. La frappe et le ravitaillement entrent par le bord le plus proche de la cargaison qui laisse au moins `PLANE_APPROACH_MIN` = 192 cellules d'approche, sinon par le plus éloigné (à égalité, la gauche). Un avion vide finit sa route sans retenir le tour.
 
 ```mermaid
 stateDiagram-v2
@@ -254,8 +254,8 @@ stateDiagram-v2
 ```
 
 - Altitude : le cargo vole à `CARGO_TOP` + 4 pour cent de la hauteur du monde (`PLANE_ALTITUDE_PERCENT`), le jet à `JET_TOP` + 4 pour cent ; la rangée de soute est `cargo_bay_row` (haut du cargo + 18). Les constantes sans pourcentage servent aux scènes d'accueil.
-- Frappe aérienne : un chasseur arrive dans le dos du tireur et lâche 5 missiles de son ventre (espaces de 6 cellules) sur la colonne visée.
-- Largage : une cargaison (unité, caisse, missile) est lâchée au premier tick ou le centre de l'avion la dépasse, dans l'ordre du vol ; un survol termine lâche tout ce qui reste. Porte ouverte `RELEASE_OPEN_TICKS` = 20 ticks avant et après, parachute de caisse à 4 cases sous la soute (ouverture en `PARACHUTE_OPEN_TICKS` = 8). Les unités naissent en `Motion::Aboard` (ni simulées, ni blessées, ignorées par projectiles, mines et caisses) puis passent en Parachute au largage ; aucun parachute n'est dessiné pour les unités. La phase Drop attend la fin des survols.
+- Frappe aérienne : un chasseur lâche 5 missiles de son ventre (espaces de 6 cellules) sur la colonne visée.
+- Largage : une cargaison (unité, caisse, missile) est lâchée au premier tick ou le centre de l'avion la dépasse, dans l'ordre du vol ; un survol termine lâche tout ce qui reste. Porte ouverte `RELEASE_OPEN_TICKS` = 20 ticks avant et après, parachute de caisse à 4 cases sous la soute (ouverture en `PARACHUTE_OPEN_TICKS` = 8). Les unités naissent en `Motion::Aboard` (ni simulées, ni blessées, ignorées par projectiles, mines et caisses) puis passent en Parachute au largage ; aucun parachute n'est dessiné pour les unités. La phase Drop attend que toutes les unités soient au sol ; la résolution attend que les avions aient lâché leur cargaison.
 
 ## Génération de carte et dessin des bots
 

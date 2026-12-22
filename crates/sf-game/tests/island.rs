@@ -227,6 +227,7 @@ fn supply_crates_fall_on_the_island() {
             crates: CrateRate::Frequent,
             units_per_player: 1,
             wind: false,
+            sudden_death_turn: None,
             ..settings(MapSize::Medium)
         };
         let margin = config.sea_margin();

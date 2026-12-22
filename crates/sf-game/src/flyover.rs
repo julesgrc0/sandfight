@@ -7,7 +7,7 @@ use crate::tuning::{
     cargo_bay_row, cargo_top, jet_top,
 };
 use crate::tuning::{
-    PLANE_MARGIN, STRIKE_CROSSING_TICKS, SUPPLY_CROSSING_TICKS, TRANSPORT_CROSSING_TICKS,
+    PLANE_APPROACH_MIN, PLANE_MARGIN, STRIKE_SPEED, SUPPLY_SPEED, TRANSPORT_SPEED,
 };
 use crate::unit::Motion;
 use crate::weapon::WeaponKind;
@@ -19,6 +19,27 @@ pub enum FlyoverKind {
     Transport,
     Supply,
     Strike { owner: u8 },
+}
+
+impl FlyoverKind {
+    pub fn speed(self) -> i32 {
+        match self {
+            FlyoverKind::Transport => TRANSPORT_SPEED,
+            FlyoverKind::Supply => SUPPLY_SPEED,
+            FlyoverKind::Strike { .. } => STRIKE_SPEED,
+        }
+    }
+}
+
+pub(crate) fn entry_from_left(width: i32, first: i32, last: i32) -> bool {
+    let left = first + PLANE_MARGIN;
+    let right = width - last + PLANE_MARGIN;
+    match (left >= PLANE_APPROACH_MIN, right >= PLANE_APPROACH_MIN) {
+        (true, true) => left <= right,
+        (true, false) => true,
+        (false, true) => false,
+        (false, false) => left >= right,
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -50,19 +71,15 @@ pub struct Emerging {
 }
 
 impl Flyover {
-    pub fn duration(&self) -> u64 {
-        u64::from(match self.kind {
-            FlyoverKind::Transport => TRANSPORT_CROSSING_TICKS,
-            FlyoverKind::Supply => SUPPLY_CROSSING_TICKS,
-            FlyoverKind::Strike { .. } => STRIKE_CROSSING_TICKS,
-        })
+    pub fn duration(&self, width: i32) -> u64 {
+        let span = (width + 2 * PLANE_MARGIN) as u32;
+        u64::from(span.div_ceil(self.kind.speed() as u32))
     }
 
     pub fn center_x(&self, tick: u64, width: i32) -> i32 {
-        let duration = self.duration();
-        let elapsed = tick.saturating_sub(self.started).min(duration) as i64;
+        let elapsed = tick.saturating_sub(self.started).min(self.duration(width)) as i64;
         let span = i64::from(width) + 2 * i64::from(PLANE_MARGIN);
-        let travel = (elapsed * span / duration as i64) as i32;
+        let travel = (elapsed * i64::from(self.kind.speed())).min(span) as i32;
         if self.from_left {
             -PLANE_MARGIN + travel
         } else {
@@ -70,8 +87,8 @@ impl Flyover {
         }
     }
 
-    pub fn finished(&self, tick: u64) -> bool {
-        tick.saturating_sub(self.started) >= self.duration()
+    pub fn finished(&self, tick: u64, width: i32) -> bool {
+        tick.saturating_sub(self.started) >= self.duration(width)
     }
 
     pub fn top(&self, world_height: i32) -> i32 {
@@ -82,15 +99,13 @@ impl Flyover {
     }
 
     pub fn release_tick(&self, width: i32, x: i32) -> u64 {
-        let duration = self.duration() as i64;
-        let span = i64::from(width) + 2 * i64::from(PLANE_MARGIN);
         let travel = if self.from_left {
-            i64::from(x) + i64::from(PLANE_MARGIN)
+            x + PLANE_MARGIN
         } else {
-            i64::from(width) + i64::from(PLANE_MARGIN) - i64::from(x)
+            width + PLANE_MARGIN - x
         };
-        let elapsed = (travel.max(0) * duration + span - 1) / span;
-        self.started + elapsed.min(duration) as u64
+        let elapsed = u64::from((travel.max(0) as u32).div_ceil(self.kind.speed() as u32));
+        self.started + elapsed.min(self.duration(width))
     }
 
     pub fn reached(&self, tick: u64, width: i32, x: i32) -> bool {
@@ -128,12 +143,20 @@ impl Game {
         self.events.push(GameEvent::FlyoverStarted { kind });
     }
 
+    pub(crate) fn launch_from_nearest_edge(&mut self, kind: FlyoverKind, cargo: Vec<Cargo>) {
+        let columns = cargo.iter().map(|item| self.cargo_x(item));
+        let first = columns.clone().min().unwrap_or(0);
+        let last = columns.max().unwrap_or(first);
+        let from_left = entry_from_left(self.world.width(), first, last);
+        self.launch_flyover(kind, from_left, cargo);
+    }
+
     pub(crate) fn step_flyovers(&mut self) {
         let width = self.world.width();
         let tick = self.tick;
         let mut flyovers = std::mem::take(&mut self.flyovers);
         for flyover in &mut flyovers {
-            let finished = flyover.finished(tick);
+            let finished = flyover.finished(tick, width);
             while let Some(&item) = flyover.cargo.first() {
                 if !finished && !flyover.reached(tick, width, self.cargo_x(&item)) {
                     break;
@@ -143,7 +166,7 @@ impl Game {
                 self.release(flyover.kind, item);
             }
         }
-        flyovers.retain(|flyover| !flyover.finished(tick));
+        flyovers.retain(|flyover| !flyover.finished(tick, width));
         self.flyovers = flyovers;
     }
 
@@ -331,6 +354,21 @@ mod tests {
             }
         }
         assert!(checked > 0);
+    }
+
+    #[test]
+    fn the_plane_enters_from_the_nearest_edge_with_enough_approach() {
+        assert!(!entry_from_left(736, 388, 412));
+        assert!(!entry_from_left(736, -12, 12));
+        assert!(entry_from_left(736, 200, 224));
+        assert!(!entry_from_left(736, 100, 124));
+        assert!(entry_from_left(736, 724, 748));
+        assert!(entry_from_left(736, 356, 380));
+        assert!(entry_from_left(736, 160, 160));
+        assert!(!entry_from_left(736, 159, 159));
+        assert!(!entry_from_left(200, 50, 60));
+        assert!(entry_from_left(200, 95, 105));
+        assert!(entry_from_left(200, 140, 150));
     }
 
     #[test]

@@ -83,10 +83,10 @@ impl Game {
         });
     }
 
-    pub(crate) fn drop_crate(&mut self) {
+    pub(crate) fn drop_crate(&mut self) -> Option<u64> {
         let (num, den) = self.settings.crates.chance();
         if num == 0 || self.rng.range_i32(0, den as i32 - 1) >= num as i32 {
-            return;
+            return None;
         }
         let kind = if self.rng.range_i32(0, 1) == 0 {
             CrateKind::Health
@@ -99,12 +99,11 @@ impl Game {
             self.world.width() - 1 - CRATE_MARGIN - CRATE_SIZE,
         );
         let x = self.rng.range_i32(lowest, highest);
-        let from_left = x >= self.world.width() / 2;
-        self.launch_flyover(
-            FlyoverKind::Supply,
-            from_left,
-            vec![Cargo::Crate { kind, x }],
-        );
+        self.launch_from_nearest_edge(FlyoverKind::Supply, vec![Cargo::Crate { kind, x }]);
+        let width = self.world.width();
+        self.flyovers
+            .last()
+            .map(|plane| plane.release_tick(width, x + CRATE_SIZE / 2) - plane.started)
     }
 
     fn draw_ammo_kind(&mut self) -> CrateKind {

@@ -6,7 +6,7 @@ use sf_game::{
     Bot, BotLevel, Buttons, Command, Facing, Game, GameSettings, MapSize, Phase, TickInput,
     TurnPlan, WeaponKind, simulated_ticks_last_plan,
 };
-use support::{calm_settings, fill, flat_map, flat_map_of, held, idle, to_phase};
+use support::{calm_settings, fill, flat_map, flat_map_of, held, idle, step_until, to_phase};
 
 const SEED: u64 = 7;
 const GAP: i32 = 120;
@@ -700,13 +700,18 @@ fn fort_teleports_out_of_lava() {
         sf_sim::Material::Lava,
     );
     let ammo = ammo_of(&[(WeaponKind::Teleporter, 1), (WeaponKind::Fist, -1)]);
-    let game = subject_first(
+    let mut game = subject_first(
         &map,
         IVec2 { x: 150, y: 0 },
         IVec2 { x: 300, y: 0 },
         ammo,
         1,
     );
+    assert!(step_until(&mut game, 120, |game| {
+        let active = game.active_unit().expect("active unit");
+        game.units()[usize::from(active)].motion == sf_game::Motion::Grounded
+    }));
+    game.step(&idle());
     assert_eq!(
         used_weapon(&game, BotLevel::Fort),
         Some(WeaponKind::Teleporter)
