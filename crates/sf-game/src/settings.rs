@@ -202,6 +202,15 @@ impl GameSettings {
         }
     }
 
+    pub fn sea_margin(&self) -> i32 {
+        0
+    }
+
+    pub fn grid_size(&self) -> (i32, i32) {
+        let (width, height) = self.map_size.dimensions();
+        (width + 2 * self.sea_margin(), height)
+    }
+
     pub fn ticks(seconds: u32) -> u32 {
         seconds * TICKS_PER_SECOND
     }

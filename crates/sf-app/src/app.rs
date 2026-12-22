@@ -361,10 +361,8 @@ fn canvas_of<'a>(
 
 impl MatchRun {
     fn enter_battle(&mut self, screen: (i32, i32)) {
-        self.camera.set_level(Camera::fit_level(
-            self.settings.map_size.dimensions(),
-            screen,
-        ));
+        self.camera
+            .set_level(Camera::fit_level(self.settings.grid_size(), screen));
         self.follow.restart_from(self.camera.center);
         self.pan_idle = MANUAL_PAN_SECONDS;
         self.spectator = Spectator::new();
@@ -1049,7 +1047,7 @@ impl App {
         source: Option<MatchSource>,
         now_ms: u64,
     ) {
-        let world_size = settings.map_size.dimensions();
+        let world_size = settings.grid_size();
         let screen = screen_size(&self.rl);
         let camera = Camera::fit(world_size, screen);
         let started = self.rl.get_time();
@@ -2572,8 +2570,7 @@ impl App {
         let graphics = self.settings.graphics;
         run.camera
             .step(motion_dt(dt, graphics.animations), viewport_size);
-        let (map_width, map_height) = run.settings.map_size.dimensions();
-        run.camera.clamp_to((map_width, map_height));
+        run.camera.clamp_to(run.settings.grid_size());
         let cell = run.camera.cell_at(viewport_mouse, viewport_size);
         let stroke = run.brush.stroke(
             cell,

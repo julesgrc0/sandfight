@@ -56,17 +56,20 @@ fn layer_over(world: &mut World, rows: i32, layer: Material) {
     }
 }
 
-pub fn map_size() -> (i32, i32) {
-    MapSize::Small.dimensions()
-}
-
-pub fn generated_scene(seed: u64) -> (World, Vec<BuildingInterior>) {
-    let settings = GameSettings {
+fn scene_settings() -> GameSettings {
+    GameSettings {
         map_size: MapSize::Small,
         terrain: TerrainMode::Generated,
         ..GameSettings::default()
-    };
-    mapgen::generate_scene(&settings, MAP_PLAYERS, seed)
+    }
+}
+
+pub fn map_size() -> (i32, i32) {
+    scene_settings().grid_size()
+}
+
+pub fn generated_scene(seed: u64) -> (World, Vec<BuildingInterior>) {
+    mapgen::generate_scene(&scene_settings(), MAP_PLAYERS, seed)
 }
 
 pub fn generated_map(seed: u64) -> World {
@@ -370,7 +373,7 @@ mod tests {
         let expected = generated_map(21);
         assert_eq!(
             (home.world.width(), home.world.height()),
-            MapSize::Small.dimensions()
+            scene_settings().grid_size()
         );
         assert_eq!(home.world.checksum(), expected.checksum());
         for y in 0..home.world.height() {

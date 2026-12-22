@@ -104,7 +104,7 @@ fn underground_cells(world: &World) -> impl Iterator<Item = (i32, i32)> + '_ {
 #[test]
 fn island_is_surrounded_by_sea() {
     for size in MapSize::ALL {
-        let (width, height) = size.dimensions();
+        let (width, height) = settings(size).grid_size();
         let level = sea_level(height);
         for seed in 0..SEEDS {
             let world = generate(&settings(size), 4, seed);

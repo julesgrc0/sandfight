@@ -271,7 +271,12 @@ mod tests {
         sandbox.load(Scene::Generee, SandboxSize::Grande);
         assert_eq!(
             (sandbox.world().width(), sandbox.world().height()),
-            sf_game::MapSize::Large.dimensions()
+            GameSettings {
+                map_size: sf_game::MapSize::Large,
+                terrain: TerrainMode::Generated,
+                ..GameSettings::default()
+            }
+            .grid_size()
         );
         assert!(sandbox.world().count(Material::Dirt) > 0);
         let first = sandbox.world().checksum();

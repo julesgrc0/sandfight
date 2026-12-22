@@ -230,6 +230,13 @@ impl Game {
         }
     }
 
+    pub fn play_bounds(&self) -> (i32, i32) {
+        let width = self.world.width();
+        let island_width = self.settings.map_size.dimensions().0;
+        let margin = ((width - island_width) / 2).clamp(0, self.settings.sea_margin());
+        (margin, width - 1 - margin)
+    }
+
     pub fn world(&self) -> &World {
         &self.world
     }

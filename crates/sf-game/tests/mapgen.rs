@@ -81,15 +81,44 @@ fn mapgen_leaves_no_small_floating_cluster() {
 fn maps_have_the_requested_size() {
     for size in MapSize::ALL {
         let world = generate(&settings(size), 4, 5);
-        assert_eq!((world.width(), world.height()), size.dimensions());
+        assert_eq!((world.width(), world.height()), settings(size).grid_size());
         assert_eq!(world.seed(), 5);
+    }
+}
+
+#[test]
+fn grid_size_matches_the_generated_world() {
+    for size in MapSize::ALL {
+        for terrain in TerrainMode::ALL {
+            let settings = GameSettings {
+                terrain,
+                ..settings(size)
+            };
+            let world = generate(&settings, 4, 5);
+            assert_eq!(
+                (world.width(), world.height()),
+                settings.grid_size(),
+                "{size:?} {terrain:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn play_bounds_cover_a_map_without_margin() {
+    let settings = settings(MapSize::Medium);
+    let (island_width, height) = MapSize::Medium.dimensions();
+    for width in [island_width / 2, island_width, island_width + 200] {
+        let map = World::new(width, height, 11);
+        let game = Game::new(settings.clone(), 2, &map, 3);
+        assert_eq!(game.play_bounds(), (0, width - 1), "{width}");
     }
 }
 
 #[test]
 fn the_sky_stays_clear_and_the_ground_is_sealed() {
     for size in MapSize::ALL {
-        let (width, height) = size.dimensions();
+        let (width, height) = settings(size).grid_size();
         for seed in 0..SEEDS / 4 {
             let world = generate(&settings(size), 4, seed);
             for x in 0..width {
