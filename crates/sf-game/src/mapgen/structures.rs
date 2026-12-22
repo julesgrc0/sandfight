@@ -396,6 +396,7 @@ mod tests {
             stalactites: 0,
             anchors: Vec::new(),
             routes: Vec::new(),
+            chambers: Vec::new(),
         };
         (canvas, terrain)
     }

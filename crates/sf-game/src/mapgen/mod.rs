@@ -1,4 +1,5 @@
 mod caves;
+mod chambers;
 mod decor;
 mod island;
 pub mod noise;
@@ -120,6 +121,19 @@ pub(crate) struct Lake {
     pub level: i32,
 }
 
+pub(crate) struct Chamber {
+    pub left: i32,
+    pub right: i32,
+    pub top: i32,
+    pub bottom: i32,
+}
+
+impl Chamber {
+    pub(crate) fn contains(&self, x: i32, y: i32) -> bool {
+        (self.left..=self.right).contains(&x) && (self.top..=self.bottom).contains(&y)
+    }
+}
+
 pub(crate) struct Terrain {
     pub biome: Biome,
     pub surface: Vec<i32>,
@@ -131,6 +145,7 @@ pub(crate) struct Terrain {
     pub stalactites: usize,
     pub anchors: Vec<(i32, i32)>,
     pub routes: Vec<Vec<(i32, i32)>>,
+    pub chambers: Vec<Chamber>,
 }
 
 impl Terrain {
@@ -189,7 +204,14 @@ pub fn generate_with_entrances(
     (into_world(&canvas, seed), layout)
 }
 
-fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Terrain) {
+struct Underground {
+    canvas: Canvas,
+    terrain: Terrain,
+    rng: Rng,
+    folded: u32,
+}
+
+fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
     let settings = settings.sanitized();
     let (width, height) = settings.map_size.dimensions();
     let folded = fold_seed(seed);
@@ -225,6 +247,21 @@ fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Te
     caves::connect(&mut canvas, &mut terrain, stage_seed(folded, SEED_TUNNELS));
     caves::seal_unusable(&mut canvas, &original);
     caves::settle(&mut canvas, &mut terrain);
+    Underground {
+        canvas,
+        terrain,
+        rng,
+        folded,
+    }
+}
+
+fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Terrain) {
+    let Underground {
+        mut canvas,
+        mut terrain,
+        mut rng,
+        folded,
+    } = dig_underground(settings, seed);
     caves::speleothems(
         &mut canvas,
         &mut terrain,

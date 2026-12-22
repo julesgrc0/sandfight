@@ -1,3 +1,4 @@
+use super::chambers;
 use super::noise::{Fbm2, ONE, noise1};
 use super::{BEDROCK_ROWS, Canvas, Entrance, Terrain, soil_base};
 use sf_core::{Rng, hash32};
@@ -6,8 +7,8 @@ use sf_sim::Material;
 const CAVE_BAND: i32 = ONE * 7 / 100;
 const CAVE_PERIOD: i32 = 64;
 const CAVE_STRETCH_DIVISOR: i32 = 2;
-const CAVE_BOX_WIDTH: i32 = 7;
-const CAVE_BOX_HEIGHT: i32 = 11;
+pub(super) const CAVE_BOX_WIDTH: i32 = 7;
+pub(super) const CAVE_BOX_HEIGHT: i32 = 11;
 const CAVE_OCTAVES: u32 = 2;
 const CAVE_DEPTH_MIN: i32 = 8;
 const CAVE_DEPTH_DIVISOR: i32 = 60;
@@ -18,7 +19,7 @@ const WARP_AMPLITUDE: i32 = 10;
 const CAVERN_PERIOD: i32 = 160;
 const CAVERN_OCTAVES: u32 = 3;
 const CAVERN_EXTRA_DEPTH: i32 = 12;
-const CAVERN_FLOOR_MARGIN: i32 = 6;
+pub(super) const CAVERN_FLOOR_MARGIN: i32 = 6;
 const CAVERN_THRESHOLD: i32 = ONE * 22 / 100;
 const CAVERN_EDGE: i32 = ONE * 3 / 100;
 const EDGE_SALT: u32 = 0xED;
@@ -42,7 +43,7 @@ const WET_REACH: usize = 5;
 const ICE_DEPTH_CHECK: i32 = 2;
 const MIN_GALLERY_CELLS: usize = 40;
 const ROOF_CLEARANCE: i32 = 1;
-const COVER_ROWS: i32 = 6;
+pub(super) const COVER_ROWS: i32 = 6;
 const MEANDER_PERIOD: i64 = 48;
 const MEANDER_AMPLITUDE: i32 = 4;
 const MEANDER_FADE: i32 = 12;
@@ -66,6 +67,9 @@ const SAFE_FALL_ROWS: i32 = 25;
 const CLIMB_LIMIT: i32 = 40;
 const MOUTH_MARGIN: i32 = 3;
 const SAND_REACH: i32 = 2;
+const CHAMBER_SALT: u32 = 0xCB;
+const CHAMBER_STEP_ROWS: i32 = 4;
+const BRIDGE_ROWS: i32 = 2;
 const ENTRANCE_SALT: u32 = 0xE7;
 const SPELEOTHEM_DEPTH: i32 = 6;
 const SPELEOTHEM_NOISE_STEP: i32 = 6;
@@ -560,6 +564,17 @@ fn is_covered(canvas: &Canvas, terrain: &Terrain, route: &Route, ramp_points: us
         })
 }
 
+fn hangs_across_a_chamber(terrain: &Terrain, route: &Route) -> bool {
+    route.points.iter().any(|&(x, y)| {
+        terrain.chambers.iter().any(|chamber| {
+            (chamber.left..=chamber.right).contains(&x)
+                && y >= chamber.top
+                && y - CAVE_BOX_HEIGHT < chamber.bottom
+                && y < chamber.bottom - CHAMBER_STEP_ROWS
+        })
+    })
+}
+
 fn dig_route(
     canvas: &mut Canvas,
     terrain: &Terrain,
@@ -573,6 +588,9 @@ fn dig_route(
         marks: Vec::new(),
         kept: Vec::new(),
     };
+    if hangs_across_a_chamber(terrain, route) {
+        return (dug, false);
+    }
     let points = if route.stepped {
         if !is_covered(canvas, terrain, route, ramp_points) {
             return (dug, false);
@@ -653,13 +671,20 @@ fn pave_floor(canvas: &mut Canvas, wet: &[bool], points: &[(i32, i32)], dug: &mu
             continue;
         }
         if canvas.get(x, y) == Material::Empty {
-            canvas.set(x, y, Material::Rock);
-            dug.cells.push(Dug {
-                x,
-                y,
-                before: Material::Empty,
-                ramp: false,
-            });
+            for row in y..(y + BRIDGE_ROWS).min(height - BEDROCK_ROWS) {
+                let below = (row * width + x) as usize;
+                if canvas.get(x, row) != Material::Empty || canvas.reserved[below] || wet[below] {
+                    break;
+                }
+                canvas.set(x, row, Material::Rock);
+                dug.cells.push(Dug {
+                    x,
+                    y: row,
+                    before: Material::Empty,
+                    ramp: false,
+                });
+                keep_cell(canvas, (x, row), dug);
+            }
         }
         if is_solid(canvas.get(x, y)) {
             keep_cell(canvas, (x, y), dug);
@@ -905,18 +930,59 @@ fn entrance_route(
     None
 }
 
+pub(super) fn open_entrance(
+    canvas: &mut Canvas,
+    terrain: &mut Terrain,
+    wet: &[bool],
+    anchors: &[(i32, i32)],
+    x: i32,
+    seed: u32,
+) -> Option<(usize, (i32, i32))> {
+    let (route, ramp_points) = entrance_route(canvas, terrain, wet, anchors, x, seed)?;
+    let (dug, intact) = dig_route(canvas, terrain, wet, &route, ramp_points);
+    let target = route.points[route.points.len() - 1];
+    if !intact || !reaches(canvas, route.points[0], target) {
+        undo(canvas, &dug);
+        return None;
+    }
+    let carved: Vec<(i32, i32)> = dug
+        .cells
+        .iter()
+        .filter(|cell| cell.ramp)
+        .map(|cell| (cell.x, cell.y))
+        .collect();
+    harden_sand(canvas, &carved);
+    terrain.routes.push(dug.centers.clone());
+    let index = terrain.entrances.len();
+    terrain.entrances.push(Entrance {
+        bottom: route.points[ramp_points - 1],
+        galleries: Vec::new(),
+    });
+    if let Some((left, right)) = columns_of(&carved) {
+        terrain
+            .occupied
+            .push((left - MOUTH_MARGIN, right + MOUTH_MARGIN));
+    }
+    Some((index, target))
+}
+
 fn open_entrances(
     canvas: &mut Canvas,
     terrain: &mut Terrain,
     wet: &[bool],
     anchors: &[(i32, i32)],
     seed: u32,
+    taken: usize,
 ) -> Vec<(usize, (i32, i32))> {
     let mut targets = Vec::new();
     let (first, last) = terrain.inland;
     let span = last - first + 1;
     let count = (canvas.width() / ENTRANCE_PER_WIDTH).clamp(ENTRANCE_COUNT.0, ENTRANCE_COUNT.1);
+    let kept = (count - taken as i32).max(1) as usize;
     for sector in 0..count {
+        if targets.len() >= kept {
+            break;
+        }
         let from = first + span * sector / count;
         let to = first + span * (sector + 1) / count - 1;
         for attempt in 0..ENTRANCE_ATTEMPTS {
@@ -926,35 +992,10 @@ fn open_entrances(
                 ENTRANCE_SALT,
             );
             let x = from + (pick % (to - from + 1).max(1) as u32) as i32;
-            let Some((route, ramp_points)) = entrance_route(canvas, terrain, wet, anchors, x, seed)
-            else {
-                continue;
-            };
-            let (dug, intact) = dig_route(canvas, terrain, wet, &route, ramp_points);
-            let target = route.points[route.points.len() - 1];
-            if !intact || !reaches(canvas, route.points[0], target) {
-                undo(canvas, &dug);
-                continue;
+            if let Some(opened) = open_entrance(canvas, terrain, wet, anchors, x, seed) {
+                targets.push(opened);
+                break;
             }
-            let carved: Vec<(i32, i32)> = dug
-                .cells
-                .iter()
-                .filter(|cell| cell.ramp)
-                .map(|cell| (cell.x, cell.y))
-                .collect();
-            harden_sand(canvas, &carved);
-            terrain.routes.push(dug.centers.clone());
-            targets.push((terrain.entrances.len(), target));
-            terrain.entrances.push(Entrance {
-                bottom: route.points[ramp_points - 1],
-                galleries: Vec::new(),
-            });
-            if let Some((left, right)) = columns_of(&carved) {
-                terrain
-                    .occupied
-                    .push((left - MOUTH_MARGIN, right + MOUTH_MARGIN));
-            }
-            break;
         }
     }
     targets
@@ -980,8 +1021,17 @@ fn harden_sand(canvas: &mut Canvas, carved: &[(i32, i32)]) {
 
 pub(crate) fn connect(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) {
     let wet = wet_mask(canvas);
-    let anchors = gallery_anchors(canvas, terrain);
-    let targets = open_entrances(canvas, terrain, &wet, &anchors, seed);
+    let rooms = chambers::dig(canvas, terrain, &wet, hash32(seed, 0, CHAMBER_SALT));
+    let mut anchors = gallery_anchors(canvas, terrain);
+    anchors.retain(|&(x, y)| {
+        !terrain
+            .chambers
+            .iter()
+            .any(|chamber| chamber.contains(x, y))
+    });
+    let mut targets = open_entrances(canvas, terrain, &wet, &anchors, seed, rooms.len());
+    anchors.extend(rooms.iter().map(|&(_, anchor)| anchor));
+    targets.extend(rooms);
     let (roots, routes) = link_galleries(canvas, terrain, &wet, &anchors, seed);
     terrain.routes.extend(routes);
     terrain.anchors = anchors.clone();
@@ -1113,7 +1163,7 @@ fn unit_moves(canvas: &Canvas, (x, y): (i32, i32)) -> Vec<(i32, i32)> {
     moves
 }
 
-fn walkable_cells(canvas: &Canvas, terrain: &Terrain) -> Vec<bool> {
+pub(super) fn walkable_cells(canvas: &Canvas, terrain: &Terrain) -> Vec<bool> {
     let (width, height) = (canvas.width(), canvas.height());
     let mut visited = vec![false; (width * height) as usize];
     let mut queue = std::collections::VecDeque::new();
@@ -1522,6 +1572,7 @@ mod tests {
             stalactites: 0,
             anchors: Vec::new(),
             routes: Vec::new(),
+            chambers: Vec::new(),
         }
     }
 
