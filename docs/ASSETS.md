@@ -30,7 +30,7 @@ Chaque fichier de `data/` est inclus par `include_str!` ou `include_bytes!` (`SP
 
 ## Mode dev : éditeurs et rechargement
 
-Le menu Développement (natif, debug ou `--dev`) propose l'éditeur de sprites et d'animations (pinceau, gomme, pipette, zoom, annuler, enregistrer, lecture des images), l'éditeur de sons (paramètres de chaque preset avec écoute) et l'éditeur de chat et réactions (`crates/sf-app/src/dev/`). Ils écrivent dans `data/` via `SOURCE_DIR` seulement si ce dossier existe ; le catalogue courant passe par une seule `SpriteSource` qui retient les fichiers enregistrés, la table de chat est rechargée à l'enregistrement (`chat_table::reload`) et l'écoute des sons rend le preset édité sans recompiler. Les modifications ne deviennent permanentes qu'après commit des fichiers de `data/` et recompilation.
+Le menu Développement (build debug natif uniquement) propose l'éditeur de sprites et d'animations (pinceau, gomme, pipette, zoom, annuler, enregistrer, lecture des images), l'éditeur de sons (paramètres de chaque preset avec écoute) et l'éditeur de chat et réactions (`crates/sf-app/src/dev/`). Ils écrivent dans `data/` via `SOURCE_DIR` seulement si ce dossier existe ; le catalogue courant passe par une seule `SpriteSource` qui retient les fichiers enregistrés, la table de chat est rechargée à l'enregistrement (`chat_table::reload`) et l'écoute des sons rend le preset édité sans recompiler. Les modifications ne deviennent permanentes qu'après commit des fichiers de `data/` et recompilation.
 
 ## Planches de contrôle
 

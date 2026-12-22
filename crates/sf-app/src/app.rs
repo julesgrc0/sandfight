@@ -13,8 +13,8 @@ use crate::camera_mode::{CameraIntent, PointerGesture, Tracking, TurnFacts};
 use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
+use crate::dev::DEV_TOOLS;
 use crate::dev::chat_view::ChatEvent;
-use crate::dev::dev_enabled;
 use crate::dev::playground::Playground;
 use crate::dev::playground_view::{OverlayFrame, draw_overlays, draw_panel, playground_layout};
 use crate::dev::session::DevSession;
@@ -473,7 +473,6 @@ pub struct App {
     source: SpriteSource,
     dev: DevSession,
     playground: Option<Playground>,
-    dev_menu: bool,
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
     probe: Option<BenchProbe>,
@@ -513,8 +512,6 @@ impl App {
         rl.set_window_min_size(640, 360);
         let mut ui_resources = UiResources::load(&mut rl, &thread);
         let source = SpriteSource::new();
-        let arguments: Vec<String> = std::env::args().skip(1).collect();
-        let dev_menu = dev_enabled(cfg!(debug_assertions), &arguments);
         let battle = BattleView::load(&mut rl, &thread, source.catalog());
         let scenery_view = SceneryView::load(&mut rl, &thread, source.catalog());
         let audio_pending = cfg!(target_os = "emscripten");
@@ -600,7 +597,6 @@ impl App {
             source,
             dev: DevSession::default(),
             playground: None,
-            dev_menu,
             launch_theme,
             probe: None,
             launch_timings: launch_timings_requested(),
@@ -775,7 +771,7 @@ impl App {
                 self.leave_online();
                 self.end_playground();
             }
-            Screen::Build if starting_playground => self.start_playground(),
+            Screen::Build if starting_playground && DEV_TOOLS => self.start_playground(),
             Screen::Build if starting_local => self.start_match(),
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
@@ -1167,10 +1163,13 @@ impl App {
             Screen::Menu => self.frame_menu(),
             Screen::PlayMenu => self.frame_play_menu(),
             Screen::OnlineMenu => self.frame_online_menu(),
-            Screen::Dev => self.frame_dev(),
-            Screen::DevSprites => self.frame_dev_sprites(),
-            Screen::DevSounds => self.frame_dev_sounds(),
-            Screen::DevChat => self.frame_dev_chat(),
+            Screen::Dev if DEV_TOOLS => self.frame_dev(),
+            Screen::DevSprites if DEV_TOOLS => self.frame_dev_sprites(),
+            Screen::DevSounds if DEV_TOOLS => self.frame_dev_sounds(),
+            Screen::DevChat if DEV_TOOLS => self.frame_dev_chat(),
+            Screen::Dev | Screen::DevSprites | Screen::DevSounds | Screen::DevChat => {
+                self.screen = Screen::Menu;
+            }
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
@@ -1501,7 +1500,7 @@ impl App {
     fn frame_menu(&mut self) {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
-        let items = menu_items(self.dev_menu);
+        let items = menu_items(DEV_TOOLS);
         let labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label, enabled)| {
@@ -2734,7 +2733,7 @@ impl App {
         let hud = hud_layout(screen, scale);
         let bar = bar_layout(screen, scale);
         let mut playground_click = None;
-        let playground_layout = self.playground.as_ref().map(|play| {
+        let playground_layout = self.playground.as_ref().filter(|_| DEV_TOOLS).map(|play| {
             playground_layout(
                 screen,
                 scale,
@@ -3446,7 +3445,7 @@ impl App {
                 ),
             },
         );
-        if let Some(play) = self.playground.as_mut() {
+        if let Some(play) = self.playground.as_mut().filter(|_| DEV_TOOLS) {
             draw_overlays(
                 &mut d,
                 play.overlays,

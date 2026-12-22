@@ -55,7 +55,7 @@ stateDiagram-v2
     [*] --> Menu
     Menu --> PlayMenu : Jouer
     Menu --> Settings : Réglages
-    Menu --> Dev : Développement (debug ou --dev, natif)
+    Menu --> Dev : Développement (build debug natif uniquement)
     PlayMenu --> LocalSetup : Locale
     PlayMenu --> OnlineMenu : En ligne
     PlayMenu --> Sandbox : Bac à sable
@@ -402,7 +402,7 @@ La page d'accueil du site (`web/src/lib/sand/`) simule un tas de sable (`sand.du
 
 ## Mode dev et intégration statique des données
 
-Le menu Développement (natif, debug ou `--dev`, absent du web) ouvre quatre outils : éditeur de sprites et d'animations, éditeur de sons, éditeur de chat et réactions, terrain d'essai.
+Le menu Développement (build debug natif uniquement) ouvre quatre outils : éditeur de sprites et d'animations, éditeur de sons, éditeur de chat et réactions, terrain d'essai.
 
 ```mermaid
 stateDiagram-v2
