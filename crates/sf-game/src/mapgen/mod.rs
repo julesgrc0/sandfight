@@ -1,7 +1,9 @@
 mod caves;
 mod chambers;
 mod decor;
+mod excavation;
 mod island;
+mod mines;
 pub mod noise;
 mod relief;
 mod structures;
@@ -59,6 +61,7 @@ pub(crate) struct Canvas {
     cells: Vec<Material>,
     reserved: Vec<bool>,
     kept: Vec<bool>,
+    built: Vec<bool>,
 }
 
 impl Canvas {
@@ -69,6 +72,7 @@ impl Canvas {
             cells: vec![Material::Empty; width as usize * height as usize],
             reserved: vec![false; width as usize * height as usize],
             kept: vec![false; width as usize * height as usize],
+            built: vec![false; width as usize * height as usize],
         }
     }
 
@@ -96,6 +100,10 @@ impl Canvas {
         }
     }
 
+    pub(crate) fn is_built(&self, x: i32, y: i32) -> bool {
+        self.index(x, y).is_some_and(|index| self.built[index])
+    }
+
     pub(crate) fn set_if_empty(&mut self, x: i32, y: i32, material: Material) {
         if self.get(x, y) == Material::Empty {
             self.set(x, y, material);
@@ -115,6 +123,8 @@ pub struct Layout {
 pub enum SiteKind {
     Stairs,
     Chamber,
+    Mine,
+    Dwelling,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -124,6 +134,33 @@ pub struct Site {
     pub top: i32,
     pub right: i32,
     pub bottom: i32,
+}
+
+impl Site {
+    fn around(kind: SiteKind, profile: &[mines::Column], mouth: (i32, i32), top: i32) -> Site {
+        let (left, right, bottom) = profile.iter().fold(
+            (mouth.0, mouth.0, mouth.1),
+            |(left, right, bottom), column| {
+                (
+                    left.min(column.x),
+                    right.max(column.x),
+                    bottom.max(column.feet + 1),
+                )
+            },
+        );
+        Site {
+            kind,
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+}
+
+pub(crate) struct Work {
+    pub site: Site,
+    pub galleries: Vec<Vec<(i32, i32)>>,
 }
 
 pub struct Entrance {
@@ -163,6 +200,7 @@ pub(crate) struct Terrain {
     pub routes: Vec<Vec<(i32, i32)>>,
     pub chambers: Vec<Chamber>,
     pub stairways: Vec<Site>,
+    pub works: Vec<Work>,
 }
 
 impl Terrain {
@@ -206,7 +244,13 @@ pub fn generate_with_entrances(
         right: chamber.right,
         bottom: chamber.bottom,
     });
-    let sites = terrain.stairways.iter().copied().chain(rooms).collect();
+    let sites = terrain
+        .stairways
+        .iter()
+        .copied()
+        .chain(terrain.works.iter().map(|work| work.site))
+        .chain(rooms)
+        .collect();
     let layout = Layout {
         sites,
         entrances: terrain.entrances,
@@ -220,6 +264,7 @@ pub fn generate_with_entrances(
         tunnels: terrain
             .routes
             .into_iter()
+            .chain(terrain.works.into_iter().flat_map(|work| work.galleries))
             .filter(|route| {
                 route
                     .iter()

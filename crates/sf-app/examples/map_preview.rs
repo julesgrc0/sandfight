@@ -131,6 +131,8 @@ fn site_name(kind: SiteKind) -> &'static str {
     match kind {
         SiteKind::Stairs => "escalier",
         SiteKind::Chamber => "salle",
+        SiteKind::Mine => "mine",
+        SiteKind::Dwelling => "sous_terrain",
     }
 }
 

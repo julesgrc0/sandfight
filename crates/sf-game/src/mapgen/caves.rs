@@ -1,6 +1,6 @@
-use super::chambers;
 use super::noise::{Fbm2, ONE, noise1};
 use super::{BEDROCK_ROWS, Canvas, Entrance, Terrain, soil_base};
+use super::{chambers, mines};
 use sf_core::{Rng, hash32};
 use sf_sim::Material;
 
@@ -68,6 +68,7 @@ const CLIMB_LIMIT: i32 = 40;
 const MOUTH_MARGIN: i32 = 3;
 const SAND_REACH: i32 = 2;
 const CHAMBER_SALT: u32 = 0xCB;
+const WORKS_SALT: u32 = 0x3F;
 const CHAMBER_STEP_ROWS: i32 = 4;
 const BRIDGE_ROWS: i32 = 2;
 const ENTRANCE_SALT: u32 = 0xE7;
@@ -225,7 +226,9 @@ fn gallery_anchors(canvas: &Canvas, terrain: &Terrain) -> Vec<(i32, i32)> {
     let (width, height) = (canvas.width(), canvas.height());
     let index = |x: i32, y: i32| (y * width + x) as usize;
     let underground = |x: i32, y: i32| {
-        canvas.get(x, y) == Material::Empty && y > terrain.surface_at(x) + ROOF_CLEARANCE
+        canvas.get(x, y) == Material::Empty
+            && y > terrain.surface_at(x) + ROOF_CLEARANCE
+            && !canvas.is_built(x, y)
     };
     let mut labels = vec![0u32; (width * height) as usize];
     let mut sizes: Vec<(usize, i64, i64)> = Vec::new();
@@ -575,6 +578,12 @@ fn hangs_across_a_chamber(terrain: &Terrain, route: &Route) -> bool {
     })
 }
 
+fn crosses_works(canvas: &Canvas, (x, y): (i32, i32)) -> bool {
+    let reach = CAVE_BOX_WIDTH / 2;
+    (x - reach..=x + reach)
+        .any(|column| (y - CAVE_BOX_HEIGHT + 1..=y + 1).any(|row| canvas.is_built(column, row)))
+}
+
 fn dig_route(
     canvas: &mut Canvas,
     terrain: &Terrain,
@@ -599,6 +608,9 @@ fn dig_route(
     } else {
         settled_points(canvas, terrain, &route.points, ramp_points)
     };
+    if points.iter().any(|&point| crosses_works(canvas, point)) {
+        return (dug, false);
+    }
     let mut centers = Vec::new();
     for (step, &point) in points.iter().enumerate() {
         if !route.skip[step] {
@@ -751,7 +763,7 @@ fn undo(canvas: &mut Canvas, dug: &Dig) {
     }
 }
 
-fn reaches(canvas: &Canvas, from: (i32, i32), to: (i32, i32)) -> bool {
+pub(super) fn reaches(canvas: &Canvas, from: (i32, i32), to: (i32, i32)) -> bool {
     let (width, height) = (canvas.width(), canvas.height());
     let index = |x: i32, y: i32| (y * width + x) as usize;
     let mut seen = vec![false; (width * height) as usize];
@@ -1022,6 +1034,8 @@ fn harden_sand(canvas: &mut Canvas, carved: &[(i32, i32)]) {
 pub(crate) fn connect(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) {
     let wet = wet_mask(canvas);
     let rooms = chambers::dig(canvas, terrain, &wet, hash32(seed, 0, CHAMBER_SALT));
+    let mut rng = Rng::new(u64::from(hash32(seed, 0, WORKS_SALT)));
+    mines::dig(canvas, terrain, &wet, &mut rng);
     let mut anchors = gallery_anchors(canvas, terrain);
     anchors.retain(|&(x, y)| {
         !terrain
@@ -1084,7 +1098,7 @@ fn level_floors(canvas: &mut Canvas, terrain: &Terrain) {
                     }
                     for row in y + LEVEL_STEP..=floor {
                         let index = (row * width + neighbour) as usize;
-                        if canvas.kept[index] {
+                        if canvas.kept[index] || canvas.built[index] {
                             continue;
                         }
                         let material = if row < terrain.surface_at(neighbour) + soil {
@@ -1192,7 +1206,9 @@ fn fill_isolated(canvas: &mut Canvas, terrain: &Terrain) -> usize {
     let (width, height) = (canvas.width(), canvas.height());
     let index = |x: i32, y: i32| (y * width + x) as usize;
     let underground = |canvas: &Canvas, x: i32, y: i32| {
-        canvas.get(x, y) == Material::Empty && y > terrain.surface_at(x) + ROOF_CLEARANCE
+        canvas.get(x, y) == Material::Empty
+            && y > terrain.surface_at(x) + ROOF_CLEARANCE
+            && !canvas.is_built(x, y)
     };
     let walkable = walkable_cells(canvas, terrain);
     let mut marked = vec![false; (width * height) as usize];
@@ -1288,7 +1304,7 @@ pub(crate) fn seal_unusable(canvas: &mut Canvas, original: &[Material]) {
             let covered = coverage[y * stride + x] + above + left - diagonal;
             coverage[y * stride + x] = covered;
             let index = y * width + x;
-            if covered == 0 && canvas.cells[index] == Material::Empty {
+            if covered == 0 && canvas.cells[index] == Material::Empty && !canvas.built[index] {
                 canvas.cells[index] = original[index];
             }
         }
@@ -1375,14 +1391,17 @@ fn place_speleothem(canvas: &mut Canvas, x: i32, y: i32, material: Material) {
     let Some(index) = canvas.index(x, y) else {
         return;
     };
-    if !canvas.reserved[index] && !canvas.kept[index] {
+    if !canvas.reserved[index] && !canvas.kept[index] && !canvas.built[index] {
         canvas.set_if_empty(x, y, material);
     }
 }
 
 fn is_open(canvas: &Canvas, x: i32, y: i32) -> bool {
     canvas.index(x, y).is_some_and(|index| {
-        canvas.cells[index] == Material::Empty && !canvas.reserved[index] && !canvas.kept[index]
+        canvas.cells[index] == Material::Empty
+            && !canvas.reserved[index]
+            && !canvas.kept[index]
+            && !canvas.built[index]
     })
 }
 
@@ -1505,7 +1524,10 @@ fn fill_pocket(canvas: &mut Canvas, centre: (i32, i32), radius: i32, material: M
             let (x, y) = (centre.0 + dx, centre.1 + dy);
             let ragged = hash32(x as u32, y as u32, POCKET_SALT) % radius as u32;
             let reach = radius * radius + ragged as i32;
-            if dx * dx + dy * dy <= reach && canvas.get(x, y) == Material::Rock {
+            if dx * dx + dy * dy <= reach
+                && canvas.get(x, y) == Material::Rock
+                && !canvas.is_built(x, y)
+            {
                 canvas.set(x, y, material);
             }
         }
@@ -1574,6 +1596,7 @@ mod tests {
             routes: Vec::new(),
             chambers: Vec::new(),
             stairways: Vec::new(),
+            works: Vec::new(),
         }
     }
 

@@ -406,6 +406,7 @@ mod tests {
             routes: Vec::new(),
             chambers: Vec::new(),
             stairways: Vec::new(),
+            works: Vec::new(),
         };
         (canvas, terrain)
     }
