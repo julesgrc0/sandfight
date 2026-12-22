@@ -953,7 +953,7 @@ impl Game {
             }
             Phase::Drop if self.all_grounded() => self.start_turn(),
             Phase::TurnIntro if expired => self.enter_action(),
-            Phase::Action if expired || self.active_unit_dead() => {
+            Phase::Action if self.active_unit_dead() || (expired && !self.opening_time_split()) => {
                 self.enter_resolve();
             }
             Phase::Retreat if expired => self.enter_resolve(),

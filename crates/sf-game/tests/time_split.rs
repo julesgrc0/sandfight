@@ -3,8 +3,9 @@ mod support;
 use sf_core::{IRect, IVec2};
 use sf_game::{
     Buttons, Command, CrateKind, CrateRate, DevCommand, DevPlane, Flyover, FlyoverKind, Game,
-    GameEvent, GameSettings, Mine, Motion, Phase, SupplyCrate, TIME_CHOICE_GUARD_TICKS,
-    TIME_CHOICE_TICKS, TickInput, TimeStage, Unit, WeaponKind,
+    GameEvent, GameSettings, Mine, Motion, Phase, Season, SeasonMode, SupplyCrate,
+    TIME_CHOICE_GUARD_TICKS, TIME_CHOICE_TICKS, TerrainMode, TickInput, TimeStage, Unit,
+    WeaponKind,
 };
 use sf_sim::{Material, World};
 use support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
@@ -554,4 +555,71 @@ fn a_roped_unit_can_take_the_pill() {
         skip(&mut game);
     }
     assert_eq!(stage(&game), Some(TimeStage::Choice));
+}
+
+#[test]
+fn the_season_is_the_same_in_both_futures() {
+    let mut game = opened(GameSettings {
+        terrain: TerrainMode::Generated,
+        seasons: SeasonMode::Fixed(Season::Hiver),
+        ..settings()
+    });
+    assert_eq!(game.season(), Some(Season::Hiver));
+    rocket(&mut game);
+    rocket(&mut game);
+    assert_eq!(stage(&game), Some(TimeStage::Choice));
+    let second = game.world().checksum();
+    show(&mut game, 0);
+    assert_eq!(game.world().checksum(), second);
+}
+
+#[test]
+fn the_pill_works_on_the_last_tick_of_the_turn() {
+    let mut game = ready(settings());
+    game.step(&command(Command::SelectWeapon(WeaponKind::TimePill)));
+    while game.phase_ticks_left() > 1 {
+        game.step(&idle());
+    }
+    game.step(&held(Buttons::FIRE));
+    assert_eq!(stage(&game), Some(TimeStage::First));
+    assert_eq!(game.phase(), Phase::Action);
+    assert_eq!(
+        game.phase_ticks_left(),
+        GameSettings::ticks(game.settings().turn_seconds)
+    );
+}
+
+#[test]
+fn held_fire_does_not_shoot_after_a_rewind() {
+    let mut game = opened(settings());
+    game.step(&idle());
+    game.step(&command(Command::SkipTurn));
+    finish(&mut game, held(Buttons::FIRE));
+    assert_eq!(stage(&game), Some(TimeStage::Second));
+    for _ in 0..30 {
+        game.step(&held(Buttons::FIRE));
+    }
+    assert!(!game.charging());
+    assert_eq!(game.phase(), Phase::Action);
+    game.step(&idle());
+    game.step(&held(Buttons::FIRE));
+    assert!(game.charging());
+}
+
+#[test]
+fn a_shooter_killed_in_the_first_future_plays_the_second() {
+    for index in [0, 1] {
+        let mut game = opened(GameSettings {
+            unit_hp: 10,
+            ..settings()
+        });
+        strike(&mut game, HOMES[0]);
+        assert_eq!(stage(&game), Some(TimeStage::Second));
+        assert!(unit(&game, SHOOTER).alive);
+        skip(&mut game);
+        show(&mut game, 0);
+        assert!(!unit(&game, SHOOTER).alive);
+        choose(&mut game, index);
+        assert_eq!(unit(&game, SHOOTER).alive, index == 1);
+    }
 }

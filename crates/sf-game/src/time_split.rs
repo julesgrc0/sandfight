@@ -49,12 +49,14 @@ impl Game {
         });
     }
 
-    pub(crate) fn open_time_split(&mut self) {
-        let opening = self
-            .time_split
+    pub(crate) fn opening_time_split(&self) -> bool {
+        self.time_split
             .as_ref()
-            .is_some_and(|split| split.stage == TimeStage::First && split.stored.is_empty());
-        if !opening {
+            .is_some_and(|split| split.stage == TimeStage::First && split.stored.is_empty())
+    }
+
+    pub(crate) fn open_time_split(&mut self) {
+        if !self.opening_time_split() {
             return;
         }
         if self.phase != Phase::Action {

@@ -112,7 +112,7 @@ impl Game {
             return;
         };
         let width = self.world.width();
-        let tick = self.tick as u32;
+        let tick = self.world.tick() as u32;
         for slot in 0..self.season_columns() {
             let x = (hash32(tick, slot, COLUMN_SALT) % width as u32) as i32;
             let roll = hash32(tick, slot, CHANCE_SALT);
@@ -216,7 +216,6 @@ mod tests {
         for _ in 0..ticks {
             game.step_season();
             game.world.step();
-            game.tick += 1;
         }
         game
     }
