@@ -7,7 +7,8 @@ use crate::tuning::{
     LAVA_SPLASH_DAMAGE, LIQUID_FALL_SPEED, LIQUID_RISE_SPEED, LIQUID_WALK_TICKS_PER_CELL,
     MAX_FALL_SPEED, MAX_STEP_UP, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, OUTSIDE_PULL,
     PARACHUTE_DRIFT_PER_WIND, PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED, SHORE_SLIP_TICKS, SINK_TICKS,
-    SUFFOCATION_DAMAGE, SUFFOCATION_TICKS, UNIT_HEIGHT, UNIT_WIDTH, WALK_TICKS_PER_CELL,
+    SUFFOCATION_CELLS, SUFFOCATION_DAMAGE, SUFFOCATION_TICKS, UNIT_HEIGHT, UNIT_WIDTH,
+    WALK_TICKS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
@@ -311,16 +312,25 @@ fn step_buried(unit: &mut Unit, world: &Field, step: &mut UnitStep) {
     unit.buried_ticks += 1;
     unit.vel = FxVec2::ZERO;
     unit.motion = Motion::Airborne;
-    if unit.buried_ticks.is_multiple_of(SUFFOCATION_TICKS) {
+    if unit.buried_ticks.is_multiple_of(SUFFOCATION_TICKS)
+        && count_blocking(world, unit.rect()) >= SUFFOCATION_CELLS
+    {
         hurt(unit, SUFFOCATION_DAMAGE, step);
     }
-    if unit.buried_ticks.is_multiple_of(BURIED_RISE_TICKS) {
+    if unit.buried_ticks.is_multiple_of(BURIED_RISE_TICKS) && unit.rect().min_y > 0 {
         unit.pos.y -= Fx::from_int(1);
     }
     if unit.alive {
         apply_hazards(unit, world, step);
     }
     unit.watched_hp = unit.hp;
+}
+
+fn count_blocking(world: &Field, rect: IRect) -> u32 {
+    (rect.min_y..=rect.max_y)
+        .flat_map(|y| (rect.min_x..=rect.max_x).map(move |x| (x, y)))
+        .filter(|&(x, y)| world.is_blocking(x, y))
+        .count() as u32
 }
 
 fn apply_current(unit: &mut Unit, world: &Field, step: &mut UnitStep) {

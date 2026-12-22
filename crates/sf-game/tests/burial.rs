@@ -13,6 +13,8 @@ const GROUND_OFFSET: i32 = 70;
 const UNIT_X: i32 = 238;
 const BLOB_RADIUS: i32 = 12;
 const FREEDOM_TICKS: u32 = 300;
+const GRAIN_FREEDOM_TICKS: u32 = 60;
+const CEILING_TICKS: u32 = 1500;
 
 fn ground_top(world: &World) -> i32 {
     world.height() - GROUND_OFFSET
@@ -122,4 +124,38 @@ fn drilling_through_sand_never_suffocates() {
     }
     assert!(game.drill().is_none());
     assert!(game.units()[id].rect().max_y >= depth + 10);
+}
+
+#[test]
+fn a_single_stuck_grain_never_hurts() {
+    let cells = standing_unit(&flat_map()).rect();
+    for y in cells.min_y..=cells.max_y {
+        for x in cells.min_x..=cells.max_x {
+            let mut world = flat_map();
+            let mut unit = standing_unit(&world);
+            world.place(x, y, Material::Rock);
+            let freed = (1..GRAIN_FREEDOM_TICKS).any(|_| {
+                step_unit(&mut unit, &world, UnitControl::default(), 0, true);
+                unit.buried_ticks == 0 && !world.rect_blocked(unit.rect())
+            });
+            assert!(freed, "grain at {x},{y} trapped the unit");
+            assert_eq!(unit.hp, 100, "grain at {x},{y}");
+        }
+    }
+}
+
+#[test]
+fn a_buried_unit_never_leaves_the_grid_by_the_top() {
+    let mut world = flat_map();
+    let mut unit = standing_unit(&world);
+    unit.hp = 10_000;
+    let rect = unit.rect();
+    let column = IRect::new(rect.min_x - 3, 0, rect.max_x + 3, rect.max_y);
+    fill(&mut world, column, Material::Rock);
+    for elapsed in 0..CEILING_TICKS {
+        step_unit(&mut unit, &world, UnitControl::default(), 0, true);
+        assert!(unit.rect().min_y >= 0, "left the grid at tick {elapsed}");
+    }
+    assert_eq!(unit.rect().min_y, 0);
+    assert!(unit.hp < 10_000);
 }

@@ -30,6 +30,7 @@ pub const BURIED_NUDGE: i32 = 2;
 pub const BURIED_RISE_TICKS: u32 = 4;
 pub const SUFFOCATION_TICKS: u32 = 20;
 pub const SUFFOCATION_DAMAGE: i32 = 4;
+pub const SUFFOCATION_CELLS: u32 = 23;
 pub const OUTSIDE_REACH: i32 = 48;
 pub const OUTSIDE_DAMAGE: i32 = 2;
 pub const OUTSIDE_DAMAGE_TICKS: u32 = 30;
