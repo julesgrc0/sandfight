@@ -322,6 +322,11 @@ impl Game {
         self.events.push(GameEvent::PhaseChanged(phase));
     }
 
+    fn enter_resolve(&mut self) {
+        let limit = RESOLVE_MAX_TICKS + self.strike_ticks_left();
+        self.enter(Phase::Resolve, limit);
+    }
+
     fn step_seasons_in_turn(&mut self) {
         if matches!(
             self.phase,
@@ -372,7 +377,7 @@ impl Game {
                 });
             }
             Command::SkipTurn => {
-                self.enter(Phase::Resolve, RESOLVE_MAX_TICKS);
+                self.enter_resolve();
                 return false;
             }
         }
@@ -853,9 +858,9 @@ impl Game {
                 self.enter(Phase::Action, limit);
             }
             Phase::Action if expired || self.active_unit_dead() => {
-                self.enter(Phase::Resolve, RESOLVE_MAX_TICKS);
+                self.enter_resolve();
             }
-            Phase::Retreat if expired => self.enter(Phase::Resolve, RESOLVE_MAX_TICKS),
+            Phase::Retreat if expired => self.enter_resolve(),
             Phase::Resolve if expired || self.resolved() => self.finish_turn(),
             Phase::RoundOver if expired => self.finish_round(),
             _ => {}
@@ -1121,7 +1126,7 @@ impl Game {
             Phase::TurnIntro | Phase::Action | Phase::Retreat
         );
         if turn_running && self.active_player == Some(player) {
-            self.enter(Phase::Resolve, RESOLVE_MAX_TICKS);
+            self.enter_resolve();
         }
     }
 }

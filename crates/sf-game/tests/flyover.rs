@@ -717,3 +717,43 @@ fn every_drop_ends_with_all_units_on_the_ground() {
         }
     }
 }
+
+#[test]
+fn the_turn_never_ends_with_missiles_aboard() {
+    for (retreat_seconds, leaves) in [(3, true), (0, false)] {
+        let settings = GameSettings {
+            map_size: MapSize::Huge,
+            retreat_seconds,
+            crates: CrateRate::Off,
+            ..calm_settings()
+        };
+        let mut game = armed_game((1600, 648), settings);
+        let shooter = game.active_player().expect("active player");
+        call_strike(&mut game, 159);
+        if leaves {
+            game.forfeit(shooter);
+        }
+        let mut explosions = 0;
+        for _ in 0..2000 {
+            if matches!(game.phase(), Phase::TurnIntro | Phase::RoundOver) {
+                break;
+            }
+            game.step(&idle());
+            explosions += game
+                .drain_events()
+                .iter()
+                .filter(|event| matches!(event, GameEvent::Explosion { .. }))
+                .count();
+        }
+        assert!(matches!(game.phase(), Phase::TurnIntro | Phase::RoundOver));
+        assert!(strike_cargo_is_empty(&game), "{retreat_seconds} {leaves}");
+        assert!(game.projectiles().is_empty());
+        assert_eq!(explosions, AIRSTRIKE_MISSILES as usize);
+    }
+}
+
+fn strike_cargo_is_empty(game: &Game) -> bool {
+    game.flyovers()
+        .iter()
+        .all(|flyover| flyover.cargo.is_empty())
+}

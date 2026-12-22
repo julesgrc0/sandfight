@@ -170,6 +170,19 @@ impl Game {
         self.flyovers = flyovers;
     }
 
+    pub(crate) fn strike_ticks_left(&self) -> u32 {
+        let width = self.world.width();
+        self.flyovers
+            .iter()
+            .filter(|flyover| matches!(flyover.kind, FlyoverKind::Strike { .. }))
+            .filter_map(|flyover| {
+                let item = flyover.cargo.last()?;
+                Some(flyover.release_tick(width, self.cargo_x(item)))
+            })
+            .max()
+            .map_or(0, |at| at.saturating_sub(self.tick) as u32)
+    }
+
     pub(crate) fn release_aboard_units(&mut self) {
         let row = cargo_bay_row(self.world.height());
         let aboard: Vec<usize> = (0..self.units.len())
