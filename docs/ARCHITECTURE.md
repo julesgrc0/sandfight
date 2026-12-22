@@ -117,7 +117,7 @@ stateDiagram-v2
 - Mort subite : à partir du tour 20 (`sudden_death_turn`) la lave monte du fond de `SUDDEN_DEATH_RISE` = 4 rangées.
 - Fin de manche : quand un seul joueur a des unités vivantes ; `RoundOver` dure 240 ticks ; égalités : au plus `MAX_DRAWN_ROUNDS` = 3 manches nulles. Le match se joue en `rounds_to_win` manches gagnantes (2 par défaut). En terrain Généré la carte de la manche suivante est régénérée avec une graine dérivée de celle du monde et du numéro de manche ; en Dessiné le snapshot de départ est restauré.
 - Réglages par défaut : carte Moyenne 640x324 (Petite 416x216, Grande 864x432, Immense 1280x648), 4 joueurs au plus, 2 unités chacun, 100 PV (maximum `MAX_HP` = 200), vent et dégâts de chute actifs, caisses Normales, budget de construction illimité.
-- Caisses : tirées au début des tours, larguées par un avion cargo puis parachutées (soin de `CRATE_HEAL` = 25 PV ou une munition, 9 au plus).
+- Caisses : tirées au début des tours, larguées par un avion cargo puis parachutées (soin de `CRATE_HEAL` = 25 PV ou une munition, 9 au plus, pour l'unité qui la ramasse). Chaque unité a son propre inventaire, rétabli à chaque manche.
 
 ## Tour d'un joueur et caméra
 

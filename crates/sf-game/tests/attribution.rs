@@ -1,6 +1,7 @@
 mod support;
 
 use sf_core::{IRect, IVec2};
+use sf_game::tuning::{MINE_ARM_TICKS, MINE_FUSE_TICKS};
 use sf_game::{Buttons, Command, Game, GameEvent, GameSettings, Phase, TickInput, WeaponKind};
 use sf_sim::{Material, World};
 use support::{calm_settings, fill, flat_map, held, idle, to_phase};
@@ -141,4 +142,20 @@ fn attackers_are_forgotten_on_the_next_turn() {
     );
     to_phase(&mut game, Phase::TurnIntro);
     assert!(game.units().iter().all(|unit| unit.last_attacker.is_none()));
+}
+
+#[test]
+fn a_mine_names_its_owner_and_not_the_active_unit() {
+    let mut game = duel(&flat_map(), 100, PUNCHER_X, PUNCHER_X + 100);
+    let (active, owner) = shooter_and_victim(&game);
+    let unit = &game.units()[usize::from(active)];
+    let at = IVec2 {
+        x: unit.center().x,
+        y: unit.rect().max_y,
+    };
+    game.place_mine(at, owner);
+    let events = run(&mut game, MINE_ARM_TICKS + MINE_FUSE_TICKS + 30);
+    let authors = damage_authors(&events, active);
+    assert!(!authors.is_empty(), "the mine did not hurt");
+    assert!(authors.iter().all(|&by| by == Some(owner)), "{authors:?}");
 }

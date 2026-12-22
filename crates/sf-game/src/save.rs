@@ -169,6 +169,19 @@ impl Game {
         })
     }
 
+    fn owners_consistent(&self) -> bool {
+        let known = |id: u8| usize::from(id) < self.units.len();
+        self.mines.iter().all(|mine| known(mine.owner))
+            && self
+                .projectiles
+                .iter()
+                .all(|projectile| known(projectile.owner))
+            && self.flyovers.iter().all(|flyover| match flyover.kind {
+                FlyoverKind::Strike { owner } => known(owner),
+                _ => true,
+            })
+    }
+
     fn is_consistent(&self) -> bool {
         let per_player = usize::from(self.settings.units_per_player);
         let total = self.player_count * per_player;
@@ -191,6 +204,7 @@ impl Game {
             && self.active_player.is_none_or(|p| usize::from(p) < players)
             && self.last_player.is_none_or(|p| usize::from(p) < players)
             && self.flyovers_consistent()
+            && self.owners_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -302,14 +316,92 @@ fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
 
 #[cfg(test)]
 mod tests {
-    use crate::{Game, GameSettings};
+    use crate::flyover::{Cargo, FlyoverKind};
+    use crate::projectile::Projectile;
+    use crate::{Game, GameSettings, LoadError, Unit, WeaponKind};
+    use sf_core::IVec2;
     use sf_sim::World;
+
+    fn manned_game() -> Game {
+        let mut game = Game::new(GameSettings::default(), 2, &World::new(480, 270, 11), 3);
+        for id in 0..4 {
+            game.units
+                .push(Unit::new(id, id / 2, Default::default(), 100));
+        }
+        game
+    }
+
+    fn unknown_unit(game: &Game) -> u8 {
+        game.units.len() as u8
+    }
+
+    fn assert_corrupt(game: &Game) {
+        assert_eq!(Game::load(&game.save()).err(), Some(LoadError::Corrupt));
+    }
+
+    #[test]
+    fn load_rejects_an_unknown_attacker() {
+        let mut game = manned_game();
+        assert!(Game::load(&game.save()).is_ok());
+        game.units[0].last_attacker = Some(unknown_unit(&game));
+        assert_corrupt(&game);
+    }
+
+    #[test]
+    fn load_rejects_an_unknown_mine_owner() {
+        let mut game = manned_game();
+        game.place_mine(IVec2::default(), unknown_unit(&game) - 1);
+        assert!(Game::load(&game.save()).is_ok());
+        game.mines[0].owner = unknown_unit(&game);
+        assert_corrupt(&game);
+    }
+
+    #[test]
+    fn load_rejects_an_unknown_projectile_owner() {
+        let mut game = manned_game();
+        game.projectiles.push(Projectile {
+            weapon: WeaponKind::Rocket,
+            owner: unknown_unit(&game) - 1,
+            pos: Default::default(),
+            vel: Default::default(),
+            age: 0,
+            fuse: None,
+        });
+        assert!(Game::load(&game.save()).is_ok());
+        game.projectiles[0].owner = unknown_unit(&game);
+        assert_corrupt(&game);
+    }
+
+    #[test]
+    fn load_rejects_an_unknown_strike_owner() {
+        let mut game = manned_game();
+        let owner = unknown_unit(&game) - 1;
+        game.launch_flyover(
+            FlyoverKind::Strike { owner },
+            true,
+            vec![Cargo::Missile { x: 0 }],
+        );
+        assert!(Game::load(&game.save()).is_ok());
+        game.flyovers[0].kind = FlyoverKind::Strike {
+            owner: unknown_unit(&game),
+        };
+        assert_corrupt(&game);
+    }
+
+    #[test]
+    fn load_rejects_an_inventory_table_of_the_wrong_length() {
+        let game = manned_game();
+        for length in [2, 3, 5] {
+            let mut changed = game.clone();
+            changed.ammo.resize(length, changed.ammo[0]);
+            assert_corrupt(&changed);
+        }
+    }
 
     #[test]
     fn checksum_covers_every_new_field() {
         let mut game = Game::new(GameSettings::default(), 2, &World::new(480, 270, 11), 3);
-        game.units
-            .push(crate::Unit::new(0, 0, Default::default(), 100));
+        game.units.push(Unit::new(0, 0, Default::default(), 100));
         let changes: [fn(&mut Game); 1] = [|game| game.units[0].last_attacker = Some(0)];
         for change in changes {
             let mut changed = game.clone();

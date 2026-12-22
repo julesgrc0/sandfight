@@ -10,6 +10,7 @@ use sf_sim::Material;
 use support::{calm_settings, flat_map, held, idle, step_until, to_phase};
 
 const GROUND_OFFSET: i32 = 70;
+const SQUAD_SIZE: u8 = 4;
 
 fn duel_settings() -> GameSettings {
     GameSettings {
@@ -64,8 +65,6 @@ fn active_player(game: &Game) -> u8 {
 fn active_unit(game: &Game) -> u8 {
     game.active_unit().expect("active unit")
 }
-
-const SQUAD_SIZE: u8 = 4;
 
 fn squad_game() -> Game {
     let mut settings = GameSettings {

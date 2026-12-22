@@ -349,3 +349,13 @@ fn apply_explosion_carves_terrain() {
     assert_eq!(untouched.cells_removed, 0);
     assert_eq!(world.material(300, 200), Material::Rock);
 }
+
+#[test]
+fn an_authorless_explosion_keeps_the_known_attacker() {
+    let mut units = [unit_at_center(0, 100, 100, 100)];
+    let at = IVec2 { x: 100, y: 100 };
+    damage_units(&mut units, at, 10, 0, Fx::ZERO, Some(1));
+    assert_eq!(units[0].last_attacker, Some(1));
+    damage_units(&mut units, at, 10, 5, Fx::ZERO, None);
+    assert_eq!(units[0].last_attacker, Some(1));
+}
