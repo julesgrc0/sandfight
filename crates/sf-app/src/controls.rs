@@ -152,6 +152,7 @@ impl BattleControls {
 
     pub fn forget_taps(&mut self) {
         self.tapped = Buttons::empty();
+        self.settling = true;
     }
 
     pub fn queue_commands(&mut self, commands: Vec<Command>) {
@@ -1092,6 +1093,22 @@ mod tests {
         controls.input(&virtual_pressed(&[Action::Jump]), None, &game);
         controls.forget_taps();
         assert_eq!(controls.tick_buttons(Buttons::empty()), Buttons::empty());
+    }
+
+    #[test]
+    fn a_key_still_held_after_forgetting_taps_stays_muted_until_released() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.forget_taps();
+        let space = held(&[Key::Space]);
+        for _ in 0..2 {
+            assert_eq!(
+                controls.input(&space, None, &game).buttons,
+                Buttons::empty()
+            );
+        }
+        controls.input(&FrameInput::default(), None, &game);
+        assert_eq!(controls.input(&space, None, &game).buttons, Buttons::FIRE);
     }
 
     #[test]

@@ -32,10 +32,8 @@ export function splitLiftedTouches(canvas: HTMLElement): () => void {
 	const onLift = (event: TouchEvent) => {
 		if (!event.isTrusted) return;
 		if (event.type === 'touchend' && event.changedTouches.length < 2) return;
-		event.stopImmediatePropagation();
-		if (event.cancelable) event.preventDefault();
-		for (const step of liftedOneByOne([...event.touches], [...event.changedTouches])) {
-			canvas.dispatchEvent(
+		const lifts = liftedOneByOne([...event.touches], [...event.changedTouches]).map(
+			(step) =>
 				new TouchEvent('touchend', {
 					bubbles: true,
 					cancelable: true,
@@ -43,8 +41,10 @@ export function splitLiftedTouches(canvas: HTMLElement): () => void {
 					targetTouches: step.touches,
 					changedTouches: step.changed
 				})
-			);
-		}
+		);
+		event.stopImmediatePropagation();
+		if (event.cancelable) event.preventDefault();
+		for (const lift of lifts) canvas.dispatchEvent(lift);
 	};
 	canvas.addEventListener('touchend', onLift, true);
 	canvas.addEventListener('touchcancel', onLift, true);

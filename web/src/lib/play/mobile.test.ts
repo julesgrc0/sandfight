@@ -101,6 +101,37 @@ describe('splitLiftedTouches', () => {
 		}
 	});
 
+	it('keeps the original event when a synthetic touch is rejected', () => {
+		const rejected = class {
+			constructor() {
+				throw new TypeError('Illegal constructor');
+			}
+		};
+		const event = {
+			type: 'touchcancel',
+			isTrusted: true,
+			cancelable: true,
+			touches: [],
+			changedTouches: [4, 5],
+			stopImmediatePropagation: vi.fn(),
+			preventDefault: vi.fn()
+		};
+		const listeners = new Map<string, (event: unknown) => void>();
+		const canvas = {
+			addEventListener: (name: string, listener: (event: unknown) => void) => {
+				listeners.set(name, listener);
+			},
+			dispatchEvent: vi.fn()
+		};
+		vi.stubGlobal('TouchEvent', rejected);
+		splitLiftedTouches(canvas as unknown as HTMLElement);
+		expect(() => listeners.get('touchcancel')?.(event)).toThrow(TypeError);
+		vi.unstubAllGlobals();
+		expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
+		expect(event.preventDefault).not.toHaveBeenCalled();
+		expect(canvas.dispatchEvent).not.toHaveBeenCalled();
+	});
+
 	it('leaves a single lift and synthetic events alone', () => {
 		expect(lift('touchend', [], [4]).steps).toEqual([]);
 		expect(lift('touchend', [], [4, 5], false).steps).toEqual([]);
