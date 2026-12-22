@@ -287,12 +287,24 @@ struct MatchRun {
     scene_round: u32,
     whole_scene: MapScene,
     stale_view: bool,
+    rewound: bool,
     round_summary: Option<(u32, Option<u8>)>,
     match_winner: Option<u8>,
 }
 
 const ANNOUNCE_LIFT: i32 = 6;
 const DECOR_DUST_RADIUS: i32 = 2;
+
+fn starts_second_action(events: &[GameEvent]) -> bool {
+    events.iter().any(|event| {
+        matches!(
+            event,
+            GameEvent::TimeRewound {
+                stage: TimeStage::Second
+            }
+        )
+    })
+}
 
 fn local_human_turn(seats: &[Seat], source: &MatchSource, game: &Game) -> bool {
     let Some(active) = game.active_player() else {
@@ -1179,6 +1191,7 @@ impl App {
             scene_round: 0,
             whole_scene: MapScene::default(),
             stale_view: false,
+            rewound: false,
             round_summary: None,
             match_winner: None,
         });
@@ -2494,6 +2507,7 @@ impl App {
         let mut outcome = None;
         let events = online.drain_game_events();
         run.stale_view |= visible_from(&events) > 0;
+        run.rewound |= starts_second_action(&events);
         for event in events {
             match event {
                 GameEvent::RoundOver { winner } => run.round_summary = Some((round, winner)),
@@ -3031,7 +3045,7 @@ impl App {
         let mut outcome = None;
         let mut sim_seconds = 0.0;
         let mut blasts: Vec<(f32, f32)> = Vec::new();
-        let mut rewound = false;
+        let mut rewound = std::mem::take(&mut run.rewound);
         run.controls
             .queue_commands(std::mem::take(&mut human.commands));
         for _ in 0..steps {
@@ -3067,14 +3081,7 @@ impl App {
                 run.reset_view();
                 blasts.clear();
                 source = run.source.as_mut()?;
-                rewound |= events.iter().any(|event| {
-                    matches!(
-                        event,
-                        GameEvent::TimeRewound {
-                            stage: TimeStage::Second
-                        }
-                    )
-                });
+                rewound |= starts_second_action(&events);
             }
             run.reactions.observe(&events[visible..], source.game()?);
             for event in events.into_iter().skip(visible) {
@@ -3698,5 +3705,21 @@ impl App {
         }
         self.play_click();
         Some(ScreenEvent::Continue)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_second_departure_recenters_the_camera() {
+        let rewound = |stage| GameEvent::TimeRewound { stage };
+        assert!(starts_second_action(&[
+            GameEvent::UnitJumped { unit: 0 },
+            rewound(TimeStage::Second),
+        ]));
+        assert!(!starts_second_action(&[rewound(TimeStage::Choice)]));
+        assert!(!starts_second_action(&[]));
     }
 }
