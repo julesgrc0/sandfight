@@ -1,12 +1,71 @@
 use super::caves::CAVERN_FLOOR_MARGIN;
 use super::{BEDROCK_ROWS, Canvas, Terrain, decor};
 use sf_sim::Material;
+use std::cell::OnceCell;
 
 const SHELL: i32 = 3;
 const EDGE_MARGIN: i32 = 8;
 const SLOPE_SPAN: i32 = 5;
 const MAX_SLOPE: i32 = 4;
 const ROOF_ROWS: i32 = 2;
+
+pub(super) struct Ground<'a> {
+    canvas: &'a Canvas,
+    terrain: &'a Terrain,
+    wet: &'a [bool],
+    columns: Vec<OnceCell<Vec<u16>>>,
+}
+
+impl<'a> Ground<'a> {
+    pub(super) fn new(canvas: &'a Canvas, terrain: &'a Terrain, wet: &'a [bool]) -> Ground<'a> {
+        Ground {
+            canvas,
+            terrain,
+            wet,
+            columns: (0..canvas.width()).map(|_| OnceCell::new()).collect(),
+        }
+    }
+
+    fn diggable(&self, x: i32, y: i32) -> bool {
+        self.canvas.index(x, y).is_some_and(|index| {
+            matches!(
+                self.canvas.get(x, y),
+                Material::Dirt
+                    | Material::Rock
+                    | Material::Empty
+                    | Material::Grass
+                    | Material::Sand
+                    | Material::Ice
+            ) && !self.wet[index]
+                && !self.canvas.kept[index]
+                && !self.canvas.reserved[index]
+                && !self.canvas.built[index]
+        }) && !self
+            .terrain
+            .chambers
+            .iter()
+            .any(|chamber| chamber.contains(x, y))
+    }
+
+    pub(super) fn is_clear(&self, x: i32, top: i32, bottom: i32) -> bool {
+        if top > bottom {
+            return true;
+        }
+        if x < 0 || x >= self.canvas.width() || bottom >= self.canvas.height() {
+            return false;
+        }
+        let blocked = self.columns[x as usize].get_or_init(|| {
+            let mut count = 0;
+            let mut counts = vec![0];
+            for y in 0..self.canvas.height() {
+                count += u16::from(!self.diggable(x, y));
+                counts.push(count);
+            }
+            counts
+        });
+        blocked[bottom as usize + 1] == blocked[top as usize]
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Excavation {
@@ -25,49 +84,39 @@ impl Excavation {
     }
 
     fn shell(&self) -> Option<(i32, Vec<(i32, i32)>)> {
-        let left = self.cells.iter().map(|cell| cell.0).min()? - SHELL;
-        let right = self.cells.iter().map(|cell| cell.0).max()? + SHELL;
-        let mut spans = vec![(i32::MAX, i32::MIN); (right - left + 1) as usize];
+        let first = self.cells.iter().map(|cell| cell.0).min()?;
+        let last = self.cells.iter().map(|cell| cell.0).max()?;
+        let mut columns = vec![(i32::MAX, i32::MIN); (last - first + 1) as usize];
         for &(x, y, _) in &self.cells {
-            for offset in -SHELL..=SHELL {
-                let span = &mut spans[(x + offset - left) as usize];
-                *span = (span.0.min(y - SHELL), span.1.max(y + SHELL));
-            }
+            let column = &mut columns[(x - first) as usize];
+            *column = (column.0.min(y), column.1.max(y));
         }
-        Some((left, spans))
+        let spans = (-SHELL..columns.len() as i32 + SHELL)
+            .map(|offset| {
+                let from = (offset - SHELL).max(0) as usize;
+                let to = (offset + SHELL + 1).min(columns.len() as i32) as usize;
+                let (top, bottom) = columns[from..to]
+                    .iter()
+                    .fold((i32::MAX, i32::MIN), |span, column| {
+                        (span.0.min(column.0), span.1.max(column.1))
+                    });
+                (top - SHELL, bottom + SHELL)
+            })
+            .collect();
+        Some((first - SHELL, spans))
     }
 
-    pub(super) fn fits(&self, canvas: &Canvas, terrain: &Terrain, wet: &[bool]) -> bool {
+    pub(super) fn fits(&self, ground: &Ground) -> bool {
         let Some((left, spans)) = self.shell() else {
             return false;
         };
         let right = left + spans.len() as i32 - 1;
-        let deepest = canvas.height() - BEDROCK_ROWS - CAVERN_FLOOR_MARGIN;
-        if left < EDGE_MARGIN || right >= canvas.width() - EDGE_MARGIN {
+        let deepest = ground.canvas.height() - BEDROCK_ROWS - CAVERN_FLOOR_MARGIN;
+        if left < EDGE_MARGIN || right >= ground.canvas.width() - EDGE_MARGIN {
             return false;
         }
         (left..=right).zip(&spans).all(|(x, &(top, bottom))| {
-            let surface = terrain.surface_at(x);
-            bottom < deepest
-                && (top.max(surface)..=bottom).all(|y| {
-                    canvas.index(x, y).is_some_and(|index| {
-                        matches!(
-                            canvas.get(x, y),
-                            Material::Dirt
-                                | Material::Rock
-                                | Material::Empty
-                                | Material::Grass
-                                | Material::Sand
-                                | Material::Ice
-                        ) && !wet[index]
-                            && !canvas.kept[index]
-                            && !canvas.reserved[index]
-                            && !canvas.built[index]
-                    }) && !terrain
-                        .chambers
-                        .iter()
-                        .any(|chamber| chamber.contains(x, y))
-                })
+            bottom < deepest && ground.is_clear(x, top.max(ground.terrain.surface_at(x)), bottom)
         })
     }
 

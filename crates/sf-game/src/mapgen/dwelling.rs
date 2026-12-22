@@ -1,4 +1,4 @@
-use super::excavation::{Excavation, is_free_mouth, roofed};
+use super::excavation::{Excavation, Ground, is_free_mouth, roofed};
 use super::mines::{Column, exit_column, gallery, is_roofed, level, mouth_span, stairs};
 use super::{Canvas, Site, SiteKind, Terrain, Work};
 use crate::tuning::UNIT_HEIGHT;
@@ -56,14 +56,14 @@ impl Dwelling {
         self.descent.iter().chain(&self.room).copied().collect()
     }
 
-    fn fits(&self, canvas: &Canvas, terrain: &Terrain, wet: &[bool]) -> bool {
+    fn fits(&self, terrain: &Terrain, ground: &Ground) -> bool {
         let top = self.room[0].feet - ROOM_ROWS + 1 - LINING;
         is_roofed(terrain, &self.descent)
             && self
                 .room
                 .iter()
                 .all(|column| roofed(terrain, column.x, top))
-            && self.excavation().fits(canvas, terrain, wet)
+            && self.excavation().fits(ground)
     }
 }
 
@@ -74,7 +74,7 @@ struct Sketch {
     columns: i32,
 }
 
-fn plan(canvas: &Canvas, terrain: &Terrain, wet: &[bool], sketch: &Sketch) -> Option<Dwelling> {
+fn plan(canvas: &Canvas, terrain: &Terrain, ground: &Ground, sketch: &Sketch) -> Option<Dwelling> {
     let &Sketch { x, direction, .. } = sketch;
     let span = mouth_span(x, direction, x + direction * DROP.0);
     if !is_free_mouth(canvas, terrain, x, span) {
@@ -82,23 +82,39 @@ fn plan(canvas: &Canvas, terrain: &Terrain, wet: &[bool], sketch: &Sketch) -> Op
     }
     let feet = terrain.surface_at(x) - 1;
     for drop in (sketch.drop..=DROP.1).chain((DROP.0..sketch.drop).rev()) {
-        let mut columns = sketch.columns;
-        loop {
+        let build = |columns: i32| {
             let mut descent = Vec::new();
             stairs(&mut descent, (x, feet), direction, drop);
             let mut room = descent.clone();
             level(&mut room, direction, columns);
             let room = room.split_off(descent.len());
             let pillar = exit_column(terrain, &descent, direction);
-            let dwelling = Dwelling {
+            Dwelling {
                 descent,
                 room,
                 pillar,
                 x,
                 direction,
-            };
-            let span = mouth_span(x, direction, pillar + direction * DOOR_COLUMNS);
-            if is_free_mouth(canvas, terrain, x, span) && dwelling.fits(canvas, terrain, wet) {
+            }
+        };
+        let landing = x + direction * drop;
+        let below = feet + drop;
+        let hollow = [0, ROOM_COLUMNS.0 / 2, ROOM_COLUMNS.0]
+            .iter()
+            .all(|&along| {
+                let column = landing + direction * along;
+                let top = (below - ROOM_ROWS + 1).max(terrain.surface_at(column));
+                ground.is_clear(column, top, below)
+            });
+        if !hollow || !build(ROOM_COLUMNS.0).fits(terrain, ground) {
+            continue;
+        }
+        let mut columns = sketch.columns;
+        loop {
+            let dwelling = build(columns);
+            let far = dwelling.pillar + direction * DOOR_COLUMNS;
+            let span = mouth_span(x, direction, far);
+            if is_free_mouth(canvas, terrain, x, span) && dwelling.fits(terrain, ground) {
                 return Some(dwelling);
             }
             if columns == ROOM_COLUMNS.0 {
@@ -145,16 +161,17 @@ pub(super) fn dig(canvas: &mut Canvas, terrain: &mut Terrain, wet: &[bool], rng:
         return;
     }
     let (first, last) = terrain.inland;
-    for _ in 0..ATTEMPTS {
+    let ground = Ground::new(canvas, terrain, wet);
+    let planned = (0..ATTEMPTS).find_map(|_| {
         let sketch = Sketch {
             x: rng.range_i32(first, last),
             direction: if rng.chance(1, 2) { 1 } else { -1 },
             drop: rng.range_i32(DROP.0, DROP.1),
             columns: rng.range_i32(ROOM_COLUMNS.0, ROOM_COLUMNS.1),
         };
-        if let Some(dwelling) = plan(canvas, terrain, wet, &sketch) {
-            open(canvas, terrain, &dwelling);
-            return;
-        }
+        plan(canvas, terrain, &ground, &sketch)
+    });
+    if let Some(dwelling) = planned {
+        open(canvas, terrain, &dwelling);
     }
 }

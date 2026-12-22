@@ -1,4 +1,4 @@
-use super::excavation::{Excavation, is_free_mouth, roofed};
+use super::excavation::{Excavation, Ground, is_free_mouth, roofed};
 use super::{BEDROCK_ROWS, Canvas, Site, SiteKind, Terrain, Work};
 use crate::tuning::UNIT_HEIGHT;
 use sf_core::Rng;
@@ -123,8 +123,8 @@ impl Mine {
         excavation
     }
 
-    fn fits(&self, canvas: &Canvas, terrain: &Terrain, wet: &[bool]) -> bool {
-        is_roofed(terrain, &self.profile) && self.excavation(terrain).fits(canvas, terrain, wet)
+    fn fits(&self, terrain: &Terrain, ground: &Ground) -> bool {
+        is_roofed(terrain, &self.profile) && self.excavation(terrain).fits(ground)
     }
 }
 
@@ -144,7 +144,7 @@ fn reductions(drawn: i32, least: i32, step: i32) -> impl Iterator<Item = i32> + 
         .chain([least])
 }
 
-fn extend(canvas: &Canvas, terrain: &Terrain, wet: &[bool], mine: &mut Mine, sketch: &Sketch) {
+fn extend(terrain: &Terrain, ground: &Ground, mine: &mut Mine, sketch: &Sketch) {
     let direction = mine.direction;
     let tries = [sketch.drop, SIDE_DROP.0]
         .into_iter()
@@ -159,7 +159,7 @@ fn extend(canvas: &Canvas, terrain: &Terrain, wet: &[bool], mine: &mut Mine, ske
             ends: Vec::new(),
             ..*mine
         };
-        if candidate.fits(canvas, terrain, wet) {
+        if candidate.fits(terrain, ground) {
             mine.profile = candidate.profile;
             mine.ends.push(mine.profile.len());
             return;
@@ -167,7 +167,7 @@ fn extend(canvas: &Canvas, terrain: &Terrain, wet: &[bool], mine: &mut Mine, ske
     }
 }
 
-fn plan(canvas: &Canvas, terrain: &Terrain, wet: &[bool], sketch: &Sketch) -> Option<Mine> {
+fn plan(canvas: &Canvas, terrain: &Terrain, ground: &Ground, sketch: &Sketch) -> Option<Mine> {
     let &Sketch { x, direction, .. } = sketch;
     let span = mouth_span(x, direction, x + direction * DEPTH.0);
     if !is_free_mouth(canvas, terrain, x, span) {
@@ -176,6 +176,19 @@ fn plan(canvas: &Canvas, terrain: &Terrain, wet: &[bool], sketch: &Sketch) -> Op
     let feet = terrain.surface_at(x) - 1;
     for depth in reductions(sketch.depth, DEPTH.0, DEPTH_REDUCTION) {
         if feet + depth >= canvas.height() - BEDROCK_ROWS {
+            continue;
+        }
+        let mut shortest = Vec::new();
+        stairs(&mut shortest, (x, feet), direction, depth);
+        level(&mut shortest, direction, SHORTEST_MAIN);
+        let shortest = Mine {
+            profile: shortest,
+            ends: Vec::new(),
+            post: x,
+            x,
+            direction,
+        };
+        if !shortest.fits(terrain, ground) {
             continue;
         }
         for length in reductions(sketch.main, SHORTEST_MAIN, MAIN_REDUCTION) {
@@ -192,11 +205,11 @@ fn plan(canvas: &Canvas, terrain: &Terrain, wet: &[bool], sketch: &Sketch) -> Op
                 direction,
             };
             if !is_free_mouth(canvas, terrain, x, mouth_span(x, direction, post))
-                || !mine.fits(canvas, terrain, wet)
+                || !mine.fits(terrain, ground)
             {
                 continue;
             }
-            extend(canvas, terrain, wet, &mut mine, sketch);
+            extend(terrain, ground, &mut mine, sketch);
             return Some(mine);
         }
     }
@@ -266,12 +279,13 @@ pub(super) fn dig(canvas: &mut Canvas, terrain: &mut Terrain, wet: &[bool], rng:
         i32::from(width >= SURE_WIDTH)
     };
     for _ in 0..wanted {
-        for _ in 0..ATTEMPTS {
+        let ground = Ground::new(canvas, terrain, wet);
+        let planned = (0..ATTEMPTS).find_map(|_| {
             let sketch = sketch(terrain, rng);
-            if let Some(mine) = plan(canvas, terrain, wet, &sketch) {
-                open(canvas, terrain, &mine);
-                break;
-            }
+            plan(canvas, terrain, &ground, &sketch)
+        });
+        if let Some(mine) = planned {
+            open(canvas, terrain, &mine);
         }
     }
 }
