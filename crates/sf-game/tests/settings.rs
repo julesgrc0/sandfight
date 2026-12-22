@@ -31,12 +31,6 @@ const NEW_WEAPONS: [WeaponKind; 6] = [
     WeaponKind::FragGrenade,
 ];
 
-const LOCKED_WEAPONS: [WeaponKind; 1] = [WeaponKind::TimePill];
-
-fn reachable(count: i8) -> [i8; WeaponKind::COUNT] {
-    WeaponKind::ALL.map(|weapon| if weapon.available() { count } else { 0 })
-}
-
 #[test]
 fn defaults_match_design() {
     let settings = GameSettings::default();
@@ -58,12 +52,11 @@ fn defaults_match_design() {
         Material::paintable().collect::<Vec<_>>()
     );
     for weapon in WeaponKind::ALL {
-        let expected = if weapon.available() {
-            weapon.spec().default_ammo
-        } else {
-            0
-        };
-        assert_eq!(settings.ammo[weapon.index()], expected, "{weapon:?}");
+        assert_eq!(
+            settings.ammo[weapon.index()],
+            weapon.spec().default_ammo,
+            "{weapon:?}"
+        );
     }
     assert_eq!(GameSettings::ticks(3), 3 * TICKS_PER_SECOND);
     assert_eq!(CrateRate::Off.chance(), (0, 1));
@@ -97,7 +90,7 @@ fn sanitize_clamps_everything() {
     assert_eq!(low.rounds_to_win, 1);
     assert_eq!(low.build_budget, Some(50));
     assert_eq!(low.sudden_death_turn, Some(1));
-    assert_eq!(low.ammo, reachable(-1));
+    assert_eq!(low.ammo, [-1; WeaponKind::COUNT]);
 
     let high = extreme(false).sanitized();
     assert_eq!(high.max_players, 8);
@@ -109,7 +102,7 @@ fn sanitize_clamps_everything() {
     assert_eq!(high.rounds_to_win, 9);
     assert_eq!(high.build_budget, Some(1_000_000));
     assert_eq!(high.sudden_death_turn, Some(999));
-    assert_eq!(high.ammo, reachable(9));
+    assert_eq!(high.ammo, [9; WeaponKind::COUNT]);
 }
 
 #[test]
@@ -267,17 +260,15 @@ fn weapon_table() {
 }
 
 #[test]
-fn unavailable_weapons_stay_out_of_reach() {
-    let settings = GameSettings {
-        ammo: [9; WeaponKind::COUNT],
-        ..GameSettings::default()
-    };
-    let sanitized = settings.sanitized();
-    for weapon in WeaponKind::ALL {
-        let new = LOCKED_WEAPONS.contains(&weapon);
-        assert_eq!(weapon.available(), !new, "{weapon:?}");
-        let expected = if new { 0 } else { 9 };
-        assert_eq!(sanitized.ammo[weapon.index()], expected, "{weapon:?}");
+fn the_host_can_stock_every_new_weapon() {
+    for weapon in NEW_WEAPONS {
+        let mut ammo = [0; WeaponKind::COUNT];
+        ammo[weapon.index()] = 9;
+        let settings = GameSettings {
+            ammo,
+            ..GameSettings::default()
+        };
+        assert_eq!(settings.sanitized().ammo, ammo, "{weapon:?}");
     }
     assert_eq!(GameSettings::default(), GameSettings::default().sanitized());
 }

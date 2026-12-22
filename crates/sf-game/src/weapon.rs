@@ -316,10 +316,6 @@ impl WeaponKind {
         &SPECS[self.index()]
     }
 
-    pub fn available(self) -> bool {
-        self != WeaponKind::TimePill
-    }
-
     pub fn behavior(self) -> Behavior {
         match self {
             WeaponKind::Rocket => Behavior::Explosive,

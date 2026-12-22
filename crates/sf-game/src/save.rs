@@ -83,6 +83,7 @@ impl Game {
         hasher.write_u32(self.round);
         hasher.write_u32(self.drawn_rounds);
         self.write_arsenal(&mut hasher);
+        self.write_time_split(&mut hasher);
         hasher.write_u64(self.world.checksum());
         hasher.finish()
     }
@@ -151,6 +152,20 @@ impl Game {
             write_unit(hasher, &walker.body);
             hasher.write_u32(walker.ticks_left);
             hasher.write_u32(walker.stuck);
+        }
+    }
+
+    fn write_time_split(&self, hasher: &mut StateHasher) {
+        match &self.time_split {
+            Some(split) => {
+                hasher.write_u8(1);
+                hasher.write_u8(split.owner);
+                hasher.write_u8(split.stage as u8);
+                hasher.write_u8(split.shown);
+                hasher.write_u8(split.forfeited);
+                hasher.write_u64(split.sum);
+            }
+            None => hasher.write_u8(0),
         }
     }
 
@@ -444,7 +459,8 @@ mod tests {
     use crate::projectile::Projectile;
     use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
     use crate::{
-        Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, Unit, Walker, WeaponKind,
+        Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
+        Unit, Walker, WeaponKind,
     };
     use sf_core::{Fx, IVec2};
     use sf_sim::World;
@@ -812,7 +828,21 @@ mod tests {
         });
         game.launch_flyover(FlyoverKind::Supply, true, Vec::new());
         game.walkers.push(walker());
-        let changes: [fn(&mut Game); 11] = [
+        game.time_split = Some(TimeSplit {
+            owner: 0,
+            stage: TimeStage::First,
+            shown: 0,
+            forfeited: 0,
+            stored: vec![1],
+            sum: 2,
+        });
+        let changes: [fn(&mut Game); 17] = [
+            |game| game.time_split = None,
+            |game| split(game).owner = 1,
+            |game| split(game).stage = TimeStage::Second,
+            |game| split(game).shown = 1,
+            |game| split(game).forfeited = 1,
+            |game| split(game).sum = 3,
             |game| game.walkers.clear(),
             |game| game.walkers[0].owner = 1,
             |game| game.walkers[0].body.pos.x += Fx::ONE,
@@ -836,5 +866,12 @@ mod tests {
             change(&mut changed);
             assert_ne!(changed.checksum(), game.checksum());
         }
+        let mut other_bytes = game.clone();
+        split(&mut other_bytes).stored = vec![9, 9];
+        assert_eq!(other_bytes.checksum(), game.checksum());
+    }
+
+    fn split(game: &mut Game) -> &mut TimeSplit {
+        game.time_split.as_mut().expect("split")
     }
 }

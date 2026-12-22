@@ -174,22 +174,6 @@ fn fired(events: &[GameEvent], wanted: WeaponKind) -> usize {
 }
 
 #[test]
-fn an_unavailable_weapon_cannot_be_selected() {
-    let mut settings = duel_settings();
-    settings.ammo = [9; WeaponKind::COUNT];
-    let mut game = action_game(settings);
-    let before = game.selected_weapon();
-    for weapon in WeaponKind::ALL
-        .into_iter()
-        .filter(|weapon| !weapon.available())
-    {
-        game.step(&command(Command::SelectWeapon(weapon)));
-        assert_eq!(game.selected_weapon(), before, "{weapon:?}");
-        assert!(game.projectiles().is_empty(), "{weapon:?}");
-    }
-}
-
-#[test]
 fn a_two_shot_weapon_fires_twice_with_one_round() {
     let mut settings = duel_settings();
     settings.ammo[WeaponKind::Rifle.index()] = 1;
@@ -235,7 +219,7 @@ fn an_emptied_weapon_cannot_be_selected_again() {
 fn every_power_weapon_charges_and_fires() {
     for weapon in WeaponKind::ALL
         .into_iter()
-        .filter(|weapon| weapon.available() && weapon.spec().aiming.charges())
+        .filter(|weapon| weapon.spec().aiming.charges())
     {
         let mut game = action_game(duel_settings());
         select(&mut game, weapon);

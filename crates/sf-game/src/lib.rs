@@ -23,6 +23,7 @@ pub mod season;
 pub mod settings;
 pub mod spawn;
 pub mod stress;
+pub mod time_split;
 pub mod trajectory;
 pub mod tuning;
 pub mod unit;
@@ -47,6 +48,7 @@ pub use scene::{DecorForm, DecorKind, DecorLook, DecorSprite, MapScene, decor_lo
 pub use season::{Season, SeasonMode};
 pub use settings::{AimGuide, CrateRate, GameSettings, MapSize, TerrainMode};
 pub use spawn::drop_positions;
+pub use time_split::{TIME_CHOICE_GUARD_TICKS, TIME_CHOICE_TICKS, TimeSplit, TimeStage};
 pub use trajectory::{Trajectory, aim_trajectory, sight_line};
 pub use tuning::*;
 pub use unit::{

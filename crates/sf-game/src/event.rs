@@ -2,6 +2,7 @@ use crate::flyover::FlyoverKind;
 use crate::game::Phase;
 use crate::objects::CrateKind;
 use crate::season::Season;
+use crate::time_split::TimeStage;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 use sf_core::IVec2;
@@ -112,6 +113,18 @@ pub enum GameEvent {
         kind: FlyoverKind,
     },
     ProjectileLost,
+    TimePillTaken {
+        unit: u8,
+    },
+    TimeRewound {
+        stage: TimeStage,
+    },
+    FutureShown {
+        index: u8,
+    },
+    FutureChosen {
+        index: u8,
+    },
     RoundOver {
         winner: Option<u8>,
     },

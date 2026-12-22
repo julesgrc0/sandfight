@@ -134,11 +134,7 @@ fn default_materials() -> Vec<Material> {
 }
 
 fn default_ammo() -> [i8; WeaponKind::COUNT] {
-    WeaponKind::ALL.map(|weapon| stock(weapon, weapon.spec().default_ammo))
-}
-
-fn stock(weapon: WeaponKind, count: i8) -> i8 {
-    if weapon.available() { count } else { 0 }
+    WeaponKind::ALL.map(|weapon| weapon.spec().default_ammo)
 }
 
 impl Default for GameSettings {
@@ -177,8 +173,7 @@ impl GameSettings {
         if materials.is_empty() {
             materials = default_materials();
         }
-        let mut ammo =
-            WeaponKind::ALL.map(|weapon| stock(weapon, self.ammo[weapon.index()].clamp(-1, 9)));
+        let mut ammo = self.ammo.map(|count| count.clamp(-1, 9));
         if ammo.iter().all(|&count| count == 0) {
             ammo = default_ammo();
         }

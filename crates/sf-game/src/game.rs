@@ -12,6 +12,7 @@ use crate::scene::MapScene;
 use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
+use crate::time_split::TimeSplit;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
     ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, DROP_MAX_TICKS,
@@ -42,6 +43,7 @@ pub enum Phase {
     Resolve,
     RoundOver,
     MatchOver,
+    TimeChoice,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -87,6 +89,7 @@ pub struct Game {
     pub(crate) season: Option<Season>,
     pub(crate) flyovers: Vec<Flyover>,
     pub(crate) walkers: Vec<Walker>,
+    pub(crate) time_split: Option<TimeSplit>,
     #[serde(skip)]
     pub(crate) scene: MapScene,
 }
@@ -184,6 +187,7 @@ impl Game {
             season: None,
             flyovers: Vec::new(),
             walkers: Vec::new(),
+            time_split: None,
             scene: MapScene::scan(map, map.seed()),
             settings,
         };
@@ -193,6 +197,12 @@ impl Game {
 
     pub fn step(&mut self, input: &TickInput) {
         if self.phase == Phase::MatchOver {
+            self.tick += 1;
+            return;
+        }
+        if self.phase == Phase::TimeChoice {
+            self.step_time_choice(input.buttons);
+            self.previous_buttons = input.buttons;
             self.tick += 1;
             return;
         }
@@ -211,6 +221,7 @@ impl Game {
         self.step_world();
         self.drop_broken_holds();
         self.advance_phase();
+        self.open_time_split();
         self.previous_buttons = input.buttons;
         self.tick += 1;
     }
@@ -328,11 +339,16 @@ impl Game {
         std::mem::take(&mut self.events)
     }
 
-    fn enter(&mut self, phase: Phase, limit: u32) {
+    pub(crate) fn enter(&mut self, phase: Phase, limit: u32) {
         self.phase = phase;
         self.phase_elapsed = 0;
         self.phase_limit = limit;
         self.events.push(GameEvent::PhaseChanged(phase));
+    }
+
+    pub(crate) fn enter_action(&mut self) {
+        let limit = GameSettings::ticks(self.settings.turn_seconds);
+        self.enter(Phase::Action, limit);
     }
 
     fn enter_resolve(&mut self) {
@@ -445,6 +461,7 @@ impl Game {
             Behavior::Drill => self.start_drill(index),
             Behavior::Grapple => self.throw_hook(index),
             Behavior::Mine => self.lay_mine(index),
+            Behavior::TimePill => self.swallow_time_pill(index),
             Behavior::Teleport => {
                 if let Some(target) = target {
                     self.teleport(index, target);
@@ -935,15 +952,12 @@ impl Game {
                 self.start_turn();
             }
             Phase::Drop if self.all_grounded() => self.start_turn(),
-            Phase::TurnIntro if expired => {
-                let limit = GameSettings::ticks(self.settings.turn_seconds);
-                self.enter(Phase::Action, limit);
-            }
+            Phase::TurnIntro if expired => self.enter_action(),
             Phase::Action if expired || self.active_unit_dead() => {
                 self.enter_resolve();
             }
             Phase::Retreat if expired => self.enter_resolve(),
-            Phase::Resolve if expired || self.resolved() => self.finish_turn(),
+            Phase::Resolve if expired || self.resolved() => self.finish_resolve(),
             Phase::RoundOver if expired => self.finish_round(),
             _ => {}
         }
@@ -1091,7 +1105,7 @@ impl Game {
         (player * per_player + slot) as u8
     }
 
-    fn finish_turn(&mut self) {
+    pub(crate) fn finish_turn(&mut self) {
         let living = self.living_players();
         if living.len() > 1 {
             self.start_turn();
@@ -1167,6 +1181,7 @@ impl Game {
         self.bury_crates(&buried);
         self.flyovers.clear();
         self.walkers.clear();
+        self.time_split = None;
         self.turns_played = 0;
         self.lava_level = 0;
         self.begin_season();

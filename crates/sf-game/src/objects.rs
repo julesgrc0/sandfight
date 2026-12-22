@@ -121,7 +121,7 @@ impl Game {
     fn draw_ammo_kind(&mut self) -> CrateKind {
         let stocked: Vec<WeaponKind> = WeaponKind::ALL
             .into_iter()
-            .filter(|weapon| weapon.available() && self.settings.ammo[weapon.index()] >= 0)
+            .filter(|weapon| self.settings.ammo[weapon.index()] >= 0)
             .collect();
         if stocked.is_empty() {
             return CrateKind::Health;
@@ -261,19 +261,31 @@ mod tests {
     use crate::mapgen::generate;
     use crate::settings::{CrateRate, GameSettings, TerrainMode};
     use crate::spawn::land_span;
+    use crate::weapon::WeaponKind;
 
     const SEEDS: u64 = 6;
     const ATTEMPTS: u32 = 40;
 
     #[test]
-    fn crates_never_hold_an_unavailable_weapon() {
+    fn crates_hold_every_new_weapon() {
         let settings = GameSettings::default();
         let world = generate(&settings, 2, 0);
         let mut game = Game::new(settings, 2, &world, 0);
+        let mut drawn = Vec::new();
         for _ in 0..500 {
             if let CrateKind::Ammo(weapon) = game.draw_ammo_kind() {
-                assert!(weapon.available(), "{weapon:?}");
+                drawn.push(weapon);
             }
+        }
+        for weapon in [
+            WeaponKind::Grapple,
+            WeaponKind::TimePill,
+            WeaponKind::AtomicBomb,
+            WeaponKind::XRay,
+            WeaponKind::Clone,
+            WeaponKind::FragGrenade,
+        ] {
+            assert!(drawn.contains(&weapon), "{weapon:?}");
         }
     }
 
