@@ -12,7 +12,7 @@ use crate::camera::{Camera, PanMotion};
 use crate::camera_mode::{CameraIntent, PointerGesture, Tracking, TurnFacts};
 use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
-use crate::cues::{cue_for, match_end_cue, timer_cue};
+use crate::cues::{cues_for_tick, match_end_cue, timer_cue};
 use crate::dev::DEV_TOOLS;
 use crate::dev::chat_view::ChatEvent;
 use crate::dev::playground::Playground;
@@ -34,7 +34,7 @@ use crate::graphics::GraphicsSettings;
 use crate::graphics::{IS_WEB, ParticleLevel, Preset};
 use crate::hotseat::HotSeatBuild;
 use crate::hud::{
-    hud_layout, player_name, round_title, score_lines, team_totals, timer_is_urgent,
+    hud_layout, player_name, round_title, score_lines, team_totals, timer_is_urgent, timer_seconds,
     weapon_card_band, winner_label,
 };
 use crate::hud_anim::HudAnim;
@@ -86,6 +86,10 @@ use crate::spectator::{
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats, battle_lines};
 use crate::theme::theme;
+use crate::time_shader::{TimeFrame, TimeScreen, time_look};
+use crate::time_view::{
+    TimeOverlay, TimeOverlayView, Transients, choice_buttons, draw_time_overlay, visible_from,
+};
 use crate::timestep::Timestep;
 use crate::touch::pad_layout;
 use crate::touch_view::{PadSpec, PadView, TouchRuntime, draw_pad};
@@ -101,7 +105,7 @@ use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
-use sf_game::{Game, GameEvent, GameSettings, MapScene, Season, TickInput, WIND_MAX};
+use sf_game::{Game, GameEvent, GameSettings, MapScene, Phase, Season, TickInput, WIND_MAX};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -346,6 +350,34 @@ fn watching_now(run: &MatchRun) -> bool {
     )
 }
 
+struct WorldPass<'a> {
+    sky: Rgba,
+    grid: &'a GridView,
+    battle: &'a BattleView,
+    ui: &'a UiResources,
+    frame: WorldFrame<'a>,
+    scenery: Option<(&'a SceneryView, &'a Scenery)>,
+}
+
+impl WorldPass<'_> {
+    fn draw(&self, d: &mut impl RaylibDraw) {
+        let camera = self.frame.camera;
+        let viewport = self.frame.viewport;
+        d.clear_background(color(self.sky));
+        draw_stats::section(Category::World);
+        self.grid.draw(d, camera, &viewport);
+        self.battle.draw_world(d, self.ui, &self.frame);
+        if let Some((scenery_view, scenery)) = self.scenery {
+            draw_stats::section(Category::Scenery);
+            let origin = (viewport.x, viewport.y);
+            scenery_view.draw_foreground(d, scenery, camera.zoom, &|cell| {
+                let point = camera.cell_to_screen(cell, (viewport.w, viewport.h));
+                (point.0 + origin.0, point.1 + origin.1)
+            });
+        }
+    }
+}
+
 fn canvas_of<'a>(
     build: &'a mut Option<HotSeatBuild>,
     source: &'a mut Option<MatchSource>,
@@ -458,6 +490,7 @@ pub struct App {
     key_pan: PanMotion,
     battle: BattleView,
     scenery_view: SceneryView,
+    time_screen: TimeScreen,
     quit_requested: bool,
     escape: EscapeLatch,
     escape_pressed: bool,
@@ -581,6 +614,7 @@ impl App {
             key_pan: PanMotion::default(),
             battle,
             scenery_view,
+            time_screen: TimeScreen::default(),
             quit_requested: false,
             escape: EscapeLatch::default(),
             escape_pressed: false,
@@ -2761,6 +2795,16 @@ impl App {
             }
         }
         run.controls.set_layout(hud.clone());
+        let top = hud.top_bar.y + hud.top_bar.h;
+        let choosing = run
+            .source
+            .as_ref()
+            .and_then(|source| Some((source, source.game()?)))
+            .filter(|(source, game)| {
+                game.phase() == Phase::TimeChoice && local_human_turn(&run.seats, source, game)
+            })
+            .map(|_| choice_buttons(screen, scale, top));
+        run.controls.set_choice_buttons(choosing);
         run.controls.pad_menu_step(self.pad_frame.step);
         let mut pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
         pad.options_only = watching;
@@ -2882,6 +2926,9 @@ impl App {
             run.pointer = PointerGesture::default();
         } else {
             let over_hud = chat_was_open
+                || choosing.is_some_and(|buttons| {
+                    buttons.iter().any(|button| button.contains(input.mouse))
+                })
                 || run.controls.menu_open()
                 || hud.top_bar.contains(input.mouse)
                 || hud.weapon_card.contains(input.mouse);
@@ -2951,7 +2998,7 @@ impl App {
             run.motion.capture(source.game()?);
             let started = self.rl.get_time();
             source.advance(TickInput {
-                buttons: human.buttons,
+                buttons: run.controls.tick_buttons(human.buttons),
                 commands,
             });
             sim_seconds += self.rl.get_time() - started;
@@ -2969,13 +3016,34 @@ impl App {
             let tick = game.tick();
             let round = game.round();
             let events = source.drain_events();
-            run.reactions.observe(&events, source.game()?);
-            for event in events {
-                if let Some(cue) = cue_for(&event)
-                    && let Some(audio) = &self.audio
-                {
+            if let Some(audio) = &self.audio {
+                for cue in cues_for_tick(&events) {
                     audio.play(cue);
                 }
+            }
+            let visible = visible_from(&events);
+            if visible > 0 {
+                Transients {
+                    motion: &mut run.motion,
+                    particles: &mut run.particles,
+                    ripples: &mut run.ripples,
+                    reactions: &mut run.reactions,
+                    effects: &mut run.effects,
+                    tracker: &mut run.tracker,
+                    aim_guide: &mut run.aim_guide,
+                    power_marks: &mut run.power_marks,
+                    hud_anim: &mut run.hud_anim,
+                }
+                .clear();
+                run.grid.invalidate();
+                blasts.clear();
+                let game = source.game()?;
+                run.scene_round = game.round();
+                run.scene = game.scene().clone();
+                let _ = run.scene.prune(game.world(), game.world().bounds());
+            }
+            run.reactions.observe(&events[visible..], source.game()?);
+            for event in events.into_iter().skip(visible) {
                 match event {
                     GameEvent::Beam { from, to, .. } => {
                         run.effects.beam((from.x, from.y), (to.x, to.y));
@@ -3126,7 +3194,11 @@ impl App {
             .season_banner
             .map(|(season, left)| (season, left - dt))
             .filter(|&(_, left)| left > 0.0);
-        let alpha = run.timestep.alpha();
+        let alpha = if game.phase() == Phase::TimeChoice {
+            0.0
+        } else {
+            run.timestep.alpha()
+        };
         let world_size = (game.world().width(), game.world().height());
         let own_turn = !watching && game.active_player().is_some();
         let unit_center = active_unit_center(game);
@@ -3363,15 +3435,14 @@ impl App {
             .aim_guide
             .refresh(game, game.settings().aim_guide, local_turn);
         let veil = self.veil();
-        let mut raw = self.rl.begin_drawing(&self.thread);
-        let mut d = CountingDraw::new(&mut raw);
-        d.clear_background(color(sky));
-        draw_stats::section(Category::World);
-        run.grid.draw(&mut d, &view_camera, &viewport);
-        self.battle.draw_world(
-            &mut d,
-            &self.ui,
-            &WorldFrame {
+        let future = time_look(game.time_split());
+        self.time_screen.advance(future.is_some(), dt);
+        let world = WorldPass {
+            sky,
+            grid: &run.grid,
+            battle: &self.battle,
+            ui: &self.ui,
+            frame: WorldFrame {
                 game,
                 camera: &view_camera,
                 viewport,
@@ -3392,14 +3463,30 @@ impl App {
                 ripples: &run.ripples,
                 scale,
             },
-        );
-        if let Some(scenery) = scenery {
-            draw_stats::section(Category::Scenery);
-            let origin = (viewport.x, viewport.y);
-            scenery_view.draw_foreground(&mut d, scenery, view_camera.zoom, &|cell| {
-                let point = view_camera.cell_to_screen(cell, (viewport.w, viewport.h));
-                (point.0 + origin.0, point.1 + origin.1)
-            });
+            scenery: scenery.map(|scenery| (scenery_view, scenery)),
+        };
+        if future.is_some() {
+            let target = self.time_screen.prepare(&mut self.rl, &self.thread, screen);
+            let mut texture = self.rl.begin_texture_mode(&self.thread, target);
+            world.draw(&mut CountingDraw::new(&mut texture));
+        }
+        let mut raw = self.rl.begin_drawing(&self.thread);
+        let mut d = CountingDraw::new(&mut raw);
+        match future {
+            None => world.draw(&mut d),
+            Some(look) => {
+                d.clear_background(color(sky));
+                self.time_screen.present(
+                    &mut d,
+                    &TimeFrame {
+                        look,
+                        screen,
+                        scale,
+                        clock: run.clock,
+                        animated: graphics.animations,
+                    },
+                );
+            }
         }
         draw_stats::section(Category::Effects);
         let flash = run.effects.flash_alpha(graphics.screen_shake);
@@ -3458,6 +3545,32 @@ impl App {
                 season,
                 left,
                 scale,
+            );
+        }
+        if let Some(look) = future {
+            let overlay = match game.time_split() {
+                Some(split) if game.phase() == Phase::TimeChoice => {
+                    if local_turn {
+                        TimeOverlay::Choosing {
+                            shown: split.shown,
+                            seconds: timer_seconds(game.phase_ticks_left()),
+                        }
+                    } else {
+                        TimeOverlay::Waiting
+                    }
+                }
+                _ => TimeOverlay::Playing,
+            };
+            draw_time_overlay(
+                &mut d,
+                &self.ui,
+                &TimeOverlayView {
+                    overlay,
+                    look,
+                    screen,
+                    scale,
+                    top,
+                },
             );
         }
         if self.touch.shown() {

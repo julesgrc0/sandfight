@@ -134,6 +134,12 @@ La pilule sépare le tour en deux actions jouées depuis le même instant (`time
 - Abandons : le départ du joueur propriétaire ferme la séparation et le futur affiché devient réel ; le départ d'un autre joueur est retenu dans un masque, réappliqué après chaque retour en arrière pour que ses unités restent mortes.
 - Taille : sur carte Immense (terrain généré, 4 joueurs, graine 7), la sauvegarde pendant la seconde action pèse 3,1 Mo et le message `Resync` 1,5 Mo, pour une limite `MAX_MESSAGE` de 8 Mio.
 
+Affichage dans l'application :
+
+- Apparence : `time_look` ne lit que `game.time_split()` (futur 1 cyan, futur 2 orange), donc tous les pairs voient le même futur, y compris après un `Resync`. Le monde et le premier plan du décor sont dessinés dans une texture puis sous le shader `sf-assets/data/shaders/time.fs` (`time_shader.rs`) ; l'interface est dessinée ensuite. Sans shader utilisable, la texture est seulement teintée.
+- Choix : le bandeau et les boutons sont dans `time_view.rs` ; un bouton pressé vaut un tick de `LEFT`, `RIGHT` ou `FIRE`, ajouté par `controls.rs` au premier tick simulé.
+- Changement de futur : à la réception de `TimeRewound`, `FutureShown` ou `FutureChosen`, les effets transitoires, l'interpolation, les bulles, les barres de vie, le guide de visée, les marques de puissance, le terrain affiché et le décor repartent de l'état courant ; les événements antérieurs du même tick n'ont aucun effet visible.
+
 ## Tour d'un joueur et caméra
 
 Pendant son propre tour le joueur local est en caméra libre : glisser, molette, pincement et touches déplacent la caméra sans retour automatique. Trois cas la reprennent (`camera_mode.rs`) : le glissement initial vers l'unité active au début du tour (abandonné après 2,5 s), le suivi du tir jusqu'à l'impact, le suivi d'un transport. Un déplacement manuel annule le suivi du projectile. L'action `CenterOnUnit` (C, L3) recentre une fois. Le glisser ne devient un déplacement qu'au-delà de 6 pixels (`DRAG_THRESHOLD`) ; en dessous c'est un clic, différé au relâchement hors HUD. Un appui sur le HUD clique tout de suite et ne déplace jamais la caméra ; un second doigt annule le clic en attente.

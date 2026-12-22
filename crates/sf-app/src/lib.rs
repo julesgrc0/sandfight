@@ -75,6 +75,8 @@ pub mod stats;
 #[cfg(test)]
 mod test_game;
 pub mod theme;
+pub mod time_shader;
+pub mod time_view;
 pub mod timestep;
 pub mod touch;
 pub mod touch_settings;

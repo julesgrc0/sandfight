@@ -34,3 +34,56 @@ pub fn game_in_action() -> Game {
     }
     game
 }
+
+fn skip_action(game: &mut Game) {
+    game.step(&TickInput::default());
+    game.step(&TickInput {
+        buttons: sf_game::Buttons::empty(),
+        commands: vec![sf_game::Command::SkipTurn],
+    });
+}
+
+fn step_to(game: &mut Game, done: impl Fn(&Game) -> bool) {
+    for _ in 0..5000 {
+        if done(game) {
+            return;
+        }
+        game.step(&TickInput::default());
+    }
+    panic!("never reached: {:?}", game.phase());
+}
+
+pub fn game_in_first_future() -> Game {
+    let mut game = game_in_action();
+    game.step(&TickInput {
+        buttons: sf_game::Buttons::empty(),
+        commands: vec![sf_game::Command::SelectWeapon(
+            sf_game::WeaponKind::TimePill,
+        )],
+    });
+    game.step(&TickInput {
+        buttons: sf_game::Buttons::FIRE,
+        commands: Vec::new(),
+    });
+    assert!(game.time_split().is_some());
+    game
+}
+
+pub fn game_in_second_future() -> Game {
+    let mut game = game_in_first_future();
+    skip_action(&mut game);
+    step_to(&mut game, |game| {
+        game.phase() == sf_game::Phase::Action
+            && game
+                .time_split()
+                .is_some_and(|split| split.stage == sf_game::TimeStage::Second)
+    });
+    game
+}
+
+pub fn game_in_time_choice() -> Game {
+    let mut game = game_in_second_future();
+    skip_action(&mut game);
+    step_to(&mut game, |game| game.phase() == sf_game::Phase::TimeChoice);
+    game
+}

@@ -46,8 +46,22 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::MineTriggered { .. } => Some(Sfx::MineBeep),
         GameEvent::CrateDropped { .. } => Some(Sfx::CrateDrop),
         GameEvent::CratePicked { .. } => Some(Sfx::Pickup),
+        GameEvent::TimePillTaken { .. }
+        | GameEvent::TimeRewound { .. }
+        | GameEvent::FutureShown { .. } => Some(Sfx::TimeShift),
+        GameEvent::FutureChosen { .. } => Some(Sfx::UiConfirm),
         _ => None,
     }
+}
+
+pub fn cues_for_tick(events: &[GameEvent]) -> Vec<Sfx> {
+    let mut cues: Vec<Sfx> = Vec::new();
+    for cue in events.iter().filter_map(cue_for) {
+        if cue != Sfx::TimeShift || !cues.contains(&cue) {
+            cues.push(cue);
+        }
+    }
+    cues
 }
 
 pub fn timer_cue(phase: Phase, ticks_left: u32) -> Option<Sfx> {
@@ -66,7 +80,7 @@ pub fn match_end_cue(winner: Option<u8>, seats: &[Seat]) -> Sfx {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_game::{BotLevel, CrateKind};
+    use sf_game::{BotLevel, CrateKind, TimeStage};
 
     #[test]
     fn turn_start_plays_the_jingle() {
@@ -244,5 +258,26 @@ mod tests {
         for (event, expected) in cases {
             assert_eq!(cue_for(&event), expected, "{event:?}");
         }
+    }
+
+    #[test]
+    fn time_events_share_one_shift_per_tick() {
+        let events = [
+            GameEvent::TimeRewound {
+                stage: TimeStage::Choice,
+            },
+            GameEvent::FutureShown { index: 1 },
+        ];
+        assert_eq!(cues_for_tick(&events), [Sfx::TimeShift]);
+        assert_eq!(
+            cue_for(&GameEvent::TimePillTaken { unit: 0 }),
+            Some(Sfx::TimeShift)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::FutureChosen { index: 0 }),
+            Some(Sfx::UiConfirm)
+        );
+        let hurt = GameEvent::UnitJumped { unit: 0 };
+        assert_eq!(cues_for_tick(&[hurt.clone(), hurt]), [Sfx::Jump, Sfx::Jump]);
     }
 }

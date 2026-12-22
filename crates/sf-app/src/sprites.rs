@@ -173,6 +173,10 @@ impl UnitTracker {
         UnitTracker::default()
     }
 
+    pub fn clear(&mut self) {
+        *self = UnitTracker::default();
+    }
+
     fn fit(&mut self, len: usize) {
         if self.hurt_until.len() < len {
             self.hurt_until.resize(len, 0);

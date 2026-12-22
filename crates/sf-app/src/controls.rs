@@ -1,6 +1,7 @@
 use crate::bindings::{Action, Bindings};
 use crate::hud::HudLayout;
 use crate::input::FrameInput;
+use crate::layout::Rect;
 use crate::nav::{Dir, Zone, move_focus};
 use sf_core::IVec2;
 use sf_game::{Aiming, Buttons, Command, Game, Phase, TickInput, WeaponKind};
@@ -15,6 +16,8 @@ const BUTTON_ACTIONS: [(Action, Buttons); 8] = [
     (Action::Fire, Buttons::FIRE),
     (Action::Precise, Buttons::PRECISE),
 ];
+
+const CHOICE_KEYS: [Buttons; 3] = [Buttons::LEFT, Buttons::RIGHT, Buttons::FIRE];
 
 const FUSE_ACTIONS: [(Action, u8); 5] = [
     (Action::Fuse1, 1),
@@ -36,6 +39,8 @@ pub struct BattleControls {
     pad_step: Option<Dir>,
     watching: bool,
     chat_open: bool,
+    choice_buttons: Option<[Rect; 3]>,
+    choice_press: Buttons,
 }
 
 const CLICK_SLOP: f32 = 4.0;
@@ -128,6 +133,26 @@ impl BattleControls {
         self.menu_open = false;
         self.right_press = None;
         self.menu_cursor = None;
+        self.choice_press = Buttons::empty();
+    }
+
+    pub fn set_choice_buttons(&mut self, buttons: Option<[Rect; 3]>) {
+        self.choice_buttons = buttons;
+    }
+
+    pub fn tick_buttons(&mut self, held: Buttons) -> Buttons {
+        held | std::mem::take(&mut self.choice_press)
+    }
+
+    fn press_choice(&mut self, mouse: (f32, f32)) {
+        let Some(buttons) = &self.choice_buttons else {
+            return;
+        };
+        for (rect, key) in buttons.iter().zip(CHOICE_KEYS) {
+            if rect.contains(mouse) {
+                self.choice_press |= key;
+            }
+        }
     }
 
     pub fn pad_menu_step(&mut self, direction: Option<Dir>) {
@@ -180,12 +205,16 @@ impl BattleControls {
             self.menu_open = !self.menu_open;
         }
         self.track_right_button(frame);
-        if game.phase() == Phase::Retreat {
+        if matches!(game.phase(), Phase::Retreat | Phase::TimeChoice) {
             self.menu_open = false;
         }
         self.pad_menu(frame, game, &mut commands);
         if frame.left_pressed {
-            self.click(frame.mouse, mouse_cell, game, &mut commands);
+            if game.phase() == Phase::TimeChoice {
+                self.press_choice(frame.mouse);
+            } else {
+                self.click(frame.mouse, mouse_cell, game, &mut commands);
+            }
         }
         let mut buttons = Buttons::empty();
         for (action, button) in BUTTON_ACTIONS {
@@ -276,7 +305,8 @@ mod tests {
     use super::*;
     use crate::hud::hud_layout;
     use crate::input::Key;
-    use crate::test_game::game_in_action;
+    use crate::test_game::{game_in_action, game_in_time_choice};
+    use crate::time_view::choice_buttons;
 
     fn held(keys: &[Key]) -> FrameInput {
         FrameInput {
@@ -812,5 +842,37 @@ mod tests {
         controls.input(&pad_frame(&[], &[Action::WeaponMenu]), None, &game);
         assert!(!controls.menu_open());
         assert_eq!(controls.menu_cursor(), None);
+    }
+
+    #[test]
+    fn a_choice_button_presses_one_key_for_one_tick() {
+        let game = game_in_time_choice();
+        let layout = hud_layout((1280, 720), 2);
+        let rects = choice_buttons((1280, 720), 2, layout.top_bar.h);
+        for (rect, button) in rects
+            .iter()
+            .zip([Buttons::LEFT, Buttons::RIGHT, Buttons::FIRE])
+        {
+            let mut controls = controls_for(&game);
+            controls.set_choice_buttons(Some(rects));
+            let point = (rect.x as f32 + 1.0, rect.y as f32 + 1.0);
+            let input = controls.input(&click_at(point), Some(IVec2 { x: 1, y: 1 }), &game);
+            assert_eq!(input, TickInput::default());
+            assert_eq!(controls.tick_buttons(input.buttons), button);
+            assert_eq!(controls.tick_buttons(Buttons::empty()), Buttons::empty());
+            let next = controls.input(&FrameInput::default(), None, &game);
+            assert_eq!(controls.tick_buttons(next.buttons), Buttons::empty());
+        }
+        let mut controls = controls_for(&game);
+        controls.input(&click_at((1.0, 1.0)), None, &game);
+        assert_eq!(controls.tick_buttons(Buttons::empty()), Buttons::empty());
+    }
+
+    #[test]
+    fn the_weapon_menu_stays_closed_during_the_time_choice() {
+        let game = game_in_time_choice();
+        let mut controls = controls_for(&game);
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(!controls.menu_open());
     }
 }

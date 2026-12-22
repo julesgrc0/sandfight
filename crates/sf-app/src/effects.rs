@@ -103,6 +103,10 @@ impl Effects {
         }
     }
 
+    pub fn clear(&mut self) {
+        *self = Effects::new();
+    }
+
     pub fn explode(&mut self, x: i32, y: i32, radius: i32) {
         self.bursts.push(Burst {
             x,
