@@ -225,6 +225,24 @@ mod tests {
     }
 
     #[test]
+    fn the_pad_reaches_every_weapon_cell() {
+        use crate::nav::{Dir, Zone, move_focus};
+        let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
+        let zones: Vec<Zone> = hud.weapon_cells.iter().map(Zone::from).collect();
+        for index in 0..WeaponKind::COUNT {
+            let (row, column) = (index / MENU_COLUMNS, index % MENU_COLUMNS);
+            let right = if column + 1 < MENU_COLUMNS {
+                index + 1
+            } else {
+                index
+            };
+            let down = if row < 3 { index + MENU_COLUMNS } else { index };
+            assert_eq!(move_focus(&zones, index, Dir::Right), right);
+            assert_eq!(move_focus(&zones, index, Dir::Down), down);
+        }
+    }
+
+    #[test]
     fn timer_counts_whole_seconds_and_turns_urgent_under_five() {
         assert_eq!(timer_seconds(2700), 45);
         assert_eq!(timer_seconds(59), 0);

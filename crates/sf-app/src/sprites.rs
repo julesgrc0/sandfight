@@ -450,7 +450,6 @@ mod tests {
             .map(|kind| card_sprite(*kind))
             .collect();
         assert_eq!(distinct.len(), WeaponKind::COUNT);
-        assert_eq!(distinct.len(), 20);
         assert_eq!(
             projectile_sprite(WeaponKind::AtomicBomb),
             SpriteId::ProjAtomic

@@ -1185,6 +1185,29 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_stock_blocks_a_full_salvo() {
+        let ready = standing_duel();
+        let unit = ready.active_unit.expect("active unit");
+        for weapon in [WeaponKind::Rocket, WeaponKind::Rifle, WeaponKind::Dynamite] {
+            let mut game = ready.clone();
+            game.selected_weapon = weapon;
+            game.shots_left = weapon.spec().shots;
+            game.ammo[usize::from(unit)][weapon.index()] = 0;
+            game.step(&TickInput {
+                buttons: Buttons::FIRE,
+                ..TickInput::default()
+            });
+            game.step(&TickInput::default());
+            let fired = game
+                .drain_events()
+                .iter()
+                .any(|event| matches!(event, GameEvent::WeaponFired { .. }));
+            assert!(!fired, "{weapon:?}");
+            assert_eq!(game.phase, Phase::Action, "{weapon:?}");
+        }
+    }
+
+    #[test]
     fn a_weak_unit_suffocates() {
         let mut game = standing_duel();
         let attacker = game.active_unit.expect("active unit");

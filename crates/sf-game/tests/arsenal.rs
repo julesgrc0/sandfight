@@ -206,7 +206,7 @@ fn a_two_shot_weapon_fires_twice_with_one_round() {
 }
 
 #[test]
-fn an_empty_weapon_still_refuses_to_fire() {
+fn an_emptied_weapon_cannot_be_selected_again() {
     let mut game = squad_game();
     let first = active_unit(&game);
     select(&mut game, WeaponKind::Dynamite);
