@@ -62,7 +62,7 @@ fn generation_is_deterministic_and_seeded() {
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
     let world = generate(&settings(MapSize::Small), 2, 7);
-    assert_eq!(world.checksum(), 2_129_840_668_106_852_830);
+    assert_eq!(world.checksum(), 6_501_670_134_287_317_045);
 }
 
 #[test]

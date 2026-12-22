@@ -66,6 +66,18 @@ const CLIMB_LIMIT: i32 = 40;
 const MOUTH_MARGIN: i32 = 3;
 const SAND_REACH: i32 = 2;
 const ENTRANCE_SALT: u32 = 0xE7;
+const SPELEOTHEM_DEPTH: i32 = 6;
+const SPELEOTHEM_NOISE_STEP: i32 = 6;
+const SPELEOTHEM_NOISE: i32 = ONE / 10;
+const STALACTITE_SALT: u32 = 0x51A;
+const STALAGMITE_SALT: u32 = 0x51B;
+const STALACTITE_ROOM: i32 = 10;
+const STALACTITE_LENGTH: (i32, u32) = (3, 6);
+const STALACTITE_CLEARANCE: i32 = 3;
+const STALACTITE_GAP: i32 = 4;
+const STALAGMITE_ROOM: i32 = 8;
+const STALAGMITE_HEIGHT_MIN: i32 = 2;
+const STALAGMITE_GAP: i32 = 6;
 
 fn cavern_cell(cavern: &Fbm2, x: i32, y: i32) -> bool {
     let value = cavern.sample(x, y);
@@ -1277,6 +1289,99 @@ fn fill_row(canvas: &mut Canvas, span: (i32, i32), y: i32) {
     }
 }
 
+fn place_speleothem(canvas: &mut Canvas, x: i32, y: i32, material: Material) {
+    let Some(index) = canvas.index(x, y) else {
+        return;
+    };
+    if !canvas.reserved[index] && !canvas.kept[index] {
+        canvas.set_if_empty(x, y, material);
+    }
+}
+
+fn is_open(canvas: &Canvas, x: i32, y: i32) -> bool {
+    canvas.index(x, y).is_some_and(|index| {
+        canvas.cells[index] == Material::Empty && !canvas.reserved[index] && !canvas.kept[index]
+    })
+}
+
+fn grows_at(seed: u32, x: i32) -> bool {
+    noise1(seed, x * ONE / SPELEOTHEM_NOISE_STEP) > SPELEOTHEM_NOISE
+}
+
+fn hang_stalactite(canvas: &mut Canvas, seed: u32, x: i32, y: i32, room: i32) {
+    let (shortest, spread) = STALACTITE_LENGTH;
+    let wanted = shortest + (hash32(seed, x as u32, y as u32) % spread) as i32;
+    let length = wanted.min(room - crate::tuning::UNIT_HEIGHT - STALACTITE_CLEARANCE);
+    let ceiling = canvas.get(x, y - 1);
+    let material = if matches!(ceiling, Material::Rock | Material::Dirt) {
+        ceiling
+    } else {
+        Material::Rock
+    };
+    for row in 0..length {
+        let (left, right) = match row * 3 / length {
+            0 => (x - 1, x + 1),
+            1 => (x, x + 1),
+            _ => (x, x),
+        };
+        for column in left..=right {
+            place_speleothem(canvas, column, y + row, material);
+        }
+    }
+}
+
+fn raise_stalagmite(canvas: &mut Canvas, seed: u32, x: i32, y: i32) {
+    let spread = (crate::tuning::MAX_STEP_UP - STALAGMITE_HEIGHT_MIN + 1) as u32;
+    let height = STALAGMITE_HEIGHT_MIN + (hash32(seed, x as u32, y as u32) % spread) as i32;
+    for row in 0..height {
+        let reach = i32::from(row + 1 < height);
+        for column in x - reach..=x + reach {
+            place_speleothem(canvas, column, y - row, Material::Rock);
+        }
+    }
+}
+
+pub(crate) fn speleothems(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) {
+    let (width, height) = (canvas.width(), canvas.height());
+    let hanging = hash32(seed, 0, STALACTITE_SALT);
+    let standing = hash32(seed, 0, STALAGMITE_SALT);
+    let unit = crate::tuning::UNIT_HEIGHT;
+    let (mut last_stalactite, mut last_stalagmite) = (-STALACTITE_GAP, -STALAGMITE_GAP);
+    for x in 0..width {
+        for y in terrain.surface_at(x) + SPELEOTHEM_DEPTH + 1..height {
+            if !is_open(canvas, x, y) {
+                continue;
+            }
+            if x - last_stalactite >= STALACTITE_GAP
+                && grows_at(hanging, x)
+                && is_solid(canvas.get(x, y - 1))
+            {
+                let room = (y..height)
+                    .take_while(|&row| canvas.get(x, row) == Material::Empty)
+                    .count() as i32;
+                if room >= unit + STALACTITE_ROOM {
+                    hang_stalactite(canvas, hanging, x, y, room);
+                    last_stalactite = x;
+                    terrain.stalactites += 1;
+                }
+            }
+            if x - last_stalagmite >= STALAGMITE_GAP
+                && grows_at(standing, x)
+                && is_solid(canvas.get(x, y + 1))
+            {
+                let room = (0..=y)
+                    .rev()
+                    .take_while(|&row| canvas.get(x, row) == Material::Empty)
+                    .count() as i32;
+                if room >= unit + STALAGMITE_ROOM {
+                    raise_stalagmite(canvas, standing, x, y);
+                    last_stalagmite = x;
+                }
+            }
+        }
+    }
+}
+
 pub(crate) fn pockets(canvas: &mut Canvas, terrain: &Terrain, rng: &mut Rng) {
     let (width, height) = (canvas.width(), canvas.height());
     let soil = soil_base(height);
@@ -1382,6 +1487,7 @@ mod tests {
             inland: (0, FLAT_WIDTH - 1),
             entrances: Vec::new(),
             filled_caves: 0,
+            stalactites: 0,
             anchors: Vec::new(),
             routes: Vec::new(),
         }
@@ -1659,5 +1765,81 @@ mod tests {
     fn narrow_steep_pairs_have_no_route() {
         assert!(plan_route((100, 60), (105, 200), 3).is_none());
         assert!(plan_route((100, 60), (100, 90), 3).is_none());
+    }
+
+    fn cavern_floor() -> (Canvas, Terrain) {
+        let mut canvas = flat_canvas(Material::Dirt);
+        hollow_out(&mut canvas, 20, 70, 200, 40);
+        (canvas, flat_terrain(Biome::Temperate))
+    }
+
+    #[test]
+    fn speleothems_grow_in_a_tall_cave() {
+        let (mut canvas, mut terrain) = cavern_floor();
+        let before = canvas.cells.clone();
+        speleothems(&mut canvas, &mut terrain, 11);
+        assert!(terrain.stalactites > 0);
+        let mut standing = 0;
+        for x in 20..220 {
+            let hanging = (70..110)
+                .take_while(|&y| canvas.get(x, y) != Material::Empty)
+                .count() as i32;
+            let raised = (70..110)
+                .rev()
+                .take_while(|&y| canvas.get(x, y) != Material::Empty)
+                .count() as i32;
+            assert!(hanging < 9, "{x}: {hanging}");
+            assert!(raised <= crate::tuning::MAX_STEP_UP, "{x}: {raised}");
+            assert!(
+                40 - hanging - raised >= crate::tuning::UNIT_HEIGHT,
+                "{x}: {hanging} {raised}"
+            );
+            standing += raised;
+        }
+        assert!(standing > 0);
+        assert!(canvas.cells != before);
+        let (mut again, mut other) = cavern_floor();
+        speleothems(&mut again, &mut other, 11);
+        assert!(canvas.cells == again.cells);
+    }
+
+    #[test]
+    fn speleothems_leave_tunnels_and_shallow_caves_alone() {
+        let (mut canvas, mut terrain) = cavern_floor();
+        canvas.reserved.fill(true);
+        let before = canvas.cells.clone();
+        speleothems(&mut canvas, &mut terrain, 11);
+        assert!(canvas.cells == before);
+        canvas.reserved.fill(false);
+        canvas.kept.fill(true);
+        speleothems(&mut canvas, &mut terrain, 11);
+        assert!(canvas.cells == before);
+        let mut shallow = flat_canvas(Material::Dirt);
+        hollow_out(&mut shallow, 20, FLAT_SURFACE, 200, 6);
+        let before = shallow.cells.clone();
+        speleothems(&mut shallow, &mut terrain, 11);
+        assert!(shallow.cells == before);
+    }
+
+    #[test]
+    fn most_maps_of_every_size_hold_stalactites() {
+        std::thread::scope(|scope| {
+            for size in MapSize::ALL {
+                scope.spawn(move || {
+                    let settings = crate::GameSettings {
+                        map_size: size,
+                        terrain: crate::TerrainMode::Generated,
+                        ..crate::GameSettings::default()
+                    };
+                    let decorated = (1..=SEEDS)
+                        .filter(|&seed| super::super::draft(&settings, 4, seed).1.stalactites > 0)
+                        .count() as u64;
+                    assert!(decorated * 2 > SEEDS, "{size:?}: {decorated}");
+                    let first = super::super::generate(&settings, 4, 1);
+                    let again = super::super::generate(&settings, 4, 1);
+                    assert_eq!(first.checksum(), again.checksum(), "{size:?}");
+                });
+            }
+        });
     }
 }

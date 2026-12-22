@@ -393,6 +393,7 @@ mod tests {
             inland: (0, WIDTH - 1),
             entrances: Vec::new(),
             filled_caves: 0,
+            stalactites: 0,
             anchors: Vec::new(),
             routes: Vec::new(),
         };

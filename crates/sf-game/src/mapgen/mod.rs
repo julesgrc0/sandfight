@@ -33,6 +33,7 @@ const SEED_CAVES: u32 = 4;
 const SEED_DECOR: u32 = 5;
 const SEED_SEA: u32 = 6;
 const SEED_TUNNELS: u32 = 7;
+const SEED_SPELEOTHEMS: u32 = 8;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Biome {
@@ -127,6 +128,7 @@ pub(crate) struct Terrain {
     pub inland: (i32, i32),
     pub entrances: Vec<Entrance>,
     pub filled_caves: usize,
+    pub stalactites: usize,
     pub anchors: Vec<(i32, i32)>,
     pub routes: Vec<Vec<(i32, i32)>>,
 }
@@ -223,6 +225,11 @@ fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Te
     caves::connect(&mut canvas, &mut terrain, stage_seed(folded, SEED_TUNNELS));
     caves::seal_unusable(&mut canvas, &original);
     caves::settle(&mut canvas, &mut terrain);
+    caves::speleothems(
+        &mut canvas,
+        &mut terrain,
+        stage_seed(folded, SEED_SPELEOTHEMS),
+    );
     caves::pockets(&mut canvas, &terrain, &mut rng);
     let structures = (player_count as i32 / 2 + 1).clamp(1, STRUCTURE_CAP);
     structures::build(&mut canvas, &mut terrain, &mut rng, structures);
