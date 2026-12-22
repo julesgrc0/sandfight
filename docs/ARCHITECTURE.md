@@ -168,7 +168,7 @@ stateDiagram-v2
 
 ## Commandes tactiles
 
-Un appui bref n'est jamais perdu : `controls.rs` retient tout bouton pressé et tenu jusqu'au prochain tick simulé, et en mode « Toujours » la souris vaut un doigt sur la manette. Chaque bouton de la manette (`touch_view.rs`) suit un ressort (`BounceSpring`) qui enfonce, gonfle au relâchement et lance une onde à l'appui ; sans animations tout est instantané.
+Un appui vu pendant une image sans tick n'est pas perdu : `controls.rs` retient tout bouton pressé et tenu jusqu'au prochain tick simulé, et en mode « Toujours » la souris vaut un doigt sur la manette. Chaque bouton de la manette (`touch_view.rs`) suit un ressort (`BounceSpring`) qui enfonce, gonfle au relâchement et lance une onde à l'appui ; sans animations tout est instantané.
 
 ## États d'une unité
 

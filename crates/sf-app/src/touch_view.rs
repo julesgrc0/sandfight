@@ -24,6 +24,11 @@ const PIXEL_UNIT: i32 = 2;
 const TILT_UNIT: i32 = 2;
 const ICON_SIZE: i32 = 16;
 const LEGEND_WIDTH: f32 = 1.5;
+const FACE_BODY: f32 = 0.9;
+const BODY_LIFT: f32 = 0.15;
+const FILLED_REST_LIFT: f32 = 0.4;
+const FILLED_HELD_LIFT: f32 = 0.3;
+const RIPPLE_LIFT: f32 = 0.2;
 const CONTROL_SLOTS: usize = PadControl::Fuse as usize + 1;
 const ARM_SIDES: [DpadSide; 4] = [
     DpadSide::Left,
@@ -209,8 +214,13 @@ struct Skin {
 fn skin(opacity: PadOpacity, filled: bool, press: f32) -> Skin {
     let colors = theme();
     let amount = clamp01(press);
-    let rest = opacity.resting_alpha();
-    let held = opacity.pressed_alpha();
+    let (rest_lift, held_lift) = if filled {
+        (FILLED_REST_LIFT, FILLED_HELD_LIFT)
+    } else {
+        (BODY_LIFT, 0.0)
+    };
+    let rest = (opacity.resting_alpha() + rest_lift).min(1.0);
+    let held = (opacity.pressed_alpha() + held_lift).min(1.0);
     let alpha = lerp(rest, held, amount);
     let base = if filled { colors.accent } else { colors.button };
     let glyph = if filled {
@@ -221,9 +231,12 @@ fn skin(opacity: PadOpacity, filled: bool, press: f32) -> Skin {
     Skin {
         body: faded(mixed(base, colors.accent, amount), alpha),
         edge: faded(colors.background, (alpha + 0.2).min(1.0)),
-        glyph: faded(glyph, (held + 0.1).min(1.0)),
-        shadow: faded(SHADOW, rest),
-        ripple: colors.accent,
+        glyph,
+        shadow: faded(SHADOW, opacity.resting_alpha()),
+        ripple: faded(
+            colors.accent,
+            (opacity.pressed_alpha() + RIPPLE_LIFT).min(1.0),
+        ),
     }
 }
 
@@ -313,6 +326,12 @@ fn outline(d: &mut impl RaylibDraw, rect: &ViewRect, thickness: i32, tint: Rgba)
     );
 }
 
+fn inner_half(radius: f32, x: i32, pixel: i32, thickness: i32) -> i32 {
+    half_height(radius - thickness as f32, x, pixel)
+        .min(half_height(radius, x, pixel) - thickness)
+        .max(0)
+}
+
 struct Disc {
     center: (i32, i32),
     radius: f32,
@@ -321,15 +340,9 @@ struct Disc {
 
 impl Disc {
     fn columns(&self, thickness: i32) -> impl Iterator<Item = (i32, i32, i32)> {
-        let pixel = self.pixel;
-        let inner_radius = self.radius - thickness as f32;
-        let left = self.center.0;
-        disc_columns(self.radius, pixel).map(move |(x, outer)| {
-            let inner = half_height(inner_radius, x, pixel)
-                .min(outer - thickness)
-                .max(0);
-            (left + x, outer, inner)
-        })
+        let (radius, pixel, left) = (self.radius, self.pixel, self.center.0);
+        disc_columns(radius, pixel)
+            .map(move |(x, outer)| (left + x, outer, inner_half(radius, x, pixel, thickness)))
     }
 
     fn ring(&self, d: &mut impl RaylibDraw, thickness: i32, tint: Rgba) {
@@ -577,16 +590,33 @@ fn face_legend(control: PadControl) -> Option<&'static str> {
     }
 }
 
-fn fitted_legend(
-    control: PadControl,
-    radius: f32,
-    width_of: impl Fn(&str) -> i32,
-) -> Option<&'static str> {
-    face_legend(control).filter(|text| width_of(text) as f32 <= radius * LEGEND_WIDTH)
+fn body_radius(radius: f32) -> f32 {
+    radius * FACE_BODY
+}
+
+fn legend_scale(radius: f32, scale: i32, width_of: impl Fn(&str, i32) -> i32) -> Option<i32> {
+    (1..=scale).rev().find(|size| {
+        FACE_CONTROLS
+            .iter()
+            .filter_map(|control| face_legend(*control))
+            .all(|text| width_of(text, *size) as f32 <= radius * LEGEND_WIDTH)
+    })
+}
+
+fn legend_top(disc: &Disc, thickness: i32, margin: i32, text: (i32, i32)) -> i32 {
+    let (width, height) = text;
+    let half = (width + 1) / 2;
+    let column = (half - 1).max(0) / disc.pixel * disc.pixel;
+    let edge = inner_half(disc.radius, column, disc.pixel, thickness);
+    let preferred = (disc.radius * 0.2).round() as i32;
+    preferred.min(edge - margin - height)
 }
 
 fn draw_face(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
-    let rest_radius = view.layout.face.radius;
+    let rest_radius = body_radius(view.layout.face.radius);
+    let size = legend_scale(rest_radius, view.scale, |text, size| {
+        ui.text_width(text, size)
+    });
     for control in FACE_CONTROLS {
         let Some(center) = view.layout.face.button_center(control) else {
             continue;
@@ -606,9 +636,17 @@ fn draw_face(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
         disc.shadow(d, shadow - offset, look.shadow);
         disc.ring(d, border(view.scale), look.edge);
         disc.body(d, border(view.scale), look.body);
-        let legend = fitted_legend(control, rest_radius, |text| ui.text_width(text, view.scale));
+        let legend = face_legend(control).zip(size).map(|(text, size)| {
+            let extent = (ui.text_width(text, size), ui.text_size(size));
+            let top = legend_top(&disc, border(view.scale), view.scale, extent);
+            (text, size, extent.0, top)
+        });
         let (symbol_y, reach) = match legend {
-            Some(_) => (cy as f32 - radius * 0.25, radius * 0.32),
+            Some((_, _, _, top)) => {
+                let reach = radius * 0.32;
+                let clear = top as f32 - reach - view.scale as f32;
+                (cy as f32 + (-radius * 0.25).min(clear), reach)
+            }
             None => (cy as f32, radius * 0.45),
         };
         draw_symbol(
@@ -619,10 +657,8 @@ fn draw_face(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
             glyph_stroke(radius),
             look.glyph,
         );
-        if let Some(text) = legend {
-            let x = cx - ui.text_width(text, view.scale) / 2;
-            let y = cy + (radius * 0.2).round() as i32;
-            ui.draw_text(d, text, (x, y), view.scale, look.glyph);
+        if let Some((text, size, width, top)) = legend {
+            ui.draw_text(d, text, (cx - width / 2, cy + top), size, look.glyph);
         }
         if let Some(progress) = view.anim.ripple(slot) {
             let ring = Disc {
@@ -650,9 +686,8 @@ fn draw_content(
     view: &PadView,
     control: PadControl,
     body: &ViewRect,
-    tint: Rgba,
+    (tint, icon_scale): (Rgba, i32),
 ) {
-    let icon_scale = (body.h / ICON_SIZE).clamp(1, view.scale);
     let icon = |d: &mut _, rect: &ViewRect, icon| ui.draw_glyph(d, rect, icon, tint, icon_scale);
     match control {
         PadControl::L1 => icon(d, body, Icon::Minus),
@@ -709,7 +744,8 @@ fn draw_button(
         body.h - 2 * thickness,
         look.body,
     );
-    draw_content(d, ui, view, control, &body, look.glyph);
+    let icon_scale = (rect.h / ICON_SIZE).clamp(1, view.scale);
+    draw_content(d, ui, view, control, &body, (look.glyph, icon_scale));
     if let Some(progress) = view.anim.ripple(slot) {
         let grown = scaled_rect(rect, 1.0 + RIPPLE_GROWTH * progress);
         let tint = ripple_tint(&look, progress);
@@ -741,6 +777,7 @@ pub fn draw_pad(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
 mod tests {
     use super::*;
     use crate::anim::motion_dt;
+    use crate::touch::pad_layout;
 
     const FRAME: f32 = 1.0 / 60.0;
 
@@ -767,22 +804,96 @@ mod tests {
         }
     }
 
+    fn legend_width(text: &str, size: i32) -> i32 {
+        let width = match text {
+            "Tir" => 12,
+            "Salto" => 25,
+            _ => 22,
+        };
+        width * size
+    }
+
     #[test]
-    fn face_legends_show_only_when_they_fit() {
-        let width = |text: &str| text.len() as i32 * 8;
-        let expected = [
-            (PadControl::Cross, "Tir"),
-            (PadControl::Circle, "Saut"),
-            (PadControl::Square, "Salto"),
-            (PadControl::Triangle, "Arme"),
-        ];
-        for (control, text) in expected {
-            assert_eq!(fitted_legend(control, 40.0, width), Some(text));
-            assert_eq!(fitted_legend(control, 10.0, width), None);
+    fn face_legends_share_the_largest_scale_that_fits() {
+        assert_eq!(legend_scale(27.4, 2, legend_width), Some(1));
+        assert_eq!(legend_scale(82.0, 2, legend_width), Some(2));
+        assert_eq!(legend_scale(10.0, 2, legend_width), None);
+    }
+
+    #[test]
+    fn face_bodies_and_their_shadows_never_touch() {
+        for screen in [(640, 360), (844, 390), (932, 430), (1280, 720)] {
+            let face = pad_layout(screen, 22, 36).face;
+            let spacing = face.offset * std::f32::consts::SQRT_2;
+            for scale in [1, 2] {
+                let span = 2.0 * body_radius(face.radius) + button_shadow(scale) as f32;
+                assert!(span < spacing, "{screen:?} {scale} {span} {spacing}");
+            }
         }
-        assert_eq!(fitted_legend(PadControl::Square, 24.0, width), None);
-        assert_eq!(fitted_legend(PadControl::Cross, 24.0, width), Some("Tir"));
-        assert_eq!(fitted_legend(PadControl::L1, 40.0, width), None);
+    }
+
+    #[test]
+    fn face_legends_stay_off_the_bottom_edge() {
+        for height in [360, 375, 390, 430, 600, 768, 1024] {
+            for scale in [1, 2] {
+                let radius = body_radius(pad_layout((height * 2, height), 22, 36).face.radius);
+                let Some(size) = legend_scale(radius, scale, legend_width) else {
+                    continue;
+                };
+                let disc = Disc {
+                    center: (0, 0),
+                    radius,
+                    pixel: PIXEL_UNIT * scale,
+                };
+                for text in ["Tir", "Saut", "Salto", "Arme"] {
+                    let width = legend_width(text, size);
+                    let text_height = 10 * size;
+                    let top = legend_top(&disc, border(scale), scale, (width, text_height));
+                    for (x, _, inner) in disc.columns(border(scale)) {
+                        if x < (width + 1) / 2 && x + disc.pixel > -(width / 2) {
+                            assert!(
+                                top + text_height + scale <= inner,
+                                "{height} {scale} {text} {top} {inner}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn luminance(tint: Rgba) -> f32 {
+        let linear = |channel: u8| {
+            let value = f32::from(channel) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(tint.r) + 0.7152 * linear(tint.g) + 0.0722 * linear(tint.b)
+    }
+
+    fn over(top: Rgba, under: Rgba) -> Rgba {
+        let solid = Rgba { a: 255, ..top };
+        mixed(under, solid, f32::from(top.a) / 255.0)
+    }
+
+    #[test]
+    fn the_fire_symbol_contrasts_with_its_body_on_any_sky() {
+        let skies = [theme().background, Rgba::hex(0xb8c8e0)];
+        for opacity in [PadOpacity::Low, PadOpacity::Medium, PadOpacity::High] {
+            for press in [0.0, 1.0] {
+                let look = skin(opacity, true, press);
+                for sky in skies {
+                    let body = over(look.body, sky);
+                    let glyph = over(look.glyph, body);
+                    let (a, b) = (luminance(body) + 0.05, luminance(glyph) + 0.05);
+                    let ratio = a.max(b) / a.min(b);
+                    assert!(ratio >= 3.0, "{opacity:?} {press} {sky:?} {ratio}");
+                }
+            }
+        }
     }
 
     #[test]

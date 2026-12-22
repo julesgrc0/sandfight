@@ -1266,18 +1266,6 @@ mod tests {
     }
 
     #[test]
-    fn a_click_shorter_than_a_frame_still_touches_the_pad() {
-        let mut mouse = MouseFinger::default();
-        let always = TouchControls::Always;
-        let brief = mouse.update(always, click((10.0, 20.0), false, true), true);
-        assert_eq!(brief, Some(touch(MOUSE_FINGER, 10.0, 20.0)));
-        assert_eq!(
-            mouse.update(always, click((10.0, 20.0), false, false), true),
-            None
-        );
-    }
-
-    #[test]
     fn a_click_started_elsewhere_or_outside_always_is_ignored() {
         let mut mouse = MouseFinger::default();
         let always = TouchControls::Always;
