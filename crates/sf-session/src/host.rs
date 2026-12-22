@@ -48,7 +48,6 @@ pub struct HostSession<T: Transport> {
     next_ping_ms: u64,
     ping_nonce: u32,
     departed: Vec<u8>,
-    pending_forfeits: Vec<u8>,
     chat: Vec<(u8, String)>,
 }
 
@@ -82,7 +81,6 @@ impl<T: Transport> HostSession<T> {
             next_ping_ms: 0,
             ping_nonce: 0,
             departed: Vec::new(),
-            pending_forfeits: Vec::new(),
             chat: Vec::new(),
         }
     }
@@ -112,11 +110,16 @@ impl<T: Transport> HostSession<T> {
         let Some(mut game) = self.game.take() else {
             return;
         };
-        let ready_forfeits = if game.units().is_empty() {
-            Vec::new()
-        } else {
-            std::mem::take(&mut self.pending_forfeits)
-        };
+        let ready_forfeits: Vec<u8> = self
+            .departed
+            .iter()
+            .copied()
+            .filter(|&player| {
+                game.units()
+                    .iter()
+                    .any(|unit| unit.alive && unit.player == player)
+            })
+            .collect();
         for player in ready_forfeits {
             game.forfeit(player);
             self.broadcast(&Message::Forfeit {
@@ -206,7 +209,6 @@ impl<T: Transport> HostSession<T> {
         if self.settings.terrain == TerrainMode::Generated {
             self.zones.clear();
             self.departed.clear();
-            self.pending_forfeits.clear();
             self.now_ms = now_ms;
             self.begin_match();
             return;
@@ -233,7 +235,6 @@ impl<T: Transport> HostSession<T> {
         ));
         self.zones.clear();
         self.departed.clear();
-        self.pending_forfeits.clear();
         self.now_ms = now_ms;
         self.build_ends_ms = now_ms + u64::from(seconds) * 1000;
         self.phase = HostPhase::Build {
@@ -497,7 +498,6 @@ impl<T: Transport> HostSession<T> {
             }
             HostPhase::Playing if !self.departed.contains(&index) => {
                 self.departed.push(index);
-                self.pending_forfeits.push(index);
             }
             _ => {}
         }
@@ -641,7 +641,6 @@ impl<T: Transport> HostSession<T> {
             player_count: player_count as u8,
         };
         self.broadcast(&message);
-        self.pending_forfeits = self.departed.clone();
         self.game = Some(game);
         self.canvas = None;
         self.zones.clear();
