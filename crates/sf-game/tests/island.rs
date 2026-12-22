@@ -114,7 +114,9 @@ fn island_is_surrounded_by_sea() {
                     "{size:?} {seed} column {x}"
                 );
             }
-            let middle = width / 4..width * 3 / 4;
+            let margin = settings(size).sea_margin();
+            let island = size.dimensions().0;
+            let middle = margin + island / 4..margin + island * 3 / 4;
             let dry = middle
                 .clone()
                 .filter(|&x| first_filled(&world, x) < level)
@@ -131,9 +133,11 @@ fn island_is_surrounded_by_sea() {
 #[test]
 fn sea_water_never_rises_above_sea_level() {
     for size in MapSize::ALL {
-        let (width, height) = size.dimensions();
+        let (width, height) = settings(size).grid_size();
+        let margin = settings(size).sea_margin();
+        let island = size.dimensions().0;
         let level = sea_level(height);
-        let edge = width * COAST_END_PERCENT / 100;
+        let edge = margin + island * COAST_END_PERCENT / 100;
         for seed in 0..SEEDS {
             let world = generate(&settings(size), 4, seed);
             for x in (0..edge).chain(width - edge..width) {
@@ -145,8 +149,8 @@ fn sea_water_never_rises_above_sea_level() {
                     );
                 }
             }
-            let open = width * OPEN_SEA_PERCENT / 100;
-            assert!(world.material(open / 2, level + 1) != Material::Empty);
+            let open = island * OPEN_SEA_PERCENT / 100;
+            assert!(world.material(margin + open / 2, level + 1) != Material::Empty);
         }
     }
 }
@@ -193,6 +197,11 @@ fn drops_land_on_the_island() {
         for seed in 0..SEEDS {
             let world = generate(&settings(size), 4, seed);
             let (first, last) = land_span(&world);
+            let margin = settings(size).sea_margin();
+            assert!(
+                first >= margin && last < world.width() - margin,
+                "{size:?} {seed}: land {first}..{last}"
+            );
             let mut rng = sf_core::Rng::new(seed);
             for position in drop_positions(&world, 16, &mut rng) {
                 assert!(
@@ -220,6 +229,7 @@ fn supply_crates_fall_on_the_island() {
             wind: false,
             ..settings(MapSize::Medium)
         };
+        let margin = config.sea_margin();
         let world = generate(&config, 2, seed);
         let mut game = Game::new(config, 2, &world, seed);
         let mut checked = HashSet::new();
@@ -241,7 +251,8 @@ fn supply_crates_fall_on_the_island() {
                         && checked.insert((flyover.started, x))
                     {
                         assert!(
-                            x >= first && x <= last,
+                            x >= first.max(margin)
+                                && x <= last.min(game.world().width() - 1 - margin),
                             "seed {seed}: {x} outside {first}..{last}"
                         );
                     }

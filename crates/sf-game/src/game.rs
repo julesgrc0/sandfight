@@ -13,12 +13,12 @@ use crate::spawn::drop_positions;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, DRILL_TICKS,
     DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, LAUNCH_OFFSET,
-    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, OUTSIDE_REACH, PLACE_OFFSET, POWER_TICKS,
-    PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
+    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
+    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
     SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND, TURN_INTRO_TICKS,
     WIND_MAX,
 };
-use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_reaching};
+use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::weapon::{Aiming, Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Angle, Fx, FxVec2, IRect, IVec2, Rng};
@@ -220,14 +220,6 @@ impl Game {
 
     pub fn settings(&self) -> &GameSettings {
         &self.settings
-    }
-
-    pub fn outside_reach(&self) -> i32 {
-        if self.settings.terrain == TerrainMode::Generated {
-            OUTSIDE_REACH
-        } else {
-            0
-        }
     }
 
     pub fn play_bounds(&self) -> (i32, i32) {
@@ -705,17 +697,17 @@ impl Game {
     }
 
     fn step_units(&mut self, buttons: Buttons) {
-        let reach = self.outside_reach();
+        let bounds = self.play_bounds();
         for index in 0..self.units.len() {
             let id = self.units[index].id;
             let control = self.unit_control(id, buttons);
-            let step = step_unit_reaching(
+            let step = step_unit_within(
                 &mut self.units[index],
                 &self.world,
                 control,
                 self.wind,
                 self.settings.fall_damage,
-                reach,
+                bounds,
             );
             let by = self.units[index].last_attacker;
             if step.jumped {

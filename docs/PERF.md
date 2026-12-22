@@ -36,6 +36,17 @@ Les colonnes chunks actifs, cellules visitées et pixels sales atteignent la car
 
 Constats : hors eau, la simulation coûte moins de 0,2 ms en moyenne même sur Immense. Le déluge est le seul scénario qui approche le budget : 4,4 ms de p99 sur Immense, 8,0 ms avec tout le reste. La somme de contrôle (0,85 ms Immense) et le snapshot (2,5 ms Immense, 2,2 à 3,3 Mo) pèsent plus qu'un tick ordinaire : ils ne doivent jamais être calculés à chaque tick.
 
+### Mer simulée jusqu'aux bords
+
+Scénario "tout", carte Immense (île 1280x648, grille 1600x648 après le changement), `cargo run --release -p sf-game --example stress -- --size Immense --scenario tout`, machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé. Binaires d'avant et d'après alternés 8 fois chacun ; chaque colonne est la médiane des 8 passes, en ms par tick.
+
+| Version | Moy. | p95 | p99 | Max |
+| --- | --- | --- | --- | --- |
+| avant (mer peinte) | 5,112 | 12,512 | 17,550 | 20,347 |
+| après (mer simulée) | 7,894 | 20,625 | 25,022 | 29,740 |
+
+La moyenne augmente de 54 %, au-delà du seuil d'acceptation de 40 %. Une première série non alternée donnait 4,493 à 5,338 ms avant et 6,568 à 7,233 ms après (+35 % en médiane) : la machine est bruitée. Le scénario travaille aussi plus qu'avant : son barrage occupe les trois quarts de la largeur de la grille, les cellules bougées au maximum passent de 199 755 à 267 672, les cellules visitées de 829 440 à 1 036 800 et le snapshot de 2,96 à 3,52 Mo. Aucune optimisation n'a été tentée.
+
 ### Réseau avec latence
 
 4 pairs (1 hôte, 3 clients), gigue 30 ms, 3000 ticks de 16 ms simulés par profil. "Délai" : temps entre l'envoi d'une commande par le joueur actif et son application chez lui (moyenne, p95, max). "Arrêts" : part des ticks où un client ne progresse pas alors que l'hôte avance ; "arrêt" : plus longue attente continue ; "retard" : pic d'images de retard d'un client. Octets par seconde envoyés par l'hôte et par un client. Toutes les lignes se terminent avec des sommes de contrôle égales, aucun pair désynchronisé.

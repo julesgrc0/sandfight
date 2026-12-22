@@ -1,5 +1,5 @@
 use crate::season::SeasonMode;
-use crate::tuning::{MAX_HP, TICKS_PER_SECOND};
+use crate::tuning::{MAX_HP, SEA_MARGIN, TICKS_PER_SECOND};
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 use sf_sim::Material;
@@ -203,7 +203,10 @@ impl GameSettings {
     }
 
     pub fn sea_margin(&self) -> i32 {
-        0
+        match self.terrain {
+            TerrainMode::Generated => SEA_MARGIN,
+            TerrainMode::Drawn => 0,
+        }
     }
 
     pub fn grid_size(&self) -> (i32, i32) {

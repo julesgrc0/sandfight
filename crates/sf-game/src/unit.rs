@@ -132,7 +132,7 @@ impl Unit {
     }
 
     pub fn is_grounded(&self, world: &World) -> bool {
-        is_grounded_at(&Field::new(world, 0), self.pos.floor())
+        is_grounded_at(world, self.pos.floor())
     }
 
     pub fn apply_damage(&mut self, amount: i32) -> bool {
@@ -154,75 +154,15 @@ impl Unit {
     }
 }
 
-#[derive(Copy, Clone)]
-struct Field<'a> {
-    world: &'a World,
-    reach: i32,
-}
-
-impl<'a> Field<'a> {
-    fn new(world: &'a World, reach: i32) -> Field<'a> {
-        Field { world, reach }
-    }
-
-    fn in_bounds(&self, x: i32, y: i32) -> bool {
-        y >= 0 && y < self.world.height() && x >= -self.reach && x < self.world.width() + self.reach
-    }
-
-    fn material(&self, x: i32, y: i32) -> Material {
-        let column = x.clamp(0, self.world.width() - 1);
-        if self.in_bounds(x, y) {
-            self.world.material(column, y)
-        } else {
-            self.world.material(-1, y)
-        }
-    }
-
-    fn is_blocking(&self, x: i32, y: i32) -> bool {
-        let material = self.material(x, y);
-        material == Material::Body
-            || matches!(material.kind(), MaterialKind::Static | MaterialKind::Powder)
-    }
-
-    fn rect_blocked(&self, rect: IRect) -> bool {
-        if rect.is_empty() {
-            return false;
-        }
-        (rect.min_y..=rect.max_y).any(|y| (rect.min_x..=rect.max_x).any(|x| self.is_blocking(x, y)))
-    }
-
-    fn count_in_rect(&self, rect: IRect, pred: impl Fn(Material) -> bool) -> u32 {
-        let reach = IRect::new(
-            -self.reach,
-            0,
-            self.world.width() - 1 + self.reach,
-            self.world.height() - 1,
-        );
-        let rect = rect.intersect(&reach);
-        if rect.is_empty() {
-            return 0;
-        }
-        let mut count = 0;
-        for y in rect.min_y..=rect.max_y {
-            for x in rect.min_x..=rect.max_x {
-                if pred(self.material(x, y)) {
-                    count += 1;
-                }
-            }
-        }
-        count
-    }
-}
-
 fn rect_at(cell: IVec2) -> IRect {
     IRect::from_pos_size(cell.x, cell.y, UNIT_WIDTH, UNIT_HEIGHT)
 }
 
-fn is_free(world: &Field, cell: IVec2) -> bool {
+fn is_free(world: &World, cell: IVec2) -> bool {
     !world.rect_blocked(rect_at(cell))
 }
 
-fn is_grounded_at(world: &Field, cell: IVec2) -> bool {
+fn is_grounded_at(world: &World, cell: IVec2) -> bool {
     let rect = rect_at(cell);
     let row = IRect::new(rect.min_x, rect.max_y + 1, rect.max_x, rect.max_y + 1);
     world.rect_blocked(row)
@@ -239,18 +179,18 @@ pub fn step_unit(
     wind: i32,
     fall_damage: bool,
 ) -> UnitStep {
-    step_unit_reaching(unit, world, control, wind, fall_damage, 0)
+    let bounds = (0, world.width() - 1);
+    step_unit_within(unit, world, control, wind, fall_damage, bounds)
 }
 
-pub fn step_unit_reaching(
+pub fn step_unit_within(
     unit: &mut Unit,
     world: &World,
     control: UnitControl,
     wind: i32,
     fall_damage: bool,
-    outside_reach: i32,
+    bounds: (i32, i32),
 ) -> UnitStep {
-    let world = &Field::new(world, outside_reach);
     let mut step = UnitStep::default();
     if !unit.alive || unit.motion == Motion::Aboard {
         return step;
@@ -285,14 +225,14 @@ pub fn step_unit_reaching(
     if unit.alive {
         apply_hazards(unit, world, &mut step);
     }
-    if unit.alive && world.reach > 0 {
-        apply_current(unit, world, &mut step);
+    if unit.alive {
+        apply_current(unit, world, bounds, &mut step);
     }
     unit.watched_hp = unit.hp;
     step
 }
 
-fn nudge_free(unit: &mut Unit, world: &Field) -> bool {
+fn nudge_free(unit: &mut Unit, world: &World) -> bool {
     let cell = unit.pos.floor();
     let target = (0..=BURIED_NUDGE)
         .flat_map(|rise| {
@@ -308,7 +248,7 @@ fn nudge_free(unit: &mut Unit, world: &Field) -> bool {
     target.is_some()
 }
 
-fn step_buried(unit: &mut Unit, world: &Field, step: &mut UnitStep) {
+fn step_buried(unit: &mut Unit, world: &World, step: &mut UnitStep) {
     unit.buried_ticks += 1;
     unit.vel = FxVec2::ZERO;
     unit.motion = Motion::Airborne;
@@ -327,20 +267,21 @@ fn step_buried(unit: &mut Unit, world: &Field, step: &mut UnitStep) {
     unit.watched_hp = unit.hp;
 }
 
-fn count_blocking(world: &Field, rect: IRect) -> u32 {
+fn count_blocking(world: &World, rect: IRect) -> u32 {
     (rect.min_y..=rect.max_y)
         .flat_map(|y| (rect.min_x..=rect.max_x).map(move |x| (x, y)))
         .filter(|&(x, y)| world.is_blocking(x, y))
         .count() as u32
 }
 
-fn apply_current(unit: &mut Unit, world: &Field, step: &mut UnitStep) {
+fn apply_current(unit: &mut Unit, world: &World, bounds: (i32, i32), step: &mut UnitStep) {
     let x = unit.center().x;
-    if (0..world.world.width()).contains(&x) {
+    let (first, last) = bounds;
+    if (first..=last).contains(&x) {
         unit.outside_clock = 0;
         return;
     }
-    let sign = if x < 0 { 1 } else { -1 };
+    let sign = if x < first { 1 } else { -1 };
     let moved = FxVec2::new(unit.pos.x + OUTSIDE_PULL * sign, unit.pos.y);
     let cell = moved.floor();
     if !world.rect_blocked(rect_at(cell)) {
@@ -355,7 +296,7 @@ fn apply_current(unit: &mut Unit, world: &Field, step: &mut UnitStep) {
 
 fn step_on_foot_or_air(
     unit: &mut Unit,
-    world: &Field,
+    world: &World,
     control: UnitControl,
     wind: i32,
     fall_damage: bool,
@@ -380,7 +321,7 @@ fn is_walking_motion(motion: Motion) -> bool {
     matches!(motion, Motion::Grounded | Motion::Airborne)
 }
 
-fn count_water(world: &Field, rect: IRect) -> u32 {
+fn count_water(world: &World, rect: IRect) -> u32 {
     world.count_in_rect(rect, |material| material == Material::Water)
 }
 
@@ -405,7 +346,7 @@ fn floats(unit: &Unit, in_water: bool) -> bool {
         }
 }
 
-fn step_floating(unit: &mut Unit, world: &Field, control: UnitControl, step: &mut UnitStep) {
+fn step_floating(unit: &mut Unit, world: &World, control: UnitControl, step: &mut UnitStep) {
     unit.motion = Motion::Grounded;
     unit.air_jumps = AIR_JUMPS;
     let rect = unit.rect();
@@ -465,15 +406,15 @@ fn step_walk_clock(unit: &mut Unit, direction: i32, ticks_per_cell: u32) -> bool
     true
 }
 
-fn is_escaping(unit: &Unit, world: &Field) -> bool {
+fn is_escaping(unit: &Unit, world: &World) -> bool {
     unit.burning() || count_lava(world, unit.rect().expand(1)) > 0
 }
 
-fn count_lava(world: &Field, rect: IRect) -> u32 {
+fn count_lava(world: &World, rect: IRect) -> u32 {
     world.count_in_rect(rect, |material| material == Material::Lava)
 }
 
-fn escape_hop(unit: &mut Unit, world: &Field, liquid: bool) {
+fn escape_hop(unit: &mut Unit, world: &World, liquid: bool) {
     let eligible = match unit.motion {
         Motion::Grounded => true,
         Motion::Airborne => liquid,
@@ -496,10 +437,10 @@ fn escape_hop(unit: &mut Unit, world: &Field, liquid: bool) {
 }
 
 pub fn escape_direction(world: &World, unit: &Unit) -> i32 {
-    escape_direction_in(&Field::new(world, 0), unit)
+    escape_direction_in(world, unit)
 }
 
-fn escape_direction_in(world: &Field, unit: &Unit) -> i32 {
+fn escape_direction_in(world: &World, unit: &Unit) -> i32 {
     let rect = unit.rect();
     let center = rect.min_x + UNIT_WIDTH / 2;
     if is_safe_column(world, rect, center) {
@@ -515,7 +456,7 @@ fn escape_direction_in(world: &Field, unit: &Unit) -> i32 {
     0
 }
 
-fn is_safe_column(world: &Field, rect: IRect, x: i32) -> bool {
+fn is_safe_column(world: &World, rect: IRect, x: i32) -> bool {
     if !world.in_bounds(x, rect.max_y + 1) || !world.is_blocking(x, rect.max_y + 1) {
         return false;
     }
@@ -528,7 +469,7 @@ fn is_safe_column(world: &Field, rect: IRect, x: i32) -> bool {
         })
 }
 
-fn shore_slip_direction(world: &Field, cell: IVec2) -> i32 {
+fn shore_slip_direction(world: &World, cell: IVec2) -> i32 {
     let rect = rect_at(cell);
     let row = rect.max_y + 1;
     let mut supported = 0;
@@ -553,7 +494,7 @@ fn shore_slip_direction(world: &Field, cell: IVec2) -> i32 {
     (liquid_right - liquid_left).signum()
 }
 
-fn slip_off_shore(unit: &mut Unit, world: &Field, direction: i32) {
+fn slip_off_shore(unit: &mut Unit, world: &World, direction: i32) {
     unit.walk_clock += 1;
     if unit.walk_clock < SHORE_SLIP_TICKS {
         return;
@@ -570,7 +511,7 @@ fn slip_off_shore(unit: &mut Unit, world: &Field, direction: i32) {
 
 fn step_grounded(
     unit: &mut Unit,
-    world: &Field,
+    world: &World,
     control: UnitControl,
     liquid: bool,
     step: &mut UnitStep,
@@ -610,7 +551,7 @@ fn facing_of(direction: i32) -> Facing {
     }
 }
 
-fn wall_ahead(world: &Field, rect: IRect, sign: i32, required_rows: i32) -> bool {
+fn wall_ahead(world: &World, rect: IRect, sign: i32, required_rows: i32) -> bool {
     let x = if sign > 0 {
         rect.max_x + 1
     } else {
@@ -622,7 +563,7 @@ fn wall_ahead(world: &Field, rect: IRect, sign: i32, required_rows: i32) -> bool
     blocked >= required_rows
 }
 
-fn step_climbing(unit: &mut Unit, world: &Field, control: UnitControl) {
+fn step_climbing(unit: &mut Unit, world: &World, control: UnitControl) {
     let sign = unit.facing.sign();
     if control.jump || control.backflip {
         unit.vel = FxVec2::new(CLIMB_RELEASE_JUMP.x * -sign, CLIMB_RELEASE_JUMP.y);
@@ -671,7 +612,7 @@ fn release_wall(unit: &mut Unit) {
     unit.walk_clock = 0;
 }
 
-fn walk_one_cell(unit: &mut Unit, world: &Field, direction: i32) {
+fn walk_one_cell(unit: &mut Unit, world: &World, direction: i32) {
     let cell = unit.pos.floor();
     let Some(target) = sideways_target(world, cell, direction) else {
         return;
@@ -695,7 +636,7 @@ fn walk_one_cell(unit: &mut Unit, world: &Field, direction: i32) {
     }
 }
 
-fn sideways_target(world: &Field, cell: IVec2, direction: i32) -> Option<IVec2> {
+fn sideways_target(world: &World, cell: IVec2, direction: i32) -> Option<IVec2> {
     let flat = IVec2 {
         x: cell.x + direction,
         y: cell.y,
@@ -732,7 +673,7 @@ fn air_jump(unit: &mut Unit, control: UnitControl, liquid: bool, step: &mut Unit
 
 fn step_flying(
     unit: &mut Unit,
-    world: &Field,
+    world: &World,
     control: UnitControl,
     wind: i32,
     fall_damage: bool,
@@ -783,7 +724,7 @@ struct Flight {
     landed: bool,
 }
 
-fn fly(unit: &mut Unit, world: &Field) -> Flight {
+fn fly(unit: &mut Unit, world: &World) -> Flight {
     let start = unit.pos.floor();
     let target = (unit.pos + unit.vel).floor();
     let mut at = start;
@@ -840,7 +781,7 @@ fn hurt(unit: &mut Unit, amount: i32, step: &mut UnitStep) {
     }
 }
 
-fn apply_hazards(unit: &mut Unit, world: &Field, step: &mut UnitStep) {
+fn apply_hazards(unit: &mut Unit, world: &World, step: &mut UnitStep) {
     let around = unit.rect().expand(1);
     let touching = |material: Material| world.count_in_rect(around, |m| m == material) > 0;
     if unit.burning_ticks > 0 {

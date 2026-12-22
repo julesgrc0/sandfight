@@ -9,7 +9,7 @@ use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{ProjectileStep, step_projectile};
 use crate::tuning::{AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, PLACE_OFFSET, airstrike_start_y};
-use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_reaching};
+use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::weapon::{Aiming, Behavior, WeaponKind};
 use sf_core::{FxVec2, IVec2};
 use sf_sim::{Material, World};
@@ -798,8 +798,9 @@ impl Planner<'_> {
         }
         let world = self.env.world;
         let mut best: Option<(i32, IVec2)> = None;
+        let (first, last) = self.env.bounds;
         let columns =
-            (TELEPORT_MARGIN..world.width() - TELEPORT_MARGIN).step_by(TELEPORT_COLUMN_STEP);
+            (first + TELEPORT_MARGIN..last + 1 - TELEPORT_MARGIN).step_by(TELEPORT_COLUMN_STEP);
         for x in columns {
             let Some(surface) = (0..world.height()).find(|&y| world.is_blocking(x, y)) else {
                 continue;
@@ -944,13 +945,13 @@ impl Planner<'_> {
             let hp = unit.hp;
             for _ in 0..KNOCK_SIM_TICKS {
                 self.simulated_ticks += 1;
-                step_unit_reaching(
+                step_unit_within(
                     unit,
                     self.env.world,
                     UnitControl::default(),
                     self.env.wind,
                     self.env.fall_damage,
-                    self.env.outside_reach,
+                    self.env.bounds,
                 );
                 if !unit.alive || unit.motion == Motion::Grounded {
                     break;

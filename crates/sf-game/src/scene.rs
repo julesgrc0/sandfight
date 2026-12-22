@@ -117,6 +117,22 @@ impl BuildingInterior {
         }
     }
 
+    pub(crate) fn shifted(self, columns: i32) -> BuildingInterior {
+        let moved = |rect: IRect| {
+            IRect::new(
+                rect.min_x + columns,
+                rect.min_y,
+                rect.max_x + columns,
+                rect.max_y,
+            )
+        };
+        BuildingInterior {
+            rect: moved(self.rect),
+            outer: moved(self.outer),
+            ..self
+        }
+    }
+
     fn index(&self, x: i32, y: i32) -> Option<usize> {
         let inside = x >= self.rect.min_x
             && x <= self.rect.max_x

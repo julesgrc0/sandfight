@@ -1,7 +1,7 @@
 use super::noise::{self, ONE};
-use super::{Biome, Canvas, Terrain};
+use super::{BEDROCK_ROWS, Biome, Canvas, Terrain};
 use sf_core::hash32;
-use sf_sim::Material;
+use sf_sim::{Material, MaterialKind};
 
 const SEA_PERCENT: i32 = 80;
 const SEABED_PERCENT: i32 = 92;
@@ -17,6 +17,7 @@ const BEACH_ROWS: i32 = 3;
 const REPOSE_SLOPE: i32 = 1;
 const LOOSE_SKIN_ROWS: i32 = 6;
 const SEA_ICE_ROWS: i32 = 2;
+const SEA_BED_STEP: i32 = 1;
 
 pub fn sea_level(height: i32) -> i32 {
     height * SEA_PERCENT / 100
@@ -159,6 +160,55 @@ pub(crate) fn fill_sea(canvas: &mut Canvas, terrain: &Terrain) {
     }
 }
 
+impl Canvas {
+    pub(crate) fn with_sea(self, margin: i32, terrain: &Terrain, seed: u32) -> Canvas {
+        let (width, height) = (self.width, self.height);
+        let mut sea = Canvas::new(width + 2 * margin, height);
+        for y in 0..height {
+            for x in 0..width {
+                sea.set(x + margin, y, self.get(x, y));
+            }
+        }
+        for (edge, outward) in [(0, -1), (width - 1, 1)] {
+            let mut floor = terrain.surface_at(edge);
+            for distance in 1..=margin {
+                let x = edge + outward * distance;
+                floor = seabed(x, height, seed).clamp(floor - SEA_BED_STEP, floor + SEA_BED_STEP);
+                sea.fill_offshore(x + margin, floor, &self, edge, terrain);
+            }
+        }
+        sea
+    }
+
+    fn fill_offshore(&mut self, x: i32, floor: i32, island: &Canvas, edge: i32, terrain: &Terrain) {
+        let height = self.height;
+        let level = sea_level(height);
+        for y in level..floor {
+            let iced = terrain.biome == Biome::Frozen && y < level + SEA_ICE_ROWS;
+            self.set(x, y, if iced { Material::Ice } else { Material::Water });
+        }
+        let surface = terrain.surface_at(edge);
+        for y in floor..height {
+            let row = surface + y - floor;
+            let material = if y >= height - BEDROCK_ROWS {
+                Material::Bedrock
+            } else {
+                island.ground_at(edge, row)
+            };
+            self.set(x, y, material);
+        }
+    }
+
+    fn ground_at(&self, x: i32, y: i32) -> Material {
+        let found = self.index(x, y).map(|index| self.cells[index]);
+        found
+            .filter(|material| {
+                !matches!(material.kind(), MaterialKind::Empty | MaterialKind::Liquid)
+            })
+            .unwrap_or(Material::Rock)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,6 +236,21 @@ mod tests {
     fn sea_level_sits_at_four_fifths_of_the_height() {
         assert_eq!(sea_level(270), 216);
         assert_eq!(sea_level(540), 432);
+    }
+
+    #[test]
+    fn seabed_stays_smooth_left_of_the_map() {
+        let base = HEIGHT * SEABED_PERCENT / 100;
+        for seed in 0..20 {
+            for x in -800..40 {
+                let here = seabed(x, HEIGHT, seed);
+                assert!((here - base).abs() <= SEABED_WAVE, "{seed} {x}");
+                assert!(
+                    (seabed(x + 1, HEIGHT, seed) - here).abs() <= 1,
+                    "{seed} {x}"
+                );
+            }
+        }
     }
 
     #[test]

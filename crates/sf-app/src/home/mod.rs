@@ -274,6 +274,10 @@ impl Home {
 
 #[cfg(test)]
 mod tests {
+    fn island_width() -> usize {
+        scene_settings().map_size.dimensions().0 as usize
+    }
+
     #[test]
     fn winter_homes_are_blanketed_in_snow() {
         use crate::calendar::{Holiday, Theme};
@@ -287,7 +291,7 @@ mod tests {
                     top.is_some_and(|y| ground::cell(&home.world, x, y) == Material::Snow)
                 })
                 .count();
-            assert!(snowy > home.world.width() as usize / 2, "{theme:?}");
+            assert!(snowy > island_width() / 2, "{theme:?}");
             assert_eq!(home.plan.checksum(), {
                 let mut again = Home::new_for(5, theme);
                 again.world.step();
@@ -332,7 +336,7 @@ mod tests {
                     }
                 }
             }
-            assert!(grassy > home.world.width() as usize / 2, "{theme:?}");
+            assert!(grassy > island_width() / 2, "{theme:?}");
         }
         for theme in [
             Theme::Season(Season::Automne),
