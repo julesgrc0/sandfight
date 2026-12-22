@@ -3,7 +3,7 @@ use crate::game::{Game, Phase};
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::scene::MapScene;
-use crate::tuning::{PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
+use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
@@ -145,6 +145,13 @@ impl Game {
         for flyover in &self.flyovers {
             write_flyover(hasher, flyover);
         }
+        hasher.write_u32(self.walkers.len() as u32);
+        for walker in &self.walkers {
+            hasher.write_u8(walker.owner);
+            write_unit(hasher, &walker.body);
+            hasher.write_u32(walker.ticks_left);
+            hasher.write_u32(walker.stuck);
+        }
     }
 
     pub fn save(&self) -> Vec<u8> {
@@ -257,6 +264,24 @@ impl Game {
         }
     }
 
+    fn walkers_consistent(&self) -> bool {
+        let known = |id: u8| usize::from(id) < self.units.len();
+        self.walkers.len() <= MAX_WALKERS
+            && self.walkers.iter().all(|walker| {
+                let body = &walker.body;
+                self.units
+                    .get(usize::from(walker.owner))
+                    .is_some_and(|owner| body.player == owner.player)
+                    && body.id == walker.owner
+                    && walker.ticks_left <= CLONE_MAX_TICKS
+                    && !matches!(
+                        body.motion,
+                        Motion::Aboard | Motion::Drilling | Motion::Roped
+                    )
+                    && body.last_attacker.is_none_or(known)
+            })
+    }
+
     fn is_consistent(&self) -> bool {
         let per_player = usize::from(self.settings.units_per_player);
         let total = self.player_count * per_player;
@@ -283,6 +308,7 @@ impl Game {
             && self.shards_consistent()
             && self.drill_consistent()
             && self.rope_consistent()
+            && self.walkers_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -416,9 +442,9 @@ mod tests {
     use crate::flyover::{Cargo, FlyoverKind};
     use crate::objects::CrateKind;
     use crate::projectile::Projectile;
-    use crate::tuning::{PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
+    use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
     use crate::{
-        Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, Unit, WeaponKind,
+        Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, Unit, Walker, WeaponKind,
     };
     use sf_core::{Fx, IVec2};
     use sf_sim::World;
@@ -718,6 +744,59 @@ mod tests {
         }
     }
 
+    fn walker() -> Walker {
+        let mut body = Unit::new(0, 0, Default::default(), 100);
+        body.motion = Motion::Grounded;
+        Walker {
+            owner: 0,
+            body,
+            ticks_left: CLONE_MAX_TICKS,
+            stuck: 3,
+        }
+    }
+
+    fn walking_game() -> Game {
+        let mut game = manned_game();
+        game.walkers.push(walker());
+        game
+    }
+
+    #[test]
+    fn a_walker_survives_a_save() {
+        let game = walking_game();
+        let loaded = Game::load(&game.save()).expect("load");
+        assert_eq!(loaded.walkers, game.walkers);
+        assert_eq!(loaded.checksum(), game.checksum());
+    }
+
+    #[test]
+    fn load_rejects_an_impossible_walker() {
+        let game = walking_game();
+        let changes: [fn(&mut Game); 9] = [
+            |game| {
+                game.walkers[0].owner = 4;
+                game.walkers[0].body.id = 4;
+            },
+            |game| game.walkers[0].ticks_left = CLONE_MAX_TICKS + 1,
+            |game| game.walkers[0].body.id = 1,
+            |game| game.walkers[0].body.player = 1,
+            |game| game.walkers[0].body.motion = Motion::Aboard,
+            |game| game.walkers[0].body.motion = Motion::Drilling,
+            |game| game.walkers[0].body.motion = Motion::Roped,
+            |game| game.walkers[0].body.last_attacker = Some(4),
+            |game| game.walkers = vec![walker(); MAX_WALKERS + 1],
+        ];
+        for (number, change) in changes.into_iter().enumerate() {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_eq!(
+                Game::load(&changed.save()).err(),
+                Some(LoadError::Corrupt),
+                "{number}"
+            );
+        }
+    }
+
     #[test]
     fn checksum_covers_every_new_field() {
         let mut game = Game::new(GameSettings::default(), 2, &World::new(480, 270, 11), 3);
@@ -732,7 +811,14 @@ mod tests {
             shard: false,
         });
         game.launch_flyover(FlyoverKind::Supply, true, Vec::new());
-        let changes: [fn(&mut Game); 5] = [
+        game.walkers.push(walker());
+        let changes: [fn(&mut Game); 11] = [
+            |game| game.walkers.clear(),
+            |game| game.walkers[0].owner = 1,
+            |game| game.walkers[0].body.pos.x += Fx::ONE,
+            |game| game.walkers[0].body.hp -= 1,
+            |game| game.walkers[0].ticks_left -= 1,
+            |game| game.walkers[0].stuck += 1,
             |game| {
                 game.rope = Some(Rope {
                     unit: 0,

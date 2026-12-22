@@ -317,7 +317,7 @@ impl WeaponKind {
     }
 
     pub fn available(self) -> bool {
-        !matches!(self, WeaponKind::TimePill | WeaponKind::Clone)
+        self != WeaponKind::TimePill
     }
 
     pub fn behavior(self) -> Behavior {

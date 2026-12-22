@@ -69,6 +69,9 @@ pub enum GameEvent {
     DrillStarted {
         unit: u8,
     },
+    CloneSpawned {
+        unit: u8,
+    },
     RopeHooked {
         unit: u8,
         at: IVec2,

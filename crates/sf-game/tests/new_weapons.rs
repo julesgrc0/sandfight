@@ -1,10 +1,14 @@
 mod support;
 
 use sf_core::{FxVec2, IRect, IVec2};
-use sf_game::tuning::{ACID_DAMAGE, MAX_HP, RESOLVE_MAX_TICKS};
+use sf_game::tuning::{
+    ACID_DAMAGE, CLONE_MAX_TICKS, CLONE_MIN_TICKS, CLONE_STUCK_TICKS, MAX_HP, POWER_TICKS,
+    RESOLVE_MAX_TICKS,
+};
 use sf_game::{
-    Buttons, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Motion, Phase, TickInput,
-    Unit, WeaponKind, sight_line, xray_end, xray_targets,
+    Buttons, Command, CrateKind, CrateRate, DevCommand, Facing, Game, GameEvent, GameSettings,
+    MapSize, Motion, Phase, TickInput, Unit, Walker, WeaponKind, clone_ticks, sight_line, xray_end,
+    xray_targets,
 };
 use sf_sim::{Material, World};
 use support::{calm_settings, fill, flat_map, flat_map_of, held, idle, step_until, to_phase};
@@ -556,4 +560,281 @@ fn the_turn_waits_for_the_bomber() {
     }));
     let events = until_turn_end(&mut game);
     assert_eq!(impacts(&events).len(), 1);
+}
+
+const CLONE_RADIUS: i32 = 12;
+const FLAT_TOP: i32 = 200;
+
+fn send_clone(game: &mut Game, power_ticks: u32) -> Vec<GameEvent> {
+    for _ in 0..power_ticks {
+        game.step(&held(Buttons::FIRE));
+    }
+    if power_ticks < POWER_TICKS {
+        game.step(&idle());
+    }
+    assert_eq!(game.walkers().len(), 1);
+    game.drain_events()
+}
+
+fn clone_game(map: &World, xs: &[i32]) -> Game {
+    armed_game(settings(), map, xs, WeaponKind::Clone)
+}
+
+fn walker(game: &Game) -> &Walker {
+    &game.walkers()[0]
+}
+
+fn column(game: &Game) -> i32 {
+    walker(game).body.center().x
+}
+
+fn until_gone(game: &mut Game) -> (i32, Vec<GameEvent>) {
+    let mut last = column(game);
+    let mut events = Vec::new();
+    for _ in 0..CLONE_MAX_TICKS + 5 {
+        if game.walkers().is_empty() {
+            return (last, events);
+        }
+        last = column(game);
+        game.step(&idle());
+        events.extend(game.drain_events());
+    }
+    panic!("the clone never exploded");
+}
+
+fn blasts(events: &[GameEvent]) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match *event {
+            GameEvent::Explosion { radius, .. } => Some(radius),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn more_power_walks_longer() {
+    assert_eq!(clone_ticks(0), CLONE_MIN_TICKS);
+    assert_eq!(clone_ticks(POWER_TICKS), CLONE_MAX_TICKS);
+    assert_eq!(clone_ticks(POWER_TICKS + 50), CLONE_MAX_TICKS);
+    assert_eq!((CLONE_MIN_TICKS, CLONE_MAX_TICKS), (60, 480));
+    assert!((0..POWER_TICKS).all(|power| clone_ticks(power) < clone_ticks(power + 1)));
+    let reach = |power_ticks: u32| {
+        let mut game = clone_game(&flat_map(), &[100, 420]);
+        let events = send_clone(&mut game, power_ticks);
+        assert!(events.contains(&GameEvent::CloneSpawned { unit: 0 }));
+        assert!(game.projectiles().is_empty());
+        assert_eq!(game.ammo(0, WeaponKind::Clone), 0);
+        until_gone(&mut game).0
+    };
+    assert!(reach(POWER_TICKS) > reach(10) + 50);
+}
+
+#[test]
+fn the_clone_walks_over_small_steps() {
+    for height in 1..=3 {
+        let mut map = flat_map();
+        fill(
+            &mut map,
+            IRect::new(130, FLAT_TOP - height, 479, FLAT_TOP - 1),
+            Material::Rock,
+        );
+        let mut game = clone_game(&map, &[100, 40]);
+        send_clone(&mut game, POWER_TICKS);
+        assert!(step_until(&mut game, 300, |game| column(game) > 150));
+        assert_eq!(walker(&game).body.rect().max_y, FLAT_TOP - height - 1);
+    }
+}
+
+fn pit_map() -> World {
+    let mut map = flat_map();
+    for (first, last) in [(150, 194), (216, 260)] {
+        fill(
+            &mut map,
+            IRect::new(first, FLAT_TOP - 4, last, FLAT_TOP - 1),
+            Material::Rock,
+        );
+    }
+    map
+}
+
+#[test]
+fn the_clone_jumps_when_stuck() {
+    let mut game = clone_game(&pit_map(), &[200, 420]);
+    send_clone(&mut game, POWER_TICKS);
+    assert!(step_until(&mut game, 200, |game| {
+        walker(game).stuck == CLONE_STUCK_TICKS
+    }));
+    assert!(walker(&game).body.vel.y >= sf_core::Fx::ZERO);
+    assert_eq!(walker(&game).body.motion, Motion::Grounded);
+    game.step(&idle());
+    assert!(walker(&game).body.vel.y < sf_core::Fx::ZERO);
+    assert_eq!(walker(&game).stuck, 0);
+}
+
+#[test]
+fn the_clone_climbs_a_wall_without_jumping() {
+    let mut map = flat_map();
+    fill(
+        &mut map,
+        IRect::new(130, FLAT_TOP - 30, 479, FLAT_TOP - 1),
+        Material::Rock,
+    );
+    let mut game = clone_game(&map, &[100, 40]);
+    send_clone(&mut game, POWER_TICKS);
+    assert!(step_until(&mut game, 300, |game| {
+        walker(game).body.motion == Motion::Climbing
+    }));
+    let start = walker(&game).body.center().y;
+    let mut height = start;
+    while walker(&game).body.motion == Motion::Climbing {
+        game.step(&idle());
+        assert!(walker(&game).stuck < CLONE_STUCK_TICKS);
+        assert!(walker(&game).body.center().y <= height);
+        height = walker(&game).body.center().y;
+    }
+    assert!(start - height >= 20, "climbed {}", start - height);
+}
+
+fn watch_facing(game: &mut Game, facing: Facing) -> bool {
+    let mut burnt = false;
+    while !game.walkers().is_empty() {
+        assert_eq!(walker(game).body.facing, facing);
+        burnt |= walker(game).body.burning();
+        game.step(&idle());
+    }
+    burnt
+}
+
+#[test]
+fn the_clone_never_turns_back() {
+    for (facing, turn) in [
+        (Facing::Right, Buttons::RIGHT),
+        (Facing::Left, Buttons::LEFT),
+    ] {
+        let mut map = flat_map();
+        for first in [150, 300] {
+            fill(
+                &mut map,
+                IRect::new(first, FLAT_TOP, first + 29, FLAT_TOP + 5),
+                Material::Acid,
+            );
+        }
+        let mut game = clone_game(&map, &[230, 440]);
+        game.step(&held(turn));
+        assert_eq!(game.units()[0].facing, facing);
+        send_clone(&mut game, POWER_TICKS);
+        watch_facing(&mut game, facing);
+    }
+}
+
+#[test]
+fn a_burning_clone_keeps_its_heading() {
+    for (facing, turn) in [
+        (Facing::Right, Buttons::RIGHT),
+        (Facing::Left, Buttons::LEFT),
+    ] {
+        let mut game = clone_game(&flat_map(), &[230, 440]);
+        game.step(&held(turn));
+        send_clone(&mut game, POWER_TICKS);
+        for _ in 0..100 {
+            game.step(&idle());
+        }
+        let ahead = IVec2 {
+            x: column(&game) + 8 * facing.sign(),
+            y: FLAT_TOP - 3,
+        };
+        game.apply_dev(DevCommand::Pour {
+            at: ahead,
+            radius: 4,
+            lava: true,
+        });
+        assert!(watch_facing(&mut game, facing));
+    }
+}
+
+#[test]
+fn the_clone_explodes_on_time() {
+    let mut game = clone_game(&flat_map(), &[100, 196]);
+    let mut events = send_clone(&mut game, POWER_TICKS);
+    let mut ticks = 1;
+    while !game.walkers().is_empty() {
+        game.step(&idle());
+        ticks += 1;
+        events.extend(game.drain_events());
+        assert!(ticks <= CLONE_MAX_TICKS + 1);
+    }
+    assert!(ticks.abs_diff(CLONE_MAX_TICKS) <= 1, "{ticks}");
+    assert_eq!(blasts(&events), [CLONE_RADIUS]);
+    assert_eq!(damaged(&events, 1), [Some(0)]);
+}
+
+#[test]
+fn a_blast_sets_off_the_clone_early() {
+    let mut game = clone_game(&flat_map(), &[100, 420]);
+    send_clone(&mut game, POWER_TICKS);
+    for _ in 0..200 {
+        game.step(&idle());
+    }
+    game.drain_events();
+    let at = walker(&game).body.center();
+    game.apply_dev(DevCommand::Explode { at, radius: 40 });
+    assert!(!walker(&game).body.alive);
+    assert_eq!(blasts(&game.drain_events()), [40]);
+    game.step(&idle());
+    assert!(game.walkers().is_empty());
+    assert_eq!(blasts(&game.drain_events()), [CLONE_RADIUS]);
+}
+
+#[test]
+fn the_turn_waits_for_the_clone() {
+    let hasty = GameSettings {
+        retreat_seconds: 0,
+        ..settings()
+    };
+    let mut game = armed_game(hasty, &flat_map(), &[100, 420], WeaponKind::Clone);
+    send_clone(&mut game, POWER_TICKS);
+    assert!(step_until(&mut game, 5, |game| game.phase() == Phase::Resolve));
+    let events = until_turn_end(&mut game);
+    assert_eq!(blasts(&events), [CLONE_RADIUS]);
+    assert!(game.walkers().is_empty());
+}
+
+#[test]
+fn a_clone_does_not_keep_a_dead_team_alive() {
+    let mut game = clone_game(&flat_map(), &[100, 420]);
+    send_clone(&mut game, POWER_TICKS);
+    game.forfeit(0);
+    assert_eq!(game.walkers().len(), 1);
+    let events = until_turn_end(&mut game);
+    assert_eq!(blasts(&events), [CLONE_RADIUS]);
+    assert!(events.contains(&GameEvent::RoundOver { winner: Some(1) }));
+}
+
+#[test]
+fn a_clone_ignores_crates_and_mines() {
+    let mut game = clone_game(&flat_map(), &[100, 420]);
+    game.place_mine(
+        IVec2 {
+            x: 140,
+            y: FLAT_TOP - 1,
+        },
+        1,
+    );
+    game.apply_dev(DevCommand::SpawnCrate {
+        at: IVec2 {
+            x: 160,
+            y: FLAT_TOP - 3,
+        },
+        kind: CrateKind::Health,
+    });
+    send_clone(&mut game, POWER_TICKS);
+    assert!(step_until(&mut game, CLONE_MAX_TICKS, |game| column(game) > 175));
+    assert_eq!(game.mines().len(), 1);
+    assert_eq!(game.mines()[0].fuse, None);
+    assert_eq!(game.crates().len(), 1);
+    assert!(!game.drain_events().iter().any(|event| matches!(
+        event,
+        GameEvent::CratePicked { .. } | GameEvent::MineTriggered { .. }
+    )));
 }

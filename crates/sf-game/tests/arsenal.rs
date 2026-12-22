@@ -3,7 +3,7 @@ mod support;
 use sf_core::{IRect, IVec2};
 use sf_game::tuning::MAX_HP;
 use sf_game::{
-    Buttons, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings, Motion, Phase,
+    Behavior, Buttons, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings, Motion, Phase,
     TickInput, WeaponKind, teleport_rect,
 };
 use sf_sim::Material;
@@ -240,8 +240,13 @@ fn every_power_weapon_charges_and_fires() {
         let mut game = action_game(duel_settings());
         select(&mut game, weapon);
         throw(&mut game, 30);
-        assert_eq!(game.projectiles().len(), 1, "{weapon:?}");
-        assert_eq!(game.projectiles()[0].weapon, weapon);
+        if weapon.behavior() == Behavior::Clone {
+            assert_eq!(game.walkers().len(), 1);
+            assert!(game.projectiles().is_empty());
+        } else {
+            assert_eq!(game.projectiles().len(), 1, "{weapon:?}");
+            assert_eq!(game.projectiles()[0].weapon, weapon);
+        }
         assert_eq!(game.phase(), Phase::Retreat, "{weapon:?}");
     }
 }

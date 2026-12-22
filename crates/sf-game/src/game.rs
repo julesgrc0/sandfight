@@ -22,6 +22,7 @@ use crate::tuning::{
     SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
+use crate::walker::Walker;
 use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Angle, Fx, FxVec2, IRect, IVec2, Rng};
@@ -85,6 +86,7 @@ pub struct Game {
     pub(crate) lava_level: i32,
     pub(crate) season: Option<Season>,
     pub(crate) flyovers: Vec<Flyover>,
+    pub(crate) walkers: Vec<Walker>,
     #[serde(skip)]
     pub(crate) scene: MapScene,
 }
@@ -181,6 +183,7 @@ impl Game {
             lava_level: 0,
             season: None,
             flyovers: Vec::new(),
+            walkers: Vec::new(),
             scene: MapScene::scan(map, map.seed()),
             settings,
         };
@@ -199,6 +202,7 @@ impl Game {
         self.step_units(input.buttons);
         self.step_drill(input.buttons);
         self.step_ropes(input.buttons);
+        self.step_walkers();
         self.step_projectiles();
         self.step_mines();
         self.step_crates();
@@ -334,7 +338,8 @@ impl Game {
     fn enter_resolve(&mut self) {
         self.release_rope();
         self.stop_drill();
-        let limit = RESOLVE_MAX_TICKS + self.strike_ticks_left();
+        let extra = self.strike_ticks_left().max(self.walker_ticks_left());
+        let limit = RESOLVE_MAX_TICKS + extra;
         self.enter(Phase::Resolve, limit);
     }
 
@@ -645,9 +650,13 @@ impl Game {
 
     fn fire(&mut self, index: usize) {
         let weapon = self.selected_weapon;
-        let projectile =
-            launch_projectile(&self.units[index], weapon, self.power, self.fuse_seconds);
-        self.projectiles.push(projectile);
+        if weapon.behavior() == Behavior::Clone {
+            self.spawn_walker(index);
+        } else {
+            let projectile =
+                launch_projectile(&self.units[index], weapon, self.power, self.fuse_seconds);
+            self.projectiles.push(projectile);
+        }
         self.finish_shot(index, weapon);
     }
 
@@ -755,6 +764,7 @@ impl Game {
             knockback,
             by,
         );
+        self.hurt_walkers(at, radius, damage, knockback, by);
         self.world.drain_events();
         self.report_explosion(at, radius, &outcome, by);
     }
@@ -871,6 +881,7 @@ impl Game {
         for unit in self
             .units
             .iter()
+            .chain(self.walkers.iter().map(|walker| &walker.body))
             .filter(|unit| unit.alive && unit.motion != Motion::Aboard)
         {
             self.world.stamp_body(unit.rect());
@@ -904,14 +915,10 @@ impl Game {
             let SimEvent::Explosion { x, y, radius } = event;
             let at = IVec2 { x, y };
             let by = self.active_unit;
-            let outcome = damage_units(
-                &mut self.units,
-                at,
-                radius,
-                radius * SIM_EXPLOSION_DAMAGE_PER_RADIUS,
-                Fx::from_ratio(radius, 4),
-                by,
-            );
+            let damage = radius * SIM_EXPLOSION_DAMAGE_PER_RADIUS;
+            let knockback = Fx::from_ratio(radius, 4);
+            let outcome = damage_units(&mut self.units, at, radius, damage, knockback, by);
+            self.hurt_walkers(at, radius, damage, knockback, by);
             self.report_explosion(at, radius, &outcome, by);
         }
     }
@@ -958,6 +965,7 @@ impl Game {
         self.phase_elapsed >= RESOLVE_MIN_TICKS
             && self.projectiles.is_empty()
             && self.drill.is_none()
+            && self.walkers.is_empty()
             && self.flyovers.iter().all(|flyover| flyover.cargo.is_empty())
             && self.mines.iter().all(|mine| mine.fuse.is_none())
             && self.crates.iter().all(|supply| supply.grounded)
@@ -1158,6 +1166,7 @@ impl Game {
         self.crates.clear();
         self.bury_crates(&buried);
         self.flyovers.clear();
+        self.walkers.clear();
         self.turns_played = 0;
         self.lava_level = 0;
         self.begin_season();

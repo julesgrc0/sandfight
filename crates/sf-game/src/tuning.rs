@@ -166,3 +166,7 @@ pub const ROPE_BOUNCE: Fx = Fx::from_ratio(1, 4);
 pub const ROPE_FRICTION: Fx = Fx::from_ratio(9, 10);
 pub const ROPE_MAX_ANCHORS: usize = 24;
 pub const GRAPPLE_RETREAT_TICKS: u32 = 600;
+pub const CLONE_MIN_TICKS: u32 = 60;
+pub const CLONE_MAX_TICKS: u32 = 480;
+pub const CLONE_STUCK_TICKS: u32 = 20;
+pub const MAX_WALKERS: usize = 4;
