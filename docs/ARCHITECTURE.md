@@ -38,7 +38,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 |---|---|
 | `sf-core` | virgule fixe `Fx` 16.16, vecteurs, angles, `Rng` et `hash32`, rectangles, hasher d'état |
 | `sf-sim` | `World` (grille 4 octets par cellule), 20 matières, chunks 64x64, explosions, particules, clusters, encodages, palette de rendu |
-| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), bâtiments (`scene.rs`), sauvegarde |
+| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), décor en sprites (`scene.rs`), sauvegarde |
 | `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur), fragmentation, LZ4, signalisation, codes et liens |
 | `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
@@ -55,7 +55,7 @@ stateDiagram-v2
     [*] --> Menu
     Menu --> PlayMenu : Jouer
     Menu --> Settings : Réglages
-    Menu --> Dev : Développement (debug ou --dev, natif)
+    Menu --> Dev : Développement (build debug natif uniquement)
     PlayMenu --> LocalSetup : Locale
     PlayMenu --> OnlineMenu : En ligne
     PlayMenu --> Sandbox : Bac à sable
@@ -260,7 +260,7 @@ stateDiagram-v2
 
 ## Génération de carte et dessin des bots
 
-La génération (`crates/sf-game/src/mapgen/`) n'utilise que des entiers : bruit de Perlin 1D et 2D en virgule fixe, gradients tirés de `hash32`, donc identique en natif et en wasm. Elle est appelée par `mapgen::generate` (monde) et `generate_scene` (monde et intérieurs de bâtiments).
+La génération (`crates/sf-game/src/mapgen/`) n'utilise que des entiers : bruit de Perlin 1D et 2D en virgule fixe, gradients tirés de `hash32`, donc identique en natif et en wasm. Elle est appelée par `mapgen::generate`, ou par `mapgen::generate_scene` qui rend en plus l'emplacement des caisses oubliées.
 
 ```mermaid
 stateDiagram-v2
@@ -268,18 +268,31 @@ stateDiagram-v2
     Biome --> Relief : tempéré, désert ou glace
     Relief --> Ile : lacs, rives douces
     Ile --> Couches : mer, côte, fond marin
-    Couches --> Grottes : socle, roche, terre, peau
-    Grottes --> Tunnels : bassins de lave, galeries
-    Tunnels --> Structures : arbre couvrant, entrées
-    Structures --> Decor : bunkers, plateformes, ponts, maisons, cabanes
-    Decor --> Clusters : herbe, arbres, poches
-    Clusters --> [*] : prune_floating_clusters
+    Couches --> Cavernes : socle, roche, terre, peau
+    Cavernes --> Salles : bassins de lave
+    Salles --> Amenagements : grandes salles
+    Amenagements --> Tunnels : mines, sous-terrain aménagé
+    Tunnels --> Concretions : entrées, arbre couvrant
+    Concretions --> Structures : stalactites, stalagmites, poches
+    Structures --> Decor : tours, escaliers, puits, plateformes, ponts
+    Decor --> Clusters : herbe, arbres
+    Clusters --> Caisses : prune_floating_clusters
+    Caisses --> [*] : caisses oubliées
 ```
 
 - Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs.
 - Île : niveau de la mer à 80 pour cent de la hauteur (`SEA_PERCENT`), fond marin à 92 pour cent, mer ouverte de 6 à 9 pour cent de la largeur de chaque côté, côté de 12 pour cent de la largeur de pente 3 au plus par colonne. Trois biomes tirés par la graine : tempéré, désert, glace (couvercle de glace de 2 rangées sur la mer). Le sable n'est posé que où la surface varie d'une cellule par colonne au plus (angle de repos).
-- Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert. Grottes : bande étroite autour de zéro d'un bruit 2D, 12 à 16 pour cent de vide sous la surface, jamais à moins de 8 cellules de la surface ni à 5 cellules d'une eau ou d'une lave ; un à trois bassins de lave sur le plancher des grottes profondes une carte sur deux. Tunnels : toute galerie d'au moins 40 cellules est reliée par un arbre couvrant (Kruskal) de tunnels de 7 sur 11 cellules, rampes de pente 1 au plus ou puits d'escalade (9 colonnes, 20 rangées au plus) ; les galeries inaccessibles sont comblées, les sols nivelés (marche de 3 au plus) ; 1 à 4 entrées en rampe à 45 degrés.
-- Structures (`structures.rs`) : bunkers de roche, plateformes et ponts de bois, maisons (16 à 22 de large, 12 à 14 de haut, murs de bois de 2, toit de roche) et cabanes (10 à 13 de large, murs de 1, toit de feuillage). Chaque bâtiment enregistré un `BuildingInterior` (rectangle intérieur, paroi arrière) dans les métadonnées, hors de la grille. Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides). La première structure est toujours une cabane (maison ou hutte) quand un site existe, ce qui garantit au moins un bâtiment par carte.
+- Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert.
+- Cavernes (`caves.rs`) : bruit 2D, vide réduit aux zones praticables par une unité, jamais près de la surface, d'une eau ou d'une lave ; un à trois bassins de lave sur le plancher des cavernes profondes une carte sur deux. Les cavernes inutilisables sont comblées.
+- Grandes salles (`chambers.rs`) : salles larges à voûte irrégulière et sol à peine ondulé, chacune reliée à la surface par sa propre descente ; aucune sur les cartes de moins de 320 colonnes.
+- Mines (`mines.rs`) : une mine à partir de 400 colonnes, deux à partir de 900. Un escalier descend de 14 à 30 lignes vers une galerie boisée de 36 à 100 colonnes, avec au plus une galerie secondaire au bout. A la bouche, une potence : un poteau de bois, une poutre au-dessus du passage et une poulie de roche. L'entrée se fait par le côté opposé au poteau.
+- Sous-terrain aménagé (`dwelling.rs`) : une pièce de 22 à 34 colonnes doublée de roche, à plancher de bois et piliers suspendus, au pied d'un escalier marqué par un pilier à la surface. Toujours tenté sur les cartes Petite et Moyenne, une fois sur deux à partir de 800 colonnes ; la place manque parfois.
+- Mines et sous-terrain aménagé (`excavation.rs`) sont creusés après les salles et avant les entrées et les tunnels. Ils n'entament ni salle, ni zone réservée, ni abord d'eau ou de lave ; leur coque de roche est ensuite évitée par les tunnels, le nivelage, le comblement et les concrétions.
+- Tunnels : toute galerie d'au moins 40 cellules est reliée par un arbre couvrant (Kruskal) de tunnels de 7 sur 11 cellules, rampes de pente 1 au plus ou puits d'escalade (9 colonnes, 20 rangées au plus) ; les galeries inaccessibles sont comblées, les sols nivelés (marche de 3 au plus) ; des entrées en rampe à 45 degrés relient la surface.
+- Concrétions : stalactites et stalagmites de roche dans les cavernes assez hautes.
+- Caisses oubliées (`crates.rs`) : une à trois positions dans les galeries de mine, le sous-terrain aménagé et les tunnels, sur un sol ferme et à 30 colonnes au moins les unes des autres. `Game::with_buried_crates` les pose avec un contenu tiré comme celui des caisses larguées, à chaque manche, quel que soit le réglage des caisses. Un client reçoit la carte de l'hôte et retrouve les positions à partir de la graine du match.
+- Structures (`structures.rs`) : tours de roche (6 à 8 de large, 16 à 26 de haut, créneaux et encorbellement de bois, une sur trois en ruine), escaliers monumentaux (marches de 2 sur 2, palier, une ou deux rampes), puits (margelle, fût de 10 à 16 lignes avec de l'eau au fond, refusé près d'une grotte), plateformes et ponts de bois. Aucune ne forme une pièce fermée ; les sites mouillés sont refusés. La première structure est une tour ou un escalier. Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides).
+- Mer : l'élargissement de la grille (`Canvas::with_sea`, `sea_margin()` colonnes de chaque côté) s'applique après toute la génération de l'île ; entrées, galeries, tunnels, sites et caisses oubliées sont décalés d'autant.
 - Clusters de fin : `prune_floating_clusters` supprime les amas flottants de 160 cellules ou moins après la génération, avec les mêmes règles que les explosions.
 - Largages, caisses et habitants restent sur l'île (`spawn::land_span`).
 
@@ -311,7 +324,7 @@ stateDiagram-v2
 
 ## Réseau et session
 
-Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 8 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
+Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 9 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
 
 ```mermaid
 sequenceDiagram
@@ -348,7 +361,7 @@ sequenceDiagram
 - Lockstep : l'hôte est l'horloge ; chaque pair applique les frames dans l'ordre, un client en retard enchaîne plusieurs ticks par image. Somme de contrôle toutes les `CHECKSUM_INTERVAL` = 60 ticks ; un écart déclenché `Resync` avec snapshot de l'hôte. Le pair attend les entrées de tous avant d'avancer : le banc de latence (voir `docs/PERF.md`) ne montre jamais de désynchronisation, mais des arrêts des clients des 50 ms.
 - Terrain Généré en ligne : pas de `StartBuild` ni `ZoneSubmit` ; les clients reconstruisent le jeu depuis les réglages du dernier `LobbyState` et `MatchStart` ; chaque pair régénère pareil les manches suivantes.
 - Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées ; départ de l'hôte : fin de partie.
-- Versions : `PROTOCOL_VERSION` (8) pour les pairs, `SAVE_VERSION` (8) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+- Versions : `PROTOCOL_VERSION` (9) pour les pairs, `SAVE_VERSION` (8) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
 
 ## Rendu
 
@@ -358,8 +371,7 @@ L'ordre de dessin d'une image de combat :
 flowchart TD
     A["Cible du monde : fond uni"] --> B["Ciel en 4 bandes, îles lointaines, mer lointaine (cartes dessinées)"]
     B --> C["Nuages, oiseaux, flotteurs, météo (décor)"]
-    C --> D["Intérieurs de bâtiments assombris (45 pour cent)"]
-    D --> F["Texture du monde : cellules, paroi de grotte, eau"]
+    C --> F["Texture du monde : cellules, paroi de grotte, eau"]
     F --> G["Décor riche : fleurs, buissons, roseaux"]
     G --> H["Écran : unités, projectiles, avions, effets, particules"]
     H --> I["Bouffées de nuage devant les avions"]
@@ -368,11 +380,11 @@ flowchart TD
 ```
 
 - Texture du monde (`gfx.rs`, `GridView`) : une texture de la taille de la grille (filtre point), mise à jour par rectangles sales (mise à jour à 30 Hz en Économie, tampon `DirtyBuffer`), cible de rendu qui couvre l'écran. Paroi de grotte : toute cellule vide sous la ligne de ciel de sa colonne est écrite en roche sombre (Rock à 40 pour cent) au moment de l'envoi ; la ligne de ciel ne compte une cellule que si elle est statique ou poudre et suivie d'au moins `SKYLINE_MIN_DEPTH` = 3 cellules du même genre. Eau : mêmes couleurs que la mer du décor (`water_colors(look)`), opacité 190 sur 255 (lave 220 ; mer opaque sur carte générée, voir ci-dessous), surface et fond peints à l'envoi.
-- Mer des cartes générées : aucune mer peinte derrière la grille (`painted_sea` à faux, les cartes dessinées la gardent). Sous le niveau de la mer l'eau de la grille est opaque, avec une couleur calculée d'avance (`WaterColors::over_deep_sea`), sauf dans les intérieurs de bâtiments où elle reste translucide ; un trou dans la mer montre le ciel.
+- Mer des cartes générées : aucune mer peinte derrière la grille (`painted_sea` à faux, les cartes dessinées la gardent). Sous le niveau de la mer l'eau de la grille est opaque, avec une couleur calculée d'avance (`WaterColors::over_deep_sea`) ; un trou dans la mer montre le ciel.
 - Décor (`scenery.rs`, `scenery_view.rs`) : modèle en f32 sans raylib, seedé à part, nourri par l'application (vent, avions, explosions, rectangle visible), non haché. Îles lointaines (parallaxe 0,2), nuages lointains (0,45), nuages proches qui dérivent avec le vent (0,8 cellule par seconde plus 5 fois le vent normalise), au plus 2 vols d'oiseaux (mouettes, oies, chauves-souris selon le look), bateaux et banquises sur la mer ouverte (`open_sea_runs`). Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées. Toute texture répétée à des côtés en puissance de deux (WebGL).
 - Météo saisonnière (`weather.rs`) : neige (Hiver, Noël, Nouvel An), feuilles (Automne), feuilles sombres (Halloween), pétales (Printemps, Pâques), coeurs (Saint-Valentin), lucioles (Été, Fête nationale). Plafond `WEATHER_MAX` = 160 ; en partie densité 50 pour cent, vent du jeu ; à l'accueil la météo est dessinée après le décor lointain ; coupée en Économie et sans animations.
-- Intérieur des bâtiments (`scene_view.rs`) : la paroi de chaque bâtiment est assombrie de `INTERIOR_DIM` = 45 pour cent avec un fondu de `FADE_SECONDS` = 0,25 s ; le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe sèche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
-- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture), Décor (décor lointain, bâtiments, décor riche, intérieurs, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc.
+- Décor (`scene_view.rs`) : le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe sèche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
+- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture), Décor (décor lointain, décor riche, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc.
 - Options graphiques : particules (plafond par explosion), interpolation, secousses, lumière des explosions (trois cercles additifs, la seule option coûteuse), brouillard anime, animations, limite d'images, synchro verticale.
 - Étiquettes de PV, nombres flottants et bulles : dessinés à l'échelle d'interface (au moins 1) avec contour d'un pixel de police ; couleur d'équipe mélangée à 35 pour cent de blanc.
 
@@ -403,7 +415,7 @@ La page d'accueil du site (`web/src/lib/sand/`) simule un tas de sable (`sand.du
 
 ## Mode dev et intégration statique des données
 
-Le menu Développement (natif, debug ou `--dev`, absent du web) ouvre quatre outils : éditeur de sprites et d'animations, éditeur de sons, éditeur de chat et réactions, terrain d'essai.
+Le menu Développement (build debug natif uniquement) ouvre quatre outils : éditeur de sprites et d'animations, éditeur de sons, éditeur de chat et réactions, terrain d'essai.
 
 ```mermaid
 stateDiagram-v2
@@ -441,6 +453,6 @@ stateDiagram-v2
     Fete --> Calme : 3 s
 ```
 
-Le fond partage les murs de planches des bâtiments avec la partie, et la paroi de grotte ne couvre jamais un intérieur ; les explosions de l'accueil ne vident pas le mur du fond des maisons. Sur l'accueil, une couche d'herbe de 3 rangées couvre le sol au printemps, en été, à Pâques, à la fête nationale et à la Saint-Valentin (palette d'été vert vif, de printemps tendre) ; en partie l'herbe suit la saison de la partie. Le sol et les îles lointaines suivent le même look.
+Sur l'accueil, une couche d'herbe de 3 rangées couvre le sol au printemps, en été, à Pâques, à la fête nationale et à la Saint-Valentin (palette d'été vert vif, de printemps tendre) ; en partie l'herbe suit la saison de la partie. Le sol et les îles lointaines suivent le même look.
 
 Pendant le Raid les habitants courent à 20 à 40 colonnes du dernier impact ; ensuite ils reconstruisent la carte avec un mur de roche jusqu'à retrouver la copie d'origine (la carte est reconstruite quand deux relevés propres se suivent, matière mobile toléré jusqu'à 150 cellules). Ils restent à 8 colonnes au moins des bords de l'île (`LAND_MARGIN`). Le décor saisonnier de l'accueil (sapins, arbres, citrouilles, fleurs selon le look : 8, 6, 7 et 12 par plan, `home/scene.rs`) est posé sur le sol sec à chaque image et masque si le sol est creuse ; le soleil d'été est dessiné derrière le terrain.

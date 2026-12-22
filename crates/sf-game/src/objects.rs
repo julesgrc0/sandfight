@@ -88,11 +88,7 @@ impl Game {
         if num == 0 || self.rng.range_i32(0, den as i32 - 1) >= num as i32 {
             return None;
         }
-        let kind = if self.rng.range_i32(0, 1) == 0 {
-            CrateKind::Health
-        } else {
-            self.draw_ammo_kind()
-        };
+        let kind = self.draw_crate_kind();
         let (first, last) = self.play_bounds();
         let (lowest, highest) = land_bounds(
             &self.world,
@@ -105,6 +101,21 @@ impl Game {
         self.flyovers
             .last()
             .map(|plane| plane.release_tick(width, x + CRATE_SIZE / 2) - plane.started)
+    }
+
+    fn draw_crate_kind(&mut self) -> CrateKind {
+        if self.rng.range_i32(0, 1) == 0 {
+            CrateKind::Health
+        } else {
+            self.draw_ammo_kind()
+        }
+    }
+
+    pub(crate) fn bury_crates(&mut self, spots: &[(i32, i32)]) {
+        for &(x, y) in spots {
+            let kind = self.draw_crate_kind();
+            self.spawn_crate(IVec2 { x, y }, kind);
+        }
     }
 
     fn draw_ammo_kind(&mut self) -> CrateKind {

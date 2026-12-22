@@ -18,6 +18,7 @@ const HITBOX_COLOR: Color = Color::new(80, 255, 120, 255);
 const CRATE_COLOR: Color = Color::new(255, 220, 80, 255);
 
 pub struct PlaygroundLayout {
+    pub tab: Tab,
     pub panel: Rect,
     pub tabs: Vec<Rect>,
     pub cells: Vec<Rect>,
@@ -81,7 +82,12 @@ pub fn playground_layout(
             split_row(row_area, columns, pad)[(index % columns) as usize]
         })
         .collect();
-    PlaygroundLayout { panel, tabs, cells }
+    PlaygroundLayout {
+        tab,
+        panel,
+        tabs,
+        cells,
+    }
 }
 
 fn clipped(ui: &UiResources, text: &str, width: i32, scale: i32) -> String {
@@ -138,7 +144,7 @@ pub fn draw_panel(
             play.tab = tab;
         }
     }
-    match play.tab {
+    match layout.tab {
         Tab::World => draw_world_tab(d, ui, play, &layout.cells, scale),
         Tab::View => draw_view_tab(d, ui, play, &layout.cells, scale),
         Tab::Moods => draw_moods_tab(d, ui, play, &layout.cells, scale),
@@ -278,6 +284,16 @@ mod tests {
     const SCREENS: [((i32, i32), i32); 3] = [((640, 360), 1), ((800, 600), 1), ((1280, 720), 2)];
     const FONT_HEIGHT: i32 = 11;
     const TOP_BAR: i32 = 24;
+
+    #[test]
+    fn layout_cells_match_the_tab_it_was_built_for() {
+        for tab in Tab::ALL {
+            let layout = playground_layout((1280, 720), 1, 11, tab, 0);
+            assert_eq!(layout.tab, tab);
+            assert_eq!(layout.cells.len(), cell_count(tab).0);
+        }
+        assert!(cell_count(Tab::World).0 >= Tool::ALL.len() + 2);
+    }
 
     #[test]
     fn playground_panel_fits_every_tab_without_overlap() {

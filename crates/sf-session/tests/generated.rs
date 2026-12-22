@@ -61,6 +61,37 @@ fn every_peer_starts_on_the_same_generated_map_without_building() {
 }
 
 #[test]
+fn every_peer_starts_with_the_same_buried_crates() {
+    let mut rig = lobby(2);
+    rig.host.start_build(rig.now);
+    let expected: Vec<_> = rig
+        .host
+        .game()
+        .expect("host game")
+        .crates()
+        .iter()
+        .map(|supply| (supply.pos, supply.kind))
+        .collect();
+    assert!(!expected.is_empty());
+    for _ in 0..400 {
+        if rig.clients.iter().all(|client| client.game().is_some()) {
+            break;
+        }
+        rig.pump(10);
+    }
+    for client in &rig.clients {
+        let found: Vec<_> = client
+            .game()
+            .expect("client game")
+            .crates()
+            .iter()
+            .map(|supply| (supply.pos, supply.kind))
+            .collect();
+        assert_eq!(found, expected);
+    }
+}
+
+#[test]
 fn generated_matches_stay_in_lockstep() {
     let mut rig = lobby(2);
     rig.network.set_latency(40, 20);

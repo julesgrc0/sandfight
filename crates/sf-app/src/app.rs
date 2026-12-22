@@ -13,8 +13,8 @@ use crate::camera_mode::{CameraIntent, PointerGesture, Tracking, TurnFacts};
 use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
 use crate::cues::{cue_for, match_end_cue, timer_cue};
+use crate::dev::DEV_TOOLS;
 use crate::dev::chat_view::ChatEvent;
-use crate::dev::dev_enabled;
 use crate::dev::playground::Playground;
 use crate::dev::playground_view::{OverlayFrame, draw_overlays, draw_panel, playground_layout};
 use crate::dev::session::DevSession;
@@ -62,7 +62,7 @@ use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::ripples::{RippleMode, Ripples, Swimmer, blast_surface, surface_row};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
-use crate::scene_view::{BuildingTextures, InteriorFade, draw_decor, draw_dim, dust_palette};
+use crate::scene_view::{draw_decor, dust_palette};
 use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::SceneryView;
 use crate::screens::{
@@ -279,8 +279,6 @@ struct MatchRun {
     seen_round: u32,
     scene: MapScene,
     scene_round: u32,
-    buildings: BuildingTextures,
-    interior_fade: InteriorFade,
     round_summary: Option<(u32, Option<u8>)>,
     match_winner: Option<u8>,
 }
@@ -481,7 +479,6 @@ pub struct App {
     source: SpriteSource,
     dev: DevSession,
     playground: Option<Playground>,
-    dev_menu: bool,
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
     probe: Option<BenchProbe>,
@@ -521,8 +518,6 @@ impl App {
         rl.set_window_min_size(640, 360);
         let mut ui_resources = UiResources::load(&mut rl, &thread);
         let source = SpriteSource::new();
-        let arguments: Vec<String> = std::env::args().skip(1).collect();
-        let dev_menu = dev_enabled(cfg!(debug_assertions), &arguments);
         let battle = BattleView::load(&mut rl, &thread, source.catalog());
         let scenery_view = SceneryView::load(&mut rl, &thread, source.catalog());
         let audio_pending = cfg!(target_os = "emscripten");
@@ -608,7 +603,6 @@ impl App {
             source,
             dev: DevSession::default(),
             playground: None,
-            dev_menu,
             launch_theme,
             probe: None,
             launch_timings: launch_timings_requested(),
@@ -783,7 +777,7 @@ impl App {
                 self.leave_online();
                 self.end_playground();
             }
-            Screen::Build if starting_playground => self.start_playground(),
+            Screen::Build if starting_playground && DEV_TOOLS => self.start_playground(),
             Screen::Build if starting_local => self.start_match(),
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
@@ -1120,8 +1114,6 @@ impl App {
             seen_round: 1,
             scene: MapScene::default(),
             scene_round: 0,
-            buildings: BuildingTextures::default(),
-            interior_fade: InteriorFade::new(),
             round_summary: None,
             match_winner: None,
         });
@@ -1176,10 +1168,13 @@ impl App {
             Screen::Menu => self.frame_menu(),
             Screen::PlayMenu => self.frame_play_menu(),
             Screen::OnlineMenu => self.frame_online_menu(),
-            Screen::Dev => self.frame_dev(),
-            Screen::DevSprites => self.frame_dev_sprites(),
-            Screen::DevSounds => self.frame_dev_sounds(),
-            Screen::DevChat => self.frame_dev_chat(),
+            Screen::Dev if DEV_TOOLS => self.frame_dev(),
+            Screen::DevSprites if DEV_TOOLS => self.frame_dev_sprites(),
+            Screen::DevSounds if DEV_TOOLS => self.frame_dev_sounds(),
+            Screen::DevChat if DEV_TOOLS => self.frame_dev_chat(),
+            Screen::Dev | Screen::DevSprites | Screen::DevSounds | Screen::DevChat => {
+                self.screen = Screen::Menu;
+            }
             Screen::LocalSetup => self.frame_setup(),
             Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
@@ -1510,7 +1505,7 @@ impl App {
     fn frame_menu(&mut self) {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
-        let items = menu_items(self.dev_menu);
+        let items = menu_items(DEV_TOOLS);
         let labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label, enabled)| {
@@ -2742,7 +2737,7 @@ impl App {
         let hud = hud_layout(screen, scale);
         let bar = bar_layout(screen, scale);
         let mut playground_click = None;
-        let playground_layout = self.playground.as_ref().map(|play| {
+        let playground_layout = self.playground.as_ref().filter(|_| DEV_TOOLS).map(|play| {
             playground_layout(
                 screen,
                 scale,
@@ -2983,7 +2978,6 @@ impl App {
                 match event {
                     GameEvent::Explosion { x, y, radius } => {
                         blasts.push((x as f32, y as f32));
-                        run.scene.explode(x, y, radius);
                         run.effects.explode(x, y, radius);
                         if let Some(row) = blast_surface(source.game()?.world(), x, y, radius) {
                             run.ripples.splash(
@@ -3055,8 +3049,6 @@ impl App {
         if run.scene_round != game.round() {
             run.scene_round = game.round();
             run.scene = game.scene().clone();
-            run.buildings.invalidate();
-            run.interior_fade.reset();
         }
         for rect in &dirty {
             for sprite in run.scene.prune(game.world(), *rect) {
@@ -3211,23 +3203,10 @@ impl App {
         );
         let upload_started = self.rl.get_time();
         run.grid
-            .prepare_battle(battle_grid(game.settings(), &run.scene, self.bench_scenery));
+            .prepare_battle(battle_grid(game.settings(), self.bench_scenery));
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
-        let followed = watched
-            .map(|point| (point.0 as i32, point.1 as i32))
-            .or_else(|| {
-                game.active_unit()
-                    .and_then(|id| game.units().get(usize::from(id)))
-                    .map(|unit| {
-                        let center = unit.center();
-                        (center.x, center.y)
-                    })
-            });
-        run.interior_fade
-            .update(dt, followed.and_then(|(x, y)| run.scene.interior_at(x, y)));
-        run.buildings.sync(&mut self.rl, &self.thread, &run.scene);
         let look = Look::resolve(game.season(), self.launch_theme);
         run.grid.set_look(look);
         self.battle
@@ -3310,8 +3289,8 @@ impl App {
         let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
         let scenery_view = &self.scenery_view;
         let scenery = run.scenery.as_ref();
-        let (buildings, map_scene) = (&run.buildings, &run.scene);
-        let (match_season, dim) = (game.season(), run.interior_fade.dim());
+        let map_scene = &run.scene;
+        let match_season = game.season();
         let weather = &run.weather;
         let mut draw_ms = 0.0;
         draw_stats::begin_frame();
@@ -3340,7 +3319,6 @@ impl App {
                             draw_ms = started.elapsed().as_secs_f32() * 1000.0;
                         }
                     }
-                    buildings.draw(&mut counted, &mapping, map_scene);
                     draw_stats::record_state_change();
                 },
                 |mode, mapping| {
@@ -3354,7 +3332,6 @@ impl App {
                         map_scene,
                         match_season,
                     );
-                    draw_dim(&mut counted, &mapping, map_scene, dim);
                     draw_stats::record_state_change();
                 },
             ),
@@ -3442,7 +3419,7 @@ impl App {
                 ),
             },
         );
-        if let Some(play) = self.playground.as_mut() {
+        if let Some(play) = self.playground.as_mut().filter(|_| DEV_TOOLS) {
             draw_overlays(
                 &mut d,
                 play.overlays,

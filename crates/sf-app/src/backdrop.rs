@@ -7,7 +7,6 @@ use crate::home::scene::{self, Placed};
 use crate::home::{Events, Home, map_size, scene_settings};
 use crate::look::Look;
 use crate::particles::Particles;
-use crate::scene_view::BuildingTextures;
 use crate::scenery::{
     PlaneSpot, Scenery, SceneryConfig, SceneryInput, open_sea_level, open_sea_runs,
 };
@@ -18,7 +17,7 @@ use crate::weather::{Weather, WeatherKind};
 use raylib::prelude::*;
 use sf_assets::look::styled;
 use sf_assets::{Catalog, Rgba, SpriteId, Team};
-use sf_game::{BuildingInterior, CARGO_TOP, JET_TOP, Season};
+use sf_game::{CARGO_TOP, JET_TOP, Season};
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -238,12 +237,10 @@ fn palette_view(
     thread: &RaylibThread,
     size: (i32, i32),
     theme: Theme,
-    interiors: &[BuildingInterior],
 ) -> GridView {
     let mut view = GridView::new(rl, thread, size, size);
     view.set_look(home_look(theme));
     view.set_open_sea(open_sea_level(&scene_settings()));
-    view.set_cave_interiors(interiors);
     view.set_cave_wall(true);
     view
 }
@@ -258,7 +255,6 @@ pub struct Backdrop {
     scenery_level: ParticleLevel,
     weather: Weather,
     decor: scene::DecorPlan,
-    buildings: BuildingTextures,
     weather_level: ParticleLevel,
     theme: Theme,
     seed: u64,
@@ -281,7 +277,7 @@ impl Backdrop {
     ) -> Backdrop {
         let size = map_size();
         let home = Home::new_for(seed, theme);
-        let view = palette_view(rl, thread, size, theme, home.scene.interiors());
+        let view = palette_view(rl, thread, size, theme);
         let decor = scene::decor_plan(home_look(theme).sprites(), seed, &home);
         let scenery_level = ParticleLevel::Normal;
         let scenery = home_scenery(&home, seed, theme, scenery_level);
@@ -294,7 +290,6 @@ impl Backdrop {
             scenery_level,
             weather: Weather::new(WeatherKind::of(theme), seed),
             decor,
-            buildings: BuildingTextures::default(),
             weather_level: ParticleLevel::Normal,
             particles: Particles::new(seed as u32 | 1),
             view,
@@ -325,9 +320,7 @@ impl Backdrop {
         self.home = Home::new_for(seed, theme);
         self.scenery = home_scenery(&self.home, seed, theme, self.scenery_level);
         self.particles.clear();
-        self.view.set_cave_interiors(self.home.scene.interiors());
         self.view.invalidate();
-        self.buildings.invalidate();
         self.accumulator = 0.0;
         self.flash = 0.0;
         self.view.set_look(home_look(theme));
@@ -403,7 +396,6 @@ impl Backdrop {
                 WEATHER_DENSITY,
             );
         }
-        self.buildings.sync(rl, thread, &self.home.scene);
         self.advance_scenery(rl, thread, frame_seconds, level, &events);
         self.view
             .sync(rl, thread, &mut self.home.world, frame_seconds);
@@ -504,8 +496,6 @@ impl Backdrop {
         ) {
             self.sprites.draw(&mut counted, &cover, &sun);
         }
-        self.buildings
-            .draw(&mut counted, &scenery_mapping(&cover), &self.home.scene);
         self.view.draw_cover(&mut counted, screen);
         for item in scene::decor_items(&self.home, &self.decor) {
             self.sprites.draw(&mut counted, &cover, &item);

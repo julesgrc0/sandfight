@@ -8,7 +8,7 @@ use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_core::{IRect, hash32};
-use sf_game::{BuildingInterior, GameSettings, MapScene};
+use sf_game::GameSettings;
 use sf_sim::{Material, MaterialKind, RenderPalette, World};
 
 const CAVE_WALL_PERCENT: u32 = 40;
@@ -88,7 +88,6 @@ pub fn paint_cave_wall(
     rect: IRect,
     world: &World,
     skylines: &[i32],
-    interiors: &[BuildingInterior],
     palette: &RenderPalette,
 ) {
     let rect = rect.intersect(&world.bounds());
@@ -99,10 +98,7 @@ pub fn paint_cave_wall(
     for y in rect.min_y..=rect.max_y {
         for x in rect.min_x..=rect.max_x {
             let under_sky = skylines.get(x as usize).is_some_and(|&line| y > line);
-            if under_sky
-                && world.material(x, y) == Material::Empty
-                && !interiors.iter().any(|interior| interior.back_wall_at(x, y))
-            {
+            if under_sky && world.material(x, y) == Material::Empty {
                 let index = ((y - rect.min_y) as usize * width + (x - rect.min_x) as usize) * 4;
                 pixels[index..index + 4].copy_from_slice(&cave_wall_rgba(palette, x, y));
             }
@@ -116,28 +112,21 @@ fn water_cells_above(world: &World, x: i32, y: i32) -> i32 {
         .count() as i32
 }
 
-pub struct BattleGrid<'a> {
+pub struct BattleGrid {
     pub cave_wall: bool,
     pub open_sea: Option<i32>,
-    pub interiors: &'a [BuildingInterior],
 }
 
-pub fn battle_grid<'a>(
-    settings: &GameSettings,
-    scene: &'a MapScene,
-    cave_wall: bool,
-) -> BattleGrid<'a> {
+pub fn battle_grid(settings: &GameSettings, cave_wall: bool) -> BattleGrid {
     BattleGrid {
         cave_wall,
         open_sea: open_sea_level(settings),
-        interiors: scene.interiors(),
     }
 }
 
-pub struct OpenSea<'a> {
+pub struct OpenSea {
     pub level: i32,
     pub colors: WaterColors,
-    pub interiors: &'a [BuildingInterior],
 }
 
 pub fn inside_grid(rect: IRect, width: i32) -> IRect {
@@ -162,11 +151,6 @@ pub fn paint_water(
         return;
     }
     let width = rect.width() as usize;
-    let rooms: Vec<&BuildingInterior> = sea
-        .iter()
-        .flat_map(|sea| sea.interiors)
-        .filter(|interior| !interior.rect.intersect(&rect).is_empty())
-        .collect();
     for x in rect.min_x..=rect.max_x {
         let mut depth = water_cells_above(world, x, rect.min_y);
         for y in rect.min_y..=rect.max_y {
@@ -174,9 +158,7 @@ pub fn paint_water(
                 depth = 0;
                 continue;
             }
-            let opaque = sea
-                .filter(|sea| y >= sea.level && !rooms.iter().any(|room| room.back_wall_at(x, y)))
-                .map(|sea| sea.colors);
+            let opaque = sea.filter(|sea| y >= sea.level).map(|sea| sea.colors);
             let colors = opaque.unwrap_or(water);
             let tint = if y > 0 && world.material(x, y - 1) == Material::Empty {
                 Some(colors.surface)
@@ -269,23 +251,6 @@ pub fn palette_changed(old: &RenderPalette, new: &RenderPalette) -> bool {
 struct CaveWall {
     enabled: bool,
     skylines: Vec<i32>,
-    interiors: Vec<BuildingInterior>,
-}
-
-fn changed_rooms(before: &[BuildingInterior], after: &[BuildingInterior]) -> Option<Vec<IRect>> {
-    let same_places = before.len() == after.len()
-        && before
-            .iter()
-            .zip(after)
-            .all(|(old, new)| old.rect == new.rect);
-    same_places.then(|| {
-        before
-            .iter()
-            .zip(after)
-            .filter(|(old, new)| old != new)
-            .map(|(_, new)| new.rect)
-            .collect()
-    })
 }
 
 pub struct GridView {
@@ -300,7 +265,6 @@ pub struct GridView {
     palette: RenderPalette,
     water: Option<WaterColors>,
     cave_wall: CaveWall,
-    stale_rooms: Vec<IRect>,
     open_water: Option<WaterColors>,
     open_sea_level: Option<i32>,
 }
@@ -324,7 +288,6 @@ impl GridView {
             palette: RenderPalette::standard(),
             water: None,
             cave_wall: CaveWall::default(),
-            stale_rooms: Vec::new(),
             open_water: None,
             open_sea_level: None,
         }
@@ -333,7 +296,6 @@ impl GridView {
     pub fn prepare_battle(&mut self, setup: BattleGrid) {
         self.set_cave_wall(setup.cave_wall);
         self.set_open_sea(setup.open_sea);
-        self.set_cave_interiors(setup.interiors);
     }
 
     pub fn set_open_sea(&mut self, level: Option<i32>) {
@@ -341,19 +303,6 @@ impl GridView {
             self.open_sea_level = level;
             self.needs_whole_upload = true;
         }
-    }
-
-    pub fn set_cave_interiors(&mut self, interiors: &[BuildingInterior]) {
-        if self.cave_wall.interiors == interiors {
-            return;
-        }
-        if self.cave_wall.enabled || self.open_sea_level.is_some() {
-            match changed_rooms(&self.cave_wall.interiors, interiors) {
-                Some(rooms) => self.stale_rooms.extend(rooms),
-                None => self.needs_whole_upload = true,
-            }
-        }
-        self.cave_wall.interiors = interiors.to_vec();
     }
 
     pub fn set_cave_wall(&mut self, enabled: bool) {
@@ -405,7 +354,7 @@ impl GridView {
         rl: &mut RaylibHandle,
         thread: &RaylibThread,
         world: &World,
-        mut dirty: Vec<IRect>,
+        dirty: Vec<IRect>,
         dt: f32,
     ) {
         let size = (world.width(), world.height());
@@ -414,7 +363,6 @@ impl GridView {
             self.grid_size = size;
             self.needs_whole_upload = true;
         }
-        dirty.append(&mut self.stale_rooms);
         let mut ready = self.pending.collect(dirty, dt, self.upload_interval);
         let whole = std::mem::take(&mut self.needs_whole_upload);
         if self.cave_wall.enabled {
@@ -463,7 +411,6 @@ impl GridView {
                 rect,
                 world,
                 &self.cave_wall.skylines,
-                &self.cave_wall.interiors,
                 &self.palette,
             );
         }
@@ -474,11 +421,7 @@ impl GridView {
             let sea = self
                 .open_sea_level
                 .zip(self.open_water)
-                .map(|(level, colors)| OpenSea {
-                    level,
-                    colors,
-                    interiors: &self.cave_wall.interiors,
-                });
+                .map(|(level, colors)| OpenSea { level, colors });
             paint_water(&mut self.staging, rect, world, water, sea.as_ref());
         }
     }
@@ -585,7 +528,7 @@ mod tests {
     use super::*;
     use crate::calendar::Holiday;
     use crate::scenery_view::sea_colors;
-    use sf_game::{BuildingKind, Season, TerrainMode};
+    use sf_game::{Season, TerrainMode};
     use sf_sim::{Accent, Cell};
 
     fn slab(x: i32, top: i32, material: Material) -> Vec<(i32, i32, Material)> {
@@ -685,25 +628,6 @@ mod tests {
         }
     }
 
-    fn room_at(x: i32, y: i32) -> BuildingInterior {
-        let rect = IRect::new(x, y, x, y);
-        BuildingInterior::new(BuildingKind::House, rect, rect, 0, vec![true])
-    }
-
-    #[test]
-    fn a_damaged_room_only_repaints_itself() {
-        let spot = IRect::new(3, 20, 3, 20);
-        let damaged = BuildingInterior::new(BuildingKind::House, spot, spot, 0, vec![false]);
-        let before = [room_at(1, 20), room_at(3, 20)];
-        let after = [room_at(1, 20), damaged];
-        assert_eq!(changed_rooms(&before, &after), Some(vec![spot]));
-        assert_eq!(changed_rooms(&[], &after), None);
-        assert_eq!(
-            changed_rooms(&before, &[room_at(1, 20), room_at(2, 20)]),
-            None
-        );
-    }
-
     #[test]
     fn the_open_sea_is_opaque_and_keeps_its_tint() {
         for look in every_look() {
@@ -711,11 +635,9 @@ mod tests {
             let sky = look.sky();
             let world = pool(40);
             let level = 10;
-            let interiors = [room_at(1, 20)];
             let sea = OpenSea {
                 level,
                 colors: water.over_deep_sea(sky),
-                interiors: &interiors,
             };
             let mut pixels = Vec::new();
             world.write_rgba_with(world.bounds(), &mut pixels, &look.palette());
@@ -723,11 +645,7 @@ mod tests {
             for y in 4..44 {
                 for x in 0..4 {
                     let alpha = pixel(&pixels, 4, x, y)[3];
-                    let expected = if y < level || (x, y) == (1, 20) {
-                        190
-                    } else {
-                        255
-                    };
+                    let expected = if y < level { 190 } else { 255 };
                     assert_eq!(alpha, expected, "{look:?} {x} {y}");
                 }
             }
@@ -744,26 +662,21 @@ mod tests {
     }
 
     #[test]
-    fn a_battle_passes_its_rooms_to_the_grid() {
+    fn a_battle_passes_its_open_sea_to_the_grid() {
         let settings = generated_settings(TerrainMode::Generated);
-        let (_, interiors) = sf_game::mapgen::generate_scene(&settings, 2, 3);
-        assert!(!interiors.is_empty());
-        let scene = MapScene::default().with_interiors(interiors);
-        let setup = battle_grid(&settings, &scene, true);
+        let setup = battle_grid(&settings, true);
         assert!(setup.cave_wall);
+        assert!(setup.open_sea.is_some());
         assert_eq!(setup.open_sea, open_sea_level(&settings));
-        assert_eq!(setup.interiors, scene.interiors());
     }
 
     #[test]
     fn a_partial_upload_of_the_open_sea_matches_the_whole_one() {
         let look = every_look()[0];
         let world = pool(40);
-        let interiors = [room_at(1, 20)];
         let sea = OpenSea {
             level: 10,
             colors: look.water().over_deep_sea(look.sky()),
-            interiors: &interiors,
         };
         let paint = |rect: IRect| {
             let mut pixels = Vec::new();
@@ -778,7 +691,7 @@ mod tests {
                 assert_eq!(pixel(&part, 4, x, y - 8), pixel(&whole, 4, x, y), "{x} {y}");
             }
         }
-        assert_eq!(pixel(&part, 4, 1, 12)[3], 190);
+        assert_eq!(pixel(&part, 4, 1, 0)[3], 190);
         assert_eq!(pixel(&part, 4, 2, 12)[3], 255);
     }
 
@@ -898,7 +811,7 @@ mod tests {
         let mut pixels = Vec::new();
         world.write_rgba_with(world.bounds(), &mut pixels, &palette);
         let before = pixels.clone();
-        paint_cave_wall(&mut pixels, world.bounds(), world, &skylines, &[], &palette);
+        paint_cave_wall(&mut pixels, world.bounds(), world, &skylines, &palette);
         before
             .chunks(4)
             .zip(pixels.chunks(4))
@@ -962,14 +875,7 @@ mod tests {
         let mut pixels = Vec::new();
         world.write_rgba_with(world.bounds(), &mut pixels, &palette);
         let before = pixels.clone();
-        paint_cave_wall(
-            &mut pixels,
-            world.bounds(),
-            &world,
-            &skylines,
-            &[],
-            &palette,
-        );
+        paint_cave_wall(&mut pixels, world.bounds(), &world, &skylines, &palette);
         let at = |x: i32, y: i32| ((y * 8 + x) * 4) as usize;
         assert_eq!(
             pixels[at(1, 6)..at(1, 6) + 4],
@@ -995,38 +901,6 @@ mod tests {
         let rock = palette.colors(Material::Rock)[0];
         let wall = cave_wall_rgba(&palette, 0, 0);
         assert!(wall[0] <= rock[0] * 2 / 5 + 1);
-    }
-
-    #[test]
-    fn cave_wall_never_covers_a_building_interior() {
-        let mut cells = slab(1, 3, Material::Dirt);
-        cells.extend(slab(1, 8, Material::Rock));
-        let world = world_with(&cells);
-        let palette = RenderPalette::standard();
-        let skylines: Vec<i32> = (0..8).map(|x| skyline(&world, x)).collect();
-        let rect = IRect::new(1, 5, 2, 6);
-        let interior =
-            BuildingInterior::new(sf_game::BuildingKind::House, rect, rect, 1, vec![true; 4]);
-        let mut pixels = Vec::new();
-        world.write_rgba_with(world.bounds(), &mut pixels, &palette);
-        let before = pixels.clone();
-        paint_cave_wall(
-            &mut pixels,
-            world.bounds(),
-            &world,
-            &skylines,
-            &[interior],
-            &palette,
-        );
-        let at = |x: i32, y: i32| ((y * 8 + x) * 4) as usize;
-        assert_eq!(
-            pixels[at(1, 6)..at(1, 6) + 4],
-            before[at(1, 6)..at(1, 6) + 4]
-        );
-        assert_ne!(
-            pixels[at(1, 7)..at(1, 7) + 4],
-            before[at(1, 7)..at(1, 7) + 4]
-        );
     }
 
     #[test]
@@ -1089,14 +963,7 @@ mod tests {
             world.write_rgba_with(world.bounds(), &mut pixels, &palette);
             let mut skylines = Vec::new();
             refresh_skylines(&world, &mut skylines, &[]);
-            paint_cave_wall(
-                &mut pixels,
-                world.bounds(),
-                &world,
-                &skylines,
-                &[],
-                &palette,
-            );
+            paint_cave_wall(&mut pixels, world.bounds(), &world, &skylines, &palette);
         }
         let walled = started.elapsed().as_secs_f64() * 1000.0 / f64::from(runs);
         println!("whole upload plain {plain:.3} ms, with cave wall {walled:.3} ms");

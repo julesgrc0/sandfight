@@ -397,12 +397,12 @@ impl<T: Transport> ClientSession<T> {
         if world.width() != width || world.height() != height {
             return self.fail("carte aux dimensions inattendues");
         }
-        let interiors = match settings.terrain {
+        let buried = match settings.terrain {
             TerrainMode::Generated => generate_scene(&settings, usize::from(player_count), seed).1,
             TerrainMode::Drawn => Vec::new(),
         };
         self.game = Some(
-            Game::new(settings, usize::from(player_count), &world, seed).with_interiors(interiors),
+            Game::new(settings, usize::from(player_count), &world, seed).with_buried_crates(buried),
         );
         self.canvas = None;
         self.last_host_ms = self.now_ms;

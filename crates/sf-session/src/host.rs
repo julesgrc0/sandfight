@@ -626,7 +626,7 @@ impl<T: Transport> HostSession<T> {
 
     fn begin_match(&mut self) {
         let player_count = self.players.len();
-        let (world, interiors) = match self.settings.terrain {
+        let (world, buried) = match self.settings.terrain {
             TerrainMode::Generated => generate_scene(&self.settings, player_count, self.seed),
             TerrainMode::Drawn => (
                 assemble_world(&self.settings, player_count, &self.zones, self.seed),
@@ -634,7 +634,7 @@ impl<T: Transport> HostSession<T> {
             ),
         };
         let game = Game::new(self.settings.clone(), player_count, &world, self.seed)
-            .with_interiors(interiors);
+            .with_buried_crates(buried);
         let message = Message::MatchStart {
             map: compress(&world.snapshot()),
             seed: self.seed,
