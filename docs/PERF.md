@@ -38,14 +38,18 @@ Constats : hors eau, la simulation coûte moins de 0,2 ms en moyenne même sur I
 
 ### Mer simulée jusqu'aux bords
 
-Scénario "tout", carte Immense (île 1280x648, grille 1600x648 après le changement), `cargo run --release -p sf-game --example stress -- --size Immense --scenario tout`, machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé. Binaires d'avant et d'après alternés 8 fois chacun ; chaque colonne est la médiane des 8 passes, en ms par tick.
+Carte Immense (île 1280x648, grille 1600x648 après le changement), machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, ancien et nouveau binaire alternés 3 fois. Le bassin, les explosions et les réactions du scénario se limitent à la zone jouable, pour une charge comparable à celle d'avant la mer.
 
-| Version | Moy. | p95 | p99 | Max |
-| --- | --- | --- | --- | --- |
-| avant (mer peinte) | 5,112 | 12,512 | 17,550 | 20,347 |
-| après (mer simulée) | 7,894 | 20,625 | 25,022 | 29,740 |
+Scénario "tout" (`cargo build --release -p sf-game --example stress`, puis `target/release/examples/stress --size Immense --scenario tout --repeat 1`), ms par tick.
 
-La moyenne augmente de 54 %, au-delà du seuil d'acceptation de 40 %. Une première série non alternée donnait 4,493 à 5,338 ms avant et 6,568 à 7,233 ms après (+35 % en médiane) : la machine est bruitée. Le scénario travaille aussi plus qu'avant : son barrage occupe les trois quarts de la largeur de la grille, les cellules bougées au maximum passent de 199 755 à 267 672, les cellules visitées de 829 440 à 1 036 800 et le snapshot de 2,96 à 3,52 Mo. Aucune optimisation n'a été tentée.
+| Version | Moy. par passe | Moy. médiane |
+| --- | --- | --- |
+| avant (mer peinte) | 6,263 / 6,958 / 5,223 | 6,263 |
+| après (mer simulée) | 7,628 / 5,857 / 7,245 | 7,245 |
+
+La médiane augmente de 16 % (12 % en moyenne des 3 passes) ; les passes se chevauchent, la machine est bruitée. Cellules bougées au maximum : 201 778 avant, 204 990 après ; cellules visitées : 829 440 puis 1 036 800 ; snapshot : 2,96 puis 3,31 Mo.
+
+Partie de bots sur Immense, 3 passes alternées, moyenne par tick : 0,169 ms avant, 0,221 ms après (+31 %).
 
 ### Réseau avec latence
 

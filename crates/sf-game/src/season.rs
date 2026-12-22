@@ -113,11 +113,18 @@ impl Game {
         };
         let width = self.world.width();
         let tick = self.tick as u32;
-        for slot in 0..SEASON_COLUMNS_PER_TICK {
+        for slot in 0..self.season_columns() {
             let x = (hash32(tick, slot, COLUMN_SALT) % width as u32) as i32;
             let roll = hash32(tick, slot, CHANCE_SALT);
             self.apply_season_to_column(season, x, roll);
         }
+    }
+
+    fn season_columns(&self) -> u32 {
+        let (first, last) = self.play_bounds();
+        let scaled =
+            SEASON_COLUMNS_PER_TICK * self.world.width() as u32 / (last - first + 1) as u32;
+        scaled.max(SEASON_COLUMNS_PER_TICK)
     }
 
     fn apply_season_to_column(&mut self, season: Season, x: i32, roll: u32) {
@@ -169,7 +176,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings::{GameSettings, TerrainMode};
+    use crate::settings::{GameSettings, MapSize, TerrainMode};
     use sf_sim::World;
 
     fn seasonal(mode: SeasonMode) -> GameSettings {
@@ -187,6 +194,21 @@ mod tests {
             world.place(x, 30, Material::Water);
         }
         world
+    }
+
+    #[test]
+    fn a_generated_sea_keeps_the_island_pace_of_the_seasons() {
+        let columns = |terrain| {
+            let settings = GameSettings {
+                map_size: MapSize::Small,
+                terrain,
+                ..GameSettings::default()
+            };
+            let (width, height) = settings.grid_size();
+            Game::new(settings, 2, &World::new(width, height, 5), 1).season_columns()
+        };
+        assert_eq!(columns(TerrainMode::Generated), 7);
+        assert_eq!(columns(TerrainMode::Drawn), 4);
     }
 
     fn run_season(world: &World, season: Season, ticks: u32) -> Game {

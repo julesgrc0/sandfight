@@ -57,7 +57,7 @@ fn generation_is_deterministic_and_seeded() {
 }
 
 const ISLAND_CHECKSUM: u64 = 17_151_124_928_627_394_093;
-const SEA_CHECKSUM: u64 = 2_840_141_211_731_656_412;
+const SEA_CHECKSUM: u64 = 12_170_239_347_610_745_471;
 
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
@@ -158,6 +158,25 @@ fn the_seabed_has_no_step_at_the_seam() {
 }
 
 #[test]
+fn only_the_bottom_rows_of_the_margin_are_bedrock() {
+    for size in MapSize::ALL {
+        for seed in 0..SEA_SEEDS {
+            let world = generate(&settings(size), 4, seed);
+            let width = world.width();
+            for x in (0..SEA_MARGIN).chain(width - SEA_MARGIN..width) {
+                for y in 0..world.height() - 2 {
+                    assert_ne!(
+                        world.material(x, y),
+                        Material::Bedrock,
+                        "{size:?} {seed} {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn the_new_sea_is_at_rest() {
     for seed in 0..SEA_SEEDS {
         let mut world = generate(&settings(MapSize::Small), 4, seed);
@@ -177,10 +196,7 @@ fn water_flows_across_the_old_edge() {
         }
         let level = sea_level(world.height());
         let width = world.width();
-        let columns: Vec<i32> = (SEA_MARGIN - 20..SEA_MARGIN)
-            .chain(width - SEA_MARGIN..width - SEA_MARGIN + 20)
-            .collect();
-        for &x in &columns {
+        for x in (0..SEA_MARGIN).chain(width - SEA_MARGIN..width) {
             for y in level..world.height() {
                 if world.material(x, y) == Material::Water {
                     world.place(x, y, Material::Empty);
@@ -190,7 +206,9 @@ fn water_flows_across_the_old_edge() {
         for _ in 0..REFILL_TICKS {
             world.step();
         }
-        for &x in &columns {
+        let seams =
+            (SEA_MARGIN - 20..SEA_MARGIN).chain(width - SEA_MARGIN..width - SEA_MARGIN + 20);
+        for x in seams {
             let wet = (level..world.height()).any(|y| world.material(x, y) == Material::Water);
             assert!(wet, "seed {seed} column {x}");
         }

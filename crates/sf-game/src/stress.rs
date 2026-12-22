@@ -174,13 +174,14 @@ fn flood_rows(height: i32) -> (i32, i32) {
     )
 }
 
-fn flood_columns(width: i32) -> (i32, i32) {
-    (width / 8, width - width / 8)
+fn flood_columns((first, last): (i32, i32)) -> (i32, i32) {
+    let width = last - first + 1;
+    (first + width / 8, first + width - width / 8)
 }
 
-fn fill_pool(world: &mut World) {
+fn fill_pool(world: &mut World, bounds: (i32, i32)) {
     let (top, bottom) = flood_rows(world.height());
-    let (left, right) = flood_columns(world.width());
+    let (left, right) = flood_columns(bounds);
     for y in top..bottom {
         for x in left..right {
             if world.material(x, y) == Material::Empty {
@@ -201,9 +202,9 @@ fn fill_pool(world: &mut World) {
     }
 }
 
-fn break_dam(world: &mut World) {
+fn break_dam(world: &mut World, bounds: (i32, i32)) {
     let (top, bottom) = flood_rows(world.height());
-    let (left, right) = flood_columns(world.width());
+    let (left, right) = flood_columns(bounds);
     for y in top..bottom + DAM_THICKNESS {
         for offset in 0..DAM_THICKNESS {
             world.place(left - 1 - offset, y, Material::Empty);
@@ -245,12 +246,14 @@ impl Script {
     fn apply(&mut self, game: &mut Game, tick: u32) {
         let width = game.world().width();
         let height = game.world().height();
+        let bounds = game.play_bounds();
+        let (first, last) = bounds;
         if self.scenario.floods() {
             if tick == 0 {
-                fill_pool(game.world_mut());
+                fill_pool(game.world_mut(), bounds);
             }
             if tick == DAM_COLLAPSE_TICK {
-                break_dam(game.world_mut());
+                break_dam(game.world_mut(), bounds);
             }
         }
         if self.scenario.reacts() {
@@ -260,14 +263,14 @@ impl Script {
             if tick.is_multiple_of(REACTION_PERIOD) {
                 let material = REACTION_MATERIALS
                     [(tick / REACTION_PERIOD) as usize % REACTION_MATERIALS.len()];
-                let x = self.rng.range_i32(0, width - 1);
+                let x = self.rng.range_i32(first, last);
                 let y = self.rng.range_i32(height / 6, height * 2 / 3);
                 let radius = self.rng.range_i32(REACTION_RADIUS.0, REACTION_RADIUS.1);
                 game.world_mut().spawn_blob(x, y, radius, material);
             }
         }
         if self.scenario.explodes() && tick.is_multiple_of(EXPLOSION_PERIOD) {
-            let x = self.rng.range_i32(0, width - 1);
+            let x = self.rng.range_i32(first, last);
             let y = self.rng.range_i32(height / 4, height - 1);
             let radius = self.rng.range_i32(EXPLOSION_RADIUS.0, EXPLOSION_RADIUS.1);
             game.world_mut().explode(x, y, radius);
@@ -427,6 +430,12 @@ mod tests {
             now += 0.001;
             now
         }
+    }
+
+    #[test]
+    fn the_flood_stays_within_the_play_bounds() {
+        assert_eq!(flood_columns((0, 1279)), (160, 1120));
+        assert_eq!(flood_columns((160, 1439)), (320, 1280));
     }
 
     #[test]

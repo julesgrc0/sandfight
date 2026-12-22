@@ -1,5 +1,5 @@
 use sf_core::{Fx, FxVec2, IVec2};
-use sf_game::tuning::{OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, UNIT_WIDTH};
+use sf_game::tuning::{OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, UNIT_HEIGHT, UNIT_WIDTH};
 use sf_game::{Motion, Unit, UnitControl, step_unit, step_unit_within};
 use sf_sim::{Material, World};
 
@@ -69,7 +69,7 @@ fn a_unit_can_swim_into_the_open_sea() {
 #[test]
 fn units_in_the_open_sea_take_damage_over_time() {
     let world = sea();
-    for x in [BOUNDS.0 - 30, BOUNDS.1 + 26] {
+    for x in [BOUNDS.0 - 40, BOUNDS.1 + 36] {
         let mut unit = floating_unit(x);
         settle_in_place(&mut unit, &world);
         unit.hp = HP;
@@ -169,4 +169,72 @@ fn a_plain_step_treats_the_whole_grid_as_playable() {
     assert!(unit.rect().min_x >= 0);
     assert_eq!(unit.outside_clock, 0);
     assert_eq!(unit.hp, hp);
+}
+
+fn iced_sea() -> World {
+    let mut world = sea();
+    for x in 0..WIDTH {
+        world.place(x, SEA_TOP, Material::Ice);
+    }
+    world
+}
+
+fn gap_to_bounds(unit: &Unit) -> i32 {
+    let x = unit.center().x;
+    (BOUNDS.0 - x).max(x - BOUNDS.1).max(0)
+}
+
+fn fight_the_current(world: &World, mut unit: Unit, control: UnitControl) -> (i32, i32) {
+    settle_in_place(&mut unit, world);
+    let before = gap_to_bounds(&unit);
+    for _ in 0..200 {
+        step(&mut unit, world, control);
+    }
+    (before, gap_to_bounds(&unit))
+}
+
+fn outward_cases() -> [(i32, UnitControl); 2] {
+    let left = UnitControl {
+        left: true,
+        ..UnitControl::default()
+    };
+    let right = UnitControl {
+        right: true,
+        ..UnitControl::default()
+    };
+    [(BOUNDS.0 - 30, left), (BOUNDS.1 + 26, right)]
+}
+
+#[test]
+fn swimming_outward_loses_on_both_sides() {
+    let world = sea();
+    let outcomes = outward_cases().map(|(x, control)| {
+        let (before, after) = fight_the_current(&world, floating_unit(x), control);
+        (x, before, after)
+    });
+    for (x, before, after) in outcomes {
+        assert!(before > 0 && (after < before), "{outcomes:?} {x}");
+    }
+}
+
+#[test]
+fn walking_outward_on_ice_loses_on_both_sides() {
+    let world = iced_sea();
+    let outcomes = outward_cases().map(|(x, control)| {
+        let mut unit = Unit::new(
+            0,
+            0,
+            IVec2 {
+                x,
+                y: SEA_TOP - UNIT_HEIGHT,
+            },
+            HP,
+        );
+        unit.motion = Motion::Grounded;
+        let (before, after) = fight_the_current(&world, unit, control);
+        (x, before, after)
+    });
+    for (x, before, after) in outcomes {
+        assert!(before > 0 && (after < before), "{outcomes:?} {x}");
+    }
 }

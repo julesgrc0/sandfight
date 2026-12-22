@@ -202,8 +202,9 @@ impl Canvas {
     fn ground_at(&self, x: i32, y: i32) -> Material {
         let found = self.index(x, y).map(|index| self.cells[index]);
         found
-            .filter(|material| {
-                !matches!(material.kind(), MaterialKind::Empty | MaterialKind::Liquid)
+            .filter(|&material| {
+                material != Material::Bedrock
+                    && !matches!(material.kind(), MaterialKind::Empty | MaterialKind::Liquid)
             })
             .unwrap_or(Material::Rock)
     }
