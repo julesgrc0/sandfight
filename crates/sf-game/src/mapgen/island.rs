@@ -180,6 +180,7 @@ mod tests {
             anchors: Vec::new(),
             routes: Vec::new(),
             chambers: Vec::new(),
+            stairways: Vec::new(),
         }
     }
 

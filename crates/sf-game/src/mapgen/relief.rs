@@ -77,6 +77,7 @@ pub(crate) fn shape(
         anchors: Vec::new(),
         routes: Vec::new(),
         chambers: Vec::new(),
+        stairways: Vec::new(),
     };
     let lake_count = match biome {
         Biome::Desert => 0,

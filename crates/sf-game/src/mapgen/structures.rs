@@ -1,4 +1,4 @@
-use super::{BEDROCK_ROWS, Canvas, Terrain, decor};
+use super::{BEDROCK_ROWS, Canvas, Site, SiteKind, Terrain, decor};
 use crate::tuning::MAX_STEP_UP;
 use sf_core::{Rng, hash32};
 use sf_sim::{Material, MaterialKind};
@@ -258,6 +258,14 @@ fn stairs(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) -> bool {
             canvas.set(x, base - lift, surface);
         }
         reserve(terrain, start, total);
+        let (_, lowest) = terrain.span_surface(start, start + total - 1);
+        terrain.stairways.push(Site {
+            kind: SiteKind::Stairs,
+            left: start,
+            top: base - steps * STEP_HEIGHT,
+            right: start + total - 1,
+            bottom: lowest,
+        });
         return true;
     }
     false
@@ -397,6 +405,7 @@ mod tests {
             anchors: Vec::new(),
             routes: Vec::new(),
             chambers: Vec::new(),
+            stairways: Vec::new(),
         };
         (canvas, terrain)
     }

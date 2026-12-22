@@ -108,6 +108,22 @@ pub struct Layout {
     pub filled_caves: usize,
     pub caves: Vec<(i32, i32)>,
     pub tunnels: Vec<Vec<(i32, i32)>>,
+    pub sites: Vec<Site>,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SiteKind {
+    Stairs,
+    Chamber,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Site {
+    pub kind: SiteKind,
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
 }
 
 pub struct Entrance {
@@ -146,6 +162,7 @@ pub(crate) struct Terrain {
     pub anchors: Vec<(i32, i32)>,
     pub routes: Vec<Vec<(i32, i32)>>,
     pub chambers: Vec<Chamber>,
+    pub stairways: Vec<Site>,
 }
 
 impl Terrain {
@@ -182,7 +199,16 @@ pub fn generate_with_entrances(
     seed: u64,
 ) -> (World, Layout) {
     let (canvas, terrain) = draft(settings, player_count, seed);
+    let rooms = terrain.chambers.iter().map(|chamber| Site {
+        kind: SiteKind::Chamber,
+        left: chamber.left,
+        top: chamber.top,
+        right: chamber.right,
+        bottom: chamber.bottom,
+    });
+    let sites = terrain.stairways.iter().copied().chain(rooms).collect();
     let layout = Layout {
+        sites,
         entrances: terrain.entrances,
         filled_caves: terrain.filled_caves,
         caves: terrain
