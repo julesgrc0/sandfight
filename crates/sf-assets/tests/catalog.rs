@@ -374,6 +374,38 @@ fn an_open_bay_changes_the_bomber() {
 }
 
 #[test]
+fn the_bomber_bay_is_centered() {
+    const BELLY_ROW: usize = 16;
+    let catalog = Catalog::load();
+    let closed = catalog.sprite(SpriteId::PlaneBomber);
+    let open = catalog.sprite(SpriteId::PlaneBomberOpen);
+    let width = open.width as usize;
+    for (frame, (open_pixels, closed_pixels)) in open.frames.iter().zip(&closed.frames).enumerate()
+    {
+        let columns: Vec<usize> = open_pixels
+            .iter()
+            .zip(closed_pixels)
+            .enumerate()
+            .filter(|&(index, (open_pixel, closed_pixel))| {
+                index / width >= BELLY_ROW
+                    && *open_pixel != Pixel::Clear
+                    && *closed_pixel == Pixel::Clear
+            })
+            .map(|(index, _)| index % width)
+            .collect();
+        assert!(!columns.is_empty(), "{frame}");
+        for &column in &columns {
+            assert!(
+                columns
+                    .iter()
+                    .any(|&mirror| (column + mirror).abs_diff(width - 1) <= 1),
+                "{frame} {column}"
+            );
+        }
+    }
+}
+
+#[test]
 fn every_weapon_card_is_distinct() {
     let catalog = Catalog::load();
     let cards: Vec<SpriteId> = SpriteId::ALL
