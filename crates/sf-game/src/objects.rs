@@ -93,10 +93,11 @@ impl Game {
         } else {
             self.draw_ammo_kind()
         };
+        let (first, last) = self.play_bounds();
         let (lowest, highest) = land_bounds(
             &self.world,
-            CRATE_MARGIN,
-            self.world.width() - 1 - CRATE_MARGIN - CRATE_SIZE,
+            first + CRATE_MARGIN,
+            last - CRATE_MARGIN - CRATE_SIZE,
         );
         let x = self.rng.range_i32(lowest, highest);
         self.launch_from_nearest_edge(FlyoverKind::Supply, vec![Cargo::Crate { kind, x }]);
