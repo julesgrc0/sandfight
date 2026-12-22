@@ -8,6 +8,7 @@ use std::path::Path;
 const PLAYERS: usize = 4;
 const CELL_PIXELS: i32 = 2;
 const SKY: [u8; 4] = [120, 180, 232, 255];
+const CAVE: [u8; 4] = [40, 30, 28, 255];
 const DECOR_MARK: [u8; 4] = [255, 0, 255, 255];
 
 fn paint(pixels: &mut [u8], width: i32, (x, y): (i32, i32), color: [u8; 4]) {
@@ -20,17 +21,31 @@ fn paint(pixels: &mut [u8], width: i32, (x, y): (i32, i32), color: [u8; 4]) {
     }
 }
 
+fn is_ground(material: Material) -> bool {
+    matches!(
+        material,
+        Material::Dirt
+            | Material::Rock
+            | Material::Grass
+            | Material::Sand
+            | Material::Ice
+            | Material::Snow
+    )
+}
+
 fn render(world: &World, seed: u64) -> Vec<u8> {
     let palette = RenderPalette::standard();
     let (width, height) = (world.width(), world.height());
     let mut pixels = vec![0; (width * height * CELL_PIXELS * CELL_PIXELS * 4) as usize];
-    for y in 0..height {
-        for x in 0..width {
+    for x in 0..width {
+        let mut underground = false;
+        for y in 0..height {
             let material = world.material(x, y);
-            let color = if material == Material::Empty {
-                SKY
-            } else {
-                palette.colors(material)[0]
+            underground |= is_ground(material);
+            let color = match material {
+                Material::Empty if underground => CAVE,
+                Material::Empty => SKY,
+                _ => palette.colors(material)[0],
             };
             paint(&mut pixels, width, (x, y), color);
         }
