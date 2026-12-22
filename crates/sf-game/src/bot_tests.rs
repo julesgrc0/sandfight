@@ -3,8 +3,9 @@ use crate::bot_terrain::flood_outlook;
 use crate::game::{Game, Phase};
 use crate::input::{Command, TickInput};
 use crate::settings::{CrateRate, GameSettings, TerrainMode};
+use crate::unit::{Motion, Unit};
 use crate::weapon::WeaponKind;
-use sf_core::{IRect, IVec2};
+use sf_core::{Fx, IRect, IVec2};
 use sf_sim::{Material, World};
 
 const FLOOR: i32 = 200;
@@ -587,6 +588,214 @@ fn bots_turn_away_from_the_enemy_to_escape_the_lava() {
                 unit.center().y <= FLOOR - 20,
                 "{level:?} seed {seed} stayed low at {:?}",
                 unit.center()
+            );
+        }
+    }
+}
+
+const PIT_SEEDS: [u64; 4] = [1, 2, 3, 4];
+
+fn pit() -> World {
+    let mut map = flat();
+    for left in [134, 162] {
+        fill(
+            &mut map,
+            IRect::new(left, FLOOR - 40, left + 5, FLOOR - 1),
+            Material::Rock,
+        );
+    }
+    fill(
+        &mut map,
+        IRect::new(300, FLOOR - 100, WIDTH - 1, FLOOR - 1),
+        Material::Rock,
+    );
+    map
+}
+
+fn pit_duel(map: &World, enemy_x: i32, lava_level: i32) -> Duel {
+    let mut ammo = basic_ammo();
+    ammo[WeaponKind::Teleporter.index()] = 1;
+    let mut duel = duel_with(
+        map,
+        IVec2 { x: 146, y: 0 },
+        IVec2 { x: enemy_x, y: 0 },
+        GameSettings {
+            sudden_death_turn: Some(1),
+            ..settings(ammo, 100)
+        },
+    );
+    duel.game.lava_level = lava_level;
+    duel
+}
+
+impl Duel {
+    fn subject_unit(&self) -> &Unit {
+        self.game
+            .units()
+            .iter()
+            .find(|unit| unit.player == self.subject)
+            .expect("subject unit")
+    }
+
+    fn subject_ammo(&self, weapon: WeaponKind) -> i8 {
+        self.game.ammo(self.subject_unit().id, weapon)
+    }
+}
+
+#[test]
+fn a_trapped_bot_teleports_before_drowning() {
+    let map = pit();
+    for level in LEVELS {
+        for seed in PIT_SEEDS {
+            let mut duel = pit_duel(&map, 400, 52);
+            let start = duel.subject_unit().center();
+            duel.play_turn(level, seed, |_| {});
+            assert_eq!(
+                duel.subject_ammo(WeaponKind::Teleporter),
+                0,
+                "{level:?} seed {seed} kept its teleporter"
+            );
+            let end = duel.subject_unit().center();
+            assert!(
+                end.y <= start.y - 20,
+                "{level:?} seed {seed} went from {start:?} to {end:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn faible_saves_its_teleporter_until_the_last_call() {
+    let map = pit();
+    for seed in PIT_SEEDS {
+        let mut duel = pit_duel(&map, 400, 23);
+        duel.play_turn(BotLevel::Faible, seed, |_| {});
+        assert_eq!(
+            duel.subject_ammo(WeaponKind::Teleporter),
+            1,
+            "seed {seed} wasted its teleporter"
+        );
+    }
+}
+
+#[test]
+fn the_last_kill_beats_the_teleporter() {
+    let map = pit();
+    for level in LEVELS {
+        for seed in PIT_SEEDS {
+            let mut duel = pit_duel(&map, 153, 52);
+            let subject = duel.subject;
+            for unit in duel.game.units.iter_mut().filter(|u| u.player != subject) {
+                unit.hp = 1;
+            }
+            duel.play_turn(level, seed, |_| {});
+            assert_eq!(
+                duel.subject_ammo(WeaponKind::Teleporter),
+                1,
+                "{level:?} seed {seed} fled a sure win"
+            );
+            assert!(
+                duel.game
+                    .units()
+                    .iter()
+                    .all(|unit| unit.player == subject || !unit.alive),
+                "{level:?} seed {seed} missed the last enemy"
+            );
+        }
+    }
+}
+
+#[test]
+fn bots_do_not_drill_while_the_lava_rises() {
+    let mut map = flat();
+    fill(
+        &mut map,
+        IRect::new(140, FLOOR - 30, 170, FLOOR - 1),
+        Material::Rock,
+    );
+    fill(
+        &mut map,
+        IRect::new(150, FLOOR - 20, 155, FLOOR - 1),
+        Material::Empty,
+    );
+    let ammo = ammo_of(&[(WeaponKind::Drill, 2), (WeaponKind::Fist, -1)]);
+    for (limit, drills_left) in [(None, 1), (Some(1), 2)] {
+        let mut duel = duel_with(
+            &map,
+            IVec2 {
+                x: 150,
+                y: FLOOR - 12,
+            },
+            IVec2 { x: 300, y: 0 },
+            GameSettings {
+                sudden_death_turn: limit,
+                ..settings(ammo, 100)
+            },
+        );
+        duel.play_turn(BotLevel::Fort, 1, |_| {});
+        assert_eq!(
+            duel.subject_ammo(WeaponKind::Drill),
+            drills_left,
+            "sudden death {limit:?}"
+        );
+    }
+}
+
+#[test]
+fn bots_keep_their_height_while_the_lava_rises() {
+    let mut map = flat();
+    fill(
+        &mut map,
+        IRect::new(0, FLOOR - 36, 149, FLOOR - 1),
+        Material::Rock,
+    );
+    for step in 0..11 {
+        let left = 150 + step * 12;
+        fill(
+            &mut map,
+            IRect::new(left, FLOOR - 33 + 3 * step, left + 11, FLOOR - 1),
+            Material::Rock,
+        );
+    }
+    for level in LEVELS {
+        for seed in [1, 2] {
+            let mut duel = duel_with(
+                &map,
+                IVec2 { x: 140, y: 0 },
+                IVec2 { x: 420, y: 0 },
+                GameSettings {
+                    sudden_death_turn: Some(1),
+                    ..settings(ammo_of(&[(WeaponKind::Fist, -1)]), 100)
+                },
+            );
+            duel.game.lava_level = 39;
+            let start = duel.subject_unit().center();
+            duel.play_turn(level, seed, |_| {});
+            let end = duel.subject_unit().center();
+            assert!(
+                end.y <= start.y + 12,
+                "{level:?} seed {seed} went from {start:?} to {end:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_bot_that_is_not_standing_still_teleports_at_the_last_call() {
+    let map = pit();
+    for level in LEVELS {
+        for seed in PIT_SEEDS {
+            let mut duel = pit_duel(&map, 400, 52);
+            let subject = duel.subject;
+            for unit in duel.game.units.iter_mut().filter(|u| u.player == subject) {
+                unit.pos.y -= Fx::from_int(3);
+                unit.motion = Motion::Airborne;
+            }
+            duel.play_turn(level, seed, |_| {});
+            assert_eq!(
+                duel.subject_ammo(WeaponKind::Teleporter),
+                0,
+                "{level:?} seed {seed} kept its teleporter"
             );
         }
     }

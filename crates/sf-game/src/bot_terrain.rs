@@ -30,6 +30,7 @@ pub const EDGE_DANGER_PER_CELL: i32 = 2;
 pub const LAVA_SAFE_GAP: i32 = 24;
 pub const LAVA_RISE_DANGER_PER_CELL: i32 = 3;
 pub const FLOOD_GAP_MAX: i32 = 160;
+pub const FLOOD_COMFORT_GAP: i32 = 80;
 pub const MINE_NEAR_MARGIN: i32 = 4;
 pub const MINE_DANGER: i32 = 40;
 pub const HEIGHT_CLAMP: i32 = 30;
@@ -471,8 +472,19 @@ impl<'a> Environment<'a> {
         if self.flood <= 0 {
             return 0;
         }
-        let gap = self.world.height() - self.flood - unit.rect().max_y;
-        (LAVA_SAFE_GAP - gap).clamp(0, FLOOD_GAP_MAX) * LAVA_RISE_DANGER_PER_CELL
+        let steep = (LAVA_SAFE_GAP - self.flood_gap(unit)).clamp(0, FLOOD_GAP_MAX);
+        steep * LAVA_RISE_DANGER_PER_CELL + self.comfort_danger(unit)
+    }
+
+    pub fn flood_gap(&self, unit: &Unit) -> i32 {
+        self.world.height() - self.flood - unit.rect().max_y
+    }
+
+    pub fn comfort_danger(&self, unit: &Unit) -> i32 {
+        if self.flood <= 0 {
+            return 0;
+        }
+        (FLOOD_COMFORT_GAP - self.flood_gap(unit)).clamp(0, FLOOD_COMFORT_GAP)
     }
 
     fn mine_danger(&self, center: IVec2) -> i32 {

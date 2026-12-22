@@ -2,7 +2,9 @@ use crate::arsenal::{fist_targets, rifle_ray, teleport_rect};
 use crate::bot::{
     AIM_STEP, BotLevel, BotState, KILL_BONUS, MAX_SIM_TICKS, SELF_DAMAGE_WEIGHT, ShotPlan, TurnPlan,
 };
-use crate::bot_terrain::{DAMAGE_PENALTY, Environment, Reach, Threat, Walk, distance};
+use crate::bot_terrain::{
+    DAMAGE_PENALTY, Environment, LAVA_SAFE_GAP, Reach, Threat, Walk, distance,
+};
 use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{ProjectileStep, step_projectile};
@@ -45,6 +47,9 @@ pub const ADVANCE_RANK_CLAMP: i32 = 60;
 pub const CRATE_RANK_BONUS: i32 = 30;
 pub const CRATE_PLAN_BONUS: i32 = 15;
 pub const FLOOD_ESCAPE_GAIN: i32 = 30;
+pub const FLOOD_ESCAPE_MAX_GAP: i32 = LAVA_SAFE_GAP + 24;
+pub const LAST_CALL_GAP: i32 = 12;
+pub const LAST_CALL_GAIN: i32 = 20;
 
 const PLAN_AIM_MIN: i32 = -30;
 const PLAN_AIM_MAX: i32 = 80;
@@ -120,6 +125,10 @@ pub(crate) struct PlanJob {
     stay_danger: i32,
     lowest_danger: i32,
     escaping: bool,
+    last_call: Option<i32>,
+    last_enemy_hp: Option<i32>,
+    jump: Option<TurnPlan>,
+    finisher: Option<TurnPlan>,
     stay_gap: i32,
     outmatched: bool,
     stagnation: u32,
@@ -166,6 +175,24 @@ impl PlanJob {
         let simulated_ticks = reaches.iter().map(|reach| reach.buttons.len() as u32).sum();
         let stuck = reaches.len() == 1 && allow_moves;
         let stay = reaches.remove(0);
+        let highest = reaches
+            .iter()
+            .chain([&stay])
+            .filter(|reach| reach.safe)
+            .map(|reach| reach.unit.rect().max_y)
+            .min()
+            .unwrap_or(stay.unit.rect().max_y);
+        let last_call = (environment.flood > 0
+            && environment.world.height() - environment.flood - highest <= LAST_CALL_GAP)
+            .then_some(highest);
+        let mut enemies = game
+            .units()
+            .iter()
+            .filter(|unit| unit.alive && unit.player != player);
+        let last_enemy_hp = match (enemies.next(), enemies.next()) {
+            (Some(enemy), None) => Some(enemy.hp),
+            _ => None,
+        };
         let outmatched = environment.nearest_enemy(shooter.center()).is_some()
             && game
                 .units()
@@ -185,6 +212,7 @@ impl PlanJob {
         others.sort_by_key(|destination| std::cmp::Reverse(destination.rank));
         others.truncate(level.max_destinations(environment.flood).saturating_sub(1));
         let stay_danger = environment.danger(&stay.unit);
+        let cornered = environment.flood_gap(&stay.unit) <= FLOOD_ESCAPE_MAX_GAP;
         let mut destinations = vec![destination_of(&environment, stay, outmatched, pull)];
         destinations.extend(others);
         destinations.sort_by_key(|destination| std::cmp::Reverse(destination.rank));
@@ -194,6 +222,7 @@ impl PlanJob {
             .min()
             .unwrap_or_default();
         let escaping = environment.flood > 0
+            && cornered
             && destinations.iter().any(|destination| {
                 destination.reach.safe && destination.danger + FLOOD_ESCAPE_GAIN <= stay_danger
             });
@@ -211,6 +240,10 @@ impl PlanJob {
             stay_danger,
             lowest_danger,
             escaping,
+            last_call,
+            last_enemy_hp,
+            jump: None,
+            finisher: None,
             stay_gap,
             outmatched,
             stagnation,
@@ -246,14 +279,40 @@ impl PlanJob {
             time_left: self.time_left.saturating_sub(moves),
             stuck: self.stuck,
             stay_danger: self.stay_danger,
+            last_call: self.last_call,
+            escape: None,
             simulated_ticks: 0,
             candidates: Vec::new(),
             best_any: None,
         };
-        planner.collect(moves == 0);
+        let waiting = destination
+            .reach
+            .buttons
+            .iter()
+            .all(|pressed| pressed.is_empty());
+        planner.collect(moves == 0 || environment.flood > 0 && waiting);
         let (shots, fallback) = planner.finish();
         self.simulated_ticks += planner.simulated_ticks;
         destination.fallback = fallback;
+        if let Some(escape) = planner.escape {
+            self.jump = Some(plan_of(destination, Some(escape), escape.score, false));
+        }
+        let finishing = self.last_enemy_hp.and_then(|hp| {
+            shots
+                .iter()
+                .filter(|shot| can_kill(shot.weapon) && shot.score >= hp + KILL_BONUS)
+                .max_by_key(|shot| (is_unaimed(shot.weapon), shot.score))
+        });
+        if let Some(&shot) = finishing {
+            let better = self
+                .finisher
+                .as_ref()
+                .and_then(|plan| plan.shot)
+                .is_none_or(|held| !is_unaimed(held.weapon) && is_unaimed(shot.weapon));
+            if better {
+                self.finisher = Some(plan_of(destination, Some(shot), shot.score, false));
+            }
+        }
         let height_bonus = if self.level == BotLevel::Fort {
             environment
                 .tactics(&destination.reach.unit)
@@ -298,6 +357,9 @@ impl PlanJob {
     }
 
     pub fn finish(self) -> Vec<TurnPlan> {
+        if let Some(jump) = self.jump {
+            return vec![self.finisher.unwrap_or(jump)];
+        }
         let killing = self
             .plans
             .iter()
@@ -415,6 +477,17 @@ fn destination_of(
     }
 }
 
+fn can_kill(weapon: WeaponKind) -> bool {
+    !matches!(
+        weapon.behavior(),
+        Behavior::Teleport | Behavior::Drill | Behavior::Mine
+    )
+}
+
+fn is_unaimed(weapon: WeaponKind) -> bool {
+    weapon.spec().aiming == Aiming::None
+}
+
 struct Planner<'a> {
     env: &'a Environment<'a>,
     shooter: Unit,
@@ -427,6 +500,8 @@ struct Planner<'a> {
     time_left: u32,
     stuck: bool,
     stay_danger: i32,
+    last_call: Option<i32>,
+    escape: Option<ShotPlan>,
     simulated_ticks: u32,
     candidates: Vec<ShotPlan>,
     best_any: Option<ShotPlan>,
@@ -436,7 +511,7 @@ impl Planner<'_> {
     fn collect(&mut self, standing: bool) {
         let usable: Vec<WeaponKind> = PLAN_ORDER
             .into_iter()
-            .filter(|weapon| self.ammo[weapon.index()] != 0 && self.level.allows(*weapon))
+            .filter(|&weapon| self.ammo[weapon.index()] != 0 && self.usable(weapon))
             .collect();
         for (index, weapon) in usable.iter().copied().enumerate() {
             let remaining = (usable.len() - index) as u32;
@@ -452,10 +527,16 @@ impl Planner<'_> {
                 Behavior::Placed => self.plan_dynamite(weapon),
                 Behavior::Mine => self.plan_mine(weapon),
                 Behavior::Teleport if standing => self.plan_teleport(weapon),
-                Behavior::Drill if standing && self.stuck => self.plan_drill(weapon),
+                Behavior::Drill if standing && self.stuck && self.env.flood == 0 => {
+                    self.plan_drill(weapon)
+                }
                 _ => {}
             }
         }
+    }
+
+    fn usable(&self, weapon: WeaponKind) -> bool {
+        self.level.allows(weapon) || self.env.flood > 0 && weapon == WeaponKind::Teleporter
     }
 
     fn finish(&mut self) -> (Vec<ShotPlan>, Option<ShotPlan>) {
@@ -826,11 +907,15 @@ impl Planner<'_> {
     }
 
     fn plan_teleport(&mut self, weapon: WeaponKind) {
-        if !self.stuck && self.stay_danger < TELEPORT_DANGER_THRESHOLD {
+        let stay_danger = self.stay_danger - self.env.comfort_danger(&self.shooter);
+        let usual =
+            self.level.allows(weapon) && (self.stuck || stay_danger >= TELEPORT_DANGER_THRESHOLD);
+        if !usual && self.last_call.is_none() {
             return;
         }
         let world = self.env.world;
-        let mut best: Option<(i32, IVec2)> = None;
+        let mut best: Option<(i32, i32, IVec2)> = None;
+        let mut escape: Option<(i32, i32, IVec2)> = None;
         let (first, last) = self.env.bounds;
         let columns =
             (first + TELEPORT_MARGIN..last + 1 - TELEPORT_MARGIN).step_by(TELEPORT_COLUMN_STEP);
@@ -865,18 +950,39 @@ impl Planner<'_> {
             if crowded {
                 continue;
             }
-            let danger = self.env.danger(&landing.unit) + landing.damage * DAMAGE_PENALTY;
-            let height = (self.shooter.center().y - spot.y)
-                .clamp(-TELEPORT_HEIGHT_CLAMP, TELEPORT_HEIGHT_CLAMP)
-                / TELEPORT_HEIGHT_DIVISOR;
-            let value = self.stay_danger - danger + height;
-            if best.is_none_or(|(top, _)| value > top) {
-                best = Some((value, target));
+            let danger = self.env.danger(&landing.unit) - self.env.comfort_danger(&landing.unit)
+                + landing.damage * DAMAGE_PENALTY;
+            let rise = self.shooter.center().y - spot.y;
+            let clamped = rise.clamp(-TELEPORT_HEIGHT_CLAMP, TELEPORT_HEIGHT_CLAMP);
+            let value = stay_danger - danger + clamped / TELEPORT_HEIGHT_DIVISOR;
+            let preference = if self.env.flood > 0 {
+                stay_danger - danger + rise / TELEPORT_HEIGHT_DIVISOR
+            } else {
+                value
+            };
+            if best.is_none_or(|(top, _, _)| preference > top) {
+                best = Some((preference, value, target));
+            }
+            let saves = self
+                .last_call
+                .is_some_and(|highest| highest - landing.unit.rect().max_y >= LAST_CALL_GAIN);
+            if saves && escape.is_none_or(|(top, _, _)| preference > top) {
+                escape = Some((preference, value, target));
             }
         }
-        let Some((value, target)) = best else {
-            return;
-        };
+        if let Some((_, value, target)) = escape {
+            let plan = self.teleport_shot(weapon, value, target);
+            if self.fits(&plan) {
+                self.escape = Some(plan);
+            }
+        }
+        if usual && let Some((_, value, target)) = best {
+            let plan = self.teleport_shot(weapon, value, target);
+            self.keep(plan);
+        }
+    }
+
+    fn teleport_shot(&self, weapon: WeaponKind, value: i32, target: IVec2) -> ShotPlan {
         let stuck_bonus = if self.stuck { TELEPORT_STUCK_SCORE } else { 0 };
         let mut plan = self.shot(
             weapon,
@@ -885,7 +991,7 @@ impl Planner<'_> {
             value + stuck_bonus,
         );
         plan.target = Some(target);
-        self.keep(plan);
+        plan
     }
 
     fn score_against(&self, after: &[Unit]) -> i32 {
@@ -1035,6 +1141,8 @@ pub(crate) fn shot_is_safe(game: &Game, shot: &ShotPlan) -> bool {
         time_left: 0,
         stuck: false,
         stay_danger: 0,
+        last_call: None,
+        escape: None,
         simulated_ticks: 0,
         candidates: Vec::new(),
         best_any: None,
