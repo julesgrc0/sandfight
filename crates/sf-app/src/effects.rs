@@ -9,6 +9,10 @@ pub const FLOATER_RISE_CELLS: f32 = 12.0;
 const FLOATER_FADE_START: f32 = 0.6;
 const SHAKE_HORIZONTAL_HZ: f32 = 30.0;
 const SHAKE_VERTICAL_HZ: f32 = 15.0;
+pub const BEAM_SECONDS: f32 = 0.4;
+pub const FLASH_SECONDS: f32 = 0.15;
+pub const ROPE_THROW_SECONDS: f32 = 8.0 / 60.0;
+const SOFT_FLASH: f32 = 0.4;
 const TAU: f32 = std::f32::consts::TAU;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,6 +35,20 @@ pub struct Light {
     pub y: i32,
     pub radius: f32,
     pub intensity: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Beam {
+    pub from: (i32, i32),
+    pub to: (i32, i32),
+    pub alpha: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Ray {
+    from: (i32, i32),
+    to: (i32, i32),
+    age: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -61,6 +79,9 @@ pub struct Effects {
     announcements: Vec<Announcement>,
     shake_amplitude: f32,
     shake_age: f32,
+    rays: Vec<Ray>,
+    flash_age: f32,
+    rope_age: f32,
 }
 
 impl Default for Effects {
@@ -76,6 +97,9 @@ impl Effects {
             announcements: Vec::new(),
             shake_amplitude: 0.0,
             shake_age: SHAKE_SECONDS,
+            rays: Vec::new(),
+            flash_age: FLASH_SECONDS,
+            rope_age: ROPE_THROW_SECONDS,
         }
     }
 
@@ -91,6 +115,38 @@ impl Effects {
             self.shake_amplitude = amplitude;
             self.shake_age = 0.0;
         }
+    }
+
+    pub fn beam(&mut self, from: (i32, i32), to: (i32, i32)) {
+        self.rays.push(Ray { from, to, age: 0.0 });
+    }
+
+    pub fn beams(&self) -> Vec<Beam> {
+        self.rays
+            .iter()
+            .map(|ray| Beam {
+                from: ray.from,
+                to: ray.to,
+                alpha: 1.0 - ray.age / BEAM_SECONDS,
+            })
+            .collect()
+    }
+
+    pub fn flash(&mut self) {
+        self.flash_age = 0.0;
+    }
+
+    pub fn flash_alpha(&self, shake_allowed: bool) -> f32 {
+        let strength = if shake_allowed { 1.0 } else { SOFT_FLASH };
+        strength * (1.0 - self.flash_age / FLASH_SECONDS).max(0.0)
+    }
+
+    pub fn throw_rope(&mut self) {
+        self.rope_age = 0.0;
+    }
+
+    pub fn rope_progress(&self) -> f32 {
+        (self.rope_age / ROPE_THROW_SECONDS).min(1.0)
     }
 
     pub fn announce(&mut self, x: i32, y: i32, text: String) {
@@ -136,6 +192,12 @@ impl Effects {
         self.announcements
             .retain(|announcement| announcement.age < FLOATER_SECONDS);
         self.shake_age = (self.shake_age + dt).min(SHAKE_SECONDS);
+        for ray in &mut self.rays {
+            ray.age += dt;
+        }
+        self.rays.retain(|ray| ray.age < BEAM_SECONDS);
+        self.flash_age = (self.flash_age + dt).min(FLASH_SECONDS);
+        self.rope_age = (self.rope_age + dt).min(ROPE_THROW_SECONDS);
     }
 
     pub fn rings(&self) -> Vec<Ring> {
@@ -179,6 +241,7 @@ impl Effects {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_game::WeaponKind;
 
     fn run(effects: &mut Effects, seconds: f32, rate: u32) {
         for _ in 0..(seconds * rate as f32).round() as u32 {
@@ -316,5 +379,67 @@ mod tests {
         effects.explode(0, 0, 40);
         effects.advance(-1.0);
         assert_eq!(effects.shake_magnitude(), 10.0);
+    }
+
+    #[test]
+    fn the_beam_fades_out() {
+        for rate in [30, 60, 144] {
+            let mut effects = Effects::new();
+            effects.beam((1, 2), (30, 40));
+            let first = effects.beams()[0];
+            assert_eq!((first.from, first.to, first.alpha), ((1, 2), (30, 40), 1.0));
+            run(&mut effects, BEAM_SECONDS / 2.0, rate);
+            let middle = effects.beams()[0].alpha;
+            assert!(middle < 1.0 && middle > 0.0, "{rate}");
+            run(&mut effects, BEAM_SECONDS / 2.0 + 0.05, rate);
+            assert!(effects.beams().is_empty(), "{rate}");
+        }
+    }
+
+    #[test]
+    fn the_flash_is_softer_without_shake() {
+        let mut effects = Effects::new();
+        assert_eq!(effects.flash_alpha(true), 0.0);
+        effects.flash();
+        assert_eq!(effects.flash_alpha(true), 1.0);
+        assert_eq!(effects.flash_alpha(false), 0.4);
+        effects.advance(FLASH_SECONDS / 2.0);
+        assert!((effects.flash_alpha(true) - 0.5).abs() < 1e-4);
+        assert!((effects.flash_alpha(false) - 0.2).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_flash_ends() {
+        for rate in [30, 60, 144] {
+            let mut effects = Effects::new();
+            effects.flash();
+            run(&mut effects, FLASH_SECONDS + 0.05, rate);
+            assert_eq!(effects.flash_alpha(true), 0.0, "{rate}");
+        }
+    }
+
+    #[test]
+    fn the_atomic_blast_gives_the_strongest_shake_of_the_arsenal() {
+        let strongest = WeaponKind::ALL
+            .iter()
+            .map(|weapon| weapon.spec().radius)
+            .max();
+        let radius = WeaponKind::AtomicBomb.spec().radius;
+        assert_eq!((radius, strongest), (48, Some(48)));
+        let mut effects = Effects::new();
+        effects.explode(0, 0, radius);
+        assert_eq!(effects.shake_magnitude(), 12.0);
+    }
+
+    #[test]
+    fn a_thrown_rope_is_complete_after_eight_frames() {
+        let mut effects = Effects::new();
+        assert_eq!(effects.rope_progress(), 1.0);
+        effects.throw_rope();
+        assert_eq!(effects.rope_progress(), 0.0);
+        run(&mut effects, 4.0 / 60.0, 60);
+        assert!((effects.rope_progress() - 0.5).abs() < 1e-4);
+        run(&mut effects, 5.0 / 60.0, 60);
+        assert_eq!(effects.rope_progress(), 1.0);
     }
 }

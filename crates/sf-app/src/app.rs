@@ -2956,6 +2956,7 @@ impl App {
             });
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
+            run.motion.settle(game);
             if let Some(probe) = self.probe.as_mut() {
                 probe.observe_tick(game.tick(), || game.world().checksum());
             }
@@ -2976,6 +2977,13 @@ impl App {
                     audio.play(cue);
                 }
                 match event {
+                    GameEvent::Beam { from, to, .. } => {
+                        run.effects.beam((from.x, from.y), (to.x, to.y));
+                    }
+                    GameEvent::AtomicImpact { .. } => run.effects.flash(),
+                    GameEvent::RopeHooked { .. } if graphics.animations => {
+                        run.effects.throw_rope();
+                    }
                     GameEvent::Explosion { x, y, radius } => {
                         blasts.push((x as f32, y as f32));
                         run.effects.explode(x, y, radius);
@@ -3392,6 +3400,12 @@ impl App {
                 let point = view_camera.cell_to_screen(cell, (viewport.w, viewport.h));
                 (point.0 + origin.0, point.1 + origin.1)
             });
+        }
+        draw_stats::section(Category::Effects);
+        let flash = run.effects.flash_alpha(graphics.screen_shake);
+        if flash > 0.0 {
+            let white = Color::new(255, 255, 255, (flash * 255.0).round() as u8);
+            d.draw_rectangle(0, 0, screen.0, screen.1, white);
         }
         draw_stats::section(Category::Hud);
         self.battle.draw_hud(

@@ -1,6 +1,7 @@
 use sf_game::{Game, Projectile, Unit, WeaponKind};
 
 pub const TELEPORT_CELLS: f32 = 24.0;
+const WALKER_TELEPORT_CELLS: f32 = 8.0;
 
 pub fn lead(previous: (f32, f32), current: (f32, f32), alpha: f32) -> (f32, f32) {
     let delta = (current.0 - previous.0, current.1 - previous.1);
@@ -18,6 +19,14 @@ pub fn pixel_offset(lead: (f32, f32), zoom: f32) -> (i32, i32) {
     )
 }
 
+pub fn mean(points: &[(f32, f32)]) -> (f32, f32) {
+    let count = points.len().max(1) as f32;
+    let sum = points
+        .iter()
+        .fold((0.0, 0.0), |sum, point| (sum.0 + point.0, sum.1 + point.1));
+    (sum.0 / count, sum.1 / count)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Flight {
     weapon: WeaponKind,
@@ -31,6 +40,7 @@ struct Flight {
 pub struct Motion {
     units: Vec<(f32, f32)>,
     flights: Vec<Flight>,
+    walkers: Vec<(f32, f32)>,
 }
 
 fn unit_position(unit: &Unit) -> (f32, f32) {
@@ -55,6 +65,7 @@ impl Motion {
     pub fn clear(&mut self) {
         self.units.clear();
         self.flights.clear();
+        self.walkers.clear();
     }
 
     pub fn capture(&mut self, game: &Game) {
@@ -63,6 +74,31 @@ impl Motion {
         self.flights.clear();
         self.flights
             .extend(game.projectiles().iter().map(flight_of));
+        self.walkers.clear();
+        self.walkers.extend(
+            game.walkers()
+                .iter()
+                .map(|walker| unit_position(&walker.body)),
+        );
+    }
+
+    pub fn settle(&mut self, game: &Game) {
+        if game.walkers().len() != self.walkers.len() {
+            self.walkers.clear();
+        }
+    }
+
+    pub fn walker_lead(&self, index: usize, body: &Unit, alpha: f32) -> (f32, f32) {
+        let Some(&previous) = self.walkers.get(index) else {
+            return (0.0, 0.0);
+        };
+        let current = unit_position(body);
+        if (current.0 - previous.0).abs() > WALKER_TELEPORT_CELLS
+            || (current.1 - previous.1).abs() > WALKER_TELEPORT_CELLS
+        {
+            return (0.0, 0.0);
+        }
+        lead(previous, current, alpha)
     }
 
     pub fn unit_lead(&self, unit: &Unit, alpha: f32) -> (f32, f32) {
@@ -92,8 +128,20 @@ impl Motion {
     }
 
     pub fn focus_lead(&self, game: &Game, alpha: f32) -> (f32, f32) {
+        let shards: Vec<(f32, f32)> = game
+            .projectiles()
+            .iter()
+            .filter(|projectile| projectile.shard)
+            .map(|projectile| self.projectile_lead(projectile, alpha))
+            .collect();
+        if !shards.is_empty() {
+            return mean(&shards);
+        }
         if let Some(projectile) = game.projectiles().last() {
             return self.projectile_lead(projectile, alpha);
+        }
+        if let Some((index, walker)) = game.walkers().iter().enumerate().next_back() {
+            return self.walker_lead(index, &walker.body, alpha);
         }
         game.active_unit()
             .and_then(|id| game.units().get(usize::from(id)))
@@ -208,5 +256,41 @@ mod tests {
         assert_eq!(motion.units.len(), game.units().len());
         motion.clear();
         assert!(motion.units.is_empty() && motion.flights.is_empty());
+    }
+
+    fn game_with_a_clone() -> Game {
+        let mut game = game_in_action();
+        game.step(&TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![sf_game::Command::SelectWeapon(WeaponKind::Clone)],
+        });
+        for _ in 0..30 {
+            game.step(&TickInput {
+                buttons: Buttons::FIRE,
+                commands: Vec::new(),
+            });
+        }
+        game.step(&TickInput::default());
+        assert_eq!(game.walkers().len(), 1);
+        game
+    }
+
+    #[test]
+    fn walker_lead_ignores_a_changed_list() {
+        let game = game_with_a_clone();
+        let body = &game.walkers()[0].body;
+        let now = unit_position(body);
+        let mut motion = Motion::new();
+        assert_eq!(motion.walker_lead(0, body, 0.0), (0.0, 0.0));
+        motion.capture(&game);
+        motion.settle(&game);
+        motion.walkers[0] = (now.0 - 2.0, now.1);
+        assert_eq!(motion.walker_lead(0, body, 0.0), (-2.0, 0.0));
+        assert_eq!(motion.walker_lead(0, body, 0.5), (-1.0, 0.0));
+        motion.walkers[0] = (now.0 - 9.0, now.1);
+        assert_eq!(motion.walker_lead(0, body, 0.0), (0.0, 0.0));
+        motion.walkers = vec![(now.0 - 2.0, now.1); 2];
+        motion.settle(&game);
+        assert_eq!(motion.walker_lead(0, body, 0.0), (0.0, 0.0));
     }
 }

@@ -11,7 +11,7 @@ Pour tous les formats : les espaces et le retour chariot de fin de ligne sont ig
 | `data/sprites/*.sfs` (12 fichiers : units, weapons, cards, projectiles, props, ui, emotes, planes, looks, skins, sky, décor) | `sprite <nom> <largeur> <hauteur> <images>` puis `hauteur x images` lignes de `largeur` caractères | sprites ; nom `[a-z0-9_]+`, largeur et hauteur de 1 à 64, 1 à 16 images empilées de haut en bas |
 | `data/font.sfs` | `font <hauteur> <ligne de base>` puis `glyph <nom> <largeur>` et `hauteur` lignes de `#` (encre) et `.` | police bitmap, hauteur 11, ASCII imprimable et accents français ; `?` sert de glyphe de repli |
 | `data/icons16.sfs` | `icons <taille>` puis `icon <nom>` et `taille` lignes de `#` et `.` | 52 icônes Lucide 16x16, fichier généré |
-| `data/sounds.sfx` | blocs `sound <nom>` puis une ligne par paramètre (`wave`, `freq_hz`, `sustain_s`, `decay_s`, `volume`...) | 30 presets de synthèse de type sfxr |
+| `data/sounds.sfx` | blocs `sound <nom>` puis une ligne par paramètre (`wave`, `freq_hz`, `sustain_s`, `decay_s`, `volume`...) | 36 presets de synthèse de type sfxr |
 | `data/chat.sft` | `quick <id> <Emote> <texte>` (8, 16 au plus), puis blocs `pool <nom>` de lignes `line [w=N] [c=N] <texte>` | messages rapides et répliques par situation |
 
 Dans un sprite : `.` transparent, `1`, `2`, `3` couleur d'équipe claire, de base et sombre, sinon une clé de la palette. Le pool de `chat.sft` doit exister, non vide, pour les 11 situations (hurt, relief, miss, mock, hit, friendly, mourn, panic, drown, hot, cold) ; `w` est le poids et `c` le délai de répétition.

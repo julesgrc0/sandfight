@@ -10,7 +10,10 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
     match event {
         GameEvent::TurnStarted { .. } => Some(Sfx::TurnStart),
         GameEvent::WeaponFired { weapon, .. } => match weapon {
-            WeaponKind::Airstrike | WeaponKind::AtomicBomb => None,
+            WeaponKind::Airstrike
+            | WeaponKind::AtomicBomb
+            | WeaponKind::XRay
+            | WeaponKind::Clone => None,
             WeaponKind::Rocket => Some(Sfx::RocketLaunch),
             _ => Some(Sfx::Shoot),
         },
@@ -20,11 +23,17 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             }
             FlyoverKind::Strike { .. } => Sfx::JetPass,
         }),
-        GameEvent::Explosion { radius, .. } => Some(if *radius < LARGE_EXPLOSION_RADIUS {
-            Sfx::ExplosionSmall
-        } else {
-            Sfx::ExplosionLarge
-        }),
+        GameEvent::Explosion { radius, .. } => (*radius != WeaponKind::AtomicBomb.spec().radius)
+            .then_some(if *radius < LARGE_EXPLOSION_RADIUS {
+                Sfx::ExplosionSmall
+            } else {
+                Sfx::ExplosionLarge
+            }),
+        GameEvent::RopeHooked { .. } => Some(Sfx::GrappleHook),
+        GameEvent::Beam { .. } => Some(Sfx::XrayBeam),
+        GameEvent::CloneSpawned { .. } => Some(Sfx::CloneStep),
+        GameEvent::AtomicImpact { .. } => Some(Sfx::AtomicBlast),
+        GameEvent::Fragmented { .. } => Some(Sfx::FragBurst),
         GameEvent::UnitDamaged { .. } => Some(Sfx::Hurt),
         GameEvent::UnitDied { .. } => Some(Sfx::Death),
         GameEvent::UnitJumped { .. } => Some(Sfx::Jump),
@@ -196,5 +205,44 @@ mod tests {
         assert_eq!(match_end_cue(Some(0), &seats), Sfx::Victory);
         assert_eq!(match_end_cue(Some(1), &seats), Sfx::Defeat);
         assert_eq!(match_end_cue(None, &seats), Sfx::Defeat);
+    }
+
+    #[test]
+    fn every_new_weapon_has_its_sound() {
+        let at = sf_core::IVec2 { x: 0, y: 0 };
+        let fired = |weapon| GameEvent::WeaponFired { unit: 0, weapon };
+        let cases = [
+            (
+                GameEvent::RopeHooked { unit: 0, at },
+                Some(Sfx::GrappleHook),
+            ),
+            (
+                GameEvent::Beam {
+                    unit: 0,
+                    from: at,
+                    to: at,
+                },
+                Some(Sfx::XrayBeam),
+            ),
+            (fired(WeaponKind::XRay), None),
+            (GameEvent::CloneSpawned { unit: 0 }, Some(Sfx::CloneStep)),
+            (fired(WeaponKind::Clone), None),
+            (
+                GameEvent::AtomicImpact { x: 0, y: 0 },
+                Some(Sfx::AtomicBlast),
+            ),
+            (
+                GameEvent::Explosion {
+                    x: 0,
+                    y: 0,
+                    radius: 48,
+                },
+                None,
+            ),
+            (GameEvent::Fragmented { x: 0, y: 0 }, Some(Sfx::FragBurst)),
+        ];
+        for (event, expected) in cases {
+            assert_eq!(cue_for(&event), expected, "{event:?}");
+        }
     }
 }

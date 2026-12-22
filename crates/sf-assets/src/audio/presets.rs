@@ -45,10 +45,16 @@ pub enum Sfx {
     Defeat,
     PlaneDrone,
     JetPass,
+    GrappleHook,
+    TimeShift,
+    XrayBeam,
+    CloneStep,
+    AtomicBlast,
+    FragBurst,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 30] = [
+    pub const ALL: [Sfx; 36] = [
         Sfx::UiClick,
         Sfx::UiHover,
         Sfx::UiConfirm,
@@ -79,6 +85,12 @@ impl Sfx {
         Sfx::Defeat,
         Sfx::PlaneDrone,
         Sfx::JetPass,
+        Sfx::GrappleHook,
+        Sfx::TimeShift,
+        Sfx::XrayBeam,
+        Sfx::CloneStep,
+        Sfx::AtomicBlast,
+        Sfx::FragBurst,
     ];
 
     pub fn name(self) -> &'static str {
@@ -113,6 +125,12 @@ impl Sfx {
             Sfx::Defeat => "defeat",
             Sfx::PlaneDrone => "plane_drone",
             Sfx::JetPass => "jet_pass",
+            Sfx::GrappleHook => "grapple_hook",
+            Sfx::TimeShift => "time_shift",
+            Sfx::XrayBeam => "xray_beam",
+            Sfx::CloneStep => "clone_step",
+            Sfx::AtomicBlast => "atomic_blast",
+            Sfx::FragBurst => "frag_burst",
         }
     }
 

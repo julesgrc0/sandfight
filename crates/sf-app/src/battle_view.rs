@@ -37,7 +37,7 @@ use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette
 use sf_game::{
     Aiming, BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing,
     Flyover, FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
-    Season, UNIT_HEIGHT, WeaponKind, cargo_bay_row, cargo_top,
+    Season, UNIT_HEIGHT, Unit, WeaponKind, cargo_bay_row, cargo_top, rope_center,
 };
 use std::cell::RefCell;
 
@@ -61,6 +61,17 @@ const BURN_TINT: Rgba = Rgba {
 };
 const BURN_TINT_AMOUNT: f32 = 0.25;
 const RIPPLE_ARC_WIDTH: i32 = 3;
+const ROPE_SLACK: f32 = 0.5;
+const ROPE_SAG_PIECES: u32 = 8;
+const BEAM_HALO_CELLS: f32 = 3.0;
+const BEAM_HALO_ALPHA: f32 = 0.4;
+const CLONE_TINT: Rgba = Rgba {
+    r: 120,
+    g: 200,
+    b: 110,
+    a: 255,
+};
+const CLONE_TICKS_PER_SECOND: u32 = 60;
 const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
 
 pub struct BubbleFace<'a> {
@@ -272,6 +283,87 @@ pub fn marker_points(center_x: i32, bottom_y: i32, zoom: f32, seconds: f32) -> [
     ]
 }
 
+pub fn rope_points(anchors: &[(f32, f32)], end: (f32, f32), free: f32) -> Vec<(f32, f32)> {
+    let mut points = anchors.to_vec();
+    let Some(&last) = anchors.last() else {
+        return points;
+    };
+    let slack = free - (end.0 - last.0).hypot(end.1 - last.1);
+    if slack < ROPE_SLACK {
+        points.push(end);
+        return points;
+    }
+    points.extend((1..=ROPE_SAG_PIECES).map(|piece| {
+        let t = piece as f32 / ROPE_SAG_PIECES as f32;
+        let sag = slack / 2.0 * 4.0 * t * (1.0 - t);
+        (
+            last.0 + (end.0 - last.0) * t,
+            last.1 + (end.1 - last.1) * t + sag,
+        )
+    }));
+    points
+}
+
+fn segment_length(from: (f32, f32), to: (f32, f32)) -> f32 {
+    (to.0 - from.0).hypot(to.1 - from.1)
+}
+
+pub fn thrown_rope(points: &[(f32, f32)], progress: f32) -> Vec<(f32, f32)> {
+    let total: f32 = points
+        .windows(2)
+        .map(|pair| segment_length(pair[0], pair[1]))
+        .sum();
+    let mut left = total * progress.clamp(0.0, 1.0);
+    let mut from_unit = points.iter().rev();
+    let Some(&start) = from_unit.next() else {
+        return Vec::new();
+    };
+    let mut drawn = vec![start];
+    let mut previous = start;
+    for &point in from_unit {
+        let length = segment_length(previous, point);
+        if length >= left {
+            let t = if length > 0.0 { left / length } else { 0.0 };
+            drawn.push((
+                previous.0 + (point.0 - previous.0) * t,
+                previous.1 + (point.1 - previous.1) * t,
+            ));
+            break;
+        }
+        drawn.push(point);
+        left -= length;
+        previous = point;
+    }
+    drawn
+}
+
+fn team_of(teams: &[Team], player: u8) -> usize {
+    teams
+        .get(usize::from(player))
+        .map_or(usize::from(player), |team| team.index())
+}
+
+pub fn flyover_team(kind: FlyoverKind, units: &[Unit], teams: &[Team]) -> usize {
+    match kind {
+        FlyoverKind::Transport | FlyoverKind::Supply => 0,
+        FlyoverKind::Strike { owner } | FlyoverKind::Bomber { owner } => units
+            .get(usize::from(owner))
+            .map_or(0, |unit| team_of(teams, unit.player)),
+    }
+}
+
+fn screen_point(
+    point: (f32, f32),
+    zoom: f32,
+    to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+) -> Vector2 {
+    let origin = to_screen((0, 0));
+    Vector2::new(
+        origin.0 as f32 + point.0 * zoom,
+        origin.1 as f32 + point.1 * zoom,
+    )
+}
+
 pub fn plane_center_x(flyover: &Flyover, tick: u64, width: i32, alpha: f32) -> f32 {
     let now = flyover.center_x(tick, width) as f32;
     let next = flyover.center_x(tick + 1, width) as f32;
@@ -394,9 +486,7 @@ impl BattleView {
     }
 
     fn team_index(&self, player: u8) -> usize {
-        self.teams
-            .get(usize::from(player))
-            .map_or(usize::from(player), |team| team.index())
+        team_of(&self.teams, player)
     }
 
     pub fn set_look(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, look: SpriteLook) {
@@ -579,6 +669,7 @@ impl BattleView {
         draw_stats::section(Category::Units);
         self.draw_crates(d, game, tick, zoom, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
+        self.draw_rope(d, frame, &to_screen);
         let mut overheads = Vec::new();
         for unit in game.units() {
             if unit.motion == UnitMotion::Aboard {
@@ -707,6 +798,7 @@ impl BattleView {
                 }
             }
         }
+        self.draw_walkers(d, ui, frame, &mut scratch.rows, &to_screen);
         for projectile in game.projectiles() {
             let id = projectile_sprite(projectile.weapon, projectile.shard);
             let (width, height) = self.sprite_size(id);
@@ -724,6 +816,7 @@ impl BattleView {
         }
         self.draw_flyovers(d, frame, &to_screen);
         draw_stats::section(Category::Effects);
+        self.draw_beams(d, frame.effects, zoom, &to_screen);
         if let Some(guide) = frame.guide {
             self.draw_guide(d, guide, zoom, &to_screen);
         }
@@ -761,6 +854,134 @@ impl BattleView {
             let radius = ring.radius * zoom;
             d.draw_circle_lines(center.0, center.1, radius, color(tint));
             d.draw_circle_lines(center.0, center.1, radius - 1.0, color(tint));
+        }
+    }
+
+    fn draw_rope(
+        &self,
+        d: &mut impl RaylibDraw,
+        frame: &WorldFrame,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let game = frame.game;
+        let Some(rope) = game.rope() else {
+            return;
+        };
+        let Some(unit) = game.units().get(usize::from(rope.unit)) else {
+            return;
+        };
+        let zoom = frame.camera.zoom;
+        let anchors: Vec<(f32, f32)> = rope
+            .anchors
+            .iter()
+            .map(|anchor| (anchor.cell.x as f32 + 0.5, anchor.cell.y as f32 + 0.5))
+            .collect();
+        let center = rope_center(unit);
+        let ahead = frame.blend.map_or((0.0, 0.0), |blend| {
+            blend.motion.unit_lead(unit, blend.alpha)
+        });
+        let end = (center.x.to_f32() + ahead.0, center.y.to_f32() + ahead.1);
+        let mut points = rope_points(&anchors, end, rope.free().to_f32());
+        let progress = frame.effects.rope_progress();
+        if progress < 1.0 {
+            points = thrown_rope(&points, progress);
+        }
+        let thickness = (zoom / 2.0).max(1.0);
+        let tint = color(theme().text);
+        for pair in points.windows(2) {
+            d.draw_line_ex(
+                screen_point(pair[0], zoom, to_screen),
+                screen_point(pair[1], zoom, to_screen),
+                thickness,
+                tint,
+            );
+        }
+    }
+
+    fn draw_walkers(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        frame: &WorldFrame,
+        rows: &mut Vec<(i32, crate::liquids::Liquid)>,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let game = frame.game;
+        let zoom = frame.camera.zoom;
+        let gap = zoom.round() as i32;
+        let label_scale = world_text_scale(frame.scale);
+        for (index, walker) in game.walkers().iter().enumerate() {
+            let body = &walker.body;
+            let rect = body.rect();
+            liquid_rows_into(game.world(), rect, rows);
+            let buoy = buoy_row(body, rows);
+            let id = unit_sprite(&UnitPose {
+                alive: body.alive,
+                motion: body.motion,
+                rising: body.vel.y.signum() < 0,
+                moving: true,
+                aiming: false,
+                hurt: false,
+                in_water: surroundings(game.world(), rect).in_water,
+                floating: buoy.is_some(),
+                mood: None,
+            });
+            let (width, height) = self.sprite_size(id);
+            let ahead = frame.blend.map_or((0, 0), |blend| {
+                pixel_offset(blend.motion.walker_lead(index, body, blend.alpha), zoom)
+            });
+            let center_x = (rect.min_x + rect.max_x + 1) / 2;
+            let base = to_screen((center_x - width / 2, rect.max_y + 1 - height));
+            let lift = buoy.map_or(0, |surface| buoy_lift(rect, surface));
+            let origin = (
+                base.0 + ahead.0,
+                base.1 + ahead.1 + (lift as f32 * zoom).round() as i32,
+            );
+            let placement = Placement {
+                team: self.team_index(body.player),
+                frame: self.animation(id, game.tick()),
+                at: origin,
+                zoom,
+                mirrored: body.facing == Facing::Left,
+            };
+            let look = UnitLook {
+                tint: color(CLONE_TINT),
+                veil: &[],
+            };
+            self.draw_unit(d, id, body.player, &placement, &look);
+            let label = walker
+                .ticks_left
+                .div_ceil(CLONE_TICKS_PER_SECOND)
+                .to_string();
+            let position = (
+                origin.0 + (width as f32 * zoom).round() as i32 / 2
+                    - ui.text_width(&label, label_scale) / 2,
+                origin.1 - ui.text_size(label_scale) - gap,
+            );
+            draw_outlined(
+                d,
+                ui,
+                &label,
+                position,
+                hp_label_style(self.team_color(body.player), label_scale),
+            );
+        }
+    }
+
+    fn draw_beams(
+        &self,
+        d: &mut impl RaylibDraw,
+        effects: &Effects,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        for beam in effects.beams() {
+            let [from, to] = [beam.from, beam.to].map(|cell| {
+                screen_point((cell.0 as f32 + 0.5, cell.1 as f32 + 0.5), zoom, to_screen)
+            });
+            let halo = faded(theme().accent, beam.alpha * BEAM_HALO_ALPHA);
+            d.draw_line_ex(from, to, BEAM_HALO_CELLS * zoom, color(halo));
+            d.draw_line_ex(from, to, zoom, color(faded(theme().text, beam.alpha)));
         }
     }
 
@@ -926,13 +1147,7 @@ impl BattleView {
         for flyover in game.flyovers() {
             let bay = game.bay(flyover);
             let id = plane_sprite(flyover.kind, bay.open);
-            let team = match flyover.kind {
-                FlyoverKind::Transport | FlyoverKind::Supply => 0,
-                FlyoverKind::Strike { owner } | FlyoverKind::Bomber { owner } => game
-                    .units()
-                    .get(usize::from(owner))
-                    .map_or(0, |unit| self.team_index(unit.player)),
-            };
+            let team = flyover_team(flyover.kind, game.units(), &self.teams);
             let (sprite_width, _) = self.sprite_size(id);
             let center = plane_center_x(flyover, game.tick(), width, alpha);
             if let Some(emerging) = bay.emerging {
@@ -1612,5 +1827,48 @@ mod tests {
             assert!((shift - previous).rem_euclid(tile) <= 1);
             previous = shift;
         }
+    }
+
+    #[test]
+    fn rope_points_follow_the_anchors() {
+        let anchors = [(10.5, 5.5), (20.5, 5.5)];
+        let taut = rope_points(&anchors, (20.5, 15.5), 10.2);
+        assert_eq!(taut, [(10.5, 5.5), (20.5, 5.5), (20.5, 15.5)]);
+        let slack = rope_points(&anchors, (28.5, 5.5), 14.0);
+        assert_eq!(slack.len(), 10);
+        assert_eq!(&slack[..2], &anchors);
+        assert_eq!(slack[5], (24.5, 8.5));
+        assert_eq!(slack[9], (28.5, 5.5));
+        assert!(slack[3].1 > 5.5 && slack[3].1 < 8.5);
+    }
+
+    #[test]
+    fn a_thrown_rope_grows_from_the_unit() {
+        let rope = [(0.0, 0.0), (0.0, 10.0), (10.0, 10.0)];
+        assert_eq!(thrown_rope(&rope, 0.0), [(10.0, 10.0), (10.0, 10.0)]);
+        assert_eq!(thrown_rope(&rope, 0.25), [(10.0, 10.0), (5.0, 10.0)]);
+        assert_eq!(
+            thrown_rope(&rope, 0.75),
+            [(10.0, 10.0), (0.0, 10.0), (0.0, 5.0)]
+        );
+        assert_eq!(
+            thrown_rope(&rope, 1.0),
+            [(10.0, 10.0), (0.0, 10.0), (0.0, 0.0)]
+        );
+    }
+
+    #[test]
+    fn the_bomber_wears_the_team_colours() {
+        let game = crate::test_game::game_in_action();
+        let teams = [Team::ALL[2], Team::ALL[3]];
+        for unit in game.units() {
+            let expected = teams[usize::from(unit.player)].index();
+            let kind = FlyoverKind::Bomber { owner: unit.id };
+            assert_eq!(flyover_team(kind, game.units(), &teams), expected);
+        }
+        assert_eq!(
+            flyover_team(FlyoverKind::Transport, game.units(), &teams),
+            0
+        );
     }
 }

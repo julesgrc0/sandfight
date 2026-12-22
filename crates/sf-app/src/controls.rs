@@ -3,7 +3,7 @@ use crate::hud::HudLayout;
 use crate::input::FrameInput;
 use crate::nav::{Dir, Zone, move_focus};
 use sf_core::IVec2;
-use sf_game::{Aiming, Buttons, Command, Game, TickInput, WeaponKind};
+use sf_game::{Aiming, Buttons, Command, Game, Phase, TickInput, WeaponKind};
 
 const BUTTON_ACTIONS: [(Action, Buttons); 8] = [
     (Action::Left, Buttons::LEFT),
@@ -180,6 +180,9 @@ impl BattleControls {
             self.menu_open = !self.menu_open;
         }
         self.track_right_button(frame);
+        if game.phase() == Phase::Retreat {
+            self.menu_open = false;
+        }
         self.pad_menu(frame, game, &mut commands);
         if frame.left_pressed {
             self.click(frame.mouse, mouse_cell, game, &mut commands);
@@ -781,5 +784,33 @@ mod tests {
         let mut controls = controls_for(&game);
         let input = controls.input(&pad_frame(&[], &[Action::Fire]), None, &game);
         assert!(input.commands.is_empty());
+    }
+
+    #[test]
+    fn the_weapon_menu_closes_during_the_retreat() {
+        let mut game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(controls.menu_open());
+        for _ in 0..30 {
+            game.step(&TickInput {
+                buttons: Buttons::FIRE,
+                commands: Vec::new(),
+            });
+        }
+        game.step(&TickInput::default());
+        assert_eq!(game.phase(), Phase::Retreat);
+        controls.input(&FrameInput::default(), None, &game);
+        assert!(!controls.menu_open());
+        controls.input(&pressed(&[Key::Tab]), None, &game);
+        assert!(!controls.menu_open());
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(!controls.menu_open());
+        controls.input(&right_press((100.0, 100.0)), None, &game);
+        controls.input(&right_release((100.0, 100.0)), None, &game);
+        assert!(!controls.menu_open());
+        controls.input(&pad_frame(&[], &[Action::WeaponMenu]), None, &game);
+        assert!(!controls.menu_open());
+        assert_eq!(controls.menu_cursor(), None);
     }
 }
