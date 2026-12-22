@@ -1034,6 +1034,7 @@ impl Game {
             .iter()
             .any(|&score| score >= self.settings.rounds_to_win);
         if decided || self.drawn_rounds > MAX_DRAWN_ROUNDS {
+            self.flyovers.clear();
             self.enter(Phase::MatchOver, 0);
             self.events.push(GameEvent::MatchOver {
                 winner: self.leader(),
@@ -1168,6 +1169,16 @@ mod tests {
                 game.world.place(x, y, Material::Rock);
             }
         }
+    }
+
+    #[test]
+    fn no_plane_hangs_over_a_finished_match() {
+        let mut game = standing_duel();
+        game.launch_flyover(FlyoverKind::Supply, true, Vec::new());
+        game.scores[0] = game.settings.rounds_to_win;
+        game.finish_round();
+        assert_eq!(game.phase, Phase::MatchOver);
+        assert!(game.flyovers.is_empty());
     }
 
     #[test]
