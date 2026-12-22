@@ -16,6 +16,14 @@ const REED_CLEARANCE: i32 = 1;
 const CLEARANCE_HEIGHT: i32 = 3;
 const ICE_PROBE_DEPTH: i32 = 4;
 const SCAN_SALT: u32 = 0xDEC4;
+const CAVE_DECOR_SALT: u32 = 0xDEC5;
+const CAVE_KIND_SALT: u32 = 0xDEC6;
+const CAVE_GAP_MIN: u32 = 9;
+const CAVE_GAP_MAX: u32 = 20;
+const CAVE_HEADROOM: i32 = 4;
+const CAVE_COVER: i32 = 8;
+const CAVE_SPACING: i32 = 3;
+const CAVE_LINE_REACH: i32 = 2;
 const FLOWER_VARIANTS: u8 = 4;
 const BUSH_VARIANTS: u8 = 2;
 const TWO_VARIANTS: u8 = 2;
@@ -29,6 +37,10 @@ pub enum DecorKind {
     Reed,
     Cactus,
     DryGrass,
+    Crystal,
+    Bones,
+    CaveMushroom,
+    Stalagmite,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -41,6 +53,10 @@ pub enum DecorForm {
     Cactus,
     DryGrass,
     LeafPile,
+    Crystal,
+    Bones,
+    CaveMushroom,
+    Stalagmite,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -85,6 +101,10 @@ pub fn decor_look(sprite: &DecorSprite, season: Option<Season>) -> Option<DecorL
         DecorKind::Reed => look(DecorForm::Reed, variant % TWO_VARIANTS),
         DecorKind::Cactus => look(DecorForm::Cactus, variant % TWO_VARIANTS),
         DecorKind::DryGrass => look(DecorForm::DryGrass, variant % TWO_VARIANTS),
+        DecorKind::Crystal => look(DecorForm::Crystal, variant % TWO_VARIANTS),
+        DecorKind::Bones => look(DecorForm::Bones, variant % TWO_VARIANTS),
+        DecorKind::CaveMushroom => look(DecorForm::CaveMushroom, variant % TWO_VARIANTS),
+        DecorKind::Stalagmite => look(DecorForm::Stalagmite, variant % TWO_VARIANTS),
     }
 }
 
@@ -152,6 +172,65 @@ fn ground_kind(material: Material, roll: u32) -> Option<DecorKind> {
     }
 }
 
+fn cave_kind(material: Material, roll: u32) -> Option<DecorKind> {
+    let percent = roll % 100;
+    match material {
+        Material::Rock | Material::Obsidian => match percent {
+            0..40 => Some(DecorKind::Crystal),
+            40..80 => Some(DecorKind::Stalagmite),
+            _ => None,
+        },
+        Material::Dirt => match percent {
+            0..45 => Some(DecorKind::CaveMushroom),
+            45..70 => Some(DecorKind::Bones),
+            70..85 => Some(DecorKind::Stalagmite),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn open_above(world: &World, x: i32, y: i32) -> bool {
+    (y - CAVE_HEADROOM..y).all(|row| world.material(x, row) == Material::Empty)
+}
+
+fn crowded(sprites: &[DecorSprite], x: i32, y: i32) -> bool {
+    sprites.iter().any(|sprite| {
+        (sprite.x - x).abs() < CAVE_SPACING && (sprite.y - y).abs() <= CAVE_LINE_REACH
+    })
+}
+
+fn scatter_underground(world: &World, seed: u32, sprites: &mut Vec<DecorSprite>) {
+    let width = world.width();
+    let mut x = EDGE_MARGIN + (hash32(seed, 0, CAVE_DECOR_SALT) % CAVE_GAP_MAX) as i32;
+    while x < width - EDGE_MARGIN {
+        if let Some((top, _)) = top_cell(world, x) {
+            for y in top + CAVE_COVER + 1..world.height() {
+                let ground = world.material(x, y);
+                if ground.kind() != MaterialKind::Static
+                    || !open_above(world, x, y)
+                    || over_frozen_water(world, x, y)
+                    || !clear_of_liquid(world, x, y, SPRITE_CLEARANCE)
+                    || crowded(sprites, x, y)
+                {
+                    continue;
+                }
+                let roll = hash32(seed ^ CAVE_KIND_SALT, x as u32, y as u32);
+                if let Some(kind) = cave_kind(ground, roll) {
+                    sprites.push(DecorSprite {
+                        x,
+                        y,
+                        kind,
+                        variant: (hash32(seed ^ VARIANT_SALT, x as u32, y as u32) % 256) as u8,
+                    });
+                }
+            }
+        }
+        let roll = hash32(seed, x as u32, CAVE_DECOR_SALT);
+        x += (CAVE_GAP_MIN + roll % (CAVE_GAP_MAX - CAVE_GAP_MIN + 1)) as i32;
+    }
+}
+
 pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
     let mut sprites = Vec::new();
     let width = world.width();
@@ -198,6 +277,7 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
             });
         }
     }
+    scatter_underground(world, seed, &mut sprites);
     sprites.sort_by_key(|sprite| (sprite.x, sprite.y));
     sprites
 }
@@ -401,5 +481,92 @@ mod tests {
         assert_eq!(frame(Some(Season::Hiver)), Some(3));
         assert_eq!(frame(Some(Season::Automne)), Some(2));
         assert_eq!(frame(Some(Season::Ete)), Some(0));
+    }
+
+    fn gallery(width: i32) -> World {
+        let mut world = meadow(width);
+        for x in 0..width {
+            for y in 30..36 {
+                world.place(x, y, Material::Empty);
+            }
+        }
+        world
+    }
+
+    fn underground(sprites: &[DecorSprite]) -> impl Iterator<Item = &DecorSprite> {
+        sprites.iter().filter(|sprite| sprite.y > 28)
+    }
+
+    #[test]
+    fn cave_decor_is_deterministic_and_sparse() {
+        let width = 1000;
+        let world = gallery(width);
+        let sprites = scatter(&world, 11);
+        assert_eq!(sprites, scatter(&world, 11));
+        let count = underground(&sprites).count() as i32;
+        assert!((width / 20..=width / 9).contains(&count), "{count}");
+        assert!(underground(&sprites).all(|sprite| sprite.y == 36));
+    }
+
+    #[test]
+    fn cave_decor_follows_the_floor_material() {
+        let mut world = gallery(1000);
+        for x in 500..1000 {
+            world.place(x, 36, Material::Rock);
+        }
+        for sprite in underground(&scatter(&world, 11)) {
+            let expected: &[DecorKind] = if sprite.x < 500 {
+                &[
+                    DecorKind::CaveMushroom,
+                    DecorKind::Bones,
+                    DecorKind::Stalagmite,
+                ]
+            } else {
+                &[DecorKind::Crystal, DecorKind::Stalagmite]
+            };
+            assert!(expected.contains(&sprite.kind), "{sprite:?}");
+        }
+    }
+
+    #[test]
+    fn cave_decor_stays_off_wet_floors() {
+        let mut world = gallery(400);
+        for x in 100..300 {
+            world.place(x, 35, Material::Water);
+        }
+        let sprites = scatter(&world, 11);
+        assert!(underground(&sprites).count() > 0);
+        assert!(underground(&sprites).all(|sprite| !(100..300).contains(&sprite.x)));
+    }
+
+    #[test]
+    fn cave_decor_shows_in_every_season() {
+        let seasons = [
+            None,
+            Some(Season::Printemps),
+            Some(Season::Ete),
+            Some(Season::Automne),
+            Some(Season::Hiver),
+        ];
+        for kind in [
+            DecorKind::Crystal,
+            DecorKind::Bones,
+            DecorKind::CaveMushroom,
+            DecorKind::Stalagmite,
+        ] {
+            for variant in 0..4 {
+                let sprite = DecorSprite {
+                    x: 0,
+                    y: 0,
+                    kind,
+                    variant,
+                };
+                let first = decor_look(&sprite, None);
+                assert!(first.is_some());
+                for season in seasons {
+                    assert_eq!(decor_look(&sprite, season), first, "{kind:?} {season:?}");
+                }
+            }
+        }
     }
 }

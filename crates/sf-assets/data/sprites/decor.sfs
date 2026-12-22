@@ -116,6 +116,54 @@ tzyzt
 ..y..
 rzytz
 
+sprite decor_crystal 5 6 2
+..k..
+.kuk.
+kkuvk
+kuuvk
+kvuxk
+.kkk.
+..k..
+.kbk.
+.kbkk
+kkbbk
+kbbbk
+.kkk.
+
+sprite decor_bones 7 3 2
+.wB....
+BkBkC.C
+.CDDCCC
+B.....B
+.CwBCC.
+D.....D
+
+sprite decor_cave_mushroom 4 5 2
+.bb.
+bwbb
+bbbb
+.ww.
+.ww.
+....
+.bw.
+bbbb
+.ww.
+.w..
+
+sprite decor_stalagmite 3 6 2
+.g.
+.h.
+.hi
+ghi
+ghj
+hij
+...
+...
+.g.
+.hi
+ghi
+hij
+
 sprite decor_fir 9 14 1
 ....k....
 ...kGk...

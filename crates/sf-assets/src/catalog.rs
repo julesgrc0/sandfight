@@ -154,6 +154,10 @@ pub enum SpriteId {
     DecorCactus,
     DecorDryGrass,
     DecorLeaves,
+    DecorCrystal,
+    DecorBones,
+    DecorCaveMushroom,
+    DecorStalagmite,
     DecorFir,
     DecorTree,
     DecorPumpkin,
@@ -162,7 +166,7 @@ pub enum SpriteId {
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 85] = [
+    pub const ALL: [SpriteId; 89] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -243,6 +247,10 @@ impl SpriteId {
         SpriteId::DecorCactus,
         SpriteId::DecorDryGrass,
         SpriteId::DecorLeaves,
+        SpriteId::DecorCrystal,
+        SpriteId::DecorBones,
+        SpriteId::DecorCaveMushroom,
+        SpriteId::DecorStalagmite,
         SpriteId::DecorFir,
         SpriteId::DecorTree,
         SpriteId::DecorPumpkin,
@@ -332,6 +340,10 @@ impl SpriteId {
             SpriteId::DecorCactus => "decor_cactus",
             SpriteId::DecorDryGrass => "decor_dry_grass",
             SpriteId::DecorLeaves => "decor_leaves",
+            SpriteId::DecorCrystal => "decor_crystal",
+            SpriteId::DecorBones => "decor_bones",
+            SpriteId::DecorCaveMushroom => "decor_cave_mushroom",
+            SpriteId::DecorStalagmite => "decor_stalagmite",
             SpriteId::DecorFir => "decor_fir",
             SpriteId::DecorTree => "decor_tree",
             SpriteId::DecorPumpkin => "decor_pumpkin",

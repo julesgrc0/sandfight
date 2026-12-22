@@ -14,6 +14,10 @@ pub fn sprite_for(form: DecorForm) -> SpriteId {
         DecorForm::Cactus => SpriteId::DecorCactus,
         DecorForm::DryGrass => SpriteId::DecorDryGrass,
         DecorForm::LeafPile => SpriteId::DecorLeaves,
+        DecorForm::Crystal => SpriteId::DecorCrystal,
+        DecorForm::Bones => SpriteId::DecorBones,
+        DecorForm::CaveMushroom => SpriteId::DecorCaveMushroom,
+        DecorForm::Stalagmite => SpriteId::DecorStalagmite,
     }
 }
 
@@ -24,7 +28,10 @@ pub fn dust_palette(sprite: &DecorSprite, season: Option<Season>) -> Vec<Rgba> {
         Some(DecorForm::Mushroom) => &['l', 'B'],
         Some(DecorForm::LeafPile) => &['z', 'y', 't'],
         Some(DecorForm::DryGrass) => &['d', 'e'],
-        Some(DecorForm::Pebble) | None => &['g', 'h', 'i'],
+        Some(DecorForm::Crystal) => &['u', 'v', 'b'],
+        Some(DecorForm::Bones) => &['B', 'C'],
+        Some(DecorForm::CaveMushroom) => &['b', 'w'],
+        Some(DecorForm::Pebble | DecorForm::Stalagmite) | None => &['g', 'h', 'i'],
     };
     keys.iter().filter_map(|&key| palette_color(key)).collect()
 }
@@ -79,6 +86,10 @@ mod tests {
             DecorForm::Cactus,
             DecorForm::DryGrass,
             DecorForm::LeafPile,
+            DecorForm::Crystal,
+            DecorForm::Bones,
+            DecorForm::CaveMushroom,
+            DecorForm::Stalagmite,
         ] {
             assert!(sprite_for(form).name().starts_with("decor_"));
         }
