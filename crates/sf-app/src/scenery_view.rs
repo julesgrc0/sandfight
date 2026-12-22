@@ -280,7 +280,9 @@ impl SceneryView {
         let height = config.world.1 as f32;
         self.draw_sky(d, mapping, horizon, height);
         self.draw_islands(d, mapping, horizon);
-        self.draw_sea(d, mapping, horizon, height, seconds, config.seed);
+        if config.painted_sea {
+            self.draw_sea(d, mapping, horizon, height, seconds, config.seed);
+        }
         for item in scenery.items().filter(|item| item.layer == Layer::Far) {
             self.draw_item(d, mapping, &item, FAR_PARALLAX);
         }

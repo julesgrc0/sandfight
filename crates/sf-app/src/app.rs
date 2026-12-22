@@ -63,7 +63,7 @@ use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha
 use crate::ripples::{RippleMode, Ripples, Swimmer, blast_surface, surface_row};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::scene_view::{BuildingTextures, InteriorFade, draw_decor, draw_dim, dust_palette};
-use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
+use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_level, open_sea_runs};
 use crate::scenery_view::SceneryView;
 use crate::screens::{
     DEV_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, SkinTarget, menu_items,
@@ -101,7 +101,6 @@ use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
-use sf_game::mapgen::sea_level;
 use sf_game::{Aiming, Game, GameEvent, GameSettings, MapScene, Season, TickInput, WIND_MAX};
 use sf_sim::{Material, World};
 
@@ -361,8 +360,10 @@ fn canvas_of<'a>(
 
 impl MatchRun {
     fn enter_battle(&mut self, screen: (i32, i32)) {
-        self.camera
-            .set_level(Camera::fit_level(self.settings.grid_size(), screen));
+        let grid = self.settings.grid_size();
+        let bounded = self.settings.sea_margin() > 0;
+        self.camera.set_level(Camera::fit_level(grid, screen));
+        keep_in_view(&mut self.camera, grid, screen, bounded);
         self.follow.restart_from(self.camera.center);
         self.pan_idle = MANUAL_PAN_SECONDS;
         self.spectator = Spectator::new();
@@ -387,6 +388,15 @@ impl MatchRun {
             .and_then(MatchSource::game)
             .map(|game| game.scores().to_vec())
             .unwrap_or_default()
+    }
+}
+
+fn keep_in_view(camera: &mut Camera, grid: (i32, i32), screen: (i32, i32), bounded: bool) {
+    camera.set_lowest(Camera::lowest_level(grid, screen, bounded));
+    if bounded {
+        camera.clamp_inside(grid, screen);
+    } else {
+        camera.clamp_to(grid);
     }
 }
 
@@ -1049,7 +1059,8 @@ impl App {
     ) {
         let world_size = settings.grid_size();
         let screen = screen_size(&self.rl);
-        let camera = Camera::fit(world_size, screen);
+        let mut camera = Camera::fit(world_size, screen);
+        keep_in_view(&mut camera, world_size, screen, settings.sea_margin() > 0);
         let started = self.rl.get_time();
         let mut grid = GridView::new(
             &mut self.rl,
@@ -3165,14 +3176,8 @@ impl App {
         if !manual_pan {
             run.camera.center = focus;
         }
-        run.camera.clamp_beyond(world_size, 0);
-        if game.settings().sea_margin() > 0 {
-            run.camera.clamp_below(
-                world_size,
-                screen,
-                crate::fringe::BOTTOM_ROWS - crate::fringe::SAFE_BOTTOM_ROWS,
-            );
-        }
+        let bounded = game.settings().sea_margin() > 0;
+        keep_in_view(&mut run.camera, world_size, screen, bounded);
         let mut view_camera = run.camera;
         let shake = if graphics.screen_shake {
             run.effects.shake()
@@ -3181,6 +3186,9 @@ impl App {
         };
         view_camera.center.0 += shake.0;
         view_camera.center.1 += shake.1;
+        if bounded {
+            view_camera.clamp_inside(world_size, screen);
+        }
         if game.round() != run.seen_round {
             run.seen_round = game.round();
             run.hud_anim.snap();
@@ -3203,8 +3211,7 @@ impl App {
         );
         let upload_started = self.rl.get_time();
         run.grid.set_cave_wall(self.bench_scenery);
-        run.grid
-            .set_fringe((game.settings().sea_margin() > 0).then(|| sea_level(world_size.1)));
+        run.grid.set_open_sea(open_sea_level(game.settings()));
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
@@ -3231,7 +3238,6 @@ impl App {
         let view_origin = view_camera.target_origin_cell(screen_cells);
         let view_size = view_camera.covering_size(screen_cells);
         let (world_width, world_height) = world_size;
-        let sea = sea_level(world_height);
         if self.bench_scenery && run.scenery.is_none() {
             let seed = game.world().seed() ^ u64::from(game.round());
             if self.logs_launch() {
@@ -3241,18 +3247,11 @@ impl App {
             self.scenery_view.set_seed(&mut self.rl, &self.thread, seed);
             self.log_launch_since("scenery set_seed", started);
             let started = self.rl.get_time();
-            let mut scenery = Scenery::new(
-                SceneryConfig {
-                    world: world_size,
-                    sea_level: sea,
-                    seed,
-                },
-                look.sprites(),
-                graphics.particles,
-            );
+            let config = SceneryConfig::of_map(game.settings(), seed);
+            let mut scenery = Scenery::new(config, look.sprites(), graphics.particles);
             self.log_launch_since("scenery new", started);
             let started = self.rl.get_time();
-            let runs = open_sea_runs(game.world(), sea);
+            let runs = open_sea_runs(game.world(), config.sea_level);
             self.log_launch_since("open_sea_runs", started);
             let started = self.rl.get_time();
             scenery.place_floaters(&runs);

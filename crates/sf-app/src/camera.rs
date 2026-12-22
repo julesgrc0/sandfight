@@ -43,6 +43,7 @@ pub struct Camera {
     pub zoom: f32,
     pub level: i32,
     pub center: (f32, f32),
+    lowest: i32,
     anchor: Option<Anchor>,
     drift: Option<(f32, f32)>,
 }
@@ -64,9 +65,47 @@ impl Camera {
             zoom,
             level: (zoom.round() as i32).clamp(MIN_ZOOM, MAX_ZOOM),
             center,
+            lowest: MIN_ZOOM,
             anchor: None,
             drift: None,
         }
+    }
+
+    pub fn lowest_level(grid: (i32, i32), screen: (i32, i32), bounded: bool) -> i32 {
+        if !bounded {
+            return MIN_ZOOM;
+        }
+        let width = grid.0.max(1);
+        ((screen.0.max(0) + width - 1) / width).max(MIN_ZOOM)
+    }
+
+    fn within_levels(&self, level: i32) -> i32 {
+        level.clamp(self.lowest, MAX_ZOOM.max(self.lowest))
+    }
+
+    pub fn set_lowest(&mut self, level: i32) {
+        self.lowest = level.max(MIN_ZOOM);
+        self.level = self.level.max(self.lowest);
+        if self.zoom < self.lowest as f32 {
+            self.zoom = self.lowest as f32;
+            if self.zoom == self.level as f32 {
+                self.anchor = None;
+            }
+        }
+    }
+
+    pub fn clamp_inside(&mut self, grid: (i32, i32), screen: (i32, i32)) {
+        let half = (
+            screen.0 as f32 / (2.0 * self.zoom),
+            screen.1 as f32 / (2.0 * self.zoom),
+        );
+        let (width, height) = (grid.0 as f32, grid.1 as f32);
+        self.center.0 = if width < 2.0 * half.0 {
+            width / 2.0
+        } else {
+            self.center.0.clamp(half.0, width - half.0)
+        };
+        self.center.1 = self.center.1.max(0.0).min(height - half.1);
     }
 
     pub fn is_zooming(&self) -> bool {
@@ -102,7 +141,7 @@ impl Camera {
     }
 
     pub fn zoom_by(&mut self, steps: i32, anchor: (f32, f32), screen: (i32, i32)) {
-        self.level = (self.level + steps).clamp(MIN_ZOOM, MAX_ZOOM);
+        self.level = self.within_levels(self.level + steps);
         self.anchor = Some(Anchor {
             point: anchor,
             cell: self.screen_to_cell(anchor, screen),
@@ -111,13 +150,13 @@ impl Camera {
     }
 
     pub fn set_level(&mut self, level: i32) {
-        self.level = level.clamp(MIN_ZOOM, MAX_ZOOM);
+        self.level = self.within_levels(level);
         self.anchor = None;
         self.drift = None;
     }
 
     pub fn glide_to(&mut self, center: (f32, f32), level: i32) {
-        self.level = level.clamp(MIN_ZOOM, MAX_ZOOM);
+        self.level = self.within_levels(level);
         self.drift = Some(center);
         self.anchor = None;
     }
@@ -165,20 +204,8 @@ impl Camera {
     }
 
     pub fn clamp_to(&mut self, grid: (i32, i32)) {
-        self.clamp_beyond(grid, 0);
-    }
-
-    pub fn clamp_beyond(&mut self, grid: (i32, i32), margin: i32) {
-        self.center.0 = self
-            .center
-            .0
-            .clamp(-margin as f32, (grid.0 + margin) as f32);
+        self.center.0 = self.center.0.clamp(0.0, grid.0 as f32);
         self.center.1 = self.center.1.clamp(0.0, grid.1 as f32);
-    }
-
-    pub fn clamp_below(&mut self, grid: (i32, i32), screen: (i32, i32), rows: i32) {
-        let half_view = screen.1 as f32 / (2.0 * self.zoom);
-        self.center.1 = self.center.1.min((grid.1 + rows) as f32 - half_view);
     }
 
     fn size_at(zoom: f32, screen: (i32, i32)) -> (i32, i32) {
@@ -217,6 +244,126 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_game::{GameSettings, MapSize, TerrainMode};
+
+    const WINDOWS: [(i32, i32); 5] = [
+        (844, 390),
+        (1280, 720),
+        (1920, 1080),
+        (3840, 2160),
+        (5120, 1440),
+    ];
+
+    fn generated_grids() -> Vec<(i32, i32)> {
+        MapSize::ALL
+            .iter()
+            .map(|&map_size| {
+                GameSettings {
+                    map_size,
+                    terrain: TerrainMode::Generated,
+                    ..GameSettings::default()
+                }
+                .grid_size()
+            })
+            .collect()
+    }
+
+    fn assert_inside(camera: &Camera, grid: (i32, i32), screen: (i32, i32)) {
+        let origin = camera.origin_px(screen);
+        let context = format!("{grid:?} {screen:?} {} {:?}", camera.zoom, camera.center);
+        assert!(origin.0 >= 0, "left {context}");
+        assert!(
+            (origin.0 + screen.0) as f32 <= grid.0 as f32 * camera.zoom + 0.01,
+            "right {context}"
+        );
+        assert!(
+            (origin.1 + screen.1) as f32 <= grid.1 as f32 * camera.zoom + 0.01,
+            "bottom {context}"
+        );
+    }
+
+    #[test]
+    fn the_view_never_leaves_the_grid() {
+        for screen in WINDOWS {
+            for grid in generated_grids() {
+                let lowest = Camera::lowest_level(grid, screen, true);
+                assert!(screen.0 <= grid.0 * lowest);
+                assert!(lowest == MIN_ZOOM || screen.0 > grid.0 * (lowest - 1));
+                for level in lowest..=MAX_ZOOM.max(lowest) {
+                    for x in [-10_000.0, 0.0, grid.0 as f32, 10_000.0] {
+                        for y in [-10_000.0, 10_000.0] {
+                            let mut camera = Camera::at(1.0, (x, y));
+                            camera.set_lowest(lowest);
+                            camera.set_level(level);
+                            camera.zoom = level as f32;
+                            camera.clamp_inside(grid, screen);
+                            assert_inside(&camera, grid, screen);
+                            assert!(camera.center.1 >= 0.0 || y < 0.0 || grid.1 < screen.1);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_sky_above_stays_reachable() {
+        let mut camera = Camera::at(6.0, (400.0, -500.0));
+        camera.clamp_inside((800, 216), (1280, 720));
+        assert_eq!(camera.center.1, 0.0);
+    }
+
+    #[test]
+    fn a_grid_narrower_than_the_view_is_centered() {
+        let mut camera = Camera::at(1.0, (0.0, 0.0));
+        camera.clamp_inside((800, 216), (1280, 720));
+        assert_eq!(camera.center.0, 400.0);
+    }
+
+    #[test]
+    fn raising_the_lowest_level_applies_at_once() {
+        let mut camera = Camera::at(1.0, (400.0, 100.0));
+        camera.set_lowest(3);
+        assert_eq!((camera.level, camera.zoom), (3, 3.0));
+        assert!(!camera.is_zooming());
+        camera.zoom_by(-5, (0.0, 0.0), (1280, 720));
+        assert_eq!(camera.level, 3);
+        camera.set_level(1);
+        assert_eq!(camera.level, 3);
+        camera.glide_to((0.0, 0.0), 1);
+        assert_eq!(camera.level, 3);
+        camera.set_lowest(8);
+        assert_eq!((camera.level, camera.zoom), (8, 8.0));
+        camera.zoom_by(1, (0.0, 0.0), (1280, 720));
+        assert_eq!(camera.level, 8);
+    }
+
+    #[test]
+    fn drawn_maps_keep_the_free_camera() {
+        for screen in WINDOWS {
+            assert_eq!(Camera::lowest_level((480, 270), screen, false), MIN_ZOOM);
+        }
+    }
+
+    #[test]
+    fn the_zoom_animation_stays_inside_the_grid() {
+        let screen = (1280, 720);
+        for grid in generated_grids() {
+            let lowest = Camera::lowest_level(grid, screen, true);
+            for anchor in [(0.0, 0.0), (1279.0, 719.0), (1279.0, 0.0)] {
+                let mut camera = Camera::at(6.0, (grid.0 as f32, grid.1 as f32));
+                camera.set_lowest(lowest);
+                camera.clamp_inside(grid, screen);
+                camera.zoom_by(-5, anchor, screen);
+                for _ in 0..120 {
+                    camera.step(1.0 / 60.0, screen);
+                    camera.clamp_inside(grid, screen);
+                    assert_inside(&camera, grid, screen);
+                }
+                assert_eq!(camera.zoom, lowest as f32);
+            }
+        }
+    }
 
     const FRACTIONAL_ZOOMS: [f32; 6] = [1.0, 1.5, 2.37, 4.0, 5.9, 6.0];
 
@@ -224,21 +371,6 @@ mod tests {
         for _ in 0..(rate * 3) {
             camera.step(1.0 / rate as f32, screen);
         }
-    }
-
-    #[test]
-    fn clamp_below_keeps_the_view_inside_the_painted_rows() {
-        let screen = (1280, 720);
-        let grid = (480, 270);
-        for zoom in [1.0, 2.0, 3.5, 6.0] {
-            let mut camera = Camera::at(zoom, (240.0, 270.0));
-            camera.clamp_below(grid, screen, 28);
-            let bottom = camera.center.1 + screen.1 as f32 / (2.0 * zoom);
-            assert!(bottom <= 298.0 + 0.001, "{zoom} {bottom}");
-        }
-        let mut high = Camera::at(6.0, (240.0, 10.0));
-        high.clamp_below(grid, screen, 28);
-        assert_eq!(high.center.1, 10.0);
     }
 
     #[test]

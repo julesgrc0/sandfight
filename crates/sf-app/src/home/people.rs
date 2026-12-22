@@ -435,15 +435,16 @@ fn flee(person: &mut Person, rng: &mut Rng, dt: f32, view: &View, land: (i32, i3
         }
         return shuffle(person, rng, dt, refuge, land);
     }
+    let (low, high) = (bounded(land, f32::MIN), bounded(land, f32::MAX));
     let Some((_, danger)) = nearest else {
         if person.flee <= 0.0 && unit(rng) < dt * 0.8 {
             person.dir = -person.dir;
         }
+        turn_back(person, (low, high));
         return person.run_speed;
     };
     person.dir = away_from(person.x, danger);
     person.flee = FLEE_SECONDS;
-    let (low, high) = (bounded(land, f32::MIN), bounded(land, f32::MAX));
     let cornered = (person.dir > 0.0 && person.x >= high) || (person.dir < 0.0 && person.x <= low);
     if cornered {
         person.frightened = true;
@@ -470,13 +471,16 @@ fn shuffle(person: &mut Person, rng: &mut Rng, dt: f32, refuge: f32, land: (i32,
     }
 }
 
-fn wander(person: &mut Person, rng: &mut Rng, dt: f32, land: (i32, i32)) -> f32 {
-    let (low, high) = (bounded(land, f32::MIN), bounded(land, f32::MAX));
+fn turn_back(person: &mut Person, (low, high): (f32, f32)) {
     if person.x <= low {
         person.dir = 1.0;
     } else if person.x >= high {
         person.dir = -1.0;
     }
+}
+
+fn wander(person: &mut Person, rng: &mut Rng, dt: f32, land: (i32, i32)) -> f32 {
+    turn_back(person, (bounded(land, f32::MIN), bounded(land, f32::MAX)));
     if person.pause > 0.0 {
         person.pause -= dt;
         person.doing = Doing::Idle;

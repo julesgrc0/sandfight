@@ -56,7 +56,7 @@ fn layer_over(world: &mut World, rows: i32, layer: Material) {
     }
 }
 
-fn scene_settings() -> GameSettings {
+pub fn scene_settings() -> GameSettings {
     GameSettings {
         map_size: MapSize::Small,
         terrain: TerrainMode::Generated,
@@ -251,7 +251,7 @@ impl Home {
         match phase {
             HomePhase::Calm => self.cargo.start(&self.world),
             HomePhase::Raid => {
-                self.raid.start();
+                self.raid.start(self.world.width());
                 self.crowd.forget_blasts();
             }
             HomePhase::Lull => self.survey(),
@@ -352,6 +352,7 @@ mod tests {
     }
 
     use super::*;
+    use sf_game::tuning::SEA_MARGIN;
     use sf_sim::MaterialKind;
 
     const STEP: f32 = 1.0 / 60.0;
@@ -387,6 +388,58 @@ mod tests {
             }
         }
         assert_ne!(Home::new(22, false).world.checksum(), home.world.checksum());
+    }
+
+    #[test]
+    fn home_planes_target_the_island() {
+        let (width, _) = map_size();
+        let island = SEA_MARGIN as f32..=(width - SEA_MARGIN) as f32;
+        let outside = |x: f32| x < 0.0 || x > width as f32;
+        let mut home = Home::new(34, false);
+        let (mut missiles, mut crates, mut entries, mut exits) = (0, 0, 0, 0);
+        let mut jets: Vec<(u32, f32)> = Vec::new();
+        let mut plane: Option<f32> = None;
+        for _ in 0..(130 * 60) {
+            home.tick(STEP);
+            for missile in home.raid.missiles() {
+                assert!(island.contains(&missile.x), "missile {}", missile.x);
+                missiles += 1;
+            }
+            if let Some(supply) = home.cargo.supply() {
+                assert!(island.contains(&supply.center_x()), "{}", supply.x);
+                crates += 1;
+            }
+            let now: Vec<(u32, f32)> = home
+                .raid
+                .jets()
+                .iter()
+                .filter(|jet| jet.launched)
+                .map(|jet| (jet.delay.to_bits(), jet.x))
+                .collect();
+            for (id, x) in &now {
+                if !jets.iter().any(|(known, _)| known == id) {
+                    assert!(outside(*x), "jet entry {x}");
+                    entries += 1;
+                }
+            }
+            if home.phase() == HomePhase::Raid || home.phase() == HomePhase::Lull {
+                for (id, x) in &jets {
+                    if !now.iter().any(|(known, _)| known == id) {
+                        assert!(outside(*x), "jet exit {x}");
+                        exits += 1;
+                    }
+                }
+            }
+            jets = now;
+            let flying = home.cargo.plane().map(|cargo| cargo.x);
+            match (plane, flying) {
+                (None, Some(x)) => assert!(outside(x), "cargo entry {x}"),
+                (Some(x), None) => assert!(outside(x), "cargo exit {x}"),
+                _ => {}
+            }
+            plane = flying;
+        }
+        assert!(missiles > 0 && crates > 0 && entries > 0 && exits > 0);
     }
 
     #[test]
@@ -434,8 +487,8 @@ mod tests {
         assert!(seen_party);
         let mut original = 0;
         let mut back = 0;
-        for y in 0..180 {
-            for x in 0..320 {
+        for y in 0..home.plan.height() {
+            for x in 0..home.plan.width() {
                 let planned = home.plan.material(x, y);
                 if solid(planned) {
                     original += 1;

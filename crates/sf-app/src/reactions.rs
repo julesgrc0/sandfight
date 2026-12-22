@@ -1,5 +1,5 @@
 use crate::chat_table::{ChatPool, table};
-use crate::fringe::inside_grid;
+use crate::gfx::inside_grid;
 use crate::particles::XorShift;
 use sf_core::IRect;
 use sf_game::{Game, GameEvent, Motion, Phase, Unit, WeaponKind};

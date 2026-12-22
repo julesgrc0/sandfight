@@ -140,7 +140,7 @@ stateDiagram-v2
 ```
 
 - Spectateur (`spectator.rs`) : on regarde quand on n'a plus d'unité vivante ou pendant le tour d'un bot ou d'un joueur distant. Plus de menu d'armes ni de touche de jeu ; une barre en bas au centre (précédent, libelle Caméra auto ou Joueur n ou Caméra libre, suivant, oeil) ; Gauche et Droite changent de joueur ; le pavé tactile se réduit au bouton Options.
-- Zoom entier de 1x à 6x, zoom affiché lissé (environ 0,2 s) et calé sur l'entier au repos : le rendu reste pixel parfait. La molette zoome sous le curseur et suspend le suivi. En partie avec frange de mer, le bas de la vue est limité à la grille + 28 rangées (`BOTTOM_ROWS` - 4) ; si l'écran est plus haut que cette zone, le centre de la caméra peut passer au-dessus de la grille.
+- Zoom entier de 1x à 6x, zoom affiché lissé (environ 0,2 s) et calé sur l'entier au repos : le rendu reste pixel parfait. La molette zoome sous le curseur et suspend le suivi. En partie sur carte générée, la caméra reste dans la grille (`Camera::clamp_inside`) : le niveau minimal (`lowest_level`, recalculé à chaque image) garde la vue moins large que la grille, le bas de la vue ne dépasse jamais la dernière rangée et seul le ciel reste libre au-dessus, y compris pendant les secousses. Les cartes dessinées, la construction et le bac à sable gardent la caméra libre (`clamp_to`).
 - Toute animation avance avec le temps réel (plafonné à 0,1 s), jamais avec le nombre d'images ; la simulation garde son pas fixe (`timestep.rs`) et l'interpolation (`interp.rs`) n'est qu'un rendu.
 
 ## États d'une unité
@@ -355,11 +355,10 @@ L'ordre de dessin d'une image de combat :
 
 ```mermaid
 flowchart TD
-    A["Cible du monde : fond uni"] --> B["Ciel en 4 bandes, îles lointaines, mer lointaine"]
+    A["Cible du monde : fond uni"] --> B["Ciel en 4 bandes, îles lointaines, mer lointaine (cartes dessinées)"]
     B --> C["Nuages, oiseaux, flotteurs, météo (décor)"]
     C --> D["Intérieurs de bâtiments assombris (45 pour cent)"]
-    D --> E["Frange de mer cuite : mer et fond hors grille"]
-    E --> F["Texture du monde : cellules, paroi de grotte, eau"]
+    D --> F["Texture du monde : cellules, paroi de grotte, eau"]
     F --> G["Décor riche : fleurs, buissons, roseaux"]
     G --> H["Écran : unités, projectiles, avions, effets, particules"]
     H --> I["Bouffées de nuage devant les avions"]
@@ -368,11 +367,11 @@ flowchart TD
 ```
 
 - Texture du monde (`gfx.rs`, `GridView`) : une texture de la taille de la grille (filtre point), mise à jour par rectangles sales (mise à jour à 30 Hz en Économie, tampon `DirtyBuffer`), cible de rendu qui couvre l'écran. Paroi de grotte : toute cellule vide sous la ligne de ciel de sa colonne est écrite en roche sombre (Rock à 40 pour cent) au moment de l'envoi ; la ligne de ciel ne compte une cellule que si elle est statique ou poudre et suivie d'au moins `SKYLINE_MIN_DEPTH` = 3 cellules du même genre. Eau : mêmes couleurs que la mer du décor (`water_colors(look)`), opacité 190 sur 255 (lave 220), surface et fond peints à l'envoi.
-- Mer et fond continus hors grille (`fringe.rs`) : une image cuite à partir des pixels peints de la colonne de bord (64 colonnes de chaque côté, colonne externe étirée au-delà, fond marin qui descend, bas de grille assombri par paliers vers l'abîme) ; recuite au plus une fois par seconde (`REBAKE_SECONDS`) et seulement si un rectangle envoyé touche le bord ; 4 draw calls par image. Le bas et les côtés hors grille prolongent l'eau profonde simulée et ne montrent jamais de bande à bord droit : les limites de palier sont tramées (bruitées) pixel par pixel, les zones lointaines sont des tuiles miroir de 16 colonnes, et le bedrock est caché par une bande de roche (`draw_seam`).
+- Mer des cartes générées : aucune mer peinte derrière la grille (`painted_sea` à faux, les cartes dessinées la gardent). Sous le niveau de la mer l'eau de la grille est opaque, avec une couleur calculée d'avance (`WaterColors::over_deep_sea`), sauf dans les intérieurs de bâtiments où elle reste translucide ; un trou dans la mer montre le ciel.
 - Décor (`scenery.rs`, `scenery_view.rs`) : modèle en f32 sans raylib, seedé à part, nourri par l'application (vent, avions, explosions, rectangle visible), non haché. Îles lointaines (parallaxe 0,2), nuages lointains (0,45), nuages proches qui dérivent avec le vent (0,8 cellule par seconde plus 5 fois le vent normalise), au plus 2 vols d'oiseaux (mouettes, oies, chauves-souris selon le look), bateaux et banquises sur la mer ouverte (`open_sea_runs`). Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées. Toute texture répétée à des côtés en puissance de deux (WebGL).
 - Météo saisonnière (`weather.rs`) : neige (Hiver, Noël, Nouvel An), feuilles (Automne), feuilles sombres (Halloween), pétales (Printemps, Pâques), coeurs (Saint-Valentin), lucioles (Été, Fête nationale). Plafond `WEATHER_MAX` = 160 ; en partie densité 50 pour cent, vent du jeu ; à l'accueil la météo est dessinée après le décor lointain ; coupée en Économie et sans animations.
 - Intérieur des bâtiments (`scene_view.rs`) : la paroi de chaque bâtiment est assombrie de `INTERIOR_DIM` = 45 pour cent avec un fondu de `FADE_SECONDS` = 0,25 s ; le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe sèche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
-- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture, frange de mer), Décor (décor lointain, bâtiments, décor riche, intérieurs, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc.
+- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture), Décor (décor lointain, bâtiments, décor riche, intérieurs, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc.
 - Options graphiques : particules (plafond par explosion), interpolation, secousses, lumière des explosions (trois cercles additifs, la seule option coûteuse), brouillard anime, animations, limite d'images, synchro verticale.
 - Étiquettes de PV, nombres flottants et bulles : dessinés à l'échelle d'interface (au moins 1) avec contour d'un pixel de police ; couleur d'équipe mélangée à 35 pour cent de blanc.
 
@@ -428,7 +427,7 @@ stateDiagram-v2
 
 ## Accueil vivant
 
-Le fond du menu principal est une carte générée Petite (île de 416x216, grille de 736x216 avec la mer, 2 joueurs, graine du lancement) peuplée d'habitants (8, 6 en Économie) qui ne meurent jamais ; sprites du jeu aux couleurs de `Team::ALL`. Cycle (`home/cycle.rs`) : Calme 10 s, Alerte 2 s, Raid 12 s, Accalmie 3 s, Reconstruction 16 s au plus, Fête 3 s.
+Le fond du menu principal est une carte générée Petite (île de 416x216, grille de 736x216 avec la mer, 2 joueurs, graine du lancement) peuplée d'habitants (8, 6 en Économie) qui ne meurent jamais ; sprites du jeu aux couleurs de `Team::ALL`. Cycle (`home/cycle.rs`) : Calme 10 s, Alerte 2 s, Raid 16 s, Accalmie 3 s, Reconstruction 16 s au plus, Fête 3 s.
 
 ```mermaid
 stateDiagram-v2
