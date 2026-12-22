@@ -15,12 +15,14 @@ const RUIN_DEPTH: (i32, i32) = (3, 6);
 const RUIN_STEP: u32 = 3;
 const CRENEL_ROWS: i32 = 2;
 const CRENEL_PERIOD: i32 = 3;
-const STEP_WIDTH: i32 = 2;
-const STEP_HEIGHT: i32 = 2;
-const STEP_COUNT: (i32, i32) = (4, 7);
+const STEP_WIDTH: i32 = 5;
+const STEP_HEIGHT: i32 = MAX_STEP_UP;
+const STEP_COUNT: (i32, i32) = (4, 6);
+const SINGLE_FLIGHT_ODDS: (u32, u32) = (2, 3);
 const EXTENSION_STEPS: i32 = 6;
-const LANDING_WIDTH: (i32, i32) = (6, 10);
-const STAIRS_SLOPE: i32 = 10;
+const LANDING_WIDTH: (i32, i32) = (6, 8);
+const STAIRS_SLOPE: i32 = 16;
+const STAIRS_ATTEMPTS: u32 = 80;
 const CURB_WIDTH: i32 = 2;
 const CURB_HEIGHT: i32 = 3;
 const SHAFT_WIDTH: i32 = 4;
@@ -92,11 +94,11 @@ fn find_site(
     terrain: &Terrain,
     rng: &mut Rng,
     width: i32,
-    max_slope: i32,
+    (max_slope, attempts): (i32, u32),
     accepts: impl Fn(&Canvas, &Terrain, i32, i32) -> bool,
 ) -> Option<(i32, i32)> {
     let map_width = terrain.surface.len() as i32;
-    for _ in 0..SITE_ATTEMPTS {
+    for _ in 0..attempts {
         let x = rng.range_i32(SITE_MARGIN, map_width - width - SITE_MARGIN);
         if terrain.is_occupied(x - SITE_GAP, x + width + SITE_GAP)
             || (x - 1..=x + width).any(|column| decor::is_wet_column(canvas, terrain, column))
@@ -132,7 +134,14 @@ fn tower(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) -> bool {
     let height = rng.range_i32(TOWER_HEIGHT.0, TOWER_HEIGHT.1);
     let ruined = rng.chance(1, RUIN_ODDS);
     let depth = rng.range_i32(RUIN_DEPTH.0, RUIN_DEPTH.1);
-    let Some((left, base)) = find_site(canvas, terrain, rng, width, TOWER_SLOPE, any_site) else {
+    let Some((left, base)) = find_site(
+        canvas,
+        terrain,
+        rng,
+        width,
+        (TOWER_SLOPE, SITE_ATTEMPTS),
+        any_site,
+    ) else {
         return false;
     };
     let top = base - height;
@@ -231,12 +240,8 @@ fn stairs(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) -> bool {
     let steps = rng.range_i32(STEP_COUNT.0, STEP_COUNT.1);
     let landing = rng.range_i32(LANDING_WIDTH.0, LANDING_WIDTH.1);
     let mirrored = rng.chance(1, 2);
-    let surface = if rng.chance(1, 2) {
-        Material::Wood
-    } else {
-        Material::Rock
-    };
-    for both_ramps in [true, false] {
+    let single = rng.chance(SINGLE_FLIGHT_ODDS.0, SINGLE_FLIGHT_ODDS.1);
+    for both_ramps in [!single, single] {
         let mut profile = stair_profile(steps, landing, both_ramps);
         if mirrored {
             profile.reverse();
@@ -245,8 +250,14 @@ fn stairs(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) -> bool {
             extend_ramps(canvas, terrain, &profile, left, base).is_some()
         };
         let width = profile.len() as i32;
-        let Some((left, base)) = find_site(canvas, terrain, rng, width, STAIRS_SLOPE, extendable)
-        else {
+        let Some((left, base)) = find_site(
+            canvas,
+            terrain,
+            rng,
+            width,
+            (STAIRS_SLOPE, STAIRS_ATTEMPTS),
+            extendable,
+        ) else {
             continue;
         };
         let Some((start, lifts)) = extend_ramps(canvas, terrain, &profile, left, base) else {
@@ -255,7 +266,7 @@ fn stairs(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) -> bool {
         let total = lifts.len() as i32;
         for (x, lift) in (start..).zip(lifts) {
             raise(canvas, terrain, x, base - lift, Material::Rock);
-            canvas.set(x, base - lift, surface);
+            canvas.set(x, base - lift, Material::Wood);
         }
         reserve(terrain, start, total);
         let (_, lowest) = terrain.span_surface(start, start + total - 1);
@@ -291,7 +302,14 @@ fn well(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) -> bool {
     let sealed = |canvas: &Canvas, terrain: &Terrain, left: i32, base: i32| {
         solid_around_well(canvas, terrain, left, base + depth)
     };
-    let Some((left, base)) = find_site(canvas, terrain, rng, width, WELL_SLOPE, sealed) else {
+    let Some((left, base)) = find_site(
+        canvas,
+        terrain,
+        rng,
+        width,
+        (WELL_SLOPE, SITE_ATTEMPTS),
+        sealed,
+    ) else {
         return false;
     };
     let rim = base - CURB_HEIGHT;
@@ -330,8 +348,14 @@ fn well(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) -> bool {
 fn platform(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) -> bool {
     let width = rng.range_i32(PLATFORM_WIDTH.0, PLATFORM_WIDTH.1);
     let lift = rng.range_i32(PLATFORM_LIFT.0, PLATFORM_LIFT.1);
-    let Some((left, base)) = find_site(canvas, terrain, rng, width, PLATFORM_SLOPE, any_site)
-    else {
+    let Some((left, base)) = find_site(
+        canvas,
+        terrain,
+        rng,
+        width,
+        (PLATFORM_SLOPE, SITE_ATTEMPTS),
+        any_site,
+    ) else {
         return false;
     };
     let plank_top = base - lift;
@@ -515,6 +539,29 @@ mod tests {
             assert!(ramps > 0, "{seed} {tops:?}");
         }
         assert!(placed > 0);
+    }
+
+    #[test]
+    fn stairs_have_wide_wooden_treads_and_mostly_one_flight() {
+        let mut single = 0;
+        for seed in 1..=SEEDS {
+            let (canvas, terrain) = built(stairs, seed);
+            let (from, to) = terrain.occupied[0];
+            let (first, last) = (from + SITE_GAP, to - SITE_GAP - 1);
+            let tops: Vec<i32> = (first..=last).map(|x| ground_top(&canvas, x)).collect();
+            for (x, &top) in (first..).zip(&tops) {
+                assert_eq!(canvas.get(x, top), Material::Wood, "{seed} {x}");
+            }
+            for tread in tops.chunk_by(|a, b| a == b) {
+                assert!(tread.len() as i32 >= STEP_WIDTH, "{seed} {tops:?}");
+            }
+            let walls = [tops[0], tops[tops.len() - 1]]
+                .iter()
+                .filter(|&&top| GROUND - top > MAX_STEP_UP)
+                .count();
+            single += u64::from(walls == 1);
+        }
+        assert!(single * 2 > SEEDS && single < SEEDS, "{single}");
     }
 
     #[test]
