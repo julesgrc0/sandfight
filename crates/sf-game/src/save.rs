@@ -4,6 +4,7 @@ use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::scene::MapScene;
 use crate::unit::{Facing, Motion, Unit};
+use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, StateHasher};
 
 const SAVE_VERSION: u8 = 9;
@@ -182,6 +183,15 @@ impl Game {
             })
     }
 
+    fn shards_consistent(&self) -> bool {
+        self.projectiles
+            .iter()
+            .filter(|projectile| projectile.shard)
+            .all(|projectile| {
+                projectile.weapon == WeaponKind::FragGrenade && projectile.fuse.is_none()
+            })
+    }
+
     fn is_consistent(&self) -> bool {
         let per_player = usize::from(self.settings.units_per_player);
         let total = self.player_count * per_player;
@@ -205,6 +215,7 @@ impl Game {
             && self.last_player.is_none_or(|p| usize::from(p) < players)
             && self.flyovers_consistent()
             && self.owners_consistent()
+            && self.shards_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -372,6 +383,26 @@ mod tests {
         });
         assert!(Game::load(&game.save()).is_ok());
         game.projectiles[0].owner = unknown_unit(&game);
+        assert_corrupt(&game);
+    }
+
+    #[test]
+    fn load_rejects_an_impossible_shard() {
+        let mut game = manned_game();
+        game.projectiles.push(Projectile {
+            weapon: WeaponKind::FragGrenade,
+            owner: 0,
+            pos: Default::default(),
+            vel: Default::default(),
+            age: 0,
+            fuse: None,
+            shard: true,
+        });
+        assert!(Game::load(&game.save()).is_ok());
+        let mut armed = game.clone();
+        armed.projectiles[0].fuse = Some(10);
+        assert_corrupt(&armed);
+        game.projectiles[0].weapon = WeaponKind::Rocket;
         assert_corrupt(&game);
     }
 

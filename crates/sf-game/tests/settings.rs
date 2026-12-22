@@ -248,7 +248,7 @@ fn weapon_table() {
             Aiming::AngleAndPower,
             true,
             2,
-            (6, 20, Fx::from_ratio(3, 2)),
+            (6, 30, Fx::from_ratio(3, 2)),
             Behavior::Bouncing,
         ),
     ];

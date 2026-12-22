@@ -1,9 +1,9 @@
 mod support;
 
-use sf_core::{IRect, IVec2};
+use sf_core::{FxVec2, IRect, IVec2};
 use sf_game::{
-    Buttons, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Phase, TickInput,
-    WeaponKind,
+    Buttons, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Motion, Phase, TickInput,
+    Unit, WeaponKind, sight_line, xray_end, xray_targets,
 };
 use sf_sim::{Material, World};
 use support::{calm_settings, fill, flat_map, flat_map_of, held, idle, step_until, to_phase};
@@ -241,4 +241,68 @@ fn a_frag_grenade_at_the_map_edge_is_safe() {
     let split = fragmentations(&events);
     assert_eq!(split.len(), 1);
     assert!(split[0].x < 8 && split[0].y > bottom - 8, "{split:?}");
+}
+
+#[test]
+fn the_xray_sight_crosses_rock() {
+    let game = armed_game(settings(), &walled_map(), &[100, 250], WeaponKind::XRay);
+    let shooter = &game.units()[0];
+    let (from, full) = sight_line(&game, shooter, None);
+    assert_eq!(
+        full,
+        IVec2 {
+            x: game.world().width() - 1,
+            y: from.y
+        }
+    );
+    let (_, short) = sight_line(&game, shooter, Some(100));
+    assert_eq!(
+        short,
+        IVec2 {
+            x: from.x + 100,
+            y: from.y
+        }
+    );
+}
+
+#[test]
+fn the_xray_stops_at_every_edge() {
+    let world = flat_map();
+    let from = IVec2 { x: 10, y: 20 };
+    let end = |x, y| xray_end(&world, from, FxVec2::from_ints(x, y));
+    assert_eq!(end(0, -1), IVec2 { x: 10, y: 0 });
+    assert_eq!(
+        end(0, 1),
+        IVec2 {
+            x: 10,
+            y: world.height() - 1
+        }
+    );
+    assert_eq!(end(-1, 0), IVec2 { x: 0, y: 20 });
+    assert_eq!(
+        end(1, 0),
+        IVec2 {
+            x: world.width() - 1,
+            y: 20
+        }
+    );
+    let corner = IVec2 { x: 0, y: 0 };
+    assert_eq!(xray_end(&world, corner, FxVec2::from_ints(-1, 0)), corner);
+}
+
+#[test]
+fn the_xray_ignores_the_dead_and_the_passengers() {
+    let mut units: Vec<Unit> = (0..4u8)
+        .map(|id| {
+            let top_left = IVec2 {
+                x: i32::from(id) * 20,
+                y: 10,
+            };
+            Unit::new(id, id, top_left, 100)
+        })
+        .collect();
+    units[1].alive = false;
+    units[2].motion = Motion::Aboard;
+    let (from, to) = (units[0].center(), IVec2 { x: 200, y: 14 });
+    assert_eq!(xray_targets(&units, 0, from, to), [3]);
 }

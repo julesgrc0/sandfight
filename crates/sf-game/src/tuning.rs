@@ -89,7 +89,7 @@ pub const FRAGMENTS: [(i32, i32); 8] = [
     (220, -160),
 ];
 pub const SHARD_RADIUS: i32 = 5;
-pub const SHARD_DAMAGE: i32 = 12;
+pub const SHARD_DAMAGE: i32 = 20;
 pub const SHARD_KNOCKBACK: Fx = Fx::ONE;
 pub const SHARD_GRACE_TICKS: u32 = 8;
 pub const WALL_THICKNESS: i32 = 2;
