@@ -113,7 +113,7 @@ stateDiagram-v2
 - Genèse : en terrain Généré (défaut de la partie locale) `mapgen::generate_scene` produit la carte sans construction ; en terrain Dessiné, chaque joueur reçoit une bande verticale de la grille et la peint à l'aveugle pendant `build_seconds` (90 s), puis `assemble_world` assemble les zones (`zones.rs`). Le terrain Dessiné force les saisons à Désactivées.
 - Settle : les matières se mettent en place (sable qui tombe, eau qui coule), au plus `SETTLE_MAX_TICKS` = 300 ticks.
 - Drop : un avion de transport traverse la carte et largue les unités dans l'ordre de son vol ; manche impaire depuis la gauche, paire depuis la droite ; au plus `DROP_MAX_TICKS` = 1500 ticks, après quoi tout ce qui reste est largue d'un coup. Les largages se font au-dessus de l'île (`spawn::land_span`), jamais au-dessus de la mer.
-- Tour : introduction `TURN_INTRO_TICKS` = 90, prolongée jusqu'au largage de la caisse quand un ravitaillement part à ce tour (`SUPPLY_INTRO_TICKS` = 300 au plus), action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles et unités se stabilisent (30 à 360 ticks). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
+- Tour : introduction `TURN_INTRO_TICKS` = 90, prolongée jusqu'au largage de la caisse quand un ravitaillement part à ce tour (`SUPPLY_INTRO_TICKS` = 300 au plus), action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles et unités se stabilisent (30 à 360 ticks ; la résolution dure 360 ticks au plus après le dernier largage d'une frappe). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
 - Mort subite : à partir du tour 20 (`sudden_death_turn`) la lave monte du fond de `SUDDEN_DEATH_RISE` = 4 rangées.
 - Fin de manche : quand un seul joueur a des unités vivantes ; `RoundOver` dure 240 ticks ; égalités : au plus `MAX_DRAWN_ROUNDS` = 3 manches nulles. Le match se joue en `rounds_to_win` manches gagnantes (2 par défaut). En terrain Généré la carte de la manche suivante est régénérée avec une graine dérivée de celle du monde et du numéro de manche ; en Dessiné le snapshot de départ est restauré.
 - Réglages par défaut : carte Moyenne 640x324 (Petite 416x216, Grande 864x432, Immense 1280x648 ; en terrain généré la grille ajoute 320 colonnes de mer : 736x216, 960x324, 1184x432, 1600x648), 4 joueurs au plus, 2 unités chacun, 100 PV (maximum `MAX_HP` = 200), vent et dégâts de chute actifs, caisses Normales, budget de construction illimité.
@@ -165,8 +165,8 @@ stateDiagram-v2
     Grounded --> Brulure : lave ou feu, 90 ticks
     Brulure --> Fuite : saut de fuite toutes les 20 ticks
     Fuite --> Grounded : colonne sûre atteinte, eau éteint
-    Grounded --> HorsCarte : colonne au-delà du bord
-    HorsCarte --> Grounded : courant vers la grille
+    Grounded --> HorsCarte : centre hors de la zone jouable
+    HorsCarte --> Grounded : courant vers la zone jouable
     Grounded --> Mort : PV à 0
     Airborne --> Mort
     Flottaison --> Mort
@@ -208,6 +208,7 @@ sequenceDiagram
 ```
 
 - Explosion : disque à bord irrégulier (hash), dureté par matière, débris balistiques (au plus 8192 particules), bord enflamme, poudre noire détonée. `SimEvent::Explosion` remonte au jeu pour les dégâts.
+- Auteur des dégâts : `UnitDamaged` et `UnitDied` portent `by`, l'identifiant de l'unité responsable. Une explosion, un coup ou une bombe à matière écrit `Unit.last_attacker` ; la chute, la lave, l'étouffement et la mer l'utilisent ensuite. Il est effacé au début de chaque tour ; un abandon n'a pas d'auteur.
 - Clusters (`crates/sf-sim/src/cluster.rs`) : après chaque explosion, les amas non ancrés de la zone souffle + `CLUSTER_REACH` (24) sont détruits s'ils font au plus `CLUSTER_DESTROY` (12) cellules (débris visuels) ou tombent s'ils en font jusqu'à `CLUSTER_FALL` (160) ; au-delà ils restent. Ancrage : bord du rectangle analyse, cellule incassable ou corps d'unité ; connectivité à 4 voisins sur statiques et poudres. Structure : quadtree à feuilles 8x8, morceaux locaux par masque u64, union-find global, parcours en ordre fixe (z-order). Un amas qui tombe garde sa matière et sa nuance (`Cell::FLAG_FALLING`, bit 4) et redevient un solide statique quand il ne peut plus bouger. La génération de carte applique la même analyse à toute la carte (`World::prune_floating_clusters`).
 - Avions (`flyover.rs`) voir plus bas. Les largages ne tirent aucun nombre aléatoire de plus : les sens se déduisent de l'état.
 
@@ -304,7 +305,7 @@ stateDiagram-v2
     EndTurn --> [*]
 ```
 
-- Planification (`bot_planner.rs`) : pour chaque destination atteignable un couple (déplacement, tir) est simulé avec `step_unit` sur une copie de l'unité ; replanification une fois si la position réelle s'écarte de plus de 3 cases. Étalée sur les ticks de réflexion.
+- Planification (`bot_planner.rs`) : pour chaque destination atteignable un couple (déplacement, tir) est simulé avec `step_unit_within` sur une copie de l'unité ; replanification une fois si la position réelle s'écarte de plus de 3 cases. Étalée sur les ticks de réflexion.
 - Terrain (`bot_terrain.rs`) : évalue eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre tous les déplacements, donc jamais hors carte, en eau profonde, lave ou acide.
 - Tirs : jamais si la simulation tue une unité de son camp, blesse son camp sans toucher l'adversaire ou explose à moins de rayon + 2 cellules d'une unité de son camp (lave et acide : 40 cellules) ; le tir réel (bruit de visée compris) est vérifié juste avant de tirer. Tir solide si le score est d'au moins 12, distance d'engagement 120 cellules, avance minimale 10, deux tirs sans dégât déclenchent l'avance, couverture +60, seuil de santé 25 pour cent. La retraite fuit l'impact prévu avec une marge de 8 cellules.
 
@@ -347,7 +348,7 @@ sequenceDiagram
 - Lockstep : l'hôte est l'horloge ; chaque pair applique les frames dans l'ordre, un client en retard enchaîne plusieurs ticks par image. Somme de contrôle toutes les `CHECKSUM_INTERVAL` = 60 ticks ; un écart déclenché `Resync` avec snapshot de l'hôte. Le pair attend les entrées de tous avant d'avancer : le banc de latence (voir `docs/PERF.md`) ne montre jamais de désynchronisation, mais des arrêts des clients des 50 ms.
 - Terrain Généré en ligne : pas de `StartBuild` ni `ZoneSubmit` ; les clients reconstruisent le jeu depuis les réglages du dernier `LobbyState` et `MatchStart` ; chaque pair régénère pareil les manches suivantes.
 - Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées ; départ de l'hôte : fin de partie.
-- Versions : `PROTOCOL_VERSION` (8) pour les pairs, `SAVE_VERSION` (8) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons et `outside_clock` ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+- Versions : `PROTOCOL_VERSION` (8) pour les pairs, `SAVE_VERSION` (8) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
 
 ## Rendu
 
@@ -434,7 +435,7 @@ stateDiagram-v2
     [*] --> Calme
     Calme --> Alerte : 10 s, caisse parachutée ramassée
     Alerte --> Raid : 2 s
-    Raid --> Accalmie : 12 s, 2 ou 3 avions, 5 à 7 missiles chacun
+    Raid --> Accalmie : 16 s, 2 ou 3 avions, 5 à 7 missiles chacun
     Accalmie --> Reconstruction : 3 s
     Reconstruction --> Fete : carte égale à la copie d'origine, 16 s au plus
     Fete --> Calme : 3 s
