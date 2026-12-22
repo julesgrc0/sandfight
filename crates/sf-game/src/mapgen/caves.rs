@@ -11,6 +11,18 @@ const CAVE_BOX_HEIGHT: i32 = 11;
 const CAVE_OCTAVES: u32 = 2;
 const CAVE_DEPTH_MIN: i32 = 8;
 const CAVE_DEPTH_DIVISOR: i32 = 60;
+const WARP_SALT: u32 = 0xDD;
+const WARP_PERIOD: i32 = 96;
+const WARP_OCTAVES: u32 = 2;
+const WARP_AMPLITUDE: i32 = 10;
+const CAVERN_PERIOD: i32 = 160;
+const CAVERN_OCTAVES: u32 = 3;
+const CAVERN_EXTRA_DEPTH: i32 = 12;
+const CAVERN_FLOOR_MARGIN: i32 = 6;
+const CAVERN_THRESHOLD: i32 = ONE * 22 / 100;
+const CAVERN_EDGE: i32 = ONE * 3 / 100;
+const EDGE_SALT: u32 = 0xED;
+const EDGE_ODDS: u32 = 3;
 const BASIN_ZONE_DIVISOR: i32 = 6;
 const BASIN_ATTEMPTS: u32 = 24;
 const BASIN_EDGE_MARGIN: i32 = 12;
@@ -55,24 +67,65 @@ const MOUTH_MARGIN: i32 = 3;
 const SAND_REACH: i32 = 2;
 const ENTRANCE_SALT: u32 = 0xE7;
 
+fn cavern_cell(cavern: &Fbm2, x: i32, y: i32) -> bool {
+    let value = cavern.sample(x, y);
+    if (value - CAVERN_THRESHOLD).abs() < CAVERN_EDGE {
+        !hash32(x as u32, y as u32, EDGE_SALT).is_multiple_of(EDGE_ODDS)
+    } else {
+        value > CAVERN_THRESHOLD
+    }
+}
+
 pub(crate) fn carve(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
     let (width, height) = (canvas.width(), canvas.height());
-    let field = Fbm2::new(seed, CAVE_PERIOD, CAVE_OCTAVES, width, height);
+    let margin = 2 * WARP_AMPLITUDE;
+    let field = Fbm2::new(
+        seed,
+        CAVE_PERIOD,
+        CAVE_OCTAVES,
+        width + margin,
+        height + margin,
+    );
+    let warp = |stage: u32| {
+        Fbm2::new(
+            hash32(seed, stage, WARP_SALT),
+            WARP_PERIOD,
+            WARP_OCTAVES,
+            width,
+            height,
+        )
+    };
+    let (warp_x, warp_y) = (warp(1), warp(2));
+    let cavern = Fbm2::new(
+        hash32(seed, 3, WARP_SALT),
+        CAVERN_PERIOD,
+        CAVERN_OCTAVES,
+        width,
+        height,
+    );
+    let shift =
+        |warp: &Fbm2, x: i32, y: i32| WARP_AMPLITUDE + warp.sample(x, y) * WARP_AMPLITUDE / ONE;
     let depth = CAVE_DEPTH_MIN + height / CAVE_DEPTH_DIVISOR;
     let wet = wet_mask(canvas);
     for x in 0..width {
         let first = terrain.surface_at(x) + depth;
         for y in first..height - BEDROCK_ROWS {
-            if field.sample(x / CAVE_STRETCH_DIVISOR, y).abs() >= CAVE_BAND {
-                continue;
-            }
             if !matches!(canvas.get(x, y), Material::Dirt | Material::Rock) {
                 continue;
             }
             if wet[(y * width + x) as usize] {
                 continue;
             }
-            canvas.set(x, y, Material::Empty);
+            let roomy = y >= first + CAVERN_EXTRA_DEPTH
+                && y < height - BEDROCK_ROWS - CAVERN_FLOOR_MARGIN
+                && cavern_cell(&cavern, x, y);
+            let gallery = || {
+                let column = x / CAVE_STRETCH_DIVISOR + shift(&warp_x, x, y);
+                field.sample(column, y + shift(&warp_y, x, y)).abs() < CAVE_BAND
+            };
+            if roomy || gallery() {
+                canvas.set(x, y, Material::Empty);
+            }
         }
     }
 }
@@ -1416,7 +1469,7 @@ mod tests {
                 "{seed}: {hollow} of {underground}"
             );
             assert!(
-                hollow * 100 <= underground * 35,
+                hollow * 100 <= underground * 60,
                 "{seed}: {hollow} of {underground}"
             );
         }
