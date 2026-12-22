@@ -29,4 +29,5 @@ pub use sheet::{
 };
 
 pub const SOUNDS_FILE: &str = "data/sounds.sfx";
+pub const TIME_SHADER: &str = include_str!("../data/shaders/time.fs");
 pub const SOURCE_DIR: &str = env!("CARGO_MANIFEST_DIR");

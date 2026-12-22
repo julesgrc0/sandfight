@@ -87,6 +87,41 @@ fn limited(vector: (f32, f32), maximum: f32) -> (f32, f32) {
     }
 }
 
+const BOUNCE_SUBSTEP: f32 = 1.0 / 240.0;
+const BOUNCE_REST_DISTANCE: f32 = 0.001;
+const BOUNCE_REST_SPEED: f32 = 0.01;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct BounceSpring {
+    pub value: f32,
+    pub velocity: f32,
+}
+
+impl BounceSpring {
+    pub fn step(&mut self, target: f32, stiffness: f32, damping: f32, dt: f32) {
+        if dt >= 1.0 {
+            self.value = target;
+            self.velocity = 0.0;
+            return;
+        }
+        if dt.is_nan() || dt <= 0.0 {
+            return;
+        }
+        let substeps = (dt / BOUNCE_SUBSTEP - 0.001).ceil().max(1.0);
+        let step = dt / substeps;
+        for _ in 0..substeps as u32 {
+            self.velocity += (stiffness * (target - self.value) - damping * self.velocity) * step;
+            self.value += self.velocity * step;
+        }
+        if (self.value - target).abs() < BOUNCE_REST_DISTANCE
+            && self.velocity.abs() < BOUNCE_REST_SPEED
+        {
+            self.value = target;
+            self.velocity = 0.0;
+        }
+    }
+}
+
 pub const INSTANT_SECONDS: f32 = 1.0e6;
 
 pub fn motion_dt(dt: f32, animated: bool) -> f32 {
@@ -300,6 +335,55 @@ mod tests {
         let reference = at_half_second(30);
         for steps in [15, 72, 120] {
             assert!((at_half_second(steps) - reference).abs() < 1e-4);
+        }
+    }
+
+    fn pad_spring_after(steps: u32, seconds: f32) -> BounceSpring {
+        let mut spring = BounceSpring::default();
+        for _ in 0..steps {
+            spring.step(1.0, 900.0, 28.0, seconds / steps as f32);
+        }
+        spring
+    }
+
+    #[test]
+    fn bounce_spring_overshoots_then_settles_exactly() {
+        let mut spring = BounceSpring::default();
+        let mut peak = 0.0_f32;
+        for _ in 0..240 {
+            spring.step(1.0, 900.0, 28.0, 1.0 / 120.0);
+            peak = peak.max(spring.value);
+        }
+        assert!(peak > 1.05 && peak < 1.35, "{peak}");
+        assert_eq!((spring.value, spring.velocity), (1.0, 0.0));
+    }
+
+    #[test]
+    fn bounce_spring_does_not_depend_on_the_frame_rate() {
+        let slow = pad_spring_after(3, 0.1).value;
+        let fast = pad_spring_after(12, 0.1).value;
+        assert!((slow - fast).abs() <= 0.01 * fast.abs(), "{slow} {fast}");
+    }
+
+    #[test]
+    fn bounce_spring_is_instant_without_animations() {
+        let mut spring = BounceSpring {
+            value: 0.0,
+            velocity: 12.0,
+        };
+        spring.step(1.0, 900.0, 28.0, motion_dt(0.016, false));
+        assert_eq!((spring.value, spring.velocity), (1.0, 0.0));
+    }
+
+    #[test]
+    fn bounce_spring_ignores_empty_or_negative_time() {
+        for dt in [0.0, -1.0, f32::NAN] {
+            let mut spring = BounceSpring {
+                value: 0.5,
+                velocity: 2.0,
+            };
+            spring.step(1.0, 900.0, 28.0, dt);
+            assert_eq!((spring.value, spring.velocity), (0.5, 2.0));
         }
     }
 

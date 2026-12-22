@@ -42,6 +42,8 @@ pub enum Motion {
     Parachute,
     Climbing,
     Aboard,
+    Drilling,
+    Roped,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -195,6 +197,9 @@ pub fn step_unit_within(
     if !unit.alive || unit.motion == Motion::Aboard {
         return step;
     }
+    if matches!(unit.motion, Motion::Drilling | Motion::Roped) {
+        return step_exposed(unit, world, bounds);
+    }
     unit.sink_ticks = unit.sink_ticks.saturating_sub(1);
     unit.at_surface = false;
     if world.rect_blocked(unit.rect()) && !(unit.buried_ticks == 0 && nudge_free(unit, world)) {
@@ -225,6 +230,20 @@ pub fn step_unit_within(
     if unit.alive {
         apply_hazards(unit, world, &mut step);
     }
+    if unit.alive {
+        apply_current(unit, world, bounds, &mut step);
+    }
+    unit.watched_hp = unit.hp;
+    step
+}
+
+fn step_exposed(unit: &mut Unit, world: &World, bounds: (i32, i32)) -> UnitStep {
+    let mut step = UnitStep::default();
+    unit.buried_ticks = 0;
+    unit.escape_clock = 0;
+    unit.sink_ticks = 0;
+    unit.at_surface = false;
+    apply_hazards(unit, world, &mut step);
     if unit.alive {
         apply_current(unit, world, bounds, &mut step);
     }

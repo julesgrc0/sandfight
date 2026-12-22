@@ -5,7 +5,7 @@ use crate::protocol::{
 use sf_core::IRect;
 use sf_game::mapgen::generate_scene;
 use sf_game::{
-    BuildCanvas, Game, GameEvent, GameSettings, Phase, TerrainMode, TickInput, ZoneData,
+    BuildCanvas, Buttons, Game, GameEvent, GameSettings, Phase, TerrainMode, TickInput, ZoneData,
     assemble_world,
 };
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
@@ -40,6 +40,7 @@ pub struct HostSession<T: Transport> {
     events: Vec<TransportEvent>,
     local_input: TickInput,
     remote_input: TickInput,
+    remote_pressed: Buttons,
     remote_player: Option<u8>,
     checksums: VecDeque<(u64, u64)>,
     desynced: Vec<PeerId>,
@@ -48,7 +49,6 @@ pub struct HostSession<T: Transport> {
     next_ping_ms: u64,
     ping_nonce: u32,
     departed: Vec<u8>,
-    pending_forfeits: Vec<u8>,
     chat: Vec<(u8, String)>,
 }
 
@@ -74,6 +74,7 @@ impl<T: Transport> HostSession<T> {
             events: Vec::new(),
             local_input: TickInput::default(),
             remote_input: TickInput::default(),
+            remote_pressed: Buttons::empty(),
             remote_player: None,
             checksums: VecDeque::new(),
             desynced: Vec::new(),
@@ -82,7 +83,6 @@ impl<T: Transport> HostSession<T> {
             next_ping_ms: 0,
             ping_nonce: 0,
             departed: Vec::new(),
-            pending_forfeits: Vec::new(),
             chat: Vec::new(),
         }
     }
@@ -112,11 +112,16 @@ impl<T: Transport> HostSession<T> {
         let Some(mut game) = self.game.take() else {
             return;
         };
-        let ready_forfeits = if game.units().is_empty() {
-            Vec::new()
-        } else {
-            std::mem::take(&mut self.pending_forfeits)
-        };
+        let ready_forfeits: Vec<u8> = self
+            .departed
+            .iter()
+            .copied()
+            .filter(|&player| {
+                game.units()
+                    .iter()
+                    .any(|unit| unit.alive && unit.player == player)
+            })
+            .collect();
         for player in ready_forfeits {
             game.forfeit(player);
             self.broadcast(&Message::Forfeit {
@@ -206,7 +211,6 @@ impl<T: Transport> HostSession<T> {
         if self.settings.terrain == TerrainMode::Generated {
             self.zones.clear();
             self.departed.clear();
-            self.pending_forfeits.clear();
             self.now_ms = now_ms;
             self.begin_match();
             return;
@@ -233,7 +237,6 @@ impl<T: Transport> HostSession<T> {
         ));
         self.zones.clear();
         self.departed.clear();
-        self.pending_forfeits.clear();
         self.now_ms = now_ms;
         self.build_ends_ms = now_ms + u64::from(seconds) * 1000;
         self.phase = HostPhase::Build {
@@ -281,6 +284,7 @@ impl<T: Transport> HostSession<T> {
     }
 
     fn take_input(&mut self, active: Option<u8>) -> TickInput {
+        let remote_pressed = std::mem::take(&mut self.remote_pressed);
         let local_commands = std::mem::take(&mut self.local_input.commands);
         let remote_commands = std::mem::take(&mut self.remote_input.commands);
         match active {
@@ -292,7 +296,7 @@ impl<T: Transport> HostSession<T> {
                 }
             }
             Some(player) if self.remote_player == Some(player) => TickInput {
-                buttons: self.remote_input.buttons,
+                buttons: self.remote_input.buttons | remote_pressed,
                 commands: remote_commands,
             },
             _ => {
@@ -304,6 +308,7 @@ impl<T: Transport> HostSession<T> {
 
     fn reset_remote_input(&mut self) {
         self.remote_input = TickInput::default();
+        self.remote_pressed = Buttons::empty();
         self.remote_player = None;
     }
 
@@ -398,6 +403,7 @@ impl<T: Transport> HostSession<T> {
             self.reset_remote_input();
             self.remote_player = Some(player);
         }
+        self.remote_pressed |= input.buttons.difference(self.remote_input.buttons);
         self.remote_input.buttons = input.buttons;
         self.remote_input.commands.extend(input.commands);
         self.remote_input.commands.truncate(MAX_PENDING_COMMANDS);
@@ -497,7 +503,6 @@ impl<T: Transport> HostSession<T> {
             }
             HostPhase::Playing if !self.departed.contains(&index) => {
                 self.departed.push(index);
-                self.pending_forfeits.push(index);
             }
             _ => {}
         }
@@ -641,7 +646,6 @@ impl<T: Transport> HostSession<T> {
             player_count: player_count as u8,
         };
         self.broadcast(&message);
-        self.pending_forfeits = self.departed.clone();
         self.game = Some(game);
         self.canvas = None;
         self.zones.clear();

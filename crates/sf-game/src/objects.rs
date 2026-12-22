@@ -255,14 +255,39 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
+    use super::CrateKind;
     use crate::Game;
     use crate::flyover::Cargo;
     use crate::mapgen::generate;
     use crate::settings::{CrateRate, GameSettings, TerrainMode};
     use crate::spawn::land_span;
+    use crate::weapon::WeaponKind;
 
     const SEEDS: u64 = 6;
     const ATTEMPTS: u32 = 40;
+
+    #[test]
+    fn crates_hold_every_new_weapon() {
+        let settings = GameSettings::default();
+        let world = generate(&settings, 2, 0);
+        let mut game = Game::new(settings, 2, &world, 0);
+        let mut drawn = Vec::new();
+        for _ in 0..500 {
+            if let CrateKind::Ammo(weapon) = game.draw_ammo_kind() {
+                drawn.push(weapon);
+            }
+        }
+        for weapon in [
+            WeaponKind::Grapple,
+            WeaponKind::TimePill,
+            WeaponKind::AtomicBomb,
+            WeaponKind::XRay,
+            WeaponKind::Clone,
+            WeaponKind::FragGrenade,
+        ] {
+            assert!(drawn.contains(&weapon), "{weapon:?}");
+        }
+    }
 
     #[test]
     fn crates_drop_over_land() {

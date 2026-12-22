@@ -2,8 +2,10 @@ use crate::flyover::FlyoverKind;
 use crate::game::Phase;
 use crate::objects::CrateKind;
 use crate::season::Season;
+use crate::time_split::TimeStage;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
+use sf_core::IVec2;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GameEvent {
@@ -45,6 +47,19 @@ pub enum GameEvent {
         y: i32,
         weapon: WeaponKind,
     },
+    Beam {
+        unit: u8,
+        from: IVec2,
+        to: IVec2,
+    },
+    AtomicImpact {
+        x: i32,
+        y: i32,
+    },
+    Fragmented {
+        x: i32,
+        y: i32,
+    },
     Teleported {
         unit: u8,
     },
@@ -53,6 +68,19 @@ pub enum GameEvent {
         cells: u32,
     },
     DrillStarted {
+        unit: u8,
+    },
+    CloneSpawned {
+        unit: u8,
+    },
+    RopeHooked {
+        unit: u8,
+        at: IVec2,
+    },
+    RopeMissed {
+        unit: u8,
+    },
+    RopeReleased {
         unit: u8,
     },
     MinePlaced {
@@ -85,6 +113,18 @@ pub enum GameEvent {
         kind: FlyoverKind,
     },
     ProjectileLost,
+    TimePillTaken {
+        unit: u8,
+    },
+    TimeRewound {
+        stage: TimeStage,
+    },
+    FutureShown {
+        index: u8,
+    },
+    FutureChosen {
+        index: u8,
+    },
     RoundOver {
         winner: Option<u8>,
     },

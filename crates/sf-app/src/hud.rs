@@ -2,7 +2,7 @@ use crate::layout::{PAD, ROW, Rect};
 use crate::touch::options_rect;
 use sf_game::{Unit, WIND_MAX, WeaponKind};
 
-const MENU_COLUMNS: usize = 4;
+const MENU_COLUMNS: usize = 5;
 const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
 
 #[derive(Clone, Debug)]
@@ -213,6 +213,32 @@ mod tests {
                     assert!(!a.intersects(b), "{a:?} {b:?}");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn the_weapon_menu_has_four_rows() {
+        let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
+        let rows: std::collections::HashSet<i32> =
+            hud.weapon_cells.iter().map(|cell| cell.y).collect();
+        assert_eq!(rows.len(), 4);
+    }
+
+    #[test]
+    fn the_pad_reaches_every_weapon_cell() {
+        use crate::nav::{Dir, Zone, move_focus};
+        let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
+        let zones: Vec<Zone> = hud.weapon_cells.iter().map(Zone::from).collect();
+        for index in 0..WeaponKind::COUNT {
+            let (row, column) = (index / MENU_COLUMNS, index % MENU_COLUMNS);
+            let right = if column + 1 < MENU_COLUMNS {
+                index + 1
+            } else {
+                index
+            };
+            let down = if row < 3 { index + MENU_COLUMNS } else { index };
+            assert_eq!(move_focus(&zones, index, Dir::Right), right);
+            assert_eq!(move_focus(&zones, index, Dir::Down), down);
         }
     }
 

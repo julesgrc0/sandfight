@@ -1,6 +1,7 @@
 use sf_game::{Game, Projectile, Unit, WeaponKind};
 
 pub const TELEPORT_CELLS: f32 = 24.0;
+const WALKER_TELEPORT_CELLS: f32 = 8.0;
 
 pub fn lead(previous: (f32, f32), current: (f32, f32), alpha: f32) -> (f32, f32) {
     let delta = (current.0 - previous.0, current.1 - previous.1);
@@ -18,18 +19,28 @@ pub fn pixel_offset(lead: (f32, f32), zoom: f32) -> (i32, i32) {
     )
 }
 
+pub fn mean(points: &[(f32, f32)]) -> (f32, f32) {
+    let count = points.len().max(1) as f32;
+    let sum = points
+        .iter()
+        .fold((0.0, 0.0), |sum, point| (sum.0 + point.0, sum.1 + point.1));
+    (sum.0 / count, sum.1 / count)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Flight {
     weapon: WeaponKind,
     owner: u8,
     age: u32,
     pos: (f32, f32),
+    vel: (f32, f32),
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Motion {
     units: Vec<(f32, f32)>,
     flights: Vec<Flight>,
+    walkers: Vec<(f32, f32)>,
 }
 
 fn unit_position(unit: &Unit) -> (f32, f32) {
@@ -42,6 +53,7 @@ fn flight_of(projectile: &Projectile) -> Flight {
         owner: projectile.owner,
         age: projectile.age,
         pos: (projectile.pos.x.to_f32(), projectile.pos.y.to_f32()),
+        vel: (projectile.vel.x.to_f32(), projectile.vel.y.to_f32()),
     }
 }
 
@@ -53,6 +65,7 @@ impl Motion {
     pub fn clear(&mut self) {
         self.units.clear();
         self.flights.clear();
+        self.walkers.clear();
     }
 
     pub fn capture(&mut self, game: &Game) {
@@ -61,6 +74,31 @@ impl Motion {
         self.flights.clear();
         self.flights
             .extend(game.projectiles().iter().map(flight_of));
+        self.walkers.clear();
+        self.walkers.extend(
+            game.walkers()
+                .iter()
+                .map(|walker| unit_position(&walker.body)),
+        );
+    }
+
+    pub fn settle(&mut self, game: &Game) {
+        if game.walkers().len() != self.walkers.len() {
+            self.walkers.clear();
+        }
+    }
+
+    pub fn walker_lead(&self, index: usize, body: &Unit, alpha: f32) -> (f32, f32) {
+        let Some(&previous) = self.walkers.get(index) else {
+            return (0.0, 0.0);
+        };
+        let current = unit_position(body);
+        if (current.0 - previous.0).abs() > WALKER_TELEPORT_CELLS
+            || (current.1 - previous.1).abs() > WALKER_TELEPORT_CELLS
+        {
+            return (0.0, 0.0);
+        }
+        lead(previous, current, alpha)
     }
 
     pub fn unit_lead(&self, unit: &Unit, alpha: f32) -> (f32, f32) {
@@ -72,11 +110,17 @@ impl Motion {
 
     pub fn projectile_lead(&self, projectile: &Projectile, alpha: f32) -> (f32, f32) {
         let current = flight_of(projectile);
-        let previous = self.flights.iter().find(|flight| {
-            flight.weapon == current.weapon
-                && flight.owner == current.owner
-                && flight.age + 1 == current.age
-        });
+        let origin = (current.pos.0 - current.vel.0, current.pos.1 - current.vel.1);
+        let gap = |flight: &Flight| (flight.pos.0 - origin.0).hypot(flight.pos.1 - origin.1);
+        let previous = self
+            .flights
+            .iter()
+            .filter(|flight| {
+                flight.weapon == current.weapon
+                    && flight.owner == current.owner
+                    && flight.age + 1 == current.age
+            })
+            .min_by(|a, b| gap(a).total_cmp(&gap(b)));
         match previous {
             Some(previous) => lead(previous.pos, current.pos, alpha),
             None => (0.0, 0.0),
@@ -84,8 +128,20 @@ impl Motion {
     }
 
     pub fn focus_lead(&self, game: &Game, alpha: f32) -> (f32, f32) {
+        let shards: Vec<(f32, f32)> = game
+            .projectiles()
+            .iter()
+            .filter(|projectile| projectile.shard)
+            .map(|projectile| self.projectile_lead(projectile, alpha))
+            .collect();
+        if !shards.is_empty() {
+            return mean(&shards);
+        }
         if let Some(projectile) = game.projectiles().last() {
             return self.projectile_lead(projectile, alpha);
+        }
+        if let Some((index, walker)) = game.walkers().iter().enumerate().next_back() {
+            return self.walker_lead(index, &walker.body, alpha);
         }
         game.active_unit()
             .and_then(|id| game.units().get(usize::from(id)))
@@ -97,6 +153,7 @@ impl Motion {
 mod tests {
     use super::*;
     use crate::test_game::game_in_action;
+    use sf_core::FxVec2;
     use sf_game::{Buttons, TickInput};
 
     #[test]
@@ -165,6 +222,32 @@ mod tests {
         assert_eq!(motion.focus_lead(&game, 0.3), (0.0, 0.0));
     }
 
+    fn shard(x: i32, vx: i32) -> Projectile {
+        Projectile {
+            weapon: WeaponKind::FragGrenade,
+            owner: 0,
+            pos: FxVec2::from_ints(x, 50),
+            vel: FxVec2::from_ints(vx, 0),
+            age: 2,
+            fuse: None,
+            shard: true,
+        }
+    }
+
+    #[test]
+    fn each_shard_follows_its_own_path() {
+        let mut motion = Motion::new();
+        motion.flights = [shard(98, -2), shard(102, 2)]
+            .iter()
+            .map(|projectile| Flight {
+                age: 1,
+                ..flight_of(projectile)
+            })
+            .collect();
+        assert_eq!(motion.projectile_lead(&shard(104, 2), 0.0), (-2.0, 0.0));
+        assert_eq!(motion.projectile_lead(&shard(96, -2), 0.0), (2.0, 0.0));
+    }
+
     #[test]
     fn clear_forgets_positions() {
         let game = game_in_action();
@@ -173,5 +256,41 @@ mod tests {
         assert_eq!(motion.units.len(), game.units().len());
         motion.clear();
         assert!(motion.units.is_empty() && motion.flights.is_empty());
+    }
+
+    fn game_with_a_clone() -> Game {
+        let mut game = game_in_action();
+        game.step(&TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![sf_game::Command::SelectWeapon(WeaponKind::Clone)],
+        });
+        for _ in 0..30 {
+            game.step(&TickInput {
+                buttons: Buttons::FIRE,
+                commands: Vec::new(),
+            });
+        }
+        game.step(&TickInput::default());
+        assert_eq!(game.walkers().len(), 1);
+        game
+    }
+
+    #[test]
+    fn walker_lead_ignores_a_changed_list() {
+        let game = game_with_a_clone();
+        let body = &game.walkers()[0].body;
+        let now = unit_position(body);
+        let mut motion = Motion::new();
+        assert_eq!(motion.walker_lead(0, body, 0.0), (0.0, 0.0));
+        motion.capture(&game);
+        motion.settle(&game);
+        motion.walkers[0] = (now.0 - 2.0, now.1);
+        assert_eq!(motion.walker_lead(0, body, 0.0), (-2.0, 0.0));
+        assert_eq!(motion.walker_lead(0, body, 0.5), (-1.0, 0.0));
+        motion.walkers[0] = (now.0 - 9.0, now.1);
+        assert_eq!(motion.walker_lead(0, body, 0.0), (0.0, 0.0));
+        motion.walkers = vec![(now.0 - 2.0, now.1); 2];
+        motion.settle(&game);
+        assert_eq!(motion.walker_lead(0, body, 0.0), (0.0, 0.0));
     }
 }

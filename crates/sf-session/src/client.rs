@@ -44,6 +44,7 @@ pub struct ClientSession<T: Transport> {
     frames: BTreeMap<u64, TickInput>,
     forfeits: BTreeMap<u64, Vec<u8>>,
     chat: Vec<(u8, String)>,
+    resynced: bool,
 }
 
 impl<T: Transport> ClientSession<T> {
@@ -66,6 +67,7 @@ impl<T: Transport> ClientSession<T> {
             frames: BTreeMap::new(),
             forfeits: BTreeMap::new(),
             chat: Vec::new(),
+            resynced: false,
         }
     }
 
@@ -122,6 +124,10 @@ impl<T: Transport> ClientSession<T> {
         }
         let from = self.index.unwrap_or_default();
         self.send(&Message::Chat { from, text });
+    }
+
+    pub fn take_resynced(&mut self) -> bool {
+        std::mem::take(&mut self.resynced)
     }
 
     pub fn drain_chat(&mut self) -> Vec<(u8, String)> {
@@ -212,6 +218,7 @@ impl<T: Transport> ClientSession<T> {
         self.frames = self.frames.split_off(&tick);
         self.forfeits = self.forfeits.split_off(&tick);
         self.game = Some(game);
+        self.resynced = true;
     }
 
     pub fn phase(&self) -> &ClientPhase {

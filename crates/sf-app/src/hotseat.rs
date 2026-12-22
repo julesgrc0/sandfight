@@ -216,7 +216,7 @@ impl LocalMatch {
     fn input_for_tick(&mut self, human: TickInput) -> TickInput {
         let controlled = matches!(
             self.game.phase(),
-            Phase::TurnIntro | Phase::Action | Phase::Retreat
+            Phase::TurnIntro | Phase::Action | Phase::Retreat | Phase::TimeChoice
         );
         let Some(player) = self.game.active_player().map(usize::from) else {
             return TickInput::default();
@@ -234,7 +234,7 @@ impl LocalMatch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_game::{BotLevel, Buttons, MapSize};
+    use sf_game::{BotLevel, Buttons, Command, MapSize, WeaponKind};
 
     fn setup(seats: Vec<Seat>) -> LocalSetup {
         let mut setup = LocalSetup::new();
@@ -469,6 +469,37 @@ mod tests {
         }
         assert!(bot_turn_ticks > 0);
         assert_eq!(held.active_seat(), Some(Seat::Human));
+    }
+
+    #[test]
+    fn a_human_can_choose_a_future() {
+        let mut local = match_with(vec![Seat::Human, Seat::Human], 3);
+        let mut ticks = 0;
+        while local.game().phase() != Phase::Action && ticks < 5000 {
+            local.tick(TickInput::default());
+            ticks += 1;
+        }
+        let order = |command| TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![command],
+        };
+        local.tick(order(Command::SelectWeapon(WeaponKind::TimePill)));
+        local.tick(fire());
+        for _ in 0..2 {
+            let stage = local.game().time_split().map(|split| split.stage);
+            local.tick(order(Command::SkipTurn));
+            let mut ticks = 0;
+            while local.game().time_split().map(|split| split.stage) == stage && ticks < 5000 {
+                local.tick(TickInput::default());
+                ticks += 1;
+            }
+        }
+        assert_eq!(local.game().phase(), Phase::TimeChoice);
+        local.tick(TickInput {
+            buttons: Buttons::LEFT,
+            commands: Vec::new(),
+        });
+        assert_eq!(local.game().time_split().map(|split| split.shown), Some(0));
     }
 
     #[cfg(not(debug_assertions))]

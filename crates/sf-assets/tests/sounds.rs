@@ -5,7 +5,7 @@ use sf_assets::{
 
 const SOUNDS_FILE: &str = include_str!("../data/sounds.sfx");
 
-const FINGERPRINTS: [(&str, u64); 30] = [
+const FINGERPRINTS: [(&str, u64); 36] = [
     ("ui_click", 0xd3183776a74c24aa),
     ("ui_hover", 0x855c50b0d17bb74c),
     ("ui_confirm", 0x38ecadd8f5f55c54),
@@ -36,6 +36,12 @@ const FINGERPRINTS: [(&str, u64); 30] = [
     ("defeat", 0x7cb40947d4e8f467),
     ("plane_drone", 0x41a9b949398a0bfb),
     ("jet_pass", 0x856463cde74fce61),
+    ("grapple_hook", 0x3469c65a7d1ebb72),
+    ("time_shift", 0x07e7f99202669d0f),
+    ("xray_beam", 0x1c1b1a400d6d67d3),
+    ("clone_step", 0x399d7b13f844140e),
+    ("atomic_blast", 0xff8c61398c25733a),
+    ("frag_burst", 0xe5e3e0da2d45c9c1),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -148,6 +154,26 @@ fn every_sound_renders_as_before() {
     for (sfx, (name, expected)) in Sfx::ALL.iter().zip(FINGERPRINTS) {
         assert_eq!(sfx.name(), name);
         assert_eq!(fnv1a(&sfx.wav()), expected, "{name}");
+    }
+}
+
+#[test]
+fn new_sounds_stay_short() {
+    let limits = [
+        (Sfx::GrappleHook, 0.2),
+        (Sfx::TimeShift, 0.6),
+        (Sfx::XrayBeam, 0.4),
+        (Sfx::CloneStep, 0.3),
+        (Sfx::AtomicBlast, 1.5),
+        (Sfx::FragBurst, 0.2),
+    ];
+    for (sfx, limit) in limits {
+        let seconds = duration_s(&sfx.params());
+        assert!(
+            seconds > 0.0 && seconds <= limit,
+            "{} {seconds}",
+            sfx.name()
+        );
     }
 }
 

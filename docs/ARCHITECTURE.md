@@ -91,7 +91,7 @@ stateDiagram-v2
 
 ## Déroulé d'une partie
 
-`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 8).
+`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 9).
 
 ```mermaid
 stateDiagram-v2
@@ -103,6 +103,11 @@ stateDiagram-v2
     Action --> Retreat : tir
     Action --> Resolve : temps écoulé
     Retreat --> Resolve : 3 s par défaut
+    Resolve --> Action : pilule temporelle, retour au départ après la première action
+    Resolve --> TimeChoice : pilule temporelle, fin de la seconde action
+    TimeChoice --> TurnIntro : futur choisi, 600 ticks au plus
+    TimeChoice --> RoundOver : un seul camp en vie dans le futur choisi
+    TimeChoice --> Resolve : départ du propriétaire de la pilule
     Resolve --> TurnIntro : stable, 30 à 360 ticks
     Resolve --> RoundOver : un seul camp en vie
     RoundOver --> Settle : manche suivante, 240 ticks
@@ -110,14 +115,32 @@ stateDiagram-v2
     MatchOver --> [*]
 ```
 
+Ordre d'un tick (`Game::step`) : retrait des corps de la grille ; commandes et entrée de l'action (dont le tir) ; avions ; unités ; foreuse ; corde ; clones ; projectiles ; mines ; caisses ; saison ; tamponnage des corps (unités et clones) ; simulation de la grille ; lâcher de la foreuse ou de la corde dont le porteur ne la tient plus ; passage de phase ; ouverture de la séparation temporelle. La corde avance donc après les unités, et les clones explosent avant le vol des projectiles. En `TimeChoice`, le tick se réduit à l'entrée du choix, au décalage des survols et à l'échéance ; en `MatchOver`, seul le compteur de ticks avance.
+
 - Genèse : en terrain Généré (défaut de la partie locale) `mapgen::generate_scene` produit la carte sans construction ; en terrain Dessiné, chaque joueur reçoit une bande verticale de la grille et la peint à l'aveugle pendant `build_seconds` (90 s), puis `assemble_world` assemble les zones (`zones.rs`). Le terrain Dessiné force les saisons à Désactivées.
 - Settle : les matières se mettent en place (sable qui tombe, eau qui coule), au plus `SETTLE_MAX_TICKS` = 300 ticks.
 - Drop : un avion de transport traverse la carte et largue les unités dans l'ordre de son vol ; manche impaire depuis la gauche, paire depuis la droite ; au plus `DROP_MAX_TICKS` = 1500 ticks, après quoi tout ce qui reste est largue d'un coup. Les largages se font au-dessus de l'île (`spawn::land_span`), jamais au-dessus de la mer.
-- Tour : introduction `TURN_INTRO_TICKS` = 90, prolongée jusqu'au largage de la caisse quand un ravitaillement part à ce tour (`SUPPLY_INTRO_TICKS` = 300 au plus), action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles et unités se stabilisent (30 à 360 ticks ; la résolution dure 360 ticks au plus après le dernier largage d'une frappe). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
+- Tour : introduction `TURN_INTRO_TICKS` = 90, prolongée jusqu'au largage de la caisse quand un ravitaillement part à ce tour (`SUPPLY_INTRO_TICKS` = 300 au plus), action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles, clones et unités se stabilisent (30 à 360 ticks ; la résolution dure 360 ticks au plus après le dernier largage d'une frappe ou d'un bombardier, ou la fin du dernier clone). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
 - Mort subite : à partir du tour 20 (`sudden_death_turn`) la lave monte du fond de `SUDDEN_DEATH_RISE` = 4 rangées.
 - Fin de manche : quand un seul joueur a des unités vivantes ; `RoundOver` dure 240 ticks ; égalités : au plus `MAX_DRAWN_ROUNDS` = 3 manches nulles. Le match se joue en `rounds_to_win` manches gagnantes (2 par défaut). En terrain Généré la carte de la manche suivante est régénérée avec une graine dérivée de celle du monde et du numéro de manche ; en Dessiné le snapshot de départ est restauré.
 - Réglages par défaut : carte Moyenne 640x324 (Petite 416x216, Grande 864x432, Immense 1280x648 ; en terrain généré la grille ajoute 320 colonnes de mer : 736x216, 960x324, 1184x432, 1600x648), 4 joueurs au plus, 2 unités chacun, 100 PV (maximum `MAX_HP` = 200), vent et dégâts de chute actifs, caisses Normales, budget de construction illimité.
 - Caisses : tirées au début des tours, larguées par un avion cargo puis parachutées (soin de `CRATE_HEAL` = 25 PV ou une munition, 9 au plus, pour l'unité qui la ramasse). Chaque unité a son propre inventaire, rétabli à chaque manche.
+
+## Pilule temporelle
+
+La pilule sépare le tour en deux actions jouées depuis le même instant (`time_split.rs`, `TimeSplit` : `First`, `Second`, puis `Choice` en phase `TimeChoice`). Pendant le choix, gauche et droite montrent l'un des deux futurs et le tir le confirme après `TIME_CHOICE_GUARD_TICKS` = 20 ticks ; au bout de `TIME_CHOICE_TICKS` = 600 ticks le futur affiché est gardé.
+
+- État stocké : `stored` est la sauvegarde compressée en LZ4 de l'autre instant (le départ pendant la première action, le premier futur ensuite), sans séparation ni snapshot de carte. Le tick, les événements, le décor et le snapshot de carte restent ceux du présent.
+- Somme : la somme d'état couvre `owner`, `stage`, `shown`, le masque des abandons et `sum`, la somme de l'état stocké ; les octets de `stored` n'en font pas partie.
+- Chargement : la taille annoncée est bornée par `MAX_FROZEN` = 16 Mio avant toute décompression, une séparation imbriquée est refusée, et l'état stocké doit être cohérent avec le présent (tick, manche, réglages, joueurs, unités, dimensions, unité active, somme).
+- Abandons : le départ du joueur propriétaire ferme la séparation et le futur affiché devient réel ; le départ d'un autre joueur est retenu dans un masque, réappliqué après chaque retour en arrière pour que ses unités restent mortes.
+- Taille : sur carte Immense (terrain généré, 4 joueurs, graine 7), la sauvegarde pendant la seconde action pèse 3,1 Mo et le message `Resync` 1,5 Mo, pour une limite `MAX_MESSAGE` de 8 Mio.
+
+Affichage dans l'application :
+
+- Apparence : `time_look` ne lit que `game.time_split()` (futur 1 cyan, futur 2 orange), donc tous les pairs voient le même futur, y compris après un `Resync`. Le monde et le premier plan du décor sont dessinés dans une texture puis sous le shader `sf-assets/data/shaders/time.fs` (`time_shader.rs`) ; l'interface est dessinée ensuite. Sans shader utilisable, la texture est seulement teintée.
+- Choix : le bandeau et les boutons sont dans `time_view.rs` ; un bouton pressé vaut un tick de `LEFT`, `RIGHT` ou `FIRE`, ajouté par `controls.rs` au premier tick simulé.
+- Changement de futur : à la réception de `TimeRewound`, `FutureShown` ou `FutureChosen`, les effets transitoires, l'interpolation, les bulles, les barres de vie, le guide de visée, les marques de puissance, le terrain affiché et le décor repartent de l'état courant ; les événements antérieurs du même tick n'ont aucun effet visible.
 
 ## Tour d'un joueur et caméra
 
@@ -143,9 +166,13 @@ stateDiagram-v2
 - Zoom entier de 1x à 6x, zoom affiché lissé (environ 0,2 s) et calé sur l'entier au repos : le rendu reste pixel parfait. La molette zoome sous le curseur et suspend le suivi. En partie sur carte générée, la caméra reste dans la grille (`Camera::clamp_inside`) : le niveau minimal (`lowest_level`, recalculé à chaque image) garde la vue moins large que la grille, le bas de la vue ne dépasse jamais la dernière rangée et seul le ciel reste libre au-dessus, y compris pendant les secousses. Les cartes dessinées, la construction et le bac à sable gardent la caméra libre (`clamp_to`).
 - Toute animation avance avec le temps réel (plafonné à 0,1 s), jamais avec le nombre d'images ; la simulation garde son pas fixe (`timestep.rs`) et l'interpolation (`interp.rs`) n'est qu'un rendu.
 
+## Commandes tactiles
+
+Un appui vu pendant une image sans tick n'est pas perdu : `controls.rs` retient tout bouton pressé et tenu jusqu'au prochain tick simulé, et en mode « Toujours » la souris vaut un doigt sur la manette. Chaque bouton de la manette (`touch_view.rs`) suit un ressort (`BounceSpring`) qui enfonce, gonfle au relâchement et lance une onde à l'appui ; sans animations tout est instantané.
+
 ## États d'une unité
 
-Une unité (`Unit`, boîte 5x9, sprite 8x10) a un mode de mouvement `Motion` (Grounded, Airborne, Parachute, Climbing, Aboard) plus des horloges de danger. Physique en virgule fixe, gravité 0,15 cellule par tick au carré. Une unité dispose d'un saut en l'air (`AIR_JUMP`) par phase aérienne, rechargé seulement au contact du sol ou à la surface d'un liquide ; il remplace la vitesse au lieu de l'additionner, et il est interdit en parachute et dans un liquide.
+Une unité (`Unit`, boîte 5x9, sprite 8x10) a un mode de mouvement `Motion` (Grounded, Airborne, Parachute, Climbing, Aboard, Drilling, Roped) plus des horloges de danger. Physique en virgule fixe, gravité 0,15 cellule par tick au carré. Une unité dispose d'un saut en l'air (`AIR_JUMP`) par phase aérienne, rechargé seulement au contact du sol ou à la surface d'un liquide ; il remplace la vitesse au lieu de l'additionner, et il est interdit en parachute et dans un liquide.
 
 ```mermaid
 stateDiagram-v2
@@ -157,6 +184,17 @@ stateDiagram-v2
     Airborne --> Climbing : direction tenue face à un mur
     Climbing --> Grounded : hissage sur le rebord
     Climbing --> Airborne : lâcher ou saut arrière
+    Grounded --> Drilling : tir de la foreuse
+    Airborne --> Drilling : tir de la foreuse
+    Climbing --> Drilling : tir de la foreuse
+    Drilling --> Airborne : second appui, fin de retraite ou recul
+    Drilling --> Mort : PV à 0
+    Grounded --> Roped : grappin accroché
+    Airborne --> Roped : grappin accroché
+    Climbing --> Roped : grappin accroché
+    Roped --> Airborne : saut, corde rompue, recul, téléportation ou fin de tour
+    Roped --> Drilling : tir de la foreuse
+    Roped --> Mort : PV à 0
     Airborne --> Flottaison : eau, vitesse vers le bas
     Grounded --> Flottaison : entrée dans l'eau
     Flottaison --> Plongee : perte de PV dans l'eau, 60 ticks
@@ -174,6 +212,9 @@ stateDiagram-v2
 ```
 
 - Marche : une cellule tous les 5 ticks (10 dans un liquide), marches jusqu'à 3 cellules (`MAX_STEP_UP`), sauts avant et arrière (`JUMP_FORWARD`, `JUMP_BACK`), chute avec dégâts au-delà de `SAFE_FALL_SPEED` (20 PV par unité de vitesse au-dessus). Escalade : tenir la direction face à un mur d'au moins la moitié de la hauteur de l'unité l'accroche ; une cellule toutes les 8 ticks ; ni lave, ni eau, ni unité ne s'escaladent.
+- Foreuse (`drill.rs`) : le tir met l'unité en `Drilling` et la retraite dure le temps de tour restant, au moins `DRILL_MIN_TICKS` = 1200 ticks. Gauche, Droite, Haut et Bas donnent 8 directions, diagonales montantes et descendantes comprises, une cellule tous les `DRILL_TICKS_PER_CELL` = 4 ticks ; sans direction elle reste agrippée. Elle creuse tout ce qui est bloquant sauf le socle, laisse les liquides en place et glisse le long du socle ou du bord de grille. Elle tient tant qu'une cellule bloquante est à moins de `DRILL_GRIP` = 2 cellules, sinon elle tombe : elle ne vole pas. Une unité en `Drilling` n'a ni gravité, ni marche, ni ensevelissement, ni dégâts de chute, mais reste exposée à la noyade, à la lave, à l'acide et au courant hors carte. Feu ou Saut l'arrêtent et ramènent la retraite à sa durée normale au plus ; la fin de la retraite, la mort et le recul d'une explosion l'arrêtent aussi. Les bots creusent vers le bas `BOT_DRILL_TICKS` = 120 ticks puis appuient sur Feu.
+- Grappin (`rope.rs`) : le crochet file en ligne droite sur `GRAPPLE_RANGE` = 140 cellules et prend la première cellule bloquante ; les unités ne l'arrêtent pas, un tir raté ne coûte rien. Accrochée, l'unité est en `Roped` et garde son tir : l'arme revient à la roquette. Gauche et Droite balancent, Haut et Bas règlent la longueur (`ROPE_MIN` = 8 à `ROPE_MAX` = 160), Précis avec Haut ou Bas vise, Saut lâche en conservant la vitesse. Haut est sans effet tant que l'unité ne peut pas suivre la corde qui raccourcit. La corde s'allonge seulement de ce qu'il faut quand l'unité est coincée ; à la longueur maximale elle ne peut plus s'allonger et l'unité peut rester bloquée en place jusqu'au saut. Seule la longueur totale est stockée ; la partie libre est cette longueur moins les segments enroulés. La corde s'enroule autour du terrain en ajoutant des points d'attache (au plus `ROPE_MAX_ANCHORS` = 24) et se déroule quand le balancement revient. Elle lâche si la cellule du premier crochet disparaît ou si l'unité est ensevelie ; la mort, un recul, la téléportation, la foreuse et la fin du tour la lâchent aussi. Le recul compte aussi quand il vient du tireur : une roquette qui éclate à bout portant le décroche, parfois au tick même du tir. Après le tir, une unité encore accrochée a au moins `GRAPPLE_RETREAT_TICKS` = 600 ticks, ramenés à la retraite normale dès qu'elle lâche. Comme en `Drilling`, elle reste exposée aux liquides, au feu et au courant hors carte. Les bots ne s'en servent pas.
+- Clone zombie (`walker.rs`) : l'arme n'a que la jauge ; le tir crée un `Walker` (un seul par tour ; une sauvegarde de plus de `MAX_WALKERS` = 4 clones est refusée) à la position du tireur, qui reste en jeu, avec les PV de départ d'une unité. Il vit de `CLONE_MIN_TICKS` = 60 à `CLONE_MAX_TICKS` = 480 ticks selon la puissance, marche dans le sens du tireur sans jamais faire demi-tour et saute après `CLONE_STUCK_TICKS` = 20 ticks sans bouger. Il suit les règles d'une unité (marches, escalade, nage, feu, noyade, courant hors carte) et explose à la fin de sa durée ou à sa mort (rayon 12, 50 dégâts, crédités au tireur). Les explosions le blessent sans émettre `UnitDamaged`. Il ne ramasse pas de caisse, ne déclenche pas de mine, n'arrête pas de projectile, ignore le poing et le Rayon X et ne compte pas parmi les unités vivantes. Le tour ne se termine pas tant qu'il marche. Les bots ne s'en servent pas.
 - Support : l'eau, l'acide et la lave ne sont jamais un sol (`is_blocking` ne compte que statiques, poudres et corps). Une unité qui arrive sur un bassin y entre. Une unité au sol perchée sur un bord (au plus 2 des 5 colonnes sous les pieds sont un support, au moins 3 ont un liquide dessous) glisse d'une cellule toutes les 4 ticks (`SHORE_SLIP_TICKS`) vers le liquide, sauf si le joueur pousse vers la terre.
 - Ensevelissement : une unité dont le rectangle est occupé par du solide se décale sans dégât vers une case libre proche (2 cellules au plus, `BURIED_NUDGE`) ; sinon elle est ensevelie (`Unit.buried_ticks`, dans l'état haché), remonte d'une cellule toutes les 4 ticks (`BURIED_RISE_TICKS`) quelle que soit la matière et perd 4 PV toutes les 20 ticks (`SUFFOCATION_DAMAGE`, `SUFFOCATION_TICKS`) seulement si au moins 23 des 45 cellules de son rectangle sont bloquantes (`SUFFOCATION_CELLS`) ; la remontée s'arrête quand le haut du rectangle atteint la ligne 0, où elle s'étouffe quel que soit le nombre de cellules bloquantes.
 - Flottaison avec bouée : au moins 23 des 45 cellules de l'unité dans l'eau la font flotter ; elle remonte de 0,5 cellule par tick jusqu'à avoir 3 rangées hors de l'eau. Une perte de PV subie dans l'eau la fait couler 60 ticks (`SINK_TICKS`) ; la noyade (1 dégât par 15 ticks, `HAZARD_INTERVAL_TICKS`) ne relance pas la plongée. L'unité nage à la vitesse de marche, saute depuis la surface et tiré. Le sprite `unit_buoy` remplace tout état sauf la mort ; la bouée est portée des que l'unité est au sol dans l'eau.
@@ -183,7 +224,22 @@ stateDiagram-v2
 
 ## Projectiles, explosions et clusters
 
-Les armes (`WeaponKind`, 14 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing. Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse `DRILL_TICKS` = 180, mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
+Les armes (`WeaponKind`, 20 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing, Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation. Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse active au moins `DRILL_MIN_TICKS` = 1200 ticks (voir ci-dessus), mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
+
+Armes ajoutées en dernier (`weapon.rs`, `tuning.rs`) ; le stock est celui par défaut, par unité et par manche, et le rayon et les dégâts sont ceux de l'explosion ou du rayon.
+
+| Arme | Visée | Portée | Rayon | Dégâts | Stock |
+|---|---|---|---|---|---|
+| Grappin | angle | 140 cellules (`GRAPPLE_RANGE`) | aucun | aucun | 2 |
+| Pilule temporelle | aucune | sur soi | aucun | aucun | 1 |
+| Bombe atomique | colonne visée | toute la carte | 48 | 150, mort en cas de coup direct | 1 |
+| Rayon X | angle | jusqu'au bord de la grille (`XRAY_RANGE` = 2000) | aucun | 35 par unité traversée | 2 |
+| Clone zombie | jauge | marche de 60 à 480 ticks | 12 | 50 | 1 |
+| Grenade à fragmentation | angle et jauge, mèche de 1 à 5 s | lancée | 6, puis 8 éclats de rayon 5 | 30, puis 20 par éclat | 2 |
+
+- Bombe atomique : un bombardier la largue au-dessus de la colonne visée ; elle part à 1 cellule par tick (`ATOMIC_FALL_SPEED`) puis accélère avec la gravité, sans vent. Une unité dont le rectangle, élargi d'une cellule, contient l'impact meurt. L'impact laisse une poche d'acide de rayon 12 et six retombées de rayon 4, à 16, 30 et 44 colonnes de chaque côté, 24 rangées au-dessus.
+- Rayon X : il traverse le terrain sans le détruire et touche toutes les unités de la ligne sauf le tireur, alliés compris, sans recul.
+- Grenade à fragmentation : les éclats partent dans huit directions fixes et ne heurtent ni matière ni unité pendant leurs 8 premiers ticks (`SHARD_GRACE_TICKS`) ; un éclat traverse ainsi jusqu'à 17 colonnes de matière.
 
 ```mermaid
 sequenceDiagram
@@ -239,7 +295,7 @@ stateDiagram-v2
 
 ## Avions
 
-Un survol (`Flyover`, `flyover.rs`) est un calcul entier sur le tick : traversée de -32 à largeur + 32 (`PLANE_MARGIN`), largeur réelle du monde, à vitesse constante en cellules par tick : `TRANSPORT_SPEED` = 3, `SUPPLY_SPEED` = 3 (ravitaillement), `STRIKE_SPEED` = 4 (frappe). La durée est la distance divisée par la vitesse, arrondie au-dessus. La frappe et le ravitaillement entrent par le bord le plus proche de la cargaison qui laisse au moins `PLANE_APPROACH_MIN` = 192 cellules d'approche, sinon par le plus éloigné (à égalité, la gauche). Un avion vide finit sa route sans retenir le tour.
+Un survol (`Flyover`, `flyover.rs`) est un calcul entier sur le tick : traversée de -32 à largeur + 32 (`PLANE_MARGIN`), largeur réelle du monde, à vitesse constante en cellules par tick : `TRANSPORT_SPEED` = 3, `SUPPLY_SPEED` = 3 (ravitaillement), `STRIKE_SPEED` = 4 (frappe), `BOMBER_SPEED` = 3 (bombardier). La durée est la distance divisée par la vitesse, arrondie au-dessus. La frappe, le bombardier et le ravitaillement entrent par le bord le plus proche de la cargaison qui laisse au moins `PLANE_APPROACH_MIN` = 192 cellules d'approche, sinon par le plus éloigné (à égalité, la gauche). Un avion vide finit sa route sans retenir le tour.
 
 ```mermaid
 stateDiagram-v2
@@ -256,6 +312,7 @@ stateDiagram-v2
 
 - Altitude : le cargo vole à `CARGO_TOP` + 4 pour cent de la hauteur du monde (`PLANE_ALTITUDE_PERCENT`), le jet à `JET_TOP` + 4 pour cent ; la rangée de soute est `cargo_bay_row` (haut du cargo + 18). Les constantes sans pourcentage servent aux scènes d'accueil.
 - Frappe aérienne : un chasseur lâche 5 missiles de son ventre (espaces de 6 cellules) sur la colonne visée.
+- Bombardier : il vole à l'altitude du cargo et lâche une seule bombe atomique sur la colonne visée, `BOMBER_HEIGHT` = 20 rangées sous le haut de l'avion.
 - Largage : une cargaison (unité, caisse, missile) est lâchée au premier tick ou le centre de l'avion la dépasse, dans l'ordre du vol ; un survol termine lâche tout ce qui reste. Porte ouverte `RELEASE_OPEN_TICKS` = 20 ticks avant et après, parachute de caisse à 4 cases sous la soute (ouverture en `PARACHUTE_OPEN_TICKS` = 8). Les unités naissent en `Motion::Aboard` (ni simulées, ni blessées, ignorées par projectiles, mines et caisses) puis passent en Parachute au largage ; aucun parachute n'est dessiné pour les unités. La phase Drop attend que toutes les unités soient au sol ; la résolution attend que les avions aient lâché leur cargaison.
 
 ## Génération de carte et dessin des bots
@@ -302,6 +359,8 @@ Dessin des bots : en terrain Dessiné, les zones des bots sont tracées par `bot
 
 IA du mode local et des tests d'endurance (jamais en ligne : un seul pair les calcule, le protocole ne change pas). Trois niveaux, Faible, Moyen, Fort, avec un budget de ticks simulés par plan (20 000, 60 000, 150 000).
 
+Les bots n'utilisent pas encore les six armes nouvelles (Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation) et n'évitent pas les clones : ni le déplacement ni le choix du tir n'en tiennent compte.
+
 ```mermaid
 stateDiagram-v2
     [*] --> Assess
@@ -324,7 +383,7 @@ stateDiagram-v2
 
 ## Réseau et session
 
-Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 9 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
+Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 10 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
 
 ```mermaid
 sequenceDiagram
@@ -352,16 +411,17 @@ sequenceDiagram
         H->>C: Frame (tick, entree)
     end
     C->>H: Checksum toutes les 60 ticks
-    H->>C: Resync (snapshot) si ecart
+    H->>C: Resync (snapshot, 8 Mio au plus) si ecart
 ```
 
 - Code de salon : 6 caractères parmi `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. Identifiant PeerJS de l'hôte `sandfight-v1-<CODE>`, d'un joueur `sandfight-v1-<CODE>-<8 hex>`. Liens : `sf://join/CODE`, `sf://join/CODE?s=hote:port`, `https://<site>/play#join=CODE` ou le code seul.
 - Signalisation : le service public 0.peerjs.com valide strictement le format (OFFER et ANSWER, SDP réelle, données du jeu dans `metadata`, ICE sans trickle), n'a aucune file (offre vers un hôte absent : EXPIRE immédiat), limite les trames à 20000 octets et bannit après environ 180 connexions en 10 minutes (reconnexion avec attente exponentielle de 1 s à 60 s, arrêt sur HTTP 429). `sf-signal` reproduit ce comportement pour les tests et l'auto-hébergement. Détails mesures : `docs/research/webrtc.md`.
 - WebRTC : natif `webrtc` 0.21.3 dans un thread réseau avec runtime tokio ; web : `sf_net.js` ; même API d'événements dans `sf-net`. Un canal de données négocié (id 0, ordonné, fiable), messages fragmentés à 16 Kio, grands contenus compressés en LZ4. STUN publics, TURN optionnel configure par l'hôte.
 - Lockstep : l'hôte est l'horloge ; chaque pair applique les frames dans l'ordre, un client en retard enchaîne plusieurs ticks par image. Somme de contrôle toutes les `CHECKSUM_INTERVAL` = 60 ticks ; un écart déclenché `Resync` avec snapshot de l'hôte. Le pair attend les entrées de tous avant d'avancer : le banc de latence (voir `docs/PERF.md`) ne montre jamais de désynchronisation, mais des arrêts des clients des 50 ms.
+- Appuis brefs : l'hôte cumule les fronts reçus entre deux de ses ticks et les ajoute à la trame suivante, pour qu'un appui puis un relâchement rapprochés du client ne soient pas perdus. Après un `Resync`, ou un changement de futur reçu en pause, le client concerné reconstruit son affichage.
 - Terrain Généré en ligne : pas de `StartBuild` ni `ZoneSubmit` ; les clients reconstruisent le jeu depuis les réglages du dernier `LobbyState` et `MatchStart` ; chaque pair régénère pareil les manches suivantes.
-- Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées ; départ de l'hôte : fin de partie.
-- Versions : `PROTOCOL_VERSION` (9) pour les pairs, `SAVE_VERSION` (8) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+- Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées, à nouveau à chaque manche suivante (un `Forfeit` par manche) ; départ de l'hôte : fin de partie.
+- Versions : `PROTOCOL_VERSION` (10) pour les pairs, `SAVE_VERSION` (9) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
 
 ## Rendu
 

@@ -2,12 +2,12 @@ mod support;
 
 use sf_core::{Fx, IVec2};
 use sf_game::tuning::{
-    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, STRIKE_SPEED, SUPPLY_SPEED, TRANSPORT_SPEED,
-    airstrike_start_y,
+    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, BOMBER_SPEED, STRIKE_SPEED, SUPPLY_SPEED,
+    TRANSPORT_SPEED, airstrike_start_y,
 };
 use sf_game::tuning::{
-    CARGO_HEIGHT, CRATE_SIZE, JET_HEIGHT, PLANE_MARGIN, RELEASE_OPEN_TICKS, UNIT_WIDTH,
-    cargo_bay_row, cargo_top, jet_top,
+    BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_SIZE, JET_HEIGHT, PLANE_MARGIN, RELEASE_OPEN_TICKS,
+    UNIT_WIDTH, cargo_bay_row, cargo_top, jet_top,
 };
 use sf_game::tuning::{DROP_MAX_TICKS, SUPPLY_INTRO_TICKS, TURN_INTRO_TICKS, UNIT_HEIGHT};
 use sf_game::{
@@ -85,6 +85,7 @@ fn planes_keep_their_speed_on_every_map() {
         (FlyoverKind::Transport, TRANSPORT_SPEED),
         (FlyoverKind::Supply, SUPPLY_SPEED),
         (FlyoverKind::Strike { owner: 0 }, STRIKE_SPEED),
+        (FlyoverKind::Bomber { owner: 0 }, BOMBER_SPEED),
     ];
     for (size, terrain, width, _) in map_widths() {
         for (kind, speed) in kinds {
@@ -451,6 +452,12 @@ fn planes_stay_inside_the_sky_without_overlapping() {
             kind: FlyoverKind::Strike { owner: 0 },
             ..flyover(true)
         };
+        let bomber = Flyover {
+            kind: FlyoverKind::Bomber { owner: 0 },
+            ..flyover(true)
+        };
+        assert_eq!(bomber.top(height), cargo_top(height));
+        assert!(cargo_top(height) + BOMBER_HEIGHT <= height / 4, "{size:?}");
         assert_eq!(cargo.top(height), cargo_top(height));
         assert_eq!(jet.top(height), jet_top(height));
         assert!(jet.top(height) >= 0);

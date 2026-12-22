@@ -49,6 +49,7 @@ pub fn unit_sprite(pose: &UnitPose) -> SpriteId {
     match pose.motion {
         Motion::Parachute | Motion::Aboard => SpriteId::UnitFall,
         Motion::Climbing => SpriteId::UnitWalk,
+        Motion::Drilling | Motion::Roped => SpriteId::UnitAim,
         Motion::Airborne if pose.rising => SpriteId::UnitJump,
         Motion::Airborne => SpriteId::UnitFall,
         Motion::Grounded => grounded_sprite(pose),
@@ -99,6 +100,12 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Mine => SpriteId::CardMine,
         WeaponKind::RockWall => SpriteId::CardRockWall,
         WeaponKind::Fist => SpriteId::CardFist,
+        WeaponKind::Grapple => SpriteId::CardGrapple,
+        WeaponKind::TimePill => SpriteId::CardTimePill,
+        WeaponKind::AtomicBomb => SpriteId::CardAtomicBomb,
+        WeaponKind::XRay => SpriteId::CardXray,
+        WeaponKind::Clone => SpriteId::CardClone,
+        WeaponKind::FragGrenade => SpriteId::CardFragGrenade,
     }
 }
 
@@ -118,14 +125,24 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Mine => SpriteId::WeaponMine,
         WeaponKind::RockWall => SpriteId::WeaponRockWall,
         WeaponKind::Fist => SpriteId::WeaponFist,
+        WeaponKind::Grapple => SpriteId::WeaponGrapple,
+        WeaponKind::TimePill => SpriteId::WeaponTimePill,
+        WeaponKind::AtomicBomb => SpriteId::WeaponAtomicBomb,
+        WeaponKind::XRay => SpriteId::WeaponXray,
+        WeaponKind::Clone => SpriteId::WeaponClone,
+        WeaponKind::FragGrenade => SpriteId::WeaponFragGrenade,
     }
 }
 
-pub fn projectile_sprite(weapon: WeaponKind) -> SpriteId {
+pub fn projectile_sprite(weapon: WeaponKind, shard: bool) -> SpriteId {
+    if shard {
+        return SpriteId::ProjShard;
+    }
     match weapon {
         WeaponKind::Rocket => SpriteId::ProjRocket,
         WeaponKind::Airstrike => SpriteId::ProjMissile,
         WeaponKind::Dynamite => SpriteId::ProjDynamiteLit,
+        WeaponKind::AtomicBomb => SpriteId::ProjAtomic,
         other => weapon_sprite(other),
     }
 }
@@ -154,6 +171,10 @@ pub fn crosshair_cell(unit: &Unit) -> IVec2 {
 impl UnitTracker {
     pub fn new() -> UnitTracker {
         UnitTracker::default()
+    }
+
+    pub fn clear(&mut self) {
+        *self = UnitTracker::default();
     }
 
     fn fit(&mut self, len: usize) {
@@ -415,21 +436,24 @@ mod tests {
     fn every_weapon_has_its_sprites() {
         assert_eq!(card_sprite(WeaponKind::Airstrike), SpriteId::CardAirstrike);
         assert_eq!(card_sprite(WeaponKind::Fist), SpriteId::CardFist);
-        assert_eq!(projectile_sprite(WeaponKind::Rocket), SpriteId::ProjRocket);
         assert_eq!(
-            projectile_sprite(WeaponKind::Airstrike),
+            projectile_sprite(WeaponKind::Rocket, false),
+            SpriteId::ProjRocket
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::Airstrike, false),
             SpriteId::ProjMissile
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::Dynamite),
+            projectile_sprite(WeaponKind::Dynamite, false),
             SpriteId::ProjDynamiteLit
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::Grenade),
+            projectile_sprite(WeaponKind::Grenade, false),
             SpriteId::WeaponGrenade
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::WaterBomb),
+            projectile_sprite(WeaponKind::WaterBomb, false),
             SpriteId::WeaponWaterBomb
         );
         let distinct: std::collections::HashSet<SpriteId> = WeaponKind::ALL
@@ -437,6 +461,18 @@ mod tests {
             .map(|kind| card_sprite(*kind))
             .collect();
         assert_eq!(distinct.len(), WeaponKind::COUNT);
+        assert_eq!(
+            projectile_sprite(WeaponKind::AtomicBomb, false),
+            SpriteId::ProjAtomic
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::FragGrenade, false),
+            SpriteId::WeaponFragGrenade
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::FragGrenade, true),
+            SpriteId::ProjShard
+        );
     }
 
     #[test]

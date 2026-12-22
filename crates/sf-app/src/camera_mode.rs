@@ -84,6 +84,9 @@ impl CameraIntent {
             }
             self.tracking = Tracking::Free;
         } else if new_turn || facts.recenter {
+            if facts.recenter && facts.shot_in_flight {
+                self.cancelled = true;
+            }
             self.start_glide();
         }
         if facts.shot_in_flight && !self.cancelled && !facts.panned {
@@ -290,6 +293,33 @@ mod tests {
         };
         assert_eq!(intent.update(panned, FRAME), Tracking::Free);
         assert_eq!(intent.update(flying, FRAME), Tracking::Free);
+        intent.update(own((0, 0)), FRAME);
+        assert_eq!(intent.update(flying, FRAME), Tracking::Projectile);
+    }
+
+    #[test]
+    fn recentering_during_a_shot_stays_on_the_unit_until_the_next_shot() {
+        let mut intent = settled_own();
+        let flying = TurnFacts {
+            shot_in_flight: true,
+            ..own((0, 0))
+        };
+        assert_eq!(intent.update(flying, FRAME), Tracking::Projectile);
+        let recenter = TurnFacts {
+            recenter: true,
+            ..flying
+        };
+        assert_eq!(intent.update(recenter, FRAME), Tracking::Glide);
+        assert!(intent.glide_started());
+        assert_eq!(intent.update(flying, FRAME), Tracking::Glide);
+        let arrived = TurnFacts {
+            settled: true,
+            ..flying
+        };
+        assert_eq!(intent.update(arrived, FRAME), Tracking::Free);
+        for _ in 0..600 {
+            assert_eq!(intent.update(flying, FRAME), Tracking::Free);
+        }
         intent.update(own((0, 0)), FRAME);
         assert_eq!(intent.update(flying, FRAME), Tracking::Projectile);
     }

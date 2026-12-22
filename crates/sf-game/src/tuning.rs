@@ -77,6 +77,21 @@ pub const PLACE_OFFSET: i32 = 3;
 pub const RIFLE_RANGE: i32 = 240;
 pub const FIST_REACH: i32 = 6;
 pub const FIST_LIFT: Fx = Fx::from_ratio(3, 2);
+pub const XRAY_RANGE: i32 = 2000;
+pub const FRAGMENTS: [(i32, i32); 8] = [
+    (-220, -160),
+    (-150, -190),
+    (-90, -210),
+    (-40, -220),
+    (40, -220),
+    (90, -210),
+    (150, -190),
+    (220, -160),
+];
+pub const SHARD_RADIUS: i32 = 5;
+pub const SHARD_DAMAGE: i32 = 20;
+pub const SHARD_KNOCKBACK: Fx = Fx::ONE;
+pub const SHARD_GRACE_TICKS: u32 = 8;
 pub const WALL_THICKNESS: i32 = 2;
 pub const AIRSTRIKE_MISSILES: i32 = 5;
 pub const AIRSTRIKE_SPACING: i32 = 6;
@@ -86,6 +101,13 @@ pub const PLANE_APPROACH_MIN: i32 = 192;
 pub const TRANSPORT_SPEED: i32 = 3;
 pub const SUPPLY_SPEED: i32 = 3;
 pub const STRIKE_SPEED: i32 = 4;
+pub const BOMBER_SPEED: i32 = 3;
+pub const BOMBER_HEIGHT: i32 = 20;
+pub const ATOMIC_FALL_SPEED: Fx = Fx::from_int(1);
+pub const ATOMIC_ACID_RADIUS: i32 = 12;
+pub const ATOMIC_FALLOUT: [i32; 6] = [-44, -30, -16, 16, 30, 44];
+pub const ATOMIC_FALLOUT_RISE: i32 = 24;
+pub const ATOMIC_FALLOUT_RADIUS: i32 = 4;
 pub const JET_TOP: i32 = 2;
 pub const JET_HEIGHT: i32 = 12;
 pub const CARGO_HEIGHT: i32 = 18;
@@ -111,8 +133,11 @@ pub fn cargo_bay_row(world_height: i32) -> i32 {
 pub fn airstrike_start_y(world_height: i32) -> i32 {
     jet_top(world_height) + JET_HEIGHT
 }
-pub const DRILL_TICKS: u32 = 180;
-pub const DRILL_TICKS_PER_ROW: u32 = 6;
+pub const DRILL_MIN_TICKS: u32 = 1200;
+pub const DRILL_TICKS_PER_CELL: u32 = 4;
+pub const DRILL_GRIP: i32 = 2;
+pub const BOT_DRILL_DEPTH: i32 = 30;
+pub const BOT_DRILL_TICKS: u32 = 120;
 pub const MINE_ARM_TICKS: u32 = 120;
 pub const MINE_TRIGGER_RADIUS: i32 = 6;
 pub const MINE_FUSE_TICKS: u32 = 30;
@@ -130,3 +155,18 @@ pub const SNOW_DEPTH_CAP: i32 = 3;
 pub const SPRING_GRASS_GROWTH: u32 = 8;
 pub const SUMMER_MELT: u32 = 4;
 pub const AUTUMN_LEAF_FALL: u32 = 16;
+pub const GRAPPLE_RANGE: i32 = 140;
+pub const ROPE_MIN: Fx = Fx::from_int(8);
+pub const ROPE_MAX: Fx = Fx::from_int(160);
+pub const ROPE_CLIMB: Fx = Fx::from_ratio(3, 4);
+pub const ROPE_SWING: Fx = Fx::from_ratio(6, 100);
+pub const ROPE_DAMPING: Fx = Fx::from_ratio(995, 1000);
+pub const ROPE_MAX_SPEED: Fx = Fx::from_int(4);
+pub const ROPE_BOUNCE: Fx = Fx::from_ratio(1, 4);
+pub const ROPE_FRICTION: Fx = Fx::from_ratio(9, 10);
+pub const ROPE_MAX_ANCHORS: usize = 24;
+pub const GRAPPLE_RETREAT_TICKS: u32 = 600;
+pub const CLONE_MIN_TICKS: u32 = 60;
+pub const CLONE_MAX_TICKS: u32 = 480;
+pub const CLONE_STUCK_TICKS: u32 = 20;
+pub const MAX_WALKERS: usize = 4;

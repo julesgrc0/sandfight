@@ -18,6 +18,12 @@ pub enum WeaponKind {
     Mine,
     RockWall,
     Fist,
+    Grapple,
+    TimePill,
+    AtomicBomb,
+    XRay,
+    Clone,
+    FragGrenade,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -33,6 +39,11 @@ pub enum Behavior {
     Wall,
     Teleport,
     Airstrike,
+    Grapple,
+    TimePill,
+    Atomic,
+    Beam,
+    Clone,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -41,6 +52,13 @@ pub enum Aiming {
     Angle,
     AngleAndPower,
     Target,
+    Power,
+}
+
+impl Aiming {
+    pub fn charges(self) -> bool {
+        matches!(self, Aiming::AngleAndPower | Aiming::Power)
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -205,11 +223,65 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         (0, 30, Fx::from_int(3)),
         false,
     ),
+    spec(
+        "Grappin",
+        Aiming::Angle,
+        false,
+        1,
+        2,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
+    spec(
+        "Pilule temporelle",
+        Aiming::None,
+        false,
+        1,
+        1,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
+    spec(
+        "Bombe atomique",
+        Aiming::Target,
+        false,
+        1,
+        1,
+        (48, 150, Fx::from_int(5)),
+        false,
+    ),
+    spec(
+        "Rayon X",
+        Aiming::Angle,
+        false,
+        1,
+        2,
+        (0, 35, Fx::ZERO),
+        false,
+    ),
+    spec(
+        "Clone zombie",
+        Aiming::Power,
+        false,
+        1,
+        1,
+        (12, 50, Fx::from_ratio(5, 2)),
+        false,
+    ),
+    spec(
+        "Grenade à fragmentation",
+        Aiming::AngleAndPower,
+        true,
+        1,
+        2,
+        (6, 30, Fx::from_ratio(3, 2)),
+        false,
+    ),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 14;
-    pub const ALL: [WeaponKind; 14] = [
+    pub const COUNT: usize = 20;
+    pub const ALL: [WeaponKind; 20] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -224,6 +296,12 @@ impl WeaponKind {
         WeaponKind::Mine,
         WeaponKind::RockWall,
         WeaponKind::Fist,
+        WeaponKind::Grapple,
+        WeaponKind::TimePill,
+        WeaponKind::AtomicBomb,
+        WeaponKind::XRay,
+        WeaponKind::Clone,
+        WeaponKind::FragGrenade,
     ];
 
     pub fn index(self) -> usize {
@@ -254,6 +332,12 @@ impl WeaponKind {
             WeaponKind::Mine => Behavior::Mine,
             WeaponKind::RockWall => Behavior::Wall,
             WeaponKind::Fist => Behavior::Melee,
+            WeaponKind::Grapple => Behavior::Grapple,
+            WeaponKind::TimePill => Behavior::TimePill,
+            WeaponKind::AtomicBomb => Behavior::Atomic,
+            WeaponKind::XRay => Behavior::Beam,
+            WeaponKind::Clone => Behavior::Clone,
+            WeaponKind::FragGrenade => Behavior::Bouncing,
         }
     }
 }

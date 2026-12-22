@@ -3,9 +3,9 @@ mod support;
 use proptest::prelude::*;
 use sf_core::IVec2;
 use sf_game::{Buttons, Command, GameSettings, MapSize, Phase, TickInput, zone_rect};
-use sf_session::{ClientPhase, HostPhase, Message};
+use sf_session::{CHECKSUM_INTERVAL, ClientPhase, HostPhase, Message};
 use sf_sim::Material;
-use support::Rig;
+use support::{RawPeer, Rig};
 
 fn settings(max_players: u8) -> GameSettings {
     GameSettings {
@@ -51,6 +51,171 @@ fn client_leaving_forfeits() {
     assert_ne!(host.active_player(), Some(1));
     assert_eq!(survivor.tick(), host.tick());
     assert_eq!(survivor.checksum(), host.checksum());
+}
+
+const ROUND_LIMIT: u32 = 100_000;
+
+fn short_rounds() -> GameSettings {
+    GameSettings {
+        sudden_death_turn: Some(1),
+        ..settings(3)
+    }
+}
+
+#[derive(Default)]
+struct Turns {
+    last_active: Option<u8>,
+    action_ticks: u32,
+}
+
+impl Turns {
+    fn tick(&mut self, rig: &mut Rig, raw: Option<&mut RawPeer>) {
+        let game = rig.host.game().unwrap();
+        let active = game.active_player();
+        if game.phase() == Phase::Action && active == self.last_active {
+            self.action_ticks += 1;
+        } else {
+            self.action_ticks = 0;
+        }
+        self.last_active = active;
+        let input = TickInput {
+            buttons: Buttons::empty(),
+            commands: if self.action_ticks == 60 {
+                vec![Command::SkipTurn]
+            } else {
+                Vec::new()
+            },
+        };
+        match (active, raw) {
+            (Some(0), _) => rig.host.set_local_input(input),
+            (Some(2), Some(raw)) => raw.send(&Message::Input { tick: 0, input }),
+            (Some(player), _) => {
+                if let Some(client) = rig.clients.get_mut(usize::from(player) - 1) {
+                    client.set_local_input(input);
+                }
+            }
+            (None, _) => {}
+        }
+        rig.tick();
+    }
+}
+
+fn second_round_turn(game: &sf_game::Game) -> bool {
+    game.round() == 2 && game.phase() == Phase::Action
+}
+
+fn without_player_one() -> Rig {
+    let mut rig = Rig::new(short_rounds());
+    rig.start_match(2);
+    wait_for_action_of(&mut rig, 1);
+    rig.network.sever(1);
+    rig.tick_n(5);
+    rig
+}
+
+fn reach_second_round(rig: &mut Rig, turns: &mut Turns) {
+    for _ in 0..ROUND_LIMIT {
+        if second_round_turn(rig.host.game().unwrap()) {
+            return;
+        }
+        turns.tick(rig, None);
+    }
+    panic!("la manche 2 n'a jamais commencé");
+}
+
+fn assert_survivor_matches(rig: &mut Rig) {
+    rig.pump(500);
+    let host = rig.host.game().unwrap();
+    let survivor = rig.clients[1].game().unwrap();
+    assert_eq!(survivor.tick(), host.tick());
+    assert_eq!(survivor.checksum(), host.checksum());
+    assert_eq!(alive_units(host, 1), 0);
+    assert_eq!(alive_units(survivor, 1), 0);
+}
+
+#[test]
+fn a_departed_player_stays_out_of_the_next_round() {
+    let mut rig = without_player_one();
+    let mut turns = Turns::default();
+    reach_second_round(&mut rig, &mut turns);
+    assert_eq!(alive_units(rig.host.game().unwrap(), 1), 0);
+    assert_survivor_matches(&mut rig);
+    for _ in 0..ROUND_LIMIT {
+        if *rig.host.phase() != HostPhase::Playing {
+            break;
+        }
+        assert_ne!(rig.host.game().unwrap().active_player(), Some(1));
+        turns.tick(&mut rig, None);
+    }
+    assert_eq!(*rig.host.phase(), HostPhase::Over);
+    assert_eq!(rig.host.game().unwrap().phase(), Phase::MatchOver);
+    assert_eq!(rig.host.desynced_peers(), 0);
+    assert_survivor_matches(&mut rig);
+    assert_eq!(*rig.clients[1].phase(), ClientPhase::Over);
+}
+
+#[test]
+fn a_departure_is_sent_once_per_round() {
+    let settings = short_rounds();
+    let mut rig = Rig::new(settings.clone());
+    let mut raw = rig.start_match_with_raw(1, &settings);
+    wait_for_action_of(&mut rig, 1);
+    raw.collect();
+    raw.inbox.clear();
+    rig.network.sever(1);
+    let mut turns = Turns::default();
+    for _ in 0..ROUND_LIMIT {
+        if second_round_turn(rig.host.game().unwrap()) {
+            break;
+        }
+        turns.tick(&mut rig, Some(&mut raw));
+        raw.collect();
+    }
+    assert!(second_round_turn(rig.host.game().unwrap()));
+    rig.tick_n(120);
+    raw.collect();
+    let sent = raw
+        .inbox
+        .iter()
+        .filter(|message| matches!(message, Message::Forfeit { player: 1, .. }))
+        .count();
+    assert_eq!(sent, 2);
+}
+
+#[test]
+fn a_survivor_resynchronised_as_round_two_starts_stays_identical() {
+    let mut rig = without_player_one();
+    rig.network.set_latency(30, 0);
+    let mut turns = Turns::default();
+    let mut corrupted = false;
+    for _ in 0..ROUND_LIMIT {
+        turns.tick(&mut rig, None);
+        let survivor = rig.clients[1].game().unwrap();
+        if survivor.round() == 2 && alive_units(survivor, 1) > 0 {
+            rig.clients[1].corrupt_for_test();
+            corrupted = true;
+            break;
+        }
+    }
+    assert!(corrupted);
+    assert_eq!(rig.host.game().unwrap().phase(), Phase::Drop);
+    for _ in 0..2 * CHECKSUM_INTERVAL {
+        turns.tick(&mut rig, None);
+    }
+    assert_eq!(rig.host.desynced_peers(), 1);
+    assert_survivor_matches(&mut rig);
+    reach_second_round(&mut rig, &mut turns);
+    assert_survivor_matches(&mut rig);
+}
+
+#[test]
+fn the_match_ends_when_the_second_client_leaves_in_round_two() {
+    let mut rig = without_player_one();
+    reach_second_round(&mut rig, &mut Turns::default());
+    rig.network.sever(2);
+    rig.pump(500);
+    rig.tick();
+    assert_eq!(*rig.host.phase(), HostPhase::Over);
 }
 
 #[test]

@@ -1,18 +1,114 @@
-use crate::gfx::{color, faded};
+use crate::anim::{BounceSpring, clamp01, lerp};
+use crate::gfx::{color, faded, mixed};
 use crate::input::FrameInput;
 use crate::layout::Rect as ViewRect;
 use crate::theme::theme;
 use crate::touch::{
-    DpadState, FACE_CONTROLS, PadContext, PadControl, PadLayout, PadPart, PadVisibility,
-    TouchFrame, TouchPoint, TouchTracker, real_input_used,
+    DpadState, FACE_CONTROLS, MouseButtonState, MouseFinger, PadContext, PadControl, PadLayout,
+    PadPart, PadVisibility, TouchFrame, TouchPoint, TouchTracker, real_input_used,
 };
 use crate::touch_settings::{PadOpacity, TouchControls};
 use crate::ui::UiResources;
+use crate::widget_style::{SHADOW, border, button_shadow};
 use raylib::prelude::*;
 use sf_assets::{Icon, Rgba};
 
-const BORDER: f32 = 2.0;
-const CHAT_ICON_SIZE: i32 = 16;
+const PRESS_STIFFNESS: f32 = 900.0;
+const PRESS_DAMPING: f32 = 28.0;
+const PRESS_KICK: f32 = 12.0;
+const PRESS_SQUASH: f32 = 0.08;
+const RIPPLE_SECONDS: f32 = 0.28;
+const RIPPLE_GROWTH: f32 = 0.3;
+const RIPPLE_ALPHA: f32 = 0.6;
+const PIXEL_UNIT: i32 = 2;
+const TILT_UNIT: i32 = 2;
+const ICON_SIZE: i32 = 16;
+const LEGEND_WIDTH: f32 = 1.5;
+const FACE_BODY: f32 = 0.9;
+const BODY_LIFT: f32 = 0.15;
+const FILLED_REST_LIFT: f32 = 0.4;
+const FILLED_HELD_LIFT: f32 = 0.3;
+const RIPPLE_LIFT: f32 = 0.2;
+const CONTROL_SLOTS: usize = PadControl::Fuse as usize + 1;
+const ARM_SIDES: [DpadSide; 4] = [
+    DpadSide::Left,
+    DpadSide::Right,
+    DpadSide::Up,
+    DpadSide::Down,
+];
+const SLOTS: usize = CONTROL_SLOTS + ARM_SIDES.len();
+
+fn control_slot(control: PadControl) -> usize {
+    control as usize
+}
+
+fn arm_slot(side: DpadSide) -> usize {
+    CONTROL_SLOTS + side as usize
+}
+
+#[derive(Clone, Copy, Default)]
+struct PadSlot {
+    spring: BounceSpring,
+    held: bool,
+    ripple_age: Option<f32>,
+}
+
+impl PadSlot {
+    fn update(&mut self, held: bool, dt: f32) {
+        self.ripple_age = self
+            .ripple_age
+            .map(|age| age + dt)
+            .filter(|age| *age < RIPPLE_SECONDS);
+        if held && !self.held {
+            self.spring.velocity += PRESS_KICK;
+            self.ripple_age = (dt < RIPPLE_SECONDS).then_some(0.0);
+        }
+        self.held = held;
+        let target = if held { 1.0 } else { 0.0 };
+        self.spring.step(target, PRESS_STIFFNESS, PRESS_DAMPING, dt);
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct PadAnim {
+    slots: [PadSlot; SLOTS],
+}
+
+impl PadAnim {
+    fn update(&mut self, frame: &TouchFrame, dt: f32) {
+        let mut held = [false; SLOTS];
+        for control in &frame.held_controls {
+            held[control_slot(*control)] = true;
+        }
+        for side in ARM_SIDES {
+            held[arm_slot(side)] = side_held(frame.dpad, side);
+        }
+        for (slot, held) in self.slots.iter_mut().zip(held) {
+            slot.update(held, dt);
+        }
+    }
+
+    fn press(&self, slot: usize) -> f32 {
+        self.slots[slot].spring.value
+    }
+
+    fn ripple(&self, slot: usize) -> Option<f32> {
+        self.slots[slot]
+            .ripple_age
+            .map(|age| clamp01(age / RIPPLE_SECONDS))
+    }
+
+    fn tilt(&self, scale: i32) -> (i32, i32) {
+        let reach = (TILT_UNIT * scale) as f32;
+        let lean = |toward: DpadSide, away: DpadSide| {
+            ((self.press(arm_slot(toward)) - self.press(arm_slot(away))) * reach).round() as i32
+        };
+        (
+            lean(DpadSide::Right, DpadSide::Left),
+            lean(DpadSide::Down, DpadSide::Up),
+        )
+    }
+}
 
 #[cfg(target_os = "emscripten")]
 fn read_points(rl: &RaylibHandle) -> Vec<TouchPoint> {
@@ -42,8 +138,10 @@ pub struct PadSpec<'a> {
 pub struct TouchRuntime {
     tracker: TouchTracker,
     visibility: PadVisibility,
+    mouse: MouseFinger,
     shown: bool,
     frame: TouchFrame,
+    anim: PadAnim,
 }
 
 impl TouchRuntime {
@@ -54,7 +152,25 @@ impl TouchRuntime {
         controls: TouchControls,
         pad: Option<PadSpec>,
     ) -> &TouchFrame {
-        let points = read_points(rl);
+        if pad.is_none() {
+            self.anim = PadAnim::default();
+        }
+        let mut points = read_points(rl);
+        match pad.as_ref().filter(|_| points.is_empty()) {
+            Some(spec) => {
+                let button = MouseButtonState {
+                    position: input.mouse,
+                    down: input.left_down,
+                    pressed: input.left_pressed,
+                };
+                let on_pad = spec
+                    .layout
+                    .hit(input.mouse, spec.blocked.as_ref())
+                    .is_some();
+                points.extend(self.mouse.update(controls, button, on_pad));
+            }
+            None => self.mouse.release(),
+        }
         let touching = !points.is_empty();
         let real_input = !touching && real_input_used(input);
         self.shown = self
@@ -77,83 +193,201 @@ impl TouchRuntime {
     pub fn frame(&self) -> &TouchFrame {
         &self.frame
     }
-}
 
-struct Palette {
-    body: Rgba,
-    pressed: Rgba,
-    edge: Rgba,
-    edge_pressed: Rgba,
-    glyph: Rgba,
-}
+    pub fn animate(&mut self, dt: f32) {
+        self.anim.update(&self.frame, dt);
+    }
 
-fn palette(opacity: PadOpacity) -> Palette {
-    let colors = theme();
-    let rest = opacity.resting_alpha();
-    let held = opacity.pressed_alpha();
-    Palette {
-        body: faded(colors.text_dim, rest),
-        pressed: faded(colors.text_dim, held),
-        edge: faded(colors.text_dim, (rest + 0.2).min(1.0)),
-        edge_pressed: faded(colors.text_dim, (held + 0.2).min(1.0)),
-        glyph: faded(colors.text, (held + 0.1).min(1.0)),
+    pub fn anim(&self) -> &PadAnim {
+        &self.anim
     }
 }
 
-fn rectangle(rect: &ViewRect) -> Rectangle {
-    Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32)
+struct Skin {
+    body: Rgba,
+    edge: Rgba,
+    glyph: Rgba,
+    shadow: Rgba,
+    ripple: Rgba,
 }
 
-fn box_button(d: &mut impl RaylibDraw, rect: &ViewRect, held: bool, palette: &Palette) {
-    let (body, edge) = if held {
-        (palette.pressed, palette.edge_pressed)
+fn skin(opacity: PadOpacity, filled: bool, press: f32) -> Skin {
+    let colors = theme();
+    let amount = clamp01(press);
+    let (rest_lift, held_lift) = if filled {
+        (FILLED_REST_LIFT, FILLED_HELD_LIFT)
     } else {
-        (palette.body, palette.edge)
+        (BODY_LIFT, 0.0)
     };
-    d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(body));
-    d.draw_rectangle_lines_ex(rectangle(rect), BORDER, color(edge));
+    let rest = (opacity.resting_alpha() + rest_lift).min(1.0);
+    let held = (opacity.pressed_alpha() + held_lift).min(1.0);
+    let alpha = lerp(rest, held, amount);
+    let base = if filled { colors.accent } else { colors.button };
+    let glyph = if filled {
+        colors.background
+    } else {
+        mixed(colors.text, colors.background, amount)
+    };
+    Skin {
+        body: faded(mixed(base, colors.accent, amount), alpha),
+        edge: faded(colors.background, (alpha + 0.2).min(1.0)),
+        glyph,
+        shadow: faded(SHADOW, opacity.resting_alpha()),
+        ripple: faded(
+            colors.accent,
+            (opacity.pressed_alpha() + RIPPLE_LIFT).min(1.0),
+        ),
+    }
 }
 
-fn label_button(
-    d: &mut impl RaylibDraw,
-    ui: &UiResources,
-    scale: i32,
-    rect: &ViewRect,
-    text: &str,
-    held: bool,
-    palette: &Palette,
-) {
-    box_button(d, rect, held, palette);
-    ui.draw_centered(d, text, rect, scale, palette.glyph);
+fn ripple_tint(skin: &Skin, progress: f32) -> Rgba {
+    faded(skin.ripple, RIPPLE_ALPHA * (1.0 - progress))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sunk {
+    body: ViewRect,
+    shadow: i32,
+}
+
+fn sink_offset(press: f32, shadow: i32) -> i32 {
+    (shadow as f32 * clamp01(press)).round() as i32
+}
+
+fn scaled_rect(rect: ViewRect, factor: f32) -> ViewRect {
+    let w = (rect.w as f32 * factor).round() as i32;
+    let h = (rect.h as f32 * factor).round() as i32;
+    ViewRect {
+        x: rect.x + (rect.w - w) / 2,
+        y: rect.y + (rect.h - h) / 2,
+        w,
+        h,
+    }
+}
+
+fn sink(rest: ViewRect, press: f32, shadow: i32) -> Sunk {
+    let offset = sink_offset(press, shadow);
+    let body = scaled_rect(rest, 1.0 - PRESS_SQUASH * press);
+    Sunk {
+        body: ViewRect {
+            y: body.y + offset,
+            ..body
+        },
+        shadow: shadow - offset,
+    }
+}
+
+fn half_height(radius: f32, x: i32, pixel: i32) -> i32 {
+    let left = x as f32;
+    let right = (x + pixel) as f32;
+    if left.abs() > radius || right.abs() > radius {
+        return 0;
+    }
+    let middle = (left + right) / 2.0;
+    let square = radius * radius - middle * middle;
+    (square.max(0.0).sqrt() / pixel as f32).floor() as i32 * pixel
+}
+
+fn disc_columns(radius: f32, pixel: i32) -> impl Iterator<Item = (i32, i32)> {
+    let per_side = (radius / pixel as f32).floor() as i32;
+    (-per_side..per_side)
+        .map(move |column| {
+            let x = column * pixel;
+            (x, half_height(radius, x, pixel))
+        })
+        .filter(|(_, half)| *half > 0)
+}
+
+fn fill(d: &mut impl RaylibDraw, x: i32, y: i32, w: i32, h: i32, tint: Rgba) {
+    if w > 0 && h > 0 {
+        d.draw_rectangle(x, y, w, h, color(tint));
+    }
+}
+
+fn outline(d: &mut impl RaylibDraw, rect: &ViewRect, thickness: i32, tint: Rgba) {
+    let side = rect.h - 2 * thickness;
+    fill(d, rect.x, rect.y, rect.w, thickness, tint);
+    fill(
+        d,
+        rect.x,
+        rect.y + rect.h - thickness,
+        rect.w,
+        thickness,
+        tint,
+    );
+    fill(d, rect.x, rect.y + thickness, thickness, side, tint);
+    fill(
+        d,
+        rect.x + rect.w - thickness,
+        rect.y + thickness,
+        thickness,
+        side,
+        tint,
+    );
+}
+
+fn inner_half(radius: f32, x: i32, pixel: i32, thickness: i32) -> i32 {
+    half_height(radius - thickness as f32, x, pixel)
+        .min(half_height(radius, x, pixel) - thickness)
+        .max(0)
+}
+
+struct Disc {
+    center: (i32, i32),
+    radius: f32,
+    pixel: i32,
+}
+
+impl Disc {
+    fn columns(&self, thickness: i32) -> impl Iterator<Item = (i32, i32, i32)> {
+        let (radius, pixel, left) = (self.radius, self.pixel, self.center.0);
+        disc_columns(radius, pixel)
+            .map(move |(x, outer)| (left + x, outer, inner_half(radius, x, pixel, thickness)))
+    }
+
+    fn ring(&self, d: &mut impl RaylibDraw, thickness: i32, tint: Rgba) {
+        let cy = self.center.1;
+        for (x, outer, inner) in self.columns(thickness) {
+            if inner > 0 {
+                fill(d, x, cy - outer, self.pixel, outer - inner, tint);
+                fill(d, x, cy + inner, self.pixel, outer - inner, tint);
+            } else {
+                fill(d, x, cy - outer, self.pixel, 2 * outer, tint);
+            }
+        }
+    }
+
+    fn body(&self, d: &mut impl RaylibDraw, thickness: i32, tint: Rgba) {
+        let cy = self.center.1;
+        for (x, _, inner) in self.columns(thickness) {
+            fill(d, x, cy - inner, self.pixel, 2 * inner, tint);
+        }
+    }
+
+    fn shadow(&self, d: &mut impl RaylibDraw, drop: i32, tint: Rgba) {
+        let cy = self.center.1;
+        for (x, outer) in disc_columns(self.radius, self.pixel) {
+            let top = (cy + outer).max(cy - outer + drop);
+            let height = cy + outer + drop - top;
+            fill(d, self.center.0 + x, top, self.pixel, height, tint);
+        }
+    }
 }
 
 fn dpad_arms(center: (f32, f32), size: f32) -> [(ViewRect, DpadSide); 4] {
-    let thickness = size / 3.0;
-    let half = thickness / 2.0;
-    let reach = (size - thickness) / 2.0;
-    let arm = |x: f32, y: f32, w: f32, h: f32| ViewRect {
-        x: x.round() as i32,
-        y: y.round() as i32,
-        w: w.round() as i32,
-        h: h.round() as i32,
-    };
+    let thickness = (size / 3.0).round() as i32;
+    let reach = ((size - thickness as f32) / 2.0).round() as i32;
+    let left = center.0.round() as i32 - thickness / 2;
+    let top = center.1.round() as i32 - thickness / 2;
+    let arm = |x: i32, y: i32, w: i32, h: i32| ViewRect { x, y, w, h };
     [
+        (arm(left - reach, top, reach, thickness), DpadSide::Left),
         (
-            arm(center.0 - size / 2.0, center.1 - half, reach, thickness),
-            DpadSide::Left,
-        ),
-        (
-            arm(center.0 + half, center.1 - half, reach, thickness),
+            arm(left + thickness, top, reach, thickness),
             DpadSide::Right,
         ),
-        (
-            arm(center.0 - half, center.1 - size / 2.0, thickness, reach),
-            DpadSide::Up,
-        ),
-        (
-            arm(center.0 - half, center.1 + half, thickness, reach),
-            DpadSide::Down,
-        ),
+        (arm(left, top - reach, thickness, reach), DpadSide::Up),
+        (arm(left, top + thickness, thickness, reach), DpadSide::Down),
     ]
 }
 
@@ -177,51 +411,129 @@ fn side_held(state: DpadState, side: DpadSide) -> bool {
 fn chevron(side: DpadSide, rect: &ViewRect) -> [Vector2; 3] {
     let cx = rect.x as f32 + rect.w as f32 / 2.0;
     let cy = rect.y as f32 + rect.h as f32 / 2.0;
-    let r = rect.w.min(rect.h) as f32 * 0.22;
-    let (tip, a, b) = match side {
-        DpadSide::Left => ((-r, 0.0), (r, -r), (r, r)),
-        DpadSide::Right => ((r, 0.0), (-r, r), (-r, -r)),
-        DpadSide::Up => ((0.0, -r), (-r, r), (r, r)),
-        DpadSide::Down => ((0.0, r), (r, -r), (-r, -r)),
+    let r = rect.w.min(rect.h) as f32 * 0.25;
+    let points = match side {
+        DpadSide::Left => [(-r, 0.0), (r, r), (r, -r)],
+        DpadSide::Right => [(r, 0.0), (-r, -r), (-r, r)],
+        DpadSide::Up => [(0.0, -r), (-r, r), (r, r)],
+        DpadSide::Down => [(0.0, r), (r, -r), (-r, -r)],
     };
-    [
-        Vector2::new(cx + tip.0, cy + tip.1),
-        Vector2::new(cx + a.0, cy + a.1),
-        Vector2::new(cx + b.0, cy + b.1),
-    ]
+    points.map(|(x, y)| Vector2::new(cx + x, cy + y))
 }
 
-fn draw_dpad(d: &mut impl RaylibDraw, layout: &PadLayout, state: DpadState, palette: &Palette) {
-    let center = layout.dpad.center;
-    let size = layout.dpad.size;
-    let thickness = (size / 3.0).round() as i32;
-    let hub = ViewRect {
-        x: (center.0 - size / 6.0).round() as i32,
-        y: (center.1 - size / 6.0).round() as i32,
-        w: thickness,
-        h: thickness,
+fn moved(rect: ViewRect, offset: (i32, i32)) -> ViewRect {
+    ViewRect {
+        x: rect.x + offset.0,
+        y: rect.y + offset.1,
+        ..rect
+    }
+}
+
+fn arm_outline(
+    d: &mut impl RaylibDraw,
+    rect: &ViewRect,
+    side: DpadSide,
+    thickness: i32,
+    tint: Rgba,
+) {
+    let t = thickness;
+    let ViewRect { x, y, w, h } = *rect;
+    match side {
+        DpadSide::Left => {
+            fill(d, x, y, w, t, tint);
+            fill(d, x, y + h - t, w, t, tint);
+            fill(d, x, y + t, t, h - 2 * t, tint);
+        }
+        DpadSide::Right => {
+            fill(d, x, y, w, t, tint);
+            fill(d, x, y + h - t, w, t, tint);
+            fill(d, x + w - t, y + t, t, h - 2 * t, tint);
+        }
+        DpadSide::Up => {
+            fill(d, x, y, t, h, tint);
+            fill(d, x + w - t, y, t, h, tint);
+            fill(d, x + t, y, w - 2 * t, t, tint);
+        }
+        DpadSide::Down => {
+            fill(d, x, y, t, h, tint);
+            fill(d, x + w - t, y, t, h, tint);
+            fill(d, x + t, y + h - t, w - 2 * t, t, tint);
+        }
+    }
+}
+
+fn arm_body(rect: &ViewRect, side: DpadSide, thickness: i32) -> ViewRect {
+    let t = thickness;
+    let ViewRect { x, y, w, h } = *rect;
+    let (x, y, w, h) = match side {
+        DpadSide::Left => (x + t, y + t, w - t, h - 2 * t),
+        DpadSide::Right => (x, y + t, w - t, h - 2 * t),
+        DpadSide::Up => (x + t, y + t, w - 2 * t, h - t),
+        DpadSide::Down => (x + t, y, w - 2 * t, h - t),
     };
-    box_button(d, &hub, false, palette);
-    for (rect, side) in dpad_arms(center, size) {
-        box_button(d, &rect, side_held(state, side), palette);
+    ViewRect { x, y, w, h }
+}
+
+fn draw_hub(d: &mut impl RaylibDraw, hub: ViewRect, thickness: i32, skin: &Skin) {
+    let t = thickness;
+    let ViewRect { x, y, w, h } = hub;
+    fill(d, x + t, y, w - 2 * t, h, skin.body);
+    fill(d, x, y + t, t, h - 2 * t, skin.body);
+    fill(d, x + w - t, y + t, t, h - 2 * t, skin.body);
+    for corner_x in [x, x + w - t] {
+        for corner_y in [y, y + h - t] {
+            fill(d, corner_x, corner_y, t, t, skin.edge);
+        }
+    }
+}
+
+fn draw_dpad(d: &mut impl RaylibDraw, view: &PadView) {
+    let tilt = view.anim.tilt(view.scale);
+    let thickness = border(view.scale);
+    let arms = dpad_arms(view.layout.dpad.center, view.layout.dpad.size)
+        .map(|(rect, side)| (moved(rect, tilt), side));
+    let [(left, _), (right, _), (up, _), (down, _)] = arms;
+    let hub = ViewRect {
+        x: up.x,
+        y: left.y,
+        w: up.w,
+        h: left.h,
+    };
+    let resting = skin(view.opacity, false, 0.0);
+    let drop = (button_shadow(view.scale) - tilt.1.max(0)).max(0);
+    for rect in [left, right, down] {
+        fill(d, rect.x, rect.y + rect.h, rect.w, drop, resting.shadow);
+    }
+    draw_hub(d, hub, thickness, &resting);
+    for (rect, side) in arms {
+        let arm = skin(view.opacity, false, view.anim.press(arm_slot(side)));
+        let body = arm_body(&rect, side, thickness);
+        fill(d, body.x, body.y, body.w, body.h, arm.body);
+        arm_outline(d, &rect, side, thickness, arm.edge);
         let [tip, a, b] = chevron(side, &rect);
-        d.draw_triangle_lines(tip, a, b, color(palette.glyph));
+        d.draw_triangle(tip, a, b, color(arm.glyph));
+    }
+    for (rect, side) in arms {
+        if let Some(progress) = view.anim.ripple(arm_slot(side)) {
+            let grown = scaled_rect(rect, 1.0 + RIPPLE_GROWTH * progress);
+            let tint = ripple_tint(&resting, progress);
+            outline(d, &grown, PIXEL_UNIT * view.scale, tint);
+        }
     }
 }
 
 fn glyph_stroke(radius: f32) -> f32 {
-    (radius * 0.12).max(BORDER)
+    (radius * 0.12).max(PIXEL_UNIT as f32)
 }
 
-fn draw_glyph(
+fn draw_symbol(
     d: &mut impl RaylibDraw,
     control: PadControl,
     center: Vector2,
-    radius: f32,
+    reach: f32,
+    stroke: f32,
     tint: Rgba,
 ) {
-    let reach = radius * 0.45;
-    let stroke = glyph_stroke(radius);
     let tint = color(tint);
     match control {
         PadControl::Cross => {
@@ -268,27 +580,182 @@ fn draw_glyph(
     }
 }
 
-fn draw_face(d: &mut impl RaylibDraw, layout: &PadLayout, held: &[PadControl], palette: &Palette) {
+fn face_legend(control: PadControl) -> Option<&'static str> {
+    match control {
+        PadControl::Cross => Some("Tir"),
+        PadControl::Circle => Some("Saut"),
+        PadControl::Square => Some("Salto"),
+        PadControl::Triangle => Some("Arme"),
+        _ => None,
+    }
+}
+
+fn body_radius(radius: f32) -> f32 {
+    radius * FACE_BODY
+}
+
+fn legend_scale(radius: f32, scale: i32, width_of: impl Fn(&str, i32) -> i32) -> Option<i32> {
+    (1..=scale).rev().find(|size| {
+        FACE_CONTROLS
+            .iter()
+            .filter_map(|control| face_legend(*control))
+            .all(|text| width_of(text, *size) as f32 <= radius * LEGEND_WIDTH)
+    })
+}
+
+fn legend_top(disc: &Disc, thickness: i32, margin: i32, text: (i32, i32)) -> i32 {
+    let (width, height) = text;
+    let half = (width + 1) / 2;
+    let column = (half - 1).max(0) / disc.pixel * disc.pixel;
+    let edge = inner_half(disc.radius, column, disc.pixel, thickness);
+    let preferred = (disc.radius * 0.2).round() as i32;
+    preferred.min(edge - margin - height)
+}
+
+fn draw_face(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
+    let rest_radius = body_radius(view.layout.face.radius);
+    let size = legend_scale(rest_radius, view.scale, |text, size| {
+        ui.text_width(text, size)
+    });
     for control in FACE_CONTROLS {
-        let Some(center) = layout.face.button_center(control) else {
+        let Some(center) = view.layout.face.button_center(control) else {
             continue;
         };
-        let center = Vector2::new(center.0, center.1);
-        let radius = layout.face.radius;
-        let (body, edge) = if held.contains(&control) {
-            (palette.pressed, palette.edge_pressed)
-        } else {
-            (palette.body, palette.edge)
+        let slot = control_slot(control);
+        let press = view.anim.press(slot);
+        let look = skin(view.opacity, control == PadControl::Cross, press);
+        let shadow = button_shadow(view.scale);
+        let offset = sink_offset(press, shadow);
+        let radius = rest_radius * (1.0 - PRESS_SQUASH * press);
+        let (cx, cy) = (center.0.round() as i32, center.1.round() as i32 + offset);
+        let disc = Disc {
+            center: (cx, cy),
+            radius,
+            pixel: PIXEL_UNIT * view.scale,
         };
-        d.draw_circle_v(center, radius, color(body));
-        d.draw_ring(center, radius - BORDER, radius, 0.0, 360.0, 32, color(edge));
-        draw_glyph(d, control, center, radius, palette.glyph);
+        disc.shadow(d, shadow - offset, look.shadow);
+        disc.ring(d, border(view.scale), look.edge);
+        disc.body(d, border(view.scale), look.body);
+        let legend = face_legend(control).zip(size).map(|(text, size)| {
+            let extent = (ui.text_width(text, size), ui.text_size(size));
+            let top = legend_top(&disc, border(view.scale), view.scale, extent);
+            (text, size, extent.0, top)
+        });
+        let (symbol_y, reach) = match legend {
+            Some((_, _, _, top)) => {
+                let reach = radius * 0.32;
+                let clear = top as f32 - reach - view.scale as f32;
+                (cy as f32 + (-radius * 0.25).min(clear), reach)
+            }
+            None => (cy as f32, radius * 0.45),
+        };
+        draw_symbol(
+            d,
+            control,
+            Vector2::new(cx as f32, symbol_y),
+            reach,
+            glyph_stroke(radius),
+            look.glyph,
+        );
+        if let Some((text, size, width, top)) = legend {
+            ui.draw_text(d, text, (cx - width / 2, cy + top), size, look.glyph);
+        }
+        if let Some(progress) = view.anim.ripple(slot) {
+            let ring = Disc {
+                radius: rest_radius * (1.0 + RIPPLE_GROWTH * progress),
+                ..disc
+            };
+            ring.ring(d, ring.pixel, ripple_tint(&look, progress));
+        }
+    }
+}
+
+fn fuse_digit(seconds: u8) -> &'static str {
+    match seconds {
+        1 => "1",
+        2 => "2",
+        3 => "3",
+        4 => "4",
+        _ => "5",
+    }
+}
+
+fn draw_content(
+    d: &mut impl RaylibDraw,
+    ui: &UiResources,
+    view: &PadView,
+    control: PadControl,
+    body: &ViewRect,
+    (tint, icon_scale): (Rgba, i32),
+) {
+    let icon = |d: &mut _, rect: &ViewRect, icon| ui.draw_glyph(d, rect, icon, tint, icon_scale);
+    match control {
+        PadControl::L1 => icon(d, body, Icon::Minus),
+        PadControl::R1 => icon(d, body, Icon::Plus),
+        PadControl::Options => icon(d, body, Icon::Pause),
+        PadControl::Chat => icon(d, body, Icon::MessageCircle),
+        PadControl::L2 => {
+            let text = if ui.text_width("Précis", view.scale) < body.w {
+                "Précis"
+            } else {
+                "L2"
+            };
+            ui.draw_centered(d, text, body, view.scale, tint);
+        }
+        PadControl::Fuse => {
+            let digit = fuse_digit(view.fuse_seconds);
+            let side = ICON_SIZE * icon_scale;
+            let gap = PIXEL_UNIT * view.scale;
+            let width = side + gap + ui.text_width(digit, view.scale);
+            let start = body.x + (body.w - width) / 2;
+            let slot = ViewRect {
+                x: start,
+                w: side,
+                ..*body
+            };
+            icon(d, &slot, Icon::Timer);
+            let y = body.y + (body.h - ui.text_size(view.scale)) / 2;
+            ui.draw_text(d, digit, (start + side + gap, y), view.scale, tint);
+        }
+        PadControl::Cross | PadControl::Circle | PadControl::Square | PadControl::Triangle => {}
+    }
+}
+
+fn draw_button(
+    d: &mut impl RaylibDraw,
+    ui: &UiResources,
+    view: &PadView,
+    control: PadControl,
+    rect: ViewRect,
+) {
+    let slot = control_slot(control);
+    let press = view.anim.press(slot);
+    let look = skin(view.opacity, false, press);
+    let sunk = sink(rect, press, button_shadow(view.scale));
+    let body = sunk.body;
+    let thickness = border(view.scale);
+    fill(d, body.x, body.y + body.h, body.w, sunk.shadow, look.shadow);
+    outline(d, &body, thickness, look.edge);
+    fill(
+        d,
+        body.x + thickness,
+        body.y + thickness,
+        body.w - 2 * thickness,
+        body.h - 2 * thickness,
+        look.body,
+    );
+    let icon_scale = (rect.h / ICON_SIZE).clamp(1, view.scale);
+    draw_content(d, ui, view, control, &body, (look.glyph, icon_scale));
+    if let Some(progress) = view.anim.ripple(slot) {
+        let grown = scaled_rect(rect, 1.0 + RIPPLE_GROWTH * progress);
+        let tint = ripple_tint(&look, progress);
+        outline(d, &grown, PIXEL_UNIT * view.scale, tint);
     }
 }
 
 pub struct PadView<'a> {
     pub layout: &'a PadLayout,
-    pub frame: &'a TouchFrame,
+    pub anim: &'a PadAnim,
     pub blocked: Option<ViewRect>,
     pub opacity: PadOpacity,
     pub fuse_seconds: u8,
@@ -296,47 +763,203 @@ pub struct PadView<'a> {
 }
 
 pub fn draw_pad(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
-    let palette = palette(view.opacity);
     let enabled = view.layout.enabled_parts(view.blocked.as_ref());
     for (part, rect) in enabled {
         match part {
-            PadPart::Dpad => draw_dpad(d, view.layout, view.frame.dpad, &palette),
-            PadPart::Face => draw_face(d, view.layout, &view.frame.held_controls, &palette),
-            PadPart::Button(control) => {
-                let held = view.frame.held_controls.contains(&control);
-                if control == PadControl::Chat {
-                    box_button(d, &rect, held, &palette);
-                    let icon_scale = (rect.h / CHAT_ICON_SIZE).clamp(1, view.scale);
-                    ui.draw_glyph(d, &rect, Icon::MessageCircle, palette.glyph, icon_scale);
-                    continue;
-                }
-                let text = button_text(control, view.fuse_seconds);
-                let fitted = if ui.text_width(&text, view.scale) < rect.w {
-                    text
-                } else {
-                    short_text(control, view.fuse_seconds)
-                };
-                label_button(d, ui, view.scale, &rect, &fitted, held, &palette);
-            }
+            PadPart::Dpad => draw_dpad(d, view),
+            PadPart::Face => draw_face(d, ui, view),
+            PadPart::Button(control) => draw_button(d, ui, view, control, rect),
         }
     }
 }
 
-fn button_text(control: PadControl, fuse_seconds: u8) -> String {
-    match control {
-        PadControl::L1 => "L1".to_string(),
-        PadControl::R1 => "R1".to_string(),
-        PadControl::L2 => "L2".to_string(),
-        PadControl::Options => "Options".to_string(),
-        PadControl::Fuse => format!("Mèche {fuse_seconds}"),
-        _ => String::new(),
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::anim::motion_dt;
+    use crate::touch::pad_layout;
 
-fn short_text(control: PadControl, fuse_seconds: u8) -> String {
-    match control {
-        PadControl::Options => "II".to_string(),
-        PadControl::Fuse => fuse_seconds.to_string(),
-        other => button_text(other, fuse_seconds),
+    const FRAME: f32 = 1.0 / 60.0;
+
+    fn holding(control: PadControl) -> TouchFrame {
+        TouchFrame {
+            held_controls: vec![control],
+            ..TouchFrame::default()
+        }
+    }
+
+    #[test]
+    fn disc_columns_are_symmetric_and_stay_inside_the_radius() {
+        for radius in [9.0_f32, 29.6, 45.6] {
+            for pixel in [2, 4] {
+                let columns: Vec<(i32, i32)> = disc_columns(radius, pixel).collect();
+                assert!(!columns.is_empty());
+                for (x, half) in &columns {
+                    assert!(columns.contains(&(-x - pixel, *half)));
+                    assert!(*half > 0 && *half as f32 <= radius);
+                    assert!(x.abs() as f32 <= radius);
+                    assert!((x + pixel).abs() as f32 <= radius);
+                }
+            }
+        }
+    }
+
+    fn legend_width(text: &str, size: i32) -> i32 {
+        let width = match text {
+            "Tir" => 12,
+            "Salto" => 25,
+            _ => 22,
+        };
+        width * size
+    }
+
+    #[test]
+    fn face_legends_share_the_largest_scale_that_fits() {
+        assert_eq!(legend_scale(27.4, 2, legend_width), Some(1));
+        assert_eq!(legend_scale(82.0, 2, legend_width), Some(2));
+        assert_eq!(legend_scale(10.0, 2, legend_width), None);
+    }
+
+    #[test]
+    fn face_bodies_and_their_shadows_never_touch() {
+        for screen in [(640, 360), (844, 390), (932, 430), (1280, 720)] {
+            let face = pad_layout(screen, 22, 36).face;
+            let spacing = face.offset * std::f32::consts::SQRT_2;
+            for scale in [1, 2] {
+                let span = 2.0 * body_radius(face.radius) + button_shadow(scale) as f32;
+                assert!(span < spacing, "{screen:?} {scale} {span} {spacing}");
+            }
+        }
+    }
+
+    #[test]
+    fn face_legends_stay_off_the_bottom_edge() {
+        for height in [360, 375, 390, 430, 600, 768, 1024] {
+            for scale in [1, 2] {
+                let radius = body_radius(pad_layout((height * 2, height), 22, 36).face.radius);
+                let Some(size) = legend_scale(radius, scale, legend_width) else {
+                    continue;
+                };
+                let disc = Disc {
+                    center: (0, 0),
+                    radius,
+                    pixel: PIXEL_UNIT * scale,
+                };
+                for text in ["Tir", "Saut", "Salto", "Arme"] {
+                    let width = legend_width(text, size);
+                    let text_height = 10 * size;
+                    let top = legend_top(&disc, border(scale), scale, (width, text_height));
+                    for (x, _, inner) in disc.columns(border(scale)) {
+                        if x < (width + 1) / 2 && x + disc.pixel > -(width / 2) {
+                            assert!(
+                                top + text_height + scale <= inner,
+                                "{height} {scale} {text} {top} {inner}"
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn luminance(tint: Rgba) -> f32 {
+        let linear = |channel: u8| {
+            let value = f32::from(channel) / 255.0;
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(tint.r) + 0.7152 * linear(tint.g) + 0.0722 * linear(tint.b)
+    }
+
+    fn over(top: Rgba, under: Rgba) -> Rgba {
+        let solid = Rgba { a: 255, ..top };
+        mixed(under, solid, f32::from(top.a) / 255.0)
+    }
+
+    #[test]
+    fn the_fire_symbol_contrasts_with_its_body_on_any_sky() {
+        let skies = [theme().background, Rgba::hex(0xb8c8e0)];
+        for opacity in [PadOpacity::Low, PadOpacity::Medium, PadOpacity::High] {
+            for press in [0.0, 1.0] {
+                let look = skin(opacity, true, press);
+                for sky in skies {
+                    let body = over(look.body, sky);
+                    let glyph = over(look.glyph, body);
+                    let (a, b) = (luminance(body) + 0.05, luminance(glyph) + 0.05);
+                    let ratio = a.max(b) / a.min(b);
+                    assert!(ratio >= 3.0, "{opacity:?} {press} {sky:?} {ratio}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_sunk_button_stays_within_its_resting_place_and_shadow() {
+        let rest = ViewRect {
+            x: 27,
+            y: 30,
+            w: 78,
+            h: 35,
+        };
+        for scale in [1, 2] {
+            let shadow = button_shadow(scale);
+            for step in 0..=15 {
+                let sunk = sink(rest, step as f32 / 10.0, shadow);
+                assert!(sunk.body.x >= rest.x && sunk.body.y >= rest.y);
+                assert!(sunk.body.x + sunk.body.w <= rest.x + rest.w);
+                assert!(sunk.body.y + sunk.body.h + sunk.shadow <= rest.y + rest.h + shadow);
+            }
+        }
+        let up = sink(rest, 0.0, 4);
+        assert_eq!((up.body, up.shadow), (rest, 4));
+        assert_eq!(sink(rest, 1.0, 4).shadow, 0);
+    }
+
+    #[test]
+    fn a_brief_press_stays_visible_then_settles() {
+        let mut anim = PadAnim::default();
+        let slot = control_slot(PadControl::Circle);
+        anim.update(&holding(PadControl::Circle), FRAME);
+        assert_eq!(anim.ripple(slot), Some(0.0));
+        let mut peak = 0.0_f32;
+        for _ in 0..6 {
+            anim.update(&TouchFrame::default(), FRAME);
+            peak = peak.max(anim.press(slot));
+        }
+        assert!(peak > 0.2, "{peak}");
+        for _ in 0..120 {
+            anim.update(&TouchFrame::default(), FRAME);
+        }
+        assert_eq!(anim.press(slot), 0.0);
+        assert_eq!(anim.ripple(slot), None);
+    }
+
+    #[test]
+    fn without_animations_a_press_is_instant_and_has_no_ripple() {
+        let mut anim = PadAnim::default();
+        let slot = control_slot(PadControl::Cross);
+        let instant = motion_dt(FRAME, false);
+        anim.update(&holding(PadControl::Cross), instant);
+        assert_eq!((anim.press(slot), anim.ripple(slot)), (1.0, None));
+        anim.update(&TouchFrame::default(), instant);
+        assert_eq!(anim.press(slot), 0.0);
+    }
+
+    #[test]
+    fn the_dpad_tilts_toward_the_held_arms() {
+        let mut anim = PadAnim::default();
+        let frame = TouchFrame {
+            dpad: DpadState {
+                left: true,
+                down: true,
+                ..DpadState::default()
+            },
+            ..TouchFrame::default()
+        };
+        anim.update(&frame, motion_dt(FRAME, false));
+        assert_eq!(anim.tilt(2), (-4, 4));
     }
 }

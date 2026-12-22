@@ -6,7 +6,12 @@
 	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import { trackAudioContexts } from '#lib/play/audio.ts';
 	import { leaveAction } from '#lib/play/leave.ts';
-	import { PORTRAIT_QUERY, enterFullscreen, lockViewport } from '#lib/play/mobile.ts';
+	import {
+		PORTRAIT_QUERY,
+		enterFullscreen,
+		lockViewport,
+		splitLiftedTouches
+	} from '#lib/play/mobile.ts';
 
 	type Phase = 'loading' | 'playing' | 'error';
 
@@ -51,12 +56,14 @@
 			portrait = event.matches;
 		};
 		orientation.addEventListener('change', onOrientation);
-		const onFirstTouch = () => {
+		const onFirstTouch = (event: Event) => {
+			if (!event.isTrusted) return;
 			window.removeEventListener('touchend', onFirstTouch, true);
 			enterFullscreen(document.documentElement);
 		};
 		window.addEventListener('touchend', onFirstTouch, true);
 
+		const unsplit = splitLiftedTouches(canvas);
 		const audio = trackAudioContexts(window);
 		window.sandfightQuit = quit;
 		window.Module = {
@@ -91,6 +98,7 @@
 			window.removeEventListener('keydown', onKeydown, true);
 			window.removeEventListener('touchend', onFirstTouch, true);
 			orientation.removeEventListener('change', onOrientation);
+			unsplit();
 			unlockViewport();
 			audio.silence();
 			audio.restore();

@@ -1,13 +1,19 @@
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
-use crate::game::Game;
+use crate::game::{Game, Phase};
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::scene::MapScene;
+use crate::time_split::TimeStage;
+use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
 use crate::unit::{Facing, Motion, Unit};
-use sf_core::{Fx, FxVec2, StateHasher};
+use crate::weapon::WeaponKind;
+use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 
-const SAVE_VERSION: u8 = 8;
+const SAVE_VERSION: u8 = 9;
 const HEALTH_CRATE_CODE: u8 = 255;
+pub(crate) const MAX_FROZEN: usize = 16 * 1024 * 1024;
+const MAX_TICK: u64 = 1 << 48;
+const MAX_COUNTER: u32 = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum LoadError {
@@ -81,6 +87,7 @@ impl Game {
         hasher.write_u32(self.round);
         hasher.write_u32(self.drawn_rounds);
         self.write_arsenal(&mut hasher);
+        self.write_time_split(&mut hasher);
         hasher.write_u64(self.world.checksum());
         hasher.finish()
     }
@@ -90,9 +97,24 @@ impl Game {
             Some(drill) => {
                 hasher.write_u8(1);
                 hasher.write_u8(drill.unit);
-                hasher.write_u32(drill.ticks_left);
                 hasher.write_u8(drill.dx as u8);
                 hasher.write_u8(drill.dy as u8);
+            }
+            None => hasher.write_u8(0),
+        }
+        match &self.rope {
+            Some(rope) => {
+                hasher.write_u8(1);
+                hasher.write_u8(rope.unit);
+                write_fx(hasher, rope.length);
+                hasher.write_u32(rope.anchors.len() as u32);
+                for anchor in &rope.anchors {
+                    hasher.write_i32(anchor.cell.x);
+                    hasher.write_i32(anchor.cell.y);
+                    hasher.write_i32(anchor.hook.x);
+                    hasher.write_i32(anchor.hook.y);
+                    hasher.write_u8(anchor.side as u8);
+                }
             }
             None => hasher.write_u8(0),
         }
@@ -128,6 +150,27 @@ impl Game {
         for flyover in &self.flyovers {
             write_flyover(hasher, flyover);
         }
+        hasher.write_u32(self.walkers.len() as u32);
+        for walker in &self.walkers {
+            hasher.write_u8(walker.owner);
+            write_unit(hasher, &walker.body);
+            hasher.write_u32(walker.ticks_left);
+            hasher.write_u32(walker.stuck);
+        }
+    }
+
+    fn write_time_split(&self, hasher: &mut StateHasher) {
+        match &self.time_split {
+            Some(split) => {
+                hasher.write_u8(1);
+                hasher.write_u8(split.owner);
+                hasher.write_u8(split.stage as u8);
+                hasher.write_u8(split.shown);
+                hasher.write_u8(split.forfeited);
+                hasher.write_u64(split.sum);
+            }
+            None => hasher.write_u8(0),
+        }
     }
 
     pub fn save(&self) -> Vec<u8> {
@@ -138,13 +181,16 @@ impl Game {
         bytes
     }
 
-    pub fn load(data: &[u8]) -> Result<Game, LoadError> {
+    fn parse(data: &[u8]) -> Result<(Game, &[u8]), LoadError> {
         let (&version, body) = data.split_first().ok_or(LoadError::Corrupt)?;
         if version != SAVE_VERSION {
             return Err(LoadError::BadVersion(version));
         }
-        let (mut game, rest) =
-            postcard::take_from_bytes::<Game>(body).map_err(|_| LoadError::Corrupt)?;
+        postcard::take_from_bytes::<Game>(body).map_err(|_| LoadError::Corrupt)
+    }
+
+    pub fn load(data: &[u8]) -> Result<Game, LoadError> {
+        let (mut game, rest) = Game::parse(data)?;
         game.scene = MapScene::scan(&game.world, game.world.seed());
         if !rest.is_empty() || !game.is_consistent() {
             return Err(LoadError::Corrupt);
@@ -153,7 +199,7 @@ impl Game {
     }
 
     pub fn winner(&self) -> Option<u8> {
-        if self.phase == crate::game::Phase::MatchOver {
+        if self.phase == Phase::MatchOver {
             self.leader()
         } else {
             None
@@ -161,11 +207,18 @@ impl Game {
     }
 
     fn flyovers_consistent(&self) -> bool {
+        let columns = -PLANE_MARGIN..=self.world.width() + PLANE_MARGIN;
         self.flyovers.iter().all(|flyover| {
-            flyover.cargo.iter().all(|item| match *item {
-                Cargo::Unit(id) => usize::from(id) < self.units.len(),
-                _ => true,
-            })
+            flyover.started <= self.tick
+                && flyover
+                    .released_at
+                    .is_none_or(|at| (flyover.started..=self.tick).contains(&at))
+                && flyover.cargo.iter().all(|item| match *item {
+                    Cargo::Unit(id) => usize::from(id) < self.units.len(),
+                    Cargo::Crate { x, .. } | Cargo::Missile { x } | Cargo::Atomic { x } => {
+                        columns.contains(&x)
+                    }
+                })
         })
     }
 
@@ -177,8 +230,133 @@ impl Game {
                 .iter()
                 .all(|projectile| known(projectile.owner))
             && self.flyovers.iter().all(|flyover| match flyover.kind {
-                FlyoverKind::Strike { owner } => known(owner),
-                _ => true,
+                FlyoverKind::Strike { owner } | FlyoverKind::Bomber { owner } => known(owner),
+                FlyoverKind::Transport | FlyoverKind::Supply => true,
+            })
+    }
+
+    fn shards_consistent(&self) -> bool {
+        self.projectiles
+            .iter()
+            .filter(|projectile| projectile.shard)
+            .all(|projectile| {
+                projectile.weapon == WeaponKind::FragGrenade && projectile.fuse.is_none()
+            })
+    }
+
+    fn drill_consistent(&self) -> bool {
+        let mut drilling = self
+            .units
+            .iter()
+            .filter(|unit| unit.motion == Motion::Drilling)
+            .map(|unit| unit.id);
+        match self.drill {
+            Some(drill) => {
+                self.phase == Phase::Retreat
+                    && self.active_unit == Some(drill.unit)
+                    && (-1..=1).contains(&drill.dx)
+                    && (-1..=1).contains(&drill.dy)
+                    && drilling.eq([drill.unit])
+            }
+            None => drilling.next().is_none(),
+        }
+    }
+
+    fn rope_consistent(&self) -> bool {
+        let mut roped = self
+            .units
+            .iter()
+            .filter(|unit| unit.motion == Motion::Roped)
+            .map(|unit| unit.id);
+        let inside = |cell: IVec2| self.world.in_bounds(cell.x, cell.y);
+        match &self.rope {
+            Some(rope) => {
+                matches!(self.phase, Phase::Action | Phase::Retreat)
+                    && self.active_unit == Some(rope.unit)
+                    && (1..=ROPE_MAX_ANCHORS).contains(&rope.anchors.len())
+                    && rope.anchors.iter().all(|anchor| {
+                        inside(anchor.cell)
+                            && inside(anchor.hook)
+                            && (-1..=1).contains(&anchor.side)
+                    })
+                    && (Fx::ZERO..=ROPE_MAX).contains(&rope.length)
+                    && roped.eq([rope.unit])
+            }
+            None => roped.next().is_none(),
+        }
+    }
+
+    fn walkers_consistent(&self) -> bool {
+        let known = |id: u8| usize::from(id) < self.units.len();
+        self.walkers.len() <= MAX_WALKERS
+            && self.walkers.iter().all(|walker| {
+                let body = &walker.body;
+                self.units
+                    .get(usize::from(walker.owner))
+                    .is_some_and(|owner| body.player == owner.player)
+                    && body.id == walker.owner
+                    && walker.ticks_left <= CLONE_MAX_TICKS
+                    && walker.stuck <= CLONE_MAX_TICKS
+                    && !matches!(
+                        body.motion,
+                        Motion::Aboard | Motion::Drilling | Motion::Roped
+                    )
+                    && body.last_attacker.is_none_or(known)
+            })
+    }
+
+    fn counters_consistent(&self) -> bool {
+        self.tick <= MAX_TICK
+            && self.world.tick() <= MAX_TICK
+            && [
+                self.phase_elapsed,
+                self.phase_limit,
+                self.round,
+                self.drawn_rounds,
+                self.turns_played,
+            ]
+            .into_iter()
+            .all(|counter| counter <= MAX_COUNTER)
+            && (0..=self.world.height()).contains(&self.lava_level)
+    }
+
+    fn time_split_consistent(&self) -> bool {
+        let choosing = self
+            .time_split
+            .as_ref()
+            .is_some_and(|split| split.stage == TimeStage::Choice);
+        if (self.phase == Phase::TimeChoice) != choosing {
+            return false;
+        }
+        let Some(split) = &self.time_split else {
+            return true;
+        };
+        usize::from(split.owner) < self.units.len()
+            && self.active_unit == Some(split.owner)
+            && split.shown <= 1
+            && (split.stage == TimeStage::Choice || split.shown == 0)
+            && u32::from(split.forfeited) >> self.player_count == 0
+            && (choosing || matches!(self.phase, Phase::Action | Phase::Retreat | Phase::Resolve))
+            && split.forfeited & (1 << self.units[usize::from(split.owner)].player) == 0
+            && self
+                .units
+                .iter()
+                .all(|unit| !unit.alive || split.forfeited & (1 << unit.player) == 0)
+            && load_frozen(&split.stored).is_some_and(|past| {
+                past.phase
+                    == match split.stage {
+                        TimeStage::First => Phase::Action,
+                        TimeStage::Second | TimeStage::Choice => Phase::Resolve,
+                    }
+                    && past.tick <= self.tick
+                    && past.round == self.round
+                    && past.settings == self.settings
+                    && past.player_count == self.player_count
+                    && past.units.len() == self.units.len()
+                    && past.world.width() == self.world.width()
+                    && past.world.height() == self.world.height()
+                    && past.active_unit == self.active_unit
+                    && past.checksum() == split.sum
             })
     }
 
@@ -203,8 +381,13 @@ impl Game {
             })
             && self.active_player.is_none_or(|p| usize::from(p) < players)
             && self.last_player.is_none_or(|p| usize::from(p) < players)
+            && self.counters_consistent()
             && self.flyovers_consistent()
             && self.owners_consistent()
+            && self.shards_consistent()
+            && self.drill_consistent()
+            && self.rope_consistent()
+            && self.walkers_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -212,7 +395,21 @@ impl Game {
                 .last_slots
                 .iter()
                 .all(|slot| slot.is_none_or(|s| usize::from(s) < per_player))
+            && self.time_split_consistent()
     }
+}
+
+pub(crate) fn load_frozen(stored: &[u8]) -> Option<Game> {
+    let prefix = stored.first_chunk::<4>()?;
+    if u32::from_le_bytes(*prefix) as usize > MAX_FROZEN {
+        return None;
+    }
+    let bytes = lz4_flex::decompress_size_prepended(stored).ok()?;
+    let (past, rest) = Game::parse(&bytes).ok()?;
+    if past.time_split.is_some() || !rest.is_empty() || !past.is_consistent() {
+        return None;
+    }
+    Some(past)
 }
 
 fn write_option_u8(hasher: &mut StateHasher, value: Option<u8>) {
@@ -251,6 +448,8 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
         Motion::Parachute => 2,
         Motion::Climbing => 3,
         Motion::Aboard => 4,
+        Motion::Drilling => 5,
+        Motion::Roped => 6,
     });
     hasher.write_i32(unit.aim_degrees);
     hasher.write_u32(unit.walk_clock);
@@ -272,6 +471,10 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
         FlyoverKind::Supply => hasher.write_u8(1),
         FlyoverKind::Strike { owner } => {
             hasher.write_u8(2);
+            hasher.write_u8(owner);
+        }
+        FlyoverKind::Bomber { owner } => {
+            hasher.write_u8(3);
             hasher.write_u8(owner);
         }
     }
@@ -296,7 +499,18 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
                 hasher.write_u8(2);
                 hasher.write_i32(x);
             }
+            Cargo::Atomic { x } => {
+                hasher.write_u8(3);
+                hasher.write_i32(x);
+            }
         }
+    }
+    match flyover.released_at {
+        Some(at) => {
+            hasher.write_u8(1);
+            hasher.write_u64(at);
+        }
+        None => hasher.write_u8(0),
     }
 }
 
@@ -313,14 +527,20 @@ fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
         }
         None => hasher.write_u8(0),
     }
+    hasher.write_u8(u8::from(projectile.shard));
 }
 
 #[cfg(test)]
 mod tests {
     use crate::flyover::{Cargo, FlyoverKind};
+    use crate::objects::CrateKind;
     use crate::projectile::Projectile;
-    use crate::{Game, GameSettings, LoadError, Unit, WeaponKind};
-    use sf_core::IVec2;
+    use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
+    use crate::{
+        Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
+        Unit, Walker, WeaponKind,
+    };
+    use sf_core::{Fx, IVec2};
     use sf_sim::World;
 
     fn manned_game() -> Game {
@@ -338,6 +558,36 @@ mod tests {
 
     fn assert_corrupt(game: &Game) {
         assert_eq!(Game::load(&game.save()).err(), Some(LoadError::Corrupt));
+    }
+
+    #[test]
+    fn load_rejects_extreme_counters() {
+        let changes: [fn(&mut Game); 9] = [
+            |game| game.tick = u64::MAX,
+            |game| game.phase_elapsed = u32::MAX,
+            |game| game.phase_limit = u32::MAX,
+            |game| game.round = u32::MAX,
+            |game| game.drawn_rounds = u32::MAX,
+            |game| game.turns_played = u32::MAX,
+            |game| game.lava_level = i32::MIN,
+            |game| game.lava_level = -1,
+            |game| game.lava_level = game.world.height() + 1,
+        ];
+        for change in changes {
+            let mut game = manned_game();
+            assert!(Game::load(&game.save()).is_ok());
+            change(&mut game);
+            assert_corrupt(&game);
+        }
+    }
+
+    #[test]
+    fn load_accepts_the_lava_from_empty_to_full() {
+        let mut game = manned_game();
+        for level in [0, 4, game.world.height()] {
+            game.lava_level = level;
+            assert!(Game::load(&game.save()).is_ok(), "level {level}");
+        }
     }
 
     #[test]
@@ -367,9 +617,30 @@ mod tests {
             vel: Default::default(),
             age: 0,
             fuse: None,
+            shard: false,
         });
         assert!(Game::load(&game.save()).is_ok());
         game.projectiles[0].owner = unknown_unit(&game);
+        assert_corrupt(&game);
+    }
+
+    #[test]
+    fn load_rejects_an_impossible_shard() {
+        let mut game = manned_game();
+        game.projectiles.push(Projectile {
+            weapon: WeaponKind::FragGrenade,
+            owner: 0,
+            pos: Default::default(),
+            vel: Default::default(),
+            age: 0,
+            fuse: None,
+            shard: true,
+        });
+        assert!(Game::load(&game.save()).is_ok());
+        let mut armed = game.clone();
+        armed.projectiles[0].fuse = Some(10);
+        assert_corrupt(&armed);
+        game.projectiles[0].weapon = WeaponKind::Rocket;
         assert_corrupt(&game);
     }
 
@@ -389,6 +660,70 @@ mod tests {
         assert_corrupt(&game);
     }
 
+    fn bombing_game() -> Game {
+        let mut game = manned_game();
+        game.tick = 10;
+        game.launch_flyover(
+            FlyoverKind::Bomber { owner: 0 },
+            true,
+            vec![Cargo::Atomic { x: 0 }],
+        );
+        assert!(Game::load(&game.save()).is_ok());
+        game
+    }
+
+    #[test]
+    fn load_rejects_a_plane_from_the_future() {
+        let mut game = bombing_game();
+        game.flyovers[0].started = game.tick + 1;
+        assert_corrupt(&game);
+    }
+
+    #[test]
+    fn load_rejects_an_impossible_release() {
+        let mut game = bombing_game();
+        for at in [game.flyovers[0].started, game.tick] {
+            game.flyovers[0].released_at = Some(at);
+            assert!(Game::load(&game.save()).is_ok());
+        }
+        game.tick = 20;
+        for at in [9, 21] {
+            game.flyovers[0].released_at = Some(at);
+            assert_corrupt(&game);
+        }
+    }
+
+    #[test]
+    fn load_rejects_cargo_far_outside() {
+        let mut game = bombing_game();
+        let width = game.world.width();
+        let kind = CrateKind::Health;
+        let cargoes: [fn(CrateKind, i32) -> Cargo; 3] = [
+            |_, x| Cargo::Atomic { x },
+            |_, x| Cargo::Missile { x },
+            |kind, x| Cargo::Crate { kind, x },
+        ];
+        for cargo in cargoes {
+            for x in [-PLANE_MARGIN, width + PLANE_MARGIN] {
+                game.flyovers[0].cargo = vec![cargo(kind, x)];
+                assert!(Game::load(&game.save()).is_ok(), "{x}");
+            }
+            for x in [-PLANE_MARGIN - 1, width + PLANE_MARGIN + 1] {
+                game.flyovers[0].cargo = vec![cargo(kind, x)];
+                assert_corrupt(&game);
+            }
+        }
+    }
+
+    #[test]
+    fn load_rejects_an_unknown_bomber_owner() {
+        let mut game = bombing_game();
+        game.flyovers[0].kind = FlyoverKind::Bomber {
+            owner: unknown_unit(&game),
+        };
+        assert_corrupt(&game);
+    }
+
     #[test]
     fn load_rejects_an_inventory_table_of_the_wrong_length() {
         let game = manned_game();
@@ -399,18 +734,253 @@ mod tests {
         }
     }
 
+    fn drilling_game() -> Game {
+        let mut game = manned_game();
+        game.phase = Phase::Retreat;
+        game.active_unit = Some(0);
+        game.drill = Some(Drill {
+            unit: 0,
+            dx: 1,
+            dy: -1,
+        });
+        game.units[0].motion = Motion::Drilling;
+        assert!(Game::load(&game.save()).is_ok());
+        game
+    }
+
     #[test]
-    fn checksum_covers_every_new_field() {
-        let mut game = Game::new(GameSettings::default(), 2, &World::new(480, 270, 11), 3);
-        game.units.push(Unit::new(0, 0, Default::default(), 100));
-        let changes: [fn(&mut Game); 2] = [
-            |game| game.units[0].last_attacker = Some(0),
-            |game| game.units[0].buried_ticks = 1,
+    fn load_rejects_a_drill_without_a_drilling_unit() {
+        let game = drilling_game();
+        let changes: [fn(&mut Game); 6] = [
+            |game| game.units[0].motion = Motion::Airborne,
+            |game| game.units[1].motion = Motion::Drilling,
+            |game| game.phase = Phase::Action,
+            |game| game.active_unit = Some(1),
+            |game| {
+                game.drill = Some(Drill {
+                    unit: 0,
+                    dx: 2,
+                    dy: 0,
+                })
+            },
+            |game| {
+                game.drill = Some(Drill {
+                    unit: 0,
+                    dx: 0,
+                    dy: -2,
+                })
+            },
+        ];
+        for change in changes {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_corrupt(&changed);
+        }
+    }
+
+    #[test]
+    fn load_rejects_a_drilling_unit_without_a_drill() {
+        let mut game = drilling_game();
+        game.drill = None;
+        assert_corrupt(&game);
+    }
+
+    fn roped_game() -> Game {
+        let mut game = manned_game();
+        game.phase = Phase::Action;
+        game.active_unit = Some(0);
+        game.rope = Some(Rope {
+            unit: 0,
+            anchors: vec![Anchor {
+                cell: IVec2 { x: 10, y: 11 },
+                hook: IVec2 { x: 10, y: 10 },
+                side: 0,
+            }],
+            length: ROPE_MAX,
+        });
+        game.units[0].motion = Motion::Roped;
+        assert!(Game::load(&game.save()).is_ok());
+        game
+    }
+
+    fn roped(game: &mut Game) -> &mut Rope {
+        game.rope.as_mut().expect("rope")
+    }
+
+    #[test]
+    fn load_rejects_an_impossible_rope() {
+        let game = roped_game();
+        let changes: [fn(&mut Game); 12] = [
+            |game| game.units[0].motion = Motion::Airborne,
+            |game| game.units[1].motion = Motion::Roped,
+            |game| game.phase = Phase::Resolve,
+            |game| game.active_unit = Some(1),
+            |game| roped(game).unit = 1,
+            |game| roped(game).anchors.clear(),
+            |game| {
+                let anchor = roped(game).anchors[0];
+                roped(game).anchors = vec![anchor; ROPE_MAX_ANCHORS + 1];
+            },
+            |game| roped(game).anchors[0].cell.x = -1,
+            |game| roped(game).anchors[0].hook.y = 270,
+            |game| roped(game).anchors[0].side = 2,
+            |game| roped(game).length = ROPE_MAX + Fx::ONE,
+            |game| roped(game).length = -Fx::ONE,
+        ];
+        for (number, change) in changes.into_iter().enumerate() {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_eq!(
+                Game::load(&changed.save()).err(),
+                Some(LoadError::Corrupt),
+                "{number}"
+            );
+        }
+    }
+
+    #[test]
+    fn load_rejects_a_roped_unit_without_a_rope() {
+        let mut game = roped_game();
+        game.rope = None;
+        assert_corrupt(&game);
+    }
+
+    #[test]
+    fn the_checksum_covers_the_rope() {
+        let game = roped_game();
+        let changes: [fn(&mut Game); 8] = [
+            |game| game.rope = None,
+            |game| roped(game).unit = 1,
+            |game| roped(game).length = Fx::ONE,
+            |game| {
+                let anchor = roped(game).anchors[0];
+                roped(game).anchors.push(anchor);
+            },
+            |game| roped(game).anchors[0].cell.x += 1,
+            |game| roped(game).anchors[0].cell.y += 1,
+            |game| roped(game).anchors[0].hook.x += 1,
+            |game| roped(game).anchors[0].side = 1,
         ];
         for change in changes {
             let mut changed = game.clone();
             change(&mut changed);
             assert_ne!(changed.checksum(), game.checksum());
         }
+    }
+
+    fn walker() -> Walker {
+        let mut body = Unit::new(0, 0, Default::default(), 100);
+        body.motion = Motion::Grounded;
+        Walker {
+            owner: 0,
+            body,
+            ticks_left: CLONE_MAX_TICKS,
+            stuck: 3,
+        }
+    }
+
+    fn walking_game() -> Game {
+        let mut game = manned_game();
+        game.walkers.push(walker());
+        game
+    }
+
+    #[test]
+    fn a_walker_survives_a_save() {
+        let game = walking_game();
+        let loaded = Game::load(&game.save()).expect("load");
+        assert_eq!(loaded.walkers, game.walkers);
+        assert_eq!(loaded.checksum(), game.checksum());
+    }
+
+    #[test]
+    fn load_rejects_an_impossible_walker() {
+        let game = walking_game();
+        let changes: [fn(&mut Game); 10] = [
+            |game| {
+                game.walkers[0].owner = 4;
+                game.walkers[0].body.id = 4;
+            },
+            |game| game.walkers[0].ticks_left = CLONE_MAX_TICKS + 1,
+            |game| game.walkers[0].body.id = 1,
+            |game| game.walkers[0].body.player = 1,
+            |game| game.walkers[0].body.motion = Motion::Aboard,
+            |game| game.walkers[0].body.motion = Motion::Drilling,
+            |game| game.walkers[0].body.motion = Motion::Roped,
+            |game| game.walkers[0].body.last_attacker = Some(4),
+            |game| game.walkers = vec![walker(); MAX_WALKERS + 1],
+            |game| game.walkers[0].stuck = CLONE_MAX_TICKS + 1,
+        ];
+        for (number, change) in changes.into_iter().enumerate() {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_eq!(
+                Game::load(&changed.save()).err(),
+                Some(LoadError::Corrupt),
+                "{number}"
+            );
+        }
+    }
+
+    #[test]
+    fn checksum_covers_every_new_field() {
+        let mut game = Game::new(GameSettings::default(), 2, &World::new(480, 270, 11), 3);
+        game.units.push(Unit::new(0, 0, Default::default(), 100));
+        game.projectiles.push(Projectile {
+            weapon: WeaponKind::FragGrenade,
+            owner: 0,
+            pos: Default::default(),
+            vel: Default::default(),
+            age: 0,
+            fuse: None,
+            shard: false,
+        });
+        game.launch_flyover(FlyoverKind::Supply, true, Vec::new());
+        game.walkers.push(walker());
+        game.time_split = Some(TimeSplit {
+            owner: 0,
+            stage: TimeStage::First,
+            shown: 0,
+            forfeited: 0,
+            stored: vec![1],
+            sum: 2,
+        });
+        let changes: [fn(&mut Game); 17] = [
+            |game| game.time_split = None,
+            |game| split(game).owner = 1,
+            |game| split(game).stage = TimeStage::Second,
+            |game| split(game).shown = 1,
+            |game| split(game).forfeited = 1,
+            |game| split(game).sum = 3,
+            |game| game.walkers.clear(),
+            |game| game.walkers[0].owner = 1,
+            |game| game.walkers[0].body.pos.x += Fx::ONE,
+            |game| game.walkers[0].body.hp -= 1,
+            |game| game.walkers[0].ticks_left -= 1,
+            |game| game.walkers[0].stuck += 1,
+            |game| {
+                game.rope = Some(Rope {
+                    unit: 0,
+                    anchors: Vec::new(),
+                    length: Fx::ZERO,
+                })
+            },
+            |game| game.units[0].last_attacker = Some(0),
+            |game| game.units[0].buried_ticks = 1,
+            |game| game.projectiles[0].shard = true,
+            |game| game.flyovers[0].released_at = Some(0),
+        ];
+        for change in changes {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_ne!(changed.checksum(), game.checksum());
+        }
+        let mut other_bytes = game.clone();
+        split(&mut other_bytes).stored = vec![9, 9];
+        assert_eq!(other_bytes.checksum(), game.checksum());
+    }
+
+    fn split(game: &mut Game) -> &mut TimeSplit {
+        game.time_split.as_mut().expect("split")
     }
 }

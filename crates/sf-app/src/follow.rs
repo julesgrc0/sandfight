@@ -1,5 +1,6 @@
 use crate::anim::Spring;
-use sf_game::{FlyoverKind, Game, Phase};
+use crate::interp::mean;
+use sf_game::{Flyover, FlyoverKind, Game, Phase};
 
 const PROJECTILE_RATE: f32 = 20.0;
 const UNIT_RATE: f32 = 12.0;
@@ -34,15 +35,24 @@ fn flyover_target(game: &Game, kind: impl Fn(FlyoverKind) -> bool) -> Option<(f3
         })
 }
 
+fn is_loaded_attacker(flyover: &Flyover) -> bool {
+    matches!(
+        flyover.kind,
+        FlyoverKind::Strike { .. } | FlyoverKind::Bomber { .. }
+    ) && !flyover.cargo.is_empty()
+}
+
 fn target_of(game: &Game) -> ((f32, f32), f32) {
     if game.phase() == Phase::Drop
         && let Some(point) = flyover_target(game, |kind| kind == FlyoverKind::Transport)
     {
         return (point, UNIT_RATE);
     }
-    if let Some(flyover) = game.flyovers().iter().find(|flyover| {
-        matches!(flyover.kind, FlyoverKind::Strike { .. }) && !flyover.cargo.is_empty()
-    }) {
+    if let Some(flyover) = game
+        .flyovers()
+        .iter()
+        .find(|flyover| is_loaded_attacker(flyover))
+    {
         let width = game.world().width();
         let point = (
             flyover.center_x(game.tick(), width) as f32,
@@ -50,9 +60,25 @@ fn target_of(game: &Game) -> ((f32, f32), f32) {
         );
         return (point, PROJECTILE_RATE);
     }
+    let shards: Vec<(f32, f32)> = game
+        .projectiles()
+        .iter()
+        .filter(|projectile| projectile.shard)
+        .map(|projectile| {
+            let cell = projectile.pos.floor();
+            (cell.x as f32, cell.y as f32)
+        })
+        .collect();
+    if !shards.is_empty() {
+        return (mean(&shards), PROJECTILE_RATE);
+    }
     if let Some(projectile) = game.projectiles().last() {
         let cell = projectile.pos.floor();
         return ((cell.x as f32, cell.y as f32), PROJECTILE_RATE);
+    }
+    if let Some(walker) = game.walkers().last() {
+        let center = walker.body.center();
+        return ((center.x as f32, center.y as f32), UNIT_RATE);
     }
     if let Some(unit) = game
         .active_unit()
@@ -72,9 +98,8 @@ fn target_of(game: &Game) -> ((f32, f32), f32) {
 
 pub fn shot_in_flight(game: &Game) -> bool {
     !game.projectiles().is_empty()
-        || game.flyovers().iter().any(|flyover| {
-            matches!(flyover.kind, FlyoverKind::Strike { .. }) && !flyover.cargo.is_empty()
-        })
+        || !game.walkers().is_empty()
+        || game.flyovers().iter().any(is_loaded_attacker)
 }
 
 pub fn transport_in_view(game: &Game) -> bool {
@@ -268,6 +293,32 @@ mod tests {
     }
 
     #[test]
+    fn camera_follows_the_loaded_bomber() {
+        let mut game = game_in_action();
+        let command = |command| TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![command],
+        };
+        game.step(&command(Command::SelectWeapon(WeaponKind::AtomicBomb)));
+        game.step(&command(Command::SetTarget(IVec2 { x: 80, y: 40 })));
+        game.step(&TickInput {
+            buttons: Buttons::FIRE,
+            commands: Vec::new(),
+        });
+        assert!(shot_in_flight(&game));
+        let flyover = game.flyovers()[0].clone();
+        assert!(matches!(flyover.kind, FlyoverKind::Bomber { .. }));
+        let mut follow = Follow::new();
+        assert_eq!(
+            follow.update(&game, 2.0, false, (0.0, 0.0), (0.0, 0.0)),
+            (
+                flyover.center_x(game.tick(), game.world().width()) as f32,
+                (flyover.top(game.world().height()) + 20) as f32
+            )
+        );
+    }
+
+    #[test]
     fn first_update_places_the_focus_on_the_active_unit() {
         let game = game_in_action();
         let mut follow = Follow::new();
@@ -442,5 +493,72 @@ mod tests {
             follow.update(&game, FRAME, false, (0.0, 0.0), (0.0, 0.0)),
             (80.0, 45.0)
         );
+    }
+
+    fn charge_and_release(game: &mut Game, weapon: WeaponKind) {
+        game.step(&TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![Command::SelectWeapon(weapon)],
+        });
+        for _ in 0..30 {
+            game.step(&TickInput {
+                buttons: Buttons::FIRE,
+                commands: Vec::new(),
+            });
+        }
+        game.step(&TickInput::default());
+    }
+
+    fn settled_focus(game: &Game) -> (f32, f32) {
+        Follow::new().update(game, 2.0, false, (0.0, 0.0), (0.0, 0.0))
+    }
+
+    #[test]
+    fn a_clone_is_followed_until_it_explodes() {
+        let mut game = game_in_action();
+        charge_and_release(&mut game, WeaponKind::Clone);
+        assert!(game.projectiles().is_empty());
+        let mut followed = 0;
+        for _ in 0..600 {
+            let Some(walker) = game.walkers().last() else {
+                break;
+            };
+            let center = walker.body.center();
+            assert!(shot_in_flight(&game));
+            assert_eq!(settled_focus(&game), (center.x as f32, center.y as f32));
+            followed += 1;
+            game.step(&TickInput::default());
+        }
+        assert!(followed > 30, "{followed}");
+        assert!(game.walkers().is_empty());
+        assert!(!shot_in_flight(&game));
+    }
+
+    #[test]
+    fn the_camera_follows_the_middle_of_the_shards() {
+        let mut game = game_in_action();
+        charge_and_release(&mut game, WeaponKind::FragGrenade);
+        for _ in 0..600 {
+            if game.projectiles().iter().any(|projectile| projectile.shard) {
+                break;
+            }
+            game.step(&TickInput::default());
+        }
+        for _ in 0..10 {
+            game.step(&TickInput::default());
+        }
+        let cells: Vec<IVec2> = game
+            .projectiles()
+            .iter()
+            .filter(|projectile| projectile.shard)
+            .map(|projectile| projectile.pos.floor())
+            .collect();
+        assert!(cells.len() > 1, "{}", cells.len());
+        let count = cells.len() as f32;
+        let middle = (
+            cells.iter().map(|cell| cell.x as f32).sum::<f32>() / count,
+            cells.iter().map(|cell| cell.y as f32).sum::<f32>() / count,
+        );
+        assert_eq!(settled_focus(&game), middle);
     }
 }

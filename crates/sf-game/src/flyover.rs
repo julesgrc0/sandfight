@@ -3,8 +3,9 @@ use crate::game::Game;
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::tuning::{
-    AIRSTRIKE_SPEED, CRATE_SIZE, RELEASE_OPEN_TICKS, UNIT_HEIGHT, UNIT_WIDTH, airstrike_start_y,
-    cargo_bay_row, cargo_top, jet_top,
+    AIRSTRIKE_SPEED, ATOMIC_FALL_SPEED, BOMBER_HEIGHT, BOMBER_SPEED, CRATE_SIZE,
+    RELEASE_OPEN_TICKS, UNIT_HEIGHT, UNIT_WIDTH, airstrike_start_y, cargo_bay_row, cargo_top,
+    jet_top,
 };
 use crate::tuning::{
     PLANE_APPROACH_MIN, PLANE_MARGIN, STRIKE_SPEED, SUPPLY_SPEED, TRANSPORT_SPEED,
@@ -19,6 +20,7 @@ pub enum FlyoverKind {
     Transport,
     Supply,
     Strike { owner: u8 },
+    Bomber { owner: u8 },
 }
 
 impl FlyoverKind {
@@ -27,6 +29,7 @@ impl FlyoverKind {
             FlyoverKind::Transport => TRANSPORT_SPEED,
             FlyoverKind::Supply => SUPPLY_SPEED,
             FlyoverKind::Strike { .. } => STRIKE_SPEED,
+            FlyoverKind::Bomber { .. } => BOMBER_SPEED,
         }
     }
 }
@@ -47,6 +50,7 @@ pub enum Cargo {
     Unit(u8),
     Crate { kind: CrateKind, x: i32 },
     Missile { x: i32 },
+    Atomic { x: i32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,7 +97,9 @@ impl Flyover {
 
     pub fn top(&self, world_height: i32) -> i32 {
         match self.kind {
-            FlyoverKind::Transport | FlyoverKind::Supply => cargo_top(world_height),
+            FlyoverKind::Transport | FlyoverKind::Supply | FlyoverKind::Bomber { .. } => {
+                cargo_top(world_height)
+            }
             FlyoverKind::Strike { .. } => jet_top(world_height),
         }
     }
@@ -174,7 +180,12 @@ impl Game {
         let width = self.world.width();
         self.flyovers
             .iter()
-            .filter(|flyover| matches!(flyover.kind, FlyoverKind::Strike { .. }))
+            .filter(|flyover| {
+                matches!(
+                    flyover.kind,
+                    FlyoverKind::Strike { .. } | FlyoverKind::Bomber { .. }
+                )
+            })
             .filter_map(|flyover| {
                 let item = flyover.cargo.last()?;
                 Some(flyover.release_tick(width, self.cargo_x(item)))
@@ -207,7 +218,7 @@ impl Game {
                 .get(usize::from(id))
                 .map_or(0, |unit| unit.pos.floor().x + UNIT_WIDTH / 2),
             Cargo::Crate { x, .. } => x + CRATE_SIZE / 2,
-            Cargo::Missile { x } => x,
+            Cargo::Missile { x } | Cargo::Atomic { x } => x,
         }
     }
 
@@ -293,6 +304,22 @@ impl Game {
                     vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
                     age: 0,
                     fuse: None,
+                    shard: false,
+                });
+            }
+            Cargo::Atomic { x } => {
+                let FlyoverKind::Bomber { owner } = kind else {
+                    return;
+                };
+                let y = cargo_top(self.world.height()) + BOMBER_HEIGHT;
+                self.projectiles.push(Projectile {
+                    weapon: WeaponKind::AtomicBomb,
+                    owner,
+                    pos: FxVec2::from_ints(x, y),
+                    vel: FxVec2::new(Fx::ZERO, ATOMIC_FALL_SPEED),
+                    age: 0,
+                    fuse: None,
+                    shard: false,
                 });
             }
         }

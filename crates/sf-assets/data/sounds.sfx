@@ -269,3 +269,61 @@ decay_s 0.35
 lowpass_hz 2500
 highpass_hz 300
 volume 0.35
+
+sound grapple_hook
+freq_hz 1800
+sustain_s 0.02
+decay_s 0.12
+punch 0.6
+duty 0.2
+arp_ratio 0.667
+arp_time_s 0.03
+volume 0.4
+
+sound time_shift
+wave sine
+freq_hz 500
+vibrato_depth 0.6
+vibrato_hz 0.9
+attack_s 0.03
+sustain_s 0.37
+decay_s 0.15
+volume 0.45
+
+sound xray_beam
+wave saw
+freq_hz 2400
+slide -6
+decay_s 0.25
+lowpass_hz 6000
+volume 0.4
+
+sound clone_step
+wave saw
+freq_hz 90
+slide -1
+vibrato_depth 0.15
+vibrato_hz 25
+decay_s 0.15
+lowpass_hz 700
+
+sound atomic_blast
+wave noise
+freq_hz 180
+slide -0.4
+attack_s 0.01
+sustain_s 0.5
+decay_s 0.95
+punch 0.8
+lowpass_hz 900
+lowpass_sweep -0.5
+resonance 0.3
+volume 0.9
+
+sound frag_burst
+wave noise
+freq_hz 5000
+sustain_s 0.03
+decay_s 0.12
+punch 0.6
+highpass_hz 2000

@@ -1,6 +1,6 @@
 use crate::path::line_walk;
-use crate::tuning::{FIST_REACH, RIFLE_RANGE, UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS};
-use crate::unit::Unit;
+use crate::tuning::{FIST_REACH, RIFLE_RANGE, UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS, XRAY_RANGE};
+use crate::unit::{Motion, Unit};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::World;
 
@@ -27,6 +27,31 @@ fn inside_other_unit(units: &[Unit], shooter: u8, cell: IVec2) -> bool {
     units
         .iter()
         .any(|unit| unit.alive && unit.id != shooter && unit.rect().contains(cell.x, cell.y))
+}
+
+pub fn xray_targets(units: &[Unit], shooter: u8, from: IVec2, to: IVec2) -> Vec<usize> {
+    let cells: Vec<IVec2> = line_walk(from, to).collect();
+    units
+        .iter()
+        .enumerate()
+        .filter(|(_, unit)| {
+            unit.alive
+                && unit.motion != Motion::Aboard
+                && unit.id != shooter
+                && cells
+                    .iter()
+                    .any(|cell| unit.rect().contains(cell.x, cell.y))
+        })
+        .map(|(index, _)| index)
+        .collect()
+}
+
+pub fn xray_end(world: &World, from: IVec2, dir: FxVec2) -> IVec2 {
+    let far = (FxVec2::from_ints(from.x, from.y) + dir.scale(Fx::from_int(XRAY_RANGE))).floor();
+    line_walk(from, far)
+        .take_while(|cell| world.in_bounds(cell.x, cell.y))
+        .last()
+        .unwrap_or(from)
 }
 
 pub fn fist_targets(units: &[Unit], puncher: &Unit) -> Vec<usize> {

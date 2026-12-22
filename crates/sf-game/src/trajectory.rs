@@ -1,9 +1,10 @@
-use crate::arsenal::rifle_ray;
+use crate::arsenal::{rifle_ray, xray_end};
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{ProjectileStep, step_projectile};
-use crate::tuning::RIFLE_RANGE;
+use crate::rope::hook_point;
+use crate::tuning::{GRAPPLE_RANGE, RIFLE_RANGE};
 use crate::unit::Unit;
-use crate::weapon::WeaponKind;
+use crate::weapon::{Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,12 +44,26 @@ pub fn aim_trajectory(
 pub fn sight_line(game: &Game, shooter: &Unit, reach: Option<i32>) -> (IVec2, IVec2) {
     let from = shooter.center();
     let direction = aim_direction(shooter);
-    let limit = reach.unwrap_or(RIFLE_RANGE).min(RIFLE_RANGE);
+    if game.selected_weapon().behavior() == Behavior::Beam {
+        let end = xray_end(game.world(), from, direction);
+        let cut = reach.map(|reach| {
+            (FxVec2::from_ints(from.x, from.y) + direction.scale(Fx::from_int(reach))).floor()
+        });
+        return (from, cut.map_or(end, |cut| nearest(from, cut, end)));
+    }
+    let grapple = game.selected_weapon().behavior() == Behavior::Grapple;
+    let range = if grapple { GRAPPLE_RANGE } else { RIFLE_RANGE };
+    let limit = reach.unwrap_or(range).min(range);
     let end = (FxVec2::from_ints(from.x, from.y) + direction.scale(Fx::from_int(limit))).floor();
-    let hit = rifle_ray(game.world(), game.units(), shooter.id, from, direction);
-    let nearest = |a: IVec2, b: IVec2| {
-        let distance = |cell: IVec2| (cell.x - from.x).pow(2) + (cell.y - from.y).pow(2);
-        if distance(a) <= distance(b) { a } else { b }
+    let hit = if grapple {
+        hook_point(game.world(), from, direction).map(|anchor| anchor.hook)
+    } else {
+        rifle_ray(game.world(), game.units(), shooter.id, from, direction)
     };
-    (from, hit.map_or(end, |cell| nearest(cell, end)))
+    (from, hit.map_or(end, |cell| nearest(from, cell, end)))
+}
+
+fn nearest(from: IVec2, a: IVec2, b: IVec2) -> IVec2 {
+    let distance = |cell: IVec2| (cell.x - from.x).pow(2) + (cell.y - from.y).pow(2);
+    if distance(a) <= distance(b) { a } else { b }
 }

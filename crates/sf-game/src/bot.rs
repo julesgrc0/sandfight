@@ -2,7 +2,7 @@ use crate::bot_planner::{PlanJob, shot_is_safe};
 use crate::bot_terrain::{Environment, distance, facing_button};
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
-use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, POWER_TICKS};
+use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, POWER_TICKS};
 use crate::unit::{Facing, Unit};
 use crate::weapon::{Aiming, WeaponKind};
 use serde::{Deserialize, Serialize};
@@ -113,6 +113,12 @@ impl BotLevel {
         match weapon {
             WeaponKind::Mine => self == BotLevel::Fort,
             WeaponKind::Teleporter | WeaponKind::Drill => self != BotLevel::Faible,
+            WeaponKind::Grapple
+            | WeaponKind::TimePill
+            | WeaponKind::AtomicBomb
+            | WeaponKind::XRay
+            | WeaponKind::Clone
+            | WeaponKind::FragGrenade => false,
             _ => true,
         }
     }
@@ -197,6 +203,7 @@ struct TurnState {
     number: u32,
     action_ticks: u32,
     retreat_ticks: u32,
+    drill_ticks: u32,
     job: Option<PlanJob>,
     planned: bool,
     plan: Option<TurnPlan>,
@@ -440,7 +447,7 @@ impl Bot {
         let step = self.turn.fire_step;
         self.turn.fire_step += 1;
         let spec = plan.weapon.spec();
-        if spec.aiming == Aiming::AngleAndPower {
+        if spec.aiming.charges() {
             return if step < plan.power_ticks {
                 buttons_input(Buttons::FIRE)
             } else {
@@ -460,6 +467,15 @@ impl Bot {
 
     fn retreat(&mut self, game: &Game) -> TickInput {
         self.state = BotState::Retreat;
+        if game.drill().is_some() {
+            self.turn.drill_ticks += 1;
+            let button = if self.turn.drill_ticks <= BOT_DRILL_TICKS {
+                Buttons::DOWN
+            } else {
+                Buttons::FIRE
+            };
+            return buttons_input(button);
+        }
         self.turn.retreat_ticks += 1;
         if self.turn.retreat_moves.is_none() {
             self.turn.retreat_moves = Some(self.plan_retreat(game));
@@ -530,7 +546,7 @@ impl Bot {
             shot.aim_degrees = (shot.aim_degrees + noise).clamp(AIM_MIN_DEGREES, AIM_MAX_DEGREES);
         }
         let power_noise = self.level.power_noise_percent();
-        if power_noise > 0 && spec.aiming == Aiming::AngleAndPower {
+        if power_noise > 0 && spec.aiming.charges() {
             let percent = 100 + self.rng.range_i32(-power_noise, power_noise);
             shot.power_ticks =
                 (shot.power_ticks as i32 * percent / 100).clamp(1, POWER_TICKS as i32) as u32;

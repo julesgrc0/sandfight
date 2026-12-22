@@ -10,19 +10,31 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
     match event {
         GameEvent::TurnStarted { .. } => Some(Sfx::TurnStart),
         GameEvent::WeaponFired { weapon, .. } => match weapon {
-            WeaponKind::Airstrike => None,
+            WeaponKind::Airstrike
+            | WeaponKind::AtomicBomb
+            | WeaponKind::XRay
+            | WeaponKind::Clone => None,
             WeaponKind::Rocket => Some(Sfx::RocketLaunch),
             _ => Some(Sfx::Shoot),
         },
         GameEvent::FlyoverStarted { kind } => Some(match kind {
-            FlyoverKind::Transport | FlyoverKind::Supply => Sfx::PlaneDrone,
+            FlyoverKind::Transport | FlyoverKind::Supply | FlyoverKind::Bomber { .. } => {
+                Sfx::PlaneDrone
+            }
             FlyoverKind::Strike { .. } => Sfx::JetPass,
         }),
-        GameEvent::Explosion { radius, .. } => Some(if *radius < LARGE_EXPLOSION_RADIUS {
-            Sfx::ExplosionSmall
-        } else {
-            Sfx::ExplosionLarge
-        }),
+        GameEvent::Explosion { radius, .. } => (*radius != WeaponKind::AtomicBomb.spec().radius)
+            .then_some(if *radius < LARGE_EXPLOSION_RADIUS {
+                Sfx::ExplosionSmall
+            } else {
+                Sfx::ExplosionLarge
+            }),
+        GameEvent::RopeHooked { .. } => Some(Sfx::GrappleHook),
+        GameEvent::RopeMissed { .. } => Some(Sfx::Shoot),
+        GameEvent::Beam { .. } => Some(Sfx::XrayBeam),
+        GameEvent::CloneSpawned { .. } => Some(Sfx::CloneStep),
+        GameEvent::AtomicImpact { .. } => Some(Sfx::AtomicBlast),
+        GameEvent::Fragmented { .. } => Some(Sfx::FragBurst),
         GameEvent::UnitDamaged { .. } => Some(Sfx::Hurt),
         GameEvent::UnitDied { .. } => Some(Sfx::Death),
         GameEvent::UnitJumped { .. } => Some(Sfx::Jump),
@@ -35,8 +47,22 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::MineTriggered { .. } => Some(Sfx::MineBeep),
         GameEvent::CrateDropped { .. } => Some(Sfx::CrateDrop),
         GameEvent::CratePicked { .. } => Some(Sfx::Pickup),
+        GameEvent::TimePillTaken { .. }
+        | GameEvent::TimeRewound { .. }
+        | GameEvent::FutureShown { .. } => Some(Sfx::TimeShift),
+        GameEvent::FutureChosen { .. } => Some(Sfx::UiConfirm),
         _ => None,
     }
+}
+
+pub fn cues_for_tick(events: &[GameEvent]) -> Vec<Sfx> {
+    let mut cues: Vec<Sfx> = Vec::new();
+    for cue in events.iter().filter_map(cue_for) {
+        if cue != Sfx::TimeShift || !cues.contains(&cue) {
+            cues.push(cue);
+        }
+    }
+    cues
 }
 
 pub fn timer_cue(phase: Phase, ticks_left: u32) -> Option<Sfx> {
@@ -55,7 +81,7 @@ pub fn match_end_cue(winner: Option<u8>, seats: &[Seat]) -> Sfx {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_game::{BotLevel, CrateKind};
+    use sf_game::{BotLevel, CrateKind, TimeStage};
 
     #[test]
     fn turn_start_plays_the_jingle() {
@@ -153,6 +179,17 @@ mod tests {
             Some(Sfx::JetPass)
         );
         assert_eq!(
+            cue_for(&started(FlyoverKind::Bomber { owner: 0 })),
+            Some(Sfx::PlaneDrone)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::WeaponFired {
+                unit: 0,
+                weapon: WeaponKind::AtomicBomb
+            }),
+            None
+        );
+        assert_eq!(
             cue_for(&GameEvent::WeaponFired {
                 unit: 0,
                 weapon: WeaponKind::Airstrike
@@ -183,5 +220,66 @@ mod tests {
         assert_eq!(match_end_cue(Some(0), &seats), Sfx::Victory);
         assert_eq!(match_end_cue(Some(1), &seats), Sfx::Defeat);
         assert_eq!(match_end_cue(None, &seats), Sfx::Defeat);
+    }
+
+    #[test]
+    fn every_new_weapon_has_its_sound() {
+        let at = sf_core::IVec2 { x: 0, y: 0 };
+        let fired = |weapon| GameEvent::WeaponFired { unit: 0, weapon };
+        let cases = [
+            (
+                GameEvent::RopeHooked { unit: 0, at },
+                Some(Sfx::GrappleHook),
+            ),
+            (
+                GameEvent::Beam {
+                    unit: 0,
+                    from: at,
+                    to: at,
+                },
+                Some(Sfx::XrayBeam),
+            ),
+            (GameEvent::RopeMissed { unit: 0 }, Some(Sfx::Shoot)),
+            (fired(WeaponKind::XRay), None),
+            (GameEvent::CloneSpawned { unit: 0 }, Some(Sfx::CloneStep)),
+            (fired(WeaponKind::Clone), None),
+            (
+                GameEvent::AtomicImpact { x: 0, y: 0 },
+                Some(Sfx::AtomicBlast),
+            ),
+            (
+                GameEvent::Explosion {
+                    x: 0,
+                    y: 0,
+                    radius: 48,
+                },
+                None,
+            ),
+            (GameEvent::Fragmented { x: 0, y: 0 }, Some(Sfx::FragBurst)),
+        ];
+        for (event, expected) in cases {
+            assert_eq!(cue_for(&event), expected, "{event:?}");
+        }
+    }
+
+    #[test]
+    fn time_events_share_one_shift_per_tick() {
+        let events = [
+            GameEvent::TimeRewound {
+                stage: TimeStage::Choice,
+            },
+            GameEvent::FutureShown { index: 1 },
+        ];
+        assert_eq!(cues_for_tick(&events), [Sfx::TimeShift]);
+        assert_eq!(
+            cue_for(&GameEvent::TimePillTaken { unit: 0 }),
+            Some(Sfx::TimeShift)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::FutureChosen { index: 0 }),
+            Some(Sfx::UiConfirm)
+        );
+        let hurt = GameEvent::UnitJumped { unit: 0 };
+        assert_eq!(cues_for_tick(&[hurt.clone(), hurt]), [Sfx::Jump, Sfx::Jump]);
     }
 }
