@@ -2898,6 +2898,7 @@ impl App {
         let dt = frame_seconds.min(MAX_ANIMATION_STEP);
         run.chat.advance(dt);
         let anim_dt = motion_dt(dt, graphics.animations);
+        self.touch.animate(anim_dt);
         self.stats.push_frame(frame_seconds);
         run.clock += dt;
         run.pan_idle += dt;
@@ -3618,7 +3619,7 @@ impl App {
                 &self.ui,
                 &PadView {
                     layout: &pad,
-                    frame: self.touch.frame(),
+                    anim: self.touch.anim(),
                     blocked,
                     opacity: self.settings.touch.opacity,
                     fuse_seconds: game.fuse_seconds(),

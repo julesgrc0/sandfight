@@ -166,6 +166,10 @@ stateDiagram-v2
 - Zoom entier de 1x à 6x, zoom affiché lissé (environ 0,2 s) et calé sur l'entier au repos : le rendu reste pixel parfait. La molette zoome sous le curseur et suspend le suivi. En partie sur carte générée, la caméra reste dans la grille (`Camera::clamp_inside`) : le niveau minimal (`lowest_level`, recalculé à chaque image) garde la vue moins large que la grille, le bas de la vue ne dépasse jamais la dernière rangée et seul le ciel reste libre au-dessus, y compris pendant les secousses. Les cartes dessinées, la construction et le bac à sable gardent la caméra libre (`clamp_to`).
 - Toute animation avance avec le temps réel (plafonné à 0,1 s), jamais avec le nombre d'images ; la simulation garde son pas fixe (`timestep.rs`) et l'interpolation (`interp.rs`) n'est qu'un rendu.
 
+## Commandes tactiles
+
+Un appui bref n'est jamais perdu : `controls.rs` retient tout bouton pressé et tenu jusqu'au prochain tick simulé, et en mode « Toujours » la souris vaut un doigt sur la manette. Chaque bouton de la manette (`touch_view.rs`) suit un ressort (`BounceSpring`) qui enfonce, gonfle au relâchement et lance une onde à l'appui ; sans animations tout est instantané.
+
 ## États d'une unité
 
 Une unité (`Unit`, boîte 5x9, sprite 8x10) a un mode de mouvement `Motion` (Grounded, Airborne, Parachute, Climbing, Aboard, Drilling, Roped) plus des horloges de danger. Physique en virgule fixe, gravité 0,15 cellule par tick au carré. Une unité dispose d'un saut en l'air (`AIR_JUMP`) par phase aérienne, rechargé seulement au contact du sol ou à la surface d'un liquide ; il remplace la vitesse au lieu de l'additionner, et il est interdit en parachute et dans un liquide.
