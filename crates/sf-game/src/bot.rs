@@ -1,5 +1,5 @@
 use crate::bot_planner::{PlanJob, shot_is_safe};
-use crate::bot_terrain::{Environment, distance, facing_button};
+use crate::bot_terrain::{Environment, Threat, distance, facing_button};
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
 use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, POWER_TICKS};
@@ -118,14 +118,11 @@ impl BotLevel {
 
     pub fn allows(self, weapon: WeaponKind) -> bool {
         match weapon {
-            WeaponKind::Mine => self == BotLevel::Fort,
-            WeaponKind::Teleporter | WeaponKind::Drill => self != BotLevel::Faible,
-            WeaponKind::Grapple
-            | WeaponKind::TimePill
-            | WeaponKind::AtomicBomb
-            | WeaponKind::XRay
-            | WeaponKind::Clone
-            | WeaponKind::FragGrenade => false,
+            WeaponKind::Mine
+            | WeaponKind::Teleporter
+            | WeaponKind::Drill
+            | WeaponKind::Grapple
+            | WeaponKind::TimePill => self != BotLevel::Faible,
             _ => true,
         }
     }
@@ -506,7 +503,8 @@ impl Bot {
         let mut terrain = game.world().clone();
         terrain.clear_bodies();
         let environment = Environment::new(game, &terrain);
-        let threats = environment.predicted_threats(game.projectiles(), MAX_SIM_TICKS);
+        let mut threats = environment.predicted_threats(game.projectiles(), MAX_SIM_TICKS);
+        threats.extend(self.bomb_threat());
         environment
             .best_retreat(
                 unit,
@@ -516,6 +514,16 @@ impl Bot {
             )
             .reach
             .buttons
+    }
+
+    fn bomb_threat(&self) -> Option<Threat> {
+        let shot = self.turn.plan.as_ref()?.shot?;
+        (shot.weapon == WeaponKind::AtomicBomb)
+            .then_some(shot.target?)
+            .map(|at| Threat {
+                at,
+                radius: shot.weapon.spec().radius,
+            })
     }
 
     pub fn plan_turn(&mut self, game: &Game) -> Option<TurnPlan> {

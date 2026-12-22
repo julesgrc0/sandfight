@@ -1,9 +1,10 @@
-use crate::bot::{Bot, BotLevel, BotState};
+use crate::bot::{Bot, BotLevel, BotState, ShotPlan};
+use crate::bot_planner::shot_is_safe;
 use crate::bot_terrain::flood_outlook;
 use crate::game::{Game, Phase};
 use crate::input::{Command, TickInput};
 use crate::settings::{CrateRate, GameSettings, TerrainMode};
-use crate::unit::{Motion, Unit};
+use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, IRect, IVec2};
 use sf_sim::{Material, World};
@@ -780,6 +781,58 @@ fn bots_keep_their_height_while_the_lava_rises() {
     }
 }
 
+fn gentle_slope(plateau: i32) -> World {
+    let mut map = flat();
+    fill(
+        &mut map,
+        IRect::new(0, plateau, 99, FLOOR - 1),
+        Material::Rock,
+    );
+    for x in 100..WIDTH {
+        let top = plateau + (x - 100) / 4;
+        if top < FLOOR {
+            fill(&mut map, IRect::new(x, top, x, FLOOR - 1), Material::Rock);
+        }
+    }
+    map
+}
+
+fn descent_on_a_slope(plateau: i32, level: BotLevel, seed: u64) -> i32 {
+    let mut duel = duel_with(
+        &gentle_slope(plateau),
+        IVec2 { x: 90, y: 0 },
+        IVec2 { x: 440, y: 0 },
+        GameSettings {
+            sudden_death_turn: Some(1),
+            ..settings(ammo_of(&[(WeaponKind::Fist, -1)]), 100)
+        },
+    );
+    duel.game.lava_level = 39;
+    let start = duel.subject_unit().center();
+    duel.play_turn(level, seed, |_| {});
+    duel.subject_unit().center().y - start.y
+}
+
+#[test]
+fn bots_do_not_walk_down_a_long_slope_toward_the_lava() {
+    for level in LEVELS {
+        for seed in [1, 2] {
+            let descent = descent_on_a_slope(FLOOR - 40, level, seed);
+            assert!(descent <= 12, "{level:?} seed {seed} went down {descent}");
+        }
+    }
+}
+
+#[test]
+fn bots_still_advance_downhill_far_above_the_lava() {
+    for level in LEVELS {
+        for seed in [1, 2] {
+            let descent = descent_on_a_slope(FLOOR - 140, level, seed);
+            assert!(descent > 12, "{level:?} seed {seed} went down {descent}");
+        }
+    }
+}
+
 #[test]
 fn a_bot_that_is_not_standing_still_teleports_at_the_last_call() {
     let map = pit();
@@ -799,4 +852,38 @@ fn a_bot_that_is_not_standing_still_teleports_at_the_last_call() {
             );
         }
     }
+}
+
+#[test]
+fn an_xray_aimed_at_a_teammate_is_never_fired() {
+    let settings = GameSettings {
+        units_per_player: 2,
+        ..settings(ammo_of(&[(WeaponKind::XRay, 2)]), 100)
+    };
+    let spawns = [100, 160, 220, 280].map(|x| IVec2 { x, y: 0 });
+    let mut game = Game::with_spawns(settings, 2, &flat(), 1, &spawns);
+    to_action(&mut game);
+    let id = game.active_unit().expect("active unit");
+    let shooter = game.units()[usize::from(id)].clone();
+    let mate = game
+        .units()
+        .iter()
+        .find(|unit| unit.player == shooter.player && unit.id != id)
+        .expect("teammate");
+    let (toward, away) = if mate.center().x > shooter.center().x {
+        (Facing::Right, Facing::Left)
+    } else {
+        (Facing::Left, Facing::Right)
+    };
+    let beam = |facing, aim_degrees| ShotPlan {
+        weapon: WeaponKind::XRay,
+        facing,
+        aim_degrees,
+        power_ticks: 0,
+        fuse_seconds: 3,
+        target: None,
+        score: 0,
+    };
+    assert!(!shot_is_safe(&game, &beam(toward, 0)));
+    assert!(shot_is_safe(&game, &beam(away, 80)));
 }

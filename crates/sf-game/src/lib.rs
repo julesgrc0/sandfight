@@ -4,6 +4,7 @@ pub mod bot_planner;
 pub mod bot_terrain;
 #[cfg(test)]
 mod bot_tests;
+mod bot_weapons;
 pub mod devtools;
 pub mod drill;
 pub mod event;

@@ -127,6 +127,18 @@ pub(crate) fn launch_projectile(
     }
 }
 
+pub(crate) fn shards(owner: u8, at: IVec2) -> impl Iterator<Item = Projectile> {
+    FRAGMENTS.iter().map(move |&(x, y)| Projectile {
+        weapon: WeaponKind::FragGrenade,
+        owner,
+        pos: FxVec2::from_ints(at.x, at.y),
+        vel: FxVec2::new(Fx::from_ratio(x, 100), Fx::from_ratio(y, 100)),
+        age: 0,
+        fuse: None,
+        shard: true,
+    })
+}
+
 impl Game {
     pub fn new(settings: GameSettings, player_count: usize, map: &World, seed: u64) -> Game {
         Game::with_spawns(settings, player_count, map, seed, &[])
@@ -860,16 +872,7 @@ impl Game {
 
     fn scatter_shards(&mut self, owner: u8, at: IVec2) {
         self.events.push(GameEvent::Fragmented { x: at.x, y: at.y });
-        self.projectiles
-            .extend(FRAGMENTS.iter().map(|&(x, y)| Projectile {
-                weapon: WeaponKind::FragGrenade,
-                owner,
-                pos: FxVec2::from_ints(at.x, at.y),
-                vel: FxVec2::new(Fx::from_ratio(x, 100), Fx::from_ratio(y, 100)),
-                age: 0,
-                fuse: None,
-                shard: true,
-            }));
+        self.projectiles.extend(shards(owner, at));
     }
 
     fn report_explosion(

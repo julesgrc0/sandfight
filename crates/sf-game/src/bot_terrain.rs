@@ -1,3 +1,4 @@
+use crate::bot_weapons::SHARD_PLAN_REACH;
 use crate::game::Game;
 use crate::input::Buttons;
 use crate::objects::{Mine, SupplyCrate};
@@ -7,6 +8,7 @@ use crate::tuning::{
     BOT_DRILL_DEPTH, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
+use crate::weapon::WeaponKind;
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
 
@@ -324,7 +326,10 @@ impl<'a> Environment<'a> {
             .iter()
             .filter_map(|projectile| {
                 let mut flying = projectile.clone();
-                let radius = projectile.weapon.spec().radius;
+                let mut radius = projectile.weapon.spec().radius;
+                if projectile.weapon == WeaponKind::FragGrenade && !projectile.shard {
+                    radius = radius.max(SHARD_PLAN_REACH / 2);
+                }
                 for _ in 0..max_ticks {
                     match step_projectile(&mut flying, self.world, self.units, self.wind) {
                         ProjectileStep::Flying => {}

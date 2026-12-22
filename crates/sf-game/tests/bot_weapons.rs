@@ -1,0 +1,288 @@
+mod support;
+#[path = "support/turns.rs"]
+mod turns;
+
+use sf_core::{IRect, IVec2};
+use sf_game::bot_planner::ATOMIC_PATIENCE;
+use sf_game::{
+    Bot, BotLevel, Command, Game, GameSettings, MapSize, Phase, ShotPlan, TickInput, WeaponKind,
+};
+use sf_sim::{Material, World};
+use support::{calm_settings, fill, flat_map, flat_map_of, to_phase};
+use turns::{active_player, ammo_of, bot_input, bots_of, hp_of_player, run_turn, subject_first};
+
+const SEED: u64 = 7;
+const SUBJECT_X: i32 = 150;
+const XRAY_DAMAGE: i32 = 35;
+const SKILLED: [BotLevel; 2] = [BotLevel::Moyen, BotLevel::Fort];
+
+fn at(x: i32) -> IVec2 {
+    IVec2 { x, y: 0 }
+}
+
+fn armed(map: &World, enemy_x: i32, weapon: WeaponKind, count: i8) -> Game {
+    let ammo = ammo_of(&[(weapon, count), (WeaponKind::Fist, -1)]);
+    subject_first(map, at(SUBJECT_X), at(enemy_x), ammo, 1)
+}
+
+fn shot_of(game: &Game, level: BotLevel) -> Option<ShotPlan> {
+    Bot::new(active_player(game), level, SEED)
+        .plan_turn(game)
+        .and_then(|plan| plan.shot)
+}
+
+fn chosen(game: &Game, level: BotLevel) -> Option<WeaponKind> {
+    shot_of(game, level).map(|shot| shot.weapon)
+}
+
+fn play(game: &mut Game, level: BotLevel) -> (i32, i32) {
+    let player = active_player(game);
+    let round = game.round();
+    let own = hp_of_player(game, player);
+    let enemy = hp_of_player(game, 1 - player);
+    let mut bots = bots_of(&[level, level], SEED);
+    let mut left = (own, enemy);
+    run_turn(game, &mut bots, |game| {
+        if game.round() == round {
+            left = (hp_of_player(game, player), hp_of_player(game, 1 - player));
+        }
+    });
+    (own - left.0, enemy - left.1)
+}
+
+fn walled_map() -> World {
+    let mut map = flat_map();
+    fill(&mut map, IRect::new(215, 140, 234, 199), Material::Rock);
+    map
+}
+
+fn crowd(map: &World, settings: GameSettings, own: &[i32], enemies: &[i32]) -> Game {
+    let build = |spawns: &[IVec2]| {
+        let mut game = Game::with_spawns(settings.clone(), 2, map, 1, spawns);
+        to_phase(&mut game, Phase::Action);
+        game
+    };
+    let total = own.len() + enemies.len();
+    let probe: Vec<IVec2> = (0..total).map(|index| at(60 + 40 * index as i32)).collect();
+    let game = build(&probe);
+    let player = active_player(&game);
+    let shooter = game.active_unit().expect("active unit");
+    let mut own_left = own[1..].iter();
+    let mut enemy_left = enemies.iter();
+    let spawns: Vec<IVec2> = game
+        .units()
+        .iter()
+        .map(|unit| {
+            let x = if unit.id == shooter {
+                own[0]
+            } else if unit.player == player {
+                *own_left.next().expect("own spot")
+            } else {
+                *enemy_left.next().expect("enemy spot")
+            };
+            at(x)
+        })
+        .collect();
+    build(&spawns)
+}
+
+fn squads(units_per_player: u8, weapon: WeaponKind, count: i8) -> GameSettings {
+    GameSettings {
+        units_per_player,
+        ammo: ammo_of(&[(weapon, count), (WeaponKind::Fist, -1)]),
+        ..calm_settings()
+    }
+}
+
+#[test]
+fn an_xray_goes_through_a_wall() {
+    for level in SKILLED {
+        let mut game = armed(&walled_map(), 300, WeaponKind::XRay, 2);
+        assert_eq!(chosen(&game, level), Some(WeaponKind::XRay), "{level:?}");
+        let (_, dealt) = play(&mut game, level);
+        assert_eq!(dealt, XRAY_DAMAGE, "{level:?}");
+    }
+}
+
+#[test]
+fn an_xray_never_crosses_a_teammate() {
+    for level in SKILLED {
+        let mut game = crowd(
+            &flat_map(),
+            squads(2, WeaponKind::XRay, 2),
+            &[SUBJECT_X, 200],
+            &[260, 290],
+        );
+        let (lost, _) = play(&mut game, level);
+        assert_eq!(lost, 0, "{level:?}");
+    }
+}
+
+#[test]
+fn an_xray_refuses_a_trade_that_would_pay() {
+    let game = crowd(
+        &flat_map(),
+        squads(3, WeaponKind::XRay, 2),
+        &[SUBJECT_X, 190, 100],
+        &[250, 280, 310],
+    );
+    for level in SKILLED {
+        let mut game = game.clone();
+        let (lost, _) = play(&mut game, level);
+        assert_eq!(lost, 0, "{level:?}");
+    }
+}
+
+#[test]
+fn an_atomic_bomb_spares_its_owner() {
+    let map = flat_map_of(MapSize::Medium.dimensions());
+    for level in SKILLED {
+        let mut game = armed(&map, SUBJECT_X + 200, WeaponKind::AtomicBomb, 1);
+        assert_eq!(chosen(&game, level), Some(WeaponKind::AtomicBomb));
+        let (lost, dealt) = play(&mut game, level);
+        assert_eq!(lost, 0, "{level:?}");
+        assert_eq!(dealt, game.settings().unit_hp, "{level:?}");
+
+        let mut near = armed(&map, SUBJECT_X + 50, WeaponKind::AtomicBomb, 1);
+        let (lost, _) = play(&mut near, level);
+        assert_eq!(lost, 0, "{level:?}");
+    }
+}
+
+#[test]
+fn a_frag_grenade_hurts_the_enemy_and_spares_the_thrower() {
+    for level in SKILLED {
+        let mut game = armed(&flat_map(), SUBJECT_X + 110, WeaponKind::FragGrenade, 2);
+        assert_eq!(chosen(&game, level), Some(WeaponKind::FragGrenade));
+        let (lost, dealt) = play(&mut game, level);
+        assert_eq!(lost, 0, "{level:?}");
+        assert!(dealt > 0, "{level:?}");
+    }
+}
+
+#[test]
+fn every_level_may_use_its_weapons() {
+    let withheld = [
+        WeaponKind::Mine,
+        WeaponKind::Teleporter,
+        WeaponKind::Drill,
+        WeaponKind::Grapple,
+        WeaponKind::TimePill,
+    ];
+    for weapon in WeaponKind::ALL {
+        assert_eq!(
+            BotLevel::Faible.allows(weapon),
+            !withheld.contains(&weapon),
+            "{weapon:?}"
+        );
+        assert!(BotLevel::Moyen.allows(weapon), "{weapon:?}");
+        assert!(BotLevel::Fort.allows(weapon), "{weapon:?}");
+    }
+}
+
+fn skip_turns(game: &mut Game, turns: u32) {
+    for _ in 0..turns {
+        to_phase(game, Phase::Action);
+        game.step(&TickInput {
+            commands: vec![Command::SkipTurn],
+            ..TickInput::default()
+        });
+    }
+    to_phase(game, Phase::Action);
+}
+
+fn stocked(map: &World, enemy_x: i32, settings: GameSettings) -> Game {
+    let build = |spawns: &[IVec2]| {
+        let mut game = Game::with_spawns(settings.clone(), 2, map, 1, spawns);
+        to_phase(&mut game, Phase::Action);
+        game
+    };
+    let probe = build(&[at(SUBJECT_X), at(enemy_x)]);
+    let first = usize::from(active_player(&probe));
+    let mut spawns = [at(enemy_x); 2];
+    spawns[first] = at(SUBJECT_X);
+    build(&spawns)
+}
+
+#[test]
+fn the_atomic_bomb_waits_for_the_opening_to_end() {
+    let map = flat_map_of(MapSize::Medium.dimensions());
+    let settings = GameSettings {
+        units_per_player: 1,
+        sudden_death_turn: None,
+        ..calm_settings()
+    };
+    for level in SKILLED {
+        let mut game = stocked(&map, SUBJECT_X + 200, settings.clone());
+        assert_ne!(
+            chosen(&game, level),
+            Some(WeaponKind::AtomicBomb),
+            "{level:?}"
+        );
+        skip_turns(&mut game, ATOMIC_PATIENCE * 2 + 1);
+        assert_eq!(
+            chosen(&game, level),
+            Some(WeaponKind::AtomicBomb),
+            "{level:?}"
+        );
+    }
+}
+
+#[test]
+fn a_cheap_kill_saves_the_rare_weapons() {
+    let mut map = flat_map();
+    fill(&mut map, IRect::new(208, 175, 211, 199), Material::Rock);
+    let settings = GameSettings {
+        units_per_player: 1,
+        unit_hp: 10,
+        ..calm_settings()
+    };
+    let game = stocked(&map, SUBJECT_X + 120, settings);
+    let weapon = chosen(&game, BotLevel::Fort).expect("a shot");
+    assert!(weapon.spec().default_ammo < 0, "{weapon:?}");
+}
+
+#[test]
+fn a_bot_never_punches_the_air() {
+    let ammo = ammo_of(&[(WeaponKind::Fist, -1)]);
+    for level in [BotLevel::Faible, BotLevel::Moyen, BotLevel::Fort] {
+        let game = subject_first(&flat_map(), at(60), at(420), ammo, 1);
+        assert_ne!(chosen(&game, level), Some(WeaponKind::Fist), "{level:?}");
+    }
+}
+
+#[test]
+fn a_bot_flees_its_own_bomb() {
+    let map = flat_map_of(MapSize::Medium.dimensions());
+    let settings = GameSettings {
+        units_per_player: 2,
+        ammo: ammo_of(&[(WeaponKind::AtomicBomb, 1)]),
+        ..calm_settings()
+    };
+    for (level, enemies) in [(BotLevel::Moyen, [370, 270]), (BotLevel::Fort, [370, 290])] {
+        let mut game = crowd(&map, settings.clone(), &[300, 600], &enemies);
+        let shooter = usize::from(game.active_unit().expect("active unit"));
+        let mut bots = bots_of(&[level, level], SEED);
+        for _ in 0..2000 {
+            if game.phase() == Phase::Retreat {
+                break;
+            }
+            let input = bot_input(&mut bots, &game);
+            game.step(&input);
+        }
+        assert_eq!(game.phase(), Phase::Retreat, "{level:?}");
+        let target = game.target().expect("target");
+        let gap = |game: &Game| (game.units()[shooter].center().x - target.x).abs();
+        let before = gap(&game);
+        let mut closest = before;
+        for _ in 0..600 {
+            if game.phase() != Phase::Retreat {
+                break;
+            }
+            let input = bot_input(&mut bots, &game);
+            game.step(&input);
+            closest = closest.min(gap(&game));
+        }
+        assert!(closest >= before, "{level:?} {closest} < {before}");
+    }
+}
