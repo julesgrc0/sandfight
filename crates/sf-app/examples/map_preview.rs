@@ -15,11 +15,15 @@ const SHEET_SCALE: u32 = 8;
 const SHEET_GAP: u32 = 8;
 const SHEET_BACKDROP: Rgba = Rgba::hex(0x28201c);
 const SHEET_BORDER: Rgba = Rgba::hex(0x303038);
-const UNDERGROUND_SPRITES: [SpriteId; 4] = [
+const UNDERGROUND_SPRITES: [SpriteId; 8] = [
     SpriteId::DecorCrystal,
     SpriteId::DecorStalagmite,
     SpriteId::DecorCaveMushroom,
     SpriteId::DecorBones,
+    SpriteId::DecorMineSupport,
+    SpriteId::DecorLantern,
+    SpriteId::DecorMineCart,
+    SpriteId::DecorRails,
 ];
 const ZOOM_OPTION: &str = "--zoom";
 const SKY: [u8; 4] = [120, 180, 232, 255];

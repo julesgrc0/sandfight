@@ -24,6 +24,10 @@ const CAVE_HEADROOM: i32 = 4;
 const CAVE_COVER: i32 = 8;
 const CAVE_SPACING: i32 = 3;
 const CAVE_LINE_REACH: i32 = 2;
+const SUPPORT_SALT: u32 = 0xDEC7;
+const FURNISH_SALT: u32 = 0xDEC8;
+const SUPPORT_GAP: (i32, u32) = (8, 3);
+const SUPPORT_INSET: i32 = 2;
 const FLOWER_VARIANTS: u8 = 4;
 const BUSH_VARIANTS: u8 = 2;
 const TWO_VARIANTS: u8 = 2;
@@ -41,6 +45,10 @@ pub enum DecorKind {
     Bones,
     CaveMushroom,
     Stalagmite,
+    MineSupport,
+    Lantern,
+    MineCart,
+    Rails,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -57,6 +65,10 @@ pub enum DecorForm {
     Bones,
     CaveMushroom,
     Stalagmite,
+    MineSupport,
+    Lantern,
+    MineCart,
+    Rails,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -105,6 +117,10 @@ pub fn decor_look(sprite: &DecorSprite, season: Option<Season>) -> Option<DecorL
         DecorKind::Bones => look(DecorForm::Bones, variant % TWO_VARIANTS),
         DecorKind::CaveMushroom => look(DecorForm::CaveMushroom, variant % TWO_VARIANTS),
         DecorKind::Stalagmite => look(DecorForm::Stalagmite, variant % TWO_VARIANTS),
+        DecorKind::MineSupport => look(DecorForm::MineSupport, 0),
+        DecorKind::Lantern => look(DecorForm::Lantern, variant % TWO_VARIANTS),
+        DecorKind::MineCart => look(DecorForm::MineCart, 0),
+        DecorKind::Rails => look(DecorForm::Rails, 0),
     }
 }
 
@@ -231,6 +247,64 @@ fn scatter_underground(world: &World, seed: u32, sprites: &mut Vec<DecorSprite>)
     }
 }
 
+fn is_timbered(world: &World, x: i32, y: i32) -> bool {
+    world.material(x, y) == Material::Wood
+        && open_above(world, x, y)
+        && clear_of_liquid(world, x, y, SPRITE_CLEARANCE)
+        && top_cell(world, x).is_some_and(|(top, _)| y > top + CAVE_COVER)
+}
+
+fn furnishing(roll: u32) -> Option<DecorKind> {
+    match roll % 100 {
+        0..50 => Some(DecorKind::Rails),
+        50..70 => Some(DecorKind::Lantern),
+        70..80 => Some(DecorKind::MineCart),
+        _ => None,
+    }
+}
+
+fn furnish(seed: u32, (left, right): (i32, i32), y: i32, sprites: &mut Vec<DecorSprite>) {
+    let sprite = |x: i32, kind: DecorKind| DecorSprite {
+        x,
+        y,
+        kind,
+        variant: (hash32(seed ^ VARIANT_SALT, x as u32, y as u32) % 256) as u8,
+    };
+    let mut x = left + SUPPORT_INSET;
+    let mut previous = None;
+    while x <= right - SUPPORT_INSET {
+        sprites.push(sprite(x, DecorKind::MineSupport));
+        if let Some(before) = previous {
+            let middle = (before + x) / 2;
+            let roll = hash32(seed ^ FURNISH_SALT, middle as u32, y as u32);
+            if let Some(kind) = furnishing(roll) {
+                sprites.push(sprite(middle, kind));
+            }
+        }
+        previous = Some(x);
+        let roll = hash32(seed ^ SUPPORT_SALT, x as u32, y as u32);
+        x += SUPPORT_GAP.0 + (roll % SUPPORT_GAP.1) as i32;
+    }
+}
+
+fn scatter_timbered(world: &World, seed: u32, sprites: &mut Vec<DecorSprite>) {
+    let width = world.width();
+    for y in 0..world.height() {
+        let mut start = None;
+        for x in EDGE_MARGIN..=width - EDGE_MARGIN {
+            let timbered = x < width - EDGE_MARGIN && is_timbered(world, x, y);
+            match (start, timbered) {
+                (None, true) => start = Some(x),
+                (Some(left), false) => {
+                    furnish(seed, (left, x - 1), y, sprites);
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
     let mut sprites = Vec::new();
     let width = world.width();
@@ -278,6 +352,7 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
         }
     }
     scatter_underground(world, seed, &mut sprites);
+    scatter_timbered(world, seed, &mut sprites);
     sprites.sort_by_key(|sprite| (sprite.x, sprite.y));
     sprites
 }
@@ -361,6 +436,37 @@ mod tests {
             assert_eq!(world.material(sprite.x, sprite.y), Material::Grass);
         }
         assert!(!sprites.iter().any(|sprite| (100..200).contains(&sprite.x)));
+    }
+
+    #[test]
+    fn underground_planks_carry_evenly_spaced_supports() {
+        let mut world = meadow(300);
+        for x in 50..250 {
+            for y in 26..36 {
+                world.place(x, y, Material::Empty);
+            }
+            world.place(x, 36, Material::Wood);
+        }
+        let sprites = scatter(&world, 7);
+        let supports: Vec<i32> = sprites
+            .iter()
+            .filter(|sprite| sprite.kind == DecorKind::MineSupport)
+            .map(|sprite| sprite.x)
+            .collect();
+        assert!(supports.len() >= 19, "{supports:?}");
+        for pair in supports.windows(2) {
+            assert!((8..=10).contains(&(pair[1] - pair[0])), "{supports:?}");
+        }
+        let furnished = sprites.iter().filter(|sprite| {
+            matches!(
+                sprite.kind,
+                DecorKind::Rails | DecorKind::Lantern | DecorKind::MineCart
+            )
+        });
+        for sprite in furnished {
+            assert!(!supports.contains(&sprite.x));
+            assert!((50..250).contains(&sprite.x) && sprite.y == 36);
+        }
     }
 
     #[test]

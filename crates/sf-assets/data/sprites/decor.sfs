@@ -164,6 +164,46 @@ hij
 ghi
 hij
 
+sprite decor_mine_support 5 12 1
+kkkkk
+kpppk
+kkkkk
+.kpk.
+.kpk.
+.kqk.
+.kpk.
+.kpk.
+.kqk.
+.kpk.
+.kpk.
+.kkk.
+
+sprite decor_lantern 3 6 2
+.n.
+mym
+nzn
+.o.
+.o.
+ooo
+.n.
+mzm
+nyn
+.o.
+.o.
+ooo
+
+sprite decor_mine_cart 9 6 1
+..ghg.hg.
+kmmmmmmmk
+knnnnnnnk
+.knnnnnk.
+.kkkkkkk.
+.ok...ko.
+
+sprite decor_rails 8 2 1
+mmmmmmmm
+.qq..qq.
+
 sprite decor_fir 9 14 1
 ....k....
 ...kGk...
