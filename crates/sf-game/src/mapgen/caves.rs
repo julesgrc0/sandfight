@@ -23,6 +23,7 @@ const CAVERN_THRESHOLD: i32 = ONE * 22 / 100;
 const CAVERN_EDGE: i32 = ONE * 3 / 100;
 const EDGE_SALT: u32 = 0xED;
 const EDGE_ODDS: u32 = 3;
+const COARSE_STEP: i32 = 4;
 const BASIN_ZONE_DIVISOR: i32 = 6;
 const BASIN_ATTEMPTS: u32 = 24;
 const BASIN_EDGE_MARGIN: i32 = 12;
@@ -79,7 +80,38 @@ const STALAGMITE_ROOM: i32 = 8;
 const STALAGMITE_HEIGHT_MIN: i32 = 2;
 const STALAGMITE_GAP: i32 = 6;
 
-fn cavern_cell(cavern: &Fbm2, x: i32, y: i32) -> bool {
+struct Coarse {
+    values: Vec<i32>,
+    columns: usize,
+}
+
+impl Coarse {
+    fn new(seed: u32, period: i32, octaves: u32, width: i32, height: i32) -> Coarse {
+        let reach = 2 * COARSE_STEP;
+        let field = Fbm2::new(seed, period, octaves, width + reach, height + reach);
+        let columns = width / COARSE_STEP + 2;
+        let rows = height / COARSE_STEP + 2;
+        let values = (0..rows)
+            .flat_map(|row| (0..columns).map(move |column| (column, row)))
+            .map(|(column, row)| field.sample(column * COARSE_STEP, row * COARSE_STEP))
+            .collect();
+        Coarse {
+            values,
+            columns: columns as usize,
+        }
+    }
+
+    fn sample(&self, x: i32, y: i32) -> i32 {
+        let index = (y / COARSE_STEP) as usize * self.columns + (x / COARSE_STEP) as usize;
+        let (right, down) = (x % COARSE_STEP, y % COARSE_STEP);
+        let between =
+            |from: usize| self.values[from] * (COARSE_STEP - right) + self.values[from + 1] * right;
+        (between(index) * (COARSE_STEP - down) + between(index + self.columns) * down)
+            / (COARSE_STEP * COARSE_STEP)
+    }
+}
+
+fn cavern_cell(cavern: &Coarse, x: i32, y: i32) -> bool {
     let value = cavern.sample(x, y);
     if (value - CAVERN_THRESHOLD).abs() < CAVERN_EDGE {
         !hash32(x as u32, y as u32, EDGE_SALT).is_multiple_of(EDGE_ODDS)
@@ -99,7 +131,7 @@ pub(crate) fn carve(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
         height + margin,
     );
     let warp = |stage: u32| {
-        Fbm2::new(
+        Coarse::new(
             hash32(seed, stage, WARP_SALT),
             WARP_PERIOD,
             WARP_OCTAVES,
@@ -108,7 +140,7 @@ pub(crate) fn carve(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
         )
     };
     let (warp_x, warp_y) = (warp(1), warp(2));
-    let cavern = Fbm2::new(
+    let cavern = Coarse::new(
         hash32(seed, 3, WARP_SALT),
         CAVERN_PERIOD,
         CAVERN_OCTAVES,
@@ -116,7 +148,7 @@ pub(crate) fn carve(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
         height,
     );
     let shift =
-        |warp: &Fbm2, x: i32, y: i32| WARP_AMPLITUDE + warp.sample(x, y) * WARP_AMPLITUDE / ONE;
+        |warp: &Coarse, x: i32, y: i32| WARP_AMPLITUDE + warp.sample(x, y) * WARP_AMPLITUDE / ONE;
     let depth = CAVE_DEPTH_MIN + height / CAVE_DEPTH_DIVISOR;
     let wet = wet_mask(canvas);
     for x in 0..width {
