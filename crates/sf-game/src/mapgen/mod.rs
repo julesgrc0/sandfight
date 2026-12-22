@@ -1,6 +1,7 @@
 mod caves;
 mod chambers;
 mod decor;
+mod dwelling;
 mod excavation;
 mod island;
 mod mines;

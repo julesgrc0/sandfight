@@ -286,6 +286,7 @@ mod tests {
 
     const SEEDS: u64 = 100;
     const MIN_MINE_PERCENT: u64 = 80;
+    const MIN_DWELLING_PERCENT: u64 = 40;
 
     fn check_work(canvas: &Canvas, terrain: &Terrain, work: &Work, context: &str) {
         let (x, _) = work.galleries[0][0];
@@ -311,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn mines_are_common_dry_and_open_from_their_mouth() {
+    fn mines_and_dwellings_are_common_dry_and_open_from_their_mouth() {
         std::thread::scope(|scope| {
             for size in MapSize::ALL {
                 scope.spawn(move || {
@@ -320,11 +321,12 @@ mod tests {
                         terrain: TerrainMode::Generated,
                         ..GameSettings::default()
                     };
-                    let mut mined = 0;
+                    let (mut mined, mut inhabited) = (0, 0);
                     for seed in 1..=SEEDS {
                         let (canvas, terrain) = draft(&settings, 4, seed);
                         let has = |kind| terrain.works.iter().any(|work| work.site.kind == kind);
                         mined += u64::from(has(SiteKind::Mine));
+                        inhabited += u64::from(has(SiteKind::Dwelling));
                         for work in &terrain.works {
                             check_work(&canvas, &terrain, work, &format!("{size:?} {seed}"));
                         }
@@ -332,6 +334,10 @@ mod tests {
                     assert!(
                         mined * 100 >= SEEDS * MIN_MINE_PERCENT,
                         "{size:?}: {mined} mines"
+                    );
+                    assert!(
+                        inhabited * 100 >= SEEDS * MIN_DWELLING_PERCENT,
+                        "{size:?}: {inhabited} dwellings"
                     );
                 });
             }

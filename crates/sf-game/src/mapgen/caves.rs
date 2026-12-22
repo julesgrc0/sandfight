@@ -1,6 +1,6 @@
 use super::noise::{Fbm2, ONE, noise1};
 use super::{BEDROCK_ROWS, Canvas, Entrance, Terrain, soil_base};
-use super::{chambers, mines};
+use super::{chambers, dwelling, mines};
 use sf_core::{Rng, hash32};
 use sf_sim::Material;
 
@@ -1036,6 +1036,7 @@ pub(crate) fn connect(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) {
     let rooms = chambers::dig(canvas, terrain, &wet, hash32(seed, 0, CHAMBER_SALT));
     let mut rng = Rng::new(u64::from(hash32(seed, 0, WORKS_SALT)));
     mines::dig(canvas, terrain, &wet, &mut rng);
+    dwelling::dig(canvas, terrain, &wet, &mut rng);
     let mut anchors = gallery_anchors(canvas, terrain);
     anchors.retain(|&(x, y)| {
         !terrain
