@@ -1,7 +1,7 @@
 use crate::path::line_walk;
 use crate::tuning::{
     GRAVITY, GRENADE_RESTITUTION, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS,
-    REST_SPEED, WIND_ACCEL_PER_UNIT,
+    REST_SPEED, SHARD_GRACE_TICKS, WIND_ACCEL_PER_UNIT,
 };
 use crate::unit::{Motion, Unit};
 use crate::weapon::{Behavior, WeaponKind};
@@ -17,6 +17,7 @@ pub struct Projectile {
     pub vel: FxVec2,
     pub age: u32,
     pub fuse: Option<u32>,
+    pub shard: bool,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -60,7 +61,10 @@ pub fn step_projectile(
             if cell.y >= world.height() {
                 return ProjectileStep::Impact(last);
             }
-            if cell.y >= 0 && hits_anything(projectile, world, units, cell) {
+            if cell.y >= 0
+                && !is_harmless(projectile)
+                && hits_anything(projectile, world, units, cell)
+            {
                 return ProjectileStep::Impact(cell);
             }
         }
@@ -68,6 +72,10 @@ pub fn step_projectile(
     }
     projectile.pos += projectile.vel;
     ProjectileStep::Flying
+}
+
+fn is_harmless(projectile: &Projectile) -> bool {
+    projectile.shard && projectile.age <= SHARD_GRACE_TICKS
 }
 
 fn is_blocked(world: &World, x: i32, y: i32) -> bool {

@@ -24,6 +24,7 @@ struct Flight {
     owner: u8,
     age: u32,
     pos: (f32, f32),
+    vel: (f32, f32),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -42,6 +43,7 @@ fn flight_of(projectile: &Projectile) -> Flight {
         owner: projectile.owner,
         age: projectile.age,
         pos: (projectile.pos.x.to_f32(), projectile.pos.y.to_f32()),
+        vel: (projectile.vel.x.to_f32(), projectile.vel.y.to_f32()),
     }
 }
 
@@ -72,11 +74,17 @@ impl Motion {
 
     pub fn projectile_lead(&self, projectile: &Projectile, alpha: f32) -> (f32, f32) {
         let current = flight_of(projectile);
-        let previous = self.flights.iter().find(|flight| {
-            flight.weapon == current.weapon
-                && flight.owner == current.owner
-                && flight.age + 1 == current.age
-        });
+        let origin = (current.pos.0 - current.vel.0, current.pos.1 - current.vel.1);
+        let gap = |flight: &Flight| (flight.pos.0 - origin.0).hypot(flight.pos.1 - origin.1);
+        let previous = self
+            .flights
+            .iter()
+            .filter(|flight| {
+                flight.weapon == current.weapon
+                    && flight.owner == current.owner
+                    && flight.age + 1 == current.age
+            })
+            .min_by(|a, b| gap(a).total_cmp(&gap(b)));
         match previous {
             Some(previous) => lead(previous.pos, current.pos, alpha),
             None => (0.0, 0.0),
@@ -97,6 +105,7 @@ impl Motion {
 mod tests {
     use super::*;
     use crate::test_game::game_in_action;
+    use sf_core::FxVec2;
     use sf_game::{Buttons, TickInput};
 
     #[test]
@@ -163,6 +172,32 @@ mod tests {
         let unit = &game.units()[0];
         assert_eq!(motion.unit_lead(unit, 0.0), (0.0, 0.0));
         assert_eq!(motion.focus_lead(&game, 0.3), (0.0, 0.0));
+    }
+
+    fn shard(x: i32, vx: i32) -> Projectile {
+        Projectile {
+            weapon: WeaponKind::FragGrenade,
+            owner: 0,
+            pos: FxVec2::from_ints(x, 50),
+            vel: FxVec2::from_ints(vx, 0),
+            age: 2,
+            fuse: None,
+            shard: true,
+        }
+    }
+
+    #[test]
+    fn each_shard_follows_its_own_path() {
+        let mut motion = Motion::new();
+        motion.flights = [shard(98, -2), shard(102, 2)]
+            .iter()
+            .map(|projectile| Flight {
+                age: 1,
+                ..flight_of(projectile)
+            })
+            .collect();
+        assert_eq!(motion.projectile_lead(&shard(104, 2), 0.0), (-2.0, 0.0));
+        assert_eq!(motion.projectile_lead(&shard(96, -2), 0.0), (2.0, 0.0));
     }
 
     #[test]

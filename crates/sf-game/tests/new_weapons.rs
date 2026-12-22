@@ -1,0 +1,244 @@
+mod support;
+
+use sf_core::{IRect, IVec2};
+use sf_game::{
+    Buttons, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Phase, TickInput,
+    WeaponKind,
+};
+use sf_sim::{Material, World};
+use support::{calm_settings, fill, flat_map, flat_map_of, held, idle, step_until, to_phase};
+
+const GROUND_OFFSET: i32 = 70;
+const XRAY_DAMAGE: i32 = 35;
+
+fn settings() -> GameSettings {
+    GameSettings {
+        units_per_player: 1,
+        crates: CrateRate::Off,
+        ..calm_settings()
+    }
+}
+
+fn command(command: Command) -> TickInput {
+    TickInput {
+        buttons: Buttons::empty(),
+        commands: vec![command],
+    }
+}
+
+fn skip_to_unit(game: &mut Game, unit: u8) {
+    for _ in 0..game.units().len() {
+        if game.active_unit() == Some(unit) {
+            return;
+        }
+        let current = game.active_unit();
+        game.step(&command(Command::SkipTurn));
+        assert!(step_until(game, 5000, |game| {
+            game.phase() == Phase::Action && game.active_unit() != current
+        }));
+    }
+    assert_eq!(game.active_unit(), Some(unit));
+}
+
+fn armed_game(settings: GameSettings, map: &World, xs: &[i32], weapon: WeaponKind) -> Game {
+    let spawns: Vec<IVec2> = xs.iter().map(|&x| IVec2 { x, y: 0 }).collect();
+    let mut game = Game::with_spawns(settings, 2, map, 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    skip_to_unit(&mut game, 0);
+    game.step(&command(Command::SelectWeapon(weapon)));
+    assert_eq!(game.selected_weapon(), weapon);
+    game.drain_events();
+    game
+}
+
+fn resolve(game: &mut Game) -> Vec<GameEvent> {
+    let mut events = game.drain_events();
+    for _ in 0..3000 {
+        if game.phase() == Phase::TurnIntro {
+            break;
+        }
+        game.step(&idle());
+        events.extend(game.drain_events());
+    }
+    assert_eq!(game.phase(), Phase::TurnIntro);
+    events
+}
+
+fn beam(game: &mut Game) -> Vec<GameEvent> {
+    game.step(&held(Buttons::FIRE));
+    resolve(game)
+}
+
+fn throw(game: &mut Game, aim_ticks: u32, power_ticks: u32) -> Vec<GameEvent> {
+    for _ in 0..aim_ticks {
+        game.step(&held(Buttons::UP));
+    }
+    for _ in 0..power_ticks {
+        game.step(&held(Buttons::FIRE));
+    }
+    game.step(&idle());
+    resolve(game)
+}
+
+fn damaged(events: &[GameEvent], victim: u8) -> Vec<Option<u8>> {
+    events
+        .iter()
+        .filter_map(|event| match *event {
+            GameEvent::UnitDamaged { unit, by, .. } if unit == victim => Some(by),
+            _ => None,
+        })
+        .collect()
+}
+
+fn explosions(events: &[GameEvent]) -> usize {
+    events
+        .iter()
+        .filter(|event| matches!(event, GameEvent::Explosion { .. }))
+        .count()
+}
+
+fn fragmentations(events: &[GameEvent]) -> Vec<IVec2> {
+    events
+        .iter()
+        .filter_map(|event| match *event {
+            GameEvent::Fragmented { x, y } => Some(IVec2 { x, y }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn rock_cells(world: &World) -> usize {
+    (0..world.height())
+        .flat_map(|y| (0..world.width()).map(move |x| (x, y)))
+        .filter(|&(x, y)| world.material(x, y) == Material::Rock)
+        .count()
+}
+
+fn walled_map() -> World {
+    let mut map = flat_map();
+    let top = map.height() - GROUND_OFFSET;
+    fill(
+        &mut map,
+        IRect::new(150, top - 30, 189, top - 1),
+        Material::Rock,
+    );
+    map
+}
+
+fn crater(game: &Game) -> (i32, i32) {
+    let world = game.world();
+    let top = world.height() - GROUND_OFFSET;
+    let dug: Vec<(i32, i32)> = (top..world.height())
+        .flat_map(|y| (0..world.width()).map(move |x| (x, y)))
+        .filter(|&(x, y)| world.material(x, y) != Material::Rock)
+        .collect();
+    let first = dug.iter().map(|cell| cell.0).min().expect("a crater");
+    let last = dug.iter().map(|cell| cell.0).max().expect("a crater");
+    let bottom = dug.iter().map(|cell| cell.1).max().expect("a crater");
+    (last - first + 1, bottom - top + 1)
+}
+
+fn lob(weapon: WeaponKind) -> (Game, Vec<GameEvent>) {
+    let mut game = armed_game(settings(), &flat_map(), &[200, 420], weapon);
+    let events = throw(&mut game, 90, 15);
+    (game, events)
+}
+
+#[test]
+fn the_xray_crosses_rock() {
+    let mut game = armed_game(settings(), &walled_map(), &[100, 250], WeaponKind::XRay);
+    let before = game.units()[1].hp;
+    beam(&mut game);
+    assert_eq!(game.units()[1].hp, before - XRAY_DAMAGE);
+}
+
+#[test]
+fn the_xray_hits_everyone_on_the_line_once() {
+    let squads = GameSettings {
+        units_per_player: 2,
+        ..settings()
+    };
+    let mut game = armed_game(squads, &flat_map(), &[60, 160, 260, 360], WeaponKind::XRay);
+    let events = beam(&mut game);
+    assert!(damaged(&events, 0).is_empty());
+    for victim in 1..4 {
+        assert_eq!(damaged(&events, victim), [Some(0)], "unit {victim}");
+    }
+}
+
+#[test]
+fn the_xray_reaches_the_far_edge() {
+    let large = GameSettings {
+        map_size: MapSize::Huge,
+        ..settings()
+    };
+    let map = flat_map_of((1600, 648));
+    let mut game = armed_game(large, &map, &[4, 1590], WeaponKind::XRay);
+    let events = beam(&mut game);
+    assert_eq!(damaged(&events, 1), [Some(0)]);
+}
+
+#[test]
+fn the_xray_leaves_the_terrain_intact() {
+    let mut game = armed_game(settings(), &walled_map(), &[100, 250], WeaponKind::XRay);
+    let before = rock_cells(game.world());
+    let events = beam(&mut game);
+    assert_eq!(rock_cells(game.world()), before);
+    assert_eq!(explosions(&events), 0);
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, GameEvent::Beam { unit: 0, .. }))
+    );
+}
+
+#[test]
+fn a_frag_grenade_spreads_wider_than_a_grenade() {
+    let (plain, _) = lob(WeaponKind::Grenade);
+    let (frag, _) = lob(WeaponKind::FragGrenade);
+    let (plain_width, plain_depth) = crater(&plain);
+    let (frag_width, frag_depth) = crater(&frag);
+    assert!(frag_width >= plain_width * 2, "{frag_width} {plain_width}");
+    assert!(frag_depth <= plain_depth, "{frag_depth} {plain_depth}");
+}
+
+#[test]
+fn shards_never_split_again() {
+    let (_, events) = lob(WeaponKind::FragGrenade);
+    assert_eq!(fragmentations(&events).len(), 1);
+    assert_eq!(explosions(&events), 9);
+}
+
+#[test]
+fn shards_credit_the_thrower() {
+    let mut game = armed_game(
+        settings(),
+        &flat_map(),
+        &[200, 244],
+        WeaponKind::FragGrenade,
+    );
+    let events = throw(&mut game, 90, 15);
+    let hits = damaged(&events, 1);
+    assert!(!hits.is_empty());
+    assert!(hits.iter().all(|&by| by == Some(0)), "{hits:?}");
+}
+
+#[test]
+fn a_frag_grenade_at_the_map_edge_is_safe() {
+    let mut edge = armed_game(settings(), &flat_map(), &[0, 300], WeaponKind::FragGrenade);
+    edge.step(&held(Buttons::LEFT));
+    let events = throw(&mut edge, 90, 15);
+    let split = fragmentations(&events);
+    assert_eq!(split.len(), 1);
+    assert!(split[0].x < 8, "{split:?}");
+
+    let mut map = flat_map();
+    let (top, bottom) = (map.height() - GROUND_OFFSET, map.height() - 1);
+    fill(&mut map, IRect::new(0, top, 8, bottom), Material::Empty);
+    let mut corner = armed_game(settings(), &map, &[9, 300], WeaponKind::FragGrenade);
+    corner.step(&held(Buttons::LEFT));
+    let events = throw(&mut corner, 0, 2);
+    let split = fragmentations(&events);
+    assert_eq!(split.len(), 1);
+    assert!(split[0].x < 8 && split[0].y > bottom - 8, "{split:?}");
+}

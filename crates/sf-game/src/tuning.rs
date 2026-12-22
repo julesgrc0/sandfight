@@ -77,6 +77,21 @@ pub const PLACE_OFFSET: i32 = 3;
 pub const RIFLE_RANGE: i32 = 240;
 pub const FIST_REACH: i32 = 6;
 pub const FIST_LIFT: Fx = Fx::from_ratio(3, 2);
+pub const XRAY_RANGE: i32 = 2000;
+pub const FRAGMENTS: [(i32, i32); 8] = [
+    (-220, -160),
+    (-150, -190),
+    (-90, -210),
+    (-40, -220),
+    (40, -220),
+    (90, -210),
+    (150, -190),
+    (220, -160),
+];
+pub const SHARD_RADIUS: i32 = 5;
+pub const SHARD_DAMAGE: i32 = 12;
+pub const SHARD_KNOCKBACK: Fx = Fx::ONE;
+pub const SHARD_GRACE_TICKS: u32 = 8;
 pub const WALL_THICKNESS: i32 = 2;
 pub const AIRSTRIKE_MISSILES: i32 = 5;
 pub const AIRSTRIKE_SPACING: i32 = 6;

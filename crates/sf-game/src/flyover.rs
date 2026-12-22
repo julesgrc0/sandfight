@@ -293,6 +293,7 @@ impl Game {
                     vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
                     age: 0,
                     fuse: None,
+                    shard: false,
                 });
             }
         }

@@ -319,12 +319,7 @@ impl WeaponKind {
     pub fn available(self) -> bool {
         !matches!(
             self,
-            WeaponKind::Grapple
-                | WeaponKind::TimePill
-                | WeaponKind::AtomicBomb
-                | WeaponKind::XRay
-                | WeaponKind::Clone
-                | WeaponKind::FragGrenade
+            WeaponKind::Grapple | WeaponKind::TimePill | WeaponKind::AtomicBomb | WeaponKind::Clone
         )
     }
 

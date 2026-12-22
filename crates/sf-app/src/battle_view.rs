@@ -703,7 +703,7 @@ impl BattleView {
             }
         }
         for projectile in game.projectiles() {
-            let id = projectile_sprite(projectile.weapon);
+            let id = projectile_sprite(projectile.weapon, projectile.shard);
             let (width, height) = self.sprite_size(id);
             let cell = projectile.pos.floor();
             let ahead = frame.blend.map_or((0, 0), |blend| {

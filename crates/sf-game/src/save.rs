@@ -313,6 +313,7 @@ fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
         }
         None => hasher.write_u8(0),
     }
+    hasher.write_u8(u8::from(projectile.shard));
 }
 
 #[cfg(test)]
@@ -367,6 +368,7 @@ mod tests {
             vel: Default::default(),
             age: 0,
             fuse: None,
+            shard: false,
         });
         assert!(Game::load(&game.save()).is_ok());
         game.projectiles[0].owner = unknown_unit(&game);
@@ -403,9 +405,19 @@ mod tests {
     fn checksum_covers_every_new_field() {
         let mut game = Game::new(GameSettings::default(), 2, &World::new(480, 270, 11), 3);
         game.units.push(Unit::new(0, 0, Default::default(), 100));
-        let changes: [fn(&mut Game); 2] = [
+        game.projectiles.push(Projectile {
+            weapon: WeaponKind::FragGrenade,
+            owner: 0,
+            pos: Default::default(),
+            vel: Default::default(),
+            age: 0,
+            fuse: None,
+            shard: false,
+        });
+        let changes: [fn(&mut Game); 3] = [
             |game| game.units[0].last_attacker = Some(0),
             |game| game.units[0].buried_ticks = 1,
+            |game| game.projectiles[0].shard = true,
         ];
         for change in changes {
             let mut changed = game.clone();

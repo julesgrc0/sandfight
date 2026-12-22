@@ -4,6 +4,7 @@ use crate::objects::CrateKind;
 use crate::season::Season;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
+use sf_core::IVec2;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GameEvent {
@@ -44,6 +45,15 @@ pub enum GameEvent {
         x: i32,
         y: i32,
         weapon: WeaponKind,
+    },
+    Beam {
+        unit: u8,
+        from: IVec2,
+        to: IVec2,
+    },
+    Fragmented {
+        x: i32,
+        y: i32,
     },
     Teleported {
         unit: u8,

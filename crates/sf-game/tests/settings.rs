@@ -31,6 +31,13 @@ const NEW_WEAPONS: [WeaponKind; 6] = [
     WeaponKind::FragGrenade,
 ];
 
+const LOCKED_WEAPONS: [WeaponKind; 4] = [
+    WeaponKind::Grapple,
+    WeaponKind::TimePill,
+    WeaponKind::AtomicBomb,
+    WeaponKind::Clone,
+];
+
 fn reachable(count: i8) -> [i8; WeaponKind::COUNT] {
     WeaponKind::ALL.map(|weapon| if weapon.available() { count } else { 0 })
 }
@@ -272,7 +279,7 @@ fn unavailable_weapons_stay_out_of_reach() {
     };
     let sanitized = settings.sanitized();
     for weapon in WeaponKind::ALL {
-        let new = NEW_WEAPONS.contains(&weapon);
+        let new = LOCKED_WEAPONS.contains(&weapon);
         assert_eq!(weapon.available(), !new, "{weapon:?}");
         let expected = if new { 0 } else { 9 };
         assert_eq!(sanitized.ammo[weapon.index()], expected, "{weapon:?}");

@@ -1,4 +1,4 @@
-use crate::arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells};
+use crate::arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells, xray_end, xray_targets};
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
@@ -12,11 +12,11 @@ use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, DRILL_TICKS,
-    DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, LAUNCH_OFFSET,
+    DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, LAUNCH_OFFSET,
     MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
-    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS,
-    SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
-    TURN_INTRO_TICKS, WIND_MAX,
+    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE,
+    SHARD_KNOCKBACK, SHARD_RADIUS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE,
+    SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::weapon::{Behavior, WeaponKind};
@@ -122,6 +122,7 @@ pub(crate) fn launch_projectile(
         vel: direction.scale(speed),
         age: 0,
         fuse,
+        shard: false,
     }
 }
 
@@ -424,6 +425,7 @@ impl Game {
             Behavior::Placed => self.place_dynamite(index),
             Behavior::Hitscan => self.fire_rifle(index),
             Behavior::Melee => self.punch(index),
+            Behavior::Beam => self.fire_beam(index),
             Behavior::Wall => self.build_wall(index),
             Behavior::Drill => self.start_drill(index),
             Behavior::Mine => self.lay_mine(index),
@@ -454,6 +456,35 @@ impl Game {
         if let Some(at) = hit {
             let by = Some(self.units[index].id);
             self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);
+        }
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn fire_beam(&mut self, index: usize) {
+        let unit = &self.units[index];
+        let spec = self.selected_weapon.spec();
+        let shooter = unit.id;
+        let from = unit.center();
+        let to = xray_end(&self.world, from, aim_direction(unit));
+        let by = Some(shooter);
+        self.events.push(GameEvent::Beam {
+            unit: shooter,
+            from,
+            to,
+        });
+        for target in xray_targets(&self.units, shooter, from, to) {
+            let unit = &mut self.units[target];
+            let id = unit.id;
+            unit.last_attacker = by;
+            let died = unit.apply_damage(spec.damage);
+            self.events.push(GameEvent::UnitDamaged {
+                unit: id,
+                amount: spec.damage,
+                by,
+            });
+            if died {
+                self.events.push(GameEvent::UnitDied { unit: id, by });
+            }
         }
         self.finish_shot(index, self.selected_weapon);
     }
@@ -621,6 +652,7 @@ impl Game {
             vel: FxVec2::ZERO,
             age: 0,
             fuse: Some(DYNAMITE_FUSE_TICKS),
+            shard: false,
         });
         self.finish_shot(index, self.selected_weapon);
     }
@@ -772,6 +804,11 @@ impl Game {
     fn detonate(&mut self, projectile: &Projectile, at: IVec2) {
         let weapon = projectile.weapon;
         let spec = weapon.spec();
+        let by = Some(projectile.owner);
+        if projectile.shard {
+            self.explode_at(at, SHARD_RADIUS, SHARD_DAMAGE, SHARD_KNOCKBACK, by);
+            return;
+        }
         if let Behavior::Payload(material) = weapon.behavior() {
             self.world.spawn_blob(at.x, at.y, spec.radius, material);
             for unit in self
@@ -790,8 +827,24 @@ impl Game {
             });
             return;
         }
-        let by = Some(projectile.owner);
         self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);
+        if weapon == WeaponKind::FragGrenade {
+            self.scatter_shards(projectile.owner, at);
+        }
+    }
+
+    fn scatter_shards(&mut self, owner: u8, at: IVec2) {
+        self.events.push(GameEvent::Fragmented { x: at.x, y: at.y });
+        self.projectiles
+            .extend(FRAGMENTS.iter().map(|&(x, y)| Projectile {
+                weapon: WeaponKind::FragGrenade,
+                owner,
+                pos: FxVec2::from_ints(at.x, at.y),
+                vel: FxVec2::new(Fx::from_ratio(x, 100), Fx::from_ratio(y, 100)),
+                age: 0,
+                fuse: None,
+                shard: true,
+            }));
     }
 
     fn report_explosion(
@@ -1262,6 +1315,7 @@ mod tests {
             vel: FxVec2::ZERO,
             age: 0,
             fuse: None,
+            shard: false,
         };
         game.world.clear_bodies();
         game.detonate(&bomb, at);

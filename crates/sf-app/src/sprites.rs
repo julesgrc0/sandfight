@@ -133,7 +133,10 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
     }
 }
 
-pub fn projectile_sprite(weapon: WeaponKind) -> SpriteId {
+pub fn projectile_sprite(weapon: WeaponKind, shard: bool) -> SpriteId {
+    if shard {
+        return SpriteId::ProjShard;
+    }
     match weapon {
         WeaponKind::Rocket => SpriteId::ProjRocket,
         WeaponKind::Airstrike => SpriteId::ProjMissile,
@@ -428,21 +431,24 @@ mod tests {
     fn every_weapon_has_its_sprites() {
         assert_eq!(card_sprite(WeaponKind::Airstrike), SpriteId::CardAirstrike);
         assert_eq!(card_sprite(WeaponKind::Fist), SpriteId::CardFist);
-        assert_eq!(projectile_sprite(WeaponKind::Rocket), SpriteId::ProjRocket);
         assert_eq!(
-            projectile_sprite(WeaponKind::Airstrike),
+            projectile_sprite(WeaponKind::Rocket, false),
+            SpriteId::ProjRocket
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::Airstrike, false),
             SpriteId::ProjMissile
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::Dynamite),
+            projectile_sprite(WeaponKind::Dynamite, false),
             SpriteId::ProjDynamiteLit
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::Grenade),
+            projectile_sprite(WeaponKind::Grenade, false),
             SpriteId::WeaponGrenade
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::WaterBomb),
+            projectile_sprite(WeaponKind::WaterBomb, false),
             SpriteId::WeaponWaterBomb
         );
         let distinct: std::collections::HashSet<SpriteId> = WeaponKind::ALL
@@ -451,12 +457,16 @@ mod tests {
             .collect();
         assert_eq!(distinct.len(), WeaponKind::COUNT);
         assert_eq!(
-            projectile_sprite(WeaponKind::AtomicBomb),
+            projectile_sprite(WeaponKind::AtomicBomb, false),
             SpriteId::ProjAtomic
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::FragGrenade),
+            projectile_sprite(WeaponKind::FragGrenade, false),
             SpriteId::WeaponFragGrenade
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::FragGrenade, true),
+            SpriteId::ProjShard
         );
     }
 
