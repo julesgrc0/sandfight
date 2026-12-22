@@ -17,6 +17,30 @@ pub struct WaterColors {
     pub deep: Rgba,
 }
 
+fn composed(source: Rgba, under: Rgba) -> Rgba {
+    let alpha = u32::from(source.a);
+    let channel = |top: u8, below: u8| {
+        ((u32::from(top) * alpha + u32::from(below) * (255 - alpha) + 127) / 255) as u8
+    };
+    Rgba {
+        r: channel(source.r, under.r),
+        g: channel(source.g, under.g),
+        b: channel(source.b, under.b),
+        a: 255,
+    }
+}
+
+impl WaterColors {
+    pub fn over_deep_sea(self, sky: Rgba) -> WaterColors {
+        let backdrop = composed(self.deep, sky);
+        WaterColors {
+            surface: composed(self.surface, backdrop),
+            body: composed(self.body, backdrop),
+            deep: composed(self.deep, backdrop),
+        }
+    }
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Look {
     pub season: Season,

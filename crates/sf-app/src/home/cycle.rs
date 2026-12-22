@@ -1,6 +1,6 @@
 pub const CALM_SECONDS: f32 = 10.0;
 pub const ALERT_SECONDS: f32 = 2.0;
-pub const RAID_SECONDS: f32 = 12.0;
+pub const RAID_SECONDS: f32 = 16.0;
 pub const LULL_SECONDS: f32 = 3.0;
 pub const REBUILD_SECONDS: f32 = 16.0;
 pub const PARTY_SECONDS: f32 = 3.0;

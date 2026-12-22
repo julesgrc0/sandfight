@@ -393,7 +393,7 @@ impl<T: Transport> ClientSession<T> {
         else {
             return self.fail("carte illisible");
         };
-        let (width, height) = settings.map_size.dimensions();
+        let (width, height) = settings.grid_size();
         if world.width() != width || world.height() != height {
             return self.fail("carte aux dimensions inattendues");
         }

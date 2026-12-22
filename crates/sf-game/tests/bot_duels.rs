@@ -258,7 +258,7 @@ fn play(level: BotLevel, size: MapSize, seed: u64) -> DuelReport {
                         turn.weapons.push(weapon);
                     }
                 }
-                GameEvent::UnitDamaged { unit, amount } => {
+                GameEvent::UnitDamaged { unit, amount, .. } => {
                     let victim = unit_of(game.units(), unit).map(|unit| unit.player);
                     if let Some(turn) = open.as_mut() {
                         if victim == Some(turn.player) {
@@ -274,7 +274,7 @@ fn play(level: BotLevel, size: MapSize, seed: u64) -> DuelReport {
                 GameEvent::Payload { x, y, .. } => {
                     last_payload = shooter.map(|by| (x, y, by, game.tick()));
                 }
-                GameEvent::UnitDied { unit } => {
+                GameEvent::UnitDied { unit, .. } => {
                     let Some(unit_before) = unit_of(&before, unit) else {
                         continue;
                     };

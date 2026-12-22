@@ -294,7 +294,7 @@ impl Oscillator {
             }
             Wave::Saw => self.phase * 2.0 - 1.0,
             Wave::Triangle => (self.phase - 0.5).abs() * 4.0 - 1.0,
-            Wave::Sine => (self.phase * TAU).sin(),
+            Wave::Sine => libm::sinf(self.phase * TAU),
             Wave::Noise => self.held_noise,
         }
     }
@@ -317,7 +317,7 @@ impl Pitch {
         self.octave_offset = (self.octave_offset + self.octave_rate * dt)
             .clamp(-MAX_OCTAVE_OFFSET, MAX_OCTAVE_OFFSET);
         self.octave_rate += p.slide_accel * dt;
-        p.freq_hz * self.octave_offset.exp2()
+        p.freq_hz * libm::exp2f(self.octave_offset)
     }
 }
 
@@ -328,7 +328,7 @@ struct LowPass {
 
 impl LowPass {
     fn apply(&mut self, input: f32, cutoff_hz: f32, resonance: f32) -> f32 {
-        let coefficient = (2.0 * (PI * cutoff_hz / RATE).sin()).min(MAX_FILTER_COEFFICIENT);
+        let coefficient = (2.0 * libm::sinf(PI * cutoff_hz / RATE)).min(MAX_FILTER_COEFFICIENT);
         self.low += coefficient * self.band;
         let high = input - self.low - (1.0 - resonance) * self.band;
         self.band += coefficient * high;
@@ -387,7 +387,7 @@ fn frequency_at(p: &SynthParams, pitch: &mut Pitch, t: f32) -> Option<f32> {
     if p.arp_ratio != 1.0 && t - pitch.restart_s >= p.arp_time_s {
         freq *= p.arp_ratio;
     }
-    freq *= 1.0 + p.vibrato_depth * (TAU * p.vibrato_hz * t).sin();
+    freq *= 1.0 + p.vibrato_depth * libm::sinf(TAU * p.vibrato_hz * t);
     Some(freq.clamp(1.0, MAX_FREQ_HZ))
 }
 
@@ -458,7 +458,7 @@ pub fn render(params: &SynthParams) -> Vec<f32> {
 
         let mut value = oscillator.sample(p.wave, freq, duty);
         if lowpass_enabled {
-            let cutoff = (p.lowpass_hz * (p.lowpass_sweep * t).exp2()).clamp(20.0, MAX_FREQ_HZ);
+            let cutoff = (p.lowpass_hz * libm::exp2f(p.lowpass_sweep * t)).clamp(20.0, MAX_FREQ_HZ);
             value = lowpass.apply(value, cutoff, p.resonance);
         }
         if p.highpass_hz > 0.0 {

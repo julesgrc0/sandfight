@@ -4,10 +4,12 @@ use crate::gfx::{GridView, color, faded};
 use crate::graphics::ParticleLevel;
 use crate::home::cycle::HomePhase;
 use crate::home::scene::{self, Placed};
-use crate::home::{Events, Home, map_size};
+use crate::home::{Events, Home, map_size, scene_settings};
 use crate::look::Look;
 use crate::particles::Particles;
-use crate::scenery::{PlaneSpot, Scenery, SceneryConfig, SceneryInput, open_sea_runs};
+use crate::scenery::{
+    PlaneSpot, Scenery, SceneryConfig, SceneryInput, open_sea_level, open_sea_runs,
+};
 use crate::scenery_view::{SceneryMapping, SceneryView};
 use crate::theme::theme;
 use crate::ui::rgba_texture;
@@ -15,7 +17,7 @@ use crate::weather::{Weather, WeatherKind};
 use raylib::prelude::*;
 use sf_assets::look::styled;
 use sf_assets::{Catalog, Rgba, SpriteId, Team};
-use sf_game::{CARGO_TOP, JET_TOP, Season, mapgen};
+use sf_game::{CARGO_TOP, JET_TOP, Season};
 use std::cell::Cell;
 use std::time::Instant;
 
@@ -224,18 +226,9 @@ pub fn home_plane_spots(home: &Home) -> Vec<PlaneSpot> {
 }
 
 fn home_scenery(home: &Home, seed: u64, theme: Theme, level: ParticleLevel) -> Scenery {
-    let size = map_size();
-    let sea_level = mapgen::sea_level(size.1);
-    let mut scenery = Scenery::new(
-        SceneryConfig {
-            world: size,
-            sea_level,
-            seed,
-        },
-        home_look(theme).sprites(),
-        level,
-    );
-    scenery.place_floaters(&open_sea_runs(&home.world, sea_level));
+    let config = SceneryConfig::of_map(&scene_settings(), seed);
+    let mut scenery = Scenery::new(config, home_look(theme).sprites(), level);
+    scenery.place_floaters(&open_sea_runs(&home.world, config.sea_level));
     scenery
 }
 
@@ -247,6 +240,7 @@ fn palette_view(
 ) -> GridView {
     let mut view = GridView::new(rl, thread, size, size);
     view.set_look(home_look(theme));
+    view.set_open_sea(open_sea_level(&scene_settings()));
     view.set_cave_wall(true);
     view
 }

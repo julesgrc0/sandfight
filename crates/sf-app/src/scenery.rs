@@ -2,6 +2,8 @@ use crate::graphics::ParticleLevel;
 use crate::particles::XorShift;
 use sf_assets::SpriteId;
 use sf_assets::look::Look;
+use sf_game::GameSettings;
+use sf_game::mapgen::sea_level;
 use sf_sim::{Material, World};
 
 const NEAR_CLOUDS: (i32, i32, i32) = (80, 3, 10);
@@ -94,7 +96,24 @@ pub struct PlaneSpot {
 pub struct SceneryConfig {
     pub world: (i32, i32),
     pub sea_level: i32,
+    pub painted_sea: bool,
     pub seed: u64,
+}
+
+pub fn open_sea_level(settings: &GameSettings) -> Option<i32> {
+    (settings.sea_margin() > 0).then(|| sea_level(settings.grid_size().1))
+}
+
+impl SceneryConfig {
+    pub fn of_map(settings: &GameSettings, seed: u64) -> SceneryConfig {
+        let world = settings.grid_size();
+        SceneryConfig {
+            world,
+            sea_level: sea_level(world.1),
+            painted_sea: open_sea_level(settings).is_none(),
+            seed,
+        }
+    }
 }
 
 pub struct SceneryInput<'a> {
@@ -810,11 +829,13 @@ fn step_bird(flock: Motion, bird: &mut Bird, dt: f32, height: f32, rng: &mut Xor
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_game::{GameSettings, MapSize, TerrainMode};
     use sf_sim::Cell;
 
     const CONFIG: SceneryConfig = SceneryConfig {
         world: (800, 400),
         sea_level: 300,
+        painted_sea: true,
         seed: 7,
     };
     const VIEW: (f32, f32, f32, f32) = (0.0, 0.0, 480.0, 270.0);
@@ -903,6 +924,7 @@ mod tests {
         let config = SceneryConfig {
             world: (960, 540),
             sea_level: 400,
+            painted_sea: true,
             seed: 11,
         };
         let mut scenery = Scenery::new(config, Look::Ete, ParticleLevel::Many);
@@ -1160,6 +1182,24 @@ mod tests {
     }
 
     #[test]
+    fn generated_maps_have_no_painted_sea() {
+        for map_size in MapSize::ALL {
+            for terrain in [TerrainMode::Generated, TerrainMode::Drawn] {
+                let settings = GameSettings {
+                    map_size,
+                    terrain,
+                    ..GameSettings::default()
+                };
+                let config = SceneryConfig::of_map(&settings, 7);
+                assert_eq!(config.painted_sea, terrain == TerrainMode::Drawn);
+                assert_eq!(config.world, settings.grid_size());
+            }
+        }
+        let home = SceneryConfig::of_map(&crate::home::scene_settings(), 7);
+        assert!(!home.painted_sea);
+    }
+
+    #[test]
     fn floaters_sit_on_the_open_sea() {
         let world = sea_world();
         let runs = open_sea_runs(&world, 30);
@@ -1168,6 +1208,7 @@ mod tests {
             SceneryConfig {
                 world: (60, 40),
                 sea_level: 30,
+                painted_sea: true,
                 seed: 3,
             },
             Look::Ete,

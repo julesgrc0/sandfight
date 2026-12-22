@@ -54,6 +54,7 @@ impl Game {
                         radius,
                         radius * DEV_BLAST_DAMAGE_PER_RADIUS,
                         Fx::from_int(DEV_BLAST_KNOCKBACK),
+                        None,
                     );
                 }
             }

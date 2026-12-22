@@ -2,15 +2,18 @@ mod support;
 
 use sf_core::{Fx, IVec2};
 use sf_game::tuning::{
-    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, SUPPLY_CROSSING_TICKS, airstrike_start_y,
+    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, STRIKE_SPEED, SUPPLY_SPEED, TRANSPORT_SPEED,
+    airstrike_start_y,
 };
 use sf_game::tuning::{
-    CARGO_HEIGHT, CRATE_SIZE, JET_HEIGHT, PLANE_MARGIN, RELEASE_OPEN_TICKS,
-    TRANSPORT_CROSSING_TICKS, UNIT_WIDTH, cargo_bay_row, cargo_top, jet_top,
+    CARGO_HEIGHT, CRATE_SIZE, JET_HEIGHT, PLANE_MARGIN, RELEASE_OPEN_TICKS, UNIT_WIDTH,
+    cargo_bay_row, cargo_top, jet_top,
 };
+use sf_game::tuning::{DROP_MAX_TICKS, SUPPLY_INTRO_TICKS, TURN_INTRO_TICKS, UNIT_HEIGHT};
 use sf_game::{
     Buttons, Command, CrateRate, Flyover, FlyoverKind, Game, GameEvent, GameSettings, LoadError,
-    MapSize, Motion, Phase, TickInput, Unit, UnitControl, WeaponKind, damage_units, step_unit,
+    MapSize, Motion, Phase, TerrainMode, TickInput, Unit, UnitControl, WeaponKind, damage_units,
+    mapgen, step_unit,
 };
 use support::{calm_settings, flat_map, flat_map_of, held, idle, step_until, to_phase};
 
@@ -56,7 +59,7 @@ fn aboard_count(game: &Game) -> usize {
 fn flyover_center_crosses_the_whole_map() {
     let rightward = flyover(true);
     let leftward = flyover(false);
-    let end = 10 + rightward.duration();
+    let end = 10 + rightward.duration(WIDTH);
     assert_eq!(rightward.center_x(10, WIDTH), -PLANE_MARGIN);
     assert_eq!(rightward.center_x(end, WIDTH), WIDTH + PLANE_MARGIN);
     assert_eq!(leftward.center_x(10, WIDTH), WIDTH + PLANE_MARGIN);
@@ -72,16 +75,41 @@ fn flyover_center_crosses_the_whole_map() {
         previous_right = right;
         previous_left = left;
     }
-    assert!(!rightward.finished(end - 1));
-    assert!(rightward.finished(end));
+    assert!(!rightward.finished(end - 1, WIDTH));
+    assert!(rightward.finished(end, WIDTH));
 }
 
 #[test]
-fn transport_duration_matches_tuning() {
-    assert_eq!(
-        flyover(true).duration(),
-        u64::from(TRANSPORT_CROSSING_TICKS)
-    );
+fn planes_keep_their_speed_on_every_map() {
+    let kinds = [
+        (FlyoverKind::Transport, TRANSPORT_SPEED),
+        (FlyoverKind::Supply, SUPPLY_SPEED),
+        (FlyoverKind::Strike { owner: 0 }, STRIKE_SPEED),
+    ];
+    for (size, terrain, width, _) in map_widths() {
+        for (kind, speed) in kinds {
+            assert_eq!(kind.speed(), speed);
+            for from_left in [true, false] {
+                let plane = Flyover {
+                    kind,
+                    ..flyover(from_left)
+                };
+                let span = width + 2 * PLANE_MARGIN;
+                let duration = plane.duration(width);
+                assert_eq!(duration, u64::from((span as u32).div_ceil(speed as u32)));
+                for tick in 10..10 + duration - 1 {
+                    let step = plane.center_x(tick + 1, width) - plane.center_x(tick, width);
+                    assert_eq!(step.abs(), speed, "{size:?} {terrain:?} {kind:?}");
+                }
+                let travelled = plane.center_x(10 + duration, width) - plane.center_x(10, width);
+                assert_eq!(travelled.abs(), span);
+                let middle = width / 2;
+                let release = plane.release_tick(width, middle);
+                assert!(plane.reached(release, width, middle));
+                assert!(!plane.reached(release - 1, width, middle));
+            }
+        }
+    }
 }
 
 #[test]
@@ -152,7 +180,7 @@ fn aboard_units_are_neither_simulated_nor_hurt() {
     let mut units: Vec<Unit> = game.units().to_vec();
     let before = units.clone();
     let center = units[0].center();
-    let outcome = damage_units(&mut units, center, 30, 80, Fx::from_int(3));
+    let outcome = damage_units(&mut units, center, 30, 80, Fx::from_int(3), None);
     assert!(outcome.hits.is_empty());
     for unit in &mut units {
         step_unit(unit, &world, UnitControl::default(), 5, true);
@@ -264,7 +292,7 @@ fn supply_crate_appears_when_the_plane_passes() {
     let announced = announced.expect("supply plane announced");
     assert_eq!(game.crates().len(), 1);
     let delay = game.tick() - announced;
-    assert!(delay > 0 && delay <= u64::from(SUPPLY_CROSSING_TICKS));
+    assert!(delay > 0 && delay <= u64::from(SUPPLY_INTRO_TICKS));
 }
 
 #[test]
@@ -315,32 +343,41 @@ fn airstrike_missiles_leave_the_jet_one_by_one() {
     assert!(appearances.first().unwrap().0 < appearances.last().unwrap().0);
 }
 
+fn strike_plane(game: &Game) -> &Flyover {
+    game.flyovers()
+        .iter()
+        .find(|flyover| matches!(flyover.kind, FlyoverKind::Strike { .. }))
+        .expect("strike plane")
+}
+
 #[test]
-fn strike_comes_from_behind_the_shooter() {
-    for target in [100, 450] {
+fn strike_enters_from_the_nearest_edge_with_enough_approach() {
+    for (target, from_left) in [(100, false), (200, true), (280, false), (450, true)] {
         let mut game = strike_game(3);
-        let shooter = game.units()[usize::from(game.active_unit().unwrap())]
-            .center()
-            .x;
         call_strike(&mut game, target);
-        assert_eq!(game.flyovers()[0].from_left, shooter <= target);
+        assert_eq!(strike_plane(&game).from_left, from_left, "{target}");
     }
 }
 
 #[test]
-fn resolve_waits_for_planes() {
+fn resolve_waits_for_the_plane_cargo() {
     let mut game = strike_game(0);
     call_strike(&mut game, 240);
     assert!(step_until(&mut game, 10, |game| game.phase() == Phase::Resolve));
     assert!(!game.flyovers().is_empty());
-    for _ in 0..100 {
-        if game.flyovers().is_empty() {
+    let loaded = |game: &Game| {
+        game.flyovers()
+            .iter()
+            .any(|flyover| !flyover.cargo.is_empty())
+    };
+    for _ in 0..1000 {
+        if !loaded(&game) {
             break;
         }
         assert_eq!(game.phase(), Phase::Resolve);
         game.step(&idle());
     }
-    assert!(game.flyovers().is_empty());
+    assert!(!loaded(&game));
 }
 
 fn plane_run(seed: u64) -> Vec<u64> {
@@ -438,7 +475,7 @@ fn dropped_crates_appear_under_the_plane() {
                 .iter()
                 .find(|flyover| flyover.kind == FlyoverKind::Supply)
                 .expect("supply plane still flying");
-            let center = plane.center_x(game.tick(), game.world().width());
+            let center = plane.center_x(game.tick() - 1, game.world().width());
             assert_eq!(supply.pos.y, cargo_bay_row(game.world().height()));
             assert!((supply.pos.x + CRATE_SIZE / 2 - center).abs() <= 3);
             return;
@@ -512,4 +549,211 @@ fn bay_opens_before_each_release_and_closes_after() {
     }
     assert!(was_open);
     assert!(closed_after_last);
+}
+
+fn map_widths() -> Vec<(MapSize, TerrainMode, i32, i32)> {
+    let mut maps = Vec::new();
+    for size in MapSize::ALL {
+        for terrain in [TerrainMode::Generated, TerrainMode::Drawn] {
+            let settings = GameSettings {
+                map_size: size,
+                terrain,
+                ..calm_settings()
+            };
+            let (width, height) = settings.grid_size();
+            maps.push((size, terrain, width, height));
+        }
+    }
+    maps
+}
+
+fn armed_game((width, height): (i32, i32), settings: GameSettings) -> Game {
+    let y = height - 70 - UNIT_HEIGHT - 2;
+    let spawns = [
+        IVec2 {
+            x: width / 2 - 45,
+            y,
+        },
+        IVec2 {
+            x: width / 2 + 45,
+            y,
+        },
+    ];
+    let settings = GameSettings {
+        units_per_player: 1,
+        ..settings
+    };
+    let mut game = Game::with_spawns(settings, 2, &flat_map_of((width, height)), 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    game.drain_events();
+    game
+}
+
+#[test]
+fn a_strike_leaves_time_to_see_the_plane() {
+    for (size, terrain, width, height) in map_widths() {
+        let settings = GameSettings {
+            map_size: size,
+            terrain,
+            crates: CrateRate::Off,
+            ..calm_settings()
+        };
+        let ready = armed_game((width, height), settings);
+        for target in [0, width / 2, width - 1] {
+            let mut game = ready.clone();
+            call_strike(&mut game, target);
+            let entered = strike_plane(&game).started;
+            assert!(step_until(&mut game, 1000, |game| {
+                !game.projectiles().is_empty()
+            }));
+            let seen = strike_plane(&game).released_at.expect("missile released") - entered;
+            assert!(seen >= 45, "{size:?} {terrain:?} {target}: {seen}");
+        }
+    }
+}
+
+#[test]
+fn an_empty_plane_does_not_hold_the_turn() {
+    let settings = GameSettings {
+        crates: CrateRate::Off,
+        ..calm_settings()
+    };
+    let mut game = armed_game((1280, 270), settings);
+    let first = game.active_unit();
+    call_strike(&mut game, 400);
+    assert!(step_until(&mut game, 2000, |game| {
+        game.phase() == Phase::TurnIntro
+    }));
+    assert_ne!(game.active_unit(), first);
+    assert!(strike_plane(&game).cargo.is_empty());
+    assert!(step_until(&mut game, 2000, |game| game
+        .flyovers()
+        .is_empty()));
+}
+
+#[test]
+fn the_intro_waits_for_the_supply_drop() {
+    let settings = GameSettings {
+        crates: CrateRate::Frequent,
+        ..calm_settings()
+    };
+    let mut game = armed_game((1600, 270), settings);
+    let mut plain = 0;
+    let mut waited = 0;
+    let mut capped = 0;
+    for _ in 0..30 {
+        game.step(&command(Command::SkipTurn));
+        assert!(step_until(&mut game, 2000, |game| {
+            game.phase() == Phase::TurnIntro
+        }));
+        let started = game.tick();
+        let announced = game.phase_ticks_left();
+        let supply = game
+            .flyovers()
+            .iter()
+            .any(|flyover| flyover.kind == FlyoverKind::Supply && flyover.started + 1 == started);
+        let mut dropped = None;
+        game.drain_events();
+        while game.phase() == Phase::TurnIntro {
+            game.step(&idle());
+            let now = game.tick() - started;
+            assert_eq!(
+                u64::from(game.phase_ticks_left()),
+                if game.phase() == Phase::TurnIntro {
+                    u64::from(announced) - now
+                } else {
+                    u64::from(game.settings().turn_seconds) * 60
+                }
+            );
+            for event in game.drain_events() {
+                if matches!(event, GameEvent::CrateDropped { .. }) {
+                    dropped = Some(now);
+                }
+            }
+        }
+        let length = game.tick() - started;
+        assert_eq!(length, u64::from(announced));
+        if !supply {
+            assert_eq!(announced, TURN_INTRO_TICKS);
+            plain += 1;
+        } else if announced == SUPPLY_INTRO_TICKS && dropped.is_none() {
+            capped += 1;
+        } else if announced > TURN_INTRO_TICKS {
+            assert_eq!(dropped, Some(length));
+            waited += 1;
+        } else {
+            assert!(dropped.is_some());
+        }
+    }
+    assert!(plain > 0 && waited > 0, "{plain} {waited} {capped}");
+    assert!(capped > 0);
+}
+
+#[test]
+fn every_drop_ends_with_all_units_on_the_ground() {
+    for size in MapSize::ALL {
+        for seed in [1, 2] {
+            let settings = GameSettings {
+                map_size: size,
+                terrain: TerrainMode::Generated,
+                ..calm_settings()
+            };
+            let world = mapgen::generate(&settings, 4, seed);
+            let mut game = Game::new(settings, 4, &world, seed);
+            to_phase(&mut game, Phase::Drop);
+            let began = game.tick();
+            assert!(step_until(&mut game, DROP_MAX_TICKS + 1, |game| {
+                game.phase() != Phase::Drop
+            }));
+            let length = game.tick() - began;
+            assert!(length < u64::from(DROP_MAX_TICKS), "{size:?} {seed}");
+            assert!(
+                game.units()
+                    .iter()
+                    .filter(|unit| unit.alive)
+                    .all(|unit| unit.motion == Motion::Grounded),
+                "{size:?} {seed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_turn_never_ends_with_missiles_aboard() {
+    for (retreat_seconds, leaves) in [(3, true), (0, false)] {
+        let settings = GameSettings {
+            map_size: MapSize::Huge,
+            retreat_seconds,
+            crates: CrateRate::Off,
+            ..calm_settings()
+        };
+        let mut game = armed_game((1600, 648), settings);
+        let shooter = game.active_player().expect("active player");
+        call_strike(&mut game, 159);
+        if leaves {
+            game.forfeit(shooter);
+        }
+        let mut explosions = 0;
+        for _ in 0..2000 {
+            if matches!(game.phase(), Phase::TurnIntro | Phase::RoundOver) {
+                break;
+            }
+            game.step(&idle());
+            explosions += game
+                .drain_events()
+                .iter()
+                .filter(|event| matches!(event, GameEvent::Explosion { .. }))
+                .count();
+        }
+        assert!(matches!(game.phase(), Phase::TurnIntro | Phase::RoundOver));
+        assert!(strike_cargo_is_empty(&game), "{retreat_seconds} {leaves}");
+        assert!(game.projectiles().is_empty());
+        assert_eq!(explosions, AIRSTRIKE_MISSILES as usize);
+    }
+}
+
+fn strike_cargo_is_empty(game: &Game) -> bool {
+    game.flyovers()
+        .iter()
+        .all(|flyover| flyover.cargo.is_empty())
 }

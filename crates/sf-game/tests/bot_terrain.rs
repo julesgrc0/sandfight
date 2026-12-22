@@ -102,21 +102,19 @@ fn walking_off_a_deadly_drop_is_reported_as_death() {
 
 #[test]
 fn lava_and_map_edges_raise_the_danger() {
-    let mut map = flat_map();
+    let (game, unit) = first_unit_game(&flat_map());
+    let calm_terrain = bare_terrain(&game);
+    let calm = Environment::new(&game, &calm_terrain);
+    let mut terrain = calm_terrain.clone();
     fill(
-        &mut map,
+        &mut terrain,
         IRect::new(103, GROUND - 3, 120, GROUND - 1),
         Material::Lava,
     );
-    let (game, unit) = first_unit_game(&map);
-    let terrain = bare_terrain(&game);
     let environment = Environment::new(&game, &terrain);
-    let (calm_game, calm_unit) = first_unit_game(&flat_map());
-    let calm_terrain = bare_terrain(&calm_game);
-    let calm = Environment::new(&calm_game, &calm_terrain);
-    assert!(environment.danger(&unit) > calm.danger(&calm_unit) + 20);
-    let edge = environment.simulate(&unit, walk(Facing::Left, 140, false));
-    assert!(environment.danger(&edge.unit) > calm.danger(&calm_unit));
+    assert!(environment.danger(&unit) > calm.danger(&unit) + 20);
+    let edge = environment.simulate(&unit, walk(Facing::Left, 600, false));
+    assert!(environment.danger(&edge.unit) > calm.danger(&unit));
 }
 
 #[test]

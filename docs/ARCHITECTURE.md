@@ -91,15 +91,15 @@ stateDiagram-v2
 
 ## Déroulé d'une partie
 
-`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 6).
+`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 8).
 
 ```mermaid
 stateDiagram-v2
     [*] --> Genese
     Genese --> Settle : carte prête
     Settle --> Drop : matières stabilisées, 300 ticks au plus
-    Drop --> TurnIntro : unités au sol, 900 ticks au plus
-    TurnIntro --> Action : 90 ticks
+    Drop --> TurnIntro : unités au sol, 1500 ticks au plus
+    TurnIntro --> Action : 90 ticks, 300 au plus avec ravitaillement
     Action --> Retreat : tir
     Action --> Resolve : temps écoulé
     Retreat --> Resolve : 3 s par défaut
@@ -110,14 +110,14 @@ stateDiagram-v2
     MatchOver --> [*]
 ```
 
-- Genèse : en terrain Généré (défaut de la partie locale) `mapgen::generate` produit la carte sans construction ; en terrain Dessiné, chaque joueur reçoit une bande verticale de la grille et la peint à l'aveugle pendant `build_seconds` (90 s), puis `assemble_world` assemble les zones (`zones.rs`). Le terrain Dessiné force les saisons à Désactivées.
+- Genèse : en terrain Généré (défaut de la partie locale) `mapgen::generate_scene` produit la carte sans construction ; en terrain Dessiné, chaque joueur reçoit une bande verticale de la grille et la peint à l'aveugle pendant `build_seconds` (90 s), puis `assemble_world` assemble les zones (`zones.rs`). Le terrain Dessiné force les saisons à Désactivées.
 - Settle : les matières se mettent en place (sable qui tombe, eau qui coule), au plus `SETTLE_MAX_TICKS` = 300 ticks.
-- Drop : un avion de transport traverse la carte et largue les unités dans l'ordre de son vol ; manche impaire depuis la gauche, paire depuis la droite ; au plus `DROP_MAX_TICKS` = 900 ticks, après quoi tout ce qui reste est largue d'un coup. Les largages se font au-dessus de l'île (`spawn::land_span`), jamais au-dessus de la mer.
-- Tour : introduction `TURN_INTRO_TICKS` = 90, action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles et unités se stabilisent (30 à 360 ticks). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
+- Drop : un avion de transport traverse la carte et largue les unités dans l'ordre de son vol ; manche impaire depuis la gauche, paire depuis la droite ; au plus `DROP_MAX_TICKS` = 1500 ticks, après quoi tout ce qui reste est largue d'un coup. Les largages se font au-dessus de l'île (`spawn::land_span`), jamais au-dessus de la mer.
+- Tour : introduction `TURN_INTRO_TICKS` = 90, prolongée jusqu'au largage de la caisse quand un ravitaillement part à ce tour (`SUPPLY_INTRO_TICKS` = 300 au plus), action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles et unités se stabilisent (30 à 360 ticks ; la résolution dure 360 ticks au plus après le dernier largage d'une frappe). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
 - Mort subite : à partir du tour 20 (`sudden_death_turn`) la lave monte du fond de `SUDDEN_DEATH_RISE` = 4 rangées.
 - Fin de manche : quand un seul joueur a des unités vivantes ; `RoundOver` dure 240 ticks ; égalités : au plus `MAX_DRAWN_ROUNDS` = 3 manches nulles. Le match se joue en `rounds_to_win` manches gagnantes (2 par défaut). En terrain Généré la carte de la manche suivante est régénérée avec une graine dérivée de celle du monde et du numéro de manche ; en Dessiné le snapshot de départ est restauré.
-- Réglages par défaut : carte Moyenne 640x324 (Petite 416x216, Grande 864x432, Immense 1280x648), 4 joueurs au plus, 2 unités chacun, 100 PV (maximum `MAX_HP` = 200), vent et dégâts de chute actifs, caisses Normales, budget de construction illimité.
-- Caisses : tirées au début des tours, larguées par un avion cargo puis parachutées (soin de `CRATE_HEAL` = 25 PV ou une munition, 9 au plus).
+- Réglages par défaut : carte Moyenne 640x324 (Petite 416x216, Grande 864x432, Immense 1280x648 ; en terrain généré la grille ajoute 320 colonnes de mer : 736x216, 960x324, 1184x432, 1600x648), 4 joueurs au plus, 2 unités chacun, 100 PV (maximum `MAX_HP` = 200), vent et dégâts de chute actifs, caisses Normales, budget de construction illimité.
+- Caisses : tirées au début des tours, larguées par un avion cargo puis parachutées (soin de `CRATE_HEAL` = 25 PV ou une munition, 9 au plus, pour l'unité qui la ramasse). Chaque unité a son propre inventaire, rétabli à chaque manche.
 
 ## Tour d'un joueur et caméra
 
@@ -140,7 +140,7 @@ stateDiagram-v2
 ```
 
 - Spectateur (`spectator.rs`) : on regarde quand on n'a plus d'unité vivante ou pendant le tour d'un bot ou d'un joueur distant. Plus de menu d'armes ni de touche de jeu ; une barre en bas au centre (précédent, libelle Caméra auto ou Joueur n ou Caméra libre, suivant, oeil) ; Gauche et Droite changent de joueur ; le pavé tactile se réduit au bouton Options.
-- Zoom entier de 1x à 6x, zoom affiché lissé (environ 0,2 s) et calé sur l'entier au repos : le rendu reste pixel parfait. La molette zoome sous le curseur et suspend le suivi. En partie avec frange de mer, le bas de la vue est limité à la grille + 28 rangées (`BOTTOM_ROWS` - 4) ; si l'écran est plus haut que cette zone, le centre de la caméra peut passer au-dessus de la grille.
+- Zoom entier de 1x à 6x, zoom affiché lissé (environ 0,2 s) et calé sur l'entier au repos : le rendu reste pixel parfait. La molette zoome sous le curseur et suspend le suivi. En partie sur carte générée, la caméra reste dans la grille (`Camera::clamp_inside`) : le niveau minimal (`lowest_level`, recalculé à chaque image) garde la vue moins large que la grille, le bas de la vue ne dépasse jamais la dernière rangée et seul le ciel reste libre au-dessus, y compris pendant les secousses. Les cartes dessinées, la construction et le bac à sable gardent la caméra libre (`clamp_to`).
 - Toute animation avance avec le temps réel (plafonné à 0,1 s), jamais avec le nombre d'images ; la simulation garde son pas fixe (`timestep.rs`) et l'interpolation (`interp.rs`) n'est qu'un rendu.
 
 ## États d'une unité
@@ -165,8 +165,8 @@ stateDiagram-v2
     Grounded --> Brulure : lave ou feu, 90 ticks
     Brulure --> Fuite : saut de fuite toutes les 20 ticks
     Fuite --> Grounded : colonne sûre atteinte, eau éteint
-    Grounded --> HorsCarte : colonne au-delà du bord
-    HorsCarte --> Grounded : courant vers la grille
+    Grounded --> HorsCarte : centre hors de la zone jouable
+    HorsCarte --> Grounded : courant vers la zone jouable
     Grounded --> Mort : PV à 0
     Airborne --> Mort
     Flottaison --> Mort
@@ -175,9 +175,10 @@ stateDiagram-v2
 
 - Marche : une cellule tous les 5 ticks (10 dans un liquide), marches jusqu'à 3 cellules (`MAX_STEP_UP`), sauts avant et arrière (`JUMP_FORWARD`, `JUMP_BACK`), chute avec dégâts au-delà de `SAFE_FALL_SPEED` (20 PV par unité de vitesse au-dessus). Escalade : tenir la direction face à un mur d'au moins la moitié de la hauteur de l'unité l'accroche ; une cellule toutes les 8 ticks ; ni lave, ni eau, ni unité ne s'escaladent.
 - Support : l'eau, l'acide et la lave ne sont jamais un sol (`is_blocking` ne compte que statiques, poudres et corps). Une unité qui arrive sur un bassin y entre. Une unité au sol perchée sur un bord (au plus 2 des 5 colonnes sous les pieds sont un support, au moins 3 ont un liquide dessous) glisse d'une cellule toutes les 4 ticks (`SHORE_SLIP_TICKS`) vers le liquide, sauf si le joueur pousse vers la terre.
+- Ensevelissement : une unité dont le rectangle est occupé par du solide se décale sans dégât vers une case libre proche (2 cellules au plus, `BURIED_NUDGE`) ; sinon elle est ensevelie (`Unit.buried_ticks`, dans l'état haché), remonte d'une cellule toutes les 4 ticks (`BURIED_RISE_TICKS`) quelle que soit la matière et perd 4 PV toutes les 20 ticks (`SUFFOCATION_DAMAGE`, `SUFFOCATION_TICKS`) seulement si au moins 23 des 45 cellules de son rectangle sont bloquantes (`SUFFOCATION_CELLS`) ; la remontée s'arrête quand le haut du rectangle atteint la ligne 0, où elle s'étouffe quel que soit le nombre de cellules bloquantes.
 - Flottaison avec bouée : au moins 23 des 45 cellules de l'unité dans l'eau la font flotter ; elle remonte de 0,5 cellule par tick jusqu'à avoir 3 rangées hors de l'eau. Une perte de PV subie dans l'eau la fait couler 60 ticks (`SINK_TICKS`) ; la noyade (1 dégât par 15 ticks, `HAZARD_INTERVAL_TICKS`) ne relance pas la plongée. L'unité nage à la vitesse de marche, saute depuis la surface et tiré. Le sprite `unit_buoy` remplace tout état sauf la mort ; la bouée est portée des que l'unité est au sol dans l'eau.
 - Lave et brûlure : toutes les 15 ticks, 1 à 4 cellules de lave au contact font 1 dégât, 5 à 19 cellules 3, 20 et plus 5. Lave ou feu enflamment l'unité pour 90 ticks (1 PV par 15 ticks) ; l'eau éteint. Tant qu'elle brûle ou touche de la lave, l'unité fuit : un saut (0,4 ; -1,3) toutes les 20 ticks vers la colonne sûre la plus proche (rayon 48, sol solide, pas de lave ni de feu à 3 cellules de chaque côté), la gauche à égalité ; l'entrée du joueur ou du bot est ignorée.
-- Hors carte (terrain généré) : une unité peut sortir de la grille jusqu'à `OUTSIDE_REACH` = 48 colonnes de chaque côté ; une cellule hors grille se lit comme la cellule de la colonne de bord à la même ligne (eau flottable, roche bloquante) ; 2 PV toutes les 30 ticks, courant de 1/5 de cellule par tick vers la grille ; bloquée au-delà. `Unit.outside_clock` est dans l'état haché. Projectiles et caisses ne sont pas concernés.
+- Hors carte (terrain généré) : la grille déborde l'île de `SEA_MARGIN` = 160 colonnes de mer simulée de chaque côté (`Canvas::with_sea`, ajoutée après la génération de l'île : fond à 1 ligne au plus d'écart par colonne, sous-sol repris de la colonne de bord, socle continu) ; la zone jouable est `Game::play_bounds`, qui l'exclut (toute la grille en terrain dessiné). Une unité dont le centre sort de la zone jouable perd 2 PV toutes les 30 ticks et subit un courant de 1/2 cellule par tick vers elle ; le bord de grille bloque. Les bots mesurent leurs marges depuis la zone jouable. `Unit.outside_clock` est dans l'état haché. Projectiles et caisses ne sont pas concernés.
 - Bots et joueurs partagent ces règles ; un bot ne finit jamais un déplacement dans l'eau profonde, la lave, l'acide ou hors carte.
 
 ## Projectiles, explosions et clusters
@@ -207,6 +208,7 @@ sequenceDiagram
 ```
 
 - Explosion : disque à bord irrégulier (hash), dureté par matière, débris balistiques (au plus 8192 particules), bord enflamme, poudre noire détonée. `SimEvent::Explosion` remonte au jeu pour les dégâts.
+- Auteur des dégâts : `UnitDamaged` et `UnitDied` portent `by`, l'identifiant de l'unité responsable. Une explosion, un coup ou une bombe à matière écrit `Unit.last_attacker` ; la chute, la lave, l'étouffement et la mer l'utilisent ensuite. Il est effacé au début de chaque tour ; un abandon n'a pas d'auteur.
 - Clusters (`crates/sf-sim/src/cluster.rs`) : après chaque explosion, les amas non ancrés de la zone souffle + `CLUSTER_REACH` (24) sont détruits s'ils font au plus `CLUSTER_DESTROY` (12) cellules (débris visuels) ou tombent s'ils en font jusqu'à `CLUSTER_FALL` (160) ; au-delà ils restent. Ancrage : bord du rectangle analyse, cellule incassable ou corps d'unité ; connectivité à 4 voisins sur statiques et poudres. Structure : quadtree à feuilles 8x8, morceaux locaux par masque u64, union-find global, parcours en ordre fixe (z-order). Un amas qui tombe garde sa matière et sa nuance (`Cell::FLAG_FALLING`, bit 4) et redevient un solide statique quand il ne peut plus bouger. La génération de carte applique la même analyse à toute la carte (`World::prune_floating_clusters`).
 - Avions (`flyover.rs`) voir plus bas. Les largages ne tirent aucun nombre aléatoire de plus : les sens se déduisent de l'état.
 
@@ -237,7 +239,7 @@ stateDiagram-v2
 
 ## Avions
 
-Un survol (`Flyover`, `flyover.rs`) est un calcul entier sur le tick : traversée de -32 à largeur + 32 (`PLANE_MARGIN`), en 240 ticks (Transport), 180 (Supply, ravitaillement) ou 75 (Strike, frappe).
+Un survol (`Flyover`, `flyover.rs`) est un calcul entier sur le tick : traversée de -32 à largeur + 32 (`PLANE_MARGIN`), largeur réelle du monde, à vitesse constante en cellules par tick : `TRANSPORT_SPEED` = 3, `SUPPLY_SPEED` = 3 (ravitaillement), `STRIKE_SPEED` = 4 (frappe). La durée est la distance divisée par la vitesse, arrondie au-dessus. La frappe et le ravitaillement entrent par le bord le plus proche de la cargaison qui laisse au moins `PLANE_APPROACH_MIN` = 192 cellules d'approche, sinon par le plus éloigné (à égalité, la gauche). Un avion vide finit sa route sans retenir le tour.
 
 ```mermaid
 stateDiagram-v2
@@ -253,8 +255,8 @@ stateDiagram-v2
 ```
 
 - Altitude : le cargo vole à `CARGO_TOP` + 4 pour cent de la hauteur du monde (`PLANE_ALTITUDE_PERCENT`), le jet à `JET_TOP` + 4 pour cent ; la rangée de soute est `cargo_bay_row` (haut du cargo + 18). Les constantes sans pourcentage servent aux scènes d'accueil.
-- Frappe aérienne : un chasseur arrive dans le dos du tireur et lâche 5 missiles de son ventre (espaces de 6 cellules) sur la colonne visée.
-- Largage : une cargaison (unité, caisse, missile) est lâchée au premier tick ou le centre de l'avion la dépasse, dans l'ordre du vol ; un survol termine lâche tout ce qui reste. Porte ouverte `RELEASE_OPEN_TICKS` = 20 ticks avant et après, parachute de caisse à 4 cases sous la soute (ouverture en `PARACHUTE_OPEN_TICKS` = 8). Les unités naissent en `Motion::Aboard` (ni simulées, ni blessées, ignorées par projectiles, mines et caisses) puis passent en Parachute au largage ; aucun parachute n'est dessiné pour les unités. La phase Drop attend la fin des survols.
+- Frappe aérienne : un chasseur lâche 5 missiles de son ventre (espaces de 6 cellules) sur la colonne visée.
+- Largage : une cargaison (unité, caisse, missile) est lâchée au premier tick ou le centre de l'avion la dépasse, dans l'ordre du vol ; un survol termine lâche tout ce qui reste. Porte ouverte `RELEASE_OPEN_TICKS` = 20 ticks avant et après, parachute de caisse à 4 cases sous la soute (ouverture en `PARACHUTE_OPEN_TICKS` = 8). Les unités naissent en `Motion::Aboard` (ni simulées, ni blessées, ignorées par projectiles, mines et caisses) puis passent en Parachute au largage ; aucun parachute n'est dessiné pour les unités. La phase Drop attend que toutes les unités soient au sol ; la résolution attend que les avions aient lâché leur cargaison.
 
 ## Génération de carte et dessin des bots
 
@@ -290,6 +292,7 @@ stateDiagram-v2
 - Concrétions : stalactites et stalagmites de roche dans les cavernes assez hautes.
 - Caisses oubliées (`crates.rs`) : une à trois positions dans les galeries de mine, le sous-terrain aménagé et les tunnels, sur un sol ferme et à 30 colonnes au moins les unes des autres. `Game::with_buried_crates` les pose avec un contenu tiré comme celui des caisses larguées, à chaque manche, quel que soit le réglage des caisses. Un client reçoit la carte de l'hôte et retrouve les positions à partir de la graine du match.
 - Structures (`structures.rs`) : tours de roche (6 à 8 de large, 16 à 26 de haut, créneaux et encorbellement de bois, une sur trois en ruine), escaliers monumentaux (marches de 2 sur 2, palier, une ou deux rampes), puits (margelle, fût de 10 à 16 lignes avec de l'eau au fond, refusé près d'une grotte), plateformes et ponts de bois. Aucune ne forme une pièce fermée ; les sites mouillés sont refusés. La première structure est une tour ou un escalier. Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides).
+- Mer : l'élargissement de la grille (`Canvas::with_sea`, `sea_margin()` colonnes de chaque côté) s'applique après toute la génération de l'île ; entrées, galeries, tunnels, sites et caisses oubliées sont décalés d'autant.
 - Clusters de fin : `prune_floating_clusters` supprime les amas flottants de 160 cellules ou moins après la génération, avec les mêmes règles que les explosions.
 - Largages, caisses et habitants restent sur l'île (`spawn::land_span`).
 
@@ -315,13 +318,13 @@ stateDiagram-v2
     EndTurn --> [*]
 ```
 
-- Planification (`bot_planner.rs`) : pour chaque destination atteignable un couple (déplacement, tir) est simulé avec `step_unit` sur une copie de l'unité ; replanification une fois si la position réelle s'écarte de plus de 3 cases. Étalée sur les ticks de réflexion.
+- Planification (`bot_planner.rs`) : pour chaque destination atteignable un couple (déplacement, tir) est simulé avec `step_unit_within` sur une copie de l'unité ; replanification une fois si la position réelle s'écarte de plus de 3 cases. Étalée sur les ticks de réflexion.
 - Terrain (`bot_terrain.rs`) : évalue eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre tous les déplacements, donc jamais hors carte, en eau profonde, lave ou acide.
 - Tirs : jamais si la simulation tue une unité de son camp, blesse son camp sans toucher l'adversaire ou explose à moins de rayon + 2 cellules d'une unité de son camp (lave et acide : 40 cellules) ; le tir réel (bruit de visée compris) est vérifié juste avant de tirer. Tir solide si le score est d'au moins 12, distance d'engagement 120 cellules, avance minimale 10, deux tirs sans dégât déclenchent l'avance, couverture +60, seuil de santé 25 pour cent. La retraite fuit l'impact prévu avec une marge de 8 cellules.
 
 ## Réseau et session
 
-Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 7 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
+Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 8 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
 
 ```mermaid
 sequenceDiagram
@@ -358,7 +361,7 @@ sequenceDiagram
 - Lockstep : l'hôte est l'horloge ; chaque pair applique les frames dans l'ordre, un client en retard enchaîne plusieurs ticks par image. Somme de contrôle toutes les `CHECKSUM_INTERVAL` = 60 ticks ; un écart déclenché `Resync` avec snapshot de l'hôte. Le pair attend les entrées de tous avant d'avancer : le banc de latence (voir `docs/PERF.md`) ne montre jamais de désynchronisation, mais des arrêts des clients des 50 ms.
 - Terrain Généré en ligne : pas de `StartBuild` ni `ZoneSubmit` ; les clients reconstruisent le jeu depuis les réglages du dernier `LobbyState` et `MatchStart` ; chaque pair régénère pareil les manches suivantes.
 - Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées ; départ de l'hôte : fin de partie.
-- Versions : `PROTOCOL_VERSION` (7) pour les pairs, `SAVE_VERSION` (6) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons et `outside_clock` ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+- Versions : `PROTOCOL_VERSION` (8) pour les pairs, `SAVE_VERSION` (8) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
 
 ## Rendu
 
@@ -366,11 +369,9 @@ L'ordre de dessin d'une image de combat :
 
 ```mermaid
 flowchart TD
-    A["Cible du monde : fond uni"] --> B["Ciel en 4 bandes, îles lointaines, mer lointaine"]
+    A["Cible du monde : fond uni"] --> B["Ciel en 4 bandes, îles lointaines, mer lointaine (cartes dessinées)"]
     B --> C["Nuages, oiseaux, flotteurs, météo (décor)"]
-    C --> D["Intérieurs de bâtiments assombris (45 pour cent)"]
-    D --> E["Frange de mer cuite : mer et fond hors grille"]
-    E --> F["Texture du monde : cellules, paroi de grotte, eau"]
+    C --> F["Texture du monde : cellules, paroi de grotte, eau"]
     F --> G["Décor riche : fleurs, buissons, roseaux"]
     G --> H["Écran : unités, projectiles, avions, effets, particules"]
     H --> I["Bouffées de nuage devant les avions"]
@@ -378,12 +379,12 @@ flowchart TD
     J --> K["Voile de transition"]
 ```
 
-- Texture du monde (`gfx.rs`, `GridView`) : une texture de la taille de la grille (filtre point), mise à jour par rectangles sales (mise à jour à 30 Hz en Économie, tampon `DirtyBuffer`), cible de rendu qui couvre l'écran. Paroi de grotte : toute cellule vide sous la ligne de ciel de sa colonne est écrite en roche sombre (Rock à 40 pour cent) au moment de l'envoi ; la ligne de ciel ne compte une cellule que si elle est statique ou poudre et suivie d'au moins `SKYLINE_MIN_DEPTH` = 3 cellules du même genre. Eau : mêmes couleurs que la mer du décor (`water_colors(look)`), opacité 190 sur 255 (lave 220), surface et fond peints à l'envoi.
-- Mer et fond continus hors grille (`fringe.rs`) : une image cuite à partir des pixels peints de la colonne de bord (64 colonnes de chaque côté, colonne externe étirée au-delà, fond marin qui descend, bas de grille assombri par paliers vers l'abîme) ; recuite au plus une fois par seconde (`REBAKE_SECONDS`) et seulement si un rectangle envoyé touche le bord ; 4 draw calls par image. Le bas et les côtés hors grille prolongent l'eau profonde simulée et ne montrent jamais de bande à bord droit : les limites de palier sont tramées (bruitées) pixel par pixel, les zones lointaines sont des tuiles miroir de 16 colonnes, et le bedrock est caché par une bande de roche (`draw_seam`).
+- Texture du monde (`gfx.rs`, `GridView`) : une texture de la taille de la grille (filtre point), mise à jour par rectangles sales (mise à jour à 30 Hz en Économie, tampon `DirtyBuffer`), cible de rendu qui couvre l'écran. Paroi de grotte : toute cellule vide sous la ligne de ciel de sa colonne est écrite en roche sombre (Rock à 40 pour cent) au moment de l'envoi ; la ligne de ciel ne compte une cellule que si elle est statique ou poudre et suivie d'au moins `SKYLINE_MIN_DEPTH` = 3 cellules du même genre. Eau : mêmes couleurs que la mer du décor (`water_colors(look)`), opacité 190 sur 255 (lave 220 ; mer opaque sur carte générée, voir ci-dessous), surface et fond peints à l'envoi.
+- Mer des cartes générées : aucune mer peinte derrière la grille (`painted_sea` à faux, les cartes dessinées la gardent). Sous le niveau de la mer l'eau de la grille est opaque, avec une couleur calculée d'avance (`WaterColors::over_deep_sea`) ; un trou dans la mer montre le ciel.
 - Décor (`scenery.rs`, `scenery_view.rs`) : modèle en f32 sans raylib, seedé à part, nourri par l'application (vent, avions, explosions, rectangle visible), non haché. Îles lointaines (parallaxe 0,2), nuages lointains (0,45), nuages proches qui dérivent avec le vent (0,8 cellule par seconde plus 5 fois le vent normalise), au plus 2 vols d'oiseaux (mouettes, oies, chauves-souris selon le look), bateaux et banquises sur la mer ouverte (`open_sea_runs`). Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées. Toute texture répétée à des côtés en puissance de deux (WebGL).
 - Météo saisonnière (`weather.rs`) : neige (Hiver, Noël, Nouvel An), feuilles (Automne), feuilles sombres (Halloween), pétales (Printemps, Pâques), coeurs (Saint-Valentin), lucioles (Été, Fête nationale). Plafond `WEATHER_MAX` = 160 ; en partie densité 50 pour cent, vent du jeu ; à l'accueil la météo est dessinée après le décor lointain ; coupée en Économie et sans animations.
 - Décor (`scene_view.rs`) : le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe sèche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
-- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture, frange de mer), Décor (décor lointain, bâtiments, décor riche, intérieurs, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc.
+- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture), Décor (décor lointain, décor riche, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc.
 - Options graphiques : particules (plafond par explosion), interpolation, secousses, lumière des explosions (trois cercles additifs, la seule option coûteuse), brouillard anime, animations, limite d'images, synchro verticale.
 - Étiquettes de PV, nombres flottants et bulles : dessinés à l'échelle d'interface (au moins 1) avec contour d'un pixel de police ; couleur d'équipe mélangée à 35 pour cent de blanc.
 
@@ -439,14 +440,14 @@ stateDiagram-v2
 
 ## Accueil vivant
 
-Le fond du menu principal est une carte générée Petite (416x216, 2 joueurs, graine du lancement) peuplée d'habitants (8, 6 en Économie) qui ne meurent jamais ; sprites du jeu aux couleurs de `Team::ALL`. Cycle (`home/cycle.rs`) : Calme 10 s, Alerte 2 s, Raid 12 s, Accalmie 3 s, Reconstruction 16 s au plus, Fête 3 s.
+Le fond du menu principal est une carte générée Petite (île de 416x216, grille de 736x216 avec la mer, 2 joueurs, graine du lancement) peuplée d'habitants (8, 6 en Économie) qui ne meurent jamais ; sprites du jeu aux couleurs de `Team::ALL`. Cycle (`home/cycle.rs`) : Calme 10 s, Alerte 2 s, Raid 16 s, Accalmie 3 s, Reconstruction 16 s au plus, Fête 3 s.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Calme
     Calme --> Alerte : 10 s, caisse parachutée ramassée
     Alerte --> Raid : 2 s
-    Raid --> Accalmie : 12 s, 2 ou 3 avions, 5 à 7 missiles chacun
+    Raid --> Accalmie : 16 s, 2 ou 3 avions, 5 à 7 missiles chacun
     Accalmie --> Reconstruction : 3 s
     Reconstruction --> Fete : carte égale à la copie d'origine, 16 s au plus
     Fete --> Calme : 3 s

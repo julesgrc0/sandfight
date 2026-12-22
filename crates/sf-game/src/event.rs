@@ -8,28 +8,87 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GameEvent {
     PhaseChanged(Phase),
-    TurnStarted { player: u8, unit: u8, wind: i32 },
-    WeaponSelected { weapon: WeaponKind },
-    WeaponFired { unit: u8, weapon: WeaponKind },
-    Explosion { x: i32, y: i32, radius: i32 },
-    UnitDamaged { unit: u8, amount: i32 },
-    UnitDied { unit: u8 },
-    UnitLanded { unit: u8 },
-    UnitJumped { unit: u8 },
-    Payload { x: i32, y: i32, weapon: WeaponKind },
-    Teleported { unit: u8 },
+    TurnStarted {
+        player: u8,
+        unit: u8,
+        wind: i32,
+    },
+    WeaponSelected {
+        weapon: WeaponKind,
+    },
+    WeaponFired {
+        unit: u8,
+        weapon: WeaponKind,
+    },
+    Explosion {
+        x: i32,
+        y: i32,
+        radius: i32,
+    },
+    UnitDamaged {
+        unit: u8,
+        amount: i32,
+        by: Option<u8>,
+    },
+    UnitDied {
+        unit: u8,
+        by: Option<u8>,
+    },
+    UnitLanded {
+        unit: u8,
+    },
+    UnitJumped {
+        unit: u8,
+    },
+    Payload {
+        x: i32,
+        y: i32,
+        weapon: WeaponKind,
+    },
+    Teleported {
+        unit: u8,
+    },
     TeleportFailed,
-    WallBuilt { cells: u32 },
-    DrillStarted { unit: u8 },
-    MinePlaced { x: i32, y: i32 },
-    MineTriggered { x: i32, y: i32 },
-    CrateDropped { x: i32, kind: CrateKind },
-    CratePicked { unit: u8, kind: CrateKind },
-    CrateDestroyed { x: i32, y: i32 },
-    SuddenDeath { level: i32 },
-    SeasonChanged { season: Season },
-    FlyoverStarted { kind: FlyoverKind },
+    WallBuilt {
+        cells: u32,
+    },
+    DrillStarted {
+        unit: u8,
+    },
+    MinePlaced {
+        x: i32,
+        y: i32,
+    },
+    MineTriggered {
+        x: i32,
+        y: i32,
+    },
+    CrateDropped {
+        x: i32,
+        kind: CrateKind,
+    },
+    CratePicked {
+        unit: u8,
+        kind: CrateKind,
+    },
+    CrateDestroyed {
+        x: i32,
+        y: i32,
+    },
+    SuddenDeath {
+        level: i32,
+    },
+    SeasonChanged {
+        season: Season,
+    },
+    FlyoverStarted {
+        kind: FlyoverKind,
+    },
     ProjectileLost,
-    RoundOver { winner: Option<u8> },
-    MatchOver { winner: Option<u8> },
+    RoundOver {
+        winner: Option<u8>,
+    },
+    MatchOver {
+        winner: Option<u8>,
+    },
 }

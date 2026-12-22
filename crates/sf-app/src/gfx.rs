@@ -1,14 +1,14 @@
 use crate::anim::lerp;
 use crate::camera::Camera;
-use crate::draw_stats::{self, Category, CountingDraw};
-use crate::fringe::{Fringe, REBAKE_SECONDS, compose, edges_touched, fringe_seed, sample_edges};
 use crate::layout::Rect as ViewRect;
 use crate::look::{Look, WaterColors};
+use crate::scenery::open_sea_level;
 use crate::scenery_view::SceneryMapping;
 use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_core::{IRect, hash32};
+use sf_game::GameSettings;
 use sf_sim::{Material, MaterialKind, RenderPalette, World};
 
 const CAVE_WALL_PERCENT: u32 = 40;
@@ -112,7 +112,40 @@ fn water_cells_above(world: &World, x: i32, y: i32) -> i32 {
         .count() as i32
 }
 
-pub fn paint_water(pixels: &mut [u8], rect: IRect, world: &World, water: WaterColors) {
+pub struct BattleGrid {
+    pub cave_wall: bool,
+    pub open_sea: Option<i32>,
+}
+
+pub fn battle_grid(settings: &GameSettings, cave_wall: bool) -> BattleGrid {
+    BattleGrid {
+        cave_wall,
+        open_sea: open_sea_level(settings),
+    }
+}
+
+pub struct OpenSea {
+    pub level: i32,
+    pub colors: WaterColors,
+}
+
+pub fn inside_grid(rect: IRect, width: i32) -> IRect {
+    let shift = (-rect.min_x).max(0) - (rect.max_x - width + 1).max(0);
+    IRect::new(
+        rect.min_x + shift,
+        rect.min_y,
+        rect.max_x + shift,
+        rect.max_y,
+    )
+}
+
+pub fn paint_water(
+    pixels: &mut [u8],
+    rect: IRect,
+    world: &World,
+    water: WaterColors,
+    sea: Option<&OpenSea>,
+) {
     let rect = rect.intersect(&world.bounds());
     if rect.is_empty() {
         return;
@@ -125,12 +158,14 @@ pub fn paint_water(pixels: &mut [u8], rect: IRect, world: &World, water: WaterCo
                 depth = 0;
                 continue;
             }
+            let opaque = sea.filter(|sea| y >= sea.level).map(|sea| sea.colors);
+            let colors = opaque.unwrap_or(water);
             let tint = if y > 0 && world.material(x, y - 1) == Material::Empty {
-                Some(water.surface)
+                Some(colors.surface)
             } else if depth >= DEEP_WATER_DEPTH {
-                Some(water.deep)
+                Some(colors.deep)
             } else {
-                None
+                opaque.map(|colors| colors.body)
             };
             if let Some(tint) = tint {
                 let index = ((y - rect.min_y) as usize * width + (x - rect.min_x) as usize) * 4;
@@ -230,14 +265,8 @@ pub struct GridView {
     palette: RenderPalette,
     water: Option<WaterColors>,
     cave_wall: CaveWall,
-    fringe: Option<FringeState>,
-}
-
-struct FringeState {
-    sea: i32,
-    baked: Option<Fringe>,
-    stale: bool,
-    since_bake: f32,
+    open_water: Option<WaterColors>,
+    open_sea_level: Option<i32>,
 }
 
 impl GridView {
@@ -259,22 +288,20 @@ impl GridView {
             palette: RenderPalette::standard(),
             water: None,
             cave_wall: CaveWall::default(),
-            fringe: None,
+            open_water: None,
+            open_sea_level: None,
         }
     }
 
-    pub fn set_fringe(&mut self, sea: Option<i32>) {
-        match (sea, self.fringe.as_mut()) {
-            (None, _) => self.fringe = None,
-            (Some(level), Some(state)) if state.sea == level => {}
-            (Some(level), _) => {
-                self.fringe = Some(FringeState {
-                    sea: level,
-                    baked: None,
-                    stale: true,
-                    since_bake: REBAKE_SECONDS,
-                });
-            }
+    pub fn prepare_battle(&mut self, setup: BattleGrid) {
+        self.set_cave_wall(setup.cave_wall);
+        self.set_open_sea(setup.open_sea);
+    }
+
+    pub fn set_open_sea(&mut self, level: Option<i32>) {
+        if self.open_sea_level != level {
+            self.open_sea_level = level;
+            self.needs_whole_upload = true;
         }
     }
 
@@ -295,8 +322,10 @@ impl GridView {
     pub fn set_look(&mut self, look: Look) {
         self.set_palette(look.palette());
         let water = Some(look.water());
-        if self.water != water {
+        let open_water = Some(look.water().over_deep_sea(look.sky()));
+        if self.water != water || self.open_water != open_water {
             self.water = water;
+            self.open_water = open_water;
             self.needs_whole_upload = true;
         }
     }
@@ -373,35 +402,6 @@ impl GridView {
                 }
             }
         }
-        self.refresh_fringe(rl, thread, world, whole, &ready, dt);
-    }
-
-    fn refresh_fringe(
-        &mut self,
-        rl: &mut RaylibHandle,
-        thread: &RaylibThread,
-        world: &World,
-        whole: bool,
-        ready: &[IRect],
-        dt: f32,
-    ) {
-        let grid = self.grid_size;
-        let Some(state) = self.fringe.as_mut() else {
-            return;
-        };
-        state.since_bake += dt;
-        state.stale |= whole || ready.iter().any(|&rect| edges_touched(rect, grid));
-        let Some(water) = self.water else {
-            return;
-        };
-        if !state.stale || state.since_bake < REBAKE_SECONDS {
-            return;
-        }
-        let edges = sample_edges(world, &self.palette, water, state.sea);
-        let image = compose(&edges, fringe_seed(world.seed()));
-        state.baked = Some(Fringe::new(rl, thread, &image, grid, edges.seam_rows));
-        state.stale = false;
-        state.since_bake = 0.0;
     }
 
     fn paint_cave_wall(&mut self, world: &World, rect: IRect) {
@@ -418,7 +418,11 @@ impl GridView {
 
     fn paint_water(&mut self, world: &World, rect: IRect) {
         if let Some(water) = self.water {
-            paint_water(&mut self.staging, rect, world, water);
+            let sea = self
+                .open_sea_level
+                .zip(self.open_water)
+                .map(|(level, colors)| OpenSea { level, colors });
+            paint_water(&mut self.staging, rect, world, water, sea.as_ref());
         }
     }
 
@@ -483,16 +487,7 @@ impl GridView {
             offset_px: (0, 0),
         };
         under(&mut mode, mapping);
-        if let Some(baked) = self.fringe.as_ref().and_then(|state| state.baked.as_ref()) {
-            draw_stats::section(Category::World);
-            draw_stats::record_state_change();
-            baked.draw(&mut CountingDraw::new(&mut mode), &mapping);
-            draw_stats::record_state_change();
-        }
         mode.draw_texture(&self.texture, -origin.0, -origin.1, Color::WHITE);
-        if let Some(baked) = self.fringe.as_ref().and_then(|state| state.baked.as_ref()) {
-            baked.draw_seam(&mut CountingDraw::new(&mut mode), &mapping);
-        }
         over(&mut mode, mapping);
     }
 
@@ -533,7 +528,7 @@ mod tests {
     use super::*;
     use crate::calendar::Holiday;
     use crate::scenery_view::sea_colors;
-    use sf_game::Season;
+    use sf_game::{Season, TerrainMode};
     use sf_sim::{Accent, Cell};
 
     fn slab(x: i32, top: i32, material: Material) -> Vec<(i32, i32, Material)> {
@@ -563,7 +558,7 @@ mod tests {
     fn painted(world: &World, look: Look) -> Vec<u8> {
         let mut pixels = Vec::new();
         world.write_rgba_with(world.bounds(), &mut pixels, &look.palette());
-        paint_water(&mut pixels, world.bounds(), world, look.water());
+        paint_water(&mut pixels, world.bounds(), world, look.water(), None);
         pixels
     }
 
@@ -616,6 +611,122 @@ mod tests {
         }
     }
 
+    fn composited(source: Rgba, under: [f32; 3]) -> [f32; 3] {
+        let alpha = f32::from(source.a) / 255.0;
+        let channel = |top: u8, below: f32| f32::from(top) * alpha + below * (1.0 - alpha);
+        [
+            channel(source.r, under[0]),
+            channel(source.g, under[1]),
+            channel(source.b, under[2]),
+        ]
+    }
+
+    fn generated_settings(terrain: TerrainMode) -> GameSettings {
+        GameSettings {
+            terrain,
+            ..GameSettings::default()
+        }
+    }
+
+    #[test]
+    fn the_open_sea_is_opaque_and_keeps_its_tint() {
+        for look in every_look() {
+            let water = look.water();
+            let sky = look.sky();
+            let world = pool(40);
+            let level = 10;
+            let sea = OpenSea {
+                level,
+                colors: water.over_deep_sea(sky),
+            };
+            let mut pixels = Vec::new();
+            world.write_rgba_with(world.bounds(), &mut pixels, &look.palette());
+            paint_water(&mut pixels, world.bounds(), &world, water, Some(&sea));
+            for y in 4..44 {
+                for x in 0..4 {
+                    let alpha = pixel(&pixels, 4, x, y)[3];
+                    let expected = if y < level { 190 } else { 255 };
+                    assert_eq!(alpha, expected, "{look:?} {x} {y}");
+                }
+            }
+            let under = [f32::from(sky.r), f32::from(sky.g), f32::from(sky.b)];
+            let old = composited(water.deep, composited(water.deep, under));
+            let new = pixel(&pixels, 4, 2, 43);
+            for channel in 0..3 {
+                assert!(
+                    (f32::from(new[channel]) - old[channel]).abs() <= 1.0,
+                    "{look:?} {new:?} {old:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_battle_passes_its_open_sea_to_the_grid() {
+        let settings = generated_settings(TerrainMode::Generated);
+        let setup = battle_grid(&settings, true);
+        assert!(setup.cave_wall);
+        assert!(setup.open_sea.is_some());
+        assert_eq!(setup.open_sea, open_sea_level(&settings));
+    }
+
+    #[test]
+    fn a_partial_upload_of_the_open_sea_matches_the_whole_one() {
+        let look = every_look()[0];
+        let world = pool(40);
+        let sea = OpenSea {
+            level: 10,
+            colors: look.water().over_deep_sea(look.sky()),
+        };
+        let paint = |rect: IRect| {
+            let mut pixels = Vec::new();
+            world.write_rgba_with(rect, &mut pixels, &look.palette());
+            paint_water(&mut pixels, rect, &world, look.water(), Some(&sea));
+            pixels
+        };
+        let whole = paint(world.bounds());
+        let part = paint(IRect::new(0, 8, 3, 30));
+        for y in 8..=30 {
+            for x in 0..4 {
+                assert_eq!(pixel(&part, 4, x, y - 8), pixel(&whole, 4, x, y), "{x} {y}");
+            }
+        }
+        assert_eq!(pixel(&part, 4, 1, 0)[3], 190);
+        assert_eq!(pixel(&part, 4, 2, 12)[3], 255);
+    }
+
+    #[test]
+    fn drawn_maps_keep_translucent_water() {
+        assert_eq!(
+            open_sea_level(&generated_settings(TerrainMode::Drawn)),
+            None
+        );
+        assert!(open_sea_level(&generated_settings(TerrainMode::Generated)).is_some());
+        for look in every_look() {
+            let world = pool(40);
+            let pixels = painted(&world, look);
+            for y in 4..44 {
+                assert_eq!(pixel(&pixels, 4, 2, y)[3], 190, "{look:?} {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn rects_outside_the_grid_sample_the_edge_column() {
+        assert_eq!(
+            inside_grid(IRect::new(-7, 3, -3, 12), 40),
+            IRect::new(0, 3, 4, 12)
+        );
+        assert_eq!(
+            inside_grid(IRect::new(38, 3, 42, 12), 40),
+            IRect::new(35, 3, 39, 12)
+        );
+        assert_eq!(
+            inside_grid(IRect::new(10, 3, 14, 12), 40),
+            IRect::new(10, 3, 14, 12)
+        );
+    }
+
     #[test]
     fn water_surface_cells_use_the_surface_color() {
         let look = every_look()[0];
@@ -643,7 +754,7 @@ mod tests {
         let mut rect_pixels = Vec::new();
         let rect = IRect::new(0, 30, 3, 36);
         world.write_rgba_with(rect, &mut rect_pixels, &look.palette());
-        paint_water(&mut rect_pixels, rect, &world, water);
+        paint_water(&mut rect_pixels, rect, &world, water, None);
         assert_eq!(pixel(&rect_pixels, 4, 1, 0), color(water.deep));
     }
 

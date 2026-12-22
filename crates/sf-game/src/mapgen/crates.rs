@@ -6,22 +6,22 @@ use sf_sim::{Material, World};
 const MOST: i32 = 3;
 const SPACING: i32 = 30;
 
-fn rests(world: &World, terrain: &Terrain, (left, top): (i32, i32)) -> bool {
+fn rests(world: &World, terrain: &Terrain, margin: i32, (left, top): (i32, i32)) -> bool {
     (left..left + CRATE_SIZE).all(|x| {
-        top > terrain.surface_at(x)
+        top > terrain.surface_at(x - margin)
             && (top..top + CRATE_SIZE).all(|y| world.material(x, y) == Material::Empty)
             && world.rect_blocked(IRect::from_pos_size(x, top + CRATE_SIZE, 1, 1))
     })
 }
 
-pub(super) fn bury(world: &World, terrain: &Terrain, seed: u32) -> Vec<(i32, i32)> {
+pub(super) fn bury(world: &World, terrain: &Terrain, margin: i32, seed: u32) -> Vec<(i32, i32)> {
     let mut pool: Vec<(i32, i32)> = terrain
         .routes
         .iter()
         .chain(terrain.works.iter().flat_map(|work| &work.galleries))
         .flatten()
-        .map(|&(x, feet)| (x - CRATE_SIZE / 2, feet - CRATE_SIZE + 1))
-        .filter(|&spot| rests(world, terrain, spot))
+        .map(|&(x, feet)| (x + margin - CRATE_SIZE / 2, feet - CRATE_SIZE + 1))
+        .filter(|&spot| rests(world, terrain, margin, spot))
         .collect();
     let mut rng = Rng::new(u64::from(seed));
     let wanted = rng.range_i32(1, MOST) as usize;

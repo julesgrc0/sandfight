@@ -259,7 +259,8 @@ mod tests {
                     for x in 0..world.width() {
                         let material = world.material(x, y);
                         if !matches!(material, Material::Wood | Material::Leaves)
-                            || (material == Material::Wood && is_bridge(&terrain, x, y))
+                            || (material == Material::Wood
+                                && is_bridge(&terrain, x - settings.sea_margin(), y))
                         {
                             continue;
                         }

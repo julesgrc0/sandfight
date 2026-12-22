@@ -235,15 +235,37 @@ pub fn generate(settings: &GameSettings, player_count: usize, seed: u64) -> Worl
     generate_with_entrances(settings, player_count, seed).0
 }
 
+struct Widened {
+    world: World,
+    canvas: Canvas,
+    terrain: Terrain,
+    margin: i32,
+    buried_crates: Vec<(i32, i32)>,
+}
+
+fn widened(settings: &GameSettings, player_count: usize, seed: u64) -> Widened {
+    let (island, terrain) = draft(settings, player_count, seed);
+    let folded = fold_seed(seed);
+    let margin = settings.sanitized().sea_margin();
+    let canvas = island.with_sea(margin, &terrain, stage_seed(folded, SEED_SEA));
+    let world = into_world(&canvas, seed);
+    let buried_crates = crates::bury(&world, &terrain, margin, stage_seed(folded, SEED_CRATES));
+    Widened {
+        world,
+        canvas,
+        terrain,
+        margin,
+        buried_crates,
+    }
+}
+
 pub fn generate_scene(
     settings: &GameSettings,
     player_count: usize,
     seed: u64,
 ) -> (World, Vec<(i32, i32)>) {
-    let (canvas, terrain) = draft(settings, player_count, seed);
-    let world = into_world(&canvas, seed);
-    let spots = crates::bury(&world, &terrain, stage_seed(fold_seed(seed), SEED_CRATES));
-    (world, spots)
+    let map = widened(settings, player_count, seed);
+    (map.world, map.buried_crates)
 }
 
 pub fn generate_with_entrances(
@@ -251,9 +273,15 @@ pub fn generate_with_entrances(
     player_count: usize,
     seed: u64,
 ) -> (World, Layout) {
-    let (canvas, terrain) = draft(settings, player_count, seed);
-    let world = into_world(&canvas, seed);
-    let buried_crates = crates::bury(&world, &terrain, stage_seed(fold_seed(seed), SEED_CRATES));
+    let Widened {
+        world,
+        canvas,
+        terrain,
+        margin,
+        buried_crates,
+    } = widened(settings, player_count, seed);
+    let shift = |(x, y): (i32, i32)| (x + margin, y);
+    let is_hollow = |&(x, y): &(i32, i32)| canvas.get(x, y) == Material::Empty;
     let rooms = terrain.chambers.iter().map(|chamber| Site {
         kind: SiteKind::Chamber,
         left: chamber.left,
@@ -267,27 +295,36 @@ pub fn generate_with_entrances(
         .copied()
         .chain(terrain.works.iter().map(|work| work.site))
         .chain(rooms)
+        .map(|site| Site {
+            left: site.left + margin,
+            right: site.right + margin,
+            ..site
+        })
         .collect();
     let layout = Layout {
         sites,
         buried_crates,
-        entrances: terrain.entrances,
+        entrances: terrain
+            .entrances
+            .into_iter()
+            .map(|entrance| Entrance {
+                bottom: shift(entrance.bottom),
+                galleries: entrance.galleries.into_iter().map(shift).collect(),
+            })
+            .collect(),
         filled_caves: terrain.filled_caves,
         caves: terrain
             .anchors
-            .iter()
-            .copied()
-            .filter(|&(x, y)| canvas.get(x, y) == Material::Empty)
+            .into_iter()
+            .map(shift)
+            .filter(is_hollow)
             .collect(),
         tunnels: terrain
             .routes
             .into_iter()
             .chain(terrain.works.into_iter().flat_map(|work| work.galleries))
-            .filter(|route| {
-                route
-                    .iter()
-                    .any(|&(x, y)| canvas.get(x, y) == Material::Empty)
-            })
+            .map(|route| route.into_iter().map(shift).collect::<Vec<_>>())
+            .filter(|route| route.iter().any(is_hollow))
             .collect(),
     };
     (world, layout)

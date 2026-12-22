@@ -45,7 +45,7 @@ pub use spawn::drop_positions;
 pub use trajectory::{Trajectory, aim_trajectory, sight_line};
 pub use tuning::*;
 pub use unit::{
-    Facing, Motion, Unit, UnitControl, UnitStep, escape_direction, step_unit, step_unit_reaching,
+    Facing, Motion, Unit, UnitControl, UnitStep, escape_direction, step_unit, step_unit_within,
 };
 pub use weapon::{Aiming, Behavior, WeaponKind, WeaponSpec};
 pub use zones::{BuildCanvas, ZoneData, assemble_world, zone_rect};

@@ -219,9 +219,9 @@ proptest! {
         for unit in game.units() {
             prop_assert!((0..=unit_hp).contains(&unit.hp));
         }
-        for player in 0..players {
+        for unit in 0..players * usize::from(game.settings().units_per_player) {
             for weapon in WeaponKind::ALL {
-                prop_assert!((-1..=MAX_AMMO).contains(&game.ammo(player as u8, weapon)));
+                prop_assert!((-1..=MAX_AMMO).contains(&game.ammo(unit as u8, weapon)));
             }
         }
     }
