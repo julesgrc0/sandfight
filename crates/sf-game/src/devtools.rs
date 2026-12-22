@@ -92,6 +92,7 @@ impl Game {
                 }
             }
         }
+        self.drop_broken_holds();
     }
 }
 

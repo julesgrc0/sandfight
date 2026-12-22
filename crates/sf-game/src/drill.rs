@@ -159,7 +159,7 @@ mod tests {
     use crate::event::GameEvent;
     use crate::input::{Buttons, Command, TickInput};
     use crate::projectile::Projectile;
-    use crate::{Game, GameSettings, Motion, Phase, WeaponKind};
+    use crate::{DevCommand, Game, GameSettings, Motion, Phase, WeaponKind};
     use sf_core::{FxVec2, IVec2};
     use sf_sim::{Material, World};
 
@@ -231,5 +231,48 @@ mod tests {
             }
         }
         panic!("no explosion");
+    }
+
+    fn assert_released(game: &Game, id: usize) {
+        assert!(game.drill().is_none());
+        assert_ne!(game.units[id].motion, Motion::Drilling);
+        assert!(Game::load(&game.save()).is_ok());
+    }
+
+    #[test]
+    fn a_forfeit_releases_the_driller() {
+        let mut game = drilling_duel();
+        let id = usize::from(game.drill().expect("drill").unit);
+        let player = game.units[id].player;
+        game.forfeit(player);
+        assert_eq!(game.phase(), Phase::Resolve);
+        assert_released(&game, id);
+    }
+
+    #[test]
+    fn a_dying_driller_releases_the_drill() {
+        let mut game = drilling_duel();
+        let id = usize::from(game.drill().expect("drill").unit);
+        game.units[id].hp = 1;
+        game.units[id].burning_ticks = 60;
+        for _ in 0..20 {
+            if !game.units[id].alive {
+                break;
+            }
+            game.step(&TickInput::default());
+        }
+        assert!(!game.units[id].alive);
+        assert_released(&game, id);
+        let retreat = GameSettings::ticks(game.settings().retreat_seconds);
+        assert!(game.phase_ticks_left() <= retreat);
+    }
+
+    #[test]
+    fn a_dev_explosion_releases_the_drill() {
+        let mut game = drilling_duel();
+        let id = usize::from(game.drill().expect("drill").unit);
+        let at = game.units[id].center();
+        game.apply_dev(DevCommand::Explode { at, radius: 4 });
+        assert_released(&game, id);
     }
 }

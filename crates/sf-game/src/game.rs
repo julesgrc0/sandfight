@@ -855,7 +855,7 @@ impl Game {
         }
     }
 
-    fn drop_broken_holds(&mut self) {
+    pub(crate) fn drop_broken_holds(&mut self) {
         let Some(drill) = self.drill else {
             return;
         };

@@ -158,6 +158,8 @@ stateDiagram-v2
     Climbing --> Grounded : hissage sur le rebord
     Climbing --> Airborne : lâcher ou saut arrière
     Grounded --> Drilling : tir de la foreuse
+    Airborne --> Drilling : tir de la foreuse
+    Climbing --> Drilling : tir de la foreuse
     Drilling --> Airborne : second appui, fin de retraite ou recul
     Drilling --> Mort : PV à 0
     Airborne --> Flottaison : eau, vitesse vers le bas
@@ -187,7 +189,7 @@ stateDiagram-v2
 
 ## Projectiles, explosions et clusters
 
-Les armes (`WeaponKind`, 20 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing, Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation (ces six dernières pas encore disponibles). Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse active au moins `DRILL_MIN_TICKS` = 1200 ticks (voir ci-dessous), mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
+Les armes (`WeaponKind`, 20 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing, Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation (ces six dernières pas encore disponibles). Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse active au moins `DRILL_MIN_TICKS` = 1200 ticks (voir ci-dessus), mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
 
 ```mermaid
 sequenceDiagram
