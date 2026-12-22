@@ -228,7 +228,7 @@ impl Game {
         match supply.kind {
             CrateKind::Health => unit.hp = (unit.hp + CRATE_HEAL).min(max_hp),
             CrateKind::Ammo(weapon) => {
-                let count = &mut self.ammo[usize::from(unit.player)][weapon.index()];
+                let count = &mut self.ammo[usize::from(id)][weapon.index()];
                 if *count >= 0 {
                     *count = (*count + CRATE_AMMO).min(MAX_AMMO);
                 }

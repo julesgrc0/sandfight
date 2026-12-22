@@ -310,10 +310,10 @@ fn bot_respects_ammo_and_phases() {
             "command in {:?}",
             game.phase()
         );
-        let player = game.active_player().expect("active player");
+        let unit = game.active_unit().expect("active unit");
         for command in &input.commands {
             if let Command::SelectWeapon(weapon) = command {
-                assert_ne!(game.ammo(player, *weapon), 0, "{weapon:?} has no ammo");
+                assert_ne!(game.ammo(unit, *weapon), 0, "{weapon:?} has no ammo");
                 selections += 1;
             }
         }

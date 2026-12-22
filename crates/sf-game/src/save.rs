@@ -180,7 +180,7 @@ impl Game {
                 }));
         self.settings == self.settings.sanitized()
             && (2..=usize::from(self.settings.max_players)).contains(&players)
-            && self.ammo.len() == players
+            && self.ammo.len() == total
             && self.scores.len() == players
             && self.last_slots.len() == players
             && units_valid

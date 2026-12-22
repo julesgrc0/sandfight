@@ -1270,7 +1270,7 @@ impl BattleView {
     fn draw_selected_weapon(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame) {
         let colors = theme();
         let game = frame.game;
-        let Some(player) = game.active_player() else {
+        let Some(unit) = game.active_unit() else {
             return;
         };
         let scale = frame.scale;
@@ -1292,7 +1292,7 @@ impl BattleView {
             scale,
             colors.text,
         );
-        let ammo = format!("Munitions : {}", ammo_label(game.ammo(player, weapon)));
+        let ammo = format!("Munitions : {}", ammo_label(game.ammo(unit, weapon)));
         ui.draw_text(
             d,
             &ammo,
@@ -1355,14 +1355,14 @@ impl BattleView {
             menu.h,
             color(faded(colors.panel, progress)),
         );
-        let player = game.active_player();
+        let unit = game.active_unit();
         for (index, (weapon, cell)) in WeaponKind::ALL
             .iter()
             .zip(&frame.layout.weapon_cells)
             .enumerate()
         {
             let cell = slide(cell);
-            let ammo = player.map_or(-1, |player| game.ammo(player, *weapon));
+            let ammo = unit.map_or(-1, |unit| game.ammo(unit, *weapon));
             self.draw_card(d, *weapon, &cell, ammo == 0, progress);
             if *weapon == game.selected_weapon() {
                 let outline = color(faded(colors.accent, progress));

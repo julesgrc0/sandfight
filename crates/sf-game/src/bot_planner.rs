@@ -189,7 +189,7 @@ impl PlanJob {
         destinations.sort_by_key(|destination| std::cmp::Reverse(destination.rank));
         let mut ammo = [0; WeaponKind::COUNT];
         for weapon in WeaponKind::ALL {
-            ammo[weapon.index()] = game.ammo(player, weapon);
+            ammo[weapon.index()] = game.ammo(active, weapon);
         }
         Some(PlanJob {
             wind: if wind_known { game.wind() } else { 0 },

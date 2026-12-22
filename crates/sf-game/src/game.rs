@@ -140,7 +140,7 @@ impl Game {
         let settings = settings.sanitized();
         let player_count = player_count.clamp(2, usize::from(settings.max_players));
         let map_snapshot = map.snapshot();
-        let ammo = vec![settings.ammo; player_count];
+        let ammo = vec![settings.ammo; player_count * usize::from(settings.units_per_player)];
         let mut game = Game {
             player_count,
             world: map.clone(),
@@ -266,9 +266,9 @@ impl Game {
         self.selected_weapon
     }
 
-    pub fn ammo(&self, player: u8, weapon: WeaponKind) -> i8 {
+    pub fn ammo(&self, unit: u8, weapon: WeaponKind) -> i8 {
         self.ammo
-            .get(usize::from(player))
+            .get(usize::from(unit))
             .map_or(0, |table| table[weapon.index()])
     }
 
@@ -381,8 +381,8 @@ impl Game {
     }
 
     fn select_weapon(&mut self, weapon: WeaponKind, buttons: Buttons) {
-        let player = self.active_player.unwrap_or(0);
-        if self.ammo(player, weapon) == 0 || buttons.contains(Buttons::FIRE) || self.shot_fired {
+        let unit = self.active_unit.unwrap_or(0);
+        if self.ammo(unit, weapon) == 0 || buttons.contains(Buttons::FIRE) || self.shot_fired {
             return;
         }
         self.selected_weapon = weapon;
@@ -405,8 +405,8 @@ impl Game {
     }
 
     fn fire_on_press(&mut self, index: usize, buttons: Buttons) {
-        let player = self.units[index].player;
-        if !self.pressed(buttons, Buttons::FIRE) || self.ammo(player, self.selected_weapon) == 0 {
+        let unit = self.units[index].id;
+        if !self.pressed(buttons, Buttons::FIRE) || self.ammo(unit, self.selected_weapon) == 0 {
             return;
         }
         let target = self.target;
@@ -628,11 +628,11 @@ impl Game {
     }
 
     fn charge_and_fire(&mut self, index: usize, buttons: Buttons) {
-        let player = self.units[index].player;
+        let unit = self.units[index].id;
         let held = buttons.contains(Buttons::FIRE);
         if !self.charging
             && self.pressed(buttons, Buttons::FIRE)
-            && self.ammo(player, self.selected_weapon) != 0
+            && self.ammo(unit, self.selected_weapon) != 0
         {
             self.charging = true;
             self.power = 0;
@@ -659,11 +659,9 @@ impl Game {
     }
 
     fn finish_shot(&mut self, unit_index: usize, weapon: WeaponKind) {
-        let unit = &self.units[unit_index];
-        let owner = unit.id;
-        let player = unit.player;
+        let owner = self.units[unit_index].id;
         if self.shots_left == weapon.spec().shots {
-            let remaining = &mut self.ammo[usize::from(player)][weapon.index()];
+            let remaining = &mut self.ammo[usize::from(owner)][weapon.index()];
             if *remaining > 0 {
                 *remaining -= 1;
             }
@@ -928,7 +926,7 @@ impl Game {
         for unit in &mut self.units {
             unit.last_attacker = None;
         }
-        if self.ammo(player as u8, self.selected_weapon) == 0 {
+        if self.ammo(unit, self.selected_weapon) == 0 {
             self.selected_weapon = WeaponKind::Rocket;
         }
         self.wind = if self.settings.wind {
@@ -1076,7 +1074,8 @@ impl Game {
         self.turns_played = 0;
         self.lava_level = 0;
         self.begin_season();
-        self.ammo = vec![self.settings.ammo; self.player_count];
+        let units = self.player_count * usize::from(self.settings.units_per_player);
+        self.ammo = vec![self.settings.ammo; units];
         self.round += 1;
         self.wind = 0;
         self.last_player = None;
