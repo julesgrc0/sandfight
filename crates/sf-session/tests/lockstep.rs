@@ -1,8 +1,9 @@
 mod support;
 
+use sf_core::IVec2;
 use sf_game::{
-    Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput, TimeStage,
-    WeaponKind, mapgen,
+    Aiming, Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput,
+    TimeStage, WeaponKind, mapgen,
 };
 use sf_net::{MAX_REASSEMBLED, compress};
 use sf_session::{CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS, MAX_MESSAGE, Message, decode, encode};
@@ -186,6 +187,19 @@ fn desync_is_detected_and_repaired() {
 }
 
 const STAGE_LIMIT: u32 = 4000;
+const AFTERMATH_TICKS: u32 = 900;
+const AIM_UP_SENDS: u32 = 4;
+const AIM_DOWN_SENDS: u32 = 5;
+const DRILL_SENDS: u32 = 20;
+const SYNCHRONISED_WEAPONS: [WeaponKind; 7] = [
+    WeaponKind::Grapple,
+    WeaponKind::TimePill,
+    WeaponKind::AtomicBomb,
+    WeaponKind::XRay,
+    WeaponKind::Clone,
+    WeaponKind::FragGrenade,
+    WeaponKind::Drill,
+];
 
 struct Watch {
     rig: Rig,
@@ -195,7 +209,11 @@ struct Watch {
 
 impl Watch {
     fn start() -> Watch {
-        let mut rig = Rig::new(settings());
+        Watch::start_with(settings())
+    }
+
+    fn start_with(settings: GameSettings) -> Watch {
+        let mut rig = Rig::new(settings);
         rig.start_match(2);
         let mut watch = Watch {
             rig,
@@ -283,6 +301,78 @@ impl Watch {
             game.time_split().is_some_and(|split| split.stage == next)
                 && matches!(game.phase(), Phase::Action | Phase::TimeChoice)
         });
+    }
+
+    fn stock(&self, unit: u8, weapon: WeaponKind) -> i8 {
+        self.host().ammo(unit, weapon)
+    }
+
+    fn select(&mut self, weapon: WeaponKind) {
+        self.send(Buttons::empty(), vec![Command::SelectWeapon(weapon)]);
+        assert_eq!(self.host().selected_weapon(), weapon);
+    }
+
+    fn aim(&mut self, button: Buttons, sends: u32) {
+        for _ in 0..sends {
+            self.send(button, Vec::new());
+        }
+        self.send(Buttons::empty(), Vec::new());
+    }
+
+    fn use_weapon(&mut self, weapon: WeaponKind) {
+        if weapon == WeaponKind::TimePill {
+            self.live_a_time_split();
+            return;
+        }
+        self.select(weapon);
+        match weapon {
+            WeaponKind::Grapple => {
+                self.aim(Buttons::DOWN, AIM_DOWN_SENDS);
+                self.press(Buttons::FIRE);
+                assert!(self.host().rope().is_some());
+                self.send(Buttons::LEFT, Vec::new());
+                self.send(Buttons::RIGHT, Vec::new());
+                self.press(Buttons::JUMP);
+            }
+            WeaponKind::Drill => {
+                self.press(Buttons::FIRE);
+                assert!(self.host().drill().is_some());
+                for _ in 0..DRILL_SENDS {
+                    self.send(Buttons::DOWN | Buttons::RIGHT, Vec::new());
+                }
+                self.press(Buttons::FIRE);
+            }
+            _ => {
+                if weapon.spec().aiming == Aiming::Target {
+                    let shooter = self.host().active_player().unwrap();
+                    let x = self
+                        .host()
+                        .units()
+                        .iter()
+                        .find(|unit| unit.alive && unit.player != shooter)
+                        .unwrap()
+                        .center()
+                        .x;
+                    self.send(
+                        Buttons::empty(),
+                        vec![Command::SetTarget(IVec2 { x, y: 0 })],
+                    );
+                } else {
+                    self.aim(Buttons::UP, AIM_UP_SENDS);
+                }
+                self.press(Buttons::FIRE);
+            }
+        }
+    }
+
+    fn live_a_time_split(&mut self) {
+        self.open_split();
+        self.end_action(TimeStage::Second);
+        self.end_action(TimeStage::Choice);
+        self.run(70);
+        self.press(Buttons::LEFT);
+        self.press(Buttons::FIRE);
+        assert_eq!(self.stage(), None);
     }
 
     fn assert_identical(&mut self) {
@@ -388,4 +478,22 @@ fn the_largest_split_fits_in_a_message() {
     assert_eq!(MAX_MESSAGE, MAX_REASSEMBLED);
     assert!(bytes.len() <= MAX_MESSAGE, "{}", bytes.len());
     assert_eq!(decode(&bytes), Ok(message));
+}
+
+#[test]
+fn peers_agree_with_every_new_weapon() {
+    for weapon in SYNCHRONISED_WEAPONS {
+        let mut watch = Watch::start_with(GameSettings {
+            terrain: TerrainMode::Generated,
+            ..settings()
+        });
+        let unit = watch.host().active_unit().unwrap();
+        let stock = watch.stock(unit, weapon);
+        watch.use_weapon(weapon);
+        assert_eq!(watch.stock(unit, weapon), stock - 1, "{weapon:?}");
+        watch.run(AFTERMATH_TICKS);
+        watch.assert_identical();
+        assert!(watch.compared >= 20, "{weapon:?}");
+        assert_eq!(watch.rig.host.desynced_peers(), 0, "{weapon:?}");
+    }
 }
