@@ -1,7 +1,7 @@
 mod support;
 
 use proptest::prelude::*;
-use sf_core::{Fx, FxVec2, IRect, IVec2};
+use sf_core::{Fx, FxVec2, IRect, IVec2, Rng};
 use sf_game::tuning::{
     GRAPPLE_RANGE, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, ROPE_MAX_ANCHORS, SEA_MARGIN,
 };
@@ -183,6 +183,24 @@ fn climbing_into_a_ceiling_never_stretches_the_rope() {
     }
     assert!(rope.length < start);
     assert!(unit.rect().min_y >= 51);
+    let mut reach = |control: RopeControl| {
+        let mut span = (unit.pos.x, unit.pos.x);
+        for _ in 0..120 {
+            tick(&world, &mut unit, &mut rope, control);
+            span = (span.0.min(unit.pos.x), span.1.max(unit.pos.x));
+        }
+        span
+    };
+    let left = reach(RopeControl {
+        left: true,
+        ..RopeControl::default()
+    });
+    let right = reach(RopeControl {
+        right: true,
+        ..RopeControl::default()
+    });
+    assert!(left.0 < Fx::from_int(116), "{left:?}");
+    assert!(right.1 > Fx::from_int(130), "{right:?}");
 }
 
 fn roofed_map() -> World {
@@ -458,6 +476,58 @@ fn a_roped_unit_is_hurt_outside_the_play_area() {
     assert_eq!(hp - game.units()[id].hp, 5 * OUTSIDE_DAMAGE);
 }
 
+#[test]
+fn a_second_hook_replaces_the_rope() {
+    let mut game = hooked_game();
+    let id = active(&game);
+    hold_for(&mut game, Buttons::RIGHT, 30);
+    let first = game.rope().expect("rope").anchors[0].hook;
+    select(&mut game, WeaponKind::Grapple);
+    game.step(&held(Buttons::FIRE));
+    let rope = game.rope().expect("rope");
+    assert_eq!(rope.anchors.len(), 1);
+    assert_ne!(rope.anchors[0].hook, first);
+    assert_eq!(game.ammo(id as u8, WeaponKind::Grapple), 0);
+    assert_eq!(game.phase(), Phase::Action);
+    assert!(Game::load(&game.save()).is_ok());
+    game.step(&command(Command::SelectWeapon(WeaponKind::Grapple)));
+    assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
+}
+
+#[test]
+fn every_early_end_releases_the_rope() {
+    let endings: [fn(&mut Game, usize); 3] = [
+        |game, _| game.step(&command(Command::SkipTurn)),
+        |game, id| game.forfeit(game.units()[id].player),
+        |game, id| {
+            let at = game.units()[id].center();
+            game.apply_dev(DevCommand::Explode { at, radius: 64 });
+        },
+    ];
+    for end in endings {
+        let mut game = hooked_game();
+        let id = active(&game);
+        end(&mut game, id);
+        assert_released(&game, id);
+        game.step(&idle());
+        assert_released(&game, id);
+    }
+}
+
+fn beside_a_wall(world: &World, rect: IRect) -> bool {
+    [-1, 1].into_iter().any(|shift| {
+        blocked(
+            world,
+            IRect::new(
+                rect.min_x + shift,
+                rect.min_y,
+                rect.max_x + shift,
+                rect.max_y,
+            ),
+        )
+    })
+}
+
 fn pillared_map() -> World {
     let mut world = flat_map();
     fill(&mut world, IRect::new(60, 90, 420, 94), Material::Rock);
@@ -470,6 +540,30 @@ fn pillared_map() -> World {
     world
 }
 
+fn pressed(mask: u16) -> Buttons {
+    [
+        Buttons::LEFT,
+        Buttons::RIGHT,
+        Buttons::UP,
+        Buttons::DOWN,
+        Buttons::PRECISE,
+    ]
+    .into_iter()
+    .enumerate()
+    .filter(|&(bit, _)| mask & (1 << bit) != 0)
+    .fold(Buttons::empty(), |all, (_, button)| all | button)
+}
+
+fn roped_on_pillars(left: bool, aim: u32) -> (Game, usize) {
+    let mut game = action_game(rope_settings(), &pillared_map(), 215, 280);
+    let id = active(&game);
+    if left {
+        game.step(&held(Buttons::LEFT));
+    }
+    throw_hook(&mut game, aim);
+    (game, id)
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
@@ -479,26 +573,10 @@ proptest! {
         aim in 45u32..=90,
         moves in prop::collection::vec((0u16..32, 1u32..=30), 40),
     ) {
-        let mut game = action_game(rope_settings(), &pillared_map(), 215, 280);
-        let id = active(&game);
-        if left {
-            game.step(&held(Buttons::LEFT));
-        }
-        throw_hook(&mut game, aim);
+        let (mut game, id) = roped_on_pillars(left, aim);
         let mut ticks = 0;
         for (mask, duration) in moves {
-            let pressed = [
-                Buttons::LEFT,
-                Buttons::RIGHT,
-                Buttons::UP,
-                Buttons::DOWN,
-                Buttons::PRECISE,
-            ];
-            let buttons = pressed
-                .into_iter()
-                .enumerate()
-                .filter(|&(bit, _)| mask & (1 << bit) != 0)
-                .fold(Buttons::empty(), |all, (_, button)| all | button);
+            let buttons = pressed(mask);
             for _ in 0..duration.min(400 - ticks) {
                 game.step(&held(buttons));
                 ticks += 1;
@@ -509,5 +587,43 @@ proptest! {
             }
         }
         prop_assert!(Game::load(&game.save()).is_ok());
+    }
+}
+
+#[test]
+fn a_roped_unit_is_never_stuck_away_from_a_wall() {
+    for seed in 0..64 {
+        let mut rng = Rng::new(seed);
+        let left = rng.range_i32(0, 1) == 1;
+        let aim = rng.range_i32(45, 90) as u32;
+        let (mut game, id) = roped_on_pillars(left, aim);
+        let mut ticks = 0;
+        for _ in 0..40 {
+            let buttons = pressed(rng.range_i32(0, 31) as u16);
+            let duration = rng.range_i32(1, 30) as u32;
+            let duration = duration.min(400 - ticks);
+            hold_for(&mut game, buttons, duration);
+            ticks += duration;
+        }
+        if game.rope().is_none() {
+            continue;
+        }
+        hold_for(&mut game, Buttons::empty(), 30);
+        let start = game.units()[id].pos;
+        let mut moved = false;
+        for buttons in [Buttons::LEFT, Buttons::RIGHT] {
+            for _ in 0..60 {
+                game.step(&held(buttons));
+                moved |= game.units()[id].pos != start;
+            }
+        }
+        if game.rope().is_some() {
+            assert!(
+                moved || beside_a_wall(game.world(), game.units()[id].rect()),
+                "seed {seed}: frozen at {:?} {:?}",
+                game.units()[id].pos,
+                game.rope()
+            );
+        }
     }
 }

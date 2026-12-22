@@ -14,6 +14,10 @@ use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, World};
 
 const TENSION_PASSES: u32 = 16;
+const CLIMB_SLACK: Fx = Fx::from_ratio(1, 16);
+const WRAP_PASSES: u32 = 4;
+const CORNER_REACH: i32 = 24;
+const DIRECTIONS: [(i32, i32); 4] = [(0, -1), (-1, 0), (1, 0), (0, 1)];
 const NEIGHBOURS: [(i32, i32); 8] = [
     (-1, -1),
     (0, -1),
@@ -87,17 +91,6 @@ fn open(world: &World, cell: IVec2) -> bool {
 
 fn clear_line(world: &World, from: IVec2, to: IVec2) -> bool {
     line_walk(from, to).all(|cell| !solid(world, cell))
-}
-
-fn first_obstacle(world: &World, from: IVec2, to: IVec2) -> Option<(IVec2, IVec2)> {
-    let mut previous = from;
-    for cell in line_walk(from, to) {
-        if solid(world, cell) {
-            return Some((previous, cell));
-        }
-        previous = cell;
-    }
-    None
 }
 
 pub fn hook_point(world: &World, from: IVec2, dir: FxVec2) -> Option<Anchor> {
@@ -233,34 +226,54 @@ fn cross(a: IVec2, b: IVec2, c: IVec2, d: IVec2) -> i64 {
     first.0 * second.1 - first.1 * second.0
 }
 
-fn pivot_around(world: &World, from: IVec2, to: IVec2, hook: IVec2) -> Option<IVec2> {
-    NEIGHBOURS
-        .iter()
-        .map(|&(dx, dy)| IVec2 {
-            x: hook.x + dx,
-            y: hook.y + dy,
-        })
-        .filter(|&pivot| {
-            open(world, pivot)
-                && pivot != from
-                && clear_line(world, from, pivot)
-                && clear_line(world, pivot, to)
-        })
-        .min_by_key(|&pivot| distance(from, pivot) + distance(pivot, to))
+fn shifted(cell: IVec2, dx: i32, dy: i32) -> IVec2 {
+    IVec2 {
+        x: cell.x + dx,
+        y: cell.y + dy,
+    }
 }
 
-fn wrap(rope: &mut Rope, world: &World, to: IVec2) -> bool {
-    let Some(last) = rope.anchors.last().map(|anchor| anchor.cell) else {
-        return false;
-    };
-    let Some((before, hook)) = first_obstacle(world, last, to) else {
-        return false;
-    };
+fn wall_ends(world: &World, hook: IVec2) -> impl Iterator<Item = IVec2> + '_ {
+    DIRECTIONS.into_iter().flat_map(move |(dx, dy)| {
+        (1..=CORNER_REACH)
+            .map(|reach| shifted(hook, dx * reach, dy * reach))
+            .find(|&cell| !solid(world, cell))
+            .into_iter()
+            .flat_map(move |end| [shifted(end, -dy, -dx), end, shifted(end, dy, dx)])
+    })
+}
+
+fn pivot_around(world: &World, from: IVec2, to: IVec2, hook: IVec2) -> Option<IVec2> {
+    let visible: Vec<IVec2> = NEIGHBOURS
+        .into_iter()
+        .map(|(dx, dy)| shifted(hook, dx, dy))
+        .chain(wall_ends(world, hook))
+        .filter(|&cell| cell != from && open(world, cell) && clear_line(world, from, cell))
+        .collect();
+    let direct = visible
+        .iter()
+        .copied()
+        .filter(|&cell| clear_line(world, cell, to))
+        .min_by_key(|&cell| distance(from, cell) + distance(cell, to));
+    direct.or_else(|| {
+        visible
+            .into_iter()
+            .filter(|&cell| distance(cell, to) < distance(from, to))
+            .min_by_key(|&cell| distance(cell, to))
+    })
+}
+
+fn wrap_once(rope: &mut Rope, world: &World, to: IVec2) -> bool {
     if rope.anchors.len() >= ROPE_MAX_ANCHORS {
         return false;
     }
-    let pivot = pivot_around(world, last, to, hook).or((before != last).then_some(before));
-    let Some(cell) = pivot else {
+    let Some(last) = rope.anchors.last().map(|anchor| anchor.cell) else {
+        return false;
+    };
+    let Some(hook) = line_walk(last, to).find(|&cell| solid(world, cell)) else {
+        return false;
+    };
+    let Some(cell) = pivot_around(world, last, to, hook) else {
         return false;
     };
     rope.anchors.push(Anchor {
@@ -269,6 +282,16 @@ fn wrap(rope: &mut Rope, world: &World, to: IVec2) -> bool {
         side: side_of(cell, last, to, hook),
     });
     true
+}
+
+fn wrap(rope: &mut Rope, world: &World, to: IVec2) -> bool {
+    let known = rope.anchors.len();
+    for _ in 0..WRAP_PASSES {
+        if !wrap_once(rope, world, to) {
+            break;
+        }
+    }
+    rope.anchors.len() > known
 }
 
 fn unwind(rope: &mut Rope, world: &World, to: IVec2) {
@@ -300,13 +323,18 @@ pub fn step_rope(rope: &mut Rope, unit: &mut Unit, world: &World, control: RopeC
     let radial = (rope_center(unit) - anchor).normalized();
     accelerate(unit, radial, control);
     travel(unit, world);
-    let free = rope.free();
+    let mut free = rope.free();
     let taut = tighten(unit, world, anchor, free);
+    let reach = (rope_center(unit) - anchor).length();
+    if rope.length < before && reach > free + CLIMB_SLACK {
+        rope.length = before;
+        free = rope.free();
+    }
     if (rope_center(unit) - anchor).length() > free + Fx::ONE {
         unit.pos = start;
         unit.vel = FxVec2::ZERO;
         let held = rope.wound() + (rope_center(unit) - anchor).length();
-        rope.length = ROPE_MAX.min(rope.length.max(before.min(held)));
+        rope.length = ROPE_MAX.min(rope.length.max(held));
     } else if taut && unit.vel.dot(radial) > Fx::ZERO {
         unit.vel -= radial.scale(unit.vel.dot(radial));
     }
@@ -322,7 +350,8 @@ impl Game {
         let weapon = self.selected_weapon;
         let unit = &self.units[index];
         let id = unit.id;
-        let hooked = hook_point(&self.world, unit.center(), aim_direction(unit));
+        let hooked = hook_point(&self.world, unit.center(), aim_direction(unit))
+            .filter(|_| !self.world.rect_blocked(unit.rect()));
         let Some(anchor) = hooked else {
             self.events.push(GameEvent::RopeMissed { unit: id });
             return;
@@ -399,5 +428,100 @@ impl Game {
         if !step_rope(rope, unit, &self.world, control) {
             self.release_rope();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Anchor, Rope, RopeControl, clear_line, rope_center, step_rope};
+    use crate::input::{Buttons, Command, TickInput};
+    use crate::{Game, GameSettings, Motion, Phase, Unit, WeaponKind};
+    use sf_core::{Fx, FxVec2, IVec2};
+    use sf_sim::{Material, World};
+
+    #[test]
+    fn the_rope_goes_around_the_foot_of_a_pillar() {
+        let mut world = World::new(480, 270, 11);
+        for y in 95..=165 {
+            for x in 262..=265 {
+                world.place(x, y, Material::Rock);
+            }
+        }
+        let mut unit = Unit::new(0, 0, IVec2 { x: 258, y: 164 }, 100);
+        unit.motion = Motion::Roped;
+        unit.pos = FxVec2::new(Fx::from_raw(16908287), Fx::from_raw(10771856));
+        let mut rope = Rope {
+            unit: 0,
+            anchors: vec![Anchor {
+                cell: IVec2 { x: 266, y: 161 },
+                hook: IVec2 { x: 265, y: 162 },
+                side: 1,
+            }],
+            length: Fx::from_ratio(19, 2),
+        };
+        for _ in 0..600 {
+            assert!(step_rope(
+                &mut rope,
+                &mut unit,
+                &world,
+                RopeControl::default()
+            ));
+            let cells: Vec<IVec2> = rope.anchors.iter().map(|anchor| anchor.cell).collect();
+            assert_eq!(cells, [IVec2 { x: 266, y: 161 }, IVec2 { x: 266, y: 166 }]);
+            assert!(clear_line(&world, cells[1], rope_center(&unit).floor()));
+        }
+        assert!(rope.length > Fx::from_int(11) && rope.length < Fx::from_int(12));
+        let down = RopeControl {
+            down: true,
+            ..RopeControl::default()
+        };
+        for _ in 0..30 {
+            assert!(step_rope(&mut rope, &mut unit, &world, down));
+        }
+        assert!(unit.pos.y > Fx::from_int(180), "{unit:?}");
+    }
+
+    #[test]
+    fn a_buried_throw_costs_nothing() {
+        let mut map = World::new(480, 270, 11);
+        for y in 200..270 {
+            for x in 0..480 {
+                map.place(x, y, Material::Rock);
+            }
+        }
+        let mut settings = GameSettings {
+            units_per_player: 1,
+            wind: false,
+            ..GameSettings::default()
+        };
+        settings.ammo[WeaponKind::Grapple.index()] = 2;
+        let spawns = [IVec2 { x: 200, y: 0 }, IVec2 { x: 300, y: 0 }];
+        let mut game = Game::with_spawns(settings, 2, &map, 1, &spawns);
+        for _ in 0..5000 {
+            if game.phase() == Phase::Action {
+                break;
+            }
+            game.step(&TickInput::default());
+        }
+        game.step(&TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![Command::SelectWeapon(WeaponKind::Grapple)],
+        });
+        let index = usize::from(game.active_unit().expect("active unit"));
+        let rect = game.units[index].rect();
+        game.world.clear_bodies();
+        for y in rect.min_y - 2..=rect.max_y {
+            for x in rect.min_x - 2..=rect.max_x + 2 {
+                game.world.place(x, y, Material::Sand);
+            }
+        }
+        game.units[index].buried_ticks = 5;
+        game.step(&TickInput {
+            buttons: Buttons::FIRE,
+            commands: Vec::new(),
+        });
+        assert!(game.rope().is_none());
+        assert_eq!(game.ammo(index as u8, WeaponKind::Grapple), 2);
+        assert_eq!(game.units[index].buried_ticks, 6);
     }
 }
