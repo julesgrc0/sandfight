@@ -399,10 +399,13 @@ mod tests {
         let (mut missiles, mut crates, mut entries, mut exits) = (0, 0, 0, 0);
         let mut jets: Vec<(u32, f32)> = Vec::new();
         let mut plane: Option<f32> = None;
+        let (mut leftmost, mut rightmost) = (f32::MAX, f32::MIN);
         for _ in 0..(130 * 60) {
             home.tick(STEP);
             for missile in home.raid.missiles() {
                 assert!(island.contains(&missile.x), "missile {}", missile.x);
+                leftmost = leftmost.min(missile.x);
+                rightmost = rightmost.max(missile.x);
                 missiles += 1;
             }
             if let Some(supply) = home.cargo.supply() {
@@ -440,6 +443,8 @@ mod tests {
             plane = flying;
         }
         assert!(missiles > 0 && crates > 0 && entries > 0 && exits > 0);
+        let covered = (rightmost - leftmost) / (island.end() - island.start());
+        assert!(covered >= 0.85, "{leftmost} {rightmost}");
     }
 
     #[test]

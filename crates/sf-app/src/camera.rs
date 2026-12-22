@@ -85,7 +85,7 @@ impl Camera {
 
     pub fn set_lowest(&mut self, level: i32) {
         self.lowest = level.max(MIN_ZOOM);
-        self.level = self.level.max(self.lowest);
+        self.level = self.within_levels(self.level);
         if self.zoom < self.lowest as f32 {
             self.zoom = self.lowest as f32;
             if self.zoom == self.level as f32 {
@@ -103,7 +103,8 @@ impl Camera {
         self.center.0 = if width < 2.0 * half.0 {
             width / 2.0
         } else {
-            self.center.0.clamp(half.0, width - half.0)
+            let left = (screen.0 as f32 / 2.0 + 0.25) / self.zoom;
+            self.center.0.max(left).min(width - half.0)
         };
         self.center.1 = self.center.1.max(0.0).min(height - half.1);
     }
@@ -336,6 +337,51 @@ mod tests {
         assert_eq!((camera.level, camera.zoom), (8, 8.0));
         camera.zoom_by(1, (0.0, 0.0), (1280, 720));
         assert_eq!(camera.level, 8);
+    }
+
+    #[test]
+    fn zooming_along_the_left_edge_stays_inside_the_grid() {
+        check_zoom_along_an_edge(false);
+    }
+
+    #[test]
+    fn zooming_along_the_right_edge_stays_inside_the_grid() {
+        check_zoom_along_an_edge(true);
+    }
+
+    fn check_zoom_along_an_edge(right: bool) {
+        for screen in [(844, 390), (1280, 720), (1900, 1000), (1920, 1080)] {
+            for grid in generated_grids() {
+                let lowest = Camera::lowest_level(grid, screen, true);
+                let edge = if right { grid.0 as f32 } else { 0.0 };
+                let anchor = (if right { screen.0 as f32 } else { 0.0 }, 0.0);
+                for (from, steps) in [(lowest, MAX_ZOOM), (MAX_ZOOM.max(lowest), -MAX_ZOOM)] {
+                    let mut camera = Camera::at(from as f32, (edge, grid.1 as f32));
+                    camera.level = from;
+                    camera.set_lowest(lowest);
+                    camera.clamp_inside(grid, screen);
+                    camera.zoom_by(steps, anchor, screen);
+                    for _ in 0..120 {
+                        camera.step(1.0 / 60.0, screen);
+                        camera.clamp_inside(grid, screen);
+                        assert_inside(&camera, grid, screen);
+                    }
+                }
+                if lowest <= 3 {
+                    let mut camera = Camera::at(3.5, (edge, grid.1 as f32));
+                    camera.clamp_inside(grid, screen);
+                    assert_inside(&camera, grid, screen);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_shrunk_window_brings_the_level_back_under_the_maximum() {
+        let mut camera = Camera::at(1.0, (400.0, 100.0));
+        camera.set_lowest(8);
+        camera.set_lowest(1);
+        assert_eq!(camera.level, MAX_ZOOM);
     }
 
     #[test]

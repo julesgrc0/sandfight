@@ -28,7 +28,7 @@ use crate::follow::{Follow, active_unit_center, shot_in_flight, transport_in_vie
 use crate::gamepad::{
     Capture, Gamepad, PadFrame, PadState, PadTracker, captured_button, cursor_step, pause_requested,
 };
-use crate::gfx::{GridView, color, faded};
+use crate::gfx::{GridView, battle_grid, color, faded};
 #[cfg(not(target_os = "emscripten"))]
 use crate::graphics::GraphicsSettings;
 use crate::graphics::{IS_WEB, ParticleLevel, Preset};
@@ -63,7 +63,7 @@ use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha
 use crate::ripples::{RippleMode, Ripples, Swimmer, blast_surface, surface_row};
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::scene_view::{BuildingTextures, InteriorFade, draw_decor, draw_dim, dust_palette};
-use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_level, open_sea_runs};
+use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::SceneryView;
 use crate::screens::{
     DEV_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, SkinTarget, menu_items,
@@ -3210,8 +3210,8 @@ impl App {
             run.controls.menu_open(),
         );
         let upload_started = self.rl.get_time();
-        run.grid.set_cave_wall(self.bench_scenery);
-        run.grid.set_open_sea(open_sea_level(game.settings()));
+        run.grid
+            .prepare_battle(battle_grid(game.settings(), &run.scene, self.bench_scenery));
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;

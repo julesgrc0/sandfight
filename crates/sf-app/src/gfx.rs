@@ -2,12 +2,13 @@ use crate::anim::lerp;
 use crate::camera::Camera;
 use crate::layout::Rect as ViewRect;
 use crate::look::{Look, WaterColors};
+use crate::scenery::open_sea_level;
 use crate::scenery_view::SceneryMapping;
 use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_core::{IRect, hash32};
-use sf_game::BuildingInterior;
+use sf_game::{BuildingInterior, GameSettings, MapScene};
 use sf_sim::{Material, MaterialKind, RenderPalette, World};
 
 const CAVE_WALL_PERCENT: u32 = 40;
@@ -115,20 +116,28 @@ fn water_cells_above(world: &World, x: i32, y: i32) -> i32 {
         .count() as i32
 }
 
+pub struct BattleGrid<'a> {
+    pub cave_wall: bool,
+    pub open_sea: Option<i32>,
+    pub interiors: &'a [BuildingInterior],
+}
+
+pub fn battle_grid<'a>(
+    settings: &GameSettings,
+    scene: &'a MapScene,
+    cave_wall: bool,
+) -> BattleGrid<'a> {
+    BattleGrid {
+        cave_wall,
+        open_sea: open_sea_level(settings),
+        interiors: scene.interiors(),
+    }
+}
+
 pub struct OpenSea<'a> {
     pub level: i32,
     pub colors: WaterColors,
     pub interiors: &'a [BuildingInterior],
-}
-
-impl OpenSea<'_> {
-    fn covers(&self, x: i32, y: i32) -> bool {
-        y >= self.level
-            && !self
-                .interiors
-                .iter()
-                .any(|interior| interior.back_wall_at(x, y))
-    }
 }
 
 pub fn inside_grid(rect: IRect, width: i32) -> IRect {
@@ -153,6 +162,11 @@ pub fn paint_water(
         return;
     }
     let width = rect.width() as usize;
+    let rooms: Vec<&BuildingInterior> = sea
+        .iter()
+        .flat_map(|sea| sea.interiors)
+        .filter(|interior| !interior.rect.intersect(&rect).is_empty())
+        .collect();
     for x in rect.min_x..=rect.max_x {
         let mut depth = water_cells_above(world, x, rect.min_y);
         for y in rect.min_y..=rect.max_y {
@@ -160,7 +174,9 @@ pub fn paint_water(
                 depth = 0;
                 continue;
             }
-            let opaque = sea.filter(|sea| sea.covers(x, y)).map(|sea| sea.colors);
+            let opaque = sea
+                .filter(|sea| y >= sea.level && !rooms.iter().any(|room| room.back_wall_at(x, y)))
+                .map(|sea| sea.colors);
             let colors = opaque.unwrap_or(water);
             let tint = if y > 0 && world.material(x, y - 1) == Material::Empty {
                 Some(colors.surface)
@@ -294,6 +310,12 @@ impl GridView {
             open_water: None,
             open_sea_level: None,
         }
+    }
+
+    pub fn prepare_battle(&mut self, setup: BattleGrid) {
+        self.set_cave_wall(setup.cave_wall);
+        self.set_open_sea(setup.open_sea);
+        self.set_cave_interiors(setup.interiors);
     }
 
     pub fn set_open_sea(&mut self, level: Option<i32>) {
@@ -537,9 +559,8 @@ impl GridView {
 mod tests {
     use super::*;
     use crate::calendar::Holiday;
-    use crate::scenery::open_sea_level;
     use crate::scenery_view::sea_colors;
-    use sf_game::{BuildingKind, GameSettings, Season, TerrainMode};
+    use sf_game::{BuildingKind, Season, TerrainMode};
     use sf_sim::{Accent, Cell};
 
     fn slab(x: i32, top: i32, material: Material) -> Vec<(i32, i32, Material)> {
@@ -681,6 +702,45 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_battle_passes_its_rooms_to_the_grid() {
+        let settings = generated_settings(TerrainMode::Generated);
+        let (_, interiors) = sf_game::mapgen::generate_scene(&settings, 2, 3);
+        assert!(!interiors.is_empty());
+        let scene = MapScene::default().with_interiors(interiors);
+        let setup = battle_grid(&settings, &scene, true);
+        assert!(setup.cave_wall);
+        assert_eq!(setup.open_sea, open_sea_level(&settings));
+        assert_eq!(setup.interiors, scene.interiors());
+    }
+
+    #[test]
+    fn a_partial_upload_of_the_open_sea_matches_the_whole_one() {
+        let look = every_look()[0];
+        let world = pool(40);
+        let interiors = [room_at(1, 20)];
+        let sea = OpenSea {
+            level: 10,
+            colors: look.water().over_deep_sea(look.sky()),
+            interiors: &interiors,
+        };
+        let paint = |rect: IRect| {
+            let mut pixels = Vec::new();
+            world.write_rgba_with(rect, &mut pixels, &look.palette());
+            paint_water(&mut pixels, rect, &world, look.water(), Some(&sea));
+            pixels
+        };
+        let whole = paint(world.bounds());
+        let part = paint(IRect::new(0, 8, 3, 30));
+        for y in 8..=30 {
+            for x in 0..4 {
+                assert_eq!(pixel(&part, 4, x, y - 8), pixel(&whole, 4, x, y), "{x} {y}");
+            }
+        }
+        assert_eq!(pixel(&part, 4, 1, 12)[3], 190);
+        assert_eq!(pixel(&part, 4, 2, 12)[3], 255);
     }
 
     #[test]

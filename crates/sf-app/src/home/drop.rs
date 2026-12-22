@@ -17,7 +17,7 @@ pub const PARACHUTE_OPEN_CELLS: f32 =
 pub const FALL_SPEED: f32 = 30.0;
 pub const LIFETIME_SECONDS: f32 = 30.0;
 pub const RELEASE_MIN: f32 = SEA_MARGIN as f32 + 60.0;
-pub const RELEASE_MAX: f32 = SEA_MARGIN as f32 + 260.0;
+pub const RELEASE_MAX: f32 = SEA_MARGIN as f32 + 356.0;
 pub const SPOT_TRIES: u32 = 24;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
