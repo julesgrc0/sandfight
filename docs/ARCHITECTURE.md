@@ -258,7 +258,7 @@ stateDiagram-v2
 
 ## Génération de carte et dessin des bots
 
-La génération (`crates/sf-game/src/mapgen/`) n'utilise que des entiers : bruit de Perlin 1D et 2D en virgule fixe, gradients tirés de `hash32`, donc identique en natif et en wasm. Elle est appelée par `mapgen::generate`.
+La génération (`crates/sf-game/src/mapgen/`) n'utilise que des entiers : bruit de Perlin 1D et 2D en virgule fixe, gradients tirés de `hash32`, donc identique en natif et en wasm. Elle est appelée par `mapgen::generate`, ou par `mapgen::generate_scene` qui rend en plus l'emplacement des caisses oubliées.
 
 ```mermaid
 stateDiagram-v2
@@ -266,17 +266,29 @@ stateDiagram-v2
     Biome --> Relief : tempéré, désert ou glace
     Relief --> Ile : lacs, rives douces
     Ile --> Couches : mer, côte, fond marin
-    Couches --> Grottes : socle, roche, terre, peau
-    Grottes --> Tunnels : bassins de lave, galeries
-    Tunnels --> Structures : arbre couvrant, entrées
+    Couches --> Cavernes : socle, roche, terre, peau
+    Cavernes --> Salles : bassins de lave
+    Salles --> Amenagements : grandes salles
+    Amenagements --> Tunnels : mines, sous-terrain aménagé
+    Tunnels --> Concretions : entrées, arbre couvrant
+    Concretions --> Structures : stalactites, stalagmites, poches
     Structures --> Decor : tours, escaliers, puits, plateformes, ponts
-    Decor --> Clusters : herbe, arbres, poches
-    Clusters --> [*] : prune_floating_clusters
+    Decor --> Clusters : herbe, arbres
+    Clusters --> Caisses : prune_floating_clusters
+    Caisses --> [*] : caisses oubliées
 ```
 
 - Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs.
 - Île : niveau de la mer à 80 pour cent de la hauteur (`SEA_PERCENT`), fond marin à 92 pour cent, mer ouverte de 6 à 9 pour cent de la largeur de chaque côté, côté de 12 pour cent de la largeur de pente 3 au plus par colonne. Trois biomes tirés par la graine : tempéré, désert, glace (couvercle de glace de 2 rangées sur la mer). Le sable n'est posé que où la surface varie d'une cellule par colonne au plus (angle de repos).
-- Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert. Grottes : bande étroite autour de zéro d'un bruit 2D, 12 à 16 pour cent de vide sous la surface, jamais à moins de 8 cellules de la surface ni à 5 cellules d'une eau ou d'une lave ; un à trois bassins de lave sur le plancher des grottes profondes une carte sur deux. Tunnels : toute galerie d'au moins 40 cellules est reliée par un arbre couvrant (Kruskal) de tunnels de 7 sur 11 cellules, rampes de pente 1 au plus ou puits d'escalade (9 colonnes, 20 rangées au plus) ; les galeries inaccessibles sont comblées, les sols nivelés (marche de 3 au plus) ; 1 à 4 entrées en rampe à 45 degrés.
+- Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert.
+- Cavernes (`caves.rs`) : bruit 2D, vide réduit aux zones praticables par une unité, jamais près de la surface, d'une eau ou d'une lave ; un à trois bassins de lave sur le plancher des cavernes profondes une carte sur deux. Les cavernes inutilisables sont comblées.
+- Grandes salles (`chambers.rs`) : salles larges à voûte irrégulière et sol à peine ondulé, chacune reliée à la surface par sa propre descente ; aucune sur les cartes de moins de 320 colonnes.
+- Mines (`mines.rs`) : une mine à partir de 400 colonnes, deux à partir de 900. Un escalier descend de 14 à 30 lignes vers une galerie boisée de 36 à 100 colonnes, avec au plus une galerie secondaire au bout. A la bouche, une potence : un poteau de bois, une poutre au-dessus du passage et une poulie de roche. L'entrée se fait par le côté opposé au poteau.
+- Sous-terrain aménagé (`dwelling.rs`) : une pièce de 22 à 34 colonnes doublée de roche, à plancher de bois et piliers suspendus, au pied d'un escalier marqué par un pilier à la surface. Toujours tenté sur les cartes Petite et Moyenne, une fois sur deux à partir de 800 colonnes ; la place manque parfois.
+- Mines et sous-terrain aménagé (`excavation.rs`) sont creusés après les salles et avant les entrées et les tunnels. Ils n'entament ni salle, ni zone réservée, ni abord d'eau ou de lave ; leur coque de roche est ensuite évitée par les tunnels, le nivelage, le comblement et les concrétions.
+- Tunnels : toute galerie d'au moins 40 cellules est reliée par un arbre couvrant (Kruskal) de tunnels de 7 sur 11 cellules, rampes de pente 1 au plus ou puits d'escalade (9 colonnes, 20 rangées au plus) ; les galeries inaccessibles sont comblées, les sols nivelés (marche de 3 au plus) ; des entrées en rampe à 45 degrés relient la surface.
+- Concrétions : stalactites et stalagmites de roche dans les cavernes assez hautes.
+- Caisses oubliées (`crates.rs`) : une à trois positions dans les galeries de mine, le sous-terrain aménagé et les tunnels, sur un sol ferme et à 30 colonnes au moins les unes des autres. `Game::with_buried_crates` les pose avec un contenu tiré comme celui des caisses larguées, à chaque manche, quel que soit le réglage des caisses. Un client reçoit la carte de l'hôte et retrouve les positions à partir de la graine du match.
 - Structures (`structures.rs`) : tours de roche (6 à 8 de large, 16 à 26 de haut, créneaux et encorbellement de bois, une sur trois en ruine), escaliers monumentaux (marches de 2 sur 2, palier, une ou deux rampes), puits (margelle, fût de 10 à 16 lignes avec de l'eau au fond, refusé près d'une grotte), plateformes et ponts de bois. Aucune ne forme une pièce fermée ; les sites mouillés sont refusés. La première structure est une tour ou un escalier. Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides).
 - Clusters de fin : `prune_floating_clusters` supprime les amas flottants de 160 cellules ou moins après la génération, avec les mêmes règles que les explosions.
 - Largages, caisses et habitants restent sur l'île (`spawn::land_span`).
