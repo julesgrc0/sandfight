@@ -130,6 +130,11 @@ impl Game {
         Game::with_spawns(settings, player_count, map, seed, &[])
     }
 
+    pub fn with_buried_crates(mut self, spots: Vec<(i32, i32)>) -> Game {
+        self.bury_crates(&spots);
+        self
+    }
+
     pub fn with_spawns(
         settings: GameSettings,
         player_count: usize,
@@ -1017,12 +1022,13 @@ impl Game {
         Some(first as u8)
     }
 
-    fn fresh_world(&self) -> World {
+    fn fresh_world(&self) -> (World, Vec<(i32, i32)>) {
         if self.settings.terrain == TerrainMode::Generated {
             let round_seed = Rng::new(self.world.seed() ^ u64::from(self.round)).next_u64();
-            return mapgen::generate(&self.settings, self.player_count, round_seed);
+            return mapgen::generate_scene(&self.settings, self.player_count, round_seed);
         }
-        World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone())
+        let world = World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone());
+        (world, Vec::new())
     }
 
     pub fn scene(&self) -> &MapScene {
@@ -1030,7 +1036,7 @@ impl Game {
     }
 
     pub(crate) fn restart_round(&mut self) {
-        let world = self.fresh_world();
+        let (world, buried) = self.fresh_world();
         self.scene = MapScene::scan(&world, world.seed());
         self.world = world;
         self.units.clear();
@@ -1038,6 +1044,7 @@ impl Game {
         self.drill = None;
         self.mines.clear();
         self.crates.clear();
+        self.bury_crates(&buried);
         self.flyovers.clear();
         self.turns_played = 0;
         self.lava_level = 0;

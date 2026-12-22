@@ -4,7 +4,10 @@ use crate::protocol::{
     sanitize_name,
 };
 use sf_core::IRect;
-use sf_game::{BuildCanvas, Buttons, Command, Game, GameEvent, GameSettings, Phase, TickInput};
+use sf_game::mapgen::generate_scene;
+use sf_game::{
+    BuildCanvas, Buttons, Command, Game, GameEvent, GameSettings, Phase, TerrainMode, TickInput,
+};
 use sf_net::{HOST, PeerId, Transport, TransportEvent, decompress};
 use sf_sim::World;
 use std::collections::BTreeMap;
@@ -394,7 +397,13 @@ impl<T: Transport> ClientSession<T> {
         if world.width() != width || world.height() != height {
             return self.fail("carte aux dimensions inattendues");
         }
-        self.game = Some(Game::new(settings, usize::from(player_count), &world, seed));
+        let buried = match settings.terrain {
+            TerrainMode::Generated => generate_scene(&settings, usize::from(player_count), seed).1,
+            TerrainMode::Drawn => Vec::new(),
+        };
+        self.game = Some(
+            Game::new(settings, usize::from(player_count), &world, seed).with_buried_crates(buried),
+        );
         self.canvas = None;
         self.last_host_ms = self.now_ms;
         self.phase = ClientPhase::Playing;

@@ -1,5 +1,6 @@
 mod caves;
 mod chambers;
+mod crates;
 mod decor;
 mod dwelling;
 mod excavation;
@@ -38,6 +39,7 @@ const SEED_DECOR: u32 = 5;
 const SEED_SEA: u32 = 6;
 const SEED_TUNNELS: u32 = 7;
 const SEED_SPELEOTHEMS: u32 = 8;
+const SEED_CRATES: u32 = 9;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Biome {
@@ -118,6 +120,7 @@ pub struct Layout {
     pub caves: Vec<(i32, i32)>,
     pub tunnels: Vec<Vec<(i32, i32)>>,
     pub sites: Vec<Site>,
+    pub buried_crates: Vec<(i32, i32)>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -232,12 +235,25 @@ pub fn generate(settings: &GameSettings, player_count: usize, seed: u64) -> Worl
     generate_with_entrances(settings, player_count, seed).0
 }
 
+pub fn generate_scene(
+    settings: &GameSettings,
+    player_count: usize,
+    seed: u64,
+) -> (World, Vec<(i32, i32)>) {
+    let (canvas, terrain) = draft(settings, player_count, seed);
+    let world = into_world(&canvas, seed);
+    let spots = crates::bury(&world, &terrain, stage_seed(fold_seed(seed), SEED_CRATES));
+    (world, spots)
+}
+
 pub fn generate_with_entrances(
     settings: &GameSettings,
     player_count: usize,
     seed: u64,
 ) -> (World, Layout) {
     let (canvas, terrain) = draft(settings, player_count, seed);
+    let world = into_world(&canvas, seed);
+    let buried_crates = crates::bury(&world, &terrain, stage_seed(fold_seed(seed), SEED_CRATES));
     let rooms = terrain.chambers.iter().map(|chamber| Site {
         kind: SiteKind::Chamber,
         left: chamber.left,
@@ -254,6 +270,7 @@ pub fn generate_with_entrances(
         .collect();
     let layout = Layout {
         sites,
+        buried_crates,
         entrances: terrain.entrances,
         filled_caves: terrain.filled_caves,
         caves: terrain
@@ -273,7 +290,7 @@ pub fn generate_with_entrances(
             })
             .collect(),
     };
-    (into_world(&canvas, seed), layout)
+    (world, layout)
 }
 
 struct Underground {

@@ -1,5 +1,5 @@
 use sf_assets::{Catalog, Rgba, RgbaImage, SpriteId, Team, compose_grid};
-use sf_game::mapgen::{Site, SiteKind};
+use sf_game::mapgen::SiteKind;
 use sf_game::{GameSettings, MapScene, mapgen};
 use sf_sim::{Material, RenderPalette, World};
 use std::error::Error;
@@ -29,6 +29,8 @@ const ZOOM_OPTION: &str = "--zoom";
 const SKY: [u8; 4] = [120, 180, 232, 255];
 const CAVE: [u8; 4] = [40, 30, 28, 255];
 const DECOR_MARK: [u8; 4] = [255, 0, 255, 255];
+const CRATE_MARK: [u8; 4] = [255, 220, 0, 255];
+const CRATE_MARK_SIZE: i32 = 5;
 
 struct View {
     left: i32,
@@ -49,14 +51,14 @@ impl View {
         }
     }
 
-    fn around(world: &World, site: &Site) -> View {
-        let left = (site.left - ZOOM_MARGIN).max(0);
-        let top = (site.top - ZOOM_MARGIN).max(0);
+    fn around(world: &World, (left, top): (i32, i32), (right, bottom): (i32, i32)) -> View {
+        let left = (left - ZOOM_MARGIN).max(0);
+        let top = (top - ZOOM_MARGIN).max(0);
         View {
             left,
             top,
-            columns: (site.right + ZOOM_MARGIN + 1).min(world.width()) - left,
-            rows: (site.bottom + ZOOM_MARGIN + 1).min(world.height()) - top,
+            columns: (right + ZOOM_MARGIN + 1).min(world.width()) - left,
+            rows: (bottom + ZOOM_MARGIN + 1).min(world.height()) - top,
             pixels: ZOOM_PIXELS,
         }
     }
@@ -95,7 +97,7 @@ fn is_ground(material: Material) -> bool {
     )
 }
 
-fn render(world: &World, seed: u64, view: &View) -> Vec<u8> {
+fn render(world: &World, crates: &[(i32, i32)], seed: u64, view: &View) -> Vec<u8> {
     let palette = RenderPalette::standard();
     let (width, height) = view.size();
     let mut pixels = vec![0; (width * height * 4) as usize];
@@ -114,6 +116,13 @@ fn render(world: &World, seed: u64, view: &View) -> Vec<u8> {
     }
     for sprite in MapScene::scan(world, seed).decor() {
         view.paint(&mut pixels, (sprite.x, sprite.y), DECOR_MARK);
+    }
+    for &(left, top) in crates {
+        for x in left..left + CRATE_MARK_SIZE {
+            for y in top..top + CRATE_MARK_SIZE {
+                view.paint(&mut pixels, (x, y), CRATE_MARK);
+            }
+        }
     }
     pixels
 }
@@ -144,14 +153,21 @@ fn write_map(folder: &Path, seed: u64, zoom: Option<&Path>) -> Result<(), Box<dy
     let (world, layout) = mapgen::generate_with_entrances(&GameSettings::default(), PLAYERS, seed);
     let view = View::whole(&world);
     let path = folder.join(format!("map_{seed}.png"));
-    write_png(&path, view.size(), &render(&world, seed, &view))?;
+    let crates = &layout.buried_crates;
+    write_png(&path, view.size(), &render(&world, crates, seed, &view))?;
     let Some(zoom) = zoom else {
         return Ok(());
     };
     for (index, site) in layout.sites.iter().enumerate() {
-        let view = View::around(&world, site);
+        let view = View::around(&world, (site.left, site.top), (site.right, site.bottom));
         let path = zoom.join(format!("map_{seed}_{}_{index}.png", site_name(site.kind)));
-        write_png(&path, view.size(), &render(&world, seed, &view))?;
+        write_png(&path, view.size(), &render(&world, crates, seed, &view))?;
+    }
+    for (index, &(left, top)) in crates.iter().enumerate() {
+        let end = (left + CRATE_MARK_SIZE - 1, top + CRATE_MARK_SIZE - 1);
+        let view = View::around(&world, (left, top), end);
+        let path = zoom.join(format!("map_{seed}_caisse_{index}.png"));
+        write_png(&path, view.size(), &render(&world, crates, seed, &view))?;
     }
     Ok(())
 }
