@@ -83,6 +83,7 @@ export const creditSections: CreditSection[] = [
 		{ name: 'serde_json', license: 'MIT OR Apache-2.0', description: 'Format JSON', url: 'https://crates.io/crates/serde_json' },
 		{ name: 'postcard', license: 'MIT OR Apache-2.0', description: 'Format binaire compact', url: 'https://crates.io/crates/postcard' },
 		{ name: 'lz4_flex', license: 'MIT', description: 'Compression LZ4', url: 'https://crates.io/crates/lz4_flex' },
+		{ name: 'libm', license: 'MIT', description: 'Fonctions mathématiques identiques sur chaque plateforme', url: 'https://github.com/rust-lang/compiler-builtins' },
 		{ name: 'thiserror', license: 'MIT OR Apache-2.0', description: 'Types d\'erreur', url: 'https://crates.io/crates/thiserror' },
 		{ name: 'log', license: 'MIT OR Apache-2.0', description: 'Façade de journalisation', url: 'https://crates.io/crates/log' },
 		{ name: 'env_logger', license: 'MIT OR Apache-2.0', description: 'Journalisation configurable', url: 'https://crates.io/crates/env_logger' },
