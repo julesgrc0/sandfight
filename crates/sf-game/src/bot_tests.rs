@@ -1,6 +1,8 @@
-use crate::bot::{Bot, BotLevel, BotState, ShotPlan};
-use crate::bot_planner::shot_is_safe;
-use crate::bot_terrain::flood_outlook;
+use crate::bot::{
+    Bot, BotLevel, BotState, PLAN_OVERRUN_TICKS, ShotPlan, simulated_ticks_last_plan,
+};
+use crate::bot_planner::{Planner, lowest_danger, shot_is_safe};
+use crate::bot_terrain::{Environment, flood_outlook};
 use crate::game::{Game, Phase};
 use crate::input::{Command, TickInput};
 use crate::settings::{CrateRate, GameSettings, TerrainMode};
@@ -512,6 +514,24 @@ fn the_outlook_counts_every_turn_until_the_unit_plays_again() {
             "turn {turns_played} lava {lava_level}"
         );
     }
+    let mut squads = duel_with(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 300, y: 0 },
+        GameSettings {
+            units_per_player: 2,
+            ..sudden_death(Some(3))
+        },
+    );
+    for (turns_played, lava_level, expected) in [(1, 0, 8), (3, 0, 16), (6, 12, 28)] {
+        squads.game.turns_played = turns_played;
+        squads.game.lava_level = lava_level;
+        assert_eq!(
+            flood_outlook(&squads.game),
+            expected,
+            "two units, turn {turns_played} lava {lava_level}"
+        );
+    }
     let mut calm = duel_with(
         &flat(),
         IVec2 { x: 150, y: 0 },
@@ -886,4 +906,194 @@ fn an_xray_aimed_at_a_teammate_is_never_fired() {
     };
     assert!(!shot_is_safe(&game, &beam(toward, 0)));
     assert!(shot_is_safe(&game, &beam(away, 80)));
+}
+
+fn planner_for<'a>(
+    env: &'a Environment<'a>,
+    duel: &Duel,
+    limit: u32,
+    last_call: Option<i32>,
+) -> Planner<'a> {
+    let shooter = duel.subject_unit().clone();
+    let mut ammo = [0; WeaponKind::COUNT];
+    for weapon in WeaponKind::ALL {
+        ammo[weapon.index()] = duel.game.ammo(shooter.id, weapon);
+    }
+    Planner {
+        env,
+        shooter,
+        units: duel.game.units().to_vec(),
+        wind: 0,
+        level: BotLevel::Faible,
+        ammo,
+        limit,
+        weapon_limit: limit,
+        time_left: duel.game.phase_ticks_left(),
+        stuck: false,
+        stay_danger: 0,
+        last_call,
+        escape: None,
+        opening: false,
+        simulated_ticks: 0,
+        candidates: Vec::new(),
+        best_any: None,
+    }
+}
+
+#[test]
+fn every_simulated_walk_is_counted() {
+    for level in LEVELS {
+        let duel = duel(
+            &flat(),
+            IVec2 { x: 150, y: 0 },
+            IVec2 { x: 420, y: 0 },
+            ammo_of(&[(WeaponKind::Fist, -1)]),
+            100,
+        );
+        let mut bot = Bot::new(duel.subject, level, 1);
+        bot.plan_turn(&duel.game).expect("a plan");
+        let walked: u32 = level.walk_lengths(0).iter().sum::<u32>() * 4;
+        assert!(
+            simulated_ticks_last_plan(&bot) >= walked,
+            "{level:?} counted {} of {walked}",
+            simulated_ticks_last_plan(&bot)
+        );
+    }
+}
+
+fn hollows() -> World {
+    let mut map = stairs();
+    for left in [60, 100, 170, 200, 260] {
+        fill(
+            &mut map,
+            IRect::new(left, FLOOR - 40, left + 7, FLOOR + 12),
+            Material::Empty,
+        );
+    }
+    map
+}
+
+#[test]
+fn planning_under_the_flood_stays_within_budget() {
+    for level in LEVELS {
+        for seed in [1, 2] {
+            let mut duel = duel_with(
+                &hollows(),
+                IVec2 { x: 150, y: 0 },
+                IVec2 { x: 420, y: 0 },
+                sudden_death(Some(1)),
+            );
+            duel.game.lava_level = 20;
+            let mut bot = Bot::new(duel.subject, level, seed);
+            let plan = bot.plan_turn(&duel.game).expect("a plan");
+            assert!(plan.shot.is_some() || !plan.moves.is_empty());
+            let spent = simulated_ticks_last_plan(&bot);
+            assert!(
+                spent <= level.tick_budget() + PLAN_OVERRUN_TICKS,
+                "{level:?} seed {seed} spent {spent}"
+            );
+            duel.play_turn(level, seed, |_| {});
+        }
+    }
+}
+
+#[test]
+fn the_reference_danger_is_taken_from_safe_destinations() {
+    assert_eq!(lowest_danger([(false, 0), (true, 30), (true, 50)]), 30);
+    assert_eq!(lowest_danger([(false, 70), (false, 40)]), 40);
+}
+
+#[test]
+fn faible_can_place_dynamite_while_the_lava_rises() {
+    let mut duel = duel_with(
+        &flat(),
+        IVec2 { x: 200, y: 0 },
+        IVec2 { x: 210, y: 0 },
+        GameSettings {
+            sudden_death_turn: Some(1),
+            ..settings(ammo_of(&[(WeaponKind::Dynamite, 1)]), 100)
+        },
+    );
+    duel.game.lava_level = 4;
+    let env = Environment::new(&duel.game, duel.game.world());
+    assert!(env.flood > 0);
+    let mut terrain = duel.game.world().clone();
+    terrain.clear_bodies();
+    let env = Environment::new(&duel.game, &terrain);
+    let mut planner = planner_for(&env, &duel, 4_500, None);
+    planner.plan_dynamite(WeaponKind::Dynamite);
+    assert!(
+        planner
+            .candidates
+            .iter()
+            .any(|shot| shot.weapon == WeaponKind::Dynamite),
+        "no dynamite after {} ticks",
+        planner.simulated_ticks
+    );
+}
+
+#[test]
+fn the_teleport_sweep_stops_at_the_budget_and_tries_high_ground_first() {
+    let duel = pit_duel(&pit(), 400, 52);
+    let mut terrain = duel.game.world().clone();
+    terrain.clear_bodies();
+    let env = Environment::new(&duel.game, &terrain);
+    let highest = duel.subject_unit().rect().max_y;
+    let mut planner = planner_for(&env, &duel, 1, Some(highest));
+    planner.plan_teleport(WeaponKind::Teleporter);
+    let target = planner
+        .escape
+        .and_then(|shot| shot.target)
+        .expect("an escape");
+    assert!(target.x >= 300, "teleports to {target:?}");
+    assert!(
+        planner.simulated_ticks <= 130,
+        "swept for {} ticks",
+        planner.simulated_ticks
+    );
+}
+
+#[test]
+fn a_retreat_climbs_while_the_lava_rises() {
+    let mut map = flat();
+    for x in 0..WIDTH {
+        fill(
+            &mut map,
+            IRect::new(x, FLOOR - x / 4, x, FLOOR),
+            Material::Rock,
+        );
+    }
+    for level in LEVELS {
+        for seed in [1, 2] {
+            let mut duel = duel_with(
+                &map,
+                IVec2 { x: 180, y: 0 },
+                IVec2 { x: 40, y: 0 },
+                GameSettings {
+                    sudden_death_turn: Some(1),
+                    ..settings(ammo_of(&[(WeaponKind::Rocket, -1)]), 100)
+                },
+            );
+            duel.game.lava_level = 65;
+            let subject = duel.subject;
+            let mut fired_at = None;
+            let mut end = 0;
+            duel.play_turn(level, seed, |game| {
+                let y = game
+                    .units()
+                    .iter()
+                    .find(|unit| unit.player == subject)
+                    .map_or(0, |unit| unit.center().y);
+                if game.phase() == Phase::Retreat {
+                    fired_at.get_or_insert(y);
+                    end = y;
+                }
+            });
+            let fired_at = fired_at.expect("a shot");
+            assert!(
+                end < fired_at,
+                "{level:?} seed {seed} retreated from {fired_at} to {end}"
+            );
+        }
+    }
 }

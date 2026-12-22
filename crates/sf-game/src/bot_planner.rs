@@ -181,8 +181,8 @@ impl PlanJob {
         } else {
             &[0]
         };
-        let mut reaches = environment.reachable(&shooter, time_left / 2, lengths, true);
-        let simulated_ticks = reaches.iter().map(|reach| reach.buttons.len() as u32).sum();
+        let (mut reaches, simulated_ticks) =
+            environment.reachable(&shooter, time_left / 2, lengths, true);
         let stuck = reaches.len() == 1 && allow_moves;
         let stay = reaches.remove(0);
         let highest = reaches
@@ -227,11 +227,11 @@ impl PlanJob {
         let mut destinations = vec![destination_of(&environment, stay, outmatched, pull)];
         destinations.extend(others);
         destinations.sort_by_key(|destination| std::cmp::Reverse(destination.rank));
-        let lowest_danger = destinations
-            .iter()
-            .map(|destination| destination.danger)
-            .min()
-            .unwrap_or_default();
+        let lowest_danger = lowest_danger(
+            destinations
+                .iter()
+                .map(|destination| (destination.reach.safe, destination.danger)),
+        );
         let escaping = environment.flood > 0
             && cornered
             && destinations.iter().any(|destination| {
@@ -339,7 +339,7 @@ impl PlanJob {
         } else {
             UNSAFE_STAY_PENALTY
         };
-        let travel_penalty = destination.danger - self.lowest_danger
+        let travel_penalty = (destination.danger - self.lowest_danger).max(0)
             + destination.reach.damage * DAMAGE_PENALTY
             + unsafe_penalty;
         let collect_bonus = if destination.reach.collects {
@@ -464,6 +464,14 @@ impl PlanJob {
             .min_by_key(|destination| destination.approach)?;
         Some(plan_of(best, Self::shot_of(best), 0, false))
     }
+}
+
+pub(crate) fn lowest_danger(options: impl IntoIterator<Item = (bool, i32)>) -> i32 {
+    options
+        .into_iter()
+        .map(|(safe, danger)| (!safe, danger))
+        .min()
+        .map_or(0, |(_, danger)| danger)
 }
 
 fn destination_of(
@@ -882,7 +890,7 @@ impl Planner<'_> {
             .collect()
     }
 
-    fn plan_dynamite(&mut self, weapon: WeaponKind) {
+    pub(crate) fn plan_dynamite(&mut self, weapon: WeaponKind) {
         let facing = self.facing_toward_enemy();
         let center = self.shooter.center();
         let at = IVec2 {
@@ -908,7 +916,11 @@ impl Planner<'_> {
         }
         let score = outcome.score;
         let lengths = self.env.retreat_lengths(false);
-        let escape_cost = 4 * (lengths.iter().sum::<u32>() + self.env.retreat_ticks) + 400;
+        let walkable: u32 = lengths
+            .iter()
+            .filter(|&&ticks| ticks <= self.env.retreat_ticks)
+            .sum();
+        let escape_cost = 4 * (walkable + self.env.retreat_ticks) + 400;
         if score <= 0 || !self.can_spend(escape_cost) {
             return;
         }
@@ -956,7 +968,7 @@ impl Planner<'_> {
         self.keep(plan);
     }
 
-    fn plan_teleport(&mut self, weapon: WeaponKind) {
+    pub(crate) fn plan_teleport(&mut self, weapon: WeaponKind) {
         let stay_danger = self.stay_danger - self.env.comfort_danger(&self.shooter);
         let usual =
             self.level.allows(weapon) && (self.stuck || stay_danger >= TELEPORT_DANGER_THRESHOLD);
@@ -967,12 +979,21 @@ impl Planner<'_> {
         let mut best: Option<(i32, i32, IVec2)> = None;
         let mut escape: Option<(i32, i32, IVec2)> = None;
         let (first, last) = self.env.bounds;
-        let columns =
-            (first + TELEPORT_MARGIN..last + 1 - TELEPORT_MARGIN).step_by(TELEPORT_COLUMN_STEP);
-        for x in columns {
-            let Some(surface) = (0..world.height()).find(|&y| world.is_blocking(x, y)) else {
-                continue;
-            };
+        let mut columns: Vec<(i32, i32)> = (first + TELEPORT_MARGIN..last + 1 - TELEPORT_MARGIN)
+            .step_by(TELEPORT_COLUMN_STEP)
+            .filter_map(|x| {
+                (0..world.height())
+                    .find(|&y| world.is_blocking(x, y))
+                    .map(|surface| (x, surface))
+            })
+            .collect();
+        if self.last_call.is_some() {
+            columns.sort_by_key(|&(_, surface)| surface);
+        }
+        for (x, surface) in columns {
+            if self.simulated_ticks > self.limit {
+                break;
+            }
             let target = IVec2 { x, y: surface - 1 };
             let Some(top_left) = teleport_rect(world, &self.units, self.shooter.id, target) else {
                 continue;

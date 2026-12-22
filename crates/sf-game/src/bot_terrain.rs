@@ -385,7 +385,7 @@ impl<'a> Environment<'a> {
         max_ticks: u32,
         lengths: &[u32],
         jumps: bool,
-    ) -> Vec<Reach> {
+    ) -> (Vec<Reach>, u32) {
         let mut found = vec![self.simulate(
             start,
             Walk {
@@ -394,6 +394,7 @@ impl<'a> Environment<'a> {
                 jump: false,
             },
         )];
+        let mut simulated_ticks = found[0].buttons.len() as u32;
         let stay_safe = found[0].safe;
         let stay_danger = self.danger(&found[0].unit);
         for &ticks in lengths
@@ -413,6 +414,7 @@ impl<'a> Environment<'a> {
                             jump,
                         },
                     );
+                    simulated_ticks += reach.buttons.len() as u32;
                     let spot = reach.unit.center();
                     let distinct = found.iter().all(|other| {
                         distance(other.unit.center(), spot) >= MIN_DESTINATION_SPACING
@@ -427,7 +429,7 @@ impl<'a> Environment<'a> {
                 }
             }
         }
-        found
+        (found, simulated_ticks)
     }
 
     pub fn danger(&self, unit: &Unit) -> i32 {
@@ -592,8 +594,7 @@ impl<'a> Environment<'a> {
         let mut lengths = self.retreat_lengths(simple).to_vec();
         lengths.push(ticks_available);
         let jumps = self.flood > 0 || !simple;
-        let options = self.reachable(start, ticks_available, &lengths, jumps);
-        let simulated_ticks = options.iter().map(|reach| reach.buttons.len() as u32).sum();
+        let (options, simulated_ticks) = self.reachable(start, ticks_available, &lengths, jumps);
         let mut best: Option<(i32, Reach)> = None;
         for reach in options {
             let value = self.retreat_value(&reach, threats);
@@ -667,7 +668,7 @@ mod tests {
             unit.motion = Motion::Airborne;
             let units = [unit.clone()];
             let env = environment(&world, &units);
-            let options = env.reachable(&unit, 300, &WALK_LENGTHS, true);
+            let (options, _) = env.reachable(&unit, 300, &WALK_LENGTHS, true);
             assert!(!options.is_empty());
             for reach in options {
                 let x = reach.unit.center().x;
