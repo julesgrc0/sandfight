@@ -41,6 +41,7 @@ pub struct BattleControls {
     chat_open: bool,
     choice_buttons: Option<[Rect; 3]>,
     choice_press: Buttons,
+    pending_commands: Vec<Command>,
 }
 
 const CLICK_SLOP: f32 = 4.0;
@@ -134,6 +135,7 @@ impl BattleControls {
         self.right_press = None;
         self.menu_cursor = None;
         self.choice_press = Buttons::empty();
+        self.pending_commands.clear();
     }
 
     pub fn set_choice_buttons(&mut self, buttons: Option<[Rect; 3]>) {
@@ -142,6 +144,14 @@ impl BattleControls {
 
     pub fn tick_buttons(&mut self, held: Buttons) -> Buttons {
         held | std::mem::take(&mut self.choice_press)
+    }
+
+    pub fn queue_commands(&mut self, commands: Vec<Command>) {
+        self.pending_commands.extend(commands);
+    }
+
+    pub fn tick_commands(&mut self) -> Vec<Command> {
+        std::mem::take(&mut self.pending_commands)
     }
 
     fn press_choice(&mut self, mouse: (f32, f32)) {
@@ -866,6 +876,23 @@ mod tests {
         let mut controls = controls_for(&game);
         controls.input(&click_at((1.0, 1.0)), None, &game);
         assert_eq!(controls.tick_buttons(Buttons::empty()), Buttons::empty());
+    }
+
+    #[test]
+    fn a_click_between_two_ticks_is_kept() {
+        let select = Command::SelectWeapon(WeaponKind::Airstrike);
+        let mut controls = BattleControls::new();
+        controls.queue_commands(vec![select.clone()]);
+        controls.queue_commands(Vec::new());
+        controls.queue_commands(vec![Command::SetFuse(2)]);
+        assert_eq!(
+            controls.tick_commands(),
+            [select.clone(), Command::SetFuse(2)]
+        );
+        assert!(controls.tick_commands().is_empty());
+        controls.queue_commands(vec![select.clone()]);
+        controls.reset();
+        assert!(controls.tick_commands().is_empty());
     }
 
     #[test]

@@ -3031,8 +3031,10 @@ impl App {
         let mut sim_seconds = 0.0;
         let mut blasts: Vec<(f32, f32)> = Vec::new();
         let mut rewound = false;
+        run.controls
+            .queue_commands(std::mem::take(&mut human.commands));
         for _ in 0..steps {
-            let commands = std::mem::take(&mut human.commands);
+            let commands = run.controls.tick_commands();
             run.motion.capture(source.game()?);
             let started = self.rl.get_time();
             source.advance(TickInput {
