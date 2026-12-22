@@ -1,7 +1,11 @@
 mod support;
 
-use sf_game::{Buttons, Command, GameSettings, MapSize, Phase, TickInput};
-use sf_session::{CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS, Message};
+use sf_game::{
+    Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput, TimeStage,
+    WeaponKind, mapgen,
+};
+use sf_net::{MAX_REASSEMBLED, compress};
+use sf_session::{CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS, MAX_MESSAGE, Message, decode, encode};
 use std::collections::HashMap;
 use support::Rig;
 
@@ -179,4 +183,209 @@ fn desync_is_detected_and_repaired() {
         assert_eq!(game.tick(), host.tick());
         assert_eq!(game.checksum(), host.checksum());
     }
+}
+
+const STAGE_LIMIT: u32 = 4000;
+
+struct Watch {
+    rig: Rig,
+    host_checksums: HashMap<u64, u64>,
+    compared: u32,
+}
+
+impl Watch {
+    fn start() -> Watch {
+        let mut rig = Rig::new(settings());
+        rig.start_match(2);
+        let mut watch = Watch {
+            rig,
+            host_checksums: HashMap::new(),
+            compared: 0,
+        };
+        watch.until(|game| game.phase() == Phase::Action);
+        watch
+    }
+
+    fn host(&self) -> &Game {
+        self.rig.host.game().unwrap()
+    }
+
+    fn stage(&self) -> Option<TimeStage> {
+        self.host().time_split().map(|split| split.stage)
+    }
+
+    fn tick(&mut self) {
+        self.rig.tick();
+        let game = self.rig.host.game().unwrap();
+        if game.tick().is_multiple_of(CHECKSUM_INTERVAL) {
+            self.host_checksums.insert(game.tick(), game.checksum());
+        }
+    }
+
+    fn compare(&mut self) {
+        for client in &self.rig.clients {
+            let game = client.game().unwrap();
+            if game.tick().is_multiple_of(CHECKSUM_INTERVAL)
+                && let Some(expected) = self.host_checksums.get(&game.tick())
+            {
+                assert_eq!(game.checksum(), *expected, "tick {}", game.tick());
+                self.compared += 1;
+            }
+        }
+    }
+
+    fn run(&mut self, ticks: u32) {
+        for _ in 0..ticks {
+            self.tick();
+            self.compare();
+        }
+    }
+
+    fn until(&mut self, done: impl Fn(&Game) -> bool) {
+        for _ in 0..STAGE_LIMIT {
+            if done(self.host()) {
+                return;
+            }
+            self.tick();
+        }
+        panic!("never reached: {:?}", self.host().phase());
+    }
+
+    fn send(&mut self, buttons: Buttons, commands: Vec<Command>) {
+        let active = self.host().active_player().unwrap();
+        let input = TickInput { buttons, commands };
+        if active == 0 {
+            self.rig.host.set_local_input(input);
+        } else {
+            self.rig.clients[usize::from(active) - 1].set_local_input(input);
+        }
+        self.run(10);
+    }
+
+    fn press(&mut self, button: Buttons) {
+        self.send(button, Vec::new());
+        self.send(Buttons::empty(), Vec::new());
+    }
+
+    fn open_split(&mut self) {
+        self.send(
+            Buttons::empty(),
+            vec![Command::SelectWeapon(WeaponKind::TimePill)],
+        );
+        self.press(Buttons::FIRE);
+        assert_eq!(self.stage(), Some(TimeStage::First));
+    }
+
+    fn end_action(&mut self, next: TimeStage) {
+        self.run(70);
+        self.send(Buttons::empty(), vec![Command::SkipTurn]);
+        self.until(|game| {
+            game.time_split().is_some_and(|split| split.stage == next)
+                && matches!(game.phase(), Phase::Action | Phase::TimeChoice)
+        });
+    }
+
+    fn assert_identical(&mut self) {
+        self.rig.pump(500);
+        let host = self.rig.host.game().unwrap();
+        for client in &self.rig.clients {
+            let game = client.game().unwrap();
+            assert_eq!(game.tick(), host.tick());
+            assert_eq!(game.checksum(), host.checksum());
+            assert_eq!(game.time_split(), host.time_split());
+        }
+    }
+}
+
+#[test]
+fn peers_agree_through_a_time_split() {
+    let mut watch = Watch::start();
+    watch.open_split();
+    watch.end_action(TimeStage::Second);
+    watch.end_action(TimeStage::Choice);
+    watch.run(70);
+    watch.press(Buttons::LEFT);
+    assert_eq!(watch.host().time_split().unwrap().shown, 0);
+    watch.run(70);
+    watch.press(Buttons::RIGHT);
+    assert_eq!(watch.host().time_split().unwrap().shown, 1);
+    watch.run(70);
+    watch.press(Buttons::FIRE);
+    assert_eq!(watch.stage(), None);
+    watch.run(130);
+    watch.assert_identical();
+    assert!(watch.compared >= 10);
+    assert_eq!(watch.rig.host.desynced_peers(), 0);
+}
+
+#[test]
+fn a_peer_resynchronises_during_a_time_split() {
+    let mut watch = Watch::start();
+    watch.open_split();
+    watch.end_action(TimeStage::Second);
+    for stage in [TimeStage::Second, TimeStage::Choice] {
+        if stage == TimeStage::Choice {
+            watch.end_action(TimeStage::Choice);
+        }
+        watch.run(10);
+        watch.rig.clients[0].corrupt_for_test();
+        for _ in 0..2 * CHECKSUM_INTERVAL {
+            watch.tick();
+        }
+        watch.rig.pump(500);
+        assert_eq!(watch.rig.host.desynced_peers(), 1);
+        assert_eq!(watch.stage(), Some(stage));
+        watch.assert_identical();
+        watch.host_checksums.clear();
+        watch.run(130);
+        watch.assert_identical();
+    }
+}
+
+#[test]
+fn the_largest_split_fits_in_a_message() {
+    let settings = GameSettings {
+        map_size: MapSize::Huge,
+        terrain: TerrainMode::Generated,
+        max_players: 4,
+        ..GameSettings::default()
+    };
+    let (map, buried) = mapgen::generate_scene(&settings, 4, 7);
+    let mut game = Game::new(settings, 4, &map, 7).with_buried_crates(buried);
+    let advance = |game: &mut Game, done: &dyn Fn(&Game) -> bool| {
+        for _ in 0..STAGE_LIMIT {
+            if done(game) {
+                return;
+            }
+            game.step(&TickInput::default());
+        }
+        panic!("never reached: {:?}", game.phase());
+    };
+    advance(&mut game, &|game| game.phase() == Phase::Action);
+    game.step(&TickInput {
+        buttons: Buttons::empty(),
+        commands: vec![Command::SelectWeapon(WeaponKind::TimePill)],
+    });
+    game.step(&TickInput {
+        buttons: Buttons::FIRE,
+        commands: Vec::new(),
+    });
+    game.step(&TickInput {
+        buttons: Buttons::empty(),
+        commands: vec![Command::SkipTurn],
+    });
+    advance(&mut game, &|game| {
+        game.phase() == Phase::Action
+            && game
+                .time_split()
+                .is_some_and(|split| split.stage == TimeStage::Second)
+    });
+    let message = Message::Resync {
+        tick: game.tick(),
+        state: compress(&game.save()),
+    };
+    let bytes = encode(&message);
+    assert_eq!(MAX_MESSAGE, MAX_REASSEMBLED);
+    assert!(bytes.len() <= MAX_MESSAGE, "{}", bytes.len());
+    assert_eq!(decode(&bytes), Ok(message));
 }

@@ -351,7 +351,7 @@ impl Game {
         self.enter(Phase::Action, limit);
     }
 
-    fn enter_resolve(&mut self) {
+    pub(crate) fn enter_resolve(&mut self) {
         self.release_rope();
         self.stop_drill();
         let extra = self.strike_ticks_left().max(self.walker_ticks_left());
@@ -1225,6 +1225,7 @@ impl Game {
         if turn_running && self.active_player == Some(player) {
             self.enter_resolve();
         }
+        self.forfeit_time_split(player);
     }
 }
 

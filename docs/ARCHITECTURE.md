@@ -103,6 +103,11 @@ stateDiagram-v2
     Action --> Retreat : tir
     Action --> Resolve : temps écoulé
     Retreat --> Resolve : 3 s par défaut
+    Resolve --> Action : pilule temporelle, retour au départ après la première action
+    Resolve --> TimeChoice : pilule temporelle, fin de la seconde action
+    TimeChoice --> TurnIntro : futur choisi, 600 ticks au plus
+    TimeChoice --> RoundOver : un seul camp en vie dans le futur choisi
+    TimeChoice --> Resolve : départ du propriétaire de la pilule
     Resolve --> TurnIntro : stable, 30 à 360 ticks
     Resolve --> RoundOver : un seul camp en vie
     RoundOver --> Settle : manche suivante, 240 ticks
@@ -118,6 +123,16 @@ stateDiagram-v2
 - Fin de manche : quand un seul joueur a des unités vivantes ; `RoundOver` dure 240 ticks ; égalités : au plus `MAX_DRAWN_ROUNDS` = 3 manches nulles. Le match se joue en `rounds_to_win` manches gagnantes (2 par défaut). En terrain Généré la carte de la manche suivante est régénérée avec une graine dérivée de celle du monde et du numéro de manche ; en Dessiné le snapshot de départ est restauré.
 - Réglages par défaut : carte Moyenne 640x324 (Petite 416x216, Grande 864x432, Immense 1280x648 ; en terrain généré la grille ajoute 320 colonnes de mer : 736x216, 960x324, 1184x432, 1600x648), 4 joueurs au plus, 2 unités chacun, 100 PV (maximum `MAX_HP` = 200), vent et dégâts de chute actifs, caisses Normales, budget de construction illimité.
 - Caisses : tirées au début des tours, larguées par un avion cargo puis parachutées (soin de `CRATE_HEAL` = 25 PV ou une munition, 9 au plus, pour l'unité qui la ramasse). Chaque unité a son propre inventaire, rétabli à chaque manche.
+
+## Pilule temporelle
+
+La pilule sépare le tour en deux actions jouées depuis le même instant (`time_split.rs`, `TimeSplit` : `First`, `Second`, puis `Choice` en phase `TimeChoice`). Pendant le choix, gauche et droite montrent l'un des deux futurs et le tir le confirme après `TIME_CHOICE_GUARD_TICKS` = 20 ticks ; au bout de `TIME_CHOICE_TICKS` = 600 ticks le futur affiché est gardé.
+
+- État stocké : `stored` est la sauvegarde compressée en LZ4 de l'autre instant (le départ pendant la première action, le premier futur ensuite), sans séparation ni snapshot de carte. Le tick, les événements, le décor et le snapshot de carte restent ceux du présent.
+- Somme : la somme d'état couvre `owner`, `stage`, `shown`, le masque des abandons et `sum`, la somme de l'état stocké ; les octets de `stored` n'en font pas partie.
+- Chargement : la taille annoncée est bornée par `MAX_FROZEN` = 16 Mio avant toute décompression, une séparation imbriquée est refusée, et l'état stocké doit être cohérent avec le présent (tick, manche, réglages, joueurs, unités, dimensions, unité active, somme).
+- Abandons : le départ du joueur propriétaire ferme la séparation et le futur affiché devient réel ; le départ d'un autre joueur est retenu dans un masque, réappliqué après chaque retour en arrière pour que ses unités restent mortes.
+- Taille : sur carte Immense (terrain généré, 4 joueurs, graine 7), la sauvegarde pendant la seconde action pèse 3,1 Mo et le message `Resync` 1,5 Mo, pour une limite `MAX_MESSAGE` de 8 Mio.
 
 ## Tour d'un joueur et caméra
 
@@ -197,7 +212,7 @@ stateDiagram-v2
 
 ## Projectiles, explosions et clusters
 
-Les armes (`WeaponKind`, 20 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing, Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation (la Pilule temporelle n'est pas encore disponible). Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse active au moins `DRILL_MIN_TICKS` = 1200 ticks (voir ci-dessus), mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
+Les armes (`WeaponKind`, 20 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing, Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation. Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse active au moins `DRILL_MIN_TICKS` = 1200 ticks (voir ci-dessus), mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
 
 ```mermaid
 sequenceDiagram
@@ -366,7 +381,7 @@ sequenceDiagram
         H->>C: Frame (tick, entree)
     end
     C->>H: Checksum toutes les 60 ticks
-    H->>C: Resync (snapshot) si ecart
+    H->>C: Resync (snapshot, 8 Mio au plus) si ecart
 ```
 
 - Code de salon : 6 caractères parmi `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. Identifiant PeerJS de l'hôte `sandfight-v1-<CODE>`, d'un joueur `sandfight-v1-<CODE>-<8 hex>`. Liens : `sf://join/CODE`, `sf://join/CODE?s=hote:port`, `https://<site>/play#join=CODE` ou le code seul.

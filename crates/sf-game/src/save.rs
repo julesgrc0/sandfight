@@ -3,6 +3,7 @@ use crate::game::{Game, Phase};
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::scene::MapScene;
+use crate::time_split::TimeStage;
 use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
@@ -10,6 +11,7 @@ use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 
 const SAVE_VERSION: u8 = 9;
 const HEALTH_CRATE_CODE: u8 = 255;
+pub(crate) const MAX_FROZEN: usize = 16 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum LoadError {
@@ -177,13 +179,16 @@ impl Game {
         bytes
     }
 
-    pub fn load(data: &[u8]) -> Result<Game, LoadError> {
+    fn parse(data: &[u8]) -> Result<(Game, &[u8]), LoadError> {
         let (&version, body) = data.split_first().ok_or(LoadError::Corrupt)?;
         if version != SAVE_VERSION {
             return Err(LoadError::BadVersion(version));
         }
-        let (mut game, rest) =
-            postcard::take_from_bytes::<Game>(body).map_err(|_| LoadError::Corrupt)?;
+        postcard::take_from_bytes::<Game>(body).map_err(|_| LoadError::Corrupt)
+    }
+
+    pub fn load(data: &[u8]) -> Result<Game, LoadError> {
+        let (mut game, rest) = Game::parse(data)?;
         game.scene = MapScene::scan(&game.world, game.world.seed());
         if !rest.is_empty() || !game.is_consistent() {
             return Err(LoadError::Corrupt);
@@ -297,6 +302,35 @@ impl Game {
             })
     }
 
+    fn time_split_consistent(&self) -> bool {
+        let choosing = self
+            .time_split
+            .as_ref()
+            .is_some_and(|split| split.stage == TimeStage::Choice);
+        if (self.phase == Phase::TimeChoice) != choosing {
+            return false;
+        }
+        let Some(split) = &self.time_split else {
+            return true;
+        };
+        usize::from(split.owner) < self.units.len()
+            && self.active_unit == Some(split.owner)
+            && split.shown <= 1
+            && (split.stage == TimeStage::Choice || split.shown == 0)
+            && u32::from(split.forfeited) >> self.player_count == 0
+            && load_frozen(&split.stored).is_some_and(|past| {
+                past.tick <= self.tick
+                    && past.round == self.round
+                    && past.settings == self.settings
+                    && past.player_count == self.player_count
+                    && past.units.len() == self.units.len()
+                    && past.world.width() == self.world.width()
+                    && past.world.height() == self.world.height()
+                    && past.active_unit == self.active_unit
+                    && past.checksum() == split.sum
+            })
+    }
+
     fn is_consistent(&self) -> bool {
         let per_player = usize::from(self.settings.units_per_player);
         let total = self.player_count * per_player;
@@ -331,7 +365,21 @@ impl Game {
                 .last_slots
                 .iter()
                 .all(|slot| slot.is_none_or(|s| usize::from(s) < per_player))
+            && self.time_split_consistent()
     }
+}
+
+pub(crate) fn load_frozen(stored: &[u8]) -> Option<Game> {
+    let prefix = stored.first_chunk::<4>()?;
+    if u32::from_le_bytes(*prefix) as usize > MAX_FROZEN {
+        return None;
+    }
+    let bytes = lz4_flex::decompress_size_prepended(stored).ok()?;
+    let (past, rest) = Game::parse(&bytes).ok()?;
+    if past.time_split.is_some() || !rest.is_empty() || !past.is_consistent() {
+        return None;
+    }
+    Some(past)
 }
 
 fn write_option_u8(hasher: &mut StateHasher, value: Option<u8>) {

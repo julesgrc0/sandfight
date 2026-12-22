@@ -48,8 +48,12 @@ fn skip_to_shooter(game: &mut Game) {
 }
 
 fn ready_on(settings: GameSettings, map: &World, height: i32) -> Game {
-    let spawns: Vec<IVec2> = HOMES.iter().map(|&x| IVec2 { x, y: height }).collect();
-    let mut game = Game::with_spawns(settings, 2, map, 1, &spawns);
+    ready_with(settings, map, height, &HOMES)
+}
+
+fn ready_with(settings: GameSettings, map: &World, height: i32, homes: &[i32]) -> Game {
+    let spawns: Vec<IVec2> = homes.iter().map(|&x| IVec2 { x, y: height }).collect();
+    let mut game = Game::with_spawns(settings, homes.len(), map, 1, &spawns);
     to_phase(&mut game, Phase::Action);
     skip_to_shooter(&mut game);
     game.drain_events();
@@ -622,4 +626,147 @@ fn a_shooter_killed_in_the_first_future_plays_the_second() {
         choose(&mut game, index);
         assert_eq!(unit(&game, SHOOTER).alive, index == 1);
     }
+}
+
+const THIRD: u8 = 2;
+
+fn trio() -> Game {
+    let mut game = ready_with(settings(), &flat_map(), 0, &[HOMES[0], HOMES[1], 120]);
+    swallow(&mut game);
+    game
+}
+
+fn dead(game: &Game, id: u8) -> bool {
+    !unit(game, id).alive && unit(game, id).hp == 0
+}
+
+fn next_turn(game: &mut Game) -> Vec<GameEvent> {
+    let mut events = game.drain_events();
+    for _ in 0..LIMIT {
+        if game.phase() == Phase::TurnIntro {
+            return events;
+        }
+        game.step(&idle());
+        events.extend(game.drain_events());
+    }
+    panic!("no next turn: {:?}", game.phase());
+}
+
+fn fire_strike(game: &mut Game, x: i32) {
+    game.step(&idle());
+    game.step(&command(Command::SelectWeapon(WeaponKind::Airstrike)));
+    game.step(&command(Command::SetTarget(IVec2 { x, y: GROUND })));
+    game.step(&held(Buttons::FIRE));
+    assert_eq!(game.phase(), Phase::Retreat);
+    game.step(&idle());
+}
+
+fn scripted(step: u32) -> TickInput {
+    match step % 50 {
+        3 => held(Buttons::LEFT),
+        9 => held(Buttons::RIGHT),
+        15..25 => held(Buttons::UP),
+        30..40 => held(Buttons::FIRE),
+        45 if step % 100 == 45 => command(Command::SkipTurn),
+        _ => idle(),
+    }
+}
+
+fn assert_reloads(game: &Game) {
+    let mut original = game.clone();
+    let mut loaded = Game::load(&original.save()).expect("loaded");
+    assert_eq!(loaded.checksum(), original.checksum());
+    for step in 0..300 {
+        original.step(&scripted(step));
+        loaded.step(&scripted(step));
+        assert_eq!(loaded.checksum(), original.checksum(), "step {step}");
+    }
+}
+
+#[test]
+fn a_split_game_survives_save_and_load() {
+    let mut game = opened(settings());
+    assert_reloads(&game);
+    strike(&mut game, HOLE_A);
+    assert_eq!(stage(&game), Some(TimeStage::Second));
+    assert_reloads(&game);
+    strike(&mut game, HOLE_B);
+    assert_eq!(stage(&game), Some(TimeStage::Choice));
+    assert_reloads(&game);
+    show(&mut game, 0);
+    assert_reloads(&game);
+}
+
+#[test]
+fn leaving_during_the_choice_ends_it() {
+    for index in [0, 1] {
+        let mut game = trio();
+        strike(&mut game, HOLE_A);
+        strike(&mut game, HOLE_B);
+        show(&mut game, index);
+        game.forfeit(SHOOTER);
+        assert_eq!(stage(&game), None);
+        assert_eq!(game.phase(), Phase::Resolve);
+        assert!(dead(&game, SHOOTER));
+        next_turn(&mut game);
+        assert_ne!(game.active_player(), Some(SHOOTER));
+        assert_eq!(dug(&game, HOLE_A), index == 0);
+        assert_eq!(dug(&game, HOLE_B), index == 1);
+        assert!(dead(&game, SHOOTER));
+    }
+}
+
+fn leaves_during_an_action(mut game: Game) {
+    fire_strike(&mut game, HOLE_B);
+    game.forfeit(SHOOTER);
+    assert_eq!(stage(&game), None);
+    assert_eq!(game.phase(), Phase::Resolve);
+    let events = next_turn(&mut game);
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, GameEvent::TimeRewound { .. }))
+    );
+    assert!(dug(&game, HOLE_B) && !dug(&game, HOLE_A));
+    assert!(dead(&game, SHOOTER));
+    assert_ne!(game.active_player(), Some(SHOOTER));
+}
+
+#[test]
+fn leaving_during_the_first_action_closes_the_split() {
+    leaves_during_an_action(trio());
+}
+
+#[test]
+fn leaving_during_the_second_action_closes_the_split() {
+    let mut game = trio();
+    strike(&mut game, HOLE_A);
+    assert_eq!(stage(&game), Some(TimeStage::Second));
+    leaves_during_an_action(game);
+}
+
+#[test]
+fn a_departed_player_stays_dead_after_a_rewind() {
+    let mut game = trio();
+    game.drain_events();
+    game.forfeit(THIRD);
+    assert!(dead(&game, THIRD));
+    game.drain_events();
+    let events = skip(&mut game);
+    assert_eq!(stage(&game), Some(TimeStage::Second));
+    assert!(dead(&game, THIRD));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, GameEvent::UnitDied { .. }))
+    );
+    skip(&mut game);
+    assert_eq!(stage(&game), Some(TimeStage::Choice));
+    assert!(dead(&game, THIRD));
+    show(&mut game, 0);
+    assert!(dead(&game, THIRD));
+    show(&mut game, 1);
+    assert!(dead(&game, THIRD));
+    choose(&mut game, 0);
+    assert!(dead(&game, THIRD));
 }

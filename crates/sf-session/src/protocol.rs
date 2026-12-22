@@ -3,7 +3,7 @@ use sf_game::{GameSettings, TickInput, ZoneData};
 use sf_net::PeerId;
 
 pub const PROTOCOL_VERSION: u16 = 10;
-pub const MAX_MESSAGE: usize = 4 * 1024 * 1024;
+pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;
 pub const MAX_NAME_CHARS: usize = 16;
 pub const MAX_CHAT_CHARS: usize = 200;
 pub const CHECKSUM_INTERVAL: u64 = 60;

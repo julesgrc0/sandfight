@@ -1,6 +1,7 @@
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::Buttons;
+use crate::save::load_frozen;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 
@@ -196,10 +197,7 @@ impl Game {
     }
 
     pub(crate) fn thaw(&mut self, stored: &[u8]) -> bool {
-        let Ok(bytes) = lz4_flex::decompress_size_prepended(stored) else {
-            return false;
-        };
-        let Ok(mut past) = Game::load(&bytes) else {
+        let Some(mut past) = load_frozen(stored) else {
             return false;
         };
         let shift = self.tick - past.tick;
@@ -214,6 +212,185 @@ impl Game {
         past.map_snapshot = std::mem::take(&mut self.map_snapshot);
         past.time_split = self.time_split.take();
         *self = past;
+        self.apply_forfeits();
         true
+    }
+
+    fn apply_forfeits(&mut self) {
+        let Some(forfeited) = self.time_split.as_ref().map(|split| split.forfeited) else {
+            return;
+        };
+        for unit in self
+            .units
+            .iter_mut()
+            .filter(|unit| unit.alive && forfeited & (1 << unit.player) != 0)
+        {
+            unit.alive = false;
+            unit.hp = 0;
+        }
+    }
+
+    pub(crate) fn forfeit_time_split(&mut self, player: u8) {
+        let Some(split) = &mut self.time_split else {
+            return;
+        };
+        let owner = self.units.get(usize::from(split.owner));
+        if owner.is_some_and(|unit| unit.player == player) {
+            self.time_split = None;
+            if self.phase == Phase::TimeChoice {
+                self.enter_resolve();
+            }
+        } else {
+            split.forfeited |= 1 << player;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::{Command, TickInput};
+    use crate::save::{LoadError, MAX_FROZEN};
+    use crate::settings::GameSettings;
+    use sf_core::IVec2;
+    use sf_sim::{Material, World};
+
+    fn command(command: Command) -> TickInput {
+        TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![command],
+        }
+    }
+
+    fn step_until(game: &mut Game, done: impl Fn(&Game) -> bool) {
+        for _ in 0..5000 {
+            if done(game) {
+                return;
+            }
+            game.step(&TickInput::default());
+        }
+        panic!("never reached: {:?}", game.phase);
+    }
+
+    fn first_action() -> Game {
+        let mut map = World::new(480, 270, 11);
+        for y in 200..270 {
+            for x in 0..480 {
+                map.place(x, y, Material::Rock);
+            }
+        }
+        let settings = GameSettings {
+            units_per_player: 1,
+            wind: false,
+            ..GameSettings::default()
+        };
+        let spawns = [IVec2 { x: 200, y: 0 }, IVec2 { x: 300, y: 0 }];
+        let mut game = Game::with_spawns(settings, 2, &map, 1, &spawns);
+        step_until(&mut game, |game| game.phase == Phase::Action);
+        game.step(&command(Command::SelectWeapon(WeaponKind::TimePill)));
+        game.step(&TickInput {
+            buttons: Buttons::FIRE,
+            commands: Vec::new(),
+        });
+        assert_eq!(split(&mut game).stage, TimeStage::First);
+        game
+    }
+
+    fn choice() -> Game {
+        let mut game = first_action();
+        game.step(&command(Command::SkipTurn));
+        step_until(&mut game, |game| {
+            game.phase == Phase::Action
+                && game
+                    .time_split
+                    .as_ref()
+                    .is_some_and(|split| split.stage == TimeStage::Second)
+        });
+        game.step(&command(Command::SkipTurn));
+        step_until(&mut game, |game| game.phase == Phase::TimeChoice);
+        game
+    }
+
+    fn split(game: &mut Game) -> &mut TimeSplit {
+        game.time_split.as_mut().expect("split")
+    }
+
+    fn assert_rejected(game: &Game, change: impl Fn(&mut Game)) {
+        assert!(Game::load(&game.save()).is_ok());
+        let mut changed = game.clone();
+        change(&mut changed);
+        assert_eq!(Game::load(&changed.save()).err(), Some(LoadError::Corrupt));
+    }
+
+    #[test]
+    fn load_rejects_a_damaged_future() {
+        for game in [first_action(), choice()] {
+            assert_rejected(&game, |game| split(game).stored[5] ^= 0xff);
+            assert_rejected(&game, |game| split(game).stored.clear());
+            assert_rejected(&game, |game| split(game).stored.truncate(3));
+            assert_rejected(&game, |game| {
+                let length = split(game).stored.len();
+                split(game).stored.truncate(length / 2);
+            });
+            assert_rejected(&game, |game| split(game).sum ^= 1);
+            assert_rejected(&game, |game| {
+                let size = (MAX_FROZEN + 1) as u32;
+                split(game).stored[..4].copy_from_slice(&size.to_le_bytes());
+            });
+        }
+    }
+
+    #[test]
+    fn load_survives_any_flipped_byte() {
+        let game = choice();
+        let length = game.time_split().expect("split").stored.len();
+        for index in (0..length).step_by(41) {
+            let mut changed = game.clone();
+            split(&mut changed).stored[index] ^= 0xff;
+            if let Ok(mut loaded) = Game::load(&changed.save()) {
+                loaded.step(&TickInput {
+                    buttons: Buttons::LEFT,
+                    commands: Vec::new(),
+                });
+            }
+        }
+    }
+
+    #[test]
+    fn load_rejects_a_nested_split() {
+        let game = first_action();
+        assert_rejected(&game, |game| {
+            let inner = game.clone();
+            let outer = split(game);
+            outer.stored = lz4_flex::compress_prepend_size(&inner.save());
+            outer.sum = inner.checksum();
+        });
+    }
+
+    #[test]
+    fn load_rejects_a_choice_without_a_split() {
+        assert_rejected(&choice(), |game| game.time_split = None);
+    }
+
+    #[test]
+    fn load_rejects_a_foreign_owner() {
+        assert_rejected(&first_action(), |game| {
+            split(game).owner = 1 - split(game).owner;
+        });
+        assert_rejected(&first_action(), |game| split(game).owner = 200);
+    }
+
+    #[test]
+    fn load_rejects_a_split_that_breaks_its_rules() {
+        assert_rejected(&choice(), |game| split(game).shown = 2);
+        assert_rejected(&first_action(), |game| split(game).shown = 1);
+        assert_rejected(&first_action(), |game| split(game).forfeited = 4);
+        assert_rejected(&first_action(), |game| {
+            split(game).stage = TimeStage::Choice;
+        });
+        assert_rejected(&choice(), |game| split(game).stage = TimeStage::Second);
+        assert_rejected(&first_action(), |game| game.tick -= 2);
+        assert_rejected(&first_action(), |game| game.round += 1);
+        assert_rejected(&first_action(), |game| game.settings.unit_hp += 1);
     }
 }
