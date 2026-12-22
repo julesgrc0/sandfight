@@ -2791,6 +2791,7 @@ impl App {
 
     fn battle_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
         if self.escape_pressed && !run.chat.is_open() {
+            run.controls.forget_taps();
             self.blank_frame();
             return Some(ScreenEvent::Pause);
         }
@@ -2885,6 +2886,7 @@ impl App {
             )
             .pause_requested();
         if pause_touched {
+            run.controls.forget_taps();
             self.blank_frame();
             return Some(ScreenEvent::Pause);
         }

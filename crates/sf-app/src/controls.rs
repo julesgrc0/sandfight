@@ -31,7 +31,9 @@ const FUSE_ACTIONS: [(Action, u8); 5] = [
 pub struct BattleControls {
     bindings: Bindings,
     previous_active: Option<(u8, u8)>,
-    waiting_for_release: bool,
+    settling: bool,
+    stale: Buttons,
+    stale_pointer: bool,
     menu_open: bool,
     right_press: Option<RightPress>,
     layout: Option<HudLayout>,
@@ -131,7 +133,7 @@ impl BattleControls {
     }
 
     pub fn reset(&mut self) {
-        self.waiting_for_release = true;
+        self.settling = true;
         self.menu_open = false;
         self.right_press = None;
         self.menu_cursor = None;
@@ -146,6 +148,10 @@ impl BattleControls {
 
     pub fn tick_buttons(&mut self, held: Buttons) -> Buttons {
         held | std::mem::take(&mut self.choice_press) | std::mem::take(&mut self.tapped)
+    }
+
+    pub fn forget_taps(&mut self) {
+        self.tapped = Buttons::empty();
     }
 
     pub fn queue_commands(&mut self, commands: Vec<Command>) {
@@ -183,6 +189,13 @@ impl BattleControls {
         self.layout = Some(layout);
     }
 
+    fn held_buttons(&self, frame: &FrameInput) -> Buttons {
+        BUTTON_ACTIONS
+            .into_iter()
+            .filter(|(action, _)| self.held(*action, frame))
+            .fold(Buttons::empty(), |buttons, (_, button)| buttons | button)
+    }
+
     pub fn input(
         &mut self,
         frame: &FrameInput,
@@ -198,7 +211,10 @@ impl BattleControls {
             self.previous_active = active;
             self.reset();
         }
-        if self.waiting_for_release {
+        let held = self.held_buttons(frame);
+        if std::mem::take(&mut self.settling) {
+            self.stale = held;
+            self.stale_pointer = frame.left_down;
             if !frame.down.is_empty()
                 || !frame.actions_down.is_empty()
                 || frame.left_down
@@ -207,8 +223,9 @@ impl BattleControls {
                 self.tapped = Buttons::empty();
                 return TickInput::default();
             }
-            self.waiting_for_release = false;
         }
+        let stale_click = self.stale_pointer;
+        self.stale_pointer &= frame.left_down;
         let mut commands = Vec::new();
         for (action, fuse) in FUSE_ACTIONS {
             if self.pressed(action, frame) {
@@ -223,20 +240,18 @@ impl BattleControls {
             self.menu_open = false;
         }
         self.pad_menu(frame, game, &mut commands);
-        if frame.left_pressed {
+        if frame.left_pressed && !stale_click {
             if game.phase() == Phase::TimeChoice {
                 self.press_choice(frame.mouse);
             } else {
                 self.click(frame.mouse, mouse_cell, game, &mut commands);
             }
         }
-        let mut buttons = Buttons::empty();
+        self.stale &= held;
+        let buttons = held - self.stale;
         for (action, button) in BUTTON_ACTIONS {
-            if self.held(action, frame) {
-                buttons |= button;
-                if self.pressed(action, frame) {
-                    self.tapped |= button;
-                }
+            if buttons.contains(button) && self.pressed(action, frame) {
+                self.tapped |= button;
             }
         }
         TickInput { buttons, commands }
@@ -268,6 +283,7 @@ impl BattleControls {
             commands.push(Command::SelectWeapon(weapon));
             self.menu_open = false;
             self.menu_cursor = None;
+            self.stale |= Buttons::FIRE;
         }
     }
 
@@ -982,6 +998,100 @@ mod tests {
             game.step(&TickInput::default());
         }
         assert!(jumped);
+    }
+
+    fn next_unit(game: &mut Game) {
+        let first_unit = game.active_player().zip(game.active_unit());
+        for _ in 0..20_000 {
+            game.step(&TickInput::default());
+            let unit = game.active_player().zip(game.active_unit());
+            if unit.is_some() && unit != first_unit {
+                return;
+            }
+        }
+        panic!("the unit never changed");
+    }
+
+    #[test]
+    fn only_the_buttons_held_across_a_turn_change_stay_muted() {
+        let mut game = game_in_action();
+        let mut controls = controls_for(&game);
+        let left = virtual_held(&[Action::Left]);
+        controls.input(&left, None, &game);
+        next_unit(&mut game);
+        assert_eq!(controls.input(&left, None, &game), TickInput::default());
+        let jump = pad_frame(&[Action::Left, Action::Jump], &[Action::Jump]);
+        assert_eq!(controls.input(&jump, None, &game).buttons, Buttons::JUMP);
+        assert_eq!(controls.tick_buttons(Buttons::empty()), Buttons::JUMP);
+        assert_eq!(controls.input(&left, None, &game).buttons, Buttons::empty());
+        controls.input(&FrameInput::default(), None, &game);
+        assert_eq!(controls.input(&left, None, &game).buttons, Buttons::LEFT);
+    }
+
+    #[test]
+    fn fire_held_across_a_turn_change_does_not_shoot() {
+        let mut game = game_in_action();
+        let mut controls = controls_for(&game);
+        next_unit(&mut game);
+        let fire = virtual_pressed(&[Action::Fire]);
+        assert_eq!(controls.input(&fire, None, &game), TickInput::default());
+        for _ in 0..3 {
+            let held = virtual_held(&[Action::Fire]);
+            let input = controls.input(&held, None, &game);
+            assert_eq!(controls.tick_buttons(input.buttons), Buttons::empty());
+        }
+    }
+
+    #[test]
+    fn a_pointer_held_across_a_turn_change_does_not_click_on_release() {
+        let mut game = game_with_target_weapon();
+        let mut controls = controls_for(&game);
+        next_unit(&mut game);
+        game.step(&TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![Command::SelectWeapon(WeaponKind::Airstrike)],
+        });
+        assert_eq!(game.selected_weapon().spec().aiming, Aiming::Target);
+        let cell = Some(IVec2 { x: 40, y: 20 });
+        let dragging = FrameInput {
+            left_down: true,
+            ..FrameInput::default()
+        };
+        assert_eq!(controls.input(&dragging, cell, &game), TickInput::default());
+        controls.input(&dragging, cell, &game);
+        let release = FrameInput {
+            left_pressed: true,
+            ..FrameInput::default()
+        };
+        assert!(controls.input(&release, cell, &game).commands.is_empty());
+        let click = controls.input(&click_at((1.0, 1.0)), cell, &game);
+        assert_eq!(click.commands, [Command::SetTarget(IVec2 { x: 40, y: 20 })]);
+    }
+
+    #[test]
+    fn choosing_a_weapon_with_fire_does_not_also_shoot() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.set_layout(hud_layout((1280, 720), 2));
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        let chosen = controls.input(&virtual_pressed(&[Action::Fire]), None, &game);
+        assert!(matches!(chosen.commands[..], [Command::SelectWeapon(_)]));
+        assert_eq!(chosen.buttons, Buttons::empty());
+        assert_eq!(controls.tick_buttons(chosen.buttons), Buttons::empty());
+        let held = controls.input(&virtual_held(&[Action::Fire]), None, &game);
+        assert_eq!(held.buttons, Buttons::empty());
+        controls.input(&FrameInput::default(), None, &game);
+        let again = controls.input(&virtual_pressed(&[Action::Fire]), None, &game);
+        assert_eq!(again.buttons, Buttons::FIRE);
+    }
+
+    #[test]
+    fn forgetting_taps_drops_a_press_waiting_for_a_tick() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.input(&virtual_pressed(&[Action::Jump]), None, &game);
+        controls.forget_taps();
+        assert_eq!(controls.tick_buttons(Buttons::empty()), Buttons::empty());
     }
 
     #[test]
