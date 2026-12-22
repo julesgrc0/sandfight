@@ -269,7 +269,7 @@ stateDiagram-v2
     Couches --> Grottes : socle, roche, terre, peau
     Grottes --> Tunnels : bassins de lave, galeries
     Tunnels --> Structures : arbre couvrant, entrées
-    Structures --> Decor : bunkers, plateformes, ponts, maisons, cabanes
+    Structures --> Decor : tours, escaliers, puits, plateformes, ponts
     Decor --> Clusters : herbe, arbres, poches
     Clusters --> [*] : prune_floating_clusters
 ```
@@ -277,7 +277,7 @@ stateDiagram-v2
 - Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs.
 - Île : niveau de la mer à 80 pour cent de la hauteur (`SEA_PERCENT`), fond marin à 92 pour cent, mer ouverte de 6 à 9 pour cent de la largeur de chaque côté, côté de 12 pour cent de la largeur de pente 3 au plus par colonne. Trois biomes tirés par la graine : tempéré, désert, glace (couvercle de glace de 2 rangées sur la mer). Le sable n'est posé que où la surface varie d'une cellule par colonne au plus (angle de repos).
 - Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert. Grottes : bande étroite autour de zéro d'un bruit 2D, 12 à 16 pour cent de vide sous la surface, jamais à moins de 8 cellules de la surface ni à 5 cellules d'une eau ou d'une lave ; un à trois bassins de lave sur le plancher des grottes profondes une carte sur deux. Tunnels : toute galerie d'au moins 40 cellules est reliée par un arbre couvrant (Kruskal) de tunnels de 7 sur 11 cellules, rampes de pente 1 au plus ou puits d'escalade (9 colonnes, 20 rangées au plus) ; les galeries inaccessibles sont comblées, les sols nivelés (marche de 3 au plus) ; 1 à 4 entrées en rampe à 45 degrés.
-- Structures (`structures.rs`) : bunkers de roche, plateformes et ponts de bois, maisons (16 à 22 de large, 12 à 14 de haut, murs de bois de 2, toit de roche) et cabanes (10 à 13 de large, murs de 1, toit de feuillage). Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides).
+- Structures (`structures.rs`) : tours de roche (6 à 8 de large, 16 à 26 de haut, créneaux et encorbellement de bois, une sur trois en ruine), escaliers monumentaux (marches de 2 sur 2, palier, une ou deux rampes), puits (margelle, fût de 10 à 16 lignes avec de l'eau au fond, refusé près d'une grotte), plateformes et ponts de bois. Aucune ne forme une pièce fermée ; les sites mouillés sont refusés. La première structure est une tour ou un escalier. Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides).
 - Clusters de fin : `prune_floating_clusters` supprime les amas flottants de 160 cellules ou moins après la génération, avec les mêmes règles que les explosions.
 - Largages, caisses et habitants restent sur l'île (`spawn::land_span`).
 

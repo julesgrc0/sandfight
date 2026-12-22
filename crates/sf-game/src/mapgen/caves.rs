@@ -957,7 +957,7 @@ fn level_floors(canvas: &mut Canvas, terrain: &Terrain) {
     }
 }
 
-fn unit_fits(canvas: &Canvas, x: i32, y: i32) -> bool {
+pub(super) fn unit_fits(canvas: &Canvas, x: i32, y: i32) -> bool {
     let reach = crate::tuning::UNIT_WIDTH / 2;
     let rows = crate::tuning::UNIT_HEIGHT - 1;
     (x - reach..=x + reach)
@@ -1169,7 +1169,7 @@ pub(crate) fn lava_basins(canvas: &mut Canvas, rng: &mut Rng, count: i32) {
     }
 }
 
-fn is_solid(material: Material) -> bool {
+pub(super) fn is_solid(material: Material) -> bool {
     matches!(
         material,
         Material::Dirt | Material::Rock | Material::Bedrock

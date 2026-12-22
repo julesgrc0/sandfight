@@ -42,6 +42,9 @@ fn first_solid(world: &World, x: i32) -> Option<(i32, Material)> {
         .find(|&(_, material)| material != Material::Empty)
 }
 
+const WELL_SHAFT_WIDTH: i32 = 4;
+const WELL_DRY_ROWS: i32 = 7;
+
 fn count_all(world: &World, material: Material) -> usize {
     world.count(material)
 }
@@ -59,7 +62,7 @@ fn generation_is_deterministic_and_seeded() {
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
     let world = generate(&settings(MapSize::Small), 2, 7);
-    assert_eq!(world.checksum(), 17_151_124_928_627_394_093);
+    assert_eq!(world.checksum(), 16_401_102_992_824_637_373);
 }
 
 #[test]
@@ -363,6 +366,18 @@ fn ground_top(world: &World, x: i32) -> i32 {
         .unwrap_or(world.height())
 }
 
+fn is_well_shaft(world: &World, (left, right): (i32, i32)) -> bool {
+    let Some(water) = (0..world.height()).find(|&y| world.material(left, y) == Material::Water)
+    else {
+        return false;
+    };
+    right - left + 1 == WELL_SHAFT_WIDTH
+        && (water - WELL_DRY_ROWS..=water).all(|y| {
+            world.material(left - 1, y) == Material::Rock
+                && world.material(right + 1, y) == Material::Rock
+        })
+}
+
 fn water_spans(world: &World) -> Vec<(i32, i32)> {
     let wet: Vec<bool> = (0..world.width())
         .map(|x| (0..world.height()).any(|y| world.material(x, y) == Material::Water))
@@ -375,7 +390,10 @@ fn water_spans(world: &World) -> Vec<(i32, i32)> {
             while x < wet.len() && wet[x] {
                 x += 1;
             }
-            spans.push((start as i32, x as i32 - 1));
+            let span = (start as i32, x as i32 - 1);
+            if !is_well_shaft(world, span) {
+                spans.push(span);
+            }
         } else {
             x += 1;
         }
