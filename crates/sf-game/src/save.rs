@@ -296,6 +296,7 @@ impl Game {
                     .is_some_and(|owner| body.player == owner.player)
                     && body.id == walker.owner
                     && walker.ticks_left <= CLONE_MAX_TICKS
+                    && walker.stuck <= CLONE_MAX_TICKS
                     && !matches!(
                         body.motion,
                         Motion::Aboard | Motion::Drilling | Motion::Roped
@@ -895,7 +896,7 @@ mod tests {
     #[test]
     fn load_rejects_an_impossible_walker() {
         let game = walking_game();
-        let changes: [fn(&mut Game); 9] = [
+        let changes: [fn(&mut Game); 10] = [
             |game| {
                 game.walkers[0].owner = 4;
                 game.walkers[0].body.id = 4;
@@ -908,6 +909,7 @@ mod tests {
             |game| game.walkers[0].body.motion = Motion::Roped,
             |game| game.walkers[0].body.last_attacker = Some(4),
             |game| game.walkers = vec![walker(); MAX_WALKERS + 1],
+            |game| game.walkers[0].stuck = CLONE_MAX_TICKS + 1,
         ];
         for (number, change) in changes.into_iter().enumerate() {
             let mut changed = game.clone();

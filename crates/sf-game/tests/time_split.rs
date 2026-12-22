@@ -1,6 +1,7 @@
 mod support;
 
 use sf_core::{IRect, IVec2};
+use sf_game::tuning::POWER_TICKS;
 use sf_game::{
     Buttons, Command, CrateKind, CrateRate, DevCommand, DevPlane, Flyover, FlyoverKind, Game,
     GameEvent, GameSettings, Mine, Motion, Phase, Season, SeasonMode, SupplyCrate,
@@ -347,6 +348,33 @@ fn ammo_spent_in_the_other_future_comes_back() {
             game.ammo(SHOOTER, WeaponKind::Airstrike),
             i8::from(index == 1)
         );
+    }
+}
+
+#[test]
+fn a_clone_only_exists_in_its_own_future() {
+    for index in [0, 1] {
+        let mut game = opened(settings());
+        let health = unit(&game, ENEMY).hp;
+        game.step(&idle());
+        game.step(&command(Command::SelectWeapon(WeaponKind::Clone)));
+        for _ in 0..POWER_TICKS {
+            game.step(&held(Buttons::FIRE));
+        }
+        assert_eq!(game.walkers().len(), 1);
+        finish(&mut game, idle());
+        assert_eq!(stage(&game), Some(TimeStage::Second));
+        assert!(game.walkers().is_empty());
+        assert_eq!(game.ammo(SHOOTER, WeaponKind::Clone), 1);
+        assert_eq!(unit(&game, ENEMY).hp, health);
+        skip(&mut game);
+        show(&mut game, 0);
+        assert!(game.walkers().is_empty());
+        assert!(unit(&game, ENEMY).hp < health);
+        assert!(Game::load(&game.save()).is_ok());
+        choose(&mut game, index);
+        assert_eq!(game.ammo(SHOOTER, WeaponKind::Clone), i8::from(index == 1));
+        assert_eq!(unit(&game, ENEMY).hp == health, index == 1);
     }
 }
 

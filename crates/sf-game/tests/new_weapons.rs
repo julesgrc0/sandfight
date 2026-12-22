@@ -641,7 +641,10 @@ fn the_clone_walks_over_small_steps() {
         );
         let mut game = clone_game(&map, &[100, 40]);
         send_clone(&mut game, POWER_TICKS);
-        assert!(step_until(&mut game, 300, |game| column(game) > 150));
+        assert!(step_until(&mut game, 300, |game| {
+            assert!(walker(game).stuck < CLONE_STUCK_TICKS);
+            column(game) > 150
+        }));
         assert_eq!(walker(&game).body.rect().max_y, FLAT_TOP - height - 1);
     }
 }

@@ -3,7 +3,7 @@ mod support;
 use proptest::prelude::*;
 use sf_core::{Fx, FxVec2, IRect, IVec2, Rng};
 use sf_game::tuning::{
-    GRAPPLE_RANGE, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, ROPE_MAX_ANCHORS, SEA_MARGIN,
+    GRAPPLE_RANGE, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, POWER_TICKS, ROPE_MAX_ANCHORS, SEA_MARGIN,
 };
 use sf_game::{
     Anchor, Buttons, Command, DevCommand, Game, GameEvent, GameSettings, MapSize, Motion, Phase,
@@ -413,6 +413,30 @@ fn an_explosion_breaks_the_hold() {
     let id = active(&game);
     let at = game.units()[id].center();
     game.apply_dev(DevCommand::Explode { at, radius: 4 });
+    assert_released(&game, id);
+}
+
+#[test]
+fn a_point_blank_rocket_throws_the_shooter_off_the_rope() {
+    let mut game = hooked_game();
+    let id = active(&game);
+    hold_for(&mut game, Buttons::UP, 130);
+    hold_for(&mut game, Buttons::FIRE, POWER_TICKS - 1);
+    assert!(game.rope().is_some());
+    assert!(game.projectiles().is_empty());
+    game.drain_events();
+    game.step(&held(Buttons::FIRE));
+    let events = game.drain_events();
+    let shooter = id as u8;
+    assert!(events.contains(&GameEvent::WeaponFired {
+        unit: shooter,
+        weapon: WeaponKind::Rocket
+    }));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        GameEvent::UnitDamaged { unit, by, .. } if *unit == shooter && *by == Some(shooter)
+    )));
+    assert!(events.contains(&GameEvent::RopeReleased { unit: shooter }));
     assert_released(&game, id);
 }
 

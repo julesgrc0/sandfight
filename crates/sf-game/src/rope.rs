@@ -276,6 +276,16 @@ fn wrap_once(rope: &mut Rope, world: &World, to: IVec2) -> bool {
     let Some(cell) = pivot_around(world, last, to, hook) else {
         return false;
     };
+    if rope
+        .anchors
+        .iter()
+        .rev()
+        .nth(1)
+        .is_some_and(|base| base.cell == cell)
+    {
+        rope.anchors.pop();
+        return true;
+    }
     rope.anchors.push(Anchor {
         cell,
         hook,
@@ -433,7 +443,7 @@ impl Game {
 
 #[cfg(test)]
 mod tests {
-    use super::{Anchor, Rope, RopeControl, clear_line, rope_center, step_rope};
+    use super::{Anchor, Rope, RopeControl, clear_line, rope_center, step_rope, wrap};
     use crate::input::{Buttons, Command, TickInput};
     use crate::{Game, GameSettings, Motion, Phase, Unit, WeaponKind};
     use sf_core::{Fx, FxVec2, IVec2};
@@ -479,6 +489,29 @@ mod tests {
             assert!(step_rope(&mut rope, &mut unit, &world, down));
         }
         assert!(unit.pos.y > Fx::from_int(180), "{unit:?}");
+    }
+
+    #[test]
+    fn the_rope_never_returns_to_the_previous_anchor() {
+        let mut world = World::new(480, 270, 11);
+        world.place(115, 110, Material::Rock);
+        let base = Anchor {
+            cell: IVec2 { x: 115, y: 109 },
+            hook: IVec2 { x: 115, y: 110 },
+            side: 0,
+        };
+        let last = Anchor {
+            cell: IVec2 { x: 110, y: 110 },
+            hook: IVec2 { x: 109, y: 110 },
+            side: 1,
+        };
+        let mut rope = Rope {
+            unit: 0,
+            anchors: vec![base, last],
+            length: Fx::from_int(40),
+        };
+        wrap(&mut rope, &world, IVec2 { x: 120, y: 110 });
+        assert_eq!(rope.anchors, [base]);
     }
 
     #[test]
