@@ -4,7 +4,7 @@ use sf_assets::{Rgba, TIME_SHADER};
 use sf_game::{TimeSplit, TimeStage};
 
 const DESKTOP_HEADER: &str = "#version 330\n";
-const EMBEDDED_HEADER: &str = "#version 300 es\nprecision mediump float;\n";
+const EMBEDDED_HEADER: &str = "#version 300 es\nprecision highp float;\n";
 const FADE_SECONDS: f32 = 0.3;
 const FALLBACK_STRENGTH: f32 = 0.35;
 
@@ -110,6 +110,9 @@ pub struct TimeScreen {
 
 impl TimeScreen {
     pub fn advance(&mut self, split: bool, dt: f32) {
+        if !split {
+            self.target = None;
+        }
         self.age = if split {
             (self.age + dt).min(FADE_SECONDS)
         } else {
@@ -148,7 +151,9 @@ impl TimeScreen {
         let Some(Some(effect)) = &mut self.shader else {
             let white = Rgba::hex(0xffffff);
             let tint = color(mixed(white, frame.look.color(), FALLBACK_STRENGTH));
-            d.draw_texture_pro(target, source, destination, Vector2::zero(), 0.0, tint);
+            d.clear_background(Color::BLACK);
+            let mut added = d.begin_blend_mode(BlendMode::BLEND_ADD_COLORS);
+            added.draw_texture_pro(target, source, destination, Vector2::zero(), 0.0, tint);
             return;
         };
         let [red, green, blue] = frame.look.tint;
@@ -194,7 +199,7 @@ mod tests {
         assert_eq!(shader_source(body, false), "#version 330\nvoid main() {}\n");
         assert_eq!(
             shader_source(body, true),
-            "#version 300 es\nprecision mediump float;\nvoid main() {}\n"
+            "#version 300 es\nprecision highp float;\nvoid main() {}\n"
         );
         assert!(!TIME_SHADER.contains("#version"));
         assert!(!TIME_SHADER.contains("precision"));

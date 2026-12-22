@@ -1,6 +1,6 @@
 use crate::hud::player_name;
 use crate::layout::{DRAG_THRESHOLD, PAD, Rect};
-use sf_game::Game;
+use sf_game::{Game, Phase};
 
 const TARGET: i32 = 22;
 const LABEL_TARGETS: i32 = 4;
@@ -24,6 +24,10 @@ pub fn local_has_units(game: &Game, players: &[u8]) -> bool {
     game.units()
         .iter()
         .any(|unit| unit.alive && players.contains(&unit.player))
+}
+
+pub fn local_can_act(game: &Game, players: &[u8]) -> bool {
+    game.phase() == Phase::TimeChoice || local_has_units(game, players)
 }
 
 pub fn living_players(game: &Game) -> Vec<u8> {
@@ -270,7 +274,16 @@ impl DragTracker {
 mod tests {
     use super::*;
     use crate::layout::ui_scale;
-    use crate::test_game::game_in_action;
+    use crate::test_game::{game_in_action, game_in_time_choice};
+
+    #[test]
+    fn a_player_without_units_can_still_choose_a_future() {
+        let choice = game_in_time_choice();
+        assert!(local_can_act(&choice, &[]));
+        assert!(!watching(true, true, local_can_act(&choice, &[]), true));
+        assert!(watching(false, true, local_can_act(&choice, &[]), false));
+        assert!(!local_can_act(&game_in_action(), &[]));
+    }
 
     #[test]
     fn spectator_bar_is_hidden_during_own_turn() {

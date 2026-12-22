@@ -80,8 +80,8 @@ use crate::skin_preview::SkinPreviews;
 use crate::skin_screen::{apply_edit, random_skin};
 use crate::skins::{player_color, resolved_skins, winner_color};
 use crate::spectator::{
-    BarHit, BarView, CameraMode, DragTracker, Spectator, bar_layout, living_players,
-    local_has_units, watching,
+    BarHit, BarView, CameraMode, DragTracker, Spectator, bar_layout, living_players, local_can_act,
+    watching,
 };
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats, battle_lines};
@@ -105,7 +105,9 @@ use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
-use sf_game::{Game, GameEvent, GameSettings, MapScene, Phase, Season, TickInput, WIND_MAX};
+use sf_game::{
+    Game, GameEvent, GameSettings, MapScene, Phase, Season, TickInput, TimeStage, WIND_MAX,
+};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -345,7 +347,7 @@ fn watching_now(run: &MatchRun) -> bool {
     watching(
         local_human_turn(&run.seats, source, game),
         game.active_player().is_some(),
-        local_has_units(game, &local_players(&run.seats, source)),
+        local_can_act(game, &local_players(&run.seats, source)),
         run.spectator.is_watching(),
     )
 }
@@ -2993,6 +2995,7 @@ impl App {
         let mut outcome = None;
         let mut sim_seconds = 0.0;
         let mut blasts: Vec<(f32, f32)> = Vec::new();
+        let mut rewound = false;
         for _ in 0..steps {
             let commands = std::mem::take(&mut human.commands);
             run.motion.capture(source.game()?);
@@ -3041,6 +3044,14 @@ impl App {
                 run.scene_round = game.round();
                 run.scene = game.scene().clone();
                 let _ = run.scene.prune(game.world(), game.world().bounds());
+                rewound |= events.iter().any(|event| {
+                    matches!(
+                        event,
+                        GameEvent::TimeRewound {
+                            stage: TimeStage::Second
+                        }
+                    )
+                });
             }
             run.reactions.observe(&events[visible..], source.game()?);
             for event in events.into_iter().skip(visible) {
@@ -3209,7 +3220,7 @@ impl App {
                 shot_in_flight: shot_in_flight(game),
                 transport: transport_in_view(game),
                 panned,
-                recenter,
+                recenter: recenter || rewound,
                 settled: unit_center
                     .is_none_or(|center| run.follow.at_focus(center, GLIDE_ARRIVAL_CELLS)),
             };
@@ -3549,7 +3560,10 @@ impl App {
                 scale,
             );
         }
-        if let Some(look) = future {
+        if let Some(look) = future
+            && !run.controls.menu_open()
+            && !run.chat.is_open()
+        {
             let overlay = match game.time_split() {
                 Some(split) if game.phase() == Phase::TimeChoice => {
                     if local_turn {

@@ -18,7 +18,7 @@ use sf_game::GameEvent;
 const GAP: i32 = 4;
 const PROMPT_WIDTH: i32 = 228;
 const PROMPT_HEIGHT: i32 = 24;
-const BUTTON_WIDTH: i32 = 56;
+const BUTTON_WIDTH: i32 = 52;
 const BUTTON_HEIGHT: i32 = 22;
 const BUTTON_LABELS: [&str; 3] = ["Futur 1", "Futur 2", "Garder"];
 const PROMPT: &str = "Choisissez le futur : gauche ou droite, feu pour valider";
@@ -218,7 +218,8 @@ mod tests {
                 w: screen.0,
                 h: screen.1,
             };
-            let pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale)).parts();
+            let layout = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
+            let pad = layout.parts();
             assert!(inside(&prompt, &window), "{screen:?}");
             assert!(!prompt.intersects(&hud.top_bar), "{screen:?}");
             for (index, button) in buttons.iter().enumerate() {
@@ -231,6 +232,12 @@ mod tests {
                 }
                 for (part, rect) in &pad {
                     assert!(!button.intersects(rect), "{screen:?} {part:?}");
+                }
+                for x in button.x..button.x + button.w {
+                    for y in button.y..button.y + button.h {
+                        let point = (x as f32, y as f32);
+                        assert_eq!(layout.hit(point, None), None, "{screen:?} {x} {y}");
+                    }
                 }
             }
         }
