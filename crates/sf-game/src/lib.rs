@@ -16,6 +16,7 @@ pub mod mapgen;
 pub mod objects;
 pub mod path;
 pub mod projectile;
+pub mod rope;
 pub mod save;
 pub mod scene;
 pub mod season;
@@ -39,6 +40,7 @@ pub use game::{Game, Phase};
 pub use input::{Buttons, Command, TickInput};
 pub use objects::{CrateKind, Mine, SupplyCrate};
 pub use projectile::{Projectile, ProjectileStep, step_projectile};
+pub use rope::{Anchor, Rope, RopeControl, hook_point, rope_center, step_rope};
 pub use save::LoadError;
 pub use scene::{
     BuildingInterior, BuildingKind, DecorForm, DecorKind, DecorLook, DecorSprite, MapScene,

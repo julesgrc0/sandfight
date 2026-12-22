@@ -3,10 +3,10 @@ use crate::game::{Game, Phase};
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::scene::MapScene;
-use crate::tuning::PLANE_MARGIN;
+use crate::tuning::{PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
-use sf_core::{Fx, FxVec2, StateHasher};
+use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 
 const SAVE_VERSION: u8 = 9;
 const HEALTH_CRATE_CODE: u8 = 255;
@@ -94,6 +94,22 @@ impl Game {
                 hasher.write_u8(drill.unit);
                 hasher.write_u8(drill.dx as u8);
                 hasher.write_u8(drill.dy as u8);
+            }
+            None => hasher.write_u8(0),
+        }
+        match &self.rope {
+            Some(rope) => {
+                hasher.write_u8(1);
+                hasher.write_u8(rope.unit);
+                write_fx(hasher, rope.length);
+                hasher.write_u32(rope.anchors.len() as u32);
+                for anchor in &rope.anchors {
+                    hasher.write_i32(anchor.cell.x);
+                    hasher.write_i32(anchor.cell.y);
+                    hasher.write_i32(anchor.hook.x);
+                    hasher.write_i32(anchor.hook.y);
+                    hasher.write_u8(anchor.side as u8);
+                }
             }
             None => hasher.write_u8(0),
         }
@@ -217,6 +233,30 @@ impl Game {
         }
     }
 
+    fn rope_consistent(&self) -> bool {
+        let mut roped = self
+            .units
+            .iter()
+            .filter(|unit| unit.motion == Motion::Roped)
+            .map(|unit| unit.id);
+        let inside = |cell: IVec2| self.world.in_bounds(cell.x, cell.y);
+        match &self.rope {
+            Some(rope) => {
+                matches!(self.phase, Phase::Action | Phase::Retreat)
+                    && self.active_unit == Some(rope.unit)
+                    && (1..=ROPE_MAX_ANCHORS).contains(&rope.anchors.len())
+                    && rope.anchors.iter().all(|anchor| {
+                        inside(anchor.cell)
+                            && inside(anchor.hook)
+                            && (-1..=1).contains(&anchor.side)
+                    })
+                    && (Fx::ZERO..=ROPE_MAX).contains(&rope.length)
+                    && roped.eq([rope.unit])
+            }
+            None => roped.next().is_none(),
+        }
+    }
+
     fn is_consistent(&self) -> bool {
         let per_player = usize::from(self.settings.units_per_player);
         let total = self.player_count * per_player;
@@ -242,6 +282,7 @@ impl Game {
             && self.owners_consistent()
             && self.shards_consistent()
             && self.drill_consistent()
+            && self.rope_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -289,6 +330,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
         Motion::Climbing => 3,
         Motion::Aboard => 4,
         Motion::Drilling => 5,
+        Motion::Roped => 6,
     });
     hasher.write_i32(unit.aim_degrees);
     hasher.write_u32(unit.walk_clock);
@@ -374,9 +416,11 @@ mod tests {
     use crate::flyover::{Cargo, FlyoverKind};
     use crate::objects::CrateKind;
     use crate::projectile::Projectile;
-    use crate::tuning::PLANE_MARGIN;
-    use crate::{Drill, Game, GameSettings, LoadError, Motion, Phase, Unit, WeaponKind};
-    use sf_core::IVec2;
+    use crate::tuning::{PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
+    use crate::{
+        Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, Unit, WeaponKind,
+    };
+    use sf_core::{Fx, IVec2};
     use sf_sim::World;
 
     fn manned_game() -> Game {
@@ -591,6 +635,89 @@ mod tests {
         assert_corrupt(&game);
     }
 
+    fn roped_game() -> Game {
+        let mut game = manned_game();
+        game.phase = Phase::Action;
+        game.active_unit = Some(0);
+        game.rope = Some(Rope {
+            unit: 0,
+            anchors: vec![Anchor {
+                cell: IVec2 { x: 10, y: 11 },
+                hook: IVec2 { x: 10, y: 10 },
+                side: 0,
+            }],
+            length: ROPE_MAX,
+        });
+        game.units[0].motion = Motion::Roped;
+        assert!(Game::load(&game.save()).is_ok());
+        game
+    }
+
+    fn roped(game: &mut Game) -> &mut Rope {
+        game.rope.as_mut().expect("rope")
+    }
+
+    #[test]
+    fn load_rejects_an_impossible_rope() {
+        let game = roped_game();
+        let changes: [fn(&mut Game); 12] = [
+            |game| game.units[0].motion = Motion::Airborne,
+            |game| game.units[1].motion = Motion::Roped,
+            |game| game.phase = Phase::Resolve,
+            |game| game.active_unit = Some(1),
+            |game| roped(game).unit = 1,
+            |game| roped(game).anchors.clear(),
+            |game| {
+                let anchor = roped(game).anchors[0];
+                roped(game).anchors = vec![anchor; ROPE_MAX_ANCHORS + 1];
+            },
+            |game| roped(game).anchors[0].cell.x = -1,
+            |game| roped(game).anchors[0].hook.y = 270,
+            |game| roped(game).anchors[0].side = 2,
+            |game| roped(game).length = ROPE_MAX + Fx::ONE,
+            |game| roped(game).length = -Fx::ONE,
+        ];
+        for (number, change) in changes.into_iter().enumerate() {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_eq!(
+                Game::load(&changed.save()).err(),
+                Some(LoadError::Corrupt),
+                "{number}"
+            );
+        }
+    }
+
+    #[test]
+    fn load_rejects_a_roped_unit_without_a_rope() {
+        let mut game = roped_game();
+        game.rope = None;
+        assert_corrupt(&game);
+    }
+
+    #[test]
+    fn the_checksum_covers_the_rope() {
+        let game = roped_game();
+        let changes: [fn(&mut Game); 8] = [
+            |game| game.rope = None,
+            |game| roped(game).unit = 1,
+            |game| roped(game).length = Fx::ONE,
+            |game| {
+                let anchor = roped(game).anchors[0];
+                roped(game).anchors.push(anchor);
+            },
+            |game| roped(game).anchors[0].cell.x += 1,
+            |game| roped(game).anchors[0].cell.y += 1,
+            |game| roped(game).anchors[0].hook.x += 1,
+            |game| roped(game).anchors[0].side = 1,
+        ];
+        for change in changes {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_ne!(changed.checksum(), game.checksum());
+        }
+    }
+
     #[test]
     fn checksum_covers_every_new_field() {
         let mut game = Game::new(GameSettings::default(), 2, &World::new(480, 270, 11), 3);
@@ -605,7 +732,14 @@ mod tests {
             shard: false,
         });
         game.launch_flyover(FlyoverKind::Supply, true, Vec::new());
-        let changes: [fn(&mut Game); 4] = [
+        let changes: [fn(&mut Game); 5] = [
+            |game| {
+                game.rope = Some(Rope {
+                    unit: 0,
+                    anchors: Vec::new(),
+                    length: Fx::ZERO,
+                })
+            },
             |game| game.units[0].last_attacker = Some(0),
             |game| game.units[0].buried_ticks = 1,
             |game| game.projectiles[0].shard = true,

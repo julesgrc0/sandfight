@@ -317,10 +317,7 @@ impl WeaponKind {
     }
 
     pub fn available(self) -> bool {
-        !matches!(
-            self,
-            WeaponKind::Grapple | WeaponKind::TimePill | WeaponKind::Clone
-        )
+        !matches!(self, WeaponKind::TimePill | WeaponKind::Clone)
     }
 
     pub fn behavior(self) -> Behavior {

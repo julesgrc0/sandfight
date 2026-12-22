@@ -1,7 +1,8 @@
 use crate::arsenal::{rifle_ray, xray_end};
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{ProjectileStep, step_projectile};
-use crate::tuning::RIFLE_RANGE;
+use crate::rope::hook_point;
+use crate::tuning::{GRAPPLE_RANGE, RIFLE_RANGE};
 use crate::unit::Unit;
 use crate::weapon::{Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2};
@@ -50,9 +51,15 @@ pub fn sight_line(game: &Game, shooter: &Unit, reach: Option<i32>) -> (IVec2, IV
         });
         return (from, cut.map_or(end, |cut| nearest(from, cut, end)));
     }
-    let limit = reach.unwrap_or(RIFLE_RANGE).min(RIFLE_RANGE);
+    let grapple = game.selected_weapon().behavior() == Behavior::Grapple;
+    let range = if grapple { GRAPPLE_RANGE } else { RIFLE_RANGE };
+    let limit = reach.unwrap_or(range).min(range);
     let end = (FxVec2::from_ints(from.x, from.y) + direction.scale(Fx::from_int(limit))).floor();
-    let hit = rifle_ray(game.world(), game.units(), shooter.id, from, direction);
+    let hit = if grapple {
+        hook_point(game.world(), from, direction).map(|anchor| anchor.hook)
+    } else {
+        rifle_ray(game.world(), game.units(), shooter.id, from, direction)
+    };
     (from, hit.map_or(end, |cell| nearest(from, cell, end)))
 }
 

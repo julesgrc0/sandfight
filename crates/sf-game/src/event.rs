@@ -69,6 +69,16 @@ pub enum GameEvent {
     DrillStarted {
         unit: u8,
     },
+    RopeHooked {
+        unit: u8,
+        at: IVec2,
+    },
+    RopeMissed {
+        unit: u8,
+    },
+    RopeReleased {
+        unit: u8,
+    },
     MinePlaced {
         x: i32,
         y: i32,

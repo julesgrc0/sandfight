@@ -43,6 +43,7 @@ pub enum Motion {
     Climbing,
     Aboard,
     Drilling,
+    Roped,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -196,7 +197,7 @@ pub fn step_unit_within(
     if !unit.alive || unit.motion == Motion::Aboard {
         return step;
     }
-    if unit.motion == Motion::Drilling {
+    if matches!(unit.motion, Motion::Drilling | Motion::Roped) {
         return step_exposed(unit, world, bounds);
     }
     unit.sink_ticks = unit.sink_ticks.saturating_sub(1);

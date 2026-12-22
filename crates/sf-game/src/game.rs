@@ -7,6 +7,7 @@ use crate::input::{Buttons, Command, TickInput};
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
 use crate::projectile::{Projectile, ProjectileStep, step_projectile};
+use crate::rope::Rope;
 use crate::scene::{BuildingInterior, MapScene};
 use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
@@ -14,11 +15,11 @@ use crate::spawn::drop_positions;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
     ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, DROP_MAX_TICKS,
-    DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED,
-    PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS,
-    ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS,
-    SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
-    TURN_INTRO_TICKS, WIND_MAX,
+    DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GRAPPLE_RETREAT_TICKS, LAUNCH_OFFSET,
+    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
+    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE,
+    SHARD_KNOCKBACK, SHARD_RADIUS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE,
+    SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::weapon::{Behavior, WeaponKind};
@@ -77,6 +78,7 @@ pub struct Game {
     pub(crate) scores: Vec<u8>,
     pub(crate) drawn_rounds: u32,
     pub(crate) drill: Option<Drill>,
+    pub(crate) rope: Option<Rope>,
     pub(crate) mines: Vec<Mine>,
     pub(crate) crates: Vec<SupplyCrate>,
     pub(crate) turns_played: u32,
@@ -167,6 +169,7 @@ impl Game {
             scores: vec![0; player_count],
             drawn_rounds: 0,
             drill: None,
+            rope: None,
             mines: Vec::new(),
             crates: Vec::new(),
             turns_played: 0,
@@ -190,6 +193,7 @@ impl Game {
         self.step_flyovers();
         self.step_units(input.buttons);
         self.step_drill(input.buttons);
+        self.step_ropes(input.buttons);
         self.step_projectiles();
         self.step_mines();
         self.step_crates();
@@ -299,6 +303,10 @@ impl Game {
         self.drill
     }
 
+    pub fn rope(&self) -> Option<&Rope> {
+        self.rope.as_ref()
+    }
+
     pub fn lava_level(&self) -> i32 {
         self.lava_level
     }
@@ -319,6 +327,7 @@ impl Game {
     }
 
     fn enter_resolve(&mut self) {
+        self.release_rope();
         self.stop_drill();
         let limit = RESOLVE_MAX_TICKS + self.strike_ticks_left();
         self.enter(Phase::Resolve, limit);
@@ -424,6 +433,7 @@ impl Game {
             Behavior::Beam => self.fire_beam(index),
             Behavior::Wall => self.build_wall(index),
             Behavior::Drill => self.start_drill(index),
+            Behavior::Grapple => self.throw_hook(index),
             Behavior::Mine => self.lay_mine(index),
             Behavior::Teleport => {
                 if let Some(target) = target {
@@ -594,8 +604,12 @@ impl Game {
     }
 
     fn aim(&mut self, index: usize, buttons: Buttons) {
-        let slow = buttons.contains(Buttons::PRECISE);
-        if slow && !self.phase_elapsed.is_multiple_of(PRECISE_AIM_TICKS) {
+        let precise = buttons.contains(Buttons::PRECISE);
+        let roped = self.units[index].motion == Motion::Roped;
+        if roped && !precise {
+            return;
+        }
+        if precise && !roped && !self.phase_elapsed.is_multiple_of(PRECISE_AIM_TICKS) {
             return;
         }
         let delta =
@@ -649,7 +663,10 @@ impl Game {
         self.shot_fired = true;
         self.shots_left = self.shots_left.saturating_sub(1);
         if self.shots_left == 0 {
-            let limit = GameSettings::ticks(self.settings.retreat_seconds);
+            let mut limit = GameSettings::ticks(self.settings.retreat_seconds);
+            if self.rope.is_some() {
+                limit = limit.max(GRAPPLE_RETREAT_TICKS);
+            }
             self.enter(Phase::Retreat, limit);
         }
     }
@@ -855,13 +872,24 @@ impl Game {
         }
     }
 
+    fn lost_hold(&self, id: u8, motion: Motion) -> bool {
+        let unit = &self.units[usize::from(id)];
+        !unit.alive || unit.motion != motion
+    }
+
     pub(crate) fn drop_broken_holds(&mut self) {
-        let Some(drill) = self.drill else {
-            return;
-        };
-        let unit = &self.units[usize::from(drill.unit)];
-        if !unit.alive || unit.motion != Motion::Drilling {
+        if self
+            .drill
+            .is_some_and(|drill| self.lost_hold(drill.unit, Motion::Drilling))
+        {
             self.stop_drill();
+        }
+        if self
+            .rope
+            .as_ref()
+            .is_some_and(|rope| self.lost_hold(rope.unit, Motion::Roped))
+        {
+            self.release_rope();
         }
     }
 
@@ -1125,6 +1153,7 @@ impl Game {
         self.units.clear();
         self.projectiles.clear();
         self.drill = None;
+        self.rope = None;
         self.mines.clear();
         self.crates.clear();
         self.flyovers.clear();

@@ -39,6 +39,7 @@ fn can_drill_into(world: &World, rect: IRect) -> bool {
 impl Game {
     pub(crate) fn start_drill(&mut self, index: usize) {
         let remaining = self.phase_ticks_left();
+        self.release_rope();
         let driller = &mut self.units[index];
         driller.motion = Motion::Drilling;
         driller.vel = FxVec2::ZERO;

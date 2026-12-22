@@ -1,0 +1,513 @@
+mod support;
+
+use proptest::prelude::*;
+use sf_core::{Fx, FxVec2, IRect, IVec2};
+use sf_game::tuning::{
+    GRAPPLE_RANGE, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, ROPE_MAX_ANCHORS, SEA_MARGIN,
+};
+use sf_game::{
+    Anchor, Buttons, Command, DevCommand, Game, GameEvent, GameSettings, MapSize, Motion, Phase,
+    Rope, RopeControl, TerrainMode, TickInput, Unit, WeaponKind, hook_point, rope_center,
+    sight_line, step_rope,
+};
+use sf_sim::{Material, World};
+use support::{calm_settings, fill, flat_map, flat_map_of, held, idle, step_until, to_phase};
+
+const PIVOT: IVec2 = IVec2 { x: 120, y: 24 };
+
+fn sky() -> World {
+    let mut world = World::new(240, 160, 11);
+    fill(&mut world, IRect::new(0, 20, 239, 23), Material::Rock);
+    world
+}
+
+fn blocked(world: &World, rect: IRect) -> bool {
+    (rect.min_y..=rect.max_y).any(|y| {
+        (rect.min_x..=rect.max_x)
+            .any(|x| world.is_blocking(x, y) && world.material(x, y) != Material::Body)
+    })
+}
+
+fn point(cell: IVec2) -> FxVec2 {
+    FxVec2::new(
+        Fx::from_int(cell.x) + Fx::HALF,
+        Fx::from_int(cell.y) + Fx::HALF,
+    )
+}
+
+fn hanging(x: i32, y: i32) -> (Unit, Rope) {
+    let mut unit = Unit::new(0, 0, IVec2 { x, y }, 100);
+    unit.motion = Motion::Roped;
+    let rope = Rope {
+        unit: 0,
+        anchors: vec![Anchor {
+            cell: PIVOT,
+            hook: IVec2 {
+                x: PIVOT.x,
+                y: PIVOT.y - 1,
+            },
+            side: 0,
+        }],
+        length: (rope_center(&unit) - point(PIVOT)).length(),
+    };
+    (unit, rope)
+}
+
+fn distance(unit: &Unit, rope: &Rope) -> Fx {
+    let last = rope.anchors.last().expect("anchor");
+    (rope_center(unit) - point(last.cell)).length()
+}
+
+fn tick(world: &World, unit: &mut Unit, rope: &mut Rope, control: RopeControl) {
+    assert!(step_rope(rope, unit, world, control));
+    assert!(!blocked(world, unit.rect()), "inside terrain at {unit:?}");
+    assert!(
+        distance(unit, rope) <= rope.free() + Fx::from_int(2),
+        "stretched: {unit:?} {rope:?}"
+    );
+}
+
+#[test]
+fn the_hook_grabs_the_first_solid_cell() {
+    let mut world = sky();
+    fill(&mut world, IRect::new(0, 16, 239, 19), Material::Rock);
+    let anchor = hook_point(
+        &world,
+        IVec2 { x: 50, y: 100 },
+        FxVec2::new(Fx::ZERO, -Fx::ONE),
+    )
+    .expect("hooked");
+    assert_eq!(anchor.cell, IVec2 { x: 50, y: 24 });
+    assert_eq!(anchor.hook, IVec2 { x: 50, y: 23 });
+    assert_eq!(anchor.side, 0);
+}
+
+#[test]
+fn the_hook_ignores_units() {
+    let mut world = sky();
+    world.stamp_body(IRect::from_pos_size(48, 60, 5, 9));
+    let up = FxVec2::new(Fx::ZERO, -Fx::ONE);
+    let anchor = hook_point(&world, IVec2 { x: 50, y: 100 }, up).expect("hooked");
+    assert_eq!(anchor.hook, IVec2 { x: 50, y: 23 });
+}
+
+#[test]
+fn the_hook_misses_beyond_its_range() {
+    let mut world = World::new(240, 240, 11);
+    fill(&mut world, IRect::new(0, 20, 239, 23), Material::Rock);
+    let up = FxVec2::new(Fx::ZERO, -Fx::ONE);
+    let edge = 23 + GRAPPLE_RANGE;
+    assert!(hook_point(&world, IVec2 { x: 50, y: edge }, up).is_some());
+    assert!(hook_point(&world, IVec2 { x: 50, y: edge + 1 }, up).is_none());
+}
+
+#[test]
+fn the_hook_misses_outside_the_grid() {
+    let world = sky();
+    let right = FxVec2::new(Fx::ONE, Fx::ZERO);
+    assert!(hook_point(&world, IVec2 { x: 200, y: 100 }, right).is_none());
+}
+
+#[test]
+fn the_unit_swings_like_a_pendulum() {
+    let world = sky();
+    let (mut unit, mut rope) = hanging(66, 50);
+    let mut side = -1;
+    let mut reach = Fx::ZERO;
+    let mut reaches = Vec::new();
+    for _ in 0..600 {
+        tick(&world, &mut unit, &mut rope, RopeControl::default());
+        let offset = rope_center(&unit).x - point(PIVOT).x;
+        if offset.signum() == -side {
+            side = -side;
+            reaches.push(reach);
+            reach = Fx::ZERO;
+        }
+        reach = reach.max(offset.abs());
+    }
+    assert!(reaches.len() >= 4, "{reaches:?}");
+    assert!(
+        reaches.windows(2).all(|pair| pair[1] < pair[0]),
+        "{reaches:?}"
+    );
+}
+
+#[test]
+fn the_rope_never_stretches() {
+    let world = sky();
+    let (mut unit, mut rope) = hanging(66, 50);
+    let length = rope.length;
+    for _ in 0..1000 {
+        let right = unit.vel.x >= Fx::ZERO;
+        let control = RopeControl {
+            right,
+            left: !right,
+            ..RopeControl::default()
+        };
+        tick(&world, &mut unit, &mut rope, control);
+        assert_eq!(rope.length, length);
+    }
+}
+
+#[test]
+fn the_rope_wraps_around_a_corner_and_unwinds() {
+    let mut world = sky();
+    fill(&mut world, IRect::new(128, 40, 132, 44), Material::Rock);
+    let (mut unit, mut rope) = hanging(90, 73);
+    let length = rope.length;
+    let mut counts = vec![rope.anchors.len()];
+    for _ in 0..200 {
+        tick(&world, &mut unit, &mut rope, RopeControl::default());
+        assert_eq!(rope.length, length);
+        if counts.last() != Some(&rope.anchors.len()) {
+            counts.push(rope.anchors.len());
+        }
+    }
+    assert!(counts.starts_with(&[1, 2, 1]), "{counts:?}");
+}
+
+#[test]
+fn climbing_into_a_ceiling_never_stretches_the_rope() {
+    let mut world = sky();
+    fill(&mut world, IRect::new(118, 49, 118, 50), Material::Rock);
+    let (mut unit, mut rope) = hanging(118, 80);
+    let control = RopeControl {
+        up: true,
+        ..RopeControl::default()
+    };
+    let start = rope.length;
+    for _ in 0..200 {
+        let before = rope.length;
+        tick(&world, &mut unit, &mut rope, control);
+        assert!(rope.length <= before, "{before:?} {:?}", rope.length);
+    }
+    assert!(rope.length < start);
+    assert!(unit.rect().min_y >= 51);
+}
+
+fn roofed_map() -> World {
+    let mut world = flat_map();
+    fill(&mut world, IRect::new(100, 100, 380, 103), Material::Rock);
+    world
+}
+
+fn rope_settings() -> GameSettings {
+    let mut settings = GameSettings {
+        units_per_player: 1,
+        ..calm_settings()
+    };
+    settings.ammo[WeaponKind::Grapple.index()] = 2;
+    settings
+}
+
+fn action_game(settings: GameSettings, world: &World, first_x: i32, second_x: i32) -> Game {
+    let spawns = [
+        IVec2 { x: first_x, y: 150 },
+        IVec2 {
+            x: second_x,
+            y: 150,
+        },
+    ];
+    let mut game = Game::with_spawns(settings, 2, world, 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    game.drain_events();
+    game
+}
+
+fn command(command: Command) -> TickInput {
+    TickInput {
+        buttons: Buttons::empty(),
+        commands: vec![command],
+    }
+}
+
+fn hold_for(game: &mut Game, buttons: Buttons, ticks: u32) {
+    for _ in 0..ticks {
+        game.step(&held(buttons));
+    }
+}
+
+fn select(game: &mut Game, weapon: WeaponKind) {
+    game.step(&command(Command::SelectWeapon(weapon)));
+    assert_eq!(game.selected_weapon(), weapon);
+}
+
+fn active(game: &Game) -> usize {
+    usize::from(game.active_unit().expect("active unit"))
+}
+
+fn throw_hook(game: &mut Game, aim_ticks: u32) {
+    select(game, WeaponKind::Grapple);
+    hold_for(game, Buttons::UP, aim_ticks);
+    game.drain_events();
+    game.step(&held(Buttons::FIRE));
+}
+
+fn hooked_game_with(settings: GameSettings) -> Game {
+    let mut game = action_game(settings, &roofed_map(), 200, 280);
+    throw_hook(&mut game, 90);
+    assert!(game.rope().is_some());
+    game
+}
+
+fn hooked_game() -> Game {
+    let mut game = hooked_game_with(rope_settings());
+    game.step(&idle());
+    game
+}
+
+fn assert_released(game: &Game, id: usize) {
+    assert!(game.rope().is_none());
+    assert_ne!(game.units()[id].motion, Motion::Roped);
+    assert!(Game::load(&game.save()).is_ok());
+}
+
+#[test]
+fn a_missed_hook_costs_nothing() {
+    let mut game = action_game(rope_settings(), &roofed_map(), 200, 280);
+    let id = active(&game);
+    throw_hook(&mut game, 0);
+    let events = game.drain_events();
+    assert!(events.contains(&GameEvent::RopeMissed { unit: id as u8 }));
+    assert!(game.rope().is_none());
+    assert_eq!(game.ammo(id as u8, WeaponKind::Grapple), 2);
+    assert_eq!(game.phase(), Phase::Action);
+    assert_eq!(game.selected_weapon(), WeaponKind::Grapple);
+}
+
+#[test]
+fn a_hooked_unit_keeps_its_shot() {
+    let mut settings = rope_settings();
+    settings.ammo[WeaponKind::Grapple.index()] = 1;
+    let mut game = hooked_game_with(settings);
+    let id = active(&game);
+    let events = game.drain_events();
+    assert!(events.iter().any(|event| matches!(
+        event,
+        GameEvent::RopeHooked { unit, at } if usize::from(*unit) == id && at.y == 103
+    )));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, GameEvent::WeaponFired { .. }))
+    );
+    assert!(events.contains(&GameEvent::WeaponSelected {
+        weapon: WeaponKind::Rocket
+    }));
+    assert_eq!(game.ammo(id as u8, WeaponKind::Grapple), 0);
+    assert_eq!(game.phase(), Phase::Action);
+    assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
+    assert_eq!(game.units()[id].motion, Motion::Roped);
+    hold_for(&mut game, Buttons::FIRE, 5);
+    assert!(!game.charging());
+}
+
+#[test]
+fn the_grapple_sight_stops_at_the_hook_and_ignores_units() {
+    let mut game = action_game(rope_settings(), &roofed_map(), 200, 280);
+    let id = active(&game);
+    select(&mut game, WeaponKind::Grapple);
+    let level = sight_line(&game, &game.units()[id], None);
+    assert_eq!(level.1.x - level.0.x, GRAPPLE_RANGE);
+    hold_for(&mut game, Buttons::UP, 90);
+    let (_, to) = sight_line(&game, &game.units()[id], None);
+    assert_eq!(to.y, 103);
+}
+
+#[test]
+fn the_jump_releases_the_rope() {
+    let mut game = hooked_game();
+    let id = active(&game);
+    hold_for(&mut game, Buttons::UP, 40);
+    hold_for(&mut game, Buttons::RIGHT, 10);
+    let speed = game.units()[id].vel;
+    assert!(speed.x > Fx::ZERO);
+    game.drain_events();
+    game.step(&held(Buttons::JUMP));
+    assert!(
+        game.drain_events()
+            .contains(&GameEvent::RopeReleased { unit: id as u8 })
+    );
+    assert_released(&game, id);
+    assert_eq!(game.units()[id].motion, Motion::Airborne);
+    assert!(game.units()[id].vel.x > Fx::ZERO);
+}
+
+#[test]
+fn destroying_the_anchor_drops_the_unit() {
+    let mut game = hooked_game();
+    let id = active(&game);
+    let hook = game.rope().expect("rope").anchors[0].hook;
+    game.apply_dev(DevCommand::Explode {
+        at: hook,
+        radius: 6,
+    });
+    assert!(game.rope().is_some());
+    game.drain_events();
+    game.step(&idle());
+    assert!(
+        game.drain_events()
+            .contains(&GameEvent::RopeReleased { unit: id as u8 })
+    );
+    assert_released(&game, id);
+    assert_eq!(game.units()[id].motion, Motion::Airborne);
+}
+
+#[test]
+fn a_roped_unit_can_shoot() {
+    let mut game = hooked_game();
+    let id = active(&game);
+    let start = game.rope().expect("rope").length;
+    hold_for(&mut game, Buttons::UP, 20);
+    assert_eq!(game.units()[id].aim_degrees, 90);
+    let climbed = game.rope().expect("rope").length;
+    assert!(climbed < start);
+    hold_for(&mut game, Buttons::PRECISE | Buttons::DOWN, 90);
+    assert_eq!(game.units()[id].aim_degrees, 0);
+    hold_for(&mut game, Buttons::PRECISE | Buttons::UP, 10);
+    assert_eq!(game.units()[id].aim_degrees, 10);
+    assert_eq!(game.rope().expect("rope").length, climbed);
+    hold_for(&mut game, Buttons::FIRE, 20);
+    game.step(&idle());
+    assert_eq!(game.projectiles().len(), 1);
+    assert_eq!(game.projectiles()[0].weapon, WeaponKind::Rocket);
+    assert_eq!(game.phase(), Phase::Retreat);
+    assert!(game.rope().is_some());
+}
+
+#[test]
+fn there_is_time_to_come_down_after_the_shot() {
+    let mut game = hooked_game();
+    hold_for(&mut game, Buttons::PRECISE | Buttons::DOWN, 90);
+    hold_for(&mut game, Buttons::FIRE, 20);
+    game.step(&idle());
+    assert_eq!(game.phase(), Phase::Retreat);
+    assert!(game.phase_ticks_left() >= 590);
+    game.step(&held(Buttons::JUMP));
+    let retreat = GameSettings::ticks(game.settings().retreat_seconds);
+    assert!(game.rope().is_none());
+    assert!(game.phase_ticks_left() <= retreat);
+}
+
+#[test]
+fn an_explosion_breaks_the_hold() {
+    let mut game = hooked_game();
+    let id = active(&game);
+    let at = game.units()[id].center();
+    game.apply_dev(DevCommand::Explode { at, radius: 4 });
+    assert_released(&game, id);
+}
+
+#[test]
+fn teleporting_breaks_the_hold() {
+    let mut game = hooked_game();
+    let id = active(&game);
+    select(&mut game, WeaponKind::Teleporter);
+    game.step(&command(Command::SetTarget(IVec2 { x: 420, y: 150 })));
+    game.step(&held(Buttons::FIRE));
+    assert_released(&game, id);
+    let retreat = GameSettings::ticks(game.settings().retreat_seconds);
+    assert!(game.phase_ticks_left() <= retreat);
+}
+
+#[test]
+fn drilling_breaks_the_hold() {
+    let mut game = hooked_game();
+    let id = active(&game);
+    select(&mut game, WeaponKind::Drill);
+    game.step(&held(Buttons::FIRE));
+    assert!(game.drill().is_some());
+    assert_released(&game, id);
+}
+
+#[test]
+fn the_rope_ends_with_the_turn() {
+    let mut game = hooked_game();
+    let id = active(&game);
+    assert!(step_until(&mut game, 5000, |game| game.phase() == Phase::Resolve));
+    assert_released(&game, id);
+}
+
+#[test]
+fn a_roped_unit_is_hurt_outside_the_play_area() {
+    let island = MapSize::Small.dimensions().0;
+    let mut world = flat_map_of((island + 2 * SEA_MARGIN, 270));
+    let shore = SEA_MARGIN;
+    fill(
+        &mut world,
+        IRect::new(shore - 90, 100, shore - 20, 103),
+        Material::Rock,
+    );
+    let settings = GameSettings {
+        terrain: TerrainMode::Generated,
+        map_size: MapSize::Small,
+        ..rope_settings()
+    };
+    let mut game = action_game(settings, &world, shore + 20, shore + 20);
+    let id = active(&game);
+    assert_eq!(game.play_bounds().0, shore);
+    game.step(&held(Buttons::LEFT));
+    throw_hook(&mut game, 50);
+    assert!(game.rope().is_some(), "{:?}", game.units()[id]);
+    hold_for(&mut game, Buttons::UP, 60);
+    hold_for(&mut game, Buttons::empty(), 600);
+    assert!(game.units()[id].center().x < shore);
+    let hp = game.units()[id].hp;
+    hold_for(&mut game, Buttons::empty(), 5 * OUTSIDE_DAMAGE_TICKS);
+    assert_eq!(game.units()[id].motion, Motion::Roped);
+    assert_eq!(hp - game.units()[id].hp, 5 * OUTSIDE_DAMAGE);
+}
+
+fn pillared_map() -> World {
+    let mut world = flat_map();
+    fill(&mut world, IRect::new(60, 90, 420, 94), Material::Rock);
+    for (x, bottom) in [(150, 130), (185, 150), (245, 120), (262, 165), (310, 140)] {
+        fill(&mut world, IRect::new(x, 95, x + 3, bottom), Material::Rock);
+    }
+    for (x, y) in [(170, 140), (230, 160), (290, 125)] {
+        fill(&mut world, IRect::new(x, y, x + 5, y + 3), Material::Rock);
+    }
+    world
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn a_roped_unit_never_enters_solid_ground(
+        left in any::<bool>(),
+        aim in 45u32..=90,
+        moves in prop::collection::vec((0u16..32, 1u32..=30), 40),
+    ) {
+        let mut game = action_game(rope_settings(), &pillared_map(), 215, 280);
+        let id = active(&game);
+        if left {
+            game.step(&held(Buttons::LEFT));
+        }
+        throw_hook(&mut game, aim);
+        let mut ticks = 0;
+        for (mask, duration) in moves {
+            let pressed = [
+                Buttons::LEFT,
+                Buttons::RIGHT,
+                Buttons::UP,
+                Buttons::DOWN,
+                Buttons::PRECISE,
+            ];
+            let buttons = pressed
+                .into_iter()
+                .enumerate()
+                .filter(|&(bit, _)| mask & (1 << bit) != 0)
+                .fold(Buttons::empty(), |all, (_, button)| all | button);
+            for _ in 0..duration.min(400 - ticks) {
+                game.step(&held(buttons));
+                ticks += 1;
+                prop_assert!(!blocked(game.world(), game.units()[id].rect()));
+                if let Some(rope) = game.rope() {
+                    prop_assert!(rope.anchors.len() <= ROPE_MAX_ANCHORS);
+                }
+            }
+        }
+        prop_assert!(Game::load(&game.save()).is_ok());
+    }
+}
