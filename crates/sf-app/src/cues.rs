@@ -30,6 +30,7 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
                 Sfx::ExplosionLarge
             }),
         GameEvent::RopeHooked { .. } => Some(Sfx::GrappleHook),
+        GameEvent::RopeMissed { .. } => Some(Sfx::Shoot),
         GameEvent::Beam { .. } => Some(Sfx::XrayBeam),
         GameEvent::CloneSpawned { .. } => Some(Sfx::CloneStep),
         GameEvent::AtomicImpact { .. } => Some(Sfx::AtomicBlast),
@@ -238,6 +239,7 @@ mod tests {
                 },
                 Some(Sfx::XrayBeam),
             ),
+            (GameEvent::RopeMissed { unit: 0 }, Some(Sfx::Shoot)),
             (fired(WeaponKind::XRay), None),
             (GameEvent::CloneSpawned { unit: 0 }, Some(Sfx::CloneStep)),
             (fired(WeaponKind::Clone), None),

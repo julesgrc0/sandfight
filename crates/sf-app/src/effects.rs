@@ -140,8 +140,8 @@ impl Effects {
         self.flash_age = 0.0;
     }
 
-    pub fn flash_alpha(&self, shake_allowed: bool) -> f32 {
-        let strength = if shake_allowed { 1.0 } else { SOFT_FLASH };
+    pub fn flash_alpha(&self, full_strength: bool) -> f32 {
+        let strength = if full_strength { 1.0 } else { SOFT_FLASH };
         strength * (1.0 - self.flash_age / FLASH_SECONDS).max(0.0)
     }
 
@@ -394,7 +394,7 @@ mod tests {
             assert_eq!((first.from, first.to, first.alpha), ((1, 2), (30, 40), 1.0));
             run(&mut effects, BEAM_SECONDS / 2.0, rate);
             let middle = effects.beams()[0].alpha;
-            assert!(middle < 1.0 && middle > 0.0, "{rate}");
+            assert!((middle - 0.5).abs() < 0.05, "{rate} {middle}");
             run(&mut effects, BEAM_SECONDS / 2.0 + 0.05, rate);
             assert!(effects.beams().is_empty(), "{rate}");
         }

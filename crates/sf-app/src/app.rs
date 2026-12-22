@@ -3489,7 +3489,9 @@ impl App {
             }
         }
         draw_stats::section(Category::Effects);
-        let flash = run.effects.flash_alpha(graphics.screen_shake);
+        let flash = run
+            .effects
+            .flash_alpha(graphics.screen_shake && graphics.animations);
         if flash > 0.0 {
             let white = Color::new(255, 255, 255, (flash * 255.0).round() as u8);
             d.draw_rectangle(0, 0, screen.0, screen.1, white);

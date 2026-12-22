@@ -308,6 +308,10 @@ fn segment_length(from: (f32, f32), to: (f32, f32)) -> f32 {
     (to.0 - from.0).hypot(to.1 - from.1)
 }
 
+pub fn drawn_rope_length(free: f32, last: (f32, f32), body: (f32, f32), end: (f32, f32)) -> f32 {
+    free - segment_length(last, body) + segment_length(last, end)
+}
+
 pub fn thrown_rope(points: &[(f32, f32)], progress: f32) -> Vec<(f32, f32)> {
     let total: f32 = points
         .windows(2)
@@ -876,12 +880,17 @@ impl BattleView {
             .iter()
             .map(|anchor| (anchor.cell.x as f32 + 0.5, anchor.cell.y as f32 + 0.5))
             .collect();
+        let Some(&last) = anchors.last() else {
+            return;
+        };
         let center = rope_center(unit);
+        let body = (center.x.to_f32(), center.y.to_f32());
         let ahead = frame.blend.map_or((0.0, 0.0), |blend| {
             blend.motion.unit_lead(unit, blend.alpha)
         });
-        let end = (center.x.to_f32() + ahead.0, center.y.to_f32() + ahead.1);
-        let mut points = rope_points(&anchors, end, rope.free().to_f32());
+        let end = (body.0 + ahead.0, body.1 + ahead.1);
+        let length = drawn_rope_length(rope.free().to_f32(), last, body, end);
+        let mut points = rope_points(&anchors, end, length);
         let progress = frame.effects.rope_progress();
         if progress < 1.0 {
             points = thrown_rope(&points, progress);
@@ -956,14 +965,19 @@ impl BattleView {
             let position = (
                 origin.0 + (width as f32 * zoom).round() as i32 / 2
                     - ui.text_width(&label, label_scale) / 2,
-                origin.1 - ui.text_size(label_scale) - gap,
+                origin.1 - 2 * (ui.text_size(label_scale) + gap),
             );
             draw_outlined(
                 d,
                 ui,
                 &label,
                 position,
-                hp_label_style(self.team_color(body.player), label_scale),
+                OutlineStyle {
+                    scale: label_scale,
+                    gap: label_scale,
+                    tint: theme().accent,
+                    outline: theme().background,
+                },
             );
         }
     }
@@ -1840,6 +1854,20 @@ mod tests {
         assert_eq!(slack[5], (24.5, 8.5));
         assert_eq!(slack[9], (28.5, 5.5));
         assert!(slack[3].1 > 5.5 && slack[3].1 < 8.5);
+    }
+
+    #[test]
+    fn the_drawn_slack_is_that_of_the_simulated_position() {
+        let last = (10.0, 0.0);
+        let body = (10.0, 8.0);
+        assert_eq!(drawn_rope_length(8.0, last, body, body), 8.0);
+        assert_eq!(drawn_rope_length(8.0, last, body, (10.0, 7.25)), 7.25);
+        assert_eq!(drawn_rope_length(11.0, last, body, (10.0, 7.25)), 10.25);
+        let taut = drawn_rope_length(8.0, last, body, (10.0, 7.25));
+        assert_eq!(
+            rope_points(&[last], (10.0, 7.25), taut),
+            [last, (10.0, 7.25)]
+        );
     }
 
     #[test]
