@@ -91,3 +91,47 @@ kghigk
 kiiiik
 kgighk
 kkkkkk
+
+sprite weapon_grapple 7 5 1
+...kkkm
+...kmk.
+pqpmmmm
+...knk.
+...kkkn
+
+sprite weapon_time_pill 6 4 1
+.kkkk.
+kuuyyk
+kvvzzk
+.kkkk.
+
+sprite weapon_atomic_bomb 5 8 1
+k.k.k
+kkkkk
+.kik.
+kmnok
+kyyzk
+kmnok
+knook
+.kkk.
+
+sprite weapon_xray 9 4 1
+......kkk
+kkkkkkkwk
+kghhiikuk
+kkkk..kkk
+
+sprite weapon_clone 5 6 1
+.kkk.
+kGGGk
+kwGwk
+kGGHk
+.kHk.
+.kkk.
+
+sprite weapon_frag_grenade 5 5 1
+.kmky
+kGkHk
+kkkkk
+kHkHk
+.kkk.

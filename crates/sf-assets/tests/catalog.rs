@@ -6,7 +6,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 85] = [
+const EXPECTED: [ExpectedSprite; 101] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -71,6 +71,30 @@ const EXPECTED: [ExpectedSprite; 85] = [
         1,
         false,
     ),
+    (SpriteId::WeaponGrapple, "weapon_grapple", (7, 5), 1, false),
+    (
+        SpriteId::WeaponTimePill,
+        "weapon_time_pill",
+        (6, 4),
+        1,
+        false,
+    ),
+    (
+        SpriteId::WeaponAtomicBomb,
+        "weapon_atomic_bomb",
+        (5, 8),
+        1,
+        false,
+    ),
+    (SpriteId::WeaponXray, "weapon_xray", (9, 4), 1, false),
+    (SpriteId::WeaponClone, "weapon_clone", (5, 6), 1, false),
+    (
+        SpriteId::WeaponFragGrenade,
+        "weapon_frag_grenade",
+        (5, 5),
+        1,
+        false,
+    ),
     (SpriteId::CardRocket, "card_rocket", (12, 12), 1, false),
     (SpriteId::CardGrenade, "card_grenade", (12, 12), 1, false),
     (SpriteId::CardRifle, "card_rifle", (12, 12), 1, false),
@@ -115,6 +139,24 @@ const EXPECTED: [ExpectedSprite; 85] = [
     (SpriteId::CardMine, "card_mine", (12, 12), 1, false),
     (SpriteId::CardRockWall, "card_rock_wall", (12, 12), 1, false),
     (SpriteId::CardFist, "card_fist", (12, 12), 1, false),
+    (SpriteId::CardGrapple, "card_grapple", (12, 12), 1, false),
+    (SpriteId::CardTimePill, "card_time_pill", (12, 12), 1, false),
+    (
+        SpriteId::CardAtomicBomb,
+        "card_atomic_bomb",
+        (12, 12),
+        1,
+        false,
+    ),
+    (SpriteId::CardXray, "card_xray", (12, 12), 1, false),
+    (SpriteId::CardClone, "card_clone", (12, 12), 1, false),
+    (
+        SpriteId::CardFragGrenade,
+        "card_frag_grenade",
+        (12, 12),
+        1,
+        false,
+    ),
     (SpriteId::ProjRocket, "proj_rocket", (6, 3), 2, false),
     (SpriteId::ProjMissile, "proj_missile", (3, 6), 2, false),
     (
@@ -125,6 +167,8 @@ const EXPECTED: [ExpectedSprite; 85] = [
         false,
     ),
     (SpriteId::ProjMineArmed, "proj_mine_armed", (6, 3), 2, false),
+    (SpriteId::ProjAtomic, "proj_atomic", (5, 9), 2, false),
+    (SpriteId::ProjShard, "proj_shard", (2, 2), 1, false),
     (SpriteId::CrateWeapon, "crate_weapon", (9, 9), 1, false),
     (SpriteId::CrateHealth, "crate_health", (9, 9), 1, false),
     (SpriteId::Parachute, "parachute", (11, 7), 1, false),
@@ -154,6 +198,14 @@ const EXPECTED: [ExpectedSprite; 85] = [
         false,
     ),
     (SpriteId::PlaneJet, "plane_jet", (32, 12), 2, true),
+    (SpriteId::PlaneBomber, "plane_bomber", (56, 20), 2, true),
+    (
+        SpriteId::PlaneBomberOpen,
+        "plane_bomber_open",
+        (56, 20),
+        2,
+        true,
+    ),
     (SpriteId::SkyGull, "sky_gull", (7, 3), 2, false),
     (SpriteId::SkyGoose, "sky_goose", (7, 4), 2, false),
     (SpriteId::SkyBat, "sky_bat", (7, 4), 2, false),
@@ -227,7 +279,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 85);
+    assert_eq!(file_names.len(), 101);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED
@@ -245,6 +297,8 @@ fn planes_dwarf_the_units() {
         SpriteId::PlaneCargo,
         SpriteId::PlaneCargoOpen,
         SpriteId::PlaneJet,
+        SpriteId::PlaneBomber,
+        SpriteId::PlaneBomberOpen,
     ] {
         let plane = catalog.sprite(id);
         assert!(plane.height as f32 > unit_height, "{}", id.name());
@@ -281,6 +335,13 @@ fn units_use_team_colors() {
 #[test]
 fn frames_differ() {
     let catalog = Catalog::load();
+    for id in [
+        SpriteId::ProjAtomic,
+        SpriteId::PlaneBomber,
+        SpriteId::PlaneBomberOpen,
+    ] {
+        assert_eq!(catalog.sprite(id).frames.len(), 2, "{}", id.name());
+    }
     for id in SpriteId::ALL {
         let frame_count = catalog.sprite(id).frames.len();
         if frame_count < 2 {
@@ -290,6 +351,44 @@ fn frames_differ() {
             let current = catalog.render(id, frame, Team::Red);
             let next = catalog.render(id, frame + 1, Team::Red);
             assert_ne!(current, next, "{} {frame}", id.name());
+        }
+    }
+}
+
+#[test]
+fn the_bomber_is_bigger_than_the_cargo_plane() {
+    let catalog = Catalog::load();
+    let cargo = catalog.sprite(SpriteId::PlaneCargo);
+    let bomber = catalog.sprite(SpriteId::PlaneBomber);
+    assert!(bomber.width > cargo.width);
+    assert!(bomber.height > cargo.height);
+}
+
+#[test]
+fn an_open_bay_changes_the_bomber() {
+    let catalog = Catalog::load();
+    assert_ne!(
+        catalog.render(SpriteId::PlaneBomberOpen, 0, Team::Red),
+        catalog.render(SpriteId::PlaneBomber, 0, Team::Red)
+    );
+}
+
+#[test]
+fn every_weapon_card_is_distinct() {
+    let catalog = Catalog::load();
+    let cards: Vec<SpriteId> = SpriteId::ALL
+        .into_iter()
+        .filter(|id| id.name().starts_with("card_"))
+        .collect();
+    for (index, &first) in cards.iter().enumerate() {
+        for &second in &cards[index + 1..] {
+            assert_ne!(
+                catalog.render(first, 0, Team::Red),
+                catalog.render(second, 0, Team::Red),
+                "{} {}",
+                first.name(),
+                second.name()
+            );
         }
     }
 }
