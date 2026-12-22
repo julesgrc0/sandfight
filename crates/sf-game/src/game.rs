@@ -11,12 +11,13 @@ use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
 use crate::tuning::{
-    AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, DRILL_TICKS,
-    DRILL_TICKS_PER_ROW, DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, LAUNCH_OFFSET,
-    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
-    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE,
-    SHARD_KNOCKBACK, SHARD_RADIUS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE,
-    SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
+    AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
+    ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, DRILL_TICKS, DRILL_TICKS_PER_ROW,
+    DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS,
+    MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS,
+    RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK,
+    SHARD_RADIUS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS,
+    TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::weapon::{Behavior, WeaponKind};
@@ -439,6 +440,11 @@ impl Game {
                     self.call_airstrike(index, target);
                 }
             }
+            Behavior::Atomic => {
+                if let Some(target) = target {
+                    self.call_bomber(index, target);
+                }
+            }
             _ => {}
         }
     }
@@ -577,6 +583,13 @@ impl Game {
             })
             .collect();
         self.launch_from_nearest_edge(FlyoverKind::Strike { owner }, cargo);
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn call_bomber(&mut self, index: usize, target: IVec2) {
+        let owner = self.units[index].id;
+        let cargo = vec![Cargo::Atomic { x: target.x }];
+        self.launch_from_nearest_edge(FlyoverKind::Bomber { owner }, cargo);
         self.finish_shot(index, self.selected_weapon);
     }
 
@@ -827,9 +840,49 @@ impl Game {
             });
             return;
         }
+        if weapon.behavior() == Behavior::Atomic {
+            self.detonate_atomic(projectile.owner, at);
+            return;
+        }
         self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);
         if weapon == WeaponKind::FragGrenade {
             self.scatter_shards(projectile.owner, at);
+        }
+    }
+
+    fn detonate_atomic(&mut self, owner: u8, at: IVec2) {
+        let spec = WeaponKind::AtomicBomb.spec();
+        let by = Some(owner);
+        self.events
+            .push(GameEvent::AtomicImpact { x: at.x, y: at.y });
+        self.kill_direct_hits(at, by);
+        self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);
+        self.world
+            .spawn_blob(at.x, at.y, ATOMIC_ACID_RADIUS, Material::Acid);
+        for dx in ATOMIC_FALLOUT {
+            let (x, y) = (at.x + dx, at.y - ATOMIC_FALLOUT_RISE);
+            if self.world.in_bounds(x, y) {
+                self.world
+                    .spawn_blob(x, y, ATOMIC_FALLOUT_RADIUS, Material::Acid);
+            }
+        }
+    }
+
+    fn kill_direct_hits(&mut self, at: IVec2, by: Option<u8>) {
+        for unit in self.units.iter_mut().filter(|unit| {
+            unit.alive
+                && unit.motion != Motion::Aboard
+                && unit.rect().expand(1).contains(at.x, at.y)
+        }) {
+            let amount = unit.hp;
+            unit.last_attacker = by;
+            unit.apply_damage(amount);
+            self.events.push(GameEvent::UnitDamaged {
+                unit: unit.id,
+                amount,
+                by,
+            });
+            self.events.push(GameEvent::UnitDied { unit: unit.id, by });
         }
     }
 

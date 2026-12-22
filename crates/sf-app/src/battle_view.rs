@@ -35,9 +35,9 @@ use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
 use sf_assets::skin::{HEAD_ROOM, Skin};
 use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_game::{
-    Aiming, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing, Flyover,
-    FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase, Season,
-    UNIT_HEIGHT, WeaponKind, cargo_bay_row,
+    Aiming, BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing,
+    Flyover, FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
+    Season, UNIT_HEIGHT, WeaponKind, cargo_bay_row, cargo_top,
 };
 use std::cell::RefCell;
 
@@ -51,6 +51,8 @@ const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
 const MENU_RISE: i32 = 6;
 const TRAIL_LIGHTEN: f32 = 0.55;
 pub(crate) const PLANE_FRAME_SECONDS: f32 = 0.1;
+const ATOMIC_BAY_DEPTH: i32 = 16;
+const ATOMIC_BAY_DROP: i32 = 13;
 const BURN_TINT: Rgba = Rgba {
     r: 255,
     g: 150,
@@ -289,6 +291,7 @@ pub fn plane_spots(
             let sprite_height = match flyover.kind {
                 FlyoverKind::Transport | FlyoverKind::Supply => CARGO_HEIGHT as f32,
                 FlyoverKind::Strike { .. } => JET_HEIGHT as f32,
+                FlyoverKind::Bomber { .. } => BOMBER_HEIGHT as f32,
             };
             PlaneSpot {
                 x: plane_center_x(flyover, tick, width, alpha),
@@ -303,6 +306,8 @@ pub fn plane_sprite(kind: FlyoverKind, bay_open: bool) -> SpriteId {
         FlyoverKind::Transport | FlyoverKind::Supply if bay_open => SpriteId::PlaneCargoOpen,
         FlyoverKind::Transport | FlyoverKind::Supply => SpriteId::PlaneCargo,
         FlyoverKind::Strike { .. } => SpriteId::PlaneJet,
+        FlyoverKind::Bomber { .. } if bay_open => SpriteId::PlaneBomberOpen,
+        FlyoverKind::Bomber { .. } => SpriteId::PlaneBomber,
     }
 }
 
@@ -923,7 +928,7 @@ impl BattleView {
             let id = plane_sprite(flyover.kind, bay.open);
             let team = match flyover.kind {
                 FlyoverKind::Transport | FlyoverKind::Supply => 0,
-                FlyoverKind::Strike { owner } => game
+                FlyoverKind::Strike { owner } | FlyoverKind::Bomber { owner } => game
                     .units()
                     .get(usize::from(owner))
                     .map_or(0, |unit| self.team_index(unit.player)),
@@ -992,6 +997,19 @@ impl BattleView {
                 );
             }
             Cargo::Missile { .. } => {}
+            Cargo::Atomic { .. } => {
+                let sprite = SpriteId::ProjAtomic;
+                let (width, height) = self.sprite_size(sprite);
+                let bottom = cargo_top(game.world().height())
+                    + ATOMIC_BAY_DEPTH
+                    + emerging.percent * ATOMIC_BAY_DROP / 100;
+                let origin = to_screen((column - width / 2, bottom - height));
+                self.draw_sprite(
+                    d,
+                    sprite,
+                    &Placement::neutral(self.animation(sprite, tick), origin, zoom),
+                );
+            }
         }
     }
 
@@ -1393,7 +1411,7 @@ impl BattleView {
 mod tests {
     use super::*;
     use sf_game::Cargo;
-    use sf_game::tuning::{cargo_top, jet_top};
+    use sf_game::tuning::{BOMBER_HEIGHT, cargo_top, jet_top};
 
     #[test]
     fn outline_surrounds_text_on_four_sides() {
@@ -1473,6 +1491,14 @@ mod tests {
             plane_sprite(FlyoverKind::Strike { owner: 0 }, true),
             SpriteId::PlaneJet
         );
+        assert_eq!(
+            plane_sprite(FlyoverKind::Bomber { owner: 0 }, false),
+            SpriteId::PlaneBomber
+        );
+        assert_eq!(
+            plane_sprite(FlyoverKind::Bomber { owner: 0 }, true),
+            SpriteId::PlaneBomberOpen
+        );
     }
 
     #[test]
@@ -1500,6 +1526,15 @@ mod tests {
         );
         assert_eq!(spots[1].x, plane_center_x(&jet, 40, 400, 0.0));
         assert_eq!(spots[1].y, jet_top(300) as f32 + JET_HEIGHT as f32 / 2.0);
+        let bomber = Flyover {
+            kind: FlyoverKind::Bomber { owner: 0 },
+            ..flyover(true)
+        };
+        let spots = plane_spots(&[bomber], 40, 400, 300, 0.0);
+        assert_eq!(
+            spots[0].y,
+            cargo_top(300) as f32 + BOMBER_HEIGHT as f32 / 2.0
+        );
         assert!(plane_spots(&[], 40, 400, 300, 0.0).is_empty());
     }
 

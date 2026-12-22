@@ -1,6 +1,7 @@
 mod support;
 
 use sf_core::{FxVec2, IRect, IVec2};
+use sf_game::tuning::{ACID_DAMAGE, MAX_HP};
 use sf_game::{
     Buttons, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Motion, Phase, TickInput,
     Unit, WeaponKind, sight_line, xray_end, xray_targets,
@@ -305,4 +306,232 @@ fn the_xray_ignores_the_dead_and_the_passengers() {
     units[2].motion = Motion::Aboard;
     let (from, to) = (units[0].center(), IVec2 { x: 200, y: 14 });
     assert_eq!(xray_targets(&units, 0, from, to), [3]);
+}
+
+fn sturdy_squads() -> GameSettings {
+    GameSettings {
+        units_per_player: 2,
+        unit_hp: MAX_HP,
+        ..settings()
+    }
+}
+
+fn drop_bomb(game: &mut Game, target: IVec2) {
+    game.step(&command(Command::SetTarget(target)));
+    game.step(&held(Buttons::FIRE));
+}
+
+fn until_turn_end(game: &mut Game) -> Vec<GameEvent> {
+    let mut events = game.drain_events();
+    for _ in 0..3000 {
+        if over(&events) {
+            return events;
+        }
+        game.step(&idle());
+        events.extend(game.drain_events());
+    }
+    panic!("the turn never ended");
+}
+
+fn over(events: &[GameEvent]) -> bool {
+    events.iter().any(|event| {
+        matches!(
+            event,
+            GameEvent::TurnStarted { .. } | GameEvent::RoundOver { .. }
+        )
+    })
+}
+
+fn until_impact(game: &mut Game) -> (IVec2, Vec<GameEvent>) {
+    let mut events = game.drain_events();
+    for _ in 0..3000 {
+        game.step(&idle());
+        let fresh = game.drain_events();
+        let at = impacts(&fresh).first().copied();
+        events.extend(fresh);
+        if let Some(at) = at {
+            return (at, events);
+        }
+    }
+    panic!("the bomb never landed");
+}
+
+fn impacts(events: &[GameEvent]) -> Vec<IVec2> {
+    events
+        .iter()
+        .filter_map(|event| match *event {
+            GameEvent::AtomicImpact { x, y } => Some(IVec2 { x, y }),
+            _ => None,
+        })
+        .collect()
+}
+
+fn amounts(events: &[GameEvent], victim: u8) -> Vec<i32> {
+    events
+        .iter()
+        .filter_map(|event| match *event {
+            GameEvent::UnitDamaged { unit, amount, .. } if unit == victim => Some(amount),
+            _ => None,
+        })
+        .collect()
+}
+
+fn acid_cells(world: &World) -> u32 {
+    world.count_in_rect(world.bounds(), |material| material == Material::Acid)
+}
+
+fn above_ground(world: &World, x: i32) -> IVec2 {
+    IVec2 {
+        x,
+        y: world.height() - GROUND_OFFSET - 5,
+    }
+}
+
+fn near_miss() -> Game {
+    let mut game = armed_game(
+        sturdy_squads(),
+        &flat_map(),
+        &[40, 440, 258, 278],
+        WeaponKind::AtomicBomb,
+    );
+    let target = above_ground(game.world(), 240);
+    drop_bomb(&mut game, target);
+    game
+}
+
+#[test]
+fn a_direct_hit_kills_a_full_health_unit() {
+    let mut game = armed_game(
+        sturdy_squads(),
+        &flat_map(),
+        &[60, 130, 300, 420],
+        WeaponKind::AtomicBomb,
+    );
+    assert_eq!(game.units()[2].hp, MAX_HP);
+    let target = game.units()[2].center();
+    drop_bomb(&mut game, target);
+    let (_, events) = until_impact(&mut game);
+    let hit = events
+        .iter()
+        .position(|event| {
+            *event
+                == GameEvent::UnitDamaged {
+                    unit: 2,
+                    amount: MAX_HP,
+                    by: Some(0),
+                }
+        })
+        .expect("direct hit");
+    assert_eq!(
+        events[hit + 1],
+        GameEvent::UnitDied {
+            unit: 2,
+            by: Some(0)
+        }
+    );
+    assert_eq!(amounts(&events, 2), [MAX_HP]);
+    assert!(!game.units()[2].alive);
+}
+
+#[test]
+fn a_near_miss_hurts_by_distance() {
+    let mut game = near_miss();
+    let (at, events) = until_impact(&mut game);
+    assert_eq!(at.x, 240);
+    let near = amounts(&events, 2);
+    let far = amounts(&events, 3);
+    assert_eq!((near.len(), far.len()), (1, 1), "{near:?} {far:?}");
+    assert!(near[0] > far[0] && far[0] > 0, "{near:?} {far:?}");
+    assert!(game.units()[2].alive && game.units()[3].alive);
+}
+
+#[test]
+fn acid_remains_after_the_blast() {
+    let mut game = near_miss();
+    until_impact(&mut game);
+    for _ in 0..60 {
+        game.step(&idle());
+    }
+    assert!(acid_cells(game.world()) > 0);
+}
+
+#[test]
+fn acid_damage_is_credited_to_the_bomber() {
+    let mut game = near_miss();
+    let (_, mut events) = until_impact(&mut game);
+    let mut burns = Vec::new();
+    for _ in 0..3000 {
+        if over(&events) {
+            break;
+        }
+        game.step(&idle());
+        events = game.drain_events();
+        for event in &events {
+            if let GameEvent::UnitDamaged { unit, amount, by } = *event {
+                let around = game.units()[usize::from(unit)].rect().expand(1);
+                let soaked = game
+                    .world()
+                    .count_in_rect(around, |material| material == Material::Acid);
+                if amount == ACID_DAMAGE && soaked > 0 {
+                    burns.push(by);
+                }
+            }
+        }
+    }
+    assert!(!burns.is_empty());
+    assert!(burns.iter().all(|&by| by == Some(0)), "{burns:?}");
+}
+
+#[test]
+fn the_bomber_drops_over_the_target() {
+    let huge = GameSettings {
+        map_size: MapSize::Huge,
+        ..settings()
+    };
+    let cases = [
+        (settings(), flat_map(), [100, 300], [3, 240, 476]),
+        (huge, flat_map_of((1600, 648)), [400, 1200], [3, 800, 1596]),
+    ];
+    for (settings, map, spawns, targets) in cases {
+        for x in targets {
+            let mut game = armed_game(settings.clone(), &map, &spawns, WeaponKind::AtomicBomb);
+            let target = above_ground(game.world(), x);
+            drop_bomb(&mut game, target);
+            let (at, _) = until_impact(&mut game);
+            assert_eq!(at.x, x);
+        }
+    }
+}
+
+#[test]
+fn a_bomb_at_the_map_corner_is_safe() {
+    let map = flat_map();
+    let right = IVec2 {
+        x: map.width() - 1,
+        y: map.height() - 1,
+    };
+    for target in [IVec2 { x: 0, y: 0 }, right] {
+        let mut game = armed_game(settings(), &map, &[100, 300], WeaponKind::AtomicBomb);
+        drop_bomb(&mut game, target);
+        let events = until_turn_end(&mut game);
+        let landed = impacts(&events);
+        assert_eq!(landed.len(), 1, "{target:?}");
+        assert_eq!(landed[0].x, target.x);
+    }
+}
+
+#[test]
+fn the_turn_waits_for_the_bomber() {
+    let huge = GameSettings {
+        map_size: MapSize::Huge,
+        retreat_seconds: 0,
+        ..settings()
+    };
+    let mut map = World::new(1600, 648, 11);
+    fill(&mut map, IRect::new(0, 640, 1599, 647), Material::Rock);
+    let mut game = armed_game(huge, &map, &[400, 1200], WeaponKind::AtomicBomb);
+    drop_bomb(&mut game, IVec2 { x: 800, y: 600 });
+    assert!(step_until(&mut game, 5, |game| game.phase() == Phase::Resolve));
+    let events = until_turn_end(&mut game);
+    assert_eq!(impacts(&events).len(), 1);
 }

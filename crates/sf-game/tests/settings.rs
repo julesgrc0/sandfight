@@ -31,12 +31,8 @@ const NEW_WEAPONS: [WeaponKind; 6] = [
     WeaponKind::FragGrenade,
 ];
 
-const LOCKED_WEAPONS: [WeaponKind; 4] = [
-    WeaponKind::Grapple,
-    WeaponKind::TimePill,
-    WeaponKind::AtomicBomb,
-    WeaponKind::Clone,
-];
+const LOCKED_WEAPONS: [WeaponKind; 3] =
+    [WeaponKind::Grapple, WeaponKind::TimePill, WeaponKind::Clone];
 
 fn reachable(count: i8) -> [i8; WeaponKind::COUNT] {
     WeaponKind::ALL.map(|weapon| if weapon.available() { count } else { 0 })

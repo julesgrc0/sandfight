@@ -3,6 +3,7 @@ use crate::game::Game;
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::scene::MapScene;
+use crate::tuning::PLANE_MARGIN;
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, StateHasher};
@@ -162,11 +163,18 @@ impl Game {
     }
 
     fn flyovers_consistent(&self) -> bool {
+        let columns = -PLANE_MARGIN..=self.world.width() + PLANE_MARGIN;
         self.flyovers.iter().all(|flyover| {
-            flyover.cargo.iter().all(|item| match *item {
-                Cargo::Unit(id) => usize::from(id) < self.units.len(),
-                _ => true,
-            })
+            flyover.started <= self.tick
+                && flyover
+                    .released_at
+                    .is_none_or(|at| (flyover.started..=self.tick).contains(&at))
+                && flyover.cargo.iter().all(|item| match *item {
+                    Cargo::Unit(id) => usize::from(id) < self.units.len(),
+                    Cargo::Crate { x, .. } | Cargo::Missile { x } | Cargo::Atomic { x } => {
+                        columns.contains(&x)
+                    }
+                })
         })
     }
 
@@ -178,8 +186,8 @@ impl Game {
                 .iter()
                 .all(|projectile| known(projectile.owner))
             && self.flyovers.iter().all(|flyover| match flyover.kind {
-                FlyoverKind::Strike { owner } => known(owner),
-                _ => true,
+                FlyoverKind::Strike { owner } | FlyoverKind::Bomber { owner } => known(owner),
+                FlyoverKind::Transport | FlyoverKind::Supply => true,
             })
     }
 
@@ -285,6 +293,10 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
             hasher.write_u8(2);
             hasher.write_u8(owner);
         }
+        FlyoverKind::Bomber { owner } => {
+            hasher.write_u8(3);
+            hasher.write_u8(owner);
+        }
     }
     hasher.write_u64(flyover.started);
     hasher.write_u8(u8::from(flyover.from_left));
@@ -307,7 +319,18 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
                 hasher.write_u8(2);
                 hasher.write_i32(x);
             }
+            Cargo::Atomic { x } => {
+                hasher.write_u8(3);
+                hasher.write_i32(x);
+            }
         }
+    }
+    match flyover.released_at {
+        Some(at) => {
+            hasher.write_u8(1);
+            hasher.write_u64(at);
+        }
+        None => hasher.write_u8(0),
     }
 }
 
@@ -330,7 +353,9 @@ fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
 #[cfg(test)]
 mod tests {
     use crate::flyover::{Cargo, FlyoverKind};
+    use crate::objects::CrateKind;
     use crate::projectile::Projectile;
+    use crate::tuning::PLANE_MARGIN;
     use crate::{Game, GameSettings, LoadError, Unit, WeaponKind};
     use sf_core::IVec2;
     use sf_sim::World;
@@ -422,6 +447,70 @@ mod tests {
         assert_corrupt(&game);
     }
 
+    fn bombing_game() -> Game {
+        let mut game = manned_game();
+        game.tick = 10;
+        game.launch_flyover(
+            FlyoverKind::Bomber { owner: 0 },
+            true,
+            vec![Cargo::Atomic { x: 0 }],
+        );
+        assert!(Game::load(&game.save()).is_ok());
+        game
+    }
+
+    #[test]
+    fn load_rejects_a_plane_from_the_future() {
+        let mut game = bombing_game();
+        game.flyovers[0].started = game.tick + 1;
+        assert_corrupt(&game);
+    }
+
+    #[test]
+    fn load_rejects_an_impossible_release() {
+        let mut game = bombing_game();
+        for at in [game.flyovers[0].started, game.tick] {
+            game.flyovers[0].released_at = Some(at);
+            assert!(Game::load(&game.save()).is_ok());
+        }
+        game.tick = 20;
+        for at in [9, 21] {
+            game.flyovers[0].released_at = Some(at);
+            assert_corrupt(&game);
+        }
+    }
+
+    #[test]
+    fn load_rejects_cargo_far_outside() {
+        let mut game = bombing_game();
+        let width = game.world.width();
+        let kind = CrateKind::Health;
+        let cargoes: [fn(CrateKind, i32) -> Cargo; 3] = [
+            |_, x| Cargo::Atomic { x },
+            |_, x| Cargo::Missile { x },
+            |kind, x| Cargo::Crate { kind, x },
+        ];
+        for cargo in cargoes {
+            for x in [-PLANE_MARGIN, width + PLANE_MARGIN] {
+                game.flyovers[0].cargo = vec![cargo(kind, x)];
+                assert!(Game::load(&game.save()).is_ok(), "{x}");
+            }
+            for x in [-PLANE_MARGIN - 1, width + PLANE_MARGIN + 1] {
+                game.flyovers[0].cargo = vec![cargo(kind, x)];
+                assert_corrupt(&game);
+            }
+        }
+    }
+
+    #[test]
+    fn load_rejects_an_unknown_bomber_owner() {
+        let mut game = bombing_game();
+        game.flyovers[0].kind = FlyoverKind::Bomber {
+            owner: unknown_unit(&game),
+        };
+        assert_corrupt(&game);
+    }
+
     #[test]
     fn load_rejects_an_inventory_table_of_the_wrong_length() {
         let game = manned_game();
@@ -445,10 +534,12 @@ mod tests {
             fuse: None,
             shard: false,
         });
-        let changes: [fn(&mut Game); 3] = [
+        game.launch_flyover(FlyoverKind::Supply, true, Vec::new());
+        let changes: [fn(&mut Game); 4] = [
             |game| game.units[0].last_attacker = Some(0),
             |game| game.units[0].buried_ticks = 1,
             |game| game.projectiles[0].shard = true,
+            |game| game.flyovers[0].released_at = Some(0),
         ];
         for change in changes {
             let mut changed = game.clone();

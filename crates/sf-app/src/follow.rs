@@ -1,5 +1,5 @@
 use crate::anim::Spring;
-use sf_game::{FlyoverKind, Game, Phase};
+use sf_game::{Flyover, FlyoverKind, Game, Phase};
 
 const PROJECTILE_RATE: f32 = 20.0;
 const UNIT_RATE: f32 = 12.0;
@@ -34,15 +34,24 @@ fn flyover_target(game: &Game, kind: impl Fn(FlyoverKind) -> bool) -> Option<(f3
         })
 }
 
+fn is_loaded_attacker(flyover: &Flyover) -> bool {
+    matches!(
+        flyover.kind,
+        FlyoverKind::Strike { .. } | FlyoverKind::Bomber { .. }
+    ) && !flyover.cargo.is_empty()
+}
+
 fn target_of(game: &Game) -> ((f32, f32), f32) {
     if game.phase() == Phase::Drop
         && let Some(point) = flyover_target(game, |kind| kind == FlyoverKind::Transport)
     {
         return (point, UNIT_RATE);
     }
-    if let Some(flyover) = game.flyovers().iter().find(|flyover| {
-        matches!(flyover.kind, FlyoverKind::Strike { .. }) && !flyover.cargo.is_empty()
-    }) {
+    if let Some(flyover) = game
+        .flyovers()
+        .iter()
+        .find(|flyover| is_loaded_attacker(flyover))
+    {
         let width = game.world().width();
         let point = (
             flyover.center_x(game.tick(), width) as f32,
@@ -71,10 +80,7 @@ fn target_of(game: &Game) -> ((f32, f32), f32) {
 }
 
 pub fn shot_in_flight(game: &Game) -> bool {
-    !game.projectiles().is_empty()
-        || game.flyovers().iter().any(|flyover| {
-            matches!(flyover.kind, FlyoverKind::Strike { .. }) && !flyover.cargo.is_empty()
-        })
+    !game.projectiles().is_empty() || game.flyovers().iter().any(is_loaded_attacker)
 }
 
 pub fn transport_in_view(game: &Game) -> bool {
@@ -265,6 +271,32 @@ mod tests {
             }
         }
         panic!("the jet never released a missile");
+    }
+
+    #[test]
+    fn camera_follows_the_bomber_until_release() {
+        let mut game = game_in_action();
+        let command = |command| TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![command],
+        };
+        game.step(&command(Command::SelectWeapon(WeaponKind::AtomicBomb)));
+        game.step(&command(Command::SetTarget(IVec2 { x: 80, y: 40 })));
+        game.step(&TickInput {
+            buttons: Buttons::FIRE,
+            commands: Vec::new(),
+        });
+        assert!(shot_in_flight(&game));
+        let flyover = game.flyovers()[0].clone();
+        assert!(matches!(flyover.kind, FlyoverKind::Bomber { .. }));
+        let mut follow = Follow::new();
+        assert_eq!(
+            follow.update(&game, 2.0, false, (0.0, 0.0), (0.0, 0.0)),
+            (
+                flyover.center_x(game.tick(), game.world().width()) as f32,
+                (flyover.top(game.world().height()) + 20) as f32
+            )
+        );
     }
 
     #[test]

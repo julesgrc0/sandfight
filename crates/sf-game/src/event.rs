@@ -51,6 +51,10 @@ pub enum GameEvent {
         from: IVec2,
         to: IVec2,
     },
+    AtomicImpact {
+        x: i32,
+        y: i32,
+    },
     Fragmented {
         x: i32,
         y: i32,

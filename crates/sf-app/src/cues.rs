@@ -10,12 +10,14 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
     match event {
         GameEvent::TurnStarted { .. } => Some(Sfx::TurnStart),
         GameEvent::WeaponFired { weapon, .. } => match weapon {
-            WeaponKind::Airstrike => None,
+            WeaponKind::Airstrike | WeaponKind::AtomicBomb => None,
             WeaponKind::Rocket => Some(Sfx::RocketLaunch),
             _ => Some(Sfx::Shoot),
         },
         GameEvent::FlyoverStarted { kind } => Some(match kind {
-            FlyoverKind::Transport | FlyoverKind::Supply => Sfx::PlaneDrone,
+            FlyoverKind::Transport | FlyoverKind::Supply | FlyoverKind::Bomber { .. } => {
+                Sfx::PlaneDrone
+            }
             FlyoverKind::Strike { .. } => Sfx::JetPass,
         }),
         GameEvent::Explosion { radius, .. } => Some(if *radius < LARGE_EXPLOSION_RADIUS {
@@ -151,6 +153,17 @@ mod tests {
         assert_eq!(
             cue_for(&started(FlyoverKind::Strike { owner: 0 })),
             Some(Sfx::JetPass)
+        );
+        assert_eq!(
+            cue_for(&started(FlyoverKind::Bomber { owner: 0 })),
+            Some(Sfx::PlaneDrone)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::WeaponFired {
+                unit: 0,
+                weapon: WeaponKind::AtomicBomb
+            }),
+            None
         );
         assert_eq!(
             cue_for(&GameEvent::WeaponFired {
