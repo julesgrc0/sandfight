@@ -24,11 +24,13 @@ const BUOY_IDS: [SpriteId; 3] = [
     SpriteId::UnitBuoy,
     SpriteId::UnitBuoySwim,
 ];
-const PLANE_IDS: [SpriteId; 4] = [
+const PLANE_IDS: [SpriteId; 6] = [
     SpriteId::UnitIdle,
     SpriteId::PlaneCargo,
     SpriteId::PlaneCargoOpen,
     SpriteId::PlaneJet,
+    SpriteId::PlaneBomber,
+    SpriteId::PlaneBomberOpen,
 ];
 const LOOK_SPRITES: [SpriteId; 11] = [
     SpriteId::CrateWeapon,
