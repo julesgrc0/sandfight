@@ -5,7 +5,7 @@ use crate::protocol::{
 use sf_core::IRect;
 use sf_game::mapgen::generate_scene;
 use sf_game::{
-    BuildCanvas, Game, GameEvent, GameSettings, Phase, TerrainMode, TickInput, ZoneData,
+    BuildCanvas, Buttons, Game, GameEvent, GameSettings, Phase, TerrainMode, TickInput, ZoneData,
     assemble_world,
 };
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
@@ -40,6 +40,7 @@ pub struct HostSession<T: Transport> {
     events: Vec<TransportEvent>,
     local_input: TickInput,
     remote_input: TickInput,
+    remote_pressed: Buttons,
     remote_player: Option<u8>,
     checksums: VecDeque<(u64, u64)>,
     desynced: Vec<PeerId>,
@@ -73,6 +74,7 @@ impl<T: Transport> HostSession<T> {
             events: Vec::new(),
             local_input: TickInput::default(),
             remote_input: TickInput::default(),
+            remote_pressed: Buttons::empty(),
             remote_player: None,
             checksums: VecDeque::new(),
             desynced: Vec::new(),
@@ -282,6 +284,7 @@ impl<T: Transport> HostSession<T> {
     }
 
     fn take_input(&mut self, active: Option<u8>) -> TickInput {
+        let remote_pressed = std::mem::take(&mut self.remote_pressed);
         let local_commands = std::mem::take(&mut self.local_input.commands);
         let remote_commands = std::mem::take(&mut self.remote_input.commands);
         match active {
@@ -293,7 +296,7 @@ impl<T: Transport> HostSession<T> {
                 }
             }
             Some(player) if self.remote_player == Some(player) => TickInput {
-                buttons: self.remote_input.buttons,
+                buttons: self.remote_input.buttons | remote_pressed,
                 commands: remote_commands,
             },
             _ => {
@@ -305,6 +308,7 @@ impl<T: Transport> HostSession<T> {
 
     fn reset_remote_input(&mut self) {
         self.remote_input = TickInput::default();
+        self.remote_pressed = Buttons::empty();
         self.remote_player = None;
     }
 
@@ -399,6 +403,7 @@ impl<T: Transport> HostSession<T> {
             self.reset_remote_input();
             self.remote_player = Some(player);
         }
+        self.remote_pressed |= input.buttons.difference(self.remote_input.buttons);
         self.remote_input.buttons = input.buttons;
         self.remote_input.commands.extend(input.commands);
         self.remote_input.commands.truncate(MAX_PENDING_COMMANDS);

@@ -131,6 +131,13 @@ impl<T: Transport> OnlineMatch<T> {
         }
     }
 
+    pub fn take_resynced(&mut self) -> bool {
+        match &mut self.session {
+            Session::Host { .. } => false,
+            Session::Client(session) => session.take_resynced(),
+        }
+    }
+
     pub fn set_local_input(&mut self, input: TickInput) {
         match &mut self.session {
             Session::Host { session, .. } => session.set_local_input(input),

@@ -75,6 +75,9 @@ fn all_peers_stay_identical() {
         assert_eq!(game.tick(), host.tick());
         assert_eq!(game.checksum(), host.checksum());
     }
+    for client in &mut rig.clients {
+        assert!(!client.take_resynced());
+    }
 }
 
 #[test]
@@ -184,6 +187,49 @@ fn desync_is_detected_and_repaired() {
         assert_eq!(game.tick(), host.tick());
         assert_eq!(game.checksum(), host.checksum());
     }
+    assert!(rig.clients[0].take_resynced());
+    assert!(!rig.clients[0].take_resynced());
+    assert!(!rig.clients[1].take_resynced());
+}
+
+#[test]
+fn a_brief_remote_press_reaches_exactly_one_frame() {
+    let settings = settings();
+    let mut rig = Rig::new(settings.clone());
+    let mut raw = rig.start_match_with_raw(0, &settings);
+    for _ in 0..4000 {
+        if rig.host.game().unwrap().active_player() == Some(1) {
+            break;
+        }
+        rig.tick();
+    }
+    assert_eq!(rig.host.game().unwrap().active_player(), Some(1));
+    rig.pump(300);
+    rig.network.set_latency(0, 0);
+    raw.collect();
+    raw.inbox.clear();
+    for buttons in [Buttons::LEFT, Buttons::empty()] {
+        raw.send(&Message::Input {
+            tick: 0,
+            input: TickInput {
+                buttons,
+                commands: Vec::new(),
+            },
+        });
+    }
+    for _ in 0..30 {
+        rig.tick();
+        raw.collect();
+    }
+    let carrying = raw
+        .inbox
+        .iter()
+        .filter(|message| {
+            matches!(message, Message::Frame { input, .. }
+                if input.buttons.contains(Buttons::LEFT))
+        })
+        .count();
+    assert_eq!(carrying, 1);
 }
 
 const STAGE_LIMIT: u32 = 4000;

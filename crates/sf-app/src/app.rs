@@ -285,6 +285,8 @@ struct MatchRun {
     seen_round: u32,
     scene: MapScene,
     scene_round: u32,
+    whole_scene: MapScene,
+    stale_view: bool,
     round_summary: Option<(u32, Option<u8>)>,
     match_winner: Option<u8>,
 }
@@ -412,6 +414,31 @@ impl MatchRun {
         self.reactions.clear();
         self.chat.reset();
         self.season_banner = None;
+    }
+
+    fn reset_view(&mut self) {
+        Transients {
+            motion: &mut self.motion,
+            particles: &mut self.particles,
+            ripples: &mut self.ripples,
+            reactions: &mut self.reactions,
+            effects: &mut self.effects,
+            tracker: &mut self.tracker,
+            aim_guide: &mut self.aim_guide,
+            power_marks: &mut self.power_marks,
+            hud_anim: &mut self.hud_anim,
+        }
+        .clear();
+        self.grid.invalidate();
+        let Some(game) = self.source.as_ref().and_then(MatchSource::game) else {
+            return;
+        };
+        if self.scene_round != game.round() {
+            self.scene_round = game.round();
+            self.whole_scene = game.scene().clone();
+        }
+        self.scene = self.whole_scene.clone();
+        let _ = self.scene.prune(game.world(), game.world().bounds());
     }
 
     fn scores(&self) -> Vec<u8> {
@@ -1150,6 +1177,8 @@ impl App {
             seen_round: 1,
             scene: MapScene::default(),
             scene_round: 0,
+            whole_scene: MapScene::default(),
+            stale_view: false,
             round_summary: None,
             match_winner: None,
         });
@@ -2442,6 +2471,7 @@ impl App {
             return None;
         };
         online.update(now_ms);
+        run.stale_view |= online.take_resynced();
         let local = online.local_index();
         for (from, text) in online.drain_chat() {
             if Some(from) != local
@@ -2462,7 +2492,9 @@ impl App {
         }
         let round = online.game()?.round();
         let mut outcome = None;
-        for event in online.drain_game_events() {
+        let events = online.drain_game_events();
+        run.stale_view |= visible_from(&events) > 0;
+        for event in events {
             match event {
                 GameEvent::RoundOver { winner } => run.round_summary = Some((round, winner)),
                 GameEvent::MatchOver { winner } => {
@@ -2956,7 +2988,10 @@ impl App {
             screen,
         );
         run.camera.step(anim_dt, screen);
-        let source = run.source.as_mut()?;
+        if std::mem::take(&mut run.stale_view) {
+            run.reset_view();
+        }
+        let mut source = run.source.as_mut()?;
         let cell = run.camera.cell_at(control_input.mouse, screen);
         let mouse_cell = Some(IVec2 {
             x: cell.0,
@@ -3026,24 +3061,9 @@ impl App {
             }
             let visible = visible_from(&events);
             if visible > 0 {
-                Transients {
-                    motion: &mut run.motion,
-                    particles: &mut run.particles,
-                    ripples: &mut run.ripples,
-                    reactions: &mut run.reactions,
-                    effects: &mut run.effects,
-                    tracker: &mut run.tracker,
-                    aim_guide: &mut run.aim_guide,
-                    power_marks: &mut run.power_marks,
-                    hud_anim: &mut run.hud_anim,
-                }
-                .clear();
-                run.grid.invalidate();
+                run.reset_view();
                 blasts.clear();
-                let game = source.game()?;
-                run.scene_round = game.round();
-                run.scene = game.scene().clone();
-                let _ = run.scene.prune(game.world(), game.world().bounds());
+                source = run.source.as_mut()?;
                 rewound |= events.iter().any(|event| {
                     matches!(
                         event,
@@ -3135,7 +3155,8 @@ impl App {
         let game = source.game()?;
         if run.scene_round != game.round() {
             run.scene_round = game.round();
-            run.scene = game.scene().clone();
+            run.whole_scene = game.scene().clone();
+            run.scene = run.whole_scene.clone();
         }
         for rect in &dirty {
             for sprite in run.scene.prune(game.world(), *rect) {
