@@ -41,6 +41,7 @@ pub struct BattleControls {
     chat_open: bool,
     choice_buttons: Option<[Rect; 3]>,
     choice_press: Buttons,
+    tapped: Buttons,
     pending_commands: Vec<Command>,
 }
 
@@ -135,6 +136,7 @@ impl BattleControls {
         self.right_press = None;
         self.menu_cursor = None;
         self.choice_press = Buttons::empty();
+        self.tapped = Buttons::empty();
         self.pending_commands.clear();
     }
 
@@ -143,7 +145,7 @@ impl BattleControls {
     }
 
     pub fn tick_buttons(&mut self, held: Buttons) -> Buttons {
-        held | std::mem::take(&mut self.choice_press)
+        held | std::mem::take(&mut self.choice_press) | std::mem::take(&mut self.tapped)
     }
 
     pub fn queue_commands(&mut self, commands: Vec<Command>) {
@@ -188,6 +190,7 @@ impl BattleControls {
         game: &Game,
     ) -> TickInput {
         if self.watching || self.chat_open {
+            self.tapped = Buttons::empty();
             return TickInput::default();
         }
         let active = game.active_player().zip(game.active_unit());
@@ -201,6 +204,7 @@ impl BattleControls {
                 || frame.left_down
                 || frame.right_down
             {
+                self.tapped = Buttons::empty();
                 return TickInput::default();
             }
             self.waiting_for_release = false;
@@ -230,6 +234,9 @@ impl BattleControls {
         for (action, button) in BUTTON_ACTIONS {
             if self.held(action, frame) {
                 buttons |= button;
+                if self.pressed(action, frame) {
+                    self.tapped |= button;
+                }
             }
         }
         TickInput { buttons, commands }
@@ -317,6 +324,7 @@ mod tests {
     use crate::input::Key;
     use crate::test_game::{game_in_action, game_in_time_choice};
     use crate::time_view::choice_buttons;
+    use sf_game::GameEvent;
 
     fn held(keys: &[Key]) -> FrameInput {
         FrameInput {
@@ -893,6 +901,87 @@ mod tests {
         controls.queue_commands(vec![select.clone()]);
         controls.reset();
         assert!(controls.tick_commands().is_empty());
+    }
+
+    #[test]
+    fn a_press_between_two_ticks_reaches_the_next_tick_once() {
+        let game = game_in_action();
+        let keyed = pressed(&[Key::Enter]);
+        let touched = virtual_pressed(&[Action::Jump]);
+        for press in [keyed, touched] {
+            let mut controls = controls_for(&game);
+            controls.input(&press, None, &game);
+            let released = controls.input(&FrameInput::default(), None, &game);
+            assert_eq!(released.buttons, Buttons::empty());
+            assert_eq!(controls.tick_buttons(released.buttons), Buttons::JUMP);
+            assert_eq!(controls.tick_buttons(released.buttons), Buttons::empty());
+        }
+    }
+
+    #[test]
+    fn a_press_that_is_not_held_is_not_remembered() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.input(&pad_frame(&[], &[Action::Fire]), None, &game);
+        assert_eq!(controls.tick_buttons(Buttons::empty()), Buttons::empty());
+    }
+
+    #[test]
+    fn a_remembered_press_is_forgotten_on_reset_and_blocked_input() {
+        let mut game = game_in_action();
+        let press = virtual_pressed(&[Action::Jump]);
+
+        let mut controls = controls_for(&game);
+        controls.input(&press, None, &game);
+        controls.reset();
+        assert_eq!(controls.tick_buttons(Buttons::empty()), Buttons::empty());
+
+        for block in [BattleControls::set_watching, BattleControls::set_chat_open] {
+            let mut controls = controls_for(&game);
+            controls.input(&press, None, &game);
+            block(&mut controls, true);
+            controls.input(&FrameInput::default(), None, &game);
+            assert_eq!(controls.tick_buttons(Buttons::empty()), Buttons::empty());
+        }
+
+        let mut controls = controls_for(&game);
+        controls.input(&press, None, &game);
+        let first_unit = game.active_player().zip(game.active_unit());
+        for _ in 0..20_000 {
+            game.step(&TickInput::default());
+            let unit = game.active_player().zip(game.active_unit());
+            if unit.is_some() && unit != first_unit {
+                break;
+            }
+        }
+        assert_ne!(game.active_player().zip(game.active_unit()), first_unit);
+        controls.input(&FrameInput::default(), None, &game);
+        assert_eq!(controls.tick_buttons(Buttons::empty()), Buttons::empty());
+    }
+
+    #[test]
+    fn a_tap_shorter_than_a_tick_makes_the_unit_jump() {
+        let mut game = game_in_action();
+        for _ in 0..120 {
+            game.step(&TickInput::default());
+        }
+        game.drain_events();
+        let mut controls = controls_for(&game);
+        controls.input(&virtual_pressed(&[Action::Jump]), None, &game);
+        let released = controls.input(&FrameInput::default(), None, &game);
+        game.step(&TickInput {
+            buttons: controls.tick_buttons(released.buttons),
+            commands: released.commands,
+        });
+        let mut jumped = false;
+        for _ in 0..30 {
+            jumped |= game
+                .drain_events()
+                .iter()
+                .any(|event| matches!(event, GameEvent::UnitJumped { .. }));
+            game.step(&TickInput::default());
+        }
+        assert!(jumped);
     }
 
     #[test]

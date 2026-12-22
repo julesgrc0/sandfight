@@ -11,6 +11,7 @@ const FACE_SLACK: f32 = 1.2;
 const PINCH_STEP: f32 = 1.25;
 const REAL_INPUT_GRACE_SECONDS: f64 = 1.0;
 const FUSE_COUNT: u8 = 5;
+pub const MOUSE_FINGER: i32 = -1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TouchPoint {
@@ -545,6 +546,39 @@ impl TouchTracker {
         } else {
             0.0
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MouseButtonState {
+    pub position: Point,
+    pub down: bool,
+    pub pressed: bool,
+}
+
+#[derive(Default)]
+pub struct MouseFinger {
+    active: bool,
+}
+
+impl MouseFinger {
+    pub fn update(
+        &mut self,
+        mode: TouchControls,
+        button: MouseButtonState,
+        on_pad: bool,
+    ) -> Option<TouchPoint> {
+        let started = button.pressed && on_pad;
+        let kept = self.active && button.down && !button.pressed;
+        self.active = mode == TouchControls::Always && (started || kept);
+        self.active.then_some(TouchPoint {
+            id: MOUSE_FINGER,
+            position: button.position,
+        })
+    }
+
+    pub fn release(&mut self) {
+        self.active = false;
     }
 }
 
@@ -1211,5 +1245,63 @@ mod tests {
             ..FrameInput::default()
         };
         assert!(real_input_used(&wheeled));
+    }
+
+    #[test]
+    fn a_click_on_the_pad_becomes_a_finger_until_released() {
+        let mut mouse = MouseFinger::default();
+        let always = TouchControls::Always;
+        let start = mouse.update(always, click((10.0, 20.0), true, true), true);
+        assert_eq!(start, Some(touch(MOUSE_FINGER, 10.0, 20.0)));
+        let slid = mouse.update(always, click((400.0, 20.0), true, false), false);
+        assert_eq!(slid, Some(touch(MOUSE_FINGER, 400.0, 20.0)));
+        assert_eq!(
+            mouse.update(always, click((400.0, 20.0), false, false), false),
+            None
+        );
+        assert_eq!(
+            mouse.update(always, click((10.0, 20.0), true, false), true),
+            None
+        );
+    }
+
+    #[test]
+    fn a_click_shorter_than_a_frame_still_touches_the_pad() {
+        let mut mouse = MouseFinger::default();
+        let always = TouchControls::Always;
+        let brief = mouse.update(always, click((10.0, 20.0), false, true), true);
+        assert_eq!(brief, Some(touch(MOUSE_FINGER, 10.0, 20.0)));
+        assert_eq!(
+            mouse.update(always, click((10.0, 20.0), false, false), true),
+            None
+        );
+    }
+
+    #[test]
+    fn a_click_started_elsewhere_or_outside_always_is_ignored() {
+        let mut mouse = MouseFinger::default();
+        let always = TouchControls::Always;
+        assert_eq!(
+            mouse.update(always, click((400.0, 20.0), true, true), false),
+            None
+        );
+        assert_eq!(
+            mouse.update(always, click((10.0, 20.0), true, false), true),
+            None
+        );
+        for mode in [TouchControls::Auto, TouchControls::Never] {
+            assert_eq!(
+                mouse.update(mode, click((10.0, 20.0), true, true), true),
+                None
+            );
+        }
+    }
+
+    fn click(position: Point, down: bool, pressed: bool) -> MouseButtonState {
+        MouseButtonState {
+            position,
+            down,
+            pressed,
+        }
     }
 }

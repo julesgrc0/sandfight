@@ -3,8 +3,8 @@ use crate::input::FrameInput;
 use crate::layout::Rect as ViewRect;
 use crate::theme::theme;
 use crate::touch::{
-    DpadState, FACE_CONTROLS, PadContext, PadControl, PadLayout, PadPart, PadVisibility,
-    TouchFrame, TouchPoint, TouchTracker, real_input_used,
+    DpadState, FACE_CONTROLS, MouseButtonState, MouseFinger, PadContext, PadControl, PadLayout,
+    PadPart, PadVisibility, TouchFrame, TouchPoint, TouchTracker, real_input_used,
 };
 use crate::touch_settings::{PadOpacity, TouchControls};
 use crate::ui::UiResources;
@@ -42,6 +42,7 @@ pub struct PadSpec<'a> {
 pub struct TouchRuntime {
     tracker: TouchTracker,
     visibility: PadVisibility,
+    mouse: MouseFinger,
     shown: bool,
     frame: TouchFrame,
 }
@@ -54,7 +55,22 @@ impl TouchRuntime {
         controls: TouchControls,
         pad: Option<PadSpec>,
     ) -> &TouchFrame {
-        let points = read_points(rl);
+        let mut points = read_points(rl);
+        match pad.as_ref().filter(|_| points.is_empty()) {
+            Some(spec) => {
+                let button = MouseButtonState {
+                    position: input.mouse,
+                    down: input.left_down,
+                    pressed: input.left_pressed,
+                };
+                let on_pad = spec
+                    .layout
+                    .hit(input.mouse, spec.blocked.as_ref())
+                    .is_some();
+                points.extend(self.mouse.update(controls, button, on_pad));
+            }
+            None => self.mouse.release(),
+        }
         let touching = !points.is_empty();
         let real_input = !touching && real_input_used(input);
         self.shown = self
