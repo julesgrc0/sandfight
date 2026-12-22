@@ -63,6 +63,10 @@ const BURN_TINT_AMOUNT: f32 = 0.25;
 const RIPPLE_ARC_WIDTH: i32 = 3;
 const ROPE_SLACK: f32 = 0.5;
 const ROPE_SAG_PIECES: u32 = 8;
+const ROPE_MIN_THICKNESS: f32 = 2.0;
+const ROPE_OUTLINE: f32 = 1.0;
+const HOOK_CELLS: f32 = 3.0;
+const HOOK_MIN_SIDE: f32 = 4.0;
 const BEAM_HALO_CELLS: f32 = 3.0;
 const BEAM_HALO_ALPHA: f32 = 0.4;
 const CLONE_TINT: Rgba = Rgba {
@@ -306,6 +310,10 @@ pub fn rope_points(anchors: &[(f32, f32)], end: (f32, f32), free: f32) -> Vec<(f
 
 fn segment_length(from: (f32, f32), to: (f32, f32)) -> f32 {
     (to.0 - from.0).hypot(to.1 - from.1)
+}
+
+pub fn rope_thickness(zoom: f32) -> f32 {
+    zoom.max(ROPE_MIN_THICKNESS)
 }
 
 pub fn drawn_rope_length(free: f32, last: (f32, f32), body: (f32, f32), end: (f32, f32)) -> f32 {
@@ -895,15 +903,26 @@ impl BattleView {
         if progress < 1.0 {
             points = thrown_rope(&points, progress);
         }
-        let thickness = (zoom / 2.0).max(1.0);
-        let tint = color(theme().text);
-        for pair in points.windows(2) {
-            d.draw_line_ex(
-                screen_point(pair[0], zoom, to_screen),
-                screen_point(pair[1], zoom, to_screen),
-                thickness,
-                tint,
-            );
+        let thickness = rope_thickness(zoom);
+        let hook = (progress >= 1.0).then(|| screen_point(anchors[0], zoom, to_screen));
+        let side = (HOOK_CELLS * zoom).max(HOOK_MIN_SIDE);
+        for (tint, outline) in [(theme().background, ROPE_OUTLINE), (theme().text, 0.0)] {
+            for pair in points.windows(2) {
+                d.draw_line_ex(
+                    screen_point(pair[0], zoom, to_screen),
+                    screen_point(pair[1], zoom, to_screen),
+                    thickness + 2.0 * outline,
+                    color(tint),
+                );
+            }
+            if let Some(center) = hook {
+                let size = side + 2.0 * outline;
+                d.draw_rectangle_v(
+                    Vector2::new(center.x - size / 2.0, center.y - size / 2.0),
+                    Vector2::new(size, size),
+                    color(tint),
+                );
+            }
         }
     }
 
@@ -1868,6 +1887,13 @@ mod tests {
             rope_points(&[last], (10.0, 7.25), taut),
             [last, (10.0, 7.25)]
         );
+    }
+
+    #[test]
+    fn the_rope_stays_thick_enough_to_be_seen() {
+        for (zoom, thickness) in [(0.5, 2.0), (1.0, 2.0), (2.0, 2.0), (4.0, 4.0)] {
+            assert_eq!(rope_thickness(zoom), thickness, "{zoom}");
+        }
     }
 
     #[test]
