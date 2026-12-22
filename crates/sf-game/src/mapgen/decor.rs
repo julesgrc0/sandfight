@@ -1,4 +1,4 @@
-use super::{Biome, Canvas, Terrain};
+use super::{Biome, Canvas, Terrain, island};
 use sf_core::{Rng, hash32};
 use sf_sim::Material;
 
@@ -36,6 +36,22 @@ fn tree_ground(biome: Biome) -> Material {
     }
 }
 
+pub(crate) fn is_wet_column(canvas: &Canvas, terrain: &Terrain, x: i32) -> bool {
+    let surface = terrain.surface_at(x);
+    let flooded = (0..surface).any(|y| {
+        matches!(
+            canvas.get(x, y),
+            Material::Water | Material::Ice | Material::Oil | Material::Lava | Material::Acid
+        )
+    });
+    let in_lake = terrain
+        .lakes
+        .iter()
+        .any(|lake| (lake.left..=lake.right).contains(&x));
+    let in_sea = !island::is_inland(terrain, x) && surface > island::sea_level(canvas.height());
+    flooded || in_lake || in_sea
+}
+
 pub(crate) fn tall_grass(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
     let (gap, ground) = match terrain.biome {
         Biome::Temperate => (TUFT_GAP, Material::Grass),
@@ -53,7 +69,10 @@ pub(crate) fn tall_grass(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
         for offset in 0..width {
             let column = x + offset;
             let surface = terrain.surface_at(column);
-            if terrain.is_occupied(column, column) || canvas.get(column, surface) != ground {
+            if terrain.is_occupied(column, column)
+                || is_wet_column(canvas, terrain, column)
+                || canvas.get(column, surface) != ground
+            {
                 continue;
             }
             let edge = offset == 0 || offset == width - 1;
@@ -94,6 +113,11 @@ fn tree_site_fits(
     ground: Material,
 ) -> bool {
     if terrain.is_occupied(x - CROWN_REACH, x + trunk + CROWN_REACH) {
+        return false;
+    }
+    if (x - CROWN_REACH..=x + trunk + CROWN_REACH)
+        .any(|column| is_wet_column(canvas, terrain, column))
+    {
         return false;
     }
     let (highest, lowest) = terrain.span_surface(x - 1, x + trunk);
@@ -196,5 +220,56 @@ fn branches(canvas: &mut Canvas, x: i32, trunk: i32, top: i32) {
     for step in 0..BRANCH_LENGTH {
         canvas.set_if_empty(x - 1 - step, top + 2 - step, Material::Wood);
         canvas.set_if_empty(x + trunk + step, top + 4 - step, Material::Wood);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mapgen::{draft, generate_with_entrances};
+    use crate::settings::{GameSettings, MapSize, TerrainMode};
+
+    const SEEDS: u64 = 40;
+    const PLAYERS: usize = 4;
+    const BRIDGE_PLANK_ROWS: i32 = 2;
+    const BRIDGE_PILLAR_SPACING: i32 = 10;
+
+    fn is_bridge(terrain: &Terrain, x: i32, y: i32) -> bool {
+        terrain.lakes.iter().any(|lake| {
+            let plank = (lake.level - BRIDGE_PLANK_ROWS..lake.level).contains(&y);
+            let pillar = (lake.left..=lake.right).contains(&x)
+                && (x - lake.left) % BRIDGE_PILLAR_SPACING == 0
+                && (lake.level..terrain.surface_at(x)).contains(&y);
+            plank || pillar
+        })
+    }
+
+    #[test]
+    fn no_wood_or_leaves_touches_water() {
+        for size in MapSize::ALL {
+            for seed in 1..=SEEDS {
+                let settings = GameSettings {
+                    map_size: size,
+                    terrain: TerrainMode::Generated,
+                    ..GameSettings::default()
+                };
+                let (world, _) = generate_with_entrances(&settings, PLAYERS, seed);
+                let (_, terrain) = draft(&settings, PLAYERS, seed);
+                for y in 0..world.height() {
+                    for x in 0..world.width() {
+                        let material = world.material(x, y);
+                        if !matches!(material, Material::Wood | Material::Leaves)
+                            || (material == Material::Wood && is_bridge(&terrain, x, y))
+                        {
+                            continue;
+                        }
+                        let wet = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+                            .into_iter()
+                            .any(|(nx, ny)| world.material(nx, ny) == Material::Water);
+                        assert!(!wet, "{size:?} {seed} {material:?} {x} {y}");
+                    }
+                }
+            }
+        }
     }
 }

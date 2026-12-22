@@ -11,6 +11,10 @@ const DECOR_SALT: u32 = 0xDEC0;
 const KIND_SALT: u32 = 0xDEC1;
 const REED_SALT: u32 = 0xDEC2;
 const VARIANT_SALT: u32 = 0xDEC3;
+const SPRITE_CLEARANCE: i32 = 2;
+const REED_CLEARANCE: i32 = 1;
+const CLEARANCE_HEIGHT: i32 = 3;
+const ICE_PROBE_DEPTH: i32 = 4;
 const SCAN_SALT: u32 = 0xDEC4;
 const FLOWER_VARIANTS: u8 = 4;
 const BUSH_VARIANTS: u8 = 2;
@@ -185,6 +189,20 @@ fn near_water(world: &World, x: i32, y: i32) -> bool {
     (x - REED_REACH..=x + REED_REACH).any(|column| world.material(column, y) == Material::Water)
 }
 
+fn liquid(world: &World, x: i32, y: i32) -> bool {
+    world.material(x, y).kind() == MaterialKind::Liquid
+}
+
+fn clear_of_liquid(world: &World, x: i32, y: i32, reach: i32) -> bool {
+    !(x - reach..=x + reach)
+        .any(|column| (y - CLEARANCE_HEIGHT..y).any(|row| liquid(world, column, row)))
+}
+
+fn over_frozen_water(world: &World, x: i32, y: i32) -> bool {
+    matches!(world.material(x, y), Material::Ice | Material::Snow)
+        && (y + 1..=y + ICE_PROBE_DEPTH).any(|row| liquid(world, x, row))
+}
+
 fn ground_kind(material: Material, roll: u32) -> Option<DecorKind> {
     let percent = roll % 100;
     match material {
@@ -216,6 +234,8 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
         let roll = hash32(seed, x as u32, DECOR_SALT);
         if let Some((y, ground)) = top_cell(world, x)
             && world.material(x, y - 1) == Material::Empty
+            && !over_frozen_water(world, x, y)
+            && clear_of_liquid(world, x, y, SPRITE_CLEARANCE)
             && let Some(kind) = ground_kind(ground, hash32(seed, x as u32, KIND_SALT))
         {
             sprites.push(DecorSprite {
@@ -238,6 +258,7 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
             && matches!(ground, Material::Grass | Material::Sand | Material::Dirt)
             && world.material(column, y - 1) == Material::Empty
             && near_water(world, column, y)
+            && clear_of_liquid(world, column, y, REED_CLEARANCE)
             && !sprites
                 .iter()
                 .any(|sprite| (sprite.x - column).abs() < REED_GAP)
@@ -305,7 +326,8 @@ impl MapScene {
             if self.alive[index]
                 && sprite.y >= rect.min_y - 1
                 && sprite.y <= rect.max_y + 1
-                && !solid(world.material(sprite.x, sprite.y))
+                && (!solid(world.material(sprite.x, sprite.y))
+                    || liquid(world, sprite.x, sprite.y - 1))
             {
                 self.alive[index] = false;
                 removed.push(sprite);
@@ -412,6 +434,60 @@ mod tests {
         assert_eq!(removed, vec![target]);
         assert_eq!(scene.decor().count(), before - 1);
         assert!(scene.prune(&world, rect).is_empty());
+    }
+
+    fn flooded_shores() -> World {
+        let mut world = meadow(400);
+        for x in 100..160 {
+            world.place(x, 20, Material::Empty);
+            for y in 20..30 {
+                world.place(x, y, Material::Water);
+            }
+            world.place(x, 30, Material::Grass);
+        }
+        for x in 250..330 {
+            world.place(x, 20, Material::Ice);
+            world.place(x, 21, Material::Ice);
+            for y in 22..30 {
+                world.place(x, y, Material::Water);
+            }
+        }
+        for x in (10..90).step_by(8) {
+            world.place(x, 18, Material::Water);
+        }
+        world
+    }
+
+    #[test]
+    fn decor_stays_out_of_lakes_and_off_frozen_seas() {
+        let world = flooded_shores();
+        for seed in 0..16 {
+            for sprite in scatter(&world, seed) {
+                assert!(!(100..160).contains(&sprite.x), "{seed} {sprite:?}");
+                assert!(!(250..330).contains(&sprite.x), "{seed} {sprite:?}");
+                let reach = if sprite.kind == DecorKind::Reed { 1 } else { 2 };
+                for x in sprite.x - reach..=sprite.x + reach {
+                    for y in sprite.y - 3..sprite.y {
+                        assert_ne!(
+                            world.material(x, y).kind(),
+                            MaterialKind::Liquid,
+                            "{seed} {sprite:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn submerged_decor_disappears() {
+        let mut world = meadow(200);
+        let mut scene = MapScene::scan(&world, 5);
+        let target = *scene.decor().nth(3).expect("sprite");
+        let rect = IRect::new(target.x, target.y - 1, target.x, target.y - 1);
+        assert!(scene.prune(&world, rect).is_empty());
+        world.place(target.x, target.y - 1, Material::Water);
+        assert_eq!(scene.prune(&world, rect), vec![target]);
     }
 
     #[test]

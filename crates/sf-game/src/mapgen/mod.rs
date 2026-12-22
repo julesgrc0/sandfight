@@ -176,6 +176,31 @@ pub fn generate_with_entrances(
     player_count: usize,
     seed: u64,
 ) -> (World, Layout) {
+    let (canvas, terrain) = draft(settings, player_count, seed);
+    let layout = Layout {
+        interiors: terrain.interiors,
+        entrances: terrain.entrances,
+        filled_caves: terrain.filled_caves,
+        caves: terrain
+            .anchors
+            .iter()
+            .copied()
+            .filter(|&(x, y)| canvas.get(x, y) == Material::Empty)
+            .collect(),
+        tunnels: terrain
+            .routes
+            .into_iter()
+            .filter(|route| {
+                route
+                    .iter()
+                    .any(|&(x, y)| canvas.get(x, y) == Material::Empty)
+            })
+            .collect(),
+    };
+    (into_world(&canvas, seed), layout)
+}
+
+fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Terrain) {
     let settings = settings.sanitized();
     let (width, height) = settings.map_size.dimensions();
     let folded = fold_seed(seed);
@@ -217,27 +242,7 @@ pub fn generate_with_entrances(
     let decor_seed = stage_seed(folded, SEED_DECOR);
     decor::tall_grass(&mut canvas, &terrain, decor_seed);
     decor::trees(&mut canvas, &mut terrain, &mut rng);
-    let layout = Layout {
-        interiors: terrain.interiors,
-        entrances: terrain.entrances,
-        filled_caves: terrain.filled_caves,
-        caves: terrain
-            .anchors
-            .iter()
-            .copied()
-            .filter(|&(x, y)| canvas.get(x, y) == Material::Empty)
-            .collect(),
-        tunnels: terrain
-            .routes
-            .into_iter()
-            .filter(|route| {
-                route
-                    .iter()
-                    .any(|&(x, y)| canvas.get(x, y) == Material::Empty)
-            })
-            .collect(),
-    };
-    (into_world(&canvas, seed), layout)
+    (canvas, terrain)
 }
 
 fn into_world(canvas: &Canvas, seed: u64) -> World {
