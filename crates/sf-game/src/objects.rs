@@ -83,28 +83,28 @@ impl Game {
         });
     }
 
-    pub(crate) fn drop_crate(&mut self) {
+    pub(crate) fn drop_crate(&mut self) -> Option<u64> {
         let (num, den) = self.settings.crates.chance();
         if num == 0 || self.rng.range_i32(0, den as i32 - 1) >= num as i32 {
-            return;
+            return None;
         }
         let kind = if self.rng.range_i32(0, 1) == 0 {
             CrateKind::Health
         } else {
             self.draw_ammo_kind()
         };
+        let (first, last) = self.play_bounds();
         let (lowest, highest) = land_bounds(
             &self.world,
-            CRATE_MARGIN,
-            self.world.width() - 1 - CRATE_MARGIN - CRATE_SIZE,
+            first + CRATE_MARGIN,
+            last - CRATE_MARGIN - CRATE_SIZE,
         );
         let x = self.rng.range_i32(lowest, highest);
-        let from_left = x >= self.world.width() / 2;
-        self.launch_flyover(
-            FlyoverKind::Supply,
-            from_left,
-            vec![Cargo::Crate { kind, x }],
-        );
+        self.launch_from_nearest_edge(FlyoverKind::Supply, vec![Cargo::Crate { kind, x }]);
+        let width = self.world.width();
+        self.flyovers
+            .last()
+            .map(|plane| plane.release_tick(width, x + CRATE_SIZE / 2) - plane.started)
     }
 
     fn draw_ammo_kind(&mut self) -> CrateKind {
@@ -152,7 +152,7 @@ impl Game {
             }
             match mine.fuse {
                 Some(fuse) if fuse <= 1 => {
-                    blasts.push(mine.pos);
+                    blasts.push((mine.pos, mine.owner));
                     continue;
                 }
                 Some(fuse) => mine.fuse = Some(fuse - 1),
@@ -170,8 +170,9 @@ impl Game {
             self.mines.push(mine);
         }
         let spec = WeaponKind::Mine.spec();
-        for at in blasts {
-            self.explode_at(at, spec.radius, spec.damage, spec.knockback);
+        for (at, owner) in blasts {
+            let by = Some(owner);
+            self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);
         }
     }
 
@@ -227,7 +228,7 @@ impl Game {
         match supply.kind {
             CrateKind::Health => unit.hp = (unit.hp + CRATE_HEAL).min(max_hp),
             CrateKind::Ammo(weapon) => {
-                let count = &mut self.ammo[usize::from(unit.player)][weapon.index()];
+                let count = &mut self.ammo[usize::from(id)][weapon.index()];
                 if *count >= 0 {
                     *count = (*count + CRATE_AMMO).min(MAX_AMMO);
                 }

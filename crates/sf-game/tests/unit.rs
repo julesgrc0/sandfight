@@ -362,17 +362,18 @@ fn knockback_then_landing_applies_fall_damage() {
 }
 
 #[test]
-fn buried_unit_stays_put_and_can_be_dug_out() {
+fn buried_unit_ignores_controls_and_can_be_dug_out() {
     let mut world = flat_world();
     world.place(52, 93, Material::Sand);
     let mut unit = grounded_unit(50, GROUND_TOP);
-    for tick in 0..60 {
+    for tick in 0..20 {
         let control = if tick % 2 == 0 { right() } else { jump() };
         step_unit(&mut unit, &world, control, 0, true);
     }
-    assert_eq!(unit.pos, FxVec2::from_ints(50, GROUND_TOP));
+    assert_eq!(unit.pos, FxVec2::from_ints(50, GROUND_TOP - 5));
     world.explode(52, 95, 12);
     run(&mut unit, &world, UnitControl::default(), 120, 0, true);
+    assert_eq!(unit.buried_ticks, 0);
     assert!(unit.pos.floor().y > GROUND_TOP);
 }
 

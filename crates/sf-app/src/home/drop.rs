@@ -3,22 +3,21 @@ use crate::home::people::bounded;
 use crate::home::{span, unit};
 use sf_core::Rng;
 use sf_game::spawn::land_span;
-use sf_game::tuning::{PARACHUTE_OPEN_TICKS, RELEASE_OPEN_TICKS, TICKS_PER_SECOND};
+use sf_game::tuning::{PARACHUTE_OPEN_TICKS, RELEASE_OPEN_TICKS, SEA_MARGIN, TICKS_PER_SECOND};
 use sf_game::{CARGO_HEIGHT, CARGO_TOP, CRATE_SIZE};
 use sf_sim::World;
 
 pub const PLANE_SPEED: f32 = 90.0;
 pub const PLANE_START_DELAY: f32 = 0.3;
-pub const PLANE_ENTRY_X: f32 = -30.0;
-pub const PLANE_EXIT_X: f32 = 350.0;
+pub const PLANE_LEAD: f32 = 30.0;
 pub const PLANE_HEIGHT: i32 = CARGO_HEIGHT;
 pub const RELEASE_OPEN_SECONDS: f32 = RELEASE_OPEN_TICKS as f32 / TICKS_PER_SECOND as f32;
 pub const PARACHUTE_OPEN_CELLS: f32 =
     FALL_SPEED * PARACHUTE_OPEN_TICKS as f32 / TICKS_PER_SECOND as f32;
 pub const FALL_SPEED: f32 = 30.0;
 pub const LIFETIME_SECONDS: f32 = 30.0;
-pub const RELEASE_MIN: f32 = 60.0;
-pub const RELEASE_MAX: f32 = 260.0;
+pub const RELEASE_MIN: f32 = SEA_MARGIN as f32 + 60.0;
+pub const RELEASE_MAX: f32 = SEA_MARGIN as f32 + 356.0;
 pub const SPOT_TRIES: u32 = 24;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -141,9 +140,9 @@ impl CargoDrop {
         self.supply = None;
         self.plane = Some(Cargo {
             x: if rightwards {
-                PLANE_ENTRY_X
+                -PLANE_LEAD
             } else {
-                PLANE_EXIT_X
+                world.width() as f32 + PLANE_LEAD
             },
             vx: if rightwards {
                 PLANE_SPEED
@@ -158,11 +157,11 @@ impl CargoDrop {
     }
 
     pub fn step(&mut self, world: &World, dt: f32) {
-        self.fly(dt);
+        self.fly(world.width(), dt);
         self.fall(world, dt);
     }
 
-    fn fly(&mut self, dt: f32) {
+    fn fly(&mut self, width: i32, dt: f32) {
         let Some(plane) = self.plane.as_mut() else {
             return;
         };
@@ -184,7 +183,8 @@ impl CargoDrop {
                 age: 0.0,
             });
         }
-        if plane.x < PLANE_ENTRY_X - 10.0 || plane.x > PLANE_EXIT_X + 10.0 {
+        let reach = PLANE_LEAD + 10.0;
+        if plane.x < -reach || plane.x > width as f32 + reach {
             self.plane = None;
         }
     }

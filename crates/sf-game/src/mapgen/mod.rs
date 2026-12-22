@@ -217,24 +217,36 @@ pub fn generate_with_entrances(
     let decor_seed = stage_seed(folded, SEED_DECOR);
     decor::tall_grass(&mut canvas, &terrain, decor_seed);
     decor::trees(&mut canvas, &mut terrain, &mut rng);
+    let margin = settings.sea_margin();
+    let canvas = canvas.with_sea(margin, &terrain, sea_seed);
+    let shift = |(x, y): (i32, i32)| (x + margin, y);
+    let is_hollow = |&(x, y): &(i32, i32)| canvas.get(x, y) == Material::Empty;
     let layout = Layout {
-        interiors: terrain.interiors,
-        entrances: terrain.entrances,
+        interiors: terrain
+            .interiors
+            .into_iter()
+            .map(|interior| interior.shifted(margin))
+            .collect(),
+        entrances: terrain
+            .entrances
+            .into_iter()
+            .map(|entrance| Entrance {
+                bottom: shift(entrance.bottom),
+                galleries: entrance.galleries.into_iter().map(shift).collect(),
+            })
+            .collect(),
         filled_caves: terrain.filled_caves,
         caves: terrain
             .anchors
-            .iter()
-            .copied()
-            .filter(|&(x, y)| canvas.get(x, y) == Material::Empty)
+            .into_iter()
+            .map(shift)
+            .filter(is_hollow)
             .collect(),
         tunnels: terrain
             .routes
             .into_iter()
-            .filter(|route| {
-                route
-                    .iter()
-                    .any(|&(x, y)| canvas.get(x, y) == Material::Empty)
-            })
+            .map(|route| route.into_iter().map(shift).collect::<Vec<_>>())
+            .filter(|route| route.iter().any(is_hollow))
             .collect(),
     };
     (into_world(&canvas, seed), layout)

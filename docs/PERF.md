@@ -36,6 +36,21 @@ Les colonnes chunks actifs, cellules visitées et pixels sales atteignent la car
 
 Constats : hors eau, la simulation coûte moins de 0,2 ms en moyenne même sur Immense. Le déluge est le seul scénario qui approche le budget : 4,4 ms de p99 sur Immense, 8,0 ms avec tout le reste. La somme de contrôle (0,85 ms Immense) et le snapshot (2,5 ms Immense, 2,2 à 3,3 Mo) pèsent plus qu'un tick ordinaire : ils ne doivent jamais être calculés à chaque tick.
 
+### Mer simulée jusqu'aux bords
+
+Carte Immense (île 1280x648, grille 1600x648 après le changement), machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, ancien et nouveau binaire alternés 3 fois. Le bassin, les explosions et les réactions du scénario se limitent à la zone jouable, pour une charge comparable à celle d'avant la mer.
+
+Scénario "tout" (`cargo build --release -p sf-game --example stress`, puis `target/release/examples/stress --size Immense --scenario tout --repeat 1`), ms par tick.
+
+| Version | Moy. par passe | Moy. médiane |
+| --- | --- | --- |
+| avant (mer peinte) | 6,263 / 6,958 / 5,223 | 6,263 |
+| après (mer simulée) | 7,628 / 5,857 / 7,245 | 7,245 |
+
+La médiane augmente de 16 % (12 % en moyenne des 3 passes) ; les passes se chevauchent, la machine est bruitée. Cellules bougées au maximum : 201 778 avant, 204 990 après ; cellules visitées : 829 440 puis 1 036 800 ; snapshot : 2,96 puis 3,31 Mo.
+
+Partie de bots sur Immense, 3 passes alternées, moyenne par tick : 0,169 ms avant, 0,221 ms après (+31 %).
+
 ### Réseau avec latence
 
 4 pairs (1 hôte, 3 clients), gigue 30 ms, 3000 ticks de 16 ms simulés par profil. "Délai" : temps entre l'envoi d'une commande par le joueur actif et son application chez lui (moyenne, p95, max). "Arrêts" : part des ticks où un client ne progresse pas alors que l'hôte avance ; "arrêt" : plus longue attente continue ; "retard" : pic d'images de retard d'un client. Octets par seconde envoyés par l'hôte et par un client. Toutes les lignes se terminent avec des sommes de contrôle égales, aucun pair désynchronisé.
@@ -69,9 +84,8 @@ Constat : une image de menu coûte déjà 33 draw calls et presque autant de cha
 
 - Clusters (`crates/sf-sim/src/cluster.rs`) : analyse seule (quadtree et étiquetage, zone de rayon 16 + 24 en terre pleine) environ 0,11 ms ; `explode_r16` 324 us avec clusters contre 337 us avant (bruit de mesuré, budget de +0,3 ms tenu) ; `step_busy_480x270` environ 56 us contre 62 us (aucune régression). Sur Immense (1280x648) l'analyse de génération prend 1,5 à 5,0 ms, soit 3 à 6 pour cent d'une génération de 56 à 159 ms (une seule passe, forte variance).
 - Météo (`crates/sf-app/src/weather.rs`, `cargo run --release -p sf-app --example weather_cost`, 10 000 itérations, 160 particules) : mise à jour 0,68 à 0,70 us par appel, parcours des points 0,03 us. Dessin : 160 rectangles (420 pour les coeurs) dans le lot par défaut, soit un draw call de plus par image par déduction de rlgl, non mesuré en natif.
-- Frange de mer (`fringe.rs`) : une cuisson de 608x302 pixels (environ 180 000 écritures) au plus une fois par seconde après une modification du bord, rien par image sinon ; 4 draw calls par image. Depuis la passe visuelle, le bas et les côtés prolongent l'eau profonde simulée avec des paliers tramés : le coût de cuisson et le nombre de draw calls sont inchangés (non remesurés).
 - Génération avec bâtiments (Petite, 2 joueurs) : 4,25 à 4,9 ms selon la série, aucune régression constante visible malgré le bruit de mesuré.
-- DrawStats classe les appels de dessin du décor, des bâtiments, de la frange, de la météo et du fond d'accueil en catégories Décor, Monde et Particules ; les chiffres de draw calls du tableau ci-dessus précédent ces ajouts et sont à refaire avec `web/scripts/draw-calls.ts`.
+- DrawStats classe les appels de dessin du décor, des bâtiments, de la météo et du fond d'accueil en catégories Décor, Monde et Particules ; les chiffres de draw calls du tableau ci-dessus précédent ces ajouts et sont à refaire avec `web/scripts/draw-calls.ts`.
 
 ### Référence précédente
 
@@ -177,5 +191,5 @@ Les gains sont des estimations à vérifier avec `web/scripts/draw-calls.ts` apr
 5. Eau en simulation : le déluge Immense (202 604 cellules bougées au pire) est le seul scénario au-dessus du budget ; piste : sauter les passes sur les chunks d'eau déjà au niveau, et traiter l'eau par lignes plutôt que par cellule. Gain estimé de 30 à 50 % sur le p99 du déluge.
 6. Snapshot et somme de contrôle Immense : calculer la somme sur des chunks marqués sales et la combiner, et ne produire le snapshot que sur demande de resynchronisation ; gain estimé de 50 % sur 0,85 ms.
 7. Réseau : l'attente des entrées de tous les pairs bloque les clients dès 50 ms de latence ; piste : délai d'entrée adaptatif plus long que la latence mesurée, avec retransmission rapide des entrées perdues. Gain visé : arrêts sous 20 % à 150 ms.
-8. Mesurer de nouveau les draw calls web après l'ajout du décor riche, de la frange de mer et de la météo (cible : ne pas dépasser les cibles du tableau ci-dessus) ; si la météo ou la frange alourdissent l'accueil, les regrouper dans la même texture que le décor de fond.
+8. Mesurer de nouveau les draw calls web après l'ajout du décor riche et de la météo (cible : ne pas dépasser les cibles du tableau ci-dessus) ; si la météo alourdit l'accueil, les regrouper dans la même texture que le décor de fond.
 9. Envoi de texture du terrain : n'envoyer que les rectangles sales fusionnés (jusqu'à 114 rectangles en "tout" Immense) en un seul upload quand ils couvrent plus de la moitié de la carte.

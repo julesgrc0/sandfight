@@ -1,4 +1,4 @@
-use crate::fringe::inside_grid;
+use crate::gfx::inside_grid;
 use crate::look::Look;
 use sf_assets::Rgba;
 use sf_core::IRect;

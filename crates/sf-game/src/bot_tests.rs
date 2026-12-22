@@ -1,7 +1,7 @@
 use crate::bot::{Bot, BotLevel, BotState};
 use crate::game::{Game, Phase};
 use crate::input::TickInput;
-use crate::settings::{CrateRate, GameSettings};
+use crate::settings::{CrateRate, GameSettings, TerrainMode};
 use crate::weapon::WeaponKind;
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
@@ -291,6 +291,66 @@ fn bot_does_not_teleport_into_a_hazard() {
             drowned |= submerged(game, subject);
         });
         assert!(!drowned, "{level:?} ended under water");
+    }
+}
+
+#[test]
+fn bots_never_choose_the_open_sea() {
+    const SEA_WIDTH: i32 = 800;
+    let mut map = World::new(SEA_WIDTH, HEIGHT, 11);
+    fill(
+        &mut map,
+        IRect::new(0, FLOOR, SEA_WIDTH - 1, HEIGHT - 1),
+        Material::Rock,
+    );
+    fill(
+        &mut map,
+        IRect::new(78, FLOOR - 2, 721, FLOOR - 1),
+        Material::Lava,
+    );
+    let plateaus = [
+        IRect::new(0, FLOOR - 60, 77, FLOOR - 1),
+        IRect::new(722, FLOOR - 60, SEA_WIDTH - 1, FLOOR - 1),
+        IRect::new(388, FLOOR - 10, 396, FLOOR - 1),
+    ];
+    for plateau in plateaus {
+        fill(&mut map, plateau, Material::Rock);
+    }
+    for left in [299, 499] {
+        fill(
+            &mut map,
+            IRect::new(left, FLOOR - 40, left + 8, FLOOR - 1),
+            Material::Rock,
+        );
+        fill(
+            &mut map,
+            IRect::new(left + 2, FLOOR - 40, left + 6, FLOOR - 1),
+            Material::Empty,
+        );
+    }
+    let ammo = ammo_of(&[(WeaponKind::Teleporter, 1), (WeaponKind::Fist, -1)]);
+    let config = GameSettings {
+        terrain: TerrainMode::Generated,
+        ..settings(ammo, 100)
+    };
+    let spawns = [IVec2 { x: 301, y: 0 }, IVec2 { x: 501, y: 0 }];
+    for level in [BotLevel::Moyen, BotLevel::Fort] {
+        for seed in SEEDS {
+            let mut game = Game::with_spawns(config.clone(), 2, &map, 1, &spawns);
+            to_action(&mut game);
+            let (first, last) = game.play_bounds();
+            assert_eq!((first, last), (80, 719));
+            let target = Bot::new(active(&game), level, seed)
+                .plan_turn(&game)
+                .and_then(|turn| turn.shot)
+                .and_then(|shot| shot.target)
+                .expect("a teleport");
+            assert!(
+                (first..=last).contains(&target.x),
+                "{level:?} seed {seed} teleports to {}",
+                target.x
+            );
+        }
     }
 }
 

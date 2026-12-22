@@ -380,7 +380,7 @@ fn active_unit_death_ends_turn() {
         game.step(&held(walk));
     }
     for event in game.drain_events() {
-        if event == (GameEvent::UnitDied { unit: player }) {
+        if matches!(event, GameEvent::UnitDied { unit, .. } if unit == player) {
             died = true;
         }
     }

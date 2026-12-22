@@ -7,7 +7,7 @@ use crate::tuning::{
     DRILL_TICKS, DRILL_TICKS_PER_ROW, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE,
     TICKS_PER_SECOND,
 };
-use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_reaching};
+use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
 
@@ -96,7 +96,7 @@ pub struct Environment<'a> {
     pub lava_level: i32,
     pub wind: i32,
     pub fall_damage: bool,
-    pub outside_reach: i32,
+    pub bounds: (i32, i32),
     pub player: u8,
     pub retreat_ticks: u32,
 }
@@ -152,13 +152,13 @@ impl Traveler {
 
     fn advance(&mut self, environment: &Environment, pressed: Buttons) {
         let control = control_of(pressed, self.previous);
-        let step = step_unit_reaching(
+        let step = step_unit_within(
             &mut self.unit,
             environment.world,
             control,
             environment.wind,
             environment.fall_damage,
-            environment.outside_reach,
+            environment.bounds,
         );
         self.damage += step.damage;
         self.died |= step.died;
@@ -202,7 +202,7 @@ impl<'a> Environment<'a> {
             lava_level: game.lava_level(),
             wind: game.wind(),
             fall_damage: game.settings().fall_damage,
-            outside_reach: game.outside_reach(),
+            bounds: game.play_bounds(),
             player: game.active_player().unwrap_or_default(),
             retreat_ticks: game.settings().retreat_seconds * TICKS_PER_SECOND,
         }
@@ -321,15 +321,20 @@ impl<'a> Environment<'a> {
     }
 
     pub fn rests_safely(&self, unit: &Unit) -> bool {
-        if !unit.alive || self.touches_hazard(unit) || self.head_under_water(unit) {
+        if !unit.alive
+            || unit.buried_ticks > 0
+            || self.touches_hazard(unit)
+            || self.head_under_water(unit)
+        {
             return false;
         }
         if self.near_mine(unit) {
             return false;
         }
         let center = unit.center();
-        let beyond_edge = center.x < EDGE_HARD_MARGIN
-            || center.x >= self.world.width() - EDGE_HARD_MARGIN
+        let (first, last) = self.bounds;
+        let beyond_edge = center.x < first + EDGE_HARD_MARGIN
+            || center.x > last - EDGE_HARD_MARGIN
             || unit.rect().max_y + EDGE_HARD_MARGIN >= self.world.height();
         if beyond_edge {
             return false;
@@ -390,7 +395,7 @@ impl<'a> Environment<'a> {
                     let escapes = !stay_safe
                         && !reach.died
                         && self.danger(&reach.unit) + ESCAPE_MARGIN < stay_danger;
-                    let inside = (0..self.world.width()).contains(&spot.x);
+                    let inside = (self.bounds.0..=self.bounds.1).contains(&spot.x);
                     if (reach.safe || escapes) && distinct && inside {
                         found.push(reach);
                     }
@@ -439,7 +444,7 @@ impl<'a> Environment<'a> {
     }
 
     fn edge_danger(&self, center: IVec2) -> i32 {
-        let margin = center.x.min(self.world.width() - 1 - center.x);
+        let margin = (center.x - self.bounds.0).min(self.bounds.1 - center.x);
         (EDGE_MARGIN - margin).max(0) * EDGE_DANGER_PER_CELL
     }
 
@@ -565,9 +570,9 @@ impl<'a> Environment<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tuning::OUTSIDE_REACH;
 
-    const WIDTH: i32 = 200;
+    const WIDTH: i32 = 296;
+    const BOUNDS: (i32, i32) = (48, 247);
     const HEIGHT: i32 = 120;
     const SEA_TOP: i32 = 60;
 
@@ -596,35 +601,77 @@ mod tests {
             lava_level: 0,
             wind: 0,
             fall_damage: true,
-            outside_reach: OUTSIDE_REACH,
+            bounds: BOUNDS,
             player: 0,
             retreat_ticks: 120,
         }
     }
 
     #[test]
-    fn bots_never_plan_outside_the_map() {
+    fn bots_never_plan_in_the_open_sea() {
         let world = sea();
-        let mut unit = Unit::new(
-            0,
-            0,
-            IVec2 {
-                x: 6,
-                y: SEA_TOP - 4,
-            },
-            200,
-        );
-        unit.motion = Motion::Airborne;
-        let units = [unit.clone()];
-        let env = environment(&world, &units);
-        let options = env.reachable(&unit, 300, &WALK_LENGTHS, true);
-        assert!(!options.is_empty());
-        for reach in options {
-            let x = reach.unit.center().x;
-            assert!((0..WIDTH).contains(&x), "planned a destination at {x}");
+        for start in [BOUNDS.0 + 6, BOUNDS.1 - 10] {
+            let mut unit = Unit::new(
+                0,
+                0,
+                IVec2 {
+                    x: start,
+                    y: SEA_TOP - 4,
+                },
+                200,
+            );
+            unit.motion = Motion::Airborne;
+            let units = [unit.clone()];
+            let env = environment(&world, &units);
+            let options = env.reachable(&unit, 300, &WALK_LENGTHS, true);
+            assert!(!options.is_empty());
+            for reach in options {
+                let x = reach.unit.center().x;
+                assert!(
+                    (BOUNDS.0..=BOUNDS.1).contains(&x),
+                    "planned a destination at {x}"
+                );
+            }
         }
-        let mut outside = unit.clone();
-        outside.pos.x = sf_core::Fx::from_int(-10);
-        assert!(!env.rests_safely(&outside));
+    }
+
+    #[test]
+    fn bots_measure_the_edges_from_the_play_bounds() {
+        let mut world = World::new(WIDTH, HEIGHT, 5);
+        for y in SEA_TOP..HEIGHT {
+            for x in 0..WIDTH {
+                world.place(x, y, Material::Rock);
+            }
+        }
+        let env = environment(&world, &[]);
+        let standing = |center: i32| {
+            let mut unit = Unit::new(
+                0,
+                0,
+                IVec2 {
+                    x: center - crate::tuning::UNIT_WIDTH / 2,
+                    y: SEA_TOP - crate::tuning::UNIT_HEIGHT,
+                },
+                200,
+            );
+            unit.motion = Motion::Grounded;
+            unit
+        };
+        for center in [BOUNDS.0 + EDGE_HARD_MARGIN, BOUNDS.1 - EDGE_HARD_MARGIN] {
+            assert!(env.rests_safely(&standing(center)), "{center}");
+        }
+        for center in [
+            BOUNDS.0 - 20,
+            BOUNDS.0 + EDGE_HARD_MARGIN - 1,
+            BOUNDS.1 - EDGE_HARD_MARGIN + 1,
+            BOUNDS.1 + 20,
+        ] {
+            assert!(!env.rests_safely(&standing(center)), "{center}");
+        }
+        assert_eq!(
+            env.danger(&standing(BOUNDS.0)),
+            env.danger(&standing(BOUNDS.1))
+        );
+        assert!(env.danger(&standing(BOUNDS.0)) > env.danger(&standing(150)));
     }
 }

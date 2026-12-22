@@ -6,6 +6,7 @@ use crate::sprites::{UnitPose, unit_sprite};
 use sf_assets::look::Look as SpriteLook;
 use sf_assets::{Catalog, SpriteId};
 use sf_core::hash32;
+use sf_game::tuning::SEA_MARGIN;
 use sf_game::{CARGO_TOP, CRATE_SIZE, JET_TOP, Motion};
 use sf_sim::World;
 
@@ -304,7 +305,7 @@ pub fn decor_plan(look: SpriteLook, seed: u64, home: &Home) -> DecorPlan {
             (SpriteId::DecorFlowers, FLOWER_COUNT)
         }
     };
-    let width = home.plan.width();
+    let width = home.plan.width() - 2 * SEA_MARGIN;
     let half_width = home.sizes.of(id).0 / 2 + 1;
     let slot = ((width - 2 * DECOR_MARGIN) / count).max(1);
     let spots = (0..count)
@@ -312,7 +313,7 @@ pub fn decor_plan(look: SpriteLook, seed: u64, home: &Home) -> DecorPlan {
             let roll = hash32(seed as u32, (seed >> 32) as u32, DECOR_SALT + index as u32);
             (0..slot).find_map(|attempt| {
                 let offset = (roll % slot as u32) as i32 + attempt;
-                let column = DECOR_MARGIN + index * slot + offset % slot;
+                let column = SEA_MARGIN + DECOR_MARGIN + index * slot + offset % slot;
                 flat_ground(&home.plan, column, half_width).map(|row| (column, row))
             })
         })

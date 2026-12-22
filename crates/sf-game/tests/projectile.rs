@@ -255,7 +255,7 @@ fn explosion_damage_falls_off() {
         unit_at_center(2, 112, 100, 100),
         unit_at_center(3, 120, 100, 100),
     ];
-    let outcome = damage_units(&mut units, at, 10, 45, Fx::ZERO);
+    let outcome = damage_units(&mut units, at, 10, 45, Fx::ZERO, None);
     let damage = |id: u8| {
         outcome
             .hits
@@ -280,7 +280,7 @@ fn explosion_knocks_units_away_and_up() {
         unit_at_center(1, 100, 100, 100),
         unit_at_center(2, 90, 105, 100),
     ];
-    damage_units(&mut units, at, 10, 45, Fx::from_ratio(5, 2));
+    damage_units(&mut units, at, 10, 45, Fx::from_ratio(5, 2), None);
     assert!(units[0].vel.x > Fx::ZERO);
     assert!(units[0].vel.y < Fx::ZERO);
     assert_eq!(units[0].motion, Motion::Airborne);
@@ -295,7 +295,7 @@ fn explosion_without_knockback_leaves_motion_alone() {
     let at = IVec2 { x: 100, y: 100 };
     let mut units = [unit_at_center(0, 105, 100, 100)];
     let before = units[0].motion;
-    damage_units(&mut units, at, 10, 45, Fx::ZERO);
+    damage_units(&mut units, at, 10, 45, Fx::ZERO, None);
     assert_eq!(units[0].motion, before);
     assert_eq!(units[0].vel, FxVec2::ZERO);
 }
@@ -308,7 +308,7 @@ fn explosion_kills_and_reports() {
         unit_at_center(1, 103, 100, 200),
         unit_at_center(2, 300, 100, 10),
     ];
-    let outcome = damage_units(&mut units, at, 10, 45, Fx::ZERO);
+    let outcome = damage_units(&mut units, at, 10, 45, Fx::ZERO, None);
     assert_eq!(outcome.kills, vec![0]);
     assert_eq!(outcome.hits.len(), 2);
     assert_eq!(outcome.hits[0], (0, 45));
@@ -331,6 +331,7 @@ fn apply_explosion_carves_terrain() {
         10,
         45,
         Fx::from_int(2),
+        None,
     );
     assert!(outcome.cells_removed > 100);
     assert_ne!(world.material(100, 100), Material::Rock);
@@ -343,7 +344,18 @@ fn apply_explosion_carves_terrain() {
         0,
         0,
         Fx::ZERO,
+        None,
     );
     assert_eq!(untouched.cells_removed, 0);
     assert_eq!(world.material(300, 200), Material::Rock);
+}
+
+#[test]
+fn an_authorless_explosion_keeps_the_known_attacker() {
+    let mut units = [unit_at_center(0, 100, 100, 100)];
+    let at = IVec2 { x: 100, y: 100 };
+    damage_units(&mut units, at, 10, 0, Fx::ZERO, Some(1));
+    assert_eq!(units[0].last_attacker, Some(1));
+    damage_units(&mut units, at, 10, 5, Fx::ZERO, None);
+    assert_eq!(units[0].last_attacker, Some(1));
 }

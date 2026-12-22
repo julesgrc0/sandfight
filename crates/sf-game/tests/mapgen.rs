@@ -1,9 +1,9 @@
 use sf_core::Rng;
 use sf_game::TickInput;
-use sf_game::mapgen::generate;
+use sf_game::mapgen::{generate, sea_level};
 use sf_game::{
-    Game, GameSettings, MapSize, Phase, SKY_FRACTION, TerrainMode, UNIT_HEIGHT, UNIT_WIDTH,
-    drop_positions,
+    Game, GameSettings, MapSize, Phase, SEA_MARGIN, SKY_FRACTION, TerrainMode, UNIT_HEIGHT,
+    UNIT_WIDTH, drop_positions,
 };
 use sf_sim::{CLUSTER_FALL, Material, MaterialKind, World};
 
@@ -56,10 +56,163 @@ fn generation_is_deterministic_and_seeded() {
     assert_ne!(first.checksum(), other.checksum());
 }
 
+const ISLAND_CHECKSUM: u64 = 17_151_124_928_627_394_093;
+const SEA_CHECKSUM: u64 = 12_170_239_347_610_745_471;
+
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
     let world = generate(&settings(MapSize::Small), 2, 7);
-    assert_eq!(world.checksum(), 17_151_124_928_627_394_093);
+    assert_eq!(world.checksum(), SEA_CHECKSUM);
+}
+
+fn island_columns(world: &World) -> std::ops::Range<i32> {
+    SEA_MARGIN..world.width() - SEA_MARGIN
+}
+
+#[test]
+fn the_island_is_unchanged_inside_the_sea() {
+    let world = generate(&settings(MapSize::Small), 2, 7);
+    let (width, height) = MapSize::Small.dimensions();
+    let mut island = World::new(width, height, 7);
+    for y in 0..height {
+        for x in 0..width {
+            island.place(x, y, world.material(x + SEA_MARGIN, y));
+        }
+    }
+    assert_eq!(island.checksum(), ISLAND_CHECKSUM);
+}
+
+const SEA_SEEDS: u64 = 5;
+const REFILL_TICKS: u32 = 600;
+
+fn sea_bed(world: &World, x: i32) -> i32 {
+    (sea_level(world.height())..world.height())
+        .find(|&y| !matches!(world.material(x, y), Material::Water | Material::Ice))
+        .unwrap_or(world.height())
+}
+
+#[test]
+fn the_sea_margin_only_exists_on_generated_maps() {
+    for size in MapSize::ALL {
+        let drawn = GameSettings {
+            terrain: TerrainMode::Drawn,
+            ..settings(size)
+        };
+        assert_eq!(drawn.sea_margin(), 0);
+        assert_eq!(drawn.grid_size(), size.dimensions());
+        assert_eq!(settings(size).sea_margin(), SEA_MARGIN);
+        let (width, height) = size.dimensions();
+        assert_eq!(settings(size).grid_size(), (width + 2 * SEA_MARGIN, height));
+    }
+}
+
+#[test]
+fn the_sea_reaches_both_edges() {
+    for size in MapSize::ALL {
+        for seed in 0..SEA_SEEDS {
+            let world = generate(&settings(size), 4, seed);
+            assert_eq!(world.width(), size.dimensions().0 + 2 * SEA_MARGIN);
+            let level = sea_level(world.height());
+            for x in [0, world.width() - 1] {
+                let bed = sea_bed(&world, x);
+                assert!(bed > level, "{size:?} {seed} column {x}");
+                assert!(bed <= world.height() - 2, "{size:?} {seed} column {x}");
+                for y in 0..level {
+                    assert_eq!(world.material(x, y), Material::Empty, "{size:?} {seed}");
+                }
+                let lid = (level..bed)
+                    .take_while(|&y| world.material(x, y) == Material::Ice)
+                    .count() as i32;
+                assert!(lid == 0 || lid == 2, "{size:?} {seed} column {x}: {lid}");
+                for y in level + lid..bed {
+                    assert_eq!(
+                        world.material(x, y),
+                        Material::Water,
+                        "{size:?} {seed} {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_seabed_has_no_step_at_the_seam() {
+    for size in MapSize::ALL {
+        for seed in 0..SEA_SEEDS {
+            let world = generate(&settings(size), 4, seed);
+            let width = world.width();
+            let left = 0..SEA_MARGIN;
+            let right = width - SEA_MARGIN - 1..width - 1;
+            for x in left.chain(right) {
+                let step = (sea_bed(&world, x + 1) - sea_bed(&world, x)).abs();
+                assert!(step <= 1, "{size:?} {seed} column {x}: {step}");
+            }
+            for x in 0..width {
+                for y in world.height() - 2..world.height() {
+                    assert_eq!(world.material(x, y), Material::Bedrock);
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_the_bottom_rows_of_the_margin_are_bedrock() {
+    for size in MapSize::ALL {
+        for seed in 0..SEA_SEEDS {
+            let world = generate(&settings(size), 4, seed);
+            let width = world.width();
+            for x in (0..SEA_MARGIN).chain(width - SEA_MARGIN..width) {
+                for y in 0..world.height() - 2 {
+                    assert_ne!(
+                        world.material(x, y),
+                        Material::Bedrock,
+                        "{size:?} {seed} {x},{y}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn the_new_sea_is_at_rest() {
+    for seed in 0..SEA_SEEDS {
+        let mut world = generate(&settings(MapSize::Small), 4, seed);
+        for _ in 0..300 {
+            world.step();
+        }
+        assert!(world.is_settled(), "seed {seed}");
+    }
+}
+
+#[test]
+fn water_flows_across_the_old_edge() {
+    for seed in 0..SEA_SEEDS {
+        let mut world = generate(&settings(MapSize::Small), 4, seed);
+        for _ in 0..300 {
+            world.step();
+        }
+        let level = sea_level(world.height());
+        let width = world.width();
+        for x in (0..SEA_MARGIN).chain(width - SEA_MARGIN..width) {
+            for y in level..world.height() {
+                if world.material(x, y) == Material::Water {
+                    world.place(x, y, Material::Empty);
+                }
+            }
+        }
+        for _ in 0..REFILL_TICKS {
+            world.step();
+        }
+        let seams =
+            (SEA_MARGIN - 20..SEA_MARGIN).chain(width - SEA_MARGIN..width - SEA_MARGIN + 20);
+        for x in seams {
+            let wet = (level..world.height()).any(|y| world.material(x, y) == Material::Water);
+            assert!(wet, "seed {seed} column {x}");
+        }
+    }
 }
 
 #[test]
@@ -81,15 +234,54 @@ fn mapgen_leaves_no_small_floating_cluster() {
 fn maps_have_the_requested_size() {
     for size in MapSize::ALL {
         let world = generate(&settings(size), 4, 5);
-        assert_eq!((world.width(), world.height()), size.dimensions());
+        assert_eq!((world.width(), world.height()), settings(size).grid_size());
         assert_eq!(world.seed(), 5);
+    }
+}
+
+#[test]
+fn grid_size_matches_the_generated_world() {
+    for size in MapSize::ALL {
+        for terrain in TerrainMode::ALL {
+            let settings = GameSettings {
+                terrain,
+                ..settings(size)
+            };
+            let world = generate(&settings, 4, 5);
+            assert_eq!(
+                (world.width(), world.height()),
+                settings.grid_size(),
+                "{size:?} {terrain:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn play_bounds_cover_a_map_without_margin() {
+    let settings = settings(MapSize::Medium);
+    let (island_width, height) = MapSize::Medium.dimensions();
+    for width in [island_width / 2, island_width] {
+        let map = World::new(width, height, 11);
+        let game = Game::new(settings.clone(), 2, &map, 3);
+        assert_eq!(game.play_bounds(), (0, width - 1), "{width}");
+    }
+}
+
+#[test]
+fn play_bounds_leave_the_generated_sea_out() {
+    for size in MapSize::ALL {
+        let settings = settings(size);
+        let world = generate(&settings, 2, 3);
+        let game = Game::new(settings, 2, &world, 3);
+        assert_eq!(game.play_bounds(), (160, world.width() - 161), "{size:?}");
     }
 }
 
 #[test]
 fn the_sky_stays_clear_and_the_ground_is_sealed() {
     for size in MapSize::ALL {
-        let (width, height) = size.dimensions();
+        let (width, height) = settings(size).grid_size();
         for seed in 0..SEEDS / 4 {
             let world = generate(&settings(size), 4, seed);
             for x in 0..width {
@@ -113,7 +305,9 @@ fn terrain_rises_between_a_third_and_three_quarters_of_the_height() {
         let world = generate(&settings(MapSize::Medium), 4, seed);
         let height = world.height();
         let mut shafts = 0;
-        for x in 0..world.width() {
+        let columns = island_columns(&world);
+        let island = columns.len();
+        for x in columns {
             let (top, _) = first_solid(&world, x).expect("solid column");
             assert!(
                 top >= height * 20 / 100,
@@ -122,7 +316,7 @@ fn terrain_rises_between_a_third_and_three_quarters_of_the_height() {
             shafts += usize::from(top > height * 90 / 100);
         }
         assert!(
-            shafts * 100 <= world.width() as usize * MAX_SHAFT_PERCENT,
+            shafts * 100 <= island * MAX_SHAFT_PERCENT,
             "{seed}: {shafts} open shafts"
         );
     }
@@ -154,7 +348,9 @@ fn most_columns_offer_solid_footing() {
     for size in [MapSize::Small, MapSize::Medium, MapSize::Huge] {
         for seed in 0..SEEDS / 2 {
             let world = generate(&settings(size), 4, seed);
-            let solid = (0..world.width())
+            let columns = island_columns(&world);
+            let island = columns.len();
+            let solid = columns
                 .filter(|&x| {
                     first_solid(&world, x).is_some_and(|(_, material)| {
                         !matches!(material.kind(), MaterialKind::Liquid | MaterialKind::Gas)
@@ -162,9 +358,8 @@ fn most_columns_offer_solid_footing() {
                 })
                 .count();
             assert!(
-                solid * 100 >= world.width() as usize * 50,
-                "{size:?} {seed}: {solid} of {}",
-                world.width()
+                solid * 100 >= island * 50,
+                "{size:?} {seed}: {solid} of {island}"
             );
         }
     }
@@ -221,7 +416,7 @@ fn caves_hollow_out_the_ground_without_swallowing_it() {
         let height = world.height();
         let mut underground = 0usize;
         let mut hollow = 0usize;
-        for x in 0..world.width() {
+        for x in island_columns(&world) {
             let Some((top, _)) = first_solid(&world, x) else {
                 continue;
             };
@@ -251,7 +446,7 @@ enum Climate {
 }
 
 fn climate(world: &World) -> Climate {
-    let tops: Vec<Material> = (0..world.width())
+    let tops: Vec<Material> = island_columns(world)
         .filter_map(|x| first_solid(world, x).map(|(_, material)| material))
         .collect();
     let land = tops.iter().filter(|&&top| top != Material::Water).count();
@@ -277,7 +472,7 @@ fn grass_run_on_top(world: &World, x: i32) -> i32 {
 }
 
 fn tuft_columns(world: &World) -> usize {
-    (0..world.width())
+    island_columns(world)
         .filter(|&x| grass_run_on_top(world, x) >= 3)
         .count()
 }
@@ -290,7 +485,7 @@ fn tall_grass_tufts_stand_above_temperate_ground() {
         if climate(&world) == Climate::Temperate {
             temperate += 1;
             assert!(
-                tuft_columns(&world) * 100 >= world.width() as usize,
+                tuft_columns(&world) * 100 >= island_columns(&world).len(),
                 "{seed}: {} tuft columns",
                 tuft_columns(&world)
             );
@@ -313,7 +508,7 @@ fn tufts_are_rare_on_ice_and_absent_from_deserts() {
             Climate::Frozen => {
                 frozen += 1;
                 assert!(
-                    tuft_columns(&world) * 100 <= world.width() as usize * 10,
+                    tuft_columns(&world) * 100 <= island_columns(&world).len() * 10,
                     "{seed}"
                 );
             }
@@ -330,12 +525,13 @@ fn lava_only_fills_local_basins() {
         for seed in 0..SEEDS {
             let world = generate(&settings(size), 4, seed);
             let width = world.width();
+            let island = island_columns(&world).len() as i32;
             let mut total = 0;
             for y in 0..world.height() {
                 let lava = (0..width)
                     .filter(|&x| world.material(x, y) == Material::Lava)
                     .count() as i32;
-                assert!(lava * 3 <= width, "{size:?} {seed} row {y}: {lava}");
+                assert!(lava * 3 <= island, "{size:?} {seed} row {y}: {lava}");
                 total += lava;
             }
             with_lava += usize::from(total > 0);
@@ -364,7 +560,7 @@ fn ground_top(world: &World, x: i32) -> i32 {
 }
 
 fn water_spans(world: &World) -> Vec<(i32, i32)> {
-    let wet: Vec<bool> = (0..world.width())
+    let wet: Vec<bool> = island_columns(world)
         .map(|x| (0..world.height()).any(|y| world.material(x, y) == Material::Water))
         .collect();
     let mut spans = Vec::new();
@@ -375,7 +571,7 @@ fn water_spans(world: &World) -> Vec<(i32, i32)> {
             while x < wet.len() && wet[x] {
                 x += 1;
             }
-            spans.push((start as i32, x as i32 - 1));
+            spans.push((SEA_MARGIN + start as i32, SEA_MARGIN + x as i32 - 1));
         } else {
             x += 1;
         }
@@ -499,8 +695,9 @@ const GENTLE_SEEDS: u64 = 16;
 const MIN_VARIETY_PERCENT: i32 = 11;
 
 fn land_columns(world: &World) -> std::ops::Range<i32> {
-    let margin = world.width() * 22 / 100;
-    margin..world.width() - margin
+    let island = island_columns(world);
+    let margin = island.len() as i32 * 22 / 100;
+    island.start + margin..island.end - margin
 }
 
 fn dry_surface(world: &World, x: i32) -> Option<i32> {

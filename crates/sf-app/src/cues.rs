@@ -85,10 +85,17 @@ mod tests {
     #[test]
     fn unit_events_have_their_sounds() {
         assert_eq!(
-            cue_for(&GameEvent::UnitDamaged { unit: 0, amount: 5 }),
+            cue_for(&GameEvent::UnitDamaged {
+                unit: 0,
+                amount: 5,
+                by: None
+            }),
             Some(Sfx::Hurt)
         );
-        assert_eq!(cue_for(&GameEvent::UnitDied { unit: 0 }), Some(Sfx::Death));
+        assert_eq!(
+            cue_for(&GameEvent::UnitDied { unit: 0, by: None }),
+            Some(Sfx::Death)
+        );
         assert_eq!(cue_for(&GameEvent::UnitJumped { unit: 0 }), Some(Sfx::Jump));
         assert_eq!(cue_for(&GameEvent::UnitLanded { unit: 0 }), Some(Sfx::Land));
         assert_eq!(

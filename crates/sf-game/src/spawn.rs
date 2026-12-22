@@ -1,7 +1,7 @@
 use crate::mapgen::sea_level;
 use crate::tuning::{DROP_MIN_SPACING, UNIT_HEIGHT, UNIT_WIDTH};
 use sf_core::{IRect, IVec2, Rng};
-use sf_sim::{Material, World};
+use sf_sim::{Material, MaterialKind, World};
 
 const CANDIDATES_PER_UNIT: u32 = 64;
 const FALLBACK_X: i32 = 2;
@@ -18,7 +18,12 @@ fn is_land_column(world: &World, x: i32) -> bool {
     let level = sea_level(world.height());
     (0..level)
         .map(|y| world.material(x, y))
-        .find(|&material| material != Material::Empty)
+        .find(|&material| {
+            !matches!(
+                material.kind(),
+                MaterialKind::Empty | MaterialKind::Gas | MaterialKind::Fire
+            )
+        })
         .is_some_and(|material| {
             !matches!(material, Material::Water | Material::Ice | Material::Lava)
         })
@@ -105,6 +110,24 @@ mod tests {
         world.place(100, 60, Material::Ice);
         world.place(199, 60, Material::Lava);
         assert_eq!(land_span(&world), (101, 198));
+    }
+
+    #[test]
+    fn steam_and_fire_over_the_sea_are_not_land() {
+        let mut world = island_world(100, 199);
+        world.place(20, 40, Material::Steam);
+        world.place(40, 40, Material::Smoke);
+        world.place(260, 40, Material::Fire);
+        assert_eq!(land_span(&world), (100, 199));
+    }
+
+    #[test]
+    fn land_under_smoke_stays_land() {
+        let mut world = island_world(100, 199);
+        world.place(100, 30, Material::Smoke);
+        world.place(100, 31, Material::Steam);
+        world.place(199, 30, Material::Fire);
+        assert_eq!(land_span(&world), (100, 199));
     }
 
     #[test]
