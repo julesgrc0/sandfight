@@ -392,5 +392,14 @@ mod tests {
         assert_rejected(&first_action(), |game| game.tick -= 2);
         assert_rejected(&first_action(), |game| game.round += 1);
         assert_rejected(&first_action(), |game| game.settings.unit_hp += 1);
+        assert_rejected(&first_action(), |game| split(game).forfeited = 1);
+        assert_rejected(&first_action(), |game| split(game).forfeited = 2);
+        assert_rejected(&first_action(), |game| game.phase = Phase::RoundOver);
+        assert_rejected(&first_action(), |game| {
+            let mut past = load_frozen(&split(game).stored).expect("past");
+            past.phase = Phase::Settle;
+            split(game).sum = past.checksum();
+            split(game).stored = lz4_flex::compress_prepend_size(&past.save());
+        });
     }
 }

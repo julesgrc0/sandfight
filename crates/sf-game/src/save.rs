@@ -12,6 +12,8 @@ use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 const SAVE_VERSION: u8 = 9;
 const HEALTH_CRATE_CODE: u8 = 255;
 pub(crate) const MAX_FROZEN: usize = 16 * 1024 * 1024;
+const MAX_TICK: u64 = 1 << 48;
+const MAX_COUNTER: u32 = 1 << 20;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum LoadError {
@@ -302,6 +304,21 @@ impl Game {
             })
     }
 
+    fn counters_consistent(&self) -> bool {
+        self.tick <= MAX_TICK
+            && self.world.tick() <= MAX_TICK
+            && [
+                self.phase_elapsed,
+                self.phase_limit,
+                self.round,
+                self.drawn_rounds,
+                self.turns_played,
+            ]
+            .into_iter()
+            .all(|counter| counter <= MAX_COUNTER)
+            && (0..=self.world.height()).contains(&self.lava_level)
+    }
+
     fn time_split_consistent(&self) -> bool {
         let choosing = self
             .time_split
@@ -318,8 +335,19 @@ impl Game {
             && split.shown <= 1
             && (split.stage == TimeStage::Choice || split.shown == 0)
             && u32::from(split.forfeited) >> self.player_count == 0
+            && (choosing || matches!(self.phase, Phase::Action | Phase::Retreat | Phase::Resolve))
+            && split.forfeited & (1 << self.units[usize::from(split.owner)].player) == 0
+            && self
+                .units
+                .iter()
+                .all(|unit| !unit.alive || split.forfeited & (1 << unit.player) == 0)
             && load_frozen(&split.stored).is_some_and(|past| {
-                past.tick <= self.tick
+                past.phase
+                    == match split.stage {
+                        TimeStage::First => Phase::Action,
+                        TimeStage::Second | TimeStage::Choice => Phase::Resolve,
+                    }
+                    && past.tick <= self.tick
                     && past.round == self.round
                     && past.settings == self.settings
                     && past.player_count == self.player_count
@@ -352,6 +380,7 @@ impl Game {
             })
             && self.active_player.is_none_or(|p| usize::from(p) < players)
             && self.last_player.is_none_or(|p| usize::from(p) < players)
+            && self.counters_consistent()
             && self.flyovers_consistent()
             && self.owners_consistent()
             && self.shards_consistent()
@@ -528,6 +557,36 @@ mod tests {
 
     fn assert_corrupt(game: &Game) {
         assert_eq!(Game::load(&game.save()).err(), Some(LoadError::Corrupt));
+    }
+
+    #[test]
+    fn load_rejects_extreme_counters() {
+        let changes: [fn(&mut Game); 9] = [
+            |game| game.tick = u64::MAX,
+            |game| game.phase_elapsed = u32::MAX,
+            |game| game.phase_limit = u32::MAX,
+            |game| game.round = u32::MAX,
+            |game| game.drawn_rounds = u32::MAX,
+            |game| game.turns_played = u32::MAX,
+            |game| game.lava_level = i32::MIN,
+            |game| game.lava_level = -1,
+            |game| game.lava_level = game.world.height() + 1,
+        ];
+        for change in changes {
+            let mut game = manned_game();
+            assert!(Game::load(&game.save()).is_ok());
+            change(&mut game);
+            assert_corrupt(&game);
+        }
+    }
+
+    #[test]
+    fn load_accepts_the_lava_from_empty_to_full() {
+        let mut game = manned_game();
+        for level in [0, 4, game.world.height()] {
+            game.lava_level = level;
+            assert!(Game::load(&game.save()).is_ok(), "level {level}");
+        }
     }
 
     #[test]

@@ -229,3 +229,49 @@ proptest! {
         prop_assert!(game.tick() == 2000);
     }
 }
+
+#[test]
+fn a_match_loads_back_in_every_phase_as_the_lava_rises() {
+    let settings = GameSettings {
+        sudden_death_turn: Some(1),
+        ..self_destruct_settings()
+    };
+    let mut game = Game::new(settings, 2, &flat_map(), 3);
+    let mut seen = Vec::new();
+    let mut highest = 0;
+    for tick in 0..200_000u32 {
+        let entered = !seen.contains(&game.phase());
+        if entered {
+            seen.push(game.phase());
+        }
+        if entered || tick % 50 == 0 {
+            assert!(Game::load(&game.save()).is_ok(), "{:?}", game.phase());
+        }
+        if game.phase() == Phase::MatchOver {
+            break;
+        }
+        highest = highest.max(game.lava_level());
+        let input = match (game.phase(), tick % 120) {
+            (Phase::Action, 0..30) => held(Buttons::FIRE),
+            (Phase::Action, 90) => TickInput {
+                buttons: Buttons::empty(),
+                commands: vec![Command::SkipTurn],
+            },
+            _ => idle(),
+        };
+        game.step(&input);
+    }
+    for phase in [
+        Phase::Settle,
+        Phase::Drop,
+        Phase::TurnIntro,
+        Phase::Action,
+        Phase::Retreat,
+        Phase::Resolve,
+        Phase::RoundOver,
+        Phase::MatchOver,
+    ] {
+        assert!(seen.contains(&phase), "{phase:?} never reached: {seen:?}");
+    }
+    assert!(highest >= 20, "lava only reached {highest}");
+}

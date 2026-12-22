@@ -10,7 +10,7 @@ pub const CHECKSUM_INTERVAL: u64 = 60;
 pub const MAX_CATCH_UP_TICKS: u32 = 8;
 pub const BUILD_GRACE_MS: u64 = 5_000;
 pub const PING_INTERVAL_MS: u64 = 2_000;
-pub const HOST_SILENCE_MS: u64 = 6_000;
+pub const HOST_SILENCE_MS: u64 = 15_000;
 
 const DEFAULT_NAME: &str = "Joueur";
 const FRENCH_LETTERS: &str = "éèêëàâäùûüîïôöçÉÈÊËÀÂÄÙÛÜÎÏÔÖÇ";

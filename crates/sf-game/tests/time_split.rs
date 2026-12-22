@@ -770,3 +770,51 @@ fn a_departed_player_stays_dead_after_a_rewind() {
     choose(&mut game, 0);
     assert!(dead(&game, THIRD));
 }
+
+#[test]
+fn a_player_leaving_during_the_choice_stays_dead_in_both_futures() {
+    for index in [0, 1] {
+        let mut game = trio();
+        skip(&mut game);
+        skip(&mut game);
+        assert_eq!(stage(&game), Some(TimeStage::Choice));
+        game.forfeit(THIRD);
+        assert_eq!(game.phase(), Phase::TimeChoice);
+        for future in [0, 1] {
+            show(&mut game, future);
+            assert!(dead(&game, THIRD));
+            assert!(Game::load(&game.save()).is_ok());
+        }
+        choose(&mut game, index);
+        assert!(dead(&game, THIRD));
+        assert_eq!(game.active_player(), Some(ENEMY));
+    }
+}
+
+#[test]
+fn the_last_opponent_leaving_during_the_choice_gives_the_round() {
+    let mut game = opened(settings());
+    skip(&mut game);
+    skip(&mut game);
+    game.forfeit(ENEMY);
+    assert_eq!(stage(&game), Some(TimeStage::Choice));
+    let events = choose(&mut game, 0);
+    assert!(events.contains(&GameEvent::RoundOver {
+        winner: Some(SHOOTER)
+    }));
+    assert_eq!(game.phase(), Phase::RoundOver);
+}
+
+#[test]
+fn leaving_while_drilling_closes_the_split() {
+    let mut game = trio();
+    game.step(&idle());
+    game.step(&command(Command::SelectWeapon(WeaponKind::Drill)));
+    game.step(&held(Buttons::FIRE));
+    assert!(game.drill().is_some());
+    game.forfeit(SHOOTER);
+    assert!(game.drill().is_none());
+    assert_eq!(stage(&game), None);
+    assert_eq!(game.phase(), Phase::Resolve);
+    assert!(Game::load(&game.save()).is_ok());
+}
