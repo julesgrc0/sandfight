@@ -263,6 +263,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     hasher.write_u32(unit.outside_clock);
     hasher.write_u8(unit.air_jumps);
     write_option_u8(hasher, unit.last_attacker);
+    hasher.write_u32(unit.buried_ticks);
 }
 
 fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
@@ -402,7 +403,10 @@ mod tests {
     fn checksum_covers_every_new_field() {
         let mut game = Game::new(GameSettings::default(), 2, &World::new(480, 270, 11), 3);
         game.units.push(Unit::new(0, 0, Default::default(), 100));
-        let changes: [fn(&mut Game); 1] = [|game| game.units[0].last_attacker = Some(0)];
+        let changes: [fn(&mut Game); 2] = [
+            |game| game.units[0].last_attacker = Some(0),
+            |game| game.units[0].buried_ticks = 1,
+        ];
         for change in changes {
             let mut changed = game.clone();
             change(&mut changed);

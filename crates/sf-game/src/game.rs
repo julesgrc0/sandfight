@@ -1116,3 +1116,84 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tuning::SUFFOCATION_TICKS;
+
+    fn standing_duel() -> Game {
+        let mut map = World::new(480, 270, 11);
+        for y in 200..270 {
+            for x in 0..480 {
+                map.place(x, y, Material::Rock);
+            }
+        }
+        let settings = GameSettings {
+            units_per_player: 1,
+            wind: false,
+            ..GameSettings::default()
+        };
+        let spawns = [IVec2 { x: 200, y: 0 }, IVec2 { x: 300, y: 0 }];
+        let mut game = Game::with_spawns(settings, 2, &map, 1, &spawns);
+        for _ in 0..5000 {
+            if game.phase == Phase::Action {
+                break;
+            }
+            game.step(&TickInput::default());
+        }
+        assert_eq!(game.phase, Phase::Action);
+        game.drain_events();
+        game
+    }
+
+    fn entomb(game: &mut Game, id: u8) {
+        let rect = game.units[usize::from(id)].rect();
+        for y in rect.max_y - 40..=rect.max_y {
+            for x in rect.min_x - 3..=rect.max_x + 3 {
+                game.world.place(x, y, Material::Rock);
+            }
+        }
+    }
+
+    #[test]
+    fn a_weak_unit_suffocates() {
+        let mut game = standing_duel();
+        let attacker = game.active_unit.expect("active unit");
+        let victim = 1 - attacker;
+        game.units[usize::from(victim)].hp = 4;
+        game.units[usize::from(victim)].last_attacker = Some(attacker);
+        entomb(&mut game, victim);
+        let mut events = Vec::new();
+        for _ in 0..SUFFOCATION_TICKS {
+            game.step(&TickInput::default());
+            events.extend(game.drain_events());
+        }
+        assert!(!game.units[usize::from(victim)].alive);
+        assert!(events.contains(&GameEvent::UnitDied {
+            unit: victim,
+            by: Some(attacker)
+        }));
+    }
+
+    #[test]
+    fn a_buried_unit_keeps_the_turn_resolving() {
+        let mut game = standing_duel();
+        let victim = 1 - game.active_unit.expect("active unit");
+        entomb(&mut game, victim);
+        game.enter(Phase::Resolve, RESOLVE_MAX_TICKS);
+        for _ in 0..RESOLVE_MIN_TICKS * 2 {
+            game.step(&TickInput::default());
+        }
+        assert!(game.units[usize::from(victim)].buried_ticks > 0);
+        assert_eq!(game.phase, Phase::Resolve);
+        for _ in 0..RESOLVE_MAX_TICKS {
+            if game.phase != Phase::Resolve {
+                break;
+            }
+            game.step(&TickInput::default());
+        }
+        assert_eq!(game.units[usize::from(victim)].buried_ticks, 0);
+        assert_eq!(game.phase, Phase::TurnIntro);
+    }
+}

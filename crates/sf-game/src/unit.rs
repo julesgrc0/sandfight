@@ -1,19 +1,20 @@
 use crate::path::line_walk;
 use crate::tuning::{
-    ACID_DAMAGE, AIR_JUMP, AIR_JUMPS, BURN_DAMAGE, BURN_TICKS, CLIMB_RELEASE_JUMP,
-    CLIMB_TICKS_PER_CELL, DROWN_DAMAGE, ESCAPE_HOP, ESCAPE_HOP_TICKS, ESCAPE_RADIUS,
-    FALL_DAMAGE_PER_SPEED, FIRE_DAMAGE, GRAVITY, HAZARD_INTERVAL_TICKS, JUMP_BACK, JUMP_FORWARD,
-    LAVA_DAMAGE, LAVA_LAKE_CELLS, LAVA_POOL_DAMAGE, LAVA_SPLASH_CELLS, LAVA_SPLASH_DAMAGE,
-    LIQUID_FALL_SPEED, LIQUID_RISE_SPEED, LIQUID_WALK_TICKS_PER_CELL, MAX_FALL_SPEED, MAX_STEP_UP,
-    OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, OUTSIDE_PULL, PARACHUTE_DRIFT_PER_WIND,
-    PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED, SHORE_SLIP_TICKS, SINK_TICKS, UNIT_HEIGHT, UNIT_WIDTH,
-    WALK_TICKS_PER_CELL,
+    ACID_DAMAGE, AIR_JUMP, AIR_JUMPS, BURIED_NUDGE, BURIED_RISE_TICKS, BURN_DAMAGE, BURN_TICKS,
+    CLIMB_RELEASE_JUMP, CLIMB_TICKS_PER_CELL, DROWN_DAMAGE, ESCAPE_HOP, ESCAPE_HOP_TICKS,
+    ESCAPE_RADIUS, FALL_DAMAGE_PER_SPEED, FIRE_DAMAGE, GRAVITY, HAZARD_INTERVAL_TICKS, JUMP_BACK,
+    JUMP_FORWARD, LAVA_DAMAGE, LAVA_LAKE_CELLS, LAVA_POOL_DAMAGE, LAVA_SPLASH_CELLS,
+    LAVA_SPLASH_DAMAGE, LIQUID_FALL_SPEED, LIQUID_RISE_SPEED, LIQUID_WALK_TICKS_PER_CELL,
+    MAX_FALL_SPEED, MAX_STEP_UP, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, OUTSIDE_PULL,
+    PARACHUTE_DRIFT_PER_WIND, PARACHUTE_FALL_SPEED, SAFE_FALL_SPEED, SHORE_SLIP_TICKS, SINK_TICKS,
+    SUFFOCATION_DAMAGE, SUFFOCATION_TICKS, UNIT_HEIGHT, UNIT_WIDTH, WALK_TICKS_PER_CELL,
 };
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, MaterialKind, World};
 
 const LIQUID_CELLS_TO_SWIM: u32 = 23;
+const NUDGE_COLUMNS: [i32; 5] = [0, -1, 1, -2, 2];
 const MAX_SLIP_SUPPORT: i32 = 2;
 const MIN_SLIP_LIQUID: i32 = 3;
 const GRAB_MIN_ROWS: i32 = (UNIT_HEIGHT + 1) / 2;
@@ -63,6 +64,7 @@ pub struct Unit {
     pub outside_clock: u32,
     pub air_jumps: u8,
     pub last_attacker: Option<u8>,
+    pub buried_ticks: u32,
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -103,6 +105,7 @@ impl Unit {
             outside_clock: 0,
             air_jumps: 0,
             last_attacker: None,
+            buried_ticks: 0,
         }
     }
 
@@ -253,27 +256,29 @@ pub fn step_unit_reaching(
     }
     unit.sink_ticks = unit.sink_ticks.saturating_sub(1);
     unit.at_surface = false;
-    let blocked = world.rect_blocked(unit.rect());
-    let in_water = !blocked && count_water(world, unit.rect()) >= LIQUID_CELLS_TO_SWIM;
+    if world.rect_blocked(unit.rect()) && !(unit.buried_ticks == 0 && nudge_free(unit, world)) {
+        step_buried(unit, world, &mut step);
+        return step;
+    }
+    unit.buried_ticks = 0;
+    let in_water = count_water(world, unit.rect()) >= LIQUID_CELLS_TO_SWIM;
     note_water_damage(unit, in_water);
-    if !blocked {
-        let liquid = world.count_in_rect(unit.rect(), is_liquid) >= LIQUID_CELLS_TO_SWIM;
-        let escaping = is_escaping(unit, world);
-        let control = if escaping && is_walking_motion(unit.motion) {
-            UnitControl::default()
-        } else {
-            control
-        };
-        if escaping {
-            escape_hop(unit, world, liquid);
-        } else {
-            unit.escape_clock = 0;
-        }
-        if floats(unit, in_water) {
-            step_floating(unit, world, control, &mut step);
-        } else {
-            step_on_foot_or_air(unit, world, control, wind, fall_damage, liquid, &mut step);
-        }
+    let liquid = world.count_in_rect(unit.rect(), is_liquid) >= LIQUID_CELLS_TO_SWIM;
+    let escaping = is_escaping(unit, world);
+    let control = if escaping && is_walking_motion(unit.motion) {
+        UnitControl::default()
+    } else {
+        control
+    };
+    if escaping {
+        escape_hop(unit, world, liquid);
+    } else {
+        unit.escape_clock = 0;
+    }
+    if floats(unit, in_water) {
+        step_floating(unit, world, control, &mut step);
+    } else {
+        step_on_foot_or_air(unit, world, control, wind, fall_damage, liquid, &mut step);
     }
     note_water_damage(unit, in_water);
     if unit.alive {
@@ -284,6 +289,38 @@ pub fn step_unit_reaching(
     }
     unit.watched_hp = unit.hp;
     step
+}
+
+fn nudge_free(unit: &mut Unit, world: &Field) -> bool {
+    let cell = unit.pos.floor();
+    let target = (0..=BURIED_NUDGE)
+        .flat_map(|rise| {
+            NUDGE_COLUMNS.map(|shift| IVec2 {
+                x: cell.x + shift,
+                y: cell.y - rise,
+            })
+        })
+        .find(|&candidate| is_free(world, candidate));
+    if let Some(free) = target {
+        unit.pos = FxVec2::from_ints(free.x, free.y);
+    }
+    target.is_some()
+}
+
+fn step_buried(unit: &mut Unit, world: &Field, step: &mut UnitStep) {
+    unit.buried_ticks += 1;
+    unit.vel = FxVec2::ZERO;
+    unit.motion = Motion::Airborne;
+    if unit.buried_ticks.is_multiple_of(SUFFOCATION_TICKS) {
+        hurt(unit, SUFFOCATION_DAMAGE, step);
+    }
+    if unit.buried_ticks.is_multiple_of(BURIED_RISE_TICKS) {
+        unit.pos.y -= Fx::from_int(1);
+    }
+    if unit.alive {
+        apply_hazards(unit, world, step);
+    }
+    unit.watched_hp = unit.hp;
 }
 
 fn apply_current(unit: &mut Unit, world: &Field, step: &mut UnitStep) {
