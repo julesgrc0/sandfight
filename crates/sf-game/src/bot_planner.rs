@@ -5,12 +5,18 @@ use crate::bot::{
 use crate::bot_terrain::{
     DAMAGE_PENALTY, Environment, FLOOD_COMFORT_GAP, LAVA_SAFE_GAP, Reach, Threat, Walk, distance,
 };
-use crate::bot_weapons::{Blast, SHARD_SIM_RESERVE, thrift};
+use crate::bot_weapons::{
+    Blast, SAND_PAYLOAD_REACH, SAND_PAYLOAD_VALUE, SHARD_SIM_RESERVE, SOFT_PAYLOAD_MARGIN,
+    WATER_PAYLOAD_VALUE, thrift,
+};
 use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{ProjectileStep, step_projectile};
-use crate::tuning::{AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, PLACE_OFFSET, airstrike_start_y};
+use crate::tuning::{
+    AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, CLONE_MAX_TICKS, PLACE_OFFSET, airstrike_start_y,
+};
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
+use crate::walker::clone_ticks;
 use crate::weapon::{Aiming, Behavior, WeaponKind};
 use sf_core::{FxVec2, IVec2};
 use sf_sim::{Material, World};
@@ -60,7 +66,7 @@ const PLAN_AIM_MIN: i32 = -30;
 const PLAN_AIM_MAX: i32 = 80;
 const PLANNED_FUSE_SECONDS: u8 = 3;
 const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
-const PLAN_ORDER: [WeaponKind; 14] = [
+const PLAN_ORDER: [WeaponKind; 18] = [
     WeaponKind::Fist,
     WeaponKind::Rifle,
     WeaponKind::XRay,
@@ -68,13 +74,17 @@ const PLAN_ORDER: [WeaponKind; 14] = [
     WeaponKind::AtomicBomb,
     WeaponKind::Dynamite,
     WeaponKind::Mine,
+    WeaponKind::RockWall,
     WeaponKind::Drill,
     WeaponKind::Teleporter,
+    WeaponKind::Clone,
     WeaponKind::Rocket,
     WeaponKind::Grenade,
     WeaponKind::FragGrenade,
     WeaponKind::LavaCocktail,
     WeaponKind::AcidFlask,
+    WeaponKind::SandBomb,
+    WeaponKind::WaterBomb,
 ];
 
 struct Destination {
@@ -516,7 +526,11 @@ fn destination_of(
 fn can_kill(weapon: WeaponKind) -> bool {
     !matches!(
         weapon.behavior(),
-        Behavior::Teleport | Behavior::Drill | Behavior::Mine
+        Behavior::Teleport
+            | Behavior::Drill
+            | Behavior::Mine
+            | Behavior::Wall
+            | Behavior::Payload(Material::Sand | Material::Water)
     )
 }
 
@@ -565,6 +579,8 @@ impl Planner<'_> {
                 Behavior::Airstrike => self.plan_airstrike(weapon),
                 Behavior::Placed => self.plan_dynamite(weapon),
                 Behavior::Mine => self.plan_mine(weapon),
+                Behavior::Wall => self.plan_wall(weapon),
+                Behavior::Clone => self.plan_clone(weapon),
                 Behavior::Teleport if standing => self.plan_teleport(weapon),
                 Behavior::Drill if standing && self.stuck && self.env.flood == 0 => {
                     self.plan_drill(weapon)
@@ -611,15 +627,15 @@ impl Planner<'_> {
     }
 
     fn can_fly(&self, weapon: WeaponKind) -> bool {
-        let shards = if weapon == WeaponKind::FragGrenade {
-            SHARD_SIM_RESERVE
-        } else {
-            0
+        let reserve = match weapon {
+            WeaponKind::FragGrenade => MAX_SIM_TICKS + SHARD_SIM_RESERVE,
+            WeaponKind::Clone => CLONE_MAX_TICKS,
+            _ => MAX_SIM_TICKS,
         };
-        self.simulated_ticks + MAX_SIM_TICKS + shards <= self.weapon_limit
+        self.simulated_ticks + reserve <= self.weapon_limit
     }
 
-    fn can_spend(&self, ticks: u32) -> bool {
+    pub(crate) fn can_spend(&self, ticks: u32) -> bool {
         self.simulated_ticks + ticks <= self.limit
     }
 
@@ -763,14 +779,16 @@ impl Planner<'_> {
     }
 
     fn payload_score(&self, weapon: WeaponKind, material: Material, impact: IVec2) -> i32 {
-        let value = match material {
-            Material::Lava => LAVA_PAYLOAD_VALUE,
-            Material::Acid => ACID_PAYLOAD_VALUE,
+        let radius = weapon.spec().radius;
+        let (value, reach) = match material {
+            Material::Lava => (LAVA_PAYLOAD_VALUE, radius + 1),
+            Material::Acid => (ACID_PAYLOAD_VALUE, radius + 1),
+            Material::Sand => (SAND_PAYLOAD_VALUE, SAND_PAYLOAD_REACH - 1),
+            Material::Water => (WATER_PAYLOAD_VALUE, radius),
             _ => return 0,
         };
-        let radius = weapon.spec().radius;
         self.enemies()
-            .filter(|unit| distance(unit.center(), impact) <= radius + 1)
+            .filter(|unit| distance(unit.center(), impact) <= reach)
             .map(|_| value)
             .sum()
     }
@@ -807,7 +825,12 @@ impl Planner<'_> {
     pub(crate) fn safe_score(&self, weapon: WeaponKind, blasts: &[Blast]) -> Option<i32> {
         if let Behavior::Payload(material) = weapon.behavior() {
             let impact = blasts.first()?.at;
-            if self.near_own(blasts, PAYLOAD_FLOW_CLEARANCE) {
+            let margin = if matches!(material, Material::Sand | Material::Water) {
+                SOFT_PAYLOAD_MARGIN
+            } else {
+                PAYLOAD_FLOW_CLEARANCE
+            };
+            if self.near_own(blasts, margin) {
                 return None;
             }
             return Some(self.payload_score(weapon, material, impact));
@@ -1160,6 +1183,12 @@ impl Planner<'_> {
                 .target
                 .and_then(|target| self.atomic_impact(target.x))
                 .map(|at| Blast::of(plan.weapon, at))
+                .into_iter()
+                .collect(),
+            Behavior::Clone => self
+                .clone_path(plan.facing, clone_ticks(plan.power_ticks))
+                .last()
+                .map(|&at| Blast::of(plan.weapon, at))
                 .into_iter()
                 .collect(),
             _ => Vec::new(),

@@ -32,7 +32,9 @@ pub mod walker;
 pub mod weapon;
 pub mod zones;
 
-pub use arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells, xray_end, xray_targets};
+pub use arsenal::{
+    fist_targets, rifle_ray, teleport_rect, wall_cells, wall_line, xray_end, xray_targets,
+};
 pub use bot::{Bot, BotLevel, BotState, ShotPlan, TurnPlan, simulated_ticks_last_plan};
 pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPlane};
 pub use drill::Drill;

@@ -5,10 +5,11 @@ mod turns;
 use sf_core::{IRect, IVec2};
 use sf_game::bot_planner::ATOMIC_PATIENCE;
 use sf_game::{
-    Bot, BotLevel, Command, Game, GameSettings, MapSize, Phase, ShotPlan, TickInput, WeaponKind,
+    Bot, BotLevel, Buttons, Command, Game, GameEvent, GameSettings, MapSize, POWER_TICKS, Phase,
+    ShotPlan, TickInput, WeaponKind,
 };
 use sf_sim::{Material, World};
-use support::{calm_settings, fill, flat_map, flat_map_of, to_phase};
+use support::{calm_settings, fill, flat_map, flat_map_of, held, to_phase};
 use turns::{active_player, ammo_of, bot_input, bots_of, hp_of_player, run_turn, subject_first};
 
 const SEED: u64 = 7;
@@ -337,6 +338,137 @@ fn a_bot_flees_its_own_bomb() {
             game.units()[shooter].hp,
             game.settings().unit_hp,
             "{level:?} was hurt by its own bomb"
+        );
+    }
+}
+
+fn events_of_turn(game: &mut Game, level: BotLevel) -> Vec<GameEvent> {
+    let mut bots = bots_of(&[level, level], SEED);
+    let turn = game.turns_played();
+    let mut events = Vec::new();
+    for _ in 0..20_000 {
+        if game.turns_played() != turn || game.phase() == Phase::MatchOver {
+            return events;
+        }
+        let input = bot_input(&mut bots, game);
+        game.step(&input);
+        events.extend(game.drain_events());
+    }
+    panic!("turn never ended");
+}
+
+#[test]
+fn a_clone_walks_to_the_enemy() {
+    for level in SKILLED {
+        let mut game = armed(&flat_map(), SUBJECT_X + 60, WeaponKind::Clone, 1);
+        let shot = shot_of(&game, level).expect("a shot");
+        assert_eq!(shot.weapon, WeaponKind::Clone, "{level:?}");
+        assert!(
+            (1..=POWER_TICKS).contains(&shot.power_ticks),
+            "{level:?} {}",
+            shot.power_ticks
+        );
+        let (lost, dealt) = play(&mut game, level);
+        assert_eq!(lost, 0, "{level:?}");
+        assert!(dealt > 0, "{level:?}");
+    }
+}
+
+#[test]
+fn a_clone_is_never_sent_when_it_would_explode_on_its_owner() {
+    let mut map = flat_map();
+    fill(
+        &mut map,
+        IRect::new(SUBJECT_X - 12, 160, SUBJECT_X - 5, 199),
+        Material::Rock,
+    );
+    fill(
+        &mut map,
+        IRect::new(SUBJECT_X + 5, 160, SUBJECT_X + 12, 199),
+        Material::Rock,
+    );
+    for level in SKILLED {
+        let game = armed(&map, SUBJECT_X + 60, WeaponKind::Clone, 1);
+        assert_ne!(chosen(&game, level), Some(WeaponKind::Clone), "{level:?}");
+    }
+}
+
+fn payload_near_the_enemy(weapon: WeaponKind) {
+    let game_at_range = || armed(&flat_map(), SUBJECT_X + 100, weapon, 2);
+    for level in SKILLED {
+        assert_eq!(chosen(&game_at_range(), level), Some(weapon), "{level:?}");
+    }
+    let mut game = game_at_range();
+    let player = active_player(&game);
+    let enemy = game
+        .units()
+        .iter()
+        .find(|unit| unit.player != player)
+        .expect("enemy")
+        .center();
+    let gaps: Vec<i32> = events_of_turn(&mut game, BotLevel::Fort)
+        .into_iter()
+        .filter_map(|event| match event {
+            GameEvent::Payload {
+                x,
+                y,
+                weapon: thrown,
+            } if thrown == weapon => Some((x - enemy.x).abs().max((y - enemy.y).abs())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(gaps.len(), 1);
+    assert!(gaps[0] < 13, "{gaps:?}");
+}
+
+#[test]
+fn sand_buries_an_enemy() {
+    payload_near_the_enemy(WeaponKind::SandBomb);
+}
+
+#[test]
+fn water_is_thrown_at_an_enemy() {
+    payload_near_the_enemy(WeaponKind::WaterBomb);
+}
+
+#[test]
+fn a_bot_runs_from_its_own_clone() {
+    let mut map = flat_map();
+    fill(
+        &mut map,
+        IRect::new(SUBJECT_X + 15, 140, SUBJECT_X + 22, 199),
+        Material::Rock,
+    );
+    fill(
+        &mut map,
+        IRect::new(SUBJECT_X + 8, 175, SUBJECT_X + 14, 186),
+        Material::Rock,
+    );
+    for level in SKILLED {
+        let mut game = armed(&map, SUBJECT_X - 90, WeaponKind::Clone, 1);
+        let shooter = usize::from(game.active_unit().expect("active unit"));
+        game.step(&TickInput {
+            commands: vec![Command::SelectWeapon(WeaponKind::Clone)],
+            ..TickInput::default()
+        });
+        game.step(&held(Buttons::RIGHT));
+        for _ in 0..30 {
+            game.step(&held(Buttons::FIRE));
+        }
+        game.step(&TickInput::default());
+        assert_eq!(game.phase(), Phase::Retreat, "{level:?}");
+        assert_eq!(game.walkers().len(), 1, "{level:?}");
+        let events = events_of_turn(&mut game, level);
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, GameEvent::Explosion { .. })),
+            "{level:?} the clone never exploded"
+        );
+        assert_eq!(
+            game.units()[shooter].hp,
+            game.settings().unit_hp,
+            "{level:?}"
         );
     }
 }

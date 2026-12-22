@@ -1,14 +1,15 @@
-use crate::arsenal::{xray_end, xray_targets};
+use crate::arsenal::{wall_cells, wall_line, xray_end, xray_targets};
 use crate::bot::ShotPlan;
-use crate::bot_planner::Planner;
+use crate::bot_planner::{LOW_HEALTH_PERCENT, Planner};
 use crate::bot_terrain::distance;
 use crate::game::{aim_direction, shards};
 use crate::projectile::{ProjectileStep, step_projectile};
 use crate::tuning::{
-    AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOMBER_HEIGHT, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS,
-    cargo_top,
+    AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOMBER_HEIGHT, CLONE_MAX_TICKS, EXPLOSION_FALLOFF_MARGIN,
+    POWER_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS, cargo_top,
 };
 use crate::unit::{Facing, Unit};
+use crate::walker::{clone_of, clone_ticks};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, IVec2};
 
@@ -19,6 +20,15 @@ pub const ATOMIC_COLUMN_OFFSETS: [i32; 5] = [0, -12, 12, -24, 24];
 pub const ATOMIC_THRIFT: i32 = 25;
 pub const XRAY_THRIFT: i32 = 12;
 pub const AIRSTRIKE_THRIFT: i32 = 8;
+pub const SAND_PAYLOAD_VALUE: i32 = 8;
+pub const SAND_PAYLOAD_REACH: i32 = 6;
+pub const WATER_PAYLOAD_VALUE: i32 = 5;
+pub const SOFT_PAYLOAD_MARGIN: i32 = 6;
+pub const WALL_AIM_DEGREES: i32 = 60;
+pub const WALL_MIN_ENEMY_GAP: i32 = 16;
+pub const WALL_MIN_CELLS: usize = 12;
+pub const WALL_PLAN_SCORE: i32 = 4;
+pub const WALL_COVER_SCORE: i32 = 14;
 
 pub(crate) fn thrift(weapon: WeaponKind) -> i32 {
     match weapon {
@@ -204,5 +214,90 @@ impl Planner<'_> {
                 self.keep(plan);
             }
         }
+    }
+
+    pub(crate) fn clone_path(&mut self, facing: Facing, ticks: u32) -> Vec<IVec2> {
+        let mut shooter = self.shooter.clone();
+        shooter.facing = facing;
+        let mut walker = clone_of(&shooter, self.env.unit_hp, ticks);
+        let mut path = Vec::new();
+        loop {
+            self.simulated_ticks += 1;
+            let exploded = walker.advance(
+                self.env.world,
+                self.wind,
+                self.env.fall_damage,
+                self.env.bounds,
+            );
+            path.push(walker.body.center());
+            if exploded {
+                return path;
+            }
+        }
+    }
+
+    pub(crate) fn plan_clone(&mut self, weapon: WeaponKind) {
+        let reach = weapon.spec().radius + EXPLOSION_FALLOFF_MARGIN;
+        for facing in [Facing::Right, Facing::Left] {
+            if !self.can_spend(CLONE_MAX_TICKS) {
+                return;
+            }
+            let path = self.clone_path(facing, CLONE_MAX_TICKS);
+            let mut best: Option<ShotPlan> = None;
+            for power_ticks in (1..POWER_TICKS).step_by(2).chain([POWER_TICKS]) {
+                let index = (clone_ticks(power_ticks) as usize).min(path.len()) - 1;
+                let at = path[index];
+                if self
+                    .enemies()
+                    .all(|enemy| distance(enemy.center(), at) >= reach)
+                {
+                    continue;
+                }
+                let Some(score) = self.safe_score(weapon, &[Blast::of(weapon, at)]) else {
+                    continue;
+                };
+                let mut plan = self.shot(weapon, facing, self.shooter.aim_degrees, score);
+                plan.power_ticks = power_ticks;
+                self.hold(&mut best, plan);
+            }
+            if let Some(plan) = best {
+                self.keep(plan);
+            }
+        }
+    }
+
+    pub(crate) fn plan_wall(&mut self, weapon: WeaponKind) {
+        let center = self.shooter.center();
+        let Some(enemy) = self
+            .enemies()
+            .map(Unit::center)
+            .min_by_key(|&enemy| distance(enemy, center))
+        else {
+            return;
+        };
+        let visible = self
+            .env
+            .tactics(&self.shooter)
+            .is_some_and(|tactics| tactics.line_of_sight);
+        if !visible || distance(enemy, center) < WALL_MIN_ENEMY_GAP {
+            return;
+        }
+        let facing = if enemy.x < center.x {
+            Facing::Left
+        } else {
+            Facing::Right
+        };
+        let (from, to) = wall_line(&self.aimed(facing, WALL_AIM_DEGREES));
+        if wall_cells(self.env.world, &self.units, from, to).len() < WALL_MIN_CELLS {
+            return;
+        }
+        let wounded = self.shooter.hp * 100 < self.env.unit_hp * LOW_HEALTH_PERCENT;
+        let score = if wounded {
+            WALL_COVER_SCORE
+        } else {
+            WALL_PLAN_SCORE
+        };
+        let plan = self.shot(weapon, facing, WALL_AIM_DEGREES, score);
+        self.keep(plan);
     }
 }

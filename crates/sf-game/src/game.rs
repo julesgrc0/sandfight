@@ -1,4 +1,6 @@
-use crate::arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells, xray_end, xray_targets};
+use crate::arsenal::{
+    fist_targets, rifle_ray, teleport_rect, wall_cells, wall_line, xray_end, xray_targets,
+};
 use crate::drill::Drill;
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
@@ -562,12 +564,7 @@ impl Game {
     }
 
     fn build_wall(&mut self, index: usize) {
-        let unit = &self.units[index];
-        let center = FxVec2::from_ints(unit.center().x, unit.center().y);
-        let direction = aim_direction(unit);
-        let radius = self.selected_weapon.spec().radius;
-        let from = (center + direction.scale(Fx::from_int(LAUNCH_OFFSET))).floor();
-        let to = (center + direction.scale(Fx::from_int(LAUNCH_OFFSET + radius))).floor();
+        let (from, to) = wall_line(&self.units[index]);
         let cells = wall_cells(&self.world, &self.units, from, to);
         for cell in &cells {
             self.world.place(cell.x, cell.y, Material::Rock);

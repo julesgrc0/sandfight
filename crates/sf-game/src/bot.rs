@@ -505,6 +505,7 @@ impl Bot {
         let environment = Environment::new(game, &terrain);
         let mut threats = environment.predicted_threats(game.projectiles(), MAX_SIM_TICKS);
         threats.extend(self.bomb_threat(unit.center()));
+        threats.extend(Self::clone_threats(game, &environment));
         environment
             .best_retreat(
                 unit,
@@ -514,6 +515,25 @@ impl Bot {
             )
             .reach
             .buttons
+    }
+
+    fn clone_threats(game: &Game, environment: &Environment) -> Vec<Threat> {
+        game.walkers()
+            .iter()
+            .map(|walker| {
+                let mut walker = walker.clone();
+                while !walker.advance(
+                    environment.world,
+                    environment.wind,
+                    environment.fall_damage,
+                    environment.bounds,
+                ) {}
+                Threat {
+                    at: walker.body.center(),
+                    radius: WeaponKind::Clone.spec().radius,
+                }
+            })
+            .collect()
     }
 
     fn bomb_threat(&self, from: IVec2) -> Option<Threat> {
@@ -552,11 +572,8 @@ impl Bot {
 
     fn add_noise(&mut self, shot: &mut ShotPlan) {
         let spec = shot.weapon.spec();
-        if !matches!(spec.aiming, Aiming::Angle | Aiming::AngleAndPower) {
-            return;
-        }
         let aim_noise = self.level.aim_noise();
-        if aim_noise > 0 {
+        if aim_noise > 0 && matches!(spec.aiming, Aiming::Angle | Aiming::AngleAndPower) {
             let noise = self.rng.range_i32(-aim_noise, aim_noise);
             shot.aim_degrees = (shot.aim_degrees + noise).clamp(AIM_MIN_DEGREES, AIM_MAX_DEGREES);
         }

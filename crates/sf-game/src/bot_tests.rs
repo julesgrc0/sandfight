@@ -1,9 +1,10 @@
 use crate::bot::{
     Bot, BotLevel, BotState, MAX_SIM_TICKS, PLAN_OVERRUN_TICKS, ShotPlan, simulated_ticks_last_plan,
 };
-use crate::bot_planner::{KEPT_PER_DESTINATION, Planner, lowest_danger, shot_is_safe};
+use crate::bot_planner::{KEPT_PER_DESTINATION, PlanJob, Planner, lowest_danger, shot_is_safe};
 use crate::bot_terrain::{Environment, flood_outlook};
 use crate::bot_weapons::{Blast, SHARD_PLAN_REACH};
+use crate::event::GameEvent;
 use crate::game::{Game, Phase, launch_projectile};
 use crate::input::{Command, TickInput};
 use crate::settings::{CrateRate, GameSettings, TerrainMode};
@@ -1233,4 +1234,100 @@ fn every_weapon_keeps_its_best_plan() {
         .collect();
     assert_eq!(grenades, [12]);
     assert_eq!(shots.len(), KEPT_PER_DESTINATION + 1);
+}
+
+#[test]
+fn a_wounded_bot_builds_a_wall() {
+    for level in [BotLevel::Moyen, BotLevel::Fort] {
+        let mut duel = duel(
+            &flat(),
+            IVec2 { x: 150, y: 0 },
+            IVec2 { x: 250, y: 0 },
+            ammo_of(&[(WeaponKind::RockWall, 2)]),
+            100,
+        );
+        duel.weaken_subject(20);
+        duel.game.drain_events();
+        let shot = duel.plan(level, 1).and_then(|plan| plan.shot);
+        assert_eq!(
+            shot.map(|shot| shot.weapon),
+            Some(WeaponKind::RockWall),
+            "{level:?}"
+        );
+        let mut built = Vec::new();
+        let mut bot = Bot::new(duel.subject, level, 1);
+        let turn = duel.game.turns_played();
+        for _ in 0..TURN_LIMIT {
+            if duel.game.turns_played() != turn {
+                break;
+            }
+            let input = match duel.game.active_player() {
+                Some(player) if player == duel.subject => bot.input(&duel.game),
+                _ => TickInput::default(),
+            };
+            duel.game.step(&input);
+            built.extend(
+                duel.game
+                    .drain_events()
+                    .into_iter()
+                    .filter_map(|event| match event {
+                        GameEvent::WallBuilt { cells } => Some(cells),
+                        _ => None,
+                    }),
+            );
+        }
+        assert_eq!(built.len(), 1, "{level:?}");
+        assert!(built[0] >= 12, "{level:?} {built:?}");
+    }
+}
+
+#[test]
+fn rare_weapons_survive_the_shortlist() {
+    let duel = duel_with(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 250, y: 0 },
+        settings(GameSettings::default().ammo, 100),
+    );
+    for level in [BotLevel::Moyen, BotLevel::Fort] {
+        let mut job = PlanJob::new(&duel.game, level, true, true, 0).expect("a job");
+        while !job.step(&duel.game) {}
+        let weapons: Vec<WeaponKind> = job
+            .finish()
+            .iter()
+            .filter_map(|plan| plan.shot.map(|shot| shot.weapon))
+            .collect();
+        for weapon in [WeaponKind::SandBomb, WeaponKind::WaterBomb] {
+            assert!(weapons.contains(&weapon), "{level:?} lost {weapon:?}");
+        }
+    }
+}
+
+#[test]
+fn a_clone_that_would_come_back_on_its_owner_is_never_fired() {
+    let mut map = flat();
+    fill(
+        &mut map,
+        IRect::new(165, 140, 172, FLOOR - 1),
+        Material::Rock,
+    );
+    fill(&mut map, IRect::new(158, 175, 164, 186), Material::Rock);
+    let duel = duel(
+        &map,
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 60, y: 0 },
+        ammo_of(&[(WeaponKind::Clone, 1)]),
+        100,
+    );
+    let clone = |facing| ShotPlan {
+        weapon: WeaponKind::Clone,
+        facing,
+        aim_degrees: 0,
+        power_ticks: 30,
+        fuse_seconds: 3,
+        target: None,
+        score: 0,
+    };
+    assert!(!shot_is_safe(&duel.game, &clone(Facing::Right)));
+    assert!(shot_is_safe(&duel.game, &clone(Facing::Left)));
 }
