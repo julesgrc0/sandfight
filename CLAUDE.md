@@ -25,8 +25,8 @@ Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + ray
 
 ## Agents
 
-- La session principale (Opus) joue le chef : plans, briefs, revues, décisions. Elle n'écrit pas de code produit.
-- `commit` (Sonnet) : implémente un brief, lance les commandes, committe dans une branche ou un worktree. Ne pousse jamais.
+- La session principale (Opus 5.6) joue le chef : plans, briefs, revues, décisions. Elle n'écrit pas de code produit.
+- `commit` (Sonnet 5.6) : implémente un brief, lance les commandes, committe dans une branche ou un worktree. Ne pousse jamais.
 - `explorateur` (Haiku, lecture seule) : lectures et recherches factuelles, et lecture de toutes les captures d'écran (Playwright, tests visuels, images fournies). La session principale ne lit pas elle-même les captures : elle les confie à l'explorateur avec des questions précises.
 
 ## Commentaires

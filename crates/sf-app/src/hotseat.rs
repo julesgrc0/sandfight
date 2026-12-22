@@ -159,7 +159,7 @@ impl HotSeatBuild {
         };
         let seats = self.setup.seats.clone();
         let started = clock();
-        let (world, interiors) = match self.setup.settings.terrain {
+        let (world, buried) = match self.setup.settings.terrain {
             TerrainMode::Generated => generate_scene(&self.setup.settings, seats.len(), self.seed),
             TerrainMode::Drawn => (
                 assemble_world(&self.setup.settings, seats.len(), &self.zones, self.seed),
@@ -170,7 +170,7 @@ impl HotSeatBuild {
         record("world", started, ended);
         let started = clock();
         let game = Game::new(self.setup.settings.clone(), seats.len(), &world, self.seed)
-            .with_interiors(interiors);
+            .with_buried_crates(buried);
         let ended = clock();
         record("Game::new", started, ended);
         let started = clock();

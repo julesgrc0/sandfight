@@ -2,8 +2,8 @@ use sf_core::Rng;
 use sf_game::TickInput;
 use sf_game::mapgen::{generate, sea_level};
 use sf_game::{
-    Game, GameSettings, MapSize, Phase, SEA_MARGIN, SKY_FRACTION, TerrainMode, UNIT_HEIGHT,
-    UNIT_WIDTH, drop_positions,
+    Game, GameSettings, MapScene, MapSize, Phase, SEA_MARGIN, SKY_FRACTION, TerrainMode,
+    UNIT_HEIGHT, UNIT_WIDTH, drop_positions,
 };
 use sf_sim::{CLUSTER_FALL, Material, MaterialKind, World};
 
@@ -42,6 +42,9 @@ fn first_solid(world: &World, x: i32) -> Option<(i32, Material)> {
         .find(|&(_, material)| material != Material::Empty)
 }
 
+const WELL_SHAFT_WIDTH: i32 = 4;
+const WELL_DRY_ROWS: i32 = 7;
+
 fn count_all(world: &World, material: Material) -> usize {
     world.count(material)
 }
@@ -56,8 +59,8 @@ fn generation_is_deterministic_and_seeded() {
     assert_ne!(first.checksum(), other.checksum());
 }
 
-const ISLAND_CHECKSUM: u64 = 17_151_124_928_627_394_093;
-const SEA_CHECKSUM: u64 = 12_170_239_347_610_745_471;
+const ISLAND_CHECKSUM: u64 = 4_974_550_187_140_024_583;
+const SEA_CHECKSUM: u64 = 14_631_372_808_691_546_415;
 
 #[test]
 fn golden_checksum_for_a_fixed_seed() {
@@ -559,6 +562,18 @@ fn ground_top(world: &World, x: i32) -> i32 {
         .unwrap_or(world.height())
 }
 
+fn is_well_shaft(world: &World, (left, right): (i32, i32)) -> bool {
+    let Some(water) = (0..world.height()).find(|&y| world.material(left, y) == Material::Water)
+    else {
+        return false;
+    };
+    right - left + 1 == WELL_SHAFT_WIDTH
+        && (water - WELL_DRY_ROWS..=water).all(|y| {
+            world.material(left - 1, y) == Material::Rock
+                && world.material(right + 1, y) == Material::Rock
+        })
+}
+
 fn water_spans(world: &World) -> Vec<(i32, i32)> {
     let wet: Vec<bool> = island_columns(world)
         .map(|x| (0..world.height()).any(|y| world.material(x, y) == Material::Water))
@@ -571,7 +586,10 @@ fn water_spans(world: &World) -> Vec<(i32, i32)> {
             while x < wet.len() && wet[x] {
                 x += 1;
             }
-            spans.push((SEA_MARGIN + start as i32, SEA_MARGIN + x as i32 - 1));
+            let span = (SEA_MARGIN + start as i32, SEA_MARGIN + x as i32 - 1);
+            if !is_well_shaft(world, span) {
+                spans.push(span);
+            }
         } else {
             x += 1;
         }
@@ -721,39 +739,32 @@ fn relief_keeps_some_height_variety() {
 }
 
 #[test]
-fn some_generated_maps_hold_buildings_with_back_walls() {
-    use sf_game::mapgen::generate_scene;
-    let settings = settings(MapSize::Large);
-    let mut buildings = 0;
-    for seed in 1..=SEEDS {
-        let (world, interiors) = generate_scene(&settings, 4, seed);
-        for interior in &interiors {
-            buildings += 1;
-            assert!(interior.rect.min_x >= 0 && interior.rect.max_x < world.width());
-            assert!(interior.back_wall_cells() > 0);
+fn no_decor_stands_in_the_sea_or_on_its_bed() {
+    let (mut surface, mut underground) = (0, 0);
+    for size in MapSize::ALL {
+        for seed in 0..SEA_SEEDS {
+            let world = generate(&settings(size), 4, seed);
+            let inland = island_columns(&world);
+            for sprite in MapScene::scan(&world, seed).decor() {
+                let at = format!("{size:?} {seed} {sprite:?}");
+                assert!(inland.contains(&sprite.x), "{at}");
+                assert_ne!(
+                    world.material(sprite.x, sprite.y - 1),
+                    Material::Water,
+                    "{at}"
+                );
+                let cover = (0..sprite.y)
+                    .rev()
+                    .map(|y| world.material(sprite.x, y))
+                    .find(|&material| material != Material::Empty);
+                assert_ne!(cover, Some(Material::Water), "{at}");
+                if cover.is_some() {
+                    underground += 1;
+                } else {
+                    surface += 1;
+                }
+            }
         }
     }
-    assert!(buildings > 0);
-}
-
-fn medium_seeds_with_a_cabin(players: usize) -> usize {
-    use sf_game::BuildingKind;
-    use sf_game::mapgen::generate_scene;
-    let settings = settings(MapSize::Medium);
-    (1..=20u64)
-        .filter(|&seed| {
-            generate_scene(&settings, players, seed)
-                .1
-                .iter()
-                .any(|interior| matches!(interior.kind, BuildingKind::House | BuildingKind::Hut))
-        })
-        .count()
-}
-
-#[test]
-fn houses_appear_on_medium_island_maps() {
-    for players in [2, 4] {
-        let found = medium_seeds_with_a_cabin(players);
-        assert!(found >= 15, "{players} players: {found} of 20");
-    }
+    assert!(surface > 0 && underground > 0, "{surface} {underground}");
 }

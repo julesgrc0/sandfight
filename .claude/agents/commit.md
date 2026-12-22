@@ -1,7 +1,7 @@
 ---
 name: commit
 description: Développeur de Sand Fight. Implémente exactement un brief ou un plan détaillé écrit par le chef, lance les commandes (cargo, git, outils), applique les correctifs demandés en revue et committe. Ne prend aucune décision de conception. À utiliser pour toute écriture de code, correction, commande ou commit.
-model: sonnet
+model: claude-sonnet-5-6
 effort: medium
 tools: Read, Grep, Glob, Bash, Write, Edit
 ---

@@ -42,10 +42,7 @@ pub use objects::{CrateKind, Mine, SupplyCrate};
 pub use projectile::{Projectile, ProjectileStep, step_projectile};
 pub use rope::{Anchor, Rope, RopeControl, hook_point, rope_center, step_rope};
 pub use save::LoadError;
-pub use scene::{
-    BuildingInterior, BuildingKind, DecorForm, DecorKind, DecorLook, DecorSprite, MapScene,
-    decor_look,
-};
+pub use scene::{DecorForm, DecorKind, DecorLook, DecorSprite, MapScene, decor_look};
 pub use season::{Season, SeasonMode};
 pub use settings::{AimGuide, CrateRate, GameSettings, MapSize, TerrainMode};
 pub use spawn::drop_positions;

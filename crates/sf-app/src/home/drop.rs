@@ -89,6 +89,11 @@ fn rests_on_something(world: &World, x: i32, top: i32) -> bool {
     })
 }
 
+fn lands_on_open_ground(world: &World, release_x: f32) -> bool {
+    let left = release_x as i32 - CRATE_SIZE / 2;
+    (left..left + CRATE_SIZE).all(|column| dry_surface(world, column).is_some())
+}
+
 impl CargoDrop {
     pub fn new(seed: u64) -> CargoDrop {
         CargoDrop {
@@ -129,7 +134,7 @@ impl CargoDrop {
         let high = RELEASE_MAX.min(bounded(land, f32::MAX)).max(low);
         let release_x = (0..SPOT_TRIES)
             .map(|_| span(&mut self.rng, low, high))
-            .find(|x| dry_surface(world, *x as i32).is_some())
+            .find(|x| lands_on_open_ground(world, *x))
             .unwrap_or((low + high) / 2.0);
         let rightwards = self.rng.chance(1, 2);
         let kind = if unit(&mut self.rng) < 0.5 {

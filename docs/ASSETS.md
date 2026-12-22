@@ -22,7 +22,7 @@ Dans un sprite : `.` transparent, `1`, `2`, `3` couleur d'équipe claire, de bas
 
 ## Catalogue
 
-`Catalog::load()` parse les 12 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (101 identifiants dans `SpriteId::ALL` ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
+`Catalog::load()` parse les 12 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (109 identifiants dans `SpriteId::ALL` ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
 
 ## Intégration statique
 
@@ -30,7 +30,7 @@ Chaque fichier de `data/` est inclus par `include_str!` ou `include_bytes!` (`SP
 
 ## Mode dev : éditeurs et rechargement
 
-Le menu Développement (natif, debug ou `--dev`) propose l'éditeur de sprites et d'animations (pinceau, gomme, pipette, zoom, annuler, enregistrer, lecture des images), l'éditeur de sons (paramètres de chaque preset avec écoute) et l'éditeur de chat et réactions (`crates/sf-app/src/dev/`). Ils écrivent dans `data/` via `SOURCE_DIR` seulement si ce dossier existe ; le catalogue courant passe par une seule `SpriteSource` qui retient les fichiers enregistrés, la table de chat est rechargée à l'enregistrement (`chat_table::reload`) et l'écoute des sons rend le preset édité sans recompiler. Les modifications ne deviennent permanentes qu'après commit des fichiers de `data/` et recompilation.
+Le menu Développement (build debug natif uniquement) propose l'éditeur de sprites et d'animations (pinceau, gomme, pipette, zoom, annuler, enregistrer, lecture des images), l'éditeur de sons (paramètres de chaque preset avec écoute) et l'éditeur de chat et réactions (`crates/sf-app/src/dev/`). Ils écrivent dans `data/` via `SOURCE_DIR` seulement si ce dossier existe ; le catalogue courant passe par une seule `SpriteSource` qui retient les fichiers enregistrés, la table de chat est rechargée à l'enregistrement (`chat_table::reload`) et l'écoute des sons rend le preset édité sans recompiler. Les modifications ne deviennent permanentes qu'après commit des fichiers de `data/` et recompilation.
 
 ## Planches de contrôle
 

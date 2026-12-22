@@ -1,11 +1,15 @@
 mod caves;
+mod chambers;
+mod crates;
 mod decor;
+mod dwelling;
+mod excavation;
 mod island;
+mod mines;
 pub mod noise;
 mod relief;
 mod structures;
 
-use crate::scene::BuildingInterior;
 use crate::settings::GameSettings;
 pub use island::sea_level;
 use noise::fold_seed;
@@ -34,6 +38,8 @@ const SEED_CAVES: u32 = 4;
 const SEED_DECOR: u32 = 5;
 const SEED_SEA: u32 = 6;
 const SEED_TUNNELS: u32 = 7;
+const SEED_SPELEOTHEMS: u32 = 8;
+const SEED_CRATES: u32 = 9;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Biome {
@@ -58,6 +64,7 @@ pub(crate) struct Canvas {
     cells: Vec<Material>,
     reserved: Vec<bool>,
     kept: Vec<bool>,
+    built: Vec<bool>,
 }
 
 impl Canvas {
@@ -68,6 +75,7 @@ impl Canvas {
             cells: vec![Material::Empty; width as usize * height as usize],
             reserved: vec![false; width as usize * height as usize],
             kept: vec![false; width as usize * height as usize],
+            built: vec![false; width as usize * height as usize],
         }
     }
 
@@ -95,6 +103,10 @@ impl Canvas {
         }
     }
 
+    pub(crate) fn is_built(&self, x: i32, y: i32) -> bool {
+        self.index(x, y).is_some_and(|index| self.built[index])
+    }
+
     pub(crate) fn set_if_empty(&mut self, x: i32, y: i32, material: Material) {
         if self.get(x, y) == Material::Empty {
             self.set(x, y, material);
@@ -107,7 +119,52 @@ pub struct Layout {
     pub filled_caves: usize,
     pub caves: Vec<(i32, i32)>,
     pub tunnels: Vec<Vec<(i32, i32)>>,
-    pub interiors: Vec<BuildingInterior>,
+    pub sites: Vec<Site>,
+    pub buried_crates: Vec<(i32, i32)>,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SiteKind {
+    Stairs,
+    Chamber,
+    Mine,
+    Dwelling,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct Site {
+    pub kind: SiteKind,
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Site {
+    fn around(kind: SiteKind, profile: &[mines::Column], mouth: (i32, i32), top: i32) -> Site {
+        let (left, right, bottom) = profile.iter().fold(
+            (mouth.0, mouth.0, mouth.1),
+            |(left, right, bottom), column| {
+                (
+                    left.min(column.x),
+                    right.max(column.x),
+                    bottom.max(column.feet + 1),
+                )
+            },
+        );
+        Site {
+            kind,
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+}
+
+pub(crate) struct Work {
+    pub site: Site,
+    pub galleries: Vec<Vec<(i32, i32)>>,
 }
 
 pub struct Entrance {
@@ -121,6 +178,19 @@ pub(crate) struct Lake {
     pub level: i32,
 }
 
+pub(crate) struct Chamber {
+    pub left: i32,
+    pub right: i32,
+    pub top: i32,
+    pub bottom: i32,
+}
+
+impl Chamber {
+    pub(crate) fn contains(&self, x: i32, y: i32) -> bool {
+        (self.left..=self.right).contains(&x) && (self.top..=self.bottom).contains(&y)
+    }
+}
+
 pub(crate) struct Terrain {
     pub biome: Biome,
     pub surface: Vec<i32>,
@@ -129,9 +199,12 @@ pub(crate) struct Terrain {
     pub inland: (i32, i32),
     pub entrances: Vec<Entrance>,
     pub filled_caves: usize,
+    pub stalactites: usize,
     pub anchors: Vec<(i32, i32)>,
     pub routes: Vec<Vec<(i32, i32)>>,
-    pub interiors: Vec<BuildingInterior>,
+    pub chambers: Vec<Chamber>,
+    pub stairways: Vec<Site>,
+    pub works: Vec<Work>,
 }
 
 impl Terrain {
@@ -162,13 +235,37 @@ pub fn generate(settings: &GameSettings, player_count: usize, seed: u64) -> Worl
     generate_with_entrances(settings, player_count, seed).0
 }
 
+struct Widened {
+    world: World,
+    canvas: Canvas,
+    terrain: Terrain,
+    margin: i32,
+    buried_crates: Vec<(i32, i32)>,
+}
+
+fn widened(settings: &GameSettings, player_count: usize, seed: u64) -> Widened {
+    let (island, terrain) = draft(settings, player_count, seed);
+    let folded = fold_seed(seed);
+    let margin = settings.sanitized().sea_margin();
+    let canvas = island.with_sea(margin, &terrain, stage_seed(folded, SEED_SEA));
+    let world = into_world(&canvas, seed);
+    let buried_crates = crates::bury(&world, &terrain, margin, stage_seed(folded, SEED_CRATES));
+    Widened {
+        world,
+        canvas,
+        terrain,
+        margin,
+        buried_crates,
+    }
+}
+
 pub fn generate_scene(
     settings: &GameSettings,
     player_count: usize,
     seed: u64,
-) -> (World, Vec<BuildingInterior>) {
-    let (world, layout) = generate_with_entrances(settings, player_count, seed);
-    (world, layout.interiors)
+) -> (World, Vec<(i32, i32)>) {
+    let map = widened(settings, player_count, seed);
+    (map.world, map.buried_crates)
 }
 
 pub fn generate_with_entrances(
@@ -176,6 +273,71 @@ pub fn generate_with_entrances(
     player_count: usize,
     seed: u64,
 ) -> (World, Layout) {
+    let Widened {
+        world,
+        canvas,
+        terrain,
+        margin,
+        buried_crates,
+    } = widened(settings, player_count, seed);
+    let shift = |(x, y): (i32, i32)| (x + margin, y);
+    let is_hollow = |&(x, y): &(i32, i32)| canvas.get(x, y) == Material::Empty;
+    let rooms = terrain.chambers.iter().map(|chamber| Site {
+        kind: SiteKind::Chamber,
+        left: chamber.left,
+        top: chamber.top,
+        right: chamber.right,
+        bottom: chamber.bottom,
+    });
+    let sites = terrain
+        .stairways
+        .iter()
+        .copied()
+        .chain(terrain.works.iter().map(|work| work.site))
+        .chain(rooms)
+        .map(|site| Site {
+            left: site.left + margin,
+            right: site.right + margin,
+            ..site
+        })
+        .collect();
+    let layout = Layout {
+        sites,
+        buried_crates,
+        entrances: terrain
+            .entrances
+            .into_iter()
+            .map(|entrance| Entrance {
+                bottom: shift(entrance.bottom),
+                galleries: entrance.galleries.into_iter().map(shift).collect(),
+            })
+            .collect(),
+        filled_caves: terrain.filled_caves,
+        caves: terrain
+            .anchors
+            .into_iter()
+            .map(shift)
+            .filter(is_hollow)
+            .collect(),
+        tunnels: terrain
+            .routes
+            .into_iter()
+            .chain(terrain.works.into_iter().flat_map(|work| work.galleries))
+            .map(|route| route.into_iter().map(shift).collect::<Vec<_>>())
+            .filter(|route| route.iter().any(is_hollow))
+            .collect(),
+    };
+    (world, layout)
+}
+
+struct Underground {
+    canvas: Canvas,
+    terrain: Terrain,
+    rng: Rng,
+    folded: u32,
+}
+
+fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
     let settings = settings.sanitized();
     let (width, height) = settings.map_size.dimensions();
     let folded = fold_seed(seed);
@@ -211,45 +373,33 @@ pub fn generate_with_entrances(
     caves::connect(&mut canvas, &mut terrain, stage_seed(folded, SEED_TUNNELS));
     caves::seal_unusable(&mut canvas, &original);
     caves::settle(&mut canvas, &mut terrain);
+    Underground {
+        canvas,
+        terrain,
+        rng,
+        folded,
+    }
+}
+
+fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Terrain) {
+    let Underground {
+        mut canvas,
+        mut terrain,
+        mut rng,
+        folded,
+    } = dig_underground(settings, seed);
+    caves::speleothems(
+        &mut canvas,
+        &mut terrain,
+        stage_seed(folded, SEED_SPELEOTHEMS),
+    );
     caves::pockets(&mut canvas, &terrain, &mut rng);
     let structures = (player_count as i32 / 2 + 1).clamp(1, STRUCTURE_CAP);
     structures::build(&mut canvas, &mut terrain, &mut rng, structures);
     let decor_seed = stage_seed(folded, SEED_DECOR);
     decor::tall_grass(&mut canvas, &terrain, decor_seed);
     decor::trees(&mut canvas, &mut terrain, &mut rng);
-    let margin = settings.sea_margin();
-    let canvas = canvas.with_sea(margin, &terrain, sea_seed);
-    let shift = |(x, y): (i32, i32)| (x + margin, y);
-    let is_hollow = |&(x, y): &(i32, i32)| canvas.get(x, y) == Material::Empty;
-    let layout = Layout {
-        interiors: terrain
-            .interiors
-            .into_iter()
-            .map(|interior| interior.shifted(margin))
-            .collect(),
-        entrances: terrain
-            .entrances
-            .into_iter()
-            .map(|entrance| Entrance {
-                bottom: shift(entrance.bottom),
-                galleries: entrance.galleries.into_iter().map(shift).collect(),
-            })
-            .collect(),
-        filled_caves: terrain.filled_caves,
-        caves: terrain
-            .anchors
-            .into_iter()
-            .map(shift)
-            .filter(is_hollow)
-            .collect(),
-        tunnels: terrain
-            .routes
-            .into_iter()
-            .map(|route| route.into_iter().map(shift).collect::<Vec<_>>())
-            .filter(|route| route.iter().any(is_hollow))
-            .collect(),
-    };
-    (into_world(&canvas, seed), layout)
+    (canvas, terrain)
 }
 
 fn into_world(canvas: &Canvas, seed: u64) -> World {

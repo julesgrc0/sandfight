@@ -11,7 +11,23 @@ const DECOR_SALT: u32 = 0xDEC0;
 const KIND_SALT: u32 = 0xDEC1;
 const REED_SALT: u32 = 0xDEC2;
 const VARIANT_SALT: u32 = 0xDEC3;
+const SPRITE_CLEARANCE: i32 = 2;
+const REED_CLEARANCE: i32 = 1;
+const CLEARANCE_HEIGHT: i32 = 3;
+const ICE_PROBE_DEPTH: i32 = 4;
 const SCAN_SALT: u32 = 0xDEC4;
+const CAVE_DECOR_SALT: u32 = 0xDEC5;
+const CAVE_KIND_SALT: u32 = 0xDEC6;
+const CAVE_GAP_MIN: u32 = 9;
+const CAVE_GAP_MAX: u32 = 20;
+const CAVE_HEADROOM: i32 = 4;
+const CAVE_COVER: i32 = 8;
+const CAVE_SPACING: i32 = 3;
+const CAVE_LINE_REACH: i32 = 2;
+const SUPPORT_SALT: u32 = 0xDEC7;
+const FURNISH_SALT: u32 = 0xDEC8;
+const SUPPORT_GAP: (i32, u32) = (8, 3);
+const SUPPORT_INSET: i32 = 2;
 const FLOWER_VARIANTS: u8 = 4;
 const BUSH_VARIANTS: u8 = 2;
 const TWO_VARIANTS: u8 = 2;
@@ -25,6 +41,14 @@ pub enum DecorKind {
     Reed,
     Cactus,
     DryGrass,
+    Crystal,
+    Bones,
+    CaveMushroom,
+    Stalagmite,
+    MineSupport,
+    Lantern,
+    MineCart,
+    Rails,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -37,6 +61,14 @@ pub enum DecorForm {
     Cactus,
     DryGrass,
     LeafPile,
+    Crystal,
+    Bones,
+    CaveMushroom,
+    Stalagmite,
+    MineSupport,
+    Lantern,
+    MineCart,
+    Rails,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -81,94 +113,14 @@ pub fn decor_look(sprite: &DecorSprite, season: Option<Season>) -> Option<DecorL
         DecorKind::Reed => look(DecorForm::Reed, variant % TWO_VARIANTS),
         DecorKind::Cactus => look(DecorForm::Cactus, variant % TWO_VARIANTS),
         DecorKind::DryGrass => look(DecorForm::DryGrass, variant % TWO_VARIANTS),
-    }
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum BuildingKind {
-    House,
-    Hut,
-    Bunker,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BuildingInterior {
-    pub kind: BuildingKind,
-    pub rect: IRect,
-    pub outer: IRect,
-    pub roof_rows: i32,
-    back: Vec<bool>,
-}
-
-impl BuildingInterior {
-    pub fn new(
-        kind: BuildingKind,
-        rect: IRect,
-        outer: IRect,
-        roof_rows: i32,
-        back: Vec<bool>,
-    ) -> BuildingInterior {
-        BuildingInterior {
-            kind,
-            rect,
-            outer,
-            roof_rows,
-            back,
-        }
-    }
-
-    pub(crate) fn shifted(self, columns: i32) -> BuildingInterior {
-        let moved = |rect: IRect| {
-            IRect::new(
-                rect.min_x + columns,
-                rect.min_y,
-                rect.max_x + columns,
-                rect.max_y,
-            )
-        };
-        BuildingInterior {
-            rect: moved(self.rect),
-            outer: moved(self.outer),
-            ..self
-        }
-    }
-
-    fn index(&self, x: i32, y: i32) -> Option<usize> {
-        let inside = x >= self.rect.min_x
-            && x <= self.rect.max_x
-            && y >= self.rect.min_y
-            && y <= self.rect.max_y;
-        inside.then(|| ((y - self.rect.min_y) * self.rect.width() + (x - self.rect.min_x)) as usize)
-    }
-
-    pub fn contains(&self, x: i32, y: i32) -> bool {
-        self.index(x, y).is_some()
-    }
-
-    pub fn back_wall_at(&self, x: i32, y: i32) -> bool {
-        self.index(x, y).is_some_and(|index| self.back[index])
-    }
-
-    pub fn back_wall_cells(&self) -> usize {
-        self.back.iter().filter(|&&present| present).count()
-    }
-
-    fn clear_disc(&mut self, x: i32, y: i32, radius: i32) -> bool {
-        let mut changed = false;
-        let limit = radius * radius;
-        for cy in (y - radius).max(self.rect.min_y)..=(y + radius).min(self.rect.max_y) {
-            for cx in (x - radius).max(self.rect.min_x)..=(x + radius).min(self.rect.max_x) {
-                let (dx, dy) = (cx - x, cy - y);
-                if dx * dx + dy * dy <= limit
-                    && let Some(index) = self.index(cx, cy)
-                    && self.back[index]
-                {
-                    self.back[index] = false;
-                    changed = true;
-                }
-            }
-        }
-        changed
+        DecorKind::Crystal => look(DecorForm::Crystal, variant % TWO_VARIANTS),
+        DecorKind::Bones => look(DecorForm::Bones, variant % TWO_VARIANTS),
+        DecorKind::CaveMushroom => look(DecorForm::CaveMushroom, variant % TWO_VARIANTS),
+        DecorKind::Stalagmite => look(DecorForm::Stalagmite, variant % TWO_VARIANTS),
+        DecorKind::MineSupport => look(DecorForm::MineSupport, 0),
+        DecorKind::Lantern => look(DecorForm::Lantern, variant % TWO_VARIANTS),
+        DecorKind::MineCart => look(DecorForm::MineCart, 0),
+        DecorKind::Rails => look(DecorForm::Rails, 0),
     }
 }
 
@@ -176,8 +128,6 @@ impl BuildingInterior {
 pub struct MapScene {
     decor: Vec<DecorSprite>,
     alive: Vec<bool>,
-    interiors: Vec<BuildingInterior>,
-    revision: u32,
 }
 
 fn solid(material: Material) -> bool {
@@ -199,6 +149,20 @@ fn top_cell(world: &World, x: i32) -> Option<(i32, Material)> {
 
 fn near_water(world: &World, x: i32, y: i32) -> bool {
     (x - REED_REACH..=x + REED_REACH).any(|column| world.material(column, y) == Material::Water)
+}
+
+fn liquid(world: &World, x: i32, y: i32) -> bool {
+    world.material(x, y).kind() == MaterialKind::Liquid
+}
+
+fn clear_of_liquid(world: &World, x: i32, y: i32, reach: i32) -> bool {
+    !(x - reach..=x + reach)
+        .any(|column| (y - CLEARANCE_HEIGHT..y).any(|row| liquid(world, column, row)))
+}
+
+fn over_frozen_water(world: &World, x: i32, y: i32) -> bool {
+    matches!(world.material(x, y), Material::Ice | Material::Snow)
+        && (y + 1..=y + ICE_PROBE_DEPTH).any(|row| liquid(world, x, row))
 }
 
 fn ground_kind(material: Material, roll: u32) -> Option<DecorKind> {
@@ -224,6 +188,123 @@ fn ground_kind(material: Material, roll: u32) -> Option<DecorKind> {
     }
 }
 
+fn cave_kind(material: Material, roll: u32) -> Option<DecorKind> {
+    let percent = roll % 100;
+    match material {
+        Material::Rock | Material::Obsidian => match percent {
+            0..40 => Some(DecorKind::Crystal),
+            40..80 => Some(DecorKind::Stalagmite),
+            _ => None,
+        },
+        Material::Dirt => match percent {
+            0..45 => Some(DecorKind::CaveMushroom),
+            45..70 => Some(DecorKind::Bones),
+            70..85 => Some(DecorKind::Stalagmite),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn open_above(world: &World, x: i32, y: i32) -> bool {
+    (y - CAVE_HEADROOM..y).all(|row| world.material(x, row) == Material::Empty)
+}
+
+fn crowded(sprites: &[DecorSprite], x: i32, y: i32) -> bool {
+    sprites.iter().any(|sprite| {
+        (sprite.x - x).abs() < CAVE_SPACING && (sprite.y - y).abs() <= CAVE_LINE_REACH
+    })
+}
+
+fn scatter_underground(world: &World, seed: u32, sprites: &mut Vec<DecorSprite>) {
+    let width = world.width();
+    let mut x = EDGE_MARGIN + (hash32(seed, 0, CAVE_DECOR_SALT) % CAVE_GAP_MAX) as i32;
+    while x < width - EDGE_MARGIN {
+        if let Some((top, _)) = top_cell(world, x) {
+            for y in top + CAVE_COVER + 1..world.height() {
+                let ground = world.material(x, y);
+                if ground.kind() != MaterialKind::Static
+                    || !open_above(world, x, y)
+                    || over_frozen_water(world, x, y)
+                    || !clear_of_liquid(world, x, y, SPRITE_CLEARANCE)
+                    || crowded(sprites, x, y)
+                {
+                    continue;
+                }
+                let roll = hash32(seed ^ CAVE_KIND_SALT, x as u32, y as u32);
+                if let Some(kind) = cave_kind(ground, roll) {
+                    sprites.push(DecorSprite {
+                        x,
+                        y,
+                        kind,
+                        variant: (hash32(seed ^ VARIANT_SALT, x as u32, y as u32) % 256) as u8,
+                    });
+                }
+            }
+        }
+        let roll = hash32(seed, x as u32, CAVE_DECOR_SALT);
+        x += (CAVE_GAP_MIN + roll % (CAVE_GAP_MAX - CAVE_GAP_MIN + 1)) as i32;
+    }
+}
+
+fn is_timbered(world: &World, x: i32, y: i32) -> bool {
+    world.material(x, y) == Material::Wood
+        && open_above(world, x, y)
+        && clear_of_liquid(world, x, y, SPRITE_CLEARANCE)
+        && top_cell(world, x).is_some_and(|(top, _)| y > top + CAVE_COVER)
+}
+
+fn furnishing(roll: u32) -> Option<DecorKind> {
+    match roll % 100 {
+        0..50 => Some(DecorKind::Rails),
+        50..70 => Some(DecorKind::Lantern),
+        70..80 => Some(DecorKind::MineCart),
+        _ => None,
+    }
+}
+
+fn furnish(seed: u32, (left, right): (i32, i32), y: i32, sprites: &mut Vec<DecorSprite>) {
+    let sprite = |x: i32, kind: DecorKind| DecorSprite {
+        x,
+        y,
+        kind,
+        variant: (hash32(seed ^ VARIANT_SALT, x as u32, y as u32) % 256) as u8,
+    };
+    let mut x = left + SUPPORT_INSET;
+    let mut previous = None;
+    while x <= right - SUPPORT_INSET {
+        sprites.push(sprite(x, DecorKind::MineSupport));
+        if let Some(before) = previous {
+            let middle = (before + x) / 2;
+            let roll = hash32(seed ^ FURNISH_SALT, middle as u32, y as u32);
+            if let Some(kind) = furnishing(roll) {
+                sprites.push(sprite(middle, kind));
+            }
+        }
+        previous = Some(x);
+        let roll = hash32(seed ^ SUPPORT_SALT, x as u32, y as u32);
+        x += SUPPORT_GAP.0 + (roll % SUPPORT_GAP.1) as i32;
+    }
+}
+
+fn scatter_timbered(world: &World, seed: u32, sprites: &mut Vec<DecorSprite>) {
+    let width = world.width();
+    for y in 0..world.height() {
+        let mut start = None;
+        for x in EDGE_MARGIN..=width - EDGE_MARGIN {
+            let timbered = x < width - EDGE_MARGIN && is_timbered(world, x, y);
+            match (start, timbered) {
+                (None, true) => start = Some(x),
+                (Some(left), false) => {
+                    furnish(seed, (left, x - 1), y, sprites);
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
     let mut sprites = Vec::new();
     let width = world.width();
@@ -232,6 +313,8 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
         let roll = hash32(seed, x as u32, DECOR_SALT);
         if let Some((y, ground)) = top_cell(world, x)
             && world.material(x, y - 1) == Material::Empty
+            && !over_frozen_water(world, x, y)
+            && clear_of_liquid(world, x, y, SPRITE_CLEARANCE)
             && let Some(kind) = ground_kind(ground, hash32(seed, x as u32, KIND_SALT))
         {
             sprites.push(DecorSprite {
@@ -254,6 +337,7 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
             && matches!(ground, Material::Grass | Material::Sand | Material::Dirt)
             && world.material(column, y - 1) == Material::Empty
             && near_water(world, column, y)
+            && clear_of_liquid(world, column, y, REED_CLEARANCE)
             && !sprites
                 .iter()
                 .any(|sprite| (sprite.x - column).abs() < REED_GAP)
@@ -267,6 +351,8 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
             });
         }
     }
+    scatter_underground(world, seed, &mut sprites);
+    scatter_timbered(world, seed, &mut sprites);
     sprites.sort_by_key(|sprite| (sprite.x, sprite.y));
     sprites
 }
@@ -277,23 +363,7 @@ impl MapScene {
         MapScene {
             alive: vec![true; decor.len()],
             decor,
-            interiors: Vec::new(),
-            revision: 0,
         }
-    }
-
-    pub fn with_interiors(mut self, interiors: Vec<BuildingInterior>) -> MapScene {
-        self.interiors = interiors;
-        self.revision += 1;
-        self
-    }
-
-    pub fn interiors(&self) -> &[BuildingInterior] {
-        &self.interiors
-    }
-
-    pub fn revision(&self) -> u32 {
-        self.revision
     }
 
     pub fn decor(&self) -> impl Iterator<Item = &DecorSprite> {
@@ -321,35 +391,14 @@ impl MapScene {
             if self.alive[index]
                 && sprite.y >= rect.min_y - 1
                 && sprite.y <= rect.max_y + 1
-                && !solid(world.material(sprite.x, sprite.y))
+                && (!solid(world.material(sprite.x, sprite.y))
+                    || liquid(world, sprite.x, sprite.y - 1))
             {
                 self.alive[index] = false;
                 removed.push(sprite);
             }
         }
         removed
-    }
-
-    pub fn explode(&mut self, x: i32, y: i32, radius: i32) {
-        let mut changed = false;
-        for interior in &mut self.interiors {
-            if interior.outer.max_x + radius >= x
-                && interior.outer.min_x - radius <= x
-                && interior.outer.max_y + radius >= y
-                && interior.outer.min_y - radius <= y
-            {
-                changed |= interior.clear_disc(x, y, radius);
-            }
-        }
-        if changed {
-            self.revision += 1;
-        }
-    }
-
-    pub fn interior_at(&self, x: i32, y: i32) -> Option<usize> {
-        self.interiors
-            .iter()
-            .position(|interior| interior.contains(x, y))
     }
 }
 
@@ -387,6 +436,37 @@ mod tests {
             assert_eq!(world.material(sprite.x, sprite.y), Material::Grass);
         }
         assert!(!sprites.iter().any(|sprite| (100..200).contains(&sprite.x)));
+    }
+
+    #[test]
+    fn underground_planks_carry_evenly_spaced_supports() {
+        let mut world = meadow(300);
+        for x in 50..250 {
+            for y in 26..36 {
+                world.place(x, y, Material::Empty);
+            }
+            world.place(x, 36, Material::Wood);
+        }
+        let sprites = scatter(&world, 7);
+        let supports: Vec<i32> = sprites
+            .iter()
+            .filter(|sprite| sprite.kind == DecorKind::MineSupport)
+            .map(|sprite| sprite.x)
+            .collect();
+        assert!(supports.len() >= 19, "{supports:?}");
+        for pair in supports.windows(2) {
+            assert!((8..=10).contains(&(pair[1] - pair[0])), "{supports:?}");
+        }
+        let furnished = sprites.iter().filter(|sprite| {
+            matches!(
+                sprite.kind,
+                DecorKind::Rails | DecorKind::Lantern | DecorKind::MineCart
+            )
+        });
+        for sprite in furnished {
+            assert!(!supports.contains(&sprite.x));
+            assert!((50..250).contains(&sprite.x) && sprite.y == 36);
+        }
     }
 
     #[test]
@@ -430,32 +510,58 @@ mod tests {
         assert!(scene.prune(&world, rect).is_empty());
     }
 
-    #[test]
-    fn back_wall_is_cleared_by_explosions() {
-        let rect = IRect::new(10, 10, 19, 19);
-        let outer = IRect::new(8, 8, 21, 20);
-        let interior = BuildingInterior::new(BuildingKind::House, rect, outer, 0, vec![true; 100]);
-        let mut scene = MapScene::default().with_interiors(vec![interior]);
-        let revision = scene.revision();
-        scene.explode(12, 12, 3);
-        assert!(!scene.interiors()[0].back_wall_at(12, 12));
-        assert!(!scene.interiors()[0].back_wall_at(14, 12));
-        assert!(scene.interiors()[0].back_wall_at(18, 18));
-        assert!(scene.revision() > revision);
-        let revision = scene.revision();
-        scene.explode(100, 100, 3);
-        assert_eq!(scene.revision(), revision);
+    fn flooded_shores() -> World {
+        let mut world = meadow(400);
+        for x in 100..160 {
+            world.place(x, 20, Material::Empty);
+            for y in 20..30 {
+                world.place(x, y, Material::Water);
+            }
+            world.place(x, 30, Material::Grass);
+        }
+        for x in 250..330 {
+            world.place(x, 20, Material::Ice);
+            world.place(x, 21, Material::Ice);
+            for y in 22..30 {
+                world.place(x, y, Material::Water);
+            }
+        }
+        for x in (10..90).step_by(8) {
+            world.place(x, 18, Material::Water);
+        }
+        world
     }
 
     #[test]
-    fn interior_lookup_finds_the_building_around_a_point() {
-        let rect = IRect::new(10, 10, 19, 19);
-        let outer = IRect::new(8, 8, 21, 20);
-        let interior = BuildingInterior::new(BuildingKind::Hut, rect, outer, 0, vec![true; 100]);
-        let scene = MapScene::default().with_interiors(vec![interior]);
-        assert_eq!(scene.interior_at(15, 15), Some(0));
-        assert_eq!(scene.interior_at(9, 15), None);
-        assert_eq!(scene.interior_at(15, 25), None);
+    fn decor_stays_out_of_lakes_and_off_frozen_seas() {
+        let world = flooded_shores();
+        for seed in 0..16 {
+            for sprite in scatter(&world, seed) {
+                assert!(!(100..160).contains(&sprite.x), "{seed} {sprite:?}");
+                assert!(!(250..330).contains(&sprite.x), "{seed} {sprite:?}");
+                let reach = if sprite.kind == DecorKind::Reed { 1 } else { 2 };
+                for x in sprite.x - reach..=sprite.x + reach {
+                    for y in sprite.y - 3..sprite.y {
+                        assert_ne!(
+                            world.material(x, y).kind(),
+                            MaterialKind::Liquid,
+                            "{seed} {sprite:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn submerged_decor_disappears() {
+        let mut world = meadow(200);
+        let mut scene = MapScene::scan(&world, 5);
+        let target = *scene.decor().nth(3).expect("sprite");
+        let rect = IRect::new(target.x, target.y - 1, target.x, target.y - 1);
+        assert!(scene.prune(&world, rect).is_empty());
+        world.place(target.x, target.y - 1, Material::Water);
+        assert_eq!(scene.prune(&world, rect), vec![target]);
     }
 
     #[test]
@@ -481,5 +587,92 @@ mod tests {
         assert_eq!(frame(Some(Season::Hiver)), Some(3));
         assert_eq!(frame(Some(Season::Automne)), Some(2));
         assert_eq!(frame(Some(Season::Ete)), Some(0));
+    }
+
+    fn gallery(width: i32) -> World {
+        let mut world = meadow(width);
+        for x in 0..width {
+            for y in 30..36 {
+                world.place(x, y, Material::Empty);
+            }
+        }
+        world
+    }
+
+    fn underground(sprites: &[DecorSprite]) -> impl Iterator<Item = &DecorSprite> {
+        sprites.iter().filter(|sprite| sprite.y > 28)
+    }
+
+    #[test]
+    fn cave_decor_is_deterministic_and_sparse() {
+        let width = 1000;
+        let world = gallery(width);
+        let sprites = scatter(&world, 11);
+        assert_eq!(sprites, scatter(&world, 11));
+        let count = underground(&sprites).count() as i32;
+        assert!((width / 20..=width / 9).contains(&count), "{count}");
+        assert!(underground(&sprites).all(|sprite| sprite.y == 36));
+    }
+
+    #[test]
+    fn cave_decor_follows_the_floor_material() {
+        let mut world = gallery(1000);
+        for x in 500..1000 {
+            world.place(x, 36, Material::Rock);
+        }
+        for sprite in underground(&scatter(&world, 11)) {
+            let expected: &[DecorKind] = if sprite.x < 500 {
+                &[
+                    DecorKind::CaveMushroom,
+                    DecorKind::Bones,
+                    DecorKind::Stalagmite,
+                ]
+            } else {
+                &[DecorKind::Crystal, DecorKind::Stalagmite]
+            };
+            assert!(expected.contains(&sprite.kind), "{sprite:?}");
+        }
+    }
+
+    #[test]
+    fn cave_decor_stays_off_wet_floors() {
+        let mut world = gallery(400);
+        for x in 100..300 {
+            world.place(x, 35, Material::Water);
+        }
+        let sprites = scatter(&world, 11);
+        assert!(underground(&sprites).count() > 0);
+        assert!(underground(&sprites).all(|sprite| !(100..300).contains(&sprite.x)));
+    }
+
+    #[test]
+    fn cave_decor_shows_in_every_season() {
+        let seasons = [
+            None,
+            Some(Season::Printemps),
+            Some(Season::Ete),
+            Some(Season::Automne),
+            Some(Season::Hiver),
+        ];
+        for kind in [
+            DecorKind::Crystal,
+            DecorKind::Bones,
+            DecorKind::CaveMushroom,
+            DecorKind::Stalagmite,
+        ] {
+            for variant in 0..4 {
+                let sprite = DecorSprite {
+                    x: 0,
+                    y: 0,
+                    kind,
+                    variant,
+                };
+                let first = decor_look(&sprite, None);
+                assert!(first.is_some());
+                for season in seasons {
+                    assert_eq!(decor_look(&sprite, season), first, "{kind:?} {season:?}");
+                }
+            }
+        }
     }
 }
