@@ -1,4 +1,5 @@
 use crate::arsenal::{xray_end, xray_targets};
+use crate::bot::ShotPlan;
 use crate::bot_planner::Planner;
 use crate::bot_terrain::distance;
 use crate::game::{aim_direction, shards};
@@ -12,6 +13,7 @@ use crate::weapon::WeaponKind;
 use sf_core::{Fx, IVec2};
 
 pub const SHARD_PLAN_REACH: i32 = 60;
+pub const SHARD_SIM_RESERVE: u32 = 400;
 pub const XRAY_AIM_SPREAD: i32 = 2;
 pub const ATOMIC_COLUMN_OFFSETS: [i32; 5] = [0, -12, 12, -24, 24];
 pub const ATOMIC_THRIFT: i32 = 25;
@@ -132,7 +134,9 @@ impl Planner<'_> {
         let marks: Vec<IVec2> = self.enemies().map(Unit::center).collect();
         for mark in marks {
             let (facing, aim) = self.aim_toward(mark);
-            for offset in -XRAY_AIM_SPREAD..=XRAY_AIM_SPREAD {
+            let mut best: Option<ShotPlan> = None;
+            let spread = (1..=XRAY_AIM_SPREAD).flat_map(|step| [-step, step]);
+            for offset in std::iter::once(0).chain(spread) {
                 let aim_degrees = (aim + offset).clamp(AIM_MIN_DEGREES, AIM_MAX_DEGREES);
                 let targets = self.beam_targets(facing, aim_degrees);
                 if targets.is_empty() || self.crosses_own(&targets) {
@@ -144,8 +148,17 @@ impl Planner<'_> {
                 }
                 let score = self.score_against(&units);
                 let plan = self.shot(weapon, facing, aim_degrees, score);
+                self.hold(&mut best, plan);
+            }
+            if let Some(plan) = best {
                 self.keep(plan);
             }
+        }
+    }
+
+    fn hold(&self, best: &mut Option<ShotPlan>, plan: ShotPlan) {
+        if self.fits(&plan) && best.is_none_or(|held| plan.score > held.score) {
+            *best = Some(plan);
         }
     }
 
@@ -168,24 +181,28 @@ impl Planner<'_> {
 
     pub(crate) fn plan_atomic(&mut self, weapon: WeaponKind) {
         let (first, last) = self.env.bounds;
-        let columns: Vec<i32> = self
-            .enemies()
-            .flat_map(|enemy| {
-                let x = enemy.center().x;
-                ATOMIC_COLUMN_OFFSETS.iter().map(move |offset| x + offset)
-            })
-            .filter(|x| (first..=last).contains(x))
-            .collect();
-        for x in columns {
-            let Some(impact) = self.atomic_impact(x) else {
-                continue;
-            };
-            let Some(score) = self.safe_score(weapon, &[Blast::of(weapon, impact)]) else {
-                continue;
-            };
-            let mut plan = self.shot(weapon, self.shooter.facing, self.shooter.aim_degrees, score);
-            plan.target = Some(IVec2 { x, y: impact.y });
-            self.keep(plan);
+        let marks: Vec<i32> = self.enemies().map(|enemy| enemy.center().x).collect();
+        for mark in marks {
+            let mut best: Option<ShotPlan> = None;
+            for offset in ATOMIC_COLUMN_OFFSETS {
+                let x = mark + offset;
+                if !(first..=last).contains(&x) {
+                    continue;
+                }
+                let Some(impact) = self.atomic_impact(x) else {
+                    continue;
+                };
+                let Some(score) = self.safe_score(weapon, &[Blast::of(weapon, impact)]) else {
+                    continue;
+                };
+                let mut plan =
+                    self.shot(weapon, self.shooter.facing, self.shooter.aim_degrees, score);
+                plan.target = Some(IVec2 { x, y: impact.y });
+                self.hold(&mut best, plan);
+            }
+            if let Some(plan) = best {
+                self.keep(plan);
+            }
         }
     }
 }

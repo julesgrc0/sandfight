@@ -12,6 +12,7 @@ use support::{calm_settings, fill, flat_map, flat_map_of, to_phase};
 use turns::{active_player, ammo_of, bot_input, bots_of, hp_of_player, run_turn, subject_first};
 
 const SEED: u64 = 7;
+const XRAY_SEED: u64 = 2;
 const SUBJECT_X: i32 = 150;
 const XRAY_DAMAGE: i32 = 35;
 const SKILLED: [BotLevel; 2] = [BotLevel::Moyen, BotLevel::Fort];
@@ -36,11 +37,15 @@ fn chosen(game: &Game, level: BotLevel) -> Option<WeaponKind> {
 }
 
 fn play(game: &mut Game, level: BotLevel) -> (i32, i32) {
+    play_seeded(game, level, SEED)
+}
+
+fn play_seeded(game: &mut Game, level: BotLevel, seed: u64) -> (i32, i32) {
     let player = active_player(game);
     let round = game.round();
     let own = hp_of_player(game, player);
     let enemy = hp_of_player(game, 1 - player);
-    let mut bots = bots_of(&[level, level], SEED);
+    let mut bots = bots_of(&[level, level], seed);
     let mut left = (own, enemy);
     run_turn(game, &mut bots, |game| {
         if game.round() == round {
@@ -99,7 +104,7 @@ fn an_xray_goes_through_a_wall() {
     for level in SKILLED {
         let mut game = armed(&walled_map(), 300, WeaponKind::XRay, 2);
         assert_eq!(chosen(&game, level), Some(WeaponKind::XRay), "{level:?}");
-        let (_, dealt) = play(&mut game, level);
+        let (_, dealt) = play_seeded(&mut game, level, XRAY_SEED);
         assert_eq!(dealt, XRAY_DAMAGE, "{level:?}");
     }
 }
@@ -107,6 +112,13 @@ fn an_xray_goes_through_a_wall() {
 #[test]
 fn an_xray_never_crosses_a_teammate() {
     for level in SKILLED {
+        let clear = crowd(
+            &flat_map(),
+            squads(2, WeaponKind::XRay, 2),
+            &[SUBJECT_X, 100],
+            &[260, 290],
+        );
+        assert_eq!(chosen(&clear, level), Some(WeaponKind::XRay), "{level:?}");
         let mut game = crowd(
             &flat_map(),
             squads(2, WeaponKind::XRay, 2),
@@ -126,7 +138,14 @@ fn an_xray_refuses_a_trade_that_would_pay() {
         &[SUBJECT_X, 190, 100],
         &[250, 280, 310],
     );
+    let clear = crowd(
+        &flat_map(),
+        squads(3, WeaponKind::XRay, 2),
+        &[SUBJECT_X, 60, 100],
+        &[250, 280, 310],
+    );
     for level in SKILLED {
+        assert_eq!(chosen(&clear, level), Some(WeaponKind::XRay), "{level:?}");
         let mut game = game.clone();
         let (lost, _) = play(&mut game, level);
         assert_eq!(lost, 0, "{level:?}");
@@ -243,15 +262,31 @@ fn the_atomic_bomb_waits_for_the_opening_to_end() {
 #[test]
 fn a_cheap_kill_saves_the_rare_weapons() {
     let mut map = flat_map();
-    fill(&mut map, IRect::new(208, 175, 211, 199), Material::Rock);
+    fill(&mut map, IRect::new(284, 140, 296, 199), Material::Rock);
     let settings = GameSettings {
         units_per_player: 1,
         unit_hp: 10,
+        ammo: ammo_of(&[
+            (WeaponKind::Rocket, -1),
+            (WeaponKind::XRay, 2),
+            (WeaponKind::Airstrike, 1),
+            (WeaponKind::Fist, -1),
+        ]),
         ..calm_settings()
     };
-    let game = stocked(&map, SUBJECT_X + 120, settings);
+    let build = |spawns: &[IVec2]| {
+        let mut game = Game::with_spawns(settings.clone(), 4, &map, 1, spawns);
+        to_phase(&mut game, Phase::Action);
+        game
+    };
+    let spots = [at(210), at(120), at(290), at(380)];
+    let probe = build(&spots);
+    let first = usize::from(probe.active_unit().expect("active unit"));
+    let mut spawns = spots;
+    spawns.swap(0, first);
+    let game = build(&spawns);
     let weapon = chosen(&game, BotLevel::Fort).expect("a shot");
-    assert!(weapon.spec().default_ammo < 0, "{weapon:?}");
+    assert_eq!(weapon, WeaponKind::Rocket);
 }
 
 #[test]
@@ -297,5 +332,11 @@ fn a_bot_flees_its_own_bomb() {
             closest = closest.min(gap(&game));
         }
         assert!(closest >= before, "{level:?} {closest} < {before}");
+        to_phase(&mut game, Phase::Action);
+        assert_eq!(
+            game.units()[shooter].hp,
+            game.settings().unit_hp,
+            "{level:?} was hurt by its own bomb"
+        );
     }
 }

@@ -504,7 +504,7 @@ impl Bot {
         terrain.clear_bodies();
         let environment = Environment::new(game, &terrain);
         let mut threats = environment.predicted_threats(game.projectiles(), MAX_SIM_TICKS);
-        threats.extend(self.bomb_threat());
+        threats.extend(self.bomb_threat(unit.center()));
         environment
             .best_retreat(
                 unit,
@@ -516,13 +516,13 @@ impl Bot {
             .buttons
     }
 
-    fn bomb_threat(&self) -> Option<Threat> {
+    fn bomb_threat(&self, from: IVec2) -> Option<Threat> {
         let shot = self.turn.plan.as_ref()?.shot?;
         (shot.weapon == WeaponKind::AtomicBomb)
             .then_some(shot.target?)
             .map(|at| Threat {
                 at,
-                radius: shot.weapon.spec().radius,
+                radius: shot.weapon.spec().radius.max(distance(from, at)),
             })
     }
 

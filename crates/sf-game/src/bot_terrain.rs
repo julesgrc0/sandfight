@@ -328,7 +328,7 @@ impl<'a> Environment<'a> {
                 let mut flying = projectile.clone();
                 let mut radius = projectile.weapon.spec().radius;
                 if projectile.weapon == WeaponKind::FragGrenade && !projectile.shard {
-                    radius = radius.max(SHARD_PLAN_REACH / 2);
+                    radius = radius.max(SHARD_PLAN_REACH);
                 }
                 for _ in 0..max_ticks {
                     match step_projectile(&mut flying, self.world, self.units, self.wind) {

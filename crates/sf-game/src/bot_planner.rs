@@ -5,7 +5,7 @@ use crate::bot::{
 use crate::bot_terrain::{
     DAMAGE_PENALTY, Environment, FLOOD_COMFORT_GAP, LAVA_SAFE_GAP, Reach, Threat, Walk, distance,
 };
-use crate::bot_weapons::{Blast, thrift};
+use crate::bot_weapons::{Blast, SHARD_SIM_RESERVE, thrift};
 use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{ProjectileStep, step_projectile};
@@ -39,6 +39,7 @@ pub const APPROACH_DANGER_WEIGHT: i32 = 2;
 pub const LOW_HEALTH_PERCENT: i32 = 25;
 pub const OWN_SAFE_MARGIN: i32 = 2;
 pub const ATOMIC_OWN_MARGIN: i32 = 22;
+pub const ATOMIC_FALLOUT_COLUMNS: i32 = 60;
 pub const ATOMIC_PATIENCE: u32 = 3;
 pub const SOLID_SHOT_SCORE: i32 = 12;
 pub const ENGAGE_GAP: i32 = 120;
@@ -580,24 +581,42 @@ impl Planner<'_> {
         self.level.allows(weapon) || self.env.flood > 0 && weapon == WeaponKind::Teleporter
     }
 
-    fn finish(&mut self) -> (Vec<ShotPlan>, Option<ShotPlan>) {
+    pub(crate) fn finish(&mut self) -> (Vec<ShotPlan>, Option<ShotPlan>) {
         self.weapon_limit = self.limit;
         let mut shots = std::mem::take(&mut self.candidates);
-        shots.sort_by_key(|plan| std::cmp::Reverse(plan.score));
-        shots.truncate(KEPT_PER_DESTINATION);
+        shots.sort_by_key(|plan| std::cmp::Reverse(self.worth(plan)));
+        let rest = shots.split_off(shots.len().min(KEPT_PER_DESTINATION));
+        for plan in rest {
+            if shots.iter().all(|kept| kept.weapon != plan.weapon) {
+                shots.push(plan);
+            }
+        }
         if self.level == BotLevel::Fort {
             for shot in &mut shots {
-                if self.can_fly() {
+                if self.can_fly(shot.weapon) {
                     shot.score += self.knock_bonus(shot);
                 }
             }
-            shots.sort_by_key(|plan| std::cmp::Reverse(plan.score));
+            shots.sort_by_key(|plan| std::cmp::Reverse(self.worth(plan)));
         }
         (shots, self.best_any)
     }
 
-    fn can_fly(&self) -> bool {
-        self.simulated_ticks + MAX_SIM_TICKS <= self.weapon_limit
+    fn worth(&self, plan: &ShotPlan) -> i32 {
+        if self.ammo[plan.weapon.index()] > 0 {
+            plan.score - thrift(plan.weapon)
+        } else {
+            plan.score
+        }
+    }
+
+    fn can_fly(&self, weapon: WeaponKind) -> bool {
+        let shards = if weapon == WeaponKind::FragGrenade {
+            SHARD_SIM_RESERVE
+        } else {
+            0
+        };
+        self.simulated_ticks + MAX_SIM_TICKS + shards <= self.weapon_limit
     }
 
     fn can_spend(&self, ticks: u32) -> bool {
@@ -671,7 +690,7 @@ impl Planner<'_> {
         }
     }
 
-    fn fits(&self, plan: &ShotPlan) -> bool {
+    pub(crate) fn fits(&self, plan: &ShotPlan) -> bool {
         let aim_ticks = plan.aim_degrees.abs_diff(self.shooter.aim_degrees);
         let cost = 1 + aim_ticks + plan.power_ticks + COMMAND_TICKS;
         cost + TURN_MARGIN_TICKS <= self.time_left
@@ -703,14 +722,14 @@ impl Planner<'_> {
             .step_by(2)
     }
 
-    fn plan_power_weapon(&mut self, weapon: WeaponKind) {
+    pub(crate) fn plan_power_weapon(&mut self, weapon: WeaponKind) {
         let facings = self.facings();
         for sweep in self.level.sweeps() {
             for &facing in &facings {
                 for aim_degrees in Self::aims(sweep.aim_offset) {
                     let unit = self.aimed(facing, aim_degrees);
                     for &power_ticks in sweep.powers {
-                        if !self.can_fly() {
+                        if !self.can_fly(weapon) {
                             return;
                         }
                         let Some(impact) = self.fly(&unit, weapon, power_ticks) else {
@@ -768,6 +787,19 @@ impl Planner<'_> {
             })
     }
 
+    fn fallout_reaches_own(&self, blasts: &[Blast]) -> bool {
+        let player = self.shooter.player;
+        self.units
+            .iter()
+            .filter(|unit| unit.alive && unit.player == player)
+            .any(|own| {
+                let center = own.center();
+                blasts.iter().any(|blast| {
+                    (center.x - blast.at.x).abs() < ATOMIC_FALLOUT_COLUMNS && center.y > blast.at.y
+                })
+            })
+    }
+
     fn is_harmless_to_own(outcome: &Outcome) -> bool {
         !outcome.own_killed && (outcome.own_loss == 0 || outcome.enemy_loss > 0)
     }
@@ -786,6 +818,9 @@ impl Planner<'_> {
             OWN_SAFE_MARGIN
         };
         if self.near_own(blasts, margin) {
+            return None;
+        }
+        if weapon.behavior() == Behavior::Atomic && self.fallout_reaches_own(blasts) {
             return None;
         }
         let outcome = self.assess(&self.blasted(blasts));

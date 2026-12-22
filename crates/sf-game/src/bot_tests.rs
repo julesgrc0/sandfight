@@ -1,14 +1,16 @@
 use crate::bot::{
-    Bot, BotLevel, BotState, PLAN_OVERRUN_TICKS, ShotPlan, simulated_ticks_last_plan,
+    Bot, BotLevel, BotState, MAX_SIM_TICKS, PLAN_OVERRUN_TICKS, ShotPlan, simulated_ticks_last_plan,
 };
-use crate::bot_planner::{Planner, lowest_danger, shot_is_safe};
+use crate::bot_planner::{KEPT_PER_DESTINATION, Planner, lowest_danger, shot_is_safe};
 use crate::bot_terrain::{Environment, flood_outlook};
-use crate::game::{Game, Phase};
+use crate::bot_weapons::{Blast, SHARD_PLAN_REACH};
+use crate::game::{Game, Phase, launch_projectile};
 use crate::input::{Command, TickInput};
 use crate::settings::{CrateRate, GameSettings, TerrainMode};
+use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
-use sf_core::{Fx, IRect, IVec2};
+use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, World};
 
 const FLOOR: i32 = 200;
@@ -914,7 +916,8 @@ fn planner_for<'a>(
     limit: u32,
     last_call: Option<i32>,
 ) -> Planner<'a> {
-    let shooter = duel.subject_unit().clone();
+    let id = duel.game.active_unit().expect("active unit");
+    let shooter = duel.game.units()[usize::from(id)].clone();
     let mut ammo = [0; WeaponKind::COUNT];
     for weapon in WeaponKind::ALL {
         ammo[weapon.index()] = duel.game.ammo(shooter.id, weapon);
@@ -1096,4 +1099,138 @@ fn a_retreat_climbs_while_the_lava_rises() {
             );
         }
     }
+}
+
+fn standing_at(unit: &Unit, x: i32, floor: i32) -> Unit {
+    let mut moved = unit.clone();
+    moved.pos = FxVec2::from_ints(x - UNIT_WIDTH / 2, floor - UNIT_HEIGHT);
+    moved.motion = Motion::Grounded;
+    moved
+}
+
+fn armed_duel(weapon: WeaponKind, count: i8) -> Duel {
+    duel_with(
+        &flat(),
+        IVec2 { x: 60, y: 0 },
+        IVec2 { x: 300, y: 0 },
+        GameSettings {
+            units_per_player: 2,
+            ..settings(ammo_of(&[(weapon, count)]), 100)
+        },
+    )
+}
+
+fn arranged(planner: &mut Planner, mate: (i32, i32), enemy: (i32, i32)) {
+    let player = planner.shooter.player;
+    let shooter = planner.shooter.id;
+    for unit in &mut planner.units {
+        let (x, floor) = if unit.id == shooter {
+            (60, FLOOR)
+        } else if unit.player == player {
+            mate
+        } else {
+            enemy
+        };
+        *unit = standing_at(unit, x, floor);
+    }
+    planner.shooter = standing_at(&planner.shooter, 60, FLOOR);
+}
+
+#[test]
+fn a_frag_grenade_is_refused_when_a_shard_would_reach_a_teammate() {
+    let duel = armed_duel(WeaponKind::FragGrenade, 2);
+    let env = Environment::new(&duel.game, duel.game.world());
+    let mut planner = planner_for(&env, &duel, u32::MAX, None);
+    let impact = IVec2 {
+        x: 300,
+        y: FLOOR - 1,
+    };
+    let mut refused = 0;
+    for mate in 320..=360 {
+        arranged(&mut planner, (mate, FLOOR), (300, FLOOR));
+        let main = planner.safe_score(
+            WeaponKind::FragGrenade,
+            &[Blast::of(WeaponKind::FragGrenade, impact)],
+        );
+        let blasts = planner.blasts_from(WeaponKind::FragGrenade, impact, |_| true);
+        let scattered = planner.safe_score(WeaponKind::FragGrenade, &blasts);
+        assert!(main.is_some(), "the main blast reaches {mate}");
+        refused += u32::from(scattered.is_none());
+    }
+    assert!(refused > 0, "no shard ever reached the teammate");
+}
+
+#[test]
+fn an_atomic_bomb_is_refused_near_a_teammate_or_above_one() {
+    let duel = armed_duel(WeaponKind::AtomicBomb, 1);
+    let env = Environment::new(&duel.game, duel.game.world());
+    let mut planner = planner_for(&env, &duel, u32::MAX, None);
+    let score = |planner: &Planner, floor: i32| {
+        let at = IVec2 {
+            x: 300,
+            y: floor - 1,
+        };
+        planner.safe_score(
+            WeaponKind::AtomicBomb,
+            &[Blast::of(WeaponKind::AtomicBomb, at)],
+        )
+    };
+    arranged(&mut planner, (360, FLOOR), (300, FLOOR));
+    assert_eq!(score(&planner, FLOOR), None, "sixty columns away");
+    arranged(&mut planner, (340, FLOOR), (300, FLOOR - 120));
+    assert_eq!(score(&planner, FLOOR - 120), None, "far below the impact");
+    arranged(&mut planner, (380, FLOOR), (300, FLOOR - 120));
+    assert!(score(&planner, FLOOR - 120).is_some(), "out of the fallout");
+}
+
+#[test]
+fn a_frag_grenade_leaves_room_for_its_shards_in_the_share() {
+    let duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 260, y: 0 },
+        ammo_of(&[(WeaponKind::FragGrenade, 2)]),
+        100,
+    );
+    let env = Environment::new(&duel.game, duel.game.world());
+    for limit in (300..4000).step_by(50) {
+        let mut planner = planner_for(&env, &duel, limit, None);
+        planner.plan_power_weapon(WeaponKind::FragGrenade);
+        assert!(
+            planner.simulated_ticks <= limit,
+            "{} ticks for a share of {limit}",
+            planner.simulated_ticks
+        );
+    }
+}
+
+#[test]
+fn a_frag_grenade_threatens_the_whole_reach_of_its_shards() {
+    let duel = armed_duel(WeaponKind::FragGrenade, 2);
+    let env = Environment::new(&duel.game, duel.game.world());
+    let unit = duel.subject_unit().clone();
+    let grenade = launch_projectile(&unit, WeaponKind::FragGrenade, 30, 3);
+    let threats = env.predicted_threats(&[grenade], MAX_SIM_TICKS);
+    assert_eq!(threats.len(), 1);
+    assert_eq!(threats[0].radius, SHARD_PLAN_REACH);
+}
+
+#[test]
+fn every_weapon_keeps_its_best_plan() {
+    let duel = armed_duel(WeaponKind::Rocket, -1);
+    let env = Environment::new(&duel.game, duel.game.world());
+    let mut planner = planner_for(&env, &duel, u32::MAX, None);
+    for score in [60; KEPT_PER_DESTINATION] {
+        planner.keep(planner.shot(WeaponKind::Rocket, Facing::Right, 0, score));
+    }
+    planner.keep(planner.shot(WeaponKind::Grenade, Facing::Right, 0, 10));
+    planner.keep(planner.shot(WeaponKind::Grenade, Facing::Right, 5, 12));
+    let (shots, _) = planner.finish();
+    let grenades: Vec<i32> = shots
+        .iter()
+        .filter(|shot| shot.weapon == WeaponKind::Grenade)
+        .map(|shot| shot.score)
+        .collect();
+    assert_eq!(grenades, [12]);
+    assert_eq!(shots.len(), KEPT_PER_DESTINATION + 1);
 }
