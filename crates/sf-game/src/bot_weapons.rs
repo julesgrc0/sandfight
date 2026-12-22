@@ -15,8 +15,8 @@ pub const SHARD_PLAN_REACH: i32 = 60;
 pub const XRAY_AIM_SPREAD: i32 = 2;
 pub const ATOMIC_COLUMN_OFFSETS: [i32; 5] = [0, -12, 12, -24, 24];
 pub const ATOMIC_THRIFT: i32 = 25;
-pub const XRAY_THRIFT: i32 = 6;
-pub const AIRSTRIKE_THRIFT: i32 = 4;
+pub const XRAY_THRIFT: i32 = 12;
+pub const AIRSTRIKE_THRIFT: i32 = 8;
 
 pub(crate) fn thrift(weapon: WeaponKind) -> i32 {
     match weapon {

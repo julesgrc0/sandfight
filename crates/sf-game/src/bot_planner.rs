@@ -86,7 +86,6 @@ struct Destination {
     flood_gap: i32,
     fallback: Option<ShotPlan>,
     top: Option<ShotPlan>,
-    sparing: Option<ShotPlan>,
 }
 
 struct Outcome {
@@ -295,6 +294,7 @@ impl PlanJob {
             stay_danger: self.stay_danger,
             last_call: self.last_call,
             escape: None,
+            opening: self.opening,
             simulated_ticks: 0,
             candidates: Vec::new(),
             best_any: None,
@@ -348,7 +348,6 @@ impl PlanJob {
             0
         };
         let mut best: Option<(i32, ShotPlan)> = None;
-        let mut sparing: Option<(i32, ShotPlan)> = None;
         for shot in shots {
             let penalty = match shot.weapon {
                 WeaponKind::Teleporter | WeaponKind::Drill => 0,
@@ -364,9 +363,6 @@ impl PlanJob {
             if best.is_none_or(|(top, _)| score > top) {
                 best = Some((score, shot));
             }
-            if shot.weapon != WeaponKind::AtomicBomb && sparing.is_none_or(|(top, _)| score > top) {
-                sparing = Some((score, shot));
-            }
             let lingering = self.escaping && destination.danger >= self.stay_danger;
             if !lingering || shot.score >= KILL_BONUS {
                 self.plans
@@ -374,26 +370,10 @@ impl PlanJob {
             }
         }
         destination.top = best.map(|(_, shot)| shot);
-        destination.sparing = sparing.map(|(_, shot)| shot);
         self.next >= self.destinations.len()
     }
 
-    fn hold_back_the_bomb(&mut self) {
-        let atomic = |plan: &TurnPlan| {
-            plan.shot
-                .is_some_and(|shot| shot.weapon == WeaponKind::AtomicBomb)
-        };
-        if !self.opening || self.plans.iter().all(atomic) {
-            return;
-        }
-        self.plans.retain(|plan| !atomic(plan));
-        for destination in &mut self.destinations {
-            destination.top = destination.sparing;
-        }
-    }
-
-    pub fn finish(mut self) -> Vec<TurnPlan> {
-        self.hold_back_the_bomb();
+    pub fn finish(self) -> Vec<TurnPlan> {
         if let Some(jump) = self.jump {
             return vec![self.finisher.unwrap_or(jump)];
         }
@@ -521,7 +501,6 @@ fn destination_of(
         reach,
         fallback: None,
         top: None,
-        sparing: None,
     }
 }
 
@@ -550,6 +529,7 @@ pub(crate) struct Planner<'a> {
     pub(crate) stay_danger: i32,
     pub(crate) last_call: Option<i32>,
     pub(crate) escape: Option<ShotPlan>,
+    pub(crate) opening: bool,
     pub(crate) simulated_ticks: u32,
     pub(crate) candidates: Vec<ShotPlan>,
     pub(crate) best_any: Option<ShotPlan>,
@@ -586,6 +566,9 @@ impl Planner<'_> {
     }
 
     fn usable(&self, weapon: WeaponKind) -> bool {
+        if weapon == WeaponKind::AtomicBomb && self.opening {
+            return false;
+        }
         self.level.allows(weapon) || self.env.flood > 0 && weapon == WeaponKind::Teleporter
     }
 
@@ -1210,6 +1193,7 @@ pub(crate) fn shot_is_safe(game: &Game, shot: &ShotPlan) -> bool {
         stay_danger: 0,
         last_call: None,
         escape: None,
+        opening: false,
         simulated_ticks: 0,
         candidates: Vec::new(),
         best_any: None,

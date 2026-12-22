@@ -138,12 +138,14 @@ fn an_atomic_bomb_spares_its_owner() {
     let map = flat_map_of(MapSize::Medium.dimensions());
     for level in SKILLED {
         let mut game = armed(&map, SUBJECT_X + 200, WeaponKind::AtomicBomb, 1);
+        skip_opening(&mut game);
         assert_eq!(chosen(&game, level), Some(WeaponKind::AtomicBomb));
         let (lost, dealt) = play(&mut game, level);
         assert_eq!(lost, 0, "{level:?}");
         assert_eq!(dealt, game.settings().unit_hp, "{level:?}");
 
         let mut near = armed(&map, SUBJECT_X + 50, WeaponKind::AtomicBomb, 1);
+        skip_opening(&mut near);
         let (lost, _) = play(&mut near, level);
         assert_eq!(lost, 0, "{level:?}");
     }
@@ -191,6 +193,10 @@ fn skip_turns(game: &mut Game, turns: u32) {
     to_phase(game, Phase::Action);
 }
 
+fn skip_opening(game: &mut Game) {
+    skip_turns(game, ATOMIC_PATIENCE * 2);
+}
+
 fn stocked(map: &World, enemy_x: i32, settings: GameSettings) -> Game {
     let build = |spawns: &[IVec2]| {
         let mut game = Game::with_spawns(settings.clone(), 2, map, 1, spawns);
@@ -213,6 +219,12 @@ fn the_atomic_bomb_waits_for_the_opening_to_end() {
         ..calm_settings()
     };
     for level in SKILLED {
+        let bare = armed(&map, SUBJECT_X + 200, WeaponKind::AtomicBomb, 1);
+        assert_ne!(
+            chosen(&bare, level),
+            Some(WeaponKind::AtomicBomb),
+            "{level:?} with nothing else"
+        );
         let mut game = stocked(&map, SUBJECT_X + 200, settings.clone());
         assert_ne!(
             chosen(&game, level),
@@ -261,6 +273,7 @@ fn a_bot_flees_its_own_bomb() {
     };
     for (level, enemies) in [(BotLevel::Moyen, [370, 270]), (BotLevel::Fort, [370, 290])] {
         let mut game = crowd(&map, settings.clone(), &[300, 600], &enemies);
+        skip_turns(&mut game, (ATOMIC_PATIENCE + 1) * 2);
         let shooter = usize::from(game.active_unit().expect("active unit"));
         let mut bots = bots_of(&[level, level], SEED);
         for _ in 0..2000 {
