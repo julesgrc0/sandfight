@@ -1,5 +1,5 @@
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
-use crate::game::Game;
+use crate::game::{Game, Phase};
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::scene::MapScene;
@@ -92,7 +92,6 @@ impl Game {
             Some(drill) => {
                 hasher.write_u8(1);
                 hasher.write_u8(drill.unit);
-                hasher.write_u32(drill.ticks_left);
                 hasher.write_u8(drill.dx as u8);
                 hasher.write_u8(drill.dy as u8);
             }
@@ -155,7 +154,7 @@ impl Game {
     }
 
     pub fn winner(&self) -> Option<u8> {
-        if self.phase == crate::game::Phase::MatchOver {
+        if self.phase == Phase::MatchOver {
             self.leader()
         } else {
             None
@@ -200,6 +199,24 @@ impl Game {
             })
     }
 
+    fn drill_consistent(&self) -> bool {
+        let mut drilling = self
+            .units
+            .iter()
+            .filter(|unit| unit.motion == Motion::Drilling)
+            .map(|unit| unit.id);
+        match self.drill {
+            Some(drill) => {
+                self.phase == Phase::Retreat
+                    && self.active_unit == Some(drill.unit)
+                    && (-1..=1).contains(&drill.dx)
+                    && (-1..=1).contains(&drill.dy)
+                    && drilling.eq([drill.unit])
+            }
+            None => drilling.next().is_none(),
+        }
+    }
+
     fn is_consistent(&self) -> bool {
         let per_player = usize::from(self.settings.units_per_player);
         let total = self.player_count * per_player;
@@ -224,6 +241,7 @@ impl Game {
             && self.flyovers_consistent()
             && self.owners_consistent()
             && self.shards_consistent()
+            && self.drill_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -270,6 +288,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
         Motion::Parachute => 2,
         Motion::Climbing => 3,
         Motion::Aboard => 4,
+        Motion::Drilling => 5,
     });
     hasher.write_i32(unit.aim_degrees);
     hasher.write_u32(unit.walk_clock);
@@ -356,7 +375,7 @@ mod tests {
     use crate::objects::CrateKind;
     use crate::projectile::Projectile;
     use crate::tuning::PLANE_MARGIN;
-    use crate::{Game, GameSettings, LoadError, Unit, WeaponKind};
+    use crate::{Drill, Game, GameSettings, LoadError, Motion, Phase, Unit, WeaponKind};
     use sf_core::IVec2;
     use sf_sim::World;
 
@@ -519,6 +538,57 @@ mod tests {
             changed.ammo.resize(length, changed.ammo[0]);
             assert_corrupt(&changed);
         }
+    }
+
+    fn drilling_game() -> Game {
+        let mut game = manned_game();
+        game.phase = Phase::Retreat;
+        game.active_unit = Some(0);
+        game.drill = Some(Drill {
+            unit: 0,
+            dx: 1,
+            dy: -1,
+        });
+        game.units[0].motion = Motion::Drilling;
+        assert!(Game::load(&game.save()).is_ok());
+        game
+    }
+
+    #[test]
+    fn load_rejects_a_drill_without_a_drilling_unit() {
+        let game = drilling_game();
+        let changes: [fn(&mut Game); 6] = [
+            |game| game.units[0].motion = Motion::Airborne,
+            |game| game.units[1].motion = Motion::Drilling,
+            |game| game.phase = Phase::Action,
+            |game| game.active_unit = Some(1),
+            |game| {
+                game.drill = Some(Drill {
+                    unit: 0,
+                    dx: 2,
+                    dy: 0,
+                })
+            },
+            |game| {
+                game.drill = Some(Drill {
+                    unit: 0,
+                    dx: 0,
+                    dy: -2,
+                })
+            },
+        ];
+        for change in changes {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_corrupt(&changed);
+        }
+    }
+
+    #[test]
+    fn load_rejects_a_drilling_unit_without_a_drill() {
+        let mut game = drilling_game();
+        game.drill = None;
+        assert_corrupt(&game);
     }
 
     #[test]

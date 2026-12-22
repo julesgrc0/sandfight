@@ -1,4 +1,5 @@
 use crate::arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells, xray_end, xray_targets};
+use crate::drill::Drill;
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
@@ -12,12 +13,12 @@ use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
-    ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, DRILL_TICKS, DRILL_TICKS_PER_ROW,
-    DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS,
-    MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS,
-    RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK,
-    SHARD_RADIUS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS,
-    TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
+    ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, DROP_MAX_TICKS,
+    DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED,
+    PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS,
+    ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS,
+    SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
+    TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::weapon::{Behavior, WeaponKind};
@@ -39,14 +40,6 @@ pub enum Phase {
     Resolve,
     RoundOver,
     MatchOver,
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Drill {
-    pub unit: u8,
-    pub ticks_left: u32,
-    pub dx: i8,
-    pub dy: i8,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -203,6 +196,7 @@ impl Game {
         self.step_seasons_in_turn();
         self.stamp_units();
         self.step_world();
+        self.drop_broken_holds();
         self.advance_phase();
         self.previous_buttons = input.buttons;
         self.tick += 1;
@@ -325,6 +319,7 @@ impl Game {
     }
 
     fn enter_resolve(&mut self) {
+        self.stop_drill();
         let limit = RESOLVE_MAX_TICKS + self.strike_ticks_left();
         self.enter(Phase::Resolve, limit);
     }
@@ -338,7 +333,7 @@ impl Game {
         }
     }
 
-    fn pressed(&self, buttons: Buttons, button: Buttons) -> bool {
+    pub(crate) fn pressed(&self, buttons: Buttons, button: Buttons) -> bool {
         buttons.contains(button) && !self.previous_buttons.contains(button)
     }
 
@@ -546,21 +541,6 @@ impl Game {
         self.finish_shot(index, self.selected_weapon);
     }
 
-    fn start_drill(&mut self, index: usize) {
-        let unit = self.units[index].id;
-        self.drill = Some(Drill {
-            unit,
-            ticks_left: DRILL_TICKS,
-            dx: 0,
-            dy: 1,
-        });
-        self.events.push(GameEvent::DrillStarted { unit });
-        self.finish_shot(index, self.selected_weapon);
-        if self.phase == Phase::Retreat {
-            self.phase_limit = self.phase_limit.max(DRILL_TICKS);
-        }
-    }
-
     fn teleport(&mut self, index: usize, target: IVec2) {
         let id = self.units[index].id;
         let Some(top_left) = teleport_rect(&self.world, &self.units, id, target) else {
@@ -591,63 +571,6 @@ impl Game {
         let cargo = vec![Cargo::Atomic { x: target.x }];
         self.launch_from_nearest_edge(FlyoverKind::Bomber { owner }, cargo);
         self.finish_shot(index, self.selected_weapon);
-    }
-
-    fn step_drill(&mut self, buttons: Buttons) {
-        let Some(mut drill) = self.drill else {
-            return;
-        };
-        let unit = &self.units[usize::from(drill.unit)];
-        if !unit.alive {
-            self.drill = None;
-            return;
-        }
-        if drill.ticks_left.is_multiple_of(DRILL_TICKS_PER_ROW) {
-            let rect = unit.rect();
-            let controlled = matches!(self.phase, Phase::Action | Phase::Retreat)
-                && self.active_unit == Some(drill.unit);
-            let held = |button| controlled && buttons.contains(button);
-            let dx = i8::from(held(Buttons::RIGHT)) - i8::from(held(Buttons::LEFT));
-            let up = held(Buttons::UP);
-            let down = held(Buttons::DOWN);
-            let dy = i8::from(down) - i8::from(up);
-            drill.dx = dx;
-            drill.dy = if dx == 0 && dy == 0 { 1 } else { dy };
-            if dx != 0 {
-                let x = if dx > 0 {
-                    rect.max_x + 1
-                } else {
-                    rect.min_x - 1
-                };
-                self.clear_column(x, rect.min_y - 1, rect.max_y);
-            }
-            if drill.dy > 0 {
-                self.clear_row(rect.min_x - 1, rect.max_x + 1, rect.max_y + 1);
-            }
-            if drill.dy < 0 {
-                self.clear_row(rect.min_x - 1, rect.max_x + 1, rect.min_y - 1);
-            }
-        }
-        drill.ticks_left -= 1;
-        self.drill = (drill.ticks_left > 0).then_some(drill);
-    }
-
-    fn clear_column(&mut self, x: i32, min_y: i32, max_y: i32) {
-        for y in min_y..=max_y {
-            self.clear_cell(x, y);
-        }
-    }
-
-    fn clear_cell(&mut self, x: i32, y: i32) {
-        if self.world.in_bounds(x, y) && self.world.material(x, y) != Material::Bedrock {
-            self.world.place(x, y, Material::Empty);
-        }
-    }
-
-    fn clear_row(&mut self, min_x: i32, max_x: i32, y: i32) {
-        for x in min_x..=max_x {
-            self.clear_cell(x, y);
-        }
     }
 
     fn place_dynamite(&mut self, index: usize) {
@@ -709,7 +632,7 @@ impl Game {
         self.finish_shot(index, weapon);
     }
 
-    fn finish_shot(&mut self, unit_index: usize, weapon: WeaponKind) {
+    pub(crate) fn finish_shot(&mut self, unit_index: usize, weapon: WeaponKind) {
         let owner = self.units[unit_index].id;
         if self.shots_left == weapon.spec().shots {
             let remaining = &mut self.ammo[usize::from(owner)][weapon.index()];
@@ -929,6 +852,16 @@ impl Game {
             .filter(|unit| unit.alive && unit.motion != Motion::Aboard)
         {
             self.world.stamp_body(unit.rect());
+        }
+    }
+
+    fn drop_broken_holds(&mut self) {
+        let Some(drill) = self.drill else {
+            return;
+        };
+        let unit = &self.units[usize::from(drill.unit)];
+        if !unit.alive || unit.motion != Motion::Drilling {
+            self.stop_drill();
         }
     }
 

@@ -1,13 +1,13 @@
 mod support;
 
 use sf_core::{IRect, IVec2};
-use sf_game::tuning::{DRILL_TICKS, DRILL_TICKS_PER_ROW, MAX_HP};
+use sf_game::tuning::MAX_HP;
 use sf_game::{
     Buttons, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings, Motion, Phase,
     TickInput, WeaponKind, teleport_rect,
 };
 use sf_sim::Material;
-use support::{calm_settings, flat_map, held, idle, step_until, to_phase};
+use support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
 
 const GROUND_OFFSET: i32 = 70;
 const SQUAD_SIZE: u8 = 4;
@@ -570,93 +570,249 @@ fn airstrike_drops_five_missiles_on_target_column() {
     assert!(blasts.iter().all(|x| (220..=260).contains(x)));
 }
 
-#[test]
-fn drill_digs_down_three_seconds() {
-    let mut game = action_game(duel_settings());
-    select(&mut game, WeaponKind::Drill);
-    let id = usize::from(game.active_unit().unwrap());
-    let start = game.units()[id].rect().max_y;
-    let ground = game.world().height() - 70;
-    let rock_before = rock_in(
-        &game,
-        IRect::new(0, ground, game.world().width() - 1, ground + 69),
-    );
-    game.step(&held(Buttons::FIRE));
-    assert!(game.drill().is_some());
-    for _ in 0..DRILL_TICKS {
-        game.step(&idle());
-        if game.drill().is_some() {
-            assert_ne!(game.phase(), Phase::TurnIntro);
-        }
-    }
-    assert!(game.drill().is_none());
-    assert!(game.units()[id].rect().max_y >= start + 10);
-    let rock_after = rock_in(
-        &game,
-        IRect::new(0, ground, game.world().width() - 1, ground + 69),
-    );
-    assert!(rock_after < rock_before);
-}
-
-fn drill_game(world: &sf_sim::World) -> (Game, usize) {
-    let spawns = [IVec2 { x: 225, y: 0 }, IVec2 { x: 315, y: 0 }];
+fn drill_game_at(world: &sf_sim::World, first: IVec2, other_x: i32) -> (Game, usize) {
+    let spawns = [IVec2 { x: other_x, y: 0 }, first];
     let mut game = Game::with_spawns(duel_settings(), 2, world, 1, &spawns);
     to_phase(&mut game, Phase::Action);
     game.drain_events();
     select(&mut game, WeaponKind::Drill);
     let id = usize::from(game.active_unit().unwrap());
+    assert_eq!(game.units()[id].rect().min_x, first.x);
     (game, id)
 }
 
-#[test]
-fn drill_tunnels_sideways_while_a_direction_is_held() {
+fn drill_game(world: &sf_sim::World) -> (Game, usize) {
+    drill_game_at(world, IVec2 { x: 225, y: 0 }, 315)
+}
+
+const POCKET_X: i32 = 225;
+
+fn massif_with_pocket(top: i32) -> sf_sim::World {
     let mut world = flat_map();
     let ground = world.height() - GROUND_OFFSET;
-    for y in ground - 20..ground {
-        for x in 325..420 {
-            world.place(x, y, Material::Rock);
-        }
-    }
-    let (mut game, id) = drill_game(&world);
-    let start = game.units()[id].rect();
+    fill(
+        &mut world,
+        IRect::new(150, top, 300, ground - 1),
+        Material::Rock,
+    );
+    fill(
+        &mut world,
+        IRect::new(POCKET_X - 2, ground - 38, POCKET_X + 6, ground - 27),
+        Material::Empty,
+    );
+    world
+}
+
+fn drill_in_a_pocket() -> (Game, usize) {
+    let height = flat_map().height() - GROUND_OFFSET;
+    let world = massif_with_pocket(height - 70);
+    let first = IVec2 {
+        x: POCKET_X,
+        y: height - 36,
+    };
+    let (mut game, id) = drill_game_at(&world, first, 315);
+    assert_eq!(game.units()[id].rect().max_y, height - 27);
     game.step(&held(Buttons::FIRE));
-    hold_for(&mut game, Buttons::RIGHT, 10 * DRILL_TICKS_PER_ROW);
+    assert!(game.drill().is_some());
+    (game, id)
+}
+
+fn displacement(game: &mut Game, id: usize, buttons: Buttons, ticks: u32) -> (i32, i32) {
+    let start = game.units()[id].rect();
+    hold_for(game, buttons, ticks);
+    assert!(game.drill().is_some());
     let end = game.units()[id].rect();
-    assert_eq!(end.max_y, start.max_y);
-    assert!(end.max_x > start.max_x);
-    hold_for(&mut game, Buttons::RIGHT, DRILL_TICKS);
-    let end = game.units()[id].rect();
-    assert_eq!(end.max_y, start.max_y);
-    assert!(end.max_x >= 340);
-    let block = IRect::new(325, ground - 20, 419, ground - 1);
-    assert!(rock_in(&game, block) + 100 < 95 * 20);
+    (end.min_x - start.min_x, end.min_y - start.min_y)
 }
 
 #[test]
-fn drill_without_direction_still_digs_down() {
+fn the_drill_climbs_diagonally() {
+    let (mut game, id) = drill_in_a_pocket();
+    let (dx, dy) = displacement(&mut game, id, Buttons::UP | Buttons::RIGHT, 80);
+    assert!((15..=20).contains(&dx), "dx {dx}");
+    assert!((15..=20).contains(&-dy), "dy {dy}");
+}
+
+#[test]
+fn the_drill_descends_diagonally() {
+    let (mut game, id) = drill_in_a_pocket();
+    let (dx, dy) = displacement(&mut game, id, Buttons::DOWN | Buttons::LEFT, 80);
+    assert!((15..=20).contains(&-dx), "dx {dx}");
+    assert!((15..=20).contains(&dy), "dy {dy}");
+}
+
+#[test]
+fn the_drill_digs_every_direction() {
+    let cases = [
+        (Buttons::RIGHT, (1, 0)),
+        (Buttons::LEFT, (-1, 0)),
+        (Buttons::UP, (0, -1)),
+        (Buttons::DOWN, (0, 1)),
+        (Buttons::UP | Buttons::RIGHT, (1, -1)),
+        (Buttons::UP | Buttons::LEFT, (-1, -1)),
+        (Buttons::DOWN | Buttons::RIGHT, (1, 1)),
+        (Buttons::DOWN | Buttons::LEFT, (-1, 1)),
+    ];
+    for (buttons, (x, y)) in cases {
+        let (mut game, id) = drill_in_a_pocket();
+        let moved = displacement(&mut game, id, buttons, 40);
+        assert_eq!(moved, (10 * x, 10 * y), "{buttons:?}");
+    }
+}
+
+#[test]
+fn the_drill_pauses_without_direction() {
+    let (mut game, id) = drill_in_a_pocket();
+    let start = game.units()[id].rect();
+    hold_for(&mut game, Buttons::empty(), 60);
+    assert_eq!(game.units()[id].rect(), start);
+    assert!(game.drill().is_some());
+    assert_eq!(game.units()[id].motion, Motion::Drilling);
+}
+
+#[test]
+fn the_drill_runs_for_at_least_twenty_seconds() {
+    let (mut game, _) = drill_game(&flat_map());
+    assert!(step_until(&mut game, 5000, |game| game.phase_ticks_left() == 60));
+    assert_eq!(game.phase(), Phase::Action);
+    game.step(&held(Buttons::FIRE));
+    assert!(game.drill().is_some());
+    hold_for(&mut game, Buttons::empty(), 1190);
+    assert!(game.drill().is_some());
+    hold_for(&mut game, Buttons::empty(), 20);
+    assert!(game.drill().is_none());
+}
+
+#[test]
+fn the_drill_stops_on_the_second_press() {
+    for button in [Buttons::FIRE, Buttons::JUMP] {
+        let (mut game, id) = drill_game(&flat_map());
+        game.step(&held(Buttons::FIRE));
+        hold_for(&mut game, Buttons::empty(), 10);
+        assert!(game.drill().is_some());
+        game.step(&held(button));
+        assert!(game.drill().is_none(), "{button:?}");
+        assert_ne!(game.units()[id].motion, Motion::Drilling);
+        let retreat = GameSettings::ticks(game.settings().retreat_seconds);
+        assert!(game.phase_ticks_left() <= retreat, "{button:?}");
+    }
+}
+
+#[test]
+fn the_drill_cannot_fly() {
     let (mut game, id) = drill_game(&flat_map());
     let start = game.units()[id].rect();
     game.step(&held(Buttons::FIRE));
-    hold_for(&mut game, Buttons::empty(), DRILL_TICKS);
-    let end = game.units()[id].rect();
-    assert!(end.max_y >= start.max_y + 10);
-    assert_eq!(end.min_x, start.min_x);
+    for tick in 0..300 {
+        game.step(&held(Buttons::UP));
+        let rect = game.units()[id].rect();
+        assert!(rect.min_y >= start.min_y - 3, "flew at tick {tick}");
+    }
+    assert!(game.drill().is_some());
 }
 
 #[test]
-fn drill_never_removes_bedrock() {
+fn the_drill_stops_at_bedrock() {
     let mut world = flat_map();
     let ground = world.height() - GROUND_OFFSET;
-    for x in 0..world.width() {
-        world.place(x, ground + 4, Material::Bedrock);
+    let layer = IRect::new(0, ground + 4, world.width() - 1, ground + 4);
+    fill(&mut world, layer, Material::Bedrock);
+    for buttons in [Buttons::DOWN, Buttons::DOWN | Buttons::RIGHT] {
+        let (mut game, id) = drill_game(&world);
+        let start = game.units()[id].rect();
+        game.step(&held(Buttons::FIRE));
+        for _ in 0..200 {
+            game.step(&held(buttons));
+            let bedrock = game
+                .world()
+                .count_in_rect(layer, |material| material == Material::Bedrock);
+            assert_eq!(bedrock, layer.width() as u32);
+            assert!(game.units()[id].rect().max_y < ground + 4);
+        }
+        let end = game.units()[id].rect();
+        assert_eq!(end.max_y, ground + 3);
+        if buttons.contains(Buttons::RIGHT) {
+            assert!(end.min_x >= start.min_x + 40);
+        } else {
+            assert_eq!(end.min_x, start.min_x);
+        }
     }
-    let (mut game, id) = drill_game(&world);
+}
+
+#[test]
+fn the_drill_stays_inside_the_map() {
+    let flat = flat_map();
+    let (width, height) = (flat.width(), flat.height());
+    let ground = height - GROUND_OFFSET;
+    let tall = massif_with_pocket(0);
+    let pocket = IVec2 {
+        x: POCKET_X,
+        y: ground - 36,
+    };
+    let cases = [
+        (&flat, IVec2 { x: 3, y: 0 }, Buttons::LEFT, 100),
+        (&flat, IVec2 { x: width - 8, y: 0 }, Buttons::RIGHT, 100),
+        (&flat, IVec2 { x: 225, y: 0 }, Buttons::DOWN, 500),
+        (&tall, pocket, Buttons::UP, 900),
+    ];
+    for (world, first, buttons, ticks) in cases {
+        let (mut game, id) = drill_game_at(world, first, 315);
+        game.step(&held(Buttons::FIRE));
+        for _ in 0..ticks {
+            game.step(&held(buttons));
+            let rect = game.units()[id].rect();
+            assert!(
+                rect.min_x >= 0 && rect.max_x < width,
+                "{buttons:?} {rect:?}"
+            );
+            assert!(
+                rect.min_y >= 0 && rect.max_y < height,
+                "{buttons:?} {rect:?}"
+            );
+        }
+        assert!(game.drill().is_some(), "{buttons:?}");
+        let rect = game.units()[id].rect();
+        let reached = match buttons {
+            Buttons::LEFT => rect.min_x == 0,
+            Buttons::RIGHT => rect.max_x == width - 1,
+            Buttons::DOWN => rect.max_y == height - 1,
+            _ => rect.min_y == 0,
+        };
+        assert!(reached, "{buttons:?} {rect:?}");
+    }
+}
+
+#[test]
+fn each_unit_owns_two_drills() {
+    let mut game = action_game(calm_settings());
+    select(&mut game, WeaponKind::Drill);
+    let shooter = game.active_unit().unwrap();
+    let player = game.units()[usize::from(shooter)].player;
+    let mate = game
+        .units()
+        .iter()
+        .find(|unit| unit.player == player && unit.id != shooter)
+        .map(|unit| unit.id)
+        .unwrap();
     game.step(&held(Buttons::FIRE));
-    hold_for(&mut game, Buttons::DOWN, DRILL_TICKS);
-    let rect = game.units()[id].rect();
-    assert_eq!(
-        game.world().material(rect.min_x, ground + 4),
-        Material::Bedrock
+    assert!(game.drill().is_some());
+    assert_eq!(game.ammo(shooter, WeaponKind::Drill), 1);
+    assert_eq!(game.ammo(mate, WeaponKind::Drill), 2);
+}
+
+#[test]
+fn the_drill_drowns_in_water() {
+    let mut world = flat_map();
+    let ground = world.height() - GROUND_OFFSET;
+    fill(
+        &mut world,
+        IRect::new(200, ground + 12, 260, ground + 45),
+        Material::Water,
     );
-    assert!(rect.max_y < ground + 4);
+    let (mut game, id) = drill_game(&world);
+    let hp = game.units()[id].hp;
+    game.step(&held(Buttons::FIRE));
+    hold_for(&mut game, Buttons::DOWN, 200);
+    hold_for(&mut game, Buttons::empty(), 120);
+    assert!(game.units()[id].hp < hp);
 }

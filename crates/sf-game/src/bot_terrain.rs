@@ -4,8 +4,7 @@ use crate::objects::{Mine, SupplyCrate};
 use crate::path::line_walk;
 use crate::projectile::{Projectile, ProjectileStep, step_projectile};
 use crate::tuning::{
-    DRILL_TICKS, DRILL_TICKS_PER_ROW, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE,
-    TICKS_PER_SECOND,
+    BOT_DRILL_DEPTH, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use sf_core::{IRect, IVec2};
@@ -271,9 +270,8 @@ impl<'a> Environment<'a> {
 
     pub fn drill_is_safe(&self, unit: &Unit) -> bool {
         let rect = unit.rect();
-        let depth = (DRILL_TICKS / DRILL_TICKS_PER_ROW) as i32;
         let mut hollow_rows = 0;
-        for y in rect.max_y + 1..=rect.max_y + depth {
+        for y in rect.max_y + 1..=rect.max_y + BOT_DRILL_DEPTH {
             if y + EDGE_HARD_MARGIN >= self.world.height() {
                 return false;
             }

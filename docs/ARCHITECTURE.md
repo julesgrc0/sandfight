@@ -145,7 +145,7 @@ stateDiagram-v2
 
 ## États d'une unité
 
-Une unité (`Unit`, boîte 5x9, sprite 8x10) a un mode de mouvement `Motion` (Grounded, Airborne, Parachute, Climbing, Aboard) plus des horloges de danger. Physique en virgule fixe, gravité 0,15 cellule par tick au carré. Une unité dispose d'un saut en l'air (`AIR_JUMP`) par phase aérienne, rechargé seulement au contact du sol ou à la surface d'un liquide ; il remplace la vitesse au lieu de l'additionner, et il est interdit en parachute et dans un liquide.
+Une unité (`Unit`, boîte 5x9, sprite 8x10) a un mode de mouvement `Motion` (Grounded, Airborne, Parachute, Climbing, Aboard, Drilling) plus des horloges de danger. Physique en virgule fixe, gravité 0,15 cellule par tick au carré. Une unité dispose d'un saut en l'air (`AIR_JUMP`) par phase aérienne, rechargé seulement au contact du sol ou à la surface d'un liquide ; il remplace la vitesse au lieu de l'additionner, et il est interdit en parachute et dans un liquide.
 
 ```mermaid
 stateDiagram-v2
@@ -157,6 +157,9 @@ stateDiagram-v2
     Airborne --> Climbing : direction tenue face à un mur
     Climbing --> Grounded : hissage sur le rebord
     Climbing --> Airborne : lâcher ou saut arrière
+    Grounded --> Drilling : tir de la foreuse
+    Drilling --> Airborne : second appui, fin de retraite ou recul
+    Drilling --> Mort : PV à 0
     Airborne --> Flottaison : eau, vitesse vers le bas
     Grounded --> Flottaison : entrée dans l'eau
     Flottaison --> Plongee : perte de PV dans l'eau, 60 ticks
@@ -174,6 +177,7 @@ stateDiagram-v2
 ```
 
 - Marche : une cellule tous les 5 ticks (10 dans un liquide), marches jusqu'à 3 cellules (`MAX_STEP_UP`), sauts avant et arrière (`JUMP_FORWARD`, `JUMP_BACK`), chute avec dégâts au-delà de `SAFE_FALL_SPEED` (20 PV par unité de vitesse au-dessus). Escalade : tenir la direction face à un mur d'au moins la moitié de la hauteur de l'unité l'accroche ; une cellule toutes les 8 ticks ; ni lave, ni eau, ni unité ne s'escaladent.
+- Foreuse (`drill.rs`) : le tir met l'unité en `Drilling` et la retraite dure le temps de tour restant, au moins `DRILL_MIN_TICKS` = 1200 ticks. Gauche, Droite, Haut et Bas donnent 8 directions, diagonales montantes et descendantes comprises, une cellule tous les `DRILL_TICKS_PER_CELL` = 4 ticks ; sans direction elle reste agrippée. Elle creuse tout ce qui est bloquant sauf le socle, laisse les liquides en place et glisse le long du socle ou du bord de grille. Elle tient tant qu'une cellule bloquante est à moins de `DRILL_GRIP` = 2 cellules, sinon elle tombe : elle ne vole pas. Une unité en `Drilling` n'a ni gravité, ni marche, ni ensevelissement, ni dégâts de chute, mais reste exposée à la noyade, à la lave, à l'acide et au courant hors carte. Feu ou Saut l'arrêtent et ramènent la retraite à sa durée normale au plus ; la fin de la retraite, la mort et le recul d'une explosion l'arrêtent aussi. Les bots creusent vers le bas `BOT_DRILL_TICKS` = 120 ticks puis appuient sur Feu.
 - Support : l'eau, l'acide et la lave ne sont jamais un sol (`is_blocking` ne compte que statiques, poudres et corps). Une unité qui arrive sur un bassin y entre. Une unité au sol perchée sur un bord (au plus 2 des 5 colonnes sous les pieds sont un support, au moins 3 ont un liquide dessous) glisse d'une cellule toutes les 4 ticks (`SHORE_SLIP_TICKS`) vers le liquide, sauf si le joueur pousse vers la terre.
 - Ensevelissement : une unité dont le rectangle est occupé par du solide se décale sans dégât vers une case libre proche (2 cellules au plus, `BURIED_NUDGE`) ; sinon elle est ensevelie (`Unit.buried_ticks`, dans l'état haché), remonte d'une cellule toutes les 4 ticks (`BURIED_RISE_TICKS`) quelle que soit la matière et perd 4 PV toutes les 20 ticks (`SUFFOCATION_DAMAGE`, `SUFFOCATION_TICKS`) seulement si au moins 23 des 45 cellules de son rectangle sont bloquantes (`SUFFOCATION_CELLS`) ; la remontée s'arrête quand le haut du rectangle atteint la ligne 0, où elle s'étouffe quel que soit le nombre de cellules bloquantes.
 - Flottaison avec bouée : au moins 23 des 45 cellules de l'unité dans l'eau la font flotter ; elle remonte de 0,5 cellule par tick jusqu'à avoir 3 rangées hors de l'eau. Une perte de PV subie dans l'eau la fait couler 60 ticks (`SINK_TICKS`) ; la noyade (1 dégât par 15 ticks, `HAZARD_INTERVAL_TICKS`) ne relance pas la plongée. L'unité nage à la vitesse de marche, saute depuis la surface et tiré. Le sprite `unit_buoy` remplace tout état sauf la mort ; la bouée est portée des que l'unité est au sol dans l'eau.
@@ -183,7 +187,7 @@ stateDiagram-v2
 
 ## Projectiles, explosions et clusters
 
-Les armes (`WeaponKind`, 20 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing, Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation (ces six dernières pas encore disponibles). Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse `DRILL_TICKS` = 180, mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
+Les armes (`WeaponKind`, 20 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing, Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation (ces six dernières pas encore disponibles). Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse active au moins `DRILL_MIN_TICKS` = 1200 ticks (voir ci-dessous), mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
 
 ```mermaid
 sequenceDiagram

@@ -692,6 +692,48 @@ fn fort_drills_when_enclosed() {
 }
 
 #[test]
+fn a_bot_drills_down_then_stops() {
+    let mut map = flat_map();
+    let cell = sf_core::IRect::new(140, OPEN_ROCK_TOP - 30, 170, OPEN_ROCK_TOP - 1);
+    fill(&mut map, cell, sf_sim::Material::Rock);
+    fill(
+        &mut map,
+        sf_core::IRect::new(150, OPEN_ROCK_TOP - 20, 155, OPEN_ROCK_TOP - 1),
+        sf_sim::Material::Empty,
+    );
+    let ammo = ammo_of(&[(WeaponKind::Drill, 2), (WeaponKind::Fist, -1)]);
+    let mut game = subject_first(
+        &map,
+        IVec2 {
+            x: 150,
+            y: OPEN_ROCK_TOP - 12,
+        },
+        IVec2 { x: 300, y: 0 },
+        ammo,
+        1,
+    );
+    let mut bot = Bot::new(active_player(&game), BotLevel::Fort, SEED);
+    for _ in 0..600 {
+        if game.drill().is_some() {
+            break;
+        }
+        let input = bot.input(&game);
+        game.step(&input);
+    }
+    let driller = usize::from(game.drill().expect("drill").unit);
+    let start = game.units()[driller].rect().max_y;
+    let mut ticks = 0;
+    while game.drill().is_some() && ticks < 130 {
+        let input = bot.input(&game);
+        game.step(&input);
+        ticks += 1;
+    }
+    assert!(game.drill().is_none());
+    let depth = game.units()[driller].rect().max_y - start;
+    assert!(depth >= 20, "depth {depth} in {ticks} ticks");
+}
+
+#[test]
 fn fort_teleports_out_of_lava() {
     let mut map = flat_map();
     fill(
