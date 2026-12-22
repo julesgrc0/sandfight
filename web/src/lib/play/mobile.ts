@@ -20,3 +20,36 @@ export function enterFullscreen(target: FullscreenTarget): boolean {
 	target.requestFullscreen().catch(() => {});
 	return true;
 }
+
+export function liftedOneByOne<T>(touches: T[], changed: T[]): { touches: T[]; changed: T[] }[] {
+	return changed.map((touch, index) => ({
+		touches: [...touches, ...changed.slice(index + 1)],
+		changed: [touch]
+	}));
+}
+
+export function splitLiftedTouches(canvas: HTMLElement): () => void {
+	const onLift = (event: TouchEvent) => {
+		if (!event.isTrusted) return;
+		if (event.type === 'touchend' && event.changedTouches.length < 2) return;
+		event.stopImmediatePropagation();
+		if (event.cancelable) event.preventDefault();
+		for (const step of liftedOneByOne([...event.touches], [...event.changedTouches])) {
+			canvas.dispatchEvent(
+				new TouchEvent('touchend', {
+					bubbles: true,
+					cancelable: true,
+					touches: step.touches,
+					targetTouches: step.touches,
+					changedTouches: step.changed
+				})
+			);
+		}
+	};
+	canvas.addEventListener('touchend', onLift, true);
+	canvas.addEventListener('touchcancel', onLift, true);
+	return () => {
+		canvas.removeEventListener('touchend', onLift, true);
+		canvas.removeEventListener('touchcancel', onLift, true);
+	};
+}

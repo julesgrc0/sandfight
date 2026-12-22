@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { GAME_VIEWPORT, enterFullscreen, lockViewport } from './mobile';
+import {
+	GAME_VIEWPORT,
+	enterFullscreen,
+	lockViewport,
+	liftedOneByOne,
+	splitLiftedTouches
+} from './mobile';
 
 describe('lockViewport', () => {
 	it('forbids zooming and restores the previous content', () => {
@@ -29,5 +35,75 @@ describe('enterFullscreen', () => {
 		expect(enterFullscreen({ requestFullscreen })).toBe(true);
 		await Promise.resolve();
 		expect(requestFullscreen).toHaveBeenCalledOnce();
+	});
+});
+
+describe('liftedOneByOne', () => {
+	it('lifts one finger per step and keeps the others down', () => {
+		expect(liftedOneByOne([1], [2, 3])).toEqual([
+			{ touches: [1, 3], changed: [2] },
+			{ touches: [1], changed: [3] }
+		]);
+	});
+});
+
+describe('splitLiftedTouches', () => {
+	class FakeTouchEvent {
+		isTrusted = false;
+		cancelable = true;
+		touches: number[];
+		changedTouches: number[];
+		constructor(
+			public type: string,
+			init: { touches: number[]; changedTouches: number[] }
+		) {
+			this.touches = init.touches;
+			this.changedTouches = init.changedTouches;
+		}
+		stopImmediatePropagation = vi.fn();
+		preventDefault = vi.fn();
+	}
+
+	function lift(type: string, touches: number[], changedTouches: number[], isTrusted = true) {
+		vi.stubGlobal('TouchEvent', FakeTouchEvent);
+		const listeners = new Map<string, (event: unknown) => void>();
+		const sent: FakeTouchEvent[] = [];
+		const canvas = {
+			addEventListener: (name: string, listener: (event: unknown) => void) => {
+				listeners.set(name, listener);
+			},
+			removeEventListener: (name: string) => {
+				listeners.delete(name);
+			},
+			dispatchEvent: (event: FakeTouchEvent) => {
+				sent.push(event);
+				return true;
+			}
+		};
+		const remove = splitLiftedTouches(canvas as unknown as HTMLElement);
+		const event = new FakeTouchEvent(type, { touches, changedTouches });
+		event.isTrusted = isTrusted;
+		listeners.get(type)?.(event);
+		remove();
+		vi.unstubAllGlobals();
+		return { event, listeners, steps: sent.map((step) => [step.type, step.changedTouches]) };
+	}
+
+	it('replaces a cancel or a grouped lift with one lift per finger', () => {
+		for (const type of ['touchcancel', 'touchend']) {
+			const { event, listeners, steps } = lift(type, [], [4, 5]);
+			expect(steps).toEqual([
+				['touchend', [4]],
+				['touchend', [5]]
+			]);
+			expect(event.stopImmediatePropagation).toHaveBeenCalled();
+			expect(listeners.size).toBe(0);
+		}
+	});
+
+	it('leaves a single lift and synthetic events alone', () => {
+		expect(lift('touchend', [], [4]).steps).toEqual([]);
+		expect(lift('touchend', [], [4, 5], false).steps).toEqual([]);
+		expect(lift('touchcancel', [], [4]).steps).toEqual([['touchend', [4]]]);
 	});
 });
