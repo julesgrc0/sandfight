@@ -272,6 +272,22 @@ struct CaveWall {
     interiors: Vec<BuildingInterior>,
 }
 
+fn changed_rooms(before: &[BuildingInterior], after: &[BuildingInterior]) -> Option<Vec<IRect>> {
+    let same_places = before.len() == after.len()
+        && before
+            .iter()
+            .zip(after)
+            .all(|(old, new)| old.rect == new.rect);
+    same_places.then(|| {
+        before
+            .iter()
+            .zip(after)
+            .filter(|(old, new)| old != new)
+            .map(|(_, new)| new.rect)
+            .collect()
+    })
+}
+
 pub struct GridView {
     texture: Texture2D,
     target: RenderTexture2D,
@@ -284,6 +300,7 @@ pub struct GridView {
     palette: RenderPalette,
     water: Option<WaterColors>,
     cave_wall: CaveWall,
+    stale_rooms: Vec<IRect>,
     open_water: Option<WaterColors>,
     open_sea_level: Option<i32>,
 }
@@ -307,6 +324,7 @@ impl GridView {
             palette: RenderPalette::standard(),
             water: None,
             cave_wall: CaveWall::default(),
+            stale_rooms: Vec::new(),
             open_water: None,
             open_sea_level: None,
         }
@@ -326,10 +344,16 @@ impl GridView {
     }
 
     pub fn set_cave_interiors(&mut self, interiors: &[BuildingInterior]) {
-        if self.cave_wall.interiors != interiors {
-            self.cave_wall.interiors = interiors.to_vec();
-            self.needs_whole_upload |= self.cave_wall.enabled || self.open_sea_level.is_some();
+        if self.cave_wall.interiors == interiors {
+            return;
         }
+        if self.cave_wall.enabled || self.open_sea_level.is_some() {
+            match changed_rooms(&self.cave_wall.interiors, interiors) {
+                Some(rooms) => self.stale_rooms.extend(rooms),
+                None => self.needs_whole_upload = true,
+            }
+        }
+        self.cave_wall.interiors = interiors.to_vec();
     }
 
     pub fn set_cave_wall(&mut self, enabled: bool) {
@@ -381,7 +405,7 @@ impl GridView {
         rl: &mut RaylibHandle,
         thread: &RaylibThread,
         world: &World,
-        dirty: Vec<IRect>,
+        mut dirty: Vec<IRect>,
         dt: f32,
     ) {
         let size = (world.width(), world.height());
@@ -390,6 +414,7 @@ impl GridView {
             self.grid_size = size;
             self.needs_whole_upload = true;
         }
+        dirty.append(&mut self.stale_rooms);
         let mut ready = self.pending.collect(dirty, dt, self.upload_interval);
         let whole = std::mem::take(&mut self.needs_whole_upload);
         if self.cave_wall.enabled {
@@ -663,6 +688,20 @@ mod tests {
     fn room_at(x: i32, y: i32) -> BuildingInterior {
         let rect = IRect::new(x, y, x, y);
         BuildingInterior::new(BuildingKind::House, rect, rect, 0, vec![true])
+    }
+
+    #[test]
+    fn a_damaged_room_only_repaints_itself() {
+        let spot = IRect::new(3, 20, 3, 20);
+        let damaged = BuildingInterior::new(BuildingKind::House, spot, spot, 0, vec![false]);
+        let before = [room_at(1, 20), room_at(3, 20)];
+        let after = [room_at(1, 20), damaged];
+        assert_eq!(changed_rooms(&before, &after), Some(vec![spot]));
+        assert_eq!(changed_rooms(&[], &after), None);
+        assert_eq!(
+            changed_rooms(&before, &[room_at(1, 20), room_at(2, 20)]),
+            None
+        );
     }
 
     #[test]
