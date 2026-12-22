@@ -274,7 +274,7 @@ mod tests {
     }
 
     #[test]
-    fn camera_follows_the_bomber_until_release() {
+    fn camera_follows_the_loaded_bomber() {
         let mut game = game_in_action();
         let command = |command| TickInput {
             buttons: Buttons::empty(),

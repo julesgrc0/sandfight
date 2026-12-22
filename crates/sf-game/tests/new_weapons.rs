@@ -1,7 +1,7 @@
 mod support;
 
 use sf_core::{FxVec2, IRect, IVec2};
-use sf_game::tuning::{ACID_DAMAGE, MAX_HP};
+use sf_game::tuning::{ACID_DAMAGE, MAX_HP, RESOLVE_MAX_TICKS};
 use sf_game::{
     Buttons, Command, CrateRate, Game, GameEvent, GameSettings, MapSize, Motion, Phase, TickInput,
     Unit, WeaponKind, sight_line, xray_end, xray_targets,
@@ -434,6 +434,24 @@ fn a_direct_hit_kills_a_full_health_unit() {
 }
 
 #[test]
+fn a_bomb_on_the_shooter_can_draw_the_round() {
+    let mut game = armed_game(settings(), &flat_map(), &[240, 248], WeaponKind::AtomicBomb);
+    let hp = game.units()[0].hp;
+    let target = game.units()[0].center();
+    drop_bomb(&mut game, target);
+    let events = until_turn_end(&mut game);
+    assert_eq!(amounts(&events, 0), [hp]);
+    for victim in [0, 1] {
+        let deaths = events
+            .iter()
+            .filter(|event| matches!(event, GameEvent::UnitDied { unit, .. } if *unit == victim))
+            .count();
+        assert_eq!(deaths, 1);
+    }
+    assert!(events.contains(&GameEvent::RoundOver { winner: None }));
+}
+
+#[test]
 fn a_near_miss_hurts_by_distance() {
     let mut game = near_miss();
     let (at, events) = until_impact(&mut game);
@@ -449,6 +467,7 @@ fn a_near_miss_hurts_by_distance() {
 fn acid_remains_after_the_blast() {
     let mut game = near_miss();
     until_impact(&mut game);
+    assert!(acid_cells(game.world()) > 600);
     for _ in 0..60 {
         game.step(&idle());
     }
@@ -527,11 +546,14 @@ fn the_turn_waits_for_the_bomber() {
         retreat_seconds: 0,
         ..settings()
     };
-    let mut map = World::new(1600, 648, 11);
-    fill(&mut map, IRect::new(0, 640, 1599, 647), Material::Rock);
+    let map = flat_map_of((1600, 648));
     let mut game = armed_game(huge, &map, &[400, 1200], WeaponKind::AtomicBomb);
-    drop_bomb(&mut game, IVec2 { x: 800, y: 600 });
+    let target = above_ground(game.world(), 1596);
+    drop_bomb(&mut game, target);
     assert!(step_until(&mut game, 5, |game| game.phase() == Phase::Resolve));
+    assert!(!step_until(&mut game, RESOLVE_MAX_TICKS, |game| {
+        !game.projectiles().is_empty()
+    }));
     let events = until_turn_end(&mut game);
     assert_eq!(impacts(&events).len(), 1);
 }
