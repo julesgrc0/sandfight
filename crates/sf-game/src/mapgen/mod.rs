@@ -5,7 +5,6 @@ pub mod noise;
 mod relief;
 mod structures;
 
-use crate::scene::BuildingInterior;
 use crate::settings::GameSettings;
 pub use island::sea_level;
 use noise::fold_seed;
@@ -107,7 +106,6 @@ pub struct Layout {
     pub filled_caves: usize,
     pub caves: Vec<(i32, i32)>,
     pub tunnels: Vec<Vec<(i32, i32)>>,
-    pub interiors: Vec<BuildingInterior>,
 }
 
 pub struct Entrance {
@@ -131,7 +129,6 @@ pub(crate) struct Terrain {
     pub filled_caves: usize,
     pub anchors: Vec<(i32, i32)>,
     pub routes: Vec<Vec<(i32, i32)>>,
-    pub interiors: Vec<BuildingInterior>,
 }
 
 impl Terrain {
@@ -162,15 +159,6 @@ pub fn generate(settings: &GameSettings, player_count: usize, seed: u64) -> Worl
     generate_with_entrances(settings, player_count, seed).0
 }
 
-pub fn generate_scene(
-    settings: &GameSettings,
-    player_count: usize,
-    seed: u64,
-) -> (World, Vec<BuildingInterior>) {
-    let (world, layout) = generate_with_entrances(settings, player_count, seed);
-    (world, layout.interiors)
-}
-
 pub fn generate_with_entrances(
     settings: &GameSettings,
     player_count: usize,
@@ -178,7 +166,6 @@ pub fn generate_with_entrances(
 ) -> (World, Layout) {
     let (canvas, terrain) = draft(settings, player_count, seed);
     let layout = Layout {
-        interiors: terrain.interiors,
         entrances: terrain.entrances,
         filled_caves: terrain.filled_caves,
         caves: terrain

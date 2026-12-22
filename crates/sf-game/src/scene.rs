@@ -88,84 +88,10 @@ pub fn decor_look(sprite: &DecorSprite, season: Option<Season>) -> Option<DecorL
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum BuildingKind {
-    House,
-    Hut,
-    Bunker,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct BuildingInterior {
-    pub kind: BuildingKind,
-    pub rect: IRect,
-    pub outer: IRect,
-    pub roof_rows: i32,
-    back: Vec<bool>,
-}
-
-impl BuildingInterior {
-    pub fn new(
-        kind: BuildingKind,
-        rect: IRect,
-        outer: IRect,
-        roof_rows: i32,
-        back: Vec<bool>,
-    ) -> BuildingInterior {
-        BuildingInterior {
-            kind,
-            rect,
-            outer,
-            roof_rows,
-            back,
-        }
-    }
-
-    fn index(&self, x: i32, y: i32) -> Option<usize> {
-        let inside = x >= self.rect.min_x
-            && x <= self.rect.max_x
-            && y >= self.rect.min_y
-            && y <= self.rect.max_y;
-        inside.then(|| ((y - self.rect.min_y) * self.rect.width() + (x - self.rect.min_x)) as usize)
-    }
-
-    pub fn contains(&self, x: i32, y: i32) -> bool {
-        self.index(x, y).is_some()
-    }
-
-    pub fn back_wall_at(&self, x: i32, y: i32) -> bool {
-        self.index(x, y).is_some_and(|index| self.back[index])
-    }
-
-    pub fn back_wall_cells(&self) -> usize {
-        self.back.iter().filter(|&&present| present).count()
-    }
-
-    fn clear_disc(&mut self, x: i32, y: i32, radius: i32) -> bool {
-        let mut changed = false;
-        let limit = radius * radius;
-        for cy in (y - radius).max(self.rect.min_y)..=(y + radius).min(self.rect.max_y) {
-            for cx in (x - radius).max(self.rect.min_x)..=(x + radius).min(self.rect.max_x) {
-                let (dx, dy) = (cx - x, cy - y);
-                if dx * dx + dy * dy <= limit
-                    && let Some(index) = self.index(cx, cy)
-                    && self.back[index]
-                {
-                    self.back[index] = false;
-                    changed = true;
-                }
-            }
-        }
-        changed
-    }
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapScene {
     decor: Vec<DecorSprite>,
     alive: Vec<bool>,
-    interiors: Vec<BuildingInterior>,
-    revision: u32,
 }
 
 fn solid(material: Material) -> bool {
@@ -282,23 +208,7 @@ impl MapScene {
         MapScene {
             alive: vec![true; decor.len()],
             decor,
-            interiors: Vec::new(),
-            revision: 0,
         }
-    }
-
-    pub fn with_interiors(mut self, interiors: Vec<BuildingInterior>) -> MapScene {
-        self.interiors = interiors;
-        self.revision += 1;
-        self
-    }
-
-    pub fn interiors(&self) -> &[BuildingInterior] {
-        &self.interiors
-    }
-
-    pub fn revision(&self) -> u32 {
-        self.revision
     }
 
     pub fn decor(&self) -> impl Iterator<Item = &DecorSprite> {
@@ -334,28 +244,6 @@ impl MapScene {
             }
         }
         removed
-    }
-
-    pub fn explode(&mut self, x: i32, y: i32, radius: i32) {
-        let mut changed = false;
-        for interior in &mut self.interiors {
-            if interior.outer.max_x + radius >= x
-                && interior.outer.min_x - radius <= x
-                && interior.outer.max_y + radius >= y
-                && interior.outer.min_y - radius <= y
-            {
-                changed |= interior.clear_disc(x, y, radius);
-            }
-        }
-        if changed {
-            self.revision += 1;
-        }
-    }
-
-    pub fn interior_at(&self, x: i32, y: i32) -> Option<usize> {
-        self.interiors
-            .iter()
-            .position(|interior| interior.contains(x, y))
     }
 }
 
@@ -488,34 +376,6 @@ mod tests {
         assert!(scene.prune(&world, rect).is_empty());
         world.place(target.x, target.y - 1, Material::Water);
         assert_eq!(scene.prune(&world, rect), vec![target]);
-    }
-
-    #[test]
-    fn back_wall_is_cleared_by_explosions() {
-        let rect = IRect::new(10, 10, 19, 19);
-        let outer = IRect::new(8, 8, 21, 20);
-        let interior = BuildingInterior::new(BuildingKind::House, rect, outer, 0, vec![true; 100]);
-        let mut scene = MapScene::default().with_interiors(vec![interior]);
-        let revision = scene.revision();
-        scene.explode(12, 12, 3);
-        assert!(!scene.interiors()[0].back_wall_at(12, 12));
-        assert!(!scene.interiors()[0].back_wall_at(14, 12));
-        assert!(scene.interiors()[0].back_wall_at(18, 18));
-        assert!(scene.revision() > revision);
-        let revision = scene.revision();
-        scene.explode(100, 100, 3);
-        assert_eq!(scene.revision(), revision);
-    }
-
-    #[test]
-    fn interior_lookup_finds_the_building_around_a_point() {
-        let rect = IRect::new(10, 10, 19, 19);
-        let outer = IRect::new(8, 8, 21, 20);
-        let interior = BuildingInterior::new(BuildingKind::Hut, rect, outer, 0, vec![true; 100]);
-        let scene = MapScene::default().with_interiors(vec![interior]);
-        assert_eq!(scene.interior_at(15, 15), Some(0));
-        assert_eq!(scene.interior_at(9, 15), None);
-        assert_eq!(scene.interior_at(15, 25), None);
     }
 
     #[test]

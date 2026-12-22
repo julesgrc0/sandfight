@@ -1,6 +1,5 @@
 use super::{Canvas, Terrain};
-use crate::scene::{BuildingInterior, BuildingKind};
-use sf_core::{IRect, Rng, hash32};
+use sf_core::{Rng, hash32};
 use sf_sim::Material;
 
 const SITE_ATTEMPTS: u32 = 12;
@@ -25,7 +24,6 @@ const KIND_ROLLS: i32 = 4;
 const WINDOW_ROWS: (i32, i32) = (6, 9);
 
 struct Cabin {
-    kind: BuildingKind,
     width: (i32, i32),
     height: (i32, i32),
     slope: i32,
@@ -37,7 +35,6 @@ struct Cabin {
 }
 
 const HOUSE: Cabin = Cabin {
-    kind: BuildingKind::House,
     width: (16, 22),
     height: (12, 14),
     slope: 4,
@@ -49,7 +46,6 @@ const HOUSE: Cabin = Cabin {
 };
 
 const HUT: Cabin = Cabin {
-    kind: BuildingKind::Hut,
     width: (10, 13),
     height: (11, 12),
     slope: 4,
@@ -161,36 +157,9 @@ fn bunker(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) {
             canvas.set(x, y, Material::Rock);
         }
     }
-    record_interior(
-        canvas,
-        terrain,
-        BuildingKind::Bunker,
-        IRect::new(left + WALL, top + WALL, left + width - WALL - 1, base - 1),
-        IRect::new(left, top, left + width - 1, base),
-        0,
-    );
     terrain
         .occupied
         .push((left - SITE_GAP, left + width + SITE_GAP));
-}
-
-fn record_interior(
-    canvas: &Canvas,
-    terrain: &mut Terrain,
-    kind: BuildingKind,
-    rect: IRect,
-    outer: IRect,
-    roof_rows: i32,
-) {
-    let mut back = Vec::with_capacity((rect.width() * rect.height()) as usize);
-    for y in rect.min_y..=rect.max_y {
-        for x in rect.min_x..=rect.max_x {
-            back.push(canvas.get(x, y) == Material::Empty);
-        }
-    }
-    terrain
-        .interiors
-        .push(BuildingInterior::new(kind, rect, outer, roof_rows, back));
 }
 
 fn cabin(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng, spec: &Cabin) -> bool {
@@ -235,19 +204,6 @@ fn cabin(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng, spec: &Cabin
             canvas.set(x, ceiling - 1 - row, spec.roof_material);
         }
     }
-    record_interior(
-        canvas,
-        terrain,
-        spec.kind,
-        IRect::new(
-            left + spec.wall,
-            ceiling + spec.wall,
-            left + width - spec.wall - 1,
-            base - 1,
-        ),
-        IRect::new(left - 1, ceiling - rows, left + width, base),
-        rows,
-    );
     terrain
         .occupied
         .push((left - SITE_GAP, left + width + SITE_GAP));
@@ -288,62 +244,6 @@ fn bridge(canvas: &mut Canvas, terrain: &Terrain, lake_index: usize) {
     for x in (lake.left..=lake.right).step_by(PILLAR_SPACING as usize) {
         for y in lake.level..terrain.surface_at(x) {
             canvas.set(x, y, Material::Wood);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::mapgen::Biome;
-    use crate::tuning::UNIT_HEIGHT;
-
-    const WIDTH: i32 = 90;
-    const HEIGHT: i32 = 60;
-    const GROUND: i32 = 40;
-
-    fn flat() -> (Canvas, Terrain) {
-        let mut canvas = Canvas::new(WIDTH, HEIGHT);
-        for x in 0..WIDTH {
-            for y in GROUND..HEIGHT {
-                canvas.set(x, y, Material::Dirt);
-            }
-        }
-        let terrain = Terrain {
-            biome: Biome::Temperate,
-            surface: vec![GROUND; WIDTH as usize],
-            lakes: Vec::new(),
-            occupied: Vec::new(),
-            inland: (0, WIDTH - 1),
-            entrances: Vec::new(),
-            filled_caves: 0,
-            anchors: Vec::new(),
-            routes: Vec::new(),
-            interiors: Vec::new(),
-        };
-        (canvas, terrain)
-    }
-
-    #[test]
-    fn houses_have_an_interior_and_a_door() {
-        for spec in [&HOUSE, &HUT] {
-            for seed in 1..=20 {
-                let (mut canvas, mut terrain) = flat();
-                cabin(&mut canvas, &mut terrain, &mut Rng::new(seed), spec);
-                let interior = &terrain.interiors[0];
-                assert_eq!(interior.kind, spec.kind);
-                assert!(interior.rect.height() > UNIT_HEIGHT);
-                assert_eq!(
-                    interior.back_wall_cells() as i32,
-                    interior.rect.width() * interior.rect.height()
-                );
-                let door_cells = |column: i32| {
-                    (GROUND - spec.door..GROUND).all(|y| canvas.get(column, y) == Material::Empty)
-                };
-                let outer = interior.outer;
-                assert!(door_cells(outer.min_x + 1) || door_cells(outer.max_x - 1));
-                assert_eq!(canvas.get(interior.rect.min_x, GROUND), Material::Dirt);
-            }
         }
     }
 }

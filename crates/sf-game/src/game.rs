@@ -6,7 +6,7 @@ use crate::input::{Buttons, Command, TickInput};
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
 use crate::projectile::{Projectile, ProjectileStep, step_projectile};
-use crate::scene::{BuildingInterior, MapScene};
+use crate::scene::MapScene;
 use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
 use crate::spawn::drop_positions;
@@ -1017,27 +1017,21 @@ impl Game {
         Some(first as u8)
     }
 
-    fn fresh_world(&self) -> (World, Vec<BuildingInterior>) {
+    fn fresh_world(&self) -> World {
         if self.settings.terrain == TerrainMode::Generated {
             let round_seed = Rng::new(self.world.seed() ^ u64::from(self.round)).next_u64();
-            return mapgen::generate_scene(&self.settings, self.player_count, round_seed);
+            return mapgen::generate(&self.settings, self.player_count, round_seed);
         }
-        let world = World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone());
-        (world, Vec::new())
+        World::from_snapshot(&self.map_snapshot).unwrap_or_else(|_| self.world.clone())
     }
 
     pub fn scene(&self) -> &MapScene {
         &self.scene
     }
 
-    pub fn with_interiors(mut self, interiors: Vec<BuildingInterior>) -> Game {
-        self.scene = self.scene.with_interiors(interiors);
-        self
-    }
-
     pub(crate) fn restart_round(&mut self) {
-        let (world, interiors) = self.fresh_world();
-        self.scene = MapScene::scan(&world, world.seed()).with_interiors(interiors);
+        let world = self.fresh_world();
+        self.scene = MapScene::scan(&world, world.seed());
         self.world = world;
         self.units.clear();
         self.projectiles.clear();

@@ -13,7 +13,7 @@ use raid::{Blast, Raid};
 use rebuild::{CELLS_PER_TICK, ECONOMY_CELLS_PER_TICK, Rebuild};
 use scene::SpriteSizes;
 use sf_core::Rng;
-use sf_game::{BuildingInterior, GameSettings, MapScene, MapSize, TerrainMode, mapgen};
+use sf_game::{GameSettings, MapSize, TerrainMode, mapgen};
 use sf_sim::{Material, World};
 
 pub const MAP_PLAYERS: usize = 2;
@@ -60,17 +60,13 @@ pub fn map_size() -> (i32, i32) {
     MapSize::Small.dimensions()
 }
 
-pub fn generated_scene(seed: u64) -> (World, Vec<BuildingInterior>) {
+pub fn generated_map(seed: u64) -> World {
     let settings = GameSettings {
         map_size: MapSize::Small,
         terrain: TerrainMode::Generated,
         ..GameSettings::default()
     };
-    mapgen::generate_scene(&settings, MAP_PLAYERS, seed)
-}
-
-pub fn generated_map(seed: u64) -> World {
-    generated_scene(seed).0
+    mapgen::generate(&settings, MAP_PLAYERS, seed)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -83,7 +79,6 @@ pub struct Events {
 pub struct Home {
     pub world: World,
     pub plan: World,
-    pub scene: MapScene,
     pub cycle: HomeCycle,
     pub raid: Raid,
     pub cargo: CargoDrop,
@@ -97,7 +92,7 @@ pub struct Home {
 
 impl Home {
     pub fn new(seed: u64, economy: bool) -> Home {
-        let (plan, interiors) = generated_scene(seed);
+        let plan = generated_map(seed);
         let world = plan.clone();
         let mut crowd = People::new(seed ^ 0x0511_1A6E, FULL_COUNT, &world);
         crowd.active = if economy { ECONOMY_COUNT } else { FULL_COUNT };
@@ -106,7 +101,6 @@ impl Home {
         Home {
             world,
             plan,
-            scene: MapScene::default().with_interiors(interiors),
             cycle: HomeCycle::new(),
             raid: Raid::new(seed ^ 0xB0AB_5EED),
             cargo,

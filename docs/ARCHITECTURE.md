@@ -38,7 +38,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 |---|---|
 | `sf-core` | virgule fixe `Fx` 16.16, vecteurs, angles, `Rng` et `hash32`, rectangles, hasher d'état |
 | `sf-sim` | `World` (grille 4 octets par cellule), 20 matières, chunks 64x64, explosions, particules, clusters, encodages, palette de rendu |
-| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), bâtiments (`scene.rs`), sauvegarde |
+| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), décor en sprites (`scene.rs`), sauvegarde |
 | `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur), fragmentation, LZ4, signalisation, codes et liens |
 | `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
@@ -110,7 +110,7 @@ stateDiagram-v2
     MatchOver --> [*]
 ```
 
-- Genèse : en terrain Généré (défaut de la partie locale) `mapgen::generate_scene` produit la carte sans construction ; en terrain Dessiné, chaque joueur reçoit une bande verticale de la grille et la peint à l'aveugle pendant `build_seconds` (90 s), puis `assemble_world` assemble les zones (`zones.rs`). Le terrain Dessiné force les saisons à Désactivées.
+- Genèse : en terrain Généré (défaut de la partie locale) `mapgen::generate` produit la carte sans construction ; en terrain Dessiné, chaque joueur reçoit une bande verticale de la grille et la peint à l'aveugle pendant `build_seconds` (90 s), puis `assemble_world` assemble les zones (`zones.rs`). Le terrain Dessiné force les saisons à Désactivées.
 - Settle : les matières se mettent en place (sable qui tombe, eau qui coule), au plus `SETTLE_MAX_TICKS` = 300 ticks.
 - Drop : un avion de transport traverse la carte et largue les unités dans l'ordre de son vol ; manche impaire depuis la gauche, paire depuis la droite ; au plus `DROP_MAX_TICKS` = 900 ticks, après quoi tout ce qui reste est largue d'un coup. Les largages se font au-dessus de l'île (`spawn::land_span`), jamais au-dessus de la mer.
 - Tour : introduction `TURN_INTRO_TICKS` = 90, action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles et unités se stabilisent (30 à 360 ticks). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
@@ -258,7 +258,7 @@ stateDiagram-v2
 
 ## Génération de carte et dessin des bots
 
-La génération (`crates/sf-game/src/mapgen/`) n'utilise que des entiers : bruit de Perlin 1D et 2D en virgule fixe, gradients tirés de `hash32`, donc identique en natif et en wasm. Elle est appelée par `mapgen::generate` (monde) et `generate_scene` (monde et intérieurs de bâtiments).
+La génération (`crates/sf-game/src/mapgen/`) n'utilise que des entiers : bruit de Perlin 1D et 2D en virgule fixe, gradients tirés de `hash32`, donc identique en natif et en wasm. Elle est appelée par `mapgen::generate`.
 
 ```mermaid
 stateDiagram-v2
@@ -277,7 +277,7 @@ stateDiagram-v2
 - Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs.
 - Île : niveau de la mer à 80 pour cent de la hauteur (`SEA_PERCENT`), fond marin à 92 pour cent, mer ouverte de 6 à 9 pour cent de la largeur de chaque côté, côté de 12 pour cent de la largeur de pente 3 au plus par colonne. Trois biomes tirés par la graine : tempéré, désert, glace (couvercle de glace de 2 rangées sur la mer). Le sable n'est posé que où la surface varie d'une cellule par colonne au plus (angle de repos).
 - Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert. Grottes : bande étroite autour de zéro d'un bruit 2D, 12 à 16 pour cent de vide sous la surface, jamais à moins de 8 cellules de la surface ni à 5 cellules d'une eau ou d'une lave ; un à trois bassins de lave sur le plancher des grottes profondes une carte sur deux. Tunnels : toute galerie d'au moins 40 cellules est reliée par un arbre couvrant (Kruskal) de tunnels de 7 sur 11 cellules, rampes de pente 1 au plus ou puits d'escalade (9 colonnes, 20 rangées au plus) ; les galeries inaccessibles sont comblées, les sols nivelés (marche de 3 au plus) ; 1 à 4 entrées en rampe à 45 degrés.
-- Structures (`structures.rs`) : bunkers de roche, plateformes et ponts de bois, maisons (16 à 22 de large, 12 à 14 de haut, murs de bois de 2, toit de roche) et cabanes (10 à 13 de large, murs de 1, toit de feuillage). Chaque bâtiment enregistré un `BuildingInterior` (rectangle intérieur, paroi arrière) dans les métadonnées, hors de la grille. Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides). La première structure est toujours une cabane (maison ou hutte) quand un site existe, ce qui garantit au moins un bâtiment par carte.
+- Structures (`structures.rs`) : bunkers de roche, plateformes et ponts de bois, maisons (16 à 22 de large, 12 à 14 de haut, murs de bois de 2, toit de roche) et cabanes (10 à 13 de large, murs de 1, toit de feuillage). Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides).
 - Clusters de fin : `prune_floating_clusters` supprime les amas flottants de 160 cellules ou moins après la génération, avec les mêmes règles que les explosions.
 - Largages, caisses et habitants restent sur l'île (`spawn::land_span`).
 
@@ -370,7 +370,7 @@ flowchart TD
 - Mer et fond continus hors grille (`fringe.rs`) : une image cuite à partir des pixels peints de la colonne de bord (64 colonnes de chaque côté, colonne externe étirée au-delà, fond marin qui descend, bas de grille assombri par paliers vers l'abîme) ; recuite au plus une fois par seconde (`REBAKE_SECONDS`) et seulement si un rectangle envoyé touche le bord ; 4 draw calls par image. Le bas et les côtés hors grille prolongent l'eau profonde simulée et ne montrent jamais de bande à bord droit : les limites de palier sont tramées (bruitées) pixel par pixel, les zones lointaines sont des tuiles miroir de 16 colonnes, et le bedrock est caché par une bande de roche (`draw_seam`).
 - Décor (`scenery.rs`, `scenery_view.rs`) : modèle en f32 sans raylib, seedé à part, nourri par l'application (vent, avions, explosions, rectangle visible), non haché. Îles lointaines (parallaxe 0,2), nuages lointains (0,45), nuages proches qui dérivent avec le vent (0,8 cellule par seconde plus 5 fois le vent normalise), au plus 2 vols d'oiseaux (mouettes, oies, chauves-souris selon le look), bateaux et banquises sur la mer ouverte (`open_sea_runs`). Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées. Toute texture répétée à des côtés en puissance de deux (WebGL).
 - Météo saisonnière (`weather.rs`) : neige (Hiver, Noël, Nouvel An), feuilles (Automne), feuilles sombres (Halloween), pétales (Printemps, Pâques), coeurs (Saint-Valentin), lucioles (Été, Fête nationale). Plafond `WEATHER_MAX` = 160 ; en partie densité 50 pour cent, vent du jeu ; à l'accueil la météo est dessinée après le décor lointain ; coupée en Économie et sans animations.
-- Intérieur des bâtiments (`scene_view.rs`) : la paroi de chaque bâtiment est assombrie de `INTERIOR_DIM` = 45 pour cent avec un fondu de `FADE_SECONDS` = 0,25 s ; le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe sèche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
+- Décor (`scene_view.rs`) : le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe sèche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
 - Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture, frange de mer), Décor (décor lointain, bâtiments, décor riche, intérieurs, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc.
 - Options graphiques : particules (plafond par explosion), interpolation, secousses, lumière des explosions (trois cercles additifs, la seule option coûteuse), brouillard anime, animations, limite d'images, synchro verticale.
 - Étiquettes de PV, nombres flottants et bulles : dessinés à l'échelle d'interface (au moins 1) avec contour d'un pixel de police ; couleur d'équipe mélangée à 35 pour cent de blanc.
@@ -440,6 +440,6 @@ stateDiagram-v2
     Fete --> Calme : 3 s
 ```
 
-Le fond partage les murs de planches des bâtiments avec la partie, et la paroi de grotte ne couvre jamais un intérieur ; les explosions de l'accueil ne vident pas le mur du fond des maisons. Sur l'accueil, une couche d'herbe de 3 rangées couvre le sol au printemps, en été, à Pâques, à la fête nationale et à la Saint-Valentin (palette d'été vert vif, de printemps tendre) ; en partie l'herbe suit la saison de la partie. Le sol et les îles lointaines suivent le même look.
+Sur l'accueil, une couche d'herbe de 3 rangées couvre le sol au printemps, en été, à Pâques, à la fête nationale et à la Saint-Valentin (palette d'été vert vif, de printemps tendre) ; en partie l'herbe suit la saison de la partie. Le sol et les îles lointaines suivent le même look.
 
 Pendant le Raid les habitants courent à 20 à 40 colonnes du dernier impact ; ensuite ils reconstruisent la carte avec un mur de roche jusqu'à retrouver la copie d'origine (la carte est reconstruite quand deux relevés propres se suivent, matière mobile toléré jusqu'à 150 cellules). Ils restent à 8 colonnes au moins des bords de l'île (`LAND_MARGIN`). Le décor saisonnier de l'accueil (sapins, arbres, citrouilles, fleurs selon le look : 8, 6, 7 et 12 par plan, `home/scene.rs`) est posé sur le sol sec à chaque image et masque si le sol est creuse ; le soleil d'été est dessiné derrière le terrain.
