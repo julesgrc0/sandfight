@@ -152,7 +152,7 @@ fn aboard_units_are_neither_simulated_nor_hurt() {
     let mut units: Vec<Unit> = game.units().to_vec();
     let before = units.clone();
     let center = units[0].center();
-    let outcome = damage_units(&mut units, center, 30, 80, Fx::from_int(3));
+    let outcome = damage_units(&mut units, center, 30, 80, Fx::from_int(3), None);
     assert!(outcome.hits.is_empty());
     for unit in &mut units {
         step_unit(unit, &world, UnitControl::default(), 5, true);

@@ -152,7 +152,7 @@ impl Game {
             }
             match mine.fuse {
                 Some(fuse) if fuse <= 1 => {
-                    blasts.push(mine.pos);
+                    blasts.push((mine.pos, mine.owner));
                     continue;
                 }
                 Some(fuse) => mine.fuse = Some(fuse - 1),
@@ -170,8 +170,9 @@ impl Game {
             self.mines.push(mine);
         }
         let spec = WeaponKind::Mine.spec();
-        for at in blasts {
-            self.explode_at(at, spec.radius, spec.damage, spec.knockback);
+        for (at, owner) in blasts {
+            let by = Some(owner);
+            self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);
         }
     }
 

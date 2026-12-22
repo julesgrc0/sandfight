@@ -617,7 +617,14 @@ impl Planner<'_> {
         }
         let mut units = self.units.clone();
         for &at in impacts {
-            damage_units(&mut units, at, spec.radius, spec.damage, spec.knockback);
+            damage_units(
+                &mut units,
+                at,
+                spec.radius,
+                spec.damage,
+                spec.knockback,
+                Some(self.shooter.id),
+            );
         }
         let outcome = self.assess(&units);
         Self::is_harmless_to_own(&outcome).then_some(outcome.score)
@@ -721,7 +728,14 @@ impl Planner<'_> {
         };
         let spec = weapon.spec();
         let mut units = self.units.clone();
-        damage_units(&mut units, at, spec.radius, spec.damage, spec.knockback);
+        damage_units(
+            &mut units,
+            at,
+            spec.radius,
+            spec.damage,
+            spec.knockback,
+            Some(self.shooter.id),
+        );
         if let Some(own) = units.iter_mut().find(|unit| unit.id == self.shooter.id) {
             *own = self.shooter.clone();
         }
@@ -908,7 +922,14 @@ impl Planner<'_> {
         let spec = plan.weapon.spec();
         let mut after = self.units.clone();
         for &at in &impacts {
-            damage_units(&mut after, at, spec.radius, spec.damage, spec.knockback);
+            damage_units(
+                &mut after,
+                at,
+                spec.radius,
+                spec.damage,
+                spec.knockback,
+                Some(self.shooter.id),
+            );
         }
         let player = self.shooter.player;
         let mut bonus = 0;

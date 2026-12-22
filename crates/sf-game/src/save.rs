@@ -6,7 +6,7 @@ use crate::scene::MapScene;
 use crate::unit::{Facing, Motion, Unit};
 use sf_core::{Fx, FxVec2, StateHasher};
 
-const SAVE_VERSION: u8 = 7;
+const SAVE_VERSION: u8 = 8;
 const HEALTH_CRATE_CODE: u8 = 255;
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -184,6 +184,10 @@ impl Game {
             && self.scores.len() == players
             && self.last_slots.len() == players
             && units_valid
+            && self.units.iter().all(|unit| {
+                unit.last_attacker
+                    .is_none_or(|id| usize::from(id) < self.units.len())
+            })
             && self.active_player.is_none_or(|p| usize::from(p) < players)
             && self.last_player.is_none_or(|p| usize::from(p) < players)
             && self.flyovers_consistent()
@@ -244,6 +248,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     hasher.write_u8(u8::from(unit.at_surface));
     hasher.write_u32(unit.outside_clock);
     hasher.write_u8(unit.air_jumps);
+    write_option_u8(hasher, unit.last_attacker);
 }
 
 fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
@@ -292,5 +297,24 @@ fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
             hasher.write_u32(fuse);
         }
         None => hasher.write_u8(0),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Game, GameSettings};
+    use sf_sim::World;
+
+    #[test]
+    fn checksum_covers_every_new_field() {
+        let mut game = Game::new(GameSettings::default(), 2, &World::new(480, 270, 11), 3);
+        game.units
+            .push(crate::Unit::new(0, 0, Default::default(), 100));
+        let changes: [fn(&mut Game); 1] = [|game| game.units[0].last_attacker = Some(0)];
+        for change in changes {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_ne!(changed.checksum(), game.checksum());
+        }
     }
 }

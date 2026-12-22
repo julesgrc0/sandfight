@@ -442,7 +442,8 @@ impl Game {
             aim_direction(unit),
         );
         if let Some(at) = hit {
-            self.explode_at(at, spec.radius, spec.damage, spec.knockback);
+            let by = Some(self.units[index].id);
+            self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);
         }
         self.finish_shot(index, self.selected_weapon);
     }
@@ -450,17 +451,20 @@ impl Game {
     fn punch(&mut self, index: usize) {
         let spec = self.selected_weapon.spec();
         let sign = self.units[index].facing.sign();
+        let by = Some(self.units[index].id);
         for target in fist_targets(&self.units, &self.units[index]) {
             let unit = &mut self.units[target];
             let id = unit.id;
+            unit.last_attacker = by;
             let died = unit.apply_damage(spec.damage);
             unit.knock(FxVec2::new(spec.knockback * sign, -FIST_LIFT));
             self.events.push(GameEvent::UnitDamaged {
                 unit: id,
                 amount: spec.damage,
+                by,
             });
             if died {
-                self.events.push(GameEvent::UnitDied { unit: id });
+                self.events.push(GameEvent::UnitDied { unit: id, by });
             }
         }
         self.finish_shot(index, self.selected_weapon);
@@ -708,6 +712,7 @@ impl Game {
                 self.settings.fall_damage,
                 reach,
             );
+            let by = self.units[index].last_attacker;
             if step.jumped {
                 self.events.push(GameEvent::UnitJumped { unit: id });
             }
@@ -718,10 +723,11 @@ impl Game {
                 self.events.push(GameEvent::UnitDamaged {
                     unit: id,
                     amount: step.damage,
+                    by,
                 });
             }
             if step.died {
-                self.events.push(GameEvent::UnitDied { unit: id });
+                self.events.push(GameEvent::UnitDied { unit: id, by });
             }
         }
     }
@@ -733,12 +739,19 @@ impl Game {
             match outcome {
                 ProjectileStep::Flying => self.projectiles.push(projectile),
                 ProjectileStep::Lost => self.events.push(GameEvent::ProjectileLost),
-                ProjectileStep::Impact(at) => self.detonate(projectile.weapon, at),
+                ProjectileStep::Impact(at) => self.detonate(&projectile, at),
             }
         }
     }
 
-    pub(crate) fn explode_at(&mut self, at: IVec2, radius: i32, damage: i32, knockback: Fx) {
+    pub(crate) fn explode_at(
+        &mut self,
+        at: IVec2,
+        radius: i32,
+        damage: i32,
+        knockback: Fx,
+        by: Option<u8>,
+    ) {
         let outcome = apply_explosion(
             &mut self.world,
             &mut self.units,
@@ -746,12 +759,14 @@ impl Game {
             radius,
             damage,
             knockback,
+            by,
         );
         self.world.drain_events();
-        self.report_explosion(at, radius, &outcome);
+        self.report_explosion(at, radius, &outcome, by);
     }
 
-    fn detonate(&mut self, weapon: WeaponKind, at: IVec2) {
+    fn detonate(&mut self, projectile: &Projectile, at: IVec2) {
+        let weapon = projectile.weapon;
         let spec = weapon.spec();
         if let Behavior::Payload(material) = weapon.behavior() {
             self.world.spawn_blob(at.x, at.y, spec.radius, material);
@@ -762,10 +777,17 @@ impl Game {
             });
             return;
         }
-        self.explode_at(at, spec.radius, spec.damage, spec.knockback);
+        let by = Some(projectile.owner);
+        self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);
     }
 
-    fn report_explosion(&mut self, at: IVec2, radius: i32, outcome: &ExplosionOutcome) {
+    fn report_explosion(
+        &mut self,
+        at: IVec2,
+        radius: i32,
+        outcome: &ExplosionOutcome,
+        by: Option<u8>,
+    ) {
         self.disturb_objects(at, radius);
         self.events.push(GameEvent::Explosion {
             x: at.x,
@@ -773,10 +795,11 @@ impl Game {
             radius,
         });
         for &(unit, amount) in &outcome.hits {
-            self.events.push(GameEvent::UnitDamaged { unit, amount });
+            self.events
+                .push(GameEvent::UnitDamaged { unit, amount, by });
         }
         for &unit in &outcome.kills {
-            self.events.push(GameEvent::UnitDied { unit });
+            self.events.push(GameEvent::UnitDied { unit, by });
         }
     }
 
@@ -795,14 +818,16 @@ impl Game {
         for event in self.world.drain_events() {
             let SimEvent::Explosion { x, y, radius } = event;
             let at = IVec2 { x, y };
+            let by = self.active_unit;
             let outcome = damage_units(
                 &mut self.units,
                 at,
                 radius,
                 radius * SIM_EXPLOSION_DAMAGE_PER_RADIUS,
                 Fx::from_ratio(radius, 4),
+                by,
             );
-            self.report_explosion(at, radius, &outcome);
+            self.report_explosion(at, radius, &outcome, by);
         }
     }
 
@@ -900,6 +925,9 @@ impl Game {
         self.last_slots[player] = Some(unit % self.settings.units_per_player);
         self.active_player = Some(player as u8);
         self.active_unit = Some(unit);
+        for unit in &mut self.units {
+            unit.last_attacker = None;
+        }
         if self.ammo(player as u8, self.selected_weapon) == 0 {
             self.selected_weapon = WeaponKind::Rocket;
         }
@@ -1075,7 +1103,10 @@ impl Game {
         {
             unit.alive = false;
             unit.hp = 0;
-            self.events.push(GameEvent::UnitDied { unit: unit.id });
+            self.events.push(GameEvent::UnitDied {
+                unit: unit.id,
+                by: None,
+            });
         }
         let turn_running = matches!(
             self.phase,

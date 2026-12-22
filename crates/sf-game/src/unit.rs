@@ -62,6 +62,7 @@ pub struct Unit {
     pub at_surface: bool,
     pub outside_clock: u32,
     pub air_jumps: u8,
+    pub last_attacker: Option<u8>,
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -101,6 +102,7 @@ impl Unit {
             at_surface: false,
             outside_clock: 0,
             air_jumps: 0,
+            last_attacker: None,
         }
     }
 

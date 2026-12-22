@@ -466,7 +466,7 @@ impl Reactions {
                 GameEvent::PhaseChanged(Phase::TurnIntro)
                 | GameEvent::TurnStarted { .. }
                 | GameEvent::RoundOver { .. } => self.close_watch(units),
-                GameEvent::UnitDied { unit } => self.mourn(units, unit),
+                GameEvent::UnitDied { unit, .. } => self.mourn(units, unit),
                 GameEvent::CratePicked { unit, .. } => {
                     if let Some(picker) = units.get(usize::from(unit)) {
                         self.offer(picker, Mood::Happy, None);
@@ -753,7 +753,14 @@ mod tests {
         let units = squad();
         let mut reactions = Reactions::new(7);
         assert!(!reactions.bubbles_for(1));
-        reactions.observe_units(&[GameEvent::UnitDamaged { unit: 2, amount: 5 }], &units);
+        reactions.observe_units(
+            &[GameEvent::UnitDamaged {
+                unit: 2,
+                amount: 5,
+                by: None,
+            }],
+            &units,
+        );
         assert_eq!(mood_of(&reactions, 2), Some(Mood::Hurt));
         assert_eq!(reactions.of(2).unwrap().line, None);
     }
@@ -767,8 +774,16 @@ mod tests {
         assert!(!reactions.bubbles_for(0));
         reactions.observe_units(
             &[
-                GameEvent::UnitDamaged { unit: 2, amount: 5 },
-                GameEvent::UnitDamaged { unit: 0, amount: 5 },
+                GameEvent::UnitDamaged {
+                    unit: 2,
+                    amount: 5,
+                    by: None,
+                },
+                GameEvent::UnitDamaged {
+                    unit: 0,
+                    amount: 5,
+                    by: None,
+                },
             ],
             &units,
         );
@@ -782,7 +797,14 @@ mod tests {
         let mut reactions = Reactions::new(7);
         reactions.set_player_bubbles(true);
         assert!(reactions.bubbles_for(0) && reactions.bubbles_for(1));
-        reactions.observe_units(&[GameEvent::UnitDamaged { unit: 0, amount: 5 }], &units);
+        reactions.observe_units(
+            &[GameEvent::UnitDamaged {
+                unit: 0,
+                amount: 5,
+                by: None,
+            }],
+            &units,
+        );
         assert!(reactions.of(0).unwrap().line.is_some());
         reactions.set_player_bubbles(false);
         assert!(!reactions.bubbles_for(0));
@@ -833,6 +855,7 @@ mod tests {
                 GameEvent::UnitDamaged {
                     unit: 2,
                     amount: 10,
+                    by: None,
                 },
             ],
             &units,
@@ -896,6 +919,7 @@ mod tests {
                 GameEvent::UnitDamaged {
                     unit: 3,
                     amount: 20,
+                    by: None,
                 },
                 GameEvent::TurnStarted {
                     player: 1,
@@ -924,6 +948,7 @@ mod tests {
                 GameEvent::UnitDamaged {
                     unit: 1,
                     amount: 20,
+                    by: None,
                 },
                 GameEvent::RoundOver { winner: None },
             ],
@@ -970,13 +995,24 @@ mod tests {
                     y: center.y,
                     radius: 10,
                 },
-                GameEvent::UnitDamaged { unit: 2, amount: 5 },
+                GameEvent::UnitDamaged {
+                    unit: 2,
+                    amount: 5,
+                    by: None,
+                },
             ],
             &units,
         );
         assert_eq!(mood_of(&reactions, 2), None);
         units[3].alive = true;
-        reactions.observe_units(&[GameEvent::UnitDamaged { unit: 3, amount: 5 }], &units);
+        reactions.observe_units(
+            &[GameEvent::UnitDamaged {
+                unit: 3,
+                amount: 5,
+                by: None,
+            }],
+            &units,
+        );
         assert_eq!(mood_of(&reactions, 3), Some(Mood::Hurt));
         units[3].alive = false;
         reactions.sense_units(&units, &arena(), 0.01);
@@ -990,7 +1026,11 @@ mod tests {
         let mut reactions = reactions();
         reactions.observe_units(
             &[
-                GameEvent::UnitDamaged { unit: 2, amount: 5 },
+                GameEvent::UnitDamaged {
+                    unit: 2,
+                    amount: 5,
+                    by: None,
+                },
                 GameEvent::SuddenDeath { level: 1 },
             ],
             &units,
@@ -1004,19 +1044,44 @@ mod tests {
         let units = squad();
         let mut reactions = reactions();
         let all_hurt: Vec<GameEvent> = (0..4)
-            .map(|unit| GameEvent::UnitDamaged { unit, amount: 1 })
+            .map(|unit| GameEvent::UnitDamaged {
+                unit,
+                amount: 1,
+                by: None,
+            })
             .collect();
         reactions.observe_units(&all_hurt, &units);
         assert_eq!(reactions.lines().count(), MAX_LINES);
         assert_eq!(reactions.of(3).unwrap().line, None);
         let mut reactions = self::reactions();
-        reactions.observe_units(&[GameEvent::UnitDamaged { unit: 0, amount: 1 }], &units);
+        reactions.observe_units(
+            &[GameEvent::UnitDamaged {
+                unit: 0,
+                amount: 1,
+                by: None,
+            }],
+            &units,
+        );
         assert!(reactions.of(0).unwrap().line.is_some());
         reactions.sense_units(&units, &arena(), 1.0);
-        reactions.observe_units(&[GameEvent::UnitDamaged { unit: 0, amount: 1 }], &units);
+        reactions.observe_units(
+            &[GameEvent::UnitDamaged {
+                unit: 0,
+                amount: 1,
+                by: None,
+            }],
+            &units,
+        );
         assert_eq!(reactions.of(0).unwrap().line, None);
         reactions.sense_units(&units, &arena(), 3.5);
-        reactions.observe_units(&[GameEvent::UnitDamaged { unit: 0, amount: 1 }], &units);
+        reactions.observe_units(
+            &[GameEvent::UnitDamaged {
+                unit: 0,
+                amount: 1,
+                by: None,
+            }],
+            &units,
+        );
         assert!(reactions.of(0).unwrap().line.is_some());
     }
 
@@ -1024,7 +1089,14 @@ mod tests {
     fn priority_keeps_the_strongest_mood() {
         let units = squad();
         let mut reactions = reactions();
-        reactions.observe_units(&[GameEvent::UnitDamaged { unit: 2, amount: 1 }], &units);
+        reactions.observe_units(
+            &[GameEvent::UnitDamaged {
+                unit: 2,
+                amount: 1,
+                by: None,
+            }],
+            &units,
+        );
         reactions.observe_units(
             &[GameEvent::CratePicked {
                 unit: 2,

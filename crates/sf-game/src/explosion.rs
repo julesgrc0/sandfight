@@ -16,6 +16,7 @@ pub fn damage_units(
     radius: i32,
     damage: i32,
     knockback: Fx,
+    by: Option<u8>,
 ) -> ExplosionOutcome {
     let mut outcome = ExplosionOutcome::default();
     let influence = Fx::from_int(radius.saturating_add(EXPLOSION_FALLOFF_MARGIN));
@@ -29,6 +30,7 @@ pub fn damage_units(
         if distance >= influence {
             continue;
         }
+        unit.last_attacker = by.or(unit.last_attacker);
         let factor = (influence - distance) / influence;
         let dealt = (Fx::from_int(damage) * factor).round();
         if dealt > 0 {
@@ -61,13 +63,14 @@ pub fn apply_explosion(
     radius: i32,
     damage: i32,
     knockback: Fx,
+    by: Option<u8>,
 ) -> ExplosionOutcome {
     let removed = if radius > 0 {
         world.explode(at.x, at.y, radius).removed
     } else {
         0
     };
-    let mut outcome = damage_units(units, at, radius, damage, knockback);
+    let mut outcome = damage_units(units, at, radius, damage, knockback, by);
     outcome.cells_removed = removed;
     outcome
 }
