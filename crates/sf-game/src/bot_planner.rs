@@ -934,7 +934,11 @@ impl Planner<'_> {
         let player = self.shooter.player;
         let mut bonus = 0;
         for (before, unit) in self.units.iter().zip(after.iter_mut()) {
-            if !unit.alive || unit.motion != Motion::Airborne || unit.vel == before.vel {
+            if !unit.alive
+                || unit.buried_ticks > 0
+                || unit.motion != Motion::Airborne
+                || unit.vel == before.vel
+            {
                 continue;
             }
             let hp = unit.hp;

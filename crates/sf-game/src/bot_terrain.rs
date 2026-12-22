@@ -321,7 +321,11 @@ impl<'a> Environment<'a> {
     }
 
     pub fn rests_safely(&self, unit: &Unit) -> bool {
-        if !unit.alive || self.touches_hazard(unit) || self.head_under_water(unit) {
+        if !unit.alive
+            || unit.buried_ticks > 0
+            || self.touches_hazard(unit)
+            || self.head_under_water(unit)
+        {
             return false;
         }
         if self.near_mine(unit) {

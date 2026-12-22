@@ -312,12 +312,13 @@ fn step_buried(unit: &mut Unit, world: &Field, step: &mut UnitStep) {
     unit.buried_ticks += 1;
     unit.vel = FxVec2::ZERO;
     unit.motion = Motion::Airborne;
+    let at_ceiling = unit.rect().min_y <= 0;
     if unit.buried_ticks.is_multiple_of(SUFFOCATION_TICKS)
-        && count_blocking(world, unit.rect()) >= SUFFOCATION_CELLS
+        && (at_ceiling || count_blocking(world, unit.rect()) >= SUFFOCATION_CELLS)
     {
         hurt(unit, SUFFOCATION_DAMAGE, step);
     }
-    if unit.buried_ticks.is_multiple_of(BURIED_RISE_TICKS) && unit.rect().min_y > 0 {
+    if unit.buried_ticks.is_multiple_of(BURIED_RISE_TICKS) && !at_ceiling {
         unit.pos.y -= Fx::from_int(1);
     }
     if unit.alive {

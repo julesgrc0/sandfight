@@ -1,6 +1,6 @@
 mod support;
 
-use sf_core::{IRect, IVec2};
+use sf_core::{FxVec2, IRect, IVec2};
 use sf_game::tuning::{DRILL_TICKS, UNIT_HEIGHT, UNIT_WIDTH};
 use sf_game::{
     Buttons, Command, Game, GameSettings, Motion, Phase, TickInput, Unit, UnitControl, WeaponKind,
@@ -67,7 +67,6 @@ fn a_sand_bomb_never_traps_a_unit() {
 #[test]
 fn burial_works_for_every_solid() {
     for material in [
-        Material::Sand,
         Material::Dirt,
         Material::Rock,
         Material::Ice,
@@ -158,4 +157,19 @@ fn a_buried_unit_never_leaves_the_grid_by_the_top() {
     }
     assert_eq!(unit.rect().min_y, 0);
     assert!(unit.hp < 10_000);
+}
+
+#[test]
+fn a_thin_ceiling_never_traps_a_unit_forever() {
+    let mut world = flat_map();
+    let mut unit = standing_unit(&world);
+    unit.pos = FxVec2::from_ints(UNIT_X, 0);
+    let rect = unit.rect();
+    let ceiling = IRect::new(rect.min_x - 3, 0, rect.max_x + 3, 3);
+    fill(&mut world, ceiling, Material::Rock);
+    for _ in 0..CEILING_TICKS {
+        step_unit(&mut unit, &world, UnitControl::default(), 0, true);
+    }
+    let free = unit.buried_ticks == 0 && !world.rect_blocked(unit.rect());
+    assert!(!unit.alive || free, "stuck with {} hp", unit.hp);
 }

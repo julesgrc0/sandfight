@@ -768,6 +768,15 @@ impl Game {
         let spec = weapon.spec();
         if let Behavior::Payload(material) = weapon.behavior() {
             self.world.spawn_blob(at.x, at.y, spec.radius, material);
+            for unit in self
+                .units
+                .iter_mut()
+                .filter(|unit| unit.alive && unit.motion != Motion::Aboard)
+            {
+                if unit.rect().expand(spec.radius).contains(at.x, at.y) {
+                    unit.last_attacker = Some(projectile.owner);
+                }
+            }
             self.events.push(GameEvent::Payload {
                 x: at.x,
                 y: at.y,
@@ -1195,5 +1204,33 @@ mod tests {
         }
         assert_eq!(game.units[usize::from(victim)].buried_ticks, 0);
         assert_eq!(game.phase, Phase::TurnIntro);
+    }
+
+    #[test]
+    fn a_sand_bomb_burial_names_the_thrower() {
+        let mut game = standing_duel();
+        let thrower = game.active_unit.expect("active unit");
+        let victim = 1 - thrower;
+        game.units[usize::from(victim)].hp = 4;
+        let at = game.units[usize::from(victim)].center();
+        let bomb = Projectile {
+            weapon: WeaponKind::SandBomb,
+            owner: thrower,
+            pos: FxVec2::from_ints(at.x, at.y),
+            vel: FxVec2::ZERO,
+            age: 0,
+            fuse: None,
+        };
+        game.world.clear_bodies();
+        game.detonate(&bomb, at);
+        let mut events = Vec::new();
+        for _ in 1..SUFFOCATION_TICKS * 2 {
+            game.step(&TickInput::default());
+            events.extend(game.drain_events());
+        }
+        assert!(events.contains(&GameEvent::UnitDied {
+            unit: victim,
+            by: Some(thrower)
+        }));
     }
 }
