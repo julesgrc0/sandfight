@@ -1,6 +1,7 @@
 use crate::bot::{Bot, BotLevel, BotState};
+use crate::bot_terrain::flood_outlook;
 use crate::game::{Game, Phase};
-use crate::input::TickInput;
+use crate::input::{Command, TickInput};
 use crate::settings::{CrateRate, GameSettings, TerrainMode};
 use crate::weapon::WeaponKind;
 use sf_core::{IRect, IVec2};
@@ -87,8 +88,12 @@ fn duel(
     ammo: [i8; WeaponKind::COUNT],
     unit_hp: i32,
 ) -> Duel {
+    duel_with(map, subject, other, settings(ammo, unit_hp))
+}
+
+fn duel_with(map: &World, subject: IVec2, other: IVec2, settings: GameSettings) -> Duel {
     let build = |spawns: &[IVec2]| {
-        let mut game = Game::with_spawns(settings(ammo, unit_hp), 2, map, 1, spawns);
+        let mut game = Game::with_spawns(settings.clone(), 2, map, 1, spawns);
         to_action(&mut game);
         game
     };
@@ -106,6 +111,23 @@ impl Duel {
         for unit in self.game.units.iter_mut().filter(|u| u.player == subject) {
             unit.hp = hp;
         }
+    }
+
+    fn skip_opponent_turn(&mut self) {
+        for _ in 0..TURN_LIMIT {
+            if self.game.active_player() == Some(self.subject) {
+                return;
+            }
+            let input = match self.game.phase() {
+                Phase::Action => TickInput {
+                    commands: vec![Command::SkipTurn],
+                    ..TickInput::default()
+                },
+                _ => TickInput::default(),
+            };
+            self.game.step(&input);
+        }
+        panic!("the opponent turn never ended");
     }
 
     fn hp(&self, player: u8) -> i32 {
@@ -448,4 +470,124 @@ fn bot_state_follows_the_turn() {
     assert!(seen.contains(&BotState::Aim), "{seen:?}");
     assert!(seen.contains(&BotState::Fire), "{seen:?}");
     assert!(seen.contains(&BotState::Retreat), "{seen:?}");
+}
+
+fn sudden_death(limit: Option<u32>) -> GameSettings {
+    GameSettings {
+        sudden_death_turn: limit,
+        ..settings(basic_ammo(), 100)
+    }
+}
+
+fn stairs() -> World {
+    let mut world = flat();
+    for step in 0..12 {
+        let left = 190 + step * 12;
+        let right = if step == 11 { WIDTH - 1 } else { left + 11 };
+        fill(
+            &mut world,
+            IRect::new(left, FLOOR - 3 * (step + 1), right, FLOOR - 1),
+            Material::Rock,
+        );
+    }
+    world
+}
+
+#[test]
+fn the_outlook_counts_every_turn_until_the_unit_plays_again() {
+    let mut duel = duel_with(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 300, y: 0 },
+        sudden_death(Some(3)),
+    );
+    for (turns_played, lava_level, expected) in [(1, 0, 0), (3, 0, 8), (6, 12, 20)] {
+        duel.game.turns_played = turns_played;
+        duel.game.lava_level = lava_level;
+        assert_eq!(
+            flood_outlook(&duel.game),
+            expected,
+            "turn {turns_played} lava {lava_level}"
+        );
+    }
+    let mut calm = duel_with(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 300, y: 0 },
+        sudden_death(None),
+    );
+    calm.game.turns_played = 9;
+    calm.game.lava_level = 12;
+    assert_eq!(flood_outlook(&calm.game), 12);
+}
+
+#[test]
+fn bots_climb_ahead_of_the_rising_lava() {
+    let map = stairs();
+    for level in LEVELS {
+        for seed in [1, 2] {
+            let mut duel = duel_with(
+                &map,
+                IVec2 { x: 150, y: 0 },
+                IVec2 { x: 420, y: 0 },
+                sudden_death(Some(1)),
+            );
+            duel.game.lava_level = 60;
+            let subject = duel.subject;
+            for _ in 0..3 {
+                duel.skip_opponent_turn();
+                duel.play_turn(level, seed, |_| {});
+            }
+            let unit = duel
+                .game
+                .units()
+                .iter()
+                .find(|unit| unit.player == subject)
+                .expect("subject unit");
+            assert!(unit.alive, "{level:?} seed {seed} drowned in lava");
+            assert!(
+                unit.center().y <= FLOOR - 20,
+                "{level:?} seed {seed} stayed low at {:?}",
+                unit.center()
+            );
+        }
+    }
+}
+
+#[test]
+fn bots_turn_away_from_the_enemy_to_escape_the_lava() {
+    let mut map = stairs();
+    fill(
+        &mut map,
+        IRect::new(0, FLOOR - 40, 60, FLOOR - 1),
+        Material::Rock,
+    );
+    for level in LEVELS {
+        for seed in [1, 2] {
+            let mut duel = duel_with(
+                &map,
+                IVec2 { x: 150, y: 0 },
+                IVec2 { x: 40, y: 0 },
+                sudden_death(Some(1)),
+            );
+            duel.game.lava_level = 60;
+            let subject = duel.subject;
+            for _ in 0..3 {
+                duel.skip_opponent_turn();
+                duel.play_turn(level, seed, |_| {});
+            }
+            let unit = duel
+                .game
+                .units()
+                .iter()
+                .find(|unit| unit.player == subject)
+                .expect("subject unit");
+            assert!(unit.alive, "{level:?} seed {seed} drowned in lava");
+            assert!(
+                unit.center().y <= FLOOR - 20,
+                "{level:?} seed {seed} stayed low at {:?}",
+                unit.center()
+            );
+        }
+    }
 }

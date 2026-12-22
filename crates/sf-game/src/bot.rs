@@ -26,6 +26,7 @@ pub const MOYEN_TOP: usize = 3;
 pub const MOYEN_AIM_NOISE: i32 = 3;
 pub const MOYEN_DESTINATIONS: usize = 5;
 pub const FORT_DESTINATIONS: usize = 16;
+pub const FLOOD_DESTINATIONS: usize = 6;
 pub const THINK_DELAY_TICKS: u32 = 30;
 pub const DIVERGENCE_CELLS: i32 = 3;
 
@@ -86,16 +87,22 @@ impl BotLevel {
         }
     }
 
-    pub fn max_destinations(self) -> usize {
-        match self {
+    pub fn max_destinations(self, flood: i32) -> usize {
+        let calm = match self {
             BotLevel::Faible => FAIBLE_DESTINATIONS,
             BotLevel::Moyen => MOYEN_DESTINATIONS,
             BotLevel::Fort => FORT_DESTINATIONS,
+        };
+        if flood > 0 {
+            calm.max(FLOOD_DESTINATIONS)
+        } else {
+            calm
         }
     }
 
-    pub fn walk_lengths(self) -> &'static [u32] {
+    pub fn walk_lengths(self, flood: i32) -> &'static [u32] {
         match self {
+            _ if flood > 0 => &crate::bot_terrain::FLOOD_WALK_LENGTHS,
             BotLevel::Faible => &crate::bot_terrain::SHORT_WALK_LENGTHS,
             _ => &crate::bot_terrain::WALK_LENGTHS,
         }

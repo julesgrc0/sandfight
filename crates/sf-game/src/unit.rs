@@ -83,6 +83,7 @@ pub struct UnitStep {
     pub landed: bool,
     pub jumped: bool,
     pub damage: i32,
+    pub fall_damage: i32,
     pub died: bool,
 }
 
@@ -734,7 +735,8 @@ fn step_flying(
         step.landed = true;
         if fall_damage && !parachute {
             let excess = (impact_speed - SAFE_FALL_SPEED) * FALL_DAMAGE_PER_SPEED;
-            hurt(unit, excess.floor(), step);
+            step.fall_damage = excess.floor().max(0);
+            hurt(unit, step.fall_damage, step);
         }
     }
 }

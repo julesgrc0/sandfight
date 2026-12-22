@@ -12,6 +12,7 @@ use sf_sim::{Material, World};
 
 pub const WALK_LENGTHS: [u32; 5] = [0, 20, 40, 80, 140];
 pub const SHORT_WALK_LENGTHS: [u32; 3] = [0, 20, 40];
+pub const FLOOD_WALK_LENGTHS: [u32; 7] = [0, 20, 40, 80, 140, 240, 400];
 pub const LANDING_MAX_TICKS: u32 = 120;
 pub const MIN_DESTINATION_SPACING: i32 = 4;
 pub const STALL_TICKS_BEFORE_JUMP: u32 = 6;
@@ -28,6 +29,7 @@ pub const EDGE_MARGIN: i32 = 12;
 pub const EDGE_DANGER_PER_CELL: i32 = 2;
 pub const LAVA_SAFE_GAP: i32 = 24;
 pub const LAVA_RISE_DANGER_PER_CELL: i32 = 3;
+pub const FLOOD_GAP_MAX: i32 = 160;
 pub const MINE_NEAR_MARGIN: i32 = 4;
 pub const MINE_DANGER: i32 = 40;
 pub const HEIGHT_CLAMP: i32 = 30;
@@ -93,11 +95,29 @@ pub struct Environment<'a> {
     pub crates: &'a [SupplyCrate],
     pub unit_hp: i32,
     pub lava_level: i32,
+    pub flood: i32,
     pub wind: i32,
     pub fall_damage: bool,
     pub bounds: (i32, i32),
     pub player: u8,
     pub retreat_ticks: u32,
+}
+
+pub fn flood_outlook(game: &Game) -> i32 {
+    let level = game.lava_level();
+    let (Some(limit), Some(player)) = (game.settings().sudden_death_turn, game.active_player())
+    else {
+        return level;
+    };
+    let living = || game.units().iter().filter(|unit| unit.alive);
+    let mut players: Vec<u8> = living().map(|unit| unit.player).collect();
+    players.sort_unstable();
+    players.dedup();
+    let own_units = living().filter(|unit| unit.player == player).count();
+    let turns = (players.len() * own_units) as u32;
+    let played = game.turns_played();
+    let rises = (played + turns).saturating_sub(played.max(limit));
+    (level + SUDDEN_DEATH_RISE * rises as i32).min(game.world().height())
 }
 
 pub fn facing_button(facing: Facing) -> Buttons {
@@ -161,7 +181,7 @@ impl Traveler {
         );
         self.damage += step.damage;
         self.died |= step.died;
-        self.hard_landing |= environment.fall_damage && step.landed && step.damage > 0;
+        self.hard_landing |= step.fall_damage > 0;
         self.crossed_hazard |= !self.burning_at_start && environment.touches_hazard(&self.unit);
         self.crossed_mine |= environment.near_mine(&self.unit);
         self.collected |= environment.touches_crate(&self.unit);
@@ -199,6 +219,7 @@ impl<'a> Environment<'a> {
             crates: game.crates(),
             unit_hp: game.settings().unit_hp,
             lava_level: game.lava_level(),
+            flood: flood_outlook(game),
             wind: game.wind(),
             fall_damage: game.settings().fall_damage,
             bounds: game.play_bounds(),
@@ -447,11 +468,11 @@ impl<'a> Environment<'a> {
     }
 
     fn rising_lava_danger(&self, unit: &Unit) -> i32 {
-        if self.lava_level <= 0 {
+        if self.flood <= 0 {
             return 0;
         }
-        let gap = self.lava_gap(unit);
-        (LAVA_SAFE_GAP - gap).clamp(0, 2 * LAVA_SAFE_GAP) * LAVA_RISE_DANGER_PER_CELL
+        let gap = self.world.height() - self.flood - unit.rect().max_y;
+        (LAVA_SAFE_GAP - gap).clamp(0, FLOOD_GAP_MAX) * LAVA_RISE_DANGER_PER_CELL
     }
 
     fn mine_danger(&self, center: IVec2) -> i32 {
@@ -534,6 +555,16 @@ impl<'a> Environment<'a> {
             - reach.damage * DAMAGE_PENALTY
     }
 
+    pub fn retreat_lengths(&self, simple: bool) -> &'static [u32] {
+        if self.flood > 0 {
+            &FLOOD_WALK_LENGTHS
+        } else if simple {
+            &SHORT_WALK_LENGTHS
+        } else {
+            &WALK_LENGTHS
+        }
+    }
+
     pub fn best_retreat(
         &self,
         start: &Unit,
@@ -541,13 +572,10 @@ impl<'a> Environment<'a> {
         threats: &[Threat],
         simple: bool,
     ) -> Retreat {
-        let mut lengths = if simple {
-            SHORT_WALK_LENGTHS.to_vec()
-        } else {
-            WALK_LENGTHS.to_vec()
-        };
+        let mut lengths = self.retreat_lengths(simple).to_vec();
         lengths.push(ticks_available);
-        let options = self.reachable(start, ticks_available, &lengths, !simple);
+        let jumps = self.flood > 0 || !simple;
+        let options = self.reachable(start, ticks_available, &lengths, jumps);
         let simulated_ticks = options.iter().map(|reach| reach.buttons.len() as u32).sum();
         let mut best: Option<(i32, Reach)> = None;
         for reach in options {
@@ -597,6 +625,7 @@ mod tests {
             crates: &[],
             unit_hp: 200,
             lava_level: 0,
+            flood: 0,
             wind: 0,
             fall_damage: true,
             bounds: BOUNDS,
@@ -671,5 +700,39 @@ mod tests {
             env.danger(&standing(BOUNDS.1))
         );
         assert!(env.danger(&standing(BOUNDS.0)) > env.danger(&standing(150)));
+    }
+
+    #[test]
+    fn a_burn_is_not_a_hard_landing() {
+        let mut world = World::new(WIDTH, HEIGHT, 5);
+        for y in SEA_TOP..HEIGHT {
+            for x in 0..WIDTH {
+                world.place(x, y, Material::Rock);
+            }
+        }
+        let env = environment(&world, &[]);
+        for burning_ticks in 46..=75 {
+            let mut unit = Unit::new(
+                0,
+                0,
+                IVec2 {
+                    x: 150,
+                    y: SEA_TOP - crate::tuning::UNIT_HEIGHT - 2,
+                },
+                200,
+            );
+            unit.motion = Motion::Airborne;
+            unit.burning_ticks = burning_ticks;
+            unit.hazard_clock = burning_ticks % crate::tuning::HAZARD_INTERVAL_TICKS;
+            let reach = env.simulate(
+                &unit,
+                Walk {
+                    facing: unit.facing,
+                    ticks: 0,
+                    jump: false,
+                },
+            );
+            assert!(reach.safe, "burning for {burning_ticks} ticks");
+        }
     }
 }

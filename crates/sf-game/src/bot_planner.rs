@@ -2,9 +2,7 @@ use crate::arsenal::{fist_targets, rifle_ray, teleport_rect};
 use crate::bot::{
     AIM_STEP, BotLevel, BotState, KILL_BONUS, MAX_SIM_TICKS, SELF_DAMAGE_WEIGHT, ShotPlan, TurnPlan,
 };
-use crate::bot_terrain::{
-    DAMAGE_PENALTY, Environment, Reach, Threat, WALK_LENGTHS, Walk, distance,
-};
+use crate::bot_terrain::{DAMAGE_PENALTY, Environment, Reach, Threat, Walk, distance};
 use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{ProjectileStep, step_projectile};
@@ -46,6 +44,7 @@ pub const ADVANCE_RANK_WEIGHT: i32 = 2;
 pub const ADVANCE_RANK_CLAMP: i32 = 60;
 pub const CRATE_RANK_BONUS: i32 = 30;
 pub const CRATE_PLAN_BONUS: i32 = 15;
+pub const FLOOD_ESCAPE_GAIN: i32 = 30;
 
 const PLAN_AIM_MIN: i32 = -30;
 const PLAN_AIM_MAX: i32 = 80;
@@ -119,6 +118,8 @@ pub(crate) struct PlanJob {
     time_left: u32,
     stuck: bool,
     stay_danger: i32,
+    lowest_danger: i32,
+    escaping: bool,
     stay_gap: i32,
     outmatched: bool,
     stagnation: u32,
@@ -157,7 +158,7 @@ impl PlanJob {
         let time_left = game.phase_ticks_left();
         let environment = Environment::new(game, &terrain);
         let lengths: &[u32] = if allow_moves {
-            level.walk_lengths()
+            level.walk_lengths(environment.flood)
         } else {
             &[0]
         };
@@ -182,11 +183,20 @@ impl PlanJob {
             .map(|reach| destination_of(&environment, reach, outmatched, pull))
             .collect();
         others.sort_by_key(|destination| std::cmp::Reverse(destination.rank));
-        others.truncate(level.max_destinations().saturating_sub(1));
+        others.truncate(level.max_destinations(environment.flood).saturating_sub(1));
         let stay_danger = environment.danger(&stay.unit);
         let mut destinations = vec![destination_of(&environment, stay, outmatched, pull)];
         destinations.extend(others);
         destinations.sort_by_key(|destination| std::cmp::Reverse(destination.rank));
+        let lowest_danger = destinations
+            .iter()
+            .map(|destination| destination.danger)
+            .min()
+            .unwrap_or_default();
+        let escaping = environment.flood > 0
+            && destinations.iter().any(|destination| {
+                destination.reach.safe && destination.danger + FLOOD_ESCAPE_GAIN <= stay_danger
+            });
         let mut ammo = [0; WeaponKind::COUNT];
         for weapon in WeaponKind::ALL {
             ammo[weapon.index()] = game.ammo(active, weapon);
@@ -199,6 +209,8 @@ impl PlanJob {
             time_left,
             stuck,
             stay_danger,
+            lowest_danger,
+            escaping,
             stay_gap,
             outmatched,
             stagnation,
@@ -254,8 +266,9 @@ impl PlanJob {
         } else {
             UNSAFE_STAY_PENALTY
         };
-        let travel_penalty =
-            destination.danger + destination.reach.damage * DAMAGE_PENALTY + unsafe_penalty;
+        let travel_penalty = destination.danger - self.lowest_danger
+            + destination.reach.damage * DAMAGE_PENALTY
+            + unsafe_penalty;
         let collect_bonus = if destination.reach.collects {
             CRATE_PLAN_BONUS
         } else {
@@ -268,10 +281,14 @@ impl PlanJob {
                 _ => travel_penalty,
             };
             let score = shot.score - penalty + height_bonus + collect_bonus;
-            if score > 0 {
-                if best.is_none_or(|(top, _)| score > top) {
-                    best = Some((score, shot));
-                }
+            if score <= 0 {
+                continue;
+            }
+            if best.is_none_or(|(top, _)| score > top) {
+                best = Some((score, shot));
+            }
+            let lingering = self.escaping && destination.danger >= self.stay_danger;
+            if !lingering || shot.score >= KILL_BONUS {
                 self.plans
                     .push(plan_of(destination, Some(shot), score, false));
             }
@@ -285,6 +302,12 @@ impl PlanJob {
             .plans
             .iter()
             .any(|plan| plan.shot.is_some_and(|shot| shot.score >= KILL_BONUS));
+        if self.escaping {
+            if self.plans.is_empty() {
+                return self.refuge_plan().into_iter().collect();
+            }
+            return self.plans;
+        }
         if self.outmatched
             && !killing
             && let Some(plan) = self.retreat_plan()
@@ -321,6 +344,15 @@ impl PlanJob {
         destination
             .top
             .or_else(|| destination.fallback.filter(|shot| shot.score >= 0))
+    }
+
+    fn refuge_plan(&self) -> Option<TurnPlan> {
+        let best = self
+            .destinations
+            .iter()
+            .filter(|destination| destination.reach.safe)
+            .min_by_key(|destination| destination.danger)?;
+        Some(plan_of(best, Self::shot_of(best), 0, false))
     }
 
     fn retreat_plan(&self) -> Option<TurnPlan> {
@@ -744,7 +776,8 @@ impl Planner<'_> {
             return;
         }
         let score = outcome.score;
-        let escape_cost = 4 * (WALK_LENGTHS.iter().sum::<u32>() + self.env.retreat_ticks) + 400;
+        let lengths = self.env.retreat_lengths(false);
+        let escape_cost = 4 * (lengths.iter().sum::<u32>() + self.env.retreat_ticks) + 400;
         if score <= 0 || !self.can_spend(escape_cost) {
             return;
         }

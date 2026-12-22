@@ -753,7 +753,6 @@ fn fort_teleports_out_of_lava() {
         let active = game.active_unit().expect("active unit");
         game.units()[usize::from(active)].motion == sf_game::Motion::Grounded
     }));
-    game.step(&idle());
     assert_eq!(
         used_weapon(&game, BotLevel::Fort),
         Some(WeaponKind::Teleporter)
