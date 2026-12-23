@@ -114,7 +114,7 @@ use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
 use sf_game::{
-    Game, GameEvent, GameSettings, MapScene, Phase, Season, TickInput, TimeStage, WIND_MAX,
+    Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TickInput, TimeStage, WIND_MAX,
 };
 use sf_sim::{Material, World};
 
@@ -3297,6 +3297,7 @@ impl App {
         let interpolate = graphics.interpolation && !source.is_remote_client();
         let mut outcome = None;
         let mut sim_seconds = 0.0;
+        let walking = human.buttons.intersects(Buttons::LEFT | Buttons::RIGHT);
         let mut blasts: Vec<(f32, f32)> = Vec::new();
         let mut rewound = std::mem::take(&mut run.rewound);
         run.controls
@@ -3516,6 +3517,7 @@ impl App {
                 recenter: recenter || rewound,
                 settled: unit_center
                     .is_none_or(|center| run.follow.at_focus(center, GLIDE_ARRIVAL_CELLS)),
+                walking,
                 unit_at: unit_center.map(|(x, y)| (x as i32, y as i32)),
             };
             let tracking = run.intent.update(facts, dt);
