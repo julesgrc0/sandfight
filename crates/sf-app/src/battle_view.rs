@@ -25,12 +25,13 @@ use crate::season_view::draw_indicator;
 use crate::skins::{
     DISPLAYED_SEATS, default_skins, is_unit_sprite, player_color, skin_images, unit_sprites,
 };
-use crate::spectator::{BarView, CameraMode, camera_label};
+use crate::spectator::{BarHit, BarView, CameraMode, camera_label};
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
     projectile_sprite, unit_sprite,
 };
 use crate::theme::theme;
+use crate::touch_view::{ButtonStyle, draw_plate, draw_raised};
 use crate::ui::{UiResources, rgba_texture};
 use raylib::prelude::*;
 use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
@@ -1564,36 +1565,32 @@ impl BattleView {
     ) {
         let colors = theme();
         let layout = &bar.layout;
-        let frame_box = |d: &mut D, rect: &ViewRect, fill: Rgba| {
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(fill));
-            d.draw_rectangle_lines_ex(
-                Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32),
-                scale as f32,
-                color(colors.text_dim),
-            );
+        let style = ButtonStyle {
+            opacity: bar.opacity,
+            scale,
         };
-        for (rect, icon) in [
-            (&layout.previous, Icon::ChevronLeft),
-            (&layout.next, Icon::ChevronRight),
-            (&layout.eye, Icon::Eye),
+        for (rect, icon, hit) in [
+            (layout.previous, Icon::ChevronLeft, BarHit::Previous),
+            (layout.next, Icon::ChevronRight, BarHit::Next),
+            (layout.eye, Icon::Eye, BarHit::Auto),
         ] {
-            frame_box(d, rect, colors.button);
-            ui.draw_glyph(d, rect, icon, colors.text, scale);
+            let press = bar.presses.press(hit);
+            draw_raised(d, rect, press, false, style, |d, body, glyph| {
+                ui.draw_glyph(d, body, icon, glyph, scale);
+            });
         }
-        frame_box(d, &layout.label, colors.panel);
+        draw_plate(d, &layout.label, style);
         let tint = match bar.mode {
             CameraMode::Player(player) => self.team_color(player),
             CameraMode::Auto | CameraMode::Free => colors.text,
         };
         ui.draw_centered(d, &camera_label(bar.mode), &layout.label, scale, tint);
         for (rect, rate) in layout.speeds.iter().flatten().zip(RATES) {
-            let (fill, tint) = if rate == bar.speed {
-                (colors.accent, colors.background)
-            } else {
-                (colors.button, colors.text)
-            };
-            frame_box(d, rect, fill);
-            ui.draw_centered(d, &format!("x{rate}"), rect, scale, tint);
+            let press = bar.presses.press(BarHit::Speed(rate));
+            let chosen = rate == bar.speed;
+            draw_raised(d, *rect, press, chosen, style, |d, body, glyph| {
+                ui.draw_centered(d, &format!("x{rate}"), body, scale, glyph);
+            });
         }
     }
 

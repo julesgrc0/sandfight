@@ -1,6 +1,8 @@
 use crate::fast_forward::RATES;
 use crate::hud::player_name;
 use crate::layout::{DRAG_THRESHOLD, PAD, Rect};
+use crate::touch_settings::PadOpacity;
+use crate::touch_view::BarPresses;
 use sf_game::{Game, Phase};
 
 const TARGET: i32 = 22;
@@ -163,11 +165,13 @@ pub struct BarLayout {
     pub speeds: Option<[Rect; RATES.len()]>,
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 pub struct BarView {
     pub layout: BarLayout,
     pub mode: CameraMode,
     pub speed: u32,
+    pub presses: BarPresses,
+    pub opacity: PadOpacity,
 }
 
 pub fn bar_layout(screen: (i32, i32), scale: i32) -> BarLayout {

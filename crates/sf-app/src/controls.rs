@@ -4,6 +4,7 @@ use crate::hud::HudLayout;
 use crate::input::FrameInput;
 use crate::layout::Rect;
 use crate::nav::{Dir, Zone, move_focus};
+use crate::spectator::BarHit;
 use sf_core::IVec2;
 use sf_game::{Aiming, Buttons, Command, Game, Phase, TickInput, WeaponKind};
 
@@ -145,6 +146,24 @@ impl BattleControls {
     pub fn speed_step(&self, frame: &FrameInput) -> i32 {
         i32::from(self.pressed(Action::AimUp, frame))
             - i32::from(self.pressed(Action::AimDown, frame))
+    }
+
+    pub fn held_bar_buttons(&self, frame: &FrameInput, speed: u32) -> Vec<BarHit> {
+        let down = |action| self.held(action, frame) || self.pressed(action, frame);
+        let chosen = FUSE_ACTIONS
+            .into_iter()
+            .find(|(action, fuse)| RATES.contains(&u32::from(*fuse)) && down(*action))
+            .map(|(_, fuse)| u32::from(fuse))
+            .or_else(|| (down(Action::AimUp) || down(Action::AimDown)).then_some(speed));
+        [
+            down(Action::Left).then_some(BarHit::Previous),
+            down(Action::Right).then_some(BarHit::Next),
+            (down(Action::Fire) || down(Action::Jump)).then_some(BarHit::Auto),
+            chosen.map(BarHit::Speed),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     pub fn reset(&mut self) {
@@ -495,6 +514,33 @@ mod tests {
         assert_eq!(
             controls.input(&virtual_pressed(&[Action::Fuse1]), None, &game),
             TickInput::default()
+        );
+    }
+
+    #[test]
+    fn keys_held_in_the_stands_sink_their_bar_button() {
+        let game = game_in_action();
+        let controls = controls_for(&game);
+        let cases = [
+            (Key::Left, BarHit::Previous),
+            (Key::Right, BarHit::Next),
+            (Key::Space, BarHit::Auto),
+            (Key::Enter, BarHit::Auto),
+            (Key::Num3, BarHit::Speed(3)),
+            (Key::Up, BarHit::Speed(2)),
+        ];
+        for (key, expected) in cases {
+            assert_eq!(
+                controls.held_bar_buttons(&held(&[key]), 2),
+                [expected],
+                "{key:?}"
+            );
+            assert_eq!(controls.held_bar_buttons(&pressed(&[key]), 2), [expected]);
+        }
+        assert!(
+            controls
+                .held_bar_buttons(&FrameInput::default(), 2)
+                .is_empty()
         );
     }
 

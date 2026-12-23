@@ -97,7 +97,7 @@ use crate::time_view::{
 };
 use crate::timestep::Timestep;
 use crate::touch::pad_layout;
-use crate::touch_view::{PadSpec, PadView, TouchRuntime, draw_pad};
+use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_pad};
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, HostLobbyAction,
     HostLobbyView, JoinFormAction, JoinFormView, MenuButton, PanelState, ResultCard,
@@ -338,6 +338,7 @@ struct MatchRun {
     pan_idle: f32,
     spectator: Spectator,
     fast_forward: FastForward,
+    bar_presses: BarPresses,
     drag: DragTracker,
     intent: CameraIntent,
     auto_zoom: AutoZoom,
@@ -475,6 +476,7 @@ impl MatchRun {
         self.pan_idle = MANUAL_PAN_SECONDS;
         self.spectator = Spectator::new();
         self.fast_forward = FastForward::default();
+        self.bar_presses = BarPresses::default();
         self.drag = DragTracker::default();
         self.intent = CameraIntent::default();
         self.auto_zoom = AutoZoom::default();
@@ -1253,6 +1255,7 @@ impl App {
             pan_idle: MANUAL_PAN_SECONDS,
             spectator: Spectator::new(),
             fast_forward: FastForward::default(),
+            bar_presses: BarPresses::default(),
             drag: DragTracker::default(),
             intent: CameraIntent::default(),
             auto_zoom: AutoZoom::default(),
@@ -3211,6 +3214,16 @@ impl App {
                 run.pan_idle = 0.0;
             }
         }
+        if watching && !chat_was_open {
+            let clicked = bar.hit(input.mouse).filter(|_| input.left_pressed);
+            let keys = run
+                .controls
+                .held_bar_buttons(&input, run.fast_forward.chosen());
+            run.bar_presses
+                .update(clicked, input.left_down, &keys, anim_dt);
+        } else {
+            run.bar_presses = BarPresses::default();
+        }
         let mut control_input = input.clone();
         if watching {
             run.pointer = PointerGesture::default();
@@ -3835,6 +3848,8 @@ impl App {
                     layout: bar,
                     mode: run.spectator.mode(),
                     speed: run.fast_forward.chosen(),
+                    presses: run.bar_presses,
+                    opacity: self.settings.touch.opacity,
                 }),
                 chat: run.chat.is_open().then(|| ChatMenuView {
                     layout: &chat_layout,

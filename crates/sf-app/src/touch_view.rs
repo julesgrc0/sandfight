@@ -1,8 +1,10 @@
 use crate::anim::{BounceSpring, clamp01, lerp};
+use crate::fast_forward::RATES;
 use crate::gfx::{color, faded, mixed};
 use crate::hardware::Hardware;
 use crate::input::FrameInput;
 use crate::layout::Rect as ViewRect;
+use crate::spectator::BarHit;
 use crate::theme::theme;
 use crate::touch::{
     DpadState, FACE_CONTROLS, MouseButtonState, MouseFinger, PadContext, PadControl, PadLayout,
@@ -110,6 +112,42 @@ impl PadAnim {
             lean(DpadSide::Right, DpadSide::Left),
             lean(DpadSide::Down, DpadSide::Up),
         )
+    }
+}
+
+const BAR_SLOTS: usize = 3 + RATES.len();
+
+fn bar_slot(hit: BarHit) -> usize {
+    match hit {
+        BarHit::Previous => 0,
+        BarHit::Next => 1,
+        BarHit::Auto => 2,
+        BarHit::Speed(rate) => (2 + rate as usize).min(BAR_SLOTS - 1),
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct BarPresses {
+    slots: [PadSlot; BAR_SLOTS],
+    pointer: Option<BarHit>,
+}
+
+impl BarPresses {
+    pub fn update(&mut self, clicked: Option<BarHit>, down: bool, keys: &[BarHit], dt: f32) {
+        self.pointer = clicked.or(self.pointer).filter(|_| down);
+        let mut held = [false; BAR_SLOTS];
+        for hit in keys.iter().copied().chain(self.pointer) {
+            held[bar_slot(hit)] = true;
+        }
+        for (slot, held) in self.slots.iter_mut().zip(held) {
+            slot.update(held, dt);
+        }
+    }
+
+    pub fn press(&self, hit: BarHit) -> (f32, Option<f32>) {
+        let slot = &self.slots[bar_slot(hit)];
+        let ripple = slot.ripple_age.map(|age| clamp01(age / RIPPLE_SECONDS));
+        (slot.spring.value, ripple)
     }
 }
 
@@ -744,21 +782,15 @@ fn draw_content(
     }
 }
 
-fn draw_button(
-    d: &mut impl RaylibDraw,
-    ui: &UiResources,
-    view: &PadView,
-    control: PadControl,
-    rect: ViewRect,
-) {
-    let slot = control_slot(control);
-    let press = view.anim.press(slot);
-    let look = skin(view.opacity, false, press);
-    let sunk = sink(rect, press, button_shadow(view.scale));
-    let body = sunk.body;
-    let thickness = border(view.scale);
-    fill(d, body.x, body.y + body.h, body.w, sunk.shadow, look.shadow);
-    outline(d, &body, thickness, look.edge);
+#[derive(Clone, Copy)]
+pub struct ButtonStyle {
+    pub opacity: PadOpacity,
+    pub scale: i32,
+}
+
+fn draw_body(d: &mut impl RaylibDraw, body: &ViewRect, scale: i32, look: &Skin) {
+    let thickness = border(scale);
+    outline(d, body, thickness, look.edge);
     fill(
         d,
         body.x + thickness,
@@ -767,13 +799,50 @@ fn draw_button(
         body.h - 2 * thickness,
         look.body,
     );
-    let icon_scale = (rect.h / ICON_SIZE).clamp(1, view.scale);
-    draw_content(d, ui, view, control, &body, (look.glyph, icon_scale));
-    if let Some(progress) = view.anim.ripple(slot) {
+}
+
+pub fn draw_plate(d: &mut impl RaylibDraw, rect: &ViewRect, style: ButtonStyle) {
+    draw_body(d, rect, style.scale, &skin(style.opacity, false, 0.0));
+}
+
+pub fn draw_raised<D: RaylibDraw>(
+    d: &mut D,
+    rect: ViewRect,
+    (press, ripple): (f32, Option<f32>),
+    filled: bool,
+    style: ButtonStyle,
+    content: impl FnOnce(&mut D, &ViewRect, Rgba),
+) {
+    let look = skin(style.opacity, filled, press);
+    let sunk = sink(rect, press, button_shadow(style.scale));
+    let body = sunk.body;
+    fill(d, body.x, body.y + body.h, body.w, sunk.shadow, look.shadow);
+    draw_body(d, &body, style.scale, &look);
+    content(d, &body, look.glyph);
+    if let Some(progress) = ripple {
         let grown = scaled_rect(rect, 1.0 + RIPPLE_GROWTH * progress);
         let tint = ripple_tint(&look, progress);
-        outline(d, &grown, PIXEL_UNIT * view.scale, tint);
+        outline(d, &grown, PIXEL_UNIT * style.scale, tint);
     }
+}
+
+fn draw_button(
+    d: &mut impl RaylibDraw,
+    ui: &UiResources,
+    view: &PadView,
+    control: PadControl,
+    rect: ViewRect,
+) {
+    let slot = control_slot(control);
+    let press = (view.anim.press(slot), view.anim.ripple(slot));
+    let style = ButtonStyle {
+        opacity: view.opacity,
+        scale: view.scale,
+    };
+    let icon_scale = (rect.h / ICON_SIZE).clamp(1, view.scale);
+    draw_raised(d, rect, press, false, style, |d, body, glyph| {
+        draw_content(d, ui, view, control, body, (glyph, icon_scale));
+    });
 }
 
 pub struct PadView<'a> {
@@ -971,6 +1040,32 @@ mod tests {
         assert_eq!((anim.press(slot), anim.ripple(slot)), (1.0, None));
         anim.update(&TouchFrame::default(), instant);
         assert_eq!(anim.press(slot), 0.0);
+    }
+
+    #[test]
+    fn a_bar_button_sinks_for_a_click_or_a_key_and_settles() {
+        let instant = motion_dt(FRAME, false);
+        let mut presses = BarPresses::default();
+        presses.update(Some(BarHit::Next), true, &[], instant);
+        assert_eq!(presses.press(BarHit::Next).0, 1.0);
+        assert_eq!(presses.press(BarHit::Previous).0, 0.0);
+        presses.update(None, true, &[], instant);
+        assert_eq!(presses.press(BarHit::Next).0, 1.0);
+        presses.update(None, false, &[], instant);
+        assert_eq!(presses.press(BarHit::Next).0, 0.0);
+        presses.update(None, true, &[], instant);
+        assert_eq!(presses.press(BarHit::Next).0, 0.0);
+        presses.update(None, false, &[BarHit::Speed(3), BarHit::Previous], instant);
+        assert_eq!(presses.press(BarHit::Speed(3)).0, 1.0);
+        assert_eq!(presses.press(BarHit::Previous).0, 1.0);
+        assert_eq!(presses.press(BarHit::Speed(4)).0, 0.0);
+        presses.update(None, false, &[], instant);
+        presses.update(Some(BarHit::Speed(4)), true, &[], FRAME);
+        assert_eq!(presses.press(BarHit::Speed(4)).1, Some(0.0));
+        for _ in 0..120 {
+            presses.update(None, false, &[], FRAME);
+        }
+        assert_eq!(presses.press(BarHit::Speed(4)), (0.0, None));
     }
 
     #[test]
