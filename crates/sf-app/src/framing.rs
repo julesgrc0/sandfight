@@ -45,13 +45,20 @@ fn aimed_column(game: &Game, flyover: &Flyover, plane_x: i32) -> i32 {
     }
 }
 
-fn drop_bottom(game: &Game, plane_x: i32, from: i32, reach: f32) -> i32 {
+fn drop_bottom(game: &Game, flyover: &Flyover, plane_x: i32, top: i32, reach: f32) -> i32 {
+    let below = |column| ground_row(game, column, top) + 1;
+    let landing = flyover
+        .cargo
+        .first()
+        .map(|cargo| below(game.cargo_x(cargo)));
     game.units()
         .iter()
         .filter(|unit| unit.alive && unit.motion == Motion::Parachute)
         .filter(|unit| ((unit.center().x - plane_x).abs() as f32) < reach)
-        .map(|unit| unit.rect().max_y + 1)
-        .fold(ground_row(game, plane_x, from) + 1, i32::max)
+        .map(|unit| below(unit.center().x).max(unit.rect().max_y + 1))
+        .chain(landing)
+        .max()
+        .unwrap_or(top + TARGET_DEPTH)
 }
 
 pub fn plane_framing(
@@ -70,7 +77,13 @@ pub fn plane_framing(
     let interval = |level: i32| {
         let margin = ((bar + level - 1) / level).max(SKY_MARGIN);
         let bottom = if transport {
-            drop_bottom(game, plane_x, top, screen.0 as f32 / (2 * level) as f32)
+            drop_bottom(
+                game,
+                flyover,
+                plane_x,
+                top,
+                screen.0 as f32 / (2 * level) as f32,
+            )
         } else {
             ground_row(game, column, top) + TARGET_DEPTH
         };
@@ -161,6 +174,7 @@ mod tests {
     use sf_core::IVec2;
     use sf_game::mapgen::generate;
     use sf_game::{Buttons, Command, GameSettings, MapSize, TerrainMode, TickInput, WeaponKind};
+    use sf_sim::{Material, World};
 
     const SCREENS: [(i32, i32); 2] = [(1280, 720), (844, 390)];
 
@@ -239,6 +253,36 @@ mod tests {
             let ground = ground_row(&game, x, 0);
             assert!(screen_row(&game, framing, screen, ground) < screen.1);
         }
+    }
+
+    fn game_with_a_central_floor() -> Game {
+        let (width, height) = MapSize::Small.dimensions();
+        let mut world = World::new(width, height, 3);
+        for y in height - 70..height {
+            for x in 100..width - 100 {
+                world.place(x, y, Material::Rock);
+            }
+        }
+        Game::new(GameSettings::default(), 2, &world, 5)
+    }
+
+    #[test]
+    fn an_edge_without_ground_does_not_zoom_the_drop_out() {
+        let mut game = game_with_a_central_floor();
+        while game.phase() != Phase::Drop || game.flyovers().is_empty() {
+            game.step(&TickInput::default());
+        }
+        let screen = (1280, 720);
+        let width = game.world().width();
+        let at_the_edge = plane_framing(&game, screen, 6, 1).expect("framing");
+        let plane = game.flyovers()[0].center_x(game.tick(), width);
+        assert!(plane < 0 || plane >= width);
+        let column = game.cargo_x(&game.flyovers()[0].cargo[0]);
+        while (game.flyovers()[0].center_x(game.tick(), width) - column).abs() > 4 {
+            game.step(&TickInput::default());
+        }
+        let over_the_landing = plane_framing(&game, screen, 6, 1).expect("framing");
+        assert_eq!(at_the_edge.level, over_the_landing.level);
     }
 
     #[test]
