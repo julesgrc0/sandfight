@@ -22,25 +22,7 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: "21"
-      - uses: gradle/actions/setup-gradle@v5
-        with:
-          gradle-version: "8.14.3"
-      - uses: Swatinem/rust-cache@v2
-      - name: rust targets
-        run: rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
-      - name: android sdk and ndk
-        run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" > /dev/null
-          ndk="$ANDROID_HOME/ndk/29.0.14206865"
-          {
-            echo "ANDROID_NDK_HOME=$ndk"
-            echo "ANDROID_NDK_ROOT=$ndk"
-            echo "ANDROID_NDK=$ndk"
-          } >> "$GITHUB_ENV"
+      - uses: ./.github/actions/android-toolchain
       - name: apk
         run: cargo xtask mobile android --release
       - uses: actions/upload-artifact@v7
@@ -77,15 +59,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
-        with:
-          cache-on-failure: true
-      - uses: actions/cache@v5
-        with:
-          path: target/ios/sdl-3.4.22/SDL3-3.4.22.dmg
-          key: sdl3-3.4.22-9f5e89a9280b25ed
-      - name: rust targets
-        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - uses: ./.github/actions/ios-toolchain
       - name: simulator app
         id: simulator
         run: cargo xtask mobile ios --simulator --release
