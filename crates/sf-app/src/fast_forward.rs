@@ -57,8 +57,8 @@ impl FastForward {
     }
 }
 
-pub fn out_of_budget(rate: u32, elapsed_seconds: f64) -> bool {
-    rate > 1 && elapsed_seconds > FRAME_BUDGET_SECONDS
+pub fn out_of_budget(rate: u32, elapsed_seconds: f64, phase: Phase) -> bool {
+    rate > 1 && (elapsed_seconds > FRAME_BUDGET_SECONDS || phase == Phase::TimeChoice)
 }
 
 #[cfg(test)]
@@ -199,8 +199,15 @@ mod tests {
 
     #[test]
     fn only_accelerated_frames_give_up_after_their_budget() {
-        assert!(!out_of_budget(1, 0.5));
-        assert!(!out_of_budget(4, 0.011));
-        assert!(out_of_budget(2, 0.013));
+        assert!(!out_of_budget(1, 0.5, Phase::Action));
+        assert!(!out_of_budget(4, 0.011, Phase::Action));
+        assert!(out_of_budget(2, 0.013, Phase::Action));
+    }
+
+    #[test]
+    fn an_accelerated_frame_stops_once_a_future_must_be_chosen() {
+        let phase = game_in_time_choice().phase();
+        assert!(out_of_budget(4, 0.0, phase));
+        assert!(!out_of_budget(1, 0.0, phase));
     }
 }

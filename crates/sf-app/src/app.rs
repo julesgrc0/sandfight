@@ -3274,7 +3274,8 @@ impl App {
         let ticks_started = self.rl.get_time();
         let mut ran = 0;
         for _ in 0..steps {
-            if ran > 0 && out_of_budget(rate, self.rl.get_time() - ticks_started) {
+            let elapsed = self.rl.get_time() - ticks_started;
+            if ran > 0 && out_of_budget(rate, elapsed, source.game()?.phase()) {
                 break;
             }
             ran += 1;
