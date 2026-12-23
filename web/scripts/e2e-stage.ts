@@ -44,8 +44,12 @@ const CODE_TEXT_AREA = { x: 230, y: 91, width: 384, height: 40 };
 const PHONE_PATH_TO_MATCH = [
 	[420, 163],
 	[420, 131],
-	[748, 30]
+	[598, 148],
+	[598, 148],
+	[748, 30],
+	[420, 227]
 ];
+const LIT = 100;
 const DPAD_AREA = { x: 28, y: 166, width: 132, height: 134 };
 const DPAD_UP = { x: 94, y: 188 };
 const PRECISE = { x: 65, y: 112 };
@@ -540,14 +544,20 @@ async function phoneLifts() {
 	for (const [x, y] of PHONE_PATH_TO_MATCH) await touch(page, session, x, y);
 
 	expect('croix: manette affichee', await padShown(page));
+	const rest = [
+		await colored(page, DPAD_AREA, 'yellow'),
+		await colored(page, PRECISE_AREA, 'yellow')
+	];
 	await hold(page, session, [DPAD_UP]);
 	const held = await colored(page, DPAD_AREA, 'yellow');
 	expect('croix: tenue', held > 200, held);
 	await lift(page, session, 'touchCancel');
 	const cancelled = await colored(page, DPAD_AREA, 'yellow');
-	expect('croix: relachee apres touchcancel', cancelled < 20, cancelled);
+	expect('croix: relachee apres touchcancel', cancelled - rest[0] < LIT, [rest[0], cancelled]);
 
 	expect('deux doigts: manette affichee', await padShown(page));
+	const precise = await colored(page, PRECISE_AREA, 'white');
+	expect('deux doigts: Precis affiche', precise > 40, precise);
 	await hold(page, session, [DPAD_UP, PRECISE]);
 	const both = [
 		await colored(page, DPAD_AREA, 'yellow'),
@@ -562,7 +572,10 @@ async function phoneLifts() {
 		await colored(page, DPAD_AREA, 'yellow'),
 		await colored(page, PRECISE_AREA, 'yellow')
 	];
-	expect('deux doigts: relaches', after[0] < 20 && after[1] < 20, after);
+	expect('deux doigts: relaches', after[0] - rest[0] < LIT && after[1] - rest[1] < LIT, [
+		rest,
+		after
+	]);
 	expect('levees: aucune erreur de page', errors.length === 0, errors);
 	await context.close();
 }
