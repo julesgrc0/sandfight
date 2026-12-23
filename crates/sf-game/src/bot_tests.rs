@@ -14,7 +14,7 @@ use crate::event::GameEvent;
 use crate::game::{Game, Phase, launch_projectile};
 use crate::input::{Command, TickInput};
 use crate::settings::{CrateRate, GameSettings, TerrainMode};
-use crate::tuning::{CLONE_MAX_TICKS, EXPLOSION_FALLOFF_MARGIN, UNIT_HEIGHT, UNIT_WIDTH};
+use crate::tuning::{CLONE_MAX_TICKS, EXPLOSION_FALLOFF_MARGIN, UNIT_HEIGHT, UNIT_WIDTH, WIND_MAX};
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
@@ -186,6 +186,7 @@ fn artillery_job(game: &Game, level: BotLevel) -> Option<PlanJob> {
         priorities: [BASE_PRIORITY; TRACKED_PLAYERS],
         spotted: false,
         posture: Posture::default(),
+        recent: [0; WeaponKind::COUNT],
     };
     PlanJob::new(game, level, Personality::Artilleur, options)
 }
@@ -1205,6 +1206,7 @@ fn planner_for<'a>(
         simulated_ticks: 0,
         candidates: Vec::new(),
         best_any: None,
+        burrow: None,
     }
 }
 
@@ -1904,5 +1906,122 @@ fn a_bot_that_never_lands_still_ends_its_turn() {
         }
         assert_ne!(duel.game.turns_played(), turn, "{level:?}");
         assert!(fired, "{level:?}");
+    }
+}
+
+fn roomy_duel(ammo: [i8; WeaponKind::COUNT], gap: i32) -> Duel {
+    duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 150 + gap, y: 0 },
+        ammo,
+        200,
+    )
+}
+
+#[test]
+fn a_bot_gets_tired_of_the_same_weapon() {
+    let ammo = ammo_of(&[(WeaponKind::Rocket, -1), (WeaponKind::Grenade, -1)]);
+    let duel = roomy_duel(ammo, 130);
+    let chosen = |recent: &[WeaponKind]| {
+        let mut bot =
+            Bot::new(duel.subject, BotLevel::Moyen, 1).with_personality(Personality::Prudent);
+        for &weapon in recent {
+            bot.remember_shot(weapon);
+        }
+        bot.plan_turn(&duel.game)
+            .and_then(|plan| plan.shot)
+            .map(|shot| shot.weapon)
+    };
+    assert_eq!(chosen(&[]), Some(WeaponKind::Rocket));
+    assert_eq!(chosen(&[WeaponKind::Rocket; 3]), Some(WeaponKind::Grenade));
+    assert_eq!(
+        chosen(&[
+            WeaponKind::Rocket,
+            WeaponKind::Rocket,
+            WeaponKind::Grenade,
+            WeaponKind::Grenade,
+            WeaponKind::Grenade,
+            WeaponKind::Grenade,
+        ]),
+        Some(WeaponKind::Rocket)
+    );
+}
+
+#[test]
+fn a_short_budget_still_finds_a_grenade_throw() {
+    for gap in [90, 130, 170] {
+        let duel = roomy_duel(ammo_of(&[(WeaponKind::Grenade, -1)]), gap);
+        let mut terrain = duel.game.world().clone();
+        terrain.clear_bodies();
+        let env = Environment::new(&duel.game, &terrain);
+        let mut planner = planner_for(&env, &duel, 2_000, None);
+        planner.collect(true);
+        let (shots, _) = planner.finish();
+        assert!(shots.iter().any(|shot| shot.score > 0), "{gap}");
+    }
+}
+
+#[test]
+fn a_tired_bot_still_takes_the_kill() {
+    let ammo = ammo_of(&[(WeaponKind::Rocket, -1), (WeaponKind::Grenade, -1)]);
+    let mut duel = roomy_duel(ammo, 130);
+    let subject = duel.subject;
+    for unit in duel.game.units.iter_mut().filter(|u| u.player != subject) {
+        unit.hp = 30;
+    }
+    let mut bot = Bot::new(subject, BotLevel::Moyen, 1).with_personality(Personality::Prudent);
+    for _ in 0..4 {
+        bot.remember_shot(WeaponKind::Rocket);
+    }
+    let shot = bot.plan_turn(&duel.game).and_then(|plan| plan.shot);
+    assert_eq!(shot.map(|shot| shot.weapon), Some(WeaponKind::Rocket));
+}
+
+#[test]
+fn an_airstrike_is_judged_with_the_wind() {
+    for wind in [-WIND_MAX, WIND_MAX] {
+        let mut duel = roomy_duel(ammo_of(&[(WeaponKind::Airstrike, 1)]), 200);
+        duel.game.wind = wind;
+        let target = IVec2 {
+            x: 250,
+            y: FLOOR - 4,
+        };
+        let mut terrain = duel.game.world().clone();
+        terrain.clear_bodies();
+        let env = Environment::new(&duel.game, &terrain);
+        let mut planner = planner_for(&env, &duel, u32::MAX, None);
+        planner.wind = wind;
+        let mut planned: Vec<i32> = planner
+            .missile_blasts(target.x)
+            .iter()
+            .map(|blast| blast.at.x)
+            .collect();
+        planned.sort_unstable();
+        for command in [
+            Command::SelectWeapon(WeaponKind::Airstrike),
+            Command::SetTarget(target),
+        ] {
+            duel.game.step(&TickInput {
+                commands: vec![command],
+                ..TickInput::default()
+            });
+        }
+        duel.game.step(&TickInput {
+            buttons: crate::input::Buttons::FIRE,
+            ..TickInput::default()
+        });
+        duel.game.drain_events();
+        let mut landed = Vec::new();
+        for _ in 0..PHASE_LIMIT {
+            duel.game.step(&TickInput::default());
+            for event in duel.game.drain_events() {
+                if let GameEvent::Explosion { x, .. } = event {
+                    landed.push(x);
+                }
+            }
+        }
+        landed.sort_unstable();
+        assert_eq!(planned, landed, "{wind}");
     }
 }

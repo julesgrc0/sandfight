@@ -1,7 +1,7 @@
 use crate::bot_grapple::Swing;
 use crate::bot_memory::Memory;
 use crate::bot_persona::Personality;
-use crate::bot_planner::{PlanJob, PlanOptions, shot_is_safe};
+use crate::bot_planner::{PlanJob, PlanOptions, kill_score, shot_is_safe};
 use crate::bot_terrain::{
     Environment, LANDING_MAX_TICKS, Threat, TimedBlast, distance, facing_button, flood_outlook,
 };
@@ -40,6 +40,8 @@ pub const FLOOD_DESTINATIONS: usize = 6;
 pub const THINK_DELAY_TICKS: u32 = 30;
 pub const DIVERGENCE_CELLS: i32 = 3;
 pub const DRILL_PROGRESS_CELLS: i32 = 8;
+pub const RECENT_SHOTS: usize = 4;
+pub const SHELTER_REST_TURNS: u32 = 3;
 pub const SHOT_SETTLE_TICKS: u32 = LANDING_MAX_TICKS;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -218,9 +220,37 @@ struct TurnLog {
     first_shot: Option<ShotPlan>,
     drilled: Vec<(u8, IVec2)>,
     drill_barred: bool,
+    resting: Vec<(u8, u32)>,
+    recent: Vec<WeaponKind>,
 }
 
 impl TurnLog {
+    fn remember(&mut self, weapon: WeaponKind) {
+        if self.recent.len() >= RECENT_SHOTS {
+            self.recent.remove(0);
+        }
+        self.recent.push(weapon);
+    }
+
+    fn occurrences(&self) -> [u32; WeaponKind::COUNT] {
+        let mut counts = [0; WeaponKind::COUNT];
+        for weapon in &self.recent {
+            counts[weapon.index()] += 1;
+        }
+        counts
+    }
+
+    fn rest(&mut self, unit: u8) {
+        let Some(index) = self.resting.iter().position(|&(id, _)| id == unit) else {
+            return;
+        };
+        self.drill_barred = true;
+        self.resting[index].1 -= 1;
+        if self.resting[index].1 == 0 {
+            self.resting.swap_remove(index);
+        }
+    }
+
     fn recall_drill(&mut self, unit: Option<&Unit>) {
         self.drill_barred = false;
         let Some(unit) = unit else {
@@ -230,6 +260,7 @@ impl TurnLog {
             let (_, from) = self.drilled.swap_remove(index);
             self.drill_barred = distance(unit.center(), from) < DRILL_PROGRESS_CELLS;
         }
+        self.rest(unit.id);
     }
 }
 
@@ -250,6 +281,7 @@ struct TurnState {
     drill_ticks: u32,
     job: Option<PlanJob>,
     planned: bool,
+    sheltering: bool,
     plan: Option<TurnPlan>,
     move_index: usize,
     verified: bool,
@@ -339,6 +371,11 @@ impl Bot {
     #[cfg(test)]
     pub(crate) fn awaits_a_result(&self) -> bool {
         self.log.enemy_hp_at_fire.is_some()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn remember_shot(&mut self, weapon: WeaponKind) {
+        self.log.remember(weapon);
     }
 
     #[cfg(test)]
@@ -504,7 +541,11 @@ impl Bot {
             self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
             if shot.weapon == WeaponKind::Drill {
                 self.log.drilled.push((unit.id, unit.center()));
+                if self.turn.sheltering {
+                    self.log.resting.push((unit.id, SHELTER_REST_TURNS));
+                }
             }
+            self.log.remember(shot.weapon);
             if self.turn.stage == Some(TimeStage::First) && shot.swing.is_none() {
                 self.log.first_shot = self.turn.intent;
             }
@@ -618,6 +659,9 @@ impl Bot {
         if self.turn.fire_step > 0 && !game.charging() {
             return self.end_turn();
         }
+        if self.turn.fire_step > 0 {
+            self.log.recent.pop();
+        }
         self.turn.fire_step = 0;
         let input = self.recover_unsafe_shot();
         if game.charging() && input.commands.is_empty() {
@@ -668,6 +712,7 @@ impl Bot {
                 ),
                 spotted: self.opponents.spotted() && !self.turn.replanned && !self.turn.grappled,
                 posture: self.opponents.posture(self.personality.traits().cover),
+                recent: self.log.occurrences(),
             };
             self.turn.job = PlanJob::new(game, self.level, self.personality, options);
             if self.turn.job.is_none() {
@@ -685,6 +730,7 @@ impl Bot {
         }
         if let Some(job) = self.turn.job.take() {
             self.simulated_ticks = job.simulated_ticks;
+            self.turn.sheltering = job.shelters();
             let plans = job.finish();
             self.turn.plan = self.choose(game, plans);
         }
@@ -836,10 +882,11 @@ impl Bot {
     }
 
     fn whim(&mut self, game: &Game, plans: &[TurnPlan]) -> Option<usize> {
-        let unit = game.active_unit()?;
+        game.active_unit()?;
+        let lethal = kill_score(game, self.player);
         let killing = plans
             .iter()
-            .any(|plan| plan.shot.is_some_and(|shot| shot.score >= KILL_BONUS));
+            .any(|plan| plan.shot.is_some_and(|shot| shot.score >= lethal));
         let retreating = plans.iter().any(|plan| plan.state == BotState::Retreat);
         if killing || retreating || flood_outlook(game) > 0 {
             return None;
@@ -854,7 +901,7 @@ impl Bot {
         }
         let favourites: Vec<usize> = WeaponKind::ALL
             .into_iter()
-            .filter(|&weapon| game.ammo(unit, weapon) > 0)
+            .filter(|&weapon| self.log.recent.last() != Some(&weapon))
             .filter_map(|weapon| {
                 plans.iter().position(|plan| {
                     plan.score > 0

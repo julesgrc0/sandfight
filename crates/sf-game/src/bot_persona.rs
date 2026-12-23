@@ -52,7 +52,7 @@ const JOKER: Traits = Traits {
     low_health_percent: 25,
     engage_gap: 110,
     danger_percent: 90,
-    whim_percent: 40,
+    whim_percent: 60,
     patience: 2,
     grudge_percent: 10,
     cover: 0,

@@ -668,3 +668,128 @@ fn a_bot_does_not_walk_along_with_its_clone() {
         }
     }
 }
+
+const TRAP_GAP: i32 = 45;
+
+fn planned_by(game: &Game, level: BotLevel, personality: Personality) -> Option<WeaponKind> {
+    Bot::new(active_player(game), level, SEED)
+        .with_personality(personality)
+        .plan_turn(game)
+        .and_then(|plan| plan.shot)
+        .map(|shot| shot.weapon)
+}
+
+#[test]
+fn a_careful_bot_lays_a_trap_without_a_good_shot() {
+    for level in SKILLED {
+        let trap = armed(&flat_map(), SUBJECT_X + TRAP_GAP, WeaponKind::Mine, 2);
+        let plan = Bot::new(active_player(&trap), level, SEED)
+            .with_personality(Personality::Prudent)
+            .plan_turn(&trap)
+            .expect("a plan");
+        assert_eq!(
+            plan.shot.map(|shot| shot.weapon),
+            Some(WeaponKind::Mine),
+            "{level:?}"
+        );
+        assert!(plan.moves.is_empty(), "{level:?}");
+        let armed_both = subject_first(
+            &flat_map(),
+            at(SUBJECT_X),
+            at(SUBJECT_X + TRAP_GAP),
+            ammo_of(&[(WeaponKind::Mine, 2), (WeaponKind::Rocket, -1)]),
+            1,
+        );
+        assert_eq!(
+            planned_by(&armed_both, level, Personality::Prudent),
+            Some(WeaponKind::Rocket),
+            "{level:?}"
+        );
+    }
+}
+
+fn deep_map() -> World {
+    let mut map = flat_map();
+    fill(&mut map, IRect::new(0, 200, 479, 269), Material::Dirt);
+    fill(&mut map, IRect::new(230, 60, 260, 199), Material::Bedrock);
+    map
+}
+
+fn hunted(game: &Game, level: BotLevel) -> Bot {
+    let player = active_player(game);
+    let own = game.active_unit().expect("active unit");
+    let culprit = game
+        .units()
+        .iter()
+        .find(|unit| unit.player != player)
+        .expect("an enemy")
+        .id;
+    let mut bot = Bot::new(player, level, SEED).with_personality(Personality::Artilleur);
+    bot.observe(
+        &[GameEvent::UnitDamaged {
+            unit: own,
+            amount: 10,
+            by: Some(culprit),
+        }],
+        game,
+    );
+    bot
+}
+
+fn burrow_game() -> Game {
+    let ammo = ammo_of(&[(WeaponKind::Drill, -1), (WeaponKind::Rocket, -1)]);
+    subject_first(&deep_map(), at(SUBJECT_X), at(FAR_X), ammo, 1)
+}
+
+#[test]
+fn a_hunted_bot_digs_in() {
+    for level in SKILLED {
+        let game = burrow_game();
+        assert_ne!(
+            chosen(&game, level),
+            Some(WeaponKind::Drill),
+            "{level:?} calm"
+        );
+        let plan = hunted(&game, level).plan_turn(&game).expect("a plan");
+        assert_eq!(
+            plan.shot.map(|shot| shot.weapon),
+            Some(WeaponKind::Drill),
+            "{level:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bot_sheltered_by_the_drill_comes_back_out() {
+    for level in SKILLED {
+        let mut game = burrow_game();
+        let shooter = game.active_unit().expect("active unit");
+        let mut bot = hunted(&game, level);
+        assert!(drills_of(&mut game, &mut bot), "{level:?}");
+        let mut fired = false;
+        for _ in 0..3 {
+            for _ in 0..4 {
+                if game.active_unit() == Some(shooter) {
+                    break;
+                }
+                skip_turns(&mut game, 1);
+            }
+            assert_eq!(game.active_unit(), Some(shooter), "{level:?}");
+            let turn = game.turns_played();
+            for _ in 0..20_000 {
+                if game.turns_played() != turn {
+                    break;
+                }
+                let input = bot.input(&game);
+                game.step(&input);
+                fired |= game.drain_events().iter().any(|event| {
+                    matches!(
+                        event,
+                        GameEvent::WeaponFired { weapon, .. } if *weapon != WeaponKind::Drill
+                    )
+                });
+            }
+        }
+        assert!(fired, "{level:?}");
+    }
+}
