@@ -1,7 +1,8 @@
 use crate::bot::{
-    Bot, BotLevel, BotState, MAX_SIM_TICKS, PLAN_OVERRUN_TICKS, ShotPlan, TurnPlan,
-    simulated_ticks_last_plan,
+    Bot, BotLevel, BotState, FORECAST_MAX_DELAY_TICKS, FORECAST_STEPS_PER_TICK, MAX_SIM_TICKS,
+    PLAN_OVERRUN_TICKS, ShotPlan, TurnPlan, extended_delay, simulated_ticks_last_plan,
 };
+use crate::bot_forecast::FORECAST_MAX_TICKS;
 use crate::bot_memory::{BASE_PRIORITY, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
 use crate::bot_planner::{
@@ -2269,4 +2270,50 @@ fn a_bot_turned_around_while_charging_does_not_let_the_shot_go() {
             .any(|event| matches!(event, GameEvent::WeaponFired { .. }));
         assert!(!released, "{level:?}");
     }
+}
+
+#[test]
+fn a_bot_short_of_time_never_finishes_its_forecast_in_one_call() {
+    for level in LEVELS {
+        for left in (20..=200).step_by(6) {
+            let mut duel = duel(
+                &flat(),
+                IVec2 { x: 150, y: 0 },
+                IVec2 { x: 280, y: 0 },
+                rocket_only(),
+                100,
+            );
+            let mut bot = Bot::new(duel.subject, level, 1).with_personality(Personality::Artilleur);
+            let mut most = 0;
+            let mut capped = false;
+            let turn = duel.game.turns_played();
+            for _ in 0..TURN_LIMIT {
+                if duel.game.turns_played() != turn {
+                    break;
+                }
+                if !capped && bot.state() == BotState::Aim {
+                    capped = true;
+                    duel.game.phase_elapsed = duel.game.phase_limit.saturating_sub(left);
+                }
+                let input = bot.input(&duel.game);
+                most = most.max(bot.forecast_steps());
+                duel.game.step(&input);
+            }
+            assert!(most <= FORECAST_STEPS_PER_TICK, "{level:?} {left} {most}");
+        }
+    }
+}
+
+#[test]
+fn an_unfinished_forecast_waits_longer_while_the_turn_allows() {
+    assert_eq!(extended_delay(30, 1_000), Some(60));
+    assert_eq!(extended_delay(120, 1_000), Some(FORECAST_MAX_DELAY_TICKS));
+    assert_eq!(extended_delay(FORECAST_MAX_DELAY_TICKS, 1_000), None);
+    assert_eq!(extended_delay(30, 40), Some(40));
+    assert_eq!(extended_delay(30, 30), None);
+}
+
+#[test]
+fn the_longest_wait_holds_the_longest_forecast() {
+    const { assert!(FORECAST_MAX_DELAY_TICKS * FORECAST_STEPS_PER_TICK >= 2 * FORECAST_MAX_TICKS) }
 }

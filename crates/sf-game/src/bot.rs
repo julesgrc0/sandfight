@@ -1,4 +1,4 @@
-use crate::bot_forecast::{Run, endangers};
+use crate::bot_forecast::{FORECAST_MAX_TICKS, Run, endangers};
 use crate::bot_grapple::Swing;
 use crate::bot_memory::Memory;
 use crate::bot_persona::Personality;
@@ -46,6 +46,7 @@ pub const SHELTER_REST_TURNS: u32 = 3;
 pub const FORECAST_RETRIES: u32 = 4;
 pub const FORECAST_DELAY_TICKS: u32 = 30;
 pub const FORECAST_STEPS_PER_TICK: u32 = 40;
+pub const FORECAST_MAX_DELAY_TICKS: u32 = 2 * FORECAST_MAX_TICKS / FORECAST_STEPS_PER_TICK;
 pub const SHOT_SETTLE_TICKS: u32 = LANDING_MAX_TICKS;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -207,6 +208,7 @@ pub struct Bot {
     personality: Personality,
     rng: Rng,
     simulated_ticks: u32,
+    forecast_steps: u32,
     pill_chance: (u32, u32),
     state: BotState,
     log: TurnLog,
@@ -303,12 +305,18 @@ struct TurnState {
     whim: Option<bool>,
 }
 
+pub(crate) fn extended_delay(previous: u32, available: u32) -> Option<u32> {
+    let delay = (2 * previous).min(FORECAST_MAX_DELAY_TICKS).min(available);
+    (delay > previous).then_some(delay)
+}
+
 struct Judgement {
     shot: ShotPlan,
+    delay: u32,
     fire_at: u64,
     fired: Run,
     idle: Option<Run>,
-    start: Game,
+    start: Option<Game>,
     step: u32,
     moves: Option<Vec<Buttons>>,
     moved: usize,
@@ -318,10 +326,11 @@ impl Judgement {
     fn new(game: &Game, player: u8, shot: ShotPlan, delay: u32) -> Judgement {
         Judgement {
             shot,
+            delay,
             fire_at: game.tick() + u64::from(delay),
-            fired: Run::new(game, player),
+            fired: Run::new(game.clone(), player),
             idle: None,
-            start: game.clone(),
+            start: Some(game.clone()),
             step: 0,
             moves: None,
             moved: 0,
@@ -405,6 +414,7 @@ impl Bot {
             personality: Personality::for_seat(player, seed),
             rng: Rng::new(seed),
             simulated_ticks: 0,
+            forecast_steps: 0,
             pill_chance: PILL_CHANCE,
             state: BotState::Assess,
             log: TurnLog::default(),
@@ -464,7 +474,12 @@ impl Bot {
         &self.opponents
     }
 
+    pub fn forecast_steps(&self) -> u32 {
+        self.forecast_steps
+    }
+
     pub fn input(&mut self, game: &Game) -> TickInput {
+        self.forecast_steps = 0;
         if game.active_player() != Some(self.player) {
             return TickInput::default();
         }
@@ -819,43 +834,50 @@ impl Bot {
             return false;
         }
         let mut judgement = Judgement::new(game, self.player, *shot, 0);
-        self.weigh(&mut judgement, u32::MAX) == Some(true)
+        let mut budget = u32::MAX;
+        self.weigh(&mut judgement, &mut budget) == Some(true)
     }
 
     fn judge(&mut self, game: &Game, shot: &ShotPlan) -> Option<bool> {
         if !endangers(shot.weapon) {
             return Some(false);
         }
-        let mut judgement = self
+        let available = game.phase_ticks_left().saturating_sub(shot.power_ticks + 2);
+        let previous = self
             .turn
             .judgement
             .take()
-            .filter(|judgement| judgement.shot == *shot)
-            .unwrap_or_else(|| {
-                let needed = FORECAST_DELAY_TICKS + shot.power_ticks + 2;
-                let delay = if game.phase_ticks_left() > needed {
-                    FORECAST_DELAY_TICKS
-                } else {
-                    0
-                };
-                Judgement::new(game, self.player, *shot, delay)
-            });
-        let due = game.tick() >= judgement.fire_at;
-        if due {
-            return Some(self.weigh(&mut judgement, u32::MAX) == Some(true));
-        }
-        self.turn.judgement = Some(judgement);
+            .filter(|judgement| judgement.shot == *shot);
+        let delay = match previous {
+            None => Some(FORECAST_DELAY_TICKS.min(available)).filter(|&delay| delay > 0),
+            Some(judgement) if game.tick() < judgement.fire_at => {
+                self.turn.judgement = Some(judgement);
+                return None;
+            }
+            Some(mut judgement) => {
+                if let Some(fatal) = self.weigh(&mut judgement, &mut 0) {
+                    return Some(fatal);
+                }
+                extended_delay(judgement.delay, available)
+            }
+        };
+        let Some(delay) = delay else {
+            return Some(true);
+        };
+        self.turn.judgement = Some(Judgement::new(game, self.player, *shot, delay));
         None
     }
 
     fn ponder(&mut self) {
         if let Some(mut judgement) = self.turn.judgement.take() {
-            self.weigh(&mut judgement, FORECAST_STEPS_PER_TICK);
+            let mut budget = FORECAST_STEPS_PER_TICK;
+            self.weigh(&mut judgement, &mut budget);
+            self.forecast_steps += FORECAST_STEPS_PER_TICK - budget;
             self.turn.judgement = Some(judgement);
         }
     }
 
-    fn weigh(&self, judgement: &mut Judgement, mut budget: u32) -> Option<bool> {
+    fn weigh(&self, judgement: &mut Judgement, budget: &mut u32) -> Option<bool> {
         let Judgement {
             shot,
             fire_at,
@@ -865,8 +887,9 @@ impl Bot {
             step,
             moves,
             moved,
+            ..
         } = judgement;
-        fired.advance(&mut budget, |sim| match sim.phase() {
+        fired.advance(budget, |sim| match sim.phase() {
             Phase::Action => match active_unit(sim).and_then(|unit| aim_input(unit, shot)) {
                 Some(_) if sim.charging() => command_input(Command::SelectWeapon(shot.weapon)),
                 Some(input) => input,
@@ -888,8 +911,11 @@ impl Bot {
         if fired.finished()?.is_harmless(shot.weapon) {
             return Some(false);
         }
-        let idle = idle.get_or_insert_with(|| Run::new(start, self.player));
-        idle.advance(&mut budget, |sim| {
+        if let Some(game) = start.take() {
+            *idle = Some(Run::new(game, self.player));
+        }
+        let idle = idle.as_mut()?;
+        idle.advance(budget, |sim| {
             if sim.phase() == Phase::Action {
                 command_input(Command::SkipTurn)
             } else {

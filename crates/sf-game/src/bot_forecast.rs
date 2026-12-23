@@ -67,21 +67,20 @@ pub(crate) struct Run {
 }
 
 impl Run {
-    pub fn new(game: &Game, player: u8) -> Run {
-        let mut sim = game.clone();
+    pub fn new(mut sim: Game, player: u8) -> Run {
         sim.drain_events();
         Run {
-            sim,
             player,
-            own: game
+            own: sim
                 .units()
                 .iter()
                 .filter(|unit| unit.player == player)
                 .map(|unit| unit.id)
                 .collect(),
-            turn: game.turns_played(),
-            round: game.round(),
-            stage: game.time_split().map(|split| split.stage),
+            turn: sim.turns_played(),
+            round: sim.round(),
+            stage: sim.time_split().map(|split| split.stage),
+            sim,
             after: 0,
             ran: 0,
             result: Forecast::default(),
