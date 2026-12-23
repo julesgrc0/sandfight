@@ -73,7 +73,7 @@ pub fn useful_parts(needs: &PadNeeds) -> PadParts {
             PadPart::Button(PadControl::Triangle),
             can_switch || (turn && moment.menu_open),
         ),
-        (PadPart::Button(PadControl::L2), action && (aimed || roped)),
+        (PadPart::Button(PadControl::L2), action && aimed),
         (
             PadPart::Button(PadControl::Fuse),
             (action || intro) && spec.uses_fuse,
@@ -167,12 +167,7 @@ mod tests {
                 Roped,
                 &[DPAD, FIRE, JUMP, WEAPON, PRECISE, CHAT],
             ),
-            (
-                Action,
-                Dynamite,
-                Roped,
-                &[DPAD, FIRE, JUMP, WEAPON, PRECISE, CHAT],
-            ),
+            (Action, Dynamite, Roped, &[DPAD, FIRE, JUMP, WEAPON, CHAT]),
             (Retreat, Rocket, Grounded, &retreat),
             (Retreat, Grenade, Airborne, &retreat),
             (Retreat, Rocket, Roped, &roped),
