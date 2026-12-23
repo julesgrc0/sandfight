@@ -571,13 +571,20 @@ pub(crate) struct Planner<'a> {
 }
 
 impl Planner<'_> {
-    fn collect(&mut self, standing: bool) {
+    pub(crate) fn collect(&mut self, standing: bool) {
         let usable: Vec<WeaponKind> = PLAN_ORDER
             .into_iter()
             .filter(|&weapon| self.ammo[weapon.index()] != 0 && self.usable(weapon))
             .collect();
         for (index, weapon) in usable.iter().copied().enumerate() {
-            let remaining = (usable.len() - index) as u32;
+            let remaining = usable[index..]
+                .iter()
+                .filter(|&&weapon| {
+                    weapon.behavior() != Behavior::Grapple
+                        || standing && self.grapple_search(weapon).is_some()
+                })
+                .count()
+                .max(1) as u32;
             let left = self.limit.saturating_sub(self.simulated_ticks);
             self.weapon_limit = self.simulated_ticks + left / remaining;
             match weapon.behavior() {

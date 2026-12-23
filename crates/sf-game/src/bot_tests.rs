@@ -977,6 +977,7 @@ fn a_missed_hook_does_not_block_the_turn() {
         let mut missed = 0;
         let mut selections = 0;
         let mut emptied = false;
+        let mut removed = None;
         let mut time_left = 0;
         for _ in 0..TURN_LIMIT {
             if duel.game.turns_played() != turn {
@@ -992,7 +993,12 @@ fn a_missed_hook_does_not_block_the_turn() {
             }
             for event in duel.game.drain_events() {
                 match event {
-                    GameEvent::RopeMissed { .. } => missed += 1,
+                    GameEvent::RopeMissed { .. } => {
+                        missed += 1;
+                        if let Some(world) = removed.take() {
+                            duel.game.world = world;
+                        }
+                    }
                     GameEvent::WeaponSelected {
                         weapon: WeaponKind::Grapple,
                     } => selections += 1,
@@ -1001,6 +1007,7 @@ fn a_missed_hook_does_not_block_the_turn() {
             }
             if selections > 0 && !emptied {
                 emptied = true;
+                removed = Some(duel.game.world.clone());
                 fill(
                     &mut duel.game.world,
                     IRect::new(0, 0, WIDTH - 1, FLOOR - 45),
@@ -1013,6 +1020,130 @@ fn a_missed_hook_does_not_block_the_turn() {
         assert_eq!(selections, 1, "{level:?}");
         assert_eq!(missed, 1, "{level:?}");
         assert_eq!(duel.subject_ammo(WeaponKind::Grapple), 2, "{level:?}");
+    }
+}
+
+#[test]
+fn a_swing_is_tried_once_a_turn() {
+    let map = shaft();
+    for level in LEVELS {
+        let mut duel = shaft_duel(&map, 52);
+        let mut bot = Bot::new(duel.subject, level, 1);
+        let turn = duel.game.turns_played();
+        let id = duel.subject_unit().id;
+        let start = duel.subject_unit().pos;
+        let mut hooked = 0;
+        let mut released = false;
+        let mut put_back = false;
+        for _ in 0..TURN_LIMIT {
+            if duel.game.turns_played() != turn {
+                break;
+            }
+            let input = match duel.game.active_player() {
+                Some(player) if player == duel.subject => bot.input(&duel.game),
+                _ => TickInput::default(),
+            };
+            duel.game.step(&input);
+            for event in duel.game.drain_events() {
+                match event {
+                    GameEvent::RopeHooked { .. } => hooked += 1,
+                    GameEvent::RopeReleased { .. } => released = true,
+                    _ => {}
+                }
+            }
+            let unit = &mut duel.game.units[usize::from(id)];
+            if released && !put_back && unit.motion == Motion::Grounded {
+                put_back = true;
+                unit.pos = start;
+                unit.vel = FxVec2::ZERO;
+            }
+        }
+        assert_ne!(duel.game.turns_played(), turn, "{level:?} turn stuck");
+        assert!(put_back, "{level:?} never landed from a swing");
+        assert_eq!(hooked, 1, "{level:?}");
+        assert_eq!(duel.subject_ammo(WeaponKind::Grapple), 1, "{level:?}");
+    }
+}
+
+#[test]
+fn planning_after_a_swing_is_spread_over_ticks() {
+    let map = shaft();
+    for level in LEVELS {
+        let mut duel = shaft_duel(&map, 52);
+        let mut bot = Bot::new(duel.subject, level, 1);
+        let turn = duel.game.turns_played();
+        let mut released = false;
+        let mut restarted = false;
+        let mut done = 0;
+        let mut shares = Vec::new();
+        for _ in 0..TURN_LIMIT {
+            if duel.game.turns_played() != turn {
+                break;
+            }
+            let input = match duel.game.active_player() {
+                Some(player) if player == duel.subject => bot.input(&duel.game),
+                _ => TickInput::default(),
+            };
+            let (planned, ticks) = bot.planning_progress();
+            restarted |= released && !planned;
+            if restarted {
+                if ticks > done {
+                    shares.push(ticks - done);
+                    done = ticks;
+                }
+                if planned {
+                    break;
+                }
+            }
+            duel.game.step(&input);
+            released |= duel
+                .game
+                .drain_events()
+                .iter()
+                .any(|event| matches!(event, GameEvent::RopeReleased { .. }));
+        }
+        let largest = shares
+            .iter()
+            .copied()
+            .max()
+            .expect("a plan after the swing");
+        assert!(
+            shares.len() > 1,
+            "{level:?} planned in one tick: {shares:?}"
+        );
+        assert!(
+            largest <= level.tick_budget() / shares.len() as u32 + PLAN_OVERRUN_TICKS,
+            "{level:?} spent {largest} in one tick: {shares:?}"
+        );
+    }
+}
+
+#[test]
+fn a_hook_that_is_not_sought_takes_no_budget_share() {
+    let duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 250, y: 0 },
+        basic_ammo(),
+        100,
+    );
+    let mut terrain = duel.game.world().clone();
+    terrain.clear_bodies();
+    let env = Environment::new(&duel.game, &terrain);
+    for standing in [true, false] {
+        for limit in [1_000, 3_000, 9_000] {
+            let collected = |hooks: i8| {
+                let mut planner = planner_for(&env, &duel, limit, None);
+                planner.level = BotLevel::Fort;
+                planner.grapple_allowed = true;
+                planner.advancing = !standing;
+                planner.ammo[WeaponKind::Grapple.index()] = hooks;
+                planner.collect(standing);
+                let (shots, fallback) = planner.finish();
+                (shots, fallback, planner.simulated_ticks)
+            };
+            assert_eq!(collected(2), collected(0), "{standing} {limit}");
+        }
     }
 }
 

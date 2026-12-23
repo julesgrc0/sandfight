@@ -221,6 +221,7 @@ struct TurnState {
     chooser: FutureChooser,
     intent: Option<ShotPlan>,
     action_ticks: u32,
+    thinking_since: u32,
     retreat_ticks: u32,
     drill_ticks: u32,
     job: Option<PlanJob>,
@@ -309,6 +310,21 @@ impl Bot {
         self.state
     }
 
+    #[cfg(test)]
+    pub(crate) fn planning_progress(&self) -> (bool, u32) {
+        let finished = if self.turn.planned {
+            self.simulated_ticks
+        } else {
+            0
+        };
+        let ticks = self
+            .turn
+            .job
+            .as_ref()
+            .map_or(finished, |job| job.simulated_ticks);
+        (self.turn.planned, ticks)
+    }
+
     pub fn input(&mut self, game: &Game) -> TickInput {
         if game.active_player() != Some(self.player) {
             return TickInput::default();
@@ -363,7 +379,9 @@ impl Bot {
         if self.turn.swinging.is_some() {
             return self.swing(game);
         }
-        if self.turn.action_ticks <= THINK_DELAY_TICKS && !Self::burning(game) {
+        if self.turn.action_ticks - self.turn.thinking_since <= THINK_DELAY_TICKS
+            && !Self::burning(game)
+        {
             self.advance_plan(game, false);
             return TickInput::default();
         }
@@ -518,6 +536,7 @@ impl Bot {
 
     fn restart_after_swing(&mut self) {
         self.restart_planning();
+        self.turn.thinking_since = self.turn.action_ticks;
         self.turn.replanned = false;
         self.state = BotState::Assess;
     }

@@ -34,28 +34,32 @@ struct Trial {
 }
 
 #[derive(Default)]
-struct Search {
+pub(crate) struct Search {
     usual: bool,
     best: Option<Trial>,
     escape: Option<Trial>,
 }
 
 impl Planner<'_> {
-    pub(crate) fn plan_grapple(&mut self, weapon: WeaponKind) {
+    pub(crate) fn grapple_search(&self, weapon: WeaponKind) -> Option<Search> {
         if !self.grapple_allowed || self.shooter.motion != Motion::Grounded {
-            return;
+            return None;
         }
         let stay_danger = self.stay_danger - self.env.comfort_danger(&self.shooter);
         let usual = self.level.allows(weapon)
             && (self.stuck || self.advancing || stay_danger >= TELEPORT_DANGER_THRESHOLD);
         let trapped = self.last_call.is_some() && self.escape.is_none();
-        if !usual && !trapped {
-            return;
-        }
-        let mut search = Search {
+        (usual || trapped).then(|| Search {
             usual,
             ..Search::default()
+        })
+    }
+
+    pub(crate) fn plan_grapple(&mut self, weapon: WeaponKind) {
+        let Some(mut search) = self.grapple_search(weapon) else {
+            return;
         };
+        let trapped = self.last_call.is_some() && self.escape.is_none();
         for facing in FACINGS {
             for aim_degrees in GRAPPLE_AIMS {
                 let aimed = self.aimed(facing, aim_degrees);

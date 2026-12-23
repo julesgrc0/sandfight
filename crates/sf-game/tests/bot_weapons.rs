@@ -15,6 +15,8 @@ use turns::{active_player, ammo_of, bot_input, bots_of, hp_of_player, run_turn, 
 const SEED: u64 = 7;
 const XRAY_SEED: u64 = 2;
 const SUBJECT_X: i32 = 150;
+const FAR_X: i32 = 300;
+const FRAIL_HP: i32 = 20;
 const XRAY_DAMAGE: i32 = 35;
 const SKILLED: [BotLevel; 2] = [BotLevel::Moyen, BotLevel::Fort];
 
@@ -530,18 +532,39 @@ fn a_bot_swings_out_of_a_hole_then_shoots() {
     assert!(from.max_y < GROUND, "shot from the hole: {from:?}");
 }
 
+fn roofed_map() -> World {
+    let mut map = flat_map();
+    fill(&mut map, IRect::new(100, 130, 380, 135), Material::Rock);
+    for drop in [SUBJECT_X, FAR_X] {
+        fill(
+            &mut map,
+            IRect::new(drop - 2, 130, drop + 9, 135),
+            Material::Empty,
+        );
+    }
+    map
+}
+
 #[test]
 fn a_bot_with_a_good_shot_keeps_its_hook() {
-    let ammo = ammo_of(&[
-        (WeaponKind::Rocket, -1),
-        (WeaponKind::Grenade, -1),
-        (WeaponKind::Rifle, -1),
-        (WeaponKind::Fist, -1),
-        (WeaponKind::Grapple, 2),
-    ]);
+    let hook_only = ammo_of(&[(WeaponKind::Grapple, 2), (WeaponKind::Fist, -1)]);
+    let mut armed = hook_only;
+    for weapon in [WeaponKind::Rocket, WeaponKind::Grenade, WeaponKind::Rifle] {
+        armed[weapon.index()] = -1;
+    }
     for level in SKILLED {
-        let game = subject_first(&flat_map(), at(SUBJECT_X), at(SUBJECT_X + 100), ammo, 1);
-        let weapon = chosen(&game, level).expect("a shot");
-        assert_ne!(weapon, WeaponKind::Grapple, "{level:?}");
+        let weapon = |ammo| {
+            let settings = GameSettings {
+                units_per_player: 1,
+                unit_hp: FRAIL_HP,
+                ammo,
+                ..calm_settings()
+            };
+            let game = crowd(&roofed_map(), settings, &[SUBJECT_X], &[FAR_X]);
+            chosen(&game, level)
+        };
+        assert_eq!(weapon(hook_only), Some(WeaponKind::Grapple), "{level:?}");
+        let shot = weapon(armed).expect("a shot");
+        assert_ne!(shot, WeaponKind::Grapple, "{level:?}");
     }
 }
