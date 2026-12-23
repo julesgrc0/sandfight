@@ -163,6 +163,8 @@ pub struct BarLayout {
     pub next: Rect,
     pub eye: Rect,
     pub speeds: Option<[Rect; RATES.len()]>,
+    pub cycles: bool,
+    pub recenters: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -211,6 +213,8 @@ pub fn bar_layout(screen: (i32, i32), scale: i32) -> BarLayout {
         next,
         eye,
         speeds: None,
+        cycles: true,
+        recenters: true,
     }
 }
 
@@ -254,12 +258,20 @@ impl BarLayout {
             .map(|(_, rate)| rate)
     }
 
+    pub fn offering(self, living_players: usize, mode: CameraMode) -> BarLayout {
+        BarLayout {
+            cycles: living_players >= 2,
+            recenters: mode != CameraMode::Auto,
+            ..self
+        }
+    }
+
     pub fn hit(&self, point: (f32, f32)) -> Option<BarHit> {
-        if self.previous.contains(point) {
+        if self.cycles && self.previous.contains(point) {
             Some(BarHit::Previous)
-        } else if self.next.contains(point) {
+        } else if self.cycles && self.next.contains(point) {
             Some(BarHit::Next)
-        } else if self.eye.contains(point) {
+        } else if self.recenters && self.eye.contains(point) {
             Some(BarHit::Auto)
         } else {
             self.speed_at(point).map(BarHit::Speed)
@@ -602,6 +614,43 @@ mod tests {
             assert!(speed.y + speed.h <= bar.eye.y);
         }
         assert_eq!(bar.eye, bar_layout(screen, scale).eye);
+    }
+
+    #[test]
+    fn a_bar_button_without_a_use_ignores_clicks_but_keeps_the_field_still() {
+        let center = |rect: Rect| ((rect.x + rect.w / 2) as f32, (rect.y + rect.h / 2) as f32);
+        let full = speed_bar_layout((844, 390), 2);
+        let cases = [
+            (2, CameraMode::Auto, true, false),
+            (2, CameraMode::Free, true, true),
+            (4, CameraMode::Player(1), true, true),
+            (1, CameraMode::Auto, false, false),
+            (0, CameraMode::Free, false, true),
+        ];
+        for (living, mode, cycles, recenters) in cases {
+            let bar = full.offering(living, mode);
+            let context = format!("{living} {mode:?}");
+            assert_eq!(
+                bar.hit(center(bar.previous)),
+                cycles.then_some(BarHit::Previous),
+                "{context}"
+            );
+            assert_eq!(
+                bar.hit(center(bar.next)),
+                cycles.then_some(BarHit::Next),
+                "{context}"
+            );
+            assert_eq!(
+                bar.hit(center(bar.eye)),
+                recenters.then_some(BarHit::Auto),
+                "{context}"
+            );
+            for rect in [bar.previous, bar.label, bar.next, bar.eye] {
+                assert!(bar.contains(center(rect)), "{context}");
+            }
+            assert_eq!((bar.previous, bar.eye), (full.previous, full.eye));
+            assert_eq!(bar.speeds, full.speeds);
+        }
     }
 
     #[test]

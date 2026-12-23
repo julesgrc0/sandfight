@@ -11,11 +11,11 @@ use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsTab, settings_layout};
 use crate::setup::{
-    FALL_DAMAGE_LABEL, Seat, TURN_SECONDS_CHOICES, UNIT_CHOICES, WIND_LABEL,
-    aim_guide_choice_label, season_choice_label, seat_label, terrain_choice_label,
-    turn_choice_label,
+    FALL_DAMAGE_LABEL, MISSING_CODE_HINT, Seat, TURN_SECONDS_CHOICES, UNIT_CHOICES,
+    WAITING_PLAYER_HINT, WIND_LABEL, aim_guide_choice_label, season_choice_label, seat_label,
+    terrain_choice_label, turn_choice_label,
 };
-use crate::skin_screen::{option_captions, seat_cell, skin_layout};
+use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, seat_cell, skin_layout};
 use sf_assets::Font;
 use sf_assets::skin::Skin;
 use sf_game::{AimGuide, BotLevel, MapSize, SeasonMode, TerrainMode};
@@ -52,7 +52,20 @@ impl Audit {
     }
 
     fn check(&mut self, what: &str, text: &str, width: i32, height: i32) {
-        let fitted = fit_text(text, width, self.lines_for(height), |part| self.width(part));
+        self.check_lines(what, text, width, self.lines_for(height));
+    }
+
+    fn check_hint(&mut self, what: &str, text: &str, width: i32, height: i32) {
+        let size = self.font.height() as i32 * self.scale;
+        if height < 2 * size && self.width(text) > width {
+            self.failures
+                .push(format!("{what}: {text} (height {height})"));
+        }
+        self.check_lines(what, text, width, 2);
+    }
+
+    fn check_lines(&mut self, what: &str, text: &str, width: i32, lines: usize) {
+        let fitted = fit_text(text, width, lines, |part| self.width(part));
         if fitted.truncated {
             self.failures.push(format!("{what}: {text} ({width})"));
         }
@@ -109,7 +122,7 @@ fn every_static_label_fits_its_box() {
     let button_height = metrics.button() * scale;
     let inset = metrics.text_pad() * scale;
     let button_text = MENU_WIDTH * scale - 2 * inset.max(ICON_SLOT * scale);
-    for (_, label, _) in menu_items(true)
+    for (_, label) in menu_items(true)
         .into_iter()
         .chain(PLAY_ITEMS)
         .chain(ONLINE_ITEMS)
@@ -246,6 +259,9 @@ fn every_static_label_fits_its_box() {
     ] {
         audit.check("lobby", text, cell, button_height);
     }
+    for hint in [WAITING_PLAYER_HINT, MISSING_CODE_HINT] {
+        audit.check_hint("hint", hint, (cell - gap) / 2, button_height);
+    }
     let row = (MENU_WIDTH * scale, button_height);
     for message in table().messages() {
         audit.check("quick chat", message.text, row.0 - 2 * inset, row.1);
@@ -253,7 +269,14 @@ fn every_static_label_fits_its_box() {
     assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
 }
 
-const LANDSCAPE_PHONES: [(i32, i32); 4] = [(844, 390), (667, 375), (568, 320), (932, 430)];
+const LANDSCAPE_PHONES: [(i32, i32); 6] = [
+    (844, 390),
+    (667, 375),
+    (568, 320),
+    (932, 430),
+    (640, 360),
+    (800, 360),
+];
 
 #[test]
 fn compact_screen_labels_fit_their_boxes() {
@@ -271,6 +294,10 @@ fn compact_screen_labels_fit_their_boxes() {
         let action = plan.action.expect("action");
         let tabs = plan.tabs.expect("tabs");
         let at = |what: &str| format!("{screen:?} {what}");
+        audit.check_hint(&at("action"), WAITING_PLAYER_HINT, action.w, action.h);
+        let half = (MENU_WIDTH * scale - metrics.gap() * scale) / 2;
+        let button = metrics.button() * scale;
+        audit.check_hint(&at("join"), MISSING_CODE_HINT, half, button);
         audit.check(&at("back"), "Retour", plan.back.w - iconed, plan.back.h);
         for label in ["Lancer", "Valider"] {
             audit.check(&at("action"), label, action.w - iconed, action.h);
@@ -315,12 +342,19 @@ fn compact_screen_labels_fit_their_boxes() {
             skin.confirm.h,
         );
         audit.check(&at("skin title"), "Apparence", skin.title.w, skin.title.h);
+        let shuffle = icon_side_label(
+            SHUFFLE_LABEL,
+            &skin.shuffle,
+            metrics,
+            audit.width(SHUFFLE_LABEL),
+        );
         audit.check(
             &at("skin"),
-            "Aléatoire",
+            shuffle,
             skin.shuffle.w - iconed,
             skin.shuffle.h,
         );
+        assert_eq!(shuffle.is_empty(), screen == (640, 360), "{screen:?}");
         for caption in option_captions(&Skin::default_for(0)) {
             let label = skin.rows[0].label;
             audit.check(&at("skin"), &caption, label.w, label.h);

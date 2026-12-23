@@ -67,6 +67,7 @@ mod tests {
     use crate::controls::BattleControls;
     use crate::input::{FrameInput, Key};
     use crate::setup::Seat;
+    use crate::spectator::{BarHit, bar_layout};
     use crate::test_game::{arena, game_in_action, game_in_time_choice};
     use sf_core::IVec2;
     use sf_game::{BotLevel, Game, GameSettings, Phase, TickInput};
@@ -99,6 +100,54 @@ mod tests {
         assert!(!FastForward::offered(&game_in_action(), &seats, false));
         assert!(!FastForward::offered(&bots_remain(), &seats, true));
         assert!(!FastForward::offered(&game_in_action(), &[BOT, BOT], true));
+    }
+
+    #[test]
+    fn speeds_need_a_match_left_to_bots() {
+        let spawns: Vec<IVec2> = [30, 60, 100, 130]
+            .into_iter()
+            .map(|x| IVec2 { x, y: 60 })
+            .collect();
+        let settings = GameSettings {
+            rounds_to_win: 1,
+            units_per_player: 1,
+            ..GameSettings::default()
+        };
+        let mut game = Game::with_spawns(settings, 4, &arena(), 1, &spawns);
+        let idle = TickInput::default();
+        for _ in 0..5000 {
+            if game.phase() == Phase::Action {
+                break;
+            }
+            game.step(&idle);
+        }
+        let one = [Seat::Human, BOT, BOT, BOT];
+        let two = [Seat::Human, Seat::Human, BOT, BOT];
+        assert!(!FastForward::offered(&game, &one, false));
+        game.forfeit(0);
+        assert!(FastForward::offered(&game, &one, false));
+        assert!(!FastForward::offered(&game, &one, true));
+        assert!(!FastForward::offered(&game, &two, false));
+        game.forfeit(2);
+        game.forfeit(3);
+        for _ in 0..5000 {
+            if game.phase() == Phase::MatchOver {
+                break;
+            }
+            game.step(&idle);
+        }
+        assert_eq!(game.phase(), Phase::MatchOver);
+        assert!(!FastForward::offered(&game, &one, false));
+        let screen = (844, 390);
+        let bar = bar_layout(screen, 2);
+        for x in 0..screen.0 {
+            for y in 0..screen.1 {
+                assert!(!matches!(
+                    bar.hit((x as f32, y as f32)),
+                    Some(BarHit::Speed(_))
+                ));
+            }
+        }
     }
 
     #[test]

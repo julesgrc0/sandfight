@@ -23,9 +23,10 @@ use crate::settings_screen::{
     SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset, thumb_rect,
 };
 use crate::setup::{
-    FALL_DAMAGE_LABEL, LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, SetupTab,
-    TURN_SECONDS_CHOICES, UNIT_CHOICES, WIND_LABEL, aim_guide_choice_label, season_choice_label,
-    seat_label, terrain_choice_label, turn_choice_label,
+    FALL_DAMAGE_LABEL, LocalSetup, MAX_SEATS, MISSING_CODE_HINT, SetupAction, SetupTab,
+    TURN_SECONDS_CHOICES, UNIT_CHOICES, WAITING_PLAYER_HINT, WIND_LABEL, aim_guide_choice_label,
+    offers_add_seat, offers_remove_seat, season_choice_label, seat_label, terrain_choice_label,
+    turn_choice_label,
 };
 use crate::theme::{raygui_color, theme};
 use crate::widget_style::{
@@ -990,6 +991,17 @@ impl UiResources {
         tint: Rgba,
     ) {
         let fitted = self.fit_in(text, rect, scale);
+        self.draw_lines(d, &fitted, rect, scale, tint);
+    }
+
+    fn draw_lines(
+        &self,
+        d: &mut impl RaylibDraw,
+        fitted: &FittedText,
+        rect: &ViewRect,
+        scale: i32,
+        tint: Rgba,
+    ) {
         let size = self.text_size(scale);
         let top = rect.y + (rect.h - size * fitted.line_count() as i32) / 2;
         for (index, line) in fitted.lines().enumerate() {
@@ -998,19 +1010,18 @@ impl UiResources {
         }
     }
 
+    fn draw_hint(&self, d: &mut impl RaylibDraw, text: &str, rect: &ViewRect, scale: i32) {
+        let fitted = self.fit_label(text, rect.w, scale);
+        self.draw_lines(d, &fitted, rect, scale, theme().text_dim);
+    }
+
     fn menu_button(&self, d: &mut impl RaylibDraw, rect: &ViewRect, button: &MenuButton) -> bool {
         let emphasis = if button.primary {
             Emphasis::Primary
         } else {
             Emphasis::Normal
         };
-        self.press(
-            d,
-            bounds(rect),
-            (button.label, button.icon),
-            emphasis,
-            button.enabled,
-        )
+        self.press(d, bounds(rect), (button.label, button.icon), emphasis, true)
     }
 
     pub(crate) fn draw_title(
@@ -1245,9 +1256,8 @@ impl UiResources {
         } else {
             SeasonMode::Off
         };
-        let label = season_choice_label(shown);
-        let seasons = MenuButton::new(&label).enabled(generated);
-        if self.menu_button(d, &plan.take().cell(metrics, 1, 0, 1), &seasons) {
+        let season_rect = plan.take().cell(metrics, 1, 0, 1);
+        if generated && self.button(d, bounds(&season_rect), &season_choice_label(shown)) {
             actions.push(SetupAction::Seasons(shown.next()));
         }
         let label_rect = plan.take().cell(metrics, 1, 0, 1);
@@ -1322,10 +1332,8 @@ impl UiResources {
                 if skin {
                     actions.push(SetupAction::Skin(index));
                 }
-            } else {
-                let free = MenuButton::new("Ajouter")
-                    .icon(Icon::Plus)
-                    .enabled(index == setup.seats.len());
+            } else if offers_add_seat(setup.seats.len(), index) {
+                let free = MenuButton::new("Ajouter").icon(Icon::Plus);
                 if self.menu_button(d, &rect, &free) {
                     actions.push(SetupAction::AddSeat);
                 }
@@ -1333,10 +1341,8 @@ impl UiResources {
         }
         plan.take();
         let rect = plan.take().cell(&metrics, 1, 0, 1);
-        let remove = MenuButton::new("Retirer")
-            .icon(Icon::Minus)
-            .enabled(setup.seats.len() > MIN_SEATS);
-        if self.menu_button(d, &rect, &remove) {
+        let remove = MenuButton::new("Retirer").icon(Icon::Minus);
+        if offers_remove_seat(setup.seats.len()) && self.menu_button(d, &rect, &remove) {
             actions.push(SetupAction::RemoveSeat);
         }
         plan.take();
@@ -1358,7 +1364,6 @@ impl UiResources {
 
 pub struct MenuButton<'a> {
     pub label: &'a str,
-    pub enabled: bool,
     pub icon: Option<Icon>,
     pub primary: bool,
 }
@@ -1367,7 +1372,6 @@ impl<'a> MenuButton<'a> {
     pub fn new(label: &'a str) -> Self {
         MenuButton {
             label,
-            enabled: true,
             icon: None,
             primary: false,
         }
@@ -1380,11 +1384,6 @@ impl<'a> MenuButton<'a> {
 
     pub fn primary(mut self) -> Self {
         self.primary = true;
-        self
-    }
-
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
         self
     }
 }
@@ -1670,10 +1669,10 @@ impl UiResources {
         let slot = plan.take();
         let start = slot.cell(&metrics, 2, 0, 1);
         let back = slot.cell(&metrics, 2, 1, 1);
-        let launch = MenuButton::new("Lancer la partie")
-            .primary()
-            .enabled(view.can_start);
-        if self.menu_button(d, &start, &launch) {
+        let launch = MenuButton::new("Lancer la partie").primary();
+        if !view.can_start {
+            self.draw_hint(d, WAITING_PLAYER_HINT, &start, scale);
+        } else if self.menu_button(d, &start, &launch) {
             actions.push(HostLobbyAction::Start);
         }
         if self.button(d, bounds(&back), "Retour") {
@@ -1725,10 +1724,10 @@ impl UiResources {
         let slot = plan.take();
         let join = slot.cell(&metrics, 2, 0, 1);
         let back = slot.cell(&metrics, 2, 1, 1);
-        let join_button = MenuButton::new("Rejoindre")
-            .primary()
-            .enabled(view.can_join);
-        if self.menu_button(d, &join, &join_button) {
+        let join_button = MenuButton::new("Rejoindre").primary();
+        if !view.can_join {
+            self.draw_hint(d, MISSING_CODE_HINT, &join, scale);
+        } else if self.menu_button(d, &join, &join_button) {
             action = Some(JoinFormAction::Join);
         }
         if self.button(d, bounds(&back), "Retour") {

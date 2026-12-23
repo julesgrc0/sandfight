@@ -1569,11 +1569,19 @@ impl BattleView {
             opacity: bar.opacity,
             scale,
         };
-        for (rect, icon, hit) in [
-            (layout.previous, Icon::ChevronLeft, BarHit::Previous),
-            (layout.next, Icon::ChevronRight, BarHit::Next),
-            (layout.eye, Icon::Eye, BarHit::Auto),
+        for (shown, rect, icon, hit) in [
+            (
+                layout.cycles,
+                layout.previous,
+                Icon::ChevronLeft,
+                BarHit::Previous,
+            ),
+            (layout.cycles, layout.next, Icon::ChevronRight, BarHit::Next),
+            (layout.recenters, layout.eye, Icon::Eye, BarHit::Auto),
         ] {
+            if !shown {
+                continue;
+            }
             let press = bar.presses.press(hit);
             draw_raised(d, rect, press, false, style, |d, body, glyph| {
                 ui.draw_glyph(d, body, icon, glyph, scale);

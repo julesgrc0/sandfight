@@ -6,6 +6,8 @@ use sf_assets::Team;
 use sf_assets::skin::{Headgear, Outfit, Skin, Visor};
 
 pub const WIDE_ZOOM: i32 = 3;
+const ICON_SLOT: i32 = 6 + 16;
+pub const SHUFFLE_LABEL: &str = "Aléatoire";
 pub const COMPACT_SHUFFLE_WIDTH: i32 = 88;
 const COMPACT_CAPTION_WIDTH: i32 = 170;
 const COMPACT_ZOOM: i32 = 2;
@@ -251,6 +253,20 @@ fn wide_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
         ),
         shuffle: bottom(0),
         confirm: bottom(2),
+    }
+}
+
+pub fn icon_side_label<'a>(
+    label: &'a str,
+    button: &Rect,
+    metrics: MenuMetrics,
+    text_width: i32,
+) -> &'a str {
+    let inset = metrics.text_pad().max(ICON_SLOT) * metrics.scale;
+    if text_width <= button.w - 2 * inset {
+        label
+    } else {
+        ""
     }
 }
 

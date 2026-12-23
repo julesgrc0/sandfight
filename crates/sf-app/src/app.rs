@@ -1744,8 +1744,8 @@ impl App {
         let items = menu_items(DEV_TOOLS);
         let labels: Vec<MenuButton> = items
             .iter()
-            .map(|(item, label, enabled)| {
-                let button = MenuButton::new(label).icon(item.icon()).enabled(*enabled);
+            .map(|(item, label)| {
+                let button = MenuButton::new(label).icon(item.icon());
                 if *item == MenuItem::Play {
                     button.primary()
                 } else {
@@ -1784,8 +1784,8 @@ impl App {
         let escape = self.escape_pressed;
         let mut labels: Vec<MenuButton> = PLAY_ITEMS
             .iter()
-            .map(|(item, label, enabled)| {
-                let button = MenuButton::new(label).icon(item.icon()).enabled(*enabled);
+            .map(|(item, label)| {
+                let button = MenuButton::new(label).icon(item.icon());
                 if *item == MenuItem::Local {
                     button.primary()
                 } else {
@@ -1811,7 +1811,7 @@ impl App {
         };
         self.play_click();
         match PLAY_ITEMS.get(index) {
-            Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
+            Some((item, _)) => self.dispatch(ScreenEvent::Menu(*item)),
             None => self.dispatch(ScreenEvent::Back),
         }
     }
@@ -1822,9 +1822,7 @@ impl App {
         let escape = self.escape_pressed;
         let mut labels: Vec<MenuButton> = DEV_ITEMS
             .iter()
-            .map(|(item, label, enabled)| {
-                MenuButton::new(label).icon(item.icon()).enabled(*enabled)
-            })
+            .map(|(item, label)| MenuButton::new(label).icon(item.icon()))
             .collect();
         labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
         let veil = self.veil();
@@ -1844,7 +1842,7 @@ impl App {
         };
         self.play_click();
         match DEV_ITEMS.get(index) {
-            Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
+            Some((item, _)) => self.dispatch(ScreenEvent::Menu(*item)),
             None => self.dispatch(ScreenEvent::Back),
         }
     }
@@ -2097,9 +2095,7 @@ impl App {
         let escape = self.escape_pressed;
         let mut labels: Vec<MenuButton> = ONLINE_ITEMS
             .iter()
-            .map(|(item, label, enabled)| {
-                MenuButton::new(label).icon(item.icon()).enabled(*enabled)
-            })
+            .map(|(item, label)| MenuButton::new(label).icon(item.icon()))
             .collect();
         labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
         let veil = self.veil();
@@ -2119,7 +2115,7 @@ impl App {
         };
         self.play_click();
         match ONLINE_ITEMS.get(index) {
-            Some((item, _, _)) => self.dispatch(ScreenEvent::Menu(*item)),
+            Some((item, _)) => self.dispatch(ScreenEvent::Menu(*item)),
             None => self.dispatch(ScreenEvent::Back),
         }
     }
@@ -3180,6 +3176,22 @@ impl App {
         let drag = run
             .drag
             .update(input.left_pressed, input.left_down, input.mouse, over_bar);
+        let living_count = run
+            .source
+            .as_ref()
+            .and_then(MatchSource::game)
+            .map_or(0, |game| living_players(game).len());
+        let offered_bar = bar.offering(living_count, run.spectator.mode());
+        if watching && !chat_was_open {
+            let clicked = offered_bar.hit(input.mouse).filter(|_| input.left_pressed);
+            let keys = run
+                .controls
+                .held_bar_buttons(&input, run.fast_forward.chosen());
+            run.bar_presses
+                .update(clicked, input.left_down, &keys, anim_dt);
+        } else {
+            run.bar_presses = BarPresses::default();
+        }
         if watching
             && !chat_was_open
             && let Some(game) = run.source.as_ref().and_then(MatchSource::game)
@@ -3193,7 +3205,7 @@ impl App {
             }
             run.fast_forward.step(run.controls.speed_step(&input));
             if input.left_pressed {
-                match bar.hit(input.mouse) {
+                match offered_bar.hit(input.mouse) {
                     Some(BarHit::Previous) => step = -1,
                     Some(BarHit::Next) => step = 1,
                     Some(BarHit::Auto) => auto = true,
@@ -3213,16 +3225,6 @@ impl App {
                 run.spectator.free();
                 run.pan_idle = 0.0;
             }
-        }
-        if watching && !chat_was_open {
-            let clicked = bar.hit(input.mouse).filter(|_| input.left_pressed);
-            let keys = run
-                .controls
-                .held_bar_buttons(&input, run.fast_forward.chosen());
-            run.bar_presses
-                .update(clicked, input.left_down, &keys, anim_dt);
-        } else {
-            run.bar_presses = BarPresses::default();
         }
         let mut control_input = input.clone();
         if watching {
@@ -3845,7 +3847,7 @@ impl App {
                 anim: &run.hud_anim,
                 menu_cursor: run.controls.menu_cursor(),
                 spectator: watching.then(|| BarView {
-                    layout: bar,
+                    layout: bar.offering(living_players(game).len(), run.spectator.mode()),
                     mode: run.spectator.mode(),
                     speed: run.fast_forward.chosen(),
                     presses: run.bar_presses,
