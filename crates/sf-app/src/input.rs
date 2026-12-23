@@ -234,7 +234,7 @@ pub enum Command {
 }
 
 pub const ARROW_PAN_CELLS: f32 = 4.0;
-const MAX_WHEEL: f32 = 3.0;
+pub const MAX_WHEEL: f32 = 3.0;
 
 impl FrameInput {
     pub fn zoom_sensitivity(&self, chosen: ZoomSensitivity) -> ZoomSensitivity {

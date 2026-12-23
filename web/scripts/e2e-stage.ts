@@ -635,6 +635,98 @@ await phoneKeyboard();
 await phoneLifts();
 await desktopFields();
 
+const WHEEL_AT = { x: 700, y: 450 };
+
+async function wheeled(page: Page, delta: number, times: number): Promise<Buffer> {
+	for (let i = 0; i < times; i += 1) await page.mouse.wheel(0, delta);
+	await page.waitForTimeout(1200);
+	return page.screenshot({ clip: TERRAIN_AREA });
+}
+
+const DRIFT = 8;
+
+async function alignedDifference(page: Page, before: Buffer, after: Buffer): Promise<number> {
+	return page.evaluate(
+		async ({ encoded, drift }) => {
+			const [first, second] = await Promise.all(
+				encoded.map(async (data) => {
+					const image = new Image();
+					image.src = `data:image/png;base64,${data}`;
+					await image.decode();
+					const copy = document.createElement('canvas');
+					copy.width = image.width;
+					copy.height = image.height;
+					const context = copy.getContext('2d')!;
+					context.drawImage(image, 0, 0);
+					return context.getImageData(0, 0, copy.width, copy.height);
+				})
+			);
+			let best = Infinity;
+			for (let dy = -drift; dy <= drift; dy += 1) {
+				for (let dx = -drift; dx <= drift; dx += 1) {
+					let changed = 0;
+					for (let y = drift; y < first.height - drift; y += 1) {
+						for (let x = drift; x < first.width - drift; x += 1) {
+							const i = (y * first.width + x) * 4;
+							const j = ((y + dy) * first.width + x + dx) * 4;
+							if (
+								Math.abs(first.data[i] - second.data[j]) > 24 ||
+								Math.abs(first.data[i + 1] - second.data[j + 1]) > 24
+							)
+								changed += 1;
+						}
+					}
+					best = Math.min(best, changed);
+				}
+			}
+			return best;
+		},
+		{ encoded: [before.toString('base64'), after.toString('base64')], drift: DRIFT }
+	);
+}
+
+async function desktopWheel() {
+	const context = await browser.newContext({
+		viewport: { width: 1280, height: 720 },
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	await loaded(page);
+	for (const [x, y] of DESKTOP_PATH_TO_SANDBOX) await click(page, x, y);
+	await click(page, PAUSE_SIMULATION.x, PAUSE_SIMULATION.y);
+	await page.mouse.move(WHEEL_AT.x, WHEEL_AT.y);
+	const widest = async () => {
+		for (let i = 0; i < 8; i += 1) {
+			await page.mouse.wheel(0, 100);
+			await page.waitForTimeout(80);
+		}
+		return wheeled(page, 100, 1);
+	};
+	const rest = await widest();
+	const nudged = await differingPixels(page, rest, await wheeled(page, -4, 10));
+	expect('molette: dix pas de 4 px ne zooment pas', nudged < 200, nudged);
+
+	const fromRest = async (delta: number, times: number) => {
+		await widest();
+		return wheeled(page, delta, times);
+	};
+	const notch = await fromRest(-100, 1);
+	const moved = await differingPixels(page, rest, notch);
+	expect('molette: un cran de 100 px zoome', moved > 2000, moved);
+
+	const added = await alignedDifference(page, notch, await fromRest(-4, 25));
+	expect('molette: 100 px en petits pas valent un cran', added < 4000, added);
+
+	const large = await alignedDifference(page, notch, await fromRest(-120, 1));
+	expect('molette: un cran de 120 px change un seul niveau', large < 4000, large);
+
+	const further = await alignedDifference(page, notch, await wheeled(page, -100, 1));
+	expect('molette: un second cran zoome encore', further > 8000, further);
+	await context.close();
+}
+
+await desktopWheel();
+
 await browser.close();
 if (failures.length > 0) {
 	console.error(failures.join('\n'));

@@ -54,4 +54,8 @@ pub fn read_text_fields() -> Option<NativeText> {
     None
 }
 
+pub fn wheel_delta(fallback: f32) -> f32 {
+    fallback
+}
+
 pub fn leave() {}

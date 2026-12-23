@@ -376,6 +376,34 @@ addToLibrary({
   sf_user_gestured__sig: 'i',
   sf_user_gestured: () => (!navigator.userActivation || navigator.userActivation.hasBeenActive ? 1 : 0),
 
+  $SFWHEEL: {
+    pending: 0,
+    canvas: null,
+    pixelsPerNotch: 100,
+    linesPerNotch: 3,
+    notches(event) {
+      const units = [SFWHEEL.pixelsPerNotch, SFWHEEL.linesPerNotch, 1][event.deltaMode] || 1;
+      return Math.max(-1, Math.min(1, event.deltaY / units));
+    },
+    watch() {
+      const canvas = Module['canvas'];
+      if (!canvas || SFWHEEL.canvas === canvas) {
+        return;
+      }
+      SFWHEEL.canvas = canvas;
+      canvas.addEventListener('wheel', (event) => (SFWHEEL.pending -= SFWHEEL.notches(event)), { passive: true });
+    },
+  },
+
+  sf_wheel_delta__deps: ['$SFWHEEL'],
+  sf_wheel_delta__sig: 'f',
+  sf_wheel_delta: () => {
+    SFWHEEL.watch();
+    const pending = SFWHEEL.pending;
+    SFWHEEL.pending = 0;
+    return pending;
+  },
+
   sf_keyboard_declared__sig: 'i',
   sf_keyboard_declared: () => (window.sandfightHardware && window.sandfightHardware.keyboard ? 1 : 0),
 

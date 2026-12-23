@@ -17,6 +17,7 @@ unsafe extern "C" {
     fn sf_pointer_coarse() -> c_int;
     fn sf_user_gestured() -> c_int;
     fn sf_keyboard_declared() -> c_int;
+    fn sf_wheel_delta() -> f32;
     fn sf_text_available() -> c_int;
     fn sf_text_show(fields: *const c_char);
     fn sf_text_hide();
@@ -69,6 +70,10 @@ fn page_string(read: unsafe extern "C" fn(*mut u8, c_int) -> c_int) -> String {
     }
     let length = (written.max(0) as usize).min(buffer.len());
     String::from_utf8_lossy(&buffer[..length]).into_owned()
+}
+
+pub fn wheel_delta(_fallback: f32) -> f32 {
+    unsafe { sf_wheel_delta() }
 }
 
 pub fn leave() {

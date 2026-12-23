@@ -107,7 +107,7 @@ use crate::ui::{
 };
 use crate::volume::Volume;
 use crate::weather::{Weather, WeatherKind};
-use crate::zoom_sensitivity::ZoomAccumulator;
+use crate::zoom_sensitivity::{ZoomAccumulator, zoom_amount};
 use raylib::prelude::*;
 use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
@@ -556,6 +556,7 @@ pub struct App {
     touch: TouchRuntime,
     keyboard: KeyboardPresence,
     zoom_wheel: ZoomAccumulator,
+    device_wheel: f32,
     settings: Settings,
     settings_state: SettingsState,
     audio: Option<SoundBank>,
@@ -685,6 +686,7 @@ impl App {
             touch: TouchRuntime::new(coarse),
             keyboard: KeyboardPresence::default(),
             zoom_wheel: ZoomAccumulator::default(),
+            device_wheel: 0.0,
             settings,
             settings_state: SettingsState::default(),
             audio,
@@ -1270,6 +1272,7 @@ impl App {
             self.follow_launch_link();
         }
         self.update_backdrop();
+        self.device_wheel = platform::wheel_delta(self.rl.get_mouse_wheel_move());
         let reveal = self.reveal();
         self.ui.set_reveal(reveal);
         let back = platform::take_back_press();
@@ -2693,7 +2696,8 @@ impl App {
 
     fn wheel_steps(&mut self, wheel: f32, input: &FrameInput, dt: f32) -> i32 {
         let sensitivity = input.zoom_sensitivity(self.settings.zoom_sensitivity);
-        self.zoom_wheel.push(wheel, sensitivity, dt)
+        let amount = zoom_amount(wheel, self.device_wheel, input.pinched);
+        self.zoom_wheel.push(amount, sensitivity, dt)
     }
 
     fn play_click(&self) {

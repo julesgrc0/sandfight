@@ -261,6 +261,10 @@ pub(super) fn write_ready() {
     }
 }
 
+pub fn wheel_delta(fallback: f32) -> f32 {
+    fallback
+}
+
 pub fn leave() {
     let Some(app) = app() else {
         return;
