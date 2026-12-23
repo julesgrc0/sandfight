@@ -99,19 +99,52 @@ async function collect(seconds: number, label: string, shots: number[]) {
 	};
 }
 
+async function changedShare(before: Buffer, after: Buffer): Promise<number> {
+	return page.evaluate(
+		async ([first, second]) => {
+			const pixels = async (data: string) => {
+				const bytes = Uint8Array.from(atob(data), (character) => character.charCodeAt(0));
+				const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+				const context = new OffscreenCanvas(bitmap.width, bitmap.height).getContext('2d')!;
+				context.drawImage(bitmap, 0, 0);
+				return context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+			};
+			const a = await pixels(first);
+			const b = await pixels(second);
+			let changed = 0;
+			for (let i = 0; i < a.length; i += 4) {
+				const difference =
+					Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+				if (difference > 48) changed += 1;
+			}
+			return changed / (a.length / 4);
+		},
+		[before.toString('base64'), after.toString('base64')] as const
+	);
+}
+
 const results = [];
 
-await load('/play');
-await page.waitForTimeout(2000);
-results.push(await collect(menuSeconds, 'accueil', [menuSeconds - 1]));
+try {
+	await load('/play');
+	await page.waitForTimeout(2000);
+	results.push(await collect(menuSeconds, 'accueil', [menuSeconds - 1]));
 
-await page.keyboard.press('Enter');
-await page.waitForTimeout(1000);
-results.push(await collect(menuSeconds, 'menu-jouer', [menuSeconds - 1]));
+	const home = await page.screenshot();
+	await page.keyboard.press('Enter', { delay: 150 });
+	await page.waitForTimeout(500);
+	await page.keyboard.press('Enter', { delay: 150 });
+	await page.waitForTimeout(1000);
+	const share = await changedShare(home, await page.screenshot());
+	if (share < 0.2) {
+		throw new Error(`le menu Jouer ne s'est pas ouvert (${(share * 100).toFixed(1)} % de l'image a changé)`);
+	}
+	results.push(await collect(menuSeconds, 'menu-jouer', [menuSeconds - 1]));
 
-await load('/play?stress');
-await page.waitForTimeout(3000);
-results.push(await collect(matchSeconds, 'partie-bots', [10, 30, matchSeconds - 2]));
-
-await browser.close();
+	await load('/play?stress');
+	await page.waitForTimeout(3000);
+	results.push(await collect(matchSeconds, 'partie-bots', [10, 30, matchSeconds - 2]));
+} finally {
+	await browser.close();
+}
 console.log(JSON.stringify(results, null, 2));
