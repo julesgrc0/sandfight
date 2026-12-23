@@ -3,6 +3,7 @@ use crate::gamepad::PadBindings;
 use crate::graphics::GraphicsSettings;
 use crate::touch_settings::TouchSettings;
 use crate::volume::Volume;
+use crate::zoom_sensitivity::ZoomSensitivity;
 use serde::{Deserialize, Deserializer, Serialize};
 use sf_assets::skin::Skin;
 #[cfg(not(target_os = "emscripten"))]
@@ -23,6 +24,8 @@ pub struct Settings {
     pub touch: TouchSettings,
     #[serde(deserialize_with = "lenient_volume")]
     pub volume: Volume,
+    #[serde(deserialize_with = "lenient_zoom_sensitivity")]
+    pub zoom_sensitivity: ZoomSensitivity,
     #[serde(deserialize_with = "lenient_skins")]
     pub skins: SkinSettings,
     pub player_bubbles: bool,
@@ -68,6 +71,13 @@ fn lenient_volume<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Volume, 
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
+fn lenient_zoom_sensitivity<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<ZoomSensitivity, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 fn lenient_touch<'de, D: Deserializer<'de>>(deserializer: D) -> Result<TouchSettings, D::Error> {
     let value = serde_json::Value::deserialize(deserializer)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
@@ -82,6 +92,7 @@ impl Default for Settings {
             graphics: GraphicsSettings::default(),
             touch: TouchSettings::default(),
             volume: Volume::default(),
+            zoom_sensitivity: ZoomSensitivity::default(),
             skins: SkinSettings::default(),
             player_bubbles: false,
         }
@@ -341,6 +352,34 @@ mod tests {
             [Key::Enter]
         );
         assert_eq!(Settings::parse("{}").unwrap(), Settings::default());
+    }
+
+    #[test]
+    fn old_settings_files_get_the_default() {
+        let loaded = Settings::parse(r#"{"version":1,"volume":"Half"}"#).unwrap();
+        assert_eq!(loaded.zoom_sensitivity.percent(), 100);
+        assert_eq!(loaded.volume, Volume::Half);
+    }
+
+    #[test]
+    fn a_damaged_value_falls_back_to_the_default() {
+        for value in [r#""fast""#, "-5", "1.5", "null", "[1]"] {
+            let text = format!(r#"{{"zoom_sensitivity":{value},"volume":"Half"}}"#);
+            let loaded = Settings::parse(&text).unwrap();
+            assert_eq!(loaded.zoom_sensitivity.percent(), 100, "{value}");
+            assert_eq!(loaded.volume, Volume::Half);
+        }
+        let high = Settings::parse(r#"{"zoom_sensitivity":5000}"#).unwrap();
+        assert_eq!(high.zoom_sensitivity.percent(), 300);
+    }
+
+    #[test]
+    fn the_zoom_sensitivity_round_trips() {
+        let settings = Settings {
+            zoom_sensitivity: ZoomSensitivity::from_percent(175),
+            ..Settings::default()
+        };
+        assert_eq!(Settings::parse(&settings.to_json()).unwrap(), settings);
     }
 
     #[test]

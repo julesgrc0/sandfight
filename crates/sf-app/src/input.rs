@@ -1,3 +1,4 @@
+use crate::zoom_sensitivity::ZoomSensitivity;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 macro_rules! keys {
@@ -207,6 +208,7 @@ pub struct FrameInput {
     pub mouse: (f32, f32),
     pub mouse_delta: (f32, f32),
     pub wheel: f32,
+    pub pinched: bool,
     pub left_down: bool,
     pub left_pressed: bool,
     pub right_down: bool,
@@ -223,7 +225,7 @@ pub enum Command {
     TogglePause,
     Step,
     ToggleStats,
-    Zoom(i32),
+    Zoom(f32),
     PanScreen(f32, f32),
     PanCells(f32, f32),
     BrushBigger,
@@ -232,6 +234,17 @@ pub enum Command {
 }
 
 pub const ARROW_PAN_CELLS: f32 = 4.0;
+const MAX_WHEEL: f32 = 3.0;
+
+impl FrameInput {
+    pub fn zoom_sensitivity(&self, chosen: ZoomSensitivity) -> ZoomSensitivity {
+        if self.pinched {
+            ZoomSensitivity::default()
+        } else {
+            chosen
+        }
+    }
+}
 
 const PRESSED_COMMANDS: [(Key, Command); 6] = [
     (Key::F3, Command::ToggleStats),
@@ -265,7 +278,7 @@ pub fn commands(input: &FrameInput, pointer_over_ui: bool) -> Vec<Command> {
         commands.push(Command::PanScreen(input.mouse_delta.0, input.mouse_delta.1));
     }
     if input.wheel != 0.0 && !pointer_over_ui {
-        commands.push(Command::Zoom(input.wheel.signum() as i32));
+        commands.push(Command::Zoom(input.wheel.clamp(-MAX_WHEEL, MAX_WHEEL)));
     }
     commands
 }
@@ -374,10 +387,21 @@ mod tests {
             wheel: 1.0,
             ..FrameInput::default()
         };
-        assert_eq!(commands(&input, false), [Command::Zoom(1)]);
+        assert_eq!(commands(&input, false), [Command::Zoom(1.0)]);
         assert!(commands(&input, true).is_empty());
         input.wheel = -2.5;
-        assert_eq!(commands(&input, false), [Command::Zoom(-1)]);
+        assert_eq!(commands(&input, false), [Command::Zoom(-2.5)]);
+        input.wheel = 7.0;
+        assert_eq!(commands(&input, false), [Command::Zoom(3.0)]);
+    }
+
+    #[test]
+    fn a_pinch_step_is_not_scaled_twice() {
+        let chosen = ZoomSensitivity::from_percent(25);
+        let mut input = FrameInput::default();
+        assert_eq!(input.zoom_sensitivity(chosen), chosen);
+        input.pinched = true;
+        assert_eq!(input.zoom_sensitivity(chosen), ZoomSensitivity::default());
     }
 
     #[test]

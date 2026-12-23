@@ -11,6 +11,7 @@ use crate::touch::{
 use crate::touch_settings::{PadOpacity, TouchControls};
 use crate::ui::UiResources;
 use crate::widget_style::{SHADOW, border, button_shadow};
+use crate::zoom_sensitivity::ZoomSensitivity;
 use raylib::prelude::*;
 use sf_assets::{Icon, Rgba};
 
@@ -194,6 +195,10 @@ impl TouchRuntime {
 
     pub fn shown(&self) -> bool {
         self.shown
+    }
+
+    pub fn set_zoom_sensitivity(&mut self, sensitivity: ZoomSensitivity) {
+        self.tracker.set_zoom_sensitivity(sensitivity);
     }
 
     pub fn frame(&self) -> &TouchFrame {

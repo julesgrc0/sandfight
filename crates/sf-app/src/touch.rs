@@ -3,6 +3,7 @@ use crate::hardware::Hardware;
 use crate::input::FrameInput;
 use crate::layout::Rect;
 use crate::touch_settings::TouchControls;
+use crate::zoom_sensitivity::ZoomSensitivity;
 use std::collections::HashMap;
 
 pub type Point = (f32, f32);
@@ -364,6 +365,7 @@ impl TouchFrame {
         frame.right_pressed = false;
         frame.right_released = false;
         frame.wheel = self.field.wheel;
+        frame.pinched = self.field.wheel != 0.0;
     }
 }
 
@@ -376,6 +378,7 @@ pub struct TouchTracker {
     previous_actions: Vec<Action>,
     previous_centroid: Option<Point>,
     pinch_reference: Option<f32>,
+    zoom_sensitivity: ZoomSensitivity,
     gesture_spent: bool,
     field_was_down: bool,
 }
@@ -409,6 +412,10 @@ fn midpoint(a: Point, b: Point) -> Point {
 }
 
 impl TouchTracker {
+    pub fn set_zoom_sensitivity(&mut self, sensitivity: ZoomSensitivity) {
+        self.zoom_sensitivity = sensitivity;
+    }
+
     pub fn update(&mut self, points: &[TouchPoint], pad: Option<&PadContext>) -> TouchFrame {
         self.forget_lifted(points);
         for point in points {
@@ -538,10 +545,11 @@ impl TouchTracker {
             return 0.0;
         }
         let ratio = spread / reference;
-        if ratio >= PINCH_STEP {
+        let step = PINCH_STEP.powf(100.0 / f32::from(self.zoom_sensitivity.percent()));
+        if ratio >= step {
             self.pinch_reference = Some(spread);
             1.0
-        } else if ratio <= 1.0 / PINCH_STEP {
+        } else if ratio <= 1.0 / step {
             self.pinch_reference = Some(spread);
             -1.0
         } else {
@@ -1095,6 +1103,35 @@ mod tests {
         assert!(!lifted.field.left_down);
         let again = run(&mut tracker, &layout, &[touch(3, 300.0, 100.0)]);
         assert!(again.field.left_pressed);
+    }
+
+    fn pinched(percent: u16, spread: f32) -> f32 {
+        let layout = layout();
+        let mut tracker = TouchTracker::default();
+        tracker.set_zoom_sensitivity(ZoomSensitivity::from_percent(percent));
+        run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 100.0, 150.0), touch(2, 200.0, 150.0)],
+        );
+        run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 100.0, 150.0), touch(2, 100.0 + spread, 150.0)],
+        )
+        .field
+        .wheel
+    }
+
+    #[test]
+    fn the_pinch_follows_the_sensitivity() {
+        assert_eq!(pinched(100, 130.0), 1.0);
+        assert_eq!(pinched(50, 130.0), 0.0);
+        assert_eq!(pinched(50, 160.0), 1.0);
+        assert_eq!(pinched(200, 115.0), 1.0);
+        assert_eq!(pinched(100, 115.0), 0.0);
+        assert_eq!(pinched(50, 62.0), -1.0);
+        assert_eq!(pinched(50, 70.0), 0.0);
     }
 
     #[test]

@@ -75,7 +75,7 @@ use crate::season_view::{BANNER_SECONDS, draw_banner};
 use crate::settings::{self, Settings};
 use crate::settings_screen::{
     DragInput, SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, page_first_row,
-    released_notice, scrolled, settings_layout, thumb_rect,
+    released_notice, scrolled, settings_layout, thumb_rect, zoom_slider_track,
 };
 use crate::setup::{LocalSetup, Seat};
 use crate::skin_preview::SkinPreviews;
@@ -103,6 +103,7 @@ use crate::ui::{
 };
 use crate::volume::Volume;
 use crate::weather::{Weather, WeatherKind};
+use crate::zoom_sensitivity::ZoomAccumulator;
 use raylib::prelude::*;
 use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
@@ -602,6 +603,7 @@ pub struct App {
     nav_screen: Option<std::mem::Discriminant<Screen>>,
     touch: TouchRuntime,
     keyboard: KeyboardPresence,
+    zoom_wheel: ZoomAccumulator,
     settings: Settings,
     settings_state: SettingsState,
     audio: Option<SoundBank>,
@@ -728,6 +730,7 @@ impl App {
             nav_screen: None,
             touch: TouchRuntime::default(),
             keyboard: KeyboardPresence::default(),
+            zoom_wheel: ZoomAccumulator::default(),
             settings,
             settings_state: SettingsState::default(),
             audio,
@@ -1307,6 +1310,17 @@ impl App {
             .update(self.rl.is_key_down(KeyboardKey::KEY_ESCAPE));
         self.poll_pad();
         self.detect_hardware();
+        self.touch
+            .set_zoom_sensitivity(self.settings.zoom_sensitivity);
+        if !matches!(
+            self.screen,
+            Screen::Sandbox | Screen::Build | Screen::Battle
+        ) {
+            self.zoom_wheel.reset();
+        }
+        if !matches!(self.screen, Screen::Settings(_)) && self.settings_state.slider.release() {
+            self.commit_settings();
+        }
         match self.screen.clone() {
             Screen::Menu => self.frame_menu(),
             Screen::PlayMenu => self.frame_play_menu(),
@@ -2337,13 +2351,24 @@ impl App {
                 }
             }
         }
+        let shown_row = clamp_first_row(first_row, total, visible);
+        let zoom_track = zoom_slider_track(tab, &layout, shown_row);
+        let slider = self.settings_state.slider.step(
+            zoom_track.as_ref(),
+            input.mouse,
+            input.left_pressed,
+            input.left_down,
+        );
+        let sliding = self.settings_state.slider.held() || slider.released;
         let mut list_dragged = false;
         if self.coarse && total > visible {
             let step = self.settings_state.drag.step(&DragInput {
                 pointer: input.mouse,
                 pressed: input.left_pressed,
                 down: input.left_down,
-                in_list: layout.list.contains(input.mouse) && !layout.bar_hit.contains(input.mouse),
+                in_list: !sliding
+                    && layout.list.contains(input.mouse)
+                    && !layout.bar_hit.contains(input.mouse),
                 pitch: layout.row_pitch,
                 first: first_row,
                 total,
@@ -2373,16 +2398,27 @@ impl App {
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
-        if list_dragged {
+        if list_dragged || sliding {
             d.gui_lock();
         }
-        let actions = self.ui.draw_settings(&mut d, screen, scale, &view);
+        let mut actions = self.ui.draw_settings(&mut d, screen, scale, &view);
         d.gui_unlock();
         draw_veil(&mut d, screen, veil);
         drop(d);
+        actions.extend(
+            slider
+                .value
+                .filter(|&value| value != self.settings.zoom_sensitivity)
+                .map(SettingsAction::SetZoomSensitivity),
+        );
         for action in actions {
-            self.play_click();
+            if !matches!(action, SettingsAction::SetZoomSensitivity(_)) {
+                self.play_click();
+            }
             match action {
+                SettingsAction::SetZoomSensitivity(value) => {
+                    self.settings.zoom_sensitivity = value;
+                }
                 SettingsAction::Tab(tab) => {
                     self.settings_state.tab = tab;
                     self.settings_state.first_row = 0;
@@ -2428,6 +2464,9 @@ impl App {
                     return;
                 }
             }
+        }
+        if slider.released {
+            self.commit_settings();
         }
     }
 
@@ -2486,9 +2525,10 @@ impl App {
         let grid_size = (self.sandbox.world().width(), self.sandbox.world().height());
 
         let mut key_pan = (0.0, 0.0);
+        let mut wheel = 0.0;
         for command in commands(&input, over_ui) {
             match command {
-                Command::Zoom(steps) => self.camera.zoom_by(steps, viewport_mouse, viewport_size),
+                Command::Zoom(amount) => wheel = amount,
                 Command::PanScreen(dx, dy) => self.camera.pan_screen((dx, dy)),
                 Command::PanCells(dx, dy) => {
                     key_pan.0 += dx / ARROW_PAN_CELLS;
@@ -2501,6 +2541,11 @@ impl App {
                 Command::BrushBigger => self.brush.bigger(),
                 Command::BrushSmaller => self.brush.smaller(),
             }
+        }
+        let wheel_steps = self.wheel_steps(wheel, &input, dt);
+        if wheel_steps != 0 {
+            self.camera
+                .zoom_by(wheel_steps, viewport_mouse, viewport_size);
         }
         self.camera.step(
             motion_dt(dt, self.settings.graphics.animations),
@@ -2657,6 +2702,11 @@ impl App {
         outcome
     }
 
+    fn wheel_steps(&mut self, wheel: f32, input: &FrameInput, dt: f32) -> i32 {
+        let sensitivity = input.zoom_sensitivity(self.settings.zoom_sensitivity);
+        self.zoom_wheel.push(wheel, sensitivity, dt)
+    }
+
     fn play_click(&self) {
         if let Some(audio) = &self.audio {
             audio.click();
@@ -2740,6 +2790,7 @@ impl App {
             current
         };
         if run.acknowledged != Some(current) {
+            self.zoom_wheel.reset();
             if run.card_for != Some(current) {
                 run.card_for = Some(current);
                 self.panel_view = PanelView::default();
@@ -2779,13 +2830,19 @@ impl App {
             input.mouse.0 - ui.viewport.x as f32,
             input.mouse.1 - ui.viewport.y as f32,
         );
+        let mut wheel = 0.0;
         for command in commands(&input, over_ui) {
             match command {
-                Command::Zoom(steps) => run.camera.zoom_by(steps, viewport_mouse, viewport_size),
+                Command::Zoom(amount) => wheel = amount,
                 Command::PanScreen(dx, dy) => run.camera.pan_screen((dx, dy)),
                 Command::ToggleStats => self.toggle_stats(),
                 _ => {}
             }
+        }
+        let wheel_steps = self.wheel_steps(wheel, &input, dt);
+        if wheel_steps != 0 {
+            run.camera
+                .zoom_by(wheel_steps, viewport_mouse, viewport_size);
         }
         let key_zoom = run.controls.zoom_steps(&input);
         if key_zoom != 0 {
@@ -3055,16 +3112,12 @@ impl App {
         run.clock += dt;
         run.pan_idle += dt;
         let mut panned = false;
-        let mut zoomed = false;
+        let mut wheel = 0.0;
+        self.zoom_wheel
+            .follow_menu(run.controls.menu_open() || run.chat.is_open());
         for command in commands(&input, false) {
             match command {
-                Command::Zoom(steps) => {
-                    zoomed |= steps != 0;
-                    let wheel = ZoomSource::Wheel;
-                    if zoom_camera(&mut run.camera, steps, wheel, input.mouse, screen) {
-                        run.pan_idle = 0.0;
-                    }
-                }
+                Command::Zoom(amount) => wheel = amount,
                 Command::PanScreen(dx, dy) => {
                     run.camera.pan_screen((dx, dy));
                     run.pan_idle = 0.0;
@@ -3076,6 +3129,12 @@ impl App {
                 Command::ToggleStats => self.toggle_stats(),
                 _ => {}
             }
+        }
+        let wheel_steps = self.wheel_steps(wheel, &input, dt);
+        let mut zoomed = wheel_steps != 0;
+        let source = ZoomSource::Wheel;
+        if zoom_camera(&mut run.camera, wheel_steps, source, input.mouse, screen) {
+            run.pan_idle = 0.0;
         }
         let over_bar = bar.contains(input.mouse) || chat_was_open;
         let drag = run

@@ -1,10 +1,11 @@
 use crate::bindings::{ALL_ACTIONS, Action, SLOTS, displayable_glyph};
 use crate::compact_plan::{compact_plan, is_compact};
-use crate::general_settings::GENERAL_OPTIONS;
+use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::graphics::{PRESETS, Preset, options};
 use crate::input::Key;
 use crate::layout::Rect;
 use crate::menu_plan::MenuMetrics;
+use crate::zoom_sensitivity::{SliderDrag, slider_parts};
 
 pub const PANEL_WIDTH: i32 = 400;
 const MARGIN_TOP: i32 = 6;
@@ -69,6 +70,7 @@ pub struct SettingsState {
     pub notice: Option<(String, f64)>,
     pub bar_held: bool,
     pub drag: ListDrag,
+    pub slider: SliderDrag,
 }
 
 impl Default for SettingsState {
@@ -80,6 +82,7 @@ impl Default for SettingsState {
             notice: None,
             bar_held: false,
             drag: ListDrag::default(),
+            slider: SliderDrag::default(),
         }
     }
 }
@@ -448,6 +451,24 @@ impl SettingsLayout {
             right,
         }
     }
+}
+
+pub fn zoom_slider_track(
+    tab: SettingsTab,
+    layout: &SettingsLayout,
+    first_row: usize,
+) -> Option<Rect> {
+    if tab != SettingsTab::General {
+        return None;
+    }
+    let index = GENERAL_OPTIONS
+        .iter()
+        .position(|option| *option == GeneralOption::ZoomSensitivity)?;
+    let visible_index = index
+        .checked_sub(first_row)
+        .filter(|&row| row < layout.visible_rows)?;
+    let value = layout.option_rects(visible_index).value;
+    Some(slider_parts(&value, layout.scale).0)
 }
 
 pub fn clamp_first_row(first: usize, total: usize, visible: usize) -> usize {
@@ -948,7 +969,7 @@ mod tests {
     fn every_tab_has_a_label_and_rows() {
         let labels: Vec<_> = SETTINGS_TABS.iter().map(|tab| tab.label()).collect();
         assert_eq!(labels, ["Général", "Graphismes", "Clavier", "Manette"]);
-        assert_eq!(SettingsTab::General.row_count(false), 5);
+        assert_eq!(SettingsTab::General.row_count(false), 6);
         assert_eq!(SettingsTab::Graphics.row_count(false), 9);
         assert_eq!(SettingsTab::Graphics.row_count(true), 8);
         assert_eq!(SettingsTab::Keyboard.row_count(false), ALL_ACTIONS.len());
@@ -962,6 +983,17 @@ mod tests {
         let (_, buttons) = layout.row_rects(0);
         assert!(buttons[0].w >= 100);
         assert!(buttons[0].x + buttons[0].w < buttons[1].x);
+    }
+
+    #[test]
+    fn the_zoom_slider_follows_its_row() {
+        let layout = settings_layout(SettingsTab::General, (1280, 720), 2, false, false);
+        let track = zoom_slider_track(SettingsTab::General, &layout, 0).unwrap();
+        assert_eq!(track.y, layout.option_rects(1).value.y);
+        let scrolled = zoom_slider_track(SettingsTab::General, &layout, 1).unwrap();
+        assert_eq!(scrolled.y, layout.option_rects(0).value.y);
+        assert_eq!(zoom_slider_track(SettingsTab::General, &layout, 2), None);
+        assert_eq!(zoom_slider_track(SettingsTab::Graphics, &layout, 0), None);
     }
 
     #[test]

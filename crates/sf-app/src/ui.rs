@@ -31,6 +31,7 @@ use crate::theme::{raygui_color, theme};
 use crate::widget_style::{
     ButtonLook, Emphasis, SHADOW, WidgetState, border, button_look, card_shadow, handle_position,
 };
+use crate::zoom_sensitivity::{ZoomSensitivity, knob_side, slider_parts};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize, SeasonMode, TerrainMode};
@@ -1896,6 +1897,7 @@ pub enum SettingsAction {
     ChoosePreset(Preset),
     StepOption(GraphicsOption, i32),
     StepGeneral(GeneralOption, i32),
+    SetZoomSensitivity(ZoomSensitivity),
     Defaults,
     Back,
 }
@@ -1904,6 +1906,7 @@ struct OptionRow<'a> {
     visible_index: usize,
     label: &'a str,
     value: &'a str,
+    slider: Option<ZoomSensitivity>,
     previous: SettingsAction,
     next: SettingsAction,
 }
@@ -2009,6 +2012,7 @@ impl UiResources {
             visible_index,
             label: label_text,
             value: value_text,
+            slider,
             previous,
             next,
         } = row;
@@ -2027,12 +2031,54 @@ impl UiResources {
         if self.icon_button(d, &left, Icon::ChevronLeft, false, scale) {
             actions.push(previous);
         }
-        if self.button(d, bounds(&value), value_text) {
+        let activated = match slider {
+            Some(sensitivity) => self.zoom_slider(d, &value, sensitivity, scale),
+            None => self.button(d, bounds(&value), value_text),
+        };
+        if activated {
             actions.push(next);
         }
         if self.icon_button(d, &right, Icon::ChevronRight, false, scale) {
             actions.push(next);
         }
+    }
+
+    fn zoom_slider(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        sensitivity: ZoomSensitivity,
+        scale: i32,
+    ) -> bool {
+        let colors = theme();
+        let (focused, activated) = self.nav_zone(bounds(rect));
+        let (track, text) = slider_parts(rect, scale);
+        let edge = border(scale);
+        d.draw_rectangle(
+            track.x,
+            track.y + (track.h - edge) / 2,
+            track.w,
+            edge,
+            self.tint(colors.text_dim),
+        );
+        let side = knob_side(&track);
+        let handle = ViewRect {
+            x: handle_position(track.x, track.w, side, sensitivity.fraction()),
+            y: track.y + (track.h - side) / 2,
+            w: side,
+            h: side,
+        };
+        let mut state = self.pointer_state(bounds(&track));
+        if focused && state == WidgetState::Idle {
+            state = WidgetState::Hover;
+        }
+        let look = self.look_of(state, Emphasis::Normal);
+        self.paint_box(d, &handle, &look);
+        self.draw_centered(d, &sensitivity.label(), &text, scale, colors.text);
+        if focused {
+            self.focus_ring(d, rect);
+        }
+        activated
     }
 
     fn draw_scroll_bar(
@@ -2070,6 +2116,8 @@ impl UiResources {
                 visible_index,
                 label: option.label(),
                 value: value.as_str(),
+                slider: (*option == GeneralOption::ZoomSensitivity)
+                    .then_some(view.settings.zoom_sensitivity),
                 previous: SettingsAction::StepGeneral(*option, -1),
                 next: SettingsAction::StepGeneral(*option, 1),
             };
@@ -2103,6 +2151,7 @@ impl UiResources {
                     visible_index,
                     label: "Préréglage",
                     value: current.label(),
+                    slider: None,
                     previous: SettingsAction::ChoosePreset(cycle_preset(current, -1)),
                     next: SettingsAction::ChoosePreset(cycle_preset(current, 1)),
                 };
@@ -2117,6 +2166,7 @@ impl UiResources {
                 visible_index,
                 label: option.label(),
                 value: value.as_str(),
+                slider: None,
                 previous: SettingsAction::StepOption(*option, -1),
                 next: SettingsAction::StepOption(*option, 1),
             };
