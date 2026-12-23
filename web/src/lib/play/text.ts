@@ -156,14 +156,23 @@ export function createTextBridge(options: Options): { bridge: TextBridge; remove
 		const target = event.target as HTMLInputElement | null;
 		if (target?.tagName !== 'INPUT') return;
 		event.stopImmediatePropagation();
-		if (event.type !== 'keydown' || event.key !== 'Enter' || !inputs.includes(target)) return;
+		if (event.type !== 'keydown' || !inputs.includes(target)) return;
+		const submits = event.key === 'Enter' && !event.isComposing;
+		if (!submits && event.key !== 'Escape') return;
 		event.preventDefault();
-		submitted = true;
+		if (submits) submitted = true;
 		target.blur();
+	};
+
+	const dismiss = (event: Event) => {
+		if (inputs.includes(event.target as HTMLInputElement)) return;
+		inputs[focused()]?.blur();
 	};
 
 	const keys = ['keydown', 'keypress', 'keyup'] as const;
 	for (const type of keys) view.addEventListener(type, onKey, true);
+	const touches = ['pointerdown', 'touchstart'] as const;
+	for (const type of touches) view.addEventListener(type, dismiss, true);
 	view.visualViewport?.addEventListener('resize', reveal);
 	view.visualViewport?.addEventListener('scroll', reveal);
 
@@ -172,6 +181,7 @@ export function createTextBridge(options: Options): { bridge: TextBridge; remove
 		remove: () => {
 			hide();
 			for (const type of keys) view.removeEventListener(type, onKey, true);
+			for (const type of touches) view.removeEventListener(type, dismiss, true);
 			view.visualViewport?.removeEventListener('resize', reveal);
 			view.visualViewport?.removeEventListener('scroll', reveal);
 		}

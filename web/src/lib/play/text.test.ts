@@ -71,18 +71,30 @@ function setup() {
 			return input as unknown as HTMLInputElement;
 		}
 	});
-	const press = (type: string, target: unknown, key: string) => {
+	const tap = (type: string, target: unknown) => {
+		const event = {
+			type,
+			target,
+			preventDefault: vi.fn(),
+			stopPropagation: vi.fn(),
+			stopImmediatePropagation: vi.fn()
+		};
+		listeners.get(type)?.(event);
+		return event;
+	};
+	const press = (type: string, target: unknown, key: string, isComposing = false) => {
 		const event = {
 			type,
 			target,
 			key,
+			isComposing,
 			preventDefault: vi.fn(),
 			stopImmediatePropagation: vi.fn()
 		};
 		listeners.get(type)?.(event);
 		return event;
 	};
-	return { ...text, page, inputs, listeners, canvas, press };
+	return { ...text, page, inputs, listeners, canvas, press, tap };
 }
 
 describe('placement', () => {
@@ -152,6 +164,53 @@ describe('createTextBridge', () => {
 		expect(bridge.read()?.submitted).toBe(true);
 		expect(bridge.read()?.submitted).toBe(false);
 		vi.useRealTimers();
+	});
+
+	it.each(['pointerdown', 'touchstart'])(
+		'closes the keyboard on a %s outside the fields without swallowing it',
+		async (type) => {
+			vi.useFakeTimers();
+			const { bridge, inputs, tap, canvas, page } = setup();
+			bridge.show(FIELDS);
+			inputs[0].focus();
+			const event = tap(type, canvas);
+			expect(page.activeElement).toBeNull();
+			expect(event.preventDefault).not.toHaveBeenCalled();
+			expect(event.stopPropagation).not.toHaveBeenCalled();
+			expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
+			vi.runAllTimers();
+			expect(canvas.focus).toHaveBeenCalledOnce();
+			expect(bridge.read()?.submitted).toBe(false);
+			vi.useRealTimers();
+		}
+	);
+
+	it('keeps the keyboard open when moving to another field', () => {
+		const { bridge, inputs, tap, page } = setup();
+		bridge.show(FIELDS);
+		inputs[0].focus();
+		tap('pointerdown', inputs[1]);
+		tap('touchstart', inputs[1]);
+		expect(page.activeElement).toBe(inputs[0]);
+	});
+
+	it('closes the field on Escape without submitting', () => {
+		const { bridge, inputs, press, page } = setup();
+		bridge.show(FIELDS);
+		inputs[0].focus();
+		const event = press('keydown', inputs[0], 'Escape');
+		expect(event.stopImmediatePropagation).toHaveBeenCalled();
+		expect(page.activeElement).toBeNull();
+		expect(bridge.read()?.submitted).toBe(false);
+	});
+
+	it('ignores Enter while composing', () => {
+		const { bridge, inputs, press, page } = setup();
+		bridge.show(FIELDS);
+		inputs[0].focus();
+		press('keydown', inputs[0], 'Enter', true);
+		expect(page.activeElement).toBe(inputs[0]);
+		expect(bridge.read()?.submitted).toBe(false);
 	});
 
 	it('keeps input keys away from the game and lets the others through', () => {

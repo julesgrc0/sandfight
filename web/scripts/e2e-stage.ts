@@ -36,6 +36,7 @@ const PHONE_PATH_TO_JOIN = [
 const CODE_FIELD = { x: 422, y: 111 };
 const NAME_FIELD = { x: 422, y: 199 };
 const PHONE_BACK = { x: 522, y: 327 };
+const BACKGROUND = { x: 60, y: 200 };
 const CODE_TEXT_AREA = { x: 230, y: 91, width: 384, height: 40 };
 const DESKTOP_PATH_TO_JOIN = [
 	[640, 343],
@@ -362,6 +363,17 @@ async function phoneKeyboard() {
 	expect('clavier ferme: scene revenue en place', rested === 171, rested);
 	await page.keyboard.press('Enter');
 	await page.waitForTimeout(300);
+
+	await touch(page, session, NAME_FIELD.x, NAME_FIELD.y);
+	const reopened = await focusedLabel(page);
+	expect('telephone: champ rouvert', reopened === 'Votre nom', reopened);
+	await touch(page, session, BACKGROUND.x, BACKGROUND.y);
+	const after = await page.evaluate(() => ({
+		tag: document.activeElement?.tagName,
+		id: document.activeElement?.id
+	}));
+	expect('telephone: toucher le fond ferme le clavier', after.id === 'canvas', after);
+	expect('telephone: les champs restent apres le fond', (await inputCount(page)) === 2);
 
 	await touch(page, session, PHONE_BACK.x, PHONE_BACK.y);
 	expect('telephone: champs retires en quittant', (await inputCount(page)) === 0);
