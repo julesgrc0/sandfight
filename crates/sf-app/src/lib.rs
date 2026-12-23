@@ -53,6 +53,7 @@ pub mod menu_plan;
 pub mod nav;
 pub mod net_backend;
 pub mod online;
+pub mod pad_needs;
 pub mod parachute;
 pub mod particles;
 pub mod quick_chat;

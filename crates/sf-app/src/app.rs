@@ -57,6 +57,7 @@ use crate::net_backend::{self, AppTransport};
 use crate::online::{
     OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows, lobby_skins,
 };
+use crate::pad_needs::{PadMoment, PadNeeds, useful_parts};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::quick_chat::{
     MenuInput, QuickChat, hotseat_sender, menu_layout, message_count, row_text,
@@ -3064,7 +3065,22 @@ impl App {
         run.controls.set_choice_buttons(choosing);
         run.controls.pad_menu_step(self.pad_frame.step);
         let mut pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
-        pad.options_only = watching;
+        if let Some(source) = run.source.as_ref()
+            && let Some(game) = source.game()
+        {
+            pad.shown = useful_parts(&PadNeeds::of(
+                game,
+                PadMoment {
+                    local_turn: local_human_turn(&run.seats, source, game),
+                    menu_open: run.controls.menu_open(),
+                    chat_available: chat_sender(run).is_some(),
+                    zoom: run.camera.level,
+                    zoom_range: run.camera.levels(),
+                    choosing: choosing.is_some(),
+                },
+            ));
+        }
+        pad.absorbing = self.touch.absorbing(self.rl.get_time(), pad.shown);
         let label_width = (0..message_count())
             .map(|index| self.ui.text_width(&row_text(index), scale))
             .max()

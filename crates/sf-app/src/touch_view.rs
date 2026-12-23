@@ -6,7 +6,8 @@ use crate::layout::Rect as ViewRect;
 use crate::theme::theme;
 use crate::touch::{
     DpadState, FACE_CONTROLS, MouseButtonState, MouseFinger, PadContext, PadControl, PadLayout,
-    PadPart, PadVisibility, TouchFrame, TouchPoint, TouchTracker, real_input_used,
+    PadMemory, PadPart, PadParts, PadVisibility, TouchFrame, TouchPoint, TouchTracker,
+    real_input_used,
 };
 use crate::touch_settings::{PadOpacity, TouchControls};
 use crate::ui::UiResources;
@@ -146,6 +147,7 @@ pub struct TouchRuntime {
     shown: bool,
     frame: TouchFrame,
     anim: PadAnim,
+    memory: PadMemory,
 }
 
 impl TouchRuntime {
@@ -162,6 +164,7 @@ impl TouchRuntime {
     ) -> &TouchFrame {
         if pad.is_none() {
             self.anim = PadAnim::default();
+            self.memory = PadMemory::default();
         }
         let mut points = read_points(rl);
         match pad.as_ref().filter(|_| points.is_empty()) {
@@ -193,6 +196,10 @@ impl TouchRuntime {
         self.frame = self.tracker.update(&points, context.as_ref());
         self.frame.apply(input);
         &self.frame
+    }
+
+    pub fn absorbing(&mut self, now: f64, shown: PadParts) -> PadParts {
+        self.memory.absorbing(now, shown)
     }
 
     pub fn shown(&self) -> bool {
@@ -625,61 +632,64 @@ fn legend_top(disc: &Disc, thickness: i32, margin: i32, text: (i32, i32)) -> i32
     preferred.min(edge - margin - height)
 }
 
-fn draw_face(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
+fn draw_face_button(
+    d: &mut impl RaylibDraw,
+    ui: &UiResources,
+    view: &PadView,
+    control: PadControl,
+) {
     let rest_radius = body_radius(view.layout.face.radius);
     let size = legend_scale(rest_radius, view.scale, |text, size| {
         ui.text_width(text, size)
     });
-    for control in FACE_CONTROLS {
-        let Some(center) = view.layout.face.button_center(control) else {
-            continue;
-        };
-        let slot = control_slot(control);
-        let press = view.anim.press(slot);
-        let look = skin(view.opacity, control == PadControl::Cross, press);
-        let shadow = button_shadow(view.scale);
-        let offset = sink_offset(press, shadow);
-        let radius = rest_radius * (1.0 - PRESS_SQUASH * press);
-        let (cx, cy) = (center.0.round() as i32, center.1.round() as i32 + offset);
-        let disc = Disc {
-            center: (cx, cy),
-            radius,
-            pixel: PIXEL_UNIT * view.scale,
-        };
-        disc.shadow(d, shadow - offset, look.shadow);
-        disc.ring(d, border(view.scale), look.edge);
-        disc.body(d, border(view.scale), look.body);
-        let legend = face_legend(control).zip(size).map(|(text, size)| {
-            let extent = (ui.text_width(text, size), ui.text_size(size));
-            let top = legend_top(&disc, border(view.scale), view.scale, extent);
-            (text, size, extent.0, top)
-        });
-        let (symbol_y, reach) = match legend {
-            Some((_, _, _, top)) => {
-                let reach = radius * 0.32;
-                let clear = top as f32 - reach - view.scale as f32;
-                (cy as f32 + (-radius * 0.25).min(clear), reach)
-            }
-            None => (cy as f32, radius * 0.45),
-        };
-        draw_symbol(
-            d,
-            control,
-            Vector2::new(cx as f32, symbol_y),
-            reach,
-            glyph_stroke(radius),
-            look.glyph,
-        );
-        if let Some((text, size, width, top)) = legend {
-            ui.draw_text(d, text, (cx - width / 2, cy + top), size, look.glyph);
+    let Some(center) = view.layout.face.button_center(control) else {
+        return;
+    };
+    let slot = control_slot(control);
+    let press = view.anim.press(slot);
+    let look = skin(view.opacity, control == PadControl::Cross, press);
+    let shadow = button_shadow(view.scale);
+    let offset = sink_offset(press, shadow);
+    let radius = rest_radius * (1.0 - PRESS_SQUASH * press);
+    let (cx, cy) = (center.0.round() as i32, center.1.round() as i32 + offset);
+    let disc = Disc {
+        center: (cx, cy),
+        radius,
+        pixel: PIXEL_UNIT * view.scale,
+    };
+    disc.shadow(d, shadow - offset, look.shadow);
+    disc.ring(d, border(view.scale), look.edge);
+    disc.body(d, border(view.scale), look.body);
+    let legend = face_legend(control).zip(size).map(|(text, size)| {
+        let extent = (ui.text_width(text, size), ui.text_size(size));
+        let top = legend_top(&disc, border(view.scale), view.scale, extent);
+        (text, size, extent.0, top)
+    });
+    let (symbol_y, reach) = match legend {
+        Some((_, _, _, top)) => {
+            let reach = radius * 0.32;
+            let clear = top as f32 - reach - view.scale as f32;
+            (cy as f32 + (-radius * 0.25).min(clear), reach)
         }
-        if let Some(progress) = view.anim.ripple(slot) {
-            let ring = Disc {
-                radius: rest_radius * (1.0 + RIPPLE_GROWTH * progress),
-                ..disc
-            };
-            ring.ring(d, ring.pixel, ripple_tint(&look, progress));
-        }
+        None => (cy as f32, radius * 0.45),
+    };
+    draw_symbol(
+        d,
+        control,
+        Vector2::new(cx as f32, symbol_y),
+        reach,
+        glyph_stroke(radius),
+        look.glyph,
+    );
+    if let Some((text, size, width, top)) = legend {
+        ui.draw_text(d, text, (cx - width / 2, cy + top), size, look.glyph);
+    }
+    if let Some(progress) = view.anim.ripple(slot) {
+        let ring = Disc {
+            radius: rest_radius * (1.0 + RIPPLE_GROWTH * progress),
+            ..disc
+        };
+        ring.ring(d, ring.pixel, ripple_tint(&look, progress));
     }
 }
 
@@ -780,7 +790,9 @@ pub fn draw_pad(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
     for (part, rect) in enabled {
         match part {
             PadPart::Dpad => draw_dpad(d, view),
-            PadPart::Face => draw_face(d, ui, view),
+            PadPart::Button(control) if FACE_CONTROLS.contains(&control) => {
+                draw_face_button(d, ui, view, control)
+            }
             PadPart::Button(control) => draw_button(d, ui, view, control, rect),
         }
     }
