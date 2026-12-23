@@ -1,8 +1,10 @@
 use crate::bot::{
-    Bot, BotLevel, BotState, MAX_SIM_TICKS, PLAN_OVERRUN_TICKS, ShotPlan, simulated_ticks_last_plan,
+    Bot, BotLevel, BotState, MAX_SIM_TICKS, PLAN_OVERRUN_TICKS, ShotPlan, TurnPlan,
+    simulated_ticks_last_plan,
 };
 use crate::bot_planner::{KEPT_PER_DESTINATION, PlanJob, Planner, lowest_danger, shot_is_safe};
 use crate::bot_terrain::{Environment, flood_outlook};
+use crate::bot_time::{avoid_repeat, future_value, outlook};
 use crate::bot_weapons::{Blast, SHARD_PLAN_REACH};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase, launch_projectile};
@@ -1436,4 +1438,71 @@ fn a_clone_that_would_come_back_on_its_owner_is_never_fired() {
     };
     assert!(!shot_is_safe(&duel.game, &clone(Facing::Right)));
     assert!(shot_is_safe(&duel.game, &clone(Facing::Left)));
+}
+
+#[test]
+fn future_value_prefers_living_units() {
+    let duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 300, y: 0 },
+        basic_ammo(),
+        100,
+    );
+    let owner = duel.subject;
+    let player = duel.game.units()[usize::from(owner)].player;
+    let enemy = usize::from(1 - owner);
+    let with = |index: usize, hp: i32| {
+        let mut game = duel.game.clone();
+        game.units[index].hp = hp;
+        game.units[index].alive = hp > 0;
+        game
+    };
+    assert_eq!(
+        future_value(&duel.game, player),
+        2 * (100 + 50) - (100 + 50)
+    );
+    let killed = with(enemy, 0);
+    let grazed = with(enemy, 1);
+    assert_eq!(future_value(&killed, player), 2 * (100 + 50));
+    assert!(future_value(&killed, player) > future_value(&grazed, player));
+    let mut traded = with(enemy, 0);
+    traded.units[usize::from(owner)].hp = 0;
+    traded.units[usize::from(owner)].alive = false;
+    let mut barely = duel.game.clone();
+    barely.units[usize::from(owner)].hp = 1;
+    assert!(future_value(&traded, player) > future_value(&barely, player));
+    assert!(outlook(&barely, owner, player) > outlook(&traded, owner, player));
+}
+
+#[test]
+fn the_second_stage_avoids_the_first_shot() {
+    let shot = |weapon, aim_degrees| ShotPlan {
+        weapon,
+        facing: Facing::Right,
+        aim_degrees,
+        power_ticks: 40,
+        fuse_seconds: 3,
+        target: None,
+        swing: None,
+        score: 20,
+    };
+    let plan = |shot: ShotPlan| TurnPlan {
+        state: BotState::Aim,
+        moves: Vec::new(),
+        destination: IVec2 { x: 0, y: 0 },
+        shot: Some(shot),
+        score: shot.score,
+    };
+    let kept = |shots: &[ShotPlan]| {
+        let mut plans: Vec<TurnPlan> = shots.iter().copied().map(plan).collect();
+        avoid_repeat(&mut plans, shot(WeaponKind::Rocket, 10));
+        plans.iter().map(|plan| plan.shot).collect::<Vec<_>>()
+    };
+    let same = shot(WeaponKind::Rocket, 10);
+    let tilted = shot(WeaponKind::Rocket, 20);
+    let grenade = shot(WeaponKind::Grenade, 10);
+    assert_eq!(kept(&[same, tilted, grenade]), vec![Some(grenade)]);
+    assert_eq!(kept(&[same, tilted]), vec![Some(tilted)]);
+    assert_eq!(kept(&[same]), vec![None]);
 }

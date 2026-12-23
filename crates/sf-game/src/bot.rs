@@ -1,8 +1,12 @@
 use crate::bot_grapple::Swing;
 use crate::bot_planner::{PlanJob, shot_is_safe};
 use crate::bot_terrain::{Environment, LANDING_MAX_TICKS, Threat, distance, facing_button};
+use crate::bot_time::{
+    FutureChooser, PILL_CHANCE, PILL_PATIENCE_TURNS, PillStep, avoid_repeat, pill_worthy,
+};
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
+use crate::time_split::TimeStage;
 use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, POWER_TICKS};
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::{Aiming, WeaponKind};
@@ -189,6 +193,7 @@ pub struct Bot {
     pub level: BotLevel,
     rng: Rng,
     simulated_ticks: u32,
+    pill_chance: (u32, u32),
     state: BotState,
     memory: Memory,
     turn: TurnState,
@@ -198,6 +203,9 @@ pub struct Bot {
 struct Memory {
     enemy_hp_at_fire: Option<i32>,
     fruitless: u32,
+    number: u32,
+    turns: u32,
+    first_shot: Option<ShotPlan>,
 }
 
 #[derive(Default)]
@@ -206,7 +214,10 @@ struct TurnState {
     checked: bool,
     safety_replans: u32,
     wind_forced: bool,
-    number: u32,
+    stage: Option<TimeStage>,
+    pill: PillStep,
+    chooser: FutureChooser,
+    intent: Option<ShotPlan>,
     action_ticks: u32,
     retreat_ticks: u32,
     drill_ticks: u32,
@@ -270,10 +281,16 @@ impl Bot {
             level,
             rng: Rng::new(seed),
             simulated_ticks: 0,
+            pill_chance: PILL_CHANCE,
             state: BotState::Assess,
             memory: Memory::default(),
             turn: TurnState::default(),
         }
+    }
+
+    pub fn with_pill_chance(mut self, num: u32, den: u32) -> Bot {
+        self.pill_chance = (num, den);
+        self
     }
 
     pub fn state(&self) -> BotState {
@@ -284,17 +301,25 @@ impl Bot {
         if game.active_player() != Some(self.player) {
             return TickInput::default();
         }
-        if self.turn.number != game.turns_played() {
+        let stage = game.time_split().map(|split| split.stage);
+        let new_turn = self.memory.number != game.turns_played();
+        if new_turn {
             self.observe_results(game);
+            self.memory.number = game.turns_played();
+            self.memory.turns += 1;
+            self.memory.first_shot = None;
+        }
+        if new_turn || self.turn.stage != stage {
             self.state = BotState::Assess;
             self.turn = TurnState {
-                number: game.turns_played(),
+                stage,
                 ..TurnState::default()
             };
         }
         match game.phase() {
             Phase::Action => self.act(game),
             Phase::Retreat => self.retreat(game),
+            Phase::TimeChoice => self.turn.chooser.input(game, self.player),
             _ => TickInput::default(),
         }
     }
@@ -334,6 +359,9 @@ impl Bot {
         let Some(unit) = active_unit(game) else {
             return TickInput::default();
         };
+        if let Some(input) = self.take_pill(game, unit.id) {
+            return input;
+        }
         let (destination, shot) = match &self.turn.plan {
             Some(plan) => {
                 if let Some(&buttons) = plan.moves.get(self.turn.move_index) {
@@ -388,6 +416,9 @@ impl Bot {
         }
         if self.turn.fire_step == 0 {
             self.memory.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
+            if self.turn.stage == Some(TimeStage::First) && shot.swing.is_none() {
+                self.memory.first_shot = self.turn.intent;
+            }
         }
         self.state = BotState::Fire;
         let input = self.fire(&shot);
@@ -401,6 +432,43 @@ impl Bot {
             });
         }
         input
+    }
+
+    fn take_pill(&mut self, game: &Game, unit: u8) -> Option<TickInput> {
+        match self.turn.pill {
+            PillStep::Undecided => {
+                if !self.wants_pill(game, unit) {
+                    self.turn.pill = PillStep::Done;
+                    return None;
+                }
+                self.turn.pill = PillStep::Selected;
+                Some(command_input(Command::SelectWeapon(WeaponKind::TimePill)))
+            }
+            PillStep::Selected if game.selected_weapon() != WeaponKind::TimePill => {
+                self.turn.pill = PillStep::Done;
+                None
+            }
+            PillStep::Selected => {
+                self.turn.pill = PillStep::Fired;
+                self.state = BotState::Fire;
+                Some(buttons_input(Buttons::FIRE))
+            }
+            PillStep::Fired => {
+                self.turn.pill = PillStep::Done;
+                Some(TickInput::default())
+            }
+            PillStep::Done => None,
+        }
+    }
+
+    fn wants_pill(&mut self, game: &Game, unit: u8) -> bool {
+        let shot = self.turn.plan.as_ref().and_then(|plan| plan.shot);
+        self.level.allows(WeaponKind::TimePill)
+            && game.ammo(unit, WeaponKind::TimePill) != 0
+            && game.time_split().is_none()
+            && self.memory.turns > PILL_PATIENCE_TURNS
+            && shot.as_ref().is_some_and(pill_worthy)
+            && self.rng.chance(self.pill_chance.0, self.pill_chance.1)
     }
 
     fn swing(&mut self, game: &Game) -> TickInput {
@@ -624,6 +692,11 @@ impl Bot {
     }
 
     fn choose(&mut self, mut plans: Vec<TurnPlan>) -> Option<TurnPlan> {
+        if self.turn.stage == Some(TimeStage::Second)
+            && let Some(first) = self.memory.first_shot
+        {
+            avoid_repeat(&mut plans, first);
+        }
         if plans.is_empty() {
             return None;
         }
@@ -631,6 +704,7 @@ impl Bot {
         let index = self.pick(plans.len().min(self.level.top()));
         let mut plan = plans.swap_remove(index);
         self.turn.clean_shot = plan.shot;
+        self.turn.intent = plan.shot;
         if let Some(shot) = plan.shot.as_mut() {
             self.add_noise(shot);
         }
