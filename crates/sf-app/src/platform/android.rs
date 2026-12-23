@@ -1,11 +1,11 @@
 use super::android_rules::{EVENT_KEY, Muting, Route, releases_back, route};
-use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, window_size};
+use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, READY_LINE, window_size};
 use crate::text_bridge::{decode_text, encode_fields};
 use jni::errors::Result as JniResult;
 use jni::objects::{JFloatArray, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 use raylib::ffi;
-use std::ffi::{CStr, OsStr, c_char, c_void};
+use std::ffi::{CStr, CString, OsStr, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +14,7 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 const LOCAL_REFERENCES: i32 = 8;
 const GAMEPAD_BIT: i32 = 1;
 const KEYBOARD_BIT: i32 = 2;
+const LOG_INFO: i32 = 4;
 
 type InputHandler = unsafe extern "C" fn(*mut AndroidApp, *mut c_void) -> i32;
 type CommandHandler = unsafe extern "C" fn(*mut AndroidApp, i32);
@@ -46,6 +47,7 @@ static MUTING: Mutex<Option<Muting>> = Mutex::new(None);
 
 unsafe extern "C" {
     fn GetAndroidApp() -> *mut AndroidApp;
+    fn __android_log_write(priority: i32, tag: *const c_char, text: *const c_char) -> i32;
     fn ANativeActivity_finish(activity: *mut NativeActivity);
     fn AInputEvent_getType(event: *const c_void) -> i32;
     fn AInputEvent_getSource(event: *const c_void) -> i32;
@@ -251,6 +253,12 @@ pub fn hide_text_fields() {
 
 pub fn read_text_fields() -> Option<NativeText> {
     decode_text(&call_text("readFields")?)
+}
+
+pub(super) fn write_ready() {
+    if let Ok(line) = CString::new(READY_LINE) {
+        unsafe { __android_log_write(LOG_INFO, c"sandfight".as_ptr(), line.as_ptr()) };
+    }
 }
 
 pub fn leave() {

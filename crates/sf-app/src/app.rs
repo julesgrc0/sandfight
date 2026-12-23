@@ -1321,6 +1321,7 @@ impl App {
             self.hide_native_fields();
         }
         self.record_menu_frame();
+        platform::report_ready();
     }
 
     fn poll_pad(&mut self) {

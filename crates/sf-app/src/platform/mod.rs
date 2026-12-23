@@ -25,6 +25,14 @@ pub use system::{
 #[cfg(target_os = "android")]
 pub use android::{gamepad_present, take_back_press, watch_window};
 
+#[cfg(target_os = "android")]
+use android::write_ready;
+
+#[cfg(not(target_os = "android"))]
+fn write_ready() {
+    eprintln!("{READY_LINE}");
+}
+
 #[cfg(not(target_os = "android"))]
 pub fn watch_window() {}
 
@@ -39,6 +47,7 @@ pub fn gamepad_present(detected: bool) -> bool {
 }
 
 use sf_net::JoinLink;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const IS_MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
@@ -46,6 +55,19 @@ pub const PUBLIC_PLAY_URL: &str = match option_env!("SANDFIGHT_PLAY_URL") {
     Some(url) => url,
     None => "https://julesgrc0.github.io/sandfight/play",
 };
+
+pub const READY_LINE: &str = "sandfight:ready";
+
+pub fn report_ready() {
+    static ANNOUNCED: AtomicBool = AtomicBool::new(false);
+    if first_mobile_frame(IS_MOBILE, &ANNOUNCED) {
+        write_ready();
+    }
+}
+
+fn first_mobile_frame(mobile: bool, announced: &AtomicBool) -> bool {
+    mobile && !announced.swap(true, Ordering::Relaxed)
+}
 
 pub fn window_size(display: (i32, i32), density: f32) -> (i32, i32) {
     let density = if density.is_finite() && density > 0.0 {
@@ -76,6 +98,17 @@ mod tests {
         assert_eq!(window_size((1170, 2532), 3.0), (844, 390));
         assert_eq!(window_size((2400, 1080), 2.625), (914, 411));
         assert_eq!(window_size((1280, 720), 0.0), (1280, 720));
+    }
+
+    #[test]
+    fn only_the_first_frame_of_a_mobile_app_is_announced() {
+        let announced = AtomicBool::new(false);
+        assert!(first_mobile_frame(true, &announced));
+        assert!(!first_mobile_frame(true, &announced));
+        let desktop = AtomicBool::new(false);
+        assert!(!first_mobile_frame(false, &desktop));
+        assert!(!first_mobile_frame(false, &desktop));
+        assert_eq!(READY_LINE, "sandfight:ready");
     }
 
     #[test]
