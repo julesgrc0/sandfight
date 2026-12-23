@@ -43,8 +43,8 @@ pub fn newest_version<'a>(names: impl IntoIterator<Item = &'a str>) -> Option<&'
         .map(|(_, name)| name)
 }
 
-pub fn target_env(tools: &Path, abi: &Abi) -> Vec<(String, String)> {
-    let script = if cfg!(windows) { ".cmd" } else { "" };
+pub fn target_env(tools: &Path, abi: &Abi, windows: bool) -> Vec<(String, String)> {
+    let script = if windows { ".cmd" } else { "" };
     let compiler = |name: &str| {
         tools
             .join("bin")
@@ -147,7 +147,7 @@ pub fn android_libs(release: bool) -> Result<()> {
         let mut command = cargo();
         command
             .env("ANDROID_NDK_HOME", &shim)
-            .envs(target_env(&tools, abi))
+            .envs(target_env(&tools, abi, cfg!(windows)))
             .args(build_args(abi, release));
         run_step(&mut command, &format!("bibliothèque {}", abi.directory))?;
         let built = target_dir()
@@ -280,25 +280,27 @@ mod tests {
     #[test]
     fn every_target_gets_its_compiler_and_sysroot() {
         let tools = PathBuf::from("/ndk/toolchains/llvm/prebuilt/linux-x86_64");
-        let variables = target_env(&tools, &ABIS[1]);
-        let value = |name: &str| {
-            variables
-                .iter()
-                .find(|(key, _)| key == name)
-                .map(|(_, value)| value.clone())
-                .unwrap_or_else(|| panic!("{name}"))
-        };
-        let clang = tools
-            .join("bin")
-            .join("armv7a-linux-androideabi26-clang")
-            .display()
-            .to_string();
-        assert_eq!(value("CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER"), clang);
-        assert_eq!(value("CC_armv7_linux_androideabi"), clang);
-        assert!(value("AR_armv7_linux_androideabi").ends_with("llvm-ar"));
-        let bindgen = value("BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi");
-        assert!(bindgen.contains("--sysroot=/ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot"));
-        assert!(bindgen.contains("--target=armv7a-linux-androideabi26"));
+        for (windows, compiler) in [
+            (false, "armv7a-linux-androideabi26-clang"),
+            (true, "armv7a-linux-androideabi26-clang.cmd"),
+        ] {
+            let variables = target_env(&tools, &ABIS[1], windows);
+            let value = |name: &str| {
+                variables
+                    .iter()
+                    .find(|(key, _)| key == name)
+                    .map(|(_, value)| value.clone())
+                    .unwrap_or_else(|| panic!("{name}"))
+            };
+            let clang = tools.join("bin").join(compiler).display().to_string();
+            assert_eq!(value("CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER"), clang);
+            assert_eq!(value("CC_armv7_linux_androideabi"), clang);
+            assert!(value("AR_armv7_linux_androideabi").ends_with("llvm-ar"));
+            let bindgen = value("BINDGEN_EXTRA_CLANG_ARGS_armv7_linux_androideabi");
+            let sysroot = format!("--sysroot={}", tools.join("sysroot").display());
+            assert!(bindgen.contains(&sysroot), "{bindgen}");
+            assert!(bindgen.contains("--target=armv7a-linux-androideabi26"));
+        }
     }
 
     #[test]
