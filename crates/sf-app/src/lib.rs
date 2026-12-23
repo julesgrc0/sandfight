@@ -25,6 +25,7 @@ pub mod dev;
 pub mod draw_stats;
 pub mod effects;
 pub mod escape;
+pub mod fast_forward;
 pub mod fit;
 #[cfg(test)]
 mod fit_audit;

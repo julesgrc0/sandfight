@@ -1,4 +1,5 @@
 use crate::bindings::{Action, Bindings};
+use crate::fast_forward::RATES;
 use crate::hud::HudLayout;
 use crate::input::FrameInput;
 use crate::layout::Rect;
@@ -130,6 +131,20 @@ impl BattleControls {
 
     pub fn spectator_auto(&self, frame: &FrameInput) -> bool {
         self.pressed(Action::Fire, frame) || self.pressed(Action::Jump, frame)
+    }
+
+    pub fn speed_choice(&self, frame: &FrameInput) -> Option<u32> {
+        FUSE_ACTIONS
+            .into_iter()
+            .find(|(action, fuse)| {
+                RATES.contains(&u32::from(*fuse)) && self.pressed(*action, frame)
+            })
+            .map(|(_, fuse)| u32::from(fuse))
+    }
+
+    pub fn speed_step(&self, frame: &FrameInput) -> i32 {
+        i32::from(self.pressed(Action::AimUp, frame))
+            - i32::from(self.pressed(Action::AimDown, frame))
     }
 
     pub fn reset(&mut self) {

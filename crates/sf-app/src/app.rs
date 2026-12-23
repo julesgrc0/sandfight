@@ -24,6 +24,7 @@ use crate::dev::sprite_view::{FrameContext, LeaveChoice, ViewEvent, draw_leave_d
 use crate::draw_stats::{self, Category, CountingDraw};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
+use crate::fast_forward::{FastForward, out_of_budget};
 use crate::follow::{Follow, active_unit_center, shot_in_flight, transport_in_view};
 use crate::framing::{AutoZoom, plane_framing};
 use crate::gamepad::{
@@ -83,7 +84,7 @@ use crate::skin_screen::{apply_edit, random_skin};
 use crate::skins::{player_color, resolved_skins, winner_color};
 use crate::spectator::{
     BarHit, BarView, CameraMode, DragTracker, Spectator, bar_layout, living_players, local_can_act,
-    watching,
+    speed_bar_layout, watching,
 };
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats, battle_lines};
@@ -335,6 +336,7 @@ struct MatchRun {
     clock: f32,
     pan_idle: f32,
     spectator: Spectator,
+    fast_forward: FastForward,
     drag: DragTracker,
     intent: CameraIntent,
     auto_zoom: AutoZoom,
@@ -471,6 +473,7 @@ impl MatchRun {
         self.follow.restart_from(self.camera.center);
         self.pan_idle = MANUAL_PAN_SECONDS;
         self.spectator = Spectator::new();
+        self.fast_forward = FastForward::default();
         self.drag = DragTracker::default();
         self.intent = CameraIntent::default();
         self.auto_zoom = AutoZoom::default();
@@ -1248,6 +1251,7 @@ impl App {
             clock: 0.0,
             pan_idle: MANUAL_PAN_SECONDS,
             spectator: Spectator::new(),
+            fast_forward: FastForward::default(),
             drag: DragTracker::default(),
             intent: CameraIntent::default(),
             auto_zoom: AutoZoom::default(),
@@ -3011,7 +3015,18 @@ impl App {
             .set_player_bubbles(self.settings.player_bubbles || self.playground.is_some());
         let mut input = self.read_frame_input();
         let hud = hud_layout(screen, scale);
-        let bar = bar_layout(screen, scale);
+        let speed_offered = run.source.as_ref().is_some_and(|source| {
+            let online = matches!(source, MatchSource::Online(_));
+            source
+                .game()
+                .is_some_and(|game| FastForward::offered(game, &run.seats, online))
+        });
+        run.fast_forward.update(speed_offered);
+        let bar = if speed_offered {
+            speed_bar_layout(screen, scale)
+        } else {
+            bar_layout(screen, scale)
+        };
         let mut playground_click = None;
         let playground_layout = self.playground.as_ref().filter(|_| DEV_TOOLS).map(|play| {
             playground_layout(
@@ -3148,11 +3163,16 @@ impl App {
             run.spectator.drop_dead(&living);
             let mut step = run.controls.spectator_step(&input);
             let mut auto = run.controls.spectator_auto(&input);
+            if let Some(rate) = run.controls.speed_choice(&input) {
+                run.fast_forward.choose(rate);
+            }
+            run.fast_forward.step(run.controls.speed_step(&input));
             if input.left_pressed {
                 match bar.hit(input.mouse) {
                     Some(BarHit::Previous) => step = -1,
                     Some(BarHit::Next) => step = 1,
                     Some(BarHit::Auto) => auto = true,
+                    Some(BarHit::Speed(rate)) => run.fast_forward.choose(rate),
                     None => {}
                 }
             }
@@ -3239,7 +3259,10 @@ impl App {
             }
         }
         let speed = self.playground.as_ref().map_or(1.0, Playground::speed);
-        let ticks = run.timestep.advance(frame_seconds * speed, false);
+        let rate = source
+            .game()
+            .map_or(1, |game| run.fast_forward.rate(game.phase()));
+        let ticks = run.timestep.advance_scaled(frame_seconds * speed, rate);
         let steps = if source.is_remote_client() { 1 } else { ticks };
         let interpolate = graphics.interpolation && !source.is_remote_client();
         let mut outcome = None;
@@ -3248,7 +3271,13 @@ impl App {
         let mut rewound = std::mem::take(&mut run.rewound);
         run.controls
             .queue_commands(std::mem::take(&mut human.commands));
+        let ticks_started = self.rl.get_time();
+        let mut ran = 0;
         for _ in 0..steps {
+            if ran > 0 && out_of_budget(rate, self.rl.get_time() - ticks_started) {
+                break;
+            }
+            ran += 1;
             let commands = run.controls.tick_commands();
             run.motion.capture(source.game()?);
             let started = self.rl.get_time();
@@ -3351,9 +3380,9 @@ impl App {
                 break;
             }
         }
-        if steps > 0 {
+        if ran > 0 {
             self.stats
-                .push_sim(sim_seconds as f32 * 1000.0 / steps as f32);
+                .push_sim(sim_seconds as f32 * 1000.0 / ran as f32);
         }
         let dirty = source.take_render_dirty();
         let dirty_overlay = self
@@ -3393,9 +3422,11 @@ impl App {
         } else {
             0
         };
-        run.effects.advance(dt);
-        run.particles.advance(dt);
-        run.ripples.advance(dt);
+        let world_dt = dt * rate as f32;
+        let follow_dt = anim_dt * rate as f32;
+        run.effects.advance(world_dt);
+        run.particles.advance(world_dt);
+        run.ripples.advance(world_dt);
         let ripple_mode = RippleMode {
             animated: graphics.animations,
             level: graphics.particles,
@@ -3415,11 +3446,11 @@ impl App {
                     surface: surface.unwrap_or(rect.max_y) as f32,
                 },
                 ripple_mode,
-                dt,
+                world_dt,
             );
         }
         run.particles.ignite(
-            dt,
+            world_dt,
             graphics.particles,
             game.units()
                 .iter()
@@ -3508,13 +3539,13 @@ impl App {
                     (0.0, 0.0)
                 };
                 run.follow
-                    .update_to((target.0 + lead.0, target.1 + lead.1), anim_dt)
+                    .update_to((target.0 + lead.0, target.1 + lead.1), follow_dt)
             }
-            (Some(target), _) if !manual_pan => run.follow.update_to(target, anim_dt),
-            (_, Some(framing)) => run.follow.frame(game, framing, anim_dt),
+            (Some(target), _) if !manual_pan => run.follow.update_to(target, follow_dt),
+            (_, Some(framing)) => run.follow.frame(game, framing, follow_dt),
             _ => run
                 .follow
-                .update(game, anim_dt, manual_pan, run.camera.center, lead),
+                .update(game, follow_dt, manual_pan, run.camera.center, lead),
         };
         if !manual_pan {
             run.camera.center = focus;
@@ -3545,7 +3576,7 @@ impl App {
         }
         let players = game.scores().len().max(1);
         run.hud_anim.update(
-            dt,
+            world_dt,
             &team_totals(game.units(), players),
             game.wind(),
             timer_is_urgent(game.phase_ticks_left()),
@@ -3689,7 +3720,7 @@ impl App {
         if let Some(probe) = self.probe.as_mut() {
             probe.record(FrameSample {
                 seconds: frame_seconds,
-                sim_ms: (steps > 0).then(|| sim_seconds as f32 * 1000.0 / steps as f32),
+                sim_ms: (ran > 0).then(|| sim_seconds as f32 * 1000.0 / ran as f32),
                 upload_ms,
                 scenery_ms: advance_ms + draw_ms,
                 particles: run.particles.len(),
@@ -3780,6 +3811,7 @@ impl App {
                 spectator: watching.then(|| BarView {
                     layout: bar,
                     mode: run.spectator.mode(),
+                    speed: run.fast_forward.chosen(),
                 }),
                 chat: run.chat.is_open().then(|| ChatMenuView {
                     layout: &chat_layout,

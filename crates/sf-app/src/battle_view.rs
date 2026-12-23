@@ -4,6 +4,7 @@ use crate::aim_guide::{
 use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
 use crate::effects::{Effects, RingPhase};
+use crate::fast_forward::RATES;
 use crate::gfx::{color, faded, mixed};
 use crate::hud::{HudLayout, ammo_label, bar_width, team_totals, timer_seconds, wind_bar};
 use crate::hud_anim::{BarAnim, HudAnim};
@@ -1579,6 +1580,15 @@ impl BattleView {
             CameraMode::Auto | CameraMode::Free => colors.text,
         };
         ui.draw_centered(d, &camera_label(bar.mode), &layout.label, scale, tint);
+        for (rect, rate) in layout.speeds.iter().flatten().zip(RATES) {
+            let (fill, tint) = if rate == bar.speed {
+                (colors.accent, colors.background)
+            } else {
+                (colors.button, colors.text)
+            };
+            frame_box(d, rect, fill);
+            ui.draw_centered(d, &format!("x{rate}"), rect, scale, tint);
+        }
     }
 
     fn draw_teams(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame) {

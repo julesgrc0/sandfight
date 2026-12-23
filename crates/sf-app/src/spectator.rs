@@ -1,3 +1,4 @@
+use crate::fast_forward::RATES;
 use crate::hud::player_name;
 use crate::layout::{DRAG_THRESHOLD, PAD, Rect};
 use sf_game::{Game, Phase};
@@ -150,6 +151,7 @@ pub enum BarHit {
     Previous,
     Next,
     Auto,
+    Speed(u32),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -158,12 +160,14 @@ pub struct BarLayout {
     pub label: Rect,
     pub next: Rect,
     pub eye: Rect,
+    pub speeds: Option<[Rect; RATES.len()]>,
 }
 
 #[derive(Clone, Copy, Debug)]
 pub struct BarView {
     pub layout: BarLayout,
     pub mode: CameraMode,
+    pub speed: u32,
 }
 
 pub fn bar_layout(screen: (i32, i32), scale: i32) -> BarLayout {
@@ -202,10 +206,50 @@ pub fn bar_layout(screen: (i32, i32), scale: i32) -> BarLayout {
         label,
         next,
         eye,
+        speeds: None,
     }
 }
 
+pub fn speed_bar_layout(screen: (i32, i32), scale: i32) -> BarLayout {
+    let mut bar = bar_layout(screen, scale);
+    let side = bar.eye.w;
+    let gap = PAD * scale;
+    let count = RATES.len() as i32;
+    let speeds_w = side * count + gap * (count - 1);
+    let bar_w = bar.eye.x + bar.eye.w - bar.previous.x;
+    let row_w = bar_w + gap + speeds_w;
+    let (x, y) = if row_w + gap * 2 <= screen.0 {
+        let shift = bar.previous.x - (screen.0 - row_w) / 2;
+        for rect in [
+            &mut bar.previous,
+            &mut bar.label,
+            &mut bar.next,
+            &mut bar.eye,
+        ] {
+            rect.x -= shift;
+        }
+        (bar.eye.x + side + gap, bar.eye.y)
+    } else {
+        ((screen.0 - speeds_w) / 2, bar.eye.y - side - gap)
+    };
+    bar.speeds = Some(std::array::from_fn(|index| Rect {
+        x: x + index as i32 * (side + gap),
+        y,
+        w: side,
+        h: side,
+    }));
+    bar
+}
+
 impl BarLayout {
+    fn speed_at(&self, point: (f32, f32)) -> Option<u32> {
+        self.speeds?
+            .iter()
+            .zip(RATES)
+            .find(|(rect, _)| rect.contains(point))
+            .map(|(_, rate)| rate)
+    }
+
     pub fn hit(&self, point: (f32, f32)) -> Option<BarHit> {
         if self.previous.contains(point) {
             Some(BarHit::Previous)
@@ -214,7 +258,7 @@ impl BarLayout {
         } else if self.eye.contains(point) {
             Some(BarHit::Auto)
         } else {
-            None
+            self.speed_at(point).map(BarHit::Speed)
         }
     }
 
@@ -222,6 +266,7 @@ impl BarLayout {
         [self.previous, self.label, self.next, self.eye]
             .iter()
             .any(|rect| rect.contains(point))
+            || self.speed_at(point).is_some()
     }
 }
 
@@ -506,5 +551,73 @@ mod tests {
         assert_eq!(bar.hit(center(bar.label)), None);
         assert!(bar.contains(center(bar.label)));
         assert!(!bar.contains((10.0, 10.0)));
+    }
+
+    fn every_rect(bar: &BarLayout) -> Vec<Rect> {
+        let mut rects = vec![bar.previous, bar.label, bar.next, bar.eye];
+        rects.extend(bar.speeds.into_iter().flatten());
+        rects
+    }
+
+    fn assert_fits(bar: &BarLayout, screen: (i32, i32)) {
+        let rects = every_rect(bar);
+        assert_eq!(rects.len(), 8, "{screen:?}");
+        for (index, rect) in rects.iter().enumerate() {
+            assert!(
+                rect.x >= 0 && rect.x + rect.w <= screen.0,
+                "{screen:?} {rect:?}"
+            );
+            assert!(rect.y >= 0 && rect.y + rect.h <= screen.1, "{screen:?}");
+            for other in &rects[index + 1..] {
+                assert!(!rect.intersects(other), "{screen:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_bar_fits_a_phone_with_its_speed_buttons() {
+        for screen in [(844, 390), (640, 360)] {
+            let scale = ui_scale(screen, true);
+            let bar = speed_bar_layout(screen, scale);
+            assert_fits(&bar, screen);
+            for speed in bar.speeds.unwrap() {
+                assert!(speed.w >= 22 * scale && speed.h >= 22 * scale);
+                assert!(speed.x > bar.eye.x);
+                assert_eq!(speed.y, bar.eye.y);
+            }
+        }
+    }
+
+    #[test]
+    fn a_narrow_screen_stacks_the_speed_buttons_above_the_bar() {
+        let screen = (390, 844);
+        let scale = ui_scale(screen, true);
+        let bar = speed_bar_layout(screen, scale);
+        assert_fits(&bar, screen);
+        for speed in bar.speeds.unwrap() {
+            assert!(speed.y + speed.h <= bar.eye.y);
+        }
+        assert_eq!(bar.eye, bar_layout(screen, scale).eye);
+    }
+
+    #[test]
+    fn speed_buttons_answer_to_their_own_rect() {
+        let center = |rect: Rect| ((rect.x + rect.w / 2) as f32, (rect.y + rect.h / 2) as f32);
+        for screen in [(844, 390), (390, 844)] {
+            let bar = speed_bar_layout(screen, 2);
+            for (index, rect) in bar.speeds.unwrap().into_iter().enumerate() {
+                let rate = index as u32 + 1;
+                assert_eq!(bar.hit(center(rect)), Some(BarHit::Speed(rate)));
+                assert!(bar.contains(center(rect)));
+                assert_eq!(
+                    bar_layout(screen, 2)
+                        .hit(center(rect))
+                        .filter(|hit| matches!(hit, BarHit::Speed(_))),
+                    None
+                );
+            }
+            assert_eq!(bar.hit(center(bar.eye)), Some(BarHit::Auto));
+        }
+        assert!(bar_layout((844, 390), 2).speeds.is_none());
     }
 }
