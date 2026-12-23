@@ -1,3 +1,4 @@
+use crate::bot_forecast::{Run, endangers};
 use crate::bot_grapple::Swing;
 use crate::bot_memory::Memory;
 use crate::bot_persona::Personality;
@@ -42,6 +43,9 @@ pub const DIVERGENCE_CELLS: i32 = 3;
 pub const DRILL_PROGRESS_CELLS: i32 = 8;
 pub const RECENT_SHOTS: usize = 4;
 pub const SHELTER_REST_TURNS: u32 = 3;
+pub const FORECAST_RETRIES: u32 = 4;
+pub const FORECAST_DELAY_TICKS: u32 = 30;
+pub const FORECAST_STEPS_PER_TICK: u32 = 40;
 pub const SHOT_SETTLE_TICKS: u32 = LANDING_MAX_TICKS;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -270,6 +274,9 @@ struct TurnState {
     checked: Option<IVec2>,
     settle_ticks: u32,
     safety_replans: u32,
+    fatal_replans: u32,
+    banned: Vec<(WeaponKind, Facing)>,
+    judgement: Option<Judgement>,
     wind_forced: bool,
     stage: Option<TimeStage>,
     pill: PillStep,
@@ -296,6 +303,32 @@ struct TurnState {
     whim: Option<bool>,
 }
 
+struct Judgement {
+    shot: ShotPlan,
+    fire_at: u64,
+    fired: Run,
+    idle: Option<Run>,
+    start: Game,
+    step: u32,
+    moves: Option<Vec<Buttons>>,
+    moved: usize,
+}
+
+impl Judgement {
+    fn new(game: &Game, player: u8, shot: ShotPlan, delay: u32) -> Judgement {
+        Judgement {
+            shot,
+            fire_at: game.tick() + u64::from(delay),
+            fired: Run::new(game, player),
+            idle: None,
+            start: game.clone(),
+            step: 0,
+            moves: None,
+            moved: 0,
+        }
+    }
+}
+
 struct Swinging {
     swing: Swing,
     missing: bool,
@@ -315,6 +348,36 @@ fn buttons_input(buttons: Buttons) -> TickInput {
         buttons,
         commands: Vec::new(),
     }
+}
+
+fn fire_input(plan: &ShotPlan, step: u32) -> TickInput {
+    let spec = plan.weapon.spec();
+    if spec.aiming.charges() {
+        return if step < plan.power_ticks {
+            buttons_input(Buttons::FIRE)
+        } else {
+            TickInput::default()
+        };
+    }
+    let last_step = 2 * u32::from(spec.shots).saturating_sub(1);
+    if step > last_step + 1 {
+        return command_input(Command::SkipTurn);
+    }
+    if step <= last_step && step.is_multiple_of(2) {
+        buttons_input(Buttons::FIRE)
+    } else {
+        TickInput::default()
+    }
+}
+
+fn aim_input(unit: &Unit, shot: &ShotPlan) -> Option<TickInput> {
+    if unit.facing != shot.facing {
+        return Some(buttons_input(facing_button(shot.facing)));
+    }
+    if unit.aim_degrees < shot.aim_degrees {
+        return Some(buttons_input(Buttons::UP));
+    }
+    (unit.aim_degrees > shot.aim_degrees).then(|| buttons_input(Buttons::DOWN))
 }
 
 fn enemy_hp(game: &Game, player: u8) -> i32 {
@@ -461,6 +524,7 @@ impl Bot {
 
     fn act(&mut self, game: &Game) -> TickInput {
         self.turn.action_ticks += 1;
+        self.ponder();
         if self.turn.swinging.is_some() {
             return self.swing(game);
         }
@@ -514,16 +578,14 @@ impl Bot {
             self.turn.targeted = true;
             return command_input(Command::SetTarget(target));
         }
-        if unit.facing != shot.facing {
-            return buttons_input(facing_button(shot.facing));
+        if game.charging() && aim_input(unit, &shot).is_some() {
+            return self.abort_unsafe_shot(game);
         }
-        if unit.aim_degrees < shot.aim_degrees {
-            return buttons_input(Buttons::UP);
-        }
-        if unit.aim_degrees > shot.aim_degrees {
-            return buttons_input(Buttons::DOWN);
+        if let Some(input) = aim_input(unit, &shot) {
+            return input;
         }
         if self.turn.fire_step == 0
+            && self.turn.judgement.is_none()
             && unit.motion != Motion::Grounded
             && self.turn.settle_ticks < SHOT_SETTLE_TICKS
         {
@@ -536,6 +598,13 @@ impl Bot {
                 return self.abort_unsafe_shot(game);
             }
             self.turn.checked = Some(from);
+        }
+        if self.turn.fire_step == 0 {
+            match self.judge(game, &shot) {
+                None => return TickInput::default(),
+                Some(true) => return self.reject_fatal_shot(&shot),
+                Some(false) => {}
+            }
         }
         if self.turn.fire_step == 0 {
             self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
@@ -651,6 +720,7 @@ impl Bot {
         self.turn.fused = false;
         self.turn.targeted = false;
         self.turn.checked = None;
+        self.turn.judgement = None;
         self.turn.fire_step = 0;
         self.turn.swinging = None;
     }
@@ -740,23 +810,108 @@ impl Bot {
     fn fire(&mut self, plan: &ShotPlan) -> TickInput {
         let step = self.turn.fire_step;
         self.turn.fire_step += 1;
-        let spec = plan.weapon.spec();
-        if spec.aiming.charges() {
-            return if step < plan.power_ticks {
-                buttons_input(Buttons::FIRE)
+        fire_input(plan, step)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn suicidal(&self, game: &Game, shot: &ShotPlan) -> bool {
+        if !endangers(shot.weapon) {
+            return false;
+        }
+        let mut judgement = Judgement::new(game, self.player, *shot, 0);
+        self.weigh(&mut judgement, u32::MAX) == Some(true)
+    }
+
+    fn judge(&mut self, game: &Game, shot: &ShotPlan) -> Option<bool> {
+        if !endangers(shot.weapon) {
+            return Some(false);
+        }
+        let mut judgement = self
+            .turn
+            .judgement
+            .take()
+            .filter(|judgement| judgement.shot == *shot)
+            .unwrap_or_else(|| {
+                let needed = FORECAST_DELAY_TICKS + shot.power_ticks + 2;
+                let delay = if game.phase_ticks_left() > needed {
+                    FORECAST_DELAY_TICKS
+                } else {
+                    0
+                };
+                Judgement::new(game, self.player, *shot, delay)
+            });
+        let due = game.tick() >= judgement.fire_at;
+        if due {
+            return Some(self.weigh(&mut judgement, u32::MAX) == Some(true));
+        }
+        self.turn.judgement = Some(judgement);
+        None
+    }
+
+    fn ponder(&mut self) {
+        if let Some(mut judgement) = self.turn.judgement.take() {
+            self.weigh(&mut judgement, FORECAST_STEPS_PER_TICK);
+            self.turn.judgement = Some(judgement);
+        }
+    }
+
+    fn weigh(&self, judgement: &mut Judgement, mut budget: u32) -> Option<bool> {
+        let Judgement {
+            shot,
+            fire_at,
+            fired,
+            idle,
+            start,
+            step,
+            moves,
+            moved,
+        } = judgement;
+        fired.advance(&mut budget, |sim| match sim.phase() {
+            Phase::Action => match active_unit(sim).and_then(|unit| aim_input(unit, shot)) {
+                Some(_) if sim.charging() => command_input(Command::SelectWeapon(shot.weapon)),
+                Some(input) => input,
+                None if sim.tick() < *fire_at => TickInput::default(),
+                None => {
+                    *step += 1;
+                    fire_input(shot, *step - 1)
+                }
+            },
+            Phase::Retreat => {
+                let planned = moves.get_or_insert_with(|| self.plan_retreat(sim));
+                *moved += 1;
+                planned
+                    .get(*moved - 1)
+                    .map_or_else(TickInput::default, |&buttons| buttons_input(buttons))
+            }
+            _ => TickInput::default(),
+        });
+        if fired.finished()?.is_harmless(shot.weapon) {
+            return Some(false);
+        }
+        let idle = idle.get_or_insert_with(|| Run::new(start, self.player));
+        idle.advance(&mut budget, |sim| {
+            if sim.phase() == Phase::Action {
+                command_input(Command::SkipTurn)
             } else {
                 TickInput::default()
-            };
+            }
+        });
+        let idle = idle.finished()?;
+        Some(fired.finished()?.is_worse_than(idle, shot.weapon))
+    }
+
+    fn reject_fatal_shot(&mut self, shot: &ShotPlan) -> TickInput {
+        if self.turn.fatal_replans >= FORECAST_RETRIES {
+            return self.end_turn();
         }
-        let last_step = 2 * u32::from(spec.shots).saturating_sub(1);
-        if step > last_step + 1 {
-            return command_input(Command::SkipTurn);
-        }
-        if step <= last_step && step.is_multiple_of(2) {
-            buttons_input(Buttons::FIRE)
-        } else {
-            TickInput::default()
-        }
+        self.turn.fatal_replans += 1;
+        self.turn.banned.push((shot.weapon, shot.facing));
+        self.turn.wind_forced = true;
+        self.turn.replanned = true;
+        self.restart_planning();
+        self.turn.thinking_since = self.turn.action_ticks;
+        self.state = BotState::Assess;
+        TickInput::default()
     }
 
     fn retreat(&mut self, game: &Game) -> TickInput {
@@ -864,6 +1019,10 @@ impl Bot {
         {
             avoid_repeat(&mut plans, first);
         }
+        plans.retain(|plan| {
+            plan.shot
+                .is_none_or(|shot| !self.turn.banned.contains(&(shot.weapon, shot.facing)))
+        });
         if plans.is_empty() {
             return None;
         }

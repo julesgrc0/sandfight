@@ -14,7 +14,9 @@ use crate::event::GameEvent;
 use crate::game::{Game, Phase, launch_projectile};
 use crate::input::{Command, TickInput};
 use crate::settings::{CrateRate, GameSettings, TerrainMode};
-use crate::tuning::{CLONE_MAX_TICKS, EXPLOSION_FALLOFF_MARGIN, UNIT_HEIGHT, UNIT_WIDTH, WIND_MAX};
+use crate::tuning::{
+    BURN_TICKS, CLONE_MAX_TICKS, EXPLOSION_FALLOFF_MARGIN, UNIT_HEIGHT, UNIT_WIDTH, WIND_MAX,
+};
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
@@ -2023,5 +2025,248 @@ fn an_airstrike_is_judged_with_the_wind() {
         }
         landed.sort_unstable();
         assert_eq!(planned, landed, "{wind}");
+    }
+}
+
+struct Embers {
+    deaths: Vec<u8>,
+    fired: bool,
+    lost: i32,
+}
+
+fn set_alight(game: &mut Game, unit: usize, hp: i32) {
+    game.units[unit].hp = hp;
+    game.units[unit].burning_ticks = BURN_TICKS;
+}
+
+fn play_alight(duel: &mut Duel, level: BotLevel, watched: usize) -> Embers {
+    let mut bot = Bot::new(duel.subject, level, 1).with_personality(Personality::Artilleur);
+    let turn = duel.game.turns_played();
+    let start = duel.game.units[watched].hp;
+    let mut embers = Embers {
+        deaths: Vec::new(),
+        fired: false,
+        lost: 0,
+    };
+    let mut after = 0;
+    duel.game.drain_events();
+    for _ in 0..TURN_LIMIT {
+        if duel.game.turns_played() != turn || duel.game.phase() == Phase::RoundOver {
+            after += 1;
+            if after > 2 * BURN_TICKS {
+                break;
+            }
+        }
+        let input = match duel.game.active_player() {
+            Some(player) if player == duel.subject && after == 0 => bot.input(&duel.game),
+            _ => TickInput::default(),
+        };
+        duel.game.step(&input);
+        for event in duel.game.drain_events() {
+            match event {
+                GameEvent::UnitDied { unit, .. } => embers.deaths.push(unit),
+                GameEvent::WeaponFired { .. } => embers.fired = true,
+                _ => {}
+            }
+        }
+    }
+    embers.lost = start - duel.game.units[watched].hp;
+    embers
+}
+
+fn rocket_only() -> [i8; WeaponKind::COUNT] {
+    ammo_of(&[(WeaponKind::Rocket, -1)])
+}
+
+fn squad_duel(mate_gap: i32) -> (Duel, usize) {
+    let mut game_settings = settings(rocket_only(), 100);
+    game_settings.units_per_player = 2;
+    let build = |spawns: &[IVec2]| {
+        let mut game = Game::with_spawns(game_settings.clone(), 2, &flat(), 1, spawns);
+        to_action(&mut game);
+        game
+    };
+    let probe: Vec<IVec2> = [60, 140, 300, 420]
+        .iter()
+        .map(|&x| IVec2 { x, y: 0 })
+        .collect();
+    let game = build(&probe);
+    let shooter = usize::from(game.active_unit().expect("active unit"));
+    let player = active(&game);
+    let mate = game
+        .units()
+        .iter()
+        .position(|unit| unit.player == player && usize::from(unit.id) != shooter)
+        .expect("a mate");
+    let mut foe = 0;
+    let spawns: Vec<IVec2> = game
+        .units()
+        .iter()
+        .enumerate()
+        .map(|(index, unit)| {
+            let x = if index == shooter {
+                100
+            } else if unit.player == player {
+                260 - mate_gap
+            } else {
+                foe += 1;
+                if foe == 1 { 260 } else { 440 }
+            };
+            IVec2 { x, y: 0 }
+        })
+        .collect();
+    let duel = Duel {
+        game: build(&spawns),
+        subject: player,
+    };
+    (duel, mate)
+}
+
+#[test]
+fn a_burning_bot_is_not_finished_off_by_its_own_shot() {
+    for level in LEVELS {
+        for gap in 12..=24 {
+            let mut duel = duel(
+                &flat(),
+                IVec2 { x: 150, y: 0 },
+                IVec2 { x: 150 + gap, y: 0 },
+                rocket_only(),
+                100,
+            );
+            let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+            set_alight(&mut duel.game, shooter, 9);
+            let embers = play_alight(&mut duel, level, shooter);
+            assert!(embers.deaths.is_empty(), "{level:?} {gap}");
+        }
+    }
+}
+
+#[test]
+fn a_burning_teammate_is_not_finished_off() {
+    for level in LEVELS {
+        for mate_gap in 11..=16 {
+            let (mut duel, mate) = squad_duel(mate_gap);
+            set_alight(&mut duel.game, mate, 9);
+            let mate_id = duel.game.units[mate].id;
+            let embers = play_alight(&mut duel, level, mate);
+            assert!(!embers.deaths.contains(&mate_id), "{level:?} {mate_gap}");
+        }
+    }
+}
+
+#[test]
+fn a_healthy_teammate_may_be_grazed() {
+    let grazed = (11..=16).any(|mate_gap| {
+        let (mut duel, mate) = squad_duel(mate_gap);
+        let embers = play_alight(&mut duel, BotLevel::Fort, mate);
+        embers.fired && embers.lost > 0
+    });
+    assert!(grazed);
+}
+
+fn lob(weapon: WeaponKind, aim_degrees: i32, power_ticks: u32) -> ShotPlan {
+    ShotPlan {
+        weapon,
+        facing: Facing::Right,
+        aim_degrees,
+        power_ticks,
+        fuse_seconds: 3,
+        target: None,
+        swing: None,
+        score: 1,
+    }
+}
+
+fn aimed(game: &Game, shot: &ShotPlan) -> Game {
+    let mut aimed = game.clone();
+    let shooter = usize::from(aimed.active_unit().expect("active unit"));
+    aimed.units[shooter].facing = shot.facing;
+    aimed.units[shooter].aim_degrees = shot.aim_degrees;
+    aimed.step(&TickInput {
+        commands: vec![Command::SelectWeapon(shot.weapon)],
+        ..TickInput::default()
+    });
+    aimed
+}
+
+fn judged_suicidal(duel: &Duel, shot: ShotPlan) -> bool {
+    Bot::new(duel.subject, BotLevel::Fort, 1).suicidal(&aimed(&duel.game, &shot), &shot)
+}
+
+#[test]
+fn a_shot_is_judged_with_its_shards_on_the_blasted_ground() {
+    let mut map = flat();
+    fill(
+        &mut map,
+        IRect::new(158, FLOOR - 14, 160, FLOOR - 1),
+        Material::Dirt,
+    );
+    let mut duel = duel(
+        &map,
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 260, y: 0 },
+        ammo_of(&[(WeaponKind::FragGrenade, 2)]),
+        100,
+    );
+    let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+    duel.game.units[shooter].hp = 3;
+    let shot = lob(WeaponKind::FragGrenade, 75, 25);
+    assert!(shot_is_safe(&aimed(&duel.game, &shot), &shot));
+    assert!(judged_suicidal(&duel, shot));
+    let away = ShotPlan {
+        facing: Facing::Left,
+        ..lob(WeaponKind::FragGrenade, 45, 90)
+    };
+    assert!(!judged_suicidal(&duel, away));
+}
+
+#[test]
+fn a_doomed_unit_may_shoot_but_not_finish_itself() {
+    let mut duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 280, y: 0 },
+        rocket_only(),
+        100,
+    );
+    let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+    set_alight(&mut duel.game, shooter, 2);
+    assert!(!judged_suicidal(&duel, lob(WeaponKind::Rocket, 45, 60)));
+    assert!(judged_suicidal(&duel, lob(WeaponKind::Rocket, -30, 10)));
+}
+
+#[test]
+fn a_bot_turned_around_while_charging_does_not_let_the_shot_go() {
+    for level in LEVELS {
+        let mut duel = duel(
+            &flat(),
+            IVec2 { x: 150, y: 0 },
+            IVec2 { x: 280, y: 0 },
+            rocket_only(),
+            100,
+        );
+        let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+        let mut bot = Bot::new(duel.subject, level, 1).with_personality(Personality::Artilleur);
+        for _ in 0..TURN_LIMIT {
+            if duel.game.charging() {
+                break;
+            }
+            let input = bot.input(&duel.game);
+            duel.game.step(&input);
+        }
+        assert!(duel.game.charging(), "{level:?}");
+        duel.game.units[shooter].facing = match duel.game.units[shooter].facing {
+            Facing::Right => Facing::Left,
+            Facing::Left => Facing::Right,
+        };
+        duel.game.drain_events();
+        let input = bot.input(&duel.game);
+        duel.game.step(&input);
+        let released = duel
+            .game
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, GameEvent::WeaponFired { .. }));
+        assert!(!released, "{level:?}");
     }
 }
