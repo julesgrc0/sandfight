@@ -57,6 +57,14 @@ const DRAG_TO = { x: 750, y: 650 };
 const OUTSIDE = { x: 1230, y: 660 };
 const MOVE_AFTER = { x: 600, y: 650 };
 
+async function resize(page: Page, size: { width: number; height: number }) {
+	await page.evaluate(async () => {
+		if (document.fullscreenElement) await document.exitFullscreen();
+	});
+	await page.waitForFunction(() => document.fullscreenElement === null);
+	await page.setViewportSize(size);
+}
+
 async function shows(page: Page, text: string): Promise<boolean> {
 	return (await page.getByText(text).count()) > 0;
 }
@@ -86,7 +94,7 @@ async function rotate(page: Page, label: string) {
 		(window as Probe).__widths = 0;
 	});
 	const start = Date.now();
-	await page.setViewportSize(LANDSCAPE);
+	await resize(page, LANDSCAPE);
 	const gone = await page
 		.waitForFunction((text) => !document.body.innerText.includes(text), ASK, { timeout: 10000 })
 		.then(() => true)
@@ -141,7 +149,7 @@ async function phone() {
 	});
 
 	await rotate(page, 'rotation');
-	await page.setViewportSize(PORTRAIT);
+	await resize(page, PORTRAIT);
 	await page.getByText(ASK).waitFor({ timeout: 10000 });
 	await page.waitForTimeout(700);
 	const upright = await canvasSize(page);
@@ -154,8 +162,8 @@ async function phone() {
 		document.body.appendChild(field);
 		field.focus();
 	});
-	await page.setViewportSize({ width: 390, height: 200 });
-	await page.setViewportSize({ width: 390, height: 500 });
+	await resize(page, { width: 390, height: 200 });
+	await resize(page, { width: 390, height: 500 });
 	await page.waitForTimeout(700);
 	const typing = await canvasSize(page);
 	expect('saisie: canevas inchange', typing[0] === 844 && typing[1] === 390, typing);
@@ -227,7 +235,7 @@ async function desktop() {
 		[1280, 720],
 		[1500, 801]
 	]) {
-		await page.setViewportSize({ width, height });
+		await resize(page, { width, height });
 		await waitForCanvas(page, width, height);
 		await page.waitForTimeout(700);
 		const size = await canvasSize(page);
@@ -333,6 +341,8 @@ async function phoneKeyboard() {
 		};
 	});
 	for (const [x, y] of PHONE_PATH_TO_JOIN) await touch(page, session, x, y);
+	const fullscreen = await page.evaluate(() => document.fullscreenElement !== null);
+	expect('telephone: le premier toucher passe en plein ecran', fullscreen);
 	expect('telephone: deux champs sur Rejoindre', (await inputCount(page)) === 2);
 
 	await touch(page, session, CODE_FIELD.x, CODE_FIELD.y);
@@ -368,7 +378,7 @@ async function phoneKeyboard() {
 	const name = await gameValue(page, 1, 'é'.repeat(16));
 	expect('telephone: nom limite a 32 octets', name === 'é'.repeat(16), name);
 
-	await page.setViewportSize({ width: LANDSCAPE.width, height: 200 });
+	await resize(page, { width: LANDSCAPE.width, height: 200 });
 	await page.waitForTimeout(700);
 	const size = await canvasSize(page);
 	expect('clavier ouvert: canevas inchange', size[0] === 844 && size[1] === 390, size);
@@ -377,7 +387,7 @@ async function phoneKeyboard() {
 	);
 	expect('clavier ouvert: champ visible', bottom <= 200, bottom);
 	expect('clavier ouvert: pas de demande de rotation', !(await shows(page, ASK)));
-	await page.setViewportSize(LANDSCAPE);
+	await resize(page, LANDSCAPE);
 	await page.waitForTimeout(700);
 	const rested = await page.evaluate(() => document.activeElement!.getBoundingClientRect().top);
 	expect('clavier ferme: scene revenue en place', rested === 171, rested);
