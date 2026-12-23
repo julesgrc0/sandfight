@@ -54,6 +54,13 @@ const DPAD_AREA = { x: 28, y: 166, width: 132, height: 134 };
 const DPAD_UP = { x: 94, y: 188 };
 const PRECISE = { x: 65, y: 112 };
 const PRECISE_AREA = { x: 27, y: 95, width: 78, height: 36 };
+const NOTCH = { left: 59, top: 0, right: 0, bottom: 21 };
+const NOTCHED_DPAD_AREA = {
+	...DPAD_AREA,
+	x: DPAD_AREA.x + NOTCH.left,
+	y: DPAD_AREA.y - NOTCH.bottom
+};
+const NOTCHED_DPAD_UP = { x: DPAD_UP.x + NOTCH.left, y: DPAD_UP.y - NOTCH.bottom };
 const DESKTOP_PATH_TO_JOIN = [
 	[640, 343],
 	[640, 375],
@@ -515,6 +522,15 @@ async function lift(page: Page, session: CDPSession, type: 'touchEnd' | 'touchCa
 	await page.waitForTimeout(900);
 }
 
+async function notch(page: Page, sides: Record<string, number>) {
+	await page.evaluate((insets) => {
+		for (const [side, value] of Object.entries(insets)) {
+			document.documentElement.style.setProperty(`--sf-safe-${side}`, `${value}px`);
+		}
+	}, sides);
+	await page.waitForTimeout(900);
+}
+
 async function phoneLifts() {
 	const context = await browser.newContext({
 		viewport: LANDSCAPE,
@@ -576,6 +592,14 @@ async function phoneLifts() {
 		rest,
 		after
 	]);
+	await notch(page, NOTCH);
+	const moved = await colored(page, NOTCHED_DPAD_AREA, 'white');
+	expect('encoche: manette rentree', moved > 600, moved);
+	const idle = await colored(page, NOTCHED_DPAD_AREA, 'yellow');
+	await hold(page, session, [NOTCHED_DPAD_UP]);
+	const pressed = await colored(page, NOTCHED_DPAD_AREA, 'yellow');
+	expect('encoche: la zone tactile suit', pressed - idle > 200, [idle, pressed]);
+	await lift(page, session, 'touchEnd');
 	expect('levees: aucune erreur de page', errors.length === 0, errors);
 	await context.close();
 }

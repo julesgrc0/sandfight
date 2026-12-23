@@ -20,6 +20,7 @@
 		stageSize,
 		type Phase
 	} from '#lib/play/stage.ts';
+	import { probeSafeArea } from '#lib/play/safe-area.ts';
 	import { createTextBridge } from '#lib/play/text.ts';
 
 	let container: HTMLDivElement;
@@ -102,6 +103,8 @@
 			create: () => document.createElement('input')
 		});
 		window.sandfightText = text.bridge;
+		const safeArea = probeSafeArea(document);
+		window.sandfightSafeArea = safeArea.read;
 		window.Module = {
 			canvas,
 			print: (text: string) => console.log(text),
@@ -145,6 +148,8 @@
 			delete window.sandfightQuit;
 			text.remove();
 			delete window.sandfightText;
+			safeArea.remove();
+			delete window.sandfightSafeArea;
 		};
 	});
 </script>
