@@ -16,5 +16,6 @@ fn main() -> anyhow::Result<()> {
         Command::Package => package::package(),
         Command::Site { release } => site::build(release),
         Command::AndroidLibs { release } => mobile::android_libs(release),
+        Command::Android { release } => mobile::android(release),
     }
 }

@@ -1,6 +1,8 @@
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 mod android;
+#[cfg(any(test, target_os = "android"))]
+mod android_rules;
 #[cfg(not(any(target_os = "android", target_os = "emscripten")))]
 #[allow(unsafe_code)]
 mod desktop;
@@ -19,6 +21,22 @@ pub use system::{
     copy_text, data_dir, hardware, hide_text_fields, initial_window_size, leave, pointer_coarse,
     read_text_fields, share_base, show_text_fields, take_launch_link, text_fields_available,
 };
+
+#[cfg(target_os = "android")]
+pub use android::{gamepad_present, take_back_press, watch_window};
+
+#[cfg(not(target_os = "android"))]
+pub fn watch_window() {}
+
+#[cfg(not(target_os = "android"))]
+pub fn take_back_press() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "android"))]
+pub fn gamepad_present(detected: bool) -> bool {
+    detected
+}
 
 use sf_net::JoinLink;
 

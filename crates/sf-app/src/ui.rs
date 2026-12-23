@@ -1970,7 +1970,11 @@ impl UiResources {
             self.draw_title(d, "Réglages", &title, scale * 2, colors.accent);
         }
         let rise = self.begin_row(d, 1, scale);
-        for (tab, rect) in SETTINGS_TABS.iter().zip(&layout.tabs) {
+        for (tab, rect) in SETTINGS_TABS
+            .iter()
+            .zip(&layout.tabs)
+            .filter(|(_, rect)| rect.w > 0)
+        {
             let mut active = *tab == view.tab;
             if self.toggled(d, bounds(&shifted(rect, rise)), tab.label(), &mut active) {
                 actions.push(SettingsAction::Tab(*tab));

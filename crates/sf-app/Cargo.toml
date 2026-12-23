@@ -30,6 +30,7 @@ sf-net.workspace = true
 raylib = { workspace = true, features = ["opengl_es_30"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
 raylib = { workspace = true, features = ["opengl_es_30"] }
 
 [target.'cfg(windows)'.dependencies]

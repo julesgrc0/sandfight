@@ -35,6 +35,32 @@ pub const SETTINGS_TABS: [SettingsTab; 4] = [
     SettingsTab::Gamepad,
 ];
 
+impl SettingsLayout {
+    pub fn without_tab(mut self, hidden: SettingsTab) -> Self {
+        let (Some(first), Some(last)) = (self.tabs.first(), self.tabs.last()) else {
+            return self;
+        };
+        let (start, end) = (first.x, last.x + last.w);
+        let gap = self
+            .tabs
+            .get(1)
+            .map_or(0, |second| second.x - first.x - first.w);
+        let count = SETTINGS_TABS.iter().filter(|tab| **tab != hidden).count() as i32;
+        let width = (end - start - gap * (count - 1)) / count.max(1);
+        let mut x = start;
+        for (tab, rect) in SETTINGS_TABS.iter().zip(&mut self.tabs) {
+            if *tab == hidden {
+                rect.w = 0;
+            } else {
+                rect.x = x;
+                rect.w = width;
+                x += width + gap;
+            }
+        }
+        self
+    }
+}
+
 impl SettingsTab {
     pub fn label(self) -> &'static str {
         match self {
@@ -1073,5 +1099,25 @@ mod tests {
         };
         assert_eq!(state.notice_at(4.0), Some("Salut"));
         assert_eq!(state.notice_at(5.0), None);
+    }
+
+    #[test]
+    fn a_hidden_tab_leaves_its_room_to_the_others() {
+        for (screen, scale, coarse) in [((1280, 720), 2, false), ((844, 390), 1, true)] {
+            let full = settings_layout(SettingsTab::General, screen, scale, coarse, false);
+            let band_end = full.tabs[3].x + full.tabs[3].w;
+            let start = full.tabs[0].x;
+            let narrow = full.tabs[0].w;
+            let layout = full.without_tab(SettingsTab::Keyboard);
+            assert_eq!(layout.tabs.len(), SETTINGS_TABS.len());
+            assert_eq!(layout.tabs[2].w, 0);
+            let shown = [layout.tabs[0], layout.tabs[1], layout.tabs[3]];
+            assert_eq!(shown[0].x, start);
+            assert!(shown.iter().all(|tab| tab.w > narrow));
+            assert!(shown[0].x + shown[0].w < shown[1].x);
+            assert!(shown[1].x + shown[1].w < shown[2].x);
+            assert!(shown[2].x + shown[2].w <= band_end);
+            assert!(band_end - (shown[2].x + shown[2].w) < 3);
+        }
     }
 }

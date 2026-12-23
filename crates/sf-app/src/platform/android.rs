@@ -1,18 +1,29 @@
+use super::android_rules::{EVENT_KEY, Muting, Route, releases_back, route};
 use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, window_size};
+use crate::text_bridge::{decode_text, encode_fields};
+use jni::errors::Result as JniResult;
+use jni::objects::{JFloatArray, JObject, JString, JValue};
+use jni::{JNIEnv, JavaVM};
+use raylib::ffi;
 use std::ffi::{CStr, OsStr, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 
-const BASE_DENSITY: f32 = 160.0;
-const UNSET_DENSITY: i32 = 0xfffe;
+const LOCAL_REFERENCES: i32 = 8;
+const GAMEPAD_BIT: i32 = 1;
+const KEYBOARD_BIT: i32 = 2;
+
+type InputHandler = unsafe extern "C" fn(*mut AndroidApp, *mut c_void) -> i32;
+type CommandHandler = unsafe extern "C" fn(*mut AndroidApp, i32);
 
 #[repr(C)]
 struct AndroidApp {
     user_data: *mut c_void,
-    on_app_cmd: *mut c_void,
-    on_input_event: *mut c_void,
+    on_app_cmd: Option<CommandHandler>,
+    on_input_event: Option<InputHandler>,
     activity: *mut NativeActivity,
-    config: *mut c_void,
 }
 
 #[repr(C)]
@@ -24,12 +35,23 @@ struct NativeActivity {
     internal_data_path: *const c_char,
 }
 
+struct RaylibHandlers {
+    command: Option<CommandHandler>,
+    input: Option<InputHandler>,
+}
+
+static RAYLIB_HANDLERS: OnceLock<RaylibHandlers> = OnceLock::new();
+static BACK_PRESSED: AtomicBool = AtomicBool::new(false);
+static MUTING: Mutex<Option<Muting>> = Mutex::new(None);
+
 unsafe extern "C" {
     fn GetAndroidApp() -> *mut AndroidApp;
-    fn AConfiguration_getDensity(config: *mut c_void) -> i32;
-    fn AConfiguration_getScreenWidthDp(config: *mut c_void) -> i32;
-    fn AConfiguration_getScreenHeightDp(config: *mut c_void) -> i32;
     fn ANativeActivity_finish(activity: *mut NativeActivity);
+    fn AInputEvent_getType(event: *const c_void) -> i32;
+    fn AInputEvent_getSource(event: *const c_void) -> i32;
+    fn AKeyEvent_getKeyCode(event: *const c_void) -> i32;
+    fn AKeyEvent_getAction(event: *const c_void) -> i32;
+    fn AKeyEvent_getFlags(event: *const c_void) -> i32;
 }
 
 fn app() -> Option<&'static AndroidApp> {
@@ -40,28 +62,114 @@ fn activity() -> Option<&'static NativeActivity> {
     unsafe { app()?.activity.as_ref() }
 }
 
-fn display() -> Option<((i32, i32), f32)> {
-    let config = app()?.config;
-    if config.is_null() {
-        return None;
+fn call<T>(run: impl FnOnce(&mut JNIEnv, &JObject) -> JniResult<T>) -> Option<T> {
+    let activity = activity()?;
+    let vm = unsafe { JavaVM::from_raw(activity.vm.cast()) }.ok()?;
+    let mut env = vm.attach_current_thread_permanently().ok()?;
+    let object = unsafe { JObject::from_raw(activity.clazz.cast()) };
+    let result = env.with_local_frame(LOCAL_REFERENCES, |env| run(env, &object));
+    if env.exception_check().unwrap_or(false) {
+        let _ = env.exception_describe();
+        let _ = env.exception_clear();
     }
-    let (dots, width, height) = unsafe {
-        (
-            AConfiguration_getDensity(config),
-            AConfiguration_getScreenWidthDp(config),
-            AConfiguration_getScreenHeightDp(config),
-        )
+    result.ok()
+}
+
+fn call_text(method: &str) -> Option<String> {
+    call(|env, activity| {
+        let value = env
+            .call_method(activity, method, "()Ljava/lang/String;", &[])?
+            .l()?;
+        if value.is_null() {
+            return Ok(None);
+        }
+        Ok(Some(env.get_string(&JString::from(value))?.into()))
+    })
+    .flatten()
+}
+
+fn field_focused() -> bool {
+    call(|env, activity| env.call_method(activity, "fieldFocused", "()Z", &[])?.z())
+        .unwrap_or(false)
+}
+
+unsafe extern "C" fn handle_input(app: *mut AndroidApp, event: *mut c_void) -> i32 {
+    let kind = unsafe { AInputEvent_getType(event) };
+    let target = if kind == EVENT_KEY {
+        let (source, keycode) =
+            unsafe { (AInputEvent_getSource(event), AKeyEvent_getKeyCode(event)) };
+        route(kind, source, keycode, field_focused())
+    } else {
+        Route::Raylib
     };
-    if dots <= 0 || dots >= UNSET_DENSITY || width <= 0 || height <= 0 {
-        return None;
+    match target {
+        Route::Raylib => RAYLIB_HANDLERS
+            .get()
+            .and_then(|handlers| handlers.input)
+            .map_or(0, |handler| unsafe { handler(app, event) }),
+        Route::Views => 0,
+        Route::Back => {
+            let (action, flags) =
+                unsafe { (AKeyEvent_getAction(event), AKeyEvent_getFlags(event)) };
+            if releases_back(action, flags) {
+                BACK_PRESSED.store(true, Ordering::Relaxed);
+            }
+            1
+        }
     }
-    let density = dots as f32 / BASE_DENSITY;
-    let pixels = |points: i32| (points as f32 * density).round() as i32;
-    Some(((pixels(width), pixels(height)), density))
+}
+
+unsafe extern "C" fn handle_command(app: *mut AndroidApp, command: i32) {
+    if let Some(handler) = RAYLIB_HANDLERS.get().and_then(|handlers| handlers.command) {
+        unsafe { handler(app, command) };
+    }
+    if !unsafe { ffi::IsAudioDeviceReady() } {
+        return;
+    }
+    let mut muting = MUTING.lock().unwrap_or_else(PoisonError::into_inner);
+    let current = unsafe { ffi::GetMasterVolume() };
+    if let Some(volume) = muting
+        .get_or_insert_default()
+        .volume_after(command, current)
+    {
+        unsafe { ffi::SetMasterVolume(volume) };
+    }
+}
+
+pub fn watch_window() {
+    let app = unsafe { GetAndroidApp() };
+    if app.is_null() {
+        return;
+    }
+    unsafe {
+        RAYLIB_HANDLERS.get_or_init(|| RaylibHandlers {
+            command: (*app).on_app_cmd,
+            input: (*app).on_input_event,
+        });
+        (*app).on_app_cmd = Some(handle_command);
+        (*app).on_input_event = Some(handle_input);
+    }
+}
+
+pub fn take_back_press() -> bool {
+    BACK_PRESSED.swap(false, Ordering::Relaxed)
+}
+
+fn screen_metrics() -> Option<[f32; 3]> {
+    call(|env, activity| {
+        let value = env
+            .call_method(activity, "screenMetrics", "()[F", &[])?
+            .l()?;
+        let mut metrics = [0.0; 3];
+        env.get_float_array_region(JFloatArray::from(value), 0, &mut metrics)?;
+        Ok(metrics)
+    })
 }
 
 pub fn initial_window_size(_fallback: (i32, i32)) -> (i32, i32) {
-    display().map_or((0, 0), |(pixels, density)| window_size(pixels, density))
+    screen_metrics().map_or((0, 0), |[width, height, density]| {
+        window_size((width as i32, height as i32), density)
+    })
 }
 
 pub fn data_dir() -> Option<PathBuf> {
@@ -73,16 +181,38 @@ pub fn data_dir() -> Option<PathBuf> {
     Some(PathBuf::from(OsStr::from_bytes(bytes)))
 }
 
+fn hardware_bits() -> i32 {
+    call(|env, activity| env.call_method(activity, "hardwareBits", "()I", &[])?.i()).unwrap_or(0)
+}
+
 pub fn hardware() -> Hardware {
-    Hardware::default()
+    let bits = hardware_bits();
+    Hardware {
+        gamepad: bits & GAMEPAD_BIT != 0,
+        keyboard: bits & KEYBOARD_BIT != 0,
+    }
+}
+
+pub fn gamepad_present(_detected: bool) -> bool {
+    hardware().gamepad
 }
 
 pub fn pointer_coarse() -> bool {
     true
 }
 
-pub fn copy_text(_text: &str) -> bool {
-    false
+pub fn copy_text(text: &str) -> bool {
+    call(|env, activity| {
+        let text = env.new_string(text)?;
+        env.call_method(
+            activity,
+            "copyText",
+            "(Ljava/lang/String;)Z",
+            &[JValue::Object(&text)],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
 }
 
 pub fn share_base() -> Option<String> {
@@ -90,19 +220,37 @@ pub fn share_base() -> Option<String> {
 }
 
 pub fn take_launch_link() -> Option<String> {
-    None
+    call_text("takeLaunchLink")
 }
 
 pub fn text_fields_available() -> bool {
-    false
+    true
 }
 
-pub fn show_text_fields(_fields: &[NativeField]) {}
+pub fn show_text_fields(fields: &[NativeField]) {
+    let (width, height) = unsafe { (ffi::GetScreenWidth(), ffi::GetScreenHeight()) };
+    call(|env, activity| {
+        let fields = env.new_string(encode_fields(fields))?;
+        env.call_method(
+            activity,
+            "showFields",
+            "(Ljava/lang/String;II)V",
+            &[
+                JValue::Object(&fields),
+                JValue::Int(width),
+                JValue::Int(height),
+            ],
+        )?
+        .v()
+    });
+}
 
-pub fn hide_text_fields() {}
+pub fn hide_text_fields() {
+    call(|env, activity| env.call_method(activity, "hideFields", "()V", &[])?.v());
+}
 
 pub fn read_text_fields() -> Option<NativeText> {
-    None
+    decode_text(&call_text("readFields")?)
 }
 
 pub fn leave() {

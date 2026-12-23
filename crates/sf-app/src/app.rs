@@ -602,6 +602,7 @@ impl App {
         }
         let (mut rl, thread) = crate::window_guard::exit_on_panic(|| builder.build());
         rl.set_exit_key(None);
+        platform::watch_window();
         #[cfg(not(target_os = "emscripten"))]
         rl.set_window_min_size(640, 360);
         let mut ui_resources = UiResources::load(&mut rl, &thread);
@@ -1270,9 +1271,14 @@ impl App {
         self.update_backdrop();
         let reveal = self.reveal();
         self.ui.set_reveal(reveal);
+        let back = platform::take_back_press();
+        if back && self.screen == Screen::Menu {
+            platform::leave();
+        }
         self.escape_pressed = self
             .escape
-            .update(self.rl.is_key_down(KeyboardKey::KEY_ESCAPE));
+            .update(self.rl.is_key_down(KeyboardKey::KEY_ESCAPE))
+            || back;
         self.poll_pad();
         self.detect_hardware();
         self.touch
@@ -1319,7 +1325,10 @@ impl App {
 
     fn poll_pad(&mut self) {
         let dt = self.rl.get_frame_time();
-        let state = self.pad.poll(&self.rl);
+        let mut state = self.pad.poll(&self.rl);
+        if !platform::gamepad_present(state.connected) {
+            state = PadState::default();
+        }
         let battle = self.screen == Screen::Battle;
         let build = self.screen == Screen::Build;
         let menu_open = battle
@@ -2243,8 +2252,15 @@ impl App {
         let now = self.rl.get_time();
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
+        let keyboard_tab = !IS_MOBILE || platform::hardware().keyboard;
+        if !keyboard_tab && self.settings_state.tab == SettingsTab::Keyboard {
+            self.settings_state.tab = SettingsTab::General;
+        }
         let tab = self.settings_state.tab;
-        let layout = settings_layout(tab, screen, scale, self.coarse, IS_WEB);
+        let mut layout = settings_layout(tab, screen, scale, self.coarse, IS_WEB);
+        if !keyboard_tab {
+            layout = layout.without_tab(SettingsTab::Keyboard);
+        }
         let input = read_input(&self.rl);
         let mut typed = Vec::new();
         while let Some(character) = self.rl.get_char_pressed() {

@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
@@ -166,6 +167,88 @@ pub fn android_libs(release: bool) -> Result<()> {
     Ok(())
 }
 
+pub fn version_code(version: &str) -> Result<u32> {
+    let core = version.split(['-', '+']).next().unwrap_or_default();
+    let parts: Vec<Option<u32>> = core.split('.').map(|part| part.parse().ok()).collect();
+    let [Some(major), Some(minor @ 0..100), Some(patch @ 0..100)] = parts.as_slice() else {
+        bail!("version non prise en charge : {version}");
+    };
+    let code = major * 10_000 + minor * 100 + patch;
+    if code == 0 {
+        bail!("version non prise en charge : {version}");
+    }
+    Ok(code)
+}
+
+pub fn ndk_revision(properties: &str) -> Option<&str> {
+    properties
+        .lines()
+        .filter_map(|line| line.split_once('='))
+        .find(|(key, _)| key.trim() == "Pkg.Revision")
+        .map(|(_, value)| value.trim())
+}
+
+pub fn gradle_args(
+    release: bool,
+    version: &str,
+    ndk: &str,
+    ndk_path: &Path,
+) -> Result<Vec<String>> {
+    let task = if release {
+        "assembleRelease"
+    } else {
+        "assembleDebug"
+    };
+    Ok(vec![
+        task.to_string(),
+        format!("-PsandfightVersionName={version}"),
+        format!("-PsandfightVersionCode={}", version_code(version)?),
+        format!("-PsandfightNdk={ndk}"),
+        format!("-PsandfightNdkPath={}", ndk_path.display()),
+    ])
+}
+
+pub fn apk_path(root: &Path, release: bool) -> PathBuf {
+    let profile = if release { "release" } else { "debug" };
+    root.join("mobile/android/app/build/outputs/apk")
+        .join(profile)
+        .join(format!("app-{profile}.apk"))
+}
+
+fn gradle() -> Command {
+    let default = if cfg!(windows) {
+        "gradle.bat"
+    } else {
+        "gradle"
+    };
+    Command::new(std::env::var_os("GRADLE").unwrap_or_else(|| default.into()))
+}
+
+pub fn android(release: bool) -> Result<()> {
+    let ndk = find_ndk()?;
+    let properties = ndk.join("source.properties");
+    let properties = std::fs::read_to_string(&properties)
+        .with_context(|| format!("lecture de {}", properties.display()))?;
+    let ndk_version = ndk_revision(&properties).context("version du NDK illisible")?;
+    let args = gradle_args(release, env!("CARGO_PKG_VERSION"), ndk_version, &ndk)?;
+    android_libs(release)?;
+    let root = workspace_root();
+    run_step(
+        gradle().current_dir(root.join("mobile/android")).args(args),
+        "application Android",
+    )?;
+    let built = apk_path(&root, release);
+    let directory = target_dir().join("dist");
+    std::fs::create_dir_all(&directory)
+        .with_context(|| format!("création de {}", directory.display()))?;
+    let package = directory.join("sandfight-android.apk");
+    std::fs::copy(&built, &package)
+        .with_context(|| format!("copie de {} vers {}", built.display(), package.display()))?;
+    let bytes = std::fs::metadata(&package)?.len();
+    println!("{} : {bytes} octets", package.display());
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +334,60 @@ mod tests {
                 "x86_64-linux-android",
                 "--release"
             ]
+        );
+    }
+
+    #[test]
+    fn the_version_code_follows_the_version() {
+        assert_eq!(version_code("0.1.0").unwrap(), 100);
+        assert_eq!(version_code("1.2.3").unwrap(), 10203);
+        assert_eq!(version_code("12.34.56").unwrap(), 123_456);
+        assert_eq!(version_code("2.0.1-rc.1").unwrap(), 20001);
+    }
+
+    #[test]
+    fn a_version_that_cannot_be_ordered_is_refused() {
+        for version in ["", "1.2", "1.2.3.4", "1.100.0", "1.0.100", "a.b.c", "0.0.0"] {
+            assert!(version_code(version).is_err(), "{version}");
+        }
+    }
+
+    #[test]
+    fn gradle_gets_the_version_and_the_ndk() {
+        assert_eq!(
+            gradle_args(true, "1.2.3", "29.0.1", Path::new("/ndk")).unwrap(),
+            [
+                "assembleRelease",
+                "-PsandfightVersionName=1.2.3",
+                "-PsandfightVersionCode=10203",
+                "-PsandfightNdk=29.0.1",
+                "-PsandfightNdkPath=/ndk",
+            ]
+        );
+        assert_eq!(
+            gradle_args(false, "1.2.3", "29.0.1", Path::new("/ndk")).unwrap()[0],
+            "assembleDebug"
+        );
+    }
+
+    #[test]
+    fn the_ndk_revision_comes_from_its_properties() {
+        assert_eq!(
+            ndk_revision("Pkg.Desc = Android NDK\nPkg.Revision = 29.0.14206865\n"),
+            Some("29.0.14206865")
+        );
+        assert_eq!(ndk_revision("Pkg.Desc = Android NDK\n"), None);
+    }
+
+    #[test]
+    fn the_package_is_read_where_gradle_writes_it() {
+        assert_eq!(
+            apk_path(Path::new("/repo"), true),
+            Path::new("/repo/mobile/android/app/build/outputs/apk/release/app-release.apk")
+        );
+        assert_eq!(
+            apk_path(Path::new("/repo"), false),
+            Path::new("/repo/mobile/android/app/build/outputs/apk/debug/app-debug.apk")
         );
     }
 }
