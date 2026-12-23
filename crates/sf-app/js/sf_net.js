@@ -336,6 +336,40 @@ addToLibrary({
     return length;
   },
 
+  sf_text_available__sig: 'i',
+  sf_text_available: () => (window.sandfightText ? 1 : 0),
+
+  sf_text_show__deps: ['$UTF8ToString'],
+  sf_text_show__sig: 'vp',
+  sf_text_show: (fields) => {
+    if (window.sandfightText) {
+      window.sandfightText.show(JSON.parse(UTF8ToString(fields)));
+    }
+  },
+
+  sf_text_hide__sig: 'v',
+  sf_text_hide: () => {
+    if (window.sandfightText) {
+      window.sandfightText.hide();
+    }
+  },
+
+  sf_text_read__deps: ['$lengthBytesUTF8', '$stringToUTF8'],
+  sf_text_read__sig: 'ipi',
+  sf_text_read: (buffer, capacity) => {
+    const reply = window.sandfightText && window.sandfightText.read();
+    if (!reply) {
+      return 0;
+    }
+    const text = JSON.stringify(reply);
+    const length = lengthBytesUTF8(text);
+    if (length + 1 > capacity) {
+      return 0;
+    }
+    stringToUTF8(text, buffer, length + 1);
+    return length;
+  },
+
   sf_pointer_coarse__sig: 'i',
   sf_pointer_coarse: () => (window.matchMedia('(pointer: coarse)').matches ? 1 : 0),
 

@@ -1,6 +1,7 @@
 use crate::app::App;
 use crate::deeplink::link_from_hash;
 use crate::resize::ResizeGate;
+use crate::text_bridge::{NativeText, decode_text};
 use sf_net::JoinLink;
 use std::ffi::{CStr, c_char};
 use std::os::raw::{c_int, c_void};
@@ -14,6 +15,10 @@ unsafe extern "C" {
     fn sf_storage_set(text: *const c_char);
     fn sf_pointer_coarse() -> c_int;
     fn sf_user_gestured() -> c_int;
+    fn sf_text_available() -> c_int;
+    fn sf_text_show(fields: *const c_char);
+    fn sf_text_hide();
+    fn sf_text_read(buffer: *mut u8, capacity: c_int) -> c_int;
     fn emscripten_get_element_css_size(
         target: *const c_char,
         width: *mut f64,
@@ -40,6 +45,7 @@ unsafe extern "C" fn frame_trampoline(arg: *mut c_void) {
 }
 
 const INITIAL_PAGE_STRING: usize = 256;
+const TEXT_REPLY_CAPACITY: usize = 4096;
 
 pub fn page_base() -> String {
     let pointer =
@@ -90,6 +96,28 @@ pub fn storage_write(text: &str) -> bool {
     };
     unsafe { sf_storage_set(text.as_ptr()) };
     true
+}
+
+pub fn text_bridge_available() -> bool {
+    unsafe { sf_text_available() != 0 }
+}
+
+pub fn show_text_fields(fields: &str) {
+    let Ok(fields) = std::ffi::CString::new(fields) else {
+        return;
+    };
+    unsafe { sf_text_show(fields.as_ptr()) };
+}
+
+pub fn hide_text_fields() {
+    unsafe { sf_text_hide() };
+}
+
+pub fn read_text_fields() -> Option<NativeText> {
+    let mut buffer = [0u8; TEXT_REPLY_CAPACITY];
+    let written = unsafe { sf_text_read(buffer.as_mut_ptr(), buffer.len() as c_int) };
+    let length = (written.max(0) as usize).min(buffer.len());
+    decode_text(std::str::from_utf8(&buffer[..length]).ok()?)
 }
 
 pub fn web_launch_link() -> Option<JoinLink> {

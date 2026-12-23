@@ -85,6 +85,7 @@ use crate::spectator::{
 };
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats, battle_lines};
+use crate::text_bridge::{NativeField, NativeText, encode_fields, merge};
 use crate::theme::theme;
 use crate::time_shader::{TimeFrame, TimeScreen, time_look};
 use crate::time_view::{
@@ -185,6 +186,42 @@ fn timed<T>(rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     let result = run();
     (result, ((rl.get_time() - start) * 1000.0) as f32)
 }
+
+#[cfg(target_os = "emscripten")]
+fn text_bridge_available() -> bool {
+    crate::web::text_bridge_available()
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn text_bridge_available() -> bool {
+    false
+}
+
+#[cfg(target_os = "emscripten")]
+fn read_text_bridge() -> Option<NativeText> {
+    crate::web::read_text_fields()
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn read_text_bridge() -> Option<NativeText> {
+    None
+}
+
+#[cfg(target_os = "emscripten")]
+fn show_text_bridge(fields: &str) {
+    crate::web::show_text_fields(fields);
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn show_text_bridge(_fields: &str) {}
+
+#[cfg(target_os = "emscripten")]
+fn hide_text_bridge() {
+    crate::web::hide_text_fields();
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn hide_text_bridge() {}
 
 fn stress_setup() -> LocalSetup {
     let mut setup = LocalSetup::new();
@@ -523,6 +560,8 @@ pub struct App {
     join_code: String,
     join_name: String,
     join_editing: Option<usize>,
+    native_focus: Option<usize>,
+    native_fields: Option<String>,
     skin_previews: SkinPreviews,
     skin_draft: Skin,
     join_started_ms: u64,
@@ -646,6 +685,8 @@ impl App {
             join_code: String::with_capacity(JOIN_TEXT_CAPACITY),
             join_name: player_name_buffer(),
             join_editing: None,
+            native_focus: None,
+            native_fields: None,
             skin_previews: SkinPreviews::new(),
             skin_draft: Skin::default_for(0),
             join_started_ms: 0,
@@ -1266,6 +1307,9 @@ impl App {
             Screen::ClientLobby => self.frame_client_lobby(),
             Screen::Failed(reason) => self.frame_failed(&reason),
         }
+        if self.screen != Screen::JoinForm {
+            self.hide_native_fields();
+        }
         self.record_menu_frame();
     }
 
@@ -1472,7 +1516,59 @@ impl App {
         }
     }
 
+    fn read_native_fields(&mut self) {
+        let Some(text) = read_text_bridge() else {
+            return;
+        };
+        let previous = std::mem::replace(&mut self.native_focus, text.focused);
+        let buffers = [
+            (&mut self.join_code, JOIN_TEXT_CAPACITY),
+            (&mut self.join_name, NAME_TEXT_CAPACITY),
+        ];
+        for (index, ((buffer, capacity), value)) in
+            buffers.into_iter().zip(&text.values).enumerate()
+        {
+            if text.focused == Some(index) || previous == Some(index) {
+                merge(buffer, value, capacity - 1);
+            }
+        }
+    }
+
+    fn publish_native_fields(&mut self, rects: [ViewRect; 2]) {
+        let fields = [
+            NativeField {
+                rect: rects[0],
+                label: "Code ou lien",
+                value: &self.join_code,
+                max_length: JOIN_TEXT_CAPACITY - 1,
+            },
+            NativeField {
+                rect: rects[1],
+                label: "Votre nom",
+                value: &self.join_name,
+                max_length: NAME_TEXT_CAPACITY - 1,
+            },
+        ];
+        let encoded = encode_fields(&fields);
+        if self.native_fields.as_ref() != Some(&encoded) {
+            show_text_bridge(&encoded);
+            self.native_fields = Some(encoded);
+        }
+    }
+
+    fn hide_native_fields(&mut self) {
+        if self.native_fields.take().is_some() {
+            self.native_focus = None;
+            hide_text_bridge();
+        }
+    }
+
     fn frame_join_form(&mut self) {
+        let native = self.coarse && text_bridge_available();
+        if native {
+            self.join_editing = None;
+            self.read_native_fields();
+        }
         let escape = self.escape_pressed && self.join_editing.is_none();
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
@@ -1482,7 +1578,7 @@ impl App {
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
-        let action = self.ui.draw_join_form(
+        let drawn = self.ui.draw_join_form(
             &mut d,
             screen,
             scale,
@@ -1491,15 +1587,20 @@ impl App {
                 name: &mut self.join_name,
                 editing: &mut self.join_editing,
                 can_join,
+                native,
+                native_focus: self.native_focus,
             },
         );
         draw_veil(&mut d, screen, veil);
         drop(d);
+        if native {
+            self.publish_native_fields(drawn.fields);
+        }
         if escape {
             self.dispatch(ScreenEvent::Back);
             return;
         }
-        match action {
+        match drawn.action {
             Some(JoinFormAction::Join) => {
                 self.play_click();
                 if self.start_join() {

@@ -73,6 +73,15 @@ pub struct UiResources {
     dense: Cell<bool>,
 }
 
+const NATIVE_FIELD_INSET: i32 = 8;
+
+fn fitting_tail(text: &str, fits: impl Fn(&str) -> bool) -> &str {
+    text.char_indices()
+        .map(|(start, _)| &text[start..])
+        .find(|tail| fits(tail))
+        .unwrap_or_default()
+}
+
 fn bounds(rect: &ViewRect) -> Rectangle {
     Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32)
 }
@@ -1567,6 +1576,13 @@ pub struct JoinFormView<'a> {
     pub name: &'a mut String,
     pub editing: &'a mut Option<usize>,
     pub can_join: bool,
+    pub native: bool,
+    pub native_focus: Option<usize>,
+}
+
+pub struct JoinFormDrawn {
+    pub action: Option<JoinFormAction>,
+    pub fields: [ViewRect; 2],
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -1672,7 +1688,7 @@ impl UiResources {
         screen: (i32, i32),
         scale: i32,
         view: JoinFormView,
-    ) -> Option<JoinFormAction> {
+    ) -> JoinFormDrawn {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
@@ -1683,10 +1699,17 @@ impl UiResources {
         let title = plan.take().cell(&metrics, 1, 0, 1);
         self.draw_title(d, "Rejoindre", &title, scale, colors.accent);
         let fields = [("Code ou lien", view.code), ("Votre nom", view.name)];
+        let mut field_rects = [ViewRect::default(); 2];
         for (index, (label, text)) in fields.into_iter().enumerate() {
             let label_rect = plan.take().cell(&metrics, 1, 0, 1);
             self.draw_centered(d, label, &label_rect, scale, colors.text_dim);
             let rect = plan.take().cell(&metrics, 1, 0, 1);
+            field_rects[index] = rect;
+            if view.native {
+                let focused = view.native_focus == Some(index);
+                self.draw_native_field(d, &rect, text, focused, scale);
+                continue;
+            }
             let editing = *view.editing == Some(index);
             if d.gui_text_box(bounds(&rect), text, editing) {
                 *view.editing = if editing { None } else { Some(index) };
@@ -1711,7 +1734,31 @@ impl UiResources {
             action = Some(JoinFormAction::Back);
         }
         self.end_reveal(d);
-        action
+        JoinFormDrawn {
+            action,
+            fields: field_rects,
+        }
+    }
+
+    fn draw_native_field(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        text: &str,
+        focused: bool,
+        scale: i32,
+    ) {
+        let mut shown = if focused {
+            let room = rect.w - NATIVE_FIELD_INSET * scale;
+            fitting_tail(text, |tail| self.text_width(tail, scale) <= room).to_string()
+        } else {
+            text.to_string()
+        };
+        d.gui_text_box(bounds(rect), &mut shown, false);
+        if focused {
+            let tint = color(theme().accent);
+            d.draw_rectangle_lines_ex(bounds(rect), border(scale) as f32, tint);
+        }
     }
 
     pub fn draw_client_lobby(
@@ -1763,6 +1810,14 @@ impl UiResources {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_focused_value_shows_its_end() {
+        let fits = |text: &str| text.chars().count() <= 3;
+        assert_eq!(fitting_tail("été sable", fits), "ble");
+        assert_eq!(fitting_tail("lo", fits), "lo");
+        assert_eq!(fitting_tail("", fits), "");
+    }
 
     #[test]
     fn title_plate_wraps_the_text_inside_its_row() {

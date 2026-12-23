@@ -1,4 +1,4 @@
-import { chromium, type Page } from 'playwright';
+import { chromium, type CDPSession, type Page } from 'playwright';
 
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
 
@@ -20,7 +20,31 @@ const NEARLY_SQUARE = { width: 600, height: 650 };
 const ASK = 'Tournez votre appareil';
 const LOADING = 'Chargement';
 
-type Probe = Window & { __marker?: boolean; __widths?: number };
+type Probe = Window & {
+	__marker?: boolean;
+	__widths?: number;
+	__fields?: { value: string }[];
+	__keys?: number;
+};
+
+const shots = process.env.E2E_SHOTS;
+const PHONE_PATH_TO_JOIN = [
+	[420, 163],
+	[420, 195],
+	[420, 227]
+];
+const CODE_FIELD = { x: 422, y: 111 };
+const NAME_FIELD = { x: 422, y: 199 };
+const PHONE_BACK = { x: 522, y: 327 };
+const CODE_TEXT_AREA = { x: 230, y: 91, width: 384, height: 40 };
+const DESKTOP_PATH_TO_JOIN = [
+	[640, 343],
+	[640, 375],
+	[640, 393]
+];
+const DESKTOP_CODE_FIELD = { x: 640, y: 310 };
+const DESKTOP_TEXT_AREA = { x: 448, y: 296, width: 384, height: 28 };
+const LINK = 'https://sandfight.example/play#join=K7Q2PX';
 
 async function shows(page: Page, text: string): Promise<boolean> {
 	return (await page.getByText(text).count()) > 0;
@@ -202,9 +226,180 @@ async function desktop() {
 	await context.close();
 }
 
+async function differingPixels(page: Page, before: Buffer, after: Buffer): Promise<number> {
+	return page.evaluate(
+		async (encoded) => {
+			const [first, second] = await Promise.all(
+				encoded.map(async (data) => {
+					const image = new Image();
+					image.src = `data:image/png;base64,${data}`;
+					await image.decode();
+					const copy = document.createElement('canvas');
+					copy.width = image.width;
+					copy.height = image.height;
+					const context = copy.getContext('2d')!;
+					context.drawImage(image, 0, 0);
+					return context.getImageData(0, 0, copy.width, copy.height).data;
+				})
+			);
+			let changed = 0;
+			for (let i = 0; i < first.length; i += 4) {
+				if (first[i] !== second[i] || first[i + 1] !== second[i + 1]) changed += 1;
+			}
+			return changed;
+		},
+		[before.toString('base64'), after.toString('base64')]
+	);
+}
+
+async function touch(page: Page, session: CDPSession, x: number, y: number) {
+	await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+	await page.waitForTimeout(150);
+	await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await page.waitForTimeout(900);
+}
+
+async function loaded(page: Page) {
+	await page.goto(`${origin}/play`);
+	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
+		timeout: 90000
+	});
+	await page.waitForTimeout(1500);
+}
+
+async function inputCount(page: Page): Promise<number> {
+	return page.locator('input').count();
+}
+
+async function focusedLabel(page: Page): Promise<string> {
+	return page.evaluate(() => {
+		const active = document.activeElement;
+		return active?.tagName === 'INPUT' ? (active.getAttribute('aria-label') ?? '') : '';
+	});
+}
+
+async function gameValue(page: Page, index: number, wanted: string): Promise<string> {
+	await page
+		.waitForFunction(
+			([at, value]) => (window as Probe).__fields?.[Number(at)]?.value === value,
+			[String(index), wanted],
+			{ timeout: 5000 }
+		)
+		.catch(() => {});
+	return page.evaluate((at) => (window as Probe).__fields?.[at]?.value ?? '', index);
+}
+
+async function phoneKeyboard() {
+	const context = await browser.newContext({
+		viewport: LANDSCAPE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block',
+		permissions: ['clipboard-read', 'clipboard-write']
+	});
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	await loaded(page);
+	await page.evaluate(() => {
+		const probe = window as Probe;
+		probe.__keys = 0;
+		window.addEventListener('keydown', () => (probe.__keys = (probe.__keys ?? 0) + 1), true);
+		const bridge = window.sandfightText!;
+		const show = bridge.show;
+		bridge.show = (fields) => {
+			probe.__fields = fields;
+			show(fields);
+		};
+	});
+	for (const [x, y] of PHONE_PATH_TO_JOIN) await touch(page, session, x, y);
+	expect('telephone: deux champs sur Rejoindre', (await inputCount(page)) === 2);
+
+	await touch(page, session, CODE_FIELD.x, CODE_FIELD.y);
+	const label = await focusedLabel(page);
+	expect('telephone: le toucher donne le focus au champ', label === 'Code ou lien', label);
+	const empty = await page.screenshot({ clip: CODE_TEXT_AREA });
+	if (shots) await page.screenshot({ path: `${shots}/clavier-avant.png` });
+	await page.keyboard.type('sable');
+	const typed = await gameValue(page, 0, 'sable');
+	expect('telephone: le jeu lit la saisie une seule fois', typed === 'sable', typed);
+	await page.waitForTimeout(300);
+	const filled = await page.screenshot({ clip: CODE_TEXT_AREA });
+	if (shots) await page.screenshot({ path: `${shots}/clavier-apres.png` });
+	const changed = await differingPixels(page, empty, filled);
+	expect('telephone: la saisie est dessinee dans le champ', changed > 40, changed);
+	const keys = await page.evaluate(() => (window as Probe).__keys);
+	expect('telephone: aucune touche ne passe au jeu', keys === 0, keys);
+
+	await page.evaluate((link) => navigator.clipboard.writeText(link), LINK);
+	await page.keyboard.press('Control+A');
+	await page.keyboard.press('Control+V');
+	const pasted = await gameValue(page, 0, LINK);
+	expect('telephone: lien colle en entier', pasted === LINK, pasted);
+	await page.keyboard.press('Enter');
+	await page.waitForTimeout(300);
+	const holder = await page.evaluate(() => document.activeElement?.id ?? '');
+	expect('telephone: Entree rend le focus au canevas', holder === 'canvas', holder);
+	expect('telephone: valeur gardee apres Entree', (await gameValue(page, 0, LINK)) === LINK);
+
+	await touch(page, session, NAME_FIELD.x, NAME_FIELD.y);
+	await page.keyboard.press('Control+A');
+	await page.keyboard.type('é'.repeat(20));
+	const name = await gameValue(page, 1, 'é'.repeat(16));
+	expect('telephone: nom limite a 32 octets', name === 'é'.repeat(16), name);
+
+	await page.setViewportSize({ width: LANDSCAPE.width, height: 200 });
+	await page.waitForTimeout(700);
+	const size = await canvasSize(page);
+	expect('clavier ouvert: canevas inchange', size[0] === 844 && size[1] === 390, size);
+	const bottom = await page.evaluate(
+		() => document.activeElement!.getBoundingClientRect().bottom
+	);
+	expect('clavier ouvert: champ visible', bottom <= 200, bottom);
+	expect('clavier ouvert: pas de demande de rotation', !(await shows(page, ASK)));
+	await page.setViewportSize(LANDSCAPE);
+	await page.waitForTimeout(700);
+	const rested = await page.evaluate(() => document.activeElement!.getBoundingClientRect().top);
+	expect('clavier ferme: scene revenue en place', rested === 171, rested);
+	await page.keyboard.press('Enter');
+	await page.waitForTimeout(300);
+
+	await touch(page, session, PHONE_BACK.x, PHONE_BACK.y);
+	expect('telephone: champs retires en quittant', (await inputCount(page)) === 0);
+	await context.close();
+}
+
+async function desktopFields() {
+	const context = await browser.newContext({
+		viewport: { width: 1280, height: 720 },
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	await loaded(page);
+	const click = async (x: number, y: number) => {
+		await page.mouse.move(x, y);
+		await page.waitForTimeout(200);
+		await page.mouse.down();
+		await page.waitForTimeout(150);
+		await page.mouse.up();
+		await page.waitForTimeout(900);
+	};
+	for (const [x, y] of DESKTOP_PATH_TO_JOIN) await click(x, y);
+	await click(DESKTOP_CODE_FIELD.x, DESKTOP_CODE_FIELD.y);
+	const empty = await page.screenshot({ clip: DESKTOP_TEXT_AREA });
+	await page.keyboard.type('sable', { delay: 80 });
+	await page.waitForTimeout(500);
+	const filled = await page.screenshot({ clip: DESKTOP_TEXT_AREA });
+	const changed = await differingPixels(page, empty, filled);
+	expect('bureau: raygui garde la saisie', changed > 40, changed);
+	expect('bureau: aucun champ natif', (await inputCount(page)) === 0);
+	await context.close();
+}
+
 await phone();
 await nearlySquare();
 await desktop();
+await phoneKeyboard();
+await desktopFields();
 
 await browser.close();
 if (failures.length > 0) {

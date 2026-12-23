@@ -13,9 +13,11 @@
 		splitLiftedTouches
 	} from '#lib/play/mobile.ts';
 	import { lockLandscape, stageOf, stageSize, type Phase } from '#lib/play/stage.ts';
+	import { createTextBridge } from '#lib/play/text.ts';
 
 	let container: HTMLDivElement;
 	let canvas: HTMLCanvasElement;
+	let surface: HTMLDivElement;
 	let phase = $state<Phase>('loading');
 	let progress = $state(0);
 	let message = $state('');
@@ -74,6 +76,14 @@
 		const unsplit = splitLiftedTouches(canvas);
 		const audio = trackAudioContexts(window);
 		window.sandfightQuit = quit;
+		const text = createTextBridge({
+			canvas,
+			host: surface,
+			document,
+			window,
+			create: () => document.createElement('input')
+		});
+		window.sandfightText = text.bridge;
 		window.Module = {
 			canvas,
 			print: (text: string) => console.log(text),
@@ -114,6 +124,8 @@
 			audio.silence();
 			audio.restore();
 			delete window.sandfightQuit;
+			text.remove();
+			delete window.sandfightText;
 		};
 	});
 </script>
@@ -123,6 +135,7 @@
 	class="fixed inset-0 touch-none overflow-hidden overscroll-none bg-black select-none [-webkit-touch-callout:none]"
 >
 	<div
+		bind:this={surface}
 		class="absolute top-0 left-0 h-full w-full"
 		style:width={size && `${size.width}px`}
 		style:height={size && `${size.height}px`}
