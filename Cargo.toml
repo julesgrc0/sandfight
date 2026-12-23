@@ -56,8 +56,18 @@ unimplemented = "warn"
 
 [profile.dev]
 opt-level = 1
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
+debug = false
+
+[profile.dev.package.sf-core]
+opt-level = 3
+
+[profile.dev.package.sf-sim]
+opt-level = 3
+
+[profile.dev.package.sf-game]
 opt-level = 3
 
 [profile.release]
