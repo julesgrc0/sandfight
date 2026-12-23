@@ -5,6 +5,7 @@ use std::path::PathBuf;
 const EMPTY_ARCHIVE: &[u8] = b"!<arch>\n";
 
 fn main() {
+    println!("cargo:rerun-if-changed=build.rs");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("emscripten") {
         return;
     }
