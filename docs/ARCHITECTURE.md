@@ -564,3 +564,59 @@ stateDiagram-v2
 Sur l'accueil, une couche d'herbe de 3 rangées couvre le sol au printemps, en été, à Pâques, à la fête nationale et à la Saint-Valentin (palette d'été vert vif, de printemps tendre) ; en partie l'herbe suit la saison de la partie. Le sol et les îles lointaines suivent le même look.
 
 Pendant le Raid les habitants courent à 20 à 40 colonnes du dernier impact ; ensuite ils reconstruisent la carte avec un mur de roche jusqu'à retrouver la copie d'origine (la carte est reconstruite quand deux relevés propres se suivent, matière mobile toléré jusqu'à 150 cellules). Ils restent à 8 colonnes au moins des bords de l'île (`LAND_MARGIN`). Le décor saisonnier de l'accueil (sapins, arbres, citrouilles, fleurs selon le look : 8, 6, 7 et 12 par plan, `home/scene.rs`) est posé sur le sol sec à chaque image et masque si le sol est creuse ; le soleil d'été est dessiné derrière le terrain.
+
+## Applications mobiles
+
+Les deux applications exécutent le même `sf_app::run` que le bureau. Ce qui dépend du système est dans `crates/sf-app/src/platform/` (`android.rs`, `ios.rs`, et leurs règles pures testées sur l'hôte dans `android_rules.rs` et `ios_rules.rs`). Le réseau est le WebRTC natif de `sf-net`.
+
+```mermaid
+flowchart LR
+    subgraph Android
+        A[GameActivity, NativeActivity en Kotlin] --> L[libsandfight.so, crate sf-android]
+        L --> RA[raylib Android, EGL et OpenGL ES 3]
+        A <-->|JNI| P1[platform/android.rs]
+    end
+    subgraph iOS
+        M[sandfight, SDL_RunApp] --> RI[raylib sur SDL3, OpenGL ES 3]
+        RI --> S[SDL3.framework]
+        S <--> P2[platform/ios.rs]
+    end
+    L --> APP[sf-app]
+    M --> APP
+```
+
+### Android
+
+- Construction : `xtask` compile `sf-android` pour arm64-v8a, armeabi-v7a et x86_64 avec le NDK, copie les bibliothèques dans `jniLibs`, puis Gradle assemble l'APK (`minSdk` 26). La version vient du workspace cargo.
+- `GameActivity` garde l'écran allumé, impose le paysage, pose de vrais champs de saisie (`EditText`, clavier avec "Terminé" et collage du système) par-dessus les champs dessinés, et fournit presse-papiers, matériel et liens `sf://`.
+- Le bouton Retour est traduit pour le jeu ; au menu principal il ferme l'application.
+
+### iOS
+
+- Construction, sans projet Xcode : `xtask` télécharge SDL3 (version et SHA-256 fixés), compile les sources C de `raylib-sys` avec `xcrun clang` pour SDL et OpenGL ES 3, lance `cargo build` avec `raylib-sys` en `nobuild`, puis assemble `Sand Fight.app` (binaire, `Info.plist`, icône, `SDL3.framework`) et l'ipa.
+- `mobile/ios/include` fournit les en-têtes `GLES3` attendus par raylib et les noms OpenGL absents du SDK Apple.
+- L'écran n'est pas le tampon 0 : les liaisons de tampon de raylib sont redirigées vers la vue SDL.
+- Les champs de texte sont ceux du jeu ; SDL ouvre le clavier et `ios.rs` rejoue les frappes une par image. Le bouton "Coller" de l'écran Rejoindre remplace le collage du système. "Quitter" n'est pas proposé.
+
+### Vie de l'application et partie en ligne
+
+En arrière-plan, le son est coupé et la boucle de jeu s'arrête (Android : dès la perte du focus, par exemple le volet des notifications ; iOS : au passage en arrière-plan), donc la session réseau n'est plus traitée.
+
+- Hôte en arrière-plan : la partie est suspendue pour tous. Un invité qui ne reçoit rien pendant 15 s (`HOST_SILENCE_MS`) en construction ou en jeu quitte la partie ; un retour de l'hôte avant ce délai la reprend.
+- Invité en arrière-plan : la partie continue chez les autres. Au retour il rattrape si la connexion a tenu ; si elle est perdue, l'hôte le retire.
+- iOS suspend le processus peu après le passage en arrière-plan : la connexion peut alors tomber. Ces cas n'ont pas été essayés sur des appareils.
+
+### Contrôles
+
+- `.github/workflows/mobile.yml` : sur Android, construction, tests Gradle, puis `mobile/android/smoke.sh` sur émulateur ; sur iOS (macos-26), application du simulateur, `mobile/ios/smoke.sh` (démarrage, paysage, arrière-plan et retour, lien d'invitation, journal sans panique), puis ipa.
+- `.github/workflows/release.yml` : APK et ipa dans des travaux séparés ; leur échec n'empêche ni les archives de bureau ni les pages. Les étapes d'outillage sont partagées dans `.github/actions/`.
+
+### Limites connues
+
+- Partie en ligne : voir ci-dessus, l'hôte doit rester au premier plan.
+- iOS : la touche de validation du clavier affiche "retour" et non "Terminé" ; pas d'appui long pour coller.
+- iOS : miniaudio ouvre la session audio en `PlayAndRecord` : le son devrait ignorer l'interrupteur silencieux et interrompre la musique d'autres applications (lu dans le code, non essayé).
+- Le lien copié depuis une application est le lien web ; l'ouvrir lance le navigateur. Seul `sf://join/CODE` ouvre l'application.
+- iOS : paquet non signé, pas de publication dans un magasin ; le rendu se fait à la résolution en points.
+- Les scénarios automatiques couvrent l'émulateur et le simulateur, pas d'appareil réel : plusieurs doigts, manette et son restent à vérifier.
+
