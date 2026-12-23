@@ -108,7 +108,7 @@ stateDiagram-v2
 - Taille en pixels : `web.rs` seul la change, en pixels CSS (la fenêtre raylib n'est `resizable` qu'en natif). À chaque image `ResizeGate` (`resize.rs`) lit la taille CSS et n'appelle `set_window_size` qu'une fois la même taille vue deux images de suite.
 - Premier toucher : plein écran, puis verrouillage en paysage s'il est accordé ; un refus est ignoré.
 - Boutons de souris (`buttons.ts`) : GLFW n'écoute le relâchement que sur le canvas. Un bouton pressé sur le canvas et relâché ailleurs, ou encore tenu quand la fenêtre perd le focus, reçoit un `mouseup` synthétique sur le canvas.
-- Autres gardes : `splitLiftedTouches` (un `touchend` par doigt levé), `lockViewport` (pas de zoom), `trackAudioContexts` et `leaveAction` (son coupé et page rechargée en quittant).
+- Autres gardes : `splitLiftedTouches` (un `touchend` par doigt levé, aussi pour `touchcancel` ; l'événement est un `Event` dont les champs sont posés à la main, WebKit refusant des tableaux au constructeur `TouchEvent`), `lockViewport` (pas de zoom), `trackAudioContexts` et `leaveAction` (son coupé et page rechargée en quittant).
 
 ### Clavier du téléphone
 

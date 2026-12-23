@@ -25,7 +25,10 @@ type Probe = Window & {
 	__widths?: number;
 	__fields?: { value: string }[];
 	__keys?: number;
+	__lifted?: string[];
 };
+
+type Area = { x: number; y: number; width: number; height: number };
 
 const shots = process.env.E2E_SHOTS;
 const PHONE_PATH_TO_JOIN = [
@@ -38,6 +41,15 @@ const NAME_FIELD = { x: 422, y: 199 };
 const PHONE_BACK = { x: 522, y: 327 };
 const BACKGROUND = { x: 60, y: 200 };
 const CODE_TEXT_AREA = { x: 230, y: 91, width: 384, height: 40 };
+const PHONE_PATH_TO_MATCH = [
+	[420, 163],
+	[420, 131],
+	[748, 30]
+];
+const DPAD_AREA = { x: 28, y: 166, width: 132, height: 134 };
+const DPAD_UP = { x: 94, y: 188 };
+const PRECISE = { x: 65, y: 112 };
+const PRECISE_AREA = { x: 27, y: 95, width: 78, height: 36 };
 const DESKTOP_PATH_TO_JOIN = [
 	[640, 343],
 	[640, 375],
@@ -410,6 +422,120 @@ async function phoneKeyboard() {
 	await context.close();
 }
 
+function webKitTouchEvent() {
+	const Native = window.TouchEvent;
+	window.TouchEvent = class extends Native {
+		constructor(type: string, init?: TouchEventInit) {
+			const lists = [init?.touches, init?.targetTouches, init?.changedTouches];
+			if (lists.some((list) => Array.isArray(list))) throw new TypeError('Type error');
+			super(type, init);
+		}
+	};
+}
+
+async function colored(page: Page, area: Area, wanted: 'white' | 'yellow'): Promise<number> {
+	const shot = (await page.screenshot({ clip: area })).toString('base64');
+	return page.evaluate(
+		async ([data, color]) => {
+			const image = new Image();
+			image.src = `data:image/png;base64,${data}`;
+			await image.decode();
+			const copy = document.createElement('canvas');
+			copy.width = image.width;
+			copy.height = image.height;
+			const context = copy.getContext('2d')!;
+			context.drawImage(image, 0, 0);
+			const pixels = context.getImageData(0, 0, copy.width, copy.height).data;
+			let found = 0;
+			for (let i = 0; i < pixels.length; i += 4) {
+				const [red, green, blue] = [pixels[i], pixels[i + 1], pixels[i + 2]];
+				if (color === 'white' && red > 235 && green > 235 && blue > 235) found += 1;
+				if (color === 'yellow' && red > 140 && green > 130 && red - blue > 50) found += 1;
+			}
+			return found;
+		},
+		[shot, wanted]
+	);
+}
+
+async function padShown(page: Page) {
+	const until = Date.now() + 120000;
+	while (Date.now() < until) {
+		if ((await colored(page, DPAD_AREA, 'white')) > 600) return true;
+		await page.waitForTimeout(1000);
+	}
+	return false;
+}
+
+async function hold(page: Page, session: CDPSession, points: { x: number; y: number }[]) {
+	await session.send('Input.dispatchTouchEvent', {
+		type: 'touchStart',
+		touchPoints: points.map((point, id) => ({ ...point, id }))
+	});
+	await page.waitForTimeout(900);
+}
+
+async function lift(page: Page, session: CDPSession, type: 'touchEnd' | 'touchCancel') {
+	await session.send('Input.dispatchTouchEvent', { type, touchPoints: [] });
+	await page.waitForTimeout(900);
+}
+
+async function phoneLifts() {
+	const context = await browser.newContext({
+		viewport: LANDSCAPE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	await context.addInitScript(webKitTouchEvent);
+	const page = await context.newPage();
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	const session = await context.newCDPSession(page);
+	await loaded(page);
+	await page.evaluate(() => {
+		const probe = window as Probe;
+		probe.__lifted = [];
+		for (const type of ['touchend', 'touchcancel'] as const) {
+			window.addEventListener(
+				type,
+				(event) => {
+					if (event.isTrusted) probe.__lifted!.push(`${type} ${event.changedTouches.length}`);
+				},
+				true
+			);
+		}
+	});
+	for (const [x, y] of PHONE_PATH_TO_MATCH) await touch(page, session, x, y);
+
+	expect('croix: manette affichee', await padShown(page));
+	await hold(page, session, [DPAD_UP]);
+	const held = await colored(page, DPAD_AREA, 'yellow');
+	expect('croix: tenue', held > 200, held);
+	await lift(page, session, 'touchCancel');
+	const cancelled = await colored(page, DPAD_AREA, 'yellow');
+	expect('croix: relachee apres touchcancel', cancelled < 20, cancelled);
+
+	expect('deux doigts: manette affichee', await padShown(page));
+	await hold(page, session, [DPAD_UP, PRECISE]);
+	const both = [
+		await colored(page, DPAD_AREA, 'yellow'),
+		await colored(page, PRECISE_AREA, 'yellow')
+	];
+	expect('deux doigts: tenus', both[0] > 200 && both[1] > 200, both);
+	await page.evaluate(() => ((window as Probe).__lifted = []));
+	await lift(page, session, 'touchCancel');
+	const lifted = await page.evaluate(() => (window as Probe).__lifted);
+	expect('deux doigts: leves ensemble', lifted?.join() === 'touchcancel 2', lifted);
+	const after = [
+		await colored(page, DPAD_AREA, 'yellow'),
+		await colored(page, PRECISE_AREA, 'yellow')
+	];
+	expect('deux doigts: relaches', after[0] < 20 && after[1] < 20, after);
+	expect('levees: aucune erreur de page', errors.length === 0, errors);
+	await context.close();
+}
+
 async function desktopRelease() {
 	const context = await browser.newContext({
 		viewport: { width: 1280, height: 720 },
@@ -475,6 +601,7 @@ await nearlySquare();
 await desktop();
 await desktopRelease();
 await phoneKeyboard();
+await phoneLifts();
 await desktopFields();
 
 await browser.close();
