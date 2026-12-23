@@ -236,6 +236,10 @@ fn draw_outlined(
     ui.draw_text(d, text, at, style.scale, style.tint);
 }
 
+fn hp_label_top(unit_top: i32, canopy_top: Option<i32>, text_height: i32, gap: i32) -> i32 {
+    canopy_top.map_or(unit_top, |canopy| canopy.min(unit_top)) - text_height - gap
+}
+
 struct Overhead {
     unit: u8,
     ahead: (i32, i32),
@@ -780,11 +784,13 @@ impl BattleView {
             let team = self.team_index(unit.player);
             let swing = canopy_visible(unit.motion, unit.alive, rect.min_y, bay_row)
                 .then(|| sway(tick, unit.id, frame.animations));
-            if let Some(swing) = swing {
+            let canopy_top = swing.map(|swing| {
                 let head = to_screen((center_x, rect.min_y));
                 let head = (head.0 + ahead.0, head.1 + ahead.1);
                 self.draw_canopy(d, tick, head, swing.canopy, zoom);
-            }
+                let size = self.sprite_size(SpriteId::Parachute);
+                canopy_origin(head, size, (0.0, 0.0), zoom).1
+            });
             let load = swing.map_or((0.0, 0.0), |swing| swing.load);
             let shake = match (reaction, frame.animations) {
                 (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
@@ -841,7 +847,7 @@ impl BattleView {
                 let label_width = ui.text_width(&label, label_scale);
                 let position = (
                     origin.0 + (width as f32 * zoom).round() as i32 / 2 - label_width / 2,
-                    origin.1 - ui.text_size(label_scale) - gap,
+                    hp_label_top(origin.1, canopy_top, ui.text_size(label_scale), gap),
                 );
                 draw_outlined(
                     d,
@@ -1853,6 +1859,18 @@ mod tests {
             let origin = canopy_origin(head, (width, height), (0.0, 0.0), zoom as f32);
             assert!((2 * origin.0 + width * zoom - 2 * head.0).abs() <= 1);
             assert_eq!(origin.1 + height * zoom, head.1);
+        }
+    }
+
+    #[test]
+    fn the_health_label_stays_above_an_open_canopy() {
+        let (text, gap) = (8, 2);
+        assert_eq!(hp_label_top(100, None, text, gap), 90);
+        for zoom in 1..=6 {
+            let head = (50 * zoom, 30 * zoom);
+            let canopy = canopy_origin(head, (11, 7), (0.0, 0.0), zoom as f32).1;
+            let top = hp_label_top(head.1, Some(canopy), text, gap);
+            assert_eq!(top + text + gap, canopy);
         }
     }
 
