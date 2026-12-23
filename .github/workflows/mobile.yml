@@ -69,3 +69,41 @@ jobs:
           name: sandfight-android-smoke
           path: target/smoke
           if-no-files-found: ignore
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
+      - uses: actions/cache@v5
+        with:
+          path: target/ios/sdl-3.4.22/SDL3-3.4.22.dmg
+          key: sdl3-3.4.22-9f5e89a9280b25ed
+      - name: rust targets
+        run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim
+      - name: simulator app
+        id: simulator
+        run: cargo xtask mobile ios --simulator --release
+      - name: smoke test
+        timeout-minutes: 20
+        run: mobile/ios/smoke.sh "target/ios/iphonesimulator/Sand Fight.app" target/smoke-ios
+      - name: ipa
+        id: ipa
+        if: ${{ !cancelled() && steps.simulator.outcome == 'success' }}
+        run: cargo xtask mobile ios --release
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.ipa.outcome == 'success' }}
+        with:
+          name: sandfight-ios-unsigned
+          path: target/dist/sandfight-ios-unsigned.ipa
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: sandfight-ios-smoke
+          path: target/smoke-ios
+          if-no-files-found: ignore

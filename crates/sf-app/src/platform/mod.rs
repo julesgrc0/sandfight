@@ -35,7 +35,10 @@ pub use android::{gamepad_present, take_back_press, watch_window};
 #[cfg(target_os = "android")]
 use android::write_ready;
 
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "ios")]
+use ios::write_ready;
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn write_ready() {
     eprintln!("{READY_LINE}");
 }

@@ -1,5 +1,5 @@
 use super::ios_rules::{Injection, Key, Silence, SoftKey, Typing, soft_key};
-use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, window_size};
+use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, READY_LINE, window_size};
 use crate::layout::Rect;
 use raylib::ffi;
 use sdl3_sys::everything::*;
@@ -334,7 +334,18 @@ pub fn paste_text() -> Option<String> {
 }
 
 pub fn take_launch_link() -> Option<String> {
-    locked(&LAUNCH_LINK).take()
+    let link = locked(&LAUNCH_LINK).take();
+    if link.is_some() {
+        eprintln!("sandfight:link");
+    }
+    link
+}
+
+pub(super) fn write_ready() {
+    let (mut width, mut height) = (0, 0);
+    unsafe { SDL_GetWindowSize(window(), &mut width, &mut height) };
+    eprintln!("sandfight:window {width}x{height}");
+    eprintln!("{READY_LINE}");
 }
 
 pub fn text_fields_available() -> bool {
