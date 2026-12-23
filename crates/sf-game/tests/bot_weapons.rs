@@ -639,3 +639,32 @@ fn a_swing_through_a_mine_is_refused() {
     }
     assert_ne!(chosen(&game, BotLevel::Fort), Some(WeaponKind::Grapple));
 }
+
+#[test]
+fn a_bot_does_not_walk_along_with_its_clone() {
+    for level in SKILLED {
+        for power in [1, 5] {
+            for gap in [30, 60] {
+                let mut game = armed(&flat_map(), SUBJECT_X + gap, WeaponKind::Clone, 1);
+                let shooter = usize::from(game.active_unit().expect("active unit"));
+                game.step(&TickInput {
+                    commands: vec![Command::SelectWeapon(WeaponKind::Clone)],
+                    ..TickInput::default()
+                });
+                game.step(&held(Buttons::LEFT));
+                for _ in 0..power {
+                    game.step(&held(Buttons::FIRE));
+                }
+                game.step(&TickInput::default());
+                assert_eq!(game.phase(), Phase::Retreat, "{level:?}");
+                assert_eq!(game.walkers().len(), 1, "{level:?}");
+                events_of_turn(&mut game, level);
+                assert_eq!(
+                    game.units()[shooter].hp,
+                    game.settings().unit_hp,
+                    "{level:?} {power} {gap}"
+                );
+            }
+        }
+    }
+}

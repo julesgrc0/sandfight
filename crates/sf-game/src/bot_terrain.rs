@@ -1,3 +1,4 @@
+use crate::bot_planner::OWN_SAFE_MARGIN;
 use crate::bot_weapons::SHARD_PLAN_REACH;
 use crate::game::Game;
 use crate::input::Buttons;
@@ -52,6 +53,21 @@ pub const COVER_BONUS: i32 = 60;
 pub const MAX_HOLLOW_ROWS: i32 = 3;
 pub const ESCAPE_MARGIN: i32 = 1;
 pub const SUBMERGED_DANGER: i32 = 60;
+pub const ROOF_REACH: i32 = 40;
+pub const POSTURE_SAFE_MARGIN: i32 = 2;
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct Posture {
+    pub sight_cover: i32,
+    pub roof_cover: i32,
+    pub gap_weight: i32,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct TimedBlast {
+    pub tick: u32,
+    pub threat: Threat,
+}
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Walk {
@@ -104,6 +120,7 @@ pub struct Environment<'a> {
     pub bounds: (i32, i32),
     pub player: u8,
     pub retreat_ticks: u32,
+    pub posture: Posture,
 }
 
 pub fn flood_outlook(game: &Game) -> i32 {
@@ -228,6 +245,7 @@ impl<'a> Environment<'a> {
             bounds: game.play_bounds(),
             player: game.active_player().unwrap_or_default(),
             retreat_ticks: game.settings().retreat_seconds * TICKS_PER_SECOND,
+            posture: Posture::default(),
         }
     }
 
@@ -569,9 +587,55 @@ impl<'a> Environment<'a> {
             .map_or(ENEMY_GAP_CLAMP, |enemy| {
                 distance(enemy.center(), reach.unit.center()).min(ENEMY_GAP_CLAMP)
             });
-        self.safety(&reach.unit, threats) * SAFETY_WEIGHT + gap / ENEMY_GAP_DIVISOR
+        let safety = self.safety(&reach.unit, threats);
+        let posture = if safety >= POSTURE_SAFE_MARGIN {
+            self.posture_value(&reach.unit, gap)
+        } else {
+            0
+        };
+        safety * SAFETY_WEIGHT + gap / ENEMY_GAP_DIVISOR + posture
             - self.danger(&reach.unit) * RETREAT_DANGER_WEIGHT
             - reach.damage * DAMAGE_PENALTY
+    }
+
+    fn posture_value(&self, unit: &Unit, gap: i32) -> i32 {
+        let Posture {
+            sight_cover,
+            roof_cover,
+            gap_weight,
+        } = self.posture;
+        let mut value = gap / ENEMY_GAP_DIVISOR * gap_weight;
+        if sight_cover != 0
+            && self
+                .tactics(unit)
+                .is_some_and(|tactics| !tactics.line_of_sight)
+        {
+            value += sight_cover;
+        }
+        if roof_cover != 0 && self.roofed(unit) {
+            value += roof_cover;
+        }
+        value
+    }
+
+    fn roofed(&self, unit: &Unit) -> bool {
+        let rect = unit.rect();
+        let above = IRect::new(
+            rect.min_x,
+            rect.min_y - ROOF_REACH,
+            rect.max_x,
+            rect.min_y - 1,
+        )
+        .intersect(&self.world.bounds());
+        self.world.rect_blocked(above)
+    }
+
+    fn position_after(&self, start: &Unit, buttons: &[Buttons], ticks: u32) -> (IVec2, u32) {
+        let mut traveler = Traveler::new(start.clone(), self.touches_hazard(start));
+        for &pressed in buttons.iter().take(ticks as usize) {
+            traveler.advance(self, pressed);
+        }
+        (traveler.unit.center(), traveler.buttons.len() as u32)
     }
 
     pub fn retreat_lengths(&self, simple: bool) -> &'static [u32] {
@@ -591,10 +655,37 @@ impl<'a> Environment<'a> {
         threats: &[Threat],
         simple: bool,
     ) -> Retreat {
+        self.retreat_between_blasts(start, ticks_available, threats, simple, &[])
+    }
+
+    pub fn retreat_between_blasts(
+        &self,
+        start: &Unit,
+        ticks_available: u32,
+        threats: &[Threat],
+        simple: bool,
+        blasts: &[TimedBlast],
+    ) -> Retreat {
         let mut lengths = self.retreat_lengths(simple).to_vec();
         lengths.push(ticks_available);
         let jumps = self.flood > 0 || !simple;
-        let (options, simulated_ticks) = self.reachable(start, ticks_available, &lengths, jumps);
+        let (options, mut simulated_ticks) =
+            self.reachable(start, ticks_available, &lengths, jumps);
+        let mut clear = Vec::new();
+        let mut caught = Vec::new();
+        for reach in options {
+            let hit = blasts.iter().any(|blast| {
+                let (spot, ticks) = self.position_after(start, &reach.buttons, blast.tick);
+                simulated_ticks += ticks;
+                distance(spot, blast.threat.at) <= blast.threat.radius + OWN_SAFE_MARGIN
+            });
+            if hit {
+                caught.push(reach);
+            } else {
+                clear.push(reach);
+            }
+        }
+        let options = if clear.is_empty() { caught } else { clear };
         let mut best: Option<(i32, Reach)> = None;
         for reach in options {
             let value = self.retreat_value(&reach, threats);
@@ -649,6 +740,7 @@ mod tests {
             bounds: BOUNDS,
             player: 0,
             retreat_ticks: 120,
+            posture: Posture::default(),
         }
     }
 

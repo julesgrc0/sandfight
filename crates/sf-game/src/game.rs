@@ -349,6 +349,10 @@ impl Game {
         self.turns_played
     }
 
+    pub fn events(&self) -> &[GameEvent] {
+        &self.events
+    }
+
     pub fn drain_events(&mut self) -> Vec<GameEvent> {
         std::mem::take(&mut self.events)
     }

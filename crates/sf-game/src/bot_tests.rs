@@ -2,11 +2,12 @@ use crate::bot::{
     Bot, BotLevel, BotState, MAX_SIM_TICKS, PLAN_OVERRUN_TICKS, ShotPlan, TurnPlan,
     simulated_ticks_last_plan,
 };
+use crate::bot_memory::{BASE_PRIORITY, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
 use crate::bot_planner::{
     KEPT_PER_DESTINATION, PlanJob, PlanOptions, Planner, lowest_danger, shot_is_safe,
 };
-use crate::bot_terrain::{Environment, distance, flood_outlook};
+use crate::bot_terrain::{Environment, Posture, distance, flood_outlook};
 use crate::bot_time::{avoid_repeat, future_value, outlook};
 use crate::bot_weapons::{Blast, SHARD_PLAN_REACH};
 use crate::event::GameEvent;
@@ -182,6 +183,9 @@ fn artillery_job(game: &Game, level: BotLevel) -> Option<PlanJob> {
         grapple_allowed: true,
         drill_allowed: true,
         stagnation: 0,
+        priorities: [BASE_PRIORITY; TRACKED_PLAYERS],
+        spotted: false,
+        posture: Posture::default(),
     };
     PlanJob::new(game, level, Personality::Artilleur, options)
 }
@@ -1197,6 +1201,7 @@ fn planner_for<'a>(
         personality: Personality::Artilleur,
         stagnation: 0,
         drill_allowed: true,
+        priorities: [BASE_PRIORITY; TRACKED_PLAYERS],
         simulated_ticks: 0,
         candidates: Vec::new(),
         best_any: None,

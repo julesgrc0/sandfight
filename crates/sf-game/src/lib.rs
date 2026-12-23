@@ -1,6 +1,7 @@
 pub mod arsenal;
 pub mod bot;
 mod bot_grapple;
+pub mod bot_memory;
 pub mod bot_persona;
 pub mod bot_planner;
 pub mod bot_terrain;
@@ -40,7 +41,9 @@ pub use arsenal::{
 };
 pub use bot::{Bot, BotLevel, BotState, ShotPlan, TurnPlan, simulated_ticks_last_plan};
 pub use bot_grapple::Swing;
+pub use bot_memory::{Memory, Rival};
 pub use bot_persona::{Personality, Traits};
+pub use bot_terrain::Posture;
 pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPlane};
 pub use drill::Drill;
 pub use event::GameEvent;

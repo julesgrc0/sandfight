@@ -2,10 +2,11 @@ use crate::arsenal::{fist_targets, rifle_ray, teleport_rect};
 use crate::bot::{
     AIM_STEP, BotLevel, BotState, KILL_BONUS, MAX_SIM_TICKS, SELF_DAMAGE_WEIGHT, ShotPlan, TurnPlan,
 };
+use crate::bot_memory::{BASE_PRIORITY, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
 use crate::bot_terrain::{
-    DAMAGE_PENALTY, Environment, FLOOD_COMFORT_GAP, LANDING_MAX_TICKS, LAVA_SAFE_GAP, Reach,
-    Threat, Walk, distance,
+    DAMAGE_PENALTY, Environment, FLOOD_COMFORT_GAP, LANDING_MAX_TICKS, LAVA_SAFE_GAP, Posture,
+    Reach, Threat, Walk, distance,
 };
 use crate::bot_weapons::{
     Blast, SAND_PAYLOAD_REACH, SAND_PAYLOAD_VALUE, SHARD_SIM_RESERVE, SOFT_PAYLOAD_MARGIN,
@@ -61,6 +62,7 @@ pub const FLOOD_ESCAPE_MAX_GAP: i32 = LAVA_SAFE_GAP + 24;
 pub const LAST_CALL_GAP: i32 = 12;
 pub const LAST_CALL_GAIN: i32 = 20;
 pub const FLOOD_DESCENT_MAX: i32 = 12;
+pub const SPOTTED_STAY_PENALTY: i32 = 15;
 
 const PLAN_AIM_MIN: i32 = -30;
 const PLAN_AIM_MAX: i32 = 80;
@@ -142,9 +144,15 @@ pub(crate) struct PlanOptions {
     pub grapple_allowed: bool,
     pub drill_allowed: bool,
     pub stagnation: u32,
+    pub priorities: [i32; TRACKED_PLAYERS],
+    pub spotted: bool,
+    pub posture: Posture,
 }
 
 pub(crate) struct PlanJob {
+    priorities: [i32; TRACKED_PLAYERS],
+    spotted: bool,
+    posture: Posture,
     personality: Personality,
     drill_allowed: bool,
     terrain: World,
@@ -199,6 +207,9 @@ impl PlanJob {
             grapple_allowed,
             drill_allowed,
             stagnation,
+            priorities,
+            spotted,
+            posture,
         } = options;
         let traits = personality.traits();
         let active = game.active_unit()?;
@@ -256,7 +267,11 @@ impl PlanJob {
         let stay_danger = environment.danger(&stay.unit);
         let stay_flood_gap = (environment.flood > 0).then(|| environment.flood_gap(&stay.unit));
         let cornered = environment.flood_gap(&stay.unit) <= FLOOD_ESCAPE_MAX_GAP;
-        let mut destinations = vec![destination_of(&environment, stay, outmatched, pull)];
+        let mut standing = destination_of(&environment, stay, outmatched, pull);
+        if spotted {
+            standing.rank -= SPOTTED_STAY_PENALTY;
+        }
+        let mut destinations = vec![standing];
         destinations.extend(others);
         destinations.sort_by_key(|destination| std::cmp::Reverse(destination.rank));
         let lowest_danger = lowest_danger(
@@ -274,6 +289,9 @@ impl PlanJob {
             ammo[weapon.index()] = game.ammo(active, weapon);
         }
         Some(PlanJob {
+            priorities,
+            spotted,
+            posture,
             personality,
             drill_allowed,
             wind: if wind_known { game.wind() } else { 0 },
@@ -314,7 +332,8 @@ impl PlanJob {
             .tick_budget()
             .saturating_sub(self.simulated_ticks)
             / remaining;
-        let environment = Environment::new(game, &self.terrain);
+        let mut environment = Environment::new(game, &self.terrain);
+        environment.posture = self.posture;
         let moves = destination.reach.buttons.len() as u32;
         let mut planner = Planner {
             env: &environment,
@@ -336,6 +355,7 @@ impl PlanJob {
             personality: self.personality,
             stagnation: self.stagnation,
             drill_allowed: self.drill_allowed,
+            priorities: self.priorities,
             simulated_ticks: 0,
             candidates: Vec::new(),
             best_any: None,
@@ -401,6 +421,9 @@ impl PlanJob {
                 shot.score
             };
             let mut score = liked - penalty + height_bonus + collect_bonus;
+            if self.spotted && waiting && shot.score < KILL_BONUS {
+                score -= SPOTTED_STAY_PENALTY;
+            }
             if score <= 0 {
                 continue;
             }
@@ -595,6 +618,7 @@ pub(crate) struct Planner<'a> {
     pub(crate) personality: Personality,
     pub(crate) stagnation: u32,
     pub(crate) drill_allowed: bool,
+    pub(crate) priorities: [i32; TRACKED_PLAYERS],
     pub(crate) simulated_ticks: u32,
     pub(crate) candidates: Vec<ShotPlan>,
     pub(crate) best_any: Option<ShotPlan>,
@@ -1220,7 +1244,12 @@ impl Planner<'_> {
                     outcome.own_killed = true;
                 }
             } else {
-                outcome.score += dealt;
+                let priority = self
+                    .priorities
+                    .get(usize::from(before.player))
+                    .copied()
+                    .unwrap_or(BASE_PRIORITY);
+                outcome.score += dealt * priority / BASE_PRIORITY;
                 outcome.enemy_loss += dealt;
                 if killed {
                     outcome.score += KILL_BONUS;
@@ -1358,6 +1387,7 @@ pub(crate) fn shot_is_safe(game: &Game, shot: &ShotPlan) -> bool {
         personality: Personality::Artilleur,
         stagnation: 0,
         drill_allowed: false,
+        priorities: [BASE_PRIORITY; TRACKED_PLAYERS],
         simulated_ticks: 0,
         candidates: Vec::new(),
         best_any: None,

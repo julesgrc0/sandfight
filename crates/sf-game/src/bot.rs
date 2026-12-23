@@ -1,12 +1,14 @@
 use crate::bot_grapple::Swing;
+use crate::bot_memory::Memory;
 use crate::bot_persona::Personality;
 use crate::bot_planner::{PlanJob, PlanOptions, shot_is_safe};
 use crate::bot_terrain::{
-    Environment, LANDING_MAX_TICKS, Threat, distance, facing_button, flood_outlook,
+    Environment, LANDING_MAX_TICKS, Threat, TimedBlast, distance, facing_button, flood_outlook,
 };
 use crate::bot_time::{
     FutureChooser, PILL_CHANCE, PILL_PATIENCE_TURNS, PillStep, avoid_repeat, pill_worthy,
 };
+use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
 use crate::time_split::TimeStage;
@@ -200,12 +202,13 @@ pub struct Bot {
     simulated_ticks: u32,
     pill_chance: (u32, u32),
     state: BotState,
-    memory: Memory,
+    log: TurnLog,
+    opponents: Memory,
     turn: TurnState,
 }
 
 #[derive(Default)]
-struct Memory {
+struct TurnLog {
     enemy_hp_at_fire: Option<i32>,
     fruitless: u32,
     number: u32,
@@ -216,7 +219,7 @@ struct Memory {
     drill_barred: bool,
 }
 
-impl Memory {
+impl TurnLog {
     fn recall_drill(&mut self, unit: Option<&Unit>) {
         self.drill_barred = false;
         let Some(unit) = unit else {
@@ -307,7 +310,8 @@ impl Bot {
             simulated_ticks: 0,
             pill_chance: PILL_CHANCE,
             state: BotState::Assess,
-            memory: Memory::default(),
+            log: TurnLog::default(),
+            opponents: Memory::default(),
             turn: TurnState::default(),
         }
     }
@@ -332,7 +336,7 @@ impl Bot {
 
     #[cfg(test)]
     pub(crate) fn awaits_a_result(&self) -> bool {
-        self.memory.enemy_hp_at_fire.is_some()
+        self.log.enemy_hp_at_fire.is_some()
     }
 
     #[cfg(test)]
@@ -350,26 +354,34 @@ impl Bot {
         (self.turn.planned, ticks)
     }
 
+    pub fn observe(&mut self, events: &[GameEvent], game: &Game) {
+        self.opponents.observe(self.player, events, game);
+    }
+
+    pub fn memory(&self) -> &Memory {
+        &self.opponents
+    }
+
     pub fn input(&mut self, game: &Game) -> TickInput {
         if game.active_player() != Some(self.player) {
             return TickInput::default();
         }
         let stage = game.time_split().map(|split| split.stage);
-        let new_round = self.memory.round != game.round();
+        let new_round = self.log.round != game.round();
         if new_round {
-            self.memory = Memory {
+            self.log = TurnLog {
                 round: game.round(),
-                turns: self.memory.turns,
-                ..Memory::default()
+                turns: self.log.turns,
+                ..TurnLog::default()
             };
         }
-        let new_turn = new_round || self.memory.number != game.turns_played();
+        let new_turn = new_round || self.log.number != game.turns_played();
         if new_turn {
             self.observe_results(game);
-            self.memory.number = game.turns_played();
-            self.memory.turns += 1;
-            self.memory.first_shot = None;
-            self.memory.recall_drill(active_unit(game));
+            self.log.number = game.turns_played();
+            self.log.turns += 1;
+            self.log.first_shot = None;
+            self.log.recall_drill(active_unit(game));
         }
         if new_turn || self.turn.stage != stage {
             self.state = BotState::Assess;
@@ -387,9 +399,9 @@ impl Bot {
     }
 
     fn observe_results(&mut self, game: &Game) {
-        if let Some(before) = self.memory.enemy_hp_at_fire.take() {
-            self.memory.fruitless = if enemy_hp(game, self.player) >= before {
-                self.memory.fruitless + 1
+        if let Some(before) = self.log.enemy_hp_at_fire.take() {
+            self.log.fruitless = if enemy_hp(game, self.player) >= before {
+                self.log.fruitless + 1
             } else {
                 0
             };
@@ -479,12 +491,12 @@ impl Bot {
             }
         }
         if self.turn.fire_step == 0 {
-            self.memory.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
+            self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
             if shot.weapon == WeaponKind::Drill {
-                self.memory.drilled.push((unit.id, unit.center()));
+                self.log.drilled.push((unit.id, unit.center()));
             }
             if self.turn.stage == Some(TimeStage::First) && shot.swing.is_none() {
-                self.memory.first_shot = self.turn.intent;
+                self.log.first_shot = self.turn.intent;
             }
         }
         self.state = BotState::Fire;
@@ -533,7 +545,7 @@ impl Bot {
         self.level.allows(WeaponKind::TimePill)
             && game.ammo(unit, WeaponKind::TimePill) != 0
             && game.time_split().is_none()
-            && self.memory.turns > PILL_PATIENCE_TURNS
+            && self.log.turns > PILL_PATIENCE_TURNS
             && shot.as_ref().is_some_and(pill_worthy)
             && self.rng.chance(self.pill_chance.0, self.pill_chance.1)
     }
@@ -625,8 +637,15 @@ impl Bot {
                 wind_known,
                 allow_moves: !self.turn.replanned,
                 grapple_allowed: !self.turn.grappled,
-                drill_allowed: !self.memory.drill_barred,
-                stagnation: self.memory.fruitless,
+                drill_allowed: !self.log.drill_barred,
+                stagnation: self.log.fruitless,
+                priorities: self.opponents.priorities(
+                    self.player,
+                    game,
+                    self.personality.traits().grudge_percent,
+                ),
+                spotted: self.opponents.spotted() && !self.turn.replanned && !self.turn.grappled,
+                posture: self.opponents.posture(self.personality.traits().cover),
             };
             self.turn.job = PlanJob::new(game, self.level, self.personality, options);
             if self.turn.job.is_none() {
@@ -705,36 +724,48 @@ impl Bot {
         };
         let mut terrain = game.world().clone();
         terrain.clear_bodies();
-        let environment = Environment::new(game, &terrain);
+        let mut environment = Environment::new(game, &terrain);
+        environment.posture = self.opponents.posture(self.personality.traits().cover);
         let mut threats = environment.predicted_threats(game.projectiles(), MAX_SIM_TICKS);
         threats.extend(self.bomb_threat(unit.center()));
-        threats.extend(Self::clone_threats(game, &environment));
+        let clones = Self::clone_blasts(game, &environment);
+        threats.extend(clones.iter().map(|&(_, blast)| blast.threat));
+        let own: Vec<TimedBlast> = clones
+            .iter()
+            .filter(|&&(player, _)| player == self.player)
+            .map(|&(_, blast)| blast)
+            .collect();
         environment
-            .best_retreat(
+            .retreat_between_blasts(
                 unit,
                 game.phase_ticks_left(),
                 &threats,
                 self.level == BotLevel::Faible,
+                &own,
             )
             .reach
             .buttons
     }
 
-    fn clone_threats(game: &Game, environment: &Environment) -> Vec<Threat> {
+    fn clone_blasts(game: &Game, environment: &Environment) -> Vec<(u8, TimedBlast)> {
         game.walkers()
             .iter()
             .map(|walker| {
                 let mut walker = walker.clone();
+                let mut tick = 1;
                 while !walker.advance(
                     environment.world,
                     environment.wind,
                     environment.fall_damage,
                     environment.bounds,
-                ) {}
-                Threat {
+                ) {
+                    tick += 1;
+                }
+                let threat = Threat {
                     at: walker.body.center(),
                     radius: WeaponKind::Clone.spec().radius,
-                }
+                };
+                (walker.body.player, TimedBlast { tick, threat })
             })
             .collect()
     }
@@ -761,7 +792,7 @@ impl Bot {
 
     fn choose(&mut self, game: &Game, mut plans: Vec<TurnPlan>) -> Option<TurnPlan> {
         if self.turn.stage == Some(TimeStage::Second)
-            && let Some(first) = self.memory.first_shot
+            && let Some(first) = self.log.first_shot
         {
             avoid_repeat(&mut plans, first);
         }

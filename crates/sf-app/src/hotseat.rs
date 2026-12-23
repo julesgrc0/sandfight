@@ -217,7 +217,12 @@ impl LocalMatch {
 
     pub fn tick(&mut self, human: TickInput) {
         let input = self.input_for_tick(human);
+        let seen = self.game.events().len();
         self.game.step(&input);
+        let added = self.game.events().get(seen..).unwrap_or_default();
+        for bot in self.bots.iter_mut().flatten() {
+            bot.observe(added, &self.game);
+        }
     }
 
     fn input_for_tick(&mut self, human: TickInput) -> TickInput {
@@ -241,7 +246,7 @@ impl LocalMatch {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_game::{BotLevel, Buttons, Command, MapSize, WeaponKind};
+    use sf_game::{BotLevel, Buttons, Command, GameEvent, MapSize, WeaponKind};
 
     fn setup(seats: Vec<Seat>) -> LocalSetup {
         let mut setup = LocalSetup::new();
@@ -507,6 +512,65 @@ mod tests {
             commands: Vec::new(),
         });
         assert_eq!(local.game().time_split().map(|split| split.shown), Some(0));
+    }
+
+    fn counted_shots(local: &LocalMatch) -> u32 {
+        let bot = local.bots[1].as_ref().expect("a bot");
+        let human = bot.memory().rival(0);
+        human.direct + human.lobbed + human.close
+    }
+
+    #[test]
+    fn bots_watch_the_whole_match() {
+        for ticks_per_frame in [1, 4] {
+            for drains in [true, false] {
+                let mut local = match_with(vec![Seat::Human, Seat::Bot(BotLevel::Faible)], 11);
+                let mut events = Vec::new();
+                let mut fired_turns = 0;
+                let mut held = 0;
+                for _ in 0..40_000 {
+                    for _ in 0..ticks_per_frame {
+                        let human = local.active_seat() == Some(Seat::Human)
+                            && local.game().phase() == Phase::Action;
+                        held = if human { held + 1 } else { 0 };
+                        let input = if (10..30).contains(&held) {
+                            fire()
+                        } else {
+                            TickInput::default()
+                        };
+                        if held == 10 {
+                            fired_turns += 1;
+                        }
+                        local.tick(input);
+                    }
+                    if drains {
+                        events.extend(local.game_mut().drain_events());
+                    }
+                    if fired_turns >= 3 || local.game().phase() == Phase::MatchOver {
+                        break;
+                    }
+                }
+                for _ in 0..200 {
+                    local.tick(TickInput::default());
+                }
+                events.extend(local.game_mut().drain_events());
+                let human_unit = |id: u8| {
+                    local
+                        .game()
+                        .units()
+                        .iter()
+                        .any(|unit| unit.id == id && unit.player == 0)
+                };
+                let shots = events
+                    .iter()
+                    .filter(|event| {
+                        matches!(event, GameEvent::WeaponFired { unit, .. } if human_unit(*unit))
+                    })
+                    .count() as u32;
+                assert!(shots >= 2, "{ticks_per_frame} {drains} {shots}");
+                assert_eq!(counted_shots(&local), shots, "{ticks_per_frame} {drains}");
+            }
+        }
     }
 
     #[cfg(not(debug_assertions))]
