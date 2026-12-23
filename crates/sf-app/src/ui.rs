@@ -9,7 +9,9 @@ use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
-use crate::layout::{Layout, PAD, Rect as ViewRect, fitted_material_label};
+use crate::layout::{
+    Layout, PAD, Rect as ViewRect, SWATCH_INSET, fitted_material_label, material_label_rect,
+};
 use crate::menu_plan::{
     MenuMetrics, MenuPlan, Slot, card_around, client_items, host_items, join_code_row, join_items,
     result_items, setup_items, titled_items,
@@ -46,8 +48,6 @@ pub use skins::{SkinAction, SkinView};
 
 const SLIDER_GAP: i32 = 2;
 const FOCUS_THICKNESS: f32 = 2.0;
-pub(crate) const SWATCH_INSET: i32 = 2;
-pub(crate) const SWATCH_MARGIN: i32 = 4;
 const TOP_COUNTS: usize = 3;
 const LABEL_BRUSH: &str = "Pinceau";
 const LABEL_EXPLOSION: &str = "Explosion";
@@ -868,10 +868,7 @@ impl UiResources {
                 side,
                 *swatch,
             );
-            let label_rect = ViewRect {
-                x: rect.x + SWATCH_INSET + side + SWATCH_MARGIN,
-                ..*rect
-            };
+            let label_rect = material_label_rect(rect, side);
             let tint = if selected {
                 colors.background
             } else {
@@ -1506,10 +1503,7 @@ impl UiResources {
                     *swatch,
                 );
             }
-            let label_rect = ViewRect {
-                x: rect.x + SWATCH_INSET + side + SWATCH_MARGIN,
-                ..*rect
-            };
+            let label_rect = material_label_rect(rect, side);
             let tint = if selected {
                 colors.background
             } else {

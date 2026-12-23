@@ -185,6 +185,18 @@ pub fn fitted_material_label(
     }
 }
 
+pub const SWATCH_INSET: i32 = 2;
+pub const SWATCH_MARGIN: i32 = 4;
+
+pub fn material_label_rect(button: &Rect, side: i32) -> Rect {
+    let x = button.x + SWATCH_INSET + side + SWATCH_MARGIN;
+    Rect {
+        x,
+        w: (button.x + button.w - x).max(0),
+        ..*button
+    }
+}
+
 pub fn wheel_scroll(wheel: f32, scale: i32) -> i32 {
     (-wheel * (SCROLL_STEP * scale) as f32).round() as i32
 }
@@ -963,21 +975,26 @@ mod tests {
 
     #[test]
     fn sandbox_labels_fit_on_phones() {
-        use crate::ui::{SWATCH_INSET, SWATCH_MARGIN};
         use sf_assets::Font;
         use sf_sim::Material;
 
         let font = Font::load();
         let count = Material::paintable().count();
-        for screen in PHONE_SCREENS {
-            let l = sandbox_layout(screen, count, true, PanelView::default());
-            let scale = l.scale;
-            let width = |text: &str| font.measure(text).0 as i32 * scale;
-            let side = l.row * scale - 4;
-            for (rect, material) in l.materials.iter().zip(Material::paintable()) {
-                let room = rect.w - (SWATCH_INSET + side + SWATCH_MARGIN) - 2;
-                let label = fitted_material_label(material, room, width);
-                assert!(width(label) <= room, "{screen:?} {label} {}", width(label));
+        for screen in PHONE_SCREENS.into_iter().chain([(844, 390), (932, 430)]) {
+            for l in [
+                sandbox_layout(screen, count, true, PanelView::default()),
+                layout(screen, count, true, PanelView::default()),
+            ] {
+                let scale = l.scale;
+                let width = |text: &str| font.measure(text).0 as i32 * scale;
+                let side = l.row * scale - 4;
+                for (rect, material) in l.materials.iter().zip(Material::paintable()) {
+                    let label = material_label_rect(rect, side);
+                    assert_eq!(label.x + label.w, rect.x + rect.w, "{screen:?}");
+                    let room = label.w - 2;
+                    let name = fitted_material_label(material, room, width);
+                    assert!(width(name) <= room, "{screen:?} {name} {}", width(name));
+                }
             }
         }
         let wide = |text: &str| text.len() as i32 * 6;
@@ -990,7 +1007,6 @@ mod tests {
     #[test]
     fn labels_fit_their_buttons() {
         use crate::sandbox::{SandboxSize, Scene};
-        use crate::ui::{SWATCH_INSET, SWATCH_MARGIN};
         use sf_assets::Font;
         use sf_sim::Material;
 
