@@ -1,11 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
 	GAME_VIEWPORT,
+	PORTRAIT_QUERY,
 	enterFullscreen,
 	lockViewport,
 	liftedOneByOne,
 	splitLiftedTouches
 } from './mobile';
+
+describe('PORTRAIT_QUERY', () => {
+	it('only matches touch screens clearly taller than wide', () => {
+		expect(PORTRAIT_QUERY).toBe('(max-aspect-ratio: 4/5) and (pointer: coarse)');
+	});
+});
 
 describe('lockViewport', () => {
 	it('forbids zooming and restores the previous content', () => {

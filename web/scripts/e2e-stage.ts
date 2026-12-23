@@ -16,6 +16,7 @@ function expect(label: string, ok: boolean, detail: unknown = '') {
 
 const PORTRAIT = { width: 390, height: 844 };
 const LANDSCAPE = { width: 844, height: 390 };
+const NEARLY_SQUARE = { width: 600, height: 650 };
 const ASK = 'Tournez votre appareil';
 const LOADING = 'Chargement';
 
@@ -129,6 +130,25 @@ async function phone() {
 	await context.close();
 }
 
+async function nearlySquare() {
+	const context = await browser.newContext({
+		viewport: NEARLY_SQUARE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	await page.goto(`${origin}/play`);
+	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
+		timeout: 90000
+	});
+	await waitForCanvas(page, 600, 650);
+	const size = await canvasSize(page);
+	expect('presque carre: canevas 600x650', size[0] === 600 && size[1] === 650, size);
+	expect('presque carre: pas de demande de rotation', !(await shows(page, ASK)));
+	await context.close();
+}
+
 async function greyEdgePixels(page: Page): Promise<number> {
 	const shot = (await page.screenshot()).toString('base64');
 	return page.evaluate(async (data) => {
@@ -183,6 +203,7 @@ async function desktop() {
 }
 
 await phone();
+await nearlySquare();
 await desktop();
 
 await browser.close();

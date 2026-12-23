@@ -1,7 +1,7 @@
 export const GAME_VIEWPORT =
 	'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
 
-export const PORTRAIT_QUERY = '(orientation: portrait) and (pointer: coarse)';
+export const PORTRAIT_QUERY = '(max-aspect-ratio: 4/5) and (pointer: coarse)';
 
 type ViewportMeta = { content: string };
 
