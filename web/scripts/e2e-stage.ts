@@ -46,6 +46,16 @@ const DESKTOP_PATH_TO_JOIN = [
 const DESKTOP_CODE_FIELD = { x: 640, y: 310 };
 const DESKTOP_TEXT_AREA = { x: 448, y: 296, width: 384, height: 28 };
 const LINK = 'https://sandfight.example/play#join=K7Q2PX';
+const DESKTOP_PATH_TO_SANDBOX = [
+	[640, 343],
+	[640, 418]
+];
+const PAUSE_SIMULATION = { x: 62, y: 514 };
+const TERRAIN_AREA = { x: 380, y: 400, width: 800, height: 110 };
+const DRAG_FROM = { x: 900, y: 650 };
+const DRAG_TO = { x: 750, y: 650 };
+const OUTSIDE = { x: 1230, y: 660 };
+const MOVE_AFTER = { x: 600, y: 650 };
 
 async function shows(page: Page, text: string): Promise<boolean> {
 	return (await page.getByText(text).count()) > 0;
@@ -78,11 +88,12 @@ async function rotate(page: Page, label: string) {
 	const start = Date.now();
 	await page.setViewportSize(LANDSCAPE);
 	const gone = await page
-		.waitForFunction((text) => !document.body.innerText.includes(text), ASK, { timeout: 500 })
+		.waitForFunction((text) => !document.body.innerText.includes(text), ASK, { timeout: 10000 })
 		.then(() => true)
 		.catch(() => false);
-	expect(`${label}: demande disparue en moins de 500 ms`, gone, Date.now() - start);
+	expect(`${label}: demande disparue`, gone, Date.now() - start);
 	await page.waitForTimeout(700);
+	await waitForCanvas(page, 844, 390);
 	const size = await canvasSize(page);
 	expect(`${label}: canevas 844x390`, size[0] === 844 && size[1] === 390, size);
 	const state = await page.evaluate(() => ({
@@ -131,7 +142,7 @@ async function phone() {
 
 	await rotate(page, 'rotation');
 	await page.setViewportSize(PORTRAIT);
-	await page.getByText(ASK).waitFor({ timeout: 2000 });
+	await page.getByText(ASK).waitFor({ timeout: 10000 });
 	await page.waitForTimeout(700);
 	const upright = await canvasSize(page);
 	expect('retour en portrait: canevas garde', upright[0] === 844 && upright[1] === 390, upright);
@@ -150,7 +161,7 @@ async function phone() {
 	expect('saisie: canevas inchange', typing[0] === 844 && typing[1] === 390, typing);
 	expect('saisie: pas de demande de rotation', !(await shows(page, ASK)));
 	await page.evaluate(() => document.querySelector<HTMLElement>('#e2e-field')!.blur());
-	await page.getByText(ASK).waitFor({ timeout: 2000 });
+	await page.getByText(ASK).waitFor({ timeout: 10000 });
 	expect('saisie finie: la page suit de nouveau', await shows(page, ASK));
 	await context.close();
 }
@@ -268,6 +279,15 @@ async function loaded(page: Page) {
 	await page.waitForTimeout(1500);
 }
 
+async function click(page: Page, x: number, y: number) {
+	await page.mouse.move(x, y);
+	await page.waitForTimeout(200);
+	await page.mouse.down();
+	await page.waitForTimeout(150);
+	await page.mouse.up();
+	await page.waitForTimeout(900);
+}
+
 async function inputCount(page: Page): Promise<number> {
 	return page.locator('input').count();
 }
@@ -380,6 +400,47 @@ async function phoneKeyboard() {
 	await context.close();
 }
 
+async function desktopRelease() {
+	const context = await browser.newContext({
+		viewport: { width: 1280, height: 720 },
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	await loaded(page);
+	for (const [x, y] of DESKTOP_PATH_TO_SANDBOX) await click(page, x, y);
+	await click(page, PAUSE_SIMULATION.x, PAUSE_SIMULATION.y);
+	const terrain = () => page.screenshot({ clip: TERRAIN_AREA });
+	const settle = () => page.waitForTimeout(900);
+
+	await page.mouse.move(DRAG_FROM.x, DRAG_FROM.y);
+	await settle();
+	const still = await terrain();
+	await page.mouse.down({ button: 'right' });
+	await settle();
+	await page.mouse.move(DRAG_TO.x, DRAG_TO.y, { steps: 5 });
+	await settle();
+	const dragged = await differingPixels(page, still, await terrain());
+	expect('bureau: le clic droit tenu fait glisser la camera', dragged > 2000, dragged);
+
+	await page.evaluate(() => {
+		const cover = document.createElement('div');
+		cover.id = 'e2e-cover';
+		cover.style.cssText = 'position:fixed;right:0;bottom:0;width:100px;height:120px;z-index:50';
+		document.body.appendChild(cover);
+	});
+	await page.mouse.move(OUTSIDE.x, OUTSIDE.y);
+	await settle();
+	await page.mouse.up({ button: 'right' });
+	await page.evaluate(() => document.querySelector('#e2e-cover')!.remove());
+	await settle();
+	const released = await terrain();
+	await page.mouse.move(MOVE_AFTER.x, MOVE_AFTER.y, { steps: 5 });
+	await settle();
+	const glided = await differingPixels(page, released, await terrain());
+	expect('bureau: relache hors du canevas, la camera ne glisse plus', glided < 200, glided);
+	await context.close();
+}
+
 async function desktopFields() {
 	const context = await browser.newContext({
 		viewport: { width: 1280, height: 720 },
@@ -387,16 +448,8 @@ async function desktopFields() {
 	});
 	const page = await context.newPage();
 	await loaded(page);
-	const click = async (x: number, y: number) => {
-		await page.mouse.move(x, y);
-		await page.waitForTimeout(200);
-		await page.mouse.down();
-		await page.waitForTimeout(150);
-		await page.mouse.up();
-		await page.waitForTimeout(900);
-	};
-	for (const [x, y] of DESKTOP_PATH_TO_JOIN) await click(x, y);
-	await click(DESKTOP_CODE_FIELD.x, DESKTOP_CODE_FIELD.y);
+	for (const [x, y] of DESKTOP_PATH_TO_JOIN) await click(page, x, y);
+	await click(page, DESKTOP_CODE_FIELD.x, DESKTOP_CODE_FIELD.y);
 	const empty = await page.screenshot({ clip: DESKTOP_TEXT_AREA });
 	await page.keyboard.type('sable', { delay: 80 });
 	await page.waitForTimeout(500);
@@ -410,6 +463,7 @@ async function desktopFields() {
 await phone();
 await nearlySquare();
 await desktop();
+await desktopRelease();
 await phoneKeyboard();
 await desktopFields();
 

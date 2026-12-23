@@ -5,6 +5,7 @@
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import { trackAudioContexts } from '#lib/play/audio.ts';
+	import { releaseLostButtons } from '#lib/play/buttons.ts';
 	import { leaveAction } from '#lib/play/leave.ts';
 	import {
 		PORTRAIT_QUERY,
@@ -74,6 +75,7 @@
 		window.addEventListener('touchend', onFirstTouch, true);
 
 		const unsplit = splitLiftedTouches(canvas);
+		const unhold = releaseLostButtons(canvas, window);
 		const audio = trackAudioContexts(window);
 		window.sandfightQuit = quit;
 		const text = createTextBridge({
@@ -120,6 +122,7 @@
 			window.visualViewport?.removeEventListener('resize', measure);
 			window.removeEventListener('focusout', measureSoon);
 			unsplit();
+			unhold();
 			unlockViewport();
 			audio.silence();
 			audio.restore();
