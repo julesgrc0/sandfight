@@ -2631,6 +2631,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "sf-net",
  "sf-signal",
  "thiserror 2.0.21",
  "tokio",

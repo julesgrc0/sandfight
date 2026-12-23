@@ -25,6 +25,7 @@ async-trait = { workspace = true, optional = true }
 
 [dev-dependencies]
 proptest.workspace = true
+sf-net = { path = ".", features = ["native-rtc"] }
 sf-signal.workspace = true
 tokio.workspace = true
 
