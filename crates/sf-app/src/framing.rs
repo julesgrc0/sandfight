@@ -1,7 +1,7 @@
 use crate::follow::is_loaded_attacker;
 use crate::hud::hud_layout;
 use crate::layout::ui_scale;
-use sf_game::{Cargo, Flyover, FlyoverKind, Game, Motion, Phase};
+use sf_game::{Cargo, Flyover, FlyoverKind, Game, Motion, Phase, WeaponKind};
 
 const SKY_MARGIN: i32 = 6;
 const TARGET_DEPTH: i32 = 12;
@@ -24,6 +24,74 @@ fn framed_plane(game: &Game) -> Option<&Flyover> {
             .iter()
             .find(|flyover| is_loaded_attacker(flyover))
     })
+}
+
+#[derive(Clone, Copy)]
+struct Falling {
+    column: i32,
+    row: i32,
+    underside: i32,
+}
+
+fn falling_payload(game: &Game) -> Option<Falling> {
+    if game.phase() == Phase::Drop {
+        return game
+            .units()
+            .iter()
+            .filter(|unit| unit.alive && unit.motion == Motion::Parachute)
+            .max_by_key(|unit| unit.center().y)
+            .map(|unit| Falling {
+                column: unit.center().x,
+                row: unit.center().y,
+                underside: unit.rect().max_y + 1,
+            });
+    }
+    game.projectiles()
+        .iter()
+        .filter(|projectile| {
+            matches!(
+                projectile.weapon,
+                WeaponKind::Airstrike | WeaponKind::AtomicBomb
+            ) && !projectile.shard
+        })
+        .map(|projectile| projectile.pos.floor())
+        .max_by_key(|at| at.y)
+        .map(|at| Falling {
+            column: at.x,
+            row: at.y,
+            underside: at.y,
+        })
+}
+
+fn spent_attacker(game: &Game) -> Option<&Flyover> {
+    game.flyovers().iter().find(|flyover| {
+        matches!(
+            flyover.kind,
+            FlyoverKind::Strike { .. } | FlyoverKind::Bomber { .. }
+        )
+    })
+}
+
+fn fall_framing(
+    game: &Game,
+    falling: Falling,
+    screen: (i32, i32),
+    bar: i32,
+    level: i32,
+) -> Framing {
+    let margin = ((bar + level - 1) / level).max(SKY_MARGIN);
+    let from = (falling.row - margin) as f32;
+    let to = (ground_row(game, falling.column, falling.underside) + TARGET_DEPTH) as f32;
+    let height = screen.1 as f32 / level as f32;
+    let y = if to - from <= height {
+        (from + to) / 2.0
+    } else {
+        from + height / 2.0
+    };
+    Framing {
+        focus: (falling.column as f32, y),
+        level,
+    }
 }
 
 fn ground_row(game: &Game, column: i32, from: i32) -> i32 {
@@ -67,7 +135,9 @@ pub fn plane_framing(
     preferred: i32,
     lowest: i32,
 ) -> Option<Framing> {
-    let flyover = framed_plane(game)?;
+    let falling = falling_payload(game);
+    let loaded = framed_plane(game);
+    let flyover = loaded.or_else(|| falling.and_then(|_| spent_attacker(game)))?;
     let transport = flyover.kind == FlyoverKind::Transport;
     let plane_x = flyover.center_x(game.tick(), game.world().width());
     let top = flyover.top(game.world().height());
@@ -94,6 +164,14 @@ pub fn plane_framing(
         let (from, to) = interval(level);
         to - from <= height(level)
     });
+    if let Some(falling) = falling.filter(|&falling| {
+        let ground = ground_row(game, falling.column, falling.underside) + TARGET_DEPTH;
+        let sky = top - ((bar + lowest - 1) / lowest).max(SKY_MARGIN);
+        (ground - sky) as f32 > height(lowest)
+    }) {
+        return Some(fall_framing(game, falling, screen, bar, lowest));
+    }
+    loaded?;
     let level = fitting.unwrap_or(lowest);
     let (from, to) = interval(level);
     let y = match fitting {
@@ -173,7 +251,7 @@ mod tests {
     use crate::test_game::game_in_action;
     use sf_core::IVec2;
     use sf_game::mapgen::generate;
-    use sf_game::{Buttons, Command, GameSettings, MapSize, TerrainMode, TickInput, WeaponKind};
+    use sf_game::{Buttons, Command, GameSettings, MapSize, TerrainMode, TickInput};
     use sf_sim::{Material, World};
 
     const SCREENS: [(i32, i32); 2] = [(1280, 720), (844, 390)];
@@ -329,6 +407,145 @@ mod tests {
         let edge = framing.focus.1 - screen.1 as f32 / 12.0;
         let margin = (top_bar(screen) as f32 / 6.0).ceil().max(6.0);
         assert!((top as f32 - edge - margin).abs() < 0.01);
+    }
+
+    const SMALL_PHONE: (i32, i32) = (568, 320);
+
+    fn immense_with_low_ground() -> Game {
+        let settings = GameSettings {
+            map_size: MapSize::Huge,
+            ..GameSettings::default()
+        };
+        let (width, height) = settings.grid_size();
+        let mut world = World::new(width, height, 3);
+        for y in height - 40..height {
+            for x in settings.sea_margin()..width - settings.sea_margin() {
+                world.place(x, y, Material::Rock);
+            }
+        }
+        Game::new(settings, 2, &world, 5)
+    }
+
+    fn framed(game: &Game) -> Option<(Framing, Camera)> {
+        let grid = (game.world().width(), game.world().height());
+        let lowest = Camera::lowest_level(grid, SMALL_PHONE, true);
+        plane_framing(game, SMALL_PHONE, lowest + 1, lowest)
+            .map(|framing| (framing, view(game, framing, SMALL_PHONE)))
+    }
+
+    fn on_screen(camera: &Camera, cell: (i32, i32)) -> bool {
+        let (x, y) = camera.cell_to_screen(cell, SMALL_PHONE);
+        (0..=SMALL_PHONE.0).contains(&x) && (0..=SMALL_PHONE.1).contains(&y)
+    }
+
+    #[test]
+    fn a_small_phone_follows_the_dropped_unit_down_to_the_ground() {
+        let mut game = immense_with_low_ground();
+        let (mut approaches, mut falls, mut landings) = (0, 0, 0);
+        for _ in 0..6000 {
+            game.step(&TickInput::default());
+            if game.phase() != Phase::Drop {
+                if falls > 0 {
+                    break;
+                }
+                continue;
+            }
+            let Some((framing, camera)) = framed(&game) else {
+                continue;
+            };
+            let falling = game
+                .units()
+                .iter()
+                .filter(|unit| unit.alive && unit.motion == Motion::Parachute)
+                .max_by_key(|unit| unit.center().y);
+            let Some(unit) = falling else {
+                let flyover = framed_plane(&game).expect("plane");
+                let top = flyover.top(game.world().height());
+                let x = flyover.center_x(game.tick(), game.world().width());
+                if falls == 0 && (0..game.world().width()).contains(&x) {
+                    assert!(on_screen(&camera, (x, top)), "plane {x} {top} {framing:?}");
+                    let ground = ground_row(&game, x, top);
+                    assert!(!on_screen(&camera, (x, ground)), "{ground} {framing:?}");
+                    approaches += 1;
+                }
+                continue;
+            };
+            let at = unit.center();
+            assert!(on_screen(&camera, (at.x, at.y)), "unit {at:?} {framing:?}");
+            falls += 1;
+            let ground = ground_row(&game, at.x, at.y);
+            if ground < game.world().height() && ground - at.y < SMALL_PHONE.1 / 2 {
+                assert!(on_screen(&camera, (at.x, ground)), "{ground} {framing:?}");
+                landings += 1;
+            }
+        }
+        assert!(approaches > 0 && falls > 0 && landings > 0);
+    }
+
+    #[test]
+    fn a_small_phone_follows_the_released_bomb_to_its_target() {
+        let mut game = immense_with_low_ground();
+        for _ in 0..6000 {
+            if game.phase() == Phase::Action {
+                break;
+            }
+            game.step(&TickInput::default());
+        }
+        let target = IVec2 {
+            x: game.world().width() / 2,
+            y: game.world().height() - 120,
+        };
+        for command in [
+            Command::SelectWeapon(WeaponKind::AtomicBomb),
+            Command::SetTarget(target),
+        ] {
+            game.step(&TickInput {
+                buttons: Buttons::empty(),
+                commands: vec![command],
+            });
+        }
+        game.step(&TickInput {
+            buttons: Buttons::FIRE,
+            commands: Vec::new(),
+        });
+        let (mut approaches, mut falls, mut impacts) = (0, 0, 0);
+        for _ in 0..3000 {
+            game.step(&TickInput::default());
+            let bomb = game
+                .projectiles()
+                .iter()
+                .find(|projectile| projectile.weapon == WeaponKind::AtomicBomb)
+                .map(|projectile| projectile.pos.floor());
+            let Some(bomb) = bomb else {
+                if falls > 0 {
+                    break;
+                }
+                if let Some((_, camera)) = framed(&game) {
+                    let flyover = framed_plane(&game).expect("loaded plane");
+                    let x = flyover.center_x(game.tick(), game.world().width());
+                    if (0..game.world().width()).contains(&x) {
+                        let top = flyover.top(game.world().height());
+                        assert!(on_screen(&camera, (x, top)), "plane {x} {top}");
+                        approaches += 1;
+                    }
+                }
+                continue;
+            };
+            let Some((framing, camera)) = framed(&game) else {
+                continue;
+            };
+            assert!(on_screen(&camera, (bomb.x, bomb.y)), "{bomb:?} {framing:?}");
+            falls += 1;
+            let ground = ground_row(&game, bomb.x, bomb.y);
+            if ground - bomb.y < SMALL_PHONE.1 / 2 {
+                assert!(on_screen(&camera, (bomb.x, ground)), "{ground} {framing:?}");
+                impacts += 1;
+            }
+        }
+        assert!(
+            approaches > 0 && falls > 0 && impacts > 0,
+            "{approaches} {falls} {impacts}"
+        );
     }
 
     #[test]
