@@ -25,6 +25,7 @@ use crate::draw_stats::{self, Category, CountingDraw};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
 use crate::follow::{Follow, active_unit_center, shot_in_flight, transport_in_view};
+use crate::framing::{AutoZoom, plane_framing};
 use crate::gamepad::{
     Capture, Gamepad, PadFrame, PadState, PadTracker, captured_button, cursor_step, pause_requested,
 };
@@ -335,6 +336,7 @@ struct MatchRun {
     spectator: Spectator,
     drag: DragTracker,
     intent: CameraIntent,
+    auto_zoom: AutoZoom,
     pointer: PointerGesture,
     hud_anim: HudAnim,
     seen_round: u32,
@@ -470,6 +472,7 @@ impl MatchRun {
         self.spectator = Spectator::new();
         self.drag = DragTracker::default();
         self.intent = CameraIntent::default();
+        self.auto_zoom = AutoZoom::default();
         self.pointer = PointerGesture::default();
         self.hud_anim.snap();
         self.grid.invalidate();
@@ -1244,6 +1247,7 @@ impl App {
             spectator: Spectator::new(),
             drag: DragTracker::default(),
             intent: CameraIntent::default(),
+            auto_zoom: AutoZoom::default(),
             pointer: PointerGesture::default(),
             hud_anim: HudAnim::new(),
             seen_round: 1,
@@ -3051,9 +3055,11 @@ impl App {
         run.clock += dt;
         run.pan_idle += dt;
         let mut panned = false;
+        let mut zoomed = false;
         for command in commands(&input, false) {
             match command {
                 Command::Zoom(steps) => {
+                    zoomed |= steps != 0;
                     let wheel = ZoomSource::Wheel;
                     if zoom_camera(&mut run.camera, steps, wheel, input.mouse, screen) {
                         run.pan_idle = 0.0;
@@ -3129,6 +3135,7 @@ impl App {
         }
         let recenter = run.controls.center_requested(&input);
         let key_zoom = run.controls.zoom_steps(&input);
+        zoomed |= key_zoom != 0;
         zoom_camera(
             &mut run.camera,
             key_zoom,
@@ -3388,6 +3395,7 @@ impl App {
                 recenter: recenter || rewound,
                 settled: unit_center
                     .is_none_or(|center| run.follow.at_focus(center, GLIDE_ARRIVAL_CELLS)),
+                unit_at: unit_center.map(|(x, y)| (x as i32, y as i32)),
             };
             let tracking = run.intent.update(facts, dt);
             if run.intent.glide_started() {
@@ -3410,13 +3418,41 @@ impl App {
             (0.0, 0.0)
         };
         let watched = watching.then(|| run.spectator.focus(game)).flatten();
-        let focus = match watched {
-            _ if own_turn && tracking == Tracking::Glide => {
+        let bounded = game.settings().sea_margin() > 0;
+        let on_unit = own_turn && matches!(tracking, Tracking::Glide | Tracking::Walk);
+        let auto_view = match run.spectator.mode() {
+            CameraMode::Auto => true,
+            CameraMode::Free => run.auto_zoom.is_framing(),
+            CameraMode::Player(_) => false,
+        };
+        let reframes = auto_view && !on_unit;
+        let lowest = Camera::lowest_level(world_size, screen, bounded);
+        let preferred = run.auto_zoom.preferred(run.camera.level);
+        let wanted = reframes
+            .then(|| plane_framing(game, screen, preferred, lowest))
+            .flatten()
+            .map(|framing| framing.level);
+        if let Some(level) = run.auto_zoom.update(wanted, run.camera.level, zoomed)
+            && level != run.camera.level
+        {
+            run.camera.set_level(level);
+        }
+        let framed = (reframes && !manual_pan)
+            .then(|| plane_framing(game, screen, run.camera.level, run.camera.level))
+            .flatten();
+        let focus = match (watched, framed) {
+            _ if on_unit => {
                 let target = unit_center.unwrap_or(run.camera.center);
+                let lead = if interpolate {
+                    run.motion.active_lead(game, alpha)
+                } else {
+                    (0.0, 0.0)
+                };
                 run.follow
                     .update_to((target.0 + lead.0, target.1 + lead.1), anim_dt)
             }
-            Some(target) if !manual_pan => run.follow.update_to(target, anim_dt),
+            (Some(target), _) if !manual_pan => run.follow.update_to(target, anim_dt),
+            (_, Some(framing)) => run.follow.frame(game, framing, anim_dt),
             _ => run
                 .follow
                 .update(game, anim_dt, manual_pan, run.camera.center, lead),
@@ -3424,7 +3460,6 @@ impl App {
         if !manual_pan {
             run.camera.center = focus;
         }
-        let bounded = game.settings().sea_margin() > 0;
         keep_in_view(&mut run.camera, world_size, screen, bounded);
         let mut view_camera = run.camera;
         let shake = if graphics.screen_shake {

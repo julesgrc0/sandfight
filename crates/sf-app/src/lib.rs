@@ -29,6 +29,7 @@ pub mod fit;
 #[cfg(test)]
 mod fit_audit;
 pub mod follow;
+pub mod framing;
 pub mod gamepad;
 pub mod general_settings;
 pub mod gfx;

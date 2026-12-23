@@ -1,0 +1,312 @@
+use crate::follow::is_loaded_attacker;
+use crate::hud::hud_layout;
+use crate::layout::ui_scale;
+use sf_game::{Cargo, Flyover, FlyoverKind, Game, Motion, Phase};
+
+const SKY_MARGIN: i32 = 6;
+const TARGET_DEPTH: i32 = 12;
+const LOOKAHEAD_SHARE: f32 = 0.25;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Framing {
+    pub focus: (f32, f32),
+    pub level: i32,
+}
+
+fn framed_plane(game: &Game) -> Option<&Flyover> {
+    let transport = game
+        .flyovers()
+        .iter()
+        .find(|flyover| flyover.kind == FlyoverKind::Transport)
+        .filter(|_| game.phase() == Phase::Drop);
+    transport.or_else(|| {
+        game.flyovers()
+            .iter()
+            .find(|flyover| is_loaded_attacker(flyover))
+    })
+}
+
+fn ground_row(game: &Game, column: i32, from: i32) -> i32 {
+    let world = game.world();
+    let column = column.clamp(0, world.width() - 1);
+    (from.max(0)..world.height())
+        .find(|&row| world.is_blocking(column, row))
+        .unwrap_or(world.height())
+}
+
+fn aimed_column(game: &Game, flyover: &Flyover, plane_x: i32) -> i32 {
+    match flyover.cargo.first() {
+        Some(&(Cargo::Missile { x } | Cargo::Atomic { x }))
+            if !flyover.reached(game.tick(), game.world().width(), x) =>
+        {
+            x
+        }
+        _ => plane_x,
+    }
+}
+
+fn drop_bottom(game: &Game, plane_x: i32, from: i32, reach: f32) -> i32 {
+    game.units()
+        .iter()
+        .filter(|unit| unit.alive && unit.motion == Motion::Parachute)
+        .filter(|unit| ((unit.center().x - plane_x).abs() as f32) < reach)
+        .map(|unit| unit.rect().max_y + 1)
+        .fold(ground_row(game, plane_x, from) + 1, i32::max)
+}
+
+pub fn plane_framing(
+    game: &Game,
+    screen: (i32, i32),
+    preferred: i32,
+    lowest: i32,
+) -> Option<Framing> {
+    let flyover = framed_plane(game)?;
+    let transport = flyover.kind == FlyoverKind::Transport;
+    let plane_x = flyover.center_x(game.tick(), game.world().width());
+    let top = flyover.top(game.world().height());
+    let column = aimed_column(game, flyover, plane_x);
+    let bar = hud_layout(screen, ui_scale(screen, true)).top_bar.h;
+    let lowest = lowest.max(1);
+    let interval = |level: i32| {
+        let margin = ((bar + level - 1) / level).max(SKY_MARGIN);
+        let bottom = if transport {
+            drop_bottom(game, plane_x, top, screen.0 as f32 / (2 * level) as f32)
+        } else {
+            ground_row(game, column, top) + TARGET_DEPTH
+        };
+        ((top - margin) as f32, bottom as f32)
+    };
+    let height = |level: i32| screen.1 as f32 / level as f32;
+    let fitting = (lowest..=preferred.max(lowest)).rev().find(|&level| {
+        let (from, to) = interval(level);
+        to - from <= height(level)
+    });
+    let level = fitting.unwrap_or(lowest);
+    let (from, to) = interval(level);
+    let y = match fitting {
+        Some(_) => (from + to) / 2.0,
+        None => from + height(level) / 2.0,
+    };
+    let reach = screen.0 as f32 / level as f32 * LOOKAHEAD_SHARE;
+    let ahead = ((column - plane_x) as f32).clamp(-reach, reach);
+    Some(Framing {
+        focus: (plane_x as f32 + ahead, y),
+        level,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Zooming {
+    #[default]
+    Idle,
+    Framing {
+        player: i32,
+        wanted: i32,
+    },
+    Overridden,
+}
+
+#[derive(Default)]
+pub struct AutoZoom {
+    state: Zooming,
+}
+
+impl AutoZoom {
+    pub fn is_framing(&self) -> bool {
+        self.state != Zooming::Idle
+    }
+
+    pub fn preferred(&self, camera_level: i32) -> i32 {
+        match self.state {
+            Zooming::Framing { player, .. } => player,
+            Zooming::Idle | Zooming::Overridden => camera_level,
+        }
+    }
+
+    pub fn update(&mut self, wanted: Option<i32>, camera_level: i32, manual: bool) -> Option<i32> {
+        let Some(wanted) = wanted else {
+            let previous = std::mem::take(&mut self.state);
+            return match previous {
+                Zooming::Framing { player, .. } if !manual => Some(player),
+                _ => None,
+            };
+        };
+        self.state = match self.state {
+            _ if manual => Zooming::Overridden,
+            Zooming::Idle => Zooming::Framing {
+                player: camera_level,
+                wanted,
+            },
+            Zooming::Framing {
+                player,
+                wanted: held,
+            } => Zooming::Framing {
+                player,
+                wanted: held.min(wanted),
+            },
+            Zooming::Overridden => Zooming::Overridden,
+        };
+        match self.state {
+            Zooming::Framing { wanted, .. } => Some(wanted),
+            Zooming::Idle | Zooming::Overridden => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camera::Camera;
+    use crate::test_game::game_in_action;
+    use sf_core::IVec2;
+    use sf_game::mapgen::generate;
+    use sf_game::{Buttons, Command, GameSettings, MapSize, TerrainMode, TickInput, WeaponKind};
+
+    const SCREENS: [(i32, i32); 2] = [(1280, 720), (844, 390)];
+
+    fn dropping_game() -> Game {
+        let settings = GameSettings {
+            map_size: MapSize::Medium,
+            terrain: TerrainMode::Generated,
+            ..GameSettings::default()
+        };
+        let world = generate(&settings, 2, 7);
+        let mut game = Game::new(settings, 2, &world, 7);
+        let middle = game.world().width() / 2;
+        for _ in 0..2000 {
+            game.step(&TickInput::default());
+            let width = game.world().width();
+            let over_the_middle = game
+                .flyovers()
+                .iter()
+                .any(|flyover| (flyover.center_x(game.tick(), width) - middle).abs() < 40);
+            if game.phase() == Phase::Drop && over_the_middle {
+                return game;
+            }
+        }
+        panic!("the transport never reached the middle");
+    }
+
+    fn launched(weapon: WeaponKind) -> Game {
+        let mut game = game_in_action();
+        let command = |command| TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![command],
+        };
+        game.step(&command(Command::SelectWeapon(weapon)));
+        game.step(&command(Command::SetTarget(IVec2 { x: 80, y: 40 })));
+        game.step(&TickInput {
+            buttons: Buttons::FIRE,
+            commands: Vec::new(),
+        });
+        game
+    }
+
+    fn view(game: &Game, framing: Framing, screen: (i32, i32)) -> Camera {
+        let grid = (game.world().width(), game.world().height());
+        let mut camera = Camera::at(framing.level as f32, framing.focus);
+        camera.clamp_inside(grid, screen);
+        camera
+    }
+
+    fn screen_row(game: &Game, framing: Framing, screen: (i32, i32), row: i32) -> i32 {
+        view(game, framing, screen)
+            .cell_to_screen((0, row), screen)
+            .1
+    }
+
+    fn top_bar(screen: (i32, i32)) -> i32 {
+        hud_layout(screen, ui_scale(screen, true)).top_bar.h
+    }
+
+    fn assert_below_the_bar(game: &Game, framing: Framing, screen: (i32, i32)) {
+        let top = game.flyovers()[0].top(game.world().height());
+        assert!(screen_row(game, framing, screen, top) >= top_bar(screen));
+    }
+
+    #[test]
+    fn the_drop_shows_the_plane_and_the_ground() {
+        let game = dropping_game();
+        let grid = (game.world().width(), game.world().height());
+        for screen in SCREENS {
+            let lowest = Camera::lowest_level(grid, screen, true);
+            let player = Camera::fit_level(grid, screen).max(lowest) + 2;
+            let framing = plane_framing(&game, screen, player, lowest).expect("framing");
+            assert!(framing.level >= lowest && framing.level <= player);
+            assert_below_the_bar(&game, framing, screen);
+            let x = game.flyovers()[0].center_x(game.tick(), grid.0);
+            assert_eq!(framing.focus.0, x as f32);
+            let ground = ground_row(&game, x, 0);
+            assert!(screen_row(&game, framing, screen, ground) < screen.1);
+        }
+    }
+
+    #[test]
+    fn the_loaded_bomber_shows_its_target() {
+        let game = launched(WeaponKind::AtomicBomb);
+        let screen = (1280, 720);
+        let framing = plane_framing(&game, screen, 6, 1).expect("framing");
+        assert!(framing.level <= 6);
+        assert_below_the_bar(&game, framing, screen);
+        assert!(screen_row(&game, framing, screen, 70 + 12) <= screen.1);
+        let plane = game.flyovers()[0].center_x(game.tick(), 160) as f32;
+        let quarter = screen.0 as f32 / framing.level as f32 / 4.0;
+        assert_eq!(
+            framing.focus.0,
+            plane + (80.0 - plane).clamp(-quarter, quarter)
+        );
+    }
+
+    #[test]
+    fn an_empty_plane_does_not_take_the_camera() {
+        let mut game = launched(WeaponKind::AtomicBomb);
+        for _ in 0..600 {
+            if game
+                .flyovers()
+                .iter()
+                .all(|flyover| flyover.cargo.is_empty())
+            {
+                break;
+            }
+            game.step(&TickInput::default());
+        }
+        assert!(!game.flyovers().is_empty());
+        assert_eq!(plane_framing(&game, (1280, 720), 4, 1), None);
+        assert_eq!(plane_framing(&game_in_action(), (1280, 720), 4, 1), None);
+    }
+
+    #[test]
+    fn the_plane_wins_when_everything_does_not_fit() {
+        let game = launched(WeaponKind::AtomicBomb);
+        let screen = (844, 390);
+        let framing = plane_framing(&game, screen, 6, 6).expect("framing");
+        assert_eq!(framing.level, 6);
+        let top = game.flyovers()[0].top(game.world().height());
+        let edge = framing.focus.1 - screen.1 as f32 / 12.0;
+        let margin = (top_bar(screen) as f32 / 6.0).ceil().max(6.0);
+        assert!((top as f32 - edge - margin).abs() < 0.01);
+    }
+
+    #[test]
+    fn the_player_level_comes_back_after_the_drop() {
+        let mut zoom = AutoZoom::default();
+        assert_eq!(zoom.preferred(4), 4);
+        assert_eq!(zoom.update(Some(2), 4, false), Some(2));
+        assert_eq!(zoom.preferred(2), 4);
+        assert_eq!(zoom.update(Some(3), 2, false), Some(2));
+        assert_eq!(zoom.update(None, 2, false), Some(4));
+        assert_eq!(zoom.update(None, 4, false), None);
+        assert!(!zoom.is_framing());
+    }
+
+    #[test]
+    fn zooming_by_hand_stops_the_automatic_zoom() {
+        let mut zoom = AutoZoom::default();
+        zoom.update(Some(2), 4, false);
+        assert_eq!(zoom.update(Some(2), 3, true), None);
+        assert_eq!(zoom.update(Some(2), 3, false), None);
+        assert_eq!(zoom.preferred(3), 3);
+        assert_eq!(zoom.update(None, 3, false), None);
+        assert_eq!(zoom.update(Some(2), 3, false), Some(2));
+    }
+}
