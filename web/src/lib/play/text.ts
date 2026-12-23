@@ -157,7 +157,7 @@ export function createTextBridge(options: Options): { bridge: TextBridge; remove
 		if (target?.tagName !== 'INPUT') return;
 		event.stopImmediatePropagation();
 		if (event.type !== 'keydown' || !inputs.includes(target)) return;
-		const submits = event.key === 'Enter' && !event.isComposing;
+		const submits = event.key === 'Enter' && !event.isComposing && event.keyCode !== 229;
 		if (!submits && event.key !== 'Escape') return;
 		event.preventDefault();
 		if (submits) submitted = true;

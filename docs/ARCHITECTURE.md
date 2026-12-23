@@ -126,7 +126,7 @@ sequenceDiagram
     J->>P: hide(), en quittant l'écran
 ```
 
-La page coupe la valeur à la limite en octets, arrête les touches des inputs avant qu'elles n'atteignent le jeu, ferme le clavier sur Entrée, Échap ou un toucher hors d'un champ, rend le focus au canvas et remonte la scène quand le clavier cacherait le champ actif. Sinon (natif, souris) la saisie reste celle de raygui.
+La page coupe la valeur à la limite en octets, arrête les touches des inputs avant qu'elles n'atteignent le jeu, ferme le clavier sur Entrée (hors composition), Échap ou un toucher hors d'un champ, rend le focus au canvas et remonte la scène quand le clavier cacherait le champ actif. Sinon (natif, souris) la saisie reste celle de raygui.
 
 ### Matériel
 

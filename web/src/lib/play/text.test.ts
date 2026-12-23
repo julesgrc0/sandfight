@@ -82,12 +82,19 @@ function setup() {
 		listeners.get(type)?.(event);
 		return event;
 	};
-	const press = (type: string, target: unknown, key: string, isComposing = false) => {
+	const press = (
+		type: string,
+		target: unknown,
+		key: string,
+		isComposing = false,
+		keyCode = 0
+	) => {
 		const event = {
 			type,
 			target,
 			key,
 			isComposing,
+			keyCode,
 			preventDefault: vi.fn(),
 			stopImmediatePropagation: vi.fn()
 		};
@@ -211,6 +218,16 @@ describe('createTextBridge', () => {
 		press('keydown', inputs[0], 'Enter', true);
 		expect(page.activeElement).toBe(inputs[0]);
 		expect(bridge.read()?.submitted).toBe(false);
+	});
+
+	it('ignores the Enter that Safari sends to end a composition', () => {
+		const { bridge, inputs, press, page } = setup();
+		bridge.show(FIELDS);
+		inputs[0].focus();
+		press('keydown', inputs[0], 'Enter', false, 229);
+		expect(page.activeElement).toBe(inputs[0]);
+		press('keydown', inputs[0], 'Enter', false, 13);
+		expect(page.activeElement).toBeNull();
 	});
 
 	it('keeps input keys away from the game and lets the others through', () => {
