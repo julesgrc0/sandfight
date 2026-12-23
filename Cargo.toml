@@ -19,6 +19,8 @@ sf-session = { path = "crates/sf-session" }
 sf-assets = { path = "crates/sf-assets" }
 sf-signal = { path = "crates/sf-signal" }
 raylib = "6.0.0"
+raylib-sys = "=6.0.0"
+sdl3-sys = { version = "=0.7.4", default-features = false, features = ["link-framework"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 postcard = { version = "1", default-features = false, features = ["alloc"] }

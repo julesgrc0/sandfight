@@ -63,7 +63,7 @@ fn button_slot(items: &[(MenuItem, &str)], wanted: MenuItem) -> usize {
 #[test]
 fn the_smoke_test_touches_the_buttons_where_the_game_draws_them() {
     let screen = Screen::of_the_script();
-    let home = menu_items(false);
+    let home = menu_items(false, true);
     let home_plan = screen.titled(home.len());
     let play = screen.center(&home_plan, button_slot(&home, MenuItem::Play));
     let play_plan = screen.titled(PLAY_ITEMS.len() + 1);

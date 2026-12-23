@@ -111,7 +111,9 @@ pub fn run() {
         let mut app = app::App::new();
         app.follow_launch_link();
         while !app.rl.window_should_close() && !app.quit_requested() {
-            app.frame();
+            if platform::begin_frame() {
+                app.frame();
+            }
         }
     }
     #[cfg(target_os = "emscripten")]

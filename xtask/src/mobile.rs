@@ -128,7 +128,7 @@ fn host_tag() -> &'static str {
     }
 }
 
-fn target_dir() -> PathBuf {
+pub fn target_dir() -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR").map_or_else(
         || workspace_root().join("target"),
         |directory| workspace_root().join(directory),

@@ -3,14 +3,21 @@
 mod android;
 #[cfg(any(test, target_os = "android"))]
 mod android_rules;
-#[cfg(not(any(target_os = "android", target_os = "emscripten")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", target_os = "emscripten")))]
 #[allow(unsafe_code)]
 mod desktop;
+#[cfg(target_os = "ios")]
+#[allow(unsafe_code)]
+mod ios;
+#[cfg(any(test, target_os = "ios"))]
+mod ios_rules;
 
 #[cfg(target_os = "android")]
 use android as system;
-#[cfg(not(any(target_os = "android", target_os = "emscripten")))]
+#[cfg(not(any(target_os = "android", target_os = "ios", target_os = "emscripten")))]
 use desktop as system;
+#[cfg(target_os = "ios")]
+use ios as system;
 
 #[cfg(target_os = "emscripten")]
 use crate::web as system;
@@ -33,7 +40,28 @@ fn write_ready() {
     eprintln!("{READY_LINE}");
 }
 
-#[cfg(not(target_os = "android"))]
+#[cfg(target_os = "ios")]
+pub use ios::{begin_frame, launch, set_keyboard, typing, watch_window};
+
+#[cfg(not(target_os = "ios"))]
+pub fn begin_frame() -> bool {
+    true
+}
+
+#[cfg(not(target_os = "ios"))]
+pub fn launch(run: fn()) {
+    run();
+}
+
+#[cfg(not(target_os = "ios"))]
+pub fn set_keyboard(_field: Option<Rect>) {}
+
+#[cfg(not(target_os = "ios"))]
+pub fn typing() -> bool {
+    false
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn watch_window() {}
 
 #[cfg(not(target_os = "android"))]
@@ -46,9 +74,12 @@ pub fn gamepad_present(detected: bool) -> bool {
     detected
 }
 
+#[cfg(not(target_os = "ios"))]
+use crate::layout::Rect;
 use sf_net::JoinLink;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+pub const CAN_QUIT: bool = !cfg!(target_os = "ios");
 pub const IS_MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
 
 pub const PUBLIC_PLAY_URL: &str = match option_env!("SANDFIGHT_PLAY_URL") {

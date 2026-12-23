@@ -1319,6 +1319,7 @@ impl App {
         }
         if self.screen != Screen::JoinForm {
             self.hide_native_fields();
+            platform::set_keyboard(None);
         }
         self.record_menu_frame();
         platform::report_ready();
@@ -1403,7 +1404,7 @@ impl App {
     }
 
     fn detect_hardware(&mut self) {
-        let key_used = any_key_used(&self.rl);
+        let key_used = any_key_used(&self.rl) && !platform::typing();
         let attached = platform::hardware();
         let touched = self.rl.get_touch_point_count() > 0;
         let keyboard = self.keyboard.update(attached.keyboard, key_used, touched);
@@ -1621,6 +1622,7 @@ impl App {
         if native {
             self.publish_native_fields(drawn.fields);
         }
+        platform::set_keyboard(self.join_editing.map(|index| drawn.fields[index]));
         if escape {
             self.dispatch(ScreenEvent::Back);
             return;
@@ -1708,7 +1710,7 @@ impl App {
     fn frame_menu(&mut self) {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
-        let items = menu_items(DEV_TOOLS);
+        let items = menu_items(DEV_TOOLS, platform::CAN_QUIT);
         let labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label)| {

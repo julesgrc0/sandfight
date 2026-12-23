@@ -33,6 +33,11 @@ raylib = { workspace = true, features = ["opengl_es_30"] }
 jni.workspace = true
 raylib = { workspace = true, features = ["opengl_es_30"] }
 
+[target.'cfg(target_os = "ios")'.dependencies]
+sdl3-sys.workspace = true
+raylib = { workspace = true, features = ["opengl_es_30"] }
+raylib-sys = { workspace = true, features = ["nobuild"] }
+
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true
 

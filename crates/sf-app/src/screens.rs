@@ -75,12 +75,14 @@ pub const DEV_ITEMS: [(MenuItem, &str); 4] = [
     (MenuItem::DevPlayground, "Terrain d'essai"),
 ];
 
-pub fn menu_items(dev: bool) -> Vec<(MenuItem, &'static str)> {
+pub fn menu_items(dev: bool, quit: bool) -> Vec<(MenuItem, &'static str)> {
     let mut items = vec![(MenuItem::Play, "Jouer"), (MenuItem::Settings, "Réglages")];
     if dev {
         items.push((MenuItem::Dev, "Développement"));
     }
-    items.push((MenuItem::Quit, "Quitter"));
+    if quit {
+        items.push((MenuItem::Quit, "Quitter"));
+    }
     items
 }
 
@@ -409,7 +411,7 @@ mod tests {
     #[test]
     fn home_offers_play_settings_quit() {
         assert_eq!(
-            menu_items(false),
+            menu_items(false, true),
             vec![
                 (MenuItem::Play, "Jouer"),
                 (MenuItem::Settings, "Réglages"),
@@ -420,7 +422,7 @@ mod tests {
 
     #[test]
     fn menu_items_put_development_before_quit() {
-        let items = menu_items(true);
+        let items = menu_items(true, true);
         assert_eq!(items.len(), 4);
         assert_eq!(items[2], (MenuItem::Dev, "Développement"));
         assert_eq!(items[3].0, MenuItem::Quit);
@@ -501,6 +503,20 @@ mod tests {
         for screen in [Screen::LocalSetup, Screen::OnlineMenu, Screen::Sandbox] {
             assert_eq!(go(screen, ScreenEvent::Back), Some(Screen::PlayMenu));
         }
+    }
+
+    #[test]
+    fn a_system_that_keeps_its_apps_open_has_no_quit_item() {
+        let labels: Vec<&str> = menu_items(false, false)
+            .iter()
+            .map(|(_, label)| *label)
+            .collect();
+        assert_eq!(labels, ["Jouer", "Réglages"]);
+        assert!(
+            menu_items(true, false)
+                .iter()
+                .all(|(item, _)| *item != MenuItem::Quit)
+        );
     }
 
     #[test]

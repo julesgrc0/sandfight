@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | web [--release] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release]>";
+pub const USAGE: &str = "usage : cargo xtask <ci | web [--release] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release]>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -11,6 +11,7 @@ pub enum Command {
     Site { release: bool },
     AndroidLibs { release: bool },
     Android { release: bool },
+    Ios { simulator: bool, release: bool },
 }
 
 pub fn parse(args: &[String]) -> Result<Command> {
@@ -27,8 +28,20 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["mobile", "android", "--release"] => Ok(Command::Android { release: true }),
         ["mobile", "android-libs"] => Ok(Command::AndroidLibs { release: false }),
         ["mobile", "android-libs", "--release"] => Ok(Command::AndroidLibs { release: true }),
+        ["mobile", "ios", flags @ ..] => ios(flags),
         _ => bail!("{USAGE}"),
     }
+}
+
+fn ios(flags: &[&str]) -> Result<Command> {
+    let (simulator, release) = match flags {
+        [] => (false, false),
+        ["--simulator"] => (true, false),
+        ["--release"] => (false, true),
+        ["--simulator", "--release"] => (true, true),
+        _ => bail!("{USAGE}"),
+    };
+    Ok(Command::Ios { simulator, release })
 }
 
 #[cfg(test)]
@@ -79,6 +92,22 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_ios_command() {
+        for (line, simulator, release) in [
+            ("mobile ios", false, false),
+            ("mobile ios --simulator", true, false),
+            ("mobile ios --release", false, true),
+            ("mobile ios --simulator --release", true, true),
+        ] {
+            assert_eq!(
+                parse(&args(line)).unwrap(),
+                Command::Ios { simulator, release },
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_unknown_input() {
         for line in [
             "",
@@ -90,6 +119,8 @@ mod tests {
             "site --fast",
             "mobile",
             "mobile ios-libs",
+            "mobile ios --fast",
+            "mobile ios --release --simulator",
             "mobile android-libs --fast",
             "mobile android --fast",
         ] {

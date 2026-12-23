@@ -122,7 +122,7 @@ fn every_static_label_fits_its_box() {
     let button_height = metrics.button() * scale;
     let inset = metrics.text_pad() * scale;
     let button_text = MENU_WIDTH * scale - 2 * inset.max(ICON_SLOT * scale);
-    for (_, label) in menu_items(true)
+    for (_, label) in menu_items(true, true)
         .into_iter()
         .chain(PLAY_ITEMS)
         .chain(ONLINE_ITEMS)

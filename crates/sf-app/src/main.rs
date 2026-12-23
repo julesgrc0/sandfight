@@ -1,3 +1,3 @@
 fn main() {
-    sf_app::run();
+    sf_app::platform::launch(sf_app::run);
 }
