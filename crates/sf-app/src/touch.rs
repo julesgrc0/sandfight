@@ -679,11 +679,16 @@ impl MouseFinger {
 
 #[derive(Default)]
 pub struct PadVisibility {
+    coarse: bool,
     shown: bool,
     last_touch: Option<f64>,
 }
 
 impl PadVisibility {
+    pub fn set_coarse(&mut self, coarse: bool) {
+        self.coarse = coarse;
+    }
+
     pub fn update(
         &mut self,
         mode: TouchControls,
@@ -698,6 +703,8 @@ impl PadVisibility {
             TouchControls::Auto => {
                 if hardware.replaces_the_pad() {
                     self.shown = false;
+                } else if self.coarse {
+                    self.shown = true;
                 } else if touching {
                     self.shown = true;
                     self.last_touch = Some(now);
@@ -1573,6 +1580,34 @@ mod tests {
         assert!(visibility.update(TouchControls::Auto, false, true, NOTHING, 1.5));
         assert!(!visibility.update(TouchControls::Auto, false, true, NOTHING, 5.0));
         assert!(visibility.update(TouchControls::Auto, true, true, NOTHING, 6.0));
+    }
+
+    #[test]
+    fn pause_is_always_there_on_a_phone() {
+        let mut phone = PadVisibility::default();
+        phone.set_coarse(true);
+        let auto = TouchControls::Auto;
+        let none = Hardware::default();
+        for (frame, real_input) in [false, true, true, false].into_iter().enumerate() {
+            let now = frame as f64 * 10.0;
+            assert!(phone.update(auto, false, real_input, none, now), "{frame}");
+        }
+        let keyboard = Hardware {
+            keyboard: true,
+            ..none
+        };
+        assert!(!phone.update(auto, false, false, keyboard, 50.0));
+        assert!(phone.update(auto, false, false, none, 51.0));
+        assert!(!phone.update(TouchControls::Never, false, false, none, 52.0));
+        assert!(!PadVisibility::default().update(auto, false, false, none, 0.0));
+        let layout = layout();
+        let point = at(&layout, PadControl::Options);
+        let frame = run(
+            &mut TouchTracker::default(),
+            &layout,
+            &[touch(1, point.0, point.1)],
+        );
+        assert!(frame.pause_requested());
     }
 
     #[test]

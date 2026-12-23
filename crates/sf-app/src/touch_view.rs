@@ -189,6 +189,12 @@ pub struct TouchRuntime {
 }
 
 impl TouchRuntime {
+    pub fn new(coarse: bool) -> TouchRuntime {
+        let mut runtime = TouchRuntime::default();
+        runtime.visibility.set_coarse(coarse);
+        runtime
+    }
+
     pub fn set_hardware(&mut self, hardware: Hardware) {
         self.hardware = hardware;
     }

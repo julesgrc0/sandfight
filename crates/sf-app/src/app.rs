@@ -734,7 +734,7 @@ impl App {
             pad_state: PadState::default(),
             pad_frame: PadFrame::default(),
             nav_screen: None,
-            touch: TouchRuntime::default(),
+            touch: TouchRuntime::new(coarse),
             keyboard: KeyboardPresence::default(),
             zoom_wheel: ZoomAccumulator::default(),
             settings,

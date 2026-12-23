@@ -181,6 +181,10 @@ mod tests {
             (Phase::TimeChoice, Grenade, Grounded, &[CHAT]),
         ];
         for (phase, weapon, motion, expected) in cases {
+            assert!(
+                useful_parts(&needs(phase, weapon, motion)).contains(PAUSE),
+                "{phase:?}"
+            );
             assert_eq!(
                 shown(&needs(phase, weapon, motion)),
                 expected,
