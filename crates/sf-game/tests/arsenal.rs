@@ -586,7 +586,7 @@ fn massif_with_pocket(top: i32) -> sf_sim::World {
     );
     fill(
         &mut world,
-        IRect::new(POCKET_X - 2, ground - 38, POCKET_X + 6, ground - 27),
+        IRect::new(POCKET_X - 2, ground - 36, POCKET_X + 6, ground - 27),
         Material::Empty,
     );
     world
@@ -660,13 +660,13 @@ fn the_drill_pauses_without_direction() {
 }
 
 #[test]
-fn the_drill_runs_for_at_least_twenty_seconds() {
+fn the_drill_runs_for_at_least_ten_seconds() {
     let (mut game, _) = drill_game(&flat_map());
     assert!(step_until(&mut game, 5000, |game| game.phase_ticks_left() == 60));
     assert_eq!(game.phase(), Phase::Action);
     game.step(&held(Buttons::FIRE));
     assert!(game.drill().is_some());
-    hold_for(&mut game, Buttons::empty(), 1190);
+    hold_for(&mut game, Buttons::empty(), 590);
     assert!(game.drill().is_some());
     hold_for(&mut game, Buttons::empty(), 20);
     assert!(game.drill().is_none());
@@ -772,7 +772,7 @@ fn the_drill_stays_inside_the_map() {
 }
 
 #[test]
-fn each_unit_owns_two_drills() {
+fn each_unit_drills_without_limit() {
     let mut game = action_game(calm_settings());
     select(&mut game, WeaponKind::Drill);
     let shooter = game.active_unit().unwrap();
@@ -785,8 +785,8 @@ fn each_unit_owns_two_drills() {
         .unwrap();
     game.step(&held(Buttons::FIRE));
     assert!(game.drill().is_some());
-    assert_eq!(game.ammo(shooter, WeaponKind::Drill), 1);
-    assert_eq!(game.ammo(mate, WeaponKind::Drill), 2);
+    assert_eq!(game.ammo(shooter, WeaponKind::Drill), -1);
+    assert_eq!(game.ammo(mate, WeaponKind::Drill), -1);
 }
 
 #[test]

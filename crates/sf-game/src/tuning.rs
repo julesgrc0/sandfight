@@ -133,7 +133,7 @@ pub fn cargo_bay_row(world_height: i32) -> i32 {
 pub fn airstrike_start_y(world_height: i32) -> i32 {
     jet_top(world_height) + JET_HEIGHT
 }
-pub const DRILL_MIN_TICKS: u32 = 1200;
+pub const DRILL_MIN_TICKS: u32 = 600;
 pub const DRILL_TICKS_PER_CELL: u32 = 4;
 pub const DRILL_GRIP: i32 = 2;
 pub const BOT_DRILL_DEPTH: i32 = 30;
