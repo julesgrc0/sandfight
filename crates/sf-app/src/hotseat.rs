@@ -3,8 +3,8 @@ use sf_core::{IRect, IVec2};
 use sf_game::launch::LaunchStep;
 use sf_game::mapgen::{generate_scene, smooth_profile};
 use sf_game::{
-    Bot, BuildCanvas, Game, GameSettings, Phase, TerrainMode, TickInput, ZoneData, assemble_world,
-    zone_rect,
+    Bot, BuildCanvas, Game, GameSettings, Personality, Phase, TerrainMode, TickInput, ZoneData,
+    assemble_world, zone_rect,
 };
 use sf_sim::{Material, World};
 
@@ -201,6 +201,13 @@ impl LocalMatch {
 
     pub fn game_mut(&mut self) -> &mut Game {
         &mut self.game
+    }
+
+    pub fn personality(&self, player: u8) -> Option<Personality> {
+        self.bots
+            .get(usize::from(player))
+            .and_then(Option::as_ref)
+            .map(Bot::personality)
     }
 
     pub fn active_seat(&self) -> Option<Seat> {

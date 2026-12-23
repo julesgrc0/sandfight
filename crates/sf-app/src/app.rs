@@ -2806,14 +2806,14 @@ impl App {
         let watching = watching_now(run);
         run.spectator.update_watching(watching);
         run.controls.set_watching(watching);
-        let bots: Vec<u8> = run
-            .seats
-            .iter()
-            .enumerate()
-            .filter(|(_, seat)| matches!(seat, Seat::Bot(_)))
-            .map(|(index, _)| index as u8)
-            .collect();
+        let bots: Vec<_> = match run.source.as_ref() {
+            Some(MatchSource::Local(local)) => (0..run.seats.len() as u8)
+                .filter_map(|player| Some((player, local.personality(player)?)))
+                .collect(),
+            _ => Vec::new(),
+        };
         run.reactions.set_bots(&bots);
+        run.reactions.set_teams(&run.teams);
         run.reactions
             .set_player_bubbles(self.settings.player_bubbles || self.playground.is_some());
         let mut input = self.read_frame_input();

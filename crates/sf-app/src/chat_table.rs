@@ -1,5 +1,5 @@
 use crate::reactions::Emote;
-use sf_assets::{ChatData, POOL_NAMES, chat_data};
+use sf_assets::{ChatData, POOL_NAMES, Team, chat_data};
 use std::sync::{OnceLock, RwLock};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -22,10 +22,15 @@ pub enum ChatPool {
     Drown,
     Hot,
     Cold,
+    Kill,
+    Vow,
+    Betrayed,
+    SelfHit,
+    Wary,
 }
 
 impl ChatPool {
-    pub const ALL: [ChatPool; 11] = [
+    pub const ALL: [ChatPool; 16] = [
         ChatPool::Hurt,
         ChatPool::Relief,
         ChatPool::Miss,
@@ -37,6 +42,11 @@ impl ChatPool {
         ChatPool::Drown,
         ChatPool::Hot,
         ChatPool::Cold,
+        ChatPool::Kill,
+        ChatPool::Vow,
+        ChatPool::Betrayed,
+        ChatPool::SelfHit,
+        ChatPool::Wary,
     ];
 
     pub fn name(self) -> &'static str {
@@ -45,11 +55,15 @@ impl ChatPool {
 
     pub fn emote(self) -> Emote {
         match self {
-            ChatPool::Hurt | ChatPool::Panic => Emote::Alert,
+            ChatPool::Hurt | ChatPool::Panic | ChatPool::Vow | ChatPool::Wary => Emote::Alert,
             ChatPool::Relief => Emote::Sweat,
-            ChatPool::Miss | ChatPool::Friendly | ChatPool::Mourn => Emote::Sad,
+            ChatPool::Miss
+            | ChatPool::Friendly
+            | ChatPool::Mourn
+            | ChatPool::Betrayed
+            | ChatPool::SelfHit => Emote::Sad,
             ChatPool::Mock => Emote::Laugh,
-            ChatPool::Hit => Emote::Heart,
+            ChatPool::Hit | ChatPool::Kill => Emote::Heart,
             ChatPool::Drown => Emote::Bubbles,
             ChatPool::Hot => Emote::Hot,
             ChatPool::Cold => Emote::Cold,
@@ -69,6 +83,11 @@ impl ChatPool {
             ChatPool::Drown => "Noyade",
             ChatPool::Hot => "Chaud",
             ChatPool::Cold => "Froid",
+            ChatPool::Kill => "Élimination",
+            ChatPool::Vow => "Vengeance",
+            ChatPool::Betrayed => "Trahison",
+            ChatPool::SelfHit => "Maladresse",
+            ChatPool::Wary => "Méfiance",
         }
     }
 }
@@ -80,12 +99,21 @@ pub struct PoolLine {
     pub cooldown: u8,
 }
 
+pub const RIVAL: &str = "{rival}";
+
+#[derive(Debug)]
+struct Addressed {
+    line: &'static str,
+    by_team: [&'static str; Team::ALL.len()],
+}
+
 #[derive(Debug)]
 pub struct ChatTable {
     data: ChatData,
     messages: Vec<QuickMessage>,
     texts: Vec<Vec<&'static str>>,
     lines: Vec<Vec<PoolLine>>,
+    addressed: Vec<Addressed>,
 }
 
 fn leak(text: &str) -> &'static str {
@@ -126,11 +154,21 @@ impl ChatTable {
             .iter()
             .map(|pool| pool.iter().map(|line| line.text).collect())
             .collect();
+        let addressed = lines
+            .iter()
+            .flatten()
+            .filter(|line| line.text.contains(RIVAL))
+            .map(|line| Addressed {
+                line: line.text,
+                by_team: Team::ALL.map(|team| leak(&line.text.replace(RIVAL, team.name()))),
+            })
+            .collect();
         ChatTable {
             data: data.clone(),
             messages,
             texts,
             lines,
+            addressed,
         }
     }
 
@@ -159,6 +197,13 @@ impl ChatTable {
 
     pub fn pool_lines(&self, pool: ChatPool) -> &[PoolLine] {
         &self.lines[pool as usize]
+    }
+
+    pub fn addressed(&self, line: &'static str, team: Team) -> &'static str {
+        self.addressed
+            .iter()
+            .find(|entry| entry.line == line)
+            .map_or(line, |entry| entry.by_team[team.index()])
     }
 
     pub fn line(&self, text: &str) -> Option<PoolLine> {
@@ -191,5 +236,33 @@ pub fn reload(data: &ChatData) {
     match slot().write() {
         Ok(mut guard) => *guard = fresh,
         Err(poisoned) => *poisoned.into_inner() = fresh,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_assets::{Team, valid_text};
+
+    #[test]
+    fn addressed_lines_stay_valid_for_every_colour() {
+        let table = table();
+        let mut templates = 0;
+        for pool in ChatPool::ALL {
+            for line in table.texts(pool) {
+                for team in Team::ALL {
+                    let spoken = table.addressed(line, team);
+                    assert!(valid_text(spoken), "{spoken}");
+                    assert!(!spoken.contains("{rival}"), "{spoken}");
+                    if line.contains("{rival}") {
+                        assert!(spoken.contains(team.name()), "{spoken}");
+                    } else {
+                        assert_eq!(spoken, *line);
+                    }
+                }
+                templates += usize::from(line.contains("{rival}"));
+            }
+        }
+        assert!(templates >= 6);
     }
 }
