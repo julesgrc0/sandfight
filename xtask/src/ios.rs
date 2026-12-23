@@ -600,6 +600,11 @@ mod tests {
         .to_string()
     }
 
+    fn in_crate(parts: &[&str]) -> String {
+        let package = PathBuf::from("/registry/raylib-sys-6.0.0");
+        text(&parts.iter().fold(package, |path, part| path.join(part)))
+    }
+
     fn contains(args: &[String], expected: &[&str]) -> bool {
         args.windows(expected.len())
             .any(|window| window.iter().zip(expected).all(|(a, b)| a == b))
@@ -683,10 +688,7 @@ mod tests {
             assert!(args.iter().any(|arg| arg == flag), "{flag}");
         }
         assert!(contains(&args, &["-o", "/o/rcore.o"]));
-        assert_eq!(
-            args.last().unwrap(),
-            "/registry/raylib-sys-6.0.0/raylib/src/rcore.c"
-        );
+        assert_eq!(args.last(), Some(&in_crate(&["raylib", "src", "rcore.c"])));
         assert!(!args.iter().any(|arg| arg == "objective-c"));
         let audio = compile_args(&raylib, "raudio.c", &includes, Path::new("/o/raudio.o"));
         assert!(contains(&audio, &["-x", "objective-c"]));
@@ -716,16 +718,15 @@ mod tests {
         let raylib = raylib_from_metadata(&metadata()).unwrap();
         assert_eq!(
             bindgen_args(&raylib, "/SDKs/iPhoneOS.sdk\n"),
-            "-isysroot \"/SDKs/iPhoneOS.sdk\" \
-             -include \"/registry/raylib-sys-6.0.0/binding/raygui.h\" \
-             -include \"/registry/raylib-sys-6.0.0/raylib/src/rcamera.h\" \
-             -include \"/registry/raylib-sys-6.0.0/binding/utils_log.h\""
+            format!(
+                "-isysroot \"/SDKs/iPhoneOS.sdk\" -include \"{}\" -include \"{}\" -include \"{}\"",
+                in_crate(&["binding/raygui.h"]),
+                in_crate(&["raylib", "src", "rcamera.h"]),
+                in_crate(&["binding/utils_log.h"]),
+            )
         );
         let log = compile_args(&raylib, "utils_log.c", &[], Path::new("/o/utils_log.o"));
-        assert_eq!(
-            log.last().unwrap(),
-            "/registry/raylib-sys-6.0.0/binding/utils_log.c"
-        );
+        assert_eq!(log.last(), Some(&in_crate(&["binding", "utils_log.c"])));
         assert!(RAYLIB_SOURCES.contains(&"utils_log.c"));
     }
 
