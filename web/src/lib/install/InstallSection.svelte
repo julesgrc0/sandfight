@@ -8,11 +8,16 @@
 	import Bot from '@lucide/svelte/icons/bot';
 	import Globe from '@lucide/svelte/icons/globe';
 	import Mountain from '@lucide/svelte/icons/mountain';
+	import Play from '@lucide/svelte/icons/play';
+	import Smartphone from '@lucide/svelte/icons/smartphone';
+	import TabletSmartphone from '@lucide/svelte/icons/tablet-smartphone';
 	import { githubRepo, siteUrl } from '#lib/config.ts';
 	import {
 		detectOs,
 		formatSize,
 		isHighlighted,
+		mobileOrder,
+		releasesPage,
 		versionLabel,
 		type DetectedOs,
 		type Downloads
@@ -35,7 +40,8 @@
 
 	const command = $derived(commands[platform](origin));
 	const version = $derived(versionLabel(downloads));
-	const releases = `https://github.com/${githubRepo()}/releases/latest`;
+	const releases = releasesPage(githubRepo());
+	const onPhone = $derived(detected === 'android' || detected === 'ios');
 
 	const features = [
 		{
@@ -66,14 +72,18 @@
 		origin = location.origin + resolve('/').replace(/\/$/, '');
 		const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
 			.userAgentData;
-		detected = detectOs(userAgentData?.platform ?? '', navigator.userAgent);
+		detected = detectOs(
+			userAgentData?.platform ?? '',
+			navigator.userAgent,
+			navigator.maxTouchPoints
+		);
 		if (detected === 'windows') platform = 'windows';
 		return () => clearTimeout(resetTimer);
 	});
 </script>
 
-<section id="installer" class="bg-base-200 px-4 py-20">
-	<div class="mx-auto flex max-w-4xl flex-col gap-8">
+{#snippet computers()}
+	<div class="flex flex-col gap-8">
 		<h2 class="text-4xl font-bold text-primary">Installer en une commande</h2>
 		<div role="tablist" class="tabs tabs-lift">
 			<button
@@ -125,6 +135,79 @@
 			<ExternalLink size={16} />
 			Téléchargements manuels
 		</a>
+	</div>
+{/snippet}
+
+{#snippet phones()}
+	<div class="flex flex-col gap-4">
+		<h2 class="text-4xl font-bold text-primary">Sur téléphone et tablette</h2>
+		<ul class="list card-border pixel-shadow bg-base-100">
+			{#each mobileOrder(detected) as key (key)}
+				<li class="list-row flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+					{#if key === 'android'}
+						{@render android()}
+					{:else}
+						{@render apple()}
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	</div>
+{/snippet}
+
+{#snippet android()}
+	{@const file = downloads.mobile.android}
+	<Smartphone class="text-primary" size={32} />
+	<div class="flex-1">
+		<h3 class="text-xl font-bold">Android</h3>
+		<p>
+			{file
+				? "Autorisez l'installation depuis le navigateur quand Android le demande."
+				: "L'application n'est pas encore publiée : jouez dans le navigateur."}
+		</p>
+	</div>
+	{#if file}
+		<a class="btn pixel-shadow {detected === 'android' ? 'btn-primary' : 'btn-outline'}" href={file.url}>
+			<Download size={16} />
+			Télécharger l'APK
+			{#if file.size !== null}
+				<span class="opacity-70">{formatSize(file.size)}</span>
+			{/if}
+		</a>
+	{:else}
+		{@render browser(detected === 'android')}
+	{/if}
+{/snippet}
+
+{#snippet apple()}
+	{@const file = downloads.mobile.ios}
+	<TabletSmartphone class="text-primary" size={32} />
+	<div class="flex-1">
+		<h3 class="text-xl font-bold">iPhone et iPad</h3>
+		<p>Jouez dans le navigateur, sans rien installer.</p>
+		{#if file}
+			<a class="link text-sm opacity-70" href={file.url}>Paquet non signé, à signer vous-même</a>
+		{/if}
+	</div>
+	{@render browser(detected === 'ios')}
+{/snippet}
+
+{#snippet browser(highlighted: boolean)}
+	<a class="btn pixel-shadow {highlighted ? 'btn-primary' : 'btn-outline'}" href={resolve('/play')}>
+		<Play size={16} />
+		Jouer dans le navigateur
+	</a>
+{/snippet}
+
+<section id="installer" class="bg-base-200 px-4 py-20">
+	<div class="mx-auto flex max-w-4xl flex-col gap-8">
+		{#if onPhone}
+			{@render phones()}
+			{@render computers()}
+		{:else}
+			{@render computers()}
+			{@render phones()}
+		{/if}
 		<div class="grid gap-6 pt-8 md:grid-cols-3">
 			{#each features as feature (feature.title)}
 				<div class="card card-border pixel-shadow bg-base-100">

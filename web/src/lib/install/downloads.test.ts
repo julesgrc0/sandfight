@@ -5,6 +5,8 @@ import {
 	formatDate,
 	formatSize,
 	isHighlighted,
+	mobileOrder,
+	releasesPage,
 	toDownloads,
 	versionLabel
 } from './downloads';
@@ -102,7 +104,47 @@ describe('formatting', () => {
 	it('builds the version label', () => {
 		expect(versionLabel(toDownloads('x/y', release))).toBe('Version v0.1.0 du 15/12/2026');
 		expect(versionLabel(toDownloads('x/y', null))).toBeNull();
-		expect(versionLabel({ tag: 'v1', publishedAt: null, items: [] })).toBe('Version v1');
+		expect(versionLabel({ ...toDownloads('x/y', null), tag: 'v1' })).toBe('Version v1');
+	});
+});
+
+describe('mobile packages', () => {
+	const published = {
+		...release,
+		assets: [
+			...release.assets,
+			{
+				name: 'sandfight-android.apk',
+				browser_download_url: 'https://example.test/apk',
+				size: 7340032
+			},
+			{
+				name: 'sandfight-ios-unsigned.ipa',
+				browser_download_url: 'https://example.test/ipa',
+				size: 5242880
+			}
+		]
+	};
+
+	it('keeps the packages of the release', () => {
+		expect(toDownloads('x/y', published).mobile).toEqual({
+			android: { url: 'https://example.test/apk', size: 7340032 },
+			ios: { url: 'https://example.test/ipa', size: 5242880 }
+		});
+		expect(toDownloads('x/y', published).items).toHaveLength(4);
+	});
+
+	it('offers no direct link to a package that is not published', () => {
+		for (const input of [release, null]) {
+			expect(toDownloads('x/y', input).mobile).toEqual({ android: null, ios: null });
+		}
+		expect(releasesPage('x/y')).toBe('https://github.com/x/y/releases/latest');
+	});
+
+	it('shows the row of the visitor first', () => {
+		expect(mobileOrder('android')).toEqual(['android', 'ios']);
+		expect(mobileOrder('ios')).toEqual(['ios', 'android']);
+		expect(mobileOrder('windows')).toEqual(['android', 'ios']);
 	});
 });
 
@@ -113,8 +155,18 @@ describe('detectOs', () => {
 		expect(detectOs('macOS', '')).toBe('macos');
 		expect(detectOs('', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)')).toBe('macos');
 		expect(detectOs('', 'Mozilla/5.0 (X11; Linux x86_64)')).toBe('linux');
-		expect(detectOs('', 'Mozilla/5.0 (Linux; Android 14)')).toBe('other');
 		expect(detectOs('', '')).toBe('other');
+	});
+
+	it('detects phones and tablets before the desktop they imitate', () => {
+		expect(detectOs('Android', '')).toBe('android');
+		expect(detectOs('', 'Mozilla/5.0 (Linux; Android 14) Mobile Safari/537.36')).toBe('android');
+		expect(detectOs('', 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)')).toBe('ios');
+		expect(detectOs('', 'Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X)')).toBe('ios');
+		const desktopSafari = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)';
+		expect(detectOs('', desktopSafari, 5)).toBe('ios');
+		expect(detectOs('', desktopSafari, 0)).toBe('macos');
+		expect(detectOs('', 'Mozilla/5.0 (Windows NT 10.0)', 10)).toBe('windows');
 	});
 
 	it('highlights Apple Silicon on mac', () => {

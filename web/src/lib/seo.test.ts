@@ -38,6 +38,14 @@ describe('gameJsonLd', () => {
 		expect(data.url).toBe('https://example.github.io/sandfight/');
 	});
 
+	it('names the phones among the platforms', () => {
+		const data = gameJsonLd(site) as Record<string, any>;
+		expect(data.gamePlatform).toContain('Android');
+		expect(data.gamePlatform).toContain('iOS');
+		expect(data.operatingSystem).toContain('Android, iOS');
+		expect(seoFor('/').description).toContain('Android');
+	});
+
 	it('cannot close its script tag', () => {
 		const script = jsonLdScript({ name: '</script><b>' });
 		expect(script.slice(1, -9)).not.toContain('</script');
