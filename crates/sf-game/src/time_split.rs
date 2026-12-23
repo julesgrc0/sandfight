@@ -322,6 +322,64 @@ mod tests {
         assert_eq!(Game::load(&changed.save()).err(), Some(LoadError::Corrupt));
     }
 
+    fn second_action() -> Game {
+        let mut game = first_action();
+        game.step(&command(Command::SkipTurn));
+        step_until(&mut game, |game| {
+            game.phase == Phase::Action
+                && game
+                    .time_split
+                    .as_ref()
+                    .is_some_and(|split| split.stage == TimeStage::Second)
+        });
+        game
+    }
+
+    fn fingerprint(game: &Game) -> (u64, u64) {
+        let mut hasher = sf_core::StateHasher::new();
+        hasher.write_bytes(&game.save());
+        (game.checksum(), hasher.finish())
+    }
+
+    fn assert_same_state(game: &Game, loaded: &Game) {
+        assert_eq!(game.checksum(), loaded.checksum());
+        assert_eq!(game.save(), loaded.save());
+    }
+
+    #[test]
+    fn switching_futures_keeps_the_same_state_hash() {
+        let mut game = second_action();
+        let mut loaded = Game::load(&game.save()).expect("second");
+        let mut seen = vec![fingerprint(&game)];
+        for side in [&mut game, &mut loaded] {
+            side.step(&command(Command::SkipTurn));
+            step_until(side, |game| game.phase == Phase::TimeChoice);
+        }
+        assert_same_state(&game, &loaded);
+        seen.push(fingerprint(&game));
+        loaded = Game::load(&game.save()).expect("choice");
+        for buttons in [Buttons::LEFT, Buttons::RIGHT, Buttons::LEFT] {
+            for side in [&mut game, &mut loaded] {
+                side.step(&TickInput {
+                    buttons,
+                    commands: Vec::new(),
+                });
+            }
+            assert_same_state(&game, &loaded);
+            seen.push(fingerprint(&game));
+        }
+        assert_eq!(
+            seen,
+            [
+                (13379772990475193777, 14979982184262745410),
+                (607953925244533655, 8666815999424999423),
+                (9008984286170838047, 16025832214302693546),
+                (14520239403243323848, 7357614170992150526),
+                (10728903256061074068, 9712256101386046985),
+            ]
+        );
+    }
+
     #[test]
     fn load_rejects_a_damaged_future() {
         for game in [first_action(), choice()] {

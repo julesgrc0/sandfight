@@ -51,6 +51,24 @@ La médiane augmente de 16 % (12 % en moyenne des 3 passes) ; les passes se chev
 
 Partie de bots sur Immense, 3 passes alternées, moyenne par tick : 0,169 ms avant, 0,221 ms après (+31 %).
 
+### Passage d'un futur à l'autre (pilule temporelle)
+
+Carte Immense générée (graine 1), 4 joueurs, 4 unités par joueur, release, machine virtuelle Linux 4 coeurs partagée et très chargée pendant la mesure (charge moyenne autour de 20 ; non comparable au tableau Apple M4).
+
+Banc : `cargo bench -p sf-game --bench time_split` mesure un tick qui change le futur affiché (`show_future`) : 24,9 ms (intervalle 23,5 à 26,4 ms).
+
+Essai : `freeze` sans clone de la partie (séparation, snapshot de carte et événements retirés le temps de la sauvegarde puis remis). Ancien et nouveau binaire de mesure alternés 5 fois, médiane de 41 appels par passe, état et `save()` identiques octet pour octet. ms, minimum / médiane des 5 passes.
+
+| Mesure | Avant | Après | Gain (minimum / médiane) |
+| --- | --- | --- | --- |
+| `freeze` | 12,9 / 13,1 | 12,2 / 12,7 | 6 % / 3 % |
+| `thaw` (inchangé) | 5,7 / 7,6 | 5,5 / 5,7 | bruit |
+| `show_future` | 18,8 / 20,3 | 19,1 / 19,5 | -2 % / 4 % |
+
+Le gain reste sous 20 % : le code actuel est gardé. Le clone évité ne coûte que 0,4 ms. `thaw` ne refait déjà pas `MapScene::scan` (il passe par la lecture sans scan et reprend la scène courante).
+
+Le temps part ailleurs (médiane de 3 passes, mesurées séparément) : sauvegarde 3,7 ms, compression LZ4 2,0 ms et somme de contrôle 2,1 ms dans `freeze` ; décompression 0,7 ms, puis lecture et validation de la sauvegarde (le reste des 9,5 ms) dans `thaw`. Les temps varient fortement d'une passe à l'autre (`load_frozen` de 6,0 à 9,7 ms).
+
 ### Réseau avec latence
 
 4 pairs (1 hôte, 3 clients), gigue 30 ms, 3000 ticks de 16 ms simulés par profil. "Délai" : temps entre l'envoi d'une commande par le joueur actif et son application chez lui (moyenne, p95, max). "Arrêts" : part des ticks où un client ne progresse pas alors que l'hôte avance ; "arrêt" : plus longue attente continue ; "retard" : pic d'images de retard d'un client. Octets par seconde envoyés par l'hôte et par un client. Toutes les lignes se terminent avec des sommes de contrôle égales, aucun pair désynchronisé.
