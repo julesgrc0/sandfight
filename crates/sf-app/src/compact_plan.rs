@@ -1,7 +1,7 @@
 use crate::layout::Rect;
 use crate::menu_plan::{EDGE, MenuMetrics};
 
-const BACK_WIDTH: i32 = 76;
+const BACK_WIDTH: i32 = 80;
 const ACTION_WIDTH: i32 = 88;
 const COMPACT_HEIGHT: i32 = 240;
 const COMPACT_WIDTH: i32 = 360;
@@ -187,7 +187,7 @@ mod tests {
             assert_eq!(plan.back.y, action.y);
             assert!(plan.back.x + plan.back.w <= plan.title.x);
             assert!(plan.title.x + plan.title.w <= action.x);
-            assert_eq!(plan.back.w, 76 * 2);
+            assert_eq!(plan.back.w, 80 * 2);
             assert_eq!(action.w, 88 * 2);
         }
     }

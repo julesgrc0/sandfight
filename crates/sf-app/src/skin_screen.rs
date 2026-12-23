@@ -6,7 +6,9 @@ use sf_assets::Team;
 use sf_assets::skin::{Headgear, Outfit, Skin, Visor};
 
 pub const WIDE_ZOOM: i32 = 3;
-pub const COMPACT_ZOOM: i32 = 2;
+pub const COMPACT_SHUFFLE_WIDTH: i32 = 88;
+const COMPACT_CAPTION_WIDTH: i32 = 170;
+const COMPACT_ZOOM: i32 = 2;
 const CARD_WIDTH: i32 = 380;
 const PREVIEW_COLUMN: i32 = 64;
 const CARD_PAD: i32 = 8;
@@ -138,7 +140,8 @@ fn compact_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
     let gap = metrics.gap() * scale;
     let plan = compact_plan(screen, metrics, false, true);
     let body = plan.body;
-    let left = body.w / 4;
+    let options = COMPACT_CAPTION_WIDTH * scale + 2 * (button + gap);
+    let left = (body.w / 4).max((COMPACT_SHUFFLE_WIDTH * scale).min(body.w - 2 * gap - options));
     let right_x = body.x + left + 2 * gap;
     let right_width = body.w - left - 2 * gap;
     let mut swatches = Vec::new();
