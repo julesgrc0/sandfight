@@ -1810,3 +1810,99 @@ fn a_new_round_resets_the_bot() {
     assert!(!bot.planning_progress().0);
     assert!(!bot.awaits_a_result());
 }
+
+fn wall_in_and_lift(game: &mut Game, lift: i32) {
+    let id = usize::from(game.active_unit().expect("active unit"));
+    let sign = game.units[id].facing.sign();
+    let rect = game.units[id].rect();
+    let center = game.units[id].center();
+    let near = center.x + sign * (UNIT_WIDTH / 2 + 2);
+    let far = near + sign * 6;
+    fill(
+        game.world_mut(),
+        IRect::new(
+            near.min(far),
+            rect.min_y - 30,
+            near.max(far),
+            rect.max_y - lift,
+        ),
+        Material::Rock,
+    );
+    fill(
+        game.world_mut(),
+        IRect::new(rect.min_x, rect.max_y - lift + 1, rect.max_x, rect.max_y),
+        Material::Rock,
+    );
+    game.units[id].pos.y -= Fx::from_int(lift);
+}
+
+#[test]
+fn a_lifted_bot_checks_its_shot_again() {
+    for level in LEVELS {
+        for seed in SEEDS {
+            let mut duel = duel(
+                &flat(),
+                IVec2 { x: 150, y: 0 },
+                IVec2 { x: 290, y: 0 },
+                ammo_of(&[(WeaponKind::Rocket, -1), (WeaponKind::Fist, -1)]),
+                100,
+            );
+            let subject = duel.subject;
+            let before = duel.hp(subject);
+            let mut bot = Bot::new(subject, level, seed).with_personality(Personality::Artilleur);
+            let turn = duel.game.turns_played();
+            let mut lifted = false;
+            for _ in 0..TURN_LIMIT {
+                if duel.game.turns_played() != turn || duel.game.phase() == Phase::MatchOver {
+                    break;
+                }
+                if !lifted && duel.game.charging() {
+                    wall_in_and_lift(&mut duel.game, 3);
+                    lifted = true;
+                }
+                let input = match duel.game.active_player() {
+                    Some(player) if player == subject => bot.input(&duel.game),
+                    _ => TickInput::default(),
+                };
+                duel.game.step(&input);
+            }
+            assert!(lifted, "{level:?} {seed} never charged");
+            assert_eq!(duel.hp(subject), before, "{level:?} {seed}");
+        }
+    }
+}
+
+#[test]
+fn a_bot_that_never_lands_still_ends_its_turn() {
+    for level in LEVELS {
+        let mut duel = duel(
+            &flat(),
+            IVec2 { x: 150, y: 0 },
+            IVec2 { x: 290, y: 0 },
+            basic_ammo(),
+            100,
+        );
+        let subject = duel.subject;
+        let mut bot = Bot::new(subject, level, 1).with_personality(Personality::Artilleur);
+        let turn = duel.game.turns_played();
+        let id = usize::from(duel.game.active_unit().expect("active unit"));
+        let mut fired = false;
+        for _ in 0..TURN_LIMIT {
+            if duel.game.turns_played() != turn || duel.game.phase() == Phase::MatchOver {
+                break;
+            }
+            if duel.game.phase() == Phase::Action {
+                duel.game.units[id].motion = Motion::Airborne;
+            }
+            let input = bot.input(&duel.game);
+            duel.game.step(&input);
+            fired |= duel
+                .game
+                .drain_events()
+                .iter()
+                .any(|event| matches!(event, GameEvent::WeaponFired { .. }));
+        }
+        assert_ne!(duel.game.turns_played(), turn, "{level:?}");
+        assert!(fired, "{level:?}");
+    }
+}

@@ -40,6 +40,7 @@ pub const FLOOD_DESTINATIONS: usize = 6;
 pub const THINK_DELAY_TICKS: u32 = 30;
 pub const DIVERGENCE_CELLS: i32 = 3;
 pub const DRILL_PROGRESS_CELLS: i32 = 8;
+pub const SHOT_SETTLE_TICKS: u32 = LANDING_MAX_TICKS;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Sweep {
@@ -235,7 +236,8 @@ impl TurnLog {
 #[derive(Default)]
 struct TurnState {
     clean_shot: Option<ShotPlan>,
-    checked: bool,
+    checked: Option<IVec2>,
+    settle_ticks: u32,
     safety_replans: u32,
     wind_forced: bool,
     stage: Option<TimeStage>,
@@ -484,11 +486,19 @@ impl Bot {
         if unit.aim_degrees > shot.aim_degrees {
             return buttons_input(Buttons::DOWN);
         }
-        if !self.turn.checked {
-            self.turn.checked = true;
+        if self.turn.fire_step == 0
+            && unit.motion != Motion::Grounded
+            && self.turn.settle_ticks < SHOT_SETTLE_TICKS
+        {
+            self.turn.settle_ticks += 1;
+            return TickInput::default();
+        }
+        let from = unit.center();
+        if self.turn.checked != Some(from) {
             if !shot_is_safe(game, &shot) {
-                return self.recover_unsafe_shot();
+                return self.abort_unsafe_shot(game);
             }
+            self.turn.checked = Some(from);
         }
         if self.turn.fire_step == 0 {
             self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
@@ -599,9 +609,21 @@ impl Bot {
         self.turn.selected = false;
         self.turn.fused = false;
         self.turn.targeted = false;
-        self.turn.checked = false;
+        self.turn.checked = None;
         self.turn.fire_step = 0;
         self.turn.swinging = None;
+    }
+
+    fn abort_unsafe_shot(&mut self, game: &Game) -> TickInput {
+        if self.turn.fire_step > 0 && !game.charging() {
+            return self.end_turn();
+        }
+        self.turn.fire_step = 0;
+        let input = self.recover_unsafe_shot();
+        if game.charging() && input.commands.is_empty() {
+            return command_input(Command::SelectWeapon(game.selected_weapon()));
+        }
+        input
     }
 
     fn recover_unsafe_shot(&mut self) -> TickInput {
@@ -612,7 +634,7 @@ impl Bot {
             && *shot != clean
         {
             *shot = clean;
-            self.turn.checked = false;
+            self.turn.checked = None;
             return TickInput::default();
         }
         if self.turn.safety_replans > 0 {
