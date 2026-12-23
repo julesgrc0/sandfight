@@ -1405,9 +1405,8 @@ impl App {
     fn detect_hardware(&mut self) {
         let key_used = any_key_used(&self.rl);
         let attached = platform::hardware();
-        let keyboard = self
-            .keyboard
-            .update(attached.keyboard, key_used, self.rl.get_time());
+        let touched = self.rl.get_touch_point_count() > 0;
+        let keyboard = self.keyboard.update(attached.keyboard, key_used, touched);
         self.touch.set_hardware(Hardware {
             gamepad: self.pad_state.connected || attached.gamepad,
             keyboard,

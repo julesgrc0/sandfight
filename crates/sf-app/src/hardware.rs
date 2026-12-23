@@ -1,5 +1,3 @@
-const KEYBOARD_MEMORY_SECONDS: f64 = 60.0;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Hardware {
     pub gamepad: bool,
@@ -14,18 +12,17 @@ impl Hardware {
 
 #[derive(Default)]
 pub struct KeyboardPresence {
-    last_key: Option<f64>,
+    seen: bool,
 }
 
 impl KeyboardPresence {
-    pub fn update(&mut self, declared: bool, key_used: bool, now: f64) -> bool {
+    pub fn update(&mut self, declared: bool, key_used: bool, touched: bool) -> bool {
         if key_used {
-            self.last_key = Some(now);
+            self.seen = true;
+        } else if touched {
+            self.seen = false;
         }
-        declared
-            || self
-                .last_key
-                .is_some_and(|last| now - last <= KEYBOARD_MEMORY_SECONDS)
+        declared || self.seen
     }
 }
 
@@ -34,19 +31,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_pressed_key_is_remembered_for_a_minute() {
+    fn a_pressed_key_is_remembered_until_the_screen_is_touched() {
         let mut presence = KeyboardPresence::default();
-        assert!(!presence.update(false, false, 0.0));
-        assert!(presence.update(false, true, 1.0));
-        assert!(presence.update(false, false, 61.0));
-        assert!(!presence.update(false, false, 61.1));
-        assert!(presence.update(false, true, 70.0));
+        assert!(!presence.update(false, false, false));
+        assert!(presence.update(false, true, false));
+        for _ in 0..100_000 {
+            assert!(presence.update(false, false, false));
+        }
+        assert!(!presence.update(false, false, true));
+        assert!(!presence.update(false, false, false));
+        assert!(presence.update(false, true, false));
     }
 
     #[test]
-    fn a_declared_keyboard_needs_no_key() {
+    fn a_declared_keyboard_needs_no_key_and_ignores_touches() {
         let mut presence = KeyboardPresence::default();
-        assert!(presence.update(true, false, 0.0));
-        assert!(!presence.update(false, false, 1.0));
+        assert!(presence.update(true, false, false));
+        assert!(presence.update(true, false, true));
+        assert!(!presence.update(false, false, false));
     }
 }
