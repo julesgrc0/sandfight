@@ -134,6 +134,7 @@ pub struct PadSpec<'a> {
     pub layout: &'a PadLayout,
     pub blocked: Option<ViewRect>,
     pub fuse_seconds: u8,
+    pub digging: bool,
 }
 
 #[derive(Default)]
@@ -172,7 +173,7 @@ impl TouchRuntime {
                 };
                 let on_pad = spec
                     .layout
-                    .hit(input.mouse, spec.blocked.as_ref())
+                    .hit(input.mouse, spec.blocked.as_ref(), spec.digging)
                     .is_some();
                 points.extend(self.mouse.update(controls, button, on_pad));
             }
@@ -187,6 +188,7 @@ impl TouchRuntime {
             layout: spec.layout,
             blocked: spec.blocked,
             fuse_seconds: spec.fuse_seconds,
+            digging: spec.digging,
         });
         self.frame = self.tracker.update(&points, context.as_ref());
         self.frame.apply(input);

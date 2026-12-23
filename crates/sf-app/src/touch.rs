@@ -9,6 +9,7 @@ use std::collections::HashMap;
 pub type Point = (f32, f32);
 
 const DPAD_SLACK: f32 = 0.6;
+const DPAD_DIGGING_SLACK: f32 = 0.75;
 const FACE_SLACK: f32 = 1.2;
 const PINCH_STEP: f32 = 1.25;
 const REAL_INPUT_GRACE_SECONDS: f64 = 1.0;
@@ -101,21 +102,22 @@ pub struct Dpad {
 }
 
 impl Dpad {
-    pub fn dead_zone(&self) -> f32 {
-        self.size / 6.0
+    pub fn dead_zone(&self, digging: bool) -> f32 {
+        let parts = if digging { 8.0 } else { 6.0 };
+        self.size / parts
     }
 
     pub fn bounds(&self) -> Rect {
         square_bounds(self.center, self.size)
     }
 
-    fn state_at(&self, point: Point) -> Option<DpadState> {
+    fn state_at(&self, point: Point, slack: f32, digging: bool) -> Option<DpadState> {
         let dx = point.0 - self.center.0;
         let dy = point.1 - self.center.1;
-        if dx.abs().max(dy.abs()) > self.size * DPAD_SLACK {
+        if dx.abs().max(dy.abs()) > self.size * slack {
             return None;
         }
-        let dead = self.dead_zone();
+        let dead = self.dead_zone(digging);
         Some(DpadState {
             left: dx < -dead,
             right: dx > dead,
@@ -183,6 +185,7 @@ pub struct PadLayout {
     pub face: Face,
     pub buttons: Vec<(PadControl, Rect)>,
     pub options_only: bool,
+    pub ring_floor: f32,
 }
 
 pub fn options_rect(screen: (i32, i32), top: i32) -> Rect {
@@ -255,6 +258,7 @@ pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
             (PadControl::Chat, chat_rect(screen, top)),
         ],
         options_only: false,
+        ring_floor: height - bottom_left as f32,
     }
 }
 
@@ -287,11 +291,11 @@ impl PadLayout {
             .collect()
     }
 
-    pub fn hit(&self, point: Point, blocked: Option<&Rect>) -> Option<PadHit> {
+    pub fn hit(&self, point: Point, blocked: Option<&Rect>, digging: bool) -> Option<PadHit> {
         let enabled = self.enabled_parts(blocked);
         let has = |part: PadPart| enabled.iter().any(|(candidate, _)| *candidate == part);
         if has(PadPart::Dpad)
-            && let Some(state) = self.dpad.state_at(point)
+            && let Some(state) = self.dpad.state_at(point, DPAD_SLACK, digging)
         {
             return Some(PadHit::Dpad(state));
         }
@@ -300,11 +304,20 @@ impl PadLayout {
         {
             return Some(PadHit::Control(control));
         }
-        self.buttons
+        let button = self
+            .buttons
             .iter()
             .filter(|(control, _)| has(PadPart::Button(*control)))
             .find(|(_, rect)| rect.contains(point))
-            .map(|(control, _)| PadHit::Control(*control))
+            .map(|(control, _)| PadHit::Control(*control));
+        let ring_free =
+            point.1 < self.ring_floor && blocked.is_none_or(|area| !area.contains(point));
+        button.or_else(|| {
+            (digging && ring_free && has(PadPart::Dpad))
+                .then(|| self.dpad.state_at(point, DPAD_DIGGING_SLACK, digging))
+                .flatten()
+                .map(PadHit::Dpad)
+        })
     }
 }
 
@@ -387,6 +400,7 @@ pub struct PadContext<'a> {
     pub layout: &'a PadLayout,
     pub blocked: Option<Rect>,
     pub fuse_seconds: u8,
+    pub digging: bool,
 }
 
 fn next_fuse(current: u8) -> u8 {
@@ -425,7 +439,7 @@ impl TouchTracker {
             let on_pad = pad.is_some_and(|context| {
                 context
                     .layout
-                    .hit(point.position, context.blocked.as_ref())
+                    .hit(point.position, context.blocked.as_ref(), context.digging)
                     .is_some()
             });
             if on_pad {
@@ -462,7 +476,10 @@ impl TouchTracker {
             let Some(position) = self.positions.get(id) else {
                 continue;
             };
-            match context.layout.hit(*position, context.blocked.as_ref()) {
+            match context
+                .layout
+                .hit(*position, context.blocked.as_ref(), context.digging)
+            {
                 Some(PadHit::Dpad(state)) => dpad.merge(state),
                 Some(PadHit::Control(control)) if !controls.contains(&control) => {
                     controls.push(control);
@@ -660,6 +677,7 @@ mod tests {
             layout,
             blocked: None,
             fuse_seconds: 3,
+            digging: false,
         }
     }
 
@@ -681,6 +699,127 @@ mod tests {
 
     fn run(tracker: &mut TouchTracker, layout: &PadLayout, points: &[TouchPoint]) -> TouchFrame {
         tracker.update(points, Some(&context(layout)))
+    }
+
+    fn digging(layout: &PadLayout) -> PadContext<'_> {
+        PadContext {
+            digging: true,
+            ..context(layout)
+        }
+    }
+
+    fn off_center(layout: &PadLayout, dx: f32, dy: f32) -> Point {
+        let dpad = layout.dpad;
+        (
+            dpad.center.0 + dx * dpad.size,
+            dpad.center.1 + dy * dpad.size,
+        )
+    }
+
+    fn pad_state(context: &PadContext, point: Point) -> DpadState {
+        TouchTracker::default()
+            .update(&[touch(1, point.0, point.1)], Some(context))
+            .dpad
+    }
+
+    #[test]
+    fn drilling_widens_the_pad() {
+        let layout = layout();
+        for (dx, dy) in [(-0.7, 0.0), (0.7, 0.0), (0.0, -0.7)] {
+            let point = off_center(&layout, dx, dy);
+            assert!(!pad_state(&context(&layout), point).any(), "{dx} {dy}");
+            assert!(pad_state(&digging(&layout), point).any(), "{dx} {dy}");
+        }
+        let beyond = off_center(&layout, 0.8, 0.0);
+        assert!(!pad_state(&digging(&layout), beyond).any());
+
+        let mut tracker = TouchTracker::default();
+        let near = off_center(&layout, 0.55, 0.0);
+        tracker.update(&[touch(1, near.0, near.1)], Some(&context(&layout)));
+        let ring = off_center(&layout, 0.7, 0.0);
+        let held = tracker.update(&[touch(1, ring.0, ring.1)], Some(&context(&layout)));
+        assert!(!held.dpad.any());
+        let held = tracker.update(&[touch(1, ring.0, ring.1)], Some(&digging(&layout)));
+        assert!(held.dpad.right);
+        assert_eq!(held.field.fingers, 0);
+    }
+
+    #[test]
+    fn buttons_win_over_the_wider_pad() {
+        let mut layout = layout();
+        let ring = off_center(&layout, 0.7, 0.0);
+        let inner = off_center(&layout, 0.55, 0.0);
+        let button = Rect {
+            x: inner.0 as i32 - 2,
+            y: inner.1 as i32 - 10,
+            w: (ring.0 - inner.0) as i32 + 12,
+            h: 20,
+        };
+        for (control, rect) in &mut layout.buttons {
+            if *control == PadControl::Chat {
+                *rect = button;
+            }
+        }
+        assert_eq!(
+            layout.hit(ring, None, true),
+            Some(PadHit::Control(PadControl::Chat))
+        );
+        assert!(matches!(
+            layout.hit(inner, None, true),
+            Some(PadHit::Dpad(_))
+        ));
+    }
+
+    #[test]
+    fn the_wider_pad_leaves_the_weapon_card_and_menus_alone() {
+        let layout = layout();
+        let card_top = (SCREEN.1 - BOTTOM_LEFT) as f32;
+        let on_card = (layout.dpad.center.0, card_top + 1.0);
+        assert!(on_card.1 - layout.dpad.center.1 <= layout.dpad.size * 0.75);
+        assert_eq!(layout.hit(on_card, None, true), None);
+        let ring = off_center(&layout, 0.7, 0.0);
+        let menu = Rect {
+            x: ring.0 as i32 - 1,
+            y: ring.1 as i32 - 1,
+            w: 40,
+            h: 40,
+        };
+        assert!(!menu.intersects(&layout.dpad.bounds()));
+        assert_eq!(layout.hit(ring, Some(&menu), true), None);
+    }
+
+    #[test]
+    fn the_pad_keeps_its_size_on_screen() {
+        let layout = layout();
+        let resting = layout.clone();
+        let point = off_center(&layout, -0.7, 0.0);
+        pad_state(&digging(&layout), point);
+        assert_eq!(layout, resting);
+        assert_eq!(layout, pad_layout(SCREEN, TOP, BOTTOM_LEFT));
+        assert_eq!(layout.dpad.bounds().w, layout.dpad.size.ceil() as i32);
+    }
+
+    #[test]
+    fn diagonals_are_easier_while_drilling() {
+        let layout = layout();
+        let slanted = off_center(&layout, 0.3, 0.145);
+        let resting = pad_state(&context(&layout), slanted);
+        assert!(resting.right && !resting.down);
+        let dug = pad_state(&digging(&layout), slanted);
+        assert!(dug.right && dug.down);
+        let diagonals = |context: &PadContext| {
+            (0..360)
+                .filter(|degrees| {
+                    let angle = (*degrees as f32).to_radians();
+                    let point = off_center(&layout, 0.4 * angle.cos(), 0.4 * angle.sin());
+                    let state = pad_state(context, point);
+                    (state.left || state.right) && (state.up || state.down)
+                })
+                .count()
+        };
+        let resting = diagonals(&context(&layout));
+        let dug = diagonals(&digging(&layout));
+        assert!(dug > resting, "{resting} {dug}");
     }
 
     #[test]

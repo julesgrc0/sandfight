@@ -236,7 +236,7 @@ mod tests {
                 for x in button.x..button.x + button.w {
                     for y in button.y..button.y + button.h {
                         let point = (x as f32, y as f32);
-                        assert_eq!(layout.hit(point, None), None, "{screen:?} {x} {y}");
+                        assert_eq!(layout.hit(point, None, false), None, "{screen:?} {x} {y}");
                     }
                 }
             }

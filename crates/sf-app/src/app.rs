@@ -3080,6 +3080,11 @@ impl App {
             .as_ref()
             .and_then(|source| source.game())
             .map_or(3, |game| game.fuse_seconds());
+        let digging = run.source.as_ref().is_some_and(|source| {
+            source.game().is_some_and(|game| {
+                game.drill().is_some() && local_human_turn(&run.seats, source, game)
+            })
+        });
         let pause_touched = self
             .touch
             .read(
@@ -3090,6 +3095,7 @@ impl App {
                     layout: &pad,
                     blocked,
                     fuse_seconds,
+                    digging,
                 }),
             )
             .pause_requested();

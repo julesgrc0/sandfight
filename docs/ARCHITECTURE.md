@@ -211,7 +211,7 @@ stateDiagram-v2
 
 ## Commandes tactiles
 
-Un appui vu pendant une image sans tick n'est pas perdu : `controls.rs` retient tout bouton pressé et tenu jusqu'au prochain tick simulé, et en mode « Toujours » la souris vaut un doigt sur la manette. Chaque bouton de la manette (`touch_view.rs`) suit un ressort (`BounceSpring`) qui enfonce, gonfle au relâchement et lance une onde à l'appui ; sans animations tout est instantané.
+Un appui vu pendant une image sans tick n'est pas perdu : `controls.rs` retient tout bouton pressé et tenu jusqu'au prochain tick simulé, et en mode « Toujours » la souris vaut un doigt sur la manette. La croix répond jusqu'à 0,6 fois sa taille autour de son centre, avec une zone morte d'un sixième. Pendant le forage du joueur local (`PadContext.digging`), elle répond jusqu'à 0,75 avec une zone morte d'un huitième, ce qui élargit les diagonales ; dans l'anneau ajouté, les autres boutons, le menu ouvert et le bandeau de la carte d'arme gardent la priorité. Le dessin ne change pas. Chaque bouton de la manette (`touch_view.rs`) suit un ressort (`BounceSpring`) qui enfonce, gonfle au relâchement et lance une onde à l'appui ; sans animations tout est instantané.
 
 ## États d'une unité
 
