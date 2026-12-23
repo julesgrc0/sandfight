@@ -2,6 +2,7 @@ package app.sandfight.game
 
 import android.content.Intent
 import android.view.KeyEvent
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -52,4 +53,49 @@ class GameActivityTest {
         }
         assertEquals(KeyUse.PASS, keyUse(KeyEvent.KEYCODE_VOLUME_UP, down, false))
     }
+
+    @Test
+    fun aFlatScreenHasNoMargins() {
+        assertSides(
+            floatArrayOf(0f, 0f, 0f, 0f),
+            safeSides(Sides(0, 0, 0, 0), Corners(0, 0, 0, 0), 0, 2.75f)
+        )
+    }
+
+    @Test
+    fun theCutoutAndTheGestureBarAreGivenInLogicalPixels() {
+        assertSides(
+            floatArrayOf(48f, 0f, 0f, 24f),
+            safeSides(Sides(132, 0, 0, 0), Corners(0, 0, 0, 0), 66, 2.75f)
+        )
+        assertSides(
+            floatArrayOf(0f, 0f, 48f, 0f),
+            safeSides(Sides(0, 0, 132, 0), Corners(0, 0, 0, 0), 0, 2.75f)
+        )
+    }
+
+    @Test
+    fun aRoundedCornerKeepsItsArcClear() {
+        assertSides(
+            floatArrayOf(29.29f, 29.29f, 29.29f, 29.29f),
+            safeSides(Sides(0, 0, 0, 0), Corners(100, 100, 100, 100), 0, 1f)
+        )
+        assertSides(
+            floatArrayOf(40f, 29.29f, 0f, 0f),
+            safeSides(Sides(40, 0, 0, 0), Corners(100, 0, 0, 0), 0, 1f)
+        )
+    }
+
+    @Test
+    fun anUnusableDensityIsReadAsOne() {
+        assertSides(
+            floatArrayOf(10f, 0f, 0f, 0f),
+            safeSides(Sides(10, 0, 0, 0), Corners(0, 0, 0, 0), 0, 0f)
+        )
+    }
+
+    private fun assertSides(expected: FloatArray, actual: FloatArray) {
+        assertArrayEquals(expected, actual, 0.01f)
+    }
 }
+

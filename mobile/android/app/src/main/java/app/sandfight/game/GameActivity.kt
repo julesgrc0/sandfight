@@ -5,11 +5,13 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.util.DisplayMetrics
 import android.view.KeyEvent
+import android.view.RoundedCorner
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowInsets
@@ -21,7 +23,35 @@ import java.util.concurrent.atomic.AtomicReference
 private const val LINK_PREFIX = "sf://"
 private const val LINK_LIMIT = 512
 
+private const val CORNER_MARGIN = 0.29289323f
+
 enum class KeyUse { PASS, CONSUME, DISMISS }
+
+internal data class Sides(val left: Int, val top: Int, val right: Int, val bottom: Int)
+
+internal data class Corners(
+    val topLeft: Int,
+    val topRight: Int,
+    val bottomRight: Int,
+    val bottomLeft: Int
+)
+
+internal fun safeSides(
+    cutout: Sides,
+    corners: Corners,
+    gestureBottom: Int,
+    density: Float
+): FloatArray {
+    val scale = if (density > 0f) density else 1f
+    fun side(covered: Int, first: Int, second: Int): Float =
+        maxOf(covered.toFloat(), maxOf(first, second) * CORNER_MARGIN, 0f) / scale
+    return floatArrayOf(
+        side(cutout.left, corners.topLeft, corners.bottomLeft),
+        side(cutout.top, corners.topLeft, corners.topRight),
+        side(cutout.right, corners.topRight, corners.bottomRight),
+        side(maxOf(cutout.bottom, gestureBottom), corners.bottomLeft, corners.bottomRight)
+    )
+}
 
 internal fun linkFrom(action: String?, data: String?, flags: Int): String? =
     data?.takeIf {
@@ -55,6 +85,16 @@ class GameActivity : NativeActivity() {
     private val fields = TextFields(this, hardware)
     private val launchLink = AtomicReference<String?>(null)
     private var clipboard: ClipboardManager? = null
+    private val insets = AtomicReference(FloatArray(4))
+    private val rotation = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+
+        override fun onDisplayRemoved(displayId: Int) = Unit
+
+        override fun onDisplayChanged(displayId: Int) {
+            window.decorView.requestApplyInsets()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         clipboard = getSystemService(ClipboardManager::class.java)
@@ -71,6 +111,7 @@ class GameActivity : NativeActivity() {
         surface.holder.addCallback(this)
         setContentView(fields.attach(surface))
         hideSystemBars()
+        watchInsets()
         hardware.start()
     }
 
@@ -95,6 +136,7 @@ class GameActivity : NativeActivity() {
     }
 
     override fun onDestroy() {
+        getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(rotation)
         hardware.stop()
         Process.killProcess(Process.myPid())
         super.onDestroy()
@@ -121,6 +163,60 @@ class GameActivity : NativeActivity() {
             windowManager.defaultDisplay.getRealMetrics(metrics)
             floatArrayOf(metrics.widthPixels.toFloat(), metrics.heightPixels.toFloat(), density)
         }
+    }
+
+    fun safeInsets(): FloatArray = insets.get()
+
+    private fun watchInsets() {
+        window.decorView.setOnApplyWindowInsetsListener { view, applied ->
+            measure(applied)
+            view.onApplyWindowInsets(applied)
+        }
+        getSystemService(DisplayManager::class.java)?.registerDisplayListener(rotation, null)
+        window.decorView.requestApplyInsets()
+    }
+
+    private fun measure(applied: WindowInsets) {
+        insets.set(
+            safeSides(
+                cutoutOf(applied),
+                cornersOf(applied),
+                gestureBottomOf(applied),
+                resources.displayMetrics.density
+            )
+        )
+    }
+
+    private fun cutoutOf(applied: WindowInsets): Sides {
+        val none = Sides(0, 0, 0, 0)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return none
+        val cutout = applied.displayCutout ?: return none
+        return Sides(
+            cutout.safeInsetLeft,
+            cutout.safeInsetTop,
+            cutout.safeInsetRight,
+            cutout.safeInsetBottom
+        )
+    }
+
+    private fun cornersOf(applied: WindowInsets): Corners {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return Corners(0, 0, 0, 0)
+        fun radius(position: Int): Int = applied.getRoundedCorner(position)?.radius ?: 0
+        return Corners(
+            radius(RoundedCorner.POSITION_TOP_LEFT),
+            radius(RoundedCorner.POSITION_TOP_RIGHT),
+            radius(RoundedCorner.POSITION_BOTTOM_RIGHT),
+            radius(RoundedCorner.POSITION_BOTTOM_LEFT)
+        )
+    }
+
+    private fun gestureBottomOf(applied: WindowInsets): Int = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+            applied.getInsets(WindowInsets.Type.mandatorySystemGestures()).bottom
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ->
+            @Suppress("DEPRECATION")
+            applied.mandatorySystemGestureInsets.bottom
+        else -> 0
     }
 
     fun showFields(json: String, gameWidth: Int, gameHeight: Int) {
