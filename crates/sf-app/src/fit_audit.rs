@@ -5,7 +5,7 @@ use crate::fit::{choices_fit_side_by_side, fit_text, selector_value_width};
 use crate::general_settings::GENERAL_OPTIONS;
 use crate::graphics::{PRESETS, options};
 use crate::layout::ui_scale;
-use crate::menu_plan::{MENU_WIDTH, MenuMetrics};
+use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
 use crate::settings::Settings;
@@ -298,6 +298,11 @@ fn compact_screen_labels_fit_their_boxes() {
         let half = (MENU_WIDTH * scale - metrics.gap() * scale) / 2;
         let button = metrics.button() * scale;
         audit.check_hint(&at("join"), MISSING_CODE_HINT, half, button);
+        let mut join = MenuPlan::new(screen, &metrics, &join_items(), None);
+        join.take();
+        join.take();
+        let (_, paste) = join_code_row(&join.take(), &metrics);
+        audit.check(&at("paste"), "Coller", paste.w - iconed, paste.h);
         audit.check(&at("back"), "Retour", plan.back.w - iconed, plan.back.h);
         for label in ["Lancer", "Valider"] {
             audit.check(&at("action"), label, action.w - iconed, action.h);

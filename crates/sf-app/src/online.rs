@@ -1,4 +1,5 @@
 use crate::skins::resolved_skins;
+use crate::text_bridge::merge;
 use sf_assets::skin::Skin;
 use sf_core::IRect;
 use sf_game::{BuildCanvas, Game, GameEvent, GameSettings, TickInput};
@@ -287,6 +288,15 @@ impl<T: Transport> OnlineMatch<T> {
     }
 }
 
+pub fn paste_offered(mobile: bool, system_fields: bool) -> bool {
+    mobile && !system_fields
+}
+
+pub fn paste_invitation(code_text: &mut String, clipboard: &str, max_length: usize) -> bool {
+    let pasted = clipboard.trim();
+    !pasted.is_empty() && merge(code_text, pasted, max_length)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,6 +394,37 @@ mod tests {
             }
             self.pump(1000);
         }
+    }
+
+    #[test]
+    fn the_paste_button_is_only_for_phones_without_system_fields() {
+        assert!(paste_offered(true, false));
+        assert!(!paste_offered(true, true));
+        assert!(!paste_offered(false, false));
+        assert!(!paste_offered(false, true));
+    }
+
+    #[test]
+    fn a_pasted_invitation_replaces_the_code() {
+        for pasted in [
+            "K7Q2PX",
+            "  sf://join/K7Q2PX\n",
+            "https://julesgrc0.github.io/sandfight/play#join=K7Q2PX\r\n",
+        ] {
+            let mut code = String::from("ancien");
+            assert!(paste_invitation(&mut code, pasted, 159), "{pasted:?}");
+            assert_eq!(code, pasted.trim());
+            assert!(join_form_state(&code, "Ana").link.is_some(), "{pasted:?}");
+        }
+    }
+
+    #[test]
+    fn an_empty_clipboard_keeps_the_code_and_a_long_one_is_cut() {
+        let mut code = String::from("K7Q2PX");
+        assert!(!paste_invitation(&mut code, " \n", 159));
+        assert_eq!(code, "K7Q2PX");
+        assert!(paste_invitation(&mut code, "éééé", 5));
+        assert_eq!(code, "éé");
     }
 
     #[test]

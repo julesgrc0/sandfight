@@ -11,8 +11,8 @@ use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
 use crate::layout::{Layout, PAD, Rect as ViewRect, fitted_material_label};
 use crate::menu_plan::{
-    MenuMetrics, MenuPlan, Slot, card_around, client_items, host_items, join_items, result_items,
-    setup_items, titled_items,
+    MenuMetrics, MenuPlan, Slot, card_around, client_items, host_items, join_code_row, join_items,
+    result_items, setup_items, titled_items,
 };
 use crate::nav::{NavInput, NavState, Zone};
 use crate::online::CONNECT_HINT_TEXT;
@@ -1578,6 +1578,7 @@ pub struct JoinFormView<'a> {
     pub can_join: bool,
     pub native: bool,
     pub native_focus: Option<usize>,
+    pub paste: bool,
 }
 
 pub struct JoinFormDrawn {
@@ -1588,6 +1589,7 @@ pub struct JoinFormDrawn {
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum JoinFormAction {
     Join,
+    Paste,
     Skin,
     Back,
 }
@@ -1700,10 +1702,20 @@ impl UiResources {
         self.draw_title(d, "Rejoindre", &title, scale, colors.accent);
         let fields = [("Code ou lien", view.code), ("Votre nom", view.name)];
         let mut field_rects = [ViewRect::default(); 2];
+        let mut action = None;
         for (index, (label, text)) in fields.into_iter().enumerate() {
             let label_rect = plan.take().cell(&metrics, 1, 0, 1);
             self.draw_centered(d, label, &label_rect, scale, colors.text_dim);
-            let rect = plan.take().cell(&metrics, 1, 0, 1);
+            let slot = plan.take();
+            let mut rect = slot.cell(&metrics, 1, 0, 1);
+            if index == 0 && view.paste {
+                let (field, paste) = join_code_row(&slot, &metrics);
+                rect = field;
+                let paste_button = MenuButton::new("Coller").icon(Icon::Copy);
+                if self.menu_button(d, &paste, &paste_button) {
+                    action = Some(JoinFormAction::Paste);
+                }
+            }
             field_rects[index] = rect;
             if view.native {
                 let focused = view.native_focus == Some(index);
@@ -1717,7 +1729,6 @@ impl UiResources {
         }
         let skin = plan.take().cell(&metrics, 1, 0, 1);
         let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
-        let mut action = None;
         if self.menu_button(d, &skin, &skin_button) {
             action = Some(JoinFormAction::Skin);
         }

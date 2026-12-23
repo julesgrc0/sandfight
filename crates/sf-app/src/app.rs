@@ -56,6 +56,7 @@ use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
 use crate::online::{
     OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows, lobby_skins,
+    paste_invitation, paste_offered,
 };
 use crate::pad_needs::{PadMoment, PadNeeds, useful_parts};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
@@ -1615,6 +1616,7 @@ impl App {
                 can_join,
                 native,
                 native_focus: self.native_focus,
+                paste: paste_offered(platform::IS_MOBILE, platform::text_fields_available()),
             },
         );
         draw_veil(&mut d, screen, veil);
@@ -1634,6 +1636,10 @@ impl App {
                     self.dispatch(ScreenEvent::JoinOnline);
                 }
             }
+            Some(JoinFormAction::Paste) => {
+                self.play_click();
+                self.paste_join_code();
+            }
             Some(JoinFormAction::Skin) => {
                 self.play_click();
                 self.dispatch(ScreenEvent::OpenSkins(SkinTarget::Online));
@@ -1643,6 +1649,13 @@ impl App {
                 self.dispatch(ScreenEvent::Back);
             }
             None => {}
+        }
+    }
+
+    fn paste_join_code(&mut self) {
+        if let Some(clipboard) = platform::paste_text() {
+            paste_invitation(&mut self.join_code, &clipboard, JOIN_TEXT_CAPACITY - 1);
+            self.join_editing = None;
         }
     }
 

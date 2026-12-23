@@ -321,6 +321,18 @@ pub fn share_base() -> Option<String> {
     Some(PUBLIC_PLAY_URL.to_string())
 }
 
+pub fn paste_text() -> Option<String> {
+    let text = unsafe { SDL_GetClipboardText() };
+    if text.is_null() {
+        return None;
+    }
+    let pasted = unsafe { CStr::from_ptr(text) }
+        .to_string_lossy()
+        .into_owned();
+    unsafe { SDL_free(text.cast()) };
+    Some(pasted)
+}
+
 pub fn take_launch_link() -> Option<String> {
     locked(&LAUNCH_LINK).take()
 }

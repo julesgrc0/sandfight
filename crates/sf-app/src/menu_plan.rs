@@ -516,6 +516,16 @@ pub fn join_items() -> Vec<Item> {
     ]
 }
 
+pub fn join_code_row(slot: &Slot, metrics: &MenuMetrics) -> (Rect, Rect) {
+    let row = slot.cell(metrics, 1, 0, 1);
+    let paste = slot.cell(metrics, 7, 4, 3);
+    let paste = Rect {
+        w: row.x + row.w - paste.x,
+        ..paste
+    };
+    (slot.cell(metrics, 7, 0, 4), paste)
+}
+
 pub fn result_items(lines: usize) -> Vec<Item> {
     let mut items = vec![Item::Big, Item::Big];
     items.extend(std::iter::repeat_n(Item::Label, lines));
@@ -606,6 +616,31 @@ mod tests {
         check(screen, metrics, &join_items(), None);
         for lines in [0, 2, 4] {
             check(screen, metrics, &result_items(lines), None);
+        }
+    }
+
+    #[test]
+    fn the_paste_button_sits_beside_the_code_field() {
+        for screen in [(568, 320), (844, 390)] {
+            let scale = crate::layout::ui_scale(screen, true);
+            let metrics = MenuMetrics {
+                scale,
+                coarse: true,
+            };
+            let mut plan = MenuPlan::new(screen, &metrics, &join_items(), None);
+            plan.take();
+            plan.take();
+            let slot = plan.take();
+            let row = slot.cell(&metrics, 1, 0, 1);
+            let (field, paste) = join_code_row(&slot, &metrics);
+            assert_eq!((field.x, field.y, field.h), (row.x, row.y, row.h));
+            assert_eq!((paste.y, paste.h), (row.y, row.h));
+            assert_eq!(paste.x + paste.w, row.x + row.w, "{screen:?}");
+            assert!(
+                field.x + field.w < paste.x,
+                "{screen:?} {field:?} {paste:?}"
+            );
+            assert!(field.w > paste.w, "{screen:?} {field:?} {paste:?}");
         }
     }
 
