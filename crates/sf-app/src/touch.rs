@@ -1,4 +1,5 @@
 use crate::bindings::Action;
+use crate::hardware::Hardware;
 use crate::input::FrameInput;
 use crate::layout::Rect;
 use crate::touch_settings::TouchControls;
@@ -594,13 +595,16 @@ impl PadVisibility {
         mode: TouchControls,
         touching: bool,
         real_input: bool,
+        hardware: Hardware,
         now: f64,
     ) -> bool {
         match mode {
             TouchControls::Always => true,
             TouchControls::Never => false,
             TouchControls::Auto => {
-                if touching {
+                if hardware.replaces_the_pad() {
+                    self.shown = false;
+                } else if touching {
                     self.shown = true;
                     self.last_touch = Some(now);
                 } else if real_input
@@ -1209,22 +1213,67 @@ mod tests {
         assert!(input.right_down && !input.right_pressed);
     }
 
+    const NOTHING: Hardware = Hardware {
+        gamepad: false,
+        keyboard: false,
+    };
+    const GAMEPAD: Hardware = Hardware {
+        gamepad: true,
+        keyboard: false,
+    };
+    const KEYBOARD: Hardware = Hardware {
+        gamepad: false,
+        keyboard: true,
+    };
+
+    #[test]
+    fn a_connected_gamepad_hides_the_pad_even_when_touching() {
+        let mut visibility = PadVisibility::default();
+        assert!(visibility.update(TouchControls::Auto, true, false, NOTHING, 0.0));
+        assert!(!visibility.update(TouchControls::Auto, true, false, GAMEPAD, 1.0));
+        assert!(!visibility.update(TouchControls::Auto, false, false, GAMEPAD, 2.0));
+    }
+
+    #[test]
+    fn a_keyboard_hides_the_pad() {
+        let mut visibility = PadVisibility::default();
+        assert!(visibility.update(TouchControls::Auto, true, false, NOTHING, 0.0));
+        assert!(!visibility.update(TouchControls::Auto, false, false, KEYBOARD, 0.1));
+        assert!(!visibility.update(TouchControls::Auto, true, false, KEYBOARD, 5.0));
+    }
+
+    #[test]
+    fn the_pad_comes_back_after_unplugging() {
+        let mut visibility = PadVisibility::default();
+        assert!(!visibility.update(TouchControls::Auto, true, false, GAMEPAD, 0.0));
+        assert!(!visibility.update(TouchControls::Auto, false, false, NOTHING, 1.0));
+        assert!(visibility.update(TouchControls::Auto, true, false, NOTHING, 2.0));
+    }
+
+    #[test]
+    fn always_ignores_the_hardware() {
+        let mut visibility = PadVisibility::default();
+        assert!(visibility.update(TouchControls::Always, true, false, GAMEPAD, 0.0));
+        assert!(visibility.update(TouchControls::Always, false, false, KEYBOARD, 1.0));
+        assert!(!visibility.update(TouchControls::Never, true, false, NOTHING, 2.0));
+    }
+
     #[test]
     fn auto_shows_on_touch_and_hides_on_real_input() {
         let mut visibility = PadVisibility::default();
-        assert!(!visibility.update(TouchControls::Auto, false, false, 0.0));
-        assert!(visibility.update(TouchControls::Auto, true, false, 1.0));
-        assert!(visibility.update(TouchControls::Auto, false, false, 2.0));
-        assert!(visibility.update(TouchControls::Auto, false, true, 1.5));
-        assert!(!visibility.update(TouchControls::Auto, false, true, 5.0));
-        assert!(visibility.update(TouchControls::Auto, true, true, 6.0));
+        assert!(!visibility.update(TouchControls::Auto, false, false, NOTHING, 0.0));
+        assert!(visibility.update(TouchControls::Auto, true, false, NOTHING, 1.0));
+        assert!(visibility.update(TouchControls::Auto, false, false, NOTHING, 2.0));
+        assert!(visibility.update(TouchControls::Auto, false, true, NOTHING, 1.5));
+        assert!(!visibility.update(TouchControls::Auto, false, true, NOTHING, 5.0));
+        assert!(visibility.update(TouchControls::Auto, true, true, NOTHING, 6.0));
     }
 
     #[test]
     fn always_and_never_ignore_input() {
         let mut visibility = PadVisibility::default();
-        assert!(visibility.update(TouchControls::Always, false, true, 0.0));
-        assert!(!visibility.update(TouchControls::Never, true, false, 1.0));
+        assert!(visibility.update(TouchControls::Always, false, true, NOTHING, 0.0));
+        assert!(!visibility.update(TouchControls::Never, true, false, NOTHING, 1.0));
     }
 
     #[test]

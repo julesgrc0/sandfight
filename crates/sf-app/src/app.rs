@@ -32,6 +32,7 @@ use crate::gfx::{GridView, battle_grid, color, faded};
 #[cfg(not(target_os = "emscripten"))]
 use crate::graphics::GraphicsSettings;
 use crate::graphics::{IS_WEB, ParticleLevel, Preset};
+use crate::hardware::{Hardware, KeyboardPresence};
 use crate::hotseat::HotSeatBuild;
 use crate::hud::{
     hud_layout, player_name, round_title, score_lines, team_totals, timer_is_urgent, timer_seconds,
@@ -267,6 +268,23 @@ fn detect_coarse_pointer() -> bool {
 
 #[cfg(not(target_os = "emscripten"))]
 fn detect_coarse_pointer() -> bool {
+    false
+}
+
+fn any_key_used(rl: &RaylibHandle) -> bool {
+    ALL_KEYS.iter().any(|key| {
+        let key = keyboard_key(*key);
+        rl.is_key_down(key) || rl.is_key_pressed(key)
+    })
+}
+
+#[cfg(target_os = "emscripten")]
+fn keyboard_declared() -> bool {
+    crate::web::keyboard_declared()
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn keyboard_declared() -> bool {
     false
 }
 
@@ -580,6 +598,7 @@ pub struct App {
     pad_frame: PadFrame,
     nav_screen: Option<std::mem::Discriminant<Screen>>,
     touch: TouchRuntime,
+    keyboard: KeyboardPresence,
     settings: Settings,
     settings_state: SettingsState,
     audio: Option<SoundBank>,
@@ -705,6 +724,7 @@ impl App {
             pad_frame: PadFrame::default(),
             nav_screen: None,
             touch: TouchRuntime::default(),
+            keyboard: KeyboardPresence::default(),
             settings,
             settings_state: SettingsState::default(),
             audio,
@@ -1282,6 +1302,7 @@ impl App {
             .escape
             .update(self.rl.is_key_down(KeyboardKey::KEY_ESCAPE));
         self.poll_pad();
+        self.detect_hardware();
         match self.screen.clone() {
             Screen::Menu => self.frame_menu(),
             Screen::PlayMenu => self.frame_play_menu(),
@@ -1386,6 +1407,17 @@ impl App {
         );
         self.pad_state = state;
         self.pad_frame = frame;
+    }
+
+    fn detect_hardware(&mut self) {
+        let key_used = any_key_used(&self.rl);
+        let keyboard = self
+            .keyboard
+            .update(keyboard_declared(), key_used, self.rl.get_time());
+        self.touch.set_hardware(Hardware {
+            gamepad: self.pad_state.connected,
+            keyboard,
+        });
     }
 
     fn keyboard_direction(&self) -> Option<Dir> {

@@ -1,5 +1,6 @@
 use crate::anim::{BounceSpring, clamp01, lerp};
 use crate::gfx::{color, faded, mixed};
+use crate::hardware::Hardware;
 use crate::input::FrameInput;
 use crate::layout::Rect as ViewRect;
 use crate::theme::theme;
@@ -138,6 +139,7 @@ pub struct PadSpec<'a> {
 pub struct TouchRuntime {
     tracker: TouchTracker,
     visibility: PadVisibility,
+    hardware: Hardware,
     mouse: MouseFinger,
     shown: bool,
     frame: TouchFrame,
@@ -145,6 +147,10 @@ pub struct TouchRuntime {
 }
 
 impl TouchRuntime {
+    pub fn set_hardware(&mut self, hardware: Hardware) {
+        self.hardware = hardware;
+    }
+
     pub fn read(
         &mut self,
         rl: &RaylibHandle,
@@ -173,9 +179,9 @@ impl TouchRuntime {
         }
         let touching = !points.is_empty();
         let real_input = !touching && real_input_used(input);
-        self.shown = self
-            .visibility
-            .update(controls, touching, real_input, rl.get_time());
+        self.shown =
+            self.visibility
+                .update(controls, touching, real_input, self.hardware, rl.get_time());
         let context = pad.filter(|_| self.shown).map(|spec| PadContext {
             layout: spec.layout,
             blocked: spec.blocked,

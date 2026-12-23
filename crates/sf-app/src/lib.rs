@@ -33,6 +33,7 @@ pub mod gamepad;
 pub mod general_settings;
 pub mod gfx;
 pub mod graphics;
+pub mod hardware;
 pub mod home;
 pub mod hotseat;
 pub mod hud;

@@ -78,9 +78,7 @@ impl TouchOption {
 
     pub fn help(self) -> &'static str {
         match self {
-            TouchOption::Controls => {
-                "Auto affiche la manette au premier toucher et la masque au clavier"
-            }
+            TouchOption::Controls => "Auto : cachée si une manette ou un clavier est branché",
             TouchOption::Opacity => "Transparence de la manette virtuelle",
         }
     }

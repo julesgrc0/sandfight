@@ -6,5 +6,6 @@ declare global {
 		Module?: Record<string, unknown>;
 		sandfightQuit?: () => void;
 		sandfightText?: TextBridge;
+		sandfightHardware?: { keyboard: boolean };
 	}
 }

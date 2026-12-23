@@ -15,6 +15,7 @@ unsafe extern "C" {
     fn sf_storage_set(text: *const c_char);
     fn sf_pointer_coarse() -> c_int;
     fn sf_user_gestured() -> c_int;
+    fn sf_keyboard_declared() -> c_int;
     fn sf_text_available() -> c_int;
     fn sf_text_show(fields: *const c_char);
     fn sf_text_hide();
@@ -130,6 +131,10 @@ pub fn pointer_coarse() -> bool {
 
 pub fn user_has_gestured() -> bool {
     unsafe { sf_user_gestured() != 0 }
+}
+
+pub fn keyboard_declared() -> bool {
+    unsafe { sf_keyboard_declared() != 0 }
 }
 
 pub fn canvas_css_size() -> Option<(f64, f64)> {

@@ -376,6 +376,9 @@ addToLibrary({
   sf_user_gestured__sig: 'i',
   sf_user_gestured: () => (!navigator.userActivation || navigator.userActivation.hasBeenActive ? 1 : 0),
 
+  sf_keyboard_declared__sig: 'i',
+  sf_keyboard_declared: () => (window.sandfightHardware && window.sandfightHardware.keyboard ? 1 : 0),
+
   sf_storage_get__deps: ['$lengthBytesUTF8', '$stringToUTF8'],
   sf_storage_get__sig: 'ipi',
   sf_storage_get: (buffer, capacity) => {
