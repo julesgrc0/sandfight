@@ -118,6 +118,19 @@ impl PadParts {
     pub fn insert(&mut self, part: PadPart) {
         self.0 |= 1 << part.slot();
     }
+
+    pub fn intersection(self, other: PadParts) -> PadParts {
+        PadParts(self.0 & other.0)
+    }
+}
+
+pub fn pad_parts(mode: TouchControls) -> PadParts {
+    if mode != TouchControls::Never {
+        return PadParts::ALL;
+    }
+    let mut parts = PadParts::default();
+    parts.insert(PadPart::Button(PadControl::Options));
+    parts
 }
 
 #[derive(Default)]
@@ -699,7 +712,7 @@ impl PadVisibility {
     ) -> bool {
         match mode {
             TouchControls::Always => true,
-            TouchControls::Never => false,
+            TouchControls::Never => self.coarse && !hardware.replaces_the_pad(),
             TouchControls::Auto => {
                 if hardware.replaces_the_pad() {
                     self.shown = false;
@@ -1583,31 +1596,54 @@ mod tests {
     }
 
     #[test]
-    fn pause_is_always_there_on_a_phone() {
+    fn a_phone_keeps_a_pause_button_without_a_keyboard_or_gamepad() {
         let mut phone = PadVisibility::default();
         phone.set_coarse(true);
         let auto = TouchControls::Auto;
-        let none = Hardware::default();
+        let never = TouchControls::Never;
         for (frame, real_input) in [false, true, true, false].into_iter().enumerate() {
             let now = frame as f64 * 10.0;
-            assert!(phone.update(auto, false, real_input, none, now), "{frame}");
+            for mode in [auto, never] {
+                assert!(
+                    phone.update(mode, false, real_input, NOTHING, now),
+                    "{frame}"
+                );
+            }
         }
-        let keyboard = Hardware {
-            keyboard: true,
-            ..none
-        };
-        assert!(!phone.update(auto, false, false, keyboard, 50.0));
-        assert!(phone.update(auto, false, false, none, 51.0));
-        assert!(!phone.update(TouchControls::Never, false, false, none, 52.0));
-        assert!(!PadVisibility::default().update(auto, false, false, none, 0.0));
-        let layout = layout();
-        let point = at(&layout, PadControl::Options);
+        for hardware in [KEYBOARD, GAMEPAD] {
+            assert!(!phone.update(auto, true, false, hardware, 50.0));
+            assert!(!phone.update(never, true, false, hardware, 51.0));
+        }
+        assert!(phone.update(auto, false, false, NOTHING, 52.0));
+        for mode in [auto, never] {
+            assert!(!PadVisibility::default().update(mode, false, false, NOTHING, 0.0));
+        }
+    }
+
+    #[test]
+    fn never_leaves_only_the_pause_button() {
+        for mode in [TouchControls::Auto, TouchControls::Always] {
+            assert_eq!(pad_parts(mode), PadParts::ALL);
+        }
+        let mut layout = layout();
+        layout.shown = layout.shown.intersection(pad_parts(TouchControls::Never));
+        let drawn: Vec<PadPart> = layout.parts().into_iter().map(|(part, _)| part).collect();
+        assert_eq!(drawn, [PadPart::Button(PadControl::Options)]);
+        let options = at(&layout, PadControl::Options);
         let frame = run(
             &mut TouchTracker::default(),
             &layout,
-            &[touch(1, point.0, point.1)],
+            &[touch(1, options.0, options.1)],
         );
         assert!(frame.pause_requested());
+        let fire = at(&layout, PadControl::Cross);
+        let frame = run(
+            &mut TouchTracker::default(),
+            &layout,
+            &[touch(1, fire.0, fire.1)],
+        );
+        assert!(frame.actions_down.is_empty());
+        assert_eq!(frame.field.fingers, 1);
     }
 
     #[test]

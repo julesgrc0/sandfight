@@ -97,7 +97,7 @@ use crate::time_view::{
     TimeOverlay, TimeOverlayView, Transients, choice_buttons, draw_time_overlay, visible_from,
 };
 use crate::timestep::Timestep;
-use crate::touch::pad_layout;
+use crate::touch::{pad_layout, pad_parts};
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_pad};
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, HostLobbyAction,
@@ -3050,6 +3050,9 @@ impl App {
                 },
             ));
         }
+        pad.shown = pad
+            .shown
+            .intersection(pad_parts(self.settings.touch.controls));
         pad.absorbing = self.touch.absorbing(self.rl.get_time(), pad.shown);
         let label_width = (0..message_count())
             .map(|index| self.ui.text_width(&row_text(index), scale))

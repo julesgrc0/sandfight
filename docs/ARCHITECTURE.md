@@ -130,7 +130,7 @@ La page coupe la valeur à la limite en octets, arrête les touches des inputs a
 
 ### Matériel
 
-En mode de commandes tactiles automatique, la manette à l'écran se cache devant une manette ou un clavier (`hardware.rs`), et le toucher suivant le débranchement la remontre (sur un pointeur grossier elle revient dès le débranchement). La manette est celle que raylib voit (un navigateur ne la signale qu'après un premier appui sur un bouton). Le clavier est présent pendant 60 s après la dernière touche, ou tant que la page le déclare par `window.sandfightHardware.keyboard` (aucun code du dépôt ne le pose). Les modes Toujours et Jamais ignorent le matériel.
+En mode de commandes tactiles automatique, la manette à l'écran se cache devant une manette ou un clavier (`hardware.rs`), et le toucher suivant le débranchement la remontre (sur un pointeur grossier elle revient dès le débranchement). La manette est celle que raylib voit (un navigateur ne la signale qu'après un premier appui sur un bouton). Le clavier est présent pendant 60 s après la dernière touche, ou tant que la page le déclare par `window.sandfightHardware.keyboard` (aucun code du dépôt ne le pose). Le mode Toujours ignore le matériel. Le mode Jamais cache la manette, sauf le bouton Pause sur un pointeur grossier sans clavier ni manette.
 
 ## Déroulé d'une partie
 
