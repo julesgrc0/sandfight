@@ -17,6 +17,10 @@ MINIMUM_COLORS=50
 CHANGED_PERMILLE=20
 SAME_PERMILLE=10
 
+if [[ -n "${ANDROID_HOME:-}" ]]; then
+    PATH="$ANDROID_HOME/platform-tools:$PATH"
+fi
+
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 apk=${1:-target/dist/sandfight-android.apk}
 output=${2:-target/smoke}
@@ -38,20 +42,26 @@ screen() {
 }
 
 capture() {
-    adb exec-out screencap >"$work/$1.raw"
+    adb exec-out screencap >"$work/$1.raw" || fail "capture $1 impossible"
+    [[ -s "$work/$1.raw" ]] || fail "capture $1 vide"
     screen png "$work/$1.raw" "$output/$1.png"
 }
 
 cleanup() {
     local status=$?
+    set +e
     if ((status != 0)); then
-        capture echec || true
+        (capture echec) 2>/dev/null
     fi
-    adb logcat -b main,system,crash -d >"$output/logcat.txt" 2>&1 || true
-    adb shell wm size reset || true
-    adb shell wm density reset || true
+    adb logcat -b main,system,crash -d >"$output/logcat.txt" 2>&1
+    adb shell wm size reset
+    adb shell wm density reset
     rm -rf "$work"
     exit "$status"
+}
+command -v adb >/dev/null || {
+    echo "ÉCHEC : adb introuvable, définissez ANDROID_HOME ou ajoutez platform-tools au PATH" >&2
+    exit 1
 }
 trap cleanup EXIT
 

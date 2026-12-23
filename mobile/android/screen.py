@@ -8,6 +8,8 @@ CHANNEL_TOLERANCE = 8
 def load(path):
     with open(path, "rb") as file:
         data = file.read()
+    if len(data) < 8:
+        sys.exit(f"capture illisible : {path}")
     width, height = struct.unpack_from("<II", data)
     size = width * height * 4
     if size == 0 or len(data) < size:
