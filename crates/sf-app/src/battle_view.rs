@@ -11,6 +11,7 @@ use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
 use crate::liquids::{LiquidTints, buoy_lift, buoy_row, liquid_rows_into};
 use crate::look::Look;
+use crate::parachute::{canopy_visible, sway};
 use crate::particles::Particles;
 use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
 use crate::reactions::{Emote, Reactions, surroundings};
@@ -460,6 +461,18 @@ pub fn parachute_open(top_y: i32, bay_row: i32) -> bool {
     top_y - bay_row >= (PARACHUTE_OPEN_TICKS / CRATE_FALL_TICKS) as i32
 }
 
+fn canopy_origin(
+    head: (i32, i32),
+    (width, height): (i32, i32),
+    offset: (f32, f32),
+    zoom: f32,
+) -> (i32, i32) {
+    (
+        head.0 + ((offset.0 - width as f32 / 2.0) * zoom).round() as i32,
+        head.1 + ((offset.1 - height as f32) * zoom).round() as i32,
+    )
+}
+
 pub fn plane_mirrored(flyover: &Flyover) -> bool {
     !flyover.from_left
 }
@@ -720,7 +733,8 @@ impl BattleView {
         draw_stats::section(Category::Effects);
         self.draw_ripples(d, frame.ripples, zoom, &to_screen);
         draw_stats::section(Category::Units);
-        self.draw_crates(d, game, tick, zoom, &to_screen);
+        let bay_row = cargo_bay_row(game.world().height());
+        self.draw_crates(d, game, tick, zoom, frame.animations, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         let mut overheads = Vec::new();
@@ -763,6 +777,14 @@ impl BattleView {
                 base.1 + ahead.1 + (lift as f32 * zoom).round() as i32,
             );
             let team = self.team_index(unit.player);
+            let swing = canopy_visible(unit.motion, unit.alive, rect.min_y, bay_row)
+                .then(|| sway(tick, unit.id, frame.animations));
+            if let Some(swing) = swing {
+                let head = to_screen((center_x, rect.min_y));
+                let head = (head.0 + ahead.0, head.1 + ahead.1);
+                self.draw_canopy(d, tick, head, swing.canopy, zoom);
+            }
+            let load = swing.map_or((0.0, 0.0), |swing| swing.load);
             let shake = match (reaction, frame.animations) {
                 (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
                 _ => (0.0, 0.0),
@@ -771,8 +793,8 @@ impl BattleView {
                 team,
                 frame: self.animation(id, tick),
                 at: (
-                    origin.0 + (shake.0 * zoom).round() as i32,
-                    origin.1 + (shake.1 * zoom).round() as i32,
+                    origin.0 + ((shake.0 + load.0) * zoom).round() as i32,
+                    origin.1 + ((shake.1 + load.1) * zoom).round() as i32,
                 ),
                 zoom,
                 mirrored: unit.facing == Facing::Left,
@@ -1307,39 +1329,57 @@ impl BattleView {
         }
     }
 
+    fn draw_canopy(
+        &self,
+        d: &mut impl RaylibDraw,
+        tick: u64,
+        head: (i32, i32),
+        offset: (f32, f32),
+        zoom: f32,
+    ) {
+        let size = self.sprite_size(SpriteId::Parachute);
+        let origin = canopy_origin(head, size, offset, zoom);
+        let frame = self.animation(SpriteId::Parachute, tick);
+        self.draw_sprite(
+            d,
+            SpriteId::Parachute,
+            &Placement::neutral(frame, origin, zoom),
+        );
+    }
+
     fn draw_crates(
         &self,
         d: &mut impl RaylibDraw,
         game: &Game,
         tick: u64,
         zoom: f32,
+        animations: bool,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
+        let bay_row = cargo_bay_row(game.world().height());
         for supply in game.crates() {
             let id = crate_sprite(supply.kind);
             let (width, height) = self.sprite_size(id);
-            let origin = to_screen((
+            let swing = (!supply.grounded && parachute_open(supply.pos.y, bay_row))
+                .then(|| sway(tick, supply.pos.x.rem_euclid(256) as u8, animations));
+            let load = swing.map_or((0.0, 0.0), |swing| swing.load);
+            let base = to_screen((
                 supply.pos.x + (CRATE_SIZE - width) / 2,
                 supply.pos.y + CRATE_SIZE - height,
             ));
+            let origin = (
+                base.0 + (load.0 * zoom).round() as i32,
+                base.1 + (load.1 * zoom).round() as i32,
+            );
             self.draw_sprite(
                 d,
                 id,
                 &Placement::neutral(self.animation(id, tick), origin, zoom),
             );
-            let bay_row = cargo_bay_row(game.world().height());
-            if !supply.grounded && parachute_open(supply.pos.y, bay_row) {
-                let (chute_width, chute_height) = self.sprite_size(SpriteId::Parachute);
-                let chute = to_screen((
-                    supply.pos.x + (CRATE_SIZE - chute_width) / 2,
-                    supply.pos.y - chute_height,
-                ));
-                let frame = self.animation(SpriteId::Parachute, tick);
-                self.draw_sprite(
-                    d,
-                    SpriteId::Parachute,
-                    &Placement::neutral(frame, chute, zoom),
-                );
+            if let Some(swing) = swing {
+                let corner = to_screen((supply.pos.x, supply.pos.y));
+                let offset = (swing.canopy.0 + CRATE_SIZE as f32 / 2.0, swing.canopy.1);
+                self.draw_canopy(d, tick, corner, offset, zoom);
             }
         }
     }
@@ -1793,6 +1833,17 @@ mod tests {
             plane_sprite(FlyoverKind::Bomber { owner: 0 }, true),
             SpriteId::PlaneBomberOpen
         );
+    }
+
+    #[test]
+    fn the_canopy_sits_on_the_head_of_the_unit_at_every_zoom() {
+        let (width, height) = (11, 7);
+        for zoom in 1..=6 {
+            let head = (50 * zoom, 30 * zoom);
+            let origin = canopy_origin(head, (width, height), (0.0, 0.0), zoom as f32);
+            assert!((2 * origin.0 + width * zoom - 2 * head.0).abs() <= 1);
+            assert_eq!(origin.1 + height * zoom, head.1);
+        }
     }
 
     #[test]
