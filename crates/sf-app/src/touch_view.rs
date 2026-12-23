@@ -151,7 +151,7 @@ impl BarPresses {
     }
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(any(target_os = "emscripten", target_os = "android", target_os = "ios"))]
 fn read_points(rl: &RaylibHandle) -> Vec<TouchPoint> {
     (0..rl.get_touch_point_count())
         .map(|index| {
@@ -164,7 +164,7 @@ fn read_points(rl: &RaylibHandle) -> Vec<TouchPoint> {
         .collect()
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android", target_os = "ios")))]
 fn read_points(_rl: &RaylibHandle) -> Vec<TouchPoint> {
     Vec::new()
 }

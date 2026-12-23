@@ -29,6 +29,9 @@ sf-net = { workspace = true, features = ["native-rtc"] }
 sf-net.workspace = true
 raylib = { workspace = true, features = ["opengl_es_30"] }
 
+[target.'cfg(target_os = "android")'.dependencies]
+raylib = { workspace = true, features = ["opengl_es_30"] }
+
 [target.'cfg(windows)'.dependencies]
 winreg.workspace = true
 

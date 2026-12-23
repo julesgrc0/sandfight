@@ -168,6 +168,17 @@ pub fn config_path(platform: Platform, env: &Environment) -> Option<PathBuf> {
 }
 
 #[cfg(not(target_os = "emscripten"))]
+pub fn settings_path(
+    private: Option<PathBuf>,
+    platform: Platform,
+    env: &Environment,
+) -> Option<PathBuf> {
+    private
+        .map(|directory| directory.join("settings.json"))
+        .or_else(|| config_path(platform, env))
+}
+
+#[cfg(not(target_os = "emscripten"))]
 fn current_platform() -> Platform {
     if cfg!(target_os = "macos") {
         Platform::MacOs
@@ -188,6 +199,15 @@ fn current_environment() -> Environment {
 }
 
 #[cfg(not(target_os = "emscripten"))]
+fn stored_path() -> Option<PathBuf> {
+    settings_path(
+        crate::platform::data_dir(),
+        current_platform(),
+        &current_environment(),
+    )
+}
+
+#[cfg(not(target_os = "emscripten"))]
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -201,7 +221,7 @@ pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 
 #[cfg(not(target_os = "emscripten"))]
 pub fn load() -> Settings {
-    let Some(path) = config_path(current_platform(), &current_environment()) else {
+    let Some(path) = stored_path() else {
         log::warn!("no settings directory, using defaults");
         return Settings::default();
     };
@@ -217,7 +237,7 @@ pub fn load() -> Settings {
 
 #[cfg(not(target_os = "emscripten"))]
 pub fn save(settings: &Settings) {
-    let Some(path) = config_path(current_platform(), &current_environment()) else {
+    let Some(path) = stored_path() else {
         log::warn!("no settings directory, settings not saved");
         return;
     };
@@ -498,6 +518,21 @@ mod tests {
             PathBuf::from("C:\\Users\\ada\\AppData\\Roaming")
                 .join("Sand Fight")
                 .join("settings.json")
+        );
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    #[test]
+    fn settings_live_in_the_private_directory() {
+        let env = environment("/home/ada", "", "");
+        let private = PathBuf::from("/data/user/0/app.sandfight.game/files");
+        assert_eq!(
+            settings_path(Some(private.clone()), Platform::Linux, &env).unwrap(),
+            private.join("settings.json")
+        );
+        assert_eq!(
+            settings_path(None, Platform::Linux, &env),
+            config_path(Platform::Linux, &env)
         );
     }
 

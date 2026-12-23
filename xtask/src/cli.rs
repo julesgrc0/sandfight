@@ -1,7 +1,6 @@
 use anyhow::{Result, bail};
 
-pub const USAGE: &str =
-    "usage : cargo xtask <ci | web [--release] | sheets | package | site [--release]>";
+pub const USAGE: &str = "usage : cargo xtask <ci | web [--release] | sheets | package | site [--release] | mobile android-libs [--release]>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -10,6 +9,7 @@ pub enum Command {
     Sheets,
     Package,
     Site { release: bool },
+    AndroidLibs { release: bool },
 }
 
 pub fn parse(args: &[String]) -> Result<Command> {
@@ -22,6 +22,8 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["site", "--release"] => Ok(Command::Site { release: true }),
         ["web"] => Ok(Command::Web { release: false }),
         ["web", "--release"] => Ok(Command::Web { release: true }),
+        ["mobile", "android-libs"] => Ok(Command::AndroidLibs { release: false }),
+        ["mobile", "android-libs", "--release"] => Ok(Command::AndroidLibs { release: true }),
         _ => bail!("{USAGE}"),
     }
 }
@@ -55,6 +57,14 @@ mod tests {
             parse(&args("web --release")).unwrap(),
             Command::Web { release: true }
         );
+        assert_eq!(
+            parse(&args("mobile android-libs")).unwrap(),
+            Command::AndroidLibs { release: false }
+        );
+        assert_eq!(
+            parse(&args("mobile android-libs --release")).unwrap(),
+            Command::AndroidLibs { release: true }
+        );
     }
 
     #[test]
@@ -67,6 +77,9 @@ mod tests {
             "ci extra",
             "package --release",
             "site --fast",
+            "mobile",
+            "mobile ios-libs",
+            "mobile android-libs --fast",
         ] {
             assert!(parse(&args(line)).is_err(), "{line}");
         }

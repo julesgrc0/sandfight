@@ -1,0 +1,75 @@
+#[cfg(target_os = "android")]
+#[allow(unsafe_code)]
+mod android;
+#[cfg(not(any(target_os = "android", target_os = "emscripten")))]
+#[allow(unsafe_code)]
+mod desktop;
+
+#[cfg(target_os = "android")]
+use android as system;
+#[cfg(not(any(target_os = "android", target_os = "emscripten")))]
+use desktop as system;
+
+#[cfg(target_os = "emscripten")]
+use crate::web as system;
+
+pub use crate::hardware::Hardware;
+pub use crate::text_bridge::{NativeField, NativeText};
+pub use system::{
+    copy_text, data_dir, hardware, hide_text_fields, initial_window_size, leave, pointer_coarse,
+    read_text_fields, share_base, show_text_fields, take_launch_link, text_fields_available,
+};
+
+use sf_net::JoinLink;
+
+pub const IS_MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+
+pub const PUBLIC_PLAY_URL: &str = match option_env!("SANDFIGHT_PLAY_URL") {
+    Some(url) => url,
+    None => "https://julesgrc0.github.io/sandfight/play",
+};
+
+pub fn window_size(display: (i32, i32), density: f32) -> (i32, i32) {
+    let density = if density.is_finite() && density > 0.0 {
+        density
+    } else {
+        1.0
+    };
+    let logical = |pixels: i32| (pixels as f32 / density).round() as i32;
+    let (first, second) = (logical(display.0), logical(display.1));
+    (first.max(second), first.min(second))
+}
+
+pub fn invite_url(link: &JoinLink, base: Option<&str>) -> String {
+    match base {
+        Some(base) => link.to_web_url(base),
+        None => link.to_sf_url(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sf_net::{JoinLink, RoomCode};
+
+    #[test]
+    fn the_logical_size_matches_the_web() {
+        assert_eq!(window_size((2532, 1170), 3.0), (844, 390));
+        assert_eq!(window_size((1170, 2532), 3.0), (844, 390));
+        assert_eq!(window_size((2400, 1080), 2.625), (914, 411));
+        assert_eq!(window_size((1280, 720), 0.0), (1280, 720));
+    }
+
+    #[test]
+    fn an_invitation_uses_the_public_address_when_there_is_one() {
+        let link = JoinLink {
+            code: RoomCode::parse("K7Q2PX").unwrap(),
+            signaling: None,
+        };
+        assert_eq!(invite_url(&link, None), "sf://join/K7Q2PX");
+        let public = invite_url(&link, Some(PUBLIC_PLAY_URL));
+        assert!(public.starts_with("https://"));
+        assert!(public.ends_with("/play#join=K7Q2PX"));
+        assert_eq!(JoinLink::parse(&public).unwrap(), link);
+    }
+}

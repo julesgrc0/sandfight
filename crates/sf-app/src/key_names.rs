@@ -26,7 +26,7 @@ impl KeyNames {
     }
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android", target_os = "ios")))]
 pub fn read_layout(rl: &raylib::RaylibHandle) -> KeyNames {
     let names: Vec<(Key, String)> = crate::input::ALL_KEYS
         .iter()
@@ -39,7 +39,7 @@ pub fn read_layout(rl: &raylib::RaylibHandle) -> KeyNames {
     KeyNames::from_names(names.iter().map(|(key, name)| (*key, name.as_str())))
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(any(target_os = "emscripten", target_os = "android", target_os = "ios"))]
 pub fn read_layout(_rl: &raylib::RaylibHandle) -> KeyNames {
     KeyNames::default()
 }

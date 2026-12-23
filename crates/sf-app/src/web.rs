@@ -1,10 +1,11 @@
 use crate::app::App;
 use crate::deeplink::link_from_hash;
+use crate::hardware::Hardware;
 use crate::resize::ResizeGate;
-use crate::text_bridge::{NativeText, decode_text};
-use sf_net::JoinLink;
-use std::ffi::{CStr, c_char};
+use crate::text_bridge::{NativeField, NativeText, decode_text, encode_fields};
+use std::ffi::{CStr, CString, c_char};
 use std::os::raw::{c_int, c_void};
+use std::path::PathBuf;
 
 unsafe extern "C" {
     fn emscripten_run_script_string(script: *const c_char) -> *const c_char;
@@ -70,7 +71,7 @@ fn page_string(read: unsafe extern "C" fn(*mut u8, c_int) -> c_int) -> String {
     String::from_utf8_lossy(&buffer[..length]).into_owned()
 }
 
-pub fn leave_page() {
+pub fn leave() {
     unsafe {
         emscripten_run_script(
             c"(window.sandfightQuit || function () { history.back(); })()".as_ptr(),
@@ -99,12 +100,12 @@ pub fn storage_write(text: &str) -> bool {
     true
 }
 
-pub fn text_bridge_available() -> bool {
+pub fn text_fields_available() -> bool {
     unsafe { sf_text_available() != 0 }
 }
 
-pub fn show_text_fields(fields: &str) {
-    let Ok(fields) = std::ffi::CString::new(fields) else {
+pub fn show_text_fields(fields: &[NativeField]) {
+    let Ok(fields) = CString::new(encode_fields(fields)) else {
         return;
     };
     unsafe { sf_text_show(fields.as_ptr()) };
@@ -121,8 +122,35 @@ pub fn read_text_fields() -> Option<NativeText> {
     decode_text(std::str::from_utf8(&buffer[..length]).ok()?)
 }
 
-pub fn web_launch_link() -> Option<JoinLink> {
-    link_from_hash(&page_hash())
+pub fn take_launch_link() -> Option<String> {
+    link_from_hash(&page_hash()).map(|link| link.to_sf_url())
+}
+
+pub fn initial_window_size(fallback: (i32, i32)) -> (i32, i32) {
+    fallback
+}
+
+pub fn data_dir() -> Option<PathBuf> {
+    None
+}
+
+pub fn hardware() -> Hardware {
+    Hardware {
+        gamepad: false,
+        keyboard: keyboard_declared(),
+    }
+}
+
+pub fn copy_text(text: &str) -> bool {
+    let Ok(text) = CString::new(text) else {
+        return false;
+    };
+    unsafe { raylib::ffi::SetClipboardText(text.as_ptr()) };
+    true
+}
+
+pub fn share_base() -> Option<String> {
+    Some(page_base())
 }
 
 pub fn pointer_coarse() -> bool {

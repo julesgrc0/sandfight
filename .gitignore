@@ -1,4 +1,5 @@
 /target
+/mobile/android/app/src/main/jniLibs/
 /dist
 .DS_Store
 *.profraw

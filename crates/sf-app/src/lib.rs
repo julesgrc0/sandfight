@@ -56,6 +56,7 @@ pub mod online;
 pub mod pad_needs;
 pub mod parachute;
 pub mod particles;
+pub mod platform;
 pub mod quick_chat;
 pub mod reactions;
 pub mod reactions_view;
@@ -100,7 +101,7 @@ pub mod window_guard;
 pub fn run() {
     #[cfg(not(target_os = "emscripten"))]
     {
-        env_logger::init();
+        let _ = env_logger::try_init();
         deeplink::register_scheme();
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         if let Some(seconds) = bench::parse_seconds(&arguments) {
@@ -108,9 +109,7 @@ pub fn run() {
             return;
         }
         let mut app = app::App::new();
-        if let Some(link) = deeplink::launch_link(&arguments) {
-            app.open_join_link(&link);
-        }
+        app.follow_launch_link();
         while !app.rl.window_should_close() && !app.quit_requested() {
             app.frame();
         }
@@ -118,9 +117,7 @@ pub fn run() {
     #[cfg(target_os = "emscripten")]
     {
         let mut app = app::App::new();
-        if let Some(link) = web::web_launch_link() {
-            app.open_join_link(&link);
-        }
+        app.follow_launch_link();
         web::start(app);
     }
 }

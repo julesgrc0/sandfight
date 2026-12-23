@@ -59,6 +59,7 @@ use crate::online::{
 };
 use crate::pad_needs::{PadMoment, PadNeeds, useful_parts};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
+use crate::platform::{self, IS_MOBILE};
 use crate::quick_chat::{
     MenuInput, QuickChat, hotseat_sender, menu_layout, message_count, row_text,
 };
@@ -89,7 +90,7 @@ use crate::spectator::{
 };
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats, battle_lines};
-use crate::text_bridge::{NativeField, NativeText, encode_fields, merge};
+use crate::text_bridge::{NativeField, encode_fields, merge};
 use crate::theme::theme;
 use crate::time_shader::{TimeFrame, TimeScreen, time_look};
 use crate::time_view::{
@@ -192,42 +193,6 @@ fn timed<T>(rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     (result, ((rl.get_time() - start) * 1000.0) as f32)
 }
 
-#[cfg(target_os = "emscripten")]
-fn text_bridge_available() -> bool {
-    crate::web::text_bridge_available()
-}
-
-#[cfg(not(target_os = "emscripten"))]
-fn text_bridge_available() -> bool {
-    false
-}
-
-#[cfg(target_os = "emscripten")]
-fn read_text_bridge() -> Option<NativeText> {
-    crate::web::read_text_fields()
-}
-
-#[cfg(not(target_os = "emscripten"))]
-fn read_text_bridge() -> Option<NativeText> {
-    None
-}
-
-#[cfg(target_os = "emscripten")]
-fn show_text_bridge(fields: &str) {
-    crate::web::show_text_fields(fields);
-}
-
-#[cfg(not(target_os = "emscripten"))]
-fn show_text_bridge(_fields: &str) {}
-
-#[cfg(target_os = "emscripten")]
-fn hide_text_bridge() {
-    crate::web::hide_text_fields();
-}
-
-#[cfg(not(target_os = "emscripten"))]
-fn hide_text_bridge() {}
-
 fn stress_setup() -> LocalSetup {
     let mut setup = LocalSetup::new();
     setup.set_seat_count(4);
@@ -265,31 +230,11 @@ fn viewport_screen(layout: &Layout) -> (i32, i32) {
     (layout.viewport.w, layout.viewport.h)
 }
 
-#[cfg(target_os = "emscripten")]
-fn detect_coarse_pointer() -> bool {
-    crate::web::pointer_coarse()
-}
-
-#[cfg(not(target_os = "emscripten"))]
-fn detect_coarse_pointer() -> bool {
-    false
-}
-
 fn any_key_used(rl: &RaylibHandle) -> bool {
     ALL_KEYS.iter().any(|key| {
         let key = keyboard_key(*key);
         rl.is_key_down(key) || rl.is_key_pressed(key)
     })
-}
-
-#[cfg(target_os = "emscripten")]
-fn keyboard_declared() -> bool {
-    crate::web::keyboard_declared()
-}
-
-#[cfg(not(target_os = "emscripten"))]
-fn keyboard_declared() -> bool {
-    false
 }
 
 #[cfg(target_os = "emscripten")]
@@ -644,11 +589,12 @@ impl App {
     pub fn new() -> Self {
         let settings = settings::load();
         let mut builder = raylib::init();
+        let size = platform::initial_window_size(WINDOW_SIZE);
         builder
-            .size(WINDOW_SIZE.0, WINDOW_SIZE.1)
+            .size(size.0, size.1)
             .title("Sand Fight")
             .log_level(TraceLogLevel::LOG_WARNING);
-        if !IS_WEB {
+        if !IS_WEB && !IS_MOBILE {
             builder.resizable().highdpi();
         }
         if IS_WEB || settings.graphics.vsync {
@@ -672,7 +618,7 @@ impl App {
         sandbox.load(Scene::Animee, SandboxSize::Moyenne);
         let world_size = (sandbox.world().width(), sandbox.world().height());
         let screen = screen_size(&rl);
-        let coarse = detect_coarse_pointer();
+        let coarse = platform::pointer_coarse();
         ui_resources.set_coarse(coarse);
         let launch_theme = crate::calendar::launch_theme();
         let backdrop = Backdrop::new(
@@ -1017,6 +963,17 @@ impl App {
         }
     }
 
+    pub fn follow_launch_link(&mut self) {
+        let Some(link) =
+            platform::take_launch_link().and_then(|text| sf_net::JoinLink::parse(&text).ok())
+        else {
+            return;
+        };
+        self.leave_online();
+        self.end_playground();
+        self.open_join_link(&link);
+    }
+
     pub fn open_join_link(&mut self, link: &sf_net::JoinLink) {
         self.restart_screen_clock();
         self.screen = Screen::JoinForm;
@@ -1047,11 +1004,8 @@ impl App {
             return;
         };
         let link = net_backend::shared_link(code, &net_backend::default_server());
-        #[cfg(not(target_os = "emscripten"))]
-        let url = link.to_sf_url();
-        #[cfg(target_os = "emscripten")]
-        let url = link.to_web_url(&crate::web::page_base());
-        if self.rl.set_clipboard_text(&url).is_ok() {
+        let url = platform::invite_url(&link, platform::share_base().as_deref());
+        if platform::copy_text(&url) {
             self.link_copied_until = self.rl.get_time() + LINK_COPIED_SECONDS;
         }
     }
@@ -1310,6 +1264,9 @@ impl App {
             self.start_stress_match();
         }
         self.unlock_audio();
+        if IS_MOBILE {
+            self.follow_launch_link();
+        }
         self.update_backdrop();
         let reveal = self.reveal();
         self.ui.set_reveal(reveal);
@@ -1437,11 +1394,12 @@ impl App {
 
     fn detect_hardware(&mut self) {
         let key_used = any_key_used(&self.rl);
+        let attached = platform::hardware();
         let keyboard = self
             .keyboard
-            .update(keyboard_declared(), key_used, self.rl.get_time());
+            .update(attached.keyboard, key_used, self.rl.get_time());
         self.touch.set_hardware(Hardware {
-            gamepad: self.pad_state.connected,
+            gamepad: self.pad_state.connected || attached.gamepad,
             keyboard,
         });
     }
@@ -1575,7 +1533,7 @@ impl App {
     }
 
     fn read_native_fields(&mut self) {
-        let Some(text) = read_text_bridge() else {
+        let Some(text) = platform::read_text_fields() else {
             return;
         };
         let previous = std::mem::replace(&mut self.native_focus, text.focused);
@@ -1609,7 +1567,7 @@ impl App {
         ];
         let encoded = encode_fields(&fields);
         if self.native_fields.as_ref() != Some(&encoded) {
-            show_text_bridge(&encoded);
+            platform::show_text_fields(&fields);
             self.native_fields = Some(encoded);
         }
     }
@@ -1617,12 +1575,12 @@ impl App {
     fn hide_native_fields(&mut self) {
         if self.native_fields.take().is_some() {
             self.native_focus = None;
-            hide_text_bridge();
+            platform::hide_text_fields();
         }
     }
 
     fn frame_join_form(&mut self) {
-        let native = self.coarse && text_bridge_available();
+        let native = self.coarse && platform::text_fields_available();
         if native {
             self.join_editing = None;
             self.read_native_fields();
@@ -1767,12 +1725,8 @@ impl App {
         }
         match items[index].0 {
             MenuItem::Quit => {
-                #[cfg(target_os = "emscripten")]
-                crate::web::leave_page();
-                #[cfg(not(target_os = "emscripten"))]
-                {
-                    self.quit_requested = true;
-                }
+                platform::leave();
+                self.quit_requested = !IS_WEB && !IS_MOBILE;
             }
             item => self.dispatch(ScreenEvent::Menu(item)),
         }

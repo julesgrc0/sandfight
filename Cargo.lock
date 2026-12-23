@@ -2562,6 +2562,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf-android"
+version = "0.1.0"
+dependencies = [
+ "sf-app",
+]
+
+[[package]]
 name = "sf-app"
 version = "0.1.0"
 dependencies = [
