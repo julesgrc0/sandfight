@@ -39,6 +39,7 @@ use sf_game::{
     Flyover, FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
     Season, UNIT_HEIGHT, Unit, WeaponKind, cargo_bay_row, cargo_top, rope_center,
 };
+use sf_sim::Material;
 use std::cell::RefCell;
 
 const FOG_SIZE: u32 = 64;
@@ -62,6 +63,8 @@ const BURN_TINT: Rgba = Rgba {
 const BURN_TINT_AMOUNT: f32 = 0.25;
 const RIPPLE_ARC_WIDTH: i32 = 3;
 const ROPE_SLACK: f32 = 0.5;
+const ROPE_SAG_STEPS: u32 = 8;
+const ROPE_SAMPLE_CELLS: f32 = 0.25;
 const ROPE_SAG_PIECES: u32 = 8;
 const ROPE_MIN_THICKNESS: f32 = 2.0;
 const ROPE_OUTLINE: f32 = 1.0;
@@ -287,25 +290,63 @@ pub fn marker_points(center_x: i32, bottom_y: i32, zoom: f32, seconds: f32) -> [
     ]
 }
 
-pub fn rope_points(anchors: &[(f32, f32)], end: (f32, f32), free: f32) -> Vec<(f32, f32)> {
+pub fn rope_points(
+    anchors: &[(f32, f32)],
+    end: (f32, f32),
+    free: f32,
+    blocked: impl Fn((i32, i32)) -> bool,
+) -> Vec<(f32, f32)> {
     let mut points = anchors.to_vec();
     let Some(&last) = anchors.last() else {
         return points;
     };
-    let slack = free - (end.0 - last.0).hypot(end.1 - last.1);
-    if slack < ROPE_SLACK {
-        points.push(end);
-        return points;
+    let slack = free - segment_length(last, end);
+    if slack >= ROPE_SLACK {
+        let sagging = (1..=ROPE_SAG_STEPS)
+            .rev()
+            .map(|step| slack / 2.0 * step as f32 / ROPE_SAG_STEPS as f32)
+            .map(|depth| sag_curve(last, end, depth))
+            .find(|curve| stays_clear(last, curve, &blocked));
+        if let Some(curve) = sagging {
+            points.extend(curve);
+            return points;
+        }
     }
-    points.extend((1..=ROPE_SAG_PIECES).map(|piece| {
-        let t = piece as f32 / ROPE_SAG_PIECES as f32;
-        let sag = slack / 2.0 * 4.0 * t * (1.0 - t);
-        (
-            last.0 + (end.0 - last.0) * t,
-            last.1 + (end.1 - last.1) * t + sag,
-        )
-    }));
+    points.push(end);
     points
+}
+
+fn sag_curve(from: (f32, f32), to: (f32, f32), depth: f32) -> Vec<(f32, f32)> {
+    (1..=ROPE_SAG_PIECES)
+        .map(|piece| {
+            let t = piece as f32 / ROPE_SAG_PIECES as f32;
+            (
+                from.0 + (to.0 - from.0) * t,
+                from.1 + (to.1 - from.1) * t + depth * 4.0 * t * (1.0 - t),
+            )
+        })
+        .collect()
+}
+
+fn stays_clear(
+    start: (f32, f32),
+    curve: &[(f32, f32)],
+    blocked: impl Fn((i32, i32)) -> bool,
+) -> bool {
+    let mut from = start;
+    curve.iter().all(|&to| {
+        let samples = (segment_length(from, to) / ROPE_SAMPLE_CELLS)
+            .ceil()
+            .max(1.0) as u32;
+        let clear = (1..=samples).all(|sample| {
+            let t = sample as f32 / samples as f32;
+            let x = from.0 + (to.0 - from.0) * t;
+            let y = from.1 + (to.1 - from.1) * t;
+            !blocked((x.floor() as i32, y.floor() as i32))
+        });
+        from = to;
+        clear
+    })
 }
 
 fn segment_length(from: (f32, f32), to: (f32, f32)) -> f32 {
@@ -898,7 +939,12 @@ impl BattleView {
         });
         let end = (body.0 + ahead.0, body.1 + ahead.1);
         let length = drawn_rope_length(rope.free().to_f32(), last, body, end);
-        let mut points = rope_points(&anchors, end, length);
+        let world = game.world();
+        let mut points = rope_points(&anchors, end, length, |(x, y)| {
+            world.in_bounds(x, y)
+                && world.is_blocking(x, y)
+                && world.material(x, y) != Material::Body
+        });
         let progress = frame.effects.rope_progress();
         if progress < 1.0 {
             points = thrown_rope(&points, progress);
@@ -1865,14 +1911,35 @@ mod tests {
     #[test]
     fn rope_points_follow_the_anchors() {
         let anchors = [(10.5, 5.5), (20.5, 5.5)];
-        let taut = rope_points(&anchors, (20.5, 15.5), 10.2);
+        let taut = rope_points(&anchors, (20.5, 15.5), 10.2, |_| false);
         assert_eq!(taut, [(10.5, 5.5), (20.5, 5.5), (20.5, 15.5)]);
-        let slack = rope_points(&anchors, (28.5, 5.5), 14.0);
+        let slack = rope_points(&anchors, (28.5, 5.5), 14.0, |_| false);
         assert_eq!(slack.len(), 10);
         assert_eq!(&slack[..2], &anchors);
         assert_eq!(slack[5], (24.5, 8.5));
         assert_eq!(slack[9], (28.5, 5.5));
         assert!(slack[3].1 > 5.5 && slack[3].1 < 8.5);
+    }
+
+    #[test]
+    fn the_sag_stays_out_of_the_ground() {
+        let anchors = [(10.5, 5.5)];
+        let end = (30.5, 5.5);
+        let free = rope_points(&anchors, end, 40.0, |_| false);
+        assert!(free.iter().any(|point| point.1 > 12.0));
+        let floor = |(_, y): (i32, i32)| y >= 9;
+        let held = rope_points(&anchors, end, 40.0, floor);
+        assert!(held.len() > 2);
+        assert!(held.iter().any(|point| point.1 > 6.0));
+        for pair in held.windows(2) {
+            for sample in 0..=20 {
+                let t = sample as f32 / 20.0;
+                let y = pair[0].1 + (pair[1].1 - pair[0].1) * t;
+                assert!(y < 9.0, "{held:?}");
+            }
+        }
+        let tight = rope_points(&anchors, end, 40.0, |(_, y)| y >= 6);
+        assert_eq!(tight, [(10.5, 5.5), end]);
     }
 
     #[test]
@@ -1884,7 +1951,7 @@ mod tests {
         assert_eq!(drawn_rope_length(11.0, last, body, (10.0, 7.25)), 10.25);
         let taut = drawn_rope_length(8.0, last, body, (10.0, 7.25));
         assert_eq!(
-            rope_points(&[last], (10.0, 7.25), taut),
+            rope_points(&[last], (10.0, 7.25), taut, |_| false),
             [last, (10.0, 7.25)]
         );
     }

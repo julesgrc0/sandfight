@@ -1,9 +1,11 @@
 mod support;
 
 use proptest::prelude::*;
-use sf_core::{Fx, FxVec2, IRect, IVec2, Rng};
+use sf_core::{Angle, Fx, FxVec2, IRect, IVec2, Rng};
+use sf_game::path::line_walk;
 use sf_game::tuning::{
-    GRAPPLE_RANGE, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, POWER_TICKS, ROPE_MAX_ANCHORS, SEA_MARGIN,
+    GRAPPLE_RANGE, OUTSIDE_DAMAGE, OUTSIDE_DAMAGE_TICKS, POWER_TICKS, ROPE_MAX, ROPE_MAX_ANCHORS,
+    ROPE_MIN, ROPE_SLACK_MAX, SEA_MARGIN,
 };
 use sf_game::{
     Anchor, Buttons, Command, DevCommand, Game, GameEvent, GameSettings, MapSize, Motion, Phase,
@@ -93,7 +95,7 @@ fn the_hook_ignores_units() {
 
 #[test]
 fn the_hook_misses_beyond_its_range() {
-    let mut world = World::new(240, 240, 11);
+    let mut world = World::new(240, 320, 11);
     fill(&mut world, IRect::new(0, 20, 239, 23), Material::Rock);
     let up = FxVec2::new(Fx::ZERO, -Fx::ONE);
     let edge = 23 + GRAPPLE_RANGE;
@@ -650,4 +652,279 @@ fn a_roped_unit_is_never_stuck_away_from_a_wall() {
             );
         }
     }
+}
+
+fn roof(world: &mut World) {
+    let right = world.width() - 1;
+    fill(world, IRect::new(0, 4, right, 7), Material::Rock);
+}
+
+fn roped_at(world: &World, from: IVec2, degrees: i32) -> Option<(Unit, Rope)> {
+    let mut unit = Unit::new(0, 0, from, 100);
+    if blocked(world, unit.rect()) {
+        return None;
+    }
+    unit.motion = Motion::Roped;
+    let anchor = hook_point(world, unit.center(), Angle::from_degrees(degrees).dir())?;
+    let length = (rope_center(&unit) - point(anchor.cell))
+        .length()
+        .clamp(ROPE_MIN, ROPE_MAX);
+    let rope = Rope {
+        unit: 0,
+        anchors: vec![anchor],
+        length,
+    };
+    Some((unit, rope))
+}
+
+#[test]
+fn the_hook_reaches_further() {
+    assert_eq!(GRAPPLE_RANGE, 240);
+    assert_eq!(ROPE_MAX, Fx::from_int(260));
+    let mut world = World::new(320, 320, 11);
+    roof(&mut world);
+    let (unit, rope) = roped_at(&world, IVec2 { x: 100, y: 230 }, 90).expect("hooked");
+    assert!(rope.length > Fx::from_int(220), "{:?}", rope.length);
+    assert_eq!(rope.anchors[0].hook.y, 7);
+    assert!(unit.rect().min_y - rope.anchors[0].hook.y > 200);
+}
+
+#[test]
+fn standing_still_does_not_pay_out_the_rope() {
+    let mut world = World::new(240, 200, 11);
+    roof(&mut world);
+    fill(&mut world, IRect::new(0, 150, 239, 199), Material::Rock);
+    fill(&mut world, IRect::new(160, 100, 200, 149), Material::Rock);
+    for from in [
+        IVec2 { x: 60, y: 141 },
+        IVec2 { x: 180, y: 91 },
+        IVec2 { x: 155, y: 141 },
+    ] {
+        let (mut unit, mut rope) = roped_at(&world, from, 90).expect("hooked");
+        let start = unit.rect();
+        for _ in 0..600 {
+            tick(&world, &mut unit, &mut rope, down());
+            let slack = rope.free() - distance(&unit, &rope);
+            assert!(slack <= ROPE_SLACK_MAX + Fx::ONE, "{slack:?} {unit:?}");
+        }
+        assert_eq!(unit.rect(), start, "{from:?}");
+    }
+}
+
+fn down() -> RopeControl {
+    RopeControl {
+        down: true,
+        ..RopeControl::default()
+    }
+}
+
+#[test]
+fn a_hanging_unit_still_goes_down() {
+    let mut world = World::new(240, 320, 11);
+    roof(&mut world);
+    let mut unit = Unit::new(0, 0, IVec2 { x: 118, y: 20 }, 100);
+    unit.motion = Motion::Roped;
+    let cell = IVec2 { x: 120, y: 8 };
+    let mut rope = Rope {
+        unit: 0,
+        anchors: vec![Anchor {
+            cell,
+            hook: IVec2 { x: 120, y: 7 },
+            side: 0,
+        }],
+        length: (rope_center(&unit) - point(cell)).length(),
+    };
+    let start = unit.pos.y;
+    for _ in 0..240 {
+        tick(&world, &mut unit, &mut rope, down());
+    }
+    assert!(
+        unit.pos.y - start > Fx::from_int(150),
+        "{:?}",
+        unit.pos.y - start
+    );
+}
+
+fn scattered(seed: u64) -> World {
+    let mut rng = Rng::new(seed);
+    let mut world = World::new(400, 300, 11);
+    roof(&mut world);
+    fill(&mut world, IRect::new(0, 280, 399, 299), Material::Rock);
+    for _ in 0..rng.range_i32(10, 45) {
+        let x = rng.range_i32(0, 380);
+        let y = rng.range_i32(20, 260);
+        let width = rng.range_i32(1, 18);
+        let height = rng.range_i32(1, 18);
+        fill(
+            &mut world,
+            IRect::new(x, y, x + width - 1, y + height - 1),
+            Material::Rock,
+        );
+    }
+    for _ in 0..rng.range_i32(0, 12) {
+        let x = rng.range_i32(10, 390);
+        let length = rng.range_i32(10, 120);
+        fill(
+            &mut world,
+            IRect::new(x, 8, x + 1, 8 + length),
+            Material::Rock,
+        );
+    }
+    world
+}
+
+fn generated(seed: u64) -> World {
+    let settings = GameSettings {
+        terrain: TerrainMode::Generated,
+        ..calm_settings()
+    };
+    let mut world = sf_game::mapgen::generate(&settings, 2, seed);
+    roof(&mut world);
+    world
+}
+
+fn thrown(world: &World, rng: &mut Rng) -> Option<(Unit, Rope)> {
+    let mut best: Option<(Unit, Rope)> = None;
+    for _ in 0..200 {
+        let from = IVec2 {
+            x: rng.range_i32(20, world.width() - 30),
+            y: rng.range_i32(20, world.height() - 20),
+        };
+        let Some(found) = roped_at(world, from, rng.range_i32(30, 150)) else {
+            continue;
+        };
+        if best
+            .as_ref()
+            .is_none_or(|held| found.1.length > held.1.length)
+        {
+            best = Some(found);
+        }
+    }
+    best
+}
+
+fn crossings(world: &World, unit: &Unit, rope: &Rope) -> usize {
+    let free = |cell: IVec2| {
+        !world.in_bounds(cell.x, cell.y)
+            || !world.is_blocking(cell.x, cell.y)
+            || world.material(cell.x, cell.y) == Material::Body
+    };
+    let mut points: Vec<IVec2> = rope.anchors.iter().map(|anchor| anchor.cell).collect();
+    points.push(rope_center(unit).floor());
+    points
+        .windows(2)
+        .filter(|pair| !free(pair[0]) || !line_walk(pair[0], pair[1]).all(free))
+        .count()
+}
+
+#[test]
+fn the_rope_never_crosses_the_ground() {
+    let mut ropes = 0;
+    let mut ticks = 0;
+    let mut released = 0;
+    let mut violations = Vec::new();
+    for seed in 0..400 {
+        let world = if seed % 2 == 0 {
+            scattered(seed)
+        } else {
+            generated(seed)
+        };
+        let mut rng = Rng::new(seed ^ 0x5eed);
+        let Some((mut unit, mut rope)) = thrown(&world, &mut rng) else {
+            continue;
+        };
+        ropes += 1;
+        let mut control = RopeControl::default();
+        let mut remaining = 0;
+        for step in 0..900 {
+            if remaining == 0 {
+                let mask = rng.range_i32(0, 15);
+                control = RopeControl {
+                    left: mask & 1 != 0,
+                    right: mask & 2 != 0,
+                    up: mask & 4 != 0,
+                    down: mask & 8 != 0,
+                };
+                remaining = rng.range_i32(1, 90);
+            }
+            remaining -= 1;
+            if !step_rope(&mut rope, &mut unit, &world, control) {
+                released += 1;
+                break;
+            }
+            ticks += 1;
+            if crossings(&world, &unit, &rope) > 0 {
+                violations.push((seed, step, rope.anchors.len()));
+                break;
+            }
+        }
+    }
+    println!("ropes {ropes} ticks {ticks} released {released}");
+    assert!(ropes >= 350, "{ropes}");
+    assert!(
+        violations.is_empty(),
+        "{} {:?}",
+        violations.len(),
+        &violations[..violations.len().min(20)]
+    );
+    assert!(released * 50 <= ropes, "{released} of {ropes}");
+}
+
+#[test]
+fn a_rope_cut_by_new_ground_lets_go() {
+    let mut world = World::new(400, 300, 11);
+    roof(&mut world);
+    let (mut unit, mut rope) = roped_at(&world, IVec2 { x: 200, y: 200 }, 90).expect("hooked");
+    tick(&world, &mut unit, &mut rope, RopeControl::default());
+    fill(&mut world, IRect::new(60, 100, 340, 103), Material::Rock);
+    assert!(!step_rope(
+        &mut rope,
+        &mut unit,
+        &world,
+        RopeControl::default()
+    ));
+}
+
+#[test]
+fn ground_appearing_across_the_rope_never_leaves_it_inside() {
+    let mut wrapped = 0;
+    let mut released = 0;
+    for seed in 0..200 {
+        let mut world = scattered(seed);
+        let mut rng = Rng::new(seed ^ 0xfa11);
+        let Some((mut unit, mut rope)) = thrown(&world, &mut rng) else {
+            continue;
+        };
+        for step in 0..600 {
+            if step % 60 == 30 {
+                let cell = rope.anchors.last().expect("anchor").cell;
+                let center = rope_center(&unit).floor();
+                let x = (cell.x + center.x) / 2;
+                let y = (cell.y + center.y) / 2;
+                let half = rng.range_i32(0, 30);
+                let slab = IRect::new((x - half).max(0), y, (x + half).min(world.width() - 1), y);
+                if !slab_touches(&slab, unit.rect()) {
+                    fill(&mut world, slab, Material::Rock);
+                }
+            }
+            if !step_rope(&mut rope, &mut unit, &world, down()) {
+                released += 1;
+                break;
+            }
+            wrapped += usize::from(rope.anchors.len() > 1);
+            assert_eq!(
+                crossings(&world, &unit, &rope),
+                0,
+                "seed {seed} step {step}"
+            );
+        }
+    }
+    assert!(wrapped > 0 && released > 0, "{wrapped} {released}");
+}
+
+fn slab_touches(slab: &IRect, rect: IRect) -> bool {
+    slab.min_x <= rect.max_x
+        && slab.max_x >= rect.min_x
+        && slab.min_y <= rect.max_y
+        && slab.max_y >= rect.min_y
 }
