@@ -11,7 +11,7 @@ export interface TextField {
 export interface TextBridge {
 	show(fields: TextField[]): void;
 	hide(): void;
-	read(): { focused: number; values: string[]; submitted: boolean } | null;
+	read(): { focused: number; values: string[] } | null;
 }
 
 type Size = { width: number; height: number };
@@ -68,7 +68,6 @@ export function createTextBridge(options: Options): { bridge: TextBridge; remove
 	const view = options.window;
 	let inputs: HTMLInputElement[] = [];
 	let limits: number[] = [];
-	let submitted = false;
 	let lift = 0;
 
 	const focused = () => inputs.indexOf(page.activeElement as HTMLInputElement);
@@ -116,7 +115,6 @@ export function createTextBridge(options: Options): { bridge: TextBridge; remove
 		}
 		inputs = [];
 		limits = [];
-		submitted = false;
 	};
 
 	const show = (fields: TextField[]) => {
@@ -143,13 +141,10 @@ export function createTextBridge(options: Options): { bridge: TextBridge; remove
 
 	const read = () => {
 		if (inputs.length === 0) return null;
-		const reply = {
+		return {
 			focused: focused(),
-			values: inputs.map((input) => input.value),
-			submitted
+			values: inputs.map((input) => input.value)
 		};
-		submitted = false;
-		return reply;
 	};
 
 	const onKey = (event: KeyboardEvent) => {
@@ -160,7 +155,6 @@ export function createTextBridge(options: Options): { bridge: TextBridge; remove
 		const submits = event.key === 'Enter' && !event.isComposing && event.keyCode !== 229;
 		if (!submits && event.key !== 'Escape') return;
 		event.preventDefault();
-		if (submits) submitted = true;
 		target.blur();
 	};
 

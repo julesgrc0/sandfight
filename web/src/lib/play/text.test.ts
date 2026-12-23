@@ -155,10 +155,10 @@ describe('createTextBridge', () => {
 		inputs[1].type_('héhé');
 		expect(inputs[1].value).toBe('héh');
 		bridge.show(FIELDS);
-		expect(bridge.read()).toEqual({ focused: 1, values: ['', 'héh'], submitted: false });
+		expect(bridge.read()).toEqual({ focused: 1, values: ['', 'héh'] });
 	});
 
-	it('blurs on Enter, reports it once and hands the focus back', async () => {
+	it('blurs on Enter and hands the focus back', () => {
 		vi.useFakeTimers();
 		const { bridge, inputs, press, canvas, page } = setup();
 		bridge.show(FIELDS);
@@ -168,8 +168,7 @@ describe('createTextBridge', () => {
 		expect(page.activeElement).toBeNull();
 		vi.runAllTimers();
 		expect(canvas.focus).toHaveBeenCalledOnce();
-		expect(bridge.read()?.submitted).toBe(true);
-		expect(bridge.read()?.submitted).toBe(false);
+		expect(bridge.read()).toEqual({ focused: -1, values: ['', 'Joueur'] });
 		vi.useRealTimers();
 	});
 
@@ -187,7 +186,6 @@ describe('createTextBridge', () => {
 			expect(event.stopImmediatePropagation).not.toHaveBeenCalled();
 			vi.runAllTimers();
 			expect(canvas.focus).toHaveBeenCalledOnce();
-			expect(bridge.read()?.submitted).toBe(false);
 			vi.useRealTimers();
 		}
 	);
@@ -201,14 +199,13 @@ describe('createTextBridge', () => {
 		expect(page.activeElement).toBe(inputs[0]);
 	});
 
-	it('closes the field on Escape without submitting', () => {
+	it('closes the field on Escape', () => {
 		const { bridge, inputs, press, page } = setup();
 		bridge.show(FIELDS);
 		inputs[0].focus();
 		const event = press('keydown', inputs[0], 'Escape');
 		expect(event.stopImmediatePropagation).toHaveBeenCalled();
 		expect(page.activeElement).toBeNull();
-		expect(bridge.read()?.submitted).toBe(false);
 	});
 
 	it('ignores Enter while composing', () => {
@@ -217,7 +214,6 @@ describe('createTextBridge', () => {
 		inputs[0].focus();
 		press('keydown', inputs[0], 'Enter', true);
 		expect(page.activeElement).toBe(inputs[0]);
-		expect(bridge.read()?.submitted).toBe(false);
 	});
 
 	it('ignores the Enter that Safari sends to end a composition', () => {

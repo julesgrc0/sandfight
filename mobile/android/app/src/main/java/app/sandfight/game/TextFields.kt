@@ -98,7 +98,6 @@ private class ByteLimit(private val maxBytes: Int) : InputFilter {
 internal class TextFields(private val activity: Activity, private val hardware: Hardware) {
     private val lock = Any()
     private val values = ArrayList<String>()
-    private var submitted = false
 
     @Volatile
     private var focusedIndex = -1
@@ -170,10 +169,7 @@ internal class TextFields(private val activity: Activity, private val hardware: 
         inputs.clear()
         specs = emptyList()
         focusedIndex = -1
-        synchronized(lock) {
-            values.clear()
-            submitted = false
-        }
+        synchronized(lock) { values.clear() }
     }
 
     fun dismiss() {
@@ -186,12 +182,10 @@ internal class TextFields(private val activity: Activity, private val hardware: 
 
     fun read(): String = synchronized(lock) {
         if (values.isEmpty()) return@synchronized ""
-        val reply = JSONObject()
+        JSONObject()
             .put("focused", focusedIndex)
             .put("values", JSONArray(values))
-            .put("submitted", submitted)
-        submitted = false
-        reply.toString()
+            .toString()
     }
 
     private fun add(layer: FrameLayout, spec: FieldSpec) {
@@ -226,10 +220,7 @@ internal class TextFields(private val activity: Activity, private val hardware: 
             place()
         }
         input.setOnEditorActionListener { _, _, event ->
-            if (event == null || event.action == KeyEvent.ACTION_DOWN) {
-                synchronized(lock) { submitted = true }
-                dismiss()
-            }
+            if (event == null || event.action == KeyEvent.ACTION_DOWN) dismiss()
             true
         }
         inputs.add(input)

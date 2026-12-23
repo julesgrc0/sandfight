@@ -122,7 +122,7 @@ sequenceDiagram
     J->>P: show(champs), après le dessin de l'écran
     C->>P: saisie dans l'input touché
     J->>P: read()
-    P->>J: champ actif, valeurs, validation
+    P->>J: champ actif, valeurs
     J->>P: hide(), en quittant l'écran
 ```
 

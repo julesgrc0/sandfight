@@ -25,14 +25,12 @@ fn serialize_rect<S: Serializer>(rect: &Rect, serializer: S) -> Result<S::Ok, S:
 pub struct NativeText {
     pub focused: Option<usize>,
     pub values: Vec<String>,
-    pub submitted: bool,
 }
 
 #[derive(Deserialize)]
 struct Reply {
     focused: i64,
     values: Vec<String>,
-    submitted: bool,
 }
 
 pub fn encode_fields(fields: &[NativeField]) -> String {
@@ -47,7 +45,6 @@ pub fn decode_text(reply: &str) -> Option<NativeText> {
     Some(NativeText {
         focused,
         values: reply.values,
-        submitted: reply.submitted,
     })
 }
 
@@ -101,15 +98,14 @@ mod tests {
     #[test]
     fn a_reply_is_read() {
         assert_eq!(
-            decode_text(r#"{"focused":1,"values":["a","é"],"submitted":true}"#),
+            decode_text(r#"{"focused":1,"values":["a","é"]}"#),
             Some(NativeText {
                 focused: Some(1),
                 values: vec!["a".to_string(), "é".to_string()],
-                submitted: true,
             })
         );
         assert_eq!(
-            decode_text(r#"{"focused":-1,"values":[],"submitted":false}"#).map(|text| text.focused),
+            decode_text(r#"{"focused":-1,"values":[]}"#).map(|text| text.focused),
             Some(None)
         );
     }
