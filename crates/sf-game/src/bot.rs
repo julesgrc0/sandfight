@@ -1,4 +1,5 @@
 use crate::bot_grapple::Swing;
+use crate::bot_persona::Personality;
 use crate::bot_planner::{PlanJob, shot_is_safe};
 use crate::bot_terrain::{Environment, LANDING_MAX_TICKS, Threat, distance, facing_button};
 use crate::bot_time::{
@@ -191,6 +192,7 @@ pub struct TurnPlan {
 pub struct Bot {
     pub player: u8,
     pub level: BotLevel,
+    personality: Personality,
     rng: Rng,
     simulated_ticks: u32,
     pill_chance: (u32, u32),
@@ -279,6 +281,7 @@ impl Bot {
         Bot {
             player,
             level,
+            personality: Personality::for_seat(player, seed),
             rng: Rng::new(seed),
             simulated_ticks: 0,
             pill_chance: PILL_CHANCE,
@@ -291,6 +294,15 @@ impl Bot {
     pub fn with_pill_chance(mut self, num: u32, den: u32) -> Bot {
         self.pill_chance = (num, den);
         self
+    }
+
+    pub fn with_personality(mut self, personality: Personality) -> Bot {
+        self.personality = personality;
+        self
+    }
+
+    pub fn personality(&self) -> Personality {
+        self.personality
     }
 
     pub fn state(&self) -> BotState {
