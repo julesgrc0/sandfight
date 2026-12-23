@@ -740,6 +740,11 @@ impl UiResources {
         ) {
             actions.push(BuildAction::Done);
         }
+        if let Some(rect) = layout.build_pause()
+            && self.icon_button(d, &rect, Icon::Pause, false, scale)
+        {
+            actions.push(BuildAction::Pause);
+        }
         d.gui_unlock();
         self.dense.set(false);
         actions
@@ -1394,6 +1399,7 @@ pub enum BuildAction {
     Paint,
     Erase,
     SetBrush(i32),
+    Pause,
     Done,
 }
 
@@ -1546,6 +1552,11 @@ impl UiResources {
         let done = span(&layout.controls[0], &layout.controls[2]);
         if self.press(d, bounds(&done), ("Terminé", None), Emphasis::Primary, true) {
             actions.push(BuildAction::Done);
+        }
+        if let Some(rect) = layout.build_pause()
+            && self.icon_button(d, &rect, Icon::Pause, false, scale)
+        {
+            actions.push(BuildAction::Pause);
         }
         d.gui_unlock();
         self.dense.set(false);

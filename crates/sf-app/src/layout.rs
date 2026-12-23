@@ -44,6 +44,7 @@ pub struct FloatingBar {
     pub group: Rect,
     pub timer: Rect,
     pub done: Rect,
+    pub pause: Rect,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -237,6 +238,11 @@ pub struct Layout {
 }
 
 impl Layout {
+    pub fn build_pause(&self) -> Option<Rect> {
+        self.fold?;
+        Some(self.floating.map_or(self.tools[2], |bar| bar.pause))
+    }
+
     pub fn over_floating(&self, p: (f32, f32)) -> bool {
         self.floating.is_some_and(|bar| bar.group.contains(p))
     }
@@ -337,11 +343,18 @@ impl Layout {
             let h = row;
             let done_x = screen.0 - gap - done_w;
             let timer_x = done_x - gap - timer_w;
+            let pause_x = timer_x - gap - h;
             FloatingBar {
                 group: Rect {
-                    x: timer_x,
+                    x: pause_x,
                     y,
-                    w: screen.0 - gap - timer_x,
+                    w: screen.0 - gap - pause_x,
+                    h,
+                },
+                pause: Rect {
+                    x: pause_x,
+                    y,
+                    w: h,
                     h,
                 },
                 timer: Rect {
@@ -801,6 +814,52 @@ mod tests {
         }
         let open = layout((844, 390), 13, true, PanelView::default());
         assert!(open.floating.is_none());
+    }
+
+    const PHONES: [(i32, i32); 5] = [(568, 320), (667, 375), (844, 390), (932, 430), (1280, 720)];
+
+    #[test]
+    fn the_build_screen_offers_a_pause_button_on_touch_screens() {
+        for screen in PHONES {
+            let l = layout(screen, 10, true, PanelView::default());
+            let pause = l.build_pause().expect("pause");
+            assert!(pause.x >= 0 && pause.x + pause.w <= l.panel.w, "{screen:?}");
+            assert!(pause.y >= 0 && pause.y + pause.h <= screen.1, "{screen:?}");
+            assert_eq!((pause.w, pause.h), (l.tools[0].w, l.tools[0].h));
+            assert_eq!(pause.y, l.tools[0].y);
+            let others = l.materials.iter().chain([
+                &l.tools[0],
+                &l.tools[1],
+                &l.brush_slider,
+                &l.controls[0],
+            ]);
+            for other in others {
+                assert!(!pause.intersects(other), "{screen:?} {other:?}");
+            }
+            assert!(l.over_ui((pause.x as f32 + 1.0, pause.y as f32 + 1.0), false));
+        }
+        assert_eq!(
+            layout((1280, 720), 10, false, PanelView::default()).build_pause(),
+            None
+        );
+    }
+
+    #[test]
+    fn a_folded_build_panel_keeps_the_pause_button() {
+        for screen in PHONES {
+            let l = layout(screen, 10, true, view(0, true));
+            let bar = l.floating.unwrap();
+            let fold = l.fold.unwrap();
+            let pause = l.build_pause().expect("pause");
+            assert_eq!(pause, bar.pause);
+            assert_eq!((pause.w, pause.h), (bar.done.h, bar.done.h));
+            assert!(pause.x >= 0 && pause.x + pause.w <= screen.0, "{screen:?}");
+            assert!(pause.y >= 0 && pause.y + pause.h <= screen.1, "{screen:?}");
+            for other in [bar.timer, bar.done, fold] {
+                assert!(!pause.intersects(&other), "{screen:?} {other:?}");
+            }
+            assert!(l.over_floating((pause.x as f32 + 1.0, pause.y as f32 + 1.0)));
+        }
     }
 
     #[test]

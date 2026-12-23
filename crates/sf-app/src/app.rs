@@ -2966,6 +2966,7 @@ impl App {
                 BuildAction::Paint => run.brush.tool = Tool::Paint(run.material),
                 BuildAction::Erase => run.brush.tool = Tool::Erase,
                 BuildAction::SetBrush(radius) => run.brush.set_radius(radius),
+                BuildAction::Pause => return Some(ScreenEvent::Pause),
                 BuildAction::Done => match run.source.as_mut() {
                     Some(MatchSource::Online(online)) => online.submit_zone(),
                     _ => run.build.as_mut()?.finish_current(),
