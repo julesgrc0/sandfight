@@ -52,6 +52,7 @@ jobs:
           path: target/web-dist
 
   site:
+    needs: web
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -63,3 +64,17 @@ jobs:
         run: bun install --frozen-lockfile
       - name: verify
         run: bun run verify
+      - uses: actions/download-artifact@v8
+        with:
+          name: web-dist
+          path: web/static/game
+      - name: site build with the game
+        run: bun run build
+      - name: browser
+        run: bunx playwright install --with-deps chromium
+      - name: play page end to end
+        run: |
+          bun run preview --port 4173 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
+          timeout 60 sh -c 'until curl -sf -o /dev/null http://localhost:4173/play; do sleep 1; done'
+          bun run test:e2e
+          bun run test:stage

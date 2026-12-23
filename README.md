@@ -41,6 +41,8 @@ Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il e
 - `cargo xtask site --release` construit le jeu web et le site dans `web/build` ; `BASE_PATH`, `PUBLIC_SITE_URL` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et les liens.
 - Crédits des ressources open source : page `https://<owner>.github.io/<repo>/credits`, données dans `web/src/lib/credits.ts`.
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
+- Sur téléphone, la page de jeu demande la rotation en portrait, ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir ARCHITECTURE).
+- Contrôle de la page avec le vrai jeu : `cargo xtask site --release`, puis dans web/ `bun run preview`, `bun run test:e2e` et `bun run test:stage` (la CI les lance ; navigateur : `bunx playwright install --with-deps chromium`).
 
 ## Rejoindre une partie
 

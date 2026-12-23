@@ -86,8 +86,51 @@ stateDiagram-v2
 - Menu principal : Jouer, Réglages, Quitter (plus Développement en natif debug). Sous-menu Jouer : Locale, En ligne, Bac à sable. Sous-menu En ligne : Héberger, Rejoindre.
 - Réglages : quatre onglets Général (volume Coupe, 25, 50, 75, 100 pour cent, défaut 75), Graphismes (préréglages Économie, Équilibré, Qualité, Ultra puis options), Clavier, Manette. Fichier JSON versionné avec `#[serde(default)]` partout ; natif : écriture atomique dans le dossier de configuration ; web : `localStorage` clé `sandfight.settings`. Les réglages graphiques ne touchent jamais l'état de jeu : deux joueurs avec des réglages différents restent synchronisés.
 - Mise en page : `menu_plan.rs` (blocs Joueurs et Règles en deux colonnes quand deux colonnes de 208 unités tiennent en largeur), `compact_plan.rs` (écran compact : moins de 240 unités de haut ou 360 de large, barre du haut, onglets, grilles de deux colonnes), `fit.rs` (texte garde, coupe en deux lignes au dernier espace qui tient, sinon tronque avec "..." ; le test `every_static_label_fits_its_box` garantit que les libelles statiques tiennent à 800x600 ; les options à choix qui ne tiennent pas côte à côte deviennent un sélecteur à flèches).
-- Tactile : boutons de menu de 22 unités (44 px CSS à l'échelle 2), écarts de 4 unités ; échelle d'interface 2 des 960 x 600 ; sur le web le canvas suit la taille CSS à chaque image (`resize.rs`), l'écran de rotation s'affiche en portrait sur pointeur grossier. Les titres d'écran sont posés sur une plaque (carte) et le libellé de la courbe de tir est court.
+- Tactile : boutons de menu de 22 unités (44 px CSS à l'échelle 2), écarts de 4 unités ; échelle d'interface 2 des 960 x 600 ; sur le web la taille vient de la page (voir Page de jeu). Les titres d'écran sont posés sur une plaque (carte) et le libellé de la courbe de tir est court.
 - Style : cartes avec bordure de 2 unités et ombre dure de 4, boutons dessinés par `widget_style.rs` (survol, appui, désactivé, focus), icônes Lucide, police pixel en facteur entier. Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s.
+
+## Page de jeu (web)
+
+La page `/play` (`web/src/routes/play/+page.svelte`) charge le jeu dans un canvas qui remplit la fenêtre. Ses états viennent de `stage.ts` (`stageOf`) à partir de la phase du chargement et de l'orientation ; la demande de rotation ne masque jamais le chargement ni une erreur.
+
+```mermaid
+stateDiagram-v2
+    [*] --> loading
+    loading --> playing : postRun du module
+    loading --> error : script introuvable ou abandon du module
+    playing --> error : abandon du module
+    playing --> rotate : portrait
+    rotate --> playing : paysage
+```
+
+- Portrait : `PORTRAIT_QUERY` = `(max-aspect-ratio: 4/5) and (pointer: coarse)` (`mobile.ts`) ; une fenêtre tactile presque carrée et un ordinateur à souris ne voient pas la demande. En portrait le canvas garde une taille en paysage (`stageSize`), si bien que la rotation ne redimensionne pas le jeu.
+- Taille CSS : la page seule la décide. Elle la pose sur le conteneur du canvas (GLFW efface `style.width` et `style.height` du canvas lui-même) après `resize`, `visualViewport`, changement d'orientation ou `focusout`, et ne mesure pas tant qu'un champ de texte est actif, pour que le clavier du téléphone ne redimensionne pas le jeu.
+- Taille en pixels : `web.rs` seul la change, en pixels CSS (la fenêtre raylib n'est `resizable` qu'en natif). À chaque image `ResizeGate` (`resize.rs`) lit la taille CSS et n'appelle `set_window_size` qu'une fois la même taille vue deux images de suite.
+- Premier toucher : plein écran, puis verrouillage en paysage s'il est accordé ; un refus est ignoré.
+- Boutons de souris (`buttons.ts`) : GLFW n'écoute le relâchement que sur le canvas. Un bouton pressé sur le canvas et relâché ailleurs, ou encore tenu quand la fenêtre perd le focus, reçoit un `mouseup` synthétique sur le canvas.
+- Autres gardes : `splitLiftedTouches` (un `touchend` par doigt levé), `lockViewport` (pas de zoom), `trackAudioContexts` et `leaveAction` (son coupé et page rechargée en quittant).
+
+### Clavier du téléphone
+
+Le jeu dessine ses champs de texte ; iOS n'ouvre son clavier que pour un vrai champ touché. Sur l'écran Rejoindre, avec un pointeur grossier et le pont présent, `text_bridge.rs` encode les champs (rectangle, libellé, valeur, longueur en octets) et `sf_net.js` les passe à `window.sandfightText` (`text.ts`), qui pose des `<input>` transparents par-dessus.
+
+```mermaid
+sequenceDiagram
+    participant J as Jeu (app.rs)
+    participant P as Page (text.ts)
+    participant C as Clavier du téléphone
+    J->>P: show(champs), après le dessin de l'écran
+    C->>P: saisie dans l'input touché
+    J->>P: read()
+    P->>J: champ actif, valeurs, validation
+    J->>P: hide(), en quittant l'écran
+```
+
+La page coupe la valeur à la limite en octets, arrête les touches des inputs avant qu'elles n'atteignent le jeu, ferme le clavier sur Entrée, Échap ou un toucher hors d'un champ, rend le focus au canvas et remonte la scène quand le clavier cacherait le champ actif. Sinon (natif, souris) la saisie reste celle de raygui.
+
+### Matériel
+
+En mode de commandes tactiles automatique, la manette à l'écran se cache devant une manette ou un clavier (`hardware.rs`), et le toucher suivant le débranchement la remontre. La manette est celle que raylib voit (un navigateur ne la signale qu'après un premier appui sur un bouton). Le clavier est présent pendant 60 s après la dernière touche, ou tant que la page le déclare par `window.sandfightHardware.keyboard` (aucun code du dépôt ne le pose). Les modes Toujours et Jamais ignorent le matériel.
 
 ## Déroulé d'une partie
 
