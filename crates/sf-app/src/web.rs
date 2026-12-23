@@ -1,6 +1,6 @@
 use crate::app::App;
 use crate::deeplink::link_from_hash;
-use crate::resize::resize_target;
+use crate::resize::ResizeGate;
 use sf_net::JoinLink;
 use std::ffi::{CStr, c_char};
 use std::os::raw::{c_int, c_void};
@@ -28,10 +28,15 @@ unsafe extern "C" {
     );
 }
 
+struct WebLoop {
+    app: App,
+    resize: ResizeGate,
+}
+
 unsafe extern "C" fn frame_trampoline(arg: *mut c_void) {
-    let app = unsafe { &mut *(arg as *mut App) };
-    crate::web::follow_canvas_size(app);
-    app.frame();
+    let web = unsafe { &mut *(arg as *mut WebLoop) };
+    follow_canvas_size(web);
+    web.app.frame();
 }
 
 const INITIAL_PAGE_STRING: usize = 256;
@@ -107,13 +112,11 @@ pub fn canvas_css_size() -> Option<(f64, f64)> {
     (status == 0).then_some((width, height))
 }
 
-pub fn follow_canvas_size(app: &mut App) {
-    let Some(css) = canvas_css_size() else {
-        return;
-    };
-    let current = (app.rl.get_screen_width(), app.rl.get_screen_height());
-    if let Some((width, height)) = resize_target(css, current) {
-        app.rl.set_window_size(width, height);
+fn follow_canvas_size(web: &mut WebLoop) {
+    let rl = &mut web.app.rl;
+    let current = (rl.get_screen_width(), rl.get_screen_height());
+    if let Some((width, height)) = web.resize.update(canvas_css_size(), current) {
+        rl.set_window_size(width, height);
     }
 }
 
@@ -124,7 +127,10 @@ pub fn set_frame_divisor(divisor: i32) {
 }
 
 pub fn start(app: App) {
-    let app = Box::into_raw(Box::new(app));
-    unsafe { emscripten_set_main_loop_arg(frame_trampoline, app as *mut c_void, 0, false) };
-    unsafe { &mut *app }.apply_graphics();
+    let web = Box::into_raw(Box::new(WebLoop {
+        app,
+        resize: ResizeGate::default(),
+    }));
+    unsafe { emscripten_set_main_loop_arg(frame_trampoline, web as *mut c_void, 0, false) };
+    unsafe { &mut *web }.app.apply_graphics();
 }

@@ -12,14 +12,16 @@
 		lockViewport,
 		splitLiftedTouches
 	} from '#lib/play/mobile.ts';
+	import { lockLandscape, stageOf, stageSize, type Phase } from '#lib/play/stage.ts';
 
-	type Phase = 'loading' | 'playing' | 'error';
-
+	let container: HTMLDivElement;
 	let canvas: HTMLCanvasElement;
 	let phase = $state<Phase>('loading');
 	let progress = $state(0);
 	let message = $state('');
 	let portrait = $state(false);
+	let size = $state<{ width: number; height: number }>();
+	let stage = $derived(stageOf(phase, portrait));
 
 	const quit = () => {
 		location.href = resolve('/');
@@ -51,15 +53,21 @@
 		const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
 		const unlockViewport = viewport ? lockViewport(viewport) : () => {};
 		const orientation = window.matchMedia(PORTRAIT_QUERY);
-		portrait = orientation.matches;
-		const onOrientation = (event: MediaQueryListEvent) => {
-			portrait = event.matches;
+		const measure = () => {
+			if (document.activeElement?.matches('input, textarea, [contenteditable]')) return;
+			portrait = orientation.matches;
+			size = stageSize(container.clientWidth, container.clientHeight, portrait);
 		};
-		orientation.addEventListener('change', onOrientation);
+		const measureSoon = () => setTimeout(measure);
+		measure();
+		orientation.addEventListener('change', measure);
+		window.addEventListener('resize', measure);
+		window.visualViewport?.addEventListener('resize', measure);
+		window.addEventListener('focusout', measureSoon);
 		const onFirstTouch = (event: Event) => {
 			if (!event.isTrusted) return;
 			window.removeEventListener('touchend', onFirstTouch, true);
-			enterFullscreen(document.documentElement);
+			enterFullscreen(document.documentElement, () => lockLandscape(screen.orientation));
 		};
 		window.addEventListener('touchend', onFirstTouch, true);
 
@@ -97,7 +105,10 @@
 		return () => {
 			window.removeEventListener('keydown', onKeydown, true);
 			window.removeEventListener('touchend', onFirstTouch, true);
-			orientation.removeEventListener('change', onOrientation);
+			orientation.removeEventListener('change', measure);
+			window.removeEventListener('resize', measure);
+			window.visualViewport?.removeEventListener('resize', measure);
+			window.removeEventListener('focusout', measureSoon);
 			unsplit();
 			unlockViewport();
 			audio.silence();
@@ -108,17 +119,24 @@
 </script>
 
 <div
-	class="fixed inset-0 touch-none overscroll-none bg-black select-none [-webkit-touch-callout:none]"
+	bind:this={container}
+	class="fixed inset-0 touch-none overflow-hidden overscroll-none bg-black select-none [-webkit-touch-callout:none]"
 >
-	<canvas
-		id="canvas"
-		bind:this={canvas}
-		tabindex="-1"
-		oncontextmenu={(event) => event.preventDefault()}
-		class="absolute inset-0 block h-full w-full touch-none"
-	></canvas>
+	<div
+		class="absolute top-0 left-0 h-full w-full"
+		style:width={size && `${size.width}px`}
+		style:height={size && `${size.height}px`}
+	>
+		<canvas
+			id="canvas"
+			bind:this={canvas}
+			tabindex="-1"
+			oncontextmenu={(event) => event.preventDefault()}
+			class="block h-full w-full touch-none outline-none [image-rendering:pixelated]"
+		></canvas>
+	</div>
 
-	{#if portrait}
+	{#if stage === 'rotate'}
 		<div
 			class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-base-100 pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1.5rem,env(safe-area-inset-left))] text-center"
 			role="alert"
@@ -128,9 +146,9 @@
 		</div>
 	{/if}
 
-	{#if phase !== 'playing'}
+	{#if stage === 'loading' || stage === 'error'}
 		<div class="absolute inset-0 flex items-center justify-center bg-base-100/90 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
-			{#if phase === 'loading'}
+			{#if stage === 'loading'}
 				<div class="flex w-full max-w-md flex-col gap-4 text-center">
 					<p class="text-2xl">Chargement...</p>
 					<progress class="progress progress-primary w-full" value={progress} max="100"

@@ -30,6 +30,16 @@ describe('enterFullscreen', () => {
 		expect(enterFullscreen({})).toBe(false);
 	});
 
+	it('runs the follow-up once fullscreen is granted, never after a refusal', async () => {
+		const granted = vi.fn();
+		const refused = vi.fn();
+		enterFullscreen({ requestFullscreen: () => Promise.resolve() }, granted);
+		enterFullscreen({ requestFullscreen: () => Promise.reject(new Error('refused')) }, refused);
+		await new Promise((done) => setTimeout(done));
+		expect(granted).toHaveBeenCalledOnce();
+		expect(refused).not.toHaveBeenCalled();
+	});
+
 	it('ignores a refused request', async () => {
 		const requestFullscreen = vi.fn(() => Promise.reject(new Error('refused')));
 		expect(enterFullscreen({ requestFullscreen })).toBe(true);

@@ -15,9 +15,12 @@ export function lockViewport(meta: ViewportMeta, locked: string = GAME_VIEWPORT)
 	};
 }
 
-export function enterFullscreen(target: FullscreenTarget): boolean {
+export function enterFullscreen(target: FullscreenTarget, granted: () => void = () => {}): boolean {
 	if (typeof target.requestFullscreen !== 'function') return false;
-	target.requestFullscreen().catch(() => {});
+	target
+		.requestFullscreen()
+		.then(granted)
+		.catch(() => {});
 	return true;
 }
 

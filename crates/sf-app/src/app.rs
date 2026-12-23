@@ -578,10 +578,9 @@ impl App {
         builder
             .size(WINDOW_SIZE.0, WINDOW_SIZE.1)
             .title("Sand Fight")
-            .resizable()
             .log_level(TraceLogLevel::LOG_WARNING);
         if !IS_WEB {
-            builder.highdpi();
+            builder.resizable().highdpi();
         }
         if IS_WEB || settings.graphics.vsync {
             builder.vsync();

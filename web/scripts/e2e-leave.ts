@@ -3,6 +3,7 @@ import { chromium } from 'playwright';
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
 
 const browser = await chromium.launch({
+	executablePath: process.env.CHROMIUM_PATH || undefined,
 	args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader']
 });
 const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
