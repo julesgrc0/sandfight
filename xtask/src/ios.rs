@@ -132,6 +132,7 @@ pub fn compile_args(
         "-O2",
         "-fno-strict-aliasing",
         "-Werror=implicit-function-declaration",
+        "-ferror-limit=0",
     ]);
     args.extend(strings(&RAYLIB_DEFINES));
     args.extend(raylib.defines.iter().cloned());
@@ -248,6 +249,8 @@ pub fn rustflags(library_directory: &Path, slice: &Path) -> String {
         ]);
     }
     flags.extend(strings(&[
+        "-C",
+        "link-arg=-lobjc",
         "-C",
         "link-arg=-Wl,-rpath,@executable_path/Frameworks",
     ]));
@@ -400,18 +403,32 @@ fn raylib_sources(sdk: &Sdk) -> Result<Raylib> {
     raylib_from_metadata(&metadata)
 }
 
+fn compile_all(sources: &[&str], mut compile: impl FnMut(&str) -> Result<()>) -> Result<()> {
+    let mut failed = Vec::new();
+    for source in sources {
+        if let Err(error) = compile(source) {
+            eprintln!("{error:#}");
+            failed.push(*source);
+        }
+    }
+    if !failed.is_empty() {
+        bail!("compilation échouée : {}", failed.join(", "));
+    }
+    Ok(())
+}
+
 fn raylib_library(sdk: &Sdk, raylib: &Raylib, slice: &Path, directory: &Path) -> Result<()> {
     fresh(directory)?;
     let includes = [workspace_root().join("mobile/ios/include")];
     let mut objects = Vec::new();
-    for source in RAYLIB_SOURCES {
+    compile_all(&RAYLIB_SOURCES, |source| {
         let object = directory.join(source).with_extension("o");
         let mut args = compiler_args(sdk);
         args.push(format!("-F{}", text(slice)));
         args.extend(compile_args(raylib, source, &includes, &object));
-        tool("xcrun", args, &format!("compilation de {source}"))?;
         objects.push(object);
-    }
+        tool("xcrun", args, &format!("compilation de {source}"))
+    })?;
     let library = directory.join("libraylib.a");
     tool(
         "xcrun",
@@ -713,6 +730,31 @@ mod tests {
     }
 
     #[test]
+    fn every_source_is_compiled_before_failing() {
+        let mut seen = Vec::new();
+        let error = compile_all(&["a.c", "b.c", "c.c", "d.c"], |source| {
+            seen.push(source.to_string());
+            if source == "b.c" || source == "d.c" {
+                bail!("échec");
+            }
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(seen, ["a.c", "b.c", "c.c", "d.c"]);
+        assert_eq!(error.to_string(), "compilation échouée : b.c, d.c");
+        assert!(compile_all(&["a.c"], |_| Ok(())).is_ok());
+    }
+
+    #[test]
+    fn the_compiler_reports_every_error() {
+        let raylib = raylib_from_metadata(&metadata()).unwrap();
+        for source in RAYLIB_SOURCES {
+            let args = compile_args(&raylib, source, &[], Path::new("/o/x.o"));
+            assert!(args.contains(&"-ferror-limit=0".to_string()), "{source}");
+        }
+    }
+
+    #[test]
     fn the_names_apple_leaves_out_are_defined() {
         let shim = include_str!("../../mobile/ios/include/GLES2/gl2ext.h");
         for (name, value) in [
@@ -759,6 +801,7 @@ mod tests {
             "link-arg=UIKit",
             "link-arg=AVFoundation",
             "link-arg=AudioToolbox",
+            "link-arg=-lobjc",
             "link-arg=-Wl,-rpath,@executable_path/Frameworks",
         ] {
             assert!(flags.contains(&flag), "{flag}");
