@@ -40,13 +40,14 @@ pub(super) fn bury(world: &World, terrain: &Terrain, margin: i32, seed: u32) -> 
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+    use crate::mapgen::survey::{Map, Tally};
     use crate::mapgen::{generate, generate_scene, generate_with_entrances};
     use crate::settings::{GameSettings, MapSize, TerrainMode};
     use crate::{Game, Phase, TickInput};
 
-    const SEEDS: u64 = 40;
+    pub(in crate::mapgen) const SEEDS: u64 = 40;
     const MIN_PERCENT: u64 = 90;
 
     fn settings(size: MapSize) -> GameSettings {
@@ -57,40 +58,34 @@ mod tests {
         }
     }
 
-    #[test]
-    fn crates_are_buried_on_nearly_every_map_apart_and_on_solid_ground() {
-        std::thread::scope(|scope| {
-            for size in MapSize::ALL {
-                scope.spawn(move || {
-                    let mut stocked = 0;
-                    for seed in 1..=SEEDS {
-                        let (world, spots) = generate_scene(&settings(size), 4, seed);
-                        stocked += u64::from(!spots.is_empty());
-                        assert!(spots.len() <= MOST as usize, "{size:?} {seed}");
-                        for (index, &(left, top)) in spots.iter().enumerate() {
-                            for x in left..left + CRATE_SIZE {
-                                for y in top..top + CRATE_SIZE {
-                                    assert_eq!(world.material(x, y), Material::Empty);
-                                }
-                                assert!(world.rect_blocked(IRect::from_pos_size(
-                                    x,
-                                    top + CRATE_SIZE,
-                                    1,
-                                    1
-                                )));
-                            }
-                            for other in &spots[..index] {
-                                assert!((other.0 - left).abs() >= SPACING, "{size:?} {seed}");
-                            }
-                        }
-                    }
-                    assert!(
-                        stocked * 100 >= SEEDS * MIN_PERCENT,
-                        "{size:?}: {stocked} of {SEEDS}"
-                    );
-                });
+    pub(in crate::mapgen) fn crates_are_buried_on_nearly_every_map_apart_and_on_solid_ground(
+        map: &Map,
+        tally: &mut Tally,
+    ) {
+        let (size, seed, world) = (map.size, map.seed, map.world());
+        let spots = map.buried_crates();
+        tally.stocked += u64::from(!spots.is_empty());
+        assert!(spots.len() <= MOST as usize, "{size:?} {seed}");
+        for (index, &(left, top)) in spots.iter().enumerate() {
+            for x in left..left + CRATE_SIZE {
+                for y in top..top + CRATE_SIZE {
+                    assert_eq!(world.material(x, y), Material::Empty);
+                }
+                assert!(world.rect_blocked(IRect::from_pos_size(x, top + CRATE_SIZE, 1, 1)));
             }
-        });
+            for other in &spots[..index] {
+                assert!((other.0 - left).abs() >= SPACING, "{size:?} {seed}");
+            }
+        }
+    }
+
+    pub(in crate::mapgen) fn crates_are_common(tally: &Tally) {
+        let size = tally.size.expect("surveyed size");
+        let stocked = tally.stocked;
+        assert!(
+            stocked * 100 >= SEEDS * MIN_PERCENT,
+            "{size:?}: {stocked} of {SEEDS}"
+        );
     }
 
     #[test]

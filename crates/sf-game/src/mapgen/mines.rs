@@ -291,14 +291,14 @@ pub(super) fn dig(canvas: &mut Canvas, terrain: &mut Terrain, wet: &[bool], rng:
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use crate::mapgen::caves::reaches;
-    use crate::mapgen::{Canvas, SiteKind, Terrain, Work, draft};
-    use crate::settings::{GameSettings, MapSize, TerrainMode};
+    use crate::mapgen::survey::{Map, Tally};
+    use crate::mapgen::{Canvas, SiteKind, Terrain, Work};
     use crate::tuning::UNIT_HEIGHT;
     use sf_sim::Material;
 
-    const SEEDS: u64 = 100;
+    pub(in crate::mapgen) const SEEDS: u64 = 100;
     const MIN_MINE_PERCENT: u64 = 80;
     const MIN_DWELLING_PERCENT: u64 = 40;
 
@@ -325,36 +325,29 @@ mod tests {
         }
     }
 
-    #[test]
-    fn mines_and_dwellings_are_common_dry_and_open_from_their_mouth() {
-        std::thread::scope(|scope| {
-            for size in MapSize::ALL {
-                scope.spawn(move || {
-                    let settings = GameSettings {
-                        map_size: size,
-                        terrain: TerrainMode::Generated,
-                        ..GameSettings::default()
-                    };
-                    let (mut mined, mut inhabited) = (0, 0);
-                    for seed in 1..=SEEDS {
-                        let (canvas, terrain) = draft(&settings, 4, seed);
-                        let has = |kind| terrain.works.iter().any(|work| work.site.kind == kind);
-                        mined += u64::from(has(SiteKind::Mine));
-                        inhabited += u64::from(has(SiteKind::Dwelling));
-                        for work in &terrain.works {
-                            check_work(&canvas, &terrain, work, &format!("{size:?} {seed}"));
-                        }
-                    }
-                    assert!(
-                        mined * 100 >= SEEDS * MIN_MINE_PERCENT,
-                        "{size:?}: {mined} mines"
-                    );
-                    assert!(
-                        inhabited * 100 >= SEEDS * MIN_DWELLING_PERCENT,
-                        "{size:?}: {inhabited} dwellings"
-                    );
-                });
-            }
-        });
+    pub(in crate::mapgen) fn mines_and_dwellings_are_common_dry_and_open_from_their_mouth(
+        map: &Map,
+        tally: &mut Tally,
+    ) {
+        let (size, seed, terrain) = (map.size, map.seed, &map.terrain);
+        let has = |kind| terrain.works.iter().any(|work| work.site.kind == kind);
+        tally.mined += u64::from(has(SiteKind::Mine));
+        tally.inhabited += u64::from(has(SiteKind::Dwelling));
+        for work in &terrain.works {
+            check_work(&map.island, terrain, work, &format!("{size:?} {seed}"));
+        }
+    }
+
+    pub(in crate::mapgen) fn mines_and_dwellings_are_common(tally: &Tally) {
+        let size = tally.size.expect("surveyed size");
+        let (mined, inhabited) = (tally.mined, tally.inhabited);
+        assert!(
+            mined * 100 >= SEEDS * MIN_MINE_PERCENT,
+            "{size:?}: {mined} mines"
+        );
+        assert!(
+            inhabited * 100 >= SEEDS * MIN_DWELLING_PERCENT,
+            "{size:?}: {inhabited} dwellings"
+        );
     }
 }

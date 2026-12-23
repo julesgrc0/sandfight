@@ -9,6 +9,8 @@ mod mines;
 pub mod noise;
 mod relief;
 mod structures;
+#[cfg(test)]
+mod survey;
 
 use crate::settings::GameSettings;
 pub use island::sea_level;

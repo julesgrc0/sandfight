@@ -224,13 +224,11 @@ fn branches(canvas: &mut Canvas, x: i32, trunk: i32, top: i32) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
-    use crate::mapgen::{draft, generate_with_entrances};
-    use crate::settings::{GameSettings, MapSize, TerrainMode};
+    use crate::mapgen::survey::{Map, Tally};
 
-    const SEEDS: u64 = 40;
-    const PLAYERS: usize = 4;
+    pub(in crate::mapgen) const SEEDS: u64 = 40;
     const BRIDGE_PLANK_ROWS: i32 = 2;
     const BRIDGE_PILLAR_SPACING: i32 = 10;
 
@@ -244,32 +242,22 @@ mod tests {
         })
     }
 
-    #[test]
-    fn no_wood_or_leaves_touches_water() {
-        for size in MapSize::ALL {
-            for seed in 1..=SEEDS {
-                let settings = GameSettings {
-                    map_size: size,
-                    terrain: TerrainMode::Generated,
-                    ..GameSettings::default()
-                };
-                let (world, _) = generate_with_entrances(&settings, PLAYERS, seed);
-                let (_, terrain) = draft(&settings, PLAYERS, seed);
-                for y in 0..world.height() {
-                    for x in 0..world.width() {
-                        let material = world.material(x, y);
-                        if !matches!(material, Material::Wood | Material::Leaves)
-                            || (material == Material::Wood
-                                && is_bridge(&terrain, x - settings.sea_margin(), y))
-                        {
-                            continue;
-                        }
-                        let wet = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
-                            .into_iter()
-                            .any(|(nx, ny)| world.material(nx, ny) == Material::Water);
-                        assert!(!wet, "{size:?} {seed} {material:?} {x} {y}");
-                    }
+    pub(in crate::mapgen) fn no_wood_or_leaves_touches_water(map: &Map, _: &mut Tally) {
+        let (size, seed, world) = (map.size, map.seed, map.world());
+        let terrain = &map.terrain;
+        for y in 0..world.height() {
+            for x in 0..world.width() {
+                let material = world.material(x, y);
+                if !matches!(material, Material::Wood | Material::Leaves)
+                    || (material == Material::Wood
+                        && is_bridge(terrain, x - map.settings.sea_margin(), y))
+                {
+                    continue;
                 }
+                let wet = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+                    .into_iter()
+                    .any(|(nx, ny)| world.material(nx, ny) == Material::Water);
+                assert!(!wet, "{size:?} {seed} {material:?} {x} {y}");
             }
         }
     }

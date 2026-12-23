@@ -302,25 +302,18 @@ pub(super) fn dig(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::mapgen::caves::{speleothems, walkable_cells};
-    use crate::mapgen::{SEED_SPELEOTHEMS, Underground, dig_underground, draft, stage_seed};
-    use crate::settings::{GameSettings, MapSize, TerrainMode};
+    use crate::mapgen::survey::{Map, Tally};
+    use crate::mapgen::{SEED_SPELEOTHEMS, Underground, dig_underground, stage_seed};
+    use crate::settings::GameSettings;
 
-    const SEEDS: u64 = 20;
+    pub(in crate::mapgen) const SEEDS: u64 = 20;
     const MIN_MAPS_PERCENT: u64 = 90;
     const MIN_ROWS: i32 = 22;
     const STALAGMITE_REACH: i32 = 4;
     const STALACTITE_REACH: i32 = 8;
-
-    #[derive(Default)]
-    struct Tally {
-        maps: u64,
-        rooms: usize,
-        hanging: usize,
-        standing: usize,
-    }
 
     fn open_rows(canvas: &Canvas, chamber: &Chamber, x: i32) -> i32 {
         (chamber.top..=chamber.bottom)
@@ -387,43 +380,29 @@ mod tests {
         }
     }
 
-    fn survey(size: MapSize) -> Tally {
-        let settings = GameSettings {
-            map_size: size,
-            terrain: TerrainMode::Generated,
-            ..GameSettings::default()
-        };
-        let mut tally = Tally::default();
-        for seed in 1..=SEEDS {
-            let (canvas, terrain) = draft(&settings, 4, seed);
-            let walkable = walkable_cells(&canvas, &terrain);
-            tally.maps += u64::from(terrain.chambers.iter().any(|chamber| {
-                is_wide_and_tall(&canvas, chamber) && is_reached(&canvas, &walkable, chamber)
-            }));
-            growth(&settings, seed, &mut tally);
-        }
-        tally
+    pub(in crate::mapgen) fn nearly_every_map_holds_a_wide_reachable_chamber(
+        map: &Map,
+        tally: &mut Tally,
+    ) {
+        let walkable = walkable_cells(&map.island, &map.terrain);
+        tally.maps += u64::from(map.terrain.chambers.iter().any(|chamber| {
+            is_wide_and_tall(&map.island, chamber) && is_reached(&map.island, &walkable, chamber)
+        }));
+        growth(&map.settings, map.seed, tally);
     }
 
-    #[test]
-    fn nearly_every_map_holds_a_wide_reachable_chamber() {
-        std::thread::scope(|scope| {
-            for size in MapSize::ALL {
-                scope.spawn(move || {
-                    let tally = survey(size);
-                    println!(
-                        "{size:?}: {} maps, {} rooms, {} hanging, {} standing",
-                        tally.maps, tally.rooms, tally.hanging, tally.standing
-                    );
-                    assert!(
-                        tally.maps * 100 >= SEEDS * MIN_MAPS_PERCENT,
-                        "{size:?}: {} maps of {SEEDS}",
-                        tally.maps
-                    );
-                    assert!(tally.hanging * 2 > tally.rooms, "{size:?}: hanging");
-                    assert!(tally.standing * 2 > tally.rooms, "{size:?}: standing");
-                });
-            }
-        });
+    pub(in crate::mapgen) fn wide_chambers_are_common_and_decorated(tally: &Tally) {
+        let size = tally.size.expect("surveyed size");
+        println!(
+            "{size:?}: {} maps, {} rooms, {} hanging, {} standing",
+            tally.maps, tally.rooms, tally.hanging, tally.standing
+        );
+        assert!(
+            tally.maps * 100 >= SEEDS * MIN_MAPS_PERCENT,
+            "{size:?}: {} maps of {SEEDS}",
+            tally.maps
+        );
+        assert!(tally.hanging * 2 > tally.rooms, "{size:?}: hanging");
+        assert!(tally.standing * 2 > tally.rooms, "{size:?}: standing");
     }
 }
