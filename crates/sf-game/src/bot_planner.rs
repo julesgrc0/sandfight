@@ -2,6 +2,7 @@ use crate::arsenal::{fist_targets, rifle_ray, teleport_rect};
 use crate::bot::{
     AIM_STEP, BotLevel, BotState, KILL_BONUS, MAX_SIM_TICKS, SELF_DAMAGE_WEIGHT, ShotPlan, TurnPlan,
 };
+use crate::bot_persona::Personality;
 use crate::bot_terrain::{
     DAMAGE_PENALTY, Environment, FLOOD_COMFORT_GAP, LANDING_MAX_TICKS, LAVA_SAFE_GAP, Reach,
     Threat, Walk, distance,
@@ -44,13 +45,10 @@ pub const MINE_PLAN_SCORE: i32 = 2;
 pub const MINE_NEAR_ENEMY: i32 = 24;
 pub const DYNAMITE_SAFE_MARGIN: i32 = 2;
 pub const APPROACH_DANGER_WEIGHT: i32 = 2;
-pub const LOW_HEALTH_PERCENT: i32 = 25;
 pub const OWN_SAFE_MARGIN: i32 = 2;
 pub const ATOMIC_OWN_MARGIN: i32 = 22;
 pub const ATOMIC_FALLOUT_COLUMNS: i32 = 60;
-pub const ATOMIC_PATIENCE: u32 = 3;
 pub const SOLID_SHOT_SCORE: i32 = 12;
-pub const ENGAGE_GAP: i32 = 120;
 pub const MIN_ADVANCE: i32 = 10;
 pub const STAGNATION_TURNS: u32 = 2;
 pub const UNSAFE_STAY_PENALTY: i32 = 100;
@@ -137,7 +135,18 @@ fn plan_of(
     }
 }
 
+#[derive(Copy, Clone)]
+pub(crate) struct PlanOptions {
+    pub wind_known: bool,
+    pub allow_moves: bool,
+    pub grapple_allowed: bool,
+    pub drill_allowed: bool,
+    pub stagnation: u32,
+}
+
 pub(crate) struct PlanJob {
+    personality: Personality,
+    drill_allowed: bool,
     terrain: World,
     level: BotLevel,
     wind: i32,
@@ -181,11 +190,17 @@ impl PlanJob {
     pub fn new(
         game: &Game,
         level: BotLevel,
-        wind_known: bool,
-        allow_moves: bool,
-        grapple_allowed: bool,
-        stagnation: u32,
+        personality: Personality,
+        options: PlanOptions,
     ) -> Option<PlanJob> {
+        let PlanOptions {
+            wind_known,
+            allow_moves,
+            grapple_allowed,
+            drill_allowed,
+            stagnation,
+        } = options;
+        let traits = personality.traits();
         let active = game.active_unit()?;
         let shooter = game.units().iter().find(|unit| unit.id == active)?.clone();
         let player = shooter.player;
@@ -226,11 +241,11 @@ impl PlanJob {
                 .iter()
                 .filter(|unit| unit.alive && unit.player != player)
                 .any(|unit| unit.hp > shooter.hp)
-            && shooter.hp * 100 < environment.unit_hp * LOW_HEALTH_PERCENT;
+            && shooter.hp * 100 < environment.unit_hp * traits.low_health_percent;
         let stay_gap = environment
             .nearest_enemy(stay.unit.center())
             .map_or(0, |enemy| distance(enemy.center(), stay.unit.center()));
-        let advancing = stagnation >= STAGNATION_TURNS || stay_gap > ENGAGE_GAP;
+        let advancing = stagnation >= STAGNATION_TURNS || stay_gap > traits.engage_gap;
         let pull = advancing.then_some(stay_gap);
         let mut others: Vec<Destination> = reaches
             .into_iter()
@@ -259,6 +274,8 @@ impl PlanJob {
             ammo[weapon.index()] = game.ammo(active, weapon);
         }
         Some(PlanJob {
+            personality,
+            drill_allowed,
             wind: if wind_known { game.wind() } else { 0 },
             terrain,
             level,
@@ -277,7 +294,7 @@ impl PlanJob {
             stagnation,
             advancing,
             grapple_allowed,
-            opening: game.turns_played() <= ATOMIC_PATIENCE * game.player_count as u32,
+            opening: game.turns_played() <= traits.patience * game.player_count as u32,
             stay_flood_gap,
             destinations,
             next: 0,
@@ -316,6 +333,9 @@ impl PlanJob {
             advancing: self.advancing,
             grapple_allowed: self.grapple_allowed,
             opening: self.opening,
+            personality: self.personality,
+            stagnation: self.stagnation,
+            drill_allowed: self.drill_allowed,
             simulated_ticks: 0,
             candidates: Vec::new(),
             best_any: None,
@@ -360,7 +380,8 @@ impl PlanJob {
         } else {
             UNSAFE_STAY_PENALTY
         };
-        let travel_penalty = (destination.danger - self.lowest_danger).max(0)
+        let relative_danger = (destination.danger - self.lowest_danger).max(0);
+        let travel_penalty = relative_danger * self.personality.traits().danger_percent / 100
             + destination.reach.damage * DAMAGE_PENALTY
             + unsafe_penalty;
         let collect_bonus = if destination.reach.collects {
@@ -374,7 +395,12 @@ impl PlanJob {
                 WeaponKind::Teleporter | WeaponKind::Drill | WeaponKind::Grapple => 0,
                 _ => travel_penalty,
             };
-            let mut score = shot.score - penalty + height_bonus + collect_bonus;
+            let liked = if shot.score < KILL_BONUS {
+                shot.score * self.personality.taste(shot.weapon) / 100
+            } else {
+                shot.score
+            };
+            let mut score = liked - penalty + height_bonus + collect_bonus;
             if score <= 0 {
                 continue;
             }
@@ -419,7 +445,8 @@ impl PlanJob {
             .iter()
             .any(|plan| plan.shot.is_some_and(|shot| shot.score >= SOLID_SHOT_SCORE));
         if !solid
-            && (self.stagnation >= STAGNATION_TURNS || self.stay_gap > ENGAGE_GAP)
+            && (self.stagnation >= STAGNATION_TURNS
+                || self.stay_gap > self.personality.traits().engage_gap)
             && let Some(plan) = self.advance_plan()
         {
             return vec![plan];
@@ -565,6 +592,9 @@ pub(crate) struct Planner<'a> {
     pub(crate) advancing: bool,
     pub(crate) grapple_allowed: bool,
     pub(crate) opening: bool,
+    pub(crate) personality: Personality,
+    pub(crate) stagnation: u32,
+    pub(crate) drill_allowed: bool,
     pub(crate) simulated_ticks: u32,
     pub(crate) candidates: Vec<ShotPlan>,
     pub(crate) best_any: Option<ShotPlan>,
@@ -602,7 +632,9 @@ impl Planner<'_> {
                 Behavior::Clone => self.plan_clone(weapon),
                 Behavior::Teleport if standing => self.plan_teleport(weapon),
                 Behavior::Grapple if standing => self.plan_grapple(weapon),
-                Behavior::Drill if standing && self.stuck && self.env.flood == 0 => {
+                Behavior::Drill
+                    if standing && self.stuck && self.drill_allowed && self.env.flood == 0 =>
+                {
                     self.plan_drill(weapon)
                 }
                 _ => {}
@@ -831,6 +863,21 @@ impl Planner<'_> {
             })
     }
 
+    fn flows_onto_own(&self, blasts: &[Blast]) -> bool {
+        let player = self.shooter.player;
+        self.units
+            .iter()
+            .filter(|unit| unit.alive && unit.player == player)
+            .any(|own| {
+                let center = own.center();
+                blasts.iter().any(|blast| {
+                    (center.x - blast.at.x).abs() < blast.radius + SOFT_PAYLOAD_MARGIN
+                        && center.y > blast.at.y
+                        && center.y - blast.at.y < PAYLOAD_FLOW_CLEARANCE
+                })
+            })
+    }
+
     fn fallout_reaches_own(&self, blasts: &[Blast]) -> bool {
         let player = self.shooter.player;
         self.units
@@ -856,7 +903,8 @@ impl Planner<'_> {
             } else {
                 PAYLOAD_FLOW_CLEARANCE
             };
-            if self.near_own(blasts, margin) {
+            let soft = margin == SOFT_PAYLOAD_MARGIN;
+            if self.near_own(blasts, margin) || soft && self.flows_onto_own(blasts) {
                 return None;
             }
             return Some(self.payload_score(weapon, material, impact));
@@ -1307,6 +1355,9 @@ pub(crate) fn shot_is_safe(game: &Game, shot: &ShotPlan) -> bool {
         advancing: false,
         grapple_allowed: false,
         opening: false,
+        personality: Personality::Artilleur,
+        stagnation: 0,
+        drill_allowed: false,
         simulated_ticks: 0,
         candidates: Vec::new(),
         best_any: None,

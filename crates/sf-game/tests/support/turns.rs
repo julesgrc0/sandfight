@@ -1,6 +1,8 @@
 use crate::support::{calm_settings, held, to_phase};
 use sf_core::IVec2;
-use sf_game::{Bot, BotLevel, Buttons, Game, GameSettings, Phase, TickInput, WeaponKind};
+use sf_game::{
+    Bot, BotLevel, Buttons, Game, GameSettings, Personality, Phase, TickInput, WeaponKind,
+};
 use sf_sim::World;
 
 pub fn active_player(game: &Game) -> u8 {
@@ -19,7 +21,10 @@ pub fn bots_of(levels: &[BotLevel], seed: u64) -> Vec<Bot> {
     levels
         .iter()
         .enumerate()
-        .map(|(player, &level)| Bot::new(player as u8, level, seed + player as u64))
+        .map(|(player, &level)| {
+            Bot::new(player as u8, level, seed + player as u64)
+                .with_personality(Personality::Artilleur)
+        })
         .collect()
 }
 

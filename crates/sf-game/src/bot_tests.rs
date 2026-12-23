@@ -2,15 +2,18 @@ use crate::bot::{
     Bot, BotLevel, BotState, MAX_SIM_TICKS, PLAN_OVERRUN_TICKS, ShotPlan, TurnPlan,
     simulated_ticks_last_plan,
 };
-use crate::bot_planner::{KEPT_PER_DESTINATION, PlanJob, Planner, lowest_danger, shot_is_safe};
-use crate::bot_terrain::{Environment, flood_outlook};
+use crate::bot_persona::Personality;
+use crate::bot_planner::{
+    KEPT_PER_DESTINATION, PlanJob, PlanOptions, Planner, lowest_danger, shot_is_safe,
+};
+use crate::bot_terrain::{Environment, distance, flood_outlook};
 use crate::bot_time::{avoid_repeat, future_value, outlook};
 use crate::bot_weapons::{Blast, SHARD_PLAN_REACH};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase, launch_projectile};
 use crate::input::{Command, TickInput};
 use crate::settings::{CrateRate, GameSettings, TerrainMode};
-use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
+use crate::tuning::{CLONE_MAX_TICKS, EXPLOSION_FALLOFF_MARGIN, UNIT_HEIGHT, UNIT_WIDTH};
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
@@ -149,11 +152,13 @@ impl Duel {
     }
 
     fn plan(&self, level: BotLevel, seed: u64) -> Option<crate::bot::TurnPlan> {
-        Bot::new(self.subject, level, seed).plan_turn(&self.game)
+        Bot::new(self.subject, level, seed)
+            .with_personality(Personality::Artilleur)
+            .plan_turn(&self.game)
     }
 
     fn play_turn(&mut self, level: BotLevel, seed: u64, mut observe: impl FnMut(&Game)) {
-        let mut bot = Bot::new(self.subject, level, seed);
+        let mut bot = Bot::new(self.subject, level, seed).with_personality(Personality::Artilleur);
         let turn = self.game.turns_played();
         for _ in 0..TURN_LIMIT {
             if self.game.turns_played() != turn || self.game.phase() == Phase::MatchOver {
@@ -168,6 +173,17 @@ impl Duel {
         }
         panic!("turn never ended");
     }
+}
+
+fn artillery_job(game: &Game, level: BotLevel) -> Option<PlanJob> {
+    let options = PlanOptions {
+        wind_known: true,
+        allow_moves: true,
+        grapple_allowed: true,
+        drill_allowed: true,
+        stagnation: 0,
+    };
+    PlanJob::new(game, level, Personality::Artilleur, options)
 }
 
 fn submerged(game: &Game, unit_player: u8) -> bool {
@@ -372,6 +388,7 @@ fn bots_never_choose_the_open_sea() {
             let (first, last) = game.play_bounds();
             assert_eq!((first, last), (80, 719));
             let target = Bot::new(active(&game), level, seed)
+                .with_personality(Personality::Artilleur)
                 .plan_turn(&game)
                 .and_then(|turn| turn.shot)
                 .and_then(|shot| shot.target)
@@ -458,7 +475,8 @@ fn bot_state_follows_the_turn() {
         basic_ammo(),
         100,
     );
-    let mut bot = Bot::new(duel.subject, BotLevel::Moyen, 1);
+    let mut bot =
+        Bot::new(duel.subject, BotLevel::Moyen, 1).with_personality(Personality::Artilleur);
     assert_eq!(bot.state(), BotState::Assess);
     let mut seen: Vec<BotState> = Vec::new();
     let turn = duel.game.turns_played();
@@ -972,7 +990,7 @@ fn a_missed_hook_does_not_block_the_turn() {
     let map = shaft();
     for level in LEVELS {
         let mut duel = shaft_duel(&map, 52);
-        let mut bot = Bot::new(duel.subject, level, 1);
+        let mut bot = Bot::new(duel.subject, level, 1).with_personality(Personality::Artilleur);
         let turn = duel.game.turns_played();
         let mut missed = 0;
         let mut selections = 0;
@@ -1028,7 +1046,7 @@ fn a_swing_is_tried_once_a_turn() {
     let map = shaft();
     for level in LEVELS {
         let mut duel = shaft_duel(&map, 52);
-        let mut bot = Bot::new(duel.subject, level, 1);
+        let mut bot = Bot::new(duel.subject, level, 1).with_personality(Personality::Artilleur);
         let turn = duel.game.turns_played();
         let id = duel.subject_unit().id;
         let start = duel.subject_unit().pos;
@@ -1070,7 +1088,7 @@ fn planning_after_a_swing_is_spread_over_ticks() {
     let map = shaft();
     for level in LEVELS {
         let mut duel = shaft_duel(&map, 52);
-        let mut bot = Bot::new(duel.subject, level, 1);
+        let mut bot = Bot::new(duel.subject, level, 1).with_personality(Personality::Artilleur);
         let turn = duel.game.turns_played();
         let mut released = false;
         let mut restarted = false;
@@ -1176,6 +1194,9 @@ fn planner_for<'a>(
         advancing: false,
         grapple_allowed: false,
         opening: false,
+        personality: Personality::Artilleur,
+        stagnation: 0,
+        drill_allowed: true,
         simulated_ticks: 0,
         candidates: Vec::new(),
         best_any: None,
@@ -1192,7 +1213,7 @@ fn every_simulated_walk_is_counted() {
             ammo_of(&[(WeaponKind::Fist, -1)]),
             100,
         );
-        let mut bot = Bot::new(duel.subject, level, 1);
+        let mut bot = Bot::new(duel.subject, level, 1).with_personality(Personality::Artilleur);
         bot.plan_turn(&duel.game).expect("a plan");
         let walked: u32 = level.walk_lengths(0).iter().sum::<u32>() * 4;
         assert!(
@@ -1226,7 +1247,8 @@ fn planning_under_the_flood_stays_within_budget() {
                 sudden_death(Some(1)),
             );
             duel.game.lava_level = 20;
-            let mut bot = Bot::new(duel.subject, level, seed);
+            let mut bot =
+                Bot::new(duel.subject, level, seed).with_personality(Personality::Artilleur);
             let plan = bot.plan_turn(&duel.game).expect("a plan");
             assert!(plan.shot.is_some() || !plan.moves.is_empty());
             let spent = simulated_ticks_last_plan(&bot);
@@ -1493,7 +1515,7 @@ fn a_wounded_bot_builds_a_wall() {
             "{level:?}"
         );
         let mut built = Vec::new();
-        let mut bot = Bot::new(duel.subject, level, 1);
+        let mut bot = Bot::new(duel.subject, level, 1).with_personality(Personality::Artilleur);
         let turn = duel.game.turns_played();
         for _ in 0..TURN_LIMIT {
             if duel.game.turns_played() != turn {
@@ -1528,7 +1550,7 @@ fn rare_weapons_survive_the_shortlist() {
         settings(GameSettings::default().ammo, 100),
     );
     for level in [BotLevel::Moyen, BotLevel::Fort] {
-        let mut job = PlanJob::new(&duel.game, level, true, true, true, 0).expect("a job");
+        let mut job = artillery_job(&duel.game, level).expect("a job");
         while !job.step(&duel.game) {}
         let weapons: Vec<WeaponKind> = job
             .finish()
@@ -1636,4 +1658,150 @@ fn the_second_stage_avoids_the_first_shot() {
     assert_eq!(kept(&[same, tilted, grenade]), vec![Some(grenade)]);
     assert_eq!(kept(&[same, tilted]), vec![Some(tilted)]);
     assert_eq!(kept(&[same]), vec![None]);
+}
+
+#[test]
+fn a_brawler_fights_where_a_careful_bot_retreats() {
+    let mut map = flat();
+    for x in 100..=149 {
+        let depth = (149 - x).min(12);
+        fill(
+            &mut map,
+            IRect::new(x, FLOOR, x, FLOOR + depth - 1),
+            Material::Empty,
+        );
+    }
+    let mut duel = duel(
+        &map,
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 250, y: 0 },
+        basic_ammo(),
+        100,
+    );
+    duel.weaken_subject(20);
+    let state = |personality| {
+        Bot::new(duel.subject, BotLevel::Moyen, 1)
+            .with_personality(personality)
+            .plan_turn(&duel.game)
+            .expect("a plan")
+            .state
+    };
+    assert_eq!(state(Personality::Prudent), BotState::Retreat);
+    assert_eq!(state(Personality::Artilleur), BotState::Retreat);
+    assert_ne!(state(Personality::Fonceur), BotState::Retreat);
+}
+
+fn walls_offered(planner: &mut Planner) -> usize {
+    planner.candidates.clear();
+    planner.plan_wall(WeaponKind::RockWall);
+    planner.candidates.len()
+}
+
+#[test]
+fn a_wall_is_refused_without_reason() {
+    let duel = armed_duel(WeaponKind::RockWall, 2);
+    let mut terrain = duel.game.world().clone();
+    terrain.clear_bodies();
+    let env = Environment::new(&duel.game, &terrain);
+    let mut planner = planner_for(&env, &duel, u32::MAX, None);
+    arranged(&mut planner, (40, FLOOR), (160, FLOOR));
+    assert_eq!(walls_offered(&mut planner), 1);
+    arranged(&mut planner, (40, FLOOR), (72, FLOOR));
+    assert_eq!(walls_offered(&mut planner), 0, "too close");
+    arranged(&mut planner, (40, FLOOR), (160, FLOOR));
+    planner.stagnation = 1;
+    assert_eq!(walls_offered(&mut planner), 0, "healthy and idle");
+    planner.shooter.hp = 20;
+    assert_eq!(walls_offered(&mut planner), 1, "wounded");
+    let mut blocked = flat();
+    fill(
+        &mut blocked,
+        IRect::new(100, 120, 110, FLOOR - 1),
+        Material::Rock,
+    );
+    let env = Environment::new(&duel.game, &blocked);
+    let mut planner = planner_for(&env, &duel, u32::MAX, None);
+    arranged(&mut planner, (40, FLOOR), (160, FLOOR));
+    assert_eq!(walls_offered(&mut planner), 0, "out of sight");
+}
+
+#[test]
+fn the_clone_planner_rejects_a_returning_clone() {
+    let mut map = flat();
+    fill(
+        &mut map,
+        IRect::new(158, 100, 164, FLOOR - 1),
+        Material::Rock,
+    );
+    let duel = duel(
+        &map,
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 168, y: 0 },
+        ammo_of(&[(WeaponKind::Clone, 1)]),
+        100,
+    );
+    let env = Environment::new(&duel.game, duel.game.world());
+    let mut planner = planner_for(&env, &duel, u32::MAX, None);
+    let enemy = planner.enemies().next().expect("an enemy").center();
+    let reach = WeaponKind::Clone.spec().radius + EXPLOSION_FALLOFF_MARGIN;
+    let path = planner.clone_path(Facing::Right, CLONE_MAX_TICKS);
+    assert!(
+        path.iter().any(|&at| distance(at, enemy) < reach),
+        "{enemy:?}"
+    );
+    planner.plan_clone(WeaponKind::Clone);
+    assert_eq!(planner.candidates, []);
+}
+
+#[test]
+fn a_winning_future_beats_survival() {
+    let duel = armed_duel(WeaponKind::Rocket, -1);
+    let owner = duel.game.active_unit().expect("active unit");
+    let player = duel.game.units()[usize::from(owner)].player;
+    let kill = |game: &mut Game, index: usize| {
+        game.units[index].hp = 0;
+        game.units[index].alive = false;
+    };
+    let mut won = duel.game.clone();
+    kill(&mut won, usize::from(owner));
+    for index in 0..won.units.len() {
+        if won.units[index].player != player {
+            kill(&mut won, index);
+        }
+    }
+    assert!(outlook(&won, owner, player) > outlook(&duel.game, owner, player));
+    let mut drawn = won.clone();
+    for index in 0..drawn.units.len() {
+        kill(&mut drawn, index);
+    }
+    assert!(outlook(&duel.game, owner, player) > outlook(&drawn, owner, player));
+}
+
+#[test]
+fn a_new_round_resets_the_bot() {
+    let mut duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 270, y: 0 },
+        basic_ammo(),
+        100,
+    );
+    let mut bot = Bot::new(duel.subject, BotLevel::Moyen, 1);
+    for _ in 0..TURN_LIMIT {
+        if bot.state() == BotState::Fire {
+            break;
+        }
+        let input = bot.input(&duel.game);
+        duel.game.step(&input);
+    }
+    assert_eq!(bot.state(), BotState::Fire);
+    assert!(bot.planning_progress().0);
+    assert!(bot.awaits_a_result());
+    let mut fresh = duel.game.clone();
+    fresh.round += 1;
+    fresh.phase = Phase::Action;
+    bot.input(&fresh);
+    assert_eq!(bot.state(), BotState::Assess);
+    assert!(!bot.planning_progress().0);
+    assert!(!bot.awaits_a_result());
 }

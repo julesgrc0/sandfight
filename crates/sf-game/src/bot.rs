@@ -1,7 +1,9 @@
 use crate::bot_grapple::Swing;
 use crate::bot_persona::Personality;
-use crate::bot_planner::{PlanJob, shot_is_safe};
-use crate::bot_terrain::{Environment, LANDING_MAX_TICKS, Threat, distance, facing_button};
+use crate::bot_planner::{PlanJob, PlanOptions, shot_is_safe};
+use crate::bot_terrain::{
+    Environment, LANDING_MAX_TICKS, Threat, distance, facing_button, flood_outlook,
+};
 use crate::bot_time::{
     FutureChooser, PILL_CHANCE, PILL_PATIENCE_TURNS, PillStep, avoid_repeat, pill_worthy,
 };
@@ -35,6 +37,7 @@ pub const FORT_DESTINATIONS: usize = 16;
 pub const FLOOD_DESTINATIONS: usize = 6;
 pub const THINK_DELAY_TICKS: u32 = 30;
 pub const DIVERGENCE_CELLS: i32 = 3;
+pub const DRILL_PROGRESS_CELLS: i32 = 8;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Sweep {
@@ -206,8 +209,24 @@ struct Memory {
     enemy_hp_at_fire: Option<i32>,
     fruitless: u32,
     number: u32,
+    round: u32,
     turns: u32,
     first_shot: Option<ShotPlan>,
+    drilled: Vec<(u8, IVec2)>,
+    drill_barred: bool,
+}
+
+impl Memory {
+    fn recall_drill(&mut self, unit: Option<&Unit>) {
+        self.drill_barred = false;
+        let Some(unit) = unit else {
+            return;
+        };
+        if let Some(index) = self.drilled.iter().position(|&(id, _)| id == unit.id) {
+            let (_, from) = self.drilled.swap_remove(index);
+            self.drill_barred = distance(unit.center(), from) < DRILL_PROGRESS_CELLS;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -237,6 +256,7 @@ struct TurnState {
     retreat_moves: Option<Vec<Buttons>>,
     swinging: Option<Swinging>,
     grappled: bool,
+    whim: Option<bool>,
 }
 
 struct Swinging {
@@ -311,6 +331,11 @@ impl Bot {
     }
 
     #[cfg(test)]
+    pub(crate) fn awaits_a_result(&self) -> bool {
+        self.memory.enemy_hp_at_fire.is_some()
+    }
+
+    #[cfg(test)]
     pub(crate) fn planning_progress(&self) -> (bool, u32) {
         let finished = if self.turn.planned {
             self.simulated_ticks
@@ -330,12 +355,21 @@ impl Bot {
             return TickInput::default();
         }
         let stage = game.time_split().map(|split| split.stage);
-        let new_turn = self.memory.number != game.turns_played();
+        let new_round = self.memory.round != game.round();
+        if new_round {
+            self.memory = Memory {
+                round: game.round(),
+                turns: self.memory.turns,
+                ..Memory::default()
+            };
+        }
+        let new_turn = new_round || self.memory.number != game.turns_played();
         if new_turn {
             self.observe_results(game);
             self.memory.number = game.turns_played();
             self.memory.turns += 1;
             self.memory.first_shot = None;
+            self.memory.recall_drill(active_unit(game));
         }
         if new_turn || self.turn.stage != stage {
             self.state = BotState::Assess;
@@ -446,6 +480,9 @@ impl Bot {
         }
         if self.turn.fire_step == 0 {
             self.memory.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
+            if shot.weapon == WeaponKind::Drill {
+                self.memory.drilled.push((unit.id, unit.center()));
+            }
             if self.turn.stage == Some(TimeStage::First) && shot.swing.is_none() {
                 self.memory.first_shot = self.turn.intent;
             }
@@ -584,14 +621,14 @@ impl Bot {
         if self.turn.job.is_none() {
             let wind_known =
                 self.turn.wind_forced || self.level != BotLevel::Faible || self.rng.chance(1, 2);
-            self.turn.job = PlanJob::new(
-                game,
-                self.level,
+            let options = PlanOptions {
                 wind_known,
-                !self.turn.replanned,
-                !self.turn.grappled,
-                self.memory.fruitless,
-            );
+                allow_moves: !self.turn.replanned,
+                grapple_allowed: !self.turn.grappled,
+                drill_allowed: !self.memory.drill_barred,
+                stagnation: self.memory.fruitless,
+            };
+            self.turn.job = PlanJob::new(game, self.level, self.personality, options);
             if self.turn.job.is_none() {
                 self.turn.planned = true;
                 return;
@@ -608,7 +645,7 @@ impl Bot {
         if let Some(job) = self.turn.job.take() {
             self.simulated_ticks = job.simulated_ticks;
             let plans = job.finish();
-            self.turn.plan = self.choose(plans);
+            self.turn.plan = self.choose(game, plans);
         }
         self.turn.planned = true;
     }
@@ -722,7 +759,7 @@ impl Bot {
         self.turn.plan.take()
     }
 
-    fn choose(&mut self, mut plans: Vec<TurnPlan>) -> Option<TurnPlan> {
+    fn choose(&mut self, game: &Game, mut plans: Vec<TurnPlan>) -> Option<TurnPlan> {
         if self.turn.stage == Some(TimeStage::Second)
             && let Some(first) = self.memory.first_shot
         {
@@ -732,7 +769,10 @@ impl Bot {
             return None;
         }
         plans.sort_by_key(|plan| std::cmp::Reverse(plan.score));
-        let index = self.pick(plans.len().min(self.level.top()));
+        let index = match self.whim(game, &plans) {
+            Some(index) => index,
+            None => self.pick(plans.len().min(self.level.top())),
+        };
         let mut plan = plans.swap_remove(index);
         self.turn.clean_shot = plan.shot;
         self.turn.intent = plan.shot;
@@ -740,6 +780,41 @@ impl Bot {
             self.add_noise(shot);
         }
         Some(plan)
+    }
+
+    fn whim(&mut self, game: &Game, plans: &[TurnPlan]) -> Option<usize> {
+        let unit = game.active_unit()?;
+        let killing = plans
+            .iter()
+            .any(|plan| plan.shot.is_some_and(|shot| shot.score >= KILL_BONUS));
+        let retreating = plans.iter().any(|plan| plan.state == BotState::Retreat);
+        if killing || retreating || flood_outlook(game) > 0 {
+            return None;
+        }
+        let percent = self.personality.traits().whim_percent;
+        let tempted = *self
+            .turn
+            .whim
+            .get_or_insert_with(|| self.rng.chance(percent, 100));
+        if !tempted {
+            return None;
+        }
+        let favourites: Vec<usize> = WeaponKind::ALL
+            .into_iter()
+            .filter(|&weapon| game.ammo(unit, weapon) > 0)
+            .filter_map(|weapon| {
+                plans.iter().position(|plan| {
+                    plan.score > 0
+                        && plan
+                            .shot
+                            .is_some_and(|shot| shot.weapon == weapon && shot.score > 0)
+                })
+            })
+            .collect();
+        if favourites.is_empty() {
+            return None;
+        }
+        Some(favourites[self.pick(favourites.len())])
     }
 
     fn add_noise(&mut self, shot: &mut ShotPlan) {

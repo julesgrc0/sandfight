@@ -65,17 +65,19 @@ pub(crate) fn future_value(game: &Game, player: u8) -> i32 {
         .sum()
 }
 
-pub(crate) fn outlook(game: &Game, owner: u8, player: u8) -> (bool, i32) {
-    let survives = game
-        .units()
-        .iter()
-        .any(|unit| unit.id == owner && unit.alive);
-    (survives, future_value(game, player))
+pub(crate) type Outlook = (bool, bool, i32);
+
+pub(crate) fn outlook(game: &Game, owner: u8, player: u8) -> Outlook {
+    let living = || game.units().iter().filter(|unit| unit.alive);
+    let won =
+        living().any(|unit| unit.player == player) && living().all(|unit| unit.player == player);
+    let survives = living().any(|unit| unit.id == owner);
+    (won, survives, future_value(game, player))
 }
 
 #[derive(Default)]
 pub(crate) struct FutureChooser {
-    seen: [Option<(bool, i32)>; 2],
+    seen: [Option<Outlook>; 2],
     watched: u32,
     switches: u8,
     pressing: bool,

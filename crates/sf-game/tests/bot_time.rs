@@ -5,8 +5,8 @@ mod turns;
 use sf_core::IVec2;
 use sf_game::bot_time::CHOICE_DWELL_TICKS;
 use sf_game::{
-    Bot, BotLevel, Buttons, Command, CrateRate, Facing, Game, GameEvent, GameSettings, Phase,
-    TIME_CHOICE_TICKS, TickInput, TimeStage, WeaponKind,
+    Bot, BotLevel, Buttons, Command, CrateRate, Facing, Game, GameEvent, GameSettings, Personality,
+    Phase, TIME_CHOICE_TICKS, TickInput, TimeStage, WeaponKind,
 };
 use support::{calm_settings, flat_map, held, idle, step_until, to_phase};
 use turns::{active_player, ammo_of, bots_of, hp_of_player, run_turn, subject_first};
@@ -100,7 +100,7 @@ fn choice(unit_hp: i32, strikes: [Option<i32>; 2]) -> Game {
 }
 
 fn let_the_bot_choose(game: &mut Game) -> (u8, u32) {
-    let mut bot = Bot::new(SHOOTER, BotLevel::Moyen, SEED);
+    let mut bot = Bot::new(SHOOTER, BotLevel::Moyen, SEED).with_personality(Personality::Artilleur);
     let mut ticks = 0;
     let mut chosen = None;
     while game.phase() == Phase::TimeChoice {
@@ -152,7 +152,7 @@ fn a_new_bot_finishes_a_split_loaded_midway() {
     assert_eq!(stage(&game), Some(TimeStage::Second));
     let mut game = Game::load(&game.save()).expect("loaded");
     let turn = game.turns_played();
-    let mut bot = Bot::new(SHOOTER, BotLevel::Fort, SEED);
+    let mut bot = Bot::new(SHOOTER, BotLevel::Fort, SEED).with_personality(Personality::Artilleur);
     let mut events = Vec::new();
     for _ in 0..LIMIT {
         if game.turns_played() != turn {
@@ -237,7 +237,9 @@ fn play_bot_turn(game: &mut Game, bot: &mut Bot) -> PillTurn {
 
 fn until_the_pill(level: BotLevel) -> PillTurn {
     let mut game = duel(STURDY_HP);
-    let mut bot = Bot::new(SHOOTER, level, SEED).with_pill_chance(1, 1);
+    let mut bot = Bot::new(SHOOTER, level, SEED)
+        .with_personality(Personality::Artilleur)
+        .with_pill_chance(1, 1);
     let mut inputs = Vec::new();
     for _ in 0..TURNS_TO_TRY {
         let mut played = play_bot_turn(&mut game, &mut bot);
@@ -275,7 +277,9 @@ fn a_weak_bot_never_takes_the_pill() {
 #[test]
 fn a_bot_waits_two_turns_before_the_pill() {
     let mut game = duel(STURDY_HP);
-    let mut bot = Bot::new(SHOOTER, BotLevel::Fort, SEED).with_pill_chance(1, 1);
+    let mut bot = Bot::new(SHOOTER, BotLevel::Fort, SEED)
+        .with_personality(Personality::Artilleur)
+        .with_pill_chance(1, 1);
     let turn = game.turns_played();
     let mut events = Vec::new();
     for _ in 0..LIMIT {
@@ -298,7 +302,9 @@ fn a_bot_waits_two_turns_before_the_pill() {
 fn a_pill_is_not_wasted_on_a_sure_kill() {
     for level in [BotLevel::Moyen, BotLevel::Fort] {
         let mut game = duel(SURE_KILL_HP);
-        let mut bot = Bot::new(SHOOTER, level, SEED).with_pill_chance(1, 1);
+        let mut bot = Bot::new(SHOOTER, level, SEED)
+            .with_personality(Personality::Artilleur)
+            .with_pill_chance(1, 1);
         warmed_up(&mut game, &mut bot);
         let played = play_bot_turn(&mut game, &mut bot);
         assert!(!played.taken, "{level:?}");

@@ -5,8 +5,8 @@ mod turns;
 use sf_core::IVec2;
 use sf_game::bot::PLAN_OVERRUN_TICKS;
 use sf_game::{
-    Bot, BotLevel, Buttons, Command, Facing, Game, GameSettings, MapSize, Phase, TickInput,
-    TurnPlan, WeaponKind, simulated_ticks_last_plan,
+    Bot, BotLevel, Buttons, Command, Facing, Game, GameSettings, MapSize, Personality, Phase,
+    TickInput, TurnPlan, WeaponKind, simulated_ticks_last_plan,
 };
 use support::{calm_settings, fill, flat_map, flat_map_of, held, idle, step_until, to_phase};
 use turns::{
@@ -46,7 +46,9 @@ fn enemy_hp(game: &Game, player: u8) -> i32 {
 }
 
 fn plan_of(game: &Game, level: BotLevel, seed: u64) -> Option<TurnPlan> {
-    Bot::new(active_player(game), level, seed).plan_turn(game)
+    Bot::new(active_player(game), level, seed)
+        .with_personality(Personality::Artilleur)
+        .plan_turn(game)
 }
 
 fn replay(game: &mut Game, plan: &TurnPlan) {
@@ -135,7 +137,8 @@ fn bot_prefers_enemy_damage() {
 #[test]
 fn plan_is_bounded() {
     let game = duel(1);
-    let mut bot = Bot::new(active_player(&game), BotLevel::Fort, SEED);
+    let mut bot = Bot::new(active_player(&game), BotLevel::Fort, SEED)
+        .with_personality(Personality::Artilleur);
     bot.plan_turn(&game);
     assert!(simulated_ticks_last_plan(&bot) <= BotLevel::Fort.tick_budget() + PLAN_OVERRUN_TICKS);
     assert!(simulated_ticks_last_plan(&bot) > 0);
@@ -637,7 +640,8 @@ fn a_bot_drills_down_then_stops() {
         ammo,
         1,
     );
-    let mut bot = Bot::new(active_player(&game), BotLevel::Fort, SEED);
+    let mut bot = Bot::new(active_player(&game), BotLevel::Fort, SEED)
+        .with_personality(Personality::Artilleur);
     for _ in 0..600 {
         if game.drill().is_some() {
             break;

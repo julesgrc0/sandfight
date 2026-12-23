@@ -1,6 +1,6 @@
 use crate::arsenal::{wall_cells, wall_line, xray_end, xray_targets};
 use crate::bot::ShotPlan;
-use crate::bot_planner::{LOW_HEALTH_PERCENT, Planner};
+use crate::bot_planner::Planner;
 use crate::bot_terrain::distance;
 use crate::game::{aim_direction, shards};
 use crate::projectile::{ProjectileStep, step_projectile};
@@ -275,6 +275,9 @@ impl Planner<'_> {
         else {
             return;
         };
+        if self.stagnation > 0 && self.shooter.hp >= self.env.unit_hp {
+            return;
+        }
         let visible = self
             .env
             .tactics(&self.shooter)
@@ -291,7 +294,8 @@ impl Planner<'_> {
         if wall_cells(self.env.world, &self.units, from, to).len() < WALL_MIN_CELLS {
             return;
         }
-        let wounded = self.shooter.hp * 100 < self.env.unit_hp * LOW_HEALTH_PERCENT;
+        let wounded =
+            self.shooter.hp * 100 < self.env.unit_hp * self.personality.traits().low_health_percent;
         let score = if wounded {
             WALL_COVER_SCORE
         } else {

@@ -40,7 +40,7 @@ pub use arsenal::{
 };
 pub use bot::{Bot, BotLevel, BotState, ShotPlan, TurnPlan, simulated_ticks_last_plan};
 pub use bot_grapple::Swing;
-pub use bot_persona::Personality;
+pub use bot_persona::{Personality, Traits};
 pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPlane};
 pub use drill::Drill;
 pub use event::GameEvent;

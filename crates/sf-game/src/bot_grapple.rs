@@ -140,6 +140,7 @@ impl Planner<'_> {
     ) -> bool {
         self.simulated_ticks += 1;
         step_rope(rope, unit, self.env.world, control)
+            && !self.env.near_mine(unit)
             && (burning || !self.env.touches_hazard(unit))
     }
 

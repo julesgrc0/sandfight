@@ -3,10 +3,9 @@ mod support;
 mod turns;
 
 use sf_core::{IRect, IVec2};
-use sf_game::bot_planner::ATOMIC_PATIENCE;
 use sf_game::{
-    Bot, BotLevel, Buttons, Command, Game, GameEvent, GameSettings, MapSize, POWER_TICKS, Phase,
-    ShotPlan, TickInput, WeaponKind,
+    Bot, BotLevel, Buttons, Command, Game, GameEvent, GameSettings, MapSize, POWER_TICKS,
+    Personality, Phase, ShotPlan, TickInput, WeaponKind,
 };
 use sf_sim::{Material, World};
 use support::{calm_settings, fill, flat_map, flat_map_of, held, to_phase};
@@ -31,6 +30,7 @@ fn armed(map: &World, enemy_x: i32, weapon: WeaponKind, count: i8) -> Game {
 
 fn shot_of(game: &Game, level: BotLevel) -> Option<ShotPlan> {
     Bot::new(active_player(game), level, SEED)
+        .with_personality(Personality::Artilleur)
         .plan_turn(game)
         .and_then(|plan| plan.shot)
 }
@@ -216,7 +216,7 @@ fn skip_turns(game: &mut Game, turns: u32) {
 }
 
 fn skip_opening(game: &mut Game) {
-    skip_turns(game, ATOMIC_PATIENCE * 2);
+    skip_turns(game, Personality::Artilleur.traits().patience * 2);
 }
 
 fn stocked(map: &World, enemy_x: i32, settings: GameSettings) -> Game {
@@ -253,7 +253,7 @@ fn the_atomic_bomb_waits_for_the_opening_to_end() {
             Some(WeaponKind::AtomicBomb),
             "{level:?}"
         );
-        skip_turns(&mut game, ATOMIC_PATIENCE * 2 + 1);
+        skip_turns(&mut game, Personality::Artilleur.traits().patience * 2 + 1);
         assert_eq!(
             chosen(&game, level),
             Some(WeaponKind::AtomicBomb),
@@ -311,7 +311,10 @@ fn a_bot_flees_its_own_bomb() {
     };
     for (level, enemies) in [(BotLevel::Moyen, [370, 270]), (BotLevel::Fort, [370, 290])] {
         let mut game = crowd(&map, settings.clone(), &[300, 600], &enemies);
-        skip_turns(&mut game, (ATOMIC_PATIENCE + 1) * 2);
+        skip_turns(
+            &mut game,
+            (Personality::Artilleur.traits().patience + 1) * 2,
+        );
         let shooter = usize::from(game.active_unit().expect("active unit"));
         let mut bots = bots_of(&[level, level], SEED);
         for _ in 0..2000 {
@@ -567,4 +570,72 @@ fn a_bot_with_a_good_shot_keeps_its_hook() {
         let shot = weapon(armed).expect("a shot");
         assert_ne!(shot, WeaponKind::Grapple, "{level:?}");
     }
+}
+
+fn drills_of(game: &mut Game, bot: &mut Bot) -> bool {
+    let turn = game.turns_played();
+    let mut drilled = false;
+    for _ in 0..20_000 {
+        if game.turns_played() != turn {
+            break;
+        }
+        let input = bot.input(game);
+        game.step(&input);
+        drilled |= game.drill().is_some();
+    }
+    drilled
+}
+
+#[test]
+fn a_stuck_bot_does_not_drill_forever() {
+    let mut map = flat_map();
+    fill(
+        &mut map,
+        IRect::new(SUBJECT_X - 30, 170, SUBJECT_X + 30, 239),
+        Material::Rock,
+    );
+    fill(
+        &mut map,
+        IRect::new(SUBJECT_X, 191, SUBJECT_X + 4, 199),
+        Material::Empty,
+    );
+    fill(
+        &mut map,
+        IRect::new(SUBJECT_X - 30, 240, SUBJECT_X + 30, 245),
+        Material::Bedrock,
+    );
+    fill(
+        &mut map,
+        IRect::new(SUBJECT_X - 5, 200, SUBJECT_X + 4, 201),
+        Material::Bedrock,
+    );
+    let ammo = ammo_of(&[(WeaponKind::Drill, -1)]);
+    let spot = IVec2 {
+        x: SUBJECT_X,
+        y: 191,
+    };
+    let mut game = subject_first(&map, spot, at(FAR_X), ammo, 1);
+    let mut bot = Bot::new(active_player(&game), BotLevel::Fort, SEED)
+        .with_personality(Personality::Artilleur);
+    let mut drills = Vec::new();
+    for _ in 0..4 {
+        drills.push(drills_of(&mut game, &mut bot));
+        skip_turns(&mut game, 1);
+    }
+    assert!(drills[0], "{drills:?}");
+    assert!(
+        drills.windows(2).all(|pair| !(pair[0] && pair[1])),
+        "{drills:?}"
+    );
+}
+
+#[test]
+fn a_swing_through_a_mine_is_refused() {
+    let ammo = ammo_of(&[(WeaponKind::Grapple, 2), (WeaponKind::Fist, -1)]);
+    let mut game = subject_first(&holed_map(), at(HOLE_X), at(260), ammo, 1);
+    assert_eq!(chosen(&game, BotLevel::Fort), Some(WeaponKind::Grapple));
+    for x in (HOLE_X - 20..=HOLE_X + 19).step_by(6) {
+        game.place_mine(IVec2 { x, y: GROUND + 8 }, 1);
+    }
+    assert_ne!(chosen(&game, BotLevel::Fort), Some(WeaponKind::Grapple));
 }
