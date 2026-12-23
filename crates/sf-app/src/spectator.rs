@@ -156,7 +156,7 @@ pub enum BarHit {
     Speed(u32),
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct BarLayout {
     pub previous: Rect,
     pub label: Rect,
@@ -250,6 +250,18 @@ pub fn speed_bar_layout(screen: (i32, i32), scale: i32) -> BarLayout {
 }
 
 impl BarLayout {
+    pub fn shifted(self, dx: i32, dy: i32) -> BarLayout {
+        let moved = |rect: Rect| rect.shifted(dx, dy);
+        BarLayout {
+            previous: moved(self.previous),
+            label: moved(self.label),
+            next: moved(self.next),
+            eye: moved(self.eye),
+            speeds: self.speeds.map(|speeds| speeds.map(moved)),
+            ..self
+        }
+    }
+
     fn speed_at(&self, point: (f32, f32)) -> Option<u32> {
         self.speeds?
             .iter()

@@ -325,6 +325,17 @@ pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
 }
 
 impl PadLayout {
+    pub fn shifted(mut self, dx: i32, dy: i32) -> PadLayout {
+        let moved = |point: Point| (point.0 + dx as f32, point.1 + dy as f32);
+        self.dpad.center = moved(self.dpad.center);
+        self.face.center = moved(self.face.center);
+        for (_, rect) in &mut self.buttons {
+            *rect = rect.shifted(dx, dy);
+        }
+        self.ring_floor += dy as f32;
+        self
+    }
+
     fn every_part(&self) -> impl Iterator<Item = (PadPart, Rect)> + '_ {
         let face = FACE_CONTROLS.into_iter().filter_map(|control| {
             let rect = self.face.button_bounds(control)?;

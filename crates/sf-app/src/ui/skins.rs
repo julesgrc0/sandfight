@@ -136,7 +136,8 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let layout = skin_layout(screen, metrics);
+        let area = self.menu_area(screen);
+        let layout = skin_layout((area.w, area.h), metrics).shifted(area.x, area.y);
         let rise = self.begin_row(d, 0, scale);
         let mut actions = Vec::new();
         if let Some(card) = &layout.card {

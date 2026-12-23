@@ -4,9 +4,11 @@ use crate::compact_plan::{compact_plan, grid};
 use crate::fit::{choices_fit_side_by_side, fit_text, selector_value_width};
 use crate::general_settings::GENERAL_OPTIONS;
 use crate::graphics::{PRESETS, options};
+use crate::layout::safe_area;
 use crate::layout::ui_scale;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
 use crate::online::CONNECT_HINT_TEXT;
+use crate::safe_layout::NOTCHES;
 use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsTab, settings_layout};
@@ -278,10 +280,22 @@ const LANDSCAPE_PHONES: [(i32, i32); 6] = [
     (800, 360),
 ];
 
+const NOTCHED_PHONES: [(i32, i32); 3] = [(812, 375), (844, 390), (932, 430)];
+
+fn landscape_menu_areas() -> impl Iterator<Item = (i32, i32)> {
+    let notched = NOTCHED_PHONES.into_iter().flat_map(|screen| {
+        NOTCHES.into_iter().map(move |insets| {
+            let area = safe_area(screen, insets.balanced());
+            (area.w, area.h)
+        })
+    });
+    LANDSCAPE_PHONES.into_iter().chain(notched)
+}
+
 #[test]
 fn compact_screen_labels_fit_their_boxes() {
     let mut audit = Audit::new();
-    for screen in LANDSCAPE_PHONES {
+    for screen in landscape_menu_areas() {
         audit.scale = ui_scale(screen, true);
         let scale = audit.scale;
         let metrics = MenuMetrics {
@@ -359,7 +373,9 @@ fn compact_screen_labels_fit_their_boxes() {
             skin.shuffle.w - iconed,
             skin.shuffle.h,
         );
-        assert_eq!(shuffle.is_empty(), screen == (640, 360), "{screen:?}");
+        if LANDSCAPE_PHONES.contains(&screen) {
+            assert_eq!(shuffle.is_empty(), screen == (640, 360), "{screen:?}");
+        }
         for caption in option_captions(&Skin::default_for(0)) {
             let label = skin.rows[0].label;
             audit.check(&at("skin"), &caption, label.w, label.h);

@@ -1,6 +1,6 @@
 use super::ios_rules::{Injection, Key, Silence, SoftKey, Typing, soft_key};
 use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, READY_LINE, window_size};
-use crate::layout::Rect;
+use crate::layout::{Insets, Rect};
 use raylib::ffi;
 use sdl3_sys::everything::*;
 use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
@@ -361,3 +361,26 @@ pub fn read_text_fields() -> Option<NativeText> {
 }
 
 pub fn leave() {}
+
+pub fn safe_insets(screen: (i32, i32)) -> Insets {
+    let window = window();
+    let mut safe = SDL_Rect {
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+    };
+    if window.is_null() || !unsafe { SDL_GetWindowSafeArea(window, &mut safe) } {
+        return Insets::default();
+    }
+    Insets {
+        left: safe.x,
+        top: safe.y,
+        right: screen.0 - safe.x - safe.w,
+        bottom: screen.1 - safe.y - safe.h,
+    }
+}
+
+pub fn wheel_delta(fallback: f32) -> f32 {
+    fallback
+}

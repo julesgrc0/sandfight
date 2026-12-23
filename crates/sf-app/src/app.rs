@@ -37,8 +37,8 @@ use crate::graphics::{IS_WEB, ParticleLevel, Preset};
 use crate::hardware::{Hardware, KeyboardPresence};
 use crate::hotseat::HotSeatBuild;
 use crate::hud::{
-    hud_layout, player_name, round_title, score_lines, team_totals, timer_is_urgent, timer_seconds,
-    weapon_card_band, winner_label,
+    player_name, round_title, score_lines, team_totals, timer_is_urgent, timer_seconds,
+    winner_label,
 };
 use crate::hud_anim::HudAnim;
 use crate::input::{ALL_KEYS, ARROW_PAN_CELLS, Command, FrameInput, commands};
@@ -46,8 +46,8 @@ use crate::interp::Motion;
 use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
 use crate::layout::{
-    GestureStep, Layout, PanelGesture, PanelView, Rect as ViewRect, STATS_SIZE, ScrollbarGrab,
-    layout, sandbox_layout, ui_scale, wheel_scroll,
+    GestureStep, Insets, Layout, PanelGesture, PanelView, Rect as ViewRect, STATS_SIZE,
+    ScrollbarGrab, inset_layout, layout, ui_scale, wheel_scroll,
 };
 use crate::liquids::LiquidTints;
 use crate::look::Look;
@@ -61,12 +61,11 @@ use crate::online::{
 use crate::pad_needs::{PadMoment, PadNeeds, useful_parts};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::platform::{self, IS_MOBILE};
-use crate::quick_chat::{
-    MenuInput, QuickChat, hotseat_sender, menu_layout, message_count, row_text,
-};
+use crate::quick_chat::{MenuInput, QuickChat, hotseat_sender, message_count, row_text};
 use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::ripples::{RippleMode, Ripples, Swimmer, blast_surface, surface_row};
+use crate::safe_layout::SafeScreen;
 use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::scene_view::{draw_decor, dust_palette};
 use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
@@ -86,19 +85,16 @@ use crate::skin_preview::SkinPreviews;
 use crate::skin_screen::{apply_edit, random_skin};
 use crate::skins::{player_color, resolved_skins, winner_color};
 use crate::spectator::{
-    BarHit, BarView, CameraMode, DragTracker, Spectator, bar_layout, living_players, local_can_act,
-    speed_bar_layout, watching,
+    BarHit, BarView, CameraMode, DragTracker, Spectator, living_players, local_can_act, watching,
 };
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats, battle_lines};
 use crate::text_bridge::{NativeField, encode_fields, merge};
 use crate::theme::theme;
 use crate::time_shader::{TimeFrame, TimeScreen, time_look};
-use crate::time_view::{
-    TimeOverlay, TimeOverlayView, Transients, choice_buttons, draw_time_overlay, visible_from,
-};
+use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overlay, visible_from};
 use crate::timestep::Timestep;
-use crate::touch::{pad_layout, pad_parts};
+use crate::touch::pad_parts;
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_pad};
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, HostLobbyAction,
@@ -557,6 +553,7 @@ pub struct App {
     keyboard: KeyboardPresence,
     zoom_wheel: ZoomAccumulator,
     device_wheel: f32,
+    insets: Insets,
     settings: Settings,
     settings_state: SettingsState,
     audio: Option<SoundBank>,
@@ -687,6 +684,7 @@ impl App {
             keyboard: KeyboardPresence::default(),
             zoom_wheel: ZoomAccumulator::default(),
             device_wheel: 0.0,
+            insets: Insets::default(),
             settings,
             settings_state: SettingsState::default(),
             audio,
@@ -772,13 +770,9 @@ impl App {
         with_back: bool,
     ) -> (Layout, GestureStep) {
         let coarse = self.coarse;
-        let make = |view: PanelView| {
-            if with_back {
-                sandbox_layout(screen, material_count, coarse, view)
-            } else {
-                layout(screen, material_count, coarse, view)
-            }
-        };
+        let insets = self.insets;
+        let make =
+            |view: PanelView| inset_layout(screen, insets, material_count, coarse, view, with_back);
         let ui = make(self.panel_view);
         let track = self
             .panel_grab
@@ -1272,6 +1266,9 @@ impl App {
             self.follow_launch_link();
         }
         self.update_backdrop();
+        let window = screen_size(&self.rl);
+        self.insets = platform::safe_insets(window).clamped(window);
+        self.ui.set_insets(self.insets);
         self.device_wheel = platform::wheel_delta(self.rl.get_mouse_wheel_move());
         let reveal = self.reveal();
         self.ui.set_reveal(reveal);
@@ -2275,7 +2272,9 @@ impl App {
             self.settings_state.tab = SettingsTab::General;
         }
         let tab = self.settings_state.tab;
-        let mut layout = settings_layout(tab, screen, scale, self.coarse, IS_WEB);
+        let area = self.ui.menu_area(screen);
+        let mut layout = settings_layout(tab, (area.w, area.h), scale, self.coarse, IS_WEB)
+            .shifted(area.x, area.y);
         if !keyboard_tab {
             layout = layout.without_tab(SettingsTab::Keyboard);
         }
@@ -3004,7 +3003,8 @@ impl App {
         run.reactions
             .set_player_bubbles(self.settings.player_bubbles || self.playground.is_some());
         let mut input = self.read_frame_input();
-        let hud = hud_layout(screen, scale);
+        let safe = SafeScreen::new(screen, self.insets, scale);
+        let hud = safe.hud();
         let speed_offered = run.source.as_ref().is_some_and(|source| {
             let online = matches!(source, MatchSource::Online(_));
             source
@@ -3012,11 +3012,7 @@ impl App {
                 .is_some_and(|game| FastForward::offered(game, &run.seats, online))
         });
         run.fast_forward.update(speed_offered);
-        let bar = if speed_offered {
-            speed_bar_layout(screen, scale)
-        } else {
-            bar_layout(screen, scale)
-        };
+        let bar = safe.bar(speed_offered);
         let mut playground_click = None;
         let playground_layout = self.playground.as_ref().filter(|_| DEV_TOOLS).map(|play| {
             playground_layout(
@@ -3042,7 +3038,6 @@ impl App {
             }
         }
         run.controls.set_layout(hud.clone());
-        let top = hud.top_bar.y + hud.top_bar.h;
         let choosing = run
             .source
             .as_ref()
@@ -3050,10 +3045,10 @@ impl App {
             .filter(|(source, game)| {
                 game.phase() == Phase::TimeChoice && local_human_turn(&run.seats, source, game)
             })
-            .map(|_| choice_buttons(screen, scale, top));
+            .map(|_| safe.choices());
         run.controls.set_choice_buttons(choosing);
         run.controls.pad_menu_step(self.pad_frame.step);
-        let mut pad = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
+        let mut pad = safe.pad();
         if let Some(source) = run.source.as_ref()
             && let Some(game) = source.game()
         {
@@ -3077,7 +3072,7 @@ impl App {
             .map(|index| self.ui.text_width(&row_text(index), scale))
             .max()
             .unwrap_or(0);
-        let chat_layout = menu_layout(scale, self.coarse, &hud, label_width);
+        let chat_layout = safe.chat(self.coarse, label_width);
         let blocked = if run.chat.is_open() {
             Some(chat_layout.panel)
         } else {
@@ -3854,7 +3849,7 @@ impl App {
                 }),
                 feed: &feed_lines,
                 feed_origin: (
-                    hud.top_bar.x + scale * 2,
+                    safe.area.x + scale * 2,
                     hud.top_bar.y + hud.top_bar.h + scale * 2 + feed_rise,
                 ),
             },
@@ -3909,9 +3904,10 @@ impl App {
                 &TimeOverlayView {
                     overlay,
                     look,
-                    screen,
+                    area: safe.area,
+                    prompt: safe.prompt(),
+                    choices: safe.choices(),
                     scale,
-                    top,
                 },
             );
         }
@@ -3938,7 +3934,7 @@ impl App {
             );
             lines.extend(draw_stats::last_frame().lines());
             let origin = (
-                hud.top_bar.x + scale * 2,
+                safe.area.x + scale * 2,
                 hud.top_bar.y + hud.top_bar.h + scale * 2,
             );
             self.ui.draw_overlay(&mut d, origin, scale, &lines);

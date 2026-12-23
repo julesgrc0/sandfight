@@ -22,6 +22,72 @@ impl Rect {
     }
 }
 
+impl Rect {
+    pub fn shifted(self, dx: i32, dy: i32) -> Rect {
+        Rect {
+            x: self.x + dx,
+            y: self.y + dy,
+            ..self
+        }
+    }
+}
+
+const INSET_LIMIT_PERCENT: i32 = 15;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Insets {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+impl Insets {
+    pub fn from_logical(sides: [f32; 4]) -> Insets {
+        let [left, top, right, bottom] = sides.map(|side| side.ceil() as i32);
+        Insets {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    pub fn clamped(self, screen: (i32, i32)) -> Insets {
+        let bounded = |side: i32, length: i32| {
+            side.clamp(
+                0,
+                (length.max(0) as i64 * INSET_LIMIT_PERCENT as i64 / 100) as i32,
+            )
+        };
+        Insets {
+            left: bounded(self.left, screen.0),
+            top: bounded(self.top, screen.1),
+            right: bounded(self.right, screen.0),
+            bottom: bounded(self.bottom, screen.1),
+        }
+    }
+
+    pub fn balanced(self) -> Insets {
+        let side = self.left.max(self.right);
+        Insets {
+            left: side,
+            right: side,
+            ..self
+        }
+    }
+}
+
+pub fn safe_area(screen: (i32, i32), insets: Insets) -> Rect {
+    let insets = insets.clamped(screen);
+    Rect {
+        x: insets.left,
+        y: insets.top,
+        w: screen.0 - insets.left - insets.right,
+        h: screen.1 - insets.top - insets.bottom,
+    }
+}
+
 pub const PANEL_WIDTH: i32 = 176;
 pub const PAD: i32 = 4;
 pub const ROW: i32 = 14;
@@ -158,7 +224,7 @@ impl ScrollbarGrab {
             self.held = None;
             return TrackStep::default();
         }
-        let travel = (layout.panel.h - thumb.h).max(1) as f32;
+        let travel = (layout.track.1 - thumb.h).max(1) as f32;
         let moved = ((pointer.1 - origin) * layout.max_scroll as f32 / travel).round() as i32;
         TrackStep {
             scroll: Some((start + moved).clamp(0, layout.max_scroll)),
@@ -225,7 +291,7 @@ pub fn touch_ui_scale(screen_px: (i32, i32), device_pixel_ratio: f32, touch: boo
     (ui_scale(css, true) as f32 * ratio).ceil() as i32
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Layout {
     pub scale: i32,
     pub panel: Rect,
@@ -247,6 +313,7 @@ pub struct Layout {
     pub back: Rect,
     pub header: i32,
     pub row: i32,
+    pub track: (i32, i32),
 }
 
 impl Layout {
@@ -267,13 +334,13 @@ impl Layout {
         if self.max_scroll <= 0 || self.collapsed {
             return None;
         }
-        let track = self.panel.h;
+        let (top, track) = self.track;
         let thumb = (track * track / (track + self.max_scroll))
             .max(SCROLLBAR_MIN_THUMB * self.scale)
             .min(track);
         Some(Rect {
             x: self.panel.w - (SCROLLBAR_HIT + SCROLLBAR_WIDTH) * self.scale / 2,
-            y: self.scroll * (track - thumb) / self.max_scroll,
+            y: top + self.scroll * (track - thumb) / self.max_scroll,
             w: SCROLLBAR_WIDTH * self.scale,
             h: thumb,
         })
@@ -282,14 +349,14 @@ impl Layout {
     pub fn scroll_track(&self) -> Option<Rect> {
         (self.max_scroll > 0 && !self.collapsed).then(|| Rect {
             x: self.panel.w - SCROLLBAR_HIT * self.scale,
-            y: 0,
+            y: self.track.0,
             w: SCROLLBAR_HIT * self.scale,
-            h: self.panel.h,
+            h: self.track.1,
         })
     }
 
     pub fn scroll_page(&self) -> i32 {
-        (self.panel.h - self.row * self.scale).max(1)
+        (self.track.1 - self.row * self.scale).max(1)
     }
 
     pub fn has_back(&self) -> bool {
@@ -303,6 +370,50 @@ impl Layout {
             w: self.panel.w,
             h: self.header,
         }
+    }
+
+    fn placed(mut self, screen: (i32, i32), area: Rect) -> Self {
+        let (dx, dy) = (area.x, area.y);
+        let mut rects: Vec<&mut Rect> = self.materials.iter_mut().collect();
+        rects.extend(self.tools.iter_mut());
+        rects.push(&mut self.brush_slider);
+        rects.push(&mut self.explosion_slider);
+        rects.extend(self.scenes.iter_mut());
+        rects.extend(self.sizes.iter_mut());
+        rects.extend(self.controls.iter_mut());
+        rects.push(&mut self.stats);
+        rects.extend(self.fold.iter_mut());
+        if self.back.w > 0 {
+            rects.push(&mut self.back);
+            self.header += dy;
+        }
+        if let Some(bar) = self.floating.as_mut() {
+            rects.extend([
+                &mut bar.group,
+                &mut bar.timer,
+                &mut bar.done,
+                &mut bar.pause,
+            ]);
+        }
+        for rect in rects {
+            *rect = rect.shifted(dx, dy);
+        }
+        if !self.collapsed {
+            self.panel.w += dx;
+        }
+        self.panel.h = screen.1.max(1);
+        self.viewport = Rect {
+            x: self.panel.w,
+            y: 0,
+            w: (screen.0 - self.panel.w).max(1),
+            h: screen.1.max(1),
+        };
+        let right = area.x + area.w;
+        if area.w < screen.0 {
+            self.stats.x = self.stats.x.min(right - self.stats.w).max(area.x);
+        }
+        self.track = (area.y, area.h.max(1));
+        self
     }
 
     fn with_view(mut self, screen: (i32, i32), coarse: bool, view: PanelView) -> Self {
@@ -442,7 +553,14 @@ impl Cursor {
 }
 
 pub fn layout(screen: (i32, i32), material_count: usize, coarse: bool, view: PanelView) -> Layout {
-    build_layout(screen, material_count, coarse, view, false)
+    build_layout(
+        screen,
+        Insets::default(),
+        material_count,
+        coarse,
+        view,
+        false,
+    )
 }
 
 pub fn sandbox_layout(
@@ -451,25 +569,46 @@ pub fn sandbox_layout(
     coarse: bool,
     view: PanelView,
 ) -> Layout {
-    build_layout(screen, material_count, coarse, view, true)
+    build_layout(
+        screen,
+        Insets::default(),
+        material_count,
+        coarse,
+        view,
+        true,
+    )
 }
 
-fn build_layout(
+pub fn inset_layout(
     screen: (i32, i32),
+    insets: Insets,
     material_count: usize,
     coarse: bool,
     view: PanelView,
     with_back: bool,
 ) -> Layout {
+    build_layout(screen, insets, material_count, coarse, view, with_back)
+}
+
+fn build_layout(
+    screen: (i32, i32),
+    insets: Insets,
+    material_count: usize,
+    coarse: bool,
+    view: PanelView,
+    with_back: bool,
+) -> Layout {
+    let area = safe_area(screen, insets);
+    let size = (area.w, area.h);
     let wanted = ui_scale(screen, coarse);
-    let layout = layout_at(screen, material_count, wanted, coarse, with_back);
-    let shrinks = wanted > 1 && !coarse && layout.content_bottom() > screen.1;
+    let layout = layout_at(size, material_count, wanted, coarse, with_back);
+    let shrinks = wanted > 1 && !coarse && layout.content_bottom() > size.1;
     let chosen = if shrinks {
-        layout_at(screen, material_count, 1, coarse, with_back)
+        layout_at(size, material_count, 1, coarse, with_back)
     } else {
         layout
     };
-    chosen.with_view(screen, coarse, view)
+    chosen.with_view(size, coarse, view).placed(screen, area)
 }
 
 fn layout_at(
@@ -543,6 +682,7 @@ fn layout_at(
         collapsed: false,
         fold: None,
         floating: None,
+        track: (0, screen.1.max(1)),
         back,
         header,
         row,
@@ -903,6 +1043,61 @@ mod tests {
         assert_eq!(b.y + b.h, 390);
         assert_eq!(a.h, b.h);
         assert!(a.x + a.w <= top.panel.w);
+    }
+
+    #[test]
+    fn absurd_insets_are_bounded_or_dropped() {
+        let wild = Insets::from_logical([f32::NAN, -12.0, 1e9, 20.2]);
+        assert_eq!(
+            wild.clamped((844, 390)),
+            Insets {
+                left: 0,
+                top: 0,
+                right: 126,
+                bottom: 21,
+            }
+        );
+        let huge = Insets::from_logical([900.0, f32::INFINITY, f32::NEG_INFINITY, 400.0]);
+        assert_eq!(
+            huge.clamped((568, 320)),
+            Insets {
+                left: 85,
+                top: 48,
+                right: 0,
+                bottom: 48,
+            }
+        );
+        assert_eq!(wild.clamped((0, 0)), Insets::default());
+        assert_eq!(wild.clamped((-5, -5)), Insets::default());
+    }
+
+    #[test]
+    fn the_safe_area_is_what_the_insets_leave() {
+        let notch = Insets {
+            left: 59,
+            top: 0,
+            right: 0,
+            bottom: 21,
+        };
+        assert_eq!(
+            safe_area((844, 390), notch),
+            Rect {
+                x: 59,
+                y: 0,
+                w: 785,
+                h: 369,
+            }
+        );
+        assert_eq!(notch.balanced().right, 59);
+        assert_eq!(
+            safe_area((844, 390), Insets::default()),
+            Rect {
+                x: 0,
+                y: 0,
+                w: 844,
+                h: 390,
+            }
+        );
     }
 
     #[test]

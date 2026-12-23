@@ -86,7 +86,8 @@ impl UiResources {
         previews: &[Option<&Texture2D>],
     ) -> Vec<SetupAction> {
         let metrics = self.metrics(scale);
-        let plan = compact_plan(screen, metrics, true, true);
+        let area = self.menu_area(screen);
+        let plan = compact_plan((area.w, area.h), metrics, true, true).shifted(area.x, area.y);
         let mut actions = Vec::new();
         let rise = self.begin_row(d, 0, scale);
         let launch = MenuButton::new("Lancer").icon(Icon::Play).primary();
@@ -148,7 +149,8 @@ impl UiResources {
     ) -> Vec<HostLobbyAction> {
         let colors = theme();
         let metrics = self.metrics(scale);
-        let plan = compact_plan(screen, metrics, true, true);
+        let area = self.menu_area(screen);
+        let plan = compact_plan((area.w, area.h), metrics, true, true).shifted(area.x, area.y);
         let mut actions = Vec::new();
         let rise = self.begin_row(d, 0, scale);
         let launch = view

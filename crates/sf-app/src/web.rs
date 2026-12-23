@@ -1,6 +1,7 @@
 use crate::app::App;
 use crate::deeplink::link_from_hash;
 use crate::hardware::Hardware;
+use crate::layout::Insets;
 use crate::resize::ResizeGate;
 use crate::text_bridge::{NativeField, NativeText, decode_text, encode_fields};
 use std::ffi::{CStr, CString, c_char};
@@ -18,6 +19,7 @@ unsafe extern "C" {
     fn sf_user_gestured() -> c_int;
     fn sf_keyboard_declared() -> c_int;
     fn sf_wheel_delta() -> f32;
+    fn sf_safe_insets(sides: *mut f32);
     fn sf_text_available() -> c_int;
     fn sf_text_show(fields: *const c_char);
     fn sf_text_hide();
@@ -74,6 +76,12 @@ fn page_string(read: unsafe extern "C" fn(*mut u8, c_int) -> c_int) -> String {
 
 pub fn wheel_delta(_fallback: f32) -> f32 {
     unsafe { sf_wheel_delta() }
+}
+
+pub fn safe_insets(_screen: (i32, i32)) -> Insets {
+    let mut sides = [0.0_f32; 4];
+    unsafe { sf_safe_insets(sides.as_mut_ptr()) };
+    Insets::from_logical(sides)
 }
 
 pub fn leave() {

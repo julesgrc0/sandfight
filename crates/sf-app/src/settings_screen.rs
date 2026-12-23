@@ -153,6 +153,32 @@ pub struct OptionRects {
     pub right: Rect,
 }
 
+impl SettingsLayout {
+    pub fn shifted(mut self, dx: i32, dy: i32) -> SettingsLayout {
+        let single = [
+            &mut self.title,
+            &mut self.list,
+            &mut self.bar,
+            &mut self.bar_hit,
+            &mut self.notice,
+            &mut self.defaults,
+            &mut self.back,
+        ];
+        for rect in single
+            .into_iter()
+            .chain(self.tabs.iter_mut())
+            .chain(self.presets.iter_mut())
+        {
+            if rect.w > 0 {
+                *rect = rect.shifted(dx, dy);
+            }
+        }
+        self.block_bottom += dy;
+        self.row_x += dx;
+        self
+    }
+}
+
 pub fn settings_layout(
     tab: SettingsTab,
     screen: (i32, i32),

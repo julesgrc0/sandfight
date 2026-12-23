@@ -1862,9 +1862,10 @@ impl BattleView {
         let weapon = game.selected_weapon();
         let side = ROW * 2 * scale;
         let pad = PAD * scale;
+        let band = &frame.layout.weapon_card;
         let card = ViewRect {
-            x: pad,
-            y: frame.screen.1 - side - pad,
+            x: band.x + pad,
+            y: band.y + band.h - side - pad,
             w: side,
             h: side,
         };

@@ -10,11 +10,12 @@ use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
 use crate::layout::{
-    Layout, PAD, Rect as ViewRect, SWATCH_INSET, fitted_material_label, material_label_rect,
+    Insets, Layout, PAD, Rect as ViewRect, SWATCH_INSET, fitted_material_label,
+    material_label_rect, safe_area,
 };
 use crate::menu_plan::{
-    MenuMetrics, MenuPlan, Slot, card_around, client_items, host_items, join_code_row, join_items,
-    result_items, setup_items, titled_items,
+    Item, MenuMetrics, MenuPlan, Slot, card_within, client_items, host_items, join_code_row,
+    join_items, result_items, setup_items, titled_items,
 };
 use crate::nav::{NavInput, NavState, Zone};
 use crate::online::CONNECT_HINT_TEXT;
@@ -69,6 +70,7 @@ pub struct UiResources {
     styled_scale: i32,
     coarse: bool,
     reveal: Reveal,
+    insets: Insets,
     alpha: Cell<f32>,
     nav: RefCell<NavState>,
     pointer: Cell<(f32, f32, bool)>,
@@ -219,12 +221,36 @@ impl UiResources {
             swatches,
             styled_scale: 0,
             coarse: false,
+            insets: Insets::default(),
             reveal: Reveal::DONE,
             alpha: Cell::new(1.0),
             nav: RefCell::new(NavState::default()),
             pointer: Cell::new((-1.0, -1.0, false)),
             dense: Cell::new(false),
         }
+    }
+
+    pub fn set_insets(&mut self, insets: Insets) {
+        self.insets = insets;
+    }
+
+    pub fn menu_area(&self, screen: (i32, i32)) -> ViewRect {
+        safe_area(screen, self.insets.balanced())
+    }
+
+    pub(crate) fn menu_size(&self, screen: (i32, i32)) -> (i32, i32) {
+        let area = self.menu_area(screen);
+        (area.w, area.h)
+    }
+
+    fn menu_plan(
+        &self,
+        screen: (i32, i32),
+        metrics: &MenuMetrics,
+        items: &[Item],
+        right: Option<std::ops::Range<usize>>,
+    ) -> MenuPlan {
+        MenuPlan::new(self.menu_size(screen), metrics, items, right).shifted(self.menu_area(screen))
     }
 
     pub fn set_reveal(&mut self, reveal: Reveal) {
@@ -1128,7 +1154,7 @@ impl UiResources {
     ) -> Option<usize> {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = MenuPlan::new(screen, &metrics, &titled_items(items.len()), None);
+        let mut plan = self.menu_plan(screen, &metrics, &titled_items(items.len()), None);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1310,11 +1336,11 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        if is_compact(screen, metrics) {
+        if is_compact(self.menu_size(screen), metrics) {
             return self.draw_setup_compact(d, screen, scale, setup, previews);
         }
         let (items, right) = setup_items();
-        let mut plan = MenuPlan::new(screen, &metrics, &items, Some(right));
+        let mut plan = self.menu_plan(screen, &metrics, &items, Some(right));
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1437,7 +1463,7 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = MenuPlan::new(screen, &metrics, &result_items(card.lines.len()), None);
+        let mut plan = self.menu_plan(screen, &metrics, &result_items(card.lines.len()), None);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1637,11 +1663,11 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        if is_compact(screen, metrics) {
+        if is_compact(self.menu_size(screen), metrics) {
             return self.draw_host_lobby_compact(d, screen, scale, view);
         }
         let (items, right) = host_items(view.rows.len());
-        let mut plan = MenuPlan::new(screen, &metrics, &items, Some(right));
+        let mut plan = self.menu_plan(screen, &metrics, &items, Some(right));
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1699,7 +1725,7 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = MenuPlan::new(screen, &metrics, &join_items(), None);
+        let mut plan = self.menu_plan(screen, &metrics, &join_items(), None);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1788,7 +1814,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
         let items = client_items(view.rows.len(), view.connecting);
-        let mut plan = MenuPlan::new(screen, &metrics, &items, None);
+        let mut plan = self.menu_plan(screen, &metrics, &items, None);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1980,7 +2006,11 @@ impl UiResources {
                 actions.push(SettingsAction::Defaults);
             }
         } else {
-            let card = card_around(layout.content(), &self.metrics(scale), screen);
+            let card = card_within(
+                layout.content(),
+                &self.metrics(scale),
+                self.menu_area(screen),
+            );
             self.draw_card(d, &shifted(&card, title_rise));
             let title = shifted(&layout.title, title_rise);
             self.draw_title(d, "Réglages", &title, scale * 2, colors.accent);

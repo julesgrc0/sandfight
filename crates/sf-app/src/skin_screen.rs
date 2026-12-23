@@ -270,6 +270,25 @@ pub fn icon_side_label<'a>(
     }
 }
 
+impl SkinLayout {
+    pub fn shifted(mut self, dx: i32, dy: i32) -> SkinLayout {
+        let moved = |rect: Rect| rect.shifted(dx, dy);
+        self.card = self.card.map(moved);
+        self.title = moved(self.title);
+        self.back = moved(self.back);
+        self.preview = moved(self.preview);
+        self.swatches = self.swatches.map(moved);
+        for row in &mut self.rows {
+            row.previous = moved(row.previous);
+            row.label = moved(row.label);
+            row.next = moved(row.next);
+        }
+        self.shuffle = moved(self.shuffle);
+        self.confirm = moved(self.confirm);
+        self
+    }
+}
+
 pub fn skin_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
     if is_compact(screen, metrics) {
         compact_layout(screen, metrics)

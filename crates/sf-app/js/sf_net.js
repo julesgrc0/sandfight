@@ -404,6 +404,14 @@ addToLibrary({
     return pending;
   },
 
+  sf_safe_insets__sig: 'vp',
+  sf_safe_insets: (sides) => {
+    const measured = window.sandfightSafeArea ? window.sandfightSafeArea() : [];
+    for (let side = 0; side < 4; side += 1) {
+      HEAPF32[(sides >> 2) + side] = measured[side] || 0;
+    }
+  },
+
   sf_keyboard_declared__sig: 'i',
   sf_keyboard_declared: () => (window.sandfightHardware && window.sandfightHardware.keyboard ? 1 : 0),
 

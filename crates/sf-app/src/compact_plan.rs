@@ -29,6 +29,19 @@ pub struct CompactPlan {
     pub body: Rect,
 }
 
+impl CompactPlan {
+    pub fn shifted(self, dx: i32, dy: i32) -> CompactPlan {
+        let moved = |rect: Rect| rect.shifted(dx, dy);
+        CompactPlan {
+            back: moved(self.back),
+            title: moved(self.title),
+            action: self.action.map(moved),
+            tabs: self.tabs.map(|tabs| tabs.map(moved)),
+            body: moved(self.body),
+        }
+    }
+}
+
 pub fn compact_plan(
     screen: (i32, i32),
     metrics: MenuMetrics,

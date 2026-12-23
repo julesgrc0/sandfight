@@ -1,5 +1,6 @@
 use super::android_rules::{EVENT_KEY, Muting, Route, releases_back, route};
 use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, READY_LINE, window_size};
+use crate::layout::Insets;
 use crate::text_bridge::{decode_text, encode_fields};
 use jni::errors::Result as JniResult;
 use jni::objects::{JFloatArray, JObject, JString, JValue};
@@ -166,6 +167,16 @@ fn screen_metrics() -> Option<[f32; 3]> {
         env.get_float_array_region(JFloatArray::from(value), 0, &mut metrics)?;
         Ok(metrics)
     })
+}
+
+pub fn safe_insets(_screen: (i32, i32)) -> Insets {
+    let sides = call(|env, activity| {
+        let value = env.call_method(activity, "safeInsets", "()[F", &[])?.l()?;
+        let mut sides = [0.0; 4];
+        env.get_float_array_region(JFloatArray::from(value), 0, &mut sides)?;
+        Ok(sides)
+    });
+    sides.map_or_else(Insets::default, Insets::from_logical)
 }
 
 pub fn initial_window_size(_fallback: (i32, i32)) -> (i32, i32) {
