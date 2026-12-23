@@ -13,7 +13,13 @@
 		lockViewport,
 		splitLiftedTouches
 	} from '#lib/play/mobile.ts';
-	import { lockLandscape, stageOf, stageSize, type Phase } from '#lib/play/stage.ts';
+	import {
+		keyboardOnly,
+		lockLandscape,
+		stageOf,
+		stageSize,
+		type Phase
+	} from '#lib/play/stage.ts';
 	import { createTextBridge } from '#lib/play/text.ts';
 
 	let container: HTMLDivElement;
@@ -56,8 +62,18 @@
 		const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
 		const unlockViewport = viewport ? lockViewport(viewport) : () => {};
 		const orientation = window.matchMedia(PORTRAIT_QUERY);
+		let measured = { width: 0, height: 0 };
 		const measure = () => {
-			if (document.activeElement?.matches('input, textarea, [contenteditable]')) return;
+			const field = document.activeElement?.closest<HTMLElement>(
+				'input, textarea, [contenteditable]'
+			);
+			const view = {
+				width: container.clientWidth,
+				height: window.visualViewport?.height ?? window.innerHeight
+			};
+			if (keyboardOnly(Boolean(field), measured, view)) return;
+			if (field && view.width !== measured.width) field.blur();
+			measured = view;
 			portrait = orientation.matches;
 			size = stageSize(container.clientWidth, container.clientHeight, portrait);
 		};

@@ -16,6 +16,10 @@ export function stageSize(width: number, height: number, portrait: boolean): Siz
 	return { width: Math.max(width, height), height: Math.min(width, height) };
 }
 
+export function keyboardOnly(fieldActive: boolean, before: Size, now: Size): boolean {
+	return fieldActive && now.width === before.width && now.height < before.height;
+}
+
 export async function lockLandscape(
 	orientation: LockableOrientation | undefined
 ): Promise<boolean> {

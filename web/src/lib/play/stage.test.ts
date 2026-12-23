@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { lockLandscape, stageOf, stageSize } from './stage';
+import { keyboardOnly, lockLandscape, stageOf, stageSize } from './stage';
 
 describe('stageOf', () => {
 	it.each([
@@ -28,6 +28,27 @@ describe('stageSize', () => {
 	it('keeps a square as it is', () => {
 		expect(stageSize(500, 500, true)).toEqual({ width: 500, height: 500 });
 		expect(stageSize(500, 500, false)).toEqual({ width: 500, height: 500 });
+	});
+});
+
+describe('keyboardOnly', () => {
+	const before = { width: 844, height: 390 };
+
+	it('holds the layout while the keyboard eats only height', () => {
+		expect(keyboardOnly(true, before, { width: 844, height: 200 })).toBe(true);
+	});
+
+	it('follows a rotation even with a field active', () => {
+		expect(keyboardOnly(true, before, { width: 390, height: 200 })).toBe(false);
+	});
+
+	it('follows again once the keyboard is gone', () => {
+		expect(keyboardOnly(true, before, { width: 844, height: 390 })).toBe(false);
+		expect(keyboardOnly(true, before, { width: 844, height: 420 })).toBe(false);
+	});
+
+	it('follows every change without an active field', () => {
+		expect(keyboardOnly(false, before, { width: 844, height: 200 })).toBe(false);
 	});
 });
 

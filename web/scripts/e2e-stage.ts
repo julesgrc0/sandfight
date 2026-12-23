@@ -168,22 +168,53 @@ async function phone() {
 	expect('retour en portrait: canevas garde', upright[0] === 844 && upright[1] === 390, upright);
 	await rotate(page, 'seconde rotation');
 
+	await resize(page, LANDSCAPE);
+	await page.waitForTimeout(700);
 	await page.evaluate(() => {
 		const field = document.createElement('input');
 		field.id = 'e2e-field';
+		field.style.cssText = 'position:fixed;top:0;left:0';
 		document.body.appendChild(field);
 		field.focus();
 	});
-	await resize(page, { width: 390, height: 200 });
-	await resize(page, { width: 390, height: 500 });
-	await page.waitForTimeout(700);
-	const typing = await canvasSize(page);
-	expect('saisie: canevas inchange', typing[0] === 844 && typing[1] === 390, typing);
-	expect('saisie: pas de demande de rotation', !(await shows(page, ASK)));
-	await page.evaluate(() => document.querySelector<HTMLElement>('#e2e-field')!.blur());
-	await page.getByText(ASK).waitFor({ timeout: 10000 });
-	expect('saisie finie: la page suit de nouveau', await shows(page, ASK));
+	for (const height of [200, 300]) {
+		await resize(page, { width: LANDSCAPE.width, height });
+		await page.waitForTimeout(700);
+		const typing = await canvasSize(page);
+		expect(`saisie ${height}: canevas inchange`, typing[0] === 844 && typing[1] === 390, typing);
+		expect(`saisie ${height}: champ toujours actif`, (await activeId(page)) === 'e2e-field');
+		expect(`saisie ${height}: pas de demande de rotation`, !(await shows(page, ASK)));
+	}
+	await resize(page, { width: LANDSCAPE.width, height: 420 });
+	await waitForCanvas(page, 844, 420);
+	const restored = await canvasSize(page);
+	expect('clavier ferme sans perdre le focus: la page mesure', restored[1] === 420, restored);
+	await resize(page, LANDSCAPE);
+	await focusProbeField(page, false);
+	await focusProbeField(page, true);
+	await waitForCanvas(page, 844, 390);
+
+	await resize(page, PORTRAIT);
+	await page.getByText(ASK).waitFor({ timeout: 10000 }).catch(() => {});
+	expect('rotation champ actif vers portrait: demande affichee', await shows(page, ASK));
+	expect('rotation champ actif vers portrait: champ quitte', (await activeId(page)) !== 'e2e-field');
+	await focusProbeField(page, true);
+	await rotate(page, 'rotation champ actif vers paysage');
+	expect('rotation champ actif vers paysage: champ quitte', (await activeId(page)) !== 'e2e-field');
 	await context.close();
+}
+
+async function activeId(page: Page): Promise<string> {
+	return page.evaluate(() => document.activeElement?.id ?? '');
+}
+
+async function focusProbeField(page: Page, focused: boolean) {
+	await page.evaluate((focus) => {
+		const field = document.querySelector<HTMLElement>('#e2e-field')!;
+		if (focus) field.focus();
+		else field.blur();
+	}, focused);
+	await page.waitForTimeout(300);
 }
 
 async function nearlySquare() {
