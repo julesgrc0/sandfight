@@ -238,25 +238,27 @@ pub fn generate(settings: &GameSettings, player_count: usize, seed: u64) -> Worl
 struct Widened {
     world: World,
     canvas: Canvas,
-    terrain: Terrain,
     margin: i32,
     buried_crates: Vec<(i32, i32)>,
 }
 
-fn widened(settings: &GameSettings, player_count: usize, seed: u64) -> Widened {
-    let (island, terrain) = draft(settings, player_count, seed);
+fn widen(settings: &GameSettings, island: &Canvas, terrain: &Terrain, seed: u64) -> Widened {
     let folded = fold_seed(seed);
     let margin = settings.sanitized().sea_margin();
-    let canvas = island.with_sea(margin, &terrain, stage_seed(folded, SEED_SEA));
+    let canvas = island.with_sea(margin, terrain, stage_seed(folded, SEED_SEA));
     let world = into_world(&canvas, seed);
-    let buried_crates = crates::bury(&world, &terrain, margin, stage_seed(folded, SEED_CRATES));
+    let buried_crates = crates::bury(&world, terrain, margin, stage_seed(folded, SEED_CRATES));
     Widened {
         world,
         canvas,
-        terrain,
         margin,
         buried_crates,
     }
+}
+
+fn widened(settings: &GameSettings, player_count: usize, seed: u64) -> (Widened, Terrain) {
+    let (island, terrain) = draft(settings, player_count, seed);
+    (widen(settings, &island, &terrain, seed), terrain)
 }
 
 pub fn generate_scene(
@@ -264,7 +266,7 @@ pub fn generate_scene(
     player_count: usize,
     seed: u64,
 ) -> (World, Vec<(i32, i32)>) {
-    let map = widened(settings, player_count, seed);
+    let (map, _) = widened(settings, player_count, seed);
     (map.world, map.buried_crates)
 }
 
@@ -273,13 +275,15 @@ pub fn generate_with_entrances(
     player_count: usize,
     seed: u64,
 ) -> (World, Layout) {
-    let Widened {
-        world,
-        canvas,
+    let (
+        Widened {
+            world,
+            canvas,
+            margin,
+            buried_crates,
+        },
         terrain,
-        margin,
-        buried_crates,
-    } = widened(settings, player_count, seed);
+    ) = widened(settings, player_count, seed);
     let shift = |(x, y): (i32, i32)| (x + margin, y);
     let is_hollow = |&(x, y): &(i32, i32)| canvas.get(x, y) == Material::Empty;
     let rooms = terrain.chambers.iter().map(|chamber| Site {
