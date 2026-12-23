@@ -3,7 +3,8 @@ use crate::bot::{
     AIM_STEP, BotLevel, BotState, KILL_BONUS, MAX_SIM_TICKS, SELF_DAMAGE_WEIGHT, ShotPlan, TurnPlan,
 };
 use crate::bot_terrain::{
-    DAMAGE_PENALTY, Environment, FLOOD_COMFORT_GAP, LAVA_SAFE_GAP, Reach, Threat, Walk, distance,
+    DAMAGE_PENALTY, Environment, FLOOD_COMFORT_GAP, LANDING_MAX_TICKS, LAVA_SAFE_GAP, Reach,
+    Threat, Walk, distance,
 };
 use crate::bot_weapons::{
     Blast, SAND_PAYLOAD_REACH, SAND_PAYLOAD_VALUE, SHARD_SIM_RESERVE, SOFT_PAYLOAD_MARGIN,
@@ -24,6 +25,7 @@ use sf_sim::{Material, World};
 pub const KEPT_PER_DESTINATION: usize = 12;
 pub const COMMAND_TICKS: u32 = 4;
 pub const TURN_MARGIN_TICKS: u32 = 90;
+pub const SWING_SPARE_TICKS: u32 = 600;
 pub const LAVA_PAYLOAD_VALUE: i32 = 30;
 pub const ACID_PAYLOAD_VALUE: i32 = 18;
 pub const PAYLOAD_FLOW_CLEARANCE: i32 = 40;
@@ -66,7 +68,7 @@ const PLAN_AIM_MIN: i32 = -30;
 const PLAN_AIM_MAX: i32 = 80;
 const PLANNED_FUSE_SECONDS: u8 = 3;
 const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
-const PLAN_ORDER: [WeaponKind; 18] = [
+const PLAN_ORDER: [WeaponKind; 19] = [
     WeaponKind::Fist,
     WeaponKind::Rifle,
     WeaponKind::XRay,
@@ -85,6 +87,7 @@ const PLAN_ORDER: [WeaponKind; 18] = [
     WeaponKind::AcidFlask,
     WeaponKind::SandBomb,
     WeaponKind::WaterBomb,
+    WeaponKind::Grapple,
 ];
 
 struct Destination {
@@ -151,6 +154,8 @@ pub(crate) struct PlanJob {
     stay_gap: i32,
     outmatched: bool,
     stagnation: u32,
+    advancing: bool,
+    grapple_allowed: bool,
     opening: bool,
     stay_flood_gap: Option<i32>,
     destinations: Vec<Destination>,
@@ -178,6 +183,7 @@ impl PlanJob {
         level: BotLevel,
         wind_known: bool,
         allow_moves: bool,
+        grapple_allowed: bool,
         stagnation: u32,
     ) -> Option<PlanJob> {
         let active = game.active_unit()?;
@@ -269,6 +275,8 @@ impl PlanJob {
             stay_gap,
             outmatched,
             stagnation,
+            advancing,
+            grapple_allowed,
             opening: game.turns_played() <= ATOMIC_PATIENCE * game.player_count as u32,
             stay_flood_gap,
             destinations,
@@ -305,6 +313,8 @@ impl PlanJob {
             stay_danger: self.stay_danger,
             last_call: self.last_call,
             escape: None,
+            advancing: self.advancing,
+            grapple_allowed: self.grapple_allowed,
             opening: self.opening,
             simulated_ticks: 0,
             candidates: Vec::new(),
@@ -361,7 +371,7 @@ impl PlanJob {
         let mut best: Option<(i32, ShotPlan)> = None;
         for shot in shots {
             let penalty = match shot.weapon {
-                WeaponKind::Teleporter | WeaponKind::Drill => 0,
+                WeaponKind::Teleporter | WeaponKind::Drill | WeaponKind::Grapple => 0,
                 _ => travel_penalty,
             };
             let mut score = shot.score - penalty + height_bonus + collect_bonus;
@@ -552,6 +562,8 @@ pub(crate) struct Planner<'a> {
     pub(crate) stay_danger: i32,
     pub(crate) last_call: Option<i32>,
     pub(crate) escape: Option<ShotPlan>,
+    pub(crate) advancing: bool,
+    pub(crate) grapple_allowed: bool,
     pub(crate) opening: bool,
     pub(crate) simulated_ticks: u32,
     pub(crate) candidates: Vec<ShotPlan>,
@@ -582,6 +594,7 @@ impl Planner<'_> {
                 Behavior::Wall => self.plan_wall(weapon),
                 Behavior::Clone => self.plan_clone(weapon),
                 Behavior::Teleport if standing => self.plan_teleport(weapon),
+                Behavior::Grapple if standing => self.plan_grapple(weapon),
                 Behavior::Drill if standing && self.stuck && self.env.flood == 0 => {
                     self.plan_drill(weapon)
                 }
@@ -594,7 +607,9 @@ impl Planner<'_> {
         if weapon == WeaponKind::AtomicBomb && self.opening {
             return false;
         }
-        self.level.allows(weapon) || self.env.flood > 0 && weapon == WeaponKind::Teleporter
+        self.level.allows(weapon)
+            || self.env.flood > 0 && weapon == WeaponKind::Teleporter
+            || self.last_call.is_some() && weapon == WeaponKind::Grapple
     }
 
     pub(crate) fn finish(&mut self) -> (Vec<ShotPlan>, Option<ShotPlan>) {
@@ -702,13 +717,17 @@ impl Planner<'_> {
             power_ticks: 0,
             fuse_seconds: PLANNED_FUSE_SECONDS,
             target: None,
+            swing: None,
             score,
         }
     }
 
     pub(crate) fn fits(&self, plan: &ShotPlan) -> bool {
         let aim_ticks = plan.aim_degrees.abs_diff(self.shooter.aim_degrees);
-        let cost = 1 + aim_ticks + plan.power_ticks + COMMAND_TICKS;
+        let swing_ticks = plan.swing.map_or(0, |swing| {
+            swing.ticks + LANDING_MAX_TICKS + SWING_SPARE_TICKS
+        });
+        let cost = 1 + aim_ticks + plan.power_ticks + swing_ticks + COMMAND_TICKS;
         cost + TURN_MARGIN_TICKS <= self.time_left
     }
 
@@ -1278,6 +1297,8 @@ pub(crate) fn shot_is_safe(game: &Game, shot: &ShotPlan) -> bool {
         stay_danger: 0,
         last_call: None,
         escape: None,
+        advancing: false,
+        grapple_allowed: false,
         opening: false,
         simulated_ticks: 0,
         candidates: Vec::new(),

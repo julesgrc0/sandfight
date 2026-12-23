@@ -355,14 +355,27 @@ pub fn step_rope(rope: &mut Rope, unit: &mut Unit, world: &World, control: RopeC
     true
 }
 
+pub(crate) fn hook(world: &World, unit: &Unit) -> Option<Rope> {
+    if world.rect_blocked(unit.rect()) {
+        return None;
+    }
+    let anchor = hook_point(world, unit.center(), aim_direction(unit))?;
+    let length = (rope_center(unit) - anchor_point(anchor.cell))
+        .length()
+        .clamp(ROPE_MIN, ROPE_MAX);
+    Some(Rope {
+        unit: unit.id,
+        anchors: vec![anchor],
+        length,
+    })
+}
+
 impl Game {
     pub(crate) fn throw_hook(&mut self, index: usize) {
         let weapon = self.selected_weapon;
         let unit = &self.units[index];
         let id = unit.id;
-        let hooked = hook_point(&self.world, unit.center(), aim_direction(unit))
-            .filter(|_| !self.world.rect_blocked(unit.rect()));
-        let Some(anchor) = hooked else {
+        let Some(rope) = hook(&self.world, unit) else {
             self.events.push(GameEvent::RopeMissed { unit: id });
             return;
         };
@@ -370,19 +383,10 @@ impl Game {
         if *remaining > 0 {
             *remaining -= 1;
         }
-        let length = (rope_center(unit) - anchor_point(anchor.cell))
-            .length()
-            .clamp(ROPE_MIN, ROPE_MAX);
-        self.rope = Some(Rope {
-            unit: id,
-            anchors: vec![anchor],
-            length,
-        });
+        let at = rope.anchors[0].hook;
+        self.rope = Some(rope);
         self.units[index].motion = Motion::Roped;
-        self.events.push(GameEvent::RopeHooked {
-            unit: id,
-            at: anchor.hook,
-        });
+        self.events.push(GameEvent::RopeHooked { unit: id, at });
         self.selected_weapon = WeaponKind::Rocket;
         self.shots_left = WeaponKind::Rocket.spec().shots;
         self.power = 0;

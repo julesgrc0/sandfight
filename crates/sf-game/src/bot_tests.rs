@@ -905,10 +905,113 @@ fn an_xray_aimed_at_a_teammate_is_never_fired() {
         power_ticks: 0,
         fuse_seconds: 3,
         target: None,
+        swing: None,
         score: 0,
     };
     assert!(!shot_is_safe(&game, &beam(toward, 0)));
     assert!(shot_is_safe(&game, &beam(away, 80)));
+}
+
+fn shaft() -> World {
+    let mut map = pit();
+    fill(
+        &mut map,
+        IRect::new(172, FLOOR - 60, 220, FLOOR - 55),
+        Material::Rock,
+    );
+    map
+}
+
+fn shaft_duel(map: &World, lava_level: i32) -> Duel {
+    let mut ammo = basic_ammo();
+    ammo[WeaponKind::Grapple.index()] = 2;
+    let mut duel = duel_with(
+        map,
+        IVec2 { x: 146, y: 0 },
+        IVec2 { x: 400, y: 0 },
+        GameSettings {
+            sudden_death_turn: Some(1),
+            ..settings(ammo, 100)
+        },
+    );
+    fill(
+        &mut duel.game.world,
+        IRect::new(100, FLOOR - 100, 260, FLOOR - 95),
+        Material::Rock,
+    );
+    duel.game.lava_level = lava_level;
+    duel
+}
+
+#[test]
+fn a_trapped_bot_without_teleporter_swings_out_before_drowning() {
+    let map = shaft();
+    for level in LEVELS {
+        for seed in PIT_SEEDS {
+            let mut duel = shaft_duel(&map, 52);
+            let start = duel.subject_unit().center();
+            duel.play_turn(level, seed, |_| {});
+            assert_eq!(
+                duel.subject_ammo(WeaponKind::Grapple),
+                1,
+                "{level:?} seed {seed} kept its hook"
+            );
+            let end = duel.subject_unit().center();
+            assert!(
+                end.y <= start.y - 20,
+                "{level:?} seed {seed} went from {start:?} to {end:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_missed_hook_does_not_block_the_turn() {
+    let map = shaft();
+    for level in LEVELS {
+        let mut duel = shaft_duel(&map, 52);
+        let mut bot = Bot::new(duel.subject, level, 1);
+        let turn = duel.game.turns_played();
+        let mut missed = 0;
+        let mut selections = 0;
+        let mut emptied = false;
+        let mut time_left = 0;
+        for _ in 0..TURN_LIMIT {
+            if duel.game.turns_played() != turn {
+                break;
+            }
+            let input = match duel.game.active_player() {
+                Some(player) if player == duel.subject => bot.input(&duel.game),
+                _ => TickInput::default(),
+            };
+            duel.game.step(&input);
+            if duel.game.phase() == Phase::Action {
+                time_left = duel.game.phase_ticks_left();
+            }
+            for event in duel.game.drain_events() {
+                match event {
+                    GameEvent::RopeMissed { .. } => missed += 1,
+                    GameEvent::WeaponSelected {
+                        weapon: WeaponKind::Grapple,
+                    } => selections += 1,
+                    _ => {}
+                }
+            }
+            if selections > 0 && !emptied {
+                emptied = true;
+                fill(
+                    &mut duel.game.world,
+                    IRect::new(0, 0, WIDTH - 1, FLOOR - 45),
+                    Material::Empty,
+                );
+            }
+        }
+        assert_ne!(duel.game.turns_played(), turn, "{level:?} turn stuck");
+        assert!(time_left > 0, "{level:?} ran out of time");
+        assert_eq!(selections, 1, "{level:?}");
+        assert_eq!(missed, 1, "{level:?}");
+        assert_eq!(duel.subject_ammo(WeaponKind::Grapple), 2, "{level:?}");
+    }
 }
 
 fn planner_for<'a>(
@@ -937,6 +1040,8 @@ fn planner_for<'a>(
         stay_danger: 0,
         last_call,
         escape: None,
+        advancing: false,
+        grapple_allowed: false,
         opening: false,
         simulated_ticks: 0,
         candidates: Vec::new(),
@@ -1290,7 +1395,7 @@ fn rare_weapons_survive_the_shortlist() {
         settings(GameSettings::default().ammo, 100),
     );
     for level in [BotLevel::Moyen, BotLevel::Fort] {
-        let mut job = PlanJob::new(&duel.game, level, true, true, 0).expect("a job");
+        let mut job = PlanJob::new(&duel.game, level, true, true, true, 0).expect("a job");
         while !job.step(&duel.game) {}
         let weapons: Vec<WeaponKind> = job
             .finish()
@@ -1326,6 +1431,7 @@ fn a_clone_that_would_come_back_on_its_owner_is_never_fired() {
         power_ticks: 30,
         fuse_seconds: 3,
         target: None,
+        swing: None,
         score: 0,
     };
     assert!(!shot_is_safe(&duel.game, &clone(Facing::Right)));

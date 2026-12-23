@@ -472,3 +472,76 @@ fn a_bot_runs_from_its_own_clone() {
         );
     }
 }
+
+const HOLE_X: i32 = 130;
+const HOLE_FLOOR: i32 = 236;
+const GROUND: i32 = 200;
+
+fn holed_map() -> World {
+    let mut map = flat_map();
+    fill(
+        &mut map,
+        IRect::new(HOLE_X - 20, GROUND, HOLE_X + 19, HOLE_FLOOR - 1),
+        Material::Empty,
+    );
+    fill(&mut map, IRect::new(100, 154, 300, 159), Material::Rock);
+    for drop in [HOLE_X, 260] {
+        fill(
+            &mut map,
+            IRect::new(drop - 2, 154, drop + 9, 159),
+            Material::Empty,
+        );
+    }
+    map
+}
+
+#[test]
+fn a_bot_swings_out_of_a_hole_then_shoots() {
+    let ammo = ammo_of(&[
+        (WeaponKind::Grapple, 2),
+        (WeaponKind::Rocket, -1),
+        (WeaponKind::Fist, -1),
+    ]);
+    let mut game = subject_first(&holed_map(), at(HOLE_X), at(260), ammo, 1);
+    let shooter = usize::from(game.active_unit().expect("active unit"));
+    assert!(game.units()[shooter].rect().max_y > GROUND);
+    let mut bots = bots_of(&[BotLevel::Fort, BotLevel::Fort], SEED);
+    let turn = game.turns_played();
+    let mut hooked = false;
+    let mut fired_from = None;
+    for _ in 0..20_000 {
+        if game.turns_played() != turn || fired_from.is_some() {
+            break;
+        }
+        let input = bot_input(&mut bots, &game);
+        game.step(&input);
+        for event in game.drain_events() {
+            match event {
+                GameEvent::RopeHooked { .. } => hooked = true,
+                GameEvent::WeaponFired { .. } => {
+                    fired_from = Some(game.units()[shooter].rect());
+                }
+                _ => {}
+            }
+        }
+    }
+    assert!(hooked, "never hooked");
+    let from = fired_from.expect("a shot after the swing");
+    assert!(from.max_y < GROUND, "shot from the hole: {from:?}");
+}
+
+#[test]
+fn a_bot_with_a_good_shot_keeps_its_hook() {
+    let ammo = ammo_of(&[
+        (WeaponKind::Rocket, -1),
+        (WeaponKind::Grenade, -1),
+        (WeaponKind::Rifle, -1),
+        (WeaponKind::Fist, -1),
+        (WeaponKind::Grapple, 2),
+    ]);
+    for level in SKILLED {
+        let game = subject_first(&flat_map(), at(SUBJECT_X), at(SUBJECT_X + 100), ammo, 1);
+        let weapon = chosen(&game, level).expect("a shot");
+        assert_ne!(weapon, WeaponKind::Grapple, "{level:?}");
+    }
+}

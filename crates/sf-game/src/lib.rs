@@ -1,5 +1,6 @@
 pub mod arsenal;
 pub mod bot;
+mod bot_grapple;
 pub mod bot_planner;
 pub mod bot_terrain;
 #[cfg(test)]
@@ -36,6 +37,7 @@ pub use arsenal::{
     fist_targets, rifle_ray, teleport_rect, wall_cells, wall_line, xray_end, xray_targets,
 };
 pub use bot::{Bot, BotLevel, BotState, ShotPlan, TurnPlan, simulated_ticks_last_plan};
+pub use bot_grapple::Swing;
 pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPlane};
 pub use drill::Drill;
 pub use event::GameEvent;

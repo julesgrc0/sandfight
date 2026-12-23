@@ -1,9 +1,10 @@
+use crate::bot_grapple::Swing;
 use crate::bot_planner::{PlanJob, shot_is_safe};
-use crate::bot_terrain::{Environment, Threat, distance, facing_button};
+use crate::bot_terrain::{Environment, LANDING_MAX_TICKS, Threat, distance, facing_button};
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
 use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, POWER_TICKS};
-use crate::unit::{Facing, Unit};
+use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::{Aiming, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{IVec2, Rng};
@@ -170,6 +171,7 @@ pub struct ShotPlan {
     pub power_ticks: u32,
     pub fuse_seconds: u8,
     pub target: Option<IVec2>,
+    pub swing: Option<Swing>,
     pub score: i32,
 }
 
@@ -219,6 +221,15 @@ struct TurnState {
     targeted: bool,
     fire_step: u32,
     retreat_moves: Option<Vec<Buttons>>,
+    swinging: Option<Swinging>,
+    grappled: bool,
+}
+
+struct Swinging {
+    swing: Swing,
+    missing: bool,
+    swung: u32,
+    falling: Option<u32>,
 }
 
 fn command_input(command: Command) -> TickInput {
@@ -312,6 +323,9 @@ impl Bot {
 
     fn act(&mut self, game: &Game) -> TickInput {
         self.turn.action_ticks += 1;
+        if self.turn.swinging.is_some() {
+            return self.swing(game);
+        }
         if self.turn.action_ticks <= THINK_DELAY_TICKS && !Self::burning(game) {
             self.advance_plan(game, false);
             return TickInput::default();
@@ -334,11 +348,8 @@ impl Bot {
         if !self.turn.verified {
             self.turn.verified = true;
             if distance(unit.center(), destination) > DIVERGENCE_CELLS && !self.turn.replanned {
+                self.restart_planning();
                 self.turn.replanned = true;
-                self.turn.planned = false;
-                self.turn.plan = None;
-                self.turn.job = None;
-                self.turn.move_index = 0;
                 return TickInput::default();
             }
         }
@@ -379,7 +390,70 @@ impl Bot {
             self.memory.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
         }
         self.state = BotState::Fire;
-        self.fire(&shot)
+        let input = self.fire(&shot);
+        if let Some(swing) = shot.swing {
+            self.turn.grappled = true;
+            self.turn.swinging = Some(Swinging {
+                swing,
+                missing: false,
+                swung: 0,
+                falling: None,
+            });
+        }
+        input
+    }
+
+    fn swing(&mut self, game: &Game) -> TickInput {
+        self.state = BotState::Reposition;
+        let grounded = active_unit(game).is_some_and(|unit| unit.motion == Motion::Grounded);
+        let Some(swinging) = self.turn.swinging.as_mut() else {
+            return TickInput::default();
+        };
+        if let Some(fallen) = swinging.falling {
+            if grounded || fallen >= LANDING_MAX_TICKS {
+                self.restart_after_swing();
+            } else {
+                swinging.falling = Some(fallen + 1);
+            }
+            return TickInput::default();
+        }
+        if game.rope().is_none() {
+            if swinging.swung > 0 {
+                swinging.falling = Some(0);
+            } else if swinging.missing {
+                self.restart_after_swing();
+            } else {
+                swinging.missing = true;
+            }
+            return TickInput::default();
+        }
+        if swinging.swung < swinging.swing.ticks {
+            swinging.swung += 1;
+            let side = swinging.swing.side.map_or(Buttons::empty(), facing_button);
+            return buttons_input(Buttons::UP | side);
+        }
+        swinging.falling = Some(0);
+        buttons_input(Buttons::JUMP)
+    }
+
+    fn restart_after_swing(&mut self) {
+        self.restart_planning();
+        self.turn.replanned = false;
+        self.state = BotState::Assess;
+    }
+
+    fn restart_planning(&mut self) {
+        self.turn.planned = false;
+        self.turn.plan = None;
+        self.turn.job = None;
+        self.turn.move_index = 0;
+        self.turn.verified = false;
+        self.turn.selected = false;
+        self.turn.fused = false;
+        self.turn.targeted = false;
+        self.turn.checked = false;
+        self.turn.fire_step = 0;
+        self.turn.swinging = None;
     }
 
     fn recover_unsafe_shot(&mut self) -> TickInput {
@@ -399,15 +473,7 @@ impl Bot {
         self.turn.safety_replans = 1;
         self.turn.wind_forced = true;
         self.turn.replanned = true;
-        self.turn.planned = false;
-        self.turn.plan = None;
-        self.turn.job = None;
-        self.turn.move_index = 0;
-        self.turn.selected = false;
-        self.turn.fused = false;
-        self.turn.targeted = false;
-        self.turn.checked = false;
-        self.turn.fire_step = 0;
+        self.restart_planning();
         self.state = BotState::Assess;
         TickInput::default()
     }
@@ -424,6 +490,7 @@ impl Bot {
                 self.level,
                 wind_known,
                 !self.turn.replanned,
+                !self.turn.grappled,
                 self.memory.fruitless,
             );
             if self.turn.job.is_none() {
@@ -571,6 +638,9 @@ impl Bot {
     }
 
     fn add_noise(&mut self, shot: &mut ShotPlan) {
+        if shot.swing.is_some() {
+            return;
+        }
         let spec = shot.weapon.spec();
         let aim_noise = self.level.aim_noise();
         if aim_noise > 0 && matches!(spec.aiming, Aiming::Angle | Aiming::AngleAndPower) {
