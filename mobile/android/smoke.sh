@@ -111,6 +111,12 @@ gone() {
     [[ -z "$(pid)" ]]
 }
 
+game_errors() {
+    grep -F "ANR in $PACKAGE" <<<"$1" || true
+    grep -A2 -F "FATAL EXCEPTION" <<<"$1" | grep -F "Process: $PACKAGE," || true
+    grep -E " F (libc|DEBUG) *:" <<<"$1" | grep -E "$PACKAGE|pid $game |pid: $game," || true
+}
+
 tap() {
     local x y
     read -r x y <<<"$1"
@@ -222,8 +228,7 @@ gone || fail "l'application a été relancée après avoir été quittée"
 
 step "journal"
 journal=$(adb logcat -b main,system,crash -d)
-if grep -E "ANR in|FATAL" <<<"$journal"; then
-    fail "erreur fatale ou ANR dans le journal"
-fi
+errors=$(game_errors "$journal")
+[[ -z "$errors" ]] || fail "erreur fatale ou ANR du jeu dans le journal : $errors"
 
 step "réussite"

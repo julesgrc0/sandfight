@@ -15,13 +15,16 @@ mkdir -p "$output" "$ANDROID_AVD_HOME"
 echo no | "$tools/avdmanager" create avd --force --name "$NAME" --package "$IMAGE"
 
 config="$ANDROID_AVD_HOME/$NAME.avd/config.ini"
-kept=$(grep -v -E '^hw\.(lcd\.|keyboard=|ramSize=)' "$config")
+kept=$(grep -v -E '^(hw\.(lcd\.|keyboard=|ramSize=)|disk\.dataPartition\.size=)' "$config")
 printf '%s\n' "$kept" \
     "hw.lcd.width=720" \
     "hw.lcd.height=1520" \
     "hw.lcd.density=320" \
     "hw.keyboard=no" \
-    "hw.ramSize=3072" >"$config"
+    "hw.ramSize=3072" \
+    "disk.dataPartition.size=2G" >"$config"
+
+df -h
 
 nohup "$sdk/emulator/emulator" -avd "$NAME" \
     -gpu swiftshader_indirect -no-window -no-audio -no-snapshot -no-boot-anim \
