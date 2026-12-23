@@ -713,6 +713,22 @@ mod tests {
     }
 
     #[test]
+    fn the_names_apple_leaves_out_are_defined() {
+        let shim = include_str!("../../mobile/ios/include/GLES2/gl2ext.h");
+        for (name, value) in [
+            ("GL_DEPTH_COMPONENT24_OES", "0x81A6"),
+            ("GL_DEPTH_COMPONENT32_OES", "0x81A7"),
+            ("GL_RED_EXT", "0x1903"),
+            ("GL_R32F_EXT", "0x822E"),
+            ("GL_RGB32F_EXT", "0x8815"),
+            ("GL_RGBA32F_EXT", "0x8814"),
+        ] {
+            let definition = format!("#ifndef {name}\n#define {name} {value}\n#endif");
+            assert!(shim.contains(&definition), "{name}");
+        }
+    }
+
+    #[test]
     fn the_objects_become_one_library() {
         assert_eq!(
             archive_args(
