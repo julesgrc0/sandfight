@@ -112,3 +112,4 @@ Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il e
 | Déplacer la caméra | glisser avec le bouton droit |
 | Zoom | molette |
 | Pause | Échap |
+| Spectateur : vitesse x1 à x4 | touches 1 à 4, ou haut et bas (partie locale sans unité humaine vivante) |

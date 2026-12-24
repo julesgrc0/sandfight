@@ -265,8 +265,8 @@ stateDiagram-v2
 
 - Marche : une cellule tous les 5 ticks (10 dans un liquide), marches jusqu'à 3 cellules (`MAX_STEP_UP`), sauts avant et arrière (`JUMP_FORWARD`, `JUMP_BACK`), chute avec dégâts au-delà de `SAFE_FALL_SPEED` (20 PV par unité de vitesse au-dessus). Escalade : tenir la direction face à un mur d'au moins la moitié de la hauteur de l'unité l'accroche ; une cellule toutes les 8 ticks ; ni lave, ni eau, ni unité ne s'escaladent.
 - Foreuse (`drill.rs`) : le tir met l'unité en `Drilling` et la retraite dure la moitié du temps de tour restant, au moins `DRILL_MIN_TICKS` = 600 ticks. La foreuse est illimitée. Gauche, Droite, Haut et Bas donnent 8 directions, diagonales montantes et descendantes comprises, une cellule tous les `DRILL_TICKS_PER_CELL` = 4 ticks ; sans direction elle reste agrippée. Elle creuse tout ce qui est bloquant sauf le socle, laisse les liquides en place et glisse le long du socle ou du bord de grille. Un côté est pris quand une cellule bloquante, hors corps d'unité, se trouve à `DRILL_GRIP` = 2 cellules au plus dans cette direction, en ne regardant que les rangées (gauche, droite) ou les colonnes (haut, bas) de l'unité. L'unité tient quand elle a un appui en bas, ou à gauche et à droite dans son propre tunnel. Elle reste en l'air si elle tient, ou si la direction demandée mord de la matière creusable du côté poussé ; sinon elle tombe jusqu'à tenir. Un pas vers le haut n'est accepté que s'il mord ou si la position d'arrivée tient après creusage : elle ne vole pas. Une unité en `Drilling` n'a ni gravité, ni marche, ni ensevelissement, ni dégâts de chute, mais reste exposée à la noyade, à la lave, à l'acide et au courant hors carte. Feu ou Saut l'arrêtent et ramènent la retraite à sa durée normale au plus ; la fin de la retraite, la mort et le recul d'une explosion l'arrêtent aussi. Les bots creusent vers le bas `BOT_DRILL_TICKS` = 120 ticks puis appuient sur Feu.
-- Grappin (`rope.rs`) : le crochet file en ligne droite sur `GRAPPLE_RANGE` = 240 cellules et prend la première cellule bloquante ; les unités ne l'arrêtent pas, un tir raté ne coûte rien. Accrochée, l'unité est en `Roped` et garde son tir : l'arme revient à la roquette. Gauche et Droite balancent, Haut et Bas règlent la longueur (`ROPE_MIN` = 8 à `ROPE_MAX` = 260), Précis avec Haut ou Bas vise, Saut lâche en conservant la vitesse. Haut est sans effet tant que l'unité ne peut pas suivre la corde qui raccourcit. Bas n'allonge la corde que si elle est tendue, à `ROPE_SLACK_MAX` = 4 cellules de mou près : une unité posée ou bloquée ne stocke pas de corde. La corde s'allonge seulement de ce qu'il faut quand l'unité est coincée ; à la longueur maximale elle ne peut plus s'allonger et l'unité peut rester bloquée en place jusqu'au saut. Seule la longueur totale est stockée ; la partie libre est cette longueur moins les segments enroulés. La corde s'enroule autour du terrain en ajoutant des points d'attache (au plus `ROPE_MAX_ANCHORS` = 24) et se déroule quand le balancement revient. Un point d'attache enseveli est retiré puis recalculé ; si un segment traverse encore le terrain après l'enroulement, la corde lâche dans le même tick. Le dessin seul écarte le trait du terrain (`clear_of_terrain`, `battle_view.rs`) : les points sont repoussés de la demi-épaisseur, contour compris, et un segment qui mord un coin le contourne ; le terrain ne peut pas passer devant la corde, le mur de grotte étant peint dans la même texture. Dans un passage plus étroit que le trait, il déborde. Le mou dessiné (`rope_points`) réduit sa flèche, jusqu'à la corde droite, pour ne pas passer dans le terrain. Elle lâche si la cellule du premier crochet disparaît ou si l'unité est ensevelie ; la mort, un recul, la téléportation, la foreuse et la fin du tour la lâchent aussi. Le recul compte aussi quand il vient du tireur : une roquette qui éclate à bout portant le décroche, parfois au tick même du tir. Après le tir, une unité encore accrochée a au moins `GRAPPLE_RETREAT_TICKS` = 600 ticks, ramenés à la retraite normale dès qu'elle lâche. Comme en `Drilling`, elle reste exposée aux liquides, au feu et au courant hors carte. Les bots ne s'en servent pas.
-- Clone zombie (`walker.rs`) : l'arme n'a que la jauge ; le tir crée un `Walker` (un seul par tour ; une sauvegarde de plus de `MAX_WALKERS` = 4 clones est refusée) à la position du tireur, qui reste en jeu, avec les PV de départ d'une unité. Il vit de `CLONE_MIN_TICKS` = 60 à `CLONE_MAX_TICKS` = 480 ticks selon la puissance, marche dans le sens du tireur sans jamais faire demi-tour et saute après `CLONE_STUCK_TICKS` = 20 ticks sans bouger. Il suit les règles d'une unité (marches, escalade, nage, feu, noyade, courant hors carte) et explose à la fin de sa durée ou à sa mort (rayon 12, 50 dégâts, crédités au tireur). Les explosions le blessent sans émettre `UnitDamaged`. Il ne ramasse pas de caisse, ne déclenche pas de mine, n'arrête pas de projectile, ignore le poing et le Rayon X et ne compte pas parmi les unités vivantes. Le tour ne se termine pas tant qu'il marche. Les bots ne s'en servent pas.
+- Grappin (`rope.rs`) : le crochet file en ligne droite sur `GRAPPLE_RANGE` = 240 cellules et prend la première cellule bloquante ; les unités ne l'arrêtent pas, un tir raté ne coûte rien. Accrochée, l'unité est en `Roped` et garde son tir : l'arme revient à la roquette. Gauche et Droite balancent, Haut et Bas règlent la longueur (`ROPE_MIN` = 8 à `ROPE_MAX` = 260), Précis avec Haut ou Bas vise, Saut lâche en conservant la vitesse. Haut est sans effet tant que l'unité ne peut pas suivre la corde qui raccourcit. Bas n'allonge la corde que si elle est tendue, à `ROPE_SLACK_MAX` = 4 cellules de mou près : une unité posée ou bloquée ne stocke pas de corde. La corde s'allonge seulement de ce qu'il faut quand l'unité est coincée ; à la longueur maximale elle ne peut plus s'allonger et l'unité peut rester bloquée en place jusqu'au saut. Seule la longueur totale est stockée ; la partie libre est cette longueur moins les segments enroulés. La corde s'enroule autour du terrain en ajoutant des points d'attache (au plus `ROPE_MAX_ANCHORS` = 24) et se déroule quand le balancement revient. Un point d'attache enseveli est retiré puis recalculé ; si un segment traverse encore le terrain après l'enroulement, la corde lâche dans le même tick. Le dessin seul écarte le trait du terrain (`clear_of_terrain`, `battle_view.rs`) : les points sont repoussés de la demi-épaisseur, contour compris, et un segment qui mord un coin le contourne ; le terrain ne peut pas passer devant la corde, le mur de grotte étant peint dans la même texture. Dans un passage plus étroit que le trait, il déborde. Le mou dessiné (`rope_points`) réduit sa flèche, jusqu'à la corde droite, pour ne pas passer dans le terrain. Elle lâche si la cellule du premier crochet disparaît ou si l'unité est ensevelie ; la mort, un recul, la téléportation, la foreuse et la fin du tour la lâchent aussi. Le recul compte aussi quand il vient du tireur : une roquette qui éclate à bout portant le décroche, parfois au tick même du tir. Après le tir, une unité encore accrochée a au moins `GRAPPLE_RETREAT_TICKS` = 600 ticks, ramenés à la retraite normale dès qu'elle lâche. Comme en `Drilling`, elle reste exposée aux liquides, au feu et au courant hors carte.
+- Clone zombie (`walker.rs`) : l'arme n'a que la jauge ; le tir crée un `Walker` (un seul par tour ; une sauvegarde de plus de `MAX_WALKERS` = 4 clones est refusée) à la position du tireur, qui reste en jeu, avec les PV de départ d'une unité. Il vit de `CLONE_MIN_TICKS` = 60 à `CLONE_MAX_TICKS` = 480 ticks selon la puissance, marche dans le sens du tireur sans jamais faire demi-tour et saute après `CLONE_STUCK_TICKS` = 20 ticks sans bouger. Il suit les règles d'une unité (marches, escalade, nage, feu, noyade, courant hors carte) et explose à la fin de sa durée ou à sa mort (rayon 12, 50 dégâts, crédités au tireur). Les explosions le blessent sans émettre `UnitDamaged`. Il ne ramasse pas de caisse, ne déclenche pas de mine, n'arrête pas de projectile, ignore le poing et le Rayon X et ne compte pas parmi les unités vivantes. Le tour ne se termine pas tant qu'il marche.
 - Support : l'eau, l'acide et la lave ne sont jamais un sol (`is_blocking` ne compte que statiques, poudres et corps). Une unité qui arrive sur un bassin y entre. Une unité au sol perchée sur un bord (au plus 2 des 5 colonnes sous les pieds sont un support, au moins 3 ont un liquide dessous) glisse d'une cellule toutes les 4 ticks (`SHORE_SLIP_TICKS`) vers le liquide, sauf si le joueur pousse vers la terre.
 - Ensevelissement : une unité dont le rectangle est occupé par du solide se décale sans dégât vers une case libre proche (2 cellules au plus, `BURIED_NUDGE`) ; sinon elle est ensevelie (`Unit.buried_ticks`, dans l'état haché), remonte d'une cellule toutes les 4 ticks (`BURIED_RISE_TICKS`) quelle que soit la matière et perd 4 PV toutes les 20 ticks (`SUFFOCATION_DAMAGE`, `SUFFOCATION_TICKS`) seulement si au moins 23 des 45 cellules de son rectangle sont bloquantes (`SUFFOCATION_CELLS`) ; la remontée s'arrête quand le haut du rectangle atteint la ligne 0, où elle s'étouffe quel que soit le nombre de cellules bloquantes.
 - Flottaison avec bouée : au moins 23 des 45 cellules de l'unité dans l'eau la font flotter ; elle remonte de 0,5 cellule par tick jusqu'à avoir 3 rangées hors de l'eau. Une perte de PV subie dans l'eau la fait couler 60 ticks (`SINK_TICKS`) ; la noyade (1 dégât par 15 ticks, `HAZARD_INTERVAL_TICKS`) ne relance pas la plongée. L'unité nage à la vitesse de marche, saute depuis la surface et tiré. Le sprite `unit_buoy` remplace tout état sauf la mort ; la bouée est portée des que l'unité est au sol dans l'eau.
@@ -409,29 +409,109 @@ Dessin des bots : en terrain Dessiné, les zones des bots sont tracées par `bot
 
 ## Bots
 
-IA du mode local et des tests d'endurance (jamais en ligne : un seul pair les calcule, le protocole ne change pas). Trois niveaux, Faible, Moyen, Fort, avec un budget de ticks simulés par plan (20 000, 60 000, 150 000).
+IA du mode local et des tests d'endurance (jamais en ligne : un seul pair les calcule, le protocole ne change pas). Le bot ne produit que des `TickInput`, comme un joueur : mêmes règles, même simulation, tirage déterministe (`Rng` à graine).
 
-Les bots n'utilisent pas encore les six armes nouvelles (Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation) et n'évitent pas les clones : ni le déplacement ni le choix du tir n'en tiennent compte.
+### Un tour
 
 ```mermaid
 stateDiagram-v2
     [*] --> Assess
     Assess --> Collect : caisse accessible
-    Assess --> Reposition : pas de tir solide
-    Assess --> Aim : tir solide
-    Collect --> Reposition
+    Assess --> Reposition : déplacement prévu
+    Assess --> Aim : tir depuis la position
+    Collect --> Aim
     Reposition --> Aim : destination atteinte
-    Reposition --> Retreat : sous 25 pour cent de PV sans tir qui tue
-    Aim --> Fire : tir réel vérifié
-    Aim --> Reposition : tir dangereux pour son camp
+    Aim --> Aim : prévision en cours
+    Aim --> Assess : tir refusé
+    Aim --> Fire : tir vérifié
     Fire --> Retreat
     Retreat --> EndTurn
-    EndTurn --> [*]
+    Assess --> EndTurn : aucun plan
+    [*] --> TimeChoice : deux futurs joués
+    TimeChoice --> [*] : futur choisi
 ```
 
-- Planification (`bot_planner.rs`) : pour chaque destination atteignable un couple (déplacement, tir) est simulé avec `step_unit_within` sur une copie de l'unité ; replanification une fois si la position réelle s'écarte de plus de 3 cases. Étalée sur les ticks de réflexion.
-- Terrain (`bot_terrain.rs`) : évalue eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre tous les déplacements, donc jamais hors carte, en eau profonde, lave ou acide.
-- Tirs : jamais si la simulation tue une unité de son camp, blesse son camp sans toucher l'adversaire ou explose à moins de rayon + 2 cellules d'une unité de son camp (lave et acide : 40 cellules) ; le tir réel (bruit de visée compris) est vérifié juste avant de tirer. Tir solide si le score est d'au moins 12, distance d'engagement 120 cellules, avance minimale 10, deux tirs sans dégât déclenchent l'avance, couverture +60, seuil de santé 25 pour cent. La retraite fuit l'impact prévu avec une marge de 8 cellules.
+- Planification (`bot_planner.rs`) : pour chaque destination atteignable, les armes disponibles sont simulées sur une copie des unités ; le budget de ticks simulés est partagé entre les destinations et étalé sur les ticks de réflexion (`MAX_SIM_TICKS` = 240 par appel). Une replanification si la position réelle s'écarte de plus de 3 cases.
+- Terrain (`bot_terrain.rs`) : eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre les déplacements. Si aucun tir solide (score 12) n'existe et que l'ennemi est plus loin que la distance d'engagement, ou après 2 tours sans dégât, le bot avance. En infériorité il se couvre, blessé ou repéré il peut creuser un abri.
+- Retraite : trajectoires en vol, bombe atomique larguée et clones sont prévus ; le bot s'en écarte.
+
+### Personnalités (`bot_persona.rs`)
+
+Tirées au siège (`Personality::for_seat`), indépendantes du niveau. Chacune a des goûts d'armes (60 à 160 %) et les traits suivants.
+
+| Trait | Fonceur | Prudent | Artilleur | Farceur | Rancunier |
+| --- | --- | --- | --- | --- | --- |
+| Seuil de santé basse (%) | 10 | 45 | 25 | 25 | 20 |
+| Distance d'engagement (cellules) | 60 | 170 | 120 | 110 | 110 |
+| Poids du danger (%) | 60 | 150 | 100 | 90 | 90 |
+| Caprice (%) | 15 | 10 | 10 | 60 | 15 |
+| Patience avant la bombe atomique (tours par joueur) | 1 | 5 | 3 | 2 | 4 |
+| Rancune (%) | 20 | 10 | 10 | 10 | 60 |
+| Couverture recherchée | 0 | 20 | 0 | 0 | 0 |
+
+### Mémoire et adaptation aux adversaires (`bot_memory.rs`)
+
+Chaque bot observe les événements de la manche, que les adversaires soient humains ou non ; les tirs d'un futur non choisi sont ignorés.
+
+- Cible : à partir de deux camps ennemis, la priorité part de 100, monte avec la part des dégâts qu'un joueur a infligés au bot (selon la rancune) et de 20 pour le plus gros frappeur, bornée entre 60 et 200.
+- Posture, après 3 tirs adverses : surtout des tirs tendus (fusil, rayon X, roquette), il se cache de la vue ; surtout des tirs en cloche, il cherche un toit ; au moins 40 % de corps à corps, il garde ses distances.
+- Repéré (touché, ou explosion à moins de 20 cellules pendant le tour adverse) : rester sur place coûte 15 points.
+
+### Lassitude et caprice
+
+- Chaque emploi d'une arme parmi les 4 derniers tirs retire 18 % à son score (9 % en Fort). Sont exclus : grappin, téléporteur, foreuse, mur, pilule, et un tir qui tue.
+- Caprice : selon la personnalité, le bot prend le meilleur plan d'une autre arme au hasard, sauf s'il peut tuer, s'il est en repli ou si la lave monte.
+- Les armes limitées coûtent des points (`thrift`) : rayon X 34, bombe atomique 25, frappe aérienne 8.
+
+### Sûreté du tir et prévision
+
+Deux filtres successifs.
+
+1. Planificateur et `shot_is_safe` (`bot_planner.rs`), géométriques : pas de mort dans son camp, pas de dégât à son camp sans dégât à l'adversaire, pas d'explosion à moins de rayon + 2 cellules d'un coéquipier ou de soi (bombe atomique : 22, et aucune retombée prévue ; lave et acide : 40 ; sable et eau : 6). Revérifié si l'unité bouge avant le tir.
+2. Prévision (`bot_forecast.rs`), pour les armes à effet de zone : le tir puis la retraite sont joués sur une copie de `Game`, avec brûlure, acide, lave, chutes, éclats sur le terrain détruit et retombées, puis comparés au tour passé. Refus si le tir tue, ou laisse 2 PV ou moins, une unité de son camp qui s'en sortirait mieux sans lui. Une unité condamnée peut tirer, pas s'achever. La bombe atomique ne doit coûter aucun PV à son camp.
+
+La prévision est étalée : 40 ticks simulés au plus par appel, tir retardé de 30 ticks ; si elle n'a pas fini, elle repart avec 60, 120 puis 150 ticks tant que le temps d'action le permet, sinon le tir est refusé. Un tir refusé est banni (arme et côté) et le bot replanifie sans se déplacer, 4 fois au plus, puis passe. Si l'unité est retournée pendant la charge, la charge est annulée.
+
+### Armes spéciales
+
+| Arme | Usage |
+| --- | --- |
+| Rayon X | vise à travers le terrain, jamais à travers son camp |
+| Bombe atomique | colonnes autour d'un ennemi, jamais pendant l'ouverture, hors des retombées |
+| Frappe aérienne | missiles simulés avec le vent |
+| Grenade à fragmentation | éclats comptés autour de l'impact |
+| Clone zombie | chemin du clone simulé, puissance choisie pour éclater près d'un ennemi |
+| Dynamite | seulement si une retraite sûre existe |
+| Mine | ennemi proche, ou piège sur le chemin d'un ennemi qui approche |
+| Mur de roche | couvert face à un ennemi visible, surtout si blessé |
+| Lave, acide, sable, eau | score selon les ennemis touchés, loin de son camp |
+| Téléporteur, grappin | unité coincée, en danger, ou dernière chance devant la lave ; le grappin sert aussi à avancer |
+| Foreuse | unité coincée ou abri ; pas de reprise si le forage n'a pas avancé |
+| Pilule temporelle | une chance sur 3, après 2 tours, sur un tir solide qui ne tue pas ; les deux futurs sont comparés (victoire, survie, PV pondérés) |
+
+### Niveaux
+
+| | Faible | Moyen | Fort |
+| --- | --- | --- | --- |
+| Ticks simulés par plan | 20 000 | 60 000 | 150 000 |
+| Destinations | 2, marches courtes | 5 | 16 |
+| Choix parmi les meilleurs plans | 6 | 3 | 1 |
+| Bruit de visée (degrés) | 10 | 3 | 0 |
+| Bruit de puissance (%) | 15 | 0 | 0 |
+| Vent | ignoré une fois sur deux | connu | connu |
+| Armes écartées | mine, foreuse, pilule ; téléporteur sauf lave montante ; grappin sauf dernière chance | aucune | aucune |
+| Divers | retraite simple | | prime à la hauteur |
+
+### Réactions
+
+Les répliques des personnages (`crates/sf-app/src/reactions.rs`) dépendent du camp de l'auteur (ennemi, coéquipier, soi-même, spectateur d'un autre camp) et de la personnalité ; elles sont purement visuelles.
+
+### Limites connues
+
+- Mine, Mur de roche et Poing sont rarement choisis.
+- Le planificateur et `shot_is_safe` n'appliquent pas la règle de survie de la prévision.
+- Une unité prise dans le courant hors carte peut ne pas réussir à se retourner : le tour est perdu.
+- En Faible, avec la mort subite désactivée, deux unités très éloignées peuvent ne jamais conclure.
 
 ## Réseau et session
 

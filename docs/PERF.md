@@ -105,6 +105,18 @@ Constat : une image de menu coûte déjà 33 draw calls et presque autant de cha
 - Génération avec bâtiments (Petite, 2 joueurs) : 4,25 à 4,9 ms selon la série, aucune régression constante visible malgré le bruit de mesuré.
 - DrawStats classe les appels de dessin du décor, des bâtiments, de la météo et du fond d'accueil en catégories Décor, Monde et Particules ; les chiffres de draw calls du tableau ci-dessus précédent ces ajouts et sont à refaire avec `web/scripts/draw-calls.ts`.
 
+### Bots : coût d'un appel
+
+Machine : Intel Xeon 2,30 GHz, 4 coeurs, 16 Gio, Linux 6.18, natif en release, au repos (charge inférieure à 1). Scénario : 16 parties sur Immense, 4 joueurs de 4 unités, 40 tours au plus, caisses fréquentes, mort subite au tour 4 ou 20, eau, lave, acide, sable, clones, bombes atomiques, retraite de 10 s ; 323 963 appels de `Bot::input` par passe, deux passes.
+
+| Mesure | p99 | p99,9 | max | Limite |
+| --- | --- | --- | --- | --- |
+| `Bot::input`, passe 1 | 3,2 ms | 9,1 ms | 25,1 ms | 40 ms |
+| `Bot::input`, passe 2 | 2,5 ms | 8,1 ms | 28,4 ms | 40 ms |
+| Copie de `Game` (la prévision en fait deux au départ) | 1,5 ms | 1,9 ms | 2,0 ms | indicatif |
+
+La prévision simule 40 ticks au plus par appel. Sur le web (2 à 3 fois plus lent) le pire cas est estimé à 50 à 85 ms ; il n'est pas mesuré dans un navigateur.
+
 ### Référence précédente
 
 Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remplace la ligne correspondante.
