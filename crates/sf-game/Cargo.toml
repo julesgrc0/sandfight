@@ -23,5 +23,9 @@ serde_json.workspace = true
 name = "bot"
 harness = false
 
+[[bench]]
+name = "time_split"
+harness = false
+
 [lints]
 workspace = true

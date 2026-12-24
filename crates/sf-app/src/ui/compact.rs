@@ -15,7 +15,7 @@ impl UiResources {
         d: &mut impl RaylibDraw,
         plan: &CompactPlan,
         title: &str,
-        action: MenuButton,
+        action: Option<MenuButton>,
         scale: i32,
         rise: i32,
     ) -> (bool, bool) {
@@ -25,7 +25,8 @@ impl UiResources {
         self.draw_title_plate(d, title, &title_rect, scale, theme().accent);
         let action_clicked = plan
             .action
-            .is_some_and(|rect| self.menu_button(d, &lifted(&rect, rise), &action));
+            .zip(action)
+            .is_some_and(|(rect, action)| self.menu_button(d, &lifted(&rect, rise), &action));
         (back_clicked, action_clicked)
     }
 
@@ -67,8 +68,9 @@ impl UiResources {
         let generated = settings.terrain == TerrainMode::Generated;
         let mut actions = Vec::new();
         for (index, rect) in grid(body, metrics, 2, 4).iter().enumerate() {
-            let button = MenuButton::new(&labels[index]).enabled(index != 2 || generated);
-            if self.menu_button(d, &lifted(rect, rise), &button) {
+            let shown = index != 2 || generated;
+            let button = MenuButton::new(&labels[index]);
+            if shown && self.menu_button(d, &lifted(rect, rise), &button) {
                 actions.push(cycles[index]);
             }
         }
@@ -84,11 +86,12 @@ impl UiResources {
         previews: &[Option<&Texture2D>],
     ) -> Vec<SetupAction> {
         let metrics = self.metrics(scale);
-        let plan = compact_plan(screen, metrics, true, true);
+        let area = self.menu_area(screen);
+        let plan = compact_plan((area.w, area.h), metrics, true, true).shifted(area.x, area.y);
         let mut actions = Vec::new();
         let rise = self.begin_row(d, 0, scale);
         let launch = MenuButton::new("Lancer").icon(Icon::Play).primary();
-        let (back, start) = self.compact_bar(d, &plan, "Partie locale", launch, scale, rise);
+        let (back, start) = self.compact_bar(d, &plan, "Partie locale", Some(launch), scale, rise);
         if back {
             actions.push(SetupAction::Back);
         }
@@ -115,19 +118,17 @@ impl UiResources {
                         if skin {
                             actions.push(SetupAction::Skin(index));
                         }
-                    } else {
-                        let free = MenuButton::new("Ajouter")
-                            .icon(Icon::Plus)
-                            .enabled(index == setup.seats.len());
+                    } else if offers_add_seat(setup.seats.len(), index) {
+                        let free = MenuButton::new("Ajouter").icon(Icon::Plus);
                         if self.menu_button(d, &rect, &free) {
                             actions.push(SetupAction::AddSeat);
                         }
                     }
                 }
-                let remove = MenuButton::new("Retirer")
-                    .icon(Icon::Minus)
-                    .enabled(setup.seats.len() > MIN_SEATS);
-                if self.menu_button(d, &lifted(&cells[MAX_SEATS], rise), &remove) {
+                let remove = MenuButton::new("Retirer").icon(Icon::Minus);
+                if offers_remove_seat(setup.seats.len())
+                    && self.menu_button(d, &lifted(&cells[MAX_SEATS], rise), &remove)
+                {
                     actions.push(SetupAction::RemoveSeat);
                 }
             }
@@ -148,13 +149,18 @@ impl UiResources {
     ) -> Vec<HostLobbyAction> {
         let colors = theme();
         let metrics = self.metrics(scale);
-        let plan = compact_plan(screen, metrics, true, true);
+        let area = self.menu_area(screen);
+        let plan = compact_plan((area.w, area.h), metrics, true, true).shifted(area.x, area.y);
         let mut actions = Vec::new();
         let rise = self.begin_row(d, 0, scale);
-        let launch = MenuButton::new("Lancer")
-            .icon(Icon::Play)
-            .primary()
-            .enabled(view.can_start);
+        let launch = view
+            .can_start
+            .then(|| MenuButton::new("Lancer").icon(Icon::Play).primary());
+        if launch.is_none()
+            && let Some(rect) = plan.action
+        {
+            self.draw_hint(d, WAITING_PLAYER_HINT, &lifted(&rect, rise), scale);
+        }
         let (back, start) = self.compact_bar(d, &plan, "Salon", launch, scale, rise);
         if back {
             actions.push(HostLobbyAction::Back);

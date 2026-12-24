@@ -10,4 +10,5 @@ pub mod source;
 pub mod sprite_editor;
 pub mod sprite_view;
 
-pub const DEV_TOOLS: bool = cfg!(debug_assertions) && !cfg!(target_os = "emscripten");
+pub const DEV_TOOLS: bool =
+    cfg!(debug_assertions) && !cfg!(target_os = "emscripten") && !crate::platform::IS_MOBILE;

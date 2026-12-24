@@ -18,6 +18,7 @@
 		"test:unit": "vitest",
 		"test": "vitest --run",
 		"test:e2e": "bun scripts/e2e-leave.ts",
+		"test:stage": "bun scripts/e2e-stage.ts",
 		"verify": "bun run check:clean && bun run test && bun run build"
 	},
 	"devDependencies": {

@@ -4,7 +4,7 @@ pub fn window_failure_message(detail: &str) -> String {
     )
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android", target_os = "ios")))]
 pub fn exit_on_panic<T>(run: impl FnOnce() -> T) -> T {
     use std::panic;
 
@@ -24,7 +24,7 @@ pub fn exit_on_panic<T>(run: impl FnOnce() -> T) -> T {
     value
 }
 
-#[cfg(target_os = "emscripten")]
+#[cfg(any(target_os = "emscripten", target_os = "android", target_os = "ios"))]
 pub fn exit_on_panic<T>(run: impl FnOnce() -> T) -> T {
     run()
 }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::skin_screen::{
-    OptionRow, SkinEdit, SkinLayout, option_captions, seat_cell, skin_layout,
+    OptionRow, SHUFFLE_LABEL, SkinEdit, SkinLayout, icon_side_label, option_captions, seat_cell,
+    skin_layout,
 };
 use sf_assets::Team;
 use sf_assets::skin::Skin;
@@ -135,7 +136,8 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let layout = skin_layout(screen, metrics);
+        let area = self.menu_area(screen);
+        let layout = skin_layout((area.w, area.h), metrics).shifted(area.x, area.y);
         let rise = self.begin_row(d, 0, scale);
         let mut actions = Vec::new();
         if let Some(card) = &layout.card {
@@ -159,7 +161,13 @@ impl UiResources {
         self.draw_unit_preview(d, view.frames, view.frame, &preview, layout.zoom);
         self.draw_swatches(d, &layout, view.skin.color, rise, &mut actions);
         self.draw_option_rows(d, &layout, &view.skin, rise, scale, &mut actions);
-        let shuffle = MenuButton::new("Aléatoire").icon(Icon::Shuffle);
+        let label = icon_side_label(
+            SHUFFLE_LABEL,
+            &layout.shuffle,
+            self.metrics(scale),
+            self.text_width(SHUFFLE_LABEL, scale),
+        );
+        let shuffle = MenuButton::new(label).icon(Icon::Shuffle);
         if self.menu_button(d, &raised(&layout.shuffle, rise), &shuffle) {
             actions.push(SkinAction::Shuffle);
         }

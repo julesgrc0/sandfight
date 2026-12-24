@@ -53,6 +53,19 @@ pub struct ChatMenuLayout {
     pub rows: Vec<Rect>,
 }
 
+impl ChatMenuLayout {
+    pub fn shifted(self, dx: i32, dy: i32) -> ChatMenuLayout {
+        ChatMenuLayout {
+            panel: self.panel.shifted(dx, dy),
+            rows: self
+                .rows
+                .into_iter()
+                .map(|row| row.shifted(dx, dy))
+                .collect(),
+        }
+    }
+}
+
 pub fn menu_layout(scale: i32, coarse: bool, hud: &HudLayout, label_width: i32) -> ChatMenuLayout {
     let pad = PAD * scale;
     let count = message_count().max(1) as i32;

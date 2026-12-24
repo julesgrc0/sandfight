@@ -200,6 +200,17 @@ impl LocalSetup {
     }
 }
 
+pub const WAITING_PLAYER_HINT: &str = "En attente d'un joueur";
+pub const MISSING_CODE_HINT: &str = "Entrez un code";
+
+pub fn offers_add_seat(seats: usize, index: usize) -> bool {
+    index == seats && index < MAX_SEATS
+}
+
+pub fn offers_remove_seat(seats: usize) -> bool {
+    seats > MIN_SEATS
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -402,5 +413,17 @@ mod tests {
         assert_eq!(seat_label(Seat::Bot(BotLevel::Faible)), "Bot faible");
         assert_eq!(seat_label(Seat::Bot(BotLevel::Moyen)), "Bot moyen");
         assert_eq!(seat_label(Seat::Bot(BotLevel::Fort)), "Bot fort");
+    }
+
+    #[test]
+    fn seat_buttons_show_only_where_they_act() {
+        for count in MIN_SEATS..=MAX_SEATS {
+            let added: Vec<usize> = (0..MAX_SEATS)
+                .filter(|&index| offers_add_seat(count, index))
+                .collect();
+            let expected: Vec<usize> = (count < MAX_SEATS).then_some(count).into_iter().collect();
+            assert_eq!(added, expected, "{count}");
+            assert_eq!(offers_remove_seat(count), count > MIN_SEATS, "{count}");
+        }
     }
 }

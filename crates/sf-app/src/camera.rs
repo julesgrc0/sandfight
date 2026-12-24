@@ -71,6 +71,10 @@ impl Camera {
         }
     }
 
+    pub fn levels(&self) -> (i32, i32) {
+        (self.lowest, MAX_ZOOM.max(self.lowest))
+    }
+
     pub fn lowest_level(grid: (i32, i32), screen: (i32, i32), bounded: bool) -> i32 {
         if !bounded {
             return MIN_ZOOM;

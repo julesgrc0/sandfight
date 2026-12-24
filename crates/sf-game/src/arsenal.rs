@@ -1,6 +1,10 @@
+use crate::game::aim_direction;
 use crate::path::line_walk;
-use crate::tuning::{FIST_REACH, RIFLE_RANGE, UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS, XRAY_RANGE};
+use crate::tuning::{
+    FIST_REACH, LAUNCH_OFFSET, RIFLE_RANGE, UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS, XRAY_RANGE,
+};
 use crate::unit::{Motion, Unit};
+use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::World;
 
@@ -69,6 +73,15 @@ pub fn fist_targets(units: &[Unit], puncher: &Unit) -> Vec<usize> {
         })
         .map(|(index, _)| index)
         .collect()
+}
+
+pub fn wall_line(unit: &Unit) -> (IVec2, IVec2) {
+    let center = FxVec2::from_ints(unit.center().x, unit.center().y);
+    let direction = aim_direction(unit);
+    let length = WeaponKind::RockWall.spec().radius;
+    let from = (center + direction.scale(Fx::from_int(LAUNCH_OFFSET))).floor();
+    let to = (center + direction.scale(Fx::from_int(LAUNCH_OFFSET + length))).floor();
+    (from, to)
 }
 
 pub fn wall_cells(world: &World, units: &[Unit], from: IVec2, to: IVec2) -> Vec<IVec2> {

@@ -29,8 +29,44 @@ jobs:
         with:
           files: target/dist/sandfight-*
 
+  android:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/android-toolchain
+      - name: signing key
+        env:
+          SANDFIGHT_KEYSTORE_BASE64: ${{ secrets.SANDFIGHT_KEYSTORE_BASE64 }}
+          SANDFIGHT_KEYSTORE_PASSWORD: ${{ secrets.SANDFIGHT_KEYSTORE_PASSWORD }}
+          SANDFIGHT_KEY_ALIAS: ${{ secrets.SANDFIGHT_KEY_ALIAS }}
+          SANDFIGHT_KEY_PASSWORD: ${{ secrets.SANDFIGHT_KEY_PASSWORD }}
+        run: mobile/android/signing.sh
+      - name: apk
+        env:
+          SANDFIGHT_KEYSTORE_PASSWORD: ${{ secrets.SANDFIGHT_KEYSTORE_PASSWORD }}
+          SANDFIGHT_KEY_ALIAS: ${{ secrets.SANDFIGHT_KEY_ALIAS }}
+          SANDFIGHT_KEY_PASSWORD: ${{ secrets.SANDFIGHT_KEY_PASSWORD }}
+        run: cargo xtask mobile android --release
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: target/dist/sandfight-android.apk
+
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-toolchain
+      - name: ipa
+        run: cargo xtask mobile ios --release
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: target/dist/sandfight-ios-unsigned.ipa
+
   pages:
-    needs: package
+    needs: [package, android, ios]
+    if: ${{ !cancelled() && needs.package.result == 'success' }}
     uses: ./.github/workflows/pages.yml
     permissions:
       contents: read

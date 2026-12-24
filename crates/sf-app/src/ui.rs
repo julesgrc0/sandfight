@@ -9,10 +9,13 @@ use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
-use crate::layout::{Layout, PAD, Rect as ViewRect, fitted_material_label};
+use crate::layout::{
+    Insets, Layout, PAD, Rect as ViewRect, SWATCH_INSET, fitted_material_label,
+    material_label_rect, safe_area,
+};
 use crate::menu_plan::{
-    MenuMetrics, MenuPlan, Slot, card_around, client_items, host_items, join_items, result_items,
-    setup_items, titled_items,
+    Item, MenuMetrics, MenuPlan, Slot, card_within, client_items, host_items, join_code_row,
+    join_items, result_items, setup_items, titled_items,
 };
 use crate::nav::{NavInput, NavState, Zone};
 use crate::online::CONNECT_HINT_TEXT;
@@ -23,14 +26,16 @@ use crate::settings_screen::{
     SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset, thumb_rect,
 };
 use crate::setup::{
-    FALL_DAMAGE_LABEL, LocalSetup, MAX_SEATS, MIN_SEATS, SetupAction, SetupTab,
-    TURN_SECONDS_CHOICES, UNIT_CHOICES, WIND_LABEL, aim_guide_choice_label, season_choice_label,
-    seat_label, terrain_choice_label, turn_choice_label,
+    FALL_DAMAGE_LABEL, LocalSetup, MAX_SEATS, MISSING_CODE_HINT, SetupAction, SetupTab,
+    TURN_SECONDS_CHOICES, UNIT_CHOICES, WAITING_PLAYER_HINT, WIND_LABEL, aim_guide_choice_label,
+    offers_add_seat, offers_remove_seat, season_choice_label, seat_label, terrain_choice_label,
+    turn_choice_label,
 };
 use crate::theme::{raygui_color, theme};
 use crate::widget_style::{
     ButtonLook, Emphasis, SHADOW, WidgetState, border, button_look, card_shadow, handle_position,
 };
+use crate::zoom_sensitivity::{ZoomSensitivity, knob_side, slider_parts};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize, SeasonMode, TerrainMode};
@@ -44,8 +49,6 @@ pub use skins::{SkinAction, SkinView};
 
 const SLIDER_GAP: i32 = 2;
 const FOCUS_THICKNESS: f32 = 2.0;
-pub(crate) const SWATCH_INSET: i32 = 2;
-pub(crate) const SWATCH_MARGIN: i32 = 4;
 const TOP_COUNTS: usize = 3;
 const LABEL_BRUSH: &str = "Pinceau";
 const LABEL_EXPLOSION: &str = "Explosion";
@@ -67,10 +70,20 @@ pub struct UiResources {
     styled_scale: i32,
     coarse: bool,
     reveal: Reveal,
+    insets: Insets,
     alpha: Cell<f32>,
     nav: RefCell<NavState>,
     pointer: Cell<(f32, f32, bool)>,
     dense: Cell<bool>,
+}
+
+const NATIVE_FIELD_INSET: i32 = 8;
+
+fn fitting_tail(text: &str, fits: impl Fn(&str) -> bool) -> &str {
+    text.char_indices()
+        .map(|(start, _)| &text[start..])
+        .find(|tail| fits(tail))
+        .unwrap_or_default()
 }
 
 fn bounds(rect: &ViewRect) -> Rectangle {
@@ -208,12 +221,36 @@ impl UiResources {
             swatches,
             styled_scale: 0,
             coarse: false,
+            insets: Insets::default(),
             reveal: Reveal::DONE,
             alpha: Cell::new(1.0),
             nav: RefCell::new(NavState::default()),
             pointer: Cell::new((-1.0, -1.0, false)),
             dense: Cell::new(false),
         }
+    }
+
+    pub fn set_insets(&mut self, insets: Insets) {
+        self.insets = insets;
+    }
+
+    pub fn menu_area(&self, screen: (i32, i32)) -> ViewRect {
+        safe_area(screen, self.insets.balanced())
+    }
+
+    pub(crate) fn menu_size(&self, screen: (i32, i32)) -> (i32, i32) {
+        let area = self.menu_area(screen);
+        (area.w, area.h)
+    }
+
+    fn menu_plan(
+        &self,
+        screen: (i32, i32),
+        metrics: &MenuMetrics,
+        items: &[Item],
+        right: Option<std::ops::Range<usize>>,
+    ) -> MenuPlan {
+        MenuPlan::new(self.menu_size(screen), metrics, items, right).shifted(self.menu_area(screen))
     }
 
     pub fn set_reveal(&mut self, reveal: Reveal) {
@@ -729,6 +766,11 @@ impl UiResources {
         ) {
             actions.push(BuildAction::Done);
         }
+        if let Some(rect) = layout.build_pause()
+            && self.icon_button(d, &rect, Icon::Pause, false, scale)
+        {
+            actions.push(BuildAction::Pause);
+        }
         d.gui_unlock();
         self.dense.set(false);
         actions
@@ -852,10 +894,7 @@ impl UiResources {
                 side,
                 *swatch,
             );
-            let label_rect = ViewRect {
-                x: rect.x + SWATCH_INSET + side + SWATCH_MARGIN,
-                ..*rect
-            };
+            let label_rect = material_label_rect(rect, side);
             let tint = if selected {
                 colors.background
             } else {
@@ -980,6 +1019,17 @@ impl UiResources {
         tint: Rgba,
     ) {
         let fitted = self.fit_in(text, rect, scale);
+        self.draw_lines(d, &fitted, rect, scale, tint);
+    }
+
+    fn draw_lines(
+        &self,
+        d: &mut impl RaylibDraw,
+        fitted: &FittedText,
+        rect: &ViewRect,
+        scale: i32,
+        tint: Rgba,
+    ) {
         let size = self.text_size(scale);
         let top = rect.y + (rect.h - size * fitted.line_count() as i32) / 2;
         for (index, line) in fitted.lines().enumerate() {
@@ -988,19 +1038,18 @@ impl UiResources {
         }
     }
 
+    fn draw_hint(&self, d: &mut impl RaylibDraw, text: &str, rect: &ViewRect, scale: i32) {
+        let fitted = self.fit_label(text, rect.w, scale);
+        self.draw_lines(d, &fitted, rect, scale, theme().text_dim);
+    }
+
     fn menu_button(&self, d: &mut impl RaylibDraw, rect: &ViewRect, button: &MenuButton) -> bool {
         let emphasis = if button.primary {
             Emphasis::Primary
         } else {
             Emphasis::Normal
         };
-        self.press(
-            d,
-            bounds(rect),
-            (button.label, button.icon),
-            emphasis,
-            button.enabled,
-        )
+        self.press(d, bounds(rect), (button.label, button.icon), emphasis, true)
     }
 
     pub(crate) fn draw_title(
@@ -1105,7 +1154,7 @@ impl UiResources {
     ) -> Option<usize> {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = MenuPlan::new(screen, &metrics, &titled_items(items.len()), None);
+        let mut plan = self.menu_plan(screen, &metrics, &titled_items(items.len()), None);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1235,9 +1284,8 @@ impl UiResources {
         } else {
             SeasonMode::Off
         };
-        let label = season_choice_label(shown);
-        let seasons = MenuButton::new(&label).enabled(generated);
-        if self.menu_button(d, &plan.take().cell(metrics, 1, 0, 1), &seasons) {
+        let season_rect = plan.take().cell(metrics, 1, 0, 1);
+        if generated && self.button(d, bounds(&season_rect), &season_choice_label(shown)) {
             actions.push(SetupAction::Seasons(shown.next()));
         }
         let label_rect = plan.take().cell(metrics, 1, 0, 1);
@@ -1288,11 +1336,11 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        if is_compact(screen, metrics) {
+        if is_compact(self.menu_size(screen), metrics) {
             return self.draw_setup_compact(d, screen, scale, setup, previews);
         }
         let (items, right) = setup_items();
-        let mut plan = MenuPlan::new(screen, &metrics, &items, Some(right));
+        let mut plan = self.menu_plan(screen, &metrics, &items, Some(right));
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1312,10 +1360,8 @@ impl UiResources {
                 if skin {
                     actions.push(SetupAction::Skin(index));
                 }
-            } else {
-                let free = MenuButton::new("Ajouter")
-                    .icon(Icon::Plus)
-                    .enabled(index == setup.seats.len());
+            } else if offers_add_seat(setup.seats.len(), index) {
+                let free = MenuButton::new("Ajouter").icon(Icon::Plus);
                 if self.menu_button(d, &rect, &free) {
                     actions.push(SetupAction::AddSeat);
                 }
@@ -1323,10 +1369,8 @@ impl UiResources {
         }
         plan.take();
         let rect = plan.take().cell(&metrics, 1, 0, 1);
-        let remove = MenuButton::new("Retirer")
-            .icon(Icon::Minus)
-            .enabled(setup.seats.len() > MIN_SEATS);
-        if self.menu_button(d, &rect, &remove) {
+        let remove = MenuButton::new("Retirer").icon(Icon::Minus);
+        if offers_remove_seat(setup.seats.len()) && self.menu_button(d, &rect, &remove) {
             actions.push(SetupAction::RemoveSeat);
         }
         plan.take();
@@ -1348,7 +1392,6 @@ impl UiResources {
 
 pub struct MenuButton<'a> {
     pub label: &'a str,
-    pub enabled: bool,
     pub icon: Option<Icon>,
     pub primary: bool,
 }
@@ -1357,7 +1400,6 @@ impl<'a> MenuButton<'a> {
     pub fn new(label: &'a str) -> Self {
         MenuButton {
             label,
-            enabled: true,
             icon: None,
             primary: false,
         }
@@ -1372,11 +1414,6 @@ impl<'a> MenuButton<'a> {
         self.primary = true;
         self
     }
-
-    pub fn enabled(mut self, enabled: bool) -> Self {
-        self.enabled = enabled;
-        self
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1385,6 +1422,7 @@ pub enum BuildAction {
     Paint,
     Erase,
     SetBrush(i32),
+    Pause,
     Done,
 }
 
@@ -1425,7 +1463,7 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = MenuPlan::new(screen, &metrics, &result_items(card.lines.len()), None);
+        let mut plan = self.menu_plan(screen, &metrics, &result_items(card.lines.len()), None);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1491,10 +1529,7 @@ impl UiResources {
                     *swatch,
                 );
             }
-            let label_rect = ViewRect {
-                x: rect.x + SWATCH_INSET + side + SWATCH_MARGIN,
-                ..*rect
-            };
+            let label_rect = material_label_rect(rect, side);
             let tint = if selected {
                 colors.background
             } else {
@@ -1538,6 +1573,11 @@ impl UiResources {
         if self.press(d, bounds(&done), ("Terminé", None), Emphasis::Primary, true) {
             actions.push(BuildAction::Done);
         }
+        if let Some(rect) = layout.build_pause()
+            && self.icon_button(d, &rect, Icon::Pause, false, scale)
+        {
+            actions.push(BuildAction::Pause);
+        }
         d.gui_unlock();
         self.dense.set(false);
         actions
@@ -1567,11 +1607,20 @@ pub struct JoinFormView<'a> {
     pub name: &'a mut String,
     pub editing: &'a mut Option<usize>,
     pub can_join: bool,
+    pub native: bool,
+    pub native_focus: Option<usize>,
+    pub paste: bool,
+}
+
+pub struct JoinFormDrawn {
+    pub action: Option<JoinFormAction>,
+    pub fields: [ViewRect; 2],
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum JoinFormAction {
     Join,
+    Paste,
     Skin,
     Back,
 }
@@ -1614,11 +1663,11 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        if is_compact(screen, metrics) {
+        if is_compact(self.menu_size(screen), metrics) {
             return self.draw_host_lobby_compact(d, screen, scale, view);
         }
         let (items, right) = host_items(view.rows.len());
-        let mut plan = MenuPlan::new(screen, &metrics, &items, Some(right));
+        let mut plan = self.menu_plan(screen, &metrics, &items, Some(right));
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1653,10 +1702,10 @@ impl UiResources {
         let slot = plan.take();
         let start = slot.cell(&metrics, 2, 0, 1);
         let back = slot.cell(&metrics, 2, 1, 1);
-        let launch = MenuButton::new("Lancer la partie")
-            .primary()
-            .enabled(view.can_start);
-        if self.menu_button(d, &start, &launch) {
+        let launch = MenuButton::new("Lancer la partie").primary();
+        if !view.can_start {
+            self.draw_hint(d, WAITING_PLAYER_HINT, &start, scale);
+        } else if self.menu_button(d, &start, &launch) {
             actions.push(HostLobbyAction::Start);
         }
         if self.button(d, bounds(&back), "Retour") {
@@ -1672,21 +1721,38 @@ impl UiResources {
         screen: (i32, i32),
         scale: i32,
         view: JoinFormView,
-    ) -> Option<JoinFormAction> {
+    ) -> JoinFormDrawn {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = MenuPlan::new(screen, &metrics, &join_items(), None);
+        let mut plan = self.menu_plan(screen, &metrics, &join_items(), None);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title = plan.take().cell(&metrics, 1, 0, 1);
         self.draw_title(d, "Rejoindre", &title, scale, colors.accent);
         let fields = [("Code ou lien", view.code), ("Votre nom", view.name)];
+        let mut field_rects = [ViewRect::default(); 2];
+        let mut action = None;
         for (index, (label, text)) in fields.into_iter().enumerate() {
             let label_rect = plan.take().cell(&metrics, 1, 0, 1);
             self.draw_centered(d, label, &label_rect, scale, colors.text_dim);
-            let rect = plan.take().cell(&metrics, 1, 0, 1);
+            let slot = plan.take();
+            let mut rect = slot.cell(&metrics, 1, 0, 1);
+            if index == 0 && view.paste {
+                let (field, paste) = join_code_row(&slot, &metrics);
+                rect = field;
+                let paste_button = MenuButton::new("Coller").icon(Icon::Copy);
+                if self.menu_button(d, &paste, &paste_button) {
+                    action = Some(JoinFormAction::Paste);
+                }
+            }
+            field_rects[index] = rect;
+            if view.native {
+                let focused = view.native_focus == Some(index);
+                self.draw_native_field(d, &rect, text, focused, scale);
+                continue;
+            }
             let editing = *view.editing == Some(index);
             if d.gui_text_box(bounds(&rect), text, editing) {
                 *view.editing = if editing { None } else { Some(index) };
@@ -1694,24 +1760,47 @@ impl UiResources {
         }
         let skin = plan.take().cell(&metrics, 1, 0, 1);
         let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
-        let mut action = None;
         if self.menu_button(d, &skin, &skin_button) {
             action = Some(JoinFormAction::Skin);
         }
         let slot = plan.take();
         let join = slot.cell(&metrics, 2, 0, 1);
         let back = slot.cell(&metrics, 2, 1, 1);
-        let join_button = MenuButton::new("Rejoindre")
-            .primary()
-            .enabled(view.can_join);
-        if self.menu_button(d, &join, &join_button) {
+        let join_button = MenuButton::new("Rejoindre").primary();
+        if !view.can_join {
+            self.draw_hint(d, MISSING_CODE_HINT, &join, scale);
+        } else if self.menu_button(d, &join, &join_button) {
             action = Some(JoinFormAction::Join);
         }
         if self.button(d, bounds(&back), "Retour") {
             action = Some(JoinFormAction::Back);
         }
         self.end_reveal(d);
-        action
+        JoinFormDrawn {
+            action,
+            fields: field_rects,
+        }
+    }
+
+    fn draw_native_field(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        text: &str,
+        focused: bool,
+        scale: i32,
+    ) {
+        let mut shown = if focused {
+            let room = rect.w - NATIVE_FIELD_INSET * scale;
+            fitting_tail(text, |tail| self.text_width(tail, scale) <= room).to_string()
+        } else {
+            text.to_string()
+        };
+        d.gui_text_box(bounds(rect), &mut shown, false);
+        if focused {
+            let tint = color(theme().accent);
+            d.draw_rectangle_lines_ex(bounds(rect), border(scale) as f32, tint);
+        }
     }
 
     pub fn draw_client_lobby(
@@ -1725,7 +1814,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
         let items = client_items(view.rows.len(), view.connecting);
-        let mut plan = MenuPlan::new(screen, &metrics, &items, None);
+        let mut plan = self.menu_plan(screen, &metrics, &items, None);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1763,6 +1852,14 @@ impl UiResources {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_long_focused_value_shows_its_end() {
+        let fits = |text: &str| text.chars().count() <= 3;
+        assert_eq!(fitting_tail("été sable", fits), "ble");
+        assert_eq!(fitting_tail("lo", fits), "lo");
+        assert_eq!(fitting_tail("", fits), "");
+    }
 
     #[test]
     fn title_plate_wraps_the_text_inside_its_row() {
@@ -1841,6 +1938,7 @@ pub enum SettingsAction {
     ChoosePreset(Preset),
     StepOption(GraphicsOption, i32),
     StepGeneral(GeneralOption, i32),
+    SetZoomSensitivity(ZoomSensitivity),
     Defaults,
     Back,
 }
@@ -1849,6 +1947,7 @@ struct OptionRow<'a> {
     visible_index: usize,
     label: &'a str,
     value: &'a str,
+    slider: Option<ZoomSensitivity>,
     previous: SettingsAction,
     next: SettingsAction,
 }
@@ -1907,13 +2006,21 @@ impl UiResources {
                 actions.push(SettingsAction::Defaults);
             }
         } else {
-            let card = card_around(layout.content(), &self.metrics(scale), screen);
+            let card = card_within(
+                layout.content(),
+                &self.metrics(scale),
+                self.menu_area(screen),
+            );
             self.draw_card(d, &shifted(&card, title_rise));
             let title = shifted(&layout.title, title_rise);
             self.draw_title(d, "Réglages", &title, scale * 2, colors.accent);
         }
         let rise = self.begin_row(d, 1, scale);
-        for (tab, rect) in SETTINGS_TABS.iter().zip(&layout.tabs) {
+        for (tab, rect) in SETTINGS_TABS
+            .iter()
+            .zip(&layout.tabs)
+            .filter(|(_, rect)| rect.w > 0)
+        {
             let mut active = *tab == view.tab;
             if self.toggled(d, bounds(&shifted(rect, rise)), tab.label(), &mut active) {
                 actions.push(SettingsAction::Tab(*tab));
@@ -1954,6 +2061,7 @@ impl UiResources {
             visible_index,
             label: label_text,
             value: value_text,
+            slider,
             previous,
             next,
         } = row;
@@ -1972,12 +2080,54 @@ impl UiResources {
         if self.icon_button(d, &left, Icon::ChevronLeft, false, scale) {
             actions.push(previous);
         }
-        if self.button(d, bounds(&value), value_text) {
+        let activated = match slider {
+            Some(sensitivity) => self.zoom_slider(d, &value, sensitivity, scale),
+            None => self.button(d, bounds(&value), value_text),
+        };
+        if activated {
             actions.push(next);
         }
         if self.icon_button(d, &right, Icon::ChevronRight, false, scale) {
             actions.push(next);
         }
+    }
+
+    fn zoom_slider(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        sensitivity: ZoomSensitivity,
+        scale: i32,
+    ) -> bool {
+        let colors = theme();
+        let (focused, activated) = self.nav_zone(bounds(rect));
+        let (track, text) = slider_parts(rect, scale);
+        let edge = border(scale);
+        d.draw_rectangle(
+            track.x,
+            track.y + (track.h - edge) / 2,
+            track.w,
+            edge,
+            self.tint(colors.text_dim),
+        );
+        let side = knob_side(&track);
+        let handle = ViewRect {
+            x: handle_position(track.x, track.w, side, sensitivity.fraction()),
+            y: track.y + (track.h - side) / 2,
+            w: side,
+            h: side,
+        };
+        let mut state = self.pointer_state(bounds(&track));
+        if focused && state == WidgetState::Idle {
+            state = WidgetState::Hover;
+        }
+        let look = self.look_of(state, Emphasis::Normal);
+        self.paint_box(d, &handle, &look);
+        self.draw_centered(d, &sensitivity.label(), &text, scale, colors.text);
+        if focused {
+            self.focus_ring(d, rect);
+        }
+        activated
     }
 
     fn draw_scroll_bar(
@@ -2015,6 +2165,8 @@ impl UiResources {
                 visible_index,
                 label: option.label(),
                 value: value.as_str(),
+                slider: (*option == GeneralOption::ZoomSensitivity)
+                    .then_some(view.settings.zoom_sensitivity),
                 previous: SettingsAction::StepGeneral(*option, -1),
                 next: SettingsAction::StepGeneral(*option, 1),
             };
@@ -2048,6 +2200,7 @@ impl UiResources {
                     visible_index,
                     label: "Préréglage",
                     value: current.label(),
+                    slider: None,
                     previous: SettingsAction::ChoosePreset(cycle_preset(current, -1)),
                     next: SettingsAction::ChoosePreset(cycle_preset(current, 1)),
                 };
@@ -2062,6 +2215,7 @@ impl UiResources {
                 visible_index,
                 label: option.label(),
                 value: value.as_str(),
+                slider: None,
                 previous: SettingsAction::StepOption(*option, -1),
                 next: SettingsAction::StepOption(*option, 1),
             };

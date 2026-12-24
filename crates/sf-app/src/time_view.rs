@@ -69,25 +69,26 @@ fn draw_panel(d: &mut impl RaylibDraw, rect: &Rect, look: &TimeLook, scale: i32)
 pub struct TimeOverlayView {
     pub overlay: TimeOverlay,
     pub look: TimeLook,
-    pub screen: (i32, i32),
+    pub area: Rect,
+    pub prompt: Rect,
+    pub choices: [Rect; 3],
     pub scale: i32,
-    pub top: i32,
 }
 
 pub fn draw_time_overlay(d: &mut impl RaylibDraw, ui: &UiResources, view: &TimeOverlayView) {
     let TimeOverlayView {
         overlay,
         look,
-        screen,
+        area,
+        prompt,
+        choices,
         scale,
-        top,
     } = *view;
-    let prompt = prompt_rect(screen, scale, top);
     match overlay {
         TimeOverlay::Playing => {
             let width = ui.text_width(look.label, scale * 2) + scale * 16;
             let banner = Rect {
-                x: (screen.0 - width) / 2,
+                x: area.x + (area.w - width) / 2,
                 y: prompt.y,
                 w: width,
                 h: ui.text_size(scale * 2) + scale * 8,
@@ -105,7 +106,7 @@ pub fn draw_time_overlay(d: &mut impl RaylibDraw, ui: &UiResources, view: &TimeO
             let text = format!("{PROMPT} ({seconds} s)");
             ui.draw_centered(d, &text, &prompt, scale, theme().text);
             let colors = theme();
-            for (index, button) in choice_buttons(screen, scale, top).iter().enumerate() {
+            for (index, button) in choices.iter().enumerate() {
                 let selected = index == usize::from(shown);
                 let body = if selected {
                     colors.button_pressed
@@ -236,7 +237,7 @@ mod tests {
                 for x in button.x..button.x + button.w {
                     for y in button.y..button.y + button.h {
                         let point = (x as f32, y as f32);
-                        assert_eq!(layout.hit(point, None), None, "{screen:?} {x} {y}");
+                        assert_eq!(layout.hit(point, None, false), None, "{screen:?} {x} {y}");
                     }
                 }
             }

@@ -1,16 +1,21 @@
 use crate::bindings::Action;
+use crate::hardware::Hardware;
 use crate::input::FrameInput;
 use crate::layout::Rect;
 use crate::touch_settings::TouchControls;
+use crate::zoom_sensitivity::ZoomSensitivity;
 use std::collections::HashMap;
 
 pub type Point = (f32, f32);
 
 const DPAD_SLACK: f32 = 0.6;
+const DPAD_DIGGING_SLACK: f32 = 0.75;
 const FACE_SLACK: f32 = 1.2;
 const PINCH_STEP: f32 = 1.25;
 const REAL_INPUT_GRACE_SECONDS: f64 = 1.0;
 const FUSE_COUNT: u8 = 5;
+const ABSORB_SECONDS: f64 = 0.5;
+const PART_COUNT: usize = PadControl::Fuse as usize + 2;
 pub const MOUSE_FINGER: i32 = -1;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -88,8 +93,64 @@ impl DpadState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PadPart {
     Dpad,
-    Face,
     Button(PadControl),
+}
+
+impl PadPart {
+    fn slot(self) -> usize {
+        match self {
+            PadPart::Dpad => 0,
+            PadPart::Button(control) => control as usize + 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PadParts(u16);
+
+impl PadParts {
+    pub const ALL: PadParts = PadParts((1 << PART_COUNT) - 1);
+
+    pub fn contains(self, part: PadPart) -> bool {
+        self.0 & (1 << part.slot()) != 0
+    }
+
+    pub fn insert(&mut self, part: PadPart) {
+        self.0 |= 1 << part.slot();
+    }
+
+    pub fn intersection(self, other: PadParts) -> PadParts {
+        PadParts(self.0 & other.0)
+    }
+}
+
+pub fn pad_parts(mode: TouchControls) -> PadParts {
+    if mode != TouchControls::Never {
+        return PadParts::ALL;
+    }
+    let mut parts = PadParts::default();
+    parts.insert(PadPart::Button(PadControl::Options));
+    parts
+}
+
+#[derive(Default)]
+pub struct PadMemory {
+    last_shown: [Option<f64>; PART_COUNT],
+}
+
+impl PadMemory {
+    pub fn absorbing(&mut self, now: f64, shown: PadParts) -> PadParts {
+        let mut gone = PadParts::default();
+        for (slot, last) in self.last_shown.iter_mut().enumerate() {
+            let bit = 1 << slot;
+            if shown.0 & bit != 0 {
+                *last = Some(now);
+            } else if last.is_some_and(|seen| now - seen < ABSORB_SECONDS) {
+                gone.0 |= bit;
+            }
+        }
+        gone
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,21 +160,22 @@ pub struct Dpad {
 }
 
 impl Dpad {
-    pub fn dead_zone(&self) -> f32 {
-        self.size / 6.0
+    pub fn dead_zone(&self, digging: bool) -> f32 {
+        let parts = if digging { 8.0 } else { 6.0 };
+        self.size / parts
     }
 
     pub fn bounds(&self) -> Rect {
         square_bounds(self.center, self.size)
     }
 
-    fn state_at(&self, point: Point) -> Option<DpadState> {
+    fn state_at(&self, point: Point, slack: f32, digging: bool) -> Option<DpadState> {
         let dx = point.0 - self.center.0;
         let dy = point.1 - self.center.1;
-        if dx.abs().max(dy.abs()) > self.size * DPAD_SLACK {
+        if dx.abs().max(dy.abs()) > self.size * slack {
             return None;
         }
-        let dead = self.dead_zone();
+        let dead = self.dead_zone(digging);
         Some(DpadState {
             left: dx < -dead,
             right: dx > dead,
@@ -142,13 +204,15 @@ impl Face {
         Some((self.center.0 + dx, self.center.1 + dy))
     }
 
-    pub fn bounds(&self) -> Rect {
-        square_bounds(self.center, (self.offset + self.radius) * 2.0)
+    pub fn button_bounds(&self, control: PadControl) -> Option<Rect> {
+        self.button_center(control)
+            .map(|center| square_bounds(center, self.radius * 2.0))
     }
 
-    fn control_at(&self, point: Point) -> Option<PadControl> {
+    fn control_at(&self, point: Point, allowed: impl Fn(PadControl) -> bool) -> Option<PadControl> {
         FACE_CONTROLS
             .iter()
+            .filter(|control| allowed(**control))
             .filter_map(|control| {
                 let center = self.button_center(*control)?;
                 let distance = (point.0 - center.0).hypot(point.1 - center.1);
@@ -180,7 +244,9 @@ pub struct PadLayout {
     pub dpad: Dpad,
     pub face: Face,
     pub buttons: Vec<(PadControl, Rect)>,
-    pub options_only: bool,
+    pub shown: PadParts,
+    pub absorbing: PadParts,
+    pub ring_floor: f32,
 }
 
 pub fn options_rect(screen: (i32, i32), top: i32) -> Rect {
@@ -252,30 +318,42 @@ pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
             (PadControl::Options, options),
             (PadControl::Chat, chat_rect(screen, top)),
         ],
-        options_only: false,
+        shown: PadParts::ALL,
+        absorbing: PadParts::default(),
+        ring_floor: height - bottom_left as f32,
     }
 }
 
 impl PadLayout {
-    pub fn parts(&self) -> Vec<(PadPart, Rect)> {
-        if self.options_only {
-            return self
-                .buttons
-                .iter()
-                .filter(|(control, _)| matches!(control, PadControl::Options | PadControl::Chat))
-                .map(|(control, rect)| (PadPart::Button(*control), *rect))
-                .collect();
+    pub fn shifted(mut self, dx: i32, dy: i32) -> PadLayout {
+        let moved = |point: Point| (point.0 + dx as f32, point.1 + dy as f32);
+        self.dpad.center = moved(self.dpad.center);
+        self.face.center = moved(self.face.center);
+        for (_, rect) in &mut self.buttons {
+            *rect = rect.shifted(dx, dy);
         }
-        let mut parts = vec![
-            (PadPart::Dpad, self.dpad.bounds()),
-            (PadPart::Face, self.face.bounds()),
-        ];
-        parts.extend(
-            self.buttons
-                .iter()
-                .map(|(control, rect)| (PadPart::Button(*control), *rect)),
-        );
-        parts
+        self.ring_floor += dy as f32;
+        self
+    }
+
+    fn every_part(&self) -> impl Iterator<Item = (PadPart, Rect)> + '_ {
+        let face = FACE_CONTROLS.into_iter().filter_map(|control| {
+            let rect = self.face.button_bounds(control)?;
+            Some((PadPart::Button(control), rect))
+        });
+        std::iter::once((PadPart::Dpad, self.dpad.bounds()))
+            .chain(face)
+            .chain(
+                self.buttons
+                    .iter()
+                    .map(|(control, rect)| (PadPart::Button(*control), *rect)),
+            )
+    }
+
+    pub fn parts(&self) -> Vec<(PadPart, Rect)> {
+        self.every_part()
+            .filter(|(part, _)| self.shown.contains(*part))
+            .collect()
     }
 
     pub fn enabled_parts(&self, blocked: Option<&Rect>) -> Vec<(PadPart, Rect)> {
@@ -285,24 +363,53 @@ impl PadLayout {
             .collect()
     }
 
-    pub fn hit(&self, point: Point, blocked: Option<&Rect>) -> Option<PadHit> {
-        let enabled = self.enabled_parts(blocked);
-        let has = |part: PadPart| enabled.iter().any(|(candidate, _)| *candidate == part);
+    pub fn hit(&self, point: Point, blocked: Option<&Rect>, digging: bool) -> Option<PadHit> {
+        self.hit_among(self.shown, point, blocked, digging)
+            .or_else(|| {
+                self.hit_among(self.absorbing, point, blocked, digging)
+                    .map(|_| PadHit::Absorbed)
+            })
+    }
+
+    fn hit_among(
+        &self,
+        parts: PadParts,
+        point: Point,
+        blocked: Option<&Rect>,
+        digging: bool,
+    ) -> Option<PadHit> {
+        let enabled: Vec<PadPart> = self
+            .every_part()
+            .filter(|(part, _)| parts.contains(*part))
+            .filter(|(_, rect)| blocked.is_none_or(|area| !rect.intersects(area)))
+            .map(|(part, _)| part)
+            .collect();
+        let has = |part: PadPart| enabled.contains(&part);
         if has(PadPart::Dpad)
-            && let Some(state) = self.dpad.state_at(point)
+            && let Some(state) = self.dpad.state_at(point, DPAD_SLACK, digging)
         {
             return Some(PadHit::Dpad(state));
         }
-        if has(PadPart::Face)
-            && let Some(control) = self.face.control_at(point)
+        if let Some(control) = self
+            .face
+            .control_at(point, |control| has(PadPart::Button(control)))
         {
             return Some(PadHit::Control(control));
         }
-        self.buttons
+        let button = self
+            .buttons
             .iter()
             .filter(|(control, _)| has(PadPart::Button(*control)))
             .find(|(_, rect)| rect.contains(point))
-            .map(|(control, _)| PadHit::Control(*control))
+            .map(|(control, _)| PadHit::Control(*control));
+        let ring_free =
+            point.1 < self.ring_floor && blocked.is_none_or(|area| !area.contains(point));
+        button.or_else(|| {
+            (digging && ring_free && has(PadPart::Dpad))
+                .then(|| self.dpad.state_at(point, DPAD_DIGGING_SLACK, digging))
+                .flatten()
+                .map(PadHit::Dpad)
+        })
     }
 }
 
@@ -310,6 +417,7 @@ impl PadLayout {
 pub enum PadHit {
     Dpad(DpadState),
     Control(PadControl),
+    Absorbed,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -363,6 +471,7 @@ impl TouchFrame {
         frame.right_pressed = false;
         frame.right_released = false;
         frame.wheel = self.field.wheel;
+        frame.pinched = self.field.wheel != 0.0;
     }
 }
 
@@ -375,6 +484,7 @@ pub struct TouchTracker {
     previous_actions: Vec<Action>,
     previous_centroid: Option<Point>,
     pinch_reference: Option<f32>,
+    zoom_sensitivity: ZoomSensitivity,
     gesture_spent: bool,
     field_was_down: bool,
 }
@@ -383,6 +493,7 @@ pub struct PadContext<'a> {
     pub layout: &'a PadLayout,
     pub blocked: Option<Rect>,
     pub fuse_seconds: u8,
+    pub digging: bool,
 }
 
 fn next_fuse(current: u8) -> u8 {
@@ -408,6 +519,10 @@ fn midpoint(a: Point, b: Point) -> Point {
 }
 
 impl TouchTracker {
+    pub fn set_zoom_sensitivity(&mut self, sensitivity: ZoomSensitivity) {
+        self.zoom_sensitivity = sensitivity;
+    }
+
     pub fn update(&mut self, points: &[TouchPoint], pad: Option<&PadContext>) -> TouchFrame {
         self.forget_lifted(points);
         for point in points {
@@ -417,7 +532,7 @@ impl TouchTracker {
             let on_pad = pad.is_some_and(|context| {
                 context
                     .layout
-                    .hit(point.position, context.blocked.as_ref())
+                    .hit(point.position, context.blocked.as_ref(), context.digging)
                     .is_some()
             });
             if on_pad {
@@ -454,7 +569,10 @@ impl TouchTracker {
             let Some(position) = self.positions.get(id) else {
                 continue;
             };
-            match context.layout.hit(*position, context.blocked.as_ref()) {
+            match context
+                .layout
+                .hit(*position, context.blocked.as_ref(), context.digging)
+            {
                 Some(PadHit::Dpad(state)) => dpad.merge(state),
                 Some(PadHit::Control(control)) if !controls.contains(&control) => {
                     controls.push(control);
@@ -537,10 +655,11 @@ impl TouchTracker {
             return 0.0;
         }
         let ratio = spread / reference;
-        if ratio >= PINCH_STEP {
+        let step = PINCH_STEP.powf(100.0 / f32::from(self.zoom_sensitivity.percent()));
+        if ratio >= step {
             self.pinch_reference = Some(spread);
             1.0
-        } else if ratio <= 1.0 / PINCH_STEP {
+        } else if ratio <= 1.0 / step {
             self.pinch_reference = Some(spread);
             -1.0
         } else {
@@ -584,23 +703,33 @@ impl MouseFinger {
 
 #[derive(Default)]
 pub struct PadVisibility {
+    coarse: bool,
     shown: bool,
     last_touch: Option<f64>,
 }
 
 impl PadVisibility {
+    pub fn set_coarse(&mut self, coarse: bool) {
+        self.coarse = coarse;
+    }
+
     pub fn update(
         &mut self,
         mode: TouchControls,
         touching: bool,
         real_input: bool,
+        hardware: Hardware,
         now: f64,
     ) -> bool {
         match mode {
             TouchControls::Always => true,
-            TouchControls::Never => false,
+            TouchControls::Never => self.coarse && !hardware.replaces_the_pad(),
             TouchControls::Auto => {
-                if touching {
+                if hardware.replaces_the_pad() {
+                    self.shown = false;
+                } else if self.coarse {
+                    self.shown = true;
+                } else if touching {
                     self.shown = true;
                     self.last_touch = Some(now);
                 } else if real_input
@@ -648,6 +777,7 @@ mod tests {
             layout,
             blocked: None,
             fuse_seconds: 3,
+            digging: false,
         }
     }
 
@@ -669,6 +799,127 @@ mod tests {
 
     fn run(tracker: &mut TouchTracker, layout: &PadLayout, points: &[TouchPoint]) -> TouchFrame {
         tracker.update(points, Some(&context(layout)))
+    }
+
+    fn digging(layout: &PadLayout) -> PadContext<'_> {
+        PadContext {
+            digging: true,
+            ..context(layout)
+        }
+    }
+
+    fn off_center(layout: &PadLayout, dx: f32, dy: f32) -> Point {
+        let dpad = layout.dpad;
+        (
+            dpad.center.0 + dx * dpad.size,
+            dpad.center.1 + dy * dpad.size,
+        )
+    }
+
+    fn pad_state(context: &PadContext, point: Point) -> DpadState {
+        TouchTracker::default()
+            .update(&[touch(1, point.0, point.1)], Some(context))
+            .dpad
+    }
+
+    #[test]
+    fn drilling_widens_the_pad() {
+        let layout = layout();
+        for (dx, dy) in [(-0.7, 0.0), (0.7, 0.0), (0.0, -0.7)] {
+            let point = off_center(&layout, dx, dy);
+            assert!(!pad_state(&context(&layout), point).any(), "{dx} {dy}");
+            assert!(pad_state(&digging(&layout), point).any(), "{dx} {dy}");
+        }
+        let beyond = off_center(&layout, 0.8, 0.0);
+        assert!(!pad_state(&digging(&layout), beyond).any());
+
+        let mut tracker = TouchTracker::default();
+        let near = off_center(&layout, 0.55, 0.0);
+        tracker.update(&[touch(1, near.0, near.1)], Some(&context(&layout)));
+        let ring = off_center(&layout, 0.7, 0.0);
+        let held = tracker.update(&[touch(1, ring.0, ring.1)], Some(&context(&layout)));
+        assert!(!held.dpad.any());
+        let held = tracker.update(&[touch(1, ring.0, ring.1)], Some(&digging(&layout)));
+        assert!(held.dpad.right);
+        assert_eq!(held.field.fingers, 0);
+    }
+
+    #[test]
+    fn buttons_win_over_the_wider_pad() {
+        let mut layout = layout();
+        let ring = off_center(&layout, 0.7, 0.0);
+        let inner = off_center(&layout, 0.55, 0.0);
+        let button = Rect {
+            x: inner.0 as i32 - 2,
+            y: inner.1 as i32 - 10,
+            w: (ring.0 - inner.0) as i32 + 12,
+            h: 20,
+        };
+        for (control, rect) in &mut layout.buttons {
+            if *control == PadControl::Chat {
+                *rect = button;
+            }
+        }
+        assert_eq!(
+            layout.hit(ring, None, true),
+            Some(PadHit::Control(PadControl::Chat))
+        );
+        assert!(matches!(
+            layout.hit(inner, None, true),
+            Some(PadHit::Dpad(_))
+        ));
+    }
+
+    #[test]
+    fn the_wider_pad_leaves_the_weapon_card_and_menus_alone() {
+        let layout = layout();
+        let card_top = (SCREEN.1 - BOTTOM_LEFT) as f32;
+        let on_card = (layout.dpad.center.0, card_top + 1.0);
+        assert!(on_card.1 - layout.dpad.center.1 <= layout.dpad.size * 0.75);
+        assert_eq!(layout.hit(on_card, None, true), None);
+        let ring = off_center(&layout, 0.7, 0.0);
+        let menu = Rect {
+            x: ring.0 as i32 - 1,
+            y: ring.1 as i32 - 1,
+            w: 40,
+            h: 40,
+        };
+        assert!(!menu.intersects(&layout.dpad.bounds()));
+        assert_eq!(layout.hit(ring, Some(&menu), true), None);
+    }
+
+    #[test]
+    fn the_pad_keeps_its_size_on_screen() {
+        let layout = layout();
+        let resting = layout.clone();
+        let point = off_center(&layout, -0.7, 0.0);
+        pad_state(&digging(&layout), point);
+        assert_eq!(layout, resting);
+        assert_eq!(layout, pad_layout(SCREEN, TOP, BOTTOM_LEFT));
+        assert_eq!(layout.dpad.bounds().w, layout.dpad.size.ceil() as i32);
+    }
+
+    #[test]
+    fn diagonals_are_easier_while_drilling() {
+        let layout = layout();
+        let slanted = off_center(&layout, 0.3, 0.145);
+        let resting = pad_state(&context(&layout), slanted);
+        assert!(resting.right && !resting.down);
+        let dug = pad_state(&digging(&layout), slanted);
+        assert!(dug.right && dug.down);
+        let diagonals = |context: &PadContext| {
+            (0..360)
+                .filter(|degrees| {
+                    let angle = (*degrees as f32).to_radians();
+                    let point = off_center(&layout, 0.4 * angle.cos(), 0.4 * angle.sin());
+                    let state = pad_state(context, point);
+                    (state.left || state.right) && (state.up || state.down)
+                })
+                .count()
+        };
+        let resting = diagonals(&context(&layout));
+        let dug = diagonals(&digging(&layout));
+        assert!(dug > resting, "{resting} {dug}");
     }
 
     #[test]
@@ -709,6 +960,10 @@ mod tests {
         }
     }
 
+    fn face_part(part: PadPart) -> bool {
+        matches!(part, PadPart::Button(control) if FACE_CONTROLS.contains(&control))
+    }
+
     #[test]
     fn layouts_never_overlap_each_other_or_the_hud() {
         for (screen, top, card) in [
@@ -736,7 +991,10 @@ mod tests {
                 assert!(rect.y >= top, "{screen:?} {rect:?}");
                 assert!(rect.x >= 0 && rect.x + rect.w <= screen.0, "{screen:?}");
                 assert!(rect.y + rect.h <= screen.1, "{screen:?}");
-                for (_, other) in parts.iter().skip(index + 1) {
+                for (other_part, other) in parts.iter().skip(index + 1) {
+                    if face_part(parts[index].0) && face_part(*other_part) {
+                        continue;
+                    }
                     assert!(!rect.intersects(other), "{screen:?} {rect:?} {other:?}");
                 }
             }
@@ -785,10 +1043,21 @@ mod tests {
         assert!(!first.pause_requested());
     }
 
+    fn parts_of(parts: &[PadPart]) -> PadParts {
+        let mut set = PadParts::default();
+        for part in parts {
+            set.insert(*part);
+        }
+        set
+    }
+
     #[test]
-    fn options_only_layout_hides_the_pad_but_keeps_pause() {
+    fn hidden_parts_leave_the_field_and_pause_still_works() {
         let mut layout = layout();
-        layout.options_only = true;
+        layout.shown = parts_of(&[
+            PadPart::Button(PadControl::Options),
+            PadPart::Button(PadControl::Chat),
+        ]);
         let center = layout.dpad.center;
         let reach = layout.dpad.size * 0.4;
         let mut tracker = TouchTracker::default();
@@ -799,24 +1068,67 @@ mod tests {
         );
         assert!(frame.actions_down.is_empty());
         assert_eq!(frame.field.fingers, 1);
-        let face = layout.face.button_center(PadControl::Cross).unwrap();
+        let fire = at(&layout, PadControl::Cross);
         let mut tracker = TouchTracker::default();
-        let frame = run(&mut tracker, &layout, &[touch(1, face.0, face.1)]);
+        let frame = run(&mut tracker, &layout, &[touch(1, fire.0, fire.1)]);
         assert!(frame.actions_pressed.is_empty());
+        assert_eq!(frame.field.fingers, 1);
         assert_eq!(layout.enabled_parts(None).len(), 2);
-        let options = layout
-            .buttons
-            .iter()
-            .find(|(control, _)| *control == PadControl::Options)
-            .unwrap()
-            .1;
+        let options = at(&layout, PadControl::Options);
         let mut tracker = TouchTracker::default();
-        let frame = run(
-            &mut tracker,
-            &layout,
-            &[touch(1, options.x as f32 + 1.0, options.y as f32 + 1.0)],
-        );
+        let frame = run(&mut tracker, &layout, &[touch(1, options.0, options.1)]);
         assert!(frame.pause_requested());
+    }
+
+    #[test]
+    fn face_buttons_hide_one_by_one() {
+        let mut layout = layout();
+        layout.shown = parts_of(&[PadPart::Button(PadControl::Cross)]);
+        for control in FACE_CONTROLS {
+            let point = at(&layout, control);
+            let expected = (control == PadControl::Cross).then_some(PadHit::Control(control));
+            assert_eq!(layout.hit(point, None, false), expected, "{control:?}");
+        }
+    }
+
+    #[test]
+    fn a_vanished_button_absorbs_touches_for_half_a_second() {
+        let mut memory = PadMemory::default();
+        let fire = PadPart::Button(PadControl::Cross);
+        let shown = parts_of(&[fire]);
+        let none = PadParts::default();
+        assert_eq!(memory.absorbing(10.0, shown), none);
+        assert_eq!(memory.absorbing(10.4, none), shown);
+        assert_eq!(memory.absorbing(10.51, none), none);
+        assert_eq!(memory.absorbing(20.0, none), none);
+        let mut layout = layout();
+        layout.shown = none;
+        layout.absorbing = shown;
+        let point = at(&layout, PadControl::Cross);
+        assert_eq!(layout.hit(point, None, false), Some(PadHit::Absorbed));
+        assert!(layout.enabled_parts(None).is_empty());
+        let mut tracker = TouchTracker::default();
+        let frame = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+        assert!(frame.actions_down.is_empty() && frame.actions_pressed.is_empty());
+        assert_eq!(frame.field.fingers, 0);
+        layout.absorbing = none;
+        let held = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+        assert_eq!(held.field.fingers, 0);
+        let again = run(&mut tracker, &layout, &[touch(2, point.0, point.1)]);
+        assert_eq!(again.field.fingers, 1);
+    }
+
+    #[test]
+    fn a_finger_on_a_button_that_vanishes_stays_off_the_field() {
+        let mut layout = layout();
+        let point = at(&layout, PadControl::Cross);
+        let mut tracker = TouchTracker::default();
+        let first = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+        assert_eq!(first.actions_down, [Action::Fire]);
+        layout.shown = PadParts::default();
+        let held = run(&mut tracker, &layout, &[touch(1, point.0, point.1)]);
+        assert!(held.actions_down.is_empty());
+        assert_eq!(held.field.fingers, 0);
     }
 
     #[test]
@@ -1093,6 +1405,35 @@ mod tests {
         assert!(again.field.left_pressed);
     }
 
+    fn pinched(percent: u16, spread: f32) -> f32 {
+        let layout = layout();
+        let mut tracker = TouchTracker::default();
+        tracker.set_zoom_sensitivity(ZoomSensitivity::from_percent(percent));
+        run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 100.0, 150.0), touch(2, 200.0, 150.0)],
+        );
+        run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 100.0, 150.0), touch(2, 100.0 + spread, 150.0)],
+        )
+        .field
+        .wheel
+    }
+
+    #[test]
+    fn the_pinch_follows_the_sensitivity() {
+        assert_eq!(pinched(100, 130.0), 1.0);
+        assert_eq!(pinched(50, 130.0), 0.0);
+        assert_eq!(pinched(50, 160.0), 1.0);
+        assert_eq!(pinched(200, 115.0), 1.0);
+        assert_eq!(pinched(100, 115.0), 0.0);
+        assert_eq!(pinched(50, 62.0), -1.0);
+        assert_eq!(pinched(50, 70.0), 0.0);
+    }
+
     #[test]
     fn pinching_emits_zoom_steps() {
         let layout = layout();
@@ -1209,22 +1550,118 @@ mod tests {
         assert!(input.right_down && !input.right_pressed);
     }
 
+    const NOTHING: Hardware = Hardware {
+        gamepad: false,
+        keyboard: false,
+    };
+    const GAMEPAD: Hardware = Hardware {
+        gamepad: true,
+        keyboard: false,
+    };
+    const KEYBOARD: Hardware = Hardware {
+        gamepad: false,
+        keyboard: true,
+    };
+
+    #[test]
+    fn a_connected_gamepad_hides_the_pad_even_when_touching() {
+        let mut visibility = PadVisibility::default();
+        assert!(visibility.update(TouchControls::Auto, true, false, NOTHING, 0.0));
+        assert!(!visibility.update(TouchControls::Auto, true, false, GAMEPAD, 1.0));
+        assert!(!visibility.update(TouchControls::Auto, false, false, GAMEPAD, 2.0));
+    }
+
+    #[test]
+    fn a_keyboard_hides_the_pad() {
+        let mut visibility = PadVisibility::default();
+        assert!(visibility.update(TouchControls::Auto, true, false, NOTHING, 0.0));
+        assert!(!visibility.update(TouchControls::Auto, false, false, KEYBOARD, 0.1));
+        assert!(!visibility.update(TouchControls::Auto, true, false, KEYBOARD, 5.0));
+    }
+
+    #[test]
+    fn the_pad_comes_back_after_unplugging() {
+        let mut visibility = PadVisibility::default();
+        assert!(!visibility.update(TouchControls::Auto, true, false, GAMEPAD, 0.0));
+        assert!(!visibility.update(TouchControls::Auto, false, false, NOTHING, 1.0));
+        assert!(visibility.update(TouchControls::Auto, true, false, NOTHING, 2.0));
+    }
+
+    #[test]
+    fn always_ignores_the_hardware() {
+        let mut visibility = PadVisibility::default();
+        assert!(visibility.update(TouchControls::Always, true, false, GAMEPAD, 0.0));
+        assert!(visibility.update(TouchControls::Always, false, false, KEYBOARD, 1.0));
+        assert!(!visibility.update(TouchControls::Never, true, false, NOTHING, 2.0));
+    }
+
     #[test]
     fn auto_shows_on_touch_and_hides_on_real_input() {
         let mut visibility = PadVisibility::default();
-        assert!(!visibility.update(TouchControls::Auto, false, false, 0.0));
-        assert!(visibility.update(TouchControls::Auto, true, false, 1.0));
-        assert!(visibility.update(TouchControls::Auto, false, false, 2.0));
-        assert!(visibility.update(TouchControls::Auto, false, true, 1.5));
-        assert!(!visibility.update(TouchControls::Auto, false, true, 5.0));
-        assert!(visibility.update(TouchControls::Auto, true, true, 6.0));
+        assert!(!visibility.update(TouchControls::Auto, false, false, NOTHING, 0.0));
+        assert!(visibility.update(TouchControls::Auto, true, false, NOTHING, 1.0));
+        assert!(visibility.update(TouchControls::Auto, false, false, NOTHING, 2.0));
+        assert!(visibility.update(TouchControls::Auto, false, true, NOTHING, 1.5));
+        assert!(!visibility.update(TouchControls::Auto, false, true, NOTHING, 5.0));
+        assert!(visibility.update(TouchControls::Auto, true, true, NOTHING, 6.0));
+    }
+
+    #[test]
+    fn a_phone_keeps_a_pause_button_without_a_keyboard_or_gamepad() {
+        let mut phone = PadVisibility::default();
+        phone.set_coarse(true);
+        let auto = TouchControls::Auto;
+        let never = TouchControls::Never;
+        for (frame, real_input) in [false, true, true, false].into_iter().enumerate() {
+            let now = frame as f64 * 10.0;
+            for mode in [auto, never] {
+                assert!(
+                    phone.update(mode, false, real_input, NOTHING, now),
+                    "{frame}"
+                );
+            }
+        }
+        for hardware in [KEYBOARD, GAMEPAD] {
+            assert!(!phone.update(auto, true, false, hardware, 50.0));
+            assert!(!phone.update(never, true, false, hardware, 51.0));
+        }
+        assert!(phone.update(auto, false, false, NOTHING, 52.0));
+        for mode in [auto, never] {
+            assert!(!PadVisibility::default().update(mode, false, false, NOTHING, 0.0));
+        }
+    }
+
+    #[test]
+    fn never_leaves_only_the_pause_button() {
+        for mode in [TouchControls::Auto, TouchControls::Always] {
+            assert_eq!(pad_parts(mode), PadParts::ALL);
+        }
+        let mut layout = layout();
+        layout.shown = layout.shown.intersection(pad_parts(TouchControls::Never));
+        let drawn: Vec<PadPart> = layout.parts().into_iter().map(|(part, _)| part).collect();
+        assert_eq!(drawn, [PadPart::Button(PadControl::Options)]);
+        let options = at(&layout, PadControl::Options);
+        let frame = run(
+            &mut TouchTracker::default(),
+            &layout,
+            &[touch(1, options.0, options.1)],
+        );
+        assert!(frame.pause_requested());
+        let fire = at(&layout, PadControl::Cross);
+        let frame = run(
+            &mut TouchTracker::default(),
+            &layout,
+            &[touch(1, fire.0, fire.1)],
+        );
+        assert!(frame.actions_down.is_empty());
+        assert_eq!(frame.field.fingers, 1);
     }
 
     #[test]
     fn always_and_never_ignore_input() {
         let mut visibility = PadVisibility::default();
-        assert!(visibility.update(TouchControls::Always, false, true, 0.0));
-        assert!(!visibility.update(TouchControls::Never, true, false, 1.0));
+        assert!(visibility.update(TouchControls::Always, false, true, NOTHING, 0.0));
+        assert!(!visibility.update(TouchControls::Never, true, false, NOTHING, 1.0));
     }
 
     #[test]

@@ -311,7 +311,10 @@ fn worst_tick(samples: &[TickSample]) -> u32 {
 }
 
 fn controlled(phase: Phase) -> bool {
-    matches!(phase, Phase::TurnIntro | Phase::Action | Phase::Retreat)
+    matches!(
+        phase,
+        Phase::TurnIntro | Phase::Action | Phase::Retreat | Phase::TimeChoice
+    )
 }
 
 struct Outcome {

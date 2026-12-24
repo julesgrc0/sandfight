@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::platform::IS_MOBILE;
+
 pub const IS_WEB: bool = cfg!(target_os = "emscripten");
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -166,10 +168,14 @@ const ALL_OPTIONS: [GraphicsOption; 9] = [
 ];
 
 pub fn options(web: bool) -> Vec<GraphicsOption> {
+    options_on(web, IS_MOBILE)
+}
+
+pub fn options_on(web: bool, mobile: bool) -> Vec<GraphicsOption> {
     ALL_OPTIONS
         .iter()
         .copied()
-        .filter(|option| !(web && *option == GraphicsOption::Vsync))
+        .filter(|option| !((web || mobile) && *option == GraphicsOption::Vsync))
         .collect()
 }
 
@@ -591,5 +597,12 @@ mod tests {
         assert_eq!(settings.terrain_interval(), None);
         settings.step(GraphicsOption::TerrainRate, 1, false);
         assert!(settings.terrain_interval().is_some());
+    }
+
+    #[test]
+    fn vsync_is_not_offered_on_a_phone() {
+        assert!(options_on(false, false).contains(&GraphicsOption::Vsync));
+        assert!(!options_on(false, true).contains(&GraphicsOption::Vsync));
+        assert!(!options_on(true, false).contains(&GraphicsOption::Vsync));
     }
 }

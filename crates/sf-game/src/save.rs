@@ -9,7 +9,7 @@ use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 
-const SAVE_VERSION: u8 = 9;
+const SAVE_VERSION: u8 = 10;
 const HEALTH_CRATE_CODE: u8 = 255;
 pub(crate) const MAX_FROZEN: usize = 16 * 1024 * 1024;
 const MAX_TICK: u64 = 1 << 48;
@@ -54,6 +54,9 @@ impl Game {
             write_option_u8(&mut hasher, *slot);
         }
         hasher.write_u8(self.selected_weapon.index() as u8);
+        for weapon in &self.player_weapons {
+            hasher.write_u8(weapon.index() as u8);
+        }
         hasher.write_u32(self.power);
         hasher.write_u8(u8::from(self.charging));
         hasher.write_u8(self.fuse_seconds);
@@ -374,6 +377,7 @@ impl Game {
             && self.ammo.len() == total
             && self.scores.len() == players
             && self.last_slots.len() == players
+            && self.player_weapons.len() == players
             && units_valid
             && self.units.iter().all(|unit| {
                 unit.last_attacker
@@ -731,6 +735,26 @@ mod tests {
             let mut changed = game.clone();
             changed.ammo.resize(length, changed.ammo[0]);
             assert_corrupt(&changed);
+        }
+    }
+
+    #[test]
+    fn load_rejects_remembered_weapons_of_the_wrong_length() {
+        let game = manned_game();
+        for length in [0, 1, 3] {
+            let mut changed = game.clone();
+            changed.player_weapons.resize(length, WeaponKind::Rocket);
+            assert_corrupt(&changed);
+        }
+    }
+
+    #[test]
+    fn the_checksum_covers_the_remembered_weapons() {
+        let game = manned_game();
+        for player in 0..2 {
+            let mut changed = game.clone();
+            changed.player_weapons[player] = WeaponKind::Grenade;
+            assert_ne!(changed.checksum(), game.checksum());
         }
     }
 

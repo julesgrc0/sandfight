@@ -1,4 +1,6 @@
-use crate::arsenal::{fist_targets, rifle_ray, teleport_rect, wall_cells, xray_end, xray_targets};
+use crate::arsenal::{
+    fist_targets, rifle_ray, teleport_rect, wall_cells, wall_line, xray_end, xray_targets,
+};
 use crate::drill::Drill;
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
@@ -69,6 +71,7 @@ pub struct Game {
     pub(crate) last_player: Option<u8>,
     pub(crate) last_slots: Vec<Option<u8>>,
     pub(crate) selected_weapon: WeaponKind,
+    pub(crate) player_weapons: Vec<WeaponKind>,
     pub(crate) power: u32,
     pub(crate) charging: bool,
     pub(crate) fuse_seconds: u8,
@@ -127,6 +130,18 @@ pub(crate) fn launch_projectile(
     }
 }
 
+pub(crate) fn shards(owner: u8, at: IVec2) -> impl Iterator<Item = Projectile> {
+    FRAGMENTS.iter().map(move |&(x, y)| Projectile {
+        weapon: WeaponKind::FragGrenade,
+        owner,
+        pos: FxVec2::from_ints(at.x, at.y),
+        vel: FxVec2::new(Fx::from_ratio(x, 100), Fx::from_ratio(y, 100)),
+        age: 0,
+        fuse: None,
+        shard: true,
+    })
+}
+
 impl Game {
     pub fn new(settings: GameSettings, player_count: usize, map: &World, seed: u64) -> Game {
         Game::with_spawns(settings, player_count, map, seed, &[])
@@ -167,6 +182,7 @@ impl Game {
             last_player: None,
             last_slots: vec![None; player_count],
             selected_weapon: WeaponKind::Rocket,
+            player_weapons: vec![WeaponKind::Rocket; player_count],
             power: 0,
             charging: false,
             fuse_seconds: DEFAULT_FUSE_SECONDS,
@@ -333,6 +349,10 @@ impl Game {
 
     pub fn turns_played(&self) -> u32 {
         self.turns_played
+    }
+
+    pub fn events(&self) -> &[GameEvent] {
+        &self.events
     }
 
     pub fn drain_events(&mut self) -> Vec<GameEvent> {
@@ -550,12 +570,7 @@ impl Game {
     }
 
     fn build_wall(&mut self, index: usize) {
-        let unit = &self.units[index];
-        let center = FxVec2::from_ints(unit.center().x, unit.center().y);
-        let direction = aim_direction(unit);
-        let radius = self.selected_weapon.spec().radius;
-        let from = (center + direction.scale(Fx::from_int(LAUNCH_OFFSET))).floor();
-        let to = (center + direction.scale(Fx::from_int(LAUNCH_OFFSET + radius))).floor();
+        let (from, to) = wall_line(&self.units[index]);
         let cells = wall_cells(&self.world, &self.units, from, to);
         for cell in &cells {
             self.world.place(cell.x, cell.y, Material::Rock);
@@ -860,16 +875,7 @@ impl Game {
 
     fn scatter_shards(&mut self, owner: u8, at: IVec2) {
         self.events.push(GameEvent::Fragmented { x: at.x, y: at.y });
-        self.projectiles
-            .extend(FRAGMENTS.iter().map(|&(x, y)| Projectile {
-                weapon: WeaponKind::FragGrenade,
-                owner,
-                pos: FxVec2::from_ints(at.x, at.y),
-                vel: FxVec2::new(Fx::from_ratio(x, 100), Fx::from_ratio(y, 100)),
-                age: 0,
-                fuse: None,
-                shard: true,
-            }));
+        self.projectiles.extend(shards(owner, at));
     }
 
     fn report_explosion(
@@ -1028,6 +1034,10 @@ impl Game {
             return;
         };
         let unit = self.next_unit(player);
+        if let Some(last) = self.last_player {
+            self.player_weapons[usize::from(last)] = self.selected_weapon;
+        }
+        self.selected_weapon = self.player_weapons[player];
         self.last_player = Some(player as u8);
         self.last_slots[player] = Some(unit % self.settings.units_per_player);
         self.active_player = Some(player as u8);
@@ -1192,6 +1202,7 @@ impl Game {
         self.last_player = None;
         self.last_slots = vec![None; self.player_count];
         self.selected_weapon = WeaponKind::Rocket;
+        self.player_weapons = vec![WeaponKind::Rocket; self.player_count];
         self.power = 0;
         self.charging = false;
         self.target = None;

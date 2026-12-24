@@ -1,4 +1,6 @@
 use crate::gfx::{color, mixed};
+use crate::graphics::IS_WEB;
+use crate::platform::IS_MOBILE;
 use raylib::prelude::*;
 use sf_assets::{Rgba, TIME_SHADER};
 use sf_game::{TimeSplit, TimeStage};
@@ -76,7 +78,7 @@ struct TimeShader {
 
 impl TimeShader {
     fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> Option<TimeShader> {
-        let source = shader_source(TIME_SHADER, cfg!(target_os = "emscripten"));
+        let source = shader_source(TIME_SHADER, IS_WEB || IS_MOBILE);
         let shader = rl.load_shader_from_memory(thread, None, Some(&source));
         let tint = shader.get_shader_location("tint");
         if !shader.is_shader_valid() || tint < 0 {

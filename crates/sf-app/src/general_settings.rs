@@ -4,13 +4,15 @@ use crate::touch_settings::TouchOption;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GeneralOption {
     Volume,
+    ZoomSensitivity,
     Touch(TouchOption),
     PlayerBubbles,
     ShowStats,
 }
 
-pub const GENERAL_OPTIONS: [GeneralOption; 5] = [
+pub const GENERAL_OPTIONS: [GeneralOption; 6] = [
     GeneralOption::Volume,
+    GeneralOption::ZoomSensitivity,
     GeneralOption::Touch(TouchOption::Controls),
     GeneralOption::Touch(TouchOption::Opacity),
     GeneralOption::PlayerBubbles,
@@ -21,6 +23,7 @@ impl GeneralOption {
     pub fn label(self) -> &'static str {
         match self {
             GeneralOption::Volume => "Volume",
+            GeneralOption::ZoomSensitivity => "Sensibilité du zoom",
             GeneralOption::Touch(option) => option.label(),
             GeneralOption::PlayerBubbles => "Bulles des joueurs",
             GeneralOption::ShowStats => "Afficher les performances",
@@ -30,6 +33,7 @@ impl GeneralOption {
     pub fn help(self) -> &'static str {
         match self {
             GeneralOption::Volume => "Niveau sonore de tous les effets",
+            GeneralOption::ZoomSensitivity => "Vitesse du zoom à la molette et au pincement",
             GeneralOption::Touch(option) => option.help(),
             GeneralOption::PlayerBubbles => {
                 "Répliques au-dessus des joueurs humains. Les bots parlent toujours."
@@ -49,6 +53,7 @@ impl Settings {
     pub fn general_value(&self, option: GeneralOption) -> String {
         match option {
             GeneralOption::Volume => self.volume.label().to_string(),
+            GeneralOption::ZoomSensitivity => self.zoom_sensitivity.label(),
             GeneralOption::Touch(option) => self.touch.value_label(option).to_string(),
             GeneralOption::PlayerBubbles => yes_no(self.player_bubbles),
             GeneralOption::ShowStats => yes_no(self.graphics.show_stats),
@@ -58,6 +63,9 @@ impl Settings {
     pub fn step_general(&mut self, option: GeneralOption, direction: i32) {
         match option {
             GeneralOption::Volume => self.volume = self.volume.stepped(direction),
+            GeneralOption::ZoomSensitivity => {
+                self.zoom_sensitivity = self.zoom_sensitivity.stepped(direction);
+            }
             GeneralOption::Touch(option) => self.touch.step(option, direction),
             GeneralOption::PlayerBubbles => self.player_bubbles = !self.player_bubbles,
             GeneralOption::ShowStats => self.graphics.show_stats = !self.graphics.show_stats,
@@ -66,6 +74,7 @@ impl Settings {
 
     pub fn reset_general(&mut self) {
         self.volume = Default::default();
+        self.zoom_sensitivity = Default::default();
         self.touch = Default::default();
         self.player_bubbles = false;
         self.graphics.show_stats = false;
@@ -94,6 +103,7 @@ mod tests {
             labels,
             [
                 "Volume",
+                "Sensibilité du zoom",
                 "Commandes tactiles",
                 "Opacité",
                 "Bulles des joueurs",
@@ -144,6 +154,17 @@ mod tests {
         settings.step_general(GeneralOption::ShowStats, 1);
         assert!(settings.graphics.show_stats);
         assert_eq!(settings.general_value(GeneralOption::ShowStats), "Oui");
+    }
+
+    #[test]
+    fn the_zoom_sensitivity_steps_and_resets() {
+        let mut settings = Settings::default();
+        let option = GeneralOption::ZoomSensitivity;
+        assert_eq!(settings.general_value(option), "100 %");
+        settings.step_general(option, 1);
+        assert_eq!(settings.general_value(option), "125 %");
+        settings.reset_general();
+        assert_eq!(settings.general_value(option), "100 %");
     }
 
     #[test]

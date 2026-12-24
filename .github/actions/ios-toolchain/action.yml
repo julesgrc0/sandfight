@@ -1,0 +1,16 @@
+name: ios toolchain
+description: Rust and SDL caches, iOS Rust targets
+
+runs:
+  using: composite
+  steps:
+    - uses: Swatinem/rust-cache@v2
+      with:
+        cache-on-failure: true
+    - uses: actions/cache@v5
+      with:
+        path: target/ios/sdl-3.4.22/SDL3-3.4.22.dmg
+        key: sdl3-3.4.22-9f5e89a9280b25ed
+    - name: rust targets
+      shell: bash
+      run: rustup target add aarch64-apple-ios aarch64-apple-ios-sim

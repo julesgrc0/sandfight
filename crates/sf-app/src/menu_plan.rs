@@ -160,6 +160,7 @@ pub struct MenuPlan {
     split: bool,
     stacked: bool,
     rise: i32,
+    bounds: Option<Rect>,
 }
 
 fn column_width(area: i32, scale: i32) -> i32 {
@@ -355,7 +356,17 @@ impl MenuPlan {
             split,
             stacked,
             rise: 0,
+            bounds: None,
         }
+    }
+
+    pub fn shifted(mut self, area: Rect) -> MenuPlan {
+        for slot in &mut self.slots {
+            slot.area.x += area.x;
+            slot.top += area.y;
+        }
+        self.bounds = Some(area);
+        self
     }
 
     pub fn is_split(&self) -> bool {
@@ -426,7 +437,10 @@ impl MenuPlan {
                 } else {
                     rect
                 };
-                card_around(aligned, metrics, screen)
+                match self.bounds {
+                    Some(bounds) => card_within(aligned, metrics, bounds),
+                    None => card_around(aligned, metrics, screen),
+                }
             })
             .collect()
     }
@@ -442,15 +456,25 @@ impl MenuPlan {
 }
 
 pub fn card_around(content: Rect, metrics: &MenuMetrics, screen: (i32, i32)) -> Rect {
+    let whole = Rect {
+        x: 0,
+        y: 0,
+        w: screen.0,
+        h: screen.1,
+    };
+    card_within(content, metrics, whole)
+}
+
+pub fn card_within(content: Rect, metrics: &MenuMetrics, bounds: Rect) -> Rect {
     let scale = metrics.scale;
     let pad = metrics.pad() * scale;
     let room = crate::widget_style::card_shadow(scale);
     let right = content.x + content.w;
     let lower = content.y + content.h;
-    let x0 = (content.x - pad).max(0).min(content.x);
-    let y0 = (content.y - pad).max(0).min(content.y);
-    let x1 = (right + pad).min(screen.0 - room).max(right);
-    let y1 = (lower + pad).min(screen.1 - room).max(lower);
+    let x0 = (content.x - pad).max(bounds.x).min(content.x);
+    let y0 = (content.y - pad).max(bounds.y).min(content.y);
+    let x1 = (right + pad).min(bounds.x + bounds.w - room).max(right);
+    let y1 = (lower + pad).min(bounds.y + bounds.h - room).max(lower);
     Rect {
         x: x0,
         y: y0,
@@ -514,6 +538,16 @@ pub fn join_items() -> Vec<Item> {
         Item::Button,
         Item::Button,
     ]
+}
+
+pub fn join_code_row(slot: &Slot, metrics: &MenuMetrics) -> (Rect, Rect) {
+    let row = slot.cell(metrics, 1, 0, 1);
+    let paste = slot.cell(metrics, 7, 4, 3);
+    let paste = Rect {
+        w: row.x + row.w - paste.x,
+        ..paste
+    };
+    (slot.cell(metrics, 7, 0, 4), paste)
 }
 
 pub fn result_items(lines: usize) -> Vec<Item> {
@@ -606,6 +640,31 @@ mod tests {
         check(screen, metrics, &join_items(), None);
         for lines in [0, 2, 4] {
             check(screen, metrics, &result_items(lines), None);
+        }
+    }
+
+    #[test]
+    fn the_paste_button_sits_beside_the_code_field() {
+        for screen in [(568, 320), (844, 390)] {
+            let scale = crate::layout::ui_scale(screen, true);
+            let metrics = MenuMetrics {
+                scale,
+                coarse: true,
+            };
+            let mut plan = MenuPlan::new(screen, &metrics, &join_items(), None);
+            plan.take();
+            plan.take();
+            let slot = plan.take();
+            let row = slot.cell(&metrics, 1, 0, 1);
+            let (field, paste) = join_code_row(&slot, &metrics);
+            assert_eq!((field.x, field.y, field.h), (row.x, row.y, row.h));
+            assert_eq!((paste.y, paste.h), (row.y, row.h));
+            assert_eq!(paste.x + paste.w, row.x + row.w, "{screen:?}");
+            assert!(
+                field.x + field.w < paste.x,
+                "{screen:?} {field:?} {paste:?}"
+            );
+            assert!(field.w > paste.w, "{screen:?} {field:?} {paste:?}");
         }
     }
 

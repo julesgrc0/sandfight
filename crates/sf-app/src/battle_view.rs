@@ -4,6 +4,7 @@ use crate::aim_guide::{
 use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
 use crate::effects::{Effects, RingPhase};
+use crate::fast_forward::RATES;
 use crate::gfx::{color, faded, mixed};
 use crate::hud::{HudLayout, ammo_label, bar_width, team_totals, timer_seconds, wind_bar};
 use crate::hud_anim::{BarAnim, HudAnim};
@@ -11,6 +12,7 @@ use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
 use crate::liquids::{LiquidTints, buoy_lift, buoy_row, liquid_rows_into};
 use crate::look::Look;
+use crate::parachute::{canopy_visible, sway};
 use crate::particles::Particles;
 use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
 use crate::reactions::{Emote, Reactions, surroundings};
@@ -23,12 +25,13 @@ use crate::season_view::draw_indicator;
 use crate::skins::{
     DISPLAYED_SEATS, default_skins, is_unit_sprite, player_color, skin_images, unit_sprites,
 };
-use crate::spectator::{BarView, CameraMode, camera_label};
+use crate::spectator::{BarHit, BarView, CameraMode, camera_label};
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
     projectile_sprite, unit_sprite,
 };
 use crate::theme::theme;
+use crate::touch_view::{ButtonStyle, draw_plate, draw_raised};
 use crate::ui::{UiResources, rgba_texture};
 use raylib::prelude::*;
 use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
@@ -39,6 +42,7 @@ use sf_game::{
     Flyover, FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
     Season, UNIT_HEIGHT, Unit, WeaponKind, cargo_bay_row, cargo_top, rope_center,
 };
+use sf_sim::Material;
 use std::cell::RefCell;
 
 const FOG_SIZE: u32 = 64;
@@ -62,9 +66,15 @@ const BURN_TINT: Rgba = Rgba {
 const BURN_TINT_AMOUNT: f32 = 0.25;
 const RIPPLE_ARC_WIDTH: i32 = 3;
 const ROPE_SLACK: f32 = 0.5;
+const ROPE_SAG_STEPS: u32 = 8;
+const ROPE_SAMPLE_CELLS: f32 = 0.25;
 const ROPE_SAG_PIECES: u32 = 8;
 const ROPE_MIN_THICKNESS: f32 = 2.0;
 const ROPE_OUTLINE: f32 = 1.0;
+const ROPE_DETOUR_DEPTH: u32 = 6;
+const ROPE_PUSH_PASSES: u32 = 4;
+const ROPE_CLEARANCE_SLACK: f32 = 0.01;
+const ROPE_DETOUR_LEAN: f32 = 0.05;
 const HOOK_CELLS: f32 = 3.0;
 const HOOK_MIN_SIDE: f32 = 4.0;
 const BEAM_HALO_CELLS: f32 = 3.0;
@@ -231,6 +241,10 @@ fn draw_outlined(
     ui.draw_text(d, text, at, style.scale, style.tint);
 }
 
+fn hp_label_top(unit_top: i32, canopy_top: Option<i32>, text_height: i32, gap: i32) -> i32 {
+    canopy_top.map_or(unit_top, |canopy| canopy.min(unit_top)) - text_height - gap
+}
+
 struct Overhead {
     unit: u8,
     ahead: (i32, i32),
@@ -287,25 +301,272 @@ pub fn marker_points(center_x: i32, bottom_y: i32, zoom: f32, seconds: f32) -> [
     ]
 }
 
-pub fn rope_points(anchors: &[(f32, f32)], end: (f32, f32), free: f32) -> Vec<(f32, f32)> {
+pub fn rope_points(
+    anchors: &[(f32, f32)],
+    end: (f32, f32),
+    free: f32,
+    blocked: impl Fn((i32, i32)) -> bool,
+) -> Vec<(f32, f32)> {
     let mut points = anchors.to_vec();
     let Some(&last) = anchors.last() else {
         return points;
     };
-    let slack = free - (end.0 - last.0).hypot(end.1 - last.1);
-    if slack < ROPE_SLACK {
-        points.push(end);
-        return points;
+    let slack = free - segment_length(last, end);
+    if slack >= ROPE_SLACK {
+        let sagging = (1..=ROPE_SAG_STEPS)
+            .rev()
+            .map(|step| slack / 2.0 * step as f32 / ROPE_SAG_STEPS as f32)
+            .map(|depth| sag_curve(last, end, depth))
+            .find(|curve| stays_clear(last, curve, &blocked));
+        if let Some(curve) = sagging {
+            points.extend(curve);
+            return points;
+        }
     }
-    points.extend((1..=ROPE_SAG_PIECES).map(|piece| {
-        let t = piece as f32 / ROPE_SAG_PIECES as f32;
-        let sag = slack / 2.0 * 4.0 * t * (1.0 - t);
-        (
-            last.0 + (end.0 - last.0) * t,
-            last.1 + (end.1 - last.1) * t + sag,
-        )
-    }));
+    points.push(end);
     points
+}
+
+pub fn rope_reach(zoom: f32) -> f32 {
+    (rope_thickness(zoom) / 2.0 + ROPE_OUTLINE) / zoom
+}
+
+pub fn clear_of_terrain(
+    points: &[(f32, f32)],
+    reach: f32,
+    blocked: impl Fn((i32, i32)) -> bool,
+) -> Vec<(f32, f32)> {
+    let Some((&end, body)) = points.split_last() else {
+        return Vec::new();
+    };
+    let moved: Vec<(f32, f32)> = body
+        .iter()
+        .map(|&point| pushed_out(point, reach, &blocked))
+        .chain([end])
+        .collect();
+    let mut route = vec![moved[0]];
+    for pair in moved.windows(2) {
+        detour(
+            pair[0],
+            pair[1],
+            reach,
+            &blocked,
+            ROPE_DETOUR_DEPTH,
+            &mut route,
+        );
+    }
+    route
+}
+
+fn cells_around(point: (f32, f32), reach: f32) -> impl Iterator<Item = (i32, i32)> {
+    let low = move |value: f32| (value - reach).floor() as i32;
+    let high = move |value: f32| (value + reach).floor() as i32;
+    (low(point.1)..=high(point.1))
+        .flat_map(move |y| (low(point.0)..=high(point.0)).map(move |x| (x, y)))
+}
+
+fn closest_in_cell(point: (f32, f32), cell: (i32, i32)) -> (f32, f32) {
+    (
+        point.0.clamp(cell.0 as f32, cell.0 as f32 + 1.0),
+        point.1.clamp(cell.1 as f32, cell.1 as f32 + 1.0),
+    )
+}
+
+fn pushed_out(
+    mut point: (f32, f32),
+    reach: f32,
+    blocked: &impl Fn((i32, i32)) -> bool,
+) -> (f32, f32) {
+    for _ in 0..ROPE_PUSH_PASSES {
+        let mut low = (0.0f32, 0.0f32);
+        let mut high = (0.0f32, 0.0f32);
+        for cell in cells_around(point, reach).filter(|&cell| blocked(cell)) {
+            let near = closest_in_cell(point, cell);
+            let gap = segment_length(near, point);
+            if gap > 0.0 && gap < reach {
+                let share = (reach - gap) / gap;
+                let push = ((point.0 - near.0) * share, (point.1 - near.1) * share);
+                low = (low.0.min(push.0), low.1.min(push.1));
+                high = (high.0.max(push.0), high.1.max(push.1));
+            }
+        }
+        if low == (0.0, 0.0) && high == (0.0, 0.0) {
+            break;
+        }
+        point = (point.0 + low.0 + high.0, point.1 + low.1 + high.1);
+    }
+    point
+}
+
+fn distance_to_segment(point: (f32, f32), from: (f32, f32), to: (f32, f32)) -> f32 {
+    let along = (to.0 - from.0, to.1 - from.1);
+    let length = along.0 * along.0 + along.1 * along.1;
+    let t = if length > 0.0 {
+        (((point.0 - from.0) * along.0 + (point.1 - from.1) * along.1) / length).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    segment_length(point, (from.0 + along.0 * t, from.1 + along.1 * t))
+}
+
+fn crosses_cell(from: (f32, f32), to: (f32, f32), cell: (i32, i32)) -> bool {
+    let mut span = (0.0f32, 1.0f32);
+    for (start, delta, low) in [
+        (from.0, to.0 - from.0, cell.0 as f32),
+        (from.1, to.1 - from.1, cell.1 as f32),
+    ] {
+        if delta == 0.0 {
+            if start < low || start > low + 1.0 {
+                return false;
+            }
+        } else {
+            let first = (low - start) / delta;
+            let second = (low + 1.0 - start) / delta;
+            span = (span.0.max(first.min(second)), span.1.min(first.max(second)));
+        }
+    }
+    span.0 <= span.1
+}
+
+fn segment_gap(from: (f32, f32), to: (f32, f32), cell: (i32, i32)) -> f32 {
+    if crosses_cell(from, to, cell) {
+        return 0.0;
+    }
+    let ends = [from, to]
+        .into_iter()
+        .map(|end| segment_length(end, closest_in_cell(end, cell)));
+    let (x, y) = (cell.0 as f32, cell.1 as f32);
+    let corners = [(x, y), (x + 1.0, y), (x, y + 1.0), (x + 1.0, y + 1.0)]
+        .into_iter()
+        .map(|corner| distance_to_segment(corner, from, to));
+    ends.chain(corners).fold(f32::MAX, f32::min)
+}
+
+fn intruders(
+    from: (f32, f32),
+    to: (f32, f32),
+    reach: f32,
+    blocked: &impl Fn((i32, i32)) -> bool,
+) -> Vec<((i32, i32), f32)> {
+    let steps = segment_length(from, to).ceil().max(1.0) as u32;
+    let mut found: Vec<((i32, i32), f32)> = Vec::new();
+    for step in 0..=steps {
+        let t = step as f32 / steps as f32;
+        let sample = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+        for cell in cells_around(sample, reach + 0.5) {
+            if found.iter().any(|&(known, _)| known == cell) || !blocked(cell) {
+                continue;
+            }
+            let ends = [from, to].map(|end| segment_length(end, closest_in_cell(end, cell)));
+            let allowed = reach.min(ends[0]).min(ends[1]);
+            let gap = segment_gap(from, to, cell);
+            if gap < allowed - ROPE_CLEARANCE_SLACK {
+                found.push((cell, gap));
+            }
+        }
+    }
+    found
+}
+
+fn detour_point(
+    from: (f32, f32),
+    to: (f32, f32),
+    reach: f32,
+    cells: &[((i32, i32), f32)],
+    blocked: &impl Fn((i32, i32)) -> bool,
+) -> Option<(f32, f32)> {
+    let length = segment_length(from, to);
+    if length <= 0.0 {
+        return None;
+    }
+    let normal = ((from.1 - to.1) / length, (to.0 - from.0) / length);
+    let center = |cell: (i32, i32)| (cell.0 as f32 + 0.5, cell.1 as f32 + 0.5);
+    let &(deepest, _) = cells.iter().min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let inside = center(deepest);
+    let offset = (from.0 - inside.0) * normal.0 + (from.1 - inside.1) * normal.1;
+    let side = if offset < 0.0 { -1.0 } else { 1.0 };
+    let outward = (normal.0 * side, normal.1 * side);
+    let height = |cell: (i32, i32)| {
+        let at = center(cell);
+        at.0 * outward.0 + at.1 * outward.1
+    };
+    let &(extreme, _) = cells
+        .iter()
+        .max_by(|a, b| height(a.0).total_cmp(&height(b.0)))?;
+    let lean = |value: f32| {
+        if value.abs() < ROPE_DETOUR_LEAN {
+            0.0
+        } else {
+            value.signum()
+        }
+    };
+    let corner = center(extreme);
+    let away = 0.5 + reach;
+    let point = pushed_out(
+        (
+            corner.0 + lean(outward.0) * away,
+            corner.1 + lean(outward.1) * away,
+        ),
+        reach,
+        blocked,
+    );
+    let moved = segment_length(point, from) > ROPE_CLEARANCE_SLACK
+        && segment_length(point, to) > ROPE_CLEARANCE_SLACK;
+    moved.then_some(point)
+}
+
+fn detour(
+    from: (f32, f32),
+    to: (f32, f32),
+    reach: f32,
+    blocked: &impl Fn((i32, i32)) -> bool,
+    depth: u32,
+    route: &mut Vec<(f32, f32)>,
+) {
+    let cells = intruders(from, to, reach, blocked);
+    let around = (depth > 0 && !cells.is_empty())
+        .then(|| detour_point(from, to, reach, &cells, blocked))
+        .flatten();
+    match around {
+        Some(point) => {
+            detour(from, point, reach, blocked, depth - 1, route);
+            detour(point, to, reach, blocked, depth - 1, route);
+        }
+        None => route.push(to),
+    }
+}
+
+fn sag_curve(from: (f32, f32), to: (f32, f32), depth: f32) -> Vec<(f32, f32)> {
+    (1..=ROPE_SAG_PIECES)
+        .map(|piece| {
+            let t = piece as f32 / ROPE_SAG_PIECES as f32;
+            (
+                from.0 + (to.0 - from.0) * t,
+                from.1 + (to.1 - from.1) * t + depth * 4.0 * t * (1.0 - t),
+            )
+        })
+        .collect()
+}
+
+fn stays_clear(
+    start: (f32, f32),
+    curve: &[(f32, f32)],
+    blocked: impl Fn((i32, i32)) -> bool,
+) -> bool {
+    let mut from = start;
+    curve.iter().all(|&to| {
+        let samples = (segment_length(from, to) / ROPE_SAMPLE_CELLS)
+            .ceil()
+            .max(1.0) as u32;
+        let clear = (1..=samples).all(|sample| {
+            let t = sample as f32 / samples as f32;
+            let x = from.0 + (to.0 - from.0) * t;
+            let y = from.1 + (to.1 - from.1) * t;
+            !blocked((x.floor() as i32, y.floor() as i32))
+        });
+        from = to;
+        clear
+    })
 }
 
 fn segment_length(from: (f32, f32), to: (f32, f32)) -> f32 {
@@ -417,6 +678,18 @@ pub fn plane_sprite(kind: FlyoverKind, bay_open: bool) -> SpriteId {
 
 pub fn parachute_open(top_y: i32, bay_row: i32) -> bool {
     top_y - bay_row >= (PARACHUTE_OPEN_TICKS / CRATE_FALL_TICKS) as i32
+}
+
+fn canopy_origin(
+    head: (i32, i32),
+    (width, height): (i32, i32),
+    offset: (f32, f32),
+    zoom: f32,
+) -> (i32, i32) {
+    (
+        head.0 + ((offset.0 - width as f32 / 2.0) * zoom).round() as i32,
+        head.1 + ((offset.1 - height as f32) * zoom).round() as i32,
+    )
 }
 
 pub fn plane_mirrored(flyover: &Flyover) -> bool {
@@ -679,7 +952,8 @@ impl BattleView {
         draw_stats::section(Category::Effects);
         self.draw_ripples(d, frame.ripples, zoom, &to_screen);
         draw_stats::section(Category::Units);
-        self.draw_crates(d, game, tick, zoom, &to_screen);
+        let bay_row = cargo_bay_row(game.world().height());
+        self.draw_crates(d, game, tick, zoom, frame.animations, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         let mut overheads = Vec::new();
@@ -722,6 +996,16 @@ impl BattleView {
                 base.1 + ahead.1 + (lift as f32 * zoom).round() as i32,
             );
             let team = self.team_index(unit.player);
+            let swing = canopy_visible(unit.motion, unit.alive, rect.min_y, bay_row)
+                .then(|| sway(tick, unit.id, frame.animations));
+            let canopy_top = swing.map(|swing| {
+                let head = to_screen((center_x, rect.min_y));
+                let head = (head.0 + ahead.0, head.1 + ahead.1);
+                self.draw_canopy(d, tick, head, swing.canopy, zoom);
+                let size = self.sprite_size(SpriteId::Parachute);
+                canopy_origin(head, size, (0.0, 0.0), zoom).1
+            });
+            let load = swing.map_or((0.0, 0.0), |swing| swing.load);
             let shake = match (reaction, frame.animations) {
                 (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
                 _ => (0.0, 0.0),
@@ -730,8 +1014,8 @@ impl BattleView {
                 team,
                 frame: self.animation(id, tick),
                 at: (
-                    origin.0 + (shake.0 * zoom).round() as i32,
-                    origin.1 + (shake.1 * zoom).round() as i32,
+                    origin.0 + ((shake.0 + load.0) * zoom).round() as i32,
+                    origin.1 + ((shake.1 + load.1) * zoom).round() as i32,
                 ),
                 zoom,
                 mirrored: unit.facing == Facing::Left,
@@ -777,7 +1061,7 @@ impl BattleView {
                 let label_width = ui.text_width(&label, label_scale);
                 let position = (
                     origin.0 + (width as f32 * zoom).round() as i32 / 2 - label_width / 2,
-                    origin.1 - ui.text_size(label_scale) - gap,
+                    hp_label_top(origin.1, canopy_top, ui.text_size(label_scale), gap),
                 );
                 draw_outlined(
                     d,
@@ -898,7 +1182,14 @@ impl BattleView {
         });
         let end = (body.0 + ahead.0, body.1 + ahead.1);
         let length = drawn_rope_length(rope.free().to_f32(), last, body, end);
-        let mut points = rope_points(&anchors, end, length);
+        let world = game.world();
+        let ground = |(x, y): (i32, i32)| {
+            world.in_bounds(x, y)
+                && world.is_blocking(x, y)
+                && world.material(x, y) != Material::Body
+        };
+        let sagging = rope_points(&anchors, end, length, ground);
+        let mut points = clear_of_terrain(&sagging, rope_reach(zoom), ground);
         let progress = frame.effects.rope_progress();
         if progress < 1.0 {
             points = thrown_rope(&points, progress);
@@ -1261,39 +1552,57 @@ impl BattleView {
         }
     }
 
+    fn draw_canopy(
+        &self,
+        d: &mut impl RaylibDraw,
+        tick: u64,
+        head: (i32, i32),
+        offset: (f32, f32),
+        zoom: f32,
+    ) {
+        let size = self.sprite_size(SpriteId::Parachute);
+        let origin = canopy_origin(head, size, offset, zoom);
+        let frame = self.animation(SpriteId::Parachute, tick);
+        self.draw_sprite(
+            d,
+            SpriteId::Parachute,
+            &Placement::neutral(frame, origin, zoom),
+        );
+    }
+
     fn draw_crates(
         &self,
         d: &mut impl RaylibDraw,
         game: &Game,
         tick: u64,
         zoom: f32,
+        animations: bool,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
+        let bay_row = cargo_bay_row(game.world().height());
         for supply in game.crates() {
             let id = crate_sprite(supply.kind);
             let (width, height) = self.sprite_size(id);
-            let origin = to_screen((
+            let swing = (!supply.grounded && parachute_open(supply.pos.y, bay_row))
+                .then(|| sway(tick, supply.pos.x.rem_euclid(256) as u8, animations));
+            let load = swing.map_or((0.0, 0.0), |swing| swing.load);
+            let base = to_screen((
                 supply.pos.x + (CRATE_SIZE - width) / 2,
                 supply.pos.y + CRATE_SIZE - height,
             ));
+            let origin = (
+                base.0 + (load.0 * zoom).round() as i32,
+                base.1 + (load.1 * zoom).round() as i32,
+            );
             self.draw_sprite(
                 d,
                 id,
                 &Placement::neutral(self.animation(id, tick), origin, zoom),
             );
-            let bay_row = cargo_bay_row(game.world().height());
-            if !supply.grounded && parachute_open(supply.pos.y, bay_row) {
-                let (chute_width, chute_height) = self.sprite_size(SpriteId::Parachute);
-                let chute = to_screen((
-                    supply.pos.x + (CRATE_SIZE - chute_width) / 2,
-                    supply.pos.y - chute_height,
-                ));
-                let frame = self.animation(SpriteId::Parachute, tick);
-                self.draw_sprite(
-                    d,
-                    SpriteId::Parachute,
-                    &Placement::neutral(frame, chute, zoom),
-                );
+            if let Some(swing) = swing {
+                let corner = to_screen((supply.pos.x, supply.pos.y));
+                let offset = (swing.canopy.0 + CRATE_SIZE as f32 / 2.0, swing.canopy.1);
+                self.draw_canopy(d, tick, corner, offset, zoom);
             }
         }
     }
@@ -1471,28 +1780,41 @@ impl BattleView {
     ) {
         let colors = theme();
         let layout = &bar.layout;
-        let frame_box = |d: &mut D, rect: &ViewRect, fill: Rgba| {
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(fill));
-            d.draw_rectangle_lines_ex(
-                Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32),
-                scale as f32,
-                color(colors.text_dim),
-            );
+        let style = ButtonStyle {
+            opacity: bar.opacity,
+            scale,
         };
-        for (rect, icon) in [
-            (&layout.previous, Icon::ChevronLeft),
-            (&layout.next, Icon::ChevronRight),
-            (&layout.eye, Icon::Eye),
+        for (shown, rect, icon, hit) in [
+            (
+                layout.cycles,
+                layout.previous,
+                Icon::ChevronLeft,
+                BarHit::Previous,
+            ),
+            (layout.cycles, layout.next, Icon::ChevronRight, BarHit::Next),
+            (layout.recenters, layout.eye, Icon::Eye, BarHit::Auto),
         ] {
-            frame_box(d, rect, colors.button);
-            ui.draw_glyph(d, rect, icon, colors.text, scale);
+            if !shown {
+                continue;
+            }
+            let press = bar.presses.press(hit);
+            draw_raised(d, rect, press, false, style, |d, body, glyph| {
+                ui.draw_glyph(d, body, icon, glyph, scale);
+            });
         }
-        frame_box(d, &layout.label, colors.panel);
+        draw_plate(d, &layout.label, style);
         let tint = match bar.mode {
             CameraMode::Player(player) => self.team_color(player),
             CameraMode::Auto | CameraMode::Free => colors.text,
         };
         ui.draw_centered(d, &camera_label(bar.mode), &layout.label, scale, tint);
+        for (rect, rate) in layout.speeds.iter().flatten().zip(RATES) {
+            let press = bar.presses.press(BarHit::Speed(rate));
+            let chosen = rate == bar.speed;
+            draw_raised(d, *rect, press, chosen, style, |d, body, glyph| {
+                ui.draw_centered(d, &format!("x{rate}"), body, scale, glyph);
+            });
+        }
     }
 
     fn draw_teams(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame) {
@@ -1540,9 +1862,10 @@ impl BattleView {
         let weapon = game.selected_weapon();
         let side = ROW * 2 * scale;
         let pad = PAD * scale;
+        let band = &frame.layout.weapon_card;
         let card = ViewRect {
-            x: pad,
-            y: frame.screen.1 - side - pad,
+            x: band.x + pad,
+            y: band.y + band.h - side - pad,
             w: side,
             h: side,
         };
@@ -1658,8 +1981,10 @@ impl BattleView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_game::Cargo;
+    use sf_core::{Fx, IRect, IVec2};
     use sf_game::tuning::{BOMBER_HEIGHT, cargo_top, jet_top};
+    use sf_game::{Anchor, Cargo, Rope, RopeControl, step_rope};
+    use sf_sim::World;
 
     #[test]
     fn outline_surrounds_text_on_four_sides() {
@@ -1747,6 +2072,29 @@ mod tests {
             plane_sprite(FlyoverKind::Bomber { owner: 0 }, true),
             SpriteId::PlaneBomberOpen
         );
+    }
+
+    #[test]
+    fn the_canopy_sits_on_the_head_of_the_unit_at_every_zoom() {
+        let (width, height) = (11, 7);
+        for zoom in 1..=6 {
+            let head = (50 * zoom, 30 * zoom);
+            let origin = canopy_origin(head, (width, height), (0.0, 0.0), zoom as f32);
+            assert!((2 * origin.0 + width * zoom - 2 * head.0).abs() <= 1);
+            assert_eq!(origin.1 + height * zoom, head.1);
+        }
+    }
+
+    #[test]
+    fn the_health_label_stays_above_an_open_canopy() {
+        let (text, gap) = (8, 2);
+        assert_eq!(hp_label_top(100, None, text, gap), 90);
+        for zoom in 1..=6 {
+            let head = (50 * zoom, 30 * zoom);
+            let canopy = canopy_origin(head, (11, 7), (0.0, 0.0), zoom as f32).1;
+            let top = hp_label_top(head.1, Some(canopy), text, gap);
+            assert_eq!(top + text + gap, canopy);
+        }
     }
 
     #[test]
@@ -1865,14 +2213,176 @@ mod tests {
     #[test]
     fn rope_points_follow_the_anchors() {
         let anchors = [(10.5, 5.5), (20.5, 5.5)];
-        let taut = rope_points(&anchors, (20.5, 15.5), 10.2);
+        let taut = rope_points(&anchors, (20.5, 15.5), 10.2, |_| false);
         assert_eq!(taut, [(10.5, 5.5), (20.5, 5.5), (20.5, 15.5)]);
-        let slack = rope_points(&anchors, (28.5, 5.5), 14.0);
+        let slack = rope_points(&anchors, (28.5, 5.5), 14.0, |_| false);
         assert_eq!(slack.len(), 10);
         assert_eq!(&slack[..2], &anchors);
         assert_eq!(slack[5], (24.5, 8.5));
         assert_eq!(slack[9], (28.5, 5.5));
         assert!(slack[3].1 > 5.5 && slack[3].1 < 8.5);
+    }
+
+    #[test]
+    fn the_sag_stays_out_of_the_ground() {
+        let anchors = [(10.5, 5.5)];
+        let end = (30.5, 5.5);
+        let free = rope_points(&anchors, end, 40.0, |_| false);
+        assert!(free.iter().any(|point| point.1 > 12.0));
+        let floor = |(_, y): (i32, i32)| y >= 9;
+        let held = rope_points(&anchors, end, 40.0, floor);
+        assert!(held.len() > 2);
+        assert!(held.iter().any(|point| point.1 > 6.0));
+        for pair in held.windows(2) {
+            for sample in 0..=20 {
+                let t = sample as f32 / 20.0;
+                let y = pair[0].1 + (pair[1].1 - pair[0].1) * t;
+                assert!(y < 9.0, "{held:?}");
+            }
+        }
+        let tight = rope_points(&anchors, end, 40.0, |(_, y)| y >= 6);
+        assert_eq!(tight, [(10.5, 5.5), end]);
+    }
+
+    const SCENE_PIVOT: IVec2 = IVec2 { x: 120, y: 24 };
+
+    fn scene(rock: Option<IRect>) -> World {
+        let mut world = World::new(240, 160, 11);
+        for rect in [Some(IRect::new(0, 20, 239, 23)), rock]
+            .into_iter()
+            .flatten()
+        {
+            for y in rect.min_y..=rect.max_y {
+                for x in rect.min_x..=rect.max_x {
+                    world.place(x, y, Material::Rock);
+                }
+            }
+        }
+        world
+    }
+
+    fn hanging(x: i32, y: i32) -> (Unit, Rope) {
+        let mut unit = Unit::new(0, 0, IVec2 { x, y }, 100);
+        unit.motion = UnitMotion::Roped;
+        let center = rope_center(&unit);
+        let span = (
+            center.x.to_f32() - SCENE_PIVOT.x as f32 - 0.5,
+            center.y.to_f32() - SCENE_PIVOT.y as f32 - 0.5,
+        );
+        let rope = Rope {
+            unit: 0,
+            anchors: vec![Anchor {
+                cell: SCENE_PIVOT,
+                hook: IVec2 {
+                    x: SCENE_PIVOT.x,
+                    y: SCENE_PIVOT.y - 1,
+                },
+                side: 0,
+            }],
+            length: Fx::from_ratio((span.0.hypot(span.1) * 256.0) as i32, 256),
+        };
+        (unit, rope)
+    }
+
+    fn gap_to_cell(from: (f32, f32), to: (f32, f32), cell: (i32, i32)) -> f32 {
+        let steps = (segment_length(from, to) * 16.0).ceil().max(1.0) as u32;
+        (0..=steps)
+            .map(|step| {
+                let t = step as f32 / steps as f32;
+                let x = from.0 + (to.0 - from.0) * t;
+                let y = from.1 + (to.1 - from.1) * t;
+                let dx = (cell.0 as f32 - x).max(x - cell.0 as f32 - 1.0).max(0.0);
+                let dy = (cell.1 as f32 - y).max(y - cell.1 as f32 - 1.0).max(0.0);
+                dx.hypot(dy)
+            })
+            .fold(f32::MAX, f32::min)
+    }
+
+    fn assert_stroke_clear(points: &[(f32, f32)], reach: f32, world: &World, label: &str) {
+        for pair in points.windows(2) {
+            let span = |a: f32, b: f32, size: i32| {
+                let low = (a.min(b) - reach - 1.0).floor().max(0.0) as i32;
+                let high = (a.max(b) + reach + 1.0).ceil() as i32;
+                low..high.min(size)
+            };
+            for y in span(pair[0].1, pair[1].1, world.height()) {
+                for x in span(pair[0].0, pair[1].0, world.width()) {
+                    if world.is_blocking(x, y) {
+                        let gap = gap_to_cell(pair[0], pair[1], (x, y));
+                        assert!(
+                            gap >= reach - 0.05,
+                            "{label}: {pair:?} passes {gap} from ({x}, {y}), needs {reach}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    fn drawn(rope: &Rope, unit: &Unit, world: &World, zoom: f32) -> Vec<(f32, f32)> {
+        let anchors: Vec<(f32, f32)> = rope
+            .anchors
+            .iter()
+            .map(|anchor| (anchor.cell.x as f32 + 0.5, anchor.cell.y as f32 + 0.5))
+            .collect();
+        let center = rope_center(unit);
+        let end = (center.x.to_f32(), center.y.to_f32());
+        let blocked = |(x, y): (i32, i32)| world.in_bounds(x, y) && world.is_blocking(x, y);
+        let points = rope_points(&anchors, end, rope.free().to_f32(), blocked);
+        clear_of_terrain(&points, rope_reach(zoom), blocked)
+    }
+
+    #[test]
+    fn the_drawn_rope_stays_off_the_ground() {
+        let corner = IRect::new(128, 40, 132, 44);
+        let column = IRect::new(118, 49, 118, 50);
+        let swing = RopeControl::default();
+        let climb = RopeControl {
+            up: true,
+            ..RopeControl::default()
+        };
+        let scenes = [
+            ("swing", None, (66, 50), swing),
+            ("corner", Some(corner), (90, 73), swing),
+            ("column", Some(column), (118, 80), climb),
+        ];
+        for (name, rock, start, control) in scenes {
+            let world = scene(rock);
+            let (mut unit, mut rope) = hanging(start.0, start.1);
+            let mut wrapped = 1;
+            for tick in 0..200 {
+                assert!(step_rope(&mut rope, &mut unit, &world, control));
+                wrapped = wrapped.max(rope.anchors.len());
+                if tick % 4 != 0 {
+                    continue;
+                }
+                let center = rope_center(&unit);
+                let end = (center.x.to_f32(), center.y.to_f32());
+                for zoom in 1..=6 {
+                    let reach = rope_reach(zoom as f32);
+                    let points = drawn(&rope, &unit, &world, zoom as f32);
+                    assert_eq!(points.last(), Some(&end), "{name}");
+                    let hook = (
+                        rope.anchors[0].cell.x as f32 + 0.5,
+                        rope.anchors[0].cell.y as f32 + 0.5,
+                    );
+                    assert!(
+                        segment_length(points[0], hook) <= reach,
+                        "{name}: {points:?}"
+                    );
+                    assert_stroke_clear(&points, reach, &world, name);
+                }
+            }
+            if name == "corner" {
+                assert!(wrapped > 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_rope_in_the_open_is_drawn_as_it_is() {
+        let points = [(10.5, 5.5), (20.5, 5.5), (20.5, 15.5)];
+        assert_eq!(clear_of_terrain(&points, 2.0, |_| false), points);
     }
 
     #[test]
@@ -1884,7 +2394,7 @@ mod tests {
         assert_eq!(drawn_rope_length(11.0, last, body, (10.0, 7.25)), 10.25);
         let taut = drawn_rope_length(8.0, last, body, (10.0, 7.25));
         assert_eq!(
-            rope_points(&[last], (10.0, 7.25), taut),
+            rope_points(&[last], (10.0, 7.25), taut, |_| false),
             [last, (10.0, 7.25)]
         );
     }

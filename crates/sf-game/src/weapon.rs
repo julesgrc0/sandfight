@@ -138,7 +138,7 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         Aiming::None,
         false,
         1,
-        2,
+        -1,
         (4, 0, Fx::ZERO),
         false,
     ),

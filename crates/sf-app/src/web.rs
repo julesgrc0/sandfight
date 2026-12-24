@@ -1,9 +1,12 @@
 use crate::app::App;
 use crate::deeplink::link_from_hash;
-use crate::resize::resize_target;
-use sf_net::JoinLink;
-use std::ffi::{CStr, c_char};
+use crate::hardware::Hardware;
+use crate::layout::Insets;
+use crate::resize::ResizeGate;
+use crate::text_bridge::{NativeField, NativeText, decode_text, encode_fields};
+use std::ffi::{CStr, CString, c_char};
 use std::os::raw::{c_int, c_void};
+use std::path::PathBuf;
 
 unsafe extern "C" {
     fn emscripten_run_script_string(script: *const c_char) -> *const c_char;
@@ -14,6 +17,13 @@ unsafe extern "C" {
     fn sf_storage_set(text: *const c_char);
     fn sf_pointer_coarse() -> c_int;
     fn sf_user_gestured() -> c_int;
+    fn sf_keyboard_declared() -> c_int;
+    fn sf_wheel_delta() -> f32;
+    fn sf_safe_insets(sides: *mut f32);
+    fn sf_text_available() -> c_int;
+    fn sf_text_show(fields: *const c_char);
+    fn sf_text_hide();
+    fn sf_text_read(buffer: *mut u8, capacity: c_int) -> c_int;
     fn emscripten_get_element_css_size(
         target: *const c_char,
         width: *mut f64,
@@ -28,13 +38,19 @@ unsafe extern "C" {
     );
 }
 
+struct WebLoop {
+    app: App,
+    resize: ResizeGate,
+}
+
 unsafe extern "C" fn frame_trampoline(arg: *mut c_void) {
-    let app = unsafe { &mut *(arg as *mut App) };
-    crate::web::follow_canvas_size(app);
-    app.frame();
+    let web = unsafe { &mut *(arg as *mut WebLoop) };
+    follow_canvas_size(web);
+    web.app.frame();
 }
 
 const INITIAL_PAGE_STRING: usize = 256;
+const TEXT_REPLY_CAPACITY: usize = 4096;
 
 pub fn page_base() -> String {
     let pointer =
@@ -58,7 +74,17 @@ fn page_string(read: unsafe extern "C" fn(*mut u8, c_int) -> c_int) -> String {
     String::from_utf8_lossy(&buffer[..length]).into_owned()
 }
 
-pub fn leave_page() {
+pub fn wheel_delta(_fallback: f32) -> f32 {
+    unsafe { sf_wheel_delta() }
+}
+
+pub fn safe_insets(_screen: (i32, i32)) -> Insets {
+    let mut sides = [0.0_f32; 4];
+    unsafe { sf_safe_insets(sides.as_mut_ptr()) };
+    Insets::from_logical(sides)
+}
+
+pub fn leave() {
     unsafe {
         emscripten_run_script(
             c"(window.sandfightQuit || function () { history.back(); })()".as_ptr(),
@@ -87,8 +113,57 @@ pub fn storage_write(text: &str) -> bool {
     true
 }
 
-pub fn web_launch_link() -> Option<JoinLink> {
-    link_from_hash(&page_hash())
+pub fn text_fields_available() -> bool {
+    unsafe { sf_text_available() != 0 }
+}
+
+pub fn show_text_fields(fields: &[NativeField]) {
+    let Ok(fields) = CString::new(encode_fields(fields)) else {
+        return;
+    };
+    unsafe { sf_text_show(fields.as_ptr()) };
+}
+
+pub fn hide_text_fields() {
+    unsafe { sf_text_hide() };
+}
+
+pub fn read_text_fields() -> Option<NativeText> {
+    let mut buffer = [0u8; TEXT_REPLY_CAPACITY];
+    let written = unsafe { sf_text_read(buffer.as_mut_ptr(), buffer.len() as c_int) };
+    let length = (written.max(0) as usize).min(buffer.len());
+    decode_text(std::str::from_utf8(&buffer[..length]).ok()?)
+}
+
+pub fn take_launch_link() -> Option<String> {
+    link_from_hash(&page_hash()).map(|link| link.to_sf_url())
+}
+
+pub fn initial_window_size(fallback: (i32, i32)) -> (i32, i32) {
+    fallback
+}
+
+pub fn data_dir() -> Option<PathBuf> {
+    None
+}
+
+pub fn hardware() -> Hardware {
+    Hardware {
+        gamepad: false,
+        keyboard: keyboard_declared(),
+    }
+}
+
+pub fn copy_text(text: &str) -> bool {
+    let Ok(text) = CString::new(text) else {
+        return false;
+    };
+    unsafe { raylib::ffi::SetClipboardText(text.as_ptr()) };
+    true
+}
+
+pub fn share_base() -> Option<String> {
+    Some(page_base())
 }
 
 pub fn pointer_coarse() -> bool {
@@ -99,6 +174,10 @@ pub fn user_has_gestured() -> bool {
     unsafe { sf_user_gestured() != 0 }
 }
 
+pub fn keyboard_declared() -> bool {
+    unsafe { sf_keyboard_declared() != 0 }
+}
+
 pub fn canvas_css_size() -> Option<(f64, f64)> {
     let mut width = 0.0;
     let mut height = 0.0;
@@ -107,13 +186,11 @@ pub fn canvas_css_size() -> Option<(f64, f64)> {
     (status == 0).then_some((width, height))
 }
 
-pub fn follow_canvas_size(app: &mut App) {
-    let Some(css) = canvas_css_size() else {
-        return;
-    };
-    let current = (app.rl.get_screen_width(), app.rl.get_screen_height());
-    if let Some((width, height)) = resize_target(css, current) {
-        app.rl.set_window_size(width, height);
+fn follow_canvas_size(web: &mut WebLoop) {
+    let rl = &mut web.app.rl;
+    let current = (rl.get_screen_width(), rl.get_screen_height());
+    if let Some((width, height)) = web.resize.update(canvas_css_size(), current) {
+        rl.set_window_size(width, height);
     }
 }
 
@@ -124,7 +201,10 @@ pub fn set_frame_divisor(divisor: i32) {
 }
 
 pub fn start(app: App) {
-    let app = Box::into_raw(Box::new(app));
-    unsafe { emscripten_set_main_loop_arg(frame_trampoline, app as *mut c_void, 0, false) };
-    unsafe { &mut *app }.apply_graphics();
+    let web = Box::into_raw(Box::new(WebLoop {
+        app,
+        resize: ResizeGate::default(),
+    }));
+    unsafe { emscripten_set_main_loop_arg(frame_trampoline, web as *mut c_void, 0, false) };
+    unsafe { &mut *web }.app.apply_graphics();
 }

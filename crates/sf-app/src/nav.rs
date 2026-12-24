@@ -133,7 +133,8 @@ pub struct NavState {
 
 impl NavState {
     pub fn begin_frame(&mut self, input: NavInput) {
-        self.previous = std::mem::take(&mut self.current);
+        let older = std::mem::replace(&mut self.previous, std::mem::take(&mut self.current));
+        self.follow_focus(&older);
         self.activate = false;
         if input.mouse_active {
             self.visible = false;
@@ -151,6 +152,23 @@ impl NavState {
             self.focus = move_focus(&self.previous, self.focus, direction);
         }
         self.activate = input.activate;
+    }
+
+    fn follow_focus(&mut self, older: &[Zone]) {
+        if older.len() == self.previous.len() {
+            return;
+        }
+        let Some(focused) = older.get(self.focus) else {
+            return;
+        };
+        let origin = focused.center();
+        let distance = |zone: &Zone| {
+            let center = zone.center();
+            (center.0 - origin.0).hypot(center.1 - origin.1)
+        };
+        let nearest = (0..self.previous.len())
+            .min_by(|&a, &b| distance(&self.previous[a]).total_cmp(&distance(&self.previous[b])));
+        self.focus = nearest.unwrap_or(self.focus);
     }
 
     pub fn claim(&mut self, zone: Zone) -> (bool, bool) {
@@ -316,6 +334,32 @@ mod tests {
         });
         assert!(!nav.visible());
         assert_eq!(nav.claim(column()[0]), (false, false));
+    }
+
+    #[test]
+    fn focus_follows_its_element_when_others_appear_or_vanish() {
+        let frame = |nav: &mut NavState, input: NavInput, rows: &[f32]| {
+            nav.begin_frame(input);
+            rows.iter()
+                .map(|&y| nav.claim(zone(0.0, y)).0)
+                .collect::<Vec<bool>>()
+        };
+        let idle = NavInput::default();
+        let down = press(Some(Dir::Down), false);
+        let mut nav = NavState::default();
+        frame(&mut nav, idle, &[0.0, 20.0, 40.0]);
+        frame(&mut nav, down, &[0.0, 20.0, 40.0]);
+        frame(&mut nav, down, &[0.0, 20.0, 40.0]);
+        frame(&mut nav, down, &[0.0, 20.0, 40.0]);
+        frame(&mut nav, idle, &[20.0, 40.0]);
+        assert_eq!(frame(&mut nav, idle, &[20.0, 40.0]), [false, true]);
+        frame(&mut nav, idle, &[0.0, 20.0, 40.0]);
+        assert_eq!(
+            frame(&mut nav, idle, &[0.0, 20.0, 40.0]),
+            [false, false, true]
+        );
+        frame(&mut nav, idle, &[0.0, 20.0]);
+        assert_eq!(frame(&mut nav, idle, &[0.0, 20.0]), [false, true]);
     }
 
     #[test]

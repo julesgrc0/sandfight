@@ -21,11 +21,16 @@ impl Timestep {
             self.accumulator = 0.0;
             return 0;
         }
-        self.accumulator += frame_seconds.clamp(0.0, MAX_FRAME_SECONDS);
+        self.advance_scaled(frame_seconds, 1)
+    }
+
+    pub fn advance_scaled(&mut self, frame_seconds: f32, rate: u32) -> u32 {
+        self.accumulator += frame_seconds.clamp(0.0, MAX_FRAME_SECONDS) * rate as f32;
+        let cap = MAX_TICKS_PER_FRAME * rate;
         let ticks = ((self.accumulator + 1e-4) / TICK_SECONDS).floor() as u32;
-        if ticks > MAX_TICKS_PER_FRAME {
+        if ticks > cap {
             self.accumulator = 0.0;
-            return MAX_TICKS_PER_FRAME;
+            return cap;
         }
         self.accumulator = (self.accumulator - ticks as f32 * TICK_SECONDS).max(0.0);
         ticks
@@ -87,5 +92,26 @@ mod tests {
     fn negative_time_is_ignored() {
         let mut timestep = Timestep::new();
         assert_eq!(timestep.advance(-1.0, false), 0);
+    }
+
+    #[test]
+    fn four_times_faster_runs_four_ticks_per_frame() {
+        let mut timestep = Timestep::new();
+        let total: u32 = (0..60)
+            .map(|_| timestep.advance_scaled(TICK_SECONDS, 4))
+            .sum();
+        assert_eq!(total, 240);
+    }
+
+    #[test]
+    fn slow_frames_keep_the_same_cap_in_proportion() {
+        for rate in [1, 2, 3, 4] {
+            let mut timestep = Timestep::new();
+            assert_eq!(
+                timestep.advance_scaled(1.0, rate),
+                MAX_TICKS_PER_FRAME * rate
+            );
+            assert_eq!(timestep.advance_scaled(0.0, rate), 0);
+        }
     }
 }

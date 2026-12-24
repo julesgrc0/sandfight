@@ -28,8 +28,80 @@ fn offset(rect: IRect, dx: i32, dy: i32) -> IRect {
     )
 }
 
-fn has_grip(world: &World, rect: IRect) -> bool {
-    cells(rect.expand(DRILL_GRIP)).any(|(x, y)| world.in_bounds(x, y) && world.is_blocking(x, y))
+#[derive(Copy, Clone)]
+enum Side {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+fn strip(rect: IRect, side: Side) -> IRect {
+    let IRect {
+        min_x,
+        min_y,
+        max_x,
+        max_y,
+    } = rect;
+    match side {
+        Side::Left => IRect::new(min_x - DRILL_GRIP, min_y, min_x - 1, max_y),
+        Side::Right => IRect::new(max_x + 1, min_y, max_x + DRILL_GRIP, max_y),
+        Side::Up => IRect::new(min_x, min_y - DRILL_GRIP, max_x, min_y - 1),
+        Side::Down => IRect::new(min_x, max_y + 1, max_x, max_y + DRILL_GRIP),
+    }
+}
+
+fn touches(world: &World, rect: IRect, side: Side, matter: fn(Material) -> bool) -> bool {
+    cells(strip(rect, side)).any(|(x, y)| {
+        world.in_bounds(x, y) && world.is_blocking(x, y) && matter(world.material(x, y))
+    })
+}
+
+fn holds(world: &World, rect: IRect) -> bool {
+    let grips = |side| touches(world, rect, side, |material| material != Material::Body);
+    grips(Side::Down) || (grips(Side::Left) && grips(Side::Right))
+}
+
+fn bites(world: &World, rect: IRect, (dx, dy): (i32, i32)) -> bool {
+    let pushed = [
+        (dx < 0, Side::Left),
+        (dx > 0, Side::Right),
+        (dy < 0, Side::Up),
+        (dy > 0, Side::Down),
+    ];
+    pushed.into_iter().any(|(pushing, side)| {
+        pushing
+            && touches(world, rect, side, |material| {
+                !matches!(material, Material::Body | Material::Bedrock)
+            })
+    })
+}
+
+fn steering(buttons: Buttons) -> (i32, i32) {
+    let axis = |positive, negative| {
+        i32::from(buttons.contains(positive)) - i32::from(buttons.contains(negative))
+    };
+    (
+        axis(Buttons::RIGHT, Buttons::LEFT),
+        axis(Buttons::DOWN, Buttons::UP),
+    )
+}
+
+fn holds_after_digging(world: &World, rect: IRect) -> bool {
+    let cleared = rect.expand(1);
+    let remains = |side| {
+        cells(strip(rect, side)).any(|(x, y)| {
+            world.in_bounds(x, y)
+                && world.is_blocking(x, y)
+                && world.material(x, y) != Material::Body
+                && (world.material(x, y) == Material::Bedrock
+                    || x < cleared.min_x
+                    || x > cleared.max_x
+                    || y < cleared.min_y
+                    || y > cleared.max_y)
+        })
+    };
+    remains(Side::Down) || (remains(Side::Left) && remains(Side::Right))
 }
 
 fn can_drill_into(world: &World, rect: IRect) -> bool {
@@ -47,7 +119,7 @@ impl Game {
         self.drill = Some(Drill { unit, dx: 0, dy: 0 });
         self.events.push(GameEvent::DrillStarted { unit });
         self.finish_shot(index, self.selected_weapon);
-        self.phase_limit = remaining.max(DRILL_MIN_TICKS);
+        self.phase_limit = (remaining / 2).max(DRILL_MIN_TICKS);
     }
 
     pub(crate) fn stop_drill(&mut self) {
@@ -82,17 +154,15 @@ impl Game {
         }
         let rect = unit.rect();
         self.dig(rect);
-        if !has_grip(&self.world, rect) {
+        let (dx, dy) = steering(buttons);
+        if !holds(&self.world, rect) && !bites(&self.world, rect, (dx, dy)) {
             self.drop_driller(index);
             return;
         }
         self.units[index].vel = FxVec2::ZERO;
         if self.phase_elapsed.is_multiple_of(DRILL_TICKS_PER_CELL) {
-            let axis = |positive, negative| {
-                i8::from(buttons.contains(positive)) - i8::from(buttons.contains(negative))
-            };
-            drill.dx = axis(Buttons::RIGHT, Buttons::LEFT);
-            drill.dy = axis(Buttons::DOWN, Buttons::UP);
+            drill.dx = dx as i8;
+            drill.dy = dy as i8;
             self.drill = Some(drill);
             self.advance_drill(index, drill);
         }
@@ -104,9 +174,14 @@ impl Game {
         let target = [(dx, dy), (dx, 0), (0, dy)]
             .into_iter()
             .filter(|&step| step != (0, 0))
-            .map(|(x, y)| offset(rect, x, y))
-            .find(|&target| can_drill_into(&self.world, target));
-        let Some(target) = target else {
+            .map(|step| (step, offset(rect, step.0, step.1)))
+            .find(|&(step, target)| {
+                can_drill_into(&self.world, target)
+                    && (step.1 >= 0
+                        || bites(&self.world, rect, step)
+                        || holds_after_digging(&self.world, target))
+            });
+        let Some((_, target)) = target else {
             return;
         };
         self.dig(target.expand(1));
@@ -131,11 +206,11 @@ impl Game {
                 break;
             }
             rect = below;
-            if has_grip(&self.world, rect) {
+            if holds(&self.world, rect) {
                 break;
             }
         }
-        let stopped = rect.min_y < target.floor() || has_grip(&self.world, rect);
+        let stopped = rect.min_y < target.floor() || holds(&self.world, rect);
         unit.pos.y = if stopped {
             Fx::from_int(rect.min_y)
         } else {
@@ -275,5 +350,238 @@ mod tests {
         let at = game.units[id].center();
         game.apply_dev(DevCommand::Explode { at, radius: 4 });
         assert_released(&game, id);
+    }
+
+    use super::{DRILL_GRIP, offset};
+    use crate::tuning::{DRILL_MIN_TICKS, DRILL_TICKS_PER_CELL};
+    use sf_core::{Fx, IRect};
+
+    const CAVE: IRect = IRect {
+        min_x: 200,
+        min_y: 120,
+        max_x: 239,
+        max_y: 149,
+    };
+
+    fn fill(game: &mut Game, area: IRect, material: Material) {
+        for y in area.min_y..=area.max_y {
+            for x in area.min_x..=area.max_x {
+                game.world.place(x, y, material);
+            }
+        }
+    }
+
+    fn driller_in(mass: IRect, hollow: Option<IRect>, at: IVec2) -> (Game, usize) {
+        let mut game = drilling_duel();
+        let id = usize::from(game.drill().expect("drill").unit);
+        fill(&mut game, IRect::new(0, 0, 479, 199), Material::Empty);
+        fill(&mut game, mass, Material::Rock);
+        if let Some(hollow) = hollow {
+            fill(&mut game, hollow, Material::Empty);
+        }
+        game.units[id].pos = FxVec2::from_ints(at.x, at.y);
+        (game, id)
+    }
+
+    fn in_the_cave(at: IVec2) -> (Game, usize) {
+        driller_in(IRect::new(150, 70, 290, 199), Some(CAVE), at)
+    }
+
+    fn solid_cells(game: &Game) -> usize {
+        (0..270)
+            .flat_map(|y| (0..480).map(move |x| (x, y)))
+            .filter(|&(x, y)| game.world.material(x, y) == Material::Rock)
+            .count()
+    }
+
+    fn rock_in(game: &Game, area: IRect) -> bool {
+        (area.min_y..=area.max_y)
+            .any(|y| (area.min_x..=area.max_x).any(|x| game.world.material(x, y) == Material::Rock))
+    }
+
+    fn supported(game: &Game, id: usize) -> bool {
+        let rect = game.units[id].rect();
+        let below = IRect::new(
+            rect.min_x,
+            rect.max_y + 1,
+            rect.max_x,
+            rect.max_y + DRILL_GRIP,
+        );
+        let left = IRect::new(
+            rect.min_x - DRILL_GRIP,
+            rect.min_y,
+            rect.min_x - 1,
+            rect.max_y,
+        );
+        let right = IRect::new(
+            rect.max_x + 1,
+            rect.min_y,
+            rect.max_x + DRILL_GRIP,
+            rect.max_y,
+        );
+        rock_in(game, below) || (rock_in(game, left) && rock_in(game, right))
+    }
+
+    fn never_floats(game: &mut Game, id: usize, buttons: Buttons, label: &str) {
+        let mut idle = 0;
+        let mut rock = solid_cells(game);
+        for tick in 0..600 {
+            let before = game.units[id].pos.y;
+            game.step(&held(buttons));
+            assert!(game.drill().is_some(), "{label}: drill ended at {tick}");
+            let now = solid_cells(game);
+            let moving = game.units[id].pos.y > before || now < rock;
+            rock = now;
+            idle = if moving || supported(game, id) {
+                0
+            } else {
+                idle + 1
+            };
+            assert!(
+                idle <= DRILL_TICKS_PER_CELL,
+                "{label}: floating at tick {tick} {:?}",
+                game.units[id].rect()
+            );
+        }
+    }
+
+    #[test]
+    fn a_driller_cannot_cross_a_cave() {
+        let starts = [
+            ("centre", IVec2 { x: 217, y: 130 }),
+            ("left", IVec2 { x: 200, y: 125 }),
+            ("right", IVec2 { x: 235, y: 125 }),
+            ("ceiling", IVec2 { x: 217, y: 120 }),
+        ];
+        let directions = [
+            Buttons::UP,
+            Buttons::DOWN,
+            Buttons::LEFT,
+            Buttons::RIGHT,
+            Buttons::UP | Buttons::LEFT,
+            Buttons::UP | Buttons::RIGHT,
+            Buttons::DOWN | Buttons::LEFT,
+            Buttons::DOWN | Buttons::RIGHT,
+        ];
+        for (name, at) in starts {
+            for buttons in directions {
+                let (mut game, id) = in_the_cave(at);
+                never_floats(&mut game, id, buttons, &format!("{name} {buttons:?}"));
+            }
+        }
+    }
+
+    #[test]
+    fn a_driller_cannot_fly_under_a_ceiling() {
+        for buttons in [Buttons::LEFT, Buttons::RIGHT] {
+            let (mut game, id) = in_the_cave(IVec2 { x: 217, y: 120 });
+            for _ in 0..120 {
+                game.step(&held(buttons));
+            }
+            assert_eq!(game.units[id].rect().max_y, CAVE.max_y - 1, "{buttons:?}");
+        }
+    }
+
+    #[test]
+    fn a_driller_cannot_climb_a_bare_wall() {
+        for (x, away) in [(200, Buttons::RIGHT), (235, Buttons::LEFT)] {
+            let (mut game, id) = in_the_cave(IVec2 { x, y: 141 });
+            for tick in 0..600 {
+                let buttons = if tick % 80 < 72 {
+                    Buttons::UP
+                } else {
+                    Buttons::UP | away
+                };
+                game.step(&held(buttons));
+                assert!(
+                    game.units[id].rect().max_y >= CAVE.max_y - 2,
+                    "climbed to {:?} at {tick}",
+                    game.units[id].rect()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_driller_climbs_its_own_shaft() {
+        let ground = IRect::new(150, 100, 290, 199);
+        let (mut game, id) = driller_in(ground, None, IVec2 { x: 217, y: 91 });
+        for _ in 0..200 {
+            game.step(&held(Buttons::DOWN));
+        }
+        let bottom = game.units[id].rect();
+        assert!(bottom.min_y >= 135, "{bottom:?}");
+        let mut lowest = game.units[id].pos.y;
+        for _ in 0..400 {
+            game.step(&held(Buttons::UP));
+            let y = game.units[id].pos.y;
+            assert!(y <= lowest, "slid back at {y:?}");
+            lowest = y;
+        }
+        let top = game.units[id].rect();
+        assert!(top.min_y <= ground.min_y - 4, "{top:?}");
+        assert!(rock_in(&game, offset(top, -1, 0).expand(1)), "{top:?}");
+        assert!(rock_in(&game, offset(top, 1, 0).expand(1)), "{top:?}");
+    }
+
+    #[test]
+    fn a_driller_digs_diagonally_upwards() {
+        for (x, buttons, step) in [
+            (235, Buttons::UP | Buttons::RIGHT, 1),
+            (200, Buttons::UP | Buttons::LEFT, -1),
+        ] {
+            let (mut game, id) = in_the_cave(IVec2 { x, y: 141 });
+            let start = game.units[id].rect();
+            let mut previous = game.units[id].pos;
+            for tick in 0..120 {
+                game.step(&held(buttons));
+                let pos = game.units[id].pos;
+                assert!(pos.y <= previous.y + Fx::ONE, "fell at {tick}");
+                previous = pos;
+            }
+            let end = game.units[id].rect();
+            assert!(end.min_y <= start.min_y - 20, "{end:?}");
+            assert!((end.min_x - start.min_x) * step >= 20, "{end:?}");
+        }
+    }
+
+    #[test]
+    fn the_drill_never_runs_out() {
+        let mut game = drilling_duel();
+        let id = game.drill().expect("drill").unit;
+        assert_eq!(game.ammo(id, WeaponKind::Drill), -1);
+        assert_eq!(GameSettings::default().ammo[WeaponKind::Drill.index()], -1);
+        for _ in 0..3 {
+            game.step(&held(Buttons::empty()));
+            game.step(&held(Buttons::FIRE));
+            assert!(game.drill().is_none());
+            game.phase = Phase::Action;
+            game.shots_left = 1;
+            game.selected_weapon = WeaponKind::Drill;
+            game.step(&held(Buttons::empty()));
+            game.step(&held(Buttons::FIRE));
+            assert!(game.drill().is_some());
+        }
+        assert_eq!(game.ammo(id, WeaponKind::Drill), -1);
+    }
+
+    #[test]
+    fn drilling_lasts_half_as_long() {
+        let turn = GameSettings::ticks(GameSettings::default().turn_seconds);
+        let game = drilling_duel();
+        let left = game.phase_ticks_left();
+        assert!(left <= turn / 2 && left >= turn / 2 - 10, "{left}");
+        assert_eq!(DRILL_MIN_TICKS, 600);
+        let mut late = drilling_duel();
+        late.step(&held(Buttons::FIRE));
+        late.phase = Phase::Action;
+        late.phase_limit = late.phase_elapsed + 100;
+        late.shots_left = 1;
+        late.selected_weapon = WeaponKind::Drill;
+        late.step(&held(Buttons::empty()));
+        late.step(&held(Buttons::FIRE));
+        assert!(late.drill().is_some());
+        let left = late.phase_ticks_left();
+        assert!((590..=600).contains(&left), "{left}");
     }
 }

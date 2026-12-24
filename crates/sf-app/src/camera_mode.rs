@@ -1,11 +1,13 @@
 use crate::layout::DRAG_THRESHOLD;
 
 const GLIDE_TIMEOUT_SECONDS: f32 = 2.5;
+const WALK_CELLS: i32 = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tracking {
     Free,
     Glide,
+    Walk,
     Projectile,
     Transport,
 }
@@ -19,6 +21,8 @@ pub struct TurnFacts {
     pub panned: bool,
     pub recenter: bool,
     pub settled: bool,
+    pub walking: bool,
+    pub unit_at: Option<(i32, i32)>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -29,6 +33,8 @@ pub struct CameraIntent {
     cancelled: bool,
     glide_seconds: f32,
     glide_started: bool,
+    rest: Option<(i32, i32)>,
+    seen: Option<(i32, i32)>,
 }
 
 impl Default for CameraIntent {
@@ -40,6 +46,8 @@ impl Default for CameraIntent {
             cancelled: false,
             glide_seconds: 0.0,
             glide_started: false,
+            rest: None,
+            seen: None,
         }
     }
 }
@@ -68,11 +76,15 @@ impl CameraIntent {
         let new_turn = !self.was_own_turn || facts.active != self.previous_active;
         self.was_own_turn = true;
         self.previous_active = facts.active;
+        if new_turn {
+            self.rest = None;
+        }
         if !facts.shot_in_flight {
             self.cancelled = false;
         }
         if facts.transport {
             self.tracking = Tracking::Transport;
+            self.rest = None;
             return self.tracking;
         }
         if self.tracking == Tracking::Transport {
@@ -100,7 +112,31 @@ impl CameraIntent {
                 self.tracking = Tracking::Free;
             }
         }
+        self.watch_steps(facts);
         self.tracking
+    }
+
+    fn watch_steps(&mut self, facts: TurnFacts) {
+        let seen = std::mem::replace(&mut self.seen, facts.unit_at);
+        if !facts.walking
+            && let (Some(rest), Some(seen), Some(at)) = (self.rest, seen, facts.unit_at)
+        {
+            self.rest = Some((rest.0 + at.0 - seen.0, rest.1 + at.1 - seen.1));
+        }
+        match self.tracking {
+            Tracking::Free if facts.panned => self.rest = facts.unit_at,
+            Tracking::Free => match (self.rest, facts.unit_at) {
+                (Some(rest), Some(at)) => {
+                    let (x, y) = (at.0 - rest.0, at.1 - rest.1);
+                    if x * x + y * y >= WALK_CELLS * WALK_CELLS {
+                        self.tracking = Tracking::Walk;
+                    }
+                }
+                _ => self.rest = facts.unit_at,
+            },
+            Tracking::Walk => {}
+            Tracking::Glide | Tracking::Projectile | Tracking::Transport => self.rest = None,
+        }
     }
 }
 
@@ -358,6 +394,147 @@ mod tests {
         };
         assert_eq!(intent.update(arrived, FRAME), Tracking::Free);
         assert_eq!(intent.update(own((0, 0)), FRAME), Tracking::Free);
+    }
+
+    fn drifting(x: i32, y: i32) -> TurnFacts {
+        TurnFacts {
+            walking: false,
+            ..standing(x, y)
+        }
+    }
+
+    fn panned_at(x: i32, y: i32) -> CameraIntent {
+        let mut intent = settled_at(x, y);
+        let panned = TurnFacts {
+            panned: true,
+            ..drifting(x, y)
+        };
+        assert_eq!(intent.update(panned, FRAME), Tracking::Free);
+        intent
+    }
+
+    #[test]
+    fn a_rope_swing_without_a_key_leaves_the_camera_alone() {
+        let mut intent = panned_at(10, 20);
+        for frame in 0..600 {
+            let x = 10 + (frame % 80 - 40);
+            assert_eq!(intent.update(drifting(x, 20), FRAME), Tracking::Free);
+        }
+    }
+
+    #[test]
+    fn a_fall_leaves_the_camera_alone() {
+        let mut intent = panned_at(10, 20);
+        for y in 20..200 {
+            assert_eq!(intent.update(drifting(10, y), FRAME), Tracking::Free);
+        }
+    }
+
+    #[test]
+    fn a_recoil_leaves_the_camera_alone() {
+        let mut intent = panned_at(10, 20);
+        for step in 1..20 {
+            let at = drifting(10 - 3 * step, 20 - step);
+            assert_eq!(intent.update(at, FRAME), Tracking::Free);
+        }
+    }
+
+    #[test]
+    fn passive_motion_does_not_count_toward_the_next_steps() {
+        let mut intent = panned_at(10, 20);
+        intent.update(drifting(40, 20), FRAME);
+        assert_eq!(intent.update(standing(41, 20), FRAME), Tracking::Free);
+        assert_eq!(intent.update(standing(42, 20), FRAME), Tracking::Walk);
+    }
+
+    #[test]
+    fn short_taps_add_up_to_a_walk() {
+        let mut intent = panned_at(10, 20);
+        assert_eq!(intent.update(standing(11, 20), FRAME), Tracking::Free);
+        assert_eq!(intent.update(drifting(11, 20), FRAME), Tracking::Free);
+        assert_eq!(intent.update(standing(12, 20), FRAME), Tracking::Walk);
+    }
+
+    fn standing(x: i32, y: i32) -> TurnFacts {
+        TurnFacts {
+            walking: true,
+            unit_at: Some((x, y)),
+            ..own((0, 0))
+        }
+    }
+
+    fn settled_at(x: i32, y: i32) -> CameraIntent {
+        let mut intent = CameraIntent::default();
+        intent.update(standing(x, y), FRAME);
+        intent.update(
+            TurnFacts {
+                settled: true,
+                ..standing(x, y)
+            },
+            FRAME,
+        );
+        assert_eq!(intent.tracking(), Tracking::Free);
+        intent
+    }
+
+    #[test]
+    fn walking_brings_the_camera_back_to_the_unit() {
+        let mut intent = settled_at(10, 20);
+        let panned = TurnFacts {
+            panned: true,
+            ..standing(10, 20)
+        };
+        assert_eq!(intent.update(panned, FRAME), Tracking::Free);
+        assert_eq!(intent.update(standing(11, 20), FRAME), Tracking::Free);
+        assert_eq!(intent.update(standing(12, 20), FRAME), Tracking::Walk);
+        for _ in 0..600 {
+            assert_eq!(intent.update(standing(12, 20), FRAME), Tracking::Walk);
+        }
+        let mut walking = settled_at(10, 20);
+        assert_eq!(walking.update(standing(12, 20), FRAME), Tracking::Walk);
+        assert_eq!(walking.update(TurnFacts::default(), FRAME), Tracking::Free);
+    }
+
+    #[test]
+    fn panning_while_walking_frees_the_camera_until_the_next_steps() {
+        let mut intent = settled_at(10, 20);
+        assert_eq!(intent.update(standing(14, 20), FRAME), Tracking::Walk);
+        let panned = TurnFacts {
+            panned: true,
+            ..standing(15, 20)
+        };
+        assert_eq!(intent.update(panned, FRAME), Tracking::Free);
+        assert_eq!(intent.update(standing(15, 20), FRAME), Tracking::Free);
+        assert_eq!(intent.update(standing(16, 20), FRAME), Tracking::Free);
+        assert_eq!(intent.update(standing(17, 20), FRAME), Tracking::Walk);
+    }
+
+    #[test]
+    fn a_still_unit_never_takes_the_camera() {
+        let mut intent = settled_at(10, 20);
+        let panned = TurnFacts {
+            panned: true,
+            ..standing(10, 20)
+        };
+        intent.update(panned, FRAME);
+        for frame in 0..600 {
+            let x = 10 + frame % 2;
+            assert_eq!(intent.update(standing(x, 20), FRAME), Tracking::Free);
+        }
+    }
+
+    #[test]
+    fn a_shot_takes_over_from_the_walk() {
+        let mut intent = settled_at(10, 20);
+        assert_eq!(intent.update(standing(13, 20), FRAME), Tracking::Walk);
+        let flying = TurnFacts {
+            shot_in_flight: true,
+            ..standing(13, 20)
+        };
+        assert_eq!(intent.update(flying, FRAME), Tracking::Projectile);
+        assert_eq!(intent.update(standing(13, 20), FRAME), Tracking::Free);
+        assert_eq!(intent.update(standing(14, 20), FRAME), Tracking::Free);
+        assert_eq!(intent.update(standing(15, 20), FRAME), Tracking::Walk);
     }
 
     #[test]

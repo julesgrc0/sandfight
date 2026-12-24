@@ -1,0 +1,16 @@
+[package]
+name = "sf-android"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "sandfight_android"
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+sf-app = { path = "../sf-app" }
+
+[lints]
+workspace = true

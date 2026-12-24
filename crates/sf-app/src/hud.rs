@@ -17,6 +17,34 @@ pub struct HudLayout {
     pub weapon_cells: Vec<Rect>,
 }
 
+impl HudLayout {
+    pub fn shifted(self, dx: i32, dy: i32) -> HudLayout {
+        let moved = |rect: Rect| rect.shifted(dx, dy);
+        HudLayout {
+            top_bar: moved(self.top_bar),
+            wind: moved(self.wind),
+            season: moved(self.season),
+            timer: moved(self.timer),
+            teams: moved(self.teams),
+            weapon_card: moved(self.weapon_card),
+            weapon_menu: moved(self.weapon_menu),
+            weapon_cells: self.weapon_cells.into_iter().map(moved).collect(),
+        }
+    }
+
+    pub fn spanning(self, width: i32) -> HudLayout {
+        HudLayout {
+            top_bar: Rect {
+                x: 0,
+                y: 0,
+                w: width,
+                h: self.top_bar.y + self.top_bar.h,
+            },
+            ..self
+        }
+    }
+}
+
 pub fn weapon_card_band(scale: i32) -> i32 {
     (ROW * 2 + PAD * 2) * scale
 }

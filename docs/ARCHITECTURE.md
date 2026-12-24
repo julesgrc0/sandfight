@@ -86,12 +86,55 @@ stateDiagram-v2
 - Menu principal : Jouer, Réglages, Quitter (plus Développement en natif debug). Sous-menu Jouer : Locale, En ligne, Bac à sable. Sous-menu En ligne : Héberger, Rejoindre.
 - Réglages : quatre onglets Général (volume Coupe, 25, 50, 75, 100 pour cent, défaut 75), Graphismes (préréglages Économie, Équilibré, Qualité, Ultra puis options), Clavier, Manette. Fichier JSON versionné avec `#[serde(default)]` partout ; natif : écriture atomique dans le dossier de configuration ; web : `localStorage` clé `sandfight.settings`. Les réglages graphiques ne touchent jamais l'état de jeu : deux joueurs avec des réglages différents restent synchronisés.
 - Mise en page : `menu_plan.rs` (blocs Joueurs et Règles en deux colonnes quand deux colonnes de 208 unités tiennent en largeur), `compact_plan.rs` (écran compact : moins de 240 unités de haut ou 360 de large, barre du haut, onglets, grilles de deux colonnes), `fit.rs` (texte garde, coupe en deux lignes au dernier espace qui tient, sinon tronque avec "..." ; le test `every_static_label_fits_its_box` garantit que les libelles statiques tiennent à 800x600 ; les options à choix qui ne tiennent pas côte à côte deviennent un sélecteur à flèches).
-- Tactile : boutons de menu de 22 unités (44 px CSS à l'échelle 2), écarts de 4 unités ; échelle d'interface 2 des 960 x 600 ; sur le web le canvas suit la taille CSS à chaque image (`resize.rs`), l'écran de rotation s'affiche en portrait sur pointeur grossier. Les titres d'écran sont posés sur une plaque (carte) et le libellé de la courbe de tir est court.
-- Style : cartes avec bordure de 2 unités et ombre dure de 4, boutons dessinés par `widget_style.rs` (survol, appui, désactivé, focus), icônes Lucide, police pixel en facteur entier. Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s.
+- Tactile : boutons de menu de 22 unités (44 px CSS à l'échelle 2), écarts de 4 unités ; échelle d'interface 2 des 960 x 600 ; sur le web la taille vient de la page (voir Page de jeu). Les titres d'écran sont posés sur une plaque (carte) et le libellé de la courbe de tir est court.
+- Style : cartes avec bordure de 2 unités et ombre dure de 4, boutons dessinés par `widget_style.rs` (survol, appui, focus), absents quand ils n'auraient pas d'effet (siège à ajouter ou retirer, saisons, lancement ou connexion impossibles, remplacés au besoin par un texte discret), le focus suivant alors l'élément resté au plus près (`NavState`), icônes Lucide, police pixel en facteur entier. Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s.
+
+## Page de jeu (web)
+
+La page `/play` (`web/src/routes/play/+page.svelte`) charge le jeu dans un canvas qui remplit la fenêtre. Ses états viennent de `stage.ts` (`stageOf`) à partir de la phase du chargement et de l'orientation ; la demande de rotation ne masque jamais le chargement ni une erreur.
+
+```mermaid
+stateDiagram-v2
+    [*] --> loading
+    loading --> playing : postRun du module
+    loading --> error : script introuvable ou abandon du module
+    playing --> error : abandon du module
+    playing --> rotate : portrait
+    rotate --> playing : paysage
+```
+
+- Portrait : `PORTRAIT_QUERY` = `(max-aspect-ratio: 4/5) and (pointer: coarse)` (`mobile.ts`) ; une fenêtre tactile presque carrée et un ordinateur à souris ne voient pas la demande. En portrait le canvas garde une taille en paysage (`stageSize`), si bien que la rotation ne redimensionne pas le jeu.
+- Taille CSS : la page seule la décide. Elle la pose sur le conteneur du canvas (GLFW efface `style.width` et `style.height` du canvas lui-même) après `resize`, `visualViewport`, changement d'orientation ou `focusout`. Le clavier du téléphone ne redimensionne pas le jeu : avec un champ de texte actif, une mesure de même largeur et de hauteur visible moindre est ignorée (`keyboardOnly`). Si la largeur change (rotation), la page retire le focus et mesure ; si la hauteur visible revient (Retour sur Android ferme le clavier sans retirer le focus), elle mesure normalement.
+- Taille en pixels : `web.rs` seul la change, en pixels CSS (la fenêtre raylib n'est `resizable` qu'en natif). À chaque image `ResizeGate` (`resize.rs`) lit la taille CSS et n'appelle `set_window_size` qu'une fois la même taille vue deux images de suite.
+- Premier toucher : plein écran, puis verrouillage en paysage s'il est accordé ; un refus est ignoré.
+- Boutons de souris (`buttons.ts`) : GLFW n'écoute le relâchement que sur le canvas. Un bouton pressé sur le canvas et relâché ailleurs, ou encore tenu quand la fenêtre perd le focus, reçoit un `mouseup` synthétique sur le canvas.
+- Autres gardes : `splitLiftedTouches` (un `touchend` par doigt levé, aussi pour `touchcancel` ; l'événement est un `Event` dont les champs sont posés à la main, WebKit refusant des tableaux au constructeur `TouchEvent`), `lockViewport` (pas de zoom), `trackAudioContexts` et `leaveAction` (son coupé et page rechargée en quittant).
+
+### Clavier du téléphone
+
+Le jeu dessine ses champs de texte ; iOS n'ouvre son clavier que pour un vrai champ touché. Sur l'écran Rejoindre, avec un pointeur grossier et le pont présent, `text_bridge.rs` encode les champs (rectangle, libellé, valeur, longueur en octets) et `sf_net.js` les passe à `window.sandfightText` (`text.ts`), qui pose des `<input>` transparents par-dessus.
+
+```mermaid
+sequenceDiagram
+    participant J as Jeu (app.rs)
+    participant P as Page (text.ts)
+    participant C as Clavier du téléphone
+    J->>P: show(champs), après le dessin de l'écran
+    C->>P: saisie dans l'input touché
+    J->>P: read()
+    P->>J: champ actif, valeurs
+    J->>P: hide(), en quittant l'écran
+```
+
+La page coupe la valeur à la limite en octets, arrête les touches des inputs avant qu'elles n'atteignent le jeu, ferme le clavier sur Entrée (hors composition), Échap ou un toucher hors d'un champ, rend le focus au canvas et remonte la scène quand le clavier cacherait le champ actif. Sinon (natif, souris) la saisie reste celle de raygui.
+
+### Matériel
+
+En mode de commandes tactiles automatique, la manette à l'écran se cache devant une manette ou un clavier (`hardware.rs`), et le toucher suivant le débranchement la remontre (sur un pointeur grossier elle revient dès le débranchement). La manette est celle que raylib voit (un navigateur ne la signale qu'après un premier appui sur un bouton). La dernière entrée l'emporte : un clavier vu (une touche appuyée) reste présent sans limite de temps, jusqu'au prochain toucher de l'écran. Une déclaration (détection Android, ou `window.sandfightHardware.keyboard` sur le web, qu'aucun code du dépôt ne pose) garde la priorité sur le toucher. Le mode Toujours ignore le matériel. Le mode Jamais cache la manette, sauf le bouton Pause sur un pointeur grossier sans clavier ni manette.
 
 ## Déroulé d'une partie
 
-`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 9).
+`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 10).
 
 ```mermaid
 stateDiagram-v2
@@ -120,7 +163,7 @@ Ordre d'un tick (`Game::step`) : retrait des corps de la grille ; commandes et e
 - Genèse : en terrain Généré (défaut de la partie locale) `mapgen::generate_scene` produit la carte sans construction ; en terrain Dessiné, chaque joueur reçoit une bande verticale de la grille et la peint à l'aveugle pendant `build_seconds` (90 s), puis `assemble_world` assemble les zones (`zones.rs`). Le terrain Dessiné force les saisons à Désactivées.
 - Settle : les matières se mettent en place (sable qui tombe, eau qui coule), au plus `SETTLE_MAX_TICKS` = 300 ticks.
 - Drop : un avion de transport traverse la carte et largue les unités dans l'ordre de son vol ; manche impaire depuis la gauche, paire depuis la droite ; au plus `DROP_MAX_TICKS` = 1500 ticks, après quoi tout ce qui reste est largue d'un coup. Les largages se font au-dessus de l'île (`spawn::land_span`), jamais au-dessus de la mer.
-- Tour : introduction `TURN_INTRO_TICKS` = 90, prolongée jusqu'au largage de la caisse quand un ravitaillement part à ce tour (`SUPPLY_INTRO_TICKS` = 300 au plus), action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles, clones et unités se stabilisent (30 à 360 ticks ; la résolution dure 360 ticks au plus après le dernier largage d'une frappe ou d'un bombardier, ou la fin du dernier clone). Les joueurs vivants et leurs unités tournent en rotation. Le vent est tiré au début du tour (`WIND_MAX` = 10).
+- Tour : introduction `TURN_INTRO_TICKS` = 90, prolongée jusqu'au largage de la caisse quand un ravitaillement part à ce tour (`SUPPLY_INTRO_TICKS` = 300 au plus), action de `turn_seconds` (45 s par défaut, choix 30, 45, 60), un tir par tour, retraite de `retreat_seconds` (3 s) après le tir, résolution jusqu'à ce que projectiles, clones et unités se stabilisent (30 à 360 ticks ; la résolution dure 360 ticks au plus après le dernier largage d'une frappe ou d'un bombardier, ou la fin du dernier clone). Les joueurs vivants et leurs unités tournent en rotation. Chaque joueur retrouve à son tour l'arme qu'il avait à la fin de son tour précédent (Roquette à son premier tour, à chaque nouvelle manche ou si l'unité n'a plus de munition). Le vent est tiré au début du tour (`WIND_MAX` = 10).
 - Mort subite : à partir du tour 20 (`sudden_death_turn`) la lave monte du fond de `SUDDEN_DEATH_RISE` = 4 rangées.
 - Fin de manche : quand un seul joueur a des unités vivantes ; `RoundOver` dure 240 ticks ; égalités : au plus `MAX_DRAWN_ROUNDS` = 3 manches nulles. Le match se joue en `rounds_to_win` manches gagnantes (2 par défaut). En terrain Généré la carte de la manche suivante est régénérée avec une graine dérivée de celle du monde et du numéro de manche ; en Dessiné le snapshot de départ est restauré.
 - Réglages par défaut : carte Moyenne 640x324 (Petite 416x216, Grande 864x432, Immense 1280x648 ; en terrain généré la grille ajoute 320 colonnes de mer : 736x216, 960x324, 1184x432, 1600x648), 4 joueurs au plus, 2 unités chacun, 100 PV (maximum `MAX_HP` = 200), vent et dégâts de chute actifs, caisses Normales, budget de construction illimité.
@@ -144,13 +187,16 @@ Affichage dans l'application :
 
 ## Tour d'un joueur et caméra
 
-Pendant son propre tour le joueur local est en caméra libre : glisser, molette, pincement et touches déplacent la caméra sans retour automatique. Trois cas la reprennent (`camera_mode.rs`) : le glissement initial vers l'unité active au début du tour (abandonné après 2,5 s), le suivi du tir jusqu'à l'impact, le suivi d'un transport. Un déplacement manuel annule le suivi du projectile. L'action `CenterOnUnit` (C, L3) recentre une fois. Le glisser ne devient un déplacement qu'au-delà de 6 pixels (`DRAG_THRESHOLD`) ; en dessous c'est un clic, différé au relâchement hors HUD. Un appui sur le HUD clique tout de suite et ne déplace jamais la caméra ; un second doigt annule le clic en attente.
+Pendant son propre tour le joueur local est en caméra libre : glisser, molette, pincement et touches déplacent la caméra sans retour automatique. Quatre cas la reprennent (`camera_mode.rs`, `Tracking`) : le glissement initial vers l'unité active au début du tour (abandonné après 2,5 s), la marche (`Walk`), le suivi du tir jusqu'à l'impact, le suivi d'un transport. Un déplacement manuel annule le suivi du projectile. La position de repos de l'unité est retenue à l'entrée en caméra libre et à chaque déplacement manuel ; dès que le joueur local, Gauche ou Droite tenu, l'en a éloignée de 2 cases (`WALK_CELLS`), la caméra la suit, jusqu'au prochain déplacement manuel ou tir. Un mouvement subi (balançoire de grappin sans touche, chute, recul) décale la position de repos d'autant et ne compte pas. Sans marche, une caméra déplacée à la main ne revient pas. L'action `CenterOnUnit` (C, L3) recentre une fois. Le glisser ne devient un déplacement qu'au-delà de 6 pixels (`DRAG_THRESHOLD`) ; en dessous c'est un clic, différé au relâchement hors HUD. Un appui sur le HUD clique tout de suite et ne déplace jamais la caméra ; un second doigt annule le clic en attente.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Auto
     Auto --> Glide : début du tour local
     Glide --> Libre : arrivée ou délai de 2,5 s
+    Libre --> Marche : l'unité s'éloigne de 2 cases
+    Marche --> Libre : déplacement manuel
+    Marche --> SuiviTir : tir du joueur local
     Libre --> SuiviTir : tir du joueur local
     SuiviTir --> Libre : impact
     SuiviTir --> Libre : déplacement manuel
@@ -162,13 +208,19 @@ stateDiagram-v2
     CameraLibre --> Spectateur : tour du joueur local
 ```
 
-- Spectateur (`spectator.rs`) : on regarde quand on n'a plus d'unité vivante ou pendant le tour d'un bot ou d'un joueur distant. Plus de menu d'armes ni de touche de jeu ; une barre en bas au centre (précédent, libelle Caméra auto ou Joueur n ou Caméra libre, suivant, oeil) ; Gauche et Droite changent de joueur ; le pavé tactile se réduit au bouton Options.
-- Zoom entier de 1x à 6x, zoom affiché lissé (environ 0,2 s) et calé sur l'entier au repos : le rendu reste pixel parfait. La molette zoome sous le curseur et suspend le suivi. En partie sur carte générée, la caméra reste dans la grille (`Camera::clamp_inside`) : le niveau minimal (`lowest_level`, recalculé à chaque image) garde la vue moins large que la grille, le bas de la vue ne dépasse jamais la dernière rangée et seul le ciel reste libre au-dessus, y compris pendant les secousses. Les cartes dessinées, la construction et le bac à sable gardent la caméra libre (`clamp_to`).
+- Spectateur (`spectator.rs`) : on regarde quand on n'a plus d'unité vivante ou pendant le tour d'un bot ou d'un joueur distant. Plus de menu d'armes ni de touche de jeu ; une barre en bas au centre (précédent, libelle Caméra auto ou Joueur n ou Caméra libre, suivant, oeil) ; Gauche et Droite changent de joueur ; le pavé tactile se réduit à Pause, Discussion et au zoom. Les boutons de la barre sont ceux de la manette (`draw_raised` : contour, corps à l'opacité réglée, ombre, enfoncement et onde au clic, au doigt ou à la touche, `BarPresses`), la vitesse choisie est pleine, et le libellé garde le même corps sans ombre. Un bouton sans effet n'est ni dessiné ni actif (`BarLayout::offering`) : précédent et suivant demandent deux joueurs vivants, l'oeil une caméra qui n'est pas automatique ; sa zone ne déplace toujours pas la caméra. La vitesse x1 à x4 n'existe qu'en partie locale sans unité humaine vivante.
+- Cadrage des avions (`framing.rs`, `plane_framing`) : le transport pendant la phase Drop, sinon la frappe ou le bombardier encore chargés (le ravitaillement n'est pas cadré). La vue garde l'avion sous la barre du haut, anticipe la colonne visée d'un quart d'écran au plus et descend jusqu'au sol : pour le transport, le sol de la colonne du prochain largage et les unités en parachute à portée ; pour une attaque, 12 cases sous le sol visé (`TARGET_DEPTH`). Le niveau retenu est le plus grand, à partir de celui du joueur, qui fait tenir cet intervalle ; `AutoZoom` ne fait que dézoomer pendant un même cadrage puis rend le niveau du joueur. Un zoom à la main pendant le cadrage l'emporte, un déplacement à la main laisse la position au joueur. Limite : sur un petit écran et une grande carte (568x320 sur Immense au niveau 1), l'avion et le sol ne tiennent pas ensemble ; l'avion reste cadré pendant l'approche, puis dès qu'une unité est en parachute ou qu'une bombe ou un missile tombe, la vue suit le plus bas d'entre eux et le sol sous lui. Le spectateur en Caméra auto est cadré, la caméra d'un joueur choisi ne l'est pas, la caméra libre ne démarre pas de cadrage.
+- Accélération (`fast_forward.rs`) : proposée en partie locale quand plus aucune unité d'un humain n'est vivante (ou qu'il n'y a que des bots), jamais en ligne ni en fin de match. La barre du spectateur porte les boutons x1 à x4 (sur une seconde rangée au-dessus si l'écran est étroit) ; les touches 1 à 4 choisissent, Haut et Bas changent d'un cran. La vitesse multiplie les ticks simulés par image (`Timestep::advance_scaled`) ainsi que les effets, les particules, le suivi de caméra et le HUD ; la discussion, les réactions, la météo et le décor restent en temps réel. Une image accélérée s'arrête après 12 ms de simulation ou dès la phase `TimeChoice`, qui se joue à x1. La vitesse revient à x1 à chaque nouvelle manche et à chaque nouvelle partie.
+- Zoom entier de 1x à 6x, zoom affiché lissé (environ 0,2 s) et calé sur l'entier au repos : le rendu reste pixel parfait. La molette zoome sous le curseur et suspend le suivi. La sensibilité du zoom (onglet Général, `zoom_sensitivity.rs`, 25 à 300 % par pas de 25, 100 % par défaut) multiplie la molette dans un accumulateur qui n'émet que des niveaux entiers, ce qui évite qu'un pavé tactile saute un niveau à chaque événement. Sur le web, la GLFW d'emscripten arrondit chaque événement `wheel` à au moins un cran : le zoom lit donc le delta brut (`sf_wheel_delta`, `sf_net.js`, `deltaY` divisé par 100 pixels, 3 lignes ou 1 page, borné à un cran par événement), les menus et listes gardant la valeur de raylib ; l'accumulateur est vidé après 0,4 s sans molette, au changement de sens et à l'ouverture d'un menu. Le pincement avance d'un niveau quand l'écart des doigts varie d'un facteur 1,25 à la puissance 100 / sensibilité. En partie sur carte générée, la caméra reste dans la grille (`Camera::clamp_inside`) : le niveau minimal (`lowest_level`, recalculé à chaque image) garde la vue moins large que la grille, le bas de la vue ne dépasse jamais la dernière rangée et seul le ciel reste libre au-dessus, y compris pendant les secousses. Les cartes dessinées, la construction et le bac à sable gardent la caméra libre (`clamp_to`).
 - Toute animation avance avec le temps réel (plafonné à 0,1 s), jamais avec le nombre d'images ; la simulation garde son pas fixe (`timestep.rs`) et l'interpolation (`interp.rs`) n'est qu'un rendu.
 
 ## Commandes tactiles
 
-Un appui vu pendant une image sans tick n'est pas perdu : `controls.rs` retient tout bouton pressé et tenu jusqu'au prochain tick simulé, et en mode « Toujours » la souris vaut un doigt sur la manette. Chaque bouton de la manette (`touch_view.rs`) suit un ressort (`BounceSpring`) qui enfonce, gonfle au relâchement et lance une onde à l'appui ; sans animations tout est instantané.
+Pendant le dessin du terrain, un écran tactile a son bouton Pause (`build_pause`, `layout.rs`) : troisième case de la rangée d'outils, ou à gauche du minuteur quand le panneau est replié. Un appui vu pendant une image sans tick n'est pas perdu : `controls.rs` retient tout bouton pressé et tenu jusqu'au prochain tick simulé, et en mode « Toujours » la souris vaut un doigt sur la manette. La croix répond jusqu'à 0,6 fois sa taille autour de son centre, avec une zone morte d'un sixième. Pendant le forage du joueur local (`PadContext.digging`), elle répond jusqu'à 0,75 avec une zone morte d'un huitième, ce qui élargit les diagonales ; dans l'anneau ajouté, les autres boutons, le menu ouvert et le bandeau de la carte d'arme gardent la priorité. Le dessin ne change pas. Chaque bouton de la manette (`touch_view.rs`) suit un ressort (`BounceSpring`) qui enfonce, gonfle au relâchement et lance une onde à l'appui ; sans animations tout est instantané. La manette ne montre que ce qui agit (`pad_needs.rs`, `useful_parts` : phase, tour local, arme, mode de déplacement, menu d'armes, expéditeur de message, zoom) : Pause toujours, Discussion et - / + selon leur effet, le reste pendant Action et Retreat du tour local, plus Arme et Mèche dès l'annonce du tour ; un bouton disparu absorbe les appuis de sa zone pendant 0,5 s (`PadMemory`) puis rend le terrain. En mode Auto, sur un pointeur grossier sans clavier ni manette, la manette (donc Pause) est là dès la première image, sans attendre un toucher (`PadVisibility`).
+
+### Marges des écrans à encoche
+
+`platform::safe_insets` est lu une fois par image puis borné à 15 % de chaque dimension (`Insets::clamped`). Android : encoche, arrondi des coins (Android 12, 29 % du rayon) et zone de geste du bas, mesurés par `GameActivity` à chaque changement de marges ou de rotation ; iOS : `SDL_GetWindowSafeArea` ; web : un élément sonde en `env(safe-area-inset-*)`, remplaçable par les variables CSS `--sf-safe-*`, lu par `sf_net.js` ; bureau : zéro. Les mises en page sont calculées à la taille de la zone sûre puis décalées (`shifted`) : `SafeScreen` pour la partie, `inset_layout` pour la construction (le panneau et la barre du haut touchent les bords, seul leur contenu rentre) et `UiResources::menu_area` pour les menus, avec des marges gauche et droite égales pour rester centrés. Le monde, le fond et les voiles occupent tout l'écran, et les zones tactiles suivent les rectangles décalés.
 
 ## États d'une unité
 
@@ -212,9 +264,9 @@ stateDiagram-v2
 ```
 
 - Marche : une cellule tous les 5 ticks (10 dans un liquide), marches jusqu'à 3 cellules (`MAX_STEP_UP`), sauts avant et arrière (`JUMP_FORWARD`, `JUMP_BACK`), chute avec dégâts au-delà de `SAFE_FALL_SPEED` (20 PV par unité de vitesse au-dessus). Escalade : tenir la direction face à un mur d'au moins la moitié de la hauteur de l'unité l'accroche ; une cellule toutes les 8 ticks ; ni lave, ni eau, ni unité ne s'escaladent.
-- Foreuse (`drill.rs`) : le tir met l'unité en `Drilling` et la retraite dure le temps de tour restant, au moins `DRILL_MIN_TICKS` = 1200 ticks. Gauche, Droite, Haut et Bas donnent 8 directions, diagonales montantes et descendantes comprises, une cellule tous les `DRILL_TICKS_PER_CELL` = 4 ticks ; sans direction elle reste agrippée. Elle creuse tout ce qui est bloquant sauf le socle, laisse les liquides en place et glisse le long du socle ou du bord de grille. Elle tient tant qu'une cellule bloquante est à moins de `DRILL_GRIP` = 2 cellules, sinon elle tombe : elle ne vole pas. Une unité en `Drilling` n'a ni gravité, ni marche, ni ensevelissement, ni dégâts de chute, mais reste exposée à la noyade, à la lave, à l'acide et au courant hors carte. Feu ou Saut l'arrêtent et ramènent la retraite à sa durée normale au plus ; la fin de la retraite, la mort et le recul d'une explosion l'arrêtent aussi. Les bots creusent vers le bas `BOT_DRILL_TICKS` = 120 ticks puis appuient sur Feu.
-- Grappin (`rope.rs`) : le crochet file en ligne droite sur `GRAPPLE_RANGE` = 140 cellules et prend la première cellule bloquante ; les unités ne l'arrêtent pas, un tir raté ne coûte rien. Accrochée, l'unité est en `Roped` et garde son tir : l'arme revient à la roquette. Gauche et Droite balancent, Haut et Bas règlent la longueur (`ROPE_MIN` = 8 à `ROPE_MAX` = 160), Précis avec Haut ou Bas vise, Saut lâche en conservant la vitesse. Haut est sans effet tant que l'unité ne peut pas suivre la corde qui raccourcit. La corde s'allonge seulement de ce qu'il faut quand l'unité est coincée ; à la longueur maximale elle ne peut plus s'allonger et l'unité peut rester bloquée en place jusqu'au saut. Seule la longueur totale est stockée ; la partie libre est cette longueur moins les segments enroulés. La corde s'enroule autour du terrain en ajoutant des points d'attache (au plus `ROPE_MAX_ANCHORS` = 24) et se déroule quand le balancement revient. Elle lâche si la cellule du premier crochet disparaît ou si l'unité est ensevelie ; la mort, un recul, la téléportation, la foreuse et la fin du tour la lâchent aussi. Le recul compte aussi quand il vient du tireur : une roquette qui éclate à bout portant le décroche, parfois au tick même du tir. Après le tir, une unité encore accrochée a au moins `GRAPPLE_RETREAT_TICKS` = 600 ticks, ramenés à la retraite normale dès qu'elle lâche. Comme en `Drilling`, elle reste exposée aux liquides, au feu et au courant hors carte. Les bots ne s'en servent pas.
-- Clone zombie (`walker.rs`) : l'arme n'a que la jauge ; le tir crée un `Walker` (un seul par tour ; une sauvegarde de plus de `MAX_WALKERS` = 4 clones est refusée) à la position du tireur, qui reste en jeu, avec les PV de départ d'une unité. Il vit de `CLONE_MIN_TICKS` = 60 à `CLONE_MAX_TICKS` = 480 ticks selon la puissance, marche dans le sens du tireur sans jamais faire demi-tour et saute après `CLONE_STUCK_TICKS` = 20 ticks sans bouger. Il suit les règles d'une unité (marches, escalade, nage, feu, noyade, courant hors carte) et explose à la fin de sa durée ou à sa mort (rayon 12, 50 dégâts, crédités au tireur). Les explosions le blessent sans émettre `UnitDamaged`. Il ne ramasse pas de caisse, ne déclenche pas de mine, n'arrête pas de projectile, ignore le poing et le Rayon X et ne compte pas parmi les unités vivantes. Le tour ne se termine pas tant qu'il marche. Les bots ne s'en servent pas.
+- Foreuse (`drill.rs`) : le tir met l'unité en `Drilling` et la retraite dure la moitié du temps de tour restant, au moins `DRILL_MIN_TICKS` = 600 ticks. La foreuse est illimitée. Gauche, Droite, Haut et Bas donnent 8 directions, diagonales montantes et descendantes comprises, une cellule tous les `DRILL_TICKS_PER_CELL` = 4 ticks ; sans direction elle reste agrippée. Elle creuse tout ce qui est bloquant sauf le socle, laisse les liquides en place et glisse le long du socle ou du bord de grille. Un côté est pris quand une cellule bloquante, hors corps d'unité, se trouve à `DRILL_GRIP` = 2 cellules au plus dans cette direction, en ne regardant que les rangées (gauche, droite) ou les colonnes (haut, bas) de l'unité. L'unité tient quand elle a un appui en bas, ou à gauche et à droite dans son propre tunnel. Elle reste en l'air si elle tient, ou si la direction demandée mord de la matière creusable du côté poussé ; sinon elle tombe jusqu'à tenir. Un pas vers le haut n'est accepté que s'il mord ou si la position d'arrivée tient après creusage : elle ne vole pas. Une unité en `Drilling` n'a ni gravité, ni marche, ni ensevelissement, ni dégâts de chute, mais reste exposée à la noyade, à la lave, à l'acide et au courant hors carte. Feu ou Saut l'arrêtent et ramènent la retraite à sa durée normale au plus ; la fin de la retraite, la mort et le recul d'une explosion l'arrêtent aussi. Les bots creusent vers le bas `BOT_DRILL_TICKS` = 120 ticks puis appuient sur Feu.
+- Grappin (`rope.rs`) : le crochet file en ligne droite sur `GRAPPLE_RANGE` = 240 cellules et prend la première cellule bloquante ; les unités ne l'arrêtent pas, un tir raté ne coûte rien. Accrochée, l'unité est en `Roped` et garde son tir : l'arme revient à la roquette. Gauche et Droite balancent, Haut et Bas règlent la longueur (`ROPE_MIN` = 8 à `ROPE_MAX` = 260), Précis avec Haut ou Bas vise, Saut lâche en conservant la vitesse. Haut est sans effet tant que l'unité ne peut pas suivre la corde qui raccourcit. Bas n'allonge la corde que si elle est tendue, à `ROPE_SLACK_MAX` = 4 cellules de mou près : une unité posée ou bloquée ne stocke pas de corde. La corde s'allonge seulement de ce qu'il faut quand l'unité est coincée ; à la longueur maximale elle ne peut plus s'allonger et l'unité peut rester bloquée en place jusqu'au saut. Seule la longueur totale est stockée ; la partie libre est cette longueur moins les segments enroulés. La corde s'enroule autour du terrain en ajoutant des points d'attache (au plus `ROPE_MAX_ANCHORS` = 24) et se déroule quand le balancement revient. Un point d'attache enseveli est retiré puis recalculé ; si un segment traverse encore le terrain après l'enroulement, la corde lâche dans le même tick. Le dessin seul écarte le trait du terrain (`clear_of_terrain`, `battle_view.rs`) : les points sont repoussés de la demi-épaisseur, contour compris, et un segment qui mord un coin le contourne ; le terrain ne peut pas passer devant la corde, le mur de grotte étant peint dans la même texture. Dans un passage plus étroit que le trait, il déborde. Le mou dessiné (`rope_points`) réduit sa flèche, jusqu'à la corde droite, pour ne pas passer dans le terrain. Elle lâche si la cellule du premier crochet disparaît ou si l'unité est ensevelie ; la mort, un recul, la téléportation, la foreuse et la fin du tour la lâchent aussi. Le recul compte aussi quand il vient du tireur : une roquette qui éclate à bout portant le décroche, parfois au tick même du tir. Après le tir, une unité encore accrochée a au moins `GRAPPLE_RETREAT_TICKS` = 600 ticks, ramenés à la retraite normale dès qu'elle lâche. Comme en `Drilling`, elle reste exposée aux liquides, au feu et au courant hors carte.
+- Clone zombie (`walker.rs`) : l'arme n'a que la jauge ; le tir crée un `Walker` (un seul par tour ; une sauvegarde de plus de `MAX_WALKERS` = 4 clones est refusée) à la position du tireur, qui reste en jeu, avec les PV de départ d'une unité. Il vit de `CLONE_MIN_TICKS` = 60 à `CLONE_MAX_TICKS` = 480 ticks selon la puissance, marche dans le sens du tireur sans jamais faire demi-tour et saute après `CLONE_STUCK_TICKS` = 20 ticks sans bouger. Il suit les règles d'une unité (marches, escalade, nage, feu, noyade, courant hors carte) et explose à la fin de sa durée ou à sa mort (rayon 12, 50 dégâts, crédités au tireur). Les explosions le blessent sans émettre `UnitDamaged`. Il ne ramasse pas de caisse, ne déclenche pas de mine, n'arrête pas de projectile, ignore le poing et le Rayon X et ne compte pas parmi les unités vivantes. Le tour ne se termine pas tant qu'il marche.
 - Support : l'eau, l'acide et la lave ne sont jamais un sol (`is_blocking` ne compte que statiques, poudres et corps). Une unité qui arrive sur un bassin y entre. Une unité au sol perchée sur un bord (au plus 2 des 5 colonnes sous les pieds sont un support, au moins 3 ont un liquide dessous) glisse d'une cellule toutes les 4 ticks (`SHORE_SLIP_TICKS`) vers le liquide, sauf si le joueur pousse vers la terre.
 - Ensevelissement : une unité dont le rectangle est occupé par du solide se décale sans dégât vers une case libre proche (2 cellules au plus, `BURIED_NUDGE`) ; sinon elle est ensevelie (`Unit.buried_ticks`, dans l'état haché), remonte d'une cellule toutes les 4 ticks (`BURIED_RISE_TICKS`) quelle que soit la matière et perd 4 PV toutes les 20 ticks (`SUFFOCATION_DAMAGE`, `SUFFOCATION_TICKS`) seulement si au moins 23 des 45 cellules de son rectangle sont bloquantes (`SUFFOCATION_CELLS`) ; la remontée s'arrête quand le haut du rectangle atteint la ligne 0, où elle s'étouffe quel que soit le nombre de cellules bloquantes.
 - Flottaison avec bouée : au moins 23 des 45 cellules de l'unité dans l'eau la font flotter ; elle remonte de 0,5 cellule par tick jusqu'à avoir 3 rangées hors de l'eau. Une perte de PV subie dans l'eau la fait couler 60 ticks (`SINK_TICKS`) ; la noyade (1 dégât par 15 ticks, `HAZARD_INTERVAL_TICKS`) ne relance pas la plongée. L'unité nage à la vitesse de marche, saute depuis la surface et tiré. Le sprite `unit_buoy` remplace tout état sauf la mort ; la bouée est portée des que l'unité est au sol dans l'eau.
@@ -224,13 +276,13 @@ stateDiagram-v2
 
 ## Projectiles, explosions et clusters
 
-Les armes (`WeaponKind`, 20 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing, Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation. Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse active au moins `DRILL_MIN_TICKS` = 1200 ticks (voir ci-dessus), mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
+Les armes (`WeaponKind`, 20 types) : Roquette, Grenade, Fusil, Dynamite, Foreuse, Frappe aérienne, Bombe de sable, Bombe d'eau, Cocktail de lave, Fiole d'acide, Téléporteur, Mine, Mur de roche, Coup de poing, Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation. Roquette sensible au vent, grenade à mèche de 1 à 5 s qui rebondit, dynamite à mèche de `DYNAMITE_FUSE_TICKS` = 300, foreuse active au moins `DRILL_MIN_TICKS` = 600 ticks (voir ci-dessus), mine armée en `MINE_ARM_TICKS` = 120 et déclenchée à 6 cellules, frappe aérienne de 5 missiles.
 
 Armes ajoutées en dernier (`weapon.rs`, `tuning.rs`) ; le stock est celui par défaut, par unité et par manche, et le rayon et les dégâts sont ceux de l'explosion ou du rayon.
 
 | Arme | Visée | Portée | Rayon | Dégâts | Stock |
 |---|---|---|---|---|---|
-| Grappin | angle | 140 cellules (`GRAPPLE_RANGE`) | aucun | aucun | 2 |
+| Grappin | angle | 240 cellules (`GRAPPLE_RANGE`) | aucun | aucun | 2 |
 | Pilule temporelle | aucune | sur soi | aucun | aucun | 1 |
 | Bombe atomique | colonne visée | toute la carte | 48 | 150, mort en cas de coup direct | 1 |
 | Rayon X | angle | jusqu'au bord de la grille (`XRAY_RANGE` = 2000) | aucun | 35 par unité traversée | 2 |
@@ -313,7 +365,7 @@ stateDiagram-v2
 - Altitude : le cargo vole à `CARGO_TOP` + 4 pour cent de la hauteur du monde (`PLANE_ALTITUDE_PERCENT`), le jet à `JET_TOP` + 4 pour cent ; la rangée de soute est `cargo_bay_row` (haut du cargo + 18). Les constantes sans pourcentage servent aux scènes d'accueil.
 - Frappe aérienne : un chasseur lâche 5 missiles de son ventre (espaces de 6 cellules) sur la colonne visée.
 - Bombardier : il vole à l'altitude du cargo et lâche une seule bombe atomique sur la colonne visée, `BOMBER_HEIGHT` = 20 rangées sous le haut de l'avion.
-- Largage : une cargaison (unité, caisse, missile) est lâchée au premier tick ou le centre de l'avion la dépasse, dans l'ordre du vol ; un survol termine lâche tout ce qui reste. Porte ouverte `RELEASE_OPEN_TICKS` = 20 ticks avant et après, parachute de caisse à 4 cases sous la soute (ouverture en `PARACHUTE_OPEN_TICKS` = 8). Les unités naissent en `Motion::Aboard` (ni simulées, ni blessées, ignorées par projectiles, mines et caisses) puis passent en Parachute au largage ; aucun parachute n'est dessiné pour les unités. La phase Drop attend que toutes les unités soient au sol ; la résolution attend que les avions aient lâché leur cargaison.
+- Largage : une cargaison (unité, caisse, missile) est lâchée au premier tick ou le centre de l'avion la dépasse, dans l'ordre du vol ; un survol termine lâche tout ce qui reste. Porte ouverte `RELEASE_OPEN_TICKS` = 20 ticks avant et après, parachute de caisse à 4 cases sous la soute (ouverture en `PARACHUTE_OPEN_TICKS` = 8). Les unités naissent en `Motion::Aboard` (ni simulées, ni blessées, ignorées par projectiles, mines et caisses) puis passent en Parachute au largage ; une fois sortie de la soute (`parachute_open`), la toile est dessinée sur chaque unité et chaque caisse et se balance (`parachute.rs`, période `SWAY_SECONDS` = 2,4 s, phase propre à chaque objet, corps décalé à l'opposé, immobile sans animations), et l'étiquette de PV passe au-dessus de la toile ; c'est un rendu seul, la simulation ne change pas. La phase Drop attend que toutes les unités soient au sol ; la résolution attend que les avions aient lâché leur cargaison.
 
 ## Génération de carte et dessin des bots
 
@@ -357,33 +409,116 @@ Dessin des bots : en terrain Dessiné, les zones des bots sont tracées par `bot
 
 ## Bots
 
-IA du mode local et des tests d'endurance (jamais en ligne : un seul pair les calcule, le protocole ne change pas). Trois niveaux, Faible, Moyen, Fort, avec un budget de ticks simulés par plan (20 000, 60 000, 150 000).
+IA du mode local et des tests d'endurance (jamais en ligne : un seul pair les calcule, le protocole ne change pas). Le bot ne produit que des `TickInput`, comme un joueur : mêmes règles, même simulation, tirage déterministe (`Rng` à graine).
 
-Les bots n'utilisent pas encore les six armes nouvelles (Grappin, Pilule temporelle, Bombe atomique, Rayon X, Clone zombie, Grenade à fragmentation) et n'évitent pas les clones : ni le déplacement ni le choix du tir n'en tiennent compte.
+### Un tour
 
 ```mermaid
 stateDiagram-v2
     [*] --> Assess
     Assess --> Collect : caisse accessible
-    Assess --> Reposition : pas de tir solide
-    Assess --> Aim : tir solide
-    Collect --> Reposition
+    Assess --> Reposition : déplacement prévu
+    Assess --> Aim : tir depuis la position
+    Collect --> Aim
     Reposition --> Aim : destination atteinte
-    Reposition --> Retreat : sous 25 pour cent de PV sans tir qui tue
-    Aim --> Fire : tir réel vérifié
-    Aim --> Reposition : tir dangereux pour son camp
+    Aim --> Aim : prévision en cours
+    Aim --> Assess : tir refusé
+    Aim --> Fire : tir vérifié
     Fire --> Retreat
     Retreat --> EndTurn
-    EndTurn --> [*]
+    Assess --> EndTurn : aucun plan
+    [*] --> TimeChoice : deux futurs joués
+    TimeChoice --> [*] : futur choisi
 ```
 
-- Planification (`bot_planner.rs`) : pour chaque destination atteignable un couple (déplacement, tir) est simulé avec `step_unit_within` sur une copie de l'unité ; replanification une fois si la position réelle s'écarte de plus de 3 cases. Étalée sur les ticks de réflexion.
-- Terrain (`bot_terrain.rs`) : évalue eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre tous les déplacements, donc jamais hors carte, en eau profonde, lave ou acide.
-- Tirs : jamais si la simulation tue une unité de son camp, blesse son camp sans toucher l'adversaire ou explose à moins de rayon + 2 cellules d'une unité de son camp (lave et acide : 40 cellules) ; le tir réel (bruit de visée compris) est vérifié juste avant de tirer. Tir solide si le score est d'au moins 12, distance d'engagement 120 cellules, avance minimale 10, deux tirs sans dégât déclenchent l'avance, couverture +60, seuil de santé 25 pour cent. La retraite fuit l'impact prévu avec une marge de 8 cellules.
+- Planification (`bot_planner.rs`) : pour chaque destination atteignable, les armes disponibles sont simulées sur une copie des unités ; le budget de ticks simulés est partagé entre les destinations et étalé sur les ticks de réflexion (`MAX_SIM_TICKS` = 240 par appel). Une replanification si la position réelle s'écarte de plus de 3 cases.
+- Terrain (`bot_terrain.rs`) : eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre les déplacements. Si aucun tir solide (score 12) n'existe et que l'ennemi est plus loin que la distance d'engagement, ou après 2 tours sans dégât, le bot avance. En infériorité il se couvre.
+- Demi-tour impossible (`unit::can_turn`, règle partagée avec le déplacement) : unité ensevelie, en feu ou contre la lave, ou tenue par une rive qui glisse. Le planificateur ne garde que le côté actuel et propose téléporteur et grappin, même en Faible pour le téléporteur. Un demi-tour sans effet pendant 30 ticks bannit (arme, côté) et replanifie.
+- Charge ou corde héritée (bot neuf) : la charge est annulée, la corde lâchée.
+- Retraite : trajectoires en vol, bombe atomique larguée et clones sont prévus ; le bot s'en écarte.
+
+### Personnalités (`bot_persona.rs`)
+
+Tirées au siège (`Personality::for_seat`), indépendantes du niveau. Chacune a des goûts d'armes (60 à 160 %) et les traits suivants.
+
+| Trait | Fonceur | Prudent | Artilleur | Farceur | Rancunier |
+| --- | --- | --- | --- | --- | --- |
+| Seuil de santé basse (%) | 10 | 45 | 25 | 25 | 20 |
+| Distance d'engagement (cellules) | 60 | 170 | 120 | 110 | 110 |
+| Poids du danger (%) | 60 | 150 | 100 | 90 | 90 |
+| Caprice (%) | 15 | 10 | 10 | 60 | 15 |
+| Patience avant la bombe atomique (tours par joueur) | 1 | 5 | 3 | 2 | 4 |
+| Rancune (%) | 20 | 10 | 10 | 10 | 60 |
+| Couverture recherchée | 0 | 20 | 0 | 0 | 0 |
+
+### Mémoire et adaptation aux adversaires (`bot_memory.rs`)
+
+Chaque bot observe les événements de la manche, que les adversaires soient humains ou non ; pendant la pilule temporelle, chaque futur est relevé à part et seul celui choisi est retenu.
+
+- Cible : à partir de deux camps ennemis, la priorité part de 100, monte avec la part des dégâts qu'un joueur a infligés au bot (selon la rancune) et de 20 pour le plus gros frappeur, bornée entre 60 et 200.
+- Posture, après 3 tirs des adversaires encore en vie : surtout des tirs tendus (fusil, rayon X, roquette), il se cache de la vue ; surtout des tirs en cloche, il cherche un toit ; au moins 40 % de corps à corps, il garde ses distances.
+- Repéré (touché, ou explosion à moins de 20 cellules pendant le tour adverse) : rester sur place coûte 15 points.
+
+### Lassitude et caprice
+
+- Chaque emploi d'une arme parmi les 4 derniers tirs retire 18 % à son score (9 % en Fort). Sont exclus : grappin, téléporteur, foreuse, mur, pilule, et un tir qui tue.
+- Caprice : selon la personnalité, le bot prend le meilleur plan d'une autre arme au hasard, sauf s'il peut tuer, s'il est en repli ou si la lave monte.
+- Les armes limitées coûtent des points (`thrift`) : rayon X 34, bombe atomique 25, frappe aérienne 8.
+
+### Sûreté du tir et prévision
+
+Deux filtres successifs.
+
+1. Planificateur et `shot_is_safe` (`bot_planner.rs`), géométriques : pas de mort dans son camp, pas de dégât à son camp sans dégât à l'adversaire, pas d'explosion à moins de rayon + 2 cellules d'un coéquipier ou de soi (bombe atomique : 22, et aucune retombée prévue ; lave et acide : 40 ; sable et eau : 6). Revérifié si l'unité bouge avant le tir.
+2. Prévision (`bot_forecast.rs`), pour les armes à effet de zone et le fusil : le tir puis la retraite sont joués sur une copie de `Game`, avec brûlure, acide, lave, chutes, éclats sur le terrain détruit et retombées, puis comparés au tour passé. Refus si le tir tue, ou laisse 2 PV ou moins, une unité de son camp qui s'en sortirait mieux sans lui. Une unité condamnée peut tirer, pas s'achever. La bombe atomique ne doit coûter aucun PV à son camp.
+
+La prévision est étalée : 40 ticks simulés au plus par appel, tir retardé de 30 ticks ; si elle n'a pas fini, elle repart avec 60, 120 puis 150 ticks tant que le temps d'action le permet, sinon le tir est refusé. Un tir refusé est banni (arme et côté), le planificateur cherche autre chose, et le bot replanifie sans se déplacer, 4 fois au plus, puis passe. Si l'unité est retournée pendant la charge, la charge est annulée.
+
+### Armes spéciales
+
+| Arme | Usage |
+| --- | --- |
+| Rayon X | vise à travers le terrain, jamais à travers son camp |
+| Bombe atomique | colonnes autour d'un ennemi, jamais pendant l'ouverture, hors des retombées |
+| Frappe aérienne | missiles simulés avec le vent |
+| Grenade à fragmentation | éclats comptés autour de l'impact |
+| Clone zombie | chemin du clone simulé, puissance choisie pour éclater près d'un ennemi |
+| Dynamite | seulement si une retraite sûre existe |
+| Mine | ennemi proche, ou piège sur le chemin d'un ennemi qui approche |
+| Mur de roche | couvert face à un ennemi visible, surtout si blessé |
+| Lave, acide, sable, eau | score selon les ennemis touchés, loin de son camp |
+| Téléporteur, grappin | unité coincée, en danger, ou dernière chance devant la lave ; le grappin sert aussi à avancer |
+| Foreuse | unité coincée ; abri si blessée ou repérée (sauf tir qui tue), sans issue face à un danger, ou sans chemin pour avancer ; 3 tours de repos après un abri, pas de reprise si le forage n'a pas avancé |
+| Pilule temporelle | une chance sur 3, après 2 tours, sur un tir solide qui ne tue pas ; les deux futurs sont comparés (victoire, survie, PV pondérés) |
+
+### Niveaux
+
+| | Faible | Moyen | Fort |
+| --- | --- | --- | --- |
+| Ticks simulés par plan | 20 000 | 60 000 | 150 000 |
+| Destinations | 2, marches courtes | 5 | 16 |
+| Choix parmi les meilleurs plans | 6 | 3 | 1 |
+| Bruit de visée (degrés) | 10 | 3 | 0 |
+| Bruit de puissance (%) | 15 | 0 | 0 |
+| Vent | ignoré une fois sur deux | connu | connu |
+| Armes écartées | mine, foreuse, pilule ; téléporteur sauf lave montante ; grappin sauf dernière chance | aucune | aucune |
+| Divers | retraite simple | | prime à la hauteur |
+
+### Réactions
+
+Les répliques des personnages (`crates/sf-app/src/reactions.rs`) dépendent du camp de l'auteur (ennemi, coéquipier, soi-même, spectateur d'un autre camp) et de la personnalité ; elles sont purement visuelles.
+
+### Limites connues
+
+- Mine, Mur de roche et Poing sont rarement choisis : la mine (score 2 près d'un ennemi) et le mur (score 4) passent après presque tout tir qui blesse.
+- Le planificateur et `shot_is_safe` n'appliquent pas la règle de survie de la prévision.
+- Une unité en feu qui ne peut pas sortir du feu peut mourir pendant qu'elle vise, alors que passer le tour aussitôt l'aurait sauvée.
+- Le bot peut déclencher une mine ennemie qui tue son propriétaire ; ce n'est pas compté comme un tir contre son camp.
+- En Faible, avec la mort subite désactivée, deux unités très éloignées peuvent ne jamais conclure.
 
 ## Réseau et session
 
-Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 10 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
+Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 11 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
 
 ```mermaid
 sequenceDiagram
@@ -421,7 +556,7 @@ sequenceDiagram
 - Appuis brefs : l'hôte cumule les fronts reçus entre deux de ses ticks et les ajoute à la trame suivante, pour qu'un appui puis un relâchement rapprochés du client ne soient pas perdus. Après un `Resync`, ou un changement de futur reçu en pause, le client concerné reconstruit son affichage.
 - Terrain Généré en ligne : pas de `StartBuild` ni `ZoneSubmit` ; les clients reconstruisent le jeu depuis les réglages du dernier `LobbyState` et `MatchStart` ; chaque pair régénère pareil les manches suivantes.
 - Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées, à nouveau à chaque manche suivante (un `Forfeit` par manche) ; départ de l'hôte : fin de partie.
-- Versions : `PROTOCOL_VERSION` (10) pour les pairs, `SAVE_VERSION` (9) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+- Versions : `PROTOCOL_VERSION` (11) pour les pairs, `SAVE_VERSION` (10) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
 
 ## Rendu
 
@@ -516,3 +651,79 @@ stateDiagram-v2
 Sur l'accueil, une couche d'herbe de 3 rangées couvre le sol au printemps, en été, à Pâques, à la fête nationale et à la Saint-Valentin (palette d'été vert vif, de printemps tendre) ; en partie l'herbe suit la saison de la partie. Le sol et les îles lointaines suivent le même look.
 
 Pendant le Raid les habitants courent à 20 à 40 colonnes du dernier impact ; ensuite ils reconstruisent la carte avec un mur de roche jusqu'à retrouver la copie d'origine (la carte est reconstruite quand deux relevés propres se suivent, matière mobile toléré jusqu'à 150 cellules). Ils restent à 8 colonnes au moins des bords de l'île (`LAND_MARGIN`). Le décor saisonnier de l'accueil (sapins, arbres, citrouilles, fleurs selon le look : 8, 6, 7 et 12 par plan, `home/scene.rs`) est posé sur le sol sec à chaque image et masque si le sol est creuse ; le soleil d'été est dessiné derrière le terrain.
+
+## Applications mobiles
+
+Les deux applications exécutent le même `sf_app::run` que le bureau. Ce qui dépend du système est dans `crates/sf-app/src/platform/` (`android.rs`, `ios.rs`, et leurs règles pures testées sur l'hôte dans `android_rules.rs` et `ios_rules.rs`). Le réseau est le WebRTC natif de `sf-net`.
+
+```mermaid
+flowchart LR
+    subgraph Android
+        A[GameActivity, NativeActivity en Kotlin] --> L[libsandfight.so, crate sf-android]
+        L --> RA[raylib Android, EGL et OpenGL ES 3]
+        A <-->|JNI| P1[platform/android.rs]
+    end
+    subgraph iOS
+        M[sandfight, SDL_RunApp] --> RI[raylib sur SDL3, OpenGL ES 3]
+        RI --> S[SDL3.framework]
+        S <--> P2[platform/ios.rs]
+    end
+    L --> APP[sf-app]
+    M --> APP
+```
+
+### Android
+
+- Construction : `xtask` compile `sf-android` pour arm64-v8a, armeabi-v7a et x86_64 avec le NDK, copie les bibliothèques dans `jniLibs`, puis Gradle assemble l'APK (`minSdk` 26). La version vient du workspace cargo.
+- `GameActivity` garde l'écran allumé, impose le paysage, pose de vrais champs de saisie (`EditText`, clavier avec "Terminé" et collage du système) par-dessus les champs dessinés, et fournit presse-papiers, matériel et liens `sf://`.
+- Le bouton Retour est traduit pour le jeu ; au menu principal il ferme l'application.
+
+### iOS
+
+- Construction, sans projet Xcode : `xtask` télécharge SDL3 (version et SHA-256 fixés), compile les sources C de `raylib-sys` avec `xcrun clang` pour SDL et OpenGL ES 3, lance `cargo build` avec `raylib-sys` en `nobuild`, puis assemble `Sand Fight.app` (binaire, `Info.plist`, icône, `SDL3.framework`) et l'ipa.
+- `mobile/ios/include` fournit les en-têtes `GLES3` attendus par raylib et les noms OpenGL absents du SDK Apple.
+- L'écran n'est pas le tampon 0 : les liaisons de tampon de raylib sont redirigées vers la vue SDL.
+- Les champs de texte sont ceux du jeu ; SDL ouvre le clavier et `ios.rs` rejoue les frappes une par image. Le bouton "Coller" de l'écran Rejoindre remplace le collage du système. "Quitter" n'est pas proposé.
+
+### Vie de l'application et partie en ligne
+
+En arrière-plan, la boucle de jeu s'arrête et le son est coupé, donc la session réseau n'est plus traitée. Les moments exacts diffèrent :
+
+- Android : la boucle s'arrête dès la perte du focus (`APP_CMD_LOST_FOCUS`, par exemple le volet des notifications ou une boîte du système), le son n'est coupé qu'à la mise en pause de l'activité (`APP_CMD_PAUSE`) et revient à `APP_CMD_RESUME`. Une simple perte de focus laisse donc finir les sons déjà lancés (lu dans le code, non essayé).
+- iOS : la boucle et le son sont arrêtés au passage en arrière-plan et reprennent au retour au premier plan. Une interruption qui rend seulement l'application inactive (centre de contrôle, notifications) n'est pas traitée : le jeu et le son continuent.
+
+- Hôte en arrière-plan : la partie est suspendue pour tous. Un invité qui ne reçoit rien pendant 15 s (`HOST_SILENCE_MS`) en construction ou en jeu quitte la partie ; un retour de l'hôte avant ce délai la reprend.
+- Invité en arrière-plan : la partie continue chez les autres. Au retour il rattrape si la connexion a tenu ; si elle est perdue, l'hôte le retire.
+- iOS suspend le processus peu après le passage en arrière-plan : la connexion peut alors tomber. Ces cas n'ont pas été essayés sur des appareils.
+
+### Liens d'invitation
+
+Un lien `sf://join/CODE` reçu par l'application mobile, au démarrage ou pendant qu'elle tourne, suit `links.rs` :
+
+- joueur dans un salon ou une partie, lien du même code et du même serveur : rien ;
+- joueur dans un salon, une partie, une construction ou un bac à sable avec partie, autre lien : une question propose "Rejoindre" ou "Rester" (Échap et Retour valent "Rester"). Rien n'est quitté avant la réponse, la session en ligne reste traitée et un nouveau lien remplace le précédent. Un salon invité ne passe à la partie lancée par l'hôte qu'après la réponse ;
+- serveur de signalisation différent du serveur par défaut : l'écran Rejoindre est prérempli sans connexion, qui demande un appui sur "Rejoindre" ;
+- sinon : le salon est rejoint directement.
+
+Sur ordinateur et sur le web, le lien de démarrage rejoint directement.
+
+### Clavier
+
+Quand le système referme le clavier d'iOS, `ios.rs` arrête la saisie (`SDL_EVENT_SCREEN_KEYBOARD_HIDDEN`) pour que le champ puisse être rouvert. Le passage d'un champ à un autre garde le clavier.
+
+### Contrôles
+
+- `.github/workflows/mobile.yml` : filtré sur les chemins utiles aux applications, relançable à la main. Sur Android (hors pose d'étiquette), construction, tests Gradle, puis `mobile/android/smoke.sh` sur émulateur ; sur iOS (macos-26 ; main, à la demande ou pull request étiquetée `ios`), application du simulateur, `mobile/ios/smoke.sh` (démarrage, paysage, arrière-plan et retour, lien d'invitation, ouverture à froid par le lien, journal sans panique), puis ipa.
+- `crates/sf-app/tests/android_smoke.rs` recalcule les positions touchées par `mobile/android/smoke.sh` pour toute marge basse de 0 à 48. Le scénario Android vérifie aussi que le texte saisi apparaît dans le champ ; le scénario iOS ne peut pas taper dans le simulateur et ne le vérifie pas.
+- `.github/workflows/release.yml` : APK et ipa dans des travaux séparés ; leur échec n'empêche ni les archives de bureau ni les pages. Les étapes d'outillage sont partagées dans `.github/actions/`.
+
+### Limites connues
+
+- Partie en ligne : voir ci-dessus, l'hôte doit rester au premier plan.
+- Android : au passage en arrière-plan, raylib détache le contexte OpenGL ES sans le détruire. Si le système le détruit quand même, les textures et les shaders ne sont pas recréés : l'affichage reste faux jusqu'au redémarrage de l'application.
+- iOS : la touche de validation du clavier affiche "retour" et non "Terminé" ; pas d'appui long pour coller.
+- iOS : miniaudio ouvre la session audio en `PlayAndRecord` : le son devrait ignorer l'interrupteur silencieux et interrompre la musique d'autres applications (lu dans le code, non essayé).
+- Le lien copié depuis une application est le lien web ; l'ouvrir lance le navigateur. Seul `sf://join/CODE` ouvre l'application.
+- iOS : paquet non signé, pas de publication dans un magasin ; le rendu se fait à la résolution en points.
+- Les scénarios automatiques couvrent l'émulateur et le simulateur, pas d'appareil réel : plusieurs doigts, manette et son restent à vérifier.
+

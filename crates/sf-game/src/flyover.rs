@@ -211,7 +211,7 @@ impl Game {
         }
     }
 
-    fn cargo_x(&self, cargo: &Cargo) -> i32 {
+    pub fn cargo_x(&self, cargo: &Cargo) -> i32 {
         match *cargo {
             Cargo::Unit(id) => self
                 .units

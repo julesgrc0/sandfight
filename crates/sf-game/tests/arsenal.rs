@@ -116,6 +116,67 @@ fn firing_only_empties_the_active_unit() {
     assert_eq!(game.ammo(SQUAD_SIZE, WeaponKind::Dynamite), 0);
 }
 
+fn skip_turn(game: &mut Game) -> u8 {
+    let current = active_unit(game);
+    game.step(&command(Command::SkipTurn));
+    assert!(step_until(game, 5000, |game| {
+        game.phase() == Phase::Action && game.active_unit() != Some(current)
+    }));
+    active_unit(game)
+}
+
+fn pick_and_skip(game: &mut Game, weapon: WeaponKind) {
+    select(game, weapon);
+    skip_turn(game);
+}
+
+#[test]
+fn every_player_finds_their_own_weapon_again() {
+    let mut game = squad_game();
+    let first = active_unit(&game);
+    pick_and_skip(&mut game, WeaponKind::Rifle);
+    let second = active_unit(&game);
+    assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
+    pick_and_skip(&mut game, WeaponKind::Grenade);
+    assert_ne!(active_unit(&game), first);
+    assert_eq!(game.selected_weapon(), WeaponKind::Rifle);
+    assert_eq!(game.shots_left(), 2);
+    skip_turn(&mut game);
+    assert_ne!(active_unit(&game), second);
+    assert_eq!(game.selected_weapon(), WeaponKind::Grenade);
+    assert_eq!(game.shots_left(), 1);
+}
+
+#[test]
+fn a_new_round_gives_every_player_the_rocket() {
+    let mut game = squad_game();
+    pick_and_skip(&mut game, WeaponKind::Rifle);
+    pick_and_skip(&mut game, WeaponKind::Grenade);
+    let loser = active_player(&game);
+    game.forfeit(loser);
+    assert!(step_until(&mut game, 20_000, |game| game.round() == 2));
+    to_phase(&mut game, Phase::Action);
+    assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
+    skip_turn(&mut game);
+    assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
+}
+
+#[test]
+fn a_reloaded_game_remembers_every_weapon() {
+    let mut game = squad_game();
+    pick_and_skip(&mut game, WeaponKind::Rifle);
+    select(&mut game, WeaponKind::Grenade);
+    let mut loaded = Game::load(&game.save()).expect("load");
+    assert_eq!(loaded.checksum(), game.checksum());
+    for expected in [WeaponKind::Rifle, WeaponKind::Grenade] {
+        for side in [&mut game, &mut loaded] {
+            skip_turn(side);
+            assert_eq!(side.selected_weapon(), expected);
+        }
+        assert_eq!(loaded.checksum(), game.checksum());
+    }
+}
+
 #[test]
 fn a_crate_fills_the_unit_that_picks_it() {
     let mut game = squad_game();
@@ -154,11 +215,17 @@ fn the_next_unit_falls_back_to_the_rocket_when_empty() {
     let first = active_unit(&game);
     select(&mut game, WeaponKind::Dynamite);
     game.step(&held(Buttons::FIRE));
-    for _ in 1..SQUAD_SIZE {
+    for turn in 1..SQUAD_SIZE {
         let unit = next_turn(&mut game);
         assert_ne!(unit, first);
-        assert_eq!(game.selected_weapon(), WeaponKind::Dynamite, "unit {unit}");
+        let inherited = if turn == 1 {
+            WeaponKind::Rocket
+        } else {
+            WeaponKind::Dynamite
+        };
+        assert_eq!(game.selected_weapon(), inherited, "unit {unit}");
         to_phase(&mut game, Phase::Action);
+        select(&mut game, WeaponKind::Dynamite);
         game.step(&held(Buttons::FIRE));
         assert_eq!(game.ammo(unit, WeaponKind::Dynamite), 0);
     }
@@ -342,7 +409,7 @@ fn selected_weapon_resets_when_the_next_player_has_no_ammo() {
     assert!(step_until(&mut game, 5000, |game| {
         game.phase() == Phase::TurnIntro && game.active_player() != Some(first)
     }));
-    assert_eq!(game.selected_weapon(), WeaponKind::Dynamite);
+    assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
     to_phase(&mut game, Phase::Action);
     game.step(&held(Buttons::FIRE));
     assert!(step_until(&mut game, 5000, |game| {
@@ -586,7 +653,7 @@ fn massif_with_pocket(top: i32) -> sf_sim::World {
     );
     fill(
         &mut world,
-        IRect::new(POCKET_X - 2, ground - 38, POCKET_X + 6, ground - 27),
+        IRect::new(POCKET_X - 2, ground - 36, POCKET_X + 6, ground - 27),
         Material::Empty,
     );
     world
@@ -660,13 +727,13 @@ fn the_drill_pauses_without_direction() {
 }
 
 #[test]
-fn the_drill_runs_for_at_least_twenty_seconds() {
+fn the_drill_runs_for_at_least_ten_seconds() {
     let (mut game, _) = drill_game(&flat_map());
     assert!(step_until(&mut game, 5000, |game| game.phase_ticks_left() == 60));
     assert_eq!(game.phase(), Phase::Action);
     game.step(&held(Buttons::FIRE));
     assert!(game.drill().is_some());
-    hold_for(&mut game, Buttons::empty(), 1190);
+    hold_for(&mut game, Buttons::empty(), 590);
     assert!(game.drill().is_some());
     hold_for(&mut game, Buttons::empty(), 20);
     assert!(game.drill().is_none());
@@ -772,7 +839,7 @@ fn the_drill_stays_inside_the_map() {
 }
 
 #[test]
-fn each_unit_owns_two_drills() {
+fn each_unit_drills_without_limit() {
     let mut game = action_game(calm_settings());
     select(&mut game, WeaponKind::Drill);
     let shooter = game.active_unit().unwrap();
@@ -785,8 +852,8 @@ fn each_unit_owns_two_drills() {
         .unwrap();
     game.step(&held(Buttons::FIRE));
     assert!(game.drill().is_some());
-    assert_eq!(game.ammo(shooter, WeaponKind::Drill), 1);
-    assert_eq!(game.ammo(mate, WeaponKind::Drill), 2);
+    assert_eq!(game.ammo(shooter, WeaponKind::Drill), -1);
+    assert_eq!(game.ammo(mate, WeaponKind::Drill), -1);
 }
 
 #[test]

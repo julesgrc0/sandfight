@@ -1,12 +1,17 @@
 mod support;
+#[path = "support/turns.rs"]
+mod turns;
 
 use sf_core::IVec2;
 use sf_game::bot::PLAN_OVERRUN_TICKS;
 use sf_game::{
-    Bot, BotLevel, Buttons, Command, Facing, Game, GameSettings, MapSize, Phase, TickInput,
-    TurnPlan, WeaponKind, simulated_ticks_last_plan,
+    Bot, BotLevel, Buttons, Command, Facing, Game, GameSettings, MapSize, Personality, Phase,
+    TickInput, TurnPlan, WeaponKind, simulated_ticks_last_plan,
 };
 use support::{calm_settings, fill, flat_map, flat_map_of, held, idle, step_until, to_phase};
+use turns::{
+    active_player, ammo_of, bot_input, bots_of, hp_of_player, run_turn, scenario, subject_first,
+};
 
 const SEED: u64 = 7;
 const GAP: i32 = 120;
@@ -32,10 +37,6 @@ fn duel(units_per_player: u8) -> Game {
     game
 }
 
-fn active_player(game: &Game) -> u8 {
-    game.active_player().expect("active player")
-}
-
 fn enemy_hp(game: &Game, player: u8) -> i32 {
     game.units()
         .iter()
@@ -45,7 +46,9 @@ fn enemy_hp(game: &Game, player: u8) -> i32 {
 }
 
 fn plan_of(game: &Game, level: BotLevel, seed: u64) -> Option<TurnPlan> {
-    Bot::new(active_player(game), level, seed).plan_turn(game)
+    Bot::new(active_player(game), level, seed)
+        .with_personality(Personality::Artilleur)
+        .plan_turn(game)
 }
 
 fn replay(game: &mut Game, plan: &TurnPlan) {
@@ -134,7 +137,8 @@ fn bot_prefers_enemy_damage() {
 #[test]
 fn plan_is_bounded() {
     let game = duel(1);
-    let mut bot = Bot::new(active_player(&game), BotLevel::Fort, SEED);
+    let mut bot = Bot::new(active_player(&game), BotLevel::Fort, SEED)
+        .with_personality(Personality::Artilleur);
     bot.plan_turn(&game);
     assert!(simulated_ticks_last_plan(&bot) <= BotLevel::Fort.tick_budget() + PLAN_OVERRUN_TICKS);
     assert!(simulated_ticks_last_plan(&bot) > 0);
@@ -209,21 +213,6 @@ fn busy_small_map() -> sf_sim::World {
 
 fn bots_for(players: usize, seed: u64) -> Vec<Bot> {
     bots_of(&vec![BotLevel::Moyen; players], seed)
-}
-
-fn bots_of(levels: &[BotLevel], seed: u64) -> Vec<Bot> {
-    levels
-        .iter()
-        .enumerate()
-        .map(|(player, &level)| Bot::new(player as u8, level, seed + player as u64))
-        .collect()
-}
-
-fn bot_input(bots: &mut [Bot], game: &Game) -> TickInput {
-    match game.active_player() {
-        Some(player) => bots[usize::from(player)].input(game),
-        None => idle(),
-    }
 }
 
 fn play_match(
@@ -373,14 +362,6 @@ fn bot_match_in_winter_terminates_and_is_reproducible() {
 
 const OPEN_ROCK_TOP: i32 = 200;
 
-fn ammo_of(entries: &[(WeaponKind, i8)]) -> [i8; WeaponKind::COUNT] {
-    let mut ammo = [0; WeaponKind::COUNT];
-    for &(weapon, count) in entries {
-        ammo[weapon.index()] = count;
-    }
-    ammo
-}
-
 fn basic_ammo() -> [i8; WeaponKind::COUNT] {
     ammo_of(&[
         (WeaponKind::Rocket, -1),
@@ -388,59 +369,6 @@ fn basic_ammo() -> [i8; WeaponKind::COUNT] {
         (WeaponKind::Rifle, -1),
         (WeaponKind::Fist, -1),
     ])
-}
-
-fn scenario(
-    map: &sf_sim::World,
-    spawns: &[IVec2],
-    ammo: [i8; WeaponKind::COUNT],
-    wind: bool,
-    seed: u64,
-) -> Game {
-    let settings = GameSettings {
-        units_per_player: 1,
-        ammo,
-        wind,
-        ..calm_settings()
-    };
-    let mut game = Game::with_spawns(settings, 2, map, seed, spawns);
-    to_phase(&mut game, Phase::Action);
-    game
-}
-
-fn subject_first(
-    map: &sf_sim::World,
-    subject: IVec2,
-    other: IVec2,
-    ammo: [i8; WeaponKind::COUNT],
-    seed: u64,
-) -> Game {
-    let probe = scenario(map, &[subject, other], ammo, false, seed);
-    let first = usize::from(active_player(&probe));
-    let mut spawns = [other, other];
-    spawns[first] = subject;
-    scenario(map, &spawns, ammo, false, seed)
-}
-
-fn run_turn(game: &mut Game, bots: &mut [Bot], mut observe: impl FnMut(&Game)) {
-    let turn = game.turns_played();
-    for _ in 0..20_000 {
-        if game.turns_played() != turn || game.phase() == Phase::MatchOver {
-            return;
-        }
-        let input = bot_input(bots, game);
-        game.step(&input);
-        observe(game);
-    }
-    panic!("turn never ended");
-}
-
-fn hp_of_player(game: &Game, player: u8) -> i32 {
-    game.units()
-        .iter()
-        .filter(|unit| unit.player == player)
-        .map(|unit| unit.hp)
-        .sum()
 }
 
 fn hill_map() -> sf_sim::World {
@@ -659,7 +587,7 @@ fn fort_places_a_mine_when_no_shot_scores() {
         1,
     );
     assert_eq!(used_weapon(&game, BotLevel::Fort), Some(WeaponKind::Mine));
-    assert_ne!(used_weapon(&game, BotLevel::Moyen), Some(WeaponKind::Mine));
+    assert_ne!(used_weapon(&game, BotLevel::Faible), Some(WeaponKind::Mine));
 }
 
 #[test]
@@ -712,7 +640,8 @@ fn a_bot_drills_down_then_stops() {
         ammo,
         1,
     );
-    let mut bot = Bot::new(active_player(&game), BotLevel::Fort, SEED);
+    let mut bot = Bot::new(active_player(&game), BotLevel::Fort, SEED)
+        .with_personality(Personality::Artilleur);
     for _ in 0..600 {
         if game.drill().is_some() {
             break;
@@ -753,12 +682,11 @@ fn fort_teleports_out_of_lava() {
         let active = game.active_unit().expect("active unit");
         game.units()[usize::from(active)].motion == sf_game::Motion::Grounded
     }));
-    game.step(&idle());
     assert_eq!(
         used_weapon(&game, BotLevel::Fort),
         Some(WeaponKind::Teleporter)
     );
-    assert_ne!(
+    assert_eq!(
         used_weapon(&game, BotLevel::Faible),
         Some(WeaponKind::Teleporter)
     );

@@ -70,6 +70,18 @@ export const creditSections: CreditSection[] = [
 				license: 'MIT OR Apache-2.0',
 				description: 'Langage et bibliothèque standard',
 				url: 'https://www.rust-lang.org'
+			},
+			{
+				name: 'Kotlin',
+				license: 'Apache-2.0',
+				description: 'Bibliothèque standard et annotations JetBrains, embarquées dans l\'application Android',
+				url: 'https://kotlinlang.org'
+			},
+			{
+				name: 'SDL3',
+				license: 'Zlib',
+				description: 'Fenêtre, tactile et clavier, embarquée dans l\'application iOS',
+				url: 'https://libsdl.org'
 			}
 		]
 	},
@@ -78,7 +90,10 @@ export const creditSections: CreditSection[] = [
 		title: 'Bibliothèques Rust',
 		intro: 'Dépendances directes du workspace cargo.',
 		entries: [
+		{ name: 'jni', license: 'MIT OR Apache-2.0', description: 'Liaison avec Java sur Android', url: 'https://github.com/jni-rs/jni-rs' },
 		{ name: 'raylib', license: 'Zlib', description: 'Liaison Rust raylib-rs de la bibliothèque raylib', url: 'https://github.com/raylib-rs/raylib-rs' },
+		{ name: 'raylib-sys', license: 'Zlib', description: 'Liaison C de raylib, utilisée directement sur iOS', url: 'https://github.com/raylib-rs/raylib-rs' },
+		{ name: 'sdl3-sys', license: 'Zlib', description: 'Liaison Rust de SDL3 sur iOS', url: 'https://codeberg.org/maia/sdl3-sys-rs' },
 		{ name: 'serde', license: 'MIT OR Apache-2.0', description: 'Sérialisation', url: 'https://serde.rs' },
 		{ name: 'serde_json', license: 'MIT OR Apache-2.0', description: 'Format JSON', url: 'https://crates.io/crates/serde_json' },
 		{ name: 'postcard', license: 'MIT OR Apache-2.0', description: 'Format binaire compact', url: 'https://crates.io/crates/postcard' },

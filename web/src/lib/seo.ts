@@ -13,7 +13,7 @@ export const OG_IMAGE_HEIGHT = 630;
 const BACKSLASH = String.fromCharCode(92);
 
 const DESCRIPTION =
-	'Artillerie sur terrain de sable destructible, de 2 à 4 joueurs, en ligne ou contre des bots. Jouable dans le navigateur, sur Windows, macOS et Linux.';
+	'Artillerie sur terrain de sable destructible, de 2 à 4 joueurs, en ligne ou contre des bots. Jouable dans le navigateur, sur Windows, macOS, Linux, Android et iOS.';
 
 export const pages: Record<string, PageSeo> = {
 	'/': {
@@ -52,8 +52,8 @@ export const gameJsonLd = (site: string): Record<string, unknown> => ({
 	image: absoluteUrl(site, OG_IMAGE_PATH),
 	inLanguage: 'fr',
 	genre: ['Artillerie', 'Stratégie', 'Multijoueur'],
-	gamePlatform: ['Web browser', 'Windows', 'macOS', 'Linux'],
-	operatingSystem: 'Windows, macOS, Linux, Web browser',
+	gamePlatform: ['Web browser', 'Windows', 'macOS', 'Linux', 'Android', 'iOS'],
+	operatingSystem: 'Windows, macOS, Linux, Android, iOS, Web browser',
 	applicationCategory: 'Game',
 	playMode: 'MultiPlayer',
 	numberOfPlayers: { '@type': 'QuantitativeValue', minValue: 2, maxValue: 4 },
