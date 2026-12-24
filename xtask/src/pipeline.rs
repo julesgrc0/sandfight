@@ -9,6 +9,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::checks::{Checks, Contents};
 use crate::children::{Cancel, Stderr, Stopped};
+use crate::resident;
 use crate::run::workspace_root;
 use crate::state::{self, Outcome, Request, Stage, State, replace};
 use crate::suite::{self, Memory, Prepared, Summary, seconds_text};
@@ -18,6 +19,7 @@ const LOCK: &str = "desk.lock";
 const ASK: &str = "ask";
 const POLL: Duration = Duration::from_millis(5);
 const RESCAN: Duration = Duration::from_millis(50);
+const ASK_AGAIN: Duration = Duration::from_secs(2);
 const LONGEST_SETTLING: Duration = Duration::from_secs(2);
 pub const PATIENCE: Duration = Duration::from_secs(1);
 
@@ -167,9 +169,11 @@ pub fn obtain(
                 checked_ago: None,
             });
         }
-        if asked != Some(tree) {
+        if asked
+            .is_none_or(|(known, at): (u64, Instant)| known != tree || at.elapsed() >= ASK_AGAIN)
+        {
             desk.request()?;
-            asked = Some(tree);
+            asked = Some((tree, Instant::now()));
         }
         if start.elapsed() >= patience {
             let line = progress(&state, tree, desk.setting, request);
@@ -469,6 +473,11 @@ pub fn command(request: Request, cached: bool) -> Result<()> {
     save()?;
     let result = tell(&answer, request);
     State::forget_red(&folder, answer.tree, request.stages())?;
+    if answer.checked_ago.is_none()
+        && let Err(error) = resident::start(&desk)
+    {
+        eprintln!("résident : {error:#}");
+    }
     result
 }
 

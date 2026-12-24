@@ -9,6 +9,7 @@ mod net_stress;
 mod package;
 mod pipeline;
 mod profile;
+mod resident;
 mod run;
 mod site;
 mod slot;
@@ -32,6 +33,7 @@ fn main() -> anyhow::Result<()> {
             };
             pipeline::command(request, cached)
         }
+        Command::Resident(command) => resident::run(command),
         Command::Slot(command) => slot::run(command),
         Command::Web { release } => web::run(release),
         Command::WebWatch => watch::run(),

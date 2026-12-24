@@ -2,12 +2,13 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open]>>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | resident <start | stop | status> | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open]>>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
     Ci,
     Test { quick: bool, cached: bool },
+    Resident(ResidentCommand),
     Slot(SlotCommand),
     Web { release: bool },
     WebWatch,
@@ -20,6 +21,14 @@ pub enum Command {
     Android { release: bool },
     Ios { simulator: bool, release: bool },
     Profile(ProfileCommand),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ResidentCommand {
+    Start,
+    Stop,
+    Status,
+    Run,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -87,6 +96,10 @@ pub fn parse(args: &[String]) -> Result<Command> {
                 cached: false,
             })
         }
+        ["resident", "start"] => Ok(Command::Resident(ResidentCommand::Start)),
+        ["resident", "stop"] => Ok(Command::Resident(ResidentCommand::Stop)),
+        ["resident", "status"] => Ok(Command::Resident(ResidentCommand::Status)),
+        ["resident", "run"] => Ok(Command::Resident(ResidentCommand::Run)),
         ["slot", "open", branch] => Ok(Command::Slot(SlotCommand::Open {
             branch: branch.to_string(),
             base: "HEAD".to_string(),
@@ -272,6 +285,18 @@ mod tests {
                 "{line}"
             );
         }
+        for (line, command) in [
+            ("resident start", ResidentCommand::Start),
+            ("resident stop", ResidentCommand::Stop),
+            ("resident status", ResidentCommand::Status),
+            ("resident run", ResidentCommand::Run),
+        ] {
+            assert_eq!(
+                parse(&args(line)).unwrap(),
+                Command::Resident(command),
+                "{line}"
+            );
+        }
         assert_eq!(parse(&args("sheets")).unwrap(), Command::Sheets);
         assert_eq!(parse(&args("package")).unwrap(), Command::Package);
         assert_eq!(
@@ -410,6 +435,8 @@ mod tests {
             "test --quick --quick",
             "package --release",
             "site --fast",
+            "resident",
+            "resident restart",
             "slot",
             "slot open",
             "slot close",
