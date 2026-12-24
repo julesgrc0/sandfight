@@ -231,7 +231,7 @@ fn replay(root: &Path) -> Result<Vec<Measure>> {
     let reference = format!("refs/heads/{BRANCH}");
     if !git(root, &["for-each-ref", &reference])?.is_empty() {
         bail!(
-            "la branche {BRANCH} existe déjà, sans doute après un passage interrompu : la supprimer avec cargo xtask slot close {BRANCH} puis git branch -D {BRANCH}"
+            "la branche {BRANCH} existe déjà, sans doute après un passage interrompu : lancer git restore . dans son emplacement (voir cargo xtask slot list), puis cargo xtask slot close {BRANCH} et git branch -D {BRANCH}"
         );
     }
     let start = Instant::now();

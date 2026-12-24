@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import { chromium, type Browser } from 'playwright';
 import { join } from 'node:path';
 
 const [folder, file, query] = process.argv.slice(2);
@@ -67,12 +67,13 @@ const server = Bun.serve({
 	}
 });
 
-const browser = await chromium.launch({
-	executablePath: process.env.CHROMIUM_PATH || undefined,
-	args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader']
-});
+let browser: Browser | undefined;
 
 try {
+	browser = await chromium.launch({
+		executablePath: process.env.CHROMIUM_PATH || undefined,
+		args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader']
+	});
 	const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 	const failed = new Promise<never>((_, reject) => {
 		page.on('console', (message) => {
@@ -95,6 +96,6 @@ try {
 	console.error(error instanceof Error ? error.message : String(error));
 	process.exitCode = 1;
 } finally {
-	await browser.close();
+	await browser?.close();
 	server.stop(true);
 }

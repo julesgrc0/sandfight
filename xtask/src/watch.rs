@@ -41,12 +41,16 @@ pub fn watch(shop: &mut impl Workshop) -> Result<()> {
                     "web : reconstruit en {}",
                     seconds_text(start.elapsed().as_secs_f64())
                 )),
-                Err(error) => shop.report(&format!("web : {error:#}")),
+                Err(error) => shop.report(&failure_line(&error)),
             }
             built = current.clone();
         }
         previous = current;
     }
+}
+
+fn failure_line(error: &anyhow::Error) -> String {
+    format!("web : {error:#}")
 }
 
 fn record(path: PathBuf, found: &mut Survey) {
@@ -141,7 +145,10 @@ pub fn run() -> Result<()> {
     site::ensure_site(&site)?;
     run_step(bun()?.arg("install"), "bun install")?;
     let first = survey(&root);
-    rebuild(&site)?;
+    web::find_emsdk()?;
+    if let Err(error) = rebuild(&site) {
+        println!("{}", failure_line(&error));
+    }
     let server = bun()?
         .args(["run", "dev"])
         .spawn()

@@ -4,10 +4,13 @@ use anyhow::{Result, bail};
 
 use super::report::{Item, Report};
 
-const COMPARED_INFO: [(&str, &str); 3] = [
-    ("scenario", "scénario"),
-    ("taille", "taille"),
-    ("plateforme", "plateforme"),
+const COMPARED_INFO: [(&str, &str, &str); 6] = [
+    ("scenario", "scénario", "inconnu"),
+    ("taille", "taille", "inconnu"),
+    ("plateforme", "plateforme", "inconnu"),
+    ("reseau", "réseau", "aucun"),
+    ("role", "rôle", "aucun"),
+    ("graine", "graine", "inconnu"),
 ];
 const SIGNIFICANT_NS: f64 = 50_000.0;
 pub const WORK: &str = "travail par image";
@@ -55,21 +58,25 @@ fn work(report: &Report) -> Side {
     }
 }
 
-fn warnings(before: &Report, after: &Report) -> Vec<String> {
-    let get = |report: &Report, key: &str| {
-        report
-            .info
-            .iter()
-            .find(|(known, _)| known == key)
-            .map_or_else(|| "inconnu".to_string(), |(_, value)| value.clone())
-    };
-    COMPARED_INFO
+fn info<'a>(report: &'a Report, key: &str) -> Option<&'a str> {
+    report
+        .info
         .iter()
-        .filter_map(|&(key, name)| {
-            let (old, new) = (get(before, key), get(after, key));
-            (old != new).then(|| format!("attention : {name} différent, {old} puis {new}"))
-        })
-        .collect()
+        .find(|(known, _)| known == key)
+        .map(|(_, value)| value.as_str())
+}
+
+fn warnings(before: &Report, after: &Report) -> Vec<String> {
+    let differences = COMPARED_INFO.iter().filter_map(|&(key, name, missing)| {
+        let old = info(before, key).unwrap_or(missing);
+        let new = info(after, key).unwrap_or(missing);
+        (old != new).then(|| format!("attention : {name} différent, {old} puis {new}"))
+    });
+    let incomplete = [before, after]
+        .into_iter()
+        .filter_map(|report| info(report, "incomplet"))
+        .map(|reached| format!("attention : enregistrement incomplet, {reached}"));
+    differences.chain(incomplete).collect()
 }
 
 fn rows(before: &Report, after: &Report) -> Vec<Row> {
@@ -275,5 +282,44 @@ mod tests {
         );
         assert!(diff.verdict().is_ok());
         assert!(text::diff(&diff).starts_with("attention : scénario"));
+    }
+
+    fn warned(before: &[(&'static str, &str)], after: &[(&'static str, &str)]) -> Vec<String> {
+        let report = |info: &[(&'static str, &str)]| {
+            let builder = info.iter().fold(Builder::new(), |builder, &(key, value)| {
+                builder.info(key, value)
+            });
+            let recording = builder.frame(1, span("image", 10_000, vec![])).build();
+            Report::of(&recording, &Timeline::of(&recording))
+        };
+        Diff::of(&report(before), &report(after), 10).warnings
+    }
+
+    #[test]
+    fn a_local_match_compared_to_an_online_one_is_announced() {
+        assert_eq!(
+            warned(&[], &[("reseau", "moyen"), ("role", "invite")]),
+            [
+                "attention : réseau différent, aucun puis moyen",
+                "attention : rôle différent, aucun puis invite"
+            ]
+        );
+    }
+
+    #[test]
+    fn different_seeds_are_announced() {
+        assert_eq!(
+            warned(&[("graine", "1")], &[("graine", "2")]),
+            ["attention : graine différent, 1 puis 2"]
+        );
+    }
+
+    #[test]
+    fn an_incomplete_side_is_announced() {
+        let cut = [("incomplet", "tick 312 sur 1200")];
+        let announced = "attention : enregistrement incomplet, tick 312 sur 1200";
+        assert_eq!(warned(&cut, &[]), [announced]);
+        assert_eq!(warned(&[], &cut), [announced]);
+        assert_eq!(warned(&cut, &cut), [announced, announced]);
     }
 }
