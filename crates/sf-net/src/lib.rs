@@ -1,4 +1,5 @@
 mod code;
+mod conditions;
 mod link;
 mod memory;
 mod rtc;
@@ -8,6 +9,7 @@ mod transport;
 mod wire;
 
 pub use code::{CODE_ALPHABET, CODE_LEN, CodeError, PEER_PREFIX, RoomCode};
+pub use conditions::{Conditions, LinkProfile};
 pub use link::{JoinLink, LinkError};
 pub use memory::{MemoryNetwork, MemoryTransport, Traffic};
 #[cfg(feature = "native-rtc")]
