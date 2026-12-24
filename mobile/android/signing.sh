@@ -8,7 +8,7 @@ for name in "${names[@]}"; do
 done
 
 if ((${#missing[@]} == ${#names[@]})); then
-    echo "::warning::Secrets de signature Android absents : APK signé avec la clé de débogage du runner, une mise à jour par-dessus une version installée sera refusée par Android."
+    echo "::notice::Secrets de signature Android absents : APK signé avec la clé publique du dépôt."
     exit 0
 fi
 

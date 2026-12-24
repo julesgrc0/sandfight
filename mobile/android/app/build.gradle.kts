@@ -27,6 +27,12 @@ android {
     }
 
     signingConfigs {
+        create("shared") {
+            storeFile = rootProject.file("public.keystore")
+            storePassword = "sandfight"
+            keyAlias = "sandfight"
+            keyPassword = "sandfight"
+        }
         if (releaseKeystore != null) {
             create("distribution") {
                 storeFile = rootProject.file("../..").resolve(releaseKeystore)
@@ -38,10 +44,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("shared")
+        }
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName(
-                if (releaseKeystore != null) "distribution" else "debug"
+                if (releaseKeystore != null) "distribution" else "shared"
             )
         }
     }
