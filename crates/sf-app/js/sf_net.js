@@ -404,6 +404,47 @@ addToLibrary({
     return pending;
   },
 
+  $SFTAPS: {
+    pending: [],
+    canvas: null,
+    limit: 8,
+    remember(event) {
+      const bounds = SFTAPS.canvas.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) {
+        return;
+      }
+      for (const touch of event.changedTouches) {
+        SFTAPS.pending.push({
+          id: touch.identifier | 0,
+          x: (touch.clientX - bounds.left) / bounds.width,
+          y: (touch.clientY - bounds.top) / bounds.height,
+        });
+      }
+      SFTAPS.pending.splice(0, SFTAPS.pending.length - SFTAPS.limit);
+    },
+    watch() {
+      const canvas = Module['canvas'];
+      if (!canvas || SFTAPS.canvas === canvas) {
+        return;
+      }
+      SFTAPS.canvas = canvas;
+      canvas.addEventListener('touchstart', (event) => SFTAPS.remember(event), { passive: true });
+    },
+  },
+
+  sf_touch_downs__deps: ['$SFTAPS'],
+  sf_touch_downs__sig: 'ippi',
+  sf_touch_downs: (ids, positions, capacity) => {
+    SFTAPS.watch();
+    const taken = SFTAPS.pending.splice(0).slice(-capacity);
+    taken.forEach((tap, index) => {
+      HEAP32[(ids >> 2) + index] = tap.id;
+      HEAPF32[(positions >> 2) + index * 2] = tap.x;
+      HEAPF32[(positions >> 2) + index * 2 + 1] = tap.y;
+    });
+    return taken.length;
+  },
+
   sf_safe_insets__sig: 'vp',
   sf_safe_insets: (sides) => {
     const measured = window.sandfightSafeArea ? window.sandfightSafeArea() : [];

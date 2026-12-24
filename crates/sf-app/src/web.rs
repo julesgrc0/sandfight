@@ -4,6 +4,7 @@ use crate::hardware::Hardware;
 use crate::layout::Insets;
 use crate::resize::ResizeGate;
 use crate::text_bridge::{NativeField, NativeText, decode_text, encode_fields};
+use crate::touch::{MAX_TOUCH_DOWNS, TouchPoint};
 use std::ffi::{CStr, CString, c_char};
 use std::os::raw::{c_int, c_void};
 use std::path::PathBuf;
@@ -19,6 +20,7 @@ unsafe extern "C" {
     fn sf_user_gestured() -> c_int;
     fn sf_keyboard_declared() -> c_int;
     fn sf_wheel_delta() -> f32;
+    fn sf_touch_downs(ids: *mut i32, positions: *mut f32, capacity: c_int) -> c_int;
     fn sf_safe_insets(sides: *mut f32);
     fn sf_text_available() -> c_int;
     fn sf_text_show(fields: *const c_char);
@@ -76,6 +78,32 @@ fn page_string(read: unsafe extern "C" fn(*mut u8, c_int) -> c_int) -> String {
 
 pub fn wheel_delta(_fallback: f32) -> f32 {
     unsafe { sf_wheel_delta() }
+}
+
+pub fn take_touch_downs() -> Vec<TouchPoint> {
+    let mut ids = [0_i32; MAX_TOUCH_DOWNS];
+    let mut positions = [0.0_f32; MAX_TOUCH_DOWNS * 2];
+    let written = unsafe {
+        sf_touch_downs(
+            ids.as_mut_ptr(),
+            positions.as_mut_ptr(),
+            MAX_TOUCH_DOWNS as c_int,
+        )
+    };
+    let (width, height) = unsafe {
+        (
+            raylib::ffi::GetScreenWidth() as f32,
+            raylib::ffi::GetScreenHeight() as f32,
+        )
+    };
+    ids.iter()
+        .zip(positions.chunks_exact(2))
+        .take(written.max(0) as usize)
+        .map(|(id, share)| TouchPoint {
+            id: *id,
+            position: (share[0] * width, share[1] * height),
+        })
+        .collect()
 }
 
 pub fn safe_insets(_screen: (i32, i32)) -> Insets {

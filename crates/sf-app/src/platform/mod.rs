@@ -27,7 +27,7 @@ pub use crate::text_bridge::{NativeField, NativeText};
 pub use system::{
     copy_text, data_dir, hardware, hide_text_fields, initial_window_size, leave, pointer_coarse,
     read_text_fields, safe_insets, share_base, show_text_fields, take_launch_link,
-    text_fields_available, wheel_delta,
+    take_touch_downs, text_fields_available, wheel_delta,
 };
 
 #[cfg(target_os = "android")]

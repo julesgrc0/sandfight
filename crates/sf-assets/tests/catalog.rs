@@ -10,7 +10,7 @@ const EXPECTED: [ExpectedSprite; 109] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
-    (SpriteId::UnitFall, "unit_fall", (8, 10), 1, true),
+    (SpriteId::UnitFall, "unit_fall", (8, 10), 4, true),
     (SpriteId::UnitAim, "unit_aim", (8, 10), 1, true),
     (SpriteId::UnitHurt, "unit_hurt", (8, 10), 1, true),
     (SpriteId::UnitVictory, "unit_victory", (8, 10), 2, true),
@@ -171,7 +171,7 @@ const EXPECTED: [ExpectedSprite; 109] = [
     (SpriteId::ProjShard, "proj_shard", (2, 2), 1, false),
     (SpriteId::CrateWeapon, "crate_weapon", (9, 9), 1, false),
     (SpriteId::CrateHealth, "crate_health", (9, 9), 1, false),
-    (SpriteId::Parachute, "parachute", (11, 7), 1, false),
+    (SpriteId::Parachute, "parachute", (14, 8), 4, false),
     (SpriteId::Crosshair, "crosshair", (7, 7), 1, true),
     (SpriteId::Smoke, "smoke", (7, 7), 4, false),
     (SpriteId::Spark, "spark", (3, 3), 2, false),
@@ -378,6 +378,29 @@ fn frames_differ() {
             let next = catalog.render(id, frame + 1, Team::Red);
             assert_ne!(current, next, "{} {frame}", id.name());
         }
+    }
+}
+
+fn opaque_columns(id: SpriteId, frame: usize, row: u32) -> Vec<u32> {
+    let catalog = Catalog::load();
+    let sprite = catalog.sprite(id);
+    (0..sprite.width)
+        .filter(|&x| sprite.frames[frame][(row * sprite.width + x) as usize] != Pixel::Clear)
+        .collect()
+}
+
+#[test]
+fn the_parachute_strings_end_above_the_hands() {
+    for frame in 0..4 {
+        assert_eq!(opaque_columns(SpriteId::Parachute, frame, 7), [3, 10]);
+    }
+}
+
+#[test]
+fn a_falling_unit_keeps_its_hands_up_on_the_strings() {
+    for frame in 0..4 {
+        let columns = opaque_columns(SpriteId::UnitFall, frame, 0);
+        assert!(columns.contains(&0) && columns.contains(&7), "{frame}");
     }
 }
 

@@ -24,6 +24,7 @@ use crate::dev::sprite_view::{FrameContext, LeaveChoice, ViewEvent, draw_leave_d
 use crate::dialog::{
     LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, draw_choice_dialog, link_question_layout,
 };
+use crate::director::Director;
 use crate::draw_stats::{self, Category, CountingDraw};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
@@ -291,6 +292,7 @@ struct MatchRun {
     drag: DragTracker,
     intent: CameraIntent,
     auto_zoom: AutoZoom,
+    director: Director,
     pointer: PointerGesture,
     hud_anim: HudAnim,
     seen_round: u32,
@@ -429,6 +431,7 @@ impl MatchRun {
         self.drag = DragTracker::default();
         self.intent = CameraIntent::default();
         self.auto_zoom = AutoZoom::default();
+        self.director.reset();
         self.pointer = PointerGesture::default();
         self.hud_anim.snap();
         self.grid.invalidate();
@@ -455,6 +458,7 @@ impl MatchRun {
             hud_anim: &mut self.hud_anim,
         }
         .clear();
+        self.director.reset();
         self.grid.invalidate();
         let Some(game) = self.source.as_ref().and_then(MatchSource::game) else {
             return;
@@ -1259,6 +1263,7 @@ impl App {
             drag: DragTracker::default(),
             intent: CameraIntent::default(),
             auto_zoom: AutoZoom::default(),
+            director: Director::default(),
             pointer: PointerGesture::default(),
             hud_anim: HudAnim::new(),
             seen_round: 1,
@@ -1331,6 +1336,7 @@ impl App {
             || back;
         self.poll_pad();
         self.detect_hardware();
+        self.touch.gather_taps(platform::take_touch_downs());
         self.touch
             .set_zoom_sensitivity(self.settings.zoom_sensitivity);
         if !matches!(
@@ -2632,9 +2638,11 @@ impl App {
 
         let mut key_pan = (0.0, 0.0);
         let mut wheel = 0.0;
+        let mut pinch = None;
         for command in commands(&input, over_ui) {
             match command {
                 Command::Zoom(amount) => wheel = amount,
+                Command::Pinch(ratio) => pinch = Some(ratio),
                 Command::PanScreen(dx, dy) => self.camera.pan_screen((dx, dy)),
                 Command::PanCells(dx, dy) => {
                     key_pan.0 += dx / ARROW_PAN_CELLS;
@@ -2648,10 +2656,13 @@ impl App {
                 Command::BrushSmaller => self.brush.smaller(),
             }
         }
-        let wheel_steps = self.wheel_steps(wheel, &input, dt);
+        let wheel_steps = self.wheel_steps(wheel, dt);
         if wheel_steps != 0 {
             self.camera
                 .zoom_by(wheel_steps, viewport_mouse, viewport_size);
+        }
+        if let Some(ratio) = pinch {
+            self.camera.pinch(ratio, viewport_mouse, viewport_size);
         }
         self.camera.step(
             motion_dt(dt, self.settings.graphics.animations),
@@ -2808,10 +2819,10 @@ impl App {
         outcome
     }
 
-    fn wheel_steps(&mut self, wheel: f32, input: &FrameInput, dt: f32) -> i32 {
-        let sensitivity = input.zoom_sensitivity(self.settings.zoom_sensitivity);
-        let amount = zoom_amount(wheel, self.device_wheel, input.pinched);
-        self.zoom_wheel.push(amount, sensitivity, dt)
+    fn wheel_steps(&mut self, wheel: f32, dt: f32) -> i32 {
+        let amount = zoom_amount(wheel, self.device_wheel);
+        self.zoom_wheel
+            .push(amount, self.settings.zoom_sensitivity, dt)
     }
 
     fn play_click(&self) {
@@ -2938,18 +2949,23 @@ impl App {
             input.mouse.1 - ui.viewport.y as f32,
         );
         let mut wheel = 0.0;
+        let mut pinch = None;
         for command in commands(&input, over_ui) {
             match command {
                 Command::Zoom(amount) => wheel = amount,
+                Command::Pinch(ratio) => pinch = Some(ratio),
                 Command::PanScreen(dx, dy) => run.camera.pan_screen((dx, dy)),
                 Command::ToggleStats => self.toggle_stats(),
                 _ => {}
             }
         }
-        let wheel_steps = self.wheel_steps(wheel, &input, dt);
+        let wheel_steps = self.wheel_steps(wheel, dt);
         if wheel_steps != 0 {
             run.camera
                 .zoom_by(wheel_steps, viewport_mouse, viewport_size);
+        }
+        if let Some(ratio) = pinch {
+            run.camera.pinch(ratio, viewport_mouse, viewport_size);
         }
         let key_zoom = run.controls.zoom_steps(&input);
         if key_zoom != 0 {
@@ -3252,11 +3268,13 @@ impl App {
         run.pan_idle += dt;
         let mut panned = false;
         let mut wheel = 0.0;
+        let mut pinch = None;
         self.zoom_wheel
             .follow_menu(run.controls.menu_open() || run.chat.is_open());
         for command in commands(&input, false) {
             match command {
                 Command::Zoom(amount) => wheel = amount,
+                Command::Pinch(ratio) => pinch = Some(ratio),
                 Command::PanScreen(dx, dy) => {
                     run.camera.pan_screen((dx, dy));
                     run.pan_idle = 0.0;
@@ -3269,10 +3287,18 @@ impl App {
                 _ => {}
             }
         }
-        let wheel_steps = self.wheel_steps(wheel, &input, dt);
+        let wheel_steps = self.wheel_steps(wheel, dt);
         let mut zoomed = wheel_steps != 0;
         let source = ZoomSource::Wheel;
         if zoom_camera(&mut run.camera, wheel_steps, source, input.mouse, screen) {
+            run.pan_idle = 0.0;
+        }
+        let over_playground = playground_layout
+            .as_ref()
+            .is_some_and(|layout| layout.panel.contains(input.mouse));
+        if let Some(ratio) = pinch.filter(|_| !over_playground) {
+            run.camera.pinch(ratio, input.mouse, screen);
+            zoomed = true;
             run.pan_idle = 0.0;
         }
         let over_bar = bar.contains(input.mouse) || chat_was_open;
@@ -3455,6 +3481,7 @@ impl App {
                 rewound |= starts_second_action(&events);
             }
             run.reactions.observe(&events[visible..], source.game()?);
+            run.director.observe(&events[visible..], source.game()?);
             for event in events.into_iter().skip(visible) {
                 match event {
                     GameEvent::Beam { from, to, .. } => {
@@ -3659,10 +3686,25 @@ impl App {
             CameraMode::Player(_) => false,
         };
         let reframes = auto_view && !on_unit;
+        run.director.update(
+            game,
+            if graphics.animations {
+                follow_dt
+            } else {
+                world_dt
+            },
+        );
+        let directing = watching && run.spectator.mode() == CameraMode::Auto;
         let lowest = Camera::lowest_level(world_size, screen, bounded);
         let preferred = run.auto_zoom.preferred(run.camera.level);
         let wanted = reframes
-            .then(|| plane_framing(game, screen, preferred, lowest))
+            .then(|| {
+                plane_framing(game, screen, preferred, lowest).or_else(|| {
+                    run.director
+                        .damage_framing(game, screen, preferred, lowest)
+                        .filter(|_| directing)
+                })
+            })
             .flatten()
             .map(|framing| framing.level);
         if let Some(level) = run.auto_zoom.update(wanted, run.camera.level, zoomed)
@@ -3672,6 +3714,12 @@ impl App {
         }
         let framed = (reframes && !manual_pan)
             .then(|| plane_framing(game, screen, run.camera.level, run.camera.level))
+            .flatten();
+        let damage = (directing && !manual_pan && framed.is_none())
+            .then(|| {
+                run.director
+                    .damage_framing(game, screen, run.camera.level, run.camera.level)
+            })
             .flatten();
         let focus = match (watched, framed) {
             _ if on_unit => {
@@ -3686,6 +3734,7 @@ impl App {
             }
             (Some(target), _) if !manual_pan => run.follow.update_to(target, follow_dt),
             (_, Some(framing)) => run.follow.frame(game, framing, follow_dt),
+            _ if let Some(framing) = damage => run.follow.update_to(framing.focus, follow_dt),
             _ => run
                 .follow
                 .update(game, follow_dt, manual_pan, run.camera.center, lead),
@@ -3713,6 +3762,7 @@ impl App {
             run.motion.clear();
             run.ripples.clear();
             run.reactions.clear();
+            run.director.reset();
         }
         if !graphics.animations {
             run.hud_anim.snap();
