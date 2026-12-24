@@ -14,8 +14,4 @@ impl SplitMix64 {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     }
-
-    pub fn up_to_inclusive(&mut self, max: u32) -> u32 {
-        (self.next_u64() % (u64::from(max) + 1)) as u32
-    }
 }
