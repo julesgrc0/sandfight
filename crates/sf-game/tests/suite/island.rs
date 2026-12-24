@@ -58,12 +58,13 @@ fn supply_crates_fall_on_the_island() {
                 TickInput::default()
             };
             game.step(&input);
-            let (first, last) = land_span(game.world());
+            let mut span = None;
             for flyover in game.flyovers() {
                 for cargo in &flyover.cargo {
                     if let Cargo::Crate { x, .. } = *cargo
                         && checked.insert((flyover.started, x))
                     {
+                        let (first, last) = *span.get_or_insert_with(|| land_span(game.world()));
                         assert!(
                             x >= first.max(margin)
                                 && x <= last.min(game.world().width() - 1 - margin),
