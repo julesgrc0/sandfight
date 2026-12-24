@@ -18,6 +18,9 @@ log.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+sf-net = { workspace = true, features = ["native-rtc", "relay"] }
+sf-signal.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

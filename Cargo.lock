@@ -2731,8 +2731,10 @@ dependencies = [
  "sf-game",
  "sf-net",
  "sf-profile",
+ "sf-signal",
  "sf-sim",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]

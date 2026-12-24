@@ -16,6 +16,25 @@ pub struct LinkProfile {
     pub bytes_per_second: Option<u32>,
 }
 
+const fn link(latency_ms: f64, jitter_ms: f64, loss: f64) -> LinkProfile {
+    LinkProfile {
+        latency_ms,
+        jitter_ms,
+        loss,
+        burst: 0.0,
+        duplicate: 0.0,
+        reorder: 0.0,
+        bytes_per_second: None,
+    }
+}
+
+pub const NAMED_PROFILES: [(&str, LinkProfile); 4] = [
+    ("local", link(0.0, 0.0, 0.0)),
+    ("bon", link(50.0, 10.0, 0.0)),
+    ("moyen", link(50.0, 10.0, 0.02)),
+    ("mauvais", link(150.0, 20.0, 0.05)),
+];
+
 fn clamped(value: f64, max: f64) -> f64 {
     if value.is_nan() {
         0.0
@@ -30,12 +49,14 @@ fn micros(ms: f64) -> u64 {
 
 impl LinkProfile {
     pub fn new(latency_ms: f64, jitter_ms: f64, loss: f64) -> LinkProfile {
-        LinkProfile {
-            latency_ms,
-            jitter_ms,
-            loss,
-            ..LinkProfile::default()
-        }
+        link(latency_ms, jitter_ms, loss)
+    }
+
+    pub fn named(name: &str) -> Option<LinkProfile> {
+        NAMED_PROFILES
+            .iter()
+            .find(|(known, _)| *known == name)
+            .map(|(_, profile)| *profile)
     }
 
     pub fn cut(self) -> LinkProfile {

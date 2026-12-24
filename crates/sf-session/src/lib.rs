@@ -1,6 +1,7 @@
 mod client;
 mod host;
 mod protocol;
+pub mod stress;
 
 pub use client::{ClientPhase, ClientSession};
 pub use host::{HostPhase, HostSession};
