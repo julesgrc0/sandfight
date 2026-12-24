@@ -1,7 +1,7 @@
 use sf_core::{IRect, IVec2};
 use sf_game::{
     Bot, BotLevel, Buttons, Command, Game, GameEvent, GameSettings, Memory, Personality, Phase,
-    Posture, Rival, TickInput, TurnPlan, WeaponKind,
+    Posture, Rival, TickInput, TimeStage, TurnPlan, WeaponKind,
 };
 use sf_sim::{Material, World};
 
@@ -184,7 +184,7 @@ fn weapons_shape_the_posture() {
             .iter()
             .map(|&weapon| shot(&game, 1, weapon))
             .collect();
-        memory_of(&game, &events).posture(20)
+        memory_of(&game, &events).posture(20, &game)
     };
     let base = Posture {
         sight_cover: 20,
@@ -224,7 +224,7 @@ fn weapons_shape_the_posture() {
         }
     );
     let own = memory_of(&game, &vec![shot(&game, 0, Rifle); 4]);
-    assert_eq!(own.posture(0), Posture::default());
+    assert_eq!(own.posture(0, &game), Posture::default());
 }
 
 fn moves_of(plan: &TurnPlan) -> bool {
@@ -318,4 +318,32 @@ fn discarded_futures_teach_nothing() {
     );
     assert_eq!(memory.rival(1), Rival::default());
     assert!(!memory.spotted());
+}
+
+#[test]
+fn only_the_chosen_future_is_remembered() {
+    let game = duel_game();
+    let split = |chosen: u8| {
+        memory_of(
+            &game,
+            &[
+                GameEvent::TimePillTaken {
+                    unit: unit_of(&game, 0),
+                },
+                hit(&game, 0, 1, 30),
+                GameEvent::TimeRewound {
+                    stage: TimeStage::Second,
+                },
+                hit(&game, 0, 2, 10),
+                GameEvent::TimeRewound {
+                    stage: TimeStage::Choice,
+                },
+                GameEvent::FutureChosen { index: chosen },
+            ],
+        )
+    };
+    assert_eq!(split(0).rival(1).hurt_me, 30);
+    assert_eq!(split(0).rival(2).hurt_me, 0);
+    assert_eq!(split(1).rival(1).hurt_me, 0);
+    assert_eq!(split(1).rival(2).hurt_me, 10);
 }

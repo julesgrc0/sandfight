@@ -4,7 +4,7 @@ use crate::bot::{
     simulated_ticks_last_plan,
 };
 use crate::bot_forecast::FORECAST_MAX_TICKS;
-use crate::bot_memory::{BASE_PRIORITY, TRACKED_PLAYERS};
+use crate::bot_memory::{BASE_PRIORITY, Memory, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
 use crate::bot_planner::{
     KEPT_PER_DESTINATION, PlanJob, PlanOptions, Planner, lowest_danger, shot_is_safe,
@@ -2560,4 +2560,34 @@ fn a_fresh_bot_lets_go_of_a_rope_it_did_not_throw() {
         }
         assert!(duel.game.rope().is_none(), "{level:?}");
     }
+}
+
+#[test]
+fn posture_forgets_the_rivals_that_are_out() {
+    let mut duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 260, y: 0 },
+        rocket_only(),
+        100,
+    );
+    let rival = duel
+        .game
+        .units()
+        .iter()
+        .position(|unit| unit.player != duel.subject)
+        .expect("a rival");
+    let fired = GameEvent::WeaponFired {
+        unit: duel.game.units()[rival].id,
+        weapon: WeaponKind::Rifle,
+    };
+    let mut memory = Memory::default();
+    memory.observe(
+        duel.subject,
+        &[fired.clone(), fired.clone(), fired],
+        &duel.game,
+    );
+    assert!(memory.posture(0, &duel.game).sight_cover > 0);
+    duel.game.units[rival].alive = false;
+    assert_eq!(memory.posture(0, &duel.game).sight_cover, 0);
 }

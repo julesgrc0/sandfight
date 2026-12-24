@@ -825,7 +825,9 @@ impl Bot {
                     self.personality.traits().grudge_percent,
                 ),
                 spotted: self.opponents.spotted() && !self.turn.replanned && !self.turn.grappled,
-                posture: self.opponents.posture(self.personality.traits().cover),
+                posture: self
+                    .opponents
+                    .posture(self.personality.traits().cover, game),
                 recent: self.log.occurrences(),
             };
             self.turn.job = PlanJob::new(game, self.level, self.personality, options);
@@ -1012,7 +1014,9 @@ impl Bot {
         let mut terrain = game.world().clone();
         terrain.clear_bodies();
         let mut environment = Environment::new(game, &terrain);
-        environment.posture = self.opponents.posture(self.personality.traits().cover);
+        environment.posture = self
+            .opponents
+            .posture(self.personality.traits().cover, game);
         let mut threats = environment.predicted_threats(game.projectiles(), MAX_SIM_TICKS);
         threats.extend(self.bomb_threat(unit.center()));
         let clones = Self::clone_blasts(game, &environment);
