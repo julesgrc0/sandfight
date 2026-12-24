@@ -50,7 +50,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
 | `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
 | `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |
-| `xtask` | `cargo xtask ci / test / slot / web / site / bench-dev / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec registre des binaires verts (`suite/`), espaces de travail permanents (`slot.rs`), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), lecture des enregistrements (`profile/`) |
+| `xtask` | `cargo xtask ci / test / slot / web / site / bench-dev / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec registre des binaires verts (`suite/`), espaces de travail permanents (`slot/`, dont le `target` d'un emplacement neuf est une copie liée du plus proche), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), lecture des enregistrements (`profile/`) |
 
 ## Cycle de vie de l'application et des écrans
 

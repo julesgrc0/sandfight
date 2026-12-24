@@ -1,8 +1,11 @@
 mod clone;
 
+use std::collections::BTreeMap;
 use std::fs::{self, File};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context, Result, bail};
 
@@ -12,6 +15,9 @@ use crate::run::{TEST_BUILD, cargo, run_step, workspace_root};
 use clone::{Cloned, PARTIAL, align_dates, clone_target};
 
 pub const SLOT_COUNT: usize = 4;
+
+const KEPT_PER_CRATE: usize = 3;
+const SWEPT_AFTER: Duration = Duration::from_secs(6 * 60 * 60);
 
 const CALLER_REPOSITORY: [&str; 6] = [
     "GIT_DIR",
@@ -124,6 +130,9 @@ pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
     read(git(&primary).args(["worktree", "prune"]))?;
     let all = slots(&primary)?;
     if let Some(path) = checkout_of(&primary, branch)? {
+        if all.iter().any(|slot| same_directory(&slot.path, &path)) {
+            tidy(&path);
+        }
         return Ok(path);
     }
     let local = has_reference(&primary, &format!("refs/heads/{branch}"))?;
@@ -151,6 +160,7 @@ pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
     if created {
         seed(&primary, &all, &path);
     }
+    tidy(&path);
     Ok(path)
 }
 
@@ -206,7 +216,84 @@ fn move_free_slot(primary: &Path, number: usize, base: &str) -> Result<Option<Pa
     };
     read(git(&slot.path).args(["switch", "--detach", base]))?;
     seed(primary, &slots(primary)?, &slot.path);
+    tidy(&slot.path);
     Ok(Some(slot.path))
+}
+
+pub fn sweep(target: &Path, now: SystemTime) -> Result<u64> {
+    let mut folders = vec![target.join("debug/incremental")];
+    for entry in listed(target)? {
+        folders.push(entry.path().join("debug/incremental"));
+    }
+    let mut freed = 0;
+    for folder in folders {
+        freed += sweep_incremental(&folder, now)?;
+    }
+    Ok(freed)
+}
+
+fn listed(folder: &Path) -> Result<Vec<fs::DirEntry>> {
+    let unreadable = || format!("impossible de lire {}", folder.display());
+    match fs::read_dir(folder) {
+        Ok(entries) => entries.collect::<io::Result<_>>().with_context(unreadable),
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            Ok(Vec::new())
+        }
+        Err(error) => Err(error).with_context(unreadable),
+    }
+}
+
+fn sweep_incremental(folder: &Path, now: SystemTime) -> Result<u64> {
+    let mut crates: BTreeMap<String, Vec<(SystemTime, PathBuf)>> = BTreeMap::new();
+    for entry in listed(folder)? {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some((crate_name, _)) = name.rsplit_once('-') else {
+            continue;
+        };
+        if let Ok(date) = entry.metadata().and_then(|metadata| metadata.modified()) {
+            let builds = crates.entry(crate_name.to_string()).or_default();
+            builds.push((date, entry.path()));
+        }
+    }
+    let mut freed = 0;
+    for mut builds in crates.into_values() {
+        builds.sort_by(|left, right| right.cmp(left));
+        for (date, path) in builds.into_iter().skip(KEPT_PER_CRATE) {
+            let old = now.duration_since(date).is_ok_and(|age| age > SWEPT_AFTER);
+            if old {
+                let size = folder_size(&path);
+                if fs::remove_dir_all(&path).is_ok() {
+                    freed += size;
+                }
+            }
+        }
+    }
+    Ok(freed)
+}
+
+fn folder_size(folder: &Path) -> u64 {
+    let Ok(entries) = fs::read_dir(folder) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .map(|entry| match entry.metadata() {
+            Ok(metadata) if metadata.is_dir() => folder_size(&entry.path()),
+            Ok(metadata) => metadata.len(),
+            Err(_) => 0,
+        })
+        .sum()
+}
+
+fn tidy(slot: &Path) {
+    if let Err(error) = sweep(&slot.join("target"), SystemTime::now()) {
+        eprintln!("nettoyage impossible : {error:#}");
+    }
 }
 
 pub fn git(directory: &Path) -> Command {
@@ -699,6 +786,59 @@ mod tests {
         assert_eq!(marker(&second), "one");
         let third = open(&root, "three", "main").unwrap();
         assert_eq!(marker(&third), "primary");
+        cleanup(&root);
+    }
+
+    fn session(target: &Path, folder: &str, name: &str, hours: u64, now: SystemTime) -> PathBuf {
+        let path = target.join(folder).join(name);
+        fs::create_dir_all(path.join("s")).unwrap();
+        fs::write(path.join("s/cache.bin"), [0; 10]).unwrap();
+        clone::set_modified(&path, now - Duration::from_secs(hours * 3600)).unwrap();
+        path
+    }
+
+    #[test]
+    fn the_sweep_keeps_three_builds_per_crate_and_everything_recent() {
+        let root = sandbox("sweep");
+        let target = root.join("target");
+        let now = SystemTime::now();
+        let debug = "debug/incremental";
+        let web = "wasm32-unknown-emscripten/debug/incremental";
+        let old = [7, 8, 9, 10, 11]
+            .map(|hours| session(&target, debug, &format!("sf_app-{hours}"), hours, now));
+        let recent = [1, 2, 3, 4, 5]
+            .map(|hours| session(&target, debug, &format!("sf_game-{hours}"), hours, now));
+        let other = [20, 21, 22, 23]
+            .map(|hours| session(&target, web, &format!("sf_app-{hours}"), hours, now));
+        fs::write(target.join("CACHEDIR.TAG"), "tag").unwrap();
+        assert_eq!(sweep(&target, now).unwrap(), 30);
+        assert_eq!(
+            old.map(|path| path.exists()),
+            [true, true, true, false, false]
+        );
+        assert_eq!(recent.map(|path| path.exists()), [true; 5]);
+        assert_eq!(other.map(|path| path.exists()), [true, true, true, false]);
+        assert_eq!(sweep(&root.join("absent"), now).unwrap(), 0);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn opening_a_slot_sweeps_its_target() {
+        let root = sandbox("tidy");
+        let first = open(&root, "a", "HEAD").unwrap();
+        let target = first.join("target");
+        let now = SystemTime::now();
+        let builds = [7, 8, 9, 10].map(|hours| {
+            session(
+                &target,
+                "debug/incremental",
+                &format!("x-{hours}"),
+                hours,
+                now,
+            )
+        });
+        open(&root, "a", "HEAD").unwrap();
+        assert_eq!(builds.map(|path| path.exists()), [true, true, true, false]);
         cleanup(&root);
     }
 
