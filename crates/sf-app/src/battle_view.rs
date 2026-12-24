@@ -44,6 +44,7 @@ use sf_game::{
     Flyover, FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
     Season, UNIT_HEIGHT, Unit, WeaponKind, cargo_bay_row, cargo_top, rope_center,
 };
+use sf_profile::Name;
 use sf_sim::Material;
 use std::cell::RefCell;
 
@@ -963,6 +964,7 @@ impl BattleView {
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         let mut overheads = Vec::new();
+        let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
             if unit.motion == UnitMotion::Aboard {
                 continue;
@@ -1115,6 +1117,7 @@ impl BattleView {
                 }
             }
         }
+        drop(units_draw);
         self.draw_walkers(d, ui, frame, &mut scratch.rows, &to_screen);
         for projectile in game.projectiles() {
             let id = projectile_sprite(projectile.weapon, projectile.shard);

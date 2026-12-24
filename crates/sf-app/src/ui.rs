@@ -39,6 +39,7 @@ use crate::zoom_sensitivity::{ZoomSensitivity, knob_side, slider_parts};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize, SeasonMode, TerrainMode};
+use sf_profile::Name;
 use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
 
@@ -500,6 +501,7 @@ impl UiResources {
         scale: i32,
         tint: Rgba,
     ) {
+        let _text = sf_profile::span(Name::Text);
         d.draw_text_ex(
             &self.font,
             text,

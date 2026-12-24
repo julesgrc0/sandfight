@@ -120,6 +120,7 @@ use sf_game::{
     Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TickInput, TimeStage, WIND_MAX,
 };
 use sf_net::SignalingServer;
+use sf_profile::Name;
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -137,6 +138,11 @@ const DEFAULT_PLAYER_NAME: &str = "Joueur";
 const NOTICE_SECONDS: f64 = 2.5;
 const PALETTE_MARGIN: i32 = 3;
 const PAD_CURSOR_SPEED: f32 = 500.0;
+const END_OF_IMAGE: Name = if IS_WEB {
+    Name::Present
+} else {
+    Name::ScreenWait
+};
 
 fn read_input(rl: &RaylibHandle) -> FrameInput {
     let mouse = rl.get_mouse_position();
@@ -587,6 +593,7 @@ pub struct App {
     bench_scenery: bool,
     menu_probe: Option<MenuProbe>,
     key_names: KeyNames,
+    images: u32,
     pub(crate) rl: RaylibHandle,
     thread: RaylibThread,
 }
@@ -720,6 +727,7 @@ impl App {
             bench_scenery: true,
             menu_probe: None,
             key_names: KeyNames::default(),
+            images: 0,
             rl,
             thread,
         };
@@ -1283,6 +1291,8 @@ impl App {
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
         draw_veil(&mut d, screen, veil);
+        let _end = sf_profile::span(END_OF_IMAGE);
+        drop(d);
     }
 
     fn unlock_audio(&mut self) {
@@ -1311,7 +1321,17 @@ impl App {
         }
     }
 
+    fn open_image(&mut self) -> Option<sf_profile::Span> {
+        if self.screen != Screen::Battle || self.link_question.is_some() {
+            return None;
+        }
+        self.images = self.images.wrapping_add(1);
+        Some(sf_profile::frame(self.images))
+    }
+
     pub fn frame(&mut self) {
+        let _image = self.open_image();
+        let mut part = sf_profile::phase(Name::Inputs);
         if std::mem::take(&mut self.stress_pending) {
             self.start_stress_match();
         }
@@ -1319,7 +1339,9 @@ impl App {
         if IS_MOBILE {
             self.follow_launch_link();
         }
+        part.next(Name::Backdrop);
         self.update_backdrop();
+        part.next(Name::Inputs);
         let window = screen_size(&self.rl);
         self.insets = platform::safe_insets(window).clamped(window);
         self.ui.set_insets(self.insets);
@@ -1348,6 +1370,7 @@ impl App {
         if !matches!(self.screen, Screen::Settings(_)) && self.settings_state.slider.release() {
             self.commit_settings();
         }
+        drop(part);
         match self.screen.clone() {
             _ if self.link_question.is_some() => self.frame_link_question(),
             Screen::Menu => self.frame_menu(),
@@ -3107,6 +3130,7 @@ impl App {
     }
 
     fn battle_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
+        let mut part = sf_profile::phase(Name::Inputs);
         if self.escape_pressed && !run.chat.is_open() {
             run.controls.forget_taps();
             self.blank_frame();
@@ -3438,6 +3462,7 @@ impl App {
         let mut rewound = std::mem::take(&mut run.rewound);
         run.controls
             .queue_commands(std::mem::take(&mut human.commands));
+        part.next(Name::Ticks);
         let ticks_started = self.rl.get_time();
         let mut ran = 0;
         for _ in 0..steps {
@@ -3553,6 +3578,8 @@ impl App {
             self.stats
                 .push_sim(sim_seconds as f32 * 1000.0 / ran as f32);
         }
+        sf_profile::counter(Name::TicksPerFrame, ran);
+        part.next(Name::Effects);
         let dirty = source.take_render_dirty();
         let dirty_overlay = self
             .playground
@@ -3636,6 +3663,7 @@ impl App {
             .season_banner
             .map(|(season, left)| (season, left - dt))
             .filter(|&(_, left)| left > 0.0);
+        part.next(Name::Camera);
         let alpha = if game.phase() == Phase::TimeChoice {
             0.0
         } else {
@@ -3775,12 +3803,14 @@ impl App {
             timer_is_urgent(game.phase_ticks_left()),
             run.controls.menu_open(),
         );
+        part.next(Name::Terrain);
         let upload_started = self.rl.get_time();
         run.grid
             .prepare_battle(battle_grid(game.settings(), self.bench_scenery));
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
+        part.next(Name::Scenery);
         let look = Look::resolve(game.season(), self.launch_theme);
         run.grid.set_look(look);
         self.battle
@@ -3924,6 +3954,8 @@ impl App {
                 draw: draw_stats::last_frame(),
             });
         }
+        draw_stats::report();
+        part.next(Name::WorldDraw);
         let local_turn = local_human_turn(&run.seats, source, game);
         let guide = run
             .aim_guide
@@ -3982,6 +4014,8 @@ impl App {
                 );
             }
         }
+        draw_stats::report();
+        part.next(Name::Hud);
         draw_stats::section(Category::Effects);
         let flash = run
             .effects
@@ -4105,6 +4139,13 @@ impl App {
             self.ui.draw_overlay(&mut d, origin, scale, &lines);
         }
         draw_veil(&mut d, screen, veil);
+        draw_stats::report();
+        part.next(Name::Batches);
+        if sf_profile::ENABLED {
+            drop(raw.begin_scissor_mode(0, 0, screen.0, screen.1));
+        }
+        part.next(END_OF_IMAGE);
+        drop(raw);
         outcome
     }
 
