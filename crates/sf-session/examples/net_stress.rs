@@ -29,6 +29,7 @@ const CAPACITY: usize = 1 << 16;
 const POLL_PAUSE: Duration = Duration::from_millis(1);
 const REGISTER_GUARD: Duration = Duration::from_secs(20);
 const DEFAULT_OUT: &str = "target/profils";
+const NEGLIGIBLE_BLOCKED_PERCENT: f64 = 1.0;
 
 thread_local! {
     static VIRTUAL_NS: Cell<u64> = const { Cell::new(0) };
@@ -366,7 +367,7 @@ struct Row {
     delay_mean: f64,
     delay_p95: u64,
     delay_max: u64,
-    lost: u32,
+    unanswered: u32,
     blocked_percent: f64,
     longest_ms: u64,
     worst_lag: u64,
@@ -406,7 +407,7 @@ fn row(scenario: &NetScenario, games: &[Played], seconds: u64) -> Row {
         delay_mean: delays.iter().sum::<u64>() as f64 / delays.len().max(1) as f64,
         delay_p95: percentile(&delays, 0.95),
         delay_max: percentile(&delays, 1.0),
-        lost: clients().map(|client| client.lost).sum(),
+        unanswered: clients().map(|client| client.unanswered).sum(),
         blocked_percent: clients().map(|client| client.blocked).sum::<u64>() as f64 * 100.0
             / samples.max(1) as f64,
         longest_ms: clients()
@@ -435,7 +436,7 @@ fn print_row(name: &str, stack: &str, row: &Row) {
         row.delay_mean,
         row.delay_p95,
         row.delay_max,
-        row.lost,
+        row.unanswered,
         row.blocked_percent,
         row.longest_ms,
         row.worst_lag,
@@ -456,15 +457,28 @@ fn gap(model: f64, real: f64) -> String {
     format!("{:+.0} %", (model - real) * 100.0 / real)
 }
 
-fn failures(name: &str, stack: &str, row: &Row) -> Vec<String> {
+fn blocked_gap(model: f64, real: f64) -> String {
+    if model < NEGLIGIBLE_BLOCKED_PERCENT && real < NEGLIGIBLE_BLOCKED_PERCENT {
+        "-".to_string()
+    } else {
+        gap(model, real)
+    }
+}
+
+fn must_answer_everything(scenario: &NetScenario) -> bool {
+    scenario.cuts.is_empty() && scenario.links.iter().all(|link| link.loss == 0.0)
+}
+
+fn failures(scenario: &NetScenario, stack: &str, row: &Row) -> Vec<String> {
+    let name = scenario.name;
     let mut failures = Vec::new();
     if row.desynced {
         failures.push(format!("{name} ({stack}) : désynchronisation"));
     }
-    if row.lost > 0 {
+    if row.unanswered > 0 && must_answer_everything(scenario) {
         failures.push(format!(
-            "{name} ({stack}) : {} commande(s) perdue(s)",
-            row.lost
+            "{name} ({stack}) : {} commande(s) sans réponse en 6 s",
+            row.unanswered
         ));
     }
     if row.unrecovered {
@@ -547,7 +561,7 @@ fn run() -> Result<(), String> {
         None
     };
     println!(
-        "| Profil | Pile | Délai moy / p95 / max | Perdues | Bloqué | Plus long | Retard max | Reprise | Paquets/s | Octets/s | État |"
+        "| Profil | Pile | Délai moy / p95 / max | > 6 s | Bloqué | Plus long | Retard max | Reprise | Paquets/s | Octets/s | État |"
     );
     println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
     let mut errors = Vec::new();
@@ -555,15 +569,15 @@ fn run() -> Result<(), String> {
     for (index, scenario) in scenarios.iter().enumerate() {
         let modelled = row(scenario, &model[index], seconds);
         print_row(scenario.name, "modèle", &modelled);
-        errors.extend(failures(scenario.name, "modèle", &modelled));
+        errors.extend(failures(scenario, "modèle", &modelled));
         if let Some(real) = &real {
             let measured = row(scenario, &real[index], seconds);
             print_row(scenario.name, "réelle", &measured);
-            errors.extend(failures(scenario.name, "réelle", &measured));
+            errors.extend(failures(scenario, "réelle", &measured));
             gaps.push(format!(
                 "| {} | {} | {} | {} |",
                 scenario.name,
-                gap(modelled.blocked_percent, measured.blocked_percent),
+                blocked_gap(modelled.blocked_percent, measured.blocked_percent),
                 gap(modelled.delay_mean, measured.delay_mean),
                 gap(modelled.packets_per_second, measured.packets_per_second),
             ));

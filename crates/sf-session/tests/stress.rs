@@ -76,7 +76,7 @@ fn assert_in_sync(name: &str, measure: &RoomMeasure) {
     assert_eq!(measure.desynced, 0, "{name}");
     assert!(measure.same_state, "{name}: {measure:?}");
     for client in &measure.clients {
-        assert_eq!(client.lost, 0, "{name}: {measure:?}");
+        assert_eq!(client.unanswered, 0, "{name}: {measure:?}");
     }
 }
 

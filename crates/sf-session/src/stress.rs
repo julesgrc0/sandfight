@@ -3,12 +3,14 @@ use sf_core::IVec2;
 use sf_game::{Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput};
 use sf_net::{LinkProfile, Transport};
 use sf_profile::{Name, Track};
+use std::cmp::Ordering;
 
 const CLIENTS: usize = 3;
 const STEPS_PER_SECOND: u64 = 60;
 const MARKER_EVERY_STEPS: u64 = 10;
 const MARKER_TIMEOUT_MS: u64 = 6_000;
 const STALL_MS: u64 = 50;
+const VISIBLE_STALL_FRAMES: u64 = STALL_MS * STEPS_PER_SECOND / 1_000;
 const RECOVERED_LAG: u64 = 10;
 
 const LOCAL: LinkProfile = named(0);
@@ -116,7 +118,7 @@ pub struct RoomMeasure {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ClientMeasure {
     pub delays_ms: Vec<u64>,
-    pub lost: u32,
+    pub unanswered: u32,
     pub blocked: u64,
     pub longest_block_ms: u64,
     pub worst_lag: u64,
@@ -138,8 +140,25 @@ struct Moment {
 }
 
 #[derive(Clone, Copy, Default)]
+struct Wait {
+    frames: u64,
+}
+
+impl Wait {
+    fn blocked_frames(&mut self, waiting: bool) -> u64 {
+        self.frames = if waiting { self.frames + 1 } else { 0 };
+        match self.frames.cmp(&VISIBLE_STALL_FRAMES) {
+            Ordering::Less => 0,
+            Ordering::Equal => VISIBLE_STALL_FRAMES,
+            Ordering::Greater => 1,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
 struct Progress {
     tick: u64,
+    wait: Wait,
     moved: Option<Moment>,
     blocked_since: Option<Moment>,
 }
@@ -377,7 +396,7 @@ impl<T: Transport> Room<T> {
         self.pending.retain(|marker| {
             if now_ms - marker.sent_ms > MARKER_TIMEOUT_MS {
                 if marker.sender > 0 && !marker.applied[marker.sender] {
-                    measure.clients[marker.sender - 1].lost += 1;
+                    measure.clients[marker.sender - 1].unanswered += 1;
                 }
                 return false;
             }
@@ -403,8 +422,9 @@ impl<T: Transport> Room<T> {
             let progress = &mut self.progress[index];
             let measure = &mut self.measure.clients[index];
             measure.worst_lag = measure.worst_lag.max(lag);
-            if tick == progress.tick && lag > 0 {
-                measure.blocked += 1;
+            let waiting = tick == progress.tick && lag > 0;
+            measure.blocked += progress.wait.blocked_frames(waiting);
+            if waiting {
                 let since = *progress
                     .blocked_since
                     .get_or_insert(progress.moved.unwrap_or(now));
@@ -447,5 +467,31 @@ fn close_stall(track: Track, since: Option<Moment>, now: Moment) {
         && let (Some(start), Some(end)) = (since.ns, now.ns)
     {
         sf_profile::interval(track, Name::Stall, start, end);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn counted(waiting: &[bool]) -> Vec<u64> {
+        let mut wait = Wait::default();
+        waiting
+            .iter()
+            .map(|&waiting| wait.blocked_frames(waiting))
+            .collect()
+    }
+
+    #[test]
+    fn a_single_late_frame_is_not_a_stall() {
+        assert_eq!(counted(&[false, true, false, true, true, false]), [0; 6]);
+    }
+
+    #[test]
+    fn a_visible_stall_counts_from_its_first_frame() {
+        assert_eq!(
+            counted(&[true, true, true, true, true, false, true]),
+            [0, 0, 3, 1, 1, 0, 0]
+        );
     }
 }
