@@ -1,3 +1,5 @@
+mod clone;
+
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -6,7 +8,8 @@ use anyhow::{Context, Result, bail};
 
 use crate::cli::SlotCommand;
 use crate::run::{TEST_BUILD, cargo, run_step, workspace_root};
-use crate::suite::REGISTER;
+
+use clone::{Cloned, PARTIAL, align_dates, clone_target};
 
 pub const SLOT_COUNT: usize = 4;
 
@@ -121,9 +124,6 @@ pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
     read(git(&primary).args(["worktree", "prune"]))?;
     let all = slots(&primary)?;
     if let Some(path) = checkout_of(&primary, branch)? {
-        if all.iter().any(|slot| same_directory(&slot.path, &path)) {
-            inherit_register(&primary, &path)?;
-        }
         return Ok(path);
     }
     let local = has_reference(&primary, &format!("refs/heads/{branch}"))?;
@@ -136,9 +136,9 @@ pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
     } else {
         resolve(from, base)?
     };
-    let path = match nearest_free(&primary, &all, &target)? {
-        Some(path) => path,
-        None => create_slot(&primary, &all, &target)?,
+    let (path, created) = match nearest_free(&primary, &all, &target)? {
+        Some(path) => (path, false),
+        None => (create_slot(&primary, &all, &target)?, true),
     };
     let mut switch = git(&path);
     switch.arg("switch");
@@ -148,7 +148,9 @@ pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
         switch.args(["-c", branch, &target]);
     }
     read(&mut switch)?;
-    inherit_register(&primary, &path)?;
+    if created {
+        seed(&primary, &all, &path);
+    }
     Ok(path)
 }
 
@@ -203,7 +205,7 @@ fn move_free_slot(primary: &Path, number: usize, base: &str) -> Result<Option<Pa
         return Ok(None);
     };
     read(git(&slot.path).args(["switch", "--detach", base]))?;
-    inherit_register(primary, &slot.path)?;
+    seed(primary, &slots(primary)?, &slot.path);
     Ok(Some(slot.path))
 }
 
@@ -246,7 +248,9 @@ fn slot_path(primary: &Path, number: usize) -> PathBuf {
 }
 
 fn state(path: &Path, head: &str, branch: Option<&str>) -> Result<State> {
-    if !read(git(path).args(["status", "--porcelain"]))?.is_empty() {
+    let interrupted = format!(":(exclude){PARTIAL}");
+    let changes = ["status", "--porcelain", "--", ".", &interrupted];
+    if !read(git(path).args(changes))?.is_empty() {
         return Ok(State::Dirty);
     }
     if branch.is_some() {
@@ -310,13 +314,62 @@ fn resolve(directory: &Path, revision: &str) -> Result<String> {
     read(git(directory).args(["rev-parse", "--verify", &format!("{revision}^{{commit}}")]))
 }
 
+fn distance(primary: &Path, head: &str, target: &str) -> Result<u64> {
+    let range = format!("{head}...{target}");
+    read(git(primary).args(["rev-list", "--count", &range]))?
+        .parse()
+        .with_context(|| format!("distance illisible depuis {head}"))
+}
+
+fn donor(primary: &Path, all: &[Slot], slot: &Path, target: &str) -> Result<Option<PathBuf>> {
+    let checkouts = std::iter::once(primary).chain(all.iter().map(|other| other.path.as_path()));
+    let mut nearest: Option<(u64, &Path)> = None;
+    for checkout in checkouts {
+        if same_directory(checkout, slot) || !checkout.join("target/debug").is_dir() {
+            continue;
+        }
+        let distance = distance(primary, &resolve(checkout, "HEAD")?, target)?;
+        if nearest.is_none_or(|(best, _)| distance < best) {
+            nearest = Some((distance, checkout));
+        }
+    }
+    Ok(nearest.map(|(_, checkout)| checkout.to_path_buf()))
+}
+
+fn seed(primary: &Path, all: &[Slot], slot: &Path) {
+    if let Err(error) = clone_nearest_target(primary, all, slot) {
+        eprintln!("emplacement sans target copié : {error:#}");
+    }
+}
+
+fn clone_nearest_target(primary: &Path, all: &[Slot], slot: &Path) -> Result<()> {
+    if slot.join("target").exists() {
+        return Ok(());
+    }
+    let Some(source) = donor(primary, all, slot, &resolve(slot, "HEAD")?)? else {
+        return Ok(());
+    };
+    let cloned = clone_target(&source, slot)?;
+    if cloned == Cloned::default() {
+        return Ok(());
+    }
+    let aligned = align_dates(&source, slot)?;
+    eprintln!(
+        "target copié depuis {} : {} liens, {} copies, {} Mo ; {} sources inchangées, {} à recompiler",
+        source.display(),
+        cloned.linked,
+        cloned.copied,
+        cloned.bytes / 1_000_000,
+        aligned.same,
+        aligned.different
+    );
+    Ok(())
+}
+
 fn nearest_free(primary: &Path, all: &[Slot], target: &str) -> Result<Option<PathBuf>> {
     let mut nearest: Option<(u64, &Slot)> = None;
     for slot in all.iter().filter(|slot| slot.state == State::Free) {
-        let range = format!("{}...{target}", slot.head);
-        let distance: u64 = read(git(primary).args(["rev-list", "--count", &range]))?
-            .parse()
-            .with_context(|| format!("distance illisible pour {}", slot.name))?;
+        let distance = distance(primary, &slot.head, target)?;
         if nearest.is_none_or(|(best, _)| distance < best) {
             nearest = Some((distance, slot));
         }
@@ -346,21 +399,6 @@ fn create_slot(primary: &Path, all: &[Slot], target: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn inherit_register(primary: &Path, slot: &Path) -> Result<()> {
-    let source = primary.join(REGISTER);
-    let destination = slot.join(REGISTER);
-    if destination.exists() || !source.is_file() {
-        return Ok(());
-    }
-    if let Some(parent) = destination.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("impossible de créer {}", parent.display()))?;
-    }
-    fs::copy(&source, &destination)
-        .with_context(|| format!("impossible de copier {}", source.display()))?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -385,7 +423,7 @@ mod tests {
         .unwrap();
     }
 
-    fn sandbox(name: &str) -> PathBuf {
+    pub(super) fn sandbox(name: &str) -> PathBuf {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let root = std::env::temp_dir().join(format!(
             "sf-slot-{name}-{}-{}",
@@ -401,7 +439,7 @@ mod tests {
         root
     }
 
-    fn cleanup(root: &Path) {
+    pub(super) fn cleanup(root: &Path) {
         let _ = fs::remove_dir_all(root);
     }
 
@@ -633,23 +671,63 @@ mod tests {
         cleanup(&root);
     }
 
+    fn build(checkout: &Path, marker: &str) {
+        fs::create_dir_all(checkout.join("target/debug")).unwrap();
+        fs::write(checkout.join("target/debug/marker"), marker).unwrap();
+    }
+
+    fn marker(checkout: &Path) -> String {
+        fs::read_to_string(checkout.join("target/debug/marker")).unwrap()
+    }
+
+    fn date(path: &Path) -> std::time::SystemTime {
+        fs::metadata(path).unwrap().modified().unwrap()
+    }
+
     #[test]
-    fn a_new_slot_inherits_the_known_durations_once() {
-        let root = sandbox("register");
-        let source = root.join(REGISTER);
-        fs::create_dir_all(source.parent().unwrap()).unwrap();
-        fs::write(&source, "known").unwrap();
+    fn a_new_slot_takes_the_target_of_the_nearest_build() {
+        let root = sandbox("seeded");
+        build(&root, "primary");
+        let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+        clone::set_modified(&root.join(".gitignore"), old).unwrap();
+        let first = open(&root, "one", "HEAD").unwrap();
+        assert_eq!(marker(&first), "primary");
+        assert_eq!(date(&first.join(".gitignore")), old);
+        commit(&first, "second");
+        build(&first, "one");
+        let second = open(&root, "two", "one").unwrap();
+        assert_eq!(marker(&second), "one");
+        let third = open(&root, "three", "main").unwrap();
+        assert_eq!(marker(&third), "primary");
+        cleanup(&root);
+    }
+
+    #[test]
+    fn a_reused_slot_keeps_its_own_target() {
+        let root = sandbox("kept");
         let first = open(&root, "a", "HEAD").unwrap();
-        let copy = first.join(REGISTER);
-        assert_eq!(fs::read_to_string(&copy).unwrap(), "known");
-        fs::write(&copy, "changed").unwrap();
+        assert!(!first.join("target").exists());
         close(&root, "a").unwrap();
-        open(&root, "a", "HEAD").unwrap();
-        assert_eq!(fs::read_to_string(&copy).unwrap(), "changed");
+        build(&root, "primary");
+        open(&root, "b", "HEAD").unwrap();
+        assert!(!first.join("target").exists());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn refresh_clones_a_target_for_a_slot_without_one() {
+        let root = sandbox("refill");
+        let first = open(&root, "a", "HEAD").unwrap();
         close(&root, "a").unwrap();
-        fs::remove_file(&copy).unwrap();
+        build(&root, "primary");
+        fs::write(first.join(PARTIAL), "not a folder").unwrap();
+        assert_eq!(slots(&root).unwrap()[0].state, State::Free);
+        assert_eq!(refresh(&root, "main", &mut |_| Ok(())).unwrap(), 1);
+        assert!(!first.join("target").exists());
+        fs::remove_file(first.join(PARTIAL)).unwrap();
+        fs::create_dir_all(first.join(PARTIAL)).unwrap();
         refresh(&root, "main", &mut |_| Ok(())).unwrap();
-        assert_eq!(fs::read_to_string(&copy).unwrap(), "known");
+        assert_eq!(marker(&first), "primary");
         cleanup(&root);
     }
 

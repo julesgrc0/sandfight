@@ -28,8 +28,6 @@ use store::Store;
 
 use crate::run::{TEST_BUILD, cargo, workspace_root};
 
-pub const REGISTER: &str = "target/xtask/verdicts.json";
-
 const STDERR_TAIL_LINES: usize = 20;
 
 #[derive(Clone, Copy, Debug)]
