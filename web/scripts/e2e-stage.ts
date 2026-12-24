@@ -25,6 +25,8 @@ type Probe = Window & {
 	__widths?: number;
 	__fields?: { value: string }[];
 	__keys?: number;
+	__resizes?: number;
+	__moves?: boolean[];
 	__lifted?: string[];
 };
 
@@ -664,6 +666,118 @@ async function desktopFields() {
 	await context.close();
 }
 
+async function servedViewport() {
+	for (const path of ['/', '/play']) {
+		const html = await (await fetch(`${origin}${path}`)).text();
+		const served = /<meta name="viewport" content="([^"]*)"/.exec(html)?.[1] ?? '';
+		expect(
+			`meta viewport: cover des le HTML servi (${path})`,
+			served.includes('viewport-fit=cover'),
+			served
+		);
+	}
+}
+
+async function shrunkContainer() {
+	const context = await browser.newContext({
+		viewport: { width: 1280, height: 720 },
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	await loaded(page);
+	await waitForCanvas(page, 1280, 720);
+	await page.evaluate(() => {
+		(window as Probe).__resizes = 0;
+		window.addEventListener('resize', () => {
+			(window as Probe).__resizes = ((window as Probe).__resizes ?? 0) + 1;
+		});
+		const box = document.querySelector('#canvas')!.parentElement!.parentElement!;
+		box.style.right = '200px';
+		box.style.bottom = '100px';
+	});
+	await waitForCanvas(page, 1080, 620);
+	const size = await canvasSize(page);
+	const resizes = await page.evaluate(() => (window as Probe).__resizes);
+	expect(
+		'le conteneur retrecit sans evenement resize, le canevas suit',
+		size[0] === 1080 && size[1] === 620 && resizes === 0,
+		{ size, resizes }
+	);
+	await context.close();
+}
+
+async function spread(page: Page, session: CDPSession, x: number, y: number) {
+	const fingers = (gap: number) => [
+		{ x: x - gap, y, id: 0 },
+		{ x: x + gap, y, id: 1 }
+	];
+	await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(40) });
+	for (let gap = 50; gap <= 200; gap += 10) {
+		await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(gap) });
+		await page.waitForTimeout(16);
+	}
+	await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+async function pinch() {
+	const context = await browser.newContext({
+		viewport: LANDSCAPE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	await page.route('**/game/sandfight.wasm', () => {});
+	await page.goto(`${origin}/play`);
+	await page.waitForSelector('script[data-sandfight]', { state: 'attached' });
+	await page.evaluate(() => {
+		document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!.content =
+			'width=device-width, initial-scale=1, viewport-fit=cover';
+		for (const element of document.querySelectorAll<HTMLElement>('*')) {
+			element.style.touchAction = 'auto';
+		}
+	});
+	await page.evaluate(() => {
+		(window as Probe).__moves = [];
+		window.addEventListener('touchmove', (event) =>
+			(window as Probe).__moves!.push(event.defaultPrevented)
+		);
+	});
+	await page.waitForTimeout(500);
+	await spread(page, session, LANDSCAPE.width / 2, LANDSCAPE.height / 2);
+	await page.waitForTimeout(700);
+	const scale = await page.evaluate(() => window.visualViewport!.scale);
+	const moves = await page.evaluate(() => (window as Probe).__moves!);
+	expect('un pincement ne zoome pas la page', scale === 1, scale);
+	expect('un pincement est annule par la page', moves.length > 0 && moves.every(Boolean), moves);
+	await context.close();
+}
+
+async function leftFullscreen() {
+	const context = await browser.newContext({
+		viewport: LANDSCAPE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	await loaded(page);
+	const fullscreen = () => page.evaluate(() => document.fullscreenElement !== null);
+	await touch(page, session, BACKGROUND.x, BACKGROUND.y);
+	expect('sortie du plein ecran: plein ecran au premier toucher', await fullscreen());
+	await page.evaluate(() => document.exitFullscreen());
+	await page.waitForTimeout(2100);
+	await touch(page, session, BACKGROUND.x, BACKGROUND.y);
+	expect('sortie du plein ecran : le toucher suivant redemande', await fullscreen());
+	await context.close();
+}
+
+await servedViewport();
+await shrunkContainer();
+await pinch();
+await leftFullscreen();
 await phone();
 await nearlySquare();
 await desktop();

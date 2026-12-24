@@ -37,7 +37,7 @@
 <main>
 	<section class="relative flex min-h-dvh items-center justify-center overflow-hidden bg-base-100">
 		<SandCanvas />
-		<div class="relative z-10 flex flex-col items-center gap-8 px-4 text-center">
+		<div class="relative z-10 flex flex-col items-center gap-8 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pb-[env(safe-area-inset-bottom)] text-center">
 			<h1 class="text-6xl font-bold tracking-wider text-primary drop-shadow-[4px_4px_0_#000] sm:text-8xl">
 				SAND FIGHT
 			</h1>
@@ -68,7 +68,7 @@
 	<InstallSection downloads={data.downloads} />
 </main>
 
-<footer class="footer footer-center bg-base-300 p-6">
+<footer class="footer footer-center bg-base-300 pt-6 pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">
 	<p>
 		<a class="link link-hover" href={resolve('/credits')}>Crédits</a>
 		&middot; Sand Fight {year}

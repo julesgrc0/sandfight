@@ -9,8 +9,13 @@
 	import { leaveAction } from '#lib/play/leave.ts';
 	import {
 		PORTRAIT_QUERY,
-		enterFullscreen,
+		TEXT_FIELDS,
+		blockPageGestures,
+		createCoverGuard,
+		createFullscreenKeeper,
+		lockScroll,
 		lockViewport,
+		renewCover,
 		splitLiftedTouches
 	} from '#lib/play/mobile.ts';
 	import {
@@ -62,12 +67,28 @@
 
 		const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
 		const unlockViewport = viewport ? lockViewport(viewport) : () => {};
+		const unblock = blockPageGestures(document);
+		const unscroll = lockScroll(document.documentElement, document.body);
+		const safeArea = probeSafeArea(document);
 		const orientation = window.matchMedia(PORTRAIT_QUERY);
+		const coarse = window.matchMedia('(pointer: coarse)');
+		const activeField = () => document.activeElement?.closest<HTMLElement>(TEXT_FIELDS);
+		const cover = createCoverGuard(() => {
+			if (viewport) renewCover(viewport, (run) => requestAnimationFrame(run));
+		});
+		const checkCover = () => {
+			if (!coarse.matches || activeField()) return;
+			cover.check({
+				innerWidth: window.innerWidth,
+				innerHeight: window.innerHeight,
+				screenWidth: window.screen.width,
+				screenHeight: window.screen.height,
+				insets: safeArea.read()
+			});
+		};
 		let measured = { width: 0, height: 0 };
 		const measure = () => {
-			const field = document.activeElement?.closest<HTMLElement>(
-				'input, textarea, [contenteditable]'
-			);
+			const field = activeField();
 			const view = {
 				width: container.clientWidth,
 				height: window.visualViewport?.height ?? window.innerHeight
@@ -77,19 +98,29 @@
 			measured = view;
 			portrait = orientation.matches;
 			size = stageSize(container.clientWidth, container.clientHeight, portrait);
+			if (!field && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
+			checkCover();
 		};
 		const measureSoon = () => setTimeout(measure);
+		let settling: ReturnType<typeof setTimeout> | undefined;
+		const turned = () => {
+			cover.reset();
+			measure();
+			clearTimeout(settling);
+			settling = setTimeout(measure, 300);
+		};
 		measure();
-		orientation.addEventListener('change', measure);
+		const resized = new ResizeObserver(measure);
+		resized.observe(container);
+		orientation.addEventListener('change', turned);
 		window.addEventListener('resize', measure);
 		window.visualViewport?.addEventListener('resize', measure);
 		window.addEventListener('focusout', measureSoon);
-		const onFirstTouch = (event: Event) => {
-			if (!event.isTrusted) return;
-			window.removeEventListener('touchend', onFirstTouch, true);
-			enterFullscreen(document.documentElement, () => lockLandscape(screen.orientation));
-		};
-		window.addEventListener('touchend', onFirstTouch, true);
+		const onTouchEnd = createFullscreenKeeper(document, document.documentElement, () =>
+			lockLandscape(screen.orientation)
+		);
+		window.addEventListener('touchend', onTouchEnd, true);
+		window.addEventListener('touchend', checkCover);
 
 		const unsplit = splitLiftedTouches(canvas);
 		const unhold = releaseLostButtons(canvas, window);
@@ -103,7 +134,6 @@
 			create: () => document.createElement('input')
 		});
 		window.sandfightText = text.bridge;
-		const safeArea = probeSafeArea(document);
 		window.sandfightSafeArea = safeArea.read;
 		window.Module = {
 			canvas,
@@ -135,14 +165,19 @@
 
 		return () => {
 			window.removeEventListener('keydown', onKeydown, true);
-			window.removeEventListener('touchend', onFirstTouch, true);
-			orientation.removeEventListener('change', measure);
+			window.removeEventListener('touchend', onTouchEnd, true);
+			window.removeEventListener('touchend', checkCover);
+			orientation.removeEventListener('change', turned);
+			resized.disconnect();
+			clearTimeout(settling);
 			window.removeEventListener('resize', measure);
 			window.visualViewport?.removeEventListener('resize', measure);
 			window.removeEventListener('focusout', measureSoon);
 			unsplit();
 			unhold();
 			unlockViewport();
+			unblock();
+			unscroll();
 			audio.silence();
 			audio.restore();
 			delete window.sandfightQuit;
