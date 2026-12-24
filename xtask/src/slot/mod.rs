@@ -12,11 +12,13 @@ use anyhow::{Context, Result, bail};
 use crate::cli::SlotCommand;
 use crate::run::{TEST_BUILD, cargo, run_step, workspace_root};
 
-use clone::{Cloned, PARTIAL, align_dates, clone_target};
+use clone::{Cloned, PARTIAL, align_dates, clone_target, hold_first_idle};
 
 pub const SLOT_COUNT: usize = 4;
 
 const KEPT_PER_CRATE: usize = 3;
+const SHARED_CRATE_NAME: &str = "suite";
+const KEPT_FOR_SHARED_NAME: usize = 15;
 const SWEPT_AFTER: Duration = Duration::from_secs(6 * 60 * 60);
 
 const CALLER_REPOSITORY: [&str; 6] = [
@@ -261,9 +263,14 @@ fn sweep_incremental(folder: &Path, now: SystemTime) -> Result<u64> {
         }
     }
     let mut freed = 0;
-    for mut builds in crates.into_values() {
+    for (crate_name, mut builds) in crates {
+        let kept = if crate_name == SHARED_CRATE_NAME {
+            KEPT_FOR_SHARED_NAME
+        } else {
+            KEPT_PER_CRATE
+        };
         builds.sort_by(|left, right| right.cmp(left));
-        for (date, path) in builds.into_iter().skip(KEPT_PER_CRATE) {
+        for (date, path) in builds.into_iter().skip(kept) {
             let old = now.duration_since(date).is_ok_and(|age| age > SWEPT_AFTER);
             if old {
                 let size = folder_size(&path);
@@ -408,19 +415,18 @@ fn distance(primary: &Path, head: &str, target: &str) -> Result<u64> {
         .with_context(|| format!("distance illisible depuis {head}"))
 }
 
-fn donor(primary: &Path, all: &[Slot], slot: &Path, target: &str) -> Result<Option<PathBuf>> {
+fn donors(primary: &Path, all: &[Slot], slot: &Path, target: &str) -> Result<Vec<PathBuf>> {
     let checkouts = std::iter::once(primary).chain(all.iter().map(|other| other.path.as_path()));
-    let mut nearest: Option<(u64, &Path)> = None;
+    let mut found = Vec::new();
     for checkout in checkouts {
         if same_directory(checkout, slot) || !checkout.join("target/debug").is_dir() {
             continue;
         }
         let distance = distance(primary, &resolve(checkout, "HEAD")?, target)?;
-        if nearest.is_none_or(|(best, _)| distance < best) {
-            nearest = Some((distance, checkout));
-        }
+        found.push((distance, checkout.to_path_buf()));
     }
-    Ok(nearest.map(|(_, checkout)| checkout.to_path_buf()))
+    found.sort_by_key(|&(distance, _)| distance);
+    Ok(found.into_iter().map(|(_, checkout)| checkout).collect())
 }
 
 fn seed(primary: &Path, all: &[Slot], slot: &Path) {
@@ -433,14 +439,15 @@ fn clone_nearest_target(primary: &Path, all: &[Slot], slot: &Path) -> Result<()>
     if slot.join("target").exists() {
         return Ok(());
     }
-    let Some(source) = donor(primary, all, slot, &resolve(slot, "HEAD")?)? else {
+    let sources = donors(primary, all, slot, &resolve(slot, "HEAD")?)?;
+    let Some((source, _build_lock)) = hold_first_idle(&sources)? else {
         return Ok(());
     };
-    let cloned = clone_target(&source, slot)?;
+    let cloned = clone_target(source, slot)?;
     if cloned == Cloned::default() {
         return Ok(());
     }
-    let aligned = align_dates(&source, slot)?;
+    let aligned = align_dates(source, slot)?;
     eprintln!(
         "target copié depuis {} : {} liens, {} copies, {} Mo ; {} sources inchangées, {} à recompiler",
         source.display(),
@@ -819,6 +826,23 @@ mod tests {
         assert_eq!(recent.map(|path| path.exists()), [true; 5]);
         assert_eq!(other.map(|path| path.exists()), [true, true, true, false]);
         assert_eq!(sweep(&root.join("absent"), now).unwrap(), 0);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn the_sweep_keeps_more_builds_of_the_name_shared_by_the_test_binaries() {
+        let root = sandbox("suites");
+        let target = root.join("target");
+        let now = SystemTime::now();
+        let builds: Vec<PathBuf> = (7..24)
+            .map(|hours| {
+                let name = format!("suite-{hours}");
+                session(&target, "debug/incremental", &name, hours, now)
+            })
+            .collect();
+        assert_eq!(sweep(&target, now).unwrap(), 20);
+        let kept: Vec<bool> = builds.iter().map(|path| path.exists()).collect();
+        assert_eq!(kept, [vec![true; 15], vec![false; 2]].concat());
         cleanup(&root);
     }
 

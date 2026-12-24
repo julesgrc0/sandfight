@@ -38,7 +38,7 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `cargo xtask net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>]` | joue la même partie en ligne sous huit conditions réseau et affiche délais et blocages (`--real` ajoute la vraie pile WebRTC à travers un relais et l'écart avec le modèle) |
 | `cargo xtask ci` | lance les contrôles de l'intégration continue, en parallèle |
 | `cargo xtask test` | lance les tests, sauf ceux des binaires inchangés et déjà verts (`--no-cache` relance tout, `--quick` saute les tests de plus d'une seconde) |
-| `cargo xtask slot open <branche>` | ouvre la branche dans un espace de travail permanent, qui garde sa compilation d'une branche à l'autre, et affiche son chemin (voir aussi `list`, `close`, `refresh`) |
+| `cargo xtask slot open <branche>` | ouvre la branche dans un espace de travail permanent, qui garde sa compilation d'une branche à l'autre, et affiche son chemin ; un espace neuf reçoit une copie liée du `target` le plus proche, et la première modification de chaque crate y est plus lente, une fois (voir aussi `list`, `close`, `refresh`) |
 | `cargo bench -p sf-sim` | benchmarks de la simulation |
 
 ## Android et iOS

@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::ffi::OsStr;
-use std::fs::{self, File, FileTimes, Metadata};
+use std::fs::{self, File, FileTimes, Metadata, TryLockError};
 use std::io;
 use std::num::NonZero;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,8 @@ use super::{git, read};
 
 pub const PARTIAL: &str = "target.partial";
 
+const BUILD_LOCK: &str = "target/debug/.cargo-build-lock";
+const PATH_BOUND: &str = "CMakeCache.txt";
 const LINKED_ABOVE: u64 = 64 * 1024;
 const LINKED_EXTENSIONS: [&str; 12] = [
     "rlib", "rmeta", "o", "so", "a", "bin", "wasm", "exe", "dll", "dylib", "lib", "pdb",
@@ -48,6 +50,47 @@ struct Visit {
     folders: Vec<PathBuf>,
     cloned: Cloned,
     date: (PathBuf, SystemTime),
+}
+
+pub fn hold_first_idle(checkouts: &[PathBuf]) -> Result<Option<(&Path, Option<File>)>> {
+    for checkout in checkouts {
+        let Some(lock) = build_lock(checkout)? else {
+            return Ok(Some((checkout, None)));
+        };
+        match lock.try_lock_shared() {
+            Ok(()) => return Ok(Some((checkout, Some(lock)))),
+            Err(TryLockError::WouldBlock) => {}
+            Err(TryLockError::Error(error)) => return Err(unlockable(checkout, error)),
+        }
+    }
+    let Some(nearest) = checkouts.first() else {
+        return Ok(None);
+    };
+    eprintln!(
+        "attente de la fin de la compilation dans {}",
+        nearest.display()
+    );
+    let lock = build_lock(nearest)?;
+    if let Some(lock) = &lock {
+        lock.lock_shared()
+            .map_err(|error| unlockable(nearest, error))?;
+    }
+    Ok(Some((nearest, lock)))
+}
+
+fn build_lock(checkout: &Path) -> Result<Option<File>> {
+    match File::open(checkout.join(BUILD_LOCK)) {
+        Ok(lock) => Ok(Some(lock)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(unlockable(checkout, error)),
+    }
+}
+
+fn unlockable(checkout: &Path, error: io::Error) -> anyhow::Error {
+    anyhow::Error::new(error).context(format!(
+        "impossible de verrouiller la compilation de {}",
+        checkout.display()
+    ))
 }
 
 pub fn clone_target(source: &Path, destination: &Path) -> Result<Cloned> {
@@ -197,7 +240,9 @@ fn clone_folder(original: &Path, destination: &Path, folder: &Path) -> Result<Vi
 }
 
 fn wanted(folder: &Path, name: &OsStr) -> bool {
-    if folder.as_os_str().is_empty() {
+    if name == PATH_BOUND {
+        false
+    } else if folder.as_os_str().is_empty() {
         SKIPPED.iter().all(|skipped| name != *skipped)
     } else if folder == Path::new(SHARED_FOLDER) {
         SHARED_FILES.iter().any(|shared| name == *shared)
@@ -359,8 +404,10 @@ mod tests {
             "debug/tmp/kept",
             "xtask/proven.bin",
             "xtask/seconds.json",
+            "debug/build/raylib/out/build/build.ninja",
         ];
         let left = [
+            "debug/build/raylib/out/build/CMakeCache.txt",
             "xtask/verdicts.json",
             "xtask/runs/one",
             "web-dist/a",
@@ -429,6 +476,56 @@ mod tests {
             Cloned::default()
         );
         assert!(!destination.join("target/debug").exists());
+        cleanup(&root);
+    }
+
+    fn building(checkout: &Path) -> File {
+        let path = write(checkout, BUILD_LOCK, 0);
+        let lock = File::open(path).unwrap();
+        lock.lock().unwrap();
+        lock
+    }
+
+    #[test]
+    fn the_first_source_that_is_not_compiling_is_held() {
+        let (root, first, second) = pair("idle");
+        let sources = [first.clone(), second.clone()];
+        let chosen = |sources: &[PathBuf]| {
+            let (source, lock) = hold_first_idle(sources).unwrap().unwrap();
+            (source.to_path_buf(), lock)
+        };
+        assert_eq!(chosen(&sources).0, first);
+        let compilation = building(&first);
+        assert_eq!(chosen(&sources).0, second);
+        write(&second, BUILD_LOCK, 0);
+        let (source, held) = chosen(&sources);
+        assert_eq!(source, second);
+        let other = File::open(second.join(BUILD_LOCK)).unwrap();
+        assert!(other.try_lock().is_err());
+        drop(held);
+        other.try_lock().unwrap();
+        drop(compilation);
+        assert!(hold_first_idle(&[]).unwrap().is_none());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn the_nearest_source_is_awaited_when_all_are_compiling() {
+        let (root, first, second) = pair("awaited");
+        let nearest = building(&first);
+        let other = building(&second);
+        let sources = [first.clone(), second];
+        let (sender, receiver) = std::sync::mpsc::channel();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                let (source, _lock) = hold_first_idle(&sources).unwrap().unwrap();
+                sender.send(source.to_path_buf()).unwrap();
+            });
+            assert!(receiver.recv_timeout(Duration::from_millis(200)).is_err());
+            drop(nearest);
+            assert_eq!(receiver.recv().unwrap(), first);
+        });
+        drop(other);
         cleanup(&root);
     }
 
