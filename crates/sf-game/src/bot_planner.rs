@@ -487,11 +487,22 @@ impl PlanJob {
         self.stagnation >= STAGNATION_TURNS || self.stay_gap > self.personality.traits().engage_gap
     }
 
+    fn killing(&self) -> bool {
+        self.plans
+            .iter()
+            .any(|plan| plan.shot.is_some_and(|shot| shot.score >= KILL_BONUS))
+    }
+
     pub fn shelters(&self) -> bool {
-        if self.burrow.is_none() || self.jump.is_some() || self.escaping || self.solid() {
+        if self.burrow.is_none() || self.jump.is_some() || self.killing() {
             return false;
         }
-        self.spotted || self.wounded || self.advancing && self.advance_plan().is_none()
+        if self.escaping {
+            return self.plans.is_empty() && self.refuge_plan().is_none();
+        }
+        self.wounded
+            || self.spotted
+            || self.advancing && !self.solid() && self.advance_plan().is_none()
     }
 
     pub fn finish(mut self) -> Vec<TurnPlan> {
@@ -499,18 +510,15 @@ impl PlanJob {
         if let Some(jump) = self.jump.take() {
             return vec![self.finisher.unwrap_or(jump)];
         }
-        let killing = self
-            .plans
-            .iter()
-            .any(|plan| plan.shot.is_some_and(|shot| shot.score >= KILL_BONUS));
+        let killing = self.killing();
+        if sheltering && let Some(plan) = self.burrow.take() {
+            return vec![plan];
+        }
         if self.escaping {
             if self.plans.is_empty() {
                 return self.refuge_plan().into_iter().collect();
             }
             return self.plans;
-        }
-        if sheltering && let Some(plan) = self.burrow.take() {
-            return vec![plan];
         }
         if self.outmatched
             && !killing

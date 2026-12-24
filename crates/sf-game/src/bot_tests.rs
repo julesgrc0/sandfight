@@ -2616,3 +2616,27 @@ fn posture_forgets_the_rivals_that_are_out() {
     duel.game.units[rival].alive = false;
     assert_eq!(memory.posture(0, &duel.game).sight_cover, 0);
 }
+
+#[test]
+fn a_wounded_bot_digs_in_rather_than_trade_a_shot() {
+    for (hp, expected) in [(100, WeaponKind::Rocket), (5, WeaponKind::Drill)] {
+        let mut duel = duel(
+            &flat(),
+            IVec2 { x: 150, y: 0 },
+            IVec2 { x: 280, y: 0 },
+            ammo_of(&[(WeaponKind::Drill, -1), (WeaponKind::Rocket, -1)]),
+            100,
+        );
+        let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+        duel.game.units[shooter].hp = hp;
+        for level in [BotLevel::Moyen, BotLevel::Fort] {
+            let mut bot = Bot::new(duel.subject, level, 1).with_personality(Personality::Artilleur);
+            let plan = bot.plan_turn(&duel.game).expect("a plan");
+            assert_eq!(
+                plan.shot.map(|shot| shot.weapon),
+                Some(expected),
+                "{level:?} {hp}"
+            );
+        }
+    }
+}
