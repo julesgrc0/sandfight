@@ -55,6 +55,12 @@ pub fn run(command: SlotCommand) -> Result<()> {
                 run_step(
                     cargo()
                         .current_dir(path)
+                        .args(["build", "--package", "xtask"]),
+                    &format!("compilation de xtask dans {}", path.display()),
+                )?;
+                run_step(
+                    cargo()
+                        .current_dir(path)
                         .args(["test", "--workspace", "--no-run"]),
                     &format!("compilation des tests dans {}", path.display()),
                 )
