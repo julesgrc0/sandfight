@@ -147,6 +147,23 @@ fn standing_unit(node: Node) -> Unit {
 
 fn is_hurting(world: &World, unit: &Unit) -> bool {
     let rect = unit.rect();
+    let around = rect.expand(1).intersect(&world.bounds());
+    let mut wet = false;
+    for y in around.min_y..=around.max_y {
+        for x in around.min_x..=around.max_x {
+            match world.material(x, y) {
+                Material::Lava | Material::Acid | Material::Fire => return true,
+                Material::Water => wet = true,
+                _ => {}
+            }
+        }
+    }
+    let top_row = IRect::new(rect.min_x, rect.min_y, rect.max_x, rect.min_y);
+    wet && world.count_in_rect(top_row, |m| m == Material::Water) == UNIT_WIDTH as u32
+}
+
+fn is_hurting_by_counts(world: &World, unit: &Unit) -> bool {
+    let rect = unit.rect();
     let around = rect.expand(1);
     let touching = |material: Material| world.count_in_rect(around, |m| m == material) > 0;
     let top_row = IRect::new(rect.min_x, rect.min_y, rect.max_x, rect.min_y);
@@ -323,6 +340,36 @@ fn traversal_problems(small: u64, medium: u64) -> Vec<String> {
         problems.extend(check_traversal(MapSize::Medium, seed));
     }
     problems
+}
+
+#[test]
+fn the_single_pass_hazard_check_matches_the_four_counts() {
+    let mut world = World::new(64, 48, 1);
+    for y in 4..=15 {
+        for x in 4..=15 {
+            world.place(x, y, Material::Water);
+        }
+    }
+    for (x, y, material) in [
+        (30, 10, Material::Lava),
+        (46, 10, Material::Acid),
+        (30, 32, Material::Fire),
+        (46, 32, Material::Water),
+    ] {
+        world.place(x, y, material);
+    }
+    let mut hurting = 0;
+    let mut safe = 0;
+    for y in -UNIT_HEIGHT..world.height() + 1 {
+        for x in -UNIT_WIDTH..world.width() + 1 {
+            let unit = standing_unit((x, y));
+            let expected = is_hurting_by_counts(&world, &unit);
+            assert_eq!(is_hurting(&world, &unit), expected, "{x} {y}");
+            hurting += usize::from(expected);
+            safe += usize::from(!expected);
+        }
+    }
+    assert!(hurting > 0 && safe > 0);
 }
 
 #[test]
