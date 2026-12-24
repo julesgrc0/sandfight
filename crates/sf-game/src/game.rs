@@ -71,6 +71,7 @@ pub struct Game {
     pub(crate) last_player: Option<u8>,
     pub(crate) last_slots: Vec<Option<u8>>,
     pub(crate) selected_weapon: WeaponKind,
+    pub(crate) player_weapons: Vec<WeaponKind>,
     pub(crate) power: u32,
     pub(crate) charging: bool,
     pub(crate) fuse_seconds: u8,
@@ -181,6 +182,7 @@ impl Game {
             last_player: None,
             last_slots: vec![None; player_count],
             selected_weapon: WeaponKind::Rocket,
+            player_weapons: vec![WeaponKind::Rocket; player_count],
             power: 0,
             charging: false,
             fuse_seconds: DEFAULT_FUSE_SECONDS,
@@ -1032,6 +1034,10 @@ impl Game {
             return;
         };
         let unit = self.next_unit(player);
+        if let Some(last) = self.last_player {
+            self.player_weapons[usize::from(last)] = self.selected_weapon;
+        }
+        self.selected_weapon = self.player_weapons[player];
         self.last_player = Some(player as u8);
         self.last_slots[player] = Some(unit % self.settings.units_per_player);
         self.active_player = Some(player as u8);
@@ -1196,6 +1202,7 @@ impl Game {
         self.last_player = None;
         self.last_slots = vec![None; self.player_count];
         self.selected_weapon = WeaponKind::Rocket;
+        self.player_weapons = vec![WeaponKind::Rocket; self.player_count];
         self.power = 0;
         self.charging = false;
         self.target = None;

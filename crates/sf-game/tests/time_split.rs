@@ -304,6 +304,47 @@ fn the_chosen_future_becomes_real() {
     }
 }
 
+fn pick(game: &mut Game, weapon: WeaponKind) {
+    game.step(&idle());
+    game.step(&command(Command::SelectWeapon(weapon)));
+    assert_eq!(game.selected_weapon(), weapon);
+}
+
+fn next_action(game: &mut Game) {
+    to_phase(game, Phase::Action);
+    game.drain_events();
+}
+
+fn pass(game: &mut Game) {
+    let current = game.active_unit();
+    game.step(&command(Command::SkipTurn));
+    assert!(step_until(game, LIMIT, |game| {
+        game.phase() == Phase::Action && game.active_unit() != current
+    }));
+}
+
+#[test]
+fn the_chosen_future_decides_the_remembered_weapon() {
+    for (index, kept) in [(0, WeaponKind::Rifle), (1, WeaponKind::Dynamite)] {
+        let mut game = ready(settings());
+        pass(&mut game);
+        pick(&mut game, WeaponKind::Grenade);
+        pass(&mut game);
+        swallow(&mut game);
+        pick(&mut game, WeaponKind::Rifle);
+        skip(&mut game);
+        assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
+        pick(&mut game, WeaponKind::Dynamite);
+        skip(&mut game);
+        choose(&mut game, index);
+        next_action(&mut game);
+        assert_eq!(game.selected_weapon(), WeaponKind::Grenade);
+        pass(&mut game);
+        assert_eq!(game.active_unit(), Some(SHOOTER));
+        assert_eq!(game.selected_weapon(), kept);
+    }
+}
+
 #[test]
 fn both_arrows_together_change_nothing() {
     let mut game = opened(settings());
