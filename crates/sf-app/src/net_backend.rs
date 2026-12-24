@@ -1,15 +1,60 @@
+#[cfg(any(debug_assertions, feature = "profile"))]
+use sf_net::MemoryTransport;
 #[cfg(not(target_os = "emscripten"))]
 use sf_net::NativeBackend;
 #[cfg(target_os = "emscripten")]
 use sf_net::WebBackend;
-use sf_net::{DEFAULT_ICE, JoinLink, Role, RoomCode, RtcCore, RtcTransport, SignalingServer};
+use sf_net::{
+    DEFAULT_ICE, JoinLink, PeerId, Role, RoomCode, RtcCore, RtcTransport, SignalingServer,
+    Transport, TransportEvent,
+};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[cfg(not(target_os = "emscripten"))]
-pub type AppTransport = RtcTransport<NativeBackend>;
+pub type RealTransport = RtcTransport<NativeBackend>;
 #[cfg(target_os = "emscripten")]
-pub type AppTransport = RtcTransport<WebBackend>;
+pub type RealTransport = RtcTransport<WebBackend>;
+
+pub enum AppTransport {
+    Real(Box<RealTransport>),
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    Simulated(MemoryTransport),
+}
+
+impl Transport for AppTransport {
+    fn poll(&mut self, out: &mut Vec<TransportEvent>) {
+        match self {
+            AppTransport::Real(transport) => transport.poll(out),
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            AppTransport::Simulated(transport) => transport.poll(out),
+        }
+    }
+
+    fn send(&mut self, to: PeerId, payload: &[u8]) {
+        match self {
+            AppTransport::Real(transport) => transport.send(to, payload),
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            AppTransport::Simulated(transport) => transport.send(to, payload),
+        }
+    }
+
+    fn disconnect(&mut self, peer: PeerId) {
+        match self {
+            AppTransport::Real(transport) => transport.disconnect(peer),
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            AppTransport::Simulated(transport) => transport.disconnect(peer),
+        }
+    }
+
+    fn peers(&self) -> Vec<PeerId> {
+        match self {
+            AppTransport::Real(transport) => transport.peers(),
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            AppTransport::Simulated(transport) => transport.peers(),
+        }
+    }
+}
 
 static CONNECTIONS_OPENED: AtomicU64 = AtomicU64::new(0);
 
@@ -56,12 +101,12 @@ pub fn shared_link(code: RoomCode, server: &SignalingServer) -> JoinLink {
 
 #[cfg(not(target_os = "emscripten"))]
 fn open(core: RtcCore) -> AppTransport {
-    RtcTransport::new(core, NativeBackend::spawn())
+    AppTransport::Real(Box::new(RtcTransport::new(core, NativeBackend::spawn())))
 }
 
 #[cfg(target_os = "emscripten")]
 fn open(core: RtcCore) -> AppTransport {
-    RtcTransport::new(core, WebBackend::new())
+    AppTransport::Real(Box::new(RtcTransport::new(core, WebBackend::new())))
 }
 
 pub fn host_transport(code: RoomCode, server: SignalingServer) -> AppTransport {
