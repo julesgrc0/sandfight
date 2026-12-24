@@ -599,6 +599,8 @@ Chaque sens d'un lien a son propre tirage, dérivé d'une graine : un essai se r
 - **Réseau en mémoire** (`memory.rs`, `sctp.rs`) : temps virtuel avancé par `advance`, donc une minute de partie en une fraction de seconde. Les messages passent par un modèle de SCTP, le protocole qui porte les DataChannel de WebRTC : paquets de 1191 octets, accusés regroupés jusqu'à 200 ms, renvoi immédiat après trois accusés qui signalent le même trou, sinon à l'expiration d'un minuteur d'au moins 1 s qui double à chaque échec (60 s au plus), fenêtre de départ de 4380 octets. Une perte retient donc tous les messages suivants, comme sur la vraie connexion. Les tests s'en servent aussi.
 - **Relais UDP** (`rtc/relay.rs`, feature `relay`, jamais dans le jeu) : deux prises locales par client entre les vraies piles WebRTC de l'hôte et du client. Il remplace l'adresse des candidats dans les SDP échangées, applique les mêmes conditions à chaque datagramme et compte paquets et octets (en-têtes IP et UDP compris). Il sert à vérifier que le modèle en mémoire dit vrai. Il ajoute environ 1 ms par sens, et les paquets que le système jette quand son tampon déborde n'apparaissent pas dans ses pertes.
 
+**Salon simulé** (`crates/sf-app/src/dev/room.rs`, builds de débogage et feature `profile`) : le jeu lui-même en ligne, à travers le réseau en mémoire, contre trois joueurs tenus par des bots qui ont chacun leur propre partie. Le panneau (`room_view.rs`) a un onglet par lien vers l'hôte ; "Moi" est celui du joueur local. Il règle latence, gigue, perte et rafale, coupe ou rétablit un joueur, et affiche l'aller-retour, le retard en images et le débit. `cargo xtask profile record --net <réseau>` enregistre la même partie sans personne au clavier.
+
 `cargo xtask net-stress` joue la même partie (un hôte, trois clients, une entrée datée toutes les 10 images) sous huit conditions (`crates/sf-session/src/stress.rs`) et affiche délais, blocages, retards et débit ; `--real` ajoute la vraie pile à travers le relais et l'écart du modèle. Chaque essai laisse aussi un enregistrement `.sfprof` par profil, à ouvrir avec `cargo xtask profile view`.
 
 | Profil | Conditions des trois liens |
@@ -664,7 +666,7 @@ La page d'accueil du site (`web/src/lib/sand/`) simule un tas de sable (`sand.du
 
 ## Mode dev et intégration statique des données
 
-Le menu Développement (build debug natif uniquement) ouvre quatre outils : éditeur de sprites et d'animations, éditeur de sons, éditeur de chat et réactions, terrain d'essai.
+Le menu Développement (build debug natif uniquement) ouvre cinq outils : éditeur de sprites et d'animations, éditeur de sons, éditeur de chat et réactions, terrain d'essai, salon simulé.
 
 ```mermaid
 stateDiagram-v2
@@ -673,6 +675,7 @@ stateDiagram-v2
     Dev --> Sons : Sons
     Dev --> Chat : Chat et réactions
     Dev --> Essai : Terrain d'essai
+    Dev --> Salon : Salon simulé
     Sprites --> Fichier : Ctrl+S
     Sons --> Fichier : enregistrer
     Chat --> Fichier : enregistrer
@@ -680,11 +683,13 @@ stateDiagram-v2
     Fichier --> Memoire : sinon, message
     Sources --> Rechargement : table rechargée
     Essai --> Partie : commandes de debug, humeurs, thème, vitesse
+    Salon --> Partie : trois joueurs simulés, latence, gigue, pertes, coupures
 ```
 
 - Les éditeurs écrivent dans `crates/sf-assets/data/` via `SOURCE_DIR` (le `CARGO_MANIFEST_DIR` de sf-assets) seulement si ce dossier existe ; sinon rien n'est écrit et un message l'indique. Cmd vaut Ctrl pour les raccourcis sur macOS.
 - Chat et réactions : le fichier `chat.sft` (messages rapides et répliques par situation) alimente `chat_table.rs` ; les réactions des personnages (`reactions.rs`) sont purement visuelles, hors de `Game`, une par unité choisie par priorité (Blessé, Noyade, Chaud, Peur, Froid, Moquerie, Rire, Joie, Tristesse, Soulagement, Étourdissement, Sueur) ; bulle avec réplique facultative, trois au plus à l'écran, une toutes les 4 s par unité. Messages rapides : touche T (R3 à la manette, bouton de discussion en tactile), huit messages, délai de 2 s entre deux messages d'un joueur, bulle de 3 s.
 - Terrain d'essai : applique des commandes de debug (`Game::apply_dev`), déclenché une humeur, change le thème, règle la vitesse de simulation.
+- Salon simulé : une partie en ligne contre trois joueurs simulés, avec un panneau pour abîmer la connexion de chacun (voir "Réseau d'essai").
 - Intégration statique : tout fichier de `data/` est inclus au binaire par `include_str!` ou `include_bytes!` ; hors `dev/`, les réglages, le lien profond et le banc, `sf-app` ne lit aucune donnée à l'exécution. Un test garantit que chaque fichier de `data/` est référence. Voir `docs/ASSETS.md`.
 
 ## Profilage
@@ -717,10 +722,11 @@ flowchart LR
 
 ### Enregistrer une partie
 
-`cargo xtask profile record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--out <fichier>]` construit le jeu optimisé avec les points de mesure, lui fait jouer une partie de bots sans personne au clavier, puis affiche le rapport. Sans option : le scénario `partie`, la carte Immense, 20 s, graine 1. Le fichier va dans `target/profils/`, avec la révision git dans son nom. `--web` joue la partie dans Chromium, sur une page isolée où l'horloge est précise à 5 us près au lieu de 100. Sans écran, la version native passe par `xvfb-run`.
+`cargo xtask profile record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <réseau>] [--role <hote|invite>] [--out <fichier>]` construit le jeu optimisé avec les points de mesure, lui fait jouer une partie de bots sans personne au clavier, puis affiche le rapport. Sans option : le scénario `partie`, la carte Immense, 20 s, graine 1. Le fichier va dans `target/profils/`, avec la révision git dans son nom. `--web` joue la partie dans Chromium, sur une page isolée où l'horloge est précise à 5 us près au lieu de 100. Sans écran, la version native passe par `xvfb-run`.
 
 - La même graine rejoue la même partie : deux enregistrements se comparent tick par tick avec `profile diff`.
 - Les scénarios sont ceux de l'exemple `stress` (`sf_game::stress`) : `explosions`, `deluge`, `reactions`, `avions`, `partie`, `tout`.
+- `--net local`, `bon`, `moyen` ou `mauvais` joue la `partie` dans le salon simulé, en invité, ou en hôte avec `--role hote`. Le travail des trois autres joueurs (`reseau.simules`) est compté hors de l'image. Les entrées arrivent alors selon l'horloge : deux enregistrements en ligne ne sont pas identiques tick par tick.
 - Le jeu lui-même reçoit `--profile <secondes>` en natif et `?profile=<secondes>` sur le web, et finit par une ligne `profil : <chemin>` ou `profil : erreur : <raison>`. La version publiée ignore ces options.
 
 ### Page de lecture (`xtask/assets/profile-viewer.html`)
