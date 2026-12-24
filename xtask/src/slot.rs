@@ -177,12 +177,20 @@ pub fn refresh(
 ) -> Result<usize> {
     let primary = primary_checkout(from)?;
     let mut count = 0;
+    let mut failed = Vec::new();
     for number in 1..=SLOT_COUNT {
         let Some(path) = move_free_slot(&primary, number, base)? else {
             continue;
         };
-        warm(&path)?;
+        if let Err(error) = warm(&path) {
+            eprintln!("{error:#}");
+            failed.push(slot_name(number));
+            continue;
+        }
         count += 1;
+    }
+    if !failed.is_empty() {
+        bail!("échec de la préparation de {}", failed.join(", "));
     }
     Ok(count)
 }
@@ -584,6 +592,33 @@ mod tests {
             assert!(slots(&root).unwrap().is_empty(), "{name}");
             assert!(!root.join(".worktrees").exists(), "{name}");
         }
+        cleanup(&root);
+    }
+
+    #[test]
+    fn refresh_prepares_the_other_slots_after_a_failure() {
+        let root = sandbox("failing");
+        open(&root, "a", "HEAD").unwrap();
+        open(&root, "b", "HEAD").unwrap();
+        close(&root, "a").unwrap();
+        close(&root, "b").unwrap();
+        commit(&root, "second");
+        let mut warmed = Vec::new();
+        let error = refresh(&root, "main", &mut |path| {
+            warmed.push(real(path));
+            if path.ends_with("slot-1") {
+                bail!("cassé");
+            }
+            Ok(())
+        })
+        .unwrap_err()
+        .to_string();
+        assert_eq!(error, "échec de la préparation de slot-1");
+        assert_eq!(
+            warmed,
+            [real(&slot_path(&root, 1)), real(&slot_path(&root, 2))]
+        );
+        assert_eq!(head(&slot_path(&root, 2)), head(&root));
         cleanup(&root);
     }
 
