@@ -190,9 +190,12 @@ impl World {
     pub(crate) fn replace(&mut self, x: i32, y: i32, cell: Cell) {
         debug_assert!(self.in_bounds(x, y));
         let index = self.index(x, y);
-        if self.cells[index] != cell {
+        let old = self.cells[index];
+        if old != cell {
             self.cells[index] = cell;
-            self.chunks.mark_render(x, y);
+            if !old.mat.is_see_through() || !cell.mat.is_see_through() {
+                self.chunks.mark_render(x, y);
+            }
             self.mark_around(x, y);
         }
     }

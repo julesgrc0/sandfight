@@ -401,6 +401,10 @@ impl Material {
         self.props().kind
     }
 
+    pub fn is_see_through(self) -> bool {
+        matches!(self, Material::Empty | Material::Body)
+    }
+
     pub fn is_paintable(self) -> bool {
         self.props().paintable
     }
@@ -511,6 +515,14 @@ mod tests {
                     _ => assert_eq!(color[3], 255),
                 }
             }
+        }
+    }
+
+    #[test]
+    fn see_through_materials_are_the_colorless_ones() {
+        for material in Material::ALL {
+            let colorless = material.props().colors.iter().all(|color| color[3] == 0);
+            assert_eq!(material.is_see_through(), colorless, "{material:?}");
         }
     }
 

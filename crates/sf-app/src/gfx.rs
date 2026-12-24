@@ -98,7 +98,7 @@ pub fn paint_cave_wall(
     for y in rect.min_y..=rect.max_y {
         for x in rect.min_x..=rect.max_x {
             let under_sky = skylines.get(x as usize).is_some_and(|&line| y > line);
-            if under_sky && world.material(x, y) == Material::Empty {
+            if under_sky && world.material(x, y).is_see_through() {
                 let index = ((y - rect.min_y) as usize * width + (x - rect.min_x) as usize) * 4;
                 pixels[index..index + 4].copy_from_slice(&cave_wall_rgba(palette, x, y));
             }
@@ -183,7 +183,7 @@ pub fn paint_water(
             }
             let opaque = sea.filter(|sea| y >= sea.level).map(|sea| sea.colors);
             let colors = opaque.unwrap_or(water);
-            let tint = if y > 0 && world.material(x, y - 1) == Material::Empty {
+            let tint = if y > 0 && world.material(x, y - 1).is_see_through() {
                 Some(colors.surface)
             } else if depth >= DEEP_WATER_DEPTH {
                 Some(colors.deep)
@@ -952,6 +952,28 @@ mod tests {
     #[test]
     fn dirty_uploads_match_a_full_repaint_with_flyovers() {
         assert_eq!(stale_pixels(Scenario::Flyovers), 0);
+    }
+
+    #[test]
+    fn a_unit_does_not_change_the_wall_or_the_water_around_it() {
+        let build = || {
+            let mut cells = slab(1, 2, Material::Rock);
+            cells.extend((0..8).flat_map(|x| slab(x, 9, Material::Rock)));
+            cells.extend((4..7).map(|x| (x, 8, Material::Water)));
+            world_with(&cells)
+        };
+        let bare = build();
+        let mut occupied = build();
+        for (x, y) in [(1, 6), (5, 7)] {
+            occupied.set(x, y, Cell::spawn(Material::Body, x, y, 1));
+        }
+        let palette = RenderPalette::standard();
+        let paint = |world: &World| {
+            let skylines: Vec<i32> = (0..world.width()).map(|x| skyline(world, x)).collect();
+            painted_rect(world, world.bounds(), &skylines, &palette)
+        };
+        assert_eq!(skyline(&bare, 1), 2);
+        assert_eq!(paint(&occupied), paint(&bare));
     }
 
     #[test]
