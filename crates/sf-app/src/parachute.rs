@@ -45,6 +45,14 @@ pub fn sway(ticks: f32, phase: u8, strength: f32, animated: bool) -> Sway {
     }
 }
 
+pub fn load_frame(frame: usize, mirrored: bool) -> usize {
+    if mirrored {
+        (SWAY_FRAMES - frame % SWAY_FRAMES) % SWAY_FRAMES
+    } else {
+        frame
+    }
+}
+
 fn smoothstep(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -144,6 +152,14 @@ mod tests {
         }
         assert!(sway(quarter, 0, 1.0, true).offset.0 > 2.9);
         assert!(sway(3.0 * quarter, 0, 1.0, true).offset.0 < -2.9);
+    }
+
+    #[test]
+    fn a_mirrored_load_still_trails_with_the_canopy() {
+        for (frame, mirrored) in [(0, 0), (1, 3), (2, 2), (3, 1)] {
+            assert_eq!(load_frame(frame, false), frame);
+            assert_eq!(load_frame(frame, true), mirrored);
+        }
     }
 
     #[test]

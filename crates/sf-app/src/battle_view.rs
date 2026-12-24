@@ -13,7 +13,7 @@ use crate::layout::{PAD, ROW, Rect as ViewRect};
 use crate::liquids::{LiquidTints, buoy_lift, buoy_row, liquid_rows_into};
 use crate::look::Look;
 use crate::parachute::{
-    canopy_visible, clearance, drawn_strength, sway, sway_strength, sway_ticks,
+    canopy_visible, clearance, drawn_strength, load_frame, sway, sway_strength, sway_ticks,
 };
 use crate::particles::Particles;
 use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
@@ -1024,8 +1024,9 @@ impl BattleView {
                 (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
                 _ => (0.0, 0.0),
             };
+            let mirrored = unit.facing == Facing::Left;
             let pose_frame = match swing {
-                Some(swing) if id == SpriteId::UnitFall => swing.frame,
+                Some(swing) if id == SpriteId::UnitFall => load_frame(swing.frame, mirrored),
                 _ => self.animation(id, tick),
             };
             let placement = Placement {
@@ -1036,7 +1037,7 @@ impl BattleView {
                     origin.1 + (shake.1 * zoom).round() as i32,
                 ),
                 zoom,
-                mirrored: unit.facing == Facing::Left,
+                mirrored,
             };
             let canopy_top =
                 swing.map(|swing| self.draw_canopy(d, swing.frame, placement.at, width, zoom));
