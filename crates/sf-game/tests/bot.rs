@@ -686,7 +686,7 @@ fn fort_teleports_out_of_lava() {
         used_weapon(&game, BotLevel::Fort),
         Some(WeaponKind::Teleporter)
     );
-    assert_ne!(
+    assert_eq!(
         used_weapon(&game, BotLevel::Faible),
         Some(WeaponKind::Teleporter)
     );

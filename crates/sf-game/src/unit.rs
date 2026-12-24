@@ -529,6 +529,29 @@ fn slip_off_shore(unit: &mut Unit, world: &World, direction: i32) {
     }
 }
 
+fn slip_override(world: &World, cell: IVec2, direction: i32) -> Option<i32> {
+    let slip = shore_slip_direction(world, cell);
+    (slip != 0 && direction != -slip).then_some(slip)
+}
+
+pub(crate) fn can_turn(unit: &Unit, world: &World, towards: Facing) -> bool {
+    if unit.facing == towards {
+        return true;
+    }
+    if unit.buried_ticks > 0 || !(is_walking_motion(unit.motion) || unit.motion == Motion::Climbing)
+    {
+        return false;
+    }
+    if is_walking_motion(unit.motion) && is_escaping(unit, world) {
+        return false;
+    }
+    let in_water = count_water(world, unit.rect()) >= LIQUID_CELLS_TO_SWIM;
+    if floats(unit, in_water) || unit.motion != Motion::Grounded {
+        return true;
+    }
+    slip_override(world, unit.pos.floor(), towards.sign()).is_none()
+}
+
 fn step_grounded(
     unit: &mut Unit,
     world: &World,
@@ -548,8 +571,7 @@ fn step_grounded(
     if launch(unit, control, step) {
         return;
     }
-    let slip = shore_slip_direction(world, unit.pos.floor());
-    if slip != 0 && direction != -slip {
+    if let Some(slip) = slip_override(world, unit.pos.floor(), direction) {
         slip_off_shore(unit, world, slip);
         return;
     }

@@ -19,7 +19,7 @@ use crate::tuning::{
     AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED, CLONE_MAX_TICKS, PLACE_OFFSET,
     airstrike_start_y,
 };
-use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
+use crate::unit::{Facing, Motion, Unit, UnitControl, can_turn, step_unit_within};
 use crate::walker::clone_ticks;
 use crate::weapon::{Aiming, Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2};
@@ -736,7 +736,7 @@ impl Planner<'_> {
             return false;
         }
         self.level.allows(weapon)
-            || self.env.flood > 0 && weapon == WeaponKind::Teleporter
+            || weapon == WeaponKind::Teleporter && (self.env.flood > 0 || self.trapped())
             || self.last_call.is_some() && weapon == WeaponKind::Grapple
     }
 
@@ -857,6 +857,15 @@ impl Planner<'_> {
         });
         let cost = 1 + aim_ticks + plan.power_ticks + swing_ticks + COMMAND_TICKS;
         cost + TURN_MARGIN_TICKS <= self.time_left
+            && can_turn(&self.shooter, self.env.world, plan.facing)
+    }
+
+    pub(crate) fn trapped(&self) -> bool {
+        let behind = match self.shooter.facing {
+            Facing::Right => Facing::Left,
+            Facing::Left => Facing::Right,
+        };
+        !can_turn(&self.shooter, self.env.world, behind)
     }
 
     pub(crate) fn keep(&mut self, plan: ShotPlan) {
@@ -1284,8 +1293,9 @@ impl Planner<'_> {
 
     pub(crate) fn plan_teleport(&mut self, weapon: WeaponKind) {
         let stay_danger = self.stay_danger - self.env.comfort_danger(&self.shooter);
-        let usual =
-            self.level.allows(weapon) && (self.stuck || stay_danger >= TELEPORT_DANGER_THRESHOLD);
+        let trapped = self.trapped();
+        let usual = (self.level.allows(weapon) || trapped)
+            && (self.stuck || trapped || stay_danger >= TELEPORT_DANGER_THRESHOLD);
         if !usual && self.last_call.is_none() {
             return;
         }

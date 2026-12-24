@@ -39,6 +39,7 @@ pub const MOYEN_DESTINATIONS: usize = 5;
 pub const FORT_DESTINATIONS: usize = 16;
 pub const FLOOD_DESTINATIONS: usize = 6;
 pub const THINK_DELAY_TICKS: u32 = 30;
+pub const TURN_PATIENCE_TICKS: u32 = 30;
 pub const DIVERGENCE_CELLS: i32 = 3;
 pub const DRILL_PROGRESS_CELLS: i32 = 8;
 pub const RECENT_SHOTS: usize = 4;
@@ -277,6 +278,7 @@ struct TurnState {
     settle_ticks: u32,
     safety_replans: u32,
     fatal_replans: u32,
+    turning: u32,
     banned: Vec<(WeaponKind, Facing)>,
     judgement: Option<Judgement>,
     wind_forced: bool,
@@ -595,6 +597,13 @@ impl Bot {
         }
         if game.charging() && aim_input(unit, &shot).is_some() {
             return self.abort_unsafe_shot(game);
+        }
+        if unit.facing == shot.facing {
+            self.turn.turning = 0;
+        } else if self.turn.turning >= TURN_PATIENCE_TICKS {
+            return self.give_up_turning(&shot);
+        } else {
+            self.turn.turning += 1;
         }
         if let Some(input) = aim_input(unit, &shot) {
             return input;
@@ -934,6 +943,15 @@ impl Bot {
         self.turn.banned.push((shot.weapon, shot.facing));
         self.turn.wind_forced = true;
         self.turn.replanned = true;
+        self.restart_planning();
+        self.turn.thinking_since = self.turn.action_ticks;
+        self.state = BotState::Assess;
+        TickInput::default()
+    }
+
+    fn give_up_turning(&mut self, shot: &ShotPlan) -> TickInput {
+        self.turn.turning = 0;
+        self.turn.banned.push((shot.weapon, shot.facing));
         self.restart_planning();
         self.turn.thinking_since = self.turn.action_ticks;
         self.state = BotState::Assess;

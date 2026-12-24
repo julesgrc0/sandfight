@@ -1,6 +1,7 @@
 use crate::bot::{
     Bot, BotLevel, BotState, FORECAST_MAX_DELAY_TICKS, FORECAST_STEPS_PER_TICK, MAX_SIM_TICKS,
-    PLAN_OVERRUN_TICKS, ShotPlan, TurnPlan, extended_delay, simulated_ticks_last_plan,
+    PLAN_OVERRUN_TICKS, ShotPlan, TURN_PATIENCE_TICKS, TurnPlan, extended_delay,
+    simulated_ticks_last_plan,
 };
 use crate::bot_forecast::FORECAST_MAX_TICKS;
 use crate::bot_memory::{BASE_PRIORITY, TRACKED_PLAYERS};
@@ -2316,4 +2317,184 @@ fn an_unfinished_forecast_waits_longer_while_the_turn_allows() {
 #[test]
 fn the_longest_wait_holds_the_longest_forecast() {
     const { assert!(FORECAST_MAX_DELAY_TICKS * FORECAST_STEPS_PER_TICK >= 2 * FORECAST_MAX_TICKS) }
+}
+
+const STUCK_TURN_TICKS: u32 = 600;
+
+struct Turning {
+    action_ticks: u32,
+    longest_stale: u32,
+    fired: bool,
+}
+
+fn play_turning(
+    duel: &mut Duel,
+    level: BotLevel,
+    mut meddle: impl FnMut(&mut Game, &Bot),
+) -> Turning {
+    let mut bot = Bot::new(duel.subject, level, 1).with_personality(Personality::Artilleur);
+    let turn = duel.game.turns_played();
+    let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+    let mut turning = Turning {
+        action_ticks: 0,
+        longest_stale: 0,
+        fired: false,
+    };
+    let mut stale = 0;
+    for _ in 0..TURN_LIMIT {
+        if duel.game.turns_played() != turn || duel.game.phase() == Phase::RoundOver {
+            break;
+        }
+        meddle(&mut duel.game, &bot);
+        let acting = duel.game.phase() == Phase::Action;
+        let input = bot.input(&duel.game);
+        let before = (
+            duel.game.units[shooter].facing,
+            duel.game.units[shooter].pos,
+        );
+        duel.game.step(&input);
+        let against = match before.0 {
+            Facing::Right => crate::input::Buttons::LEFT,
+            Facing::Left => crate::input::Buttons::RIGHT,
+        };
+        let after = (
+            duel.game.units[shooter].facing,
+            duel.game.units[shooter].pos,
+        );
+        stale = if acting && input.buttons == against && before == after {
+            stale + 1
+        } else {
+            0
+        };
+        turning.longest_stale = turning.longest_stale.max(stale);
+        turning.action_ticks += u32::from(acting);
+        turning.fired |= duel
+            .game
+            .drain_events()
+            .iter()
+            .any(|event| matches!(event, GameEvent::WeaponFired { .. }));
+    }
+    turning
+}
+
+fn behind_duel() -> Duel {
+    let mut duel = duel(
+        &flat(),
+        IVec2 { x: 280, y: 0 },
+        IVec2 { x: 150, y: 0 },
+        rocket_only(),
+        100,
+    );
+    let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+    duel.game.units[shooter].facing = Facing::Right;
+    duel
+}
+
+fn shore_duel() -> Duel {
+    let left = 150;
+    let mut map = flat();
+    fill(
+        &mut map,
+        IRect::new(left + 2, FLOOR, left + 4, FLOOR + 3),
+        Material::Water,
+    );
+    fill(
+        &mut map,
+        IRect::new(left + 5, FLOOR - 2, left + 5, FLOOR - 1),
+        Material::Rock,
+    );
+    fill(
+        &mut map,
+        IRect::new(left - 1, FLOOR - 4, left - 1, FLOOR - 1),
+        Material::Rock,
+    );
+    fill(
+        &mut map,
+        IRect::new(
+            left - 1,
+            FLOOR - UNIT_HEIGHT - 1,
+            left + 4,
+            FLOOR - UNIT_HEIGHT - 1,
+        ),
+        Material::Rock,
+    );
+    let mut duel = duel(
+        &map,
+        IVec2 { x: 60, y: 0 },
+        IVec2 { x: 300, y: 0 },
+        rocket_only(),
+        100,
+    );
+    let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+    duel.game.units[shooter].pos = FxVec2::from_ints(left, FLOOR - UNIT_HEIGHT);
+    duel.game.units[shooter].facing = Facing::Left;
+    duel
+}
+
+fn current_duel() -> Duel {
+    let mut map = flat();
+    for y in FLOOR - 40..HEIGHT {
+        for x in 0..48 {
+            map.place(x, y, Material::Water);
+        }
+    }
+    let mut game_settings = settings(rocket_only(), 100);
+    game_settings.terrain = TerrainMode::Generated;
+    let mut duel = duel_with(
+        &map,
+        IVec2 { x: 200, y: 0 },
+        IVec2 { x: 280, y: 0 },
+        game_settings,
+    );
+    let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+    duel.game.units[shooter].pos = FxVec2::from_ints(10, FLOOR - 40);
+    duel.game.units[shooter].facing = Facing::Left;
+    duel
+}
+
+#[test]
+fn a_burning_bot_does_not_keep_turning_toward_the_enemy_behind_it() {
+    for level in LEVELS {
+        let mut duel = behind_duel();
+        let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+        let turning = play_turning(&mut duel, level, |game, _| {
+            game.units[shooter].burning_ticks = BURN_TICKS;
+        });
+        assert!(turning.longest_stale <= TURN_PATIENCE_TICKS, "{level:?}");
+        assert!(turning.action_ticks < STUCK_TURN_TICKS, "{level:?}");
+    }
+}
+
+#[test]
+fn a_bot_held_by_a_shore_does_not_keep_turning() {
+    for level in LEVELS {
+        let turning = play_turning(&mut shore_duel(), level, |_, _| {});
+        assert!(turning.longest_stale <= TURN_PATIENCE_TICKS, "{level:?}");
+        assert!(turning.action_ticks < STUCK_TURN_TICKS, "{level:?}");
+    }
+}
+
+#[test]
+fn a_bot_in_the_current_does_not_keep_turning() {
+    for level in LEVELS {
+        let turning = play_turning(&mut current_duel(), level, |_, _| {});
+        assert!(turning.longest_stale <= TURN_PATIENCE_TICKS, "{level:?}");
+        assert!(turning.action_ticks < STUCK_TURN_TICKS, "{level:?}");
+    }
+}
+
+#[test]
+fn a_turn_that_stops_working_is_given_up_on() {
+    for level in LEVELS {
+        let mut duel = behind_duel();
+        let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+        let turning = play_turning(&mut duel, level, |game, bot| {
+            if bot.state() == BotState::Aim {
+                game.units[shooter].burning_ticks = BURN_TICKS;
+                game.units[shooter].facing = Facing::Right;
+            }
+        });
+        assert!(turning.longest_stale <= TURN_PATIENCE_TICKS, "{level:?}");
+        assert!(turning.action_ticks < STUCK_TURN_TICKS, "{level:?}");
+    }
 }

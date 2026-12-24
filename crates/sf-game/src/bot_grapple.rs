@@ -47,7 +47,10 @@ impl Planner<'_> {
         }
         let stay_danger = self.stay_danger - self.env.comfort_danger(&self.shooter);
         let usual = self.level.allows(weapon)
-            && (self.stuck || self.advancing || stay_danger >= TELEPORT_DANGER_THRESHOLD);
+            && (self.stuck
+                || self.advancing
+                || self.trapped()
+                || stay_danger >= TELEPORT_DANGER_THRESHOLD);
         let trapped = self.last_call.is_some() && self.escape.is_none();
         (usual || trapped).then(|| Search {
             usual,
