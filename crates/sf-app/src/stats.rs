@@ -1,3 +1,4 @@
+use sf_profile::{FRAME_BUDGET_NS, Recent};
 use sf_sim::{Material, World};
 use std::collections::VecDeque;
 
@@ -65,6 +66,48 @@ pub fn battle_lines(fps: f32, frame_ms: f32, sim_ms: f32, grains: usize) -> Vec<
     ]
 }
 
+const BAR_BUDGETS: f32 = 2.0;
+const NANOS_PER_MILLI: f64 = 1_000_000.0;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Bar {
+    pub height: f32,
+    pub late: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FrameBars {
+    pub bars: Vec<Bar>,
+    pub note: Option<[String; 2]>,
+}
+
+fn millis(ns: u64) -> String {
+    format!("{:.1}", ns as f64 / NANOS_PER_MILLI)
+}
+
+pub fn frame_bars(recent: &Recent) -> FrameBars {
+    let full = FRAME_BUDGET_NS as f32 * BAR_BUDGETS;
+    let bars = recent
+        .work_ns
+        .iter()
+        .map(|&work| Bar {
+            height: (work as f32 / full).min(1.0),
+            late: work > FRAME_BUDGET_NS,
+        })
+        .collect();
+    let note = recent.late.map(|late| {
+        [
+            format!(
+                "Retard : image {}, {} ms",
+                late.number,
+                millis(late.work_ns)
+            ),
+            format!("{} {} ms", late.name.entry().key, millis(late.own_ns)),
+        ]
+    });
+    FrameBars { bars, note }
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Census {
     counts: [u32; Material::COUNT],
@@ -104,6 +147,7 @@ impl Census {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_profile::{LateFrame, Name};
     use sf_sim::Material;
     use sf_sim::scenes::busy_scene;
 
@@ -149,6 +193,41 @@ mod tests {
         let stats = FrameStats::new();
         assert_eq!(stats.fps(), 0.0);
         assert_eq!(stats.sim_ms(), 0.0);
+    }
+
+    #[test]
+    fn late_frames_stand_out_and_tall_bars_are_cut() {
+        let recent = Recent {
+            work_ns: vec![0, FRAME_BUDGET_NS, FRAME_BUDGET_NS + 1, FRAME_BUDGET_NS * 5],
+            late: None,
+        };
+        let shown = frame_bars(&recent);
+        let late: Vec<bool> = shown.bars.iter().map(|bar| bar.late).collect();
+        assert_eq!(late, [false, false, true, true]);
+        assert_eq!(shown.bars[0].height, 0.0);
+        assert!((shown.bars[1].height - 0.5).abs() < 1e-6);
+        assert_eq!(shown.bars[3].height, 1.0);
+        assert_eq!(shown.note, None);
+    }
+
+    #[test]
+    fn the_note_names_the_heaviest_item() {
+        let recent = Recent {
+            work_ns: vec![23_400_000],
+            late: Some(LateFrame {
+                number: 812,
+                work_ns: 23_400_000,
+                name: Name::Placement,
+                own_ns: 12_060_000,
+            }),
+        };
+        assert_eq!(
+            frame_bars(&recent).note,
+            Some([
+                "Retard : image 812, 23.4 ms".to_string(),
+                "simulation.placement 12.1 ms".to_string(),
+            ])
+        );
     }
 
     #[test]

@@ -2,6 +2,8 @@ pub mod chat_editor;
 pub mod chat_view;
 pub mod playground;
 pub mod playground_view;
+#[cfg(any(debug_assertions, feature = "profile"))]
+pub mod room;
 pub mod session;
 pub mod shortcuts;
 pub mod sound_editor;

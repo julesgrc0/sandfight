@@ -142,6 +142,21 @@ impl Builder {
     }
 }
 
+pub fn one_slow_call_among_thousands() -> Recording {
+    let mut builder = Builder::new();
+    for number in 1..=100 {
+        let mut parts = vec![span("rendu.lourd", 4_000, vec![])];
+        parts.extend((0..50).map(|_| span("rendu.bref", 2, vec![])));
+        let mut duration = 4_100;
+        if number == 1 {
+            parts.push(span("rendu.bref", 20_000, vec![]));
+            duration += 20_000;
+        }
+        builder = builder.frame(number, span("image", duration, parts));
+    }
+    builder.build()
+}
+
 const LATE_IMAGE: u32 = 62;
 
 fn image(number: u32) -> Part {

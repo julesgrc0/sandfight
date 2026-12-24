@@ -117,6 +117,7 @@ struct Link {
     flows: [Flow; 2],
     host_sees_client: bool,
     client_sees_host: bool,
+    traffic: Traffic,
 }
 
 struct State {
@@ -175,6 +176,7 @@ impl State {
             flows: [Flow::new(), Flow::new()],
             host_sees_client: false,
             client_sees_host: false,
+            traffic: Traffic::default(),
         });
         let index = self.links.len() - 1;
         for direction in [UP, DOWN] {
@@ -188,11 +190,11 @@ impl State {
         let now = self.now;
         let opened_at = self.links[link].opened_at;
         let arrivals = self.links[link].paths[path].arrivals(now, bytes);
-        self.traffic.packets += 1;
-        self.traffic.wire_bytes += bytes as u64;
         let [first, second] = arrivals;
+        for traffic in [&mut self.traffic, &mut self.links[link].traffic] {
+            traffic.count_packet(bytes, first.is_none());
+        }
         let Some(first) = first else {
-            self.traffic.lost_packets += 1;
             return;
         };
         if let Some(second) = second {
@@ -307,10 +309,9 @@ impl State {
     }
 
     fn send(&mut self, client: PeerId, direction: usize, payload: &[u8]) {
-        if direction == DOWN {
-            self.traffic.sent_by_host += payload.len() as u64;
-        } else {
-            self.traffic.sent_by_clients += payload.len() as u64;
+        self.traffic.count_payload(direction, payload.len());
+        if let Some(link) = Self::link_index(client).and_then(|index| self.links.get_mut(index)) {
+            link.traffic.count_payload(direction, payload.len());
         }
         let Some(index) = self.live_link(client) else {
             return;
@@ -353,6 +354,22 @@ pub struct Traffic {
     pub packets: u64,
     pub wire_bytes: u64,
     pub lost_packets: u64,
+}
+
+impl Traffic {
+    fn count_payload(&mut self, direction: usize, bytes: usize) {
+        if direction == DOWN {
+            self.sent_by_host += bytes as u64;
+        } else {
+            self.sent_by_clients += bytes as u64;
+        }
+    }
+
+    fn count_packet(&mut self, bytes: usize, lost: bool) {
+        self.packets += 1;
+        self.wire_bytes += bytes as u64;
+        self.lost_packets += u64::from(lost);
+    }
 }
 
 #[derive(Clone)]
@@ -402,6 +419,18 @@ impl MemoryNetwork {
 
     pub fn traffic(&self) -> Traffic {
         self.state.borrow().traffic
+    }
+
+    pub fn link_traffic(&self, client: PeerId) -> Traffic {
+        State::link_index(client)
+            .and_then(|index| {
+                self.state
+                    .borrow()
+                    .links
+                    .get(index)
+                    .map(|link| link.traffic)
+            })
+            .unwrap_or_default()
     }
 
     pub fn host(&self) -> MemoryTransport {

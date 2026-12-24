@@ -795,6 +795,26 @@ mod tests {
     }
 
     #[test]
+    fn turning_the_wheel_back_and_forth_never_moves_the_view() {
+        let screen = (1280, 720);
+        let point = (700.0, 450.0);
+        let mut camera = Camera::at(1.0, (240.3, 135.7));
+        let start = camera.center;
+        for _ in 0..5 {
+            camera.zoom_by(1, point, screen);
+            settle(&mut camera, screen, 60);
+            for _ in 0..9 {
+                camera.zoom_by(-1, point, screen);
+                zoom_steps(&mut camera, 60, 5);
+            }
+            settle(&mut camera, screen, 60);
+        }
+        assert_eq!(camera.zoom, 1.0);
+        let moved = (camera.center.0 - start.0, camera.center.1 - start.1);
+        assert!(moved.0.abs() < 0.01 && moved.1.abs() < 0.01, "{moved:?}");
+    }
+
+    #[test]
     fn zoom_keeps_cell_under_cursor_during_the_whole_animation() {
         let screen = (1280, 720);
         let anchor = (300.0, 200.0);

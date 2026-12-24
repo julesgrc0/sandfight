@@ -3,6 +3,7 @@ use crate::{Config, Name, Recent, Recording, Track};
 #[must_use]
 pub struct Span;
 
+#[must_use]
 pub struct Phase;
 
 #[must_use]
@@ -109,8 +110,8 @@ mod tests {
         let mut step = phase(Name::Inputs);
         step.next(Name::Ticks);
         let _pause = pause();
-        counter(Name::DrawCalls, 1);
-        counter_on(Track::RENDER, Name::DrawCalls, 1);
+        counter(Name::DrawCommands, 1);
+        counter_on(Track::RENDER, Name::DrawCommands, 1);
         mark(Name::TickNumber, 1);
         mark_on(Track::SIMULATION, Name::TickNumber, 1);
         interval(Track::NETWORK, Name::Stall, 1, 2);

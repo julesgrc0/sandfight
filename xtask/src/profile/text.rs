@@ -412,11 +412,10 @@ fn finding_line(report: &Report, finding: &Finding, heavy: usize) -> String {
             cited(item, true)
         ),
         Reason::Peaks => format!(
-            "{} : pics, p99 {} ms pour une médiane de {} ms, max {} ms ({worst}){}",
+            "{} : pics, {} ms au pire pour un p95 de {} ms ({worst}){}",
             item.label,
-            ms(item.stats.p99_ns as f64, 2),
-            ms(item.stats.p50_ns as f64, 2),
             ms(item.stats.max_ns as f64, 2),
+            ms(item.stats.p95_ns as f64, 3),
             cited(item, true)
         ),
     }
@@ -802,6 +801,16 @@ image                                    0,000    31,000      0,045
   image.presentation                    20,925    10,030      0,030
     image.attente                       20,925    10,000     10,000
 "#;
+
+    #[test]
+    fn a_peak_is_told_by_its_worst_call_and_its_p95() {
+        let report = text(&sample::one_slow_call_among_thousands());
+        assert!(
+            report.lines().any(|line| line
+                == "  2. rendu.bref : pics, 20,00 ms au pire pour un p95 de 0,002 ms (image 1)"),
+            "{report}"
+        );
+    }
 
     #[test]
     fn the_text_report_reads_as_documented() {
