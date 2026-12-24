@@ -51,6 +51,25 @@ La médiane augmente de 16 % (12 % en moyenne des 3 passes) ; les passes se chev
 
 Partie de bots sur Immense, 3 passes alternées, moyenne par tick : 0,169 ms avant, 0,221 ms après (+31 %).
 
+### Pic de placement, somme de contrôle et terrain calme
+
+Même machine virtuelle, rien d'autre lancé, ancien et nouveau binaire alternés, meilleur temps de 2 passes (Immense) ou 3 (Moyenne). Les deux versions donnent la même somme de contrôle à la fin de chaque scénario. Les lignes Apple M4 ci-dessus datent d'avant ces changements et restent à refaire.
+
+| Mesure | Avant | Après |
+| --- | --- | --- |
+| pire tick de "tout", Moyenne | 117,9 ms | 2,6 ms |
+| pire tick de "tout", Immense | 247,6 ms | 8,0 ms |
+| p99 de "tout", Immense | 6,61 ms | 6,49 ms |
+| somme de contrôle, partie de bots, Moyenne | 0,65 ms | 0,19 ms |
+| somme de contrôle, partie de bots, Immense | 2,56 ms | 1,19 ms |
+| `checksum_640x360` (criterion) | 455 us | 121 us |
+| partie de bots calme, Moyenne, 600 ticks : rectangles sales par tick | 6,7 | 0,002 |
+| même partie : pixels redessinés par tick | 3 784 | 518 |
+
+- Le pire tick venait du largage des unités : chaque position candidate recalculait le relief de toute la carte. Il est maintenant calculé une fois par largage.
+- La somme de contrôle lit 8 octets à la fois ; les valeurs ne changent pas.
+- Une unité immobile ne marque plus son rectangle comme sale à chaque tick. Il ne reste que le premier tick, où toute la carte est envoyée.
+
 ### Réseau avec latence
 
 4 pairs (1 hôte, 3 clients), gigue 30 ms, 3000 ticks de 16 ms simulés par profil. "Délai" : temps entre l'envoi d'une commande par le joueur actif et son application chez lui (moyenne, p95, max). "Arrêts" : part des ticks où un client ne progresse pas alors que l'hôte avance ; "arrêt" : plus longue attente continue ; "retard" : pic d'images de retard d'un client. Octets par seconde envoyés par l'hôte et par un client. Toutes les lignes se terminent avec des sommes de contrôle égales, aucun pair désynchronisé.
@@ -68,24 +87,45 @@ Constats : le modèle (le pair attend les entrées de tous avant d'avancer) ne d
 
 ### Draw calls web mesurés
 
-Chromium headless, 1280x720, 120 images d'échauffement exclues. Compteurs : drawArrays, drawElements (et instanciés), bindTexture, useProgram, par image. L'accueil et le menu Jouer sont mesurés sur 5 s, la partie sur 30 s.
+Chromium headless, 1280x720, 120 images d'échauffement exclues. Compteurs : drawArrays, drawElements (et instanciés), bindTexture, useProgram, par image. L'accueil et le menu Jouer sont mesurés sur 6 s, la partie sur 30 s.
 
 | Scénario | Draw calls moy. / p95 / max | Changements de texture moy. / p95 / max | Programmes moy. / max |
 | --- | --- | --- | --- |
-| accueil | 33,0 / 35 / 35 | 34,0 / 36 / 36 | 2 / 2 |
-| menu Jouer | 31,0 / 31 / 31 | 32,0 / 32 / 32 | 2 / 2 |
-| partie de 4 bots (`?stress`, Immense, 4 unités chacun) | 61,3 / 68 / 69 | 75,7 / 82 / 83 | 5 / 5 |
+| accueil | 36,7 / 37 / 37 | 37,7 / 38 / 38 | 2 / 2 |
+| menu Jouer | 40,2 / 42 / 43 | 41,2 / 43 / 44 | 2 / 2 |
+| partie de 4 bots (`?stress`, Immense, 4 unités chacun) | 187,5 / 194 / 198 | 189,8 / 199 / 205 | 5 / 5 |
 
 Les captures sont dans `.superpowers/shots/PERF/` du worktree (non versionné). La partie `?stress` lance directement un match de 4 bots forts sur Immense, sans passer par les menus. Le détail par catégorie (monde, décor, unités, effets, particules, HUD, texte) n'est disponible que dans F3 et dans `--bench-graphics`.
 
-Constat : une image de menu coûte déjà 33 draw calls et presque autant de changements de texture, pour un écran presque statique ; en partie, il y a plus de changements de texture (76) que de draw calls (61), signe que chaque appel change de texture et que le lot rlgl est vidé à chaque fois.
+Constat : une image de menu coûte déjà 37 à 40 draw calls et autant de changements de texture, pour un écran presque statique ; en partie, il y a un peu plus de changements de texture (190) que de draw calls (188), signe que chaque appel change de texture et que le lot rlgl est vidé à chaque fois. La mesure précédente (61 en partie) datait d'avant le décor, les bâtiments et la météo.
 
 ### Mesures complémentaires (lot d'intégration)
 
 - Clusters (`crates/sf-sim/src/cluster.rs`) : analyse seule (quadtree et étiquetage, zone de rayon 16 + 24 en terre pleine) environ 0,11 ms ; `explode_r16` 324 us avec clusters contre 337 us avant (bruit de mesuré, budget de +0,3 ms tenu) ; `step_busy_480x270` environ 56 us contre 62 us (aucune régression). Sur Immense (1280x648) l'analyse de génération prend 1,5 à 5,0 ms, soit 3 à 6 pour cent d'une génération de 56 à 159 ms (une seule passe, forte variance).
 - Météo (`crates/sf-app/src/weather.rs`, `cargo run --release -p sf-app --example weather_cost`, 10 000 itérations, 160 particules) : mise à jour 0,68 à 0,70 us par appel, parcours des points 0,03 us. Dessin : 160 rectangles (420 pour les coeurs) dans le lot par défaut, soit un draw call de plus par image par déduction de rlgl, non mesuré en natif.
 - Génération avec bâtiments (Petite, 2 joueurs) : 4,25 à 4,9 ms selon la série, aucune régression constante visible malgré le bruit de mesuré.
-- DrawStats classe les appels de dessin du décor, des bâtiments, de la météo et du fond d'accueil en catégories Décor, Monde et Particules ; les chiffres de draw calls du tableau ci-dessus précédent ces ajouts et sont à refaire avec `web/scripts/draw-calls.ts`.
+- DrawStats classe les appels de dessin du décor, des bâtiments, de la météo et du fond d'accueil en catégories Décor, Monde et Particules.
+
+### Boucles de développement
+
+Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, compilation comprise. Médiane de 3 passages après une modification, 1 passage pour les autres lignes. "Avant" : `cargo test --workspace`, `cargo xtask ci` en série et un worktree neuf.
+
+| Situation | Avant | Après | Commande |
+| --- | --- | --- | --- |
+| `sf-app` modifiée, tous les tests touchés | 210 s | 6,3 s | `cargo xtask test` |
+| `sf-sim` modifiée, tests rapides | 214 à 220 s | 11,2 s | `cargo xtask test --quick` |
+| `sf-game` modifiée, tests rapides | 214 à 220 s | 13,6 s | `cargo xtask test --quick` |
+| rien de modifié | 204 s | 1,3 s | `cargo xtask test` |
+| suite complète, déjà compilée | 204 s | 33,3 s | `cargo xtask test --no-cache` |
+| CI locale, `sf-app` modifiée | 228 s (somme des étapes) | 13,4 s | `cargo xtask ci` |
+| espace de travail neuf, à compiler | 362 s | 139 s | `cargo xtask slot refresh` |
+| espace de travail déjà préparé | 362 s | 0,1 s | `cargo xtask slot open <branche>` |
+| version web, `sf-app` modifiée | 35 s (release) | 3,0 s (dev) | `cargo xtask web` |
+
+- Dans un espace qui vient d'être préparé, les premiers tests rapides prennent 7,7 s et les tests lents 28 s de plus. Ensuite, seuls les binaires touchés sont relancés.
+- Quand rien n'a changé, la seconde restante vient des tests de `xtask`, toujours relancés.
+- La suite complète compte 1819 tests. Les plus longs : `every_weapon` (19 s) et `island` (17 s), qui bornent sa durée.
+- Rendu en build de développement (`--bench-graphics 1` sous Xvfb, rendu logiciel) : image moyenne 5 % plus courte en mode libre, envoi du terrain de 0,006 à 0,001 ms par image.
 
 ### Référence précédente
 
@@ -116,7 +156,8 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | Frame sans entrée / avec bouton et commande | 6 / 8 octets | indicatif |
 | Resync Immense, partie neuve avec poudre | 473 202 octets | indicatif |
 | Connexion d'un hôte et de deux joueurs en local | 1,26 s | indicatif |
-| sandfight.wasm | 1 013 820 octets | mesuré |
+| sandfight.wasm | 1 907 627 octets | mesuré |
+| sandfight.js et sandfight.wasm, gzip | 852 568 octets | `docs/perf-budgets.json`, +1 % toléré |
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
 ### Réglages graphiques et banc natif
@@ -168,7 +209,7 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 | déluge Immense | p99 < 3 ms, max < 6 ms | 4,45 ms, 5,66 ms | à améliorer |
 | tout Immense | p99 < 5 ms, max < 8 ms | 8,04 ms, 10,75 ms | à améliorer |
 | snapshot Immense (hors tick) | < 1,5 ms | 2,4 à 2,7 ms | à améliorer |
-| somme de contrôle Immense | < 0,5 ms | 0,85 ms | à améliorer |
+| somme de contrôle Immense | < 0,5 ms | 0,85 ms avant la lecture par 8 octets (-53 % sur machine virtuelle) | à remesurer |
 | image de rendu (natif, Équilibré) | < 8 ms | à mesurer par l'utilisateur avec `--bench-graphics` | ouvert |
 | réseau 150 ms, 5 % de perte | arrêts < 20 %, plus longue attente < 500 ms | 77 %, 1056 ms (le pair attend les entrées de tous avant d'avancer ; arrêts dès 50 ms) | à améliorer |
 | réseau, toutes lignes | aucune désynchronisation | 0 | tenu |
@@ -177,19 +218,18 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 
 | Scénario | Draw calls | Changements de texture | Programmes |
 | --- | --- | --- | --- |
-| accueil | 33 -> 12 ou moins | 34 -> 6 ou moins | 2 |
-| partie de 4 bots | 61 -> 25 ou moins | 76 -> 10 ou moins | 5 -> 3 |
+| accueil | 37 -> 12 ou moins | 38 -> 6 ou moins | 2 |
+| partie de 4 bots | 188 -> 25 ou moins | 190 -> 10 ou moins | 5 -> 3 |
 
 ### Optimisations priorisées par gain estimé
 
 Les gains sont des estimations à vérifier avec `web/scripts/draw-calls.ts` après chaque étape.
 
-1. Atlas unique pour les sprites, la police et les icônes : le plus gros poste. Il supprime la plupart des 76 changements de texture de la partie (cible 10) et permet au lot rlgl de regrouper les unités, les textes et le HUD ; gain estimé de 40 à 50 draw calls par image en partie et de 20 à 25 sur le menu.
+1. Atlas unique pour les sprites, la police et les icônes : le plus gros poste. Il supprime la plupart des 190 changements de texture de la partie (cible 10) et permet au lot rlgl de regrouper les unités, les textes et le HUD. Calcul sur une capture des appels WebGL, pas encore essayé : dans le même ordre de dessin, la partie passerait de 188 à 5 draw calls et l'accueil de 37 à 3.
 2. Regroupement du HUD et du texte : dessiner tous les rectangles du HUD d'abord, puis tous les textes, au lieu de les entrelacer par panneau ; gain estimé de 8 à 12 draw calls par image, sans effet sur la simulation.
 3. Menu et fond : mettre le menu fixe dans une seule texture mise à jour seulement quand il change ; gain estimé de 15 à 20 draw calls par image sur l'accueil.
 4. Particules en un seul lot trié par texture : gain de 3 à 6 draw calls pendant les explosions, plus avec les préréglages Qualité et Ultra.
 5. Eau en simulation : le déluge Immense (202 604 cellules bougées au pire) est le seul scénario au-dessus du budget ; piste : sauter les passes sur les chunks d'eau déjà au niveau, et traiter l'eau par lignes plutôt que par cellule. Gain estimé de 30 à 50 % sur le p99 du déluge.
-6. Snapshot et somme de contrôle Immense : calculer la somme sur des chunks marqués sales et la combiner, et ne produire le snapshot que sur demande de resynchronisation ; gain estimé de 50 % sur 0,85 ms.
+6. Snapshot et somme de contrôle Immense : la somme lit maintenant 8 octets à la fois (-53 % sur machine virtuelle) ; si l'objectif de 0,5 ms n'est pas tenu sur l'Apple M4, la calculer sur les chunks marqués sales et la combiner. Ne produire le snapshot que sur demande de resynchronisation.
 7. Réseau : l'attente des entrées de tous les pairs bloque les clients dès 50 ms de latence ; piste : délai d'entrée adaptatif plus long que la latence mesurée, avec retransmission rapide des entrées perdues. Gain visé : arrêts sous 20 % à 150 ms.
-8. Mesurer de nouveau les draw calls web après l'ajout du décor riche et de la météo (cible : ne pas dépasser les cibles du tableau ci-dessus) ; si la météo alourdit l'accueil, les regrouper dans la même texture que le décor de fond.
-9. Envoi de texture du terrain : n'envoyer que les rectangles sales fusionnés (jusqu'à 114 rectangles en "tout" Immense) en un seul upload quand ils couvrent plus de la moitié de la carte.
+8. Envoi de texture du terrain : n'envoyer que les rectangles sales fusionnés (jusqu'à 114 rectangles en "tout" Immense) en un seul upload quand ils couvrent plus de la moitié de la carte.
