@@ -42,20 +42,23 @@ footer { border-top: 1px solid var(--filet); color: var(--secondaire); }
 .barre { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .infos { color: var(--secondaire); overflow-wrap: anywhere; }
 .alerte { display: inline-flex; align-items: center; gap: 4px; color: var(--hors-budget); }
-.alerte svg { width: 12px; height: 12px; fill: currentColor; }
+.icone { width: 12px; height: 12px; fill: currentColor; }
 button { font: inherit; color: var(--texte); background: var(--surface); border: 1px solid var(--filet); padding: 2px 8px; cursor: pointer; }
 button[aria-pressed="true"] { background: var(--texte); color: var(--surface); }
 button:focus-visible, canvas:focus-visible { outline: 2px solid var(--simulation); outline-offset: -2px; }
 main { flex: 1; min-height: 0; display: flex; }
-#vues { flex: 1; min-width: 0; overflow: hidden auto; position: relative; }
+#vues { flex: 1; min-width: 0; min-height: 0; overflow: hidden auto; position: relative; }
 .profil { background: var(--surface); border-bottom: 2px solid var(--filet); }
 .profil h2 { padding: 4px 8px 0; }
 canvas { display: block; width: 100%; touch-action: none; }
+.frise { position: relative; z-index: 1; }
 .pistes { border-block: 1px solid var(--filet); cursor: crosshair; }
 #filet { position: absolute; top: 0; width: 1px; background: var(--secondaire); pointer-events: none; }
 #bulle { position: fixed; z-index: 2; max-width: 420px; padding: 2px 6px; background: var(--surface); border: 1px solid var(--texte); pointer-events: none; white-space: pre; }
 aside { width: 320px; flex: none; overflow: auto; padding: 8px 12px; background: var(--surface); border-left: 1px solid var(--filet); }
 aside h3 { margin: 10px 0 2px; }
+aside.double { width: 440px; }
+aside.double th, aside.double td { white-space: nowrap; }
 #replier { display: none; }
 @media (max-width: 899px) {
 	#replier {
@@ -64,11 +67,21 @@ aside h3 { margin: 10px 0 2px; }
 	aside:not(.ouvert) {
 		display: none;
 	}
+	main {
+		flex-direction: column;
+	}
+	aside, aside.double {
+		width: auto;
+		max-height: 45%;
+		border-left: 0;
+		border-top: 1px solid var(--filet);
+	}
 }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: 1px 6px; text-align: right; vertical-align: top; border-bottom: 1px solid var(--filet); }
 th:first-child, td:first-child { text-align: left; overflow-wrap: anywhere; }
 th button { border: 0; padding: 0; font-weight: bold; }
+th[aria-sort] button { text-decoration: underline; }
 .tableau { padding: 8px; }
 .note { color: var(--secondaire); padding: 2px 6px; }
 .enfant { border: 0; padding: 0; text-align: left; text-decoration: underline; }
@@ -85,6 +98,7 @@ textarea { width: 100%; height: 200px; font: inherit; }
 		<h1 id="titre"></h1>
 		<button id="copier" type="button">Copier le rapport</button>
 		<button id="basculer" type="button" aria-pressed="false">Tableau</button>
+		<button id="compteurs" type="button">Compteurs</button>
 		<button id="tout" type="button">Tout voir</button>
 		<span>Échelle de la frise</span>
 		<button id="budget" type="button" aria-pressed="true">budget</button>
@@ -115,13 +129,20 @@ const HAUTEUR_FRISE = 96;
 const ECART_GROUPES = 4;
 const CLASSES = 24;
 const DUREE_MIN = 1000;
+const LIGNES_INTERVALLES = 8;
+const ECART_GRADUATIONS = 120;
+const LIGNE_MOLETTE = 40;
+const DISTANCE_MOLETTE_MAX = 240;
+const ZOOM_MOLETTE = 0.002;
+const ZOOM_PINCEMENT = 0.01;
+const RETOUR_COPIE_MS = 2000;
 const COULEURS_PISTES = ["image", "simulation", "rendu", "reseau"];
 const COLONNES = {
 	images: { numero: Uint32Array, tick: Int32Array, racine: Int32Array, debut: Float64Array, duree: Uint32Array, travail: Uint32Array },
 	portees: { debut: Float64Array, duree: Uint32Array, propre: Uint32Array, travail: Uint32Array, attente: Uint8Array, parent: Int32Array, image: Int32Array, nom: Uint16Array, piste: Uint8Array, rangee: Uint8Array },
 	compteurs: { debut: Float64Array, valeur: Uint32Array, portee: Int32Array, nom: Uint16Array, piste: Uint8Array },
 	marques: { debut: Float64Array, valeur: Uint32Array, portee: Int32Array, nom: Uint16Array, piste: Uint8Array },
-	intervalles: { debut: Float64Array, duree: Uint32Array, nom: Uint16Array, piste: Uint8Array },
+	intervalles: { debut: Float64Array, duree: Float64Array, nom: Uint16Array, piste: Uint8Array },
 };
 
 function octets(texte) {
@@ -158,6 +179,18 @@ function grouper(n, cle) {
 	return groupes;
 }
 
+function enLignes({ debut, duree }, indices) {
+	const fins = [];
+	const lignes = [];
+	for (const i of indices) {
+		const libre = fins.findIndex((fin) => fin <= debut[i]);
+		const ligne = libre < 0 ? Math.min(fins.length, LIGNES_INTERVALLES - 1) : libre;
+		fins[ligne] = Math.max(fins[ligne] ?? 0, debut[i] + duree[i]);
+		(lignes[ligne] ??= []).push(i);
+	}
+	return lignes;
+}
+
 function groupesDePistes(profil) {
 	const { portees, intervalles } = profil;
 	const rangees = grouper(portees.n, (i) => portees.piste[i] * 256 + portees.rangee[i]);
@@ -168,8 +201,8 @@ function groupesDePistes(profil) {
 			const indices = rangees.get(piste * 256 + rangee);
 			if (indices) deLaPiste[rangee] = Int32Array.from(indices);
 		}
-		const isoles = autres.get(piste) ?? [];
-		return deLaPiste.length || isoles.length ? [{ piste, rangees: deLaPiste, intervalles: isoles }] : [];
+		const lignes = enLignes(intervalles, autres.get(piste) ?? []);
+		return deLaPiste.length || lignes.length ? [{ piste, rangees: deLaPiste, intervalles: lignes }] : [];
 	});
 }
 
@@ -220,7 +253,7 @@ function paires() {
 }
 
 const communes = paires();
-const etat = { debut: 0, duree: TOTAL, choix: null, tableau: false, ajustee: false, tri: { colonne: 2, sens: -1 }, curseur: null };
+const etat = { debut: 0, duree: TOTAL, choix: null, tableau: false, compteurs: profils.length < 2, ajustee: false, tri: { colonne: 2, sens: -1 }, curseur: null };
 
 function decalage(centre) {
 	const { premiers, seconds } = communes;
@@ -237,7 +270,7 @@ function fenetre(p) {
 function regarder(debut, duree) {
 	etat.duree = Math.min(Math.max(duree, DUREE_MIN), TOTAL * 1.5);
 	etat.debut = Math.min(Math.max(debut, -etat.duree / 2), TOTAL - etat.duree / 2);
-	demander();
+	changerVue();
 }
 
 function caler(p, debut, fin) {
@@ -414,12 +447,11 @@ function dessinerFrise(p, canvas) {
 		rectangle(contexte, x, haut, barre.largeur, base - haut, barre.travail > BUDGET ? styles["hors-budget"] : styles.simulation);
 		if (barre.travail > sommet) triangle(contexte, x + barre.largeur / 2, haut - 6);
 	}
-	if (BUDGET <= sommet) {
-		const y = base - hauteur(BUDGET);
-		rectangle(contexte, GOUTTIERE, Math.round(y), largeur - GOUTTIERE, 1, styles["hors-budget"]);
-		ecrire(contexte, `budget ${ms(BUDGET, 1)} ms`, 8, y, styles.secondaire);
-	}
 	ecrire(contexte, `0 à ${ms(sommet, 1)} ms`, 8, 10, styles.secondaire);
+	if (BUDGET > sommet) return;
+	rectangle(contexte, GOUTTIERE, Math.round(base - hauteur(BUDGET)), largeur - GOUTTIERE, 1, styles["hors-budget"]);
+	rectangle(contexte, 8, 26, 10, 1, styles["hors-budget"]);
+	ecrire(contexte, `budget ${ms(BUDGET, 1)} ms`, 22, 26, styles.secondaire);
 }
 
 function triangle(contexte, x, y) {
@@ -434,7 +466,7 @@ function disposition(profil) {
 	let y = REGLE;
 	return profil.groupes.map((groupe) => {
 		const rangees = groupe.rangees.length;
-		const hauteur = (rangees + (groupe.intervalles.length ? 1 : 0)) * RANGEE;
+		const hauteur = (rangees + groupe.intervalles.length) * RANGEE;
 		const place = { groupe, y, yIntervalles: y + rangees * RANGEE, hauteur };
 		y += hauteur + ECART_GROUPES;
 		return place;
@@ -448,7 +480,7 @@ function hauteurPistes(profil) {
 }
 
 function pasRegle(vue) {
-	const minimum = vue.instant(GOUTTIERE + 90) - vue.instant(GOUTTIERE);
+	const minimum = vue.instant(GOUTTIERE + ECART_GRADUATIONS) - vue.instant(GOUTTIERE);
 	const base = 10 ** Math.floor(Math.log10(minimum));
 	return base * [1, 2, 5, 10].find((facteur) => base * facteur >= minimum);
 }
@@ -458,7 +490,9 @@ function dessinerRegle(contexte, vue) {
 	const decimales = Math.max(0, Math.ceil(-Math.log10(pas / 1e6)));
 	for (let instant = Math.ceil(vue.instant(GOUTTIERE) / pas) * pas; vue.x(instant) < vue.largeur; instant += pas) {
 		rectangle(contexte, vue.x(instant), 0, 1, REGLE, styles.secondaire);
-		ecrire(contexte, `${ms(instant, decimales)} ms`, vue.x(instant) + 4, REGLE / 2, styles.secondaire);
+		const libelle = `${ms(instant, decimales)} ms`;
+		const x = vue.x(instant) + 4;
+		if (x + contexte.measureText(libelle).width <= vue.largeur) ecrire(contexte, libelle, x, REGLE / 2, styles.secondaire);
 	}
 }
 
@@ -532,7 +566,7 @@ function dessinerPistes(p, canvas) {
 		groupe.rangees.forEach((indices, rangee) => {
 			parcourirRangee(profil, indices, vue, (i, x, fin) => dessinerPortee(contexte, profil, i, x, fin, y + rangee * RANGEE, largeur, i === choisie));
 		});
-		dessinerIntervalles(contexte, profil, groupe.intervalles, vue, yIntervalles);
+		groupe.intervalles.forEach((indices, ligne) => dessinerIntervalles(contexte, profil, indices, vue, yIntervalles + ligne * RANGEE));
 	}
 	if (choisie >= 0) marquerChoisie(contexte, profil, choisie, vue);
 }
@@ -698,13 +732,18 @@ function synthese(p) {
 	return syntheseImages(p, visibles);
 }
 
+function ordreAria(colonne) {
+	if (etat.tri.colonne !== colonne) return {};
+	return { "aria-sort": etat.tri.sens > 0 ? "ascending" : "descending" };
+}
+
 function trier(colonne) {
 	etat.tri = { colonne, sens: etat.tri.colonne === colonne ? -etat.tri.sens : colonne ? -1 : 1 };
 	demander();
 }
 
 function tableHtml({ titres, lignes, notes, expliquee }) {
-	const entetes = titres.map((titre, colonne) => noeud("th", {}, noeud("button", { type: "button", onclick: () => trier(colonne) }, titre)));
+	const entetes = titres.map((titre, colonne) => noeud("th", ordreAria(colonne), noeud("button", { type: "button", onclick: () => trier(colonne) }, titre)));
 	const rangs = lignes.map((ligne) => {
 		const attributs = { "data-niveau": ligne.niveau, "data-part": ligne.part ?? "" };
 		const cellules = ligne.cellules.map((texte, colonne) => noeud("td", colonne ? {} : { style: `padding-left:${6 + 12 * (ligne.niveau - 1)}px` }, texte));
@@ -748,16 +787,31 @@ function rapport() {
 		.join("\n\n");
 }
 
+const LIBELLE_COPIER = element("copier").textContent;
+let rappel;
+
+function annoncer(texte) {
+	const bouton = element("copier");
+	bouton.textContent = texte;
+	clearTimeout(rappel);
+	rappel = setTimeout(() => (bouton.textContent = LIBELLE_COPIER), RETOUR_COPIE_MS);
+}
+
 function copier() {
 	const zone = element("copie");
 	zone.value = rapport();
-	const afficher = () => {
+	const refuser = () => {
 		zone.hidden = false;
 		zone.scrollIntoView();
 		zone.select();
+		annoncer("Copie refusée, texte sélectionné");
 	};
-	if (!navigator.clipboard) return afficher();
-	navigator.clipboard.writeText(zone.value).then(() => (zone.hidden = true), afficher);
+	const reussir = () => {
+		zone.hidden = true;
+		annoncer("Rapport copié");
+	};
+	if (!navigator.clipboard) return refuser();
+	navigator.clipboard.writeText(zone.value).then(reussir, refuser);
 }
 
 function chemin(profil, i) {
@@ -810,15 +864,18 @@ function mesures(profil, portee) {
 	const { portees, images } = profil;
 	const image = portees.image[portee];
 	const attente = portees.attente[portee] === 1;
+	const attendu = portees.duree[portee] - portees.travail[portee];
 	return {
 		début: portees.debut[portee],
 		durée: portees.travail[portee],
+		attente: attendu > 0 ? attendu : undefined,
 		"temps propre": portees.propre[portee],
 		"part de l'image": image < 0 || attente ? undefined : portees.travail[portee] / Math.max(1, images.travail[image]),
 	};
 }
 
 const enMs = (valeur) => `${ms(valeur)} ms`;
+const enMsArrondi = (valeur) => `${ms(valeur, 2)} ms`;
 const FORMATS = { "part de l'image": pourcent, nombre: (valeur) => nombre(valeur) };
 const formatDe = (mesure) => FORMATS[mesure] ?? enMs;
 
@@ -828,14 +885,14 @@ function ecart(avant, apres) {
 	return `${relatif > 0 ? "+" : ""}${relatif} %`;
 }
 
-function comparaison(noms, cotes, format) {
+function comparaison(noms, cotes, format, libelle = (nom) => nom) {
 	const deux = cotes.length > 1;
 	const entetes = deux ? noeud("tr", {}, ...["", "premier", "second", "écart"].map((texte) => noeud("th", {}, texte))) : "";
 	const rangs = noms.map((nom) => {
 		const valeurs = cotes.map((cote) => cote[nom]);
 		const textes = valeurs.map((valeur) => (valeur === undefined ? "-" : format(nom)(valeur)));
 		if (deux) textes.push(nom === "début" ? "-" : ecart(...valeurs));
-		return noeud("tr", {}, ...[nom, ...textes].map((texte) => noeud("td", {}, texte)));
+		return noeud("tr", {}, ...[libelle(nom), ...textes].map((texte) => noeud("td", {}, texte)));
 	});
 	return noeud("table", {}, entetes, ...rangs);
 }
@@ -853,23 +910,35 @@ function histogramme(stats, choisie) {
 	return [noeud("div", { class: "histogramme" }, ...barres), noeud("div", { class: "bornes" }, noeud("span", {}, `${ms(stats.min)} ms`), noeud("span", {}, `${ms(stats.max)} ms`))];
 }
 
-function sectionEnfants(cotes, choix) {
-	const listes = cotes.map(({ profil, portee }) => enfantsDe(profil, portee));
-	const durees = listes.map((liste, c) => {
-		const sommes = {};
-		for (const i of liste) {
-			const nom = cle(cotes[c].profil, cotes[c].profil.portees.nom[i]);
-			sommes[nom] = (sommes[nom] ?? 0) + cotes[c].profil.portees.travail[i];
-		}
-		return sommes;
-	});
-	const profil = profils[choix.profil];
-	const boutons = listes[cotes.findIndex((cote) => cote.p === choix.profil)].map((i) =>
-		noeud("div", {}, noeud("button", { type: "button", class: "enfant", onclick: () => choisir(choix.profil, i) }, `${cle(profil, profil.portees.nom[i])} ${ms(profil.portees.travail[i])} ms`)),
-	);
+function boutonPortee(p, i, texte) {
+	return noeud("button", { type: "button", class: "enfant", onclick: () => choisir(p, i) }, texte);
+}
+
+function dureesParNom(profil, liste) {
+	const sommes = {};
+	for (const i of liste) {
+		const nom = cle(profil, profil.portees.nom[i]);
+		sommes[nom] = (sommes[nom] ?? 0) + profil.portees.travail[i];
+	}
+	return sommes;
+}
+
+function sectionEnfants(cotes, { profil: p }) {
+	const profil = profils[p];
+	const listes = cotes.map((cote) => enfantsDe(cote.profil, cote.portee));
+	const titre = noeud("h3", {}, "Enfants directs");
+	const nomDe = (i) => cle(profil, profil.portees.nom[i]);
+	if (cotes.length < 2) {
+		const boutons = listes[p].map((i) => noeud("div", {}, boutonPortee(p, i, `${nomDe(i)} ${enMs(profil.portees.travail[i])}`)));
+		return boutons.length ? [titre, ...boutons] : [];
+	}
+	const durees = listes.map((liste, c) => dureesParNom(cotes[c].profil, liste));
 	const noms = [...new Set(durees.flatMap(Object.keys))].sort((a, b) => (durees[0][b] ?? 0) - (durees[0][a] ?? 0));
-	const tableau = cotes.length > 1 ? [comparaison(noms, durees, () => enMs)] : [];
-	return boutons.length || noms.length ? [noeud("h3", {}, "Enfants directs"), ...tableau, ...boutons] : [];
+	const libelle = (nom) => {
+		const i = listes[p].find((enfant) => nomDe(enfant) === nom);
+		return i === undefined ? nom : boutonPortee(p, i, nom);
+	};
+	return noms.length ? [titre, comparaison(noms, durees, () => enMs, libelle)] : [];
 }
 
 function contenuPanneau() {
@@ -883,11 +952,13 @@ function contenuPanneau() {
 	const nomsCompteurs = [...new Set(compteurs.flatMap(Object.keys))];
 	const repartition = cotes.map((cote) => statistiquesDuNom(cote.profil, nom));
 	const image = profil.portees.image[portee];
+	const releves = cotes.map((cote) => mesures(cote.profil, cote.portee));
+	const lues = Object.keys(releves[p]).filter((mesure) => mesure !== "attente" || releves.some((releve) => releve[mesure] !== undefined));
 	return [
 		noeud("h2", {}, nom),
 		noeud("p", { class: "note" }, [profil.pistes.get(profil.portees.piste[portee]), image < 0 ? "hors image" : `image ${profil.images.numero[image]}`, profils.length > 1 ? profil.nom : ""].filter(Boolean).join(", ")),
 		noeud("p", {}, chemin(profil, portee).join(" > ")),
-		comparaison(Object.keys(mesures(profil, portee)), cotes.map((cote) => mesures(cote.profil, cote.portee)), formatDe),
+		comparaison(lues, releves, formatDe),
 		...(nomsCompteurs.length ? [noeud("h3", {}, "Compteurs"), comparaison(nomsCompteurs, compteurs, () => (v) => nombre(v))] : []),
 		...sectionEnfants(cotes, etat.choix),
 		noeud("h3", {}, `Toutes les portées ${nom}`),
@@ -906,6 +977,15 @@ function choisir(p, portee) {
 	etat.choix = portee === null || portee < 0 ? null : { profil: p, portee };
 	element("panneau").replaceChildren(...contenuPanneau());
 	if (etat.choix) ouvrirPanneau(true);
+	demander();
+}
+
+function cacherBulle() {
+	element("bulle").hidden = true;
+}
+
+function changerVue() {
+	cacherBulle();
 	demander();
 }
 
@@ -953,17 +1033,27 @@ function parcourirImage(p, sens) {
 	if (portees.debut[i] + portees.duree[i] < debut || portees.debut[i] > debut + duree) calerSurImage(p, image);
 }
 
+function presser(id, actif) {
+	element(id).setAttribute("aria-pressed", actif);
+}
+
 function basculerTableau() {
 	etat.tableau = !etat.tableau;
-	element("basculer").setAttribute("aria-pressed", etat.tableau);
-	demander();
+	presser("basculer", etat.tableau);
+	changerVue();
+}
+
+function basculerCompteurs() {
+	etat.compteurs = !etat.compteurs;
+	presser("compteurs", etat.compteurs);
+	changerVue();
 }
 
 function ajuster(ajustee) {
 	etat.ajustee = ajustee;
-	element("ajustee").setAttribute("aria-pressed", ajustee);
-	element("budget").setAttribute("aria-pressed", !ajustee);
-	demander();
+	presser("ajustee", ajustee);
+	presser("budget", !ajustee);
+	changerVue();
 }
 
 const TOUCHES = {
@@ -998,7 +1088,7 @@ function bulle(evenement, texte) {
 function quitter() {
 	etat.curseur = null;
 	element("filet").hidden = true;
-	element("bulle").hidden = true;
+	cacherBulle();
 	demander("compteurs");
 }
 
@@ -1036,17 +1126,27 @@ function textePortee(p, i) {
 	return i < 0 ? "" : `${cle(profil, profil.portees.nom[i])} ${ms(profil.portees.travail[i])} ms`;
 }
 
+function distanceMolette(delta, mode) {
+	const pixels = mode === 1 ? delta * LIGNE_MOLETTE : delta;
+	return Math.max(-DISTANCE_MOLETTE_MAX, Math.min(DISTANCE_MOLETTE_MAX, pixels));
+}
+
 function molette(evenement) {
 	evenement.preventDefault();
-	const canvas = evenement.currentTarget;
-	const vue = projection(0, 1, canvas.clientWidth);
-	const part = Math.min(1, Math.max(0, vue.instant(evenement.offsetX)));
-	zoomer(Math.exp(Math.sign(evenement.deltaY) * 0.2), part);
+	const { deltaX, deltaY, deltaMode, ctrlKey, offsetX, currentTarget } = evenement;
+	const vue = projection(0, 1, currentTarget.clientWidth);
+	if (Math.abs(deltaX) > Math.abs(deltaY)) {
+		deplacer(vue.instant(GOUTTIERE + distanceMolette(deltaX, deltaMode)));
+		return;
+	}
+	const part = Math.min(1, Math.max(0, vue.instant(offsetX)));
+	zoomer(Math.exp(distanceMolette(deltaY, deltaMode) * (ctrlKey ? ZOOM_PINCEMENT : ZOOM_MOLETTE)), part);
 }
 
 function brancherFrise(p, canvas) {
 	canvas.addEventListener("wheel", molette, { passive: false });
 	canvas.addEventListener("pointermove", (evenement) => bulle(evenement, texteImage(p, imageSous(p, canvas, evenement.offsetX))));
+	canvas.addEventListener("pointerleave", cacherBulle);
 	canvas.addEventListener("click", (evenement) => {
 		const image = imageSous(p, canvas, evenement.offsetX);
 		if (image >= 0) calerSurImage(p, image);
@@ -1079,6 +1179,7 @@ function brancherPistes(p, canvas) {
 		if (prise && !prise.glisse && i >= 0) choisir(p, i);
 		prise = null;
 	});
+	canvas.addEventListener("pointerleave", cacherBulle);
 	canvas.addEventListener("dblclick", (evenement) => {
 		const i = sous(evenement);
 		if (i >= 0) calerSurPortee(p, i);
@@ -1099,22 +1200,29 @@ function creerSection(profil, p) {
 	return { frise, pistes, compteurs, tableau };
 }
 
-function creerResume(profil) {
-	const { travail, images, horsBudget } = profil;
-	const icone = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-	icone.setAttribute("viewBox", "0 0 12 12");
-	icone.setAttribute("aria-hidden", "true");
-	const trace = document.createElementNS("http://www.w3.org/2000/svg", "path");
-	trace.setAttribute("d", "M6 1L11.5 11H0.5Z");
-	icone.append(trace);
+function triangleAlerte() {
+	const dessin = (balise, attributs) => {
+		const forme = document.createElementNS("http://www.w3.org/2000/svg", balise);
+		for (const [nom, valeur] of Object.entries(attributs)) forme.setAttribute(nom, valeur);
+		return forme;
+	};
+	const icone = dessin("svg", { viewBox: "0 0 12 12", class: "icone", "aria-hidden": "true" });
+	icone.append(dessin("path", { d: "M6 1L11.5 11H0.5Z" }));
+	return icone;
+}
+
+function chiffresImages({ travail, images, horsBudget }) {
+	if (!images.n) return [];
 	const comptees = (n) => `${nombre(n)} ${n > 1 ? "images" : "image"}`;
-	const chiffres = [comptees(images.n), `moyenne ${ms(travail.moyenne, 2)} ms`, `p95 ${ms(travail.p95, 2)} ms`, `max ${ms(travail.max, 2)} ms`];
+	const textes = [comptees(images.n), `moyenne ${enMsArrondi(travail.moyenne)}`, `p95 ${enMsArrondi(travail.p95)}`, `max ${enMsArrondi(travail.max)}`];
+	const alerte = noeud("span", horsBudget ? { class: "alerte" } : {}, ...(horsBudget ? [triangleAlerte()] : []), `${comptees(horsBudget)} hors budget`);
+	return [...textes.map((texte) => noeud("span", {}, texte)), alerte];
+}
+
+function creerResume(profil) {
+	const nom = profils.length > 1 ? [noeud("strong", {}, profil.nom)] : [];
 	element("resumes").append(
-		noeud("div", { class: "barre" },
-			noeud("strong", {}, profils.length > 1 ? profil.nom : ""),
-			...chiffres.map((texte) => noeud("span", {}, texte)),
-			noeud("span", { class: horsBudget ? "alerte" : "" }, icone, `${comptees(horsBudget)} hors budget`),
-		),
+		noeud("div", { class: "barre" }, ...nom, ...chiffresImages(profil)),
 		noeud("p", { class: "infos" }, lignesEntete(profil).slice(1).join(" | ")),
 	);
 }
@@ -1127,13 +1235,13 @@ function dessinerSection(section, p, quoi) {
 	const tout = quoi.has("tout");
 	if (tout) {
 		section.pistes.hidden = etat.tableau;
-		section.compteurs.hidden = etat.tableau || !profils[p].courbes.length;
+		section.compteurs.hidden = etat.tableau || !etat.compteurs || !profils[p].courbes.length;
 		section.tableau.hidden = !etat.tableau;
 		if (profils[p].images.n) dessinerFrise(p, section.frise);
 		if (etat.tableau) section.tableau.replaceChildren(...tableHtml(synthese(p)));
 		else dessinerPistes(p, section.pistes);
 	}
-	if (!etat.tableau && profils[p].courbes.length) dessinerCompteurs(p, section.compteurs);
+	if (!section.compteurs.hidden) dessinerCompteurs(p, section.compteurs);
 }
 
 function dessiner() {
@@ -1158,7 +1266,7 @@ function avertir() {
 }
 
 function brancher() {
-	const clics = { copier, basculer: basculerTableau, tout: toutVoir, budget: () => ajuster(false), ajustee: () => ajuster(true) };
+	const clics = { copier, basculer: basculerTableau, compteurs: basculerCompteurs, tout: toutVoir, budget: () => ajuster(false), ajustee: () => ajuster(true) };
 	for (const [id, action] of Object.entries(clics)) element(id).addEventListener("click", action);
 	element("replier").addEventListener("click", () => ouvrirPanneau(!element("panneau").classList.contains("ouvert")));
 	document.addEventListener("keydown", clavier);
@@ -1177,6 +1285,8 @@ profils.forEach((profil, p) => sections.push(creerSection(profil, p)));
 avertir();
 lireStyles();
 brancher();
+presser("compteurs", etat.compteurs);
+element("panneau").classList.toggle("double", profils.length > 1);
 element("panneau").replaceChildren(...contenuPanneau());
 
 window.lecteur = {

@@ -1,4 +1,4 @@
-import { chromium, type Page } from 'playwright';
+import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -8,6 +8,8 @@ type Reader = {
 	vue: () => { debut: number; duree: number };
 	profils: {
 		images: { n: number; debut: Float64Array; duree: Uint32Array; travail: Uint32Array };
+		intervalles: { debut: Float64Array; duree: Float64Array };
+		groupes: { intervalles: number[][] }[];
 		portees: { n: number };
 	}[];
 };
@@ -20,6 +22,7 @@ declare global {
 
 const BUDGET_NS = 16_666_667;
 const READY_LIMIT_MS = 2000;
+const INTERVAL_LINES = 8;
 
 const [file, shots] = process.argv.slice(2);
 if (!file) {
@@ -49,16 +52,17 @@ async function settle() {
 	await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 }
 
-async function shot(name: string, target: Page = page) {
+async function shot(name: string, pointer: 'away' | 'kept' = 'away') {
 	if (!shots) return;
+	if (pointer === 'away') await page.mouse.move(0, 0);
 	await settle();
 	const stem = basename(file, '.html');
 	for (const scheme of ['light', 'dark'] as const) {
-		await target.emulateMedia({ colorScheme: scheme });
+		await page.emulateMedia({ colorScheme: scheme });
 		await settle();
-		await target.screenshot({ path: join(shots, `${stem}-${name}-${scheme}.png`) });
+		await page.screenshot({ path: join(shots, `${stem}-${name}-${scheme}.png`) });
 	}
-	await target.emulateMedia({ colorScheme: 'light' });
+	await page.emulateMedia({ colorScheme: 'light' });
 }
 
 async function press(key: string) {
@@ -71,6 +75,70 @@ async function clickIn(selector: string, across: number, down: number) {
 	if (!box) throw new Error(`${selector} is not visible`);
 	await page.mouse.click(box.x + box.width * across, box.y + down);
 	await settle();
+}
+
+async function hover(selector: string, across: number, down: number) {
+	const box = await page.locator(selector).first().boundingBox();
+	if (!box) throw new Error(`${selector} is not visible`);
+	await page.mouse.move(box.x + box.width * across, box.y + down);
+	await settle();
+}
+
+async function wheel(deltaX: number, deltaY: number, events: number) {
+	for (let event = 0; event < events; event++) await page.mouse.wheel(deltaX, deltaY);
+	await page.waitForTimeout(200);
+}
+
+async function checkWheel() {
+	await press('f');
+	await hover('.pistes', 0.6, 30);
+	const before = await view();
+	await wheel(0, -4, 30);
+	const zoomed = await view();
+	const factor = before.duree / zoomed.duree;
+	expect('a small trackpad gesture zooms gently', factor > 1.1 && factor < 2, factor);
+	await wheel(40, 0, 1);
+	const panned = await view();
+	expect(
+		'a horizontal gesture pans without zooming',
+		panned.duree === zoomed.duree && panned.debut > zoomed.debut,
+		panned
+	);
+}
+
+async function checkIntervalLines() {
+	const { overlaps, clashes } = await page.evaluate((limit) => {
+		const { groupes, intervalles } = window.lecteur.profils[0];
+		let overlaps = 0;
+		let clashes = 0;
+		for (const groupe of groupes) {
+			const placed = groupe.intervalles.flatMap((line, rank) =>
+				line.map((i) => ({
+					rank,
+					from: intervalles.debut[i],
+					to: intervalles.debut[i] + intervalles.duree[i]
+				}))
+			);
+			placed.forEach((one, index) => {
+				for (const other of placed.slice(index + 1)) {
+					if (one.from >= other.to || other.from >= one.to) continue;
+					overlaps += 1;
+					if (one.rank === other.rank && one.rank < limit - 1) clashes += 1;
+				}
+			});
+		}
+		return { overlaps, clashes };
+	}, INTERVAL_LINES);
+	expect('overlapping intervals sit on different lines', clashes === 0, { overlaps, clashes });
+}
+
+async function checkTooltip() {
+	await hover('.pistes', 0.6, 30);
+	const tooltip = page.locator('#bulle');
+	expect('hovering a span shows a tooltip', await tooltip.isVisible());
+	await shot('bulle', 'kept');
+	await press('+');
+	expect('a change of view hides the tooltip', await tooltip.isHidden());
 }
 
 async function checkLateFrame() {
@@ -106,6 +174,7 @@ async function checkFrames() {
 	await clickIn('.pistes', 0.6, 30);
 	expect('a click on a span fills the panel', (await panel()).includes('Toutes les portées'));
 	await shot('image');
+	await checkTooltip();
 	await page.locator('.pistes').first().focus();
 	const chosen = await panel();
 	await press('ArrowDown');
@@ -132,6 +201,8 @@ async function checkTable() {
 	await shot('tableau');
 	await page.locator('#copier').click();
 	await settle();
+	const announced = await page.locator('#copier').innerText();
+	expect('the copy button says what happened', /^(Rapport copié|Copie refusée)/.test(announced), announced);
 	const text = await page.locator('#copie').inputValue();
 	expect('the report is written in the text area', text.split('\n').length > 5, text.split('\n', 4));
 	await press('t');
@@ -139,7 +210,9 @@ async function checkTable() {
 
 try {
 	await page.goto(pathToFileURL(resolve(file)).href);
-	await page.waitForFunction(() => window.lecteur?.pret !== null, null, { timeout: 60_000 });
+	await page.waitForFunction(() => typeof window.lecteur?.pret === 'number', null, {
+		timeout: 60_000
+	});
 	const ready = await page.evaluate(() => window.lecteur.pret ?? Infinity);
 	expect('ready in less than 2 s', ready < READY_LIMIT_MS, `${Math.round(ready)} ms`);
 	await shot('entiere');
@@ -147,6 +220,8 @@ try {
 		await checkFrames();
 		await checkLateFrame();
 	}
+	await checkWheel();
+	await checkIntervalLines();
 	await checkTable();
 	await page.setViewportSize({ width: 800, height: 900 });
 	await shot('etroit');

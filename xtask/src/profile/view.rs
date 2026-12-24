@@ -107,7 +107,7 @@ fn intervals(timeline: &Timeline) -> Value {
     let intervals = || timeline.intervals.iter();
     json!({
         "debut": column(intervals().map(|interval| since(timeline, interval.start_ns))),
-        "duree": column(intervals().map(|interval| bounded(interval.duration_ns))),
+        "duree": column(intervals().map(|interval| (interval.duration_ns as f64).to_le_bytes())),
         "nom": column(intervals().map(|interval| interval.name.to_le_bytes())),
         "piste": column(intervals().map(|interval| [interval.track])),
     })
@@ -204,6 +204,7 @@ mod tests {
     use super::super::sample::{Builder, Part, recording, span};
     use super::*;
 
+    const LONG_INTERVAL: u8 = 3;
     const OPENING: &str = r#"<script type="application/json" id="donnees">"#;
 
     fn embedded(page: &str) -> Value {
@@ -274,6 +275,19 @@ mod tests {
         ] {
             assert!(keys.contains(&expected), "{expected:?} in {keys:?}");
         }
+    }
+
+    #[test]
+    fn a_long_interval_keeps_its_duration() {
+        let mut recording = Builder::new().interval("reseau.blocage", 9, 0, 1).build();
+        let event = recording.events.last_mut().expect("interval event");
+        event.kind = LONG_INTERVAL;
+        event.value = 6_000_000;
+        let page = page(&[("coupure.sfp".to_string(), recording)]).expect("page");
+        assert_eq!(
+            embedded(&page)["profils"][0]["intervalles"]["duree"],
+            base64(&6e9_f64.to_le_bytes())
+        );
     }
 
     #[test]
