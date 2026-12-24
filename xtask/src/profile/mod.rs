@@ -1,3 +1,4 @@
+pub mod diff;
 pub mod report;
 #[cfg(test)]
 mod sample;
@@ -12,6 +13,7 @@ use serde::Serialize;
 use sf_profile::{Recording, Timeline};
 
 use crate::cli::{FrameChoice, ProfileCommand};
+use diff::Diff;
 use report::{FrameView, Report, SpanDetail};
 
 pub fn load(path: &Path) -> Result<Recording> {
@@ -63,6 +65,21 @@ fn frame(file: &Path, choice: &FrameChoice) -> Result<()> {
     print(&text::frame(&view))
 }
 
+fn compared(file: &Path) -> Result<Report> {
+    let recording = load(file)?;
+    let report = Report::of(&recording, &Timeline::of(&recording));
+    if report.frames == 0 {
+        bail!("{} : aucune image à comparer", file.display());
+    }
+    Ok(report)
+}
+
+fn compare(before: &Path, after: &Path, threshold: u32) -> Result<()> {
+    let diff = Diff::of(&compared(before)?, &compared(after)?, threshold);
+    print(&text::diff(&diff))?;
+    diff.verdict()
+}
+
 pub fn run(command: ProfileCommand) -> Result<()> {
     match command {
         ProfileCommand::Report { file, span, json } => report(&file, span.as_deref(), json),
@@ -70,7 +87,12 @@ pub fn run(command: ProfileCommand) -> Result<()> {
             file,
             frame: choice,
         } => frame(&file, &choice),
-        _ => bail!("commande du profileur pas encore disponible"),
+        ProfileCommand::Diff {
+            before,
+            after,
+            threshold,
+        } => compare(&before, &after, threshold),
+        ProfileCommand::Export { .. } => bail!("commande du profileur pas encore disponible"),
     }
 }
 

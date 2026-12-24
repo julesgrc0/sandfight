@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 
+use super::diff::{Diff, Row, Side};
 use super::report::{
     Class, Counter, CounterValue, Finding, FrameView, Item, PathDetail, Reason, Report, SpanDetail,
 };
@@ -636,6 +637,50 @@ pub fn frame(view: &FrameView) -> String {
             values(&line.counters)
         )
     }));
+    printed(&lines)
+}
+
+fn change(before: Option<f64>, after: Option<f64>) -> String {
+    match before.zip(after) {
+        Some((before, after)) if before > 0.0 => {
+            format!("{:+.0} %", (after - before) / before * 100.0)
+        }
+        _ => "-".to_string(),
+    }
+}
+
+fn diff_row(row: &Row) -> String {
+    let mean = |side: Option<Side>| side.map(|side| side.frame_mean_ns);
+    let max = |side: Option<Side>| side.map(|side| side.max_ns as f64);
+    let shown = |value: Option<f64>| value.map_or_else(|| "-".to_string(), |ns| ms(ns, 3));
+    format!(
+        "{:<43} {:>9}{:>10}{:>9}{:>13}{:>12}{:>9}",
+        row.label,
+        shown(mean(row.before)),
+        shown(mean(row.after)),
+        change(mean(row.before), mean(row.after)),
+        shown(max(row.before)),
+        shown(max(row.after)),
+        change(max(row.before), max(row.after)),
+    )
+}
+
+pub fn diff(diff: &Diff) -> String {
+    let mut lines = diff.warnings.clone();
+    if !lines.is_empty() {
+        lines.push(String::new());
+    }
+    lines.push("moyenne par image et pire appel, en ms".to_string());
+    lines.push(format!(
+        "{:<43} {:>9}{:>10}{:>9}{:>13}{:>12}{:>9}",
+        "poste", "moy avant", "moy après", "écart", "pire avant", "pire après", "écart"
+    ));
+    lines.push(diff_row(&diff.work));
+    lines.extend(diff.rows.iter().map(diff_row));
+    if diff.regressions.is_empty() {
+        lines.push(String::new());
+        lines.push(format!("aucune régression au-delà de {} %", diff.threshold));
+    }
     printed(&lines)
 }
 
