@@ -129,7 +129,7 @@ pub fn check(built: &Built, options: &Options) -> Result<Summary> {
     announce(&plan);
     let run = |job: &Job| execute(&built.binaries[job.binary], &names(job, &keys.tests));
     let mut outcomes = parallel(&plan.jobs, threads, run);
-    outcomes.extend(plan.alone.iter().map(run));
+    outcomes.extend(parallel(&plan.alone, plan.alone.len(), run));
 
     let mut tally = Tally::default();
     for (job, outcome) in plan.jobs.iter().chain(&plan.alone).zip(&outcomes) {

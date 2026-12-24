@@ -13,5 +13,8 @@ serde.workspace = true
 serde_json.workspace = true
 sf-profile.workspace = true
 
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
+
 [lints]
 workspace = true

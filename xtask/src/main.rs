@@ -1,5 +1,6 @@
 mod bench_dev;
 mod budget;
+mod children;
 mod cli;
 mod ios;
 mod mobile;
@@ -10,6 +11,7 @@ mod run;
 mod site;
 mod slot;
 mod suite;
+mod tree;
 mod watch;
 mod web;
 

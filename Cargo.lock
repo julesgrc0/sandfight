@@ -3662,6 +3662,7 @@ dependencies = [
  "anyhow",
  "flate2",
  "object",
+ "rustix",
  "serde",
  "serde_json",
  "sf-profile",
