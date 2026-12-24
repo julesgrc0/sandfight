@@ -1,4 +1,4 @@
-import { PUBLIC_GITHUB_REPO, PUBLIC_SITE_URL } from '$app/env/public';
+import { PUBLIC_GITHUB_REPO } from '$app/env/public';
 
-export const siteUrl = (): string => PUBLIC_SITE_URL;
+export const SITE_URL = 'https://julesgrc0.github.io/sandfight';
 export const githubRepo = (): string => PUBLIC_GITHUB_REPO;

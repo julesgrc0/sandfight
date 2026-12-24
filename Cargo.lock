@@ -2703,7 +2703,6 @@ dependencies = [
  "futures-util",
  "log",
  "lz4_flex",
- "postcard",
  "proptest",
  "serde",
  "serde_json",

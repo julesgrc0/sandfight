@@ -252,7 +252,12 @@ fn a_map_drawn_again_is_identical(map: &Map, _: &mut Tally) {
     assert_eq!(first.checksum(), again.checksum(), "{size:?}");
 }
 
-fn examine(size: MapSize, properties: &[Property], conclusions: &[Conclusion]) -> Vec<String> {
+fn examine(
+    draw: fn(MapSize, u64) -> Map,
+    size: MapSize,
+    properties: &[Property],
+    conclusions: &[Conclusion],
+) -> Vec<String> {
     let mut tally = Tally {
         size: Some(size),
         ..Tally::default()
@@ -266,7 +271,10 @@ fn examine(size: MapSize, properties: &[Property], conclusions: &[Conclusion]) -
         if due.is_empty() {
             continue;
         }
-        let map = Map::new(size, seed);
+        let Ok(map) = catch_unwind(|| draw(size, seed)) else {
+            failures.push(format!("generation {size:?} {seed}"));
+            continue;
+        };
         for property in due {
             if catch_unwind(AssertUnwindSafe(|| (property.check)(&map, &mut tally))).is_err() {
                 failures.push(format!("{} {size:?} {seed}", property.name));
@@ -285,7 +293,7 @@ fn examine(size: MapSize, properties: &[Property], conclusions: &[Conclusion]) -
 }
 
 fn survey(size: MapSize) {
-    let failures = examine(size, &PROPERTIES, &CONCLUSIONS);
+    let failures = examine(Map::new, size, &PROPERTIES, &CONCLUSIONS);
     assert!(failures.is_empty(), "{failures:#?}");
 }
 
@@ -331,7 +339,30 @@ fn a_broken_property_is_named_and_the_others_still_run() {
         check: |tally| assert_eq!(tally.lakes, 2),
     }];
     assert_eq!(
-        examine(MapSize::Small, &properties, &conclusions),
+        examine(Map::new, MapSize::Small, &properties, &conclusions),
         ["always_wrong Small 3"]
+    );
+}
+
+#[test]
+fn a_seed_that_cannot_be_drawn_is_named_and_the_next_one_still_runs() {
+    let properties = [Property {
+        name: "counts_lakes",
+        sizes: &[MapSize::Small],
+        seeds: 3..5,
+        check: |_, tally| tally.lakes += 1,
+    }];
+    let conclusions = [Conclusion {
+        name: "one_map_was_seen",
+        sizes: &[MapSize::Small],
+        check: |tally| assert_eq!(tally.lakes, 1),
+    }];
+    let draw: fn(MapSize, u64) -> Map = |size, seed| {
+        assert_ne!(seed, 3, "drawn on purpose");
+        Map::new(size, seed)
+    };
+    assert_eq!(
+        examine(draw, MapSize::Small, &properties, &conclusions),
+        ["generation Small 3"]
     );
 }

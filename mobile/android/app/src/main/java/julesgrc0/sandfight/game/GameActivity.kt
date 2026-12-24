@@ -1,4 +1,4 @@
-package app.sandfight.game
+package julesgrc0.sandfight.game
 
 import android.app.NativeActivity
 import android.content.ClipData

@@ -115,7 +115,12 @@ pub fn slots(primary: &Path) -> Result<Vec<Slot>> {
 
 pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
     let primary = primary_checkout(from)?;
+    let checked = read(git(&primary).args(["check-ref-format", "--branch", branch]));
+    if checked.ok().as_deref() != Some(branch) {
+        bail!("nom de branche invalide : {branch}");
+    }
     let _guard = lock_slots(&primary)?;
+    read(git(&primary).args(["worktree", "prune"]))?;
     let all = slots(&primary)?;
     if let Some(path) = checkout_of(&primary, branch)? {
         if all.iter().any(|slot| same_directory(&slot.path, &path)) {
@@ -172,12 +177,20 @@ pub fn refresh(
 ) -> Result<usize> {
     let primary = primary_checkout(from)?;
     let mut count = 0;
+    let mut failed = Vec::new();
     for number in 1..=SLOT_COUNT {
         let Some(path) = move_free_slot(&primary, number, base)? else {
             continue;
         };
-        warm(&path)?;
+        if let Err(error) = warm(&path) {
+            eprintln!("{error:#}");
+            failed.push(slot_name(number));
+            continue;
+        }
         count += 1;
+    }
+    if !failed.is_empty() {
+        bail!("échec de la préparation de {}", failed.join(", "));
     }
     Ok(count)
 }
@@ -543,6 +556,69 @@ mod tests {
         assert_eq!(head(&slot_path(&root, 2)), old);
         assert_eq!(head(&slot_path(&root, 3)), old);
         assert_eq!(slots(&root).unwrap()[0].state, State::Free);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn a_slot_deleted_by_hand_is_created_again() {
+        let root = sandbox("deleted");
+        let first = open(&root, "a", "HEAD").unwrap();
+        fs::remove_dir_all(&first).unwrap();
+        let second = open(&root, "b", "HEAD").unwrap();
+        assert_eq!(real(&second), real(&slot_path(&root, 1)));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn the_branch_of_a_deleted_slot_reopens_in_a_free_one() {
+        let root = sandbox("reopen");
+        let first = open(&root, "a", "HEAD").unwrap();
+        open(&root, "b", "HEAD").unwrap();
+        close(&root, "b").unwrap();
+        fs::remove_dir_all(&first).unwrap();
+        let again = open(&root, "a", "HEAD").unwrap();
+        assert_eq!(real(&again), real(&slot_path(&root, 2)));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn an_invalid_branch_name_creates_no_slot() {
+        let root = sandbox("invalid");
+        read(git(&root).args(["switch", "-c", "other"])).unwrap();
+        read(git(&root).args(["switch", "main"])).unwrap();
+        for name in ["--help", "a..b", "@{-1}"] {
+            let error = open(&root, name, "HEAD").unwrap_err().to_string();
+            assert_eq!(error, format!("nom de branche invalide : {name}"));
+            assert!(slots(&root).unwrap().is_empty(), "{name}");
+            assert!(!root.join(".worktrees").exists(), "{name}");
+        }
+        cleanup(&root);
+    }
+
+    #[test]
+    fn refresh_prepares_the_other_slots_after_a_failure() {
+        let root = sandbox("failing");
+        open(&root, "a", "HEAD").unwrap();
+        open(&root, "b", "HEAD").unwrap();
+        close(&root, "a").unwrap();
+        close(&root, "b").unwrap();
+        commit(&root, "second");
+        let mut warmed = Vec::new();
+        let error = refresh(&root, "main", &mut |path| {
+            warmed.push(real(path));
+            if path.ends_with("slot-1") {
+                bail!("cassé");
+            }
+            Ok(())
+        })
+        .unwrap_err()
+        .to_string();
+        assert_eq!(error, "échec de la préparation de slot-1");
+        assert_eq!(
+            warmed,
+            [real(&slot_path(&root, 1)), real(&slot_path(&root, 2))]
+        );
+        assert_eq!(head(&slot_path(&root, 2)), head(&root));
         cleanup(&root);
     }
 

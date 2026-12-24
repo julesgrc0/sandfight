@@ -525,7 +525,7 @@ mod tests {
     #[test]
     fn settings_live_in_the_private_directory() {
         let env = environment("/home/ada", "", "");
-        let private = PathBuf::from("/data/user/0/app.sandfight.game/files");
+        let private = PathBuf::from("/data/user/0/julesgrc0.sandfight.game/files");
         assert_eq!(
             settings_path(Some(private.clone()), Platform::Linux, &env).unwrap(),
             private.join("settings.json")

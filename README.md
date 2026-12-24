@@ -79,12 +79,12 @@ Le workflow `mobile` a un travail par application (quand il passe : voir [Intég
 
 ## Site web
 
-Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il est reconstruit à chaque modification sur main et à chaque release (workflow `pages`).
+Le site est publié sur GitHub Pages : `https://julesgrc0.github.io/sandfight/`. Il est reconstruit à chaque modification sur main et à chaque release (workflow `pages`).
 
-- macOS et Linux : `curl -fsSL https://<owner>.github.io/<repo>/sh | sh`
-- Windows : `irm https://<owner>.github.io/<repo>/ps.txt | iex`
-- `cargo xtask site --release` construit le jeu web et le site dans `web/build` ; `BASE_PATH`, `PUBLIC_SITE_URL` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et les liens.
-- Crédits des ressources open source : page `https://<owner>.github.io/<repo>/credits`, données dans `web/src/lib/credits.ts`.
+- macOS et Linux : `curl -fsSL https://julesgrc0.github.io/sandfight/sh | sh`
+- Windows : `irm https://julesgrc0.github.io/sandfight/ps.txt | iex`
+- `cargo xtask site --release` construit le jeu web et le site dans `web/build` ; `BASE_PATH` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et le dépôt des liens.
+- Crédits des ressources open source : page `https://julesgrc0.github.io/sandfight/credits`, données dans `web/src/lib/credits.ts`.
 - La section d'installation propose l'APK et le navigateur sur téléphone ; le site lit la dernière publication au moment de sa construction et n'affiche un lien mobile que si le fichier y figure.
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
 - Sur téléphone, la page de jeu demande la rotation en portrait, ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir ARCHITECTURE).

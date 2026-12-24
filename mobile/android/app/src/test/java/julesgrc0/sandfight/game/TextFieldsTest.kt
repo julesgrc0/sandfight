@@ -1,4 +1,4 @@
-package app.sandfight.game
+package julesgrc0.sandfight.game
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

@@ -840,7 +840,7 @@ mod tests {
         };
         assert_eq!(
             value("CFBundleIdentifier"),
-            "<string>app.sandfight.game</string>"
+            "<string>julesgrc0.sandfight.game</string>"
         );
         assert_eq!(value("CFBundleDisplayName"), "<string>Sand Fight</string>");
         assert_eq!(value("CFBundleExecutable"), "<string>sandfight</string>");

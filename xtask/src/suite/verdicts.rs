@@ -7,7 +7,14 @@ use serde::{Deserialize, Serialize};
 
 use super::binaries::TestBinary;
 
-const RUN_TIME_MARKERS: [&str; 4] = ["CARGO_MANIFEST_DIR", "SOURCE_DIR", "fs::read", "File::open"];
+const RUN_TIME_MARKERS: [&str; 6] = [
+    "CARGO_MANIFEST_DIR",
+    "SOURCE_DIR",
+    "std::fs",
+    "fs::",
+    "File::",
+    "OpenOptions",
+];
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -48,9 +55,10 @@ pub fn fingerprint(binary: &TestBinary) -> Result<Option<String>> {
     let mut files = Vec::new();
     collect_files(&binary.directory, &mut files)?;
     files.sort();
-    if reads_files_at_run_time(&files)? {
-        for file in &files {
-            let relative = file.strip_prefix(&binary.directory).unwrap_or(file);
+    let reads_files = reads_files_at_run_time(&files)?;
+    for file in &files {
+        let relative = file.strip_prefix(&binary.directory).unwrap_or(file);
+        if reads_files || relative.to_string_lossy().contains("proptest-regressions") {
             hash_content(&mut hasher, relative.as_os_str().as_encoded_bytes());
             hash_content(&mut hasher, &read(file)?);
         }
@@ -156,6 +164,37 @@ mod tests {
         let first = fake.fingerprint();
         fake.write("data/value.txt", "2");
         assert_eq!(fake.fingerprint(), first);
+    }
+
+    #[test]
+    fn every_form_of_file_access_is_noticed() {
+        let sources = [
+            "use std::fs::{read_to_string};",
+            "use std::{fs::read_to_string};",
+            "fn value() { OpenOptions::new(); }",
+            r#"fn value() { fs::metadata("data/value.txt"); }"#,
+            "fn value() { File::options(); }",
+        ];
+        for (index, source) in sources.iter().enumerate() {
+            let fake = Fake::new(&format!("access-{index}"), source);
+            let first = fake.fingerprint();
+            fake.write("data/value.txt", "2");
+            assert_ne!(fake.fingerprint(), first, "{source}");
+        }
+    }
+
+    #[test]
+    fn a_proptest_regression_always_counts() {
+        let fake = Fake::new("regression", "fn value() {}");
+        let first = fake.fingerprint();
+        fake.write("proptest-regressions/lib.txt", "cc 1");
+        let added = fake.fingerprint();
+        assert_ne!(added, first);
+        fake.write("proptest-regressions/lib.txt", "cc 2");
+        let changed = fake.fingerprint();
+        assert_ne!(changed, added);
+        fake.write("data/value.txt", "2");
+        assert_eq!(fake.fingerprint(), changed);
     }
 
     #[test]

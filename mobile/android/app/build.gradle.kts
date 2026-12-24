@@ -12,14 +12,14 @@ fun signingVariable(name: String): String =
         ?: throw GradleException("La variable $name est requise avec SANDFIGHT_KEYSTORE")
 
 android {
-    namespace = "app.sandfight.game"
+    namespace = "julesgrc0.sandfight.game"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
     providers.gradleProperty("sandfightNdk").orNull?.let { ndkVersion = it }
     providers.gradleProperty("sandfightNdkPath").orNull?.let { ndkPath = it }
 
     defaultConfig {
-        applicationId = "app.sandfight.game"
+        applicationId = "julesgrc0.sandfight.game"
         minSdk = 26
         targetSdk = 36
         versionCode = providers.gradleProperty("sandfightVersionCode").getOrElse("1").toInt()

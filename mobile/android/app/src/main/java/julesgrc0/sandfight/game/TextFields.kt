@@ -1,4 +1,4 @@
-package app.sandfight.game
+package julesgrc0.sandfight.game
 
 import android.app.Activity
 import android.content.Context

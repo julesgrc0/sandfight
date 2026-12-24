@@ -3,6 +3,7 @@ export type Credit = {
 	license: string;
 	description: string;
 	url: string;
+	packages?: string[];
 };
 
 export type CreditSection = {
@@ -23,7 +24,8 @@ export const creditSections: CreditSection[] = [
 				name: 'Pixelify Sans',
 				license: 'OFL-1.1',
 				description: 'Police pixel du site, paquet @fontsource/pixelify-sans',
-				url: 'https://github.com/eifetx/Pixelify-Sans'
+				url: 'https://github.com/eifetx/Pixelify-Sans',
+				packages: ['@fontsource/pixelify-sans']
 			}
 		]
 	},
@@ -36,8 +38,9 @@ export const creditSections: CreditSection[] = [
 			{
 				name: 'Lucide',
 				license: 'ISC',
-				description: 'Icônes d\'interface du jeu et du site',
-				url: 'https://lucide.dev'
+				description: 'Icônes d\'interface du jeu et du site, paquet @lucide/svelte',
+				url: 'https://lucide.dev',
+				packages: ['@lucide/svelte']
 			},
 			{
 				name: 'Feather',
@@ -91,8 +94,7 @@ export const creditSections: CreditSection[] = [
 		intro: 'Dépendances directes du workspace cargo.',
 		entries: [
 		{ name: 'jni', license: 'MIT OR Apache-2.0', description: 'Liaison avec Java sur Android', url: 'https://github.com/jni-rs/jni-rs' },
-		{ name: 'raylib', license: 'Zlib', description: 'Liaison Rust raylib-rs de la bibliothèque raylib', url: 'https://github.com/raylib-rs/raylib-rs' },
-		{ name: 'raylib-sys', license: 'Zlib', description: 'Liaison C de raylib, utilisée directement sur iOS', url: 'https://github.com/raylib-rs/raylib-rs' },
+		{ name: 'raylib-rs', license: 'Zlib', description: 'Liaison Rust de raylib, paquets raylib et raylib-sys', url: 'https://github.com/raylib-rs/raylib-rs', packages: ['raylib', 'raylib-sys'] },
 		{ name: 'sdl3-sys', license: 'Zlib', description: 'Liaison Rust de SDL3 sur iOS', url: 'https://codeberg.org/maia/sdl3-sys-rs' },
 		{ name: 'serde', license: 'MIT OR Apache-2.0', description: 'Sérialisation', url: 'https://serde.rs' },
 		{ name: 'serde_json', license: 'MIT OR Apache-2.0', description: 'Format JSON', url: 'https://crates.io/crates/serde_json' },
@@ -124,18 +126,15 @@ export const creditSections: CreditSection[] = [
 	{
 		id: 'web',
 		title: 'Bibliothèques web',
-		intro: 'Dépendances directes du site SvelteKit.',
+		intro: 'Dépendances directes du site SvelteKit, en plus de la police et des icônes citées plus haut.',
 		entries: [
 		{ name: '@sveltejs/kit', license: 'MIT', description: 'Cadriciel du site', url: 'https://svelte.dev/docs/kit' },
 		{ name: '@sveltejs/adapter-static', license: 'MIT', description: 'Génération statique', url: 'https://svelte.dev/docs/kit/adapter-static' },
 		{ name: '@sveltejs/vite-plugin-svelte', license: 'MIT', description: 'Plugin Vite pour Svelte', url: 'https://github.com/sveltejs/vite-plugin-svelte' },
 		{ name: 'svelte', license: 'MIT', description: 'Composants de l\'interface', url: 'https://svelte.dev' },
 		{ name: 'svelte-check', license: 'MIT', description: 'Vérification des composants', url: 'https://github.com/sveltejs/language-tools' },
-		{ name: 'tailwindcss', license: 'MIT', description: 'Styles utilitaires', url: 'https://tailwindcss.com' },
-		{ name: '@tailwindcss/vite', license: 'MIT', description: 'Plugin Vite pour Tailwind CSS', url: 'https://tailwindcss.com' },
+		{ name: 'Tailwind CSS', license: 'MIT', description: 'Styles utilitaires et plugin Vite', url: 'https://tailwindcss.com', packages: ['tailwindcss', '@tailwindcss/vite'] },
 		{ name: 'daisyui', license: 'MIT', description: 'Composants et thèmes', url: 'https://daisyui.com' },
-		{ name: '@lucide/svelte', license: 'ISC', description: 'Icônes du site', url: 'https://lucide.dev' },
-		{ name: '@fontsource/pixelify-sans', license: 'OFL-1.1', description: 'Police Pixelify Sans', url: 'https://fontsource.org/fonts/pixelify-sans' },
 		{ name: 'vite', license: 'MIT', description: 'Outil de construction', url: 'https://vite.dev' },
 		{ name: 'vitest', license: 'MIT', description: 'Tests unitaires', url: 'https://vitest.dev' },
 		{ name: 'typescript', license: 'Apache-2.0', description: 'Typage statique', url: 'https://www.typescriptlang.org' },
@@ -152,5 +151,7 @@ export const creditSections: CreditSection[] = [
 	}
 ];
 
-export const creditNames = (): string[] =>
-	creditSections.flatMap((section) => section.entries.map((entry) => entry.name));
+export const creditedPackages = (): string[] =>
+	creditSections.flatMap((section) =>
+		section.entries.flatMap((entry) => [entry.name, ...(entry.packages ?? [])])
+	);

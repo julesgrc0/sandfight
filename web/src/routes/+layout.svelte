@@ -4,7 +4,7 @@
 	import { asset } from '$app/paths';
 	import font400 from '@fontsource/pixelify-sans/files/pixelify-sans-latin-400-normal.woff2?url';
 	import font700 from '@fontsource/pixelify-sans/files/pixelify-sans-latin-700-normal.woff2?url';
-	import { siteUrl } from '#lib/config.ts';
+	import { SITE_URL } from '#lib/config.ts';
 	import {
 		OG_IMAGE_HEIGHT,
 		OG_IMAGE_PATH,
@@ -33,10 +33,10 @@
 	);
 
 	const seo = $derived(seoFor(page.route.id));
-	const canonical = $derived(absoluteUrl(siteUrl(), seo.path));
-	const image = absoluteUrl(siteUrl(), OG_IMAGE_PATH);
+	const canonical = $derived(absoluteUrl(SITE_URL, seo.path));
+	const image = absoluteUrl(SITE_URL, OG_IMAGE_PATH);
 	const home = $derived(page.route.id === '/');
-	const structuredData = jsonLdScript(gameJsonLd(siteUrl()));
+	const structuredData = jsonLdScript(gameJsonLd(SITE_URL));
 </script>
 
 <svelte:head>
