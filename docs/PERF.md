@@ -142,7 +142,8 @@ Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus),
 
 - Dans un espace qui vient d'être préparé, les premiers tests rapides prennent 7,7 s et les tests lents 28 s de plus. Ensuite, seuls les binaires touchés sont relancés.
 - Quand rien n'a changé, la seconde restante vient des tests de `xtask`, toujours relancés.
-- La suite complète compte 1819 tests. Les plus longs : `every_weapon` (19 s) et `island` (17 s), qui bornent sa durée.
+- Mesuré avec 1819 tests. La suite en compte 2138 depuis l'arrivée des nouveaux bots, soit un tiers de calcul en plus.
+- Les tests les plus longs, `every_weapon` (19 s) et `island` (17 s), bornent la durée de la suite complète.
 - Rendu en build de développement (`--bench-graphics 1` sous Xvfb, rendu logiciel) : image moyenne 5 % plus courte en mode libre, envoi du terrain de 0,006 à 0,001 ms par image.
 
 ### Bots : coût d'un appel
@@ -186,8 +187,8 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | Frame sans entrée / avec bouton et commande | 6 / 8 octets | indicatif |
 | Resync Immense, partie neuve avec poudre | 473 202 octets | indicatif |
 | Connexion d'un hôte et de deux joueurs en local | 1,26 s | indicatif |
-| sandfight.wasm | 1 907 627 octets | mesuré |
-| sandfight.js et sandfight.wasm, gzip | 852 568 octets | `docs/perf-budgets.json`, +1 % toléré |
+| sandfight.wasm | 2 049 370 octets | mesuré |
+| sandfight.js et sandfight.wasm, gzip | 913 413 octets | `docs/perf-budgets.json`, +1 % toléré |
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
 ### Réglages graphiques et banc natif

@@ -14,7 +14,7 @@ flowchart TD
     session["sf-session : lobby, lockstep, checksums, protocole"]
     assets["sf-assets : sprites, police, icônes, sons, looks"]
     app["sf-app : application raylib native et web"]
-    xtask["xtask : ci, test, slot, web, site, sheets, package"]
+    xtask["xtask : ci, test, slot, web, site, sheets, package, mobile"]
     web["web : site SvelteKit, page /play, crédits"]
     core --> sim
     core --> game
@@ -44,7 +44,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
 | `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
 | `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |
-| `xtask` | `cargo xtask ci / test / slot / web / site / sheets / package` : CI locale en parallèle, lanceur de tests avec registre des binaires verts (`suite/`), espaces de travail permanents (`slot.rs`), budget de taille du bundle (`budget.rs`) |
+| `xtask` | `cargo xtask ci / test / slot / web / site / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec registre des binaires verts (`suite/`), espaces de travail permanents (`slot.rs`), budget de taille du bundle (`budget.rs`) |
 
 ## Cycle de vie de l'application et des écrans
 
