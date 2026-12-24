@@ -19,7 +19,7 @@ pub use idle::{
     Pause, Phase, Span, counter, counter_on, frame, interval, mark, mark_on, now, pause, phase,
     recent, snapshot, span, span_on, start, stop,
 };
-pub use recording::{NameInfo, Recording};
+pub use recording::{NameInfo, ParseError, Recording};
 pub use timeline::{Frame, Interval, Sample, Slice, Timeline};
 
 pub const ENABLED: bool = cfg!(any(debug_assertions, feature = "profile"));
