@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release]>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>]>>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -16,7 +18,38 @@ pub enum Command {
     AndroidLibs { release: bool },
     Android { release: bool },
     Ios { simulator: bool, release: bool },
+    Profile(ProfileCommand),
 }
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProfileCommand {
+    Report {
+        file: PathBuf,
+        span: Option<String>,
+        json: bool,
+    },
+    Frame {
+        file: PathBuf,
+        frame: FrameChoice,
+    },
+    Diff {
+        before: PathBuf,
+        after: PathBuf,
+        threshold: u32,
+    },
+    Export {
+        file: PathBuf,
+        out: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum FrameChoice {
+    Number(u32),
+    Worst,
+}
+
+const DEFAULT_THRESHOLD: u32 = 10;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SlotCommand {
@@ -75,6 +108,7 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["mobile", "android-libs"] => Ok(Command::AndroidLibs { release: false }),
         ["mobile", "android-libs", "--release"] => Ok(Command::AndroidLibs { release: true }),
         ["mobile", "ios", flags @ ..] => ios(flags),
+        ["profile", words @ ..] => profile(words).map(Command::Profile),
         _ => bail!("{USAGE}"),
     }
 }
@@ -88,6 +122,70 @@ fn ios(flags: &[&str]) -> Result<Command> {
         _ => bail!("{USAGE}"),
     };
     Ok(Command::Ios { simulator, release })
+}
+
+fn profile(words: &[&str]) -> Result<ProfileCommand> {
+    match words {
+        ["report", file, flags @ ..] => report(file, flags),
+        ["frame", file, frame] => {
+            let frame = match *frame {
+                "pire" => FrameChoice::Worst,
+                number => match number.parse() {
+                    Ok(number) => FrameChoice::Number(number),
+                    Err(_) => bail!("{USAGE}"),
+                },
+            };
+            Ok(ProfileCommand::Frame {
+                file: file.into(),
+                frame,
+            })
+        }
+        ["diff", before, after] => Ok(ProfileCommand::Diff {
+            before: before.into(),
+            after: after.into(),
+            threshold: DEFAULT_THRESHOLD,
+        }),
+        ["diff", before, after, "--threshold", threshold] => match threshold.parse() {
+            Ok(threshold) => Ok(ProfileCommand::Diff {
+                before: before.into(),
+                after: after.into(),
+                threshold,
+            }),
+            Err(_) => bail!("{USAGE}"),
+        },
+        ["export", file] => Ok(ProfileCommand::Export {
+            file: file.into(),
+            out: None,
+        }),
+        ["export", file, "--out", out] => Ok(ProfileCommand::Export {
+            file: file.into(),
+            out: Some(out.into()),
+        }),
+        _ => bail!("{USAGE}"),
+    }
+}
+
+fn report(file: &str, mut flags: &[&str]) -> Result<ProfileCommand> {
+    let (mut span, mut json) = (None, false);
+    loop {
+        match flags {
+            [] => break,
+            ["--json", rest @ ..] if !json => {
+                json = true;
+                flags = rest;
+            }
+            ["--span", key, rest @ ..] if span.is_none() => {
+                span = Some(key.to_string());
+                flags = rest;
+            }
+            _ => bail!("{USAGE}"),
+        }
+    }
+    Ok(ProfileCommand::Report {
+        file: file.into(),
+        span,
+        json,
+    })
 }
 
 #[cfg(test)]
@@ -205,6 +303,49 @@ mod tests {
     }
 
     #[test]
+    fn parses_the_profile_commands() {
+        let report = |span: Option<&str>, json| ProfileCommand::Report {
+            file: "a.sfp".into(),
+            span: span.map(String::from),
+            json,
+        };
+        let frame = |frame| ProfileCommand::Frame {
+            file: "a.sfp".into(),
+            frame,
+        };
+        let diff = |threshold| ProfileCommand::Diff {
+            before: "a.sfp".into(),
+            after: "b.sfp".into(),
+            threshold,
+        };
+        let export = |out: Option<&str>| ProfileCommand::Export {
+            file: "a.sfp".into(),
+            out: out.map(PathBuf::from),
+        };
+        for (line, command) in [
+            ("report a.sfp", report(None, false)),
+            ("report a.sfp --json", report(None, true)),
+            ("report a.sfp --span image", report(Some("image"), false)),
+            (
+                "report a.sfp --json --span image",
+                report(Some("image"), true),
+            ),
+            ("frame a.sfp 132", frame(FrameChoice::Number(132))),
+            ("frame a.sfp pire", frame(FrameChoice::Worst)),
+            ("diff a.sfp b.sfp", diff(10)),
+            ("diff a.sfp b.sfp --threshold 25", diff(25)),
+            ("export a.sfp", export(None)),
+            ("export a.sfp --out t.json", export(Some("t.json"))),
+        ] {
+            assert_eq!(
+                parse(&args(&format!("profile {line}"))).unwrap(),
+                Command::Profile(command),
+                "{line}"
+            );
+        }
+    }
+
+    #[test]
     fn rejects_unknown_input() {
         for line in [
             "",
@@ -228,6 +369,15 @@ mod tests {
             "mobile ios --release --simulator",
             "mobile android-libs --fast",
             "mobile android --fast",
+            "profile",
+            "profile report",
+            "profile report a --span",
+            "profile report a --json --json",
+            "profile frame a",
+            "profile frame a douze",
+            "profile diff a",
+            "profile diff a b --threshold x",
+            "profile export a --out",
         ] {
             assert!(parse(&args(line)).is_err(), "{line}");
         }

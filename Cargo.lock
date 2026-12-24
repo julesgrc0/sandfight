@@ -3652,6 +3652,7 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+ "sf-profile",
 ]
 
 [[package]]
