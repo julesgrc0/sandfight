@@ -7,9 +7,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
-use crate::children::{Cancel, Stopped};
-use crate::state::{Outcome, Request, Stage, State, replace};
-use crate::suite::seconds_text;
+use crate::checks::{Checks, Contents};
+use crate::children::{Cancel, Stderr, Stopped};
+use crate::run::workspace_root;
+use crate::state::{self, Outcome, Request, Stage, State, replace};
+use crate::suite::{self, Memory, Prepared, Summary, seconds_text};
 use crate::tree::{self, Tree};
 
 const LOCK: &str = "desk.lock";
@@ -128,6 +130,7 @@ pub fn work(
 
 #[derive(Debug)]
 pub struct Answer {
+    pub tree: u64,
     pub stages: Stages,
     pub checked_ago: Option<u64>,
 }
@@ -150,14 +153,16 @@ pub fn obtain(
     loop {
         if state.answers(tree, desk.setting, request) {
             return Ok(Answer {
+                tree,
                 checked_ago: Some(state.age()),
                 stages: state.stages,
             });
         }
         if let Some(lock) = desk.lock()? {
-            let stages = work_alone(desk, request, trade)?;
+            let (tree, stages) = work_alone(desk, request, trade)?;
             drop(lock);
             return Ok(Answer {
+                tree,
                 stages,
                 checked_ago: None,
             });
@@ -202,7 +207,7 @@ fn progress(state: &State, tree: u64, setting: u64, request: Request) -> &'stati
     }
 }
 
-fn work_alone(desk: &Desk, request: Request, trade: &dyn Trade) -> Result<Stages> {
+fn work_alone(desk: &Desk, request: Request, trade: &dyn Trade) -> Result<(u64, Stages)> {
     let folder = desk.folder();
     let tree = desk.scan()?.fingerprint();
     let mut state = State::load(&folder);
@@ -227,7 +232,7 @@ fn work_alone(desk: &Desk, request: Request, trade: &dyn Trade) -> Result<Stages
     if let Some(error) = failure.into_inner().expect("aucun fil n'a paniqué") {
         return Err(error);
     }
-    Ok(found.into_inner().expect("aucun fil n'a paniqué"))
+    Ok((tree, found.into_inner().expect("aucun fil n'a paniqué")))
 }
 
 pub fn save_if_current(desk: &Desk, tree: u64, stage: Stage, outcome: Outcome) -> Result<()> {
@@ -327,11 +332,144 @@ pub fn direct(request: Request, trade: &dyn Trade) -> Result<()> {
     }
     tell(
         &Answer {
+            tree: 0,
             stages,
             checked_ago: None,
         },
         request,
     )
+}
+
+pub struct Workshop<'a> {
+    pub desk: Desk,
+    pub cached: bool,
+    pub stderr: Stderr,
+    pub memory: &'a Mutex<Memory>,
+    pub contents: &'a Mutex<Contents>,
+    prepared: Mutex<Option<Prepared>>,
+    quick: Mutex<Option<Summary>>,
+}
+
+impl<'a> Workshop<'a> {
+    pub fn new(
+        desk: Desk,
+        cached: bool,
+        stderr: Stderr,
+        memory: &'a Mutex<Memory>,
+        contents: &'a Mutex<Contents>,
+    ) -> Workshop<'a> {
+        Workshop {
+            desk,
+            cached,
+            stderr,
+            memory,
+            contents,
+            prepared: Mutex::default(),
+            quick: Mutex::default(),
+        }
+    }
+
+    fn prepare(&self, cancel: &Cancel) -> Result<Prepared, Stopped> {
+        let mut memory = self.memory.lock().expect("aucun fil n'a paniqué");
+        suite::prepare(&mut memory, cancel, self.stderr)
+    }
+
+    fn tests(&self, quick: bool, cancel: &Cancel) -> Result<Outcome, Stopped> {
+        let mut prepared = self.prepared.lock().expect("aucun fil n'a paniqué");
+        let ready = match prepared.take() {
+            Some(ready) => ready,
+            None => self.prepare(cancel)?,
+        };
+        let run = prepared.insert(ready).run(quick, self.cached, cancel)?;
+        let mut first = self.quick.lock().expect("aucun fil n'a paniqué");
+        let summary = match first.as_ref() {
+            Some(first) if !quick => first.then(&run.summary),
+            _ => run.summary,
+        };
+        let mut report = format!("{}{}", run.failures, summary.report());
+        if run.failed > 0 {
+            report.push_str(&format!("\néchec : {} tests", run.failed));
+        }
+        if quick {
+            *first = Some(summary);
+        }
+        Ok(Outcome {
+            green: run.failed == 0,
+            report,
+            seconds: 0.0,
+            unsaved: run.unsaved,
+        })
+    }
+
+    fn check(&self, stage: Stage, cancel: &Cancel) -> Result<Outcome, Stopped> {
+        let tree = self.desk.scan()?;
+        let checks = Checks {
+            root: &self.desk.root,
+            tree: &tree,
+            setting: self.desk.setting,
+            cached: self.cached,
+            contents: self.contents,
+        };
+        match stage {
+            Stage::Format => checks.format(cancel),
+            Stage::Clippy => checks.clippy(cancel),
+            _ => checks.site(cancel),
+        }
+    }
+}
+
+impl Trade for Workshop<'_> {
+    fn run(&self, stage: Stage, cancel: &Cancel) -> Result<Outcome, Stopped> {
+        match stage {
+            Stage::Build => {
+                let ready = self.prepare(cancel)?;
+                *self.prepared.lock().expect("aucun fil n'a paniqué") = Some(ready);
+                Ok(Outcome {
+                    green: true,
+                    report: String::new(),
+                    seconds: 0.0,
+                    unsaved: false,
+                })
+            }
+            Stage::Quick => self.tests(true, cancel),
+            Stage::Slow => self.tests(false, cancel),
+            Stage::Format | Stage::Clippy | Stage::Site => self.check(stage, cancel),
+        }
+    }
+}
+
+pub fn command(request: Request, cached: bool) -> Result<()> {
+    let desk = Desk {
+        root: workspace_root(),
+        setting: state::setting(),
+    };
+    let folder = desk.folder();
+    let memory = Mutex::default();
+    let contents = Mutex::new(Contents::load(&folder));
+    let cached = cached && std::env::var_os("CI").is_none();
+    let workshop = Workshop::new(desk.clone(), cached, Stderr::Shown, &memory, &contents);
+    let save = || {
+        contents
+            .lock()
+            .expect("aucun fil n'a paniqué")
+            .save(&folder)
+    };
+    if !cached {
+        let result = direct(request, &workshop);
+        save()?;
+        return result;
+    }
+    let answer = obtain(
+        &desk,
+        request,
+        &workshop,
+        &|line| println!("{line}"),
+        PATIENCE,
+    )?;
+    save()?;
+    let result = tell(&answer, request);
+    State::forget_red(&folder, answer.tree, request.stages())?;
+    result
 }
 
 #[cfg(test)]
@@ -537,6 +675,7 @@ mod tests {
     #[test]
     fn reports_come_in_order_and_failures_are_named() {
         let answer = Answer {
+            tree: 0,
             stages: Stages::from([
                 (Stage::Build, outcome(true, "", 1.0)),
                 (Stage::Quick, outcome(true, "rapides", 2.0)),

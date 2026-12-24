@@ -152,8 +152,11 @@ impl State {
         })
     }
 
-    pub fn forget_red(folder: &Path, stages: &[Stage]) -> Result<()> {
+    pub fn forget_red(folder: &Path, tree: u64, stages: &[Stage]) -> Result<()> {
         change(folder, |state| {
+            if state.tree != tree {
+                return;
+            }
             state
                 .stages
                 .retain(|stage, found| found.green || !stages.contains(stage));
@@ -258,7 +261,9 @@ mod tests {
         State::record(&folder, 1, 2, Stage::Build, outcome(true)).unwrap();
         State::record(&folder, 1, 2, Stage::Quick, outcome(false)).unwrap();
         State::record(&folder, 1, 2, Stage::Format, outcome(false)).unwrap();
-        State::forget_red(&folder, Request::Test.stages()).unwrap();
+        State::forget_red(&folder, 9, Request::Test.stages()).unwrap();
+        assert_eq!(State::load(&folder).stages.len(), 3);
+        State::forget_red(&folder, 1, Request::Test.stages()).unwrap();
         let left: Vec<Stage> = State::load(&folder).stages.into_keys().collect();
         assert_eq!(left, [Stage::Build, Stage::Format]);
         State::record(&folder, 3, 2, Stage::Site, outcome(true)).unwrap();
