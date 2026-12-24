@@ -83,7 +83,7 @@ Le site est publié sur GitHub Pages : `https://julesgrc0.github.io/sandfight/`.
 
 - macOS et Linux : `curl -fsSL https://julesgrc0.github.io/sandfight/sh | sh`
 - Windows : `irm https://julesgrc0.github.io/sandfight/ps.txt | iex`
-- `cargo xtask site --release` construit le jeu web et le site dans `web/build` ; `BASE_PATH`, `PUBLIC_SITE_URL` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et les liens.
+- `cargo xtask site --release` construit le jeu web et le site dans `web/build` ; `BASE_PATH` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et le dépôt des liens.
 - Crédits des ressources open source : page `https://julesgrc0.github.io/sandfight/credits`, données dans `web/src/lib/credits.ts`.
 - La section d'installation propose l'APK et le navigateur sur téléphone ; le site lit la dernière publication au moment de sa construction et n'affiche un lien mobile que si le fichier y figure.
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.

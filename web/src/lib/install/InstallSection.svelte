@@ -11,7 +11,7 @@
 	import Play from '@lucide/svelte/icons/play';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import TabletSmartphone from '@lucide/svelte/icons/tablet-smartphone';
-	import { githubRepo, siteUrl } from '#lib/config.ts';
+	import { githubRepo, SITE_URL } from '#lib/config.ts';
 	import {
 		detectOs,
 		formatSize,
@@ -29,7 +29,7 @@
 
 	let platform = $state<Platform>('unix');
 	let detected = $state<DetectedOs>('other');
-	let origin = $state(siteUrl());
+	let origin = $state(SITE_URL);
 	let copied = $state(false);
 	let resetTimer: ReturnType<typeof setTimeout> | undefined;
 
