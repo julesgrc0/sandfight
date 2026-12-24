@@ -148,22 +148,22 @@ Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus),
 
 ### Intégration continue
 
-Relevé sur GitHub, dépôt public (Linux à 4 coeurs), caches chauds. "Avant" : médiane de 3 passages, tout était lancé à chaque poussée. "Après" : un passage.
+Relevé sur GitHub, dépôt public (Linux à 4 coeurs), caches chauds. "Avant" : médiane de 3 passages, tout était lancé à chaque poussée. "Après" : 2 passages.
 
 | Contrôle | Avant | Après | Quand, désormais |
 | --- | --- | --- | --- |
-| `linux` | 370 s | 216 s | chaque poussée |
-| jeu web et page de jeu | 236 s, en deux travaux | 194 s, en un seul | chaque poussée |
+| `linux` | 370 s | 216 et 244 s | chaque poussée |
+| jeu web et page de jeu | 236 s, en deux travaux | 194 et 248 s, en un seul | chaque poussée |
 | Windows | 469 s | inchangé | main, lundi, publication, étiquette |
 | macOS | 457 s | inchangé | main, lundi, publication, étiquette |
 | Android | 575 s | inchangé | main, publication, étiquette |
 | iOS | 953 à 1213 s | inchangé | main, publication, étiquette |
-| Temps de machine par poussée sur une pull request | 35 min | 7 min | |
-| Attente du dernier contrôle d'une pull request | 8 à 10 min | 3 min 36 s | |
+| Temps de machine par poussée sur une pull request | 35 min | 7 à 8 min | |
+| Attente du dernier contrôle d'une pull request | 8 à 10 min | environ 4 min | |
 | Coût d'une poussée si le dépôt est privé | 0,56 $ | environ 0,08 $ (estimé) | |
 
 - Caches froids, après un changement de dépendances ou de profil : `linux` 282 à 395 s, web 233 s.
-- Dépôt public : minutes gratuites. Dépôt privé : machines Linux à 2 coeurs, minute à 0,006 $ sous Linux, 0,010 $ sous Windows et 0,062 $ sous macOS. Les 12 $ mensuels du forfait Free couvrent alors environ 130 poussées, passage du lundi compris, contre 21 avant.
+- Dépôt public : minutes gratuites. Dépôt privé : machines Linux à 2 coeurs, minute à 0,006 $ sous Linux, 0,010 $ sous Windows et 0,062 $ sous macOS. Les 12 $ mensuels du forfait Free couvrent alors une bonne centaine de poussées, passages du lundi compris, contre 21 avant.
 
 ### Bots : coût d'un appel
 
