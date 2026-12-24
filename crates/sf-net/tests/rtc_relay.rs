@@ -8,8 +8,8 @@ mod native_support;
 
 use native_support::{Watched, start_signal};
 use sf_net::{
-    HOST, JoinLink, LinkProfile, PeerId, Relay, Relayed, Role, RoomCode, RtcCore, RtcTransport,
-    SignalingServer, Transport, TransportEvent,
+    HOST, JoinLink, LinkProfile, NativeBackend, PeerId, Relay, Relayed, Role, RoomCode, RtcCore,
+    RtcTransport, SignalingServer, Transport, TransportEvent,
 };
 
 const GUARD: Duration = Duration::from_secs(20);
@@ -37,7 +37,7 @@ impl Table {
             Vec::new(),
             11,
         );
-        let backend = Watched::spawn();
+        let backend = Watched::new(NativeBackend::loopback());
         let registered = backend.registered();
         let mut table = Table {
             peers: vec![RtcTransport::new(host, relay.host(backend))],
@@ -63,7 +63,9 @@ impl Table {
                 Vec::new(),
                 u64::from(client) * 4 + 1,
             );
-            let backend = table.relay.client(client, Watched::spawn());
+            let backend = table
+                .relay
+                .client(client, Watched::new(NativeBackend::loopback()));
             table.peers.push(RtcTransport::new(core, backend));
             table.seen.push(Vec::new());
         }

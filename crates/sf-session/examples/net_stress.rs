@@ -252,7 +252,7 @@ struct Watched {
 impl Watched {
     fn spawn() -> Watched {
         Watched {
-            inner: NativeBackend::spawn(),
+            inner: NativeBackend::loopback(),
             registered: Arc::default(),
         }
     }

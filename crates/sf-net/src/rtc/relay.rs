@@ -21,7 +21,7 @@ const IP_UDP_HEADER: u64 = 28;
 const MAX_DATAGRAM: usize = 65_536;
 const TOWARD_HOST: usize = 0;
 const TOWARD_CLIENT: usize = 1;
-const NO_ADDRESS: &str = "aucune adresse locale pour le relais";
+const NO_ADDRESS: &str = "aucune adresse de boucle locale pour le relais";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RelayTraffic {
@@ -61,7 +61,7 @@ fn conditions_seed(seed: u64, client: PeerId, side: usize) -> u64 {
 }
 
 fn bound_socket() -> io::Result<(UdpSocket, u16)> {
-    let socket = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0))?;
+    let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
     socket.set_nonblocking(true)?;
     let port = socket.local_addr()?.port();
     Ok((socket, port))
@@ -225,7 +225,8 @@ fn host_candidate(line: &str) -> Option<SocketAddr> {
     let transport = fields.nth(2)?;
     let address: Ipv4Addr = fields.nth(1)?.parse().ok()?;
     let port: u16 = fields.next()?.parse().ok()?;
-    let usable = transport.eq_ignore_ascii_case("udp")
+    let usable = address.is_loopback()
+        && transport.eq_ignore_ascii_case("udp")
         && fields.next() == Some("typ")
         && fields.next() == Some("host");
     usable.then(|| SocketAddr::new(IpAddr::V4(address), port))
@@ -421,9 +422,9 @@ mod tests {
         "a=ice-ufrag:TlmqXMHBVnyfWAXr\r\n",
         "a=ice-pwd:zMDdsXYjzyjtGsPqtuJGfxRCzUiFmFWr\r\n",
     );
-    const FIRST: &str = "a=candidate:607854466 1 udp 2130706431 192.0.2.2 46643 typ host\r\n";
-    const SECOND: &str = "a=candidate:607854466 2 udp 2130706431 192.0.2.2 46643 typ host\r\n";
-    const REWRITTEN: &str = "a=candidate:607854466 1 udp 2130706431 192.0.2.2 9000 typ host\r\n";
+    const FIRST: &str = "a=candidate:607854466 1 udp 2130706431 127.0.0.1 46643 typ host\r\n";
+    const SECOND: &str = "a=candidate:607854466 2 udp 2130706431 127.0.0.1 46643 typ host\r\n";
+    const REWRITTEN: &str = "a=candidate:607854466 1 udp 2130706431 127.0.0.1 9000 typ host\r\n";
     const TAIL: &str = "a=end-of-candidates\r\n";
 
     fn description(candidates: &[&str]) -> String {
@@ -431,7 +432,7 @@ mod tests {
     }
 
     fn real_address() -> SocketAddr {
-        "192.0.2.2:46643".parse().expect("address")
+        "127.0.0.1:46643".parse().expect("address")
     }
 
     #[test]
@@ -455,8 +456,18 @@ mod tests {
     fn a_description_without_a_usable_address_is_refused() {
         assert_eq!(through_relay(&description(&[]), 9000), None);
         let hidden = "a=candidate:1 1 udp 2130706431 1b2c3d4e.local 46643 typ host\r\n";
-        let stream = "a=candidate:2 1 tcp 1671430143 192.0.2.2 9 typ host tcptype active\r\n";
+        let stream = "a=candidate:2 1 tcp 1671430143 127.0.0.1 9 typ host tcptype active\r\n";
         assert_eq!(through_relay(&description(&[hidden, stream]), 9000), None);
+    }
+
+    #[test]
+    fn a_candidate_outside_the_loopback_is_refused() {
+        let outside = "a=candidate:5 1 udp 2130706431 192.0.2.2 46643 typ host\r\n";
+        assert_eq!(through_relay(&description(&[outside]), 9000), None);
+        let (sdp, real) =
+            through_relay(&description(&[outside, FIRST, SECOND]), 9000).expect("rewritten");
+        assert_eq!(sdp, description(&[REWRITTEN]));
+        assert_eq!(real, real_address());
     }
 
     #[test]
@@ -504,7 +515,7 @@ mod tests {
                 BackendEvent::SocketOpen,
                 BackendEvent::PeerFailed {
                     conn: 1,
-                    reason: "aucune adresse locale pour le relais".to_string(),
+                    reason: "aucune adresse de boucle locale pour le relais".to_string(),
                 },
             ]
         );
