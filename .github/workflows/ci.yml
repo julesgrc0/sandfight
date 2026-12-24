@@ -21,44 +21,117 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      CARGO_INCREMENTAL: "1"
     steps:
       - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+      - uses: ./.github/actions/warm-target
+        id: warm
+        with:
+          name: linux
+          paths: target/debug
       - name: raylib system packages
         run: sudo apt-get update && sudo apt-get install -y cmake clang libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libwayland-dev libxkbcommon-dev
-      - uses: oven-sh/setup-bun@v2
-      - uses: Swatinem/rust-cache@v2
       - name: cargo xtask ci
         run: cargo xtask ci
+      - uses: ./.github/actions/keep-target
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.warm.outputs.cold == 'true'
+        with:
+          name: linux
+          paths: target/debug
+
+  web-known:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      known: ${{ steps.seen.outputs.cache-hit }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v5
+        id: seen
+        with:
+          path: web-green.txt
+          key: web-green-${{ hashFiles('crates/**', '!crates/*/tests/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml', 'web/**', 'xtask/src/web.rs', 'xtask/src/site.rs', 'xtask/src/budget.rs', 'docs/perf-budgets.json', '.github/workflows/ci.yml') }}
+          lookup-only: true
 
   web:
+    needs: web-known
+    if: ${{ !cancelled() && needs.web-known.outputs.known != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - name: content key
+        id: content
+        run: echo "key=web-green-${{ hashFiles('crates/**', '!crates/*/tests/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml', 'web/**', 'xtask/src/web.rs', 'xtask/src/site.rs', 'xtask/src/budget.rs', 'docs/perf-budgets.json', '.github/workflows/ci.yml') }}" >> "$GITHUB_OUTPUT"
       - uses: oven-sh/setup-bun@v2
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v5
+        id: emsdk
+        with:
+          path: ~/emsdk
+          key: emsdk-7.0.5-${{ runner.os }}
       - name: emsdk
+        if: steps.emsdk.outputs.cache-hit != 'true'
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
           "$HOME/emsdk/emsdk" install 7.0.5
           "$HOME/emsdk/emsdk" activate 7.0.5
+      - uses: ./.github/actions/warm-target
+        id: warm
+        with:
+          name: web
+          paths: |
+            target/debug
+            target/web
+            target/wasm32-unknown-emscripten
       - name: web build and size budget
         run: cargo xtask web --release
       - name: site build with the game
         run: cargo xtask site --release
       - name: browser
-        working-directory: web
-        run: bunx playwright install --with-deps chromium
+        run: test -x /usr/bin/google-chrome || { echo "::error::/usr/bin/google-chrome est absent de l'image"; exit 1; }
       - name: play page end to end
         working-directory: web
+        env:
+          CHROMIUM_PATH: /usr/bin/google-chrome
         run: |
           bun run preview --port 4173 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
           timeout 60 sh -c 'until curl -sf -o /dev/null http://localhost:4173/play; do sleep 1; done'
-          bun run test:e2e
-          bun run test:stage
+          bun run test:e2e > "$RUNNER_TEMP/leave.log" 2>&1 &
+          leave=$!
+          bun run test:stage servedViewport shrunkContainer pinch leftFullscreen phone nearlySquare desktop desktopRelease diagnosticMode > "$RUNNER_TEMP/stage-one.log" 2>&1 &
+          one=$!
+          bun run test:stage phoneKeyboard phoneLifts desktopFields desktopWheel > "$RUNNER_TEMP/stage-two.log" 2>&1 &
+          two=$!
+          status=0
+          wait "$leave" || status=1
+          wait "$one" || status=1
+          wait "$two" || status=1
+          for log in leave stage-one stage-two; do
+            echo "::group::$log"
+            cat "$RUNNER_TEMP/$log.log"
+            echo "::endgroup::"
+          done
+          exit "$status"
       - name: preview log
         if: failure()
         run: cat "$RUNNER_TEMP/preview.log"
+      - uses: ./.github/actions/keep-target
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.warm.outputs.cold == 'true'
+        with:
+          name: web
+          paths: |
+            target/debug
+            target/web
+            target/wasm32-unknown-emscripten
+      - name: mark this content as green
+        run: echo "${{ github.sha }}" > web-green.txt
+      - uses: actions/cache/save@v5
+        with:
+          path: web-green.txt
+          key: ${{ steps.content.outputs.key }}
 
   desktop:
     if: github.event_name == 'push' && !github.event.repository.private
