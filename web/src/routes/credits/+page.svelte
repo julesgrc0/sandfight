@@ -5,7 +5,7 @@
 	import { creditSections } from '#lib/credits.ts';
 </script>
 
-<main class="mx-auto flex min-h-dvh max-w-4xl flex-col gap-8 px-4 py-10">
+<main class="mx-auto flex min-h-dvh max-w-4xl flex-col gap-8 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-10 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
 	<header class="flex flex-col gap-4">
 		<a class="btn btn-secondary pixel-shadow w-fit" href={resolve('/')}>
 			<ArrowLeft />
