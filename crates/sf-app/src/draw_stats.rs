@@ -1,4 +1,5 @@
 use raylib::prelude::*;
+use sf_profile::Name;
 use std::cell::RefCell;
 
 const SHAPES_TEXTURE: u32 = u32::MAX;
@@ -49,6 +50,12 @@ impl Category {
             Category::Text => "text",
         }
     }
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReportMark {
+    calls: u32,
+    flushes: u32,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -130,6 +137,15 @@ impl DrawStats {
         self.texture_switches + self.state_changes
     }
 
+    pub fn since(&self, mark: &mut ReportMark) -> (u32, u32) {
+        let now = ReportMark {
+            calls: self.total_calls(),
+            flushes: self.estimated_flushes(),
+        };
+        let before = std::mem::replace(mark, now);
+        (now.calls - before.calls, now.flushes - before.flushes)
+    }
+
     pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![
             format!(
@@ -151,16 +167,34 @@ impl DrawStats {
 thread_local! {
     static FRAME: RefCell<DrawStats> = RefCell::new(DrawStats::new());
     static LAST_FRAME: RefCell<DrawStats> = RefCell::new(DrawStats::new());
+    static REPORTED: RefCell<ReportMark> = RefCell::new(ReportMark::default());
 }
 
 pub fn begin_frame() {
     let finished = FRAME.with(|frame| *frame.borrow());
     LAST_FRAME.with(|last| *last.borrow_mut() = finished);
     FRAME.with(|frame| frame.borrow_mut().begin_frame());
+    if sf_profile::ENABLED {
+        REPORTED.with(|mark| *mark.borrow_mut() = ReportMark::default());
+    }
 }
 
 pub fn last_frame() -> DrawStats {
     LAST_FRAME.with(|last| *last.borrow())
+}
+
+pub fn report() {
+    if !sf_profile::ENABLED {
+        return;
+    }
+    let (calls, flushes) =
+        REPORTED.with(|mark| FRAME.with(|frame| frame.borrow().since(&mut mark.borrow_mut())));
+    if calls > 0 {
+        sf_profile::counter(Name::DrawCommands, calls);
+    }
+    if flushes > 0 {
+        sf_profile::counter(Name::DrawBatches, flushes);
+    }
 }
 
 pub fn section(category: Category) {
@@ -441,6 +475,23 @@ mod tests {
         begin_frame();
         assert_eq!(last_frame().total_calls(), 0);
         assert_eq!(last_frame().texture_switches(), 0);
+    }
+
+    #[test]
+    fn each_report_covers_what_was_drawn_since_the_last_one() {
+        let mut stats = DrawStats::new();
+        let mut mark = ReportMark::default();
+        assert_eq!(stats.since(&mut mark), (0, 0));
+        stats.record_texture(1);
+        stats.record_texture(1);
+        stats.record_state_change();
+        assert_eq!(stats.since(&mut mark), (2, 2));
+        assert_eq!(stats.since(&mut mark), (0, 0));
+        stats.record_texture(2);
+        assert_eq!(stats.since(&mut mark), (1, 1));
+        stats.begin_frame();
+        stats.record_shape();
+        assert_eq!(stats.since(&mut ReportMark::default()), (1, 1));
     }
 
     #[test]

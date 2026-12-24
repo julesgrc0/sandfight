@@ -279,6 +279,7 @@ impl Drop for Span {
     }
 }
 
+#[must_use]
 pub struct Phase {
     span: Span,
 }
@@ -457,7 +458,7 @@ mod tests {
 
     #[test]
     fn nothing_is_recorded_before_start() {
-        counter(Name::DrawCalls, 3);
+        counter(Name::DrawCommands, 3);
         drop(span(Name::Tick));
         assert!(stop().is_none());
         assert!(snapshot().is_none());
@@ -601,14 +602,14 @@ mod tests {
                     spent(Name::Text, 1);
                 }
                 spent(Name::Text, 1);
-                counter(Name::DrawCalls, 2);
+                counter(Name::DrawCommands, 2);
                 mark(Name::TickNumber, 3);
                 interval(Track::NETWORK, Name::Stall, 1, 2);
                 drop(first);
                 spent(Name::UnitsDraw, 3);
             }
             spent(Name::Hud, 3);
-            counter(Name::DrawCalls, 4);
+            counter(Name::DrawCommands, 4);
         });
         assert_eq!(
             column(&timeline, |slice| slice.name),
@@ -661,20 +662,20 @@ mod tests {
         let timeline = recorded(64, Track::ALL, || {
             {
                 let _frame = frame(1);
-                counter(Name::DrawCalls, 1);
+                counter(Name::DrawCommands, 1);
                 wait(1);
                 let _terrain = span(Name::Terrain);
-                counter(Name::DrawCalls, 2);
+                counter(Name::DrawCommands, 2);
                 wait(1);
                 {
                     let _colors = span(Name::Colors);
-                    counter(Name::DrawCalls, 3);
+                    counter(Name::DrawCommands, 3);
                     wait(1);
                 }
-                counter(Name::DrawCalls, 4);
+                counter(Name::DrawCommands, 4);
                 wait(1);
             }
-            counter_on(Track::peer(1), Name::DrawCalls, 5);
+            counter_on(Track::peer(1), Name::DrawCommands, 5);
         });
         let values: Vec<u32> = timeline.samples.iter().map(|sample| sample.value).collect();
         assert_eq!(values, [1, 2, 3, 4, 5]);

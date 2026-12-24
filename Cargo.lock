@@ -2653,6 +2653,7 @@ dependencies = [
  "sf-core",
  "sf-game",
  "sf-net",
+ "sf-profile",
  "sf-session",
  "sf-sim",
  "winreg",

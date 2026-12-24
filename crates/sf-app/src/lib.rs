@@ -60,6 +60,7 @@ pub mod pad_needs;
 pub mod parachute;
 pub mod particles;
 pub mod platform;
+pub mod profile;
 pub mod quick_chat;
 pub mod reactions;
 pub mod reactions_view;
