@@ -7,6 +7,7 @@ use super::report::{
 
 const MAX_LINES: usize = 100;
 const BAR_WIDTH: usize = 40;
+const MICROSECONDS_FROM_NS: f64 = 10_000.0;
 const FOLD_SHARE: f64 = 0.005;
 const FOLD_MAX_NS: u64 = 1_000_000;
 const KNOWN_INFO: [&str; 10] = [
@@ -21,13 +22,15 @@ const KNOWN_INFO: [&str; 10] = [
     "reseau",
     "jeu",
 ];
-const ORDINALS: [&str; 6] = [
+const ORDINALS: [&str; 8] = [
     "premier",
     "deuxième",
     "troisième",
     "quatrième",
     "cinquième",
     "sixième",
+    "septième",
+    "huitième",
 ];
 
 pub fn thousands(value: u64) -> String {
@@ -67,10 +70,26 @@ pub fn amount(value: f64) -> String {
     decimal(value, decimals)
 }
 
+fn singular(unit: &str) -> &str {
+    match unit.strip_suffix('s') {
+        Some(stem) if stem.len() > 1 => stem,
+        _ => unit,
+    }
+}
+
+pub fn quantity(value: f64, unit: &str) -> String {
+    let unit = if value < 2.0 { singular(unit) } else { unit };
+    format!("{} {unit}", amount(value))
+}
+
 fn per_unit(ns: f64, unit: &str) -> String {
-    let decimals = if ns < 10.0 { 1 } else { 0 };
-    let singular = unit.strip_suffix('s').unwrap_or(unit);
-    format!("{} ns/{singular}", decimal(ns, decimals))
+    let cost = if ns >= MICROSECONDS_FROM_NS {
+        format!("{} us", decimal(ns / 1e3, 0))
+    } else {
+        let decimals = if ns < 10.0 { 1 } else { 0 };
+        format!("{} ns", decimal(ns, decimals))
+    };
+    format!("{cost}/{}", singular(unit))
 }
 
 pub fn place(frame: u32, tick: Option<u32>) -> String {
@@ -85,7 +104,7 @@ pub fn volumes(counters: &[CounterValue], duration_ns: u64) -> String {
         .iter()
         .filter(|counter| counter.is_volume())
         .map(|counter| {
-            let mut text = format!(", {} {}", thousands(counter.value), counter.unit);
+            let mut text = format!(", {}", quantity(counter.value as f64, &counter.unit));
             if counter.value > 0 {
                 let cost = duration_ns as f64 / counter.value as f64;
                 text.push_str(&format!(", {}", per_unit(cost, &counter.unit)));
@@ -213,9 +232,8 @@ fn counter_rows(item: &Item) -> impl Iterator<Item = String> {
     item.counters.iter().map(move |counter| {
         let name = format!("{indent}  {}", counter.key);
         let mut line = format!(
-            "{name:<30} {} {}/appel",
-            amount(counter.call_mean),
-            counter.unit
+            "{name:<30} {}/appel",
+            quantity(counter.call_mean, &counter.unit)
         );
         if let Some(cost) = counter.unit_ns {
             line.push_str(&format!(", {}", per_unit(cost, &counter.unit)));
@@ -368,18 +386,7 @@ fn cited(item: &Item, per_call: bool) -> String {
             } else {
                 (counter.frame_mean, "par image")
             };
-            format!(
-                " ; {} {} {basis}",
-                decimal(
-                    mean,
-                    if mean < 10.0 && mean.fract() != 0.0 {
-                        2
-                    } else {
-                        0
-                    }
-                ),
-                counter.unit
-            )
+            format!(" ; {} {basis}", quantity(mean, &counter.unit))
         })
         .collect()
 }
@@ -543,10 +550,9 @@ fn bars(classes: &[Class]) -> Vec<String> {
 
 fn counter_detail(counter: &Counter) -> String {
     let mut line = format!(
-        "    {:<30}{} {}/appel, {}/image, max {}",
+        "    {:<30}{}/appel, {}/image, max {}",
         counter.key,
-        amount(counter.call_mean),
-        counter.unit,
+        quantity(counter.call_mean, &counter.unit),
         amount(counter.frame_mean),
         thousands(counter.max)
     );
@@ -706,6 +712,16 @@ mod tests {
     }
 
     #[test]
+    fn a_quantity_below_two_takes_a_singular_unit() {
+        assert_eq!(quantity(1.0, "ticks"), "1 tick");
+        assert_eq!(quantity(1.5, "cellules"), "1,50 cellule");
+        assert_eq!(quantity(2.0, "ticks"), "2 ticks");
+        assert_eq!(quantity(1.0, "ms"), "1 ms");
+        assert_eq!(per_unit(999_174.0, "ticks"), "999 us/tick");
+        assert_eq!(per_unit(9_999.0, "octets"), "9 999 ns/octet");
+    }
+
+    #[test]
     fn small_items_are_folded() {
         let text = text(&sample::recording());
         assert!(text.contains("autres postes (3)"), "{text}");
@@ -799,7 +815,7 @@ image    moy 2,16 ms   p50 2,00   p95 2,00   p99 2,00   max 21,00   hors budget 
 
 poste                         moy/image    part    propre   appels/image   moy/appel      p95      p99      max   pire
 image.ticks                    0,999 ms    46 %     0,050           1,00       0,999    0,900    0,900   12,900   image 62, tick 62
-  image.ticks_joues            1 ticks/appel, 999 174 ns/tick
+  image.ticks_joues            1 tick/appel, 999 us/tick
   simulation.tick              0,949 ms    44 %     0,347           1,00       0,949    0,850    0,850   12,850   image 62, tick 62
     simulation.monde           0,500 ms    23 %     0,500           1,00       0,500    0,500    0,500    0,500   image 1, tick 1
       simulation.visitees      5 000 cellules/appel, 100 ns/cellule

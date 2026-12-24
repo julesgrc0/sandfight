@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
-use sf_profile::{Recording, Timeline};
+use sf_profile::{Recording, Sample, Timeline};
 
-use super::report::key_of;
+use super::report::{key_of, track_label};
 
 const INTERVAL_ROWS: u32 = 100;
 
@@ -40,12 +40,7 @@ fn instant(name: &str, tid: u32, at_ns: u64, value: u32) -> String {
 
 fn track_names(recording: &Recording, rows: &BTreeSet<u32>) -> impl Iterator<Item = String> {
     rows.iter().map(|&tid| {
-        let track = tid % INTERVAL_ROWS;
-        let label = recording
-            .tracks
-            .iter()
-            .find(|(number, _)| u32::from(*number) == track)
-            .map_or_else(|| format!("Piste {track}"), |(_, label)| label.clone());
+        let label = track_label(recording, (tid % INTERVAL_ROWS) as u8);
         let label = if tid < INTERVAL_ROWS {
             label
         } else {
@@ -54,6 +49,16 @@ fn track_names(recording: &Recording, rows: &BTreeSet<u32>) -> impl Iterator<Ite
         let fields = format!("\"args\":{{\"name\":{}}}", quoted(&label));
         event("thread_name", "M", tid, &fields)
     })
+}
+
+fn counter_name(recording: &Recording, sample: &Sample) -> String {
+    let key = key_of(recording, sample.name);
+    let home = recording.names.get(usize::from(sample.name));
+    if home.is_some_and(|name| name.track != sample.track) {
+        format!("{key} ({})", track_label(recording, sample.track))
+    } else {
+        key.to_string()
+    }
 }
 
 pub fn chrome_trace(recording: &Recording, timeline: &Timeline) -> String {
@@ -86,7 +91,7 @@ pub fn chrome_trace(recording: &Recording, timeline: &Timeline) -> String {
             sample.value
         );
         events.push(event(
-            key_of(recording, sample.name),
+            &counter_name(recording, sample),
             "C",
             row(u32::from(sample.track)),
             &fields,
@@ -120,7 +125,7 @@ mod tests {
     use serde_json::Value;
 
     use super::*;
-    use crate::profile::sample::{self, Builder, span};
+    use crate::profile::sample::{self, Builder, Part, span};
 
     fn events(recording: &Recording) -> Vec<Value> {
         let trace = chrome_trace(recording, &Timeline::of(recording));
@@ -155,6 +160,30 @@ mod tests {
             .build();
         let trace = chrome_trace(&recording, &Timeline::of(&recording));
         assert!(trace.contains("\"ts\":0.000,\"dur\":1500.000"), "{trace}");
+    }
+
+    #[test]
+    fn counters_of_two_peers_stay_apart() {
+        let recording = Builder::new()
+            .track(8, "Hôte")
+            .track(9, "Pair 1")
+            .loose(Part::Count("reseau.tampon", "ticks", 1))
+            .loose(Part::CountOn("reseau.tampon", 8, 2))
+            .loose(Part::CountOn("reseau.tampon", 9, 3))
+            .build();
+        let events = events(&recording);
+        let counters: Vec<(&Value, &Value)> = of_phase(&events, "C")
+            .iter()
+            .map(|event| (&event["name"], &event["args"]["value"]))
+            .collect();
+        assert_eq!(
+            counters,
+            [
+                (&Value::from("reseau.tampon"), &Value::from(1)),
+                (&Value::from("reseau.tampon (Hôte)"), &Value::from(2)),
+                (&Value::from("reseau.tampon (Pair 1)"), &Value::from(3)),
+            ]
+        );
     }
 
     #[test]

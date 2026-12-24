@@ -12,6 +12,7 @@ pub enum Part {
     Span(&'static str, u64, Vec<Part>),
     Count(&'static str, &'static str, u32),
     Mark(&'static str, u32),
+    CountOn(&'static str, u8, u32),
 }
 
 pub fn us(microseconds: u64) -> u64 {
@@ -93,6 +94,15 @@ impl Builder {
             Part::Count(key, unit, value) => {
                 let name = self.name(key, Shape::Counter, unit);
                 self.push(self.now_ns, name, COUNTER, depth, u64::from(*value));
+            }
+            Part::CountOn(key, track, value) => {
+                let name = self.name(key, Shape::Counter, "ticks");
+                self.push(self.now_ns, name, COUNTER, depth, u64::from(*value));
+                self.recording
+                    .events
+                    .last_mut()
+                    .expect("event just pushed")
+                    .track = *track;
             }
             Part::Mark(key, value) => {
                 let name = self.name(key, Shape::Mark, "");

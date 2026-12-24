@@ -1,9 +1,9 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
-use sf_profile::{FRAME_BUDGET_NS, Recording, Shape as Kind, Slice, Timeline};
+use sf_profile::{FRAME_BUDGET_NS, Recording, Shape, Slice, Timeline};
 
 const ROOT: &str = "image";
 const IDLE: [&str; 2] = ["image.attente", "reseau.simules"];
@@ -14,7 +14,8 @@ const TICK_MARK: &str = "simulation.numero";
 const WORST_CALLS: usize = 8;
 const WORST_FRAMES: usize = 5;
 const TOP_OF_FRAME: usize = 3;
-const FINDINGS: usize = 6;
+const FINDINGS: usize = 8;
+const RESERVED: [(Reason, usize); 3] = [(Reason::Heavy, 3), (Reason::Rare, 3), (Reason::Peaks, 2)];
 const HEAVY_SHARE: f64 = 0.10;
 const RARE_PRESENCE: f64 = 0.10;
 const COSTLY_NS: u64 = 1_000_000;
@@ -264,7 +265,7 @@ fn unknown_span(recording: &Recording, calls: &Calls, key: &str) -> anyhow::Erro
     let is_span = recording
         .names
         .iter()
-        .any(|name| name.key == key && name.shape == Kind::Span);
+        .any(|name| name.key == key && name.shape == Shape::Span);
     if is_span {
         return anyhow!("aucun appel de {key} dans une image");
     }
@@ -455,12 +456,12 @@ pub fn tick_of(recording: &Recording, timeline: &Timeline, slice: &Slice) -> Opt
         .map(|mark| mark.value)
 }
 
-struct Shape {
+struct WorkTimes {
     idle: Vec<bool>,
     work_ns: Vec<u64>,
 }
 
-fn shape(recording: &Recording, timeline: &Timeline) -> Shape {
+fn work_times(recording: &Recording, timeline: &Timeline) -> WorkTimes {
     let mut idle: Vec<bool> = Vec::with_capacity(timeline.slices.len());
     let mut inside = vec![0u64; timeline.slices.len()];
     for slice in &timeline.slices {
@@ -482,12 +483,12 @@ fn shape(recording: &Recording, timeline: &Timeline) -> Shape {
             };
         }
     }
-    Shape { idle, work_ns }
+    WorkTimes { idle, work_ns }
 }
 
 impl Calls {
     pub fn of(recording: &Recording, timeline: &Timeline) -> Calls {
-        let shape = shape(recording, timeline);
+        let times = work_times(recording, timeline);
         let mut counters = counters_by_slice(recording, timeline);
         let mut paths: Vec<PathCalls> = Vec::new();
         let mut known: HashMap<(Option<usize>, u16), usize> = HashMap::new();
@@ -502,7 +503,7 @@ impl Calls {
                 path.push(slice.name);
                 paths.push(PathCalls {
                     path,
-                    idle: shape.idle[index],
+                    idle: times.idle[index],
                     calls: Vec::new(),
                 });
                 paths.len() - 1
@@ -511,7 +512,7 @@ impl Calls {
             paths[path].calls.push(Call {
                 frame: timeline.frames[frame].number,
                 tick: tick_of(recording, timeline, slice),
-                duration_ns: shape.work_ns[index],
+                duration_ns: times.work_ns[index],
                 self_ns: slice.self_ns,
                 counters: counters.remove(&index).unwrap_or_default(),
             });
@@ -665,27 +666,43 @@ fn findings(items: &[Item], frames: usize, total_work_ns: u64) -> Vec<Finding> {
     });
     peaks.sort_by_key(|&index| Reverse(items[index].stats.max_ns));
 
-    let mut findings: Vec<Finding> = Vec::new();
-    for (reason, chosen) in [
-        (Reason::Heavy, heavy),
-        (Reason::Rare, rare),
-        (Reason::Peaks, peaks),
-    ] {
-        for item in chosen {
-            if findings.iter().all(|finding| finding.item != item) {
-                findings.push(Finding { item, reason });
-            }
-        }
+    shared_places([heavy, rare, peaks])
+}
+
+fn shared_places(mut groups: [Vec<usize>; 3]) -> Vec<Finding> {
+    let mut seen = HashSet::new();
+    for group in &mut groups {
+        group.retain(|&item| seen.insert(item));
     }
-    findings.truncate(FINDINGS);
-    findings
+    let mut taken: Vec<usize> = groups
+        .iter()
+        .zip(RESERVED)
+        .map(|(group, (_, places))| group.len().min(places))
+        .collect();
+    let mut free = FINDINGS.saturating_sub(taken.iter().sum());
+    for (group, taken) in groups.iter().zip(&mut taken) {
+        let extra = free.min(group.len() - *taken);
+        *taken += extra;
+        free -= extra;
+    }
+    groups
+        .into_iter()
+        .zip(RESERVED)
+        .zip(taken)
+        .flat_map(|((group, (reason, _)), taken)| {
+            group
+                .into_iter()
+                .take(taken)
+                .map(move |item| Finding { item, reason })
+        })
+        .collect()
 }
 
 fn worst_frames(recording: &Recording, timeline: &Timeline, items: &[Item]) -> Vec<WorstFrame> {
     let mut order: Vec<usize> = (0..timeline.frames.len()).collect();
     order.sort_by_key(|&frame| Reverse(timeline.frames[frame].work_ns()));
     order.truncate(WORST_FRAMES);
-    let shape = shape(recording, timeline);
+    let times = work_times(recording, timeline);
     order
         .into_iter()
         .map(|index| {
@@ -696,7 +713,7 @@ fn worst_frames(recording: &Recording, timeline: &Timeline, items: &[Item]) -> V
                 if slice.frame != Some(index) {
                     break;
                 }
-                if shape.idle[place] {
+                if times.idle[place] {
                     continue;
                 }
                 let key = key_of(recording, slice.name);
@@ -746,7 +763,7 @@ fn outside(timeline: &Timeline) -> Outside {
     }
 }
 
-fn track_label(recording: &Recording, track: u8) -> String {
+pub fn track_label(recording: &Recording, track: u8) -> String {
     recording
         .tracks
         .iter()
@@ -911,6 +928,45 @@ mod tests {
         assert_eq!(report.worst_frames[0].tick, Some(62));
         assert_eq!(report.worst_frames[0].top[0].label, "simulation.placement");
         assert_eq!(report.worst_calls[0], finding.item);
+    }
+
+    #[test]
+    fn rare_calls_keep_their_place_next_to_many_heavy_items() {
+        const HEAVY: [&str; 7] = [
+            "rendu.a", "rendu.b", "rendu.c", "rendu.d", "rendu.e", "rendu.f", "rendu.g",
+        ];
+        const RARE: [&str; 4] = ["reseau.a", "reseau.b", "reseau.c", "reseau.d"];
+        let mut builder = Builder::new();
+        for number in 1..=20 {
+            let mut parts: Vec<Part> = HEAVY.map(|key| span(key, 1_000, vec![])).into();
+            let mut duration = 7_000;
+            if number == 1 {
+                duration = 12_000;
+                let rare = RARE.iter().zip([1_100, 1_200, 1_300, 1_400]);
+                parts.extend(rare.map(|(key, duration)| span(key, duration, vec![])));
+            }
+            builder = builder.frame(number, span("image", duration, parts));
+        }
+        let report = of(&builder.build());
+        let found: Vec<(&str, Reason)> = report
+            .findings
+            .iter()
+            .map(|finding| (report.items[finding.item].key(), finding.reason))
+            .collect();
+        assert_eq!(found.len(), 8, "{found:?}");
+        assert!(
+            found[..5]
+                .iter()
+                .all(|(_, reason)| *reason == Reason::Heavy)
+        );
+        assert_eq!(
+            found[5..],
+            [
+                ("reseau.d", Reason::Rare),
+                ("reseau.c", Reason::Rare),
+                ("reseau.b", Reason::Rare),
+            ]
+        );
     }
 
     #[test]
