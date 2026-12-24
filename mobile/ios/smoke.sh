@@ -22,6 +22,8 @@ output=${2:-target/smoke-ios}
 mkdir -p "$output"
 log="$output/ios.log"
 : >"$log"
+cold_log="$output/ios-froid.log"
+: >"$cold_log"
 udid=""
 console=""
 game=""
@@ -51,7 +53,7 @@ cleanup() {
     if [[ -n "$udid" ]]; then
         if ((status != 0)); then
             (capture echec) 2>/dev/null
-            cat "$log" >&2
+            cat "$log" "$cold_log" >&2
         fi
         xcrun simctl terminate "$udid" "$PACKAGE" >/dev/null 2>&1
     fi
@@ -95,6 +97,16 @@ alive() {
 
 logged() {
     grep -qF "$1" "$log"
+}
+
+running() {
+    [[ -n "$(pid)" ]]
+}
+
+cold_logged() {
+    xcrun simctl spawn "$udid" log show --last 10m --style compact \
+        --predicate "processID == $game" >"$cold_log" 2>&1
+    grep -qF "$1" "$cold_log"
 }
 
 wait_until() {
@@ -161,8 +173,23 @@ alive "après le lien d'invitation"
 capture 03-invitation
 colourful 03-invitation
 
+step "lien à froid"
+xcrun simctl terminate "$udid" "$PACKAGE"
+kill "$console" 2>/dev/null || true
+wait "$console" 2>/dev/null || true
+console=""
+xcrun simctl openurl "$udid" "$INVITATION"
+wait_until "$READY_SECONDS" "le lien n'a pas ouvert le jeu" running
+game=$(pid)
+wait_until "$READY_SECONDS" "$READY_LINE absent après l'ouverture par le lien" cold_logged "$READY_LINE"
+wait_until "$LINK_SECONDS" "le lien n'a pas été reçu au démarrage" cold_logged "$LINK_LINE"
+sleep "$SETTLE_SECONDS"
+alive "après le lien à froid"
+capture 04-lien-a-froid
+colourful 04-lien-a-froid
+
 step "journal"
-errors=$(grep -E "$CRASH_PATTERN" "$log" || true)
+errors=$(grep -E "$CRASH_PATTERN" "$log" "$cold_log" || true)
 [[ -z "$errors" ]] || fail "erreur fatale du jeu dans le journal : $errors"
 
 step "réussite"

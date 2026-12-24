@@ -266,10 +266,14 @@ pub fn read_text_fields() -> Option<NativeText> {
     decode_text(&call_text("readFields")?)
 }
 
-pub(super) fn write_ready() {
-    if let Ok(line) = CString::new(READY_LINE) {
+pub(super) fn write_line(line: &str) {
+    if let Ok(line) = CString::new(line) {
         unsafe { __android_log_write(LOG_INFO, c"sandfight".as_ptr(), line.as_ptr()) };
     }
+}
+
+pub(super) fn write_ready() {
+    write_line(READY_LINE);
 }
 
 pub fn wheel_delta(fallback: f32) -> f32 {

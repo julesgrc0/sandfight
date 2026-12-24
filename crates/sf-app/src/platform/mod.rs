@@ -34,14 +34,19 @@ pub use system::{
 pub use android::{gamepad_present, take_back_press, watch_window};
 
 #[cfg(target_os = "android")]
-use android::write_ready;
+use android::{write_line, write_ready};
 
 #[cfg(target_os = "ios")]
-use ios::write_ready;
+use ios::{write_line, write_ready};
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn write_line(line: &str) {
+    eprintln!("{line}");
+}
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn write_ready() {
-    eprintln!("{READY_LINE}");
+    write_line(READY_LINE);
 }
 
 #[cfg(target_os = "ios")]
@@ -104,6 +109,13 @@ pub const PUBLIC_PLAY_URL: &str = match option_env!("SANDFIGHT_PLAY_URL") {
 };
 
 pub const READY_LINE: &str = "sandfight:ready";
+pub const LINK_LINE: &str = "sandfight:link";
+
+pub fn report_link() {
+    if IS_MOBILE {
+        write_line(LINK_LINE);
+    }
+}
 
 pub fn report_ready() {
     static ANNOUNCED: AtomicBool = AtomicBool::new(false);

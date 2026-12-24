@@ -4,11 +4,14 @@ set -euo pipefail
 SCREEN_SIZE=720x1520
 SCREEN_DENSITY=320
 READY_LINE=sandfight:ready
-TITLE_BOX="360 112 800 112"
-PLAY_BUTTON="760 296"
-ONLINE_BUTTON="760 360"
-JOIN_BUTTON="760 424"
-CODE_FIELD="760 192"
+LINK_LINE=sandfight:link
+TITLE_BOX="360 88 800 112"
+PLAY_BUTTON="760 272"
+ONLINE_BUTTON="760 336"
+JOIN_BUTTON="760 400"
+CODE_FIELD="760 168"
+FIELD_BOX="372 112 266 136"
+OUTSIDE_FIELDS="40 40"
 
 PACKAGE=app.sandfight.game
 ACTIVITY="$PACKAGE/.GameActivity"
@@ -16,6 +19,7 @@ INVITATION=sf://join/K7Q2PX
 MINIMUM_COLORS=50
 CHANGED_PERMILLE=20
 SAME_PERMILLE=10
+TYPED_PERMILLE=3
 
 if [[ -n "${ANDROID_HOME:-}" ]]; then
     PATH="$ANDROID_HOME/platform-tools:$PATH"
@@ -70,10 +74,14 @@ colourful() {
         fail "capture $1 noire, unie ou pas en paysage"
 }
 
-title_difference() {
+difference() {
     local -a box
-    read -r -a box <<<"$TITLE_BOX"
+    read -r -a box <<<"$3"
     screen differ "$work/$1.raw" "$work/$2.raw" "${box[@]}"
+}
+
+title_difference() {
+    difference "$1" "$2" "$TITLE_BOX"
 }
 
 changed() {
@@ -105,8 +113,16 @@ wait_until() {
     done
 }
 
+logged() {
+    [[ "$(adb logcat -d -s sandfight:I)" == *"$1"* ]]
+}
+
 ready() {
-    [[ "$(adb logcat -d -s sandfight:I)" == *"$READY_LINE"* ]]
+    logged "$READY_LINE"
+}
+
+linked() {
+    logged "$LINK_LINE"
 }
 
 keyboard_shown() {
@@ -125,6 +141,13 @@ game_errors() {
     grep -F "ANR in $PACKAGE" <<<"$1" || true
     grep -A2 -F "FATAL EXCEPTION" <<<"$1" | grep -F "Process: $PACKAGE," || true
     grep -E " F (libc|DEBUG) *:" <<<"$1" | grep -E "$PACKAGE|pid $game |pid: $game," || true
+}
+
+check_log() {
+    local journal errors
+    journal=$(adb logcat -b main,system,crash -d)
+    errors=$(game_errors "$journal")
+    [[ -z "$errors" ]] || fail "erreur fatale ou ANR du jeu dans le journal : $errors"
 }
 
 tap() {
@@ -204,6 +227,13 @@ alive "après Retour sous le clavier"
 capture 06-clavier-ferme
 colourful 06-clavier-ferme
 
+step "le texte saisi arrive au jeu"
+tap "$OUTSIDE_FIELDS"
+alive "après un toucher hors des champs"
+capture 06b-saisi
+typed=$(difference 04-rejoindre 06b-saisi "$FIELD_BOX")
+((typed >= TYPED_PERMILLE)) || fail "le texte saisi n'est pas dans le champ du jeu ($typed pour mille)"
+
 step "arrière-plan puis premier plan"
 adb shell input keyevent KEYCODE_HOME
 sleep 5
@@ -216,6 +246,7 @@ colourful 07-reprise
 
 step "invitation"
 adb shell am start -a android.intent.action.VIEW -d "$INVITATION" "$PACKAGE"
+wait_until 30 "le jeu n'a pas reçu le lien d'invitation" linked
 sleep 8
 alive "après le lien d'invitation"
 capture 08-invitation
@@ -236,9 +267,21 @@ wait_until 20 "Retour au menu n'a pas fermé l'application" gone
 sleep 5
 gone || fail "l'application a été relancée après avoir été quittée"
 
+step "lien à froid"
+check_log
+adb logcat -c
+adb shell am start -a android.intent.action.VIEW -d "$INVITATION" "$PACKAGE"
+wait_until 120 "$READY_LINE absent du journal après l'ouverture par le lien" ready
+wait_until 30 "le lien n'a pas été reçu au démarrage" linked
+game=$(pid)
+[[ -n "$game" ]] || fail "le processus du jeu est mort après le lien à froid"
+sleep 8
+alive "après le lien à froid"
+capture 10-lien-a-froid
+colourful 10-lien-a-froid
+changed 01-menu 10-lien-a-froid
+
 step "journal"
-journal=$(adb logcat -b main,system,crash -d)
-errors=$(game_errors "$journal")
-[[ -z "$errors" ]] || fail "erreur fatale ou ANR du jeu dans le journal : $errors"
+check_log
 
 step "réussite"

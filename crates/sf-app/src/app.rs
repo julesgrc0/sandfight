@@ -981,6 +981,7 @@ impl App {
         else {
             return;
         };
+        platform::report_link();
         if !IS_MOBILE {
             self.enter_link(&link, LinkChoice::Join);
             return;

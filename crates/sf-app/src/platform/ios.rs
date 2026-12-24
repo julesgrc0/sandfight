@@ -346,18 +346,21 @@ pub fn paste_text() -> Option<String> {
 }
 
 pub fn take_launch_link() -> Option<String> {
-    let link = locked(&LAUNCH_LINK).take();
-    if link.is_some() {
-        eprintln!("sandfight:link");
+    locked(&LAUNCH_LINK).take()
+}
+
+pub(super) fn write_line(line: &str) {
+    eprintln!("{line}");
+    if let Ok(line) = CString::new(line) {
+        unsafe { SDL_Log(c"%s".as_ptr(), line.as_ptr()) };
     }
-    link
 }
 
 pub(super) fn write_ready() {
     let (mut width, mut height) = (0, 0);
     unsafe { SDL_GetWindowSize(window(), &mut width, &mut height) };
-    eprintln!("sandfight:window {width}x{height}");
-    eprintln!("{READY_LINE}");
+    write_line(&format!("sandfight:window {width}x{height}"));
+    write_line(READY_LINE);
 }
 
 pub fn text_fields_available() -> bool {
