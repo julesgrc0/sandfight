@@ -116,6 +116,7 @@ pub fn slots(primary: &Path) -> Result<Vec<Slot>> {
 pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
     let primary = primary_checkout(from)?;
     let _guard = lock_slots(&primary)?;
+    read(git(&primary).args(["worktree", "prune"]))?;
     let all = slots(&primary)?;
     if let Some(path) = checkout_of(&primary, branch)? {
         if all.iter().any(|slot| same_directory(&slot.path, &path)) {
@@ -543,6 +544,28 @@ mod tests {
         assert_eq!(head(&slot_path(&root, 2)), old);
         assert_eq!(head(&slot_path(&root, 3)), old);
         assert_eq!(slots(&root).unwrap()[0].state, State::Free);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn a_slot_deleted_by_hand_is_created_again() {
+        let root = sandbox("deleted");
+        let first = open(&root, "a", "HEAD").unwrap();
+        fs::remove_dir_all(&first).unwrap();
+        let second = open(&root, "b", "HEAD").unwrap();
+        assert_eq!(real(&second), real(&slot_path(&root, 1)));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn the_branch_of_a_deleted_slot_reopens_in_a_free_one() {
+        let root = sandbox("reopen");
+        let first = open(&root, "a", "HEAD").unwrap();
+        open(&root, "b", "HEAD").unwrap();
+        close(&root, "b").unwrap();
+        fs::remove_dir_all(&first).unwrap();
+        let again = open(&root, "a", "HEAD").unwrap();
+        assert_eq!(real(&again), real(&slot_path(&root, 2)));
         cleanup(&root);
     }
 
