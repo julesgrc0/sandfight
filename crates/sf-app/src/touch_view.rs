@@ -280,7 +280,27 @@ struct Skin {
     ripple: Rgba,
 }
 
-fn skin(opacity: PadOpacity, filled: bool, press: f32) -> Skin {
+const IDLE_ALPHA: f32 = 0.45;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Presence {
+    Live,
+    Idle,
+}
+
+impl Presence {
+    fn apply(self, tint: Rgba) -> Rgba {
+        match self {
+            Presence::Live => tint,
+            Presence::Idle => Rgba {
+                a: (f32::from(tint.a) * IDLE_ALPHA).round() as u8,
+                ..tint
+            },
+        }
+    }
+}
+
+fn skin(opacity: PadOpacity, filled: bool, press: f32, presence: Presence) -> Skin {
     let colors = theme();
     let amount = clamp01(press);
     let (rest_lift, held_lift) = if filled {
@@ -297,15 +317,16 @@ fn skin(opacity: PadOpacity, filled: bool, press: f32) -> Skin {
     } else {
         mixed(colors.text, colors.background, amount)
     };
+    let ripple = faded(
+        colors.accent,
+        (opacity.pressed_alpha() + RIPPLE_LIFT).min(1.0),
+    );
     Skin {
-        body: faded(mixed(base, colors.accent, amount), alpha),
-        edge: faded(colors.background, (alpha + 0.2).min(1.0)),
-        glyph,
-        shadow: faded(SHADOW, opacity.resting_alpha()),
-        ripple: faded(
-            colors.accent,
-            (opacity.pressed_alpha() + RIPPLE_LIFT).min(1.0),
-        ),
+        body: presence.apply(faded(mixed(base, colors.accent, amount), alpha)),
+        edge: presence.apply(faded(colors.background, (alpha + 0.2).min(1.0))),
+        glyph: presence.apply(glyph),
+        shadow: presence.apply(faded(SHADOW, opacity.resting_alpha())),
+        ripple: presence.apply(ripple),
     }
 }
 
@@ -557,7 +578,8 @@ fn draw_hub(d: &mut impl RaylibDraw, hub: ViewRect, thickness: i32, skin: &Skin)
 }
 
 fn draw_dpad(d: &mut impl RaylibDraw, view: &PadView) {
-    let tilt = view.anim.tilt(view.scale);
+    let tilt = view.tilt();
+    let presence = view.presence(PadPart::Dpad);
     let thickness = border(view.scale);
     let arms = dpad_arms(view.layout.dpad.center, view.layout.dpad.size)
         .map(|(rect, side)| (moved(rect, tilt), side));
@@ -568,14 +590,15 @@ fn draw_dpad(d: &mut impl RaylibDraw, view: &PadView) {
         w: up.w,
         h: left.h,
     };
-    let resting = skin(view.opacity, false, 0.0);
+    let resting = skin(view.opacity, false, 0.0, presence);
     let drop = (button_shadow(view.scale) - tilt.1.max(0)).max(0);
     for rect in [left, right, down] {
         fill(d, rect.x, rect.y + rect.h, rect.w, drop, resting.shadow);
     }
     draw_hub(d, hub, thickness, &resting);
     for (rect, side) in arms {
-        let arm = skin(view.opacity, false, view.anim.press(arm_slot(side)));
+        let press = view.press(PadPart::Dpad, arm_slot(side));
+        let arm = skin(view.opacity, false, press, presence);
         let body = arm_body(&rect, side, thickness);
         fill(d, body.x, body.y, body.w, body.h, arm.body);
         arm_outline(d, &rect, side, thickness, arm.edge);
@@ -583,7 +606,7 @@ fn draw_dpad(d: &mut impl RaylibDraw, view: &PadView) {
         d.draw_triangle(tip, a, b, color(arm.glyph));
     }
     for (rect, side) in arms {
-        if let Some(progress) = view.anim.ripple(arm_slot(side)) {
+        if let Some(progress) = view.ripple(PadPart::Dpad, arm_slot(side)) {
             let grown = scaled_rect(rect, 1.0 + RIPPLE_GROWTH * progress);
             let tint = ripple_tint(&resting, progress);
             outline(d, &grown, PIXEL_UNIT * view.scale, tint);
@@ -695,8 +718,10 @@ fn draw_face_button(
         return;
     };
     let slot = control_slot(control);
-    let press = view.anim.press(slot);
-    let look = skin(view.opacity, control == PadControl::Cross, press);
+    let part = PadPart::Button(control);
+    let press = view.press(part, slot);
+    let filled = control == PadControl::Cross;
+    let look = skin(view.opacity, filled, press, view.presence(part));
     let shadow = button_shadow(view.scale);
     let offset = sink_offset(press, shadow);
     let radius = rest_radius * (1.0 - PRESS_SQUASH * press);
@@ -733,7 +758,7 @@ fn draw_face_button(
     if let Some((text, size, width, top)) = legend {
         ui.draw_text(d, text, (cx - width / 2, cy + top), size, look.glyph);
     }
-    if let Some(progress) = view.anim.ripple(slot) {
+    if let Some(progress) = view.ripple(part, slot) {
         let ring = Disc {
             radius: rest_radius * (1.0 + RIPPLE_GROWTH * progress),
             ..disc
@@ -797,6 +822,7 @@ fn draw_content(
 pub struct ButtonStyle {
     pub opacity: PadOpacity,
     pub scale: i32,
+    pub presence: Presence,
 }
 
 fn draw_body(d: &mut impl RaylibDraw, body: &ViewRect, scale: i32, look: &Skin) {
@@ -813,7 +839,12 @@ fn draw_body(d: &mut impl RaylibDraw, body: &ViewRect, scale: i32, look: &Skin) 
 }
 
 pub fn draw_plate(d: &mut impl RaylibDraw, rect: &ViewRect, style: ButtonStyle) {
-    draw_body(d, rect, style.scale, &skin(style.opacity, false, 0.0));
+    draw_body(
+        d,
+        rect,
+        style.scale,
+        &skin(style.opacity, false, 0.0, style.presence),
+    );
 }
 
 pub fn draw_raised<D: RaylibDraw>(
@@ -824,7 +855,7 @@ pub fn draw_raised<D: RaylibDraw>(
     style: ButtonStyle,
     content: impl FnOnce(&mut D, &ViewRect, Rgba),
 ) {
-    let look = skin(style.opacity, filled, press);
+    let look = skin(style.opacity, filled, press, style.presence);
     let sunk = sink(rect, press, button_shadow(style.scale));
     let body = sunk.body;
     fill(d, body.x, body.y + body.h, body.w, sunk.shadow, look.shadow);
@@ -845,10 +876,12 @@ fn draw_button(
     rect: ViewRect,
 ) {
     let slot = control_slot(control);
-    let press = (view.anim.press(slot), view.anim.ripple(slot));
+    let part = PadPart::Button(control);
+    let press = (view.press(part, slot), view.ripple(part, slot));
     let style = ButtonStyle {
         opacity: view.opacity,
         scale: view.scale,
+        presence: view.presence(part),
     };
     let icon_scale = (rect.h / ICON_SIZE).clamp(1, view.scale);
     draw_raised(d, rect, press, false, style, |d, body, glyph| {
@@ -863,6 +896,37 @@ pub struct PadView<'a> {
     pub opacity: PadOpacity,
     pub fuse_seconds: u8,
     pub scale: i32,
+}
+
+impl PadView<'_> {
+    fn presence(&self, part: PadPart) -> Presence {
+        if self.layout.idle.contains(part) {
+            Presence::Idle
+        } else {
+            Presence::Live
+        }
+    }
+
+    fn press(&self, part: PadPart, slot: usize) -> f32 {
+        match self.presence(part) {
+            Presence::Live => self.anim.press(slot),
+            Presence::Idle => 0.0,
+        }
+    }
+
+    fn ripple(&self, part: PadPart, slot: usize) -> Option<f32> {
+        match self.presence(part) {
+            Presence::Live => self.anim.ripple(slot),
+            Presence::Idle => None,
+        }
+    }
+
+    fn tilt(&self) -> (i32, i32) {
+        match self.presence(PadPart::Dpad) {
+            Presence::Live => self.anim.tilt(self.scale),
+            Presence::Idle => (0, 0),
+        }
+    }
 }
 
 pub fn draw_pad(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
@@ -891,6 +955,66 @@ mod tests {
             held_controls: vec![control],
             ..TouchFrame::default()
         }
+    }
+
+    #[test]
+    fn a_resting_skin_keeps_its_colors_at_a_fraction_of_their_alpha() {
+        for opacity in [PadOpacity::Low, PadOpacity::Medium, PadOpacity::High] {
+            for filled in [false, true] {
+                let live = skin(opacity, filled, 0.0, Presence::Live);
+                let idle = skin(opacity, filled, 0.0, Presence::Idle);
+                let pairs = [
+                    (live.body, idle.body),
+                    (live.edge, idle.edge),
+                    (live.glyph, idle.glyph),
+                    (live.shadow, idle.shadow),
+                    (live.ripple, idle.ripple),
+                ];
+                for (live, idle) in pairs {
+                    assert_eq!((idle.r, idle.g, idle.b), (live.r, live.g, live.b));
+                    let expected = (f32::from(live.a) * IDLE_ALPHA).round() as u8;
+                    assert_eq!(idle.a, expected, "{opacity:?} {filled}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_resting_part_neither_sinks_nor_ripples() {
+        let part = PadPart::Button(PadControl::Cross);
+        let mut anim = PadAnim::default();
+        let frame = TouchFrame {
+            dpad: DpadState {
+                right: true,
+                ..DpadState::default()
+            },
+            ..holding(PadControl::Cross)
+        };
+        anim.update(&frame, FRAME);
+        let mut layout = pad_layout((844, 390), 22, 36);
+        let slot = control_slot(PadControl::Cross);
+        let view = |layout: &PadLayout| {
+            let view = PadView {
+                layout,
+                anim: &anim,
+                blocked: None,
+                opacity: PadOpacity::Medium,
+                fuse_seconds: 3,
+                scale: 2,
+            };
+            (
+                view.presence(part),
+                view.press(part, slot),
+                view.ripple(part, slot),
+                view.tilt(),
+            )
+        };
+        let (presence, press, ripple, tilt) = view(&layout);
+        assert_eq!(presence, Presence::Live);
+        assert!(press > 0.0 && ripple.is_some() && tilt != (0, 0));
+        layout.idle.insert(part);
+        layout.idle.insert(PadPart::Dpad);
+        assert_eq!(view(&layout), (Presence::Idle, 0.0, None, (0, 0)));
     }
 
     #[test]
@@ -989,7 +1113,7 @@ mod tests {
         let skies = [theme().background, Rgba::hex(0xb8c8e0)];
         for opacity in [PadOpacity::Low, PadOpacity::Medium, PadOpacity::High] {
             for press in [0.0, 1.0] {
-                let look = skin(opacity, true, press);
+                let look = skin(opacity, true, press, Presence::Live);
                 for sky in skies {
                     let body = over(look.body, sky);
                     let glyph = over(look.glyph, body);

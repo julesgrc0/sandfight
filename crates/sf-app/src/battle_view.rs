@@ -33,7 +33,7 @@ use crate::sprites::{
     projectile_sprite, unit_sprite,
 };
 use crate::theme::theme;
-use crate::touch_view::{ButtonStyle, draw_plate, draw_raised};
+use crate::touch_view::{ButtonStyle, Presence, draw_plate, draw_raised};
 use crate::ui::{UiResources, rgba_texture};
 use raylib::prelude::*;
 use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
@@ -1809,6 +1809,7 @@ impl BattleView {
         let style = ButtonStyle {
             opacity: bar.opacity,
             scale,
+            presence: Presence::Live,
         };
         for (shown, rect, icon, hit) in [
             (
