@@ -61,8 +61,13 @@ fn skyline_solid(material: Material) -> bool {
 }
 
 pub fn skyline(world: &World, x: i32) -> i32 {
+    skyline_after(world, x, IRect::new(x, 0, x, world.height() - 1), 0)
+}
+
+fn skyline_after(world: &World, x: i32, changed: IRect, before: i32) -> i32 {
+    let top = (changed.min_y + 1 - SKYLINE_MIN_DEPTH).max(0);
     let mut run = 0;
-    for y in 0..world.height() {
+    for y in top..world.height() {
         if skyline_solid(world.material(x, y)) {
             run += 1;
             if run == SKYLINE_MIN_DEPTH {
@@ -70,6 +75,9 @@ pub fn skyline(world: &World, x: i32) -> i32 {
             }
         } else {
             run = 0;
+            if y > changed.max_y && before > y {
+                return before;
+            }
         }
     }
     world.height()
@@ -213,7 +221,10 @@ pub fn refresh_skylines(world: &World, skylines: &mut Vec<i32>, dirty: &[IRect])
         }
         for x in rect.min_x..=rect.max_x {
             let before = skylines[x as usize];
-            let after = skyline(world, x);
+            if rect.min_y >= before + SKYLINE_MIN_DEPTH {
+                continue;
+            }
+            let after = skyline_after(world, x, rect, before);
             if before != after {
                 skylines[x as usize] = after;
                 columns.push((x, before.min(after), before.max(after)));
@@ -974,6 +985,40 @@ mod tests {
         };
         assert_eq!(skyline(&bare, 1), 2);
         assert_eq!(paint(&occupied), paint(&bare));
+    }
+
+    #[test]
+    fn incremental_skylines_match_a_full_scan() {
+        let mut rng = sf_core::Rng::new(11);
+        let mut world = World::new(96, 80, 5);
+        let mut skylines = Vec::new();
+        refresh_skylines(&world, &mut skylines, &[]);
+        let materials = [
+            Material::Empty,
+            Material::Rock,
+            Material::Sand,
+            Material::Water,
+        ];
+        for _ in 0..4000 {
+            let mut rects = Vec::new();
+            for _ in 0..1 + rng.next_u32() % 4 {
+                let x = (rng.next_u32() % 96) as i32;
+                let y = (rng.next_u32() % 80) as i32;
+                let w = 1 + (rng.next_u32() % 12) as i32;
+                let h = 1 + (rng.next_u32() % 12) as i32;
+                let rect = IRect::from_pos_size(x, y, w, h).intersect(&world.bounds());
+                for cy in rect.min_y..=rect.max_y {
+                    for cx in rect.min_x..=rect.max_x {
+                        let material = materials[(rng.next_u32() % 4) as usize];
+                        world.set(cx, cy, Cell::spawn(material, cx, cy, 0));
+                    }
+                }
+                rects.push(rect);
+            }
+            refresh_skylines(&world, &mut skylines, &rects);
+            let full: Vec<i32> = (0..world.width()).map(|x| skyline(&world, x)).collect();
+            assert_eq!(skylines, full);
+        }
     }
 
     #[test]
