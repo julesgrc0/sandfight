@@ -9,13 +9,15 @@ use sf_game::{
     assemble_world,
 };
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
-use std::collections::VecDeque;
+use sf_profile::{Name, Track};
+use std::collections::{BTreeMap, VecDeque};
 
 const REJECT_LINGER_MS: u64 = 1_000;
 const HOST_INDEX: u8 = 0;
 const DEFAULT_SKIN: [u8; 4] = [0; 4];
 const KEPT_CHECKSUMS: usize = 4;
 const MAX_PENDING_COMMANDS: usize = 32;
+const KEPT_PINGS: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostPhase {
@@ -48,6 +50,8 @@ pub struct HostSession<T: Transport> {
     announced_round: u32,
     next_ping_ms: u64,
     ping_nonce: u32,
+    pings: VecDeque<(u32, u64)>,
+    round_trips: BTreeMap<PeerId, u32>,
     departed: Vec<u8>,
     chat: Vec<(u8, String)>,
 }
@@ -82,16 +86,22 @@ impl<T: Transport> HostSession<T> {
             announced_round: 0,
             next_ping_ms: 0,
             ping_nonce: 0,
+            pings: VecDeque::new(),
+            round_trips: BTreeMap::new(),
             departed: Vec::new(),
             chat: Vec::new(),
         }
     }
 
     pub fn update(&mut self, now_ms: u64) {
+        let _turn = sf_profile::span(Name::NetTurn);
         self.now_ms = now_ms;
         let mut events = std::mem::take(&mut self.events);
         events.clear();
-        self.transport.poll(&mut events);
+        {
+            let _receive = sf_profile::span(Name::Receive);
+            self.transport.poll(&mut events);
+        }
         for event in events.drain(..) {
             self.handle_event(event);
         }
@@ -168,6 +178,10 @@ impl<T: Transport> HostSession<T> {
 
     pub fn desynced_peers(&self) -> u32 {
         self.desynced.len() as u32
+    }
+
+    pub fn round_trip_ms(&self, peer: PeerId) -> Option<u32> {
+        self.round_trips.get(&peer).copied()
     }
 
     pub fn players(&self) -> &[LobbyPlayer] {
@@ -384,9 +398,28 @@ impl<T: Transport> HostSession<T> {
         }
         self.next_ping_ms = self.now_ms + PING_INTERVAL_MS;
         self.ping_nonce = self.ping_nonce.wrapping_add(1);
+        if sf_profile::ENABLED {
+            self.remember_ping();
+        }
         self.broadcast(&Message::Ping {
             nonce: self.ping_nonce,
         });
+    }
+
+    fn remember_ping(&mut self) {
+        if self.pings.len() == KEPT_PINGS {
+            self.pings.pop_front();
+        }
+        self.pings.push_back((self.ping_nonce, self.now_ms));
+    }
+
+    fn handle_pong(&mut self, peer: PeerId, nonce: u32) {
+        let Some(&(_, sent_ms)) = self.pings.iter().find(|(known, _)| *known == nonce) else {
+            return;
+        };
+        let round_trip = self.now_ms.saturating_sub(sent_ms) as u32;
+        self.round_trips.insert(peer, round_trip);
+        sf_profile::counter_on(Track::peer(peer as u8), Name::RoundTrip, round_trip);
     }
 
     fn handle_input(&mut self, peer: PeerId, input: TickInput) {
@@ -451,7 +484,11 @@ impl<T: Transport> HostSession<T> {
     }
 
     fn send(&mut self, peer: PeerId, message: &Message) {
-        self.transport.send(peer, &encode(message));
+        let _send = sf_profile::span(Name::Send);
+        let bytes = encode(message);
+        sf_profile::counter(Name::Packets, 1);
+        sf_profile::counter(Name::Bytes, bytes.len() as u32);
+        self.transport.send(peer, &bytes);
     }
 
     fn broadcast_lobby(&mut self) {
@@ -475,15 +512,21 @@ impl<T: Transport> HostSession<T> {
         match event {
             TransportEvent::Connected(_) => {}
             TransportEvent::Disconnected(peer) => self.handle_disconnect(peer),
-            TransportEvent::Message(peer, bytes) => match decode(&bytes) {
-                Ok(message) => self.handle_message(peer, message),
-                Err(error) => {
-                    log::warn!("message ignoré de {peer}: {error}");
-                    if self.player_index(peer).is_none() {
-                        self.reject(peer, RejectReason::BadVersion);
+            TransportEvent::Message(peer, bytes) => {
+                let decoded = {
+                    let _decode = sf_profile::span(Name::Decode);
+                    decode(&bytes)
+                };
+                match decoded {
+                    Ok(message) => self.handle_message(peer, message),
+                    Err(error) => {
+                        log::warn!("message ignoré de {peer}: {error}");
+                        if self.player_index(peer).is_none() {
+                            self.reject(peer, RejectReason::BadVersion);
+                        }
                     }
                 }
-            },
+            }
             TransportEvent::Failed(reason) => log::warn!("transport en échec: {reason}"),
         }
     }
@@ -519,6 +562,7 @@ impl<T: Transport> HostSession<T> {
             Message::ZoneSubmit(data) => self.handle_zone(peer, data),
             Message::Input { input, .. } => self.handle_input(peer, input),
             Message::Checksum { tick, value } => self.handle_checksum(peer, tick, value),
+            Message::Pong { nonce } if sf_profile::ENABLED => self.handle_pong(peer, nonce),
             Message::Pong { .. } => {}
             Message::Chat { text, .. } => self.handle_chat(peer, &text),
             Message::Leave => self.handle_leave(peer),

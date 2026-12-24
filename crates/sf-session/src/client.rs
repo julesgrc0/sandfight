@@ -9,11 +9,13 @@ use sf_game::{
     BuildCanvas, Buttons, Command, Game, GameEvent, GameSettings, Phase, TerrainMode, TickInput,
 };
 use sf_net::{HOST, PeerId, Transport, TransportEvent, decompress};
+use sf_profile::{Name, Track};
 use sf_sim::World;
 use std::collections::BTreeMap;
 
 const MAX_QUEUED_FRAMES: usize = 7_200;
 const MAX_QUEUED_FORFEITS: usize = 64;
+const STALL_NS: u64 = 50_000_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientPhase {
@@ -45,6 +47,7 @@ pub struct ClientSession<T: Transport> {
     forfeits: BTreeMap<u64, Vec<u8>>,
     chat: Vec<(u8, String)>,
     resynced: bool,
+    stalled_since: Option<u64>,
 }
 
 impl<T: Transport> ClientSession<T> {
@@ -68,14 +71,19 @@ impl<T: Transport> ClientSession<T> {
             forfeits: BTreeMap::new(),
             chat: Vec::new(),
             resynced: false,
+            stalled_since: None,
         }
     }
 
     pub fn update(&mut self, now_ms: u64) {
+        let _turn = sf_profile::span(Name::NetTurn);
         self.now_ms = now_ms;
         let mut events = std::mem::take(&mut self.events);
         events.clear();
-        self.transport.poll(&mut events);
+        {
+            let _receive = sf_profile::span(Name::Receive);
+            self.transport.poll(&mut events);
+        }
         for event in events.drain(..) {
             self.handle_event(event);
         }
@@ -163,6 +171,7 @@ impl<T: Transport> ClientSession<T> {
         };
         self.frames = self.frames.split_off(&game.tick());
         self.forfeits = self.forfeits.split_off(&game.tick());
+        let catching_up = (!self.frames.is_empty()).then(|| sf_profile::span(Name::CatchUp));
         let mut applied = 0;
         while applied < MAX_CATCH_UP_TICKS {
             let tick = game.tick();
@@ -185,7 +194,26 @@ impl<T: Transport> ClientSession<T> {
                 break;
             }
         }
+        if catching_up.is_some() {
+            sf_profile::counter(Name::Buffered, self.frames.len() as u32);
+        }
+        self.note_progress(applied > 0);
         self.game = Some(game);
+    }
+
+    fn note_progress(&mut self, advanced: bool) {
+        if !advanced {
+            if self.stalled_since.is_none() {
+                self.stalled_since = sf_profile::now();
+            }
+            return;
+        }
+        if let Some(since) = self.stalled_since.take()
+            && let Some(now) = sf_profile::now()
+            && now.saturating_sub(since) > STALL_NS
+        {
+            sf_profile::interval(Track::NETWORK, Name::Stall, since, now);
+        }
     }
 
     fn queue_frame(&mut self, tick: u64, input: TickInput) {
@@ -272,7 +300,11 @@ impl<T: Transport> ClientSession<T> {
     }
 
     fn send(&mut self, message: &Message) {
-        self.transport.send(HOST, &encode(message));
+        let _send = sf_profile::span(Name::Send);
+        let bytes = encode(message);
+        sf_profile::counter(Name::Packets, 1);
+        sf_profile::counter(Name::Bytes, bytes.len() as u32);
+        self.transport.send(HOST, &bytes);
     }
 
     fn handle_event(&mut self, event: TransportEvent) {
@@ -294,10 +326,16 @@ impl<T: Transport> ClientSession<T> {
                 }
             }
             TransportEvent::Connected(_) | TransportEvent::Disconnected(_) => {}
-            TransportEvent::Message(peer, bytes) => match decode(&bytes) {
-                Ok(message) => self.handle_message(peer, message),
-                Err(error) => log::warn!("message ignoré de {peer}: {error}"),
-            },
+            TransportEvent::Message(peer, bytes) => {
+                let decoded = {
+                    let _decode = sf_profile::span(Name::Decode);
+                    decode(&bytes)
+                };
+                match decoded {
+                    Ok(message) => self.handle_message(peer, message),
+                    Err(error) => log::warn!("message ignoré de {peer}: {error}"),
+                }
+            }
             TransportEvent::Failed(reason) => {
                 log::warn!("transport en échec: {reason}");
                 if !matches!(self.phase, ClientPhase::Rejected(_) | ClientPhase::Over) {

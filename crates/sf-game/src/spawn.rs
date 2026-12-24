@@ -1,6 +1,7 @@
 use crate::mapgen::sea_level;
 use crate::tuning::{DROP_MIN_SPACING, UNIT_HEIGHT, UNIT_WIDTH};
 use sf_core::{IRect, IVec2, Rng};
+use sf_profile::Name;
 use sf_sim::{Material, MaterialKind, World};
 
 const CANDIDATES_PER_UNIT: u32 = 64;
@@ -11,6 +12,11 @@ pub fn land_span(world: &World) -> (i32, i32) {
     let last_column = world.width() - 1;
     let first = (0..=last_column).find(|&x| is_land_column(world, x));
     let last = (0..=last_column).rev().find(|&x| is_land_column(world, x));
+    if sf_profile::ENABLED {
+        let from_left = first.map_or(world.width(), |x| x + 1);
+        let from_right = last.map_or(world.width(), |x| last_column - x + 1);
+        sf_profile::counter(Name::ReliefColumns, (from_left + from_right) as u32);
+    }
     first.zip(last).unwrap_or((0, last_column))
 }
 
@@ -49,6 +55,7 @@ pub(crate) fn land_bounds(world: &World, lowest: i32, highest: i32) -> (i32, i32
 }
 
 pub fn drop_positions(world: &World, count: usize, rng: &mut Rng) -> Vec<IVec2> {
+    let _placement = sf_profile::span(Name::Placement);
     let mut chosen: Vec<i32> = Vec::with_capacity(count);
     let span = land_bounds(world, MARGIN, world.width() - UNIT_WIDTH - MARGIN);
     for _ in 0..count {

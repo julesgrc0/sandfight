@@ -1,6 +1,6 @@
 import { self } from '$app/service-worker';
 import { assets, immutable, prerendered } from '$app/manifest';
-import { version } from '$app/env';
+import { dev, version } from '$app/env';
 
 const cachePrefix = 'sandfight-';
 const cacheName = `${cachePrefix}${version}`;
@@ -85,7 +85,7 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
 	const { request } = event;
-	if (request.method !== 'GET') return;
+	if (dev || request.method !== 'GET') return;
 	const url = new URL(request.url);
 	if (url.origin !== self.location.origin) return;
 	if (networkOnlyPaths.has(url.pathname)) return;

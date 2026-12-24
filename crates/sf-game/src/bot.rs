@@ -18,6 +18,7 @@ use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::{Aiming, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{IVec2, Rng};
+use sf_profile::Name;
 
 pub const AIM_STEP: i32 = 5;
 pub const COARSE_POWER_STEPS: [u32; 4] = [25, 45, 65, 90];
@@ -327,6 +328,7 @@ struct Judgement {
 
 impl Judgement {
     fn new(game: &Game, player: u8, shot: ShotPlan, delay: u32) -> Judgement {
+        let _copy = sf_profile::span(Name::GameCopy);
         Judgement {
             shot,
             delay,
@@ -470,6 +472,7 @@ impl Bot {
     }
 
     pub fn observe(&mut self, events: &[GameEvent], game: &Game) {
+        let _bots = sf_profile::span(Name::Bots);
         self.opponents.observe(self.player, events, game);
     }
 
@@ -482,6 +485,7 @@ impl Bot {
     }
 
     pub fn input(&mut self, game: &Game) -> TickInput {
+        let _bots = sf_profile::span(Name::Bots);
         self.forecast_steps = 0;
         if game.active_player() != Some(self.player) {
             return TickInput::default();

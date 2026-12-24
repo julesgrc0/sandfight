@@ -1,12 +1,16 @@
+mod bench_dev;
 mod budget;
 mod cli;
 mod ios;
 mod mobile;
+mod net_stress;
 mod package;
+mod profile;
 mod run;
 mod site;
 mod slot;
 mod suite;
+mod watch;
 mod web;
 
 use cli::Command;
@@ -18,11 +22,15 @@ fn main() -> anyhow::Result<()> {
         Command::Test { quick, cached } => suite::run(&suite::Options { quick, cached }),
         Command::Slot(command) => slot::run(command),
         Command::Web { release } => web::run(release),
+        Command::WebWatch => watch::run(),
+        Command::BenchDev { write } => bench_dev::run(write),
+        Command::NetStress { options } => net_stress::run(&options),
         Command::Sheets => run::sheets(),
         Command::Package => package::package(),
         Command::Site { release } => site::build(release),
         Command::AndroidLibs { release } => mobile::android_libs(release),
         Command::Android { release } => mobile::android(release),
         Command::Ios { simulator, release } => ios::ios(simulator, release),
+        Command::Profile(command) => profile::run(command),
     }
 }

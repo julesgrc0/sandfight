@@ -5,6 +5,7 @@ mod reaction;
 
 use crate::{CHUNK_SIZE, Cell, Material, MaterialKind, StepStats, World};
 use sf_core::{IRect, hash32};
+use sf_profile::Name;
 
 pub(crate) const STEP_FLAGS: u8 = Cell::FLAG_MOVED | Cell::FLAG_CLOCK;
 
@@ -88,6 +89,7 @@ fn age(cell: Cell) -> Option<Cell> {
 
 impl World {
     pub fn step(&mut self) {
+        let _world = sf_profile::span(Name::World);
         let tick = Tick::new(self.tick, self.seed);
         self.chunks.begin_tick();
         self.stats = StepStats::default();
@@ -98,6 +100,9 @@ impl World {
         self.step_particles();
         self.apply_pending_explosions();
         self.tick = self.tick.wrapping_add(1);
+        sf_profile::counter(Name::ActiveChunks, self.stats.active_chunks);
+        sf_profile::counter(Name::VisitedCells, self.stats.visited_cells);
+        sf_profile::counter(Name::MovedCells, self.stats.moved_cells);
     }
 
     fn step_row(&mut self, y: i32, tick: &Tick) {

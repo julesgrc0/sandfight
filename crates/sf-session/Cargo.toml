@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 sf-core.workspace = true
+sf-profile.workspace = true
 sf-sim.workspace = true
 sf-game.workspace = true
 sf-net.workspace = true
@@ -17,6 +18,9 @@ log.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true
+sf-net = { workspace = true, features = ["native-rtc", "relay"] }
+sf-signal.workspace = true
+tokio.workspace = true
 
 [lints]
 workspace = true

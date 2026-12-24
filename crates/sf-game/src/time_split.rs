@@ -4,6 +4,7 @@ use crate::input::Buttons;
 use crate::save::load_frozen;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
+use sf_profile::Name;
 
 pub const TIME_CHOICE_TICKS: u32 = 600;
 pub const TIME_CHOICE_GUARD_TICKS: u32 = 20;
@@ -183,7 +184,10 @@ impl Game {
     }
 
     pub(crate) fn freeze(&self) -> (Vec<u8>, u64) {
-        let mut copy = self.clone();
+        let mut copy = {
+            let _copy = sf_profile::span(Name::GameCopy);
+            self.clone()
+        };
         copy.time_split = None;
         copy.map_snapshot.clear();
         copy.events.clear();

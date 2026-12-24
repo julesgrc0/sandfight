@@ -1,95 +1,131 @@
+use crate::conditions::{Conditions, LinkProfile};
+use crate::sctp::{Acknowledgment, DELAYED_ACK_US, DataPacket, Receiver, Sack, Sender};
 use crate::splitmix::SplitMix64;
 use crate::transport::{HOST, PeerId, Transport, TransportEvent};
 use crate::wire::{Fragmenter, Reassembler};
 use std::cell::RefCell;
-use std::collections::VecDeque;
+use std::cmp::Ordering;
+use std::collections::{BinaryHeap, VecDeque};
 use std::rc::Rc;
 
 const MAX_MESSAGE: usize = 16 * 1024 * 1024;
-const MAX_RETRANSMISSIONS: u32 = 8;
-const RETRANSMISSION_ROUND_TRIPS: u64 = 3;
+const WIRE_OVERHEAD: usize = 65;
+const MICROS_PER_MS: u64 = 1000;
+const MAX_LOSS_PERCENT: u32 = 99;
+const DOWN: usize = 0;
+const UP: usize = 1;
 
-enum Item {
-    Packet(Vec<u8>),
+fn reverse(direction: usize) -> usize {
+    1 - direction
+}
+
+enum Event {
     Connected,
     Disconnected,
+    Data(u64, DataPacket),
+    Sack(u64, Sack),
+    AckTimeout(u64, u64),
+    Timeout(u64, u64),
 }
 
-struct Lane {
-    items: VecDeque<(u64, Item)>,
-    last_due: u64,
+impl Event {
+    fn epoch(&self) -> Option<u64> {
+        match self {
+            Event::Connected | Event::Disconnected => None,
+            Event::Data(epoch, _)
+            | Event::Sack(epoch, _)
+            | Event::AckTimeout(epoch, _)
+            | Event::Timeout(epoch, _) => Some(*epoch),
+        }
+    }
+}
+
+struct Scheduled {
+    at: u64,
+    order: u64,
+    link: usize,
+    direction: usize,
+    event: Event,
+}
+
+impl PartialEq for Scheduled {
+    fn eq(&self, other: &Scheduled) -> bool {
+        self.order == other.order
+    }
+}
+
+impl Eq for Scheduled {}
+
+impl PartialOrd for Scheduled {
+    fn partial_cmp(&self, other: &Scheduled) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for Scheduled {
+    fn cmp(&self, other: &Scheduled) -> Ordering {
+        (other.at, other.order).cmp(&(self.at, self.order))
+    }
+}
+
+struct Flow {
+    sender: Sender,
+    receiver: Receiver,
     fragmenter: Fragmenter,
     reassembler: Reassembler,
+    inbox: VecDeque<TransportEvent>,
+    in_flight: usize,
 }
 
-impl Lane {
-    fn new() -> Lane {
-        Lane {
-            items: VecDeque::new(),
-            last_due: 0,
+impl Flow {
+    fn new() -> Flow {
+        Flow {
+            sender: Sender::new(),
+            receiver: Receiver::new(),
             fragmenter: Fragmenter::new(),
             reassembler: Reassembler::new(MAX_MESSAGE),
+            inbox: VecDeque::new(),
+            in_flight: 0,
         }
     }
 
-    fn enqueue(&mut self, due: u64, item: Item) {
-        let due = due.max(self.last_due);
-        self.last_due = due;
-        self.items.push_back((due, item));
-    }
-
-    fn drop_packets(&mut self) {
-        self.items
-            .retain(|(_, item)| !matches!(item, Item::Packet(_)));
+    fn cut(&mut self) {
+        self.inbox
+            .retain(|event| matches!(event, TransportEvent::Connected(_)));
         self.reassembler = Reassembler::new(MAX_MESSAGE);
+        self.in_flight = 0;
     }
 
-    fn deliver_due(
-        &mut self,
-        now: u64,
-        sender: PeerId,
-        connected: &mut bool,
-        out: &mut Vec<TransportEvent>,
-    ) {
-        while self.items.front().is_some_and(|(due, _)| *due <= now) {
-            let Some((_, item)) = self.items.pop_front() else {
-                break;
-            };
-            match item {
-                Item::Connected => {
-                    *connected = true;
-                    out.push(TransportEvent::Connected(sender));
-                }
-                Item::Disconnected => {
-                    *connected = false;
-                    out.push(TransportEvent::Disconnected(sender));
-                }
-                Item::Packet(packet) => match self.reassembler.push(&packet) {
-                    Ok(Some(message)) => out.push(TransportEvent::Message(sender, message)),
-                    Ok(None) => {}
-                    Err(error) => out.push(TransportEvent::Failed(error.to_string())),
-                },
+    fn drain(&mut self, connected: &mut bool, out: &mut Vec<TransportEvent>) {
+        while let Some(event) = self.inbox.pop_front() {
+            match event {
+                TransportEvent::Connected(_) => *connected = true,
+                TransportEvent::Disconnected(_) => *connected = false,
+                TransportEvent::Message(..) => self.in_flight -= 1,
+                TransportEvent::Failed(_) => {}
             }
+            out.push(event);
         }
     }
 }
 
 struct Link {
     alive: bool,
-    to_host: Lane,
-    to_client: Lane,
+    epoch: u64,
+    opened_at: u64,
+    paths: [Conditions; 2],
+    flows: [Flow; 2],
     host_sees_client: bool,
     client_sees_host: bool,
 }
 
 struct State {
     now: u64,
-    base_ms: u32,
-    jitter_ms: u32,
-    loss_percent: u32,
-    sent_by_host: u64,
-    sent_by_clients: u64,
-    rng: SplitMix64,
+    profile: LinkProfile,
+    seeds: SplitMix64,
+    events: BinaryHeap<Scheduled>,
+    scheduled: u64,
+    traffic: Traffic,
     host_created: bool,
     links: Vec<Link>,
 }
@@ -99,60 +135,224 @@ impl State {
         usize::from(client).checked_sub(1)
     }
 
-    fn live_link(&mut self, client: PeerId) -> Option<&mut Link> {
-        let index = Self::link_index(client)?;
-        self.links.get_mut(index).filter(|link| link.alive)
+    fn live_link(&self, client: PeerId) -> Option<usize> {
+        Self::link_index(client)
+            .filter(|&index| self.links.get(index).is_some_and(|link| link.alive))
     }
 
-    fn send(&mut self, client: PeerId, from_host: bool, payload: &[u8]) {
-        let (now, base, jitter) = (self.now, u64::from(self.base_ms), self.jitter_ms);
-        let loss = self.loss_percent;
-        if from_host {
-            self.sent_by_host += payload.len() as u64;
-        } else {
-            self.sent_by_clients += payload.len() as u64;
+    fn schedule(&mut self, at: u64, link: usize, direction: usize, event: Event) {
+        self.scheduled += 1;
+        self.events.push(Scheduled {
+            at,
+            order: self.scheduled,
+            link,
+            direction,
+            event,
+        });
+    }
+
+    fn apply_default_profile(&mut self) {
+        let profile = self.profile;
+        for path in self.links.iter_mut().flat_map(|link| &mut link.paths) {
+            path.set(profile);
         }
-        let Some(index) = Self::link_index(client) else {
+    }
+
+    fn connect(&mut self) -> PeerId {
+        let mut paths = [
+            Conditions::new(self.seeds.next_u64()),
+            Conditions::new(self.seeds.next_u64()),
+        ];
+        for path in &mut paths {
+            path.set(self.profile);
+        }
+        let opened_at = self.now + latency_us(&paths[DOWN]);
+        self.links.push(Link {
+            alive: true,
+            epoch: 0,
+            opened_at,
+            paths,
+            flows: [Flow::new(), Flow::new()],
+            host_sees_client: false,
+            client_sees_host: false,
+        });
+        let index = self.links.len() - 1;
+        for direction in [UP, DOWN] {
+            self.schedule(opened_at, index, direction, Event::Connected);
+        }
+        PeerId::try_from(self.links.len()).expect("trop de clients")
+    }
+
+    fn transmit(&mut self, link: usize, path: usize, direction: usize, size: usize, event: Event) {
+        let bytes = size + WIRE_OVERHEAD;
+        let now = self.now;
+        let opened_at = self.links[link].opened_at;
+        let arrivals = self.links[link].paths[path].arrivals(now, bytes);
+        self.traffic.packets += 1;
+        self.traffic.wire_bytes += bytes as u64;
+        let [first, second] = arrivals;
+        let Some(first) = first else {
+            self.traffic.lost_packets += 1;
             return;
         };
-        let Some(link) = self.links.get_mut(index).filter(|link| link.alive) else {
+        if let Some(second) = second {
+            let copy = match &event {
+                Event::Data(epoch, packet) => Some(Event::Data(*epoch, packet.clone())),
+                Event::Sack(epoch, sack) => Some(Event::Sack(*epoch, sack.clone())),
+                _ => None,
+            };
+            if let Some(copy) = copy {
+                self.schedule(second.max(opened_at), link, direction, copy);
+            }
+        }
+        self.schedule(first.max(opened_at), link, direction, event);
+    }
+
+    fn emit(&mut self, link: usize, direction: usize, packets: Vec<DataPacket>) {
+        let epoch = self.links[link].epoch;
+        for packet in packets {
+            let size = packet.size();
+            self.transmit(link, direction, direction, size, Event::Data(epoch, packet));
+        }
+        if let Some((at, generation)) = self.links[link].flows[direction].sender.take_timer() {
+            self.schedule(at, link, direction, Event::Timeout(epoch, generation));
+        }
+    }
+
+    fn acknowledge(&mut self, link: usize, direction: usize, sack: Sack) {
+        let epoch = self.links[link].epoch;
+        let size = sack.size();
+        self.transmit(
+            link,
+            reverse(direction),
+            direction,
+            size,
+            Event::Sack(epoch, sack),
+        );
+    }
+
+    fn run_until(&mut self, limit: u64) {
+        while self.events.peek().is_some_and(|next| next.at <= limit) {
+            let Some(next) = self.events.pop() else {
+                break;
+            };
+            self.now = self.now.max(next.at);
+            self.dispatch(next);
+        }
+    }
+
+    fn dispatch(&mut self, scheduled: Scheduled) {
+        let Scheduled {
+            link: index,
+            direction,
+            event,
+            ..
+        } = scheduled;
+        let now = self.now;
+        let link = &mut self.links[index];
+        if event
+            .epoch()
+            .is_some_and(|epoch| !link.alive || epoch != link.epoch)
+        {
             return;
-        };
-        let lane = if from_host {
-            &mut link.to_client
+        }
+        let peer = if direction == DOWN {
+            HOST
         } else {
-            &mut link.to_host
+            (index + 1) as PeerId
         };
-        for packet in lane.fragmenter.split(payload) {
-            let mut delay = u64::from(self.rng.up_to_inclusive(jitter));
-            if loss > 0 {
-                let mut retransmissions = 0;
-                while retransmissions < MAX_RETRANSMISSIONS && self.rng.up_to_inclusive(99) < loss {
-                    delay += RETRANSMISSION_ROUND_TRIPS * base.max(1);
-                    retransmissions += 1;
+        let epoch = link.epoch;
+        let flow = &mut link.flows[direction];
+        match event {
+            Event::Connected => flow.inbox.push_back(TransportEvent::Connected(peer)),
+            Event::Disconnected => flow.inbox.push_back(TransportEvent::Disconnected(peer)),
+            Event::Data(_, packet) => {
+                let mut delivered = Vec::new();
+                let acknowledgment = flow.receiver.on_data(packet, &mut delivered);
+                for message in delivered {
+                    match flow.reassembler.push(&message) {
+                        Ok(Some(message)) => {
+                            flow.inbox.push_back(TransportEvent::Message(peer, message))
+                        }
+                        Ok(None) => {}
+                        Err(error) => flow
+                            .inbox
+                            .push_back(TransportEvent::Failed(error.to_string())),
+                    }
+                }
+                match acknowledgment {
+                    Acknowledgment::Now(sack) => self.acknowledge(index, direction, sack),
+                    Acknowledgment::Later(generation) => self.schedule(
+                        now + DELAYED_ACK_US,
+                        index,
+                        direction,
+                        Event::AckTimeout(epoch, generation),
+                    ),
                 }
             }
-            lane.enqueue(now + base + delay, Item::Packet(packet));
+            Event::Sack(_, sack) => {
+                let packets = flow.sender.on_sack(now, &sack);
+                self.emit(index, direction, packets);
+            }
+            Event::AckTimeout(_, generation) => {
+                if let Some(sack) = flow.receiver.on_ack_timeout(generation) {
+                    self.acknowledge(index, direction, sack);
+                }
+            }
+            Event::Timeout(_, generation) => {
+                let packets = flow.sender.on_timeout(now, generation);
+                self.emit(index, direction, packets);
+            }
         }
+    }
+
+    fn send(&mut self, client: PeerId, direction: usize, payload: &[u8]) {
+        if direction == DOWN {
+            self.traffic.sent_by_host += payload.len() as u64;
+        } else {
+            self.traffic.sent_by_clients += payload.len() as u64;
+        }
+        let Some(index) = self.live_link(client) else {
+            return;
+        };
+        let now = self.now;
+        let flow = &mut self.links[index].flows[direction];
+        flow.in_flight += 1;
+        let mut packets = Vec::new();
+        for message in flow.fragmenter.split(payload) {
+            packets.extend(flow.sender.send(now, &message));
+        }
+        self.emit(index, direction, packets);
     }
 
     fn sever(&mut self, client: PeerId) {
-        let due = self.now + u64::from(self.base_ms);
-        let Some(link) = self.live_link(client) else {
+        let Some(index) = self.live_link(client) else {
             return;
         };
+        let now = self.now;
+        let link = &mut self.links[index];
         link.alive = false;
-        for lane in [&mut link.to_host, &mut link.to_client] {
-            lane.drop_packets();
-            lane.enqueue(due, Item::Disconnected);
+        link.epoch += 1;
+        link.flows.iter_mut().for_each(Flow::cut);
+        let dues = [DOWN, UP]
+            .map(|direction| (now + latency_us(&link.paths[direction])).max(link.opened_at));
+        for direction in [UP, DOWN] {
+            self.schedule(dues[direction], index, direction, Event::Disconnected);
         }
     }
+}
+
+fn latency_us(path: &Conditions) -> u64 {
+    (path.profile().latency_ms * MICROS_PER_MS as f64) as u64
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Traffic {
     pub sent_by_host: u64,
     pub sent_by_clients: u64,
+    pub packets: u64,
+    pub wire_bytes: u64,
+    pub lost_packets: u64,
 }
 
 #[derive(Clone)]
@@ -165,12 +365,11 @@ impl MemoryNetwork {
         MemoryNetwork {
             state: Rc::new(RefCell::new(State {
                 now: 0,
-                base_ms: 0,
-                jitter_ms: 0,
-                loss_percent: 0,
-                sent_by_host: 0,
-                sent_by_clients: 0,
-                rng: SplitMix64::new(seed),
+                profile: LinkProfile::default(),
+                seeds: SplitMix64::new(seed),
+                events: BinaryHeap::new(),
+                scheduled: 0,
+                traffic: Traffic::default(),
                 host_created: false,
                 links: Vec::new(),
             })),
@@ -179,20 +378,30 @@ impl MemoryNetwork {
 
     pub fn set_latency(&self, base_ms: u32, jitter_ms: u32) {
         let mut state = self.state.borrow_mut();
-        state.base_ms = base_ms;
-        state.jitter_ms = jitter_ms;
+        state.profile.latency_ms = f64::from(base_ms);
+        state.profile.jitter_ms = f64::from(jitter_ms);
+        state.apply_default_profile();
     }
 
     pub fn set_loss(&self, percent: u32) {
-        self.state.borrow_mut().loss_percent = percent.min(99);
+        let mut state = self.state.borrow_mut();
+        state.profile.loss = f64::from(percent.min(MAX_LOSS_PERCENT)) / 100.0;
+        state.apply_default_profile();
+    }
+
+    pub fn set_link(&self, client: PeerId, profile: LinkProfile) {
+        let mut state = self.state.borrow_mut();
+        let Some(link) = State::link_index(client).and_then(|index| state.links.get_mut(index))
+        else {
+            return;
+        };
+        for path in &mut link.paths {
+            path.set(profile);
+        }
     }
 
     pub fn traffic(&self) -> Traffic {
-        let state = self.state.borrow();
-        Traffic {
-            sent_by_host: state.sent_by_host,
-            sent_by_clients: state.sent_by_clients,
-        }
+        self.state.borrow().traffic
     }
 
     pub fn host(&self) -> MemoryTransport {
@@ -211,18 +420,7 @@ impl MemoryNetwork {
             state.host_created,
             "l'hôte doit être créé avant les clients"
         );
-        let due = state.now + u64::from(state.base_ms);
-        let mut link = Link {
-            alive: true,
-            to_host: Lane::new(),
-            to_client: Lane::new(),
-            host_sees_client: false,
-            client_sees_host: false,
-        };
-        link.to_host.enqueue(due, Item::Connected);
-        link.to_client.enqueue(due, Item::Connected);
-        state.links.push(link);
-        let client = PeerId::try_from(state.links.len()).expect("trop de clients");
+        let client = state.connect();
         MemoryTransport {
             state: Rc::clone(&self.state),
             role: Role::Client(client),
@@ -230,11 +428,14 @@ impl MemoryNetwork {
     }
 
     pub fn advance(&self, ms: u32) {
-        self.state.borrow_mut().now += u64::from(ms);
+        let mut state = self.state.borrow_mut();
+        let target = state.now + u64::from(ms) * MICROS_PER_MS;
+        state.run_until(target);
+        state.now = target;
     }
 
     pub fn now_ms(&self) -> u64 {
-        self.state.borrow().now
+        self.state.borrow().now / MICROS_PER_MS
     }
 
     pub fn sever(&self, client: PeerId) {
@@ -246,10 +447,9 @@ impl MemoryNetwork {
             .borrow()
             .links
             .iter()
-            .flat_map(|link| [&link.to_host, &link.to_client])
-            .flat_map(|lane| lane.items.iter())
-            .filter(|(_, item)| matches!(item, Item::Packet(_)))
-            .count()
+            .flat_map(|link| &link.flows)
+            .map(|flow| flow.in_flight)
+            .sum()
     }
 }
 
@@ -267,18 +467,16 @@ impl Transport for MemoryTransport {
     fn poll(&mut self, out: &mut Vec<TransportEvent>) {
         let mut state = self.state.borrow_mut();
         let now = state.now;
+        state.run_until(now);
         match self.role {
             Role::Host => {
-                for (index, link) in state.links.iter_mut().enumerate() {
-                    let client = (index + 1) as PeerId;
-                    link.to_host
-                        .deliver_due(now, client, &mut link.host_sees_client, out);
+                for link in &mut state.links {
+                    link.flows[UP].drain(&mut link.host_sees_client, out);
                 }
             }
             Role::Client(client) => {
                 if let Some(link) = State::link_index(client).and_then(|i| state.links.get_mut(i)) {
-                    link.to_client
-                        .deliver_due(now, HOST, &mut link.client_sees_host, out);
+                    link.flows[DOWN].drain(&mut link.client_sees_host, out);
                 }
             }
         }
@@ -287,8 +485,8 @@ impl Transport for MemoryTransport {
     fn send(&mut self, to: PeerId, payload: &[u8]) {
         let mut state = self.state.borrow_mut();
         match self.role {
-            Role::Host => state.send(to, true, payload),
-            Role::Client(client) if to == HOST => state.send(client, false, payload),
+            Role::Host => state.send(to, DOWN, payload),
+            Role::Client(client) if to == HOST => state.send(client, UP, payload),
             Role::Client(_) => {}
         }
     }

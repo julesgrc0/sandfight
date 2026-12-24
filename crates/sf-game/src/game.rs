@@ -29,6 +29,7 @@ use crate::walker::Walker;
 use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Angle, Fx, FxVec2, IRect, IVec2, Rng};
+use sf_profile::Name;
 use sf_sim::{Material, SimEvent, World};
 
 const DEFAULT_FUSE_SECONDS: u8 = 3;
@@ -212,6 +213,8 @@ impl Game {
     }
 
     pub fn step(&mut self, input: &TickInput) {
+        let _tick = sf_profile::span(Name::Tick);
+        sf_profile::mark(Name::TickNumber, self.tick as u32);
         if self.phase == Phase::MatchOver {
             self.tick += 1;
             return;
@@ -223,15 +226,19 @@ impl Game {
             return;
         }
         self.world.clear_bodies();
-        self.run_phase_input(input);
-        self.step_flyovers();
-        self.step_units(input.buttons);
-        self.step_drill(input.buttons);
-        self.step_ropes(input.buttons);
-        self.step_walkers();
-        self.step_projectiles();
-        self.step_mines();
-        self.step_crates();
+        {
+            let mut part = sf_profile::phase(Name::Units);
+            self.run_phase_input(input);
+            self.step_flyovers();
+            self.step_units(input.buttons);
+            self.step_drill(input.buttons);
+            self.step_ropes(input.buttons);
+            self.step_walkers();
+            part.next(Name::Projectiles);
+            self.step_projectiles();
+            self.step_mines();
+            self.step_crates();
+        }
         self.step_seasons_in_turn();
         self.stamp_units();
         self.step_world();

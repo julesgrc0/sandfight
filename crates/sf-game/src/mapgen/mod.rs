@@ -17,6 +17,7 @@ pub use island::sea_level;
 use noise::fold_seed;
 pub use relief::smooth_profile;
 use sf_core::{Rng, hash32};
+use sf_profile::Name;
 use sf_sim::{Material, World};
 
 pub(crate) const BEDROCK_ROWS: i32 = 2;
@@ -268,6 +269,7 @@ pub fn generate_scene(
     player_count: usize,
     seed: u64,
 ) -> (World, Vec<(i32, i32)>) {
+    let _map = sf_profile::span(Name::Map);
     let (map, _) = widened(settings, player_count, seed);
     (map.world, map.buried_crates)
 }

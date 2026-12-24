@@ -1,13 +1,16 @@
 mod code;
+mod conditions;
 mod link;
 mod memory;
 mod rtc;
+mod sctp;
 mod signaling;
 mod splitmix;
 mod transport;
 mod wire;
 
 pub use code::{CODE_ALPHABET, CODE_LEN, CodeError, PEER_PREFIX, RoomCode};
+pub use conditions::{Conditions, LinkProfile, NAMED_PROFILES};
 pub use link::{JoinLink, LinkError};
 pub use memory::{MemoryNetwork, MemoryTransport, Traffic};
 #[cfg(feature = "native-rtc")]
@@ -19,6 +22,8 @@ pub use rtc::{
     GATHER_TIMEOUT_MS, HandleTable, MAX_REASSEMBLED, Role, RtcCore, RtcTransport, WebRecord,
     parse_record, translate_record,
 };
+#[cfg(feature = "relay")]
+pub use rtc::{Relay, RelayTraffic, Relayed};
 pub use signaling::{
     CHANNEL_LABEL, HEARTBEAT_INTERVAL_MS, MAX_SIGNAL_FRAME, PEERJS_CLIENT_VERSION, PEERJS_KEY,
     RelayKind, SIGNAL_PROTOCOL_VERSION, ServerMessage, SignalError, SignalEvent, SignalMetadata,

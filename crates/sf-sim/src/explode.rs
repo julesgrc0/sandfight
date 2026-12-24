@@ -2,6 +2,7 @@ use crate::cluster::{CLUSTER_DESTROY, CLUSTER_FALL, CLUSTER_REACH, Fate, Quadtre
 use crate::particle::Particle;
 use crate::{Cell, Material, MaterialKind, SimEvent, World};
 use sf_core::{Fx, IRect, hash32};
+use sf_profile::Name;
 
 pub(crate) const CHAIN_BLAST_RADIUS: i32 = 4;
 const RING_WIDTH: i32 = 2;
@@ -53,6 +54,7 @@ fn disc_area(cx: i32, cy: i32, radius: i32) -> IRect {
 
 impl World {
     pub fn explode(&mut self, cx: i32, cy: i32, radius: i32) -> ExplosionReport {
+        let _explosion = sf_profile::span(Name::Explosions);
         let radius = radius.max(0);
         self.events.push(SimEvent::Explosion {
             x: cx,
@@ -81,6 +83,7 @@ impl World {
     }
 
     fn settle_clusters(&mut self, blast: &Blast, radius: i32) {
+        let _clusters = sf_profile::span(Name::Quadtree);
         let region = disc_area(blast.cx, blast.cy, radius.saturating_add(CLUSTER_REACH));
         let plan = Quadtree::build(self, region).floating_cells(
             self,

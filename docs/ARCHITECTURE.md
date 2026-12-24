@@ -7,6 +7,7 @@ Sand Fight est un jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destru
 ```mermaid
 flowchart TD
     core["sf-core : Fx 16.16, RNG, hash32, rectangles"]
+    profile["sf-profile : points de mesure, enregistrements"]
     sim["sf-sim : grille, matières, chunks, explosions, clusters"]
     game["sf-game : règles, unités, armes, avions, bots, mapgen"]
     net["sf-net : transport, signalisation PeerJS"]
@@ -14,10 +15,14 @@ flowchart TD
     session["sf-session : lobby, lockstep, checksums, protocole"]
     assets["sf-assets : sprites, police, icônes, sons, looks"]
     app["sf-app : application raylib native et web"]
-    xtask["xtask : ci, test, slot, web, site, sheets, package, mobile"]
+    xtask["xtask : ci, test, slot, web, site, bench-dev, profile, sheets, package, mobile"]
     web["web : site SvelteKit, page /play, crédits"]
     core --> sim
     core --> game
+    profile --> sim
+    profile --> game
+    profile --> session
+    profile --> xtask
     sim --> game
     game --> session
     net --> session
@@ -37,6 +42,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | Crate | Rôle |
 |---|---|
 | `sf-core` | virgule fixe `Fx` 16.16, vecteurs, angles, `Rng` et `hash32`, rectangles, hasher d'état |
+| `sf-profile` | portées, compteurs, marques et intervalles, format `.sfprof`, reconstruction des images ; vide dans la version publiée |
 | `sf-sim` | `World` (grille 4 octets par cellule), 20 matières, chunks 64x64, explosions, particules, clusters, encodages, palette de rendu |
 | `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), décor en sprites (`scene.rs`), sauvegarde |
 | `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur), fragmentation, LZ4, signalisation, codes et liens |
@@ -44,7 +50,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
 | `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
 | `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |
-| `xtask` | `cargo xtask ci / test / slot / web / site / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec registre des binaires verts (`suite/`), espaces de travail permanents (`slot.rs`), budget de taille du bundle (`budget.rs`) |
+| `xtask` | `cargo xtask ci / test / slot / web / site / bench-dev / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec registre des binaires verts (`suite/`), espaces de travail permanents (`slot.rs`), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), lecture des enregistrements (`profile/`) |
 
 ## Cycle de vie de l'application et des écrans
 
@@ -649,6 +655,43 @@ stateDiagram-v2
 - Chat et réactions : le fichier `chat.sft` (messages rapides et répliques par situation) alimente `chat_table.rs` ; les réactions des personnages (`reactions.rs`) sont purement visuelles, hors de `Game`, une par unité choisie par priorité (Blessé, Noyade, Chaud, Peur, Froid, Moquerie, Rire, Joie, Tristesse, Soulagement, Étourdissement, Sueur) ; bulle avec réplique facultative, trois au plus à l'écran, une toutes les 4 s par unité. Messages rapides : touche T (R3 à la manette, bouton de discussion en tactile), huit messages, délai de 2 s entre deux messages d'un joueur, bulle de 3 s.
 - Terrain d'essai : applique des commandes de debug (`Game::apply_dev`), déclenché une humeur, change le thème, règle la vitesse de simulation.
 - Intégration statique : tout fichier de `data/` est inclus au binaire par `include_str!` ou `include_bytes!` ; hors `dev/`, les réglages, le lien profond et le banc, `sf-app` ne lit aucune donnée à l'exécution. Un test garantit que chaque fichier de `data/` est référence. Voir `docs/ASSETS.md`.
+
+## Profilage
+
+`sf-profile` enregistre où passe le temps. Il existe dans les builds de débogage et avec la feature `profile` ; dans la version publiée, les mêmes appels sont des fonctions vides (`sf_profile::ENABLED` vaut `false`).
+
+```mermaid
+flowchart LR
+    probes["Points de mesure : sf-sim, sf-game, sf-session"] --> ring["Tampon circulaire en mémoire"]
+    ring --> file["fichier .sfprof"]
+    file --> report["cargo xtask profile report, frame, diff"]
+    file --> view["cargo xtask profile view : page HTML"]
+    file --> trace["cargo xtask profile export : Perfetto"]
+```
+
+| Mesure | Contenu | Appel |
+|---|---|---|
+| portée (`Span`) | un travail avec un début et une fin, imbriqué dans un autre | `let _tick = sf_profile::span(Name::Tick);` |
+| intervalle (`Interval`) | une attente qui en chevauche d'autres (blocage réseau, délai d'une commande) | `interval(piste, nom, début, fin)` |
+| compteur (`Counter`) | une quantité : cellules lues, appels de dessin, paquets | `counter(nom, valeur)` |
+| marque (`Mark`) | un instant numéroté | `mark(nom, valeur)` |
+
+- **Catalogue** (`catalogue.rs`) : la liste fermée des noms, avec leur clé (`simulation.monde`), leur piste (Image, Simulation, Rendu, Réseau, puis une par pair) et leur unité. Une nouvelle mesure s'ajoute là, puis s'appelle à l'endroit mesuré.
+- **Fichier `.sfprof`** : quelques lignes de texte (contexte, pistes, noms) puis un événement de 16 octets par mesure. Il se décrit lui-même : un enregistrement reste lisible quand le catalogue change.
+- **Travail et attente** : `image.attente` (synchro verticale) et `reseau.simules` (pairs simulés d'un salon d'essai) ne comptent pas dans le temps de travail d'une image. Le budget est de 16,7 ms.
+- **Lecture** : `report` pour un agent ou un terminal (100 lignes au plus : les postes, leur coût par cellule ou par colonne, les images et les ticks les plus chers), `view` pour explorer à la souris, `diff` pour prouver un gain (il échoue si un poste ralentit de plus de 10 %).
+
+### Page de lecture (`xtask/assets/profile-viewer.html`)
+
+`cargo xtask profile view <fichier> [<second fichier>]` écrit une page HTML autonome dans `target/profils/` et l'ouvre dans le navigateur (`--no-open` pour l'écrire seulement). Un enregistrement d'une minute donne une page de 17 Mo, prête en moins d'une seconde.
+
+- **Frise** : une barre par image sur tout l'enregistrement, rouge avec un triangle au-delà du budget. Un clic cale la vue sur l'image ; `n` et `p` vont d'une image hors budget à l'autre.
+- **Pistes** : les portées imbriquées par piste, les intervalles sur des lignes séparées quand ils se chevauchent, puis les compteurs en courbes. Molette ou pincement pour zoomer, glisser pour se déplacer, double-clic pour caler une portée.
+- **Panneau** : la portée choisie, son temps propre, sa part de l'image, ses compteurs, ses enfants et la répartition de toutes les portées du même nom.
+- **Tableau** (`t`) : les postes de la partie visible, avec les règles de `profile report` ; `c` copie le rapport en texte.
+- **Deux fichiers** : les pistes l'une sous l'autre, alignées sur le même tick, et l'écart en pourcentage dans le panneau.
+
+Les données sont des colonnes en base64 dans la page. `bun run test:viewer <page>` dans `web/` contrôle une page dans Chromium : temps d'ouverture, zoom, sélection, tableau, copie.
 
 ## Accueil vivant
 
