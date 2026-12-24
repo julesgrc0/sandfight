@@ -5,6 +5,8 @@
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import { trackAudioContexts } from '#lib/play/audio.ts';
+	import Diagnostic from '#lib/play/Diagnostic.svelte';
+	import { diagnosticRequested } from '#lib/play/diagnostic.ts';
 	import { releaseLostButtons } from '#lib/play/buttons.ts';
 	import { leaveAction } from '#lib/play/leave.ts';
 	import {
@@ -28,14 +30,16 @@
 	import { probeSafeArea } from '#lib/play/safe-area.ts';
 	import { createTextBridge } from '#lib/play/text.ts';
 
-	let container: HTMLDivElement;
-	let canvas: HTMLCanvasElement;
+	let container = $state() as HTMLDivElement;
+	let canvas = $state() as HTMLCanvasElement;
 	let surface: HTMLDivElement;
 	let phase = $state<Phase>('loading');
 	let progress = $state(0);
 	let message = $state('');
 	let portrait = $state(false);
 	let size = $state<{ width: number; height: number }>();
+	let diagnostic = $state(false);
+	let repairs = $state(0);
 	let stage = $derived(stageOf(phase, portrait));
 
 	const quit = () => {
@@ -64,6 +68,7 @@
 
 	onMount(() => {
 		window.addEventListener('keydown', onKeydown, true);
+		diagnostic = diagnosticRequested(location.search);
 
 		const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
 		const unlockViewport = viewport ? lockViewport(viewport) : () => {};
@@ -74,7 +79,9 @@
 		const coarse = window.matchMedia('(pointer: coarse)');
 		const activeField = () => document.activeElement?.closest<HTMLElement>(TEXT_FIELDS);
 		const cover = createCoverGuard(() => {
-			if (viewport) renewCover(viewport, (run) => requestAnimationFrame(run));
+			if (!viewport) return;
+			repairs += 1;
+			renewCover(viewport, (run) => requestAnimationFrame(run));
 		});
 		const checkCover = () => {
 			if (!coarse.matches || activeField()) return;
@@ -207,6 +214,10 @@
 			class="block h-full w-full touch-none outline-none [image-rendering:pixelated]"
 		></canvas>
 	</div>
+
+	{#if diagnostic}
+		<Diagnostic {container} {canvas} {repairs} />
+	{/if}
 
 	{#if stage === 'rotate'}
 		<div

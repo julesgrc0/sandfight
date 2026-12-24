@@ -110,6 +110,7 @@ stateDiagram-v2
 - Toucher : le premier demande le plein écran, puis le verrouillage en paysage s'il est accordé ; un refus est ignoré. Après une sortie du plein écran (geste sur iPad ou Android), le `touchend` suivant le redemande, au plus une fois toutes les 2 s (`createFullscreenKeeper`).
 - Gestes de page : Chrome iOS ignore `user-scalable=no`, donc `blockPageGestures` annule `gesturestart`, `gesturechange`, `dblclick` et `touchmove` (sauf dans un champ de texte), et `lockScroll` fige `html` et `body` tant que `/play` est montée.
 - Boutons de souris (`buttons.ts`) : GLFW n'écoute le relâchement que sur le canvas. Un bouton pressé sur le canvas et relâché ailleurs, ou encore tenu quand la fenêtre perd le focus, reçoit un `mouseup` synthétique sur le canvas.
+- Diagnostic du toucher : `/play?diag` seulement, `Diagnostic.svelte` pose un calque sans effet sur le toucher (mesures de la page et du canevas, un point par `touchstart`, jaune sur le canevas et rouge ailleurs, repères aux coins et au bord bas) ; rien n'est envoyé ni enregistré (`diagnostic.ts`).
 - Autres gardes : `splitLiftedTouches` (un `touchend` par doigt levé, aussi pour `touchcancel` ; l'événement est un `Event` dont les champs sont posés à la main, WebKit refusant des tableaux au constructeur `TouchEvent`), `lockViewport` (pas de zoom), `trackAudioContexts` et `leaveAction` (son coupé et page rechargée en quittant).
 
 ### Clavier du téléphone

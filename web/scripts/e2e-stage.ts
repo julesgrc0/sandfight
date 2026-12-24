@@ -54,6 +54,8 @@ const PHONE_PATH_TO_MATCH = [
 const LIT = 100;
 const DPAD_AREA = { x: 28, y: 166, width: 132, height: 134 };
 const DPAD_UP = { x: 94, y: 188 };
+const JUMP = { x: 787, y: 280 };
+const JUMP_AREA = { x: 763, y: 271, width: 48, height: 48 };
 const PRECISE = { x: 65, y: 112 };
 const PRECISE_AREA = { x: 27, y: 95, width: 78, height: 36 };
 const NOTCH = { left: 59, top: 0, right: 0, bottom: 21 };
@@ -335,8 +337,8 @@ async function touch(page: Page, session: CDPSession, x: number, y: number) {
 	await page.waitForTimeout(900);
 }
 
-async function loaded(page: Page) {
-	await page.goto(`${origin}/play`);
+async function loaded(page: Page, path = '/play') {
+	await page.goto(`${origin}${path}`);
 	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
 		timeout: 90000
 	});
@@ -606,6 +608,45 @@ async function phoneLifts() {
 	await context.close();
 }
 
+async function diagnosticMode() {
+	const context = await browser.newContext({
+		viewport: LANDSCAPE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	await loaded(page);
+	await touch(page, session, BACKGROUND.x, BACKGROUND.y);
+	const absent = await page.locator('[data-diagnostic], [data-mark]').count();
+	expect('diagnostic: aucun element sans ?diag', absent === 0, absent);
+
+	await loaded(page, '/play?diag');
+	expect('diagnostic: calque present', (await page.locator('[data-diagnostic]').count()) === 1);
+	for (const [x, y] of PHONE_PATH_TO_MATCH) await touch(page, session, x, y);
+	expect('diagnostic: manette affichee', await padShown(page));
+	await hold(page, session, [JUMP]);
+	const pressed = await colored(page, JUMP_AREA, 'yellow');
+	await lift(page, session, 'touchEnd');
+	const released = await colored(page, JUMP_AREA, 'yellow');
+	expect('diagnostic: le jeu recoit l appui sur Saut', pressed - released > 100, [
+		pressed,
+		released
+	]);
+	const mark = page.locator('[data-mark]').last();
+	const kind = await mark.getAttribute('data-mark');
+	const box = (await mark.boundingBox())!;
+	const centre = [box.x + box.width / 2, box.y + box.height / 2];
+	const dot = await colored(page, { x: JUMP.x - 5, y: JUMP.y - 5, width: 10, height: 10 }, 'yellow');
+	expect(
+		'diagnostic: un point jaune reste sur Saut',
+		kind === 'canvas' && centre[0] === JUMP.x && centre[1] === JUMP.y && dot >= 80,
+		{ kind, centre, dot }
+	);
+	await context.close();
+}
+
 async function desktopRelease() {
 	const context = await browser.newContext({
 		viewport: { width: 1280, height: 720 },
@@ -784,6 +825,7 @@ await desktop();
 await desktopRelease();
 await phoneKeyboard();
 await phoneLifts();
+await diagnosticMode();
 await desktopFields();
 
 const WHEEL_AT = { x: 700, y: 450 };
