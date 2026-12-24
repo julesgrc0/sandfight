@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { absoluteUrl, gameJsonLd, jsonLdScript, robotsTxt, seoFor, sitemapXml } from './seo';
 
-const site = 'https://example.github.io/sandfight/';
+const site = 'https://julesgrc0.github.io/sandfight/';
 
 describe('absoluteUrl', () => {
 	it('keeps the base path and avoids double slashes', () => {
-		expect(absoluteUrl(site, '/')).toBe('https://example.github.io/sandfight/');
-		expect(absoluteUrl(site, '/play')).toBe('https://example.github.io/sandfight/play');
+		expect(absoluteUrl(site, '/')).toBe('https://julesgrc0.github.io/sandfight/');
+		expect(absoluteUrl(site, '/play')).toBe('https://julesgrc0.github.io/sandfight/play');
 	});
 });
 
@@ -19,7 +19,7 @@ describe('seoFor', () => {
 	it('indexes the credits page', () => {
 		expect(seoFor('/credits').path).toBe('/credits');
 		expect(seoFor('/credits').noindex).toBe(false);
-		expect(sitemapXml(site)).toContain('<loc>https://example.github.io/sandfight/credits</loc>');
+		expect(sitemapXml(site)).toContain('<loc>https://julesgrc0.github.io/sandfight/credits</loc>');
 	});
 
 	it('marks the play page noindex', () => {
@@ -35,7 +35,7 @@ describe('gameJsonLd', () => {
 		expect(data.applicationCategory).toBe('Game');
 		expect(data.inLanguage).toBe('fr');
 		expect(data.offers.price).toBe('0');
-		expect(data.url).toBe('https://example.github.io/sandfight/');
+		expect(data.url).toBe('https://julesgrc0.github.io/sandfight/');
 	});
 
 	it('names the phones among the platforms', () => {
@@ -56,11 +56,11 @@ describe('gameJsonLd', () => {
 describe('sitemap and robots', () => {
 	it('lists only indexable pages', () => {
 		const xml = sitemapXml(site);
-		expect(xml).toContain('<loc>https://example.github.io/sandfight/</loc>');
+		expect(xml).toContain('<loc>https://julesgrc0.github.io/sandfight/</loc>');
 		expect(xml).not.toContain('/play');
 	});
 
 	it('points robots.txt to the sitemap', () => {
-		expect(robotsTxt(site)).toContain('Sitemap: https://example.github.io/sandfight/sitemap.xml');
+		expect(robotsTxt(site)).toContain('Sitemap: https://julesgrc0.github.io/sandfight/sitemap.xml');
 	});
 });
