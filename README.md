@@ -11,6 +11,7 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | Dossier | Contenu |
 |---|---|
 | `crates/sf-core` | maths déterministes (virgule fixe, angles, hash, RNG) |
+| `crates/sf-profile` | points de mesure et enregistrements du profileur |
 | `crates/sf-sim` | simulation de matériaux par chunks |
 | `crates/sf-game` | règles du jeu |
 | `crates/sf-net` | transport pair-à-pair et signalisation |
@@ -32,6 +33,7 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `cargo xtask site` | construit le wasm et le site, à tester avec `bun run preview` dans web/ |
 | `cargo xtask web --watch` | sert la page de jeu (`http://localhost:5173/play`) et reconstruit le wasm à chaque modification de `crates/`, la page se recharge seule |
 | `cargo xtask bench-dev [--write]` | rejoue les boucles de développement dans un espace de travail et affiche leurs durées (`--write` les reporte dans `docs/PERF.md`) |
+| `cargo xtask profile view <fichier>` | ouvre un enregistrement du profileur dans une timeline (voir aussi `report`, `frame`, `diff`, `export`) |
 | `cargo xtask ci` | lance les contrôles de l'intégration continue, en parallèle |
 | `cargo xtask test` | lance les tests, sauf ceux des binaires inchangés et déjà verts (`--no-cache` relance tout, `--quick` saute les tests de plus d'une seconde) |
 | `cargo xtask slot open <branche>` | ouvre la branche dans un espace de travail permanent, qui garde sa compilation d'une branche à l'autre, et affiche son chemin (voir aussi `list`, `close`, `refresh`) |
