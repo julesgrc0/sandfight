@@ -9,7 +9,7 @@ Machine : Apple M4, release, exécution native pour la simulation et le réseau 
 Commandes :
 
 - `cargo run --release -p sf-game --example stress` : scénarios de stress de la simulation, tailles Moyenne et Immense (options `--size`, `--scenario`, `--ticks`, `--repeat`).
-- `cargo test --release -p sf-session --test latency -- --ignored --nocapture` : matrice de latence et de perte entre 4 pairs ; `cargo test -p sf-session --test latency` vérifie sans rapport que les pairs restent synchronisés.
+- `cargo xtask net-stress --real --repeat 4` : délais, blocages et débit d'une partie à 4 sous huit conditions réseau, sur le modèle en mémoire et sur la vraie pile WebRTC.
 - `cargo xtask site --release`, puis servir le dossier `web/build` tel quel sur le port 4173 avec un serveur statique (le `bun run preview` de SvelteKit a servi un ancien wasm pendant ces mesures : vérifier que la taille de `/game/sandfight.wasm` servie est celle de `web/build/game/sandfight.wasm`), puis `bun scripts/draw-calls.ts` dans `web/` : draw calls WebGL réels par image (variables `STRESS_SECONDS`, `MENU_SECONDS`, `WARMUP_FRAMES`, `E2E_URL`, `SHOTS_DIR`). Le script enveloppe drawArrays, drawElements, bindTexture et useProgram avant le chargement du wasm.
 - Natif, à lancer par l'utilisateur (ouvre une fenêtre) : `cargo run --release -p sf-app -- --bench-graphics 20`. Il écrit `bench-graphics.json`, qui contient maintenant les appels de dessin par catégorie (monde, décor, unités, effets, particules, HUD, texte), les changements de texture et les flushs estimés, en moyenne et au maximum par variation. Les mêmes compteurs s'affichent dans l'overlay F3.
 
@@ -90,18 +90,34 @@ Le temps part ailleurs (médiane de 3 passes, mesurées séparément) : sauvegar
 
 ### Réseau avec latence
 
-4 pairs (1 hôte, 3 clients), gigue 30 ms, 3000 ticks de 16 ms simulés par profil. "Délai" : temps entre l'envoi d'une commande par le joueur actif et son application chez lui (moyenne, p95, max). "Arrêts" : part des ticks où un client ne progresse pas alors que l'hôte avance ; "arrêt" : plus longue attente continue ; "retard" : pic d'images de retard d'un client. Octets par seconde envoyés par l'hôte et par un client. Toutes les lignes se terminent avec des sommes de contrôle égales, aucun pair désynchronisé.
+Un hôte et trois clients, une entrée datée toutes les 10 images, quatre passages de 50 s par ligne, sur une machine virtuelle Linux à 4 coeurs. Les conditions de chaque profil et les deux réseaux sont décrits dans `docs/ARCHITECTURE.md`, "Réseau d'essai". "Délai" : temps entre l'envoi d'une entrée et son application chez celui qui l'a envoyée. "> 6 s" : entrées encore sans effet après 6 s. "Bloqué" : part du temps où un client attend au moins 50 ms. "Plus long" : plus longue attente d'affilée. "Retard max" : images de retard d'un client sur l'hôte. "Reprise" : temps pour rattraper l'hôte après une coupure. Paquets et octets : tout ce que l'hôte échange.
 
-| Profil | Délai moy. | p95 | max | Entrées perdues | Arrêts | Plus longue attente | Retard max | Hôte B/s | Client B/s | Sync |
+| Profil | Pile | Délai moy / p95 / max | > 6 s | Bloqué | Plus long | Retard max | Reprise | Paquets/s | Octets/s | État |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 50 ms, 2 % | 150 ms | 368 ms | 368 ms | 0 | 36 % | 288 ms | 12 | 933 | 244 | ok |
-| 50 ms, 5 % | 200 ms | 624 ms | 624 ms | 0 | 51 % | 448 ms | 20 | 933 | 243 | ok |
-| 150 ms, 2 % | 584 ms | 1152 ms | 1152 ms | 1 | 56 % | 656 ms | 49 | 933 | 237 | ok |
-| 150 ms, 5 % | 659 ms | 992 ms | 992 ms | 1 | 77 % | 1056 ms | 51 | 933 | 231 | ok |
-| 300 ms, 2 % | 701 ms | 1536 ms | 1536 ms | 0 | 72 % | 1792 ms | 105 | 933 | 229 | ok |
-| 300 ms, 5 % | 920 ms | 1840 ms | 1840 ms | 2 | 84 % | 2000 ms | 146 | 933 | 223 | ok |
+| local | modèle | 0 / 0 / 0 ms | 0 | 0,0 % | 0 ms | 0 | - | 345 | 33440 | ok |
+| local | réelle | 31 / 34 / 34 ms | 0 | 0,0 % | 17 ms | 2 | - | 352 | 34854 | ok |
+| bon | modèle | 133 / 134 / 134 ms | 0 | 0,1 % | 50 ms | 4 | - | 345 | 33474 | ok |
+| bon | réelle | 133 / 134 / 134 ms | 0 | 0,2 % | 53 ms | 6 | - | 353 | 34896 | ok |
+| moyen | modèle | 257 / 400 / 5583 ms | 0 | 20,3 % | 1133 ms | 79 | - | 370 | 36074 | ok |
+| moyen | réelle | 317 / 1166 / 5300 ms | 0 | 22,6 % | 1150 ms | 80 | - | 378 | 37588 | ok |
+| mauvais | modèle | 1444 / 4250 / 5983 ms | 17 | 72,5 % | 3350 ms | 229 | - | 428 | 43111 | ok |
+| mauvais | réelle | 1453 / 5600 / 5967 ms | 18 | 71,9 % | 5300 ms | 350 | - | 428 | 43718 | ok |
+| un-lent | modèle | 625 / 1966 / 5900 ms | 0 | 24,7 % | 3350 ms | 212 | - | 371 | 36534 | ok |
+| un-lent | réelle | 866 / 3184 / 5750 ms | 2 | 24,7 % | 3334 ms | 210 | - | 378 | 37869 | ok |
+| rafales | modèle | 179 / 400 / 1234 ms | 0 | 6,0 % | 1200 ms | 88 | - | 349 | 33978 | ok |
+| rafales | réelle | 176 / 300 / 5400 ms | 0 | 7,2 % | 1150 ms | 86 | - | 357 | 35461 | ok |
+| coupure | modèle | 133 / 134 / 134 ms | 0 | 2,1 % | 3050 ms | 187 | 533 ms | 344 | 33471 | ok |
+| coupure | réelle | 263 / 1417 / 3083 ms | 0 | 2,2 % | 3050 ms | 187 | 534 ms | 350 | 34828 | ok |
+| arrivee | modèle | 133 / 134 / 134 ms | 0 | 5,3 % | 7850 ms | 472 | 4483 ms | 347 | 35266 | ok |
+| arrivee | réelle | 134 / 134 / 200 ms | 0 | 5,1 % | 7607 ms | 458 | 4234 ms | 339 | 35463 | ok |
 
-Constats : le modèle (le pair attend les entrées de tous avant d'avancer) ne désynchronise jamais, et le débit est faible (moins de 1 Ko/s). En revanche les clients restent à l'arrêt une grande partie du temps dès 50 ms, et jusqu'à 2 s d'attente d'affilée à 300 ms ; quelques commandes (jusqu'à 2) n'ont jamais été appliquées dans le délai de 6 s du banc avec 150 ms ou plus de latence.
+Constats :
+
+- Sans perte, personne n'attend, mais le joueur actif qui n'est pas l'hôte voit ses commandes un aller-retour plus tard (133 ms à 50 ms de latence).
+- Les pertes font tout le blocage : le canal est fiable et ordonné, donc un paquet perdu retient les suivants, une seconde au moins quand la retransmission rapide ne suffit pas. Un client attend un cinquième du temps à 50 ms et 2 % de pertes, les trois quarts à 150 ms et 5 %.
+- Un joueur mal connecté ne ralentit que lui : avec un seul lien `mauvais` sur trois (`un-lent`), la part bloquée est le tiers de celle de `mauvais`.
+- Aucune désynchronisation. À 150 ms et 5 % de pertes, 17 ou 18 entrées dépassent 6 s.
+- Le modèle en mémoire suit la vraie pile à 2 % près sur les paquets et à 3 points près sur la part bloquée. Le délai moyen varie davantage d'une série à l'autre, parce qu'il dépend de quelques longues attentes : pour comparer deux versions du protocole, regarder d'abord "Bloqué".
 
 ### Draw calls web mesurés
 
@@ -123,6 +139,18 @@ Constat : une image de menu coûte déjà 39 à 44 draw calls et autant de chang
 - Météo (`crates/sf-app/src/weather.rs`, `cargo run --release -p sf-app --example weather_cost`, 10 000 itérations, 160 particules) : mise à jour 0,68 à 0,70 us par appel, parcours des points 0,03 us. Dessin : 160 rectangles (420 pour les coeurs) dans le lot par défaut, soit un draw call de plus par image par déduction de rlgl, non mesuré en natif.
 - Génération avec bâtiments (Petite, 2 joueurs) : 4,25 à 4,9 ms selon la série, aucune régression constante visible malgré le bruit de mesuré.
 - DrawStats classe les appels de dessin du décor, des bâtiments, de la météo et du fond d'accueil en catégories Décor, Monde et Particules.
+
+### Profileur
+
+| Mesure | Natif | Web | Cible |
+| --- | --- | --- | --- |
+| Une portée | 59 ns | 206 ns | 100 ns, 400 ns |
+| Un compteur | 31 ns | 102 ns | - |
+| Événements par image d'une partie Immense | 94 à 99 | 97 à 109 | - |
+| Surcoût par image | 5 us | 18 à 21 us | 100 us |
+| Part du temps d'image qui porte un nom | 99 à 100 % | 96 à 97 % | 95 % |
+
+Mesuré sur une machine virtuelle Linux avec `cargo run --release -p sf-profile --features profile --example cost` (compilé pour emscripten et lancé avec node pour la colonne Web) et quatre enregistrements de `cargo xtask profile record`. La version publiée ne contient aucun point de mesure.
 
 ### Boucles de développement
 
@@ -281,5 +309,5 @@ Les gains sont des estimations à vérifier avec `web/scripts/draw-calls.ts` apr
 4. Particules en un seul lot trié par texture : gain de 3 à 6 draw calls pendant les explosions, plus avec les préréglages Qualité et Ultra.
 5. Eau en simulation : le déluge Immense (202 604 cellules bougées au pire) est le seul scénario au-dessus du budget ; piste : sauter les passes sur les chunks d'eau déjà au niveau, et traiter l'eau par lignes plutôt que par cellule. Gain estimé de 30 à 50 % sur le p99 du déluge.
 6. Snapshot et somme de contrôle Immense : la somme lit maintenant 8 octets à la fois (-53 % sur machine virtuelle) ; si l'objectif de 0,5 ms n'est pas tenu sur l'Apple M4, la calculer sur les chunks marqués sales et la combiner. Ne produire le snapshot que sur demande de resynchronisation.
-7. Réseau : l'attente des entrées de tous les pairs bloque les clients dès 50 ms de latence ; piste : délai d'entrée adaptatif plus long que la latence mesurée, avec retransmission rapide des entrées perdues. Gain visé : arrêts sous 20 % à 150 ms.
+7. Réseau : chaque paquet perdu retient tous les suivants sur le canal fiable et ordonné ; piste : un second canal sans retransmission pour les entrées et les ticks, chaque message répétant ce qui n'est pas encore confirmé. Cible : bloqué sous 5 % à 150 ms et 5 % de pertes, aucune entrée au-delà de 6 s.
 8. Envoi de texture du terrain : n'envoyer que les rectangles sales fusionnés (jusqu'à 114 rectangles en "tout" Immense) en un seul upload quand ils couvrent plus de la moitié de la carte.

@@ -601,7 +601,7 @@ Chaque sens d'un lien a son propre tirage, dérivé d'une graine : un essai se r
 
 **Salon simulé** (`crates/sf-app/src/dev/room.rs`, builds de débogage et feature `profile`) : le jeu lui-même en ligne, à travers le réseau en mémoire, contre trois joueurs tenus par des bots qui ont chacun leur propre partie. Le panneau (`room_view.rs`) a un onglet par lien vers l'hôte ; "Moi" est celui du joueur local. Il règle latence, gigue, perte et rafale, coupe ou rétablit un joueur, et affiche l'aller-retour, le retard en images et le débit. `cargo xtask profile record --net <réseau>` enregistre la même partie sans personne au clavier.
 
-`cargo xtask net-stress` joue la même partie (un hôte, trois clients, une entrée datée toutes les 10 images) sous huit conditions (`crates/sf-session/src/stress.rs`) et affiche délais, blocages, retards et débit ; `--real` ajoute la vraie pile à travers le relais et l'écart du modèle. Chaque essai laisse aussi un enregistrement `.sfprof` par profil, à ouvrir avec `cargo xtask profile view`.
+`cargo xtask net-stress` joue la même partie (un hôte, trois clients, une entrée datée toutes les 10 images) sous huit conditions (`crates/sf-session/src/stress.rs`) et affiche délais, blocages, retards et débit ; `--real` ajoute la vraie pile, reliée par un relais UDP qui retarde et perd les paquets, et l'écart du modèle. Ce relais et ses joueurs n'utilisent que la boucle locale (`NativeBackend::loopback`) : avec une prise par interface, les règles de Docker ou d'un VPN feraient échouer la connexion. Chaque essai laisse aussi un enregistrement `.sfprof` par profil, à ouvrir avec `cargo xtask profile view`.
 
 | Profil | Conditions des trois liens |
 |---|---|
