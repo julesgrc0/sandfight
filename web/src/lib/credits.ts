@@ -101,6 +101,7 @@ export const creditSections: CreditSection[] = [
 		{ name: 'objc2-foundation', license: 'MIT', description: 'Liaison du framework Foundation', url: 'https://crates.io/crates/objc2-foundation' },
 		{ name: 'png', license: 'MIT OR Apache-2.0', description: 'Lecture et écriture PNG', url: 'https://crates.io/crates/png' },
 		{ name: 'resvg', license: 'Apache-2.0 OR MIT', description: 'Rastérisation SVG des icônes', url: 'https://crates.io/crates/resvg' },
+		{ name: 'flate2', license: 'MIT OR Apache-2.0', description: 'Compression gzip', url: 'https://crates.io/crates/flate2' },
 		{ name: 'proptest', license: 'MIT OR Apache-2.0', description: 'Tests par propriétés', url: 'https://crates.io/crates/proptest' },
 		{ name: 'criterion', license: 'Apache-2.0 OR MIT', description: 'Benchmarks', url: 'https://crates.io/crates/criterion' }
 		]

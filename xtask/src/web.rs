@@ -4,6 +4,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
+use crate::budget;
 use crate::run::{cargo, run_step, workspace_root};
 
 pub const WEB_TARGET: &str = "wasm32-unknown-emscripten";
@@ -88,7 +89,7 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-pub fn build(release: bool) -> Result<()> {
+pub fn build(release: bool) -> Result<PathBuf> {
     let root = workspace_root();
     let env = emsdk_env()?;
     let cache = em_config_cache(&env)?;
@@ -115,6 +116,30 @@ pub fn build(release: bool) -> Result<()> {
         "web : {} (sandfight.wasm {wasm_bytes} octets)",
         dist.display()
     );
+    Ok(dist)
+}
+
+fn check_budget(dist: &Path) -> Result<()> {
+    let budgets = budget::read(&workspace_root().join(budget::BUDGETS_FILE))?;
+    let mut total = 0;
+    for name in DIST_FILES {
+        let path = dist.join(name);
+        let contents =
+            std::fs::read(&path).with_context(|| format!("lecture de {}", path.display()))?;
+        total += budget::gzip_bytes(&contents)?;
+    }
+    println!(
+        "web : {total} octets en gzip, budget {}",
+        budgets.web_gzip_bytes
+    );
+    budget::enforce(total, budgets.web_gzip_bytes)
+}
+
+pub fn run(release: bool) -> Result<()> {
+    let dist = build(release)?;
+    if release {
+        check_budget(&dist)?;
+    }
     Ok(())
 }
 

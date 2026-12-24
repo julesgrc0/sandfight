@@ -1,3 +1,4 @@
+mod budget;
 mod cli;
 mod package;
 mod run;
@@ -14,7 +15,7 @@ fn main() -> anyhow::Result<()> {
         Command::Ci => run::ci(),
         Command::Test { quick, cached } => suite::run(&suite::Options { quick, cached }),
         Command::Slot(command) => slot::run(command),
-        Command::Web { release } => web::build(release),
+        Command::Web { release } => web::run(release),
         Command::Sheets => run::sheets(),
         Command::Package => package::package(),
         Command::Site { release } => site::build(release),
