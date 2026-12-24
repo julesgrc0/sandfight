@@ -1,3 +1,4 @@
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::thread;
@@ -42,6 +43,14 @@ const PACKAGE_VARIABLES: [&str; 17] = [
     "CARGO_PKG_VERSION_PATCH",
     "CARGO_PKG_VERSION_PRE",
 ];
+
+fn format_args(terminal: bool) -> Vec<&'static str> {
+    let mut args = FORMAT.to_vec();
+    if !terminal {
+        args.extend(["--color", "never"]);
+    }
+    args
+}
 
 pub fn workspace_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -131,8 +140,9 @@ pub fn ci() -> Result<()> {
         quick: false,
         cached: true,
     };
+    let format_args = format_args(std::io::stdout().is_terminal());
     let outcomes = thread::scope(|scope| {
-        let format = scope.spawn(|| capture(cargo().args(FORMAT), "format"));
+        let format = scope.spawn(|| capture(cargo().args(format_args), "format"));
         let site = scope.spawn(site_checks);
         let built = suite::build();
         let clippy = scope.spawn(|| capture(cargo().args(CLIPPY), "clippy"));
@@ -194,6 +204,15 @@ mod tests {
         assert_eq!(site, ["site install", "site verify"]);
         assert_eq!(SITE_STEPS[0].1, ["install", "--frozen-lockfile"]);
         assert_eq!(SITE_STEPS[1].1, ["run", "verify"]);
+    }
+
+    #[test]
+    fn redirected_format_output_has_no_color() {
+        assert_eq!(format_args(true), ["fmt", "--all", "--", "--check"]);
+        assert_eq!(
+            format_args(false),
+            ["fmt", "--all", "--", "--check", "--color", "never"]
+        );
     }
 
     #[test]
