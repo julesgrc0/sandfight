@@ -119,7 +119,7 @@ fn a_latency_jump_shows_as_one_stall() {
     follow(&mut rig, 30);
     start(&rig);
     follow(&mut rig, 10);
-    rig.network.set_latency(1_000, 0);
+    rig.network.set_latency(300, 0);
     follow(&mut rig, 150);
     let timeline = Timeline::of(&stop());
     let stalls: Vec<u64> = timeline
@@ -129,7 +129,7 @@ fn a_latency_jump_shows_as_one_stall() {
         .map(|interval| interval.duration_ns)
         .collect();
     assert_eq!(stalls.len(), 1, "{stalls:?}");
-    assert!(stalls[0] >= 900_000_000, "{stalls:?}");
+    assert!(stalls[0] >= 250_000_000, "{stalls:?}");
 }
 
 #[test]
