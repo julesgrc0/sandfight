@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result, bail};
 
-use crate::run::{bun, workspace_root};
+use crate::run::{bun, run_step, workspace_root};
 use crate::suite::seconds_text;
 use crate::{site, web};
 
@@ -139,6 +139,7 @@ pub fn run() -> Result<()> {
     let root = workspace_root();
     let site = site::site_dir();
     site::ensure_site(&site)?;
+    run_step(bun()?.arg("install"), "bun install")?;
     let first = survey(&root);
     rebuild(&site)?;
     let server = bun()?

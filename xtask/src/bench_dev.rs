@@ -1,6 +1,5 @@
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::Path;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
@@ -8,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use crate::run::{capture, cargo, workspace_root};
 use crate::slot;
 use crate::suite::seconds_text;
+use crate::web::find_emsdk;
 
 const BRANCH: &str = "bench-dev";
 const PERF_FILE: &str = "docs/PERF.md";
@@ -71,7 +71,7 @@ const LOOPS: [Loop; 6] = [
     Loop {
         situation: "CI locale, `sf-app` modifiée",
         edit: Some(APP),
-        primed: false,
+        primed: true,
         passes: 1,
         args: &["ci"],
     },
@@ -143,18 +143,6 @@ fn median(values: &mut [f64]) -> f64 {
     values[values.len() / 2]
 }
 
-fn emsdk_found() -> bool {
-    let on_path = Command::new("emcc")
-        .arg("--version")
-        .output()
-        .is_ok_and(|output| output.status.success());
-    let directory = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    on_path
-        || directory("EMSDK")
-            .or_else(|| directory("HOME").map(|home| home.join("emsdk")))
-            .is_some_and(|emsdk| emsdk.join("emsdk_env.sh").is_file())
-}
-
 fn timed(slot: &Path, args: &[&str]) -> Result<f64> {
     let label = format!("cargo xtask {}", args.join(" "));
     let start = Instant::now();
@@ -199,7 +187,7 @@ fn measure_loop(slot: &Path, repeated: &Loop, nonce: &mut u32) -> Result<Measure
 }
 
 fn measure(slot: &Path, opened: f64) -> Result<Vec<Measure>> {
-    let web = emsdk_found();
+    let web = find_emsdk().is_ok();
     println!("échauffement dans {}", slot.display());
     timed(slot, &["test"])?;
     if web {

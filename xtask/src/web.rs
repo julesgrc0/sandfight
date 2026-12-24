@@ -41,13 +41,18 @@ pub fn sysroot_arg(cache: &str) -> String {
     format!("--sysroot={}/sysroot", cache.trim())
 }
 
-fn emsdk_env() -> Result<HashMap<String, String>> {
+pub enum Emsdk {
+    OnPath,
+    Script(PathBuf),
+}
+
+pub fn find_emsdk() -> Result<Emsdk> {
     let emcc_ready = Command::new("emcc")
         .arg("--version")
         .output()
         .is_ok_and(|out| out.status.success());
     if emcc_ready {
-        return Ok(HashMap::new());
+        return Ok(Emsdk::OnPath);
     }
     let emsdk = std::env::var_os("EMSDK")
         .map(PathBuf::from)
@@ -60,6 +65,13 @@ fn emsdk_env() -> Result<HashMap<String, String>> {
             script.display()
         );
     }
+    Ok(Emsdk::Script(script))
+}
+
+fn emsdk_env() -> Result<HashMap<String, String>> {
+    let Emsdk::Script(script) = find_emsdk()? else {
+        return Ok(HashMap::new());
+    };
     let out = Command::new("bash")
         .args(["-c", ". \"$1\" >/dev/null 2>&1 && env -0", "emsdk_env"])
         .arg(&script)
