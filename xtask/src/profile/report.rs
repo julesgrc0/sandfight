@@ -1,8 +1,9 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 
+use anyhow::{Result, anyhow, bail};
 use serde::Serialize;
-use sf_profile::{FRAME_BUDGET_NS, Recording, Slice, Timeline};
+use sf_profile::{FRAME_BUDGET_NS, Recording, Shape as Kind, Slice, Timeline};
 
 const ROOT: &str = "image";
 const IDLE: [&str; 2] = ["image.attente", "reseau.simules"];
@@ -18,6 +19,8 @@ const HEAVY_SHARE: f64 = 0.10;
 const RARE_PRESENCE: f64 = 0.10;
 const COSTLY_NS: u64 = 1_000_000;
 const PEAK_RATIO: u64 = 5;
+const WORST_OF_SPAN: usize = 10;
+const CLASSES: usize = 10;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct Report {
@@ -178,6 +181,219 @@ pub struct Level {
     pub unit: String,
     pub mean: f64,
     pub max: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct SpanDetail {
+    pub key: String,
+    pub paths: Vec<PathDetail>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PathDetail {
+    pub item: Item,
+    pub histogram: Vec<Class>,
+    pub worst: Vec<Call>,
+    pub children: Vec<Item>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Class {
+    pub from_ns: u64,
+    pub to_ns: u64,
+    pub count: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FrameView {
+    pub number: u32,
+    pub tick: Option<u32>,
+    pub work_ns: u64,
+    pub duration_ns: u64,
+    pub lines: Vec<FrameLine>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct FrameLine {
+    pub depth: u8,
+    pub key: String,
+    pub offset_ns: u64,
+    pub duration_ns: u64,
+    pub self_ns: u64,
+    pub counters: Vec<CounterValue>,
+}
+
+fn histogram(durations: &[u64]) -> Vec<Class> {
+    let Some((low, high)) = durations
+        .iter()
+        .copied()
+        .min()
+        .zip(durations.iter().copied().max())
+    else {
+        return Vec::new();
+    };
+    if high <= low.max(1) {
+        return vec![Class {
+            from_ns: low,
+            to_ns: high,
+            count: durations.len(),
+        }];
+    }
+    let base = low.max(1) as f64;
+    let step = (high as f64 / base).ln() / CLASSES as f64;
+    let edge = |index: usize| match index {
+        0 => low,
+        CLASSES => high,
+        _ => (base * (step * index as f64).exp()).round() as u64,
+    };
+    let mut classes: Vec<Class> = (0..CLASSES)
+        .map(|index| Class {
+            from_ns: edge(index),
+            to_ns: edge(index + 1),
+            count: 0,
+        })
+        .collect();
+    for &duration in durations {
+        let index = ((duration.max(1) as f64 / base).ln() / step) as usize;
+        classes[index.min(CLASSES - 1)].count += 1;
+    }
+    classes
+}
+
+fn unknown_span(recording: &Recording, calls: &Calls, key: &str) -> anyhow::Error {
+    let is_span = recording
+        .names
+        .iter()
+        .any(|name| name.key == key && name.shape == Kind::Span);
+    if is_span {
+        return anyhow!("aucun appel de {key} dans une image");
+    }
+    let mut known: Vec<&str> = calls
+        .paths
+        .iter()
+        .filter_map(|path| path.path.last())
+        .map(|&name| key_of(recording, name))
+        .collect();
+    known.sort_unstable();
+    known.dedup();
+    let prefix = key.split('.').next().unwrap_or(key);
+    let near: Vec<&str> = known
+        .iter()
+        .copied()
+        .filter(|known| known.split('.').next() == Some(prefix))
+        .collect();
+    if !near.is_empty() {
+        anyhow!(
+            "portée inconnue : {key} ; portées proches : {}",
+            near.join(", ")
+        )
+    } else if !known.is_empty() {
+        anyhow!(
+            "portée inconnue : {key} ; portées connues : {}",
+            known.join(", ")
+        )
+    } else {
+        anyhow!("portée inconnue : {key} ; cet enregistrement ne contient aucune image")
+    }
+}
+
+impl SpanDetail {
+    pub fn of(recording: &Recording, timeline: &Timeline, key: &str) -> Result<SpanDetail> {
+        let calls = Calls::of(recording, timeline);
+        let frames = timeline.frames.len();
+        let total_work_ns = timeline.frames.iter().map(|frame| frame.work_ns()).sum();
+        let item = |path: &PathCalls| item(recording, path, frames, total_work_ns);
+        let paths: Vec<PathDetail> = calls
+            .paths
+            .iter()
+            .filter(|path| {
+                path.path
+                    .last()
+                    .is_some_and(|&name| key_of(recording, name) == key)
+            })
+            .map(|path| {
+                let durations: Vec<u64> = path.calls.iter().map(|call| call.duration_ns).collect();
+                let mut worst = path.calls.clone();
+                worst.sort_by_key(|call| Reverse(call.duration_ns));
+                worst.truncate(WORST_OF_SPAN);
+                let mut children: Vec<Item> = calls
+                    .paths
+                    .iter()
+                    .filter(|child| {
+                        child.path.len() == path.path.len() + 1
+                            && child.path.starts_with(&path.path)
+                    })
+                    .map(item)
+                    .collect();
+                children.sort_by_key(|child| Reverse(child.total_ns));
+                PathDetail {
+                    item: item(path),
+                    histogram: histogram(&durations),
+                    worst,
+                    children,
+                }
+            })
+            .collect();
+        if paths.is_empty() {
+            bail!(unknown_span(recording, &calls, key));
+        }
+        Ok(SpanDetail {
+            key: key.to_string(),
+            paths,
+        })
+    }
+}
+
+impl FrameView {
+    pub fn of(
+        recording: &Recording,
+        timeline: &Timeline,
+        number: Option<u32>,
+    ) -> Result<FrameView> {
+        let numbers = timeline.frames.iter().map(|frame| frame.number);
+        let Some((first, last)) = numbers.clone().min().zip(numbers.max()) else {
+            bail!("cet enregistrement ne contient aucune image");
+        };
+        let found = match number {
+            Some(number) => timeline
+                .frames
+                .iter()
+                .position(|frame| frame.number == number),
+            None => (0..timeline.frames.len())
+                .rev()
+                .max_by_key(|&frame| timeline.frames[frame].work_ns()),
+        };
+        let Some(index) = found else {
+            bail!(
+                "image {} absente : les images vont de {first} à {last}",
+                number.unwrap_or_default()
+            );
+        };
+        let frame = &timeline.frames[index];
+        let mut counters = counters_by_slice(recording, timeline);
+        let lines = timeline
+            .slices
+            .iter()
+            .enumerate()
+            .skip(frame.root)
+            .take_while(|(_, slice)| slice.frame == Some(index))
+            .map(|(place, slice)| FrameLine {
+                depth: slice.depth,
+                key: key_of(recording, slice.name).to_string(),
+                offset_ns: slice.start_ns.saturating_sub(frame.start_ns),
+                duration_ns: slice.duration_ns,
+                self_ns: slice.self_ns,
+                counters: counters.remove(&place).unwrap_or_default(),
+            })
+            .collect();
+        Ok(FrameView {
+            number: frame.number,
+            tick: tick_of(recording, timeline, &timeline.slices[frame.root]),
+            work_ns: frame.work_ns(),
+            duration_ns: frame.duration_ns,
+            lines,
+        })
+    }
 }
 
 pub struct Calls {
@@ -733,6 +949,67 @@ mod tests {
             }
         );
         assert_eq!(report.items.len(), 1);
+    }
+
+    #[test]
+    fn an_unknown_span_suggests_its_neighbours() {
+        let recording = sample::recording();
+        let timeline = Timeline::of(&recording);
+        let error = |key| {
+            SpanDetail::of(&recording, &timeline, key)
+                .unwrap_err()
+                .to_string()
+        };
+        assert_eq!(
+            error("rendu.horizons"),
+            "portée inconnue : rendu.horizons ; portées proches : rendu.horizon, \
+             rendu.interface, rendu.monde, rendu.terrain, rendu.texte, rendu.texture"
+        );
+        assert!(error("son").contains("portées connues : image, image.attente, "));
+    }
+
+    #[test]
+    fn a_span_is_detailed_under_each_of_its_parents() {
+        let recording = sample::recording();
+        let timeline = Timeline::of(&recording);
+        let text = SpanDetail::of(&recording, &timeline, "rendu.texte").unwrap();
+        assert_eq!(text.paths.len(), 2);
+        let terrain = SpanDetail::of(&recording, &timeline, "rendu.terrain").unwrap();
+        let terrain = &terrain.paths[0];
+        assert_eq!(terrain.histogram.len(), 10);
+        assert_eq!(terrain.histogram[0].count, 120);
+        assert_eq!(terrain.histogram[9].count, 1);
+        assert_eq!(terrain.worst.len(), 10);
+        assert_eq!(terrain.worst[0].frame, 62);
+        let children: Vec<&str> = terrain.children.iter().map(Item::key).collect();
+        assert_eq!(children, ["rendu.horizon", "rendu.texture"]);
+    }
+
+    #[test]
+    fn the_worst_frame_can_be_asked_by_name() {
+        let recording = sample::recording();
+        let timeline = Timeline::of(&recording);
+        let worst = FrameView::of(&recording, &timeline, None).unwrap();
+        assert_eq!(
+            worst,
+            FrameView::of(&recording, &timeline, Some(62)).unwrap()
+        );
+        assert_eq!((worst.number, worst.tick), (62, Some(62)));
+        assert_eq!(worst.work_ns, 21_000_000);
+        assert_eq!(worst.lines[0].key, "image");
+        assert!(worst.lines.is_sorted_by_key(|line| line.offset_ns));
+    }
+
+    #[test]
+    fn a_missing_frame_gives_the_available_range() {
+        let recording = sample::recording();
+        let error = FrameView::of(&recording, &Timeline::of(&recording), Some(999)).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "image 999 absente : les images vont de 1 à 121"
+        );
+        let empty = sample::without_frames();
+        assert!(FrameView::of(&empty, &Timeline::of(&empty), None).is_err());
     }
 
     #[test]

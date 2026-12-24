@@ -1,8 +1,11 @@
 use std::collections::HashSet;
 
-use super::report::{CounterValue, Finding, Item, Reason, Report};
+use super::report::{
+    Class, Counter, CounterValue, Finding, FrameView, Item, PathDetail, Reason, Report, SpanDetail,
+};
 
 const MAX_LINES: usize = 100;
+const BAR_WIDTH: usize = 40;
 const FOLD_SHARE: f64 = 0.005;
 const FOLD_MAX_NS: u64 = 1_000_000;
 const KNOWN_INFO: [&str; 10] = [
@@ -473,16 +476,20 @@ fn tracks(report: &Report) -> Vec<String> {
     lines
 }
 
+fn printed(lines: &[String]) -> String {
+    lines
+        .iter()
+        .map(|line| format!("{}\n", line.trim_end()))
+        .collect()
+}
+
 fn joined(mut lines: Vec<String>) -> String {
     if lines.len() > MAX_LINES {
         let hidden = lines.len() - MAX_LINES + 1;
         lines.truncate(MAX_LINES - 1);
         lines.push(format!("... {hidden} lignes de plus, voir --json"));
     }
-    lines
-        .iter()
-        .map(|line| format!("{}\n", line.trim_end()))
-        .collect()
+    printed(&lines)
 }
 
 pub fn report(report: &Report) -> String {
@@ -506,6 +513,130 @@ pub fn report(report: &Report) -> String {
     lines.extend(fitted_table(report, room));
     lines.extend(tail);
     joined(lines)
+}
+
+fn values(counters: &[CounterValue]) -> String {
+    counters
+        .iter()
+        .map(|counter| format!("{} {}", counter.key, thousands(counter.value)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn bars(classes: &[Class]) -> Vec<String> {
+    let largest = classes.iter().map(|class| class.count).max().unwrap_or(0);
+    classes
+        .iter()
+        .map(|class| {
+            let width = (class.count * BAR_WIDTH).div_ceil(largest.max(1));
+            format!(
+                "    {:>9} - {:>9} ms  {:<BAR_WIDTH$}{:>6}",
+                ms(class.from_ns as f64, 3),
+                ms(class.to_ns as f64, 3),
+                "#".repeat(width),
+                thousands(class.count as u64)
+            )
+        })
+        .collect()
+}
+
+fn counter_detail(counter: &Counter) -> String {
+    let mut line = format!(
+        "    {:<30}{} {}/appel, {}/image, max {}",
+        counter.key,
+        amount(counter.call_mean),
+        counter.unit,
+        amount(counter.frame_mean),
+        thousands(counter.max)
+    );
+    if let Some(cost) = counter.unit_ns {
+        line.push_str(&format!(", {}", per_unit(cost, &counter.unit)));
+    }
+    line
+}
+
+fn path_detail(detail: &PathDetail) -> Vec<String> {
+    let item = &detail.item;
+    let stats = &item.stats;
+    let mut lines = vec![
+        item.path.join(" > "),
+        format!(
+            "{} sur {}, moy {} ms, p50 {}, p95 {}, p99 {}, max {}",
+            plural(item.calls as u64, "appel", "appels"),
+            plural(item.frames_present as u64, "image", "images"),
+            ms(stats.mean_ns, 3),
+            ms(stats.p50_ns as f64, 3),
+            ms(stats.p95_ns as f64, 3),
+            ms(stats.p99_ns as f64, 3),
+            ms(stats.max_ns as f64, 3),
+        ),
+        "  durées".to_string(),
+    ];
+    lines.extend(bars(&detail.histogram));
+    lines.push("  pires appels".to_string());
+    lines.extend(detail.worst.iter().map(|call| {
+        format!(
+            "    {:<26}{:>9} ms   propre {:>9} ms   {}",
+            place(call.frame, call.tick),
+            ms(call.duration_ns as f64, 3),
+            ms(call.self_ns as f64, 3),
+            values(&call.counters)
+        )
+    }));
+    if !detail.children.is_empty() {
+        lines.push("  enfants directs".to_string());
+        lines.extend(detail.children.iter().map(|child| {
+            format!(
+                "    {:<30}{}, {} ms par image, max {} ms",
+                child.key(),
+                plural(child.calls as u64, "appel", "appels"),
+                ms(child.frame_mean_ns, 3),
+                ms(child.stats.max_ns as f64, 3)
+            )
+        }));
+    }
+    if !item.counters.is_empty() {
+        lines.push("  compteurs".to_string());
+        lines.extend(item.counters.iter().map(counter_detail));
+    }
+    lines
+}
+
+pub fn span(detail: &SpanDetail) -> String {
+    let lines: Vec<String> = detail
+        .paths
+        .iter()
+        .map(path_detail)
+        .collect::<Vec<_>>()
+        .join(&String::new());
+    printed(&lines)
+}
+
+pub fn frame(view: &FrameView) -> String {
+    let mut lines = vec![
+        format!(
+            "{}   travail {} ms   durée {} ms",
+            place(view.number, view.tick),
+            ms(view.work_ns as f64, 3),
+            ms(view.duration_ns as f64, 3)
+        ),
+        String::new(),
+        format!(
+            "{:<36}{:>10}{:>10}{:>11}   compteurs",
+            "portée", "début ms", "durée ms", "propre ms"
+        ),
+    ];
+    lines.extend(view.lines.iter().map(|line| {
+        let name = format!("{}{}", "  ".repeat(usize::from(line.depth)), line.key);
+        format!(
+            "{name:<35} {:>10}{:>10}{:>11}   {}",
+            ms(line.offset_ns as f64, 3),
+            ms(line.duration_ns as f64, 3),
+            ms(line.self_ns as f64, 3),
+            values(&line.counters)
+        )
+    }));
+    printed(&lines)
 }
 
 #[cfg(test)]
@@ -562,6 +693,54 @@ mod tests {
         assert!(!text.contains("A regarder"), "{text}");
         assert!(!text.contains("poste  "), "{text}");
     }
+
+    #[test]
+    fn a_span_reads_with_its_histogram_and_worst_calls() {
+        let recording = sample::recording();
+        let timeline = Timeline::of(&recording);
+        let detail = SpanDetail::of(&recording, &timeline, "simulation.placement").unwrap();
+        assert_eq!(super::span(&detail), EXPECTED_SPAN);
+    }
+
+    #[test]
+    fn a_frame_reads_as_a_tree_in_time_order() {
+        let recording = sample::recording();
+        let timeline = Timeline::of(&recording);
+        let view = FrameView::of(&recording, &timeline, Some(62)).unwrap();
+        assert_eq!(frame(&view), EXPECTED_FRAME);
+    }
+
+    const EXPECTED_SPAN: &str = r#"image > image.ticks > simulation.tick > simulation.placement
+1 appel sur 1 image, moy 12,000 ms, p50 12,000, p95 12,000, p99 12,000, max 12,000
+  durées
+       12,000 -    12,000 ms  ########################################     1
+  pires appels
+    image 62, tick 62            12,000 ms   propre    12,000 ms   simulation.colonnes 40 960
+  compteurs
+    simulation.colonnes           40 960 colonnes/appel, 339/image, max 40 960, 293 ns/colonne
+"#;
+
+    const EXPECTED_FRAME: &str = r#"image 62, tick 62   travail 21,000 ms   durée 31,000 ms
+
+portée                                début ms  durée ms  propre ms   compteurs
+image                                    0,000    31,000      0,045
+  image.entrees                          0,000     0,050      0,050
+  image.ticks                            0,050    12,900      0,050   image.ticks_joues 1
+    simulation.tick                      0,050    12,850      0,350
+      simulation.monde                   0,050     0,500      0,500   simulation.visitees 5 000
+      simulation.placement               0,550    12,000     12,000   simulation.colonnes 40 960
+  image.camera                          12,950     0,005      0,005
+  rendu.terrain                         12,955     7,800      0,200
+    rendu.horizon                       12,955     0,600      0,600   rendu.colonnes 1 280
+    rendu.texture                       13,555     7,000      7,000
+  rendu.monde                           20,755     0,050      0,042
+    rendu.texte                         20,755     0,008      0,008
+  rendu.interface                       20,805     0,080      0,050
+    rendu.texte                         20,805     0,030      0,030
+  reseau.tour                           20,885     0,040      0,040
+  image.presentation                    20,925    10,030      0,030
+    image.attente                       20,925    10,000     10,000
+"#;
 
     #[test]
     fn the_text_report_reads_as_documented() {
