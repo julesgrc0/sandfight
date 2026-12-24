@@ -604,20 +604,40 @@ flowchart LR
 
 ### Vie de l'application et partie en ligne
 
-En arrière-plan, le son est coupé et la boucle de jeu s'arrête (Android : dès la perte du focus, par exemple le volet des notifications ; iOS : au passage en arrière-plan), donc la session réseau n'est plus traitée.
+En arrière-plan, la boucle de jeu s'arrête et le son est coupé, donc la session réseau n'est plus traitée. Les moments exacts diffèrent :
+
+- Android : la boucle s'arrête dès la perte du focus (`APP_CMD_LOST_FOCUS`, par exemple le volet des notifications ou une boîte du système), le son n'est coupé qu'à la mise en pause de l'activité (`APP_CMD_PAUSE`) et revient à `APP_CMD_RESUME`. Une simple perte de focus laisse donc finir les sons déjà lancés (lu dans le code, non essayé).
+- iOS : la boucle et le son sont arrêtés au passage en arrière-plan et reprennent au retour au premier plan. Une interruption qui rend seulement l'application inactive (centre de contrôle, notifications) n'est pas traitée : le jeu et le son continuent.
 
 - Hôte en arrière-plan : la partie est suspendue pour tous. Un invité qui ne reçoit rien pendant 15 s (`HOST_SILENCE_MS`) en construction ou en jeu quitte la partie ; un retour de l'hôte avant ce délai la reprend.
 - Invité en arrière-plan : la partie continue chez les autres. Au retour il rattrape si la connexion a tenu ; si elle est perdue, l'hôte le retire.
 - iOS suspend le processus peu après le passage en arrière-plan : la connexion peut alors tomber. Ces cas n'ont pas été essayés sur des appareils.
 
+### Liens d'invitation
+
+Un lien `sf://join/CODE` reçu par l'application mobile, au démarrage ou pendant qu'elle tourne, suit `links.rs` :
+
+- joueur dans un salon ou une partie, lien du même code et du même serveur : rien ;
+- joueur dans un salon, une partie, une construction ou un bac à sable avec partie, autre lien : une question propose "Rejoindre" ou "Rester" (Échap et Retour valent "Rester"). Rien n'est quitté avant la réponse, la session en ligne reste traitée et un nouveau lien remplace le précédent. Un salon invité ne passe à la partie lancée par l'hôte qu'après la réponse ;
+- serveur de signalisation différent du serveur par défaut : l'écran Rejoindre est prérempli sans connexion, qui demande un appui sur "Rejoindre" ;
+- sinon : le salon est rejoint directement.
+
+Sur ordinateur et sur le web, le lien de démarrage rejoint directement.
+
+### Clavier
+
+Quand le système referme le clavier d'iOS, `ios.rs` arrête la saisie (`SDL_EVENT_SCREEN_KEYBOARD_HIDDEN`) pour que le champ puisse être rouvert. Le passage d'un champ à un autre garde le clavier.
+
 ### Contrôles
 
-- `.github/workflows/mobile.yml` : sur Android, construction, tests Gradle, puis `mobile/android/smoke.sh` sur émulateur ; sur iOS (macos-26), application du simulateur, `mobile/ios/smoke.sh` (démarrage, paysage, arrière-plan et retour, lien d'invitation, journal sans panique), puis ipa.
+- `.github/workflows/mobile.yml` : filtré sur les chemins utiles aux applications, relançable à la main. Sur Android (hors pose d'étiquette), construction, tests Gradle, puis `mobile/android/smoke.sh` sur émulateur ; sur iOS (macos-26 ; main, à la demande ou pull request étiquetée `ios`), application du simulateur, `mobile/ios/smoke.sh` (démarrage, paysage, arrière-plan et retour, lien d'invitation, ouverture à froid par le lien, journal sans panique), puis ipa.
+- `crates/sf-app/tests/android_smoke.rs` recalcule les positions touchées par `mobile/android/smoke.sh` pour toute marge basse de 0 à 48. Le scénario Android vérifie aussi que le texte saisi apparaît dans le champ ; le scénario iOS ne peut pas taper dans le simulateur et ne le vérifie pas.
 - `.github/workflows/release.yml` : APK et ipa dans des travaux séparés ; leur échec n'empêche ni les archives de bureau ni les pages. Les étapes d'outillage sont partagées dans `.github/actions/`.
 
 ### Limites connues
 
 - Partie en ligne : voir ci-dessus, l'hôte doit rester au premier plan.
+- Android : au passage en arrière-plan, raylib détache le contexte OpenGL ES sans le détruire. Si le système le détruit quand même, les textures et les shaders ne sont pas recréés : l'affichage reste faux jusqu'au redémarrage de l'application.
 - iOS : la touche de validation du clavier affiche "retour" et non "Terminé" ; pas d'appui long pour coller.
 - iOS : miniaudio ouvre la session audio en `PlayAndRecord` : le son devrait ignorer l'interrupteur silencieux et interrompre la musique d'autres applications (lu dans le code, non essayé).
 - Le lien copié depuis une application est le lien web ; l'ouvrir lance le navigateur. Seul `sf://join/CODE` ouvre l'application.
