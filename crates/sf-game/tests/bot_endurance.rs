@@ -276,7 +276,7 @@ fn drawn_from(seed: u64) -> Scenario {
 
 #[test]
 fn bots_never_throw_a_unit_away() {
-    let scenarios: Vec<Scenario> = [40083, 40115, 40194, 40198, 40312]
+    let scenarios: Vec<Scenario> = [40083, 40115, 40194, 40198, 40312, 50058]
         .into_iter()
         .map(drawn_from)
         .collect();
