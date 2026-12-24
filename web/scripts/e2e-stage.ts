@@ -815,19 +815,6 @@ async function leftFullscreen() {
 	await context.close();
 }
 
-await servedViewport();
-await shrunkContainer();
-await pinch();
-await leftFullscreen();
-await phone();
-await nearlySquare();
-await desktop();
-await desktopRelease();
-await phoneKeyboard();
-await phoneLifts();
-await diagnosticMode();
-await desktopFields();
-
 const WHEEL_AT = { x: 700, y: 450 };
 
 async function wheeled(page: Page, delta: number, times: number): Promise<Buffer> {
@@ -918,7 +905,30 @@ async function desktopWheel() {
 	await context.close();
 }
 
-await desktopWheel();
+const scenarios = [
+	servedViewport,
+	shrunkContainer,
+	pinch,
+	leftFullscreen,
+	phone,
+	nearlySquare,
+	desktop,
+	desktopRelease,
+	phoneKeyboard,
+	phoneLifts,
+	diagnosticMode,
+	desktopFields,
+	desktopWheel,
+];
+const wanted = process.argv.slice(2);
+const unknown = wanted.filter((name) => !scenarios.some((scenario) => scenario.name === name));
+if (unknown.length > 0) {
+	await browser.close();
+	throw new Error(`scenario inconnu : ${unknown.join(', ')}`);
+}
+for (const scenario of scenarios) {
+	if (wanted.length === 0 || wanted.includes(scenario.name)) await scenario();
+}
 
 await browser.close();
 if (failures.length > 0) {
