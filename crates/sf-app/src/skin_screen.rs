@@ -6,7 +6,11 @@ use sf_assets::Team;
 use sf_assets::skin::{Headgear, Outfit, Skin, Visor};
 
 pub const WIDE_ZOOM: i32 = 3;
-pub const COMPACT_ZOOM: i32 = 2;
+const ICON_SLOT: i32 = 6 + 16;
+pub const SHUFFLE_LABEL: &str = "Aléatoire";
+pub const COMPACT_SHUFFLE_WIDTH: i32 = 88;
+const COMPACT_CAPTION_WIDTH: i32 = 170;
+const COMPACT_ZOOM: i32 = 2;
 const CARD_WIDTH: i32 = 380;
 const PREVIEW_COLUMN: i32 = 64;
 const CARD_PAD: i32 = 8;
@@ -138,7 +142,8 @@ fn compact_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
     let gap = metrics.gap() * scale;
     let plan = compact_plan(screen, metrics, false, true);
     let body = plan.body;
-    let left = body.w / 4;
+    let options = COMPACT_CAPTION_WIDTH * scale + 2 * (button + gap);
+    let left = (body.w / 4).max((COMPACT_SHUFFLE_WIDTH * scale).min(body.w - 2 * gap - options));
     let right_x = body.x + left + 2 * gap;
     let right_width = body.w - left - 2 * gap;
     let mut swatches = Vec::new();
@@ -248,6 +253,39 @@ fn wide_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
         ),
         shuffle: bottom(0),
         confirm: bottom(2),
+    }
+}
+
+pub fn icon_side_label<'a>(
+    label: &'a str,
+    button: &Rect,
+    metrics: MenuMetrics,
+    text_width: i32,
+) -> &'a str {
+    let inset = metrics.text_pad().max(ICON_SLOT) * metrics.scale;
+    if text_width <= button.w - 2 * inset {
+        label
+    } else {
+        ""
+    }
+}
+
+impl SkinLayout {
+    pub fn shifted(mut self, dx: i32, dy: i32) -> SkinLayout {
+        let moved = |rect: Rect| rect.shifted(dx, dy);
+        self.card = self.card.map(moved);
+        self.title = moved(self.title);
+        self.back = moved(self.back);
+        self.preview = moved(self.preview);
+        self.swatches = self.swatches.map(moved);
+        for row in &mut self.rows {
+            row.previous = moved(row.previous);
+            row.label = moved(row.label);
+            row.next = moved(row.next);
+        }
+        self.shuffle = moved(self.shuffle);
+        self.confirm = moved(self.confirm);
+        self
     }
 }
 

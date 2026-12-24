@@ -22,17 +22,21 @@ pub mod controls;
 pub mod cues;
 pub mod deeplink;
 pub mod dev;
+pub mod dialog;
 pub mod draw_stats;
 pub mod effects;
 pub mod escape;
+pub mod fast_forward;
 pub mod fit;
 #[cfg(test)]
 mod fit_audit;
 pub mod follow;
+pub mod framing;
 pub mod gamepad;
 pub mod general_settings;
 pub mod gfx;
 pub mod graphics;
+pub mod hardware;
 pub mod home;
 pub mod hotseat;
 pub mod hud;
@@ -43,6 +47,7 @@ pub mod key_names;
 pub mod keymap;
 pub mod launch_log;
 pub mod layout;
+pub mod links;
 pub mod liquids;
 pub mod look;
 pub mod match_source;
@@ -50,13 +55,17 @@ pub mod menu_plan;
 pub mod nav;
 pub mod net_backend;
 pub mod online;
+pub mod pad_needs;
+pub mod parachute;
 pub mod particles;
+pub mod platform;
 pub mod quick_chat;
 pub mod reactions;
 pub mod reactions_view;
 pub mod resize;
 pub mod reveal;
 pub mod ripples;
+pub mod safe_layout;
 pub mod sandbox;
 pub mod scene_view;
 pub mod scenery;
@@ -74,6 +83,7 @@ pub mod sprites;
 pub mod stats;
 #[cfg(test)]
 mod test_game;
+pub mod text_bridge;
 pub mod theme;
 pub mod time_shader;
 pub mod time_view;
@@ -94,7 +104,7 @@ pub mod window_guard;
 pub fn run() {
     #[cfg(not(target_os = "emscripten"))]
     {
-        env_logger::init();
+        let _ = env_logger::try_init();
         deeplink::register_scheme();
         let arguments: Vec<String> = std::env::args().skip(1).collect();
         if let Some(seconds) = bench::parse_seconds(&arguments) {
@@ -102,19 +112,18 @@ pub fn run() {
             return;
         }
         let mut app = app::App::new();
-        if let Some(link) = deeplink::launch_link(&arguments) {
-            app.open_join_link(&link);
-        }
+        app.follow_launch_link();
         while !app.rl.window_should_close() && !app.quit_requested() {
-            app.frame();
+            if platform::begin_frame() {
+                app.frame();
+            }
         }
     }
     #[cfg(target_os = "emscripten")]
     {
         let mut app = app::App::new();
-        if let Some(link) = web::web_launch_link() {
-            app.open_join_link(&link);
-        }
+        app.follow_launch_link();
         web::start(app);
     }
 }
+pub mod zoom_sensitivity;

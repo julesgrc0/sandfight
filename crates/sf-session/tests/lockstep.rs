@@ -536,7 +536,8 @@ fn peers_agree_with_every_new_weapon() {
         let unit = watch.host().active_unit().unwrap();
         let stock = watch.stock(unit, weapon);
         watch.use_weapon(weapon);
-        assert_eq!(watch.stock(unit, weapon), stock - 1, "{weapon:?}");
+        let spent = if stock < 0 { stock } else { stock - 1 };
+        assert_eq!(watch.stock(unit, weapon), spent, "{weapon:?}");
         watch.run(AFTERMATH_TICKS);
         watch.assert_identical();
         assert!(watch.compared >= 20, "{weapon:?}");

@@ -1,6 +1,6 @@
 # Sand Fight
 
-Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art et en pair-à-pair. Rust + raylib, pour le Web (wasm), macOS, Windows et Linux.
+Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art et en pair-à-pair. Rust + raylib, pour le Web (wasm), macOS, Windows, Linux, Android et iOS.
 
 - Architecture et mécanismes : [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - Performances (rapport et objectifs) : [docs/PERF.md](docs/PERF.md)
@@ -18,6 +18,8 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `crates/sf-assets` | sprites, sons, polices |
 | `crates/sf-app` | le jeu (raylib) |
 | `crates/sf-signal` | serveur de signalisation compatible PeerJS |
+| `crates/sf-android` | bibliothèque chargée par l'application Android |
+| `mobile/android`, `mobile/ios` | projet Gradle, ressources iOS et scénarios de démarrage |
 | `xtask` | tâches de développement |
 
 ## Commandes
@@ -32,6 +34,48 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `cargo test --workspace` | lance tous les tests |
 | `cargo bench -p sf-sim` | benchmarks de la simulation |
 
+## Android et iOS
+
+Les publications (tags `v*`) joignent `sandfight-android.apk` et `sandfight-ios-unsigned.ipa`. L'architecture et les limites connues sont décrites dans la section "Applications mobiles" de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+### Android (8.0 ou plus)
+
+Installer l'APK publié : le télécharger sur l'appareil, puis autoriser l'installation depuis le navigateur quand Android le demande.
+
+Construire :
+
+- prérequis : JDK 21, Gradle 8.14.3 (dans le `PATH`, ou chemin dans `GRADLE`), CMake, SDK Android `platforms;android-36`, `build-tools;36.0.0` et `ndk;29.0.14206865`, `ANDROID_HOME` défini (ou `ANDROID_NDK_HOME`) ;
+- cibles Rust : `rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android` ;
+- `cargo xtask mobile android --release` produit `target/dist/sandfight-android.apk` (sans `--release` : version de débogage) ;
+- installer sur un appareil en débogage USB : `adb install -r target/dist/sandfight-android.apk`.
+
+Signature : sans variables, l'APK (version de débogage comprise) est signé avec la clé publique versionnée dans le dépôt, `mobile/android/public.keystore` (alias `sandfight`, mot de passe `sandfight`). Chaque publication s'installe donc par-dessus la précédente, sans désinstaller. Cette clé est publique : n'importe qui peut signer un APK que le téléphone acceptera comme mise à jour, il faut donc ne télécharger que depuis les publications du dépôt. Passer plus tard à une clé privée demandera de désinstaller l'application une seule fois (les réglages sont perdus). Pour une clé à soi, définir `SANDFIGHT_KEYSTORE` (chemin du magasin, absolu ou relatif à la racine du dépôt), `SANDFIGHT_KEYSTORE_PASSWORD`, `SANDFIGHT_KEY_ALIAS` et `SANDFIGHT_KEY_PASSWORD` ; elle signe alors la version release. Pour les publications, les secrets du dépôt sont `SANDFIGHT_KEYSTORE_BASE64` (le magasin encodé en base64), `SANDFIGHT_KEYSTORE_PASSWORD`, `SANDFIGHT_KEY_ALIAS` et `SANDFIGHT_KEY_PASSWORD`. Sans aucun de ces secrets, la publication est signée avec la clé publique du dépôt ; si une partie seulement est définie, la publication Android échoue en nommant ceux qui manquent.
+
+### iOS et iPadOS (16.0 ou plus)
+
+Le plus simple est de jouer dans le navigateur. Le paquet publié n'est pas signé : il ne s'installe qu'après signature avec son propre compte Apple.
+
+Construire (macOS avec Xcode) :
+
+- cibles Rust : `rustup target add aarch64-apple-ios aarch64-apple-ios-sim` ;
+- `cargo xtask mobile ios --release` produit `target/dist/sandfight-ios-unsigned.ipa` ;
+- `cargo xtask mobile ios --simulator` produit `target/ios/iphonesimulator/Sand Fight.app`, à installer avec `xcrun simctl install booted "target/ios/iphonesimulator/Sand Fight.app"` ;
+- SDL3 est téléchargée depuis ses publications GitHub et vérifiée par SHA-256.
+
+Signer et installer (procédures non essayées sur un appareil) :
+
+- avec un outil de signature personnelle tel que AltStore ou Sideloadly, qui prend l'ipa et un identifiant Apple ;
+- ou à la main : obtenir avec Xcode un certificat de développement et un profil d'approvisionnement pour un identifiant d'application à soi (le reporter dans `mobile/ios/Info.plist` puis reconstruire), décompresser l'ipa, copier le profil en `Payload/Sand Fight.app/embedded.mobileprovision`, signer avec `codesign` le cadre `SDL3.framework` puis l'application avec les droits du profil, recompresser `Payload` et installer avec `xcrun devicectl device install app` ;
+- avec un compte Apple gratuit, la signature expire après 7 jours.
+
+### Contrôles GitHub
+
+Le workflow `mobile` démarre sur main et sur les pull requests quand un fichier de `crates/`, `mobile/`, `xtask/`, `.cargo/`, `.github/actions/`, `Cargo.toml`, `Cargo.lock` ou le workflow lui-même change, et à la demande (Actions > mobile > Run workflow).
+
+- Le travail `android` construit l'APK, lance les tests Gradle et un scénario sur émulateur.
+- Le travail `ios` construit l'application, lance un scénario sur simulateur et construit l'ipa. Il tourne sur main, à la demande, et sur une pull request seulement si elle porte l'étiquette `ios`. Poser cette étiquette lance le travail `ios` sans relancer `android`.
+- Les captures et journaux sont en artefacts.
+
 ## Site web
 
 Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il est reconstruit à chaque modification sur main et à chaque release (workflow `pages`).
@@ -40,12 +84,16 @@ Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il e
 - Windows : `irm https://<owner>.github.io/<repo>/ps.txt | iex`
 - `cargo xtask site --release` construit le jeu web et le site dans `web/build` ; `BASE_PATH`, `PUBLIC_SITE_URL` et `PUBLIC_GITHUB_REPO` règlent le chemin de base et les liens.
 - Crédits des ressources open source : page `https://<owner>.github.io/<repo>/credits`, données dans `web/src/lib/credits.ts`.
+- La section d'installation propose l'APK et le navigateur sur téléphone ; le site lit la dernière publication au moment de sa construction et n'affiche un lien mobile que si le fichier y figure.
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
+- Sur téléphone, la page de jeu demande la rotation en portrait, ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir ARCHITECTURE).
+- Contrôle de la page avec le vrai jeu : `cargo xtask site --release`, puis dans web/ `bun run preview`, `bun run test:e2e` et `bun run test:stage` (la CI les lance ; navigateur : `bunx playwright install --with-deps chromium`).
 
 ## Rejoindre une partie
 
 - Code : l'hôte affiche un code de six caractères ; dans En ligne puis "Rejoindre", saisissez-le (minuscules et espaces acceptés).
 - Lien : "Copier le lien" donne `sf://join/CODE` sur ordinateur et `#join=CODE` sur le web ; le coller dans "Rejoindre" fonctionne, et ouvrir le lien lance le jeu et rejoint directement. Un second lancement démarre une nouvelle instance qui rejoint.
+- Application mobile : un lien reçu pendant une partie demande confirmation avant de la quitter, et un lien qui désigne un autre serveur de signalisation remplit seulement l'écran Rejoindre.
 - Serveur de signalisation : `SF_SIGNAL=hote:port` sur ordinateur, ou `?signal=hote:port` dans l'adresse de la page web, remplace le serveur public ; le lien copié porte alors `?s=` ou `&s=` avec ce serveur.
 
 ## Commandes de combat
@@ -64,3 +112,4 @@ Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il e
 | Déplacer la caméra | glisser avec le bouton droit |
 | Zoom | molette |
 | Pause | Échap |
+| Spectateur : vitesse x1 à x4 | touches 1 à 4, ou haut et bas (partie locale sans unité humaine vivante) |

@@ -1,7 +1,6 @@
 use anyhow::{Result, bail};
 
-pub const USAGE: &str =
-    "usage : cargo xtask <ci | web [--release] | sheets | package | site [--release]>";
+pub const USAGE: &str = "usage : cargo xtask <ci | web [--release] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release]>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -10,6 +9,9 @@ pub enum Command {
     Sheets,
     Package,
     Site { release: bool },
+    AndroidLibs { release: bool },
+    Android { release: bool },
+    Ios { simulator: bool, release: bool },
 }
 
 pub fn parse(args: &[String]) -> Result<Command> {
@@ -22,8 +24,24 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["site", "--release"] => Ok(Command::Site { release: true }),
         ["web"] => Ok(Command::Web { release: false }),
         ["web", "--release"] => Ok(Command::Web { release: true }),
+        ["mobile", "android"] => Ok(Command::Android { release: false }),
+        ["mobile", "android", "--release"] => Ok(Command::Android { release: true }),
+        ["mobile", "android-libs"] => Ok(Command::AndroidLibs { release: false }),
+        ["mobile", "android-libs", "--release"] => Ok(Command::AndroidLibs { release: true }),
+        ["mobile", "ios", flags @ ..] => ios(flags),
         _ => bail!("{USAGE}"),
     }
+}
+
+fn ios(flags: &[&str]) -> Result<Command> {
+    let (simulator, release) = match flags {
+        [] => (false, false),
+        ["--simulator"] => (true, false),
+        ["--release"] => (false, true),
+        ["--simulator", "--release"] => (true, true),
+        _ => bail!("{USAGE}"),
+    };
+    Ok(Command::Ios { simulator, release })
 }
 
 #[cfg(test)]
@@ -55,6 +73,38 @@ mod tests {
             parse(&args("web --release")).unwrap(),
             Command::Web { release: true }
         );
+        assert_eq!(
+            parse(&args("mobile android-libs")).unwrap(),
+            Command::AndroidLibs { release: false }
+        );
+        assert_eq!(
+            parse(&args("mobile android-libs --release")).unwrap(),
+            Command::AndroidLibs { release: true }
+        );
+        assert_eq!(
+            parse(&args("mobile android")).unwrap(),
+            Command::Android { release: false }
+        );
+        assert_eq!(
+            parse(&args("mobile android --release")).unwrap(),
+            Command::Android { release: true }
+        );
+    }
+
+    #[test]
+    fn parses_the_ios_command() {
+        for (line, simulator, release) in [
+            ("mobile ios", false, false),
+            ("mobile ios --simulator", true, false),
+            ("mobile ios --release", false, true),
+            ("mobile ios --simulator --release", true, true),
+        ] {
+            assert_eq!(
+                parse(&args(line)).unwrap(),
+                Command::Ios { simulator, release },
+                "{line}"
+            );
+        }
     }
 
     #[test]
@@ -67,6 +117,12 @@ mod tests {
             "ci extra",
             "package --release",
             "site --fast",
+            "mobile",
+            "mobile ios-libs",
+            "mobile ios --fast",
+            "mobile ios --release --simulator",
+            "mobile android-libs --fast",
+            "mobile android --fast",
         ] {
             assert!(parse(&args(line)).is_err(), "{line}");
         }

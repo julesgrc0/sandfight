@@ -8,10 +8,18 @@ export type Download = {
 	size: number | null;
 };
 
+export type MobileKey = 'android' | 'ios';
+
+export type MobilePackage = {
+	url: string;
+	size: number | null;
+};
+
 export type Downloads = {
 	tag: string | null;
 	publishedAt: string | null;
 	items: Download[];
+	mobile: Record<MobileKey, MobilePackage | null>;
 };
 
 type ReleaseAsset = { name?: unknown; browser_download_url?: unknown; size?: unknown };
@@ -25,12 +33,19 @@ export const targets: Target[] = [
 	{ os: 'windows', label: 'Windows', archive: 'sandfight-windows-x64.zip' }
 ];
 
+const mobileArchives: Record<MobileKey, string> = {
+	android: 'sandfight-android.apk',
+	ios: 'sandfight-ios-unsigned.ipa'
+};
+
+export const releasesPage = (repo: string): string =>
+	`https://github.com/${repo}/releases/latest`;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
 	typeof value === 'object' && value !== null;
 
 export const toDownloads = (repo: string, release: unknown): Downloads => {
-	const fallback = (archive: string) =>
-		`https://github.com/${repo}/releases/latest/download/${archive}`;
+	const fallback = (archive: string) => `${releasesPage(repo)}/download/${archive}`;
 	const body = isRecord(release) ? release : {};
 	const assets: ReleaseAsset[] = Array.isArray(body.assets) ? body.assets.filter(isRecord) : [];
 	const tag = typeof body.tag_name === 'string' ? body.tag_name : null;
@@ -44,7 +59,19 @@ export const toDownloads = (repo: string, release: unknown): Downloads => {
 		const size = asset && typeof asset.size === 'number' ? asset.size : null;
 		return { ...target, url, size };
 	});
-	return { tag, publishedAt, items };
+	const published = (archive: string): MobilePackage | null => {
+		const asset = assets.find((candidate) => candidate.name === archive);
+		if (!asset || typeof asset.browser_download_url !== 'string') return null;
+		return {
+			url: asset.browser_download_url,
+			size: typeof asset.size === 'number' ? asset.size : null
+		};
+	};
+	const mobile = {
+		android: published(mobileArchives.android),
+		ios: published(mobileArchives.ios)
+	};
+	return { tag, publishedAt, items, mobile };
 };
 
 export const fetchDownloads = async (
@@ -82,16 +109,20 @@ export const versionLabel = (downloads: Downloads): string | null => {
 	return date ? `Version ${downloads.tag} du ${date}` : `Version ${downloads.tag}`;
 };
 
-export type DetectedOs = 'macos' | 'linux' | 'windows' | 'other';
+export type DetectedOs = 'macos' | 'linux' | 'windows' | 'android' | 'ios' | 'other';
 
-export const detectOs = (platform: string, userAgent: string): DetectedOs => {
+export const detectOs = (platform: string, userAgent: string, touchPoints = 0): DetectedOs => {
 	const text = `${platform} ${userAgent}`.toLowerCase();
-	if (/android|iphone|ipad/.test(text)) return 'other';
+	if (/android/.test(text)) return 'android';
+	if (/iphone|ipad|ipod/.test(text)) return 'ios';
 	if (/win/.test(text)) return 'windows';
-	if (/mac/.test(text)) return 'macos';
+	if (/mac/.test(text)) return touchPoints > 1 ? 'ios' : 'macos';
 	if (/linux|x11|cros/.test(text)) return 'linux';
 	return 'other';
 };
 
 export const isHighlighted = (os: OsKey, detected: DetectedOs): boolean =>
 	detected === 'macos' ? os === 'macos-arm64' : os === detected;
+
+export const mobileOrder = (detected: DetectedOs): MobileKey[] =>
+	detected === 'ios' ? ['ios', 'android'] : ['android', 'ios'];

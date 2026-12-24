@@ -1,15 +1,20 @@
 use crate::anim::{BounceSpring, clamp01, lerp};
+use crate::fast_forward::RATES;
 use crate::gfx::{color, faded, mixed};
+use crate::hardware::Hardware;
 use crate::input::FrameInput;
 use crate::layout::Rect as ViewRect;
+use crate::spectator::BarHit;
 use crate::theme::theme;
 use crate::touch::{
     DpadState, FACE_CONTROLS, MouseButtonState, MouseFinger, PadContext, PadControl, PadLayout,
-    PadPart, PadVisibility, TouchFrame, TouchPoint, TouchTracker, real_input_used,
+    PadMemory, PadPart, PadParts, PadVisibility, TouchFrame, TouchPoint, TouchTracker,
+    real_input_used,
 };
 use crate::touch_settings::{PadOpacity, TouchControls};
 use crate::ui::UiResources;
 use crate::widget_style::{SHADOW, border, button_shadow};
+use crate::zoom_sensitivity::ZoomSensitivity;
 use raylib::prelude::*;
 use sf_assets::{Icon, Rgba};
 
@@ -110,7 +115,43 @@ impl PadAnim {
     }
 }
 
-#[cfg(target_os = "emscripten")]
+const BAR_SLOTS: usize = 3 + RATES.len();
+
+fn bar_slot(hit: BarHit) -> usize {
+    match hit {
+        BarHit::Previous => 0,
+        BarHit::Next => 1,
+        BarHit::Auto => 2,
+        BarHit::Speed(rate) => (2 + rate as usize).min(BAR_SLOTS - 1),
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct BarPresses {
+    slots: [PadSlot; BAR_SLOTS],
+    pointer: Option<BarHit>,
+}
+
+impl BarPresses {
+    pub fn update(&mut self, clicked: Option<BarHit>, down: bool, keys: &[BarHit], dt: f32) {
+        self.pointer = clicked.or(self.pointer).filter(|_| down);
+        let mut held = [false; BAR_SLOTS];
+        for hit in keys.iter().copied().chain(self.pointer) {
+            held[bar_slot(hit)] = true;
+        }
+        for (slot, held) in self.slots.iter_mut().zip(held) {
+            slot.update(held, dt);
+        }
+    }
+
+    pub fn press(&self, hit: BarHit) -> (f32, Option<f32>) {
+        let slot = &self.slots[bar_slot(hit)];
+        let ripple = slot.ripple_age.map(|age| clamp01(age / RIPPLE_SECONDS));
+        (slot.spring.value, ripple)
+    }
+}
+
+#[cfg(any(target_os = "emscripten", target_os = "android", target_os = "ios"))]
 fn read_points(rl: &RaylibHandle) -> Vec<TouchPoint> {
     (0..rl.get_touch_point_count())
         .map(|index| {
@@ -123,7 +164,7 @@ fn read_points(rl: &RaylibHandle) -> Vec<TouchPoint> {
         .collect()
 }
 
-#[cfg(not(target_os = "emscripten"))]
+#[cfg(not(any(target_os = "emscripten", target_os = "android", target_os = "ios")))]
 fn read_points(_rl: &RaylibHandle) -> Vec<TouchPoint> {
     Vec::new()
 }
@@ -132,19 +173,32 @@ pub struct PadSpec<'a> {
     pub layout: &'a PadLayout,
     pub blocked: Option<ViewRect>,
     pub fuse_seconds: u8,
+    pub digging: bool,
 }
 
 #[derive(Default)]
 pub struct TouchRuntime {
     tracker: TouchTracker,
     visibility: PadVisibility,
+    hardware: Hardware,
     mouse: MouseFinger,
     shown: bool,
     frame: TouchFrame,
     anim: PadAnim,
+    memory: PadMemory,
 }
 
 impl TouchRuntime {
+    pub fn new(coarse: bool) -> TouchRuntime {
+        let mut runtime = TouchRuntime::default();
+        runtime.visibility.set_coarse(coarse);
+        runtime
+    }
+
+    pub fn set_hardware(&mut self, hardware: Hardware) {
+        self.hardware = hardware;
+    }
+
     pub fn read(
         &mut self,
         rl: &RaylibHandle,
@@ -154,6 +208,7 @@ impl TouchRuntime {
     ) -> &TouchFrame {
         if pad.is_none() {
             self.anim = PadAnim::default();
+            self.memory = PadMemory::default();
         }
         let mut points = read_points(rl);
         match pad.as_ref().filter(|_| points.is_empty()) {
@@ -165,7 +220,7 @@ impl TouchRuntime {
                 };
                 let on_pad = spec
                     .layout
-                    .hit(input.mouse, spec.blocked.as_ref())
+                    .hit(input.mouse, spec.blocked.as_ref(), spec.digging)
                     .is_some();
                 points.extend(self.mouse.update(controls, button, on_pad));
             }
@@ -173,21 +228,30 @@ impl TouchRuntime {
         }
         let touching = !points.is_empty();
         let real_input = !touching && real_input_used(input);
-        self.shown = self
-            .visibility
-            .update(controls, touching, real_input, rl.get_time());
+        self.shown =
+            self.visibility
+                .update(controls, touching, real_input, self.hardware, rl.get_time());
         let context = pad.filter(|_| self.shown).map(|spec| PadContext {
             layout: spec.layout,
             blocked: spec.blocked,
             fuse_seconds: spec.fuse_seconds,
+            digging: spec.digging,
         });
         self.frame = self.tracker.update(&points, context.as_ref());
         self.frame.apply(input);
         &self.frame
     }
 
+    pub fn absorbing(&mut self, now: f64, shown: PadParts) -> PadParts {
+        self.memory.absorbing(now, shown)
+    }
+
     pub fn shown(&self) -> bool {
         self.shown
+    }
+
+    pub fn set_zoom_sensitivity(&mut self, sensitivity: ZoomSensitivity) {
+        self.tracker.set_zoom_sensitivity(sensitivity);
     }
 
     pub fn frame(&self) -> &TouchFrame {
@@ -612,61 +676,64 @@ fn legend_top(disc: &Disc, thickness: i32, margin: i32, text: (i32, i32)) -> i32
     preferred.min(edge - margin - height)
 }
 
-fn draw_face(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
+fn draw_face_button(
+    d: &mut impl RaylibDraw,
+    ui: &UiResources,
+    view: &PadView,
+    control: PadControl,
+) {
     let rest_radius = body_radius(view.layout.face.radius);
     let size = legend_scale(rest_radius, view.scale, |text, size| {
         ui.text_width(text, size)
     });
-    for control in FACE_CONTROLS {
-        let Some(center) = view.layout.face.button_center(control) else {
-            continue;
-        };
-        let slot = control_slot(control);
-        let press = view.anim.press(slot);
-        let look = skin(view.opacity, control == PadControl::Cross, press);
-        let shadow = button_shadow(view.scale);
-        let offset = sink_offset(press, shadow);
-        let radius = rest_radius * (1.0 - PRESS_SQUASH * press);
-        let (cx, cy) = (center.0.round() as i32, center.1.round() as i32 + offset);
-        let disc = Disc {
-            center: (cx, cy),
-            radius,
-            pixel: PIXEL_UNIT * view.scale,
-        };
-        disc.shadow(d, shadow - offset, look.shadow);
-        disc.ring(d, border(view.scale), look.edge);
-        disc.body(d, border(view.scale), look.body);
-        let legend = face_legend(control).zip(size).map(|(text, size)| {
-            let extent = (ui.text_width(text, size), ui.text_size(size));
-            let top = legend_top(&disc, border(view.scale), view.scale, extent);
-            (text, size, extent.0, top)
-        });
-        let (symbol_y, reach) = match legend {
-            Some((_, _, _, top)) => {
-                let reach = radius * 0.32;
-                let clear = top as f32 - reach - view.scale as f32;
-                (cy as f32 + (-radius * 0.25).min(clear), reach)
-            }
-            None => (cy as f32, radius * 0.45),
-        };
-        draw_symbol(
-            d,
-            control,
-            Vector2::new(cx as f32, symbol_y),
-            reach,
-            glyph_stroke(radius),
-            look.glyph,
-        );
-        if let Some((text, size, width, top)) = legend {
-            ui.draw_text(d, text, (cx - width / 2, cy + top), size, look.glyph);
+    let Some(center) = view.layout.face.button_center(control) else {
+        return;
+    };
+    let slot = control_slot(control);
+    let press = view.anim.press(slot);
+    let look = skin(view.opacity, control == PadControl::Cross, press);
+    let shadow = button_shadow(view.scale);
+    let offset = sink_offset(press, shadow);
+    let radius = rest_radius * (1.0 - PRESS_SQUASH * press);
+    let (cx, cy) = (center.0.round() as i32, center.1.round() as i32 + offset);
+    let disc = Disc {
+        center: (cx, cy),
+        radius,
+        pixel: PIXEL_UNIT * view.scale,
+    };
+    disc.shadow(d, shadow - offset, look.shadow);
+    disc.ring(d, border(view.scale), look.edge);
+    disc.body(d, border(view.scale), look.body);
+    let legend = face_legend(control).zip(size).map(|(text, size)| {
+        let extent = (ui.text_width(text, size), ui.text_size(size));
+        let top = legend_top(&disc, border(view.scale), view.scale, extent);
+        (text, size, extent.0, top)
+    });
+    let (symbol_y, reach) = match legend {
+        Some((_, _, _, top)) => {
+            let reach = radius * 0.32;
+            let clear = top as f32 - reach - view.scale as f32;
+            (cy as f32 + (-radius * 0.25).min(clear), reach)
         }
-        if let Some(progress) = view.anim.ripple(slot) {
-            let ring = Disc {
-                radius: rest_radius * (1.0 + RIPPLE_GROWTH * progress),
-                ..disc
-            };
-            ring.ring(d, ring.pixel, ripple_tint(&look, progress));
-        }
+        None => (cy as f32, radius * 0.45),
+    };
+    draw_symbol(
+        d,
+        control,
+        Vector2::new(cx as f32, symbol_y),
+        reach,
+        glyph_stroke(radius),
+        look.glyph,
+    );
+    if let Some((text, size, width, top)) = legend {
+        ui.draw_text(d, text, (cx - width / 2, cy + top), size, look.glyph);
+    }
+    if let Some(progress) = view.anim.ripple(slot) {
+        let ring = Disc {
+            radius: rest_radius * (1.0 + RIPPLE_GROWTH * progress),
+            ..disc
+        };
+        ring.ring(d, ring.pixel, ripple_tint(&look, progress));
     }
 }
 
@@ -721,21 +788,15 @@ fn draw_content(
     }
 }
 
-fn draw_button(
-    d: &mut impl RaylibDraw,
-    ui: &UiResources,
-    view: &PadView,
-    control: PadControl,
-    rect: ViewRect,
-) {
-    let slot = control_slot(control);
-    let press = view.anim.press(slot);
-    let look = skin(view.opacity, false, press);
-    let sunk = sink(rect, press, button_shadow(view.scale));
-    let body = sunk.body;
-    let thickness = border(view.scale);
-    fill(d, body.x, body.y + body.h, body.w, sunk.shadow, look.shadow);
-    outline(d, &body, thickness, look.edge);
+#[derive(Clone, Copy)]
+pub struct ButtonStyle {
+    pub opacity: PadOpacity,
+    pub scale: i32,
+}
+
+fn draw_body(d: &mut impl RaylibDraw, body: &ViewRect, scale: i32, look: &Skin) {
+    let thickness = border(scale);
+    outline(d, body, thickness, look.edge);
     fill(
         d,
         body.x + thickness,
@@ -744,13 +805,50 @@ fn draw_button(
         body.h - 2 * thickness,
         look.body,
     );
-    let icon_scale = (rect.h / ICON_SIZE).clamp(1, view.scale);
-    draw_content(d, ui, view, control, &body, (look.glyph, icon_scale));
-    if let Some(progress) = view.anim.ripple(slot) {
+}
+
+pub fn draw_plate(d: &mut impl RaylibDraw, rect: &ViewRect, style: ButtonStyle) {
+    draw_body(d, rect, style.scale, &skin(style.opacity, false, 0.0));
+}
+
+pub fn draw_raised<D: RaylibDraw>(
+    d: &mut D,
+    rect: ViewRect,
+    (press, ripple): (f32, Option<f32>),
+    filled: bool,
+    style: ButtonStyle,
+    content: impl FnOnce(&mut D, &ViewRect, Rgba),
+) {
+    let look = skin(style.opacity, filled, press);
+    let sunk = sink(rect, press, button_shadow(style.scale));
+    let body = sunk.body;
+    fill(d, body.x, body.y + body.h, body.w, sunk.shadow, look.shadow);
+    draw_body(d, &body, style.scale, &look);
+    content(d, &body, look.glyph);
+    if let Some(progress) = ripple {
         let grown = scaled_rect(rect, 1.0 + RIPPLE_GROWTH * progress);
         let tint = ripple_tint(&look, progress);
-        outline(d, &grown, PIXEL_UNIT * view.scale, tint);
+        outline(d, &grown, PIXEL_UNIT * style.scale, tint);
     }
+}
+
+fn draw_button(
+    d: &mut impl RaylibDraw,
+    ui: &UiResources,
+    view: &PadView,
+    control: PadControl,
+    rect: ViewRect,
+) {
+    let slot = control_slot(control);
+    let press = (view.anim.press(slot), view.anim.ripple(slot));
+    let style = ButtonStyle {
+        opacity: view.opacity,
+        scale: view.scale,
+    };
+    let icon_scale = (rect.h / ICON_SIZE).clamp(1, view.scale);
+    draw_raised(d, rect, press, false, style, |d, body, glyph| {
+        draw_content(d, ui, view, control, body, (glyph, icon_scale));
+    });
 }
 
 pub struct PadView<'a> {
@@ -767,7 +865,9 @@ pub fn draw_pad(d: &mut impl RaylibDraw, ui: &UiResources, view: &PadView) {
     for (part, rect) in enabled {
         match part {
             PadPart::Dpad => draw_dpad(d, view),
-            PadPart::Face => draw_face(d, ui, view),
+            PadPart::Button(control) if FACE_CONTROLS.contains(&control) => {
+                draw_face_button(d, ui, view, control)
+            }
             PadPart::Button(control) => draw_button(d, ui, view, control, rect),
         }
     }
@@ -946,6 +1046,32 @@ mod tests {
         assert_eq!((anim.press(slot), anim.ripple(slot)), (1.0, None));
         anim.update(&TouchFrame::default(), instant);
         assert_eq!(anim.press(slot), 0.0);
+    }
+
+    #[test]
+    fn a_bar_button_sinks_for_a_click_or_a_key_and_settles() {
+        let instant = motion_dt(FRAME, false);
+        let mut presses = BarPresses::default();
+        presses.update(Some(BarHit::Next), true, &[], instant);
+        assert_eq!(presses.press(BarHit::Next).0, 1.0);
+        assert_eq!(presses.press(BarHit::Previous).0, 0.0);
+        presses.update(None, true, &[], instant);
+        assert_eq!(presses.press(BarHit::Next).0, 1.0);
+        presses.update(None, false, &[], instant);
+        assert_eq!(presses.press(BarHit::Next).0, 0.0);
+        presses.update(None, true, &[], instant);
+        assert_eq!(presses.press(BarHit::Next).0, 0.0);
+        presses.update(None, false, &[BarHit::Speed(3), BarHit::Previous], instant);
+        assert_eq!(presses.press(BarHit::Speed(3)).0, 1.0);
+        assert_eq!(presses.press(BarHit::Previous).0, 1.0);
+        assert_eq!(presses.press(BarHit::Speed(4)).0, 0.0);
+        presses.update(None, false, &[], instant);
+        presses.update(Some(BarHit::Speed(4)), true, &[], FRAME);
+        assert_eq!(presses.press(BarHit::Speed(4)).1, Some(0.0));
+        for _ in 0..120 {
+            presses.update(None, false, &[], FRAME);
+        }
+        assert_eq!(presses.press(BarHit::Speed(4)), (0.0, None));
     }
 
     #[test]

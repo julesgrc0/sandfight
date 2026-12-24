@@ -1,6 +1,7 @@
 use crate::battle_view::PLANE_FRAME_SECONDS;
 use crate::dev::shortcuts::command_held;
 use crate::dev::sprite_editor::{Ink, MAX_FRAMES, SpriteEditor, Tool};
+use crate::dialog::{ChoiceLayout, choice_layout, draw_choice_dialog};
 use crate::gfx::color;
 use crate::input::{FrameInput, Key};
 use crate::layout::Rect;
@@ -24,9 +25,7 @@ const SWATCH_COUNT: usize = 4 + PALETTE.len();
 const LEFT_WIDTH: i32 = 150;
 const RIGHT_WIDTH: i32 = 124;
 const PREVIEW_HEIGHT: i32 = 56;
-const DIALOG_WIDTH: i32 = 280;
 const GRID_SHADE: Color = Color::new(0, 0, 0, 70);
-const VEIL: Color = Color::new(0, 0, 0, 150);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ViewEvent {
@@ -309,34 +308,12 @@ pub struct DialogLayout {
 }
 
 pub fn dialog_layout(screen: (i32, i32), scale: i32, text: i32) -> DialogLayout {
-    let pad = 6 * scale;
-    let gap = 2 * scale;
     let row = text + 6 * scale;
-    let width = (DIALOG_WIDTH * scale).min(screen.0 - 2 * pad);
-    let height = 2 * pad + 2 * row + gap;
-    let card = Rect {
-        x: (screen.0 - width) / 2,
-        y: (screen.1 - height) / 2,
-        w: width,
-        h: height,
-    };
-    let title = Rect {
-        x: card.x + pad,
-        y: card.y + pad,
-        w: width - 2 * pad,
-        h: row,
-    };
-    let area = Rect {
-        x: title.x,
-        y: title.y + row + gap,
-        w: title.w,
-        h: row,
-    };
-    let parts = split_row(area, 3, gap);
+    let layout = choice_layout(screen, scale, row, row, 3);
     DialogLayout {
-        card,
-        title,
-        buttons: [parts[0], parts[1], parts[2]],
+        card: layout.card,
+        title: layout.title,
+        buttons: [layout.buttons[0], layout.buttons[1], layout.buttons[2]],
     }
 }
 
@@ -1056,27 +1033,25 @@ pub fn draw_leave_dialog(
 ) -> Option<LeaveChoice> {
     ui.update_text_size(d, scale);
     let layout = dialog_layout(screen, scale, ui.text_size(scale));
-    d.draw_rectangle(0, 0, screen.0, screen.1, VEIL);
-    ui.draw_card(d, &layout.card);
-    ui.draw_centered(
-        d,
-        "Modifications non enregistrées",
-        &layout.title,
-        scale,
-        theme().text,
-    );
+    let layout = ChoiceLayout {
+        card: layout.card,
+        title: layout.title,
+        buttons: layout.buttons.to_vec(),
+    };
     let choices = [
         ("Enregistrer", LeaveChoice::Save, Emphasis::Primary),
         ("Abandonner", LeaveChoice::Discard, Emphasis::Normal),
         ("Annuler", LeaveChoice::Cancel, Emphasis::Normal),
     ];
-    let mut picked = None;
-    for (rect, (label, choice, emphasis)) in layout.buttons.iter().zip(choices) {
-        if ui.press(d, bounds(rect), (label, None), emphasis, true) {
-            picked = Some(choice);
-        }
-    }
-    picked
+    draw_choice_dialog(
+        d,
+        ui,
+        screen,
+        scale,
+        &layout,
+        "Modifications non enregistrées",
+        &choices,
+    )
 }
 
 #[cfg(test)]

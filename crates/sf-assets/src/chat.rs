@@ -15,8 +15,9 @@ pub const EMOTE_NAMES: [&str; 9] = [
     "Alert", "Laugh", "Cold", "Hot", "Sad", "Heart", "Dizzy", "Sweat", "Bubbles",
 ];
 
-pub const POOL_NAMES: [&str; 11] = [
+pub const POOL_NAMES: [&str; 16] = [
     "hurt", "relief", "miss", "mock", "hit", "friendly", "mourn", "panic", "drown", "hot", "cold",
+    "kill", "vow", "betrayed", "selfhit", "wary",
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -133,7 +133,7 @@ pub fn cargo_bay_row(world_height: i32) -> i32 {
 pub fn airstrike_start_y(world_height: i32) -> i32 {
     jet_top(world_height) + JET_HEIGHT
 }
-pub const DRILL_MIN_TICKS: u32 = 1200;
+pub const DRILL_MIN_TICKS: u32 = 600;
 pub const DRILL_TICKS_PER_CELL: u32 = 4;
 pub const DRILL_GRIP: i32 = 2;
 pub const BOT_DRILL_DEPTH: i32 = 30;
@@ -155,9 +155,10 @@ pub const SNOW_DEPTH_CAP: i32 = 3;
 pub const SPRING_GRASS_GROWTH: u32 = 8;
 pub const SUMMER_MELT: u32 = 4;
 pub const AUTUMN_LEAF_FALL: u32 = 16;
-pub const GRAPPLE_RANGE: i32 = 140;
+pub const GRAPPLE_RANGE: i32 = 240;
 pub const ROPE_MIN: Fx = Fx::from_int(8);
-pub const ROPE_MAX: Fx = Fx::from_int(160);
+pub const ROPE_MAX: Fx = Fx::from_int(260);
+pub const ROPE_SLACK_MAX: Fx = Fx::from_int(4);
 pub const ROPE_CLIMB: Fx = Fx::from_ratio(3, 4);
 pub const ROPE_SWING: Fx = Fx::from_ratio(6, 100);
 pub const ROPE_DAMPING: Fx = Fx::from_ratio(995, 1000);

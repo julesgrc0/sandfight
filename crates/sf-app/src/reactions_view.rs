@@ -8,8 +8,6 @@ pub const BUBBLE_SIZE: i32 = 9;
 pub const ICON_INSET: (i32, i32) = (2, 1);
 pub const BUBBLE_OFFSET: (i32, i32) = (1, -11);
 const BOUNCE_SECONDS: f32 = 0.2;
-const SCARED_HZ: f32 = 20.0;
-const COLD_HZ: f32 = 12.0;
 const HAPPY_JUMP_CELLS: f32 = 2.0;
 const HAPPY_JUMP_SECONDS: f32 = 0.5;
 const DROWN_SINK_CELLS: f32 = 3.0;
@@ -28,8 +26,6 @@ pub fn pose_offset(mood: Mood, age: f32) -> (f32, f32) {
             let raised = age.rem_euclid(BOUNCE_SECONDS) < BOUNCE_SECONDS / 2.0;
             (0.0, if raised { -1.0 } else { 0.0 })
         }
-        Mood::Scared => (shiver(age, SCARED_HZ), 0.0),
-        Mood::Cold => (shiver(age, COLD_HZ), 0.0),
         Mood::Happy => {
             let phase = age.rem_euclid(HAPPY_JUMP_SECONDS) / HAPPY_JUMP_SECONDS;
             (
@@ -39,14 +35,6 @@ pub fn pose_offset(mood: Mood, age: f32) -> (f32, f32) {
         }
         Mood::Drowning => (0.0, DROWN_SINK_CELLS),
         _ => (0.0, 0.0),
-    }
-}
-
-fn shiver(age: f32, hertz: f32) -> f32 {
-    if (age * hertz * 2.0).floor() as i64 % 2 == 0 {
-        0.5
-    } else {
-        -0.5
     }
 }
 
@@ -243,15 +231,18 @@ mod tests {
     }
 
     #[test]
+    fn cold_and_scared_units_do_not_tremble() {
+        for step in 0..50 {
+            let age = step as f32 * 2.5 / 49.0;
+            assert_eq!(pose_offset(Mood::Cold, age), (0.0, 0.0));
+            assert_eq!(pose_offset(Mood::Scared, age), (0.0, 0.0));
+        }
+    }
+
+    #[test]
     fn poses_move_as_specified() {
         assert_eq!(pose_offset(Mood::Laugh, 0.05), (0.0, -1.0));
         assert_eq!(pose_offset(Mood::Mock, 0.15), (0.0, 0.0));
-        assert_eq!(pose_offset(Mood::Scared, 0.0).0.abs(), 0.5);
-        assert_ne!(
-            pose_offset(Mood::Scared, 0.0).0,
-            pose_offset(Mood::Scared, 0.026).0
-        );
-        assert_eq!(pose_offset(Mood::Cold, 0.0).0.abs(), 0.5);
         assert_eq!(pose_offset(Mood::Drowning, 1.0), (0.0, 3.0));
         assert!((pose_offset(Mood::Happy, 0.25).1 + 2.0).abs() < 1e-4);
         assert!(pose_offset(Mood::Happy, 0.0).1.abs() < 1e-4);

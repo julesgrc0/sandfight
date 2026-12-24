@@ -143,6 +143,10 @@ impl Motion {
         if let Some((index, walker)) = game.walkers().iter().enumerate().next_back() {
             return self.walker_lead(index, &walker.body, alpha);
         }
+        self.active_lead(game, alpha)
+    }
+
+    pub fn active_lead(&self, game: &Game, alpha: f32) -> (f32, f32) {
         game.active_unit()
             .and_then(|id| game.units().get(usize::from(id)))
             .map_or((0.0, 0.0), |unit| self.unit_lead(unit, alpha))

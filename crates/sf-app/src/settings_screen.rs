@@ -1,10 +1,11 @@
 use crate::bindings::{ALL_ACTIONS, Action, SLOTS, displayable_glyph};
 use crate::compact_plan::{compact_plan, is_compact};
-use crate::general_settings::GENERAL_OPTIONS;
+use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::graphics::{PRESETS, Preset, options};
 use crate::input::Key;
 use crate::layout::Rect;
 use crate::menu_plan::MenuMetrics;
+use crate::zoom_sensitivity::{SliderDrag, slider_parts};
 
 pub const PANEL_WIDTH: i32 = 400;
 const MARGIN_TOP: i32 = 6;
@@ -33,6 +34,32 @@ pub const SETTINGS_TABS: [SettingsTab; 4] = [
     SettingsTab::Keyboard,
     SettingsTab::Gamepad,
 ];
+
+impl SettingsLayout {
+    pub fn without_tab(mut self, hidden: SettingsTab) -> Self {
+        let (Some(first), Some(last)) = (self.tabs.first(), self.tabs.last()) else {
+            return self;
+        };
+        let (start, end) = (first.x, last.x + last.w);
+        let gap = self
+            .tabs
+            .get(1)
+            .map_or(0, |second| second.x - first.x - first.w);
+        let count = SETTINGS_TABS.iter().filter(|tab| **tab != hidden).count() as i32;
+        let width = (end - start - gap * (count - 1)) / count.max(1);
+        let mut x = start;
+        for (tab, rect) in SETTINGS_TABS.iter().zip(&mut self.tabs) {
+            if *tab == hidden {
+                rect.w = 0;
+            } else {
+                rect.x = x;
+                rect.w = width;
+                x += width + gap;
+            }
+        }
+        self
+    }
+}
 
 impl SettingsTab {
     pub fn label(self) -> &'static str {
@@ -69,6 +96,7 @@ pub struct SettingsState {
     pub notice: Option<(String, f64)>,
     pub bar_held: bool,
     pub drag: ListDrag,
+    pub slider: SliderDrag,
 }
 
 impl Default for SettingsState {
@@ -80,6 +108,7 @@ impl Default for SettingsState {
             notice: None,
             bar_held: false,
             drag: ListDrag::default(),
+            slider: SliderDrag::default(),
         }
     }
 }
@@ -122,6 +151,32 @@ pub struct OptionRects {
     pub left: Rect,
     pub value: Rect,
     pub right: Rect,
+}
+
+impl SettingsLayout {
+    pub fn shifted(mut self, dx: i32, dy: i32) -> SettingsLayout {
+        let single = [
+            &mut self.title,
+            &mut self.list,
+            &mut self.bar,
+            &mut self.bar_hit,
+            &mut self.notice,
+            &mut self.defaults,
+            &mut self.back,
+        ];
+        for rect in single
+            .into_iter()
+            .chain(self.tabs.iter_mut())
+            .chain(self.presets.iter_mut())
+        {
+            if rect.w > 0 {
+                *rect = rect.shifted(dx, dy);
+            }
+        }
+        self.block_bottom += dy;
+        self.row_x += dx;
+        self
+    }
 }
 
 pub fn settings_layout(
@@ -448,6 +503,24 @@ impl SettingsLayout {
             right,
         }
     }
+}
+
+pub fn zoom_slider_track(
+    tab: SettingsTab,
+    layout: &SettingsLayout,
+    first_row: usize,
+) -> Option<Rect> {
+    if tab != SettingsTab::General {
+        return None;
+    }
+    let index = GENERAL_OPTIONS
+        .iter()
+        .position(|option| *option == GeneralOption::ZoomSensitivity)?;
+    let visible_index = index
+        .checked_sub(first_row)
+        .filter(|&row| row < layout.visible_rows)?;
+    let value = layout.option_rects(visible_index).value;
+    Some(slider_parts(&value, layout.scale).0)
 }
 
 pub fn clamp_first_row(first: usize, total: usize, visible: usize) -> usize {
@@ -948,7 +1021,7 @@ mod tests {
     fn every_tab_has_a_label_and_rows() {
         let labels: Vec<_> = SETTINGS_TABS.iter().map(|tab| tab.label()).collect();
         assert_eq!(labels, ["Général", "Graphismes", "Clavier", "Manette"]);
-        assert_eq!(SettingsTab::General.row_count(false), 5);
+        assert_eq!(SettingsTab::General.row_count(false), 6);
         assert_eq!(SettingsTab::Graphics.row_count(false), 9);
         assert_eq!(SettingsTab::Graphics.row_count(true), 8);
         assert_eq!(SettingsTab::Keyboard.row_count(false), ALL_ACTIONS.len());
@@ -962,6 +1035,17 @@ mod tests {
         let (_, buttons) = layout.row_rects(0);
         assert!(buttons[0].w >= 100);
         assert!(buttons[0].x + buttons[0].w < buttons[1].x);
+    }
+
+    #[test]
+    fn the_zoom_slider_follows_its_row() {
+        let layout = settings_layout(SettingsTab::General, (1280, 720), 2, false, false);
+        let track = zoom_slider_track(SettingsTab::General, &layout, 0).unwrap();
+        assert_eq!(track.y, layout.option_rects(1).value.y);
+        let scrolled = zoom_slider_track(SettingsTab::General, &layout, 1).unwrap();
+        assert_eq!(scrolled.y, layout.option_rects(0).value.y);
+        assert_eq!(zoom_slider_track(SettingsTab::General, &layout, 2), None);
+        assert_eq!(zoom_slider_track(SettingsTab::Graphics, &layout, 0), None);
     }
 
     #[test]
@@ -1041,5 +1125,25 @@ mod tests {
         };
         assert_eq!(state.notice_at(4.0), Some("Salut"));
         assert_eq!(state.notice_at(5.0), None);
+    }
+
+    #[test]
+    fn a_hidden_tab_leaves_its_room_to_the_others() {
+        for (screen, scale, coarse) in [((1280, 720), 2, false), ((844, 390), 1, true)] {
+            let full = settings_layout(SettingsTab::General, screen, scale, coarse, false);
+            let band_end = full.tabs[3].x + full.tabs[3].w;
+            let start = full.tabs[0].x;
+            let narrow = full.tabs[0].w;
+            let layout = full.without_tab(SettingsTab::Keyboard);
+            assert_eq!(layout.tabs.len(), SETTINGS_TABS.len());
+            assert_eq!(layout.tabs[2].w, 0);
+            let shown = [layout.tabs[0], layout.tabs[1], layout.tabs[3]];
+            assert_eq!(shown[0].x, start);
+            assert!(shown.iter().all(|tab| tab.w > narrow));
+            assert!(shown[0].x + shown[0].w < shown[1].x);
+            assert!(shown[1].x + shown[1].w < shown[2].x);
+            assert!(shown[2].x + shown[2].w <= band_end);
+            assert!(band_end - (shown[2].x + shown[2].w) < 3);
+        }
     }
 }

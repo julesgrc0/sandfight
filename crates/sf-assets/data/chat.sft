@@ -103,3 +103,43 @@ line Brrr...
 line Il fait froid !
 line J'ai les pieds gelés !
 line Vivement l'été !
+
+pool kill
+line Un de moins !
+line Au suivant !
+line Adieu, {rival} !
+line Bon débarras, {rival} !
+line Et voilà le travail !
+line {rival}, c'est fini pour toi !
+
+pool vow
+line {rival}, tu vas le payer !
+line Je m'en souviendrai, {rival} !
+line À mon tour, {rival} !
+line Tu l'auras voulu, {rival} !
+line Attends un peu, {rival} !
+line Ça va se payer !
+
+pool betrayed
+line Hé, je suis avec toi !
+line On est dans la même équipe !
+line Vise l'ennemi, pas moi !
+line Merci, collègue...
+line De quel côté es-tu ?
+line Regarde où tu tires !
+
+pool selfhit
+line Bravo, moi...
+line Je me suis eu tout seul.
+line Ce n'était pas prévu.
+line Mauvaise idée...
+line Personne n'a rien vu ?
+line Je recommencerai pas !
+
+pool wary
+line {rival} devient dangereux.
+line Je me méfie de {rival}.
+line Qui est le prochain ?
+line {rival} ne m'aura pas.
+line Restons prudents.
+line On se calme, {rival}.

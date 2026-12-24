@@ -1,4 +1,5 @@
 use crate::anim::Spring;
+use crate::framing::Framing;
 use crate::interp::mean;
 use sf_game::{Flyover, FlyoverKind, Game, Phase};
 
@@ -8,7 +9,6 @@ const MAX_SPEED: f32 = 480.0;
 const SETTLE_DISTANCE: f32 = 0.1;
 const SETTLE_SPEED: f32 = 4.0;
 const INSTANT_STEP: f32 = 1.0;
-const PLANE_FOCUS_DEPTH: i32 = 20;
 
 pub struct Follow {
     pub focus: (f32, f32),
@@ -22,20 +22,7 @@ impl Default for Follow {
     }
 }
 
-fn flyover_target(game: &Game, kind: impl Fn(FlyoverKind) -> bool) -> Option<(f32, f32)> {
-    let width = game.world().width();
-    game.flyovers()
-        .iter()
-        .find(|flyover| kind(flyover.kind))
-        .map(|flyover| {
-            (
-                flyover.center_x(game.tick(), width) as f32,
-                (flyover.top(game.world().height()) + PLANE_FOCUS_DEPTH) as f32,
-            )
-        })
-}
-
-fn is_loaded_attacker(flyover: &Flyover) -> bool {
+pub(crate) fn is_loaded_attacker(flyover: &Flyover) -> bool {
     matches!(
         flyover.kind,
         FlyoverKind::Strike { .. } | FlyoverKind::Bomber { .. }
@@ -43,23 +30,6 @@ fn is_loaded_attacker(flyover: &Flyover) -> bool {
 }
 
 fn target_of(game: &Game) -> ((f32, f32), f32) {
-    if game.phase() == Phase::Drop
-        && let Some(point) = flyover_target(game, |kind| kind == FlyoverKind::Transport)
-    {
-        return (point, UNIT_RATE);
-    }
-    if let Some(flyover) = game
-        .flyovers()
-        .iter()
-        .find(|flyover| is_loaded_attacker(flyover))
-    {
-        let width = game.world().width();
-        let point = (
-            flyover.center_x(game.tick(), width) as f32,
-            (flyover.top(game.world().height()) + PLANE_FOCUS_DEPTH) as f32,
-        );
-        return (point, PROJECTILE_RATE);
-    }
     let shards: Vec<(f32, f32)> = game
         .projectiles()
         .iter()
@@ -104,7 +74,10 @@ pub fn shot_in_flight(game: &Game) -> bool {
 
 pub fn transport_in_view(game: &Game) -> bool {
     game.phase() == Phase::Drop
-        && flyover_target(game, |kind| kind == FlyoverKind::Transport).is_some()
+        && game
+            .flyovers()
+            .iter()
+            .any(|flyover| flyover.kind == FlyoverKind::Transport)
 }
 
 pub fn active_unit_center(game: &Game) -> Option<(f32, f32)> {
@@ -147,6 +120,15 @@ impl Follow {
         self.chase(target, rate, dt)
     }
 
+    pub fn frame(&mut self, game: &Game, framing: Framing, dt: f32) -> (f32, f32) {
+        let rate = if game.phase() == Phase::Drop {
+            UNIT_RATE
+        } else {
+            PROJECTILE_RATE
+        };
+        self.chase(framing.focus, rate, dt)
+    }
+
     pub fn at_focus(&self, target: (f32, f32), distance: f32) -> bool {
         (self.focus.0 - target.0).abs() < distance && (self.focus.1 - target.1).abs() < distance
     }
@@ -175,6 +157,7 @@ impl Follow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::framing::plane_framing;
     use crate::test_game::game_in_action;
     use sf_core::IVec2;
     use sf_game::{Buttons, Command, GameSettings, TickInput, WeaponKind};
@@ -237,15 +220,13 @@ mod tests {
             game.step(&TickInput::default());
         }
         let flyover = &game.flyovers()[0];
-        let expected = (
-            flyover.center_x(game.tick(), game.world().width()) as f32,
-            (flyover.top(game.world().height()) + 20) as f32,
+        let framing = plane_framing(&game, (1280, 720), 4, 1).expect("framing");
+        assert_eq!(
+            framing.focus.0,
+            flyover.center_x(game.tick(), game.world().width()) as f32
         );
         let mut follow = Follow::new();
-        assert_eq!(
-            follow.update(&game, 2.0, false, (0.0, 0.0), (0.0, 0.0)),
-            expected
-        );
+        assert_eq!(follow.frame(&game, framing, 2.0), framing.focus);
     }
 
     #[test]
@@ -272,17 +253,13 @@ mod tests {
                     matches!(flyover.kind, FlyoverKind::Strike { .. }) && !flyover.cargo.is_empty()
                 })
                 .cloned();
-            let focus = follow.update(&game, 2.0, false, (0.0, 0.0), (0.0, 0.0));
-            if let Some(flyover) = boarded {
+            let framing = plane_framing(&game, (1280, 720), 4, 1);
+            assert_eq!(framing.is_some(), boarded.is_some());
+            if let Some(framing) = framing {
                 tracked_jet = true;
-                assert_eq!(
-                    focus,
-                    (
-                        flyover.center_x(game.tick(), game.world().width()) as f32,
-                        (flyover.top(game.world().height()) + 20) as f32
-                    )
-                );
+                assert_eq!(follow.frame(&game, framing, 2.0), framing.focus);
             } else if let Some(projectile) = game.projectiles().last() {
+                let focus = follow.update(&game, 2.0, false, (0.0, 0.0), (0.0, 0.0));
                 let cell = projectile.pos.floor();
                 assert_eq!(focus, (cell.x as f32, cell.y as f32));
                 assert!(tracked_jet);
@@ -308,14 +285,12 @@ mod tests {
         assert!(shot_in_flight(&game));
         let flyover = game.flyovers()[0].clone();
         assert!(matches!(flyover.kind, FlyoverKind::Bomber { .. }));
+        let framing = plane_framing(&game, (1280, 720), 4, 1).expect("framing");
+        let plane = flyover.center_x(game.tick(), game.world().width()) as f32;
+        let ahead = 1280.0 / framing.level as f32 / 4.0;
+        assert!((framing.focus.0 - plane).abs() <= ahead);
         let mut follow = Follow::new();
-        assert_eq!(
-            follow.update(&game, 2.0, false, (0.0, 0.0), (0.0, 0.0)),
-            (
-                flyover.center_x(game.tick(), game.world().width()) as f32,
-                (flyover.top(game.world().height()) + 20) as f32
-            )
-        );
+        assert_eq!(follow.frame(&game, framing, 2.0), framing.focus);
     }
 
     #[test]

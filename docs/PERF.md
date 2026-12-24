@@ -51,6 +51,24 @@ La médiane augmente de 16 % (12 % en moyenne des 3 passes) ; les passes se chev
 
 Partie de bots sur Immense, 3 passes alternées, moyenne par tick : 0,169 ms avant, 0,221 ms après (+31 %).
 
+### Passage d'un futur à l'autre (pilule temporelle)
+
+Carte Immense générée (graine 1), 4 joueurs, 4 unités par joueur, release, machine virtuelle Linux 4 coeurs partagée et très chargée pendant la mesure (charge moyenne autour de 20 ; non comparable au tableau Apple M4).
+
+Banc : `cargo bench -p sf-game --bench time_split` mesure un tick qui change le futur affiché (`show_future`) : 24,9 ms (intervalle 23,5 à 26,4 ms).
+
+Essai : `freeze` sans clone de la partie (séparation, snapshot de carte et événements retirés le temps de la sauvegarde puis remis). Ancien et nouveau binaire de mesure alternés 5 fois, médiane de 41 appels par passe, état et `save()` identiques octet pour octet. ms, minimum / médiane des 5 passes.
+
+| Mesure | Avant | Après | Gain (minimum / médiane) |
+| --- | --- | --- | --- |
+| `freeze` | 12,9 / 13,1 | 12,2 / 12,7 | 6 % / 3 % |
+| `thaw` (inchangé) | 5,7 / 7,6 | 5,5 / 5,7 | bruit |
+| `show_future` | 18,8 / 20,3 | 19,1 / 19,5 | -2 % / 4 % |
+
+Le gain reste sous 20 % : le code actuel est gardé. Le clone évité ne coûte que 0,4 ms. `thaw` ne refait déjà pas `MapScene::scan` (il passe par la lecture sans scan et reprend la scène courante).
+
+Le temps part ailleurs (médiane de 3 passes, mesurées séparément) : sauvegarde 3,7 ms, compression LZ4 2,0 ms et somme de contrôle 2,1 ms dans `freeze` ; décompression 0,7 ms, puis lecture et validation de la sauvegarde (le reste des 9,5 ms) dans `thaw`. Les temps varient fortement d'une passe à l'autre (`load_frozen` de 6,0 à 9,7 ms).
+
 ### Réseau avec latence
 
 4 pairs (1 hôte, 3 clients), gigue 30 ms, 3000 ticks de 16 ms simulés par profil. "Délai" : temps entre l'envoi d'une commande par le joueur actif et son application chez lui (moyenne, p95, max). "Arrêts" : part des ticks où un client ne progresse pas alors que l'hôte avance ; "arrêt" : plus longue attente continue ; "retard" : pic d'images de retard d'un client. Octets par seconde envoyés par l'hôte et par un client. Toutes les lignes se terminent avec des sommes de contrôle égales, aucun pair désynchronisé.
@@ -86,6 +104,18 @@ Constat : une image de menu coûte déjà 33 draw calls et presque autant de cha
 - Météo (`crates/sf-app/src/weather.rs`, `cargo run --release -p sf-app --example weather_cost`, 10 000 itérations, 160 particules) : mise à jour 0,68 à 0,70 us par appel, parcours des points 0,03 us. Dessin : 160 rectangles (420 pour les coeurs) dans le lot par défaut, soit un draw call de plus par image par déduction de rlgl, non mesuré en natif.
 - Génération avec bâtiments (Petite, 2 joueurs) : 4,25 à 4,9 ms selon la série, aucune régression constante visible malgré le bruit de mesuré.
 - DrawStats classe les appels de dessin du décor, des bâtiments, de la météo et du fond d'accueil en catégories Décor, Monde et Particules ; les chiffres de draw calls du tableau ci-dessus précédent ces ajouts et sont à refaire avec `web/scripts/draw-calls.ts`.
+
+### Bots : coût d'un appel
+
+Machine : Intel Xeon 2,30 GHz, 4 coeurs, 16 Gio, Linux 6.18, natif en release, au repos (charge inférieure à 1). Scénario : 16 parties sur Immense, 4 joueurs de 4 unités, 40 tours au plus, caisses fréquentes, mort subite au tour 4 ou 20, eau, lave, acide, sable, clones, bombes atomiques, retraite de 10 s ; 323 963 appels de `Bot::input` par passe, deux passes.
+
+| Mesure | p99 | p99,9 | max | Limite |
+| --- | --- | --- | --- | --- |
+| `Bot::input`, passe 1 | 3,2 ms | 9,1 ms | 25,1 ms | 40 ms |
+| `Bot::input`, passe 2 | 2,5 ms | 8,1 ms | 28,4 ms | 40 ms |
+| Copie de `Game` (la prévision en fait deux au départ) | 1,5 ms | 1,9 ms | 2,0 ms | indicatif |
+
+La prévision simule 40 ticks au plus par appel. Sur le web (2 à 3 fois plus lent) le pire cas est estimé à 50 à 85 ms ; il n'est pas mesuré dans un navigateur.
 
 ### Référence précédente
 

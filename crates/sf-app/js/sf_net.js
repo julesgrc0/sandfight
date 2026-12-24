@@ -336,11 +336,84 @@ addToLibrary({
     return length;
   },
 
+  sf_text_available__sig: 'i',
+  sf_text_available: () => (window.sandfightText ? 1 : 0),
+
+  sf_text_show__deps: ['$UTF8ToString'],
+  sf_text_show__sig: 'vp',
+  sf_text_show: (fields) => {
+    if (window.sandfightText) {
+      window.sandfightText.show(JSON.parse(UTF8ToString(fields)));
+    }
+  },
+
+  sf_text_hide__sig: 'v',
+  sf_text_hide: () => {
+    if (window.sandfightText) {
+      window.sandfightText.hide();
+    }
+  },
+
+  sf_text_read__deps: ['$lengthBytesUTF8', '$stringToUTF8'],
+  sf_text_read__sig: 'ipi',
+  sf_text_read: (buffer, capacity) => {
+    const reply = window.sandfightText && window.sandfightText.read();
+    if (!reply) {
+      return 0;
+    }
+    const text = JSON.stringify(reply);
+    const length = lengthBytesUTF8(text);
+    if (length + 1 > capacity) {
+      return 0;
+    }
+    stringToUTF8(text, buffer, length + 1);
+    return length;
+  },
+
   sf_pointer_coarse__sig: 'i',
   sf_pointer_coarse: () => (window.matchMedia('(pointer: coarse)').matches ? 1 : 0),
 
   sf_user_gestured__sig: 'i',
   sf_user_gestured: () => (!navigator.userActivation || navigator.userActivation.hasBeenActive ? 1 : 0),
+
+  $SFWHEEL: {
+    pending: 0,
+    canvas: null,
+    pixelsPerNotch: 100,
+    linesPerNotch: 3,
+    notches(event) {
+      const units = [SFWHEEL.pixelsPerNotch, SFWHEEL.linesPerNotch, 1][event.deltaMode] || 1;
+      return Math.max(-1, Math.min(1, event.deltaY / units));
+    },
+    watch() {
+      const canvas = Module['canvas'];
+      if (!canvas || SFWHEEL.canvas === canvas) {
+        return;
+      }
+      SFWHEEL.canvas = canvas;
+      canvas.addEventListener('wheel', (event) => (SFWHEEL.pending -= SFWHEEL.notches(event)), { passive: true });
+    },
+  },
+
+  sf_wheel_delta__deps: ['$SFWHEEL'],
+  sf_wheel_delta__sig: 'f',
+  sf_wheel_delta: () => {
+    SFWHEEL.watch();
+    const pending = SFWHEEL.pending;
+    SFWHEEL.pending = 0;
+    return pending;
+  },
+
+  sf_safe_insets__sig: 'vp',
+  sf_safe_insets: (sides) => {
+    const measured = window.sandfightSafeArea ? window.sandfightSafeArea() : [];
+    for (let side = 0; side < 4; side += 1) {
+      HEAPF32[(sides >> 2) + side] = measured[side] || 0;
+    }
+  },
+
+  sf_keyboard_declared__sig: 'i',
+  sf_keyboard_declared: () => (window.sandfightHardware && window.sandfightHardware.keyboard ? 1 : 0),
 
   sf_storage_get__deps: ['$lengthBytesUTF8', '$stringToUTF8'],
   sf_storage_get__sig: 'ipi',

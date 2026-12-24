@@ -221,7 +221,7 @@ fn play(level: BotLevel, size: MapSize, seed: u64) -> DuelReport {
         let before: Vec<Unit> = game.units().to_vec();
         let controlled = matches!(
             game.phase(),
-            Phase::TurnIntro | Phase::Action | Phase::Retreat
+            Phase::TurnIntro | Phase::Action | Phase::Retreat | Phase::TimeChoice
         );
         let input = match game.active_player() {
             Some(player) if controlled => bots[usize::from(player)].input(&game),

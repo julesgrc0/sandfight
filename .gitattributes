@@ -2,3 +2,4 @@
 *.png binary
 *.wasm binary
 *.ico binary
+*.keystore binary

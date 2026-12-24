@@ -122,7 +122,7 @@ fn reachable_destinations_are_distinct_and_start_with_standing_still() {
     let (game, unit) = first_unit_game(&flat_map());
     let terrain = bare_terrain(&game);
     let environment = Environment::new(&game, &terrain);
-    let reaches = environment.reachable(&unit, 400, &WALK_LENGTHS, true);
+    let reaches = environment.reachable(&unit, 400, &WALK_LENGTHS, true).0;
     assert!(reaches[0].buttons.is_empty());
     assert!(reaches.len() > 4);
     for (index, reach) in reaches.iter().enumerate() {
@@ -139,7 +139,10 @@ fn an_unreachable_time_limit_leaves_only_the_standing_position() {
     let terrain = bare_terrain(&game);
     let environment = Environment::new(&game, &terrain);
     assert_eq!(
-        environment.reachable(&unit, 10, &WALK_LENGTHS, true).len(),
+        environment
+            .reachable(&unit, 10, &WALK_LENGTHS, true)
+            .0
+            .len(),
         1
     );
 }

@@ -1,8 +1,9 @@
-use crate::chat_table::{ChatPool, table};
+use crate::chat_table::{ChatPool, RIVAL, table};
 use crate::gfx::inside_grid;
 use crate::particles::XorShift;
+use sf_assets::Team;
 use sf_core::IRect;
-use sf_game::{Game, GameEvent, Motion, Phase, Unit, WeaponKind};
+use sf_game::{Game, GameEvent, Motion, Personality, Phase, Unit, WeaponKind};
 use sf_sim::{Material, World};
 
 const MAX_LINES: usize = 3;
@@ -18,6 +19,7 @@ const SNOW_COLD_PERIOD_SECONDS: f32 = 10.0;
 const HEAD_ROWS: i32 = 2;
 const HEAD_WATER_CELLS: usize = 3;
 const BODY_WATER_CELLS: usize = 4;
+const VENGEANCE_LINE: &str = "On te vengera !";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mood {
@@ -66,6 +68,30 @@ pub struct Surroundings {
 }
 
 #[derive(Clone, Copy, Debug)]
+struct Speech {
+    pool: ChatPool,
+    rival: Option<u8>,
+    barred: Option<&'static str>,
+}
+
+impl Speech {
+    fn general(pool: ChatPool) -> Speech {
+        Speech {
+            pool,
+            rival: None,
+            barred: None,
+        }
+    }
+
+    fn about(pool: ChatPool, rival: u8) -> Speech {
+        Speech {
+            rival: Some(rival),
+            ..Speech::general(pool)
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 struct Watch {
     shooter: u8,
     player: u8,
@@ -93,7 +119,8 @@ pub struct Reactions {
     clock: f32,
     recent: Vec<&'static str>,
     used: Vec<(&'static str, f32)>,
-    bots: Vec<u8>,
+    bots: Vec<(u8, Personality)>,
+    teams: Vec<Team>,
     player_bubbles: bool,
 }
 
@@ -252,6 +279,7 @@ impl Reactions {
             recent: Vec::new(),
             used: Vec::new(),
             bots: Vec::new(),
+            teams: Vec::new(),
             player_bubbles: false,
         }
     }
@@ -260,13 +288,58 @@ impl Reactions {
         self.player_bubbles = enabled;
     }
 
-    pub fn set_bots(&mut self, bots: &[u8]) {
+    pub fn set_bots(&mut self, bots: &[(u8, Personality)]) {
         self.bots.clear();
         self.bots.extend_from_slice(bots);
     }
 
+    pub fn set_teams(&mut self, teams: &[Team]) {
+        self.teams.clear();
+        self.teams.extend_from_slice(teams);
+    }
+
     pub fn bubbles_for(&self, player: u8) -> bool {
-        self.player_bubbles || self.bots.contains(&player)
+        self.player_bubbles || self.personality_of(player).is_some()
+    }
+
+    fn personality_of(&self, player: u8) -> Option<Personality> {
+        self.bots
+            .iter()
+            .find(|(bot, _)| *bot == player)
+            .map(|(_, personality)| *personality)
+    }
+
+    fn team_of(&self, player: u8) -> Option<Team> {
+        let index = usize::from(player);
+        self.teams
+            .get(index)
+            .copied()
+            .or_else(|| Team::from_index(index))
+    }
+
+    fn feels_chatty(&mut self, player: u8) -> bool {
+        let percent = match self.personality_of(player) {
+            None | Some(Personality::Farceur) => 100,
+            Some(Personality::Fonceur | Personality::Rancunier) => 85,
+            Some(Personality::Artilleur | Personality::Prudent) => 60,
+        };
+        percent >= 100 || self.rng.next_u32() % 100 < percent
+    }
+
+    fn say(&mut self, speech: Speech) -> Option<&'static str> {
+        let team = speech.rival.and_then(|rival| self.team_of(rival));
+        let options: Vec<&'static str> = table()
+            .texts(speech.pool)
+            .iter()
+            .copied()
+            .filter(|line| Some(*line) != speech.barred)
+            .filter(|line| team.is_some() || !line.contains(RIVAL))
+            .collect();
+        if options.is_empty() {
+            return None;
+        }
+        let line = self.pick(&options);
+        Some(team.map_or(line, |team| table().addressed(line, team)))
     }
 
     pub fn clear(&mut self) {
@@ -382,6 +455,10 @@ impl Reactions {
     }
 
     fn offer(&mut self, unit: &Unit, mood: Mood, lines: Option<ChatPool>) {
+        self.voice(unit, mood, lines.map(Speech::general));
+    }
+
+    fn voice(&mut self, unit: &Unit, mood: Mood, speech: Option<Speech>) {
         if !unit.alive || unit.motion == Motion::Parachute {
             return;
         }
@@ -393,11 +470,13 @@ impl Reactions {
         if blocked {
             return;
         }
-        let pool = lines.filter(|_| self.bubbles_for(unit.player) && self.may_speak(index));
-        let line = pool.map(|pool| {
-            self.states[index].last_line = Some(self.clock);
-            self.pick(table().texts(pool))
+        let speech = speech.filter(|_| {
+            self.bubbles_for(unit.player) && self.may_speak(index) && self.feels_chatty(unit.player)
         });
+        let line = speech.and_then(|speech| self.say(speech));
+        if line.is_some() {
+            self.states[index].last_line = Some(self.clock);
+        }
         self.states[index].reaction = Some(Reaction {
             unit: unit.id,
             mood,
@@ -446,14 +525,14 @@ impl Reactions {
                         }
                     }
                 }
-                GameEvent::UnitDamaged { unit, .. } => {
+                GameEvent::UnitDamaged { unit, by, .. } => {
                     if let Some(victim) = units.get(usize::from(unit)) {
                         if landed.contains(&unit) {
                             self.offer(victim, Mood::Dizzy, None);
                         } else {
-                            self.offer(victim, Mood::Hurt, Some(ChatPool::Hurt));
+                            self.wound(units, victim, by);
                         }
-                        self.record_damage(victim);
+                        self.record_harm(victim, by);
                     }
                 }
                 GameEvent::WeaponFired { unit, weapon } => {
@@ -472,7 +551,12 @@ impl Reactions {
                 GameEvent::PhaseChanged(Phase::TurnIntro)
                 | GameEvent::TurnStarted { .. }
                 | GameEvent::RoundOver { .. } => self.close_watch(units),
-                GameEvent::UnitDied { unit, .. } => self.mourn(units, unit),
+                GameEvent::UnitDied { unit, by } => {
+                    if let Some(fallen) = units.get(usize::from(unit)) {
+                        self.record_harm(fallen, by);
+                        self.react_to_death(units, fallen, by);
+                    }
+                }
                 GameEvent::CratePicked { unit, .. } => {
                     if let Some(picker) = units.get(usize::from(unit)) {
                         self.offer(picker, Mood::Happy, None);
@@ -496,8 +580,30 @@ impl Reactions {
         }
     }
 
-    fn record_damage(&mut self, victim: &Unit) {
-        if let Some(watch) = self.watch.as_mut() {
+    fn wound(&mut self, units: &[Unit], victim: &Unit, by: Option<u8>) {
+        let attacker = by.and_then(|id| units.get(usize::from(id)));
+        let speech = match attacker {
+            None => Speech::general(ChatPool::Hurt),
+            Some(attacker) if attacker.id == victim.id => Speech::general(ChatPool::SelfHit),
+            Some(attacker) if attacker.player == victim.player => {
+                Speech::general(ChatPool::Betrayed)
+            }
+            Some(attacker) => {
+                let resentful = self.personality_of(victim.player) == Some(Personality::Rancunier);
+                if resentful || self.rng.next_u32().is_multiple_of(2) {
+                    Speech::about(ChatPool::Vow, attacker.player)
+                } else {
+                    Speech::general(ChatPool::Hurt)
+                }
+            }
+        };
+        self.voice(victim, Mood::Hurt, Some(speech));
+    }
+
+    fn record_harm(&mut self, victim: &Unit, by: Option<u8>) {
+        if let Some(watch) = self.watch.as_mut()
+            && by == Some(watch.shooter)
+        {
             if victim.player != watch.player {
                 watch.hit = true;
             } else if victim.id != watch.shooter {
@@ -514,7 +620,7 @@ impl Reactions {
             return;
         };
         if watch.hit {
-            self.offer(shooter, Mood::Happy, Some(ChatPool::Hit));
+            self.cheer(shooter, Speech::general(ChatPool::Hit));
         } else if watch.friendly {
             self.offer(shooter, Mood::Sad, Some(ChatPool::Friendly));
         } else {
@@ -541,27 +647,71 @@ impl Reactions {
         }
     }
 
-    fn mourn(&mut self, units: &[Unit], dead: u8) {
-        let Some(fallen) = units.get(usize::from(dead)) else {
+    fn react_to_death(&mut self, units: &[Unit], fallen: &Unit, by: Option<u8>) {
+        let killer = by
+            .and_then(|id| units.get(usize::from(id)))
+            .filter(|killer| killer.player != fallen.player);
+        if let Some(killer) = killer {
+            self.cheer(killer, Speech::about(ChatPool::Kill, fallen.player));
+        }
+        self.mourn(units, fallen, killer.is_some());
+        if let Some(killer) = killer {
+            self.worry(units, killer.player, fallen.player);
+        }
+    }
+
+    fn cheer(&mut self, unit: &Unit, speech: Speech) {
+        if let Some(current) = self
+            .states
+            .get_mut(usize::from(unit.id))
+            .and_then(|state| state.reaction.as_mut())
+            && current.mood == Mood::Happy
+            && current.line.is_some()
+            && current.age < current.duration
+        {
+            current.age = 0.0;
             return;
-        };
+        }
+        self.voice(unit, Mood::Happy, Some(speech));
+    }
+
+    fn worry(&mut self, units: &[Unit], killer: u8, victim: u8) {
+        let bystanders: Vec<&Unit> = units
+            .iter()
+            .filter(|unit| unit.alive && unit.player != killer && unit.player != victim)
+            .collect();
+        if bystanders.is_empty() || !self.rng.next_u32().is_multiple_of(2) {
+            return;
+        }
+        let witness = bystanders[self.rng.next_u32() as usize % bystanders.len()];
+        self.voice(
+            witness,
+            Mood::Scared,
+            Some(Speech::about(ChatPool::Wary, killer)),
+        );
+    }
+
+    fn mourn(&mut self, units: &[Unit], fallen: &Unit, avenge: bool) {
         let mates: Vec<usize> = units
             .iter()
             .enumerate()
-            .filter(|(_, unit)| unit.alive && unit.player == fallen.player && unit.id != dead)
+            .filter(|(_, unit)| unit.alive && unit.player == fallen.player && unit.id != fallen.id)
             .map(|(index, _)| index)
             .collect();
         if mates.is_empty() {
             return;
         }
         let speaker = mates[self.rng.next_u32() as usize % mates.len()];
+        let speech = Speech {
+            barred: (!avenge).then_some(VENGEANCE_LINE),
+            ..Speech::general(ChatPool::Mourn)
+        };
         for index in mates {
-            let lines: Option<ChatPool> = if index == speaker {
-                Some(ChatPool::Mourn)
-            } else {
-                None
-            };
-            self.offer(&units[index], Mood::Sad, lines);
+            self.voice(
+                &units[index],
+                Mood::Sad,
+                (index == speaker).then_some(speech),
+            );
         }
     }
 
@@ -671,7 +821,9 @@ impl Reactions {
 mod tests {
     use super::*;
     use crate::test_game::arena;
+    use sf_assets::Team;
     use sf_core::IVec2;
+    use sf_game::Personality;
     use sf_game::Phase;
     use sf_sim::Cell;
 
@@ -692,7 +844,7 @@ mod tests {
         reactions
     }
 
-    fn pools() -> [&'static [&'static str]; 11] {
+    fn pools() -> [&'static [&'static str]; 16] {
         ChatPool::ALL.map(|pool| table().texts(pool))
     }
 
@@ -719,6 +871,7 @@ mod tests {
 
     #[test]
     fn every_pool_has_at_least_six_lines() {
+        assert_eq!(pools().len(), 16);
         for pool in pools() {
             assert!(pool.len() >= 6, "{pool:?}");
             let mut sorted = pool.to_vec();
@@ -775,7 +928,7 @@ mod tests {
     fn bot_bubbles_stay_when_player_bubbles_are_off() {
         let units = squad();
         let mut reactions = Reactions::new(7);
-        reactions.set_bots(&[1]);
+        reactions.set_bots(&[(1, Personality::Farceur)]);
         assert!(reactions.bubbles_for(1));
         assert!(!reactions.bubbles_for(0));
         reactions.observe_units(
@@ -925,7 +1078,7 @@ mod tests {
                 GameEvent::UnitDamaged {
                     unit: 3,
                     amount: 20,
-                    by: None,
+                    by: Some(0),
                 },
                 GameEvent::TurnStarted {
                     player: 1,
@@ -954,7 +1107,7 @@ mod tests {
                 GameEvent::UnitDamaged {
                     unit: 1,
                     amount: 20,
-                    by: None,
+                    by: Some(0),
                 },
                 GameEvent::RoundOver { winner: None },
             ],
@@ -1211,6 +1364,240 @@ mod tests {
             }
         }
         assert!(relieved > 0 && relieved < 39);
+    }
+
+    fn camps(seed: u32) -> (Vec<Unit>, Reactions) {
+        let units = [
+            (0, 0, 20),
+            (1, 0, 40),
+            (2, 1, 100),
+            (3, 1, 130),
+            (4, 2, 180),
+            (5, 2, 210),
+        ]
+        .into_iter()
+        .map(|(id, player, x)| {
+            let mut unit = Unit::new(id, player, IVec2 { x, y: 60 }, 100);
+            unit.motion = Motion::Grounded;
+            unit
+        })
+        .collect();
+        let mut reactions = Reactions::new(seed);
+        reactions.set_player_bubbles(true);
+        reactions.set_teams(&[Team::Blue, Team::Red, Team::Green]);
+        (units, reactions)
+    }
+
+    fn hurt(unit: u8, by: Option<u8>) -> GameEvent {
+        GameEvent::UnitDamaged {
+            unit,
+            amount: 10,
+            by,
+        }
+    }
+
+    fn died(unit: u8, by: Option<u8>) -> GameEvent {
+        GameEvent::UnitDied { unit, by }
+    }
+
+    fn line_of(reactions: &Reactions, unit: u8) -> Option<&'static str> {
+        reactions.of(unit).and_then(|reaction| reaction.line)
+    }
+
+    fn said(line: &str, pool: ChatPool) -> bool {
+        table().texts(pool).iter().any(|raw| {
+            *raw == line
+                || Team::ALL
+                    .iter()
+                    .any(|team| table().addressed(raw, *team) == line)
+        })
+    }
+
+    fn names_only(line: &str, team: Team) -> bool {
+        Team::ALL
+            .iter()
+            .all(|other| *other == team || !line.contains(other.name()))
+    }
+
+    fn red_kills_green(seed: u32) -> Reactions {
+        let (mut units, mut reactions) = camps(seed);
+        reactions.observe_units(&[fired(2, WeaponKind::Rocket)], &units);
+        units[4].alive = false;
+        reactions.observe_units(&[hurt(4, Some(2)), died(4, Some(2)), turn_intro()], &units);
+        reactions
+    }
+
+    #[test]
+    fn a_third_party_never_cheers_a_kill() {
+        let mut worried = 0;
+        for seed in 1..=200 {
+            let reactions = red_kills_green(seed);
+            for unit in [0, 1] {
+                let mood = mood_of(&reactions, unit);
+                assert!(
+                    !matches!(mood, Some(Mood::Happy | Mood::Mock | Mood::Laugh)),
+                    "{seed} {mood:?}"
+                );
+                if let Some(line) = line_of(&reactions, unit) {
+                    assert!(!said(line, ChatPool::Hit) && !said(line, ChatPool::Kill));
+                    assert!(said(line, ChatPool::Wary), "{line}");
+                    assert!(line.contains("Rouge") || names_only(line, Team::Red));
+                    worried += 1;
+                }
+            }
+            assert!(
+                [0, 1]
+                    .into_iter()
+                    .filter(|unit| mood_of(&reactions, *unit).is_some())
+                    .count()
+                    <= 1,
+                "{seed}"
+            );
+            assert_eq!(mood_of(&reactions, 2), Some(Mood::Happy));
+            let line = line_of(&reactions, 2).unwrap();
+            assert!(said(line, ChatPool::Kill), "{line}");
+        }
+        assert!(worried > 0 && worried < 200, "{worried}");
+    }
+
+    #[test]
+    fn the_killer_names_its_victim() {
+        let mut named = 0;
+        for seed in 1..=200 {
+            let reactions = red_kills_green(seed);
+            let line = line_of(&reactions, 2).unwrap();
+            assert!(names_only(line, Team::Green), "{line}");
+            named += i32::from(line.contains("Vert"));
+            for reaction in reactions.lines() {
+                assert!(!reaction.line.unwrap().contains("{rival}"));
+            }
+        }
+        assert!(named > 0);
+    }
+
+    fn wounded_line(seed: u32, by: Option<u8>) -> &'static str {
+        let (units, mut reactions) = camps(seed);
+        reactions.observe_units(&[hurt(4, by)], &units);
+        assert_eq!(mood_of(&reactions, 4), Some(Mood::Hurt));
+        line_of(&reactions, 4).unwrap()
+    }
+
+    #[test]
+    fn a_victim_answers_its_attacker() {
+        let mut vows = 0;
+        for seed in 1..=200 {
+            let line = wounded_line(seed, Some(2));
+            assert!(
+                said(line, ChatPool::Vow) || said(line, ChatPool::Hurt),
+                "{line}"
+            );
+            assert!(names_only(line, Team::Red), "{line}");
+            assert!(!line.contains("{rival}"));
+            vows += i32::from(said(line, ChatPool::Vow));
+            assert!(said(wounded_line(seed, None), ChatPool::Hurt));
+        }
+        assert!(vows > 0 && vows < 200, "{vows}");
+    }
+
+    #[test]
+    fn a_teammate_shot_feels_betrayed() {
+        for seed in 1..=50 {
+            let line = wounded_line(seed, Some(5));
+            assert!(said(line, ChatPool::Betrayed), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_self_hit_is_owned() {
+        for seed in 1..=50 {
+            let line = wounded_line(seed, Some(4));
+            assert!(said(line, ChatPool::SelfHit), "{line}");
+        }
+    }
+
+    #[test]
+    fn an_accidental_death_is_not_celebrated() {
+        for seed in 1..=200 {
+            let (mut units, mut reactions) = camps(seed);
+            units[4].alive = false;
+            reactions.observe_units(&[died(4, None)], &units);
+            for unit in 0..6 {
+                assert_ne!(mood_of(&reactions, unit), Some(Mood::Happy));
+                if let Some(line) = line_of(&reactions, unit) {
+                    assert_ne!(line, "On te vengera !");
+                }
+            }
+            assert_eq!(mood_of(&reactions, 5), Some(Mood::Sad));
+            assert_eq!(mood_of(&reactions, 0), None);
+        }
+    }
+
+    #[test]
+    fn damage_from_another_source_is_not_a_hit() {
+        let (units, mut reactions) = camps(7);
+        reactions.observe_units(
+            &[fired(0, WeaponKind::Rocket), hurt(4, None), turn_intro()],
+            &units,
+        );
+        assert_eq!(mood_of(&reactions, 0), Some(Mood::Sad));
+    }
+
+    #[test]
+    fn a_duel_has_no_bystander() {
+        for seed in 1..=200 {
+            let mut units = squad();
+            let mut reactions = Reactions::new(seed);
+            reactions.set_player_bubbles(true);
+            reactions.set_teams(&[Team::Blue, Team::Red]);
+            units[2].alive = false;
+            reactions.observe_units(&[died(2, Some(0))], &units);
+            for line in reactions.lines().filter_map(|reaction| reaction.line) {
+                assert!(!said(line, ChatPool::Wary), "{line}");
+            }
+            assert_ne!(mood_of(&reactions, 1), Some(Mood::Scared));
+        }
+    }
+
+    #[test]
+    fn a_rewound_shot_is_forgotten() {
+        let (units, mut reactions) = camps(7);
+        reactions.observe_units(&[fired(0, WeaponKind::Rocket)], &units);
+        reactions.clear();
+        reactions.observe_units(
+            &[GameEvent::TurnStarted {
+                player: 1,
+                unit: 2,
+                wind: 0,
+            }],
+            &units,
+        );
+        assert!((0..6).all(|unit| mood_of(&reactions, unit).is_none()));
+    }
+
+    fn chatter(personality: Personality) -> usize {
+        (1..=200)
+            .map(|seed| {
+                let (units, mut reactions) = camps(seed);
+                reactions.set_player_bubbles(false);
+                reactions.set_bots(&[(1, personality), (2, personality)]);
+                reactions.observe_units(&[fired(0, WeaponKind::Rocket), turn_intro()], &units);
+                reactions.lines().count()
+            })
+            .sum()
+    }
+
+    #[test]
+    fn personalities_change_the_chatter() {
+        assert!(chatter(Personality::Farceur) > chatter(Personality::Prudent));
+        for seed in 1..=200 {
+            let (units, mut reactions) = camps(seed);
+            reactions.set_player_bubbles(false);
+            reactions.set_bots(&[(2, Personality::Rancunier)]);
+            reactions.observe_units(&[hurt(4, Some(2))], &units);
+            if let Some(line) = line_of(&reactions, 4) {
+                assert!(said(line, ChatPool::Vow), "{line}");
+            }
+        }
     }
 
     #[test]

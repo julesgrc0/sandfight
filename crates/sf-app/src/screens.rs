@@ -68,35 +68,32 @@ pub enum ScreenEvent {
     Back,
 }
 
-pub const DEV_ITEMS: [(MenuItem, &str, bool); 4] = [
-    (MenuItem::DevSprites, "Sprites et animations", true),
-    (MenuItem::DevSounds, "Sons", true),
-    (MenuItem::DevChat, "Chat et réactions", true),
-    (MenuItem::DevPlayground, "Terrain d'essai", true),
+pub const DEV_ITEMS: [(MenuItem, &str); 4] = [
+    (MenuItem::DevSprites, "Sprites et animations"),
+    (MenuItem::DevSounds, "Sons"),
+    (MenuItem::DevChat, "Chat et réactions"),
+    (MenuItem::DevPlayground, "Terrain d'essai"),
 ];
 
-pub fn menu_items(dev: bool) -> Vec<(MenuItem, &'static str, bool)> {
-    let mut items = vec![
-        (MenuItem::Play, "Jouer", true),
-        (MenuItem::Settings, "Réglages", true),
-    ];
+pub fn menu_items(dev: bool, quit: bool) -> Vec<(MenuItem, &'static str)> {
+    let mut items = vec![(MenuItem::Play, "Jouer"), (MenuItem::Settings, "Réglages")];
     if dev {
-        items.push((MenuItem::Dev, "Développement", true));
+        items.push((MenuItem::Dev, "Développement"));
     }
-    items.push((MenuItem::Quit, "Quitter", true));
+    if quit {
+        items.push((MenuItem::Quit, "Quitter"));
+    }
     items
 }
 
-pub const PLAY_ITEMS: [(MenuItem, &str, bool); 3] = [
-    (MenuItem::Local, "Locale", true),
-    (MenuItem::Online, "En ligne", true),
-    (MenuItem::Sandbox, "Bac à sable", true),
+pub const PLAY_ITEMS: [(MenuItem, &str); 3] = [
+    (MenuItem::Local, "Locale"),
+    (MenuItem::Online, "En ligne"),
+    (MenuItem::Sandbox, "Bac à sable"),
 ];
 
-pub const ONLINE_ITEMS: [(MenuItem, &str, bool); 2] = [
-    (MenuItem::Host, "Héberger", true),
-    (MenuItem::Join, "Rejoindre", true),
-];
+pub const ONLINE_ITEMS: [(MenuItem, &str); 2] =
+    [(MenuItem::Host, "Héberger"), (MenuItem::Join, "Rejoindre")];
 
 impl MenuItem {
     pub fn icon(self) -> Icon {
@@ -414,20 +411,20 @@ mod tests {
     #[test]
     fn home_offers_play_settings_quit() {
         assert_eq!(
-            menu_items(false),
+            menu_items(false, true),
             vec![
-                (MenuItem::Play, "Jouer", true),
-                (MenuItem::Settings, "Réglages", true),
-                (MenuItem::Quit, "Quitter", true),
+                (MenuItem::Play, "Jouer"),
+                (MenuItem::Settings, "Réglages"),
+                (MenuItem::Quit, "Quitter"),
             ]
         );
     }
 
     #[test]
     fn menu_items_put_development_before_quit() {
-        let items = menu_items(true);
+        let items = menu_items(true, true);
         assert_eq!(items.len(), 4);
-        assert_eq!(items[2], (MenuItem::Dev, "Développement", true));
+        assert_eq!(items[2], (MenuItem::Dev, "Développement"));
         assert_eq!(items[3].0, MenuItem::Quit);
         assert_eq!(MenuItem::Dev.icon(), Icon::Paintbrush);
     }
@@ -454,13 +451,13 @@ mod tests {
 
     #[test]
     fn play_menu_offers_local_online_sandbox() {
-        let items: Vec<(MenuItem, &str, bool)> = PLAY_ITEMS.to_vec();
+        let items: Vec<(MenuItem, &str)> = PLAY_ITEMS.to_vec();
         assert_eq!(
             items,
             vec![
-                (MenuItem::Local, "Locale", true),
-                (MenuItem::Online, "En ligne", true),
-                (MenuItem::Sandbox, "Bac à sable", true),
+                (MenuItem::Local, "Locale"),
+                (MenuItem::Online, "En ligne"),
+                (MenuItem::Sandbox, "Bac à sable"),
             ]
         );
     }
@@ -509,14 +506,25 @@ mod tests {
     }
 
     #[test]
+    fn a_system_that_keeps_its_apps_open_has_no_quit_item() {
+        let labels: Vec<&str> = menu_items(false, false)
+            .iter()
+            .map(|(_, label)| *label)
+            .collect();
+        assert_eq!(labels, ["Jouer", "Réglages"]);
+        assert!(
+            menu_items(true, false)
+                .iter()
+                .all(|(item, _)| *item != MenuItem::Quit)
+        );
+    }
+
+    #[test]
     fn menu_items_order_and_availability() {
-        let online: Vec<(MenuItem, &str, bool)> = ONLINE_ITEMS.to_vec();
+        let online: Vec<(MenuItem, &str)> = ONLINE_ITEMS.to_vec();
         assert_eq!(
             online,
-            vec![
-                (MenuItem::Host, "Héberger", true),
-                (MenuItem::Join, "Rejoindre", true),
-            ]
+            vec![(MenuItem::Host, "Héberger"), (MenuItem::Join, "Rejoindre"),]
         );
     }
 }
