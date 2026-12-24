@@ -2498,3 +2498,66 @@ fn a_turn_that_stops_working_is_given_up_on() {
         assert!(turning.action_ticks < STUCK_TURN_TICKS, "{level:?}");
     }
 }
+
+#[test]
+fn a_fresh_bot_cancels_a_charge_it_did_not_start() {
+    for level in LEVELS {
+        let mut duel = behind_duel();
+        duel.game.step(&TickInput {
+            buttons: crate::input::Buttons::FIRE,
+            ..TickInput::default()
+        });
+        assert!(duel.game.charging());
+        duel.game.drain_events();
+        let mut bot = Bot::new(duel.subject, level, 1);
+        let input = bot.input(&duel.game);
+        duel.game.step(&input);
+        assert!(!duel.game.charging(), "{level:?}");
+        assert!(
+            !duel
+                .game
+                .drain_events()
+                .iter()
+                .any(|event| matches!(event, GameEvent::WeaponFired { .. })),
+            "{level:?}"
+        );
+    }
+}
+
+#[test]
+fn a_fresh_bot_lets_go_of_a_rope_it_did_not_throw() {
+    for level in LEVELS {
+        let mut duel = duel(
+            &flat(),
+            IVec2 { x: 150, y: 0 },
+            IVec2 { x: 280, y: 0 },
+            ammo_of(&[(WeaponKind::Grapple, -1), (WeaponKind::Rocket, -1)]),
+            100,
+        );
+        fill(
+            duel.game.world_mut(),
+            IRect::new(100, 120, 200, 124),
+            Material::Rock,
+        );
+        let shooter = usize::from(duel.game.active_unit().expect("active unit"));
+        duel.game.units[shooter].aim_degrees = 90;
+        duel.game.step(&TickInput {
+            commands: vec![Command::SelectWeapon(WeaponKind::Grapple)],
+            ..TickInput::default()
+        });
+        duel.game.step(&TickInput {
+            buttons: crate::input::Buttons::FIRE,
+            ..TickInput::default()
+        });
+        for _ in 0..60 {
+            duel.game.step(&TickInput::default());
+        }
+        assert!(duel.game.rope().is_some());
+        let mut bot = Bot::new(duel.subject, level, 1);
+        for _ in 0..3 {
+            let input = bot.input(&duel.game);
+            duel.game.step(&input);
+        }
+        assert!(duel.game.rope().is_none(), "{level:?}");
+    }
+}

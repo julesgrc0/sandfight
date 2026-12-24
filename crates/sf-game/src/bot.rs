@@ -279,6 +279,7 @@ struct TurnState {
     safety_replans: u32,
     fatal_replans: u32,
     turning: u32,
+    letting_go: bool,
     banned: Vec<(WeaponKind, Facing)>,
     judgement: Option<Judgement>,
     wind_forced: bool,
@@ -509,12 +510,31 @@ impl Bot {
                 ..TurnState::default()
             };
         }
+        if let Some(input) = self.inherited(game) {
+            return input;
+        }
         match game.phase() {
             Phase::Action => self.act(game),
             Phase::Retreat => self.retreat(game),
             Phase::TimeChoice => self.turn.chooser.input(game, self.player),
             _ => TickInput::default(),
         }
+    }
+
+    fn inherited(&mut self, game: &Game) -> Option<TickInput> {
+        if !matches!(game.phase(), Phase::Action | Phase::Retreat) || self.turn.swinging.is_some() {
+            return None;
+        }
+        if game.rope().is_some() && self.turn.fire_step == 0 {
+            self.turn.letting_go = !self.turn.letting_go;
+            return Some(if self.turn.letting_go {
+                buttons_input(Buttons::JUMP)
+            } else {
+                TickInput::default()
+            });
+        }
+        (game.charging() && self.turn.fire_step == 0)
+            .then(|| command_input(Command::SelectWeapon(game.selected_weapon())))
     }
 
     fn observe_results(&mut self, game: &Game) {
