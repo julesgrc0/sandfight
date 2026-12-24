@@ -2689,6 +2689,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sf-core",
+ "sf-profile",
  "sf-sim",
  "thiserror 2.0.21",
 ]

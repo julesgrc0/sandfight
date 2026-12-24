@@ -7,7 +7,7 @@ use serde::Serialize;
 use sf_core::{IRect, Rng};
 use sf_sim::{Material, World};
 
-const PLAYERS: usize = 4;
+pub const PLAYERS: usize = 4;
 const UNITS_PER_PLAYER: u8 = 4;
 const EXPLOSION_PERIOD: u32 = 10;
 const EXPLOSION_RADIUS: (i32, i32) = (12, 32);
@@ -156,7 +156,7 @@ pub struct StressReport {
     pub checksum: u64,
 }
 
-fn stress_settings(size: MapSize) -> GameSettings {
+pub fn settings(size: MapSize) -> GameSettings {
     GameSettings {
         map_size: size,
         terrain: TerrainMode::Generated,
@@ -230,20 +230,20 @@ fn ignite_forests(world: &mut World) {
     }
 }
 
-struct Script {
+pub struct Script {
     scenario: Scenario,
     rng: Rng,
 }
 
 impl Script {
-    fn new(scenario: Scenario, seed: u64) -> Script {
+    pub fn new(scenario: Scenario, seed: u64) -> Script {
         Script {
             scenario,
             rng: Rng::new(seed ^ SCRIPT_SALT),
         }
     }
 
-    fn apply(&mut self, game: &mut Game, tick: u32) {
+    pub fn apply(&mut self, game: &mut Game, tick: u32) {
         let width = game.world().width();
         let height = game.world().height();
         let bounds = game.play_bounds();
@@ -334,7 +334,7 @@ struct StressMatch {
 
 impl StressMatch {
     fn new(scenario: Scenario, config: StressConfig) -> StressMatch {
-        let settings = stress_settings(config.size);
+        let settings = settings(config.size);
         let world = generate(&settings, PLAYERS, config.seed);
         let game = Game::new(settings, PLAYERS, &world, config.seed);
         let bots = (0..PLAYERS)

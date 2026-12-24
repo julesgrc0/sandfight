@@ -87,6 +87,8 @@ catalogue! {
     TicksPerFrame, "image.ticks_joues", IMAGE, Counter, "ticks";
     Tick, "simulation.tick", SIMULATION, Span, "";
     Bots, "simulation.bots", SIMULATION, Span, "";
+    Forecast, "simulation.previsions", SIMULATION, Span, "";
+    GameCopy, "simulation.copie", SIMULATION, Span, "";
     Units, "simulation.unites", SIMULATION, Span, "";
     Projectiles, "simulation.projectiles", SIMULATION, Span, "";
     World, "simulation.monde", SIMULATION, Span, "";
@@ -102,6 +104,7 @@ catalogue! {
     VisitedCells, "simulation.visitees", SIMULATION, Counter, "cellules";
     MovedCells, "simulation.deplacees", SIMULATION, Counter, "cellules";
     ReliefColumns, "simulation.colonnes", SIMULATION, Counter, "colonnes";
+    ForecastTicks, "simulation.ticks_prevus", SIMULATION, Counter, "ticks";
     HashedCells, "simulation.lues", SIMULATION, Counter, "cellules";
     SavedBytes, "simulation.octets", SIMULATION, Counter, "octets";
     Terrain, "rendu.terrain", RENDER, Span, "";

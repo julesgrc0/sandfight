@@ -8,6 +8,7 @@ use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_M
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
+use sf_profile::Name;
 
 const SAVE_VERSION: u8 = 10;
 const HEALTH_CRATE_CODE: u8 = 255;
@@ -177,10 +178,12 @@ impl Game {
     }
 
     pub fn save(&self) -> Vec<u8> {
+        let _save = sf_profile::span(Name::Save);
         let mut bytes = vec![SAVE_VERSION];
         if let Ok(body) = postcard::to_allocvec(self) {
             bytes.extend_from_slice(&body);
         }
+        sf_profile::counter(Name::SavedBytes, bytes.len() as u32);
         bytes
     }
 
@@ -193,6 +196,8 @@ impl Game {
     }
 
     pub fn load(data: &[u8]) -> Result<Game, LoadError> {
+        let _load = sf_profile::span(Name::Load);
+        sf_profile::counter(Name::SavedBytes, data.len() as u32);
         let (mut game, rest) = Game::parse(data)?;
         game.scene = MapScene::scan(&game.world, game.world.seed());
         if !rest.is_empty() || !game.is_consistent() {
