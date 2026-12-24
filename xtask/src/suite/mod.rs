@@ -21,6 +21,8 @@ use verdicts::{Record, Verdicts};
 
 use crate::run::{cargo, workspace_root};
 
+pub const REGISTER: &str = "target/xtask/verdicts.json";
+
 const STDERR_TAIL_LINES: usize = 20;
 
 #[derive(Clone, Copy, Debug)]
@@ -88,10 +90,7 @@ pub fn build() -> Result<Vec<TestBinary>> {
 pub fn check(binaries: &[TestBinary], options: &Options) -> Result<Summary> {
     let start = Instant::now();
     let threads = thread::available_parallelism().map_or(1, NonZero::get);
-    let register = workspace_root()
-        .join("target")
-        .join("xtask")
-        .join("verdicts.json");
+    let register = workspace_root().join(REGISTER);
     let mut verdicts = Verdicts::load(&register);
     let options = Options {
         cached: options.cached && std::env::var_os("CI").is_none(),

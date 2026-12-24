@@ -1,0 +1,569 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, bail};
+
+use crate::cli::SlotCommand;
+use crate::run::{cargo, run_step, workspace_root};
+use crate::suite::REGISTER;
+
+pub const SLOT_COUNT: usize = 4;
+
+const CALLER_REPOSITORY: [&str; 6] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_COMMON_DIR",
+    "GIT_PREFIX",
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Slot {
+    pub name: String,
+    pub path: PathBuf,
+    pub head: String,
+    pub branch: Option<String>,
+    pub state: State,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum State {
+    Free,
+    Taken,
+    Dirty,
+}
+
+pub fn run(command: SlotCommand) -> Result<()> {
+    let root = workspace_root();
+    match command {
+        SlotCommand::Open { branch, base } => {
+            println!("{}", open(&root, &branch, &base)?.display());
+        }
+        SlotCommand::Close { branch } => {
+            println!("emplacement libéré : {}", close(&root, &branch)?.display());
+        }
+        SlotCommand::List => {
+            for slot in slots(&primary_checkout(&root)?)? {
+                println!("{}", line(&slot));
+            }
+        }
+        SlotCommand::Refresh => {
+            read(git(&root).args(["fetch", "origin", "main"]))?;
+            let count = refresh(&root, "origin/main", &mut |path| {
+                run_step(
+                    cargo()
+                        .current_dir(path)
+                        .args(["test", "--workspace", "--no-run"]),
+                    &format!("compilation des tests dans {}", path.display()),
+                )
+            })?;
+            println!("emplacements à jour : {count}");
+        }
+    }
+    Ok(())
+}
+
+pub fn primary_checkout(from: &Path) -> Result<PathBuf> {
+    let common = read(git(from).args(["rev-parse", "--path-format=absolute", "--git-common-dir"]))?;
+    Path::new(&common)
+        .parent()
+        .map(Path::to_path_buf)
+        .with_context(|| format!("dépôt principal introuvable depuis {}", from.display()))
+}
+
+pub fn slots(primary: &Path) -> Result<Vec<Slot>> {
+    let mut found = Vec::new();
+    for number in 1..=SLOT_COUNT {
+        let path = slot_path(primary, number);
+        if !path.join(".git").is_file() {
+            continue;
+        }
+        let head = read(git(&path).args(["rev-parse", "HEAD"]))?;
+        let full_name = read(git(&path).args(["rev-parse", "--symbolic-full-name", "HEAD"]))?;
+        let branch = full_name.strip_prefix("refs/heads/").map(String::from);
+        let state = state(&path, &head, branch.as_deref())?;
+        found.push(Slot {
+            name: slot_name(number),
+            path,
+            head,
+            branch,
+            state,
+        });
+    }
+    Ok(found)
+}
+
+pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
+    let primary = primary_checkout(from)?;
+    let all = slots(&primary)?;
+    if let Some(path) = checkout_of(&primary, branch)? {
+        if all.iter().any(|slot| same_directory(&slot.path, &path)) {
+            inherit_register(&primary, &path)?;
+        }
+        return Ok(path);
+    }
+    let local = has_reference(&primary, &format!("refs/heads/{branch}"))?;
+    let remote = format!("refs/remotes/origin/{branch}");
+    let existing = local || has_reference(&primary, &remote)?;
+    let target = if local {
+        resolve(&primary, &format!("refs/heads/{branch}"))?
+    } else if existing {
+        resolve(&primary, &remote)?
+    } else {
+        resolve(from, base)?
+    };
+    let path = match nearest_free(&primary, &all, &target)? {
+        Some(path) => path,
+        None => create_slot(&primary, &all, &target)?,
+    };
+    let mut switch = git(&path);
+    switch.arg("switch");
+    if existing {
+        switch.arg(branch);
+    } else {
+        switch.args(["-c", branch, &target]);
+    }
+    read(&mut switch)?;
+    inherit_register(&primary, &path)?;
+    Ok(path)
+}
+
+pub fn close(from: &Path, branch: &str) -> Result<PathBuf> {
+    let primary = primary_checkout(from)?;
+    let Some(slot) = slots(&primary)?
+        .into_iter()
+        .find(|slot| slot.branch.as_deref() == Some(branch))
+    else {
+        bail!("aucun emplacement sur la branche {branch}");
+    };
+    if slot.state == State::Dirty {
+        bail!("modifications non committées dans {}", slot.path.display());
+    }
+    read(git(&slot.path).args(["switch", "--detach"]))?;
+    Ok(slot.path)
+}
+
+pub fn refresh(
+    from: &Path,
+    base: &str,
+    warm: &mut dyn FnMut(&Path) -> Result<()>,
+) -> Result<usize> {
+    let primary = primary_checkout(from)?;
+    let mut count = 0;
+    for slot in slots(&primary)? {
+        if slot.state != State::Free {
+            continue;
+        }
+        read(git(&slot.path).args(["switch", "--detach", base]))?;
+        inherit_register(&primary, &slot.path)?;
+        warm(&slot.path)?;
+        count += 1;
+    }
+    Ok(count)
+}
+
+fn git(directory: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.current_dir(directory);
+    for name in CALLER_REPOSITORY {
+        command.env_remove(name);
+    }
+    command
+}
+
+fn read(command: &mut Command) -> Result<String> {
+    let words: Vec<_> = command
+        .get_args()
+        .map(|word| word.to_string_lossy())
+        .collect();
+    let label = format!("git {}", words.join(" "));
+    let output = command
+        .output()
+        .with_context(|| format!("impossible de lancer : {label}"))?;
+    if !output.status.success() {
+        bail!(
+            "échec : {label} ({})\n{}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr).trim_end()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .trim_end()
+        .to_string())
+}
+
+fn slot_name(number: usize) -> String {
+    format!("slot-{number}")
+}
+
+fn slot_path(primary: &Path, number: usize) -> PathBuf {
+    primary.join(".worktrees").join(slot_name(number))
+}
+
+fn state(path: &Path, head: &str, branch: Option<&str>) -> Result<State> {
+    if !read(git(path).args(["status", "--porcelain"]))?.is_empty() {
+        return Ok(State::Dirty);
+    }
+    if branch.is_some() {
+        return Ok(State::Taken);
+    }
+    let holders = read(git(path).args([
+        "for-each-ref",
+        "--contains",
+        head,
+        "--count=1",
+        "refs/heads",
+        "refs/remotes",
+    ]))?;
+    Ok(if holders.is_empty() {
+        State::Taken
+    } else {
+        State::Free
+    })
+}
+
+fn line(slot: &Slot) -> String {
+    let short = &slot.head[..slot.head.len().min(7)];
+    let content = match (slot.state, &slot.branch) {
+        (State::Free, _) => "libre".to_string(),
+        (State::Taken, Some(branch)) => branch.clone(),
+        (State::Taken, None) => format!("commit sans branche {short}"),
+        (State::Dirty, Some(branch)) => format!("{branch} (modifié)"),
+        (State::Dirty, None) => format!("commit détaché {short} (modifié)"),
+    };
+    format!("{}  {content}", slot.name)
+}
+
+fn checkout_of(primary: &Path, branch: &str) -> Result<Option<PathBuf>> {
+    let listing = read(git(primary).args(["worktree", "list", "--porcelain"]))?;
+    let wanted = format!("branch refs/heads/{branch}");
+    Ok(listing
+        .split("\n\n")
+        .filter(|block| !block.lines().any(|line| line.starts_with("prunable")))
+        .find(|block| block.lines().any(|line| line == wanted))
+        .and_then(|block| {
+            block
+                .lines()
+                .find_map(|line| line.strip_prefix("worktree "))
+        })
+        .map(PathBuf::from))
+}
+
+fn same_directory(left: &Path, right: &Path) -> bool {
+    matches!(
+        (fs::canonicalize(left), fs::canonicalize(right)),
+        (Ok(left), Ok(right)) if left == right
+    )
+}
+
+fn has_reference(primary: &Path, reference: &str) -> Result<bool> {
+    let found = read(git(primary).args(["for-each-ref", "--format=%(refname)", reference]))?;
+    Ok(found.lines().any(|line| line == reference))
+}
+
+fn resolve(directory: &Path, revision: &str) -> Result<String> {
+    read(git(directory).args(["rev-parse", "--verify", &format!("{revision}^{{commit}}")]))
+}
+
+fn nearest_free(primary: &Path, all: &[Slot], target: &str) -> Result<Option<PathBuf>> {
+    let mut nearest: Option<(u64, &Slot)> = None;
+    for slot in all.iter().filter(|slot| slot.state == State::Free) {
+        let range = format!("{}...{target}", slot.head);
+        let distance: u64 = read(git(primary).args(["rev-list", "--count", &range]))?
+            .parse()
+            .with_context(|| format!("distance illisible pour {}", slot.name))?;
+        if nearest.is_none_or(|(best, _)| distance < best) {
+            nearest = Some((distance, slot));
+        }
+    }
+    Ok(nearest.map(|(_, slot)| slot.path.clone()))
+}
+
+fn create_slot(primary: &Path, all: &[Slot], target: &str) -> Result<PathBuf> {
+    let missing = (1..=SLOT_COUNT).find(|&number| {
+        let name = slot_name(number);
+        all.iter().all(|slot| slot.name != name)
+    });
+    let Some(number) = missing else {
+        let lines: Vec<String> = all.iter().map(line).collect();
+        bail!(
+            "aucun emplacement libre : cargo xtask slot close <branche> en libère un\n{}",
+            lines.join("\n")
+        );
+    };
+    let path = slot_path(primary, number);
+    read(
+        git(primary)
+            .args(["worktree", "add", "--detach"])
+            .arg(&path)
+            .arg(target),
+    )?;
+    Ok(path)
+}
+
+fn inherit_register(primary: &Path, slot: &Path) -> Result<()> {
+    let source = primary.join(REGISTER);
+    let destination = slot.join(REGISTER);
+    if destination.exists() || !source.is_file() {
+        return Ok(());
+    }
+    if let Some(parent) = destination.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("impossible de créer {}", parent.display()))?;
+    }
+    fs::copy(&source, &destination)
+        .with_context(|| format!("impossible de copier {}", source.display()))?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::*;
+
+    const IDENTITY: [&str; 6] = [
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+    ];
+
+    fn commit(directory: &Path, message: &str) {
+        read(
+            git(directory)
+                .args(IDENTITY)
+                .args(["commit", "--allow-empty", "-m", message]),
+        )
+        .unwrap();
+    }
+
+    fn sandbox(name: &str) -> PathBuf {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let root = std::env::temp_dir().join(format!(
+            "sf-slot-{name}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let _ = fs::remove_dir_all(&root);
+        fs::create_dir_all(&root).unwrap();
+        read(git(&root).args(["init", "-b", "main"])).unwrap();
+        fs::write(root.join(".gitignore"), "/.worktrees\n/target\n").unwrap();
+        read(git(&root).args(["add", ".gitignore"])).unwrap();
+        commit(&root, "first");
+        root
+    }
+
+    fn cleanup(root: &Path) {
+        let _ = fs::remove_dir_all(root);
+    }
+
+    fn real(path: &Path) -> PathBuf {
+        fs::canonicalize(path).unwrap()
+    }
+
+    fn slot_path(root: &Path, number: usize) -> PathBuf {
+        root.join(".worktrees").join(format!("slot-{number}"))
+    }
+
+    fn head(directory: &Path) -> String {
+        read(git(directory).args(["rev-parse", "HEAD"])).unwrap()
+    }
+
+    #[test]
+    fn opening_a_branch_creates_a_slot_and_reopening_finds_it() {
+        let root = sandbox("open");
+        let first = open(&root, "feature/a", "HEAD").unwrap();
+        assert_eq!(real(&first), real(&slot_path(&root, 1)));
+        let all = slots(&root).unwrap();
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].name, "slot-1");
+        assert_eq!(all[0].branch.as_deref(), Some("feature/a"));
+        assert_eq!(all[0].head, head(&root));
+        assert_eq!(all[0].state, State::Taken);
+        assert_eq!(line(&all[0]), "slot-1  feature/a");
+        let again = open(&root, "feature/a", "HEAD").unwrap();
+        assert_eq!(real(&again), real(&first));
+        assert_eq!(slots(&root).unwrap().len(), 1);
+        let main = open(&root, "main", "HEAD").unwrap();
+        assert_eq!(real(&main), real(&root));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn a_closed_slot_is_reused_by_the_next_branch() {
+        let root = sandbox("reuse");
+        let first = open(&root, "a", "HEAD").unwrap();
+        let closed = close(&root, "a").unwrap();
+        assert_eq!(real(&closed), real(&first));
+        let all = slots(&root).unwrap();
+        assert_eq!(all[0].state, State::Free);
+        assert_eq!(all[0].branch, None);
+        assert_eq!(line(&all[0]), "slot-1  libre");
+        assert!(close(&root, "a").is_err());
+        let second = open(&root, "b", "HEAD").unwrap();
+        assert_eq!(real(&second), real(&first));
+        assert_eq!(slots(&root).unwrap().len(), 1);
+        read(git(&root).args(["rev-parse", "--verify", "refs/heads/a"])).unwrap();
+        cleanup(&root);
+    }
+
+    #[test]
+    fn the_nearest_free_slot_is_chosen() {
+        let root = sandbox("nearest");
+        open(&root, "one", "HEAD").unwrap();
+        let two = open(&root, "two", "HEAD").unwrap();
+        commit(&two, "second");
+        commit(&two, "third");
+        close(&root, "one").unwrap();
+        close(&root, "two").unwrap();
+        let near = open(&root, "three", "two").unwrap();
+        assert_eq!(real(&near), real(&slot_path(&root, 2)));
+        close(&root, "three").unwrap();
+        let existing = open(&root, "two", "HEAD").unwrap();
+        assert_eq!(real(&existing), real(&slot_path(&root, 2)));
+        close(&root, "two").unwrap();
+        read(git(&slot_path(&root, 2)).args(["switch", "--detach", "main"])).unwrap();
+        let tie = open(&root, "four", "main").unwrap();
+        assert_eq!(real(&tie), real(&slot_path(&root, 1)));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn a_dirty_slot_is_neither_closed_nor_reused() {
+        let root = sandbox("dirty");
+        let first = open(&root, "a", "HEAD").unwrap();
+        fs::write(first.join("draft"), "x").unwrap();
+        let error = close(&root, "a").unwrap_err().to_string();
+        assert!(error.starts_with("modifications non committées dans "));
+        let all = slots(&root).unwrap();
+        assert_eq!(all[0].state, State::Dirty);
+        assert_eq!(line(&all[0]), "slot-1  a (modifié)");
+        read(git(&first).args(["switch", "--detach"])).unwrap();
+        assert_eq!(slots(&root).unwrap()[0].state, State::Dirty);
+        let second = open(&root, "b", "HEAD").unwrap();
+        assert_eq!(real(&second), real(&slot_path(&root, 2)));
+        assert!(first.join("draft").is_file());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn a_slot_holding_an_unnamed_commit_is_not_free() {
+        let root = sandbox("unnamed");
+        let first = open(&root, "a", "HEAD").unwrap();
+        close(&root, "a").unwrap();
+        commit(&first, "orphan");
+        let orphan = head(&first);
+        let all = slots(&root).unwrap();
+        assert_eq!(all[0].state, State::Taken);
+        assert_eq!(
+            line(&all[0]),
+            format!("slot-1  commit sans branche {}", &orphan[..7])
+        );
+        let second = open(&root, "b", "HEAD").unwrap();
+        assert_eq!(real(&second), real(&slot_path(&root, 2)));
+        assert_eq!(head(&first), orphan);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn a_fifth_branch_is_refused() {
+        let root = sandbox("fifth");
+        for branch in ["a", "b", "c", "d"] {
+            open(&root, branch, "HEAD").unwrap();
+        }
+        let error = open(&root, "e", "HEAD").unwrap_err().to_string();
+        assert!(error.starts_with(
+            "aucun emplacement libre : cargo xtask slot close <branche> en libère un"
+        ));
+        assert!(error.contains("slot-1  a"));
+        assert!(error.contains("slot-4  d"));
+        assert!(read(git(&root).args(["rev-parse", "--verify", "refs/heads/e"])).is_err());
+        let again = open(&root, "b", "HEAD").unwrap();
+        assert_eq!(real(&again), real(&slot_path(&root, 2)));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn refresh_moves_and_warms_only_the_free_slots() {
+        let root = sandbox("refresh");
+        for branch in ["a", "b", "c"] {
+            open(&root, branch, "HEAD").unwrap();
+        }
+        close(&root, "a").unwrap();
+        close(&root, "b").unwrap();
+        fs::write(slot_path(&root, 2).join("draft"), "x").unwrap();
+        let old = head(&root);
+        commit(&root, "second");
+        let mut warmed = Vec::new();
+        let count = refresh(&root, "main", &mut |path| {
+            warmed.push(real(path));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(warmed, [real(&slot_path(&root, 1))]);
+        assert_eq!(head(&slot_path(&root, 1)), head(&root));
+        assert_eq!(head(&slot_path(&root, 2)), old);
+        assert_eq!(head(&slot_path(&root, 3)), old);
+        assert_eq!(slots(&root).unwrap()[0].state, State::Free);
+        cleanup(&root);
+    }
+
+    #[test]
+    fn slots_are_shared_by_every_worktree() {
+        let root = sandbox("shared");
+        let first = open(&root, "a", "HEAD").unwrap();
+        commit(&first, "on a");
+        assert_eq!(real(&primary_checkout(&first).unwrap()), real(&root));
+        let second = open(&first, "b", "HEAD").unwrap();
+        assert_eq!(real(&second), real(&slot_path(&root, 2)));
+        assert_eq!(head(&second), head(&first));
+        assert!(!first.join(".worktrees").exists());
+        cleanup(&root);
+    }
+
+    #[test]
+    fn a_new_slot_inherits_the_known_durations_once() {
+        let root = sandbox("register");
+        let source = root.join(REGISTER);
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(&source, "known").unwrap();
+        let first = open(&root, "a", "HEAD").unwrap();
+        let copy = first.join(REGISTER);
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "known");
+        fs::write(&copy, "changed").unwrap();
+        close(&root, "a").unwrap();
+        open(&root, "a", "HEAD").unwrap();
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "changed");
+        close(&root, "a").unwrap();
+        fs::remove_file(&copy).unwrap();
+        refresh(&root, "main", &mut |_| Ok(())).unwrap();
+        assert_eq!(fs::read_to_string(&copy).unwrap(), "known");
+        cleanup(&root);
+    }
+
+    #[test]
+    fn git_commands_ignore_the_repository_of_the_caller() {
+        let command = git(Path::new("."));
+        for name in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_COMMON_DIR",
+            "GIT_PREFIX",
+        ] {
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(key, value)| key == name && value.is_none()),
+                "{name}"
+            );
+        }
+    }
+}

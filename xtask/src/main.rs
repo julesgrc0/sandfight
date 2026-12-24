@@ -2,6 +2,7 @@ mod cli;
 mod package;
 mod run;
 mod site;
+mod slot;
 mod suite;
 mod web;
 
@@ -12,6 +13,7 @@ fn main() -> anyhow::Result<()> {
     match cli::parse(&args)? {
         Command::Ci => run::ci(),
         Command::Test { quick, cached } => suite::run(&suite::Options { quick, cached }),
+        Command::Slot(command) => slot::run(command),
         Command::Web { release } => web::build(release),
         Command::Sheets => run::sheets(),
         Command::Package => package::package(),
