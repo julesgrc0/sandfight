@@ -70,7 +70,11 @@ Signer et installer (procédures non essayées sur un appareil) :
 
 ### Contrôles GitHub
 
-Le workflow `mobile` (main et pull requests) construit l'APK, lance les tests Gradle et un scénario sur émulateur, puis construit l'application iOS, lance un scénario sur simulateur et construit l'ipa. Les captures et journaux sont en artefacts.
+Le workflow `mobile` démarre sur main et sur les pull requests quand un fichier de `crates/`, `mobile/`, `xtask/`, `.cargo/`, `.github/actions/`, `Cargo.toml`, `Cargo.lock` ou le workflow lui-même change, et à la demande (Actions > mobile > Run workflow).
+
+- Le travail `android` construit l'APK, lance les tests Gradle et un scénario sur émulateur.
+- Le travail `ios` construit l'application, lance un scénario sur simulateur et construit l'ipa. Il tourne sur main, à la demande, et sur une pull request seulement si elle porte l'étiquette `ios`. Poser cette étiquette lance le travail `ios` sans relancer `android`.
+- Les captures et journaux sont en artefacts.
 
 ## Site web
 
