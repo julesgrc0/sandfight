@@ -215,12 +215,12 @@ mod tests {
 
     #[test]
     fn the_page_embeds_the_data_once() {
-        let page = page(&[("partie.sfp".to_string(), recording())]).expect("page");
+        let page = page(&[("partie.sfprof".to_string(), recording())]).expect("page");
         assert_eq!(page.matches(OPENING).count(), 1);
         assert!(!page.contains(TITLE) && !page.contains(DATA));
         let data = embedded(&page);
         assert_eq!(data["profils"].as_array().map(Vec::len), Some(1));
-        assert_eq!(data["profils"][0]["nom"], "partie.sfp");
+        assert_eq!(data["profils"][0]["nom"], "partie.sfprof");
         let numbers = data["profils"][0]["images"]["numero"].as_str();
         assert_eq!(numbers.map(str::len), Some((121 * 4_usize).div_ceil(3) * 4));
     }
@@ -229,10 +229,10 @@ mod tests {
     fn a_hostile_value_cannot_close_the_script_tag() {
         let hostile = "</script><script>alert(1)</script>";
         let recording = Builder::new().info("jeu", hostile).build();
-        let page = page(&[("<b>.sfp".to_string(), recording)]).expect("page");
+        let page = page(&[("<b>.sfprof".to_string(), recording)]).expect("page");
         assert!(!page.contains(hostile));
         assert!(!page.contains("<b>"));
-        assert!(page.contains("&lt;b&gt;.sfp"));
+        assert!(page.contains("&lt;b&gt;.sfprof"));
         assert_eq!(embedded(&page)["profils"][0]["info"][0][1], hostile);
     }
 
@@ -283,7 +283,7 @@ mod tests {
         let event = recording.events.last_mut().expect("interval event");
         event.kind = LONG_INTERVAL;
         event.value = 6_000_000;
-        let page = page(&[("coupure.sfp".to_string(), recording)]).expect("page");
+        let page = page(&[("coupure.sfprof".to_string(), recording)]).expect("page");
         assert_eq!(
             embedded(&page)["profils"][0]["intervalles"]["duree"],
             base64(&6e9_f64.to_le_bytes())
@@ -293,15 +293,15 @@ mod tests {
     #[test]
     fn two_recordings_share_one_page() {
         let page = page(&[
-            ("avant.sfp".to_string(), recording()),
-            ("apres.sfp".to_string(), recording()),
+            ("avant.sfprof".to_string(), recording()),
+            ("apres.sfprof".to_string(), recording()),
         ])
         .expect("page");
-        assert!(page.contains("<title>avant.sfp et apres.sfp</title>"));
+        assert!(page.contains("<title>avant.sfprof et apres.sfprof</title>"));
         assert_eq!(page.matches(OPENING).count(), 1);
         let data = embedded(&page);
-        assert_eq!(data["profils"][0]["nom"], "avant.sfp");
-        assert_eq!(data["profils"][1]["nom"], "apres.sfp");
+        assert_eq!(data["profils"][0]["nom"], "avant.sfprof");
+        assert_eq!(data["profils"][1]["nom"], "apres.sfprof");
     }
 
     #[test]
