@@ -109,13 +109,13 @@ Chromium headless, 1280x720, 120 images d'échauffement exclues. Compteurs : dra
 
 | Scénario | Draw calls moy. / p95 / max | Changements de texture moy. / p95 / max | Programmes moy. / max |
 | --- | --- | --- | --- |
-| accueil | 36,7 / 37 / 37 | 37,7 / 38 / 38 | 2 / 2 |
-| menu Jouer | 40,2 / 42 / 43 | 41,2 / 43 / 44 | 2 / 2 |
-| partie de 4 bots (`?stress`, Immense, 4 unités chacun) | 187,5 / 194 / 198 | 189,8 / 199 / 205 | 5 / 5 |
+| accueil | 38,7 / 39 / 39 | 39,7 / 40 / 40 | 2 / 2 |
+| menu Jouer | 43,5 / 46 / 46 | 44,5 / 47 / 47 | 2 / 2 |
+| partie de 4 bots (`?stress`, Immense, 4 unités chacun) | 202,1 / 212 / 214 | 204,1 / 214 / 216 | 5 / 5 |
 
 Les captures sont dans `.superpowers/shots/PERF/` du worktree (non versionné). La partie `?stress` lance directement un match de 4 bots forts sur Immense, sans passer par les menus. Le détail par catégorie (monde, décor, unités, effets, particules, HUD, texte) n'est disponible que dans F3 et dans `--bench-graphics`.
 
-Constat : une image de menu coûte déjà 37 à 40 draw calls et autant de changements de texture, pour un écran presque statique ; en partie, il y a un peu plus de changements de texture (190) que de draw calls (188), signe que chaque appel change de texture et que le lot rlgl est vidé à chaque fois. La mesure précédente (61 en partie) datait d'avant le décor, les bâtiments et la météo.
+Constat : une image de menu coûte déjà 39 à 44 draw calls et autant de changements de texture, pour un écran presque statique ; en partie, il y a un peu plus de changements de texture (204) que de draw calls (202), signe que chaque appel change de texture et que le lot rlgl est vidé à chaque fois. La mesure précédente (61 en partie) datait d'avant le décor, les bâtiments et la météo.
 
 ### Mesures complémentaires (lot d'intégration)
 
@@ -249,14 +249,14 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 
 | Scénario | Draw calls | Changements de texture | Programmes |
 | --- | --- | --- | --- |
-| accueil | 37 -> 12 ou moins | 38 -> 6 ou moins | 2 |
-| partie de 4 bots | 188 -> 25 ou moins | 190 -> 10 ou moins | 5 -> 3 |
+| accueil | 39 -> 12 ou moins | 40 -> 6 ou moins | 2 |
+| partie de 4 bots | 202 -> 25 ou moins | 204 -> 10 ou moins | 5 -> 3 |
 
 ### Optimisations priorisées par gain estimé
 
 Les gains sont des estimations à vérifier avec `web/scripts/draw-calls.ts` après chaque étape.
 
-1. Atlas unique pour les sprites, la police et les icônes : le plus gros poste. Il supprime la plupart des 190 changements de texture de la partie (cible 10) et permet au lot rlgl de regrouper les unités, les textes et le HUD. Calcul sur une capture des appels WebGL, pas encore essayé : dans le même ordre de dessin, la partie passerait de 188 à 5 draw calls et l'accueil de 37 à 3.
+1. Atlas unique pour les sprites, la police et les icônes : le plus gros poste. Il supprime la plupart des 204 changements de texture de la partie (cible 10) et permet au lot rlgl de regrouper les unités, les textes et le HUD. Calcul sur une capture des appels WebGL de la version précédente, pas encore essayé : dans le même ordre de dessin, la partie passerait de 188 à 5 draw calls et l'accueil de 37 à 3.
 2. Regroupement du HUD et du texte : dessiner tous les rectangles du HUD d'abord, puis tous les textes, au lieu de les entrelacer par panneau ; gain estimé de 8 à 12 draw calls par image, sans effet sur la simulation.
 3. Menu et fond : mettre le menu fixe dans une seule texture mise à jour seulement quand il change ; gain estimé de 15 à 20 draw calls par image sur l'accueil.
 4. Particules en un seul lot trié par texture : gain de 3 à 6 draw calls pendant les explosions, plus avec les préréglages Qualité et Ultra.

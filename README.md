@@ -71,10 +71,10 @@ Signer et installer (procédures non essayées sur un appareil) :
 
 ### Contrôles GitHub
 
-Le workflow `mobile` démarre sur main et sur les pull requests quand un fichier de `crates/`, `mobile/`, `xtask/`, `.cargo/`, `.github/actions/`, `Cargo.toml`, `Cargo.lock` ou le workflow lui-même change, et à la demande (Actions > mobile > Run workflow).
+Le workflow `mobile` a un travail par application (quand il passe : voir [Intégration continue](#intégration-continue)).
 
-- Le travail `android` construit l'APK, lance les tests Gradle et un scénario sur émulateur.
-- Le travail `ios` construit l'application, lance un scénario sur simulateur et construit l'ipa. Il tourne sur main, à la demande, et sur une pull request seulement si elle porte l'étiquette `ios`. Poser cette étiquette lance le travail `ios` sans relancer `android`.
+- `android` construit l'APK, lance les tests Gradle et un scénario sur émulateur.
+- `ios` construit l'application, lance un scénario sur simulateur et construit l'ipa.
 - Les captures et journaux sont en artefacts.
 
 ## Site web
@@ -89,6 +89,22 @@ Le site est publié sur GitHub Pages : `https://<owner>.github.io/<repo>/`. Il e
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
 - Sur téléphone, la page de jeu demande la rotation en portrait, ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir ARCHITECTURE).
 - Contrôle de la page avec le vrai jeu : `cargo xtask site --release`, puis dans web/ `bun run preview`, `bun run test:e2e` et `bun run test:stage` (la CI les lance ; navigateur : `bunx playwright install --with-deps chromium`).
+
+## Intégration continue
+
+Une pull request ne lance que l'essentiel, sous Linux. Les autres systèmes passent après la fusion ou à la demande.
+
+| Workflow | Quand | Contenu |
+|---|---|---|
+| `ci` | chaque poussée sur main ou sur une pull request, sauf si tout ce qu'elle change est en Markdown ou dans `.claude/` | `cargo xtask ci` ; jeu web, budget de taille et page de jeu dans un navigateur |
+| `desktop` | main, chaque lundi, avant chaque publication, à la demande | tests sous Windows et macOS |
+| `mobile` | main, à la demande | applications Android et iOS |
+| `pages` | main, quand le jeu ou le site change | publication du site |
+| `release` | tag `v*` | tests `desktop`, puis paquets et publication du site |
+
+À la demande : poser l'étiquette `windows`, `macos`, `android` ou `ios` sur une pull request lance un passage de ce système, un seul. Pour recommencer, retirer l'étiquette et la remettre. Sans pull request : Actions > `desktop` ou `mobile` > Run workflow.
+
+Les minutes sont gratuites tant que le dépôt est public. S'il redevient privé, GitHub les compte et une minute de macOS en vaut dix de Linux : `desktop` et `mobile` ne passent alors plus d'eux-mêmes sur main. Durées et coûts : [docs/PERF.md](docs/PERF.md).
 
 ## Rejoindre une partie
 
