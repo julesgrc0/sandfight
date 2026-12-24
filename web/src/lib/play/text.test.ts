@@ -69,7 +69,8 @@ function setup() {
 			const input = new FakeInput(page);
 			inputs.push(input);
 			return input as unknown as HTMLInputElement;
-		}
+		},
+		turned: () => false
 	});
 	const tap = (type: string, target: unknown) => {
 		const event = {
@@ -244,5 +245,54 @@ describe('createTextBridge', () => {
 		expect(bridge.read()).toBeNull();
 		remove();
 		expect(listeners.size).toBe(0);
+	});
+});
+
+describe('keyboard lift', () => {
+	function lifted(turned: boolean) {
+		const page = { activeElement: null as unknown };
+		const host = { append: () => {}, style: { transform: '' } };
+		const inputs: FakeInput[] = [];
+		const viewport = {
+			offsetTop: 0,
+			height: 300,
+			addEventListener: () => {},
+			removeEventListener: () => {}
+		};
+		const { bridge } = createTextBridge({
+			canvas: {
+				width: 800,
+				height: 400,
+				clientWidth: 400,
+				clientHeight: 200,
+				focus: () => {}
+			} as unknown as HTMLCanvasElement,
+			host: host as unknown as HTMLElement,
+			document: page as unknown as Document,
+			window: {
+				addEventListener: () => {},
+				removeEventListener: () => {},
+				visualViewport: viewport
+			} as unknown as Window,
+			create: () => {
+				const input = new FakeInput(page);
+				input.getBoundingClientRect = () => ({ bottom: 400 });
+				inputs.push(input);
+				return input as unknown as HTMLInputElement;
+			},
+			turned: () => turned
+		});
+		bridge.show(FIELDS);
+		inputs[0].focus();
+		inputs[0].listeners.get('focus')?.();
+		return host.style.transform;
+	}
+
+	it('lifts along the vertical axis on an upright stage', () => {
+		expect(lifted(false)).toBe('translateY(-100px)');
+	});
+
+	it('lifts along the game horizontal axis on a turned stage', () => {
+		expect(lifted(true)).toBe('translateX(-100px)');
 	});
 });
