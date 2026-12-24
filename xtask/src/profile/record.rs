@@ -40,18 +40,32 @@ fn revision_label(commit: &str, changes: &str) -> String {
 
 fn default_path(options: &RecordOptions, revision: &str) -> PathBuf {
     let platform = if options.web { "web" } else { "natif" };
+    let online = options.net.as_ref().map_or_else(String::new, |net| {
+        let role = options.role.as_deref().unwrap_or("invite");
+        format!("-{net}-{role}")
+    });
     let name = format!(
-        "{platform}-{}-{}-{revision}.sfprof",
+        "{platform}-{}-{}{online}-{revision}.sfprof",
         options.scenario, options.size
     );
     target_dir().join(PROFILES_FOLDER).join(name.to_lowercase())
 }
 
+fn online_options(options: &RecordOptions) -> impl Iterator<Item = (&'static str, &str)> {
+    [("net", &options.net), ("role", &options.role)]
+        .into_iter()
+        .filter_map(|(key, value)| Some((key, value.as_deref()?)))
+}
+
 fn query(options: &RecordOptions) -> String {
-    format!(
+    let mut query = format!(
         "profile={}&scenario={}&size={}&seed={}",
         options.seconds, options.scenario, options.size, options.seed
-    )
+    );
+    for (key, value) in online_options(options) {
+        query.push_str(&format!("&{key}={value}"));
+    }
+    query
 }
 
 fn arguments(options: &RecordOptions, out: &Path) -> Vec<OsString> {
@@ -64,10 +78,14 @@ fn arguments(options: &RecordOptions, out: &Path) -> Vec<OsString> {
         &options.size,
         "--seed",
         &options.seed.to_string(),
-        "--out",
     ]
     .map(OsString::from)
     .into();
+    for (key, value) in online_options(options) {
+        arguments.push(format!("--{key}").into());
+        arguments.push(value.into());
+    }
+    arguments.push("--out".into());
     arguments.push(out.into());
     arguments
 }
@@ -183,6 +201,8 @@ mod tests {
             seed: 1,
             web: false,
             out: None,
+            net: None,
+            role: None,
         }
     }
 
@@ -243,6 +263,45 @@ mod tests {
                 "--out",
                 "a.sfprof"
             ]
+        );
+    }
+
+    #[test]
+    fn an_online_run_is_named_after_its_network_and_role() {
+        let folder = target_dir().join("profils");
+        let online = RecordOptions {
+            net: Some("moyen".into()),
+            ..options()
+        };
+        assert_eq!(
+            default_path(&online, "739254b"),
+            folder.join("natif-partie-immense-moyen-invite-739254b.sfprof")
+        );
+        let hosted = RecordOptions {
+            role: Some("hote".into()),
+            web: true,
+            ..online
+        };
+        assert_eq!(
+            default_path(&hosted, "739254b"),
+            folder.join("web-partie-immense-moyen-hote-739254b.sfprof")
+        );
+    }
+
+    #[test]
+    fn the_network_and_the_role_reach_the_game_as_given() {
+        let asked = RecordOptions {
+            net: Some("x".into()),
+            role: Some("hote".into()),
+            ..options()
+        };
+        assert_eq!(
+            query(&asked),
+            "profile=20&scenario=partie&size=Immense&seed=1&net=x&role=hote"
+        );
+        assert_eq!(
+            arguments(&asked, Path::new("a.sfprof"))[8..],
+            ["--net", "x", "--role", "hote", "--out", "a.sfprof"]
         );
     }
 
