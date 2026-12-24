@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-PACKAGE=app.sandfight.game
+PACKAGE=julesgrc0.sandfight.game
 OTHER_PACKAGE=com.apple.Preferences
 INVITATION=sf://join/K7Q2PX
 READY_LINE=sandfight:ready
