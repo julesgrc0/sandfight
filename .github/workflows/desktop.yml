@@ -1,0 +1,45 @@
+name: desktop
+
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  pull_request:
+    types: [labeled]
+  workflow_dispatch:
+    inputs:
+      system:
+        type: choice
+        required: true
+        options: [windows, macos]
+  workflow_call:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  windows:
+    if: (github.event.label.name || inputs.system || 'windows') == 'windows'
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: tests
+        run: cargo test --workspace -q
+      - name: build app
+        run: cargo build -p sf-app
+
+  macos:
+    if: (github.event.label.name || inputs.system || 'macos') == 'macos'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: Swatinem/rust-cache@v2
+      - name: tests
+        run: cargo test --workspace -q
+      - name: build app
+        run: cargo build -p sf-app

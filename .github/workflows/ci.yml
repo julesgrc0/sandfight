@@ -3,10 +3,16 @@ name: ci
 on:
   push:
     branches: [main]
+    paths-ignore: ["**/*.md", ".claude/**"]
   pull_request:
+    paths-ignore: ["**/*.md", ".claude/**"]
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -14,7 +20,7 @@ env:
 jobs:
   linux:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: raylib system packages
@@ -24,62 +30,27 @@ jobs:
       - name: cargo xtask ci
         run: cargo xtask ci
 
-  desktop:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-26, windows-2022]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7
-      - uses: Swatinem/rust-cache@v2
-      - name: tests
-        run: cargo test --workspace -q
-      - name: build app
-        run: cargo build -p sf-app
-
   web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
       - uses: Swatinem/rust-cache@v2
       - name: emsdk
         run: |
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
           "$HOME/emsdk/emsdk" install 7.0.5
           "$HOME/emsdk/emsdk" activate 7.0.5
-      - name: web build
+      - name: web build and size budget
         run: cargo xtask web --release
-      - uses: actions/upload-artifact@v7
-        with:
-          name: web-dist
-          path: target/web-dist
-
-  site:
-    needs: web
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: web
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-      - name: install
-        run: bun install --frozen-lockfile
-      - name: verify
-        run: bun run verify
-      - uses: actions/download-artifact@v8
-        with:
-          name: web-dist
-          path: web/static/game
       - name: site build with the game
-        run: bun run build
+        run: cargo xtask site --release
       - name: browser
+        working-directory: web
         run: bunx playwright install --with-deps chromium
       - name: play page end to end
+        working-directory: web
         run: |
           bun run preview --port 4173 --strictPort > "$RUNNER_TEMP/preview.log" 2>&1 &
           timeout 60 sh -c 'until curl -sf -o /dev/null http://localhost:4173/play; do sleep 1; done'
@@ -88,3 +59,11 @@ jobs:
       - name: preview log
         if: failure()
         run: cat "$RUNNER_TEMP/preview.log"
+
+  desktop:
+    if: github.event_name == 'push' && !github.event.repository.private
+    uses: ./.github/workflows/desktop.yml
+
+  mobile:
+    if: github.event_name == 'push' && !github.event.repository.private
+    uses: ./.github/workflows/mobile.yml
