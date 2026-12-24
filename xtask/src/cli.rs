@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open]>>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open]>>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -12,6 +12,7 @@ pub enum Command {
     Web { release: bool },
     WebWatch,
     BenchDev { write: bool },
+    NetStress { options: Vec<String> },
     Sheets,
     Package,
     Site { release: bool },
@@ -108,6 +109,9 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["web", "--watch"] => Ok(Command::WebWatch),
         ["bench-dev"] => Ok(Command::BenchDev { write: false }),
         ["bench-dev", "--write"] => Ok(Command::BenchDev { write: true }),
+        ["net-stress", options @ ..] => Ok(Command::NetStress {
+            options: options.iter().map(|option| option.to_string()).collect(),
+        }),
         ["mobile", "android"] => Ok(Command::Android { release: false }),
         ["mobile", "android", "--release"] => Ok(Command::Android { release: true }),
         ["mobile", "android-libs"] => Ok(Command::AndroidLibs { release: false }),
@@ -310,6 +314,18 @@ mod tests {
             parse(&args("mobile android --release")).unwrap(),
             Command::Android { release: true }
         );
+    }
+
+    #[test]
+    fn passes_the_net_stress_options_through() {
+        for line in ["net-stress", "net-stress --real --seconds 20"] {
+            let options = args(line).split_off(1);
+            assert_eq!(
+                parse(&args(line)).unwrap(),
+                Command::NetStress { options },
+                "{line}"
+            );
+        }
     }
 
     #[test]

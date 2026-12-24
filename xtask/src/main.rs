@@ -3,6 +3,7 @@ mod budget;
 mod cli;
 mod ios;
 mod mobile;
+mod net_stress;
 mod package;
 mod profile;
 mod run;
@@ -23,6 +24,7 @@ fn main() -> anyhow::Result<()> {
         Command::Web { release } => web::run(release),
         Command::WebWatch => watch::run(),
         Command::BenchDev { write } => bench_dev::run(write),
+        Command::NetStress { options } => net_stress::run(&options),
         Command::Sheets => run::sheets(),
         Command::Package => package::package(),
         Command::Site { release } => site::build(release),
