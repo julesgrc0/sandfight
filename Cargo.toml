@@ -61,21 +61,27 @@ unimplemented = "warn"
 [profile.dev]
 opt-level = 1
 debug = "line-tables-only"
+lto = "off"
 
 [profile.dev.package."*"]
 debug = false
 
 [profile.dev.package.sf-core]
 opt-level = 3
+codegen-units = 1
 
 [profile.dev.package.sf-sim]
 opt-level = 3
+codegen-units = 1
 
 [profile.dev.package.sf-game]
 opt-level = 3
 
 [profile.dev.package.sf-profile]
 opt-level = 3
+
+[profile.test.package.sf-app]
+opt-level = 0
 
 [profile.release]
 lto = "thin"
