@@ -432,7 +432,9 @@ stateDiagram-v2
 ```
 
 - Planification (`bot_planner.rs`) : pour chaque destination atteignable, les armes disponibles sont simulées sur une copie des unités ; le budget de ticks simulés est partagé entre les destinations et étalé sur les ticks de réflexion (`MAX_SIM_TICKS` = 240 par appel). Une replanification si la position réelle s'écarte de plus de 3 cases.
-- Terrain (`bot_terrain.rs`) : eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre les déplacements. Si aucun tir solide (score 12) n'existe et que l'ennemi est plus loin que la distance d'engagement, ou après 2 tours sans dégât, le bot avance. En infériorité il se couvre, blessé ou repéré il peut creuser un abri.
+- Terrain (`bot_terrain.rs`) : eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre les déplacements. Si aucun tir solide (score 12) n'existe et que l'ennemi est plus loin que la distance d'engagement, ou après 2 tours sans dégât, le bot avance. En infériorité il se couvre.
+- Demi-tour impossible (`unit::can_turn`, règle partagée avec le déplacement) : unité ensevelie, en feu ou contre la lave, ou tenue par une rive qui glisse. Le planificateur ne garde que le côté actuel et propose téléporteur et grappin, même en Faible pour le téléporteur. Un demi-tour sans effet pendant 30 ticks bannit (arme, côté) et replanifie.
+- Charge ou corde héritée (bot neuf) : la charge est annulée, la corde lâchée.
 - Retraite : trajectoires en vol, bombe atomique larguée et clones sont prévus ; le bot s'en écarte.
 
 ### Personnalités (`bot_persona.rs`)
@@ -451,10 +453,10 @@ Tirées au siège (`Personality::for_seat`), indépendantes du niveau. Chacune a
 
 ### Mémoire et adaptation aux adversaires (`bot_memory.rs`)
 
-Chaque bot observe les événements de la manche, que les adversaires soient humains ou non ; les tirs d'un futur non choisi sont ignorés.
+Chaque bot observe les événements de la manche, que les adversaires soient humains ou non ; pendant la pilule temporelle, chaque futur est relevé à part et seul celui choisi est retenu.
 
 - Cible : à partir de deux camps ennemis, la priorité part de 100, monte avec la part des dégâts qu'un joueur a infligés au bot (selon la rancune) et de 20 pour le plus gros frappeur, bornée entre 60 et 200.
-- Posture, après 3 tirs adverses : surtout des tirs tendus (fusil, rayon X, roquette), il se cache de la vue ; surtout des tirs en cloche, il cherche un toit ; au moins 40 % de corps à corps, il garde ses distances.
+- Posture, après 3 tirs des adversaires encore en vie : surtout des tirs tendus (fusil, rayon X, roquette), il se cache de la vue ; surtout des tirs en cloche, il cherche un toit ; au moins 40 % de corps à corps, il garde ses distances.
 - Repéré (touché, ou explosion à moins de 20 cellules pendant le tour adverse) : rester sur place coûte 15 points.
 
 ### Lassitude et caprice
@@ -468,9 +470,9 @@ Chaque bot observe les événements de la manche, que les adversaires soient hum
 Deux filtres successifs.
 
 1. Planificateur et `shot_is_safe` (`bot_planner.rs`), géométriques : pas de mort dans son camp, pas de dégât à son camp sans dégât à l'adversaire, pas d'explosion à moins de rayon + 2 cellules d'un coéquipier ou de soi (bombe atomique : 22, et aucune retombée prévue ; lave et acide : 40 ; sable et eau : 6). Revérifié si l'unité bouge avant le tir.
-2. Prévision (`bot_forecast.rs`), pour les armes à effet de zone : le tir puis la retraite sont joués sur une copie de `Game`, avec brûlure, acide, lave, chutes, éclats sur le terrain détruit et retombées, puis comparés au tour passé. Refus si le tir tue, ou laisse 2 PV ou moins, une unité de son camp qui s'en sortirait mieux sans lui. Une unité condamnée peut tirer, pas s'achever. La bombe atomique ne doit coûter aucun PV à son camp.
+2. Prévision (`bot_forecast.rs`), pour les armes à effet de zone et le fusil : le tir puis la retraite sont joués sur une copie de `Game`, avec brûlure, acide, lave, chutes, éclats sur le terrain détruit et retombées, puis comparés au tour passé. Refus si le tir tue, ou laisse 2 PV ou moins, une unité de son camp qui s'en sortirait mieux sans lui. Une unité condamnée peut tirer, pas s'achever. La bombe atomique ne doit coûter aucun PV à son camp.
 
-La prévision est étalée : 40 ticks simulés au plus par appel, tir retardé de 30 ticks ; si elle n'a pas fini, elle repart avec 60, 120 puis 150 ticks tant que le temps d'action le permet, sinon le tir est refusé. Un tir refusé est banni (arme et côté) et le bot replanifie sans se déplacer, 4 fois au plus, puis passe. Si l'unité est retournée pendant la charge, la charge est annulée.
+La prévision est étalée : 40 ticks simulés au plus par appel, tir retardé de 30 ticks ; si elle n'a pas fini, elle repart avec 60, 120 puis 150 ticks tant que le temps d'action le permet, sinon le tir est refusé. Un tir refusé est banni (arme et côté), le planificateur cherche autre chose, et le bot replanifie sans se déplacer, 4 fois au plus, puis passe. Si l'unité est retournée pendant la charge, la charge est annulée.
 
 ### Armes spéciales
 
@@ -486,7 +488,7 @@ La prévision est étalée : 40 ticks simulés au plus par appel, tir retardé d
 | Mur de roche | couvert face à un ennemi visible, surtout si blessé |
 | Lave, acide, sable, eau | score selon les ennemis touchés, loin de son camp |
 | Téléporteur, grappin | unité coincée, en danger, ou dernière chance devant la lave ; le grappin sert aussi à avancer |
-| Foreuse | unité coincée ou abri ; pas de reprise si le forage n'a pas avancé |
+| Foreuse | unité coincée ; abri si blessée ou repérée (sauf tir qui tue), sans issue face à un danger, ou sans chemin pour avancer ; 3 tours de repos après un abri, pas de reprise si le forage n'a pas avancé |
 | Pilule temporelle | une chance sur 3, après 2 tours, sur un tir solide qui ne tue pas ; les deux futurs sont comparés (victoire, survie, PV pondérés) |
 
 ### Niveaux
@@ -508,9 +510,10 @@ Les répliques des personnages (`crates/sf-app/src/reactions.rs`) dépendent du 
 
 ### Limites connues
 
-- Mine, Mur de roche et Poing sont rarement choisis.
+- Mine, Mur de roche et Poing sont rarement choisis : la mine (score 2 près d'un ennemi) et le mur (score 4) passent après presque tout tir qui blesse.
 - Le planificateur et `shot_is_safe` n'appliquent pas la règle de survie de la prévision.
-- Une unité prise dans le courant hors carte peut ne pas réussir à se retourner : le tour est perdu.
+- Une unité en feu qui ne peut pas sortir du feu peut mourir pendant qu'elle vise, alors que passer le tour aussitôt l'aurait sauvée.
+- Le bot peut déclencher une mine ennemie qui tue son propriétaire ; ce n'est pas compté comme un tir contre son camp.
 - En Faible, avec la mort subite désactivée, deux unités très éloignées peuvent ne jamais conclure.
 
 ## Réseau et session
