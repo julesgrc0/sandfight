@@ -119,6 +119,7 @@ export const creditSections: CreditSection[] = [
 		{ name: 'png', license: 'MIT OR Apache-2.0', description: 'Lecture et écriture PNG', url: 'https://crates.io/crates/png' },
 		{ name: 'resvg', license: 'Apache-2.0 OR MIT', description: 'Rastérisation SVG des icônes', url: 'https://crates.io/crates/resvg' },
 		{ name: 'flate2', license: 'MIT OR Apache-2.0', description: 'Compression gzip', url: 'https://crates.io/crates/flate2' },
+		{ name: 'object', license: 'Apache-2.0 OR MIT', description: 'Lecture des fichiers objets par l\'outillage', url: 'https://crates.io/crates/object' },
 		{ name: 'proptest', license: 'MIT OR Apache-2.0', description: 'Tests par propriétés', url: 'https://crates.io/crates/proptest' },
 		{ name: 'criterion', license: 'Apache-2.0 OR MIT', description: 'Benchmarks', url: 'https://crates.io/crates/criterion' }
 		]

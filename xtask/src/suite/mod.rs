@@ -1,9 +1,15 @@
 mod binaries;
 mod events;
+mod graph;
 mod jobs;
-mod verdicts;
+mod keys;
+mod objects;
+#[cfg(all(test, target_os = "linux"))]
+mod rig;
+mod scope;
+mod sessions;
+mod store;
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::num::NonZero;
 use std::process::{Command, Stdio};
@@ -14,10 +20,11 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 
-pub use binaries::TestBinary;
+use binaries::{Built, TestBinary};
 use events::Events;
-use jobs::{Filter, Job};
-use verdicts::{Record, Verdicts};
+use jobs::{Job, Plan};
+use keys::Keyed;
+use store::Store;
 
 use crate::run::{cargo, workspace_root};
 
@@ -33,23 +40,31 @@ pub struct Options {
 
 #[derive(Debug)]
 pub struct Summary {
-    pub binaries: usize,
     pub proven: usize,
-    pub passed: u32,
+    pub passed: usize,
     pub ignored: u32,
     pub skipped: usize,
     pub seconds: f64,
+    pub launched: usize,
 }
 
 impl fmt::Display for Summary {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "tests : {} réussis, {} ignorés en {}",
-            self.passed,
-            self.ignored,
-            seconds_text(self.seconds)
-        )?;
+        if self.launched == 0 {
+            write!(
+                formatter,
+                "tests : {} déjà verts, {} ignorés",
+                self.proven, self.ignored
+            )?;
+        } else {
+            write!(
+                formatter,
+                "tests : {} réussis, {} ignorés en {}",
+                self.passed,
+                self.ignored,
+                seconds_text(self.seconds)
+            )?;
+        }
         if self.skipped > 0 {
             write!(
                 formatter,
@@ -68,11 +83,26 @@ struct Outcome {
     errors: String,
 }
 
-pub fn build() -> Result<Vec<TestBinary>> {
+impl Outcome {
+    fn ended_normally(&self) -> bool {
+        self.green || !self.events.failures.is_empty()
+    }
+}
+
+#[derive(Default)]
+struct Tally {
+    proven: Vec<u64>,
+    measures: Vec<(String, f64)>,
+    passed: usize,
+    failed: usize,
+}
+
+pub fn build() -> Result<Built> {
     let output = cargo()
         .args([
             "test",
             "--workspace",
+            "--tests",
             "--no-run",
             "--message-format=json-render-diagnostics",
         ])
@@ -82,86 +112,97 @@ pub fn build() -> Result<Vec<TestBinary>> {
     if !output.status.success() {
         bail!("échec : compilation des tests");
     }
-    let binaries = binaries::parse_artifacts(&String::from_utf8_lossy(&output.stdout));
-    if binaries.is_empty() {
+    let built =
+        binaries::parse_artifacts(&workspace_root(), &String::from_utf8_lossy(&output.stdout));
+    if built.binaries.is_empty() {
         bail!("échec : aucun binaire de test trouvé");
     }
-    Ok(binaries)
+    Ok(built)
 }
 
-pub fn check(binaries: &[TestBinary], options: &Options) -> Result<Summary> {
+pub fn check(built: &Built, options: &Options) -> Result<Summary> {
     let start = Instant::now();
     let threads = thread::available_parallelism().map_or(1, NonZero::get);
-    let register = workspace_root().join(REGISTER);
-    let mut verdicts = Verdicts::load(&register);
+    let root = workspace_root();
     let options = Options {
         cached: options.cached && std::env::var_os("CI").is_none(),
         ..*options
     };
-    let fingerprints = parallel(binaries, threads, verdicts::fingerprint)
-        .into_iter()
-        .collect::<Result<Vec<_>>>()?;
-    let suites: Vec<(String, Option<String>)> = binaries
-        .iter()
-        .map(|binary| binary.name.clone())
-        .zip(fingerprints)
-        .collect();
-    let plan = jobs::plan(&suites, &verdicts, &options);
-    let mut summary = Summary {
-        binaries: binaries.len(),
-        proven: plan.proven.len(),
-        passed: 0,
-        ignored: 0,
-        skipped: plan.skipped.values().map(Vec::len).sum(),
-        seconds: 0.0,
-    };
-    println!(
-        "tests : {} binaires, {} déjà verts, {} à lancer",
-        summary.binaries,
-        summary.proven,
-        summary.binaries - summary.proven
-    );
-    let outcomes = parallel(&plan.jobs, threads, |job| {
-        execute(&binaries[job.binary], job, threads)
-    });
+    let keys = keys::keys(&root, built)?;
+    let mut store = Store::open(&root);
+    let plan = jobs::plan(&built.binaries, &keys.tests, &store, &options);
+    announce(&plan);
+    let run = |job: &Job| execute(&built.binaries[job.binary], &names(job, &keys.tests));
+    let mut outcomes = parallel(&plan.jobs, threads, run);
+    outcomes.extend(plan.alone.iter().map(run));
 
-    if options.quick {
-        summary.skipped += plan
-            .proven
-            .iter()
-            .filter_map(|&binary| verdicts.0.get(&suites[binary].0))
-            .map(|record| record.unproven.len())
-            .sum::<usize>();
+    let mut tally = Tally::default();
+    for (job, outcome) in plan.jobs.iter().chain(&plan.alone).zip(&outcomes) {
+        let binary = &built.binaries[job.binary];
+        tally.failed += report(binary, outcome);
+        tally.record(binary, job, &keys.tests, outcome);
     }
-    let mut failed = 0;
-    let mut runs: BTreeMap<usize, (Vec<Events>, bool)> = BTreeMap::new();
-    for (job, outcome) in plan.jobs.iter().zip(outcomes) {
-        failed += report(&binaries[job.binary], &outcome);
-        summary.passed += outcome.events.passed;
-        summary.ignored += outcome.events.ignored;
-        let (events, green) = runs.entry(job.binary).or_insert((Vec::new(), true));
-        *green &= outcome.green;
-        events.push(outcome.events);
+    if keys.still_true() {
+        store.prove(&tally.proven)?;
+    } else {
+        println!("tests : binaires remplacés pendant l'exécution, aucun verdict enregistré");
     }
-    for (binary, (events, green)) in runs {
-        let (name, fingerprint) = &suites[binary];
-        let record = verdicts.0.entry(name.clone()).or_default();
-        let skipped = plan.skipped.get(&binary).cloned().unwrap_or_default();
-        *record = updated(record, fingerprint.clone(), skipped, &events, green);
+    store.learn(&tally.measures)?;
+    if tally.failed > 0 {
+        bail!("échec : {} tests", tally.failed);
     }
-    verdicts.save(&register)?;
-    if failed > 0 {
-        bail!("échec : {failed} tests");
-    }
-    summary.seconds = start.elapsed().as_secs_f64();
-    Ok(summary)
+    Ok(Summary {
+        proven: plan.proven,
+        passed: tally.passed,
+        ignored: plan.ignored,
+        skipped: plan.skipped,
+        seconds: start.elapsed().as_secs_f64(),
+        launched: plan.to_run(),
+    })
 }
 
 pub fn run(options: &Options) -> Result<()> {
-    let binaries = build()?;
-    let summary = check(&binaries, options)?;
+    let built = build()?;
+    let summary = check(&built, options)?;
     println!("{summary}");
     Ok(())
+}
+
+fn announce(plan: &Plan) {
+    let launched = plan.to_run();
+    if launched > 0 {
+        println!(
+            "tests : {}, {} déjà verts, {launched} à lancer",
+            plan.proven + plan.skipped + launched,
+            plan.proven
+        );
+    }
+}
+
+fn names<'a>(job: &Job, tests: &'a [Keyed]) -> Vec<&'a str> {
+    job.tests
+        .iter()
+        .map(|&test| tests[test].name.as_str())
+        .collect()
+}
+
+impl Tally {
+    fn record(&mut self, binary: &TestBinary, job: &Job, tests: &[Keyed], outcome: &Outcome) {
+        let events = &outcome.events;
+        for &number in &job.tests {
+            let test = &tests[number];
+            if events.passed.contains(&test.name) {
+                self.passed += 1;
+                if outcome.ended_normally() {
+                    self.proven.push(test.key);
+                }
+            }
+            if let Some(&seconds) = events.seconds.get(&test.name) {
+                self.measures
+                    .push((jobs::test_id(binary, &test.name), seconds));
+            }
+        }
+    }
 }
 
 pub fn seconds_text(seconds: f64) -> String {
@@ -196,36 +237,20 @@ fn parallel<T: Sync, R: Send>(
     done.into_iter().map(|(_, result)| result).collect()
 }
 
-fn execute(binary: &TestBinary, job: &Job, threads: usize) -> Outcome {
-    let test_threads = if job.estimate.is_infinite() {
-        threads
-    } else {
-        1
-    };
-    let mut command = Command::new(&binary.executable);
-    command
+fn execute(binary: &TestBinary, tests: &[&str]) -> Outcome {
+    let output = Command::new(&binary.executable)
         .current_dir(&binary.directory)
         .env("CARGO_MANIFEST_DIR", &binary.directory)
         .env("RUSTC_BOOTSTRAP", "1")
         .args(["-Zunstable-options", "--format=json", "--report-time"])
-        .arg(format!("--test-threads={test_threads}"));
-    match &job.filter {
-        Filter::Everything => {}
-        Filter::Only(test) => {
-            command.args(["--exact", test]);
-        }
-        Filter::Except(tests) => {
-            command.arg("--exact");
-            for test in tests {
-                command.args(["--skip", test]);
-            }
-        }
-    }
-    match command.output() {
+        .args(["--test-threads=1", "--exact"])
+        .args(tests)
+        .output();
+    match output {
         Ok(output) => {
             let events = events::parse(&String::from_utf8_lossy(&output.stdout));
             Outcome {
-                green: output.status.success() && events.succeeded,
+                green: output.status.success() && events.succeeded && all_passed(tests, &events),
                 events,
                 status: output.status.to_string(),
                 errors: String::from_utf8_lossy(&output.stderr).into_owned(),
@@ -240,6 +265,12 @@ fn execute(binary: &TestBinary, job: &Job, threads: usize) -> Outcome {
     }
 }
 
+fn all_passed(tests: &[&str], events: &Events) -> bool {
+    tests
+        .iter()
+        .all(|test| events.passed.iter().any(|passed| passed == test))
+}
+
 fn report(binary: &TestBinary, outcome: &Outcome) -> usize {
     let package = binary.name.split("::").next().unwrap_or_default();
     for failure in &outcome.events.failures {
@@ -247,7 +278,7 @@ fn report(binary: &TestBinary, outcome: &Outcome) -> usize {
         println!("{}", failure.output.trim_end());
         println!("relancer : cargo test -p {package} {}", failure.test);
     }
-    if outcome.green || !outcome.events.failures.is_empty() {
+    if outcome.ended_normally() {
         return outcome.events.failures.len();
     }
     println!("---- {} ({})", binary.name, outcome.status);
@@ -258,125 +289,87 @@ fn report(binary: &TestBinary, outcome: &Outcome) -> usize {
     1
 }
 
-fn updated(
-    record: &Record,
-    fingerprint: Option<String>,
-    skipped: Vec<String>,
-    outcomes: &[Events],
-    green: bool,
-) -> Record {
-    let same_binary = fingerprint.is_some() && fingerprint == record.fingerprint;
-    let mut seconds = record.seconds.clone();
-    if green {
-        seconds.retain(|test, _| {
-            skipped.contains(test) || (same_binary && !record.unproven.contains(test))
-        });
-    }
-    for events in outcomes {
-        seconds.extend(events.seconds.clone());
-    }
-    Record {
-        fingerprint: fingerprint.filter(|_| green),
-        unproven: skipped,
-        seconds,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn record() -> Record {
-        Record {
-            fingerprint: Some("a".into()),
-            unproven: vec!["slow".into()],
-            seconds: BTreeMap::from([
-                ("fast".into(), 0.1),
-                ("gone".into(), 2.0),
-                ("slow".into(), 3.0),
-            ]),
-        }
-    }
-
-    fn outcome(test: &str, seconds: f64) -> Events {
-        Events {
-            seconds: BTreeMap::from([(test.into(), seconds)]),
-            ..Events::default()
-        }
-    }
-
-    #[test]
-    fn a_green_full_run_proves_the_binary() {
-        let outcomes = [outcome("fast", 0.2), outcome("slow", 2.0)];
-        let new = updated(&record(), Some("b".into()), Vec::new(), &outcomes, true);
-        assert_eq!(new.fingerprint.as_deref(), Some("b"));
-        assert!(new.unproven.is_empty());
-        assert_eq!(
-            new.seconds,
-            BTreeMap::from([("fast".into(), 0.2), ("slow".into(), 2.0)])
-        );
-    }
-
-    #[test]
-    fn a_green_quick_run_keeps_the_skipped_tests_unproven() {
-        let outcomes = [outcome("fast", 0.2)];
-        let skipped = vec!["slow".to_string()];
-        let new = updated(&record(), Some("b".into()), skipped, &outcomes, true);
-        assert_eq!(new.fingerprint.as_deref(), Some("b"));
-        assert_eq!(new.unproven, ["slow"]);
-        assert_eq!(
-            new.seconds,
-            BTreeMap::from([("fast".into(), 0.2), ("slow".into(), 3.0)])
-        );
-    }
-
-    #[test]
-    fn a_red_run_forgets_the_fingerprint() {
-        let new = updated(&record(), Some("b".into()), Vec::new(), &[], false);
-        assert_eq!(new.fingerprint, None);
-        assert_eq!(new.seconds, record().seconds);
-    }
-
-    #[test]
-    fn a_green_run_forgets_the_tests_that_no_longer_exist() {
-        let outcomes = [outcome("fast", 0.2), outcome("slow", 2.0)];
-        let new = updated(&record(), Some("b".into()), Vec::new(), &outcomes, true);
-        assert!(!new.seconds.contains_key("gone"));
-    }
-
-    #[test]
-    fn proving_skipped_tests_forgets_the_missing_ones_and_keeps_the_others() {
-        let old = Record {
-            unproven: vec!["gone".into(), "slow".into()],
-            ..record()
-        };
-        let outcomes = [outcome("slow", 2.0)];
-        let new = updated(&old, Some("a".into()), Vec::new(), &outcomes, true);
-        assert_eq!(
-            new.seconds,
-            BTreeMap::from([("fast".into(), 0.1), ("slow".into(), 2.0)])
-        );
-    }
-
     #[test]
     fn the_summary_names_the_skipped_tests() {
         let mut summary = Summary {
-            binaries: 74,
-            proven: 62,
-            passed: 1796,
+            proven: 1890,
+            passed: 266,
             ignored: 9,
             skipped: 0,
-            seconds: 63.31,
+            seconds: 1.21,
+            launched: 266,
         };
         assert_eq!(seconds_text(63.31), "63,3 s");
         assert_eq!(
             summary.to_string(),
-            "tests : 1796 réussis, 9 ignorés en 63,3 s"
+            "tests : 266 réussis, 9 ignorés en 1,2 s"
         );
         summary.skipped = 47;
         assert_eq!(
             summary.to_string(),
-            "tests : 1796 réussis, 9 ignorés en 63,3 s\ntests : 47 tests lents sautés, \"cargo xtask test\" les lance"
+            "tests : 266 réussis, 9 ignorés en 1,2 s\ntests : 47 tests lents sautés, \"cargo xtask test\" les lance"
         );
+    }
+
+    #[test]
+    fn a_run_with_nothing_to_launch_is_one_line() {
+        let summary = Summary {
+            proven: 2147,
+            passed: 0,
+            ignored: 9,
+            skipped: 0,
+            seconds: 0.4,
+            launched: 0,
+        };
+        assert_eq!(summary.to_string(), "tests : 2147 déjà verts, 9 ignorés");
+    }
+
+    #[test]
+    fn a_process_that_dies_after_its_tests_proves_nothing() {
+        let binary = TestBinary {
+            name: "sf-game::suite".into(),
+            crate_name: "suite".into(),
+            executable: "suite".into(),
+            directory: ".".into(),
+        };
+        let job = Job {
+            binary: 0,
+            tests: vec![0],
+            estimate: 0.1,
+        };
+        let tests = [Keyed {
+            binary: 0,
+            name: "a".into(),
+            ignored: false,
+            key: 7,
+        }];
+        let outcome = |green| Outcome {
+            events: Events {
+                passed: vec!["a".into()],
+                ..Events::default()
+            },
+            green,
+            status: String::new(),
+            errors: String::new(),
+        };
+        let mut tally = Tally::default();
+        tally.record(&binary, &job, &tests, &outcome(false));
+        assert_eq!((tally.passed, tally.proven.len()), (1, 0));
+        tally.record(&binary, &job, &tests, &outcome(true));
+        assert_eq!(tally.proven, [7]);
+    }
+
+    #[test]
+    fn a_requested_test_without_a_verdict_is_not_green() {
+        let events = Events {
+            passed: vec!["a".into()],
+            ..Events::default()
+        };
+        assert!(all_passed(&["a"], &events));
+        assert!(!all_passed(&["a", "b"], &events));
     }
 }

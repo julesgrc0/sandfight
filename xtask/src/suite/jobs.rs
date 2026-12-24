@@ -1,100 +1,127 @@
-use std::collections::BTreeMap;
-
 use super::Options;
-use super::verdicts::{Record, Verdicts};
+use super::binaries::TestBinary;
+use super::keys::Keyed;
+use super::store::Store;
 
 pub const SLOW_SECONDS: f64 = 1.0;
 const ALONE_SECONDS: f64 = 0.25;
-
-#[derive(Clone, Debug, PartialEq)]
-pub enum Filter {
-    Everything,
-    Only(String),
-    Except(Vec<String>),
-}
+const BATCH_SECONDS: f64 = 0.25;
+const BATCH_TESTS: usize = 64;
+const BATCH_NAMES: usize = 16_000;
+const UNKNOWN_SECONDS: f64 = 0.02;
+const ALONE: [(&str, &str); 1] = [("sf-net::suite", "rtc_relay::")];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Job {
     pub binary: usize,
-    pub filter: Filter,
+    pub tests: Vec<usize>,
     pub estimate: f64,
 }
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Plan {
     pub jobs: Vec<Job>,
-    pub skipped: BTreeMap<usize, Vec<String>>,
-    pub proven: Vec<usize>,
-}
-
-pub fn plan(suites: &[(String, Option<String>)], verdicts: &Verdicts, options: &Options) -> Plan {
-    let mut plan = Plan::default();
-    let unknown = Record::default();
-    for (binary, (name, fingerprint)) in suites.iter().enumerate() {
-        let record = verdicts.0.get(name).unwrap_or(&unknown);
-        if options.cached && fingerprint.is_some() && *fingerprint == record.fingerprint {
-            if record.unproven.is_empty() || options.quick {
-                plan.proven.push(binary);
-            } else {
-                plan.rerun_unproven(binary, record);
-            }
-        } else {
-            plan.run_changed(binary, record, options.quick);
-        }
-    }
-    plan.jobs
-        .sort_by(|first, second| second.estimate.total_cmp(&first.estimate));
-    plan
+    pub alone: Vec<Job>,
+    pub proven: usize,
+    pub skipped: usize,
+    pub ignored: u32,
 }
 
 impl Plan {
-    fn push(&mut self, binary: usize, filter: Filter, estimate: f64) {
-        self.jobs.push(Job {
-            binary,
-            filter,
+    pub fn to_run(&self) -> usize {
+        self.jobs
+            .iter()
+            .chain(&self.alone)
+            .map(|job| job.tests.len())
+            .sum()
+    }
+}
+
+pub fn test_id(binary: &TestBinary, test: &str) -> String {
+    format!("{} {test}", binary.name)
+}
+
+pub fn plan(binaries: &[TestBinary], tests: &[Keyed], store: &Store, options: &Options) -> Plan {
+    let mut plan = Plan::default();
+    let mut short: Vec<Vec<(usize, f64)>> = vec![Vec::new(); binaries.len()];
+    for (number, test) in tests.iter().enumerate() {
+        if test.ignored {
+            plan.ignored += 1;
+            continue;
+        }
+        if options.cached && store.is_proven(test.key) {
+            plan.proven += 1;
+            continue;
+        }
+        let binary = &binaries[test.binary];
+        let known = store.seconds(&test_id(binary, &test.name));
+        if options.quick && known.is_some_and(|seconds| seconds > SLOW_SECONDS) {
+            plan.skipped += 1;
+            continue;
+        }
+        let estimate = known.unwrap_or(UNKNOWN_SECONDS);
+        let own = Job {
+            binary: test.binary,
+            tests: vec![number],
             estimate,
-        });
-    }
-
-    fn rerun_unproven(&mut self, binary: usize, record: &Record) {
-        for test in &record.unproven {
-            let estimate = record.seconds.get(test).copied().unwrap_or_default();
-            self.push(binary, Filter::Only(test.clone()), estimate);
-        }
-    }
-
-    fn run_changed(&mut self, binary: usize, record: &Record, quick: bool) {
-        let mut skipped = Vec::new();
-        let mut excluded = Vec::new();
-        let mut remaining = 0.0;
-        for (test, &seconds) in &record.seconds {
-            if quick && seconds > SLOW_SECONDS {
-                skipped.push(test.clone());
-            } else if seconds > ALONE_SECONDS {
-                self.push(binary, Filter::Only(test.clone()), seconds);
-            } else {
-                remaining += seconds;
-                continue;
-            }
-            excluded.push(test.clone());
-        }
-        if record.seconds.is_empty() {
-            remaining = f64::INFINITY;
-        }
-        let rest = if excluded.is_empty() {
-            Filter::Everything
-        } else {
-            Filter::Except(excluded)
         };
-        self.push(binary, rest, remaining);
-        if !skipped.is_empty() {
-            self.skipped.insert(binary, skipped);
+        if runs_after_the_others(binary, &test.name) {
+            plan.alone.push(own);
+        } else if estimate > ALONE_SECONDS {
+            plan.jobs.push(own);
+        } else {
+            short[test.binary].push((number, estimate));
         }
     }
+    for (binary, waiting) in short.into_iter().enumerate() {
+        plan.jobs.extend(batches(binary, waiting, tests));
+    }
+    for jobs in [&mut plan.jobs, &mut plan.alone] {
+        jobs.sort_by(|first, second| second.estimate.total_cmp(&first.estimate));
+    }
+    plan
+}
+
+fn runs_after_the_others(binary: &TestBinary, test: &str) -> bool {
+    ALONE
+        .iter()
+        .any(|(name, prefix)| binary.name == *name && test.starts_with(prefix))
+}
+
+fn batches(binary: usize, mut waiting: Vec<(usize, f64)>, tests: &[Keyed]) -> Vec<Job> {
+    waiting.sort_by(|first, second| second.1.total_cmp(&first.1));
+    let mut jobs: Vec<Job> = Vec::new();
+    let mut names = 0;
+    for (number, estimate) in waiting {
+        let length = tests[number].name.len();
+        match jobs.last_mut() {
+            Some(job)
+                if job.estimate + estimate <= BATCH_SECONDS + f64::EPSILON
+                    && job.tests.len() < BATCH_TESTS
+                    && names + length <= BATCH_NAMES =>
+            {
+                job.tests.push(number);
+                job.estimate += estimate;
+                names += length;
+            }
+            _ => {
+                jobs.push(Job {
+                    binary,
+                    tests: vec![number],
+                    estimate,
+                });
+                names = length;
+            }
+        }
+    }
+    jobs
 }
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
     use super::*;
 
     const FULL: Options = Options {
@@ -106,106 +133,154 @@ mod tests {
         cached: true,
     };
 
-    fn suite(fingerprint: &str) -> Vec<(String, Option<String>)> {
-        vec![("sf-game::mapgen".into(), Some(fingerprint.into()))]
+    struct Fake {
+        root: PathBuf,
+        binaries: Vec<TestBinary>,
+        tests: Vec<Keyed>,
+        store: Store,
     }
 
-    fn register(unproven: &[&str]) -> Verdicts {
-        let record = Record {
-            fingerprint: Some("a".into()),
-            unproven: unproven.iter().map(|name| (*name).into()).collect(),
-            seconds: BTreeMap::from([
-                ("fast".into(), 0.1),
-                ("long".into(), 0.5),
-                ("slow".into(), 3.0),
-            ]),
-        };
-        Verdicts(BTreeMap::from([("sf-game::mapgen".into(), record)]))
-    }
+    impl Fake {
+        fn new(name: &str) -> Fake {
+            let root =
+                std::env::temp_dir().join(format!("xtask-jobs-{name}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&root);
+            let binaries = ["sf-game::suite", "sf-net::suite"]
+                .map(|name| TestBinary {
+                    name: name.into(),
+                    crate_name: "suite".into(),
+                    executable: PathBuf::new(),
+                    directory: PathBuf::new(),
+                })
+                .to_vec();
+            Fake {
+                store: Store::open(&root),
+                root,
+                binaries,
+                tests: Vec::new(),
+            }
+        }
 
-    fn job(filter: Filter, estimate: f64) -> Job {
-        Job {
-            binary: 0,
-            filter,
-            estimate,
+        fn test(&mut self, binary: usize, name: &str, seconds: Option<f64>) -> usize {
+            if let Some(seconds) = seconds {
+                let id = test_id(&self.binaries[binary], name);
+                self.store.learn(&[(id, seconds)]).unwrap();
+            }
+            self.tests.push(Keyed {
+                binary,
+                name: name.into(),
+                ignored: false,
+                key: self.tests.len() as u64,
+            });
+            self.tests.len() - 1
+        }
+
+        fn plan(&self, options: &Options) -> Plan {
+            plan(&self.binaries, &self.tests, &self.store, options)
         }
     }
 
-    fn only(test: &str) -> Filter {
-        Filter::Only(test.into())
+    impl Drop for Fake {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.root);
+        }
     }
 
-    fn except(tests: &[&str]) -> Filter {
-        Filter::Except(tests.iter().map(|name| (*name).into()).collect())
-    }
-
-    fn all_split() -> Vec<Job> {
-        vec![
-            job(only("slow"), 3.0),
-            job(only("long"), 0.5),
-            job(except(&["long", "slow"]), 0.1),
-        ]
+    fn tests_of(jobs: &[Job]) -> Vec<Vec<usize>> {
+        jobs.iter().map(|job| job.tests.clone()).collect()
     }
 
     #[test]
-    fn a_proven_binary_is_not_run_again() {
-        let plan = plan(&suite("a"), &register(&[]), &FULL);
-        assert_eq!(plan.jobs, []);
-        assert_eq!(plan.proven, [0]);
-    }
-
-    #[test]
-    fn a_changed_binary_runs_its_long_tests_alone_and_first() {
-        let plan = plan(&suite("b"), &register(&[]), &FULL);
-        assert_eq!(plan.jobs, all_split());
-        assert!(plan.skipped.is_empty());
-        assert!(plan.proven.is_empty());
-    }
-
-    #[test]
-    fn a_quick_run_skips_the_slow_tests() {
-        let plan = plan(&suite("b"), &register(&[]), &QUICK);
+    fn long_tests_run_alone_and_short_ones_in_batches_longest_first() {
+        let mut fake = Fake::new("batches");
+        let small = fake.test(0, "small", Some(0.05));
+        let long = fake.test(0, "long", Some(3.0));
+        let medium = fake.test(0, "medium", Some(0.2));
+        let other = fake.test(0, "other", Some(0.1));
+        let elsewhere = fake.test(1, "elsewhere", Some(0.01));
+        let plan = fake.plan(&FULL);
         assert_eq!(
-            plan.jobs,
-            [job(only("long"), 0.5), job(except(&["long", "slow"]), 0.1)]
+            tests_of(&plan.jobs),
+            [
+                vec![long],
+                vec![medium],
+                vec![other, small],
+                vec![elsewhere]
+            ]
         );
-        assert_eq!(plan.skipped, BTreeMap::from([(0, vec!["slow".into()])]));
+        assert_eq!(plan.to_run(), 5);
     }
 
     #[test]
-    fn a_full_run_after_a_quick_one_only_runs_what_was_skipped() {
-        let full = plan(&suite("a"), &register(&["slow"]), &FULL);
-        assert_eq!(full.jobs, [job(only("slow"), 3.0)]);
-        assert!(full.proven.is_empty());
-        let quick = plan(&suite("a"), &register(&["slow"]), &QUICK);
-        assert_eq!(quick.jobs, []);
-        assert_eq!(quick.proven, [0]);
+    fn an_unknown_duration_counts_for_two_hundredths() {
+        let mut fake = Fake::new("unknown");
+        for number in 0..13 {
+            fake.test(0, &format!("t{number}"), None);
+        }
+        let sizes: Vec<usize> = fake
+            .plan(&FULL)
+            .jobs
+            .iter()
+            .map(|job| job.tests.len())
+            .collect();
+        assert_eq!(sizes, [12, 1]);
     }
 
     #[test]
-    fn without_cache_everything_runs() {
-        let options = Options {
+    fn a_batch_is_bounded_in_tests_and_in_name_length() {
+        let mut fake = Fake::new("bounds");
+        for number in 0..65 {
+            fake.test(0, &format!("t{number}"), Some(0.001));
+        }
+        fake.test(1, &"a".repeat(9000), Some(0.001));
+        fake.test(1, &"b".repeat(9000), Some(0.001));
+        let mut sizes: Vec<usize> = fake
+            .plan(&FULL)
+            .jobs
+            .iter()
+            .map(|job| job.tests.len())
+            .collect();
+        sizes.sort_unstable();
+        assert_eq!(sizes, [1, 1, 1, 64]);
+    }
+
+    #[test]
+    fn a_quick_run_skips_and_counts_the_slow_tests() {
+        let mut fake = Fake::new("quick");
+        fake.test(0, "slow", Some(1.5));
+        let limit = fake.test(0, "limit", Some(1.0));
+        let plan = fake.plan(&QUICK);
+        assert_eq!(tests_of(&plan.jobs), [vec![limit]]);
+        assert_eq!(plan.skipped, 1);
+        assert_eq!(fake.plan(&FULL).skipped, 0);
+    }
+
+    #[test]
+    fn the_relay_tests_run_after_the_others_one_by_one() {
+        let mut fake = Fake::new("alone");
+        let quick = fake.test(1, "rtc_relay::quick", Some(0.01));
+        let slow = fake.test(1, "rtc_relay::slow", Some(0.1));
+        let other = fake.test(1, "wire::other", Some(0.01));
+        let same_name = fake.test(0, "rtc_relay::not_network", Some(0.01));
+        let plan = fake.plan(&FULL);
+        assert_eq!(tests_of(&plan.alone), [vec![slow], vec![quick]]);
+        assert_eq!(tests_of(&plan.jobs), [vec![same_name], vec![other]]);
+    }
+
+    #[test]
+    fn proven_and_ignored_tests_are_not_run() {
+        let mut fake = Fake::new("proven");
+        let proven = fake.test(0, "proven", None);
+        let ignored = fake.test(0, "ignored", None);
+        fake.tests[ignored].ignored = true;
+        fake.store.prove(&[fake.tests[proven].key]).unwrap();
+        let plan = fake.plan(&FULL);
+        assert_eq!((plan.to_run(), plan.proven, plan.ignored), (0, 1, 1));
+        let fresh = Options {
             quick: false,
             cached: false,
         };
-        let plan = plan(&suite("a"), &register(&[]), &options);
-        assert_eq!(plan.jobs, all_split());
-        assert!(plan.proven.is_empty());
-    }
-
-    #[test]
-    fn an_unknown_binary_runs_whole_and_first() {
-        let mut suites = suite("b");
-        suites.push(("sf-core::sf_core".into(), None));
-        let plan = plan(&suites, &register(&[]), &FULL);
-        assert_eq!(
-            plan.jobs[0],
-            Job {
-                binary: 1,
-                filter: Filter::Everything,
-                estimate: f64::INFINITY
-            }
-        );
-        assert_eq!(plan.jobs.len(), 4);
+        let plan = fake.plan(&fresh);
+        assert_eq!((plan.to_run(), plan.proven, plan.ignored), (1, 0, 1));
     }
 }
