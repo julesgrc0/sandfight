@@ -1,10 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if [[ -z "${SANDFIGHT_KEYSTORE_BASE64:-}" || -z "${SANDFIGHT_KEYSTORE_PASSWORD:-}" ||
-    -z "${SANDFIGHT_KEY_ALIAS:-}" || -z "${SANDFIGHT_KEY_PASSWORD:-}" ]]; then
-    echo "::warning::Secrets de signature Android absents ou incomplets : APK signé avec la clé de débogage du runner, une mise à jour par-dessus une version installée sera refusée par Android."
+names=(SANDFIGHT_KEYSTORE_BASE64 SANDFIGHT_KEYSTORE_PASSWORD SANDFIGHT_KEY_ALIAS SANDFIGHT_KEY_PASSWORD)
+missing=()
+for name in "${names[@]}"; do
+    [[ -n "${!name:-}" ]] || missing+=("$name")
+done
+
+if ((${#missing[@]} == ${#names[@]})); then
+    echo "::warning::Secrets de signature Android absents : APK signé avec la clé de débogage du runner, une mise à jour par-dessus une version installée sera refusée par Android."
     exit 0
+fi
+
+if ((${#missing[@]} > 0)); then
+    echo "::error::Signature Android incomplète, secrets manquants : ${missing[*]}"
+    exit 1
 fi
 
 keystore="${RUNNER_TEMP:?}/sandfight.keystore"
