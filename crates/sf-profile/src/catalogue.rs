@@ -78,6 +78,7 @@ macro_rules! catalogue {
 catalogue! {
     Frame, "image", IMAGE, Span, "";
     Inputs, "image.entrees", IMAGE, Span, "";
+    Sounds, "image.sons", IMAGE, Span, "";
     Ticks, "image.ticks", IMAGE, Span, "";
     Effects, "image.effets", IMAGE, Span, "";
     Camera, "image.camera", IMAGE, Span, "";

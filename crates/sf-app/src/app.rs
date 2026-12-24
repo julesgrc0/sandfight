@@ -1511,6 +1511,7 @@ impl App {
     fn unlock_audio(&mut self) {
         if self.audio_pending && user_has_gestured() {
             self.audio_pending = false;
+            let _sounds = sf_profile::span(Name::Sounds);
             self.audio = sound_bank(self.settings.volume);
         }
     }
