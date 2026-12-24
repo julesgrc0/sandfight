@@ -209,8 +209,8 @@ impl Sender {
                     continue;
                 };
                 chunk.acked = true;
-                let chunk = &self.flight[index];
-                let (bytes, marked) = (chunk.fragment.data.len(), chunk.marked);
+                let marked = std::mem::take(&mut chunk.marked);
+                let bytes = chunk.fragment.data.len();
                 let (sent_at, transmissions) = (chunk.sent_at, chunk.transmissions);
                 acked_bytes += bytes;
                 self.flight_bytes -= bytes;
@@ -467,5 +467,30 @@ impl Receiver {
             next: self.next,
             gaps,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_chunk_acknowledged_by_a_gap_is_never_sent_again() {
+        let mut sender = Sender::new();
+        sender.send(0, &vec![7; 3 * MAX_CHUNK]);
+        let (at, generation) = sender.take_timer().expect("timer");
+        sender.on_timeout(at, generation);
+        let sent = sender.on_sack(
+            at + 1,
+            &Sack {
+                next: 0,
+                gaps: vec![(1, 1)],
+            },
+        );
+        let numbers: Vec<u64> = sent
+            .iter()
+            .flat_map(|packet| packet.chunks.iter().map(|(tsn, _)| *tsn))
+            .collect();
+        assert_eq!(numbers, [2]);
     }
 }
