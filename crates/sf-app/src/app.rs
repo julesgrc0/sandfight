@@ -35,11 +35,9 @@ use crate::gamepad::{
     Capture, Gamepad, PadFrame, PadState, PadTracker, captured_button, cursor_step, pause_requested,
 };
 use crate::gfx::{GridView, battle_grid, color, faded};
-#[cfg(not(target_os = "emscripten"))]
-use crate::graphics::GraphicsSettings;
-use crate::graphics::{IS_WEB, ParticleLevel, Preset};
+use crate::graphics::{FpsLimit, GraphicsSettings, IS_WEB, ParticleLevel, Preset};
 use crate::hardware::{Hardware, KeyboardPresence};
-use crate::hotseat::HotSeatBuild;
+use crate::hotseat::{HotSeatBuild, LocalMatch};
 use crate::hud::{
     player_name, round_title, score_lines, team_totals, timer_is_urgent, timer_seconds,
     winner_label,
@@ -64,9 +62,10 @@ use crate::online::{
     OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows, lobby_skins,
     paste_invitation, paste_offered,
 };
-use crate::pad_needs::{PadMoment, PadNeeds, useful_parts};
+use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::platform::{self, IS_MOBILE};
+use crate::profile::{self, RecordPlan};
 use crate::quick_chat::{MenuInput, QuickChat, hotseat_sender, message_count, row_text};
 use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
@@ -94,7 +93,7 @@ use crate::spectator::{
     BarHit, BarView, CameraMode, DragTracker, Spectator, living_players, local_can_act, watching,
 };
 use crate::sprites::UnitTracker;
-use crate::stats::{Census, FrameStats, battle_lines};
+use crate::stats::{Census, FrameStats, battle_lines, frame_bars};
 use crate::text_bridge::{NativeField, encode_fields, merge};
 use crate::theme::theme;
 use crate::time_shader::{TimeFrame, TimeScreen, time_look};
@@ -116,10 +115,12 @@ use sf_assets::skin::Skin;
 use sf_assets::{Icon, Rgba, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
+use sf_game::stress::{self, Script};
 use sf_game::{
     Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TickInput, TimeStage, WIND_MAX,
 };
 use sf_net::SignalingServer;
+use sf_profile::{Name, Recording};
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -137,6 +138,15 @@ const DEFAULT_PLAYER_NAME: &str = "Joueur";
 const NOTICE_SECONDS: f64 = 2.5;
 const PALETTE_MARGIN: i32 = 3;
 const PAD_CURSOR_SPEED: f32 = 500.0;
+const PROFILE_NOTICE_SECONDS: f64 = 4.0;
+const RECORDING_WAIT_FACTOR: u32 = 4;
+const RECORDING_WAIT_MARGIN_SECONDS: u32 = 30;
+const PROFILE_FAILURE_CODE: i32 = 2;
+const END_OF_IMAGE: Name = if IS_WEB {
+    Name::Present
+} else {
+    Name::ScreenWait
+};
 
 fn read_input(rl: &RaylibHandle) -> FrameInput {
     let mouse = rl.get_mouse_position();
@@ -184,6 +194,19 @@ fn launch_stress_requested() -> bool {
     false
 }
 
+#[cfg(target_os = "emscripten")]
+fn launch_record_plan() -> Result<Option<RecordPlan>, String> {
+    if !sf_profile::ENABLED {
+        return Ok(None);
+    }
+    RecordPlan::from_pairs(&profile::query_pairs(&crate::web::page_search()))
+}
+
+#[cfg(not(target_os = "emscripten"))]
+fn launch_record_plan() -> Result<Option<RecordPlan>, String> {
+    Ok(None)
+}
+
 #[cfg(not(target_os = "emscripten"))]
 fn timed<T>(_rl: &RaylibHandle, run: impl FnOnce() -> T) -> (T, f32) {
     let start = std::time::Instant::now();
@@ -206,6 +229,20 @@ fn stress_setup() -> LocalSetup {
     setup.settings.terrain = sf_game::TerrainMode::Generated;
     setup.settings.units_per_player = 4;
     setup
+}
+
+fn record_setup(size: sf_game::MapSize) -> LocalSetup {
+    let mut setup = LocalSetup::new();
+    setup.set_seat_count(stress::PLAYERS);
+    setup.seats = vec![Seat::Bot(sf_game::BotLevel::Fort); stress::PLAYERS];
+    setup.settings = stress::settings(size);
+    setup
+}
+
+struct Record {
+    plan: RecordPlan,
+    started: f64,
+    graphics: GraphicsSettings,
 }
 
 #[cfg(not(target_os = "emscripten"))]
@@ -587,6 +624,11 @@ pub struct App {
     bench_scenery: bool,
     menu_probe: Option<MenuProbe>,
     key_names: KeyNames,
+    images: u32,
+    record: Option<Record>,
+    record_pending: Result<Option<RecordPlan>, String>,
+    notice: Option<(String, f64)>,
+    exit_code: Option<i32>,
     pub(crate) rl: RaylibHandle,
     thread: RaylibThread,
 }
@@ -599,6 +641,7 @@ impl Default for App {
 
 impl App {
     pub fn new() -> Self {
+        profile::restart();
         let settings = settings::load();
         let mut builder = raylib::init();
         let size = platform::initial_window_size(WINDOW_SIZE);
@@ -720,6 +763,11 @@ impl App {
             bench_scenery: true,
             menu_probe: None,
             key_names: KeyNames::default(),
+            images: 0,
+            record: None,
+            record_pending: launch_record_plan(),
+            notice: None,
+            exit_code: None,
             rl,
             thread,
         };
@@ -756,7 +804,9 @@ impl App {
 
     fn toggle_stats(&mut self) {
         self.settings.graphics.show_stats = !self.settings.graphics.show_stats;
-        settings::save(&self.settings);
+        if self.record.is_none() {
+            settings::save(&self.settings);
+        }
     }
 
     pub fn load(&mut self, scene: Scene, size: SandboxSize) {
@@ -1067,6 +1117,145 @@ impl App {
         self.start_match_seeded(STRESS_SEED);
     }
 
+    pub(crate) fn start_recording(&mut self, plan: RecordPlan) {
+        let previous = self.settings.graphics;
+        let mut graphics = GraphicsSettings::for_preset(Preset::Balanced, IS_WEB);
+        graphics.vsync = false;
+        graphics.fps_limit = FpsLimit::Fps60;
+        graphics.show_stats = false;
+        self.settings.graphics = graphics;
+        self.apply_graphics();
+        self.setup = record_setup(plan.size);
+        self.run = None;
+        self.screen = Screen::Build;
+        let seed = plan.seed;
+        self.record = Some(Record {
+            plan,
+            started: self.rl.get_time(),
+            graphics: previous,
+        });
+        self.start_match_seeded(seed);
+    }
+
+    pub(crate) fn exit_code(&self) -> Option<i32> {
+        self.exit_code
+    }
+
+    fn follow_recording(&mut self) {
+        let Some(record) = self.record.as_ref() else {
+            return;
+        };
+        let limit = record.plan.seconds * RECORDING_WAIT_FACTOR + RECORDING_WAIT_MARGIN_SECONDS;
+        let played = self
+            .run
+            .as_ref()
+            .and_then(|run| run.source.as_ref())
+            .and_then(MatchSource::game)
+            .is_some_and(|game| {
+                game.tick() >= record.plan.last_tick() || game.phase() == Phase::MatchOver
+            });
+        if played || self.rl.get_time() - record.started >= f64::from(limit) {
+            self.finish_recording();
+        }
+    }
+
+    fn finish_recording(&mut self) {
+        let Some(record) = self.record.take() else {
+            return;
+        };
+        let plan = &record.plan;
+        let scenario = plan.scenario.name();
+        let stem = format!("{scenario}-{}", plan.size.name_fr()).to_lowercase();
+        let name = if IS_WEB {
+            format!("{stem}.sfprof")
+        } else {
+            format!("natif-{stem}.sfprof")
+        };
+        let kept = sf_profile::stop()
+            .ok_or_else(|| "aucun enregistrement en cours".to_string())
+            .and_then(|mut recording| {
+                self.describe_recording(&mut recording, plan.size, plan.seed, scenario);
+                profile::keep(&recording, &name, plan.out.as_deref())
+            });
+        match kept {
+            Ok(path) => println!("profil : {path}"),
+            Err(reason) => {
+                println!("profil : erreur : {reason}");
+                self.exit_code = Some(PROFILE_FAILURE_CODE);
+            }
+        }
+        self.settings.graphics = record.graphics;
+        if IS_WEB {
+            self.apply_graphics();
+            self.run = None;
+            self.screen = Screen::Menu;
+            self.restart_screen_clock();
+            profile::restart();
+        } else {
+            self.quit_requested = true;
+        }
+    }
+
+    fn describe_recording(
+        &self,
+        recording: &mut Recording,
+        size: sf_game::MapSize,
+        seed: u64,
+        scenario: &str,
+    ) {
+        let (width, height) = screen_size(&self.rl);
+        recording.set("jeu", env!("CARGO_PKG_VERSION"));
+        recording.set("plateforme", if IS_WEB { "web" } else { "natif" });
+        recording.set("taille", size.name_fr());
+        recording.set("graine", &seed.to_string());
+        recording.set("ecran", &format!("{width}x{height}"));
+        recording.set("graphismes", self.settings.graphics.preset.label());
+        recording.set("horloge_ns", &profile::clock_step_ns().to_string());
+        recording.set("scenario", scenario);
+    }
+
+    fn save_black_box(&mut self, run: &MatchRun) {
+        if !sf_profile::ENABLED {
+            return;
+        }
+        let Some(game) = run.source.as_ref().and_then(MatchSource::game) else {
+            return;
+        };
+        let Some(mut recording) = sf_profile::snapshot() else {
+            return;
+        };
+        let size = game.settings().map_size;
+        self.describe_recording(&mut recording, size, game.world().seed(), "jeu");
+        let since_epoch = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs());
+        let name = format!("jeu-{since_epoch}.sfprof");
+        let text = match profile::keep(&recording, &name, None) {
+            Ok(path) => format!("Profil enregistré : {path}"),
+            Err(reason) => reason,
+        };
+        self.notice = Some((text, self.rl.get_time() + PROFILE_NOTICE_SECONDS));
+    }
+
+    fn live_notice(&self) -> Option<String> {
+        self.notice
+            .as_ref()
+            .filter(|(_, until)| self.rl.get_time() < *until)
+            .map(|(text, _)| text.clone())
+    }
+
+    fn begin_recorded_match(&mut self, local: &mut LocalMatch) {
+        let now = self.rl.get_time();
+        let Some(record) = self.record.as_mut() else {
+            return;
+        };
+        if record.plan.scenario != stress::Scenario::FullMatch {
+            local.play_script(Script::new(record.plan.scenario, record.plan.seed));
+        }
+        record.started = now;
+        profile::restart();
+    }
+
     fn start_match(&mut self) {
         let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
         self.start_match_seeded(seed);
@@ -1283,6 +1472,8 @@ impl App {
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
         draw_veil(&mut d, screen, veil);
+        let _end = sf_profile::span(END_OF_IMAGE);
+        drop(d);
     }
 
     fn unlock_audio(&mut self) {
@@ -1311,15 +1502,37 @@ impl App {
         }
     }
 
+    fn open_image(&mut self) -> Option<sf_profile::Span> {
+        if self.screen != Screen::Battle || self.link_question.is_some() {
+            return None;
+        }
+        self.images = self.images.wrapping_add(1);
+        Some(sf_profile::frame(self.images))
+    }
+
     pub fn frame(&mut self) {
+        if sf_profile::ENABLED {
+            self.follow_recording();
+        }
+        let _image = self.open_image();
+        let mut part = sf_profile::phase(Name::Inputs);
         if std::mem::take(&mut self.stress_pending) {
             self.start_stress_match();
+        }
+        if sf_profile::ENABLED {
+            match std::mem::replace(&mut self.record_pending, Ok(None)) {
+                Ok(Some(plan)) => self.start_recording(plan),
+                Ok(None) => {}
+                Err(reason) => println!("profil : erreur : {reason}"),
+            }
         }
         self.unlock_audio();
         if IS_MOBILE {
             self.follow_launch_link();
         }
+        part.next(Name::Backdrop);
         self.update_backdrop();
+        part.next(Name::Inputs);
         let window = screen_size(&self.rl);
         self.insets = platform::safe_insets(window).clamped(window);
         self.ui.set_insets(self.insets);
@@ -1348,6 +1561,7 @@ impl App {
         if !matches!(self.screen, Screen::Settings(_)) && self.settings_state.slider.release() {
             self.commit_settings();
         }
+        drop(part);
         match self.screen.clone() {
             _ if self.link_question.is_some() => self.frame_link_question(),
             Screen::Menu => self.frame_menu(),
@@ -2644,6 +2858,7 @@ impl App {
                 Command::TogglePause => self.sandbox.toggle_pause(),
                 Command::Step => self.sandbox.request_step(),
                 Command::Clear => self.clear(),
+                Command::SaveProfile => {}
                 Command::ToggleStats => self.toggle_stats(),
                 Command::BrushBigger => self.brush.bigger(),
                 Command::BrushSmaller => self.brush.smaller(),
@@ -2883,7 +3098,7 @@ impl App {
             let Some(current) = run.build.as_ref().and_then(HotSeatBuild::current) else {
                 let started = self.rl.get_time();
                 let mut clock = || self.rl.get_time();
-                let (local, steps) = run.build.take()?.into_match_timed(&mut clock);
+                let (mut local, steps) = run.build.take()?.into_match_timed(&mut clock);
                 if self.logs_launch() {
                     for step in &steps {
                         crate::launch_log::report(
@@ -2893,6 +3108,9 @@ impl App {
                     }
                 }
                 self.log_launch_since("into_match", started);
+                if sf_profile::ENABLED {
+                    self.begin_recorded_match(&mut local);
+                }
                 run.source = Some(MatchSource::Local(Box::new(local)));
                 run.enter_battle(screen);
                 self.blank_frame();
@@ -3100,6 +3318,7 @@ impl App {
     }
 
     fn battle_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
+        let mut part = sf_profile::phase(Name::Inputs);
         if self.escape_pressed && !run.chat.is_open() {
             run.controls.forget_taps();
             self.blank_frame();
@@ -3176,7 +3395,7 @@ impl App {
         if let Some(source) = run.source.as_ref()
             && let Some(game) = source.game()
         {
-            pad.shown = useful_parts(&PadNeeds::of(
+            let show = pad_show(&PadNeeds::of(
                 game,
                 PadMoment {
                     local_turn: local_human_turn(&run.seats, source, game),
@@ -3187,10 +3406,12 @@ impl App {
                     choosing: choosing.is_some(),
                 },
             ));
+            pad.shown = show.shown;
+            pad.idle = show.idle;
         }
-        pad.shown = pad
-            .shown
-            .intersection(pad_parts(self.settings.touch.controls));
+        let allowed = pad_parts(self.settings.touch.controls);
+        pad.shown = pad.shown.intersection(allowed);
+        pad.idle = pad.idle.intersection(allowed);
         pad.absorbing = self.touch.absorbing(self.rl.get_time(), pad.shown);
         let label_width = (0..message_count())
             .map(|index| self.ui.text_width(&row_text(index), scale))
@@ -3277,6 +3498,7 @@ impl App {
                     }
                 }
                 Command::ToggleStats => self.toggle_stats(),
+                Command::SaveProfile => self.save_black_box(run),
                 _ => {}
             }
         }
@@ -3431,6 +3653,7 @@ impl App {
         let mut rewound = std::mem::take(&mut run.rewound);
         run.controls
             .queue_commands(std::mem::take(&mut human.commands));
+        part.next(Name::Ticks);
         let ticks_started = self.rl.get_time();
         let mut ran = 0;
         for _ in 0..steps {
@@ -3526,7 +3749,9 @@ impl App {
                     }
                     GameEvent::RoundOver { winner } => {
                         run.round_summary = Some((round, winner));
-                        outcome = Some(ScreenEvent::RoundOver);
+                        if !sf_profile::ENABLED || self.record.is_none() {
+                            outcome = Some(ScreenEvent::RoundOver);
+                        }
                     }
                     GameEvent::MatchOver { winner } => {
                         run.match_winner = winner;
@@ -3546,6 +3771,8 @@ impl App {
             self.stats
                 .push_sim(sim_seconds as f32 * 1000.0 / ran as f32);
         }
+        sf_profile::counter(Name::TicksPerFrame, ran);
+        part.next(Name::Effects);
         let dirty = source.take_render_dirty();
         let dirty_overlay = self
             .playground
@@ -3579,8 +3806,13 @@ impl App {
         let feed_lines = run.chat.feed(game.units(), |player| {
             chat_player_name(source, &run.teams, player)
         });
+        let late_frames =
+            (sf_profile::ENABLED && graphics.show_stats).then(|| frame_bars(&sf_profile::recent()));
         let feed_rise = if graphics.show_stats {
-            (STATS_SIZE.1 + 2) * scale
+            let bars_rise = late_frames
+                .as_ref()
+                .map_or(0, |bars| self.ui.frame_bars_height(bars, scale) + 2 * scale);
+            (STATS_SIZE.1 + 2) * scale + bars_rise
         } else {
             0
         };
@@ -3629,6 +3861,7 @@ impl App {
             .season_banner
             .map(|(season, left)| (season, left - dt))
             .filter(|&(_, left)| left > 0.0);
+        part.next(Name::Camera);
         let alpha = if game.phase() == Phase::TimeChoice {
             0.0
         } else {
@@ -3768,12 +4001,14 @@ impl App {
             timer_is_urgent(game.phase_ticks_left()),
             run.controls.menu_open(),
         );
+        part.next(Name::Terrain);
         let upload_started = self.rl.get_time();
         run.grid
             .prepare_battle(battle_grid(game.settings(), self.bench_scenery));
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
+        part.next(Name::Scenery);
         let look = Look::resolve(game.season(), self.launch_theme);
         run.grid.set_look(look);
         self.battle
@@ -3917,6 +4152,8 @@ impl App {
                 draw: draw_stats::last_frame(),
             });
         }
+        draw_stats::report();
+        part.next(Name::WorldDraw);
         let local_turn = local_human_turn(&run.seats, source, game);
         let guide = run
             .aim_guide
@@ -3957,6 +4194,11 @@ impl App {
             let mut texture = self.rl.begin_texture_mode(&self.thread, target);
             world.draw(&mut CountingDraw::new(&mut texture));
         }
+        let notice = if sf_profile::ENABLED {
+            self.live_notice()
+        } else {
+            None
+        };
         let mut raw = self.rl.begin_drawing(&self.thread);
         let mut d = CountingDraw::new(&mut raw);
         match future {
@@ -3975,6 +4217,8 @@ impl App {
                 );
             }
         }
+        draw_stats::report();
+        part.next(Name::Hud);
         draw_stats::section(Category::Effects);
         let flash = run
             .effects
@@ -3994,6 +4238,8 @@ impl App {
                 scale,
                 anim: &run.hud_anim,
                 menu_cursor: run.controls.menu_cursor(),
+                pointer: input.mouse,
+                pointer_down: input.left_down,
                 spectator: watching.then(|| BarView {
                     layout: bar.offering(living_players(game).len(), run.spectator.mode()),
                     mode: run.spectator.mode(),
@@ -4096,8 +4342,28 @@ impl App {
                 hud.top_bar.y + hud.top_bar.h + scale * 2,
             );
             self.ui.draw_overlay(&mut d, origin, scale, &lines);
+            if let Some(bars) = &late_frames {
+                let panel = self.ui.overlay_height(lines.len(), scale);
+                let below = (origin.0, origin.1 + panel + 2 * scale);
+                self.ui.draw_frame_bars(&mut d, below, scale, bars);
+            }
+        }
+        if let Some(text) = &notice {
+            let origin = (
+                safe.area.x + scale * 2,
+                safe.area.y + safe.area.h - self.ui.overlay_height(1, scale) - scale * 2,
+            );
+            self.ui
+                .draw_overlay(&mut d, origin, scale, std::slice::from_ref(text));
         }
         draw_veil(&mut d, screen, veil);
+        draw_stats::report();
+        part.next(Name::Batches);
+        if sf_profile::ENABLED {
+            drop(raw.begin_scissor_mode(0, 0, screen.0, screen.1));
+        }
+        part.next(END_OF_IMAGE);
+        drop(raw);
         outcome
     }
 

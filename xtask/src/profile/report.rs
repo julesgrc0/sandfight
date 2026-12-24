@@ -625,17 +625,16 @@ fn listed(item: &Item) -> bool {
     !item.idle && item.path.len() > 1
 }
 
+fn judged_on_its_own(items: &[Item], item: &Item) -> bool {
+    let leaf = !items.iter().any(|other| {
+        !other.idle && other.path.len() > item.path.len() && other.path.starts_with(&item.path)
+    });
+    listed(item) && (leaf || item.self_frame_ns * 2.0 > item.frame_mean_ns)
+}
+
 fn worst_calls(items: &[Item]) -> Vec<usize> {
     let mut worst: Vec<usize> = (0..items.len())
-        .filter(|&index| {
-            let item = &items[index];
-            let leaf = !items.iter().any(|other| {
-                !other.idle
-                    && other.path.len() > item.path.len()
-                    && other.path.starts_with(&item.path)
-            });
-            listed(item) && (leaf || item.self_frame_ns * 2.0 > item.frame_mean_ns)
-        })
+        .filter(|&index| judged_on_its_own(items, &items[index]))
         .collect();
     worst.sort_by_key(|&index| Reverse(items[index].stats.max_ns));
     worst.truncate(WORST_CALLS);
@@ -662,7 +661,9 @@ fn findings(items: &[Item], frames: usize, total_work_ns: u64) -> Vec<Finding> {
     });
     rare.sort_by_key(|&index| Reverse(items[index].stats.max_ns));
     let mut peaks = chosen(&|item| {
-        item.stats.p99_ns > PEAK_RATIO * item.stats.p50_ns && item.stats.max_ns > COSTLY_NS
+        judged_on_its_own(items, item)
+            && item.stats.max_ns > COSTLY_NS
+            && item.stats.max_ns > PEAK_RATIO * item.stats.p95_ns
     });
     peaks.sort_by_key(|&index| Reverse(items[index].stats.max_ns));
 
@@ -967,6 +968,18 @@ mod tests {
                 ("reseau.b", Reason::Rare),
             ]
         );
+    }
+
+    #[test]
+    fn a_single_slow_call_among_thousands_is_a_peak() {
+        let report = of(&sample::one_slow_call_among_thousands());
+        let finding = report
+            .findings
+            .iter()
+            .find(|finding| report.items[finding.item].key() == "rendu.bref")
+            .expect("slow call pointed out");
+        assert_eq!(finding.reason, Reason::Peaks);
+        assert_eq!(report.items[finding.item].stats.max_ns, 20_000_000);
     }
 
     #[test]

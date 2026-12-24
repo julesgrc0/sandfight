@@ -1,4 +1,5 @@
 mod memory;
+mod native_support;
 mod rtc_core;
 mod rtc_native;
 mod rtc_relay;

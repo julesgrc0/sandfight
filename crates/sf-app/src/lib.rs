@@ -60,6 +60,7 @@ pub mod pad_needs;
 pub mod parachute;
 pub mod particles;
 pub mod platform;
+pub mod profile;
 pub mod quick_chat;
 pub mod reactions;
 pub mod reactions_view;
@@ -104,22 +105,45 @@ pub mod web;
 pub mod widget_style;
 pub mod window_guard;
 
+#[cfg(not(target_os = "emscripten"))]
+fn record_plan(arguments: &[String]) -> Result<Option<profile::RecordPlan>, String> {
+    if !sf_profile::ENABLED {
+        return Ok(None);
+    }
+    profile::RecordPlan::from_pairs(&profile::argument_pairs(arguments))
+}
+
 pub fn run() {
     #[cfg(not(target_os = "emscripten"))]
     {
         let _ = env_logger::try_init();
         deeplink::register_scheme();
         let arguments: Vec<String> = std::env::args().skip(1).collect();
+        let plan = match record_plan(&arguments) {
+            Ok(plan) => plan,
+            Err(reason) => {
+                println!("profil : erreur : {reason}");
+                std::process::exit(2);
+            }
+        };
         if let Some(seconds) = bench::parse_seconds(&arguments) {
             bench_run::run(seconds);
             return;
         }
         let mut app = app::App::new();
-        app.follow_launch_link();
+        match plan {
+            Some(plan) => app.start_recording(plan),
+            None => app.follow_launch_link(),
+        }
         while !app.rl.window_should_close() && !app.quit_requested() {
             if platform::begin_frame() {
                 app.frame();
             }
+        }
+        let code = app.exit_code();
+        drop(app);
+        if let Some(code) = code {
+            std::process::exit(code);
         }
     }
     #[cfg(target_os = "emscripten")]

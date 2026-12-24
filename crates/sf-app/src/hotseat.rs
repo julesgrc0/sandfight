@@ -2,6 +2,7 @@ use crate::setup::{LocalSetup, Seat};
 use sf_core::{IRect, IVec2};
 use sf_game::launch::LaunchStep;
 use sf_game::mapgen::{generate_scene, smooth_profile};
+use sf_game::stress::Script;
 use sf_game::{
     Bot, BuildCanvas, Game, GameSettings, Personality, Phase, TerrainMode, TickInput, ZoneData,
     assemble_world, zone_rect,
@@ -184,7 +185,14 @@ impl HotSeatBuild {
             .collect();
         let ended = clock();
         record("bots", started, ended);
-        (LocalMatch { game, seats, bots }, steps)
+        let script = None;
+        let local = LocalMatch {
+            game,
+            seats,
+            bots,
+            script,
+        };
+        (local, steps)
     }
 }
 
@@ -192,6 +200,7 @@ pub struct LocalMatch {
     game: Game,
     seats: Vec<Seat>,
     bots: Vec<Option<Bot>>,
+    script: Option<Script>,
 }
 
 impl LocalMatch {
@@ -215,13 +224,28 @@ impl LocalMatch {
         self.seats.get(player).copied()
     }
 
+    pub fn play_script(&mut self, script: Script) {
+        self.script = Some(script);
+    }
+
     pub fn tick(&mut self, human: TickInput) {
+        self.apply_script();
         let input = self.input_for_tick(human);
         let seen = self.game.events().len();
         self.game.step(&input);
         let added = self.game.events().get(seen..).unwrap_or_default();
         for bot in self.bots.iter_mut().flatten() {
             bot.observe(added, &self.game);
+        }
+    }
+
+    fn apply_script(&mut self) {
+        if !sf_profile::ENABLED || self.game.phase() == Phase::MatchOver {
+            return;
+        }
+        if let Some(script) = self.script.as_mut() {
+            let tick = u32::try_from(self.game.tick()).unwrap_or(u32::MAX);
+            script.apply(&mut self.game, tick);
         }
     }
 
@@ -246,6 +270,8 @@ impl LocalMatch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_game::mapgen::generate;
+    use sf_game::stress::{self, PLAYERS, Scenario, StressConfig, observe};
     use sf_game::{BotLevel, Buttons, Command, GameEvent, MapSize, WeaponKind};
 
     fn setup(seats: Vec<Seat>) -> LocalSetup {
@@ -379,17 +405,15 @@ mod tests {
     }
 
     fn column_heights(rect: IRect, map_height: i32, seed: u64) -> Vec<i32> {
-        let cells = bot_zone(rect, map_height, seed);
-        (rect.min_x..=rect.max_x)
-            .map(|x| {
-                let top = cells
-                    .iter()
-                    .filter(|(position, _)| position.x == x)
-                    .map(|(position, _)| position.y)
-                    .min()
-                    .unwrap();
-                map_height - top
-            })
+        let mut tops: Vec<Option<i32>> = vec![None; (rect.max_x - rect.min_x + 1) as usize];
+        for (position, _) in bot_zone(rect, map_height, seed) {
+            if (rect.min_x..=rect.max_x).contains(&position.x) {
+                let top = &mut tops[(position.x - rect.min_x) as usize];
+                *top = Some(top.map_or(position.y, |known| known.min(position.y)));
+            }
+        }
+        tops.into_iter()
+            .map(|top| map_height - top.unwrap())
             .collect()
     }
 
@@ -571,6 +595,40 @@ mod tests {
                 assert_eq!(counted_shots(&local), shots, "{ticks_per_frame} {drains}");
             }
         }
+    }
+
+    #[test]
+    fn a_scripted_match_repeats_the_stress_scenario() {
+        if !sf_profile::ENABLED {
+            return;
+        }
+        let config = StressConfig {
+            size: MapSize::Small,
+            seed: 11,
+            ticks: 200,
+        };
+        let mut expected = 0;
+        observe(Scenario::Explosions, config, &mut |game, _| {
+            expected = game.checksum();
+        });
+        let settings = stress::settings(config.size);
+        let world = generate(&settings, PLAYERS, config.seed);
+        let mut local = LocalMatch {
+            game: Game::new(settings, PLAYERS, &world, config.seed),
+            seats: vec![Seat::Bot(BotLevel::Moyen); PLAYERS],
+            bots: (0..PLAYERS)
+                .map(|player| {
+                    let seed = config.seed ^ player as u64;
+                    Some(Bot::new(player as u8, BotLevel::Moyen, seed))
+                })
+                .collect(),
+            script: None,
+        };
+        local.play_script(Script::new(Scenario::Explosions, config.seed));
+        for _ in 0..config.ticks {
+            local.tick(TickInput::default());
+        }
+        assert_eq!(local.game().checksum(), expected);
     }
 
     #[cfg(not(debug_assertions))]

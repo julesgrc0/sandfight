@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - name: tests
-        run: cargo test --workspace -q
+        run: cargo xtask test --no-cache
       - name: build app
         run: cargo build -p sf-app
 
@@ -40,6 +40,6 @@ jobs:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - name: tests
-        run: cargo test --workspace -q
+        run: cargo xtask test --no-cache
       - name: build app
         run: cargo build -p sf-app

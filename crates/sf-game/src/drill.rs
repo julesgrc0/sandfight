@@ -387,11 +387,14 @@ mod tests {
         driller_in(IRect::new(150, 70, 290, 199), Some(CAVE), at)
     }
 
-    fn solid_cells(game: &Game) -> usize {
-        (0..270)
-            .flat_map(|y| (0..480).map(move |x| (x, y)))
-            .filter(|&(x, y)| game.world.material(x, y) == Material::Rock)
-            .count()
+    const DRILL_STEP: i32 = 1;
+    const DIG_REACH: i32 = 1;
+
+    fn rock_count(game: &Game, area: IRect) -> i64 {
+        i64::from(
+            game.world
+                .count_in_rect(area, |material| material == Material::Rock),
+        )
     }
 
     fn rock_in(game: &Game, area: IRect) -> bool {
@@ -424,14 +427,17 @@ mod tests {
 
     fn never_floats(game: &mut Game, id: usize, buttons: Buttons, label: &str) {
         let mut idle = 0;
-        let mut rock = solid_cells(game);
+        let rock_at_start = rock_count(game, game.world.bounds());
+        let mut dug = 0;
         for tick in 0..600 {
             let before = game.units[id].pos.y;
+            let reach = game.units[id].rect().expand(DRILL_STEP + DIG_REACH);
+            let rock = rock_count(game, reach);
             game.step(&held(buttons));
             assert!(game.drill().is_some(), "{label}: drill ended at {tick}");
-            let now = solid_cells(game);
-            let moving = game.units[id].pos.y > before || now < rock;
-            rock = now;
+            let left = rock_count(game, reach);
+            let moving = game.units[id].pos.y > before || left < rock;
+            dug += rock - left;
             idle = if moving || supported(game, id) {
                 0
             } else {
@@ -443,6 +449,11 @@ mod tests {
                 game.units[id].rect()
             );
         }
+        assert_eq!(
+            rock_at_start - rock_count(game, game.world.bounds()),
+            dug,
+            "{label}: rock changed out of reach"
+        );
     }
 
     #[test]

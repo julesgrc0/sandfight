@@ -1,5 +1,6 @@
 pub mod diff;
 pub mod export;
+mod record;
 pub mod report;
 #[cfg(test)]
 mod sample;
@@ -19,6 +20,8 @@ use crate::cli::{FrameChoice, ProfileCommand};
 use crate::mobile::target_dir;
 use diff::Diff;
 use report::{FrameView, Report, SpanDetail};
+
+const PROFILES_FOLDER: &str = "profils";
 
 pub fn load(path: &Path) -> Result<Recording> {
     let failed = |error: &dyn std::fmt::Display| anyhow!("{} : {error}", path.display());
@@ -110,7 +113,7 @@ fn page_path(file: &Path, other: Option<&Path>) -> PathBuf {
         })
         .collect();
     target_dir()
-        .join("profils")
+        .join(PROFILES_FOLDER)
         .join(format!("{}.html", names.join("-")))
 }
 
@@ -168,6 +171,7 @@ pub fn run(command: ProfileCommand) -> Result<()> {
         } => compare(&before, &after, threshold),
         ProfileCommand::Export { file, out } => export(&file, out),
         ProfileCommand::View { file, other, open } => view_page(&file, other.as_deref(), open),
+        ProfileCommand::Record(options) => record::run(&options),
     }
 }
 
@@ -185,18 +189,18 @@ mod tests {
     fn a_page_is_named_after_its_recordings() {
         let folder = target_dir().join("profils");
         assert_eq!(
-            page_path(Path::new("a/partie.sfp"), None),
+            page_path(Path::new("a/partie.sfprof"), None),
             folder.join("partie.html")
         );
         assert_eq!(
-            page_path(Path::new("avant.sfp"), Some(Path::new("apres.sfp"))),
+            page_path(Path::new("avant.sfprof"), Some(Path::new("apres.sfprof"))),
             folder.join("avant-apres.html")
         );
     }
 
     #[test]
     fn an_unreadable_file_is_named_in_the_error() {
-        let error = load(Path::new("absent/partie.sfp")).unwrap_err();
-        assert!(error.to_string().starts_with("absent/partie.sfp : "));
+        let error = load(Path::new("absent/partie.sfprof")).unwrap_err();
+        assert!(error.to_string().starts_with("absent/partie.sfprof : "));
     }
 }

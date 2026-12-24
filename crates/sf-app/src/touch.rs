@@ -275,6 +275,7 @@ pub struct PadLayout {
     pub face: Face,
     pub buttons: Vec<(PadControl, Rect)>,
     pub shown: PadParts,
+    pub idle: PadParts,
     pub absorbing: PadParts,
     pub ring_floor: f32,
 }
@@ -349,6 +350,7 @@ pub fn pad_layout(screen: (i32, i32), top: i32, bottom_left: i32) -> PadLayout {
             (PadControl::Chat, chat_rect(screen, top)),
         ],
         shown: PadParts::ALL,
+        idle: PadParts::default(),
         absorbing: PadParts::default(),
         ring_floor: height - bottom_left as f32,
     }
@@ -864,8 +866,9 @@ pub fn real_input_used(frame: &FrameInput) -> bool {
 mod tests {
     use super::*;
     use crate::controls::BattleControls;
-    use crate::test_game::game_in_action;
-    use sf_game::{Game, Motion, PRECISE_AIM_TICKS, Unit};
+    use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
+    use crate::test_game::{game_in_action, game_in_turn_intro};
+    use sf_game::{Game, Motion, PRECISE_AIM_TICKS, Phase, Unit};
 
     const SCREEN: (i32, i32) = (844, 390);
     const TOP: i32 = 22;
@@ -2074,7 +2077,10 @@ mod tests {
 
     impl Battle {
         fn new() -> Battle {
-            let game = game_in_action();
+            Battle::on(game_in_action())
+        }
+
+        fn on(game: Game) -> Battle {
             let mut controls = BattleControls::new();
             controls.input(&FrameInput::default(), None, &game);
             Battle {
@@ -2091,6 +2097,39 @@ mod tests {
             let input = self.controls.input(&frame, None, &self.game);
             self.game.step(&input);
             frame
+        }
+
+        fn dressed_frame(&mut self, points: &[TouchPoint]) -> FrameInput {
+            let moment = PadMoment {
+                local_turn: true,
+                menu_open: self.controls.menu_open(),
+                chat_available: true,
+                zoom: 3,
+                zoom_range: (1, 6),
+                choosing: false,
+            };
+            let show = pad_show(&PadNeeds::of(&self.game, moment));
+            self.layout.shown = show.shown;
+            self.layout.idle = show.idle;
+            self.frame(points)
+        }
+
+        fn hold_until_action(&mut self, points: &[TouchPoint]) {
+            assert_eq!(self.game.phase(), Phase::TurnIntro);
+            for _ in 0..600 {
+                if self.game.phase() == Phase::Action {
+                    return;
+                }
+                self.dressed_frame(points);
+            }
+            panic!("never reached the action");
+        }
+
+        fn takes_off(&mut self, points: &[TouchPoint]) -> bool {
+            (0..30).any(|_| {
+                self.dressed_frame(points);
+                self.unit().motion == Motion::Airborne
+            })
         }
 
         fn unit(&self) -> &Unit {
@@ -2118,6 +2157,83 @@ mod tests {
         let fine = battle.aim_gained(ticks);
         assert_eq!(coarse, ticks as i32);
         assert_eq!(fine * PRECISE_AIM_TICKS as i32, coarse);
+    }
+
+    fn right_of_the_pad(layout: &PadLayout) -> TouchPoint {
+        let point = off_center(layout, 0.4, 0.0);
+        touch(1, point.0, point.1)
+    }
+
+    #[test]
+    fn a_pad_held_from_the_announcement_walks_once_the_turn_starts() {
+        let mut battle = Battle::on(game_in_turn_intro());
+        let right = right_of_the_pad(&battle.layout);
+        battle.hold_until_action(&[right]);
+        let start = battle.unit().pos;
+        for _ in 0..30 {
+            let frame = battle.dressed_frame(&[right]);
+            assert_eq!(frame.actions_down, [Action::Right]);
+        }
+        assert!(battle.unit().pos.x > start.x);
+    }
+
+    #[test]
+    fn jump_touched_in_action_leaves_the_ground() {
+        let mut battle = Battle::on(game_in_turn_intro());
+        battle.hold_until_action(&[]);
+        battle.dressed_frame(&[]);
+        assert_ne!(battle.unit().motion, Motion::Airborne);
+        let jump = tap_at(&battle.layout, 2, PadControl::Circle);
+        assert!(battle.takes_off(&[jump]));
+    }
+
+    #[test]
+    fn a_second_finger_jumps_while_the_pad_is_already_held() {
+        let mut battle = Battle::on(game_in_turn_intro());
+        let right = right_of_the_pad(&battle.layout);
+        battle.hold_until_action(&[right]);
+        battle.dressed_frame(&[right]);
+        assert_ne!(battle.unit().motion, Motion::Airborne);
+        let jump = tap_at(&battle.layout, 2, PadControl::Circle);
+        assert!(battle.takes_off(&[right, jump]));
+    }
+
+    #[test]
+    fn fire_held_from_the_announcement_behaves_like_the_space_bar() {
+        let mut touched = Battle::on(game_in_turn_intro());
+        let cross = tap_at(&touched.layout, 1, PadControl::Cross);
+        touched.hold_until_action(&[cross]);
+        for _ in 0..30 {
+            touched.dressed_frame(&[cross]);
+        }
+        let mut typed = Battle::on(game_in_turn_intro());
+        let space = FrameInput {
+            down: vec![crate::input::Key::Space],
+            ..FrameInput::default()
+        };
+        for _ in 0..600 {
+            let input = typed.controls.input(&space, None, &typed.game);
+            typed.game.step(&input);
+        }
+        assert_eq!(typed.game.phase(), Phase::Action);
+        assert!(!typed.game.charging() && !touched.game.charging());
+        touched.dressed_frame(&[]);
+        touched.dressed_frame(&[cross]);
+        assert!(touched.game.charging());
+    }
+
+    #[test]
+    fn a_resting_button_keeps_the_finger_and_the_precise_lock() {
+        let mut battle = Battle::on(game_in_turn_intro());
+        let l2 = tap_at(&battle.layout, 1, PadControl::L2);
+        let locked = battle.dressed_frame(&[l2]);
+        assert!(battle.layout.idle.contains(PadPart::Button(PadControl::L2)));
+        assert_eq!(locked.actions_down, [Action::Precise]);
+        assert_eq!(
+            battle.layout.hit(l2.position, None, false),
+            Some(PadHit::Control(PadControl::L2))
+        );
+        assert_eq!(battle.dressed_frame(&[]).actions_down, [Action::Precise]);
     }
 
     fn quick_tap(layout: &PadLayout, control: PadControl) -> Vec<TouchPoint> {

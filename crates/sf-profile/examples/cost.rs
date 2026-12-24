@@ -34,7 +34,7 @@ fn main() {
     let spans = best_ns(|_| {
         let _span = span(black_box(Name::Tick));
     });
-    let counters = best_ns(|turn| counter(black_box(Name::DrawCalls), turn));
+    let counters = best_ns(|turn| counter(black_box(Name::DrawCommands), turn));
     black_box(stop());
     println!("portée : {spans:.0} ns");
     println!("compteur : {counters:.0} ns");

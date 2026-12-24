@@ -26,6 +26,50 @@ pub enum WeaponKind {
     FragGrenade,
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum WeaponCategory {
+    Shots,
+    Explosives,
+    Materials,
+    Tools,
+}
+
+impl WeaponCategory {
+    pub const ALL: [WeaponCategory; 4] = [
+        WeaponCategory::Shots,
+        WeaponCategory::Explosives,
+        WeaponCategory::Materials,
+        WeaponCategory::Tools,
+    ];
+
+    pub fn name_fr(self) -> &'static str {
+        match self {
+            WeaponCategory::Shots => "Tirs",
+            WeaponCategory::Explosives => "Explosifs",
+            WeaponCategory::Materials => "Matières",
+            WeaponCategory::Tools => "Outils",
+        }
+    }
+
+    pub fn weapons(self) -> [WeaponKind; 5] {
+        use WeaponKind as W;
+        match self {
+            WeaponCategory::Shots => [W::Rocket, W::Rifle, W::XRay, W::Airstrike, W::AtomicBomb],
+            WeaponCategory::Explosives => {
+                [W::Grenade, W::FragGrenade, W::Dynamite, W::Mine, W::Clone]
+            }
+            WeaponCategory::Materials => [
+                W::SandBomb,
+                W::WaterBomb,
+                W::LavaCocktail,
+                W::AcidFlask,
+                W::RockWall,
+            ],
+            WeaponCategory::Tools => [W::Fist, W::Drill, W::Grapple, W::Teleporter, W::TimePill],
+        }
+    }
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Behavior {
     Explosive,
@@ -310,6 +354,31 @@ impl WeaponKind {
 
     pub fn from_index(index: usize) -> Option<WeaponKind> {
         WeaponKind::ALL.get(index).copied()
+    }
+
+    pub fn category(self) -> WeaponCategory {
+        match self {
+            WeaponKind::Rocket
+            | WeaponKind::Rifle
+            | WeaponKind::XRay
+            | WeaponKind::Airstrike
+            | WeaponKind::AtomicBomb => WeaponCategory::Shots,
+            WeaponKind::Grenade
+            | WeaponKind::FragGrenade
+            | WeaponKind::Dynamite
+            | WeaponKind::Mine
+            | WeaponKind::Clone => WeaponCategory::Explosives,
+            WeaponKind::SandBomb
+            | WeaponKind::WaterBomb
+            | WeaponKind::LavaCocktail
+            | WeaponKind::AcidFlask
+            | WeaponKind::RockWall => WeaponCategory::Materials,
+            WeaponKind::Fist
+            | WeaponKind::Drill
+            | WeaponKind::Grapple
+            | WeaponKind::Teleporter
+            | WeaponKind::TimePill => WeaponCategory::Tools,
+        }
     }
 
     pub fn spec(self) -> &'static WeaponSpec {

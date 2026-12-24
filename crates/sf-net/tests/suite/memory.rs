@@ -1,5 +1,5 @@
 use sf_net::{
-    HOST, LinkProfile, MemoryNetwork, MemoryTransport, PeerId, Transport, TransportEvent,
+    HOST, LinkProfile, MemoryNetwork, MemoryTransport, PeerId, Traffic, Transport, TransportEvent,
 };
 
 fn poll_all(transport: &mut MemoryTransport) -> Vec<TransportEvent> {
@@ -242,6 +242,35 @@ fn traffic_counts_payload_bytes_per_direction() {
     let traffic = network.traffic();
     assert_eq!(traffic.sent_by_clients, 3);
     assert_eq!(traffic.sent_by_host, 6);
+}
+
+#[test]
+fn each_link_counts_its_own_traffic() {
+    let network = MemoryNetwork::new(1);
+    let mut host = network.host();
+    let mut first = network.join();
+    let _second = network.join();
+    network.advance(10);
+    first.send(HOST, b"abc");
+    host.send(1, b"hello");
+    network.advance(500);
+    let one = network.link_traffic(1);
+    let two = network.link_traffic(2);
+    assert_eq!(one.sent_by_clients, 3);
+    assert_eq!(one.sent_by_host, 5);
+    assert!(one.packets >= 2 && one.wire_bytes > 8);
+    assert_eq!(two, Traffic::default());
+    assert_eq!(network.link_traffic(9), Traffic::default());
+    assert_eq!(network.link_traffic(HOST), Traffic::default());
+    let total = network.traffic();
+    assert_eq!(total.sent_by_host, one.sent_by_host + two.sent_by_host);
+    assert_eq!(
+        total.sent_by_clients,
+        one.sent_by_clients + two.sent_by_clients
+    );
+    assert_eq!(total.packets, one.packets + two.packets);
+    assert_eq!(total.wire_bytes, one.wire_bytes + two.wire_bytes);
+    assert_eq!(total.lost_packets, one.lost_packets + two.lost_packets);
 }
 
 fn numbered(range: std::ops::Range<u16>) -> Vec<Vec<u8>> {

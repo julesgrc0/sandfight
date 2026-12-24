@@ -9,6 +9,7 @@ use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_core::{IRect, hash32};
 use sf_game::GameSettings;
+use sf_profile::Name;
 use sf_sim::{Material, MaterialKind, RenderPalette, World};
 
 const CAVE_WALL_PERCENT: u32 = 40;
@@ -207,13 +208,25 @@ pub fn paint_water(
     }
 }
 
+fn count_columns(columns: usize) {
+    sf_profile::counter(
+        Name::SkylineColumns,
+        u32::try_from(columns).unwrap_or(u32::MAX),
+    );
+}
+
 pub fn refresh_skylines(world: &World, skylines: &mut Vec<i32>, dirty: &[IRect]) -> Vec<IRect> {
+    let _skyline = sf_profile::span(Name::Skyline);
     let width = world.width() as usize;
     if skylines.len() != width {
         *skylines = (0..world.width()).map(|x| skyline(world, x)).collect();
+        if sf_profile::ENABLED {
+            count_columns(skylines.len());
+        }
         return Vec::new();
     }
     let mut columns: Vec<(i32, i32, i32)> = Vec::new();
+    let mut recalculated = 0_usize;
     for rect in dirty {
         let rect = rect.intersect(&world.bounds());
         if rect.is_empty() {
@@ -224,12 +237,18 @@ pub fn refresh_skylines(world: &World, skylines: &mut Vec<i32>, dirty: &[IRect])
             if rect.min_y >= before + SKYLINE_MIN_DEPTH {
                 continue;
             }
+            if sf_profile::ENABLED {
+                recalculated += 1;
+            }
             let after = skyline_after(world, x, rect, before);
             if before != after {
                 skylines[x as usize] = after;
                 columns.push((x, before.min(after), before.max(after)));
             }
         }
+    }
+    if sf_profile::ENABLED {
+        count_columns(recalculated);
     }
     columns.sort_unstable();
     columns.dedup();
@@ -391,6 +410,10 @@ impl GridView {
         dirty: Vec<IRect>,
         dt: f32,
     ) {
+        if sf_profile::ENABLED {
+            let cells: i64 = dirty.iter().map(IRect::area).sum();
+            sf_profile::counter(Name::DirtyCells, u32::try_from(cells).unwrap_or(u32::MAX));
+        }
         let size = (world.width(), world.height());
         if size != self.grid_size {
             self.texture = point_filtered_texture(rl, thread, size);
@@ -423,12 +446,12 @@ impl GridView {
         match plan {
             Upload::Nothing => {}
             Upload::Whole => {
-                world.write_rgba_with(world.bounds(), &mut self.staging, &self.palette);
-                self.paint_cave_wall(world, world.bounds());
-                self.paint_water(world, world.bounds());
+                self.paint(world, world.bounds());
+                let _texture = sf_profile::span(Name::Texture);
                 self.texture
                     .update_texture(&self.staging)
                     .expect("update_texture");
+                self.count_upload();
             }
             Upload::Rects(rects) => {
                 for rect in rects {
@@ -460,19 +483,33 @@ impl GridView {
         }
     }
 
-    fn upload_rect(&mut self, world: &World, rect: IRect) {
+    fn paint(&mut self, world: &World, rect: IRect) {
+        let _colors = sf_profile::span(Name::Colors);
         world.write_rgba_with(rect, &mut self.staging, &self.palette);
         self.paint_cave_wall(world, rect);
         self.paint_water(world, rect);
+    }
+
+    fn count_upload(&self) {
+        sf_profile::counter(
+            Name::UploadedBytes,
+            u32::try_from(self.staging.len()).unwrap_or(u32::MAX),
+        );
+    }
+
+    fn upload_rect(&mut self, world: &World, rect: IRect) {
+        self.paint(world, rect);
         let area = Rectangle::new(
             rect.min_x as f32,
             rect.min_y as f32,
             (rect.max_x - rect.min_x + 1) as f32,
             (rect.max_y - rect.min_y + 1) as f32,
         );
+        let _texture = sf_profile::span(Name::Texture);
         self.texture
             .update_texture_rec(area, &self.staging)
             .expect("update_texture_rec");
+        self.count_upload();
     }
 
     pub fn render(
@@ -523,6 +560,8 @@ impl GridView {
         under(&mut mode, mapping);
         mode.draw_texture(&self.texture, -origin.0, -origin.1, Color::WHITE);
         over(&mut mode, mapping);
+        let _batches = sf_profile::span(Name::Batches);
+        drop(mode);
     }
 
     pub fn draw_cover(&self, d: &mut impl RaylibDraw, screen: (i32, i32)) {
@@ -940,11 +979,16 @@ mod tests {
             ticks += 1;
             if ticks.is_multiple_of(10) {
                 let full = painted_rect(world, world.bounds(), &skylines, &palette);
-                stale += canvas
-                    .chunks(4)
-                    .zip(full.chunks(4))
-                    .filter(|(kept, wanted)| kept != wanted)
-                    .count();
+                let line = world.width() as usize * 4;
+                for (kept_line, wanted_line) in canvas.chunks(line).zip(full.chunks(line)) {
+                    if kept_line != wanted_line {
+                        stale += kept_line
+                            .chunks(4)
+                            .zip(wanted_line.chunks(4))
+                            .filter(|(kept, wanted)| kept != wanted)
+                            .count();
+                    }
+                }
             }
         });
         stale

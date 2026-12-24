@@ -3,7 +3,25 @@ export const GAME_VIEWPORT =
 
 export const PORTRAIT_QUERY = '(max-aspect-ratio: 4/5) and (pointer: coarse)';
 
+const COVER = 'viewport-fit=cover';
+const MISSING_WIDTH = 30;
+const COVER_TRIES = 3;
+const FULLSCREEN_PAUSE = 2000;
+const PAGE_GESTURES = ['gesturestart', 'gesturechange', 'touchmove', 'dblclick'];
+
+export const TEXT_FIELDS = 'input, textarea, [contenteditable]';
+
 type ViewportMeta = { content: string };
+
+type CoverView = {
+	innerWidth: number;
+	innerHeight: number;
+	screenWidth: number;
+	screenHeight: number;
+	insets: readonly number[];
+};
+
+type Scrollable = { style: { overflow: string; overscrollBehavior: string } };
 
 type FullscreenTarget = { requestFullscreen?: () => Promise<void> };
 
@@ -22,6 +40,85 @@ export function enterFullscreen(target: FullscreenTarget, granted: () => void = 
 		.then(granted)
 		.catch(() => {});
 	return true;
+}
+
+export function createFullscreenKeeper(
+	page: { fullscreenElement: unknown },
+	target: FullscreenTarget,
+	granted: () => void,
+	now: () => number = Date.now
+): (event: { isTrusted: boolean }) => void {
+	let asked: number | undefined;
+	return (event) => {
+		if (!event.isTrusted) return;
+		const at = now();
+		if (asked !== undefined && (page.fullscreenElement || at - asked < FULLSCREEN_PAUSE)) return;
+		asked = at;
+		enterFullscreen(target, granted);
+	};
+}
+
+export function coverLost(view: CoverView): boolean {
+	const longSide = Math.max(view.screenWidth, view.screenHeight);
+	return (
+		view.innerWidth > view.innerHeight &&
+		longSide - view.innerWidth >= MISSING_WIDTH &&
+		view.insets.every((inset) => inset === 0)
+	);
+}
+
+export function renewCover(meta: ViewportMeta, later: (run: () => void) => void): void {
+	const full = meta.content;
+	const parts = full.split(',').map((part) => part.trim());
+	if (!parts.includes(COVER)) return;
+	const stripped = parts.filter((part) => part !== COVER).join(', ');
+	meta.content = stripped;
+	later(() => {
+		if (meta.content === stripped) meta.content = full;
+	});
+}
+
+export function createCoverGuard(renew: () => void) {
+	let tries = 0;
+	return {
+		check(view: CoverView) {
+			if (!coverLost(view)) {
+				tries = 0;
+			} else if (tries < COVER_TRIES) {
+				tries += 1;
+				renew();
+			}
+		},
+		reset() {
+			tries = 0;
+		}
+	};
+}
+
+export function blockPageGestures(target: EventTarget): () => void {
+	const block = (event: Event) => {
+		const element = event.target as Element | null;
+		if (event.type === 'touchmove' && element?.closest?.(TEXT_FIELDS)) return;
+		event.preventDefault();
+	};
+	for (const type of PAGE_GESTURES) target.addEventListener(type, block, { passive: false });
+	return () => {
+		for (const type of PAGE_GESTURES) target.removeEventListener(type, block);
+	};
+}
+
+export function lockScroll(...elements: Scrollable[]): () => void {
+	const previous = elements.map(({ style }) => ({
+		overflow: style.overflow,
+		overscrollBehavior: style.overscrollBehavior
+	}));
+	for (const { style } of elements) {
+		style.overflow = 'hidden';
+		style.overscrollBehavior = 'none';
+	}
+	return () => {
+		elements.forEach(({ style }, index) => Object.assign(style, previous[index]));
+	};
 }
 
 export function liftedOneByOne<T>(touches: T[], changed: T[]): { touches: T[]; changed: T[] }[] {

@@ -1,85 +1,25 @@
 #![cfg(feature = "relay")]
 
-use std::net::SocketAddr;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc;
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use crate::native_support::{Watched, start_signal};
 use sf_net::{
-    Backend, BackendCommand, BackendEvent, HOST, JoinLink, LinkProfile, NativeBackend, PeerId,
-    Relay, Relayed, Role, RoomCode, RtcCore, RtcTransport, SignalingServer, Transport,
-    TransportEvent,
+    HOST, JoinLink, LinkProfile, PeerId, Relay, Relayed, Role, RoomCode, RtcCore, RtcTransport,
+    SignalingServer, Transport, TransportEvent,
 };
-use sf_signal::{ServerConfig, serve};
-use tokio::net::TcpListener;
 
 const GUARD: Duration = Duration::from_secs(20);
 const POLL_PAUSE: Duration = Duration::from_millis(1);
 
 type Peer = RtcTransport<Relayed<Watched>>;
 
-struct Watched {
-    inner: NativeBackend,
-    registered: Arc<AtomicBool>,
-}
-
-impl Watched {
-    fn spawn() -> Watched {
-        Watched {
-            inner: NativeBackend::spawn(),
-            registered: Arc::default(),
-        }
-    }
-}
-
-impl Backend for Watched {
-    fn execute(&mut self, command: BackendCommand) {
-        self.inner.execute(command);
-    }
-
-    fn poll(&mut self, out: &mut Vec<BackendEvent>) {
-        let start = out.len();
-        self.inner.poll(out);
-        let opened = out[start..]
-            .iter()
-            .any(|event| matches!(event, BackendEvent::SocketText(text) if text.contains("OPEN")));
-        if opened {
-            self.registered.store(true, Ordering::Relaxed);
-        }
-    }
-
-    fn now_ms(&self) -> u64 {
-        self.inner.now_ms()
-    }
-}
-
 struct Table {
     relay: Relay,
     peers: Vec<Peer>,
     seen: Vec<Vec<TransportEvent>>,
     deadline: Instant,
-}
-
-fn start_signal() -> u16 {
-    let (port_tx, port_rx) = mpsc::channel();
-    thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .expect("runtime");
-        runtime.block_on(async move {
-            let address: SocketAddr = "127.0.0.1:0".parse().expect("address");
-            let listener = TcpListener::bind(address).await.expect("bind");
-            port_tx
-                .send(listener.local_addr().expect("local address").port())
-                .expect("port");
-            let _ = serve(listener, ServerConfig::default()).await;
-        });
-    });
-    port_rx.recv().expect("signal port")
 }
 
 impl Table {
@@ -96,7 +36,7 @@ impl Table {
             11,
         );
         let backend = Watched::spawn();
-        let registered = backend.registered.clone();
+        let registered = backend.registered();
         let mut table = Table {
             peers: vec![RtcTransport::new(host, relay.host(backend))],
             seen: vec![Vec::new()],

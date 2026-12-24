@@ -34,8 +34,6 @@ pub use keys::Memory;
 pub use objects::hash_of;
 pub use store::Store;
 
-pub const REGISTER: &str = "target/xtask/verdicts.json";
-
 const STDERR_TAIL_LINES: usize = 20;
 
 #[derive(Clone, Copy, Debug)]

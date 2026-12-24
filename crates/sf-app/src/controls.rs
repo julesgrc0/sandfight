@@ -1,12 +1,12 @@
 use crate::bindings::{Action, Bindings};
 use crate::fast_forward::RATES;
-use crate::hud::HudLayout;
+use crate::hud::{HudLayout, menu_slot, menu_weapon};
 use crate::input::FrameInput;
 use crate::layout::Rect;
 use crate::nav::{Dir, Zone, move_focus};
 use crate::spectator::BarHit;
 use sf_core::IVec2;
-use sf_game::{Aiming, Buttons, Command, Game, Phase, TickInput, WeaponKind};
+use sf_game::{Aiming, Buttons, Command, Game, Phase, TickInput};
 
 const BUTTON_ACTIONS: [(Action, Buttons); 8] = [
     (Action::Left, Buttons::LEFT),
@@ -301,10 +301,7 @@ impl BattleControls {
             self.menu_cursor = None;
             return;
         }
-        let selected = WeaponKind::ALL
-            .iter()
-            .position(|weapon| *weapon == game.selected_weapon())
-            .unwrap_or(0);
+        let selected = menu_slot(game.selected_weapon());
         let cursor = *self.menu_cursor.get_or_insert(selected);
         let Some(layout) = &self.layout else {
             return;
@@ -316,7 +313,7 @@ impl BattleControls {
         };
         self.menu_cursor = Some(cursor);
         if frame.actions_pressed.contains(&Action::Fire)
-            && let Some(weapon) = WeaponKind::from_index(cursor)
+            && let Some(weapon) = menu_weapon(cursor)
         {
             commands.push(Command::SelectWeapon(weapon));
             self.menu_open = false;
@@ -357,7 +354,7 @@ impl BattleControls {
                     .iter()
                     .position(|cell| cell.contains(mouse))
             });
-            if let Some(weapon) = clicked.and_then(WeaponKind::from_index) {
+            if let Some(weapon) = clicked.and_then(menu_weapon) {
                 commands.push(Command::SelectWeapon(weapon));
                 self.menu_open = false;
             }
@@ -379,6 +376,7 @@ mod tests {
     use crate::test_game::{game_in_action, game_in_time_choice};
     use crate::time_view::choice_buttons;
     use sf_game::GameEvent;
+    use sf_game::WeaponKind;
 
     fn held(keys: &[Key]) -> FrameInput {
         FrameInput {
@@ -696,7 +694,7 @@ mod tests {
         let tab = controls.input(&pressed(&[Key::Tab]), None, &game);
         assert!(tab.commands.is_empty());
         assert!(controls.menu_open());
-        let cell = layout.weapon_cells[2];
+        let cell = layout.weapon_cells[menu_slot(WeaponKind::Rifle)];
         let point = ((cell.x + 1) as f32, (cell.y + 1) as f32);
         let click = controls.input(&click_at(point), None, &game);
         assert_eq!(click.commands, [Command::SelectWeapon(WeaponKind::Rifle)]);
@@ -899,9 +897,7 @@ mod tests {
         let chosen = controls.input(&pad_frame(&[], &[Action::Fire]), None, &game);
         assert_eq!(
             chosen.commands,
-            [Command::SelectWeapon(
-                WeaponKind::from_index(moved).unwrap()
-            )]
+            [Command::SelectWeapon(menu_weapon(moved).unwrap())]
         );
         assert!(!controls.menu_open());
         assert_eq!(controls.menu_cursor(), None);
