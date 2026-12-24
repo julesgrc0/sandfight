@@ -17,6 +17,8 @@ use crate::dev::DEV_TOOLS;
 use crate::dev::chat_view::ChatEvent;
 use crate::dev::playground::Playground;
 use crate::dev::playground_view::{OverlayFrame, draw_overlays, draw_panel, playground_layout};
+#[cfg(any(debug_assertions, feature = "profile"))]
+use crate::dev::room::{LocalRole, RoomPlan, SimulatedRoom};
 use crate::dev::session::DevSession;
 use crate::dev::sound_view::SoundEvent;
 use crate::dev::source::SpriteSource;
@@ -65,7 +67,7 @@ use crate::online::{
 use crate::pad_needs::{PadMoment, PadNeeds, useful_parts};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::platform::{self, IS_MOBILE};
-use crate::profile::{self, RecordPlan};
+use crate::profile::{self, NetPlan, RecordPlan};
 use crate::quick_chat::{MenuInput, QuickChat, hotseat_sender, message_count, row_text};
 use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
@@ -626,6 +628,8 @@ pub struct App {
     key_names: KeyNames,
     images: u32,
     record: Option<Record>,
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    simulated: Option<SimulatedRoom>,
     record_pending: Result<Option<RecordPlan>, String>,
     notice: Option<(String, f64)>,
     exit_code: Option<i32>,
@@ -765,6 +769,8 @@ impl App {
             key_names: KeyNames::default(),
             images: 0,
             record: None,
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            simulated: None,
             record_pending: launch_record_plan(),
             notice: None,
             exit_code: None,
@@ -938,6 +944,7 @@ impl App {
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
+            Screen::Failed(_) => self.close_simulated_room(),
             Screen::DevSprites => self.dev.open(&self.source),
             Screen::DevSounds => self.dev.open_sounds(),
             Screen::DevChat => self.dev.open_chat(),
@@ -966,6 +973,7 @@ impl App {
     }
 
     fn leave_online(&mut self) {
+        self.close_simulated_room();
         self.room = None;
         if let Some(mut online) = self.online.take() {
             online.leave();
@@ -1128,16 +1136,25 @@ impl App {
         self.setup = record_setup(plan.size);
         self.run = None;
         self.screen = Screen::Build;
-        let seed = plan.seed;
+        let (seed, size, net) = (plan.seed, plan.size, plan.net);
         self.record = Some(Record {
             plan,
             started: self.rl.get_time(),
             graphics: previous,
         });
-        self.start_match_seeded(seed);
+        let Some(net) = net else {
+            self.start_match_seeded(seed);
+            return;
+        };
+        if let Err(reason) = self.open_recorded_room(net, size, seed) {
+            self.report_recording_failure(&reason);
+            if let Some(record) = self.record.take() {
+                self.leave_recording(record.graphics);
+            }
+        }
     }
 
-    pub(crate) fn exit_code(&self) -> Option<i32> {
+    pub fn exit_code(&self) -> Option<i32> {
         self.exit_code
     }
 
@@ -1165,7 +1182,10 @@ impl App {
         };
         let plan = &record.plan;
         let scenario = plan.scenario.name();
-        let stem = format!("{scenario}-{}", plan.size.name_fr()).to_lowercase();
+        let mut stem = format!("{scenario}-{}", plan.size.name_fr()).to_lowercase();
+        if let Some(net) = plan.net {
+            stem = format!("{stem}-{}-{}", net.name, net.role());
+        }
         let name = if IS_WEB {
             format!("{stem}.sfprof")
         } else {
@@ -1175,19 +1195,29 @@ impl App {
             .ok_or_else(|| "aucun enregistrement en cours".to_string())
             .and_then(|mut recording| {
                 self.describe_recording(&mut recording, plan.size, plan.seed, scenario);
+                if let Some(net) = plan.net {
+                    recording.set("reseau", net.name);
+                    recording.set("role", net.role());
+                }
                 profile::keep(&recording, &name, plan.out.as_deref())
             });
         match kept {
             Ok(path) => println!("profil : {path}"),
-            Err(reason) => {
-                println!("profil : erreur : {reason}");
-                self.exit_code = Some(PROFILE_FAILURE_CODE);
-            }
+            Err(reason) => self.report_recording_failure(&reason),
         }
-        self.settings.graphics = record.graphics;
+        self.leave_recording(record.graphics);
+    }
+
+    fn report_recording_failure(&mut self, reason: &str) {
+        println!("profil : erreur : {reason}");
+        self.exit_code = Some(PROFILE_FAILURE_CODE);
+    }
+
+    fn leave_recording(&mut self, graphics: GraphicsSettings) {
+        self.settings.graphics = graphics;
         if IS_WEB {
             self.apply_graphics();
-            self.run = None;
+            self.leave_online();
             self.screen = Screen::Menu;
             self.restart_screen_clock();
             profile::restart();
@@ -1244,12 +1274,14 @@ impl App {
             .map(|(text, _)| text.clone())
     }
 
-    fn begin_recorded_match(&mut self, local: &mut LocalMatch) {
+    fn begin_recorded_match(&mut self, local: Option<&mut LocalMatch>) {
         let now = self.rl.get_time();
         let Some(record) = self.record.as_mut() else {
             return;
         };
-        if record.plan.scenario != stress::Scenario::FullMatch {
+        if record.plan.scenario != stress::Scenario::FullMatch
+            && let Some(local) = local
+        {
             local.play_script(Script::new(record.plan.scenario, record.plan.seed));
         }
         record.started = now;
@@ -2996,6 +3028,7 @@ impl App {
         let Some(MatchSource::Online(online)) = run.source.as_mut() else {
             return None;
         };
+        self.step_simulated_room(now_ms);
         online.update(now_ms);
         run.stale_view |= online.take_resynced();
         let local = online.local_index();
@@ -3092,6 +3125,9 @@ impl App {
             match phase {
                 OnlinePhase::Build => usize::from(index?),
                 OnlinePhase::Playing => {
+                    if sf_profile::ENABLED {
+                        self.begin_recorded_match(None);
+                    }
                     run.enter_battle(screen);
                     self.blank_frame();
                     return Some(ScreenEvent::BuildDone);
@@ -3116,7 +3152,7 @@ impl App {
                 }
                 self.log_launch_since("into_match", started);
                 if sf_profile::ENABLED {
-                    self.begin_recorded_match(&mut local);
+                    self.begin_recorded_match(Some(&mut local));
                 }
                 run.source = Some(MatchSource::Local(Box::new(local)));
                 run.enter_battle(screen);
@@ -3670,10 +3706,14 @@ impl App {
             let commands = run.controls.tick_commands();
             run.motion.capture(source.game()?);
             let started = self.rl.get_time();
-            source.advance(TickInput {
+            let mut given = TickInput {
                 buttons: run.controls.tick_buttons(human.buttons),
                 commands,
-            });
+            };
+            if sf_profile::ENABLED {
+                given = self.simulated_input(source.game()?, given);
+            }
+            source.advance(given);
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
             run.motion.settle(game);
@@ -3689,6 +3729,9 @@ impl App {
             let tick = game.tick();
             let round = game.round();
             let events = source.drain_events();
+            if sf_profile::ENABLED {
+                self.observe_simulated(&events, source.game()?);
+            }
             if let Some(audio) = &self.audio {
                 for cue in cues_for_tick(&events) {
                     audio.play(cue);
@@ -4424,6 +4467,83 @@ impl App {
         self.play_click();
         Some(ScreenEvent::Continue)
     }
+}
+
+#[cfg(any(debug_assertions, feature = "profile"))]
+impl App {
+    fn open_simulated_room(&mut self, plan: &RoomPlan) -> Result<(), String> {
+        let (room, online) = SimulatedRoom::open(plan, self.now_ms())?;
+        self.online = Some(online);
+        self.start_online_match();
+        self.simulated = Some(room);
+        Ok(())
+    }
+
+    fn open_recorded_room(
+        &mut self,
+        net: NetPlan,
+        size: sf_game::MapSize,
+        seed: u64,
+    ) -> Result<(), String> {
+        self.open_simulated_room(&RoomPlan {
+            role: if net.host {
+                LocalRole::Host
+            } else {
+                LocalRole::Guest
+            },
+            players: stress::PLAYERS,
+            size,
+            seed,
+            link: net.link,
+        })
+    }
+
+    fn close_simulated_room(&mut self) {
+        self.simulated = None;
+    }
+
+    fn step_simulated_room(&mut self, now_ms: u64) {
+        if let Some(room) = self.simulated.as_mut() {
+            room.update(now_ms);
+        }
+    }
+
+    fn simulated_input(&mut self, game: &Game, given: TickInput) -> TickInput {
+        match self.simulated.as_mut() {
+            Some(room) if self.record.is_some() => room.local_input(game),
+            _ => given,
+        }
+    }
+
+    fn observe_simulated(&mut self, events: &[GameEvent], game: &Game) {
+        if let Some(room) = self.simulated.as_mut()
+            && self.record.is_some()
+        {
+            room.local_events(events, game);
+        }
+    }
+}
+
+#[cfg(not(any(debug_assertions, feature = "profile")))]
+impl App {
+    fn open_recorded_room(
+        &mut self,
+        _net: NetPlan,
+        _size: sf_game::MapSize,
+        _seed: u64,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn close_simulated_room(&mut self) {}
+
+    fn step_simulated_room(&mut self, _now_ms: u64) {}
+
+    fn simulated_input(&mut self, _game: &Game, given: TickInput) -> TickInput {
+        given
+    }
+
+    fn observe_simulated(&mut self, _events: &[GameEvent], _game: &Game) {}
 }
 
 #[cfg(test)]

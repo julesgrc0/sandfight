@@ -1,7 +1,7 @@
 use crate::net_backend::AppTransport;
 use crate::online::{OnlineMatch, OnlinePhase};
 use sf_game::stress::{PLAYERS, settings};
-use sf_game::{Bot, BotLevel, Game, MapSize, Phase, TickInput};
+use sf_game::{Bot, BotLevel, Game, GameEvent, MapSize, Phase, TickInput};
 use sf_net::{LinkProfile, MemoryNetwork, MemoryTransport, PeerId, RoomCode, Traffic, Transport};
 use sf_profile::Name;
 
@@ -331,6 +331,10 @@ impl SimulatedRoom {
 
     pub fn local_input(&mut self, game: &Game) -> TickInput {
         self.pilot.input(game)
+    }
+
+    pub fn local_events(&mut self, events: &[GameEvent], game: &Game) {
+        self.pilot.bot.observe(events, game);
     }
 
     fn step(&mut self) {
