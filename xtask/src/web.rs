@@ -5,7 +5,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use crate::budget;
-use crate::run::{cargo, run_step, workspace_root};
+use crate::run::{PACKAGE_VARIABLES, cargo, run_step, workspace_root};
 
 pub const WEB_TARGET: &str = "wasm32-unknown-emscripten";
 pub const BINDGEN_VAR: &str = "BINDGEN_EXTRA_CLANG_ARGS_wasm32_unknown_emscripten";
@@ -89,18 +89,23 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
+fn build_command(env: &HashMap<String, String>, cache: &str, release: bool) -> Command {
+    let mut command = cargo();
+    command.envs(env);
+    for var in CLEARED_VARS.iter().chain(PACKAGE_VARIABLES.iter()) {
+        command.env_remove(var);
+    }
+    command
+        .env(BINDGEN_VAR, sysroot_arg(cache))
+        .args(build_args(release));
+    command
+}
+
 pub fn build(release: bool) -> Result<PathBuf> {
     let root = workspace_root();
     let env = emsdk_env()?;
     let cache = em_config_cache(&env)?;
-    let mut command = cargo();
-    command.envs(&env);
-    for var in CLEARED_VARS {
-        command.env_remove(var);
-    }
-    command
-        .env(BINDGEN_VAR, sysroot_arg(&cache))
-        .args(build_args(release));
+    let mut command = build_command(&env, &cache, release);
     run_step(&mut command, "build wasm32-unknown-emscripten")?;
     let out_dir = root
         .join("target")
@@ -195,6 +200,31 @@ mod tests {
                 "web"
             ]
         );
+    }
+
+    #[test]
+    fn the_web_build_forgets_the_variables_of_xtask() {
+        let forgotten: Vec<&str> = PACKAGE_VARIABLES
+            .iter()
+            .chain(CLEARED_VARS.iter())
+            .copied()
+            .collect();
+        let env: HashMap<String, String> = forgotten
+            .iter()
+            .chain(["EMSDK"].iter())
+            .map(|name| (name.to_string(), "value".to_string()))
+            .collect();
+        let command = build_command(&env, "/cache", false);
+        let value = |name: &str| {
+            command
+                .get_envs()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value)
+        };
+        for name in forgotten {
+            assert_eq!(value(name), Some(None), "{name}");
+        }
+        assert_eq!(value("EMSDK"), Some(Some("value".as_ref())));
     }
 
     #[test]

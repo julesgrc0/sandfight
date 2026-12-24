@@ -24,7 +24,7 @@ pub const SITE_STEPS: [(&str, &[&str]); 2] = [
     ("site verify", &["run", "verify"]),
 ];
 
-const PACKAGE_VARIABLES: [&str; 17] = [
+pub const PACKAGE_VARIABLES: [&str; 17] = [
     "CARGO_MANIFEST_DIR",
     "CARGO_MANIFEST_LINKS",
     "CARGO_MANIFEST_PATH",
