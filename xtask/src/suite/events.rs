@@ -5,8 +5,7 @@ use serde_json::Value;
 #[derive(Debug, Default, PartialEq)]
 pub struct Events {
     pub seconds: BTreeMap<String, f64>,
-    pub passed: u32,
-    pub ignored: u32,
+    pub passed: Vec<String>,
     pub failures: Vec<Failure>,
     pub succeeded: bool,
 }
@@ -37,8 +36,7 @@ impl Events {
     fn record_test(&mut self, event: &str, message: &Value) {
         let name = message["name"].as_str().unwrap_or_default();
         match event {
-            "ok" => self.passed += 1,
-            "ignored" => self.ignored += 1,
+            "ok" => self.passed.push(name.into()),
             "failed" => self.failures.push(Failure {
                 test: name.into(),
                 output: ["stdout", "message"]
@@ -71,7 +69,7 @@ INFO: raylib parle sur la sortie standard
         let events = parse(RUN);
         assert_eq!(events.seconds["green"], 0.25);
         assert_eq!(events.seconds["red"], 1.5);
-        assert_eq!((events.passed, events.ignored), (1, 1));
+        assert_eq!(events.passed, ["green"]);
         assert_eq!(
             events.failures,
             [Failure {
