@@ -82,9 +82,11 @@ pub fn build() -> Result<Vec<TestBinary>> {
     if !output.status.success() {
         bail!("échec : compilation des tests");
     }
-    Ok(binaries::parse_artifacts(&String::from_utf8_lossy(
-        &output.stdout,
-    )))
+    let binaries = binaries::parse_artifacts(&String::from_utf8_lossy(&output.stdout));
+    if binaries.is_empty() {
+        bail!("échec : aucun binaire de test trouvé");
+    }
+    Ok(binaries)
 }
 
 pub fn check(binaries: &[TestBinary], options: &Options) -> Result<Summary> {
