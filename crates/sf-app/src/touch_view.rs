@@ -9,7 +9,7 @@ use crate::theme::theme;
 use crate::touch::{
     DpadState, FACE_CONTROLS, MouseButtonState, MouseFinger, PadContext, PadControl, PadLayout,
     PadMemory, PadPart, PadParts, PadVisibility, TouchFrame, TouchPoint, TouchTracker,
-    real_input_used,
+    real_input_used, with_missed_taps,
 };
 use crate::touch_settings::{PadOpacity, TouchControls};
 use crate::ui::UiResources;
@@ -186,6 +186,7 @@ pub struct TouchRuntime {
     frame: TouchFrame,
     anim: PadAnim,
     memory: PadMemory,
+    taps: Vec<TouchPoint>,
 }
 
 impl TouchRuntime {
@@ -193,6 +194,10 @@ impl TouchRuntime {
         let mut runtime = TouchRuntime::default();
         runtime.visibility.set_coarse(coarse);
         runtime
+    }
+
+    pub fn gather_taps(&mut self, taps: Vec<TouchPoint>) {
+        self.taps = taps;
     }
 
     pub fn set_hardware(&mut self, hardware: Hardware) {
@@ -210,7 +215,7 @@ impl TouchRuntime {
             self.anim = PadAnim::default();
             self.memory = PadMemory::default();
         }
-        let mut points = read_points(rl);
+        let mut points = with_missed_taps(read_points(rl), std::mem::take(&mut self.taps));
         match pad.as_ref().filter(|_| points.is_empty()) {
             Some(spec) => {
                 let button = MouseButtonState {

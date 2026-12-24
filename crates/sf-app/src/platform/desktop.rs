@@ -1,6 +1,7 @@
 use super::{Hardware, NativeField, NativeText};
 use crate::deeplink::launch_link;
 use crate::layout::Insets;
+use crate::touch::TouchPoint;
 use std::ffi::CString;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,6 +61,10 @@ pub fn wheel_delta(fallback: f32) -> f32 {
 }
 
 pub fn leave() {}
+
+pub fn take_touch_downs() -> Vec<TouchPoint> {
+    Vec::new()
+}
 
 pub fn safe_insets(_screen: (i32, i32)) -> Insets {
     Insets::default()

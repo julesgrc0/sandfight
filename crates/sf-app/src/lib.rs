@@ -23,6 +23,7 @@ pub mod cues;
 pub mod deeplink;
 pub mod dev;
 pub mod dialog;
+pub mod director;
 pub mod draw_stats;
 pub mod effects;
 pub mod escape;

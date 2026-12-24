@@ -1,7 +1,10 @@
-use super::android_rules::{EVENT_KEY, Muting, Route, releases_back, route};
+use super::android_rules::{
+    EVENT_KEY, EVENT_MOTION, Muting, Route, pressed_pointer, releases_back, route,
+};
 use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, READY_LINE, window_size};
 use crate::layout::Insets;
 use crate::text_bridge::{decode_text, encode_fields};
+use crate::touch::{TouchPoint, remember_tap};
 use jni::errors::Result as JniResult;
 use jni::objects::{JFloatArray, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
@@ -45,6 +48,7 @@ struct RaylibHandlers {
 static RAYLIB_HANDLERS: OnceLock<RaylibHandlers> = OnceLock::new();
 static BACK_PRESSED: AtomicBool = AtomicBool::new(false);
 static MUTING: Mutex<Option<Muting>> = Mutex::new(None);
+static TOUCH_DOWNS: Mutex<Vec<TouchPoint>> = Mutex::new(Vec::new());
 
 unsafe extern "C" {
     fn GetAndroidApp() -> *mut AndroidApp;
@@ -55,6 +59,8 @@ unsafe extern "C" {
     fn AKeyEvent_getKeyCode(event: *const c_void) -> i32;
     fn AKeyEvent_getAction(event: *const c_void) -> i32;
     fn AKeyEvent_getFlags(event: *const c_void) -> i32;
+    fn AMotionEvent_getAction(event: *const c_void) -> i32;
+    fn AMotionEvent_getPointerId(event: *const c_void, pointer_index: usize) -> i32;
 }
 
 fn app() -> Option<&'static AndroidApp> {
@@ -96,6 +102,28 @@ fn field_focused() -> bool {
         .unwrap_or(false)
 }
 
+fn touch_position(id: i32) -> Option<(f32, f32)> {
+    let count = unsafe { ffi::GetTouchPointCount() };
+    let index = (0..count).find(|index| unsafe { ffi::GetTouchPointId(*index) } == id)?;
+    let position = unsafe { ffi::GetTouchPosition(index) };
+    Some((position.x, position.y))
+}
+
+fn remember_touch_down(event: *const c_void) {
+    let Some(index) = pressed_pointer(unsafe { AMotionEvent_getAction(event) }) else {
+        return;
+    };
+    let id = unsafe { AMotionEvent_getPointerId(event, index) };
+    if let Some(position) = touch_position(id) {
+        let mut downs = TOUCH_DOWNS.lock().unwrap_or_else(PoisonError::into_inner);
+        remember_tap(&mut downs, TouchPoint { id, position });
+    }
+}
+
+pub fn take_touch_downs() -> Vec<TouchPoint> {
+    std::mem::take(&mut *TOUCH_DOWNS.lock().unwrap_or_else(PoisonError::into_inner))
+}
+
 unsafe extern "C" fn handle_input(app: *mut AndroidApp, event: *mut c_void) -> i32 {
     let kind = unsafe { AInputEvent_getType(event) };
     let target = if kind == EVENT_KEY {
@@ -106,10 +134,16 @@ unsafe extern "C" fn handle_input(app: *mut AndroidApp, event: *mut c_void) -> i
         Route::Raylib
     };
     match target {
-        Route::Raylib => RAYLIB_HANDLERS
-            .get()
-            .and_then(|handlers| handlers.input)
-            .map_or(0, |handler| unsafe { handler(app, event) }),
+        Route::Raylib => {
+            let handled = RAYLIB_HANDLERS
+                .get()
+                .and_then(|handlers| handlers.input)
+                .map_or(0, |handler| unsafe { handler(app, event) });
+            if kind == EVENT_MOTION {
+                remember_touch_down(event);
+            }
+            handled
+        }
         Route::Views => 0,
         Route::Back => {
             let (action, flags) =

@@ -248,10 +248,13 @@ impl BattleControls {
         }
         let held = self.held_buttons(frame);
         if std::mem::take(&mut self.settling) {
-            self.stale = held;
+            self.stale = held - Buttons::PRECISE;
             self.stale_pointer = frame.left_down;
             if !frame.down.is_empty()
-                || !frame.actions_down.is_empty()
+                || frame
+                    .actions_down
+                    .iter()
+                    .any(|action| *action != Action::Precise)
                 || frame.left_down
                 || frame.right_down
             {
@@ -1178,5 +1181,29 @@ mod tests {
         let mut controls = controls_for(&game);
         controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
         assert!(!controls.menu_open());
+    }
+
+    #[test]
+    fn a_locked_precise_does_not_stall_the_controls() {
+        let game = game_in_action();
+        let mut controls = controls_for(&game);
+        controls.reset();
+        let input = controls.input(
+            &pad_frame(&[Action::Precise, Action::AimUp], &[]),
+            None,
+            &game,
+        );
+        assert_eq!(input.buttons, Buttons::empty());
+        controls.input(&virtual_held(&[Action::Precise]), None, &game);
+        let input = controls.input(
+            &pad_frame(&[Action::Precise, Action::AimUp], &[]),
+            None,
+            &game,
+        );
+        assert_eq!(input.buttons, Buttons::PRECISE | Buttons::UP);
+        controls.reset();
+        controls.input(&virtual_held(&[Action::Precise]), None, &game);
+        let input = controls.input(&virtual_held(&[Action::Precise]), None, &game);
+        assert_eq!(input.buttons, Buttons::PRECISE);
     }
 }

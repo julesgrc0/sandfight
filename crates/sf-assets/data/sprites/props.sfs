@@ -20,14 +20,39 @@ kwwwtgggk
 khhhhhhhk
 kkkkkkkkk
 
-sprite parachute 11 7 1
-...kkkkk...
-.kkwlllwkk.
-kwwwlllwwwk
-kgggtttgggk
-.i...i...i.
-..i..i..i..
-...i.i.i...
+sprite parachute 14 8 4
+....kkkkkk....
+..kkwllllwkk..
+.kwwwllllwwwk.
+.kwwwllllwwwk.
+.kggggttggggk.
+..i..i..i..i..
+..i.i....i.i..
+...i......i...
+...kkkkkk.....
+.kkwllllwkk...
+kwwwllllwwwk..
+kwwwllllwwwk..
+kggggttggggk..
+.i..i...i..i..
+..i.i....i.i..
+...i......i...
+..............
+...kkkkkkkk...
+.kkwwllllwwkk.
+kwwwwllllwwwwk
+kgggggttgggggk
+.i...i..i...i.
+..i.i....i.i..
+...i......i...
+.....kkkkkk...
+...kkwllllwkk.
+..kwwwllllwwwk
+..kwwwllllwwwk
+..kggggttggggk
+..i..i...i..i.
+..i.i....i.i..
+...i......i...
 
 sprite crosshair 7 7 1
 ..k.k..
