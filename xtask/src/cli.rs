@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open]>>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--out <fichier>]>>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -47,6 +47,17 @@ pub enum ProfileCommand {
         other: Option<PathBuf>,
         open: bool,
     },
+    Record(RecordOptions),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct RecordOptions {
+    pub scenario: String,
+    pub size: String,
+    pub seconds: u32,
+    pub seed: u64,
+    pub web: bool,
+    pub out: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -171,6 +182,7 @@ fn profile(words: &[&str]) -> Result<ProfileCommand> {
             out: Some(out.into()),
         }),
         ["view", files @ ..] => view(files),
+        ["record", flags @ ..] => record(flags),
         _ => bail!("{USAGE}"),
     }
 }
@@ -193,6 +205,51 @@ fn view(words: &[&str]) -> Result<ProfileCommand> {
         other,
         open,
     })
+}
+
+fn record(mut flags: &[&str]) -> Result<ProfileCommand> {
+    let (mut scenario, mut size, mut seconds, mut seed, mut out) = (None, None, None, None, None);
+    let mut web = false;
+    loop {
+        match flags {
+            [] => break,
+            ["--web", rest @ ..] if !web => {
+                web = true;
+                flags = rest;
+            }
+            [flag, value, rest @ ..] if !value.starts_with("--") => {
+                match *flag {
+                    "--scenario" => once(&mut scenario, value.to_string())?,
+                    "--size" => once(&mut size, value.to_string())?,
+                    "--seconds" => once(&mut seconds, number(value)?)?,
+                    "--seed" => once(&mut seed, number(value)?)?,
+                    "--out" => once(&mut out, PathBuf::from(value))?,
+                    _ => bail!("{USAGE}"),
+                }
+                flags = rest;
+            }
+            _ => bail!("{USAGE}"),
+        }
+    }
+    Ok(ProfileCommand::Record(RecordOptions {
+        scenario: scenario.unwrap_or_else(|| "partie".to_string()),
+        size: size.unwrap_or_else(|| "Immense".to_string()),
+        seconds: seconds.unwrap_or(20),
+        seed: seed.unwrap_or(1),
+        web,
+        out,
+    }))
+}
+
+fn once<T>(slot: &mut Option<T>, value: T) -> Result<()> {
+    if slot.replace(value).is_some() {
+        bail!("{USAGE}");
+    }
+    Ok(())
+}
+
+fn number<T: std::str::FromStr>(word: &str) -> Result<T> {
+    word.parse().or_else(|_| bail!("{USAGE}"))
 }
 
 fn report(file: &str, mut flags: &[&str]) -> Result<ProfileCommand> {
@@ -397,6 +454,34 @@ mod tests {
     }
 
     #[test]
+    fn record_options_have_defaults() {
+        let defaults = RecordOptions {
+            scenario: "partie".into(),
+            size: "Immense".into(),
+            seconds: 20,
+            seed: 1,
+            web: false,
+            out: None,
+        };
+        assert_eq!(
+            parse(&args("profile record")).unwrap(),
+            Command::Profile(ProfileCommand::Record(defaults))
+        );
+        let line = "profile record --web --seed 7 --seconds 10 --size petite --scenario tout --out a.sfprof";
+        assert_eq!(
+            parse(&args(line)).unwrap(),
+            Command::Profile(ProfileCommand::Record(RecordOptions {
+                scenario: "tout".into(),
+                size: "petite".into(),
+                seconds: 10,
+                seed: 7,
+                web: true,
+                out: Some("a.sfprof".into()),
+            }))
+        );
+    }
+
+    #[test]
     fn rejects_unknown_input() {
         for line in [
             "",
@@ -433,6 +518,13 @@ mod tests {
             "profile view --no-open",
             "profile view a --open",
             "profile view a b c",
+            "profile record extra",
+            "profile record --seconds",
+            "profile record --seconds dix",
+            "profile record --seed -1",
+            "profile record --web --web",
+            "profile record --size Petite --size Grande",
+            "profile record --out --web",
         ] {
             assert!(parse(&args(line)).is_err(), "{line}");
         }

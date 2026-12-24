@@ -26,7 +26,7 @@ pub fn game_dir(site: &Path) -> PathBuf {
     site.join("static").join("game")
 }
 
-fn ensure_bun() -> Result<()> {
+pub fn ensure_bun() -> Result<()> {
     let ready = Command::new("bun")
         .arg("--version")
         .output()

@@ -33,6 +33,7 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `cargo xtask site` | construit le wasm et le site, à tester avec `bun run preview` dans web/ |
 | `cargo xtask web --watch` | sert la page de jeu (`http://localhost:5173/play`) et reconstruit le wasm à chaque modification de `crates/`, la page se recharge seule |
 | `cargo xtask bench-dev [--write]` | rejoue les boucles de développement dans un espace de travail et affiche leurs durées (`--write` les reporte dans `docs/PERF.md`) |
+| `cargo xtask profile record [--web]` | joue une partie de bots, enregistre où passe le temps et affiche le rapport |
 | `cargo xtask profile view <fichier>` | ouvre un enregistrement du profileur dans une timeline (voir aussi `report`, `frame`, `diff`, `export`) |
 | `cargo xtask net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>]` | joue la même partie en ligne sous huit conditions réseau et affiche délais et blocages (`--real` ajoute la vraie pile WebRTC à travers un relais et l'écart avec le modèle) |
 | `cargo xtask ci` | lance les contrôles de l'intégration continue, en parallèle |

@@ -31,6 +31,7 @@ use crate::setup::{
     offers_add_seat, offers_remove_seat, season_choice_label, seat_label, terrain_choice_label,
     turn_choice_label,
 };
+use crate::stats::{FrameBars, HISTORY};
 use crate::theme::{raygui_color, theme};
 use crate::widget_style::{
     ButtonLook, Emphasis, SHADOW, WidgetState, border, button_look, card_shadow, handle_position,
@@ -39,11 +40,16 @@ use crate::zoom_sensitivity::{ZoomSensitivity, knob_side, slider_parts};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
 use sf_game::{GameSettings, MapSize, SeasonMode, TerrainMode};
+use sf_profile::Name;
 use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
 
 mod compact;
 mod skins;
+
+const BAR_HEIGHT: i32 = 24;
+const TIMELY_BAR: u32 = 0x338ced;
+const LATE_BAR: u32 = 0xdc3c3d;
 
 pub use skins::{SkinAction, SkinView};
 
@@ -88,6 +94,62 @@ fn fitting_tail(text: &str, fits: impl Fn(&str) -> bool) -> &str {
 
 fn bounds(rect: &ViewRect) -> Rectangle {
     Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32)
+}
+
+pub(crate) fn paint_button_body(
+    d: &mut impl RaylibDraw,
+    rect: &ViewRect,
+    look: &ButtonLook,
+    scale: i32,
+    alpha: f32,
+) -> ViewRect {
+    let tint = |rgba| color(faded(rgba, alpha));
+    let edge = border(scale);
+    if look.shadow > 0 {
+        d.draw_rectangle(
+            rect.x + look.shadow,
+            rect.y + look.shadow,
+            rect.w,
+            rect.h,
+            tint(SHADOW),
+        );
+    }
+    let body = ViewRect {
+        x: rect.x + look.offset,
+        y: rect.y + look.offset,
+        ..*rect
+    };
+    d.draw_rectangle(body.x, body.y, body.w, body.h, tint(look.border));
+    d.draw_rectangle(
+        body.x + edge,
+        body.y + edge,
+        (body.w - 2 * edge).max(0),
+        (body.h - 2 * edge).max(0),
+        tint(look.fill),
+    );
+    body
+}
+
+pub(crate) fn paint_card(d: &mut impl RaylibDraw, rect: &ViewRect, scale: i32, alpha: f32) {
+    let colors = theme();
+    let tint = |rgba| color(faded(rgba, alpha));
+    let edge = border(scale);
+    let shadow = card_shadow(scale);
+    d.draw_rectangle(
+        rect.x + shadow,
+        rect.y + shadow,
+        rect.w,
+        rect.h,
+        tint(SHADOW),
+    );
+    d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, tint(colors.button_hover));
+    d.draw_rectangle(
+        rect.x + edge,
+        rect.y + edge,
+        (rect.w - 2 * edge).max(0),
+        (rect.h - 2 * edge).max(0),
+        tint(colors.panel),
+    );
 }
 
 pub(crate) fn rgba_texture(
@@ -308,30 +370,7 @@ impl UiResources {
     }
 
     fn paint_box(&self, d: &mut impl RaylibDraw, rect: &ViewRect, look: &ButtonLook) -> ViewRect {
-        let edge = border(self.scale());
-        if look.shadow > 0 {
-            d.draw_rectangle(
-                rect.x + look.shadow,
-                rect.y + look.shadow,
-                rect.w,
-                rect.h,
-                self.tint(SHADOW),
-            );
-        }
-        let body = ViewRect {
-            x: rect.x + look.offset,
-            y: rect.y + look.offset,
-            ..*rect
-        };
-        d.draw_rectangle(body.x, body.y, body.w, body.h, self.tint(look.border));
-        d.draw_rectangle(
-            body.x + edge,
-            body.y + edge,
-            (body.w - 2 * edge).max(0),
-            (body.h - 2 * edge).max(0),
-            self.tint(look.fill),
-        );
-        body
+        paint_button_body(d, rect, look, self.scale(), self.alpha.get())
     }
 
     fn paint_face(
@@ -500,6 +539,7 @@ impl UiResources {
         scale: i32,
         tint: Rgba,
     ) {
+        let _text = sf_profile::span(Name::Text);
         d.draw_text_ex(
             &self.font,
             text,
@@ -973,12 +1013,68 @@ impl UiResources {
             origin.0,
             origin.1,
             widest + 2 * pad,
-            lines.len() as i32 * pitch + 2 * pad,
+            self.overlay_height(lines.len(), scale),
             color(colors.panel),
         );
         for (index, line) in lines.iter().enumerate() {
             let position = (origin.0 + pad, origin.1 + pad + index as i32 * pitch);
             self.draw_text(d, line, position, scale, colors.text);
+        }
+    }
+
+    pub fn overlay_height(&self, lines: usize, scale: i32) -> i32 {
+        lines as i32 * self.text_size(scale) + 4 * scale
+    }
+
+    pub fn frame_bars_height(&self, bars: &FrameBars, scale: i32) -> i32 {
+        let pad = 2 * scale;
+        let graph = BAR_HEIGHT * scale + 2 * pad;
+        let note = bars
+            .note
+            .as_ref()
+            .map_or(0, |lines| self.overlay_height(lines.len(), scale));
+        graph + note
+    }
+
+    pub fn draw_frame_bars(
+        &self,
+        d: &mut impl RaylibDraw,
+        origin: (i32, i32),
+        scale: i32,
+        bars: &FrameBars,
+    ) {
+        let colors = theme();
+        let pad = 2 * scale;
+        let (width, height) = (HISTORY as i32 * scale, BAR_HEIGHT * scale);
+        let bottom = origin.1 + pad + height;
+        d.draw_rectangle(
+            origin.0,
+            origin.1,
+            width + 2 * pad,
+            height + 2 * pad,
+            color(colors.panel),
+        );
+        for (index, bar) in bars.bars.iter().enumerate() {
+            let tall = (bar.height * height as f32).round() as i32;
+            let tint = if bar.late { LATE_BAR } else { TIMELY_BAR };
+            d.draw_rectangle(
+                origin.0 + pad + index as i32 * scale,
+                bottom - tall,
+                scale,
+                tall,
+                color(Rgba::hex(tint)),
+            );
+        }
+        d.draw_rectangle(
+            origin.0 + pad,
+            bottom - height / 2,
+            width,
+            1,
+            color(colors.text),
+        );
+        if let Some(lines) = &bars.note {
+            let below = (origin.0, origin.1 + height + 2 * pad);
+            self.draw_overlay(d, below, scale, lines);
         }
     }
 
@@ -1089,31 +1185,7 @@ impl UiResources {
     }
 
     pub(crate) fn draw_card(&self, d: &mut impl RaylibDraw, rect: &ViewRect) {
-        let colors = theme();
-        let scale = self.scale();
-        let edge = border(scale);
-        let shadow = card_shadow(scale);
-        d.draw_rectangle(
-            rect.x + shadow,
-            rect.y + shadow,
-            rect.w,
-            rect.h,
-            self.tint(SHADOW),
-        );
-        d.draw_rectangle(
-            rect.x,
-            rect.y,
-            rect.w,
-            rect.h,
-            self.tint(colors.button_hover),
-        );
-        d.draw_rectangle(
-            rect.x + edge,
-            rect.y + edge,
-            (rect.w - 2 * edge).max(0),
-            (rect.h - 2 * edge).max(0),
-            self.tint(colors.panel),
-        );
+        paint_card(d, rect, self.scale(), self.alpha.get());
     }
 
     fn draw_cards(

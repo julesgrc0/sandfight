@@ -6,7 +6,9 @@ use crate::draw_stats::{self, Category};
 use crate::effects::{Effects, RingPhase};
 use crate::fast_forward::RATES;
 use crate::gfx::{color, faded, mixed};
-use crate::hud::{HudLayout, ammo_label, bar_width, team_totals, timer_seconds, wind_bar};
+use crate::hud::{
+    HudLayout, ammo_label, bar_width, menu_weapon, team_totals, timer_seconds, wind_bar,
+};
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
@@ -33,8 +35,9 @@ use crate::sprites::{
     projectile_sprite, unit_sprite,
 };
 use crate::theme::theme;
-use crate::touch_view::{ButtonStyle, draw_plate, draw_raised};
-use crate::ui::{UiResources, rgba_texture};
+use crate::touch_view::{ButtonStyle, Presence, draw_plate, draw_raised};
+use crate::ui::{UiResources, paint_button_body, paint_card, rgba_texture};
+use crate::widget_style::{Emphasis, WidgetState, border, button_look};
 use raylib::prelude::*;
 use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
 use sf_assets::skin::{HEAD_ROOM, Skin};
@@ -42,8 +45,9 @@ use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette
 use sf_game::{
     Aiming, BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing,
     Flyover, FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
-    Season, UNIT_HEIGHT, Unit, WeaponKind, cargo_bay_row, cargo_top, rope_center,
+    Season, UNIT_HEIGHT, Unit, WeaponCategory, WeaponKind, cargo_bay_row, cargo_top, rope_center,
 };
+use sf_profile::Name;
 use sf_sim::Material;
 use std::cell::RefCell;
 
@@ -55,6 +59,7 @@ const MARKER_HEIGHT: i32 = 4;
 const MARKER_BOB_SECONDS: f32 = 1.0;
 const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
 const MENU_RISE: i32 = 6;
+const BADGE_PADDING: i32 = 1;
 const TRAIL_LIGHTEN: f32 = 0.55;
 pub(crate) const PLANE_FRAME_SECONDS: f32 = 0.1;
 const ATOMIC_BAY_DEPTH: i32 = 16;
@@ -260,6 +265,8 @@ pub struct HudFrame<'a> {
     pub scale: i32,
     pub anim: &'a HudAnim,
     pub menu_cursor: Option<usize>,
+    pub pointer: (f32, f32),
+    pub pointer_down: bool,
     pub spectator: Option<BarView>,
     pub chat: Option<ChatMenuView<'a>>,
     pub feed: &'a [FeedLine],
@@ -963,6 +970,7 @@ impl BattleView {
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         let mut overheads = Vec::new();
+        let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
             if unit.motion == UnitMotion::Aboard {
                 continue;
@@ -1115,6 +1123,7 @@ impl BattleView {
                 }
             }
         }
+        drop(units_draw);
         self.draw_walkers(d, ui, frame, &mut scratch.rows, &to_screen);
         for projectile in game.projectiles() {
             let id = projectile_sprite(projectile.weapon, projectile.shard);
@@ -1809,6 +1818,7 @@ impl BattleView {
         let style = ButtonStyle {
             opacity: bar.opacity,
             scale,
+            presence: Presence::Live,
         };
         for (shown, rect, icon, hit) in [
             (
@@ -1951,56 +1961,128 @@ impl BattleView {
     }
 
     fn draw_weapon_menu(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &HudFrame) {
-        let colors = theme();
-        let game = frame.game;
         let progress = frame.anim.menu_progress();
         let rise = ((1.0 - progress) * (MENU_RISE * frame.scale) as f32).round() as i32;
         let slide = |rect: &ViewRect| ViewRect {
             y: rect.y + rise,
             ..*rect
         };
-        let menu = slide(&frame.layout.weapon_menu);
-        d.draw_rectangle(
-            menu.x,
-            menu.y,
-            menu.w,
-            menu.h,
-            color(faded(colors.panel, progress)),
-        );
-        let unit = game.active_unit();
-        for (index, (weapon, cell)) in WeaponKind::ALL
-            .iter()
-            .zip(&frame.layout.weapon_cells)
-            .enumerate()
+        paint_card(d, &slide(&frame.layout.weapon_menu), frame.scale, progress);
+        for (category, label) in WeaponCategory::ALL
+            .into_iter()
+            .zip(&frame.layout.weapon_labels)
         {
-            let cell = slide(cell);
-            let ammo = unit.map_or(-1, |unit| game.ammo(unit, *weapon));
-            self.draw_card(d, *weapon, &cell, ammo == 0, progress);
-            if *weapon == game.selected_weapon() {
-                let outline = color(faded(colors.accent, progress));
-                d.draw_rectangle_lines(cell.x, cell.y, cell.w, cell.h, outline);
-                d.draw_rectangle_lines(cell.x + 1, cell.y + 1, cell.w - 2, cell.h - 2, outline);
-            }
-            if frame.menu_cursor == Some(index) {
-                let outline = color(faded(colors.accent, progress));
-                d.draw_rectangle_lines(cell.x - 2, cell.y - 2, cell.w + 4, cell.h + 4, outline);
-                d.draw_rectangle_lines(cell.x - 3, cell.y - 3, cell.w + 6, cell.h + 6, outline);
-            }
-            if ammo >= 0 {
-                let label = ammo.to_string();
-                let position = (
-                    cell.x + cell.w - ui.text_width(&label, frame.scale) - frame.scale,
-                    cell.y + cell.h - ui.text_size(frame.scale),
-                );
-                ui.draw_text(
-                    d,
-                    &label,
-                    position,
-                    frame.scale,
-                    faded(colors.text, progress),
-                );
+            Self::draw_category(d, ui, frame, category, &slide(label));
+        }
+        for (slot, cell) in frame.layout.weapon_cells.iter().enumerate() {
+            if let Some(weapon) = menu_weapon(slot) {
+                self.draw_menu_cell(d, ui, frame, (slot, weapon), &slide(cell));
             }
         }
+    }
+
+    fn draw_category(
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        frame: &HudFrame,
+        category: WeaponCategory,
+        label: &ViewRect,
+    ) {
+        let tint = faded(theme().text_dim, frame.anim.menu_progress());
+        if frame.layout.weapon_label_icons {
+            ui.draw_glyph(d, label, category_icon(category), tint, frame.scale);
+        } else {
+            let top = label.y + (label.h - ui.text_size(frame.scale)) / 2;
+            ui.draw_text(d, category.name_fr(), (label.x, top), frame.scale, tint);
+        }
+    }
+
+    fn draw_menu_cell(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        frame: &HudFrame,
+        (slot, weapon): (usize, WeaponKind),
+        cell: &ViewRect,
+    ) {
+        let colors = theme();
+        let game = frame.game;
+        let scale = frame.scale;
+        let progress = frame.anim.menu_progress();
+        let ammo = game
+            .active_unit()
+            .map_or(-1, |unit| game.ammo(unit, weapon));
+        let state = menu_cell_state(
+            &frame.layout.weapon_cells[slot],
+            ammo == 0,
+            frame.menu_cursor == Some(slot),
+            (frame.pointer, frame.pointer_down),
+        );
+        let emphasis = if weapon == game.selected_weapon() {
+            Emphasis::Selected
+        } else {
+            Emphasis::Normal
+        };
+        let look = button_look(state, emphasis, scale, &colors);
+        let body = paint_button_body(d, cell, &look, scale, progress);
+        let edge = border(scale);
+        let inner = ViewRect {
+            x: body.x + edge,
+            y: body.y + edge,
+            w: body.w - 2 * edge,
+            h: body.h - 2 * edge,
+        };
+        self.draw_card(d, weapon, &inner, ammo == 0, progress);
+        if ammo >= 0 {
+            let label = ammo.to_string();
+            let badge = ammo_badge(
+                &inner,
+                ui.text_width(&label, scale),
+                ui.text_size(scale),
+                scale,
+            );
+            let fill = color(faded(colors.background, progress));
+            d.draw_rectangle(badge.x, badge.y, badge.w, badge.h, fill);
+            let position = (badge.x + scale * BADGE_PADDING, badge.y);
+            ui.draw_text(d, &label, position, scale, faded(colors.text, progress));
+        }
+    }
+}
+
+fn category_icon(category: WeaponCategory) -> Icon {
+    match category {
+        WeaponCategory::Shots => Icon::Swords,
+        WeaponCategory::Explosives => Icon::Alert,
+        WeaponCategory::Materials => Icon::Wind,
+        WeaponCategory::Tools => Icon::Settings,
+    }
+}
+
+fn menu_cell_state(
+    cell: &ViewRect,
+    empty: bool,
+    cursor: bool,
+    (pointer, down): ((f32, f32), bool),
+) -> WidgetState {
+    let inside = cell.contains(pointer);
+    if empty {
+        WidgetState::Disabled
+    } else if inside && down {
+        WidgetState::Pressed
+    } else if inside || cursor {
+        WidgetState::Hover
+    } else {
+        WidgetState::Idle
+    }
+}
+
+fn ammo_badge(inner: &ViewRect, text_width: i32, text_size: i32, scale: i32) -> ViewRect {
+    let w = text_width + 2 * BADGE_PADDING * scale;
+    ViewRect {
+        x: inner.x + inner.w - w,
+        y: inner.y + inner.h - text_size,
+        w,
+        h: text_size,
     }
 }
 
@@ -2011,6 +2093,47 @@ mod tests {
     use sf_game::tuning::{BOMBER_HEIGHT, cargo_top, jet_top};
     use sf_game::{Anchor, Cargo, Rope, RopeControl, step_rope};
     use sf_sim::World;
+
+    #[test]
+    fn menu_cells_follow_the_button_states() {
+        let cell = ViewRect {
+            x: 10,
+            y: 10,
+            w: 20,
+            h: 20,
+        };
+        let inside = (15.0, 15.0);
+        let outside = (40.0, 40.0);
+        let state =
+            |empty, cursor, pointer, down| menu_cell_state(&cell, empty, cursor, (pointer, down));
+        assert_eq!(state(false, false, outside, false), WidgetState::Idle);
+        assert_eq!(state(false, false, outside, true), WidgetState::Idle);
+        assert_eq!(state(false, true, outside, false), WidgetState::Hover);
+        assert_eq!(state(false, false, inside, false), WidgetState::Hover);
+        assert_eq!(state(false, false, inside, true), WidgetState::Pressed);
+        assert_eq!(state(true, true, inside, true), WidgetState::Disabled);
+    }
+
+    #[test]
+    fn the_ammo_badge_sits_in_the_bottom_right_of_the_cell() {
+        let inner = ViewRect {
+            x: 100,
+            y: 50,
+            w: 40,
+            h: 40,
+        };
+        let badge = ammo_badge(&inner, 12, 18, 2);
+        assert_eq!((badge.w, badge.h), (16, 18));
+        assert_eq!((badge.x + badge.w, badge.y + badge.h), (140, 90));
+    }
+
+    #[test]
+    fn every_category_has_its_own_icon() {
+        assert_eq!(
+            WeaponCategory::ALL.map(category_icon),
+            [Icon::Swords, Icon::Alert, Icon::Wind, Icon::Settings]
+        );
+    }
 
     #[test]
     fn outline_surrounds_text_on_four_sides() {

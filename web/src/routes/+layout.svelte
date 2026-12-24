@@ -72,7 +72,7 @@
 {@render children()}
 
 {#if updateReady}
-	<div class="toast toast-center z-50">
+	<div class="toast toast-center z-50 bottom-[max(1rem,env(safe-area-inset-bottom))]">
 		<div class="alert alert-info pixel-shadow" role="alert">
 			<span>Nouvelle version disponible</span>
 			<button class="btn btn-sm btn-primary" onclick={() => location.reload()}>

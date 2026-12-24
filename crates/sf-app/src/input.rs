@@ -224,6 +224,7 @@ pub enum Command {
     TogglePause,
     Step,
     ToggleStats,
+    SaveProfile,
     Zoom(f32),
     Pinch(f32),
     PanScreen(f32, f32),
@@ -236,8 +237,9 @@ pub enum Command {
 pub const ARROW_PAN_CELLS: f32 = 4.0;
 pub const MAX_WHEEL: f32 = 3.0;
 
-const PRESSED_COMMANDS: [(Key, Command); 6] = [
+const PRESSED_COMMANDS: [(Key, Command); 7] = [
     (Key::F3, Command::ToggleStats),
+    (Key::F9, Command::SaveProfile),
     (Key::Space, Command::TogglePause),
     (Key::Enter, Command::Step),
     (Key::Delete, Command::Clear),

@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const EXEMPT_FILES: [&str; 3] = ["settings.rs", "deeplink.rs", "bench_run.rs"];
+const EXEMPT_FILES: [&str; 4] = ["settings.rs", "deeplink.rs", "bench_run.rs", "profile.rs"];
 const FORBIDDEN: [&str; 9] = [
     "fs::read(",
     "fs::read_to_string(",

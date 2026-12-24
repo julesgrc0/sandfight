@@ -3,7 +3,7 @@ use crate::text_bridge::merge;
 use sf_assets::skin::Skin;
 use sf_core::IRect;
 use sf_game::{BuildCanvas, Game, GameEvent, GameSettings, TickInput};
-use sf_net::{JoinLink, RoomCode, Transport};
+use sf_net::{JoinLink, PeerId, RoomCode, Transport};
 use sf_session::{
     ClientPhase, ClientSession, HostPhase, HostSession, LobbyPlayer, RejectReason, sanitize_name,
 };
@@ -129,6 +129,20 @@ impl<T: Transport> OnlineMatch<T> {
     pub fn tick(&mut self) {
         if let Session::Host { session, .. } = &mut self.session {
             session.tick();
+        }
+    }
+
+    pub fn round_trip_ms(&self, peer: PeerId) -> Option<u32> {
+        match &self.session {
+            Session::Host { session, .. } => session.round_trip_ms(peer),
+            Session::Client(_) => None,
+        }
+    }
+
+    pub fn frames_behind(&self) -> u32 {
+        match &self.session {
+            Session::Host { .. } => 0,
+            Session::Client(session) => session.frames_behind(),
         }
     }
 
@@ -301,7 +315,7 @@ pub fn paste_invitation(code_text: &mut String, clipboard: &str, max_length: usi
 mod tests {
     use super::*;
     use sf_assets::Team;
-    use sf_net::{MemoryNetwork, MemoryTransport, PeerId, TransportEvent};
+    use sf_net::{MemoryNetwork, MemoryTransport, TransportEvent};
 
     struct FailingTransport {
         reason: String,

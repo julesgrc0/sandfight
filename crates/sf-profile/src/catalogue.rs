@@ -117,8 +117,8 @@ catalogue! {
     Hud, "rendu.interface", RENDER, Span, "";
     Text, "rendu.texte", RENDER, Span, "";
     Batches, "rendu.lots", RENDER, Span, "";
-    DrawCalls, "rendu.appels", RENDER, Counter, "appels";
-    TextureSwitches, "rendu.changements", RENDER, Counter, "changements";
+    DrawCommands, "rendu.appels", RENDER, Counter, "appels";
+    DrawBatches, "rendu.draw_calls", RENDER, Counter, "draw calls";
     UploadedBytes, "rendu.octets", RENDER, Counter, "octets";
     SkylineColumns, "rendu.colonnes", RENDER, Counter, "colonnes";
     DirtyCells, "rendu.cellules", RENDER, Counter, "cellules";

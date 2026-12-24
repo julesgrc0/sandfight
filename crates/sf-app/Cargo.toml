@@ -10,11 +10,15 @@ name = "sandfight"
 path = "src/main.rs"
 test = false
 
+[features]
+profile = ["sf-profile/profile"]
+
 [dependencies]
 sf-core.workspace = true
 sf-sim.workspace = true
 sf-game.workspace = true
 sf-session.workspace = true
+sf-profile.workspace = true
 sf-assets.workspace = true
 raylib = { workspace = true, features = ["raygui", "SUPPORT_IMAGE_GENERATION"] }
 log.workspace = true
