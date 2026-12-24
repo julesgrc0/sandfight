@@ -15,13 +15,14 @@ flowchart TD
     session["sf-session : lobby, lockstep, checksums, protocole"]
     assets["sf-assets : sprites, police, icônes, sons, looks"]
     app["sf-app : application raylib native et web"]
-    xtask["xtask : ci, test, slot, web, site, bench-dev, profile, sheets, package, mobile"]
+    xtask["xtask : ci, test, slot, web, site, bench-dev, net-stress, profile, sheets, package, mobile"]
     web["web : site SvelteKit, page /play, crédits"]
     core --> sim
     core --> game
     profile --> sim
     profile --> game
     profile --> session
+    profile --> app
     profile --> xtask
     sim --> game
     game --> session
@@ -50,7 +51,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
 | `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
 | `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |
-| `xtask` | `cargo xtask ci / test / slot / web / site / bench-dev / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec registre des binaires verts (`suite/`), espaces de travail permanents (`slot.rs`), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), lecture des enregistrements (`profile/`) |
+| `xtask` | `cargo xtask ci / test / slot / web / site / bench-dev / net-stress / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec registre des binaires verts (`suite/`), espaces de travail permanents (`slot.rs`), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), banc réseau (`net_stress.rs`), enregistrement et lecture des profils (`profile/`) |
 
 ## Cycle de vie de l'application et des écrans
 
@@ -575,11 +576,41 @@ sequenceDiagram
 - Code de salon : 6 caractères parmi `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. Identifiant PeerJS de l'hôte `sandfight-v1-<CODE>`, d'un joueur `sandfight-v1-<CODE>-<8 hex>`. Liens : `sf://join/CODE`, `sf://join/CODE?s=hote:port`, `https://<site>/play#join=CODE` ou le code seul.
 - Signalisation : le service public 0.peerjs.com valide strictement le format (OFFER et ANSWER, SDP réelle, données du jeu dans `metadata`, ICE sans trickle), n'a aucune file (offre vers un hôte absent : EXPIRE immédiat), limite les trames à 20000 octets et bannit après environ 180 connexions en 10 minutes (reconnexion avec attente exponentielle de 1 s à 60 s, arrêt sur HTTP 429). `sf-signal` reproduit ce comportement pour les tests et l'auto-hébergement. Détails mesures : `docs/research/webrtc.md`.
 - WebRTC : natif `webrtc` 0.21.3 dans un thread réseau avec runtime tokio ; web : `sf_net.js` ; même API d'événements dans `sf-net`. Un canal de données négocié (id 0, ordonné, fiable), messages fragmentés à 16 Kio, grands contenus compressés en LZ4. STUN publics, TURN optionnel configure par l'hôte.
-- Lockstep : l'hôte est l'horloge ; chaque pair applique les frames dans l'ordre, un client en retard enchaîne plusieurs ticks par image. Somme de contrôle toutes les `CHECKSUM_INTERVAL` = 60 ticks ; un écart déclenché `Resync` avec snapshot de l'hôte. Le pair attend les entrées de tous avant d'avancer : le banc de latence (voir `docs/PERF.md`) ne montre jamais de désynchronisation, mais des arrêts des clients des 50 ms.
+- Lockstep : l'hôte est l'horloge ; chaque pair applique les frames dans l'ordre, un client en retard enchaîne plusieurs ticks par image. Somme de contrôle toutes les `CHECKSUM_INTERVAL` = 60 ticks ; un écart déclenché `Resync` avec snapshot de l'hôte. L'hôte n'attend personne ; un client attend les trames de l'hôte, donc un paquet perdu arrête sa partie le temps du renvoi, puis elle rattrape son retard. Le banc réseau (section suivante, chiffres dans `docs/PERF.md`) ne montre jamais de désynchronisation, mais ces arrêts prennent un cinquième du temps dès 2 % de pertes.
 - Appuis brefs : l'hôte cumule les fronts reçus entre deux de ses ticks et les ajoute à la trame suivante, pour qu'un appui puis un relâchement rapprochés du client ne soient pas perdus. Après un `Resync`, ou un changement de futur reçu en pause, le client concerné reconstruit son affichage.
 - Terrain Généré en ligne : pas de `StartBuild` ni `ZoneSubmit` ; les clients reconstruisent le jeu depuis les réglages du dernier `LobbyState` et `MatchStart` ; chaque pair régénère pareil les manches suivantes.
 - Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées, à nouveau à chaque manche suivante (un `Forfeit` par manche) ; départ de l'hôte : fin de partie.
 - Versions : `PROTOCOL_VERSION` (11) pour les pairs, `SAVE_VERSION` (10) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+
+### Réseau d'essai
+
+Deux réseaux rejouent une mauvaise connexion sans quitter la machine. Ils partagent la même description d'un lien, `LinkProfile` (`crates/sf-net/src/conditions.rs`) :
+
+| Champ | Effet |
+|---|---|
+| `latency_ms`, `jitter_ms` | retard fixe dans chaque sens, plus un retard tiré entre 0 et la gigue, sans changer l'ordre des paquets |
+| `loss`, `burst` | part des paquets perdus ; avec `burst`, les pertes viennent par rafales de cette longueur moyenne |
+| `reorder` | part des paquets retenus au moins 20 ms, donc dépassés par les suivants |
+| `duplicate` | part des paquets livrés une seconde fois, 1 ms après |
+| `bytes_per_second` | débit du lien ; au-delà de 500 ms d'attente, le paquet est perdu |
+
+Chaque sens d'un lien a son propre tirage, dérivé d'une graine : un essai se rejoue à l'identique. `cut()` coupe un lien.
+
+- **Réseau en mémoire** (`memory.rs`, `sctp.rs`) : temps virtuel avancé par `advance`, donc une minute de partie en une fraction de seconde. Les messages passent par un modèle de SCTP, le protocole qui porte les DataChannel de WebRTC : paquets de 1191 octets, accusés regroupés jusqu'à 200 ms, renvoi immédiat après trois accusés qui signalent le même trou, sinon à l'expiration d'un minuteur d'au moins 1 s qui double à chaque échec (60 s au plus), fenêtre de départ de 4380 octets. Une perte retient donc tous les messages suivants, comme sur la vraie connexion. Les tests s'en servent aussi.
+- **Relais UDP** (`rtc/relay.rs`, feature `relay`, jamais dans le jeu) : deux prises locales par client entre les vraies piles WebRTC de l'hôte et du client. Il remplace l'adresse des candidats dans les SDP échangées, applique les mêmes conditions à chaque datagramme et compte paquets et octets (en-têtes IP et UDP compris). Il sert à vérifier que le modèle en mémoire dit vrai. Il ajoute environ 1 ms par sens, et les paquets que le système jette quand son tampon déborde n'apparaissent pas dans ses pertes.
+
+`cargo xtask net-stress` joue la même partie (un hôte, trois clients, une entrée datée toutes les 10 images) sous huit conditions (`crates/sf-session/src/stress.rs`) et affiche délais, blocages, retards et débit ; `--real` ajoute la vraie pile à travers le relais et l'écart du modèle. Chaque essai laisse aussi un enregistrement `.sfprof` par profil, à ouvrir avec `cargo xtask profile view`.
+
+| Profil | Conditions des trois liens |
+|---|---|
+| `local` | aucune perturbation |
+| `bon` | 50 ms, gigue de 10 ms |
+| `moyen` | comme `bon`, avec 2 % de pertes |
+| `mauvais` | 150 ms, gigue de 20 ms, 5 % de pertes |
+| `un-lent` | deux liens `bon`, un lien `mauvais` |
+| `rafales` | comme `moyen`, les pertes venant par rafales de 5 paquets |
+| `coupure` | `bon`, un client coupé 3 s en pleine partie |
+| `arrivee` | `bon`, un client coupé pendant les 5 premières secondes |
 
 ## Rendu
 
@@ -602,7 +633,7 @@ flowchart TD
 - Décor (`scenery.rs`, `scenery_view.rs`) : modèle en f32 sans raylib, seedé à part, nourri par l'application (vent, avions, explosions, rectangle visible), non haché. Îles lointaines (parallaxe 0,2), nuages lointains (0,45), nuages proches qui dérivent avec le vent (0,8 cellule par seconde plus 5 fois le vent normalise), au plus 2 vols d'oiseaux (mouettes, oies, chauves-souris selon le look), bateaux et banquises sur la mer ouverte (`open_sea_runs`). Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées. Toute texture répétée à des côtés en puissance de deux (WebGL).
 - Météo saisonnière (`weather.rs`) : neige (Hiver, Noël, Nouvel An), feuilles (Automne), feuilles sombres (Halloween), pétales (Printemps, Pâques), coeurs (Saint-Valentin), lucioles (Été, Fête nationale). Plafond `WEATHER_MAX` = 160 ; en partie densité 50 pour cent, vent du jeu ; à l'accueil la météo est dessinée après le décor lointain ; coupée en Économie et sans animations.
 - Décor (`scene_view.rs`) : le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe sèche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
-- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture), Décor (décor lointain, décor riche, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc.
+- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture), Décor (décor lointain, décor riche, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc. Dans un enregistrement du profileur, chaque passe (décor, monde, interface) porte ses appels et le nombre de lots envoyés à la carte graphique, estimé d'après les changements de texture.
 - Options graphiques : particules (plafond par explosion), interpolation, secousses, lumière des explosions (trois cercles additifs, la seule option coûteuse), brouillard anime, animations, limite d'images, synchro verticale.
 - Étiquettes de PV, nombres flottants et bulles : dessinés à l'échelle d'interface (au moins 1) avec contour d'un pixel de police ; couleur d'équipe mélangée à 35 pour cent de blanc.
 
@@ -662,8 +693,10 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    probes["Points de mesure : sf-sim, sf-game, sf-session"] --> ring["Tampon circulaire en mémoire"]
-    ring --> file["fichier .sfprof"]
+    probes["Points de mesure : sf-sim, sf-game, sf-session, sf-app"] --> ring["Tampon circulaire en mémoire"]
+    ring -->|"120 dernières images"| overlay["panneau F3"]
+    ring -->|"F9 : ce que contient le tampon"| file["fichier .sfprof"]
+    record["cargo xtask profile record"] -->|"lance une partie de bots"| file
     file --> report["cargo xtask profile report, frame, diff"]
     file --> view["cargo xtask profile view : page HTML"]
     file --> trace["cargo xtask profile export : Perfetto"]
@@ -679,7 +712,16 @@ flowchart LR
 - **Catalogue** (`catalogue.rs`) : la liste fermée des noms, avec leur clé (`simulation.monde`), leur piste (Image, Simulation, Rendu, Réseau, puis une par pair) et leur unité. Une nouvelle mesure s'ajoute là, puis s'appelle à l'endroit mesuré.
 - **Fichier `.sfprof`** : quelques lignes de texte (contexte, pistes, noms) puis un événement de 16 octets par mesure. Il se décrit lui-même : un enregistrement reste lisible quand le catalogue change.
 - **Travail et attente** : `image.attente` (synchro verticale) et `reseau.simules` (pairs simulés d'un salon d'essai) ne comptent pas dans le temps de travail d'une image. Le budget est de 16,7 ms.
+- **Boîte noire** : le jeu de développement enregistre tout le temps, dans un tampon d'un million d'événements (16 Mo). Quand une partie saccade, F9 écrit ce qui vient de se passer dans `target/profils/jeu-<heure unix>.sfprof` (téléchargement sur le web). Le panneau F3 montre le temps de travail des 120 dernières images et, pour la dernière image en retard, le poste qui a pris le plus de temps.
 - **Lecture** : `report` pour un agent ou un terminal (100 lignes au plus : les postes, leur coût par cellule ou par colonne, les images et les ticks les plus chers), `view` pour explorer à la souris, `diff` pour prouver un gain (il échoue si un poste ralentit de plus de 10 %).
+
+### Enregistrer une partie
+
+`cargo xtask profile record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--out <fichier>]` construit le jeu optimisé avec les points de mesure, lui fait jouer une partie de bots sans personne au clavier, puis affiche le rapport. Sans option : le scénario `partie`, la carte Immense, 20 s, graine 1. Le fichier va dans `target/profils/`, avec la révision git dans son nom. `--web` joue la partie dans Chromium, sur une page isolée où l'horloge est précise à 5 us près au lieu de 100. Sans écran, la version native passe par `xvfb-run`.
+
+- La même graine rejoue la même partie : deux enregistrements se comparent tick par tick avec `profile diff`.
+- Les scénarios sont ceux de l'exemple `stress` (`sf_game::stress`) : `explosions`, `deluge`, `reactions`, `avions`, `partie`, `tout`.
+- Le jeu lui-même reçoit `--profile <secondes>` en natif et `?profile=<secondes>` sur le web, et finit par une ligne `profil : <chemin>` ou `profil : erreur : <raison>`. La version publiée ignore ces options.
 
 ### Page de lecture (`xtask/assets/profile-viewer.html`)
 
