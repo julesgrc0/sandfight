@@ -940,11 +940,16 @@ mod tests {
             ticks += 1;
             if ticks.is_multiple_of(10) {
                 let full = painted_rect(world, world.bounds(), &skylines, &palette);
-                stale += canvas
-                    .chunks(4)
-                    .zip(full.chunks(4))
-                    .filter(|(kept, wanted)| kept != wanted)
-                    .count();
+                let line = world.width() as usize * 4;
+                for (kept_line, wanted_line) in canvas.chunks(line).zip(full.chunks(line)) {
+                    if kept_line != wanted_line {
+                        stale += kept_line
+                            .chunks(4)
+                            .zip(wanted_line.chunks(4))
+                            .filter(|(kept, wanted)| kept != wanted)
+                            .count();
+                    }
+                }
             }
         });
         stale
