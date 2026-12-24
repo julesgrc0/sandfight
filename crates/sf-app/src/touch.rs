@@ -13,6 +13,7 @@ const DPAD_DIGGING_SLACK: f32 = 0.75;
 const FACE_SLACK: f32 = 1.2;
 const BUTTON_SLACK: f32 = 0.35;
 const REAL_INPUT_GRACE_SECONDS: f64 = 1.0;
+const PINCH_START: f32 = 1.05;
 const FUSE_COUNT: u8 = 5;
 const ABSORB_SECONDS: f64 = 0.5;
 const PART_COUNT: usize = PadControl::Fuse as usize + 2;
@@ -545,6 +546,13 @@ impl PreciseLock {
     }
 }
 
+#[derive(Clone, Copy)]
+struct PinchReference {
+    pair: [i32; 2],
+    spread: f32,
+    engaged: bool,
+}
+
 #[derive(Default)]
 pub struct TouchTracker {
     precise: PreciseLock,
@@ -554,7 +562,7 @@ pub struct TouchTracker {
     previous_controls: Vec<PadControl>,
     previous_actions: Vec<Action>,
     previous_centroid: Option<Point>,
-    pinch_reference: Option<([i32; 2], f32)>,
+    pinch_reference: Option<PinchReference>,
     zoom_sensitivity: ZoomSensitivity,
     gesture_spent: bool,
     field_was_down: bool,
@@ -737,11 +745,32 @@ impl TouchTracker {
     }
 
     fn pinch(&mut self, pair: [i32; 2], spread: f32) -> Option<f32> {
-        let usable = spread.is_finite() && spread > 0.0;
-        let previous =
-            std::mem::replace(&mut self.pinch_reference, usable.then_some((pair, spread)));
-        let (_, reference) = previous.filter(|(held, _)| usable && *held == pair)?;
-        let ratio = (spread / reference).powf(f32::from(self.zoom_sensitivity.percent()) / 100.0);
+        if !(spread.is_finite() && spread > 0.0) {
+            self.pinch_reference = None;
+            return None;
+        }
+        let Some(reference) = self.pinch_reference.filter(|held| held.pair == pair) else {
+            self.pinch_reference = Some(PinchReference {
+                pair,
+                spread,
+                engaged: false,
+            });
+            return None;
+        };
+        let change = (spread / reference.spread).max(reference.spread / spread);
+        if !reference.engaged && change < PINCH_START {
+            return None;
+        }
+        self.pinch_reference = Some(PinchReference {
+            pair,
+            spread,
+            engaged: true,
+        });
+        if !reference.engaged {
+            return Some(1.0);
+        }
+        let ratio =
+            (spread / reference.spread).powf(f32::from(self.zoom_sensitivity.percent()) / 100.0);
         ratio.is_finite().then_some(ratio)
     }
 }
@@ -1477,7 +1506,7 @@ mod tests {
             &[touch(1, 410.0, 160.0), touch(2, 510.0, 160.0)],
         );
         assert_eq!(moved.field.mouse_delta, (10.0, 10.0));
-        assert_eq!(moved.field.pinch, Some(1.0));
+        assert_eq!(moved.field.pinch, None);
         let remaining = run(&mut tracker, &layout, &[touch(2, 510.0, 160.0)]);
         assert!(!remaining.field.left_down && !remaining.field.panning);
         let lifted = run(&mut tracker, &layout, &[]);
@@ -1486,22 +1515,17 @@ mod tests {
         assert!(again.field.left_pressed);
     }
 
+    fn spread_pinch(tracker: &mut TouchTracker, spread: f32) -> Option<f32> {
+        let pair = [touch(1, 100.0, 150.0), touch(2, 100.0 + spread, 150.0)];
+        run(tracker, &layout(), &pair).field.pinch
+    }
+
     fn pinched(percent: u16, spread: f32) -> Option<f32> {
-        let layout = layout();
         let mut tracker = TouchTracker::default();
         tracker.set_zoom_sensitivity(ZoomSensitivity::from_percent(percent));
-        run(
-            &mut tracker,
-            &layout,
-            &[touch(1, 100.0, 150.0), touch(2, 200.0, 150.0)],
-        );
-        run(
-            &mut tracker,
-            &layout,
-            &[touch(1, 100.0, 150.0), touch(2, 100.0 + spread, 150.0)],
-        )
-        .field
-        .pinch
+        spread_pinch(&mut tracker, 100.0);
+        spread_pinch(&mut tracker, 200.0);
+        spread_pinch(&mut tracker, 2.0 * spread)
     }
 
     fn assert_pinch(pinch: Option<f32>, ratio: f32) {
@@ -1531,8 +1555,44 @@ mod tests {
         let pair = [touch(1, 400.0, 150.0), touch(2, 500.0, 150.0)];
         assert_eq!(run(&mut tracker, &layout, &pair).field.pinch, None);
         let wider = [touch(1, 400.0, 150.0), touch(2, 520.0, 150.0)];
-        assert_pinch(run(&mut tracker, &layout, &wider).field.pinch, 1.2);
         assert_pinch(run(&mut tracker, &layout, &wider).field.pinch, 1.0);
+        let widest = [touch(1, 400.0, 150.0), touch(2, 544.0, 150.0)];
+        assert_pinch(run(&mut tracker, &layout, &widest).field.pinch, 1.2);
+        assert_pinch(run(&mut tracker, &layout, &widest).field.pinch, 1.0);
+    }
+
+    #[test]
+    fn a_two_finger_pan_never_zooms() {
+        let layout = layout();
+        let mut tracker = TouchTracker::default();
+        for step in 0..60_u8 {
+            let x = 300.0 + 3.0 * f32::from(step);
+            let pair = [touch(1, x, 150.0), touch(2, x + 100.0, 150.0)];
+            assert_eq!(run(&mut tracker, &layout, &pair).field.pinch, None);
+        }
+    }
+
+    #[test]
+    fn a_trembling_pair_never_zooms() {
+        let mut tracker = TouchTracker::default();
+        for step in 0..60 {
+            let spread = [100.0, 103.0, 100.0, 97.0][step % 4];
+            assert_eq!(spread_pinch(&mut tracker, spread), None);
+        }
+    }
+
+    #[test]
+    fn an_engaged_pinch_starts_without_a_jump_and_tracks_the_spread() {
+        for first in [106.0, 94.0] {
+            let mut tracker = TouchTracker::default();
+            assert_eq!(spread_pinch(&mut tracker, 100.0), None);
+            assert_eq!(spread_pinch(&mut tracker, first), Some(1.0));
+            let total: f32 = [101.0, 120.0, 90.0, 100.0, 150.0]
+                .into_iter()
+                .map(|spread| spread_pinch(&mut tracker, spread).expect("engaged"))
+                .product();
+            assert_pinch(Some(total), 150.0 / first);
+        }
     }
 
     #[test]
@@ -1544,11 +1604,14 @@ mod tests {
             touch(2, 500.0, 150.0),
             touch(3, 700.0, 150.0),
         ];
+        let wider = [touch(1, 400.0, 150.0), touch(2, 540.0, 150.0), three[2]];
         run(&mut tracker, &layout, &three[..2]);
-        assert_pinch(run(&mut tracker, &layout, &three).field.pinch, 1.0);
-        let changed = run(&mut tracker, &layout, &three[1..]);
+        assert_pinch(run(&mut tracker, &layout, &wider).field.pinch, 1.0);
+        let changed = run(&mut tracker, &layout, &wider[1..]);
         assert_eq!(changed.field.pinch, None);
-        assert_pinch(run(&mut tracker, &layout, &three[1..]).field.pinch, 1.0);
+        assert_eq!(run(&mut tracker, &layout, &wider[1..]).field.pinch, None);
+        let barely = [wider[1], touch(3, 705.0, 150.0)];
+        assert_eq!(run(&mut tracker, &layout, &barely).field.pinch, None);
         run(&mut tracker, &layout, &three[1..2]);
         assert_eq!(run(&mut tracker, &layout, &three[..2]).field.pinch, None);
     }
@@ -1566,6 +1629,12 @@ mod tests {
             &mut tracker,
             &layout,
             &[touch(1, 400.0, 150.0), touch(2, 550.0, 150.0)],
+        );
+        assert_pinch(frame.field.pinch, 1.0);
+        let frame = run(
+            &mut tracker,
+            &layout,
+            &[touch(1, 400.0, 150.0), touch(2, 625.0, 150.0)],
         );
         let mut input = FrameInput {
             wheel: 3.0,
