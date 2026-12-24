@@ -5,7 +5,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use crate::cli::SlotCommand;
-use crate::run::{cargo, run_step, workspace_root};
+use crate::run::{TEST_BUILD, cargo, run_step, workspace_root};
 use crate::suite::REGISTER;
 
 pub const SLOT_COUNT: usize = 4;
@@ -59,9 +59,7 @@ pub fn run(command: SlotCommand) -> Result<()> {
                     &format!("compilation de xtask dans {}", path.display()),
                 )?;
                 run_step(
-                    cargo()
-                        .current_dir(path)
-                        .args(["test", "--workspace", "--no-run"]),
+                    cargo().current_dir(path).args(TEST_BUILD),
                     &format!("compilation des tests dans {}", path.display()),
                 )
             })?;

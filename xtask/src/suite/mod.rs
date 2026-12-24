@@ -19,7 +19,7 @@ use events::Events;
 use jobs::{Filter, Job};
 use verdicts::{Record, Verdicts};
 
-use crate::run::{cargo, workspace_root};
+use crate::run::{TEST_BUILD, cargo, workspace_root};
 
 pub const REGISTER: &str = "target/xtask/verdicts.json";
 
@@ -70,12 +70,8 @@ struct Outcome {
 
 pub fn build() -> Result<Vec<TestBinary>> {
     let output = cargo()
-        .args([
-            "test",
-            "--workspace",
-            "--no-run",
-            "--message-format=json-render-diagnostics",
-        ])
+        .args(TEST_BUILD)
+        .arg("--message-format=json-render-diagnostics")
         .stderr(Stdio::inherit())
         .output()
         .context("impossible de lancer : compilation des tests")?;

@@ -8,6 +8,7 @@ publish.workspace = true
 [[bin]]
 name = "sandfight"
 path = "src/main.rs"
+test = false
 
 [dependencies]
 sf-core.workspace = true

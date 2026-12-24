@@ -364,7 +364,7 @@ stateDiagram-v2
 
 - Chunks de `CHUNK_SIZE` = 64 avec un rectangle sale courant et un pour le tick suivant ; toute modification élargit le rectangle suivant (et celui des voisins au bord). Un chunk au repos ne coûte rien.
 - Un tick : lignes du bas vers le haut, sens gauche-droite alterne ; poudres (bas puis diagonales tirées au hash, échange avec un liquide ou un gaz moins dense), liquides (bas, diagonales, écoulement horizontal), gaz (haut, durée de vie), réactions avec les voisins (feu, lave, acide, glace, poudre noire) ; une cellule qui peut encore reagir garde son chunk éveillé.
-- Déterminisme : aucun état de RNG partage, seulement `hash32(x, y, tick ^ graine)` ; entiers et virgule fixe 16.16 uniquement. Invariant testé : réveiller tous les chunks à chaque tick donne exactement le même état. Somme de contrôle du monde et snapshot complet (compressé en LZ4 par le réseau) ; le natif et le wasm doivent donner les mêmes sommes (golden dans `crates/sf-game/tests/mapgen.rs`, tests de déterminisme dans `sf-app`).
+- Déterminisme : aucun état de RNG partage, seulement `hash32(x, y, tick ^ graine)` ; entiers et virgule fixe 16.16 uniquement. Invariant testé : réveiller tous les chunks à chaque tick donne exactement le même état. Somme de contrôle du monde et snapshot complet (compressé en LZ4 par le réseau) ; le natif et le wasm doivent donner les mêmes sommes (golden dans `crates/sf-game/tests/suite/mapgen.rs`, tests de déterminisme dans `sf-app`).
 - Corps : avant chaque tick la silhouette des unités est tamponnée en cellules Corps (le sable s'empile sur leurs têtes), retirée après.
 - Rendu : la grille expose les rectangles modifiés et écrit leurs pixels RGBA ; l'application ne téléverse que ces zones. La palette de rendu (`RenderPalette`) change par saison sans effet sur la simulation.
 
@@ -774,7 +774,7 @@ Quand le système referme le clavier d'iOS, `ios.rs` arrête la saisie (`SDL_EVE
 ### Contrôles
 
 - `.github/workflows/mobile.yml` : un travail par système, appelé par `ci.yml` sur main, ou lancé par l'étiquette `android` ou `ios` d'une pull request, ou à la main. Android : construction, tests Gradle, puis `mobile/android/smoke.sh` sur émulateur. iOS (macos-26) : application du simulateur, `mobile/ios/smoke.sh` (démarrage, paysage, arrière-plan et retour, lien d'invitation, ouverture à froid par le lien, journal sans panique), puis ipa.
-- `crates/sf-app/tests/android_smoke.rs` recalcule les positions touchées par `mobile/android/smoke.sh` pour toute marge basse de 0 à 48. Le scénario Android vérifie aussi que le texte saisi apparaît dans le champ ; le scénario iOS ne peut pas taper dans le simulateur et ne le vérifie pas.
+- `crates/sf-app/src/suite/android_smoke.rs` recalcule les positions touchées par `mobile/android/smoke.sh` pour toute marge basse de 0 à 48. Le scénario Android vérifie aussi que le texte saisi apparaît dans le champ ; le scénario iOS ne peut pas taper dans le simulateur et ne le vérifie pas.
 - `.github/workflows/release.yml` : les tests Windows et macOS de `desktop.yml` passent d'abord et arrêtent tout s'ils échouent. APK et ipa sont dans des travaux séparés, dont l'échec n'empêche ni les archives de bureau ni les pages. Les étapes d'outillage sont partagées dans `.github/actions/`.
 
 ### Limites connues

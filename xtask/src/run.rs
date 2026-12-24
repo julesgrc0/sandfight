@@ -10,6 +10,8 @@ use crate::suite::{self, Options, seconds_text};
 
 pub const FORMAT: [&str; 4] = ["fmt", "--all", "--", "--check"];
 
+pub const TEST_BUILD: [&str; 4] = ["test", "--workspace", "--tests", "--no-run"];
+
 pub const CLIPPY: [&str; 6] = [
     "clippy",
     "--workspace",
@@ -204,6 +206,11 @@ mod tests {
         assert_eq!(site, ["site install", "site verify"]);
         assert_eq!(SITE_STEPS[0].1, ["install", "--frozen-lockfile"]);
         assert_eq!(SITE_STEPS[1].1, ["run", "verify"]);
+    }
+
+    #[test]
+    fn the_test_build_leaves_out_examples_and_binaries_without_tests() {
+        assert_eq!(TEST_BUILD, ["test", "--workspace", "--tests", "--no-run"]);
     }
 
     #[test]
