@@ -1,4 +1,4 @@
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -73,6 +73,18 @@ pub fn primary_checkout(from: &Path) -> Result<PathBuf> {
         .with_context(|| format!("dépôt principal introuvable depuis {}", from.display()))
 }
 
+fn lock_slots(primary: &Path) -> Result<File> {
+    let directory = primary.join(".worktrees");
+    fs::create_dir_all(&directory)
+        .with_context(|| format!("impossible de créer {}", directory.display()))?;
+    let path = directory.join("slots.lock");
+    let file =
+        File::create(&path).with_context(|| format!("impossible de créer {}", path.display()))?;
+    file.lock()
+        .with_context(|| format!("impossible de verrouiller {}", path.display()))?;
+    Ok(file)
+}
+
 pub fn slots(primary: &Path) -> Result<Vec<Slot>> {
     let mut found = Vec::new();
     for number in 1..=SLOT_COUNT {
@@ -97,6 +109,7 @@ pub fn slots(primary: &Path) -> Result<Vec<Slot>> {
 
 pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
     let primary = primary_checkout(from)?;
+    let _guard = lock_slots(&primary)?;
     let all = slots(&primary)?;
     if let Some(path) = checkout_of(&primary, branch)? {
         if all.iter().any(|slot| same_directory(&slot.path, &path)) {
@@ -132,6 +145,7 @@ pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
 
 pub fn close(from: &Path, branch: &str) -> Result<PathBuf> {
     let primary = primary_checkout(from)?;
+    let _guard = lock_slots(&primary)?;
     let Some(slot) = slots(&primary)?
         .into_iter()
         .find(|slot| slot.branch.as_deref() == Some(branch))
@@ -152,16 +166,28 @@ pub fn refresh(
 ) -> Result<usize> {
     let primary = primary_checkout(from)?;
     let mut count = 0;
-    for slot in slots(&primary)? {
-        if slot.state != State::Free {
+    for number in 1..=SLOT_COUNT {
+        let Some(path) = move_free_slot(&primary, number, base)? else {
             continue;
-        }
-        read(git(&slot.path).args(["switch", "--detach", base]))?;
-        inherit_register(&primary, &slot.path)?;
-        warm(&slot.path)?;
+        };
+        warm(&path)?;
         count += 1;
     }
     Ok(count)
+}
+
+fn move_free_slot(primary: &Path, number: usize, base: &str) -> Result<Option<PathBuf>> {
+    let _guard = lock_slots(primary)?;
+    let name = slot_name(number);
+    let Some(slot) = slots(primary)?
+        .into_iter()
+        .find(|slot| slot.name == name && slot.state == State::Free)
+    else {
+        return Ok(None);
+    };
+    read(git(&slot.path).args(["switch", "--detach", base]))?;
+    inherit_register(primary, &slot.path)?;
+    Ok(Some(slot.path))
 }
 
 fn git(directory: &Path) -> Command {
@@ -544,6 +570,48 @@ mod tests {
         fs::remove_file(&copy).unwrap();
         refresh(&root, "main", &mut |_| Ok(())).unwrap();
         assert_eq!(fs::read_to_string(&copy).unwrap(), "known");
+        cleanup(&root);
+    }
+
+    #[test]
+    fn refresh_leaves_a_slot_taken_while_it_was_warming_another() {
+        let root = sandbox("busy");
+        open(&root, "a", "HEAD").unwrap();
+        open(&root, "b", "HEAD").unwrap();
+        close(&root, "a").unwrap();
+        close(&root, "b").unwrap();
+        let second = slot_path(&root, 2);
+        let count = refresh(&root, "main", &mut |_| {
+            read(git(&second).args(["switch", "b"])).map(|_| ())
+        })
+        .unwrap();
+        assert_eq!(count, 1);
+        assert_eq!(slots(&root).unwrap()[1].branch.as_deref(), Some("b"));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn simultaneous_openings_get_different_slots() {
+        let root = sandbox("together");
+        let branches = ["a", "b", "c", "d"];
+        for branch in branches {
+            open(&root, branch, "HEAD").unwrap();
+        }
+        for branch in branches {
+            close(&root, branch).unwrap();
+        }
+        let mut paths: Vec<PathBuf> = std::thread::scope(|scope| {
+            let shared = &root;
+            let openings = branches
+                .map(|branch| scope.spawn(move || real(&open(shared, branch, "HEAD").unwrap())));
+            openings
+                .into_iter()
+                .map(|opening| opening.join().unwrap())
+                .collect()
+        });
+        paths.sort();
+        paths.dedup();
+        assert_eq!(paths.len(), SLOT_COUNT);
         cleanup(&root);
     }
 
