@@ -67,7 +67,7 @@ impl Spring {
     }
 }
 
-fn spring_axis(position: f32, speed: f32, goal: f32, rate: f32, dt: f32) -> (f32, f32) {
+pub(crate) fn spring_axis(position: f32, speed: f32, goal: f32, rate: f32, dt: f32) -> (f32, f32) {
     let decay = (-rate * dt).exp();
     let offset = position - goal;
     let drive = speed + rate * offset;

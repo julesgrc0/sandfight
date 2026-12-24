@@ -64,8 +64,8 @@ impl ZoomSensitivity {
     }
 }
 
-pub fn zoom_amount(wheel: f32, device: f32, pinched: bool) -> f32 {
-    if wheel == 0.0 || pinched {
+pub fn zoom_amount(wheel: f32, device: f32) -> f32 {
+    if wheel == 0.0 {
         wheel
     } else {
         device.clamp(-MAX_WHEEL, MAX_WHEEL)
@@ -197,20 +197,15 @@ mod tests {
 
     #[test]
     fn the_zoom_reads_the_raw_device_delta() {
-        assert_eq!(zoom_amount(1.0, 0.04, false), 0.04);
-        assert_eq!(zoom_amount(-1.0, -0.5, false), -0.5);
-        assert_eq!(zoom_amount(3.0, 7.0, false), 3.0);
-        assert_eq!(zoom_amount(-3.0, -7.0, false), -3.0);
+        assert_eq!(zoom_amount(1.0, 0.04), 0.04);
+        assert_eq!(zoom_amount(-1.0, -0.5), -0.5);
+        assert_eq!(zoom_amount(3.0, 7.0), 3.0);
+        assert_eq!(zoom_amount(-3.0, -7.0), -3.0);
     }
 
     #[test]
     fn a_wheel_that_is_ignored_stays_ignored() {
-        assert_eq!(zoom_amount(0.0, 1.0, false), 0.0);
-    }
-
-    #[test]
-    fn a_pinch_keeps_its_own_steps() {
-        assert_eq!(zoom_amount(1.0, 0.0, true), 1.0);
+        assert_eq!(zoom_amount(0.0, 1.0), 0.0);
     }
 
     #[test]

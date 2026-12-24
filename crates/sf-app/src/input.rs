@@ -1,4 +1,3 @@
-use crate::zoom_sensitivity::ZoomSensitivity;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 macro_rules! keys {
@@ -208,7 +207,7 @@ pub struct FrameInput {
     pub mouse: (f32, f32),
     pub mouse_delta: (f32, f32),
     pub wheel: f32,
-    pub pinched: bool,
+    pub pinch: Option<f32>,
     pub left_down: bool,
     pub left_pressed: bool,
     pub right_down: bool,
@@ -226,6 +225,7 @@ pub enum Command {
     Step,
     ToggleStats,
     Zoom(f32),
+    Pinch(f32),
     PanScreen(f32, f32),
     PanCells(f32, f32),
     BrushBigger,
@@ -235,16 +235,6 @@ pub enum Command {
 
 pub const ARROW_PAN_CELLS: f32 = 4.0;
 pub const MAX_WHEEL: f32 = 3.0;
-
-impl FrameInput {
-    pub fn zoom_sensitivity(&self, chosen: ZoomSensitivity) -> ZoomSensitivity {
-        if self.pinched {
-            ZoomSensitivity::default()
-        } else {
-            chosen
-        }
-    }
-}
 
 const PRESSED_COMMANDS: [(Key, Command); 6] = [
     (Key::F3, Command::ToggleStats),
@@ -279,6 +269,11 @@ pub fn commands(input: &FrameInput, pointer_over_ui: bool) -> Vec<Command> {
     }
     if input.wheel != 0.0 && !pointer_over_ui {
         commands.push(Command::Zoom(input.wheel.clamp(-MAX_WHEEL, MAX_WHEEL)));
+    }
+    if let Some(ratio) = input.pinch
+        && !pointer_over_ui
+    {
+        commands.push(Command::Pinch(ratio));
     }
     commands
 }
@@ -396,12 +391,18 @@ mod tests {
     }
 
     #[test]
-    fn a_pinch_step_is_not_scaled_twice() {
-        let chosen = ZoomSensitivity::from_percent(25);
-        let mut input = FrameInput::default();
-        assert_eq!(input.zoom_sensitivity(chosen), chosen);
-        input.pinched = true;
-        assert_eq!(input.zoom_sensitivity(chosen), ZoomSensitivity::default());
+    fn a_pinch_follows_the_pan_and_stays_off_the_ui() {
+        let input = FrameInput {
+            right_down: true,
+            mouse_delta: (3.0, -2.0),
+            pinch: Some(1.1),
+            ..FrameInput::default()
+        };
+        assert_eq!(
+            commands(&input, false),
+            [Command::PanScreen(3.0, -2.0), Command::Pinch(1.1)]
+        );
+        assert_eq!(commands(&input, true), [Command::PanScreen(3.0, -2.0)]);
     }
 
     #[test]

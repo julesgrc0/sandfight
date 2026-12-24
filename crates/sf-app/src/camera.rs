@@ -1,9 +1,10 @@
-use crate::anim::{damp, damp2};
+use crate::anim::{damp2, spring_axis};
 
 pub const MIN_ZOOM: i32 = 1;
 pub const MAX_ZOOM: i32 = 6;
-const ZOOM_RATE: f32 = 20.0;
-const ZOOM_SNAP: f32 = 0.02;
+const ZOOM_RATE: f32 = 14.0;
+const ZOOM_SNAP: f32 = 0.002;
+const ZOOM_SNAP_SPEED: f32 = 0.05;
 const DRIFT_RATE: f32 = 7.0;
 const DRIFT_SNAP: f32 = 0.05;
 const PAN_CELLS_PER_SECOND: f32 = 240.0;
@@ -38,6 +39,14 @@ struct Anchor {
     cell: (f32, f32),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Grip {
+    #[default]
+    Free,
+    Pinched,
+    Held,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Camera {
     pub zoom: f32,
@@ -46,6 +55,8 @@ pub struct Camera {
     lowest: i32,
     anchor: Option<Anchor>,
     drift: Option<(f32, f32)>,
+    velocity: f32,
+    grip: Grip,
 }
 
 impl Camera {
@@ -68,6 +79,8 @@ impl Camera {
             lowest: MIN_ZOOM,
             anchor: None,
             drift: None,
+            velocity: 0.0,
+            grip: Grip::Free,
         }
     }
 
@@ -92,6 +105,7 @@ impl Camera {
         self.level = self.within_levels(self.level);
         if self.zoom < self.lowest as f32 {
             self.zoom = self.lowest as f32;
+            self.velocity = 0.0;
             if self.zoom == self.level as f32 {
                 self.anchor = None;
             }
@@ -114,7 +128,7 @@ impl Camera {
     }
 
     pub fn is_zooming(&self) -> bool {
-        self.zoom != self.level as f32
+        self.grip != Grip::Free || self.zoom != self.level as f32 || self.velocity != 0.0
     }
 
     pub fn origin_px(&self, screen: (i32, i32)) -> (i32, i32) {
@@ -166,24 +180,69 @@ impl Camera {
         self.anchor = None;
     }
 
-    pub fn step(&mut self, dt: f32, screen: (i32, i32)) {
+    pub fn pinch(&mut self, ratio: f32, point: (f32, f32), screen: (i32, i32)) {
+        if !ratio.is_finite() || ratio <= 0.0 {
+            return;
+        }
+        let offset = (
+            point.0 - screen.0 as f32 / 2.0,
+            point.1 - screen.1 as f32 / 2.0,
+        );
+        let anchor = Anchor {
+            point,
+            cell: (
+                self.center.0 + offset.0 / self.zoom,
+                self.center.1 + offset.1 / self.zoom,
+            ),
+        };
+        let (lowest, highest) = self.levels();
+        self.zoom = (self.zoom * ratio).clamp(lowest as f32, highest as f32);
+        self.level = self.within_levels(self.zoom.round() as i32);
+        self.keep_under(anchor, screen);
+        self.anchor = Some(anchor);
+        self.drift = None;
+        self.velocity = 0.0;
+        self.grip = Grip::Pinched;
+    }
+
+    fn keep_under(&mut self, anchor: Anchor, screen: (i32, i32)) {
+        self.center = (
+            anchor.cell.0 - (anchor.point.0 - screen.0 as f32 / 2.0) / self.zoom,
+            anchor.cell.1 - (anchor.point.1 - screen.1 as f32 / 2.0) / self.zoom,
+        );
+    }
+
+    fn ease_zoom(&mut self, dt: f32, screen: (i32, i32)) {
         let level = self.level as f32;
-        if self.zoom != level {
-            let next = damp(self.zoom, level, ZOOM_RATE, dt);
-            self.zoom = if (next - level).abs() < ZOOM_SNAP {
-                level
-            } else {
-                next
-            };
-            if let Some(anchor) = self.anchor {
-                self.center = (
-                    anchor.cell.0 - (anchor.point.0 - screen.0 as f32 / 2.0) / self.zoom,
-                    anchor.cell.1 - (anchor.point.1 - screen.1 as f32 / 2.0) / self.zoom,
-                );
-            }
-            if self.zoom == level {
-                self.anchor = None;
-            }
+        if self.zoom == level && self.velocity == 0.0 {
+            return;
+        }
+        let goal = level.ln();
+        let from = self.zoom.ln();
+        let (next, velocity) = spring_axis(from, self.velocity, goal, ZOOM_RATE, dt.max(0.0));
+        let passed = (from - goal) * (next - goal) < 0.0;
+        let zoom = next.exp();
+        let arrived =
+            passed || ((zoom / level - 1.0).abs() < ZOOM_SNAP && velocity.abs() < ZOOM_SNAP_SPEED);
+        (self.zoom, self.velocity) = if arrived {
+            (level, 0.0)
+        } else {
+            (zoom, velocity)
+        };
+        if let Some(anchor) = self.anchor {
+            self.keep_under(anchor, screen);
+        }
+        if arrived {
+            self.anchor = None;
+        }
+    }
+
+    pub fn step(&mut self, dt: f32, screen: (i32, i32)) {
+        if self.grip == Grip::Pinched {
+            self.grip = Grip::Held;
+        } else {
+            self.grip = Grip::Free;
+            self.ease_zoom(dt, screen);
         }
         if let Some(drift) = self.drift {
             let next = damp2(self.center, drift, DRIFT_RATE, dt);
@@ -199,12 +258,20 @@ impl Camera {
     pub fn pan_screen(&mut self, delta_px: (f32, f32)) {
         self.center.0 -= delta_px.0 / self.zoom;
         self.center.1 -= delta_px.1 / self.zoom;
+        if let Some(anchor) = &mut self.anchor {
+            anchor.point.0 += delta_px.0;
+            anchor.point.1 += delta_px.1;
+        }
         self.drift = None;
     }
 
     pub fn pan_cells(&mut self, delta: (f32, f32)) {
         self.center.0 += delta.0;
         self.center.1 += delta.1;
+        if let Some(anchor) = &mut self.anchor {
+            anchor.cell.0 += delta.0;
+            anchor.cell.1 += delta.1;
+        }
         self.drift = None;
     }
 
@@ -225,7 +292,12 @@ impl Camera {
     }
 
     pub fn covering_size(&self, screen: (i32, i32)) -> (i32, i32) {
-        Self::size_at(self.zoom.min(self.level as f32), screen)
+        let covered = if self.grip == Grip::Free {
+            self.zoom.min(self.level as f32)
+        } else {
+            self.zoom.floor().max(1.0)
+        };
+        Self::size_at(covered, screen)
     }
 
     pub fn target_origin_cell(&self, screen: (i32, i32)) -> (i32, i32) {
@@ -249,6 +321,7 @@ impl Camera {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::anim::INSTANT_SECONDS;
     use sf_game::{GameSettings, MapSize, TerrainMode};
 
     const WINDOWS: [(i32, i32); 5] = [
@@ -460,31 +533,244 @@ mod tests {
         assert!(!camera.is_zooming());
     }
 
+    fn zoom_steps(camera: &mut Camera, rate: u32, frames: u32) -> Vec<f32> {
+        (0..frames)
+            .map(|_| {
+                let before = camera.zoom;
+                camera.step(1.0 / rate as f32, (1280, 720));
+                camera.zoom - before
+            })
+            .collect()
+    }
+
+    fn zooming(from: f32, steps: i32) -> Camera {
+        let mut camera = Camera::at(from, (240.0, 135.0));
+        camera.zoom_by(steps, (640.0, 360.0), (1280, 720));
+        camera
+    }
+
     #[test]
-    fn zoom_settles_in_about_a_fifth_of_a_second() {
-        let screen = (1280, 720);
-        let mut camera = Camera::at(2.0, (240.0, 135.0));
-        camera.zoom_by(1, (640.0, 360.0), screen);
-        for _ in 0..15 {
-            camera.step(1.0 / 60.0, screen);
-        }
+    fn zoom_settles_in_about_half_a_second() {
+        let mut camera = zooming(2.0, 1);
+        zoom_steps(&mut camera, 60, 21);
+        assert!(camera.zoom >= 2.9, "{}", camera.zoom);
+        zoom_steps(&mut camera, 60, 21);
         assert_eq!(camera.zoom, 3.0);
+        assert!(!camera.is_zooming());
+    }
+
+    #[test]
+    fn zoom_eases_in_and_out() {
+        let mut camera = zooming(2.0, 1);
+        let steps = zoom_steps(&mut camera, 60, 42);
+        assert!(steps[0] < 0.05, "{}", steps[0]);
+        let largest = (0..steps.len())
+            .max_by(|&a, &b| steps[a].total_cmp(&steps[b]))
+            .unwrap();
+        assert!((2..21).contains(&largest), "{largest}");
+        assert!(steps[0] < steps[largest] / 2.0);
+        assert!(steps[41] < steps[largest] / 10.0);
+    }
+
+    #[test]
+    fn zoom_never_passes_its_level() {
+        for from in 1..=6 {
+            for to in 1..=6 {
+                let mut camera = zooming(from as f32, to - from);
+                let (low, high) = (from.min(to) as f32, from.max(to) as f32);
+                for _ in 0..60 {
+                    camera.step(1.0 / 60.0, (1280, 720));
+                    assert!(camera.zoom >= low && camera.zoom <= high, "{from} {to}");
+                }
+                assert_eq!(camera.zoom, to as f32);
+            }
+        }
+        let mut camera = zooming(1.0, 5);
+        while camera.zoom < 1.5 {
+            camera.step(1.0 / 60.0, (1280, 720));
+        }
+        camera.zoom_by(-4, (640.0, 360.0), (1280, 720));
+        for _ in 0..60 {
+            camera.step(1.0 / 60.0, (1280, 720));
+            assert!(camera.zoom <= 2.0, "{}", camera.zoom);
+        }
+        assert_eq!(camera.zoom, 2.0);
     }
 
     #[test]
     fn zoom_animation_is_independent_of_the_frame_rate() {
-        let screen = (1280, 720);
-        let after_tenth = |rate: u32| {
-            let mut camera = Camera::at(2.0, (240.0, 135.0));
-            camera.zoom_by(2, (640.0, 360.0), screen);
-            for _ in 0..(rate / 10) {
-                camera.step(1.0 / rate as f32, screen);
-            }
-            camera.zoom
+        let trajectory = |rate: u32| {
+            let mut camera = zooming(2.0, 2);
+            (0..18)
+                .map(|_| {
+                    zoom_steps(&mut camera, rate, rate / 30);
+                    camera.zoom
+                })
+                .collect::<Vec<_>>()
         };
-        let reference = after_tenth(60);
-        for rate in [30, 120, 240] {
-            assert!((after_tenth(rate) - reference).abs() < 0.02);
+        let reference = trajectory(60);
+        for rate in [30, 120] {
+            for (a, b) in trajectory(rate).iter().zip(&reference) {
+                assert!((a - b).abs() < 0.01, "{rate} {a} {b}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_second_press_keeps_the_zoom_speed() {
+        let mut camera = zooming(2.0, 1);
+        let before = zoom_steps(&mut camera, 60, 6)[5];
+        camera.zoom_by(1, (640.0, 360.0), (1280, 720));
+        let after = zoom_steps(&mut camera, 60, 1)[0];
+        assert!(after > before * 0.9, "{before} {after}");
+        zoom_steps(&mut camera, 60, 60);
+        assert_eq!(camera.zoom, 4.0);
+    }
+
+    #[test]
+    fn an_instant_step_arrives_at_once() {
+        let mut camera = zooming(1.0, 5);
+        camera.step(1.0 / 60.0, (1280, 720));
+        camera.step(INSTANT_SECONDS, (1280, 720));
+        assert_eq!(camera.zoom, 6.0);
+        assert!(camera.center.0.is_finite() && camera.center.1.is_finite());
+        assert!(!camera.is_zooming());
+    }
+
+    #[test]
+    fn a_forced_zoom_stops_the_animation() {
+        let mut camera = zooming(2.0, -1);
+        zoom_steps(&mut camera, 60, 4);
+        camera.set_lowest(5);
+        assert_eq!(camera.zoom, 5.0);
+        assert!(!camera.is_zooming());
+        assert_eq!(zoom_steps(&mut camera, 60, 2), [0.0, 0.0]);
+    }
+
+    fn cell_under(camera: &Camera, point: (f32, f32), screen: (i32, i32)) -> (f32, f32) {
+        (
+            camera.center.0 + (point.0 - screen.0 as f32 / 2.0) / camera.zoom,
+            camera.center.1 + (point.1 - screen.1 as f32 / 2.0) / camera.zoom,
+        )
+    }
+
+    fn assert_same_cell(a: (f32, f32), b: (f32, f32)) {
+        assert!(
+            (a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01,
+            "{a:?} {b:?}"
+        );
+    }
+
+    #[test]
+    fn panning_during_a_zoom_is_kept() {
+        let screen = (1280, 720);
+        let mut plain = zooming(2.0, 1);
+        let mut panned = plain;
+        plain.step(1.0 / 60.0, screen);
+        panned.step(1.0 / 60.0, screen);
+        panned.pan_screen((40.0, 0.0));
+        panned.pan_cells((0.0, 7.0));
+        let offset = (
+            panned.center.0 - plain.center.0,
+            panned.center.1 - plain.center.1,
+        );
+        zoom_steps(&mut plain, 60, 60);
+        zoom_steps(&mut panned, 60, 60);
+        assert!(panned.center.0 - plain.center.0 <= offset.0 * 0.6);
+        assert!(panned.center.0 < plain.center.0 - 5.0);
+        assert!((panned.center.1 - plain.center.1 - offset.1).abs() < 0.01);
+    }
+
+    #[test]
+    fn a_pinch_keeps_the_cell_under_the_fingers() {
+        let screen = (1280, 720);
+        let point = (300.0, 200.0);
+        let mut camera = Camera::at(2.0, (240.3, 135.7));
+        let held = cell_under(&camera, point, screen);
+        for frame in 0..60 {
+            let ratio = if frame < 30 { 1.03 } else { 0.96 };
+            camera.pinch(ratio, point, screen);
+            camera.step(1.0 / 60.0, screen);
+            assert_same_cell(cell_under(&camera, point, screen), held);
+        }
+    }
+
+    #[test]
+    fn a_pinch_stays_inside_the_levels() {
+        let screen = (1280, 720);
+        let mut camera = Camera::at(2.0, (240.0, 135.0));
+        camera.pinch(100.0, (640.0, 360.0), screen);
+        assert_eq!((camera.zoom, camera.level), (6.0, 6));
+        camera.pinch(0.001, (640.0, 360.0), screen);
+        assert_eq!((camera.zoom, camera.level), (1.0, 1));
+        camera.set_lowest(3);
+        camera.pinch(0.5, (640.0, 360.0), screen);
+        assert_eq!((camera.zoom, camera.level), (3.0, 3));
+        let before = camera;
+        for ratio in [f32::NAN, f32::INFINITY, 0.0, -1.0] {
+            camera.pinch(ratio, (640.0, 360.0), screen);
+            assert_eq!(camera, before);
+        }
+    }
+
+    #[test]
+    fn a_held_pinch_is_not_pulled_to_a_level() {
+        let screen = (1280, 720);
+        let mut camera = Camera::at(2.0, (240.0, 135.0));
+        camera.glide_to((300.0, 100.0), 2);
+        camera.pinch(1.3, (640.0, 360.0), screen);
+        camera.step(1.0 / 60.0, screen);
+        assert_eq!((camera.zoom, camera.level), (2.6, 3));
+        assert_eq!(camera.center, (240.0, 135.0));
+        assert!(camera.is_zooming());
+        camera.pinch(1.0, (640.0, 360.0), screen);
+        camera.step(1.0 / 60.0, screen);
+        assert_eq!(camera.zoom, 2.6);
+        assert!(camera.is_zooming());
+    }
+
+    #[test]
+    fn a_released_pinch_eases_to_the_nearest_level() {
+        let screen = (1280, 720);
+        let point = (300.0, 200.0);
+        for (ratio, level) in [(1.3, 3.0), (1.2, 2.0)] {
+            let mut camera = Camera::at(2.0, (240.0, 135.0));
+            let held = cell_under(&camera, point, screen);
+            camera.pinch(ratio, point, screen);
+            camera.step(1.0 / 60.0, screen);
+            let released = camera.zoom;
+            let distance = level - released;
+            let first = zoom_steps(&mut camera, 60, 1)[0];
+            assert!(first / distance > 0.0 && first / distance < 0.05);
+            for _ in 0..60 {
+                camera.step(1.0 / 60.0, screen);
+                assert_same_cell(cell_under(&camera, point, screen), held);
+            }
+            assert_eq!(camera.zoom, level);
+            assert!(!camera.is_zooming());
+        }
+    }
+
+    #[test]
+    fn a_pinch_ending_on_a_level_comes_to_rest() {
+        let screen = (1280, 720);
+        let mut camera = Camera::at(2.0, (240.0, 135.0));
+        camera.pinch(1.5, (640.0, 360.0), screen);
+        camera.step(1.0 / 60.0, screen);
+        assert!(camera.is_zooming());
+        camera.step(1.0 / 60.0, screen);
+        assert!(!camera.is_zooming());
+    }
+
+    #[test]
+    fn covering_size_holds_a_whole_zoom_while_pinching() {
+        let screen = (1280, 720);
+        let whole = |zoom: f32| Camera::at(zoom, (0.0, 0.0)).target_size(screen);
+        let mut camera = Camera::at(3.0, (240.0, 135.0));
+        for ratio in [0.95, 0.9, 1.05] {
+            camera.pinch(ratio, (0.0, 0.0), screen);
+            camera.step(1.0 / 60.0, screen);
+            assert_eq!(camera.covering_size(screen), whole(2.0));
         }
     }
 

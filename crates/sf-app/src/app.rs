@@ -2633,9 +2633,11 @@ impl App {
 
         let mut key_pan = (0.0, 0.0);
         let mut wheel = 0.0;
+        let mut pinch = None;
         for command in commands(&input, over_ui) {
             match command {
                 Command::Zoom(amount) => wheel = amount,
+                Command::Pinch(ratio) => pinch = Some(ratio),
                 Command::PanScreen(dx, dy) => self.camera.pan_screen((dx, dy)),
                 Command::PanCells(dx, dy) => {
                     key_pan.0 += dx / ARROW_PAN_CELLS;
@@ -2649,10 +2651,13 @@ impl App {
                 Command::BrushSmaller => self.brush.smaller(),
             }
         }
-        let wheel_steps = self.wheel_steps(wheel, &input, dt);
+        let wheel_steps = self.wheel_steps(wheel, dt);
         if wheel_steps != 0 {
             self.camera
                 .zoom_by(wheel_steps, viewport_mouse, viewport_size);
+        }
+        if let Some(ratio) = pinch {
+            self.camera.pinch(ratio, viewport_mouse, viewport_size);
         }
         self.camera.step(
             motion_dt(dt, self.settings.graphics.animations),
@@ -2809,10 +2814,10 @@ impl App {
         outcome
     }
 
-    fn wheel_steps(&mut self, wheel: f32, input: &FrameInput, dt: f32) -> i32 {
-        let sensitivity = input.zoom_sensitivity(self.settings.zoom_sensitivity);
-        let amount = zoom_amount(wheel, self.device_wheel, input.pinched);
-        self.zoom_wheel.push(amount, sensitivity, dt)
+    fn wheel_steps(&mut self, wheel: f32, dt: f32) -> i32 {
+        let amount = zoom_amount(wheel, self.device_wheel);
+        self.zoom_wheel
+            .push(amount, self.settings.zoom_sensitivity, dt)
     }
 
     fn play_click(&self) {
@@ -2939,18 +2944,23 @@ impl App {
             input.mouse.1 - ui.viewport.y as f32,
         );
         let mut wheel = 0.0;
+        let mut pinch = None;
         for command in commands(&input, over_ui) {
             match command {
                 Command::Zoom(amount) => wheel = amount,
+                Command::Pinch(ratio) => pinch = Some(ratio),
                 Command::PanScreen(dx, dy) => run.camera.pan_screen((dx, dy)),
                 Command::ToggleStats => self.toggle_stats(),
                 _ => {}
             }
         }
-        let wheel_steps = self.wheel_steps(wheel, &input, dt);
+        let wheel_steps = self.wheel_steps(wheel, dt);
         if wheel_steps != 0 {
             run.camera
                 .zoom_by(wheel_steps, viewport_mouse, viewport_size);
+        }
+        if let Some(ratio) = pinch {
+            run.camera.pinch(ratio, viewport_mouse, viewport_size);
         }
         let key_zoom = run.controls.zoom_steps(&input);
         if key_zoom != 0 {
@@ -3253,11 +3263,13 @@ impl App {
         run.pan_idle += dt;
         let mut panned = false;
         let mut wheel = 0.0;
+        let mut pinch = None;
         self.zoom_wheel
             .follow_menu(run.controls.menu_open() || run.chat.is_open());
         for command in commands(&input, false) {
             match command {
                 Command::Zoom(amount) => wheel = amount,
+                Command::Pinch(ratio) => pinch = Some(ratio),
                 Command::PanScreen(dx, dy) => {
                     run.camera.pan_screen((dx, dy));
                     run.pan_idle = 0.0;
@@ -3270,10 +3282,18 @@ impl App {
                 _ => {}
             }
         }
-        let wheel_steps = self.wheel_steps(wheel, &input, dt);
+        let wheel_steps = self.wheel_steps(wheel, dt);
         let mut zoomed = wheel_steps != 0;
         let source = ZoomSource::Wheel;
         if zoom_camera(&mut run.camera, wheel_steps, source, input.mouse, screen) {
+            run.pan_idle = 0.0;
+        }
+        let over_playground = playground_layout
+            .as_ref()
+            .is_some_and(|layout| layout.panel.contains(input.mouse));
+        if let Some(ratio) = pinch.filter(|_| !over_playground) {
+            run.camera.pinch(ratio, input.mouse, screen);
+            zoomed = true;
             run.pan_idle = 0.0;
         }
         let over_bar = bar.contains(input.mouse) || chat_was_open;
