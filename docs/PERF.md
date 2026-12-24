@@ -146,6 +146,25 @@ Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus),
 - Les tests les plus longs, `every_weapon` (19 s) et `island` (17 s), bornent la durée de la suite complète.
 - Rendu en build de développement (`--bench-graphics 1` sous Xvfb, rendu logiciel) : image moyenne 5 % plus courte en mode libre, envoi du terrain de 0,006 à 0,001 ms par image.
 
+### Intégration continue
+
+Relevé sur GitHub, dépôt public (Linux à 4 coeurs), caches chauds. "Avant" : médiane de 3 passages, tout était lancé à chaque poussée. "Après" : un passage.
+
+| Contrôle | Avant | Après | Quand, désormais |
+| --- | --- | --- | --- |
+| `linux` | 370 s | 216 s | chaque poussée |
+| jeu web et page de jeu | 236 s, en deux travaux | 194 s, en un seul | chaque poussée |
+| Windows | 469 s | inchangé | main, lundi, publication, étiquette |
+| macOS | 457 s | inchangé | main, lundi, publication, étiquette |
+| Android | 575 s | inchangé | main, publication, étiquette |
+| iOS | 953 à 1213 s | inchangé | main, publication, étiquette |
+| Temps de machine par poussée sur une pull request | 35 min | 7 min | |
+| Attente du dernier contrôle d'une pull request | 8 à 10 min | 3 min 36 s | |
+| Coût d'une poussée si le dépôt est privé | 0,56 $ | environ 0,08 $ (estimé) | |
+
+- Caches froids, après un changement de dépendances ou de profil : `linux` 282 à 395 s, web 233 s.
+- Dépôt public : minutes gratuites. Dépôt privé : machines Linux à 2 coeurs, minute à 0,006 $ sous Linux, 0,010 $ sous Windows et 0,062 $ sous macOS. Les 12 $ mensuels du forfait Free couvrent alors environ 130 poussées, passage du lundi compris, contre 21 avant.
+
 ### Bots : coût d'un appel
 
 Machine : Intel Xeon 2,30 GHz, 4 coeurs, 16 Gio, Linux 6.18, natif en release, au repos (charge inférieure à 1). Scénario : 16 parties sur Immense, 4 joueurs de 4 unités, 40 tours au plus, caisses fréquentes, mort subite au tour 4 ou 20, eau, lave, acide, sable, clones, bombes atomiques, retraite de 10 s ; 323 963 appels de `Bot::input` par passe, deux passes.
