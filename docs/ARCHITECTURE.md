@@ -169,6 +169,14 @@ Ordre d'un tick (`Game::step`) : retrait des corps de la grille ; commandes et e
 - Réglages par défaut : carte Moyenne 640x324 (Petite 416x216, Grande 864x432, Immense 1280x648 ; en terrain généré la grille ajoute 320 colonnes de mer : 736x216, 960x324, 1184x432, 1600x648), 4 joueurs au plus, 2 unités chacun, 100 PV (maximum `MAX_HP` = 200), vent et dégâts de chute actifs, caisses Normales, budget de construction illimité.
 - Caisses : tirées au début des tours, larguées par un avion cargo puis parachutées (soin de `CRATE_HEAL` = 25 PV ou une munition, 9 au plus, pour l'unité qui la ramasse). Chaque unité a son propre inventaire, rétabli à chaque manche.
 
+### Menu des armes
+
+Les armes sont rangées en quatre catégories (`WeaponCategory`, `sf-game/src/weapon.rs`) : Tirs, Explosifs, Matières, Outils, soit une ligne de 5 cases chacune. Une case porte un numéro distinct de l'index de l'arme : `menu_weapon` et `menu_slot` (`hud.rs`) passent de l'un à l'autre, et le curseur manette ou clavier désigne une case. `WeaponKind::ALL` garde son ordre (sauvegardes, réseau).
+
+Le menu est centré, sous le bouton Pause, et prend la première de trois tailles qui ne recouvre ni la croix ni les boutons ronds de la manette : cases de 28 unités avec les noms de catégorie, cases de 24 avec les noms, puis cases de 24 avec une icône à la place du nom (colonne de 16). La troisième sert aussi quand aucune ne tient : sur les petits écrans tactiles, le menu recouvre alors la manette, dont les boutons masqués sont désactivés tant qu'il est ouvert.
+
+Le panneau est une carte de l'interface et chaque case un bouton (`button_look`) : accent pour l'arme choisie, survol sous la souris ou le curseur, enfoncé tant que le clic ou le doigt est tenu, grisé sans ombre quand les munitions sont épuisées. Les munitions limitées s'affichent dans une pastille en bas à droite. Seule la case elle-même réagit au clic.
+
 ## Pilule temporelle
 
 La pilule sépare le tour en deux actions jouées depuis le même instant (`time_split.rs`, `TimeSplit` : `First`, `Second`, puis `Choice` en phase `TimeChoice`). Pendant le choix, gauche et droite montrent l'un des deux futurs et le tir le confirme après `TIME_CHOICE_GUARD_TICKS` = 20 ticks ; au bout de `TIME_CHOICE_TICKS` = 600 ticks le futur affiché est gardé.
