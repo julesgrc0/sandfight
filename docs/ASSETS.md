@@ -71,4 +71,4 @@ Chaque preset de `Sfx` décrit un `SynthParams` lu dans `sounds.sfx` (table anal
 
 ## Crédits
 
-La page `/credits` du site liste chaque source (police Pixelify Sans, icônes Lucide, dépendances Rust et web) et la licence de chacune ; chaque projet n'a qu'une entrée, dont `packages` nomme les paquets quand ils portent un autre nom ; `web/src/lib/credits.ts` en est la source et son test échoue si une dépendance directe manque ou si un projet est cité deux fois. Les archives de release ne contiennent plus de fichier de crédits : tout passe par la page.
+La page `/credits` du site liste chaque source (police Pixelify Sans, icônes Lucide, dépendances Rust et web) et la licence de chacune ; chaque projet n'a qu'une entrée, dont `packages` nomme les paquets quand ils portent un autre nom ; `web/src/lib/credits.ts` en est la source et son test échoue si une dépendance directe manque ou si une adresse ou un paquet est cité deux fois. Les archives de release ne contiennent plus de fichier de crédits : tout passe par la page.
