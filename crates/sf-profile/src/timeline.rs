@@ -93,6 +93,12 @@ impl Tree {
                     if ancestors.len() < depth {
                         continue;
                     }
+                    if ancestors
+                        .last()
+                        .is_some_and(|&parent| event.at_ns < tree.nodes[parent].slice.start_ns)
+                    {
+                        continue;
+                    }
                     let index = tree.nodes.len();
                     let is_root = Some(event.name) == root_name;
                     tree.nodes.push(Node {
@@ -273,6 +279,93 @@ impl Timeline {
             start_ns,
             end_ns,
             skipped_frames: tree.skipped_frames,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Event, NameInfo, Shape, Track};
+
+    fn event(at_ns: u64, name: u16, kind: u8, value: u32) -> Event {
+        Event {
+            at_ns,
+            value,
+            name,
+            track: 0,
+            kind,
+        }
+    }
+
+    fn small_recording() -> Recording {
+        let names = [
+            ("image", Shape::Span),
+            ("image.attente", Shape::Span),
+            ("rendu.terrain", Shape::Span),
+            ("simulation.chunks", Shape::Counter),
+            ("simulation.numero", Shape::Mark),
+            ("reseau.blocage", Shape::Interval),
+        ]
+        .into_iter()
+        .map(|(key, shape)| NameInfo {
+            key: key.to_string(),
+            track: Track::IMAGE.0,
+            shape,
+            unit: String::new(),
+        })
+        .collect();
+        let events = (1..=2u32)
+            .flat_map(|number| {
+                let start = u64::from(number) * 1_000;
+                [
+                    event(start, 0, FRAME_START, number),
+                    event(start + 20, 2, 0x20 | SPAN, 10),
+                    event(start + 25, 3, 0x20 | COUNTER, 7),
+                    event(start + 10, 1, 0x10 | SPAN, 30),
+                    event(start + 50, 4, 0x10 | MARK, 1),
+                    event(start + 60, 5, INTERVAL, 40),
+                    event(start + 70, 5, LONG_INTERVAL, 2),
+                    event(start, 0, SPAN, 100),
+                ]
+            })
+            .collect();
+        Recording {
+            names,
+            events,
+            ..Recording::default()
+        }
+    }
+
+    #[test]
+    fn a_child_older_than_its_parent_is_left_out() {
+        let recording = Recording {
+            events: vec![event(5, 1, 0x10, 1), event(10, 1, SPAN, 5)],
+            ..Recording::default()
+        };
+        let timeline = Timeline::of(&recording);
+        assert_eq!(timeline.slices.len(), 1);
+        assert_eq!(timeline.slices[0].start_ns, 10);
+    }
+
+    #[test]
+    fn an_altered_byte_never_panics() {
+        let recording = small_recording();
+        let timeline = Timeline::of(&recording);
+        assert_eq!(timeline.frames.len(), 2);
+        assert_eq!(timeline.slices.len(), 6);
+        assert_eq!(timeline.samples.len(), 2);
+        assert_eq!(timeline.marks.len(), 2);
+        assert_eq!(timeline.intervals.len(), 4);
+        let bytes = recording.encode();
+        for position in 0..bytes.len() {
+            for mask in [0x01, 0x80, 0xFF] {
+                let mut altered = bytes.clone();
+                altered[position] ^= mask;
+                if let Ok(recording) = Recording::parse(&altered) {
+                    Timeline::of(&recording);
+                }
+            }
         }
     }
 }
