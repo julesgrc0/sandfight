@@ -1331,6 +1331,7 @@ impl App {
             || back;
         self.poll_pad();
         self.detect_hardware();
+        self.touch.gather_taps(platform::take_touch_downs());
         self.touch
             .set_zoom_sensitivity(self.settings.zoom_sensitivity);
         if !matches!(

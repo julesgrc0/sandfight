@@ -1,6 +1,7 @@
 use super::ios_rules::{Dismissal, Injection, Key, Silence, SoftKey, Typing, soft_key};
 use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, READY_LINE, window_size};
 use crate::layout::{Insets, Rect};
+use crate::touch::{TouchPoint, remember_tap};
 use raylib::ffi;
 use sdl3_sys::everything::*;
 use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
@@ -22,6 +23,7 @@ static SILENCE: Mutex<Silence> = Mutex::new(Silence::new());
 static DISMISSAL: Mutex<Dismissal> = Mutex::new(Dismissal::new());
 static LAUNCH_LINK: Mutex<Option<String>> = Mutex::new(None);
 static TYPED_TEXT: Mutex<[u8; 8]> = Mutex::new([0; 8]);
+static TOUCH_DOWNS: Mutex<Vec<TouchPoint>> = Mutex::new(Vec::new());
 
 unsafe extern "C" {
     fn glBindFramebuffer(target: u32, framebuffer: u32);
@@ -126,6 +128,21 @@ fn filter_key(event: &SDL_Event) -> bool {
     }
 }
 
+fn remember_touch_down(finger: SDL_TouchFingerEvent) {
+    let (width, height) = unsafe { (ffi::GetScreenWidth(), ffi::GetScreenHeight()) };
+    remember_tap(
+        &mut locked(&TOUCH_DOWNS),
+        TouchPoint {
+            id: finger.fingerID.0 as i32,
+            position: (finger.x * width as f32, finger.y * height as f32),
+        },
+    );
+}
+
+pub fn take_touch_downs() -> Vec<TouchPoint> {
+    std::mem::take(&mut *locked(&TOUCH_DOWNS))
+}
+
 unsafe extern "C" fn filter(_userdata: *mut c_void, event: *mut SDL_Event) -> bool {
     let Some(event) = (unsafe { event.as_mut() }) else {
         return true;
@@ -140,6 +157,7 @@ unsafe extern "C" fn filter(_userdata: *mut c_void, event: *mut SDL_Event) -> bo
             let requested = locked(&KEYBOARD).is_some();
             locked(&DISMISSAL).hidden(requested);
         }
+        SDL_EVENT_FINGER_DOWN => remember_touch_down(unsafe { event.tfinger }),
         SDL_EVENT_FINGER_CANCELED => event.r#type = SDL_EVENT_FINGER_UP.0 as _,
         SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => return filter_key(event),
         SDL_EVENT_TEXT_INPUT => {

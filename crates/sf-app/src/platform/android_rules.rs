@@ -1,4 +1,9 @@
 pub const EVENT_KEY: i32 = 1;
+pub const EVENT_MOTION: i32 = 2;
+const MOTION_ACTION_MASK: i32 = 0xff;
+const MOTION_POINTER_SHIFT: i32 = 8;
+const MOTION_DOWN: i32 = 0;
+const MOTION_POINTER_DOWN: i32 = 5;
 pub const KEY_BACK: i32 = 4;
 pub const ACTION_UP: i32 = 1;
 pub const FLAG_CANCELED: i32 = 0x20;
@@ -40,6 +45,14 @@ pub fn releases_back(action: i32, flags: i32) -> bool {
     action == ACTION_UP && flags & FLAG_CANCELED == 0
 }
 
+pub fn pressed_pointer(action: i32) -> Option<usize> {
+    matches!(
+        action & MOTION_ACTION_MASK,
+        MOTION_DOWN | MOTION_POINTER_DOWN
+    )
+    .then_some(((action >> MOTION_POINTER_SHIFT) & MOTION_ACTION_MASK) as usize)
+}
+
 #[derive(Debug, Default)]
 pub struct Muting {
     saved: Option<f32>,
@@ -64,7 +77,6 @@ mod tests {
 
     const HARDWARE_KEY_A: i32 = 29;
     const BUTTON_A: i32 = 96;
-    const EVENT_MOTION: i32 = 2;
 
     #[test]
     fn keys_go_to_the_game_without_a_focused_field() {
@@ -113,6 +125,17 @@ mod tests {
     #[test]
     fn touches_are_never_filtered() {
         assert_eq!(route(EVENT_MOTION, 0x1002, 0, true), Route::Raylib);
+    }
+
+    #[test]
+    fn only_a_finger_going_down_names_its_pointer() {
+        assert_eq!(pressed_pointer(0), Some(0));
+        assert_eq!(pressed_pointer(5), Some(0));
+        assert_eq!(pressed_pointer(0x0105), Some(1));
+        assert_eq!(pressed_pointer(0x0305), Some(3));
+        for action in [1, 2, 3, 6, 0x0106, 7, 9] {
+            assert_eq!(pressed_pointer(action), None, "{action}");
+        }
     }
 
     #[test]

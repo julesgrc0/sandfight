@@ -11,17 +11,38 @@ pub type Point = (f32, f32);
 const DPAD_SLACK: f32 = 0.6;
 const DPAD_DIGGING_SLACK: f32 = 0.75;
 const FACE_SLACK: f32 = 1.2;
+const BUTTON_SLACK: f32 = 0.35;
 const PINCH_STEP: f32 = 1.25;
 const REAL_INPUT_GRACE_SECONDS: f64 = 1.0;
 const FUSE_COUNT: u8 = 5;
 const ABSORB_SECONDS: f64 = 0.5;
 const PART_COUNT: usize = PadControl::Fuse as usize + 2;
 pub const MOUSE_FINGER: i32 = -1;
+pub const MAX_TOUCH_DOWNS: usize = 8;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TouchPoint {
     pub id: i32,
     pub position: Point,
+}
+
+pub fn with_missed_taps(mut points: Vec<TouchPoint>, downs: Vec<TouchPoint>) -> Vec<TouchPoint> {
+    let present = points.len();
+    for down in downs {
+        match points.iter().position(|point| point.id == down.id) {
+            Some(index) if index < present => {}
+            Some(index) => points[index] = down,
+            None => points.push(down),
+        }
+    }
+    points
+}
+
+pub fn remember_tap(downs: &mut Vec<TouchPoint>, down: TouchPoint) {
+    if downs.len() == MAX_TOUCH_DOWNS {
+        downs.remove(0);
+    }
+    downs.push(down);
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -230,6 +251,15 @@ pub const FACE_CONTROLS: [PadControl; 4] = [
     PadControl::Square,
 ];
 
+fn distance_to_rect(point: Point, rect: &Rect) -> f32 {
+    let beyond = |value: f32, start: i32, length: i32| {
+        (start as f32 - value)
+            .max(value - (start + length) as f32)
+            .max(0.0)
+    };
+    beyond(point.0, rect.x, rect.w).hypot(beyond(point.1, rect.y, rect.h))
+}
+
 fn square_bounds(center: Point, size: f32) -> Rect {
     Rect {
         x: (center.0 - size / 2.0).floor() as i32,
@@ -396,14 +426,22 @@ impl PadLayout {
         {
             return Some(PadHit::Control(control));
         }
+        let unblocked = blocked.is_none_or(|area| !area.contains(point));
         let button = self
             .buttons
             .iter()
-            .filter(|(control, _)| has(PadPart::Button(*control)))
-            .find(|(_, rect)| rect.contains(point))
-            .map(|(control, _)| PadHit::Control(*control));
-        let ring_free =
-            point.1 < self.ring_floor && blocked.is_none_or(|area| !area.contains(point));
+            .filter(|(control, _)| unblocked && has(PadPart::Button(*control)))
+            .filter_map(|(control, rect)| {
+                let distance = if rect.contains(point) {
+                    -1.0
+                } else {
+                    distance_to_rect(point, rect)
+                };
+                (distance <= rect.h as f32 * BUTTON_SLACK).then_some((*control, distance))
+            })
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(control, _)| PadHit::Control(control));
+        let ring_free = point.1 < self.ring_floor && unblocked;
         button.or_else(|| {
             (digging && ring_free && has(PadPart::Dpad))
                 .then(|| self.dpad.state_at(point, DPAD_DIGGING_SLACK, digging))
@@ -475,8 +513,42 @@ impl TouchFrame {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum PreciseLock {
+    #[default]
+    Free,
+    Locking {
+        aimed: bool,
+    },
+    Locked,
+    Unlocking,
+}
+
+impl PreciseLock {
+    fn next(self, held: bool, newly: bool, aiming: bool) -> PreciseLock {
+        match self {
+            PreciseLock::Free if newly => PreciseLock::Locking { aimed: aiming },
+            PreciseLock::Free => PreciseLock::Free,
+            PreciseLock::Locking { aimed } if held => PreciseLock::Locking {
+                aimed: aimed || aiming,
+            },
+            PreciseLock::Locking { aimed: true } => PreciseLock::Free,
+            PreciseLock::Locking { aimed: false } => PreciseLock::Locked,
+            PreciseLock::Locked if newly => PreciseLock::Unlocking,
+            PreciseLock::Locked => PreciseLock::Locked,
+            PreciseLock::Unlocking if held => PreciseLock::Unlocking,
+            PreciseLock::Unlocking => PreciseLock::Free,
+        }
+    }
+
+    fn active(self) -> bool {
+        matches!(self, PreciseLock::Locking { .. } | PreciseLock::Locked)
+    }
+}
+
 #[derive(Default)]
 pub struct TouchTracker {
+    precise: PreciseLock,
     pad_fingers: Vec<i32>,
     field_fingers: Vec<i32>,
     positions: HashMap<i32, Point>,
@@ -551,6 +623,7 @@ impl TouchTracker {
         } else {
             self.previous_controls.clear();
             self.previous_actions.clear();
+            self.precise = PreciseLock::Free;
         }
         frame.field = self.read_field();
         frame
@@ -580,16 +653,34 @@ impl TouchTracker {
                 _ => {}
             }
         }
+        let newly = |control: PadControl, previous: &[PadControl]| {
+            controls.contains(&control) && !previous.contains(&control)
+        };
+        self.precise = if context
+            .layout
+            .shown
+            .contains(PadPart::Button(PadControl::L2))
+        {
+            self.precise.next(
+                controls.contains(&PadControl::L2),
+                newly(PadControl::L2, &self.previous_controls),
+                dpad.up || dpad.down,
+            )
+        } else {
+            PreciseLock::Free
+        };
+        let mut held = controls.clone();
+        held.retain(|control| *control != PadControl::L2);
+        if self.precise.active() {
+            held.push(PadControl::L2);
+        }
         let mut down = dpad.actions();
-        down.extend(controls.iter().filter_map(|control| control.action()));
+        down.extend(held.iter().filter_map(|control| control.action()));
         let mut pressed: Vec<Action> = down
             .iter()
             .copied()
             .filter(|action| !self.previous_actions.contains(action))
             .collect();
-        let newly = |control: PadControl, previous: &[PadControl]| {
-            controls.contains(&control) && !previous.contains(&control)
-        };
         if newly(PadControl::Fuse, &self.previous_controls) {
             pressed.push(fuse_action(next_fuse(context.fuse_seconds)));
         }
@@ -598,7 +689,7 @@ impl TouchTracker {
         self.previous_controls.clone_from(&controls);
         frame.actions_down = down;
         frame.actions_pressed = pressed;
-        frame.held_controls = controls;
+        frame.held_controls = held;
         frame.dpad = dpad;
     }
 
@@ -756,6 +847,9 @@ pub fn real_input_used(frame: &FrameInput) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::controls::BattleControls;
+    use crate::test_game::game_in_action;
+    use sf_game::{Game, Motion, PRECISE_AIM_TICKS, Unit};
 
     const SCREEN: (i32, i32) = (844, 390);
     const TOP: i32 = 22;
@@ -1728,5 +1822,280 @@ mod tests {
             down,
             pressed,
         }
+    }
+
+    fn rect_of(layout: &PadLayout, control: PadControl) -> Rect {
+        layout
+            .buttons
+            .iter()
+            .find(|(candidate, _)| *candidate == control)
+            .unwrap()
+            .1
+    }
+
+    fn hit_control(layout: &PadLayout, x: i32, y: i32) -> Option<PadHit> {
+        layout.hit((x as f32, y as f32), None, false)
+    }
+
+    #[test]
+    fn shoulder_buttons_forgive_a_near_miss() {
+        let layout = layout();
+        for control in [PadControl::L1, PadControl::R1] {
+            let rect = rect_of(&layout, control);
+            let expected = Some(PadHit::Control(control));
+            let (cx, cy) = (rect.x + rect.w / 2, rect.y + rect.h / 2);
+            assert_eq!(hit_control(&layout, cx, rect.y - 8), expected);
+            assert_eq!(hit_control(&layout, rect.x - 8, cy), expected);
+            assert_eq!(hit_control(&layout, rect.x + rect.w + 8, cy), expected);
+        }
+        let l2 = rect_of(&layout, PadControl::L2);
+        let expected = Some(PadHit::Control(PadControl::L2));
+        let (cx, cy) = (l2.x + l2.w / 2, l2.y + l2.h / 2);
+        assert_eq!(hit_control(&layout, cx, l2.y + l2.h + 8), expected);
+        assert_eq!(hit_control(&layout, l2.x + l2.w + 8, cy), expected);
+    }
+
+    #[test]
+    fn the_nearest_button_wins_and_the_inside_always_does() {
+        let layout = layout();
+        let l1 = rect_of(&layout, PadControl::L1);
+        let l2 = rect_of(&layout, PadControl::L2);
+        let x = l1.x + l1.w / 2;
+        let above = Some(PadHit::Control(PadControl::L1));
+        let below = Some(PadHit::Control(PadControl::L2));
+        assert_eq!(hit_control(&layout, x, l1.y + l1.h + 2), above);
+        assert_eq!(hit_control(&layout, x, l2.y - 2), below);
+        assert_eq!(hit_control(&layout, x, l2.y + 1), below);
+        assert_eq!(hit_control(&layout, x, l1.y + l1.h - 1), above);
+    }
+
+    #[test]
+    fn far_from_every_button_is_the_field() {
+        let layout = layout();
+        let l1 = rect_of(&layout, PadControl::L1);
+        let y = l1.y + l1.h / 2;
+        assert_eq!(hit_control(&layout, l1.x + l1.w + 20, y), None);
+        assert_eq!(hit_control(&layout, SCREEN.0 / 2, SCREEN.1 / 2), None);
+    }
+
+    #[test]
+    fn the_margin_of_a_button_stops_at_an_open_menu() {
+        let layout = layout();
+        let l1 = rect_of(&layout, PadControl::L1);
+        let menu = Rect {
+            x: l1.x + l1.w + 1,
+            y: l1.y,
+            w: 100,
+            h: 100,
+        };
+        let point = ((menu.x + 4) as f32, (l1.y + l1.h / 2) as f32);
+        assert_eq!(layout.hit(point, Some(&menu), false), None);
+    }
+
+    fn tap_at(layout: &PadLayout, id: i32, control: PadControl) -> TouchPoint {
+        let point = at(layout, control);
+        touch(id, point.0, point.1)
+    }
+
+    fn precise(frame: &TouchFrame) -> (usize, usize) {
+        (
+            frame
+                .actions_down
+                .iter()
+                .filter(|action| **action == Action::Precise)
+                .count(),
+            frame
+                .held_controls
+                .iter()
+                .filter(|control| **control == PadControl::L2)
+                .count(),
+        )
+    }
+
+    #[test]
+    fn a_tap_locks_precise_and_the_next_one_unlocks_it() {
+        let layout = layout();
+        let l2 = tap_at(&layout, 1, PadControl::L2);
+        let mut tracker = TouchTracker::default();
+        let first = run(&mut tracker, &layout, &[l2]);
+        assert_eq!(precise(&first), (1, 1));
+        assert_eq!(first.actions_pressed, [Action::Precise]);
+        assert_eq!(precise(&run(&mut tracker, &layout, &[l2])), (1, 1));
+        for _ in 0..3 {
+            let idle = run(&mut tracker, &layout, &[]);
+            assert_eq!(precise(&idle), (1, 1));
+            assert!(idle.actions_pressed.is_empty());
+        }
+        let again = run(&mut tracker, &layout, &[tap_at(&layout, 2, PadControl::L2)]);
+        assert_eq!(precise(&again), (0, 0));
+        assert_eq!(precise(&run(&mut tracker, &layout, &[])), (0, 0));
+    }
+
+    #[test]
+    fn a_locking_press_that_aimed_unlocks_on_release() {
+        let layout = layout();
+        let l2 = tap_at(&layout, 1, PadControl::L2);
+        for (dx, dy, kept) in [(0.0, -0.4, 0), (0.0, 0.4, 0), (-0.4, 0.0, 1), (0.4, 0.0, 1)] {
+            let point = off_center(&layout, dx, dy);
+            let mut tracker = TouchTracker::default();
+            run(&mut tracker, &layout, &[l2]);
+            let both = run(&mut tracker, &layout, &[l2, touch(2, point.0, point.1)]);
+            assert_eq!(precise(&both), (1, 1));
+            run(&mut tracker, &layout, &[l2]);
+            let released = run(&mut tracker, &layout, &[]);
+            assert_eq!(precise(&released), (kept, kept), "{dx} {dy}");
+        }
+    }
+
+    #[test]
+    fn aiming_after_the_release_keeps_the_lock() {
+        let layout = layout();
+        let up = off_center(&layout, 0.0, -0.4);
+        let mut tracker = TouchTracker::default();
+        run(&mut tracker, &layout, &[tap_at(&layout, 1, PadControl::L2)]);
+        run(&mut tracker, &layout, &[]);
+        run(&mut tracker, &layout, &[touch(2, up.0, up.1)]);
+        assert_eq!(precise(&run(&mut tracker, &layout, &[])), (1, 1));
+    }
+
+    #[test]
+    fn the_lock_falls_with_the_button_or_the_pad() {
+        let layout = layout();
+        let mut hidden = layout.clone();
+        hidden.shown = parts_of(&[PadPart::Dpad]);
+        let locked = || {
+            let mut tracker = TouchTracker::default();
+            run(&mut tracker, &layout, &[tap_at(&layout, 1, PadControl::L2)]);
+            assert_eq!(precise(&run(&mut tracker, &layout, &[])), (1, 1));
+            tracker
+        };
+        let mut tracker = locked();
+        assert_eq!(precise(&run(&mut tracker, &hidden, &[])), (0, 0));
+        assert_eq!(precise(&run(&mut tracker, &layout, &[])), (0, 0));
+        let mut tracker = locked();
+        assert_eq!(precise(&tracker.update(&[], None)), (0, 0));
+        assert_eq!(precise(&run(&mut tracker, &layout, &[])), (0, 0));
+    }
+
+    struct Battle {
+        layout: PadLayout,
+        tracker: TouchTracker,
+        controls: BattleControls,
+        game: Game,
+    }
+
+    impl Battle {
+        fn new() -> Battle {
+            let game = game_in_action();
+            let mut controls = BattleControls::new();
+            controls.input(&FrameInput::default(), None, &game);
+            Battle {
+                layout: layout(),
+                tracker: TouchTracker::default(),
+                controls,
+                game,
+            }
+        }
+
+        fn frame(&mut self, points: &[TouchPoint]) -> FrameInput {
+            let mut frame = FrameInput::default();
+            run(&mut self.tracker, &self.layout, points).apply(&mut frame);
+            let input = self.controls.input(&frame, None, &self.game);
+            self.game.step(&input);
+            frame
+        }
+
+        fn unit(&self) -> &Unit {
+            &self.game.units()[usize::from(self.game.active_unit().unwrap())]
+        }
+
+        fn aim_gained(&mut self, ticks: u32) -> i32 {
+            let up = off_center(&self.layout, 0.0, -0.4);
+            let before = self.unit().aim_degrees;
+            for _ in 0..ticks {
+                self.frame(&[touch(7, up.0, up.1)]);
+            }
+            self.unit().aim_degrees - before
+        }
+    }
+
+    #[test]
+    fn a_tapped_precise_slows_the_aim_in_the_game() {
+        let ticks = 5 * PRECISE_AIM_TICKS;
+        let coarse = Battle::new().aim_gained(ticks);
+        let mut battle = Battle::new();
+        let l2 = tap_at(&battle.layout, 1, PadControl::L2);
+        battle.frame(&[l2]);
+        battle.frame(&[]);
+        let fine = battle.aim_gained(ticks);
+        assert_eq!(coarse, ticks as i32);
+        assert_eq!(fine * PRECISE_AIM_TICKS as i32, coarse);
+    }
+
+    fn quick_tap(layout: &PadLayout, control: PadControl) -> Vec<TouchPoint> {
+        with_missed_taps(Vec::new(), vec![tap_at(layout, 1, control)])
+    }
+
+    #[test]
+    fn a_quick_tap_on_jump_throws_the_unit_in_the_air() {
+        let mut battle = Battle::new();
+        assert_ne!(battle.unit().motion, Motion::Airborne);
+        let tap = quick_tap(&battle.layout, PadControl::Circle);
+        assert_eq!(battle.frame(&tap).actions_pressed, [Action::Jump]);
+        let next = battle.frame(&[]);
+        assert!(next.actions_pressed.is_empty() && next.actions_down.is_empty());
+        let airborne = (0..30).any(|_| {
+            battle.frame(&[]);
+            battle.unit().motion == Motion::Airborne
+        });
+        assert!(airborne);
+    }
+
+    #[test]
+    fn quick_taps_on_plus_and_minus_step_the_zoom_once() {
+        for (control, steps) in [(PadControl::R1, 1), (PadControl::L1, -1)] {
+            let mut battle = Battle::new();
+            let tap = quick_tap(&battle.layout, control);
+            let pressed = battle.frame(&tap);
+            assert_eq!(battle.controls.zoom_steps(&pressed), steps);
+            let next = battle.frame(&[]);
+            assert_eq!(battle.controls.zoom_steps(&next), 0);
+            assert!(next.actions_down.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_quick_tap_on_the_field_clicks_for_one_frame() {
+        let mut battle = Battle::new();
+        let centre = touch(3, 422.0, 195.0);
+        let tap = with_missed_taps(Vec::new(), vec![centre]);
+        let frame = battle.frame(&tap);
+        assert!(frame.left_pressed && frame.left_down);
+        let next = battle.frame(&[]);
+        assert!(!next.left_pressed && !next.left_down);
+    }
+
+    #[test]
+    fn missed_taps_are_added_once_and_the_last_one_wins() {
+        let held = touch(1, 10.0, 10.0);
+        let downs = vec![
+            touch(1, 50.0, 50.0),
+            touch(2, 20.0, 20.0),
+            touch(2, 30.0, 30.0),
+        ];
+        assert_eq!(
+            with_missed_taps(vec![held], downs),
+            [held, touch(2, 30.0, 30.0)]
+        );
+    }
+
+    #[test]
+    fn only_the_latest_taps_are_remembered() {
+        let mut downs = Vec::new();
+        for id in 0..12 {
+            remember_tap(&mut downs, touch(id, 0.0, 0.0));
+        }
+        let ids: Vec<i32> = downs.iter().map(|down| down.id).collect();
+        assert_eq!(ids, (4..12).collect::<Vec<_>>());
     }
 }
