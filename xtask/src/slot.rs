@@ -115,6 +115,10 @@ pub fn slots(primary: &Path) -> Result<Vec<Slot>> {
 
 pub fn open(from: &Path, branch: &str, base: &str) -> Result<PathBuf> {
     let primary = primary_checkout(from)?;
+    let checked = read(git(&primary).args(["check-ref-format", "--branch", branch]));
+    if checked.ok().as_deref() != Some(branch) {
+        bail!("nom de branche invalide : {branch}");
+    }
     let _guard = lock_slots(&primary)?;
     read(git(&primary).args(["worktree", "prune"]))?;
     let all = slots(&primary)?;
@@ -566,6 +570,20 @@ mod tests {
         fs::remove_dir_all(&first).unwrap();
         let again = open(&root, "a", "HEAD").unwrap();
         assert_eq!(real(&again), real(&slot_path(&root, 2)));
+        cleanup(&root);
+    }
+
+    #[test]
+    fn an_invalid_branch_name_creates_no_slot() {
+        let root = sandbox("invalid");
+        read(git(&root).args(["switch", "-c", "other"])).unwrap();
+        read(git(&root).args(["switch", "main"])).unwrap();
+        for name in ["--help", "a..b", "@{-1}"] {
+            let error = open(&root, name, "HEAD").unwrap_err().to_string();
+            assert_eq!(error, format!("nom de branche invalide : {name}"));
+            assert!(slots(&root).unwrap().is_empty(), "{name}");
+            assert!(!root.join(".worktrees").exists(), "{name}");
+        }
         cleanup(&root);
     }
 
