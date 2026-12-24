@@ -191,6 +191,7 @@ fn artillery_job(game: &Game, level: BotLevel) -> Option<PlanJob> {
         spotted: false,
         posture: Posture::default(),
         recent: [0; WeaponKind::COUNT],
+        banned: Default::default(),
     };
     PlanJob::new(game, level, Personality::Artilleur, options)
 }
@@ -1211,6 +1212,7 @@ fn planner_for<'a>(
         candidates: Vec::new(),
         best_any: None,
         burrow: None,
+        banned: Default::default(),
     }
 }
 
@@ -2560,6 +2562,29 @@ fn a_fresh_bot_lets_go_of_a_rope_it_did_not_throw() {
         }
         assert!(duel.game.rope().is_none(), "{level:?}");
     }
+}
+
+#[test]
+fn a_banned_shot_leaves_room_for_another() {
+    let duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 260, y: 0 },
+        ammo_of(&[(WeaponKind::Rocket, -1), (WeaponKind::Grenade, 3)]),
+        100,
+    );
+    let world = duel.game.world().clone();
+    let env = Environment::new(&duel.game, &world);
+    let mut planner = planner_for(&env, &duel, 100_000, None);
+    planner.banned[WeaponKind::Rocket.index()][Facing::Right as usize] = true;
+    planner.collect(true);
+    let (shots, _) = planner.finish();
+    assert!(shots.iter().any(|shot| shot.weapon == WeaponKind::Grenade));
+    assert!(
+        shots
+            .iter()
+            .all(|shot| shot.weapon != WeaponKind::Rocket || shot.facing != Facing::Right)
+    );
 }
 
 #[test]

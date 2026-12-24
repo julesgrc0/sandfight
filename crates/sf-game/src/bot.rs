@@ -2,7 +2,7 @@ use crate::bot_forecast::{FORECAST_MAX_TICKS, Run, endangers};
 use crate::bot_grapple::Swing;
 use crate::bot_memory::Memory;
 use crate::bot_persona::Personality;
-use crate::bot_planner::{PlanJob, PlanOptions, kill_score, shot_is_safe};
+use crate::bot_planner::{Banned, PlanJob, PlanOptions, kill_score, shot_is_safe};
 use crate::bot_terrain::{
     Environment, LANDING_MAX_TICKS, Threat, TimedBlast, distance, facing_button, flood_outlook,
 };
@@ -280,7 +280,7 @@ struct TurnState {
     fatal_replans: u32,
     turning: u32,
     letting_go: bool,
-    banned: Vec<(WeaponKind, Facing)>,
+    banned: Banned,
     judgement: Option<Judgement>,
     wind_forced: bool,
     stage: Option<TimeStage>,
@@ -829,6 +829,7 @@ impl Bot {
                     .opponents
                     .posture(self.personality.traits().cover, game),
                 recent: self.log.occurrences(),
+                banned: self.turn.banned,
             };
             self.turn.job = PlanJob::new(game, self.level, self.personality, options);
             if self.turn.job.is_none() {
@@ -962,7 +963,7 @@ impl Bot {
             return self.end_turn();
         }
         self.turn.fatal_replans += 1;
-        self.turn.banned.push((shot.weapon, shot.facing));
+        self.turn.banned[shot.weapon.index()][shot.facing as usize] = true;
         self.turn.wind_forced = true;
         self.turn.replanned = true;
         self.restart_planning();
@@ -973,7 +974,7 @@ impl Bot {
 
     fn give_up_turning(&mut self, shot: &ShotPlan) -> TickInput {
         self.turn.turning = 0;
-        self.turn.banned.push((shot.weapon, shot.facing));
+        self.turn.banned[shot.weapon.index()][shot.facing as usize] = true;
         self.restart_planning();
         self.turn.thinking_since = self.turn.action_ticks;
         self.state = BotState::Assess;
@@ -1087,10 +1088,6 @@ impl Bot {
         {
             avoid_repeat(&mut plans, first);
         }
-        plans.retain(|plan| {
-            plan.shot
-                .is_none_or(|shot| !self.turn.banned.contains(&(shot.weapon, shot.facing)))
-        });
         if plans.is_empty() {
             return None;
         }

@@ -144,6 +144,8 @@ fn plan_of(
     }
 }
 
+pub(crate) type Banned = [[bool; 2]; WeaponKind::COUNT];
+
 #[derive(Copy, Clone)]
 pub(crate) struct PlanOptions {
     pub wind_known: bool,
@@ -155,9 +157,11 @@ pub(crate) struct PlanOptions {
     pub spotted: bool,
     pub posture: Posture,
     pub recent: [u32; WeaponKind::COUNT],
+    pub banned: Banned,
 }
 
 pub(crate) struct PlanJob {
+    banned: Banned,
     recent: [u32; WeaponKind::COUNT],
     wounded: bool,
     burrow: Option<TurnPlan>,
@@ -223,6 +227,7 @@ impl PlanJob {
             spotted,
             posture,
             recent,
+            banned,
         } = options;
         let traits = personality.traits();
         let active = game.active_unit()?;
@@ -302,6 +307,7 @@ impl PlanJob {
             ammo[weapon.index()] = game.ammo(active, weapon);
         }
         Some(PlanJob {
+            banned,
             recent,
             wounded: shooter.hp * 100 < environment.unit_hp * traits.low_health_percent,
             burrow: None,
@@ -377,6 +383,7 @@ impl PlanJob {
             candidates: Vec::new(),
             best_any: None,
             burrow: None,
+            banned: self.banned,
         };
         let waiting = destination
             .reach
@@ -689,6 +696,7 @@ pub(crate) struct Planner<'a> {
     pub(crate) candidates: Vec<ShotPlan>,
     pub(crate) best_any: Option<ShotPlan>,
     pub(crate) burrow: Option<ShotPlan>,
+    pub(crate) banned: Banned,
 }
 
 impl Planner<'_> {
@@ -858,6 +866,7 @@ impl Planner<'_> {
         let cost = 1 + aim_ticks + plan.power_ticks + swing_ticks + COMMAND_TICKS;
         cost + TURN_MARGIN_TICKS <= self.time_left
             && can_turn(&self.shooter, self.env.world, plan.facing)
+            && !self.banned[plan.weapon.index()][plan.facing as usize]
     }
 
     pub(crate) fn trapped(&self) -> bool {
@@ -1571,6 +1580,7 @@ pub(crate) fn shot_is_safe(game: &Game, shot: &ShotPlan) -> bool {
         candidates: Vec::new(),
         best_any: None,
         burrow: None,
+        banned: Banned::default(),
     };
     planner.is_safe_shot(shot)
 }
