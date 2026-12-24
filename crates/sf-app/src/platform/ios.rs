@@ -1,4 +1,4 @@
-use super::ios_rules::{Injection, Key, Silence, SoftKey, Typing, soft_key};
+use super::ios_rules::{Dismissal, Injection, Key, Silence, SoftKey, Typing, soft_key};
 use super::{Hardware, NativeField, NativeText, PUBLIC_PLAY_URL, READY_LINE, window_size};
 use crate::layout::{Insets, Rect};
 use raylib::ffi;
@@ -19,6 +19,7 @@ static ENTRY: OnceLock<fn()> = OnceLock::new();
 static KEYBOARD: Mutex<Option<Rect>> = Mutex::new(None);
 static TYPING: Mutex<Typing> = Mutex::new(Typing::new());
 static SILENCE: Mutex<Silence> = Mutex::new(Silence::new());
+static DISMISSAL: Mutex<Dismissal> = Mutex::new(Dismissal::new());
 static LAUNCH_LINK: Mutex<Option<String>> = Mutex::new(None);
 static TYPED_TEXT: Mutex<[u8; 8]> = Mutex::new([0; 8]);
 
@@ -135,6 +136,10 @@ unsafe extern "C" fn filter(_userdata: *mut c_void, event: *mut SDL_Event) -> bo
     match SDL_EventType(unsafe { event.r#type } as _) {
         SDL_EVENT_WILL_ENTER_BACKGROUND | SDL_EVENT_DID_ENTER_BACKGROUND => set_suspended(true),
         SDL_EVENT_DID_ENTER_FOREGROUND => set_suspended(false),
+        SDL_EVENT_SCREEN_KEYBOARD_HIDDEN => {
+            let requested = locked(&KEYBOARD).is_some();
+            locked(&DISMISSAL).hidden(requested);
+        }
         SDL_EVENT_FINGER_CANCELED => event.r#type = SDL_EVENT_FINGER_UP.0 as _,
         SDL_EVENT_KEY_DOWN | SDL_EVENT_KEY_UP => return filter_key(event),
         SDL_EVENT_TEXT_INPUT => {
@@ -234,6 +239,9 @@ pub fn set_keyboard(field: Option<Rect>) {
         }
         std::mem::replace(&mut *current, field)
     };
+    if field.is_none() || previous.is_none() {
+        locked(&DISMISSAL).clear();
+    }
     let window = window();
     let Some(field) = field else {
         locked(&TYPING).clear();
@@ -250,6 +258,10 @@ pub fn set_keyboard(field: Option<Rect>) {
     if previous.is_none() {
         start_typing(window);
     }
+}
+
+pub fn take_keyboard_dismissed() -> bool {
+    locked(&DISMISSAL).take()
 }
 
 pub fn typing() -> bool {

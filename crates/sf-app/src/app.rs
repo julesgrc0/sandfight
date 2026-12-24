@@ -1702,6 +1702,9 @@ impl App {
     }
 
     fn frame_join_form(&mut self) {
+        if platform::take_keyboard_dismissed() {
+            self.join_editing = None;
+        }
         let native = self.coarse && platform::text_fields_available();
         if native {
             self.join_editing = None;

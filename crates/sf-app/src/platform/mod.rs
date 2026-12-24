@@ -45,7 +45,14 @@ fn write_ready() {
 }
 
 #[cfg(target_os = "ios")]
-pub use ios::{begin_frame, launch, paste_text, set_keyboard, typing, watch_window};
+pub use ios::{
+    begin_frame, launch, paste_text, set_keyboard, take_keyboard_dismissed, typing, watch_window,
+};
+
+#[cfg(not(target_os = "ios"))]
+pub fn take_keyboard_dismissed() -> bool {
+    false
+}
 
 #[cfg(not(target_os = "ios"))]
 pub fn paste_text() -> Option<String> {

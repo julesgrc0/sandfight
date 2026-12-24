@@ -83,6 +83,28 @@ impl Typing {
     }
 }
 
+pub struct Dismissal {
+    pending: bool,
+}
+
+impl Dismissal {
+    pub const fn new() -> Dismissal {
+        Dismissal { pending: false }
+    }
+
+    pub fn hidden(&mut self, requested: bool) {
+        self.pending |= requested;
+    }
+
+    pub fn clear(&mut self) {
+        self.pending = false;
+    }
+
+    pub fn take(&mut self) -> bool {
+        std::mem::take(&mut self.pending)
+    }
+}
+
 pub struct Silence {
     saved: Option<f32>,
 }
@@ -167,6 +189,19 @@ mod tests {
         for scancode in [4, 40, 42] {
             assert_eq!(soft_key(1, scancode), SoftKey::Pass, "{scancode}");
         }
+    }
+
+    #[test]
+    fn a_keyboard_closed_by_the_system_is_reported_once() {
+        let mut dismissal = Dismissal::new();
+        dismissal.hidden(false);
+        assert!(!dismissal.take());
+        dismissal.hidden(true);
+        assert!(dismissal.take());
+        assert!(!dismissal.take());
+        dismissal.hidden(true);
+        dismissal.clear();
+        assert!(!dismissal.take());
     }
 
     #[test]
