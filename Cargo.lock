@@ -2715,6 +2715,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf-profile"
+version = "0.1.0"
+
+[[package]]
 name = "sf-session"
 version = "0.1.0"
 dependencies = [

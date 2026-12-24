@@ -18,6 +18,7 @@ sf-net = { path = "crates/sf-net" }
 sf-session = { path = "crates/sf-session" }
 sf-assets = { path = "crates/sf-assets" }
 sf-signal = { path = "crates/sf-signal" }
+sf-profile = { path = "crates/sf-profile" }
 raylib = "6.0.0"
 raylib-sys = "=6.0.0"
 sdl3-sys = { version = "=0.7.4", default-features = false, features = ["link-framework"] }
@@ -71,6 +72,9 @@ opt-level = 3
 opt-level = 3
 
 [profile.dev.package.sf-game]
+opt-level = 3
+
+[profile.dev.package.sf-profile]
 opt-level = 3
 
 [profile.release]
