@@ -1,6 +1,7 @@
 use crate::bindings::ALL_ACTIONS;
 use crate::chat_table::table;
 use crate::compact_plan::{compact_plan, grid};
+use crate::dialog::{LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, link_question_layout};
 use crate::fit::{choices_fit_side_by_side, fit_text, selector_value_width};
 use crate::general_settings::GENERAL_OPTIONS;
 use crate::graphics::{PRESETS, options};
@@ -317,6 +318,17 @@ fn compact_screen_labels_fit_their_boxes() {
         join.take();
         let (_, paste) = join_code_row(&join.take(), &metrics);
         audit.check(&at("paste"), "Coller", paste.w - iconed, paste.h);
+        let text = audit.font.height() as i32 * scale;
+        let question = link_question_layout(screen, &metrics, text);
+        let title = question.title;
+        audit.check(&at("link question"), LINK_QUESTION, title.w, title.h);
+        for (button, label) in question
+            .buttons
+            .iter()
+            .zip([LINK_QUESTION_JOIN, LINK_QUESTION_STAY])
+        {
+            audit.check(&at("link answer"), label, button.w - plain, button.h);
+        }
         audit.check(&at("back"), "Retour", plan.back.w - iconed, plan.back.h);
         for label in ["Lancer", "Valider"] {
             audit.check(&at("action"), label, action.w - iconed, action.h);

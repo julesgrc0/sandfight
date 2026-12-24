@@ -21,6 +21,9 @@ use crate::dev::session::DevSession;
 use crate::dev::sound_view::SoundEvent;
 use crate::dev::source::SpriteSource;
 use crate::dev::sprite_view::{FrameContext, LeaveChoice, ViewEvent, draw_leave_dialog};
+use crate::dialog::{
+    LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, draw_choice_dialog, link_question_layout,
+};
 use crate::draw_stats::{self, Category, CountingDraw};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
@@ -49,9 +52,11 @@ use crate::layout::{
     GestureStep, Insets, Layout, PanelGesture, PanelView, Rect as ViewRect, STATS_SIZE,
     ScrollbarGrab, inset_layout, layout, ui_scale, wheel_scroll,
 };
+use crate::links::{LinkChoice, Room, link_busy, link_choice, link_entry};
 use crate::liquids::LiquidTints;
 use crate::look::Look;
 use crate::match_source::MatchSource;
+use crate::menu_plan::MenuMetrics;
 use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
 use crate::online::{
@@ -103,6 +108,7 @@ use crate::ui::{
 };
 use crate::volume::Volume;
 use crate::weather::{Weather, WeatherKind};
+use crate::widget_style::Emphasis;
 use crate::zoom_sensitivity::{ZoomAccumulator, zoom_amount};
 use raylib::prelude::*;
 use sf_assets::skin::Skin;
@@ -112,6 +118,7 @@ use sf_game::BuildCanvas;
 use sf_game::{
     Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TickInput, TimeStage, WIND_MAX,
 };
+use sf_net::SignalingServer;
 use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
@@ -530,6 +537,8 @@ pub struct App {
     join_code: String,
     join_name: String,
     join_editing: Option<usize>,
+    room: Option<Room>,
+    link_question: Option<sf_net::JoinLink>,
     native_focus: Option<usize>,
     native_fields: Option<String>,
     skin_previews: SkinPreviews,
@@ -661,6 +670,8 @@ impl App {
             join_code: String::with_capacity(JOIN_TEXT_CAPACITY),
             join_name: player_name_buffer(),
             join_editing: None,
+            room: None,
+            link_question: None,
             native_focus: None,
             native_fields: None,
             skin_previews: SkinPreviews::new(),
@@ -901,6 +912,7 @@ impl App {
     }
 
     fn leave_online(&mut self) {
+        self.room = None;
         if let Some(mut online) = self.online.take() {
             online.leave();
         }
@@ -911,7 +923,9 @@ impl App {
 
     fn open_host_lobby(&mut self) {
         let code = net_backend::new_room_code();
-        let transport = net_backend::host_transport(code.clone(), net_backend::default_server());
+        let server = net_backend::default_server();
+        self.room = Some((code.clone(), server.clone()));
+        let transport = net_backend::host_transport(code.clone(), server);
         let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
         let name = join_form_state("", &self.join_name).name;
         self.online = Some(OnlineMatch::host(
@@ -967,16 +981,43 @@ impl App {
         else {
             return;
         };
+        if !IS_MOBILE {
+            self.enter_link(&link, LinkChoice::Join);
+            return;
+        }
+        let busy = link_busy(&self.screen, self.run.is_some(), self.online.is_some());
+        let server = net_backend::default_server();
+        match link_choice(&link, self.room.as_ref(), busy, &server) {
+            LinkChoice::Nothing => self.link_question = None,
+            LinkChoice::Ask => {
+                self.link_question = Some(link);
+                self.nav_screen = None;
+            }
+            choice => self.enter_link(&link, choice),
+        }
+    }
+
+    fn enter_link(&mut self, link: &sf_net::JoinLink, choice: LinkChoice) {
+        self.link_question = None;
         self.leave_online();
         self.end_playground();
-        self.open_join_link(&link);
+        if choice == LinkChoice::Prefill {
+            self.fill_join_form(link);
+        } else {
+            self.open_join_link(link);
+        }
+    }
+
+    fn fill_join_form(&mut self, link: &sf_net::JoinLink) {
+        self.restart_screen_clock();
+        self.screen = Screen::JoinForm;
+        self.join_editing = None;
+        self.join_code.clear();
+        self.join_code.push_str(&link.to_sf_url());
     }
 
     pub fn open_join_link(&mut self, link: &sf_net::JoinLink) {
-        self.restart_screen_clock();
-        self.screen = Screen::JoinForm;
-        self.join_code.clear();
-        self.join_code.push_str(&link.to_sf_url());
+        self.fill_join_form(link);
         if self.start_join() {
             self.dispatch(ScreenEvent::JoinOnline);
         }
@@ -987,6 +1028,12 @@ impl App {
         let Some(link) = state.link else {
             return false;
         };
+        let server = link
+            .signaling
+            .as_deref()
+            .and_then(|spec| SignalingServer::parse(spec).ok())
+            .unwrap_or_else(net_backend::default_server);
+        self.room = Some((link.code.clone(), server));
         let transport = net_backend::join_transport(&link, &state.name);
         self.online = Some(OnlineMatch::join(
             transport,
@@ -1240,10 +1287,11 @@ impl App {
     }
 
     fn update_backdrop(&mut self) {
-        let shown = !matches!(
-            self.screen,
-            Screen::Sandbox | Screen::Build | Screen::Battle
-        );
+        let shown = self.link_question.is_some()
+            || !matches!(
+                self.screen,
+                Screen::Sandbox | Screen::Build | Screen::Battle
+            );
         if shown {
             let graphics = self.settings.graphics;
             let frame_seconds = self.rl.get_frame_time();
@@ -1294,6 +1342,7 @@ impl App {
             self.commit_settings();
         }
         match self.screen.clone() {
+            _ if self.link_question.is_some() => self.frame_link_question(),
             Screen::Menu => self.frame_menu(),
             Screen::PlayMenu => self.frame_play_menu(),
             Screen::OnlineMenu => self.frame_online_menu(),
@@ -1318,7 +1367,7 @@ impl App {
             Screen::ClientLobby => self.frame_client_lobby(),
             Screen::Failed(reason) => self.frame_failed(&reason),
         }
-        if self.screen != Screen::JoinForm {
+        if self.screen != Screen::JoinForm || self.link_question.is_some() {
             self.hide_native_fields();
             platform::set_keyboard(None);
         }
@@ -1332,8 +1381,9 @@ impl App {
         if !platform::gamepad_present(state.connected) {
             state = PadState::default();
         }
-        let battle = self.screen == Screen::Battle;
-        let build = self.screen == Screen::Build;
+        let asking = self.link_question.is_some();
+        let battle = self.screen == Screen::Battle && !asking;
+        let build = self.screen == Screen::Build && !asking;
         let menu_open = battle
             && self
                 .run
@@ -1362,7 +1412,8 @@ impl App {
                 | Screen::ClientLobby
                 | Screen::Failed(_)
         );
-        self.escape_pressed |= pause_requested(&frame) || (frame.cancel && cancels && !capturing);
+        self.escape_pressed |=
+            pause_requested(&frame) || (frame.cancel && (cancels || asking) && !capturing);
         let discriminant = std::mem::discriminant(&self.screen);
         if self.nav_screen != Some(discriminant) {
             self.nav_screen = Some(discriminant);
@@ -1375,19 +1426,23 @@ impl App {
             || self
                 .rl
                 .is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT);
-        let navigating = !battle
-            && !capturing
-            && !matches!(
-                self.screen,
-                Screen::DevSprites | Screen::DevSounds | Screen::DevChat
-            );
+        let navigating = asking
+            || (!battle
+                && !capturing
+                && !matches!(
+                    self.screen,
+                    Screen::DevSprites | Screen::DevSounds | Screen::DevChat
+                ));
         let pointer = self.rl.get_mouse_position();
         self.ui.set_pointer(
             (pointer.x, pointer.y),
             self.rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT),
         );
-        let keyboard_navigates =
-            navigating && !build && self.screen != Screen::Sandbox && self.join_editing.is_none();
+        let keyboard_navigates = asking
+            || (navigating
+                && !build
+                && self.screen != Screen::Sandbox
+                && self.join_editing.is_none());
         let key_direction = keyboard_navigates
             .then(|| self.keyboard_direction())
             .flatten();
@@ -1470,6 +1525,62 @@ impl App {
             return None;
         }
         Some(phase)
+    }
+
+    fn frame_link_question(&mut self) {
+        if self.online.is_some() {
+            if self.pump_lobby().is_none() {
+                self.blank_frame();
+                return;
+            }
+        } else if self.pump_paused() {
+            return;
+        }
+        let escape = self.escape_pressed;
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let metrics = MenuMetrics {
+            scale,
+            coarse: self.coarse,
+        };
+        let veil = self.veil();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        draw_veil(&mut d, screen, veil);
+        self.ui.update_text_size(&mut d, scale);
+        let layout = link_question_layout(screen, &metrics, self.ui.text_size(scale));
+        let answer = draw_choice_dialog(
+            &mut d,
+            &mut self.ui,
+            screen,
+            scale,
+            &layout,
+            LINK_QUESTION,
+            &[
+                (LINK_QUESTION_JOIN, true, Emphasis::Primary),
+                (LINK_QUESTION_STAY, false, Emphasis::Normal),
+            ],
+        );
+        drop(d);
+        match answer {
+            Some(true) if !escape => {
+                self.play_click();
+                if let Some(link) = self.link_question.take() {
+                    let choice = link_entry(&link, &net_backend::default_server());
+                    self.enter_link(&link, choice);
+                }
+            }
+            Some(false) => {
+                self.play_click();
+                self.link_question = None;
+                self.nav_screen = None;
+            }
+            _ if escape => {
+                self.link_question = None;
+                self.nav_screen = None;
+            }
+            _ => {}
+        }
     }
 
     fn frame_host_lobby(&mut self) {
