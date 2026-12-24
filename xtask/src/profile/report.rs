@@ -456,12 +456,12 @@ pub fn tick_of(recording: &Recording, timeline: &Timeline, slice: &Slice) -> Opt
         .map(|mark| mark.value)
 }
 
-struct WorkTimes {
-    idle: Vec<bool>,
-    work_ns: Vec<u64>,
+pub struct WorkTimes {
+    pub idle: Vec<bool>,
+    pub work_ns: Vec<u64>,
 }
 
-fn work_times(recording: &Recording, timeline: &Timeline) -> WorkTimes {
+pub fn work_times(recording: &Recording, timeline: &Timeline) -> WorkTimes {
     let mut idle: Vec<bool> = Vec::with_capacity(timeline.slices.len());
     let mut inside = vec![0u64; timeline.slices.len()];
     for slice in &timeline.slices {

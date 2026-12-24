@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>]>>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open]>>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -40,6 +40,11 @@ pub enum ProfileCommand {
     Export {
         file: PathBuf,
         out: Option<PathBuf>,
+    },
+    View {
+        file: PathBuf,
+        other: Option<PathBuf>,
+        open: bool,
     },
 }
 
@@ -161,8 +166,29 @@ fn profile(words: &[&str]) -> Result<ProfileCommand> {
             file: file.into(),
             out: Some(out.into()),
         }),
+        ["view", files @ ..] => view(files),
         _ => bail!("{USAGE}"),
     }
+}
+
+fn view(words: &[&str]) -> Result<ProfileCommand> {
+    let (files, open) = match words {
+        [files @ .., "--no-open"] => (files, false),
+        files => (files, true),
+    };
+    if files.iter().any(|file| file.starts_with("--")) {
+        bail!("{USAGE}");
+    }
+    let (file, other) = match files {
+        [file] => (file, None),
+        [file, other] => (file, Some(other.into())),
+        _ => bail!("{USAGE}"),
+    };
+    Ok(ProfileCommand::View {
+        file: file.into(),
+        other,
+        open,
+    })
 }
 
 fn report(file: &str, mut flags: &[&str]) -> Result<ProfileCommand> {
@@ -322,7 +348,16 @@ mod tests {
             file: "a.sfp".into(),
             out: out.map(PathBuf::from),
         };
+        let view = |other: Option<&str>, open| ProfileCommand::View {
+            file: "a.sfp".into(),
+            other: other.map(PathBuf::from),
+            open,
+        };
         for (line, command) in [
+            ("view a.sfp", view(None, true)),
+            ("view a.sfp --no-open", view(None, false)),
+            ("view a.sfp b.sfp", view(Some("b.sfp"), true)),
+            ("view a.sfp b.sfp --no-open", view(Some("b.sfp"), false)),
             ("report a.sfp", report(None, false)),
             ("report a.sfp --json", report(None, true)),
             ("report a.sfp --span image", report(Some("image"), false)),
@@ -378,6 +413,10 @@ mod tests {
             "profile diff a",
             "profile diff a b --threshold x",
             "profile export a --out",
+            "profile view",
+            "profile view --no-open",
+            "profile view a --open",
+            "profile view a b c",
         ] {
             assert!(parse(&args(line)).is_err(), "{line}");
         }
