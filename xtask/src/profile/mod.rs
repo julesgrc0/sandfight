@@ -1,4 +1,5 @@
 pub mod diff;
+pub mod export;
 pub mod report;
 #[cfg(test)]
 mod sample;
@@ -6,7 +7,7 @@ pub mod text;
 
 use std::fs;
 use std::io::{ErrorKind, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Serialize;
@@ -80,6 +81,20 @@ fn compare(before: &Path, after: &Path, threshold: u32) -> Result<()> {
     diff.verdict()
 }
 
+fn export(file: &Path, out: Option<PathBuf>) -> Result<()> {
+    let out = out.unwrap_or_else(|| file.with_extension("json"));
+    if out == file {
+        bail!(
+            "{} : l'export écraserait l'enregistrement, utiliser --out",
+            file.display()
+        );
+    }
+    let recording = load(file)?;
+    let trace = export::chrome_trace(&recording, &Timeline::of(&recording));
+    fs::write(&out, trace).with_context(|| format!("écriture de {}", out.display()))?;
+    print(&format!("trace écrite dans {}\n", out.display()))
+}
+
 pub fn run(command: ProfileCommand) -> Result<()> {
     match command {
         ProfileCommand::Report { file, span, json } => report(&file, span.as_deref(), json),
@@ -92,13 +107,19 @@ pub fn run(command: ProfileCommand) -> Result<()> {
             after,
             threshold,
         } => compare(&before, &after, threshold),
-        ProfileCommand::Export { .. } => bail!("commande du profileur pas encore disponible"),
+        ProfileCommand::Export { file, out } => export(&file, out),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_export_never_overwrites_its_recording() {
+        let error = export(Path::new("partie.json"), None).unwrap_err();
+        assert!(error.to_string().contains("--out"));
+    }
 
     #[test]
     fn an_unreadable_file_is_named_in_the_error() {
