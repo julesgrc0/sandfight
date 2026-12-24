@@ -399,7 +399,12 @@ fn row(scenario: &NetScenario, games: &[Played], seconds: u64) -> Row {
     let cut_recoveries: Vec<Option<u64>> = games
         .iter()
         .flat_map(|game| (1..).zip(&game.measure.clients))
-        .filter(|(number, _)| scenario.cuts.iter().any(|cut| cut.client == *number))
+        .filter(|(number, _)| {
+            scenario
+                .cuts
+                .iter()
+                .any(|cut| cut.client == *number && cut.seconds_needed() <= seconds as f64)
+        })
         .map(|(_, client)| client.recovery_ms)
         .collect();
     let played = (seconds * games.len() as u64) as f64;
@@ -581,6 +586,17 @@ fn run() -> Result<(), String> {
                 gap(modelled.delay_mean, measured.delay_mean),
                 gap(modelled.packets_per_second, measured.packets_per_second),
             ));
+        }
+    }
+    for scenario in &scenarios {
+        for cut in scenario.cuts {
+            if cut.seconds_needed() > seconds as f64 {
+                println!(
+                    "{} : reprise non mesurée, il faut au moins {:.0} s de partie",
+                    scenario.name,
+                    cut.seconds_needed()
+                );
+            }
         }
     }
     if !gaps.is_empty() {

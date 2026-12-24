@@ -12,6 +12,7 @@ const MARKER_TIMEOUT_MS: u64 = 6_000;
 const STALL_MS: u64 = 50;
 const VISIBLE_STALL_FRAMES: u64 = STALL_MS * STEPS_PER_SECOND / 1_000;
 const RECOVERED_LAG: u64 = 10;
+const RECOVERY_SECONDS: f64 = 10.0;
 
 const LOCAL: LinkProfile = named(0);
 const GOOD: LinkProfile = named(1);
@@ -38,6 +39,12 @@ pub struct Cut {
     pub client: u16,
     pub from_s: f64,
     pub to_s: f64,
+}
+
+impl Cut {
+    pub fn seconds_needed(&self) -> f64 {
+        self.to_s + RECOVERY_SECONDS
+    }
 }
 
 const fn steady(name: &'static str, link: LinkProfile) -> NetScenario {

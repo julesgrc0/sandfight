@@ -176,3 +176,24 @@ fn every_scenario_ends_in_sync() {
         assert_in_sync(name, &run.join().expect("scenario"));
     }
 }
+
+#[test]
+fn every_cut_leaves_time_to_recover_in_a_default_match() {
+    let needed = |name: &str| {
+        scenario(name)
+            .cuts
+            .iter()
+            .map(Cut::seconds_needed)
+            .collect()
+    };
+    let coupure: Vec<f64> = needed("coupure");
+    let arrivee: Vec<f64> = needed("arrivee");
+    assert_eq!(coupure, [33.0]);
+    assert_eq!(arrivee, [15.0]);
+    assert!(
+        SCENARIOS
+            .iter()
+            .flat_map(|scenario| scenario.cuts)
+            .all(|cut| cut.seconds_needed() <= 50.0)
+    );
+}
