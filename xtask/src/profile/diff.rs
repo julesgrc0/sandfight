@@ -5,12 +5,12 @@ use anyhow::{Result, bail};
 use super::report::{Item, Report};
 
 const COMPARED_INFO: [(&str, &str, &str); 6] = [
-    ("scenario", "scénario", "inconnu"),
-    ("taille", "taille", "inconnu"),
-    ("plateforme", "plateforme", "inconnu"),
-    ("reseau", "réseau", "aucun"),
-    ("role", "rôle", "aucun"),
-    ("graine", "graine", "inconnu"),
+    ("scenario", "scénario différent", "inconnu"),
+    ("taille", "taille différente", "inconnue"),
+    ("plateforme", "plateforme différente", "inconnue"),
+    ("reseau", "réseau différent", "aucun"),
+    ("role", "rôle différent", "aucun"),
+    ("graine", "graine différente", "inconnue"),
 ];
 const SIGNIFICANT_NS: f64 = 50_000.0;
 pub const WORK: &str = "travail par image";
@@ -67,11 +67,13 @@ fn info<'a>(report: &'a Report, key: &str) -> Option<&'a str> {
 }
 
 fn warnings(before: &Report, after: &Report) -> Vec<String> {
-    let differences = COMPARED_INFO.iter().filter_map(|&(key, name, missing)| {
-        let old = info(before, key).unwrap_or(missing);
-        let new = info(after, key).unwrap_or(missing);
-        (old != new).then(|| format!("attention : {name} différent, {old} puis {new}"))
-    });
+    let differences = COMPARED_INFO
+        .iter()
+        .filter_map(|&(key, difference, missing)| {
+            let old = info(before, key).unwrap_or(missing);
+            let new = info(after, key).unwrap_or(missing);
+            (old != new).then(|| format!("attention : {difference}, {old} puis {new}"))
+        });
     let incomplete = [before, after]
         .into_iter()
         .filter_map(|report| info(report, "incomplet"))
@@ -310,7 +312,7 @@ mod tests {
     fn different_seeds_are_announced() {
         assert_eq!(
             warned(&[("graine", "1")], &[("graine", "2")]),
-            ["attention : graine différent, 1 puis 2"]
+            ["attention : graine différente, 1 puis 2"]
         );
     }
 
