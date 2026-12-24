@@ -112,6 +112,29 @@ fn water_cells_above(world: &World, x: i32, y: i32) -> i32 {
         .count() as i32
 }
 
+fn with_water_reach(world: &World, rect: IRect) -> IRect {
+    let rect = rect.intersect(&world.bounds());
+    let last_row = world.height() - 1;
+    let water_below = |x: i32| {
+        (1..=DEEP_WATER_DEPTH)
+            .take_while(|&drop| {
+                rect.max_y + drop <= last_row
+                    && world.material(x, rect.max_y + drop) == Material::Water
+            })
+            .count() as i32
+    };
+    let reach = (rect.min_x..=rect.max_x)
+        .map(water_below)
+        .max()
+        .unwrap_or(0);
+    IRect::new(
+        rect.min_x,
+        rect.min_y,
+        rect.max_x,
+        (rect.max_y + reach.max(1)).min(last_row),
+    )
+}
+
 pub struct BattleGrid {
     pub cave_wall: bool,
     pub open_sea: Option<i32>,
@@ -377,7 +400,7 @@ impl GridView {
         }
         if self.water.is_some() {
             for rect in ready.iter_mut().filter(|rect| !rect.is_empty()) {
-                rect.max_y = (rect.max_y + 1).min(size.1 - 1);
+                *rect = with_water_reach(world, *rect);
             }
         }
         let plan = if whole {
@@ -528,7 +551,8 @@ mod tests {
     use super::*;
     use crate::calendar::Holiday;
     use crate::scenery_view::sea_colors;
-    use sf_game::{Season, TerrainMode};
+    use sf_game::stress::{Scenario, StressConfig, observe};
+    use sf_game::{MapSize, Season, TerrainMode};
     use sf_sim::{Accent, Cell};
 
     fn slab(x: i32, top: i32, material: Material) -> Vec<(i32, i32, Material)> {
@@ -848,6 +872,86 @@ mod tests {
         ]);
         assert_eq!(skyline(&world, 3), 2);
         assert_eq!(painted_wall_cells(&world), 7);
+    }
+
+    fn painted_rect(
+        world: &World,
+        rect: IRect,
+        skylines: &[i32],
+        palette: &RenderPalette,
+    ) -> Vec<u8> {
+        let shade = |value: u8| Rgba {
+            r: value,
+            g: 1,
+            b: 2,
+            a: 255,
+        };
+        let water = WaterColors {
+            surface: shade(10),
+            body: shade(20),
+            deep: shade(30),
+        };
+        let mut pixels = Vec::new();
+        world.write_rgba_with(rect, &mut pixels, palette);
+        paint_cave_wall(&mut pixels, rect, world, skylines, palette);
+        paint_water(&mut pixels, rect, world, water, None);
+        pixels
+    }
+
+    fn stale_pixels(scenario: Scenario) -> usize {
+        let palette = RenderPalette::standard();
+        let config = StressConfig {
+            size: MapSize::Medium,
+            seed: 1,
+            ticks: 600,
+        };
+        let mut canvas: Vec<u8> = Vec::new();
+        let mut skylines = Vec::new();
+        let mut ticks = 0u32;
+        let mut stale = 0;
+        observe(scenario, config, &mut |game, dirty| {
+            let world = game.world();
+            let mut ready = dirty;
+            ready.extend(refresh_skylines(world, &mut skylines, &ready));
+            if canvas.is_empty() {
+                canvas = painted_rect(world, world.bounds(), &skylines, &palette);
+            }
+            for rect in ready.iter().filter(|rect| !rect.is_empty()) {
+                let rect = with_water_reach(world, *rect);
+                let row_bytes = rect.width() as usize * 4;
+                let pixels = painted_rect(world, rect, &skylines, &palette);
+                for (row, line) in pixels.chunks(row_bytes).enumerate() {
+                    let cell =
+                        (rect.min_y as usize + row) * world.width() as usize + rect.min_x as usize;
+                    canvas[cell * 4..cell * 4 + row_bytes].copy_from_slice(line);
+                }
+            }
+            ticks += 1;
+            if ticks.is_multiple_of(10) {
+                let full = painted_rect(world, world.bounds(), &skylines, &palette);
+                stale += canvas
+                    .chunks(4)
+                    .zip(full.chunks(4))
+                    .filter(|(kept, wanted)| kept != wanted)
+                    .count();
+            }
+        });
+        stale
+    }
+
+    #[test]
+    fn dirty_uploads_match_a_full_repaint_with_everything() {
+        assert_eq!(stale_pixels(Scenario::Everything), 0);
+    }
+
+    #[test]
+    fn dirty_uploads_match_a_full_repaint_in_a_flood() {
+        assert_eq!(stale_pixels(Scenario::Flood), 0);
+    }
+
+    #[test]
+    fn dirty_uploads_match_a_full_repaint_with_flyovers() {
+        assert_eq!(stale_pixels(Scenario::Flyovers), 0);
     }
 
     #[test]

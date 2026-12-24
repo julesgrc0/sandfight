@@ -4,7 +4,7 @@ use crate::{
     TickInput, WeaponKind,
 };
 use serde::Serialize;
-use sf_core::Rng;
+use sf_core::{IRect, Rng};
 use sf_sim::{Material, World};
 
 const PLAYERS: usize = 4;
@@ -323,24 +323,59 @@ struct Outcome {
     checksum: u64,
 }
 
+struct StressMatch {
+    game: Game,
+    bots: Vec<Bot>,
+    script: Script,
+}
+
+impl StressMatch {
+    fn new(scenario: Scenario, config: StressConfig) -> StressMatch {
+        let settings = stress_settings(config.size);
+        let world = generate(&settings, PLAYERS, config.seed);
+        let game = Game::new(settings, PLAYERS, &world, config.seed);
+        let bots = (0..PLAYERS)
+            .map(|player| Bot::new(player as u8, BotLevel::Moyen, config.seed ^ player as u64))
+            .collect();
+        let script = Script::new(scenario, config.seed);
+        StressMatch { game, bots, script }
+    }
+
+    fn next_input(&mut self, tick: u32) -> Option<TickInput> {
+        if self.game.phase() == Phase::MatchOver {
+            return None;
+        }
+        self.script.apply(&mut self.game, tick);
+        Some(match self.game.active_player() {
+            Some(player) if controlled(self.game.phase()) => {
+                self.bots[usize::from(player)].input(&self.game)
+            }
+            _ => TickInput::default(),
+        })
+    }
+}
+
+pub fn observe(scenario: Scenario, config: StressConfig, seen: &mut dyn FnMut(&Game, Vec<IRect>)) {
+    let mut stress = StressMatch::new(scenario, config);
+    for tick in 0..config.ticks {
+        let Some(input) = stress.next_input(tick) else {
+            break;
+        };
+        stress.game.step(&input);
+        let dirty = stress.game.take_render_dirty();
+        stress.game.drain_events();
+        seen(&stress.game, dirty);
+    }
+}
+
 fn simulate(scenario: Scenario, config: StressConfig, clock: &mut dyn FnMut() -> f64) -> Outcome {
-    let settings = stress_settings(config.size);
-    let world = generate(&settings, PLAYERS, config.seed);
-    let mut game = Game::new(settings, PLAYERS, &world, config.seed);
-    let mut bots: Vec<Bot> = (0..PLAYERS)
-        .map(|player| Bot::new(player as u8, BotLevel::Moyen, config.seed ^ player as u64))
-        .collect();
-    let mut script = Script::new(scenario, config.seed);
+    let mut stress = StressMatch::new(scenario, config);
     let mut samples = Vec::new();
     for tick in 0..config.ticks {
-        if game.phase() == Phase::MatchOver {
+        let Some(input) = stress.next_input(tick) else {
             break;
-        }
-        script.apply(&mut game, tick);
-        let input = match game.active_player() {
-            Some(player) if controlled(game.phase()) => bots[usize::from(player)].input(&game),
-            _ => TickInput::default(),
         };
+        let game = &mut stress.game;
         let started = clock();
         game.step(&input);
         let millis = (clock() - started) * 1000.0;
@@ -356,6 +391,7 @@ fn simulate(scenario: Scenario, config: StressConfig, clock: &mut dyn FnMut() ->
             dirty_cells: dirty.iter().map(|rect| rect.area() as u64).sum(),
         });
     }
+    let game = stress.game;
     let started = clock();
     let snapshot_bytes = game.save().len();
     let snapshot_millis = (clock() - started) * 1000.0;
