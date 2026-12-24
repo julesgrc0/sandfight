@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { creditNames, creditSections } from './credits';
+import { creditedPackages, creditSections } from './credits';
 
 const webRoot = resolve(import.meta.dirname, '..', '..');
 const repoRoot = resolve(webRoot, '..');
@@ -34,16 +34,21 @@ const rustDependencies = (): string[] => {
 
 describe('credits', () => {
 	it('lists every direct web dependency', () => {
-		const listed = creditNames();
+		const listed = creditedPackages();
 		const missing = webDependencies().filter((name) => !listed.includes(name));
 		expect(missing).toEqual([]);
 	});
 
 	it('lists every direct rust dependency', () => {
-		const listed = creditNames();
+		const listed = creditedPackages();
 		const dependencies = rustDependencies();
 		expect(dependencies.length).toBeGreaterThan(15);
 		expect(dependencies.filter((name) => !listed.includes(name))).toEqual([]);
+	});
+
+	it('credits each project once', () => {
+		const urls = creditSections.flatMap((section) => section.entries.map((entry) => entry.url));
+		expect(urls.filter((url, index) => urls.indexOf(url) !== index)).toEqual([]);
 	});
 
 	it('gives every entry a license and an https link', () => {
@@ -55,10 +60,10 @@ describe('credits', () => {
 		}
 	});
 
-	it('has unique section ids and entry names', () => {
+	it('has unique section ids and package names', () => {
 		const ids = creditSections.map((section) => section.id);
 		expect(new Set(ids).size).toBe(ids.length);
-		const names = creditNames();
+		const names = creditedPackages();
 		expect(new Set(names).size).toBe(names.length);
 	});
 });
