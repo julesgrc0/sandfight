@@ -386,6 +386,25 @@ mod tests {
     }
 
     #[test]
+    fn zoom_round_trips_around_an_off_centre_point_do_not_drift() {
+        let screen = (844, 390);
+        let point = (650.0, 120.0);
+        let start = (240.3, 135.7);
+        let mut camera = Camera::at(3.0, start);
+        for _ in 0..20 {
+            for steps in [1, -1] {
+                camera.zoom_by(steps, point, screen);
+                for _ in 0..600 {
+                    camera.step(1.0 / 60.0, screen);
+                }
+                assert!(!camera.is_zooming());
+            }
+        }
+        let drift = (camera.center.0 - start.0).hypot(camera.center.1 - start.1);
+        assert!(drift < 0.01, "{:?}", camera.center);
+    }
+
+    #[test]
     fn the_sky_above_stays_reachable() {
         let mut camera = Camera::at(6.0, (400.0, -500.0));
         camera.clamp_inside((800, 216), (1280, 720));

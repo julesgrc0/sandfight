@@ -1,6 +1,8 @@
 use sf_core::Fx;
 use sf_game::tuning::TICKS_PER_SECOND;
-use sf_game::{Aiming, Behavior, CrateRate, GameSettings, MapSize, TerrainMode, WeaponKind};
+use sf_game::{
+    Aiming, Behavior, CrateRate, GameSettings, MapSize, TerrainMode, WeaponCategory, WeaponKind,
+};
 use sf_sim::Material;
 use std::collections::HashSet;
 
@@ -295,4 +297,24 @@ fn terrain_mode_defaults_to_drawn_and_survives_sanitizing() {
     assert_eq!(generated.sanitized().terrain, TerrainMode::Generated);
     assert_eq!(TerrainMode::Generated.name_fr(), "Généré");
     assert_eq!(TerrainMode::Drawn.name_fr(), "Dessiné");
+}
+
+#[test]
+fn every_weapon_belongs_to_exactly_one_category() {
+    for weapon in WeaponKind::ALL {
+        let holders: Vec<WeaponCategory> = WeaponCategory::ALL
+            .into_iter()
+            .filter(|category| category.weapons().contains(&weapon))
+            .collect();
+        assert_eq!(holders, [weapon.category()], "{weapon:?}");
+    }
+    let listed: HashSet<WeaponKind> = WeaponCategory::ALL
+        .into_iter()
+        .flat_map(WeaponCategory::weapons)
+        .collect();
+    assert_eq!(listed.len(), WeaponKind::COUNT);
+    assert_eq!(
+        WeaponCategory::ALL.map(WeaponCategory::name_fr),
+        ["Tirs", "Explosifs", "Matières", "Outils"]
+    );
 }

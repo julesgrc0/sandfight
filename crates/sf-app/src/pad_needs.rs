@@ -40,7 +40,56 @@ impl PadNeeds {
     }
 }
 
-pub fn useful_parts(needs: &PadNeeds) -> PadParts {
+const TURN_PARTS: [PadPart; 6] = [
+    PadPart::Dpad,
+    PadPart::Button(PadControl::Cross),
+    PadPart::Button(PadControl::Circle),
+    PadPart::Button(PadControl::Square),
+    PadPart::Button(PadControl::Triangle),
+    PadPart::Button(PadControl::L2),
+];
+
+const ZOOM_PARTS: [PadPart; 2] = [
+    PadPart::Button(PadControl::L1),
+    PadPart::Button(PadControl::R1),
+];
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PadShow {
+    pub shown: PadParts,
+    pub idle: PadParts,
+}
+
+pub fn pad_show(needs: &PadNeeds) -> PadShow {
+    let useful = useful_parts(needs);
+    let mut show = PadShow {
+        shown: useful,
+        idle: PadParts::default(),
+    };
+    for part in standing_parts(needs) {
+        if !useful.contains(part) {
+            show.shown.insert(part);
+            show.idle.insert(part);
+        }
+    }
+    show
+}
+
+fn standing_parts(needs: &PadNeeds) -> impl Iterator<Item = PadPart> {
+    let moment = needs.moment;
+    let turn = moment.local_turn
+        && !moment.choosing
+        && !matches!(
+            needs.phase,
+            Phase::TimeChoice | Phase::RoundOver | Phase::MatchOver
+        );
+    TURN_PARTS
+        .into_iter()
+        .filter(move |_| turn)
+        .chain(ZOOM_PARTS)
+}
+
+fn useful_parts(needs: &PadNeeds) -> PadParts {
     let moment = needs.moment;
     let turn = moment.local_turn && !moment.choosing;
     let action = turn && needs.phase == Phase::Action;
@@ -96,6 +145,7 @@ pub fn useful_parts(needs: &PadNeeds) -> PadParts {
 mod tests {
     use super::*;
     use crate::test_game::{game_in_action, game_in_time_choice};
+    use sf_game::{Buttons, TickInput};
 
     const DPAD: PadPart = PadPart::Dpad;
     const FIRE: PadPart = PadPart::Button(PadControl::Cross);
@@ -109,6 +159,7 @@ mod tests {
     const ZOOM_OUT: PadPart = PadPart::Button(PadControl::L1);
     const ZOOM_IN: PadPart = PadPart::Button(PadControl::R1);
     const PLAY: [PadPart; 8] = [DPAD, FIRE, JUMP, FLIP, WEAPON, PRECISE, FUSE, CHAT];
+    const STANDING: [PadPart; 6] = [DPAD, FIRE, JUMP, FLIP, WEAPON, PRECISE];
     const EVERY: [PadPart; 11] = [
         DPAD, FIRE, JUMP, FLIP, WEAPON, PRECISE, FUSE, PAUSE, CHAT, ZOOM_OUT, ZOOM_IN,
     ];
@@ -132,11 +183,29 @@ mod tests {
         }
     }
 
-    fn shown(needs: &PadNeeds) -> Vec<PadPart> {
-        let parts = useful_parts(needs);
+    fn among(parts: PadParts) -> Vec<PadPart> {
         PLAY.into_iter()
             .filter(|part| parts.contains(*part))
             .collect()
+    }
+
+    fn shown(needs: &PadNeeds) -> Vec<PadPart> {
+        among(pad_show(needs).shown)
+    }
+
+    fn live(needs: &PadNeeds) -> Vec<PadPart> {
+        let show = pad_show(needs);
+        among(show.shown)
+            .into_iter()
+            .filter(|part| !show.idle.contains(*part))
+            .collect()
+    }
+
+    fn assert_zoom_stays(needs: &PadNeeds) {
+        let show = pad_show(needs);
+        for part in [ZOOM_OUT, ZOOM_IN] {
+            assert!(show.shown.contains(part), "{needs:?}");
+        }
     }
 
     #[test]
@@ -181,15 +250,23 @@ mod tests {
             (Phase::TimeChoice, Grenade, Grounded, &[CHAT]),
         ];
         for (phase, weapon, motion, expected) in cases {
-            assert!(
-                useful_parts(&needs(phase, weapon, motion)).contains(PAUSE),
-                "{phase:?}"
-            );
-            assert_eq!(
-                shown(&needs(phase, weapon, motion)),
-                expected,
-                "{phase:?} {weapon:?} {motion:?}"
-            );
+            let context = format!("{phase:?} {weapon:?} {motion:?}");
+            let needs = needs(phase, weapon, motion);
+            let show = pad_show(&needs);
+            let standing = !matches!(phase, RoundOver | MatchOver | Phase::TimeChoice);
+            assert!(show.shown.contains(PAUSE), "{context}");
+            assert!(!show.idle.contains(PAUSE), "{context}");
+            assert_zoom_stays(&needs);
+            assert_eq!(live(&needs), expected, "{context}");
+            let present: Vec<PadPart> = PLAY
+                .into_iter()
+                .filter(|part| expected.contains(part) || (standing && STANDING.contains(part)))
+                .collect();
+            assert_eq!(among(show.shown), present, "{context}");
+            for part in EVERY {
+                let resting = standing && STANDING.contains(&part) && !expected.contains(&part);
+                assert_eq!(show.idle.contains(part), resting, "{context} {part:?}");
+            }
         }
     }
 
@@ -199,63 +276,107 @@ mod tests {
             let mut waiting = needs(phase, WeaponKind::Grenade, Motion::Grounded);
             waiting.moment.local_turn = false;
             assert_eq!(shown(&waiting), [CHAT], "{phase:?}");
-            let parts = useful_parts(&waiting);
-            for part in [PAUSE, ZOOM_OUT, ZOOM_IN] {
-                assert!(parts.contains(part), "{part:?}");
-            }
+            assert_eq!(pad_show(&waiting).idle, PadParts::default(), "{phase:?}");
+            assert!(pad_show(&waiting).shown.contains(PAUSE));
+            assert_zoom_stays(&waiting);
         }
         let mut choosing = needs(Phase::Action, WeaponKind::Rocket, Motion::Grounded);
         choosing.moment.choosing = true;
         assert_eq!(shown(&choosing), [CHAT]);
+        assert_zoom_stays(&choosing);
     }
 
     #[test]
     fn fire_needs_something_to_shoot_or_to_confirm() {
         let mut empty = needs(Phase::Action, WeaponKind::Dynamite, Motion::Grounded);
         empty.has_ammo = false;
-        assert!(!useful_parts(&empty).contains(FIRE));
+        assert!(!live(&empty).contains(&FIRE));
+        assert!(shown(&empty).contains(&FIRE));
         empty.moment.menu_open = true;
-        assert!(useful_parts(&empty).contains(FIRE));
+        assert!(live(&empty).contains(&FIRE));
         let mut salvo = needs(Phase::Action, WeaponKind::Rifle, Motion::Grounded);
         salvo.salvo_started = true;
         salvo.has_ammo = false;
-        assert!(useful_parts(&salvo).contains(FIRE));
-        assert!(!useful_parts(&salvo).contains(WEAPON));
+        assert!(live(&salvo).contains(&FIRE));
+        assert!(!live(&salvo).contains(&WEAPON));
         salvo.moment.menu_open = true;
-        assert!(useful_parts(&salvo).contains(WEAPON));
+        assert!(live(&salvo).contains(&WEAPON));
         let mut aimed = needs(Phase::Action, WeaponKind::Teleporter, Motion::Grounded);
-        assert!(!useful_parts(&aimed).contains(FIRE));
+        assert!(!live(&aimed).contains(&FIRE));
         aimed.target_set = true;
-        assert!(useful_parts(&aimed).contains(FIRE));
+        assert!(live(&aimed).contains(&FIRE));
         let mut intro = needs(Phase::TurnIntro, WeaponKind::Rocket, Motion::Grounded);
         intro.moment.menu_open = true;
-        assert!(useful_parts(&intro).contains(FIRE));
+        assert!(live(&intro).contains(&FIRE));
         let mut late = needs(Phase::Resolve, WeaponKind::Rocket, Motion::Grounded);
         late.moment.menu_open = true;
-        assert_eq!(shown(&late), [WEAPON, CHAT]);
+        assert_eq!(live(&late), [WEAPON, CHAT]);
     }
 
     #[test]
     fn a_dead_or_absent_unit_cannot_move() {
         let mut gone = needs(Phase::Retreat, WeaponKind::Rocket, Motion::Grounded);
         gone.motion = None;
-        assert_eq!(shown(&gone), [CHAT]);
+        assert_eq!(live(&gone), [CHAT]);
+        assert_eq!(
+            shown(&gone),
+            [DPAD, FIRE, JUMP, FLIP, WEAPON, PRECISE, CHAT]
+        );
     }
 
     #[test]
-    fn chat_and_zoom_follow_what_they_can_do() {
+    fn chat_hides_and_zoom_rests_when_they_can_do_nothing() {
         let mut needs = needs(Phase::Action, WeaponKind::Rocket, Motion::Grounded);
         needs.moment.chat_available = false;
         needs.moment.zoom = 1;
-        let parts = useful_parts(&needs);
-        assert!(!parts.contains(CHAT) && !parts.contains(ZOOM_OUT));
-        assert!(parts.contains(ZOOM_IN) && parts.contains(PAUSE));
+        let show = pad_show(&needs);
+        assert!(!show.shown.contains(CHAT) && !show.idle.contains(CHAT));
+        assert!(show.idle.contains(ZOOM_OUT) && !show.idle.contains(ZOOM_IN));
+        assert_zoom_stays(&needs);
         needs.moment.zoom = 6;
-        let parts = useful_parts(&needs);
-        assert!(parts.contains(ZOOM_OUT) && !parts.contains(ZOOM_IN));
+        let show = pad_show(&needs);
+        assert!(!show.idle.contains(ZOOM_OUT) && show.idle.contains(ZOOM_IN));
         needs.moment.zoom_range = (6, 6);
-        let parts = useful_parts(&needs);
-        assert!(!parts.contains(ZOOM_OUT) && !parts.contains(ZOOM_IN));
+        let show = pad_show(&needs);
+        assert!(show.idle.contains(ZOOM_OUT) && show.idle.contains(ZOOM_IN));
+        assert_zoom_stays(&needs);
+    }
+
+    #[test]
+    fn a_whole_local_turn_never_loses_a_button() {
+        let mut game = game_in_action();
+        let turn = (game.active_player(), game.active_unit());
+        let mut moment = needs(Phase::Action, WeaponKind::Rocket, Motion::Grounded).moment;
+        let mut seen = Vec::new();
+        for tick in 0..5000 {
+            moment.local_turn = (game.active_player(), game.active_unit()) == turn;
+            if !moment.local_turn {
+                break;
+            }
+            let phase = game.phase();
+            if matches!(phase, Phase::RoundOver | Phase::MatchOver) {
+                break;
+            }
+            if !seen.contains(&phase) {
+                seen.push(phase);
+            }
+            let show = pad_show(&PadNeeds::of(&game, moment));
+            for part in STANDING {
+                assert!(show.shown.contains(part), "{phase:?} {part:?} {tick}");
+            }
+            let buttons = if (5..35).contains(&tick) {
+                Buttons::FIRE
+            } else {
+                Buttons::empty()
+            };
+            game.step(&TickInput {
+                buttons,
+                ..TickInput::default()
+            });
+        }
+        for phase in [Phase::Action, Phase::Retreat, Phase::Resolve] {
+            assert!(seen.contains(&phase), "{phase:?} {seen:?}");
+        }
     }
 
     #[test]
@@ -272,11 +393,12 @@ mod tests {
             PadNeeds::of(&game_in_time_choice(), moment).phase,
             Phase::TimeChoice
         );
-        let parts = useful_parts(&action);
+        let show = pad_show(&action);
         assert!(
             EVERY
                 .into_iter()
-                .all(|part| parts.contains(part) == (part != FUSE))
+                .all(|part| show.shown.contains(part) == (part != FUSE))
         );
+        assert_eq!(show.idle, PadParts::default());
     }
 }

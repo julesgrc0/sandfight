@@ -96,6 +96,62 @@ fn bounds(rect: &ViewRect) -> Rectangle {
     Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32)
 }
 
+pub(crate) fn paint_button_body(
+    d: &mut impl RaylibDraw,
+    rect: &ViewRect,
+    look: &ButtonLook,
+    scale: i32,
+    alpha: f32,
+) -> ViewRect {
+    let tint = |rgba| color(faded(rgba, alpha));
+    let edge = border(scale);
+    if look.shadow > 0 {
+        d.draw_rectangle(
+            rect.x + look.shadow,
+            rect.y + look.shadow,
+            rect.w,
+            rect.h,
+            tint(SHADOW),
+        );
+    }
+    let body = ViewRect {
+        x: rect.x + look.offset,
+        y: rect.y + look.offset,
+        ..*rect
+    };
+    d.draw_rectangle(body.x, body.y, body.w, body.h, tint(look.border));
+    d.draw_rectangle(
+        body.x + edge,
+        body.y + edge,
+        (body.w - 2 * edge).max(0),
+        (body.h - 2 * edge).max(0),
+        tint(look.fill),
+    );
+    body
+}
+
+pub(crate) fn paint_card(d: &mut impl RaylibDraw, rect: &ViewRect, scale: i32, alpha: f32) {
+    let colors = theme();
+    let tint = |rgba| color(faded(rgba, alpha));
+    let edge = border(scale);
+    let shadow = card_shadow(scale);
+    d.draw_rectangle(
+        rect.x + shadow,
+        rect.y + shadow,
+        rect.w,
+        rect.h,
+        tint(SHADOW),
+    );
+    d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, tint(colors.button_hover));
+    d.draw_rectangle(
+        rect.x + edge,
+        rect.y + edge,
+        (rect.w - 2 * edge).max(0),
+        (rect.h - 2 * edge).max(0),
+        tint(colors.panel),
+    );
+}
+
 pub(crate) fn rgba_texture(
     rl: &mut RaylibHandle,
     thread: &RaylibThread,
@@ -314,30 +370,7 @@ impl UiResources {
     }
 
     fn paint_box(&self, d: &mut impl RaylibDraw, rect: &ViewRect, look: &ButtonLook) -> ViewRect {
-        let edge = border(self.scale());
-        if look.shadow > 0 {
-            d.draw_rectangle(
-                rect.x + look.shadow,
-                rect.y + look.shadow,
-                rect.w,
-                rect.h,
-                self.tint(SHADOW),
-            );
-        }
-        let body = ViewRect {
-            x: rect.x + look.offset,
-            y: rect.y + look.offset,
-            ..*rect
-        };
-        d.draw_rectangle(body.x, body.y, body.w, body.h, self.tint(look.border));
-        d.draw_rectangle(
-            body.x + edge,
-            body.y + edge,
-            (body.w - 2 * edge).max(0),
-            (body.h - 2 * edge).max(0),
-            self.tint(look.fill),
-        );
-        body
+        paint_button_body(d, rect, look, self.scale(), self.alpha.get())
     }
 
     fn paint_face(
@@ -1152,31 +1185,7 @@ impl UiResources {
     }
 
     pub(crate) fn draw_card(&self, d: &mut impl RaylibDraw, rect: &ViewRect) {
-        let colors = theme();
-        let scale = self.scale();
-        let edge = border(scale);
-        let shadow = card_shadow(scale);
-        d.draw_rectangle(
-            rect.x + shadow,
-            rect.y + shadow,
-            rect.w,
-            rect.h,
-            self.tint(SHADOW),
-        );
-        d.draw_rectangle(
-            rect.x,
-            rect.y,
-            rect.w,
-            rect.h,
-            self.tint(colors.button_hover),
-        );
-        d.draw_rectangle(
-            rect.x + edge,
-            rect.y + edge,
-            (rect.w - 2 * edge).max(0),
-            (rect.h - 2 * edge).max(0),
-            self.tint(colors.panel),
-        );
+        paint_card(d, rect, self.scale(), self.alpha.get());
     }
 
     fn draw_cards(

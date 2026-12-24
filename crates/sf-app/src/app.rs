@@ -67,7 +67,7 @@ use crate::online::{
     OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows, lobby_skins,
     paste_invitation, paste_offered,
 };
-use crate::pad_needs::{PadMoment, PadNeeds, useful_parts};
+use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::platform::{self, IS_MOBILE};
 use crate::profile::{self, NetPlan, RecordPlan};
@@ -3459,7 +3459,7 @@ impl App {
         if let Some(source) = run.source.as_ref()
             && let Some(game) = source.game()
         {
-            pad.shown = useful_parts(&PadNeeds::of(
+            let show = pad_show(&PadNeeds::of(
                 game,
                 PadMoment {
                     local_turn: local_human_turn(&run.seats, source, game),
@@ -3470,10 +3470,12 @@ impl App {
                     choosing: choosing.is_some(),
                 },
             ));
+            pad.shown = show.shown;
+            pad.idle = show.idle;
         }
-        pad.shown = pad
-            .shown
-            .intersection(pad_parts(self.settings.touch.controls));
+        let allowed = pad_parts(self.settings.touch.controls);
+        pad.shown = pad.shown.intersection(allowed);
+        pad.idle = pad.idle.intersection(allowed);
         pad.absorbing = self.touch.absorbing(self.rl.get_time(), pad.shown);
         let label_width = (0..message_count())
             .map(|index| self.ui.text_width(&row_text(index), scale))
@@ -4307,6 +4309,8 @@ impl App {
                 scale,
                 anim: &run.hud_anim,
                 menu_cursor: run.controls.menu_cursor(),
+                pointer: input.mouse,
+                pointer_down: input.left_down,
                 spectator: watching.then(|| BarView {
                     layout: bar.offering(living_players(game).len(), run.spectator.mode()),
                     mode: run.spectator.mode(),

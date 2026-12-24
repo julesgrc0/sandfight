@@ -25,6 +25,8 @@ type Probe = Window & {
 	__widths?: number;
 	__fields?: { value: string }[];
 	__keys?: number;
+	__resizes?: number;
+	__moves?: boolean[];
 	__lifted?: string[];
 };
 
@@ -52,6 +54,8 @@ const PHONE_PATH_TO_MATCH = [
 const LIT = 100;
 const DPAD_AREA = { x: 28, y: 166, width: 132, height: 134 };
 const DPAD_UP = { x: 94, y: 188 };
+const JUMP = { x: 787, y: 280 };
+const JUMP_AREA = { x: 763, y: 271, width: 48, height: 48 };
 const PRECISE = { x: 65, y: 112 };
 const PRECISE_AREA = { x: 27, y: 95, width: 78, height: 36 };
 const NOTCH = { left: 59, top: 0, right: 0, bottom: 21 };
@@ -333,8 +337,8 @@ async function touch(page: Page, session: CDPSession, x: number, y: number) {
 	await page.waitForTimeout(900);
 }
 
-async function loaded(page: Page) {
-	await page.goto(`${origin}/play`);
+async function loaded(page: Page, path = '/play') {
+	await page.goto(`${origin}${path}`);
 	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
 		timeout: 90000
 	});
@@ -604,6 +608,45 @@ async function phoneLifts() {
 	await context.close();
 }
 
+async function diagnosticMode() {
+	const context = await browser.newContext({
+		viewport: LANDSCAPE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	await loaded(page);
+	await touch(page, session, BACKGROUND.x, BACKGROUND.y);
+	const absent = await page.locator('[data-diagnostic], [data-mark]').count();
+	expect('diagnostic: aucun element sans ?diag', absent === 0, absent);
+
+	await loaded(page, '/play?diag');
+	expect('diagnostic: calque present', (await page.locator('[data-diagnostic]').count()) === 1);
+	for (const [x, y] of PHONE_PATH_TO_MATCH) await touch(page, session, x, y);
+	expect('diagnostic: manette affichee', await padShown(page));
+	await hold(page, session, [JUMP]);
+	const pressed = await colored(page, JUMP_AREA, 'yellow');
+	await lift(page, session, 'touchEnd');
+	const released = await colored(page, JUMP_AREA, 'yellow');
+	expect('diagnostic: le jeu recoit l appui sur Saut', pressed - released > 100, [
+		pressed,
+		released
+	]);
+	const mark = page.locator('[data-mark]').last();
+	const kind = await mark.getAttribute('data-mark');
+	const box = (await mark.boundingBox())!;
+	const centre = [box.x + box.width / 2, box.y + box.height / 2];
+	const dot = await colored(page, { x: JUMP.x - 5, y: JUMP.y - 5, width: 10, height: 10 }, 'yellow');
+	expect(
+		'diagnostic: un point jaune reste sur Saut',
+		kind === 'canvas' && centre[0] === JUMP.x && centre[1] === JUMP.y && dot >= 80,
+		{ kind, centre, dot }
+	);
+	await context.close();
+}
+
 async function desktopRelease() {
 	const context = await browser.newContext({
 		viewport: { width: 1280, height: 720 },
@@ -664,12 +707,125 @@ async function desktopFields() {
 	await context.close();
 }
 
+async function servedViewport() {
+	for (const path of ['/', '/play']) {
+		const html = await (await fetch(`${origin}${path}`)).text();
+		const served = /<meta name="viewport" content="([^"]*)"/.exec(html)?.[1] ?? '';
+		expect(
+			`meta viewport: cover des le HTML servi (${path})`,
+			served.includes('viewport-fit=cover'),
+			served
+		);
+	}
+}
+
+async function shrunkContainer() {
+	const context = await browser.newContext({
+		viewport: { width: 1280, height: 720 },
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	await loaded(page);
+	await waitForCanvas(page, 1280, 720);
+	await page.evaluate(() => {
+		(window as Probe).__resizes = 0;
+		window.addEventListener('resize', () => {
+			(window as Probe).__resizes = ((window as Probe).__resizes ?? 0) + 1;
+		});
+		const box = document.querySelector('#canvas')!.parentElement!.parentElement!;
+		box.style.right = '200px';
+		box.style.bottom = '100px';
+	});
+	await waitForCanvas(page, 1080, 620);
+	const size = await canvasSize(page);
+	const resizes = await page.evaluate(() => (window as Probe).__resizes);
+	expect(
+		'le conteneur retrecit sans evenement resize, le canevas suit',
+		size[0] === 1080 && size[1] === 620 && resizes === 0,
+		{ size, resizes }
+	);
+	await context.close();
+}
+
+async function spread(page: Page, session: CDPSession, x: number, y: number) {
+	const fingers = (gap: number) => [
+		{ x: x - gap, y, id: 0 },
+		{ x: x + gap, y, id: 1 }
+	];
+	await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: fingers(40) });
+	for (let gap = 50; gap <= 200; gap += 10) {
+		await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: fingers(gap) });
+		await page.waitForTimeout(16);
+	}
+	await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+}
+
+async function pinch() {
+	const context = await browser.newContext({
+		viewport: LANDSCAPE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	await page.route('**/game/sandfight.wasm', () => {});
+	await page.goto(`${origin}/play`);
+	await page.waitForSelector('script[data-sandfight]', { state: 'attached' });
+	await page.evaluate(() => {
+		document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!.content =
+			'width=device-width, initial-scale=1, viewport-fit=cover';
+		for (const element of document.querySelectorAll<HTMLElement>('*')) {
+			element.style.touchAction = 'auto';
+		}
+	});
+	await page.evaluate(() => {
+		(window as Probe).__moves = [];
+		window.addEventListener('touchmove', (event) =>
+			(window as Probe).__moves!.push(event.defaultPrevented)
+		);
+	});
+	await page.waitForTimeout(500);
+	await spread(page, session, LANDSCAPE.width / 2, LANDSCAPE.height / 2);
+	await page.waitForTimeout(700);
+	const scale = await page.evaluate(() => window.visualViewport!.scale);
+	const moves = await page.evaluate(() => (window as Probe).__moves!);
+	expect('un pincement ne zoome pas la page', scale === 1, scale);
+	expect('un pincement est annule par la page', moves.length > 0 && moves.every(Boolean), moves);
+	await context.close();
+}
+
+async function leftFullscreen() {
+	const context = await browser.newContext({
+		viewport: LANDSCAPE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	await loaded(page);
+	const fullscreen = () => page.evaluate(() => document.fullscreenElement !== null);
+	await touch(page, session, BACKGROUND.x, BACKGROUND.y);
+	expect('sortie du plein ecran: plein ecran au premier toucher', await fullscreen());
+	await page.evaluate(() => document.exitFullscreen());
+	await page.waitForTimeout(2100);
+	await touch(page, session, BACKGROUND.x, BACKGROUND.y);
+	expect('sortie du plein ecran : le toucher suivant redemande', await fullscreen());
+	await context.close();
+}
+
+await servedViewport();
+await shrunkContainer();
+await pinch();
+await leftFullscreen();
 await phone();
 await nearlySquare();
 await desktop();
 await desktopRelease();
 await phoneKeyboard();
 await phoneLifts();
+await diagnosticMode();
 await desktopFields();
 
 const WHEEL_AT = { x: 700, y: 450 };
