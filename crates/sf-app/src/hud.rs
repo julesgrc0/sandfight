@@ -1,8 +1,27 @@
 use crate::layout::{PAD, ROW, Rect};
-use crate::touch::options_rect;
-use sf_game::{Unit, WIND_MAX, WeaponKind};
+use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
+use sf_game::{Unit, WIND_MAX, WeaponCategory, WeaponKind};
 
 const MENU_COLUMNS: usize = 5;
+const MENU_LABEL_WIDTH: i32 = 45;
+const MENU_ICON_WIDTH: i32 = 16;
+const MENU_SIZES: [MenuSize; 3] = [
+    MenuSize {
+        cell: 28,
+        label: MENU_LABEL_WIDTH,
+        icons: false,
+    },
+    MenuSize {
+        cell: 24,
+        label: MENU_LABEL_WIDTH,
+        icons: false,
+    },
+    MenuSize {
+        cell: 24,
+        label: MENU_ICON_WIDTH,
+        icons: true,
+    },
+];
 const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
 
 #[derive(Clone, Debug)]
@@ -15,6 +34,37 @@ pub struct HudLayout {
     pub weapon_card: Rect,
     pub weapon_menu: Rect,
     pub weapon_cells: Vec<Rect>,
+    pub weapon_labels: Vec<Rect>,
+    pub weapon_label_icons: bool,
+}
+
+#[derive(Clone, Copy)]
+struct MenuSize {
+    cell: i32,
+    label: i32,
+    icons: bool,
+}
+
+struct WeaponMenu {
+    panel: Rect,
+    cells: Vec<Rect>,
+    labels: Vec<Rect>,
+    icons: bool,
+}
+
+pub fn menu_weapon(slot: usize) -> Option<WeaponKind> {
+    let category = WeaponCategory::ALL.get(slot / MENU_COLUMNS)?;
+    Some(category.weapons()[slot % MENU_COLUMNS])
+}
+
+pub fn menu_slot(weapon: WeaponKind) -> usize {
+    let category = weapon.category();
+    let column = category
+        .weapons()
+        .iter()
+        .position(|listed| *listed == weapon)
+        .unwrap_or(0);
+    category as usize * MENU_COLUMNS + column
 }
 
 impl HudLayout {
@@ -29,6 +79,8 @@ impl HudLayout {
             weapon_card: moved(self.weapon_card),
             weapon_menu: moved(self.weapon_menu),
             weapon_cells: self.weapon_cells.into_iter().map(moved).collect(),
+            weapon_labels: self.weapon_labels.into_iter().map(moved).collect(),
+            weapon_label_icons: self.weapon_label_icons,
         }
     }
 
@@ -82,7 +134,6 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
         w: (screen.0 / 2 - pad).min(timer.x - 2 * pad).max(1),
         h: row,
     };
-    let side = row * 2;
     let band = weapon_card_band(scale);
     let weapon_card = Rect {
         x: 0,
@@ -90,28 +141,7 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
         w: band * WEAPON_CARD_BAND_WIDTHS,
         h: band,
     };
-    let rows = WeaponKind::COUNT.div_ceil(MENU_COLUMNS) as i32;
-    let columns = MENU_COLUMNS as i32;
-    let menu_w = columns * side + (columns + 1) * pad;
-    let menu_h = rows * side + (rows + 1) * pad;
-    let clear_of_options =
-        options_rect(screen, top_bar.h).y + options_rect(screen, top_bar.h).h + pad;
-    let weapon_menu = Rect {
-        x: (screen.0 - menu_w) / 2,
-        y: ((screen.1 - menu_h) / 2)
-            .max(clear_of_options)
-            .min((screen.1 - menu_h).max(0)),
-        w: menu_w,
-        h: menu_h,
-    };
-    let weapon_cells = (0..WeaponKind::COUNT as i32)
-        .map(|i| Rect {
-            x: weapon_menu.x + pad + (i % columns) * (side + pad),
-            y: weapon_menu.y + pad + (i / columns) * (side + pad),
-            w: side,
-            h: side,
-        })
-        .collect();
+    let menu = weapon_menu(screen, scale, top_bar.h);
     HudLayout {
         top_bar,
         wind,
@@ -119,8 +149,76 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
         timer,
         teams,
         weapon_card,
-        weapon_menu,
-        weapon_cells,
+        weapon_menu: menu.panel,
+        weapon_cells: menu.cells,
+        weapon_labels: menu.labels,
+        weapon_label_icons: menu.icons,
+    }
+}
+
+fn weapon_menu(screen: (i32, i32), scale: i32, top: i32) -> WeaponMenu {
+    let pad = pad_layout(screen, top, weapon_card_band(scale));
+    let thumbs: Vec<Rect> = pad
+        .parts()
+        .into_iter()
+        .filter(|(part, _)| match part {
+            PadPart::Dpad => true,
+            PadPart::Button(control) => FACE_CONTROLS.contains(control),
+        })
+        .map(|(_, rect)| rect)
+        .collect();
+    let [large, medium, small] = MENU_SIZES;
+    [large, medium]
+        .into_iter()
+        .map(|size| sized_menu(screen, scale, top, size))
+        .find(|menu| {
+            menu.panel.x >= 0
+                && menu.panel.x + menu.panel.w <= screen.0
+                && thumbs.iter().all(|thumb| !menu.panel.intersects(thumb))
+        })
+        .unwrap_or_else(|| sized_menu(screen, scale, top, small))
+}
+
+fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> WeaponMenu {
+    let pad = PAD * scale;
+    let side = size.cell * scale;
+    let column = size.label * scale;
+    let rows = WeaponCategory::ALL.len() as i32;
+    let columns = MENU_COLUMNS as i32;
+    let width = column + columns * side + (columns + 2) * pad;
+    let height = rows * side + (rows + 1) * pad;
+    let options = options_rect(screen, top);
+    let clear_of_options = options.y + options.h + pad;
+    let panel = Rect {
+        x: (screen.0 - width) / 2,
+        y: ((screen.1 - height) / 2)
+            .max(clear_of_options)
+            .min((screen.1 - height).max(0)),
+        w: width,
+        h: height,
+    };
+    let row_y = |row: i32| panel.y + pad + row * (side + pad);
+    let cells = (0..WeaponKind::COUNT as i32)
+        .map(|slot| Rect {
+            x: panel.x + 2 * pad + column + (slot % columns) * (side + pad),
+            y: row_y(slot / columns),
+            w: side,
+            h: side,
+        })
+        .collect();
+    let labels = (0..rows)
+        .map(|row| Rect {
+            x: panel.x + pad,
+            y: row_y(row),
+            w: column,
+            h: side,
+        })
+        .collect();
+    WeaponMenu {
+        panel,
+        cells,
+        labels,
+        icons: size.icons,
     }
 }
 
@@ -200,7 +298,9 @@ pub fn score_lines(scores: &[u8]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::ui_scale;
+    use crate::layout::{Insets, ui_scale};
+    use crate::safe_layout::{NOTCHES, SAFE_SCREENS, SafeScreen};
+    use crate::touch::{PadControl, PadPart};
 
     fn inside(inner: &Rect, outer: &Rect) -> bool {
         inner.x >= outer.x
@@ -242,6 +342,114 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn menu_slots_group_weapons_by_category_and_round_trip() {
+        for weapon in WeaponKind::ALL {
+            let slot = menu_slot(weapon);
+            assert_eq!(menu_weapon(slot), Some(weapon));
+            assert_eq!(WeaponCategory::ALL[slot / MENU_COLUMNS], weapon.category());
+        }
+        assert_eq!(menu_slot(WeaponKind::Rifle), 1);
+        assert_eq!(menu_weapon(WeaponKind::COUNT), None);
+    }
+
+    #[test]
+    fn the_label_column_holds_the_longest_category_name() {
+        let font = sf_assets::Font::load();
+        let longest = WeaponCategory::ALL
+            .into_iter()
+            .map(|category| font.measure(category.name_fr()).0 as i32)
+            .max();
+        assert_eq!(longest, Some(MENU_LABEL_WIDTH));
+    }
+
+    fn assert_menu_is_tidy(hud: &HudLayout, scale: i32, context: &str) {
+        assert_eq!(hud.weapon_cells.len(), WeaponKind::COUNT, "{context}");
+        assert_eq!(
+            hud.weapon_labels.len(),
+            WeaponCategory::ALL.len(),
+            "{context}"
+        );
+        let parts: Vec<Rect> = hud
+            .weapon_cells
+            .iter()
+            .chain(&hud.weapon_labels)
+            .copied()
+            .collect();
+        for (i, a) in parts.iter().enumerate() {
+            assert!(inside(a, &hud.weapon_menu), "{context} {a:?}");
+            for b in &parts[i + 1..] {
+                assert!(!a.intersects(b), "{context} {a:?} {b:?}");
+            }
+        }
+        for cell in &hud.weapon_cells {
+            assert!(cell.w >= 24 * scale && cell.h >= 24 * scale, "{context}");
+        }
+        for (row, label) in hud.weapon_labels.iter().enumerate() {
+            let first = hud.weapon_cells[row * MENU_COLUMNS];
+            assert!(label.x + label.w <= first.x, "{context}");
+            assert_eq!((label.y, label.h), (first.y, first.h), "{context}");
+        }
+    }
+
+    #[test]
+    fn the_weapon_menu_fits_every_safe_screen() {
+        for screen in SAFE_SCREENS {
+            for insets in NOTCHES {
+                let scale = ui_scale(screen, true);
+                let safe = SafeScreen::new(screen, insets, scale);
+                let hud = safe.hud();
+                let context = format!("{screen:?} {insets:?}");
+                assert!(inside(&hud.weapon_menu, &safe.area), "{context}");
+                assert_menu_is_tidy(&hud, scale, &context);
+            }
+        }
+        let scale = ui_scale((1280, 720), false);
+        let hud = hud_layout((1280, 720), scale);
+        assert_menu_is_tidy(&hud, scale, "desktop");
+        assert_eq!(hud.weapon_cells[0].w, 28 * scale);
+        assert!(!hud.weapon_label_icons);
+    }
+
+    #[test]
+    fn large_phones_keep_text_labels_clear_of_the_pad() {
+        let sides = |left, right, bottom| Insets {
+            left,
+            top: 0,
+            right,
+            bottom,
+        };
+        let cases = NOTCHES
+            .into_iter()
+            .filter(|insets| insets.left == 59 || insets.right == 59)
+            .map(|insets| ((844, 390), insets))
+            .chain([((852, 393), sides(59, 59, 21))]);
+        let mut checked = 0;
+        for (screen, insets) in cases {
+            checked += 1;
+            let safe = SafeScreen::new(screen, insets, ui_scale(screen, true));
+            let hud = safe.hud();
+            assert!(!hud.weapon_label_icons, "{screen:?} {insets:?}");
+            let covered: Vec<_> = safe
+                .pad()
+                .parts()
+                .into_iter()
+                .filter(|(_, rect)| rect.intersects(&hud.weapon_menu))
+                .collect();
+            let allowed = |part: &PadPart| {
+                [PadControl::Chat, PadControl::Fuse]
+                    .map(PadPart::Button)
+                    .contains(part)
+            };
+            assert!(
+                covered.iter().all(|(part, _)| allowed(part)),
+                "{screen:?} {insets:?} {:?} {covered:?}",
+                hud.weapon_menu
+            );
+        }
+        assert_eq!(checked, 3);
     }
 
     #[test]

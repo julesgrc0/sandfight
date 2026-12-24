@@ -12,8 +12,16 @@ pub fn arena() -> World {
     world
 }
 
-pub fn game_in_action() -> Game {
-    let mut game = Game::with_spawns(
+pub fn game_in_turn_intro() -> Game {
+    let mut game = spawned_game();
+    step_to(&mut game, |game| {
+        game.active_unit().is_some() && game.phase() == sf_game::Phase::TurnIntro
+    });
+    game
+}
+
+fn spawned_game() -> Game {
+    Game::with_spawns(
         GameSettings::default(),
         2,
         &arena(),
@@ -24,7 +32,11 @@ pub fn game_in_action() -> Game {
             IVec2 { x: 100, y: 60 },
             IVec2 { x: 120, y: 60 },
         ],
-    );
+    )
+}
+
+pub fn game_in_action() -> Game {
+    let mut game = spawned_game();
     let idle = TickInput::default();
     for _ in 0..5000 {
         if game.active_unit().is_some() && game.phase() == sf_game::Phase::Action {

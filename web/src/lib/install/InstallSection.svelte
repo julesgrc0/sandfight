@@ -199,7 +199,7 @@
 	</a>
 {/snippet}
 
-<section id="installer" class="bg-base-200 px-4 py-20">
+<section id="installer" class="bg-base-200 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-20 pb-[max(5rem,env(safe-area-inset-bottom))]">
 	<div class="mx-auto flex max-w-4xl flex-col gap-8">
 		{#if onPhone}
 			{@render phones()}
@@ -223,7 +223,7 @@
 </section>
 
 {#if copied}
-	<div class="toast toast-end">
+	<div class="toast toast-end right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1rem,env(safe-area-inset-bottom))]">
 		<div class="alert alert-success pixel-shadow">
 			<span>Commande copiée</span>
 		</div>
