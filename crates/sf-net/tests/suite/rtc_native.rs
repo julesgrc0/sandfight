@@ -4,9 +4,7 @@ use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
-mod native_support;
-
-use native_support::{Watched, start_signal};
+use crate::native_support::{Watched, start_signal};
 use sf_net::{
     HOST, JoinLink, Role, RoomCode, RtcCore, RtcTransport, SignalingServer, Transport,
     TransportEvent,
