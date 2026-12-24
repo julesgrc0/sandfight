@@ -53,6 +53,19 @@ impl SafeScreen {
         layout.shifted(self.area.x, self.area.y)
     }
 
+    pub fn notice(&self, height: i32, with_speeds: bool) -> (i32, i32) {
+        let bar = self.bar(with_speeds);
+        let card = self.hud().weapon_card.y;
+        let top = bar
+            .speeds
+            .into_iter()
+            .flatten()
+            .map(|rect| rect.y)
+            .fold(bar.previous.y.min(card), i32::min);
+        let gap = 2 * self.scale;
+        (self.area.x + gap, top - height - gap)
+    }
+
     pub fn prompt(&self) -> Rect {
         prompt_rect(self.size(), self.scale, self.bar_height()).shifted(self.area.x, self.area.y)
     }
@@ -128,6 +141,33 @@ mod tests {
 
     fn safe(screen: (i32, i32), insets: Insets) -> SafeScreen {
         SafeScreen::new(screen, insets, ui_scale(screen, true))
+    }
+
+    #[test]
+    fn the_notice_sits_above_the_bottom_bar_and_the_weapon_card() {
+        const HEIGHT: i32 = 20;
+        for screen in SAFE_SCREENS.into_iter().chain([(640, 360), (1280, 720)]) {
+            for insets in NOTCHES {
+                for with_speeds in [false, true] {
+                    let safe = safe(screen, insets);
+                    let (x, y) = safe.notice(HEIGHT * safe.scale, with_speeds);
+                    assert_eq!(x, safe.area.x + 2 * safe.scale);
+                    let bottom = y + HEIGHT * safe.scale;
+                    let bar = safe.bar(with_speeds);
+                    let mut below = vec![
+                        bar.previous,
+                        bar.label,
+                        bar.next,
+                        bar.eye,
+                        safe.hud().weapon_card,
+                    ];
+                    below.extend(bar.speeds.into_iter().flatten());
+                    let highest = below.iter().map(|rect| rect.y).min().unwrap();
+                    assert_eq!(bottom, highest - 2 * safe.scale, "{screen:?} {insets:?}");
+                    assert!(y >= safe.area.y, "{screen:?} {insets:?}");
+                }
+            }
+        }
     }
 
     #[derive(Clone, Copy, Debug)]

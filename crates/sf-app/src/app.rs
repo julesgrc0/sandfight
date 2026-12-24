@@ -4415,10 +4415,7 @@ impl App {
             }
         }
         if let Some(text) = &notice {
-            let origin = (
-                safe.area.x + scale * 2,
-                safe.area.y + safe.area.h - self.ui.overlay_height(1, scale) - scale * 2,
-            );
+            let origin = safe.notice(self.ui.overlay_height(1, scale), speed_offered);
             self.ui
                 .draw_overlay(&mut d, origin, scale, std::slice::from_ref(text));
         }
