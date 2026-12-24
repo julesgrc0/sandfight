@@ -12,7 +12,9 @@ use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, ROW, Rect as ViewRect};
 use crate::liquids::{LiquidTints, buoy_lift, buoy_row, liquid_rows_into};
 use crate::look::Look;
-use crate::parachute::{canopy_visible, sway};
+use crate::parachute::{
+    canopy_visible, clearance, drawn_strength, sway, sway_strength, sway_ticks,
+};
 use crate::particles::Particles;
 use crate::quick_chat::{ChatMenuLayout, FeedLine, row_text};
 use crate::reactions::{Emote, Reactions, surroundings};
@@ -676,19 +678,23 @@ pub fn plane_sprite(kind: FlyoverKind, bay_open: bool) -> SpriteId {
     }
 }
 
+fn opened_rows(top_y: i32, bay_row: i32) -> i32 {
+    top_y - bay_row - (PARACHUTE_OPEN_TICKS / CRATE_FALL_TICKS) as i32
+}
+
 pub fn parachute_open(top_y: i32, bay_row: i32) -> bool {
-    top_y - bay_row >= (PARACHUTE_OPEN_TICKS / CRATE_FALL_TICKS) as i32
+    opened_rows(top_y, bay_row) >= 0
 }
 
 fn canopy_origin(
-    head: (i32, i32),
+    load: (i32, i32),
+    load_width: i32,
     (width, height): (i32, i32),
-    offset: (f32, f32),
     zoom: f32,
 ) -> (i32, i32) {
     (
-        head.0 + ((offset.0 - width as f32 / 2.0) * zoom).round() as i32,
-        head.1 + ((offset.1 - height as f32) * zoom).round() as i32,
+        load.0 + ((load_width - width) as f32 / 2.0 * zoom).round() as i32,
+        load.1 - (height as f32 * zoom).round() as i32,
     )
 }
 
@@ -953,7 +959,7 @@ impl BattleView {
         self.draw_ripples(d, frame.ripples, zoom, &to_screen);
         draw_stats::section(Category::Units);
         let bay_row = cargo_bay_row(game.world().height());
-        self.draw_crates(d, game, tick, zoom, frame.animations, &to_screen);
+        self.draw_crates(d, frame, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         let mut overheads = Vec::new();
@@ -981,9 +987,27 @@ impl BattleView {
             let id = unit_sprite(&pose);
             let (width, height) = self.sprite_size(id);
             let center_x = (rect.min_x + rect.max_x + 1) / 2;
-            let ahead = frame.blend.map_or((0, 0), |blend| {
-                pixel_offset(blend.motion.unit_lead(unit, blend.alpha), zoom)
+            let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
+            let lead = frame.blend.map_or((0.0, 0.0), |blend| {
+                blend.motion.unit_lead(unit, blend.alpha)
             });
+            let fraction = if unit.motion == UnitMotion::Parachute {
+                let (x, y) = (unit.pos.x.to_f32(), unit.pos.y.to_f32());
+                (x - x.floor(), y - y.floor())
+            } else {
+                (0.0, 0.0)
+            };
+            let drift = (lead.0 + fraction.0, lead.1 + fraction.1);
+            let swing = canopy_visible(unit.motion, unit.alive, rect.min_y, bay_row).then(|| {
+                let strength = drawn_strength(
+                    opened_rows(rect.min_y, bay_row),
+                    clearance(game.world(), center_x, rect.max_y + 1),
+                    drift.1,
+                );
+                sway(sway_ticks(tick, alpha), unit.id, strength, frame.animations)
+            });
+            let offset = swing.map_or((0.0, 0.0), |swing| swing.offset);
+            let ahead = pixel_offset((drift.0 + offset.0, drift.1 + offset.1), zoom);
             let base = to_screen((center_x - width / 2, rect.max_y + 1 - height));
             let wall_shift = if unit.motion == UnitMotion::Climbing {
                 unit.facing.sign() * zoom.round() as i32
@@ -996,30 +1020,26 @@ impl BattleView {
                 base.1 + ahead.1 + (lift as f32 * zoom).round() as i32,
             );
             let team = self.team_index(unit.player);
-            let swing = canopy_visible(unit.motion, unit.alive, rect.min_y, bay_row)
-                .then(|| sway(tick, unit.id, frame.animations));
-            let canopy_top = swing.map(|swing| {
-                let head = to_screen((center_x, rect.min_y));
-                let head = (head.0 + ahead.0, head.1 + ahead.1);
-                self.draw_canopy(d, tick, head, swing.canopy, zoom);
-                let size = self.sprite_size(SpriteId::Parachute);
-                canopy_origin(head, size, (0.0, 0.0), zoom).1
-            });
-            let load = swing.map_or((0.0, 0.0), |swing| swing.load);
             let shake = match (reaction, frame.animations) {
                 (Some(reaction), true) => pose_offset(reaction.mood, reaction.age),
                 _ => (0.0, 0.0),
             };
+            let pose_frame = match swing {
+                Some(swing) if id == SpriteId::UnitFall => swing.frame,
+                _ => self.animation(id, tick),
+            };
             let placement = Placement {
                 team,
-                frame: self.animation(id, tick),
+                frame: pose_frame,
                 at: (
-                    origin.0 + ((shake.0 + load.0) * zoom).round() as i32,
-                    origin.1 + ((shake.1 + load.1) * zoom).round() as i32,
+                    origin.0 + (shake.0 * zoom).round() as i32,
+                    origin.1 + (shake.1 * zoom).round() as i32,
                 ),
                 zoom,
                 mirrored: unit.facing == Facing::Left,
             };
+            let canopy_top =
+                swing.map(|swing| self.draw_canopy(d, swing.frame, placement.at, width, zoom));
             let bottom_row = rect.max_y + 1 + lift;
             scratch.veil.clear();
             scratch.veil.extend(
@@ -1555,54 +1575,59 @@ impl BattleView {
     fn draw_canopy(
         &self,
         d: &mut impl RaylibDraw,
-        tick: u64,
-        head: (i32, i32),
-        offset: (f32, f32),
+        frame: usize,
+        load: (i32, i32),
+        load_width: i32,
         zoom: f32,
-    ) {
+    ) -> i32 {
         let size = self.sprite_size(SpriteId::Parachute);
-        let origin = canopy_origin(head, size, offset, zoom);
-        let frame = self.animation(SpriteId::Parachute, tick);
+        let origin = canopy_origin(load, load_width, size, zoom);
         self.draw_sprite(
             d,
             SpriteId::Parachute,
             &Placement::neutral(frame, origin, zoom),
         );
+        origin.1
     }
 
     fn draw_crates(
         &self,
         d: &mut impl RaylibDraw,
-        game: &Game,
-        tick: u64,
-        zoom: f32,
-        animations: bool,
+        frame: &WorldFrame,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
+        let game = frame.game;
+        let tick = game.tick();
+        let zoom = frame.camera.zoom;
+        let animations = frame.animations;
+        let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
         let bay_row = cargo_bay_row(game.world().height());
         for supply in game.crates() {
             let id = crate_sprite(supply.kind);
             let (width, height) = self.sprite_size(id);
-            let swing = (!supply.grounded && parachute_open(supply.pos.y, bay_row))
-                .then(|| sway(tick, supply.pos.x.rem_euclid(256) as u8, animations));
-            let load = swing.map_or((0.0, 0.0), |swing| swing.load);
+            let swing = (!supply.grounded && parachute_open(supply.pos.y, bay_row)).then(|| {
+                let column = supply.pos.x + CRATE_SIZE / 2;
+                let strength = sway_strength(
+                    opened_rows(supply.pos.y, bay_row),
+                    clearance(game.world(), column, supply.pos.y + CRATE_SIZE),
+                );
+                let phase = supply.pos.x.rem_euclid(256) as u8;
+                sway(sway_ticks(tick, alpha), phase, strength, animations)
+            });
+            let offset = swing.map_or((0.0, 0.0), |swing| swing.offset);
+            let ahead = pixel_offset(offset, zoom);
             let base = to_screen((
                 supply.pos.x + (CRATE_SIZE - width) / 2,
                 supply.pos.y + CRATE_SIZE - height,
             ));
-            let origin = (
-                base.0 + (load.0 * zoom).round() as i32,
-                base.1 + (load.1 * zoom).round() as i32,
-            );
+            let origin = (base.0 + ahead.0, base.1 + ahead.1);
             self.draw_sprite(
                 d,
                 id,
                 &Placement::neutral(self.animation(id, tick), origin, zoom),
             );
             if let Some(swing) = swing {
-                let corner = to_screen((supply.pos.x, supply.pos.y));
-                let offset = (swing.canopy.0 + CRATE_SIZE as f32 / 2.0, swing.canopy.1);
-                self.draw_canopy(d, tick, corner, offset, zoom);
+                self.draw_canopy(d, swing.frame, origin, width, zoom);
             }
         }
     }
@@ -2075,13 +2100,20 @@ mod tests {
     }
 
     #[test]
-    fn the_canopy_sits_on_the_head_of_the_unit_at_every_zoom() {
-        let (width, height) = (11, 7);
-        for zoom in 1..=6 {
-            let head = (50 * zoom, 30 * zoom);
-            let origin = canopy_origin(head, (width, height), (0.0, 0.0), zoom as f32);
-            assert!((2 * origin.0 + width * zoom - 2 * head.0).abs() <= 1);
-            assert_eq!(origin.1 + height * zoom, head.1);
+    fn the_canopy_strings_end_in_the_hands_at_every_zoom() {
+        let (unit_width, canopy) = (8, (14, 8));
+        for zoom in [1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 2.4] {
+            for x in [0, 1, 37, 250] {
+                let body = (x, 400);
+                let origin = canopy_origin(body, unit_width, canopy, zoom);
+                for (string, hand) in [(3, 0), (10, 7)] {
+                    let string_px = origin.0 as f32 + string as f32 * zoom;
+                    let hand_px = body.0 as f32 + hand as f32 * zoom;
+                    assert!((string_px - hand_px).abs() <= 1.0, "{zoom} {x}");
+                }
+                let bottom = origin.1 as f32 + canopy.1 as f32 * zoom;
+                assert!((bottom - body.1 as f32).abs() <= 0.5, "{zoom} {x}");
+            }
         }
     }
 
@@ -2090,9 +2122,9 @@ mod tests {
         let (text, gap) = (8, 2);
         assert_eq!(hp_label_top(100, None, text, gap), 90);
         for zoom in 1..=6 {
-            let head = (50 * zoom, 30 * zoom);
-            let canopy = canopy_origin(head, (11, 7), (0.0, 0.0), zoom as f32).1;
-            let top = hp_label_top(head.1, Some(canopy), text, gap);
+            let body = (50 * zoom, 30 * zoom);
+            let canopy = canopy_origin(body, 8, (14, 8), zoom as f32).1;
+            let top = hp_label_top(body.1, Some(canopy), text, gap);
             assert_eq!(top + text + gap, canopy);
         }
     }

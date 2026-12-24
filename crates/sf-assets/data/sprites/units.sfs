@@ -74,7 +74,7 @@ kCCCCDDk
 .kDDDDk.
 ...kk...
 
-sprite unit_fall 8 10 1
+sprite unit_fall 8 10 4
 D......D
 k.kkkk.k
 kk12jjkk
@@ -85,6 +85,36 @@ kBCkCkCk
 kCCCCDDk
 .kDDDDk.
 kk....kk
+D......D
+k.kkkk.k
+kk12jjkk
+k122jwuk
+k333jjjk
+kBBkBkCk
+kBCkCkCk
+kCCCCDDk
+kDDDDk..
+kk..kk..
+D......D
+k.kkkk.k
+kk12jjkk
+k122jwuk
+k333jjjk
+kBBkBkCk
+kBCkCkCk
+kCCCCDDk
+.kDDDDk.
+..kkkk..
+D......D
+k.kkkk.k
+kk12jjkk
+k122jwuk
+k333jjjk
+kBBkBkCk
+kBCkCkCk
+kCCCCDDk
+..kDDDDk
+..kk..kk
 
 sprite unit_aim 8 10 1
 ........
