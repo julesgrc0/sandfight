@@ -379,17 +379,15 @@ mod tests {
     }
 
     fn column_heights(rect: IRect, map_height: i32, seed: u64) -> Vec<i32> {
-        let cells = bot_zone(rect, map_height, seed);
-        (rect.min_x..=rect.max_x)
-            .map(|x| {
-                let top = cells
-                    .iter()
-                    .filter(|(position, _)| position.x == x)
-                    .map(|(position, _)| position.y)
-                    .min()
-                    .unwrap();
-                map_height - top
-            })
+        let mut tops: Vec<Option<i32>> = vec![None; (rect.max_x - rect.min_x + 1) as usize];
+        for (position, _) in bot_zone(rect, map_height, seed) {
+            if (rect.min_x..=rect.max_x).contains(&position.x) {
+                let top = &mut tops[(position.x - rect.min_x) as usize];
+                *top = Some(top.map_or(position.y, |known| known.min(position.y)));
+            }
+        }
+        tops.into_iter()
+            .map(|top| map_height - top.unwrap())
             .collect()
     }
 
