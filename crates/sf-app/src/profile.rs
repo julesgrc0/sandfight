@@ -1,5 +1,5 @@
-use sf_game::MapSize;
 use sf_game::stress::Scenario;
+use sf_game::{MapSize, Phase};
 use sf_net::{LinkProfile, NAMED_PROFILES};
 use sf_profile::{Config, Recording, Track};
 use std::path::{Path, PathBuf};
@@ -136,6 +136,12 @@ impl RecordPlan {
     pub fn last_tick(&self) -> u64 {
         u64::from(self.seconds) * TICKS_PER_SECOND
     }
+
+    pub fn shortfall(&self, tick: u64, phase: Option<Phase>) -> Option<String> {
+        let last = self.last_tick();
+        let complete = tick >= last || phase == Some(Phase::MatchOver);
+        (!complete).then(|| format!("tick {tick} sur {last}"))
+    }
 }
 
 pub fn argument_pairs(arguments: &[String]) -> Vec<(String, String)> {
@@ -233,6 +239,18 @@ mod tests {
 
     fn plan(search: &str) -> Result<Option<RecordPlan>, String> {
         RecordPlan::from_pairs(&query_pairs(search))
+    }
+
+    #[test]
+    fn a_recording_cut_short_says_where_it_stopped() {
+        let plan = plan("?profile=20").expect("valid").expect("a plan");
+        assert_eq!(
+            plan.shortfall(312, Some(Phase::Action)).as_deref(),
+            Some("tick 312 sur 1200")
+        );
+        assert_eq!(plan.shortfall(0, None).as_deref(), Some("tick 0 sur 1200"));
+        assert_eq!(plan.shortfall(1200, Some(Phase::Action)), None);
+        assert_eq!(plan.shortfall(312, Some(Phase::MatchOver)), None);
     }
 
     #[test]

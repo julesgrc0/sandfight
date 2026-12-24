@@ -250,6 +250,7 @@ struct Record {
     plan: RecordPlan,
     started: f64,
     graphics: GraphicsSettings,
+    setup: LocalSetup,
 }
 
 #[cfg(not(target_os = "emscripten"))]
@@ -815,6 +816,10 @@ impl App {
 
     fn toggle_stats(&mut self) {
         self.settings.graphics.show_stats = !self.settings.graphics.show_stats;
+        self.save_settings();
+    }
+
+    fn save_settings(&self) {
         if self.record.is_none() {
             settings::save(&self.settings);
         }
@@ -1140,7 +1145,7 @@ impl App {
         graphics.show_stats = false;
         self.settings.graphics = graphics;
         self.apply_graphics();
-        self.setup = record_setup(plan.size);
+        let previous_setup = std::mem::replace(&mut self.setup, record_setup(plan.size));
         self.run = None;
         self.screen = Screen::Build;
         let (seed, size, net) = (plan.seed, plan.size, plan.net);
@@ -1148,6 +1153,7 @@ impl App {
             plan,
             started: self.rl.get_time(),
             graphics: previous,
+            setup: previous_setup,
         });
         let Some(net) = net else {
             self.start_match_seeded(seed);
@@ -1156,7 +1162,7 @@ impl App {
         if let Err(reason) = self.open_recorded_room(net, size, seed) {
             self.report_recording_failure(&reason);
             if let Some(record) = self.record.take() {
-                self.leave_recording(record.graphics);
+                self.leave_recording(record);
             }
         }
     }
@@ -1170,20 +1176,21 @@ impl App {
             return;
         };
         let limit = record.plan.seconds * RECORDING_WAIT_FACTOR + RECORDING_WAIT_MARGIN_SECONDS;
-        let played = self
+        let game = self
             .run
             .as_ref()
             .and_then(|run| run.source.as_ref())
-            .and_then(MatchSource::game)
-            .is_some_and(|game| {
-                game.tick() >= record.plan.last_tick() || game.phase() == Phase::MatchOver
-            });
-        if played || self.rl.get_time() - record.started >= f64::from(limit) {
-            self.finish_recording();
+            .and_then(MatchSource::game);
+        let shortfall = record.plan.shortfall(
+            game.map_or(0, |game| game.tick()),
+            game.map(|game| game.phase()),
+        );
+        if shortfall.is_none() || self.rl.get_time() - record.started >= f64::from(limit) {
+            self.finish_recording(shortfall);
         }
     }
 
-    fn finish_recording(&mut self) {
+    fn finish_recording(&mut self, shortfall: Option<String>) {
         let Some(record) = self.record.take() else {
             return;
         };
@@ -1206,13 +1213,16 @@ impl App {
                     recording.set("reseau", net.name);
                     recording.set("role", net.role());
                 }
+                if let Some(shortfall) = &shortfall {
+                    recording.set("incomplet", shortfall);
+                }
                 profile::keep(&recording, &name, plan.out.as_deref())
             });
         match kept {
             Ok(path) => println!("profil : {path}"),
             Err(reason) => self.report_recording_failure(&reason),
         }
-        self.leave_recording(record.graphics);
+        self.leave_recording(record);
     }
 
     fn report_recording_failure(&mut self, reason: &str) {
@@ -1220,8 +1230,9 @@ impl App {
         self.exit_code = Some(PROFILE_FAILURE_CODE);
     }
 
-    fn leave_recording(&mut self, graphics: GraphicsSettings) {
-        self.settings.graphics = graphics;
+    fn leave_recording(&mut self, record: Record) {
+        self.settings.graphics = record.graphics;
+        self.setup = record.setup;
         if IS_WEB {
             self.apply_graphics();
             self.leave_online();
@@ -2560,7 +2571,7 @@ impl App {
                 }
             }
         }
-        settings::save(&self.settings);
+        self.save_settings();
     }
 
     fn frame_skins(&mut self, target: SkinTarget) {
@@ -2625,7 +2636,7 @@ impl App {
     }
 
     fn commit_settings(&mut self) {
-        settings::save(&self.settings);
+        self.save_settings();
         if let Some(run) = self.run.as_mut() {
             run.controls.set_bindings(self.settings.bindings.clone());
         }
