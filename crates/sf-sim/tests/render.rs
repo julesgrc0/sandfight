@@ -87,3 +87,21 @@ fn fire_dims_with_life() {
         Material::Rock.props().colors[usize::from(rock.shade)]
     );
 }
+
+#[test]
+fn a_body_in_the_open_leaves_nothing_to_repaint() {
+    let mut world = World::new(64, 64, 1);
+    world.take_render_dirty();
+    assert_eq!(world.stamp_body(IRect::from_pos_size(10, 10, 6, 12)), 72);
+    world.clear_bodies();
+    assert!(world.take_render_dirty().is_empty());
+}
+
+#[test]
+fn a_body_that_hides_smoke_is_repainted() {
+    let mut world = World::new(64, 64, 1);
+    world.place(12, 14, Material::Smoke);
+    world.take_render_dirty();
+    world.stamp_body(IRect::from_pos_size(10, 10, 6, 12));
+    assert_eq!(world.take_render_dirty(), vec![IRect::new(12, 14, 12, 14)]);
+}

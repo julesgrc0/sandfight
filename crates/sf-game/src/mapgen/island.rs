@@ -161,7 +161,7 @@ pub(crate) fn fill_sea(canvas: &mut Canvas, terrain: &Terrain) {
 }
 
 impl Canvas {
-    pub(crate) fn with_sea(self, margin: i32, terrain: &Terrain, seed: u32) -> Canvas {
+    pub(crate) fn with_sea(&self, margin: i32, terrain: &Terrain, seed: u32) -> Canvas {
         let (width, height) = (self.width, self.height);
         let mut sea = Canvas::new(width + 2 * margin, height);
         for y in 0..height {
@@ -174,7 +174,7 @@ impl Canvas {
             for distance in 1..=margin {
                 let x = edge + outward * distance;
                 floor = seabed(x, height, seed).clamp(floor - SEA_BED_STEP, floor + SEA_BED_STEP);
-                sea.fill_offshore(x + margin, floor, &self, edge, terrain);
+                sea.fill_offshore(x + margin, floor, self, edge, terrain);
             }
         }
         sea

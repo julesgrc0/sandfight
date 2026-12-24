@@ -134,8 +134,14 @@ impl World {
         hasher.write_i32(self.height);
         hasher.write_u64(self.seed);
         hasher.write_u64(self.tick);
-        for cell in &self.cells {
-            hasher.write_bytes(&[cell.mat as u8, cell.shade, cell.life, cell.flags]);
+        let word =
+            |cell: &Cell| u32::from_le_bytes([cell.mat as u8, cell.shade, cell.life, cell.flags]);
+        let (pairs, rest) = self.cells.as_chunks::<2>();
+        for [first, second] in pairs {
+            hasher.write_u64(u64::from(word(first)) | u64::from(word(second)) << 32);
+        }
+        for cell in rest {
+            hasher.write_u32(word(cell));
         }
         hasher.write_u64(self.pending_explosions.len() as u64);
         for &SimEvent::Explosion { x, y, radius } in &self.pending_explosions {
@@ -184,9 +190,12 @@ impl World {
     pub(crate) fn replace(&mut self, x: i32, y: i32, cell: Cell) {
         debug_assert!(self.in_bounds(x, y));
         let index = self.index(x, y);
-        if self.cells[index] != cell {
+        let old = self.cells[index];
+        if old != cell {
             self.cells[index] = cell;
-            self.chunks.mark_render(x, y);
+            if !old.mat.is_see_through() || !cell.mat.is_see_through() {
+                self.chunks.mark_render(x, y);
+            }
             self.mark_around(x, y);
         }
     }
@@ -237,5 +246,26 @@ mod tests {
         second.queue_explosion(5, 4, 4);
         assert_ne!(first.checksum(), quiet.checksum());
         assert_ne!(first.checksum(), second.checksum());
+    }
+
+    #[test]
+    fn checksum_reads_every_cell_of_an_odd_world() {
+        let mut world = World::new(3, 3, 7);
+        for (x, y) in [(0, 0), (1, 1), (2, 2)] {
+            world.place(x, y, Material::Rock);
+        }
+        let mut reference = StateHasher::new();
+        reference.write_i32(3);
+        reference.write_i32(3);
+        reference.write_u64(7);
+        reference.write_u64(world.tick());
+        for cell in &world.cells {
+            for byte in [cell.mat as u8, cell.shade, cell.life, cell.flags] {
+                reference.write_u8(byte);
+            }
+        }
+        reference.write_u64(0);
+        reference.write_u64(0);
+        assert_eq!(world.checksum(), reference.finish());
     }
 }

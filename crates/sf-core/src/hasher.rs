@@ -47,8 +47,13 @@ impl StateHasher {
         self.write_bytes(&v.to_le_bytes());
     }
 
+    #[inline]
     pub fn write_u64(&mut self, v: u64) {
-        self.write_bytes(&v.to_le_bytes());
+        if self.pending_bytes == 0 {
+            self.state = absorb(self.state, v);
+        } else {
+            self.write_bytes(&v.to_le_bytes());
+        }
     }
 
     pub fn write_i32(&mut self, v: i32) {
@@ -56,7 +61,17 @@ impl StateHasher {
     }
 
     pub fn write_bytes(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
+        if self.pending_bytes != 0 {
+            for &byte in bytes {
+                self.write_u8(byte);
+            }
+            return;
+        }
+        let (words, rest) = bytes.as_chunks::<8>();
+        for &word in words {
+            self.state = absorb(self.state, u64::from_le_bytes(word));
+        }
+        for &byte in rest {
             self.write_u8(byte);
         }
     }
@@ -118,5 +133,41 @@ mod tests {
     #[test]
     fn default_equals_new() {
         assert_eq!(StateHasher::default().finish(), StateHasher::new().finish());
+    }
+
+    #[test]
+    fn bulk_writes_match_byte_by_byte_writes_at_every_offset() {
+        let bytes: Vec<u8> = (0..64u32).map(|index| (index * 37 % 251) as u8).collect();
+        for offset in 0..9 {
+            for length in 0..=40 {
+                let (mut bulk, mut single) = (StateHasher::new(), StateHasher::new());
+                for &byte in &bytes[..offset] {
+                    bulk.write_u8(byte);
+                    single.write_u8(byte);
+                }
+                bulk.write_bytes(&bytes[offset..offset + length]);
+                for &byte in &bytes[offset..offset + length] {
+                    single.write_u8(byte);
+                }
+                assert_eq!(bulk.finish(), single.finish(), "{offset} {length}");
+            }
+        }
+    }
+
+    #[test]
+    fn word_writes_match_byte_writes_at_every_offset() {
+        let word = 0x8877_6655_4433_2211u64;
+        for offset in 0..9 {
+            let (mut whole, mut single) = (StateHasher::new(), StateHasher::new());
+            for byte in 0..offset {
+                whole.write_u8(byte);
+                single.write_u8(byte);
+            }
+            whole.write_u64(word);
+            for byte in word.to_le_bytes() {
+                single.write_u8(byte);
+            }
+            assert_eq!(whole.finish(), single.finish(), "{offset}");
+        }
     }
 }

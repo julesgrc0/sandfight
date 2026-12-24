@@ -1536,7 +1536,7 @@ fn fill_pocket(canvas: &mut Canvas, centre: (i32, i32), radius: i32, material: M
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::{
         Biome, SEED_CAVES, SEED_RELIEF, SEED_SEA, SEED_SKIN, SEED_SOIL, SEED_TUNNELS, island,
         relief, stage_seed,
@@ -1544,8 +1544,9 @@ mod tests {
     use super::*;
     use crate::MapSize;
     use crate::mapgen::noise::fold_seed;
+    use crate::mapgen::survey::{Map, Tally};
 
-    const SEEDS: u64 = 20;
+    pub(in crate::mapgen) const SEEDS: u64 = 20;
     const MIN_USABLE_PERCENT: usize = 90;
     const FLAT_WIDTH: i32 = 240;
     const FLAT_HEIGHT: i32 = 140;
@@ -1929,25 +1930,16 @@ mod tests {
         assert!(shallow.cells == before);
     }
 
-    #[test]
-    fn most_maps_of_every_size_hold_stalactites() {
-        std::thread::scope(|scope| {
-            for size in MapSize::ALL {
-                scope.spawn(move || {
-                    let settings = crate::GameSettings {
-                        map_size: size,
-                        terrain: crate::TerrainMode::Generated,
-                        ..crate::GameSettings::default()
-                    };
-                    let decorated = (1..=SEEDS)
-                        .filter(|&seed| super::super::draft(&settings, 4, seed).1.stalactites > 0)
-                        .count() as u64;
-                    assert!(decorated * 2 > SEEDS, "{size:?}: {decorated}");
-                    let first = super::super::generate(&settings, 4, 1);
-                    let again = super::super::generate(&settings, 4, 1);
-                    assert_eq!(first.checksum(), again.checksum(), "{size:?}");
-                });
-            }
-        });
+    pub(in crate::mapgen) fn most_maps_of_every_size_hold_stalactites(
+        map: &Map,
+        tally: &mut Tally,
+    ) {
+        tally.decorated += u64::from(map.terrain.stalactites > 0);
+    }
+
+    pub(in crate::mapgen) fn stalactites_are_common(tally: &Tally) {
+        let size = tally.size.expect("surveyed size");
+        let decorated = tally.decorated;
+        assert!(decorated * 2 > SEEDS, "{size:?}: {decorated}");
     }
 }

@@ -43,8 +43,7 @@ pub fn build(release: bool) -> Result<()> {
     let site = site_dir();
     ensure_site(&site)?;
     ensure_bun()?;
-    web::build(release)?;
-    let dist = workspace_root().join("target").join("web-dist");
+    let dist = web::build(release)?;
     let game = game_dir(&site);
     std::fs::create_dir_all(&game).with_context(|| format!("création de {}", game.display()))?;
     for name in DIST_FILES {
@@ -69,7 +68,7 @@ mod tests {
 
     #[test]
     fn existing_site_is_accepted() {
-        let dir = std::env::temp_dir().join("sf-xtask-site-test");
+        let dir = std::env::temp_dir().join(format!("sf-xtask-site-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("package.json"), "{}").unwrap();
         assert!(ensure_site(&dir).is_ok());

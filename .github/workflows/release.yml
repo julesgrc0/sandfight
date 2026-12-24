@@ -11,7 +11,11 @@ permissions:
   contents: write
 
 jobs:
+  tests:
+    uses: ./.github/workflows/desktop.yml
+
   package:
+    needs: tests
     strategy:
       fail-fast: false
       matrix:
@@ -30,6 +34,7 @@ jobs:
           files: target/dist/sandfight-*
 
   android:
+    needs: tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -53,6 +58,7 @@ jobs:
           files: target/dist/sandfight-android.apk
 
   ios:
+    needs: tests
     runs-on: macos-26
     timeout-minutes: 30
     steps:

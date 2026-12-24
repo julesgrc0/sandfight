@@ -14,7 +14,7 @@ flowchart TD
     session["sf-session : lobby, lockstep, checksums, protocole"]
     assets["sf-assets : sprites, police, icônes, sons, looks"]
     app["sf-app : application raylib native et web"]
-    xtask["xtask : ci, web, site, sheets, package"]
+    xtask["xtask : ci, test, slot, web, site, sheets, package, mobile"]
     web["web : site SvelteKit, page /play, crédits"]
     core --> sim
     core --> game
@@ -44,7 +44,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
 | `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
 | `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |
-| `xtask` | `cargo xtask ci / web / site / sheets / package` |
+| `xtask` | `cargo xtask ci / test / slot / web / site / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec registre des binaires verts (`suite/`), espaces de travail permanents (`slot.rs`), budget de taille du bundle (`budget.rs`) |
 
 ## Cycle de vie de l'application et des écrans
 
@@ -713,9 +713,9 @@ Quand le système referme le clavier d'iOS, `ios.rs` arrête la saisie (`SDL_EVE
 
 ### Contrôles
 
-- `.github/workflows/mobile.yml` : filtré sur les chemins utiles aux applications, relançable à la main. Sur Android (hors pose d'étiquette), construction, tests Gradle, puis `mobile/android/smoke.sh` sur émulateur ; sur iOS (macos-26 ; main, à la demande ou pull request étiquetée `ios`), application du simulateur, `mobile/ios/smoke.sh` (démarrage, paysage, arrière-plan et retour, lien d'invitation, ouverture à froid par le lien, journal sans panique), puis ipa.
+- `.github/workflows/mobile.yml` : un travail par système, appelé par `ci.yml` sur main, ou lancé par l'étiquette `android` ou `ios` d'une pull request, ou à la main. Android : construction, tests Gradle, puis `mobile/android/smoke.sh` sur émulateur. iOS (macos-26) : application du simulateur, `mobile/ios/smoke.sh` (démarrage, paysage, arrière-plan et retour, lien d'invitation, ouverture à froid par le lien, journal sans panique), puis ipa.
 - `crates/sf-app/tests/android_smoke.rs` recalcule les positions touchées par `mobile/android/smoke.sh` pour toute marge basse de 0 à 48. Le scénario Android vérifie aussi que le texte saisi apparaît dans le champ ; le scénario iOS ne peut pas taper dans le simulateur et ne le vérifie pas.
-- `.github/workflows/release.yml` : APK et ipa dans des travaux séparés ; leur échec n'empêche ni les archives de bureau ni les pages. Les étapes d'outillage sont partagées dans `.github/actions/`.
+- `.github/workflows/release.yml` : les tests Windows et macOS de `desktop.yml` passent d'abord et arrêtent tout s'ils échouent. APK et ipa sont dans des travaux séparés, dont l'échec n'empêche ni les archives de bureau ni les pages. Les étapes d'outillage sont partagées dans `.github/actions/`.
 
 ### Limites connues
 

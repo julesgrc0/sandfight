@@ -1,28 +1,46 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::thread;
+use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 
-pub const CI_STEPS: [(&str, &[&str]); 4] = [
-    ("format", &["fmt", "--all", "--", "--check"]),
-    (
-        "clippy",
-        &[
-            "clippy",
-            "--workspace",
-            "--all-targets",
-            "--",
-            "-D",
-            "warnings",
-        ],
-    ),
-    ("tests", &["test", "--workspace"]),
-    ("build sf-app", &["build", "-p", "sf-app"]),
+use crate::suite::{self, Options, seconds_text};
+
+pub const FORMAT: [&str; 4] = ["fmt", "--all", "--", "--check"];
+
+pub const CLIPPY: [&str; 6] = [
+    "clippy",
+    "--workspace",
+    "--all-targets",
+    "--",
+    "-D",
+    "warnings",
 ];
 
 pub const SITE_STEPS: [(&str, &[&str]); 2] = [
     ("site install", &["install", "--frozen-lockfile"]),
     ("site verify", &["run", "verify"]),
+];
+
+const PACKAGE_VARIABLES: [&str; 17] = [
+    "CARGO_MANIFEST_DIR",
+    "CARGO_MANIFEST_LINKS",
+    "CARGO_MANIFEST_PATH",
+    "CARGO_PKG_AUTHORS",
+    "CARGO_PKG_DESCRIPTION",
+    "CARGO_PKG_HOMEPAGE",
+    "CARGO_PKG_LICENSE",
+    "CARGO_PKG_LICENSE_FILE",
+    "CARGO_PKG_NAME",
+    "CARGO_PKG_README",
+    "CARGO_PKG_REPOSITORY",
+    "CARGO_PKG_RUST_VERSION",
+    "CARGO_PKG_VERSION",
+    "CARGO_PKG_VERSION_MAJOR",
+    "CARGO_PKG_VERSION_MINOR",
+    "CARGO_PKG_VERSION_PATCH",
+    "CARGO_PKG_VERSION_PRE",
 ];
 
 pub fn workspace_root() -> PathBuf {
@@ -36,6 +54,9 @@ pub fn cargo() -> Command {
     let program = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let mut command = Command::new(program);
     command.current_dir(workspace_root());
+    for name in PACKAGE_VARIABLES {
+        command.env_remove(name);
+    }
     command
 }
 
@@ -63,15 +84,72 @@ pub fn run_step(command: &mut Command, label: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn ci() -> Result<()> {
-    for (label, args) in CI_STEPS {
-        run_step(cargo().args(args), label)?;
+pub fn capture(command: &mut Command, label: &str) -> Result<()> {
+    let start = Instant::now();
+    let output = command
+        .output()
+        .with_context(|| format!("impossible de lancer : {label}"))?;
+    if !output.status.success() {
+        bail!(
+            "échec : {label} ({})\n{}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
+    println!(
+        "==> {label} : ok en {}",
+        seconds_text(start.elapsed().as_secs_f64())
+    );
+    Ok(())
+}
+
+fn site_checks() -> Result<()> {
     for (label, args) in SITE_STEPS {
-        run_step(bun()?.args(args), label)?;
+        capture(bun()?.args(args), label)?;
+    }
+    Ok(())
+}
+
+fn conclude<const N: usize>(outcomes: [(&str, Result<()>); N]) -> Result<()> {
+    let mut failed = Vec::new();
+    for (label, outcome) in outcomes {
+        if let Err(error) = outcome {
+            eprintln!("{error:#}");
+            failed.push(label);
+        }
+    }
+    if !failed.is_empty() {
+        bail!("CI locale : échec de {}", failed.join(", "));
     }
     println!("CI locale : tout est vert");
     Ok(())
+}
+
+pub fn ci() -> Result<()> {
+    let options = Options {
+        quick: false,
+        cached: true,
+    };
+    let outcomes = thread::scope(|scope| {
+        let format = scope.spawn(|| capture(cargo().args(FORMAT), "format"));
+        let site = scope.spawn(site_checks);
+        let built = suite::build();
+        let clippy = scope.spawn(|| capture(cargo().args(CLIPPY), "clippy"));
+        let tests = built
+            .and_then(|binaries| suite::check(&binaries, &options))
+            .map(|summary| println!("{summary}"));
+        [
+            (
+                "format",
+                format.join().expect("le formatage n'a pas paniqué"),
+            ),
+            ("clippy", clippy.join().expect("clippy n'a pas paniqué")),
+            ("tests", tests),
+            ("site", site.join().expect("le site n'a pas paniqué")),
+        ]
+    });
+    conclude(outcomes)
 }
 
 pub fn sheets() -> Result<()> {
@@ -94,19 +172,15 @@ pub fn sheets() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use anyhow::anyhow;
+
     use super::*;
 
     #[test]
-    fn ci_steps_run_in_order() {
-        let labels: Vec<&str> = CI_STEPS.iter().map(|(label, _)| *label).collect();
-        assert_eq!(labels, ["format", "clippy", "tests", "build sf-app"]);
-        let site_labels: Vec<&str> = SITE_STEPS.iter().map(|(label, _)| *label).collect();
-        assert_eq!(site_labels, ["site install", "site verify"]);
-        assert_eq!(SITE_STEPS[0].1, ["install", "--frozen-lockfile"]);
-        assert_eq!(SITE_STEPS[1].1, ["run", "verify"]);
-        assert_eq!(CI_STEPS[0].1, ["fmt", "--all", "--", "--check"]);
+    fn ci_covers_format_clippy_and_the_site() {
+        assert_eq!(FORMAT, ["fmt", "--all", "--", "--check"]);
         assert_eq!(
-            CI_STEPS[1].1,
+            CLIPPY,
             [
                 "clippy",
                 "--workspace",
@@ -116,6 +190,45 @@ mod tests {
                 "warnings"
             ]
         );
+        let site: Vec<&str> = SITE_STEPS.iter().map(|(label, _)| *label).collect();
+        assert_eq!(site, ["site install", "site verify"]);
+        assert_eq!(SITE_STEPS[0].1, ["install", "--frozen-lockfile"]);
+        assert_eq!(SITE_STEPS[1].1, ["run", "verify"]);
+    }
+
+    #[test]
+    fn a_failed_step_keeps_its_output() {
+        let failure = capture(cargo().arg("no-such-command"), "faux").unwrap_err();
+        assert!(failure.to_string().contains("échec : faux"));
+        assert!(failure.to_string().contains("no-such-command"));
+    }
+
+    #[test]
+    fn every_failed_step_is_named() {
+        let outcomes = [
+            ("format", Err(anyhow!("a"))),
+            ("clippy", Ok(())),
+            ("tests", Err(anyhow!("b"))),
+        ];
+        let error = conclude(outcomes).unwrap_err().to_string();
+        assert_eq!(error, "CI locale : échec de format, tests");
+    }
+
+    #[test]
+    fn nested_cargo_forgets_the_package_of_xtask() {
+        let command = cargo();
+        for name in [
+            "CARGO_MANIFEST_DIR",
+            "CARGO_PKG_NAME",
+            "CARGO_PKG_VERSION_PATCH",
+        ] {
+            assert!(
+                command
+                    .get_envs()
+                    .any(|(key, value)| key == name && value.is_none()),
+                "{name}"
+            );
+        }
     }
 
     #[test]

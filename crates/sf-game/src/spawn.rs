@@ -50,16 +50,16 @@ pub(crate) fn land_bounds(world: &World, lowest: i32, highest: i32) -> (i32, i32
 
 pub fn drop_positions(world: &World, count: usize, rng: &mut Rng) -> Vec<IVec2> {
     let mut chosen: Vec<i32> = Vec::with_capacity(count);
+    let span = land_bounds(world, MARGIN, world.width() - UNIT_WIDTH - MARGIN);
     for _ in 0..count {
-        chosen.push(pick_column(world, &chosen, rng));
+        chosen.push(pick_column(world, span, &chosen, rng));
     }
     chosen.into_iter().map(|x| IVec2 { x, y: 0 }).collect()
 }
 
-fn pick_column(world: &World, chosen: &[i32], rng: &mut Rng) -> i32 {
+fn pick_column(world: &World, (lowest, highest): (i32, i32), chosen: &[i32], rng: &mut Rng) -> i32 {
     let mut best: Option<(i32, i32)> = None;
     for _ in 0..CANDIDATES_PER_UNIT {
-        let (lowest, highest) = land_bounds(world, MARGIN, world.width() - UNIT_WIDTH - MARGIN);
         let x = rng.range_i32(lowest, highest);
         if world.rect_blocked(IRect::from_pos_size(x, 0, UNIT_WIDTH, UNIT_HEIGHT)) {
             continue;
@@ -144,5 +144,18 @@ mod tests {
             assert!(position.x >= 100 + DROP_MIN_SPACING);
             assert!(position.x <= 199 - DROP_MIN_SPACING);
         }
+    }
+
+    #[test]
+    fn drop_columns_stay_the_same_for_a_fixed_seed() {
+        let world = island_world(40, 259);
+        let columns = |seed: u64| -> Vec<i32> {
+            drop_positions(&world, 8, &mut Rng::new(seed))
+                .iter()
+                .map(|position| position.x)
+                .collect()
+        };
+        assert_eq!(columns(1), [205, 139, 118, 63, 165, 93, 236, 181]);
+        assert_eq!(columns(2), [158, 223, 200, 243, 74, 135, 182, 113]);
     }
 }

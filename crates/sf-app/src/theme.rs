@@ -1,4 +1,5 @@
 use sf_assets::{PALETTE, Rgba};
+use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Theme {
@@ -28,7 +29,13 @@ pub fn nearest_palette(target: Rgba) -> Rgba {
     best
 }
 
+static THEME: LazyLock<Theme> = LazyLock::new(build_theme);
+
 pub fn theme() -> Theme {
+    *THEME
+}
+
+fn build_theme() -> Theme {
     let pick = |hex: u32| nearest_palette(Rgba::hex(hex));
     Theme {
         background: pick(0x16121c),

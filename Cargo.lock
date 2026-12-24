@@ -2707,6 +2707,7 @@ dependencies = [
  "proptest",
  "serde",
  "serde_json",
+ "sf-net",
  "sf-signal",
  "thiserror 2.0.21",
  "tokio",
@@ -3642,6 +3643,8 @@ name = "xtask"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "flate2",
+ "serde",
  "serde_json",
 ]
 
