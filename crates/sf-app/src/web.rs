@@ -16,6 +16,7 @@ unsafe extern "C" {
     fn sf_location_search(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_storage_get(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_storage_set(text: *const c_char);
+    fn sf_profile_save(bytes: *const u8, length: c_int, name: *const c_char);
     fn sf_pointer_coarse() -> c_int;
     fn sf_user_gestured() -> c_int;
     fn sf_keyboard_declared() -> c_int;
@@ -138,6 +139,14 @@ pub fn storage_write(text: &str) -> bool {
         return false;
     };
     unsafe { sf_storage_set(text.as_ptr()) };
+    true
+}
+
+pub fn download_profile(name: &str, bytes: &[u8]) -> bool {
+    let (Ok(name), Ok(length)) = (CString::new(name), c_int::try_from(bytes.len())) else {
+        return false;
+    };
+    unsafe { sf_profile_save(bytes.as_ptr(), length, name.as_ptr()) };
     true
 }
 

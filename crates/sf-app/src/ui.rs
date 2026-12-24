@@ -31,6 +31,7 @@ use crate::setup::{
     offers_add_seat, offers_remove_seat, season_choice_label, seat_label, terrain_choice_label,
     turn_choice_label,
 };
+use crate::stats::{FrameBars, HISTORY};
 use crate::theme::{raygui_color, theme};
 use crate::widget_style::{
     ButtonLook, Emphasis, SHADOW, WidgetState, border, button_look, card_shadow, handle_position,
@@ -45,6 +46,10 @@ use std::cell::{Cell, RefCell};
 
 mod compact;
 mod skins;
+
+const BAR_HEIGHT: i32 = 24;
+const TIMELY_BAR: u32 = 0x338ced;
+const LATE_BAR: u32 = 0xdc3c3d;
 
 pub use skins::{SkinAction, SkinView};
 
@@ -975,12 +980,68 @@ impl UiResources {
             origin.0,
             origin.1,
             widest + 2 * pad,
-            lines.len() as i32 * pitch + 2 * pad,
+            self.overlay_height(lines.len(), scale),
             color(colors.panel),
         );
         for (index, line) in lines.iter().enumerate() {
             let position = (origin.0 + pad, origin.1 + pad + index as i32 * pitch);
             self.draw_text(d, line, position, scale, colors.text);
+        }
+    }
+
+    pub fn overlay_height(&self, lines: usize, scale: i32) -> i32 {
+        lines as i32 * self.text_size(scale) + 4 * scale
+    }
+
+    pub fn frame_bars_height(&self, bars: &FrameBars, scale: i32) -> i32 {
+        let pad = 2 * scale;
+        let graph = BAR_HEIGHT * scale + 2 * pad;
+        let note = bars
+            .note
+            .as_ref()
+            .map_or(0, |lines| self.overlay_height(lines.len(), scale));
+        graph + note
+    }
+
+    pub fn draw_frame_bars(
+        &self,
+        d: &mut impl RaylibDraw,
+        origin: (i32, i32),
+        scale: i32,
+        bars: &FrameBars,
+    ) {
+        let colors = theme();
+        let pad = 2 * scale;
+        let (width, height) = (HISTORY as i32 * scale, BAR_HEIGHT * scale);
+        let bottom = origin.1 + pad + height;
+        d.draw_rectangle(
+            origin.0,
+            origin.1,
+            width + 2 * pad,
+            height + 2 * pad,
+            color(colors.panel),
+        );
+        for (index, bar) in bars.bars.iter().enumerate() {
+            let tall = (bar.height * height as f32).round() as i32;
+            let tint = if bar.late { LATE_BAR } else { TIMELY_BAR };
+            d.draw_rectangle(
+                origin.0 + pad + index as i32 * scale,
+                bottom - tall,
+                scale,
+                tall,
+                color(Rgba::hex(tint)),
+            );
+        }
+        d.draw_rectangle(
+            origin.0 + pad,
+            bottom - height / 2,
+            width,
+            1,
+            color(colors.text),
+        );
+        if let Some(lines) = &bars.note {
+            let below = (origin.0, origin.1 + height + 2 * pad);
+            self.draw_overlay(d, below, scale, lines);
         }
     }
 

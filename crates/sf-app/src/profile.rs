@@ -146,6 +146,22 @@ pub fn clock_step_ns() -> u64 {
     (0..CLOCK_SAMPLES).map(|_| step()).min().unwrap_or(0)
 }
 
+#[cfg(not(target_os = "emscripten"))]
+pub fn keep(recording: &Recording, name: &str, out: Option<&Path>) -> Result<String, String> {
+    let path = out.map_or_else(|| Path::new(FOLDER).join(name), Path::to_path_buf);
+    save(recording, &path)?;
+    Ok(path.display().to_string())
+}
+
+#[cfg(target_os = "emscripten")]
+pub fn keep(recording: &Recording, name: &str, _out: Option<&Path>) -> Result<String, String> {
+    if crate::web::download_profile(name, &recording.encode()) {
+        Ok(name.to_string())
+    } else {
+        Err(format!("téléchargement de {name} impossible"))
+    }
+}
+
 pub fn save(recording: &Recording, path: &Path) -> Result<(), String> {
     let failed =
         |error: std::io::Error| format!("écriture de {} impossible : {error}", path.display());
