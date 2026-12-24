@@ -2755,6 +2755,7 @@ dependencies = [
  "proptest",
  "serde",
  "sf-core",
+ "sf-profile",
  "thiserror 2.0.21",
 ]
 
