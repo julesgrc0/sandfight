@@ -4001,6 +4001,8 @@ impl App {
                 scale,
                 anim: &run.hud_anim,
                 menu_cursor: run.controls.menu_cursor(),
+                pointer: input.mouse,
+                pointer_down: input.left_down,
                 spectator: watching.then(|| BarView {
                     layout: bar.offering(living_players(game).len(), run.spectator.mode()),
                     mode: run.spectator.mode(),
