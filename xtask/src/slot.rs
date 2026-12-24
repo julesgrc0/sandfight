@@ -209,7 +209,7 @@ fn move_free_slot(primary: &Path, number: usize, base: &str) -> Result<Option<Pa
     Ok(Some(slot.path))
 }
 
-fn git(directory: &Path) -> Command {
+pub fn git(directory: &Path) -> Command {
     let mut command = Command::new("git");
     command.current_dir(directory);
     for name in CALLER_REPOSITORY {
@@ -218,7 +218,7 @@ fn git(directory: &Path) -> Command {
     command
 }
 
-fn read(command: &mut Command) -> Result<String> {
+pub fn read(command: &mut Command) -> Result<String> {
     let words: Vec<_> = command
         .get_args()
         .map(|word| word.to_string_lossy())

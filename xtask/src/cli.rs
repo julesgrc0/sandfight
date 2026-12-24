@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release]>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release]>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -9,6 +9,7 @@ pub enum Command {
     Slot(SlotCommand),
     Web { release: bool },
     WebWatch,
+    BenchDev { write: bool },
     Sheets,
     Package,
     Site { release: bool },
@@ -67,6 +68,8 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["web"] => Ok(Command::Web { release: false }),
         ["web", "--release"] => Ok(Command::Web { release: true }),
         ["web", "--watch"] => Ok(Command::WebWatch),
+        ["bench-dev"] => Ok(Command::BenchDev { write: false }),
+        ["bench-dev", "--write"] => Ok(Command::BenchDev { write: true }),
         ["mobile", "android"] => Ok(Command::Android { release: false }),
         ["mobile", "android", "--release"] => Ok(Command::Android { release: true }),
         ["mobile", "android-libs"] => Ok(Command::AndroidLibs { release: false }),
@@ -160,6 +163,13 @@ mod tests {
             Command::Web { release: true }
         );
         assert_eq!(parse(&args("web --watch")).unwrap(), Command::WebWatch);
+        for (line, write) in [("bench-dev", false), ("bench-dev --write", true)] {
+            assert_eq!(
+                parse(&args(line)).unwrap(),
+                Command::BenchDev { write },
+                "{line}"
+            );
+        }
         assert_eq!(
             parse(&args("mobile android-libs")).unwrap(),
             Command::AndroidLibs { release: false }
@@ -201,6 +211,7 @@ mod tests {
             "build",
             "web --fast",
             "web --watch --release",
+            "bench-dev --fast",
             "serve",
             "ci extra",
             "test --fast",

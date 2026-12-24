@@ -1,3 +1,4 @@
+mod bench_dev;
 mod budget;
 mod cli;
 mod ios;
@@ -20,6 +21,7 @@ fn main() -> anyhow::Result<()> {
         Command::Slot(command) => slot::run(command),
         Command::Web { release } => web::run(release),
         Command::WebWatch => watch::run(),
+        Command::BenchDev { write } => bench_dev::run(write),
         Command::Sheets => run::sheets(),
         Command::Package => package::package(),
         Command::Site { release } => site::build(release),
