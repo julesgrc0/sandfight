@@ -24,6 +24,7 @@ use crate::dev::sprite_view::{FrameContext, LeaveChoice, ViewEvent, draw_leave_d
 use crate::dialog::{
     LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, draw_choice_dialog, link_question_layout,
 };
+use crate::director::Director;
 use crate::draw_stats::{self, Category, CountingDraw};
 use crate::effects::Effects;
 use crate::escape::EscapeLatch;
@@ -291,6 +292,7 @@ struct MatchRun {
     drag: DragTracker,
     intent: CameraIntent,
     auto_zoom: AutoZoom,
+    director: Director,
     pointer: PointerGesture,
     hud_anim: HudAnim,
     seen_round: u32,
@@ -429,6 +431,7 @@ impl MatchRun {
         self.drag = DragTracker::default();
         self.intent = CameraIntent::default();
         self.auto_zoom = AutoZoom::default();
+        self.director.reset();
         self.pointer = PointerGesture::default();
         self.hud_anim.snap();
         self.grid.invalidate();
@@ -455,6 +458,7 @@ impl MatchRun {
             hud_anim: &mut self.hud_anim,
         }
         .clear();
+        self.director.reset();
         self.grid.invalidate();
         let Some(game) = self.source.as_ref().and_then(MatchSource::game) else {
             return;
@@ -1259,6 +1263,7 @@ impl App {
             drag: DragTracker::default(),
             intent: CameraIntent::default(),
             auto_zoom: AutoZoom::default(),
+            director: Director::default(),
             pointer: PointerGesture::default(),
             hud_anim: HudAnim::new(),
             seen_round: 1,
@@ -3476,6 +3481,7 @@ impl App {
                 rewound |= starts_second_action(&events);
             }
             run.reactions.observe(&events[visible..], source.game()?);
+            run.director.observe(&events[visible..], source.game()?);
             for event in events.into_iter().skip(visible) {
                 match event {
                     GameEvent::Beam { from, to, .. } => {
@@ -3680,10 +3686,25 @@ impl App {
             CameraMode::Player(_) => false,
         };
         let reframes = auto_view && !on_unit;
+        run.director.update(
+            game,
+            if graphics.animations {
+                follow_dt
+            } else {
+                world_dt
+            },
+        );
+        let directing = watching && run.spectator.mode() == CameraMode::Auto;
         let lowest = Camera::lowest_level(world_size, screen, bounded);
         let preferred = run.auto_zoom.preferred(run.camera.level);
         let wanted = reframes
-            .then(|| plane_framing(game, screen, preferred, lowest))
+            .then(|| {
+                plane_framing(game, screen, preferred, lowest).or_else(|| {
+                    run.director
+                        .damage_framing(game, screen, preferred, lowest)
+                        .filter(|_| directing)
+                })
+            })
             .flatten()
             .map(|framing| framing.level);
         if let Some(level) = run.auto_zoom.update(wanted, run.camera.level, zoomed)
@@ -3693,6 +3714,12 @@ impl App {
         }
         let framed = (reframes && !manual_pan)
             .then(|| plane_framing(game, screen, run.camera.level, run.camera.level))
+            .flatten();
+        let damage = (directing && !manual_pan && framed.is_none())
+            .then(|| {
+                run.director
+                    .damage_framing(game, screen, run.camera.level, run.camera.level)
+            })
             .flatten();
         let focus = match (watched, framed) {
             _ if on_unit => {
@@ -3707,6 +3734,7 @@ impl App {
             }
             (Some(target), _) if !manual_pan => run.follow.update_to(target, follow_dt),
             (_, Some(framing)) => run.follow.frame(game, framing, follow_dt),
+            _ if let Some(framing) = damage => run.follow.update_to(framing.focus, follow_dt),
             _ => run
                 .follow
                 .update(game, follow_dt, manual_pan, run.camera.center, lead),
@@ -3734,6 +3762,7 @@ impl App {
             run.motion.clear();
             run.ripples.clear();
             run.reactions.clear();
+            run.director.reset();
         }
         if !graphics.animations {
             run.hud_anim.snap();
