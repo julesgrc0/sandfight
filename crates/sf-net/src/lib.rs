@@ -22,6 +22,8 @@ pub use rtc::{
     GATHER_TIMEOUT_MS, HandleTable, MAX_REASSEMBLED, Role, RtcCore, RtcTransport, WebRecord,
     parse_record, translate_record,
 };
+#[cfg(feature = "relay")]
+pub use rtc::{Relay, RelayTraffic, Relayed};
 pub use signaling::{
     CHANNEL_LABEL, HEARTBEAT_INTERVAL_MS, MAX_SIGNAL_FRAME, PEERJS_CLIENT_VERSION, PEERJS_KEY,
     RelayKind, SIGNAL_PROTOCOL_VERSION, ServerMessage, SignalError, SignalEvent, SignalMetadata,
