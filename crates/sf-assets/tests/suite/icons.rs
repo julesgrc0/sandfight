@@ -61,7 +61,7 @@ const LUCIDE_NAMES: [&str; 52] = [
 ];
 
 fn vendor_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("vendor/lucide")
+    PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("vendor/lucide")
 }
 
 #[test]

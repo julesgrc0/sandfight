@@ -21,7 +21,7 @@ fn relative(path: &Path, root: &Path) -> String {
 
 #[test]
 fn every_data_file_is_compiled_in() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = &PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let mut data = Vec::new();
     files_under(&root.join("data"), &mut data);
     let mut sources = Vec::new();

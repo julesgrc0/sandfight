@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 mod audio;
 mod catalog;
 mod chat;
@@ -30,4 +32,16 @@ pub use sheet::{
 
 pub const SOUNDS_FILE: &str = "data/sounds.sfx";
 pub const TIME_SHADER: &str = include_str!("../data/shaders/time.fs");
-pub const SOURCE_DIR: &str = env!("CARGO_MANIFEST_DIR");
+
+pub fn source_dir() -> PathBuf {
+    let start = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())
+        .unwrap_or_default();
+    let inside = |folder: &Path| folder.join("crates").join("sf-assets");
+    start
+        .ancestors()
+        .map(inside)
+        .find(|folder| folder.join("Cargo.toml").is_file())
+        .unwrap_or_else(|| inside(&start))
+}

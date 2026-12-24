@@ -1,6 +1,5 @@
 use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
 
 use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
@@ -259,7 +258,8 @@ const EXPECTED: [ExpectedSprite; 109] = [
 const OUTLINED_PREFIXES: [&str; 4] = ["unit_", "weapon_", "proj_", "crate_"];
 
 fn sprite_files_names() -> Vec<String> {
-    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/sprites");
+    let directory =
+        std::path::PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("data/sprites");
     let mut paths: Vec<_> = fs::read_dir(directory)
         .unwrap()
         .map(|entry| entry.unwrap().path())

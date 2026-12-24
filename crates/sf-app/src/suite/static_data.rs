@@ -33,7 +33,7 @@ fn sources_under(root: &Path, found: &mut Vec<PathBuf>) {
 
 #[test]
 fn no_runtime_data_reads_outside_dev() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap()).join("src");
     let mut sources = Vec::new();
     sources_under(&root, &mut sources);
     assert!(sources.len() > 20);

@@ -1,11 +1,10 @@
 use std::collections::HashSet;
 use std::fs;
-use std::path::Path;
 
 use sf_assets::look::{Look, styled, styled_with};
 use sf_assets::{
-    Catalog, PALETTE, Pixel, Rgba, SOURCE_DIR, SheetWriteError, SpriteId, Team, palette_color,
-    palette_key, parse_sprites, sprite_files, write_sprites,
+    Catalog, PALETTE, Pixel, Rgba, SheetWriteError, SpriteId, Team, palette_color, palette_key,
+    parse_sprites, source_dir, sprite_files, write_sprites,
 };
 
 #[test]
@@ -21,7 +20,7 @@ fn palette_key_inverts_palette_color() {
 fn write_sprites_round_trips_every_sprite_file() {
     for file in sprite_files() {
         let text = write_sprites(&file.sprites).unwrap();
-        let on_disk = fs::read_to_string(Path::new(SOURCE_DIR).join(file.path)).unwrap();
+        let on_disk = fs::read_to_string(source_dir().join(file.path)).unwrap();
         assert_eq!(text, on_disk, "{}", file.path);
         assert_eq!(parse_sprites(&text).unwrap(), file.sprites, "{}", file.path);
     }
@@ -60,7 +59,7 @@ fn sprite_files_list_every_sheet_on_disk() {
         .into_iter()
         .map(|file| file.path.to_string())
         .collect();
-    let directory = Path::new(SOURCE_DIR).join("data/sprites");
+    let directory = source_dir().join("data/sprites");
     for entry in fs::read_dir(directory).unwrap() {
         let path = entry.unwrap().path();
         if path.extension().is_some_and(|extension| extension == "sfs") {

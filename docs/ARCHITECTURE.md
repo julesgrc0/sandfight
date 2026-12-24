@@ -645,13 +645,13 @@ stateDiagram-v2
     Sprites --> Fichier : Ctrl+S
     Sons --> Fichier : enregistrer
     Chat --> Fichier : enregistrer
-    Fichier --> Sources : SOURCE_DIR existe
+    Fichier --> Sources : source_dir existe
     Fichier --> Memoire : sinon, message
     Sources --> Rechargement : table rechargée
     Essai --> Partie : commandes de debug, humeurs, thème, vitesse
 ```
 
-- Les éditeurs écrivent dans `crates/sf-assets/data/` via `SOURCE_DIR` (le `CARGO_MANIFEST_DIR` de sf-assets) seulement si ce dossier existe ; sinon rien n'est écrit et un message l'indique. Cmd vaut Ctrl pour les raccourcis sur macOS.
+- Les éditeurs écrivent dans `crates/sf-assets/data/` via `source_dir()` (le dossier `crates/sf-assets` trouvé à l'exécution en remontant depuis `CARGO_MANIFEST_DIR` ou le dossier courant) seulement si ce dossier existe ; sinon rien n'est écrit et un message l'indique. Cmd vaut Ctrl pour les raccourcis sur macOS.
 - Chat et réactions : le fichier `chat.sft` (messages rapides et répliques par situation) alimente `chat_table.rs` ; les réactions des personnages (`reactions.rs`) sont purement visuelles, hors de `Game`, une par unité choisie par priorité (Blessé, Noyade, Chaud, Peur, Froid, Moquerie, Rire, Joie, Tristesse, Soulagement, Étourdissement, Sueur) ; bulle avec réplique facultative, trois au plus à l'écran, une toutes les 4 s par unité. Messages rapides : touche T (R3 à la manette, bouton de discussion en tactile), huit messages, délai de 2 s entre deux messages d'un joueur, bulle de 3 s.
 - Terrain d'essai : applique des commandes de debug (`Game::apply_dev`), déclenché une humeur, change le thème, règle la vitesse de simulation.
 - Intégration statique : tout fichier de `data/` est inclus au binaire par `include_str!` ou `include_bytes!` ; hors `dev/`, les réglages, le lien profond et le banc, `sf-app` ne lit aucune donnée à l'exécution. Un test garantit que chaque fichier de `data/` est référence. Voir `docs/ASSETS.md`.
