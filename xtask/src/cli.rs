@@ -1,6 +1,6 @@
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release]>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release]>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -8,6 +8,7 @@ pub enum Command {
     Test { quick: bool, cached: bool },
     Slot(SlotCommand),
     Web { release: bool },
+    WebWatch,
     Sheets,
     Package,
     Site { release: bool },
@@ -65,6 +66,7 @@ pub fn parse(args: &[String]) -> Result<Command> {
         ["site", "--release"] => Ok(Command::Site { release: true }),
         ["web"] => Ok(Command::Web { release: false }),
         ["web", "--release"] => Ok(Command::Web { release: true }),
+        ["web", "--watch"] => Ok(Command::WebWatch),
         ["mobile", "android"] => Ok(Command::Android { release: false }),
         ["mobile", "android", "--release"] => Ok(Command::Android { release: true }),
         ["mobile", "android-libs"] => Ok(Command::AndroidLibs { release: false }),
@@ -157,6 +159,7 @@ mod tests {
             parse(&args("web --release")).unwrap(),
             Command::Web { release: true }
         );
+        assert_eq!(parse(&args("web --watch")).unwrap(), Command::WebWatch);
         assert_eq!(
             parse(&args("mobile android-libs")).unwrap(),
             Command::AndroidLibs { release: false }
@@ -197,6 +200,7 @@ mod tests {
             "",
             "build",
             "web --fast",
+            "web --watch --release",
             "serve",
             "ci extra",
             "test --fast",

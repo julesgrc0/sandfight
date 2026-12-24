@@ -7,6 +7,7 @@ mod run;
 mod site;
 mod slot;
 mod suite;
+mod watch;
 mod web;
 
 use cli::Command;
@@ -18,6 +19,7 @@ fn main() -> anyhow::Result<()> {
         Command::Test { quick, cached } => suite::run(&suite::Options { quick, cached }),
         Command::Slot(command) => slot::run(command),
         Command::Web { release } => web::run(release),
+        Command::WebWatch => watch::run(),
         Command::Sheets => run::sheets(),
         Command::Package => package::package(),
         Command::Site { release } => site::build(release),
