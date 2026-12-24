@@ -5,15 +5,17 @@ Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + ray
 ## Structure
 
 - `crates/` : workspace cargo. `sf-core` et `sf-sim` (simulation déterministe), `sf-game` (règles), `sf-net`, `sf-session`, `sf-signal` (réseau et signalisation), `sf-assets` (sprites, police, sons, icônes Lucide), `sf-app` (application raylib ; `crates/sf-app/js/sf_net.js` est la bibliothèque JS emscripten de la version web).
-- `xtask/` : outillage (`cargo xtask ci | web | sheets | site | package`).
+- `xtask/` : outillage (`cargo xtask ci | test | slot | web | sheets | site | package`).
 - `web/` : site SvelteKit (landing page, jeu plein écran sur `/play`, scripts d'installation `/sh` et `/ps`).
 - `docs/` : ARCHITECTURE (mécanismes et graphes d'état), PERF (rapport et objectifs), ASSETS, research.
 - Les plans, briefs et rapports de travail vont dans `.superpowers/` (non versionné) et ne sont jamais committés.
 
 ## Commandes
 
-- Rust : `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace -q`, `cargo xtask ci`.
-- Web : `cargo xtask web --release` (sortie `target/web-dist` : sandfight.js et sandfight.wasm), test manuel via `cargo xtask site` puis `bun run preview` dans `web/`.
+- Rust : `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo xtask test`, `cargo xtask ci`.
+- Tests : `cargo xtask test` ne relance pas un binaire inchangé et déjà vert ; `--quick` saute les tests de plus d'une seconde pendant l'écriture ; `--no-cache` relance tout. Avant un commit : `cargo xtask ci`, qui lance tous les tests concernés, lents compris.
+- Espaces de travail : `cargo xtask slot open <branche> [base]` ouvre la branche dans un worktree permanent, qui garde son `target` d'une branche à l'autre (vide à la première ouverture), et affiche son chemin ; `slot close <branche>` le libère, `slot refresh` place les emplacements libres sur `origin/main` et les compile, `slot list` les montre.
+- Web : `cargo xtask web --release` (sortie `target/web-dist` : sandfight.js et sandfight.wasm ; échoue si la taille gzip dépasse de plus de 1 % le budget de `docs/perf-budgets.json`), test manuel via `cargo xtask site` puis `bun run preview` dans `web/`.
 - Site : toujours `bun` (jamais npm, pnpm ou yarn) dans `web/` : `bun install`, `bun run dev`, `bun run check`, `bun run build`, `bun run verify` (contrôle dans l'état de la CI, sans `static/game/` ; inclus dans `cargo xtask ci`). `cargo xtask site --release` construit le wasm, le copie dans `web/static/game/` et construit le site.
 
 ## Site web

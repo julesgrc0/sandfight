@@ -26,10 +26,11 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 |---|---|
 | `cargo run -p sf-app` | lance le jeu natif |
 | `cargo run -p sf-app --release` | lance le bac à sable natif en mode optimisé |
-| `cargo xtask web --release` | construit le wasm dans target/web-dist |
+| `cargo xtask web --release` | construit le wasm dans target/web-dist et refuse un jeu plus lourd de plus de 1 % que le budget de `docs/perf-budgets.json` |
 | `cargo xtask site` | construit le wasm et le site, à tester avec `bun run preview` dans web/ |
-| `cargo xtask ci` | lance les contrôles de l'intégration continue |
-| `cargo test --workspace` | lance tous les tests |
+| `cargo xtask ci` | lance les contrôles de l'intégration continue, en parallèle |
+| `cargo xtask test` | lance les tests, sauf ceux des binaires inchangés et déjà verts (`--no-cache` relance tout, `--quick` saute les tests de plus d'une seconde) |
+| `cargo xtask slot open <branche>` | ouvre la branche dans un espace de travail permanent, qui garde sa compilation d'une branche à l'autre, et affiche son chemin (voir aussi `list`, `close`, `refresh`) |
 | `cargo bench -p sf-sim` | benchmarks de la simulation |
 
 ## Site web
