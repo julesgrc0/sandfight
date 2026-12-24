@@ -2730,6 +2730,7 @@ dependencies = [
  "sf-core",
  "sf-game",
  "sf-net",
+ "sf-profile",
  "sf-sim",
  "thiserror 2.0.21",
 ]

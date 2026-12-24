@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 sf-core.workspace = true
+sf-profile.workspace = true
 sf-sim.workspace = true
 sf-game.workspace = true
 sf-net.workspace = true
