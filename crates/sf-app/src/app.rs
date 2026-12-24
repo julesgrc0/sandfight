@@ -17,12 +17,15 @@ use crate::dev::DEV_TOOLS;
 use crate::dev::chat_view::ChatEvent;
 use crate::dev::playground::Playground;
 use crate::dev::playground_view::{OverlayFrame, draw_overlays, draw_panel, playground_layout};
-#[cfg(any(debug_assertions, feature = "profile"))]
-use crate::dev::room::{LocalRole, RoomPlan, SimulatedRoom};
 use crate::dev::session::DevSession;
 use crate::dev::sound_view::SoundEvent;
 use crate::dev::source::SpriteSource;
 use crate::dev::sprite_view::{FrameContext, LeaveChoice, ViewEvent, draw_leave_dialog};
+#[cfg(any(debug_assertions, feature = "profile"))]
+use crate::dev::{
+    room::{LocalRole, RoomPlan, SimulatedRoom},
+    room_view::{draw_room_panel, room_layout},
+};
 use crate::dialog::{
     LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, draw_choice_dialog, link_question_layout,
 };
@@ -144,6 +147,8 @@ const PROFILE_NOTICE_SECONDS: f64 = 4.0;
 const RECORDING_WAIT_FACTOR: u32 = 4;
 const RECORDING_WAIT_MARGIN_SECONDS: u32 = 30;
 const PROFILE_FAILURE_CODE: i32 = 2;
+#[cfg(any(debug_assertions, feature = "profile"))]
+const DEV_ROOM_LINK: &str = "bon";
 const END_OF_IMAGE: Name = if IS_WEB {
     Name::Present
 } else {
@@ -922,6 +927,7 @@ impl App {
         let starting_online = matches!(event, ScreenEvent::StartOnline | ScreenEvent::OnlineBuild);
         let opening_host = event == ScreenEvent::Menu(MenuItem::Host);
         let starting_playground = event == ScreenEvent::Menu(MenuItem::DevPlayground);
+        let starting_dev_room = event == ScreenEvent::Menu(MenuItem::DevRoom);
         let opening_skins = matches!(event, ScreenEvent::OpenSkins(_));
         let resuming = event == ScreenEvent::Resume;
         let opening_settings = matches!(
@@ -940,6 +946,7 @@ impl App {
                 self.end_playground();
             }
             Screen::Build if starting_playground && DEV_TOOLS => self.start_playground(),
+            Screen::Build if starting_dev_room && DEV_TOOLS => self.open_dev_room(),
             Screen::Build if starting_local => self.start_match(),
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
@@ -3424,6 +3431,8 @@ impl App {
                 input.left_down = false;
             }
         }
+        let below_top_bar = hud.top_bar.y + hud.top_bar.h;
+        let over_room = self.shield_room_panel(&mut input, screen, scale, below_top_bar);
         run.controls.set_layout(hud.clone());
         let choosing = run
             .source
@@ -3553,7 +3562,7 @@ impl App {
         let over_playground = playground_layout
             .as_ref()
             .is_some_and(|layout| layout.panel.contains(input.mouse));
-        if let Some(ratio) = pinch.filter(|_| !over_playground) {
+        if let Some(ratio) = pinch.filter(|_| !over_playground && !over_room) {
             run.camera.pinch(ratio, input.mouse, screen);
             zoomed = true;
             run.pan_idle = 0.0;
@@ -4321,6 +4330,16 @@ impl App {
                 draw_panel(&mut d, &self.ui, play, layout, scale);
             }
         }
+        #[cfg(any(debug_assertions, feature = "profile"))]
+        if DEV_TOOLS
+            && self.record.is_none()
+            && let Some(room) = self.simulated.as_mut()
+            && let MatchSource::Online(online) = &*source
+        {
+            let text = self.ui.text_size(scale);
+            let layout = room_layout(screen, scale, text, room.links(), below_top_bar);
+            draw_room_panel(&mut d, &self.ui, room, online, &layout, scale);
+        }
         if let Some((season, left)) = run.season_banner {
             draw_banner(
                 &mut d,
@@ -4499,6 +4518,45 @@ impl App {
         })
     }
 
+    fn open_dev_room(&mut self) {
+        self.end_playground();
+        self.run = None;
+        let plan = RoomPlan {
+            role: LocalRole::Guest,
+            players: stress::PLAYERS,
+            size: sf_game::MapSize::Medium,
+            seed: SEED ^ (self.rl.get_time() * 1000.0) as u64,
+            link: sf_net::LinkProfile::named(DEV_ROOM_LINK).unwrap_or_default(),
+        };
+        if let Err(reason) = self.open_simulated_room(&plan) {
+            self.dispatch(ScreenEvent::Failed(reason));
+        }
+    }
+
+    fn shield_room_panel(
+        &self,
+        input: &mut FrameInput,
+        screen: (i32, i32),
+        scale: i32,
+        top: i32,
+    ) -> bool {
+        let Some(room) = self.simulated.as_ref() else {
+            return false;
+        };
+        if !DEV_TOOLS || self.record.is_some() {
+            return false;
+        }
+        let text = self.ui.text_size(scale);
+        let layout = room_layout(screen, scale, text, room.links(), top);
+        let over = layout.panel.contains(input.mouse);
+        if over {
+            input.left_pressed = false;
+            input.left_down = false;
+            input.wheel = 0.0;
+        }
+        over
+    }
+
     fn close_simulated_room(&mut self) {
         self.simulated = None;
     }
@@ -4534,6 +4592,18 @@ impl App {
         _seed: u64,
     ) -> Result<(), String> {
         Ok(())
+    }
+
+    fn open_dev_room(&mut self) {}
+
+    fn shield_room_panel(
+        &self,
+        _input: &mut FrameInput,
+        _screen: (i32, i32),
+        _scale: i32,
+        _top: i32,
+    ) -> bool {
+        false
     }
 
     fn close_simulated_room(&mut self) {}

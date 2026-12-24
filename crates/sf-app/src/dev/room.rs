@@ -1,3 +1,4 @@
+use crate::dev::room_view::RoomPanel;
 use crate::net_backend::AppTransport;
 use crate::online::{OnlineMatch, OnlinePhase};
 use sf_game::stress::{PLAYERS, settings};
@@ -103,6 +104,7 @@ pub struct SimulatedRoom {
     steps: u64,
     last_ms: u64,
     reserve: u64,
+    pub(crate) panel: RoomPanel,
 }
 
 struct Opening {
@@ -260,6 +262,7 @@ impl SimulatedRoom {
             steps,
             last_ms: now_ms,
             reserve: 0,
+            panel: RoomPanel::new(links),
             network,
         };
         for index in 0..links {

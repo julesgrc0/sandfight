@@ -45,6 +45,7 @@ pub enum MenuItem {
     DevSounds,
     DevChat,
     DevPlayground,
+    DevRoom,
     Quit,
 }
 
@@ -68,11 +69,12 @@ pub enum ScreenEvent {
     Back,
 }
 
-pub const DEV_ITEMS: [(MenuItem, &str); 4] = [
+pub const DEV_ITEMS: [(MenuItem, &str); 5] = [
     (MenuItem::DevSprites, "Sprites et animations"),
     (MenuItem::DevSounds, "Sons"),
     (MenuItem::DevChat, "Chat et réactions"),
     (MenuItem::DevPlayground, "Terrain d'essai"),
+    (MenuItem::DevRoom, "Salon simulé"),
 ];
 
 pub fn menu_items(dev: bool, quit: bool) -> Vec<(MenuItem, &'static str)> {
@@ -109,6 +111,7 @@ impl MenuItem {
             MenuItem::DevSounds => Icon::Volume,
             MenuItem::DevChat => Icon::MessageCircle,
             MenuItem::DevPlayground => Icon::Map,
+            MenuItem::DevRoom => Icon::Wifi,
             MenuItem::Quit => Icon::LogOut,
         }
     }
@@ -130,6 +133,7 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevSounds)) => Some(Screen::DevSounds),
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevChat)) => Some(Screen::DevChat),
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevPlayground)) => Some(Screen::Build),
+        (Screen::Dev, ScreenEvent::Menu(MenuItem::DevRoom)) => Some(Screen::Build),
         (Screen::Dev, ScreenEvent::Back) => Some(Screen::Menu),
         (Screen::DevSprites, ScreenEvent::Back) => Some(Screen::Dev),
         (Screen::DevSounds, ScreenEvent::Back) => Some(Screen::Dev),
@@ -445,6 +449,11 @@ mod tests {
             Some(Screen::DevSounds)
         );
         assert_eq!(MenuItem::DevSounds.icon(), Icon::Volume);
+        assert_eq!(
+            go(Screen::Dev, ScreenEvent::Menu(MenuItem::DevRoom)),
+            Some(Screen::Build)
+        );
+        assert_eq!(MenuItem::DevRoom.icon(), Icon::Wifi);
         assert_eq!(go(Screen::DevSounds, ScreenEvent::Back), Some(Screen::Dev));
         assert_eq!(go(Screen::Dev, ScreenEvent::Back), Some(Screen::Menu));
     }
