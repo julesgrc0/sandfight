@@ -161,10 +161,7 @@ impl Camera {
 
     pub fn zoom_by(&mut self, steps: i32, anchor: (f32, f32), screen: (i32, i32)) {
         self.level = self.within_levels(self.level + steps);
-        self.anchor = Some(Anchor {
-            point: anchor,
-            cell: self.screen_to_cell(anchor, screen),
-        });
+        self.anchor = Some(self.anchor_at(anchor, screen));
         self.drift = None;
     }
 
@@ -184,17 +181,7 @@ impl Camera {
         if !ratio.is_finite() || ratio <= 0.0 {
             return;
         }
-        let offset = (
-            point.0 - screen.0 as f32 / 2.0,
-            point.1 - screen.1 as f32 / 2.0,
-        );
-        let anchor = Anchor {
-            point,
-            cell: (
-                self.center.0 + offset.0 / self.zoom,
-                self.center.1 + offset.1 / self.zoom,
-            ),
-        };
+        let anchor = self.anchor_at(point, screen);
         let (lowest, highest) = self.levels();
         self.zoom = (self.zoom * ratio).clamp(lowest as f32, highest as f32);
         self.level = self.within_levels(self.zoom.round() as i32);
@@ -203,6 +190,20 @@ impl Camera {
         self.drift = None;
         self.velocity = 0.0;
         self.grip = Grip::Pinched;
+    }
+
+    fn anchor_at(&self, point: (f32, f32), screen: (i32, i32)) -> Anchor {
+        let offset = (
+            point.0 - screen.0 as f32 / 2.0,
+            point.1 - screen.1 as f32 / 2.0,
+        );
+        Anchor {
+            point,
+            cell: (
+                self.center.0 + offset.0 / self.zoom,
+                self.center.1 + offset.1 / self.zoom,
+            ),
+        }
     }
 
     fn keep_under(&mut self, anchor: Anchor, screen: (i32, i32)) {
@@ -772,6 +773,26 @@ mod tests {
             camera.step(1.0 / 60.0, screen);
             assert_eq!(camera.covering_size(screen), whole(2.0));
         }
+    }
+
+    #[test]
+    fn turning_the_wheel_back_and_forth_never_moves_the_view() {
+        let screen = (1280, 720);
+        let point = (700.0, 450.0);
+        let mut camera = Camera::at(1.0, (240.3, 135.7));
+        let start = camera.center;
+        for _ in 0..5 {
+            camera.zoom_by(1, point, screen);
+            settle(&mut camera, screen, 60);
+            for _ in 0..9 {
+                camera.zoom_by(-1, point, screen);
+                zoom_steps(&mut camera, 60, 5);
+            }
+            settle(&mut camera, screen, 60);
+        }
+        assert_eq!(camera.zoom, 1.0);
+        let moved = (camera.center.0 - start.0, camera.center.1 - start.1);
+        assert!(moved.0.abs() < 0.01 && moved.1.abs() < 0.01, "{moved:?}");
     }
 
     #[test]
