@@ -75,6 +75,7 @@ pub enum Message {
         epoch: u32,
         seq: u64,
         writer: u8,
+        seed: u64,
         state: Vec<u8>,
     },
     Ping {

@@ -1,5 +1,7 @@
 use crate::support::{RawPeer, Rig};
-use sf_game::{Buttons, Command, Game, GameSettings, MapSize, Phase, TickInput, WeaponKind};
+use sf_game::{
+    Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput, WeaponKind,
+};
 use sf_net::LinkProfile;
 use sf_session::{Beat, ClientPhase, HostPhase};
 
@@ -200,6 +202,57 @@ fn the_end_reaches_a_player_cut_off_during_the_last_seconds() {
     assert_eq!(*rig.clients[0].phase(), ClientPhase::Over);
     let host = rig.host.game().unwrap();
     let client = rig.clients[0].game().unwrap();
+    assert_eq!(client.tick(), host.tick());
+    assert_eq!(client.checksum(), host.checksum());
+}
+
+fn give_and_tick(rig: &mut Rig, buttons: Buttons, commands: Vec<Command>) {
+    rig.give(1, TickInput { buttons, commands });
+    rig.tick_n(2);
+}
+
+#[test]
+fn a_cut_writer_comes_back_in_the_next_round() {
+    let mut rig = Rig::new(GameSettings {
+        terrain: TerrainMode::Generated,
+        units_per_player: 1,
+        unit_hp: 10,
+        ammo: [-1; WeaponKind::COUNT],
+        ..settings()
+    });
+    rig.start_match(1);
+    wait_for_client_turn(&mut rig);
+    let game = rig.game_of(1);
+    let own = game.units()[usize::from(game.active_unit().unwrap())].center();
+    give_and_tick(
+        &mut rig,
+        Buttons::empty(),
+        vec![
+            Command::SelectWeapon(WeaponKind::AtomicBomb),
+            Command::SetTarget(own),
+        ],
+    );
+    give_and_tick(&mut rig, Buttons::FIRE, Vec::new());
+    give_and_tick(&mut rig, Buttons::empty(), Vec::new());
+    rig.tick_n(20);
+    rig.network.set_link(1, LinkProfile::default().cut());
+    for _ in 0..900 {
+        if rig.game_of(0).round() == 2 {
+            break;
+        }
+        rig.tick();
+    }
+    assert_eq!(rig.game_of(0).round(), 2);
+    assert_eq!(rig.game_of(1).round(), 1);
+    let sent = rig.network.traffic().wire_bytes;
+    rig.network.set_link(1, LinkProfile::default());
+    rig.tick_n(60);
+    rig.pump(2000);
+    let sent = rig.network.traffic().wire_bytes - sent;
+    assert!(sent < 20_000, "{sent} bytes");
+    assert_eq!(rig.host.repairs(), 1);
+    assert_eq!(rig.host.desynced_peers(), 0);
+    let (host, client) = (rig.game_of(0), rig.game_of(1));
     assert_eq!(client.tick(), host.tick());
     assert_eq!(client.checksum(), host.checksum());
 }

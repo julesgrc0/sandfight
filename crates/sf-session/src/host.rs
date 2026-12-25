@@ -1,3 +1,4 @@
+use crate::delta;
 use crate::journal::{HOST_INDEX, Merge};
 use crate::link::Link;
 use crate::protocol::{
@@ -12,6 +13,7 @@ use sf_game::{
 };
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
 use sf_profile::{Name, Track};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 
 const REJECT_LINGER_MS: u64 = 1_000;
@@ -282,11 +284,19 @@ impl<T: Transport> HostSession<T> {
         }
         link.restore(timeline.played(), self.now_ms);
         self.repairs += 1;
+        let game = timeline.game();
+        let seed = game.world().seed();
+        let origin = if self.desynced.contains(&peer) {
+            Cow::default()
+        } else {
+            game.map_from(seed)
+        };
         let message = Message::Resync {
             epoch: link.epoch(),
             seq: timeline.played(),
             writer: timeline.conductor(),
-            state: compress(&timeline.game().save()),
+            seed,
+            state: compress(&delta::describe(&game.save(), &origin)),
         };
         self.send(peer, &message);
     }
@@ -767,8 +777,8 @@ impl<T: Transport> HostSession<T> {
         };
         let game = Game::new(self.settings.clone(), player_count, &world, self.seed)
             .with_buried_crates(buried);
-        let map =
-            (self.settings.terrain == TerrainMode::Drawn).then(|| compress(&world.snapshot()));
+        let map = (self.settings.terrain == TerrainMode::Drawn)
+            .then(|| compress(&world.encode_materials(world.bounds())));
         for player in self.players.clone() {
             if player.peer == HOST || self.departed.contains(&player.index) {
                 continue;

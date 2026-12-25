@@ -517,7 +517,8 @@ fn the_largest_split_fits_in_a_message() {
         epoch: u32::MAX,
         seq: game.tick(),
         writer: 3,
-        state: compress(&game.save()),
+        seed: u64::MAX,
+        state: compress(&sf_session::delta::describe(&game.save(), &[])),
     };
     let bytes = encode(&message);
     assert_eq!(MAX_MESSAGE, MAX_REASSEMBLED);

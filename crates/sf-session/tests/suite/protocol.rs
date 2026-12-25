@@ -92,6 +92,7 @@ fn one_of_each() -> Vec<Message> {
             epoch: 2,
             seq: 120,
             writer: 1,
+            seed: u64::MAX,
             state: vec![4, 5, 6],
         },
         Message::Ping { nonce: 42 },

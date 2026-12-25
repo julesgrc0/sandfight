@@ -199,8 +199,10 @@ fn build_then_match_start_is_identical_everywhere() {
     let mut games = vec![rig.host.game().unwrap()];
     games.extend(rig.clients.iter().map(|client| client.game().unwrap()));
     let reference = games[0].checksum();
+    let map = games[0].map_from(0).into_owned();
     for game in games {
         assert_eq!(game.checksum(), reference);
+        assert_eq!(game.map_from(0), map);
         for (index, material) in materials.iter().enumerate() {
             let in_zone = count(game.world(), zone_of(&settings, 3, index), *material);
             assert!(in_zone > 0);

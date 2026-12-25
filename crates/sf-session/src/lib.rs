@@ -1,4 +1,5 @@
 mod client;
+pub mod delta;
 mod host;
 mod journal;
 mod link;

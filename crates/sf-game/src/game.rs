@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use sf_core::{Angle, Fx, FxVec2, IRect, IVec2, Rng};
 use sf_profile::Name;
 use sf_sim::{Material, SimEvent, World};
+use std::borrow::Cow;
 
 const DEFAULT_FUSE_SECONDS: u8 = 3;
 const MIN_FUSE_SECONDS: u8 = 1;
@@ -1181,12 +1182,21 @@ impl Game {
         (world, Vec::new())
     }
 
+    pub fn map_from(&self, seed: u64) -> Cow<'_, [u8]> {
+        if seed == self.world.seed() || self.settings.terrain == TerrainMode::Drawn {
+            return Cow::Borrowed(&self.map_snapshot);
+        }
+        let (map, _) = mapgen::generate_scene(&self.settings, self.player_count, seed);
+        Cow::Owned(map.snapshot())
+    }
+
     pub fn scene(&self) -> &MapScene {
         &self.scene
     }
 
     pub(crate) fn restart_round(&mut self) {
         let (world, buried) = self.fresh_world();
+        self.map_snapshot = world.snapshot();
         self.scene = MapScene::scan(&world, world.seed());
         self.world = world;
         self.units.clear();
@@ -1284,6 +1294,29 @@ mod tests {
                 game.world.place(x, y, Material::Rock);
             }
         }
+    }
+
+    #[test]
+    fn a_map_is_rebuilt_from_its_seed() {
+        let settings = GameSettings {
+            map_size: crate::settings::MapSize::Small,
+            terrain: TerrainMode::Generated,
+            ..GameSettings::default()
+        };
+        let (map, buried) = mapgen::generate_scene(&settings, 2, 7);
+        let first = Game::new(settings, 2, &map, 7).with_buried_crates(buried);
+        let mut second = first.clone();
+        second.restart_round();
+        let (old, new) = (first.world.seed(), second.world.seed());
+        assert_ne!(old, new);
+        assert_eq!(first.map_from(new), second.map_from(new));
+        assert_ne!(first.map_from(new), first.map_from(old));
+    }
+
+    #[test]
+    fn a_drawn_map_ignores_the_seed() {
+        let game = standing_duel();
+        assert_eq!(game.map_from(u64::MAX), game.map_from(game.world.seed()));
     }
 
     #[test]

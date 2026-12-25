@@ -1,3 +1,4 @@
+use crate::delta;
 use crate::journal::{HOST_INDEX, Merge};
 use crate::link::Link;
 use crate::protocol::{
@@ -15,6 +16,16 @@ use sf_profile::Name;
 use sf_sim::World;
 
 const LEAD_LIMIT: u64 = 120;
+
+fn drawn_world(settings: &GameSettings, map: &[u8], seed: u64) -> Option<World> {
+    let (width, height) = settings.grid_size();
+    let mut world = World::new(width, height, seed);
+    world
+        .decode_materials(world.bounds(), &decompress(map).ok()?)
+        .ok()?;
+    world.wake_all();
+    Some(world)
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ClientPhase {
@@ -233,10 +244,11 @@ impl<T: Transport> ClientSession<T> {
         }
     }
 
-    fn load_resync(&mut self, epoch: u32, seq: u64, writer: u8, state: &[u8]) {
-        let loaded = decompress(state)
-            .ok()
-            .and_then(|bytes| Game::load(&bytes).ok());
+    fn load_resync(&mut self, epoch: u32, seq: u64, writer: u8, seed: u64, state: &[u8]) {
+        let loaded = self
+            .game()
+            .and_then(|game| delta::rebuild(&decompress(state).ok()?, &game.map_from(seed)))
+            .and_then(|state| Game::load(&state).ok());
         let (Some(game), Some(index)) = (loaded, self.index) else {
             return self.fail("resynchronisation illisible");
         };
@@ -393,9 +405,10 @@ impl<T: Transport> ClientSession<T> {
                     epoch,
                     seq,
                     writer,
+                    seed,
                     state,
                 },
-            ) => self.load_resync(epoch, seq, writer, &state),
+            ) => self.load_resync(epoch, seq, writer, seed, &state),
             (ClientPhase::Build, Message::Ping { nonce }) => self.send(&Message::Pong { nonce }),
             (ClientPhase::Playing, Message::Ping { nonce }) => {
                 self.send_fast(&Message::Pong { nonce });
@@ -449,24 +462,17 @@ impl<T: Transport> ClientSession<T> {
         if index >= player_count || player_count > settings.max_players {
             return self.fail("numéro de joueur invalide");
         }
-        let scene = match (settings.terrain, map) {
-            (TerrainMode::Generated, _) => {
-                Some(generate_scene(&settings, usize::from(player_count), seed))
-            }
-            (TerrainMode::Drawn, Some(map)) => decompress(map)
-                .ok()
-                .and_then(|bytes| World::from_snapshot(&bytes).ok())
+        let players = usize::from(player_count);
+        let scene = match settings.terrain {
+            TerrainMode::Generated => Some(generate_scene(&settings, players, seed)),
+            TerrainMode::Drawn => map
+                .and_then(|map| drawn_world(&settings, map, seed))
                 .map(|world| (world, Vec::new())),
-            (TerrainMode::Drawn, None) => None,
         };
         let Some((world, buried)) = scene else {
             return self.fail("carte illisible");
         };
-        if (world.width(), world.height()) != settings.grid_size() {
-            return self.fail("carte aux dimensions inattendues");
-        }
-        let game =
-            Game::new(settings, usize::from(player_count), &world, seed).with_buried_crates(buried);
+        let game = Game::new(settings, players, &world, seed).with_buried_crates(buried);
         self.index = Some(index);
         self.timeline = Some(Timeline::new(game, index, 0, HOST_INDEX, Vec::new()));
         self.link = Link::new(0, 0, self.now_ms);
