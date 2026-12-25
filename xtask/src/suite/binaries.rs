@@ -14,7 +14,6 @@ pub struct TestBinary {
 pub struct Built {
     pub binaries: Vec<TestBinary>,
     pub libraries: Vec<PathBuf>,
-    pub foreign: Vec<String>,
 }
 
 pub fn parse_artifacts(root: &Path, messages: &str) -> Built {
@@ -33,8 +32,6 @@ pub fn parse_artifacts(root: &Path, messages: &str) -> Built {
     }
     built.libraries.sort();
     built.libraries.dedup();
-    built.foreign.sort();
-    built.foreign.dedup();
     built
 }
 
@@ -43,6 +40,9 @@ impl Built {
         let own = artifact["manifest_path"]
             .as_str()
             .is_some_and(|manifest| Path::new(manifest).starts_with(root));
+        if !own {
+            return;
+        }
         let libraries = artifact["filenames"]
             .as_array()
             .into_iter()
@@ -53,13 +53,7 @@ impl Built {
                 file.extension()
                     .is_some_and(|extension| extension == "rlib")
             });
-        for library in libraries {
-            if own {
-                self.libraries.push(library.to_path_buf());
-            } else if let Some(name) = library.file_name() {
-                self.foreign.push(name.to_string_lossy().into_owned());
-            }
-        }
+        self.libraries.extend(libraries.map(Path::to_path_buf));
     }
 }
 
@@ -91,7 +85,7 @@ mod tests {
 {"reason":"build-finished","success":true}"#;
 
     #[test]
-    fn test_executables_repository_libraries_and_foreign_ones_are_told_apart() {
+    fn test_executables_and_repository_libraries_are_told_apart() {
         let built = parse_artifacts(Path::new("/w"), MESSAGES);
         let names: Vec<(&str, &str)> = built
             .binaries
@@ -107,6 +101,5 @@ mod tests {
         );
         assert_eq!(built.binaries[0].directory, Path::new("/w/crates/sf-game"));
         assert_eq!(built.libraries, [PathBuf::from("/w/out/libsf_core-2.rlib")]);
-        assert_eq!(built.foreign, ["liblibc-4.rlib", "libserde-3.rlib"]);
     }
 }
