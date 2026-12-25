@@ -19,6 +19,7 @@ use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
 
 use binaries::TestBinary;
 use engine::{Group, Session};
@@ -26,7 +27,7 @@ use events::Events;
 use jobs::Job;
 use keys::Keyed;
 
-use crate::children::{self, Cancel, Stderr, Stopped};
+use crate::children::{self, Bounded, Cancel, Stderr, Stopped};
 use crate::run::{TEST_BUILD, cargo, workspace_root};
 
 pub use engine::behind_the_tests;
@@ -35,6 +36,7 @@ pub use objects::hash_of;
 pub use store::Store;
 
 const STDERR_TAIL_LINES: usize = 20;
+pub const LONGEST_TEST: Duration = Duration::from_secs(300);
 
 #[derive(Clone, Debug, Default)]
 pub struct Summary {
@@ -104,11 +106,12 @@ struct Outcome {
     green: bool,
     status: String,
     errors: String,
+    unfinished: Vec<String>,
 }
 
 impl Outcome {
     fn ended_normally(&self) -> bool {
-        self.green || !self.events.failures.is_empty()
+        self.unfinished.is_empty() && (self.green || !self.events.failures.is_empty())
     }
 }
 
@@ -278,6 +281,7 @@ fn execute(
     binary: &TestBinary,
     tests: &[&str],
     niceness: Option<&str>,
+    longest: Duration,
     cancel: &Cancel,
 ) -> Result<Outcome, Stopped> {
     let mut command = Command::new(&binary.executable);
@@ -291,14 +295,28 @@ fn execute(
     if let Some(niceness) = niceness {
         command = engine::niced(command, niceness);
     }
-    match children::output(&mut command, cancel, Stderr::Captured) {
-        Ok(output) => {
+    match children::output_within(&mut command, cancel, longest) {
+        Ok(Bounded { output, overdue }) => {
             let events = events::parse(&String::from_utf8_lossy(&output.stdout));
+            let unfinished = if overdue {
+                unfinished(tests, &events)
+            } else {
+                Vec::new()
+            };
+            let status = if overdue {
+                format!("arrêté après {} s", longest.as_secs())
+            } else {
+                output.status.to_string()
+            };
             Ok(Outcome {
-                green: output.status.success() && events.succeeded && all_passed(tests, &events),
+                green: !overdue
+                    && output.status.success()
+                    && events.succeeded
+                    && all_passed(tests, &events),
                 events,
-                status: output.status.to_string(),
+                status,
                 errors: String::from_utf8_lossy(&output.stderr).into_owned(),
+                unfinished,
             })
         }
         Err(Stopped::Failed(error)) => Ok(Outcome {
@@ -306,9 +324,21 @@ fn execute(
             green: false,
             status: format!("{error:#}"),
             errors: String::new(),
+            unfinished: Vec::new(),
         }),
         Err(Stopped::Cancelled) => Err(Stopped::Cancelled),
     }
+}
+
+fn unfinished(tests: &[&str], events: &Events) -> Vec<String> {
+    tests
+        .iter()
+        .filter(|test| {
+            !events.passed.iter().any(|passed| passed == *test)
+                && !events.failures.iter().any(|failure| failure.test == **test)
+        })
+        .map(|test| test.to_string())
+        .collect()
 }
 
 fn all_passed(tests: &[&str], events: &Events) -> bool {
@@ -335,11 +365,14 @@ fn report(binary: &TestBinary, outcome: &Outcome, text: &mut String) -> usize {
         return outcome.events.failures.len();
     }
     add(&format!("---- {} ({})", binary.name, outcome.status));
+    for test in &outcome.unfinished {
+        add(&format!("non terminé : {test}"));
+    }
     let lines: Vec<&str> = outcome.errors.lines().collect();
     for line in &lines[lines.len().saturating_sub(STDERR_TAIL_LINES)..] {
         add(line);
     }
-    1
+    (outcome.events.failures.len() + outcome.unfinished.len()).max(1)
 }
 
 #[cfg(test)]
@@ -439,6 +472,7 @@ mod tests {
             green,
             status: String::new(),
             errors: String::new(),
+            unfinished: Vec::new(),
         };
         let mut tally = Tally::default();
         tally.record(&binary, &job, &tests, &outcome(false), &HashSet::new());
@@ -447,6 +481,46 @@ mod tests {
         assert!(tally.proven.is_empty());
         tally.record(&binary, &job, &tests, &outcome(true), &HashSet::new());
         assert_eq!(tally.proven, [7]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_test_that_never_ends_is_stopped_and_named() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let folder = std::env::temp_dir().join(format!("xtask-endless-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let executable = folder.join("endless");
+        let script = r#"#!/bin/sh
+echo '{ "type": "test", "event": "ok", "name": "done" }'
+exec sleep 30
+"#;
+        std::fs::write(&executable, script).unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let binary = TestBinary {
+            name: "sf-game::suite".into(),
+            crate_name: "suite".into(),
+            executable,
+            directory: folder.clone(),
+        };
+        let outcome = execute(
+            &binary,
+            &["done", "stuck"],
+            None,
+            Duration::from_millis(500),
+            &Cancel::never(),
+        )
+        .unwrap();
+        let mut text = String::new();
+        assert_eq!(report(&binary, &outcome, &mut text), 1);
+        assert!(!outcome.green && !outcome.ended_normally());
+        assert!(
+            text.contains("---- sf-game::suite (arrêté après 0 s)"),
+            "{text}"
+        );
+        assert!(text.contains("non terminé : stuck"), "{text}");
+        assert!(!text.contains("non terminé : done"), "{text}");
+        std::fs::remove_dir_all(&folder).unwrap();
     }
 
     #[test]

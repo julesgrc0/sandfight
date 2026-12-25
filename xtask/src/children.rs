@@ -3,12 +3,14 @@ use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Mutex, PoisonError};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow};
 
 const POLL: Duration = Duration::from_millis(2);
+const LAST_WORDS: Duration = Duration::from_millis(100);
 
 #[derive(Clone, Debug, Default)]
 pub struct Cancel {
@@ -114,6 +116,93 @@ pub fn output_with_input(
         status,
         stdout: collect(stdout)?,
         stderr: collect(errors)?,
+    })
+}
+
+pub struct Bounded {
+    pub output: Output,
+    pub overdue: bool,
+}
+
+struct Collected {
+    content: Arc<Mutex<Vec<u8>>>,
+    reader: JoinHandle<()>,
+}
+
+impl Collected {
+    fn of(mut pipe: impl Read + Send + 'static) -> Collected {
+        let content = Arc::new(Mutex::new(Vec::new()));
+        let shared = Arc::clone(&content);
+        let reader = thread::spawn(move || {
+            let mut chunk = [0; 8192];
+            while let Ok(length @ 1..) = pipe.read(&mut chunk) {
+                shared
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .extend_from_slice(&chunk[..length]);
+            }
+        });
+        Collected { content, reader }
+    }
+
+    fn so_far(&self) -> Vec<u8> {
+        self.content
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+pub fn output_within(
+    command: &mut Command,
+    cancel: &Cancel,
+    longest: Duration,
+) -> Result<Bounded, Stopped> {
+    cancel.check()?;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    if cancel.grouped {
+        own_group(command);
+    }
+    let start = Instant::now();
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("impossible de lancer {:?}", command.get_program()))?;
+    let stdout = Collected::of(child.stdout.take().context("sortie illisible")?);
+    let errors = Collected::of(child.stderr.take().context("sortie illisible")?);
+    let mut ended = None;
+    let (status, overdue) = loop {
+        if ended.is_none() {
+            ended = child.try_wait().context("attente d'un processus")?;
+        }
+        if let Some(status) = ended
+            && stdout.reader.is_finished()
+            && errors.reader.is_finished()
+        {
+            break (status, false);
+        }
+        if cancel.cancelled() {
+            stop(&mut child, cancel);
+            let _ = child.wait();
+            return Err(Stopped::Cancelled);
+        }
+        if start.elapsed() >= longest {
+            stop(&mut child, cancel);
+            let status = child.wait().context("attente d'un processus")?;
+            thread::sleep(LAST_WORDS);
+            break (status, true);
+        }
+        thread::sleep(POLL);
+    };
+    Ok(Bounded {
+        output: Output {
+            status,
+            stdout: stdout.so_far(),
+            stderr: errors.so_far(),
+        },
+        overdue,
     })
 }
 
@@ -300,6 +389,28 @@ mod tests {
         let lone = Cancel::never().child();
         lone.cancel();
         assert!(lone.cancelled() && !lone.grouped);
+    }
+
+    #[test]
+    fn a_process_past_its_time_is_killed_and_what_it_said_is_kept() {
+        for cancel in [Cancel::never(), Cancel::new()] {
+            let start = Instant::now();
+            let found = output_within(
+                &mut shell("echo debut; exec sleep 30"),
+                &cancel,
+                Duration::from_millis(200),
+            )
+            .unwrap();
+            assert!(found.overdue);
+            assert_eq!(found.output.stdout, b"debut\n");
+            assert!(start.elapsed() < Duration::from_secs(5));
+        }
+        let quick = output_within(
+            &mut shell("echo fin"),
+            &Cancel::never(),
+            Duration::from_secs(9),
+        );
+        assert!(!quick.unwrap().overdue);
     }
 
     #[test]

@@ -213,16 +213,15 @@ pub fn obtain(
     let folder = desk.folder();
     let mut tree = desk.scan()?.fingerprint();
     let mut scanned = Instant::now();
-    let mut state = State::load(&folder);
-    let mut read = State::modified(&folder);
+    let mut watched = Watched::read(&folder);
     let mut asked = None;
     let mut told = None;
     loop {
-        if state.answers(tree, desk.setting, request) {
+        if watched.state.answers(tree, desk.setting, request) {
             return Ok(Answer {
                 tree,
-                checked_ago: Some(state.age()),
-                stages: state.stages,
+                checked_ago: Some(watched.state.age()),
+                stages: watched.state.stages,
             });
         }
         if let Some(lock) = desk.lock()? {
@@ -241,7 +240,7 @@ pub fn obtain(
             asked = Some((tree, Instant::now()));
         }
         if start.elapsed() >= patience {
-            let line = progress(&state, tree, desk.setting, request);
+            let line = progress(&watched.state, tree, desk.setting, request);
             if told != Some(line) {
                 say(line);
                 told = Some(line);
@@ -252,10 +251,35 @@ pub fn obtain(
             tree = desk.scan()?.fingerprint();
             scanned = Instant::now();
         }
-        let modified = State::modified(&folder);
-        if modified != read {
-            state = State::load(&folder);
-            read = modified;
+        watched.refresh(&folder, RESCAN);
+    }
+}
+
+struct Watched {
+    state: State,
+    stamp: Option<SystemTime>,
+    at: Instant,
+}
+
+impl Watched {
+    fn read(folder: &Path) -> Watched {
+        Watched::read_between(folder, || {})
+    }
+
+    fn read_between(folder: &Path, between: impl FnOnce()) -> Watched {
+        let at = Instant::now();
+        let stamp = State::modified(folder);
+        between();
+        Watched {
+            state: State::load(folder),
+            stamp,
+            at,
+        }
+    }
+
+    fn refresh(&mut self, folder: &Path, longest: Duration) {
+        if State::modified(folder) != self.stamp || self.at.elapsed() >= longest {
+            *self = Watched::read(folder);
         }
     }
 }
@@ -756,6 +780,53 @@ mod tests {
     fn red_quick_tests_stop_the_slow_ones() {
         let trade = Fake::new(|stage, _| Ok(stage != Stage::Quick));
         assert!(!run_all(&trade).contains(&Stage::Slow));
+    }
+
+    const NEVER: Duration = Duration::from_secs(3600);
+
+    fn written(folder: &Path, stage: Stage) {
+        State::record(folder, 1, 2, stage, outcome(true, "", 0.0)).unwrap();
+    }
+
+    #[test]
+    fn a_state_written_while_it_is_being_read_is_not_lost() {
+        let folder = Folder::new("watched-between");
+        let desk = folder.desk().folder();
+        written(&desk, Stage::Build);
+        let first = State::modified(&desk).unwrap();
+        let mut watched = Watched::read_between(&desk, || {
+            while State::modified(&desk) == Some(first) {
+                written(&desk, Stage::Quick);
+                State::record(&desk, 1, 2, Stage::Slow, outcome(true, "", 0.0)).unwrap();
+                touch(&desk, first + Duration::from_secs(1));
+            }
+        });
+        watched.refresh(&desk, NEVER);
+        assert!(watched.state.stages.contains_key(&Stage::Quick));
+    }
+
+    fn touch(folder: &Path, date: SystemTime) {
+        File::options()
+            .write(true)
+            .open(folder.join("state.json"))
+            .unwrap()
+            .set_modified(date)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_second_write_with_the_same_date_is_read_after_a_while() {
+        let folder = Folder::new("watched-same-date");
+        let desk = folder.desk().folder();
+        written(&desk, Stage::Build);
+        let first = State::modified(&desk).unwrap();
+        let mut watched = Watched::read(&desk);
+        written(&desk, Stage::Quick);
+        touch(&desk, first);
+        watched.refresh(&desk, NEVER);
+        assert!(!watched.state.stages.contains_key(&Stage::Quick));
+        watched.refresh(&desk, Duration::ZERO);
+        assert!(watched.state.stages.contains_key(&Stage::Quick));
     }
 
     #[test]

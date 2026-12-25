@@ -15,7 +15,7 @@ use super::jobs::{self, Job};
 use super::keys::{self, Keys, Memory};
 use super::queue::Queue;
 use super::store::Store;
-use super::{Outcome, Run, Summary, Tally, execute, names, report};
+use super::{LONGEST_TEST, Outcome, Run, Summary, Tally, execute, names, report};
 use crate::children::{self, Cancel, Stderr, Stopped};
 
 const BEHIND_THE_COMPILER: &str = "10";
@@ -221,7 +221,7 @@ impl<'a> Pass<'a> {
         };
         let binary = &task.group.binaries[task.job.binary];
         let tests = names(&task.job, &task.group.keys.tests);
-        let outcome = execute(binary, &tests, self.niceness(&task), cancel);
+        let outcome = execute(binary, &tests, self.niceness(&task), LONGEST_TEST, cancel);
         if !held_back && self.split && outcome.as_ref().is_ok_and(|outcome| !outcome.green) {
             self.quick_red.store(true, Ordering::SeqCst);
             self.slow_cancel.cancel();
