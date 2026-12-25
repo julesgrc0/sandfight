@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 
 use crate::native_support::{Watched, start_signal};
 use sf_net::{
-    HOST, JoinLink, Role, RoomCode, RtcCore, RtcTransport, SignalingServer, Transport,
-    TransportEvent,
+    HOST, JoinLink, NativeBackend, Role, RoomCode, RtcCore, RtcTransport, SignalingServer,
+    Transport, TransportEvent,
 };
 
 const DEADLINE: Duration = Duration::from_secs(20);
@@ -22,7 +22,7 @@ fn host(port: u16, code: &RoomCode) -> Native {
         Vec::new(),
         11,
     );
-    let backend = Watched::spawn();
+    let backend = Watched::new(NativeBackend::spawn());
     let registered = backend.registered();
     let mut host = RtcTransport::new(core, backend);
     pump_until(&mut [&mut host], &mut [Vec::new()], |_| {
@@ -45,7 +45,7 @@ fn joiner(port: u16, code: &RoomCode, entropy: u64) -> Native {
         Vec::new(),
         entropy,
     );
-    RtcTransport::new(core, Watched::spawn())
+    RtcTransport::new(core, Watched::new(NativeBackend::spawn()))
 }
 
 fn pump_until(

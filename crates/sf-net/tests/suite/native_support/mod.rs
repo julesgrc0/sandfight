@@ -14,9 +14,9 @@ pub struct Watched {
 }
 
 impl Watched {
-    pub fn spawn() -> Watched {
+    pub fn new(inner: NativeBackend) -> Watched {
         Watched {
-            inner: NativeBackend::spawn(),
+            inner,
             registered: Arc::default(),
         }
     }

@@ -492,7 +492,7 @@ addToLibrary({
     link.href = url;
     link.download = UTF8ToString(name);
     link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
   },
 
   sf_location_search__deps: ['$lengthBytesUTF8', '$stringToUTF8'],

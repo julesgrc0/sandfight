@@ -3,7 +3,6 @@
 	import { beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import { trackAudioContexts } from '#lib/play/audio.ts';
 	import Diagnostic from '#lib/play/Diagnostic.svelte';
 	import { diagnosticRequested } from '#lib/play/diagnostic.ts';
@@ -15,18 +14,14 @@
 		blockPageGestures,
 		createCoverGuard,
 		createFullscreenKeeper,
+		enterFullscreen,
 		lockScroll,
 		lockViewport,
 		renewCover,
 		splitLiftedTouches
 	} from '#lib/play/mobile.ts';
-	import {
-		keyboardOnly,
-		lockLandscape,
-		stageOf,
-		stageSize,
-		type Phase
-	} from '#lib/play/stage.ts';
+	import { turnInput, turnSafeArea, turnTransform } from '#lib/play/quarter-turn.ts';
+	import { keyboardOnly, lockLandscape, stageSize, type Phase } from '#lib/play/stage.ts';
 	import { probeSafeArea } from '#lib/play/safe-area.ts';
 	import { createTextBridge } from '#lib/play/text.ts';
 
@@ -40,7 +35,7 @@
 	let size = $state<{ width: number; height: number }>();
 	let diagnostic = $state(false);
 	let repairs = $state(0);
-	let stage = $derived(stageOf(phase, portrait));
+	let across = $derived(portrait ? size?.height : undefined);
 
 	const quit = () => {
 		location.href = resolve('/');
@@ -77,6 +72,10 @@
 		const safeArea = probeSafeArea(document);
 		const orientation = window.matchMedia(PORTRAIT_QUERY);
 		const coarse = window.matchMedia('(pointer: coarse)');
+		const lockScreen = () => lockLandscape(screen.orientation);
+		if (coarse.matches && navigator.userActivation?.isActive) {
+			enterFullscreen(document.documentElement, lockScreen);
+		}
 		const activeField = () => document.activeElement?.closest<HTMLElement>(TEXT_FIELDS);
 		const cover = createCoverGuard(() => {
 			if (!viewport) return;
@@ -110,7 +109,7 @@
 		};
 		const measureSoon = () => setTimeout(measure);
 		let settling: ReturnType<typeof setTimeout> | undefined;
-		const turned = () => {
+		const reorient = () => {
 			cover.reset();
 			measure();
 			clearTimeout(settling);
@@ -119,13 +118,12 @@
 		measure();
 		const resized = new ResizeObserver(measure);
 		resized.observe(container);
-		orientation.addEventListener('change', turned);
+		orientation.addEventListener('change', reorient);
 		window.addEventListener('resize', measure);
 		window.visualViewport?.addEventListener('resize', measure);
 		window.addEventListener('focusout', measureSoon);
-		const onTouchEnd = createFullscreenKeeper(document, document.documentElement, () =>
-			lockLandscape(screen.orientation)
-		);
+		const unturn = turnInput(canvas, window, () => across);
+		const onTouchEnd = createFullscreenKeeper(document, document.documentElement, lockScreen);
 		window.addEventListener('touchend', onTouchEnd, true);
 		window.addEventListener('touchend', checkCover);
 
@@ -138,10 +136,12 @@
 			host: surface,
 			document,
 			window,
-			create: () => document.createElement('input')
+			create: () => document.createElement('input'),
+			turned: () => across !== undefined
 		});
 		window.sandfightText = text.bridge;
-		window.sandfightSafeArea = safeArea.read;
+		window.sandfightSafeArea = () =>
+			across === undefined ? safeArea.read() : turnSafeArea(safeArea.read());
 		window.Module = {
 			canvas,
 			print: (text: string) => console.log(text),
@@ -174,7 +174,7 @@
 			window.removeEventListener('keydown', onKeydown, true);
 			window.removeEventListener('touchend', onTouchEnd, true);
 			window.removeEventListener('touchend', checkCover);
-			orientation.removeEventListener('change', turned);
+			orientation.removeEventListener('change', reorient);
 			resized.disconnect();
 			clearTimeout(settling);
 			window.removeEventListener('resize', measure);
@@ -182,6 +182,7 @@
 			window.removeEventListener('focusout', measureSoon);
 			unsplit();
 			unhold();
+			unturn();
 			unlockViewport();
 			unblock();
 			unscroll();
@@ -201,54 +202,48 @@
 	class="fixed inset-0 touch-none overflow-hidden overscroll-none bg-black select-none [-webkit-touch-callout:none]"
 >
 	<div
-		bind:this={surface}
-		class="absolute top-0 left-0 h-full w-full"
+		class="absolute top-0 left-0 h-full w-full origin-top-left"
 		style:width={size && `${size.width}px`}
 		style:height={size && `${size.height}px`}
+		style:transform={across === undefined ? undefined : turnTransform(across)}
 	>
-		<canvas
-			id="canvas"
-			bind:this={canvas}
-			tabindex="-1"
-			oncontextmenu={(event) => event.preventDefault()}
-			class="block h-full w-full touch-none outline-none [image-rendering:pixelated]"
-		></canvas>
-	</div>
-
-	{#if diagnostic}
-		<Diagnostic {container} {canvas} {repairs} />
-	{/if}
-
-	{#if stage === 'rotate'}
-		<div
-			class="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 bg-base-100 pt-[max(1.5rem,env(safe-area-inset-top))] pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))] pl-[max(1.5rem,env(safe-area-inset-left))] text-center"
-			role="alert"
-		>
-			<Smartphone class="size-16 rotate-90" />
-			<p class="text-2xl">Tournez votre appareil pour jouer</p>
+		<div bind:this={surface} class="relative h-full w-full">
+			<canvas
+				id="canvas"
+				bind:this={canvas}
+				tabindex="-1"
+				oncontextmenu={(event) => event.preventDefault()}
+				class="block h-full w-full touch-none outline-none [image-rendering:pixelated]"
+			></canvas>
 		</div>
-	{/if}
 
-	{#if stage === 'loading' || stage === 'error'}
-		<div class="absolute inset-0 flex items-center justify-center bg-base-100/90 pt-[max(1rem,env(safe-area-inset-top))] pr-[max(1rem,env(safe-area-inset-right))] pb-[max(1rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))]">
-			{#if stage === 'loading'}
-				<div class="flex w-full max-w-md flex-col gap-4 text-center">
-					<p class="text-2xl">Chargement...</p>
-					<progress class="progress progress-primary w-full" value={progress} max="100"
-					></progress>
-				</div>
-			{:else}
-				<div class="card card-border pixel-shadow bg-base-200">
-					<div class="card-body items-center text-center">
-						<h2 class="card-title text-error">Erreur</h2>
-						<p>{message}</p>
-						<button class="btn btn-secondary pixel-shadow" onclick={quit}>
-							<ArrowLeft />
-							Retour
-						</button>
+		{#if diagnostic}
+			<Diagnostic {container} {canvas} {repairs} />
+		{/if}
+
+		{#if phase === 'loading' || phase === 'error'}
+			<div
+				class="absolute inset-0 flex items-center justify-center bg-base-100/90 p-[max(1rem,env(safe-area-inset-top),env(safe-area-inset-right),env(safe-area-inset-bottom),env(safe-area-inset-left))]"
+			>
+				{#if phase === 'loading'}
+					<div class="flex w-full max-w-md flex-col gap-4 text-center">
+						<p class="text-2xl">Chargement...</p>
+						<progress class="progress progress-primary w-full" value={progress} max="100"
+						></progress>
 					</div>
-				</div>
-			{/if}
-		</div>
-	{/if}
+				{:else}
+					<div class="card card-border pixel-shadow bg-base-200">
+						<div class="card-body items-center text-center">
+							<h2 class="card-title text-error">Erreur</h2>
+							<p>{message}</p>
+							<button class="btn btn-secondary pixel-shadow" onclick={quit}>
+								<ArrowLeft />
+								Retour
+							</button>
+						</div>
+					</div>
+				{/if}
+			</div>
+		{/if}
+	</div>
 </div>

@@ -1,7 +1,8 @@
+use crate::dev::room_view::RoomPanel;
 use crate::net_backend::AppTransport;
 use crate::online::{OnlineMatch, OnlinePhase};
 use sf_game::stress::{PLAYERS, settings};
-use sf_game::{Bot, BotLevel, Game, MapSize, Phase, TickInput};
+use sf_game::{Bot, BotLevel, Game, GameEvent, MapSize, Phase, TickInput};
 use sf_net::{LinkProfile, MemoryNetwork, MemoryTransport, PeerId, RoomCode, Traffic, Transport};
 use sf_profile::Name;
 
@@ -103,6 +104,7 @@ pub struct SimulatedRoom {
     steps: u64,
     last_ms: u64,
     reserve: u64,
+    pub(crate) panel: RoomPanel,
 }
 
 struct Opening {
@@ -260,6 +262,7 @@ impl SimulatedRoom {
             steps,
             last_ms: now_ms,
             reserve: 0,
+            panel: RoomPanel::new(links),
             network,
         };
         for index in 0..links {
@@ -331,6 +334,10 @@ impl SimulatedRoom {
 
     pub fn local_input(&mut self, game: &Game) -> TickInput {
         self.pilot.input(game)
+    }
+
+    pub fn local_events(&mut self, events: &[GameEvent], game: &Game) {
+        self.pilot.bot.observe(events, game);
     }
 
     fn step(&mut self) {

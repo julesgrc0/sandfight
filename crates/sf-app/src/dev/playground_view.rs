@@ -7,6 +7,7 @@ use crate::layout::Rect;
 use crate::ui::UiResources;
 use crate::widget_style::Emphasis;
 use raylib::prelude::*;
+use sf_assets::Icon;
 use sf_core::IRect;
 use sf_game::Game;
 
@@ -41,15 +42,15 @@ pub fn cell_count(tab: Tab) -> (usize, i32) {
     }
 }
 
-pub fn playground_layout(
+pub(crate) fn side_panel(
     screen: (i32, i32),
     scale: i32,
     text: i32,
-    tab: Tab,
     top: i32,
-) -> PlaygroundLayout {
+    tabs: usize,
+    (count, columns): (usize, i32),
+) -> (Rect, Vec<Rect>, Vec<Rect>) {
     let pad = 2 * scale;
-    let (count, columns) = cell_count(tab);
     let lines = (count as i32 + columns - 1) / columns;
     let wanted = text + 8 * scale;
     let available = screen.1 - top - 2 * pad;
@@ -69,7 +70,7 @@ pub fn playground_layout(
         w: panel.w - 2 * pad,
         h: row,
     };
-    let tabs = split_row(inner, Tab::ALL.len() as i32, pad);
+    let tabs = split_row(inner, tabs as i32, pad);
     let cells = (0..count as i32)
         .map(|index| {
             let line = index / columns;
@@ -82,6 +83,18 @@ pub fn playground_layout(
             split_row(row_area, columns, pad)[(index % columns) as usize]
         })
         .collect();
+    (panel, tabs, cells)
+}
+
+pub fn playground_layout(
+    screen: (i32, i32),
+    scale: i32,
+    text: i32,
+    tab: Tab,
+    top: i32,
+) -> PlaygroundLayout {
+    let (panel, tabs, cells) =
+        side_panel(screen, scale, text, top, Tab::ALL.len(), cell_count(tab));
     PlaygroundLayout {
         tab,
         panel,
@@ -90,13 +103,13 @@ pub fn playground_layout(
     }
 }
 
-fn clipped(ui: &UiResources, text: &str, width: i32, scale: i32) -> String {
+pub(crate) fn clipped(ui: &UiResources, text: &str, width: i32, scale: i32) -> String {
     let mut shown = text.to_string();
     while ui.text_width(&shown, scale) > width && shown.pop().is_some() {}
     shown
 }
 
-fn emphasis(active: bool) -> Emphasis {
+pub(crate) fn emphasis(active: bool) -> Emphasis {
     if active {
         Emphasis::Selected
     } else {
@@ -104,7 +117,7 @@ fn emphasis(active: bool) -> Emphasis {
     }
 }
 
-fn draw_stepper(
+pub(crate) fn draw_stepper(
     d: &mut impl RaylibDraw,
     ui: &UiResources,
     area: &Rect,
@@ -113,10 +126,22 @@ fn draw_stepper(
 ) -> i32 {
     let [less, middle, more] = stepper(*area, 2 * scale);
     let mut step = 0;
-    if ui.press(d, bounds(&less), ("-", None), Emphasis::Normal, true) {
+    if ui.press(
+        d,
+        bounds(&less),
+        ("", Some(Icon::Minus)),
+        Emphasis::Normal,
+        true,
+    ) {
         step = -1;
     }
-    if ui.press(d, bounds(&more), ("+", None), Emphasis::Normal, true) {
+    if ui.press(
+        d,
+        bounds(&more),
+        ("", Some(Icon::Plus)),
+        Emphasis::Normal,
+        true,
+    ) {
         step = 1;
     }
     let shown = clipped(ui, label, middle.w, scale);

@@ -4,12 +4,13 @@ import { chromium, type CDPSession, type Page } from 'playwright';
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
 
 const groups = [
-	[servedViewport, phoneKeyboard, phoneLifts, desktopWheel],
+	[servedViewport, arrival, phoneUpright, phoneKeyboard, phoneLifts, desktopWheel],
 	[
 		shrunkContainer,
 		pinch,
 		leftFullscreen,
 		phone,
+		padUpright,
 		nearlySquare,
 		desktop,
 		desktopRelease,
@@ -122,6 +123,7 @@ const NOTCHED_DPAD_AREA = {
 	y: DPAD_AREA.y - NOTCH.bottom
 };
 const NOTCHED_DPAD_UP = { x: DPAD_UP.x + NOTCH.left, y: DPAD_UP.y - NOTCH.bottom };
+const UPRIGHT_NOTCH = { left: 21, top: 59, right: 0, bottom: 0 };
 const DESKTOP_PATH_TO_JOIN = [
 	[640, 343],
 	[640, 375],
@@ -173,17 +175,47 @@ async function waitForCanvas(page: Page, width: number, height: number) {
 		.catch(() => {});
 }
 
+function uprightPoint({ x, y }: { x: number; y: number }) {
+	return { x: PORTRAIT.width - y, y: x };
+}
+
+function uprightArea({ x, y, width, height }: Area): Area {
+	return { x: PORTRAIT.width - y - height, y: x, width: height, height: width };
+}
+
+async function turned(page: Page): Promise<boolean> {
+	return page.evaluate(() => {
+		const frame = document.querySelector('#canvas')!.parentElement!.parentElement!;
+		return getComputedStyle(frame).transform !== 'none';
+	});
+}
+
+async function waitTurned(page: Page, wanted: boolean): Promise<boolean> {
+	return page
+		.waitForFunction(
+			(value) => {
+				const frame = document.querySelector('#canvas')!.parentElement!.parentElement!;
+				return (getComputedStyle(frame).transform !== 'none') === value;
+			},
+			wanted,
+			{ timeout: 10000 }
+		)
+		.then(() => true)
+		.catch(() => false);
+}
+
+async function capture(page: Page, name: string) {
+	if (shots) await page.screenshot({ path: `${shots}/${name}.png` });
+}
+
 async function rotate(page: Page, label: string) {
 	await page.evaluate(() => {
 		(window as Probe).__widths = 0;
 	});
 	const start = Date.now();
 	await resize(page, LANDSCAPE);
-	const gone = await page
-		.waitForFunction((text) => !document.body.innerText.includes(text), ASK, { timeout: 10000 })
-		.then(() => true)
-		.catch(() => false);
-	expect(`${label}: demande disparue`, gone, Date.now() - start);
+	const flat = await waitTurned(page, false);
+	expect(`${label}: scene a plat`, flat, Date.now() - start);
 	await page.waitForTimeout(700);
 	await waitForCanvas(page, 844, 390);
 	const size = await canvasSize(page);
@@ -218,13 +250,21 @@ async function phone() {
 	await page.waitForSelector('script[data-sandfight]', { state: 'attached' });
 	await page.waitForTimeout(300);
 	expect('portrait: chargement visible d abord', await shows(page, LOADING));
+	expect('portrait: scene tournee pendant le chargement', await turned(page));
 	expect('portrait: pas de demande pendant le chargement', !(await shows(page, ASK)));
+	await capture(page, 'portrait-chargement');
 	release();
-	await page.getByText(ASK).waitFor({ timeout: 90000 });
+	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
+		timeout: 90000
+	});
 	expect('portrait: chargement parti', !(await shows(page, LOADING)));
+	expect('portrait: pas de demande apres le chargement', !(await shows(page, ASK)));
 	await waitForCanvas(page, 844, 390);
 	const size = await canvasSize(page);
-	expect('portrait: canevas deja en 844x390', size[0] === 844 && size[1] === 390, size);
+	expect('portrait: canevas en 844x390', size[0] === 844 && size[1] === 390, size);
+	expect('portrait: scene tournee', await turned(page));
+	await page.waitForTimeout(1500);
+	await capture(page, 'portrait-menu');
 	await page.evaluate(() => {
 		(window as Probe).__marker = true;
 		new MutationObserver((records) => {
@@ -234,7 +274,7 @@ async function phone() {
 
 	await rotate(page, 'rotation');
 	await resize(page, PORTRAIT);
-	await page.getByText(ASK).waitFor({ timeout: 10000 });
+	expect('retour en portrait: scene tournee', await waitTurned(page, true));
 	await page.waitForTimeout(700);
 	const upright = await canvasSize(page);
 	expect('retour en portrait: canevas garde', upright[0] === 844 && upright[1] === 390, upright);
@@ -255,7 +295,7 @@ async function phone() {
 		const typing = await canvasSize(page);
 		expect(`saisie ${height}: canevas inchange`, typing[0] === 844 && typing[1] === 390, typing);
 		expect(`saisie ${height}: champ toujours actif`, (await activeId(page)) === 'e2e-field');
-		expect(`saisie ${height}: pas de demande de rotation`, !(await shows(page, ASK)));
+		expect(`saisie ${height}: scene a plat`, !(await turned(page)));
 	}
 	await resize(page, { width: LANDSCAPE.width, height: 420 });
 	await waitForCanvas(page, 844, 420);
@@ -267,8 +307,8 @@ async function phone() {
 	await waitForCanvas(page, 844, 390);
 
 	await resize(page, PORTRAIT);
-	await page.getByText(ASK).waitFor({ timeout: 10000 }).catch(() => {});
-	expect('rotation champ actif vers portrait: demande affichee', await shows(page, ASK));
+	expect('rotation champ actif vers portrait: scene tournee', await waitTurned(page, true));
+	expect('rotation champ actif vers portrait: pas de demande', !(await shows(page, ASK)));
 	expect('rotation champ actif vers portrait: champ quitte', (await activeId(page)) !== 'e2e-field');
 	await focusProbeField(page, true);
 	await rotate(page, 'rotation champ actif vers paysage');
@@ -304,7 +344,7 @@ async function nearlySquare() {
 	await waitForCanvas(page, 600, 650);
 	const size = await canvasSize(page);
 	expect('presque carre: canevas 600x650', size[0] === 600 && size[1] === 650, size);
-	expect('presque carre: pas de demande de rotation', !(await shows(page, ASK)));
+	expect('presque carre: scene a plat', !(await turned(page)));
 	await context.close();
 }
 
@@ -501,7 +541,7 @@ async function phoneKeyboard() {
 		() => document.activeElement!.getBoundingClientRect().bottom
 	);
 	expect('clavier ouvert: champ visible', bottom <= 200, bottom);
-	expect('clavier ouvert: pas de demande de rotation', !(await shows(page, ASK)));
+	expect('clavier ouvert: scene a plat', !(await turned(page)));
 	await resize(page, LANDSCAPE);
 	await page.waitForTimeout(700);
 	const rested = await page.evaluate(() => document.activeElement!.getBoundingClientRect().top);
@@ -523,6 +563,157 @@ async function phoneKeyboard() {
 	await touch(page, session, PHONE_BACK.x, PHONE_BACK.y);
 	expect('telephone: champs retires en quittant', (await inputCount(page)) === 0);
 	await context.close();
+}
+
+async function uprightContext() {
+	const context = await browser.newContext({
+		viewport: PORTRAIT,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	await context.addInitScript(() => {
+		delete (Element.prototype as { requestFullscreen?: unknown }).requestFullscreen;
+	});
+	return context;
+}
+
+async function phoneUpright() {
+	const context = await uprightContext();
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	await loaded(page);
+	await page.evaluate(() => {
+		const probe = window as Probe;
+		const bridge = window.sandfightText!;
+		const show = bridge.show;
+		bridge.show = (fields) => {
+			probe.__fields = fields;
+			show(fields);
+		};
+	});
+	const tap = async (at: { x: number; y: number }) => {
+		const { x, y } = uprightPoint(at);
+		await touch(page, session, x, y);
+	};
+	for (const [x, y] of PHONE_PATH_TO_JOIN) await tap({ x, y });
+	expect('debout: pas de plein ecran', await page.evaluate(() => !document.fullscreenElement));
+	expect('debout: deux champs sur Rejoindre', (await inputCount(page)) === 2);
+	await capture(page, 'portrait-rejoindre');
+
+	await tap(CODE_FIELD);
+	const label = await focusedLabel(page);
+	expect('debout: le toucher donne le focus au champ', label === 'Code ou lien', label);
+	const clip = uprightArea(CODE_TEXT_AREA);
+	const empty = await page.screenshot({ clip });
+	await page.keyboard.type('sable');
+	const typed = await gameValue(page, 0, 'sable');
+	expect('debout: la saisie arrive au jeu', typed === 'sable', typed);
+	await page.waitForTimeout(300);
+	const changed = await differingPixels(page, empty, await page.screenshot({ clip }));
+	expect('debout: la saisie est dessinee dans le champ', changed > 40, changed);
+
+	const place = () =>
+		page.evaluate(() => {
+			const { x, y, bottom } = document.activeElement!.getBoundingClientRect();
+			return { x, y, bottom };
+		});
+	const rest = await place();
+	for (const height of [500, 300]) {
+		await resize(page, { width: PORTRAIT.width, height });
+		await page.waitForTimeout(700);
+		const size = await canvasSize(page);
+		expect(`debout clavier ${height}: canevas inchange`, size[0] === 844 && size[1] === 390, size);
+		expect(`debout clavier ${height}: scene tournee`, await turned(page));
+		const { bottom } = await place();
+		expect(`debout clavier ${height}: champ visible`, bottom <= height, bottom);
+		if (height === 300) await capture(page, 'portrait-clavier');
+	}
+	await resize(page, PORTRAIT);
+	await page.waitForTimeout(700);
+	const back = await place();
+	expect('debout clavier ferme: scene revenue en place', back.x === rest.x && back.y === rest.y, [
+		rest,
+		back
+	]);
+	await page.keyboard.press('Enter');
+	await page.waitForTimeout(300);
+
+	await tap(PHONE_BACK);
+	expect('debout: champs retires en quittant', (await inputCount(page)) === 0);
+	await context.close();
+}
+
+async function padUpright() {
+	const context = await uprightContext();
+	await context.addInitScript(webKitTouchEvent);
+	const page = await context.newPage();
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	const session = await context.newCDPSession(page);
+	await loaded(page);
+	for (const [x, y] of PHONE_PATH_TO_MATCH) {
+		const at = uprightPoint({ x, y });
+		await touch(page, session, at.x, at.y);
+	}
+	const dpad = uprightArea(DPAD_AREA);
+	const preciseArea = uprightArea(PRECISE_AREA);
+	const yellows = async () => [
+		await colored(page, dpad, 'yellow'),
+		await colored(page, preciseArea, 'yellow')
+	];
+
+	expect('debout croix: manette affichee', await padShown(page, dpad));
+	await capture(page, 'portrait-partie');
+	const rest = await yellows();
+	const precise = await colored(page, preciseArea, 'white');
+	expect('debout: Precis affiche', precise > 40, precise);
+	await hold(page, session, [uprightPoint(DPAD_UP), uprightPoint(PRECISE)]);
+	const both = await yellows();
+	expect('debout deux doigts: tenus', both[0] > 200 && both[1] > 200, both);
+	await lift(page, session, 'touchCancel');
+	const after = await yellows();
+	expect('debout deux doigts: relaches', after[0] - rest[0] < LIT && after[1] - rest[1] < LIT, [
+		rest,
+		after
+	]);
+
+	await notch(page, UPRIGHT_NOTCH);
+	const area = uprightArea(NOTCHED_DPAD_AREA);
+	const moved = await colored(page, area, 'white');
+	expect('debout encoche: manette rentree', moved > 600, moved);
+	const idle = await colored(page, area, 'yellow');
+	await hold(page, session, [uprightPoint(NOTCHED_DPAD_UP)]);
+	const pressed = await colored(page, area, 'yellow');
+	expect('debout encoche: la zone tactile suit', pressed - idle > 200, [idle, pressed]);
+	await lift(page, session, 'touchEnd');
+	expect('debout: aucune erreur de page', errors.length === 0, errors);
+	await context.close();
+}
+
+async function arrival() {
+	for (const touches of [true, false]) {
+		const context = await browser.newContext({
+			viewport: touches ? LANDSCAPE : { width: 1280, height: 720 },
+			hasTouch: touches,
+			isMobile: touches,
+			serviceWorkers: 'block'
+		});
+		const page = await context.newPage();
+		await page.goto(origin);
+		await page.waitForLoadState('networkidle');
+		const link = page.locator('a[href$="play"]:visible').first();
+		if (touches) await link.tap();
+		else await link.click();
+		await page.waitForSelector('#canvas', { state: 'attached' });
+		const fullscreen = await page
+			.waitForFunction(() => document.fullscreenElement !== null, null, { timeout: 3000 })
+			.then(() => true)
+			.catch(() => false);
+		if (touches) expect('arrivee tactile: plein ecran sans autre toucher', fullscreen);
+		else expect('arrivee souris: pas de plein ecran', !fullscreen);
+		await context.close();
+	}
 }
 
 function webKitTouchEvent() {
@@ -561,10 +752,10 @@ async function colored(page: Page, area: Area, wanted: 'white' | 'yellow'): Prom
 	);
 }
 
-async function padShown(page: Page) {
+async function padShown(page: Page, area: Area) {
 	const until = Date.now() + 120000;
 	while (Date.now() < until) {
-		if ((await colored(page, DPAD_AREA, 'white')) > 600) return true;
+		if ((await colored(page, area, 'white')) > 600) return true;
 		await page.waitForTimeout(1000);
 	}
 	return false;
@@ -620,7 +811,7 @@ async function phoneLifts() {
 	});
 	for (const [x, y] of PHONE_PATH_TO_MATCH) await touch(page, session, x, y);
 
-	expect('croix: manette affichee', await padShown(page));
+	expect('croix: manette affichee', await padShown(page, DPAD_AREA));
 	const rest = [
 		await colored(page, DPAD_AREA, 'yellow'),
 		await colored(page, PRECISE_AREA, 'yellow')
@@ -632,7 +823,7 @@ async function phoneLifts() {
 	const cancelled = await colored(page, DPAD_AREA, 'yellow');
 	expect('croix: relachee apres touchcancel', cancelled - rest[0] < LIT, [rest[0], cancelled]);
 
-	expect('deux doigts: manette affichee', await padShown(page));
+	expect('deux doigts: manette affichee', await padShown(page, DPAD_AREA));
 	const precise = await colored(page, PRECISE_AREA, 'white');
 	expect('deux doigts: Precis affiche', precise > 40, precise);
 	await hold(page, session, [DPAD_UP, PRECISE]);
@@ -682,7 +873,7 @@ async function diagnosticMode() {
 	await loaded(page, '/play?diag');
 	expect('diagnostic: calque present', (await page.locator('[data-diagnostic]').count()) === 1);
 	for (const [x, y] of PHONE_PATH_TO_MATCH) await touch(page, session, x, y);
-	expect('diagnostic: manette affichee', await padShown(page));
+	expect('diagnostic: manette affichee', await padShown(page, DPAD_AREA));
 	await hold(page, session, [JUMP]);
 	const pressed = await colored(page, JUMP_AREA, 'yellow');
 	await lift(page, session, 'touchEnd');
@@ -789,7 +980,7 @@ async function shrunkContainer() {
 		window.addEventListener('resize', () => {
 			(window as Probe).__resizes = ((window as Probe).__resizes ?? 0) + 1;
 		});
-		const box = document.querySelector('#canvas')!.parentElement!.parentElement!;
+		const box = document.querySelector<HTMLElement>('#canvas')!.closest<HTMLElement>('.fixed')!;
 		box.style.right = '200px';
 		box.style.bottom = '100px';
 	});

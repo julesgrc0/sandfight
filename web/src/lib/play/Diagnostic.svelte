@@ -28,13 +28,14 @@
 			const insets = safeArea.read();
 			const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
 			const view = window.visualViewport;
-			width = window.innerWidth;
+			const across = window.innerWidth;
+			width = Math.max(across, box.width);
 			ticks = bottomTicks(width);
 			lines = diagnosticLines({
-				window: { width, height: window.innerHeight },
+				window: { width: across, height: window.innerHeight },
 				screen: { width: window.screen.width, height: window.screen.height },
 				visual: {
-					width: view?.width ?? width,
+					width: view?.width ?? across,
 					height: view?.height ?? window.innerHeight,
 					scale: view?.scale ?? 1
 				},
@@ -45,7 +46,7 @@
 				insets,
 				covers: meta?.content.includes('viewport-fit=cover') ?? false,
 				lost: coverLost({
-					innerWidth: width,
+					innerWidth: across,
 					innerHeight: window.innerHeight,
 					screenWidth: window.screen.width,
 					screenHeight: window.screen.height,

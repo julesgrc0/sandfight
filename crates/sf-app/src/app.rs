@@ -21,6 +21,11 @@ use crate::dev::session::DevSession;
 use crate::dev::sound_view::SoundEvent;
 use crate::dev::source::SpriteSource;
 use crate::dev::sprite_view::{FrameContext, LeaveChoice, ViewEvent, draw_leave_dialog};
+#[cfg(any(debug_assertions, feature = "profile"))]
+use crate::dev::{
+    room::{LocalRole, RoomPlan, SimulatedRoom},
+    room_view::{draw_room_panel, room_layout},
+};
 use crate::dialog::{
     LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, draw_choice_dialog, link_question_layout,
 };
@@ -65,7 +70,7 @@ use crate::online::{
 use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::platform::{self, IS_MOBILE};
-use crate::profile::{self, RecordPlan};
+use crate::profile::{self, NetPlan, RecordPlan};
 use crate::quick_chat::{MenuInput, QuickChat, hotseat_sender, message_count, row_text};
 use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
@@ -142,6 +147,8 @@ const PROFILE_NOTICE_SECONDS: f64 = 4.0;
 const RECORDING_WAIT_FACTOR: u32 = 4;
 const RECORDING_WAIT_MARGIN_SECONDS: u32 = 30;
 const PROFILE_FAILURE_CODE: i32 = 2;
+#[cfg(any(debug_assertions, feature = "profile"))]
+const DEV_ROOM_LINK: &str = "bon";
 const END_OF_IMAGE: Name = if IS_WEB {
     Name::Present
 } else {
@@ -243,6 +250,7 @@ struct Record {
     plan: RecordPlan,
     started: f64,
     graphics: GraphicsSettings,
+    setup: LocalSetup,
 }
 
 #[cfg(not(target_os = "emscripten"))]
@@ -626,6 +634,8 @@ pub struct App {
     key_names: KeyNames,
     images: u32,
     record: Option<Record>,
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    simulated: Option<SimulatedRoom>,
     record_pending: Result<Option<RecordPlan>, String>,
     notice: Option<(String, f64)>,
     exit_code: Option<i32>,
@@ -765,6 +775,8 @@ impl App {
             key_names: KeyNames::default(),
             images: 0,
             record: None,
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            simulated: None,
             record_pending: launch_record_plan(),
             notice: None,
             exit_code: None,
@@ -804,6 +816,10 @@ impl App {
 
     fn toggle_stats(&mut self) {
         self.settings.graphics.show_stats = !self.settings.graphics.show_stats;
+        self.save_settings();
+    }
+
+    fn save_settings(&self) {
         if self.record.is_none() {
             settings::save(&self.settings);
         }
@@ -916,6 +932,7 @@ impl App {
         let starting_online = matches!(event, ScreenEvent::StartOnline | ScreenEvent::OnlineBuild);
         let opening_host = event == ScreenEvent::Menu(MenuItem::Host);
         let starting_playground = event == ScreenEvent::Menu(MenuItem::DevPlayground);
+        let starting_dev_room = event == ScreenEvent::Menu(MenuItem::DevRoom);
         let opening_skins = matches!(event, ScreenEvent::OpenSkins(_));
         let resuming = event == ScreenEvent::Resume;
         let opening_settings = matches!(
@@ -934,10 +951,12 @@ impl App {
                 self.end_playground();
             }
             Screen::Build if starting_playground && DEV_TOOLS => self.start_playground(),
+            Screen::Build if starting_dev_room && DEV_TOOLS => self.open_dev_room(),
             Screen::Build if starting_local => self.start_match(),
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
+            Screen::Failed(_) => self.close_simulated_room(),
             Screen::DevSprites => self.dev.open(&self.source),
             Screen::DevSounds => self.dev.open_sounds(),
             Screen::DevChat => self.dev.open_chat(),
@@ -966,6 +985,7 @@ impl App {
     }
 
     fn leave_online(&mut self) {
+        self.close_simulated_room();
         self.room = None;
         if let Some(mut online) = self.online.take() {
             online.leave();
@@ -1125,19 +1145,29 @@ impl App {
         graphics.show_stats = false;
         self.settings.graphics = graphics;
         self.apply_graphics();
-        self.setup = record_setup(plan.size);
+        let previous_setup = std::mem::replace(&mut self.setup, record_setup(plan.size));
         self.run = None;
         self.screen = Screen::Build;
-        let seed = plan.seed;
+        let (seed, size, net) = (plan.seed, plan.size, plan.net);
         self.record = Some(Record {
             plan,
             started: self.rl.get_time(),
             graphics: previous,
+            setup: previous_setup,
         });
-        self.start_match_seeded(seed);
+        let Some(net) = net else {
+            self.start_match_seeded(seed);
+            return;
+        };
+        if let Err(reason) = self.open_recorded_room(net, size, seed) {
+            self.report_recording_failure(&reason);
+            if let Some(record) = self.record.take() {
+                self.leave_recording(record);
+            }
+        }
     }
 
-    pub(crate) fn exit_code(&self) -> Option<i32> {
+    pub fn exit_code(&self) -> Option<i32> {
         self.exit_code
     }
 
@@ -1146,26 +1176,30 @@ impl App {
             return;
         };
         let limit = record.plan.seconds * RECORDING_WAIT_FACTOR + RECORDING_WAIT_MARGIN_SECONDS;
-        let played = self
+        let game = self
             .run
             .as_ref()
             .and_then(|run| run.source.as_ref())
-            .and_then(MatchSource::game)
-            .is_some_and(|game| {
-                game.tick() >= record.plan.last_tick() || game.phase() == Phase::MatchOver
-            });
-        if played || self.rl.get_time() - record.started >= f64::from(limit) {
-            self.finish_recording();
+            .and_then(MatchSource::game);
+        let shortfall = record.plan.shortfall(
+            game.map_or(0, |game| game.tick()),
+            game.map(|game| game.phase()),
+        );
+        if shortfall.is_none() || self.rl.get_time() - record.started >= f64::from(limit) {
+            self.finish_recording(shortfall);
         }
     }
 
-    fn finish_recording(&mut self) {
+    fn finish_recording(&mut self, shortfall: Option<String>) {
         let Some(record) = self.record.take() else {
             return;
         };
         let plan = &record.plan;
         let scenario = plan.scenario.name();
-        let stem = format!("{scenario}-{}", plan.size.name_fr()).to_lowercase();
+        let mut stem = format!("{scenario}-{}", plan.size.name_fr()).to_lowercase();
+        if let Some(net) = plan.net {
+            stem = format!("{stem}-{}-{}", net.name, net.role());
+        }
         let name = if IS_WEB {
             format!("{stem}.sfprof")
         } else {
@@ -1175,19 +1209,33 @@ impl App {
             .ok_or_else(|| "aucun enregistrement en cours".to_string())
             .and_then(|mut recording| {
                 self.describe_recording(&mut recording, plan.size, plan.seed, scenario);
+                if let Some(net) = plan.net {
+                    recording.set("reseau", net.name);
+                    recording.set("role", net.role());
+                }
+                if let Some(shortfall) = &shortfall {
+                    recording.set("incomplet", shortfall);
+                }
                 profile::keep(&recording, &name, plan.out.as_deref())
             });
         match kept {
             Ok(path) => println!("profil : {path}"),
-            Err(reason) => {
-                println!("profil : erreur : {reason}");
-                self.exit_code = Some(PROFILE_FAILURE_CODE);
-            }
+            Err(reason) => self.report_recording_failure(&reason),
         }
+        self.leave_recording(record);
+    }
+
+    fn report_recording_failure(&mut self, reason: &str) {
+        println!("profil : erreur : {reason}");
+        self.exit_code = Some(PROFILE_FAILURE_CODE);
+    }
+
+    fn leave_recording(&mut self, record: Record) {
         self.settings.graphics = record.graphics;
+        self.setup = record.setup;
         if IS_WEB {
             self.apply_graphics();
-            self.run = None;
+            self.leave_online();
             self.screen = Screen::Menu;
             self.restart_screen_clock();
             profile::restart();
@@ -1244,12 +1292,14 @@ impl App {
             .map(|(text, _)| text.clone())
     }
 
-    fn begin_recorded_match(&mut self, local: &mut LocalMatch) {
+    fn begin_recorded_match(&mut self, local: Option<&mut LocalMatch>) {
         let now = self.rl.get_time();
         let Some(record) = self.record.as_mut() else {
             return;
         };
-        if record.plan.scenario != stress::Scenario::FullMatch {
+        if record.plan.scenario != stress::Scenario::FullMatch
+            && let Some(local) = local
+        {
             local.play_script(Script::new(record.plan.scenario, record.plan.seed));
         }
         record.started = now;
@@ -1479,6 +1529,7 @@ impl App {
     fn unlock_audio(&mut self) {
         if self.audio_pending && user_has_gestured() {
             self.audio_pending = false;
+            let _sounds = sf_profile::span(Name::Sounds);
             self.audio = sound_bank(self.settings.volume);
         }
     }
@@ -2513,7 +2564,7 @@ impl App {
                 }
             }
         }
-        settings::save(&self.settings);
+        self.save_settings();
     }
 
     fn frame_skins(&mut self, target: SkinTarget) {
@@ -2578,7 +2629,7 @@ impl App {
     }
 
     fn commit_settings(&mut self) {
-        settings::save(&self.settings);
+        self.save_settings();
         if let Some(run) = self.run.as_mut() {
             run.controls.set_bindings(self.settings.bindings.clone());
         }
@@ -2989,6 +3040,7 @@ impl App {
         let Some(MatchSource::Online(online)) = run.source.as_mut() else {
             return None;
         };
+        self.step_simulated_room(now_ms);
         online.update(now_ms);
         run.stale_view |= online.take_resynced();
         let local = online.local_index();
@@ -3085,6 +3137,9 @@ impl App {
             match phase {
                 OnlinePhase::Build => usize::from(index?),
                 OnlinePhase::Playing => {
+                    if sf_profile::ENABLED {
+                        self.begin_recorded_match(None);
+                    }
                     run.enter_battle(screen);
                     self.blank_frame();
                     return Some(ScreenEvent::BuildDone);
@@ -3109,7 +3164,7 @@ impl App {
                 }
                 self.log_launch_since("into_match", started);
                 if sf_profile::ENABLED {
-                    self.begin_recorded_match(&mut local);
+                    self.begin_recorded_match(Some(&mut local));
                 }
                 run.source = Some(MatchSource::Local(Box::new(local)));
                 run.enter_battle(screen);
@@ -3380,6 +3435,8 @@ impl App {
                 input.left_down = false;
             }
         }
+        let below_top_bar = hud.top_bar.y + hud.top_bar.h;
+        let over_room = self.shield_room_panel(&mut input, screen, scale, below_top_bar);
         run.controls.set_layout(hud.clone());
         let choosing = run
             .source
@@ -3511,7 +3568,7 @@ impl App {
         let over_playground = playground_layout
             .as_ref()
             .is_some_and(|layout| layout.panel.contains(input.mouse));
-        if let Some(ratio) = pinch.filter(|_| !over_playground) {
+        if let Some(ratio) = pinch.filter(|_| !over_playground && !over_room) {
             run.camera.pinch(ratio, input.mouse, screen);
             zoomed = true;
             run.pan_idle = 0.0;
@@ -3665,10 +3722,14 @@ impl App {
             let commands = run.controls.tick_commands();
             run.motion.capture(source.game()?);
             let started = self.rl.get_time();
-            source.advance(TickInput {
+            let mut given = TickInput {
                 buttons: run.controls.tick_buttons(human.buttons),
                 commands,
-            });
+            };
+            if sf_profile::ENABLED {
+                given = self.simulated_input(source.game()?, given);
+            }
+            source.advance(given);
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
             run.motion.settle(game);
@@ -3684,6 +3745,9 @@ impl App {
             let tick = game.tick();
             let round = game.round();
             let events = source.drain_events();
+            if sf_profile::ENABLED {
+                self.observe_simulated(&events, source.game()?);
+            }
             if let Some(audio) = &self.audio {
                 for cue in cues_for_tick(&events) {
                     audio.play(cue);
@@ -4274,6 +4338,16 @@ impl App {
                 draw_panel(&mut d, &self.ui, play, layout, scale);
             }
         }
+        #[cfg(any(debug_assertions, feature = "profile"))]
+        if DEV_TOOLS
+            && self.record.is_none()
+            && let Some(room) = self.simulated.as_mut()
+            && let MatchSource::Online(online) = &*source
+        {
+            let text = self.ui.text_size(scale);
+            let layout = room_layout(screen, scale, text, room.links(), below_top_bar);
+            draw_room_panel(&mut d, &self.ui, room, online, &layout, scale);
+        }
         if let Some((season, left)) = run.season_banner {
             draw_banner(
                 &mut d,
@@ -4349,10 +4423,7 @@ impl App {
             }
         }
         if let Some(text) = &notice {
-            let origin = (
-                safe.area.x + scale * 2,
-                safe.area.y + safe.area.h - self.ui.overlay_height(1, scale) - scale * 2,
-            );
+            let origin = safe.notice(self.ui.overlay_height(1, scale), speed_offered);
             self.ui
                 .draw_overlay(&mut d, origin, scale, std::slice::from_ref(text));
         }
@@ -4421,6 +4492,134 @@ impl App {
         self.play_click();
         Some(ScreenEvent::Continue)
     }
+}
+
+#[cfg(any(debug_assertions, feature = "profile"))]
+impl App {
+    fn open_simulated_room(&mut self, plan: &RoomPlan) -> Result<(), String> {
+        let (room, online) = SimulatedRoom::open(plan, self.now_ms())?;
+        self.online = Some(online);
+        self.start_online_match();
+        self.simulated = Some(room);
+        Ok(())
+    }
+
+    fn open_recorded_room(
+        &mut self,
+        net: NetPlan,
+        size: sf_game::MapSize,
+        seed: u64,
+    ) -> Result<(), String> {
+        self.open_simulated_room(&RoomPlan {
+            role: if net.host {
+                LocalRole::Host
+            } else {
+                LocalRole::Guest
+            },
+            players: stress::PLAYERS,
+            size,
+            seed,
+            link: net.link,
+        })
+    }
+
+    fn open_dev_room(&mut self) {
+        self.end_playground();
+        self.run = None;
+        let plan = RoomPlan {
+            role: LocalRole::Guest,
+            players: stress::PLAYERS,
+            size: sf_game::MapSize::Medium,
+            seed: SEED ^ (self.rl.get_time() * 1000.0) as u64,
+            link: sf_net::LinkProfile::named(DEV_ROOM_LINK).unwrap_or_default(),
+        };
+        if let Err(reason) = self.open_simulated_room(&plan) {
+            self.dispatch(ScreenEvent::Failed(reason));
+        }
+    }
+
+    fn shield_room_panel(
+        &self,
+        input: &mut FrameInput,
+        screen: (i32, i32),
+        scale: i32,
+        top: i32,
+    ) -> bool {
+        let Some(room) = self.simulated.as_ref() else {
+            return false;
+        };
+        if !DEV_TOOLS || self.record.is_some() {
+            return false;
+        }
+        let text = self.ui.text_size(scale);
+        let layout = room_layout(screen, scale, text, room.links(), top);
+        let over = layout.panel.contains(input.mouse);
+        if over {
+            input.left_pressed = false;
+            input.left_down = false;
+            input.wheel = 0.0;
+        }
+        over
+    }
+
+    fn close_simulated_room(&mut self) {
+        self.simulated = None;
+    }
+
+    fn step_simulated_room(&mut self, now_ms: u64) {
+        if let Some(room) = self.simulated.as_mut() {
+            room.update(now_ms);
+        }
+    }
+
+    fn simulated_input(&mut self, game: &Game, given: TickInput) -> TickInput {
+        match self.simulated.as_mut() {
+            Some(room) if self.record.is_some() => room.local_input(game),
+            _ => given,
+        }
+    }
+
+    fn observe_simulated(&mut self, events: &[GameEvent], game: &Game) {
+        if let Some(room) = self.simulated.as_mut()
+            && self.record.is_some()
+        {
+            room.local_events(events, game);
+        }
+    }
+}
+
+#[cfg(not(any(debug_assertions, feature = "profile")))]
+impl App {
+    fn open_recorded_room(
+        &mut self,
+        _net: NetPlan,
+        _size: sf_game::MapSize,
+        _seed: u64,
+    ) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn open_dev_room(&mut self) {}
+
+    fn shield_room_panel(
+        &self,
+        _input: &mut FrameInput,
+        _screen: (i32, i32),
+        _scale: i32,
+        _top: i32,
+    ) -> bool {
+        false
+    }
+
+    fn close_simulated_room(&mut self) {}
+
+    fn step_simulated_room(&mut self, _now_ms: u64) {}
+
+    fn simulated_input(&mut self, _game: &Game, given: TickInput) -> TickInput {
+        given
+    }
+
+    fn observe_simulated(&mut self, _events: &[GameEvent], _game: &Game) {}
 }
 
 #[cfg(test)]

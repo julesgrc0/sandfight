@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--out <fichier>]>>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--out <fichier>]>>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -58,6 +58,8 @@ pub struct RecordOptions {
     pub seed: u64,
     pub web: bool,
     pub out: Option<PathBuf>,
+    pub net: Option<String>,
+    pub role: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -209,6 +211,7 @@ fn view(words: &[&str]) -> Result<ProfileCommand> {
 
 fn record(mut flags: &[&str]) -> Result<ProfileCommand> {
     let (mut scenario, mut size, mut seconds, mut seed, mut out) = (None, None, None, None, None);
+    let (mut net, mut role) = (None, None);
     let mut web = false;
     loop {
         match flags {
@@ -224,6 +227,8 @@ fn record(mut flags: &[&str]) -> Result<ProfileCommand> {
                     "--seconds" => once(&mut seconds, number(value)?)?,
                     "--seed" => once(&mut seed, number(value)?)?,
                     "--out" => once(&mut out, PathBuf::from(value))?,
+                    "--net" => once(&mut net, value.to_string())?,
+                    "--role" => once(&mut role, value.to_string())?,
                     _ => bail!("{USAGE}"),
                 }
                 flags = rest;
@@ -238,6 +243,8 @@ fn record(mut flags: &[&str]) -> Result<ProfileCommand> {
         seed: seed.unwrap_or(1),
         web,
         out,
+        net,
+        role,
     }))
 }
 
@@ -462,6 +469,8 @@ mod tests {
             seed: 1,
             web: false,
             out: None,
+            net: None,
+            role: None,
         };
         assert_eq!(
             parse(&args("profile record")).unwrap(),
@@ -477,8 +486,20 @@ mod tests {
                 seed: 7,
                 web: true,
                 out: Some("a.sfprof".into()),
+                net: None,
+                role: None,
             }))
         );
+    }
+
+    #[test]
+    fn record_options_carry_the_network_and_the_role() {
+        let line = "profile record --net moyen --role hote";
+        let Command::Profile(ProfileCommand::Record(options)) = parse(&args(line)).unwrap() else {
+            panic!("{line}");
+        };
+        assert_eq!(options.net.as_deref(), Some("moyen"));
+        assert_eq!(options.role.as_deref(), Some("hote"));
     }
 
     #[test]
@@ -525,6 +546,9 @@ mod tests {
             "profile record --web --web",
             "profile record --size Petite --size Grande",
             "profile record --out --web",
+            "profile record --net",
+            "profile record --net bon --net bon",
+            "profile record --net bon --role --web",
         ] {
             assert!(parse(&args(line)).is_err(), "{line}");
         }
