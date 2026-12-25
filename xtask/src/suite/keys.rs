@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fs;
 use std::num::NonZero;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,8 @@ use super::scope::{self, Contents};
 use super::sessions::sessions;
 use crate::children::{self, Cancel, Stderr, Stopped};
 
-const SCHEMA: u32 = 1;
+const SCHEMA: u32 = 2;
+const PROPTEST_PREFIX: &str = "PROPTEST_";
 
 const RUN_TIME_MARKERS: [&str; 6] = [
     "CARGO_MANIFEST_DIR",
@@ -280,6 +282,7 @@ fn keyed(
     let starters = graph.starters(&solved);
     let descriptors = descriptors(&units);
     let mut scopes = Scopes::new(root);
+    let proptest = proptest_setting(std::env::vars_os());
     for (number, (binary, listing)) in built.binaries.iter().zip(listings).enumerate() {
         let own_crate = binary.directory == root.join("xtask");
         let mut fallback = None;
@@ -303,6 +306,7 @@ fn keyed(
                     .transpose()?;
                 hash_of((
                     SCHEMA,
+                    proptest,
                     &built.foreign,
                     &starters,
                     &binary.name,
@@ -320,7 +324,7 @@ fn keyed(
                     keys.followed
                         .push((keys.tests.len(), binary.directory.clone()));
                 }
-                proof.key(&binary.name, &test.name)
+                proof.key(&binary.name, &test.name, proptest)
             };
             keys.tests.push(Keyed {
                 binary: number,
@@ -408,9 +412,10 @@ impl BinaryProof {
         })
     }
 
-    fn key(&self, binary: &str, test: &str) -> u64 {
+    fn key(&self, binary: &str, test: &str, proptest: u64) -> u64 {
         hash_of((
             SCHEMA,
+            proptest,
             self.content,
             binary,
             test,
@@ -418,6 +423,18 @@ impl BinaryProof {
             self.files,
         ))
     }
+}
+
+fn proptest_setting(variables: impl IntoIterator<Item = (OsString, OsString)>) -> u64 {
+    let mut kept: Vec<(OsString, OsString)> = variables
+        .into_iter()
+        .filter(|(name, _)| {
+            name.to_str()
+                .is_some_and(|name| name.starts_with(PROPTEST_PREFIX))
+        })
+        .collect();
+    kept.sort();
+    hash_of(kept)
 }
 
 fn reads_files_at_run_time(files: &Contents) -> bool {
@@ -465,7 +482,7 @@ mod tests {
             let mut scopes = Scopes::new(&self.0);
             BinaryProof::of(&binary, false, &mut scopes)
                 .unwrap()
-                .key(&binary.name, "test")
+                .key(&binary.name, "test", 0)
         }
     }
 
@@ -510,6 +527,29 @@ mod tests {
             fake.write("data/value.txt", "2");
             assert_ne!(fake.key(), first, "{source}");
         }
+    }
+
+    #[test]
+    fn proptest_variables_enter_every_key() {
+        let of = |pairs: &[(&str, &str)]| {
+            proptest_setting(
+                pairs
+                    .iter()
+                    .map(|(name, value)| (name.into(), value.into())),
+            )
+        };
+        assert_eq!(of(&[("HOME", "/a")]), of(&[]));
+        assert_ne!(of(&[("PROPTEST_CASES", "5000")]), of(&[]));
+        assert_ne!(
+            of(&[("PROPTEST_CASES", "5000")]),
+            of(&[("PROPTEST_CASES", "5")])
+        );
+        let proof = BinaryProof {
+            content: 1,
+            regressions: 2,
+            files: None,
+        };
+        assert_ne!(proof.key("a", "b", 1), proof.key("a", "b", 2));
     }
 
     #[test]

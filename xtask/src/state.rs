@@ -22,7 +22,9 @@ const SETTING_VARIABLES: [&str; 9] = [
     "RUSTC_BOOTSTRAP",
     "SANDFIGHT_PLAY_URL",
 ];
-const PROFILE_PREFIX: &str = "CARGO_PROFILE_";
+const PREFIXES: [&str; 2] = ["CARGO_PROFILE_", "PROPTEST_"];
+const TOOLCHAIN_VARIABLE: &str = "RUSTUP_TOOLCHAIN";
+const TOOLCHAIN_FILE: &str = "rust-toolchain.toml";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Stage {
@@ -190,16 +192,41 @@ fn now() -> u64 {
         .map_or(0, |elapsed| elapsed.as_secs())
 }
 
-pub fn setting() -> u64 {
-    setting_of(std::env::vars_os())
+pub fn setting(root: &Path) -> u64 {
+    let toolchain = fs::read_to_string(root.join(TOOLCHAIN_FILE)).unwrap_or_default();
+    setting_of(std::env::vars_os(), channel(&toolchain))
 }
 
-fn setting_of(variables: impl IntoIterator<Item = (OsString, OsString)>) -> u64 {
+fn channel(toolchain: &str) -> Option<&str> {
+    toolchain.lines().find_map(|line| {
+        let value = line.trim().strip_prefix("channel")?.trim_start();
+        value
+            .strip_prefix('=')?
+            .trim()
+            .strip_prefix('"')?
+            .split('"')
+            .next()
+    })
+}
+
+fn setting_of(
+    variables: impl IntoIterator<Item = (OsString, OsString)>,
+    channel: Option<&str>,
+) -> u64 {
+    let usual = |value: &OsString| {
+        let rest = value
+            .to_str()
+            .zip(channel)
+            .and_then(|(value, channel)| value.strip_prefix(channel));
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('-'))
+    };
     let mut kept: Vec<(OsString, OsString)> = variables
         .into_iter()
-        .filter(|(name, _)| {
+        .filter(|(name, value)| {
             name.to_str().is_some_and(|name| {
-                SETTING_VARIABLES.contains(&name) || name.starts_with(PROFILE_PREFIX)
+                SETTING_VARIABLES.contains(&name)
+                    || PREFIXES.iter().any(|prefix| name.starts_with(prefix))
+                    || name == TOOLCHAIN_VARIABLE && !usual(value)
             })
         })
         .collect();
@@ -273,23 +300,45 @@ mod tests {
         fs::remove_dir_all(&folder).unwrap();
     }
 
+    fn of(pairs: &[(&str, &str)]) -> u64 {
+        setting_of(
+            pairs
+                .iter()
+                .map(|(name, value)| (name.into(), value.into())),
+            Some("1.100.1"),
+        )
+    }
+
     #[test]
     fn only_the_variables_that_change_the_result_make_the_setting() {
-        let of = |pairs: &[(&str, &str)]| {
-            setting_of(
-                pairs
-                    .iter()
-                    .map(|(name, value)| (name.into(), value.into())),
-            )
-        };
         let plain = of(&[]);
         assert_eq!(of(&[("HOME", "/a")]), plain);
-        for name in ["RUSTFLAGS", "CARGO_PROFILE_DEV_OPT_LEVEL", "RUSTC_WRAPPER"] {
+        for name in [
+            "RUSTFLAGS",
+            "CARGO_PROFILE_DEV_OPT_LEVEL",
+            "RUSTC_WRAPPER",
+            "PROPTEST_CASES",
+        ] {
             assert_ne!(of(&[(name, "1")]), plain, "{name}");
         }
         assert_eq!(
             of(&[("RUSTFLAGS", "1"), ("RUSTC_WRAPPER", "2")]),
             of(&[("RUSTC_WRAPPER", "2"), ("RUSTFLAGS", "1")])
+        );
+    }
+
+    #[test]
+    fn only_a_toolchain_other_than_the_pinned_one_counts() {
+        let plain = of(&[]);
+        for usual in ["1.100.1", "1.100.1-x86_64-unknown-linux-gnu"] {
+            assert_eq!(of(&[("RUSTUP_TOOLCHAIN", usual)]), plain, "{usual}");
+        }
+        for other in ["nightly-x86_64-unknown-linux-gnu", "1.100.10", "stable"] {
+            assert_ne!(of(&[("RUSTUP_TOOLCHAIN", other)]), plain, "{other}");
+        }
+        assert_eq!(
+            channel("[toolchain]\nchannel = \"1.100.1\"\ntargets = []\n"),
+            Some("1.100.1")
         );
     }
 }

@@ -443,10 +443,9 @@ impl Trade for Workshop<'_> {
 }
 
 pub fn command(request: Request, cached: bool) -> Result<()> {
-    let desk = Desk {
-        root: workspace_root(),
-        setting: state::setting(),
-    };
+    let root = workspace_root();
+    let setting = state::setting(&root);
+    let desk = Desk { root, setting };
     let folder = desk.folder();
     let memory = Mutex::default();
     let contents = Mutex::new(Contents::load(&folder));

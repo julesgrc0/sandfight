@@ -26,10 +26,9 @@ const ONE_MINUTE: Duration = Duration::from_secs(60);
 const TEN_MINUTES: Duration = Duration::from_secs(10 * 60);
 
 pub fn run(command: ResidentCommand) -> Result<()> {
-    let desk = Desk {
-        root: workspace_root(),
-        setting: state::setting(),
-    };
+    let root = workspace_root();
+    let setting = state::setting(&root);
+    let desk = Desk { root, setting };
     match command {
         ResidentCommand::Start => start(&desk),
         ResidentCommand::Stop => stop(&desk),
