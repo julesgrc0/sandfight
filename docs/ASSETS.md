@@ -22,15 +22,15 @@ Dans un sprite : `.` transparent, `1`, `2`, `3` couleur d'équipe claire, de bas
 
 ## Catalogue
 
-`Catalog::load()` parse les 12 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (109 identifiants dans `SpriteId::ALL` ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
+`Catalog::load()` parse les 12 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (109 identifiants dans `SpriteId::ALL` ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/suite/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
 
 ## Intégration statique
 
-Chaque fichier de `data/` est inclus par `include_str!` ou `include_bytes!` (`SPRITE_FILES`, `look.rs`, `font.rs`, `icons.rs`, `audio/`, `chat.rs`). Le test `crates/sf-assets/tests/static_data.rs` (`every_data_file_is_compiled_in`) parcourt `data/` et échoue si un fichier n'est référence par aucun `include_*!` de `src/` : ajouter un fichier sans l'embarquer casse la CI. Les parseurs paniquent avec un message clair au premier chargement si un fichier embarqué est invalide, et les tests de chaque format le chargent.
+Chaque fichier de `data/` est inclus par `include_str!` ou `include_bytes!` (`SPRITE_FILES`, `look.rs`, `font.rs`, `icons.rs`, `audio/`, `chat.rs`). Le test `crates/sf-assets/tests/suite/static_data.rs` (`every_data_file_is_compiled_in`) parcourt `data/` et échoue si un fichier n'est référence par aucun `include_*!` de `src/` : ajouter un fichier sans l'embarquer casse la CI. Les parseurs paniquent avec un message clair au premier chargement si un fichier embarqué est invalide, et les tests de chaque format le chargent.
 
 ## Mode dev : éditeurs et rechargement
 
-Le menu Développement (build debug natif uniquement) propose l'éditeur de sprites et d'animations (pinceau, gomme, pipette, zoom, annuler, enregistrer, lecture des images), l'éditeur de sons (paramètres de chaque preset avec écoute) et l'éditeur de chat et réactions (`crates/sf-app/src/dev/`). Ils écrivent dans `data/` via `SOURCE_DIR` seulement si ce dossier existe ; le catalogue courant passe par une seule `SpriteSource` qui retient les fichiers enregistrés, la table de chat est rechargée à l'enregistrement (`chat_table::reload`) et l'écoute des sons rend le preset édité sans recompiler. Les modifications ne deviennent permanentes qu'après commit des fichiers de `data/` et recompilation.
+Le menu Développement (build debug natif uniquement) propose l'éditeur de sprites et d'animations (pinceau, gomme, pipette, zoom, annuler, enregistrer, lecture des images), l'éditeur de sons (paramètres de chaque preset avec écoute) et l'éditeur de chat et réactions (`crates/sf-app/src/dev/`). Ils écrivent dans `data/` via `source_dir()` seulement si ce dossier existe ; le catalogue courant passe par une seule `SpriteSource` qui retient les fichiers enregistrés, la table de chat est rechargée à l'enregistrement (`chat_table::reload`) et l'écoute des sons rend le preset édité sans recompiler. Les modifications ne deviennent permanentes qu'après commit des fichiers de `data/` et recompilation.
 
 ## Planches de contrôle
 
@@ -49,7 +49,7 @@ Regarder la planche concernée après chaque modification d'un sprite, d'un glyp
 
 1. Dessiner le bloc `sprite` dans le fichier de sa catégorie sous `data/sprites/`.
 2. Ajouter la variante à `SpriteId`, à `SpriteId::ALL` (et sa taille) et à `SpriteId::name` dans `catalog.rs`.
-3. Ajouter la ligne au tableau `EXPECTED` et le total attendu dans `crates/sf-assets/tests/catalog.rs`.
+3. Ajouter la ligne au tableau `EXPECTED` et le total attendu dans `crates/sf-assets/tests/suite/catalog.rs`.
 4. Lancer `cargo test -p sf-assets`, puis `cargo xtask sheets` et regarder `sprites.png`.
 
 ## Apparences saisonnières
@@ -61,13 +61,13 @@ Les sprites ne sont pas dupliqués par saison : `look.rs` calcule le sprite d'un
 Les icônes d'interface sont uniquement des icônes Lucide (licence ISC). Les SVG d'origine et la licence sont dans `crates/sf-assets/vendor/lucide/` ; `Icon::lucide_name` donne le nom de fichier de chaque icône.
 
 1. Lire la dernière version de `lucide-static` sur le registre npm, télécharger l'archive dans un dossier temporaire neuf et l'extraire avec `tar`, sans rien exécuter du paquet.
-2. Copier dans `vendor/lucide/` le fichier `icons/<nom>.svg` de chaque nom utilisé et le fichier `LICENSE`, rien d'autre. Si Lucide a renommé une icône, mettre à jour `Icon::lucide_name` et la liste `LUCIDE_NAMES` de `tests/icons.rs`.
+2. Copier dans `vendor/lucide/` le fichier `icons/<nom>.svg` de chaque nom utilisé et le fichier `LICENSE`, rien d'autre. Si Lucide a renommé une icône, mettre à jour `Icon::lucide_name` et la liste `LUCIDE_NAMES` de `tests/suite/icons.rs`.
 3. Lancer `cargo run -p sf-assets --example rasterize_icons` (resvg, traits de 1,5 en 24x24 donc 1 px à l'échelle 16/24, décalage d'un demi-pixel, pixel d'alpha 96 ou plus = encre ; sortie identique octet pour octet), puis `cargo test -p sf-assets` et regarder `icons.png`.
 4. Mettre à jour la version dans `web/src/lib/credits.ts`.
 
 ## Sons
 
-Chaque preset de `Sfx` décrit un `SynthParams` lu dans `sounds.sfx` (table analysée une fois). `Sfx::wav()` rend un WAV mono 44 100 Hz, PCM 16 bits, déterministe (bruit d'un xorshift local seedé), au plus 2,5 s ; les paramètres hors limites sont ramenés dans leur intervalle. L'empreinte FNV-1a du WAV de chaque son est verrouillée par `tests/sounds.rs`. Sur le web l'audio démarre au premier geste de l'utilisateur.
+Chaque preset de `Sfx` décrit un `SynthParams` lu dans `sounds.sfx` (table analysée une fois). `Sfx::wav()` rend un WAV mono 44 100 Hz, PCM 16 bits, déterministe (bruit d'un xorshift local seedé), au plus 2,5 s ; les paramètres hors limites sont ramenés dans leur intervalle. L'empreinte FNV-1a du WAV de chaque son est verrouillée par `tests/suite/sounds.rs`. Sur le web l'audio démarre au premier geste de l'utilisateur.
 
 ## Crédits
 

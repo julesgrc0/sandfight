@@ -1,6 +1,63 @@
+import { spawn } from 'node:child_process';
 import { chromium, type CDPSession, type Page } from 'playwright';
 
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
+
+const groups = [
+	[desktopWheel, phoneKeyboard, phoneUpright, barsUpright],
+	[phoneLifts, padUpright, desktopRelease, desktop, nearlySquare],
+	[
+		diagnosticMode,
+		arrival,
+		phone,
+		desktopFields,
+		leftFullscreen,
+		shrunkContainer,
+		pinch,
+		servedViewport
+	]
+];
+
+function runGroup(number: number): Promise<{ code: number; output: string }> {
+	const child = spawn(process.execPath, [process.argv[1], '--group', String(number)]);
+	const chunks: Buffer[] = [];
+	child.stdout.on('data', (chunk: Buffer) => chunks.push(chunk));
+	child.stderr.on('data', (chunk: Buffer) => chunks.push(chunk));
+	return new Promise((resolve) => {
+		const finish = (code: number) => resolve({ code, output: Buffer.concat(chunks).toString() });
+		child.on('error', (error) => {
+			chunks.push(Buffer.from(`${error.message}\n`));
+			finish(1);
+		});
+		child.on('close', (code) => finish(code ?? 1));
+	});
+}
+
+async function runInParallel(): Promise<number> {
+	const results = await Promise.all(groups.map((_, index) => runGroup(index + 1)));
+	for (const [index, { code, output }] of results.entries()) {
+		console.log(`== groupe ${index + 1} : code ${code}`);
+		process.stdout.write(output);
+	}
+	return results.every(({ code }) => code === 0) ? 0 : 1;
+}
+
+function selection(args: string[]) {
+	const scenarios = groups.flat();
+	if (args.length === 0) return scenarios;
+	if (args[0] === '--group') {
+		const group = groups[Number(args[1]) - 1];
+		if (!group) throw new Error(`groupe inconnu : ${args[1]}`);
+		return group;
+	}
+	const unknown = args.filter((name) => !scenarios.some((scenario) => scenario.name === name));
+	if (unknown.length > 0) throw new Error(`scenario inconnu : ${unknown.join(', ')}`);
+	return scenarios.filter((scenario) => args.includes(scenario.name));
+}
+
+const args = process.argv.slice(2);
+if (args[0] === '--parallel') process.exit(await runInParallel());
+const selected = selection(args);
 
 const browser = await chromium.launch({
 	executablePath: process.env.CHROMIUM_PATH || undefined,
@@ -1075,23 +1132,6 @@ async function leftFullscreen() {
 	await context.close();
 }
 
-await servedViewport();
-await shrunkContainer();
-await pinch();
-await leftFullscreen();
-await arrival();
-await phone();
-await phoneUpright();
-await barsUpright();
-await padUpright();
-await nearlySquare();
-await desktop();
-await desktopRelease();
-await phoneKeyboard();
-await phoneLifts();
-await diagnosticMode();
-await desktopFields();
-
 const WHEEL_AT = { x: 700, y: 450 };
 
 async function wheeled(page: Page, delta: number, times: number): Promise<Buffer> {
@@ -1182,7 +1222,11 @@ async function desktopWheel() {
 	await context.close();
 }
 
-await desktopWheel();
+for (const scenario of selected) {
+	const start = Date.now();
+	await scenario();
+	console.log(`${scenario.name} : ${((Date.now() - start) / 1000).toFixed(1)} s`);
+}
 
 await browser.close();
 if (failures.length > 0) {

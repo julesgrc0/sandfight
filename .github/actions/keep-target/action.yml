@@ -1,0 +1,27 @@
+name: keep-target
+description: Enregistre le dossier de compilation et la date des sources
+
+inputs:
+  name:
+    description: nom du cache
+    required: true
+  paths:
+    description: dossiers de compilation, un par ligne
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: python3 "$GITHUB_ACTION_PATH/../warm-target/dates.py" save
+    - uses: actions/cache/save@v5
+      with:
+        path: |
+          ~/.cargo/registry/index
+          ~/.cargo/registry/cache
+          target/.rustc_info.json
+          target/xtask/proven.bin
+          target/xtask/seconds.json
+          target/xtask/dates.json
+          ${{ inputs.paths }}
+        key: dev-${{ inputs.name }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'xtask/Cargo.toml', '.cargo/config.toml') }}-${{ github.sha }}

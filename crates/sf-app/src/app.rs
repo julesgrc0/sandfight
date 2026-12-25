@@ -2383,8 +2383,7 @@ impl App {
         if confirming {
             match choice {
                 Some(LeaveChoice::Save) => {
-                    self.dev
-                        .save_chat(std::path::Path::new(sf_assets::SOURCE_DIR));
+                    self.dev.save_chat(&sf_assets::source_dir());
                     leave = !self.dev.is_dirty();
                     self.dev.confirm_leave = false;
                 }
@@ -2398,8 +2397,7 @@ impl App {
             for event in events {
                 match event {
                     ChatEvent::Save => {
-                        self.dev
-                            .save_chat(std::path::Path::new(sf_assets::SOURCE_DIR));
+                        self.dev.save_chat(&sf_assets::source_dir());
                     }
                     ChatEvent::Back => back = true,
                 }
@@ -2429,9 +2427,7 @@ impl App {
     }
 
     fn save_sounds(&mut self) {
-        let changed = self
-            .dev
-            .save_sounds(std::path::Path::new(sf_assets::SOURCE_DIR));
+        let changed = self.dev.save_sounds(&sf_assets::source_dir());
         if let Some(bank) = self.audio.as_mut() {
             for (sfx, params) in &changed {
                 bank.replace(*sfx, params);
@@ -2440,10 +2436,7 @@ impl App {
     }
 
     fn save_sprites(&mut self) {
-        if self.dev.save(
-            &mut self.source,
-            std::path::Path::new(sf_assets::SOURCE_DIR),
-        ) {
+        if self.dev.save(&mut self.source, &sf_assets::source_dir()) {
             let catalog = self.source.catalog();
             self.scenery_view
                 .reload(&mut self.rl, &self.thread, self.source.catalog());

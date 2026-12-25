@@ -1642,11 +1642,69 @@ pub(super) mod tests {
         })
     }
 
+    struct SolidSums {
+        width: i32,
+        height: i32,
+        sums: Vec<u32>,
+    }
+
+    impl SolidSums {
+        fn new(canvas: &Canvas) -> SolidSums {
+            let (width, height) = (canvas.width(), canvas.height());
+            let stride = width as usize + 1;
+            let mut sums = vec![0; stride * (height as usize + 1)];
+            for y in 0..height {
+                let mut row = 0;
+                for x in 0..width {
+                    row += u32::from(canvas.get(x, y) != Material::Empty);
+                    let index = (y as usize + 1) * stride + x as usize + 1;
+                    sums[index] = sums[index - stride] + row;
+                }
+            }
+            SolidSums {
+                width,
+                height,
+                sums,
+            }
+        }
+
+        fn free_box_at(&self, left: i32, top: i32) -> bool {
+            let (right, bottom) = (left + CAVE_BOX_WIDTH, top + CAVE_BOX_HEIGHT);
+            if left < 0 || top < 0 || right > self.width || bottom > self.height {
+                return false;
+            }
+            let at =
+                |x: i32, y: i32| self.sums[y as usize * (self.width as usize + 1) + x as usize];
+            at(right, bottom) + at(left, top) == at(right, top) + at(left, bottom)
+        }
+
+        fn in_free_box(&self, x: i32, y: i32) -> bool {
+            (x - CAVE_BOX_WIDTH + 1..=x)
+                .any(|left| (y - CAVE_BOX_HEIGHT + 1..=y).any(|top| self.free_box_at(left, top)))
+        }
+    }
+
+    #[test]
+    fn summed_free_boxes_match_the_cell_by_cell_search() {
+        let (canvas, _) = carved(MapSize::Small, 0);
+        let solid = SolidSums::new(&canvas);
+        let mut free = 0;
+        for y in 0..canvas.height() {
+            for x in 0..canvas.width() {
+                let expected = in_free_box(&canvas, x, y);
+                assert_eq!(solid.in_free_box(x, y), expected, "{x} {y}");
+                free += usize::from(expected);
+            }
+        }
+        assert!(free > 0);
+    }
+
     #[test]
     fn carved_cells_belong_to_a_walkable_box() {
         for size in MapSize::ALL {
             for seed in 0..SEEDS {
                 let (canvas, before) = carved(size, seed);
+                let solid = SolidSums::new(&canvas);
                 let mut hollow = 0usize;
                 let mut usable = 0usize;
                 for y in 0..canvas.height() {
@@ -1654,7 +1712,7 @@ pub(super) mod tests {
                         let index = y as usize * canvas.width() as usize + x as usize;
                         if before[index] != Material::Empty && canvas.get(x, y) == Material::Empty {
                             hollow += 1;
-                            usable += usize::from(in_free_box(&canvas, x, y));
+                            usable += usize::from(solid.in_free_box(x, y));
                         }
                     }
                 }

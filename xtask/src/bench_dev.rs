@@ -1,18 +1,25 @@
 use std::fs;
-use std::path::Path;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
-use crate::run::{capture, cargo, workspace_root};
+use crate::pipeline::{self, Desk};
+use crate::run::{cargo, workspace_root};
 use crate::slot;
+use crate::state::{self, Request, State};
 use crate::suite::seconds_text;
 use crate::web::find_emsdk;
 
 const BRANCH: &str = "bench-dev";
 const PERF_FILE: &str = "docs/PERF.md";
-const TABLE_HEADER: &str = "| Situation | Avant | Après | Commande |";
+const TABLE_HEADER: &str =
+    "| Situation | Avant | De l'enregistrement au verdict | De la commande au verdict | Commande |";
 const NOT_MEASURED: &str = "non mesuré";
+const ABSENT: &str = "-";
+const LONGEST_WAIT: Duration = Duration::from_secs(180);
+const WAIT_POLL: Duration = Duration::from_millis(100);
 const PREPARED: (&str, &str) = (
     "espace de travail déjà préparé",
     "cargo xtask slot open <branche>",
@@ -24,21 +31,30 @@ const APP: Marker = ("crates/sf-app/src/app.rs", "fn battle_frame(");
 const SIM: Marker = ("crates/sf-sim/src/step/mod.rs", "fn visit(");
 const GAME: Marker = ("crates/sf-game/src/game.rs", "pub fn step(&mut self");
 
+#[derive(Clone, Copy)]
+enum Second {
+    Measured,
+    Same,
+    Absent,
+}
+
 struct Loop {
     situation: &'static str,
     edit: Option<Marker>,
     primed: bool,
     passes: usize,
     args: &'static [&'static str],
+    second: Second,
 }
 
-const LOOPS: [Loop; 6] = [
+const LOOPS: [Loop; 7] = [
     Loop {
         situation: "`sf-app` modifiée, tous les tests touchés",
         edit: Some(APP),
         primed: false,
         passes: 3,
         args: &["test"],
+        second: Second::Measured,
     },
     Loop {
         situation: "`sf-sim` modifiée, tests rapides",
@@ -46,6 +62,7 @@ const LOOPS: [Loop; 6] = [
         primed: false,
         passes: 3,
         args: &["test", "--quick"],
+        second: Second::Measured,
     },
     Loop {
         situation: "`sf-game` modifiée, tests rapides",
@@ -53,13 +70,23 @@ const LOOPS: [Loop; 6] = [
         primed: false,
         passes: 3,
         args: &["test", "--quick"],
+        second: Second::Measured,
+    },
+    Loop {
+        situation: "`sf-game` modifiée, tous les tests",
+        edit: Some(GAME),
+        primed: false,
+        passes: 3,
+        args: &["test"],
+        second: Second::Measured,
     },
     Loop {
         situation: "rien de modifié",
         edit: None,
         primed: true,
-        passes: 1,
+        passes: 3,
         args: &["test"],
+        second: Second::Same,
     },
     Loop {
         situation: "suite complète, déjà compilée",
@@ -67,6 +94,7 @@ const LOOPS: [Loop; 6] = [
         primed: false,
         passes: 1,
         args: &["test", "--no-cache"],
+        second: Second::Absent,
     },
     Loop {
         situation: "CI locale, `sf-app` modifiée",
@@ -74,6 +102,7 @@ const LOOPS: [Loop; 6] = [
         primed: true,
         passes: 1,
         args: &["ci"],
+        second: Second::Measured,
     },
 ];
 
@@ -83,12 +112,20 @@ const WEB: Loop = Loop {
     primed: false,
     passes: 3,
     args: &["web"],
+    second: Second::Absent,
 };
 
 struct Measure {
     situation: &'static str,
-    value: String,
+    saved: Option<String>,
+    asked: Option<String>,
     command: String,
+}
+
+pub struct Cells {
+    pub situation: String,
+    pub saved: Option<String>,
+    pub asked: Option<String>,
 }
 
 pub fn edited(source: &str, marker: &str, nonce: u32) -> Result<String> {
@@ -111,7 +148,7 @@ pub fn edited(source: &str, marker: &str, nonce: u32) -> Result<String> {
     ))
 }
 
-pub fn update_table(markdown: &str, results: &[(String, String)]) -> Result<String> {
+pub fn update_table(markdown: &str, results: &[Cells]) -> Result<String> {
     let mut lines: Vec<String> = markdown.split_inclusive('\n').map(String::from).collect();
     let header = lines
         .iter()
@@ -121,21 +158,32 @@ pub fn update_table(markdown: &str, results: &[(String, String)]) -> Result<Stri
         .iter()
         .position(|line| !line.starts_with('|'))
         .map_or(lines.len(), |length| header + length);
-    for (situation, value) in results {
+    for result in results {
+        let situation = result.situation.as_str();
         let row = lines[header + 1..end]
             .iter_mut()
-            .find(|line| line.split('|').nth(1).map(str::trim) == Some(situation.as_str()))
+            .find(|line| line.split('|').nth(1).map(str::trim) == Some(situation))
             .with_context(|| format!("situation absente du tableau : {situation}"))?;
-        let cell = format!(" {value} ");
-        let mut cells: Vec<&str> = row.split('|').collect();
-        let after = cells
-            .get_mut(3)
-            .with_context(|| format!("ligne incomplète : {situation}"))?;
-        *after = &cell;
-        let updated = cells.join("|");
-        *row = updated;
+        let mut cells: Vec<String> = row.split('|').map(String::from).collect();
+        if cells.len() < 7 {
+            bail!("ligne incomplète : {situation}");
+        }
+        for (column, value) in [(3, &result.saved), (4, &result.asked)] {
+            if let Some(value) = value {
+                cells[column] = format!(" {value} ");
+            }
+        }
+        *row = cells.join("|");
     }
     Ok(lines.concat())
+}
+
+fn cell_time(seconds: f64) -> String {
+    if seconds < 1.0 {
+        format!("{seconds:.2} s").replace('.', ",")
+    } else {
+        seconds_text(seconds)
+    }
 }
 
 fn median(values: &mut [f64]) -> f64 {
@@ -143,11 +191,113 @@ fn median(values: &mut [f64]) -> f64 {
     values[values.len() / 2]
 }
 
-fn timed(slot: &Path, args: &[&str]) -> Result<f64> {
+fn launch(slot: &Path, args: &[&str]) -> Result<()> {
     let label = format!("cargo xtask {}", args.join(" "));
+    let output = cargo()
+        .current_dir(slot)
+        .arg("xtask")
+        .args(args)
+        .output()
+        .with_context(|| format!("impossible de lancer : {label}"))?;
+    if !output.status.success() {
+        bail!(
+            "échec : {label} ({})\n{}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    Ok(())
+}
+
+fn timed(slot: &Path, args: &[&str]) -> Result<f64> {
     let start = Instant::now();
-    capture(cargo().current_dir(slot).arg("xtask").args(args), &label)?;
-    Ok(start.elapsed().as_secs_f64())
+    launch(slot, args)?;
+    let seconds = start.elapsed().as_secs_f64();
+    println!(
+        "==> cargo xtask {} : ok en {}",
+        args.join(" "),
+        seconds_text(seconds)
+    );
+    Ok(seconds)
+}
+
+fn await_verdict(desk: &Desk, tree: u64, longest: Duration) -> Result<()> {
+    let start = Instant::now();
+    while !State::load(&desk.folder()).answers(tree, desk.setting, Request::Ci) {
+        if start.elapsed() >= longest {
+            bail!(
+                "échec : le résident de {} n'a pas fini en {}",
+                desk.root.display(),
+                seconds_text(longest.as_secs_f64())
+            );
+        }
+        thread::sleep(WAIT_POLL);
+    }
+    Ok(())
+}
+
+fn wait_for_resident(slot: &Path) -> Result<()> {
+    launch(slot, &["resident", "start"])?;
+    let desk = Desk {
+        root: slot.to_path_buf(),
+        setting: state::setting(slot),
+    };
+    await_verdict(&desk, pipeline::settled(slot)?.fingerprint(), LONGEST_WAIT)
+}
+
+struct Edit {
+    path: PathBuf,
+    original: String,
+    marker: &'static str,
+}
+
+impl Edit {
+    fn read(slot: &Path, (file, marker): Marker) -> Result<Edit> {
+        let path = slot.join(file);
+        let original =
+            fs::read_to_string(&path).with_context(|| format!("lecture de {}", path.display()))?;
+        Ok(Edit {
+            path,
+            original,
+            marker,
+        })
+    }
+
+    fn save(&self, nonce: &mut u32) -> Result<()> {
+        *nonce = nonce.wrapping_add(1);
+        fs::write(&self.path, edited(&self.original, self.marker, *nonce)?)
+            .with_context(|| format!("écriture de {}", self.path.display()))
+    }
+
+    fn restore(&self) -> Result<()> {
+        fs::write(&self.path, &self.original)
+            .with_context(|| format!("remise en état de {}", self.path.display()))
+    }
+}
+
+fn passes(
+    slot: &Path,
+    repeated: &Loop,
+    edit: Option<&Edit>,
+    nonce: &mut u32,
+) -> Result<(Vec<f64>, Vec<f64>)> {
+    let mut saved = Vec::new();
+    let mut asked = Vec::new();
+    for _ in 0..repeated.passes {
+        wait_for_resident(slot)?;
+        if let Some(edit) = edit {
+            edit.save(nonce)?;
+        }
+        saved.push(timed(slot, repeated.args)?);
+        if let (Second::Measured, Some(edit)) = (repeated.second, edit) {
+            wait_for_resident(slot)?;
+            edit.save(nonce)?;
+            wait_for_resident(slot)?;
+            asked.push(timed(slot, repeated.args)?);
+        }
+    }
+    Ok((saved, asked))
 }
 
 fn measure_loop(slot: &Path, repeated: &Loop, nonce: &mut u32) -> Result<Measure> {
@@ -157,31 +307,23 @@ fn measure_loop(slot: &Path, repeated: &Loop, nonce: &mut u32) -> Result<Measure
     }
     let edit = repeated
         .edit
-        .map(|(file, marker)| {
-            let path = slot.join(file);
-            let original = fs::read_to_string(&path)
-                .with_context(|| format!("lecture de {}", path.display()))?;
-            anyhow::Ok((path, original, marker))
-        })
+        .map(|marker| Edit::read(slot, marker))
         .transpose()?;
-    let outcome: Result<Vec<f64>> = (0..repeated.passes)
-        .map(|_| {
-            if let Some((path, original, marker)) = &edit {
-                *nonce = nonce.wrapping_add(1);
-                fs::write(path, edited(original, marker, *nonce)?)
-                    .with_context(|| format!("écriture de {}", path.display()))?;
-            }
-            timed(slot, repeated.args)
-        })
-        .collect();
-    if let Some((path, original, _)) = &edit {
-        fs::write(path, original)
-            .with_context(|| format!("remise en état de {}", path.display()))?;
+    let outcome = passes(slot, repeated, edit.as_ref(), nonce);
+    if let Some(edit) = &edit {
+        edit.restore()?;
     }
-    let mut seconds = outcome?;
+    let (mut saved, mut asked) = outcome?;
+    let saved = cell_time(median(&mut saved));
+    let asked = match repeated.second {
+        Second::Measured => cell_time(median(&mut asked)),
+        Second::Same => saved.clone(),
+        Second::Absent => ABSENT.to_string(),
+    };
     Ok(Measure {
         situation: repeated.situation,
-        value: seconds_text(median(&mut seconds)),
+        saved: Some(saved),
+        asked: Some(asked),
         command: format!("cargo xtask {}", repeated.args.join(" ")),
     })
 }
@@ -202,7 +344,8 @@ fn measure(slot: &Path, opened: f64) -> Result<Vec<Measure>> {
     }
     measures.push(Measure {
         situation: PREPARED.0,
-        value: seconds_text(opened),
+        saved: Some(cell_time(opened)),
+        asked: Some(ABSENT.to_string()),
         command: PREPARED.1.to_string(),
     });
     measures.push(if web {
@@ -210,7 +353,8 @@ fn measure(slot: &Path, opened: f64) -> Result<Vec<Measure>> {
     } else {
         Measure {
             situation: WEB.situation,
-            value: NOT_MEASURED.to_string(),
+            saved: None,
+            asked: None,
             command: "cargo xtask web".to_string(),
         }
     });
@@ -237,7 +381,9 @@ fn replay(root: &Path) -> Result<Vec<Measure>> {
     let start = Instant::now();
     let slot = slot::open(root, BRANCH, "HEAD")?;
     let outcome = measure(&slot, start.elapsed().as_secs_f64());
-    let released = release(root);
+    let stopped = launch(&slot, &["resident", "stop"]);
+    let closed = release(root);
+    let released = stopped.and(closed);
     match (outcome, released) {
         (Ok(measures), Ok(())) => Ok(measures),
         (Ok(_), Err(error)) => Err(error),
@@ -254,14 +400,17 @@ fn record(root: &Path, measures: &[Measure]) -> Result<()> {
     let path = root.join(PERF_FILE);
     let markdown =
         fs::read_to_string(&path).with_context(|| format!("lecture de {}", path.display()))?;
-    let results: Vec<(String, String)> = measures
+    let results: Vec<Cells> = measures
         .iter()
-        .filter(|measure| measure.value != NOT_MEASURED)
-        .map(|measure| (measure.situation.to_string(), measure.value.clone()))
+        .map(|measure| Cells {
+            situation: measure.situation.to_string(),
+            saved: measure.saved.clone(),
+            asked: measure.asked.clone(),
+        })
         .collect();
     fs::write(&path, update_table(&markdown, &results)?)
         .with_context(|| format!("écriture de {}", path.display()))?;
-    println!("{PERF_FILE} : colonne Après mise à jour");
+    println!("{PERF_FILE} : temps mis à jour");
     Ok(())
 }
 
@@ -274,12 +423,17 @@ pub fn run(write: bool) -> Result<()> {
         std::env::consts::OS,
         std::env::consts::ARCH
     );
-    println!("| Situation | Mesure | Commande |");
-    println!("| --- | --- | --- |");
+    println!(
+        "| Situation | De l'enregistrement au verdict | De la commande au verdict | Commande |"
+    );
+    println!("| --- | --- | --- | --- |");
     for measure in &measures {
         println!(
-            "| {} | {} | `{}` |",
-            measure.situation, measure.value, measure.command
+            "| {} | {} | {} | `{}` |",
+            measure.situation,
+            measure.saved.as_deref().unwrap_or(NOT_MEASURED),
+            measure.asked.as_deref().unwrap_or(NOT_MEASURED),
+            measure.command
         );
     }
     if write {
@@ -291,16 +445,17 @@ pub fn run(write: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::state::Outcome;
 
     const PERF: &str = "### Boucles de développement
 
 Machine virtuelle Linux 4 coeurs.
 
-| Situation | Avant | Après | Commande |
-| --- | --- | --- | --- |
-| `sf-app` modifiée, tous les tests touchés | 210 s | 6,3 s | `cargo xtask test` |
-| rien de modifié | 204 s | 1,3 s | `cargo xtask test` |
-| espace de travail neuf, à compiler | 362 s | 139 s | `cargo xtask slot refresh` |
+| Situation | Avant | De l'enregistrement au verdict | De la commande au verdict | Commande |
+| --- | --- | --- | --- | --- |
+| `sf-app` modifiée, tous les tests touchés | 210 s | 6,3 s | 5,1 s | `cargo xtask test` |
+| rien de modifié | 204 s | 1,3 s | 1,2 s | `cargo xtask test` |
+| espace de travail neuf, à compiler | 362 s | 139 s | - | `cargo xtask slot refresh` |
 
 - Quand rien n'a changé, la seconde restante vient des tests de `xtask`.
 
@@ -309,8 +464,12 @@ Machine virtuelle Linux 4 coeurs.
 | rien de modifié | 370 s | 216 s | chaque poussée |
 ";
 
-    fn result(situation: &str, value: &str) -> (String, String) {
-        (situation.to_string(), value.to_string())
+    fn result(situation: &str, saved: Option<&str>, asked: Option<&str>) -> Cells {
+        Cells {
+            situation: situation.to_string(),
+            saved: saved.map(String::from),
+            asked: asked.map(String::from),
+        }
     }
 
     #[test]
@@ -340,21 +499,68 @@ Machine virtuelle Linux 4 coeurs.
     #[test]
     fn the_table_keeps_everything_but_the_measured_cells() {
         let results = [
-            result("rien de modifié", "0,9 s"),
-            result("`sf-app` modifiée, tous les tests touchés", "7,0 s"),
+            result("rien de modifié", Some("0,9 s"), Some("0,8 s")),
+            result(
+                "`sf-app` modifiée, tous les tests touchés",
+                Some("7,0 s"),
+                Some("-"),
+            ),
         ];
         assert_eq!(
             update_table(PERF, &results).unwrap(),
-            PERF.replace("| 6,3 s |", "| 7,0 s |")
-                .replace("| 1,3 s |", "| 0,9 s |")
+            PERF.replace("| 6,3 s | 5,1 s |", "| 7,0 s | - |")
+                .replace("| 1,3 s | 1,2 s |", "| 0,9 s | 0,8 s |")
         );
     }
 
     #[test]
+    fn an_absent_value_leaves_its_cell_as_it_is() {
+        let results = [result("rien de modifié", None, Some("0,8 s"))];
+        assert_eq!(
+            update_table(PERF, &results).unwrap(),
+            PERF.replace("| 1,2 s |", "| 0,8 s |")
+        );
+        let nothing = [result("rien de modifié", None, None)];
+        assert_eq!(update_table(PERF, &nothing).unwrap(), PERF);
+    }
+
+    #[test]
     fn an_unknown_situation_is_refused() {
-        let error = update_table(PERF, &[result("version web", "1,0 s")]).unwrap_err();
+        let results = [result("version web", Some("1,0 s"), None)];
+        let error = update_table(PERF, &results).unwrap_err();
         assert!(error.to_string().contains("version web"));
         assert!(update_table("aucun tableau\n", &[]).is_err());
+    }
+
+    #[test]
+    fn the_wait_ends_when_the_resident_has_every_stage_of_the_tree() {
+        let root = std::env::temp_dir().join(format!("xtask-bench-wait-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let desk = Desk {
+            root: root.clone(),
+            setting: 2,
+        };
+        let verdict = || Outcome {
+            green: true,
+            report: String::new(),
+            seconds: 0.0,
+            unsaved: false,
+        };
+        for &stage in Request::Ci.stages() {
+            assert!(await_verdict(&desk, 1, Duration::ZERO).is_err());
+            State::record(&desk.folder(), 1, 2, stage, verdict()).unwrap();
+        }
+        await_verdict(&desk, 1, Duration::ZERO).unwrap();
+        assert!(await_verdict(&desk, 3, Duration::ZERO).is_err());
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_duration_under_a_second_keeps_two_decimals() {
+        assert_eq!(cell_time(0.066), "0,07 s");
+        assert_eq!(cell_time(0.5), "0,50 s");
+        assert_eq!(cell_time(1.0), "1,0 s");
+        assert_eq!(cell_time(13.64), "13,6 s");
     }
 
     #[test]

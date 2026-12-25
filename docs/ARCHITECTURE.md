@@ -15,7 +15,7 @@ flowchart TD
     session["sf-session : lobby, lockstep, checksums, protocole"]
     assets["sf-assets : sprites, police, icônes, sons, looks"]
     app["sf-app : application raylib native et web"]
-    xtask["xtask : ci, test, slot, web, site, bench-dev, net-stress, profile, sheets, package, mobile"]
+    xtask["xtask : ci, test, resident, slot, web, site, bench-dev, net-stress, profile, sheets, package, mobile"]
     web["web : site SvelteKit, page /play, crédits"]
     core --> sim
     core --> game
@@ -51,7 +51,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
 | `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
 | `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |
-| `xtask` | `cargo xtask ci / test / slot / web / site / bench-dev / net-stress / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec registre des binaires verts (`suite/`), espaces de travail permanents (`slot.rs`), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), banc réseau (`net_stress.rs`), enregistrement et lecture des profils (`profile/`) |
+| `xtask` | `cargo xtask ci / test / resident / slot / web / site / bench-dev / net-stress / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec un verdict par test (`suite/`), résident qui vérifie chaque enregistrement (`resident.rs`), espaces de travail permanents (`slot/`, dont le `target` d'un emplacement neuf est une copie liée du plus proche), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), banc réseau (`net_stress.rs`), enregistrement et lecture des profils (`profile/`) |
 
 ## Cycle de vie de l'application et des écrans
 
@@ -374,7 +374,7 @@ stateDiagram-v2
 
 - Chunks de `CHUNK_SIZE` = 64 avec un rectangle sale courant et un pour le tick suivant ; toute modification élargit le rectangle suivant (et celui des voisins au bord). Un chunk au repos ne coûte rien.
 - Un tick : lignes du bas vers le haut, sens gauche-droite alterne ; poudres (bas puis diagonales tirées au hash, échange avec un liquide ou un gaz moins dense), liquides (bas, diagonales, écoulement horizontal), gaz (haut, durée de vie), réactions avec les voisins (feu, lave, acide, glace, poudre noire) ; une cellule qui peut encore reagir garde son chunk éveillé.
-- Déterminisme : aucun état de RNG partage, seulement `hash32(x, y, tick ^ graine)` ; entiers et virgule fixe 16.16 uniquement. Invariant testé : réveiller tous les chunks à chaque tick donne exactement le même état. Somme de contrôle du monde et snapshot complet (compressé en LZ4 par le réseau) ; le natif et le wasm doivent donner les mêmes sommes (golden dans `crates/sf-game/tests/mapgen.rs`, tests de déterminisme dans `sf-app`).
+- Déterminisme : aucun état de RNG partage, seulement `hash32(x, y, tick ^ graine)` ; entiers et virgule fixe 16.16 uniquement. Invariant testé : réveiller tous les chunks à chaque tick donne exactement le même état. Somme de contrôle du monde et snapshot complet (compressé en LZ4 par le réseau) ; le natif et le wasm doivent donner les mêmes sommes (golden dans `crates/sf-game/tests/suite/mapgen.rs`, tests de déterminisme dans `sf-app`).
 - Corps : avant chaque tick la silhouette des unités est tamponnée en cellules Corps (le sable s'empile sur leurs têtes), retirée après.
 - Rendu : la grille expose les rectangles modifiés et écrit leurs pixels RGBA ; l'application ne téléverse que ces zones. La palette de rendu (`RenderPalette`) change par saison sans effet sur la simulation.
 
@@ -688,18 +688,51 @@ stateDiagram-v2
     Sprites --> Fichier : Ctrl+S
     Sons --> Fichier : enregistrer
     Chat --> Fichier : enregistrer
-    Fichier --> Sources : SOURCE_DIR existe
+    Fichier --> Sources : source_dir existe
     Fichier --> Memoire : sinon, message
     Sources --> Rechargement : table rechargée
     Essai --> Partie : commandes de debug, humeurs, thème, vitesse
     Salon --> Partie : trois joueurs simulés, latence, gigue, pertes, coupures
 ```
 
-- Les éditeurs écrivent dans `crates/sf-assets/data/` via `SOURCE_DIR` (le `CARGO_MANIFEST_DIR` de sf-assets) seulement si ce dossier existe ; sinon rien n'est écrit et un message l'indique. Cmd vaut Ctrl pour les raccourcis sur macOS.
+- Les éditeurs écrivent dans `crates/sf-assets/data/` via `source_dir()` (le dossier `crates/sf-assets` trouvé à l'exécution en remontant depuis `CARGO_MANIFEST_DIR` ou le dossier courant) seulement si ce dossier existe ; sinon rien n'est écrit et un message l'indique. Cmd vaut Ctrl pour les raccourcis sur macOS.
 - Chat et réactions : le fichier `chat.sft` (messages rapides et répliques par situation) alimente `chat_table.rs` ; les réactions des personnages (`reactions.rs`) sont purement visuelles, hors de `Game`, une par unité choisie par priorité (Blessé, Noyade, Chaud, Peur, Froid, Moquerie, Rire, Joie, Tristesse, Soulagement, Étourdissement, Sueur) ; bulle avec réplique facultative, trois au plus à l'écran, une toutes les 4 s par unité. Messages rapides : touche T (R3 à la manette, bouton de discussion en tactile), huit messages, délai de 2 s entre deux messages d'un joueur, bulle de 3 s.
 - Terrain d'essai : applique des commandes de debug (`Game::apply_dev`), déclenché une humeur, change le thème, règle la vitesse de simulation.
 - Salon simulé : une partie en ligne contre trois joueurs simulés, avec un panneau pour abîmer la connexion de chacun (voir "Réseau d'essai").
 - Intégration statique : tout fichier de `data/` est inclus au binaire par `include_str!` ou `include_bytes!` ; hors `dev/`, les réglages, le lien profond et le banc, `sf-app` ne lit aucune donnée à l'exécution. Un test garantit que chaque fichier de `data/` est référence. Voir `docs/ASSETS.md`.
+
+## Tests et vérification continue
+
+`cargo xtask test` et `cargo xtask ci` ne refont que ce qu'une modification peut toucher, et le résident fait ce travail dès l'enregistrement.
+
+### Un verdict par test (`xtask/src/suite/`)
+
+- Chaque crate a un seul binaire de tests d'intégration, `tests/suite/main.rs`, avec un module par sujet : une édition de liens au lieu d'une par fichier.
+- La clé d'un test est l'empreinte de tout ce qu'il peut atteindre : les fonctions et les données accessibles depuis lui, lues dans les fichiers objets que rustc garde pour la compilation incrémentale (`objects.rs`) et reliées en graphe (`graph.rs`), l'environnement de compilation, les fichiers de sa crate s'il peut lire le disque (`scope.rs`), les variables `PROPTEST_`. Les numéros de ligne et les chemins absolus sont masqués : un commentaire ajouté ne relance rien.
+- Un succès est rangé sous sa clé dans `target/xtask/proven.bin` du dépôt principal, commun à tous les espaces de travail. Un échec n'est jamais gardé, ni un test dont le processus s'est mal terminé ou dont les fichiers ont changé pendant qu'il tournait.
+- Quand la lecture est incomplète, la clé couvre le binaire entier : objet illisible, format autre qu'ELF (macOS, Windows), crate sans cache incrémental (`sf-core`).
+- Le formatage, clippy et le site suivent la même règle, avec des clés sur le contenu des fichiers (`checks.rs`).
+- La sélection se prouve par mutation : des fautes injectées un peu partout, et chaque test que la suite complète voit échouer doit aussi être relancé par la sélection.
+
+### Résident (`resident.rs`, `pipeline.rs`, `state.rs`)
+
+Un processus par espace de travail, lancé par la première commande `test` ou `ci` qui a dû travailler. Il surveille les dates et les tailles des fichiers (`tree.rs`), vérifie tout ce que `cargo xtask ci` vérifie, et écrit chaque étape dans `target/xtask/state.json` avec l'empreinte de l'arbre.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Repos : première commande test ou ci
+    Repos --> Attente : fichier modifié
+    Attente --> Travail : 300 ms de calme, ou commande en attente
+    Travail --> Attente : fichier modifié, processus tués
+    Travail --> Repos : verdict écrit
+    Repos --> [*] : 30 min sans activité, xtask modifié ou resident stop
+```
+
+- Étapes : compilation, tests rapides, tests lents ; formatage et site en parallèle, clippy après les tests rapides. Chaque binaire de tests est lancé dès qu'il est compilé, pendant que rustc finit les autres. Une commande n'attend que les étapes dont elle a besoin.
+- Une commande relit l'arbre, puis affiche le verdict s'il porte la même empreinte. Sinon elle demande le travail au résident (fichier `ask`) et l'attend ; sans résident, elle travaille elle-même.
+- Un verdict n'est écrit que si l'arbre n'a pas bougé pendant le travail. Un verdict rouge n'est lu qu'une fois : la commande suivante relance les tests en échec.
+- `xtask` se compile dans son propre profil (`outillage`), donc dans un autre dossier que le jeu : une commande n'attend jamais la compilation du résident pour démarrer.
+- Pas de résident en CI. Sur GitHub, une pull request fait confiance aux verdicts enregistrés par main ; main relance tout.
 
 ## Profilage
 
@@ -831,7 +864,7 @@ Quand le système referme le clavier d'iOS, `ios.rs` arrête la saisie (`SDL_EVE
 ### Contrôles
 
 - `.github/workflows/mobile.yml` : un travail par système, appelé par `ci.yml` sur main, ou lancé par l'étiquette `android` ou `ios` d'une pull request, ou à la main. Android : construction, tests Gradle, puis `mobile/android/smoke.sh` sur émulateur. iOS (macos-26) : application du simulateur, `mobile/ios/smoke.sh` (démarrage, paysage, arrière-plan et retour, lien d'invitation, ouverture à froid par le lien, journal sans panique), puis ipa.
-- `crates/sf-app/tests/android_smoke.rs` recalcule les positions touchées par `mobile/android/smoke.sh` pour toute marge basse de 0 à 48. Le scénario Android vérifie aussi que le texte saisi apparaît dans le champ ; le scénario iOS ne peut pas taper dans le simulateur et ne le vérifie pas.
+- `crates/sf-app/src/suite/android_smoke.rs` recalcule les positions touchées par `mobile/android/smoke.sh` pour toute marge basse de 0 à 48. Le scénario Android vérifie aussi que le texte saisi apparaît dans le champ ; le scénario iOS ne peut pas taper dans le simulateur et ne le vérifie pas.
 - `.github/workflows/release.yml` : les tests Windows et macOS de `desktop.yml` passent d'abord et arrêtent tout s'ils échouent. APK et ipa sont dans des travaux séparés, dont l'échec n'empêche ni les archives de bureau ni les pages. Les étapes d'outillage sont partagées dans `.github/actions/`.
 
 ### Limites connues

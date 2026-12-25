@@ -37,8 +37,9 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `cargo xtask profile view <fichier>` | ouvre un enregistrement du profileur dans une timeline (voir aussi `report`, `frame`, `diff`, `export`) |
 | `cargo xtask net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>]` | joue la même partie en ligne sous huit conditions réseau et affiche délais et blocages (`--real` ajoute la vraie pile WebRTC à travers un relais et l'écart avec le modèle) |
 | `cargo xtask ci` | lance les contrôles de l'intégration continue, en parallèle |
-| `cargo xtask test` | lance les tests, sauf ceux des binaires inchangés et déjà verts (`--no-cache` relance tout, `--quick` saute les tests de plus d'une seconde) |
-| `cargo xtask slot open <branche>` | ouvre la branche dans un espace de travail permanent, qui garde sa compilation d'une branche à l'autre, et affiche son chemin (voir aussi `list`, `close`, `refresh`) |
+| `cargo xtask test` | lance les tests qu'une modification peut toucher, les autres sont déjà verts (`--no-cache` relance tout, `--quick` saute les tests de plus d'une seconde) |
+| `cargo xtask resident status` | montre où en est le résident, le processus qui vérifie chaque enregistrement en arrière-plan (`stop` l'arrête ; il part avec la première commande `test` ou `ci`, sauf avec `SANDFIGHT_RESIDENT=non`, et s'arrête seul après 30 minutes sans activité) |
+| `cargo xtask slot open <branche>` | ouvre la branche dans un espace de travail permanent, qui garde sa compilation d'une branche à l'autre, et affiche son chemin ; un espace neuf reçoit une copie liée du `target` le plus proche, et la première modification de chaque crate y est plus lente, une fois (voir aussi `list`, `close`, `refresh`) |
 | `cargo bench -p sf-sim` | benchmarks de la simulation |
 
 ## Android et iOS
@@ -96,6 +97,16 @@ Le site est publié sur GitHub Pages : `https://julesgrc0.github.io/sandfight/`.
 - Sur téléphone, la page de jeu s'affiche toujours en paysage (verrouillage si le navigateur le permet, sinon scène tournée), ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir ARCHITECTURE).
 - Contrôle de la page avec le vrai jeu : `cargo xtask site --release`, puis dans web/ `bun run preview`, `bun run test:e2e` et `bun run test:stage` (la CI les lance ; navigateur : `bunx playwright install --with-deps chromium`).
 
+## Environnement cloud
+
+`xtask/cloud.sh` prépare une session cloud déjà compilée : il installe emsdk (dans la version de la CI) et les paquets du site s'ils manquent, télécharge les crates, lance `cargo xtask ci` (tests compilés, clippy, contrôle du site, verdicts enregistrés) puis `cargo xtask web`. Le tout tient dans un budget de 240 s (`SANDFIGHT_CLOUD_BUDGET`) : une étape qui n'a plus de temps est sautée et annoncée, et le script ne fait jamais échouer la session.
+
+Le disque laissé par le script d'installation de l'environnement est photographié puis repris par les sessions suivantes. Ligne à y mettre :
+
+```sh
+if [ -f sandfight/xtask/cloud.sh ]; then bash sandfight/xtask/cloud.sh; fi
+```
+
 ## Intégration continue
 
 Une pull request ne lance que l'essentiel, sous Linux. Les autres systèmes passent après la fusion ou à la demande.
@@ -109,6 +120,8 @@ Une pull request ne lance que l'essentiel, sous Linux. Les autres systèmes pass
 | `release` | tag `v*` | tests `desktop`, puis paquets et publication du site |
 
 À la demande : poser l'étiquette `windows`, `macos`, `android` ou `ios` sur une pull request lance un passage de ce système, un seul. Pour recommencer, retirer l'étiquette et la remettre. Sans pull request : Actions > `desktop` ou `mobile` > Run workflow.
+
+Le travail Linux de `ci` et le travail web reprennent la compilation du passage précédent : seuls les crates modifiés sont recompilés. Une pull request ne relance que les tests et les contrôles qu'elle peut toucher ; main relance tout. Le travail web est sauté sur une pull request dont le contenu utile au jeu web et au site est déjà passé au vert ; sur main il passe toujours.
 
 Les minutes sont gratuites tant que le dépôt est public. S'il redevient privé, GitHub les compte et une minute de macOS en vaut dix de Linux : `desktop` et `mobile` ne passent alors plus d'eux-mêmes sur main. Durées et coûts : [docs/PERF.md](docs/PERF.md).
 

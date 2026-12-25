@@ -57,7 +57,7 @@ fn icon_block(name: &str, ink: &[bool]) -> String {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let crate_dir = &PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     let mut sheet = format!("icons {ICON_SIZE}\n");
     for path in vendored_svgs(&crate_dir.join("vendor/lucide"))? {
         let name = path

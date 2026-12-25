@@ -1,16 +1,22 @@
 mod bench_dev;
 mod budget;
+mod checks;
+mod children;
 mod cli;
 mod ios;
 mod mobile;
 mod net_stress;
 mod package;
+mod pipeline;
 mod profile;
+mod resident;
 mod run;
 mod shipped;
 mod site;
 mod slot;
+mod state;
 mod suite;
+mod tree;
 mod watch;
 mod web;
 
@@ -20,7 +26,15 @@ fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match cli::parse(&args)? {
         Command::Ci => run::ci(),
-        Command::Test { quick, cached } => suite::run(&suite::Options { quick, cached }),
+        Command::Test { quick, cached } => {
+            let request = if quick {
+                state::Request::TestQuick
+            } else {
+                state::Request::Test
+            };
+            pipeline::command(request, cached)
+        }
+        Command::Resident(command) => resident::run(command),
         Command::Slot(command) => slot::run(command),
         Command::Web { release } => web::run(release),
         Command::WebWatch => watch::run(),

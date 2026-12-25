@@ -84,6 +84,8 @@ pub mod spectator;
 pub mod sprites;
 pub mod stats;
 #[cfg(test)]
+mod suite;
+#[cfg(test)]
 mod test_game;
 pub mod text_bridge;
 pub mod theme;

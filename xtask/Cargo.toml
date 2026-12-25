@@ -8,9 +8,13 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 flate2.workspace = true
+object.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sf-profile.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
 
 [lints]
 workspace = true
