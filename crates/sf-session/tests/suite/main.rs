@@ -1,3 +1,4 @@
+mod chaos;
 mod chat;
 mod departures;
 mod failure;

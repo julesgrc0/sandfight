@@ -188,9 +188,16 @@ pub struct Rig {
 
 impl Rig {
     pub fn new(settings: GameSettings) -> Rig {
-        let network = MemoryNetwork::new(NETWORK_SEED);
+        Rig::with(MemoryNetwork::new(NETWORK_SEED), settings, HOST_SEED)
+    }
+
+    pub fn seeded(settings: GameSettings, seed: u64) -> Rig {
+        Rig::with(MemoryNetwork::new(seed), settings, seed)
+    }
+
+    fn with(network: MemoryNetwork, settings: GameSettings, seed: u64) -> Rig {
         network.set_latency(LATENCY_MS, JITTER_MS);
-        let host = HostSession::new(network.host(), settings, "Hôte", HOST_SEED);
+        let host = HostSession::new(network.host(), settings, "Hôte", seed);
         Rig {
             network,
             host,
