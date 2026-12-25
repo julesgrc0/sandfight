@@ -521,7 +521,7 @@ mod tests {
         let other = File::open(second.join(BUILD_LOCKS[0])).unwrap();
         assert!(other.try_lock().is_err());
         drop(held);
-        other.try_lock().unwrap();
+        other.lock().unwrap();
         drop(compilation);
         drop(other);
         let tooling = building_in(&first, BUILD_LOCKS[1]);
