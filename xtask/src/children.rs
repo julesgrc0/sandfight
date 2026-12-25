@@ -1,0 +1,287 @@
+use std::io::{Read, Write};
+use std::process::{Child, Command, ExitStatus, Output, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+use anyhow::{Context, anyhow};
+
+const POLL: Duration = Duration::from_millis(2);
+
+#[derive(Clone, Debug, Default)]
+pub struct Cancel(Option<Arc<AtomicBool>>);
+
+impl Cancel {
+    pub fn never() -> Cancel {
+        Cancel(None)
+    }
+
+    pub fn new() -> Cancel {
+        Cancel(Some(Arc::default()))
+    }
+
+    pub fn cancel(&self) {
+        if let Some(flag) = &self.0 {
+            flag.store(true, Ordering::SeqCst);
+        }
+    }
+
+    pub fn cancelled(&self) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::SeqCst))
+    }
+
+    pub fn check(&self) -> Result<(), Stopped> {
+        if self.cancelled() {
+            return Err(Stopped::Cancelled);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug)]
+pub enum Stopped {
+    Cancelled,
+    Failed(anyhow::Error),
+}
+
+impl From<anyhow::Error> for Stopped {
+    fn from(error: anyhow::Error) -> Stopped {
+        Stopped::Failed(error)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stderr {
+    Shown,
+    Captured,
+}
+
+pub fn output(command: &mut Command, cancel: &Cancel, stderr: Stderr) -> Result<Output, Stopped> {
+    output_with_input(command, None, cancel, stderr)
+}
+
+pub fn output_with_input(
+    command: &mut Command,
+    input: Option<&[u8]>,
+    cancel: &Cancel,
+    stderr: Stderr,
+) -> Result<Output, Stopped> {
+    cancel.check()?;
+    command
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(match stderr {
+            Stderr::Shown => Stdio::inherit(),
+            Stderr::Captured => Stdio::piped(),
+        });
+    if cancel.0.is_some() {
+        own_group(command);
+    }
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("impossible de lancer {:?}", command.get_program()))?;
+    if let (Some(mut pipe), Some(input)) = (child.stdin.take(), input.map(<[u8]>::to_vec)) {
+        thread::spawn(move || pipe.write_all(&input));
+    }
+    let stdout = child.stdout.take().map(drain);
+    let errors = child.stderr.take().map(drain);
+    let status = wait(&mut child, [&stdout, &errors], cancel)?;
+    let collect = |reader: Option<JoinHandle<Vec<u8>>>| {
+        reader.map_or_else(
+            || Ok(Vec::new()),
+            |reader| reader.join().map_err(|_| anyhow!("sortie illisible")),
+        )
+    };
+    Ok(Output {
+        status,
+        stdout: collect(stdout)?,
+        stderr: collect(errors)?,
+    })
+}
+
+fn drain(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
+    thread::spawn(move || {
+        let mut content = Vec::new();
+        let _ = pipe.read_to_end(&mut content);
+        content
+    })
+}
+
+fn wait(
+    child: &mut Child,
+    readers: [&Option<JoinHandle<Vec<u8>>>; 2],
+    cancel: &Cancel,
+) -> Result<ExitStatus, Stopped> {
+    if cancel.0.is_none() {
+        return Ok(child.wait().context("attente d'un processus")?);
+    }
+    let mut ended = None;
+    loop {
+        if ended.is_none() {
+            ended = child.try_wait().context("attente d'un processus")?;
+        }
+        let read = readers
+            .iter()
+            .all(|reader| reader.as_ref().is_none_or(JoinHandle::is_finished));
+        if let Some(status) = ended
+            && read
+        {
+            return Ok(status);
+        }
+        if cancel.cancelled() {
+            kill(child);
+            let _ = child.wait();
+            return Err(Stopped::Cancelled);
+        }
+        thread::sleep(POLL);
+    }
+}
+
+#[cfg(unix)]
+fn own_group(command: &mut Command) {
+    std::os::unix::process::CommandExt::process_group(command, 0);
+}
+
+#[cfg(not(unix))]
+fn own_group(_command: &mut Command) {}
+
+#[cfg(unix)]
+fn kill(child: &mut Child) {
+    use rustix::process::{Pid, Signal, kill_process_group};
+
+    let _ = kill_process_group(Pid::from_child(child), Signal::KILL);
+}
+
+#[cfg(windows)]
+fn kill(child: &mut Child) {
+    let whole_tree = Command::new("taskkill")
+        .args(["/T", "/F", "/PID"])
+        .arg(child.id().to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !whole_tree {
+        let _ = child.kill();
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
+fn kill(child: &mut Child) {
+    let _ = child.kill();
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::fs;
+    use std::time::Instant;
+
+    use super::*;
+
+    fn shell(script: &str) -> Command {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        command
+    }
+
+    fn alive(pid: &str) -> bool {
+        fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z "))
+    }
+
+    #[test]
+    fn outputs_and_input_are_carried() {
+        for cancel in [Cancel::never(), Cancel::new()] {
+            let found = output_with_input(
+                &mut shell("cat; echo erreur >&2"),
+                Some(b"entree"),
+                &cancel,
+                Stderr::Captured,
+            )
+            .unwrap();
+            assert!(found.status.success());
+            assert_eq!(found.stdout, b"entree");
+            assert_eq!(found.stderr, b"erreur\n");
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn cancelling_also_kills_the_grandchild() {
+        let file = std::env::temp_dir().join(format!("xtask-children-{}", std::process::id()));
+        let _ = fs::remove_file(&file);
+        let cancel = Cancel::new();
+        let script = format!("sleep 30 & echo $! > {}; wait", file.display());
+        let start = Instant::now();
+        let grandchild = thread::scope(|scope| {
+            let watcher = scope.spawn(|| {
+                loop {
+                    let pid = fs::read_to_string(&file).unwrap_or_default();
+                    if pid.ends_with('\n') {
+                        cancel.cancel();
+                        return pid.trim().to_string();
+                    }
+                    thread::sleep(POLL);
+                }
+            });
+            let stopped = output(&mut shell(&script), &cancel, Stderr::Captured);
+            assert!(matches!(stopped, Err(Stopped::Cancelled)));
+            watcher.join().unwrap()
+        });
+        while alive(&grandchild) && start.elapsed() < Duration::from_secs(5) {
+            thread::sleep(POLL);
+        }
+        assert!(!alive(&grandchild), "{grandchild} vit encore");
+        fs::remove_file(&file).unwrap();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn cancelling_also_kills_the_grandchild() {
+        let folder = std::env::temp_dir().join(format!("xtask-children-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(
+            folder.join("parent.cmd"),
+            "start /B cmd /C late.cmd\r\necho x> started\r\nping -n 30 127.0.0.1 >nul\r\n",
+        )
+        .unwrap();
+        fs::write(
+            folder.join("late.cmd"),
+            "ping -n 4 127.0.0.1 >nul\r\necho x> late\r\n",
+        )
+        .unwrap();
+        let cancel = Cancel::new();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                while !folder.join("started").exists() {
+                    thread::sleep(POLL);
+                }
+                cancel.cancel();
+            });
+            let stopped = output(
+                Command::new("cmd")
+                    .args(["/C", "parent.cmd"])
+                    .current_dir(&folder),
+                &cancel,
+                Stderr::Captured,
+            );
+            assert!(matches!(stopped, Err(Stopped::Cancelled)));
+        });
+        thread::sleep(Duration::from_secs(6));
+        assert!(!folder.join("late").exists());
+        let _ = fs::remove_dir_all(&folder);
+    }
+}

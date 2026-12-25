@@ -8,7 +8,7 @@ const UNSEEN: u32 = u32::MAX;
 const HIDDEN_POSITION: u8 = 0xA5;
 
 pub struct Graph<'a> {
-    units: &'a [Unit],
+    units: &'a [&'a Unit],
     first: Vec<u32>,
     homes: HashMap<u64, Vec<u32>>,
     nodes: Vec<(usize, &'a Node)>,
@@ -67,7 +67,7 @@ impl Walk {
 }
 
 impl<'a> Graph<'a> {
-    pub fn new(units: &'a [Unit]) -> Graph<'a> {
+    pub fn new(units: &'a [&'a Unit]) -> Graph<'a> {
         let mut first = Vec::with_capacity(units.len());
         let mut homes: HashMap<u64, Vec<u32>> = HashMap::new();
         let mut nodes = Vec::new();

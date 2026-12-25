@@ -1,12 +1,14 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fs;
 use std::num::NonZero;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::thread;
 use std::time::SystemTime;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow};
 use serde_json::Value;
 
 use super::binaries::{Built, TestBinary};
@@ -15,8 +17,10 @@ use super::objects::{self, FILES, OUTSIDE, REGRESSIONS, Unit, hash_of};
 use super::parallel;
 use super::scope::{self, Contents};
 use super::sessions::sessions;
+use crate::children::{self, Cancel, Stderr, Stopped};
 
-const SCHEMA: u32 = 1;
+const SCHEMA: u32 = 2;
+const PROPTEST_PREFIX: &str = "PROPTEST_";
 
 const RUN_TIME_MARKERS: [&str; 6] = [
     "CARGO_MANIFEST_DIR",
@@ -38,11 +42,25 @@ pub struct Keyed {
 pub struct Keys {
     pub tests: Vec<Keyed>,
     witness: Witness,
+    root: PathBuf,
+    followed: Vec<(usize, PathBuf)>,
+    digests: HashMap<PathBuf, u64>,
 }
 
 impl Keys {
     pub fn still_true(&self) -> bool {
         Witness::record(&self.witness.binaries, &self.witness.libraries) == self.witness
+    }
+
+    pub fn rewritten(&self) -> HashSet<usize> {
+        let mut scopes = Scopes::new(&self.root);
+        self.followed
+            .iter()
+            .filter(|(_, directory)| {
+                scopes.files(directory).ok().as_ref() != self.digests.get(directory)
+            })
+            .map(|(test, _)| *test)
+            .collect()
     }
 }
 
@@ -88,8 +106,14 @@ struct Listed {
 
 #[derive(Default)]
 struct Code {
-    units: Vec<Unit>,
-    owners: Vec<Option<usize>>,
+    parsed: Vec<(Option<usize>, Arc<Vec<Unit>>)>,
+}
+
+type Stamp = Option<(SystemTime, u64)>;
+
+#[derive(Default)]
+pub struct Memory {
+    objects: HashMap<PathBuf, (Stamp, Arc<Vec<Unit>>)>,
 }
 
 enum Source {
@@ -97,28 +121,51 @@ enum Source {
     Object(usize, PathBuf),
 }
 
-pub fn keys(root: &Path, built: &Built) -> Result<Keys> {
+impl Source {
+    fn path(&self) -> &Path {
+        match self {
+            Source::Library(path) | Source::Object(_, path) => path,
+        }
+    }
+}
+
+pub fn keys(
+    root: &Path,
+    built: &Built,
+    memory: &mut Memory,
+    cancel: &Cancel,
+) -> Result<Keys, Stopped> {
     let witness = Witness::record(&built.binaries, &built.libraries);
-    let listings = parallel(&built.binaries, threads(), list)
+    let listings = parallel(&built.binaries, threads(), |binary| list(binary, cancel))
         .into_iter()
-        .collect::<Result<Vec<_>>>()?;
+        .collect::<Result<Vec<_>, _>>()?;
     let code = if cfg!(target_os = "linux") {
-        read_code(&witness.sessions, &built.libraries)
+        read_code(&witness.sessions, &built.libraries, memory)
     } else {
         Code::default()
     };
-    let tests = keyed(root, built, &listings, &code)?;
-    Ok(Keys { tests, witness })
+    cancel.check()?;
+    let mut keys = Keys {
+        tests: Vec::new(),
+        witness,
+        root: root.to_path_buf(),
+        followed: Vec::new(),
+        digests: HashMap::new(),
+    };
+    keyed(root, built, &listings, &code, &mut keys)?;
+    Ok(keys)
 }
 
-fn list(binary: &TestBinary) -> Result<Vec<Listed>> {
-    let output = Command::new(&binary.executable)
-        .current_dir(&binary.directory)
-        .env("CARGO_MANIFEST_DIR", &binary.directory)
-        .env("RUSTC_BOOTSTRAP", "1")
-        .args(["--list", "--format=json", "-Zunstable-options"])
-        .output()
-        .with_context(|| format!("impossible de lister les tests de {}", binary.name))?;
+fn list(binary: &TestBinary, cancel: &Cancel) -> Result<Vec<Listed>, Stopped> {
+    let output = children::output(
+        Command::new(&binary.executable)
+            .current_dir(&binary.directory)
+            .env("CARGO_MANIFEST_DIR", &binary.directory)
+            .env("RUSTC_BOOTSTRAP", "1")
+            .args(["--list", "--format=json", "-Zunstable-options"]),
+        cancel,
+        Stderr::Captured,
+    )?;
     let messages: Vec<Value> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter(|line| line.starts_with('{'))
@@ -128,7 +175,7 @@ fn list(binary: &TestBinary) -> Result<Vec<Listed>> {
         .iter()
         .any(|message| message["type"] == "suite" && message["event"] == "completed");
     if !output.status.success() || !complete {
-        bail!("échec : liste des tests de {}", binary.name);
+        return Err(anyhow!("échec : liste des tests de {}", binary.name).into());
     }
     Ok(messages.iter().filter_map(listed).collect())
 }
@@ -145,7 +192,7 @@ fn listed(message: &Value) -> Option<Listed> {
     })
 }
 
-fn read_code(sessions: &[Vec<PathBuf>], libraries: &[PathBuf]) -> Code {
+fn read_code(sessions: &[Vec<PathBuf>], libraries: &[PathBuf], memory: &mut Memory) -> Code {
     let mut sources: Vec<Source> = libraries.iter().cloned().map(Source::Library).collect();
     let mut unreadable = vec![false; sessions.len()];
     for (binary, folders) in sessions.iter().enumerate() {
@@ -158,31 +205,44 @@ fn read_code(sessions: &[Vec<PathBuf>], libraries: &[PathBuf]) -> Code {
             }
         }
     }
-    let parsed = parallel(&sources, threads(), parse);
+    let parsed = parallel(&sources, threads(), |source| {
+        let stamp = stamp(source.path());
+        match memory.objects.get(source.path()) {
+            Some((known, units)) if stamp.is_some() && *known == stamp => {
+                Some((stamp, Arc::clone(units)))
+            }
+            _ => parse(source).map(|units| (stamp, Arc::new(units))),
+        }
+    });
+    memory.objects = sources
+        .iter()
+        .zip(&parsed)
+        .filter_map(|(source, read)| Some((source.path().to_path_buf(), read.clone()?)))
+        .collect();
     if sources
         .iter()
         .zip(&parsed)
-        .any(|(source, units)| matches!(source, Source::Library(_)) && units.is_none())
+        .any(|(source, read)| matches!(source, Source::Library(_)) && read.is_none())
     {
         return Code::default();
     }
-    for (source, units) in sources.iter().zip(&parsed) {
-        if let (Source::Object(binary, _), None) = (source, units) {
+    for (source, read) in sources.iter().zip(&parsed) {
+        if let (Source::Object(binary, _), None) = (source, read) {
             unreadable[*binary] = true;
         }
     }
-    let mut code = Code::default();
-    for (source, units) in sources.iter().zip(parsed) {
-        let owner = match source {
-            Source::Library(_) => None,
-            Source::Object(binary, _) => Some(*binary).filter(|&binary| !unreadable[binary]),
-        };
-        for unit in units.into_iter().flatten() {
-            code.units.push(unit);
-            code.owners.push(owner);
-        }
-    }
-    code
+    let parsed = sources
+        .iter()
+        .zip(parsed)
+        .filter_map(|(source, read)| {
+            let owner = match source {
+                Source::Library(_) => None,
+                Source::Object(binary, _) => Some(*binary).filter(|&binary| !unreadable[binary]),
+            };
+            Some((owner, read?.1))
+        })
+        .collect();
+    Code { parsed }
 }
 
 fn objects_in(folder: &Path) -> Option<Vec<PathBuf>> {
@@ -204,13 +264,25 @@ fn parse(source: &Source) -> Option<Vec<Unit>> {
     }
 }
 
-fn keyed(root: &Path, built: &Built, listings: &[Vec<Listed>], code: &Code) -> Result<Vec<Keyed>> {
-    let graph = Graph::new(&code.units);
+fn keyed(
+    root: &Path,
+    built: &Built,
+    listings: &[Vec<Listed>],
+    code: &Code,
+    keys: &mut Keys,
+) -> Result<()> {
+    let units: Vec<(Option<usize>, &Unit)> = code
+        .parsed
+        .iter()
+        .flat_map(|(owner, units)| units.iter().map(|unit| (*owner, unit)))
+        .collect();
+    let contents: Vec<&Unit> = units.iter().map(|(_, unit)| *unit).collect();
+    let graph = Graph::new(&contents);
     let solved = graph.solve();
     let starters = graph.starters(&solved);
-    let descriptors = descriptors(code);
+    let descriptors = descriptors(&units);
     let mut scopes = Scopes::new(root);
-    let mut tests = Vec::new();
+    let proptest = proptest_setting(std::env::vars_os());
     for (number, (binary, listing)) in built.binaries.iter().zip(listings).enumerate() {
         let own_crate = binary.directory == root.join("xtask");
         let mut fallback = None;
@@ -225,11 +297,16 @@ fn keyed(root: &Path, built: &Built, listings: &[Vec<Listed>], code: &Code) -> R
             let key = if let Some((descriptor, touches)) = found {
                 let reads = touches & FILES != 0 || own_crate && touches & OUTSIDE != 0;
                 let files = reads.then(|| scopes.files(&binary.directory)).transpose()?;
+                if reads {
+                    keys.followed
+                        .push((keys.tests.len(), binary.directory.clone()));
+                }
                 let regressions = (touches & REGRESSIONS != 0)
                     .then(|| scopes.regressions(&binary.directory))
                     .transpose()?;
                 hash_of((
                     SCHEMA,
+                    proptest,
                     &built.foreign,
                     &starters,
                     &binary.name,
@@ -243,9 +320,13 @@ fn keyed(root: &Path, built: &Built, listings: &[Vec<Listed>], code: &Code) -> R
                     Some(proof) => proof,
                     None => *fallback.insert(BinaryProof::of(binary, own_crate, &mut scopes)?),
                 };
-                proof.key(&binary.name, &test.name)
+                if proof.files.is_some() {
+                    keys.followed
+                        .push((keys.tests.len(), binary.directory.clone()));
+                }
+                proof.key(&binary.name, &test.name, proptest)
             };
-            tests.push(Keyed {
+            keys.tests.push(Keyed {
                 binary: number,
                 name: test.name.clone(),
                 ignored: test.ignored,
@@ -253,13 +334,16 @@ fn keyed(root: &Path, built: &Built, listings: &[Vec<Listed>], code: &Code) -> R
             });
         }
     }
-    Ok(tests)
+    keys.digests = scopes.files;
+    Ok(())
 }
 
-fn descriptors(code: &Code) -> HashMap<(usize, &str), Vec<(usize, u32)>> {
+fn descriptors<'a>(
+    units: &[(Option<usize>, &'a Unit)],
+) -> HashMap<(usize, &'a str), Vec<(usize, u32)>> {
     let mut found: HashMap<(usize, &str), Vec<(usize, u32)>> = HashMap::new();
-    for (unit, (content, owner)) in code.units.iter().zip(&code.owners).enumerate() {
-        let Some(owner) = *owner else {
+    for (unit, &(owner, content)) in units.iter().enumerate() {
+        let Some(owner) = owner else {
             continue;
         };
         for (node, content) in (0..).zip(&content.nodes) {
@@ -328,9 +412,10 @@ impl BinaryProof {
         })
     }
 
-    fn key(&self, binary: &str, test: &str) -> u64 {
+    fn key(&self, binary: &str, test: &str, proptest: u64) -> u64 {
         hash_of((
             SCHEMA,
+            proptest,
             self.content,
             binary,
             test,
@@ -338,6 +423,18 @@ impl BinaryProof {
             self.files,
         ))
     }
+}
+
+fn proptest_setting(variables: impl IntoIterator<Item = (OsString, OsString)>) -> u64 {
+    let mut kept: Vec<(OsString, OsString)> = variables
+        .into_iter()
+        .filter(|(name, _)| {
+            name.to_str()
+                .is_some_and(|name| name.starts_with(PROPTEST_PREFIX))
+        })
+        .collect();
+    kept.sort();
+    hash_of(kept)
 }
 
 fn reads_files_at_run_time(files: &Contents) -> bool {
@@ -385,7 +482,7 @@ mod tests {
             let mut scopes = Scopes::new(&self.0);
             BinaryProof::of(&binary, false, &mut scopes)
                 .unwrap()
-                .key(&binary.name, "test")
+                .key(&binary.name, "test", 0)
         }
     }
 
@@ -430,6 +527,29 @@ mod tests {
             fake.write("data/value.txt", "2");
             assert_ne!(fake.key(), first, "{source}");
         }
+    }
+
+    #[test]
+    fn proptest_variables_enter_every_key() {
+        let of = |pairs: &[(&str, &str)]| {
+            proptest_setting(
+                pairs
+                    .iter()
+                    .map(|(name, value)| (name.into(), value.into())),
+            )
+        };
+        assert_eq!(of(&[("HOME", "/a")]), of(&[]));
+        assert_ne!(of(&[("PROPTEST_CASES", "5000")]), of(&[]));
+        assert_ne!(
+            of(&[("PROPTEST_CASES", "5000")]),
+            of(&[("PROPTEST_CASES", "5")])
+        );
+        let proof = BinaryProof {
+            content: 1,
+            regressions: 2,
+            files: None,
+        };
+        assert_ne!(proof.key("a", "b", 1), proof.key("a", "b", 2));
     }
 
     #[test]

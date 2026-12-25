@@ -223,7 +223,10 @@ fn move_free_slot(primary: &Path, number: usize, base: &str) -> Result<Option<Pa
 }
 
 pub fn sweep(target: &Path, now: SystemTime) -> Result<u64> {
-    let mut folders = vec![target.join("debug/incremental")];
+    let mut folders = vec![
+        target.join("debug/incremental"),
+        target.join("outillage/incremental"),
+    ];
     for entry in listed(target)? {
         folders.push(entry.path().join("debug/incremental"));
     }

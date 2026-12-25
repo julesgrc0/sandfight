@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::binaries::{Built, TestBinary};
-use super::keys::{self, Keys};
+use super::keys::{self, Keys, Memory};
 use super::parallel;
 use super::sessions::sessions;
+use crate::children::Cancel;
 use crate::run::workspace_root;
 
 const BASE: &str = r#"
@@ -134,8 +135,12 @@ fn by_name(found: &Keys) -> BTreeMap<String, u64> {
         .collect()
 }
 
+fn read(root: &Path, built: &Built, memory: &mut Memory) -> Keys {
+    keys::keys(root, built, memory, &Cancel::never()).unwrap()
+}
+
 fn keys_of(root: &Path, built: &Built) -> BTreeMap<String, u64> {
-    by_name(&keys::keys(root, built).unwrap())
+    by_name(&read(root, built, &mut Memory::default()))
 }
 
 fn variant(from: &str, to: &str) -> String {
@@ -225,8 +230,19 @@ fn pure() {
     assert_ne!(first["reads"], second["reads"]);
     assert_eq!(first["pure"], second["pure"]);
 
-    let found = keys::keys(&root, &built).unwrap();
+    let mut memory = Memory::default();
+    read(&root, &built, &mut memory);
+    let found = read(&root, &built, &mut memory);
+    assert_eq!(by_name(&found), second);
     assert!(found.still_true());
+    assert!(found.rewritten().is_empty());
+    fs::write(&data, "3").unwrap();
+    let names: Vec<&str> = found
+        .rewritten()
+        .into_iter()
+        .map(|test| found.tests[test].name.as_str())
+        .collect();
+    assert_eq!(names, ["reads"]);
 
     let stamp = root.join("fingerprint/invoked.timestamp");
     std::thread::sleep(std::time::Duration::from_millis(20));

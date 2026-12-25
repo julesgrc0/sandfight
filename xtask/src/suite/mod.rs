@@ -10,23 +10,29 @@ mod scope;
 mod sessions;
 mod store;
 
+use std::collections::HashSet;
 use std::fmt;
 use std::num::NonZero;
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
+use std::process::Command;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 use std::time::Instant;
 
-use anyhow::{Context, Result, bail};
+use anyhow::anyhow;
 
 use binaries::{Built, TestBinary};
 use events::Events;
-use jobs::{Job, Plan};
-use keys::Keyed;
-use store::Store;
+use jobs::Job;
+use keys::{Keyed, Keys};
 
+use crate::children::{self, Cancel, Stderr, Stopped};
 use crate::run::{TEST_BUILD, cargo, workspace_root};
+
+pub use keys::Memory;
+pub use objects::hash_of;
+pub use store::Store;
 
 const STDERR_TAIL_LINES: usize = 20;
 
@@ -74,6 +80,31 @@ impl fmt::Display for Summary {
     }
 }
 
+impl Summary {
+    pub fn report(&self) -> String {
+        if self.launched == 0 {
+            return self.to_string();
+        }
+        format!(
+            "tests : {}, {} déjà verts, {} à lancer\n{self}",
+            self.proven + self.skipped + self.launched,
+            self.proven,
+            self.launched
+        )
+    }
+
+    pub fn then(&self, later: &Summary) -> Summary {
+        Summary {
+            proven: self.proven,
+            passed: self.passed + later.passed,
+            ignored: later.ignored,
+            skipped: later.skipped,
+            seconds: self.seconds + later.seconds,
+            launched: self.launched + later.launched,
+        }
+    }
+}
+
 struct Outcome {
     events: Events,
     green: bool,
@@ -93,82 +124,97 @@ struct Tally {
     measures: Vec<(String, f64)>,
     passed: usize,
     failed: usize,
+    failures: String,
 }
 
-pub fn build() -> Result<Built> {
-    let output = cargo()
-        .args(TEST_BUILD)
-        .arg("--message-format=json-render-diagnostics")
-        .stderr(Stdio::inherit())
-        .output()
-        .context("impossible de lancer : compilation des tests")?;
+pub struct Prepared {
+    built: Built,
+    keys: Keys,
+    root: PathBuf,
+}
+
+pub struct Run {
+    pub summary: Summary,
+    pub failures: String,
+    pub failed: usize,
+    pub unsaved: bool,
+}
+
+pub fn prepare(memory: &mut Memory, cancel: &Cancel, stderr: Stderr) -> Result<Prepared, Stopped> {
+    let built = build(cancel, stderr)?;
+    let root = workspace_root();
+    let keys = keys::keys(&root, &built, memory, cancel)?;
+    Ok(Prepared { built, keys, root })
+}
+
+fn build(cancel: &Cancel, stderr: Stderr) -> Result<Built, Stopped> {
+    let output = children::output(
+        cargo()
+            .args(TEST_BUILD)
+            .arg("--message-format=json-render-diagnostics"),
+        cancel,
+        stderr,
+    )?;
     if !output.status.success() {
-        bail!("échec : compilation des tests");
+        let shown = String::from_utf8_lossy(&output.stderr);
+        return Err(anyhow!("{shown}échec : compilation des tests").into());
     }
     let built =
         binaries::parse_artifacts(&workspace_root(), &String::from_utf8_lossy(&output.stdout));
     if built.binaries.is_empty() {
-        bail!("échec : aucun binaire de test trouvé");
+        return Err(anyhow!("échec : aucun binaire de test trouvé").into());
     }
     Ok(built)
 }
 
-pub fn check(built: &Built, options: &Options) -> Result<Summary> {
-    let start = Instant::now();
-    let threads = thread::available_parallelism().map_or(1, NonZero::get);
-    let root = workspace_root();
-    let options = Options {
-        cached: options.cached && std::env::var_os("CI").is_none(),
-        ..*options
-    };
-    let keys = keys::keys(&root, built)?;
-    let mut store = Store::open(&root);
-    let plan = jobs::plan(&built.binaries, &keys.tests, &store, &options);
-    announce(&plan);
-    let run = |job: &Job| execute(&built.binaries[job.binary], &names(job, &keys.tests));
-    let mut outcomes = parallel(&plan.jobs, threads, run);
-    outcomes.extend(plan.alone.iter().map(run));
+impl Prepared {
+    pub fn run(&self, quick: bool, cached: bool, cancel: &Cancel) -> Result<Run, Stopped> {
+        let start = Instant::now();
+        let threads = thread::available_parallelism().map_or(1, NonZero::get);
+        let tests = &self.keys.tests;
+        let mut store = Store::open(&self.root);
+        let options = Options { quick, cached };
+        let plan = jobs::plan(&self.built.binaries, tests, &store, &options);
+        let run = |job: &Job| {
+            let binary = &self.built.binaries[job.binary];
+            execute(binary, &names(job, tests), cancel)
+        };
+        let mut outcomes = parallel(&plan.jobs, threads, run);
+        outcomes.extend(parallel(&plan.alone, plan.alone.len(), run));
 
-    let mut tally = Tally::default();
-    for (job, outcome) in plan.jobs.iter().chain(&plan.alone).zip(&outcomes) {
-        let binary = &built.binaries[job.binary];
-        tally.failed += report(binary, outcome);
-        tally.record(binary, job, &keys.tests, outcome);
-    }
-    if keys.still_true() {
-        store.prove(&tally.proven)?;
-    } else {
-        println!("tests : binaires remplacés pendant l'exécution, aucun verdict enregistré");
-    }
-    store.learn(&tally.measures)?;
-    if tally.failed > 0 {
-        bail!("échec : {} tests", tally.failed);
-    }
-    Ok(Summary {
-        proven: plan.proven,
-        passed: tally.passed,
-        ignored: plan.ignored,
-        skipped: plan.skipped,
-        seconds: start.elapsed().as_secs_f64(),
-        launched: plan.to_run(),
-    })
-}
-
-pub fn run(options: &Options) -> Result<()> {
-    let built = build()?;
-    let summary = check(&built, options)?;
-    println!("{summary}");
-    Ok(())
-}
-
-fn announce(plan: &Plan) {
-    let launched = plan.to_run();
-    if launched > 0 {
-        println!(
-            "tests : {}, {} déjà verts, {launched} à lancer",
-            plan.proven + plan.skipped + launched,
-            plan.proven
-        );
+        let rewritten = self.keys.rewritten();
+        let mut tally = Tally::default();
+        for (job, outcome) in plan.jobs.iter().chain(&plan.alone).zip(outcomes) {
+            let Ok(outcome) = outcome else {
+                continue;
+            };
+            let binary = &self.built.binaries[job.binary];
+            tally.failed += report(binary, &outcome, &mut tally.failures);
+            tally.record(binary, job, tests, &outcome, &rewritten);
+        }
+        let unsaved = !self.keys.still_true();
+        if unsaved {
+            tally.failures.push_str(
+                "tests : binaires remplacés pendant l'exécution, aucun verdict enregistré\n",
+            );
+        } else {
+            store.prove(&tally.proven)?;
+        }
+        store.learn(&tally.measures)?;
+        cancel.check()?;
+        Ok(Run {
+            summary: Summary {
+                proven: plan.proven,
+                passed: tally.passed,
+                ignored: plan.ignored,
+                skipped: plan.skipped,
+                seconds: start.elapsed().as_secs_f64(),
+                launched: plan.to_run(),
+            },
+            failures: tally.failures,
+            failed: tally.failed,
+            unsaved,
+        })
     }
 }
 
@@ -180,13 +226,20 @@ fn names<'a>(job: &Job, tests: &'a [Keyed]) -> Vec<&'a str> {
 }
 
 impl Tally {
-    fn record(&mut self, binary: &TestBinary, job: &Job, tests: &[Keyed], outcome: &Outcome) {
+    fn record(
+        &mut self,
+        binary: &TestBinary,
+        job: &Job,
+        tests: &[Keyed],
+        outcome: &Outcome,
+        rewritten: &HashSet<usize>,
+    ) {
         let events = &outcome.events;
         for &number in &job.tests {
             let test = &tests[number];
             if events.passed.contains(&test.name) {
                 self.passed += 1;
-                if outcome.ended_normally() {
+                if outcome.ended_normally() && !rewritten.contains(&number) {
                     self.proven.push(test.key);
                 }
             }
@@ -202,7 +255,7 @@ pub fn seconds_text(seconds: f64) -> String {
     format!("{seconds:.1} s").replace('.', ",")
 }
 
-fn parallel<T: Sync, R: Send>(
+pub fn parallel<T: Sync, R: Send>(
     items: &[T],
     threads: usize,
     work: impl Fn(&T) -> R + Sync,
@@ -230,31 +283,32 @@ fn parallel<T: Sync, R: Send>(
     done.into_iter().map(|(_, result)| result).collect()
 }
 
-fn execute(binary: &TestBinary, tests: &[&str]) -> Outcome {
-    let output = Command::new(&binary.executable)
+fn execute(binary: &TestBinary, tests: &[&str], cancel: &Cancel) -> Result<Outcome, Stopped> {
+    let mut command = Command::new(&binary.executable);
+    command
         .current_dir(&binary.directory)
         .env("CARGO_MANIFEST_DIR", &binary.directory)
         .env("RUSTC_BOOTSTRAP", "1")
         .args(["-Zunstable-options", "--format=json", "--report-time"])
         .args(["--test-threads=1", "--exact"])
-        .args(tests)
-        .output();
-    match output {
+        .args(tests);
+    match children::output(&mut command, cancel, Stderr::Captured) {
         Ok(output) => {
             let events = events::parse(&String::from_utf8_lossy(&output.stdout));
-            Outcome {
+            Ok(Outcome {
                 green: output.status.success() && events.succeeded && all_passed(tests, &events),
                 events,
                 status: output.status.to_string(),
                 errors: String::from_utf8_lossy(&output.stderr).into_owned(),
-            }
+            })
         }
-        Err(error) => Outcome {
+        Err(Stopped::Failed(error)) => Ok(Outcome {
             events: Events::default(),
             green: false,
-            status: error.to_string(),
+            status: format!("{error:#}"),
             errors: String::new(),
-        },
+        }),
+        Err(Stopped::Cancelled) => Err(Stopped::Cancelled),
     }
 }
 
@@ -264,20 +318,27 @@ fn all_passed(tests: &[&str], events: &Events) -> bool {
         .all(|test| events.passed.iter().any(|passed| passed == test))
 }
 
-fn report(binary: &TestBinary, outcome: &Outcome) -> usize {
+fn report(binary: &TestBinary, outcome: &Outcome, text: &mut String) -> usize {
     let package = binary.name.split("::").next().unwrap_or_default();
+    let mut add = |line: &str| {
+        text.push_str(line);
+        text.push('\n');
+    };
     for failure in &outcome.events.failures {
-        println!("---- {} {}", binary.name, failure.test);
-        println!("{}", failure.output.trim_end());
-        println!("relancer : cargo test -p {package} {}", failure.test);
+        add(&format!("---- {} {}", binary.name, failure.test));
+        add(failure.output.trim_end());
+        add(&format!(
+            "relancer : cargo test -p {package} {}",
+            failure.test
+        ));
     }
     if outcome.ended_normally() {
         return outcome.events.failures.len();
     }
-    println!("---- {} ({})", binary.name, outcome.status);
+    add(&format!("---- {} ({})", binary.name, outcome.status));
     let lines: Vec<&str> = outcome.errors.lines().collect();
     for line in &lines[lines.len().saturating_sub(STDERR_TAIL_LINES)..] {
-        println!("{line}");
+        add(line);
     }
     1
 }
@@ -305,6 +366,35 @@ mod tests {
         assert_eq!(
             summary.to_string(),
             "tests : 266 réussis, 9 ignorés en 1,2 s\ntests : 47 tests lents sautés, \"cargo xtask test\" les lance"
+        );
+    }
+
+    #[test]
+    fn a_report_announces_what_it_launches_and_two_runs_add_up() {
+        let quick = Summary {
+            proven: 10,
+            passed: 3,
+            ignored: 1,
+            skipped: 2,
+            seconds: 1.0,
+            launched: 3,
+        };
+        assert!(
+            quick
+                .report()
+                .starts_with("tests : 15, 10 déjà verts, 3 à lancer\ntests : 3 réussis")
+        );
+        let slow = Summary {
+            proven: 13,
+            passed: 2,
+            ignored: 1,
+            skipped: 0,
+            seconds: 2.0,
+            launched: 2,
+        };
+        assert_eq!(
+            quick.then(&slow).report(),
+            "tests : 15, 10 déjà verts, 5 à lancer\ntests : 5 réussis, 1 ignorés en 3,0 s"
         );
     }
 
@@ -350,9 +440,11 @@ mod tests {
             errors: String::new(),
         };
         let mut tally = Tally::default();
-        tally.record(&binary, &job, &tests, &outcome(false));
+        tally.record(&binary, &job, &tests, &outcome(false), &HashSet::new());
         assert_eq!((tally.passed, tally.proven.len()), (1, 0));
-        tally.record(&binary, &job, &tests, &outcome(true));
+        tally.record(&binary, &job, &tests, &outcome(true), &HashSet::from([0]));
+        assert!(tally.proven.is_empty());
+        tally.record(&binary, &job, &tests, &outcome(true), &HashSet::new());
         assert_eq!(tally.proven, [7]);
     }
 

@@ -4,7 +4,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
 
-use crate::run::{capture, cargo, workspace_root};
+use crate::run::{cargo, workspace_root};
 use crate::slot;
 use crate::suite::seconds_text;
 use crate::web::find_emsdk;
@@ -146,8 +146,24 @@ fn median(values: &mut [f64]) -> f64 {
 fn timed(slot: &Path, args: &[&str]) -> Result<f64> {
     let label = format!("cargo xtask {}", args.join(" "));
     let start = Instant::now();
-    capture(cargo().current_dir(slot).arg("xtask").args(args), &label)?;
-    Ok(start.elapsed().as_secs_f64())
+    let output = cargo()
+        .current_dir(slot)
+        .env("SANDFIGHT_RESIDENT", "non")
+        .arg("xtask")
+        .args(args)
+        .output()
+        .with_context(|| format!("impossible de lancer : {label}"))?;
+    if !output.status.success() {
+        bail!(
+            "échec : {label} ({})\n{}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    println!("==> {label} : ok en {}", seconds_text(seconds));
+    Ok(seconds)
 }
 
 fn measure_loop(slot: &Path, repeated: &Loop, nonce: &mut u32) -> Result<Measure> {

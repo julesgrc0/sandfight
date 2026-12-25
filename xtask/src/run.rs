@@ -1,12 +1,10 @@
-use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::thread;
-use std::time::Instant;
 
 use anyhow::{Context, Result, bail};
 
-use crate::suite::{self, Options, seconds_text};
+use crate::pipeline;
+use crate::state::Request;
 
 pub const FORMAT: [&str; 4] = ["fmt", "--all", "--", "--check"];
 
@@ -46,7 +44,7 @@ pub const PACKAGE_VARIABLES: [&str; 17] = [
     "CARGO_PKG_VERSION_PRE",
 ];
 
-fn format_args(terminal: bool) -> Vec<&'static str> {
+pub fn format_args(terminal: bool) -> Vec<&'static str> {
     let mut args = FORMAT.to_vec();
     if !terminal {
         args.extend(["--color", "never"]);
@@ -104,73 +102,8 @@ pub fn run_step(command: &mut Command, label: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn capture(command: &mut Command, label: &str) -> Result<()> {
-    let start = Instant::now();
-    let output = command
-        .output()
-        .with_context(|| format!("impossible de lancer : {label}"))?;
-    if !output.status.success() {
-        bail!(
-            "échec : {label} ({})\n{}{}",
-            output.status,
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    println!(
-        "==> {label} : ok en {}",
-        seconds_text(start.elapsed().as_secs_f64())
-    );
-    Ok(())
-}
-
-fn site_checks() -> Result<()> {
-    for (label, args) in SITE_STEPS {
-        capture(bun()?.args(args), label)?;
-    }
-    Ok(())
-}
-
-fn conclude<const N: usize>(outcomes: [(&str, Result<()>); N]) -> Result<()> {
-    let mut failed = Vec::new();
-    for (label, outcome) in outcomes {
-        if let Err(error) = outcome {
-            eprintln!("{error:#}");
-            failed.push(label);
-        }
-    }
-    if !failed.is_empty() {
-        bail!("CI locale : échec de {}", failed.join(", "));
-    }
-    println!("CI locale : tout est vert");
-    Ok(())
-}
-
 pub fn ci() -> Result<()> {
-    let options = Options {
-        quick: false,
-        cached: true,
-    };
-    let format_args = format_args(std::io::stdout().is_terminal());
-    let outcomes = thread::scope(|scope| {
-        let format = scope.spawn(|| capture(cargo().args(format_args), "format"));
-        let site = scope.spawn(site_checks);
-        let built = suite::build();
-        let clippy = scope.spawn(|| capture(cargo().args(CLIPPY), "clippy"));
-        let tests = built
-            .and_then(|binaries| suite::check(&binaries, &options))
-            .map(|summary| println!("{summary}"));
-        [
-            (
-                "format",
-                format.join().expect("le formatage n'a pas paniqué"),
-            ),
-            ("clippy", clippy.join().expect("clippy n'a pas paniqué")),
-            ("tests", tests),
-            ("site", site.join().expect("le site n'a pas paniqué")),
-        ]
-    });
-    conclude(outcomes)
+    pipeline::command(Request::Ci, true)
 }
 
 pub fn sheets() -> Result<()> {
@@ -193,8 +126,6 @@ pub fn sheets() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use anyhow::anyhow;
-
     use super::*;
 
     #[test]
@@ -229,24 +160,6 @@ mod tests {
             format_args(false),
             ["fmt", "--all", "--", "--check", "--color", "never"]
         );
-    }
-
-    #[test]
-    fn a_failed_step_keeps_its_output() {
-        let failure = capture(cargo().arg("no-such-command"), "faux").unwrap_err();
-        assert!(failure.to_string().contains("échec : faux"));
-        assert!(failure.to_string().contains("no-such-command"));
-    }
-
-    #[test]
-    fn every_failed_step_is_named() {
-        let outcomes = [
-            ("format", Err(anyhow!("a"))),
-            ("clippy", Ok(())),
-            ("tests", Err(anyhow!("b"))),
-        ];
-        let error = conclude(outcomes).unwrap_err().to_string();
-        assert_eq!(error, "CI locale : échec de format, tests");
     }
 
     #[test]
