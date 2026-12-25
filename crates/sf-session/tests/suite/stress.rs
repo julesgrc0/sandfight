@@ -34,7 +34,7 @@ impl Table {
     }
 }
 
-fn play(scenario: NetScenario) -> RoomMeasure {
+fn play(scenario: NetScenario) -> (RoomMeasure, u64) {
     let network = MemoryNetwork::new(SEED);
     let host = network.host();
     let clients = (0..3).map(|_| network.join()).collect();
@@ -53,15 +53,17 @@ fn play(scenario: NetScenario) -> RoomMeasure {
             break;
         }
     }
+    let before = table.network.traffic().packets;
     for _ in 0..PLAYED_STEPS {
         table.advance();
         table.room.step(table.now_ms);
     }
+    let packets = table.network.traffic().packets - before;
     for _ in 0..SETTLE_STEPS {
         table.advance();
         table.room.settle(table.now_ms);
     }
-    table.room.finish()
+    (table.room.finish(), packets)
 }
 
 fn scenario(name: &str) -> NetScenario {
@@ -75,34 +77,62 @@ fn assert_in_sync(name: &str, measure: &RoomMeasure) {
     assert_eq!(measure.samples, PLAYED_STEPS, "{name}");
     assert_eq!(measure.desynced, 0, "{name}");
     assert!(measure.same_state, "{name}: {measure:?}");
+    assert_eq!(measure.takeovers, 0, "{name}: {measure:?}");
     for client in &measure.clients {
         assert_eq!(client.unanswered, 0, "{name}: {measure:?}");
+        assert!(
+            client.delays_ms.iter().all(|&delay| delay == 0),
+            "{name}: {measure:?}"
+        );
     }
 }
 
 #[test]
 fn the_perfect_room_never_blocks() {
-    let measure = play(scenario("local"));
+    let (measure, _) = play(scenario("local"));
     assert_in_sync("local", &measure);
     for client in &measure.clients {
         assert_eq!(client.blocked, 0, "{measure:?}");
-        assert_eq!(client.longest_block_ms, 0, "{measure:?}");
-        assert!(client.worst_lag <= 1, "{measure:?}");
+        assert!(client.longest_block_ms <= 17, "{measure:?}");
+        assert!(client.worst_lag <= 5, "{measure:?}");
         assert_eq!(client.recovery_ms, None, "{measure:?}");
     }
-    let delays: Vec<u64> = measure
-        .clients
-        .iter()
-        .flat_map(|client| client.delays_ms.iter().copied())
-        .collect();
-    assert!(!delays.is_empty(), "{measure:?}");
-    assert!(delays.iter().all(|&delay| delay <= 34), "{delays:?}");
+    assert!(
+        measure
+            .clients
+            .iter()
+            .any(|client| !client.delays_ms.is_empty()),
+        "{measure:?}"
+    );
+    assert!(!measure.watch_ms.is_empty(), "{measure:?}");
+    assert!(
+        measure.watch_ms.iter().all(|&delay| delay <= 150),
+        "{measure:?}"
+    );
+}
+
+#[test]
+fn a_rough_link_blocks_one_twentieth_of_the_time_at_most() {
+    for name in ["bon", "moyen", "mauvais", "un-lent", "rafales"] {
+        let (measure, packets) = play(scenario(name));
+        assert_in_sync(name, &measure);
+        let blocked: u64 = measure.clients.iter().map(|client| client.blocked).sum();
+        let steps = PLAYED_STEPS * measure.clients.len() as u64;
+        assert!(blocked * 20 <= steps, "{name}: {blocked} on {steps}");
+        assert!(
+            measure.host_blocked * 20 <= PLAYED_STEPS,
+            "{name}: {}",
+            measure.host_blocked
+        );
+        let per_second = packets * 60 / PLAYED_STEPS;
+        assert!(per_second <= 150, "{name}: {per_second} packets per second");
+    }
 }
 
 #[test]
 fn a_slow_client_does_not_slow_the_others() {
-    let uneven = play(scenario("un-lent"));
-    let even = play(scenario("bon"));
+    let (uneven, _) = play(scenario("un-lent"));
+    let (even, _) = play(scenario("bon"));
     assert_in_sync("un-lent", &uneven);
     for index in 0..2 {
         assert_eq!(
@@ -126,13 +156,13 @@ fn a_three_second_cut_is_recovered() {
         cuts: &EARLY_CUT,
         ..scenario("coupure")
     };
-    let measure = play(early);
+    let (measure, _) = play(early);
     assert_in_sync("coupure", &measure);
     let cut = &measure.clients[0];
     assert!(cut.longest_block_ms >= 2_900, "{measure:?}");
     assert!(cut.worst_lag >= 170, "{measure:?}");
     assert!(
-        cut.recovery_ms.is_some_and(|recovery| recovery < 4_000),
+        cut.recovery_ms.is_some_and(|recovery| recovery < 1_500),
         "{measure:?}"
     );
     for other in &measure.clients[1..] {
@@ -143,7 +173,7 @@ fn a_three_second_cut_is_recovered() {
 
 #[test]
 fn a_late_arrival_catches_up() {
-    let measure = play(scenario("arrivee"));
+    let (measure, _) = play(scenario("arrivee"));
     assert_in_sync("arrivee", &measure);
     let late = &measure.clients[2];
     assert!(late.longest_block_ms >= 4_900, "{measure:?}");
@@ -173,7 +203,7 @@ fn every_scenario_ends_in_sync() {
         .map(|scenario| (scenario.name, thread::spawn(move || play(scenario))))
         .collect();
     for (name, run) in runs {
-        assert_in_sync(name, &run.join().expect("scenario"));
+        assert_in_sync(name, &run.join().expect("scenario").0);
     }
 }
 

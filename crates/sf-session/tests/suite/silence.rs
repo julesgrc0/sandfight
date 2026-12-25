@@ -18,6 +18,7 @@ fn advance_clients_only(rig: &mut Rig, ms: u64) {
         rig.network.advance(16);
         for client in &mut rig.clients {
             client.update(rig.now);
+            client.tick();
         }
     }
 }

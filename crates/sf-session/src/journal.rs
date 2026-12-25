@@ -143,6 +143,7 @@ impl Journal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::protocol::{Message, Report, encode};
     use sf_core::IVec2;
     use sf_game::{Buttons, Command, WeaponKind};
 
@@ -219,8 +220,7 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_packet_stays_within_its_room() {
+    fn heaviest_journals() -> [Journal; 2] {
         let target = Command::SetTarget(IVec2 {
             x: i32::MIN,
             y: i32::MIN,
@@ -232,12 +232,34 @@ mod tests {
             })
         }));
         let restless = written((0..1_000).map(|at| held(alternating(at))));
-        for journal in [crowded, restless] {
+        [crowded, restless]
+    }
+
+    #[test]
+    fn a_packet_stays_within_its_room() {
+        for journal in heaviest_journals() {
             let runs = journal.since(0);
             assert!(!runs.is_empty());
             let bytes = postcard::to_allocvec(&runs).unwrap();
             assert!(bytes.len() <= PACKET_ROOM + 2, "{} bytes", bytes.len());
         }
+    }
+
+    #[test]
+    fn a_full_report_fits_in_one_datagram() {
+        let runs = heaviest_journals()
+            .iter()
+            .map(|journal| journal.since(0))
+            .max_by_key(|runs| postcard::to_allocvec(runs).unwrap().len())
+            .unwrap();
+        let bytes = encode(&Message::Report(Report {
+            epoch: u32::MAX,
+            first: u64::MAX - 1,
+            played: u64::MAX - 1,
+            runs,
+            check: Some((u64::MAX, u64::MAX)),
+        }));
+        assert!(bytes.len() <= 1_163, "{} bytes", bytes.len());
     }
 
     #[test]

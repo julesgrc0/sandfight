@@ -3059,7 +3059,7 @@ impl App {
             return None;
         }
         for _ in 0..run.timestep.advance(frame_seconds, false) {
-            online.tick();
+            online.tick_idle();
         }
         let round = online.game()?.round();
         let mut outcome = None;
@@ -3709,8 +3709,7 @@ impl App {
             .game()
             .map_or(1, |game| run.fast_forward.rate(game.phase()));
         let ticks = run.timestep.advance_scaled(frame_seconds * speed, rate);
-        let steps = if source.is_remote_client() { 1 } else { ticks };
-        let interpolate = graphics.interpolation && !source.is_remote_client();
+        let interpolate = graphics.interpolation;
         let mut outcome = None;
         let mut sim_seconds = 0.0;
         let walking = human.buttons.intersects(Buttons::LEFT | Buttons::RIGHT);
@@ -3721,7 +3720,7 @@ impl App {
         part.next(Name::Ticks);
         let ticks_started = self.rl.get_time();
         let mut ran = 0;
-        for _ in 0..steps {
+        for _ in 0..ticks {
             let elapsed = self.rl.get_time() - ticks_started;
             if ran > 0 && out_of_budget(rate, elapsed, source.game()?.phase()) {
                 break;
@@ -3737,6 +3736,7 @@ impl App {
             if sf_profile::ENABLED {
                 given = self.simulated_input(source.game()?, given);
             }
+            let tick_before = source.game()?.tick();
             source.advance(given);
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
@@ -3744,7 +3744,8 @@ impl App {
             if let Some(probe) = self.probe.as_mut() {
                 probe.observe_tick(game.tick(), || game.world().checksum());
             }
-            if let Some(cue) = timer_cue(game.phase(), game.phase_ticks_left())
+            if game.tick() != tick_before
+                && let Some(cue) = timer_cue(game.phase(), game.phase_ticks_left())
                 && let Some(audio) = &self.audio
             {
                 audio.play(cue);

@@ -120,6 +120,10 @@ pub struct RoomMeasure {
     pub clients: Vec<ClientMeasure>,
     pub desynced: u32,
     pub same_state: bool,
+    pub watch_ms: Vec<u64>,
+    pub takeovers: u32,
+    pub host_blocked: u64,
+    pub jolts: u64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -180,6 +184,7 @@ pub struct Room<T: Transport> {
     markers_made: u64,
     pending: Vec<Marker>,
     progress: Vec<Progress>,
+    host_progress: Progress,
     measure: RoomMeasure,
 }
 
@@ -235,6 +240,7 @@ impl<T: Transport> Room<T> {
         Room {
             host: HostSession::new(host, settings(), "Hôte", seed),
             progress: vec![Progress::default(); clients.len()],
+            host_progress: Progress::default(),
             clients,
             scenario: None,
             launched_ms: None,
@@ -284,6 +290,7 @@ impl<T: Transport> Room<T> {
         self.host.tick();
         for client in &mut self.clients {
             client.update(now_ms);
+            client.tick();
         }
         self.measure_markers(now_ms);
         self.measure_progress(now_ms);
@@ -297,11 +304,20 @@ impl<T: Transport> Room<T> {
             self.close_stalls(now_ms);
         }
         self.update(now_ms);
+        if self.host.frames_behind() > 0 {
+            self.host.tick();
+        }
+        for client in &mut self.clients {
+            if client.frames_behind() > 0 {
+                client.tick();
+            }
+        }
     }
 
     pub fn finish(self) -> RoomMeasure {
         let mut measure = self.measure;
         measure.desynced = self.host.desynced_peers();
+        measure.takeovers = self.host.takeovers();
         measure.same_state = self.host.game().is_some_and(|host| {
             let checksum = host.checksum();
             self.clients.iter().all(|client| {
@@ -332,27 +348,23 @@ impl<T: Transport> Room<T> {
     }
 
     fn give_input(&mut self, now_ms: u64) {
-        let Some(game) = self.host.game() else {
-            return;
-        };
-        let Some(active) = game.active_player() else {
-            return;
-        };
-        let sender = if active == 0 {
+        let sender = if self.host.controls() {
             Some(0)
         } else {
             (1..)
                 .zip(&self.clients)
-                .find(|(_, client)| {
-                    client.index() == Some(active)
-                        && *client.phase() == ClientPhase::Playing
-                        && client
-                            .game()
-                            .is_some_and(|game| game.active_player() == Some(active))
-                })
+                .find(|(_, client)| client.controls())
                 .map(|(number, _)| number)
         };
         let Some(sender) = sender else {
+            return;
+        };
+        let game = if sender == 0 {
+            self.host.game()
+        } else {
+            self.clients[sender - 1].game()
+        };
+        let Some(game) = game else {
             return;
         };
         let mut input = scripted(self.steps);
@@ -395,6 +407,8 @@ impl<T: Transport> Room<T> {
                     self.measure.clients[peer - 1]
                         .delays_ms
                         .push(now_ms - marker.sent_ms);
+                } else if peer != marker.sender {
+                    self.measure.watch_ms.push(now_ms - marker.sent_ms);
                 }
             }
         }
@@ -421,6 +435,10 @@ impl<T: Transport> Room<T> {
         };
         let elapsed_ms = now_ms.saturating_sub(self.launched_ms.unwrap_or(now_ms));
         let each_second = (self.steps + 1).is_multiple_of(STEPS_PER_SECOND);
+        let host_waiting =
+            host_tick == self.host_progress.tick && *self.host.phase() == HostPhase::Playing;
+        self.measure.host_blocked += self.host_progress.wait.blocked_frames(host_waiting);
+        self.host_progress.tick = host_tick;
         for (index, client) in self.clients.iter().enumerate() {
             let number = index + 1;
             let track = Track::peer(number as u8);
@@ -429,7 +447,9 @@ impl<T: Transport> Room<T> {
             let progress = &mut self.progress[index];
             let measure = &mut self.measure.clients[index];
             measure.worst_lag = measure.worst_lag.max(lag);
-            let waiting = tick == progress.tick && lag > 0;
+            let waiting = tick == progress.tick
+                && (*client.phase() == ClientPhase::Playing || client.game().is_none());
+            self.measure.jolts += u64::from(waiting);
             measure.blocked += progress.wait.blocked_frames(waiting);
             if waiting {
                 let since = *progress
