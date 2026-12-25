@@ -159,7 +159,22 @@ fn kill(child: &mut Child) {
     let _ = kill_process_group(Pid::from_child(child), Signal::KILL);
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn kill(child: &mut Child) {
+    let whole_tree = Command::new("taskkill")
+        .args(["/T", "/F", "/PID"])
+        .arg(child.id().to_string())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|status| status.success());
+    if !whole_tree {
+        let _ = child.kill();
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn kill(child: &mut Child) {
     let _ = child.kill();
 }
@@ -225,5 +240,48 @@ mod tests {
         }
         assert!(!alive(&grandchild), "{grandchild} vit encore");
         fs::remove_file(&file).unwrap();
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn cancelling_also_kills_the_grandchild() {
+        let folder = std::env::temp_dir().join(format!("xtask-children-{}", std::process::id()));
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(
+            folder.join("parent.cmd"),
+            "start /B cmd /C late.cmd\r\necho x> started\r\nping -n 30 127.0.0.1 >nul\r\n",
+        )
+        .unwrap();
+        fs::write(
+            folder.join("late.cmd"),
+            "ping -n 4 127.0.0.1 >nul\r\necho x> late\r\n",
+        )
+        .unwrap();
+        let cancel = Cancel::new();
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                while !folder.join("started").exists() {
+                    thread::sleep(POLL);
+                }
+                cancel.cancel();
+            });
+            let stopped = output(
+                Command::new("cmd")
+                    .args(["/C", "parent.cmd"])
+                    .current_dir(&folder),
+                &cancel,
+                Stderr::Captured,
+            );
+            assert!(matches!(stopped, Err(Stopped::Cancelled)));
+        });
+        thread::sleep(Duration::from_secs(6));
+        assert!(!folder.join("late").exists());
+        let _ = fs::remove_dir_all(&folder);
     }
 }
