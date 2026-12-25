@@ -136,6 +136,7 @@ catalogue! {
     Buffered, "reseau.tampon", NETWORK, Counter, "ticks";
     Stall, "reseau.blocage", NETWORK, Interval, "";
     Order, "reseau.commande", NETWORK, Interval, "";
+    Trip, "reseau.trajet", NETWORK, Interval, "";
 }
 
 impl Name {

@@ -1,58 +1,20 @@
 use std::thread;
 
-use sf_net::{LinkProfile, MemoryNetwork, MemoryTransport};
-use sf_session::stress::{Cut, NetScenario, Room, RoomMeasure, SCENARIOS};
+use crate::support::Table;
+use sf_net::LinkProfile;
+use sf_session::stress::{Cut, NetScenario, RoomMeasure, SCENARIOS};
 
 const SEED: u64 = 1;
 const PLAYED_STEPS: u64 = 900;
 const SETTLE_STEPS: u64 = 600;
-const CONNECT_STEPS: u64 = 1200;
 const EARLY_CUT: [Cut; 1] = [Cut {
     client: 1,
     from_s: 5.0,
     to_s: 8.0,
 }];
 
-struct Table {
-    network: MemoryNetwork,
-    room: Room<MemoryTransport>,
-    steps: u64,
-    now_ms: u64,
-}
-
-impl Table {
-    fn advance(&mut self) {
-        self.steps += 1;
-        let now_ms = self.steps * 1000 / 60;
-        self.network.advance((now_ms - self.now_ms) as u32);
-        self.now_ms = now_ms;
-        if let Some(links) = self.room.links(now_ms) {
-            for (client, link) in (1..).zip(links) {
-                self.network.set_link(client, link);
-            }
-        }
-    }
-}
-
 fn play(scenario: NetScenario) -> (RoomMeasure, u64) {
-    let network = MemoryNetwork::new(SEED);
-    let host = network.host();
-    let clients = (0..3).map(|_| network.join()).collect();
-    let mut room = Room::new(host, clients, SEED);
-    room.follow(scenario);
-    let mut table = Table {
-        network,
-        room,
-        steps: 0,
-        now_ms: 0,
-    };
-    loop {
-        assert!(table.steps < CONNECT_STEPS, "{}: no match", scenario.name);
-        table.advance();
-        if table.room.connect(table.now_ms) {
-            break;
-        }
-    }
+    let mut table = Table::connected(scenario, SEED);
     let before = table.network.traffic().packets;
     for _ in 0..PLAYED_STEPS {
         table.advance();

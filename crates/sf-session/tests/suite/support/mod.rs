@@ -2,6 +2,7 @@
 
 use sf_game::{BuildCanvas, Game, GameSettings, TickInput};
 use sf_net::{HOST, MemoryNetwork, MemoryTransport, Transport, TransportEvent};
+use sf_session::stress::{NetScenario, Room};
 use sf_session::{
     Beat, ClientSession, HostPhase, HostSession, Message, PROTOCOL_VERSION, Report, Run, decode,
     encode,
@@ -13,6 +14,49 @@ const HOST_SEED: u64 = 4242;
 const STEP_MS: u64 = 16;
 const LATENCY_MS: u32 = 30;
 const JITTER_MS: u32 = 20;
+const CONNECT_STEPS: u64 = 1200;
+
+pub struct Table {
+    pub network: MemoryNetwork,
+    pub room: Room<MemoryTransport>,
+    steps: u64,
+    pub now_ms: u64,
+}
+
+impl Table {
+    pub fn connected(scenario: NetScenario, seed: u64) -> Table {
+        let network = MemoryNetwork::new(seed);
+        let host = network.host();
+        let clients = (0..3).map(|_| network.join()).collect();
+        let mut room = Room::new(host, clients, seed);
+        room.follow(scenario);
+        let mut table = Table {
+            network,
+            room,
+            steps: 0,
+            now_ms: 0,
+        };
+        loop {
+            assert!(table.steps < CONNECT_STEPS, "{}: no match", scenario.name);
+            table.advance();
+            if table.room.connect(table.now_ms) {
+                return table;
+            }
+        }
+    }
+
+    pub fn advance(&mut self) {
+        self.steps += 1;
+        let now_ms = self.steps * 1000 / 60;
+        self.network.advance((now_ms - self.now_ms) as u32);
+        self.now_ms = now_ms;
+        if let Some(links) = self.room.links(now_ms) {
+            for (client, link) in (1..).zip(links) {
+                self.network.set_link(client, link);
+            }
+        }
+    }
+}
 
 pub struct RawPeer {
     pub transport: MemoryTransport,

@@ -197,6 +197,10 @@ impl<T: Transport> ClientSession<T> {
             .map_or(0, |timeline| timeline.ready() as u32)
     }
 
+    pub fn journal_end(&self) -> u64 {
+        self.timeline.as_ref().map_or(0, Timeline::end)
+    }
+
     pub fn waiting_for(&self) -> Option<u8> {
         self.timeline.as_ref().and_then(Timeline::waiting_for)
     }

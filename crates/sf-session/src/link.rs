@@ -58,6 +58,10 @@ impl Link {
         self.agreed
     }
 
+    pub(crate) fn played(&self) -> u64 {
+        self.played
+    }
+
     pub(crate) fn hear(&mut self, now_ms: u64) {
         self.heard_ms = now_ms;
     }

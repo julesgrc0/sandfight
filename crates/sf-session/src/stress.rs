@@ -141,6 +141,8 @@ struct Marker {
     sender: usize,
     sent_ms: u64,
     sent_ns: Option<u64>,
+    position: u64,
+    received: [bool; CLIENTS + 1],
     applied: [bool; CLIENTS + 1],
 }
 
@@ -372,11 +374,18 @@ impl<T: Transport> Room<T> {
             self.markers_made += 1;
             let target = marker_target(game, self.markers_made);
             input.commands.push(Command::SetTarget(target));
+            let position = if sender == 0 {
+                self.host.journal_end()
+            } else {
+                self.clients[sender - 1].journal_end()
+            };
             self.pending.push(Marker {
                 number: self.markers_made,
                 sender,
                 sent_ms: now_ms,
                 sent_ns: sf_profile::now(),
+                position,
+                received: [false; CLIENTS + 1],
                 applied: [false; CLIENTS + 1],
             });
         }
@@ -392,8 +401,17 @@ impl<T: Transport> Room<T> {
         let games: Vec<Option<&Game>> = std::iter::once(self.host.game())
             .chain(self.clients.iter().map(ClientSession::game))
             .collect();
+        let ends: Vec<u64> = std::iter::once(self.host.journal_end())
+            .chain(self.clients.iter().map(ClientSession::journal_end))
+            .collect();
         for marker in &mut self.pending {
             for (peer, game) in games.iter().enumerate() {
+                if sf_profile::ENABLED && !marker.received[peer] && ends[peer] > marker.position {
+                    marker.received[peer] = true;
+                    if let (Some(sent), Some(now)) = (marker.sent_ns, now_ns) {
+                        sf_profile::interval(Track::peer(peer as u8), Name::Trip, sent, now);
+                    }
+                }
                 if marker.applied[peer]
                     || !game.is_some_and(|game| marker_reached(game, marker.number))
                 {
@@ -471,7 +489,6 @@ impl<T: Transport> Room<T> {
                 measure.recovery_ms = Some(elapsed_ms - end_ms);
             }
             if each_second {
-                sf_profile::counter_on(track, Name::Behind, lag as u32);
                 sf_profile::counter_on(track, Name::Buffered, client.frames_behind());
             }
         }

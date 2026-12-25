@@ -21,6 +21,7 @@ const DEFAULT_SKIN: [u8; 4] = [0; 4];
 const KEPT_CHECKSUMS: usize = 8;
 const PATIENCE_TICKS: u64 = 150;
 const KEPT_PINGS: usize = 64;
+const COUNT_EVERY_MS: u64 = 1_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostPhase {
@@ -52,6 +53,8 @@ pub struct HostSession<T: Transport> {
     ping_nonce: u32,
     pings: VecDeque<(u32, u64)>,
     round_trips: BTreeMap<PeerId, u32>,
+    traffic: BTreeMap<PeerId, (u32, u32)>,
+    next_count_ms: u64,
     departed: Vec<u8>,
     chat: Vec<(u8, String)>,
 }
@@ -85,6 +88,8 @@ impl<T: Transport> HostSession<T> {
             ping_nonce: 0,
             pings: VecDeque::new(),
             round_trips: BTreeMap::new(),
+            traffic: BTreeMap::new(),
+            next_count_ms: 0,
             departed: Vec::new(),
             chat: Vec::new(),
         }
@@ -107,6 +112,7 @@ impl<T: Transport> HostSession<T> {
         self.advance_build();
         self.ping_clients();
         self.pump();
+        self.count_traffic();
     }
 
     pub fn tick(&mut self) {
@@ -338,6 +344,10 @@ impl<T: Transport> HostSession<T> {
         self.phase = HostPhase::Over;
     }
 
+    pub fn journal_end(&self) -> u64 {
+        self.timeline.as_ref().map_or(0, Timeline::end)
+    }
+
     pub fn desynced_peers(&self) -> u32 {
         self.desynced.len() as u32
     }
@@ -566,18 +576,56 @@ impl<T: Transport> HostSession<T> {
         sf_profile::counter_on(Track::peer(peer as u8), Name::RoundTrip, round_trip);
     }
 
+    fn count_sent(&mut self, peer: PeerId, bytes: usize) {
+        if sf_profile::ENABLED {
+            let (packets, total) = self.traffic.entry(peer).or_default();
+            *packets += 1;
+            *total += bytes as u32;
+        }
+    }
+
+    fn count_traffic(&mut self) {
+        if !sf_profile::ENABLED
+            || self.phase != HostPhase::Playing
+            || self.now_ms < self.next_count_ms
+        {
+            return;
+        }
+        self.next_count_ms = self.now_ms + COUNT_EVERY_MS;
+        let Some(end) = self.timeline.as_ref().map(Timeline::end) else {
+            return;
+        };
+        for (&peer, link) in &self.links {
+            let track = Track::peer(peer as u8);
+            let (packets, bytes) = self.traffic.remove(&peer).unwrap_or_default();
+            sf_profile::counter_on(track, Name::Packets, packets);
+            sf_profile::counter_on(track, Name::Bytes, bytes);
+            let behind = end.saturating_sub(link.played());
+            sf_profile::counter_on(
+                track,
+                Name::Behind,
+                u32::try_from(behind).unwrap_or(u32::MAX),
+            );
+        }
+        self.traffic.clear();
+    }
+
     fn has_zone(&self, index: u8) -> bool {
         self.zones.iter().any(|zone| zone.index == index)
     }
 
     fn send(&mut self, peer: PeerId, message: &Message) {
         let _send = sf_profile::span(Name::Send);
-        self.transport.send(peer, &outgoing(message));
+        let bytes = outgoing(message);
+        self.count_sent(peer, bytes.len());
+        self.transport.send(peer, &bytes);
     }
 
     fn send_fast(&mut self, peer: PeerId, message: &Message) {
         let _send = sf_profile::span(Name::Send);
-        self.transport.send_fast(peer, &outgoing(message));
+        let bytes = outgoing(message);
+        self.count_sent(peer, bytes.len());
+        self.transport.send_fast(peer, &bytes);
     }
 
     fn broadcast_lobby(&mut self) {
@@ -767,6 +815,8 @@ impl<T: Transport> HostSession<T> {
     }
 
     fn begin_match(&mut self) {
+        self.traffic.clear();
+        self.next_count_ms = self.now_ms + COUNT_EVERY_MS;
         let player_count = self.players.len();
         let (world, buried) = match self.settings.terrain {
             TerrainMode::Generated => generate_scene(&self.settings, player_count, self.seed),
