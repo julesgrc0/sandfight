@@ -4,9 +4,13 @@ type Size = { width: number; height: number };
 
 type LockableOrientation = { lock?: (kind: 'landscape') => Promise<void> };
 
-export function stageSize(width: number, height: number, portrait: boolean): Size {
-	if (!portrait) return { width, height };
-	return { width: Math.max(width, height), height: Math.min(width, height) };
+export function stageSize(page: Size, screen: Size, portrait: boolean): Size {
+	if (!portrait) return { width: page.width, height: page.height };
+	const length = Math.max(page.width, page.height);
+	const height = Math.min(page.width, page.height);
+	const spansScreen = Math.abs(page.width - Math.min(screen.width, screen.height)) <= 1;
+	const width = spansScreen ? Math.max(length, screen.width, screen.height) : length;
+	return { width, height };
 }
 
 export function keyboardOnly(fieldActive: boolean, before: Size, now: Size): boolean {

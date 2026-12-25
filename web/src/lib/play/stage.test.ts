@@ -2,19 +2,46 @@ import { describe, expect, it, vi } from 'vitest';
 import { keyboardOnly, lockLandscape, stageSize } from './stage';
 
 describe('stageSize', () => {
-	it('gives the coming landscape size while a phone is upright', () => {
-		expect(stageSize(390, 844, true)).toEqual({ width: 844, height: 390 });
+	const phone = { width: 390, height: 844 };
+	const lying = { width: 844, height: 390 };
+
+	it('keeps the landscape resolution of the screen behind the browser bars', () => {
+		expect(stageSize({ width: 390, height: 664 }, phone, true)).toEqual(lying);
+	});
+
+	it('reads a screen given either way round', () => {
+		expect(stageSize({ width: 390, height: 664 }, lying, true)).toEqual(lying);
+	});
+
+	it('gives the coming landscape size without bars', () => {
+		expect(stageSize(phone, phone, true)).toEqual(lying);
+	});
+
+	it('keeps the size of a window that shares the screen', () => {
+		const tablet = { width: 1366, height: 1024 };
+		expect(stageSize({ width: 500, height: 900 }, tablet, true)).toEqual({
+			width: 900,
+			height: 500
+		});
+	});
+
+	it('never gets shorter than the page', () => {
+		expect(stageSize(phone, { width: 390, height: 700 }, true)).toEqual(lying);
 	});
 
 	it('keeps the size in landscape and on a desktop', () => {
-		expect(stageSize(844, 390, false)).toEqual({ width: 844, height: 390 });
-		expect(stageSize(600, 900, false)).toEqual({ width: 600, height: 900 });
-		expect(stageSize(844, 390, true)).toEqual({ width: 844, height: 390 });
+		expect(stageSize(lying, lying, false)).toEqual(lying);
+		expect(stageSize({ width: 600, height: 900 }, phone, false)).toEqual({
+			width: 600,
+			height: 900
+		});
+		expect(stageSize(lying, lying, true)).toEqual(lying);
 	});
 
 	it('keeps a square as it is', () => {
-		expect(stageSize(500, 500, true)).toEqual({ width: 500, height: 500 });
-		expect(stageSize(500, 500, false)).toEqual({ width: 500, height: 500 });
+		const square = { width: 500, height: 500 };
+		expect(stageSize(square, square, true)).toEqual(square);
+		expect(stageSize(square, square, false)).toEqual(square);
 	});
 });
 
