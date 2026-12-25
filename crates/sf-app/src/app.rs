@@ -58,6 +58,7 @@ use crate::layout::{
 };
 use crate::links::{LinkChoice, Room, link_busy, link_choice, link_entry};
 use crate::liquids::LiquidTints;
+use crate::list_scroll::{ListFrame, ScrollInput};
 use crate::look::Look;
 use crate::match_source::MatchSource;
 use crate::menu_plan::MenuMetrics;
@@ -87,8 +88,7 @@ use crate::screens::{
 use crate::season_view::{BANNER_SECONDS, draw_banner};
 use crate::settings::{self, Settings};
 use crate::settings_screen::{
-    DragInput, SettingsState, SettingsTab, captured, clamp_first_row, first_row_at, page_first_row,
-    released_notice, scrolled, settings_layout, thumb_rect, zoom_slider_track,
+    SettingsState, SettingsTab, captured, released_notice, settings_layout, zoom_slider_track,
 };
 use crate::setup::{LocalSetup, Seat};
 use crate::skin_preview::SkinPreviews;
@@ -2688,10 +2688,14 @@ impl App {
         }
         let total = layout.total_rows;
         let visible = layout.visible_rows;
-        let mut first_row = self.settings_state.first_row;
-        if layout.list.contains(input.mouse) {
-            first_row = scrolled(first_row, input.wheel, total, visible);
-        }
+        let frame = ListFrame {
+            list: layout.list,
+            bar: layout.bar,
+            bar_hit: layout.bar_hit,
+            pitch: layout.row_pitch,
+            total,
+            visible,
+        };
         let pad_wheel = if self.pad_frame.pressed.contains(&crate::gamepad::Button::L1) {
             1.0
         } else if self.pad_frame.pressed.contains(&crate::gamepad::Button::R1) {
@@ -2699,30 +2703,18 @@ impl App {
         } else {
             0.0
         };
-        if pad_wheel != 0.0 {
-            first_row = scrolled(first_row, pad_wheel, total, visible);
-        }
-        if total > visible {
-            let thumb = thumb_rect(&layout.bar, first_row, total, visible);
-            if input.left_pressed && layout.bar_hit.contains(input.mouse) {
-                let on_thumb =
-                    input.mouse.1 >= thumb.y as f32 && input.mouse.1 < (thumb.y + thumb.h) as f32;
-                if on_thumb {
-                    self.settings_state.bar_held = true;
-                } else {
-                    first_row = page_first_row(first_row, total, visible, input.mouse.1, &thumb);
-                }
-            }
-            if self.settings_state.bar_held {
-                if input.left_down {
-                    first_row = first_row_at(&layout.bar, input.mouse.1, total, visible);
-                } else {
-                    self.settings_state.bar_held = false;
-                }
-            }
-        }
-        let shown_row = clamp_first_row(first_row, total, visible);
-        let zoom_track = zoom_slider_track(tab, &layout, shown_row);
+        let scroll_input = ScrollInput {
+            pointer: input.mouse,
+            pressed: input.left_pressed,
+            down: input.left_down,
+            wheel: input.wheel,
+            pad_wheel,
+            touch: false,
+            locked: false,
+        };
+        let mut before_drag = self.settings_state.scroll;
+        before_drag.step(&frame, &scroll_input);
+        let zoom_track = zoom_slider_track(tab, &layout, before_drag.first_row);
         let slider = self.settings_state.slider.step(
             zoom_track.as_ref(),
             input.mouse,
@@ -2730,26 +2722,14 @@ impl App {
             input.left_down,
         );
         let sliding = self.settings_state.slider.held() || slider.released;
-        let mut list_dragged = false;
-        if self.coarse && total > visible {
-            let step = self.settings_state.drag.step(&DragInput {
-                pointer: input.mouse,
-                pressed: input.left_pressed,
-                down: input.left_down,
-                in_list: !sliding
-                    && layout.list.contains(input.mouse)
-                    && !layout.bar_hit.contains(input.mouse),
-                pitch: layout.row_pitch,
-                first: first_row,
-                total,
-                visible,
-            });
-            if step.dragged {
-                first_row = step.first_row;
-            }
-            list_dragged = step.dragged;
-        }
-        self.settings_state.first_row = clamp_first_row(first_row, total, visible);
+        let list_dragged = self.settings_state.scroll.step(
+            &frame,
+            &ScrollInput {
+                touch: self.coarse,
+                locked: sliding,
+                ..scroll_input
+            },
+        );
         let view = SettingsView {
             layout: &layout,
             tab: self.settings_state.tab,
@@ -2758,7 +2738,7 @@ impl App {
             pad: &self.settings.gamepad,
             pad_connected: self.pad_state.connected,
             capture: self.settings_state.capture,
-            first_row: self.settings_state.first_row,
+            first_row: self.settings_state.scroll.first_row,
             notice: self.settings_state.notice_at(now),
             mouse: input.mouse,
             right_pressed: input.right_pressed,
@@ -2791,7 +2771,7 @@ impl App {
                 }
                 SettingsAction::Tab(tab) => {
                     self.settings_state.tab = tab;
-                    self.settings_state.first_row = 0;
+                    self.settings_state.scroll.reset();
                     self.settings_state.capture = None;
                 }
                 SettingsAction::ChoosePreset(preset) => {

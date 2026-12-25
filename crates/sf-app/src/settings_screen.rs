@@ -4,6 +4,7 @@ use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::graphics::{PRESETS, Preset, options};
 use crate::input::Key;
 use crate::layout::Rect;
+use crate::list_scroll::ListScroll;
 use crate::menu_plan::MenuMetrics;
 use crate::zoom_sensitivity::{SliderDrag, slider_parts};
 
@@ -17,8 +18,6 @@ const COARSE_BAR_WIDTH: i32 = 8;
 pub const BAR_HIT_WIDTH: i32 = 16;
 const LABEL_WIDTH: i32 = 140;
 pub const OPTION_LABEL_WIDTH: i32 = 190;
-const MIN_THUMB: i32 = 8;
-pub const WHEEL_ROWS: usize = 2;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SettingsTab {
@@ -92,10 +91,8 @@ impl SettingsTab {
 pub struct SettingsState {
     pub tab: SettingsTab,
     pub capture: Option<(Action, usize)>,
-    pub first_row: usize,
+    pub scroll: ListScroll,
     pub notice: Option<(String, f64)>,
-    pub bar_held: bool,
-    pub drag: ListDrag,
     pub slider: SliderDrag,
 }
 
@@ -104,10 +101,8 @@ impl Default for SettingsState {
         SettingsState {
             tab: SettingsTab::General,
             capture: None,
-            first_row: 0,
+            scroll: ListScroll::default(),
             notice: None,
-            bar_held: false,
-            drag: ListDrag::default(),
             slider: SliderDrag::default(),
         }
     }
@@ -523,53 +518,6 @@ pub fn zoom_slider_track(
     Some(slider_parts(&value, layout.scale).0)
 }
 
-pub fn clamp_first_row(first: usize, total: usize, visible: usize) -> usize {
-    first.min(total.saturating_sub(visible))
-}
-
-pub fn scrolled(first: usize, wheel: f32, total: usize, visible: usize) -> usize {
-    if wheel == 0.0 {
-        return clamp_first_row(first, total, visible);
-    }
-    let moved = if wheel > 0.0 {
-        first.saturating_sub(WHEEL_ROWS)
-    } else {
-        first + WHEEL_ROWS
-    };
-    clamp_first_row(moved, total, visible)
-}
-
-fn thumb_height(track: &Rect, total: usize, visible: usize) -> i32 {
-    if total <= visible {
-        return track.h;
-    }
-    (track.h * visible as i32 / total as i32).max(MIN_THUMB.min(track.h))
-}
-
-pub fn thumb_rect(track: &Rect, first: usize, total: usize, visible: usize) -> Rect {
-    let height = thumb_height(track, total, visible);
-    let hidden = total.saturating_sub(visible);
-    let offset = if hidden == 0 {
-        0
-    } else {
-        (track.h - height) * clamp_first_row(first, total, visible) as i32 / hidden as i32
-    };
-    Rect {
-        x: track.x,
-        y: track.y + offset,
-        w: track.w,
-        h: height,
-    }
-}
-
-pub fn first_row_at(track: &Rect, mouse_y: f32, total: usize, visible: usize) -> usize {
-    let hidden = total.saturating_sub(visible);
-    let height = thumb_height(track, total, visible);
-    let travel = (track.h - height).max(1) as f32;
-    let ratio = ((mouse_y - track.y as f32 - height as f32 / 2.0) / travel).clamp(0.0, 1.0);
-    (ratio * hidden as f32).round() as usize
-}
-
 pub fn cycle_preset(current: Preset, direction: i32) -> Preset {
     let count = PRESETS.len() as i32;
     let next = match PRESETS.iter().position(|preset| *preset == current) {
@@ -578,76 +526,6 @@ pub fn cycle_preset(current: Preset, direction: i32) -> Preset {
         None => count - 1,
     };
     PRESETS[next as usize]
-}
-
-pub fn page_first_row(
-    first: usize,
-    total: usize,
-    visible: usize,
-    tap_y: f32,
-    thumb: &Rect,
-) -> usize {
-    let page = visible.saturating_sub(1).max(1);
-    let moved = if tap_y < thumb.y as f32 {
-        first.saturating_sub(page)
-    } else {
-        first + page
-    };
-    clamp_first_row(moved, total, visible)
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ListDrag {
-    origin: Option<(f32, f32, usize)>,
-    moved: bool,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DragStep {
-    pub first_row: usize,
-    pub dragged: bool,
-}
-
-pub struct DragInput {
-    pub pointer: (f32, f32),
-    pub pressed: bool,
-    pub down: bool,
-    pub in_list: bool,
-    pub pitch: i32,
-    pub first: usize,
-    pub total: usize,
-    pub visible: usize,
-}
-
-impl ListDrag {
-    pub fn step(&mut self, input: &DragInput) -> DragStep {
-        if input.pressed && input.in_list {
-            self.origin = Some((input.pointer.0, input.pointer.1, input.first));
-            self.moved = false;
-        }
-        let mut first_row = input.first;
-        if let Some((x, y, anchor)) = self.origin
-            && input.down
-        {
-            let travelled = (input.pointer.0 - x).hypot(input.pointer.1 - y);
-            if travelled > crate::layout::DRAG_THRESHOLD {
-                self.moved = true;
-            }
-            if self.moved {
-                let rows = ((y - input.pointer.1) / input.pitch.max(1) as f32).round() as i64;
-                let target = (anchor as i64 + rows).max(0) as usize;
-                first_row = clamp_first_row(target, input.total, input.visible);
-            }
-        }
-        let step = DragStep {
-            first_row,
-            dragged: self.origin.is_some() && self.moved,
-        };
-        if !input.down {
-            *self = Self::default();
-        }
-        step
-    }
 }
 
 pub fn captured(pressed: &[Key], typed: &[char]) -> Option<(Key, Option<char>)> {
@@ -805,77 +683,6 @@ mod tests {
                 assert!(last.x + last.w <= hit.x);
             }
         }
-    }
-
-    #[test]
-    fn track_tap_pages_toward_the_tap() {
-        let thumb = Rect {
-            x: 0,
-            y: 40,
-            w: 8,
-            h: 20,
-        };
-        assert_eq!(page_first_row(10, 40, 8, 100.0, &thumb), 17);
-        assert_eq!(page_first_row(10, 40, 8, 5.0, &thumb), 3);
-        assert_eq!(page_first_row(2, 40, 8, 5.0, &thumb), 0);
-        assert_eq!(page_first_row(30, 40, 8, 100.0, &thumb), 32);
-    }
-
-    fn drag_input(pointer: (f32, f32), pressed: bool, down: bool, first: usize) -> DragInput {
-        DragInput {
-            pointer,
-            pressed,
-            down,
-            in_list: true,
-            pitch: 24,
-            first,
-            total: 30,
-            visible: 6,
-        }
-    }
-
-    #[test]
-    fn drag_in_list_scrolls_by_rows() {
-        let mut drag = ListDrag::default();
-        let press = drag.step(&drag_input((50.0, 200.0), true, true, 4));
-        assert_eq!(
-            press,
-            DragStep {
-                first_row: 4,
-                dragged: false
-            }
-        );
-        let small = drag.step(&drag_input((50.0, 196.0), false, true, 4));
-        assert!(!small.dragged);
-        let up = drag.step(&drag_input((50.0, 128.0), false, true, 4));
-        assert_eq!(
-            up,
-            DragStep {
-                first_row: 7,
-                dragged: true
-            }
-        );
-        let down = drag.step(&drag_input((50.0, 272.0), false, true, 7));
-        assert_eq!(
-            down,
-            DragStep {
-                first_row: 1,
-                dragged: true
-            }
-        );
-        let release = drag.step(&drag_input((50.0, 272.0), false, false, 1));
-        assert!(release.dragged);
-        let idle = drag.step(&drag_input((50.0, 272.0), false, false, 1));
-        assert!(!idle.dragged);
-    }
-
-    #[test]
-    fn tap_in_list_is_not_a_drag() {
-        let mut drag = ListDrag::default();
-        drag.step(&drag_input((50.0, 200.0), true, true, 4));
-        let release = drag.step(&drag_input((52.0, 201.0), false, false, 4));
-        assert!(!release.dragged);
-        assert_eq!(release.first_row, 4);
     }
 
     #[test]
@@ -1046,54 +853,6 @@ mod tests {
         assert_eq!(scrolled.y, layout.option_rects(0).value.y);
         assert_eq!(zoom_slider_track(SettingsTab::General, &layout, 2), None);
         assert_eq!(zoom_slider_track(SettingsTab::Graphics, &layout, 0), None);
-    }
-
-    #[test]
-    fn scroll_is_clamped_and_follows_the_wheel() {
-        assert_eq!(scrolled(0, 1.0, 16, 10), 0);
-        assert_eq!(scrolled(0, -1.0, 16, 10), 2);
-        assert_eq!(scrolled(5, -1.0, 16, 10), 6);
-        assert_eq!(scrolled(4, 1.0, 16, 10), 2);
-        assert_eq!(scrolled(3, 0.0, 8, 10), 0);
-    }
-
-    #[test]
-    fn thumb_covers_the_track_when_everything_fits() {
-        let track = Rect {
-            x: 0,
-            y: 10,
-            w: 6,
-            h: 100,
-        };
-        assert_eq!(thumb_rect(&track, 0, 5, 10), track);
-    }
-
-    #[test]
-    fn thumb_moves_along_the_track() {
-        let track = Rect {
-            x: 0,
-            y: 10,
-            w: 6,
-            h: 100,
-        };
-        let top = thumb_rect(&track, 0, 20, 10);
-        let bottom = thumb_rect(&track, 10, 20, 10);
-        assert_eq!(top.y, 10);
-        assert_eq!(top.h, 50);
-        assert_eq!(bottom.y + bottom.h, 110);
-    }
-
-    #[test]
-    fn dragging_the_bar_maps_to_rows() {
-        let track = Rect {
-            x: 0,
-            y: 10,
-            w: 6,
-            h: 100,
-        };
-        assert_eq!(first_row_at(&track, 0.0, 20, 10), 0);
-        assert_eq!(first_row_at(&track, 500.0, 20, 10), 10);
-        assert_eq!(first_row_at(&track, 60.0, 20, 10), 5);
     }
 
     #[test]

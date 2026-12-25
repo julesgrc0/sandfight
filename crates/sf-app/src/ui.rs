@@ -13,6 +13,7 @@ use crate::layout::{
     Insets, Layout, PAD, Rect as ViewRect, SWATCH_INSET, fitted_material_label,
     material_label_rect, safe_area,
 };
+use crate::list_scroll::thumb_rect;
 use crate::menu_plan::{
     Item, MenuMetrics, MenuPlan, Slot, card_within, client_items, host_items, join_code_row,
     join_items, result_items, setup_items, titled_items,
@@ -22,9 +23,7 @@ use crate::online::CONNECT_HINT_TEXT;
 use crate::reveal::Reveal;
 use crate::sandbox::{SandboxSize, Scene};
 use crate::settings::Settings;
-use crate::settings_screen::{
-    SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset, thumb_rect,
-};
+use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset};
 use crate::setup::{
     FALL_DAMAGE_LABEL, LocalSetup, MAX_SEATS, MISSING_CODE_HINT, SetupAction, SetupTab,
     TURN_SECONDS_CHOICES, UNIT_CHOICES, WAITING_PLAYER_HINT, WIND_LABEL, aim_guide_choice_label,

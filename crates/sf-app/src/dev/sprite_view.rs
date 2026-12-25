@@ -5,7 +5,7 @@ use crate::dialog::{ChoiceLayout, choice_layout, draw_choice_dialog};
 use crate::gfx::color;
 use crate::input::{FrameInput, Key};
 use crate::layout::Rect;
-use crate::settings_screen::{DragInput, ListDrag, scrolled};
+use crate::list_scroll::{DragInput, ListDrag, scrolled};
 use crate::sprites::{ANIMATION_TICKS, animation_frame};
 use crate::theme::theme;
 use crate::ui::UiResources;

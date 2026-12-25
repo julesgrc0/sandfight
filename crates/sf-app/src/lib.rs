@@ -50,6 +50,7 @@ pub mod launch_log;
 pub mod layout;
 pub mod links;
 pub mod liquids;
+pub mod list_scroll;
 pub mod look;
 pub mod map_preview;
 pub mod match_source;
