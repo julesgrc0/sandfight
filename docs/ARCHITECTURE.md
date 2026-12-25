@@ -411,11 +411,18 @@ stateDiagram-v2
     Relief --> Ile : lacs, rives douces
     Ile --> Couches : mer, côte, fond marin
     Couches --> Cavernes : socle, roche, terre, peau
-    Cavernes --> Salles : bassins de lave
-    Salles --> Amenagements : grandes salles
-    Amenagements --> Tunnels : mines, sous-terrain aménagé
-    Tunnels --> Concretions : entrées, arbre couvrant
-    Concretions --> Structures : stalactites, stalagmites, poches
+    Cavernes --> Plan : bassins de lave
+    state Plan {
+        [*] --> Salles
+        Salles --> Amenagements : grandes salles
+        Amenagements --> Entrees : mines, sous-terrain aménagé
+        Entrees --> Liaisons : rampes, sols nivelés
+        Liaisons --> Concretions : galeries reliées entre elles
+        Concretions --> Pieges : stalactites, stalagmites
+        Pieges --> [*] : pièges comblés
+    }
+    Plan --> Plan : trop de sols fermés, 4 plans au plus
+    Plan --> Structures : plan le plus ouvert, poches
     Structures --> Decor : tours, escaliers, puits, plateformes, ponts
     Decor --> Clusters : herbe, arbres
     Clusters --> Caisses : prune_floating_clusters
@@ -425,13 +432,17 @@ stateDiagram-v2
 - Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs.
 - Île : niveau de la mer à 80 pour cent de la hauteur (`SEA_PERCENT`), fond marin à 92 pour cent, mer ouverte de 6 à 9 pour cent de la largeur de chaque côté, côté de 12 pour cent de la largeur de pente 3 au plus par colonne. Trois biomes tirés par la graine : tempéré, désert, glace (couvercle de glace de 2 rangées sur la mer). Le sable n'est posé que où la surface varie d'une cellule par colonne au plus (angle de repos).
 - Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert.
-- Cavernes (`caves.rs`) : bruit 2D, vide réduit aux zones praticables par une unité, jamais près de la surface, d'une eau ou d'une lave ; un à trois bassins de lave sur le plancher des cavernes profondes une carte sur deux. Les cavernes inutilisables sont comblées.
+- Cavernes (`caves.rs`) : elles remplissent toute l'île, de 8 rangées plus un soixantième de la hauteur sous la surface jusqu'au socle, et jamais près d'une eau ou d'une lave. Les galeries suivent les lignes de niveau d'un bruit 2D lu tous les 4 cellules et déformé par deux autres bruits : une boîte de 7 sur 11 cellules est creusée à chaque changement de signe. De grandes cavernes s'ouvrent là où un second bruit, de période 160, dépasse 22 pour cent. Près de 40 pour cent du sous-sol est creux, à toutes les profondeurs. Un à trois bassins de lave sur le plancher des cavernes profondes une carte sur deux. Les cavernes inutilisables sont comblées.
 - Grandes salles (`chambers.rs`) : salles larges à voûte irrégulière et sol à peine ondulé, chacune reliée à la surface par sa propre descente ; aucune sur les cartes de moins de 320 colonnes.
 - Mines (`mines.rs`) : une mine à partir de 400 colonnes, deux à partir de 900. Un escalier descend de 14 à 30 lignes vers une galerie boisée de 36 à 100 colonnes, avec au plus une galerie secondaire au bout. A la bouche, une potence : un poteau de bois, une poutre au-dessus du passage et une poulie de roche. L'entrée se fait par le côté opposé au poteau.
-- Sous-terrain aménagé (`dwelling.rs`) : une pièce de 22 à 34 colonnes doublée de roche, à plancher de bois et piliers suspendus, au pied d'un escalier marqué par un pilier à la surface. Toujours tenté sur les cartes Petite et Moyenne, une fois sur deux à partir de 800 colonnes ; la place manque parfois.
-- Mines et sous-terrain aménagé (`excavation.rs`) sont creusés après les salles et avant les entrées et les tunnels. Ils n'entament ni salle, ni zone réservée, ni abord d'eau ou de lave ; leur coque de roche est ensuite évitée par les tunnels, le nivelage, le comblement et les concrétions.
-- Tunnels : toute galerie d'au moins 40 cellules est reliée par un arbre couvrant (Kruskal) de tunnels de 7 sur 11 cellules, rampes de pente 1 au plus ou puits d'escalade (9 colonnes, 20 rangées au plus) ; les galeries inaccessibles sont comblées, les sols nivelés (marche de 3 au plus) ; des entrées en rampe à 45 degrés relient la surface.
-- Concrétions : stalactites et stalagmites de roche dans les cavernes assez hautes.
+- Sous-terrain aménagé (`dwelling.rs`) : une pièce de 22 à 34 colonnes doublée de roche, à plancher de bois et piliers suspendus, au pied d'un escalier marqué par un pilier à la surface. Toujours tenté sur les cartes Petite et Moyenne, trois fois sur cinq à partir de 800 colonnes ; la place manque parfois.
+- Mines et sous-terrain aménagé (`excavation.rs`) sont creusés après les salles et avant les entrées et les tunnels. Ils n'entament ni salle, ni zone réservée, ni abord d'eau ou de lave ; leur coque de roche est ensuite évitée par les liaisons, le nivelage, le comblement et les concrétions.
+- Entrées : des rampes à 45 degrés relient la surface aux galeries, puis les sols sont nivelés (marche de 3 au plus).
+- Marcheur (`walk.rs`) : graphe des positions qu'une unité atteint depuis les entrées avec ses vrais mouvements (pas, saut, salto, escalade), calculés par `unit::fly_through`, la même physique que le jeu. Une position est sûre si une unité peut en ressortir sans dégât. Un test compare ce graphe à la physique réelle, un autre vérifie que personne ne reste piégé.
+- Liaisons (`depths.rs`) : deux balayages, vers la gauche et vers la droite, cherchent le tunnel le moins cher entre deux galeries voisines : pente de 1 au plus, descente ou puits d'escalade de 14 ou 20 rangées sur 9 colonnes. Une liaison n'est gardée que si le marcheur atteint la nouvelle galerie et en revient. Six passes au plus ; une passe qui ferme plus qu'elle n'ouvre est annulée et la suivante revérifie toute la carte à chaque liaison.
+- Pièges : une position atteinte dont on ne ressort pas est comblée, sans toucher aux trajets utiles. Les galeries que personne n'atteint restent creuses si une unité y tient debout (foreuse, téléporteur et explosions y mènent), sinon elles sont comblées.
+- Choix du plan (`open_caves`) : salles, aménagements, entrées, liaisons et concrétions forment un plan. S'il laisse plus de 12 pour cent des sols souterrains hors d'atteinte, un autre est tiré, 4 au plus, et le plus ouvert est gardé.
+- Concrétions : stalactites et stalagmites de roche dans les cavernes assez hautes, jamais en travers d'un trajet utile.
 - Caisses oubliées (`crates.rs`) : une à trois positions dans les galeries de mine, le sous-terrain aménagé et les tunnels, sur un sol ferme et à 30 colonnes au moins les unes des autres. `Game::with_buried_crates` les pose avec un contenu tiré comme celui des caisses larguées, à chaque manche, quel que soit le réglage des caisses. Un client reçoit la carte de l'hôte et retrouve les positions à partir de la graine du match.
 - Structures (`structures.rs`) : tours de roche (6 à 8 de large, 16 à 26 de haut, créneaux et encorbellement de bois, une sur trois en ruine), escaliers monumentaux (marches de 2 sur 2, palier, une ou deux rampes), puits (margelle, fût de 10 à 16 lignes avec de l'eau au fond, refusé près d'une grotte), plateformes et ponts de bois. Aucune ne forme une pièce fermée ; les sites mouillés sont refusés. La première structure est une tour ou un escalier. Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides).
 - Mer : l'élargissement de la grille (`Canvas::with_sea`, `sea_margin()` colonnes de chaque côté) s'applique après toute la génération de l'île ; entrées, galeries, tunnels, sites et caisses oubliées sont décalés d'autant.
@@ -467,6 +478,7 @@ stateDiagram-v2
 - Planification (`bot_planner.rs`) : pour chaque destination atteignable, les armes disponibles sont simulées sur une copie des unités ; le budget de ticks simulés est partagé entre les destinations et étalé sur les ticks de réflexion (`MAX_SIM_TICKS` = 240 par appel). Une replanification si la position réelle s'écarte de plus de 3 cases.
 - Terrain (`bot_terrain.rs`) : eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre les déplacements. Si aucun tir solide (score 12) n'existe et que l'ennemi est plus loin que la distance d'engagement, ou après 2 tours sans dégât, le bot avance. En infériorité il se couvre.
 - Demi-tour impossible (`unit::can_turn`, règle partagée avec le déplacement) : unité ensevelie, en feu ou contre la lave, ou tenue par une rive qui glisse. Le planificateur ne garde que le côté actuel et propose téléporteur et grappin, même en Faible pour le téléporteur. Un demi-tour sans effet pendant 30 ticks bannit (arme, côté) et replanifie.
+- Retranchement (`TUNNEL_TURNS` = 4) : après 4 tours sans dégât et sans ligne de vue, un tour sur deux, le bot creuse à la foreuse vers l'ennemi le plus proche, même en Faible. Il contourne lave, acide, feu et eau, et s'arrête à 24 cellules. Sans cela, des bots enfermés dans des grottes éloignées ne finissaient jamais la manche.
 - Charge ou corde héritée (bot neuf) : la charge est annulée, la corde lâchée.
 - Retraite : trajectoires en vol, bombe atomique larguée et clones sont prévus ; le bot s'en écarte.
 
@@ -521,7 +533,7 @@ La prévision est étalée : 40 ticks simulés au plus par appel, tir retardé d
 | Mur de roche | couvert face à un ennemi visible, surtout si blessé |
 | Lave, acide, sable, eau | score selon les ennemis touchés, loin de son camp |
 | Téléporteur, grappin | unité coincée, en danger, ou dernière chance devant la lave ; le grappin sert aussi à avancer |
-| Foreuse | unité coincée ; abri si blessée ou repérée (sauf tir qui tue), sans issue face à un danger, ou sans chemin pour avancer ; 3 tours de repos après un abri, pas de reprise si le forage n'a pas avancé |
+| Foreuse | unité coincée ; abri si blessée ou repérée (sauf tir qui tue), sans issue face à un danger, ou sans chemin pour avancer ; 3 tours de repos après un abri, pas de reprise si le forage n'a pas avancé ; tunnel vers l'ennemi en cas de retranchement |
 | Pilule temporelle | une chance sur 3, après 2 tours, sur un tir solide qui ne tue pas ; les deux futurs sont comparés (victoire, survie, PV pondérés) |
 
 ### Niveaux
@@ -534,7 +546,7 @@ La prévision est étalée : 40 ticks simulés au plus par appel, tir retardé d
 | Bruit de visée (degrés) | 10 | 3 | 0 |
 | Bruit de puissance (%) | 15 | 0 | 0 |
 | Vent | ignoré une fois sur deux | connu | connu |
-| Armes écartées | mine, foreuse, pilule ; téléporteur sauf lave montante ; grappin sauf dernière chance | aucune | aucune |
+| Armes écartées | mine, foreuse sauf retranchement, pilule ; téléporteur sauf lave montante ; grappin sauf dernière chance | aucune | aucune |
 | Divers | retraite simple | | prime à la hauteur |
 
 ### Réactions
@@ -547,7 +559,7 @@ Les répliques des personnages (`crates/sf-app/src/reactions.rs`) dépendent du 
 - Le planificateur et `shot_is_safe` n'appliquent pas la règle de survie de la prévision.
 - Une unité en feu qui ne peut pas sortir du feu peut mourir pendant qu'elle vise, alors que passer le tour aussitôt l'aurait sauvée.
 - Le bot peut déclencher une mine ennemie qui tue son propriétaire ; ce n'est pas compté comme un tir contre son camp.
-- En Faible, avec la mort subite désactivée, deux unités très éloignées peuvent ne jamais conclure.
+- En Faible, avec la mort subite désactivée, deux unités séparées par de l'eau ou de la lave peuvent ne jamais conclure.
 
 ## Réseau et session
 

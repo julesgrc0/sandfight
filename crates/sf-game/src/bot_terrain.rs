@@ -55,6 +55,9 @@ pub const ESCAPE_MARGIN: i32 = 1;
 pub const SUBMERGED_DANGER: i32 = 60;
 pub const ROOF_REACH: i32 = 40;
 pub const POSTURE_SAFE_MARGIN: i32 = 2;
+pub const TUNNEL_STOP_GAP: i32 = 24;
+pub const TUNNEL_SIGHT: i32 = 8;
+pub const TUNNEL_SHELL: i32 = 2;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct Posture {
@@ -337,6 +340,56 @@ impl<'a> Environment<'a> {
             }
         }
         true
+    }
+
+    pub fn tunnel_heading(&self, unit: &Unit) -> Option<(i32, i32)> {
+        let center = unit.center();
+        let enemy = self.nearest_enemy(center)?.center();
+        if distance(center, enemy) <= TUNNEL_STOP_GAP {
+            return None;
+        }
+        let (dx, dy) = (enemy.x - center.x, enemy.y - center.y);
+        let side = if 2 * dx.abs() > dy.abs() {
+            dx.signum()
+        } else {
+            0
+        };
+        let slope = if 2 * dy.abs() > dx.abs() {
+            dy.signum()
+        } else {
+            0
+        };
+        [
+            (side, slope),
+            (side, 0),
+            (side, 1),
+            (0, 1),
+            (side, -1),
+            (0, -1),
+        ]
+        .into_iter()
+        .find(|&heading| heading != (0, 0) && self.tunnel_is_clear(unit, heading))
+    }
+
+    fn tunnel_is_clear(&self, unit: &Unit, (dx, dy): (i32, i32)) -> bool {
+        let rect = unit.rect();
+        (1..=TUNNEL_SIGHT).all(|step| {
+            let ahead = IRect::new(
+                rect.min_x + dx * step - TUNNEL_SHELL,
+                rect.min_y + dy * step - TUNNEL_SHELL,
+                rect.max_x + dx * step + TUNNEL_SHELL,
+                rect.max_y + dy * step + TUNNEL_SHELL,
+            );
+            ahead.min_x >= self.bounds.0 + EDGE_MARGIN
+                && ahead.max_x <= self.bounds.1 - EDGE_MARGIN
+                && ahead.max_y < self.world.height()
+                && self.world.count_in_rect(ahead, |material| {
+                    matches!(
+                        material,
+                        Material::Lava | Material::Acid | Material::Fire | Material::Water
+                    )
+                }) == 0
+        })
     }
 
     pub fn predicted_threats(&self, projectiles: &[Projectile], max_ticks: u32) -> Vec<Threat> {

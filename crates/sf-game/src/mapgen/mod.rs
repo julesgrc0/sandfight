@@ -2,6 +2,7 @@ mod caves;
 mod chambers;
 mod crates;
 mod decor;
+mod depths;
 mod dwelling;
 mod excavation;
 mod island;
@@ -11,6 +12,7 @@ mod relief;
 mod structures;
 #[cfg(test)]
 mod survey;
+mod walk;
 
 use crate::settings::GameSettings;
 pub use island::sea_level;
@@ -19,6 +21,7 @@ pub use relief::smooth_profile;
 use sf_core::{Rng, hash32};
 use sf_profile::Name;
 use sf_sim::{Material, World};
+use walk::Sweep;
 
 pub(crate) const BEDROCK_ROWS: i32 = 2;
 const SOIL_DIVISOR: i32 = 18;
@@ -43,6 +46,8 @@ const SEED_SEA: u32 = 6;
 const SEED_TUNNELS: u32 = 7;
 const SEED_SPELEOTHEMS: u32 = 8;
 const SEED_CRATES: u32 = 9;
+const PLANS: u32 = 4;
+const MAX_SEALED_PERCENT: usize = 12;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Biome {
@@ -61,11 +66,13 @@ impl Biome {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Canvas {
     width: i32,
     height: i32,
     cells: Vec<Material>,
     reserved: Vec<bool>,
+    passage: Vec<Sweep>,
     kept: Vec<bool>,
     built: Vec<bool>,
 }
@@ -77,6 +84,7 @@ impl Canvas {
             height,
             cells: vec![Material::Empty; width as usize * height as usize],
             reserved: vec![false; width as usize * height as usize],
+            passage: vec![Sweep::Clear; width as usize * height as usize],
             kept: vec![false; width as usize * height as usize],
             built: vec![false; width as usize * height as usize],
         }
@@ -165,22 +173,26 @@ impl Site {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Work {
     pub site: Site,
     pub galleries: Vec<Vec<(i32, i32)>>,
 }
 
+#[derive(Copy, Clone)]
 pub struct Entrance {
+    pub mouth: (i32, i32),
     pub bottom: (i32, i32),
-    pub galleries: Vec<(i32, i32)>,
 }
 
+#[derive(Clone)]
 pub(crate) struct Lake {
     pub left: i32,
     pub right: i32,
     pub level: i32,
 }
 
+#[derive(Clone)]
 pub(crate) struct Chamber {
     pub left: i32,
     pub right: i32,
@@ -194,6 +206,7 @@ impl Chamber {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Terrain {
     pub biome: Biome,
     pub surface: Vec<i32>,
@@ -202,7 +215,8 @@ pub(crate) struct Terrain {
     pub inland: (i32, i32),
     pub entrances: Vec<Entrance>,
     pub filled_caves: usize,
-    pub stalactites: usize,
+    pub stalactites: Vec<(i32, i32)>,
+    pub stalagmites: Vec<(i32, i32)>,
     pub anchors: Vec<(i32, i32)>,
     pub routes: Vec<Vec<(i32, i32)>>,
     pub chambers: Vec<Chamber>,
@@ -316,8 +330,8 @@ pub fn generate_with_entrances(
             .entrances
             .into_iter()
             .map(|entrance| Entrance {
+                mouth: shift(entrance.mouth),
                 bottom: shift(entrance.bottom),
-                galleries: entrance.galleries.into_iter().map(shift).collect(),
             })
             .collect(),
         filled_caves: terrain.filled_caves,
@@ -343,6 +357,46 @@ struct Underground {
     terrain: Terrain,
     rng: Rng,
     folded: u32,
+}
+
+struct Plan {
+    canvas: Canvas,
+    terrain: Terrain,
+    sealed: usize,
+}
+
+fn plan_caves(
+    canvas: &Canvas,
+    terrain: &Terrain,
+    original: &[Material],
+    folded: u32,
+    turn: u32,
+) -> Plan {
+    let (mut canvas, mut terrain) = (canvas.clone(), terrain.clone());
+    let tunnels = hash32(folded, SEED_TUNNELS, turn);
+    caves::connect(&mut canvas, &mut terrain, tunnels);
+    caves::seal_unusable(&mut canvas, original);
+    let speleothems = stage_seed(folded, SEED_SPELEOTHEMS);
+    let sealed = caves::settle(&mut canvas, &mut terrain, speleothems);
+    Plan {
+        canvas,
+        terrain,
+        sealed,
+    }
+}
+
+fn open_caves(canvas: &Canvas, terrain: &Terrain, original: &[Material], folded: u32) -> Plan {
+    let mut best = plan_caves(canvas, terrain, original, folded, 0);
+    for turn in 1..PLANS {
+        if best.sealed <= MAX_SEALED_PERCENT {
+            break;
+        }
+        let plan = plan_caves(canvas, terrain, original, folded, turn);
+        if plan.sealed < best.sealed {
+            best = plan;
+        }
+    }
+    best
 }
 
 fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
@@ -378,9 +432,9 @@ fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
         let basins = rng.range_i32(1, BASIN_MAX);
         caves::lava_basins(&mut canvas, &mut rng, basins);
     }
-    caves::connect(&mut canvas, &mut terrain, stage_seed(folded, SEED_TUNNELS));
-    caves::seal_unusable(&mut canvas, &original);
-    caves::settle(&mut canvas, &mut terrain);
+    let Plan {
+        canvas, terrain, ..
+    } = open_caves(&canvas, &terrain, &original, folded);
     Underground {
         canvas,
         terrain,
@@ -396,11 +450,6 @@ fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Te
         mut rng,
         folded,
     } = dig_underground(settings, seed);
-    caves::speleothems(
-        &mut canvas,
-        &mut terrain,
-        stage_seed(folded, SEED_SPELEOTHEMS),
-    );
     caves::pockets(&mut canvas, &terrain, &mut rng);
     let structures = (player_count as i32 / 2 + 1).clamp(1, STRUCTURE_CAP);
     structures::build(&mut canvas, &mut terrain, &mut rng, structures);

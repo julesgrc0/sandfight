@@ -1,6 +1,6 @@
 use sf_assets::{Catalog, Rgba, RgbaImage, SpriteId, Team, compose_grid};
 use sf_game::mapgen::SiteKind;
-use sf_game::{GameSettings, MapScene, mapgen};
+use sf_game::{GameSettings, MapScene, MapSize, mapgen};
 use sf_sim::{Material, RenderPalette, World};
 use std::error::Error;
 use std::fs::{self, File};
@@ -26,6 +26,9 @@ const UNDERGROUND_SPRITES: [SpriteId; 8] = [
     SpriteId::DecorRails,
 ];
 const ZOOM_OPTION: &str = "--zoom";
+const SIZE_OPTION: &str = "--taille";
+const USAGE: &str =
+    "usage: map_preview [--zoom] [--taille petite|moyenne|grande|immense] <dossier> <graine>...";
 const SKY: [u8; 4] = [120, 180, 232, 255];
 const CAVE: [u8; 4] = [40, 30, 28, 255];
 const DECOR_MARK: [u8; 4] = [255, 0, 255, 255];
@@ -149,8 +152,35 @@ fn site_name(kind: SiteKind) -> &'static str {
     }
 }
 
-fn write_map(folder: &Path, seed: u64, zoom: Option<&Path>) -> Result<(), Box<dyn Error>> {
-    let (world, layout) = mapgen::generate_with_entrances(&GameSettings::default(), PLAYERS, seed);
+fn take_size(arguments: &mut Vec<String>) -> Result<MapSize, Box<dyn Error>> {
+    let Some(slot) = arguments
+        .iter()
+        .position(|argument| argument == SIZE_OPTION)
+    else {
+        return Ok(GameSettings::default().map_size);
+    };
+    if slot + 1 >= arguments.len() {
+        return Err(USAGE.into());
+    }
+    let name = arguments.remove(slot + 1).to_lowercase();
+    arguments.remove(slot);
+    MapSize::ALL
+        .into_iter()
+        .find(|size| size.name_fr().to_lowercase() == name)
+        .ok_or_else(|| USAGE.into())
+}
+
+fn write_map(
+    folder: &Path,
+    map_size: MapSize,
+    seed: u64,
+    zoom: Option<&Path>,
+) -> Result<(), Box<dyn Error>> {
+    let settings = GameSettings {
+        map_size,
+        ..GameSettings::default()
+    };
+    let (world, layout) = mapgen::generate_with_entrances(&settings, PLAYERS, seed);
     let view = View::whole(&world);
     let path = folder.join(format!("map_{seed}.png"));
     let crates = &layout.buried_crates;
@@ -205,10 +235,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut arguments: Vec<String> = std::env::args().skip(1).collect();
     let zoomed = arguments.iter().any(|argument| argument == ZOOM_OPTION);
     arguments.retain(|argument| argument != ZOOM_OPTION);
+    let map_size = take_size(&mut arguments)?;
     let mut arguments = arguments.into_iter();
-    let folder = arguments
-        .next()
-        .ok_or("usage: map_preview [--zoom] <dossier> <graine>...")?;
+    let folder = arguments.next().ok_or(USAGE)?;
     let folder = Path::new(&folder);
     fs::create_dir_all(folder)?;
     let zoom = folder.join("zoom");
@@ -222,7 +251,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         )?;
     }
     for seed in arguments {
-        write_map(folder, seed.parse()?, zoomed.then_some(zoom.as_path()))?;
+        let zoom = zoomed.then_some(zoom.as_path());
+        write_map(folder, map_size, seed.parse()?, zoom)?;
     }
     Ok(())
 }

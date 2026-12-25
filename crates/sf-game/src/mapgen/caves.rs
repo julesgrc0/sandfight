@@ -1,10 +1,10 @@
 use super::noise::{Fbm2, ONE, noise1};
+use super::walk::{self, Sweep, Walk};
 use super::{BEDROCK_ROWS, Canvas, Entrance, Terrain, soil_base};
-use super::{chambers, dwelling, mines};
+use super::{chambers, depths, dwelling, mines};
 use sf_core::{Rng, hash32};
-use sf_sim::Material;
+use sf_sim::{CLUSTER_FALL, Material, MaterialKind};
 
-const CAVE_BAND: i32 = ONE * 7 / 100;
 const CAVE_PERIOD: i32 = 64;
 const CAVE_STRETCH_DIVISOR: i32 = 2;
 pub(super) const CAVE_BOX_WIDTH: i32 = 7;
@@ -42,7 +42,7 @@ const OIL_DENOMINATOR: u32 = 2;
 const WET_REACH: usize = 5;
 const ICE_DEPTH_CHECK: i32 = 2;
 const MIN_GALLERY_CELLS: usize = 40;
-const ROOF_CLEARANCE: i32 = 1;
+pub(super) const ROOF_CLEARANCE: i32 = 1;
 pub(super) const COVER_ROWS: i32 = 6;
 const MEANDER_PERIOD: i64 = 48;
 const MEANDER_AMPLITUDE: i32 = 4;
@@ -55,17 +55,14 @@ const ENTRANCE_SLOPE_SPAN: i32 = 3;
 const ENTRANCE_MAX_SLOPE: i32 = 4;
 const ENTRANCE_LAKE_GAP: i32 = 12;
 const RAMP_MAX_POINTS: usize = 64;
-const ROOM_WIDTH: i32 = 9;
+pub(super) const ROOM_WIDTH: i32 = 9;
 const CLIMB_MAX_ROWS: i32 = 20;
 const CLIMB_NET: i32 = CLIMB_MAX_ROWS - ROOM_WIDTH;
-const WALL_SKIP: usize = 3;
+pub(super) const WALL_SKIP: usize = 3;
 const LEVEL_SWEEPS: usize = 8;
 const LEVEL_STEP: i32 = 4;
-const LINK_NEIGHBOURS: usize = 4;
 const FLOAT_TOLERANCE: i32 = 3;
-const SAFE_FALL_ROWS: i32 = 25;
-const CLIMB_LIMIT: i32 = 40;
-const MOUTH_MARGIN: i32 = 3;
+const MOUTH_MARGIN: i32 = 8;
 const SAND_REACH: i32 = 2;
 const CHAMBER_SALT: u32 = 0xCB;
 const WORKS_SALT: u32 = 0x3F;
@@ -84,6 +81,7 @@ const STALACTITE_GAP: i32 = 4;
 const STALAGMITE_ROOM: i32 = 8;
 const STALAGMITE_HEIGHT_MIN: i32 = 2;
 const STALAGMITE_GAP: i32 = 6;
+const STALAGMITE_LEVEL: i32 = 4;
 
 struct Coarse {
     values: Vec<i32>,
@@ -127,15 +125,41 @@ fn cavern_cell(cavern: &Coarse, x: i32, y: i32) -> bool {
 
 pub(crate) fn carve(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
     let (width, height) = (canvas.width(), canvas.height());
-    let margin = 2 * WARP_AMPLITUDE;
-    let field = Fbm2::new(
-        seed,
-        CAVE_PERIOD,
-        CAVE_OCTAVES,
-        width + margin,
-        height + margin,
+    let depth = CAVE_DEPTH_MIN + height / CAVE_DEPTH_DIVISOR;
+    let gallery = gallery_cells(terrain, seed, (width, height), depth);
+    let cavern = Coarse::new(
+        hash32(seed, 3, WARP_SALT),
+        CAVERN_PERIOD,
+        CAVERN_OCTAVES,
+        width,
+        height,
     );
-    let warp = |stage: u32| {
+    let wet = wet_mask(canvas);
+    for x in 0..width {
+        let first = terrain.surface_at(x) + depth;
+        for y in first..height - BEDROCK_ROWS {
+            let index = (y * width + x) as usize;
+            if wet[index] || !matches!(canvas.cells[index], Material::Dirt | Material::Rock) {
+                continue;
+            }
+            let roomy = y >= first + CAVERN_EXTRA_DEPTH
+                && y < height - BEDROCK_ROWS - CAVERN_FLOOR_MARGIN
+                && cavern_cell(&cavern, x, y);
+            if roomy || gallery[index] {
+                canvas.set(x, y, Material::Empty);
+            }
+        }
+    }
+}
+
+fn gallery_cells(
+    terrain: &Terrain,
+    seed: u32,
+    (width, height): (i32, i32),
+    depth: i32,
+) -> Vec<bool> {
+    let margin = 2 * WARP_AMPLITUDE;
+    let coarse = |stage: u32| {
         Coarse::new(
             hash32(seed, stage, WARP_SALT),
             WARP_PERIOD,
@@ -144,39 +168,38 @@ pub(crate) fn carve(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
             height,
         )
     };
-    let (warp_x, warp_y) = (warp(1), warp(2));
-    let cavern = Coarse::new(
-        hash32(seed, 3, WARP_SALT),
-        CAVERN_PERIOD,
-        CAVERN_OCTAVES,
-        width,
-        height,
+    let (warp_x, warp_y) = (coarse(1), coarse(2));
+    let field = Coarse::new(
+        seed,
+        CAVE_PERIOD,
+        CAVE_OCTAVES,
+        width / CAVE_STRETCH_DIVISOR + margin,
+        height + margin,
     );
     let shift =
         |warp: &Coarse, x: i32, y: i32| WARP_AMPLITUDE + warp.sample(x, y) * WARP_AMPLITUDE / ONE;
-    let depth = CAVE_DEPTH_MIN + height / CAVE_DEPTH_DIVISOR;
-    let wet = wet_mask(canvas);
+    let mut gallery = vec![false; (width * height) as usize];
+    let mut beside = vec![0; height as usize];
     for x in 0..width {
-        let first = terrain.surface_at(x) + depth;
+        let first = (terrain.surface_at(x) + depth).clamp(0, height);
+        beside[..first as usize].fill(0);
+        let mut above = 0;
         for y in first..height - BEDROCK_ROWS {
-            if !matches!(canvas.get(x, y), Material::Dirt | Material::Rock) {
-                continue;
+            let column = x / CAVE_STRETCH_DIVISOR + shift(&warp_x, x, y);
+            let level = field.sample(column, y + shift(&warp_y, x, y));
+            let side = if level < 0 { -1 } else { 1 };
+            if side * above < 0 || side * beside[y as usize] < 0 {
+                for row in (y - CAVE_BOX_HEIGHT + 1).max(0)..=y {
+                    let from = (row * width + (x - CAVE_BOX_WIDTH / 2).max(0)) as usize;
+                    let to = (row * width + (x + CAVE_BOX_WIDTH / 2).min(width - 1)) as usize;
+                    gallery[from..=to].fill(true);
+                }
             }
-            if wet[(y * width + x) as usize] {
-                continue;
-            }
-            let roomy = y >= first + CAVERN_EXTRA_DEPTH
-                && y < height - BEDROCK_ROWS - CAVERN_FLOOR_MARGIN
-                && cavern_cell(&cavern, x, y);
-            let gallery = || {
-                let column = x / CAVE_STRETCH_DIVISOR + shift(&warp_x, x, y);
-                field.sample(column, y + shift(&warp_y, x, y)).abs() < CAVE_BAND
-            };
-            if roomy || gallery() {
-                canvas.set(x, y, Material::Empty);
-            }
+            above = side;
+            beside[y as usize] = side;
         }
     }
+    gallery
 }
 
 fn is_wet_source(canvas: &Canvas, x: i32, y: i32) -> bool {
@@ -200,7 +223,7 @@ fn window_has_flag(prefix: &[u32], index: usize, length: usize) -> bool {
     prefix[(index + WET_REACH + 1).min(length)] > prefix[index.saturating_sub(WET_REACH)]
 }
 
-fn wet_mask(canvas: &Canvas) -> Vec<bool> {
+pub(super) fn wet_mask(canvas: &Canvas) -> Vec<bool> {
     let (width, height) = (canvas.width() as usize, canvas.height() as usize);
     let mut flags: Vec<bool> = (0..width * height)
         .map(|index| is_wet_source(canvas, (index % width) as i32, (index / width) as i32))
@@ -284,25 +307,32 @@ fn gallery_anchors(canvas: &Canvas, terrain: &Terrain) -> Vec<(i32, i32)> {
         .collect()
 }
 
-struct Room {
-    left: i32,
-    right: i32,
-    top: i32,
-    bottom: i32,
+pub(super) struct Room {
+    pub(super) left: i32,
+    pub(super) right: i32,
+    pub(super) top: i32,
+    pub(super) bottom: i32,
 }
 
-struct Wall {
-    x: i32,
-    top: i32,
-    bottom: i32,
+pub(super) struct Wall {
+    pub(super) x: i32,
+    pub(super) top: i32,
+    pub(super) bottom: i32,
 }
 
-struct Route {
-    points: Vec<(i32, i32)>,
-    skip: Vec<bool>,
-    rooms: Vec<Room>,
-    walls: Vec<Wall>,
-    stepped: bool,
+pub(super) struct Route {
+    pub(super) points: Vec<(i32, i32)>,
+    pub(super) skip: Vec<bool>,
+    pub(super) rooms: Vec<Room>,
+    pub(super) walls: Vec<Wall>,
+    pub(super) stepped: bool,
+}
+
+impl Route {
+    pub(super) fn add(&mut self, point: (i32, i32), skip: bool) {
+        self.points.push(point);
+        self.skip.push(skip);
+    }
 }
 
 fn slope_points(from: (i32, i32), to: (i32, i32), seed: u32) -> Option<Vec<(i32, i32)>> {
@@ -433,11 +463,22 @@ fn skin_or_stone(material: Material) -> bool {
     matches!(material, Material::Grass | Material::Ice | Material::Sand)
 }
 
-struct Dig {
+pub(super) struct Dig {
+    gentle: bool,
     centers: Vec<(i32, i32)>,
     cells: Vec<Dug>,
     marks: Vec<usize>,
     kept: Vec<usize>,
+}
+
+impl Dig {
+    pub(super) fn changes(&self) -> impl Iterator<Item = ((i32, i32), Material)> {
+        self.cells.iter().map(|dug| ((dug.x, dug.y), dug.before))
+    }
+
+    pub(super) fn into_centers(self) -> Vec<(i32, i32)> {
+        self.centers
+    }
 }
 
 struct Dug {
@@ -468,7 +509,12 @@ fn carve_cell(
     let open = matches!(material, Material::Empty | Material::Dirt | Material::Rock)
         || (ramp && skin_or_stone(material));
     let covered = ramp || y >= terrain.surface_at(x) + COVER_ROWS;
-    if !open || !covered || wet[index] || canvas.kept[index] || material == Material::Empty {
+    if !open
+        || !covered
+        || wet[index]
+        || (canvas.kept[index] && dug.gentle)
+        || material == Material::Empty
+    {
         return;
     }
     canvas.set(x, y, Material::Empty);
@@ -584,7 +630,7 @@ fn crosses_works(canvas: &Canvas, (x, y): (i32, i32)) -> bool {
         .any(|column| (y - CAVE_BOX_HEIGHT + 1..=y + 1).any(|row| canvas.is_built(column, row)))
 }
 
-fn dig_route(
+pub(super) fn dig_route(
     canvas: &mut Canvas,
     terrain: &Terrain,
     wet: &[bool],
@@ -592,6 +638,7 @@ fn dig_route(
     ramp_points: usize,
 ) -> (Dig, bool) {
     let mut dug = Dig {
+        gentle: ramp_points > 0,
         centers: Vec::new(),
         cells: Vec::new(),
         marks: Vec::new(),
@@ -751,7 +798,7 @@ fn is_free_box(canvas: &Canvas, point: (i32, i32)) -> bool {
     })
 }
 
-fn undo(canvas: &mut Canvas, dug: &Dig) {
+pub(super) fn undo(canvas: &mut Canvas, dug: &Dig) {
     for cell in &dug.cells {
         canvas.set(cell.x, cell.y, cell.before);
     }
@@ -781,66 +828,6 @@ pub(super) fn reaches(canvas: &Canvas, from: (i32, i32), to: (i32, i32)) -> bool
         }
     }
     false
-}
-
-fn find_root(parents: &mut [usize], mut node: usize) -> usize {
-    while parents[node] != node {
-        parents[node] = parents[parents[node]];
-        node = parents[node];
-    }
-    node
-}
-
-fn link_galleries(
-    canvas: &mut Canvas,
-    terrain: &Terrain,
-    wet: &[bool],
-    anchors: &[(i32, i32)],
-    seed: u32,
-) -> (Vec<usize>, Vec<Vec<(i32, i32)>>) {
-    let mut routes = Vec::new();
-    let mut edges = Vec::new();
-    for (i, a) in anchors.iter().enumerate() {
-        let mut nearest: Vec<(i64, usize)> = anchors
-            .iter()
-            .enumerate()
-            .filter(|&(j, _)| j != i)
-            .map(|(j, b)| (link_cost(*a, *b), j))
-            .collect();
-        nearest.sort_unstable();
-        for &(cost, j) in nearest.iter().take(LINK_NEIGHBOURS) {
-            edges.push((cost, i.min(j), i.max(j)));
-        }
-    }
-    edges.sort_unstable();
-    edges.dedup();
-    let mut parents: Vec<usize> = (0..anchors.len()).collect();
-    let mut joined = 0;
-    for (_, i, j) in edges {
-        if joined + 1 >= anchors.len() {
-            break;
-        }
-        let (root_i, root_j) = (find_root(&mut parents, i), find_root(&mut parents, j));
-        if root_i == root_j {
-            continue;
-        }
-        let Some(route) = plan_route(anchors[i], anchors[j], hash32(seed, i as u32, j as u32))
-        else {
-            continue;
-        };
-        let (dug, intact) = dig_route(canvas, terrain, wet, &route, 0);
-        if intact && reaches(canvas, anchors[i], anchors[j]) {
-            parents[root_i] = root_j;
-            joined += 1;
-            routes.push(dug.centers.clone());
-        } else {
-            undo(canvas, &dug);
-        }
-    }
-    let roots = (0..anchors.len())
-        .map(|anchor| find_root(&mut parents, anchor))
-        .collect();
-    (roots, routes)
 }
 
 fn link_cost(a: (i32, i32), b: (i32, i32)) -> i64 {
@@ -949,7 +936,7 @@ pub(super) fn open_entrance(
     anchors: &[(i32, i32)],
     x: i32,
     seed: u32,
-) -> Option<(usize, (i32, i32))> {
+) -> Option<(i32, i32)> {
     let (route, ramp_points) = entrance_route(canvas, terrain, wet, anchors, x, seed)?;
     let (dug, intact) = dig_route(canvas, terrain, wet, &route, ramp_points);
     let target = route.points[route.points.len() - 1];
@@ -965,17 +952,16 @@ pub(super) fn open_entrance(
         .collect();
     harden_sand(canvas, &carved);
     terrain.routes.push(dug.centers.clone());
-    let index = terrain.entrances.len();
     terrain.entrances.push(Entrance {
+        mouth: route.points[0],
         bottom: route.points[ramp_points - 1],
-        galleries: Vec::new(),
     });
     if let Some((left, right)) = columns_of(&carved) {
         terrain
             .occupied
             .push((left - MOUTH_MARGIN, right + MOUTH_MARGIN));
     }
-    Some((index, target))
+    Some(target)
 }
 
 fn open_entrances(
@@ -985,32 +971,30 @@ fn open_entrances(
     anchors: &[(i32, i32)],
     seed: u32,
     taken: usize,
-) -> Vec<(usize, (i32, i32))> {
-    let mut targets = Vec::new();
+) {
+    let mut opened = 0;
     let (first, last) = terrain.inland;
     let span = last - first + 1;
     let count = (canvas.width() / ENTRANCE_PER_WIDTH).clamp(ENTRANCE_COUNT.0, ENTRANCE_COUNT.1);
     let kept = (count - taken as i32).max(1) as usize;
     for sector in 0..count {
-        if targets.len() >= kept {
+        if opened >= kept {
             break;
         }
         let from = first + span * sector / count;
         let to = first + span * (sector + 1) / count - 1;
-        for attempt in 0..ENTRANCE_ATTEMPTS {
+        let mut columns = (0..ENTRANCE_ATTEMPTS).map(|attempt| {
             let pick = hash32(
                 seed,
                 sector as u32 * ENTRANCE_ATTEMPTS + attempt,
                 ENTRANCE_SALT,
             );
-            let x = from + (pick % (to - from + 1).max(1) as u32) as i32;
-            if let Some(opened) = open_entrance(canvas, terrain, wet, anchors, x, seed) {
-                targets.push(opened);
-                break;
-            }
+            from + (pick % (to - from + 1).max(1) as u32) as i32
+        });
+        if columns.any(|x| open_entrance(canvas, terrain, wet, anchors, x, seed).is_some()) {
+            opened += 1;
         }
     }
-    targets
 }
 
 fn columns_of(cells: &[(i32, i32)]) -> Option<(i32, i32)> {
@@ -1044,32 +1028,131 @@ pub(crate) fn connect(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) {
             .iter()
             .any(|chamber| chamber.contains(x, y))
     });
-    let mut targets = open_entrances(canvas, terrain, &wet, &anchors, seed, rooms.len());
-    anchors.extend(rooms.iter().map(|&(_, anchor)| anchor));
-    targets.extend(rooms);
-    let (roots, routes) = link_galleries(canvas, terrain, &wet, &anchors, seed);
-    terrain.routes.extend(routes);
-    terrain.anchors = anchors.clone();
-    for (index, target) in targets {
-        let group = anchors
-            .iter()
-            .position(|&anchor| anchor == target)
-            .map(|position| roots[position]);
-        terrain.entrances[index].galleries = anchors
-            .iter()
-            .zip(&roots)
-            .filter(|&(_, &root)| Some(root) == group)
-            .map(|(&anchor, _)| anchor)
-            .collect();
+    open_entrances(canvas, terrain, &wet, &anchors, seed, rooms.len());
+    anchors.extend(rooms);
+    terrain.anchors = anchors;
+}
+
+pub(crate) fn settle(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) -> usize {
+    level_floors(canvas, terrain);
+    let walk = depths::link(canvas, terrain);
+    canvas.passage = walk.passage(canvas);
+    speleothems(canvas, terrain, seed);
+    let walk = walk::fill_traps(canvas, terrain);
+    terrain.filled_caves = fill_isolated(canvas, terrain, &walk);
+    terrain.anchors.retain(|&anchor| walk.passes(anchor));
+    terrain
+        .routes
+        .retain(|route| route.iter().any(|&point| walk.passes(point)));
+    walk.sealed_percent(canvas, terrain)
+}
+
+pub(super) struct Crumbs {
+    seen: Vec<u32>,
+    mark: u32,
+}
+
+impl Crumbs {
+    pub(super) fn new(canvas: &Canvas) -> Crumbs {
+        Crumbs {
+            seen: vec![0; canvas.cells.len()],
+            mark: 0,
+        }
+    }
+
+    fn cluster(&mut self, canvas: &Canvas, start: (i32, i32), since: u32) -> Vec<(i32, i32)> {
+        self.mark += 1;
+        let mut cluster = vec![start];
+        let mut head = 0;
+        if let Some(index) = canvas.index(start.0, start.1) {
+            self.seen[index] = self.mark;
+        }
+        while head < cluster.len() {
+            let (x, y) = cluster[head];
+            head += 1;
+            for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                let Some(next) = canvas.index(nx, ny) else {
+                    return Vec::new();
+                };
+                if !is_firm(canvas.cells[next]) || self.seen[next] == self.mark {
+                    continue;
+                }
+                let held = canvas.cells[next] == Material::Bedrock || self.seen[next] > since;
+                if held || cluster.len() > CLUSTER_FALL {
+                    return Vec::new();
+                }
+                self.seen[next] = self.mark;
+                cluster.push((nx, ny));
+            }
+        }
+        cluster
+    }
+
+    pub(super) fn drop_all(&mut self, canvas: &mut Canvas) -> bool {
+        let since = self.mark;
+        let mut dropped = false;
+        for y in 1..canvas.height() - BEDROCK_ROWS {
+            for x in 1..canvas.width() - 1 {
+                let index = (y * canvas.width() + x) as usize;
+                if self.seen[index] > since
+                    || !is_firm(canvas.cells[index])
+                    || is_firm(canvas.get(x - 1, y))
+                    || is_firm(canvas.get(x, y - 1))
+                {
+                    continue;
+                }
+                for (cx, cy) in self.cluster(canvas, (x, y), since) {
+                    canvas.set(cx, cy, Material::Empty);
+                    dropped = true;
+                }
+            }
+        }
+        dropped
+    }
+
+    pub(super) fn drop_around(
+        &mut self,
+        canvas: &mut Canvas,
+        dug: &mut Dig,
+        spare_kept: bool,
+    ) -> bool {
+        let since = self.mark;
+        for slot in 0..dug.cells.len() {
+            let (x, y) = (dug.cells[slot].x, dug.cells[slot].y);
+            if is_firm(canvas.get(x, y)) {
+                continue;
+            }
+            for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                let Some(next) = canvas.index(nx, ny) else {
+                    continue;
+                };
+                if !is_firm(canvas.cells[next]) || self.seen[next] > since {
+                    continue;
+                }
+                for (cx, cy) in self.cluster(canvas, (nx, ny), since) {
+                    let kept = canvas.index(cx, cy).is_some_and(|index| canvas.kept[index]);
+                    if spare_kept && kept {
+                        return false;
+                    }
+                    dug.cells.push(Dug {
+                        x: cx,
+                        y: cy,
+                        before: canvas.get(cx, cy),
+                        ramp: false,
+                    });
+                    canvas.set(cx, cy, Material::Empty);
+                }
+            }
+        }
+        true
     }
 }
 
-pub(crate) fn settle(canvas: &mut Canvas, terrain: &mut Terrain) {
-    level_floors(canvas, terrain);
-    terrain.filled_caves = fill_isolated(canvas, terrain);
+pub(super) fn is_firm(material: Material) -> bool {
+    matches!(material.kind(), MaterialKind::Static | MaterialKind::Powder)
 }
 
-fn level_floors(canvas: &mut Canvas, terrain: &Terrain) {
+pub(super) fn level_floors(canvas: &mut Canvas, terrain: &Terrain) {
     let (width, height) = (canvas.width(), canvas.height());
     let soil = soil_base(height);
     for _ in 0..LEVEL_SWEEPS {
@@ -1119,91 +1202,7 @@ fn level_floors(canvas: &mut Canvas, terrain: &Terrain) {
     }
 }
 
-pub(super) fn unit_fits(canvas: &Canvas, x: i32, y: i32) -> bool {
-    let reach = crate::tuning::UNIT_WIDTH / 2;
-    let rows = crate::tuning::UNIT_HEIGHT - 1;
-    (x - reach..=x + reach)
-        .all(|column| (y - rows..=y).all(|row| canvas.get(column, row) == Material::Empty))
-}
-
-fn unit_stands(canvas: &Canvas, x: i32, y: i32) -> bool {
-    let reach = crate::tuning::UNIT_WIDTH / 2;
-    unit_fits(canvas, x, y)
-        && (x - reach..=x + reach).any(|column| is_solid(canvas.get(column, y + 1)))
-}
-
-fn wall_rows(canvas: &Canvas, column: i32, y: i32) -> i32 {
-    let rows = crate::tuning::UNIT_HEIGHT - 1;
-    (y - rows..=y)
-        .filter(|&row| is_solid(canvas.get(column, row)))
-        .count() as i32
-}
-
-fn unit_moves(canvas: &Canvas, (x, y): (i32, i32)) -> Vec<(i32, i32)> {
-    use crate::tuning::{MAX_STEP_UP, UNIT_HEIGHT, UNIT_WIDTH};
-    let mut moves = Vec::new();
-    for side in [-1, 1] {
-        let column = x + side;
-        if let Some(row) = (y - MAX_STEP_UP..=y).find(|&row| {
-            unit_stands(canvas, column, row) && (row..=y).all(|clear| unit_fits(canvas, x, clear))
-        }) {
-            moves.push((column, row));
-        } else if unit_fits(canvas, column, y)
-            && let Some(row) =
-                (y + 1..=y + SAFE_FALL_ROWS).find(|&row| unit_stands(canvas, column, row))
-            && (y..=row).all(|clear| unit_fits(canvas, column, clear))
-        {
-            moves.push((column, row));
-        }
-        let wall = x + side * (UNIT_WIDTH / 2 + 1);
-        if wall_rows(canvas, wall, y) < (UNIT_HEIGHT + 1) / 2 {
-            continue;
-        }
-        let mut feet = y;
-        while feet > y - CLIMB_LIMIT
-            && unit_fits(canvas, x, feet - 1)
-            && wall_rows(canvas, wall, feet - 1) >= (UNIT_HEIGHT + 1) / 2
-        {
-            feet -= 1;
-            if let Some(row) = (feet - MAX_STEP_UP..=feet)
-                .rev()
-                .find(|&row| unit_fits(canvas, column, row))
-                && unit_stands(canvas, column, row)
-            {
-                moves.push((column, row));
-                break;
-            }
-        }
-    }
-    moves
-}
-
-pub(super) fn walkable_cells(canvas: &Canvas, terrain: &Terrain) -> Vec<bool> {
-    let (width, height) = (canvas.width(), canvas.height());
-    let mut visited = vec![false; (width * height) as usize];
-    let mut queue = std::collections::VecDeque::new();
-    for entrance in &terrain.entrances {
-        let (x, y) = entrance.bottom;
-        if let Some(row) = (y..=y + SAFE_FALL_ROWS).find(|&row| unit_stands(canvas, x, row))
-            && !visited[(row * width + x) as usize]
-        {
-            visited[(row * width + x) as usize] = true;
-            queue.push_back((x, row));
-        }
-    }
-    while let Some(at) = queue.pop_front() {
-        for next in unit_moves(canvas, at) {
-            let index = (next.1 * width + next.0) as usize;
-            if next.0 >= 0 && next.0 < width && next.1 < height && !visited[index] {
-                visited[index] = true;
-                queue.push_back(next);
-            }
-        }
-    }
-    visited
-}
-
-fn fill_isolated(canvas: &mut Canvas, terrain: &Terrain) -> usize {
+pub(super) fn fill_isolated(canvas: &mut Canvas, terrain: &Terrain, walk: &Walk) -> usize {
     let (width, height) = (canvas.width(), canvas.height());
     let index = |x: i32, y: i32| (y * width + x) as usize;
     let underground = |canvas: &Canvas, x: i32, y: i32| {
@@ -1211,7 +1210,6 @@ fn fill_isolated(canvas: &mut Canvas, terrain: &Terrain) -> usize {
             && y > terrain.surface_at(x) + ROOF_CLEARANCE
             && !canvas.is_built(x, y)
     };
-    let walkable = walkable_cells(canvas, terrain);
     let mut marked = vec![false; (width * height) as usize];
     let mut stack: Vec<(i32, i32)> = Vec::new();
     let soil = soil_base(height);
@@ -1236,7 +1234,7 @@ fn fill_isolated(canvas: &mut Canvas, terrain: &Terrain) -> usize {
             let rows = crate::tuning::UNIT_HEIGHT - 1;
             if cells
                 .iter()
-                .any(|&(cx, cy)| cy + rows < height && walkable[index(cx, cy)])
+                .any(|&(cx, cy)| cy + rows < height && walk.stands(canvas, (cx, cy)))
             {
                 continue;
             }
@@ -1426,6 +1424,13 @@ fn hang_stalactite(canvas: &mut Canvas, seed: u32, x: i32, y: i32, room: i32) {
             1 => (x, x + 1),
             _ => (x, x),
         };
+        if (left..=right).any(|column| {
+            canvas
+                .index(column, y + row)
+                .is_some_and(|index| canvas.passage[index] != Sweep::Clear)
+        }) {
+            break;
+        }
         for column in left..=right {
             place_speleothem(canvas, column, y + row, material);
         }
@@ -1435,6 +1440,19 @@ fn hang_stalactite(canvas: &mut Canvas, seed: u32, x: i32, y: i32, room: i32) {
 fn raise_stalagmite(canvas: &mut Canvas, seed: u32, x: i32, y: i32) {
     let spread = (crate::tuning::MAX_STEP_UP - STALAGMITE_HEIGHT_MIN + 1) as u32;
     let height = STALAGMITE_HEIGHT_MIN + (hash32(seed, x as u32, y as u32) % spread) as i32;
+    let level = (x - STALAGMITE_LEVEL..=x + STALAGMITE_LEVEL).all(|column| {
+        canvas.get(column, y - 1) == Material::Empty && is_solid(canvas.get(column, y + 2))
+    });
+    let flown = (x - 1..=x + 1).any(|column| {
+        (y - height + 1..=y).any(|row| {
+            canvas
+                .index(column, row)
+                .is_some_and(|index| canvas.passage[index] == Sweep::Flown)
+        })
+    });
+    if !level || flown {
+        return;
+    }
     for row in 0..height {
         let reach = i32::from(row + 1 < height);
         for column in x - reach..=x + reach {
@@ -1443,7 +1461,7 @@ fn raise_stalagmite(canvas: &mut Canvas, seed: u32, x: i32, y: i32) {
     }
 }
 
-pub(crate) fn speleothems(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) {
+pub(super) fn speleothems(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) {
     let (width, height) = (canvas.width(), canvas.height());
     let hanging = hash32(seed, 0, STALACTITE_SALT);
     let standing = hash32(seed, 0, STALAGMITE_SALT);
@@ -1464,7 +1482,7 @@ pub(crate) fn speleothems(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32)
                 if room >= unit + STALACTITE_ROOM {
                     hang_stalactite(canvas, hanging, x, y, room);
                     last_stalactite = x;
-                    terrain.stalactites += 1;
+                    terrain.stalactites.push((x, y));
                 }
             }
             if x - last_stalagmite >= STALAGMITE_GAP
@@ -1478,6 +1496,7 @@ pub(crate) fn speleothems(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32)
                 if room >= unit + STALAGMITE_ROOM {
                     raise_stalagmite(canvas, standing, x, y);
                     last_stalagmite = x;
+                    terrain.stalagmites.push((x, y));
                 }
             }
         }
@@ -1593,7 +1612,8 @@ pub(super) mod tests {
             inland: (0, FLAT_WIDTH - 1),
             entrances: Vec::new(),
             filled_caves: 0,
-            stalactites: 0,
+            stalactites: Vec::new(),
+            stalagmites: Vec::new(),
             anchors: Vec::new(),
             routes: Vec::new(),
             chambers: Vec::new(),
@@ -1629,6 +1649,13 @@ pub(super) mod tests {
 
     fn connected(canvas: &Canvas, from: (i32, i32), to: (i32, i32)) -> bool {
         reaches(canvas, from, to)
+    }
+
+    fn opened(mut canvas: Canvas) -> (Canvas, Terrain) {
+        let mut terrain = flat_terrain(Biome::Temperate);
+        connect(&mut canvas, &mut terrain, 5);
+        settle(&mut canvas, &mut terrain, 5);
+        (canvas, terrain)
     }
 
     fn in_free_box(canvas: &Canvas, x: i32, y: i32) -> bool {
@@ -1749,27 +1776,26 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn connect_links_two_separate_caves() {
+    fn settling_links_two_separate_caves() {
         let mut canvas = flat_canvas(Material::Dirt);
         hollow_out(&mut canvas, 30, 90, 20, 14);
         hollow_out(&mut canvas, 170, 70, 20, 14);
-        let terrain = flat_terrain(Biome::Temperate);
-        let wet = wet_mask(&canvas);
-        let anchors = gallery_anchors(&canvas, &terrain);
+        let anchors = gallery_anchors(&canvas, &flat_terrain(Biome::Temperate));
         assert_eq!(anchors.len(), 2);
         assert!(!connected(&canvas, anchors[0], anchors[1]));
-        link_galleries(&mut canvas, &terrain, &wet, &anchors, 5);
+        let (canvas, terrain) = opened(canvas);
+        assert_eq!(terrain.anchors, anchors);
         assert!(connected(&canvas, anchors[0], anchors[1]));
     }
 
     #[test]
-    fn small_pockets_are_not_linked() {
+    fn pockets_too_small_for_a_unit_are_filled() {
         let mut canvas = flat_canvas(Material::Dirt);
         hollow_out(&mut canvas, 30, 90, 20, 14);
         hollow_out(&mut canvas, 170, 90, 4, 4);
-        let mut terrain = flat_terrain(Biome::Temperate);
-        connect(&mut canvas, &mut terrain, 5);
-        assert!(!connected(&canvas, (40, 103), (171, 93)));
+        let (canvas, terrain) = opened(canvas);
+        assert!(terrain.filled_caves > 0);
+        assert_ne!(canvas.get(171, 92), Material::Empty);
     }
 
     #[test]
@@ -1785,24 +1811,21 @@ pub(super) mod tests {
             }
         }
         let before = canvas.cells.clone();
-        let mut terrain = flat_terrain(Biome::Temperate);
-        connect(&mut canvas, &mut terrain, 5);
+        let (canvas, terrain) = opened(canvas);
+        assert_eq!(terrain.anchors.len(), 2);
         let reach = WET_REACH as i32;
-        let mut opened = 0;
         for x in 0..FLAT_WIDTH {
             for y in 0..FLAT_HEIGHT {
                 let index = (y * FLAT_WIDTH + x) as usize;
                 if before[index] == Material::Empty || canvas.get(x, y) != Material::Empty {
                     continue;
                 }
-                opened += 1;
                 let close = water
                     .iter()
                     .any(|&(wx, wy)| (wx - x).abs() <= reach && (wy - y).abs() <= reach);
                 assert!(!close, "{x},{y}");
             }
         }
-        assert!(opened > 0);
     }
 
     #[test]
@@ -1812,13 +1835,17 @@ pub(super) mod tests {
         hollow_out(&mut canvas, 170, 60, 20, 14);
         hollow_out(&mut canvas, 100, 100, 20, 14);
         let before = canvas.cells.clone();
-        let terrain = flat_terrain(Biome::Temperate);
-        let wet = wet_mask(&canvas);
-        let anchors = gallery_anchors(&canvas, &terrain);
-        assert_eq!(anchors.len(), 3);
-        link_galleries(&mut canvas, &terrain, &wet, &anchors, 9);
+        let (canvas, terrain) = opened(canvas);
+        assert_eq!(terrain.anchors.len(), 3);
+        let on_a_ramp = |x: i32| {
+            terrain.entrances.iter().any(|entrance| {
+                let (mouth, bottom) = (entrance.mouth.0, entrance.bottom.0);
+                (mouth.min(bottom) - CAVE_BOX_WIDTH..=mouth.max(bottom) + CAVE_BOX_WIDTH)
+                    .contains(&x)
+            })
+        };
         let mut opened = 0;
-        for x in 0..FLAT_WIDTH {
+        for x in (0..FLAT_WIDTH).filter(|&x| !on_a_ramp(x)) {
             for y in 0..FLAT_HEIGHT {
                 let index = (y * FLAT_WIDTH + x) as usize;
                 if before[index] != Material::Empty && canvas.get(x, y) == Material::Empty {
@@ -1945,7 +1972,8 @@ pub(super) mod tests {
         let (mut canvas, mut terrain) = cavern_floor();
         let before = canvas.cells.clone();
         speleothems(&mut canvas, &mut terrain, 11);
-        assert!(terrain.stalactites > 0);
+        assert!(!terrain.stalactites.is_empty());
+        assert!(!terrain.stalagmites.is_empty());
         let mut standing = 0;
         for x in 20..220 {
             let hanging = (70..110)
@@ -1992,7 +2020,7 @@ pub(super) mod tests {
         map: &Map,
         tally: &mut Tally,
     ) {
-        tally.decorated += u64::from(map.terrain.stalactites > 0);
+        tally.decorated += u64::from(!map.terrain.stalactites.is_empty());
     }
 
     pub(in crate::mapgen) fn stalactites_are_common(tally: &Tally) {
