@@ -1,5 +1,8 @@
-use sf_core::IRect;
-use sf_sim::{CLUSTER_DESTROY, CLUSTER_FALL, Cell, Material, NodeClass, World};
+use proptest::prelude::*;
+use sf_core::{IRect, hash32};
+use sf_sim::{
+    CLUSTER_DESTROY, CLUSTER_FALL, Cell, Cluster, Material, MaterialKind, NodeClass, World,
+};
 
 fn fill(world: &mut World, rect: IRect, mat: Material) {
     for y in rect.min_y..=rect.max_y {
@@ -29,6 +32,110 @@ fn ground(world: &mut World) {
         IRect::new(0, height - 6, width - 1, height - 1),
         Material::Rock,
     );
+}
+
+fn scattered(width: i32, height: i32, seed: u32) -> World {
+    let mut world = World::new(width, height, 13);
+    for y in 0..height {
+        for x in 0..width {
+            let mat = match hash32(x as u32, y as u32, seed) % 10 {
+                0..=3 => Material::Empty,
+                4 => Material::Water,
+                5 => Material::Sand,
+                6 | 7 => Material::Dirt,
+                8 => Material::Wood,
+                _ if hash32(y as u32, x as u32, seed).is_multiple_of(40) => Material::Bedrock,
+                _ => Material::Rock,
+            };
+            world.place(x, y, mat);
+        }
+    }
+    world
+}
+
+fn flood_fill(world: &World, region: IRect) -> Vec<Cluster> {
+    let region = region.intersect(&world.bounds());
+    let solid = |x: i32, y: i32| {
+        matches!(
+            world.material(x, y).kind(),
+            MaterialKind::Static | MaterialKind::Powder
+        )
+    };
+    let mut visited = vec![false; (world.width() * world.height()) as usize];
+    let mut clusters = Vec::new();
+    for start_y in region.min_y..=region.max_y {
+        for start_x in region.min_x..=region.max_x {
+            let start = (start_y * world.width() + start_x) as usize;
+            if visited[start] || !solid(start_x, start_y) {
+                continue;
+            }
+            visited[start] = true;
+            let mut cluster = Cluster {
+                cells: 0,
+                bounds: IRect::EMPTY,
+                anchored: false,
+            };
+            let mut pending = vec![(start_x, start_y)];
+            while let Some((x, y)) = pending.pop() {
+                let mat = world.material(x, y);
+                let on_edge = x == region.min_x
+                    || x == region.max_x
+                    || y == region.min_y
+                    || y == region.max_y;
+                cluster.cells += 1;
+                cluster.bounds.include(x, y);
+                cluster.anchored |= on_edge || mat == Material::Body || mat.props().hardness == 255;
+                for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+                    if !region.contains(nx, ny) {
+                        continue;
+                    }
+                    let index = (ny * world.width() + nx) as usize;
+                    if !visited[index] && solid(nx, ny) {
+                        visited[index] = true;
+                        pending.push((nx, ny));
+                    }
+                }
+            }
+            clusters.push(cluster);
+        }
+    }
+    clusters
+}
+
+fn ordered(mut clusters: Vec<Cluster>) -> Vec<Cluster> {
+    clusters.sort_by_key(|cluster| {
+        (
+            cluster.bounds.min_y,
+            cluster.bounds.min_x,
+            cluster.bounds.max_y,
+            cluster.bounds.max_x,
+            cluster.cells,
+            cluster.anchored,
+        )
+    });
+    clusters
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+
+    #[test]
+    fn clusters_match_a_flood_fill_on_random_worlds(
+        width in 1i32..=70,
+        height in 1i32..=50,
+        seed in any::<u32>(),
+        left in -12i32..60,
+        top in -12i32..40,
+        region_width in 1i32..90,
+        region_height in 1i32..70,
+    ) {
+        let world = scattered(width, height, seed);
+        let region = IRect::from_pos_size(left, top, region_width, region_height);
+        prop_assert_eq!(
+            ordered(world.clusters(region)),
+            ordered(flood_fill(&world, region))
+        );
+    }
 }
 
 #[test]

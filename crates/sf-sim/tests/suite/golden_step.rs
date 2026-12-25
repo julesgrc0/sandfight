@@ -1,10 +1,12 @@
-use sf_sim::scenes::idle_terrain;
+use sf_core::hash32;
+use sf_sim::scenes::{busy_scene, idle_terrain};
 use sf_sim::{Material, World};
 
 const WIDTH: i32 = 640;
 const HEIGHT: i32 = 360;
 const SEED: u64 = 1;
 const TICKS: usize = 600;
+const CHECKPOINTS: [usize; 4] = [1, 10, 60, 600];
 
 fn fill(world: &mut World, min_x: i32, min_y: i32, max_x: i32, max_y: i32, mat: Material) {
     for y in min_y..=max_y {
@@ -47,6 +49,29 @@ fn run(mut world: World) -> u64 {
     world.checksum()
 }
 
+fn trail(mut world: World, disturb: impl Fn(&mut World, usize)) -> Vec<u64> {
+    let mut checksums = Vec::new();
+    for tick in 1..=CHECKPOINTS[CHECKPOINTS.len() - 1] {
+        disturb(&mut world, tick);
+        world.step();
+        if CHECKPOINTS.contains(&tick) {
+            checksums.push(world.checksum());
+        }
+    }
+    checksums
+}
+
+fn patchwork(width: i32, height: i32, seed: u32) -> World {
+    let mut world = World::new(width, height, SEED);
+    for y in 0..height {
+        for x in 0..width {
+            let pick = hash32(x as u32, y as u32, seed) as usize % Material::COUNT;
+            world.place(x, y, Material::ALL[pick]);
+        }
+    }
+    world
+}
+
 #[test]
 fn idle_scene_matches_golden_checksum() {
     assert_eq!(run(idle()), 14951566394714230139);
@@ -60,4 +85,48 @@ fn sand_scene_matches_golden_checksum() {
 #[test]
 fn liquid_scene_matches_golden_checksum() {
     assert_eq!(run(liquids()), 5726440761395011934);
+}
+
+#[test]
+fn busy_scene_matches_golden_checksums() {
+    assert_eq!(
+        trail(busy_scene(SEED), |_, _| {}),
+        [
+            191905093643227569,
+            17225650633244639200,
+            7829655365126728275,
+            9498921791269165606
+        ]
+    );
+}
+
+#[test]
+fn bombed_scene_matches_golden_checksums() {
+    let bombed = trail(busy_scene(7), |world, tick| {
+        if tick % 20 == 0 {
+            world.explode((tick * 37 % 480) as i32, (tick * 53 % 270) as i32, 12);
+        }
+    });
+    assert_eq!(
+        bombed,
+        [
+            17124558794057362725,
+            17994648647306850773,
+            7851245114649306523,
+            6739497821649031752
+        ]
+    );
+}
+
+#[test]
+fn patchwork_of_every_material_matches_golden_checksums() {
+    assert_eq!(
+        trail(patchwork(203, 131, 5), |_, _| {}),
+        [
+            7056152588677291731,
+            2526916456886268031,
+            9272374197397059158,
+            3177731319044155848
+        ]
+    );
 }
