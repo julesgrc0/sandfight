@@ -156,17 +156,18 @@ Mesuré sur une machine virtuelle Linux avec `cargo run --release -p sf-profile 
 
 Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, compilation comprise. Médiane de 3 passages après une modification, 1 passage pour les autres lignes. "Avant" : `cargo test --workspace`, `cargo xtask ci` en série et un worktree neuf.
 
-| Situation | Avant | Après | Commande |
-| --- | --- | --- | --- |
-| `sf-app` modifiée, tous les tests touchés | 210 s | 6,3 s | `cargo xtask test` |
-| `sf-sim` modifiée, tests rapides | 214 à 220 s | 11,2 s | `cargo xtask test --quick` |
-| `sf-game` modifiée, tests rapides | 214 à 220 s | 13,6 s | `cargo xtask test --quick` |
-| rien de modifié | 204 s | 1,3 s | `cargo xtask test` |
-| suite complète, déjà compilée | 204 s | 33,3 s | `cargo xtask test --no-cache` |
-| CI locale, `sf-app` modifiée | 228 s (somme des étapes) | 13,4 s | `cargo xtask ci` |
-| espace de travail neuf, à compiler | 362 s | 139 s | `cargo xtask slot refresh` |
-| espace de travail déjà préparé | 362 s | 0,1 s | `cargo xtask slot open <branche>` |
-| version web, `sf-app` modifiée | 35 s (release) | 3,0 s (dev) | `cargo xtask web` |
+| Situation | Avant | De l'enregistrement au verdict | De la commande au verdict | Commande |
+| --- | --- | --- | --- | --- |
+| `sf-app` modifiée, tous les tests touchés | 210 s | 6,3 s | non mesuré | `cargo xtask test` |
+| `sf-sim` modifiée, tests rapides | 214 à 220 s | 11,2 s | non mesuré | `cargo xtask test --quick` |
+| `sf-game` modifiée, tests rapides | 214 à 220 s | 13,6 s | non mesuré | `cargo xtask test --quick` |
+| `sf-game` modifiée, tous les tests | non mesuré | non mesuré | non mesuré | `cargo xtask test` |
+| rien de modifié | 204 s | 1,3 s | non mesuré | `cargo xtask test` |
+| suite complète, déjà compilée | 204 s | 33,3 s | non mesuré | `cargo xtask test --no-cache` |
+| CI locale, `sf-app` modifiée | 228 s (somme des étapes) | 13,4 s | non mesuré | `cargo xtask ci` |
+| espace de travail neuf, à compiler | 362 s | 139 s | non mesuré | `cargo xtask slot refresh` |
+| espace de travail déjà préparé | 362 s | 0,1 s | non mesuré | `cargo xtask slot open <branche>` |
+| version web, `sf-app` modifiée | 35 s (release) | 3,0 s (dev) | non mesuré | `cargo xtask web` |
 
 - Dans un espace qui vient d'être préparé, les premiers tests rapides prennent 7,7 s et les tests lents 28 s de plus. Ensuite, seuls les binaires touchés sont relancés.
 - Quand rien n'a changé, la seconde restante vient des tests de `xtask`, toujours relancés.
