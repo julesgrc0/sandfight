@@ -2,7 +2,7 @@
 
 cd "$(dirname "$0")/.." || exit 0
 
-BUDGET=${SANDFIGHT_CLOUD_BUDGET:-270}
+BUDGET=${SANDFIGHT_CLOUD_BUDGET:-240}
 STARTED=$SECONDS
 LOGS=$(mktemp -d)
 PATH="$HOME/.cargo/bin:$HOME/.bun/bin:$PATH"

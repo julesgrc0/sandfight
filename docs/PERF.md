@@ -155,44 +155,66 @@ Mesuré sur une machine virtuelle Linux avec `cargo run --release -p sf-profile 
 
 ### Boucles de développement
 
-Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, compilation comprise. Médiane de 3 passages après une modification, 1 passage pour les autres lignes. "Avant" : `cargo test --workspace`, `cargo xtask ci` en série et un worktree neuf.
+Machine virtuelle Linux à 4 coeurs de 2,3 GHz (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, compilation comprise. "Avant" est main à ab26746. Avant et après sont mesurés en alternance, la même nuit, médiane de 3 passages (un seul pour l'espace neuf d'avant). La modification est une ligne en tête de `battle_frame` (`sf-app`), `visit` (`sf-sim`) ou `Game::step` (`sf-game`), des fonctions au coeur de leur crate.
+
+Un résident vérifie chaque enregistrement (section "Tests et vérification continue" de [ARCHITECTURE](ARCHITECTURE.md)). Il y a donc deux temps : de l'enregistrement au verdict, quand la commande part en même temps que l'enregistrement, et de la commande au verdict, quand elle part une fois que le résident a fini.
 
 | Situation | Avant | De l'enregistrement au verdict | De la commande au verdict | Commande |
 | --- | --- | --- | --- | --- |
-| `sf-app` modifiée, tous les tests touchés | 210 s | 6,3 s | non mesuré | `cargo xtask test` |
-| `sf-sim` modifiée, tests rapides | 214 à 220 s | 11,2 s | non mesuré | `cargo xtask test --quick` |
-| `sf-game` modifiée, tests rapides | 214 à 220 s | 13,6 s | non mesuré | `cargo xtask test --quick` |
-| `sf-game` modifiée, tous les tests | non mesuré | non mesuré | non mesuré | `cargo xtask test` |
-| rien de modifié | 204 s | 1,3 s | non mesuré | `cargo xtask test` |
-| suite complète, déjà compilée | 204 s | 33,3 s | non mesuré | `cargo xtask test --no-cache` |
-| CI locale, `sf-app` modifiée | 228 s (somme des étapes) | 13,4 s | non mesuré | `cargo xtask ci` |
-| espace de travail neuf, à compiler | 362 s | 139 s | non mesuré | `cargo xtask slot refresh` |
-| espace de travail déjà préparé | 362 s | 0,1 s | non mesuré | `cargo xtask slot open <branche>` |
-| version web, `sf-app` modifiée | 35 s (release) | 3,0 s (dev) | non mesuré | `cargo xtask web` |
+| `sf-app` modifiée, tous les tests touchés | 9,9 s | 2,5 s | 0,07 s | `cargo xtask test` |
+| `sf-sim` modifiée, tests rapides | 15,2 s | 12,5 s | 0,07 s | `cargo xtask test --quick` |
+| `sf-game` modifiée, tests rapides | 20,0 s | 11,7 s | 0,07 s | `cargo xtask test --quick` |
+| `sf-game` modifiée, tous les tests | 51,1 s | 31,5 s | 0,07 s | `cargo xtask test` |
+| rien de modifié | 1,7 s | 0,07 s | 0,07 s | `cargo xtask test` |
+| suite complète, déjà compilée | 43,2 s | 39,6 s | - | `cargo xtask test --no-cache` |
+| CI locale, `sf-app` modifiée | 14,4 s | 5,4 s | 0,07 s | `cargo xtask ci` |
+| espace de travail neuf, compilé et vérifié | 124 s | 0,8 s | - | `cargo xtask slot open <branche>` puis `cargo xtask test` |
+| espace de travail déjà préparé | 0,2 s | 0,09 s | - | `cargo xtask slot open <branche>` |
+| quatre agents à la fois, quatre espaces | 58 s | 31 s | 0,16 s | `cargo xtask test`, `--quick` pour `sf-game` et `sf-sim` |
+| version web, `sf-app` modifiée | 3,3 s | 2,9 s | - | `cargo xtask web` |
 
-- Dans un espace qui vient d'être préparé, les premiers tests rapides prennent 7,7 s et les tests lents 28 s de plus. Ensuite, seuls les binaires touchés sont relancés.
-- Quand rien n'a changé, la seconde restante vient des tests de `xtask`, toujours relancés.
-- Mesuré avec 1819 tests. La suite en compte 2138 depuis l'arrivée des nouveaux bots, soit un tiers de calcul en plus.
-- Les tests les plus longs, `every_weapon` (19 s) et `island` (17 s), bornent la durée de la suite complète.
+| Situation | Facteur dès l'enregistrement | Facteur dès la commande | Ce qui borne le premier temps |
+| --- | --- | --- | --- |
+| `sf-app` modifiée, tous les tests touchés | 3,9 | 135 | rustc sur une ligne de `sf-app`, 2,2 s sur un seul coeur |
+| `sf-sim` modifiée, tests rapides | 1,2 | 208 | 47 s de calcul, donc 11,9 s sur 4 coeurs |
+| `sf-game` modifiée, tests rapides | 1,7 | 280 | 43 s de calcul, donc 10,7 s |
+| `sf-game` modifiée, tous les tests | 1,6 | 700 | 102 s de calcul, donc 25,6 s |
+| rien de modifié | 24 | 24 | `cargo run` et rustup, 0,067 s ; le programme seul répond en 0,004 s |
+| suite complète, déjà compilée | 1,1 | - | 151 s de calcul, donc 37,8 s |
+| CI locale, `sf-app` modifiée | 2,7 | 206 | rustc, puis clippy |
+| espace de travail neuf, compilé et vérifié | 155 | - | |
+| quatre agents à la fois, quatre espaces | 1,9 | 360 | le calcul des quatre sur 4 coeurs |
+| version web, `sf-app` modifiée | 1,1 | - | rustc et l'édition de liens d'emscripten, 2,6 s ; `cargo xtask web --watch` reconstruit sans commande |
+
+- Le second temps suppose que le résident a eu le premier pour travailler. Un agent qui modifie et teste dans la même commande attend le premier : d'où la consigne de lancer la commande à part.
+- `cargo xtask web --watch` : 4,9 s entre le fichier enregistré et la page rechargée, sans commande à lancer (relevé de la vague 2).
+- Un espace neuf copie par liens le `target` le plus proche : 0,3 s pour 3 Go, 9,5 s pour un `target` de 14 Go gonflé par une journée de travail. La première modification de `sf-app` y prend 9,7 s au lieu de 2,5, une fois par crate : le cache incrémental de rustc dépend du dossier.
+- `sf-sim` et `sf-game` gagnent peu dès l'enregistrement parce que la modification mesurée touche vraiment presque tous leurs tests. Une fonction de `sf-app` en relance 7 à 134 sur 2480.
+- La suite compte 2480 tests, contre 2147 à ab26746. Ce chantier n'a retiré aucun test du jeu ; les 18 tests de l'ancien lanceur sont partis avec lui, remplacés par 102 pour le nouveau et le résident.
+- La sélection par test lit des fichiers objets ELF, donc sous Linux seulement. Sous macOS et Windows, la clé couvre le binaire de tests entier ; le résident y marche aussi.
 - Rendu en build de développement (`--bench-graphics 1` sous Xvfb, rendu logiciel) : image moyenne 5 % plus courte en mode libre, envoi du terrain de 0,006 à 0,001 ms par image.
 
 ### Intégration continue
 
-Relevé sur GitHub, dépôt public (Linux à 4 coeurs), caches chauds. "Avant" : médiane de 3 passages, tout était lancé à chaque poussée. "Après" : 2 passages.
+Relevé sur GitHub, dépôt public (Linux à 4 coeurs), caches chauds. "Avant" : ab26746, médiane de 3 passages. "Après" : la pull request de ce chantier.
 
-| Contrôle | Avant | Après | Quand, désormais |
+| Contrôle | Avant | Après | Quand |
 | --- | --- | --- | --- |
-| `linux` | 370 s | 216 et 244 s | chaque poussée |
-| jeu web et page de jeu | 236 s, en deux travaux | 194 et 248 s, en un seul | chaque poussée |
-| Windows | 469 s | inchangé | main, lundi, publication, étiquette |
-| macOS | 457 s | inchangé | main, lundi, publication, étiquette |
+| `linux`, pull request | 257 s | 52 s | chaque poussée |
+| `linux`, main | 257 s | environ 150 s, tous les tests relancés | chaque poussée |
+| jeu web et page de jeu | 217 s | 142 s, ou 7 s quand rien d'utile au web n'a changé | chaque poussée |
+| Windows | 469 s | 332 s | main, lundi, publication, étiquette |
+| macOS | 457 s | 207 s | main, lundi, publication, étiquette |
 | Android | 575 s | inchangé | main, publication, étiquette |
 | iOS | 953 à 1213 s | inchangé | main, publication, étiquette |
-| Temps de machine par poussée sur une pull request | 35 min | 7 à 8 min | |
-| Attente du dernier contrôle d'une pull request | 8 à 10 min | environ 4 min | |
-| Coût d'une poussée si le dépôt est privé | 0,56 $ | environ 0,08 $ (estimé) | |
+| Temps de machine par poussée sur une pull request | 8 min | 1 à 3,5 min | |
+| Attente du dernier contrôle d'une pull request | 4,3 min | 0,9 à 2,4 min | |
+| Coût d'une poussée si le dépôt est privé | environ 0,08 $ (estimé) | environ 0,04 $ (estimé) | |
 
-- Caches froids, après un changement de dépendances ou de profil : `linux` 282 à 395 s, web 233 s.
+- Une pull request reprend le dossier de compilation et les verdicts du dernier passage de main : elle ne recompile et ne relance que ce qu'elle touche. main relance tout.
+- Ce qui borne `linux` : 22 s pour démarrer la machine, récupérer le code et télécharger 740 Mo de cache.
+- Ce qui borne le web : 80 s de scénarios dans un vrai navigateur, répartis sur trois processus. Le plus long en prend 38 à lui seul.
+- Caches froids, après un changement de dépendances ou de profil : `linux` 310 s, web 165 à 270 s.
 - Dépôt public : minutes gratuites. Dépôt privé : machines Linux à 2 coeurs, minute à 0,006 $ sous Linux, 0,010 $ sous Windows et 0,062 $ sous macOS. Les 12 $ mensuels du forfait Free couvrent alors une bonne centaine de poussées, passages du lundi compris, contre 21 avant.
 
 ### Bots : coût d'un appel
