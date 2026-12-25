@@ -66,7 +66,7 @@ impl fmt::Display for Summary {
         if self.skipped > 0 {
             write!(
                 formatter,
-                "\ntests : {} tests lents sautés, \"cargo xtask test\" les lance",
+                "\ntests : {} tests lents sautés, \"cargo xtask test\" les lance quand les rapides sont verts",
                 self.skipped
             )?;
         }
@@ -364,7 +364,7 @@ mod tests {
         summary.skipped = 47;
         assert_eq!(
             summary.to_string(),
-            "tests : 266 réussis, 9 ignorés en 1,2 s\ntests : 47 tests lents sautés, \"cargo xtask test\" les lance"
+            "tests : 266 réussis, 9 ignorés en 1,2 s\ntests : 47 tests lents sautés, \"cargo xtask test\" les lance quand les rapides sont verts"
         );
     }
 
