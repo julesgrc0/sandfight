@@ -1,5 +1,11 @@
 mod client;
 mod host;
+#[cfg(test)]
+mod journal;
+#[cfg(test)]
+mod link;
+#[cfg(test)]
+mod pace;
 mod protocol;
 pub mod stress;
 
