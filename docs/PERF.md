@@ -196,19 +196,19 @@ Un résident vérifie chaque enregistrement (section "Tests et vérification con
 
 ### Intégration continue
 
-Relevé sur GitHub, dépôt public (Linux à 4 coeurs), caches chauds. "Avant" : ab26746, médiane de 3 passages. "Après" : la pull request de ce chantier.
+Relevé sur GitHub, dépôt public (Linux à 4 coeurs), caches chauds. "Avant" : ab26746, médiane de 3 passages. "Après" : la pull request de ce chantier, 2 passages.
 
 | Contrôle | Avant | Après | Quand |
 | --- | --- | --- | --- |
-| `linux`, pull request | 257 s | 52 s | chaque poussée |
+| `linux`, pull request | 257 s | 52 et 62 s | chaque poussée |
 | `linux`, main | 257 s | environ 150 s, tous les tests relancés | chaque poussée |
-| jeu web et page de jeu | 217 s | 142 s, ou 7 s quand rien d'utile au web n'a changé | chaque poussée |
+| jeu web et page de jeu | 217 s | 142 et 174 s, ou 8 s quand rien d'utile au web n'a changé | chaque poussée |
 | Windows | 469 s | 332 s | main, lundi, publication, étiquette |
 | macOS | 457 s | 207 s | main, lundi, publication, étiquette |
 | Android | 575 s | inchangé | main, publication, étiquette |
 | iOS | 953 à 1213 s | inchangé | main, publication, étiquette |
-| Temps de machine par poussée sur une pull request | 8 min | 1 à 3,5 min | |
-| Attente du dernier contrôle d'une pull request | 4,3 min | 0,9 à 2,4 min | |
+| Temps de machine par poussée sur une pull request | 8 min | 1 à 4 min | |
+| Attente du dernier contrôle d'une pull request | 4,3 min | 1 à 3 min | |
 | Coût d'une poussée si le dépôt est privé | environ 0,08 $ (estimé) | environ 0,04 $ (estimé) | |
 
 - Une pull request reprend le dossier de compilation et les verdicts du dernier passage de main : elle ne recompile et ne relance que ce qu'elle touche. main relance tout.
