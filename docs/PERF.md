@@ -149,8 +149,9 @@ Constat : une image de menu coûte déjà 39 à 44 draw calls et autant de chang
 | Événements par image d'une partie Immense | 94 à 99 | 97 à 109 | - |
 | Surcoût par image | 5 us | 18 à 21 us | 100 us |
 | Part du temps d'image qui porte un nom | 99 à 100 % | 96 à 97 % | 95 % |
+| Ouverture de la page d'une partie de 60 s | 0,3 s | - | 2 s |
 
-Mesuré sur une machine virtuelle Linux avec `cargo run --release -p sf-profile --features profile --example cost` (compilé pour emscripten et lancé avec node pour la colonne Web) et quatre enregistrements de `cargo xtask profile record`. La version publiée ne contient aucun point de mesure.
+Mesuré sur une machine virtuelle Linux avec `cargo run --release -p sf-profile --features profile --example cost` (compilé pour emscripten et lancé avec node pour la colonne Web) et des enregistrements de `cargo xtask profile record`. La version publiée ne contient aucun point de mesure.
 
 ### Boucles de développement
 
@@ -234,8 +235,8 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | Frame sans entrée / avec bouton et commande | 6 / 8 octets | indicatif |
 | Resync Immense, partie neuve avec poudre | 473 202 octets | indicatif |
 | Connexion d'un hôte et de deux joueurs en local | 1,26 s | indicatif |
-| sandfight.wasm | 2 049 370 octets | mesuré |
-| sandfight.js et sandfight.wasm, gzip | 913 413 octets | `docs/perf-budgets.json`, +1 % toléré |
+| sandfight.wasm | 2 066 942 octets | mesuré |
+| sandfight.js et sandfight.wasm, gzip | 921 169 octets | 922 547 octets (`docs/perf-budgets.json`, +1 % toléré) |
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
 ### Réglages graphiques et banc natif
