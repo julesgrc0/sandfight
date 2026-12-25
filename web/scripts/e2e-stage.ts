@@ -1153,7 +1153,11 @@ async function desktopWheel() {
 	await context.close();
 }
 
-for (const scenario of selected) await scenario();
+for (const scenario of selected) {
+	const start = Date.now();
+	await scenario();
+	console.log(`${scenario.name} : ${((Date.now() - start) / 1000).toFixed(1)} s`);
+}
 
 await browser.close();
 if (failures.length > 0) {
