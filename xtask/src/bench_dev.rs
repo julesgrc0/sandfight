@@ -178,6 +178,14 @@ pub fn update_table(markdown: &str, results: &[Cells]) -> Result<String> {
     Ok(lines.concat())
 }
 
+fn cell_time(seconds: f64) -> String {
+    if seconds < 1.0 {
+        format!("{seconds:.2} s").replace('.', ",")
+    } else {
+        seconds_text(seconds)
+    }
+}
+
 fn median(values: &mut [f64]) -> f64 {
     values.sort_by(f64::total_cmp);
     values[values.len() / 2]
@@ -306,9 +314,9 @@ fn measure_loop(slot: &Path, repeated: &Loop, nonce: &mut u32) -> Result<Measure
         edit.restore()?;
     }
     let (mut saved, mut asked) = outcome?;
-    let saved = seconds_text(median(&mut saved));
+    let saved = cell_time(median(&mut saved));
     let asked = match repeated.second {
-        Second::Measured => seconds_text(median(&mut asked)),
+        Second::Measured => cell_time(median(&mut asked)),
         Second::Same => saved.clone(),
         Second::Absent => ABSENT.to_string(),
     };
@@ -336,7 +344,7 @@ fn measure(slot: &Path, opened: f64) -> Result<Vec<Measure>> {
     }
     measures.push(Measure {
         situation: PREPARED.0,
-        saved: Some(seconds_text(opened)),
+        saved: Some(cell_time(opened)),
         asked: Some(ABSENT.to_string()),
         command: PREPARED.1.to_string(),
     });
@@ -545,6 +553,14 @@ Machine virtuelle Linux 4 coeurs.
         await_verdict(&desk, 1, Duration::ZERO).unwrap();
         assert!(await_verdict(&desk, 3, Duration::ZERO).is_err());
         fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_duration_under_a_second_keeps_two_decimals() {
+        assert_eq!(cell_time(0.066), "0,07 s");
+        assert_eq!(cell_time(0.5), "0,50 s");
+        assert_eq!(cell_time(1.0), "1,0 s");
+        assert_eq!(cell_time(13.64), "13,6 s");
     }
 
     #[test]
