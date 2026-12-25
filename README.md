@@ -96,6 +96,16 @@ Le site est publié sur GitHub Pages : `https://julesgrc0.github.io/sandfight/`.
 - Sur téléphone, la page de jeu s'affiche toujours en paysage (verrouillage si le navigateur le permet, sinon scène tournée), ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir ARCHITECTURE).
 - Contrôle de la page avec le vrai jeu : `cargo xtask site --release`, puis dans web/ `bun run preview`, `bun run test:e2e` et `bun run test:stage` (la CI les lance ; navigateur : `bunx playwright install --with-deps chromium`).
 
+## Environnement cloud
+
+`xtask/cloud.sh` prépare une session cloud déjà compilée : il installe emsdk (dans la version de la CI) et les paquets du site s'ils manquent, télécharge les crates, lance `cargo xtask ci` (tests compilés, clippy, contrôle du site, verdicts enregistrés) puis `cargo xtask web`. Le tout tient dans un budget de 270 s (`SANDFIGHT_CLOUD_BUDGET`) : une étape qui n'a plus de temps est sautée et annoncée, et le script ne fait jamais échouer la session.
+
+Le disque laissé par le script d'installation de l'environnement est photographié puis repris par les sessions suivantes. Ligne à y mettre :
+
+```sh
+if [ -f sandfight/xtask/cloud.sh ]; then bash sandfight/xtask/cloud.sh; fi
+```
+
 ## Intégration continue
 
 Une pull request ne lance que l'essentiel, sous Linux. Les autres systèmes passent après la fusion ou à la demande.
