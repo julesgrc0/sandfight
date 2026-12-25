@@ -9,6 +9,7 @@ use crate::{
 pub const GATHER_TIMEOUT_MS: u32 = 2_000;
 pub const CONNECT_TIMEOUT_MS: u64 = 15_000;
 pub const CHANNEL_ID: u16 = 0;
+pub const FAST_CHANNEL_ID: u16 = 1;
 pub const MAX_REASSEMBLED: usize = 8 * 1024 * 1024;
 pub const DEFAULT_ICE: &[&str] = &[
     "stun:stun.l.google.com:19302",
@@ -49,6 +50,10 @@ pub enum BackendCommand {
         conn: ConnId,
         bytes: Vec<u8>,
     },
+    SendFast {
+        conn: ConnId,
+        bytes: Vec<u8>,
+    },
     ClosePeer {
         conn: ConnId,
     },
@@ -62,6 +67,7 @@ pub enum BackendEvent {
     Description { conn: ConnId, sdp: String },
     ChannelOpen { conn: ConnId },
     ChannelBytes { conn: ConnId, bytes: Vec<u8> },
+    FastBytes { conn: ConnId, bytes: Vec<u8> },
     ChannelClosed { conn: ConnId },
     PeerFailed { conn: ConnId, reason: String },
 }
@@ -174,6 +180,12 @@ impl RtcCore {
             BackendEvent::ChannelBytes { conn, bytes } => {
                 self.on_channel_bytes(conn, &bytes, &mut out)
             }
+            BackendEvent::FastBytes { conn, bytes } => {
+                let peer = self.connections.get(&conn).and_then(|found| found.peer);
+                if let Some(peer) = peer {
+                    self.events.push(TransportEvent::Message(peer, bytes));
+                }
+            }
             BackendEvent::ChannelClosed { conn } => self.on_conn_lost(conn, None, &mut out),
             BackendEvent::PeerFailed { conn, reason } => {
                 self.on_conn_lost(conn, Some(reason), &mut out)
@@ -225,13 +237,22 @@ impl RtcCore {
             .collect()
     }
 
-    pub fn disconnect(&mut self, peer: PeerId) -> Vec<BackendCommand> {
-        let Some(conn) = self
-            .connections
+    fn conn_of(&self, peer: PeerId) -> Option<ConnId> {
+        self.connections
             .iter()
             .find(|(_, connection)| connection.peer == Some(peer))
             .map(|(conn, _)| *conn)
-        else {
+    }
+
+    pub fn send_fast(&self, to: PeerId, payload: &[u8]) -> Option<BackendCommand> {
+        self.conn_of(to).map(|conn| BackendCommand::SendFast {
+            conn,
+            bytes: payload.to_vec(),
+        })
+    }
+
+    pub fn disconnect(&mut self, peer: PeerId) -> Vec<BackendCommand> {
+        let Some(conn) = self.conn_of(peer) else {
             return Vec::new();
         };
         self.connections.remove(&conn);

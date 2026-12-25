@@ -1,5 +1,6 @@
 mod code;
 mod conditions;
+mod fast_lane;
 mod link;
 mod memory;
 mod rtc;
@@ -19,16 +20,16 @@ pub use rtc::NativeBackend;
 pub use rtc::WebBackend;
 pub use rtc::{
     Backend, BackendCommand, BackendEvent, CHANNEL_ID, CONNECT_TIMEOUT_MS, ConnId, DEFAULT_ICE,
-    GATHER_TIMEOUT_MS, HandleTable, MAX_REASSEMBLED, Role, RtcCore, RtcTransport, WebRecord,
-    parse_record, translate_record,
+    FAST_CHANNEL_ID, GATHER_TIMEOUT_MS, HandleTable, MAX_REASSEMBLED, PeerHandles, Role, RtcCore,
+    RtcTransport, WebRecord, parse_record, translate_record,
 };
 #[cfg(feature = "relay")]
 pub use rtc::{Relay, RelayTraffic, Relayed};
 pub use signaling::{
-    CHANNEL_LABEL, HEARTBEAT_INTERVAL_MS, MAX_SIGNAL_FRAME, PEERJS_CLIENT_VERSION, PEERJS_KEY,
-    RelayKind, SIGNAL_PROTOCOL_VERSION, ServerMessage, SignalError, SignalEvent, SignalMetadata,
-    SignalPayload, SignalState, SignalingClient, SignalingServer, encode_heartbeat, encode_relay,
-    parse_server_message, reconnect_delay_ms,
+    CHANNEL_LABEL, FAST_CHANNEL_LABEL, HEARTBEAT_INTERVAL_MS, MAX_SIGNAL_FRAME,
+    PEERJS_CLIENT_VERSION, PEERJS_KEY, RelayKind, SIGNAL_PROTOCOL_VERSION, ServerMessage,
+    SignalError, SignalEvent, SignalMetadata, SignalPayload, SignalState, SignalingClient,
+    SignalingServer, encode_heartbeat, encode_relay, parse_server_message, reconnect_delay_ms,
 };
 pub use transport::{HOST, PeerId, Transport, TransportEvent};
 pub use wire::{

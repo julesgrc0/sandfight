@@ -1,4 +1,5 @@
 use crate::conditions::{Conditions, LinkProfile};
+use crate::fast_lane::{ACK_SIZE, FastAcks, FastLane, FastPacket};
 use crate::sctp::{Acknowledgment, DELAYED_ACK_US, DataPacket, Receiver, Sack, Sender};
 use crate::splitmix::SplitMix64;
 use crate::transport::{HOST, PeerId, Transport, TransportEvent};
@@ -26,6 +27,9 @@ enum Event {
     Sack(u64, Sack),
     AckTimeout(u64, u64),
     Timeout(u64, u64),
+    Fast(u64, FastPacket),
+    FastAck(u64, u64),
+    FastAckTimeout(u64, u64),
 }
 
 impl Event {
@@ -35,7 +39,10 @@ impl Event {
             Event::Data(epoch, _)
             | Event::Sack(epoch, _)
             | Event::AckTimeout(epoch, _)
-            | Event::Timeout(epoch, _) => Some(*epoch),
+            | Event::Timeout(epoch, _)
+            | Event::Fast(epoch, _)
+            | Event::FastAck(epoch, _)
+            | Event::FastAckTimeout(epoch, _) => Some(*epoch),
         }
     }
 }
@@ -73,6 +80,7 @@ struct Flow {
     receiver: Receiver,
     fragmenter: Fragmenter,
     reassembler: Reassembler,
+    fast: FastLane,
     inbox: VecDeque<TransportEvent>,
     in_flight: usize,
 }
@@ -84,6 +92,7 @@ impl Flow {
             receiver: Receiver::new(),
             fragmenter: Fragmenter::new(),
             reassembler: Reassembler::new(MAX_MESSAGE),
+            fast: FastLane::default(),
             inbox: VecDeque::new(),
             in_flight: 0,
         }
@@ -201,6 +210,7 @@ impl State {
             let copy = match &event {
                 Event::Data(epoch, packet) => Some(Event::Data(*epoch, packet.clone())),
                 Event::Sack(epoch, sack) => Some(Event::Sack(*epoch, sack.clone())),
+                Event::Fast(epoch, packet) => Some(Event::Fast(*epoch, packet.clone())),
                 _ => None,
             };
             if let Some(copy) = copy {
@@ -305,14 +315,72 @@ impl State {
                 let packets = flow.sender.on_timeout(now, generation);
                 self.emit(index, direction, packets);
             }
+            Event::Fast(_, packet) => {
+                flow.in_flight += 1;
+                flow.inbox
+                    .push_back(TransportEvent::Message(peer, packet.data().to_vec()));
+                match flow.fast.on_packet(&packet) {
+                    FastAcks::Now(count) => {
+                        for _ in 0..count {
+                            self.acknowledge_fast(index, direction);
+                        }
+                    }
+                    FastAcks::Later(generation) => self.schedule(
+                        now + DELAYED_ACK_US,
+                        index,
+                        direction,
+                        Event::FastAckTimeout(epoch, generation),
+                    ),
+                }
+            }
+            Event::FastAck(_, newest) => flow.sender.observe_round_trip(now - newest),
+            Event::FastAckTimeout(_, generation) => {
+                if flow.fast.on_ack_timeout(generation) {
+                    self.acknowledge_fast(index, direction);
+                }
+            }
         }
     }
 
-    fn send(&mut self, client: PeerId, direction: usize, payload: &[u8]) {
-        self.traffic.count_payload(direction, payload.len());
+    fn acknowledge_fast(&mut self, link: usize, direction: usize) {
+        let epoch = self.links[link].epoch;
+        let newest = self.links[link].flows[direction].fast.newest();
+        self.transmit(
+            link,
+            reverse(direction),
+            direction,
+            ACK_SIZE,
+            Event::FastAck(epoch, newest),
+        );
+    }
+
+    fn count_payload(&mut self, client: PeerId, direction: usize, bytes: usize) {
+        self.traffic.count_payload(direction, bytes);
         if let Some(link) = Self::link_index(client).and_then(|index| self.links.get_mut(index)) {
-            link.traffic.count_payload(direction, payload.len());
+            link.traffic.count_payload(direction, bytes);
         }
+    }
+
+    fn send_fast(&mut self, client: PeerId, direction: usize, payload: &[u8]) {
+        self.count_payload(client, direction, payload.len());
+        let Some(index) = self.live_link(client) else {
+            return;
+        };
+        let now = self.now;
+        let link = &mut self.links[index];
+        let packet = link.flows[direction].fast.packet(now, payload);
+        let (epoch, size) = (link.epoch, packet.size());
+        self.transmit(
+            index,
+            direction,
+            direction,
+            size,
+            Event::Fast(epoch, packet),
+        );
+    }
+
+    fn send(&mut self, client: PeerId, direction: usize, payload: &[u8]) {
+        self.count_payload(client, direction, payload.len());
         let Some(index) = self.live_link(client) else {
             return;
         };
@@ -516,6 +584,15 @@ impl Transport for MemoryTransport {
         match self.role {
             Role::Host => state.send(to, DOWN, payload),
             Role::Client(client) if to == HOST => state.send(client, UP, payload),
+            Role::Client(_) => {}
+        }
+    }
+
+    fn send_fast(&mut self, to: PeerId, payload: &[u8]) {
+        let mut state = self.state.borrow_mut();
+        match self.role {
+            Role::Host => state.send_fast(to, DOWN, payload),
+            Role::Client(client) if to == HOST => state.send_fast(client, UP, payload),
             Role::Client(_) => {}
         }
     }

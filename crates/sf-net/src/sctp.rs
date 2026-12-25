@@ -2,9 +2,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
 const MTU: usize = 1191;
-const PACKET_HEADER: usize = 12;
-const CHUNK_HEADER: usize = 16;
-const MAX_CHUNK: usize = MTU - PACKET_HEADER - CHUNK_HEADER;
+pub(crate) const PACKET_HEADER: usize = 12;
+pub(crate) const CHUNK_HEADER: usize = 16;
+pub(crate) const MAX_CHUNK: usize = MTU - PACKET_HEADER - CHUNK_HEADER;
 const GAP_SIZE: usize = 4;
 const MAX_GAPS: usize = (MTU - PACKET_HEADER - CHUNK_HEADER) / GAP_SIZE;
 const MIN_RTO_US: u64 = 1_000_000;
@@ -253,7 +253,11 @@ impl Sender {
             return;
         }
         self.measure_from = next_tsn;
-        let sample = (now - sent_at) as f64;
+        self.observe_round_trip(now - sent_at);
+    }
+
+    pub(crate) fn observe_round_trip(&mut self, elapsed: u64) {
+        let sample = elapsed as f64;
         let (smoothed, variation) = match self.round_trip {
             None => (sample, sample / 2.0),
             Some((smoothed, variation)) => (

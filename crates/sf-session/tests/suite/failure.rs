@@ -16,6 +16,8 @@ impl Transport for FailingTransport {
 
     fn send(&mut self, _to: PeerId, _payload: &[u8]) {}
 
+    fn send_fast(&mut self, _to: PeerId, _payload: &[u8]) {}
+
     fn disconnect(&mut self, _peer: PeerId) {}
 
     fn peers(&self) -> Vec<PeerId> {

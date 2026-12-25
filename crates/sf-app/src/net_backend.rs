@@ -39,6 +39,14 @@ impl Transport for AppTransport {
         }
     }
 
+    fn send_fast(&mut self, to: PeerId, payload: &[u8]) {
+        match self {
+            AppTransport::Real(transport) => transport.send_fast(to, payload),
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            AppTransport::Simulated(transport) => transport.send_fast(to, payload),
+        }
+    }
+
     fn disconnect(&mut self, peer: PeerId) {
         match self {
             AppTransport::Real(transport) => transport.disconnect(peer),

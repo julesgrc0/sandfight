@@ -15,9 +15,9 @@ use webrtc::peer_connection::{
     RTCIceGatheringState, RTCIceServer, RTCPeerConnectionState, RTCSessionDescription,
 };
 
-use super::core::{BackendCommand, BackendEvent, CHANNEL_ID, ConnId};
+use super::core::{BackendCommand, BackendEvent, CHANNEL_ID, ConnId, FAST_CHANNEL_ID};
 use super::transport::Backend;
-use crate::CHANNEL_LABEL;
+use crate::{CHANNEL_LABEL, FAST_CHANNEL_LABEL};
 
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
 const RUNTIME_GRACE: Duration = Duration::from_millis(500);
@@ -40,6 +40,7 @@ enum PeerCommand {
     AcceptOffer { sdp: String, gather_timeout_ms: u32 },
     AcceptAnswer { sdp: String },
     Send(Vec<u8>),
+    SendFast(Vec<u8>),
     Close,
 }
 
@@ -172,6 +173,9 @@ async fn run(
             }
             BackendCommand::SendBytes { conn, bytes } => {
                 forward(&peers, conn, PeerCommand::Send(bytes))
+            }
+            BackendCommand::SendFast { conn, bytes } => {
+                forward(&peers, conn, PeerCommand::SendFast(bytes))
             }
             BackendCommand::ClosePeer { conn } => {
                 if let Some(peer) = peers.remove(&conn) {
@@ -314,7 +318,28 @@ async fn drive_peer(
         )
         .await
         .map_err(|error| error.to_string())?;
-    let result = pump_peer(conn, &connection, &channel, &mut gathered, commands, events).await;
+    let fast = connection
+        .create_data_channel(
+            FAST_CHANNEL_LABEL,
+            Some(RTCDataChannelInit {
+                ordered: false,
+                max_retransmits: Some(0),
+                negotiated: Some(FAST_CHANNEL_ID),
+                ..Default::default()
+            }),
+        )
+        .await
+        .map_err(|error| error.to_string())?;
+    let result = pump_peer(
+        conn,
+        &connection,
+        (&channel, &fast),
+        &mut gathered,
+        commands,
+        events,
+    )
+    .await;
+    let _ = fast.close().await;
     let _ = channel.close().await;
     let _ = connection.close().await;
     result
@@ -323,13 +348,28 @@ async fn drive_peer(
 async fn pump_peer(
     conn: ConnId,
     connection: &impl PeerConnection,
-    channel: &Arc<dyn DataChannel>,
+    (channel, fast): (&Arc<dyn DataChannel>, &Arc<dyn DataChannel>),
     gathered: &mut UnboundedReceiver<()>,
     commands: &mut UnboundedReceiver<PeerCommand>,
     events: &Sender<BackendEvent>,
 ) -> Result<(), String> {
+    let mut fast_open = false;
     loop {
         tokio::select! {
+            event = fast.poll() => match event {
+                Some(DataChannelEvent::OnOpen) => fast_open = true,
+                Some(DataChannelEvent::OnMessage(message)) => {
+                    let _ = events.send(BackendEvent::FastBytes {
+                        conn,
+                        bytes: message.data.to_vec(),
+                    });
+                }
+                Some(DataChannelEvent::OnClose) | None => {
+                    let _ = events.send(BackendEvent::ChannelClosed { conn });
+                    return Ok(());
+                }
+                Some(_) => {}
+            },
             event = channel.poll() => match event {
                 Some(DataChannelEvent::OnOpen) => {
                     let _ = events.send(BackendEvent::ChannelOpen { conn });
@@ -365,6 +405,11 @@ async fn pump_peer(
                 Some(PeerCommand::AcceptAnswer { sdp }) => {
                     let answer = RTCSessionDescription::answer(sdp).map_err(|e| e.to_string())?;
                     connection.set_remote_description(answer).await.map_err(|e| e.to_string())?;
+                }
+                Some(PeerCommand::SendFast(bytes)) => {
+                    if fast_open {
+                        let _ = fast.send(BytesMut::from(&bytes[..])).await;
+                    }
                 }
                 Some(PeerCommand::Send(bytes)) => {
                     channel
