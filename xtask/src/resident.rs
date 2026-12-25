@@ -386,7 +386,7 @@ mod tests {
                     .stages
                     .contains_key(&Stage::Slow)
             });
-            assert_eq!(builds(&fake), 1);
+            assert_eq!(builds(&fake), 2);
         });
     }
 

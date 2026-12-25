@@ -36,7 +36,7 @@ pub use store::Store;
 
 const STDERR_TAIL_LINES: usize = 20;
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Summary {
     pub proven: usize,
     pub passed: usize,
@@ -158,24 +158,32 @@ pub fn prepare(memory: &mut Memory, cancel: &Cancel, stderr: Stderr) -> Result<P
     })
 }
 
-pub fn prepare_and_test_quickly(
+pub fn prepare_and_test(
     memory: &mut Memory,
+    slow: bool,
     cached: bool,
     cancel: &Cancel,
     stderr: Stderr,
     compiled: impl FnOnce(),
-) -> Result<(Prepared, Run), Stopped> {
+    quick_done: impl FnOnce(Run),
+) -> Result<(Prepared, Option<Run>), Stopped> {
     let root = workspace_root();
     let ran = HashSet::new();
     let session = Session {
         root: &root,
-        quick: true,
+        slow,
         cached,
         ran: &ran,
         cancel,
     };
-    let finished =
-        engine::run_while_compiling(&session, &mut cargo_build(), stderr, memory, compiled)?;
+    let finished = engine::run_while_compiling(
+        &session,
+        &mut cargo_build(),
+        stderr,
+        memory,
+        compiled,
+        quick_done,
+    )?;
     let prepared = Prepared {
         groups: finished.groups,
         ran: finished.proven.into_iter().collect(),
@@ -188,14 +196,16 @@ impl Prepared {
     pub fn run(&mut self, quick: bool, cached: bool, cancel: &Cancel) -> Result<Run, Stopped> {
         let session = Session {
             root: &self.root,
-            quick,
+            slow: !quick,
             cached,
             ran: &self.ran,
             cancel,
         };
         let finished = engine::run_known(&session, &self.groups)?;
         self.ran.extend(finished.proven);
-        Ok(finished.run)
+        finished
+            .run
+            .ok_or_else(|| Stopped::Failed(anyhow::anyhow!("échec : aucun résultat de tests")))
     }
 }
 
@@ -270,14 +280,7 @@ fn execute(
     niceness: Option<&str>,
     cancel: &Cancel,
 ) -> Result<Outcome, Stopped> {
-    let mut command = match niceness {
-        Some(niceness) => {
-            let mut command = Command::new("nice");
-            command.args(["-n", niceness]).arg(&binary.executable);
-            command
-        }
-        None => Command::new(&binary.executable),
-    };
+    let mut command = Command::new(&binary.executable);
     command
         .current_dir(&binary.directory)
         .env("CARGO_MANIFEST_DIR", &binary.directory)
@@ -285,6 +288,9 @@ fn execute(
         .args(["-Zunstable-options", "--format=json", "--report-time"])
         .args(["--test-threads=1", "--exact"])
         .args(tests);
+    if let Some(niceness) = niceness {
+        command = engine::niced(command, niceness);
+    }
     match children::output(&mut command, cancel, Stderr::Captured) {
         Ok(output) => {
             let events = events::parse(&String::from_utf8_lossy(&output.stdout));
@@ -416,6 +422,8 @@ mod tests {
             binary: 0,
             tests: vec![0],
             estimate: 0.1,
+            slow: false,
+            waits: false,
         };
         let tests = [Keyed {
             binary: 0,

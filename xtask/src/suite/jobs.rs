@@ -8,29 +8,30 @@ const BATCH_SECONDS: f64 = 0.25;
 const BATCH_TESTS: usize = 64;
 const BATCH_NAMES: usize = 16_000;
 const UNKNOWN_SECONDS: f64 = 0.02;
-const ALONE: [(&str, &str); 1] = [("sf-net::suite", "rtc_relay::")];
+const WAITING: [(&str, &str); 2] = [("sf-net::suite", "rtc_"), ("sf-signal::relay", "")];
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Job {
     pub binary: usize,
     pub tests: Vec<usize>,
     pub estimate: f64,
+    pub slow: bool,
+    pub waits: bool,
 }
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Plan {
     pub jobs: Vec<Job>,
-    pub alone: Vec<Job>,
     pub proven: usize,
     pub skipped: usize,
     pub ignored: u32,
 }
 
 impl Plan {
-    pub fn to_run(&self) -> usize {
+    pub fn to_run(&self, slow: bool) -> usize {
         self.jobs
             .iter()
-            .chain(&self.alone)
+            .filter(|job| job.slow == slow)
             .map(|job| job.tests.len())
             .sum()
     }
@@ -44,7 +45,7 @@ pub fn plan(
     binaries: &[TestBinary],
     tests: &[Keyed],
     store: &Store,
-    quick: bool,
+    slow_wanted: bool,
     proven: impl Fn(u64) -> bool,
 ) -> Plan {
     let mut plan = Plan::default();
@@ -60,20 +61,21 @@ pub fn plan(
         }
         let binary = &binaries[test.binary];
         let known = store.seconds(&test_id(binary, &test.name));
-        if quick && known.is_some_and(|seconds| seconds > SLOW_SECONDS) {
+        let slow = known.is_some_and(|seconds| seconds > SLOW_SECONDS);
+        if slow && !slow_wanted {
             plan.skipped += 1;
             continue;
         }
         let estimate = known.unwrap_or(UNKNOWN_SECONDS);
-        let own = Job {
-            binary: test.binary,
-            tests: vec![number],
-            estimate,
-        };
-        if runs_after_the_others(binary, &test.name) {
-            plan.alone.push(own);
-        } else if estimate > ALONE_SECONDS {
-            plan.jobs.push(own);
+        let waits = sleeps(binary, &test.name);
+        if slow || waits || estimate > ALONE_SECONDS {
+            plan.jobs.push(Job {
+                binary: test.binary,
+                tests: vec![number],
+                estimate,
+                slow,
+                waits,
+            });
         } else {
             short[test.binary].push((number, estimate));
         }
@@ -81,14 +83,13 @@ pub fn plan(
     for (binary, waiting) in short.into_iter().enumerate() {
         plan.jobs.extend(batches(binary, waiting, tests));
     }
-    for jobs in [&mut plan.jobs, &mut plan.alone] {
-        jobs.sort_by(|first, second| second.estimate.total_cmp(&first.estimate));
-    }
+    plan.jobs
+        .sort_by(|first, second| second.estimate.total_cmp(&first.estimate));
     plan
 }
 
-fn runs_after_the_others(binary: &TestBinary, test: &str) -> bool {
-    ALONE
+fn sleeps(binary: &TestBinary, test: &str) -> bool {
+    WAITING
         .iter()
         .any(|(name, prefix)| binary.name == *name && test.starts_with(prefix))
 }
@@ -114,6 +115,8 @@ fn batches(binary: usize, mut waiting: Vec<(usize, f64)>, tests: &[Keyed]) -> Ve
                     binary,
                     tests: vec![number],
                     estimate,
+                    slow: false,
+                    waits: false,
                 });
                 names = length;
             }
@@ -129,8 +132,8 @@ mod tests {
 
     use super::*;
 
-    const FULL: bool = false;
-    const QUICK: bool = true;
+    const FULL: bool = true;
+    const QUICK: bool = false;
 
     struct Fake {
         root: PathBuf,
@@ -212,7 +215,7 @@ mod tests {
                 vec![elsewhere]
             ]
         );
-        assert_eq!(plan.to_run(), 5);
+        assert_eq!((plan.to_run(false), plan.to_run(true)), (4, 1));
     }
 
     #[test]
@@ -255,20 +258,34 @@ mod tests {
         let limit = fake.test(0, "limit", Some(1.0));
         let plan = fake.plan(QUICK);
         assert_eq!(tests_of(&plan.jobs), [vec![limit]]);
+        assert!(!plan.jobs[0].slow);
         assert_eq!(plan.skipped, 1);
         assert_eq!(fake.plan(FULL).skipped, 0);
     }
 
     #[test]
-    fn the_relay_tests_run_after_the_others_one_by_one() {
-        let mut fake = Fake::new("alone");
-        let quick = fake.test(1, "rtc_relay::quick", Some(0.01));
-        let slow = fake.test(1, "rtc_relay::slow", Some(0.1));
+    fn sleeping_network_tests_are_set_apart_one_by_one() {
+        let mut fake = Fake::new("waiting");
+        let relay = fake.test(1, "rtc_relay::slow", Some(3.0));
+        let native = fake.test(1, "rtc_native::quick", Some(0.01));
         let other = fake.test(1, "wire::other", Some(0.01));
         let same_name = fake.test(0, "rtc_relay::not_network", Some(0.01));
         let plan = fake.plan(FULL);
-        assert_eq!(tests_of(&plan.alone), [vec![slow], vec![quick]]);
-        assert_eq!(tests_of(&plan.jobs), [vec![same_name], vec![other]]);
+        let found: Vec<(usize, bool, bool)> = plan
+            .jobs
+            .iter()
+            .map(|job| (job.tests[0], job.slow, job.waits))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (relay, true, true),
+                (native, false, true),
+                (same_name, false, false),
+                (other, false, false)
+            ]
+        );
+        assert_eq!(fake.plan(QUICK).skipped, 1);
     }
 
     #[test]
@@ -279,8 +296,8 @@ mod tests {
         fake.tests[ignored].ignored = true;
         fake.store.prove(&[fake.tests[proven].key]).unwrap();
         let plan = fake.plan(FULL);
-        assert_eq!((plan.to_run(), plan.proven, plan.ignored), (0, 1, 1));
+        assert_eq!((plan.to_run(false), plan.proven, plan.ignored), (0, 1, 1));
         let plan = plan_without_verdicts(&fake);
-        assert_eq!((plan.to_run(), plan.proven, plan.ignored), (1, 0, 1));
+        assert_eq!((plan.to_run(false), plan.proven, plan.ignored), (1, 0, 1));
     }
 }

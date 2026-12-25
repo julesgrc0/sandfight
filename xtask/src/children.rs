@@ -11,27 +11,37 @@ use anyhow::{Context, anyhow};
 const POLL: Duration = Duration::from_millis(2);
 
 #[derive(Clone, Debug, Default)]
-pub struct Cancel(Option<Arc<AtomicBool>>);
+pub struct Cancel {
+    flags: Vec<Arc<AtomicBool>>,
+    grouped: bool,
+}
 
 impl Cancel {
     pub fn never() -> Cancel {
-        Cancel(None)
+        Cancel::default()
     }
 
     pub fn new() -> Cancel {
-        Cancel(Some(Arc::default()))
+        Cancel {
+            flags: vec![Arc::default()],
+            grouped: true,
+        }
+    }
+
+    pub fn child(&self) -> Cancel {
+        let mut child = self.clone();
+        child.flags.push(Arc::default());
+        child
     }
 
     pub fn cancel(&self) {
-        if let Some(flag) = &self.0 {
-            flag.store(true, Ordering::SeqCst);
+        if let Some(own) = self.flags.last() {
+            own.store(true, Ordering::SeqCst);
         }
     }
 
     pub fn cancelled(&self) -> bool {
-        self.0
-            .as_ref()
-            .is_some_and(|flag| flag.load(Ordering::SeqCst))
+        self.flags.iter().any(|flag| flag.load(Ordering::SeqCst))
     }
 
     pub fn check(&self) -> Result<(), Stopped> {
@@ -82,7 +92,7 @@ pub fn output_with_input(
             Stderr::Shown => Stdio::inherit(),
             Stderr::Captured => Stdio::piped(),
         });
-    if cancel.0.is_some() {
+    if cancel.grouped {
         own_group(command);
     }
     let mut child = command
@@ -121,7 +131,7 @@ pub fn lines(
             Stderr::Shown => Stdio::inherit(),
             Stderr::Captured => Stdio::piped(),
         });
-    if cancel.0.is_some() {
+    if cancel.grouped {
         own_group(command);
     }
     let mut child = command
@@ -142,7 +152,7 @@ pub fn lines(
     });
     loop {
         if cancel.cancelled() {
-            kill(&mut child);
+            stop(&mut child, cancel);
             let _ = child.wait();
             return Err(Stopped::Cancelled);
         }
@@ -177,7 +187,7 @@ fn wait(
     readers: [&Option<JoinHandle<Vec<u8>>>; 2],
     cancel: &Cancel,
 ) -> Result<ExitStatus, Stopped> {
-    if cancel.0.is_none() {
+    if cancel.flags.is_empty() {
         return Ok(child.wait().context("attente d'un processus")?);
     }
     let mut ended = None;
@@ -194,11 +204,19 @@ fn wait(
             return Ok(status);
         }
         if cancel.cancelled() {
-            kill(child);
+            stop(child, cancel);
             let _ = child.wait();
             return Err(Stopped::Cancelled);
         }
         thread::sleep(POLL);
+    }
+}
+
+fn stop(child: &mut Child, cancel: &Cancel) {
+    if cancel.grouped {
+        kill(child);
+    } else {
+        let _ = child.kill();
     }
 }
 
@@ -268,6 +286,20 @@ mod tests {
             assert_eq!(found.stdout, b"entree");
             assert_eq!(found.stderr, b"erreur\n");
         }
+    }
+
+    #[test]
+    fn a_child_is_cancelled_with_its_parent_but_not_the_reverse() {
+        let parent = Cancel::new();
+        let child = parent.child();
+        child.cancel();
+        assert!(child.cancelled() && !parent.cancelled());
+        let other = parent.child();
+        parent.cancel();
+        assert!(other.cancelled());
+        let lone = Cancel::never().child();
+        lone.cancel();
+        assert!(lone.cancelled() && !lone.grouped);
     }
 
     #[test]

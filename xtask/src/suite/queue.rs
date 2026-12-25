@@ -69,9 +69,10 @@ impl<T> Queue<T> {
         self.changed.notify_all();
     }
 
-    pub fn drop_waiting(&self) {
-        self.locked().waiting.clear();
+    pub fn drop_waiting(&self) -> usize {
+        let dropped = self.locked().waiting.drain(..).count();
         self.changed.notify_all();
+        dropped
     }
 
     pub fn drain(&self) {

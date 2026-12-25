@@ -45,10 +45,12 @@ pub type Stages = BTreeMap<Stage, Outcome>;
 pub trait Trade: Sync {
     fn run(&self, stage: Stage, cancel: &Cancel) -> Result<Outcome, Stopped>;
 
-    fn build_and_quick(
+    fn build_and_test(
         &self,
+        slow: bool,
         cancel: &Cancel,
         built: &(dyn Fn(Outcome) + Sync),
+        quick: &(dyn Fn(Outcome) + Sync),
     ) -> Result<Option<Outcome>, Stopped> {
         let build = self.run(Stage::Build, cancel)?;
         let green = build.green;
@@ -56,7 +58,13 @@ pub trait Trade: Sync {
         if !green {
             return Ok(None);
         }
-        self.run(Stage::Quick, cancel).map(Some)
+        let found = self.run(Stage::Quick, cancel)?;
+        let green = found.green;
+        quick(found);
+        if !slow || !green {
+            return Ok(None);
+        }
+        self.run(Stage::Slow, cancel).map(Some)
     }
 }
 
@@ -144,34 +152,45 @@ pub fn work(
                 scope.spawn(move || step(Stage::Clippy));
             }
         };
-        let quick_green = if wanted(Stage::Build) && wanted(Stage::Quick) && !cancel.cancelled() {
-            let published = AtomicBool::new(false);
-            let built = |outcome: Outcome| {
-                published.store(true, Ordering::SeqCst);
-                deliver(Stage::Build, outcome);
-                clippy();
-            };
-            match trade.build_and_quick(cancel, &built) {
-                Ok(found) => found.is_some_and(|quick| deliver(Stage::Quick, quick)),
-                Err(Stopped::Cancelled) => false,
-                Err(Stopped::Failed(error)) => {
-                    let failure = Outcome::failed(format!("{error:#}"));
-                    if published.load(Ordering::SeqCst) {
-                        deliver(Stage::Quick, failure)
-                    } else {
-                        deliver(Stage::Build, failure);
-                        clippy();
-                        false
-                    }
-                }
-            }
-        } else {
+        if !wanted(Stage::Quick) || cancel.cancelled() {
             let built = pass(Stage::Build);
             clippy();
-            built && pass(Stage::Quick)
+            if built {
+                pass(Stage::Slow);
+            }
+            return;
+        }
+        let compiled = AtomicBool::new(false);
+        let tested = AtomicBool::new(false);
+        let built = |outcome: Outcome| {
+            compiled.store(true, Ordering::SeqCst);
+            if wanted(Stage::Build) {
+                deliver(Stage::Build, outcome);
+            }
+            clippy();
         };
-        if quick_green {
-            pass(Stage::Slow);
+        let quick = |outcome: Outcome| {
+            tested.store(true, Ordering::SeqCst);
+            deliver(Stage::Quick, outcome);
+        };
+        match trade.build_and_test(wanted(Stage::Slow), cancel, &built, &quick) {
+            Ok(slow) => {
+                if let Some(slow) = slow {
+                    deliver(Stage::Slow, slow);
+                }
+            }
+            Err(Stopped::Cancelled) => {}
+            Err(Stopped::Failed(error)) => {
+                let failure = Outcome::failed(format!("{error:#}"));
+                if !compiled.load(Ordering::SeqCst) {
+                    deliver(Stage::Build, failure);
+                    clippy();
+                } else if !tested.load(Ordering::SeqCst) {
+                    deliver(Stage::Quick, failure);
+                } else {
+                    deliver(Stage::Slow, failure);
+                }
+            }
         }
     });
 }
@@ -481,18 +500,25 @@ fn built() -> Outcome {
 }
 
 impl Trade for Workshop<'_> {
-    fn build_and_quick(
+    fn build_and_test(
         &self,
+        slow: bool,
         cancel: &Cancel,
         compiled: &(dyn Fn(Outcome) + Sync),
+        quick: &(dyn Fn(Outcome) + Sync),
     ) -> Result<Option<Outcome>, Stopped> {
         let mut memory = self.memory.lock().expect("aucun fil n'a paniqué");
-        let (ready, run) =
-            suite::prepare_and_test_quickly(&mut memory, self.cached, cancel, self.stderr, || {
-                compiled(built())
-            })?;
+        let (ready, run) = suite::prepare_and_test(
+            &mut memory,
+            slow,
+            self.cached,
+            cancel,
+            self.stderr,
+            || compiled(built()),
+            |run| quick(self.tested(true, run)),
+        )?;
         *self.prepared.lock().expect("aucun fil n'a paniqué") = Some(ready);
-        Ok(Some(self.tested(true, run)))
+        Ok(run.map(|run| self.tested(false, run)))
     }
 
     fn run(&self, stage: Stage, cancel: &Cancel) -> Result<Outcome, Stopped> {
