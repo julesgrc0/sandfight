@@ -152,6 +152,13 @@ impl<T: Transport> OnlineMatch<T> {
         }
     }
 
+    pub fn waiting_for(&self) -> Option<u8> {
+        match &self.session {
+            Session::Host { session, .. } => session.waiting_for(),
+            Session::Client(session) => session.waiting_for(),
+        }
+    }
+
     pub fn take_resynced(&mut self) -> bool {
         match &mut self.session {
             Session::Host { .. } => false,
@@ -322,7 +329,7 @@ mod tests {
     use super::*;
     use sf_assets::Team;
     use sf_game::{Buttons, Phase};
-    use sf_net::{MemoryNetwork, MemoryTransport, TransportEvent};
+    use sf_net::{LinkProfile, MemoryNetwork, MemoryTransport, TransportEvent};
 
     struct FailingTransport {
         reason: String,
@@ -502,6 +509,35 @@ mod tests {
             positions.push(active_position(&rig.clients[0]));
         }
         assert_eq!(positions[19], positions[59]);
+    }
+
+    #[test]
+    fn a_silent_player_is_named_to_the_others() {
+        let mut rig = Rig::new();
+        rig.start_match(2);
+        for _ in 0..6000 {
+            if controls_in_action(&rig.clients[0]) {
+                break;
+            }
+            rig.play(1);
+        }
+        assert!(controls_in_action(&rig.clients[0]));
+        assert_eq!(rig.clients[0].local_index(), Some(1));
+        rig.network.set_link(1, LinkProfile::default().cut());
+        let mut seen_by_host = Vec::new();
+        let mut seen_by_bystander = Vec::new();
+        for _ in 0..90 {
+            rig.play(1);
+            seen_by_host.extend(rig.host.waiting_for());
+            seen_by_bystander.extend(rig.clients[1].waiting_for());
+        }
+        for seen in [seen_by_host, seen_by_bystander] {
+            assert!(!seen.is_empty());
+            assert!(seen.iter().all(|&player| player == 1), "{seen:?}");
+        }
+        rig.play(150);
+        assert_eq!(rig.host.waiting_for(), None);
+        assert_eq!(rig.clients[1].waiting_for(), None);
     }
 
     #[test]

@@ -98,6 +98,7 @@ pub mod touch_view;
 pub mod ui;
 pub mod upload;
 pub mod volume;
+pub mod waiting_view;
 pub mod weather;
 #[cfg(target_os = "emscripten")]
 #[allow(unsafe_code)]

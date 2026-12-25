@@ -112,6 +112,7 @@ use crate::ui::{
     SettingsAction, SettingsView, SkinAction, SkinView, UiResources, overlay_lines,
 };
 use crate::volume::Volume;
+use crate::waiting_view::draw_waiting;
 use crate::weather::{Weather, WeatherKind};
 use crate::widget_style::Emphasis;
 use crate::zoom_sensitivity::{ZoomAccumulator, zoom_amount};
@@ -397,7 +398,7 @@ fn chat_sender(run: &MatchRun) -> Option<u8> {
     }
 }
 
-fn chat_player_name(source: &MatchSource, teams: &[Team], player: u8) -> String {
+fn player_label(source: &MatchSource, teams: &[Team], player: u8) -> String {
     if let MatchSource::Online(online) = source
         && let Some(found) = online.players().iter().find(|found| found.index == player)
     {
@@ -3877,7 +3878,7 @@ impl App {
             .chat
             .bubbles(game.units(), game.active_player().zip(game.active_unit()));
         let feed_lines = run.chat.feed(game.units(), |player| {
-            chat_player_name(source, &run.teams, player)
+            player_label(source, &run.teams, player)
         });
         let late_frames =
             (sf_profile::ENABLED && graphics.show_stats).then(|| frame_bars(&sf_profile::recent()));
@@ -4368,35 +4369,45 @@ impl App {
                 scale,
             );
         }
-        if let Some(look) = future
-            && !run.controls.menu_open()
-            && !run.chat.is_open()
-        {
-            let overlay = match game.time_split() {
-                Some(split) if game.phase() == Phase::TimeChoice => {
-                    if local_turn {
-                        TimeOverlay::Choosing {
-                            shown: split.shown,
-                            seconds: timer_seconds(game.phase_ticks_left()),
+        if !run.controls.menu_open() && !run.chat.is_open() {
+            let time_overlay = future.map(|look| {
+                let overlay = match game.time_split() {
+                    Some(split) if game.phase() == Phase::TimeChoice => {
+                        if local_turn {
+                            TimeOverlay::Choosing {
+                                shown: split.shown,
+                                seconds: timer_seconds(game.phase_ticks_left()),
+                            }
+                        } else {
+                            TimeOverlay::Waiting
                         }
-                    } else {
-                        TimeOverlay::Waiting
                     }
-                }
-                _ => TimeOverlay::Playing,
+                    _ => TimeOverlay::Playing,
+                };
+                (look, overlay)
+            });
+            let choosing = matches!(time_overlay, Some((_, TimeOverlay::Choosing { .. })));
+            let awaited = match &*source {
+                MatchSource::Online(online) if !choosing => online.waiting_for(),
+                _ => None,
             };
-            draw_time_overlay(
-                &mut d,
-                &self.ui,
-                &TimeOverlayView {
-                    overlay,
-                    look,
-                    area: safe.area,
-                    prompt: safe.prompt(),
-                    choices: safe.choices(),
-                    scale,
-                },
-            );
+            if let Some(player) = awaited {
+                let name = player_label(source, &run.teams, player);
+                draw_waiting(&mut d, &self.ui, &safe.prompt(), &name, scale);
+            } else if let Some((look, overlay)) = time_overlay {
+                draw_time_overlay(
+                    &mut d,
+                    &self.ui,
+                    &TimeOverlayView {
+                        overlay,
+                        look,
+                        area: safe.area,
+                        prompt: safe.prompt(),
+                        choices: safe.choices(),
+                        scale,
+                    },
+                );
+            }
         }
         if self.touch.shown() {
             draw_pad(
