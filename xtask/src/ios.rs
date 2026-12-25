@@ -6,6 +6,7 @@ use serde_json::Value;
 
 use crate::mobile::{target_dir, version_code};
 use crate::run::{cargo, run_step, workspace_root};
+use crate::shipped;
 
 pub const SDL_VERSION: &str = "3.4.22";
 pub const SDL_SHA256: &str = "9f5e89a9280b25ed82fc74f647d56fc75e5aac10da3e79851db43c9725365231";
@@ -460,10 +461,14 @@ fn binary(
         .args(build_args(sdk, release));
     run_step(&mut command, "application iOS")?;
     let profile = if release { "release" } else { "debug" };
-    Ok(target_dir()
+    let binary = target_dir()
         .join(sdk.target)
         .join(profile)
-        .join("sandfight"))
+        .join("sandfight");
+    if release {
+        shipped::refuse_dev_tools(&binary)?;
+    }
+    Ok(binary)
 }
 
 fn icons(sdk: &Sdk, directory: &Path, app: &Path) -> Result<()> {

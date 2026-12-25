@@ -4,6 +4,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use crate::run::{cargo, run_step, workspace_root};
+use crate::shipped;
 
 pub const API_LEVEL: u32 = 26;
 
@@ -154,6 +155,9 @@ pub fn android_libs(release: bool) -> Result<()> {
             .join(abi.target)
             .join(profile)
             .join("libsandfight_android.so");
+        if release {
+            shipped::refuse_dev_tools(&built)?;
+        }
         let library = library_path(&workspace_root(), abi);
         if let Some(parent) = library.parent() {
             std::fs::create_dir_all(parent)
