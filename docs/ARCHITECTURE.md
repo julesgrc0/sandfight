@@ -15,7 +15,7 @@ flowchart TD
     session["sf-session : lobby, lockstep, checksums, protocole"]
     assets["sf-assets : sprites, police, icônes, sons, looks"]
     app["sf-app : application raylib native et web"]
-    xtask["xtask : ci, test, slot, web, site, bench-dev, net-stress, profile, sheets, package, mobile"]
+    xtask["xtask : ci, test, resident, slot, web, site, bench-dev, net-stress, profile, sheets, package, mobile"]
     web["web : site SvelteKit, page /play, crédits"]
     core --> sim
     core --> game
@@ -51,7 +51,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
 | `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
 | `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |
-| `xtask` | `cargo xtask ci / test / slot / web / site / bench-dev / net-stress / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec un verdict par test (`suite/`), espaces de travail permanents (`slot/`, dont le `target` d'un emplacement neuf est une copie liée du plus proche), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), banc réseau (`net_stress.rs`), enregistrement et lecture des profils (`profile/`) |
+| `xtask` | `cargo xtask ci / test / resident / slot / web / site / bench-dev / net-stress / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec un verdict par test (`suite/`), résident qui vérifie chaque enregistrement (`resident.rs`), espaces de travail permanents (`slot/`, dont le `target` d'un emplacement neuf est une copie liée du plus proche), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), banc réseau (`net_stress.rs`), enregistrement et lecture des profils (`profile/`) |
 
 ## Cycle de vie de l'application et des écrans
 
@@ -700,6 +700,39 @@ stateDiagram-v2
 - Terrain d'essai : applique des commandes de debug (`Game::apply_dev`), déclenché une humeur, change le thème, règle la vitesse de simulation.
 - Salon simulé : une partie en ligne contre trois joueurs simulés, avec un panneau pour abîmer la connexion de chacun (voir "Réseau d'essai").
 - Intégration statique : tout fichier de `data/` est inclus au binaire par `include_str!` ou `include_bytes!` ; hors `dev/`, les réglages, le lien profond et le banc, `sf-app` ne lit aucune donnée à l'exécution. Un test garantit que chaque fichier de `data/` est référence. Voir `docs/ASSETS.md`.
+
+## Tests et vérification continue
+
+`cargo xtask test` et `cargo xtask ci` ne refont que ce qu'une modification peut toucher, et le résident fait ce travail dès l'enregistrement.
+
+### Un verdict par test (`xtask/src/suite/`)
+
+- Chaque crate a un seul binaire de tests d'intégration, `tests/suite/main.rs`, avec un module par sujet : une édition de liens au lieu d'une par fichier.
+- La clé d'un test est l'empreinte de tout ce qu'il peut atteindre : les fonctions et les données accessibles depuis lui, lues dans les fichiers objets que rustc garde pour la compilation incrémentale (`objects.rs`) et reliées en graphe (`graph.rs`), l'environnement de compilation, les fichiers de sa crate s'il peut lire le disque (`scope.rs`), les variables `PROPTEST_`. Les numéros de ligne et les chemins absolus sont masqués : un commentaire ajouté ne relance rien.
+- Un succès est rangé sous sa clé dans `target/xtask/proven.bin` du dépôt principal, commun à tous les espaces de travail. Un échec n'est jamais gardé, ni un test dont le processus s'est mal terminé ou dont les fichiers ont changé pendant qu'il tournait.
+- Quand la lecture est incomplète, la clé couvre le binaire entier : objet illisible, format autre qu'ELF (macOS, Windows), crate sans cache incrémental (`sf-core`).
+- Le formatage, clippy et le site suivent la même règle, avec des clés sur le contenu des fichiers (`checks.rs`).
+- La sélection se prouve par mutation : des fautes injectées un peu partout, et chaque test que la suite complète voit échouer doit aussi être relancé par la sélection.
+
+### Résident (`resident.rs`, `pipeline.rs`, `state.rs`)
+
+Un processus par espace de travail, lancé par la première commande `test` ou `ci` qui a dû travailler. Il surveille les dates et les tailles des fichiers (`tree.rs`), vérifie tout ce que `cargo xtask ci` vérifie, et écrit chaque étape dans `target/xtask/state.json` avec l'empreinte de l'arbre.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Repos : première commande test ou ci
+    Repos --> Attente : fichier modifié
+    Attente --> Travail : 300 ms de calme, ou commande en attente
+    Travail --> Attente : fichier modifié, processus tués
+    Travail --> Repos : verdict écrit
+    Repos --> [*] : 30 min sans activité, xtask modifié ou resident stop
+```
+
+- Étapes : compilation, tests rapides, tests lents ; en parallèle, formatage, clippy et site. Une commande n'attend que les étapes dont elle a besoin.
+- Une commande relit l'arbre, puis affiche le verdict s'il porte la même empreinte. Sinon elle demande le travail au résident (fichier `ask`) et l'attend ; sans résident, elle travaille elle-même.
+- Un verdict n'est écrit que si l'arbre n'a pas bougé pendant le travail. Un verdict rouge n'est lu qu'une fois : la commande suivante relance les tests en échec.
+- `xtask` se compile dans son propre profil (`outillage`), donc dans un autre dossier que le jeu : une commande n'attend jamais la compilation du résident pour démarrer.
+- Pas de résident en CI. Sur GitHub, une pull request fait confiance aux verdicts enregistrés par main ; main relance tout.
 
 ## Profilage
 
