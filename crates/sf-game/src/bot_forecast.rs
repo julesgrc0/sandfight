@@ -4,6 +4,7 @@ use crate::input::TickInput;
 use crate::time_split::TimeStage;
 use crate::tuning::BURN_TICKS;
 use crate::weapon::{Behavior, WeaponKind};
+use sf_profile::Name;
 
 pub const SURVIVAL_MARGIN: i32 = 2;
 pub const AFTERMATH_TICKS: u32 = 2 * BURN_TICKS;
@@ -90,9 +91,17 @@ impl Run {
     }
 
     pub fn advance(&mut self, budget: &mut u32, mut drive: impl FnMut(&Game) -> TickInput) {
-        while !self.done && *budget > 0 {
-            *budget -= 1;
-            self.step(&mut drive);
+        let _forecast = sf_profile::span(Name::Forecast);
+        let ran_before = self.ran;
+        {
+            let _unrecorded = sf_profile::pause();
+            while !self.done && *budget > 0 {
+                *budget -= 1;
+                self.step(&mut drive);
+            }
+        }
+        if sf_profile::ENABLED {
+            sf_profile::counter(Name::ForecastTicks, self.ran - ran_before);
         }
     }
 

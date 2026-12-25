@@ -4,8 +4,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::budget;
 use crate::run::{PACKAGE_VARIABLES, cargo, run_step, workspace_root};
+use crate::{budget, shipped};
 
 pub const WEB_TARGET: &str = "wasm32-unknown-emscripten";
 pub const BINDGEN_VAR: &str = "BINDGEN_EXTRA_CLANG_ARGS_wasm32_unknown_emscripten";
@@ -16,14 +16,23 @@ pub const CLEARED_VARS: [&str; 3] = [
 ];
 pub const DIST_FILES: [&str; 2] = ["sandfight.js", "sandfight.wasm"];
 
-pub fn profile_dir(release: bool) -> &'static str {
-    if release { "web" } else { "debug" }
+pub fn cargo_profile(release: bool) -> &'static str {
+    if release { "web" } else { "dev" }
 }
 
-pub fn build_args(release: bool) -> Vec<&'static str> {
-    let mut args = vec!["build", "-p", "sf-app", "--target", WEB_TARGET];
-    if release {
-        args.extend(["--profile", "web"]);
+pub fn output_folder(profile: &str) -> &str {
+    if profile == "dev" { "debug" } else { profile }
+}
+
+pub fn build_args(profile: &str, features: &[&str]) -> Vec<String> {
+    let mut args: Vec<String> = ["build", "-p", "sf-app", "--target", WEB_TARGET]
+        .map(String::from)
+        .into();
+    if profile != "dev" {
+        args.extend(["--profile".to_string(), profile.to_string()]);
+    }
+    if !features.is_empty() {
+        args.extend(["--features".to_string(), features.join(",")]);
     }
     args
 }
@@ -41,13 +50,18 @@ pub fn sysroot_arg(cache: &str) -> String {
     format!("--sysroot={}/sysroot", cache.trim())
 }
 
-fn emsdk_env() -> Result<HashMap<String, String>> {
+pub enum Emsdk {
+    OnPath,
+    Script(PathBuf),
+}
+
+pub fn find_emsdk() -> Result<Emsdk> {
     let emcc_ready = Command::new("emcc")
         .arg("--version")
         .output()
         .is_ok_and(|out| out.status.success());
     if emcc_ready {
-        return Ok(HashMap::new());
+        return Ok(Emsdk::OnPath);
     }
     let emsdk = std::env::var_os("EMSDK")
         .map(PathBuf::from)
@@ -60,6 +74,13 @@ fn emsdk_env() -> Result<HashMap<String, String>> {
             script.display()
         );
     }
+    Ok(Emsdk::Script(script))
+}
+
+fn emsdk_env() -> Result<HashMap<String, String>> {
+    let Emsdk::Script(script) = find_emsdk()? else {
+        return Ok(HashMap::new());
+    };
     let out = Command::new("bash")
         .args(["-c", ". \"$1\" >/dev/null 2>&1 && env -0", "emsdk_env"])
         .arg(&script)
@@ -89,29 +110,37 @@ fn copy_file(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-fn build_command(env: &HashMap<String, String>, cache: &str, release: bool) -> Command {
+fn build_command(env: &HashMap<String, String>, cache: &str, args: &[String]) -> Command {
     let mut command = cargo();
     command.envs(env);
     for var in CLEARED_VARS.iter().chain(PACKAGE_VARIABLES.iter()) {
         command.env_remove(var);
     }
-    command
-        .env(BINDGEN_VAR, sysroot_arg(cache))
-        .args(build_args(release));
+    command.env(BINDGEN_VAR, sysroot_arg(cache)).args(args);
     command
 }
 
 pub fn build(release: bool) -> Result<PathBuf> {
+    let dist = build_into(cargo_profile(release), &[], "web-dist")?;
+    if release {
+        for name in DIST_FILES {
+            shipped::refuse_dev_tools(&dist.join(name))?;
+        }
+    }
+    Ok(dist)
+}
+
+pub fn build_into(profile: &str, features: &[&str], folder: &str) -> Result<PathBuf> {
     let root = workspace_root();
     let env = emsdk_env()?;
     let cache = em_config_cache(&env)?;
-    let mut command = build_command(&env, &cache, release);
+    let mut command = build_command(&env, &cache, &build_args(profile, features));
     run_step(&mut command, "build wasm32-unknown-emscripten")?;
     let out_dir = root
         .join("target")
         .join(WEB_TARGET)
-        .join(profile_dir(release));
-    let dist = root.join("target").join("web-dist");
+        .join(output_folder(profile));
+    let dist = root.join("target").join(folder);
     std::fs::create_dir_all(&dist).with_context(|| format!("création de {}", dist.display()))?;
     for name in DIST_FILES {
         copy_file(&out_dir.join(name), &dist.join(name))?;
@@ -176,10 +205,10 @@ mod tests {
 
     #[test]
     fn release_uses_web_profile() {
-        assert_eq!(profile_dir(true), "web");
-        assert_eq!(profile_dir(false), "debug");
+        assert_eq!(output_folder(cargo_profile(true)), "web");
+        assert_eq!(output_folder(cargo_profile(false)), "debug");
         assert_eq!(
-            build_args(false),
+            build_args(cargo_profile(false), &[]),
             [
                 "build",
                 "-p",
@@ -189,7 +218,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            build_args(true),
+            build_args(cargo_profile(true), &[]),
             [
                 "build",
                 "-p",
@@ -200,6 +229,26 @@ mod tests {
                 "web"
             ]
         );
+    }
+
+    #[test]
+    fn features_are_passed_to_cargo() {
+        assert_eq!(
+            build_args("web", &["profile", "autre"]),
+            [
+                "build",
+                "-p",
+                "sf-app",
+                "--target",
+                "wasm32-unknown-emscripten",
+                "--profile",
+                "web",
+                "--features",
+                "profile,autre"
+            ]
+        );
+        assert_eq!(output_folder("dev"), "debug");
+        assert_eq!(output_folder("web"), "web");
     }
 
     #[test]
@@ -214,7 +263,7 @@ mod tests {
             .chain(["EMSDK"].iter())
             .map(|name| (name.to_string(), "value".to_string()))
             .collect();
-        let command = build_command(&env, "/cache", false);
+        let command = build_command(&env, "/cache", &build_args("dev", &[]));
         let value = |name: &str| {
             command
                 .get_envs()

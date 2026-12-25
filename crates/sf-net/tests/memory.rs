@@ -1,4 +1,6 @@
-use sf_net::{HOST, MemoryNetwork, MemoryTransport, Transport, TransportEvent};
+use sf_net::{
+    HOST, LinkProfile, MemoryNetwork, MemoryTransport, PeerId, Traffic, Transport, TransportEvent,
+};
 
 fn poll_all(transport: &mut MemoryTransport) -> Vec<TransportEvent> {
     let mut events = Vec::new();
@@ -223,7 +225,7 @@ fn loss_delays_packets_but_keeps_them_in_order() {
     network.advance(20);
     let early = messages(poll_all(&mut host));
     assert!(early.len() < 100);
-    network.advance(10_000);
+    network.advance(200_000);
     let late = messages(poll_all(&mut host));
     let all: Vec<Vec<u8>> = early.into_iter().chain(late).collect();
     let expected: Vec<Vec<u8>> = (0..100u8).map(|i| vec![i]).collect();
@@ -240,4 +242,219 @@ fn traffic_counts_payload_bytes_per_direction() {
     let traffic = network.traffic();
     assert_eq!(traffic.sent_by_clients, 3);
     assert_eq!(traffic.sent_by_host, 6);
+}
+
+#[test]
+fn each_link_counts_its_own_traffic() {
+    let network = MemoryNetwork::new(1);
+    let mut host = network.host();
+    let mut first = network.join();
+    let _second = network.join();
+    network.advance(10);
+    first.send(HOST, b"abc");
+    host.send(1, b"hello");
+    network.advance(500);
+    let one = network.link_traffic(1);
+    let two = network.link_traffic(2);
+    assert_eq!(one.sent_by_clients, 3);
+    assert_eq!(one.sent_by_host, 5);
+    assert!(one.packets >= 2 && one.wire_bytes > 8);
+    assert_eq!(two, Traffic::default());
+    assert_eq!(network.link_traffic(9), Traffic::default());
+    assert_eq!(network.link_traffic(HOST), Traffic::default());
+    let total = network.traffic();
+    assert_eq!(total.sent_by_host, one.sent_by_host + two.sent_by_host);
+    assert_eq!(
+        total.sent_by_clients,
+        one.sent_by_clients + two.sent_by_clients
+    );
+    assert_eq!(total.packets, one.packets + two.packets);
+    assert_eq!(total.wire_bytes, one.wire_bytes + two.wire_bytes);
+    assert_eq!(total.lost_packets, one.lost_packets + two.lost_packets);
+}
+
+fn numbered(range: std::ops::Range<u16>) -> Vec<Vec<u8>> {
+    range.map(|i| i.to_le_bytes().to_vec()).collect()
+}
+
+#[test]
+fn a_single_lost_packet_is_repaired_by_the_next_ones() {
+    let network = MemoryNetwork::new(1);
+    network.set_latency(50, 0);
+    let (mut host, mut client) = connected_pair(&network);
+    let profile = LinkProfile::new(50.0, 0.0, 0.0);
+    network.set_link(1, profile.cut());
+    host.send(1, &0u16.to_le_bytes());
+    network.set_link(1, profile);
+    for i in 1..=10u16 {
+        network.advance(10);
+        host.send(1, &i.to_le_bytes());
+    }
+    network.advance(300);
+    assert_eq!(messages(poll_all(&mut client)), numbered(0..11));
+    assert_eq!(network.traffic().lost_packets, 1);
+}
+
+#[test]
+fn the_last_packet_of_a_burst_waits_a_full_second_when_lost() {
+    let network = MemoryNetwork::new(1);
+    network.set_latency(50, 0);
+    let (mut host, mut client) = connected_pair(&network);
+    let profile = LinkProfile::new(50.0, 0.0, 0.0);
+    for i in 0..4u16 {
+        host.send(1, &i.to_le_bytes());
+    }
+    network.set_link(1, profile.cut());
+    host.send(1, &4u16.to_le_bytes());
+    network.set_link(1, profile);
+    network.advance(1000);
+    assert_eq!(messages(poll_all(&mut client)), numbered(0..4));
+    assert_eq!(network.in_flight(), 1);
+    network.advance(200);
+    assert_eq!(messages(poll_all(&mut client)), numbered(4..5));
+    assert_eq!(network.in_flight(), 0);
+}
+
+#[test]
+fn a_cut_link_resumes_in_order_without_loss_or_duplicate() {
+    let network = MemoryNetwork::new(2);
+    network.set_latency(50, 10);
+    let (mut host, mut client) = connected_pair(&network);
+    let profile = LinkProfile::new(50.0, 10.0, 0.0);
+    network.set_link(1, profile.cut());
+    for i in 0..180u16 {
+        host.send(1, &i.to_le_bytes());
+        network.advance(16);
+    }
+    network.advance(120);
+    assert!(poll_all(&mut client).is_empty());
+    assert_eq!(network.in_flight(), 180);
+    network.set_link(1, profile);
+    network.advance(20_000);
+    assert_eq!(messages(poll_all(&mut client)), numbered(0..180));
+    assert_eq!(network.in_flight(), 0);
+}
+
+#[test]
+fn each_client_has_its_own_link() {
+    let network = MemoryNetwork::new(1);
+    network.set_latency(10, 0);
+    let mut host = network.host();
+    let mut near = network.join();
+    let mut far = network.join();
+    network.advance(10);
+    poll_all(&mut host);
+    poll_all(&mut near);
+    poll_all(&mut far);
+    network.set_link(2, LinkProfile::new(200.0, 0.0, 0.0));
+    for client in [1 as PeerId, 2] {
+        host.send(client, b"down");
+    }
+    near.send(HOST, b"near");
+    far.send(HOST, b"far");
+    network.advance(10);
+    assert_eq!(messages(poll_all(&mut near)), vec![b"down".to_vec()]);
+    assert!(poll_all(&mut far).is_empty());
+    assert_eq!(messages(poll_all(&mut host)), vec![b"near".to_vec()]);
+    network.advance(190);
+    assert_eq!(messages(poll_all(&mut far)), vec![b"down".to_vec()]);
+    assert_eq!(messages(poll_all(&mut host)), vec![b"far".to_vec()]);
+}
+
+#[test]
+fn duplicated_and_reordered_packets_are_delivered_once_in_order() {
+    let network = MemoryNetwork::new(4);
+    network.set_latency(30, 0);
+    let (mut host, mut client) = connected_pair(&network);
+    network.set_link(
+        1,
+        LinkProfile {
+            duplicate: 0.3,
+            reorder: 0.3,
+            ..LinkProfile::new(30.0, 10.0, 0.0)
+        },
+    );
+    let mut down = Vec::new();
+    let mut up = Vec::new();
+    for i in 0..300u16 {
+        host.send(1, &i.to_le_bytes());
+        client.send(HOST, &i.to_le_bytes());
+        network.advance(5);
+        down.extend(messages(poll_all(&mut client)));
+        up.extend(messages(poll_all(&mut host)));
+    }
+    network.advance(10_000);
+    down.extend(messages(poll_all(&mut client)));
+    up.extend(messages(poll_all(&mut host)));
+    assert_eq!(down, numbered(0..300));
+    assert_eq!(up, numbered(0..300));
+    assert_eq!(network.in_flight(), 0);
+}
+
+#[test]
+fn a_large_message_grows_the_window() {
+    let network = MemoryNetwork::new(3);
+    network.set_latency(50, 0);
+    let (mut host, mut client) = connected_pair(&network);
+    let payload: Vec<u8> = (0..200_000u32).map(|i| (i % 253) as u8).collect();
+    host.send(1, &payload);
+    network.advance(300);
+    assert!(poll_all(&mut client).is_empty());
+    network.advance(900);
+    assert_eq!(messages(poll_all(&mut client)), vec![payload]);
+}
+
+const BENCH_CLIENTS: usize = 3;
+const BENCH_SEEDS: u64 = 12;
+const BENCH_STEPS: u64 = 3000;
+
+fn blocked_share(seed: u64, profile: LinkProfile) -> f64 {
+    let network = MemoryNetwork::new(seed);
+    let mut host = network.host();
+    let mut clients: Vec<MemoryTransport> = (0..BENCH_CLIENTS).map(|_| network.join()).collect();
+    network.advance(1000);
+    poll_all(&mut host);
+    for (index, client) in clients.iter_mut().enumerate() {
+        poll_all(client);
+        network.set_link((index + 1) as PeerId, profile);
+    }
+    let mut elapsed = 0;
+    let mut delivered = [0u64; BENCH_CLIENTS];
+    let mut blocked = 0u64;
+    let mut events = Vec::new();
+    for step in 1..=BENCH_STEPS {
+        let due = step * 50 / 3;
+        network.advance((due - elapsed) as u32);
+        elapsed = due;
+        for peer in 1..=BENCH_CLIENTS {
+            host.send(peer as PeerId, &[0; 12]);
+        }
+        for (client, delivered) in clients.iter_mut().zip(&mut delivered) {
+            events.clear();
+            client.poll(&mut events);
+            *delivered += events.len() as u64;
+            if events.is_empty() && *delivered < step {
+                blocked += 1;
+            }
+        }
+    }
+    blocked as f64 * 100.0 / (BENCH_STEPS * BENCH_CLIENTS as u64) as f64
+}
+
+fn mean_blocked_share(profile: LinkProfile) -> f64 {
+    (0..BENCH_SEEDS)
+        .map(|seed| blocked_share(seed, profile))
+        .sum::<f64>()
+        / BENCH_SEEDS as f64
+}
+
+#[test]
+fn a_lossy_link_blocks_as_much_as_the_measured_stack() {
+    let clean = mean_blocked_share(LinkProfile::new(50.0, 10.0, 0.0));
+    let mild = mean_blocked_share(LinkProfile::new(50.0, 10.0, 0.02));
+    let harsh = mean_blocked_share(LinkProfile::new(150.0, 20.0, 0.05));
+    println!("clean {clean:.2} mild {mild:.2} harsh {harsh:.2}");
+    assert!(clean < 0.5, "{clean}");
+    assert!((18.4..=24.8).contains(&mild), "{mild}");
+    assert!((62.7..=84.9).contains(&harsh), "{harsh}");
 }

@@ -11,6 +11,7 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | Dossier | Contenu |
 |---|---|
 | `crates/sf-core` | maths déterministes (virgule fixe, angles, hash, RNG) |
+| `crates/sf-profile` | points de mesure et enregistrements du profileur |
 | `crates/sf-sim` | simulation de matériaux par chunks |
 | `crates/sf-game` | règles du jeu |
 | `crates/sf-net` | transport pair-à-pair et signalisation |
@@ -30,6 +31,11 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `cargo run -p sf-app --release` | lance le bac à sable natif en mode optimisé |
 | `cargo xtask web --release` | construit le wasm dans target/web-dist et refuse un jeu plus lourd de plus de 1 % que le budget de `docs/perf-budgets.json` |
 | `cargo xtask site` | construit le wasm et le site, à tester avec `bun run preview` dans web/ |
+| `cargo xtask web --watch` | sert la page de jeu (`http://localhost:5173/play`) et reconstruit le wasm à chaque modification de `crates/`, la page se recharge seule |
+| `cargo xtask bench-dev [--write]` | rejoue les boucles de développement dans un espace de travail et affiche leurs durées (`--write` les reporte dans `docs/PERF.md`) |
+| `cargo xtask profile record [--web] [--net <réseau>]` | joue une partie de bots, enregistre où passe le temps et affiche le rapport (`--net` : en ligne, avec un réseau simulé `local`, `bon`, `moyen` ou `mauvais`) |
+| `cargo xtask profile view <fichier>` | ouvre un enregistrement du profileur dans une timeline (voir aussi `report`, `frame`, `diff`, `export`) |
+| `cargo xtask net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>]` | joue la même partie en ligne sous huit conditions réseau et affiche délais et blocages (`--real` ajoute la vraie pile WebRTC à travers un relais et l'écart avec le modèle) |
 | `cargo xtask ci` | lance les contrôles de l'intégration continue, en parallèle |
 | `cargo xtask test` | lance les tests, sauf ceux des binaires inchangés et déjà verts (`--no-cache` relance tout, `--quick` saute les tests de plus d'une seconde) |
 | `cargo xtask slot open <branche>` | ouvre la branche dans un espace de travail permanent, qui garde sa compilation d'une branche à l'autre, et affiche son chemin (voir aussi `list`, `close`, `refresh`) |

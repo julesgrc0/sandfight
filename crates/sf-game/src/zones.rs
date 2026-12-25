@@ -2,6 +2,7 @@ use crate::settings::GameSettings;
 use crate::tuning::SKY_FRACTION;
 use serde::{Deserialize, Serialize};
 use sf_core::{IRect, IVec2};
+use sf_profile::Name;
 use sf_sim::{Material, World};
 
 const MIN_PLAYERS: usize = 1;
@@ -110,6 +111,7 @@ pub fn assemble_world(
     zones: &[ZoneData],
     seed: u64,
 ) -> World {
+    let _map = sf_profile::span(Name::Map);
     let settings = settings.sanitized();
     let (width, height) = settings.map_size.dimensions();
     let count = player_count.clamp(MIN_PLAYERS, MAX_PLAYERS);

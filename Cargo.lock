@@ -2653,6 +2653,7 @@ dependencies = [
  "sf-core",
  "sf-game",
  "sf-net",
+ "sf-profile",
  "sf-session",
  "sf-sim",
  "winreg",
@@ -2689,6 +2690,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sf-core",
+ "sf-profile",
  "sf-sim",
  "thiserror 2.0.21",
 ]
@@ -2715,6 +2717,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf-profile"
+version = "0.1.0"
+
+[[package]]
 name = "sf-session"
 version = "0.1.0"
 dependencies = [
@@ -2725,8 +2731,11 @@ dependencies = [
  "sf-core",
  "sf-game",
  "sf-net",
+ "sf-profile",
+ "sf-signal",
  "sf-sim",
  "thiserror 2.0.21",
+ "tokio",
 ]
 
 [[package]]
@@ -2751,6 +2760,7 @@ dependencies = [
  "proptest",
  "serde",
  "sf-core",
+ "sf-profile",
  "thiserror 2.0.21",
 ]
 
@@ -3645,6 +3655,7 @@ dependencies = [
  "flate2",
  "serde",
  "serde_json",
+ "sf-profile",
 ]
 
 [[package]]

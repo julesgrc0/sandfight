@@ -2,6 +2,8 @@ mod core;
 #[cfg(feature = "native-rtc")]
 mod native;
 mod records;
+#[cfg(feature = "relay")]
+mod relay;
 mod transport;
 #[cfg(target_os = "emscripten")]
 mod web;
@@ -13,6 +15,8 @@ pub use self::core::{
 #[cfg(feature = "native-rtc")]
 pub use self::native::NativeBackend;
 pub use self::records::{HandleTable, WebRecord, parse_record, translate_record};
+#[cfg(feature = "relay")]
+pub use self::relay::{Relay, RelayTraffic, Relayed};
 pub use self::transport::{Backend, RtcTransport};
 #[cfg(target_os = "emscripten")]
 pub use self::web::WebBackend;

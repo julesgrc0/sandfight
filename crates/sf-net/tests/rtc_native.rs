@@ -1,41 +1,21 @@
 #![cfg(feature = "native-rtc")]
 
-use std::net::SocketAddr;
-use std::sync::mpsc;
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::{Duration, Instant};
 
+mod native_support;
+
+use native_support::{Watched, start_signal};
 use sf_net::{
     HOST, JoinLink, NativeBackend, Role, RoomCode, RtcCore, RtcTransport, SignalingServer,
     Transport, TransportEvent,
 };
-use sf_signal::{ServerConfig, serve};
-use tokio::net::TcpListener;
 
 const DEADLINE: Duration = Duration::from_secs(20);
 const POLL_PAUSE: Duration = Duration::from_millis(10);
 
-type Native = RtcTransport<NativeBackend>;
-
-fn start_signal() -> u16 {
-    let (port_tx, port_rx) = mpsc::channel();
-    thread::spawn(move || {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .expect("runtime");
-        runtime.block_on(async move {
-            let address: SocketAddr = "127.0.0.1:0".parse().expect("address");
-            let listener = TcpListener::bind(address).await.expect("bind");
-            port_tx
-                .send(listener.local_addr().expect("local address").port())
-                .expect("port");
-            let _ = serve(listener, ServerConfig::default()).await;
-        });
-    });
-    port_rx.recv().expect("signal port")
-}
+type Native = RtcTransport<Watched>;
 
 fn host(port: u16, code: &RoomCode) -> Native {
     let core = RtcCore::new(
@@ -44,7 +24,13 @@ fn host(port: u16, code: &RoomCode) -> Native {
         Vec::new(),
         11,
     );
-    RtcTransport::new(core, NativeBackend::spawn())
+    let backend = Watched::new(NativeBackend::spawn());
+    let registered = backend.registered();
+    let mut host = RtcTransport::new(core, backend);
+    pump_until(&mut [&mut host], &mut [Vec::new()], |_| {
+        registered.load(Ordering::Relaxed)
+    });
+    host
 }
 
 fn joiner(port: u16, code: &RoomCode, entropy: u64) -> Native {
@@ -61,7 +47,7 @@ fn joiner(port: u16, code: &RoomCode, entropy: u64) -> Native {
         Vec::new(),
         entropy,
     );
-    RtcTransport::new(core, NativeBackend::spawn())
+    RtcTransport::new(core, Watched::new(NativeBackend::spawn()))
 }
 
 fn pump_until(

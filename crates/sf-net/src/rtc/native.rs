@@ -21,7 +21,9 @@ use crate::CHANNEL_LABEL;
 
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
 const RUNTIME_GRACE: Duration = Duration::from_millis(500);
-const BIND_ADDRESS: &str = "0.0.0.0:0";
+const EVERY_INTERFACE: &str = "0.0.0.0:0";
+#[cfg(feature = "relay")]
+const LOOPBACK: &str = "127.0.0.1:0";
 
 enum NativeCommand {
     Backend(BackendCommand),
@@ -51,6 +53,15 @@ pub struct NativeBackend {
 
 impl NativeBackend {
     pub fn spawn() -> NativeBackend {
+        NativeBackend::bound_to(EVERY_INTERFACE)
+    }
+
+    #[cfg(feature = "relay")]
+    pub fn loopback() -> NativeBackend {
+        NativeBackend::bound_to(LOOPBACK)
+    }
+
+    fn bound_to(address: &'static str) -> NativeBackend {
         let (commands, command_rx) = unbounded_channel();
         let (event_tx, events) = unbounded();
         let (finished_tx, finished) = unbounded();
@@ -67,7 +78,7 @@ impl NativeBackend {
                     let _ = finished_tx.send(());
                     return;
                 };
-                runtime.block_on(run(command_rx, event_tx));
+                runtime.block_on(run(address, command_rx, event_tx));
                 runtime.shutdown_timeout(RUNTIME_GRACE);
                 let _ = finished_tx.send(());
             })
@@ -107,7 +118,11 @@ impl Drop for NativeBackend {
     }
 }
 
-async fn run(mut commands: UnboundedReceiver<NativeCommand>, events: Sender<BackendEvent>) {
+async fn run(
+    address: &'static str,
+    mut commands: UnboundedReceiver<NativeCommand>,
+    events: Sender<BackendEvent>,
+) {
     let mut socket: Option<UnboundedSender<SocketCommand>> = None;
     let mut peers: HashMap<ConnId, UnboundedSender<PeerCommand>> = HashMap::new();
     while let Some(command) = commands.recv().await {
@@ -134,7 +149,7 @@ async fn run(mut commands: UnboundedReceiver<NativeCommand>, events: Sender<Back
             BackendCommand::CreatePeer { conn, ice } => {
                 let (tx, rx) = unbounded_channel();
                 peers.insert(conn, tx);
-                tokio::spawn(run_peer(conn, ice, rx, events.clone()));
+                tokio::spawn(run_peer(address, conn, ice, rx, events.clone()));
             }
             BackendCommand::CreateOffer {
                 conn,
@@ -248,17 +263,19 @@ impl PeerConnectionEventHandler for Handler {
 }
 
 async fn run_peer(
+    address: &'static str,
     conn: ConnId,
     ice: Vec<String>,
     mut commands: UnboundedReceiver<PeerCommand>,
     events: Sender<BackendEvent>,
 ) {
-    if let Err(reason) = drive_peer(conn, ice, &mut commands, &events).await {
+    if let Err(reason) = drive_peer(address, conn, ice, &mut commands, &events).await {
         let _ = events.send(BackendEvent::PeerFailed { conn, reason });
     }
 }
 
 async fn drive_peer(
+    address: &'static str,
     conn: ConnId,
     ice: Vec<String>,
     commands: &mut UnboundedReceiver<PeerCommand>,
@@ -282,7 +299,7 @@ async fn drive_peer(
             gathered: gathered_tx,
             events: events.clone(),
         }))
-        .with_udp_addrs(vec![BIND_ADDRESS])
+        .with_udp_addrs(vec![address])
         .build()
         .await
         .map_err(|error| error.to_string())?;

@@ -4,7 +4,9 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use crate::run::{run_step, workspace_root};
-use crate::web::{self, DIST_FILES};
+use crate::web;
+
+const INSTALL_ORDER: [&str; 2] = ["sandfight.wasm", "sandfight.js"];
 
 pub fn site_dir() -> PathBuf {
     workspace_root().join("web")
@@ -24,7 +26,7 @@ pub fn game_dir(site: &Path) -> PathBuf {
     site.join("static").join("game")
 }
 
-fn ensure_bun() -> Result<()> {
+pub fn ensure_bun() -> Result<()> {
     let ready = Command::new("bun")
         .arg("--version")
         .output()
@@ -39,17 +41,22 @@ fn bun(args: &[&str], dir: &Path, label: &str) -> Result<()> {
     run_step(Command::new("bun").args(args).current_dir(dir), label)
 }
 
+pub fn install_game(dist: &Path, site: &Path) -> Result<()> {
+    let game = game_dir(site);
+    std::fs::create_dir_all(&game).with_context(|| format!("création de {}", game.display()))?;
+    for name in INSTALL_ORDER {
+        std::fs::copy(dist.join(name), game.join(name))
+            .with_context(|| format!("copie de {name} vers {}", game.display()))?;
+    }
+    Ok(())
+}
+
 pub fn build(release: bool) -> Result<()> {
     let site = site_dir();
     ensure_site(&site)?;
     ensure_bun()?;
     let dist = web::build(release)?;
-    let game = game_dir(&site);
-    std::fs::create_dir_all(&game).with_context(|| format!("création de {}", game.display()))?;
-    for name in DIST_FILES {
-        std::fs::copy(dist.join(name), game.join(name))
-            .with_context(|| format!("copie de {name} vers {}", game.display()))?;
-    }
+    install_game(&dist, &site)?;
     bun(&["install"], &site, "bun install")?;
     bun(&["run", "build"], &site, "bun run build")?;
     println!("site : {}", site.join("build").display());
@@ -73,6 +80,13 @@ mod tests {
         std::fs::write(dir.join("package.json"), "{}").unwrap();
         assert!(ensure_site(&dir).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_built_file_is_installed() {
+        let mut installed = INSTALL_ORDER;
+        installed.sort_unstable();
+        assert_eq!(installed, web::DIST_FILES);
     }
 
     #[test]

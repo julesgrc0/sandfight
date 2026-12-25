@@ -3,6 +3,7 @@ use crate::particle::Particle;
 use crate::step::STEP_FLAGS;
 use crate::{Cell, Material, SimEvent};
 use sf_core::{IRect, StateHasher};
+use sf_profile::Name;
 use std::collections::VecDeque;
 
 const OUT_OF_BOUNDS: Cell = Cell {
@@ -129,6 +130,8 @@ impl World {
     }
 
     pub fn checksum(&self) -> u64 {
+        let _checksum = sf_profile::span(Name::Checksum);
+        sf_profile::counter(Name::HashedCells, self.cells.len() as u32);
         let mut hasher = StateHasher::new();
         hasher.write_i32(self.width);
         hasher.write_i32(self.height);

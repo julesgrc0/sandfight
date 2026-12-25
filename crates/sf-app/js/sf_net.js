@@ -483,6 +483,18 @@ addToLibrary({
     }
   },
 
+  sf_profile_save__deps: ['$UTF8ToString'],
+  sf_profile_save__sig: 'vpip',
+  sf_profile_save: (pointer, length, name) => {
+    const bytes = HEAPU8.slice(pointer, pointer + length);
+    const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = UTF8ToString(name);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  },
+
   sf_location_search__deps: ['$lengthBytesUTF8', '$stringToUTF8'],
   sf_location_search__sig: 'ipi',
   sf_location_search: (buffer, capacity) => {
