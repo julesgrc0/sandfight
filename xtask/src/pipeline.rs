@@ -164,14 +164,18 @@ pub fn work(
         let tested = AtomicBool::new(false);
         let built = |outcome: Outcome| {
             compiled.store(true, Ordering::SeqCst);
+            let green = outcome.green;
             if wanted(Stage::Build) {
                 deliver(Stage::Build, outcome);
             }
-            clippy();
+            if !green {
+                clippy();
+            }
         };
         let quick = |outcome: Outcome| {
             tested.store(true, Ordering::SeqCst);
             deliver(Stage::Quick, outcome);
+            clippy();
         };
         match trade.build_and_test(wanted(Stage::Slow), cancel, &built, &quick) {
             Ok(slow) => {
@@ -187,6 +191,7 @@ pub fn work(
                     clippy();
                 } else if !tested.load(Ordering::SeqCst) {
                     deliver(Stage::Quick, failure);
+                    clippy();
                 } else {
                     deliver(Stage::Slow, failure);
                 }
@@ -750,7 +755,7 @@ mod tests {
     }
 
     #[test]
-    fn format_and_site_run_beside_the_build_and_clippy_after_it() {
+    fn format_and_site_run_beside_the_build_and_clippy_after_the_quick_tests() {
         let meeting = Arc::new(Barrier::new(3));
         let trade = Fake::new(move |stage, _| {
             if matches!(stage, Stage::Format | Stage::Site | Stage::Build) {
@@ -762,7 +767,7 @@ mod tests {
         all.sort_unstable();
         assert_eq!(run_all(&trade), all);
         let events = trade.events();
-        assert!(position(&events, "Build finit") < position(&events, "Clippy commence"));
+        assert!(position(&events, "Quick finit") < position(&events, "Clippy commence"));
         assert!(position(&events, "Build finit") < position(&events, "Quick commence"));
         assert!(position(&events, "Quick finit") < position(&events, "Slow commence"));
     }
@@ -779,7 +784,8 @@ mod tests {
     #[test]
     fn red_quick_tests_stop_the_slow_ones() {
         let trade = Fake::new(|stage, _| Ok(stage != Stage::Quick));
-        assert!(!run_all(&trade).contains(&Stage::Slow));
+        let done = run_all(&trade);
+        assert!(!done.contains(&Stage::Slow) && done.contains(&Stage::Clippy));
     }
 
     const NEVER: Duration = Duration::from_secs(3600);

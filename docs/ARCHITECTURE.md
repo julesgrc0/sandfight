@@ -728,7 +728,7 @@ stateDiagram-v2
     Repos --> [*] : 30 min sans activité, xtask modifié ou resident stop
 ```
 
-- Étapes : compilation, tests rapides, tests lents ; en parallèle, formatage, clippy et site. Une commande n'attend que les étapes dont elle a besoin.
+- Étapes : compilation, tests rapides, tests lents ; formatage et site en parallèle, clippy après les tests rapides. Chaque binaire de tests est lancé dès qu'il est compilé, pendant que rustc finit les autres. Une commande n'attend que les étapes dont elle a besoin.
 - Une commande relit l'arbre, puis affiche le verdict s'il porte la même empreinte. Sinon elle demande le travail au résident (fichier `ask`) et l'attend ; sans résident, elle travaille elle-même.
 - Un verdict n'est écrit que si l'arbre n'a pas bougé pendant le travail. Un verdict rouge n'est lu qu'une fois : la commande suivante relance les tests en échec.
 - `xtask` se compile dans son propre profil (`outillage`), donc dans un autre dossier que le jeu : une commande n'attend jamais la compilation du résident pour démarrer.
