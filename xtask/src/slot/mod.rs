@@ -820,14 +820,19 @@ mod tests {
             .map(|hours| session(&target, debug, &format!("sf_game-{hours}"), hours, now));
         let other = [20, 21, 22, 23]
             .map(|hours| session(&target, web, &format!("sf_app-{hours}"), hours, now));
+        let tooling = [30, 31, 32, 33].map(|hours| {
+            let name = format!("xtask-{hours}");
+            session(&target, "outillage/incremental", &name, hours, now)
+        });
         fs::write(target.join("CACHEDIR.TAG"), "tag").unwrap();
-        assert_eq!(sweep(&target, now).unwrap(), 30);
+        assert_eq!(sweep(&target, now).unwrap(), 40);
         assert_eq!(
             old.map(|path| path.exists()),
             [true, true, true, false, false]
         );
         assert_eq!(recent.map(|path| path.exists()), [true; 5]);
         assert_eq!(other.map(|path| path.exists()), [true, true, true, false]);
+        assert_eq!(tooling.map(|path| path.exists()), [true, true, true, false]);
         assert_eq!(sweep(&root.join("absent"), now).unwrap(), 0);
         cleanup(&root);
     }
