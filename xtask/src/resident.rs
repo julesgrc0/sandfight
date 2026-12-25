@@ -20,6 +20,7 @@ const COPIES: &str = "bin";
 const STEP: Duration = Duration::from_millis(5);
 const REQUEST_POLL: Duration = Duration::from_millis(20);
 const WATCH: Duration = Duration::from_millis(100);
+const QUIET: Duration = Duration::from_millis(300);
 const PATIENCE_TO_STOP: Duration = Duration::from_secs(10);
 const IDLE: Duration = Duration::from_secs(30 * 60);
 const ONE_MINUTE: Duration = Duration::from_secs(60);
@@ -64,6 +65,9 @@ pub fn start(desk: &Desk) -> Result<()> {
         .stderr(Stdio::null());
     detach(&mut command);
     command.spawn().context("lancement du résident")?;
+    println!(
+        "résident : lancé, il vérifie chaque enregistrement (pour l'arrêter : cargo xtask resident stop)"
+    );
     Ok(())
 }
 
@@ -97,6 +101,7 @@ pub fn serve<T: Trade>(desk: &Desk, idle: Duration, mut trade: impl FnMut() -> T
     let _ = fs::remove_file(&stop);
     let own_code = desk.scan()?.part("xtask");
     let mut handled: Option<(u64, Option<String>)> = None;
+    let mut started: Option<String> = None;
     let mut seen = None;
     let mut changed = Instant::now();
     let mut active = Instant::now();
@@ -113,10 +118,19 @@ pub fn serve<T: Trade>(desk: &Desk, idle: Duration, mut trade: impl FnMut() -> T
         }
         let wanted = Some((fingerprint, request.clone()));
         if handled != wanted {
-            if pass(desk, fingerprint, &trade())? {
-                handled = wanted;
+            let asked = request.is_some() && request != started;
+            if !due(changed.elapsed(), asked) {
+                thread::sleep(REQUEST_POLL);
+                continue;
             }
+            started = request.clone();
+            let passed = pass(desk, fingerprint, &trade())?;
             active = Instant::now();
+            match passed {
+                Pass::Cancelled => continue,
+                Pass::Complete => handled = wanted,
+                Pass::Incomplete => {}
+            }
         } else if changed.elapsed() > idle && active.elapsed() > idle {
             break;
         }
@@ -126,11 +140,21 @@ pub fn serve<T: Trade>(desk: &Desk, idle: Duration, mut trade: impl FnMut() -> T
     Ok(true)
 }
 
+enum Pass {
+    Complete,
+    Incomplete,
+    Cancelled,
+}
+
+fn due(since_change: Duration, asked: bool) -> bool {
+    asked || since_change >= QUIET
+}
+
 fn foreign(desk: &Desk, request: Option<&str>) -> bool {
     request.is_some_and(|text| text.split(' ').next() != Some(&desk.setting.to_string()))
 }
 
-fn pass(desk: &Desk, tree: u64, trade: &dyn Trade) -> Result<bool> {
+fn pass(desk: &Desk, tree: u64, trade: &dyn Trade) -> Result<Pass> {
     let folder = desk.folder();
     let complete = || {
         let state = State::load(&folder);
@@ -142,7 +166,7 @@ fn pass(desk: &Desk, tree: u64, trade: &dyn Trade) -> Result<bool> {
     }
     let missing = state.missing(Request::Ci);
     if missing.is_empty() {
-        return Ok(true);
+        return Ok(Pass::Complete);
     }
     let cancel = Cancel::new();
     let done = AtomicBool::new(false);
@@ -162,7 +186,13 @@ fn pass(desk: &Desk, tree: u64, trade: &dyn Trade) -> Result<bool> {
     if let Some(error) = failure.into_inner().expect("aucun fil n'a paniqué") {
         return Err(error);
     }
-    Ok(!cancel.cancelled() && complete())
+    Ok(if cancel.cancelled() {
+        Pass::Cancelled
+    } else if complete() {
+        Pass::Complete
+    } else {
+        Pass::Incomplete
+    })
 }
 
 fn watch(desk: &Desk, tree: u64, cancel: &Cancel, done: &AtomicBool) {
@@ -358,6 +388,13 @@ mod tests {
             });
             assert_eq!(builds(&fake), 1);
         });
+    }
+
+    #[test]
+    fn work_waits_for_quiet_unless_it_is_asked_for() {
+        assert!(!due(Duration::from_millis(299), false));
+        assert!(due(QUIET, false));
+        assert!(due(Duration::ZERO, true));
     }
 
     #[test]
