@@ -4,19 +4,17 @@ import { chromium, type CDPSession, type Page } from 'playwright';
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
 
 const groups = [
-	[servedViewport, arrival, phoneUpright, phoneKeyboard, phoneLifts, desktopWheel],
+	[desktopWheel, phoneKeyboard, phoneUpright, barsUpright],
+	[phoneLifts, padUpright, desktopRelease, desktop, nearlySquare],
 	[
+		diagnosticMode,
+		arrival,
+		phone,
+		desktopFields,
+		leftFullscreen,
 		shrunkContainer,
 		pinch,
-		leftFullscreen,
-		phone,
-		barsUpright,
-		padUpright,
-		nearlySquare,
-		desktop,
-		desktopRelease,
-		diagnosticMode,
-		desktopFields
+		servedViewport
 	]
 ];
 
