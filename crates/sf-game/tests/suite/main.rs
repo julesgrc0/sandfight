@@ -17,6 +17,7 @@ mod forfeit;
 mod full_match;
 mod hazards;
 mod island;
+mod map_options;
 mod mapgen;
 mod new_weapons;
 mod objects;

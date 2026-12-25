@@ -14,6 +14,7 @@ mod structures;
 mod survey;
 mod walk;
 
+use crate::map_options::{Climate, LavaPools, MapOptions, Structures, Vegetation};
 use crate::settings::GameSettings;
 pub use island::sea_level;
 use noise::fold_seed;
@@ -32,6 +33,8 @@ pub(crate) fn soil_base(height: i32) -> i32 {
 }
 
 const STRUCTURE_CAP: i32 = 3;
+const MANY_STRUCTURES: i32 = 5;
+const MANY_STRUCTURE_ROUNDS: i32 = 2;
 const LAVA_NUMERATOR: u32 = 1;
 const LAVA_DENOMINATOR: u32 = 2;
 const BASIN_MAX: i32 = 3;
@@ -46,6 +49,7 @@ const SEED_SEA: u32 = 6;
 const SEED_TUNNELS: u32 = 7;
 const SEED_SPELEOTHEMS: u32 = 8;
 const SEED_CRATES: u32 = 9;
+const SEED_LAVA: u32 = 10;
 const PLANS: u32 = 4;
 const MAX_SEALED_PERCENT: usize = 12;
 
@@ -62,6 +66,15 @@ impl Biome {
             DESERT_ROLL => Biome::Desert,
             FROZEN_ROLL => Biome::Frozen,
             _ => Biome::Temperate,
+        }
+    }
+
+    fn wanted(self, climate: Climate) -> Biome {
+        match climate {
+            Climate::Any => self,
+            Climate::Temperate => Biome::Temperate,
+            Climate::Desert => Biome::Desert,
+            Climate::Frozen => Biome::Frozen,
         }
     }
 }
@@ -357,6 +370,7 @@ struct Underground {
     terrain: Terrain,
     rng: Rng,
     folded: u32,
+    options: MapOptions,
 }
 
 struct Plan {
@@ -369,12 +383,12 @@ fn plan_caves(
     canvas: &Canvas,
     terrain: &Terrain,
     original: &[Material],
-    folded: u32,
-    turn: u32,
+    options: &MapOptions,
+    (folded, turn): (u32, u32),
 ) -> Plan {
     let (mut canvas, mut terrain) = (canvas.clone(), terrain.clone());
     let tunnels = hash32(folded, SEED_TUNNELS, turn);
-    caves::connect(&mut canvas, &mut terrain, tunnels);
+    caves::connect(&mut canvas, &mut terrain, options, tunnels);
     caves::seal_unusable(&mut canvas, original);
     let speleothems = stage_seed(folded, SEED_SPELEOTHEMS);
     let sealed = caves::settle(&mut canvas, &mut terrain, speleothems);
@@ -385,13 +399,19 @@ fn plan_caves(
     }
 }
 
-fn open_caves(canvas: &Canvas, terrain: &Terrain, original: &[Material], folded: u32) -> Plan {
-    let mut best = plan_caves(canvas, terrain, original, folded, 0);
+fn open_caves(
+    canvas: &Canvas,
+    terrain: &Terrain,
+    original: &[Material],
+    options: &MapOptions,
+    folded: u32,
+) -> Plan {
+    let mut best = plan_caves(canvas, terrain, original, options, (folded, 0));
     for turn in 1..PLANS {
         if best.sealed <= MAX_SEALED_PERCENT {
             break;
         }
-        let plan = plan_caves(canvas, terrain, original, folded, turn);
+        let plan = plan_caves(canvas, terrain, original, options, (folded, turn));
         if plan.sealed < best.sealed {
             best = plan;
         }
@@ -401,16 +421,18 @@ fn open_caves(canvas: &Canvas, terrain: &Terrain, original: &[Material], folded:
 
 fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
     let settings = settings.sanitized();
+    let options = settings.map;
     let (width, height) = settings.map_size.dimensions();
     let folded = fold_seed(seed);
     let mut rng = Rng::new(seed);
-    let biome = Biome::pick(&mut rng);
+    let biome = Biome::pick(&mut rng).wanted(options.climate);
     let lava = rng.chance(LAVA_NUMERATOR, LAVA_DENOMINATOR);
     let mut canvas = Canvas::new(width, height);
     let sea_seed = stage_seed(folded, SEED_SEA);
     let mut terrain = relief::shape(
         &mut rng,
         biome,
+        &options,
         stage_seed(folded, SEED_RELIEF),
         (width, height),
         island::inland_span(width, sea_seed),
@@ -426,20 +448,35 @@ fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
     relief::fill_lakes(&mut canvas, &terrain);
     island::fill_sea(&mut canvas, &terrain);
     let original = canvas.cells.clone();
-    caves::carve(&mut canvas, &terrain, stage_seed(folded, SEED_CAVES));
-    caves::seal_unusable(&mut canvas, &original);
-    if lava {
-        let basins = rng.range_i32(1, BASIN_MAX);
-        caves::lava_basins(&mut canvas, &mut rng, basins);
+    if let Some(density) = caves::Density::of(options.caves) {
+        caves::carve(
+            &mut canvas,
+            &terrain,
+            density,
+            stage_seed(folded, SEED_CAVES),
+        );
+        caves::seal_unusable(&mut canvas, &original);
+    }
+    match options.lava {
+        LavaPools::Any if lava => {
+            let basins = rng.range_i32(1, BASIN_MAX);
+            caves::lava_basins(&mut canvas, &mut rng, basins);
+        }
+        LavaPools::Always => caves::spread_basins(&mut canvas, stage_seed(folded, SEED_LAVA)),
+        LavaPools::Any | LavaPools::None => {}
     }
     let Plan {
-        canvas, terrain, ..
-    } = open_caves(&canvas, &terrain, &original, folded);
+        mut canvas,
+        terrain,
+        ..
+    } = open_caves(&canvas, &terrain, &original, &options, folded);
+    caves::drain_leaks(&mut canvas);
     Underground {
         canvas,
         terrain,
         rng,
         folded,
+        options,
     }
 }
 
@@ -449,13 +486,23 @@ fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Te
         mut terrain,
         mut rng,
         folded,
+        options,
     } = dig_underground(settings, seed);
     caves::pockets(&mut canvas, &terrain, &mut rng);
-    let structures = (player_count as i32 / 2 + 1).clamp(1, STRUCTURE_CAP);
-    structures::build(&mut canvas, &mut terrain, &mut rng, structures);
-    let decor_seed = stage_seed(folded, SEED_DECOR);
-    decor::tall_grass(&mut canvas, &terrain, decor_seed);
-    decor::trees(&mut canvas, &mut terrain, &mut rng);
+    let (rounds, count) = match options.structures {
+        Structures::None => (0, 0),
+        Structures::Normal => (1, (player_count as i32 / 2 + 1).clamp(1, STRUCTURE_CAP)),
+        Structures::Many => (MANY_STRUCTURE_ROUNDS, MANY_STRUCTURES),
+    };
+    for _ in 0..rounds {
+        structures::build(&mut canvas, &mut terrain, &mut rng, count);
+    }
+    if options.vegetation != Vegetation::None {
+        let dense = options.vegetation == Vegetation::Dense;
+        let decor_seed = stage_seed(folded, SEED_DECOR);
+        decor::tall_grass(&mut canvas, &terrain, decor_seed, dense);
+        decor::trees(&mut canvas, &mut terrain, &mut rng, dense);
+    }
     (canvas, terrain)
 }
 

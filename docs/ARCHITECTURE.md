@@ -142,7 +142,7 @@ En mode de commandes tactiles automatique, la manette à l'écran se cache devan
 
 ## Déroulé d'une partie
 
-`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 10).
+`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 11).
 
 ```mermaid
 stateDiagram-v2
@@ -429,10 +429,11 @@ stateDiagram-v2
     Caisses --> [*] : caisses oubliées
 ```
 
-- Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs.
+- Options de carte (`map_options.rs`, champ `map` de `GameSettings`) : climat (au hasard, tempéré, désert, glacé), relief (plat, vallonné, escarpé), grottes (sans, quelques-unes, partout), structures (sans, quelques-unes, beaucoup), lacs (sans, quelques-uns, beaucoup), lave (sans, au hasard, avec) et végétation (sans, normale, dense). Les valeurs par défaut suivent exactement le tirage de la graine. Une option fixe le résultat d'un tirage sans changer l'ordre des autres : la même graine garde donc la même silhouette d'une option à l'autre. Les options voyagent avec les réglages (salon, sauvegarde, manches suivantes).
+- Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs. Plat garde 25 pour cent de l'amplitude ; Escarpé la multiplie par 2,4, borne la surface entre 22 et 75 pour cent de la hauteur et limite toujours la pente à 2.
 - Île : niveau de la mer à 80 pour cent de la hauteur (`SEA_PERCENT`), fond marin à 92 pour cent, mer ouverte de 6 à 9 pour cent de la largeur de chaque côté, côté de 12 pour cent de la largeur de pente 3 au plus par colonne. Trois biomes tirés par la graine : tempéré, désert, glace (couvercle de glace de 2 rangées sur la mer). Le sable n'est posé que où la surface varie d'une cellule par colonne au plus (angle de repos).
-- Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert.
-- Cavernes (`caves.rs`) : elles remplissent toute l'île, de 8 rangées plus un soixantième de la hauteur sous la surface jusqu'au socle, et jamais près d'une eau ou d'une lave. Les galeries suivent les lignes de niveau d'un bruit 2D lu tous les 4 cellules et déformé par deux autres bruits : une boîte de 7 sur 11 cellules est creusée à chaque changement de signe. De grandes cavernes s'ouvrent là où un second bruit, de période 160, dépasse 22 pour cent. Près de 40 pour cent du sous-sol est creux, à toutes les profondeurs. Un à trois bassins de lave sur le plancher des cavernes profondes une carte sur deux. Les cavernes inutilisables sont comblées.
+- Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules jusqu'au bout des rives, aucun dans le désert. L'option Beaucoup en ajoute deux, désert compris. En climat glacé, la glace couvre le lac d'une rive à l'autre dès deux rangées d'eau, ce qui laisse la carte au repos.
+- Cavernes (`caves.rs`) : elles remplissent toute l'île, de 8 rangées plus un soixantième de la hauteur sous la surface jusqu'au socle, et jamais près d'une eau ou d'une lave. Les galeries suivent les lignes de niveau d'un bruit 2D lu tous les 4 cellules et déformé par deux autres bruits : une boîte de 7 sur 11 cellules est creusée à chaque changement de signe. De grandes cavernes s'ouvrent là où un second bruit, de période 160, dépasse 22 pour cent. Près de 40 pour cent du sous-sol est creux, à toutes les profondeurs. Un à trois bassins de lave sur le plancher des cavernes profondes une carte sur deux. Les cavernes inutilisables sont comblées. L'option Quelques-unes passe la période des galeries à 160 et le seuil des grandes cavernes à 42 pour cent : un peu plus de 20 pour cent du sous-sol est creux. L'option Avec répartit 3 à 8 bassins de lave selon la largeur, sur trois profondeurs. Après le percement, un bassin éventré est vidé (`drain_leaks`) et le sable au-dessus d'un vide devient de la roche (`brace_sand`) : ni lave ni sable ne coulent au début de la partie.
 - Grandes salles (`chambers.rs`) : salles larges à voûte irrégulière et sol à peine ondulé, chacune reliée à la surface par sa propre descente ; aucune sur les cartes de moins de 320 colonnes.
 - Mines (`mines.rs`) : une mine à partir de 400 colonnes, deux à partir de 900. Un escalier descend de 14 à 30 lignes vers une galerie boisée de 36 à 100 colonnes, avec au plus une galerie secondaire au bout. A la bouche, une potence : un poteau de bois, une poutre au-dessus du passage et une poulie de roche. L'entrée se fait par le côté opposé au poteau.
 - Sous-terrain aménagé (`dwelling.rs`) : une pièce de 22 à 34 colonnes doublée de roche, à plancher de bois et piliers suspendus, au pied d'un escalier marqué par un pilier à la surface. Toujours tenté sur les cartes Petite et Moyenne, trois fois sur cinq à partir de 800 colonnes ; la place manque parfois.
@@ -563,7 +564,7 @@ Les répliques des personnages (`crates/sf-app/src/reactions.rs`) dépendent du 
 
 ## Réseau et session
 
-Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 11 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
+Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 12 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
 
 ```mermaid
 sequenceDiagram
@@ -601,7 +602,7 @@ sequenceDiagram
 - Appuis brefs : l'hôte cumule les fronts reçus entre deux de ses ticks et les ajoute à la trame suivante, pour qu'un appui puis un relâchement rapprochés du client ne soient pas perdus. Après un `Resync`, ou un changement de futur reçu en pause, le client concerné reconstruit son affichage.
 - Terrain Généré en ligne : pas de `StartBuild` ni `ZoneSubmit` ; les clients reconstruisent le jeu depuis les réglages du dernier `LobbyState` et `MatchStart` ; chaque pair régénère pareil les manches suivantes.
 - Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées, à nouveau à chaque manche suivante (un `Forfeit` par manche) ; départ de l'hôte : fin de partie.
-- Versions : `PROTOCOL_VERSION` (11) pour les pairs, `SAVE_VERSION` (10) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+- Versions : `PROTOCOL_VERSION` (12) pour les pairs, `SAVE_VERSION` (11) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
 
 ### Réseau d'essai
 

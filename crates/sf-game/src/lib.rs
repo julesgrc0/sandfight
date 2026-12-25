@@ -18,6 +18,7 @@ pub mod flyover;
 pub mod game;
 pub mod input;
 pub mod launch;
+pub mod map_options;
 pub mod mapgen;
 pub mod objects;
 pub mod path;
@@ -52,6 +53,9 @@ pub use explosion::{ExplosionOutcome, apply_explosion, damage_units};
 pub use flyover::{Bay, Cargo, Emerging, Flyover, FlyoverKind};
 pub use game::{Game, Phase};
 pub use input::{Buttons, Command, TickInput};
+pub use map_options::{
+    Caves, Climate, Lakes, LavaPools, MapOptions, Relief, Structures, Vegetation,
+};
 pub use objects::{CrateKind, Mine, SupplyCrate};
 pub use projectile::{Projectile, ProjectileStep, step_projectile};
 pub use rope::{Anchor, Rope, RopeControl, hook_point, rope_center, step_rope};

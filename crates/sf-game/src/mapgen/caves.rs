@@ -2,6 +2,7 @@ use super::noise::{Fbm2, ONE, noise1};
 use super::walk::{self, Sweep, Walk};
 use super::{BEDROCK_ROWS, Canvas, Entrance, Terrain, soil_base};
 use super::{chambers, depths, dwelling, mines};
+use crate::map_options::{Caves, MapOptions, Structures};
 use sf_core::{Rng, hash32};
 use sf_sim::{CLUSTER_FALL, Material, MaterialKind};
 
@@ -21,6 +22,8 @@ const CAVERN_OCTAVES: u32 = 3;
 const CAVERN_EXTRA_DEPTH: i32 = 12;
 pub(super) const CAVERN_FLOOR_MARGIN: i32 = 6;
 const CAVERN_THRESHOLD: i32 = ONE * 22 / 100;
+const FEW_CAVE_PERIOD: i32 = 160;
+const FEW_CAVERN_THRESHOLD: i32 = ONE * 42 / 100;
 const CAVERN_EDGE: i32 = ONE * 3 / 100;
 const EDGE_SALT: u32 = 0xED;
 const EDGE_ODDS: u32 = 3;
@@ -30,12 +33,16 @@ const BASIN_ATTEMPTS: u32 = 24;
 const BASIN_EDGE_MARGIN: i32 = 12;
 const BASIN_MAX_WIDTH: i32 = 30;
 const BASIN_ROWS: i32 = 3;
+const SPREAD_PER_WIDTH: i32 = 110;
+const SPREAD_COUNT: (i32, i32) = (3, 8);
+const SPREAD_LEVELS: i32 = 3;
 const POCKETS_BASE: i32 = 2;
 const POCKETS_DIVISOR: i32 = 120;
 const POCKET_RADIUS: (i32, i32) = (2, 4);
 const POCKET_EDGE_MARGIN: i32 = 8;
 const POCKET_DEPTH_MARGIN: i32 = 8;
 const POCKET_SALT: u32 = 0x70;
+const BASIN_SALT: u32 = 0xBA;
 const POCKET_SEAL_MARGIN: i32 = 2;
 const OIL_NUMERATOR: u32 = 1;
 const OIL_DENOMINATOR: u32 = 2;
@@ -114,19 +121,44 @@ impl Coarse {
     }
 }
 
-fn cavern_cell(cavern: &Coarse, x: i32, y: i32) -> bool {
-    let value = cavern.sample(x, y);
-    if (value - CAVERN_THRESHOLD).abs() < CAVERN_EDGE {
-        !hash32(x as u32, y as u32, EDGE_SALT).is_multiple_of(EDGE_ODDS)
-    } else {
-        value > CAVERN_THRESHOLD
+#[derive(Copy, Clone)]
+pub(crate) struct Density {
+    period: i32,
+    threshold: i32,
+}
+
+impl Density {
+    const FEW: Density = Density {
+        period: FEW_CAVE_PERIOD,
+        threshold: FEW_CAVERN_THRESHOLD,
+    };
+    const MANY: Density = Density {
+        period: CAVE_PERIOD,
+        threshold: CAVERN_THRESHOLD,
+    };
+
+    pub(crate) fn of(caves: Caves) -> Option<Density> {
+        match caves {
+            Caves::None => None,
+            Caves::Few => Some(Density::FEW),
+            Caves::Many => Some(Density::MANY),
+        }
     }
 }
 
-pub(crate) fn carve(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
+fn cavern_cell(cavern: &Coarse, threshold: i32, x: i32, y: i32) -> bool {
+    let value = cavern.sample(x, y);
+    if (value - threshold).abs() < CAVERN_EDGE {
+        !hash32(x as u32, y as u32, EDGE_SALT).is_multiple_of(EDGE_ODDS)
+    } else {
+        value > threshold
+    }
+}
+
+pub(crate) fn carve(canvas: &mut Canvas, terrain: &Terrain, density: Density, seed: u32) {
     let (width, height) = (canvas.width(), canvas.height());
     let depth = CAVE_DEPTH_MIN + height / CAVE_DEPTH_DIVISOR;
-    let gallery = gallery_cells(terrain, seed, (width, height), depth);
+    let gallery = gallery_cells(terrain, (seed, density.period), (width, height), depth);
     let cavern = Coarse::new(
         hash32(seed, 3, WARP_SALT),
         CAVERN_PERIOD,
@@ -144,7 +176,7 @@ pub(crate) fn carve(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
             }
             let roomy = y >= first + CAVERN_EXTRA_DEPTH
                 && y < height - BEDROCK_ROWS - CAVERN_FLOOR_MARGIN
-                && cavern_cell(&cavern, x, y);
+                && cavern_cell(&cavern, density.threshold, x, y);
             if roomy || gallery[index] {
                 canvas.set(x, y, Material::Empty);
             }
@@ -154,7 +186,7 @@ pub(crate) fn carve(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
 
 fn gallery_cells(
     terrain: &Terrain,
-    seed: u32,
+    (seed, period): (u32, i32),
     (width, height): (i32, i32),
     depth: i32,
 ) -> Vec<bool> {
@@ -171,7 +203,7 @@ fn gallery_cells(
     let (warp_x, warp_y) = (coarse(1), coarse(2));
     let field = Coarse::new(
         seed,
-        CAVE_PERIOD,
+        period,
         CAVE_OCTAVES,
         width / CAVE_STRETCH_DIVISOR + margin,
         height + margin,
@@ -1015,12 +1047,23 @@ fn harden_sand(canvas: &mut Canvas, carved: &[(i32, i32)]) {
     }
 }
 
-pub(crate) fn connect(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) {
+pub(crate) fn connect(canvas: &mut Canvas, terrain: &mut Terrain, options: &MapOptions, seed: u32) {
     let wet = wet_mask(canvas);
-    let rooms = chambers::dig(canvas, terrain, &wet, hash32(seed, 0, CHAMBER_SALT));
+    let rooms = if options.caves == Caves::None {
+        Vec::new()
+    } else {
+        chambers::dig(canvas, terrain, &wet, hash32(seed, 0, CHAMBER_SALT))
+    };
     let mut rng = Rng::new(u64::from(hash32(seed, 0, WORKS_SALT)));
-    mines::dig(canvas, terrain, &wet, &mut rng);
-    dwelling::dig(canvas, terrain, &wet, &mut rng);
+    let rounds = match options.structures {
+        Structures::None => 0,
+        Structures::Normal => 1,
+        Structures::Many => 2,
+    };
+    for _ in 0..rounds {
+        mines::dig(canvas, terrain, &wet, &mut rng);
+        dwelling::dig(canvas, terrain, &wet, &mut rng);
+    }
     let mut anchors = gallery_anchors(canvas, terrain);
     anchors.retain(|&(x, y)| {
         !terrain
@@ -1044,7 +1087,20 @@ pub(crate) fn settle(canvas: &mut Canvas, terrain: &mut Terrain, seed: u32) -> u
     terrain
         .routes
         .retain(|route| route.iter().any(|&point| walk.passes(point)));
+    brace_sand(canvas);
     walk.sealed_percent(canvas, terrain)
+}
+
+fn brace_sand(canvas: &mut Canvas) {
+    for y in 0..canvas.height() - 1 {
+        for x in 1..canvas.width() - 1 {
+            let loose = canvas.get(x, y) == Material::Sand
+                && (x - 1..=x + 1).any(|below| canvas.get(below, y + 1) == Material::Empty);
+            if loose {
+                canvas.set(x, y, Material::Rock);
+            }
+        }
+    }
 }
 
 pub(super) struct Crumbs {
@@ -1312,23 +1368,66 @@ pub(crate) fn seal_unusable(canvas: &mut Canvas, original: &[Material]) {
 
 pub(crate) fn lava_basins(canvas: &mut Canvas, rng: &mut Rng, count: i32) {
     let (width, height) = (canvas.width(), canvas.height());
-    let zone_top = height - height / BASIN_ZONE_DIVISOR;
+    let zone = (height - height / BASIN_ZONE_DIVISOR, height);
     let mut filled = 0;
     for _ in 0..BASIN_ATTEMPTS {
         if filled >= count {
             return;
         }
         let x = rng.range_i32(BASIN_EDGE_MARGIN, width - BASIN_EDGE_MARGIN - 1);
-        let Some(floor) = (zone_top..height - BEDROCK_ROWS)
-            .rev()
-            .find(|&y| canvas.get(x, y) == Material::Empty && is_solid(canvas.get(x, y + 1)))
-        else {
-            continue;
-        };
-        if fill_basin(canvas, x, floor, zone_top) {
+        if basin_at(canvas, x, zone) {
             filled += 1;
         }
     }
+}
+
+pub(crate) fn spread_basins(canvas: &mut Canvas, seed: u32) {
+    let (width, height) = (canvas.width(), canvas.height());
+    let count = (width / SPREAD_PER_WIDTH).clamp(SPREAD_COUNT.0, SPREAD_COUNT.1);
+    let sector = (width - 2 * BASIN_EDGE_MARGIN) / count;
+    for index in 0..count {
+        let start = (hash32(seed, index as u32, BASIN_SALT) % sector as u32) as i32;
+        let first = BASIN_EDGE_MARGIN + index * sector;
+        let bottom = height - height * (index % SPREAD_LEVELS) / BASIN_ZONE_DIVISOR;
+        let own = (bottom - height / BASIN_ZONE_DIVISOR, bottom);
+        let any = (height / 2, height);
+        let _ = [own, any].iter().any(|&zone| {
+            (0..sector).any(|step| basin_at(canvas, first + (start + step) % sector, zone))
+        });
+    }
+}
+
+fn basin_at(canvas: &mut Canvas, x: i32, (top, bottom): (i32, i32)) -> bool {
+    (top..bottom.min(canvas.height() - BEDROCK_ROWS))
+        .rev()
+        .find(|&y| canvas.get(x, y) == Material::Empty && is_solid(canvas.get(x, y + 1)))
+        .is_some_and(|floor| fill_basin(canvas, x, floor, top))
+}
+
+pub(crate) fn drain_leaks(canvas: &mut Canvas) {
+    let (width, height) = (canvas.width(), canvas.height());
+    let mut draining: Vec<(i32, i32)> = (0..height)
+        .flat_map(|y| (0..width).map(move |x| (x, y)))
+        .filter(|&cell| canvas.get(cell.0, cell.1) == Material::Lava && leaks(canvas, cell))
+        .collect();
+    while let Some((x, y)) = draining.pop() {
+        if canvas.get(x, y) == Material::Lava {
+            canvas.set(x, y, Material::Empty);
+            draining.extend([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]);
+        }
+    }
+}
+
+fn leaks(canvas: &Canvas, (x, y): (i32, i32)) -> bool {
+    [
+        (x - 1, y),
+        (x + 1, y),
+        (x - 1, y + 1),
+        (x, y + 1),
+        (x + 1, y + 1),
+    ]
+    .iter()
+    .any(|&(nx, ny)| canvas.get(nx, ny) == Material::Empty)
 }
 
 pub(super) fn is_solid(material: Material) -> bool {
@@ -1357,7 +1456,7 @@ fn row_span(canvas: &Canvas, x: i32, y: i32) -> Option<(i32, i32)> {
             return None;
         }
     }
-    let sealed = (left..=right).all(|column| is_support(canvas.get(column, y + 1)));
+    let sealed = (left - 1..=right + 1).all(|column| is_support(canvas.get(column, y + 1)));
     (sealed && is_solid(canvas.get(left - 1, y)) && is_solid(canvas.get(right + 1, y)))
         .then_some((left, right))
 }
@@ -1581,6 +1680,7 @@ pub(super) mod tests {
         let mut terrain = relief::shape(
             &mut rng,
             biome,
+            &MapOptions::default(),
             stage_seed(folded, SEED_RELIEF),
             (width, height),
             island::inland_span(width, sea_seed),
@@ -1596,9 +1696,19 @@ pub(super) mod tests {
         relief::fill_lakes(&mut canvas, &terrain);
         island::fill_sea(&mut canvas, &terrain);
         let before = canvas.cells.clone();
-        carve(&mut canvas, &terrain, stage_seed(folded, SEED_CAVES));
+        carve(
+            &mut canvas,
+            &terrain,
+            Density::MANY,
+            stage_seed(folded, SEED_CAVES),
+        );
         seal_unusable(&mut canvas, &before);
-        connect(&mut canvas, &mut terrain, stage_seed(folded, SEED_TUNNELS));
+        connect(
+            &mut canvas,
+            &mut terrain,
+            &MapOptions::default(),
+            stage_seed(folded, SEED_TUNNELS),
+        );
         seal_unusable(&mut canvas, &before);
         (canvas, before)
     }
@@ -1653,7 +1763,7 @@ pub(super) mod tests {
 
     fn opened(mut canvas: Canvas) -> (Canvas, Terrain) {
         let mut terrain = flat_terrain(Biome::Temperate);
-        connect(&mut canvas, &mut terrain, 5);
+        connect(&mut canvas, &mut terrain, &MapOptions::default(), 5);
         settle(&mut canvas, &mut terrain, 5);
         (canvas, terrain)
     }
@@ -1863,7 +1973,7 @@ pub(super) mod tests {
         let mut canvas = flat_canvas(Material::Dirt);
         hollow_out(&mut canvas, 100, 80, 40, 20);
         let mut terrain = flat_terrain(Biome::Temperate);
-        connect(&mut canvas, &mut terrain, 5);
+        connect(&mut canvas, &mut terrain, &MapOptions::default(), 5);
         let air = (10, FLAT_SURFACE - 3);
         assert!(canvas.get(air.0, air.1) == Material::Empty);
         assert_eq!(terrain.anchors.len(), 1);
@@ -1894,7 +2004,7 @@ pub(super) mod tests {
         hollow_out(&mut canvas, 100, 80, 40, 20);
         let mut terrain = flat_terrain(Biome::Desert);
         let before = canvas.cells.clone();
-        connect(&mut canvas, &mut terrain, 5);
+        connect(&mut canvas, &mut terrain, &MapOptions::default(), 5);
         let mut carved_skin = 0;
         for x in 0..FLAT_WIDTH {
             for y in 0..FLAT_HEIGHT {
