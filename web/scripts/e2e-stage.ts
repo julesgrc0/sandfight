@@ -10,6 +10,7 @@ const groups = [
 		pinch,
 		leftFullscreen,
 		phone,
+		barsUpright,
 		padUpright,
 		nearlySquare,
 		desktop,
@@ -75,6 +76,7 @@ function expect(label: string, ok: boolean, detail: unknown = '') {
 const PORTRAIT = { width: 390, height: 844 };
 const LANDSCAPE = { width: 844, height: 390 };
 const NEARLY_SQUARE = { width: 600, height: 650 };
+const WITH_BARS = { width: 390, height: 664 };
 const ASK = 'Tournez votre appareil';
 const LOADING = 'Chargement';
 
@@ -565,9 +567,10 @@ async function phoneKeyboard() {
 	await context.close();
 }
 
-async function uprightContext() {
+async function uprightContext(viewport = PORTRAIT, screen = viewport) {
 	const context = await browser.newContext({
-		viewport: PORTRAIT,
+		viewport,
+		screen,
 		hasTouch: true,
 		isMobile: true,
 		serviceWorkers: 'block'
@@ -641,6 +644,74 @@ async function phoneUpright() {
 
 	await tap(PHONE_BACK);
 	expect('debout: champs retires en quittant', (await inputCount(page)) === 0);
+	await context.close();
+}
+
+function barsPoint({ x, y }: { x: number; y: number }) {
+	return { x: WITH_BARS.width - y, y: (x * WITH_BARS.height) / LANDSCAPE.width };
+}
+
+async function barsUpright() {
+	const context = await uprightContext(WITH_BARS, PORTRAIT);
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	await loaded(page);
+	await waitForCanvas(page, 844, 390);
+	const size = await canvasSize(page);
+	expect('barres: canevas 844x390', size[0] === 844 && size[1] === 390, size);
+	const frame = await page.evaluate(() => {
+		const element = document.querySelector('#canvas')!.parentElement!.parentElement!;
+		const { x, y, width, height } = element.getBoundingClientRect();
+		return { x, y, width, height };
+	});
+	const covers = (['x', 'y', 'width', 'height'] as const).every(
+		(side) => Math.abs(frame[side] - { x: 0, y: 0, ...WITH_BARS }[side]) <= 0.5
+	);
+	expect('barres: la scene couvre la page sans bande', covers, frame);
+	await capture(page, 'barres-menu');
+	await page.evaluate(() => {
+		const probe = window as Probe;
+		probe.__widths = 0;
+		new MutationObserver((records) => {
+			probe.__widths = (probe.__widths ?? 0) + records.length;
+		}).observe(document.querySelector('#canvas')!, { attributeFilter: ['width'] });
+		const bridge = window.sandfightText!;
+		const show = bridge.show;
+		bridge.show = (fields) => {
+			probe.__fields = fields;
+			show(fields);
+		};
+	});
+	const tap = async (at: { x: number; y: number }) => {
+		const { x, y } = barsPoint(at);
+		await touch(page, session, x, y);
+	};
+	for (const [x, y] of PHONE_PATH_TO_JOIN) await tap({ x, y });
+	expect('barres: deux champs sur Rejoindre', (await inputCount(page)) === 2);
+	await capture(page, 'barres-rejoindre');
+
+	await tap(CODE_FIELD);
+	const label = await focusedLabel(page);
+	expect('barres: le toucher donne le focus au champ', label === 'Code ou lien', label);
+	await page.keyboard.type('sable');
+	const typed = await gameValue(page, 0, 'sable');
+	expect('barres: la saisie arrive au jeu', typed === 'sable', typed);
+
+	await resize(page, { width: WITH_BARS.width, height: 300 });
+	await page.waitForTimeout(700);
+	const typing = await canvasSize(page);
+	expect('barres clavier: canevas inchange', typing[0] === 844 && typing[1] === 390, typing);
+	const bottom = await page.evaluate(
+		() => document.activeElement!.getBoundingClientRect().bottom
+	);
+	expect('barres clavier: champ visible', bottom <= 300, bottom);
+
+	await resize(page, PORTRAIT);
+	await page.waitForTimeout(700);
+	const full = await canvasSize(page);
+	expect('barres parties: canevas 844x390', full[0] === 844 && full[1] === 390, full);
+	const widths = await page.evaluate(() => (window as Probe).__widths);
+	expect('barres parties: aucun changement de largeur', widths === 0, widths);
 	await context.close();
 }
 

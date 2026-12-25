@@ -1,5 +1,7 @@
 import type { SafeArea } from './safe-area';
 
+export type Turn = { across: number; squash: number };
+
 type Point = { clientX: number; clientY: number; pageX: number; pageY: number };
 
 type Box = { left: number; top: number; right: number; width: number; height: number };
@@ -7,12 +9,16 @@ type Box = { left: number; top: number; right: number; width: number; height: nu
 const MOUSE = ['mousedown', 'mousemove', 'mouseup'] as const;
 const TOUCH = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
 
-export function turnTransform(across: number): string {
-	return `matrix(0, 1, -1, 0, ${across}, 0)`;
+export function turnTransform({ across, squash }: Turn): string {
+	return `matrix(0, ${squash}, -1, 0, ${across}, 0)`;
 }
 
-export function turnPoint(point: Point, across: number): Point {
-	const clientX = point.clientY;
+export function raiseStage(lift: number, turn: Turn | undefined): string {
+	return turn ? `translateX(-${lift / turn.squash}px)` : `translateY(-${lift}px)`;
+}
+
+export function turnPoint(point: Point, { across, squash }: Turn): Point {
+	const clientX = point.clientY / squash;
 	const clientY = across - point.clientX;
 	return {
 		clientX,
@@ -22,21 +28,21 @@ export function turnPoint(point: Point, across: number): Point {
 	};
 }
 
-export function turnBox(box: Box, across: number) {
-	const x = box.top;
+export function turnBox(box: Box, { across, squash }: Turn) {
+	const x = box.top / squash;
 	const y = across - box.right;
-	const width = box.height;
+	const width = box.height / squash;
 	const height = box.width;
 	return { x, y, left: x, top: y, right: x + width, bottom: y + height, width, height };
 }
 
-export function turnSafeArea([left, top, right, bottom]: SafeArea): SafeArea {
-	return [top, right, bottom, left];
+export function turnSafeArea([left, top, right, bottom]: SafeArea, squash: number): SafeArea {
+	return [top / squash, right, bottom / squash, left];
 }
 
-export function turnTouches(event: TouchEvent, across: number) {
+export function turnTouches(event: TouchEvent, turn: Turn) {
 	const turned = new Map<number, Touch>();
-	const turn = (list: Iterable<Touch>) =>
+	const turnList = (list: Iterable<Touch>) =>
 		[...list].map((touch) => {
 			const { identifier, target, screenX, screenY } = touch;
 			const known = turned.get(identifier) ?? {
@@ -44,33 +50,33 @@ export function turnTouches(event: TouchEvent, across: number) {
 				target,
 				screenX,
 				screenY,
-				...turnPoint(touch, across)
+				...turnPoint(touch, turn)
 			};
 			turned.set(identifier, known as Touch);
 			return known;
 		});
 	return {
-		touches: turn(event.touches),
-		targetTouches: turn(event.targetTouches),
-		changedTouches: turn(event.changedTouches)
+		touches: turnList(event.touches),
+		targetTouches: turnList(event.targetTouches),
+		changedTouches: turnList(event.changedTouches)
 	};
 }
 
 export function turnInput(
 	canvas: HTMLCanvasElement,
 	view: EventTarget,
-	across: () => number | undefined
+	current: () => Turn | undefined
 ): () => void {
 	const flat = canvas.getBoundingClientRect.bind(canvas);
 	canvas.getBoundingClientRect = () => {
-		const width = across();
-		return width === undefined ? flat() : (turnBox(flat(), width) as DOMRect);
+		const turn = current();
+		return turn ? (turnBox(flat(), turn) as DOMRect) : flat();
 	};
-	const rewrite = <E extends Event>(read: (event: E, width: number) => object) => {
+	const rewrite = <E extends Event>(read: (event: E, turn: Turn) => object) => {
 		return (event: Event) => {
-			const width = across();
-			if (width === undefined || !event.isTrusted) return;
-			for (const [name, value] of Object.entries(read(event as E, width))) {
+			const turn = current();
+			if (!turn || !event.isTrusted) return;
+			for (const [name, value] of Object.entries(read(event as E, turn))) {
 				Object.defineProperty(event, name, { value });
 			}
 		};

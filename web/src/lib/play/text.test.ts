@@ -70,7 +70,7 @@ function setup() {
 			inputs.push(input);
 			return input as unknown as HTMLInputElement;
 		},
-		turned: () => false
+		raise: (lift) => `translateY(-${lift}px)`
 	});
 	const tap = (type: string, target: unknown) => {
 		const event = {
@@ -249,7 +249,7 @@ describe('createTextBridge', () => {
 });
 
 describe('keyboard lift', () => {
-	function lifted(turned: boolean) {
+	function lifted(raise: (lift: number) => string, fieldBottom = 400) {
 		const page = { activeElement: null as unknown };
 		const host = { append: () => {}, style: { transform: '' } };
 		const inputs: FakeInput[] = [];
@@ -276,11 +276,11 @@ describe('keyboard lift', () => {
 			} as unknown as Window,
 			create: () => {
 				const input = new FakeInput(page);
-				input.getBoundingClientRect = () => ({ bottom: 400 });
+				input.getBoundingClientRect = () => ({ bottom: fieldBottom });
 				inputs.push(input);
 				return input as unknown as HTMLInputElement;
 			},
-			turned: () => turned
+			raise
 		});
 		bridge.show(FIELDS);
 		inputs[0].focus();
@@ -288,11 +288,15 @@ describe('keyboard lift', () => {
 		return host.style.transform;
 	}
 
-	it('lifts along the vertical axis on an upright stage', () => {
-		expect(lifted(false)).toBe('translateY(-100px)');
+	it('moves the host by what the page asks for the hidden height', () => {
+		const raise = vi.fn((lift: number) => `raised ${lift}`);
+		expect(lifted(raise)).toBe('raised 100');
+		expect(raise).toHaveBeenCalledExactlyOnceWith(100);
 	});
 
-	it('lifts along the game horizontal axis on a turned stage', () => {
-		expect(lifted(true)).toBe('translateX(-100px)');
+	it('asks nothing for a visible field', () => {
+		const raise = vi.fn(() => 'raised');
+		expect(lifted(raise, 200)).toBe('');
+		expect(raise).not.toHaveBeenCalled();
 	});
 });
