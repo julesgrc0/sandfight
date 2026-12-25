@@ -1,9 +1,11 @@
 mod binaries;
+mod engine;
 mod events;
 mod graph;
 mod jobs;
 mod keys;
 mod objects;
+mod queue;
 #[cfg(all(test, target_os = "linux"))]
 mod rig;
 mod scope;
@@ -12,20 +14,17 @@ mod store;
 
 use std::collections::HashSet;
 use std::fmt;
-use std::num::NonZero;
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Instant;
 
-use anyhow::anyhow;
-
-use binaries::{Built, TestBinary};
+use binaries::TestBinary;
+use engine::{Group, Session};
 use events::Events;
 use jobs::Job;
-use keys::{Keyed, Keys};
+use keys::Keyed;
 
 use crate::children::{self, Cancel, Stderr, Stopped};
 use crate::run::{TEST_BUILD, cargo, workspace_root};
@@ -36,13 +35,7 @@ pub use store::Store;
 
 const STDERR_TAIL_LINES: usize = 20;
 
-#[derive(Clone, Copy, Debug)]
-pub struct Options {
-    pub quick: bool,
-    pub cached: bool,
-}
-
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Summary {
     pub proven: usize,
     pub passed: usize,
@@ -128,9 +121,9 @@ struct Tally {
 }
 
 pub struct Prepared {
-    built: Built,
-    keys: Keys,
+    groups: Vec<Arc<Group>>,
     root: PathBuf,
+    ran: HashSet<u64>,
 }
 
 pub struct Run {
@@ -140,81 +133,68 @@ pub struct Run {
     pub unsaved: bool,
 }
 
-pub fn prepare(memory: &mut Memory, cancel: &Cancel, stderr: Stderr) -> Result<Prepared, Stopped> {
-    let built = build(cancel, stderr)?;
-    let root = workspace_root();
-    let keys = keys::keys(&root, &built, memory, cancel)?;
-    Ok(Prepared { built, keys, root })
+fn cargo_build() -> Command {
+    let mut command = cargo();
+    command
+        .args(TEST_BUILD)
+        .arg("--message-format=json-render-diagnostics");
+    command
 }
 
-fn build(cancel: &Cancel, stderr: Stderr) -> Result<Built, Stopped> {
-    let output = children::output(
-        cargo()
-            .args(TEST_BUILD)
-            .arg("--message-format=json-render-diagnostics"),
+pub fn prepare(memory: &mut Memory, cancel: &Cancel, stderr: Stderr) -> Result<Prepared, Stopped> {
+    let root = workspace_root();
+    let built = engine::compile(&mut cargo_build(), &root, cancel, stderr, |_, _| {})?;
+    let keys = keys::keys(&root, &built, memory, cancel)?;
+    memory.forget_removed_files();
+    let group = Group {
+        binaries: built.binaries,
+        keys,
+    };
+    Ok(Prepared {
+        groups: vec![Arc::new(group)],
+        root,
+        ran: HashSet::new(),
+    })
+}
+
+pub fn prepare_and_test_quickly(
+    memory: &mut Memory,
+    cached: bool,
+    cancel: &Cancel,
+    stderr: Stderr,
+    compiled: impl FnOnce(),
+) -> Result<(Prepared, Run), Stopped> {
+    let root = workspace_root();
+    let ran = HashSet::new();
+    let session = Session {
+        root: &root,
+        quick: true,
+        cached,
+        ran: &ran,
         cancel,
-        stderr,
-    )?;
-    if !output.status.success() {
-        let shown = String::from_utf8_lossy(&output.stderr);
-        return Err(anyhow!("{shown}échec : compilation des tests").into());
-    }
-    let built =
-        binaries::parse_artifacts(&workspace_root(), &String::from_utf8_lossy(&output.stdout));
-    if built.binaries.is_empty() {
-        return Err(anyhow!("échec : aucun binaire de test trouvé").into());
-    }
-    Ok(built)
+    };
+    let finished =
+        engine::run_while_compiling(&session, &mut cargo_build(), stderr, memory, compiled)?;
+    let prepared = Prepared {
+        groups: finished.groups,
+        ran: finished.proven.into_iter().collect(),
+        root,
+    };
+    Ok((prepared, finished.run))
 }
 
 impl Prepared {
-    pub fn run(&self, quick: bool, cached: bool, cancel: &Cancel) -> Result<Run, Stopped> {
-        let start = Instant::now();
-        let threads = thread::available_parallelism().map_or(1, NonZero::get);
-        let tests = &self.keys.tests;
-        let mut store = Store::open(&self.root);
-        let options = Options { quick, cached };
-        let plan = jobs::plan(&self.built.binaries, tests, &store, &options);
-        let run = |job: &Job| {
-            let binary = &self.built.binaries[job.binary];
-            execute(binary, &names(job, tests), cancel)
+    pub fn run(&mut self, quick: bool, cached: bool, cancel: &Cancel) -> Result<Run, Stopped> {
+        let session = Session {
+            root: &self.root,
+            quick,
+            cached,
+            ran: &self.ran,
+            cancel,
         };
-        let mut outcomes = parallel(&plan.jobs, threads, run);
-        outcomes.extend(parallel(&plan.alone, plan.alone.len(), run));
-
-        let rewritten = self.keys.rewritten();
-        let mut tally = Tally::default();
-        for (job, outcome) in plan.jobs.iter().chain(&plan.alone).zip(outcomes) {
-            let Ok(outcome) = outcome else {
-                continue;
-            };
-            let binary = &self.built.binaries[job.binary];
-            tally.failed += report(binary, &outcome, &mut tally.failures);
-            tally.record(binary, job, tests, &outcome, &rewritten);
-        }
-        let unsaved = !self.keys.still_true();
-        if unsaved {
-            tally.failures.push_str(
-                "tests : binaires remplacés pendant l'exécution, aucun verdict enregistré\n",
-            );
-        } else {
-            store.prove(&tally.proven)?;
-        }
-        store.learn(&tally.measures)?;
-        cancel.check()?;
-        Ok(Run {
-            summary: Summary {
-                proven: plan.proven,
-                passed: tally.passed,
-                ignored: plan.ignored,
-                skipped: plan.skipped,
-                seconds: start.elapsed().as_secs_f64(),
-                launched: plan.to_run(),
-            },
-            failures: tally.failures,
-            failed: tally.failed,
-            unsaved,
-        })
+        let finished = engine::run_known(&session, &self.groups)?;
+        self.ran.extend(finished.proven);
+        Ok(finished.run)
     }
 }
 
@@ -283,8 +263,20 @@ pub fn parallel<T: Sync, R: Send>(
     done.into_iter().map(|(_, result)| result).collect()
 }
 
-fn execute(binary: &TestBinary, tests: &[&str], cancel: &Cancel) -> Result<Outcome, Stopped> {
-    let mut command = Command::new(&binary.executable);
+fn execute(
+    binary: &TestBinary,
+    tests: &[&str],
+    niceness: Option<&str>,
+    cancel: &Cancel,
+) -> Result<Outcome, Stopped> {
+    let mut command = match niceness {
+        Some(niceness) => {
+            let mut command = Command::new("nice");
+            command.args(["-n", niceness]).arg(&binary.executable);
+            command
+        }
+        None => Command::new(&binary.executable),
+    };
     command
         .current_dir(&binary.directory)
         .env("CARGO_MANIFEST_DIR", &binary.directory)

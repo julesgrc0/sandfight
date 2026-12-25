@@ -1,4 +1,3 @@
-use super::Options;
 use super::binaries::TestBinary;
 use super::keys::Keyed;
 use super::store::Store;
@@ -41,7 +40,13 @@ pub fn test_id(binary: &TestBinary, test: &str) -> String {
     format!("{} {test}", binary.name)
 }
 
-pub fn plan(binaries: &[TestBinary], tests: &[Keyed], store: &Store, options: &Options) -> Plan {
+pub fn plan(
+    binaries: &[TestBinary],
+    tests: &[Keyed],
+    store: &Store,
+    quick: bool,
+    proven: impl Fn(u64) -> bool,
+) -> Plan {
     let mut plan = Plan::default();
     let mut short: Vec<Vec<(usize, f64)>> = vec![Vec::new(); binaries.len()];
     for (number, test) in tests.iter().enumerate() {
@@ -49,13 +54,13 @@ pub fn plan(binaries: &[TestBinary], tests: &[Keyed], store: &Store, options: &O
             plan.ignored += 1;
             continue;
         }
-        if options.cached && store.is_proven(test.key) {
+        if proven(test.key) {
             plan.proven += 1;
             continue;
         }
         let binary = &binaries[test.binary];
         let known = store.seconds(&test_id(binary, &test.name));
-        if options.quick && known.is_some_and(|seconds| seconds > SLOW_SECONDS) {
+        if quick && known.is_some_and(|seconds| seconds > SLOW_SECONDS) {
             plan.skipped += 1;
             continue;
         }
@@ -124,14 +129,8 @@ mod tests {
 
     use super::*;
 
-    const FULL: Options = Options {
-        quick: false,
-        cached: true,
-    };
-    const QUICK: Options = Options {
-        quick: true,
-        cached: true,
-    };
+    const FULL: bool = false;
+    const QUICK: bool = true;
 
     struct Fake {
         root: PathBuf,
@@ -175,8 +174,9 @@ mod tests {
             self.tests.len() - 1
         }
 
-        fn plan(&self, options: &Options) -> Plan {
-            plan(&self.binaries, &self.tests, &self.store, options)
+        fn plan(&self, quick: bool) -> Plan {
+            let known = |key| self.store.is_proven(key);
+            plan(&self.binaries, &self.tests, &self.store, quick, known)
         }
     }
 
@@ -184,6 +184,10 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.root);
         }
+    }
+
+    fn plan_without_verdicts(fake: &Fake) -> Plan {
+        plan(&fake.binaries, &fake.tests, &fake.store, FULL, |_| false)
     }
 
     fn tests_of(jobs: &[Job]) -> Vec<Vec<usize>> {
@@ -198,7 +202,7 @@ mod tests {
         let medium = fake.test(0, "medium", Some(0.2));
         let other = fake.test(0, "other", Some(0.1));
         let elsewhere = fake.test(1, "elsewhere", Some(0.01));
-        let plan = fake.plan(&FULL);
+        let plan = fake.plan(FULL);
         assert_eq!(
             tests_of(&plan.jobs),
             [
@@ -218,7 +222,7 @@ mod tests {
             fake.test(0, &format!("t{number}"), None);
         }
         let sizes: Vec<usize> = fake
-            .plan(&FULL)
+            .plan(FULL)
             .jobs
             .iter()
             .map(|job| job.tests.len())
@@ -235,7 +239,7 @@ mod tests {
         fake.test(1, &"a".repeat(9000), Some(0.001));
         fake.test(1, &"b".repeat(9000), Some(0.001));
         let mut sizes: Vec<usize> = fake
-            .plan(&FULL)
+            .plan(FULL)
             .jobs
             .iter()
             .map(|job| job.tests.len())
@@ -249,10 +253,10 @@ mod tests {
         let mut fake = Fake::new("quick");
         fake.test(0, "slow", Some(1.5));
         let limit = fake.test(0, "limit", Some(1.0));
-        let plan = fake.plan(&QUICK);
+        let plan = fake.plan(QUICK);
         assert_eq!(tests_of(&plan.jobs), [vec![limit]]);
         assert_eq!(plan.skipped, 1);
-        assert_eq!(fake.plan(&FULL).skipped, 0);
+        assert_eq!(fake.plan(FULL).skipped, 0);
     }
 
     #[test]
@@ -262,7 +266,7 @@ mod tests {
         let slow = fake.test(1, "rtc_relay::slow", Some(0.1));
         let other = fake.test(1, "wire::other", Some(0.01));
         let same_name = fake.test(0, "rtc_relay::not_network", Some(0.01));
-        let plan = fake.plan(&FULL);
+        let plan = fake.plan(FULL);
         assert_eq!(tests_of(&plan.alone), [vec![slow], vec![quick]]);
         assert_eq!(tests_of(&plan.jobs), [vec![same_name], vec![other]]);
     }
@@ -274,13 +278,9 @@ mod tests {
         let ignored = fake.test(0, "ignored", None);
         fake.tests[ignored].ignored = true;
         fake.store.prove(&[fake.tests[proven].key]).unwrap();
-        let plan = fake.plan(&FULL);
+        let plan = fake.plan(FULL);
         assert_eq!((plan.to_run(), plan.proven, plan.ignored), (0, 1, 1));
-        let fresh = Options {
-            quick: false,
-            cached: false,
-        };
-        let plan = fake.plan(&fresh);
+        let plan = plan_without_verdicts(&fake);
         assert_eq!((plan.to_run(), plan.proven, plan.ignored), (1, 0, 1));
     }
 }

@@ -117,6 +117,12 @@ pub struct Memory {
     objects: HashMap<PathBuf, (Stamp, Arc<Vec<Unit>>)>,
 }
 
+impl Memory {
+    pub fn forget_removed_files(&mut self) {
+        self.objects.retain(|path, _| path.exists());
+    }
+}
+
 enum Source {
     Library(PathBuf),
     Object(usize, PathBuf),
@@ -215,11 +221,11 @@ fn read_code(sessions: &[Vec<PathBuf>], libraries: &[PathBuf], memory: &mut Memo
             _ => parse(source).map(|units| (stamp, Arc::new(units))),
         }
     });
-    memory.objects = sources
+    let read = sources
         .iter()
         .zip(&parsed)
-        .filter_map(|(source, read)| Some((source.path().to_path_buf(), read.clone()?)))
-        .collect();
+        .filter_map(|(source, read)| Some((source.path().to_path_buf(), read.clone()?)));
+    memory.objects.extend(read);
     if sources
         .iter()
         .zip(&parsed)
