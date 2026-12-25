@@ -509,6 +509,10 @@ impl Trade for Workshop<'_> {
     }
 }
 
+pub fn trusts_verdicts(variable: impl Fn(&str) -> Option<String>) -> bool {
+    variable("CI").is_none() || variable("GITHUB_EVENT_NAME").as_deref() == Some("pull_request")
+}
+
 pub fn command(request: Request, cached: bool) -> Result<()> {
     let root = workspace_root();
     let setting = state::setting(&root);
@@ -516,7 +520,7 @@ pub fn command(request: Request, cached: bool) -> Result<()> {
     let folder = desk.folder();
     let memory = Mutex::default();
     let contents = Mutex::new(Contents::load(&folder));
-    let cached = cached && std::env::var_os("CI").is_none();
+    let cached = cached && trusts_verdicts(|name| std::env::var(name).ok());
     let workshop = Workshop::new(desk.clone(), cached, Stderr::Shown, &memory, &contents);
     let save = || {
         contents
@@ -648,6 +652,35 @@ mod tests {
 
     use super::fake::{Fake, Folder};
     use super::*;
+
+    fn trusted(ci: Option<&str>, event: Option<&str>) -> bool {
+        trusts_verdicts(|name| match name {
+            "CI" => ci.map(String::from),
+            "GITHUB_EVENT_NAME" => event.map(String::from),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn verdicts_are_trusted_outside_ci_whatever_the_event() {
+        assert!(trusted(None, None));
+        assert!(trusted(None, Some("push")));
+    }
+
+    #[test]
+    fn verdicts_are_trusted_in_ci_on_a_pull_request_only() {
+        assert!(trusted(Some("true"), Some("pull_request")));
+        for event in [
+            "push",
+            "schedule",
+            "release",
+            "workflow_dispatch",
+            "workflow_call",
+        ] {
+            assert!(!trusted(Some("true"), Some(event)), "{event}");
+        }
+        assert!(!trusted(Some("true"), None));
+    }
 
     fn run_all(trade: &Fake) -> Vec<Stage> {
         let published = Mutex::new(Vec::new());

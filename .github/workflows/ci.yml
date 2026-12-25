@@ -30,7 +30,9 @@ jobs:
         id: warm
         with:
           name: linux
-          paths: target/debug
+          paths: |
+            target/debug
+            target/outillage
       - name: raylib system packages
         if: steps.warm.outputs.cold == 'true'
         run: sudo apt-get update && sudo apt-get install -y cmake clang libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libwayland-dev libxkbcommon-dev
@@ -43,7 +45,9 @@ jobs:
         if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.warm.outputs.cold == 'true'
         with:
           name: linux
-          paths: target/debug
+          paths: |
+            target/debug
+            target/outillage
 
   web-known:
     runs-on: ubuntu-24.04
@@ -88,7 +92,7 @@ jobs:
         with:
           name: web
           paths: |
-            target/debug
+            target/outillage
             target/web
             target/wasm32-unknown-emscripten
       - name: web build and size budget
@@ -125,7 +129,7 @@ jobs:
         with:
           name: web
           paths: |
-            target/debug
+            target/outillage
             target/web
             target/wasm32-unknown-emscripten
       - name: mark this content as green

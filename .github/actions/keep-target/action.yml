@@ -20,6 +20,7 @@ runs:
           ~/.cargo/registry/index
           ~/.cargo/registry/cache
           target/.rustc_info.json
+          target/xtask/proven.bin
           target/xtask/seconds.json
           target/xtask/dates.json
           ${{ inputs.paths }}
