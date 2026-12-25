@@ -419,6 +419,8 @@ static KINDS: [MaterialKind; Material::COUNT] = kinds();
 static DISPLACED: [u32; Material::COUNT] = displaced();
 static DISPERSIONS: [u8; Material::COUNT] = dispersions();
 const IDLE: u32 = idle();
+const SOLID: u32 = solid();
+const FIXED: u32 = fixed();
 pub(crate) const EMPTY_ONLY: u32 = 1 << Material::Empty as u32;
 pub(crate) const UNBREAKABLE: u8 = 255;
 
@@ -458,6 +460,33 @@ const fn idle() -> u32 {
     mask
 }
 
+const fn solid() -> u32 {
+    let mut mask = 0;
+    let mut index = 0;
+    while index < Material::COUNT {
+        if matches!(
+            TABLE[index].kind,
+            MaterialKind::Static | MaterialKind::Powder
+        ) {
+            mask |= 1 << index;
+        }
+        index += 1;
+    }
+    mask
+}
+
+const fn fixed() -> u32 {
+    let mut mask = 1 << Material::Body as u32;
+    let mut index = 0;
+    while index < Material::COUNT {
+        if TABLE[index].hardness == UNBREAKABLE {
+            mask |= 1 << index;
+        }
+        index += 1;
+    }
+    mask & SOLID
+}
+
 const fn displaced() -> [u32; Material::COUNT] {
     let mut masks = [0; Material::COUNT];
     let mut mover = 0;
@@ -490,6 +519,14 @@ impl Material {
 
     pub(crate) fn within(self, mask: u32) -> bool {
         mask >> (self as u32) & 1 != 0
+    }
+
+    pub(crate) fn solid_bit(self) -> u32 {
+        SOLID >> (self as u32) & 1
+    }
+
+    pub(crate) fn fixed_bit(self) -> u32 {
+        FIXED >> (self as u32) & 1
     }
 
     pub(crate) fn is_idle(self) -> bool {
@@ -641,10 +678,14 @@ mod tests {
     fn compact_tables_match_the_property_table() {
         for mat in Material::ALL {
             let props = mat.props();
+            let solid = matches!(props.kind, MaterialKind::Static | MaterialKind::Powder);
+            let fixed = solid && (props.hardness == UNBREAKABLE || mat == Material::Body);
             let idle = matches!(props.kind, MaterialKind::Empty | MaterialKind::Static)
                 && mat != Material::Ice;
             assert_eq!(mat.kind(), props.kind, "{mat:?}");
             assert_eq!(mat.dispersion(), i32::from(props.dispersion), "{mat:?}");
+            assert_eq!(mat.solid_bit() == 1, solid, "{mat:?}");
+            assert_eq!(mat.fixed_bit() == 1, fixed, "{mat:?}");
             assert_eq!(mat.is_idle(), idle, "{mat:?}");
             assert_eq!(mat.within(EMPTY_ONLY), mat == Material::Empty, "{mat:?}");
         }
