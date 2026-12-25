@@ -69,6 +69,7 @@ lto = "off"
 debug = false
 
 [profile.dev.package.sf-core]
+incremental = false
 opt-level = 3
 codegen-units = 1
 
@@ -84,6 +85,14 @@ opt-level = 3
 
 [profile.test.package.sf-app]
 opt-level = 0
+
+[profile.outillage]
+inherits = "dev"
+opt-level = 2
+
+[profile.outillage.package."*"]
+opt-level = 2
+debug = false
 
 [profile.release]
 lto = "thin"

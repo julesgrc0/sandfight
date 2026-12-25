@@ -14,7 +14,10 @@ use super::{git, read};
 
 pub const PARTIAL: &str = "target.partial";
 
-const BUILD_LOCK: &str = "target/debug/.cargo-build-lock";
+const BUILD_LOCKS: [&str; 2] = [
+    "target/debug/.cargo-build-lock",
+    "target/outillage/.cargo-build-lock",
+];
 const PATH_BOUND: &str = "CMakeCache.txt";
 const LINKED_ABOVE: u64 = 64 * 1024;
 const LINKED_EXTENSIONS: [&str; 12] = [
@@ -52,15 +55,10 @@ struct Visit {
     date: (PathBuf, SystemTime),
 }
 
-pub fn hold_first_idle(checkouts: &[PathBuf]) -> Result<Option<(&Path, Option<File>)>> {
+pub fn hold_first_idle(checkouts: &[PathBuf]) -> Result<Option<(&Path, Vec<File>)>> {
     for checkout in checkouts {
-        let Some(lock) = build_lock(checkout)? else {
-            return Ok(Some((checkout, None)));
-        };
-        match lock.try_lock_shared() {
-            Ok(()) => return Ok(Some((checkout, Some(lock)))),
-            Err(TryLockError::WouldBlock) => {}
-            Err(TryLockError::Error(error)) => return Err(unlockable(checkout, error)),
+        if let Some(locks) = try_hold(checkout)? {
+            return Ok(Some((checkout, locks)));
         }
     }
     let Some(nearest) = checkouts.first() else {
@@ -70,20 +68,36 @@ pub fn hold_first_idle(checkouts: &[PathBuf]) -> Result<Option<(&Path, Option<Fi
         "attente de la fin de la compilation dans {}",
         nearest.display()
     );
-    let lock = build_lock(nearest)?;
-    if let Some(lock) = &lock {
+    let locks = build_locks(nearest)?;
+    for lock in &locks {
         lock.lock_shared()
             .map_err(|error| unlockable(nearest, error))?;
     }
-    Ok(Some((nearest, lock)))
+    Ok(Some((nearest, locks)))
 }
 
-fn build_lock(checkout: &Path) -> Result<Option<File>> {
-    match File::open(checkout.join(BUILD_LOCK)) {
-        Ok(lock) => Ok(Some(lock)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(unlockable(checkout, error)),
+fn try_hold(checkout: &Path) -> Result<Option<Vec<File>>> {
+    let locks = build_locks(checkout)?;
+    for lock in &locks {
+        match lock.try_lock_shared() {
+            Ok(()) => {}
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Error(error)) => return Err(unlockable(checkout, error)),
+        }
     }
+    Ok(Some(locks))
+}
+
+fn build_locks(checkout: &Path) -> Result<Vec<File>> {
+    let mut locks = Vec::new();
+    for path in BUILD_LOCKS {
+        match File::open(checkout.join(path)) {
+            Ok(lock) => locks.push(lock),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(unlockable(checkout, error)),
+        }
+    }
+    Ok(locks)
 }
 
 fn unlockable(checkout: &Path, error: io::Error) -> anyhow::Error {
@@ -480,7 +494,11 @@ mod tests {
     }
 
     fn building(checkout: &Path) -> File {
-        let path = write(checkout, BUILD_LOCK, 0);
+        building_in(checkout, BUILD_LOCKS[0])
+    }
+
+    fn building_in(checkout: &Path, lock: &str) -> File {
+        let path = write(checkout, lock, 0);
         let lock = File::open(path).unwrap();
         lock.lock().unwrap();
         lock
@@ -497,14 +515,19 @@ mod tests {
         assert_eq!(chosen(&sources).0, first);
         let compilation = building(&first);
         assert_eq!(chosen(&sources).0, second);
-        write(&second, BUILD_LOCK, 0);
+        write(&second, BUILD_LOCKS[0], 0);
         let (source, held) = chosen(&sources);
         assert_eq!(source, second);
-        let other = File::open(second.join(BUILD_LOCK)).unwrap();
+        let other = File::open(second.join(BUILD_LOCKS[0])).unwrap();
         assert!(other.try_lock().is_err());
         drop(held);
         other.try_lock().unwrap();
         drop(compilation);
+        drop(other);
+        let tooling = building_in(&first, BUILD_LOCKS[1]);
+        assert_eq!(chosen(&sources).0, second);
+        drop(tooling);
+        assert_eq!(chosen(&sources).0, first);
         assert!(hold_first_idle(&[]).unwrap().is_none());
         cleanup(&root);
     }
