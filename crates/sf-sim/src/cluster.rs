@@ -1,3 +1,4 @@
+use crate::material::UNBREAKABLE;
 use crate::{Material, MaterialKind, World};
 use sf_core::IRect;
 
@@ -10,7 +11,6 @@ const LEAF_BITS: usize = 64;
 const LEAF_ROW: u32 = 8;
 const NO_PIECE: u8 = u8::MAX;
 const NONE: u32 = u32::MAX;
-const UNBREAKABLE: u8 = 255;
 const NOT_FIRST_COLUMN: u64 = 0xfefe_fefe_fefe_fefe;
 const NOT_LAST_COLUMN: u64 = 0x7f7f_7f7f_7f7f_7f7f;
 

@@ -50,7 +50,7 @@ pub struct MaterialProps {
     pub colors: [[u8; 4]; 4],
 }
 
-static PROPS: [MaterialProps; Material::COUNT] = [
+const TABLE: [MaterialProps; Material::COUNT] = [
     MaterialProps {
         kind: MaterialKind::Empty,
         density: 0,
@@ -398,7 +398,7 @@ impl Material {
     }
 
     pub fn kind(self) -> MaterialKind {
-        self.props().kind
+        KINDS[self as usize]
     }
 
     pub fn is_see_through(self) -> bool {
@@ -411,6 +411,68 @@ impl Material {
 
     pub fn paintable() -> impl Iterator<Item = Material> {
         Material::ALL.into_iter().filter(|m| m.is_paintable())
+    }
+}
+
+static PROPS: [MaterialProps; Material::COUNT] = TABLE;
+static KINDS: [MaterialKind; Material::COUNT] = kinds();
+static DISPLACED: [u32; Material::COUNT] = displaced();
+static DISPERSIONS: [u8; Material::COUNT] = dispersions();
+pub(crate) const EMPTY_ONLY: u32 = 1 << Material::Empty as u32;
+pub(crate) const UNBREAKABLE: u8 = 255;
+
+const fn kinds() -> [MaterialKind; Material::COUNT] {
+    let mut kinds = [MaterialKind::Empty; Material::COUNT];
+    let mut index = 0;
+    while index < Material::COUNT {
+        kinds[index] = TABLE[index].kind;
+        index += 1;
+    }
+    kinds
+}
+
+const fn dispersions() -> [u8; Material::COUNT] {
+    let mut values = [0; Material::COUNT];
+    let mut index = 0;
+    while index < Material::COUNT {
+        values[index] = TABLE[index].dispersion;
+        index += 1;
+    }
+    values
+}
+
+const fn displaced() -> [u32; Material::COUNT] {
+    let mut masks = [0; Material::COUNT];
+    let mut mover = 0;
+    while mover < Material::COUNT {
+        let mut target = 0;
+        while target < Material::COUNT {
+            let enters = match TABLE[target].kind {
+                MaterialKind::Empty | MaterialKind::Gas | MaterialKind::Fire => true,
+                MaterialKind::Liquid => TABLE[target].density < TABLE[mover].density,
+                MaterialKind::Static | MaterialKind::Powder => false,
+            };
+            if enters {
+                masks[mover] |= 1 << target;
+            }
+            target += 1;
+        }
+        mover += 1;
+    }
+    masks
+}
+
+impl Material {
+    pub(crate) fn displaced(self) -> u32 {
+        DISPLACED[self as usize]
+    }
+
+    pub(crate) fn dispersion(self) -> i32 {
+        i32::from(DISPERSIONS[self as usize])
+    }
+
+    pub(crate) fn within(self, mask: u32) -> bool {
+        mask >> (self as u32) & 1 != 0
     }
 }
 
@@ -534,5 +596,33 @@ mod tests {
         assert_eq!(Material::Grass.props().name_fr, "Herbe");
         assert_eq!(Material::Leaves.props().name_fr, "Feuillage");
         assert_eq!(Material::Snow.props().name_fr, "Neige");
+    }
+
+    #[test]
+    fn displaced_masks_match_the_density_rule() {
+        for mover in Material::ALL {
+            for target in Material::ALL {
+                let enters = match target.props().kind {
+                    MaterialKind::Empty | MaterialKind::Gas | MaterialKind::Fire => true,
+                    MaterialKind::Liquid => target.props().density < mover.props().density,
+                    MaterialKind::Static | MaterialKind::Powder => false,
+                };
+                assert_eq!(
+                    target.within(mover.displaced()),
+                    enters,
+                    "{mover:?} into {target:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn compact_tables_match_the_property_table() {
+        for mat in Material::ALL {
+            let props = mat.props();
+            assert_eq!(mat.kind(), props.kind, "{mat:?}");
+            assert_eq!(mat.dispersion(), i32::from(props.dispersion), "{mat:?}");
+            assert_eq!(mat.within(EMPTY_ONLY), mat == Material::Empty, "{mat:?}");
+        }
     }
 }
