@@ -8,7 +8,7 @@ use sf_assets::skin::Skin;
 
 pub struct SkinView<'a> {
     pub skin: Skin,
-    pub frames: &'a [Texture2D],
+    pub frames: &'a [Sprite],
     pub frame: usize,
 }
 
@@ -34,20 +34,20 @@ impl UiResources {
     fn draw_unit_preview(
         &self,
         d: &mut impl RaylibDraw,
-        frames: &[Texture2D],
+        frames: &[Sprite],
         frame: usize,
         area: &ViewRect,
         zoom: i32,
     ) {
-        let Some(texture) = frames.get(frame % frames.len().max(1)) else {
+        let Some(sprite) = frames.get(frame % frames.len().max(1)) else {
             return;
         };
-        let size = (texture.width * zoom, texture.height * zoom);
+        let size = (sprite.width() * zoom, sprite.height() * zoom);
         let position = Vector2::new(
             (area.x + (area.w - size.0) / 2) as f32,
             (area.y + (area.h - size.1) / 2) as f32,
         );
-        d.draw_texture_ex(texture, position, 0.0, zoom as f32, self.tint(WHITE));
+        sprite.draw_scaled(d, position, zoom as f32, self.tint(WHITE));
     }
 
     pub(crate) fn draw_seat_row(
@@ -55,13 +55,13 @@ impl UiResources {
         d: &mut impl RaylibDraw,
         cell: &ViewRect,
         label: &str,
-        preview: Option<&Texture2D>,
+        preview: Option<&Sprite>,
         scale: i32,
     ) -> (bool, bool) {
         let seat = seat_cell(*cell, &self.metrics(scale));
         let label_clicked = self.button(d, bounds(&seat.label), label);
-        if let Some(texture) = preview {
-            self.draw_unit_preview(d, std::slice::from_ref(texture), 0, &seat.preview, scale);
+        if let Some(sprite) = preview {
+            self.draw_unit_preview(d, std::slice::from_ref(sprite), 0, &seat.preview, scale);
         }
         let skin_clicked = self.icon_button(d, &seat.skin_button, Icon::Shirt, false, scale);
         (label_clicked, skin_clicked)

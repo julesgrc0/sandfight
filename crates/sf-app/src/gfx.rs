@@ -1,5 +1,6 @@
 use crate::anim::lerp;
 use crate::camera::Camera;
+use crate::draw_stats::{self, Category, CountingDraw};
 use crate::layout::Rect as ViewRect;
 use crate::look::{Look, WaterColors};
 use crate::scenery::open_sea_level;
@@ -262,6 +263,10 @@ pub fn refresh_skylines(world: &World, skylines: &mut Vec<i32>, dirty: &[IRect])
     }
     rects
 }
+
+pub struct SharedState;
+
+impl RaylibDraw for SharedState {}
 
 fn point_filtered_texture(
     rl: &mut RaylibHandle,
@@ -550,6 +555,7 @@ impl GridView {
         }
         let origin = camera.target_origin_cell(screen);
         let mut mode = rl.begin_texture_mode(thread, &mut self.target);
+        draw_stats::record_state_change();
         mode.clear_background(color(background));
         let mapping = SceneryMapping {
             origin_cell: origin,
@@ -558,10 +564,17 @@ impl GridView {
             offset_px: (0, 0),
         };
         under(&mut mode, mapping);
-        mode.draw_texture(&self.texture, -origin.0, -origin.1, Color::WHITE);
+        draw_stats::section(Category::World);
+        CountingDraw::new(&mut mode).draw_texture(
+            &self.texture,
+            -origin.0,
+            -origin.1,
+            Color::WHITE,
+        );
         over(&mut mode, mapping);
         let _batches = sf_profile::span(Name::Batches);
         drop(mode);
+        draw_stats::record_state_change();
     }
 
     pub fn draw_cover(&self, d: &mut impl RaylibDraw, screen: (i32, i32)) {

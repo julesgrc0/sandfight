@@ -1,7 +1,7 @@
 use crate::gfx::{color, faded, mixed};
 use crate::look::{Look as GameLook, WaterColors, sky_bands};
 use crate::scenery::{Layer, Scenery, SceneryItem};
-use crate::ui::rgba_texture;
+use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use raylib::prelude::*;
 use sf_assets::look::{Look, styled};
 use sf_assets::{Catalog, Rgba, RgbaImage, SpriteId, Team, palette_color};
@@ -27,8 +27,7 @@ const SNOW_SHADE: Rgba = Rgba::hex(0xd6e2f0);
 const ISLAND_HALF_WIDTH: (u32, u32) = (24, 70);
 const ISLAND_PEAK: (u32, u32) = (6, 20);
 const FAR_PARALLAX: f32 = 0.45;
-const CHECKER_SIZE: (i32, i32) = (2, 2);
-const REPEATED_TEXTURES: [(i32, i32); 2] = [ISLAND_SIZE, CHECKER_SIZE];
+const CHECKER_SIZE: (i32, i32) = (256, BAND_BLEND_ROWS);
 const REACH: i32 = 65536;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -52,10 +51,6 @@ impl SceneryMapping {
     pub fn width_px(&self) -> i32 {
         self.size_cells.0 * self.scale
     }
-}
-
-pub fn repeated_texture_sizes() -> [(i32, i32); 2] {
-    REPEATED_TEXTURES
 }
 
 pub fn island_heights(seed: u64) -> Vec<u8> {
@@ -106,8 +101,11 @@ fn island_image(seed: u64, sky: Rgba, snowy: bool) -> RgbaImage {
 fn checker_image() -> RgbaImage {
     let mut image = RgbaImage::new(CHECKER_SIZE.0 as u32, CHECKER_SIZE.1 as u32);
     let white = Rgba::hex(0xffffff);
-    image.set(0, 0, white);
-    image.set(1, 1, white);
+    for y in 0..image.height {
+        for x in (y % 2..image.width).step_by(2) {
+            image.set(x, y, white);
+        }
+    }
     image
 }
 
@@ -131,21 +129,30 @@ pub fn sea_colors(water: WaterColors) -> SeaColors {
 
 pub struct SceneryView {
     catalog: Catalog,
-    sprites: Vec<Vec<Texture2D>>,
+    sprites: Vec<Vec<Sprite>>,
     look: Option<Look>,
     sky: Rgba,
     seed: u64,
     snowy: bool,
     bands: [Rgba; 4],
     sea: SeaColors,
-    islands: Texture2D,
-    checker: Texture2D,
+    islands: Sprite,
+    checker: Sprite,
     applied: Option<(Look, WaterColors)>,
 }
 
-fn repeated(texture: Texture2D, thread: &RaylibThread) -> Texture2D {
-    texture.set_texture_wrap(thread, TextureWrap::TEXTURE_WRAP_REPEAT);
-    texture
+fn repeated_columns(first: i32, count: i32, period: i32) -> impl Iterator<Item = (i32, i32, i32)> {
+    let mut at = 0;
+    std::iter::from_fn(move || {
+        if at >= count {
+            return None;
+        }
+        let from = (first + at).rem_euclid(period);
+        let length = (period - from).min(count - at);
+        let piece = (from, length, at);
+        at += length;
+        Some(piece)
+    })
 }
 
 fn sprite_ids() -> impl Iterator<Item = SpriteId> {
@@ -180,7 +187,7 @@ fn sprite_ids() -> impl Iterator<Item = SpriteId> {
 }
 
 impl SceneryView {
-    pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) -> SceneryView {
+    pub fn load(atlas: &mut SpriteAtlas, catalog: Catalog) -> SceneryView {
         let bands = sky_bands(Look::Printemps);
         let sky = bands[2];
         let water = GameLook {
@@ -197,51 +204,41 @@ impl SceneryView {
             snowy: false,
             bands,
             sea: sea_colors(water),
-            islands: repeated(
-                rgba_texture(rl, thread, &island_image(0, sky, false)),
-                thread,
-            ),
-            checker: repeated(rgba_texture(rl, thread, &checker_image()), thread),
+            islands: atlas.insert(&island_image(0, sky, false)),
+            checker: atlas.insert(&checker_image()),
             applied: None,
         };
-        view.reload_sprites(rl, thread, Look::Printemps);
+        view.reload_sprites(atlas, Look::Printemps);
         view
     }
 
-    pub fn reload(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) {
+    pub fn reload(&mut self, atlas: &mut SpriteAtlas, catalog: Catalog) {
         self.catalog = catalog;
-        self.reload_sprites(rl, thread, self.look.unwrap_or(Look::Printemps));
+        self.reload_sprites(atlas, self.look.unwrap_or(Look::Printemps));
     }
 
-    fn reload_sprites(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, look: Look) {
+    fn reload_sprites(&mut self, atlas: &mut SpriteAtlas, look: Look) {
         for id in sprite_ids() {
             let frames = self.catalog.sprite(id).frames.len();
+            let old = std::mem::take(&mut self.sprites[id as usize]);
             self.sprites[id as usize] = (0..frames)
                 .map(|frame| {
                     let image = styled(&self.catalog, id, frame, Team::Red, look);
-                    rgba_texture(rl, thread, &image)
+                    atlas.store(old.get(frame), &image)
                 })
                 .collect();
         }
     }
 
-    pub fn set_seed(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, seed: u64) {
+    pub fn set_seed(&mut self, atlas: &mut SpriteAtlas, seed: u64) {
         if self.seed != seed {
             self.seed = seed;
-            self.islands = repeated(
-                rgba_texture(rl, thread, &island_image(seed, self.sky, self.snowy)),
-                thread,
-            );
+            let image = island_image(seed, self.sky, self.snowy);
+            self.islands = atlas.store(Some(&self.islands), &image);
         }
     }
 
-    pub fn set_look(
-        &mut self,
-        rl: &mut RaylibHandle,
-        thread: &RaylibThread,
-        look: Look,
-        water: WaterColors,
-    ) {
+    pub fn set_look(&mut self, atlas: &mut SpriteAtlas, look: Look, water: WaterColors) {
         let wanted = (look, water);
         if self.applied.as_ref() == Some(&wanted) {
             return;
@@ -254,18 +251,16 @@ impl SceneryView {
         if self.sky != sky || self.snowy != snowy {
             self.sky = sky;
             self.snowy = snowy;
-            self.islands = repeated(
-                rgba_texture(rl, thread, &island_image(self.seed, sky, self.snowy)),
-                thread,
-            );
+            let image = island_image(self.seed, sky, self.snowy);
+            self.islands = atlas.store(Some(&self.islands), &image);
         }
         if self.look != Some(look) {
-            self.reload_sprites(rl, thread, look);
+            self.reload_sprites(atlas, look);
             self.look = Some(look);
         }
     }
 
-    pub fn sprite_texture(&self, id: SpriteId, frame: usize) -> Option<&Texture2D> {
+    pub fn sprite(&self, id: SpriteId, frame: usize) -> Option<&Sprite> {
         self.sprites[id as usize].get(frame)
     }
 
@@ -317,51 +312,41 @@ impl SceneryView {
         }
         let first = mapping.origin_cell.0;
         for (index, edge) in edges.iter().enumerate() {
-            let source = Rectangle::new(
-                first as f32,
-                *edge as f32,
-                (mapping.size_cells.0 + 2) as f32,
-                BAND_BLEND_ROWS as f32,
-            );
-            let dest = Rectangle::new(
-                mapping.column_px(first as f32, 1.0) as f32,
-                mapping.row_px(*edge) as f32,
-                ((mapping.size_cells.0 + 2) * mapping.scale) as f32,
-                (BAND_BLEND_ROWS * mapping.scale) as f32,
-            );
-            d.draw_texture_pro(
-                &self.checker,
-                source,
-                dest,
-                Vector2::zero(),
-                0.0,
-                color(self.bands[index]),
-            );
+            let left = mapping.column_px(first as f32, 1.0);
+            let columns = mapping.size_cells.0 + 2;
+            for (from, length, at) in repeated_columns(first + edge, columns, CHECKER_SIZE.0) {
+                self.checker.draw_part(
+                    d,
+                    Rectangle::new(from as f32, 0.0, length as f32, BAND_BLEND_ROWS as f32),
+                    Rectangle::new(
+                        (left + at * mapping.scale) as f32,
+                        mapping.row_px(*edge) as f32,
+                        (length * mapping.scale) as f32,
+                        (BAND_BLEND_ROWS * mapping.scale) as f32,
+                    ),
+                    false,
+                    color(self.bands[index]),
+                );
+            }
         }
     }
 
     fn draw_islands(&self, d: &mut impl RaylibDraw, mapping: &SceneryMapping, horizon: i32) {
-        let source_x = (mapping.origin_cell.0 as f32 * ISLAND_PARALLAX).floor();
-        let source = Rectangle::new(
-            source_x,
-            0.0,
-            mapping.size_cells.0 as f32,
-            ISLAND_SIZE.1 as f32,
-        );
-        let dest = Rectangle::new(
-            mapping.offset_px.0 as f32,
-            mapping.row_px(horizon - ISLAND_SIZE.1) as f32,
-            mapping.width_px() as f32,
-            (ISLAND_SIZE.1 * mapping.scale) as f32,
-        );
-        d.draw_texture_pro(
-            &self.islands,
-            source,
-            dest,
-            Vector2::zero(),
-            0.0,
-            Color::WHITE,
-        );
+        let first = (mapping.origin_cell.0 as f32 * ISLAND_PARALLAX).floor() as i32;
+        for (from, length, at) in repeated_columns(first, mapping.size_cells.0, ISLAND_SIZE.0) {
+            self.islands.draw_part(
+                d,
+                Rectangle::new(from as f32, 0.0, length as f32, ISLAND_SIZE.1 as f32),
+                Rectangle::new(
+                    (mapping.offset_px.0 + at * mapping.scale) as f32,
+                    mapping.row_px(horizon - ISLAND_SIZE.1) as f32,
+                    (length * mapping.scale) as f32,
+                    (ISLAND_SIZE.1 * mapping.scale) as f32,
+                ),
+                false,
+                Color::WHITE,
+            );
+        }
     }
 
     fn draw_sea(
@@ -422,17 +407,14 @@ impl SceneryView {
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
         for item in scenery.foreground_items() {
-            let Some(texture) = self.sprites[item.id as usize].get(item.frame) else {
+            let Some(sprite) = self.sprites[item.id as usize].get(item.frame) else {
                 continue;
             };
             let at = to_screen((item.x.round() as i32, item.y.round() as i32));
-            let (width, height) = (texture.width() as f32, texture.height() as f32);
-            d.draw_texture_pro(
-                texture,
-                Rectangle::new(0.0, 0.0, width, height),
-                Rectangle::new(at.0 as f32, at.1 as f32, width * zoom, height * zoom),
-                Vector2::zero(),
-                0.0,
+            sprite.draw_scaled(
+                d,
+                Vector2::new(at.0 as f32, at.1 as f32),
+                zoom,
                 color(faded(Rgba::hex(0xffffff), item.alpha)),
             );
         }
@@ -445,25 +427,17 @@ impl SceneryView {
         item: &SceneryItem,
         parallax: f32,
     ) {
-        let Some(texture) = self.sprites[item.id as usize].get(item.frame) else {
+        let Some(sprite) = self.sprites[item.id as usize].get(item.frame) else {
             return;
         };
-        let (width, height) = (texture.width() as f32, texture.height() as f32);
-        let source_width = if item.mirrored { -width } else { width };
         let dest = Rectangle::new(
             mapping.column_px(item.x, parallax) as f32,
             mapping.row_px(item.y.round() as i32) as f32,
-            width * mapping.scale as f32,
-            height * mapping.scale as f32,
+            (sprite.width() * mapping.scale) as f32,
+            (sprite.height() * mapping.scale) as f32,
         );
-        d.draw_texture_pro(
-            texture,
-            Rectangle::new(0.0, 0.0, source_width, height),
-            dest,
-            Vector2::zero(),
-            0.0,
-            color(faded(Rgba::hex(0xffffff), item.alpha)),
-        );
+        let tint = color(faded(Rgba::hex(0xffffff), item.alpha));
+        sprite.draw(d, dest, item.mirrored, tint);
     }
 }
 
@@ -500,10 +474,30 @@ mod tests {
     }
 
     #[test]
-    fn repeated_textures_are_powers_of_two() {
-        for (width, height) in repeated_texture_sizes() {
-            assert!((width as u32).is_power_of_two());
-            assert!((height as u32).is_power_of_two());
+    fn repeated_columns_cover_the_view_without_gap() {
+        for (first, count, period) in [(0, 10, 4), (-7, 23, 5), (1020, 30, 1024), (3, 1, 256)] {
+            let mut covered = Vec::new();
+            for (from, length, at) in repeated_columns(first, count, period) {
+                assert_eq!(at, covered.len() as i32);
+                assert!(from >= 0 && from + length <= period);
+                covered.extend(from..from + length);
+            }
+            let expected: Vec<i32> = (first..first + count)
+                .map(|column| column.rem_euclid(period))
+                .collect();
+            assert_eq!(covered, expected);
+        }
+    }
+
+    #[test]
+    fn the_checker_alternates_when_repeated() {
+        let image = checker_image();
+        let filled =
+            |x: i32, y: i32| image.get(x.rem_euclid(CHECKER_SIZE.0) as u32, y as u32).a > 0;
+        for y in 0..CHECKER_SIZE.1 {
+            for x in -3..CHECKER_SIZE.0 + 3 {
+                assert_eq!(filled(x, y), (x + y).rem_euclid(2) == 0, "{x} {y}");
+            }
         }
     }
 

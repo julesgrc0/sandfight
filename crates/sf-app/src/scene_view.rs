@@ -67,16 +67,14 @@ pub fn draw_decor(
         let Some(look) = decor_look(sprite, season) else {
             continue;
         };
-        let Some(texture) = view.sprite_texture(sprite_for(look.form), usize::from(look.frame))
-        else {
+        let Some(image) = view.sprite(sprite_for(look.form), usize::from(look.frame)) else {
             continue;
         };
-        d.draw_texture(
-            texture,
-            mapping.column_px((sprite.x - texture.width() / 2) as f32, 1.0),
-            mapping.row_px(sprite.y - texture.height()),
-            Color::WHITE,
+        let at = Vector2::new(
+            mapping.column_px((sprite.x - image.width() / 2) as f32, 1.0) as f32,
+            mapping.row_px(sprite.y - image.height()) as f32,
         );
+        image.draw_scaled(d, at, 1.0, Color::WHITE);
     }
 }
 

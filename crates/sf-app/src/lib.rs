@@ -81,6 +81,7 @@ pub mod skin_preview;
 pub mod skin_screen;
 pub mod skins;
 pub mod spectator;
+pub mod sprite_atlas;
 pub mod sprites;
 pub mod stats;
 #[cfg(test)]

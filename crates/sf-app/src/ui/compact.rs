@@ -83,7 +83,7 @@ impl UiResources {
         screen: (i32, i32),
         scale: i32,
         setup: &LocalSetup,
-        previews: &[Option<&Texture2D>],
+        previews: &[Option<&Sprite>],
     ) -> Vec<SetupAction> {
         let metrics = self.metrics(scale);
         let area = self.menu_area(screen);

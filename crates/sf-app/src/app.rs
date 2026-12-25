@@ -97,6 +97,7 @@ use crate::skins::{player_color, resolved_skins, winner_color};
 use crate::spectator::{
     BarHit, BarView, CameraMode, DragTracker, Spectator, living_players, local_can_act, watching,
 };
+use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats, battle_lines, frame_bars};
 use crate::text_bridge::{NativeField, encode_fields, merge};
@@ -592,6 +593,7 @@ pub struct App {
     native_focus: Option<usize>,
     native_fields: Option<String>,
     skin_previews: SkinPreviews,
+    atlas: SpriteAtlas,
     skin_draft: Skin,
     join_started_ms: u64,
     link_copied_until: f64,
@@ -671,10 +673,11 @@ impl App {
         platform::watch_window();
         #[cfg(not(target_os = "emscripten"))]
         rl.set_window_min_size(640, 360);
-        let mut ui_resources = UiResources::load(&mut rl, &thread);
+        let (mut atlas, font) = SpriteAtlas::load(&mut rl, &thread);
+        let mut ui_resources = UiResources::load(&mut rl, font, &mut atlas);
         let source = SpriteSource::new();
-        let battle = BattleView::load(&mut rl, &thread, source.catalog());
-        let scenery_view = SceneryView::load(&mut rl, &thread, source.catalog());
+        let battle = BattleView::load(&mut atlas, source.catalog());
+        let scenery_view = SceneryView::load(&mut atlas, source.catalog());
         let audio_pending = cfg!(target_os = "emscripten");
         let audio = if audio_pending {
             None
@@ -691,6 +694,7 @@ impl App {
         let backdrop = Backdrop::new(
             &mut rl,
             &thread,
+            &mut atlas,
             backdrop::launch_seed(),
             launch_theme,
             &source.catalog(),
@@ -758,6 +762,7 @@ impl App {
             settings_state: SettingsState::default(),
             audio,
             ui: ui_resources,
+            atlas,
             audio_pending,
             coarse,
             panel_view: PanelView::default(),
@@ -1465,7 +1470,7 @@ impl App {
         brush.tool = Tool::Paint(material);
         let skins = resolved_skins(&skins);
         let started = self.rl.get_time();
-        self.battle.set_skins(&mut self.rl, &self.thread, &skins);
+        self.battle.set_skins(&mut self.atlas, &skins);
         self.log_launch_since("set skins", started);
         self.run = Some(MatchRun {
             teams: skins.iter().map(|skin| skin.color).collect(),
@@ -1547,6 +1552,7 @@ impl App {
             self.backdrop.update(
                 &mut self.rl,
                 &self.thread,
+                &mut self.atlas,
                 frame_seconds,
                 graphics.animations,
                 graphics.preset == Preset::Economy,
@@ -2440,10 +2446,10 @@ impl App {
         if self.dev.save(&mut self.source, &sf_assets::source_dir()) {
             let catalog = self.source.catalog();
             self.scenery_view
-                .reload(&mut self.rl, &self.thread, self.source.catalog());
-            self.battle.reload(&mut self.rl, &self.thread, catalog);
+                .reload(&mut self.atlas, self.source.catalog());
+            self.battle.reload(&mut self.atlas, catalog);
             self.backdrop
-                .reload_sprites(&mut self.rl, &self.thread, &self.source.catalog());
+                .reload_sprites(&mut self.atlas, &self.source.catalog());
         }
     }
 
@@ -2486,8 +2492,8 @@ impl App {
         let seat_skins = self.seat_skins(self.setup.seats.len());
         let look = self.preview_look();
         self.skin_previews
-            .prepare(&mut self.rl, &self.thread, look, &seat_skins);
-        let previews: Vec<Option<&Texture2D>> = seat_skins
+            .prepare(&mut self.atlas, look, &seat_skins);
+        let previews: Vec<Option<&Sprite>> = seat_skins
             .iter()
             .map(|skin| {
                 self.skin_previews
@@ -2585,8 +2591,7 @@ impl App {
         let scale = ui_scale(screen, self.coarse);
         let draft = self.skin_draft;
         let look = self.preview_look();
-        self.skin_previews
-            .prepare(&mut self.rl, &self.thread, look, &[draft]);
+        self.skin_previews.prepare(&mut self.atlas, look, &[draft]);
         let frame = if self.settings.graphics.animations {
             (self.rl.get_time() * 2.0) as usize % 2
         } else {
@@ -2954,8 +2959,7 @@ impl App {
         self.census.advance(self.sandbox.world());
         let look = Look::resolve(None, self.launch_theme);
         self.grid.set_look(look);
-        self.battle
-            .set_look(&mut self.rl, &self.thread, look.sprites());
+        self.battle.set_look(&mut self.atlas, look.sprites());
         self.grid.sync(
             &mut self.rl,
             &self.thread,
@@ -4085,8 +4089,7 @@ impl App {
         part.next(Name::Scenery);
         let look = Look::resolve(game.season(), self.launch_theme);
         run.grid.set_look(look);
-        self.battle
-            .set_look(&mut self.rl, &self.thread, look.sprites());
+        self.battle.set_look(&mut self.atlas, look.sprites());
         self.battle.set_liquids(LiquidTints::of(look));
         let sky = look.sky();
         let screen_cells = (viewport.w, viewport.h);
@@ -4099,7 +4102,7 @@ impl App {
                 crate::launch_log::report("first upload", f64::from(upload_ms));
             }
             let started = self.rl.get_time();
-            self.scenery_view.set_seed(&mut self.rl, &self.thread, seed);
+            self.scenery_view.set_seed(&mut self.atlas, seed);
             self.log_launch_since("scenery set_seed", started);
             let started = self.rl.get_time();
             let config = SceneryConfig::of_map(game.settings(), seed);
@@ -4161,7 +4164,7 @@ impl App {
             0.0
         };
         self.scenery_view
-            .set_look(&mut self.rl, &self.thread, look.sprites(), look.water());
+            .set_look(&mut self.atlas, look.sprites(), look.water());
         let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
         let scenery_view = &self.scenery_view;
         let scenery = run.scenery.as_ref();
@@ -4179,7 +4182,6 @@ impl App {
             (
                 |mode, mapping| {
                     draw_stats::section(Category::Scenery);
-                    draw_stats::record_state_change();
                     let mut counted = CountingDraw::new(mode);
                     if let Some(scenery) = scenery {
                         let started = measure.then(std::time::Instant::now);
@@ -4195,11 +4197,9 @@ impl App {
                             draw_ms = started.elapsed().as_secs_f32() * 1000.0;
                         }
                     }
-                    draw_stats::record_state_change();
                 },
                 |mode, mapping| {
                     draw_stats::section(Category::Scenery);
-                    draw_stats::record_state_change();
                     let mut counted = CountingDraw::new(mode);
                     draw_decor(
                         &mut counted,
@@ -4208,7 +4208,6 @@ impl App {
                         map_scene,
                         match_season,
                     );
-                    draw_stats::record_state_change();
                 },
             ),
         );

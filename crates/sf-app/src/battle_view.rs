@@ -30,13 +30,14 @@ use crate::skins::{
     DISPLAYED_SEATS, default_skins, is_unit_sprite, player_color, skin_images, unit_sprites,
 };
 use crate::spectator::{BarHit, BarView, CameraMode, camera_label};
+use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
     projectile_sprite, unit_sprite,
 };
 use crate::theme::theme;
 use crate::touch_view::{ButtonStyle, Presence, draw_plate, draw_raised};
-use crate::ui::{UiResources, paint_button_body, paint_card, rgba_texture};
+use crate::ui::{UiResources, paint_button_body, paint_card};
 use crate::widget_style::{Emphasis, WidgetState, border, button_look};
 use raylib::prelude::*;
 use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
@@ -124,12 +125,12 @@ impl Placement {
 
 pub struct BattleView {
     catalog: Catalog,
-    sprites: Vec<Vec<Vec<Texture2D>>>,
+    sprites: Vec<Vec<Vec<Sprite>>>,
     look: Option<SpriteLook>,
-    fog: Texture2D,
+    fog: Sprite,
     skins: Vec<Skin>,
     teams: Vec<Team>,
-    unit_textures: Vec<Vec<Vec<Texture2D>>>,
+    unit_sprites: Vec<Vec<Vec<Sprite>>>,
     liquids: LiquidTints,
     scratch: RefCell<Scratch>,
 }
@@ -155,11 +156,11 @@ struct UnitLook<'a> {
 
 fn render_sprite(
     catalog: &Catalog,
-    rl: &mut RaylibHandle,
-    thread: &RaylibThread,
+    atlas: &mut SpriteAtlas,
     id: SpriteId,
     look: Option<SpriteLook>,
-) -> Vec<Vec<Texture2D>> {
+    old: &[Vec<Sprite>],
+) -> Vec<Vec<Sprite>> {
     let sprite = catalog.sprite(id);
     let teams = if sprite.uses_team() {
         &Team::ALL[..]
@@ -168,14 +169,16 @@ fn render_sprite(
     };
     teams
         .iter()
-        .map(|&team| {
+        .enumerate()
+        .map(|(index, &team)| {
+            let old = old.get(index);
             (0..sprite.frames.len())
                 .map(|frame| {
                     let image = match look {
                         Some(look) => styled(catalog, id, frame, team, look),
                         None => catalog.render(id, frame, team),
                     };
-                    rgba_texture(rl, thread, &image)
+                    atlas.store(old.and_then(|frames| frames.get(frame)), &image)
                 })
                 .collect()
         })
@@ -718,12 +721,12 @@ fn emote_of_frame(emote: Emote) -> usize {
 }
 
 impl BattleView {
-    pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) -> Self {
+    pub fn load(atlas: &mut SpriteAtlas, catalog: Catalog) -> Self {
         let sprites = SpriteId::ALL
             .into_iter()
-            .map(|id| render_sprite(&catalog, rl, thread, id, None))
+            .map(|id| render_sprite(&catalog, atlas, id, None, &[]))
             .collect();
-        let fog = rgba_texture(rl, thread, &fog_image());
+        let fog = atlas.insert(&fog_image());
         let mut view = Self {
             catalog,
             sprites,
@@ -731,14 +734,14 @@ impl BattleView {
             fog,
             skins: Vec::new(),
             teams: Vec::new(),
-            unit_textures: Vec::new(),
+            unit_sprites: Vec::new(),
             liquids: LiquidTints::of(Look {
                 season: Season::Printemps,
                 holiday: None,
             }),
             scratch: RefCell::new(Scratch::default()),
         };
-        view.set_skins(rl, thread, &default_skins(DISPLAYED_SEATS));
+        view.set_skins(atlas, &default_skins(DISPLAYED_SEATS));
         view
     }
 
@@ -746,35 +749,31 @@ impl BattleView {
         self.liquids = liquids;
     }
 
-    pub fn reload(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, catalog: Catalog) {
+    pub fn reload(&mut self, atlas: &mut SpriteAtlas, catalog: Catalog) {
         self.catalog = catalog;
-        self.sprites = SpriteId::ALL
-            .into_iter()
-            .map(|id| render_sprite(&self.catalog, rl, thread, id, self.look))
-            .collect();
-        self.rebuild_unit_textures(rl, thread, &unit_sprites());
+        for id in SpriteId::ALL {
+            let old = std::mem::take(&mut self.sprites[id as usize]);
+            self.sprites[id as usize] = render_sprite(&self.catalog, atlas, id, self.look, &old);
+        }
+        self.rebuild_unit_sprites(atlas, &unit_sprites());
     }
 
-    pub fn set_skins(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, skins: &[Skin]) {
+    pub fn set_skins(&mut self, atlas: &mut SpriteAtlas, skins: &[Skin]) {
         self.skins = skins.to_vec();
         self.teams = skins.iter().map(|skin| skin.color).collect();
-        self.unit_textures = skins
-            .iter()
-            .map(|_| SpriteId::ALL.iter().map(|_| Vec::new()).collect())
-            .collect();
-        self.rebuild_unit_textures(rl, thread, &unit_sprites());
+        let seats = self.unit_sprites.len().max(skins.len());
+        self.unit_sprites
+            .resize_with(seats, || vec![Vec::new(); SpriteId::ALL.len()]);
+        self.rebuild_unit_sprites(atlas, &unit_sprites());
     }
 
-    fn rebuild_unit_textures(
-        &mut self,
-        rl: &mut RaylibHandle,
-        thread: &RaylibThread,
-        ids: &[SpriteId],
-    ) {
+    fn rebuild_unit_sprites(&mut self, atlas: &mut SpriteAtlas, ids: &[SpriteId]) {
         for (player, id, images) in skin_images(&self.catalog, &self.skins, self.look, ids) {
-            self.unit_textures[player][id as usize] = images
+            let old = std::mem::take(&mut self.unit_sprites[player][id as usize]);
+            self.unit_sprites[player][id as usize] = images
                 .iter()
-                .map(|image| rgba_texture(rl, thread, image))
+                .enumerate()
+                .map(|(frame, image)| atlas.store(old.get(frame), image))
                 .collect();
         }
     }
@@ -787,7 +786,7 @@ impl BattleView {
         team_of(&self.teams, player)
     }
 
-    pub fn set_look(&mut self, rl: &mut RaylibHandle, thread: &RaylibThread, look: SpriteLook) {
+    pub fn set_look(&mut self, atlas: &mut SpriteAtlas, look: SpriteLook) {
         if self.look == Some(look) {
             return;
         }
@@ -798,14 +797,15 @@ impl BattleView {
         ids.sort_by_key(|id| *id as usize);
         ids.dedup();
         for &id in &ids {
-            self.sprites[id as usize] = render_sprite(&self.catalog, rl, thread, id, Some(look));
+            let old = std::mem::take(&mut self.sprites[id as usize]);
+            self.sprites[id as usize] = render_sprite(&self.catalog, atlas, id, Some(look), &old);
         }
         self.look = Some(look);
         let unit_ids: Vec<SpriteId> = ids.into_iter().filter(|&id| is_unit_sprite(id)).collect();
-        self.rebuild_unit_textures(rl, thread, &unit_ids);
+        self.rebuild_unit_sprites(atlas, &unit_ids);
     }
 
-    fn frames(&self, id: SpriteId, team: usize) -> &[Texture2D] {
+    fn frames(&self, id: SpriteId, team: usize) -> &[Sprite] {
         let per_team = &self.sprites[id as usize];
         &per_team[team.min(per_team.len() - 1)]
     }
@@ -834,27 +834,26 @@ impl BattleView {
     fn draw_frames(
         &self,
         d: &mut impl RaylibDraw,
-        frames: &[Texture2D],
+        frames: &[Sprite],
         frame: usize,
         (at, zoom, mirrored): ((i32, i32), f32, bool),
         tint: Color,
     ) {
-        let texture = &frames[frame % frames.len()];
-        let (width, height) = (texture.width as f32, texture.height as f32);
-        let source = Rectangle::new(0.0, 0.0, if mirrored { -width } else { width }, height);
+        let sprite = &frames[frame % frames.len()];
+        let (width, height) = (sprite.width() as f32, sprite.height() as f32);
         let target = Rectangle::new(at.0 as f32, at.1 as f32, width * zoom, height * zoom);
-        d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, tint);
+        sprite.draw(d, target, mirrored, tint);
     }
 
     fn draw_veil(
         d: &mut impl RaylibDraw,
-        frames: &[Texture2D],
+        frames: &[Sprite],
         frame: usize,
         (at, zoom, mirrored): ((i32, i32), f32, bool),
         veil: &[(i32, Color)],
     ) {
-        let texture = &frames[frame % frames.len()];
-        let (width, height) = (texture.width as f32, texture.height);
+        let sprite = &frames[frame % frames.len()];
+        let (width, height) = (sprite.width() as f32, sprite.height());
         for &(from_bottom, tint) in veil {
             let row = height - from_bottom;
             if !(0..height).contains(&row) {
@@ -862,16 +861,23 @@ impl BattleView {
             }
             let top = (row as f32 * zoom).round() as i32;
             let bottom = ((row + 1) as f32 * zoom).round() as i32;
-            let source =
-                Rectangle::new(0.0, row as f32, if mirrored { -width } else { width }, 1.0);
+            let part = Rectangle::new(0.0, row as f32, width, 1.0);
             let target = Rectangle::new(
                 at.0 as f32,
                 (at.1 + top) as f32,
                 width * zoom,
                 (bottom - top) as f32,
             );
-            d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, tint);
+            sprite.draw_part(d, part, target, mirrored, tint);
         }
+    }
+
+    fn skinned_frames(&self, player: u8, id: SpriteId) -> Option<&[Sprite]> {
+        self.unit_sprites
+            .get(..self.skins.len())
+            .and_then(|seats| seats.get(usize::from(player)))
+            .map(|per_sprite| per_sprite[id as usize].as_slice())
+            .filter(|frames| !frames.is_empty())
     }
 
     fn draw_unit(
@@ -882,12 +888,7 @@ impl BattleView {
         placement: &Placement,
         look: &UnitLook,
     ) {
-        let skinned = self
-            .unit_textures
-            .get(usize::from(player))
-            .map(|per_sprite| per_sprite[id as usize].as_slice())
-            .filter(|frames| !frames.is_empty());
-        let Some(frames) = skinned else {
+        let Some(frames) = self.skinned_frames(player, id) else {
             self.draw_tinted(d, id, placement, look.tint);
             let shape = (placement.at, placement.zoom, placement.mirrored);
             Self::draw_veil(
@@ -925,8 +926,8 @@ impl BattleView {
     }
 
     fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
-        let texture = &self.frames(id, 0)[0];
-        (texture.width, texture.height)
+        let sprite = &self.frames(id, 0)[0];
+        (sprite.width(), sprite.height())
     }
 
     fn animation(&self, id: SpriteId, tick: u64) -> usize {
@@ -942,7 +943,8 @@ impl BattleView {
         while y < bottom {
             let mut x = viewport.x as f32 - shift;
             while x < right {
-                d.draw_texture_ex(&self.fog, Vector2::new(x, y), 0.0, zoom, Color::WHITE);
+                self.fog
+                    .draw_scaled(d, Vector2::new(x, y), zoom, Color::WHITE);
                 x += tile;
             }
             y += tile;
@@ -1943,12 +1945,9 @@ impl BattleView {
         dim: bool,
         alpha: f32,
     ) {
-        let frames = self.frames(card_sprite(weapon), 0);
-        let texture = &frames[0];
-        let source = Rectangle::new(0.0, 0.0, texture.width as f32, texture.height as f32);
         let target = Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32);
         let tint = color(faded(Rgba::hex(0xffffff), alpha));
-        d.draw_texture_pro(texture, source, target, Vector2::zero(), 0.0, tint);
+        self.frames(card_sprite(weapon), 0)[0].draw(d, target, false, tint);
         if dim {
             let shade = Rgba {
                 r: 0,
@@ -2093,6 +2092,18 @@ mod tests {
     use sf_game::tuning::{BOMBER_HEIGHT, cargo_top, jet_top};
     use sf_game::{Anchor, Cargo, Rope, RopeControl, step_rope};
     use sf_sim::World;
+
+    #[test]
+    fn a_smaller_match_forgets_the_extra_skins() {
+        let mut atlas = SpriteAtlas::without_window();
+        let mut view = BattleView::load(&mut atlas, Catalog::load());
+        view.set_skins(&mut atlas, &default_skins(4));
+        assert!(view.skinned_frames(3, SpriteId::UnitIdle).is_some());
+        view.set_skins(&mut atlas, &default_skins(2));
+        assert!(view.skinned_frames(1, SpriteId::UnitIdle).is_some());
+        assert!(view.skinned_frames(2, SpriteId::UnitIdle).is_none());
+        assert!(view.skinned_frames(3, SpriteId::UnitIdle).is_none());
+    }
 
     #[test]
     fn menu_cells_follow_the_button_states() {
