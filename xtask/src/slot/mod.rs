@@ -530,6 +530,7 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
         read(git(&root).args(["init", "-b", "main"])).unwrap();
+        read(git(&root).args(["config", "core.autocrlf", "false"])).unwrap();
         fs::write(root.join(".gitignore"), "/.worktrees\n/target\n").unwrap();
         read(git(&root).args(["add", ".gitignore"])).unwrap();
         commit(&root, "first");
