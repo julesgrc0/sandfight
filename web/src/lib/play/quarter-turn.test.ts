@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	raiseStage,
 	turnBox,
 	turnInput,
 	turnPoint,
@@ -8,7 +9,8 @@ import {
 	turnTransform
 } from './quarter-turn';
 
-const ACROSS = 390;
+const TURN = { across: 390, squash: 1 };
+const BARS = { across: 390, squash: 664 / 844 };
 
 const point = (clientX: number, clientY: number, scrollX = 0, scrollY = 0) => ({
 	clientX,
@@ -37,7 +39,11 @@ const touchEvent = (type: string, touches: Touch[], isTrusted = true) =>
 
 describe('turnTransform', () => {
 	it('turns a quarter clockwise and shifts back into the page', () => {
-		expect(turnTransform(ACROSS)).toBe('matrix(0, 1, -1, 0, 390, 0)');
+		expect(turnTransform(TURN)).toBe('matrix(0, 1, -1, 0, 390, 0)');
+	});
+
+	it('squashes the length of the game into the page', () => {
+		expect(turnTransform({ across: 390, squash: 0.5 })).toBe('matrix(0, 0.5, -1, 0, 390, 0)');
 	});
 });
 
@@ -49,28 +55,36 @@ describe('turnPoint', () => {
 		[390, 844, 844, 0],
 		[100, 200, 200, 290]
 	])('maps the screen point %d, %d to the game point %d, %d', (sx, sy, x, y) => {
-		expect(turnPoint(point(sx, sy), ACROSS)).toEqual(point(x, y));
+		expect(turnPoint(point(sx, sy), TURN)).toEqual(point(x, y));
 	});
 
 	it('is undone by the inverse formula', () => {
-		const { clientX, clientY } = turnPoint(point(123, 456), ACROSS);
-		expect([ACROSS - clientY, clientX]).toEqual([123, 456]);
+		const { clientX, clientY } = turnPoint(point(123, 456), TURN);
+		expect([TURN.across - clientY, clientX]).toEqual([123, 456]);
 	});
 
 	it('keeps the page scroll in pageX and pageY', () => {
-		expect(turnPoint(point(100, 200, 7, 11), ACROSS)).toEqual({
+		expect(turnPoint(point(100, 200, 7, 11), TURN)).toEqual({
 			clientX: 200,
 			clientY: 290,
 			pageX: 207,
 			pageY: 301
 		});
 	});
+
+	it('unsquashes the length of the game', () => {
+		const { clientX, clientY, pageX, pageY } = turnPoint(point(100, 332, 7, 11), BARS);
+		expect(clientX).toBeCloseTo(422);
+		expect(clientY).toBe(290);
+		expect(pageX).toBeCloseTo(429);
+		expect(pageY).toBe(301);
+	});
 });
 
 describe('turnBox', () => {
 	it('gives the game rectangle of a full screen canvas', () => {
 		const box = { left: 0, top: 0, right: 390, width: 390, height: 844 };
-		expect(turnBox(box, ACROSS)).toEqual({
+		expect(turnBox(box, TURN)).toEqual({
 			x: 0,
 			y: 0,
 			left: 0,
@@ -84,13 +98,40 @@ describe('turnBox', () => {
 
 	it('moves left when the canvas is lifted on screen', () => {
 		const box = { left: 0, top: -100, right: 390, width: 390, height: 844 };
-		expect(turnBox(box, ACROSS)).toMatchObject({ left: -100, top: 0 });
+		expect(turnBox(box, TURN)).toMatchObject({ left: -100, top: 0 });
+	});
+
+	it('gives the whole game behind the browser bars', () => {
+		const box = { left: 0, top: 0, right: 390, width: 390, height: 664 };
+		const game = turnBox(box, BARS);
+		expect(game.x).toBeCloseTo(0);
+		expect(game.y).toBeCloseTo(0);
+		expect(game.width).toBeCloseTo(844);
+		expect(game.height).toBeCloseTo(390);
 	});
 });
 
 describe('turnSafeArea', () => {
 	it('moves each inset to the side the game sees', () => {
-		expect(turnSafeArea([21, 59, 0, 34])).toEqual([59, 0, 34, 21]);
+		expect(turnSafeArea([21, 59, 0, 34], 1)).toEqual([59, 0, 34, 21]);
+	});
+
+	it('gives the lengthwise insets in game pixels', () => {
+		expect(turnSafeArea([21, 59, 0, 34], 0.5)).toEqual([118, 0, 68, 21]);
+	});
+});
+
+describe('raiseStage', () => {
+	it('lifts along the vertical axis on a flat stage', () => {
+		expect(raiseStage(100, undefined)).toBe('translateY(-100px)');
+	});
+
+	it('lifts along the game horizontal axis on a turned stage', () => {
+		expect(raiseStage(100, TURN)).toBe('translateX(-100px)');
+	});
+
+	it('lifts the screen distance in a squashed stage', () => {
+		expect(raiseStage(100, { across: 390, squash: 0.5 })).toBe('translateX(-200px)');
 	});
 });
 
@@ -104,7 +145,7 @@ describe('turnTouches', () => {
 				targetTouches: [first],
 				changedTouches: [second]
 			} as unknown as TouchEvent,
-			ACROSS
+			TURN
 		);
 		expect(turned.targetTouches[0]).toBe(turned.touches[0]);
 		expect(turned.changedTouches[0]).toBe(turned.touches[1]);
@@ -122,7 +163,7 @@ describe('turnTouches', () => {
 describe('turnInput', () => {
 	const flat = { left: 0, top: 0, right: 390, bottom: 844, width: 390, height: 844 };
 
-	function setup(across: number | undefined) {
+	function setup(turn: typeof TURN | undefined) {
 		const inherited = () => flat;
 		const canvas = Object.create({
 			getBoundingClientRect: inherited
@@ -138,7 +179,7 @@ describe('turnInput', () => {
 				if (listeners.get(type) === listener) listeners.delete(type);
 			}
 		} as unknown as EventTarget;
-		const remove = turnInput(canvas, view, () => across);
+		const remove = turnInput(canvas, view, () => turn);
 		const send = (event: object) => {
 			listeners.get((event as Event).type)?.(event as Event);
 			return event;
@@ -149,7 +190,7 @@ describe('turnInput', () => {
 	const mouse = (isTrusted = true) => ({ type: 'mousedown', isTrusted, ...point(100, 200) });
 
 	it('listens early and passively to mouse and touch', () => {
-		const { listeners, options } = setup(ACROSS);
+		const { listeners, options } = setup(TURN);
 		expect([...listeners.keys()]).toEqual([
 			'mousedown',
 			'mousemove',
@@ -171,7 +212,7 @@ describe('turnInput', () => {
 	});
 
 	it('turns the canvas rectangle and the coordinates', () => {
-		const { canvas, send } = setup(ACROSS);
+		const { canvas, send } = setup(TURN);
 		expect(canvas.getBoundingClientRect()).toMatchObject({ width: 844, height: 390 });
 		expect(send(mouse())).toMatchObject(point(200, 290));
 		const sent = send(touchEvent('touchmove', [finger(1, 100, 200)])) as TouchEvent;
@@ -180,7 +221,7 @@ describe('turnInput', () => {
 	});
 
 	it('ignores untrusted events', () => {
-		const { send } = setup(ACROSS);
+		const { send } = setup(TURN);
 		expect(send(mouse(false))).toEqual(mouse(false));
 		const touches = [finger(1, 100, 200)];
 		const sent = send(touchEvent('touchend', touches, false)) as TouchEvent;
@@ -188,7 +229,7 @@ describe('turnInput', () => {
 	});
 
 	it('removes the listeners and the rectangle', () => {
-		const { canvas, inherited, listeners, remove } = setup(ACROSS);
+		const { canvas, inherited, listeners, remove } = setup(TURN);
 		remove();
 		expect(listeners.size).toBe(0);
 		expect(canvas.getBoundingClientRect).toBe(inherited);

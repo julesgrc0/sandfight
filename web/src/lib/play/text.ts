@@ -22,7 +22,7 @@ type Options = {
 	document: Document;
 	window: Window;
 	create: () => HTMLInputElement;
-	turned: () => boolean;
+	raise: (lift: number) => string;
 };
 
 const INPUT_CLASS =
@@ -82,8 +82,7 @@ export function createTextBridge(options: Options): { bridge: TextBridge; remove
 				: 0;
 		if (next === lift) return;
 		lift = next;
-		const axis = options.turned() ? 'X' : 'Y';
-		host.style.transform = lift ? `translate${axis}(-${lift}px)` : '';
+		host.style.transform = lift ? options.raise(lift) : '';
 	};
 
 	const release = () => {
