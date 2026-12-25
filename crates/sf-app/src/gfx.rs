@@ -268,6 +268,35 @@ pub struct SharedState;
 
 impl RaylibDraw for SharedState {}
 
+fn segment_corners(from: Vector2, to: Vector2, thickness: f32) -> Option<[Vector2; 4]> {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let length = (dx * dx + dy * dy).sqrt();
+    if length <= 0.0 || thickness <= 0.0 {
+        return None;
+    }
+    let scale = thickness / (2.0 * length);
+    let side = Vector2::new(-scale * dy, scale * dx);
+    Some([
+        Vector2::new(from.x - side.x, from.y - side.y),
+        Vector2::new(from.x + side.x, from.y + side.y),
+        Vector2::new(to.x - side.x, to.y - side.y),
+        Vector2::new(to.x + side.x, to.y + side.y),
+    ])
+}
+
+pub fn draw_segment(
+    d: &mut impl RaylibDraw,
+    from: Vector2,
+    to: Vector2,
+    thickness: f32,
+    tint: Color,
+) {
+    if let Some(corners) = segment_corners(from, to, thickness) {
+        d.draw_triangle(corners[2], corners[0], corners[1], tint);
+        d.draw_triangle(corners[3], corners[2], corners[1], tint);
+    }
+}
+
 fn point_filtered_texture(
     rl: &mut RaylibHandle,
     thread: &RaylibThread,
@@ -1276,5 +1305,17 @@ mod tests {
         assert!(!target_needs_reallocation((300, 200), (300, 200), false));
         assert!(target_needs_reallocation((300, 200), (250, 150), false));
         assert!(target_needs_reallocation((300, 200), (350, 200), false));
+    }
+
+    #[test]
+    fn a_segment_has_its_thickness_on_both_sides() {
+        let at = |x, y| Vector2::new(x, y);
+        let corners = segment_corners(at(2.0, 5.0), at(12.0, 5.0), 4.0).unwrap();
+        assert_eq!(
+            corners,
+            [at(2.0, 3.0), at(2.0, 7.0), at(12.0, 3.0), at(12.0, 7.0)]
+        );
+        assert_eq!(segment_corners(at(1.0, 1.0), at(1.0, 1.0), 4.0), None);
+        assert_eq!(segment_corners(at(1.0, 1.0), at(9.0, 1.0), 0.0), None);
     }
 }

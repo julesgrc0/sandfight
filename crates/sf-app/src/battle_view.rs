@@ -5,7 +5,7 @@ use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
 use crate::effects::{Effects, RingPhase};
 use crate::fast_forward::RATES;
-use crate::gfx::{color, faded, mixed};
+use crate::gfx::{color, draw_segment, faded, mixed};
 use crate::hud::{
     HudLayout, ammo_label, bar_width, menu_weapon, team_totals, timer_seconds, wind_bar,
 };
@@ -1231,7 +1231,8 @@ impl BattleView {
         let side = (HOOK_CELLS * zoom).max(HOOK_MIN_SIDE);
         for (tint, outline) in [(theme().background, ROPE_OUTLINE), (theme().text, 0.0)] {
             for pair in points.windows(2) {
-                d.draw_line_ex(
+                draw_segment(
+                    d,
                     screen_point(pair[0], zoom, to_screen),
                     screen_point(pair[1], zoom, to_screen),
                     thickness + 2.0 * outline,
@@ -1336,8 +1337,8 @@ impl BattleView {
                 screen_point((cell.0 as f32 + 0.5, cell.1 as f32 + 0.5), zoom, to_screen)
             });
             let halo = faded(theme().accent, beam.alpha * BEAM_HALO_ALPHA);
-            d.draw_line_ex(from, to, BEAM_HALO_CELLS * zoom, color(halo));
-            d.draw_line_ex(from, to, zoom, color(faded(theme().text, beam.alpha)));
+            draw_segment(d, from, to, BEAM_HALO_CELLS * zoom, color(halo));
+            draw_segment(d, from, to, zoom, color(faded(theme().text, beam.alpha)));
         }
     }
 
@@ -1476,6 +1477,9 @@ impl BattleView {
         zoom: f32,
         to_screen: &impl Fn((i32, i32)) -> (i32, i32),
     ) {
+        if effects.lights().is_empty() {
+            return;
+        }
         draw_stats::record_state_change();
         let mut additive = d.begin_blend_mode(BlendMode::BLEND_ADDITIVE);
         for light in effects.lights() {

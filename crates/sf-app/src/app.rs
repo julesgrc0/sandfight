@@ -91,6 +91,7 @@ use crate::settings_screen::{
     released_notice, scrolled, settings_layout, thumb_rect, zoom_slider_track,
 };
 use crate::setup::{LocalSetup, Seat};
+use crate::sharp_shader::SharpShader;
 use crate::skin_preview::SkinPreviews;
 use crate::skin_screen::{apply_edit, random_skin};
 use crate::skins::{player_color, resolved_skins, winner_color};
@@ -602,6 +603,7 @@ pub struct App {
     battle: BattleView,
     scenery_view: SceneryView,
     time_screen: TimeScreen,
+    sharp_shader: SharpShader,
     quit_requested: bool,
     escape: EscapeLatch,
     escape_pressed: bool,
@@ -673,6 +675,7 @@ impl App {
         platform::watch_window();
         #[cfg(not(target_os = "emscripten"))]
         rl.set_window_min_size(640, 360);
+        let sharp_shader = SharpShader::load(&mut rl, &thread);
         let (mut atlas, font) = SpriteAtlas::load(&mut rl, &thread);
         let mut ui_resources = UiResources::load(&mut rl, font, &mut atlas);
         let source = SpriteSource::new();
@@ -745,6 +748,7 @@ impl App {
             battle,
             scenery_view,
             time_screen: TimeScreen::default(),
+            sharp_shader,
             quit_requested: false,
             escape: EscapeLatch::default(),
             escape_pressed: false,
@@ -1573,6 +1577,7 @@ impl App {
             self.follow_recording();
         }
         let _image = self.open_image();
+        self.sharp_shader.apply();
         let mut part = sf_profile::phase(Name::Inputs);
         if std::mem::take(&mut self.stress_pending) {
             self.start_stress_match();
@@ -4288,6 +4293,7 @@ impl App {
                         animated: graphics.animations,
                     },
                 );
+                self.sharp_shader.apply();
             }
         }
         draw_stats::report();
