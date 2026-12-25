@@ -5,7 +5,7 @@ mod reaction;
 
 use crate::material::EMPTY_ONLY;
 use crate::{CHUNK_SIZE, Cell, Material, MaterialKind, StepStats, World};
-use sf_core::{IRect, hash32};
+use sf_core::hash32;
 use sf_profile::Name;
 
 pub(crate) const STEP_FLAGS: u8 = Cell::FLAG_MOVED | Cell::FLAG_CLOCK;
@@ -73,6 +73,10 @@ impl Dice {
     }
 }
 
+fn at_rest(cell: Cell) -> bool {
+    cell.mat.is_idle() && cell.flags & (Cell::FLAG_MOVED | Cell::FLAG_FALLING) == 0
+}
+
 fn age(cell: Cell) -> Option<Cell> {
     match cell.life.saturating_sub(1) {
         0 => None,
@@ -87,7 +91,9 @@ impl World {
         self.chunks.begin_tick();
         self.stats = StepStats::default();
         for y in (0..self.height).rev() {
-            self.step_row(y, &tick);
+            if self.chunks.is_row_awake(y) {
+                self.step_row(y, &tick);
+            }
         }
         self.stats.active_chunks = self.chunks.scanned() as u32;
         self.step_particles();
@@ -118,11 +124,19 @@ impl World {
         if y < dirty.min_y || y > dirty.max_y {
             return;
         }
+        let start = self.index(0, y);
+        let mut last = dirty.max_x;
         let mut x = dirty.min_x;
-        while x <= self.chunks.dirty_at(slot).max_x {
+        while x <= last {
+            if at_rest(self.cells[start + x as usize]) {
+                x += 1;
+                continue;
+            }
             self.visit(x, y, tick);
+            last = self.chunks.dirty_at(slot).max_x;
             x += 1;
         }
+        self.stats.visited_cells += (x - dirty.min_x) as u32;
     }
 
     fn scan_leftward(&mut self, column: i32, row: i32, y: i32, tick: &Tick) {
@@ -131,15 +145,22 @@ impl World {
         if y < dirty.min_y || y > dirty.max_y {
             return;
         }
+        let start = self.index(0, y);
+        let mut first = dirty.min_x;
         let mut x = dirty.max_x;
-        while x >= self.chunks.dirty_at(slot).min_x {
+        while x >= first {
+            if at_rest(self.cells[start + x as usize]) {
+                x -= 1;
+                continue;
+            }
             self.visit(x, y, tick);
+            first = self.chunks.dirty_at(slot).min_x;
             x -= 1;
         }
+        self.stats.visited_cells += (dirty.max_x - x) as u32;
     }
 
     fn visit(&mut self, x: i32, y: i32, tick: &Tick) {
-        self.stats.visited_cells += 1;
         let index = self.index(x, y);
         let mut cell = self.cells[index];
         if cell.flags & Cell::FLAG_MOVED != 0 {
@@ -260,14 +281,7 @@ impl World {
         } else {
             tick.stamp_moved(displaced)
         };
-        self.chunks.mark_render(x, y);
-        self.chunks.mark_render(to_x, to_y);
-        self.chunks.mark(IRect::new(
-            x.min(to_x) - 1,
-            y.min(to_y) - 1,
-            x.max(to_x) + 1,
-            y.max(to_y) + 1,
-        ));
+        self.chunks.mark_move(x, y, to_x, to_y);
         self.stats.moved_cells += 1;
     }
 }

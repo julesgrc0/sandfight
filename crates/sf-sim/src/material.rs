@@ -418,6 +418,7 @@ static PROPS: [MaterialProps; Material::COUNT] = TABLE;
 static KINDS: [MaterialKind; Material::COUNT] = kinds();
 static DISPLACED: [u32; Material::COUNT] = displaced();
 static DISPERSIONS: [u8; Material::COUNT] = dispersions();
+const IDLE: u32 = idle();
 pub(crate) const EMPTY_ONLY: u32 = 1 << Material::Empty as u32;
 pub(crate) const UNBREAKABLE: u8 = 255;
 
@@ -439,6 +440,22 @@ const fn dispersions() -> [u8; Material::COUNT] {
         index += 1;
     }
     values
+}
+
+const fn idle() -> u32 {
+    let mut mask = 0;
+    let mut index = 0;
+    while index < Material::COUNT {
+        if matches!(
+            TABLE[index].kind,
+            MaterialKind::Empty | MaterialKind::Static
+        ) && index != Material::Ice as usize
+        {
+            mask |= 1 << index;
+        }
+        index += 1;
+    }
+    mask
 }
 
 const fn displaced() -> [u32; Material::COUNT] {
@@ -473,6 +490,10 @@ impl Material {
 
     pub(crate) fn within(self, mask: u32) -> bool {
         mask >> (self as u32) & 1 != 0
+    }
+
+    pub(crate) fn is_idle(self) -> bool {
+        self.within(IDLE)
     }
 }
 
@@ -620,8 +641,11 @@ mod tests {
     fn compact_tables_match_the_property_table() {
         for mat in Material::ALL {
             let props = mat.props();
+            let idle = matches!(props.kind, MaterialKind::Empty | MaterialKind::Static)
+                && mat != Material::Ice;
             assert_eq!(mat.kind(), props.kind, "{mat:?}");
             assert_eq!(mat.dispersion(), i32::from(props.dispersion), "{mat:?}");
+            assert_eq!(mat.is_idle(), idle, "{mat:?}");
             assert_eq!(mat.within(EMPTY_ONLY), mat == Material::Empty, "{mat:?}");
         }
     }
