@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -12,7 +13,7 @@ use crate::children::{Cancel, Stderr, Stopped};
 use crate::resident;
 use crate::run::workspace_root;
 use crate::state::{self, Outcome, Request, Stage, State, replace};
-use crate::suite::{self, Memory, Prepared, Summary, seconds_text};
+use crate::suite::{self, Memory, Prepared, Run, Summary, seconds_text};
 use crate::tree::{self, Tree};
 
 const LOCK: &str = "desk.lock";
@@ -43,6 +44,20 @@ pub type Stages = BTreeMap<Stage, Outcome>;
 
 pub trait Trade: Sync {
     fn run(&self, stage: Stage, cancel: &Cancel) -> Result<Outcome, Stopped>;
+
+    fn build_and_quick(
+        &self,
+        cancel: &Cancel,
+        built: &(dyn Fn(Outcome) + Sync),
+    ) -> Result<Option<Outcome>, Stopped> {
+        let build = self.run(Stage::Build, cancel)?;
+        let green = build.green;
+        built(build);
+        if !green {
+            return Ok(None);
+        }
+        self.run(Stage::Quick, cancel).map(Some)
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -98,33 +113,64 @@ pub fn work(
     publish: &(dyn Fn(Stage, Outcome) + Sync),
 ) {
     let start = Instant::now();
+    let deliver = |stage: Stage, mut found: Outcome| -> bool {
+        found.seconds = start.elapsed().as_secs_f64();
+        let green = found.green;
+        publish(stage, found);
+        green
+    };
     let step = |stage: Stage| -> Option<bool> {
         if cancel.cancelled() {
             return None;
         }
-        let mut found = match trade.run(stage, cancel) {
+        let found = match trade.run(stage, cancel) {
             Ok(found) => found,
             Err(Stopped::Cancelled) => return None,
             Err(Stopped::Failed(error)) => Outcome::failed(format!("{error:#}")),
         };
-        found.seconds = start.elapsed().as_secs_f64();
-        let green = found.green;
-        publish(stage, found);
-        Some(green)
+        Some(deliver(stage, found))
     };
     let step = &step;
-    let pass = |stage: Stage| !missing.contains(&stage) || step(stage) == Some(true);
+    let wanted = |stage: Stage| missing.contains(&stage);
+    let pass = |stage: Stage| !wanted(stage) || step(stage) == Some(true);
     thread::scope(|scope| {
         for stage in [Stage::Format, Stage::Site] {
-            if missing.contains(&stage) {
+            if wanted(stage) {
                 scope.spawn(move || step(stage));
             }
         }
-        let built = pass(Stage::Build);
-        if missing.contains(&Stage::Clippy) {
-            scope.spawn(move || step(Stage::Clippy));
-        }
-        if built && pass(Stage::Quick) {
+        let clippy = || {
+            if wanted(Stage::Clippy) {
+                scope.spawn(move || step(Stage::Clippy));
+            }
+        };
+        let quick_green = if wanted(Stage::Build) && wanted(Stage::Quick) && !cancel.cancelled() {
+            let published = AtomicBool::new(false);
+            let built = |outcome: Outcome| {
+                published.store(true, Ordering::SeqCst);
+                deliver(Stage::Build, outcome);
+                clippy();
+            };
+            match trade.build_and_quick(cancel, &built) {
+                Ok(found) => found.is_some_and(|quick| deliver(Stage::Quick, quick)),
+                Err(Stopped::Cancelled) => false,
+                Err(Stopped::Failed(error)) => {
+                    let failure = Outcome::failed(format!("{error:#}"));
+                    if published.load(Ordering::SeqCst) {
+                        deliver(Stage::Quick, failure)
+                    } else {
+                        deliver(Stage::Build, failure);
+                        clippy();
+                        false
+                    }
+                }
+            }
+        } else {
+            let built = pass(Stage::Build);
+            clippy();
+            built && pass(Stage::Quick)
+        };
+        if quick_green {
             pass(Stage::Slow);
         }
     });
@@ -317,19 +363,18 @@ pub fn tell(answer: &Answer, request: Request) -> Result<()> {
 }
 
 pub fn direct(request: Request, trade: &dyn Trade) -> Result<()> {
-    let stages = request.stages();
-    let missing: Vec<Stage> = stages
-        .iter()
-        .copied()
-        .filter(|&stage| stage != Stage::Quick || !stages.contains(&Stage::Slow))
-        .collect();
     let found = Mutex::new(Stages::new());
-    work(trade, &missing, &Cancel::never(), &|stage, outcome| {
-        found
-            .lock()
-            .expect("aucun fil n'a paniqué")
-            .insert(stage, outcome);
-    });
+    work(
+        trade,
+        request.stages(),
+        &Cancel::never(),
+        &|stage, outcome| {
+            found
+                .lock()
+                .expect("aucun fil n'a paniqué")
+                .insert(stage, outcome);
+        },
+    );
     let stages = found.into_inner().expect("aucun fil n'a paniqué");
     if stages.is_empty() {
         bail!("échec : aucune étape lancée");
@@ -385,6 +430,10 @@ impl<'a> Workshop<'a> {
             None => self.prepare(cancel)?,
         };
         let run = prepared.insert(ready).run(quick, self.cached, cancel)?;
+        Ok(self.tested(quick, run))
+    }
+
+    fn tested(&self, quick: bool, run: Run) -> Outcome {
         let mut first = self.quick.lock().expect("aucun fil n'a paniqué");
         let summary = match first.as_ref() {
             Some(first) if !quick => first.then(&run.summary),
@@ -397,12 +446,12 @@ impl<'a> Workshop<'a> {
         if quick {
             *first = Some(summary);
         }
-        Ok(Outcome {
+        Outcome {
             green: run.failed == 0,
             report,
             seconds: 0.0,
             unsaved: run.unsaved,
-        })
+        }
     }
 
     fn check(&self, stage: Stage, cancel: &Cancel) -> Result<Outcome, Stopped> {
@@ -422,18 +471,36 @@ impl<'a> Workshop<'a> {
     }
 }
 
+fn built() -> Outcome {
+    Outcome {
+        green: true,
+        report: String::new(),
+        seconds: 0.0,
+        unsaved: false,
+    }
+}
+
 impl Trade for Workshop<'_> {
+    fn build_and_quick(
+        &self,
+        cancel: &Cancel,
+        compiled: &(dyn Fn(Outcome) + Sync),
+    ) -> Result<Option<Outcome>, Stopped> {
+        let mut memory = self.memory.lock().expect("aucun fil n'a paniqué");
+        let (ready, run) =
+            suite::prepare_and_test_quickly(&mut memory, self.cached, cancel, self.stderr, || {
+                compiled(built())
+            })?;
+        *self.prepared.lock().expect("aucun fil n'a paniqué") = Some(ready);
+        Ok(Some(self.tested(true, run)))
+    }
+
     fn run(&self, stage: Stage, cancel: &Cancel) -> Result<Outcome, Stopped> {
         match stage {
             Stage::Build => {
                 let ready = self.prepare(cancel)?;
                 *self.prepared.lock().expect("aucun fil n'a paniqué") = Some(ready);
-                Ok(Outcome {
-                    green: true,
-                    report: String::new(),
-                    seconds: 0.0,
-                    unsaved: false,
-                })
+                Ok(built())
             }
             Stage::Quick => self.tests(true, cancel),
             Stage::Slow => self.tests(false, cancel),

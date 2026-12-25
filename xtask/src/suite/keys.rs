@@ -19,7 +19,8 @@ use super::scope::{self, Contents};
 use super::sessions::sessions;
 use crate::children::{self, Cancel, Stderr, Stopped};
 
-const SCHEMA: u32 = 2;
+const SCHEMA: u32 = 3;
+const UNIT_DIGITS: usize = 16;
 const PROPTEST_PREFIX: &str = "PROPTEST_";
 
 const RUN_TIME_MARKERS: [&str; 6] = [
@@ -114,6 +115,12 @@ type Stamp = Option<(SystemTime, u64)>;
 #[derive(Default)]
 pub struct Memory {
     objects: HashMap<PathBuf, (Stamp, Arc<Vec<Unit>>)>,
+}
+
+impl Memory {
+    pub fn forget_removed_files(&mut self) {
+        self.objects.retain(|path, _| path.exists());
+    }
 }
 
 enum Source {
@@ -214,11 +221,11 @@ fn read_code(sessions: &[Vec<PathBuf>], libraries: &[PathBuf], memory: &mut Memo
             _ => parse(source).map(|units| (stamp, Arc::new(units))),
         }
     });
-    memory.objects = sources
+    let read = sources
         .iter()
         .zip(&parsed)
-        .filter_map(|(source, read)| Some((source.path().to_path_buf(), read.clone()?)))
-        .collect();
+        .filter_map(|(source, read)| Some((source.path().to_path_buf(), read.clone()?)));
+    memory.objects.extend(read);
     if sources
         .iter()
         .zip(&parsed)
@@ -286,14 +293,15 @@ fn keyed(
     for (number, (binary, listing)) in built.binaries.iter().zip(listings).enumerate() {
         let own_crate = binary.directory == root.join("xtask");
         let mut fallback = None;
+        let unit = unit_name(&binary.executable);
         for test in listing {
-            let found =
-                descriptors
-                    .get(&(number, test.name.as_str()))
-                    .and_then(|homes| match homes[..] {
-                        [(unit, node)] => graph.descriptor(&solved, unit, node, test.positions),
-                        _ => None,
-                    });
+            let found = descriptors
+                .get(&(number, test.name.as_str()))
+                .filter(|_| unit.is_some())
+                .and_then(|homes| match homes[..] {
+                    [(unit, node)] => graph.descriptor(&solved, unit, node, test.positions),
+                    _ => None,
+                });
             let key = if let Some((descriptor, touches)) = found {
                 let reads = touches & FILES != 0 || own_crate && touches & OUTSIDE != 0;
                 let files = reads.then(|| scopes.files(&binary.directory)).transpose()?;
@@ -307,7 +315,7 @@ fn keyed(
                 hash_of((
                     SCHEMA,
                     proptest,
-                    &built.foreign,
+                    unit,
                     &starters,
                     &binary.name,
                     &test.name,
@@ -425,6 +433,12 @@ impl BinaryProof {
     }
 }
 
+fn unit_name(executable: &Path) -> Option<&str> {
+    let name = executable.file_stem()?.to_str()?;
+    let (_, unit) = name.rsplit_once('-')?;
+    (unit.len() == UNIT_DIGITS && unit.bytes().all(|byte| byte.is_ascii_hexdigit())).then_some(name)
+}
+
 fn proptest_setting(variables: impl IntoIterator<Item = (OsString, OsString)>) -> u64 {
     let mut kept: Vec<(OsString, OsString)> = variables
         .into_iter()
@@ -526,6 +540,26 @@ mod tests {
             let first = fake.key();
             fake.write("data/value.txt", "2");
             assert_ne!(fake.key(), first, "{source}");
+        }
+    }
+
+    #[test]
+    fn only_a_name_carrying_the_unit_fingerprint_allows_a_key_per_test() {
+        let named = |path: &str| unit_name(Path::new(path)).map(str::to_string);
+        assert_eq!(
+            named("/t/out/suite-f40ae35e54fc33f7"),
+            Some("suite-f40ae35e54fc33f7".into())
+        );
+        assert_eq!(
+            named("/t/out/sf-signal-f40ae35e54fc33f7.exe"),
+            Some("sf-signal-f40ae35e54fc33f7".into())
+        );
+        for other in [
+            "/t/suite",
+            "/t/suite-f40ae35e54fc33f",
+            "/t/suite-g40ae35e54fc33f7",
+        ] {
+            assert_eq!(named(other), None, "{other}");
         }
     }
 

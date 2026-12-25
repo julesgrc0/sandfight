@@ -92,7 +92,7 @@ impl Rig {
         }
         fs::write(directory.join("lib.rs"), source).unwrap();
         fs::write(home.join("fingerprint/invoked.timestamp"), "").unwrap();
-        let executable = home.join("out/rig");
+        let executable = home.join("out/rig-0123456789abcdef");
         let status = Command::new("rustc")
             .current_dir(workspace_root())
             .args(["--test", "--edition", "2024", "--crate-name", "rig"])
@@ -116,7 +116,6 @@ impl Rig {
                 directory,
             }],
             libraries: Vec::new(),
-            foreign: Vec::new(),
         }
     }
 }

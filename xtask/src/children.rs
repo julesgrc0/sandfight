@@ -1,7 +1,8 @@
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -103,6 +104,63 @@ pub fn output_with_input(
         status,
         stdout: collect(stdout)?,
         stderr: collect(errors)?,
+    })
+}
+
+pub fn lines(
+    command: &mut Command,
+    cancel: &Cancel,
+    stderr: Stderr,
+    mut read: impl FnMut(&str),
+) -> Result<Output, Stopped> {
+    cancel.check()?;
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(match stderr {
+            Stderr::Shown => Stdio::inherit(),
+            Stderr::Captured => Stdio::piped(),
+        });
+    if cancel.0.is_some() {
+        own_group(command);
+    }
+    let mut child = command
+        .spawn()
+        .with_context(|| format!("impossible de lancer {:?}", command.get_program()))?;
+    let errors = child.stderr.take().map(drain);
+    let stdout = child.stdout.take().context("sortie illisible")?;
+    let (sender, receiver) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(stdout).split(b'\n') {
+            let Ok(line) = line else {
+                break;
+            };
+            if sender.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    loop {
+        if cancel.cancelled() {
+            kill(&mut child);
+            let _ = child.wait();
+            return Err(Stopped::Cancelled);
+        }
+        match receiver.recv_timeout(POLL) {
+            Ok(line) => read(&String::from_utf8_lossy(&line)),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let status = wait(&mut child, [&None, &errors], cancel)?;
+    let errors = errors.map_or_else(
+        || Ok(Vec::new()),
+        |reader| reader.join().map_err(|_| anyhow!("sortie illisible")),
+    )?;
+    Ok(Output {
+        status,
+        stdout: Vec::new(),
+        stderr: errors,
     })
 }
 
@@ -209,6 +267,27 @@ mod tests {
             assert!(found.status.success());
             assert_eq!(found.stdout, b"entree");
             assert_eq!(found.stderr, b"erreur\n");
+        }
+    }
+
+    #[test]
+    fn lines_arrive_while_the_process_still_runs() {
+        let file = std::env::temp_dir().join(format!("xtask-lines-{}", std::process::id()));
+        let _ = fs::remove_file(&file);
+        let script = format!(
+            "echo un; for i in $(seq 500); do [ -f {0} ] && break; sleep 0.01; done; [ -f {0} ] && echo vu",
+            file.display()
+        );
+        for cancel in [Cancel::never(), Cancel::new()] {
+            let mut found = Vec::new();
+            let output = lines(&mut shell(&script), &cancel, Stderr::Captured, |line| {
+                found.push(line.to_string());
+                fs::write(&file, "").unwrap();
+            })
+            .unwrap();
+            assert!(output.status.success());
+            assert_eq!(found, ["un", "vu"]);
+            fs::remove_file(&file).unwrap();
         }
     }
 

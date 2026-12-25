@@ -14,35 +14,30 @@ pub struct TestBinary {
 pub struct Built {
     pub binaries: Vec<TestBinary>,
     pub libraries: Vec<PathBuf>,
-    pub foreign: Vec<String>,
-}
-
-pub fn parse_artifacts(root: &Path, messages: &str) -> Built {
-    let mut built = Built::default();
-    let artifacts = messages
-        .lines()
-        .filter(|line| line.starts_with('{'))
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(|message| message["reason"] == "compiler-artifact");
-    for artifact in artifacts {
-        if artifact["profile"]["test"] == true {
-            built.binaries.extend(test_binary(&artifact));
-        } else {
-            built.add_libraries(root, &artifact);
-        }
-    }
-    built.libraries.sort();
-    built.libraries.dedup();
-    built.foreign.sort();
-    built.foreign.dedup();
-    built
 }
 
 impl Built {
+    pub fn absorb(&mut self, root: &Path, message: &str) -> Option<TestBinary> {
+        let artifact = serde_json::from_str::<Value>(message).ok()?;
+        if artifact["reason"] != "compiler-artifact" {
+            return None;
+        }
+        if artifact["profile"]["test"] != true {
+            self.add_libraries(root, &artifact);
+            return None;
+        }
+        let binary = test_binary(&artifact)?;
+        self.binaries.push(binary.clone());
+        Some(binary)
+    }
+
     fn add_libraries(&mut self, root: &Path, artifact: &Value) {
         let own = artifact["manifest_path"]
             .as_str()
             .is_some_and(|manifest| Path::new(manifest).starts_with(root));
+        if !own {
+            return;
+        }
         let libraries = artifact["filenames"]
             .as_array()
             .into_iter()
@@ -54,10 +49,8 @@ impl Built {
                     .is_some_and(|extension| extension == "rlib")
             });
         for library in libraries {
-            if own {
+            if !self.libraries.iter().any(|known| known == library) {
                 self.libraries.push(library.to_path_buf());
-            } else if let Some(name) = library.file_name() {
-                self.foreign.push(name.to_string_lossy().into_owned());
             }
         }
     }
@@ -91,8 +84,11 @@ mod tests {
 {"reason":"build-finished","success":true}"#;
 
     #[test]
-    fn test_executables_repository_libraries_and_foreign_ones_are_told_apart() {
-        let built = parse_artifacts(Path::new("/w"), MESSAGES);
+    fn test_executables_and_repository_libraries_are_told_apart() {
+        let mut built = Built::default();
+        for line in MESSAGES.lines() {
+            built.absorb(Path::new("/w"), line);
+        }
         let names: Vec<(&str, &str)> = built
             .binaries
             .iter()
@@ -107,6 +103,5 @@ mod tests {
         );
         assert_eq!(built.binaries[0].directory, Path::new("/w/crates/sf-game"));
         assert_eq!(built.libraries, [PathBuf::from("/w/out/libsf_core-2.rlib")]);
-        assert_eq!(built.foreign, ["liblibc-4.rlib", "libserde-3.rlib"]);
     }
 }
