@@ -29,6 +29,7 @@ use keys::Keyed;
 use crate::children::{self, Cancel, Stderr, Stopped};
 use crate::run::{TEST_BUILD, cargo, workspace_root};
 
+pub use engine::behind_the_tests;
 pub use keys::Memory;
 pub use objects::hash_of;
 pub use store::Store;

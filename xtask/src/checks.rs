@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use crate::children::{self, Cancel, Stderr, Stopped};
 use crate::run::{CLIPPY, SITE_STEPS, bun, cargo, format_args};
 use crate::state::{Outcome, replace};
-use crate::suite::{Store, hash_of, parallel, seconds_text};
+use crate::suite::{Store, behind_the_tests, hash_of, parallel, seconds_text};
 use crate::tree::{self, Entry, Tree};
 
 const SCHEMA: u32 = 1;
@@ -255,7 +255,11 @@ impl Checks<'_> {
         self.once(
             "clippy",
             |now| now.clippy_key(),
-            || capture(cargo().args(CLIPPY), "clippy", cancel),
+            || {
+                let mut command = cargo();
+                command.args(CLIPPY);
+                capture(&mut behind_the_tests(command), "clippy", cancel)
+            },
         )
     }
 
@@ -266,7 +270,11 @@ impl Checks<'_> {
             || {
                 let mut reports = Vec::new();
                 for (label, args) in SITE_STEPS {
-                    let found = capture(bun()?.args(args), label, cancel)?;
+                    let found = {
+                        let mut command = bun()?;
+                        command.args(args);
+                        capture(&mut behind_the_tests(command), label, cancel)?
+                    };
                     if !found.green {
                         return Ok(found);
                     }

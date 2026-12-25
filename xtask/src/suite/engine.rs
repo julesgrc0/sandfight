@@ -4,7 +4,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::Instant;
 
@@ -61,11 +61,39 @@ pub fn threads() -> usize {
 }
 
 fn nice_found() -> bool {
-    cfg!(unix)
-        && Command::new("nice")
-            .arg("true")
-            .output()
-            .is_ok_and(|output| output.status.success())
+    static FOUND: OnceLock<bool> = OnceLock::new();
+    *FOUND.get_or_init(|| {
+        cfg!(unix)
+            && Command::new("nice")
+                .arg("true")
+                .output()
+                .is_ok_and(|output| output.status.success())
+    })
+}
+
+pub fn niced(command: Command, niceness: &str) -> Command {
+    if !nice_found() {
+        return command;
+    }
+    let mut lowered = Command::new("nice");
+    lowered
+        .args(["-n", niceness])
+        .arg(command.get_program())
+        .args(command.get_args());
+    for (name, value) in command.get_envs() {
+        match value {
+            Some(value) => lowered.env(name, value),
+            None => lowered.env_remove(name),
+        };
+    }
+    if let Some(folder) = command.get_current_dir() {
+        lowered.current_dir(folder);
+    }
+    lowered
+}
+
+pub fn behind_the_tests(command: Command) -> Command {
+    niced(command, NICENESS)
 }
 
 impl<'a> Pass<'a> {
