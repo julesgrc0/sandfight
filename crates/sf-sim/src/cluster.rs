@@ -226,16 +226,17 @@ impl Quadtree {
     }
 
     fn label_leaf(&mut self, rect: IRect, class: NodeClass, solid: u64, fixed: u64, base: u32) {
-        if class == NodeClass::Empty {
-            return;
-        }
-        if class == NodeClass::Full {
-            self.pieces.push(Piece {
-                cells: solid.count_ones(),
-                anchored: fixed != 0,
-                bounds: rect,
-            });
-            return;
+        match class {
+            NodeClass::Empty => return,
+            NodeClass::Full => {
+                self.pieces.push(Piece {
+                    cells: solid.count_ones(),
+                    anchored: fixed != 0,
+                    bounds: rect,
+                });
+                return;
+            }
+            NodeClass::Mixed => {}
         }
         let mut remaining = solid;
         let mut local_id = 0u8;
@@ -258,9 +259,7 @@ impl Quadtree {
                     rect.min_x + (bit % LEAF_ROW) as i32,
                     rect.min_y + (bit / LEAF_ROW) as i32,
                 );
-                if class == NodeClass::Mixed {
-                    self.local[base as usize + bit as usize] = local_id;
-                }
+                self.local[base as usize + bit as usize] = local_id;
             }
             self.pieces.push(Piece {
                 cells: piece.count_ones(),

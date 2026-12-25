@@ -1,7 +1,8 @@
 use proptest::prelude::*;
 use sf_core::{IRect, hash32};
 use sf_sim::{
-    CLUSTER_DESTROY, CLUSTER_FALL, Cell, Cluster, Material, MaterialKind, NodeClass, World,
+    CLUSTER_DESTROY, CLUSTER_FALL, Cell, Cluster, Material, MaterialKind, NodeClass, Quadtree,
+    World,
 };
 
 fn fill(world: &mut World, rect: IRect, mat: Material) {
@@ -34,39 +35,62 @@ fn ground(world: &mut World) {
     );
 }
 
+fn scattered_material(x: i32, y: i32, seed: u32) -> Material {
+    match hash32((x >> 4) as u32, (y >> 4) as u32, seed ^ 0x5bd1) % 4 {
+        0 => Material::Dirt,
+        1 => Material::Empty,
+        2 if hash32(x as u32, y as u32, seed).is_multiple_of(97) => Material::Empty,
+        2 => Material::Sand,
+        _ => match hash32(x as u32, y as u32, seed) % 10 {
+            0..=3 => Material::Empty,
+            4 => Material::Water,
+            5 => Material::Sand,
+            6 | 7 => Material::Dirt,
+            8 => Material::Wood,
+            _ if hash32(y as u32, x as u32, seed).is_multiple_of(40) => Material::Bedrock,
+            _ => Material::Rock,
+        },
+    }
+}
+
 fn scattered(width: i32, height: i32, seed: u32) -> World {
     let mut world = World::new(width, height, 13);
     for y in 0..height {
         for x in 0..width {
-            let mat = match hash32(x as u32, y as u32, seed) % 10 {
-                0..=3 => Material::Empty,
-                4 => Material::Water,
-                5 => Material::Sand,
-                6 | 7 => Material::Dirt,
-                8 => Material::Wood,
-                _ if hash32(y as u32, x as u32, seed).is_multiple_of(40) => Material::Bedrock,
-                _ => Material::Rock,
-            };
-            world.place(x, y, mat);
+            world.place(x, y, scattered_material(x, y, seed));
         }
     }
     world
 }
 
+fn solid(world: &World, x: i32, y: i32) -> bool {
+    matches!(
+        world.material(x, y).kind(),
+        MaterialKind::Static | MaterialKind::Powder
+    )
+}
+
+fn expected_class(world: &World, rect: IRect) -> NodeClass {
+    let cells =
+        (rect.min_y..=rect.max_y).flat_map(|y| (rect.min_x..=rect.max_x).map(move |x| (x, y)));
+    let count = cells.filter(|&(x, y)| solid(world, x, y)).count();
+    if count == 0 {
+        NodeClass::Empty
+    } else if count as i64 == rect.area() {
+        NodeClass::Full
+    } else {
+        NodeClass::Mixed
+    }
+}
+
 fn flood_fill(world: &World, region: IRect) -> Vec<Cluster> {
     let region = region.intersect(&world.bounds());
-    let solid = |x: i32, y: i32| {
-        matches!(
-            world.material(x, y).kind(),
-            MaterialKind::Static | MaterialKind::Powder
-        )
-    };
     let mut visited = vec![false; (world.width() * world.height()) as usize];
     let mut clusters = Vec::new();
     for start_y in region.min_y..=region.max_y {
         for start_x in region.min_x..=region.max_x {
             let start = (start_y * world.width() + start_x) as usize;
-            if visited[start] || !solid(start_x, start_y) {
+            if visited[start] || !solid(world, start_x, start_y) {
                 continue;
             }
             visited[start] = true;
@@ -90,7 +114,7 @@ fn flood_fill(world: &World, region: IRect) -> Vec<Cluster> {
                         continue;
                     }
                     let index = (ny * world.width() + nx) as usize;
-                    if !visited[index] && solid(nx, ny) {
+                    if !visited[index] && solid(world, nx, ny) {
                         visited[index] = true;
                         pending.push((nx, ny));
                     }
@@ -135,6 +159,9 @@ proptest! {
             ordered(world.clusters(region)),
             ordered(flood_fill(&world, region))
         );
+        for (rect, class) in Quadtree::build(&world, region).leaf_classes() {
+            prop_assert_eq!(class, expected_class(&world, rect), "{:?}", rect);
+        }
     }
 }
 
