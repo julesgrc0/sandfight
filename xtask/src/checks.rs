@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::io::IsTerminal;
 use std::num::NonZero;
@@ -6,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::thread;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
@@ -20,16 +21,8 @@ use crate::tree::{self, Entry, Tree};
 const SCHEMA: u32 = 1;
 const MEMO: &str = "contents.json";
 const MOST_SINGLE_FILES: usize = 24;
-const FORMAT_SETTINGS: [&str; 2] = ["rust-toolchain.toml", "rustfmt.toml"];
+const FORMAT_SETTINGS: [&str; 3] = ["rust-toolchain.toml", "rustfmt.toml", ".rustfmt.toml"];
 const RUST_FOLDERS: [&str; 2] = ["crates", "xtask"];
-const CLIPPY_FILES: [&str; 6] = [
-    "Cargo.toml",
-    "Cargo.lock",
-    ".cargo/config.toml",
-    "rust-toolchain.toml",
-    "clippy.toml",
-    "mobile/android/smoke.sh",
-];
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Contents {
@@ -231,10 +224,11 @@ impl Checks<'_> {
     }
 
     fn clippy_key(&self) -> Result<u64> {
-        let files = RUST_FOLDERS
+        let files = self
+            .tree
+            .files
             .iter()
-            .flat_map(|folder| self.tree.under(folder))
-            .chain(CLIPPY_FILES.iter().flat_map(|file| self.tree.under(file)));
+            .filter(|file| !file.path.starts_with("web/"));
         Ok(hash_of((
             SCHEMA,
             "clippy",
@@ -252,12 +246,9 @@ impl Checks<'_> {
             .under("web")
             .chain(manifests)
             .chain(self.tree.under("xtask/Cargo.toml"));
-        Ok(hash_of((
-            SCHEMA,
-            "site",
-            self.setting,
-            self.digests(files)?,
-        )))
+        let digests = self.digests(files)?;
+        let bun = executable_stamp("bun", std::env::var_os("PATH").as_deref());
+        Ok(hash_of((SCHEMA, "site", self.setting, bun, digests)))
     }
 
     pub fn clippy(&self, cancel: &Cancel) -> Result<Outcome, Stopped> {
@@ -307,6 +298,19 @@ impl Checks<'_> {
         }
         Ok(found)
     }
+}
+
+fn executable_stamp(
+    name: &str,
+    search: Option<&OsStr>,
+) -> Option<(PathBuf, Option<SystemTime>, u64)> {
+    let file = format!("{name}{}", std::env::consts::EXE_SUFFIX);
+    let found = std::env::split_paths(search?)
+        .map(|folder| folder.join(&file))
+        .find(|path| path.is_file())?;
+    let resolved = fs::canonicalize(found).ok()?;
+    let metadata = fs::metadata(&resolved).ok()?;
+    Some((resolved, metadata.modified().ok(), metadata.len()))
 }
 
 fn format_file(
@@ -423,6 +427,31 @@ mod tests {
         assert!(!failure.green);
         assert!(failure.report.contains("échec : faux"));
         assert!(failure.report.contains("no-such-command"));
+    }
+
+    #[test]
+    fn clippy_follows_every_file_outside_the_site() {
+        let folder = project("checks-clippy");
+        let key = |folder: &Folder| with(folder, |checks| checks.clippy_key().unwrap());
+        let first = key(&folder);
+        folder.write("web/src/app.css", "b");
+        assert_eq!(key(&folder), first);
+        folder.write("mobile/ios/Info.plist", "a");
+        assert_ne!(key(&folder), first);
+    }
+
+    #[test]
+    fn another_executable_on_the_path_changes_its_stamp() {
+        let folder = Folder::new("checks-stamp");
+        let name = format!("tool{}", std::env::consts::EXE_SUFFIX);
+        folder.write(&format!("one/{name}"), "1");
+        folder.write(&format!("two/{name}"), "22");
+        let stamp = |order: &[&str]| {
+            let folders = order.iter().map(|part| folder.0.join(part));
+            executable_stamp("tool", Some(&std::env::join_paths(folders).unwrap()))
+        };
+        assert_ne!(stamp(&["one", "two"]), stamp(&["two", "one"]));
+        assert_eq!(stamp(&["absent"]), None);
     }
 
     #[test]
