@@ -1,18 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { keyboardOnly, lockLandscape, stageOf, stageSize } from './stage';
-
-describe('stageOf', () => {
-	it.each([
-		['loading', false, 'loading'],
-		['loading', true, 'loading'],
-		['playing', false, 'playing'],
-		['playing', true, 'rotate'],
-		['error', false, 'error'],
-		['error', true, 'error']
-	] as const)('phase %s, portrait %s gives %s', (phase, portrait, stage) => {
-		expect(stageOf(phase, portrait)).toBe(stage);
-	});
-});
+import { keyboardOnly, lockLandscape, stageSize } from './stage';
 
 describe('stageSize', () => {
 	it('gives the coming landscape size while a phone is upright', () => {

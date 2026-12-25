@@ -98,7 +98,7 @@ stateDiagram-v2
 
 ## Page de jeu (web)
 
-La page `/play` (`web/src/routes/play/+page.svelte`) charge le jeu dans un canvas qui remplit la fenêtre. Ses états viennent de `stage.ts` (`stageOf`) à partir de la phase du chargement et de l'orientation ; la demande de rotation ne masque jamais le chargement ni une erreur.
+La page `/play` (`web/src/routes/play/+page.svelte`) charge le jeu dans un canvas qui remplit la fenêtre. Ses états sont les phases du chargement (`Phase` dans `stage.ts`) ; le jeu, le chargement et les erreurs s'affichent toujours en paysage, par verrouillage de l'écran quand le navigateur le permet, sinon dans une scène tournée d'un quart de tour.
 
 ```mermaid
 stateDiagram-v2
@@ -106,15 +106,13 @@ stateDiagram-v2
     loading --> playing : postRun du module
     loading --> error : script introuvable ou abandon du module
     playing --> error : abandon du module
-    playing --> rotate : portrait
-    rotate --> playing : paysage
 ```
 
-- Portrait : `PORTRAIT_QUERY` = `(max-aspect-ratio: 4/5) and (pointer: coarse)` (`mobile.ts`) ; une fenêtre tactile presque carrée et un ordinateur à souris ne voient pas la demande. En portrait le canvas garde une taille en paysage (`stageSize`), si bien que la rotation ne redimensionne pas le jeu.
+- Portrait : `PORTRAIT_QUERY` = `(max-aspect-ratio: 4/5) and (pointer: coarse)` (`mobile.ts`) ; une fenêtre tactile presque carrée et un ordinateur à souris ne sont pas tournés. En portrait le canvas garde une taille en paysage (`stageSize`), si bien que la rotation ne redimensionne pas le jeu, et la page tourne la scène (jeu, diagnostic, voile de chargement ou d'erreur) d'un quart de tour horaire (`quarter-turn.ts`) : le haut du jeu contre le bord droit de l'écran, sa gauche en haut. Un point écran (X, Y) devient le point jeu (Y, largeur de page - X). emscripten, GLFW et `sf_net.js` calculent `clientX` moins le rectangle du canvas : `turnInput` leur donne un `getBoundingClientRect` tourné et réécrit, en capture sur `window`, les coordonnées des événements souris et tactiles fiables ; les événements synthétiques (`splitLiftedTouches`, `releaseLostButtons`), déjà tournés, sont ignorés. Les marges de zones sûres passées au jeu tournent aussi (`turnSafeArea`).
 - Taille CSS : la page seule la décide. Elle la pose sur le conteneur du canvas (GLFW efface `style.width` et `style.height` du canvas lui-même) après `resize`, `visualViewport`, changement d'orientation, `focusout` ou un changement de taille du conteneur (`ResizeObserver`). Après un changement d'orientation elle mesure à nouveau 300 ms plus tard (iOS finit l'animation après l'événement). Une page qui a défilé est ramenée en haut, sauf champ actif. Le clavier du téléphone ne redimensionne pas le jeu : avec un champ de texte actif, une mesure de même largeur et de hauteur visible moindre est ignorée (`keyboardOnly`). Si la largeur change (rotation), la page retire le focus et mesure ; si la hauteur visible revient (Retour sur Android ferme le clavier sans retirer le focus), elle mesure normalement.
 - Taille en pixels : `web.rs` seul la change, en pixels CSS (la fenêtre raylib n'est `resizable` qu'en natif). À chaque image `ResizeGate` (`resize.rs`) lit la taille CSS et n'appelle `set_window_size` qu'une fois la même taille vue deux images de suite.
 - Écran couvert : `app.html` déclare `viewport-fit=cover` dès le HTML servi, pour que Chrome iOS ne rentre pas la vue des zones sûres ; l'accueil, les crédits et les toasts gardent leurs contenus hors de l'îlot avec `env(safe-area-inset-*)`. Si une page en paysage reste plus étroite d'au moins 30 px que le grand côté de l'écran alors que toutes les zones sûres valent 0 (`coverLost`), `renewCover` retire `viewport-fit=cover` puis le remet à l'image suivante, deux mutations que Chrome relit. La vérification suit chaque mesure et chaque `touchend`, sur pointeur grossier sans champ actif ; `createCoverGuard` s'arrête après 3 essais et repart quand la page couvre de nouveau l'écran ou que l'orientation change.
-- Toucher : le premier demande le plein écran, puis le verrouillage en paysage s'il est accordé ; un refus est ignoré. Après une sortie du plein écran (geste sur iPad ou Android), le `touchend` suivant le redemande, au plus une fois toutes les 2 s (`createFullscreenKeeper`).
+- Toucher : à l'arrivée sur `/play` avec un pointeur grossier, si le toucher sur le lien est encore valable (`navigator.userActivation`), la page demande aussitôt le plein écran et le verrouillage en paysage ; sinon le premier toucher demande le plein écran, puis le verrouillage en paysage s'il est accordé ; un refus est ignoré. Après une sortie du plein écran (geste sur iPad ou Android), le `touchend` suivant le redemande, au plus une fois toutes les 2 s (`createFullscreenKeeper`).
 - Gestes de page : Chrome iOS ignore `user-scalable=no`, donc `blockPageGestures` annule `gesturestart`, `gesturechange`, `dblclick` et `touchmove` (sauf dans un champ de texte), et `lockScroll` fige `html` et `body` tant que `/play` est montée.
 - Boutons de souris (`buttons.ts`) : GLFW n'écoute le relâchement que sur le canvas. Un bouton pressé sur le canvas et relâché ailleurs, ou encore tenu quand la fenêtre perd le focus, reçoit un `mouseup` synthétique sur le canvas.
 - Diagnostic du toucher : `/play?diag` seulement, `Diagnostic.svelte` pose un calque sans effet sur le toucher (mesures de la page et du canevas, un point par `touchstart`, jaune sur le canevas et rouge ailleurs, repères aux coins et au bord bas) ; rien n'est envoyé ni enregistré (`diagnostic.ts`).
@@ -136,7 +134,7 @@ sequenceDiagram
     J->>P: hide(), en quittant l'écran
 ```
 
-La page coupe la valeur à la limite en octets, arrête les touches des inputs avant qu'elles n'atteignent le jeu, ferme le clavier sur Entrée (hors composition), Échap ou un toucher hors d'un champ, rend le focus au canvas et remonte la scène quand le clavier cacherait le champ actif. Sinon (natif, souris) la saisie reste celle de raygui.
+La page coupe la valeur à la limite en octets, arrête les touches des inputs avant qu'elles n'atteignent le jeu, ferme le clavier sur Entrée (hors composition), Échap ou un toucher hors d'un champ, rend le focus au canvas et remonte la scène quand le clavier cacherait le champ actif, le long de l'axe du jeu qui pointe vers le haut de l'écran (vertical à plat, horizontal en scène tournée). Sinon (natif, souris) la saisie reste celle de raygui.
 
 ### Matériel
 
