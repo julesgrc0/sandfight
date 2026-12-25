@@ -30,13 +30,19 @@ pub struct SharpShader(Option<Shader>);
 
 impl SharpShader {
     pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> SharpShader {
-        SharpShader((IS_WEB || IS_MOBILE).then(|| {
-            rl.load_shader_from_memory(
-                thread,
-                Some(&shader_source(VERTEX, true)),
-                Some(&shader_source(FRAGMENT, true)),
-            )
-        }))
+        if !(IS_WEB || IS_MOBILE) {
+            return SharpShader(None);
+        }
+        let shader = rl.load_shader_from_memory(
+            thread,
+            Some(&shader_source(VERTEX, true)),
+            Some(&shader_source(FRAGMENT, true)),
+        );
+        if !shader.is_shader_valid() {
+            log::warn!("shader net indisponible, shader par défaut");
+            return SharpShader(None);
+        }
+        SharpShader(Some(shader))
     }
 
     pub fn apply(&mut self) {
