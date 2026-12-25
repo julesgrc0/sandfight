@@ -20,7 +20,13 @@
 		renewCover,
 		splitLiftedTouches
 	} from '#lib/play/mobile.ts';
-	import { turnInput, turnSafeArea, turnTransform } from '#lib/play/quarter-turn.ts';
+	import {
+		raiseStage,
+		turnInput,
+		turnSafeArea,
+		turnTransform,
+		type Turn
+	} from '#lib/play/quarter-turn.ts';
 	import { keyboardOnly, lockLandscape, stageSize, type Phase } from '#lib/play/stage.ts';
 	import { probeSafeArea } from '#lib/play/safe-area.ts';
 	import { createTextBridge } from '#lib/play/text.ts';
@@ -31,11 +37,10 @@
 	let phase = $state<Phase>('loading');
 	let progress = $state(0);
 	let message = $state('');
-	let portrait = $state(false);
 	let size = $state<{ width: number; height: number }>();
 	let diagnostic = $state(false);
 	let repairs = $state(0);
-	let across = $derived(portrait ? size?.height : undefined);
+	let turn = $state<Turn>();
 
 	const quit = () => {
 		location.href = resolve('/');
@@ -102,8 +107,10 @@
 			if (keyboardOnly(Boolean(field), measured, view)) return;
 			if (field && view.width !== measured.width) field.blur();
 			measured = view;
-			portrait = orientation.matches;
-			size = stageSize(container.clientWidth, container.clientHeight, portrait);
+			const portrait = orientation.matches;
+			const page = { width: container.clientWidth, height: container.clientHeight };
+			size = stageSize(page, window.screen, portrait);
+			turn = portrait ? { across: page.width, squash: page.height / size.width } : undefined;
 			if (!field && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
 			checkCover();
 		};
@@ -122,7 +129,7 @@
 		window.addEventListener('resize', measure);
 		window.visualViewport?.addEventListener('resize', measure);
 		window.addEventListener('focusout', measureSoon);
-		const unturn = turnInput(canvas, window, () => across);
+		const unturn = turnInput(canvas, window, () => turn);
 		const onTouchEnd = createFullscreenKeeper(document, document.documentElement, lockScreen);
 		window.addEventListener('touchend', onTouchEnd, true);
 		window.addEventListener('touchend', checkCover);
@@ -137,11 +144,11 @@
 			document,
 			window,
 			create: () => document.createElement('input'),
-			turned: () => across !== undefined
+			raise: (lift) => raiseStage(lift, turn)
 		});
 		window.sandfightText = text.bridge;
 		window.sandfightSafeArea = () =>
-			across === undefined ? safeArea.read() : turnSafeArea(safeArea.read());
+			turn ? turnSafeArea(safeArea.read(), turn.squash) : safeArea.read();
 		window.Module = {
 			canvas,
 			print: (text: string) => console.log(text),
@@ -205,7 +212,7 @@
 		class="absolute top-0 left-0 h-full w-full origin-top-left"
 		style:width={size && `${size.width}px`}
 		style:height={size && `${size.height}px`}
-		style:transform={across === undefined ? undefined : turnTransform(across)}
+		style:transform={turn && turnTransform(turn)}
 	>
 		<div bind:this={surface} class="relative h-full w-full">
 			<canvas
