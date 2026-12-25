@@ -90,7 +90,7 @@ Le temps part ailleurs (médiane de 3 passes, mesurées séparément) : sauvegar
 
 ### Réseau avec latence
 
-Un hôte et trois clients, une entrée datée toutes les 10 images, quatre passages de 50 s par ligne, sur une machine virtuelle Linux à 4 coeurs. Les conditions de chaque profil et les deux réseaux sont décrits dans `docs/ARCHITECTURE.md`, "Réseau d'essai". "Délai" : temps entre l'envoi d'une entrée et son application chez celui qui l'a envoyée. "> 6 s" : entrées encore sans effet après 6 s. "Bloqué" : part du temps où un client attend au moins 50 ms. "Plus long" : plus longue attente d'affilée. "Retard max" : images de retard d'un client sur l'hôte. "Reprise" : temps pour rattraper l'hôte après une coupure. Paquets et octets : tout ce que l'hôte échange.
+Un hôte et trois clients, une entrée datée toutes les 10 images, quatre passages de 50 s par ligne (douze pour `moyen` et `un-lent`), sur une machine virtuelle Linux à 4 coeurs. Les conditions de chaque profil et les deux réseaux sont décrits dans `docs/ARCHITECTURE.md`, "Réseau d'essai". "Délai" : temps entre l'envoi d'une entrée et son application chez celui qui l'a envoyée. "> 6 s" : entrées encore sans effet après 6 s. "Bloqué" : part du temps où un client attend au moins 50 ms. "Plus long" : plus longue attente d'affilée. "Retard max" : images de retard d'un client sur l'hôte. "Reprise" : temps pour rattraper l'hôte après une coupure. Paquets et octets : tout ce que l'hôte échange.
 
 | Profil | Pile | Délai moy / p95 / max | > 6 s | Bloqué | Plus long | Retard max | Reprise | Paquets/s | Octets/s | État |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -98,12 +98,12 @@ Un hôte et trois clients, une entrée datée toutes les 10 images, quatre passa
 | local | réelle | 31 / 34 / 34 ms | 0 | 0,0 % | 17 ms | 2 | - | 352 | 34854 | ok |
 | bon | modèle | 133 / 134 / 134 ms | 0 | 0,1 % | 50 ms | 4 | - | 345 | 33474 | ok |
 | bon | réelle | 133 / 134 / 134 ms | 0 | 0,2 % | 53 ms | 6 | - | 353 | 34896 | ok |
-| moyen | modèle | 257 / 400 / 5583 ms | 0 | 20,3 % | 1133 ms | 79 | - | 370 | 36074 | ok |
-| moyen | réelle | 317 / 1166 / 5300 ms | 0 | 22,6 % | 1150 ms | 80 | - | 378 | 37588 | ok |
+| moyen | modèle | 285 / 800 / 5967 ms | 0 | 21,1 % | 3116 ms | 198 | - | 367 | 35781 | ok |
+| moyen | réelle | 264 / 833 / 5384 ms | 1 | 22,1 % | 1150 ms | 80 | - | 375 | 37198 | ok |
 | mauvais | modèle | 1444 / 4250 / 5983 ms | 17 | 72,5 % | 3350 ms | 229 | - | 428 | 43111 | ok |
 | mauvais | réelle | 1453 / 5600 / 5967 ms | 18 | 71,9 % | 5300 ms | 350 | - | 428 | 43718 | ok |
-| un-lent | modèle | 625 / 1966 / 5900 ms | 0 | 24,7 % | 3350 ms | 212 | - | 371 | 36534 | ok |
-| un-lent | réelle | 866 / 3184 / 5750 ms | 2 | 24,7 % | 3334 ms | 210 | - | 378 | 37869 | ok |
+| un-lent | modèle | 632 / 2016 / 5966 ms | 11 | 24,5 % | 3350 ms | 221 | - | 369 | 36323 | ok |
+| un-lent | réelle | 706 / 3434 / 6000 ms | 4 | 24,2 % | 3317 ms | 233 | - | 372 | 37324 | ok |
 | rafales | modèle | 179 / 400 / 1234 ms | 0 | 6,0 % | 1200 ms | 88 | - | 349 | 33978 | ok |
 | rafales | réelle | 176 / 300 / 5400 ms | 0 | 7,2 % | 1150 ms | 86 | - | 357 | 35461 | ok |
 | coupure | modèle | 133 / 134 / 134 ms | 0 | 2,1 % | 3050 ms | 187 | 533 ms | 344 | 33471 | ok |
@@ -117,7 +117,7 @@ Constats :
 - Les pertes font tout le blocage : le canal est fiable et ordonné, donc un paquet perdu retient les suivants, une seconde au moins quand la retransmission rapide ne suffit pas. Un client attend un cinquième du temps à 50 ms et 2 % de pertes, les trois quarts à 150 ms et 5 %.
 - Un joueur mal connecté ne ralentit que lui : avec un seul lien `mauvais` sur trois (`un-lent`), la part bloquée est le tiers de celle de `mauvais`.
 - Aucune désynchronisation. À 150 ms et 5 % de pertes, 17 ou 18 entrées dépassent 6 s.
-- Le modèle en mémoire suit la vraie pile à 2 % près sur les paquets et à 3 points près sur la part bloquée. Le délai moyen varie davantage d'une série à l'autre, parce qu'il dépend de quelques longues attentes : pour comparer deux versions du protocole, regarder d'abord "Bloqué".
+- Le modèle en mémoire suit la vraie pile à 3 % près sur les paquets et à 1,5 point près sur la part bloquée. Le délai moyen dépend de quelques longues attentes : il varie de plus de 50 % entre deux séries de quatre passages et concorde à 10 % près sur douze. Pour comparer deux versions du protocole, regarder d'abord "Bloqué".
 
 ### Draw calls web mesurés
 
