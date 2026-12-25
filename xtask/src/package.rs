@@ -4,6 +4,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 
 use crate::run::{cargo, run_step, workspace_root};
+use crate::shipped;
 
 pub fn platform_name(os: &str) -> Result<&'static str> {
     match os {
@@ -74,6 +75,7 @@ pub fn package() -> Result<()> {
     std::fs::create_dir_all(&stage).with_context(|| format!("création de {}", stage.display()))?;
     let executable = executable_name(os);
     let built = root.join("target").join("release").join(executable);
+    shipped::refuse_dev_tools(&built)?;
     std::fs::copy(&built, stage.join(executable))
         .with_context(|| format!("copie de {}", built.display()))?;
     std::fs::copy(root.join("README.md"), stage.join("README.md")).context("copie de README.md")?;

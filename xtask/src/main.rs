@@ -11,6 +11,7 @@ mod pipeline;
 mod profile;
 mod resident;
 mod run;
+mod shipped;
 mod site;
 mod slot;
 mod state;

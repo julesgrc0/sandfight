@@ -675,7 +675,7 @@ La page d'accueil du site (`web/src/lib/sand/`) simule un tas de sable (`sand.du
 
 ## Mode dev et intégration statique des données
 
-Le menu Développement (build debug natif uniquement) ouvre cinq outils : éditeur de sprites et d'animations, éditeur de sons, éditeur de chat et réactions, terrain d'essai, salon simulé.
+Le menu Développement (build debug natif uniquement) ouvre cinq outils : éditeur de sprites et d'animations, éditeur de sons, éditeur de chat et réactions, terrain d'essai, salon simulé. Aucun n'est dans la version publiée : chaque branche est gardée par `DEV_TOOLS`, constante fausse en release, et `cargo xtask web --release`, `site --release`, `package` et les versions mobiles publiées échouent si le fichier produit contient encore un outil de développement (`xtask/src/shipped.rs`).
 
 ```mermaid
 stateDiagram-v2

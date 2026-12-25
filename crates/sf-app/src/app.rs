@@ -957,9 +957,9 @@ impl App {
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
             Screen::Failed(_) => self.close_simulated_room(),
-            Screen::DevSprites => self.dev.open(&self.source),
-            Screen::DevSounds => self.dev.open_sounds(),
-            Screen::DevChat => self.dev.open_chat(),
+            Screen::DevSprites if DEV_TOOLS => self.dev.open(&self.source),
+            Screen::DevSounds if DEV_TOOLS => self.dev.open_sounds(),
+            Screen::DevChat if DEV_TOOLS => self.dev.open_chat(),
             Screen::Skins(target, _) if opening_skins => self.begin_skin_edit(target),
             Screen::Settings(_) if opening_settings => {
                 self.settings_state = SettingsState::default();
@@ -1403,7 +1403,7 @@ impl App {
     }
 
     fn end_playground(&mut self) {
-        if let Some(playground) = self.playground.take() {
+        if DEV_TOOLS && let Some(playground) = self.playground.take() {
             self.setup = playground.restore_setup;
             self.launch_theme = playground.restore_theme;
         }
@@ -3398,8 +3398,9 @@ impl App {
         };
         run.reactions.set_bots(&bots);
         run.reactions.set_teams(&run.teams);
-        run.reactions
-            .set_player_bubbles(self.settings.player_bubbles || self.playground.is_some());
+        run.reactions.set_player_bubbles(
+            self.settings.player_bubbles || (DEV_TOOLS && self.playground.is_some()),
+        );
         let mut input = self.read_frame_input();
         let safe = SafeScreen::new(screen, self.insets, scale);
         let hud = safe.hud();
@@ -3674,7 +3675,10 @@ impl App {
             .controls
             .input(&control_input, mouse_cell, source.game()?);
 
-        if let (Some(play), MatchSource::Local(local)) = (self.playground.as_mut(), &mut *source) {
+        if DEV_TOOLS
+            && let (Some(play), MatchSource::Local(local)) =
+                (self.playground.as_mut(), &mut *source)
+        {
             if let Some(cell) = playground_click {
                 play.click(cell);
             }
@@ -3696,7 +3700,11 @@ impl App {
                 self.launch_theme = theme;
             }
         }
-        let speed = self.playground.as_ref().map_or(1.0, Playground::speed);
+        let speed = self
+            .playground
+            .as_ref()
+            .filter(|_| DEV_TOOLS)
+            .map_or(1.0, Playground::speed);
         let rate = source
             .game()
             .map_or(1, |game| run.fast_forward.rate(game.phase()));
@@ -3841,7 +3849,7 @@ impl App {
         let dirty_overlay = self
             .playground
             .as_ref()
-            .filter(|play| play.overlays.dirty_rects)
+            .filter(|play| DEV_TOOLS && play.overlays.dirty_rects)
             .map(|_| dirty.clone())
             .unwrap_or_default();
         let game = source.game()?;
