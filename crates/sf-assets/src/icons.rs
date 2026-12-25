@@ -59,10 +59,26 @@ pub enum Icon {
     Save,
     Trash,
     MessageCircle,
+    Castle,
+    CloudSun,
+    Crosshair,
+    Dices,
+    Droplets,
+    Flame,
+    Hammer,
+    HeartCrack,
+    Leaf,
+    Mountain,
+    Pickaxe,
+    Snowflake,
+    Sun,
+    Thermometer,
+    TreePine,
+    User,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 52] = [
+    pub const ALL: [Icon; 68] = [
         Icon::Play,
         Icon::Pause,
         Icon::Settings,
@@ -115,6 +131,22 @@ impl Icon {
         Icon::Save,
         Icon::Trash,
         Icon::MessageCircle,
+        Icon::Castle,
+        Icon::CloudSun,
+        Icon::Crosshair,
+        Icon::Dices,
+        Icon::Droplets,
+        Icon::Flame,
+        Icon::Hammer,
+        Icon::HeartCrack,
+        Icon::Leaf,
+        Icon::Mountain,
+        Icon::Pickaxe,
+        Icon::Snowflake,
+        Icon::Sun,
+        Icon::Thermometer,
+        Icon::TreePine,
+        Icon::User,
     ];
 
     pub fn lucide_name(self) -> &'static str {
@@ -171,6 +203,22 @@ impl Icon {
             Icon::Save => "save",
             Icon::Trash => "trash-2",
             Icon::MessageCircle => "message-circle",
+            Icon::Castle => "castle",
+            Icon::CloudSun => "cloud-sun",
+            Icon::Crosshair => "crosshair",
+            Icon::Dices => "dices",
+            Icon::Droplets => "droplets",
+            Icon::Flame => "flame",
+            Icon::Hammer => "hammer",
+            Icon::HeartCrack => "heart-crack",
+            Icon::Leaf => "leaf",
+            Icon::Mountain => "mountain",
+            Icon::Pickaxe => "pickaxe",
+            Icon::Snowflake => "snowflake",
+            Icon::Sun => "sun",
+            Icon::Thermometer => "thermometer",
+            Icon::TreePine => "tree-pine",
+            Icon::User => "user",
         }
     }
 }

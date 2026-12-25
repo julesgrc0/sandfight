@@ -51,6 +51,7 @@ pub mod layout;
 pub mod links;
 pub mod liquids;
 pub mod look;
+pub mod map_preview;
 pub mod match_source;
 pub mod menu_plan;
 pub mod nav;

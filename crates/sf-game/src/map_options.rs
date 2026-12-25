@@ -61,7 +61,7 @@ impl Caves {
     pub fn name_fr(self) -> &'static str {
         match self {
             Caves::None => "Sans",
-            Caves::Few => "Quelques-unes",
+            Caves::Few => "Peu",
             Caves::Many => "Partout",
         }
     }
@@ -81,7 +81,7 @@ impl Structures {
     pub fn name_fr(self) -> &'static str {
         match self {
             Structures::None => "Sans",
-            Structures::Normal => "Quelques-unes",
+            Structures::Normal => "Normal",
             Structures::Many => "Beaucoup",
         }
     }
@@ -101,7 +101,7 @@ impl Lakes {
     pub fn name_fr(self) -> &'static str {
         match self {
             Lakes::None => "Sans",
-            Lakes::Normal => "Quelques-uns",
+            Lakes::Normal => "Normal",
             Lakes::Many => "Beaucoup",
         }
     }

@@ -237,6 +237,12 @@ impl<T: Transport> OnlineMatch<T> {
         }
     }
 
+    pub fn set_seed(&mut self, seed: u64) {
+        if let Session::Host { session, .. } = &mut self.session {
+            session.set_seed(seed);
+        }
+    }
+
     pub fn canvas_mut(&mut self) -> Option<&mut BuildCanvas> {
         match &mut self.session {
             Session::Host { session, .. } => session.canvas_mut(),

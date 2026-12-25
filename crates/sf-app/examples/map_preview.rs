@@ -1,3 +1,4 @@
+use sf_app::map_preview::{CAVE, SKY, is_ground};
 use sf_assets::{Catalog, Rgba, RgbaImage, SpriteId, Team, compose_grid};
 use sf_game::mapgen::SiteKind;
 use sf_game::{GameSettings, MapScene, MapSize, mapgen};
@@ -29,8 +30,6 @@ const ZOOM_OPTION: &str = "--zoom";
 const SIZE_OPTION: &str = "--taille";
 const USAGE: &str =
     "usage: map_preview [--zoom] [--taille petite|moyenne|grande|immense] <dossier> <graine>...";
-const SKY: [u8; 4] = [120, 180, 232, 255];
-const CAVE: [u8; 4] = [40, 30, 28, 255];
 const DECOR_MARK: [u8; 4] = [255, 0, 255, 255];
 const CRATE_MARK: [u8; 4] = [255, 220, 0, 255];
 const CRATE_MARK_SIZE: i32 = 5;
@@ -86,18 +85,6 @@ impl View {
             }
         }
     }
-}
-
-fn is_ground(material: Material) -> bool {
-    matches!(
-        material,
-        Material::Dirt
-            | Material::Rock
-            | Material::Grass
-            | Material::Sand
-            | Material::Ice
-            | Material::Snow
-    )
 }
 
 fn render(world: &World, crates: &[(i32, i32)], seed: u64, view: &View) -> Vec<u8> {
