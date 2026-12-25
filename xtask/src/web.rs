@@ -4,8 +4,8 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::budget;
 use crate::run::{PACKAGE_VARIABLES, cargo, run_step, workspace_root};
+use crate::{budget, shipped};
 
 pub const WEB_TARGET: &str = "wasm32-unknown-emscripten";
 pub const BINDGEN_VAR: &str = "BINDGEN_EXTRA_CLANG_ARGS_wasm32_unknown_emscripten";
@@ -121,7 +121,13 @@ fn build_command(env: &HashMap<String, String>, cache: &str, args: &[String]) ->
 }
 
 pub fn build(release: bool) -> Result<PathBuf> {
-    build_into(cargo_profile(release), &[], "web-dist")
+    let dist = build_into(cargo_profile(release), &[], "web-dist")?;
+    if release {
+        for name in DIST_FILES {
+            shipped::refuse_dev_tools(&dist.join(name))?;
+        }
+    }
+    Ok(dist)
 }
 
 pub fn build_into(profile: &str, features: &[&str], folder: &str) -> Result<PathBuf> {

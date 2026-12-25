@@ -7,6 +7,7 @@ mod net_stress;
 mod package;
 mod profile;
 mod run;
+mod shipped;
 mod site;
 mod slot;
 mod suite;
