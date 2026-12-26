@@ -2,7 +2,8 @@ use std::collections::HashSet;
 
 use super::diff::{Diff, Row, Side};
 use super::report::{
-    Class, Counter, CounterValue, Finding, FrameView, Item, PathDetail, Reason, Report, SpanDetail,
+    Class, Counter, CounterValue, Finding, FrameView, Gesture, Item, PathDetail, Reason, Report,
+    SpanDetail,
 };
 
 const MAX_LINES: usize = 100;
@@ -499,6 +500,17 @@ fn joined(mut lines: Vec<String>) -> String {
     printed(&lines)
 }
 
+fn gesture_line(gesture: Gesture) -> String {
+    format!(
+        "geste à l'image ({}) : moyenne {} ms, p50 {} ms, p95 {} ms ; recul moyen {} ms",
+        thousands(gesture.count as u64),
+        ms(gesture.reaction.mean_ns, 1),
+        ms(gesture.reaction.p50_ns as f64, 1),
+        ms(gesture.reaction.p95_ns as f64, 1),
+        ms(gesture.lag_mean_ns, 1),
+    )
+}
+
 pub fn report(report: &Report) -> String {
     let mut lines = header(report).to_vec();
     lines.push(String::new());
@@ -507,6 +519,7 @@ pub fn report(report: &Report) -> String {
         return joined(lines);
     }
     lines.push(summary(report));
+    lines.extend(report.gesture.map(gesture_line));
     lines.push(String::new());
     let tail: Vec<String> = [
         worst_calls(report),
@@ -694,7 +707,7 @@ mod tests {
     use sf_profile::{Recording, Timeline};
 
     use super::*;
-    use crate::profile::sample::{self, Builder, span};
+    use crate::profile::sample::{self, Builder, Part, span};
 
     fn text(recording: &Recording) -> String {
         report(&Report::of(recording, &Timeline::of(recording)))
@@ -718,6 +731,34 @@ mod tests {
         assert_eq!(quantity(1.0, "ms"), "1 ms");
         assert_eq!(per_unit(999_174.0, "ticks"), "999 us/tick");
         assert_eq!(per_unit(9_999.0, "octets"), "9 999 ns/octet");
+    }
+
+    #[test]
+    fn a_recording_with_gestures_says_how_late_the_image_is() {
+        let recording = Builder::new()
+            .frame(
+                1,
+                span(
+                    "image",
+                    2_000,
+                    vec![Part::Count("image.recul", "us", 8_000)],
+                ),
+            )
+            .frame(
+                2,
+                span("image", 2_000, vec![Part::Count("image.recul", "us", 0)]),
+            )
+            .interval("image.reaction", 0, 0, 10_000)
+            .interval("image.reaction", 0, 0, 20_000)
+            .interval("image.reaction", 0, 0, 30_000)
+            .build();
+        let text = text(&recording);
+        assert!(
+            text.contains(
+                "geste à l'image (3) : moyenne 20,0 ms, p50 20,0 ms, p95 30,0 ms ; recul moyen 4,0 ms"
+            ),
+            "{text}"
+        );
     }
 
     #[test]

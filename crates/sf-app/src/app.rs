@@ -669,6 +669,8 @@ pub struct App {
     record: Option<Record>,
     #[cfg(any(debug_assertions, feature = "profile"))]
     simulated: Option<SimulatedRoom>,
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    gestures: profile::Gestures,
     record_pending: Result<Option<RecordPlan>, String>,
     notice: Option<(String, f64)>,
     exit_code: Option<i32>,
@@ -792,6 +794,8 @@ impl App {
             record: None,
             #[cfg(any(debug_assertions, feature = "profile"))]
             simulated: None,
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            gestures: profile::Gestures::default(),
             record_pending: launch_record_plan(),
             notice: None,
             exit_code: None,
@@ -1160,7 +1164,7 @@ impl App {
 
     pub(crate) fn start_recording(&mut self, plan: RecordPlan) {
         let previous = self.settings.graphics;
-        let mut graphics = GraphicsSettings::for_preset(Preset::Balanced, IS_WEB);
+        let mut graphics = GraphicsSettings::for_preset(plan.preset, IS_WEB);
         graphics.vsync = false;
         graphics.fps_limit = FpsLimit::Fps60;
         graphics.show_stats = false;
@@ -1594,6 +1598,7 @@ impl App {
             self.follow_recording();
         }
         let _image = self.open_image();
+        self.gather_gestures();
         self.sharp_shader.apply();
         let mut part = sf_profile::phase(Name::Inputs);
         if std::mem::take(&mut self.stress_pending) {
@@ -3980,6 +3985,8 @@ impl App {
         } else {
             run.timestep.alpha()
         };
+        let interpolated = interpolate && game.phase() != Phase::TimeChoice;
+        sf_profile::counter(Name::Lag, profile::lag_us(alpha, interpolated));
         let world_size = (game.world().width(), game.world().height());
         let bounded = game.settings().sea_margin() > 0;
         let advanced = self.follow_mission(run, dt);
@@ -4570,6 +4577,7 @@ impl App {
         }
         part.next(END_OF_IMAGE);
         drop(raw);
+        self.close_gestures(ran);
         if pause_clicked {
             self.play_click();
             run.controls.forget_taps();
@@ -4715,6 +4723,23 @@ impl App {
         }
     }
 
+    fn gather_gestures(&mut self) {
+        let playing = self.screen == Screen::Battle && self.link_question.is_none();
+        let ages = profile::input_ages();
+        if let Some(now) = sf_profile::now() {
+            self.gestures.gather(playing, &ages, now);
+        }
+    }
+
+    fn close_gestures(&mut self, ticks: u32) {
+        let starts = self.gestures.answered(ticks);
+        if let Some(now) = sf_profile::now() {
+            for start in starts {
+                sf_profile::interval(sf_profile::Track::IMAGE, Name::Reaction, start, now);
+            }
+        }
+    }
+
     fn simulated_input(&mut self, game: &Game, given: TickInput) -> TickInput {
         match self.simulated.as_mut() {
             Some(room) if self.record.is_some() => room.local_input(game),
@@ -4733,6 +4758,10 @@ impl App {
 
 #[cfg(not(any(debug_assertions, feature = "profile")))]
 impl App {
+    fn gather_gestures(&mut self) {}
+
+    fn close_gestures(&mut self, _ticks: u32) {}
+
     fn open_recorded_room(
         &mut self,
         _net: NetPlan,

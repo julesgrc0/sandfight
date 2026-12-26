@@ -2,7 +2,9 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | resident <start | stop | status> | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | perf check [--update] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--out <fichier>]>>";
+const PRESETS: [&str; 4] = ["economie", "equilibre", "qualite", "ultra"];
+
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | resident <start | stop | status> | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | perf check [--update] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--preset <economie|equilibre|qualite|ultra>] [--out <fichier>]>>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -70,6 +72,7 @@ pub struct RecordOptions {
     pub out: Option<PathBuf>,
     pub net: Option<String>,
     pub role: Option<String>,
+    pub preset: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -227,7 +230,7 @@ fn view(words: &[&str]) -> Result<ProfileCommand> {
 
 fn record(mut flags: &[&str]) -> Result<ProfileCommand> {
     let (mut scenario, mut size, mut seconds, mut seed, mut out) = (None, None, None, None, None);
-    let (mut net, mut role) = (None, None);
+    let (mut net, mut role, mut preset) = (None, None, None);
     let mut web = false;
     loop {
         match flags {
@@ -245,6 +248,7 @@ fn record(mut flags: &[&str]) -> Result<ProfileCommand> {
                     "--out" => once(&mut out, PathBuf::from(value))?,
                     "--net" => once(&mut net, value.to_string())?,
                     "--role" => once(&mut role, value.to_string())?,
+                    "--preset" if PRESETS.contains(value) => once(&mut preset, value.to_string())?,
                     _ => bail!("{USAGE}"),
                 }
                 flags = rest;
@@ -261,6 +265,7 @@ fn record(mut flags: &[&str]) -> Result<ProfileCommand> {
         out,
         net,
         role,
+        preset,
     }))
 }
 
@@ -507,6 +512,7 @@ mod tests {
             out: None,
             net: None,
             role: None,
+            preset: None,
         };
         assert_eq!(
             parse(&args("profile record")).unwrap(),
@@ -524,6 +530,7 @@ mod tests {
                 out: Some("a.sfprof".into()),
                 net: None,
                 role: None,
+                preset: None,
             }))
         );
     }
@@ -536,6 +543,15 @@ mod tests {
         };
         assert_eq!(options.net.as_deref(), Some("moyen"));
         assert_eq!(options.role.as_deref(), Some("hote"));
+    }
+
+    #[test]
+    fn record_options_carry_the_preset() {
+        let line = "profile record --preset qualite";
+        let Command::Profile(ProfileCommand::Record(options)) = parse(&args(line)).unwrap() else {
+            panic!("{line}");
+        };
+        assert_eq!(options.preset.as_deref(), Some("qualite"));
     }
 
     #[test]
@@ -587,6 +603,9 @@ mod tests {
             "profile record --size Petite --size Grande",
             "profile record --out --web",
             "profile record --net",
+            "profile record --preset",
+            "profile record --preset max",
+            "profile record --preset ultra --preset ultra",
             "profile record --net bon --net bon",
             "profile record --net bon --role --web",
         ] {

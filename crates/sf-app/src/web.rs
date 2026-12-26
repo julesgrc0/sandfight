@@ -42,6 +42,11 @@ unsafe extern "C" {
     );
 }
 
+#[cfg(any(debug_assertions, feature = "profile"))]
+unsafe extern "C" {
+    fn sf_input_ages(ages: *mut f64, capacity: c_int) -> c_int;
+}
+
 struct WebLoop {
     app: App,
     resize: ResizeGate,
@@ -76,6 +81,13 @@ fn page_string(read: unsafe extern "C" fn(*mut u8, c_int) -> c_int) -> String {
     }
     let length = (written.max(0) as usize).min(buffer.len());
     String::from_utf8_lossy(&buffer[..length]).into_owned()
+}
+
+#[cfg(any(debug_assertions, feature = "profile"))]
+pub fn input_ages() -> Vec<f64> {
+    let mut ages = [0.0_f64; 8];
+    let written = unsafe { sf_input_ages(ages.as_mut_ptr(), ages.len() as c_int) };
+    ages[..(written.max(0) as usize).min(ages.len())].to_vec()
 }
 
 pub fn wheel_delta(_fallback: f32) -> f32 {

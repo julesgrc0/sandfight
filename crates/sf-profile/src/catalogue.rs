@@ -86,6 +86,8 @@ catalogue! {
     Present, "image.presentation", IMAGE, Span, "";
     ScreenWait, "image.attente", IMAGE, Span, "";
     TicksPerFrame, "image.ticks_joues", IMAGE, Counter, "ticks";
+    Reaction, "image.reaction", IMAGE, Interval, "";
+    Lag, "image.recul", IMAGE, Counter, "us";
     Tick, "simulation.tick", SIMULATION, Span, "";
     Bots, "simulation.bots", SIMULATION, Span, "";
     Forecast, "simulation.previsions", SIMULATION, Span, "";

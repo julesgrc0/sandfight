@@ -455,6 +455,37 @@ addToLibrary({
     return taken.length;
   },
 
+  $SFGESTES: {
+    pending: [],
+    watched: false,
+    limit: 8,
+    remember(event) {
+      SFGESTES.pending.push(event.timeStamp);
+      SFGESTES.pending.splice(0, SFGESTES.pending.length - SFGESTES.limit);
+    },
+    watch() {
+      if (SFGESTES.watched) {
+        return;
+      }
+      SFGESTES.watched = true;
+      for (const type of ['keydown', 'mousedown', 'touchstart']) {
+        window.addEventListener(type, (event) => SFGESTES.remember(event), { capture: true, passive: true });
+      }
+    },
+  },
+
+  sf_input_ages__deps: ['$SFGESTES'],
+  sf_input_ages__sig: 'ipi',
+  sf_input_ages: (ages, capacity) => {
+    SFGESTES.watch();
+    const now = performance.now();
+    const taken = SFGESTES.pending.splice(0).slice(-capacity);
+    taken.forEach((stamp, index) => {
+      HEAPF64[(ages >> 3) + index] = now - stamp;
+    });
+    return taken.length;
+  },
+
   sf_safe_insets__sig: 'vp',
   sf_safe_insets: (sides) => {
     const measured = window.sandfightSafeArea ? window.sandfightSafeArea() : [];
