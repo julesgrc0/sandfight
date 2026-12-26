@@ -19,7 +19,7 @@ sf-session = { path = "crates/sf-session" }
 sf-assets = { path = "crates/sf-assets" }
 sf-signal = { path = "crates/sf-signal" }
 sf-profile = { path = "crates/sf-profile" }
-raylib = "6.0.0"
+raylib = { version = "6.0.0", default-features = false }
 raylib-sys = "=6.0.0"
 sdl3-sys = { version = "=0.7.4", default-features = false, features = ["link-framework"] }
 serde = { version = "1", features = ["derive"] }
@@ -105,3 +105,50 @@ debug = true
 
 [profile.web]
 inherits = "release"
+opt-level = "z"
+lto = "thin"
+
+[profile.web.package.bitflags]
+opt-level = 3
+
+[profile.web.package.cobs]
+opt-level = 3
+
+[profile.web.package.lz4_flex]
+opt-level = 3
+
+[profile.web.package.postcard]
+opt-level = 3
+
+[profile.web.package.serde]
+opt-level = 3
+
+[profile.web.package.serde_core]
+opt-level = 3
+
+[profile.web.package.sf-core]
+opt-level = 3
+
+[profile.web.package.sf-game]
+opt-level = 3
+
+[profile.web.package.sf-profile]
+opt-level = 3
+
+[profile.web.package.sf-sim]
+opt-level = 3
+
+[profile.web.package.thiserror]
+opt-level = 3
+
+[profile.web.package.twox-hash]
+opt-level = 3
+
+[profile.web.package.libm]
+opt-level = 3
+
+[profile.web.package.sf-app]
+opt-level = "s"
+
+[profile.web.package.raylib]
+opt-level = "s"

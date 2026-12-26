@@ -126,6 +126,7 @@ pub fn build(release: bool) -> Result<PathBuf> {
         for name in DIST_FILES {
             shipped::refuse_dev_tools(&dist.join(name))?;
         }
+        shipped::require_page_bridge(&dist.join("sandfight.js"))?;
     }
     Ok(dist)
 }
@@ -153,7 +154,7 @@ pub fn build_into(profile: &str, features: &[&str], folder: &str) -> Result<Path
     Ok(dist)
 }
 
-fn check_budget(dist: &Path) -> Result<()> {
+pub fn check_budget(dist: &Path) -> Result<()> {
     let budgets = budget::read(&workspace_root().join(budget::BUDGETS_FILE))?;
     let mut total = 0;
     for name in DIST_FILES {

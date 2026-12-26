@@ -1,4 +1,4 @@
-import { chromium, type Browser } from 'playwright';
+import { chromium, type Browser, type Page } from 'playwright';
 import { join } from 'node:path';
 
 const [folder, file, query] = process.argv.slice(2);
@@ -6,6 +6,11 @@ if (!folder || !file || !query) {
 	console.error('usage : bun scripts/profile-record.ts <dossier> <fichier> <requête>');
 	process.exit(2);
 }
+
+const GESTURE_KEY = 'k';
+const GESTURE_SEED = 1;
+const GESTURE_MIN_MS = 90;
+const GESTURE_SPAN_MS = 120;
 
 const seconds = Number(new URLSearchParams(query).get('profile'));
 const limit = (4 * seconds + 90) * 1000;
@@ -67,6 +72,15 @@ const server = Bun.serve({
 	}
 });
 
+async function gesture(page: Page, done: () => boolean) {
+	let state = GESTURE_SEED;
+	while (!done()) {
+		state = (state * 48271) % 2147483647;
+		await page.waitForTimeout(GESTURE_MIN_MS + (state % (GESTURE_SPAN_MS + 1)));
+		await page.keyboard.press(GESTURE_KEY);
+	}
+}
+
 let browser: Browser | undefined;
 
 try {
@@ -89,7 +103,12 @@ try {
 		download.catch(() => {});
 		await page.goto(`http://127.0.0.1:${server.port}/?${query}`);
 		if (await page.evaluate(() => crossOriginIsolated)) console.log('isolée : oui');
-		await (await download).saveAs(file);
+		let saved = false;
+		const gestures = gesture(page, () => saved).catch(() => {});
+		const received = await download;
+		saved = true;
+		await gestures;
+		await received.saveAs(file);
 	};
 	await Promise.race([recorded(), failed]);
 } catch (error) {
