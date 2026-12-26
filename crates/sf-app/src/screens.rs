@@ -1,5 +1,6 @@
 use sf_assets::Icon;
 use sf_game::{Phase, WeaponKind};
+use sf_sim::Material;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SkinTarget {
@@ -21,6 +22,8 @@ pub enum Screen {
     Tutorial,
     Mission(WeaponKind),
     MissionEnd(WeaponKind),
+    Lesson(Material),
+    LessonEnd(Material),
     Dev,
     DevSprites,
     DevSounds,
@@ -65,6 +68,9 @@ pub enum ScreenEvent {
     MatchOver,
     StartMission(WeaponKind),
     MissionOver,
+    StartLesson(Material),
+    LessonOver,
+    Experiment,
     Continue,
     Pause,
     Resume,
@@ -189,14 +195,23 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
             Some(Screen::Mission(*weapon))
         }
         (Screen::Mission(weapon), ScreenEvent::MissionOver) => Some(Screen::MissionEnd(*weapon)),
-        (Screen::MissionEnd(_), ScreenEvent::Back) => Some(Screen::Tutorial),
+        (Screen::MissionEnd(_) | Screen::LessonEnd(_), ScreenEvent::Back) => Some(Screen::Tutorial),
+        (Screen::Tutorial | Screen::LessonEnd(_), ScreenEvent::StartLesson(element)) => {
+            Some(Screen::Lesson(*element))
+        }
+        (Screen::Lesson(element), ScreenEvent::LessonOver) => Some(Screen::LessonEnd(*element)),
+        (Screen::LessonEnd(element), ScreenEvent::Experiment) => Some(Screen::Lesson(*element)),
         (
-            Screen::Build | Screen::Battle | Screen::RoundEnd | Screen::Mission(_),
+            Screen::Build
+            | Screen::Battle
+            | Screen::RoundEnd
+            | Screen::Mission(_)
+            | Screen::Lesson(_),
             ScreenEvent::Pause,
         ) => Some(Screen::Paused(Box::new(current.clone()))),
         (Screen::Paused(previous), ScreenEvent::Resume) => Some((**previous).clone()),
         (Screen::Paused(previous), ScreenEvent::Abandon) => Some(match **previous {
-            Screen::Mission(_) => Screen::Tutorial,
+            Screen::Mission(_) | Screen::Lesson(_) => Screen::Tutorial,
             _ => Screen::Menu,
         }),
         _ => None,
@@ -209,6 +224,42 @@ mod tests {
 
     fn go(current: Screen, event: ScreenEvent) -> Option<Screen> {
         next_screen(&current, &event)
+    }
+
+    #[test]
+    fn a_lesson_goes_from_the_page_to_its_card_and_back() {
+        use sf_sim::Material::{Rock, Sand};
+        let start = ScreenEvent::StartLesson(Rock);
+        assert_eq!(
+            go(Screen::Tutorial, start.clone()),
+            Some(Screen::Lesson(Rock))
+        );
+        assert_eq!(
+            go(Screen::Lesson(Rock), ScreenEvent::LessonOver),
+            Some(Screen::LessonEnd(Rock))
+        );
+        assert_eq!(
+            go(Screen::LessonEnd(Rock), ScreenEvent::Experiment),
+            Some(Screen::Lesson(Rock))
+        );
+        assert_eq!(
+            go(Screen::LessonEnd(Rock), ScreenEvent::StartLesson(Sand)),
+            Some(Screen::Lesson(Sand))
+        );
+        assert_eq!(
+            go(Screen::LessonEnd(Rock), ScreenEvent::Back),
+            Some(Screen::Tutorial)
+        );
+        let paused = Screen::Paused(Box::new(Screen::Lesson(Rock)));
+        assert_eq!(
+            go(Screen::Lesson(Rock), ScreenEvent::Pause),
+            Some(paused.clone())
+        );
+        assert_eq!(
+            go(paused.clone(), ScreenEvent::Resume),
+            Some(Screen::Lesson(Rock))
+        );
+        assert_eq!(go(paused, ScreenEvent::Abandon), Some(Screen::Tutorial));
     }
 
     #[test]

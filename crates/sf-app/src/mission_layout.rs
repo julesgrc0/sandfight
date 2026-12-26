@@ -1,5 +1,5 @@
 use crate::camera::Camera;
-use crate::layout::Rect;
+use crate::layout::{Rect, shared_widths};
 use crate::menu_plan::MenuMetrics;
 use crate::safe_layout::SafeScreen;
 use crate::touch::{PadLayout, PadPart};
@@ -24,7 +24,6 @@ const CHIP_GAP: i32 = 4;
 const CARD_WIDTH: i32 = 224;
 const CARD_PORTRAIT: i32 = 36;
 const CARD_TITLE: i32 = 24;
-const CARD_NOTE_ROOM: i32 = 120;
 const ICON_SLOT: i32 = 6 + ICON;
 
 #[derive(Clone, Copy, Debug)]
@@ -474,7 +473,35 @@ pub fn iconed_room(rect: &Rect, metrics: &MenuMetrics) -> i32 {
     rect.w - 2 * inset
 }
 
-pub fn end_card(area: &Rect, metrics: &MenuMetrics) -> EndCard {
+impl EndCard {
+    pub fn share_others(&mut self, wanted: [i32; 2]) {
+        let [first, second] = self.others;
+        let total = first.w + second.w;
+        let fits = wanted[0] <= first.w && wanted[1] <= second.w;
+        if fits || wanted[0] + wanted[1] > total {
+            return;
+        }
+        let [left, right] = shared_widths(total, wanted);
+        self.others = [
+            Rect { w: left, ..first },
+            Rect {
+                x: second.x + second.w - right,
+                w: right,
+                ..second
+            },
+        ];
+    }
+}
+
+pub fn title_scale(double_width: i32, room: i32, scale: i32) -> i32 {
+    if double_width <= room {
+        2 * scale
+    } else {
+        scale
+    }
+}
+
+pub fn end_card(area: &Rect, metrics: &MenuMetrics, note_lines: usize) -> EndCard {
     let scale = metrics.scale;
     let pad = metrics.pad() + 2;
     let gap = metrics.gap() + 1;
@@ -501,7 +528,7 @@ pub fn end_card(area: &Rect, metrics: &MenuMetrics) -> EndCard {
         h: CARD_PORTRAIT / 2,
         ..middle
     };
-    let note_height = if beside.w < CARD_NOTE_ROOM {
+    let note_height = if note_lines > 1 {
         2 * (LINE + 1)
     } else {
         beside.h
@@ -661,24 +688,53 @@ mod tests {
                 scale: safe.scale,
                 coarse,
             };
-            let card = end_card(&safe.area, &metrics);
-            assert!(within(&card.frame, &safe.area), "{safe:?} {card:?}");
-            let parts = [
-                card.title,
-                card.portrait,
-                card.name,
-                card.note,
-                card.primary,
-                card.others[0],
-                card.others[1],
-            ];
-            for (index, part) in parts.iter().enumerate() {
-                assert!(within(part, &card.frame), "{safe:?} {part:?}");
-                for other in &parts[index + 1..] {
-                    assert!(!part.intersects(other), "{safe:?} {part:?} {other:?}");
+            for lines in [1, 2] {
+                let card = end_card(&safe.area, &metrics, lines);
+                assert!(within(&card.frame, &safe.area), "{safe:?} {card:?}");
+                let parts = [
+                    card.title,
+                    card.portrait,
+                    card.name,
+                    card.note,
+                    card.primary,
+                    card.others[0],
+                    card.others[1],
+                ];
+                for (index, part) in parts.iter().enumerate() {
+                    assert!(within(part, &card.frame), "{safe:?} {part:?}");
+                    for other in &parts[index + 1..] {
+                        assert!(!part.intersects(other), "{safe:?} {part:?} {other:?}");
+                    }
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_secondary_buttons_share_their_row_only_when_one_label_needs_it() {
+        let metrics = MenuMetrics {
+            scale: 2,
+            coarse: true,
+        };
+        let area = Rect {
+            x: 0,
+            y: 0,
+            w: 360,
+            h: 800,
+        };
+        let plain = end_card(&area, &metrics, 1);
+        let mut card = plain;
+        card.share_others([100, 100]);
+        assert_eq!(card.others, plain.others);
+        card.share_others([170, 112]);
+        assert_eq!(card.others.map(|rect| rect.w), [181, 123]);
+        assert_eq!(card.others[0].x, plain.others[0].x);
+        assert_eq!(
+            card.others[1].x + card.others[1].w,
+            plain.others[1].x + plain.others[1].w
+        );
+        assert_eq!(title_scale(316, 316, 2), 4);
+        assert_eq!(title_scale(352, 346, 2), 2);
     }
 
     #[test]

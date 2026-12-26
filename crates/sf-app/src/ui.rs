@@ -39,6 +39,7 @@ use sf_profile::Name;
 use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
 
+mod lesson;
 mod setup;
 mod skins;
 mod tutorial;
@@ -47,10 +48,11 @@ const BAR_HEIGHT: i32 = 24;
 const TIMELY_BAR: u32 = 0x338ced;
 const LATE_BAR: u32 = 0xdc3c3d;
 
+pub use lesson::{BarAction, BarView};
 pub use setup::{LobbyView, SetupView};
 use skins::SeatRow;
 pub use skins::{SkinAction, SkinView};
-pub use tutorial::{MarkView, PanelView, TutorialAction, TutorialView};
+pub use tutorial::{ELEMENTS_TAB, MarkView, PanelView, TutorialAction, TutorialView, WEAPONS_TAB};
 
 const SLIDER_GAP: i32 = 2;
 const FOCUS_THICKNESS: f32 = 2.0;
@@ -72,6 +74,7 @@ pub struct UiResources {
     font: Font,
     icons: Vec<Texture2D>,
     swatches: Vec<(Material, Color)>,
+    samples: Vec<(Material, Texture2D)>,
     styled_scale: i32,
     coarse: bool,
     reveal: Reveal,
@@ -171,6 +174,28 @@ fn material_swatch(material: Material) -> Color {
     world.place(0, 0, material);
     let [r, g, b, a] = cell_rgba(world.get(0, 0));
     Color::new(r, g, b, a)
+}
+
+const SAMPLE_SIDE: u32 = 12;
+
+fn sample_image(element: Material) -> RgbaImage {
+    let shades = element
+        .props()
+        .colors
+        .map(|[r, g, b, a]| Rgba { r, g, b, a });
+    let edge = shades
+        .into_iter()
+        .min_by_key(|shade| shade.luma())
+        .unwrap_or(shades[0]);
+    let mut image = RgbaImage::new(SAMPLE_SIDE, SAMPLE_SIDE);
+    for y in 0..SAMPLE_SIDE {
+        for x in 0..SAMPLE_SIDE {
+            let border = x == 0 || y == 0 || x == SAMPLE_SIDE - 1 || y == SAMPLE_SIDE - 1;
+            let shade = shades[(sf_core::hash32(x, y, element as u32) % 4) as usize];
+            image.set(x, y, if border { edge } else { shade });
+        }
+    }
+    image
 }
 
 fn apply_style(rl: &mut RaylibHandle, font: &Font) {
@@ -277,10 +302,14 @@ impl UiResources {
         let swatches = Material::paintable()
             .map(|material| (material, material_swatch(material)))
             .collect();
+        let samples = Material::paintable()
+            .map(|element| (element, rgba_texture(rl, thread, &sample_image(element))))
+            .collect();
         Self {
             font,
             icons,
             swatches,
+            samples,
             styled_scale: 0,
             coarse: false,
             insets: Insets::default(),

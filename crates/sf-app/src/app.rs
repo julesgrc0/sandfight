@@ -109,6 +109,7 @@ use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overl
 use crate::timestep::Timestep;
 use crate::touch::pad_parts;
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_beacons, draw_pad};
+use crate::tutorial_layout::TutorialTab;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, JoinFormAction, JoinFormView,
     LobbyView, MarkView, MenuButton, PanelState, ResultCard, SettingsAction, SettingsView,
@@ -587,6 +588,7 @@ fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
     }
 }
 
+mod lesson;
 mod mission;
 mod tutorial_page;
 
@@ -600,7 +602,8 @@ struct MapPicture {
 }
 
 pub struct App {
-    tutorial_tab: Option<sf_game::WeaponCategory>,
+    tutorial_tab: Option<TutorialTab>,
+    lesson: Option<Box<lesson::LessonRun>>,
     grid: GridView,
     sandbox: Sandbox,
     brush: Brush,
@@ -742,6 +745,7 @@ impl App {
         );
         let app = Self {
             tutorial_tab: None,
+            lesson: None,
             grid,
             sandbox,
             brush: Brush::new(),
@@ -846,6 +850,9 @@ impl App {
         crate::web::set_frame_divisor(graphics.fps_limit.web_frame_divisor());
         let interval = graphics.terrain_interval();
         self.grid.set_upload_interval(interval);
+        if let Some(lesson) = self.lesson.as_mut() {
+            lesson.set_upload_interval(interval);
+        }
         if let Some(run) = self.run.as_mut() {
             run.grid.set_upload_interval(interval);
         }
@@ -976,6 +983,11 @@ impl App {
             ScreenEvent::StartMission(weapon) => Some(weapon),
             _ => None,
         };
+        let starting_lesson = match event {
+            ScreenEvent::StartLesson(element) => Some(element),
+            _ => None,
+        };
+        let experimenting = event == ScreenEvent::Experiment;
         let opening_settings = matches!(
             event,
             ScreenEvent::OpenSettings | ScreenEvent::Menu(MenuItem::Settings)
@@ -994,14 +1006,18 @@ impl App {
         }
         match self.screen {
             Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => {
+                self.lesson = None;
                 self.leave_online();
                 self.end_playground();
             }
             Screen::Tutorial => {
+                self.lesson = None;
                 self.leave_online();
                 self.end_playground();
             }
             Screen::Mission(_) if let Some(weapon) = starting_mission => self.start_mission(weapon),
+            Screen::Lesson(_) if let Some(element) = starting_lesson => self.start_lesson(element),
+            Screen::Lesson(_) if experimenting => self.experiment(),
             Screen::Build if starting_playground && DEV_TOOLS => self.start_playground(),
             Screen::Build if starting_dev_room && DEV_TOOLS => self.open_dev_room(),
             Screen::Build if starting_local => self.start_match(),
@@ -1089,7 +1105,7 @@ impl App {
     fn veil(&self) -> Color {
         let background = theme().background;
         let alpha = match self.screen {
-            Screen::MissionEnd(_) => 0.0,
+            Screen::MissionEnd(_) | Screen::LessonEnd(_) => 0.0,
             _ => screen_fade_alpha(self.screen_age()),
         };
         color(faded(background, alpha))
@@ -1111,6 +1127,7 @@ impl App {
             | Screen::RoundEnd
             | Screen::MatchEnd
             | Screen::MissionEnd(_)
+            | Screen::LessonEnd(_)
             | Screen::Failed(_) => Reveal {
                 age,
                 stagger: 0.0,
@@ -1135,7 +1152,8 @@ impl App {
             self.enter_link(&link, LinkChoice::Join);
             return;
         }
-        let busy = link_busy(&self.screen, self.run.is_some(), self.online.is_some());
+        let playing = self.run.is_some() || self.lesson.is_some();
+        let busy = link_busy(&self.screen, playing, self.online.is_some());
         let server = net_backend::default_server();
         match link_choice(&link, self.room.as_ref(), busy, &server) {
             LinkChoice::Nothing => self.link_question = None,
@@ -1149,6 +1167,7 @@ impl App {
 
     fn enter_link(&mut self, link: &sf_net::JoinLink, choice: LinkChoice) {
         self.link_question = None;
+        self.lesson = None;
         self.leave_online();
         self.end_playground();
         if choice == LinkChoice::Prefill {
@@ -1619,6 +1638,8 @@ impl App {
                     | Screen::Battle
                     | Screen::Mission(_)
                     | Screen::MissionEnd(_)
+                    | Screen::Lesson(_)
+                    | Screen::LessonEnd(_)
             );
         if shown {
             let graphics = self.settings.graphics;
@@ -1690,6 +1711,8 @@ impl App {
                 | Screen::Battle
                 | Screen::Mission(_)
                 | Screen::MissionEnd(_)
+                | Screen::Lesson(_)
+                | Screen::LessonEnd(_)
         ) {
             self.zoom_wheel.reset();
         }
@@ -1719,6 +1742,7 @@ impl App {
                 self.frame_run(Self::battle_frame)
             }
             Screen::Tutorial => self.frame_tutorial(),
+            Screen::Lesson(_) | Screen::LessonEnd(_) => self.frame_lesson(),
             Screen::RoundEnd => self.frame_run(Self::round_end_frame),
             Screen::MatchEnd => self.frame_run(Self::match_end_frame),
             Screen::HostLobby => self.frame_host_lobby(),
@@ -1742,7 +1766,7 @@ impl App {
         }
         let asking = self.link_question.is_some();
         let battle = matches!(self.screen, Screen::Battle | Screen::Mission(_)) && !asking;
-        let build = self.screen == Screen::Build && !asking;
+        let build = matches!(self.screen, Screen::Build | Screen::Lesson(_)) && !asking;
         let menu_open = battle
             && self
                 .run
@@ -1760,6 +1784,7 @@ impl App {
                 | Screen::OnlineMenu
                 | Screen::Tutorial
                 | Screen::MissionEnd(_)
+                | Screen::LessonEnd(_)
                 | Screen::Dev
                 | Screen::DevSprites
                 | Screen::DevSounds
@@ -3035,6 +3060,10 @@ impl App {
         let scale = ui_scale(screen, self.coarse);
         let escape = self.escape_pressed;
         let veil = self.veil();
+        let lesson = matches!(
+            &self.screen,
+            Screen::Paused(previous) if matches!(**previous, Screen::Lesson(_))
+        );
         let mission = match &self.screen {
             Screen::Paused(previous) => match **previous {
                 Screen::Mission(weapon) => Some(weapon),
@@ -3052,6 +3081,8 @@ impl App {
         events.push(ScreenEvent::OpenSettings);
         let quit = if mission.is_some() {
             "Quitter la mission"
+        } else if lesson {
+            "Quitter la leçon"
         } else {
             "Abandonner"
         };
@@ -4566,6 +4597,7 @@ impl App {
                 &mut d,
                 &MarkView {
                     marks: &mission.marks,
+                    origin: (0, 0),
                     camera: &view_camera,
                     screen: (viewport.w, viewport.h),
                     area: safe.area,

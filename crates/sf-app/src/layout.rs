@@ -272,6 +272,22 @@ pub fn material_label_rect(button: &Rect, side: i32) -> Rect {
     }
 }
 
+pub fn shared_widths<const N: usize>(room: i32, wanted: [i32; N]) -> [i32; N] {
+    let filled = |mut widths: [i32; N]| {
+        let before: i32 = widths.iter().take(N - 1).sum();
+        widths[N - 1] = room - before;
+        widths
+    };
+    let equal = filled([room / N as i32; N]);
+    let total: i32 = wanted.iter().sum();
+    let fits = wanted.iter().zip(equal).all(|(&want, width)| want <= width);
+    if fits || total > room {
+        return equal;
+    }
+    let spare = (room - total) / N as i32;
+    filled(wanted.map(|want| want + spare))
+}
+
 pub fn wheel_scroll(wheel: f32, scale: i32) -> i32 {
     (-wheel * (SCROLL_STEP * scale) as f32).round() as i32
 }

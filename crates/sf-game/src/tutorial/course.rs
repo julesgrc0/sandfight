@@ -33,6 +33,8 @@ pub enum MarkKind {
     Target,
     Zone,
     Work,
+    Brush,
+    Blast,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

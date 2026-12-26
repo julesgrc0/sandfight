@@ -14,9 +14,11 @@ impl App {
         };
         let progress = &self.settings.tutorial;
         let shown = self.tutorial_tab.unwrap_or_else(|| {
-            progress
-                .suggested()
-                .map_or(WeaponCategory::Shots, |weapon| weapon.category())
+            match (progress.suggested(), progress.suggested_lesson()) {
+                (Some(weapon), _) => TutorialTab::Weapons(weapon.category()),
+                (None, Some(_)) => TutorialTab::Elements,
+                (None, None) => TutorialTab::Weapons(WeaponCategory::Shots),
+            }
         });
         self.tutorial_tab = Some(shown);
         let layout = tutorial_layout((area.w, area.h), &metrics, shown).shifted(area.x, area.y);
@@ -42,7 +44,10 @@ impl App {
         self.play_click();
         match action {
             TutorialAction::Back => self.dispatch(ScreenEvent::Back),
-            TutorialAction::Show(category) => self.tutorial_tab = Some(category),
+            TutorialAction::Show(tab) => self.tutorial_tab = Some(tab),
+            TutorialAction::Learn(element) => {
+                self.dispatch(ScreenEvent::StartLesson(element));
+            }
             TutorialAction::Start(weapon) => self.dispatch(ScreenEvent::StartMission(weapon)),
         }
     }

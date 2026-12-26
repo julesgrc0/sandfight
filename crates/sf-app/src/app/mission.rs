@@ -5,10 +5,11 @@ use crate::hud::HudLayout;
 use crate::mission_framing::{
     chip_size, current_step, mission_framing, mission_parts, wrapped_size,
 };
-use crate::mission_layout::{ChipSize, EndCard, HintChip, MissionPanel, end_card, hint_chips};
+use crate::mission_layout::{ChipSize, EndCard, HintChip, MissionPanel, hint_chips};
 use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
 use crate::touch::{PadLayout, PadParts};
-use crate::tutorial::{EndAction, EndContent, cast_skin, end_content, goal_icon};
+use crate::tutorial::{Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon};
+use crate::tutorial_layout::TutorialTab;
 use crate::ui::PanelView;
 use sf_game::tutorial::{Course, Goal, Mark, Outcome, PUPIL};
 use sf_game::{BotLevel, WeaponKind};
@@ -114,6 +115,7 @@ impl App {
             .collect();
         let settings = course.game().settings().clone();
         let source = MatchSource::Course(course);
+        self.tutorial_tab = Some(TutorialTab::Weapons(weapon.category()));
         self.new_run(seats, skins, settings, None, Some(source), 0);
         let Some(mut run) = self.run.take() else {
             return;
@@ -305,7 +307,11 @@ impl App {
                 self.settings.tutorial.done(),
                 course.mission().title,
             );
-            (end_card(&scene.safe.area, &metrics), content)
+            (
+                self.ui
+                    .fitted_end_card(&scene.safe.area, &metrics, &content),
+                content,
+            )
         });
         Some(MissionFrame {
             weapon,
@@ -337,7 +343,7 @@ impl App {
         match action {
             EndAction::Next => ScreenEvent::StartMission(self.settings.tutorial.next_after(weapon)),
             EndAction::Replay => ScreenEvent::StartMission(weapon),
-            EndAction::Missions => ScreenEvent::Back,
+            EndAction::List | EndAction::Experiment => ScreenEvent::Back,
         }
     }
 }
@@ -357,7 +363,7 @@ impl MissionFrame {
             title: self.title,
             objective: self.objective,
             icon: self.icon,
-            weapon: self.weapon,
+            emblem: Emblem::Weapon(self.weapon),
             progress: self.progress,
             gauge: self.gauge,
             step: self.step,
@@ -377,6 +383,12 @@ impl MissionFrame {
         scale: i32,
     ) -> Option<EndAction> {
         let (card, content) = self.end.as_ref()?;
-        ui.draw_end_card(d, card, content, (self.weapon, battle), scale)
+        ui.draw_end_card(
+            d,
+            card,
+            content,
+            (Emblem::Weapon(self.weapon), battle),
+            scale,
+        )
     }
 }

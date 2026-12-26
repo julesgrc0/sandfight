@@ -1,4 +1,4 @@
-use super::LESSONS;
+use super::{LESSONS, Mark, MarkKind};
 use crate::mapgen::arena::Block;
 use sf_core::IRect;
 use sf_sim::{Material, World};
@@ -153,6 +153,34 @@ impl Workshop {
         Some(workshop)
     }
 
+    pub fn free(element: Material) -> Option<Workshop> {
+        let mut workshop = Workshop::new(element)?;
+        workshop.step = workshop.lesson.tasks.len();
+        workshop.open_task();
+        Some(workshop)
+    }
+
+    pub fn marks(&self) -> Vec<Mark> {
+        let Some(task) = self.current() else {
+            return Vec::new();
+        };
+        let kind = if task.palette.is_empty() {
+            MarkKind::Blast
+        } else {
+            MarkKind::Brush
+        };
+        vec![
+            Mark {
+                area: task.brush,
+                kind,
+            },
+            Mark {
+                area: task.goal.area(),
+                kind: MarkKind::Work,
+            },
+        ]
+    }
+
     pub fn lesson(&self) -> &'static Lesson {
         self.lesson
     }
@@ -226,7 +254,9 @@ impl Workshop {
         if !self.blasts() || !self.brush_area().contains(at.0, at.1) {
             return 0;
         }
-        self.world.explode(at.0, at.1, radius).removed
+        let removed = self.world.explode(at.0, at.1, radius).removed;
+        self.world.drain_events();
+        removed
     }
 
     pub fn tick(&mut self) {

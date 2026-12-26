@@ -49,6 +49,7 @@ pub mod key_names;
 pub mod keymap;
 pub mod launch_log;
 pub mod layout;
+pub mod lesson_layout;
 pub mod links;
 pub mod liquids;
 pub mod list_scroll;

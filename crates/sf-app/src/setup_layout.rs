@@ -1,5 +1,6 @@
 use crate::compact_plan::compact_button;
 use crate::layout::Rect;
+use crate::layout::shared_widths;
 use crate::list_scroll::{ListFrame, clamp_first_row};
 use crate::menu_plan::{EDGE, MenuMetrics};
 use crate::settings_screen::BAR_HIT_WIDTH;
@@ -671,19 +672,6 @@ fn rules_tab(sizes: &Sizes, body: Rect) -> RulesPanel {
     }
 }
 
-fn tab_widths(room: i32, wanted: [i32; 3]) -> [i32; 3] {
-    let each = room / 3;
-    let equal = [each, each, room - 2 * each];
-    let total: i32 = wanted.iter().sum();
-    let fits = wanted.iter().zip(equal).all(|(&want, width)| want <= width);
-    if fits || total > room {
-        return equal;
-    }
-    let spare = (room - total) / 3;
-    let [first, second, _] = wanted.map(|want| want + spare);
-    [first, second, room - first - second]
-}
-
 fn tabbed_layout(size: (i32, i32), metrics: MenuMetrics, content: &SetupContent) -> SetupLayout {
     let sizes = Sizes::new(metrics, compact_button(size, metrics));
     let (edge, gap, row) = (sizes.edge, sizes.gap, sizes.row);
@@ -694,7 +682,7 @@ fn tabbed_layout(size: (i32, i32), metrics: MenuMetrics, content: &SetupContent)
     let wanted = content
         .tabs
         .map(|label| choice_width(metrics, label, false));
-    let tabs = tab_widths(whole - 2 * between, wanted)
+    let tabs = shared_widths(whole - 2 * between, wanted)
         .into_iter()
         .scan(edge, |x, w| {
             let rect = Rect {
@@ -1018,9 +1006,9 @@ mod tests {
 
     #[test]
     fn tabs_stay_equal_unless_a_label_needs_the_spare_room_of_the_others() {
-        assert_eq!(tab_widths(336, [96, 122, 106]), [100, 126, 110]);
-        assert_eq!(tab_widths(336, [96, 100, 106]), [112, 112, 112]);
-        assert_eq!(tab_widths(300, [96, 122, 106]), [100, 100, 100]);
+        assert_eq!(shared_widths(336, [96, 122, 106]), [100, 126, 110]);
+        assert_eq!(shared_widths(336, [96, 100, 106]), [112, 112, 112]);
+        assert_eq!(shared_widths(300, [96, 122, 106]), [100, 100, 100]);
     }
 
     #[test]

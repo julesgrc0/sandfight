@@ -1,6 +1,8 @@
 use sf_core::IRect;
 use sf_game::WeaponKind;
-use sf_game::tutorial::{Effect, LESSON_SIZE, LESSONS, Lesson, Mission, Task, Workshop};
+use sf_game::tutorial::{
+    Effect, LESSON_SIZE, LESSONS, Lesson, Mark, MarkKind, Mission, Task, Workshop,
+};
 use sf_sim::Material::{self, Acid, Dirt, Gunpowder, Ice, Lava, Oil, Rock, Sand, Water, Wood};
 
 const PATIENCE: u32 = 1800;
@@ -462,4 +464,55 @@ fn the_workshop_offers_only_useful_tools() {
         assert_eq!(workshop.palette(), elements);
         assert!(workshop.erases() && workshop.blasts());
     }
+}
+
+#[test]
+fn a_free_workshop_keeps_the_scene_with_every_task_behind() {
+    for element in Material::paintable() {
+        let fresh = Workshop::new(element).unwrap();
+        let free = Workshop::free(element).unwrap();
+        assert!(free.is_finished(), "{element:?}");
+        assert_eq!(free.step(), fresh.lesson().tasks.len());
+        assert_eq!(free.world().checksum(), fresh.world().checksum());
+        assert!(free.marks().is_empty());
+        assert!(free.erases() && free.blasts());
+    }
+    assert!(Workshop::free(Material::Empty).is_none());
+}
+
+#[test]
+fn the_marks_show_where_to_draw_then_where_it_counts() {
+    for element in Material::paintable() {
+        let mut workshop = Workshop::new(element).unwrap();
+        while let Some(task) = workshop.current() {
+            let kind = if task.palette.is_empty() {
+                MarkKind::Blast
+            } else {
+                MarkKind::Brush
+            };
+            assert_eq!(
+                workshop.marks(),
+                [
+                    Mark {
+                        area: task.brush,
+                        kind
+                    },
+                    Mark {
+                        area: workshop.goal_area().unwrap(),
+                        kind: MarkKind::Work
+                    },
+                ],
+                "{element:?}"
+            );
+            finish_task(&mut workshop, 4);
+        }
+        assert!(workshop.marks().is_empty(), "{element:?}");
+    }
+}
+
+#[test]
+fn a_blast_leaves_no_event_behind() {
+    let mut workshop = Workshop::free(Dirt).unwrap();
+    assert!(workshop.blast((120, 95), 12) > 0);
+    assert!(workshop.world_mut().drain_events().is_empty());
 }

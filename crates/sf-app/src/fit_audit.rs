@@ -1,4 +1,5 @@
 use crate::bindings::ALL_ACTIONS;
+use crate::brush::Tool;
 use crate::chat_table::table;
 use crate::compact_plan::compact_plan;
 use crate::dialog::{LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, link_question_layout};
@@ -6,11 +7,12 @@ use crate::fit::fit_text;
 use crate::general_settings::GENERAL_OPTIONS;
 use crate::graphics::{PRESETS, options};
 use crate::layout::safe_area;
-use crate::layout::{Insets, Rect, ui_scale};
+use crate::layout::{Insets, Rect, fitted_material_label, ui_scale};
+use crate::lesson_layout::{LessonTools, SAMPLE, lesson_screen, tool_text};
 use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
 use crate::mission_framing::{TextMetrics, panel_content};
-use crate::mission_layout::{counter_text, end_card, iconed_room, mission_panel};
+use crate::mission_layout::{counter_text, end_card, iconed_room, mission_panel, title_scale};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::safe_layout::{NOTCHES, SafeScreen};
 use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
@@ -25,12 +27,15 @@ use crate::setup_layout::{
     icons_fit, list_adornments, popup_layout, row_parts, seat_parts, setup_layout,
 };
 use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
-use crate::tutorial::{MISSIONS, end_content};
-use crate::tutorial_layout::tutorial_layout;
+use crate::tutorial::{MISSIONS, end_content, lesson_end_content, lessons};
+use crate::tutorial_layout::{CardFace, TutorialTab, tutorial_layout};
+use crate::ui::{ELEMENTS_TAB, WEAPONS_TAB};
 use sf_assets::Font;
 use sf_assets::skin::Skin;
 use sf_game::tutorial::{Defeat, Mission, Outcome};
+use sf_game::tutorial::{LESSONS, Workshop};
 use sf_game::{MapSize, TerrainMode, WeaponCategory, WeaponKind};
+use sf_sim::Material;
 
 const SCREEN: (i32, i32) = (800, 600);
 const ICON_SLOT: i32 = 6 + 16;
@@ -339,17 +344,35 @@ fn every_end_card_label_fits() {
             w: screen.0,
             h: screen.1,
         };
-        let card = end_card(&area, &metrics);
+        let card = end_card(&area, &metrics, 1);
         let plain = 2 * metrics.text_pad() * scale;
         for weapon in WeaponKind::ALL {
             let name = Mission::of(weapon).title;
             audit.check(&format!("{screen:?} name"), name, card.name.w, card.name.h);
         }
-        for (outcome, done) in outcomes {
-            let content = end_content(outcome, done, "");
+        let lessons = Material::paintable()
+            .flat_map(|element| [1, lessons()].map(|done| lesson_end_content(done, element)));
+        let contents = outcomes
+            .iter()
+            .map(|&(outcome, done)| end_content(outcome, done, ""));
+        for content in contents.chain(lessons) {
             let what = format!("{screen:?} end card");
+            let lines = if audit.width(&content.note) <= card.note.w {
+                1
+            } else {
+                2
+            };
+            let mut card = end_card(&area, &metrics, lines);
+            card.share_others(
+                content
+                    .others
+                    .map(|button| audit.width(button.label) + plain),
+            );
+            audit.check(&what, content.name, card.name.w, card.name.h);
             audit.check(&what, &content.note, card.note.w, card.note.h);
             audit.scale = 2 * scale;
+            let double = audit.width(content.title);
+            audit.scale = title_scale(double, card.title.w, scale);
             audit.check_lines(&what, content.title, card.title.w, 1);
             audit.scale = scale;
             let buttons = [
@@ -381,16 +404,100 @@ fn every_tutorial_page_label_fits() {
         audit.scale = ui_scale(screen, coarse);
         let scale = audit.scale;
         let metrics = MenuMetrics { scale, coarse };
-        let layout = tutorial_layout(screen, &metrics, WeaponCategory::Shots);
+        let weapons = TutorialTab::Weapons(WeaponCategory::Shots);
+        let layout = tutorial_layout(screen, &metrics, weapons);
+        let elements = tutorial_layout(screen, &metrics, TutorialTab::Elements);
         let what = format!("{screen:?}");
         let back = layout.back;
         audit.check(&what, "Retour", iconed_room(&back, &metrics), back.h);
         let count = layout.count;
-        audit.check(&what, "20 / 20", count.w - 19 * scale, count.h);
+        audit.check(&what, "30 / 30", count.w - 19 * scale, count.h);
+        if let [armes, sandbox] = layout.tabs[..] {
+            let room = iconed_room(&armes, &metrics);
+            audit.check(&what, &format!("{WEAPONS_TAB} 20/20"), room, armes.h);
+            audit.check(&what, &format!("{ELEMENTS_TAB} 10/10"), room, sandbox.h);
+        }
+        for (card, element) in elements.elements.iter().zip(Material::paintable()) {
+            let width = card.w / scale;
+            let room = match elements.face {
+                CardFace::Tall => width - 6,
+                CardFace::Wide if width >= 120 => width - 44,
+                CardFace::Wide => width - 28,
+            } * scale;
+            let name = fitted_material_label(element, room, |text| audit.width(text));
+            audit.check_lines(&what, name, room, 1);
+        }
         for (shelf, category) in layout.shelves.iter().zip(WeaponCategory::ALL) {
             if let Some(heading) = shelf.heading {
                 let room = heading.w - 18 * scale;
                 audit.check(&what, category.name_fr(), room, heading.h);
+            }
+        }
+    }
+    audit.failures.sort_unstable();
+    audit.failures.dedup();
+    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+}
+
+#[test]
+fn every_lesson_text_fits_its_panel_and_its_bar() {
+    let mut audit = Audit::new();
+    for (screen, coarse) in TEST_SCREENS {
+        audit.screen = screen;
+        audit.scale = ui_scale(screen, coarse);
+        let scale = audit.scale;
+        let metrics = MenuMetrics { scale, coarse };
+        let safe = SafeScreen::new(screen, Insets::default(), scale);
+        let line = audit.font.height() as i32 * scale;
+        for lesson in &LESSONS {
+            for free in [false, true] {
+                let tools: Vec<LessonTools> = if free {
+                    let workshop = Workshop::free(lesson.element).unwrap();
+                    vec![LessonTools::of(&workshop)]
+                } else {
+                    lesson.tasks.iter().map(LessonTools::from).collect()
+                };
+                for tools in tools {
+                    let found = {
+                        let measure = |text: &str| audit.width(text);
+                        let text = TextMetrics {
+                            scale,
+                            line,
+                            measure: &measure,
+                        };
+                        lesson_screen(&safe, &metrics, lesson, &tools, free, &text)
+                    };
+                    let what = format!("{screen:?} {:?} {free}", lesson.element);
+                    let texts: Vec<(&str, &str)> = if free {
+                        LESSONS
+                            .iter()
+                            .map(|lesson| Tool::Paint(lesson.element))
+                            .chain([Tool::Erase, Tool::Explode])
+                            .map(tool_text)
+                            .collect()
+                    } else {
+                        lesson
+                            .tasks
+                            .iter()
+                            .map(|task| (lesson.title, task.text))
+                            .collect()
+                    };
+                    let panel = &found.panel;
+                    let lines = (panel.objective.h / line).clamp(1, 2) as usize;
+                    for (title, objective) in texts {
+                        if let Some(rect) = panel.title {
+                            audit.check_lines(&what, title, rect.w, 1);
+                        }
+                        audit.check_lines(&what, objective, panel.objective.w, lines);
+                    }
+                    if found.bar.named {
+                        let named = Material::paintable().zip(&found.bar.buttons);
+                        for (element, button) in named.take(tools.elements) {
+                            let room = button.w - (10 + SAMPLE + 4) * scale;
+                            audit.check_lines(&what, element.props().name_fr, room, 1);
+                        }
+                    }
+                }
             }
         }
     }
