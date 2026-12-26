@@ -578,6 +578,8 @@ fn player_name_buffer() -> String {
     name
 }
 
+const SOUND_BUDGET: std::time::Duration = std::time::Duration::from_millis(4);
+
 fn sound_bank(volume: Volume) -> Option<SoundBank> {
     let bank = SoundBank::new()?;
     bank.set_volume(volume);
@@ -1557,6 +1559,10 @@ impl App {
             self.audio_pending = false;
             let _sounds = sf_profile::span(Name::Sounds);
             self.audio = sound_bank(self.settings.volume);
+        }
+        if let Some(bank) = self.audio.as_mut().filter(|bank| !bank.ready()) {
+            let _sounds = sf_profile::span(Name::Sounds);
+            bank.prepare(SOUND_BUDGET);
         }
     }
 
