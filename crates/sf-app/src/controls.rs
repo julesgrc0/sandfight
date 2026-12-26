@@ -37,6 +37,7 @@ pub struct BattleControls {
     stale: Buttons,
     stale_pointer: bool,
     menu_open: bool,
+    menu_locked: bool,
     right_press: Option<RightPress>,
     layout: Option<HudLayout>,
     menu_cursor: Option<usize>,
@@ -176,6 +177,11 @@ impl BattleControls {
         self.pending_commands.clear();
     }
 
+    pub fn lock_menu(&mut self, locked: bool) {
+        self.menu_locked = locked;
+        self.menu_open &= !locked;
+    }
+
     pub fn set_choice_buttons(&mut self, buttons: Option<[Rect; 3]>) {
         self.choice_buttons = buttons;
     }
@@ -277,6 +283,7 @@ impl BattleControls {
         if matches!(game.phase(), Phase::Retreat | Phase::TimeChoice) {
             self.menu_open = false;
         }
+        self.menu_open &= !self.menu_locked;
         self.pad_menu(frame, game, &mut commands);
         if frame.left_pressed && !stale_click {
             if game.phase() == Phase::TimeChoice {
@@ -285,6 +292,7 @@ impl BattleControls {
                 self.click(frame.mouse, mouse_cell, game, &mut commands);
             }
         }
+        self.menu_open &= !self.menu_locked;
         self.stale &= held;
         let buttons = held - self.stale;
         for (action, button) in BUTTON_ACTIONS {
@@ -574,6 +582,21 @@ mod tests {
         controls.input(&right_press((100.0, 100.0)), None, &game);
         controls.input(&right_release((100.0, 100.0)), None, &game);
         assert!(!controls.menu_open());
+    }
+
+    #[test]
+    fn a_locked_weapon_menu_never_opens() {
+        let game = game_with_target_weapon();
+        let mut controls = controls_for(&game);
+        controls.lock_menu(true);
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(!controls.menu_open());
+        controls.input(&right_press((50.0, 50.0)), None, &game);
+        controls.input(&right_release((50.0, 50.0)), None, &game);
+        assert!(!controls.menu_open());
+        controls.lock_menu(false);
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(controls.menu_open());
     }
 
     #[test]

@@ -1,0 +1,394 @@
+use super::*;
+use crate::follow::{followed_projectile, is_loaded_attacker};
+use crate::hints::{Controls, Device, Hint, HintFade, touch_parts};
+use crate::hud::HudLayout;
+use crate::mission_framing::{
+    chip_size, current_step, mission_framing, mission_parts, wrapped_size,
+};
+use crate::mission_layout::{ChipSize, EndCard, HintChip, MissionPanel, hint_chips};
+use crate::stage_camera::{StageCamera, StageFacts, StageMode, StageView};
+use crate::touch::{PadLayout, PadParts};
+use crate::tutorial::{Emblem, EndAction, EndContent, cast_skin, end_content, goal_icon};
+use crate::tutorial_layout::TutorialTab;
+use crate::ui::PanelView;
+use sf_game::tutorial::{Course, Goal, Mark, Outcome, PUPIL};
+use sf_game::{BotLevel, WeaponKind};
+
+const MISSION_OVER_TICKS: u32 = 60;
+const STEP_FLASH_SECONDS: f32 = 0.6;
+const OUTSIDE_MARGIN_CELLS: f32 = 4.0;
+const STICK_USED: f32 = 0.5;
+
+pub(super) struct MissionRun {
+    camera: StageCamera,
+    mode: StageMode,
+    device: Device,
+    fade: HintFade,
+    step: usize,
+    flash: f32,
+    judged: bool,
+}
+
+impl MissionRun {
+    fn new(gamepad: bool) -> MissionRun {
+        MissionRun {
+            camera: StageCamera::default(),
+            mode: StageMode::Stage,
+            device: if gamepad {
+                Device::Gamepad
+            } else {
+                Device::Keyboard
+            },
+            fade: HintFade::default(),
+            step: 0,
+            flash: STEP_FLASH_SECONDS,
+            judged: false,
+        }
+    }
+}
+
+pub(super) struct MissionScene {
+    pub panel: MissionPanel,
+    pub safe: SafeScreen,
+    pub hud: HudLayout,
+    pub view: StageView,
+    hints: Vec<Hint>,
+    zone: ViewRect,
+    wrap: bool,
+}
+
+pub(super) struct CameraSigns {
+    pub by_hand: bool,
+    pub recenter: bool,
+}
+
+pub(super) struct MissionFrame {
+    weapon: WeaponKind,
+    title: &'static str,
+    objective: &'static str,
+    icon: Icon,
+    progress: Option<(u32, u32)>,
+    gauge: bool,
+    step: usize,
+    steps: usize,
+    flash: bool,
+    panel: MissionPanel,
+    pub marks: Vec<Mark>,
+    hints: Vec<Hint>,
+    chips: Vec<HintChip>,
+    alpha: f32,
+    end: Option<(EndCard, EndContent)>,
+    pub beacons: PadParts,
+}
+
+pub(super) fn mission_pad(pad: &mut PadLayout) {
+    pad.shown = mission_parts(pad.shown);
+    pad.idle = mission_parts(pad.idle);
+}
+
+fn shot_outside(game: &Game, camera: &Camera, screen: (i32, i32)) -> bool {
+    if game.flyovers().iter().any(is_loaded_attacker) || transport_in_view(game) {
+        return true;
+    }
+    followed_projectile(game).is_some_and(|(x, y)| {
+        let at = camera.cell_to_screen((x as i32, y as i32), screen);
+        let margin = (OUTSIDE_MARGIN_CELLS * camera.zoom) as i32;
+        let beyond = |point: i32, length: i32| point < margin || point >= length - margin;
+        beyond(at.0, screen.0) || beyond(at.1, screen.1)
+    })
+}
+
+impl App {
+    pub(super) fn start_mission(&mut self, weapon: WeaponKind) {
+        self.key_names = read_layout(&self.rl);
+        let course = Box::new(Course::new(weapon));
+        let actors = 1..course.game().units().len() as u8;
+        let seats = std::iter::once(Seat::Human)
+            .chain(actors.clone().map(|_| Seat::Bot(BotLevel::Moyen)))
+            .collect();
+        let skins = std::iter::once(Skin::from_code(self.settings.skins.seats[0]))
+            .chain(
+                actors
+                    .filter_map(|player| course.role(player))
+                    .map(cast_skin),
+            )
+            .collect();
+        let settings = course.game().settings().clone();
+        let source = MatchSource::Course(course);
+        self.tutorial_tab = Some(TutorialTab::Weapons(weapon.category()));
+        self.new_run(seats, skins, settings, None, Some(source), 0);
+        let Some(mut run) = self.run.take() else {
+            return;
+        };
+        let screen = screen_size(&self.rl);
+        self.touch
+            .settle(self.settings.touch.controls, self.rl.get_time());
+        run.mission = Some(MissionRun::new(self.pad_state.connected));
+        run.enter_battle(screen);
+        run.controls.lock_menu(true);
+        if let Some(scene) = self.mission_scene(&run, screen) {
+            run.camera = Camera::at(scene.view.level as f32, scene.view.center);
+            let bounded = run.settings.sea_margin() > 0;
+            let grid = scene.view.reach(run.settings.grid_size(), run.camera.zoom);
+            keep_in_view(&mut run.camera, grid, screen, bounded);
+            run.follow.restart_from(run.camera.center);
+        }
+        self.run = Some(run);
+    }
+
+    pub(super) fn mission_scene(&self, run: &MatchRun, screen: (i32, i32)) -> Option<MissionScene> {
+        let mission = run.mission.as_ref()?;
+        let course = run.source.as_ref()?.course()?;
+        let scale = ui_scale(screen, self.coarse);
+        let base = SafeScreen::new(screen, self.insets, scale);
+        let touch = self
+            .touch
+            .shown()
+            .then(|| pad_parts(self.settings.touch.controls));
+        let device = if touch.is_some() {
+            Device::Touch
+        } else {
+            mission.device
+        };
+        let controls = Controls {
+            device,
+            keys: &self.settings.bindings,
+            names: &self.key_names,
+            pad: &self.settings.gamepad,
+        };
+        let measure = |line: &str| self.ui.text_width(line, scale);
+        let text = self.ui.text_metrics(scale, &measure);
+        let framing = mission_framing(base, course, touch, &controls, &text);
+        let weapon = course.game().selected_weapon();
+        let hints = course
+            .tips()
+            .into_iter()
+            .map(|tip| controls.hint(tip, weapon))
+            .collect();
+        let empty = ViewRect {
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+        };
+        let mut hud = framing.safe.hud();
+        hud.top_bar = framing.panel.frame;
+        hud.weapon_card = empty;
+        hud.weapon_menu = empty;
+        Some(MissionScene {
+            panel: framing.panel,
+            safe: framing.safe,
+            hud,
+            view: framing.view,
+            hints,
+            zone: framing.zone,
+            wrap: framing.wrap,
+        })
+    }
+
+    pub(super) fn note_device(&mut self, run: &mut MatchRun) {
+        let Some(mission) = run.mission.as_mut() else {
+            return;
+        };
+        let stick = self.pad_state.stick;
+        if any_key_used(&self.rl)
+            || self
+                .rl
+                .is_mouse_button_pressed(MouseButton::MOUSE_BUTTON_LEFT)
+        {
+            mission.device = Device::Keyboard;
+        } else if !self.pad_state.down.is_empty()
+            || !self.pad_state.pressed.is_empty()
+            || stick.0.hypot(stick.1) > STICK_USED
+        {
+            mission.device = Device::Gamepad;
+        }
+    }
+
+    pub(super) fn stage_mode(
+        run: &mut MatchRun,
+        screen: (i32, i32),
+        signs: CameraSigns,
+    ) -> Option<StageMode> {
+        let mission = run.mission.as_mut()?;
+        let course = run.source.as_ref()?.course()?;
+        let game = course.game();
+        let mode = mission.camera.update(StageFacts {
+            step: current_step(course),
+            own_turn: game.active_player() == Some(PUPIL),
+            by_hand: signs.by_hand,
+            recenter: signs.recenter,
+            shot: shot_in_flight(game) || transport_in_view(game),
+            shot_outside: shot_outside(game, &run.camera, screen),
+        });
+        if mode == StageMode::Stage && mission.mode != StageMode::Stage {
+            run.follow.restart_from(run.camera.center);
+        }
+        mission.mode = mode;
+        Some(mode)
+    }
+
+    pub(super) fn follow_mission(&mut self, run: &mut MatchRun, dt: f32) -> Option<ScreenEvent> {
+        let mission = run.mission.as_mut()?;
+        let course = run.source.as_ref()?.course()?;
+        mission.flash = (mission.flash - dt).max(0.0);
+        if course.step() != mission.step {
+            mission.step = course.step();
+            mission.flash = STEP_FLASH_SECONDS;
+            if course.outcome().is_none()
+                && let Some(audio) = &self.audio
+            {
+                audio.play(Sfx::Pickup);
+            }
+        }
+        if !mission.judged
+            && let Some(outcome) = course.outcome()
+        {
+            mission.judged = true;
+            let won = outcome == Outcome::Won;
+            if let Some(audio) = &self.audio {
+                audio.play(if won { Sfx::Victory } else { Sfx::Defeat });
+            }
+            if won {
+                self.settings.tutorial.finish(course.mission().weapon);
+                self.save_settings();
+            }
+        }
+        let over =
+            matches!(self.screen, Screen::Mission(_)) && course.ended_ticks() >= MISSION_OVER_TICKS;
+        over.then_some(ScreenEvent::MissionOver)
+    }
+
+    pub(super) fn mission_frame(
+        &mut self,
+        run: &mut MatchRun,
+        scene: &MissionScene,
+        dt: f32,
+    ) -> Option<MissionFrame> {
+        let ending = matches!(self.screen, Screen::MissionEnd(_));
+        let mission = run.mission.as_mut()?;
+        let course = run.source.as_ref()?.course()?;
+        let scale = scene.safe.scale;
+        let wanted = if ending {
+            Vec::new()
+        } else {
+            scene.hints.clone()
+        };
+        let beacons = touch_parts(&if ending { Vec::new() } else { course.tips() });
+        let fade_dt = if self.settings.graphics.animations {
+            dt
+        } else {
+            INSTANT_SECONDS
+        };
+        let (shown, alpha) = mission.fade.update(wanted, fade_dt);
+        let hints = shown.to_vec();
+        let measure = |line: &str| self.ui.text_width(line, scale);
+        let text = self.ui.text_metrics(scale, &measure);
+        let sizes: Vec<ChipSize> = hints
+            .iter()
+            .map(|hint| {
+                if scene.wrap {
+                    wrapped_size(hint, scene.zone.w, &text)
+                } else {
+                    chip_size(hint, None, &text)
+                }
+            })
+            .collect();
+        let steps = course.mission().steps;
+        let step = &steps[current_step(course)];
+        let weapon = course.mission().weapon;
+        let end = ending.then(|| course.outcome()).flatten().map(|outcome| {
+            let metrics = MenuMetrics {
+                scale,
+                coarse: self.coarse,
+            };
+            let content = end_content(
+                outcome,
+                self.settings.tutorial.done(),
+                course.mission().title,
+            );
+            (
+                self.ui
+                    .fitted_end_card(&scene.safe.area, &metrics, &content),
+                content,
+            )
+        });
+        Some(MissionFrame {
+            weapon,
+            title: course.mission().title,
+            objective: step.text,
+            icon: goal_icon(step),
+            progress: course.progress(),
+            gauge: matches!(step.goal, Goal::AtLeast(..)),
+            step: course.step(),
+            steps: steps.len(),
+            flash: mission.flash > 0.0,
+            panel: scene.panel.clone(),
+            marks: if ending { Vec::new() } else { course.marks() },
+            chips: hint_chips(&scene.zone, scale, &sizes),
+            hints,
+            alpha,
+            end,
+            beacons,
+        })
+    }
+
+    pub(super) fn follow_end_card(&mut self, run: &MatchRun, action: EndAction) -> ScreenEvent {
+        self.play_click();
+        let weapon = run
+            .source
+            .as_ref()
+            .and_then(MatchSource::course)
+            .map_or(WeaponKind::Rocket, |course| course.mission().weapon);
+        match action {
+            EndAction::Next => ScreenEvent::StartMission(self.settings.tutorial.next_after(weapon)),
+            EndAction::Replay => ScreenEvent::StartMission(weapon),
+            EndAction::List | EndAction::Experiment => ScreenEvent::Back,
+        }
+    }
+}
+
+impl MissionFrame {
+    pub(super) fn draw_overlay(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        battle: &BattleView,
+        scale: i32,
+    ) -> bool {
+        if self.end.is_some() {
+            return false;
+        }
+        let view = PanelView {
+            title: self.title,
+            objective: self.objective,
+            icon: self.icon,
+            emblem: Emblem::Weapon(self.weapon),
+            progress: self.progress,
+            gauge: self.gauge,
+            step: self.step,
+            steps: self.steps,
+            flash: self.flash,
+        };
+        let paused = ui.draw_mission_panel(d, &self.panel, &view, battle, scale);
+        ui.draw_hints(d, &self.hints, &self.chips, self.alpha, scale);
+        paused
+    }
+
+    pub(super) fn draw_end(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &mut UiResources,
+        battle: &BattleView,
+        scale: i32,
+    ) -> Option<EndAction> {
+        let (card, content) = self.end.as_ref()?;
+        ui.draw_end_card(
+            d,
+            card,
+            content,
+            (Emblem::Weapon(self.weapon), battle),
+            scale,
+        )
+    }
+}

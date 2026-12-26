@@ -1941,7 +1941,7 @@ impl BattleView {
         }
     }
 
-    fn draw_card(
+    pub(crate) fn draw_card(
         &self,
         d: &mut impl RaylibDraw,
         weapon: WeaponKind,
@@ -2052,7 +2052,7 @@ impl BattleView {
     }
 }
 
-fn category_icon(category: WeaponCategory) -> Icon {
+pub(crate) fn category_icon(category: WeaponCategory) -> Icon {
     match category {
         WeaponCategory::Shots => Icon::Swords,
         WeaponCategory::Explosives => Icon::Alert,

@@ -4,7 +4,7 @@ use crate::look::Look;
 use crate::scenery_view::SceneryView;
 use crate::skin_preview::SkinPreviews;
 use crate::sprite_atlas::SpriteAtlas;
-use crate::ui::load_icons;
+use crate::ui::{load_icons, load_samples};
 use sf_assets::Catalog;
 use sf_assets::look::Look as SpriteLook;
 use sf_assets::skin::{Headgear, Outfit, Skin, Visor};
@@ -50,6 +50,7 @@ impl Page {
         let catalog = Catalog::load();
         let mut atlas = SpriteAtlas::without_window();
         load_icons(&mut atlas);
+        load_samples(&mut atlas);
         let battle = BattleView::load(&mut atlas, catalog.clone());
         let scenery = [(); 2].map(|()| SceneryView::load(&mut atlas, catalog.clone()));
         let home = HomeSprites::default().load(&mut atlas, SPRING, &catalog);

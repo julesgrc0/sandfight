@@ -28,11 +28,54 @@ pub enum Stroke {
     },
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BrushSize {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+impl BrushSize {
+    pub fn next(self) -> BrushSize {
+        match self {
+            BrushSize::Small => BrushSize::Medium,
+            BrushSize::Medium => BrushSize::Large,
+            BrushSize::Large => BrushSize::Small,
+        }
+    }
+
+    pub fn radius(self) -> i32 {
+        match self {
+            BrushSize::Small => 2,
+            BrushSize::Medium => 4,
+            BrushSize::Large => 8,
+        }
+    }
+
+    pub fn blast(self) -> i32 {
+        match self {
+            BrushSize::Small => 8,
+            BrushSize::Medium => 12,
+            BrushSize::Large => 18,
+        }
+    }
+
+    pub fn dot(self) -> i32 {
+        match self {
+            BrushSize::Small => 4,
+            BrushSize::Medium => 8,
+            BrushSize::Large => 12,
+        }
+    }
+}
+
 pub struct Brush {
     pub tool: Tool,
     radius: i32,
     explosion_radius: i32,
     last_cell: Option<(i32, i32)>,
+    lifted: bool,
 }
 
 impl Default for Brush {
@@ -48,6 +91,7 @@ impl Brush {
             radius: DEFAULT_RADIUS,
             explosion_radius: DEFAULT_EXPLOSION_RADIUS,
             last_cell: None,
+            lifted: false,
         }
     }
 
@@ -67,14 +111,13 @@ impl Brush {
         self.explosion_radius = r.clamp(MIN_EXPLOSION_RADIUS, MAX_EXPLOSION_RADIUS);
     }
 
-    pub fn bigger(&mut self) {
-        let step = if self.radius < 8 { 1 } else { 2 };
-        self.set_radius(self.radius + step);
+    pub fn lift(&mut self) {
+        self.last_cell = None;
+        self.lifted = true;
     }
 
-    pub fn smaller(&mut self) {
-        let step = if self.radius <= 8 { 1 } else { 2 };
-        self.set_radius(self.radius - step);
+    pub fn interrupt(&mut self) {
+        self.last_cell = None;
     }
 
     pub fn stroke(
@@ -85,6 +128,10 @@ impl Brush {
     ) -> Option<Stroke> {
         if !left_down {
             self.last_cell = None;
+            self.lifted = false;
+            return None;
+        }
+        if self.lifted {
             return None;
         }
         let mat = match self.tool {
@@ -113,6 +160,38 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_three_sizes_come_round() {
+        let mut size = BrushSize::default();
+        let mut seen = Vec::new();
+        for _ in 0..3 {
+            seen.push((size, size.radius(), size.blast(), size.dot()));
+            size = size.next();
+        }
+        assert_eq!(
+            seen,
+            [
+                (BrushSize::Medium, 4, 12, 8),
+                (BrushSize::Large, 8, 18, 12),
+                (BrushSize::Small, 2, 8, 4),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_lifted_brush_draws_nothing_until_it_is_released() {
+        let mut brush = Brush::new();
+        assert!(brush.stroke((1, 1), true, true).is_some());
+        brush.lift();
+        assert_eq!(brush.stroke((2, 2), true, false), None);
+        assert_eq!(brush.stroke((3, 3), true, true), None);
+        assert_eq!(brush.stroke((3, 3), false, false), None);
+        assert!(matches!(
+            brush.stroke((4, 4), true, true),
+            Some(Stroke::Line { from: (4, 4), .. })
+        ));
+    }
+
+    #[test]
     fn radii_are_clamped() {
         let mut brush = Brush::new();
         brush.set_radius(100);
@@ -123,15 +202,6 @@ mod tests {
         assert_eq!(brush.explosion_radius(), 4);
         brush.set_explosion_radius(1000);
         assert_eq!(brush.explosion_radius(), 48);
-        brush.set_radius(4);
-        for _ in 0..40 {
-            brush.bigger();
-        }
-        assert_eq!(brush.radius(), 32);
-        for _ in 0..40 {
-            brush.smaller();
-        }
-        assert_eq!(brush.radius(), 0);
     }
 
     #[test]

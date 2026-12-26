@@ -99,24 +99,6 @@ fn ellipsize<'a>(text: &'a str, max_width: i32, measure: &impl Fn(&str) -> i32) 
     Cow::Owned(kept)
 }
 
-pub fn choices_fit_side_by_side(
-    labels: &[String],
-    cell_width: i32,
-    gap: i32,
-    inset: i32,
-    measure: impl Fn(&str) -> i32,
-) -> bool {
-    let count = labels.len() as i32;
-    let each = (cell_width - gap * (count - 1)) / count.max(1);
-    labels
-        .iter()
-        .all(|label| measure(label) <= each - 2 * inset)
-}
-
-pub fn selector_value_width(cell_width: i32, button_height: i32, gap: i32) -> i32 {
-    cell_width - 2 * (button_height + gap)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -177,8 +177,8 @@ const PROPERTIES: [Property; 30] = [
         0..40
     ),
     property!(
-        underground::caves_hollow_out_the_ground_without_swallowing_it,
-        MEDIUM,
+        underground::caves_fill_every_depth_without_swallowing_the_ground,
+        ALL,
         0..20
     ),
     property!(underground::lava_only_fills_local_basins, ALL, 0..40),

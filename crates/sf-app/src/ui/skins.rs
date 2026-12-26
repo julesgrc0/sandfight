@@ -1,7 +1,7 @@
 use super::*;
+use crate::setup_layout::seat_parts;
 use crate::skin_screen::{
-    OptionRow, SHUFFLE_LABEL, SkinEdit, SkinLayout, icon_side_label, option_captions, seat_cell,
-    skin_layout,
+    OptionRow, SHUFFLE_LABEL, SkinEdit, SkinLayout, icon_side_label, option_captions, skin_layout,
 };
 use sf_assets::Team;
 use sf_assets::skin::Skin;
@@ -10,6 +10,13 @@ pub struct SkinView<'a> {
     pub skin: Skin,
     pub frames: &'a [Sprite],
     pub frame: usize,
+}
+
+pub(crate) struct SeatRow<'a> {
+    pub value: &'a str,
+    pub icon: Icon,
+    pub preview: Option<&'a Sprite>,
+    pub open: bool,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -53,18 +60,34 @@ impl UiResources {
     pub(crate) fn draw_seat_row(
         &self,
         d: &mut impl RaylibDraw,
-        cell: &ViewRect,
-        label: &str,
-        preview: Option<&Sprite>,
+        rect: &ViewRect,
+        row: SeatRow,
         scale: i32,
     ) -> (bool, bool) {
-        let seat = seat_cell(*cell, &self.metrics(scale));
-        let label_clicked = self.button(d, bounds(&seat.label), label);
-        if let Some(sprite) = preview {
-            self.draw_unit_preview(d, std::slice::from_ref(sprite), 0, &seat.preview, scale);
+        let colors = theme();
+        let parts = seat_parts(rect, self.metrics(scale));
+        let emphasis = if row.open {
+            Emphasis::Selected
+        } else {
+            Emphasis::Normal
+        };
+        let label = parts.cell.label;
+        let (choose, body, text) = self.pressed_box(d, bounds(&label), emphasis, true);
+        let moved = |part: &ViewRect| part.shifted(body.x - label.x, body.y - label.y);
+        let lead = moved(&parts.cell.preview);
+        match row.preview {
+            Some(sprite) => {
+                self.draw_unit_preview(d, std::slice::from_ref(sprite), 0, &lead, scale);
+            }
+            None => self.draw_glyph(d, &lead, row.icon, text, scale),
         }
-        let skin_clicked = self.icon_button(d, &seat.skin_button, Icon::Shirt, false, scale);
-        (label_clicked, skin_clicked)
+        let tint = if row.open { text } else { colors.accent };
+        self.draw_label(d, row.value, &moved(&parts.value), scale, tint);
+        let tint = if row.open { text } else { colors.text_dim };
+        self.draw_glyph(d, &moved(&parts.mark), Icon::ChevronDown, tint, scale);
+        let skin = parts.cell.skin_button;
+        let skin_clicked = self.icon_button(d, &skin, Icon::Shirt, false, scale);
+        (choose, skin_clicked)
     }
 
     fn draw_swatches(

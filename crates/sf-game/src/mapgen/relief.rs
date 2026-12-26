@@ -1,10 +1,16 @@
 use super::noise::{self, ONE};
 use super::{BEDROCK_ROWS, Biome, Canvas, Lake, Terrain, soil_base};
+use crate::map_options::{Lakes, MapOptions, Relief};
 use sf_core::{Rng, hash32};
 use sf_sim::Material;
 
 const TOP_PERCENT: i32 = 35;
 const BOTTOM_PERCENT: i32 = 75;
+const FLAT_PERCENT: i32 = 25;
+const STEEP_PERCENT: i32 = 240;
+const STEEP_TOP_PERCENT: i32 = 22;
+const STEEP_SLOPE: i32 = 2;
+const EXTRA_LAKES: i32 = 2;
 const RELIEF_PERIOD: (i32, i32) = (105, 180);
 const SMOOTH_RADIUS: i32 = 4;
 const DUNE_PERIOD: (i32, i32) = (110, 160);
@@ -34,7 +40,6 @@ const REPOSE_SLOPE: i32 = 1;
 const DESERT_SAND_MIN: i32 = 3;
 const DESERT_SAND_SPREAD: u32 = 4;
 const ICE_ROWS: i32 = 2;
-const MIN_ICE_WATER_DEPTH: i32 = 2;
 const SKIN_SALT: u32 = 0x5C;
 
 fn scaled(value: i32, factor: i32) -> i32 {
@@ -44,6 +49,7 @@ fn scaled(value: i32, factor: i32) -> i32 {
 pub(crate) fn shape(
     rng: &mut Rng,
     biome: Biome,
+    options: &MapOptions,
     seed: u32,
     (width, height): (i32, i32),
     inland: (i32, i32),
@@ -51,45 +57,55 @@ pub(crate) fn shape(
     let top = height * TOP_PERCENT / 100;
     let bottom = height * BOTTOM_PERCENT / 100;
     let middle = (top + bottom) / 2;
-    let amplitude = (bottom - top) / 2;
+    let amplitude = match options.relief {
+        Relief::Flat => (bottom - top) / 2 * FLAT_PERCENT / 100,
+        Relief::Hilly => (bottom - top) / 2,
+        Relief::Steep => (bottom - top) / 2 * STEEP_PERCENT / 100,
+    };
     let ((period_min, period_max), octaves) = match biome {
         Biome::Desert => (DUNE_PERIOD, DUNE_OCTAVES),
         _ => (RELIEF_PERIOD, RELIEF_OCTAVES),
     };
     let period = i64::from(rng.range_i32(period_min, period_max));
-    let raw: Vec<i32> = (0..width)
+    let mut raw: Vec<i32> = (0..width)
         .map(|x| {
             let position = (i64::from(x) * i64::from(ONE) / period) as i32;
             let sample = noise::fbm1(seed, position, octaves).clamp(-ONE, ONE);
             middle + scaled(sample, amplitude)
         })
         .collect();
+    if options.relief == Relief::Steep {
+        ease_slopes(&mut raw, (height * STEEP_TOP_PERCENT / 100, bottom));
+    }
     let surface = smoothed(&raw);
-    let mut terrain = Terrain {
-        biome,
-        surface,
-        lakes: Vec::new(),
-        occupied: Vec::new(),
-        inland,
-        entrances: Vec::new(),
-        filled_caves: 0,
-        stalactites: 0,
-        anchors: Vec::new(),
-        routes: Vec::new(),
-        chambers: Vec::new(),
-        stairways: Vec::new(),
-        works: Vec::new(),
-    };
-    let lake_count = match biome {
+    let mut terrain = Terrain::bare(biome, surface, inland);
+    let drawn = match biome {
         Biome::Desert => 0,
         _ if width >= LARGE_WIDTH => rng.range_i32(1, 3),
         _ if width >= MEDIUM_WIDTH => rng.range_i32(1, 2),
         _ => rng.range_i32(0, 1),
     };
+    let lake_count = match options.lakes {
+        Lakes::None => 0,
+        Lakes::Normal => drawn,
+        Lakes::Many => drawn + EXTRA_LAKES,
+    };
     for _ in 0..lake_count {
         dig_lake(&mut terrain, rng, height);
     }
     terrain
+}
+
+fn ease_slopes(raw: &mut [i32], (highest, lowest): (i32, i32)) {
+    for level in raw.iter_mut() {
+        *level = (*level).clamp(highest, lowest);
+    }
+    for x in 1..raw.len() {
+        raw[x] = raw[x].max(raw[x - 1] - STEEP_SLOPE);
+    }
+    for x in (1..raw.len()).rev() {
+        raw[x - 1] = raw[x - 1].max(raw[x] - STEEP_SLOPE);
+    }
 }
 
 pub fn smooth_profile(seed: u64, width: i32, min: i32, max: i32) -> Vec<i32> {
@@ -153,7 +169,8 @@ fn dig_lake(terrain: &mut Terrain, rng: &mut Rng, height: i32) {
             *cell = (*cell).max(floor).min(height - FLOOR_MARGIN);
         }
         soften_banks(terrain, left, right);
-        if steepest_wall(terrain, left - 1, right + 1) > BANK_WALL_LIMIT {
+        let banks = (left - BANK_REACH - 1, right + BANK_REACH + 1);
+        if steepest_wall(terrain, banks.0, banks.1) > BANK_WALL_LIMIT {
             terrain.surface = previous;
             continue;
         }
@@ -258,7 +275,7 @@ pub(crate) fn fill_lakes(canvas: &mut Canvas, terrain: &Terrain) {
             for y in lake.level + 1..floor {
                 canvas.set(x, y, Material::Water);
             }
-            if terrain.biome == Biome::Frozen && floor - lake.level > MIN_ICE_WATER_DEPTH {
+            if terrain.biome == Biome::Frozen && floor > lake.level + 1 {
                 canvas.set(x, lake.level + 1, Material::Ice);
             }
         }
@@ -273,9 +290,9 @@ mod tests {
     const MAX_STEP: i32 = 2;
     const SIZE: (i32, i32) = (640, 324);
 
-    fn shaped(seed: u64, biome: Biome) -> Terrain {
+    fn shaped(seed: u64, biome: Biome, options: &MapOptions) -> Terrain {
         let mut rng = Rng::new(seed);
-        shape(&mut rng, biome, seed as u32, SIZE, (0, SIZE.0 - 1))
+        shape(&mut rng, biome, options, seed as u32, SIZE, (0, SIZE.0 - 1))
     }
 
     fn near_lake_wall(terrain: &Terrain, x: i32) -> bool {
@@ -287,17 +304,37 @@ mod tests {
 
     #[test]
     fn surface_steps_stay_gentle() {
-        for seed in 0..SEEDS {
-            for biome in [Biome::Temperate, Biome::Desert, Biome::Frozen] {
-                let terrain = shaped(seed, biome);
-                for x in 0..SIZE.0 - 1 {
-                    let step = (terrain.surface_at(x + 1) - terrain.surface_at(x)).abs();
-                    assert!(
-                        step <= MAX_STEP || near_lake_wall(&terrain, x),
-                        "seed {seed} column {x}: step {step}"
-                    );
+        for relief in Relief::ALL {
+            let options = MapOptions {
+                relief,
+                ..MapOptions::default()
+            };
+            for seed in 0..SEEDS {
+                for biome in [Biome::Temperate, Biome::Desert, Biome::Frozen] {
+                    let terrain = shaped(seed, biome, &options);
+                    for x in 0..SIZE.0 - 1 {
+                        let step = (terrain.surface_at(x + 1) - terrain.surface_at(x)).abs();
+                        assert!(
+                            step <= MAX_STEP || near_lake_wall(&terrain, x),
+                            "{relief:?} seed {seed} column {x}: step {step}"
+                        );
+                    }
                 }
             }
+        }
+    }
+
+    #[test]
+    fn lakes_on_steep_relief_have_no_cliff() {
+        let options = MapOptions {
+            relief: Relief::Steep,
+            lakes: Lakes::Many,
+            ..MapOptions::default()
+        };
+        for seed in 0..SEEDS * 4 {
+            let terrain = shaped(seed, Biome::Temperate, &options);
+            let step = steepest_wall(&terrain, 0, SIZE.0 - 1);
+            assert!(step <= BANK_WALL_LIMIT, "seed {seed}: step {step}");
         }
     }
 }

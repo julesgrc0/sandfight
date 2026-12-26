@@ -157,7 +157,7 @@ fn open(canvas: &mut Canvas, terrain: &mut Terrain, dwelling: &Dwelling) {
 }
 
 pub(super) fn dig(canvas: &mut Canvas, terrain: &mut Terrain, wet: &[bool], rng: &mut Rng) {
-    if canvas.width() < SMALLEST_MAP || (canvas.width() >= DRAWN_WIDTH && !rng.chance(1, 2)) {
+    if canvas.width() < SMALLEST_MAP || (canvas.width() >= DRAWN_WIDTH && !rng.chance(3, 5)) {
         return;
     }
     let (first, last) = terrain.inland;

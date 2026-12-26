@@ -110,24 +110,6 @@ pub fn compact_plan(
     }
 }
 
-pub fn grid(body: Rect, metrics: MenuMetrics, columns: i32, rows: i32) -> Vec<Rect> {
-    let scale = metrics.scale;
-    let gap = metrics.gap() * scale;
-    let rows_height = (body.h - gap * (rows - 1).max(0)) / rows.max(1);
-    let button = rows_height.clamp(metrics.compact_button() * scale, metrics.button() * scale);
-    let width = (body.w - gap * (columns - 1)) / columns;
-    (0..rows)
-        .flat_map(|row| {
-            (0..columns).map(move |column| Rect {
-                x: body.x + column * (width + gap),
-                y: body.y + row * (button + gap),
-                w: width,
-                h: button,
-            })
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -203,89 +185,5 @@ mod tests {
             assert_eq!(plan.back.w, 80 * 2);
             assert_eq!(action.w, 88 * 2);
         }
-    }
-
-    #[test]
-    fn compact_rules_grid_fits_phones() {
-        for screen in PHONES {
-            let plan = compact_plan(screen, phone_metrics(), true, true);
-            let cells = grid(plan.body, phone_metrics(), 2, 4);
-            assert_eq!(cells.len(), 8);
-            for cell in &cells {
-                assert!(plan.body.x <= cell.x && cell.x + cell.w <= plan.body.x + plan.body.w);
-                assert!(plan.body.y <= cell.y && cell.y + cell.h <= plan.body.y + plan.body.h);
-                assert!(cell.h >= 22 * 2, "{screen:?} {cell:?}");
-            }
-            assert_gaps(&cells, 4 * 2);
-        }
-    }
-
-    #[test]
-    fn compact_players_grid_fits_phones() {
-        for screen in PHONES {
-            let plan = compact_plan(screen, phone_metrics(), true, true);
-            let cells = grid(plan.body, phone_metrics(), 2, 3);
-            assert_eq!(cells.len(), 6);
-            for cell in &cells {
-                assert!(inside(cell, screen));
-                assert!(plan.body.y + plan.body.h >= cell.y + cell.h);
-                assert!(cell.h >= 22 * 2);
-            }
-            assert_gaps(&cells, 4 * 2);
-        }
-    }
-
-    #[test]
-    fn rule_labels_fit_their_cells_on_phones() {
-        use sf_game::{AimGuide, GameSettings, MapSize, SeasonMode, TerrainMode};
-        let font = sf_assets::Font::load();
-        let mut settings = GameSettings::default();
-        for screen in PHONES {
-            let plan = compact_plan(screen, phone_metrics(), true, true);
-            let cells = grid(plan.body, phone_metrics(), 2, 4);
-            for size in MapSize::ALL {
-                for mode in TerrainMode::ALL {
-                    for seasons in SeasonMode::ALL {
-                        for guide in AimGuide::ALL {
-                            settings.map_size = size;
-                            settings.terrain = mode;
-                            settings.seasons = seasons;
-                            settings.aim_guide = guide;
-                            for (index, label) in
-                                crate::setup::rule_labels(&settings).iter().enumerate()
-                            {
-                                let (width, _) = font.measure(label);
-                                assert!(
-                                    width as i32 * 2 + 4 * 2 * 2 <= cells[index].w,
-                                    "{label} {width} {}",
-                                    cells[index].w
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    fn assert_gaps(cells: &[Rect], minimum: i32) {
-        for (index, a) in cells.iter().enumerate() {
-            for b in &cells[index + 1..] {
-                assert!(!a.intersects(b));
-                let horizontal = (b.x - (a.x + a.w)).max(a.x - (b.x + b.w));
-                let vertical = (b.y - (a.y + a.h)).max(a.y - (b.y + b.h));
-                assert!(horizontal.max(vertical) >= minimum, "{a:?} {b:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn grid_reads_row_by_row() {
-        let plan = compact_plan((844, 390), phone_metrics(), true, true);
-        let cells = grid(plan.body, phone_metrics(), 2, 3);
-        assert!(cells[0].x < cells[1].x);
-        assert_eq!(cells[0].y, cells[1].y);
-        assert_eq!(cells[0].x, cells[2].x);
-        assert!(cells[2].y > cells[0].y);
     }
 }

@@ -59,7 +59,7 @@ impl Screen {
             ..Insets::default()
         };
         let area = safe_area(self.size, insets);
-        MenuPlan::new((area.w, area.h), &self.metrics, items, None).shifted(area)
+        MenuPlan::new((area.w, area.h), &self.metrics, items).shifted(area)
     }
 
     fn typical(&self, items: &[Item]) -> MenuPlan {

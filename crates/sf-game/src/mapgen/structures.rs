@@ -395,7 +395,7 @@ fn bridge(canvas: &mut Canvas, terrain: &Terrain, lake_index: usize) {
 mod tests {
     use super::*;
     use crate::mapgen::Biome;
-    use crate::mapgen::caves::{is_solid, unit_fits};
+    use crate::mapgen::caves::is_solid;
     use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
 
     const WIDTH: i32 = 90;
@@ -417,21 +417,11 @@ mod tests {
                 canvas.set(x, y, Material::Dirt);
             }
         }
-        let terrain = Terrain {
-            biome: Biome::Temperate,
-            surface: vec![GROUND; WIDTH as usize],
-            lakes: Vec::new(),
-            occupied: Vec::new(),
-            inland: (0, WIDTH - 1),
-            entrances: Vec::new(),
-            filled_caves: 0,
-            stalactites: 0,
-            anchors: Vec::new(),
-            routes: Vec::new(),
-            chambers: Vec::new(),
-            stairways: Vec::new(),
-            works: Vec::new(),
-        };
+        let terrain = Terrain::bare(
+            Biome::Temperate,
+            vec![GROUND; WIDTH as usize],
+            (0, WIDTH - 1),
+        );
         (canvas, terrain)
     }
 
@@ -447,9 +437,10 @@ mod tests {
         let solid_in = |from: i32, to: i32| {
             (from..=to).any(|column| (head + 1..=y).any(|row| is_solid(canvas.get(column, row))))
         };
-        unit_fits(canvas, x, y)
-            && (head - HEADROOM + 1..=head)
-                .any(|row| (x - reach..=x + reach).any(|column| is_solid(canvas.get(column, row))))
+        (x - UNIT_WIDTH / 2..=x + UNIT_WIDTH / 2).all(|column| {
+            (y - UNIT_HEIGHT + 1..=y).all(|row| canvas.get(column, row) == Material::Empty)
+        }) && (head - HEADROOM + 1..=head)
+            .any(|row| (x - reach..=x + reach).any(|column| is_solid(canvas.get(column, row))))
             && solid_in(left, x - reach - 1)
             && solid_in(x + reach + 1, right)
     }

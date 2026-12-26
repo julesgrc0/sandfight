@@ -1,5 +1,6 @@
 use sf_assets::Icon;
-use sf_game::Phase;
+use sf_game::{Phase, WeaponKind};
+use sf_sim::Material;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SkinTarget {
@@ -17,7 +18,11 @@ pub enum Screen {
     Battle,
     RoundEnd,
     MatchEnd,
-    Sandbox,
+    Tutorial,
+    Mission(WeaponKind),
+    MissionEnd(WeaponKind),
+    Lesson(Material),
+    LessonEnd(Material),
     Dev,
     DevSprites,
     DevSounds,
@@ -36,7 +41,7 @@ pub enum MenuItem {
     Play,
     Local,
     Online,
-    Sandbox,
+    Tutorial,
     Host,
     Join,
     Settings,
@@ -60,6 +65,11 @@ pub enum ScreenEvent {
     BuildDone,
     RoundOver,
     MatchOver,
+    StartMission(WeaponKind),
+    MissionOver,
+    StartLesson(Material),
+    LessonOver,
+    Experiment,
     Continue,
     Pause,
     Resume,
@@ -91,7 +101,7 @@ pub fn menu_items(dev: bool, quit: bool) -> Vec<(MenuItem, &'static str)> {
 pub const PLAY_ITEMS: [(MenuItem, &str); 3] = [
     (MenuItem::Local, "Locale"),
     (MenuItem::Online, "En ligne"),
-    (MenuItem::Sandbox, "Bac à sable"),
+    (MenuItem::Tutorial, "Tutoriel"),
 ];
 
 pub const ONLINE_ITEMS: [(MenuItem, &str); 2] =
@@ -103,7 +113,7 @@ impl MenuItem {
             MenuItem::Play => Icon::Play,
             MenuItem::Local => Icon::Users,
             MenuItem::Online => Icon::Globe,
-            MenuItem::Sandbox => Icon::Paintbrush,
+            MenuItem::Tutorial => Icon::GraduationCap,
             MenuItem::Host => Icon::Server,
             MenuItem::Join => Icon::Wifi,
             MenuItem::Settings => Icon::Settings,
@@ -140,7 +150,7 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::DevChat, ScreenEvent::Back) => Some(Screen::Dev),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Local)) => Some(Screen::LocalSetup),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Online)) => Some(Screen::OnlineMenu),
-        (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)) => Some(Screen::Sandbox),
+        (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Tutorial)) => Some(Screen::Tutorial),
         (Screen::PlayMenu, ScreenEvent::Back) => Some(Screen::Menu),
         (Screen::OnlineMenu, ScreenEvent::Menu(MenuItem::Host)) => Some(Screen::HostLobby),
         (Screen::OnlineMenu, ScreenEvent::Menu(MenuItem::Join)) => Some(Screen::JoinForm),
@@ -159,9 +169,7 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::HostLobby | Screen::JoinForm | Screen::ClientLobby, ScreenEvent::Back) => {
             Some(Screen::OnlineMenu)
         }
-        (Screen::Sandbox | Screen::LocalSetup | Screen::OnlineMenu, ScreenEvent::Back) => {
-            Some(Screen::PlayMenu)
-        }
+        (Screen::LocalSetup | Screen::OnlineMenu, ScreenEvent::Back) => Some(Screen::PlayMenu),
         (Screen::Failed(_), ScreenEvent::Back) => Some(Screen::OnlineMenu),
         (Screen::JoinForm, ScreenEvent::JoinOnline) => Some(Screen::ClientLobby),
         (Screen::HostLobby, ScreenEvent::StartOnline) => Some(Screen::Build),
@@ -174,11 +182,35 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::RoundEnd, ScreenEvent::Continue) => Some(Screen::Battle),
         (Screen::Battle | Screen::RoundEnd, ScreenEvent::MatchOver) => Some(Screen::MatchEnd),
         (Screen::MatchEnd, ScreenEvent::Continue) => Some(Screen::Menu),
-        (Screen::Build | Screen::Battle | Screen::RoundEnd, ScreenEvent::Pause) => {
-            Some(Screen::Paused(Box::new(current.clone())))
+        (Screen::Tutorial, ScreenEvent::Back) => Some(Screen::PlayMenu),
+        (Screen::Tutorial | Screen::MissionEnd(_), ScreenEvent::StartMission(weapon)) => {
+            Some(Screen::Mission(*weapon))
         }
+        (Screen::Paused(previous), ScreenEvent::StartMission(weapon))
+            if matches!(**previous, Screen::Mission(_)) =>
+        {
+            Some(Screen::Mission(*weapon))
+        }
+        (Screen::Mission(weapon), ScreenEvent::MissionOver) => Some(Screen::MissionEnd(*weapon)),
+        (Screen::MissionEnd(_) | Screen::LessonEnd(_), ScreenEvent::Back) => Some(Screen::Tutorial),
+        (Screen::Tutorial | Screen::LessonEnd(_), ScreenEvent::StartLesson(element)) => {
+            Some(Screen::Lesson(*element))
+        }
+        (Screen::Lesson(element), ScreenEvent::LessonOver) => Some(Screen::LessonEnd(*element)),
+        (Screen::LessonEnd(element), ScreenEvent::Experiment) => Some(Screen::Lesson(*element)),
+        (
+            Screen::Build
+            | Screen::Battle
+            | Screen::RoundEnd
+            | Screen::Mission(_)
+            | Screen::Lesson(_),
+            ScreenEvent::Pause,
+        ) => Some(Screen::Paused(Box::new(current.clone()))),
         (Screen::Paused(previous), ScreenEvent::Resume) => Some((**previous).clone()),
-        (Screen::Paused(_), ScreenEvent::Abandon) => Some(Screen::Menu),
+        (Screen::Paused(previous), ScreenEvent::Abandon) => Some(match **previous {
+            Screen::Mission(_) | Screen::Lesson(_) => Screen::Tutorial,
+            _ => Screen::Menu,
+        }),
         _ => None,
     }
 }
@@ -192,18 +224,50 @@ mod tests {
     }
 
     #[test]
+    fn a_lesson_goes_from_the_page_to_its_card_and_back() {
+        use sf_sim::Material::{Rock, Sand};
+        let start = ScreenEvent::StartLesson(Rock);
+        assert_eq!(
+            go(Screen::Tutorial, start.clone()),
+            Some(Screen::Lesson(Rock))
+        );
+        assert_eq!(
+            go(Screen::Lesson(Rock), ScreenEvent::LessonOver),
+            Some(Screen::LessonEnd(Rock))
+        );
+        assert_eq!(
+            go(Screen::LessonEnd(Rock), ScreenEvent::Experiment),
+            Some(Screen::Lesson(Rock))
+        );
+        assert_eq!(
+            go(Screen::LessonEnd(Rock), ScreenEvent::StartLesson(Sand)),
+            Some(Screen::Lesson(Sand))
+        );
+        assert_eq!(
+            go(Screen::LessonEnd(Rock), ScreenEvent::Back),
+            Some(Screen::Tutorial)
+        );
+        let paused = Screen::Paused(Box::new(Screen::Lesson(Rock)));
+        assert_eq!(
+            go(Screen::Lesson(Rock), ScreenEvent::Pause),
+            Some(paused.clone())
+        );
+        assert_eq!(
+            go(paused.clone(), ScreenEvent::Resume),
+            Some(Screen::Lesson(Rock))
+        );
+        assert_eq!(go(paused, ScreenEvent::Abandon), Some(Screen::Tutorial));
+    }
+
+    #[test]
     fn menu_transitions() {
         assert_eq!(
             go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Local)),
             Some(Screen::LocalSetup)
         );
         assert_eq!(
-            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)),
-            Some(Screen::Sandbox)
-        );
-        assert_eq!(
-            go(Screen::Sandbox, ScreenEvent::Back),
-            Some(Screen::PlayMenu)
+            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Tutorial)),
+            Some(Screen::Tutorial)
         );
         assert_eq!(
             go(Screen::LocalSetup, ScreenEvent::Back),
@@ -402,12 +466,49 @@ mod tests {
     }
 
     #[test]
+    fn a_mission_starts_ends_and_returns_to_the_tutorial() {
+        let rocket = WeaponKind::Rocket;
+        let mine = WeaponKind::Mine;
+        let playing = Screen::Mission(rocket);
+        let ended = Screen::MissionEnd(rocket);
+        assert_eq!(
+            go(Screen::Tutorial, ScreenEvent::StartMission(rocket)),
+            Some(playing.clone())
+        );
+        assert_eq!(
+            go(playing.clone(), ScreenEvent::MissionOver),
+            Some(ended.clone())
+        );
+        assert_eq!(
+            go(ended.clone(), ScreenEvent::StartMission(mine)),
+            Some(Screen::Mission(mine))
+        );
+        assert_eq!(go(ended, ScreenEvent::Back), Some(Screen::Tutorial));
+        assert_eq!(
+            go(Screen::Tutorial, ScreenEvent::Back),
+            Some(Screen::PlayMenu)
+        );
+        let paused = go(playing.clone(), ScreenEvent::Pause).unwrap();
+        assert_eq!(paused, Screen::Paused(Box::new(playing.clone())));
+        assert_eq!(
+            go(paused.clone(), ScreenEvent::Resume),
+            Some(playing.clone())
+        );
+        assert_eq!(
+            go(paused.clone(), ScreenEvent::StartMission(rocket)),
+            Some(playing)
+        );
+        assert_eq!(go(paused, ScreenEvent::Abandon), Some(Screen::Tutorial));
+        let battle = Screen::Paused(Box::new(Screen::Battle));
+        assert_eq!(go(battle, ScreenEvent::StartMission(rocket)), None);
+    }
+
+    #[test]
     fn invalid_events_are_ignored() {
         assert_eq!(go(Screen::Menu, ScreenEvent::Back), None);
         assert_eq!(go(Screen::Menu, ScreenEvent::Menu(MenuItem::Quit)), None);
         assert_eq!(go(Screen::Battle, ScreenEvent::BuildDone), None);
         assert_eq!(go(Screen::Menu, ScreenEvent::Pause), None);
-        assert_eq!(go(Screen::Sandbox, ScreenEvent::Pause), None);
         assert_eq!(go(Screen::Battle, ScreenEvent::Resume), None);
         assert_eq!(go(Screen::Build, ScreenEvent::Abandon), None);
     }
@@ -459,14 +560,14 @@ mod tests {
     }
 
     #[test]
-    fn play_menu_offers_local_online_sandbox() {
+    fn play_menu_offers_local_online_tutorial() {
         let items: Vec<(MenuItem, &str)> = PLAY_ITEMS.to_vec();
         assert_eq!(
             items,
             vec![
                 (MenuItem::Local, "Locale"),
                 (MenuItem::Online, "En ligne"),
-                (MenuItem::Sandbox, "Bac à sable"),
+                (MenuItem::Tutorial, "Tutoriel"),
             ]
         );
     }
@@ -490,26 +591,27 @@ mod tests {
             Some(Screen::OnlineMenu)
         );
         assert_eq!(
-            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)),
-            Some(Screen::Sandbox)
+            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Tutorial)),
+            Some(Screen::Tutorial)
         );
+        assert_eq!(MenuItem::Tutorial.icon(), Icon::GraduationCap);
         assert_eq!(go(Screen::PlayMenu, ScreenEvent::Back), Some(Screen::Menu));
         assert_eq!(go(Screen::Menu, ScreenEvent::Menu(MenuItem::Local)), None);
     }
 
     #[test]
-    fn sandbox_back_returns_to_play_menu() {
-        let next = go(Screen::Sandbox, ScreenEvent::Back);
+    fn tutorial_back_returns_to_play_menu() {
+        let next = go(Screen::Tutorial, ScreenEvent::Back);
         assert_eq!(next, Some(Screen::PlayMenu));
         assert_eq!(
-            go(next.unwrap(), ScreenEvent::Menu(MenuItem::Sandbox)),
-            Some(Screen::Sandbox)
+            go(next.unwrap(), ScreenEvent::Menu(MenuItem::Tutorial)),
+            Some(Screen::Tutorial)
         );
     }
 
     #[test]
     fn back_from_play_children_returns_to_play_menu() {
-        for screen in [Screen::LocalSetup, Screen::OnlineMenu, Screen::Sandbox] {
+        for screen in [Screen::LocalSetup, Screen::OnlineMenu, Screen::Tutorial] {
             assert_eq!(go(screen, ScreenEvent::Back), Some(Screen::PlayMenu));
         }
     }

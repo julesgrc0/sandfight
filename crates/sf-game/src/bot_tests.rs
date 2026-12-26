@@ -1212,6 +1212,7 @@ fn planner_for<'a>(
         candidates: Vec::new(),
         best_any: None,
         burrow: None,
+        tunnel: None,
         banned: Default::default(),
     }
 }
@@ -2639,4 +2640,82 @@ fn a_wounded_bot_digs_in_rather_than_trade_a_shot() {
             );
         }
     }
+}
+
+const VAULTS: [i32; 2] = [130, 330];
+const VAULT_COLUMNS: i32 = 20;
+
+fn vaults() -> World {
+    let mut map = World::new(WIDTH, HEIGHT, 11);
+    fill(
+        &mut map,
+        IRect::new(0, 60, WIDTH - 1, HEIGHT - 1),
+        Material::Rock,
+    );
+    for left in VAULTS {
+        let hollow = IRect::new(left, FLOOR - 20, left + VAULT_COLUMNS - 1, FLOOR - 1);
+        fill(&mut map, hollow, Material::Empty);
+    }
+    map
+}
+
+fn entombed(map: &World, ammo: [i8; WeaponKind::COUNT]) -> Game {
+    let endless = GameSettings {
+        sudden_death_turn: None,
+        ..settings(ammo, 100)
+    };
+    let columns = VAULTS.map(|left| left + VAULT_COLUMNS / 2);
+    let spawns = columns.map(|x| IVec2 { x, y: 0 });
+    let mut game = Game::with_spawns(endless, 2, map, 1, &spawns);
+    to_action(&mut game);
+    for (unit, x) in game.units.iter_mut().zip(columns) {
+        unit.pos = FxVec2::from_ints(x, FLOOR - UNIT_HEIGHT);
+    }
+    game
+}
+
+#[test]
+fn bots_sealed_in_distant_caves_tunnel_until_they_hit_each_other() {
+    let ammo = ammo_of(&[(WeaponKind::Rifle, -1), (WeaponKind::Drill, -1)]);
+    for level in LEVELS {
+        let mut game = entombed(&vaults(), ammo);
+        let mut bots = [0, 1].map(|seat| {
+            Bot::new(seat, level, u64::from(seat) + 1).with_personality(Personality::Artilleur)
+        });
+        let unhurt = |game: &Game| game.units().iter().all(|unit| unit.hp == 100);
+        while unhurt(&game) {
+            assert!(game.turns_played() < 20, "{level:?} never met its enemy");
+            let input = match game.active_player() {
+                Some(player) => bots[usize::from(player)].input(&game),
+                None => TickInput::default(),
+            };
+            game.step(&input);
+        }
+    }
+}
+
+#[test]
+fn a_tunnel_goes_around_lava() {
+    let mut map = vaults();
+    let game = entombed(&map, basic_ammo());
+    let digger = &game.units()[0];
+    let heading = |map: &World| {
+        let mut environment = Environment::new(&game, map);
+        environment.player = digger.player;
+        environment.tunnel_heading(digger)
+    };
+    assert_eq!(heading(&map), Some((1, 0)));
+    let right = VAULTS[0] + VAULT_COLUMNS;
+    fill(
+        &mut map,
+        IRect::new(right - 3, FLOOR - 14, right + 20, FLOOR - 4),
+        Material::Lava,
+    );
+    assert_eq!(heading(&map), Some((0, 1)));
+    fill(
+        &mut map,
+        IRect::new(VAULTS[0], FLOOR + 2, right, FLOOR + 8),
+        Material::Lava,
+    );
+    assert_eq!(heading(&map), Some((0, -1)));
 }

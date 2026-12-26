@@ -14,7 +14,8 @@ const groups = [
 		leftFullscreen,
 		shrunkContainer,
 		pinch,
-		servedViewport
+		servedViewport,
+		tutorial
 	]
 ];
 
@@ -104,8 +105,9 @@ const CODE_TEXT_AREA = { x: 230, y: 91, width: 384, height: 40 };
 const PHONE_PATH_TO_MATCH = [
 	[420, 163],
 	[420, 131],
-	[598, 148],
-	[598, 148],
+	[421, 82],
+	[605, 142],
+	[605, 192],
 	[748, 30],
 	[420, 227]
 ];
@@ -132,16 +134,24 @@ const DESKTOP_PATH_TO_JOIN = [
 const DESKTOP_CODE_FIELD = { x: 640, y: 310 };
 const DESKTOP_TEXT_AREA = { x: 448, y: 296, width: 384, height: 28 };
 const LINK = 'https://sandfight.example/play#join=K7Q2PX';
-const DESKTOP_PATH_TO_SANDBOX = [
-	[640, 343],
-	[640, 418]
+const DESKTOP_PATH_TO_LESSON = [
+	[480, 283],
+	[480, 358],
+	[858, 84],
+	[288, 254]
 ];
-const PAUSE_SIMULATION = { x: 62, y: 514 };
-const TERRAIN_AREA = { x: 380, y: 400, width: 800, height: 110 };
-const DRAG_FROM = { x: 900, y: 650 };
-const DRAG_TO = { x: 750, y: 650 };
-const OUTSIDE = { x: 1230, y: 660 };
-const MOVE_AFTER = { x: 600, y: 650 };
+const LESSON_VIEWPORT = { width: 960, height: 600 };
+const TERRAIN_AREA = { x: 490, y: 230, width: 370, height: 250 };
+const DRAG_FROM = { x: 910, y: 350 };
+const DRAG_TO = { x: 910, y: 250 };
+const OUTSIDE = { x: 930, y: 560 };
+const MOVE_AFTER = { x: 910, y: 300 };
+const DESKTOP_PATH_TO_MISSION = [
+	[640, 343],
+	[640, 418],
+	[285, 186]
+];
+const MISSION_PANEL_AREA = { x: 384, y: 6, width: 510, height: 64 };
 
 async function resize(page: Page, size: { width: number; height: number }) {
 	await page.evaluate(async () => {
@@ -966,17 +976,19 @@ async function diagnosticMode() {
 
 async function desktopRelease() {
 	const context = await browser.newContext({
-		viewport: { width: 1280, height: 720 },
+		viewport: LESSON_VIEWPORT,
 		serviceWorkers: 'block'
 	});
 	const page = await context.newPage();
 	await loaded(page);
-	for (const [x, y] of DESKTOP_PATH_TO_SANDBOX) await click(page, x, y);
-	await click(page, PAUSE_SIMULATION.x, PAUSE_SIMULATION.y);
+	for (const [x, y] of DESKTOP_PATH_TO_LESSON) await click(page, x, y);
 	const terrain = () => page.screenshot({ clip: TERRAIN_AREA });
 	const settle = () => page.waitForTimeout(900);
 
 	await page.mouse.move(DRAG_FROM.x, DRAG_FROM.y);
+	await page.mouse.wheel(0, -100);
+	await settle();
+	await page.mouse.wheel(0, -100);
 	await settle();
 	const still = await terrain();
 	await page.mouse.down({ button: 'right' });
@@ -1132,7 +1144,7 @@ async function leftFullscreen() {
 	await context.close();
 }
 
-const WHEEL_AT = { x: 700, y: 450 };
+const WHEEL_AT = { x: 910, y: 260 };
 
 async function wheeled(page: Page, delta: number, times: number): Promise<Buffer> {
 	for (let i = 0; i < times; i += 1) await page.mouse.wheel(0, delta);
@@ -1184,13 +1196,12 @@ async function alignedDifference(page: Page, before: Buffer, after: Buffer): Pro
 
 async function desktopWheel() {
 	const context = await browser.newContext({
-		viewport: { width: 1280, height: 720 },
+		viewport: LESSON_VIEWPORT,
 		serviceWorkers: 'block'
 	});
 	const page = await context.newPage();
 	await loaded(page);
-	for (const [x, y] of DESKTOP_PATH_TO_SANDBOX) await click(page, x, y);
-	await click(page, PAUSE_SIMULATION.x, PAUSE_SIMULATION.y);
+	for (const [x, y] of DESKTOP_PATH_TO_LESSON) await click(page, x, y);
 	await page.mouse.move(WHEEL_AT.x, WHEEL_AT.y);
 	const widest = async () => {
 		for (let i = 0; i < 8; i += 1) {
@@ -1219,6 +1230,36 @@ async function desktopWheel() {
 
 	const further = await alignedDifference(page, notch, await wheeled(page, -100, 1));
 	expect('molette: un second cran zoome encore', further > 8000, further);
+	await context.close();
+}
+
+async function tutorial() {
+	const context = await browser.newContext({
+		viewport: { width: 1280, height: 720 },
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	const errors: string[] = [];
+	page.on('pageerror', (error) => errors.push(error.message));
+	await loaded(page);
+	const [play, menu, card] = DESKTOP_PATH_TO_MISSION;
+	await click(page, play[0], play[1]);
+	await click(page, menu[0], menu[1]);
+	const listed = await page.screenshot({ clip: MISSION_PANEL_AREA });
+	await capture(page, 'tutoriel-page');
+	await click(page, card[0], card[1]);
+	await page.waitForTimeout(1500);
+	const playing = await page.screenshot({ clip: MISSION_PANEL_AREA });
+	await capture(page, 'tutoriel-mission');
+	const panel = await differingPixels(page, listed, playing);
+	expect('tutoriel: le panneau de mission est affiche', panel > 4000, panel);
+	const before = await page.screenshot();
+	await page.keyboard.press('Escape', { delay: 150 });
+	await page.waitForTimeout(900);
+	await capture(page, 'tutoriel-pause');
+	const paused = await differingPixels(page, before, await page.screenshot());
+	expect('tutoriel: Echap ouvre la pause', paused > 20000, paused);
+	expect('tutoriel: aucune erreur de page', errors.length === 0, errors);
 	await context.close();
 }
 
