@@ -13,6 +13,7 @@ const IPHONE =
 
 const STATE: DiagnosticState = {
 	window: { width: 785, height: 390 },
+	outer: { width: 844, height: 390 },
 	screen: { width: 390, height: 844 },
 	visual: { width: 785, height: 390, scale: 1.2345 },
 	scroll: { x: 0, y: 12.4 },
@@ -22,6 +23,7 @@ const STATE: DiagnosticState = {
 	insets: [59, 0, 0, 21],
 	covers: true,
 	lost: false,
+	band: { left: 59, right: 0 },
 	repairs: 2,
 	touch: { x: 700, y: 300, target: 'CANVAS' },
 	browser: 'iOS 18.1.1 CriOS 131.0.6778.73'
@@ -50,6 +52,7 @@ describe('diagnosticLines', () => {
 	it('lists every measure on its own line', () => {
 		expect(diagnosticLines(STATE)).toEqual([
 			'fenêtre 785x390',
+			'fenêtre externe 844x390',
 			'écran 390x844',
 			'vue visible 785x390 x 1.23',
 			'défilement 0,12',
@@ -59,6 +62,7 @@ describe('diagnosticLines', () => {
 			'marges 59,0,0,21',
 			'couvre oui',
 			'îlot perdu non, réparations 2',
+			'bande 59,0',
 			'dernier toucher 700,300',
 			'cible CANVAS',
 			'navigateur iOS 18.1.1 CriOS 131.0.6778.73'

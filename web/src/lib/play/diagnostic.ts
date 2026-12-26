@@ -13,6 +13,7 @@ export type TouchMark = {
 
 export type DiagnosticState = {
 	window: Size;
+	outer: Size;
 	screen: Size;
 	visual: Size & { scale: number };
 	scroll: { x: number; y: number };
@@ -22,6 +23,7 @@ export type DiagnosticState = {
 	insets: SafeArea;
 	covers: boolean;
 	lost: boolean;
+	band: { left: number; right: number };
 	repairs: number;
 	touch: { x: number; y: number; target: string } | undefined;
 	browser: string;
@@ -52,6 +54,7 @@ const yesNo = (value: boolean) => (value ? 'oui' : 'non');
 export function diagnosticLines(state: DiagnosticState): string[] {
 	return [
 		`fenêtre ${size(state.window)}`,
+		`fenêtre externe ${size(state.outer)}`,
 		`écran ${size(state.screen)}`,
 		`vue visible ${size(state.visual)} x ${Math.round(state.visual.scale * 100) / 100}`,
 		`défilement ${point(state.scroll)}`,
@@ -61,6 +64,7 @@ export function diagnosticLines(state: DiagnosticState): string[] {
 		`marges ${state.insets.join(',')}`,
 		`couvre ${yesNo(state.covers)}`,
 		`îlot perdu ${yesNo(state.lost)}, réparations ${state.repairs}`,
+		`bande ${state.band.left},${state.band.right}`,
 		`dernier toucher ${state.touch ? point(state.touch) : 'aucun'}`,
 		`cible ${state.touch?.target ?? 'aucune'}`,
 		`navigateur ${state.browser}`
