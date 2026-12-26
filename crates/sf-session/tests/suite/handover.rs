@@ -210,6 +210,46 @@ fn passing_the_pen_does_not_renew_the_patience_of_the_host() {
 }
 
 #[test]
+fn a_worn_out_writer_gets_the_pen_back_at_its_next_turn() {
+    let settings = GameSettings {
+        turn_seconds: 30,
+        ..settings()
+    };
+    let mut rig = Rig::new(settings.clone());
+    let mut raw = rig.start_match_with_raw(0, &settings);
+    for _ in 0..WAIT_LIMIT {
+        if rig.host.game().unwrap().active_player() == Some(1) {
+            break;
+        }
+        slow_tick(&mut rig, &mut raw);
+    }
+    until_taken_over(&mut rig, &mut raw, slow_tick);
+    for _ in 0..WAIT_LIMIT {
+        if !raw.leads(1) {
+            break;
+        }
+        following_tick(&mut rig, &mut raw);
+    }
+    for _ in 0..WAIT_LIMIT {
+        if rig.host.game().unwrap().active_player() != Some(1) {
+            break;
+        }
+        following_tick(&mut rig, &mut raw);
+        raw.collect();
+        assert!(!raw.leads(1), "tick {}", host_tick(&rig));
+    }
+    assert_ne!(rig.host.game().unwrap().active_player(), Some(1));
+    assert_eq!(rig.host.takeovers(), 1);
+    for _ in 0..WAIT_LIMIT {
+        if raw.leads(1) {
+            return;
+        }
+        following_tick(&mut rig, &mut raw);
+    }
+    panic!("the host never gave the pen back");
+}
+
+#[test]
 fn a_cut_writer_comes_back_and_agrees() {
     let mut rig = Rig::new(settings());
     rig.start_match(2);
