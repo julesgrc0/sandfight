@@ -7,6 +7,7 @@ mod ios;
 mod mobile;
 mod net_stress;
 mod package;
+mod perf;
 mod pipeline;
 mod profile;
 mod resident;
@@ -40,6 +41,7 @@ fn main() -> anyhow::Result<()> {
         Command::WebWatch => watch::run(),
         Command::BenchDev { write } => bench_dev::run(write),
         Command::NetStress { options } => net_stress::run(&options),
+        Command::PerfCheck { update } => perf::check(update),
         Command::Sheets => run::sheets(),
         Command::Package => package::package(),
         Command::Site { release } => site::build(release),
