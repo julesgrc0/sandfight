@@ -265,16 +265,54 @@ pub fn target_frame(rect: &Rect, labels: &[Rect], gap: i32) -> Rect {
     let Some(label) = own else {
         return *rect;
     };
-    let left = rect.x.min(label.x - gap);
-    let top = rect.y.min(label.y - gap);
-    let right = (rect.x + rect.w).max(label.x + label.w + gap);
-    let bottom = (rect.y + rect.h).max(label.y + label.h + gap);
+    union(
+        rect,
+        &Rect {
+            x: label.x - gap,
+            y: label.y - gap,
+            w: label.w + 2 * gap,
+            h: label.h + 2 * gap,
+        },
+    )
+}
+
+fn union(first: &Rect, second: &Rect) -> Rect {
+    let left = first.x.min(second.x);
+    let top = first.y.min(second.y);
+    let right = (first.x + first.w).max(second.x + second.w);
+    let bottom = (first.y + first.h).max(second.y + second.h);
     Rect {
         x: left,
         y: top,
         w: right - left,
         h: bottom - top,
     }
+}
+
+pub fn shared_frames(mut frames: Vec<Rect>, icon: i32) -> Vec<Rect> {
+    let reach = |frame: &Rect| {
+        if frame.w >= icon {
+            return *frame;
+        }
+        Rect {
+            x: frame.x + frame.w / 2 - icon / 2,
+            w: icon,
+            ..*frame
+        }
+    };
+    let mut first = 0;
+    while first < frames.len() {
+        let near = reach(&frames[first]);
+        match (first + 1..frames.len()).find(|&next| near.intersects(&reach(&frames[next]))) {
+            Some(next) => {
+                let other = frames.remove(next);
+                frames[first] = union(&frames[first], &other);
+                first = 0;
+            }
+            None => first += 1,
+        }
+    }
+    frames
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -960,6 +998,54 @@ mod tests {
                 h: 126,
             }
         );
+    }
+
+    fn frame(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn frames_that_stand_apart_stay_as_they_are() {
+        let apart = vec![frame(0, 0, 40, 60), frame(100, 0, 40, 60)];
+        assert_eq!(shared_frames(apart.clone(), 32), apart);
+        assert_eq!(shared_frames(Vec::new(), 32), Vec::new());
+    }
+
+    #[test]
+    fn three_neighbours_share_one_frame() {
+        let near = vec![
+            frame(0, 0, 40, 60),
+            frame(30, 10, 40, 60),
+            frame(60, 0, 40, 60),
+        ];
+        assert_eq!(shared_frames(near, 32), vec![frame(0, 0, 100, 70)]);
+    }
+
+    #[test]
+    fn a_union_takes_in_the_frames_it_reaches() {
+        let chain = vec![
+            frame(0, 0, 40, 40),
+            frame(300, 0, 40, 40),
+            frame(50, 50, 40, 40),
+            frame(30, 30, 30, 30),
+        ];
+        assert_eq!(
+            shared_frames(chain, 32),
+            vec![frame(0, 0, 90, 90), frame(300, 0, 40, 40)]
+        );
+        let grown = vec![
+            frame(0, 100, 40, 40),
+            frame(100, 0, 40, 40),
+            frame(30, 0, 80, 110),
+        ];
+        assert_eq!(shared_frames(grown, 32), vec![frame(0, 0, 140, 140)]);
+    }
+
+    #[test]
+    fn frames_whose_icons_would_touch_share_one_frame() {
+        let narrow = vec![frame(0, 0, 20, 40), frame(28, 0, 20, 40)];
+        assert_eq!(shared_frames(narrow.clone(), 20), narrow);
+        assert_eq!(shared_frames(narrow, 32), vec![frame(0, 0, 48, 40)]);
     }
 
     #[test]

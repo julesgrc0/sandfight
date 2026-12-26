@@ -167,13 +167,14 @@ mod tests {
     use crate::key_names::KeyNames;
     use crate::layout::{Insets, ui_scale};
     use crate::mission_layout::{
-        BOB, MARK_GAP, MARK_ICON, MARK_MARGIN, mark_rect, mark_slot, target_frame,
+        BOB, MARK_GAP, MARK_ICON, MARK_MARGIN, mark_rect, mark_slot, shared_frames, target_frame,
     };
     use crate::setup_layout::TEST_SCREENS;
     use crate::stage_camera::{chosen_room, core_of};
     use crate::widget_style::border;
     use sf_assets::{Catalog, Font, SpriteId};
     use sf_game::WeaponKind;
+    use sf_game::tutorial::MarkKind;
 
     #[test]
     fn every_mission_keeps_its_core_in_sight_when_it_fits() {
@@ -239,7 +240,7 @@ mod tests {
     }
 
     #[test]
-    fn every_target_mark_leaves_the_health_of_its_target_readable() {
+    fn target_marks_leave_the_health_of_every_target_readable() {
         let font = Font::load();
         let catalog = Catalog::load();
         let sprite = catalog.sprite(SpriteId::UnitIdle);
@@ -296,60 +297,80 @@ mod tests {
                         .flatten()
                         .collect();
                     let pupil = course.pupil().id;
-                    for unit in course.game().units() {
-                        if unit.id == pupil || !unit.alive {
-                            continue;
-                        }
-                        let body = unit.rect();
-                        let center_x = (body.min_x + body.max_x + 1) / 2;
-                        let origin = camera.cell_to_screen(
-                            (center_x - sprite_width / 2, body.max_y + 1 - sprite_height),
-                            screen,
-                        );
-                        let number = unit.hp.to_string();
-                        let size = (measure(&number), font.height() as i32 * scale);
-                        let rect = mark_rect(&camera, screen, body, MARK_MARGIN);
-                        let canopy_top = origin.1 - (canopy as f32 * zoom).round() as i32;
-                        for lifted in [None, Some(canopy_top)] {
+                    let marks = course.marks();
+                    let aimed: Vec<_> = course
+                        .game()
+                        .units()
+                        .iter()
+                        .filter(|unit| unit.id != pupil && unit.alive)
+                        .filter(|unit| {
+                            marks.is_empty()
+                                || marks.iter().any(|mark| {
+                                    mark.kind == MarkKind::Target && mark.area == unit.rect()
+                                })
+                        })
+                        .collect();
+                    let canopy_rise = (canopy as f32 * zoom).round() as i32;
+                    for lifted in [false, true] {
+                        let mut labels = Vec::new();
+                        let mut frames = Vec::new();
+                        for unit in &aimed {
+                            let body = unit.rect();
+                            let center_x = (body.min_x + body.max_x + 1) / 2;
+                            let origin = camera.cell_to_screen(
+                                (center_x - sprite_width / 2, body.max_y + 1 - sprite_height),
+                                screen,
+                            );
+                            let number = unit.hp.to_string();
+                            let size = (measure(&number), font.height() as i32 * scale);
                             let label = outlined(
                                 hp_label_rect(
                                     origin,
                                     (sprite_width as f32 * zoom).round() as i32,
-                                    lifted,
+                                    lifted.then_some(origin.1 - canopy_rise),
                                     size,
                                     gap,
                                 ),
                                 scale,
                             );
-                            let framed = target_frame(&rect, &[label], border(scale));
-                            let inside = Rect {
-                                x: framed.x + border(scale),
-                                y: framed.y + border(scale),
-                                w: framed.w - 2 * border(scale),
-                                h: framed.h - 2 * border(scale),
-                            };
-                            let covered = label.x < inside.x
-                                || label.y < inside.y
-                                || label.x + label.w > inside.x + inside.w
-                                || label.y + label.h > inside.y + inside.h;
-                            let slot = mark_slot(
-                                &framed,
-                                &taken,
-                                &framing.safe.area,
-                                MARK_ICON * scale,
-                                MARK_GAP * scale,
-                            );
-                            let touched = (-BOB * scale..=BOB * scale)
-                                .any(|bob| slot.shifted(0, bob).intersects(&label));
+                            let rect = mark_rect(&camera, screen, body, MARK_MARGIN);
+                            labels.push(label);
+                            frames.push(target_frame(&rect, &[label], border(scale)));
+                        }
+                        let groups = shared_frames(frames, MARK_ICON * scale);
+                        for label in &labels {
                             checked += 1;
-                            if covered || touched {
+                            let holding = groups
+                                .iter()
+                                .filter(|group| {
+                                    label.x >= group.x + border(scale)
+                                        && label.y >= group.y + border(scale)
+                                        && label.x + label.w <= group.x + group.w - border(scale)
+                                        && label.y + label.h <= group.y + group.h - border(scale)
+                                })
+                                .count();
+                            let reaching = groups
+                                .iter()
+                                .filter(|group| group.intersects(label))
+                                .count();
+                            let touched = groups.iter().any(|group| {
+                                let slot = mark_slot(
+                                    group,
+                                    &taken,
+                                    &framing.safe.area,
+                                    MARK_ICON * scale,
+                                    MARK_GAP * scale,
+                                );
+                                (-BOB * scale..=BOB * scale)
+                                    .any(|bob| slot.shifted(0, bob).intersects(label))
+                            });
+                            if holding != 1 || reaching != 1 || touched {
                                 crossed.push((
                                     screen,
                                     touch.is_some(),
                                     weapon,
-                                    framed,
-                                    label,
-                                    slot,
+                                    *label,
+                                    groups.clone(),
                                 ));
                             }
                         }
