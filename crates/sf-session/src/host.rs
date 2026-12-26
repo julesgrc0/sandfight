@@ -153,7 +153,7 @@ impl<T: Transport> HostSession<T> {
         let writer = timeline.writer();
         if writer != HOST_INDEX {
             if self.is_reachable(writer) {
-                if timeline.idle() < PATIENCE_TICKS {
+                if timeline.idle() < PATIENCE_TICKS && !timeline.overstays() {
                     return;
                 }
                 self.dismiss(writer);

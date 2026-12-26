@@ -10,6 +10,7 @@ const FIRST_HEAD_START: u64 = 15;
 const HEAD_START_MARGIN: u64 = 2;
 const MAX_HEAD_START: u64 = 36;
 const MAX_OVERTIME: u64 = 60;
+const MAX_DELAY: u64 = 900;
 const NOTICED_WAIT: u64 = 30;
 const STALL_NS: u64 = 50_000_000;
 
@@ -25,6 +26,7 @@ pub(crate) struct Timeline {
     played: u64,
     conductor: u8,
     overtime: u64,
+    delay: u64,
     departed: Vec<u8>,
     pace: Pace,
     input: TickInput,
@@ -45,6 +47,7 @@ impl Timeline {
             played: start,
             conductor: writer,
             overtime: 0,
+            delay: 0,
             departed,
             pace: Pace::default(),
             input: TickInput::default(),
@@ -118,7 +121,8 @@ impl Timeline {
     }
 
     pub(crate) fn overstays(&self) -> bool {
-        self.overtime > MAX_OVERTIME && self.writer() == self.conductor
+        let dawdles = self.conductor != HOST_INDEX && self.delay > MAX_DELAY;
+        (dawdles || self.overtime > MAX_OVERTIME) && self.writer() == self.conductor
     }
 
     pub(crate) fn waiting_for(&self) -> Option<u8> {
@@ -171,6 +175,7 @@ impl Timeline {
     }
 
     pub(crate) fn count_tick(&mut self) {
+        self.delay += 1;
         if std::mem::take(&mut self.advanced) {
             self.idle = 0;
             self.close_stall();
@@ -268,6 +273,7 @@ impl Timeline {
                 Beat::Lead(player) => {
                     if player != self.conductor {
                         self.overtime = 0;
+                        self.delay = 0;
                     }
                     self.conductor = player;
                     self.pace = Pace::default();
@@ -284,6 +290,7 @@ impl Timeline {
             self.game.step(&TickInput::default());
         }
         self.advanced = true;
+        self.delay = self.delay.saturating_sub(1);
         let relieved = self.conductor == HOST_INDEX || self.conductor == self.wanted_writer();
         self.overtime = if relieved { 0 } else { self.overtime + 1 };
         if !self.is_my_turn() {

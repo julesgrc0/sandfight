@@ -111,6 +111,43 @@ fn a_reachable_writer_that_stops_loses_the_pen() {
     assert!(advanced >= 250, "{advanced}");
 }
 
+fn slow_tick(rig: &mut Rig, raw: &mut RawPeer) {
+    if rig.now % 1_600 == 100 {
+        writing_tick(rig, raw);
+    } else {
+        following_tick(rig, raw);
+    }
+}
+
+#[test]
+fn a_writer_that_dawdles_loses_the_pen() {
+    let (mut rig, mut raw) = raw_room();
+    until_taken_over(&mut rig, &mut raw, slow_tick);
+}
+
+#[test]
+fn a_slightly_slow_writer_keeps_the_pen() {
+    let (mut rig, mut raw) = raw_room();
+    let mut actor = None;
+    let mut action_ticks = 0u32;
+    for tick in 0..2_000u32 {
+        if tick % 4 == 3 {
+            following_tick(&mut rig, &mut raw);
+        } else {
+            writing_tick(&mut rig, &mut raw);
+        }
+        let game = rig.host.game().unwrap();
+        if game.phase() == Phase::Action {
+            assert_eq!(rig.host.takeovers(), 0, "tick {tick}");
+            actor = game.active_player();
+            action_ticks += 1;
+        } else if actor == Some(1) {
+            break;
+        }
+    }
+    assert!(action_ticks >= 600, "{action_ticks}");
+}
+
 #[test]
 fn a_cut_writer_comes_back_and_agrees() {
     let mut rig = Rig::new(settings());

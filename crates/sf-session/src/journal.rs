@@ -89,7 +89,7 @@ impl Journal {
         for run in runs {
             for _ in 0..run.count {
                 if at == self.end() {
-                    if self.beats.len() == MAX_HELD_BEATS {
+                    if self.beats.len() >= MAX_HELD_BEATS {
                         return Merge::Agreed(at);
                     }
                     if !allowed(self.writer, &run.beat) {
