@@ -246,6 +246,7 @@ pub fn set_frame_divisor(divisor: i32) {
 }
 
 pub fn start(app: App) {
+    canvas_css_size();
     let web = Box::into_raw(Box::new(WebLoop {
         app,
         resize: ResizeGate::default(),
