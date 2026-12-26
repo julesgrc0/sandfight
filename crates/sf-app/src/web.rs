@@ -28,11 +28,7 @@ unsafe extern "C" {
     fn sf_text_show(fields: *const c_char);
     fn sf_text_hide();
     fn sf_text_read(buffer: *mut u8, capacity: c_int) -> c_int;
-    fn emscripten_get_element_css_size(
-        target: *const c_char,
-        width: *mut f64,
-        height: *mut f64,
-    ) -> c_int;
+    fn sf_canvas_size(size: *mut f64) -> c_int;
     fn emscripten_set_main_loop_timing(mode: c_int, value: c_int) -> c_int;
     fn emscripten_set_main_loop_arg(
         func: unsafe extern "C" fn(*mut c_void),
@@ -229,11 +225,9 @@ pub fn keyboard_declared() -> bool {
 }
 
 pub fn canvas_css_size() -> Option<(f64, f64)> {
-    let mut width = 0.0;
-    let mut height = 0.0;
-    let status =
-        unsafe { emscripten_get_element_css_size(c"#canvas".as_ptr(), &mut width, &mut height) };
-    (status == 0).then_some((width, height))
+    let mut size = [0.0_f64; 2];
+    let known = unsafe { sf_canvas_size(size.as_mut_ptr()) };
+    (known != 0).then_some((size[0], size[1]))
 }
 
 fn follow_canvas_size(web: &mut WebLoop) {

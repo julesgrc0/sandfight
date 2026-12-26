@@ -4,7 +4,7 @@ import { chromium, type CDPSession, type Page } from 'playwright';
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
 
 const groups = [
-	[desktopWheel, phoneKeyboard, phoneUpright, barsUpright],
+	[desktopWheel, phoneKeyboard, phoneUpright, barsUpright, gamepad],
 	[phoneLifts, padUpright, desktopRelease, desktop, nearlySquare],
 	[
 		diagnosticMode,
@@ -89,6 +89,9 @@ type Probe = Window & {
 	__moves?: boolean[];
 	__lifted?: string[];
 	__viewport?: number[];
+	__padReads?: number;
+	__pad?: { buttons: { pressed: boolean; touched: boolean; value: number }[]; timestamp: number };
+	__plugged?: boolean;
 };
 
 type Area = { x: number; y: number; width: number; height: number };
@@ -145,6 +148,9 @@ const DESKTOP_PATH_TO_LESSON = [
 const LESSON_VIEWPORT = { width: 960, height: 600 };
 const TERRAIN_AREA = { x: 490, y: 230, width: 370, height: 250 };
 const DRAG_FROM = { x: 910, y: 350 };
+const MENU_PANEL = { x: 440, y: 230, width: 400, height: 260 };
+const PAD_CROSS = 0;
+const PAD_DOWN = 13;
 const DRAG_TO = { x: 910, y: 250 };
 const OUTSIDE = { x: 930, y: 560 };
 const MOVE_AFTER = { x: 910, y: 300 };
@@ -444,6 +450,104 @@ async function touch(page: Page, session: CDPSession, x: number, y: number) {
 	await page.waitForTimeout(150);
 	await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 	await page.waitForTimeout(900);
+}
+
+function fakeGamepad(plugged: boolean) {
+	const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+	const pad = {
+		id: 'manette e2e',
+		index: 0,
+		connected: true,
+		mapping: 'standard',
+		axes: [0, 0, 0, 0],
+		buttons,
+		timestamp: 0
+	};
+	const probe = window as Probe;
+	probe.__padReads = 0;
+	probe.__pad = pad;
+	probe.__plugged = plugged;
+	navigator.getGamepads = () => {
+		probe.__padReads = (probe.__padReads ?? 0) + 1;
+		return [probe.__plugged ? (pad as unknown as Gamepad) : null];
+	};
+}
+
+async function plugGamepad(page: Page, plugged: boolean) {
+	await page.evaluate((connected) => {
+		const probe = window as Probe;
+		probe.__plugged = connected;
+		const event = new Event(connected ? 'gamepadconnected' : 'gamepaddisconnected');
+		Object.defineProperty(event, 'gamepad', { value: probe.__pad });
+		window.dispatchEvent(event);
+	}, plugged);
+	await page.waitForTimeout(500);
+}
+
+async function padButton(page: Page, index: number, pressed: boolean) {
+	await page.evaluate(
+		([button, down]) => {
+			const pad = (window as Probe).__pad!;
+			const value = down ? 1 : 0;
+			pad.buttons[Number(button)] = { pressed: Boolean(down), touched: Boolean(down), value };
+			pad.timestamp += 1;
+		},
+		[index, pressed ? 1 : 0]
+	);
+	await page.waitForTimeout(pressed ? 200 : 900);
+}
+
+async function padReadsOver(page: Page, frames: number): Promise<number> {
+	return page.evaluate(async (count) => {
+		const probe = window as Probe;
+		const before = probe.__padReads ?? 0;
+		for (let frame = 0; frame < count; frame += 1) {
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		}
+		return (probe.__padReads ?? 0) - before;
+	}, frames);
+}
+
+async function gamepad() {
+	for (const already of [false, true]) {
+		const label = already ? 'manette deja branchee' : 'manette';
+		const context = await browser.newContext({
+			viewport: { width: 1280, height: 720 },
+			serviceWorkers: 'block'
+		});
+		await context.addInitScript(fakeGamepad, already);
+		const page = await context.newPage();
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await loaded(page);
+		if (!already) {
+			await padReadsOver(page, 60);
+			const idle = await page.evaluate(() => (window as Probe).__padReads ?? 0);
+			expect(`${label}: sans manette, 2 lectures au plus`, idle <= 2, idle);
+		}
+		const panel = () => page.screenshot({ clip: MENU_PANEL });
+		const menu = await panel();
+		await plugGamepad(page, true);
+		for (let press = 0; press < 2; press += 1) {
+			await padButton(page, PAD_CROSS, true);
+			await padButton(page, PAD_CROSS, false);
+		}
+		const opened = await differingPixels(page, menu, await panel());
+		expect(`${label}: Croix change l'ecran du menu`, opened > 5000, opened);
+		const rest = await panel();
+		await padButton(page, PAD_DOWN, true);
+		const moved = await differingPixels(page, rest, await panel());
+		expect(`${label}: la croix directionnelle deplace le choix`, moved > 1000, moved);
+		await plugGamepad(page, false);
+		const reads = await padReadsOver(page, 60);
+		expect(`${label}: debranchee, plus de lecture`, reads === 0, reads);
+		const released = await panel();
+		await page.waitForTimeout(900);
+		const repeated = await differingPixels(page, released, await panel());
+		expect(`${label}: debranchee, aucune touche tenue`, repeated === 0, repeated);
+		expect(`${label}: aucune erreur de page`, errors.length === 0, errors);
+		await context.close();
+	}
 }
 
 async function loaded(page: Page, path = '/play') {
