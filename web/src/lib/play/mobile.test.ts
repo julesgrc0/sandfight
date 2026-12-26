@@ -1,8 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
 	GAME_VIEWPORT,
 	PORTRAIT_QUERY,
 	blockPageGestures,
+	COVER_HOLD,
+	COVER_SETTLE,
 	coverLost,
 	createCoverGuard,
 	createFullscreenKeeper,
@@ -188,57 +190,153 @@ describe('coverLost', () => {
 });
 
 describe('renewCover', () => {
-	function setup(content: string) {
-		const meta = { content };
-		const queued: (() => void)[] = [];
-		renewCover(meta, (run) => queued.push(run));
-		return { meta, queued };
-	}
-
-	it('drops the cover, then puts it back on the next frame', () => {
-		const { meta, queued } = setup(GAME_VIEWPORT);
+	it('drops the cover until the returned function puts it back', () => {
+		const meta = { content: GAME_VIEWPORT };
+		const restore = renewCover(meta);
 		expect(meta.content).not.toContain('viewport-fit');
 		expect(meta.content).toContain('user-scalable=no');
-		expect(queued).toHaveLength(1);
-		queued[0]();
+		restore();
 		expect(meta.content).toBe(GAME_VIEWPORT);
 	});
 
 	it('does not restore over a content changed in between', () => {
-		const { meta, queued } = setup(GAME_VIEWPORT);
+		const meta = { content: GAME_VIEWPORT };
+		const restore = renewCover(meta);
 		meta.content = 'width=device-width';
-		queued[0]();
+		restore();
 		expect(meta.content).toBe('width=device-width');
 	});
 
 	it('does nothing without a cover to renew', () => {
-		const { meta, queued } = setup('width=device-width, initial-scale=1');
+		const meta = { content: 'width=device-width, initial-scale=1' };
+		const restore = renewCover(meta);
 		expect(meta.content).toBe('width=device-width, initial-scale=1');
-		expect(queued).toHaveLength(0);
+		restore();
+		expect(meta.content).toBe('width=device-width, initial-scale=1');
 	});
 });
 
 describe('createCoverGuard', () => {
 	const covered = { ...LOST, innerWidth: 844 };
 
-	it('gives up after three tries', () => {
-		const renew = vi.fn();
-		const guard = createCoverGuard(renew);
-		for (let i = 0; i < 5; i += 1) guard.check(LOST);
-		expect(renew).toHaveBeenCalledTimes(3);
+	beforeEach(() => {
+		vi.useFakeTimers();
 	});
 
-	it('starts over once covered again or after a turn', () => {
-		const renew = vi.fn();
-		const guard = createCoverGuard(renew);
-		for (let i = 0; i < 4; i += 1) guard.check(LOST);
-		guard.check(covered);
+	afterEach(() => {
+		vi.useRealTimers();
+	});
+
+	function setup(start = LOST) {
+		const page = { view: start };
+		const restore = vi.fn();
+		const read = vi.fn(() => page.view);
+		const renew = vi.fn(() => restore);
+		const guard = createCoverGuard({ read, renew });
+		return { page, read, renew, restore, guard };
+	}
+
+	it('waits for the page to settle before one read', () => {
+		const { guard, read } = setup(covered);
+		for (let i = 0; i < 20; i += 1) {
+			guard.request();
+			vi.advanceTimersByTime(10);
+		}
+		vi.advanceTimersByTime(COVER_SETTLE - 11);
+		expect(read).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(read).toHaveBeenCalledOnce();
+	});
+
+	it('leaves alone safe areas that arrive late', () => {
+		const { guard, page, renew } = setup();
+		guard.request();
+		vi.advanceTimersByTime(COVER_SETTLE - 1);
+		page.view = { ...LOST, insets: [59, 0, 0, 0] };
+		vi.advanceTimersByTime(10 * COVER_SETTLE);
+		expect(renew).not.toHaveBeenCalled();
+	});
+
+	it('does nothing without a view to read', () => {
+		const renew = vi.fn(() => () => {});
+		const guard = createCoverGuard({ read: () => undefined, renew });
+		guard.request();
+		vi.advanceTimersByTime(10 * COVER_SETTLE);
+		expect(renew).not.toHaveBeenCalled();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('holds the cover away, then gives up after three tries', () => {
+		const { guard, renew, restore } = setup();
+		guard.request();
+		vi.advanceTimersByTime(COVER_SETTLE);
+		expect(renew).toHaveBeenCalledOnce();
+		vi.advanceTimersByTime(COVER_HOLD - 1);
+		expect(restore).not.toHaveBeenCalled();
+		vi.advanceTimersByTime(1);
+		expect(restore).toHaveBeenCalledOnce();
+		vi.advanceTimersByTime(10 * (COVER_SETTLE + COVER_HOLD));
 		expect(renew).toHaveBeenCalledTimes(3);
-		for (let i = 0; i < 4; i += 1) guard.check(LOST);
-		expect(renew).toHaveBeenCalledTimes(6);
+		expect(restore).toHaveBeenCalledTimes(3);
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('stops at the first try that covers the page', () => {
+		const { guard, page, renew } = setup();
+		guard.request();
+		vi.advanceTimersByTime(COVER_SETTLE);
+		page.view = covered;
+		vi.advanceTimersByTime(10 * COVER_SETTLE);
+		expect(renew).toHaveBeenCalledOnce();
+	});
+
+	it('ignores requests while the cover is away', () => {
+		const { guard, read, renew, restore } = setup();
+		guard.request();
+		vi.advanceTimersByTime(COVER_SETTLE);
+		guard.request();
+		vi.advanceTimersByTime(COVER_HOLD);
+		expect(restore).toHaveBeenCalledOnce();
+		vi.advanceTimersByTime(COVER_SETTLE - 1);
+		expect(read).toHaveBeenCalledOnce();
+		expect(renew).toHaveBeenCalledOnce();
+	});
+
+	it('gives three tries again after a reset or a covered page', () => {
+		const { guard, page, renew } = setup();
+		const run = () => {
+			guard.request();
+			vi.advanceTimersByTime(10 * (COVER_SETTLE + COVER_HOLD));
+		};
+		run();
+		run();
+		expect(renew).toHaveBeenCalledTimes(3);
 		guard.reset();
-		guard.check(LOST);
-		expect(renew).toHaveBeenCalledTimes(7);
+		run();
+		expect(renew).toHaveBeenCalledTimes(6);
+		page.view = covered;
+		run();
+		page.view = LOST;
+		run();
+		expect(renew).toHaveBeenCalledTimes(9);
+	});
+
+	it('puts the cover back and drops its timers when removed', () => {
+		const { guard, restore } = setup();
+		guard.request();
+		vi.advanceTimersByTime(COVER_SETTLE);
+		guard.remove();
+		expect(restore).toHaveBeenCalledOnce();
+		expect(vi.getTimerCount()).toBe(0);
+	});
+
+	it('drops a pending check when removed', () => {
+		const { guard, read, restore } = setup();
+		guard.request();
+		guard.remove();
+		expect(vi.getTimerCount()).toBe(0);
+		expect(read).not.toHaveBeenCalled();
+		expect(restore).not.toHaveBeenCalled();
 	});
 });
 

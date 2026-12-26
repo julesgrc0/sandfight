@@ -9,8 +9,8 @@ import {
 	turnTransform
 } from './quarter-turn';
 
-const TURN = { across: 390, squash: 1 };
-const BARS = { across: 390, squash: 664 / 844 };
+const TURN = { across: 390, scale: 1 };
+const BARS = { across: 390, scale: 2 / 3 };
 
 const point = (clientX: number, clientY: number, scrollX = 0, scrollY = 0) => ({
 	clientX,
@@ -42,8 +42,8 @@ describe('turnTransform', () => {
 		expect(turnTransform(TURN)).toBe('matrix(0, 1, -1, 0, 390, 0)');
 	});
 
-	it('squashes the length of the game into the page', () => {
-		expect(turnTransform({ across: 390, squash: 0.5 })).toBe('matrix(0, 0.5, -1, 0, 390, 0)');
+	it('scales both axes of the game into the page', () => {
+		expect(turnTransform({ across: 390, scale: 0.5 })).toBe('matrix(0, 0.5, -0.5, 0, 390, 0)');
 	});
 });
 
@@ -72,12 +72,12 @@ describe('turnPoint', () => {
 		});
 	});
 
-	it('unsquashes the length of the game', () => {
+	it('unscales both axes of the game', () => {
 		const { clientX, clientY, pageX, pageY } = turnPoint(point(100, 332, 7, 11), BARS);
-		expect(clientX).toBeCloseTo(422);
-		expect(clientY).toBe(290);
-		expect(pageX).toBeCloseTo(429);
-		expect(pageY).toBe(301);
+		expect(clientX).toBeCloseTo(498);
+		expect(clientY).toBeCloseTo(435);
+		expect(pageX).toBeCloseTo(505);
+		expect(pageY).toBeCloseTo(446);
 	});
 });
 
@@ -106,8 +106,8 @@ describe('turnBox', () => {
 		const game = turnBox(box, BARS);
 		expect(game.x).toBeCloseTo(0);
 		expect(game.y).toBeCloseTo(0);
-		expect(game.width).toBeCloseTo(844);
-		expect(game.height).toBeCloseTo(390);
+		expect(game.width).toBeCloseTo(996);
+		expect(game.height).toBeCloseTo(585);
 	});
 });
 
@@ -116,8 +116,8 @@ describe('turnSafeArea', () => {
 		expect(turnSafeArea([21, 59, 0, 34], 1)).toEqual([59, 0, 34, 21]);
 	});
 
-	it('gives the lengthwise insets in game pixels', () => {
-		expect(turnSafeArea([21, 59, 0, 34], 0.5)).toEqual([118, 0, 68, 21]);
+	it('gives the insets in game pixels', () => {
+		expect(turnSafeArea([21, 59, 0, 34], 0.5)).toEqual([118, 0, 68, 42]);
 	});
 });
 
@@ -130,8 +130,8 @@ describe('raiseStage', () => {
 		expect(raiseStage(100, TURN)).toBe('translateX(-100px)');
 	});
 
-	it('lifts the screen distance in a squashed stage', () => {
-		expect(raiseStage(100, { across: 390, squash: 0.5 })).toBe('translateX(-200px)');
+	it('lifts the screen distance in a scaled stage', () => {
+		expect(raiseStage(100, { across: 390, scale: 0.5 })).toBe('translateX(-200px)');
 	});
 });
 
