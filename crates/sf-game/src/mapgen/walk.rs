@@ -1,10 +1,11 @@
 use super::caves::{Crumbs, is_firm};
+use super::landings::{Landings, NONE};
 use super::{Canvas, Terrain, soil_base};
 use crate::tuning::{
     GRAVITY, JUMP_BACK, JUMP_FORWARD, MAX_FALL_SPEED, MAX_STEP_UP, UNIT_HEIGHT, UNIT_WIDTH,
 };
 use crate::unit::{GRAB_MIN_ROWS, fly_through, impact_damage};
-use sf_core::{FxVec2, IVec2};
+use sf_core::{FxVec2, IRect, IVec2};
 use sf_sim::Material;
 
 const CLIMB_ROWS: i32 = 40;
@@ -13,6 +14,9 @@ const REACH: i32 = UNIT_WIDTH / 2;
 const TRAP_ROUNDS: usize = 24;
 const NEAR_ROWS: i32 = 8;
 const MOUTH_ROWS: i32 = 6;
+const READ_SIDE: i32 = REACH + 2;
+const READ_ABOVE: i32 = UNIT_HEIGHT + MAX_STEP_UP;
+const READ_BELOW: i32 = MAX_STEP_UP + 2;
 
 pub(super) type Cell = (i32, i32);
 
@@ -41,9 +45,9 @@ const MOVES: [Move; 6] = [
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Passage {
-    to: usize,
-    from: usize,
-    by: usize,
+    to: u32,
+    from: u32,
+    by: u8,
 }
 
 pub(super) struct Walk {
@@ -55,6 +59,7 @@ pub(super) struct Walk {
     outside: Vec<bool>,
     visits: Vec<u32>,
     round: u32,
+    heads: Vec<(u32, u32)>,
     starts: Vec<Cell>,
     passages: Vec<Passage>,
 }
@@ -107,49 +112,74 @@ fn wall_rows(canvas: &Canvas, (x, y): Cell, side: i32) -> i32 {
 
 impl Walk {
     pub(super) fn survey(canvas: &Canvas, terrain: &Terrain) -> Walk {
-        let (width, height) = (canvas.width(), canvas.height());
-        let size = (width * height) as usize;
-        let mut walk = Walk {
-            width,
-            height,
-            blocked: box_counts(canvas),
+        let mut landings = Landings::new(canvas.cells.len());
+        Walk::survey_with(canvas, terrain, &mut landings)
+    }
+
+    pub(super) fn survey_with(canvas: &Canvas, terrain: &Terrain, landings: &mut Landings) -> Walk {
+        let mut walk = Walk::blank(canvas, box_counts(canvas));
+        for index in (0..canvas.cells.len()).filter(|&index| canvas.cells[index] == Material::Lava)
+        {
+            walk.count(walk.cell(index), 1, 1);
+        }
+        walk.explore(canvas, terrain, landings);
+        walk
+    }
+
+    pub(super) fn resurvey(
+        &self,
+        canvas: &Canvas,
+        terrain: &Terrain,
+        landings: &mut Landings,
+    ) -> Walk {
+        let mut walk = Walk::blank(canvas, self.blocked.clone());
+        walk.explore(canvas, terrain, landings);
+        walk
+    }
+
+    fn blank(canvas: &Canvas, blocked: Vec<u8>) -> Walk {
+        let size = canvas.cells.len();
+        Walk {
+            width: canvas.width(),
+            height: canvas.height(),
+            blocked,
             reached: vec![false; size],
             safe: vec![false; size],
             outside: Vec::new(),
             visits: vec![0; size],
             round: 0,
+            heads: vec![(0, NONE); size],
             starts: Vec::new(),
             passages: Vec::new(),
-        };
-        for index in (0..size).filter(|&index| canvas.cells[index] == Material::Lava) {
-            walk.count(walk.cell(index), 1, 1);
         }
+    }
+
+    fn explore(&mut self, canvas: &Canvas, terrain: &Terrain, landings: &mut Landings) {
         let mouths = terrain.entrances.iter().map(|entrance| entrance.mouth);
         let works = terrain.works.iter().map(|work| work.galleries[0][0]);
-        walk.starts = mouths
+        self.starts = mouths
             .chain(works)
             .filter_map(|(x, y)| {
                 (y..=y + MOUTH_ROWS)
                     .map(|row| (x, row))
-                    .find(|&cell| walk.stands(canvas, cell))
+                    .find(|&cell| self.stands(canvas, cell))
             })
             .collect();
-        for x in REACH..width - REACH {
-            let ground = terrain.surface_at(x).min(height - 1);
+        for x in REACH..self.width - REACH {
+            let ground = terrain.surface_at(x).min(self.height - 1);
             for y in (ground - UNIT_HEIGHT).max(0)..=ground {
-                let index = walk.index((x, y));
-                walk.safe[index] = walk.stands(canvas, (x, y));
+                let index = self.index((x, y));
+                self.safe[index] = self.stands(canvas, (x, y));
             }
         }
-        for start in walk.starts.clone() {
-            let index = walk.index(start);
-            walk.reached[index] = true;
-            walk.safe[index] = true;
+        let starts = self.starts.clone();
+        for &start in &starts {
+            let index = self.index(start);
+            self.reached[index] = true;
+            self.safe[index] = true;
         }
-        walk.outside = walk.safe.clone();
-        let progress = walk.extend(canvas, &walk.starts.clone());
-        walk.passages = progress.passages;
-        walk
+        self.outside = self.safe.clone();
+        self.passages = self.extend(canvas, &starts, landings).passages;
     }
 
     pub(super) fn index(&self, (x, y): Cell) -> usize {
@@ -314,7 +344,27 @@ impl Walk {
         }
     }
 
-    pub(super) fn extend(&mut self, canvas: &Canvas, starts: &[Cell]) -> Progress {
+    fn land(&self, canvas: &Canvas, from: Cell) -> ([u32; 6], IRect) {
+        let mut seen = IRect::new(from.0, from.1, from.0, from.1);
+        let ends = MOVES.map(|chosen| {
+            self.perform(canvas, from, chosen, &mut |(x, y)| seen.include(x, y))
+                .map_or(NONE, |end| self.index(end) as u32)
+        });
+        let read = IRect::new(
+            seen.min_x - READ_SIDE,
+            seen.min_y - READ_ABOVE,
+            seen.max_x + READ_SIDE,
+            seen.max_y + READ_BELOW,
+        );
+        (ends, read)
+    }
+
+    pub(super) fn extend(
+        &mut self,
+        canvas: &Canvas,
+        starts: &[Cell],
+        landings: &mut Landings,
+    ) -> Progress {
         let mut progress = Progress::default();
         self.round += 1;
         let mut queue: Vec<usize> = starts.iter().map(|&start| self.index(start)).collect();
@@ -322,16 +372,37 @@ impl Walk {
             self.visits[start] = self.round;
         }
         let mut passages = Vec::new();
+        let mut links = Vec::new();
+        let mut stack = Vec::new();
         let mut head = 0;
         while head < queue.len() {
             let from = queue[head];
             head += 1;
-            for (by, &chosen) in MOVES.iter().enumerate() {
-                let Some(next) = self.perform(canvas, self.cell(from), chosen, &mut |_| {}) else {
+            let ends = landings.get(from).unwrap_or_else(|| {
+                let (ends, read) = self.land(canvas, self.cell(from));
+                landings.keep(from, ends, read);
+                ends
+            });
+            for (by, end) in (0..).zip(ends) {
+                if end == NONE {
                     continue;
-                };
-                let to = self.index(next);
-                passages.push(Passage { to, from, by });
+                }
+                let to = end as usize;
+                let (round, last) = self.heads[to];
+                if round == self.round {
+                    links.push(last);
+                } else {
+                    links.push(NONE);
+                    if self.safe[to] {
+                        stack.push(to);
+                    }
+                }
+                self.heads[to] = (self.round, passages.len() as u32);
+                passages.push(Passage {
+                    to: end,
+                    from: from as u32,
+                    by,
+                });
                 if !self.reached[to] {
                     self.reached[to] = true;
                     progress.reached.push(to);
@@ -342,20 +413,19 @@ impl Walk {
                 }
             }
         }
-        passages.sort_unstable();
-        let mut stack: Vec<usize> = passages
-            .iter()
-            .map(|passage| passage.to)
-            .filter(|&to| self.safe[to])
-            .collect();
-        stack.dedup();
         while let Some(to) = stack.pop() {
-            for from in arriving(&passages, to).map(|passage| passage.from) {
+            let (round, mut at) = self.heads[to];
+            if round != self.round {
+                continue;
+            }
+            while at != NONE {
+                let from = passages[at as usize].from as usize;
                 if !self.safe[from] {
                     self.safe[from] = true;
                     progress.safe.push(from);
                     stack.push(from);
                 }
+                at = links[at as usize];
             }
         }
         progress.passages = passages;
@@ -390,14 +460,16 @@ impl Walk {
             })
             .collect();
         leaving.sort_unstable();
-        for (passages, out) in [(&leaving, true), (&self.passages, false)] {
+        let mut incoming = self.passages.clone();
+        incoming.sort_unstable();
+        for (passages, out) in [(&leaving, true), (&incoming, false)] {
             let mut seen = vec![false; self.safe.len()];
             let mut queue: Vec<usize> = self.starts.iter().map(|&at| self.index(at)).collect();
             if !out {
                 queue.extend(
-                    self.passages
+                    incoming
                         .iter()
-                        .map(|passage| passage.to)
+                        .map(|passage| passage.to as usize)
                         .filter(|&to| self.outside[to]),
                 );
                 queue.sort_unstable();
@@ -411,11 +483,12 @@ impl Walk {
                 let at = queue[head];
                 head += 1;
                 for &Passage { to, from, by } in arriving(passages, at) {
-                    if !self.safe[from] || seen[from] {
+                    let next = from as usize;
+                    if !self.safe[next] || seen[next] {
                         continue;
                     }
-                    seen[from] = true;
-                    queue.push(from);
+                    seen[next] = true;
+                    queue.push(next);
                     essential.push(if out {
                         Passage {
                             to: from,
@@ -445,14 +518,15 @@ impl Walk {
             mark(start, start.1 + 1, Sweep::Walked);
         }
         for Passage { from, to, by } in self.essential() {
-            let sweep = match MOVES[by] {
+            let (from, to, chosen) = (from as usize, to as usize, MOVES[usize::from(by)]);
+            let sweep = match chosen {
                 Move::Step(_) => Sweep::Walked,
                 Move::Hop(_) | Move::Flip(_) => Sweep::Flown,
             };
             for end in [self.cell(from), self.cell(to)] {
                 mark(end, end.1 + 1, sweep);
             }
-            self.perform(canvas, self.cell(from), MOVES[by], &mut |cell| {
+            self.perform(canvas, self.cell(from), chosen, &mut |cell| {
                 mark(cell, cell.1, sweep)
             });
         }
@@ -461,23 +535,25 @@ impl Walk {
 }
 
 fn arriving(passages: &[Passage], to: usize) -> impl Iterator<Item = &Passage> {
-    let first = passages.partition_point(|passage| passage.to < to);
+    let first = passages.partition_point(|passage| (passage.to as usize) < to);
     passages[first..]
         .iter()
-        .take_while(move |passage| passage.to == to)
+        .take_while(move |passage| passage.to as usize == to)
 }
 
 pub(super) fn fill_traps(canvas: &mut Canvas, terrain: &Terrain) -> Walk {
     let soil = soil_base(canvas.height());
     let mut crumbs = Crumbs::new(canvas);
-    let mut walk = Walk::survey(canvas, terrain);
+    let mut landings = Landings::new(canvas.cells.len());
+    let mut walk = Walk::survey_with(canvas, terrain, &mut landings);
     for _ in 0..TRAP_ROUNDS {
         let traps = walk.traps();
         if traps.is_empty() {
             if !crumbs.drop_all(canvas) {
                 break;
             }
-            walk = Walk::survey(canvas, terrain);
+            landings.clear();
+            walk = Walk::survey_with(canvas, terrain, &mut landings);
             continue;
         }
         let passage = walk.passage(canvas);
@@ -494,8 +570,11 @@ pub(super) fn fill_traps(canvas: &mut Canvas, terrain: &Terrain) -> Walk {
                     } else {
                         Material::Rock
                     };
-                    filled |= canvas.get(x, y) == Material::Empty;
-                    canvas.set_if_empty(x, y, material);
+                    if canvas.get(x, y) == Material::Empty {
+                        filled = true;
+                        canvas.set(x, y, material);
+                        walk.update((x, y), Material::Empty, material);
+                    }
                 }
             }
             if !filled {
@@ -503,12 +582,20 @@ pub(super) fn fill_traps(canvas: &mut Canvas, terrain: &Terrain) -> Walk {
                     let index = walk.index((x, cy + 1));
                     let soft = matches!(canvas.cells[index], Material::Dirt | Material::Rock);
                     if soft && passage[index] == Sweep::Clear && !canvas.built[index] {
+                        let before = canvas.cells[index];
                         canvas.set(x, cy + 1, Material::Empty);
+                        walk.update((x, cy + 1), before, Material::Empty);
                     }
                 }
             }
+            landings.forget(IRect::new(
+                cx - REACH,
+                cy - UNIT_HEIGHT + 1,
+                cx + REACH,
+                cy + 1,
+            ));
         }
-        walk = Walk::survey(canvas, terrain);
+        walk = walk.resurvey(canvas, terrain, &mut landings);
     }
     walk
 }
@@ -519,6 +606,7 @@ mod tests {
     use crate::mapgen::{Underground, dig_underground, into_world};
     use crate::settings::{GameSettings, MapSize, TerrainMode};
     use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit};
+    use sf_core::Rng;
     use sf_sim::World;
 
     const HP: i32 = 1000;
@@ -605,13 +693,16 @@ mod tests {
             let world = into_world(&canvas, seed);
             let walk = Walk::survey(&canvas, &terrain);
             for passage in walk.essential() {
-                let (from, to) = (walk.cell(passage.from), walk.cell(passage.to));
+                let (from, to) = (
+                    walk.cell(passage.from as usize),
+                    walk.cell(passage.to as usize),
+                );
                 if from.1 - terrain.surface_at(from.0) < COVER {
                     continue;
                 }
                 compared += 1;
                 assert_eq!(
-                    act(&world, from, MOVES[passage.by]),
+                    act(&world, from, MOVES[usize::from(passage.by)]),
                     Some(to),
                     "{size:?} {seed}: move {} from {from:?}",
                     passage.by
@@ -619,6 +710,91 @@ mod tests {
             }
         }
         assert!(compared >= LEAST_COMPARED, "{compared}");
+    }
+
+    const HOLE_WIDTH: i32 = 12;
+    const HOLE_HEIGHT: i32 = 14;
+    const HOLES: usize = 20;
+
+    fn sorted(passages: &[Passage]) -> Vec<Passage> {
+        let mut sorted = passages.to_vec();
+        sorted.sort_unstable();
+        sorted
+    }
+
+    fn assert_matches_a_fresh_survey(walk: &Walk, canvas: &Canvas, terrain: &Terrain) {
+        let fresh = Walk::survey(canvas, terrain);
+        assert!(walk.safe == fresh.safe);
+        assert!(walk.reached == fresh.reached);
+        assert!(sorted(&walk.passages) == sorted(&fresh.passages));
+    }
+
+    fn change(
+        canvas: &mut Canvas,
+        walk: &mut Walk,
+        landings: &mut Landings,
+        cells: &[(Cell, Material)],
+    ) {
+        let mut changed = IRect::EMPTY;
+        for &((x, y), after) in cells {
+            walk.update((x, y), canvas.get(x, y), after);
+            canvas.set(x, y, after);
+            changed.include(x, y);
+        }
+        landings.forget(changed);
+    }
+
+    #[test]
+    fn a_resurvey_matches_a_fresh_survey() {
+        for (size, seed) in [
+            (MapSize::Small, 3),
+            (MapSize::Medium, 9),
+            (MapSize::Large, 5),
+        ] {
+            let (mut canvas, terrain) = dug(size, seed);
+            let mut landings = Landings::new(canvas.cells.len());
+            let mut walk = Walk::survey_with(&canvas, &terrain, &mut landings);
+            let mut rng = Rng::new(seed);
+            for _ in 0..HOLES {
+                let left = rng.range_i32(0, canvas.width() - HOLE_WIDTH);
+                let top = rng.range_i32(terrain.surface_at(left), canvas.height() - HOLE_HEIGHT);
+                let filled: Vec<(Cell, Material)> = (left..left + HOLE_WIDTH)
+                    .flat_map(|x| (top..top + HOLE_HEIGHT).map(move |y| (x, y)))
+                    .map(|(x, y)| ((x, y), canvas.get(x, y)))
+                    .filter(|&(_, material)| matches!(material, Material::Dirt | Material::Rock))
+                    .collect();
+                let emptied: Vec<(Cell, Material)> = filled
+                    .iter()
+                    .map(|&(cell, _)| (cell, Material::Empty))
+                    .collect();
+                for cells in [&emptied, &filled] {
+                    change(&mut canvas, &mut walk, &mut landings, cells);
+                    walk = walk.resurvey(&canvas, &terrain, &mut landings);
+                    assert_matches_a_fresh_survey(&walk, &canvas, &terrain);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn untouched_landings_are_kept() {
+        let (canvas, terrain) = dug(MapSize::Small, 3);
+        let mut landings = Landings::new(canvas.cells.len());
+        let walk = Walk::survey_with(&canvas, &terrain, &mut landings);
+        let known = |landings: &Landings| {
+            (0..canvas.cells.len())
+                .filter(|&from| landings.get(from).is_some())
+                .count()
+        };
+        let before = known(&landings);
+        assert!(before > 0);
+        landings.forget(IRect::new(-90, -90, -80, -80));
+        assert_eq!(known(&landings), before);
+        let (x, y) = walk.starts[0];
+        let from = walk.index((x, y));
+        assert!(landings.get(from).is_some());
+        landings.forget(IRect::new(x, y + 1, x, y + 1));
+        assert!(landings.get(from).is_none());
     }
 
     #[test]

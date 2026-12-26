@@ -7,6 +7,7 @@ mod depths;
 mod dwelling;
 mod excavation;
 mod island;
+mod landings;
 mod mines;
 pub mod noise;
 mod relief;
