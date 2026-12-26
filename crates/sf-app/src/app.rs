@@ -58,8 +58,9 @@ use crate::layout::{
 };
 use crate::links::{LinkChoice, Room, link_busy, link_choice, link_entry};
 use crate::liquids::LiquidTints;
-use crate::list_scroll::{ListFrame, ScrollInput};
+use crate::list_scroll::{ListFrame, ListScroll, ScrollInput};
 use crate::look::Look;
+use crate::map_preview::{MapPreview, PreviewKey, fitted};
 use crate::match_source::MatchSource;
 use crate::menu_plan::MenuMetrics;
 use crate::nav::{Dir, NavInput};
@@ -90,7 +91,8 @@ use crate::settings::{self, Settings};
 use crate::settings_screen::{
     SettingsState, SettingsTab, captured, released_notice, settings_layout, zoom_slider_track,
 };
-use crate::setup::{LocalSetup, Seat};
+use crate::setup::{LocalSetup, Seat, SetupAction, SetupTab};
+use crate::setup_layout::{SetupContent, SetupLayout, setup_layout};
 use crate::skin_preview::SkinPreviews;
 use crate::skin_screen::{apply_edit, random_skin};
 use crate::skins::{player_color, resolved_skins, winner_color};
@@ -107,9 +109,9 @@ use crate::timestep::Timestep;
 use crate::touch::pad_parts;
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_pad};
 use crate::ui::{
-    BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, HostLobbyAction,
-    HostLobbyView, JoinFormAction, JoinFormView, MenuButton, PanelState, ResultCard,
-    SettingsAction, SettingsView, SkinAction, SkinView, UiResources, overlay_lines,
+    BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, JoinFormAction, JoinFormView,
+    LobbyView, MenuButton, PanelState, ResultCard, SettingsAction, SettingsView, SetupView,
+    SkinAction, SkinView, UiResources, overlay_lines, rgba_texture,
 };
 use crate::volume::Volume;
 use crate::weather::{Weather, WeatherKind};
@@ -117,12 +119,13 @@ use crate::widget_style::Emphasis;
 use crate::zoom_sensitivity::{ZoomAccumulator, zoom_amount};
 use raylib::prelude::*;
 use sf_assets::skin::Skin;
-use sf_assets::{Icon, Rgba, Team};
+use sf_assets::{Icon, Rgba, RgbaImage, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
 use sf_game::stress::{self, Script};
 use sf_game::{
-    Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TickInput, TimeStage, WIND_MAX,
+    Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TerrainMode, TickInput,
+    TimeStage, WIND_MAX,
 };
 use sf_net::SignalingServer;
 use sf_profile::{Name, Recording};
@@ -570,6 +573,12 @@ fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
     }
 }
 
+struct MapPicture {
+    key: PreviewKey,
+    size: (u32, u32),
+    texture: Texture2D,
+}
+
 pub struct App {
     grid: GridView,
     sandbox: Sandbox,
@@ -591,6 +600,9 @@ pub struct App {
     native_focus: Option<usize>,
     native_fields: Option<String>,
     skin_previews: SkinPreviews,
+    map_preview: MapPreview,
+    map_picture: Option<MapPicture>,
+    setup_scroll: ListScroll,
     skin_draft: Skin,
     join_started_ms: u64,
     link_copied_until: f64,
@@ -732,6 +744,9 @@ impl App {
             native_focus: None,
             native_fields: None,
             skin_previews: SkinPreviews::new(),
+            map_preview: MapPreview::new(),
+            map_picture: None,
+            setup_scroll: ListScroll::default(),
             skin_draft: Skin::default_for(0),
             join_started_ms: 0,
             link_copied_until: 0.0,
@@ -939,6 +954,9 @@ impl App {
             event,
             ScreenEvent::OpenSettings | ScreenEvent::Menu(MenuItem::Settings)
         );
+        if event == ScreenEvent::Menu(MenuItem::Local) {
+            self.open_setup_page(SetupTab::Map);
+        }
         if let Some(next) = next_screen(&self.screen, &event) {
             if next != self.screen {
                 self.restart_screen_clock();
@@ -1000,7 +1018,7 @@ impl App {
         let server = net_backend::default_server();
         self.room = Some((code.clone(), server.clone()));
         let transport = net_backend::host_transport(code.clone(), server);
-        let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
+        let seed = self.open_setup_page(SetupTab::Players);
         let name = join_form_state("", &self.join_name).name;
         self.online = Some(OnlineMatch::host(
             transport,
@@ -1010,6 +1028,17 @@ impl App {
             code,
             self.settings.skins.online,
         ));
+    }
+
+    fn fresh_seed(&self) -> u64 {
+        SEED ^ (self.rl.get_time() * 1000.0) as u64
+    }
+
+    fn open_setup_page(&mut self, tab: SetupTab) -> u64 {
+        let seed = self.fresh_seed();
+        self.setup.open_page(tab, seed);
+        self.setup_scroll.reset();
+        seed
     }
 
     fn restart_screen_clock(&mut self) {
@@ -1307,8 +1336,7 @@ impl App {
     }
 
     fn start_match(&mut self) {
-        let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
-        self.start_match_seeded(seed);
+        self.start_match_seeded(self.setup.seed);
     }
 
     #[cfg(not(target_os = "emscripten"))]
@@ -1398,7 +1426,7 @@ impl App {
         let previous = std::mem::replace(&mut self.setup, setup);
         self.playground = Some(Playground::new(previous, self.launch_theme));
         self.run = None;
-        let seed = SEED ^ (self.rl.get_time() * 1000.0) as u64;
+        let seed = self.fresh_seed();
         self.start_match_seeded(seed);
     }
 
@@ -1855,6 +1883,99 @@ impl App {
         }
     }
 
+    fn prepare_setup_page(&mut self, players: usize, lobby: Option<usize>) -> (SetupLayout, bool) {
+        let screen = screen_size(&self.rl);
+        let now = self.rl.get_time();
+        let key = PreviewKey::of(&self.setup.settings, players, self.setup.seed);
+        self.map_preview.request(key, now);
+        self.map_preview.update(now);
+        let metrics = MenuMetrics {
+            scale: ui_scale(screen, self.coarse),
+            coarse: self.coarse,
+        };
+        let content = SetupContent {
+            tab: self.setup.tab,
+            lobby,
+            drawn: self.setup.settings.terrain == TerrainMode::Drawn,
+        };
+        let area = self.ui.menu_area(screen);
+        let layout = setup_layout((area.w, area.h), metrics, &content).shifted(area.x, area.y);
+        let dragged = self.scroll_setup_list(&layout);
+        self.refresh_map_picture(&layout);
+        (layout, dragged)
+    }
+
+    fn scroll_setup_list(&mut self, layout: &SetupLayout) -> bool {
+        let Some(frame) = layout
+            .scrolling(self.setup.tab)
+            .and_then(|list| list.frame(layout.scale))
+        else {
+            return false;
+        };
+        if self.setup.open.is_some() {
+            return false;
+        }
+        let input = read_input(&self.rl);
+        let pad_wheel = self.pad_wheel();
+        self.setup_scroll.step(
+            &frame,
+            &ScrollInput {
+                pointer: input.mouse,
+                pressed: input.left_pressed,
+                down: input.left_down,
+                wheel: input.wheel,
+                pad_wheel,
+                touch: self.coarse,
+                locked: false,
+            },
+        )
+    }
+
+    fn pad_wheel(&self) -> f32 {
+        if self.pad_frame.pressed.contains(&crate::gamepad::Button::L1) {
+            1.0
+        } else if self.pad_frame.pressed.contains(&crate::gamepad::Button::R1) {
+            -1.0
+        } else {
+            0.0
+        }
+    }
+
+    fn refresh_map_picture(&mut self, layout: &SetupLayout) {
+        let Some(map) = &layout.map else {
+            return;
+        };
+        let (Some(image), Some(key)) = (self.map_preview.image(), self.map_preview.shown_key())
+        else {
+            self.map_picture = None;
+            return;
+        };
+        let edge = 2 * layout.scale;
+        let room = (map.preview.w - 2 * edge, map.preview.h - 2 * edge);
+        let size = fitted((image.width, image.height), room);
+        if self
+            .map_picture
+            .as_ref()
+            .is_some_and(|picture| picture.key == key && picture.size == size)
+        {
+            return;
+        }
+        let resized = image.resized(size.0, size.1);
+        let pixels = RgbaImage {
+            width: resized.width,
+            height: resized.height,
+            pixels: resized.rgba,
+        };
+        let texture = rgba_texture(&mut self.rl, &self.thread, &pixels);
+        self.map_picture = Some(MapPicture { key, size, texture });
+    }
+
+    fn follow_setup_tab(&mut self, action: SetupAction) {
+        if matches!(action, SetupAction::Tab(tab) if tab != self.setup.tab) {
+            self.setup_scroll.reset();
+        }
+    }
+
     fn frame_host_lobby(&mut self) {
         let Some(_) = self.pump_lobby() else {
             self.blank_frame();
@@ -1864,8 +1985,7 @@ impl App {
         let escape = self.escape_pressed;
         let copied = self.rl.get_time() < self.link_copied_until;
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen, self.coarse);
-        let Some(online) = self.online.as_mut() else {
+        let Some(online) = self.online.as_ref() else {
             self.blank_frame();
             return;
         };
@@ -1875,54 +1995,71 @@ impl App {
             .map(|code| code.as_str().to_string())
             .unwrap_or_default();
         let can_start = online.can_start();
+        let players = online.players().len().max(2);
+        let (layout, dragged) = self.prepare_setup_page(players, Some(rows.len()));
         let veil = self.veil();
-        let mut d = self.rl.begin_drawing(&self.thread);
-        self.backdrop.draw(&mut d, screen);
-        let actions = self.ui.draw_host_lobby(
-            &mut d,
-            screen,
-            scale,
-            &HostLobbyView {
+        let view = SetupView {
+            setup: &self.setup,
+            lobby: Some(LobbyView {
                 code: &code,
                 rows: &rows,
-                settings: &self.setup.settings,
                 can_start,
                 copied,
-                tab: self.setup.tab,
-            },
-        );
+            }),
+            previews: &[],
+            map: self.map_picture.as_ref().map(|picture| &picture.texture),
+            map_ready: self.map_preview.is_current(),
+            first_row: self.setup_scroll.first_row,
+            dragged,
+        };
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        let actions = self.ui.draw_setup(&mut d, &layout, &view);
         draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {
-            self.dispatch(ScreenEvent::Back);
+            if !self.setup.close() {
+                self.dispatch(ScreenEvent::Back);
+            }
             return;
         }
         for action in actions {
             self.play_click();
             match action {
-                HostLobbyAction::Setting(setting) => {
-                    self.setup.apply(setting);
-                    if let Some(online) = self.online.as_mut() {
-                        online.set_settings(self.setup.settings.clone());
-                    }
-                }
-                HostLobbyAction::CopyLink => self.copy_link(&code),
-                HostLobbyAction::Skin => {
+                SetupAction::CopyLink => self.copy_link(&code),
+                SetupAction::Skin(_) => {
                     self.dispatch(ScreenEvent::OpenSkins(SkinTarget::Online));
                     return;
                 }
-                HostLobbyAction::Start => {
+                SetupAction::Start => {
                     if let Some(online) = self.online.as_mut() {
                         online.start_build(now_ms);
                     }
                     self.dispatch(ScreenEvent::StartOnline);
                     return;
                 }
-                HostLobbyAction::Back => {
+                SetupAction::Back => {
                     self.dispatch(ScreenEvent::Back);
                     return;
                 }
+                setting => self.apply_lobby_setting(setting),
             }
+        }
+    }
+
+    fn apply_lobby_setting(&mut self, action: SetupAction) {
+        self.follow_setup_tab(action);
+        let settings = self.setup.settings.clone();
+        let seed = self.setup.seed;
+        self.setup.apply(action);
+        let Some(online) = self.online.as_mut() else {
+            return;
+        };
+        if self.setup.settings != settings {
+            online.set_settings(self.setup.settings.clone());
+        }
+        if self.setup.seed != seed {
+            online.set_seed(self.setup.seed);
         }
     }
 
@@ -2479,13 +2616,13 @@ impl App {
 
     fn frame_setup(&mut self) {
         let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen, self.coarse);
         let escape = self.escape_pressed;
-        let veil = self.veil();
         let seat_skins = self.seat_skins(self.setup.seats.len());
         let look = self.preview_look();
         self.skin_previews
             .prepare(&mut self.rl, &self.thread, look, &seat_skins);
+        let (layout, dragged) = self.prepare_setup_page(self.setup.seats.len(), None);
+        let veil = self.veil();
         let previews: Vec<Option<&Texture2D>> = seat_skins
             .iter()
             .map(|skin| {
@@ -2494,20 +2631,29 @@ impl App {
                     .and_then(|frames| frames.first())
             })
             .collect();
+        let view = SetupView {
+            setup: &self.setup,
+            lobby: None,
+            previews: &previews,
+            map: self.map_picture.as_ref().map(|picture| &picture.texture),
+            map_ready: self.map_preview.is_current(),
+            first_row: self.setup_scroll.first_row,
+            dragged,
+        };
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
-        let actions = self
-            .ui
-            .draw_setup(&mut d, screen, scale, &self.setup, &previews);
+        let actions = self.ui.draw_setup(&mut d, &layout, &view);
         draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {
-            self.dispatch(ScreenEvent::Back);
+            if !self.setup.close() {
+                self.dispatch(ScreenEvent::Back);
+            }
+            return;
         }
         for action in actions {
-            if let Some(audio) = &self.audio {
-                audio.click();
-            }
+            self.play_click();
+            self.follow_setup_tab(action);
             if let Some(event) = self.setup.apply(action) {
                 self.dispatch(event);
             }
@@ -2696,13 +2842,7 @@ impl App {
             total,
             visible,
         };
-        let pad_wheel = if self.pad_frame.pressed.contains(&crate::gamepad::Button::L1) {
-            1.0
-        } else if self.pad_frame.pressed.contains(&crate::gamepad::Button::R1) {
-            -1.0
-        } else {
-            0.0
-        };
+        let pad_wheel = self.pad_wheel();
         let scroll_input = ScrollInput {
             pointer: input.mouse,
             pressed: input.left_pressed,
@@ -4518,7 +4658,7 @@ impl App {
             role: LocalRole::Guest,
             players: stress::PLAYERS,
             size: sf_game::MapSize::Medium,
-            seed: SEED ^ (self.rl.get_time() * 1000.0) as u64,
+            seed: self.fresh_seed(),
             link: sf_net::LinkProfile::named(DEV_ROOM_LINK).unwrap_or_default(),
         };
         if let Err(reason) = self.open_simulated_room(&plan) {

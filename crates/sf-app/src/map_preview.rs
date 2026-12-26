@@ -106,6 +106,7 @@ impl MapImage {
             (old_width, old_height),
             (new_width, old_height),
             (old_width, new_width),
+            old_height,
             |row, column, stride| row * stride + column,
         );
         let rgba = averaged(
@@ -113,6 +114,7 @@ impl MapImage {
             (new_width, old_height),
             (new_width, new_height),
             (old_height, new_height),
+            new_width,
             |column, row, stride| row * stride + column,
         );
         MapImage {
@@ -125,16 +127,12 @@ impl MapImage {
 
 fn averaged(
     source: &[u8],
-    (source_width, source_height): (usize, usize),
+    (source_width, _): (usize, usize),
     (target_width, target_height): (usize, usize),
     (length, target): (usize, usize),
+    lanes: usize,
     cell: impl Fn(usize, usize, usize) -> usize,
 ) -> Vec<u8> {
-    let lanes = if source_width == target_width {
-        source_width
-    } else {
-        source_height
-    };
     let mut pixels = vec![u8::MAX; target_width * target_height * CHANNELS];
     for lane in 0..lanes {
         for position in 0..target {
@@ -206,6 +204,11 @@ impl MapPreview {
     pub fn image(&self) -> Option<&MapImage> {
         self.requested?;
         self.ready.as_ref().map(|(_, image)| image)
+    }
+
+    pub fn shown_key(&self) -> Option<PreviewKey> {
+        self.requested?;
+        self.ready.as_ref().map(|(key, _)| *key)
     }
 
     pub fn is_current(&self) -> bool {
@@ -379,6 +382,17 @@ mod tests {
         assert_eq!(pixel(&large, 0, 3), [0, 0, 0, 255]);
         assert_eq!(pixel(&large, 7, 0), [255; 4]);
         assert_eq!(pixel(&large, 7, 3), [255; 4]);
+    }
+
+    #[test]
+    fn resizing_one_side_keeps_the_other() {
+        let image = halves();
+        let black = [0, 0, 0, 255];
+        let white = [255; 4];
+        let flat = image.resized(4, 1);
+        assert_eq!(flat.rgba, [black, black, white, white].concat());
+        let narrow = image.resized(2, 2);
+        assert_eq!(narrow.rgba, [black, white, black, white].concat());
     }
 
     #[test]

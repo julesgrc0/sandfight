@@ -125,10 +125,12 @@ mod tests {
     use crate::compact_plan::{compact_plan, is_compact};
     use crate::layout::{PanelView, inset_layout, layout, sandbox_layout, ui_scale};
     use crate::menu_plan::{
-        Item, MenuMetrics, MenuPlan, client_items, host_items, join_code_row, join_items,
-        result_items, setup_items, titled_items,
+        Item, MenuMetrics, MenuPlan, client_items, join_code_row, join_items, result_items,
+        titled_items,
     };
     use crate::settings_screen::{SETTINGS_TABS, settings_layout};
+    use crate::setup::SetupTab;
+    use crate::setup_layout::{SetupContent, setup_layout};
     use crate::skin_screen::skin_layout;
     use crate::touch::{PadControl, PadPart};
 
@@ -359,7 +361,7 @@ mod tests {
         let area = safe_area(screen, insets.balanced());
         let size = (area.w, area.h);
         let compact = is_compact(size, metrics);
-        let mut plans: Vec<Plan> = vec![
+        let plans: Vec<Plan> = vec![
             ("main", titled_items(4), None),
             ("short", titled_items(3), None),
             ("join", join_items(), None),
@@ -381,11 +383,20 @@ mod tests {
             {
                 assert!(within(&rect, &area), "{screen:?} {insets:?} {rect:?}");
             }
-        } else {
-            let (items, right) = setup_items();
-            plans.push(("setup", items, Some(right)));
-            let (items, right) = host_items(4);
-            plans.push(("host", items, Some(right)));
+        }
+        for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
+            for lobby in [None, Some(4)] {
+                for drawn in [false, true] {
+                    let content = SetupContent { tab, lobby, drawn };
+                    let layout = setup_layout(size, metrics, &content).shifted(area.x, area.y);
+                    for rect in layout.zones() {
+                        assert!(
+                            within(&rect, &area),
+                            "{screen:?} {insets:?} {content:?} {rect:?}"
+                        );
+                    }
+                }
+            }
         }
         for (name, items, right) in plans {
             let plan = MenuPlan::new(size, &metrics, &items, right).shifted(area);

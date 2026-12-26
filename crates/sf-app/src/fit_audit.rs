@@ -1,12 +1,13 @@
 use crate::bindings::ALL_ACTIONS;
 use crate::chat_table::table;
-use crate::compact_plan::{compact_plan, grid};
+use crate::compact_plan::compact_plan;
 use crate::dialog::{LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, link_question_layout};
-use crate::fit::{choices_fit_side_by_side, fit_text, selector_value_width};
+use crate::fit::fit_text;
 use crate::general_settings::GENERAL_OPTIONS;
 use crate::graphics::{PRESETS, options};
 use crate::layout::safe_area;
-use crate::layout::ui_scale;
+use crate::layout::{Rect, ui_scale};
+use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::safe_layout::NOTCHES;
@@ -14,19 +15,23 @@ use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsTab, settings_layout};
 use crate::setup::{
-    FALL_DAMAGE_LABEL, MISSING_CODE_HINT, Seat, TURN_SECONDS_CHOICES, UNIT_CHOICES,
-    WAITING_PLAYER_HINT, WIND_LABEL, aim_guide_choice_label, season_choice_label, seat_label,
-    terrain_choice_label, turn_choice_label,
+    LocalSetup, MISSING_CODE_HINT, RULE_FIELDS, SetupAction, SetupField, SetupTab,
+    WAITING_PLAYER_HINT,
 };
-use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, seat_cell, skin_layout};
+use crate::setup_layout::{
+    Adornments, FieldList, SWITCH_WIDTH, SetupContent, SetupLayout, TEST_SCREENS, choice_width,
+    icons_fit, list_adornments, popup_layout, row_parts, seat_parts, setup_layout,
+};
+use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
 use sf_assets::Font;
 use sf_assets::skin::Skin;
-use sf_game::{AimGuide, BotLevel, MapSize, SeasonMode, TerrainMode};
+use sf_game::{MapSize, TerrainMode};
 
 const SCREEN: (i32, i32) = (800, 600);
 const ICON_SLOT: i32 = 6 + 16;
 
 struct Audit {
+    screen: (i32, i32),
     font: Font,
     scale: i32,
     failures: Vec<String>,
@@ -35,6 +40,7 @@ struct Audit {
 impl Audit {
     fn new() -> Audit {
         Audit {
+            screen: SCREEN,
             font: Font::load(),
             scale: ui_scale(SCREEN, false),
             failures: Vec::new(),
@@ -87,33 +93,6 @@ fn graphics_values(settings: &Settings, web: bool) -> Vec<(String, String)> {
     pairs
 }
 
-const MIN_MARGIN: i32 = 8;
-const COMPACT_SCREENS: [(i32, i32); 5] =
-    [(390, 844), (360, 640), (320, 568), (844, 390), (667, 375)];
-
-#[test]
-fn rule_labels_keep_a_margin_in_compact_layouts() {
-    let font = Font::load();
-    for screen in COMPACT_SCREENS {
-        let scale = ui_scale(screen, true);
-        let cell = (MENU_WIDTH * scale).min(screen.0 - 2 * MIN_MARGIN * scale);
-        let mut labels: Vec<String> = SeasonMode::ALL
-            .into_iter()
-            .map(season_choice_label)
-            .collect();
-        labels.extend(AimGuide::ALL.into_iter().map(aim_guide_choice_label));
-        labels.extend(TerrainMode::ALL.into_iter().map(terrain_choice_label));
-        labels.extend([WIND_LABEL.to_string(), FALL_DAMAGE_LABEL.to_string()]);
-        for label in labels {
-            let width = font.measure(&label).0 as i32 * scale;
-            assert!(
-                width + 2 * MIN_MARGIN * scale <= cell,
-                "{screen:?} {label} {width} {cell}"
-            );
-        }
-    }
-}
-
 #[test]
 fn every_static_label_fits_its_box() {
     let mut audit = Audit::new();
@@ -133,18 +112,7 @@ fn every_static_label_fits_its_box() {
     {
         audit.check("menu", label, button_text, button_height);
     }
-    for mode in SeasonMode::ALL {
-        audit.check("season", mode.name_fr(), button_text, button_height);
-    }
-    for mode in TerrainMode::ALL {
-        audit.check("terrain", mode.name_fr(), button_text, button_height);
-    }
-    for size in MapSize::ALL {
-        audit.check("map", size.name_fr(), button_text, button_height);
-    }
-    for guide in AimGuide::ALL {
-        audit.check("aim", guide.name_fr(), button_text, button_height);
-    }
+    let cell = MENU_WIDTH * scale;
     let settings = Settings::default();
     for web in [false, true] {
         for tab in SETTINGS_TABS {
@@ -195,63 +163,7 @@ fn every_static_label_fits_its_box() {
             }
         }
     }
-    let cell = MENU_WIDTH * scale;
-    let gap = metrics.gap() * scale;
-    let choice_groups: Vec<Vec<String>> = vec![
-        MapSize::ALL
-            .iter()
-            .map(|size| size.name_fr().to_string())
-            .collect(),
-        TerrainMode::ALL
-            .iter()
-            .copied()
-            .map(terrain_choice_label)
-            .collect(),
-        TURN_SECONDS_CHOICES
-            .iter()
-            .copied()
-            .map(turn_choice_label)
-            .collect(),
-        UNIT_CHOICES.iter().map(|count| count.to_string()).collect(),
-    ];
-    for labels in &choice_groups {
-        let side_by_side =
-            choices_fit_side_by_side(labels, cell, gap, inset, |text| audit.width(text));
-        if !side_by_side {
-            for label in labels {
-                audit.check(
-                    "rule selector",
-                    label,
-                    selector_value_width(cell, button_height, gap) - 2 * inset,
-                    button_height,
-                );
-            }
-        }
-    }
-    for mode in SeasonMode::ALL {
-        audit.check(
-            "rule",
-            &season_choice_label(mode),
-            cell - 2 * inset,
-            button_height,
-        );
-    }
-    for guide in AimGuide::ALL {
-        audit.check(
-            "rule",
-            &aim_guide_choice_label(guide),
-            cell - 2 * inset,
-            button_height,
-        );
-    }
-    let half = (cell - gap) / 2 - 2 * inset;
-    for label in [WIND_LABEL, FALL_DAMAGE_LABEL] {
-        audit.check("rule", label, half, button_height);
-    }
     for text in [
-        "Héberger",
-        "Joueurs",
-        "Code du salon",
         "Rejoindre",
         "Code ou lien",
         "Votre nom",
@@ -262,10 +174,9 @@ fn every_static_label_fits_its_box() {
     ] {
         audit.check("lobby", text, cell, button_height);
     }
-    for hint in [WAITING_PLAYER_HINT, MISSING_CODE_HINT] {
-        audit.check_hint("hint", hint, (cell - gap) / 2, button_height);
-    }
-    let row = (MENU_WIDTH * scale, button_height);
+    let gap = metrics.gap() * scale;
+    audit.check_hint("hint", MISSING_CODE_HINT, (cell - gap) / 2, button_height);
+    let row = (cell, button_height);
     for message in table().messages() {
         audit.check("quick chat", message.text, row.0 - 2 * inset, row.1);
     }
@@ -307,9 +218,7 @@ fn compact_screen_labels_fit_their_boxes() {
         let iconed = 2 * metrics.text_pad().max(ICON_SLOT) * scale;
         let plan = compact_plan(screen, metrics, true, true);
         let action = plan.action.expect("action");
-        let tabs = plan.tabs.expect("tabs");
         let at = |what: &str| format!("{screen:?} {what}");
-        audit.check_hint(&at("action"), WAITING_PLAYER_HINT, action.w, action.h);
         let half = (MENU_WIDTH * scale - metrics.gap() * scale) / 2;
         let button = metrics.button() * scale;
         audit.check_hint(&at("join"), MISSING_CODE_HINT, half, button);
@@ -330,34 +239,10 @@ fn compact_screen_labels_fit_their_boxes() {
             audit.check(&at("link answer"), label, button.w - plain, button.h);
         }
         audit.check(&at("back"), "Retour", plan.back.w - iconed, plan.back.h);
-        for label in ["Lancer", "Valider"] {
-            audit.check(&at("action"), label, action.w - iconed, action.h);
-        }
+        audit.check(&at("action"), "Valider", action.w - iconed, action.h);
         audit.check(&at("action"), "Par défaut", action.w - plain, action.h);
-        for title in ["Partie locale", "Salon", "Apparence", "Réglages"] {
+        for title in ["Apparence", "Réglages"] {
             audit.check(&at("title"), title, plan.title.w, plan.title.h);
-        }
-        for (rect, label) in tabs.iter().zip(["Joueurs", "Règles"]) {
-            audit.check(&at("tab"), label, rect.w - iconed, rect.h);
-        }
-        let players = grid(plan.body, metrics, 2, 3);
-        for cell in &players {
-            for label in ["Ajouter", "Retirer"] {
-                audit.check(&at("player"), label, cell.w - iconed, cell.h);
-            }
-            let seat = seat_cell(*cell, &metrics);
-            for level in [BotLevel::Faible, BotLevel::Moyen, BotLevel::Fort] {
-                let label = seat_label(Seat::Bot(level));
-                audit.check(&at("seat"), label, seat.label.w - plain, seat.label.h);
-            }
-            let label = seat_label(Seat::Human);
-            audit.check(&at("seat"), label, seat.label.w - plain, seat.label.h);
-        }
-        for cell in grid(plan.body, metrics, 2, 4) {
-            for label in ["Copier le lien", "Lien copié"] {
-                audit.check(&at("lobby"), label, cell.w - plain, cell.h);
-            }
-            audit.check(&at("lobby"), "Apparence", cell.w - iconed, cell.h);
         }
         let skin = skin_layout(screen, metrics);
         audit.check(
@@ -420,5 +305,195 @@ fn compact_screen_labels_fit_their_boxes() {
             }
         }
     }
+    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+}
+
+impl Audit {
+    fn face(&mut self, metrics: MenuMetrics, what: &str, label: &str, rect: &Rect, icon: bool) {
+        let room = rect.w - choice_width(metrics, 0, icon);
+        self.check(what, label, room, rect.h);
+    }
+
+    fn choices(
+        &mut self,
+        metrics: MenuMetrics,
+        what: &str,
+        layout: &SetupLayout,
+        anchor: &Rect,
+        setup: &LocalSetup,
+        field: SetupField,
+    ) {
+        let choices = setup.choices(field);
+        let widest = choices
+            .iter()
+            .map(|choice| choice_width(metrics, self.width(&choice.label), choice.icon.is_some()))
+            .max()
+            .unwrap_or(0);
+        let popup = popup_layout(&layout.area, anchor, metrics, choices.len(), widest);
+        for (choice, cell) in choices.iter().zip(&popup.cells) {
+            self.face(metrics, what, &choice.label, cell, choice.icon.is_some());
+        }
+    }
+
+    fn option_list(
+        &mut self,
+        metrics: MenuMetrics,
+        what: &str,
+        layout: &SetupLayout,
+        list: &FieldList,
+        setup: &LocalSetup,
+        fields: &[SetupField],
+    ) {
+        let scale = metrics.scale;
+        let shown: Vec<(usize, Rect)> = (0..list.rows.len())
+            .flat_map(|first| list.cells(first))
+            .collect();
+        for (index, rect) in shown {
+            let field = fields[index];
+            let switch = field.is_switch();
+            if !switch && setup.enabled(field) {
+                self.choices(metrics, what, layout, &rect, setup, field);
+            }
+            let states: Vec<LocalSetup> = if switch {
+                let mut flipped = setup.clone();
+                flipped.apply(SetupAction::Switch(field));
+                vec![setup.clone(), flipped]
+            } else {
+                (0..setup.choices(field).len())
+                    .map(|choice| {
+                        let mut picked = setup.clone();
+                        picked.apply(SetupAction::Choose(field, choice));
+                        picked
+                    })
+                    .collect()
+            };
+            for state in states {
+                let adorn = list_adornments(&state, fields, &list.widths(), scale, |text| {
+                    self.width(text)
+                });
+                let value = state.value_label(field);
+                let (adorn, width) = if switch {
+                    let adorn = Adornments {
+                        mark: false,
+                        ..adorn
+                    };
+                    (adorn, SWITCH_WIDTH * scale)
+                } else {
+                    (adorn, self.width(&value))
+                };
+                let parts = row_parts(&rect, adorn, width, scale);
+                self.check(what, field.label(), parts.label.w, parts.label.h);
+                if switch {
+                    if parts.value.w < width {
+                        self.failures.push(format!("{what}: rail ({field:?})"));
+                    }
+                } else {
+                    self.check(what, &value, parts.value.w, parts.value.h);
+                }
+            }
+        }
+    }
+
+    fn setup_page(&mut self, metrics: MenuMetrics, what: &str, setup: &LocalSetup, lobby: bool) {
+        let screen = self.screen;
+        let scale = metrics.scale;
+        let drawn = setup.settings.terrain == TerrainMode::Drawn;
+        let content = SetupContent {
+            tab: setup.tab,
+            lobby: lobby.then_some(4),
+            drawn,
+        };
+        let layout = setup_layout(screen, metrics, &content);
+        self.face(metrics, what, "Retour", &layout.back, true);
+        self.face(metrics, what, "Lancer", &layout.action, true);
+        if lobby {
+            let action = layout.action;
+            self.check_lines(what, WAITING_PLAYER_HINT, action.w, 2);
+        }
+        let labels = ["Carte", "Joueurs", "Règles"];
+        let widths = labels.map(|label| self.width(label));
+        let iconed = icons_fit(&layout.tabs, &widths, metrics);
+        for (rect, label) in layout.tabs.iter().zip(labels) {
+            self.face(metrics, what, label, rect, iconed);
+        }
+        if let Some(map) = &layout.map {
+            for (rect, label) in map.modes.iter().zip(["Générée", "Dessinée"]) {
+                self.face(metrics, what, label, rect, rect.w >= 96 * scale);
+            }
+            if drawn {
+                for size in MapSize::ALL {
+                    let (width, height) = size.dimensions();
+                    let room = (map.preview.w - 4 * scale, map.preview.h - 4 * scale);
+                    let (width, _) = fitted((width as u32, height as u32), room);
+                    let height = self.font.height() as i32 * scale;
+                    self.check(what, "À vous de dessiner", width as i32, height);
+                }
+            } else {
+                self.face(metrics, what, "Nouvelle carte", &map.shuffle, true);
+                self.check(what, "Génération...", map.preview.w, map.preview.h);
+            }
+            self.option_list(metrics, what, &layout, &map.list, setup, setup.map_fields());
+        }
+        if let Some(rules) = &layout.rules {
+            self.option_list(metrics, what, &layout, &rules.list, setup, &RULE_FIELDS);
+        }
+        let Some(people) = &layout.people else {
+            return;
+        };
+        if let Some(legend) = people.legend {
+            let text = if lobby { "Salon" } else { "Joueurs" };
+            self.check(what, text, legend.w, legend.h);
+        }
+        if lobby {
+            for label in ["Copier le lien", "Lien copié"] {
+                let copy = people.copy.expect("copy");
+                self.face(metrics, what, label, &copy, false);
+            }
+            let skin = people.skin.expect("skin");
+            self.face(metrics, what, "Apparence", &skin, true);
+            return;
+        }
+        for (index, row) in people.rows.iter().enumerate() {
+            self.face(metrics, what, "Ajouter", row, true);
+            let field = SetupField::Seat(0);
+            let parts = seat_parts(row, metrics);
+            for choice in 0..4 {
+                let mut picked = setup.clone();
+                picked.apply(SetupAction::Choose(field, choice));
+                let value = picked.value_label(field);
+                let what = format!("{what} seat {index}");
+                self.check(&what, &value, parts.value.w, parts.value.h);
+            }
+            let mut full = setup.clone();
+            full.set_seat_count(4);
+            self.choices(metrics, what, &layout, &parts.cell.label, &full, field);
+        }
+    }
+}
+
+#[test]
+fn every_option_fits_its_row() {
+    let mut audit = Audit::new();
+    for (screen, coarse) in TEST_SCREENS {
+        audit.screen = screen;
+        audit.scale = ui_scale(screen, coarse);
+        let metrics = MenuMetrics {
+            scale: audit.scale,
+            coarse,
+        };
+        for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
+            for terrain in TerrainMode::ALL {
+                for lobby in [false, true] {
+                    let mut setup = LocalSetup::new();
+                    setup.tab = tab;
+                    setup.settings.terrain = terrain;
+                    let what = format!("{screen:?} {tab:?} {terrain:?} {lobby}");
+                    audit.setup_page(metrics, &what, &setup, lobby);
+                }
+            }
+        }
+    }
+    audit.failures.sort_unstable();
+    audit.failures.dedup();
     assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
 }

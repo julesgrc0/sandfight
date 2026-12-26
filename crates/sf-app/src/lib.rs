@@ -79,6 +79,7 @@ pub mod season_view;
 pub mod settings;
 pub mod settings_screen;
 pub mod setup;
+pub mod setup_layout;
 pub mod skin_preview;
 pub mod skin_screen;
 pub mod skins;

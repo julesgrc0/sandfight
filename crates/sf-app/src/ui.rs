@@ -2,8 +2,7 @@ use crate::actions::{Selection, ToolKind, UiAction};
 use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
-use crate::compact_plan::is_compact;
-use crate::fit::{FittedText, choices_fit_side_by_side, fit_text, selector_value_width};
+use crate::fit::{FittedText, fit_text};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
 use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::gfx::{color, faded};
@@ -15,8 +14,8 @@ use crate::layout::{
 };
 use crate::list_scroll::thumb_rect;
 use crate::menu_plan::{
-    Item, MenuMetrics, MenuPlan, Slot, card_within, client_items, host_items, join_code_row,
-    join_items, result_items, setup_items, titled_items,
+    Item, MenuMetrics, MenuPlan, card_within, client_items, join_code_row, join_items,
+    result_items, titled_items,
 };
 use crate::nav::{NavInput, NavState, Zone};
 use crate::online::CONNECT_HINT_TEXT;
@@ -25,10 +24,7 @@ use crate::sandbox::{SandboxSize, Scene};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset};
 use crate::setup::{
-    FALL_DAMAGE_LABEL, LocalSetup, MAX_SEATS, MISSING_CODE_HINT, SetupAction, SetupTab,
-    TURN_SECONDS_CHOICES, UNIT_CHOICES, WAITING_PLAYER_HINT, WIND_LABEL, aim_guide_choice_label,
-    offers_add_seat, offers_remove_seat, season_choice_label, seat_label, terrain_choice_label,
-    turn_choice_label,
+    LocalSetup, MISSING_CODE_HINT, RULE_FIELDS, SetupAction, SetupTab, WAITING_PLAYER_HINT,
 };
 use crate::stats::{FrameBars, HISTORY};
 use crate::theme::{raygui_color, theme};
@@ -38,18 +34,20 @@ use crate::widget_style::{
 use crate::zoom_sensitivity::{ZoomSensitivity, knob_side, slider_parts};
 use raylib::prelude::*;
 use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
-use sf_game::{GameSettings, MapSize, SeasonMode, TerrainMode};
+use sf_game::TerrainMode;
 use sf_profile::Name;
 use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
 
-mod compact;
+mod setup;
 mod skins;
 
 const BAR_HEIGHT: i32 = 24;
 const TIMELY_BAR: u32 = 0x338ced;
 const LATE_BAR: u32 = 0xdc3c3d;
 
+pub use setup::{LobbyView, SetupView};
+use skins::SeatRow;
 pub use skins::{SkinAction, SkinView};
 
 const SLIDER_GAP: i32 = 2;
@@ -80,6 +78,7 @@ pub struct UiResources {
     nav: RefCell<NavState>,
     pointer: Cell<(f32, f32, bool)>,
     dense: Cell<bool>,
+    inert: Cell<bool>,
 }
 
 const NATIVE_FIELD_INSET: i32 = 8;
@@ -288,6 +287,7 @@ impl UiResources {
             nav: RefCell::new(NavState::default()),
             pointer: Cell::new((-1.0, -1.0, false)),
             dense: Cell::new(false),
+            inert: Cell::new(false),
         }
     }
 
@@ -423,33 +423,45 @@ impl UiResources {
         emphasis: Emphasis,
         enabled: bool,
     ) -> bool {
+        let (clicked, body, tint) = self.pressed_box(d, rect, emphasis, enabled);
+        self.paint_face(d, &body, face.0, face.1, tint);
+        clicked
+    }
+
+    fn pressed_box(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: Rectangle,
+        emphasis: Emphasis,
+        enabled: bool,
+    ) -> (bool, ViewRect, Rgba) {
         let view = ViewRect {
             x: rect.x as i32,
             y: rect.y as i32,
             w: rect.width as i32,
             h: rect.height as i32,
         };
-        let (focused, activated) = if enabled {
+        let live = enabled && !self.inert.get();
+        let (focused, activated) = if live {
             self.nav_zone(rect)
         } else {
             (false, false)
         };
-        let mut state = if enabled {
-            self.pointer_state(rect)
-        } else {
-            WidgetState::Disabled
+        let mut state = match (enabled, live) {
+            (false, _) => WidgetState::Disabled,
+            (true, false) => WidgetState::Idle,
+            (true, true) => self.pointer_state(rect),
         };
         if focused && state == WidgetState::Idle {
             state = WidgetState::Hover;
         }
         let look = self.look_of(state, emphasis);
         let body = self.paint_box(d, &view, &look);
-        self.paint_face(d, &body, face.0, face.1, look.text);
-        let clicked = enabled && d.gui_button(rect, "");
+        let clicked = live && d.gui_button(rect, "");
         if focused {
             self.focus_ring(d, &body);
         }
-        activated || clicked
+        (activated || clicked, body, look.text)
     }
 
     fn button(&self, d: &mut impl RaylibDraw, rect: Rectangle, label: &str) -> bool {
@@ -470,8 +482,17 @@ impl UiResources {
             w: rect.width as i32,
             h: rect.height as i32,
         };
-        let (focused, activated) = self.nav_zone(rect);
-        let mut state = self.pointer_state(rect);
+        let inert = self.inert.get();
+        let (focused, activated) = if inert {
+            (false, false)
+        } else {
+            self.nav_zone(rect)
+        };
+        let mut state = if inert {
+            WidgetState::Idle
+        } else {
+            self.pointer_state(rect)
+        };
         if focused && state == WidgetState::Idle {
             state = WidgetState::Hover;
         }
@@ -483,7 +504,9 @@ impl UiResources {
         let look = self.look_of(state, emphasis);
         let body = self.paint_box(d, &view, &look);
         self.paint_face(d, &body, label, None, look.text);
-        d.gui_toggle(rect, "", active);
+        if !inert {
+            d.gui_toggle(rect, "", active);
+        }
         if focused {
             self.focus_ring(d, &body);
         }
@@ -1252,213 +1275,6 @@ impl UiResources {
     ) -> Option<usize> {
         self.draw_buttons(d, screen, scale, MENU_TITLE, items)
     }
-
-    fn toggle_row<T: Copy + PartialEq>(
-        &self,
-        d: &mut impl RaylibDraw,
-        slot: &Slot,
-        metrics: &MenuMetrics,
-        current: T,
-        options: &[(T, String)],
-    ) -> Option<T> {
-        let labels: Vec<String> = options.iter().map(|(_, label)| label.clone()).collect();
-        let scale = metrics.scale;
-        let whole = slot.cell(metrics, 1, 0, 1);
-        if !choices_fit_side_by_side(
-            &labels,
-            whole.w,
-            metrics.gap() * scale,
-            metrics.text_pad() * scale,
-            |text| self.text_width(text, scale),
-        ) {
-            return self.selector_row(d, &whole, metrics, current, options);
-        }
-        let mut chosen = None;
-        for (column, (value, label)) in options.iter().enumerate() {
-            let rect = slot.cell(metrics, options.len() as i32, column as i32, 1);
-            let mut active = current == *value;
-            if self.toggled(d, bounds(&rect), label.as_str(), &mut active) {
-                chosen = Some(*value);
-            }
-        }
-        chosen
-    }
-
-    fn selector_row<T: Copy + PartialEq>(
-        &self,
-        d: &mut impl RaylibDraw,
-        rect: &ViewRect,
-        metrics: &MenuMetrics,
-        current: T,
-        options: &[(T, String)],
-    ) -> Option<T> {
-        let gap = metrics.gap() * metrics.scale;
-        let side = rect.h;
-        let index = options
-            .iter()
-            .position(|(value, _)| *value == current)
-            .unwrap_or(0);
-        let count = options.len();
-        let left = ViewRect { w: side, ..*rect };
-        let right = ViewRect {
-            x: rect.x + rect.w - side,
-            w: side,
-            ..*rect
-        };
-        let value = ViewRect {
-            x: rect.x + side + gap,
-            w: selector_value_width(rect.w, side, gap).max(0),
-            ..*rect
-        };
-        let mut step = 0;
-        if self.icon_button(d, &left, Icon::ChevronLeft, false, metrics.scale) {
-            step = count - 1;
-        }
-        if self.button(d, bounds(&value), &options[index].1) {
-            step = 1;
-        }
-        if self.icon_button(d, &right, Icon::ChevronRight, false, metrics.scale) {
-            step = 1;
-        }
-        (step != 0).then(|| options[(index + step) % count].0)
-    }
-
-    fn settings_rows(
-        &self,
-        d: &mut impl RaylibDraw,
-        plan: &mut MenuPlan,
-        metrics: &MenuMetrics,
-        settings: &GameSettings,
-        actions: &mut Vec<SetupAction>,
-    ) {
-        let colors = theme();
-        let scale = metrics.scale;
-        let legend = plan.take().cell(metrics, 1, 0, 1);
-        self.draw_legend(d, "Règles", &legend, scale);
-        let sizes: Vec<(MapSize, String)> = MapSize::ALL
-            .iter()
-            .map(|size| (*size, size.name_fr().to_string()))
-            .collect();
-        if let Some(size) = self.toggle_row(d, &plan.take(), metrics, settings.map_size, &sizes) {
-            actions.push(SetupAction::MapSize(size));
-        }
-        let terrains: Vec<(TerrainMode, String)> = TerrainMode::ALL
-            .iter()
-            .map(|mode| (*mode, terrain_choice_label(*mode)))
-            .collect();
-        if let Some(mode) = self.toggle_row(d, &plan.take(), metrics, settings.terrain, &terrains) {
-            actions.push(SetupAction::Terrain(mode));
-        }
-        let generated = settings.terrain == TerrainMode::Generated;
-        let shown = if generated {
-            settings.seasons
-        } else {
-            SeasonMode::Off
-        };
-        let season_rect = plan.take().cell(metrics, 1, 0, 1);
-        if generated && self.button(d, bounds(&season_rect), &season_choice_label(shown)) {
-            actions.push(SetupAction::Seasons(shown.next()));
-        }
-        let label_rect = plan.take().cell(metrics, 1, 0, 1);
-        self.draw_centered(d, "Unités par joueur", &label_rect, scale, colors.text);
-        let units: Vec<(u8, String)> = UNIT_CHOICES
-            .iter()
-            .map(|count| (*count, count.to_string()))
-            .collect();
-        if let Some(count) =
-            self.toggle_row(d, &plan.take(), metrics, settings.units_per_player, &units)
-        {
-            actions.push(SetupAction::Units(count));
-        }
-        let turns: Vec<(u32, String)> = TURN_SECONDS_CHOICES
-            .iter()
-            .map(|seconds| (*seconds, turn_choice_label(*seconds)))
-            .collect();
-        if let Some(seconds) =
-            self.toggle_row(d, &plan.take(), metrics, settings.turn_seconds, &turns)
-        {
-            actions.push(SetupAction::TurnSeconds(seconds));
-        }
-        let guide_rect = plan.take().cell(metrics, 1, 0, 1);
-        let guide_label = aim_guide_choice_label(settings.aim_guide);
-        if self.button(d, bounds(&guide_rect), &guide_label) {
-            actions.push(SetupAction::AimGuide(settings.aim_guide.next()));
-        }
-        let mut wind_on = settings.wind;
-        let mut fall_on = settings.fall_damage;
-        let slot = plan.take();
-        let (wind, fall) = (slot.cell(metrics, 2, 0, 1), slot.cell(metrics, 2, 1, 1));
-        if self.toggled(d, bounds(&wind), WIND_LABEL, &mut wind_on) {
-            actions.push(SetupAction::ToggleWind);
-        }
-        if self.toggled(d, bounds(&fall), FALL_DAMAGE_LABEL, &mut fall_on) {
-            actions.push(SetupAction::ToggleFallDamage);
-        }
-    }
-
-    pub fn draw_setup(
-        &mut self,
-        d: &mut impl RaylibDraw,
-        screen: (i32, i32),
-        scale: i32,
-        setup: &LocalSetup,
-        previews: &[Option<&Texture2D>],
-    ) -> Vec<SetupAction> {
-        let colors = theme();
-        self.update_text_size(d, scale);
-        let metrics = self.metrics(scale);
-        if is_compact(self.menu_size(screen), metrics) {
-            return self.draw_setup_compact(d, screen, scale, setup, previews);
-        }
-        let (items, right) = setup_items();
-        let mut plan = self.menu_plan(screen, &metrics, &items, Some(right));
-        let rise = self.begin_row(d, 0, scale);
-        plan.set_rise(rise);
-        self.draw_cards(d, &plan, &metrics, screen, rise);
-        let mut actions = Vec::new();
-        let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title_plate(d, "Partie locale", &title, scale, colors.accent);
-        let legend = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_legend(d, "Joueurs", &legend, scale);
-        for index in 0..MAX_SEATS {
-            let rect = plan.take().cell(&metrics, 1, 0, 1);
-            if let Some(seat) = setup.seats.get(index) {
-                let preview = previews.get(index).copied().flatten();
-                let (cycle, skin) = self.draw_seat_row(d, &rect, seat_label(*seat), preview, scale);
-                if cycle {
-                    actions.push(SetupAction::CycleSeat(index));
-                }
-                if skin {
-                    actions.push(SetupAction::Skin(index));
-                }
-            } else if offers_add_seat(setup.seats.len(), index) {
-                let free = MenuButton::new("Ajouter").icon(Icon::Plus);
-                if self.menu_button(d, &rect, &free) {
-                    actions.push(SetupAction::AddSeat);
-                }
-            }
-        }
-        plan.take();
-        let rect = plan.take().cell(&metrics, 1, 0, 1);
-        let remove = MenuButton::new("Retirer").icon(Icon::Minus);
-        if offers_remove_seat(setup.seats.len()) && self.menu_button(d, &rect, &remove) {
-            actions.push(SetupAction::RemoveSeat);
-        }
-        plan.take();
-        self.settings_rows(d, &mut plan, &metrics, &setup.settings, &mut actions);
-        let slot = plan.take();
-        let start = slot.cell(&metrics, 2, 0, 1);
-        let back = slot.cell(&metrics, 2, 1, 1);
-        let launch = MenuButton::new("Lancer").primary();
-        if self.menu_button(d, &start, &launch) {
-            actions.push(SetupAction::Start);
-        }
-        if self.button(d, bounds(&back), "Retour") {
-            actions.push(SetupAction::Back);
-        }
-        self.end_reveal(d);
-        actions
-    }
 }
 
 pub struct MenuButton<'a> {
@@ -1655,24 +1471,6 @@ impl UiResources {
     }
 }
 
-pub struct HostLobbyView<'a> {
-    pub code: &'a str,
-    pub rows: &'a [(String, bool)],
-    pub settings: &'a GameSettings,
-    pub can_start: bool,
-    pub copied: bool,
-    pub tab: SetupTab,
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub enum HostLobbyAction {
-    Setting(SetupAction),
-    CopyLink,
-    Skin,
-    Start,
-    Back,
-}
-
 pub struct JoinFormView<'a> {
     pub code: &'a mut String,
     pub name: &'a mut String,
@@ -1722,68 +1520,6 @@ impl UiResources {
             let tint = if *is_you { colors.accent } else { colors.text };
             self.draw_centered(d, name, &rect, metrics.scale, tint);
         }
-    }
-
-    pub fn draw_host_lobby(
-        &mut self,
-        d: &mut impl RaylibDraw,
-        screen: (i32, i32),
-        scale: i32,
-        view: &HostLobbyView,
-    ) -> Vec<HostLobbyAction> {
-        let colors = theme();
-        self.update_text_size(d, scale);
-        let metrics = self.metrics(scale);
-        if is_compact(self.menu_size(screen), metrics) {
-            return self.draw_host_lobby_compact(d, screen, scale, view);
-        }
-        let (items, right) = host_items(view.rows.len());
-        let mut plan = self.menu_plan(screen, &metrics, &items, Some(right));
-        let rise = self.begin_row(d, 0, scale);
-        plan.set_rise(rise);
-        self.draw_cards(d, &plan, &metrics, screen, rise);
-        let mut actions = Vec::new();
-        let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title_plate(d, "Héberger", &title, scale, colors.accent);
-        let legend = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_legend(d, "Joueurs", &legend, scale);
-        let label = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_centered(d, "Code du salon", &label, scale, colors.text_dim);
-        let code = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, view.code, &code, scale * 2, colors.accent);
-        let copy = plan.take().cell(&metrics, 1, 0, 1);
-        let copy_label = if view.copied {
-            "Lien copié"
-        } else {
-            "Copier le lien"
-        };
-        if self.button(d, bounds(&copy), copy_label) {
-            actions.push(HostLobbyAction::CopyLink);
-        }
-        let skin = plan.take().cell(&metrics, 1, 0, 1);
-        let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
-        if self.menu_button(d, &skin, &skin_button) {
-            actions.push(HostLobbyAction::Skin);
-        }
-        self.player_rows(d, &mut plan, &metrics, view.rows);
-        plan.take();
-        let mut setting_actions = Vec::new();
-        self.settings_rows(d, &mut plan, &metrics, view.settings, &mut setting_actions);
-        actions.extend(setting_actions.into_iter().map(HostLobbyAction::Setting));
-        let slot = plan.take();
-        let start = slot.cell(&metrics, 2, 0, 1);
-        let back = slot.cell(&metrics, 2, 1, 1);
-        let launch = MenuButton::new("Lancer la partie").primary();
-        if !view.can_start {
-            self.draw_hint(d, WAITING_PLAYER_HINT, &start, scale);
-        } else if self.menu_button(d, &start, &launch) {
-            actions.push(HostLobbyAction::Start);
-        }
-        if self.button(d, bounds(&back), "Retour") {
-            actions.push(HostLobbyAction::Back);
-        }
-        self.end_reveal(d);
-        actions
     }
 
     pub fn draw_join_form(
@@ -2208,14 +1944,25 @@ impl UiResources {
         rise: i32,
         total: usize,
     ) {
-        let colors = theme();
         let layout = view.layout;
         if total > layout.visible_rows {
-            let bar = &shifted(&layout.bar, rise);
-            d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, self.tint(colors.button));
-            let thumb = thumb_rect(bar, view.first_row, total, layout.visible_rows);
-            d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, self.tint(colors.accent));
+            let bar = shifted(&layout.bar, rise);
+            self.paint_scroll_bar(d, &bar, view.first_row, total, layout.visible_rows);
         }
+    }
+
+    fn paint_scroll_bar(
+        &self,
+        d: &mut impl RaylibDraw,
+        bar: &ViewRect,
+        first: usize,
+        total: usize,
+        visible: usize,
+    ) {
+        let colors = theme();
+        d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, self.tint(colors.button));
+        let thumb = thumb_rect(bar, first, total, visible);
+        d.draw_rectangle(thumb.x, thumb.y, thumb.w, thumb.h, self.tint(colors.accent));
     }
 
     fn draw_general_rows(

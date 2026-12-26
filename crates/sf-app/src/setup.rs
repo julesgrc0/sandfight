@@ -1,12 +1,25 @@
 use crate::screens::{ScreenEvent, SkinTarget};
-use sf_game::{AimGuide, BotLevel, GameSettings, MapSize, SeasonMode, TerrainMode};
-
-pub const RULE_COUNT: usize = 8;
+use sf_assets::Icon;
+use sf_core::Rng;
+use sf_game::{
+    AimGuide, BotLevel, Caves, Climate, GameSettings, Lakes, LavaPools, MapSize, Relief, Season,
+    SeasonMode, Structures, TerrainMode, Vegetation,
+};
 
 pub const MIN_SEATS: usize = 2;
 pub const MAX_SEATS: usize = 4;
-pub const TURN_SECONDS_CHOICES: [u32; 3] = [30, 45, 60];
+pub const TURN_SECONDS_CHOICES: [u32; 9] = [10, 15, 20, 30, 45, 60, 90, 120, 180];
+pub const BUILD_SECONDS_CHOICES: [u32; 5] = [30, 60, 90, 120, 180];
 pub const UNIT_CHOICES: [u8; 4] = [1, 2, 3, 4];
+
+const SEAT_CHOICES: [Seat; 4] = [
+    Seat::Human,
+    Seat::Bot(BotLevel::Faible),
+    Seat::Bot(BotLevel::Moyen),
+    Seat::Bot(BotLevel::Fort),
+];
+const REMOVE_LABEL: &str = "Retirer";
+const CLOSED_LABEL: &str = "Sans";
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Seat {
@@ -17,8 +30,55 @@ pub enum Seat {
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum SetupTab {
     #[default]
+    Map,
     Players,
     Rules,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SetupField {
+    Seat(usize),
+    MapSize,
+    Climate,
+    Relief,
+    Caves,
+    Structures,
+    Lakes,
+    Lava,
+    Vegetation,
+    BuildTime,
+    Units,
+    TurnTime,
+    Seasons,
+    AimGuide,
+    Wind,
+    FallDamage,
+}
+
+pub const GENERATED_FIELDS: [SetupField; 8] = [
+    SetupField::MapSize,
+    SetupField::Climate,
+    SetupField::Relief,
+    SetupField::Caves,
+    SetupField::Structures,
+    SetupField::Lakes,
+    SetupField::Lava,
+    SetupField::Vegetation,
+];
+pub const DRAWN_FIELDS: [SetupField; 2] = [SetupField::MapSize, SetupField::BuildTime];
+pub const RULE_FIELDS: [SetupField; 6] = [
+    SetupField::Units,
+    SetupField::TurnTime,
+    SetupField::Seasons,
+    SetupField::AimGuide,
+    SetupField::Wind,
+    SetupField::FallDamage,
+];
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub label: String,
+    pub icon: Option<Icon>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -26,52 +86,24 @@ pub struct LocalSetup {
     pub settings: GameSettings,
     pub seats: Vec<Seat>,
     pub tab: SetupTab,
+    pub seed: u64,
+    pub open: Option<SetupField>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SetupAction {
-    CycleSeat(usize),
-    AddSeat,
-    RemoveSeat,
-    MapSize(MapSize),
+    Open(SetupField),
+    Close,
+    Choose(SetupField, usize),
+    Switch(SetupField),
     Terrain(TerrainMode),
-    Seasons(SeasonMode),
-    Units(u8),
-    TurnSeconds(u32),
-    AimGuide(AimGuide),
-    ToggleWind,
-    ToggleFallDamage,
+    NewMap,
+    AddSeat,
     Tab(SetupTab),
     Skin(usize),
+    CopyLink,
     Start,
     Back,
-}
-
-pub const WIND_LABEL: &str = "Vent";
-pub const FALL_DAMAGE_LABEL: &str = "Dégâts chute";
-
-pub fn terrain_choice_label(mode: TerrainMode) -> String {
-    format!("Terrain {}", mode.name_fr().to_lowercase())
-}
-
-pub fn turn_choice_label(seconds: u32) -> String {
-    format!("Tour {seconds} s")
-}
-
-pub fn season_choice_label(mode: SeasonMode) -> String {
-    format!("Saisons : {}", mode.name_fr())
-}
-
-pub fn aim_guide_short_name(guide: AimGuide) -> &'static str {
-    match guide {
-        AimGuide::Off => "aucune",
-        AimGuide::Short => "début",
-        AimGuide::Full => "complète",
-    }
-}
-
-pub fn aim_guide_choice_label(guide: AimGuide) -> String {
-    format!("Courbe : {}", aim_guide_short_name(guide))
 }
 
 pub fn seat_label(seat: Seat) -> &'static str {
@@ -83,49 +115,100 @@ pub fn seat_label(seat: Seat) -> &'static str {
     }
 }
 
-fn next_in<T: Copy + PartialEq>(all: &[T], current: T) -> T {
-    let index = all.iter().position(|value| *value == current).unwrap_or(0);
-    all[(index + 1) % all.len()]
+pub fn seconds_label(seconds: u32) -> String {
+    match (seconds / 60, seconds % 60) {
+        (0, rest) => format!("{rest} s"),
+        (minutes, 0) => format!("{minutes} min"),
+        (minutes, rest) => format!("{minutes} min {rest:02}"),
+    }
 }
 
-fn yes_no(value: bool) -> &'static str {
-    if value { "Oui" } else { "Non" }
+fn season_label(mode: SeasonMode) -> &'static str {
+    match mode {
+        SeasonMode::Off => CLOSED_LABEL,
+        SeasonMode::Auto => "Au fil du jeu",
+        SeasonMode::Fixed(season) => season.name_fr(),
+    }
 }
 
-pub fn rule_labels(settings: &GameSettings) -> [String; RULE_COUNT] {
-    let seasons = if settings.terrain == TerrainMode::Generated {
-        settings.seasons
-    } else {
-        SeasonMode::Off
-    };
-    [
-        format!("Carte : {}", settings.map_size.name_fr()),
-        format!("Terrain : {}", settings.terrain.name_fr()),
-        format!("Saisons : {}", seasons.name_fr()),
-        format!("Unités : {}", settings.units_per_player),
-        format!("Tour : {} s", settings.turn_seconds),
-        aim_guide_choice_label(settings.aim_guide),
-        format!("Vent : {}", yes_no(settings.wind)),
-        format!("Chute : {}", yes_no(settings.fall_damage)),
-    ]
+fn season_icon(mode: SeasonMode) -> Icon {
+    match mode {
+        SeasonMode::Fixed(Season::Printemps) => Icon::TreePine,
+        SeasonMode::Fixed(Season::Ete) => Icon::Sun,
+        SeasonMode::Fixed(Season::Hiver) => Icon::Snowflake,
+        SeasonMode::Off | SeasonMode::Auto | SeasonMode::Fixed(Season::Automne) => Icon::Leaf,
+    }
 }
 
-pub fn rule_cycles(settings: &GameSettings) -> [SetupAction; RULE_COUNT] {
-    let seasons = if settings.terrain == TerrainMode::Generated {
-        settings.seasons
-    } else {
-        SeasonMode::Off
-    };
-    [
-        SetupAction::MapSize(next_in(&MapSize::ALL, settings.map_size)),
-        SetupAction::Terrain(next_in(&TerrainMode::ALL, settings.terrain)),
-        SetupAction::Seasons(seasons.next()),
-        SetupAction::Units(next_in(&UNIT_CHOICES, settings.units_per_player)),
-        SetupAction::TurnSeconds(next_in(&TURN_SECONDS_CHOICES, settings.turn_seconds)),
-        SetupAction::AimGuide(settings.aim_guide.next()),
-        SetupAction::ToggleWind,
-        SetupAction::ToggleFallDamage,
-    ]
+fn aim_label(guide: AimGuide) -> &'static str {
+    match guide {
+        AimGuide::Off => CLOSED_LABEL,
+        AimGuide::Short => "Courte",
+        AimGuide::Full => "Complète",
+    }
+}
+
+fn climate_icon(climate: Climate) -> Icon {
+    match climate {
+        Climate::Any => Icon::Thermometer,
+        Climate::Temperate => Icon::CloudSun,
+        Climate::Desert => Icon::Sun,
+        Climate::Frozen => Icon::Snowflake,
+    }
+}
+
+fn plain(labels: impl IntoIterator<Item = String>) -> Vec<Choice> {
+    labels
+        .into_iter()
+        .map(|label| Choice { label, icon: None })
+        .collect()
+}
+
+fn with_icons(entries: impl IntoIterator<Item = (&'static str, Icon)>) -> Vec<Choice> {
+    entries
+        .into_iter()
+        .map(|(label, icon)| Choice {
+            label: label.to_string(),
+            icon: Some(icon),
+        })
+        .collect()
+}
+
+fn position<T: PartialEq>(all: &[T], current: T) -> Option<usize> {
+    all.iter().position(|value| *value == current)
+}
+
+fn pick<T: Copy>(target: &mut T, all: &[T], index: usize) {
+    if let Some(value) = all.get(index) {
+        *target = *value;
+    }
+}
+
+impl SetupField {
+    pub fn label(self) -> &'static str {
+        match self {
+            SetupField::Seat(_) => "",
+            SetupField::MapSize => "Taille",
+            SetupField::Climate => "Climat",
+            SetupField::Relief => "Relief",
+            SetupField::Caves => "Grottes",
+            SetupField::Structures => "Structures",
+            SetupField::Lakes => "Lacs",
+            SetupField::Lava => "Lave",
+            SetupField::Vegetation => "Végétation",
+            SetupField::BuildTime => "Temps de dessin",
+            SetupField::Units => "Unités par joueur",
+            SetupField::TurnTime => "Temps par tour",
+            SetupField::Seasons => "Saisons",
+            SetupField::AimGuide => "Visée",
+            SetupField::Wind => "Vent",
+            SetupField::FallDamage => "Chutes",
+        }
+    }
+
+    pub fn is_switch(self) -> bool {
+        matches!(self, SetupField::Wind | SetupField::FallDamage)
+    }
 }
 
 impl Default for LocalSetup {
@@ -143,7 +226,199 @@ impl LocalSetup {
                 ..GameSettings::default()
             },
             seats: vec![Seat::Human, Seat::Bot(BotLevel::Moyen)],
-            tab: SetupTab::Players,
+            tab: SetupTab::default(),
+            seed: 0,
+            open: None,
+        }
+    }
+
+    pub fn open_page(&mut self, tab: SetupTab, seed: u64) {
+        self.tab = tab;
+        self.seed = seed;
+        self.open = None;
+    }
+
+    pub fn close(&mut self) -> bool {
+        self.open.take().is_some()
+    }
+
+    pub fn map_fields(&self) -> &'static [SetupField] {
+        match self.settings.terrain {
+            TerrainMode::Generated => &GENERATED_FIELDS,
+            TerrainMode::Drawn => &DRAWN_FIELDS,
+        }
+    }
+
+    pub fn enabled(&self, field: SetupField) -> bool {
+        match field {
+            SetupField::Lava => self.settings.map.caves != Caves::None,
+            SetupField::Seasons => self.settings.terrain == TerrainMode::Generated,
+            _ => true,
+        }
+    }
+
+    pub fn icon(&self, field: SetupField) -> Icon {
+        match field {
+            SetupField::Seat(index) => match self.seats.get(index) {
+                Some(Seat::Bot(_)) => Icon::Bot,
+                _ => Icon::User,
+            },
+            SetupField::MapSize => Icon::Maximize,
+            SetupField::Climate => climate_icon(self.settings.map.climate),
+            SetupField::Relief => Icon::Mountain,
+            SetupField::Caves => Icon::Pickaxe,
+            SetupField::Structures => Icon::Castle,
+            SetupField::Lakes => Icon::Droplets,
+            SetupField::Lava => Icon::Flame,
+            SetupField::Vegetation => Icon::TreePine,
+            SetupField::BuildTime => Icon::Hammer,
+            SetupField::Units => Icon::Users,
+            SetupField::TurnTime => Icon::Timer,
+            SetupField::Seasons if self.enabled(field) => season_icon(self.settings.seasons),
+            SetupField::Seasons => Icon::Leaf,
+            SetupField::AimGuide => Icon::Crosshair,
+            SetupField::Wind => Icon::Wind,
+            SetupField::FallDamage => Icon::HeartCrack,
+        }
+    }
+
+    pub fn value_label(&self, field: SetupField) -> String {
+        if !self.enabled(field) {
+            return CLOSED_LABEL.to_string();
+        }
+        let settings = &self.settings;
+        let map = &settings.map;
+        let label = match field {
+            SetupField::Seat(index) => self.seats.get(index).map_or("", |seat| seat_label(*seat)),
+            SetupField::MapSize => settings.map_size.name_fr(),
+            SetupField::Climate => map.climate.name_fr(),
+            SetupField::Relief => map.relief.name_fr(),
+            SetupField::Caves => map.caves.name_fr(),
+            SetupField::Structures => map.structures.name_fr(),
+            SetupField::Lakes => map.lakes.name_fr(),
+            SetupField::Lava => map.lava.name_fr(),
+            SetupField::Vegetation => map.vegetation.name_fr(),
+            SetupField::BuildTime => return seconds_label(settings.build_seconds),
+            SetupField::Units => return settings.units_per_player.to_string(),
+            SetupField::TurnTime => return seconds_label(settings.turn_seconds),
+            SetupField::Seasons => season_label(settings.seasons),
+            SetupField::AimGuide => aim_label(settings.aim_guide),
+            SetupField::Wind | SetupField::FallDamage => {
+                if self.switched_on(field) {
+                    "Oui"
+                } else {
+                    "Non"
+                }
+            }
+        };
+        label.to_string()
+    }
+
+    pub fn choices(&self, field: SetupField) -> Vec<Choice> {
+        match field {
+            SetupField::Seat(_) => {
+                let icons = [Icon::User, Icon::Bot, Icon::Bot, Icon::Bot];
+                let mut choices = with_icons(SEAT_CHOICES.map(seat_label).into_iter().zip(icons));
+                if offers_remove_seat(self.seats.len()) {
+                    choices.extend(with_icons([(REMOVE_LABEL, Icon::Minus)]));
+                }
+                choices
+            }
+            SetupField::MapSize => plain(MapSize::ALL.map(|v| v.name_fr().to_string())),
+            SetupField::Climate => with_icons(Climate::ALL.map(|v| v.name_fr()).into_iter().zip([
+                Icon::Dices,
+                Icon::CloudSun,
+                Icon::Sun,
+                Icon::Snowflake,
+            ])),
+            SetupField::Relief => plain(Relief::ALL.map(|v| v.name_fr().to_string())),
+            SetupField::Caves => plain(Caves::ALL.map(|v| v.name_fr().to_string())),
+            SetupField::Structures => plain(Structures::ALL.map(|v| v.name_fr().to_string())),
+            SetupField::Lakes => plain(Lakes::ALL.map(|v| v.name_fr().to_string())),
+            SetupField::Lava => plain(LavaPools::ALL.map(|v| v.name_fr().to_string())),
+            SetupField::Vegetation => plain(Vegetation::ALL.map(|v| v.name_fr().to_string())),
+            SetupField::BuildTime => plain(BUILD_SECONDS_CHOICES.map(seconds_label)),
+            SetupField::Units => plain(UNIT_CHOICES.map(|v| v.to_string())),
+            SetupField::TurnTime => plain(TURN_SECONDS_CHOICES.map(seconds_label)),
+            SetupField::Seasons => with_icons(SeasonMode::ALL.map(|mode| {
+                let icon = match mode {
+                    SeasonMode::Off => Icon::Close,
+                    SeasonMode::Auto => Icon::Refresh,
+                    SeasonMode::Fixed(_) => season_icon(mode),
+                };
+                (season_label(mode), icon)
+            })),
+            SetupField::AimGuide => plain(AimGuide::ALL.map(|v| aim_label(v).to_string())),
+            SetupField::Wind | SetupField::FallDamage => Vec::new(),
+        }
+    }
+
+    pub fn selected(&self, field: SetupField) -> Option<usize> {
+        let settings = &self.settings;
+        let map = &settings.map;
+        match field {
+            SetupField::Seat(index) => position(&SEAT_CHOICES, *self.seats.get(index)?),
+            SetupField::MapSize => position(&MapSize::ALL, settings.map_size),
+            SetupField::Climate => position(&Climate::ALL, map.climate),
+            SetupField::Relief => position(&Relief::ALL, map.relief),
+            SetupField::Caves => position(&Caves::ALL, map.caves),
+            SetupField::Structures => position(&Structures::ALL, map.structures),
+            SetupField::Lakes => position(&Lakes::ALL, map.lakes),
+            SetupField::Lava => position(&LavaPools::ALL, map.lava),
+            SetupField::Vegetation => position(&Vegetation::ALL, map.vegetation),
+            SetupField::BuildTime => position(&BUILD_SECONDS_CHOICES, settings.build_seconds),
+            SetupField::Units => position(&UNIT_CHOICES, settings.units_per_player),
+            SetupField::TurnTime => position(&TURN_SECONDS_CHOICES, settings.turn_seconds),
+            SetupField::Seasons => position(&SeasonMode::ALL, settings.seasons),
+            SetupField::AimGuide => position(&AimGuide::ALL, settings.aim_guide),
+            SetupField::Wind | SetupField::FallDamage => None,
+        }
+    }
+
+    pub fn switched_on(&self, field: SetupField) -> bool {
+        match field {
+            SetupField::Wind => self.settings.wind,
+            SetupField::FallDamage => self.settings.fall_damage,
+            _ => false,
+        }
+    }
+
+    fn choose(&mut self, field: SetupField, index: usize) {
+        if !self.enabled(field) {
+            return;
+        }
+        let settings = &mut self.settings;
+        let map = &mut settings.map;
+        match field {
+            SetupField::Seat(seat) => self.choose_seat(seat, index),
+            SetupField::MapSize => pick(&mut settings.map_size, &MapSize::ALL, index),
+            SetupField::Climate => pick(&mut map.climate, &Climate::ALL, index),
+            SetupField::Relief => pick(&mut map.relief, &Relief::ALL, index),
+            SetupField::Caves => pick(&mut map.caves, &Caves::ALL, index),
+            SetupField::Structures => pick(&mut map.structures, &Structures::ALL, index),
+            SetupField::Lakes => pick(&mut map.lakes, &Lakes::ALL, index),
+            SetupField::Lava => pick(&mut map.lava, &LavaPools::ALL, index),
+            SetupField::Vegetation => pick(&mut map.vegetation, &Vegetation::ALL, index),
+            SetupField::BuildTime => {
+                pick(&mut settings.build_seconds, &BUILD_SECONDS_CHOICES, index)
+            }
+            SetupField::Units => pick(&mut settings.units_per_player, &UNIT_CHOICES, index),
+            SetupField::TurnTime => pick(&mut settings.turn_seconds, &TURN_SECONDS_CHOICES, index),
+            SetupField::Seasons => pick(&mut settings.seasons, &SeasonMode::ALL, index),
+            SetupField::AimGuide => pick(&mut settings.aim_guide, &AimGuide::ALL, index),
+            SetupField::Wind | SetupField::FallDamage => {}
+        }
+    }
+
+    fn choose_seat(&mut self, seat: usize, index: usize) {
+        if seat >= self.seats.len() {
+            return;
+        }
+        if let Some(choice) = SEAT_CHOICES.get(index) {
+            self.seats[seat] = *choice;
+        } else if index == SEAT_CHOICES.len() && offers_remove_seat(self.seats.len()) {
+            self.seats.remove(seat);
+            self.settings.max_players = self.seats.len() as u8;
         }
     }
 
@@ -151,18 +426,6 @@ impl LocalSetup {
         let count = count.clamp(MIN_SEATS, MAX_SEATS);
         self.seats.resize(count, Seat::Bot(BotLevel::Moyen));
         self.settings.max_players = count as u8;
-    }
-
-    pub fn cycle_seat(&mut self, index: usize) {
-        let Some(seat) = self.seats.get_mut(index) else {
-            return;
-        };
-        *seat = match *seat {
-            Seat::Human => Seat::Bot(BotLevel::Faible),
-            Seat::Bot(BotLevel::Faible) => Seat::Bot(BotLevel::Moyen),
-            Seat::Bot(BotLevel::Moyen) => Seat::Bot(BotLevel::Fort),
-            Seat::Bot(BotLevel::Fort) => Seat::Human,
-        };
     }
 
     pub fn human_count(&self) -> usize {
@@ -174,27 +437,43 @@ impl LocalSetup {
 
     pub fn apply(&mut self, action: SetupAction) -> Option<ScreenEvent> {
         match action {
-            SetupAction::CycleSeat(index) => self.cycle_seat(index),
-            SetupAction::AddSeat => self.set_seat_count(self.seats.len() + 1),
-            SetupAction::RemoveSeat => self.set_seat_count(self.seats.len().saturating_sub(1)),
-            SetupAction::MapSize(size) => self.settings.map_size = size,
-            SetupAction::Terrain(mode) => self.settings.terrain = mode,
-            SetupAction::Seasons(mode) => {
-                if self.settings.terrain == TerrainMode::Generated {
-                    self.settings.seasons = mode;
+            SetupAction::Open(field) => {
+                if self.enabled(field) && !field.is_switch() {
+                    self.open = Some(field);
                 }
             }
-            SetupAction::Units(count) => self.settings.units_per_player = count.clamp(1, 4),
-            SetupAction::TurnSeconds(seconds) => self.settings.turn_seconds = seconds,
-            SetupAction::AimGuide(guide) => self.settings.aim_guide = guide,
-            SetupAction::ToggleWind => self.settings.wind = !self.settings.wind,
-            SetupAction::ToggleFallDamage => self.settings.fall_damage = !self.settings.fall_damage,
-            SetupAction::Tab(tab) => self.tab = tab,
+            SetupAction::Close => self.open = None,
+            SetupAction::Choose(field, index) => {
+                self.choose(field, index);
+                self.open = None;
+            }
+            SetupAction::Switch(SetupField::Wind) => self.settings.wind = !self.settings.wind,
+            SetupAction::Switch(SetupField::FallDamage) => {
+                self.settings.fall_damage = !self.settings.fall_damage;
+            }
+            SetupAction::Switch(_) | SetupAction::CopyLink => {}
+            SetupAction::Terrain(mode) => {
+                self.settings.terrain = mode;
+                self.open = None;
+            }
+            SetupAction::NewMap => self.seed = Rng::new(self.seed).next_u64(),
+            SetupAction::AddSeat => self.set_seat_count(self.seats.len() + 1),
+            SetupAction::Tab(tab) => {
+                self.tab = tab;
+                self.open = None;
+            }
             SetupAction::Skin(index) => {
+                self.open = None;
                 return Some(ScreenEvent::OpenSkins(SkinTarget::Seat(index)));
             }
-            SetupAction::Start => return Some(ScreenEvent::StartLocal),
-            SetupAction::Back => return Some(ScreenEvent::Back),
+            SetupAction::Start => {
+                self.open = None;
+                return Some(ScreenEvent::StartLocal);
+            }
+            SetupAction::Back => {
+                self.open = None;
+                return Some(ScreenEvent::Back);
+            }
         }
         None
     }
@@ -261,17 +540,6 @@ mod tests {
     }
 
     #[test]
-    fn seasons_action_needs_a_generated_terrain() {
-        let mut setup = LocalSetup::new();
-        setup.apply(SetupAction::Seasons(SeasonMode::Auto));
-        assert_eq!(setup.settings.seasons, SeasonMode::Auto);
-        setup.apply(SetupAction::Terrain(TerrainMode::Drawn));
-        setup.apply(SetupAction::Seasons(SeasonMode::Off));
-        assert_eq!(setup.settings.seasons, SeasonMode::Auto);
-        assert_eq!(setup.settings.sanitized().seasons, SeasonMode::Off);
-    }
-
-    #[test]
     fn settings_without_an_aim_guide_field_load_as_short() {
         let mut value = serde_json::to_value(GameSettings::default()).expect("serialize");
         let object = value.as_object_mut().expect("object");
@@ -281,12 +549,15 @@ mod tests {
     }
 
     #[test]
-    fn aim_guide_action_switches_the_guide() {
+    fn aim_guide_choice_switches_the_guide() {
         let mut setup = LocalSetup::new();
         assert_eq!(setup.settings.aim_guide, AimGuide::Short);
-        assert_eq!(setup.apply(SetupAction::AimGuide(AimGuide::Full)), None);
+        assert_eq!(
+            setup.apply(SetupAction::Choose(SetupField::AimGuide, 2)),
+            None
+        );
         assert_eq!(setup.settings.aim_guide, AimGuide::Full);
-        setup.apply(SetupAction::AimGuide(AimGuide::Off));
+        setup.apply(SetupAction::Choose(SetupField::AimGuide, 0));
         assert_eq!(setup.settings.aim_guide, AimGuide::Off);
     }
 
@@ -313,43 +584,21 @@ mod tests {
     }
 
     #[test]
-    fn seat_cycle() {
-        let mut setup = LocalSetup::new();
-        let mut seen = Vec::new();
-        for _ in 0..4 {
-            setup.cycle_seat(0);
-            seen.push(setup.seats[0]);
-        }
-        assert_eq!(
-            seen,
-            vec![
-                Seat::Bot(BotLevel::Faible),
-                Seat::Bot(BotLevel::Moyen),
-                Seat::Bot(BotLevel::Fort),
-                Seat::Human,
-            ]
-        );
-        setup.cycle_seat(7);
-        assert_eq!(setup.seats.len(), 2);
-    }
-
-    #[test]
     fn actions_edit_the_settings() {
         let mut setup = LocalSetup::new();
         assert_eq!(setup.apply(SetupAction::AddSeat), None);
         assert_eq!(setup.seats.len(), 3);
-        assert_eq!(setup.apply(SetupAction::RemoveSeat), None);
-        assert_eq!(setup.seats.len(), 2);
-        setup.apply(SetupAction::MapSize(MapSize::Large));
-        setup.apply(SetupAction::Units(3));
-        setup.apply(SetupAction::TurnSeconds(60));
-        setup.apply(SetupAction::ToggleWind);
-        setup.apply(SetupAction::ToggleFallDamage);
+        setup.apply(SetupAction::Choose(SetupField::MapSize, 2));
+        setup.apply(SetupAction::Choose(SetupField::Units, 2));
+        setup.apply(SetupAction::Choose(SetupField::TurnTime, 5));
+        setup.apply(SetupAction::Switch(SetupField::Wind));
+        setup.apply(SetupAction::Switch(SetupField::FallDamage));
         assert_eq!(setup.settings.map_size, MapSize::Large);
         assert_eq!(setup.settings.units_per_player, 3);
         assert_eq!(setup.settings.turn_seconds, 60);
         assert!(!setup.settings.wind);
         assert!(!setup.settings.fall_damage);
+        assert_eq!(setup.apply(SetupAction::CopyLink), None);
         assert_eq!(
             setup.apply(SetupAction::Start),
             Some(ScreenEvent::StartLocal)
@@ -358,53 +607,185 @@ mod tests {
     }
 
     #[test]
-    fn rules_cycle_wraps() {
-        let lengths = [4, 2, 6, 4, 3, 3, 2, 2];
-        for (rule, length) in lengths.into_iter().enumerate() {
-            let mut setup = LocalSetup::new();
-            let start = setup.settings.clone();
-            for step in 1..=length {
-                let action = rule_cycles(&setup.settings)[rule];
-                assert_eq!(setup.apply(action), None);
-                assert_eq!(
-                    setup.settings == start,
-                    step == length,
-                    "rule {rule} step {step}"
-                );
+    fn seconds_are_written_in_minutes_from_one_minute() {
+        let labels = [45, 60, 90, 65, 120].map(seconds_label);
+        assert_eq!(labels, ["45 s", "1 min", "1 min 30", "1 min 05", "2 min"]);
+    }
+
+    #[test]
+    fn every_choice_can_be_picked() {
+        let fields = GENERATED_FIELDS
+            .into_iter()
+            .chain(DRAWN_FIELDS)
+            .chain(RULE_FIELDS)
+            .chain([SetupField::Seat(0)])
+            .filter(|field| !field.is_switch());
+        for field in fields {
+            let count = LocalSetup::new().choices(field).len();
+            assert!(count >= 2, "{field:?}");
+            for index in 0..count {
+                let mut setup = LocalSetup::new();
+                let choice = setup.choices(field)[index].clone();
+                if choice.label == REMOVE_LABEL {
+                    continue;
+                }
+                setup.apply(SetupAction::Open(field));
+                assert_eq!(setup.open, Some(field));
+                setup.apply(SetupAction::Choose(field, index));
+                assert_eq!(setup.selected(field), Some(index), "{field:?}");
+                assert_eq!(setup.value_label(field), choice.label, "{field:?}");
+                assert_eq!(setup.open, None);
             }
+            let mut setup = LocalSetup::new();
+            let before = setup.clone();
+            setup.apply(SetupAction::Open(field));
+            setup.apply(SetupAction::Choose(field, 99));
+            assert_eq!(setup, before, "{field:?}");
         }
     }
 
     #[test]
-    fn rule_labels_show_the_current_values() {
-        let mut setup = LocalSetup::new();
-        setup.apply(SetupAction::Units(3));
-        setup.apply(SetupAction::TurnSeconds(45));
-        setup.apply(SetupAction::ToggleWind);
-        let labels = rule_labels(&setup.settings);
+    fn turn_times_go_from_ten_seconds_to_three_minutes() {
+        let setup = LocalSetup::new();
+        let labels: Vec<String> = setup
+            .choices(SetupField::TurnTime)
+            .into_iter()
+            .map(|choice| choice.label)
+            .collect();
         assert_eq!(
-            labels[0],
-            format!("Carte : {}", GameSettings::default().map_size.name_fr())
+            labels,
+            [
+                "10 s", "15 s", "20 s", "30 s", "45 s", "1 min", "1 min 30", "2 min", "3 min"
+            ]
         );
-        assert_eq!(labels[3], "Unités : 3");
-        assert_eq!(labels[4], "Tour : 45 s");
-        assert_eq!(labels[6], "Vent : Non");
-        assert_eq!(labels[7], "Chute : Oui");
+        for seconds in TURN_SECONDS_CHOICES {
+            let settings = GameSettings {
+                turn_seconds: seconds,
+                ..GameSettings::default()
+            };
+            assert_eq!(settings.sanitized().turn_seconds, seconds);
+        }
+    }
+
+    #[test]
+    fn an_unlisted_value_still_has_a_label() {
+        let mut setup = LocalSetup::new();
+        setup.settings.turn_seconds = 50;
+        assert_eq!(setup.selected(SetupField::TurnTime), None);
+        assert_eq!(setup.value_label(SetupField::TurnTime), "50 s");
+    }
+
+    #[test]
+    fn removing_a_seat_keeps_the_others() {
+        let mut setup = LocalSetup::new();
+        setup.set_seat_count(3);
+        setup.seats = vec![
+            Seat::Human,
+            Seat::Bot(BotLevel::Faible),
+            Seat::Bot(BotLevel::Fort),
+        ];
+        let remove = setup.choices(SetupField::Seat(1)).len() - 1;
+        assert_eq!(
+            setup.choices(SetupField::Seat(1))[remove].label,
+            REMOVE_LABEL
+        );
+        setup.apply(SetupAction::Choose(SetupField::Seat(1), remove));
+        assert_eq!(setup.seats, vec![Seat::Human, Seat::Bot(BotLevel::Fort)]);
+        assert_eq!(setup.settings.max_players, 2);
+    }
+
+    #[test]
+    fn two_seats_cannot_be_removed() {
+        let mut setup = LocalSetup::new();
+        assert_eq!(setup.choices(SetupField::Seat(0)).len(), SEAT_CHOICES.len());
+        setup.apply(SetupAction::Choose(SetupField::Seat(0), SEAT_CHOICES.len()));
+        assert_eq!(setup.seats.len(), MIN_SEATS);
+    }
+
+    fn assert_closed(setup: &mut LocalSetup, field: SetupField) {
+        assert!(!setup.enabled(field));
+        assert_eq!(setup.value_label(field), "Sans");
+        setup.apply(SetupAction::Open(field));
+        assert_eq!(setup.open, None);
+    }
+
+    #[test]
+    fn lava_needs_caves() {
+        let mut setup = LocalSetup::new();
+        assert!(setup.enabled(SetupField::Lava));
+        setup.apply(SetupAction::Choose(SetupField::Caves, 0));
+        assert_eq!(setup.settings.map.caves, Caves::None);
+        assert_closed(&mut setup, SetupField::Lava);
+    }
+
+    #[test]
+    fn seasons_need_a_generated_map() {
+        let mut setup = LocalSetup::new();
+        setup.apply(SetupAction::Choose(SetupField::Seasons, 1));
+        assert_eq!(setup.settings.seasons, SeasonMode::Auto);
         setup.apply(SetupAction::Terrain(TerrainMode::Drawn));
-        assert_eq!(rule_labels(&setup.settings)[2], "Saisons : Désactivées");
+        assert_closed(&mut setup, SetupField::Seasons);
+        setup.apply(SetupAction::Choose(SetupField::Seasons, 0));
+        assert_eq!(setup.settings.seasons, SeasonMode::Auto);
+        assert_eq!(setup.settings.sanitized().seasons, SeasonMode::Off);
+    }
+
+    #[test]
+    fn switches_flip_their_setting() {
+        for field in RULE_FIELDS.into_iter().filter(|field| field.is_switch()) {
+            let mut setup = LocalSetup::new();
+            assert!(setup.switched_on(field));
+            assert_eq!(setup.value_label(field), "Oui");
+            setup.apply(SetupAction::Open(field));
+            assert_eq!(setup.open, None);
+            setup.apply(SetupAction::Switch(field));
+            assert!(!setup.switched_on(field));
+            assert_eq!(setup.value_label(field), "Non");
+            setup.apply(SetupAction::Switch(field));
+            assert_eq!(setup, LocalSetup::new());
+        }
+    }
+
+    #[test]
+    fn a_new_map_changes_only_the_seed() {
+        let mut setup = LocalSetup::new();
+        let mut again = LocalSetup::new();
+        let before = setup.settings.clone();
+        let mut seeds = vec![setup.seed];
+        for _ in 0..5 {
+            setup.apply(SetupAction::NewMap);
+            again.apply(SetupAction::NewMap);
+            assert_eq!(setup.seed, again.seed);
+            assert!(!seeds.contains(&setup.seed));
+            seeds.push(setup.seed);
+        }
+        assert_eq!(setup.settings, before);
+    }
+
+    #[test]
+    fn opening_the_page_sets_the_seed_and_closes_the_list() {
+        let mut setup = LocalSetup::new();
+        setup.apply(SetupAction::Open(SetupField::MapSize));
+        assert!(setup.close());
+        assert!(!setup.close());
+        setup.apply(SetupAction::Open(SetupField::MapSize));
+        setup.open_page(SetupTab::Players, 7);
+        assert_eq!(
+            (setup.tab, setup.seed, setup.open),
+            (SetupTab::Players, 7, None)
+        );
     }
 
     #[test]
     fn tab_switches_without_touching_settings() {
         let mut setup = LocalSetup::new();
         let before = setup.settings.clone();
-        assert_eq!(setup.tab, SetupTab::Players);
+        assert_eq!(setup.tab, SetupTab::Map);
+        setup.apply(SetupAction::Open(SetupField::Units));
         assert_eq!(setup.apply(SetupAction::Tab(SetupTab::Rules)), None);
-        assert_eq!(setup.tab, SetupTab::Rules);
+        assert_eq!((setup.tab, setup.open), (SetupTab::Rules, None));
         assert_eq!(setup.settings, before);
         assert_eq!(setup.seats.len(), 2);
-        setup.apply(SetupAction::Tab(SetupTab::Players));
-        assert_eq!(setup.tab, SetupTab::Players);
     }
 
     #[test]
