@@ -48,6 +48,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), missions et leçons du tutoriel (`tutorial/`), décor en sprites (`scene.rs`), sauvegarde |
 | `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur) à deux voies, fiable et rapide, fragmentation, LZ4, signalisation, codes et liens |
 | `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
+| `sf-stress` | scénarios de stress de la simulation en ligne de commande, comptés par `cargo xtask perf check` |
 | `sf-session` | salon, construction, journal de partie écrit par le joueur actif, checksums, réparation par différence, protocole |
 | `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
 | `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |

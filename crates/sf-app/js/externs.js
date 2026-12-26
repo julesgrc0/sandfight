@@ -7,3 +7,8 @@ window.sandfightText.read = function () {};
 window.sandfightSafeArea = function () {};
 window.sandfightHardware = {};
 window.sandfightHardware.keyboard;
+window.miniaudio = {};
+window._lastClipboardString;
+window._lastImgData;
+window._lastImgWidth;
+window._lastImgHeight;
