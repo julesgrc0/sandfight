@@ -23,6 +23,7 @@ unsafe extern "C" {
     fn sf_wheel_delta() -> f32;
     fn sf_touch_downs(ids: *mut i32, positions: *mut f32, capacity: c_int) -> c_int;
     fn sf_safe_insets(sides: *mut f32);
+    fn sf_window_size_known(width: c_int, height: c_int);
     fn sf_text_available() -> c_int;
     fn sf_text_show(fields: *const c_char);
     fn sf_text_hide();
@@ -227,6 +228,7 @@ fn follow_canvas_size(web: &mut WebLoop) {
     let rl = &mut web.app.rl;
     let current = (rl.get_screen_width(), rl.get_screen_height());
     if let Some((width, height)) = web.resize.update(canvas_css_size(), current) {
+        unsafe { sf_window_size_known(current.0, current.1) };
         rl.set_window_size(width, height);
     }
 }
