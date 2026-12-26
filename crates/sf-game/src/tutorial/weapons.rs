@@ -125,8 +125,8 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
         landmark: area(345, 62, 365, 130),
         title: "Derrière la montagne",
         steps: &[step("Désigner les trois cibles", Goal::Destroy, POINT)],
-        start: spot(284, 0),
-        others: &[target(422, 0, 15), target(434, 0, 15), target(446, 0, 15)],
+        start: spot(287, 0),
+        others: &[target(418, 0, 15), target(434, 0, 15), target(450, 0, 15)],
         relief: &[(305, 130), (345, 62), (365, 62), (405, 130)],
         ..PLAIN
     },

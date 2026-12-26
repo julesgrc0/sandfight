@@ -25,6 +25,10 @@ const CARD_WIDTH: i32 = 224;
 const CARD_PORTRAIT: i32 = 36;
 const CARD_TITLE: i32 = 24;
 const ICON_SLOT: i32 = 6 + ICON;
+pub const MARK_MARGIN: i32 = 2;
+pub const MARK_ICON: i32 = 16;
+pub const MARK_GAP: i32 = 3;
+pub const BOB: i32 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PanelContent {
@@ -239,6 +243,76 @@ pub fn mark_slot(rect: &Rect, avoid: &[Rect], area: &Rect, side: i32, gap: i32) 
         y: rect.y + rect.h + gap,
         ..above
     }
+}
+
+pub fn target_frame(rect: &Rect, labels: &[Rect], gap: i32) -> Rect {
+    let middle = 2 * rect.x + rect.w;
+    let own = labels
+        .iter()
+        .filter(|label| {
+            let center = 2 * label.x + label.w;
+            center >= 2 * rect.x
+                && center < 2 * (rect.x + rect.w)
+                && label.y + label.h >= rect.y - rect.h
+                && label.y < rect.y + rect.h
+        })
+        .min_by_key(|label| {
+            (
+                (2 * label.x + label.w - middle).abs(),
+                (label.y + label.h - rect.y).abs(),
+            )
+        });
+    let Some(label) = own else {
+        return *rect;
+    };
+    union(
+        rect,
+        &Rect {
+            x: label.x - gap,
+            y: label.y - gap,
+            w: label.w + 2 * gap,
+            h: label.h + 2 * gap,
+        },
+    )
+}
+
+fn union(first: &Rect, second: &Rect) -> Rect {
+    let left = first.x.min(second.x);
+    let top = first.y.min(second.y);
+    let right = (first.x + first.w).max(second.x + second.w);
+    let bottom = (first.y + first.h).max(second.y + second.h);
+    Rect {
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top,
+    }
+}
+
+pub fn shared_frames(mut frames: Vec<Rect>, icon: i32) -> Vec<Rect> {
+    let reach = |frame: &Rect| {
+        if frame.w >= icon {
+            return *frame;
+        }
+        Rect {
+            x: frame.x + frame.w / 2 - icon / 2,
+            w: icon,
+            ..*frame
+        }
+    };
+    let mut first = 0;
+    while first < frames.len() {
+        let near = reach(&frames[first]);
+        match (first + 1..frames.len()).find(|&next| near.intersects(&reach(&frames[next]))) {
+            Some(next) => {
+                let other = frames.remove(next);
+                frames[first] = union(&frames[first], &other);
+                first = 0;
+            }
+            None => first += 1,
+        }
+    }
+    frames
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -581,6 +655,7 @@ mod tests {
     use crate::layout::{Insets, ui_scale};
     use crate::safe_layout::NOTCHES;
     use crate::setup_layout::TEST_SCREENS;
+    use crate::widget_style::border;
 
     fn within(rect: &Rect, area: &Rect) -> bool {
         rect.x >= area.x
@@ -852,5 +927,148 @@ mod tests {
         };
         assert_eq!(mark_slot(&low, &[panel], &area, 32, 6).y, 262);
         assert_eq!(mark_slot(&low, &[panel, pause], &area, 32, 6).y, 366);
+    }
+
+    const UNIT: Rect = Rect {
+        x: 100,
+        y: 200,
+        w: 36,
+        h: 52,
+    };
+
+    fn label(x: i32, y: i32, w: i32) -> Rect {
+        Rect { x, y, w, h: 20 }
+    }
+
+    #[test]
+    fn a_target_without_a_label_keeps_its_rect() {
+        assert_eq!(target_frame(&UNIT, &[], 4), UNIT);
+    }
+
+    #[test]
+    fn a_target_frame_takes_in_the_label_above_with_its_margin() {
+        let framed = target_frame(&UNIT, &[label(108, 184, 20)], 4);
+        assert_eq!(
+            framed,
+            Rect {
+                x: 100,
+                y: 180,
+                w: 36,
+                h: 72,
+            }
+        );
+    }
+
+    #[test]
+    fn a_target_frame_widens_to_a_label_broader_than_the_target() {
+        let framed = target_frame(&UNIT, &[label(88, 184, 60)], 4);
+        assert_eq!(
+            framed,
+            Rect {
+                x: 84,
+                y: 180,
+                w: 68,
+                h: 72,
+            }
+        );
+    }
+
+    #[test]
+    fn a_target_frame_ignores_the_label_of_a_neighbour() {
+        let own = label(108, 184, 20);
+        let beside = label(130, 184, 20);
+        let close = label(114, 184, 20);
+        let far_above = label(108, 120, 20);
+        let under = label(108, 260, 20);
+        assert_eq!(target_frame(&UNIT, &[beside], 4), UNIT);
+        assert_eq!(target_frame(&UNIT, &[far_above, under], 4), UNIT);
+        let alone = target_frame(&UNIT, &[own], 4);
+        assert_eq!(target_frame(&UNIT, &[close, own, beside], 4), alone);
+    }
+
+    #[test]
+    fn a_target_frame_follows_a_label_lifted_by_a_canopy() {
+        let framed = target_frame(&UNIT, &[label(108, 130, 20)], 4);
+        assert_eq!(
+            framed,
+            Rect {
+                x: 100,
+                y: 126,
+                w: 36,
+                h: 126,
+            }
+        );
+    }
+
+    fn frame(x: i32, y: i32, w: i32, h: i32) -> Rect {
+        Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn frames_that_stand_apart_stay_as_they_are() {
+        let apart = vec![frame(0, 0, 40, 60), frame(100, 0, 40, 60)];
+        assert_eq!(shared_frames(apart.clone(), 32), apart);
+        assert_eq!(shared_frames(Vec::new(), 32), Vec::new());
+    }
+
+    #[test]
+    fn three_neighbours_share_one_frame() {
+        let near = vec![
+            frame(0, 0, 40, 60),
+            frame(30, 10, 40, 60),
+            frame(60, 0, 40, 60),
+        ];
+        assert_eq!(shared_frames(near, 32), vec![frame(0, 0, 100, 70)]);
+    }
+
+    #[test]
+    fn a_union_takes_in_the_frames_it_reaches() {
+        let chain = vec![
+            frame(0, 0, 40, 40),
+            frame(300, 0, 40, 40),
+            frame(50, 50, 40, 40),
+            frame(30, 30, 30, 30),
+        ];
+        assert_eq!(
+            shared_frames(chain, 32),
+            vec![frame(0, 0, 90, 90), frame(300, 0, 40, 40)]
+        );
+        let grown = vec![
+            frame(0, 100, 40, 40),
+            frame(100, 0, 40, 40),
+            frame(30, 0, 80, 110),
+        ];
+        assert_eq!(shared_frames(grown, 32), vec![frame(0, 0, 140, 140)]);
+    }
+
+    #[test]
+    fn frames_whose_icons_would_touch_share_one_frame() {
+        let narrow = vec![frame(0, 0, 20, 40), frame(28, 0, 20, 40)];
+        assert_eq!(shared_frames(narrow.clone(), 20), narrow);
+        assert_eq!(shared_frames(narrow, 32), vec![frame(0, 0, 48, 40)]);
+    }
+
+    #[test]
+    fn a_target_icon_never_touches_the_label_while_it_bobs() {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            w: 800,
+            h: 600,
+        };
+        for scale in [1, 2, 3] {
+            for top in [300, 30] {
+                let unit = Rect { y: top, ..UNIT };
+                let number = label(108, top - 16, 20);
+                let frame = target_frame(&unit, &[number], border(scale));
+                let slot = mark_slot(&frame, &[], &area, MARK_ICON * scale, MARK_GAP * scale);
+                assert_eq!(slot.y < frame.y, top == 300, "{scale} {slot:?}");
+                for bob in -BOB * scale..=BOB * scale {
+                    let icon = slot.shifted(0, bob);
+                    assert!(!icon.intersects(&number), "{scale} {icon:?}");
+                    assert!(!icon.intersects(&frame), "{scale} {icon:?}");
+                }
+            }
+        }
     }
 }

@@ -370,16 +370,6 @@ addToLibrary({
     return length;
   },
 
-  sf_window_size_known__deps: ['$GLFW', '$getFullscreenElement'],
-  sf_window_size_known__sig: 'vii',
-  sf_window_size_known: (width, height) => {
-    if (GLFW.active) {
-      GLFW.active.fullscreen = Boolean(getFullscreenElement());
-      GLFW.active.width = width;
-      GLFW.active.height = height;
-    }
-  },
-
   sf_pointer_coarse__sig: 'i',
   sf_pointer_coarse: () => (window.matchMedia('(pointer: coarse)').matches ? 1 : 0),
 
@@ -495,7 +485,8 @@ addToLibrary({
         return;
       }
       SFCANVAS.canvas = canvas;
-      SFCANVAS.size = null;
+      const bounds = canvas.getBoundingClientRect();
+      SFCANVAS.size = [bounds.width, bounds.height];
       new ResizeObserver((entries) => {
         const box = entries[entries.length - 1].contentRect;
         SFCANVAS.size = [box.width, box.height];

@@ -6,6 +6,19 @@ pub fn resize_target(css: (f64, f64), current: (i32, i32)) -> Option<(i32, i32)>
     Some(target)
 }
 
+pub trait SizedWindow {
+    fn size(&self) -> (i32, i32);
+    fn request(&mut self, size: (i32, i32));
+}
+
+pub fn apply_size(window: &mut impl SizedWindow, target: (i32, i32)) {
+    window.request(target);
+    if window.size() != target {
+        window.request((target.0, target.1 + 1));
+        window.request(target);
+    }
+}
+
 #[derive(Default)]
 pub struct ResizeGate {
     pending: Option<(i32, i32)>,
@@ -23,6 +36,53 @@ impl ResizeGate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Silent {
+        screen: (i32, i32),
+        window: (i32, i32),
+        asked: Vec<(i32, i32)>,
+    }
+
+    impl Silent {
+        fn new(screen: (i32, i32), window: (i32, i32)) -> Self {
+            Silent {
+                screen,
+                window,
+                asked: Vec::new(),
+            }
+        }
+    }
+
+    impl SizedWindow for Silent {
+        fn size(&self) -> (i32, i32) {
+            self.screen
+        }
+
+        fn request(&mut self, size: (i32, i32)) {
+            self.asked.push(size);
+            if size != self.window {
+                self.window = size;
+                self.screen = size;
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_that_reports_its_new_size_is_asked_once() {
+        let mut window = Silent::new((1280, 720), (1280, 720));
+        apply_size(&mut window, (844, 390));
+        assert_eq!(window.asked, [(844, 390)]);
+        assert_eq!(window.screen, (844, 390));
+    }
+
+    #[test]
+    fn a_window_already_at_the_size_is_moved_away_and_back() {
+        let mut window = Silent::new((1280, 720), (844, 390));
+        apply_size(&mut window, (844, 390));
+        assert_eq!(window.asked, [(844, 390), (844, 391), (844, 390)]);
+        assert_eq!(window.screen, (844, 390));
+        assert_eq!(window.window, (844, 390));
+    }
 
     #[test]
     fn same_size_needs_no_resize() {
