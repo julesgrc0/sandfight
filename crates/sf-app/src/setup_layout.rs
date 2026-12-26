@@ -16,13 +16,14 @@ const NAME: i32 = 12;
 const TAB_GAP: i32 = 2;
 const BACK: i32 = 80;
 const ACTION: i32 = 88;
-const SHUFFLE: i32 = 117;
+const SHUFFLE: i32 = 120;
 const MIN_PREVIEW: i32 = 90;
 const LEFT_SURPLUS: i32 = 40;
 const MAX_EXTRA_GAP: i32 = 4;
 const WIDE_BODY: i32 = 300;
 const MAP_HALF_PERCENT: i32 = 46;
 const NARROW_PREVIEW_PERCENT: i32 = 35;
+const PREVIEW_HEIGHT_PERCENT: i32 = 54;
 const SEATS: i32 = 4;
 const RULE_ROWS: i32 = 6;
 const BAR_WIDTH: i32 = 6;
@@ -556,11 +557,12 @@ fn map_tab(sizes: &Sizes, body: Rect, drawn: bool) -> MapPanel {
     let bottom = body.y + body.h;
     let stacked_preview = (body.w / 2).min(body.h * NARROW_PREVIEW_PERCENT / 100);
     let cramped = body.h < stacked_preview + 4 * row + 3 * gap;
-    let (left_w, preview_h) = if body.w >= WIDE_BODY * sizes.scale || cramped {
+    let (left_w, room_h) = if body.w >= WIDE_BODY * sizes.scale || cramped {
         (body.w * MAP_HALF_PERCENT / 100, body.h - 2 * (row + gap))
     } else {
         (body.w, stacked_preview)
     };
+    let preview_h = room_h.min(left_w * PREVIEW_HEIGHT_PERCENT / 100);
     let modes = sizes.modes(body.x, body.y, left_w);
     let preview = Rect {
         x: body.x,
@@ -929,6 +931,8 @@ pub fn popup_layout(
 mod tests {
     use super::*;
     use crate::layout::ui_scale;
+    use crate::map_preview::{fitted, shown_columns};
+    use sf_game::MapSize;
 
     fn metrics_of(screen: (i32, i32), coarse: bool) -> MenuMetrics {
         MenuMetrics {
@@ -1069,6 +1073,32 @@ mod tests {
                 case.name(),
                 map.preview
             );
+        }
+    }
+
+    #[test]
+    fn the_map_picture_fills_its_frame() {
+        for case in cases().iter().filter(|case| !case.content.drawn) {
+            let Some(map) = &case.layout.map else {
+                continue;
+            };
+            let edge = 4 * case.metrics.scale;
+            let room = (map.preview.w - edge, map.preview.h - edge);
+            for size in [
+                MapSize::Small,
+                MapSize::Medium,
+                MapSize::Large,
+                MapSize::Huge,
+            ] {
+                let (island, height) = size.dimensions();
+                let columns = shown_columns((island as u32, height as u32), room);
+                let (shown_w, shown_h) = fitted((columns, height as u32), room);
+                assert!(
+                    shown_w as i32 * 100 >= room.0 * 99 && shown_h as i32 * 100 >= room.1 * 85,
+                    "{} {size:?}: {shown_w}x{shown_h} in {room:?}",
+                    case.name(),
+                );
+            }
         }
     }
 

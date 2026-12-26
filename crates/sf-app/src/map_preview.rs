@@ -94,6 +94,26 @@ impl MapImage {
         }
     }
 
+    pub fn middle(&self, columns: u32) -> MapImage {
+        let width = columns.max(1);
+        let first = (self.width as i32 - width as i32) / 2;
+        let last = self.width as i32 - 1;
+        let cells: Vec<usize> = (first..first + width as i32)
+            .map(|x| x.clamp(0, last) as usize * CHANNELS)
+            .collect();
+        let rgba = self
+            .rgba
+            .chunks_exact(self.width as usize * CHANNELS)
+            .flat_map(|row| cells.iter().flat_map(|&cell| &row[cell..cell + CHANNELS]))
+            .copied()
+            .collect();
+        MapImage {
+            width,
+            height: self.height,
+            rgba,
+        }
+    }
+
     pub fn resized(&self, width: u32, height: u32) -> MapImage {
         let (width, height) = (width.max(1), height.max(1));
         if (width, height) == (self.width, self.height) {
@@ -102,16 +122,14 @@ impl MapImage {
         let (old_width, old_height) = (self.width as usize, self.height as usize);
         let (new_width, new_height) = (width as usize, height as usize);
         let columns = averaged(
-            &self.rgba,
-            (old_width, old_height),
+            (&self.rgba, old_width),
             (new_width, old_height),
             (old_width, new_width),
             old_height,
             |row, column, stride| row * stride + column,
         );
         let rgba = averaged(
-            &columns,
-            (new_width, old_height),
+            (&columns, new_width),
             (new_width, new_height),
             (old_height, new_height),
             new_width,
@@ -126,8 +144,7 @@ impl MapImage {
 }
 
 fn averaged(
-    source: &[u8],
-    (source_width, _): (usize, usize),
+    (source, source_width): (&[u8], usize),
     (target_width, target_height): (usize, usize),
     (length, target): (usize, usize),
     lanes: usize,
@@ -163,6 +180,12 @@ pub fn fitted((width, height): (u32, u32), area: (i32, i32)) -> (u32, u32) {
         (room_height * width / height, room_height)
     };
     (fit_width.max(1) as u32, fit_height.max(1) as u32)
+}
+
+pub fn shown_columns((island, height): (u32, u32), area: (i32, i32)) -> u32 {
+    let (room_width, room_height) = (area.0.max(1) as u64, area.1.max(1) as u64);
+    let filling = u64::from(height) * room_width / room_height;
+    (filling as u32).max(island)
 }
 
 #[derive(Default)]
@@ -393,6 +416,38 @@ mod tests {
         assert_eq!(flat.rgba, [black, black, white, white].concat());
         let narrow = image.resized(2, 2);
         assert_eq!(narrow.rgba, [black, white, black, white].concat());
+    }
+
+    #[test]
+    fn the_middle_drops_as_much_on_both_sides() {
+        let image = halves();
+        let black = [0, 0, 0, 255];
+        let white = [255; 4];
+        let middle = image.middle(2);
+        assert_eq!((middle.width, middle.height), (2, 2));
+        assert_eq!(middle.rgba, [black, white, black, white].concat());
+        assert_eq!(image.middle(4), image);
+        assert_eq!(image.middle(0).width, 1);
+    }
+
+    #[test]
+    fn the_middle_repeats_the_edges_when_it_is_wider() {
+        let image = halves();
+        let black = [0, 0, 0, 255];
+        let white = [255; 4];
+        let wide = image.middle(8);
+        let row = [[black; 4], [white; 4]].concat().concat();
+        assert_eq!((wide.width, wide.height), (8, 2));
+        assert_eq!(wide.rgba, row.repeat(2));
+    }
+
+    #[test]
+    fn the_sea_grows_or_shrinks_to_fill_the_room_but_the_island_stays_whole() {
+        let island = (640, 324);
+        assert_eq!(shown_columns(island, (800, 370)), 700);
+        assert_eq!(shown_columns(island, (900, 100)), 2916);
+        assert_eq!(shown_columns(island, (300, 600)), 640);
+        assert_eq!(shown_columns(island, (0, 0)), 640);
     }
 
     #[test]

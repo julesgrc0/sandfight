@@ -48,7 +48,8 @@ impl Audit {
     }
 
     fn width(&self, text: &str) -> i32 {
-        self.font.measure(text).0 as i32 * self.scale
+        let advance: u32 = text.chars().map(|ch| self.font.advance(ch)).sum();
+        advance as i32 * self.scale
     }
 
     fn lines_for(&self, height: i32) -> usize {
@@ -271,7 +272,8 @@ fn compact_screen_labels_fit_their_boxes() {
             skin.shuffle.h,
         );
         if LANDSCAPE_PHONES.contains(&screen) {
-            assert_eq!(shuffle.is_empty(), screen == (640, 360), "{screen:?}");
+            let cramped = [(640, 360), (667, 375)].contains(&screen);
+            assert_eq!(shuffle.is_empty(), cramped, "{screen:?}");
         }
         for caption in option_captions(&Skin::default_for(0)) {
             let label = skin.rows[0].label;

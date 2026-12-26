@@ -60,7 +60,7 @@ use crate::links::{LinkChoice, Room, link_busy, link_choice, link_entry};
 use crate::liquids::LiquidTints;
 use crate::list_scroll::{ListFrame, ListScroll, ScrollInput};
 use crate::look::Look;
-use crate::map_preview::{MapPreview, PreviewKey, fitted};
+use crate::map_preview::{MapPreview, PreviewKey, fitted, shown_columns};
 use crate::match_source::MatchSource;
 use crate::menu_plan::MenuMetrics;
 use crate::nav::{Dir, NavInput};
@@ -575,6 +575,7 @@ fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
 
 struct MapPicture {
     key: PreviewKey,
+    columns: u32,
     size: (u32, u32),
     texture: Texture2D,
 }
@@ -1952,22 +1953,27 @@ impl App {
         };
         let edge = 2 * layout.scale;
         let room = (map.preview.w - 2 * edge, map.preview.h - 2 * edge);
-        let size = fitted((image.width, image.height), room);
-        if self
-            .map_picture
-            .as_ref()
-            .is_some_and(|picture| picture.key == key && picture.size == size)
-        {
+        let island = key.size.dimensions().0 as u32;
+        let columns = shown_columns((island, image.height), room);
+        let size = fitted((columns, image.height), room);
+        if self.map_picture.as_ref().is_some_and(|picture| {
+            (picture.key, picture.columns, picture.size) == (key, columns, size)
+        }) {
             return;
         }
-        let resized = image.resized(size.0, size.1);
+        let resized = image.middle(columns).resized(size.0, size.1);
         let pixels = RgbaImage {
             width: resized.width,
             height: resized.height,
             pixels: resized.rgba,
         };
         let texture = rgba_texture(&mut self.rl, &self.thread, &pixels);
-        self.map_picture = Some(MapPicture { key, size, texture });
+        self.map_picture = Some(MapPicture {
+            key,
+            columns,
+            size,
+            texture,
+        });
     }
 
     fn follow_setup_tab(&mut self, action: SetupAction) {
