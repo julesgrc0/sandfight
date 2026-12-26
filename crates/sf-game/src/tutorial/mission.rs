@@ -9,13 +9,13 @@ pub enum Tip {
     Move,
     Jump,
     Aim,
-    Charge,
     Fire,
     Fuse,
     Point,
     Dig,
     Swing,
     Reel,
+    Release,
     Compare,
 }
 
@@ -35,10 +35,21 @@ pub enum Goal {
     See(Signal, Option<IRect>),
 }
 
+impl Goal {
+    pub(crate) fn area(self) -> Option<IRect> {
+        match self {
+            Goal::Destroy => None,
+            Goal::Reach(area) | Goal::AtLeast(area, ..) => Some(area),
+            Goal::See(_, area) => area,
+        }
+    }
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Step {
     pub text: &'static str,
     pub goal: Goal,
+    pub tips: &'static [Tip],
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -65,7 +76,6 @@ pub struct Mission {
     pub weapon: WeaponKind,
     pub title: &'static str,
     pub steps: &'static [Step],
-    pub tips: &'static [Tip],
     pub unhurt: bool,
     pub(crate) also: Option<WeaponKind>,
     pub(crate) start: Spot,

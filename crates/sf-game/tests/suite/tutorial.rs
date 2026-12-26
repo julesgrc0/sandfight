@@ -1,5 +1,5 @@
-use sf_core::IVec2;
-use sf_game::tutorial::{Course, Defeat, MarkKind, Mission, Outcome, PUPIL};
+use sf_core::{IRect, IVec2};
+use sf_game::tutorial::{Course, Defeat, MarkKind, Mission, Outcome, PUPIL, Tip};
 use sf_game::{Buttons, Command, Phase, TickInput, WeaponKind};
 
 const PATIENCE: u32 = 3000;
@@ -306,7 +306,7 @@ fn every_weapon_has_its_mission() {
         assert_eq!(mission.weapon, weapon);
         assert!(!mission.title.is_empty());
         assert!(!mission.steps.is_empty());
-        assert!(!mission.tips.is_empty());
+        assert!(mission.steps.iter().all(|step| !step.tips.is_empty()));
     }
 }
 
@@ -417,4 +417,62 @@ fn a_dead_pupil_loses() {
     let mut pupil = Pupil::facing(WeaponKind::RockWall);
     pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Dead)));
+}
+
+#[test]
+fn hints_follow_the_drill() {
+    let mut pupil = Pupil::facing(WeaponKind::Drill);
+    assert_eq!(pupil.course.tips(), [Tip::Fire]);
+    pupil.fire();
+    assert_eq!(pupil.course.tips(), [Tip::Dig]);
+}
+
+#[test]
+fn hints_change_on_the_rope() {
+    let mut pupil = Pupil::facing(WeaponKind::Grapple);
+    assert_eq!(pupil.course.tips(), [Tip::Aim, Tip::Fire]);
+    pupil.walk_to(300);
+    pupil.aim(60);
+    pupil.fire();
+    assert_eq!(pupil.course.tips(), [Tip::Swing, Tip::Reel, Tip::Release]);
+}
+
+#[test]
+fn the_pill_is_swallowed_before_any_aim() {
+    let mut pupil = Pupil::facing(WeaponKind::TimePill);
+    assert_eq!(pupil.course.tips(), [Tip::Fire]);
+    pupil.fire();
+    pupil.reach(1);
+    pupil.until(Buttons::empty(), |course| !course.tips().is_empty());
+    assert_eq!(pupil.course.tips(), [Tip::Aim, Tip::Fire]);
+}
+
+#[test]
+fn hints_wait_for_the_end_of_the_shot() {
+    let mut pupil = Pupil::facing(WeaponKind::Dynamite);
+    assert_eq!(pupil.course.tips(), [Tip::Move, Tip::Fire]);
+    pupil.fire();
+    assert_eq!(pupil.course.tips(), [Tip::Move]);
+    pupil.until(Buttons::empty(), |course| {
+        course.game().phase() == Phase::Resolve
+    });
+    assert!(pupil.course.tips().is_empty());
+}
+
+#[test]
+fn the_stage_shows_every_actor_and_every_goal() {
+    for weapon in WeaponKind::ALL {
+        let course = Course::new(weapon);
+        let stage = course.stage();
+        let whole = |area: IRect| stage.union(&area) == stage;
+        assert!(
+            course.game().units().iter().all(|unit| whole(unit.rect())),
+            "{weapon:?}"
+        );
+        assert!(
+            course.marks().iter().all(|mark| whole(mark.area)),
+            "{weapon:?}"
+        );
+        assert!(stage.width() <= 270 && stage.height() <= 170, "{weapon:?}");
+    }
 }

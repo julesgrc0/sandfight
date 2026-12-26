@@ -26,8 +26,14 @@ const fn guide(x: i32, y: i32) -> Actor {
     }
 }
 
-const fn step(text: &'static str, goal: Goal) -> Step {
-    Step { text, goal }
+const AIM_AND_FIRE: &[Tip] = &[Tip::Aim, Tip::Fire];
+const THROW: &[Tip] = &[Tip::Aim, Tip::Fire, Tip::Fuse];
+const POINT: &[Tip] = &[Tip::Point, Tip::Fire];
+const APPROACH: &[Tip] = &[Tip::Move, Tip::Fire];
+const TRAVEL: &[Tip] = &[Tip::Move, Tip::Jump];
+
+const fn step(text: &'static str, goal: Goal, tips: &'static [Tip]) -> Step {
+    Step { text, goal, tips }
 }
 
 const fn area(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> IRect {
@@ -54,7 +60,6 @@ const PLAIN: Mission = Mission {
     weapon: WeaponKind::Rocket,
     title: "",
     steps: &[],
-    tips: &[],
     unhurt: false,
     also: None,
     start: spot(280, 0),
@@ -67,8 +72,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::Rocket,
         title: "Tir en cloche",
-        steps: &[step("Toucher les deux cibles", Goal::Destroy)],
-        tips: &[Tip::Aim, Tip::Charge],
+        steps: &[step("Toucher les deux cibles", Goal::Destroy, AIM_AND_FIRE)],
         others: &[target(340, 0, 15), target(435, 0, 15)],
         relief: &[(395, 130), (415, 108), (455, 108), (475, 130)],
         ..PLAIN
@@ -76,8 +80,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::Grenade,
         title: "Au fond du trou",
-        steps: &[step("Lancer la grenade dans le trou", Goal::Destroy)],
-        tips: &[Tip::Aim, Tip::Charge, Tip::Fuse],
+        steps: &[step("Lancer la grenade dans le trou", Goal::Destroy, THROW)],
         others: &[target(371, 0, 20)],
         relief: &[(354, 130), (355, 158), (387, 158), (388, 130)],
         ..PLAIN
@@ -85,8 +88,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::Rifle,
         title: "Deux balles",
-        steps: &[step("Abattre les deux cibles", Goal::Destroy)],
-        tips: &[Tip::Aim, Tip::Fire],
+        steps: &[step("Abattre les deux cibles", Goal::Destroy, AIM_AND_FIRE)],
         others: &[target(347, 0, 8), target(397, 0, 8)],
         blocks: &[rock(345, 112, 353, 131), rock(395, 92, 403, 131)],
         ..PLAIN
@@ -94,8 +96,11 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::Dynamite,
         title: "Pose et cours",
-        steps: &[step("Détruire la cible sans se blesser", Goal::Destroy)],
-        tips: &[Tip::Move, Tip::Fire],
+        steps: &[step(
+            "Détruire la cible sans se blesser",
+            Goal::Destroy,
+            APPROACH,
+        )],
         unhurt: true,
         others: &[target(337, 0, 40)],
         blocks: &[rock(346, 112, 353, 131)],
@@ -107,8 +112,8 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
         steps: &[step(
             "Creuser jusqu'à la grotte",
             Goal::Reach(area(330, 158, 376, 174)),
+            &[Tip::Fire, Tip::Dig],
         )],
-        tips: &[Tip::Fire, Tip::Dig],
         start: spot(300, 0),
         others: &[guide(360, 162)],
         blocks: &[hole(330, 158, 376, 174)],
@@ -117,8 +122,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::Airstrike,
         title: "Derrière la montagne",
-        steps: &[step("Désigner les trois cibles", Goal::Destroy)],
-        tips: &[Tip::Point, Tip::Fire],
+        steps: &[step("Désigner les trois cibles", Goal::Destroy, POINT)],
         start: spot(270, 0),
         others: &[target(426, 0, 15), target(438, 0, 15), target(450, 0, 15)],
         relief: &[(305, 130), (345, 62), (365, 62), (405, 130)],
@@ -127,8 +131,11 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::SandBomb,
         title: "Enseveli",
-        steps: &[step("Enterrer la cible dans le puits", Goal::Destroy)],
-        tips: &[Tip::Aim, Tip::Charge],
+        steps: &[step(
+            "Enterrer la cible dans le puits",
+            Goal::Destroy,
+            AIM_AND_FIRE,
+        )],
         others: &[target(375, 0, 8)],
         relief: &[
             (358, 130),
@@ -147,13 +154,14 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
             step(
                 "Refroidir la lave",
                 Goal::AtLeast(area(330, 112, 374, 124), Material::Obsidian, 30),
+                AIM_AND_FIRE,
             ),
             step(
                 "Rejoindre l'instructeur",
                 Goal::Reach(area(402, 112, 426, 131)),
+                TRAVEL,
             ),
         ],
-        tips: &[Tip::Aim, Tip::Charge, Tip::Move],
         others: &[guide(412, 0)],
         relief: &[(302, 130), (322, 114), (382, 114), (402, 130)],
         blocks: &[
@@ -166,8 +174,11 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::LavaCocktail,
         title: "Au feu",
-        steps: &[step("Brûler la cabane et son occupant", Goal::Destroy)],
-        tips: &[Tip::Aim, Tip::Charge],
+        steps: &[step(
+            "Brûler la cabane et son occupant",
+            Goal::Destroy,
+            AIM_AND_FIRE,
+        )],
         others: &[target(382, 118, 15)],
         blocks: &[
             wood(370, 112, 371, 129),
@@ -179,8 +190,11 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::AcidFlask,
         title: "Bain d'acide",
-        steps: &[step("Verser l'acide sur le pont", Goal::Destroy)],
-        tips: &[Tip::Aim, Tip::Charge],
+        steps: &[step(
+            "Verser l'acide sur le pont",
+            Goal::Destroy,
+            AIM_AND_FIRE,
+        )],
         others: &[target(376, 118, 6)],
         relief: &[(366, 130), (367, 170), (385, 170), (386, 130)],
         blocks: &[
@@ -196,8 +210,8 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
         steps: &[step(
             "Rejoindre l'instructeur enfermé",
             Goal::Reach(area(394, 106, 430, 126)),
+            POINT,
         )],
-        tips: &[Tip::Point, Tip::Fire],
         others: &[guide(418, 110)],
         relief: &[(340, 130), (385, 80), (440, 80), (470, 130)],
         blocks: &[hole(394, 106, 430, 126)],
@@ -210,10 +224,10 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
             step(
                 "Poser une mine sur son chemin",
                 Goal::See(Signal::MinePlaced, Some(area(352, 120, 410, 131))),
+                APPROACH,
             ),
-            step("Laisser venir la cible", Goal::Destroy),
+            step("Laisser venir la cible", Goal::Destroy, &[Tip::Move]),
         ],
-        tips: &[Tip::Move, Tip::Fire],
         start: spot(310, 0),
         others: &[Actor {
             spot: spot(420, 0),
@@ -229,13 +243,14 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
             step(
                 "Poser un mur au-dessus du vide",
                 Goal::AtLeast(area(322, 118, 347, 129), Material::Rock, 24),
+                &[Tip::Move, Tip::Aim, Tip::Fire],
             ),
             step(
                 "Rejoindre l'instructeur",
                 Goal::Reach(area(362, 112, 386, 131)),
+                TRAVEL,
             ),
         ],
-        tips: &[Tip::Move, Tip::Aim, Tip::Fire, Tip::Jump],
         start: spot(290, 0),
         others: &[guide(372, 0)],
         relief: &[(321, 130), (322, 166), (347, 166), (348, 130)],
@@ -245,8 +260,11 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::Fist,
         title: "Du balai",
-        steps: &[step("Pousser la cible dans la lave", Goal::Destroy)],
-        tips: &[Tip::Move, Tip::Fire],
+        steps: &[step(
+            "Pousser la cible dans la lave",
+            Goal::Destroy,
+            APPROACH,
+        )],
         start: spot(300, 0),
         others: &[target(344, 0, 60)],
         relief: &[
@@ -266,8 +284,8 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
         steps: &[step(
             "Rejoindre l'autre bord",
             Goal::Reach(area(394, 116, 440, 139)),
+            &[Tip::Aim, Tip::Fire, Tip::Swing, Tip::Reel, Tip::Release],
         )],
-        tips: &[Tip::Aim, Tip::Fire, Tip::Swing, Tip::Reel],
         start: spot(300, 0),
         others: &[guide(425, 110)],
         relief: &[(296, 130), (318, 62), (446, 62), (468, 130)],
@@ -284,18 +302,27 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
         weapon: WeaponKind::TimePill,
         title: "Deux futurs",
         steps: &[
-            step("Avaler la pilule", Goal::See(Signal::PillTaken, None)),
+            step(
+                "Avaler la pilule",
+                Goal::See(Signal::PillTaken, None),
+                &[Tip::Fire],
+            ),
             step(
                 "Tirer une première roquette",
                 Goal::See(Signal::FirstFutureSeen, None),
+                AIM_AND_FIRE,
             ),
             step(
                 "Rejouer le même tour",
                 Goal::See(Signal::SecondFutureSeen, None),
+                AIM_AND_FIRE,
             ),
-            step("Choisir le futur où la cible est touchée", Goal::Destroy),
+            step(
+                "Choisir le futur où la cible est touchée",
+                Goal::Destroy,
+                &[Tip::Compare],
+            ),
         ],
-        tips: &[Tip::Fire, Tip::Aim, Tip::Compare],
         also: Some(WeaponKind::Rocket),
         others: &[target(375, 0, 25)],
         ..PLAIN
@@ -303,8 +330,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::AtomicBomb,
         title: "Grand ménage",
-        steps: &[step("Raser la forteresse", Goal::Destroy)],
-        tips: &[Tip::Point, Tip::Fire],
+        steps: &[step("Raser la forteresse", Goal::Destroy, POINT)],
         start: spot(262, 0),
         others: &[
             target(424, 116, 25),
@@ -323,8 +349,11 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::XRay,
         title: "À travers la roche",
-        steps: &[step("Toucher les deux cibles cachées", Goal::Destroy)],
-        tips: &[Tip::Aim, Tip::Fire],
+        steps: &[step(
+            "Toucher les deux cibles cachées",
+            Goal::Destroy,
+            AIM_AND_FIRE,
+        )],
         others: &[target(356, 150, 30), target(393, 165, 30)],
         blocks: &[hole(346, 148, 370, 160), hole(383, 163, 407, 175)],
         ..PLAIN
@@ -332,8 +361,11 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::Clone,
         title: "Colis piégé",
-        steps: &[step("Envoyer le clone au bout du tunnel", Goal::Destroy)],
-        tips: &[Tip::Charge],
+        steps: &[step(
+            "Envoyer le clone au bout du tunnel",
+            Goal::Destroy,
+            &[Tip::Fire],
+        )],
         start: spot(302, 0),
         others: &[target(382, 118, 30)],
         relief: &[(321, 130), (322, 92), (430, 92), (450, 130)],
@@ -343,8 +375,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     Mission {
         weapon: WeaponKind::FragGrenade,
         title: "Éclats",
-        steps: &[step("Toucher les trois cibles", Goal::Destroy)],
-        tips: &[Tip::Aim, Tip::Charge, Tip::Fuse],
+        steps: &[step("Toucher les trois cibles", Goal::Destroy, THROW)],
         others: &[target(350, 0, 8), target(375, 0, 8), target(400, 0, 8)],
         ..PLAIN
     },

@@ -1,16 +1,19 @@
-use super::mission::{Goal, Mission, Role, Signal, Spot, Step};
+use super::mission::{Goal, Mission, Role, Signal, Spot, Step, Tip};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
 use crate::time_split::TimeStage;
 use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
 use crate::unit::{Facing, Motion, Unit};
-use crate::weapon::WeaponKind;
+use crate::weapon::{Aiming, WeaponKind};
 use sf_core::{IRect, IVec2};
 use sf_sim::{Material, World};
 
 pub const PUPIL: u8 = 0;
 const COURSE_SEED: u64 = 1;
+const STAGE_SIDE: i32 = 24;
+const STAGE_SKY: i32 = 26;
+const STAGE_GROUND: i32 = 12;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Defeat {
@@ -42,6 +45,7 @@ pub struct Mark {
 pub struct Course {
     mission: &'static Mission,
     game: Game,
+    stage: IRect,
     step: usize,
     outcome: Option<Outcome>,
     ended_ticks: u32,
@@ -82,12 +86,31 @@ fn staged(mission: &Mission) -> Game {
     game
 }
 
+fn stage_of(mission: &Mission, game: &Game) -> IRect {
+    let goals = mission.steps.iter().filter_map(|step| step.goal.area());
+    let action = game
+        .units()
+        .iter()
+        .map(Unit::rect)
+        .chain(goals)
+        .fold(IRect::EMPTY, |whole, part| whole.union(&part));
+    IRect::new(
+        action.min_x - STAGE_SIDE,
+        action.min_y - STAGE_SKY,
+        action.max_x + STAGE_SIDE,
+        action.max_y + STAGE_GROUND,
+    )
+    .intersect(&game.world().bounds())
+}
+
 impl Course {
     pub fn new(weapon: WeaponKind) -> Course {
         let mission = Mission::of(weapon);
+        let game = staged(mission);
         Course {
             mission,
-            game: staged(mission),
+            stage: stage_of(mission, &game),
+            game,
             step: 0,
             outcome: None,
             ended_ticks: 0,
@@ -105,6 +128,10 @@ impl Course {
 
     pub fn game_mut(&mut self) -> &mut Game {
         &mut self.game
+    }
+
+    pub fn stage(&self) -> IRect {
+        self.stage
     }
 
     pub fn step(&self) -> usize {
@@ -142,7 +169,7 @@ impl Course {
         }
     }
 
-    fn role(&self, player: u8) -> Option<Role> {
+    pub fn role(&self, player: u8) -> Option<Role> {
         let index = usize::from(player).checked_sub(1)?;
         self.mission.others.get(index).map(|actor| actor.role)
     }
@@ -288,6 +315,36 @@ impl Course {
                 Some((self.count(area, material).min(cells), cells))
             }
             Goal::Reach(_) | Goal::See(..) => None,
+        }
+    }
+
+    pub fn tips(&self) -> Vec<Tip> {
+        let playing = self.outcome.is_none() && self.game.active_player() == Some(PUPIL);
+        let Some(step) = self.current().filter(|_| playing) else {
+            return Vec::new();
+        };
+        step.tips
+            .iter()
+            .copied()
+            .filter(|tip| self.helps(*tip))
+            .collect()
+    }
+
+    fn helps(&self, tip: Tip) -> bool {
+        let spec = self.game.selected_weapon().spec();
+        match (self.game.phase(), self.pupil().motion) {
+            (Phase::TimeChoice, _) => tip == Tip::Compare,
+            (_, Motion::Drilling) => tip == Tip::Dig,
+            (_, Motion::Roped) => matches!(tip, Tip::Swing | Tip::Reel | Tip::Release),
+            (Phase::Retreat, _) => matches!(tip, Tip::Move | Tip::Jump),
+            (Phase::Action, _) => match tip {
+                Tip::Move | Tip::Jump | Tip::Fire => true,
+                Tip::Aim => matches!(spec.aiming, Aiming::Angle | Aiming::AngleAndPower),
+                Tip::Fuse => spec.uses_fuse,
+                Tip::Point => spec.aiming == Aiming::Target,
+                Tip::Dig | Tip::Swing | Tip::Reel | Tip::Release | Tip::Compare => false,
+            },
+            _ => false,
         }
     }
 
