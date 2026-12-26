@@ -121,7 +121,8 @@ jobs:
           status=0
           wait "$leave" || status=1
           wait "$stage" || status=1
-          for log in leave stage; do
+          bun run test:online > "$RUNNER_TEMP/online.log" 2>&1 || status=1
+          for log in leave stage online; do
             echo "::group::$log"
             cat "$RUNNER_TEMP/$log.log"
             echo "::endgroup::"
