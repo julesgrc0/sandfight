@@ -1,6 +1,6 @@
 use crate::delta;
 use crate::journal::{HOST_INDEX, Merge};
-use crate::link::Link;
+use crate::link::{Link, absence_ms};
 use crate::protocol::{
     HOST_SILENCE_MS, LobbyPlayer, Message, PROTOCOL_VERSION, RejectReason, Report, decode,
     outgoing, sanitize_chat, sanitize_name,
@@ -89,6 +89,7 @@ impl<T: Transport> ClientSession<T> {
 
     pub fn update(&mut self, now_ms: u64) {
         let _turn = sf_profile::span(Name::NetTurn);
+        self.last_host_ms += absence_ms(self.now_ms, now_ms);
         self.now_ms = now_ms;
         let mut events = std::mem::take(&mut self.events);
         events.clear();

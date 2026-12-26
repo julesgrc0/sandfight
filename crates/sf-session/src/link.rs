@@ -8,6 +8,11 @@ const RETURN_LAG: u64 = 60;
 const KEPT_BEATS: u64 = 900;
 const KEPT_WHILE_RESTORING: u64 = 3_600;
 const RESTORE_EVERY_MS: u64 = 1_000;
+const LONGEST_UPDATE_GAP_MS: u64 = 1_000;
+
+pub(crate) fn absence_ms(last_update_ms: u64, now_ms: u64) -> u64 {
+    now_ms.saturating_sub(last_update_ms + LONGEST_UPDATE_GAP_MS)
+}
 
 pub(crate) struct Link {
     epoch: u32,
@@ -73,6 +78,10 @@ impl Link {
 
     pub(crate) fn hear(&mut self, now_ms: u64) {
         self.heard_ms = now_ms;
+    }
+
+    pub(crate) fn excuse(&mut self, absence_ms: u64) {
+        self.heard_ms += absence_ms;
     }
 
     pub(crate) fn agree(&mut self, upto: u64) {
@@ -209,6 +218,14 @@ mod tests {
         link.follow(50, 60);
         assert!(link.is_reachable(1_200));
         assert!(link.can_lead(1_200, 60));
+    }
+
+    #[test]
+    fn an_absence_is_what_exceeds_a_second_between_two_updates() {
+        assert_eq!(absence_ms(5_000, 5_016), 0);
+        assert_eq!(absence_ms(5_000, 6_000), 0);
+        assert_eq!(absence_ms(5_000, 26_000), 20_000);
+        assert_eq!(absence_ms(5_000, 4_000), 0);
     }
 
     #[test]

@@ -161,6 +161,25 @@ fn repairs_are_spaced_out() {
 }
 
 #[test]
+fn a_host_that_slept_leaves_the_pen_to_a_reachable_writer() {
+    let mut rig = Rig::new(settings());
+    rig.start_match(1);
+    wait_for_client_turn(&mut rig);
+    rig.now += 5_000;
+    let now = rig.now;
+    rig.host.update(now);
+    for _ in 0..30 {
+        rig.host.tick();
+    }
+    rig.tick_n(120);
+    assert_eq!(rig.host.takeovers(), 0);
+    rig.pump(500);
+    let (host, client) = (rig.game_of(0), rig.game_of(1));
+    assert_eq!(client.tick(), host.tick());
+    assert_eq!(client.checksum(), host.checksum());
+}
+
+#[test]
 fn a_cut_writer_comes_back_and_agrees() {
     let mut rig = Rig::new(settings());
     rig.start_match(2);

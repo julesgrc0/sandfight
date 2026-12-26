@@ -65,3 +65,16 @@ fn a_live_host_is_never_declared_silent_during_build() {
         assert_eq!(*rig.clients[0].phase(), ClientPhase::Build);
     }
 }
+
+#[test]
+fn a_client_that_slept_listens_before_giving_up() {
+    let mut rig = Rig::new(settings());
+    rig.start_match(1);
+    rig.tick_n(60);
+    rig.now += 20_000;
+    let now = rig.now;
+    rig.clients[0].update(now);
+    assert_eq!(*rig.clients[0].phase(), ClientPhase::Playing);
+    rig.tick_n(120);
+    assert_eq!(*rig.clients[0].phase(), ClientPhase::Playing);
+}
