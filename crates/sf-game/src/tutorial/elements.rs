@@ -66,7 +66,7 @@ pub static LESSONS: [Lesson; 10] = [
                 "Percer la butte à l'explosif",
                 Effect::AtMost(area(115, 56, 134, 83), Dirt, 84),
                 area(100, 40, 149, 90),
-                &[Dirt],
+                &[],
             )),
         ],
         scene: &[block(40, 84, 79, 99, Empty), block(115, 56, 134, 83, Dirt)],
@@ -122,7 +122,7 @@ pub static LESSONS: [Lesson; 10] = [
             task(
                 "L'allumer avec de la lave",
                 Effect::AtMost(area(100, 68, 111, 83), Dirt, 76),
-                area(60, 40, 99, 83),
+                area(60, 40, 111, 83),
                 &[Gunpowder, Lava],
             ),
         ],
@@ -143,7 +143,7 @@ pub static LESSONS: [Lesson; 10] = [
                 "La brûler avec de la lave",
                 Effect::AtMost(area(55, 60, 124, 90), Wood, 30),
                 area(55, 40, 124, 90),
-                &[Wood, Lava],
+                &[Lava],
             ),
         ],
         scene: &[block(65, 84, 114, 103, Empty)],
@@ -155,15 +155,15 @@ pub static LESSONS: [Lesson; 10] = [
         tasks: &[
             task(
                 "Dresser un bloc de glace",
-                Effect::AtLeast(area(52, 50, 109, 65), Ice, 200),
-                area(52, 40, 109, 65),
+                Effect::AtLeast(area(52, 46, 83, 65), Ice, 200),
+                area(52, 40, 83, 65),
                 &[Ice],
             ),
             task(
                 "Le faire fondre avec de la lave",
-                Effect::AtLeast(area(84, 84, 129, 99), Water, 40),
-                area(52, 30, 109, 65),
-                &[Ice, Lava],
+                Effect::Fewer(area(52, 40, 83, 65), Ice, 40),
+                area(52, 30, 83, 65),
+                &[Lava],
             ),
         ],
         scene: &[
@@ -212,8 +212,8 @@ pub static LESSONS: [Lesson; 10] = [
             task(
                 "L'enflammer avec de la lave",
                 Effect::AtMost(area(60, 60, 119, 99), Oil, 50),
-                area(60, 40, 119, 87),
-                &[Oil, Lava],
+                area(60, 40, 119, 99),
+                &[Lava],
             ),
         ],
         scene: &[
@@ -231,7 +231,7 @@ pub static LESSONS: [Lesson; 10] = [
             task(
                 "Brûler la cabane",
                 Effect::AtMost(area(76, 60, 103, 83), Wood, 40),
-                area(64, 30, 115, 59),
+                area(64, 30, 115, 83),
                 &[Lava],
             ),
             task(

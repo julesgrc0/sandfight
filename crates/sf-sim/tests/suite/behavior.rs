@@ -442,3 +442,23 @@ fn paint_line_covers_every_step_of_the_line() {
         assert_eq!(world.material(x, y), Material::Dirt);
     }
 }
+
+#[test]
+fn paint_line_around_leaves_the_kept_material_alone() {
+    let mut world = World::new(30, 30, 45);
+    let kept = IRect::new(8, 0, 12, 29);
+    world.paint_line(10, 0, 10, 29, 2, Material::Wood, kept);
+    let wood = world.count(Material::Wood);
+    let line = [(2, 6), (20, 6)];
+    let mut plain = world.clone();
+    let all = plain.paint_line(2, 6, 20, 6, 2, Material::Sand, plain.bounds());
+    let changed = world.paint_line_around(line, 2, Material::Sand, world.bounds(), Material::Wood);
+    assert_eq!(world.count(Material::Wood), wood);
+    assert_eq!(changed as usize, world.count(Material::Sand));
+    assert!(changed > 0 && changed < all);
+    assert_eq!(
+        world.paint_line_around(line, 2, Material::Empty, world.bounds(), Material::Wood),
+        changed
+    );
+    assert_eq!(world.count(Material::Wood), wood);
+}

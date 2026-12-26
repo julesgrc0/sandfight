@@ -1,12 +1,14 @@
 use sf_core::IRect;
 use sf_game::WeaponKind;
-use sf_game::tutorial::{Effect, LESSON_SIZE, LESSONS, Lesson, Mission, Workshop};
+use sf_game::tutorial::{Effect, LESSON_SIZE, LESSONS, Lesson, Mission, Task, Workshop};
 use sf_sim::Material::{self, Acid, Dirt, Gunpowder, Ice, Lava, Oil, Rock, Sand, Water, Wood};
 
 const PATIENCE: u32 = 1800;
 const AGAIN: u32 = 60;
 const IDLE: u32 = 3600;
 const SEEDS: [u64; 5] = [1, 2, 3, 4, 5];
+
+type Tools = (&'static [Material], bool, bool);
 
 #[derive(Copy, Clone)]
 enum Stroke {
@@ -43,8 +45,8 @@ fn script(element: Material) -> Vec<Vec<Stroke>> {
             vec![Fill(area(68, 72, 111, 72), Lava)],
         ],
         Ice => vec![
-            vec![Fill(area(62, 60, 100, 60), Ice)],
-            vec![Fill(area(92, 52, 92, 52), Lava)],
+            vec![Fill(area(62, 56, 79, 62), Ice)],
+            vec![Fill(area(64, 46, 76, 46), Lava)],
         ],
         Water => vec![
             vec![Fill(area(8, 20, 32, 30), Water)],
@@ -139,12 +141,14 @@ fn every_paintable_element_has_its_lesson() {
         assert!(!lesson.tasks.is_empty());
         assert!(lesson.tasks[0].palette.contains(&lesson.element));
         for task in lesson.tasks {
-            assert!(!task.text.is_empty() && !task.palette.is_empty());
+            assert!(!task.text.is_empty());
+            assert!(!task.palette.is_empty() || task.blast);
             assert!(inside_the_world(task.brush), "{:?}", lesson.element);
             let goal = match task.goal {
-                Effect::AtLeast(goal, ..) | Effect::AtMost(goal, ..) | Effect::Span(goal, _) => {
-                    goal
-                }
+                Effect::AtLeast(goal, ..)
+                | Effect::AtMost(goal, ..)
+                | Effect::Span(goal, _)
+                | Effect::Fewer(goal, ..) => goal,
             };
             assert!(inside_the_world(goal), "{:?}", lesson.element);
         }
@@ -187,8 +191,7 @@ fn nothing_happens_by_itself() {
 fn scripted_strokes_finish_every_lesson() {
     for element in Material::paintable() {
         for seed in SEEDS {
-            let ticks = finish_lesson(element, seed, 4);
-            println!("{element:?} seed {seed} radius 4: {ticks:?}");
+            finish_lesson(element, seed, 4);
         }
     }
 }
@@ -197,8 +200,7 @@ fn scripted_strokes_finish_every_lesson() {
 fn a_small_or_large_brush_also_works() {
     for element in Material::paintable() {
         for radius in [2, 8] {
-            let ticks = finish_lesson(element, 1, radius);
-            println!("{element:?} radius {radius}: {ticks:?}");
+            finish_lesson(element, 1, radius);
         }
     }
 }
@@ -261,5 +263,203 @@ fn progress_grows_to_its_target() {
             assert_ne!(workshop.step(), step, "{element:?}");
             assert_eq!(last.0, last.1, "{element:?}");
         }
+    }
+}
+
+fn reach_task(element: Material, seed: u64, step: usize, radius: i32) -> Workshop {
+    let mut workshop = Workshop::seeded(element, seed).unwrap();
+    while workshop.step() < step {
+        finish_task(&mut workshop, radius);
+    }
+    workshop
+}
+
+fn ticks_to_advance(workshop: &mut Workshop, mut act: impl FnMut(&mut Workshop)) -> Option<u32> {
+    let step = workshop.step();
+    for ticks in 0..PATIENCE {
+        if ticks % AGAIN == 0 {
+            act(workshop);
+        }
+        workshop.tick();
+        if workshop.step() != step {
+            return Some(ticks + 1);
+        }
+    }
+    None
+}
+
+fn doomed_tasks() -> impl Iterator<Item = (Material, usize, Task)> {
+    LESSONS.iter().flat_map(|lesson| {
+        lesson
+            .tasks
+            .iter()
+            .enumerate()
+            .filter(|(_, task)| task.doomed().is_some())
+            .map(|(step, &task)| (lesson.element, step, task))
+    })
+}
+
+#[test]
+fn strokes_never_take_what_must_go() {
+    for (element, step, task) in doomed_tasks() {
+        let mut workshop = reach_task(element, 1, step, 4);
+        let doomed = task.doomed().unwrap();
+        assert!(!workshop.erases(), "{element:?}");
+        let count = |workshop: &Workshop| {
+            let bounds = workshop.world().bounds();
+            workshop
+                .world()
+                .count_in_rect(bounds, |found| found == doomed)
+        };
+        let before = count(&workshop);
+        assert!(before > 0, "{element:?}");
+        let brush = task.brush;
+        for &material in task.palette.iter().chain(&[Material::Empty]) {
+            let mut painted = 0;
+            for y in (brush.min_y..=brush.max_y).step_by(8) {
+                painted += workshop.paint((brush.min_x, y), (brush.max_x, y), 8, material);
+            }
+            assert_eq!(count(&workshop), before, "{element:?} {material:?}");
+            assert_eq!(painted == 0, material == Material::Empty, "{element:?}");
+        }
+    }
+}
+
+#[test]
+fn what_must_go_stays_within_reach() {
+    for (element, _, task) in doomed_tasks() {
+        let (Effect::AtMost(goal, ..) | Effect::Fewer(goal, ..)) = task.goal else {
+            panic!("{element:?}");
+        };
+        assert_eq!(goal.intersect(&task.brush), goal, "{element:?}");
+    }
+}
+
+#[test]
+fn ice_melts_wherever_the_lava_lands() {
+    for seed in [1, 2, 3] {
+        for radius in [2, 4, 8] {
+            for x in [58, 70, 79] {
+                for y in [34, 50] {
+                    let mut workshop = Workshop::seeded(Ice, seed).unwrap();
+                    finish_task(&mut workshop, 4);
+                    let ticks = ticks_to_advance(&mut workshop, |workshop| {
+                        workshop.paint((x - 4, y), (x + 4, y), radius, Lava);
+                    });
+                    assert!(
+                        ticks.is_some(),
+                        "seed {seed} radius {radius} at {x},{y}: {:?}",
+                        workshop.progress()
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_small_block_melts_dab_by_dab() {
+    for seed in [1, 2, 3] {
+        let mut workshop = Workshop::seeded(Ice, seed).unwrap();
+        workshop.paint((62, 60), (77, 60), 4, Ice);
+        assert!(ticks_to_advance(&mut workshop, |_| {}).is_some());
+        let block = ice(&workshop);
+        assert!((200..240).contains(&block), "{block}");
+        let mut abscissas = (58..=81).step_by(4).cycle();
+        let ticks = ticks_to_advance(&mut workshop, |workshop| {
+            let x = abscissas.next().unwrap();
+            workshop.paint((x, 50), (x, 50), 2, Lava);
+        });
+        assert!(
+            ticks.is_some(),
+            "seed {seed}, block {block}: {:?}",
+            workshop.progress()
+        );
+    }
+}
+
+fn ice(workshop: &Workshop) -> u32 {
+    workshop
+        .world()
+        .count_in_rect(area(52, 40, 83, 65), |found| found == Ice)
+}
+
+fn wall_face(workshop: &Workshop) -> i32 {
+    (100..=111)
+        .find(|&x| {
+            workshop
+                .world()
+                .count_in_rect(area(x, 68, x, 83), |found| found == Dirt)
+                > 0
+        })
+        .unwrap_or(111)
+}
+
+#[test]
+fn a_second_charge_finishes_the_wall() {
+    for radius in [2, 4, 8] {
+        let mut workshop = Workshop::new(Gunpowder).unwrap();
+        let first = ticks_to_advance(&mut workshop, |workshop| {
+            if workshop.progress().is_some_and(|(done, _)| done == 0) {
+                workshop.paint((93, 78), (97, 78), 4, Gunpowder);
+            }
+        });
+        assert!(first.is_some(), "radius {radius}");
+        let ticks = ticks_to_advance(&mut workshop, |workshop| {
+            let face = wall_face(workshop);
+            draw(
+                workshop,
+                Fill(area(face - 6, 72, face - 1, 80), Gunpowder),
+                radius,
+            );
+            workshop.paint((face - 4, 60), (face - 2, 60), radius, Lava);
+        });
+        assert!(
+            ticks.is_some(),
+            "radius {radius}: {:?}",
+            workshop.progress()
+        );
+    }
+}
+
+#[test]
+fn the_workshop_offers_only_useful_tools() {
+    let offered: [(Material, &[Tools]); 10] = [
+        (Rock, &[(&[Rock], true, false)]),
+        (Dirt, &[(&[Dirt], true, false), (&[], false, true)]),
+        (Sand, &[(&[Sand], true, false), (&[Sand], true, false)]),
+        (
+            Gunpowder,
+            &[
+                (&[Gunpowder], true, false),
+                (&[Gunpowder, Lava], false, false),
+            ],
+        ),
+        (Wood, &[(&[Wood], true, false), (&[Lava], false, false)]),
+        (Ice, &[(&[Ice], true, false), (&[Lava], false, false)]),
+        (Water, &[(&[Water], true, false), (&[Water], true, false)]),
+        (Oil, &[(&[Oil], true, false), (&[Lava], false, false)]),
+        (
+            Lava,
+            &[(&[Lava], false, false), (&[Lava, Water], true, false)],
+        ),
+        (Acid, &[(&[Acid], true, false)]),
+    ];
+    let elements: Vec<Material> = Material::paintable().collect();
+    for (element, tasks) in offered {
+        let mut workshop = Workshop::new(element).unwrap();
+        for &(palette, erases, blasts) in tasks {
+            assert_eq!(workshop.palette(), palette, "{element:?}");
+            assert_eq!(
+                (workshop.erases(), workshop.blasts()),
+                (erases, blasts),
+                "{element:?}"
+            );
+            assert!(!palette.is_empty() || blasts);
+            finish_task(&mut workshop, 4);
+        }
+        assert!(workshop.is_finished(), "{element:?}");
+        assert_eq!(workshop.palette(), elements);
+        assert!(workshop.erases() && workshop.blasts());
     }
 }

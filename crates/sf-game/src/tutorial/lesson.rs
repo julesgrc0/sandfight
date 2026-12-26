@@ -9,6 +9,19 @@ const LESSON_SEED: u64 = 11;
 const HOLD_TICKS: u32 = 20;
 const REST_TICKS: u32 = 600;
 
+const ELEMENTS: [Material; 10] = [
+    Material::Rock,
+    Material::Dirt,
+    Material::Sand,
+    Material::Gunpowder,
+    Material::Wood,
+    Material::Ice,
+    Material::Water,
+    Material::Oil,
+    Material::Lava,
+    Material::Acid,
+];
+
 const GROUND: [Block; 2] = [
     Block::new(IRect::new(0, 84, 179, 105), Material::Rock),
     Block::new(IRect::new(0, 106, 179, 109), Material::Bedrock),
@@ -19,18 +32,24 @@ pub enum Effect {
     AtLeast(IRect, Material, u32),
     AtMost(IRect, Material, u32),
     Span(IRect, Material),
+    Fewer(IRect, Material, u32),
 }
 
 impl Effect {
     fn area(self) -> IRect {
         match self {
-            Effect::AtLeast(area, ..) | Effect::AtMost(area, ..) | Effect::Span(area, _) => area,
+            Effect::AtLeast(area, ..)
+            | Effect::AtMost(area, ..)
+            | Effect::Span(area, _)
+            | Effect::Fewer(area, ..) => area,
         }
     }
 
     fn count(self, world: &World) -> u32 {
         match self {
-            Effect::AtLeast(area, material, _) | Effect::AtMost(area, material, _) => {
+            Effect::AtLeast(area, material, _)
+            | Effect::AtMost(area, material, _)
+            | Effect::Fewer(area, material, _) => {
                 world.count_in_rect(area, |found| found == material)
             }
             Effect::Span(area, material) => (area.min_x..=area.max_x)
@@ -51,6 +70,7 @@ impl Effect {
                 let total = start.saturating_sub(left);
                 (start.saturating_sub(count).min(total), total)
             }
+            Effect::Fewer(.., gone) => (start.saturating_sub(count).min(gone), gone),
         }
     }
 }
@@ -62,6 +82,15 @@ pub struct Task {
     pub brush: IRect,
     pub palette: &'static [Material],
     pub blast: bool,
+}
+
+impl Task {
+    pub fn doomed(&self) -> Option<Material> {
+        match self.goal {
+            Effect::AtMost(_, material, _) | Effect::Fewer(_, material, _) => Some(material),
+            Effect::AtLeast(..) | Effect::Span(..) => None,
+        }
+    }
 }
 
 pub struct Lesson {
@@ -162,6 +191,18 @@ impl Workshop {
             .map_or_else(|| self.world.bounds(), |task| task.brush)
     }
 
+    pub fn palette(&self) -> &'static [Material] {
+        self.current().map_or(&ELEMENTS, |task| task.palette)
+    }
+
+    pub fn erases(&self) -> bool {
+        self.doomed().is_none()
+    }
+
+    pub fn blasts(&self) -> bool {
+        self.current().is_none_or(|task| task.blast)
+    }
+
     pub fn paint(
         &mut self,
         from: (i32, i32),
@@ -170,13 +211,19 @@ impl Workshop {
         material: Material,
     ) -> u32 {
         let clip = self.brush_area();
-        self.world
-            .paint_line(from.0, from.1, to.0, to.1, radius, material, clip)
+        match self.doomed() {
+            Some(_) if material == Material::Empty => 0,
+            Some(kept) => self
+                .world
+                .paint_line_around([from, to], radius, material, clip, kept),
+            None => self
+                .world
+                .paint_line(from.0, from.1, to.0, to.1, radius, material, clip),
+        }
     }
 
     pub fn blast(&mut self, at: (i32, i32), radius: i32) -> u32 {
-        let allowed = self.current().is_none_or(|task| task.blast);
-        if !allowed || !self.brush_area().contains(at.0, at.1) {
+        if !self.blasts() || !self.brush_area().contains(at.0, at.1) {
             return 0;
         }
         self.world.explode(at.0, at.1, radius).removed
@@ -196,6 +243,10 @@ impl Workshop {
             self.step += 1;
             self.open_task();
         }
+    }
+
+    fn doomed(&self) -> Option<Material> {
+        self.current().and_then(Task::doomed)
     }
 
     fn open_task(&mut self) {
