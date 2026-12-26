@@ -7,6 +7,15 @@ pub struct Rect {
 }
 
 impl Rect {
+    pub fn scaled(self, factor: i32) -> Rect {
+        Rect {
+            x: self.x * factor,
+            y: self.y * factor,
+            w: self.w * factor,
+            h: self.h * factor,
+        }
+    }
+
     pub fn contains(&self, p: (f32, f32)) -> bool {
         p.0 >= self.x as f32
             && p.0 < (self.x + self.w) as f32

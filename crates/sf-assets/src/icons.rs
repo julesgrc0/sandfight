@@ -75,10 +75,14 @@ pub enum Icon {
     Thermometer,
     TreePine,
     User,
+    GraduationCap,
+    MouseLeft,
+    Pointer,
+    Target,
 }
 
 impl Icon {
-    pub const ALL: [Icon; 68] = [
+    pub const ALL: [Icon; 72] = [
         Icon::Play,
         Icon::Pause,
         Icon::Settings,
@@ -147,6 +151,10 @@ impl Icon {
         Icon::Thermometer,
         Icon::TreePine,
         Icon::User,
+        Icon::GraduationCap,
+        Icon::MouseLeft,
+        Icon::Pointer,
+        Icon::Target,
     ];
 
     pub fn lucide_name(self) -> &'static str {
@@ -219,6 +227,10 @@ impl Icon {
             Icon::Thermometer => "thermometer",
             Icon::TreePine => "tree-pine",
             Icon::User => "user",
+            Icon::GraduationCap => "graduation-cap",
+            Icon::MouseLeft => "mouse-left",
+            Icon::Pointer => "pointer",
+            Icon::Target => "target",
         }
     }
 }

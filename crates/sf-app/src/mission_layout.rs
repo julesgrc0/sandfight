@@ -1,0 +1,500 @@
+use crate::layout::Rect;
+use crate::menu_plan::MenuMetrics;
+use crate::safe_layout::SafeScreen;
+use crate::touch::{PadLayout, PadPart};
+
+const MARGIN: i32 = 3;
+const PAD: i32 = 5;
+const ICON: i32 = 16;
+const LINE: i32 = 11;
+const LINE_GAP: i32 = 2;
+const PORTRAIT: i32 = 24;
+const COMPACT_PORTRAIT: i32 = 12;
+const COMPACT_BELOW: i32 = 240;
+const PROGRESS: i32 = 34;
+const PIP: i32 = 6;
+const PIP_GAP: i32 = 3;
+const CAP: i32 = 15;
+const CAP_GAP: i32 = 2;
+const CHIP_PAD: i32 = 3;
+const CHIP_GAP: i32 = 4;
+const CARD_WIDTH: i32 = 224;
+const CARD_PORTRAIT: i32 = 36;
+const CARD_TITLE: i32 = 24;
+
+#[derive(Clone, Copy, Debug)]
+pub struct PanelContent {
+    pub widest_objective: i32,
+    pub title_width: i32,
+    pub steps: usize,
+    pub measured: bool,
+    pub pausable: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MissionPanel {
+    pub frame: Rect,
+    pub portrait: Rect,
+    pub title: Option<Rect>,
+    pub icon: Rect,
+    pub objective: Rect,
+    pub progress: Option<Rect>,
+    pub pips: Vec<Rect>,
+    pub pause: Option<Rect>,
+}
+
+fn pips_width(steps: usize) -> i32 {
+    if steps < 2 {
+        return 0;
+    }
+    steps as i32 * (PIP + PIP_GAP) - PIP_GAP
+}
+
+pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
+    let scale = safe.scale;
+    let room = safe.area.w / scale - 2 * MARGIN;
+    let compact = safe.area.h / scale < COMPACT_BELOW;
+    let portrait = if compact { COMPACT_PORTRAIT } else { PORTRAIT };
+    let pips = pips_width(content.steps);
+    let after = |width: i32| if width > 0 { width + PAD } else { 0 };
+    let tail = if content.measured { PROGRESS } else { 0 };
+    let right = if compact {
+        after(tail) + after(pips)
+    } else {
+        after(tail.max(pips))
+    };
+    let pause = after(if content.pausable { ICON } else { 0 });
+    let fixed = PAD + portrait + PAD + PAD + right + pause;
+    let units = |pixels: i32| (pixels + scale - 1) / scale;
+    let title = if compact {
+        0
+    } else {
+        units(content.title_width)
+    };
+    let wanted = title.max(ICON + LINE_GAP + units(content.widest_objective));
+    let text = wanted.min(room - fixed).max(1);
+    let lines = if ICON + LINE_GAP + units(content.widest_objective) <= text {
+        1
+    } else {
+        2
+    };
+    let written = lines * LINE;
+    let heading = if compact { 0 } else { LINE + LINE_GAP };
+    let inner = (heading + written).max(portrait).max(ICON);
+    let width = fixed + text;
+    let frame = Rect {
+        x: safe.area.x / scale + (safe.area.w / scale - width) / 2,
+        y: safe.area.y / scale + MARGIN,
+        w: width,
+        h: inner + 2 * CHIP_PAD + LINE_GAP,
+    };
+    let top = frame.y + (frame.h - heading - written) / 2;
+    let text_x = frame.x + PAD + portrait + PAD;
+    let right_x = text_x + text + PAD;
+    let middle = |x: i32, w: i32, h: i32| Rect {
+        x,
+        y: frame.y + (frame.h - h) / 2,
+        w,
+        h,
+    };
+    let row = |x: i32, y: i32, w: i32| Rect { x, y, w, h: LINE };
+    let below = top + heading;
+    let pips_row = if compact {
+        frame.y + (frame.h - PIP) / 2
+    } else {
+        top + (LINE - PIP) / 2
+    };
+    let pips_x = right_x + if compact { after(tail) } else { 0 };
+    MissionPanel {
+        portrait: middle(frame.x + PAD, portrait, portrait).scaled(scale),
+        title: (!compact).then(|| row(text_x, top, text).scaled(scale)),
+        icon: Rect {
+            x: text_x,
+            y: below + (written - ICON) / 2,
+            w: ICON,
+            h: ICON,
+        }
+        .scaled(scale),
+        objective: Rect {
+            x: text_x + ICON + LINE_GAP,
+            y: below,
+            w: text - ICON - LINE_GAP,
+            h: written,
+        }
+        .scaled(scale),
+        progress: content
+            .measured
+            .then(|| row(right_x, below + (written - LINE) / 2, PROGRESS).scaled(scale)),
+        pips: (0..if pips > 0 { content.steps as i32 } else { 0 })
+            .map(|index| {
+                Rect {
+                    x: pips_x + index * (PIP + PIP_GAP),
+                    y: pips_row,
+                    w: PIP,
+                    h: PIP,
+                }
+                .scaled(scale)
+            })
+            .collect(),
+        pause: content
+            .pausable
+            .then(|| middle(frame.x + frame.w - PAD - ICON, ICON, ICON).scaled(scale)),
+        frame: frame.scaled(scale),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChipSize {
+    pub caps: Vec<i32>,
+    pub label: (i32, i32),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HintChip {
+    pub frame: Rect,
+    pub caps: Vec<Rect>,
+    pub label: Rect,
+}
+
+pub fn cap_width(text: i32, scale: i32) -> i32 {
+    (text + 6 * scale).max(CAP * scale)
+}
+
+impl ChipSize {
+    pub fn width(&self, scale: i32) -> i32 {
+        let caps: i32 = self.caps.iter().map(|cap| cap + CAP_GAP * scale).sum();
+        2 * CHIP_PAD * scale + caps + CAP_GAP * scale + self.label.0
+    }
+}
+
+pub fn hint_zone(safe: &SafeScreen, pad: Option<&PadLayout>, widest: i32) -> Rect {
+    let margin = MARGIN * safe.scale;
+    let area = Rect {
+        x: safe.area.x + margin,
+        y: safe.area.y,
+        w: safe.area.w - 2 * margin,
+        h: safe.area.h - margin,
+    };
+    let Some(pad) = pad else {
+        return area;
+    };
+    let lower: Vec<(PadPart, Rect)> = pad
+        .parts()
+        .into_iter()
+        .filter(|(_, rect)| rect.y > safe.area.y + safe.area.h / 2)
+        .collect();
+    let half = area.x + area.w / 2;
+    let left = lower
+        .iter()
+        .filter(|(_, rect)| rect.x < half)
+        .map(|(_, rect)| rect.x + rect.w)
+        .fold(area.x, i32::max)
+        + margin;
+    let right = lower
+        .iter()
+        .filter(|(_, rect)| rect.x >= half)
+        .map(|(_, rect)| rect.x)
+        .fold(area.x + area.w, i32::min)
+        - margin;
+    if right - left >= widest {
+        return Rect {
+            x: left,
+            w: right - left,
+            ..area
+        };
+    }
+    let top = lower
+        .iter()
+        .map(|(_, rect)| rect.y)
+        .fold(area.y + area.h, i32::min);
+    Rect {
+        h: top - margin - area.y,
+        ..area
+    }
+}
+
+fn hint_rows(widths: &[i32], room: i32, gap: i32) -> Vec<Vec<usize>> {
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    let mut used = 0;
+    for (index, width) in widths.iter().enumerate() {
+        match rows.last_mut() {
+            Some(row) if used + gap + width <= room => {
+                row.push(index);
+                used += gap + width;
+            }
+            _ => {
+                rows.push(vec![index]);
+                used = *width;
+            }
+        }
+    }
+    rows
+}
+
+pub fn hint_chips(zone: &Rect, scale: i32, sizes: &[ChipSize]) -> Vec<HintChip> {
+    let gap = CHIP_GAP * scale;
+    let inner = sizes
+        .iter()
+        .map(|size| size.label.1)
+        .fold(CAP * scale, i32::max);
+    let height = inner + 2 * CHIP_PAD * scale;
+    let widths: Vec<i32> = sizes.iter().map(|size| size.width(scale)).collect();
+    let rows = hint_rows(&widths, zone.w, gap);
+    let tall = rows.len() as i32 * (height + gap) - gap;
+    let mut chips = Vec::new();
+    for (row, members) in rows.iter().enumerate() {
+        let total: i32 = members.iter().map(|index| widths[*index]).sum::<i32>()
+            + gap * (members.len() as i32 - 1);
+        let mut x = zone.x + (zone.w - total) / 2;
+        let y = zone.y + zone.h - tall + row as i32 * (height + gap);
+        for index in members {
+            chips.push(chip(&sizes[*index], (x, y), inner, scale));
+            x += widths[*index] + gap;
+        }
+    }
+    chips
+}
+
+fn chip(size: &ChipSize, (x, y): (i32, i32), inner: i32, scale: i32) -> HintChip {
+    let top = y + CHIP_PAD * scale;
+    let tall = CAP * scale;
+    let mut left = x + CHIP_PAD * scale;
+    let caps = size
+        .caps
+        .iter()
+        .map(|width| {
+            let cap = Rect {
+                x: left,
+                y: top + (inner - tall) / 2,
+                w: *width,
+                h: tall,
+            };
+            left += width + CAP_GAP * scale;
+            cap
+        })
+        .collect();
+    HintChip {
+        frame: Rect {
+            x,
+            y,
+            w: size.width(scale),
+            h: inner + 2 * CHIP_PAD * scale,
+        },
+        caps,
+        label: Rect {
+            x: left + CAP_GAP * scale,
+            y: top,
+            w: size.label.0,
+            h: inner,
+        },
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EndCard {
+    pub frame: Rect,
+    pub title: Rect,
+    pub portrait: Rect,
+    pub name: Rect,
+    pub note: Rect,
+    pub primary: Rect,
+    pub others: [Rect; 2],
+}
+
+pub fn end_card(area: &Rect, metrics: &MenuMetrics) -> EndCard {
+    let scale = metrics.scale;
+    let pad = metrics.pad() + 2;
+    let gap = metrics.gap() + 1;
+    let button = metrics.button();
+    let width = CARD_WIDTH.min(area.w / scale - 2 * MARGIN);
+    let height = pad + CARD_TITLE + gap + CARD_PORTRAIT + gap + 2 * button + gap + pad;
+    let frame = Rect {
+        x: area.x / scale + (area.w / scale - width) / 2,
+        y: area.y / scale + ((area.h / scale - height) / 2).max(0),
+        w: width,
+        h: height,
+    };
+    let inner = Rect {
+        x: frame.x + pad,
+        w: frame.w - 2 * pad,
+        ..frame
+    };
+    let row = |y: i32, h: i32| Rect { y, h, ..inner };
+    let title = row(frame.y + pad, CARD_TITLE);
+    let middle = row(title.y + title.h + gap, CARD_PORTRAIT);
+    let beside = Rect {
+        x: middle.x + CARD_PORTRAIT + 2 * gap,
+        w: middle.w - CARD_PORTRAIT - 2 * gap,
+        h: CARD_PORTRAIT / 2,
+        ..middle
+    };
+    let primary = row(middle.y + middle.h + gap, button);
+    let second = row(primary.y + primary.h + gap, button);
+    let half = (second.w - gap) / 2;
+    let other = |x: i32| Rect {
+        x,
+        w: half,
+        ..second
+    };
+    EndCard {
+        frame: frame.scaled(scale),
+        title: title.scaled(scale),
+        portrait: Rect {
+            w: CARD_PORTRAIT,
+            ..middle
+        }
+        .scaled(scale),
+        name: beside.scaled(scale),
+        note: Rect {
+            y: beside.y + beside.h,
+            ..beside
+        }
+        .scaled(scale),
+        primary: primary.scaled(scale),
+        others: [other(second.x), other(second.x + second.w - half)].map(|rect| rect.scaled(scale)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::{Insets, ui_scale};
+    use crate::safe_layout::NOTCHES;
+    use crate::setup_layout::TEST_SCREENS;
+
+    fn within(rect: &Rect, area: &Rect) -> bool {
+        rect.x >= area.x
+            && rect.y >= area.y
+            && rect.x + rect.w <= area.x + area.w
+            && rect.y + rect.h <= area.y + area.h
+    }
+
+    fn safes() -> Vec<(SafeScreen, bool)> {
+        TEST_SCREENS
+            .into_iter()
+            .flat_map(|(screen, coarse)| {
+                let scale = ui_scale(screen, coarse);
+                let insets = if coarse { &NOTCHES[..] } else { &NOTCHES[..1] };
+                insets
+                    .iter()
+                    .map(move |notch| (SafeScreen::new(screen, *notch, scale), coarse))
+            })
+            .collect()
+    }
+
+    fn content(scale: i32, steps: usize, measured: bool) -> PanelContent {
+        PanelContent {
+            widest_objective: 199 * scale,
+            title_width: 105 * scale,
+            steps,
+            measured,
+            pausable: true,
+        }
+    }
+
+    #[test]
+    fn the_panel_keeps_its_parts_inside_and_apart() {
+        for (safe, _) in safes() {
+            for steps in [1, 4] {
+                for measured in [false, true] {
+                    let panel = mission_panel(&safe, content(safe.scale, steps, measured));
+                    assert!(within(&panel.frame, &safe.area), "{safe:?} {panel:?}");
+                    let mut parts = vec![panel.portrait, panel.icon, panel.objective];
+                    parts.extend(panel.title);
+                    parts.extend(panel.progress);
+                    parts.extend(panel.pause);
+                    parts.extend(&panel.pips);
+                    for (index, part) in parts.iter().enumerate() {
+                        assert!(within(part, &panel.frame), "{safe:?} {part:?}");
+                        for other in &parts[index + 1..] {
+                            assert!(!part.intersects(other), "{safe:?} {part:?} {other:?}");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_short_objective_takes_one_line() {
+        let safe = SafeScreen::new((1280, 720), Insets::default(), 2);
+        let short = mission_panel(
+            &safe,
+            PanelContent {
+                widest_objective: 200,
+                ..content(2, 1, true)
+            },
+        );
+        assert_eq!(short.objective.h, LINE * 2);
+        assert!(short.title.is_some());
+        assert!(short.pips.is_empty());
+        let phone = SafeScreen::new((844, 390), Insets::default(), 2);
+        let compact = mission_panel(&phone, content(2, 4, false));
+        assert!(compact.title.is_none());
+        assert_eq!(compact.pips.len(), 4);
+        assert!(compact.frame.h < short.frame.h);
+    }
+
+    fn sizes(scale: i32) -> Vec<ChipSize> {
+        [(2, 60, 1), (1, 24, 1), (1, 58, 2)]
+            .into_iter()
+            .map(|(caps, label, lines)| ChipSize {
+                caps: vec![CAP * scale; caps],
+                label: (label * scale, lines * LINE * scale),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn hints_stay_clear_of_the_touch_pad() {
+        for (safe, coarse) in safes() {
+            let sizes = sizes(safe.scale);
+            let widest = sizes.iter().map(|size| size.width(safe.scale)).max();
+            let pad = coarse.then(|| safe.under_panel(60 * safe.scale).pad());
+            let zone = hint_zone(&safe, pad.as_ref(), widest.unwrap());
+            let chips = hint_chips(&zone, safe.scale, &sizes);
+            assert_eq!(chips.len(), sizes.len());
+            for (index, chip) in chips.iter().enumerate() {
+                assert!(within(&chip.frame, &safe.area), "{safe:?} {chip:?}");
+                assert!(within(&chip.label, &chip.frame), "{safe:?} {chip:?}");
+                for cap in &chip.caps {
+                    assert!(within(cap, &chip.frame), "{safe:?} {chip:?}");
+                    assert!(!cap.intersects(&chip.label), "{safe:?} {chip:?}");
+                }
+                for other in &chips[index + 1..] {
+                    assert!(!chip.frame.intersects(&other.frame), "{safe:?}");
+                }
+                for (part, rect) in pad.iter().flat_map(PadLayout::parts) {
+                    assert!(!chip.frame.intersects(&rect), "{safe:?} {part:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_end_card_fits_every_screen() {
+        for (safe, coarse) in safes() {
+            let metrics = MenuMetrics {
+                scale: safe.scale,
+                coarse,
+            };
+            let card = end_card(&safe.area, &metrics);
+            assert!(within(&card.frame, &safe.area), "{safe:?} {card:?}");
+            let parts = [
+                card.title,
+                card.portrait,
+                card.name,
+                card.note,
+                card.primary,
+                card.others[0],
+                card.others[1],
+            ];
+            for (index, part) in parts.iter().enumerate() {
+                assert!(within(part, &card.frame), "{safe:?} {part:?}");
+                for other in &parts[index + 1..] {
+                    assert!(!part.intersects(other), "{safe:?} {part:?} {other:?}");
+                }
+            }
+        }
+    }
+}

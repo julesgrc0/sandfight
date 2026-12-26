@@ -10,14 +10,27 @@ pub struct SafeScreen {
     pub screen: (i32, i32),
     pub area: Rect,
     pub scale: i32,
+    head: i32,
+    foot: i32,
 }
 
 impl SafeScreen {
     pub fn new(screen: (i32, i32), insets: Insets, scale: i32) -> SafeScreen {
+        let area = safe_area(screen, insets);
         SafeScreen {
             screen,
-            area: safe_area(screen, insets),
+            area,
             scale,
+            head: hud_layout((area.w, area.h), scale).top_bar.h,
+            foot: weapon_card_band(scale),
+        }
+    }
+
+    pub fn under_panel(self, bottom: i32) -> SafeScreen {
+        SafeScreen {
+            head: bottom - self.area.y,
+            foot: 0,
+            ..self
         }
     }
 
@@ -29,10 +42,6 @@ impl SafeScreen {
         hud_layout(self.size(), self.scale)
     }
 
-    fn bar_height(&self) -> i32 {
-        self.local_hud().top_bar.h
-    }
-
     pub fn hud(&self) -> HudLayout {
         self.local_hud()
             .shifted(self.area.x, self.area.y)
@@ -40,8 +49,7 @@ impl SafeScreen {
     }
 
     pub fn pad(&self) -> PadLayout {
-        pad_layout(self.size(), self.bar_height(), weapon_card_band(self.scale))
-            .shifted(self.area.x, self.area.y)
+        pad_layout(self.size(), self.head, self.foot).shifted(self.area.x, self.area.y)
     }
 
     pub fn bar(&self, with_speeds: bool) -> BarLayout {
@@ -67,11 +75,11 @@ impl SafeScreen {
     }
 
     pub fn prompt(&self) -> Rect {
-        prompt_rect(self.size(), self.scale, self.bar_height()).shifted(self.area.x, self.area.y)
+        prompt_rect(self.size(), self.scale, self.head).shifted(self.area.x, self.area.y)
     }
 
     pub fn choices(&self) -> [Rect; 3] {
-        choice_buttons(self.size(), self.scale, self.bar_height())
+        choice_buttons(self.size(), self.scale, self.head)
             .map(|button| button.shifted(self.area.x, self.area.y))
     }
 

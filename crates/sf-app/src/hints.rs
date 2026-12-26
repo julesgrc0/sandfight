@@ -1,0 +1,340 @@
+use crate::bindings::{Action, Bindings, Slot};
+use crate::gamepad::{Button, PadBindings};
+use crate::input::Key;
+use crate::key_names::KeyNames;
+use crate::touch::{DpadState, PadControl, PadPart, PadParts};
+use sf_assets::Icon;
+use sf_game::WeaponKind;
+use sf_game::tutorial::Tip;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Device {
+    Keyboard,
+    Gamepad,
+    Touch,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cap {
+    Text(String),
+    Icon(Icon),
+    Dpad(DpadState),
+    Button(PadControl),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Hint {
+    pub caps: Vec<Cap>,
+    pub label: &'static str,
+}
+
+pub struct Controls<'a> {
+    pub device: Device,
+    pub keys: &'a Bindings,
+    pub names: &'a KeyNames,
+    pub pad: &'a PadBindings,
+}
+
+fn actions(tip: Tip) -> &'static [Action] {
+    match tip {
+        Tip::Move | Tip::Swing => &[Action::Left, Action::Right],
+        Tip::Aim | Tip::Reel => &[Action::AimUp, Action::AimDown],
+        Tip::Jump | Tip::Release => &[Action::Jump],
+        Tip::Fire => &[Action::Fire],
+        Tip::Fuse => &[
+            Action::Fuse1,
+            Action::Fuse2,
+            Action::Fuse3,
+            Action::Fuse4,
+            Action::Fuse5,
+        ],
+        Tip::Dig => &[Action::Left, Action::Right, Action::AimUp, Action::AimDown],
+        Tip::Compare => &[Action::Left, Action::Right, Action::Fire],
+        Tip::Point => &[],
+    }
+}
+
+fn verb(weapon: WeaponKind) -> &'static str {
+    match weapon {
+        WeaponKind::Dynamite | WeaponKind::Mine => "Poser",
+        WeaponKind::Drill => "Creuser",
+        WeaponKind::Airstrike | WeaponKind::AtomicBomb => "Appeler l'avion",
+        WeaponKind::Teleporter => "Se téléporter",
+        WeaponKind::RockWall => "Dresser le mur",
+        WeaponKind::Fist => "Frapper",
+        WeaponKind::Grapple => "Accrocher",
+        WeaponKind::TimePill => "Avaler",
+        _ => "Tirer",
+    }
+}
+
+pub fn label(tip: Tip, weapon: WeaponKind) -> &'static str {
+    match tip {
+        Tip::Move => "Se déplacer",
+        Tip::Jump => "Sauter",
+        Tip::Aim => "Viser",
+        Tip::Fire if weapon.spec().aiming.charges() => "Maintenir puis lâcher",
+        Tip::Fire => verb(weapon),
+        Tip::Fuse => "Régler la mèche",
+        Tip::Point => "Désigner un point",
+        Tip::Dig => "Diriger la foreuse",
+        Tip::Swing => "Se balancer",
+        Tip::Reel => "Monter, descendre",
+        Tip::Release => "Lâcher la corde",
+        Tip::Compare => "Choisir un futur",
+    }
+}
+
+fn arrow(key: Key) -> Option<Icon> {
+    match key {
+        Key::Left => Some(Icon::ChevronLeft),
+        Key::Right => Some(Icon::ChevronRight),
+        Key::Up => Some(Icon::ChevronUp),
+        Key::Down => Some(Icon::ChevronDown),
+        _ => None,
+    }
+}
+
+fn arm(sides: &mut DpadState, action: Action) -> bool {
+    match action {
+        Action::Left => sides.left = true,
+        Action::Right => sides.right = true,
+        Action::AimUp => sides.up = true,
+        Action::AimDown => sides.down = true,
+        _ => return false,
+    }
+    true
+}
+
+fn dpad_action(button: Button) -> Option<Action> {
+    match button {
+        Button::DpadLeft => Some(Action::Left),
+        Button::DpadRight => Some(Action::Right),
+        Button::DpadUp => Some(Action::AimUp),
+        Button::DpadDown => Some(Action::AimDown),
+        _ => None,
+    }
+}
+
+fn face(button: Button) -> Cap {
+    match button {
+        Button::Cross => Cap::Button(PadControl::Cross),
+        Button::Circle => Cap::Button(PadControl::Circle),
+        Button::Square => Cap::Button(PadControl::Square),
+        Button::Triangle => Cap::Button(PadControl::Triangle),
+        _ => Cap::Text(button.short_label().to_string()),
+    }
+}
+
+fn touch_control(action: Action) -> Option<PadControl> {
+    match action {
+        Action::Fire => Some(PadControl::Cross),
+        Action::Jump => Some(PadControl::Circle),
+        Action::Fuse1 | Action::Fuse2 | Action::Fuse3 | Action::Fuse4 | Action::Fuse5 => {
+            Some(PadControl::Fuse)
+        }
+        _ => None,
+    }
+}
+
+fn with_dpad(sides: DpadState, mut others: Vec<Cap>) -> Vec<Cap> {
+    others.dedup();
+    if sides.any() {
+        others.insert(0, Cap::Dpad(sides));
+    }
+    others
+}
+
+impl Controls<'_> {
+    pub fn hint(&self, tip: Tip, weapon: WeaponKind) -> Hint {
+        Hint {
+            caps: self.caps(tip),
+            label: label(tip, weapon),
+        }
+    }
+
+    fn caps(&self, tip: Tip) -> Vec<Cap> {
+        match self.device {
+            Device::Keyboard | Device::Gamepad if tip == Tip::Point => {
+                vec![Cap::Icon(Icon::MouseLeft)]
+            }
+            Device::Keyboard => actions(tip)
+                .iter()
+                .filter_map(|action| self.key_cap(*action))
+                .collect(),
+            Device::Gamepad => self.pad_caps(tip),
+            Device::Touch => touch_caps(tip),
+        }
+    }
+
+    fn key_cap(&self, action: Action) -> Option<Cap> {
+        let bound = |slot: Slot| Some((slot, slot.key?));
+        let (slot, key) =
+            bound(self.keys.slot(action, 0)).or_else(|| bound(self.keys.slot(action, 1)))?;
+        Some(arrow(key).map_or_else(|| Cap::Text(slot.label_in(self.names)), Cap::Icon))
+    }
+
+    fn pad_caps(&self, tip: Tip) -> Vec<Cap> {
+        let mut sides = DpadState::default();
+        let mut others = Vec::new();
+        for action in actions(tip) {
+            let Some(button) = self.pad.buttons(*action).next() else {
+                continue;
+            };
+            let on_dpad = dpad_action(button).is_some_and(|side| arm(&mut sides, side));
+            if !on_dpad {
+                others.push(face(button));
+            }
+        }
+        if tip == Tip::Fuse && others.is_empty() && !self.pad.uses(Button::Share) {
+            others.push(face(Button::Share));
+        }
+        with_dpad(sides, others)
+    }
+}
+
+fn touch_caps(tip: Tip) -> Vec<Cap> {
+    if matches!(tip, Tip::Point | Tip::Compare) {
+        return vec![Cap::Icon(Icon::Pointer)];
+    }
+    let mut sides = DpadState::default();
+    let others = actions(tip)
+        .iter()
+        .filter(|action| !arm(&mut sides, **action))
+        .filter_map(|action| touch_control(*action))
+        .map(Cap::Button)
+        .collect();
+    with_dpad(sides, others)
+}
+
+pub fn touch_parts(tips: &[Tip]) -> PadParts {
+    let mut parts = PadParts::default();
+    for cap in tips.iter().flat_map(|tip| touch_caps(*tip)) {
+        match cap {
+            Cap::Dpad(_) => parts.insert(PadPart::Dpad),
+            Cap::Button(control) => parts.insert(PadPart::Button(control)),
+            Cap::Text(_) | Cap::Icon(_) => {}
+        }
+    }
+    parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hint(device: Device, tip: Tip, weapon: WeaponKind) -> Hint {
+        Controls {
+            device,
+            keys: &Bindings::default(),
+            names: &KeyNames::default(),
+            pad: &PadBindings::default(),
+        }
+        .hint(tip, weapon)
+    }
+
+    const TIPS: [Tip; 11] = [
+        Tip::Move,
+        Tip::Jump,
+        Tip::Aim,
+        Tip::Fire,
+        Tip::Fuse,
+        Tip::Point,
+        Tip::Dig,
+        Tip::Swing,
+        Tip::Reel,
+        Tip::Release,
+        Tip::Compare,
+    ];
+
+    #[test]
+    fn every_device_has_something_to_press_for_every_hint() {
+        for device in [Device::Keyboard, Device::Gamepad, Device::Touch] {
+            for tip in TIPS {
+                for weapon in WeaponKind::ALL {
+                    let hint = hint(device, tip, weapon);
+                    assert!(!hint.caps.is_empty(), "{device:?} {tip:?}");
+                    assert!(!hint.label.is_empty(), "{device:?} {tip:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn arrows_are_drawn_and_other_keys_are_named() {
+        let walk = hint(Device::Keyboard, Tip::Move, WeaponKind::Mine);
+        assert_eq!(
+            walk.caps,
+            [Cap::Icon(Icon::ChevronLeft), Cap::Icon(Icon::ChevronRight)]
+        );
+        let fire = hint(Device::Keyboard, Tip::Fire, WeaponKind::Mine);
+        assert_eq!(fire.caps, [Cap::Text("Espace".to_string())]);
+        assert_eq!(fire.label, "Poser");
+        let fuse = hint(Device::Keyboard, Tip::Fuse, WeaponKind::Grenade);
+        assert_eq!(fuse.caps.len(), 5);
+    }
+
+    #[test]
+    fn a_key_moved_to_the_second_slot_is_still_shown() {
+        let mut keys = Bindings::default();
+        keys.assign(Action::Fire, 1, Key::Enter, None);
+        keys.clear(Action::Fire, 0);
+        let controls = Controls {
+            device: Device::Keyboard,
+            keys: &keys,
+            names: &KeyNames::default(),
+            pad: &PadBindings::default(),
+        };
+        let fire = controls.hint(Tip::Fire, WeaponKind::Rifle);
+        let name = keys.slot(Action::Fire, 1).label_in(&KeyNames::default());
+        assert_eq!(fire.caps, [Cap::Text(name)]);
+    }
+
+    #[test]
+    fn a_charged_weapon_asks_to_hold_the_button() {
+        let charged = hint(Device::Keyboard, Tip::Fire, WeaponKind::Rocket);
+        assert_eq!(charged.label, "Maintenir puis lâcher");
+    }
+
+    #[test]
+    fn a_pad_shows_its_cross_and_its_buttons() {
+        let dig = hint(Device::Gamepad, Tip::Dig, WeaponKind::Drill);
+        let whole = DpadState {
+            left: true,
+            right: true,
+            up: true,
+            down: true,
+        };
+        assert_eq!(dig.caps, [Cap::Dpad(whole)]);
+        let choose = hint(Device::Gamepad, Tip::Compare, WeaponKind::TimePill);
+        assert_eq!(choose.caps.len(), 2);
+        assert_eq!(choose.caps[1], Cap::Button(PadControl::Cross));
+        let fuse = hint(Device::Gamepad, Tip::Fuse, WeaponKind::Grenade);
+        assert_eq!(fuse.caps, [Cap::Text("Share".to_string())]);
+    }
+
+    #[test]
+    fn a_rebound_pad_shows_the_chosen_buttons() {
+        let mut pad = PadBindings::default();
+        pad.assign(Action::Fire, 0, Button::R2);
+        let controls = Controls {
+            device: Device::Gamepad,
+            keys: &Bindings::default(),
+            names: &KeyNames::default(),
+            pad: &pad,
+        };
+        let fire = controls.hint(Tip::Fire, WeaponKind::Rifle);
+        assert_eq!(fire.caps, [Cap::Text("R2".to_string())]);
+    }
+
+    #[test]
+    fn touch_hints_light_the_buttons_they_name() {
+        let parts = touch_parts(&[Tip::Aim, Tip::Fire, Tip::Fuse]);
+        assert!(parts.contains(PadPart::Dpad));
+        assert!(parts.contains(PadPart::Button(PadControl::Cross)));
+        assert!(parts.contains(PadPart::Button(PadControl::Fuse)));
+        assert!(!parts.contains(PadPart::Button(PadControl::Circle)));
+        assert_eq!(touch_parts(&[Tip::Point]), PadParts::default());
+        assert_eq!(touch_parts(&[Tip::Compare]), PadParts::default());
+    }
+}
