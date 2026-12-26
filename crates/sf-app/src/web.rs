@@ -2,9 +2,10 @@ use crate::app::App;
 use crate::deeplink::link_from_hash;
 use crate::hardware::Hardware;
 use crate::layout::Insets;
-use crate::resize::ResizeGate;
+use crate::resize::{ResizeGate, SizedWindow, apply_size, resize_target};
 use crate::text_bridge::{NativeField, NativeText, decode_text, encode_fields};
 use crate::touch::{MAX_TOUCH_DOWNS, TouchPoint};
+use raylib::RaylibHandle;
 use std::ffi::{CStr, CString, c_char};
 use std::os::raw::{c_int, c_void};
 use std::path::PathBuf;
@@ -223,11 +224,26 @@ pub fn canvas_css_size() -> Option<(f64, f64)> {
     (status == 0).then_some((width, height))
 }
 
+impl SizedWindow for RaylibHandle {
+    fn size(&self) -> (i32, i32) {
+        (self.get_screen_width(), self.get_screen_height())
+    }
+
+    fn request(&mut self, (width, height): (i32, i32)) {
+        self.set_window_size(width, height);
+    }
+}
+
+fn take_canvas_size(rl: &mut RaylibHandle) {
+    if let Some(target) = canvas_css_size().and_then(|css| resize_target(css, rl.size())) {
+        apply_size(rl, target);
+    }
+}
+
 fn follow_canvas_size(web: &mut WebLoop) {
     let rl = &mut web.app.rl;
-    let current = (rl.get_screen_width(), rl.get_screen_height());
-    if let Some((width, height)) = web.resize.update(canvas_css_size(), current) {
-        rl.set_window_size(width, height);
+    if let Some(target) = web.resize.update(canvas_css_size(), rl.size()) {
+        apply_size(rl, target);
     }
 }
 
@@ -237,7 +253,8 @@ pub fn set_frame_divisor(divisor: i32) {
     unsafe { emscripten_set_main_loop_timing(TIMING_RAF, divisor.max(1)) };
 }
 
-pub fn start(app: App) {
+pub fn start(mut app: App) {
+    take_canvas_size(&mut app.rl);
     let web = Box::into_raw(Box::new(WebLoop {
         app,
         resize: ResizeGate::default(),

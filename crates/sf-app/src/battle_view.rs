@@ -50,7 +50,7 @@ use sf_game::{
 };
 use sf_profile::Name;
 use sf_sim::Material;
-use std::cell::RefCell;
+use std::cell::{Ref, RefCell};
 
 const FOG_SIZE: u32 = 64;
 const FOG_SHADES: usize = 4;
@@ -139,6 +139,7 @@ pub struct BattleView {
 struct Scratch {
     rows: Vec<(i32, crate::liquids::Liquid)>,
     veil: Vec<(i32, Color)>,
+    labels: Vec<ViewRect>,
 }
 
 pub fn burn_tint(burning: bool) -> Color {
@@ -253,6 +254,30 @@ fn draw_outlined(
 
 fn hp_label_top(unit_top: i32, canopy_top: Option<i32>, text_height: i32, gap: i32) -> i32 {
     canopy_top.map_or(unit_top, |canopy| canopy.min(unit_top)) - text_height - gap
+}
+
+pub(crate) fn hp_label_rect(
+    origin: (i32, i32),
+    unit_width: i32,
+    canopy_top: Option<i32>,
+    (width, height): (i32, i32),
+    gap: i32,
+) -> ViewRect {
+    ViewRect {
+        x: origin.0 + unit_width / 2 - width / 2,
+        y: hp_label_top(origin.1, canopy_top, height, gap),
+        w: width,
+        h: height,
+    }
+}
+
+pub(crate) fn outlined(rect: ViewRect, by: i32) -> ViewRect {
+    ViewRect {
+        x: rect.x - by,
+        y: rect.y - by,
+        w: rect.w + 2 * by,
+        h: rect.h + 2 * by,
+    }
 }
 
 struct Overhead {
@@ -951,6 +976,10 @@ impl BattleView {
         }
     }
 
+    pub fn hp_labels(&self) -> Ref<'_, [ViewRect]> {
+        Ref::map(self.scratch.borrow(), |scratch| scratch.labels.as_slice())
+    }
+
     pub fn draw_world(&self, d: &mut impl RaylibDraw, ui: &UiResources, frame: &WorldFrame) {
         let game = frame.game;
         let zoom = frame.camera.zoom;
@@ -972,6 +1001,7 @@ impl BattleView {
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         let mut overheads = Vec::new();
+        scratch.labels.clear();
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
             if unit.motion == UnitMotion::Aboard {
@@ -1090,26 +1120,21 @@ impl BattleView {
             if unit.alive {
                 let label = unit.hp.to_string();
                 let label_width = ui.text_width(&label, label_scale);
-                let position = (
-                    origin.0 + (width as f32 * zoom).round() as i32 / 2 - label_width / 2,
-                    hp_label_top(origin.1, canopy_top, ui.text_size(label_scale), gap),
+                let hp_label = hp_label_rect(
+                    origin,
+                    (width as f32 * zoom).round() as i32,
+                    canopy_top,
+                    (label_width, ui.text_size(label_scale)),
+                    gap,
                 );
-                draw_outlined(
-                    d,
-                    ui,
-                    &label,
-                    position,
-                    hp_label_style(self.team_color(unit.player), label_scale),
-                );
+                let position = (hp_label.x, hp_label.y);
+                let style = hp_label_style(self.team_color(unit.player), label_scale);
+                scratch.labels.push(outlined(hp_label, style.gap));
+                draw_outlined(d, ui, &label, position, style);
                 overheads.push(Overhead {
                     unit: unit.id,
                     ahead,
-                    hp_label: ViewRect {
-                        x: position.0,
-                        y: position.1,
-                        w: label_width,
-                        h: ui.text_size(label_scale),
-                    },
+                    hp_label,
                 });
                 if marked {
                     let label_top = position.1 - gap;

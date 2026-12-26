@@ -5,8 +5,9 @@ use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
 use crate::mission_framing::TextMetrics;
 use crate::mission_layout::{
-    EndCard, HintChip, MissionPanel, counter_text, edge_arrow, end_card, iconed_room, mark_rect,
-    mark_slot, title_scale,
+    BOB, EndCard, HintChip, MARK_GAP, MARK_ICON, MARK_MARGIN, MissionPanel, counter_text,
+    edge_arrow, end_card, iconed_room, mark_rect, mark_slot, shared_frames, target_frame,
+    title_scale,
 };
 use crate::touch::{DpadState, PadControl};
 use crate::touch_view::draw_symbol;
@@ -19,15 +20,11 @@ use sf_game::{WeaponCategory, WeaponKind};
 use sf_sim::Material;
 
 const PORTRAIT_ALPHA: f32 = 1.0;
-const MARK_MARGIN: i32 = 2;
 const CORNER: i32 = 5;
 const DASH: i32 = 4;
 const DASH_SPEED: f32 = 16.0;
 const BOB_SPEED: f32 = 4.0;
-const BOB: f32 = 2.0;
 const ARROW_CARD: i32 = 20;
-const MARK_ICON: i32 = 16;
-const MARK_GAP: i32 = 3;
 const SPRITE: i32 = 24;
 const SMALL_SPRITE: i32 = 12;
 const ROOMY_CARD: i32 = 120;
@@ -78,6 +75,7 @@ pub struct PanelView<'a> {
 
 pub struct MarkView<'a> {
     pub marks: &'a [Mark],
+    pub labels: &'a [ViewRect],
     pub camera: &'a Camera,
     pub screen: (i32, i32),
     pub origin: (i32, i32),
@@ -327,11 +325,14 @@ impl UiResources {
         let colors = theme();
         let scale = view.scale;
         let clock = if view.animated { view.clock } else { 0.0 };
-        let bob = ((clock * BOB_SPEED).sin() * BOB * scale as f32).round() as i32;
+        let bob = ((clock * BOB_SPEED).sin() * (BOB * scale) as f32).round() as i32;
         let taken: Vec<ViewRect> = [Some(view.panel), view.pause]
             .into_iter()
             .flatten()
             .collect();
+        let side = MARK_ICON * scale;
+        let slot_of = |rect: &ViewRect| mark_slot(rect, &taken, &view.area, side, MARK_GAP * scale);
+        let mut targets = Vec::new();
         for mark in view.marks {
             let margin = if mark.kind == MarkKind::Target {
                 MARK_MARGIN
@@ -348,26 +349,23 @@ impl UiResources {
                 MarkKind::Blast => (Icon::Bomb, colors.accent),
             };
             let center = (rect.x + rect.w / 2, rect.y + rect.h / 2);
-            let side = ARROW_CARD * scale;
-            if let Some((card, chevron)) = edge_arrow(&view.area, &view.panel, center, side) {
+            let card_side = ARROW_CARD * scale;
+            if let Some((card, chevron)) = edge_arrow(&view.area, &view.panel, center, card_side) {
                 self.draw_card(d, &card);
                 self.draw_glyph(d, &card, chevron, tint, scale);
                 continue;
             }
             if mark.kind == MarkKind::Target {
-                self.draw_corners(d, &rect, scale, tint);
-            } else {
-                self.draw_dashes(d, &rect, scale, clock, tint);
+                targets.push(target_frame(&rect, view.labels, border(scale)));
+                continue;
             }
-            let lift = if mark.kind == MarkKind::Target {
-                bob
-            } else {
-                0
-            };
-            let side = MARK_ICON * scale;
-            let slot =
-                mark_slot(&rect, &taken, &view.area, side, MARK_GAP * scale).shifted(0, lift);
-            self.draw_glyph(d, &slot, icon, tint, scale);
+            self.draw_dashes(d, &rect, scale, clock, tint);
+            self.draw_glyph(d, &slot_of(&rect), icon, tint, scale);
+        }
+        for frame in shared_frames(targets, side) {
+            self.draw_corners(d, &frame, scale, colors.danger);
+            let slot = slot_of(&frame).shifted(0, bob);
+            self.draw_glyph(d, &slot, Icon::Target, colors.danger, scale);
         }
     }
 
