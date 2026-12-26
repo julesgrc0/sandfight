@@ -7,6 +7,7 @@ use sf_assets::look::{Look, styled};
 use sf_assets::{Catalog, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_core::hash32;
 use sf_game::Season;
+use sf_sim::Material;
 
 const ISLAND_TINT: Rgba = Rgba::hex(0x6d8096);
 const BAND_EDGES: [f32; 3] = [0.6, 0.35, 0.15];
@@ -52,6 +53,16 @@ impl SceneryMapping {
     pub fn width_px(&self) -> i32 {
         self.size_cells.0 * self.scale
     }
+}
+
+fn base_tint() -> Rgba {
+    let [r, g, b, a] = Material::Bedrock
+        .props()
+        .colors
+        .into_iter()
+        .min_by_key(|[r, g, b, _]| u32::from(*r) + u32::from(*g) + u32::from(*b))
+        .unwrap_or_default();
+    Rgba { r, g, b, a }
 }
 
 pub fn repeated_texture_sizes() -> [(i32, i32); 2] {
@@ -274,6 +285,11 @@ impl SceneryView {
         if bottom > top {
             d.draw_rectangle(-REACH, top, REACH * 2, bottom - top, color(tint));
         }
+    }
+
+    pub fn draw_base(&self, d: &mut impl RaylibDraw, mapping: &SceneryMapping, row: i32) {
+        let bottom = mapping.origin_cell.1 + mapping.size_cells.1;
+        Self::fill_rows(d, mapping, (row, bottom), base_tint());
     }
 
     pub fn draw(

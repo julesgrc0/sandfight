@@ -6,12 +6,13 @@ use crate::fit::fit_text;
 use crate::general_settings::GENERAL_OPTIONS;
 use crate::graphics::{PRESETS, options};
 use crate::layout::safe_area;
-use crate::layout::{Rect, ui_scale};
+use crate::layout::{Insets, Rect, ui_scale};
 use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
-use crate::mission_layout::{end_card, iconed_room};
+use crate::mission_framing::{TextMetrics, panel_content};
+use crate::mission_layout::{counter_text, end_card, iconed_room, mission_panel};
 use crate::online::CONNECT_HINT_TEXT;
-use crate::safe_layout::NOTCHES;
+use crate::safe_layout::{NOTCHES, SafeScreen};
 use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsTab, settings_layout};
@@ -398,6 +399,46 @@ fn every_tutorial_page_label_fits() {
     assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
 }
 
+#[test]
+fn every_mission_text_fits_its_panel() {
+    let mut audit = Audit::new();
+    for (screen, coarse) in TEST_SCREENS {
+        audit.screen = screen;
+        audit.scale = ui_scale(screen, coarse);
+        let scale = audit.scale;
+        let safe = SafeScreen::new(screen, Insets::default(), scale);
+        let line = audit.font.height() as i32 * scale;
+        for weapon in WeaponKind::ALL {
+            let mission = Mission::of(weapon);
+            let content = {
+                let measure = |text: &str| audit.width(text);
+                let text = TextMetrics {
+                    scale,
+                    line,
+                    measure: &measure,
+                };
+                panel_content(mission, !coarse, &text)
+            };
+            let panel = mission_panel(&safe, content);
+            let what = format!("{screen:?} {weapon:?}");
+            if let Some(title) = panel.title {
+                audit.check_lines(&what, mission.title, title.w, 1);
+            }
+            let lines = (panel.objective.h / line).clamp(1, 2) as usize;
+            for step in mission.steps {
+                audit.check_lines(&what, step.text, panel.objective.w, lines);
+            }
+            if let Some(progress) = panel.progress {
+                let counter = counter_text(3, 3, progress.w, scale);
+                audit.check_lines(&what, &counter, progress.w, 1);
+            }
+        }
+    }
+    audit.failures.sort_unstable();
+    audit.failures.dedup();
+    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+}
+
 impl Audit {
     fn face(&mut self, metrics: MenuMetrics, what: &str, label: &str, rect: &Rect, icon: bool) {
         let room = rect.w - choice_width(metrics, 0, icon);
@@ -492,6 +533,7 @@ impl Audit {
             tab: setup.tab,
             lobby: lobby.then_some(4),
             drawn,
+            tabs: SetupTab::ALL.map(|tab| self.width(tab.label())),
         };
         let layout = setup_layout(screen, metrics, &content);
         self.face(metrics, what, "Retour", &layout.back, true);
@@ -500,7 +542,7 @@ impl Audit {
             let action = layout.action;
             self.check_lines(what, WAITING_PLAYER_HINT, action.w, 2);
         }
-        let labels = ["Carte", "Joueurs", "Règles"];
+        let labels = SetupTab::ALL.map(SetupTab::label);
         let widths = labels.map(|label| self.width(label));
         let iconed = icons_fit(&layout.tabs, &widths, metrics);
         for (rect, label) in layout.tabs.iter().zip(labels) {

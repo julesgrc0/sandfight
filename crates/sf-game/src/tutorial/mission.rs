@@ -77,6 +77,7 @@ pub struct Mission {
     pub title: &'static str,
     pub steps: &'static [Step],
     pub unhurt: bool,
+    pub landmark: IRect,
     pub(crate) also: Option<WeaponKind>,
     pub(crate) start: Spot,
     pub(crate) others: &'static [Actor],

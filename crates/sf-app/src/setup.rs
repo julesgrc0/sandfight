@@ -35,6 +35,18 @@ pub enum SetupTab {
     Rules,
 }
 
+impl SetupTab {
+    pub const ALL: [SetupTab; 3] = [SetupTab::Map, SetupTab::Players, SetupTab::Rules];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            SetupTab::Map => "Carte",
+            SetupTab::Players => "Joueurs",
+            SetupTab::Rules => "Règles",
+        }
+    }
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SetupField {
     Seat(usize),

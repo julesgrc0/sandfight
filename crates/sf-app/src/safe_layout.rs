@@ -395,7 +395,13 @@ mod tests {
         for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
             for lobby in [None, Some(4)] {
                 for drawn in [false, true] {
-                    let content = SetupContent { tab, lobby, drawn };
+                    let tabs = [28, 41, 33].map(|width| width * metrics.scale);
+                    let content = SetupContent {
+                        tab,
+                        lobby,
+                        drawn,
+                        tabs,
+                    };
                     let layout = setup_layout(size, metrics, &content).shifted(area.x, area.y);
                     for rect in layout.zones() {
                         assert!(

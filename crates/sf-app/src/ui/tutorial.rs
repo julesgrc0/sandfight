@@ -2,8 +2,9 @@ use super::*;
 use crate::battle_view::{BattleView, category_icon};
 use crate::camera::Camera;
 use crate::hints::{Cap, Hint};
+use crate::mission_framing::TextMetrics;
 use crate::mission_layout::{
-    ChipSize, EndCard, HintChip, MissionPanel, cap_width, edge_arrow, iconed_room,
+    EndCard, HintChip, MissionPanel, counter_text, edge_arrow, iconed_room, mark_rect, mark_slot,
 };
 use crate::touch::{DpadState, PadControl};
 use crate::touch_view::draw_symbol;
@@ -21,6 +22,7 @@ const BOB_SPEED: f32 = 4.0;
 const BOB: f32 = 2.0;
 const ARROW_CARD: i32 = 20;
 const MARK_ICON: i32 = 16;
+const MARK_GAP: i32 = 3;
 const SPRITE: i32 = 24;
 const SMALL_SPRITE: i32 = 12;
 const ROOMY_CARD: i32 = 120;
@@ -49,7 +51,6 @@ pub struct PanelView<'a> {
     pub step: usize,
     pub steps: usize,
     pub flash: bool,
-    pub pausable: bool,
 }
 
 pub struct MarkView<'a> {
@@ -113,7 +114,7 @@ impl UiResources {
             if view.gauge {
                 self.draw_gauge(d, rect, done, wanted, scale);
             } else {
-                let text = format!("{done} / {wanted}");
+                let text = counter_text(done, wanted, rect.w, scale);
                 self.draw_centered(d, &text, rect, scale, colors.text);
             }
         }
@@ -126,7 +127,6 @@ impl UiResources {
         }
         panel
             .pause
-            .filter(|_| view.pausable)
             .is_some_and(|pause| self.icon_button(d, &pause, Icon::Pause, false, scale))
     }
 
@@ -163,25 +163,15 @@ impl UiResources {
         self.block(d, &fill, colors.accent);
     }
 
-    pub fn chip_size(&self, hint: &Hint, scale: i32, room: Option<i32>) -> ChipSize {
-        let square = cap_width(0, scale);
-        let caps = hint
-            .caps
-            .iter()
-            .map(|cap| match cap {
-                Cap::Text(text) => cap_width(self.text_width(text, scale), scale),
-                Cap::Icon(_) | Cap::Dpad(_) | Cap::Button(_) => square,
-            })
-            .collect();
-        let fitted = self.fit_label(hint.label, room.unwrap_or(i32::MAX), scale);
-        let width = fitted
-            .lines()
-            .map(|line| self.text_width(line, scale))
-            .max()
-            .unwrap_or(0);
-        ChipSize {
-            caps,
-            label: (width, fitted.line_count() as i32 * self.text_size(scale)),
+    pub fn text_metrics<'a>(
+        &self,
+        scale: i32,
+        measure: &'a dyn Fn(&str) -> i32,
+    ) -> TextMetrics<'a> {
+        TextMetrics {
+            scale,
+            line: self.text_size(scale),
+            measure,
         }
     }
 
@@ -306,19 +296,7 @@ impl UiResources {
             } else {
                 0
             };
-            let area = mark.area;
-            let from = view
-                .camera
-                .cell_to_screen((area.min_x - margin, area.min_y - margin), view.screen);
-            let to = view
-                .camera
-                .cell_to_screen((area.max_x + margin, area.max_y + margin), view.screen);
-            let rect = ViewRect {
-                x: from.0,
-                y: from.1,
-                w: to.0 - from.0,
-                h: to.1 - from.1,
-            };
+            let rect = mark_rect(view.camera, view.screen, mark.area, margin);
             let (icon, tint) = match mark.kind {
                 MarkKind::Target => (Icon::Target, colors.danger),
                 MarkKind::Zone => (Icon::Flag, colors.accent),
@@ -341,12 +319,9 @@ impl UiResources {
             } else {
                 0
             };
-            let slot = ViewRect {
-                x: center.0 - MARK_ICON * scale / 2,
-                y: rect.y - (MARK_ICON + 3) * scale + lift,
-                w: MARK_ICON * scale,
-                h: MARK_ICON * scale,
-            };
+            let side = MARK_ICON * scale;
+            let slot =
+                mark_slot(&rect, &view.panel, &view.area, side, MARK_GAP * scale).shifted(0, lift);
             self.draw_glyph(d, &slot, icon, tint, scale);
         }
     }

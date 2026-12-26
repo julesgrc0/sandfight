@@ -1,8 +1,10 @@
+use crate::camera::Camera;
 use crate::layout::Rect;
 use crate::menu_plan::MenuMetrics;
 use crate::safe_layout::SafeScreen;
 use crate::touch::{PadLayout, PadPart};
 use sf_assets::Icon;
+use sf_core::IRect;
 
 const MARGIN: i32 = 3;
 const PAD: i32 = 5;
@@ -22,6 +24,7 @@ const CHIP_GAP: i32 = 4;
 const CARD_WIDTH: i32 = 224;
 const CARD_PORTRAIT: i32 = 36;
 const CARD_TITLE: i32 = 24;
+const CARD_NOTE_ROOM: i32 = 120;
 const ICON_SLOT: i32 = 6 + ICON;
 
 #[derive(Clone, Copy, Debug)]
@@ -74,6 +77,9 @@ pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
         units(content.title_width)
     };
     let wanted = title.max(ICON + LINE_GAP + units(content.widest_objective));
+    if !compact && wanted > room - fixed {
+        return stacked_panel(safe, content);
+    }
     let text = wanted.min(room - fixed).max(1);
     let lines = if ICON + LINE_GAP + units(content.widest_objective) <= text {
         1
@@ -142,6 +148,97 @@ pub fn mission_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
             .pausable
             .then(|| middle(frame.x + frame.w - PAD - ICON, ICON, ICON).scaled(scale)),
         frame: frame.scaled(scale),
+    }
+}
+
+fn stacked_panel(safe: &SafeScreen, content: PanelContent) -> MissionPanel {
+    let scale = safe.scale;
+    let room = safe.area.w / scale - 2 * MARGIN;
+    let pips = pips_width(content.steps);
+    let pause = if content.pausable { ICON + PAD } else { 0 };
+    let fixed = PAD + PORTRAIT + PAD + PAD + pause;
+    let text = (room - fixed).max(1);
+    let objective = ICON + LINE_GAP + (content.widest_objective + scale - 1) / scale;
+    let written = if objective <= text { LINE } else { 2 * LINE };
+    let heading = LINE + LINE_GAP;
+    let side = PORTRAIT + if content.measured { LINE_GAP + LINE } else { 0 };
+    let frame = Rect {
+        x: safe.area.x / scale + MARGIN,
+        y: safe.area.y / scale + MARGIN,
+        w: fixed + text,
+        h: (heading + written).max(side) + 2 * CHIP_PAD + LINE_GAP,
+    };
+    let top = frame.y + (frame.h - heading - written) / 2;
+    let below = top + heading;
+    let left = frame.x + PAD;
+    let left_top = frame.y + (frame.h - side) / 2;
+    let text_x = left + PORTRAIT + PAD;
+    let rect = |x: i32, y: i32, w: i32, h: i32| Rect { x, y, w, h }.scaled(scale);
+    let titled = text - if pips > 0 { pips + PAD } else { 0 };
+    MissionPanel {
+        portrait: rect(left, left_top, PORTRAIT, PORTRAIT),
+        title: Some(rect(text_x, top, titled, LINE)),
+        icon: rect(text_x, below + (written - ICON) / 2, ICON, ICON),
+        objective: rect(
+            text_x + ICON + LINE_GAP,
+            below,
+            text - ICON - LINE_GAP,
+            written,
+        ),
+        progress: content
+            .measured
+            .then(|| rect(left, left_top + PORTRAIT + LINE_GAP, PORTRAIT, LINE)),
+        pips: (0..if pips > 0 { content.steps as i32 } else { 0 })
+            .map(|index| {
+                let x = text_x + text - pips + index * (PIP + PIP_GAP);
+                rect(x, top + (LINE - PIP) / 2, PIP, PIP)
+            })
+            .collect(),
+        pause: content.pausable.then(|| {
+            rect(
+                frame.x + frame.w - PAD - ICON,
+                frame.y + (frame.h - ICON) / 2,
+                ICON,
+                ICON,
+            )
+        }),
+        frame: frame.scaled(scale),
+    }
+}
+
+pub fn counter_text(done: u32, wanted: u32, width: i32, scale: i32) -> String {
+    if width < PROGRESS * scale {
+        format!("{done}/{wanted}")
+    } else {
+        format!("{done} / {wanted}")
+    }
+}
+
+pub fn mark_rect(camera: &Camera, screen: (i32, i32), area: IRect, margin: i32) -> Rect {
+    let from = camera.cell_to_screen((area.min_x - margin, area.min_y - margin), screen);
+    let to = camera.cell_to_screen((area.max_x + 1 + margin, area.max_y + 1 + margin), screen);
+    Rect {
+        x: from.0,
+        y: from.1,
+        w: to.0 - from.0,
+        h: to.1 - from.1,
+    }
+}
+
+pub fn mark_slot(rect: &Rect, panel: &Rect, area: &Rect, side: i32, gap: i32) -> Rect {
+    let above = Rect {
+        x: rect.x + rect.w / 2 - side / 2,
+        y: rect.y - gap - side,
+        w: side,
+        h: side,
+    };
+    let seen = above.y >= area.y && above.y + above.h <= area.y + area.h;
+    if seen && !above.intersects(panel) {
+        return above;
+    }
+    Rect {
+        y: rect.y + rect.h + gap,
+        ..above
     }
 }
 
@@ -404,6 +501,11 @@ pub fn end_card(area: &Rect, metrics: &MenuMetrics) -> EndCard {
         h: CARD_PORTRAIT / 2,
         ..middle
     };
+    let note_height = if beside.w < CARD_NOTE_ROOM {
+        2 * (LINE + 1)
+    } else {
+        beside.h
+    };
     let primary = row(middle.y + middle.h + gap, button);
     let second = row(primary.y + primary.h + gap, button);
     let half = (second.w - gap) / 2;
@@ -411,6 +513,10 @@ pub fn end_card(area: &Rect, metrics: &MenuMetrics) -> EndCard {
         x,
         w: half,
         ..second
+    };
+    let name = Rect {
+        h: CARD_PORTRAIT - note_height,
+        ..beside
     };
     EndCard {
         frame: frame.scaled(scale),
@@ -420,9 +526,10 @@ pub fn end_card(area: &Rect, metrics: &MenuMetrics) -> EndCard {
             ..middle
         }
         .scaled(scale),
-        name: beside.scaled(scale),
+        name: name.scaled(scale),
         note: Rect {
-            y: beside.y + beside.h,
+            y: name.y + name.h,
+            h: note_height,
             ..beside
         }
         .scaled(scale),
@@ -603,5 +710,51 @@ mod tests {
         let (under, _) = edge_arrow(&area, &panel, (210, -50), 20).unwrap();
         assert_eq!(under.y, panel.y + panel.h);
         assert!(!under.intersects(&panel));
+    }
+
+    #[test]
+    fn a_narrow_screen_stacks_the_progress_under_the_weapon() {
+        let safe = SafeScreen::new((390, 844), Insets::default(), 2);
+        let panel = mission_panel(&safe, content(2, 1, true));
+        let progress = panel.progress.unwrap();
+        assert_eq!(progress.x, panel.portrait.x);
+        assert_eq!(progress.w, panel.portrait.w);
+        assert!(progress.y >= panel.portrait.y + panel.portrait.h);
+        assert_eq!(counter_text(1, 3, progress.w, 2), "1/3");
+        assert_eq!(counter_text(1, 3, PROGRESS * 2, 2), "1 / 3");
+    }
+
+    #[test]
+    fn a_mark_covers_every_cell_of_its_area() {
+        let camera = Camera::at(4.0, (100.0, 100.0));
+        let rect = mark_rect(&camera, (800, 600), IRect::new(90, 90, 94, 98), 0);
+        assert_eq!((rect.w, rect.h), (20, 36));
+    }
+
+    #[test]
+    fn a_mark_icon_moves_under_a_zone_that_reaches_the_panel() {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            w: 400,
+            h: 600,
+        };
+        let panel = Rect {
+            x: 50,
+            y: 6,
+            w: 300,
+            h: 80,
+        };
+        let low = Rect {
+            x: 180,
+            y: 300,
+            w: 40,
+            h: 60,
+        };
+        assert_eq!(mark_slot(&low, &panel, &area, 32, 6).y, 262);
+        let tall = Rect { y: 100, ..low };
+        assert_eq!(mark_slot(&tall, &panel, &area, 32, 6).y, 166);
+        let top = Rect { x: 0, y: 10, ..low };
+        assert_eq!(mark_slot(&top, &panel, &area, 32, 6).y, 76);
     }
 }

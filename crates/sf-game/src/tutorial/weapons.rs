@@ -61,6 +61,7 @@ const PLAIN: Mission = Mission {
     title: "",
     steps: &[],
     unhurt: false,
+    landmark: IRect::EMPTY,
     also: None,
     start: spot(280, 0),
     others: &[],
@@ -121,10 +122,11 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     },
     Mission {
         weapon: WeaponKind::Airstrike,
+        landmark: area(345, 62, 365, 130),
         title: "Derrière la montagne",
         steps: &[step("Désigner les trois cibles", Goal::Destroy, POINT)],
-        start: spot(270, 0),
-        others: &[target(426, 0, 15), target(438, 0, 15), target(450, 0, 15)],
+        start: spot(284, 0),
+        others: &[target(422, 0, 15), target(434, 0, 15), target(446, 0, 15)],
         relief: &[(305, 130), (345, 62), (365, 62), (405, 130)],
         ..PLAIN
     },
@@ -173,6 +175,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     },
     Mission {
         weapon: WeaponKind::LavaCocktail,
+        landmark: area(368, 109, 400, 129),
         title: "Au feu",
         steps: &[step(
             "Brûler la cabane et son occupant",
@@ -189,6 +192,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     },
     Mission {
         weapon: WeaponKind::AcidFlask,
+        landmark: area(364, 130, 388, 167),
         title: "Bain d'acide",
         steps: &[step(
             "Verser l'acide sur le pont",
@@ -206,6 +210,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     },
     Mission {
         weapon: WeaponKind::Teleporter,
+        landmark: area(385, 80, 440, 126),
         title: "Passe-muraille",
         steps: &[step(
             "Rejoindre l'instructeur enfermé",
@@ -238,6 +243,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     },
     Mission {
         weapon: WeaponKind::RockWall,
+        landmark: area(322, 130, 347, 165),
         title: "Le pont",
         steps: &[
             step(
@@ -259,6 +265,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     },
     Mission {
         weapon: WeaponKind::Fist,
+        landmark: area(350, 130, 400, 167),
         title: "Du balai",
         steps: &[step(
             "Pousser la cible dans la lave",
@@ -280,6 +287,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     },
     Mission {
         weapon: WeaponKind::Grapple,
+        landmark: area(300, 84, 440, 166),
         title: "Balancier",
         steps: &[step(
             "Rejoindre l'autre bord",
@@ -317,11 +325,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
                 Goal::See(Signal::SecondFutureSeen, None),
                 AIM_AND_FIRE,
             ),
-            step(
-                "Choisir le futur où la cible est touchée",
-                Goal::Destroy,
-                &[Tip::Compare],
-            ),
+            step("Choisir le futur gagnant", Goal::Destroy, &[Tip::Compare]),
         ],
         also: Some(WeaponKind::Rocket),
         others: &[target(375, 0, 25)],
@@ -331,7 +335,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
         weapon: WeaponKind::AtomicBomb,
         title: "Grand ménage",
         steps: &[step("Raser la forteresse", Goal::Destroy, POINT)],
-        start: spot(262, 0),
+        start: spot(298, 0),
         others: &[
             target(424, 116, 25),
             target(442, 92, 25),
@@ -360,6 +364,7 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
     },
     Mission {
         weapon: WeaponKind::Clone,
+        landmark: area(322, 92, 391, 129),
         title: "Colis piégé",
         steps: &[step(
             "Envoyer le clone au bout du tunnel",

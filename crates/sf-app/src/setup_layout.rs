@@ -40,7 +40,7 @@ const POPUP_WIDE_COLUMNS: usize = 3;
 const POPUP_WIDE_FROM: usize = 6;
 
 #[cfg(test)]
-pub(crate) const TEST_SCREENS: [((i32, i32), bool); 15] = [
+pub(crate) const TEST_SCREENS: [((i32, i32), bool); 16] = [
     ((640, 360), false),
     ((800, 600), false),
     ((1280, 600), false),
@@ -55,6 +55,7 @@ pub(crate) const TEST_SCREENS: [((i32, i32), bool); 15] = [
     ((1024, 768), true),
     ((1366, 1024), true),
     ((390, 844), true),
+    ((360, 800), true),
     ((320, 568), true),
 ];
 
@@ -63,6 +64,7 @@ pub struct SetupContent {
     pub tab: SetupTab,
     pub lobby: Option<usize>,
     pub drawn: bool,
+    pub tabs: [i32; 3],
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -669,6 +671,19 @@ fn rules_tab(sizes: &Sizes, body: Rect) -> RulesPanel {
     }
 }
 
+fn tab_widths(room: i32, wanted: [i32; 3]) -> [i32; 3] {
+    let each = room / 3;
+    let equal = [each, each, room - 2 * each];
+    let total: i32 = wanted.iter().sum();
+    let fits = wanted.iter().zip(equal).all(|(&want, width)| want <= width);
+    if fits || total > room {
+        return equal;
+    }
+    let spare = (room - total) / 3;
+    let [first, second, _] = wanted.map(|want| want + spare);
+    [first, second, room - first - second]
+}
+
 fn tabbed_layout(size: (i32, i32), metrics: MenuMetrics, content: &SetupContent) -> SetupLayout {
     let sizes = Sizes::new(metrics, compact_button(size, metrics));
     let (edge, gap, row) = (sizes.edge, sizes.gap, sizes.row);
@@ -676,17 +691,20 @@ fn tabbed_layout(size: (i32, i32), metrics: MenuMetrics, content: &SetupContent)
     let tabs_y = edge + row + gap;
     let whole = size.0 - 2 * edge;
     let between = TAB_GAP * sizes.scale;
-    let each = (whole - 2 * between) / 3;
-    let tabs = (0..3)
-        .map(|index| Rect {
-            x: edge + index * (each + between),
-            y: tabs_y,
-            w: if index == 2 {
-                whole - 2 * (each + between)
-            } else {
-                each
-            },
-            h: row,
+    let wanted = content
+        .tabs
+        .map(|label| choice_width(metrics, label, false));
+    let tabs = tab_widths(whole - 2 * between, wanted)
+        .into_iter()
+        .scan(edge, |x, w| {
+            let rect = Rect {
+                x: *x,
+                y: tabs_y,
+                w,
+                h: row,
+            };
+            *x += w + between;
+            Some(rect)
         })
         .collect();
     let body_y = tabs_y + row + 2 * gap;
@@ -955,7 +973,13 @@ mod tests {
                 for drawn in [false, true] {
                     for lobby in [None, Some(1), Some(4)] {
                         let metrics = metrics_of(screen, coarse);
-                        let content = SetupContent { tab, lobby, drawn };
+                        let tabs = [28, 41, 33].map(|width| width * metrics.scale);
+                        let content = SetupContent {
+                            tab,
+                            lobby,
+                            drawn,
+                            tabs,
+                        };
                         let layout = setup_layout(screen, metrics, &content);
                         cases.push(Case {
                             screen,
@@ -990,6 +1014,13 @@ mod tests {
             && rect.y >= area.y
             && rect.x + rect.w <= area.x + area.w
             && rect.y + rect.h <= area.y + area.h
+    }
+
+    #[test]
+    fn tabs_stay_equal_unless_a_label_needs_the_spare_room_of_the_others() {
+        assert_eq!(tab_widths(336, [96, 122, 106]), [100, 126, 110]);
+        assert_eq!(tab_widths(336, [96, 100, 106]), [112, 112, 112]);
+        assert_eq!(tab_widths(300, [96, 122, 106]), [100, 100, 100]);
     }
 
     #[test]

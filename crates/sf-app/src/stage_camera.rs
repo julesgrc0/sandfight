@@ -12,9 +12,16 @@ const PUPIL_MARGIN: i32 = 6;
 pub struct StageView {
     pub level: i32,
     pub center: (f32, f32),
+    pub covered: i32,
 }
 
-fn core_of(stage: IRect, pupil: (f32, f32)) -> IRect {
+impl StageView {
+    pub fn reach(&self, grid: (i32, i32), zoom: f32) -> (i32, i32) {
+        (grid.0, grid.1 + (self.covered as f32 / zoom).ceil() as i32)
+    }
+}
+
+pub(crate) fn core_of(stage: IRect, pupil: (f32, f32)) -> IRect {
     let inner = IRect::new(
         stage.min_x + CORE_SIDE,
         stage.min_y + CORE_SKY,
@@ -55,14 +62,32 @@ fn best_room(core: IRect, clear: &[Rect]) -> Option<(i32, Rect)> {
         })
 }
 
-fn aimed(core: (i32, i32), pupil: f32, room: i32, level: i32) -> f32 {
-    let (low, high) = (core.0 as f32, core.1 as f32);
+#[derive(Clone, Copy)]
+enum Rest {
+    Middle,
+    Bottom,
+}
+
+fn aimed(core: (i32, i32), pupil: f32, room: i32, level: i32, rest: Rest) -> f32 {
+    let (low, high) = (core.0 as f32, core.1 as f32 + 1.0);
     let half = room as f32 / level as f32 / 2.0;
-    if high - low <= 2.0 * half {
-        (low + high) / 2.0
-    } else {
-        pupil.clamp(low + half, high - half)
+    if high - low > 2.0 * half {
+        return pupil.clamp(low + half, high - half);
     }
+    match rest {
+        Rest::Middle => (low + high) / 2.0,
+        Rest::Bottom => high - half,
+    }
+}
+
+pub(crate) fn chosen_room(core: IRect, clear: &[Rect], screen: (i32, i32)) -> (i32, Rect) {
+    let whole = Rect {
+        x: 0,
+        y: 0,
+        w: screen.0,
+        h: screen.1,
+    };
+    best_room(core, clear).unwrap_or_else(|| (fitting_level(core, &whole), whole))
 }
 
 pub fn stage_view(
@@ -73,25 +98,31 @@ pub fn stage_view(
     lowest: i32,
 ) -> StageView {
     let core = core_of(stage, pupil);
-    let whole = Rect {
-        x: 0,
-        y: 0,
-        w: screen.0,
-        h: screen.1,
-    };
-    let (fitting, room) =
-        best_room(core, clear).unwrap_or_else(|| (fitting_level(core, &whole), whole));
+    let (fitting, room) = chosen_room(core, clear, screen);
     let level = fitting.max(lowest).clamp(MIN_ZOOM, MAX_ZOOM);
-    let axis = |core, pupil, start: i32, length: i32, screen: i32| {
+    let axis = |core, pupil, (start, length): (i32, i32), screen: i32, rest| {
         let middle = start as f32 + length as f32 / 2.0;
-        aimed(core, pupil, length, level) - (middle - screen as f32 / 2.0) / level as f32
+        aimed(core, pupil, length, level, rest) - (middle - screen as f32 / 2.0) / level as f32
     };
     StageView {
         level,
         center: (
-            axis((core.min_x, core.max_x), pupil.0, room.x, room.w, screen.0),
-            axis((core.min_y, core.max_y), pupil.1, room.y, room.h, screen.1),
+            axis(
+                (core.min_x, core.max_x),
+                pupil.0,
+                (room.x, room.w),
+                screen.0,
+                Rest::Middle,
+            ),
+            axis(
+                (core.min_y, core.max_y),
+                pupil.1,
+                (room.y, room.h),
+                screen.1,
+                Rest::Bottom,
+            ),
         ),
+        covered: screen.1 - room.y - room.h,
     }
 }
 
@@ -147,10 +178,10 @@ mod tests {
 
     const PANEL: i32 = 40;
 
-    fn middle(room: &Rect) -> (f32, f32) {
+    fn bottom_middle(room: &Rect) -> (f32, f32) {
         (
             room.x as f32 + room.w as f32 / 2.0,
-            room.y as f32 + room.h as f32 / 2.0,
+            (room.y + room.h) as f32,
         )
     }
 
@@ -184,8 +215,11 @@ mod tests {
         };
         let view = stage_view(stage, (150.0, 120.0), (1280, 720), &[room], 2);
         assert_eq!(view.level, 6);
-        let core = (200.0, 101.0);
-        assert_eq!(shown_at(view, (1280, 720), core), middle(&room));
+        assert_eq!(view.covered, 70);
+        assert_eq!(
+            shown_at(view, (1280, 720), (200.5, 145.0)),
+            bottom_middle(&room)
+        );
     }
 
     #[test]
@@ -196,9 +230,11 @@ mod tests {
         assert!(rooms[0].w < rooms[1].w);
         let stage = IRect::new(100, 40, 256, 150);
         let view = stage_view(stage, (150.0, 120.0), screen, &rooms, 2);
-        let core = (178.0, 101.0);
         assert_eq!(view.level, 2);
-        assert_eq!(shown_at(view, screen, core), middle(&rooms[0]));
+        assert_eq!(
+            shown_at(view, screen, (178.5, 145.0)),
+            bottom_middle(&rooms[0])
+        );
     }
 
     #[test]
@@ -208,8 +244,10 @@ mod tests {
         let above = *rooms.last().unwrap();
         let stage = IRect::new(100, 40, 256, 150);
         let view = stage_view(stage, (150.0, 120.0), screen, &rooms, 2);
-        let core = (178.0, 101.0);
-        assert_eq!(shown_at(view, screen, core), middle(&above));
+        assert_eq!(
+            shown_at(view, screen, (178.5, 145.0)),
+            bottom_middle(&above)
+        );
     }
 
     #[test]
@@ -230,8 +268,20 @@ mod tests {
         let near_right = stage_view(stage, (290.0, 90.0), (200, 600), &[room], 2);
         assert_eq!(
             near_right.center.0,
-            core_of(stage, (290.0, 90.0)).max_x as f32 - 50.0
+            core_of(stage, (290.0, 90.0)).max_x as f32 - 49.0
         );
+    }
+
+    #[test]
+    fn the_reach_adds_the_covered_rows_under_the_world() {
+        let view = StageView {
+            level: 3,
+            center: (0.0, 0.0),
+            covered: 100,
+        };
+        assert_eq!(view.reach((480, 180), 3.0), (480, 214));
+        let bare = StageView { covered: 0, ..view };
+        assert_eq!(bare.reach((480, 180), 3.0), (480, 180));
     }
 
     fn facts() -> StageFacts {

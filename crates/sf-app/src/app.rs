@@ -537,7 +537,12 @@ impl MatchRun {
     }
 }
 
-fn keep_in_view(camera: &mut Camera, grid: (i32, i32), screen: (i32, i32), bounded: bool) {
+pub(crate) fn keep_in_view(
+    camera: &mut Camera,
+    grid: (i32, i32),
+    screen: (i32, i32),
+    bounded: bool,
+) {
     camera.set_lowest(Camera::lowest_level(grid, screen, bounded));
     if bounded {
         camera.clamp_inside(grid, screen);
@@ -1953,6 +1958,7 @@ impl App {
             tab: self.setup.tab,
             lobby,
             drawn: self.setup.settings.terrain == TerrainMode::Drawn,
+            tabs: SetupTab::ALL.map(|tab| self.ui.text_width(tab.label(), metrics.scale)),
         };
         let area = self.ui.menu_area(screen);
         let layout = setup_layout((area.w, area.h), metrics, &content).shifted(area.x, area.y);
@@ -4171,6 +4177,20 @@ impl App {
             .and_then(|scene| self.mission_frame(run, scene, dt));
         let source = run.source.as_ref()?;
         let game = source.game()?;
+        let own_turn = !watching && game.active_player().is_some();
+        let unit_center = active_unit_center(game);
+        let facts = TurnFacts {
+            own_turn,
+            active: game.active_player().zip(game.active_unit()),
+            shot_in_flight: shot_in_flight(game),
+            transport: transport_in_view(game),
+            panned,
+            recenter: recenter || rewound,
+            settled: unit_center
+                .is_none_or(|center| run.follow.at_focus(center, GLIDE_ARRIVAL_CELLS)),
+            walking,
+            unit_at: unit_center.map(|(x, y)| (x as i32, y as i32)),
+        };
         if let Some(view) = scene
             .as_ref()
             .map(|scene| scene.view)
@@ -4180,22 +4200,13 @@ impl App {
                 run.camera.set_level(view.level);
             }
             run.camera.center = run.follow.update_to(view.center, follow_dt);
+            let held = TurnFacts {
+                panned: true,
+                ..facts
+            };
+            run.intent.update(held, dt);
         } else {
-            let own_turn = !watching && game.active_player().is_some();
-            let unit_center = active_unit_center(game);
             let tracking = if own_turn {
-                let facts = TurnFacts {
-                    own_turn,
-                    active: game.active_player().zip(game.active_unit()),
-                    shot_in_flight: shot_in_flight(game),
-                    transport: transport_in_view(game),
-                    panned,
-                    recenter: recenter || rewound,
-                    settled: unit_center
-                        .is_none_or(|center| run.follow.at_focus(center, GLIDE_ARRIVAL_CELLS)),
-                    walking,
-                    unit_at: unit_center.map(|(x, y)| (x as i32, y as i32)),
-                };
                 let tracking = run.intent.update(facts, dt);
                 if run.intent.glide_started() {
                     run.follow.restart_from(run.camera.center);
@@ -4281,7 +4292,10 @@ impl App {
                 run.camera.center = focus;
             }
         }
-        keep_in_view(&mut run.camera, world_size, screen, bounded);
+        let limits = scene.as_ref().map_or(world_size, |scene| {
+            scene.view.reach(world_size, run.camera.zoom)
+        });
+        keep_in_view(&mut run.camera, limits, screen, bounded);
         let mut view_camera = run.camera;
         let shake = if graphics.screen_shake {
             run.effects.shake()
@@ -4291,7 +4305,7 @@ impl App {
         view_camera.center.0 += shake.0;
         view_camera.center.1 += shake.1;
         if bounded {
-            view_camera.clamp_inside(world_size, screen);
+            view_camera.clamp_inside(limits, screen);
         }
         if game.round() != run.seen_round {
             run.seen_round = game.round();
@@ -4408,6 +4422,7 @@ impl App {
         let match_season = game.season();
         let weather = &run.weather;
         let mut draw_ms = 0.0;
+        let base_row = scene.is_some().then_some(world_height);
         draw_stats::begin_frame();
         run.grid.render_with(
             &mut self.rl,
@@ -4440,6 +4455,9 @@ impl App {
                     draw_stats::section(Category::Scenery);
                     draw_stats::record_state_change();
                     let mut counted = CountingDraw::new(mode);
+                    if let Some(row) = base_row {
+                        scenery_view.draw_base(&mut counted, &mapping, row);
+                    }
                     draw_decor(
                         &mut counted,
                         scenery_view,

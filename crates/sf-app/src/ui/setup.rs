@@ -120,11 +120,14 @@ impl UiResources {
         active: SetupTab,
         actions: &mut Vec<SetupAction>,
     ) {
-        let faces = [
-            (SetupTab::Map, "Carte", Icon::Map),
-            (SetupTab::Players, "Joueurs", Icon::Users),
-            (SetupTab::Rules, "Règles", Icon::Settings),
-        ];
+        let faces = SetupTab::ALL.map(|tab| {
+            let icon = match tab {
+                SetupTab::Map => Icon::Map,
+                SetupTab::Players => Icon::Users,
+                SetupTab::Rules => Icon::Settings,
+            };
+            (tab, tab.label(), icon)
+        });
         let widths = faces.map(|(_, label, _)| self.text_width(label, layout.scale));
         let iconed = icons_fit(&layout.tabs, &widths, self.metrics(layout.scale));
         for (rect, (tab, label, icon)) in layout.tabs.iter().zip(faces) {

@@ -56,6 +56,7 @@ pub mod look;
 pub mod map_preview;
 pub mod match_source;
 pub mod menu_plan;
+pub mod mission_framing;
 pub mod mission_layout;
 pub mod nav;
 pub mod net_backend;

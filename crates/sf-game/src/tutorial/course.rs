@@ -93,6 +93,7 @@ fn stage_of(mission: &Mission, game: &Game) -> IRect {
         .iter()
         .map(Unit::rect)
         .chain(goals)
+        .chain(std::iter::once(mission.landmark))
         .fold(IRect::EMPTY, |whole, part| whole.union(&part));
     IRect::new(
         action.min_x - STAGE_SIDE,

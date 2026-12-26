@@ -168,7 +168,7 @@ fn the_drill_opens_the_way_to_the_cave() {
 #[test]
 fn an_airstrike_reaches_behind_the_mountain() {
     let mut pupil = Pupil::facing(WeaponKind::Airstrike);
-    pupil.order(Command::SetTarget(IVec2 { x: 440, y: 125 }));
+    pupil.order(Command::SetTarget(IVec2 { x: 436, y: 125 }));
     pupil.fire();
     pupil.wins();
 }
@@ -473,6 +473,8 @@ fn the_stage_shows_every_actor_and_every_goal() {
             course.marks().iter().all(|mark| whole(mark.area)),
             "{weapon:?}"
         );
-        assert!(stage.width() <= 270 && stage.height() <= 170, "{weapon:?}");
+        let landmark = Mission::of(weapon).landmark;
+        assert!(landmark.is_empty() || whole(landmark), "{weapon:?}");
+        assert!(stage.width() <= 216 && stage.height() <= 170, "{weapon:?}");
     }
 }
