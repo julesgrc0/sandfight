@@ -129,6 +129,14 @@ stateDiagram-v2
 - Diagnostic du toucher : `/play?diag` seulement, `Diagnostic.svelte` pose un calque sans effet sur le toucher (mesures de la page et du canevas, un point par `touchstart`, jaune sur le canevas et rouge ailleurs, repères aux coins et au bord bas) ; rien n'est envoyé ni enregistré (`diagnostic.ts`).
 - Autres gardes : `splitLiftedTouches` (un `touchend` par doigt levé, aussi pour `touchcancel` ; l'événement est un `Event` dont les champs sont posés à la main, WebKit refusant des tableaux au constructeur `TouchEvent`), `lockViewport` (pas de zoom), `trackAudioContexts` et `leaveAction` (son coupé et page rechargée en quittant).
 
+### Construction de la version publiée
+
+`[profile.web]` compile en taille (`opt-level = "z"`, LTO `thin`) ; la simulation, les règles et les crates qu'elles appellent restent en `opt-level = 3`, sf-app et raylib en `"s"`. Hors natif, raylib n'embarque que les modules et les formats que le jeu appelle (options dans `crates/sf-app/Cargo.toml`). `build.rs` ajoute au lien, sauf en `opt-level` 0 ou 1 (`cargo xtask web --watch`), `-O3`, Closure et `-sENVIRONMENT=web`.
+
+Closure raccourcit les noms de propriétés de `sf_net.js` et du JavaScript d'emscripten et de raylib. Tout nom que la page et `sf_net.js` partagent (`web/src/app.d.ts`) doit être déclaré dans `crates/sf-app/js/externs.js`, sinon il est renommé d'un seul côté sans erreur de construction. `cargo xtask web --release` refuse un `sandfight.js` où manque `sandfightText`, `sandfightSafeArea` ou `sandfightHardware` (`require_page_bridge`, `xtask/src/shipped.rs`).
+
+`web.rs` définit `glfwGetProcAddress`, qui rend nul : la version d'emscripten retient toutes les fonctions GL au lien (environ 10 Ko), et `rlLoadExtensions` ne s'en sert pas en WebGL 2.
+
 ### Clavier du téléphone
 
 Le jeu dessine ses champs de texte ; iOS n'ouvre son clavier que pour un vrai champ touché. Sur l'écran Rejoindre, avec un pointeur grossier et le pont présent, `text_bridge.rs` encode les champs (rectangle, libellé, valeur, longueur en octets) et `sf_net.js` les passe à `window.sandfightText` (`text.ts`), qui pose des `<input>` transparents par-dessus.

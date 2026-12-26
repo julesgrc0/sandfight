@@ -300,8 +300,8 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | Report d'un tick, sans entrée / avec bouton et commande | 14 / 16 octets | indicatif |
 | Resync Immense, partie neuve / après 10 s de jeu | 125 / 1 555 octets (473 213 / 475 030 en entier) | indicatif |
 | Connexion d'un hôte et de deux joueurs en local | 1,26 s | indicatif |
-| sandfight.wasm | 2 205 523 octets | mesuré |
-| sandfight.js et sandfight.wasm, gzip | 970 698 octets | 980 404 octets (`docs/perf-budgets.json`, +1 % toléré) |
+| sandfight.wasm | 1 813 835 octets | mesuré |
+| sandfight.js et sandfight.wasm, gzip | 807 644 octets | 815 720 octets (`docs/perf-budgets.json`, +1 % toléré) |
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
 ### Réglages graphiques et banc natif
@@ -339,6 +339,31 @@ Mesures du 2026-12-15, après le ressort de suivi de la caméra et Animations ac
 Vérifications automatiques du même banc : la somme de contrôle du monde au tick 600 est identique pour toutes les parties du banc (préréglages, modes et variantes), et un test d'intégration (crates/sf-app/src/suite/determinism.rs) montre le même monde pour des pas d'image de 1/30 à 1/240 s. Les fondus et animations durent la même chose à 30 et 144 images/s à 1 % près (zoom de caméra 0,118 s contre 0,115 s, traînée de barre 1,661 s contre 1,669 s). Caméra : avec le ressort amorti et la vitesse plafonnée, le pas maximal par image tombe à 0,8 à 1,8 px en mode libre, 4,4 px à 111 images/s, 8,5 px à 57 images/s et 16,5 px à 29 images/s (contre 41 à 82 px avant). Le compteur de sauts (pas supérieur à 4 px et à 3 fois la vitesse médiane) monte à 97 à 286 en mode limite : la caméra est immobile la plupart du temps, la vitesse médiane est quasi nulle et le plancher de 4 px est franchi par tout déplacement normal à basse cadence ; seul le pas maximal reste significatif. Sans animations, la caméra se téléporte sur sa cible (184 px, comportement voulu).
 
 Sections détaillées de la version précédente, en résumé : génération de carte et lancement d'une partie (Immense 41,5 ms en moyenne, 46,3 ms au pire, budget 60 ms ; Moyenne 9,4 ms contre 20 ms), simulation au repos (0,006 à 0,017 ms par tick, aucun chunk éveillé), décor de l'île (Scenery::advance 0,0002 ms en moyenne ; paroi des grottes environ +0,46 ms par envoi entier), fond animé du menu (0,043 ms par tick en moyenne), bots en 1 contre 1 (morts de leur propre fait de 15 % à 1,6 %, bot_plan_turn Fort 4,92 ms), audit Lighthouse du site (scores de 100 hors performance mobile). Les détails complets sont dans l'historique git de ce fichier.
+
+### Taille du bundle web
+
+Machine virtuelle Linux à 4 coeurs. Taille : sandfight.js et sandfight.wasm en gzip. Ticks : moyenne géométrique des 12 scénarios de stress en wasm sous Node. Image : médiane d'une image de `partie` Moyenne dans Chromium. Sommes de contrôle identiques entre natif et wasm pour toutes les variantes.
+
+Variantes comparées, mesures du commit 840c4f9 :
+
+| Variante | gzip | Ticks | Carte Immense | Image |
+| --- | --- | --- | --- | --- |
+| départ (840c4f9) | 888 495 | référence | 152 ms | 0,57 à 0,66 ms |
+| tout en taille, sf-game en "s", LTO fat, lien -Oz | 620 818 | +4 à +20 % selon le scénario | 229 ms | non mesurée |
+| idem, simulation et dépendances en 3 | 659 218 | +5,7 % | 162 ms (sf-game en 3) | non mesurée |
+| LTO thin, simulation en 3, interface en "z", lien -O3 | 704 916 | +0,3 % | non mesurée | 0,66 à 0,74 ms |
+| retenue : idem, interface en "s" | 724 830 | +0,3 % | non mesurée | 0,66 à 0,78 ms (même série : départ 0,64 à 0,66 ms) |
+| tout en 3, raylib réduit, Closure | 794 535 | non mesurés | non mesurée | 0,58 ms |
+
+Variante retenue sur la base c16df83 (avec le tutoriel). La taille est celle de la version publiée ; l'image vient de `cargo xtask profile record --web --size moyenne --seconds 12` (construction avec mesures, préréglage Équilibré), 3 passages alternés.
+
+| Mesure | Avant | Après |
+| --- | --- | --- |
+| gzip | 970 698 octets | 807 644 octets |
+| sandfight.wasm | 2 205 523 octets | 1 813 835 octets |
+| image, médiane | 0,91 à 0,93 ms | 0,93 à 0,95 ms |
+
+Retraits essayés, chacun de moins de 5 Ko : emmalloc 2,7 Ko et réglages décodés par une seule voie serde 0,7 Ko, abandonnés ; options gestes, PNG et TTF 1,3 Ko, dont seuls PNG et TTF sont retirés.
 
 ## Objectifs d'amélioration
 
