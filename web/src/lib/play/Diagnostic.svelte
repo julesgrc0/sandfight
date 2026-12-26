@@ -7,7 +7,7 @@
 		touchMark,
 		type TouchMark
 	} from './diagnostic.ts';
-	import { coverLost } from './mobile.ts';
+	import { coverLost, islandGap } from './mobile.ts';
 	import { probeSafeArea } from './safe-area.ts';
 
 	type Props = { container: HTMLElement; canvas: HTMLCanvasElement; repairs: number };
@@ -31,8 +31,16 @@
 			const across = window.innerWidth;
 			width = Math.max(across, box.width);
 			ticks = bottomTicks(width);
+			const seen = {
+				innerWidth: across,
+				innerHeight: window.innerHeight,
+				screenWidth: window.screen.width,
+				screenHeight: window.screen.height,
+				insets
+			};
 			lines = diagnosticLines({
 				window: { width: across, height: window.innerHeight },
+				outer: { width: window.outerWidth, height: window.outerHeight },
 				screen: { width: window.screen.width, height: window.screen.height },
 				visual: {
 					width: view?.width ?? across,
@@ -45,13 +53,8 @@
 				pixels: { width: canvas.width, height: canvas.height },
 				insets,
 				covers: meta?.content.includes('viewport-fit=cover') ?? false,
-				lost: coverLost({
-					innerWidth: across,
-					innerHeight: window.innerHeight,
-					screenWidth: window.screen.width,
-					screenHeight: window.screen.height,
-					insets
-				}),
+				lost: coverLost(seen),
+				band: islandGap(seen),
 				repairs,
 				touch: marks.at(-1),
 				browser: browserVersions(navigator.userAgent)

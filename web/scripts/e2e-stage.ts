@@ -18,7 +18,8 @@ const groups = [
 		servedViewport,
 		tutorial,
 		slowStart,
-		lostCover
+		lostCover,
+		islandGapShown
 	]
 ];
 
@@ -88,6 +89,13 @@ const ISLAND_LOST = { width: 725, height: 331 };
 const ISLAND_COVERED = { width: 784, height: 331 };
 const ISLAND = { left: 59 };
 const SETTLE_MS = 400;
+const ISLAND_INSETS = { left: 59, bottom: 20 };
+const LATE_INSETS_MS = 400;
+const BAND_PLAY = { x: 246, y: 139 };
+const BAND_PLAY_AREA = { x: 236, y: 129, width: 192, height: 20 };
+const BAND_ONLINE = { x: 333, y: 155 };
+const BAND_JOIN = { x: 333, y: 171 };
+const BAND_CODE_FIELD = { x: 333, y: 113 };
 const ASK = 'Tournez votre appareil';
 const LOADING = 'Chargement';
 
@@ -1601,15 +1609,10 @@ async function slowStart() {
 	await context.close();
 }
 
-async function lostCover() {
-	const context = await uprightContext(ISLAND_UPRIGHT, ISLAND_SCREEN, 3);
-	const page = await context.newPage();
-	await loaded(page);
+async function watchMeta(page: Page) {
 	await page.evaluate(() => {
 		const probe = window as Probe;
-		probe.__marker = true;
 		probe.__metas = [];
-		window.addEventListener('resize', () => (probe.__turnedAt ??= performance.now()), true);
 		const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!;
 		new MutationObserver(() => {
 			probe.__metas!.push({
@@ -1617,6 +1620,18 @@ async function lostCover() {
 				cover: meta.content.includes('viewport-fit=cover')
 			});
 		}).observe(meta, { attributeFilter: ['content'] });
+	});
+}
+
+async function lostCover() {
+	const context = await uprightContext(ISLAND_UPRIGHT, ISLAND_SCREEN, 3);
+	const page = await context.newPage();
+	await loaded(page);
+	await watchMeta(page);
+	await page.evaluate(() => {
+		const probe = window as Probe;
+		probe.__marker = true;
+		window.addEventListener('resize', () => (probe.__turnedAt ??= performance.now()), true);
 	});
 	const metas = () => page.evaluate(() => (window as Probe).__metas!);
 	await resize(page, ISLAND_LOST);
@@ -1648,6 +1663,101 @@ async function lostCover() {
 		'ilot: aucun rechargement et meta couvrante',
 		state.navigations === 1 && state.marker && state.content.includes('viewport-fit=cover'),
 		state
+	);
+	await context.close();
+}
+
+async function canvasSpan(page: Page) {
+	return page.evaluate(() => {
+		const { x, right } = document.querySelector('#canvas')!.getBoundingClientRect();
+		return { x, right };
+	});
+}
+
+async function islandGapShown() {
+	const context = await uprightContext(ISLAND_UPRIGHT, ISLAND_SCREEN, 3);
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	await loaded(page);
+	await watchMeta(page);
+	await page.evaluate(
+		({ insets, delay }) => {
+			window.matchMedia('(orientation: portrait)').addEventListener(
+				'change',
+				() =>
+					setTimeout(() => {
+						for (const [side, value] of Object.entries(insets)) {
+							document.documentElement.style.setProperty(`--sf-safe-${side}`, `${value}px`);
+						}
+					}, delay),
+				{ once: true }
+			);
+		},
+		{ insets: ISLAND_INSETS, delay: LATE_INSETS_MS }
+	);
+	await resize(page, ISLAND_LOST);
+	await waitForCanvas(page, ISLAND_COVERED.width, ISLAND_COVERED.height);
+	const size = await canvasSize(page);
+	expect(
+		'bande: canevas 784x331',
+		size[0] === ISLAND_COVERED.width && size[1] === ISLAND_COVERED.height,
+		size
+	);
+	const span = await canvasSpan(page);
+	expect(
+		'bande: canevas de -59 a 725',
+		span.x === -ISLAND_INSETS.left && span.right === ISLAND_LOST.width,
+		span
+	);
+	await settled(page, 700);
+	await capture(page, 'bande-menu');
+	const menu = await page.screenshot({ clip: BAND_PLAY_AREA });
+	await touch(page, session, BAND_PLAY.x, BAND_PLAY.y);
+	const acted = await differingPixels(page, menu, await page.screenshot({ clip: BAND_PLAY_AREA }));
+	expect('bande: Jouer agit a sa place affichee', acted > 1000, acted);
+	await touch(page, session, BAND_ONLINE.x, BAND_ONLINE.y);
+	await touch(page, session, BAND_JOIN.x, BAND_JOIN.y);
+	expect('bande: deux champs sur Rejoindre', (await inputCount(page)) === 2);
+	await touch(page, session, BAND_CODE_FIELD.x, BAND_CODE_FIELD.y);
+	const label = await focusedLabel(page);
+	expect('bande: le toucher donne le focus au champ', label === 'Code ou lien', label);
+	const field = await page.evaluate(() => {
+		const { x, y, width, height } = document.activeElement!.getBoundingClientRect();
+		return { x: x + width / 2, y: y + height / 2 };
+	});
+	expect(
+		'bande: champ au bon endroit',
+		Math.abs(field.x - BAND_CODE_FIELD.x) <= 1 && Math.abs(field.y - BAND_CODE_FIELD.y) <= 1,
+		field
+	);
+	await capture(page, 'bande-rejoindre');
+	const metas = await page.evaluate(() => (window as Probe).__metas!);
+	expect('bande: meta jamais modifiee', metas.length === 0, metas);
+	await page.keyboard.press('Enter');
+	await settled(page, 300);
+
+	await resize(page, ISLAND_COVERED);
+	await settled(page, 1500);
+	const covered = await canvasSize(page);
+	const flush = await canvasSpan(page);
+	expect(
+		'bande partie: canevas 784x331 a x = 0',
+		covered[0] === ISLAND_COVERED.width && covered[1] === ISLAND_COVERED.height && flush.x === 0,
+		{ covered, flush }
+	);
+
+	await resize(page, ISLAND_UPRIGHT);
+	expect('retour debout: scene tournee', await waitTurned(page, true));
+	await settled(page, 700);
+	const box = await page.evaluate(() => {
+		const element = document.querySelector('#canvas')!.closest<HTMLElement>('.fixed')!;
+		const { x, width } = element.getBoundingClientRect();
+		return { x, width, left: element.style.left, right: element.style.right };
+	});
+	expect(
+		'retour debout: conteneur sans debord',
+		box.x === 0 && box.width === ISLAND_UPRIGHT.width && box.left === '' && box.right === '',
+		box
 	);
 	await context.close();
 }
