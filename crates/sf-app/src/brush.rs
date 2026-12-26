@@ -111,16 +111,6 @@ impl Brush {
         self.explosion_radius = r.clamp(MIN_EXPLOSION_RADIUS, MAX_EXPLOSION_RADIUS);
     }
 
-    pub fn bigger(&mut self) {
-        let step = if self.radius < 8 { 1 } else { 2 };
-        self.set_radius(self.radius + step);
-    }
-
-    pub fn smaller(&mut self) {
-        let step = if self.radius <= 8 { 1 } else { 2 };
-        self.set_radius(self.radius - step);
-    }
-
     pub fn lift(&mut self) {
         self.last_cell = None;
         self.lifted = true;
@@ -212,15 +202,6 @@ mod tests {
         assert_eq!(brush.explosion_radius(), 4);
         brush.set_explosion_radius(1000);
         assert_eq!(brush.explosion_radius(), 48);
-        brush.set_radius(4);
-        for _ in 0..40 {
-            brush.bigger();
-        }
-        assert_eq!(brush.radius(), 32);
-        for _ in 0..40 {
-            brush.smaller();
-        }
-        assert_eq!(brush.radius(), 0);
     }
 
     #[test]

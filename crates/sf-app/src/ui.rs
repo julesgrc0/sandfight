@@ -1,7 +1,6 @@
-use crate::actions::{Selection, ToolKind, UiAction};
 use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
-use crate::brush::{MAX_EXPLOSION_RADIUS, MAX_RADIUS, MIN_EXPLOSION_RADIUS, MIN_RADIUS, Tool};
+use crate::brush::{MAX_RADIUS, MIN_RADIUS};
 use crate::fit::{FittedText, fit_text};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
 use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
@@ -20,7 +19,6 @@ use crate::menu_plan::{
 use crate::nav::{NavInput, NavState, Zone};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::reveal::Reveal;
-use crate::sandbox::{SandboxSize, Scene};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset};
 use crate::setup::{
@@ -60,15 +58,6 @@ const TOP_COUNTS: usize = 3;
 const LABEL_BRUSH: &str = "Pinceau";
 const LABEL_EXPLOSION: &str = "Explosion";
 const WIDEST_VALUE: &str = "88";
-
-#[derive(Clone, Copy, Debug)]
-pub struct PanelState {
-    pub selection: Selection,
-    pub tool: Tool,
-    pub radius: i32,
-    pub explosion_radius: i32,
-    pub paused: bool,
-}
 
 pub struct UiResources {
     font: Font,
@@ -748,67 +737,6 @@ impl UiResources {
         }
     }
 
-    pub fn draw_panel(
-        &mut self,
-        d: &mut impl RaylibDraw,
-        layout: &Layout,
-        state: &PanelState,
-        locked: bool,
-    ) -> Vec<UiAction> {
-        let scale = layout.scale;
-        self.update_text_size(d, scale);
-        let mut actions = Vec::new();
-        if layout.collapsed {
-            return actions;
-        }
-        self.draw_side_panel(d, &layout.panel);
-        self.dense.set(true);
-        if locked {
-            d.gui_lock();
-        }
-        self.draw_materials(d, layout, state, &mut actions);
-        self.draw_tools(d, layout, state, &mut actions);
-        let sliders = [
-            (
-                &layout.brush_slider,
-                LABEL_BRUSH,
-                state.radius,
-                (MIN_RADIUS, MAX_RADIUS),
-            ),
-            (
-                &layout.explosion_slider,
-                LABEL_EXPLOSION,
-                state.explosion_radius,
-                (MIN_EXPLOSION_RADIUS, MAX_EXPLOSION_RADIUS),
-            ),
-        ];
-        for (index, (rect, label, value, range)) in sliders.into_iter().enumerate() {
-            if let Some(changed) = self.slider(d, rect, label, value, range, scale) {
-                actions.push(if index == 0 {
-                    UiAction::SetBrush(changed)
-                } else {
-                    UiAction::SetExplosion(changed)
-                });
-            }
-        }
-        for (rect, scene) in layout.scenes.iter().zip(Scene::ALL) {
-            let mut active = state.selection.scene == scene;
-            if self.toggled(d, bounds(rect), scene.label(), &mut active) {
-                actions.push(UiAction::LoadScene(scene));
-            }
-        }
-        for (rect, size) in layout.sizes.iter().zip(SandboxSize::ALL) {
-            let mut active = state.selection.size == size;
-            if self.toggled(d, bounds(rect), size.label(), &mut active) {
-                actions.push(UiAction::SetSize(size));
-            }
-        }
-        self.draw_controls(d, layout, state, &mut actions);
-        d.gui_unlock();
-        self.dense.set(false);
-        actions
-    }
-
     pub fn draw_build_floating(
         &mut self,
         d: &mut impl RaylibDraw,
@@ -898,46 +826,6 @@ impl UiResources {
         clicked
     }
 
-    pub fn draw_sandbox_back(
-        &mut self,
-        d: &mut impl RaylibDraw,
-        layout: &Layout,
-        locked: bool,
-    ) -> bool {
-        if !layout.has_back() {
-            return false;
-        }
-        self.update_text_size(d, layout.scale);
-        if !layout.collapsed {
-            let band = layout.header_band();
-            d.draw_rectangle(
-                band.x,
-                band.y,
-                (band.w - border(self.scale())).max(0),
-                band.h,
-                self.tint(theme().panel),
-            );
-        }
-        self.dense.set(true);
-        if locked {
-            d.gui_lock();
-        }
-        let clicked = if layout.collapsed {
-            self.icon_button(d, &layout.back, Icon::ArrowLeft, false, layout.scale)
-        } else {
-            self.press(
-                d,
-                bounds(&layout.back),
-                ("Retour", Some(Icon::ArrowLeft)),
-                Emphasis::Normal,
-                true,
-            )
-        };
-        d.gui_unlock();
-        self.dense.set(false);
-        clicked
-    }
-
     fn draw_side_panel(&self, d: &mut impl RaylibDraw, panel: &ViewRect) {
         let colors = theme();
         let edge = border(self.scale());
@@ -956,89 +844,6 @@ impl UiResources {
             panel.h,
             self.tint(colors.button_hover),
         );
-    }
-
-    fn draw_materials(
-        &self,
-        d: &mut impl RaylibDraw,
-        layout: &Layout,
-        state: &PanelState,
-        actions: &mut Vec<UiAction>,
-    ) {
-        let colors = theme();
-        let scale = layout.scale;
-        let side = layout.row * scale - 4;
-        for (rect, (material, swatch)) in layout.materials.iter().zip(&self.swatches) {
-            let selected = state.selection.material == *material;
-            let mut active = selected;
-            if self.toggled(d, bounds(rect), "", &mut active) {
-                actions.push(UiAction::SelectMaterial(*material));
-            }
-            d.draw_rectangle(
-                rect.x + SWATCH_INSET,
-                rect.y + SWATCH_INSET,
-                side,
-                side,
-                *swatch,
-            );
-            let label_rect = material_label_rect(rect, side);
-            let tint = if selected {
-                colors.background
-            } else {
-                colors.text
-            };
-            let room = label_rect.w - 2;
-            let name = fitted_material_label(*material, room, |text| self.text_width(text, scale));
-            self.draw_label(d, name, &label_rect, scale, tint);
-        }
-    }
-
-    fn draw_tools(
-        &self,
-        d: &mut impl RaylibDraw,
-        layout: &Layout,
-        state: &PanelState,
-        actions: &mut Vec<UiAction>,
-    ) {
-        let tools = [
-            (ToolKind::Paint, Icon::Paintbrush),
-            (ToolKind::Erase, Icon::Eraser),
-            (ToolKind::Explode, Icon::Alert),
-        ];
-        for (rect, (kind, icon)) in layout.tools.iter().zip(tools) {
-            let current = match state.tool {
-                Tool::Paint(_) => ToolKind::Paint,
-                Tool::Erase => ToolKind::Erase,
-                Tool::Explode => ToolKind::Explode,
-            };
-            if self.icon_button(d, rect, icon, current == kind, layout.scale) {
-                actions.push(UiAction::SelectTool(kind));
-            }
-        }
-    }
-
-    fn draw_controls(
-        &self,
-        d: &mut impl RaylibDraw,
-        layout: &Layout,
-        state: &PanelState,
-        actions: &mut Vec<UiAction>,
-    ) {
-        let pause_icon = if state.paused {
-            Icon::Play
-        } else {
-            Icon::Pause
-        };
-        let controls = [
-            (pause_icon, state.paused, UiAction::TogglePause),
-            (Icon::ChevronRight, false, UiAction::Step),
-            (Icon::Trash, false, UiAction::Clear),
-        ];
-        for (rect, (icon, highlighted, action)) in layout.controls.iter().zip(controls) {
-            if self.icon_button(d, rect, icon, highlighted, layout.scale) {
-                actions.push(action);
-            }
-        }
     }
 
     pub fn draw_overlay(
@@ -1122,20 +927,6 @@ impl UiResources {
         if let Some(lines) = &bars.note {
             let below = (origin.0, origin.1 + height + 2 * pad);
             self.draw_overlay(d, below, scale, lines);
-        }
-    }
-
-    pub fn draw_stats(&self, d: &mut impl RaylibDraw, layout: &Layout, lines: &[String]) {
-        let colors = theme();
-        let rect = layout.stats;
-        d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(colors.panel));
-        let pitch = self.text_size(layout.scale);
-        for (index, line) in lines.iter().enumerate() {
-            let position = (
-                rect.x + 2 * layout.scale,
-                rect.y + 4 * layout.scale + index as i32 * pitch,
-            );
-            self.draw_text(d, line, position, layout.scale, colors.text);
         }
     }
 }
@@ -1348,15 +1139,6 @@ pub struct BuildPanelState {
     pub budget: Option<u32>,
 }
 
-fn span(first: &ViewRect, last: &ViewRect) -> ViewRect {
-    ViewRect {
-        x: first.x,
-        y: first.y,
-        w: last.x + last.w - first.x,
-        h: first.h,
-    }
-}
-
 pub struct ResultCard<'a> {
     pub title: &'a str,
     pub headline: (&'a str, Rgba),
@@ -1472,17 +1254,21 @@ impl UiResources {
         }
         if let Some(budget) = state.budget {
             let text = format!("Matière : {budget}");
-            self.draw_label(d, &text, &layout.explosion_slider, scale, colors.text);
+            self.draw_label(d, &text, &layout.budget, scale, colors.text);
         }
-        let header = span(&layout.scenes[0], &layout.scenes[1]);
         let text = format!(
             "{} : {} s",
             crate::hud::player_name(state.player),
             state.seconds_left
         );
-        self.draw_label(d, &text, &header, scale, colors.accent);
-        let done = span(&layout.controls[0], &layout.controls[2]);
-        if self.press(d, bounds(&done), ("Terminé", None), Emphasis::Primary, true) {
+        self.draw_label(d, &text, &layout.timer, scale, colors.accent);
+        if self.press(
+            d,
+            bounds(&layout.done),
+            ("Terminé", None),
+            Emphasis::Primary,
+            true,
+        ) {
             actions.push(BuildAction::Done);
         }
         if let Some(rect) = layout.build_pause()

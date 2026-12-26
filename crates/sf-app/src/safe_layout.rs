@@ -131,7 +131,7 @@ pub(crate) const NOTCHES: [Insets; 5] = [
 mod tests {
     use super::*;
     use crate::compact_plan::{compact_plan, is_compact};
-    use crate::layout::{PanelView, inset_layout, layout, sandbox_layout, ui_scale};
+    use crate::layout::{PanelView, inset_layout, layout, ui_scale};
     use crate::menu_plan::{
         Item, MenuMetrics, MenuPlan, client_items, join_code_row, join_items, result_items,
         titled_items,
@@ -484,37 +484,31 @@ mod tests {
         for screen in SAFE_SCREENS {
             for insets in NOTCHES {
                 for collapsed in [false, true] {
-                    for with_back in [false, true] {
-                        let view = PanelView {
-                            collapsed,
-                            ..PanelView::default()
-                        };
-                        let area = safe_area(screen, insets);
-                        let l = inset_layout(screen, insets, count, true, view, with_back);
-                        let mut rects = vec![l.stats];
-                        rects.extend(l.fold);
-                        if with_back {
-                            rects.push(l.back);
-                        }
-                        if let Some(bar) = &l.floating {
-                            rects.extend([bar.group, bar.timer, bar.done, bar.pause]);
-                        }
-                        if !collapsed {
-                            rects.extend(l.materials.iter().copied());
-                            rects.extend(l.tools.iter().copied());
-                            rects.extend(l.controls.iter().copied());
-                        }
-                        for rect in rects {
-                            assert!(
-                                rect.x >= area.x && rect.x + rect.w <= area.x + area.w,
-                                "{screen:?} {insets:?} {collapsed} {rect:?}"
-                            );
-                            assert!(rect.y >= area.y, "{screen:?} {insets:?} {rect:?}");
-                        }
-                        assert_eq!(l.panel.x, 0);
-                        assert_eq!(l.panel.h, screen.1);
-                        assert_eq!(l.viewport.x + l.viewport.w, screen.0);
+                    let view = PanelView {
+                        collapsed,
+                        ..PanelView::default()
+                    };
+                    let area = safe_area(screen, insets);
+                    let l = inset_layout(screen, insets, count, true, view);
+                    let mut rects: Vec<_> = l.fold.into_iter().collect();
+                    if let Some(bar) = &l.floating {
+                        rects.extend([bar.group, bar.timer, bar.done, bar.pause]);
                     }
+                    if !collapsed {
+                        rects.extend(l.materials.iter().copied());
+                        rects.extend(l.tools.iter().copied());
+                        rects.push(l.done);
+                    }
+                    for rect in rects {
+                        assert!(
+                            rect.x >= area.x && rect.x + rect.w <= area.x + area.w,
+                            "{screen:?} {insets:?} {collapsed} {rect:?}"
+                        );
+                        assert!(rect.y >= area.y, "{screen:?} {insets:?} {rect:?}");
+                    }
+                    assert_eq!(l.panel.x, 0);
+                    assert_eq!(l.panel.h, screen.1);
+                    assert_eq!(l.viewport.x + l.viewport.w, screen.0);
                 }
             }
         }
@@ -530,18 +524,10 @@ mod tests {
                     ..PanelView::default()
                 };
                 let none = Insets::default();
-                for (moved, plain) in [
-                    (
-                        inset_layout(screen, none, count, true, view, false),
-                        layout(screen, count, true, view),
-                    ),
-                    (
-                        inset_layout(screen, none, count, true, view, true),
-                        sandbox_layout(screen, count, true, view),
-                    ),
-                ] {
-                    assert_eq!(moved, plain);
-                }
+                assert_eq!(
+                    inset_layout(screen, none, count, true, view),
+                    layout(screen, count, true, view)
+                );
             }
         }
     }

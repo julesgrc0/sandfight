@@ -1,4 +1,3 @@
-use crate::actions::{Effect, Selection, UiAction, apply_action};
 use crate::aim_guide::{AimGuideCache, PowerMarks, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
@@ -53,8 +52,8 @@ use crate::interp::Motion;
 use crate::key_names::{KeyNames, read_layout};
 use crate::keymap::keyboard_key;
 use crate::layout::{
-    GestureStep, Insets, Layout, PanelGesture, PanelView, Rect as ViewRect, STATS_SIZE,
-    ScrollbarGrab, inset_layout, layout, ui_scale, wheel_scroll,
+    GestureStep, Insets, Layout, PanelGesture, PanelView, Rect as ViewRect, ScrollbarGrab,
+    inset_layout, layout, ui_scale, wheel_scroll,
 };
 use crate::links::{LinkChoice, Room, link_busy, link_choice, link_entry};
 use crate::liquids::LiquidTints;
@@ -78,7 +77,6 @@ use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::ripples::{RippleMode, Ripples, Swimmer, blast_surface, surface_row};
 use crate::safe_layout::SafeScreen;
-use crate::sandbox::{Sandbox, SandboxSize, Scene};
 use crate::scene_view::{draw_decor, dust_palette};
 use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::SceneryView;
@@ -112,8 +110,8 @@ use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_beacons
 use crate::tutorial_layout::TutorialTab;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, JoinFormAction, JoinFormView,
-    LobbyView, MarkView, MenuButton, PanelState, ResultCard, SettingsAction, SettingsView,
-    SetupView, SkinAction, SkinView, UiResources, overlay_lines, rgba_texture,
+    LobbyView, MarkView, MenuButton, ResultCard, SettingsAction, SettingsView, SetupView,
+    SkinAction, SkinView, UiResources, overlay_lines, rgba_texture,
 };
 use crate::volume::Volume;
 use crate::weather::{Weather, WeatherKind};
@@ -136,6 +134,7 @@ use sf_sim::{Material, World};
 
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
 const SEED: u64 = 1;
+const STATS_HEIGHT: i32 = 76;
 const STRESS_SEED: u64 = 7;
 const WEATHER_WIND: f32 = 6.0;
 const WEATHER_GAME_DENSITY: usize = 50;
@@ -604,14 +603,7 @@ struct MapPicture {
 pub struct App {
     tutorial_tab: Option<TutorialTab>,
     lesson: Option<Box<lesson::LessonRun>>,
-    grid: GridView,
-    sandbox: Sandbox,
-    brush: Brush,
-    camera: Camera,
-    timestep: Timestep,
     stats: FrameStats,
-    census: Census,
-    selection: Selection,
     screen: Screen,
     setup: LocalSetup,
     run: Option<MatchRun>,
@@ -716,10 +708,6 @@ impl App {
         } else {
             sound_bank(settings.volume)
         };
-        let mut sandbox = Sandbox::new(SandboxSize::Moyenne, SEED);
-        sandbox.load(Scene::Animee, SandboxSize::Moyenne);
-        let world_size = (sandbox.world().width(), sandbox.world().height());
-        let screen = screen_size(&rl);
         let coarse = platform::pointer_coarse();
         ui_resources.set_coarse(coarse);
         let launch_theme = crate::calendar::launch_theme();
@@ -730,34 +718,10 @@ impl App {
             launch_theme,
             &source.catalog(),
         );
-        let ui = layout(
-            screen,
-            Material::paintable().count(),
-            coarse,
-            PanelView::default(),
-        );
-        let camera = Camera::fit(world_size, viewport_screen(&ui));
-        let grid = GridView::new(
-            &mut rl,
-            &thread,
-            world_size,
-            camera.target_size(viewport_screen(&ui)),
-        );
         let app = Self {
             tutorial_tab: None,
             lesson: None,
-            grid,
-            sandbox,
-            brush: Brush::new(),
-            camera,
-            timestep: Timestep::new(),
             stats: FrameStats::new(),
-            census: Census::new(),
-            selection: Selection {
-                material: Material::Sand,
-                size: SandboxSize::Moyenne,
-                scene: Scene::Animee,
-            },
             screen: Screen::Menu,
             setup: LocalSetup::new(),
             run: None,
@@ -849,7 +813,6 @@ impl App {
         #[cfg(target_os = "emscripten")]
         crate::web::set_frame_divisor(graphics.fps_limit.web_frame_divisor());
         let interval = graphics.terrain_interval();
-        self.grid.set_upload_interval(interval);
         if let Some(lesson) = self.lesson.as_mut() {
             lesson.set_upload_interval(interval);
         }
@@ -869,35 +832,15 @@ impl App {
         }
     }
 
-    pub fn load(&mut self, scene: Scene, size: SandboxSize) {
-        if scene == Scene::Generee {
-            self.sandbox
-                .reseed(SEED ^ (self.rl.get_time() * 1000.0) as u64);
-        }
-        self.sandbox.load(scene, size);
-        self.census.reset();
-        self.grid.invalidate();
-        let world = self.sandbox.world();
-        let ui = layout(
-            screen_size(&self.rl),
-            Material::paintable().count(),
-            self.coarse,
-            self.panel_view,
-        );
-        self.camera = Camera::fit((world.width(), world.height()), viewport_screen(&ui));
-    }
-
     fn scroll_panel(
         &mut self,
         screen: (i32, i32),
         material_count: usize,
         input: &FrameInput,
-        with_back: bool,
     ) -> (Layout, GestureStep) {
         let coarse = self.coarse;
         let insets = self.insets;
-        let make =
-            |view: PanelView| inset_layout(screen, insets, material_count, coarse, view, with_back);
+        let make = |view: PanelView| inset_layout(screen, insets, material_count, coarse, view);
         let ui = make(self.panel_view);
         let track = self
             .panel_grab
@@ -930,12 +873,6 @@ impl App {
         self.panel_gesture = PanelGesture::default();
     }
 
-    fn clear(&mut self) {
-        self.sandbox.clear();
-        self.census.reset();
-        self.grid.invalidate();
-    }
-
     fn play_stroke_sound(&self, stroke: Stroke, started: bool) {
         let Some(audio) = &self.audio else {
             return;
@@ -944,26 +881,6 @@ impl App {
             Stroke::Line { .. } if started => audio.paint(),
             Stroke::Explode { radius, .. } => audio.explosion(radius),
             Stroke::Line { .. } => {}
-        }
-    }
-
-    fn handle_action(&mut self, action: UiAction) {
-        if let Some(audio) = &self.audio {
-            audio.click();
-        }
-        let effect = apply_action(
-            action,
-            &mut self.selection,
-            &mut self.brush,
-            &mut self.sandbox,
-        );
-        match effect {
-            Effect::None => {}
-            Effect::Reload(scene, size) => self.load(scene, size),
-            Effect::Cleared => {
-                self.census.reset();
-                self.grid.invalidate();
-            }
         }
     }
 
@@ -1633,8 +1550,7 @@ impl App {
         let shown = self.link_question.is_some()
             || !matches!(
                 self.screen,
-                Screen::Sandbox
-                    | Screen::Build
+                Screen::Build
                     | Screen::Battle
                     | Screen::Mission(_)
                     | Screen::MissionEnd(_)
@@ -1706,8 +1622,7 @@ impl App {
             .set_zoom_sensitivity(self.settings.zoom_sensitivity);
         if !matches!(
             self.screen,
-            Screen::Sandbox
-                | Screen::Build
+            Screen::Build
                 | Screen::Battle
                 | Screen::Mission(_)
                 | Screen::MissionEnd(_)
@@ -1733,7 +1648,6 @@ impl App {
                 self.screen = Screen::Menu;
             }
             Screen::LocalSetup => self.frame_setup(),
-            Screen::Sandbox => self.frame_sandbox(),
             Screen::Paused(_) => self.frame_paused(),
             Screen::Settings(_) => self.frame_settings(),
             Screen::Skins(target, _) => self.frame_skins(target),
@@ -1789,7 +1703,6 @@ impl App {
                 | Screen::DevSprites
                 | Screen::DevSounds
                 | Screen::DevChat
-                | Screen::Sandbox
                 | Screen::Paused(_)
                 | Screen::Settings(_)
                 | Screen::Skins(..)
@@ -1824,11 +1737,7 @@ impl App {
             (pointer.x, pointer.y),
             self.rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT),
         );
-        let keyboard_navigates = asking
-            || (navigating
-                && !build
-                && self.screen != Screen::Sandbox
-                && self.join_editing.is_none());
+        let keyboard_navigates = asking || (navigating && !build && self.join_editing.is_none());
         let key_direction = keyboard_navigates
             .then(|| self.keyboard_direction())
             .flatten();
@@ -3100,148 +3009,6 @@ impl App {
             self.dispatch(event);
         }
     }
-
-    fn frame_sandbox(&mut self) {
-        if self.escape_pressed {
-            self.blank_frame();
-            self.dispatch(ScreenEvent::Back);
-            return;
-        }
-        let screen = screen_size(&self.rl);
-        let frame_seconds = self.rl.get_frame_time();
-        let dt = frame_seconds.min(MAX_ANIMATION_STEP);
-        self.stats.push_frame(frame_seconds);
-        let mut input = read_input(&self.rl);
-        self.touch
-            .read(&self.rl, &mut input, self.settings.touch.controls, None);
-        let (ui, gesture) = self.scroll_panel(screen, Material::paintable().count(), &input, true);
-        let viewport_size = viewport_screen(&ui);
-        let over_ui =
-            ui.over_ui(input.mouse, self.settings.graphics.show_stats) || gesture.captured;
-        let viewport_mouse = (
-            input.mouse.0 - ui.viewport.x as f32,
-            input.mouse.1 - ui.viewport.y as f32,
-        );
-        let grid_size = (self.sandbox.world().width(), self.sandbox.world().height());
-
-        let mut key_pan = (0.0, 0.0);
-        let mut wheel = 0.0;
-        let mut pinch = None;
-        for command in commands(&input, over_ui) {
-            match command {
-                Command::Zoom(amount) => wheel = amount,
-                Command::Pinch(ratio) => pinch = Some(ratio),
-                Command::PanScreen(dx, dy) => self.camera.pan_screen((dx, dy)),
-                Command::PanCells(dx, dy) => {
-                    key_pan.0 += dx / ARROW_PAN_CELLS;
-                    key_pan.1 += dy / ARROW_PAN_CELLS;
-                }
-                Command::TogglePause => self.sandbox.toggle_pause(),
-                Command::Step => self.sandbox.request_step(),
-                Command::Clear => self.clear(),
-                Command::SaveProfile => {}
-                Command::ToggleStats => self.toggle_stats(),
-                Command::BrushBigger => self.brush.bigger(),
-                Command::BrushSmaller => self.brush.smaller(),
-            }
-        }
-        let wheel_steps = self.wheel_steps(wheel, dt);
-        if wheel_steps != 0 {
-            self.camera
-                .zoom_by(wheel_steps, viewport_mouse, viewport_size);
-        }
-        if let Some(ratio) = pinch {
-            self.camera.pinch(ratio, viewport_mouse, viewport_size);
-        }
-        self.camera.step(
-            motion_dt(dt, self.settings.graphics.animations),
-            viewport_size,
-        );
-        let key_move = self.key_pan.advance(key_pan, dt);
-        if key_move != (0.0, 0.0) {
-            self.camera.pan_cells(key_move);
-        }
-        self.camera.clamp_to(grid_size);
-
-        let cell = self.camera.cell_at(viewport_mouse, viewport_size);
-        let stroke = self.brush.stroke(
-            cell,
-            input.left_down && !over_ui,
-            input.left_pressed && !over_ui,
-        );
-        if let Some(stroke) = stroke {
-            self.play_stroke_sound(stroke, input.left_pressed);
-            self.sandbox.apply(stroke);
-        }
-
-        let ticks = self.timestep.advance(frame_seconds, self.sandbox.paused);
-        let sandbox = &mut self.sandbox;
-        let (ran, elapsed_ms) = timed(&self.rl, || sandbox.run(ticks));
-        if ran > 0 {
-            self.stats.push_sim(elapsed_ms / ran as f32);
-        }
-        self.census.advance(self.sandbox.world());
-        let look = Look::resolve(None, self.launch_theme);
-        self.grid.set_look(look);
-        self.battle
-            .set_look(&mut self.rl, &self.thread, look.sprites());
-        self.grid.sync(
-            &mut self.rl,
-            &self.thread,
-            self.sandbox.world_mut(),
-            frame_seconds,
-        );
-
-        let colors = theme();
-        self.grid.render(
-            &mut self.rl,
-            &self.thread,
-            &self.camera,
-            &ui.viewport,
-            colors.background,
-        );
-        let fps = self.stats.fps();
-        let sim_ms = self.stats.sim_ms();
-        let chunks = self.sandbox.world().active_chunks();
-        let state = PanelState {
-            selection: self.selection,
-            tool: self.brush.tool,
-            radius: self.brush.radius(),
-            explosion_radius: self.brush.explosion_radius(),
-            paused: self.sandbox.paused,
-        };
-        let lines = self
-            .settings
-            .graphics
-            .show_stats
-            .then(|| overlay_lines(fps, sim_ms, chunks, self.census.counts()));
-        let veil = self.veil();
-        let mut d = self.rl.begin_drawing(&self.thread);
-        d.clear_background(color(colors.background));
-        self.grid.draw(&mut d, &self.camera, &ui.viewport);
-        let under_header = !ui.collapsed && ui.header_band().contains(input.mouse);
-        let actions = self
-            .ui
-            .draw_panel(&mut d, &ui, &state, gesture.dragged || under_header);
-        let back_clicked = self.ui.draw_sandbox_back(&mut d, &ui, gesture.dragged);
-        if let Some(lines) = &lines {
-            self.ui.draw_stats(&mut d, &ui, lines);
-        }
-        let fold_clicked = self.ui.draw_panel_chrome(&mut d, &ui, gesture.dragged);
-        draw_veil(&mut d, screen, veil);
-        drop(d);
-        if back_clicked {
-            self.blank_frame();
-            self.dispatch(ScreenEvent::Back);
-            return;
-        }
-        if fold_clicked {
-            self.toggle_panel();
-        }
-        for action in actions {
-            self.handle_action(action);
-        }
-    }
 }
 
 impl App {
@@ -3436,10 +3203,9 @@ impl App {
             input.left_down |= input.actions_down.contains(&Action::Fire);
             input.left_pressed |= input.actions_pressed.contains(&Action::Fire);
         }
-        let (ui, gesture) = self.scroll_panel(screen, run.settings.materials.len(), &input, false);
+        let (ui, gesture) = self.scroll_panel(screen, run.settings.materials.len(), &input);
         let viewport_size = viewport_screen(&ui);
-        let over_ui =
-            ui.over_ui(input.mouse, false) || ui.over_floating(input.mouse) || gesture.captured;
+        let over_ui = ui.over_ui(input.mouse) || ui.over_floating(input.mouse) || gesture.captured;
         let viewport_mouse = (
             input.mouse.0 - ui.viewport.x as f32,
             input.mouse.1 - ui.viewport.y as f32,
@@ -4136,7 +3902,7 @@ impl App {
             let bars_rise = late_frames
                 .as_ref()
                 .map_or(0, |bars| self.ui.frame_bars_height(bars, scale) + 2 * scale);
-            (STATS_SIZE.1 + 2) * scale + bars_rise
+            (STATS_HEIGHT + 2) * scale + bars_rise
         } else {
             0
         };

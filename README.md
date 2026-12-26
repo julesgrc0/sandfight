@@ -28,7 +28,7 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | Commande | Effet |
 |---|---|
 | `cargo run -p sf-app` | lance le jeu natif |
-| `cargo run -p sf-app --release` | lance le bac à sable natif en mode optimisé |
+| `cargo run -p sf-app --release` | lance le jeu natif en mode optimisé |
 | `cargo xtask web --release` | construit le wasm dans target/web-dist et refuse un jeu plus lourd de plus de 1 % que le budget de `docs/perf-budgets.json` |
 | `cargo xtask site` | construit le wasm et le site, à tester avec `bun run preview` dans web/ |
 | `cargo xtask web --watch` | sert la page de jeu (`http://localhost:5173/play`) et reconstruit le wasm à chaque modification de `crates/`, la page se recharge seule |

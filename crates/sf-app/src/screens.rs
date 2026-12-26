@@ -18,7 +18,6 @@ pub enum Screen {
     Battle,
     RoundEnd,
     MatchEnd,
-    Sandbox,
     Tutorial,
     Mission(WeaponKind),
     MissionEnd(WeaponKind),
@@ -170,9 +169,7 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::HostLobby | Screen::JoinForm | Screen::ClientLobby, ScreenEvent::Back) => {
             Some(Screen::OnlineMenu)
         }
-        (Screen::Sandbox | Screen::LocalSetup | Screen::OnlineMenu, ScreenEvent::Back) => {
-            Some(Screen::PlayMenu)
-        }
+        (Screen::LocalSetup | Screen::OnlineMenu, ScreenEvent::Back) => Some(Screen::PlayMenu),
         (Screen::Failed(_), ScreenEvent::Back) => Some(Screen::OnlineMenu),
         (Screen::JoinForm, ScreenEvent::JoinOnline) => Some(Screen::ClientLobby),
         (Screen::HostLobby, ScreenEvent::StartOnline) => Some(Screen::Build),
@@ -271,10 +268,6 @@ mod tests {
         assert_eq!(
             go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Tutorial)),
             Some(Screen::Tutorial)
-        );
-        assert_eq!(
-            go(Screen::Sandbox, ScreenEvent::Back),
-            Some(Screen::PlayMenu)
         );
         assert_eq!(
             go(Screen::LocalSetup, ScreenEvent::Back),
@@ -516,7 +509,6 @@ mod tests {
         assert_eq!(go(Screen::Menu, ScreenEvent::Menu(MenuItem::Quit)), None);
         assert_eq!(go(Screen::Battle, ScreenEvent::BuildDone), None);
         assert_eq!(go(Screen::Menu, ScreenEvent::Pause), None);
-        assert_eq!(go(Screen::Sandbox, ScreenEvent::Pause), None);
         assert_eq!(go(Screen::Battle, ScreenEvent::Resume), None);
         assert_eq!(go(Screen::Build, ScreenEvent::Abandon), None);
     }
@@ -619,12 +611,7 @@ mod tests {
 
     #[test]
     fn back_from_play_children_returns_to_play_menu() {
-        for screen in [
-            Screen::LocalSetup,
-            Screen::OnlineMenu,
-            Screen::Sandbox,
-            Screen::Tutorial,
-        ] {
+        for screen in [Screen::LocalSetup, Screen::OnlineMenu, Screen::Tutorial] {
             assert_eq!(go(screen, ScreenEvent::Back), Some(Screen::PlayMenu));
         }
     }
