@@ -15,6 +15,7 @@
 		createCoverGuard,
 		createFullscreenKeeper,
 		enterFullscreen,
+		islandGap,
 		lockScroll,
 		lockViewport,
 		renewCover,
@@ -88,16 +89,27 @@
 			enterFullscreen(document.documentElement, lockScreen);
 		}
 		const activeField = () => document.activeElement?.closest<HTMLElement>(TEXT_FIELDS);
+		const readView = () => ({
+			innerWidth: window.innerWidth,
+			innerHeight: window.innerHeight,
+			screenWidth: window.screen.width,
+			screenHeight: window.screen.height,
+			insets: safeArea.read()
+		});
+		let band = { left: 0, right: 0 };
+		const spread = () => {
+			if (!coarse.matches) return;
+			band = islandGap(readView());
+			container.style.left = band.left ? `-${band.left}px` : '';
+			container.style.right = band.right ? `-${band.right}px` : '';
+		};
 		const cover = createCoverGuard({
 			read: () => {
 				if (!coarse.matches || activeField()) return undefined;
-				return {
-					innerWidth: window.innerWidth,
-					innerHeight: window.innerHeight,
-					screenWidth: window.screen.width,
-					screenHeight: window.screen.height,
-					insets: safeArea.read()
-				};
+				const seen = readView();
+				const due = islandGap(seen);
+				if (due.left !== band.left || due.right !== band.right) measure();
+				return seen;
 			},
 			renew: () => {
 				if (!viewport) return () => {};
@@ -107,6 +119,7 @@
 		});
 		let measured = { width: 0, height: 0 };
 		const measure = () => {
+			spread();
 			const field = activeField();
 			const view = {
 				width: container.clientWidth,

@@ -9,6 +9,7 @@ import {
 	createCoverGuard,
 	createFullscreenKeeper,
 	enterFullscreen,
+	islandGap,
 	lockScroll,
 	renewCover,
 	lockViewport,
@@ -186,6 +187,32 @@ describe('coverLost', () => {
 			insets[side] = 1;
 			expect(coverLost({ ...LOST, insets })).toBe(false);
 		}
+	});
+});
+
+describe('islandGap', () => {
+	const view = (
+		innerWidth: number,
+		innerHeight: number,
+		insets: [number, number, number, number],
+		screenWidth = 393,
+		screenHeight = 852
+	) => ({ innerWidth, innerHeight, screenWidth, screenHeight, insets });
+	const none = { left: 0, right: 0 };
+
+	it('gives back the side of the island that the page lost', () => {
+		expect(islandGap(view(725, 331, [59, 0, 0, 20]))).toEqual({ left: 59, right: 0 });
+		expect(islandGap(view(725, 331, [0, 0, 59, 20]))).toEqual({ left: 0, right: 59 });
+		expect(islandGap(view(742, 331, [62, 0, 0, 20], 402, 874))).toEqual({ left: 62, right: 0 });
+	});
+
+	it('leaves a healthy page where it is', () => {
+		expect(islandGap(view(784, 331, [59, 0, 0, 20]))).toEqual(none);
+		expect(islandGap(view(804, 331, [62, 0, 0, 20], 402, 874))).toEqual(none);
+		expect(islandGap(view(852, 393, [59, 0, 59, 20]))).toEqual(none);
+		expect(islandGap(view(725, 331, [0, 0, 0, 0]))).toEqual(none);
+		expect(islandGap(view(393, 671, [0, 0, 0, 0]))).toEqual(none);
+		expect(islandGap(view(393, 671, [59, 0, 0, 20]))).toEqual(none);
 	});
 });
 

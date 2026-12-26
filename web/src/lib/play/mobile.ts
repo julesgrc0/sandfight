@@ -69,6 +69,15 @@ export function coverLost(view: CoverView): boolean {
 	);
 }
 
+export function islandGap(view: CoverView): { left: number; right: number } {
+	const [left, , right] = view.insets;
+	const side = Math.max(left, right);
+	const missing = Math.max(view.screenWidth, view.screenHeight) - view.innerWidth;
+	const shifted =
+		view.innerWidth > view.innerHeight && side > 0 && missing >= MISSING_WIDTH + side;
+	return shifted ? { left, right } : { left: 0, right: 0 };
+}
+
 export function renewCover(meta: ViewportMeta): () => void {
 	const full = meta.content;
 	const parts = full.split(',').map((part) => part.trim());
