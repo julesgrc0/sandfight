@@ -202,16 +202,16 @@ Mesuré sur une machine virtuelle Linux avec `cargo run --release -p sf-profile 
 
 Calage : un rythme exact (1/30, 1/60, 1/120 ou 1/240 s) est pris quand la durée moyenne des images en est à moins de 0,4 ms, et gardé tant qu'elle reste à moins de 1,2 ms : une image perdue ne le fait pas lâcher. Tant qu'il est pris, le temps avance par pas entiers de ce rythme, l'accumulateur est aligné sur un multiple du rythme (au plus un tick) et `alpha` vise le tick à venir, quelle que soit la phase à laquelle le rythme a été trouvé ; le reste est rendu plus tard par un pas de plus. Hors de ces rythmes, rien ne change.
 
-`cargo xtask profile record --web --size Moyenne --seconds 20 --preset <p>`, partie de bots, 3 passages alternés par version, construction avant contre construction après. Moyennes en ms, `réaction + recul` passage par passage.
+`cargo xtask profile record --web --size Moyenne --seconds 20 --preset <p>`, partie de bots, 3 passages alternés par version. Base : main 819ee67 fusionné dans la branche ; "avant" est le même arbre avec le pas de temps d'avant le calage. Moyennes en ms, `réaction + recul` passage par passage.
 
 | écran du banc | préréglage | avant | après |
 |---|---|---|---|
-| 640x360, 60 images/s | Qualité | 21,6 ; 16,8 ; 23,4 (moyenne 20,6) | 11,1 ; 14,1 ; 11,4 (moyenne 12,2, soit -41 %) |
-| 640x360, 60 images/s | Équilibré | 10,3 ; 10,2 ; 10,3 | 10,7 ; 10,6 ; 9,9 |
-| 1280x720, 51 à 58 images/s | Qualité | 20,8 ; 18,8 ; 19,5 (moyenne 19,7) | 14,1 ; 13,4 ; 18,8 (moyenne 15,4, soit -22 %) |
-| 1280x720, 51 à 55 images/s | Équilibré | 10,2 ; 11,0 ; 11,4 | 11,3 ; 11,4 ; 11,6 |
+| 640x360, 60 images/s | Qualité | 13,1 ; 11,7 ; 21,7 (moyenne 15,5) | 10,8 ; 11,9 ; 10,4 (moyenne 11,0, soit -29 %) |
+| 640x360, 60 images/s | Équilibré | 9,6 ; 10,2 ; 9,6 | 10,2 ; 10,0 ; 9,9 |
+| 1280x720, 51 à 58 images/s | Qualité | 19,5 ; 19,5 ; 19,2 (moyenne 19,4) | 19,9 ; 18,5 ; 16,9 (moyenne 18,4, soit -5 %) |
+| 1280x720, 51 à 58 images/s | Équilibré | 11,4 ; 11,3 ; 11,5 | 10,0 ; 10,2 ; 11,9 |
 
-En 1280x720, le rendu logiciel du banc ne tient pas 60 images/s : le rythme n'est reconnu que par moments et le gain varie d'un passage à l'autre. En Qualité avant calage, le recul dépend de la phase de l'accumulateur au début de la partie, entre 0 et 16,7 ms (6,6 à 13,4 ms en 640x360 sur ces passages) ; après, il reste entre 0,9 et 1,8 ms en 640x360 et entre 2,8 et 7,4 ms en 1280x720. En Équilibré, sans interpolation, l'écart reste dans la dispersion du banc.
+En 1280x720, le rendu logiciel du banc ne tient pas 60 images/s : le rythme n'est reconnu que par moments et le gain varie d'une série à l'autre (-22 % sur une série précédente, -5 % sur celle-ci). En Qualité avant calage, le recul dépend de la phase de l'accumulateur au début de la partie, entre 0 et 16,7 ms (1,2 à 11,5 ms en 640x360 sur ces passages) ; après, il reste entre 0,7 et 2,1 ms en 640x360. En Équilibré, sans interpolation, l'écart reste dans la dispersion du banc.
 
 La mesure s'arrête à la fin du dessin : elle ne voit ni la composition du navigateur, ni l'affichage, ni la dalle. Pour le mesurer sur un Mac ou un téléphone :
 
@@ -219,6 +219,23 @@ La mesure s'arrête à la fin du dessin : elle ne voit ni la composition du navi
 2. filmer à 240 images/s, l'écran et le doigt dans le cadre ;
 3. compter les images entre le contact et le premier changement à l'écran (1 image = 4,17 ms) ;
 4. refaire 10 essais et garder la médiane, avec le préréglage noté.
+
+### Chargement de `/play`
+
+De l'ouverture de `/play` au menu (disparition de la barre de progression), Chromium neuf, cache vide, réseau limité par CDP à 1,6 Mbit/s et 150 ms, processeur ralenti 4 fois, réponses en gzip comme sur GitHub Pages, service worker bloqué. 3 passages alternés par version.
+
+| Version | passages | médiane | octets reçus |
+|---|---|---|---|
+| main 819ee67 | 7 464 ; 7 145 ; 7 264 ms | 7 264 ms | 1 068 889 |
+| branche | 6 404 ; 6 723 ; 6 608 ms | 6 608 ms | 903 474 |
+
+### Branche contre main en wasm
+
+Profil web de chaque version, sous Node, main 819ee67 contre la branche. Sommes de contrôle identiques entre main et la branche, en natif comme en wasm, sur les 12 scénarios de `sf-stress`.
+
+- Ticks, 4 passages alternés, meilleur passage : -16 à +2 % selon le scénario, moyenne géométrique -2,3 %.
+- Génération de la carte Immense, 16 passages alternés, meilleur passage : 465 et 463 ms (2 joueurs), 450 et 448 ms (4 joueurs). Les médianes varient de -6 à +4 %.
+- `Game::new` sur une carte Immense : 16 ms sur main, 17 à 18 ms sur la branche au meilleur passage (+10 %).
 
 ### Boucles de développement
 
@@ -344,8 +361,8 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | Report d'un tick, sans entrée / avec bouton et commande | 14 / 16 octets | indicatif |
 | Resync Immense, partie neuve / après 10 s de jeu | 125 / 1 555 octets (473 213 / 475 030 en entier) | indicatif |
 | Connexion d'un hôte et de deux joueurs en local | 1,26 s | indicatif |
-| sandfight.wasm | 1 814 171 octets | mesuré |
-| sandfight.js et sandfight.wasm, gzip | 808 131 octets | 816 212 octets (`docs/perf-budgets.json`, +1 % toléré) |
+| sandfight.wasm | 1 816 922 octets | mesuré |
+| sandfight.js et sandfight.wasm, gzip | 809 506 octets | 817 601 octets (`docs/perf-budgets.json`, +1 % toléré) |
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
 ### Réglages graphiques et banc natif
@@ -407,7 +424,7 @@ Variante retenue sur la base c16df83 (avec le tutoriel). La taille est celle de 
 | sandfight.wasm | 2 205 523 octets | 1 813 835 octets |
 | image, médiane | 0,91 à 0,93 ms | 0,93 à 0,95 ms |
 
-Avec la mesure du geste, le calage, la lecture sur événement et les sons à la demande : 808 131 octets en gzip, 1 814 171 octets de wasm.
+Avec la mesure du geste, le calage, la lecture sur événement et les sons à la demande : 808 131 octets en gzip, 1 814 171 octets de wasm. La correction du calage ajoute 134 octets et la PR 19 1 241 octets : 809 506 octets en gzip, 1 816 922 octets de wasm.
 
 Retraits essayés, chacun de moins de 5 Ko : emmalloc 2,7 Ko et réglages décodés par une seule voie serde 0,7 Ko, abandonnés ; options gestes, PNG et TTF 1,3 Ko, dont seuls PNG et TTF sont retirés.
 
