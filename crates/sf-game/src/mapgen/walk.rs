@@ -53,8 +53,8 @@ struct Passage {
 pub(super) struct Walk {
     width: i32,
     height: i32,
-    blocked: Vec<u8>,
-    reached: Vec<bool>,
+    pub(super) blocked: Vec<u8>,
+    pub(super) reached: Vec<bool>,
     pub(super) safe: Vec<bool>,
     outside: Vec<bool>,
     visits: Vec<u32>,
@@ -111,6 +111,7 @@ fn wall_rows(canvas: &Canvas, (x, y): Cell, side: i32) -> i32 {
 }
 
 impl Walk {
+    #[cfg(test)]
     pub(super) fn survey(canvas: &Canvas, terrain: &Terrain) -> Walk {
         let mut landings = Landings::new(canvas.cells.len());
         Walk::survey_with(canvas, terrain, &mut landings)
@@ -233,10 +234,20 @@ impl Walk {
     }
 
     pub(super) fn update(&mut self, cell: Cell, before: Material, after: Material) {
-        let blocks = |material: Material| i32::from(material != Material::Empty);
-        let by = blocks(after) - blocks(before);
-        if by != 0 {
-            self.count(cell, 0, by);
+        let margin = |material: Material| match material {
+            Material::Empty => None,
+            Material::Lava => Some(1),
+            _ => Some(0),
+        };
+        let (old, new) = (margin(before), margin(after));
+        if old == new {
+            return;
+        }
+        if let Some(margin) = old {
+            self.count(cell, margin, -1);
+        }
+        if let Some(margin) = new {
+            self.count(cell, margin, 1);
         }
     }
 
@@ -773,6 +784,31 @@ mod tests {
                     assert_matches_a_fresh_survey(&walk, &canvas, &terrain);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn lava_counts_the_same_in_updates_and_surveys() {
+        let (mut canvas, terrain) = dug(MapSize::Small, 3);
+        let mut landings = Landings::new(canvas.cells.len());
+        let mut walk = Walk::survey_with(&canvas, &terrain, &mut landings);
+        let middle = (canvas.width() / 2, canvas.height() / 2);
+        let pool: Vec<Cell> = (middle.0..middle.0 + HOLE_WIDTH)
+            .flat_map(|x| (middle.1..middle.1 + HOLE_HEIGHT).map(move |y| (x, y)))
+            .collect();
+        for material in [
+            Material::Empty,
+            Material::Lava,
+            Material::Empty,
+            Material::Lava,
+            Material::Rock,
+            Material::Lava,
+            Material::Empty,
+        ] {
+            let cells: Vec<(Cell, Material)> = pool.iter().map(|&cell| (cell, material)).collect();
+            change(&mut canvas, &mut walk, &mut landings, &cells);
+            let fresh = Walk::survey(&canvas, &terrain);
+            assert!(walk.blocked == fresh.blocked, "{material:?}");
         }
     }
 

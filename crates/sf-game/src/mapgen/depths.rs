@@ -407,25 +407,6 @@ fn route(from: Cell, heading: i32, steps: &[Step]) -> Route {
     route
 }
 
-fn changed_area(dug: &Dig) -> IRect {
-    let mut area = IRect::EMPTY;
-    for ((x, y), _) in dug.changes() {
-        area.include(x, y);
-    }
-    area
-}
-
-fn skews_counts(canvas: &Canvas, dug: &Dig) -> bool {
-    let lava = dug
-        .changes()
-        .any(|((x, y), before)| before == Material::Lava || canvas.get(x, y) == Material::Lava);
-    let mut cells: Vec<Cell> = dug.changes().map(|(cell, _)| cell).collect();
-    let noted = cells.len();
-    cells.sort_unstable();
-    cells.dedup();
-    lava || cells.len() != noted
-}
-
 struct Linker<'a> {
     canvas: &'a mut Canvas,
     terrain: &'a mut Terrain,
@@ -434,7 +415,6 @@ struct Linker<'a> {
     labels: Vec<u32>,
     walk: Walk,
     landings: Landings,
-    stale: bool,
     crumbs: Crumbs,
     careful: bool,
 }
@@ -447,12 +427,10 @@ impl Linker<'_> {
                 .crumbs
                 .drop_around(self.canvas, &mut dug, !self.careful)
         {
-            let skews = skews_counts(self.canvas, &dug);
-            self.revert(&dug, skews);
+            caves::undo(self.canvas, &dug);
             return false;
         }
         let known = if self.careful { self.walk.reach() } else { 0 };
-        let skews = skews_counts(self.canvas, &dug);
         self.replay(&dug, true);
         let progress = self.walk.extend(self.canvas, &[near], &mut self.landings);
         let mut linked = progress
@@ -460,23 +438,13 @@ impl Linker<'_> {
             .iter()
             .any(|&index| self.labels[index] == target);
         if linked && self.careful {
-            let exact = !self.stale && !skews;
-            let walk = if exact {
-                self.walk
-                    .resurvey(self.canvas, self.terrain, &mut self.landings)
-            } else {
-                Walk::survey(self.canvas, self.terrain)
-            };
+            let walk = self
+                .walk
+                .resurvey(self.canvas, self.terrain, &mut self.landings);
             linked = walk.reach() > known.max(self.walk.reach().saturating_sub(LOST_CELLS));
             if linked {
                 self.walk = walk;
-                if !exact {
-                    self.landings.clear();
-                    self.stale = false;
-                }
             }
-        } else if linked {
-            self.stale |= skews;
         }
         if linked {
             self.terrain.routes.push(dug.into_centers());
@@ -484,31 +452,14 @@ impl Linker<'_> {
         }
         self.walk.forget(&progress);
         self.replay(&dug, false);
-        self.revert(&dug, skews);
+        caves::undo(self.canvas, &dug);
         false
     }
 
-    fn revert(&mut self, dug: &Dig, skews: bool) {
-        caves::undo(self.canvas, dug);
-        if skews {
-            self.landings.forget(changed_area(dug));
-            self.stale = true;
-        }
-    }
-
-    fn study(&mut self) {
-        self.walk = if self.stale {
-            self.landings.clear();
-            Walk::survey_with(self.canvas, self.terrain, &mut self.landings)
-        } else {
-            self.walk
-                .resurvey(self.canvas, self.terrain, &mut self.landings)
-        };
-        self.stale = false;
-    }
-
     fn replay(&mut self, dug: &Dig, forward: bool) {
+        let mut area = IRect::EMPTY;
         for (cell, before) in dug.changes() {
+            area.include(cell.0, cell.1);
             let after = self.canvas.get(cell.0, cell.1);
             let (from, to) = if forward {
                 (before, after)
@@ -517,7 +468,7 @@ impl Linker<'_> {
             };
             self.walk.update(cell, from, to);
         }
-        self.landings.forget(changed_area(dug));
+        self.landings.forget(area);
     }
 
     fn pass(&mut self) -> bool {
@@ -604,7 +555,6 @@ pub(super) fn link(canvas: &mut Canvas, terrain: &mut Terrain) -> Walk {
         labels,
         walk,
         landings,
-        stale: false,
         crumbs,
         careful: false,
     };
@@ -616,18 +566,48 @@ pub(super) fn link(canvas: &mut Canvas, terrain: &mut Terrain) -> Walk {
             linker.careful = true;
             continue;
         }
-        linker.study();
+        linker.walk = linker
+            .walk
+            .resurvey(linker.canvas, linker.terrain, &mut linker.landings);
         if linker.walk.reach() >= best.reach {
             best = Snapshot::take(linker.canvas, linker.terrain, &linker.walk);
             continue;
         }
         best.restore(linker.canvas, linker.terrain);
-        linker.stale = true;
-        linker.study();
+        linker.landings.clear();
+        linker.walk = Walk::survey_with(linker.canvas, linker.terrain, &mut linker.landings);
         if linker.careful {
             break;
         }
         linker.careful = true;
     }
     linker.walk
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::MapSize;
+    use crate::mapgen::caves::level_floors;
+    use crate::mapgen::caves::tests::linkable;
+
+    #[test]
+    fn the_linked_walk_is_exact() {
+        for (size, seeds) in [
+            (MapSize::Small, [0, 3, 14]),
+            (MapSize::Medium, [0, 4, 28]),
+            (MapSize::Large, [0, 3, 19]),
+            (MapSize::Huge, [0, 14, 22]),
+        ] {
+            for seed in seeds {
+                let (mut canvas, mut terrain, _) = linkable(size, seed);
+                level_floors(&mut canvas, &terrain);
+                let walk = link(&mut canvas, &mut terrain);
+                let fresh = Walk::survey(&canvas, &terrain);
+                assert!(walk.reached == fresh.reached, "{size:?} {seed}");
+                assert!(walk.safe == fresh.safe, "{size:?} {seed}");
+                assert!(walk.blocked == fresh.blocked, "{size:?} {seed}");
+            }
+        }
+    }
 }

@@ -250,8 +250,8 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | World::step Immense, repos | 0,003 ms | indicatif |
 | Game::step, partie de 4x4 unités sur Immense, pire tick | 0,343 ms | indicatif |
 | World::checksum / snapshot Immense | 0,507 / 0,961 ms | indicatif |
-| mapgen::generate Immense 1280x648 (64 graines, 2 et 4 joueurs, release), mesuré dans le conteneur cloud, environ 3 fois plus lent que la machine de référence | 377 ms en moyenne (95 % des cartes sous 620 ms, maximum 875 ms, 882 ms avec Game::new) ; l'ancien générateur, sans caves en profondeur, y prenait 124 ms | < 1 200 ms au pire dans ce conteneur |
-| mapgen::generate Moyenne 640x324 (64 graines, 2 et 4 joueurs, release), même conteneur | 81 ms en moyenne (95 % des cartes sous 165 ms, maximum 208 ms, 210 ms avec Game::new) | < 300 ms au pire dans ce conteneur |
+| mapgen::generate Immense 1280x648 (64 graines, 2 et 4 joueurs, release), mesuré dans le conteneur cloud, environ 3 fois plus lent que la machine de référence | 341 ms en moyenne (95 % des cartes sous 491 ms, maximum 869 ms, 877 ms avec Game::new) ; l'ancien générateur, sans caves en profondeur, y prenait 124 ms | < 1 200 ms au pire dans ce conteneur |
+| mapgen::generate Moyenne 640x324 (64 graines, 2 et 4 joueurs, release), même conteneur | 73 ms en moyenne (95 % des cartes sous 147 ms, maximum 188 ms, 190 ms avec Game::new) | < 300 ms au pire dans ce conteneur |
 | Game::new Moyenne / Immense | 0,30 / 1,2 ms | indicatif |
 | Game::save Immense | 1,111 ms, 888 281 octets | indicatif |
 | MatchStart Immense, terrain plein | 236 989 octets | indicatif |

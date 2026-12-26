@@ -505,7 +505,14 @@ pub(super) struct Dig {
 
 impl Dig {
     pub(super) fn changes(&self) -> impl Iterator<Item = ((i32, i32), Material)> {
-        self.cells.iter().map(|dug| ((dug.x, dug.y), dug.before))
+        let mut changes: Vec<((i32, i32), Material)> = self
+            .cells
+            .iter()
+            .map(|dug| ((dug.x, dug.y), dug.before))
+            .collect();
+        changes.sort_by_key(|&(cell, _)| cell);
+        changes.dedup_by_key(|&mut (cell, _)| cell);
+        changes.into_iter()
     }
 
     pub(super) fn into_centers(self) -> Vec<(i32, i32)> {
@@ -831,7 +838,7 @@ fn is_free_box(canvas: &Canvas, point: (i32, i32)) -> bool {
 }
 
 pub(super) fn undo(canvas: &mut Canvas, dug: &Dig) {
-    for cell in &dug.cells {
+    for cell in dug.cells.iter().rev() {
         canvas.set(cell.x, cell.y, cell.before);
     }
     for &index in &dug.marks {
@@ -1671,6 +1678,14 @@ pub(super) mod tests {
     const FLAT_SURFACE: i32 = 40;
 
     fn carved(size: MapSize, seed: u64) -> (Canvas, Vec<Material>) {
+        let (canvas, _, before) = linkable(size, seed);
+        (canvas, before)
+    }
+
+    pub(in crate::mapgen) fn linkable(
+        size: MapSize,
+        seed: u64,
+    ) -> (Canvas, Terrain, Vec<Material>) {
         let (width, height) = size.dimensions();
         let folded = fold_seed(seed);
         let mut rng = Rng::new(seed);
@@ -1710,7 +1725,41 @@ pub(super) mod tests {
             stage_seed(folded, SEED_TUNNELS),
         );
         seal_unusable(&mut canvas, &before);
-        (canvas, before)
+        (canvas, terrain, before)
+    }
+
+    #[test]
+    fn undoing_a_dig_restores_every_cell() {
+        let mut canvas = Canvas::new(24, 24);
+        let terrain = Terrain::bare(Biome::Temperate, vec![0; 24], (0, 23));
+        canvas.set(10, 14, Material::Dirt);
+        let start = (
+            canvas.cells.clone(),
+            canvas.reserved.clone(),
+            canvas.kept.clone(),
+        );
+        let wet = vec![false; canvas.cells.len()];
+        let mut dug = Dig {
+            gentle: false,
+            centers: Vec::new(),
+            cells: Vec::new(),
+            marks: Vec::new(),
+            kept: Vec::new(),
+        };
+        carve_cell(&mut canvas, &terrain, &wet, (10, 14), false, &mut dug);
+        let wall = Wall {
+            x: 11,
+            top: 13,
+            bottom: 14,
+        };
+        assert!(harden_wall(&mut canvas, &wall, &mut dug));
+        assert_eq!(canvas.get(11, 14), Material::Rock);
+        assert!(Crumbs::new(&canvas).drop_around(&mut canvas, &mut dug, false));
+        assert_eq!(canvas.get(11, 14), Material::Empty);
+        undo(&mut canvas, &dug);
+        assert!(canvas.cells == start.0);
+        assert!(canvas.reserved == start.1);
+        assert!(canvas.kept == start.2);
     }
 
     fn flat_terrain(biome: Biome) -> Terrain {
