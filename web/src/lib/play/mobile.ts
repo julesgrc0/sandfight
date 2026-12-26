@@ -6,6 +6,8 @@ export const PORTRAIT_QUERY = '(max-aspect-ratio: 4/5) and (pointer: coarse)';
 const COVER = 'viewport-fit=cover';
 const MISSING_WIDTH = 30;
 const COVER_TRIES = 3;
+export const COVER_SETTLE = 400;
+export const COVER_HOLD = 120;
 const FULLSCREEN_PAUSE = 2000;
 const PAGE_GESTURES = ['gesturestart', 'gesturechange', 'touchmove', 'dblclick'];
 
@@ -67,30 +69,56 @@ export function coverLost(view: CoverView): boolean {
 	);
 }
 
-export function renewCover(meta: ViewportMeta, later: (run: () => void) => void): void {
+export function renewCover(meta: ViewportMeta): () => void {
 	const full = meta.content;
 	const parts = full.split(',').map((part) => part.trim());
-	if (!parts.includes(COVER)) return;
+	if (!parts.includes(COVER)) return () => {};
 	const stripped = parts.filter((part) => part !== COVER).join(', ');
 	meta.content = stripped;
-	later(() => {
+	return () => {
 		if (meta.content === stripped) meta.content = full;
-	});
+	};
 }
 
-export function createCoverGuard(renew: () => void) {
+type CoverRepair = { read: () => CoverView | undefined; renew: () => () => void };
+
+export function createCoverGuard({ read, renew }: CoverRepair) {
 	let tries = 0;
+	let waiting: ReturnType<typeof setTimeout> | undefined;
+	let holding: ReturnType<typeof setTimeout> | undefined;
+	let restore: (() => void) | undefined;
+	const putBack = () => {
+		restore?.();
+		restore = undefined;
+	};
+	const request = () => {
+		if (restore) return;
+		clearTimeout(waiting);
+		waiting = setTimeout(check, COVER_SETTLE);
+	};
+	const check = () => {
+		const view = read();
+		if (!view) return;
+		if (!coverLost(view)) {
+			tries = 0;
+		} else if (tries < COVER_TRIES) {
+			tries += 1;
+			restore = renew();
+			holding = setTimeout(() => {
+				putBack();
+				request();
+			}, COVER_HOLD);
+		}
+	};
 	return {
-		check(view: CoverView) {
-			if (!coverLost(view)) {
-				tries = 0;
-			} else if (tries < COVER_TRIES) {
-				tries += 1;
-				renew();
-			}
-		},
+		request,
 		reset() {
 			tries = 0;
+		},
+		remove() {
+			clearTimeout(waiting);
+			clearTimeout(holding);
+			putBack();
 		}
 	};
 }

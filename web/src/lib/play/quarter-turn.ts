@@ -1,6 +1,6 @@
 import type { SafeArea } from './safe-area';
 
-export type Turn = { across: number; squash: number };
+export type Turn = { across: number; scale: number };
 
 type Point = { clientX: number; clientY: number; pageX: number; pageY: number };
 
@@ -9,17 +9,17 @@ type Box = { left: number; top: number; right: number; width: number; height: nu
 const MOUSE = ['mousedown', 'mousemove', 'mouseup'] as const;
 const TOUCH = ['touchstart', 'touchmove', 'touchend', 'touchcancel'] as const;
 
-export function turnTransform({ across, squash }: Turn): string {
-	return `matrix(0, ${squash}, -1, 0, ${across}, 0)`;
+export function turnTransform({ across, scale }: Turn): string {
+	return `matrix(0, ${scale}, ${-scale}, 0, ${across}, 0)`;
 }
 
 export function raiseStage(lift: number, turn: Turn | undefined): string {
-	return turn ? `translateX(-${lift / turn.squash}px)` : `translateY(-${lift}px)`;
+	return turn ? `translateX(-${lift / turn.scale}px)` : `translateY(-${lift}px)`;
 }
 
-export function turnPoint(point: Point, { across, squash }: Turn): Point {
-	const clientX = point.clientY / squash;
-	const clientY = across - point.clientX;
+export function turnPoint(point: Point, { across, scale }: Turn): Point {
+	const clientX = point.clientY / scale;
+	const clientY = (across - point.clientX) / scale;
 	return {
 		clientX,
 		clientY,
@@ -28,16 +28,16 @@ export function turnPoint(point: Point, { across, squash }: Turn): Point {
 	};
 }
 
-export function turnBox(box: Box, { across, squash }: Turn) {
-	const x = box.top / squash;
-	const y = across - box.right;
-	const width = box.height / squash;
-	const height = box.width;
+export function turnBox(box: Box, { across, scale }: Turn) {
+	const x = box.top / scale;
+	const y = (across - box.right) / scale;
+	const width = box.height / scale;
+	const height = box.width / scale;
 	return { x, y, left: x, top: y, right: x + width, bottom: y + height, width, height };
 }
 
-export function turnSafeArea([left, top, right, bottom]: SafeArea, squash: number): SafeArea {
-	return [top / squash, right, bottom / squash, left];
+export function turnSafeArea([left, top, right, bottom]: SafeArea, scale: number): SafeArea {
+	return [top / scale, right / scale, bottom / scale, left / scale];
 }
 
 export function turnTouches(event: TouchEvent, turn: Turn) {
