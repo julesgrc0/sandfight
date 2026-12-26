@@ -53,6 +53,7 @@ impl Link {
         *self = Link {
             restoring: true,
             restored_ms: Some(now_ms),
+            benched_until_ms: self.benched_until_ms,
             kept_beats: KEPT_WHILE_RESTORING,
             sent_ms: Some(now_ms),
             ..Link::new(self.epoch + 1, from, now_ms)
@@ -235,6 +236,17 @@ mod tests {
         link.restore(10, 5_000);
         assert!(!link.may_restore(5_999));
         assert!(link.may_restore(6_000));
+    }
+
+    #[test]
+    fn a_repair_keeps_the_player_on_the_bench() {
+        let mut link = new_link();
+        link.bench(1_000);
+        link.restore(0, 2_000);
+        link.hear(10_999);
+        link.follow(0, 0);
+        assert!(!link.can_lead(10_999, 0));
+        assert!(link.can_lead(11_000, 0));
     }
 
     #[test]

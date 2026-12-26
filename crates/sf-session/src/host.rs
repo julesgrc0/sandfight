@@ -165,7 +165,8 @@ impl<T: Transport> HostSession<T> {
             self.take_over(timeline);
         }
         let wanted = timeline.wanted_writer();
-        if wanted != HOST_INDEX && self.can_lead(wanted, timeline.end()) {
+        if wanted != HOST_INDEX && !timeline.is_worn_out() && self.can_lead(wanted, timeline.end())
+        {
             timeline.hand_over(wanted);
             self.links.values_mut().for_each(Link::send_at_once);
         } else {

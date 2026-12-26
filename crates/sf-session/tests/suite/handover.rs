@@ -180,6 +180,36 @@ fn a_host_that_slept_leaves_the_pen_to_a_reachable_writer() {
 }
 
 #[test]
+fn passing_the_pen_does_not_renew_the_patience_of_the_host() {
+    let (mut rig, mut raw) = raw_room();
+    let mut held = 0u32;
+    let mut turn = 0u32;
+    for _ in 0..10_000 {
+        raw.collect();
+        if raw.leads(1) {
+            held += 1;
+            if held >= 800 {
+                raw.write(Beat::Lead(0));
+            } else if held % 100 == 1 {
+                raw.write(Beat::Step(TickInput::default()));
+            } else {
+                raw.follow();
+            }
+        } else {
+            held = 0;
+            raw.follow();
+        }
+        rig.tick();
+        if rig.host.game().unwrap().active_player() == Some(1) {
+            turn += 1;
+        } else if turn > 0 {
+            break;
+        }
+    }
+    assert!((1..=2_000).contains(&turn), "{turn}");
+}
+
+#[test]
 fn a_cut_writer_comes_back_and_agrees() {
     let mut rig = Rig::new(settings());
     rig.start_match(2);

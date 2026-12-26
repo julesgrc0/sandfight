@@ -120,8 +120,12 @@ impl Timeline {
             && self.conductor == self.me
     }
 
+    pub(crate) fn is_worn_out(&self) -> bool {
+        self.delay > MAX_DELAY
+    }
+
     pub(crate) fn overstays(&self) -> bool {
-        let dawdles = self.conductor != HOST_INDEX && self.delay > MAX_DELAY;
+        let dawdles = self.conductor != HOST_INDEX && self.is_worn_out();
         (dawdles || self.overtime > MAX_OVERTIME) && self.writer() == self.conductor
     }
 
@@ -273,7 +277,6 @@ impl Timeline {
                 Beat::Lead(player) => {
                     if player != self.conductor {
                         self.overtime = 0;
-                        self.delay = 0;
                     }
                     self.conductor = player;
                     self.pace = Pace::default();
@@ -284,13 +287,18 @@ impl Timeline {
     }
 
     fn step(&mut self, input: &TickInput) {
-        if self.game.active_player() == Some(self.conductor) {
+        let active = self.game.active_player();
+        if active == Some(self.conductor) {
             self.game.step(input);
         } else {
             self.game.step(&TickInput::default());
         }
         self.advanced = true;
-        self.delay = self.delay.saturating_sub(1);
+        self.delay = if self.game.active_player() == active {
+            self.delay.saturating_sub(1)
+        } else {
+            0
+        };
         let relieved = self.conductor == HOST_INDEX || self.conductor == self.wanted_writer();
         self.overtime = if relieved { 0 } else { self.overtime + 1 };
         if !self.is_my_turn() {

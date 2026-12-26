@@ -161,9 +161,9 @@ impl RawPeer {
 
     pub fn write(&mut self, beat: Beat) {
         let at = self.end();
+        let first = self.last_lead().map_or(self.start, |(at, _)| at + 1);
         self.journal.insert(at, beat);
         self.unconfirmed.insert(at);
-        let first = self.last_lead().map_or(self.start, |(at, _)| at + 1);
         let mut runs: Vec<Run> = Vec::new();
         for beat in self.journal.range(first..).map(|(_, beat)| beat) {
             match runs.last_mut() {
