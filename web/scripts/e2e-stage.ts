@@ -437,10 +437,44 @@ async function differingPixels(page: Page, before: Buffer, after: Buffer): Promi
 	);
 }
 
+const INPUT_FRAMES = 3;
+const MEASURE_PAUSE = 500;
+const MEASURE_TIMEOUT = 60000;
+
+async function drawn(page: Page, frames = INPUT_FRAMES) {
+	await page.evaluate(
+		(count) =>
+			new Promise<void>((done) => {
+				const next = (left: number) => {
+					if (left === 0) done();
+					else requestAnimationFrame(() => next(left - 1));
+				};
+				next(count);
+			}),
+		frames
+	);
+}
+
+async function measuredPast(
+	page: Page,
+	threshold: number,
+	measure: () => Promise<number>
+): Promise<number> {
+	const until = Date.now() + MEASURE_TIMEOUT;
+	let value = await measure();
+	while (value <= threshold && Date.now() < until) {
+		await page.waitForTimeout(MEASURE_PAUSE);
+		value = await measure();
+	}
+	return value;
+}
+
 async function touch(page: Page, session: CDPSession, x: number, y: number) {
 	await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+	await drawn(page);
 	await page.waitForTimeout(150);
 	await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await drawn(page);
 	await page.waitForTimeout(900);
 }
 
@@ -454,10 +488,13 @@ async function loaded(page: Page, path = '/play') {
 
 async function click(page: Page, x: number, y: number) {
 	await page.mouse.move(x, y);
+	await drawn(page);
 	await page.waitForTimeout(200);
 	await page.mouse.down();
+	await drawn(page);
 	await page.waitForTimeout(150);
 	await page.mouse.up();
+	await drawn(page);
 	await page.waitForTimeout(900);
 }
 
@@ -845,11 +882,13 @@ async function hold(page: Page, session: CDPSession, points: { x: number; y: num
 		type: 'touchStart',
 		touchPoints: points.map((point, id) => ({ ...point, id }))
 	});
+	await drawn(page);
 	await page.waitForTimeout(900);
 }
 
 async function lift(page: Page, session: CDPSession, type: 'touchEnd' | 'touchCancel') {
 	await session.send('Input.dispatchTouchEvent', { type, touchPoints: [] });
+	await drawn(page);
 	await page.waitForTimeout(900);
 }
 
@@ -859,6 +898,7 @@ async function notch(page: Page, sides: Record<string, number>) {
 			document.documentElement.style.setProperty(`--sf-safe-${side}`, `${value}px`);
 		}
 	}, sides);
+	await drawn(page);
 	await page.waitForTimeout(900);
 }
 
@@ -1026,11 +1066,14 @@ async function desktopFields() {
 	await loaded(page);
 	for (const [x, y] of DESKTOP_PATH_TO_JOIN) await click(page, x, y);
 	await click(page, DESKTOP_CODE_FIELD.x, DESKTOP_CODE_FIELD.y);
+	await drawn(page);
 	const empty = await page.screenshot({ clip: DESKTOP_TEXT_AREA });
 	await page.keyboard.type('sable', { delay: 80 });
 	await page.waitForTimeout(500);
-	const filled = await page.screenshot({ clip: DESKTOP_TEXT_AREA });
-	const changed = await differingPixels(page, empty, filled);
+	const changed = await measuredPast(page, 40, async () => {
+		await drawn(page);
+		return differingPixels(page, empty, await page.screenshot({ clip: DESKTOP_TEXT_AREA }));
+	});
 	expect('bureau: raygui garde la saisie', changed > 40, changed);
 	expect('bureau: aucun champ natif', (await inputCount(page)) === 0);
 	await context.close();
@@ -1245,17 +1288,22 @@ async function tutorial() {
 	const [play, menu, card] = DESKTOP_PATH_TO_MISSION;
 	await click(page, play[0], play[1]);
 	await click(page, menu[0], menu[1]);
+	await drawn(page);
 	const listed = await page.screenshot({ clip: MISSION_PANEL_AREA });
 	await capture(page, 'tutoriel-page');
 	await click(page, card[0], card[1]);
 	await page.waitForTimeout(1500);
-	const playing = await page.screenshot({ clip: MISSION_PANEL_AREA });
+	const panel = await measuredPast(page, 4000, async () => {
+		await drawn(page);
+		return differingPixels(page, listed, await page.screenshot({ clip: MISSION_PANEL_AREA }));
+	});
 	await capture(page, 'tutoriel-mission');
-	const panel = await differingPixels(page, listed, playing);
 	expect('tutoriel: le panneau de mission est affiche', panel > 4000, panel);
+	await drawn(page);
 	const before = await page.screenshot();
 	await page.keyboard.press('Escape', { delay: 150 });
 	await page.waitForTimeout(900);
+	await drawn(page);
 	await capture(page, 'tutoriel-pause');
 	const paused = await differingPixels(page, before, await page.screenshot());
 	expect('tutoriel: Echap ouvre la pause', paused > 20000, paused);
