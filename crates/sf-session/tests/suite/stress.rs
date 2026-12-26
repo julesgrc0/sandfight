@@ -4,7 +4,10 @@ use crate::support::Table;
 use sf_net::LinkProfile;
 use sf_session::stress::{Cut, NetScenario, RoomMeasure, SCENARIOS};
 
-const SEED: u64 = 1;
+const CLIENTS_OPEN_SEED: u64 = 2;
+const HOST_LEADS_SEED: u64 = 1;
+const HEAD_START_BEATS: u64 = 15;
+const LAG_TOLERANCE: u64 = 5;
 const PLAYED_STEPS: u64 = 900;
 const SETTLE_STEPS: u64 = 600;
 const EARLY_CUT: [Cut; 1] = [Cut {
@@ -13,8 +16,19 @@ const EARLY_CUT: [Cut; 1] = [Cut {
     to_s: 8.0,
 }];
 
+struct Played {
+    measure: RoomMeasure,
+    packets: u64,
+    host_played: bool,
+}
+
 fn play(scenario: NetScenario) -> (RoomMeasure, u64) {
-    let mut table = Table::connected(scenario, SEED);
+    let played = play_seeded(scenario, CLIENTS_OPEN_SEED);
+    (played.measure, played.packets)
+}
+
+fn play_seeded(scenario: NetScenario, seed: u64) -> Played {
+    let mut table = Table::connected(scenario, seed);
     let before = table.network.traffic().packets;
     for _ in 0..PLAYED_STEPS {
         table.advance();
@@ -25,7 +39,12 @@ fn play(scenario: NetScenario) -> (RoomMeasure, u64) {
         table.advance();
         table.room.settle(table.now_ms);
     }
-    (table.room.finish(), packets)
+    let host_played = table.host_played();
+    Played {
+        measure: table.room.finish(),
+        packets,
+        host_played,
+    }
 }
 
 fn scenario(name: &str) -> NetScenario {
@@ -49,14 +68,12 @@ fn assert_in_sync(name: &str, measure: &RoomMeasure) {
     }
 }
 
-#[test]
-fn the_perfect_room_never_blocks() {
-    let (measure, _) = play(scenario("local"));
-    assert_in_sync("local", &measure);
+fn assert_never_blocks(measure: &RoomMeasure, max_lag: u64) {
+    assert_in_sync("local", measure);
     for client in &measure.clients {
         assert_eq!(client.blocked, 0, "{measure:?}");
         assert!(client.longest_block_ms <= 17, "{measure:?}");
-        assert!(client.worst_lag <= 5, "{measure:?}");
+        assert!(client.worst_lag <= max_lag, "{measure:?}");
         assert_eq!(client.recovery_ms, None, "{measure:?}");
     }
     assert!(
@@ -71,6 +88,26 @@ fn the_perfect_room_never_blocks() {
         measure.watch_ms.iter().all(|&delay| delay <= 150),
         "{measure:?}"
     );
+}
+
+#[test]
+fn the_perfect_room_never_blocks() {
+    let played = play_seeded(scenario("local"), CLIENTS_OPEN_SEED);
+    assert!(
+        !played.host_played,
+        "the host took a turn with seed {CLIENTS_OPEN_SEED}"
+    );
+    assert_never_blocks(&played.measure, LAG_TOLERANCE);
+}
+
+#[test]
+fn the_perfect_room_never_blocks_when_the_host_leads() {
+    let played = play_seeded(scenario("local"), HOST_LEADS_SEED);
+    assert!(
+        played.host_played,
+        "the host never took a turn with seed {HOST_LEADS_SEED}"
+    );
+    assert_never_blocks(&played.measure, HEAD_START_BEATS + LAG_TOLERANCE);
 }
 
 #[test]

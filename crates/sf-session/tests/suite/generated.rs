@@ -1,4 +1,5 @@
 use crate::support::{Checksums, Rig};
+use sf_game::mapgen::generate_scene;
 use sf_game::{Buttons, Command, GameSettings, MapSize, TerrainMode, TickInput};
 use sf_session::{ClientPhase, HostPhase};
 
@@ -114,6 +115,27 @@ fn generated_matches_stay_in_lockstep() {
     }
     assert!(compared >= 20, "{compared}");
     assert_eq!(rig.host.desynced_peers(), 0);
+}
+
+#[test]
+fn the_lobby_seed_decides_the_map() {
+    let mut rig = lobby(1);
+    rig.host.set_seed(4_242);
+    rig.host.start_build(rig.now);
+    let expected = generate_scene(&settings(), 2, 4_242).0.checksum();
+    assert_eq!(
+        rig.host.game().expect("host game").world().checksum(),
+        expected
+    );
+    rig.host.set_seed(1);
+    for _ in 0..400 {
+        if rig.clients[0].game().is_some() {
+            break;
+        }
+        rig.pump(10);
+    }
+    let client = rig.clients[0].game().expect("client game");
+    assert_eq!(client.world().checksum(), expected);
 }
 
 #[test]

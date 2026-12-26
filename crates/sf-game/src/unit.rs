@@ -18,7 +18,7 @@ const LIQUID_CELLS_TO_SWIM: u32 = 23;
 const NUDGE_COLUMNS: [i32; 5] = [0, -1, 1, -2, 2];
 const MAX_SLIP_SUPPORT: i32 = 2;
 const MIN_SLIP_LIQUID: i32 = 3;
-const GRAB_MIN_ROWS: i32 = (UNIT_HEIGHT + 1) / 2;
+pub(crate) const GRAB_MIN_ROWS: i32 = (UNIT_HEIGHT + 1) / 2;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Facing {
@@ -739,9 +739,9 @@ fn step_flying(
         }
     }
     let impact_speed = unit.vel.y;
-    let outcome = fly(unit, world);
+    let landed = fly(unit, world);
     let direction = i32::from(control.right) - i32::from(control.left);
-    if !outcome.landed
+    if !landed
         && unit.motion == Motion::Airborne
         && direction == unit.facing.sign()
         && wall_ahead(world, unit.rect(), direction, GRAB_MIN_ROWS)
@@ -751,34 +751,41 @@ fn step_flying(
         unit.walk_clock = 0;
         return;
     }
-    if outcome.landed {
+    if landed {
         unit.motion = Motion::Grounded;
         unit.vel = FxVec2::ZERO;
         step.landed = true;
         if fall_damage && !parachute {
-            let excess = (impact_speed - SAFE_FALL_SPEED) * FALL_DAMAGE_PER_SPEED;
-            step.fall_damage = excess.floor().max(0);
+            step.fall_damage = impact_damage(impact_speed);
             hurt(unit, step.fall_damage, step);
         }
     }
 }
 
-struct Flight {
-    landed: bool,
+pub(crate) struct Flight {
+    pub(crate) pos: FxVec2,
+    pub(crate) vel: FxVec2,
+    pub(crate) landed: bool,
 }
 
-fn fly(unit: &mut Unit, world: &World) -> Flight {
-    let start = unit.pos.floor();
-    let target = (unit.pos + unit.vel).floor();
-    let mut at = start;
-    let mut collided = false;
-    let mut landed = false;
-    for next in line_walk(start, target) {
-        if is_free(world, next) {
+pub(crate) fn impact_damage(speed: Fx) -> i32 {
+    ((speed - SAFE_FALL_SPEED) * FALL_DAMAGE_PER_SPEED)
+        .floor()
+        .max(0)
+}
+
+pub(crate) fn fly_through(pos: FxVec2, vel: FxVec2, mut free: impl FnMut(IVec2) -> bool) -> Flight {
+    let mut flight = Flight {
+        pos: pos + vel,
+        vel,
+        landed: false,
+    };
+    let mut at = pos.floor();
+    for next in line_walk(at, flight.pos.floor()) {
+        if free(next) {
             at = next;
             continue;
         }
-        collided = true;
         let dx = next.x - at.x;
         let dy = next.y - at.y;
         let vertical = IVec2 { x: at.x, y: next.y };
@@ -786,32 +793,35 @@ fn fly(unit: &mut Unit, world: &World) -> Flight {
         let mut horizontal_blocked = dx != 0;
         let mut vertical_blocked = dy != 0;
         if dx != 0 && dy != 0 {
-            if is_free(world, vertical) {
+            if free(vertical) {
                 at = vertical;
                 vertical_blocked = false;
-            } else if is_free(world, horizontal) {
+            } else if free(horizontal) {
                 at = horizontal;
                 horizontal_blocked = false;
             }
         }
         if horizontal_blocked {
-            unit.vel.x = Fx::ZERO;
+            flight.vel.x = Fx::ZERO;
         }
         if vertical_blocked {
             if dy > 0 {
-                landed = true;
+                flight.landed = true;
             } else {
-                unit.vel.y = Fx::ZERO;
+                flight.vel.y = Fx::ZERO;
             }
         }
+        flight.pos = FxVec2::from_ints(at.x, at.y);
         break;
     }
-    if collided {
-        unit.pos = FxVec2::from_ints(at.x, at.y);
-    } else {
-        unit.pos += unit.vel;
-    }
-    Flight { landed }
+    flight
+}
+
+fn fly(unit: &mut Unit, world: &World) -> bool {
+    let flight = fly_through(unit.pos, unit.vel, |cell| is_free(world, cell));
+    unit.pos = flight.pos;
+    unit.vel = flight.vel;
+    flight.landed
 }
 
 fn hurt(unit: &mut Unit, amount: i32, step: &mut UnitStep) {

@@ -12,6 +12,8 @@ const LIMITS: Record<string, { least: number; mean: number; max: number }> = {
 	partie: MATCH,
 	tour: MATCH,
 	temps: { ...MATCH, least: 6 },
+	tutoriel: MENU,
+	lecon: { ...MATCH, least: 3 },
 	tactile: MATCH
 };
 

@@ -292,16 +292,16 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | World::step Immense, repos | 0,003 ms | indicatif |
 | Game::step, partie de 4x4 unités sur Immense, pire tick | 0,343 ms | indicatif |
 | World::checksum / snapshot Immense | 0,507 / 0,961 ms | indicatif |
-| mapgen::generate Immense 1280x648 (moyenne de 64 graines, release) | 39,6 ms (maximum 49,2 ms, 51,2 ms avec Game::new), contre 22,5 ms sur l'ancienne Immense 960x540 | < 60 ms au pire |
-| mapgen::generate Moyenne 640x324 (moyenne de 64 graines, release) | 8,9 ms (maximum 13,8 ms, 14,2 ms avec Game::new) | < 15 ms au pire |
+| mapgen::generate Immense 1280x648 (64 graines, 2 et 4 joueurs, release), mesuré dans le conteneur cloud, environ 3 fois plus lent que la machine de référence | 341 ms en moyenne (95 % des cartes sous 491 ms, maximum 869 ms, 877 ms avec Game::new) ; l'ancien générateur, sans caves en profondeur, y prenait 124 ms | < 1 200 ms au pire dans ce conteneur |
+| mapgen::generate Moyenne 640x324 (64 graines, 2 et 4 joueurs, release), même conteneur | 73 ms en moyenne (95 % des cartes sous 147 ms, maximum 188 ms, 190 ms avec Game::new) | < 300 ms au pire dans ce conteneur |
 | Game::new Moyenne / Immense | 0,30 / 1,2 ms | indicatif |
 | Game::save Immense | 1,111 ms, 888 281 octets | indicatif |
 | MatchStart Immense, terrain généré / avec carte | 5 / 677 octets | indicatif |
 | Report d'un tick, sans entrée / avec bouton et commande | 14 / 16 octets | indicatif |
 | Resync Immense, partie neuve / après 10 s de jeu | 125 / 1 555 octets (473 213 / 475 030 en entier) | indicatif |
 | Connexion d'un hôte et de deux joueurs en local | 1,26 s | indicatif |
-| sandfight.wasm | 2 006 246 octets | mesuré |
-| sandfight.js et sandfight.wasm, gzip | 887 474 octets | 896 348 octets (`docs/perf-budgets.json`, +1 % toléré) |
+| sandfight.wasm | 2 205 523 octets | mesuré |
+| sandfight.js et sandfight.wasm, gzip | 970 698 octets | 980 404 octets (`docs/perf-budgets.json`, +1 % toléré) |
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
 ### Réglages graphiques et banc natif

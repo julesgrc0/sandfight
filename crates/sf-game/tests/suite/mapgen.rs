@@ -38,8 +38,8 @@ fn generation_is_deterministic_and_seeded() {
     assert_ne!(first.checksum(), other.checksum());
 }
 
-const ISLAND_CHECKSUM: u64 = 4_974_550_187_140_024_583;
-const SEA_CHECKSUM: u64 = 14_631_372_808_691_546_415;
+const ISLAND_CHECKSUM: u64 = 6_952_184_395_458_124_931;
+const SEA_CHECKSUM: u64 = 17_130_163_977_698_371_204;
 
 #[test]
 fn golden_checksum_for_a_fixed_seed() {

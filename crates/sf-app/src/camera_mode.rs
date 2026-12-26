@@ -261,6 +261,20 @@ mod tests {
     }
 
     #[test]
+    fn a_stage_held_by_hand_starts_no_glide_when_released() {
+        let mut intent = CameraIntent::default();
+        let held = TurnFacts {
+            panned: true,
+            ..own((0, 0))
+        };
+        for _ in 0..5 {
+            intent.update(held, FRAME);
+        }
+        assert_eq!(intent.update(own((0, 0)), FRAME), Tracking::Free);
+        assert!(!intent.glide_started());
+    }
+
+    #[test]
     fn own_turn_starts_with_a_glide_to_the_active_unit() {
         let mut intent = CameraIntent::default();
         assert_eq!(intent.update(own((0, 0)), FRAME), Tracking::Glide);

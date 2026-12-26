@@ -7,7 +7,7 @@ use crate::dev::sprite_view::{FrameContext, bounds, split_row, stepper};
 use crate::gfx::color;
 use crate::input::{FrameInput, Key};
 use crate::layout::Rect;
-use crate::settings_screen::scrolled;
+use crate::list_scroll::scrolled;
 use crate::theme::theme;
 use crate::ui::UiResources;
 use crate::widget_style::Emphasis;

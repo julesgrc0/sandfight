@@ -53,6 +53,7 @@ pub const ATOMIC_FALLOUT_COLUMNS: i32 = 60;
 pub const SOLID_SHOT_SCORE: i32 = 12;
 pub const MIN_ADVANCE: i32 = 10;
 pub const STAGNATION_TURNS: u32 = 2;
+pub const TUNNEL_TURNS: u32 = 4;
 pub const UNSAFE_STAY_PENALTY: i32 = 100;
 pub const ADVANCE_RANK_WEIGHT: i32 = 2;
 pub const ADVANCE_RANK_CLAMP: i32 = 60;
@@ -165,6 +166,7 @@ pub(crate) struct PlanJob {
     recent: [u32; WeaponKind::COUNT],
     wounded: bool,
     burrow: Option<TurnPlan>,
+    tunnel: Option<TurnPlan>,
     kill_score: i32,
     priorities: [i32; TRACKED_PLAYERS],
     spotted: bool,
@@ -311,6 +313,7 @@ impl PlanJob {
             recent,
             wounded: shooter.hp * 100 < environment.unit_hp * traits.low_health_percent,
             burrow: None,
+            tunnel: None,
             kill_score: kill_score(game, player),
             priorities,
             spotted,
@@ -383,6 +386,7 @@ impl PlanJob {
             candidates: Vec::new(),
             best_any: None,
             burrow: None,
+            tunnel: None,
             banned: self.banned,
         };
         let waiting = destination
@@ -396,6 +400,9 @@ impl PlanJob {
         destination.fallback = fallback;
         if let Some(burrow) = planner.burrow {
             self.burrow = Some(plan_of(destination, Some(burrow), burrow.score, false));
+        }
+        if let Some(tunnel) = planner.tunnel {
+            self.tunnel = Some(plan_of(destination, Some(tunnel), tunnel.score, false));
         }
         if let Some(escape) = planner.escape {
             self.jump = Some(plan_of(destination, Some(escape), escape.score, false));
@@ -505,8 +512,17 @@ impl PlanJob {
             || self.advancing && !self.solid() && self.advance_plan().is_none()
     }
 
+    pub fn tunnels(&self) -> bool {
+        self.tunnel.is_some() && self.jump.is_none() && !self.killing()
+    }
+
     pub fn finish(mut self) -> Vec<TurnPlan> {
         let sheltering = self.shelters();
+        if self.tunnels()
+            && let Some(plan) = self.tunnel.take()
+        {
+            return vec![plan];
+        }
         if let Some(jump) = self.jump.take() {
             return vec![self.finisher.unwrap_or(jump)];
         }
@@ -704,6 +720,7 @@ pub(crate) struct Planner<'a> {
     pub(crate) candidates: Vec<ShotPlan>,
     pub(crate) best_any: Option<ShotPlan>,
     pub(crate) burrow: Option<ShotPlan>,
+    pub(crate) tunnel: Option<ShotPlan>,
     pub(crate) banned: Banned,
 }
 
@@ -754,6 +771,16 @@ impl Planner<'_> {
         self.level.allows(weapon)
             || weapon == WeaponKind::Teleporter && (self.env.flood > 0 || self.trapped())
             || self.last_call.is_some() && weapon == WeaponKind::Grapple
+            || weapon == WeaponKind::Drill && self.entrenched()
+    }
+
+    fn entrenched(&self) -> bool {
+        self.stagnation >= TUNNEL_TURNS
+            && self.stagnation.is_multiple_of(2)
+            && self
+                .env
+                .tactics(&self.shooter)
+                .is_some_and(|tactics| !tactics.line_of_sight)
     }
 
     pub(crate) fn finish(&mut self) -> (Vec<ShotPlan>, Option<ShotPlan>) {
@@ -1292,15 +1319,18 @@ impl Planner<'_> {
     }
 
     fn plan_drill(&mut self, weapon: WeaponKind) {
-        if !self.env.drill_is_safe(&self.shooter) {
-            return;
-        }
         let plan = self.shot(
             weapon,
             self.shooter.facing,
             self.shooter.aim_degrees,
             DRILL_PLAN_SCORE,
         );
+        if self.entrenched() && self.env.tunnel_heading(&self.shooter).is_some() {
+            self.tunnel = Some(plan);
+        }
+        if !self.level.allows(weapon) || !self.env.drill_is_safe(&self.shooter) {
+            return;
+        }
         if self.stuck {
             self.keep(plan);
         } else if self.fits(&plan) {
@@ -1588,6 +1618,7 @@ pub(crate) fn shot_is_safe(game: &Game, shot: &ShotPlan) -> bool {
         candidates: Vec::new(),
         best_any: None,
         burrow: None,
+        tunnel: None,
         banned: Banned::default(),
     };
     planner.is_safe_shot(shot)
