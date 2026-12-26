@@ -17,7 +17,8 @@ const groups = [
 		pinch,
 		servedViewport,
 		tutorial,
-		slowStart
+		slowStart,
+		lostCover
 	]
 ];
 
@@ -78,6 +79,15 @@ const PORTRAIT = { width: 390, height: 844 };
 const LANDSCAPE = { width: 844, height: 390 };
 const NEARLY_SQUARE = { width: 600, height: 650 };
 const WITH_BARS = { width: 390, height: 664 };
+const BARS_GAME = { width: 996, height: 585 };
+const BARS_SCALE = 2 / 3;
+const TURNED_WITH_BARS = { width: 784, height: 331 };
+const ISLAND_SCREEN = { width: 393, height: 852 };
+const ISLAND_UPRIGHT = { width: 393, height: 671 };
+const ISLAND_LOST = { width: 725, height: 331 };
+const ISLAND_COVERED = { width: 784, height: 331 };
+const ISLAND = { left: 59 };
+const SETTLE_MS = 400;
 const ASK = 'Tournez votre appareil';
 const LOADING = 'Chargement';
 
@@ -93,6 +103,8 @@ type Probe = Window & {
 	__padReads?: number;
 	__pad?: { buttons: { pressed: boolean; touched: boolean; value: number }[]; timestamp: number };
 	__plugged?: boolean;
+	__turnedAt?: number;
+	__metas?: { at: number; cover: boolean }[];
 };
 
 type Area = { x: number; y: number; width: number; height: number };
@@ -130,6 +142,12 @@ const JUMP = { x: 787, y: 280 };
 const JUMP_AREA = { x: 763, y: 271, width: 48, height: 48 };
 const PRECISE = { x: 65, y: 112 };
 const PRECISE_AREA = { x: 27, y: 95, width: 78, height: 36 };
+const BARS_PATH_TO_JOIN = [
+	[496, 260],
+	[496, 292],
+	[496, 324]
+];
+const BARS_CODE_FIELD = { x: 498, y: 208 };
 const NOTCH = { left: 59, top: 0, right: 0, bottom: 21 };
 const NOTCHED_DPAD_AREA = {
 	...DPAD_AREA,
@@ -716,10 +734,11 @@ async function phoneKeyboard() {
 	await context.close();
 }
 
-async function uprightContext(viewport = PORTRAIT, screen = viewport) {
+async function uprightContext(viewport = PORTRAIT, screen = viewport, deviceScaleFactor = 1) {
 	const context = await browser.newContext({
 		viewport,
 		screen,
+		deviceScaleFactor,
 		hasTouch: true,
 		isMobile: true,
 		serviceWorkers: 'block'
@@ -727,6 +746,12 @@ async function uprightContext(viewport = PORTRAIT, screen = viewport) {
 	await context.addInitScript(() => {
 		delete (Element.prototype as { requestFullscreen?: unknown }).requestFullscreen;
 	});
+	await context.addInitScript(({ width, height }) => {
+		Object.defineProperties(window.screen, {
+			width: { get: () => width },
+			height: { get: () => height }
+		});
+	}, screen);
 	return context;
 }
 
@@ -797,17 +822,38 @@ async function phoneUpright() {
 }
 
 function barsPoint({ x, y }: { x: number; y: number }) {
-	return { x: WITH_BARS.width - y, y: (x * WITH_BARS.height) / LANDSCAPE.width };
+	return { x: WITH_BARS.width - y * BARS_SCALE, y: x * BARS_SCALE };
+}
+
+async function watchWidths(page: Page) {
+	await page.evaluate(() => {
+		const probe = window as Probe;
+		probe.__widths = 0;
+		new MutationObserver((records) => {
+			probe.__widths = (probe.__widths ?? 0) + records.length;
+		}).observe(document.querySelector('#canvas')!, { attributeFilter: ['width'] });
+	});
 }
 
 async function barsUpright() {
-	const context = await uprightContext(WITH_BARS, PORTRAIT);
+	const context = await uprightContext(WITH_BARS, PORTRAIT, 3);
 	const page = await context.newPage();
 	const session = await context.newCDPSession(page);
 	await loaded(page);
-	await waitForCanvas(page, 844, 390);
+	await waitForCanvas(page, BARS_GAME.width, BARS_GAME.height);
 	const size = await canvasSize(page);
-	expect('barres: canevas 844x390', size[0] === 844 && size[1] === 390, size);
+	expect(
+		'barres: canevas 996x585',
+		size[0] === BARS_GAME.width && size[1] === BARS_GAME.height,
+		size
+	);
+	const shown = await page.evaluate(() => {
+		const canvas = document.querySelector('#canvas')!;
+		const { width, height } = Element.prototype.getBoundingClientRect.call(canvas);
+		return { width, height };
+	});
+	const stretch = shown.height / shown.width / (size[0] / size[1]);
+	expect('barres: proportions du jeu gardees', Math.abs(stretch - 1) <= 0.005, shown);
 	const frame = await page.evaluate(() => {
 		const element = document.querySelector('#canvas')!.parentElement!.parentElement!;
 		const { x, y, width, height } = element.getBoundingClientRect();
@@ -818,12 +864,9 @@ async function barsUpright() {
 	);
 	expect('barres: la scene couvre la page sans bande', covers, frame);
 	await capture(page, 'barres-menu');
+	await watchWidths(page);
 	await page.evaluate(() => {
 		const probe = window as Probe;
-		probe.__widths = 0;
-		new MutationObserver((records) => {
-			probe.__widths = (probe.__widths ?? 0) + records.length;
-		}).observe(document.querySelector('#canvas')!, { attributeFilter: ['width'] });
 		const bridge = window.sandfightText!;
 		const show = bridge.show;
 		bridge.show = (fields) => {
@@ -835,11 +878,11 @@ async function barsUpright() {
 		const { x, y } = barsPoint(at);
 		await touch(page, session, x, y);
 	};
-	for (const [x, y] of PHONE_PATH_TO_JOIN) await tap({ x, y });
+	for (const [x, y] of BARS_PATH_TO_JOIN) await tap({ x, y });
 	expect('barres: deux champs sur Rejoindre', (await inputCount(page)) === 2);
 	await capture(page, 'barres-rejoindre');
 
-	await tap(CODE_FIELD);
+	await tap(BARS_CODE_FIELD);
 	const label = await focusedLabel(page);
 	expect('barres: le toucher donne le focus au champ', label === 'Code ou lien', label);
 	await page.keyboard.type('sable');
@@ -849,18 +892,45 @@ async function barsUpright() {
 	await resize(page, { width: WITH_BARS.width, height: 300 });
 	await settled(page, 700);
 	const typing = await canvasSize(page);
-	expect('barres clavier: canevas inchange', typing[0] === 844 && typing[1] === 390, typing);
+	expect(
+		'barres clavier: canevas inchange',
+		typing[0] === BARS_GAME.width && typing[1] === BARS_GAME.height,
+		typing
+	);
 	const bottom = await page.evaluate(
 		() => document.activeElement!.getBoundingClientRect().bottom
 	);
 	expect('barres clavier: champ visible', bottom <= 300, bottom);
 
+	const held = await page.evaluate(() => (window as Probe).__widths);
+	expect('barres clavier: aucun changement de largeur', held === 0, held);
 	await resize(page, PORTRAIT);
+	await waitForCanvas(page, 844, 390);
 	await settled(page, 700);
 	const full = await canvasSize(page);
 	expect('barres parties: canevas 844x390', full[0] === 844 && full[1] === 390, full);
-	const widths = await page.evaluate(() => (window as Probe).__widths);
-	expect('barres parties: aucun changement de largeur', widths === 0, widths);
+	const widths = await page.evaluate(() => (window as Probe).__widths ?? -1);
+	expect('barres parties: au plus un changement de largeur', widths <= 1, widths);
+	await page.keyboard.press('Enter');
+	await settled(page, 300);
+
+	await resize(page, WITH_BARS);
+	await waitForCanvas(page, BARS_GAME.width, BARS_GAME.height);
+	const before = await canvasSize(page);
+	expect(
+		'rotation avec barres: canevas 996x585 avant',
+		before[0] === BARS_GAME.width && before[1] === BARS_GAME.height,
+		before
+	);
+	await resize(page, TURNED_WITH_BARS);
+	expect('rotation avec barres: scene a plat', await waitTurned(page, false));
+	await waitForCanvas(page, TURNED_WITH_BARS.width, TURNED_WITH_BARS.height);
+	const lying = await canvasSize(page);
+	expect(
+		'rotation avec barres: canevas 784x331',
+		lying[0] === TURNED_WITH_BARS.width && lying[1] === TURNED_WITH_BARS.height,
+		lying
+	);
 	await context.close();
 }
 
@@ -1528,6 +1598,57 @@ async function slowStart() {
 	await touch(page, session, PHONE_PLAY.x, PHONE_PLAY.y);
 	const left = await colored(page, PHONE_PLAY_AREA, 'yellow');
 	expect('demarrage lent: un appui sur Jouer agit', lit > 4000 && left < lit / 2, [lit, left]);
+	await context.close();
+}
+
+async function lostCover() {
+	const context = await uprightContext(ISLAND_UPRIGHT, ISLAND_SCREEN, 3);
+	const page = await context.newPage();
+	await loaded(page);
+	await page.evaluate(() => {
+		const probe = window as Probe;
+		probe.__marker = true;
+		probe.__metas = [];
+		window.addEventListener('resize', () => (probe.__turnedAt ??= performance.now()), true);
+		const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!;
+		new MutationObserver(() => {
+			probe.__metas!.push({
+				at: performance.now(),
+				cover: meta.content.includes('viewport-fit=cover')
+			});
+		}).observe(meta, { attributeFilter: ['content'] });
+	});
+	const metas = () => page.evaluate(() => (window as Probe).__metas!);
+	await resize(page, ISLAND_LOST);
+	await page.waitForFunction(() => (window as Probe).__metas!.length > 0, null, {
+		timeout: 30000,
+		polling: 20
+	});
+	await notch(page, ISLAND);
+	await resize(page, ISLAND_COVERED);
+	await waitForCanvas(page, ISLAND_COVERED.width, ISLAND_COVERED.height);
+	const size = await canvasSize(page);
+	expect(
+		'ilot: canevas 784x331',
+		size[0] === ISLAND_COVERED.width && size[1] === ISLAND_COVERED.height,
+		size
+	);
+	await settled(page, 1500);
+	const turnedAt = await page.evaluate(() => (window as Probe).__turnedAt ?? 0);
+	const [first, ...others] = await metas();
+	expect('ilot: cover retire', first.cover === false, first);
+	expect('ilot: retrait apres stabilisation', first.at - turnedAt >= SETTLE_MS, first.at - turnedAt);
+	expect('ilot: cover remis', others.at(-1)?.cover === true, others);
+	const state = await page.evaluate(() => ({
+		navigations: performance.getEntriesByType('navigation').length,
+		marker: (window as Probe).__marker === true,
+		content: document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!.content
+	}));
+	expect(
+		'ilot: aucun rechargement et meta couvrante',
+		state.navigations === 1 && state.marker && state.content.includes('viewport-fit=cover'),
+		state
+	);
 	await context.close();
 }
 
