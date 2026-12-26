@@ -3058,6 +3058,9 @@ impl App {
                 && game.phase() == Phase::MatchOver
             {
                 run.match_winner = game.winner();
+                if let Some(audio) = &self.audio {
+                    audio.play(match_end_cue(run.match_winner, &run.seats));
+                }
                 return Some(ScreenEvent::MatchOver);
             }
         }
