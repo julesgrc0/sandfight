@@ -15,7 +15,8 @@ const groups = [
 		shrunkContainer,
 		pinch,
 		servedViewport,
-		tutorial
+		tutorial,
+		slowStart
 	]
 ];
 
@@ -111,6 +112,9 @@ const PHONE_PATH_TO_MATCH = [
 	[748, 30],
 	[420, 227]
 ];
+const PHONE_PLAY = { x: 422, y: 163 };
+const PHONE_PLAY_AREA = { x: 240, y: 166, width: 360, height: 20 };
+const SLOW_RATE = 6;
 const LIT = 100;
 const DPAD_AREA = { x: 28, y: 166, width: 132, height: 134 };
 const DPAD_UP = { x: 94, y: 188 };
@@ -1260,6 +1264,62 @@ async function tutorial() {
 	const paused = await differingPixels(page, before, await page.screenshot());
 	expect('tutoriel: Echap ouvre la pause', paused > 20000, paused);
 	expect('tutoriel: aucune erreur de page', errors.length === 0, errors);
+	await context.close();
+}
+
+async function drawnSizes(page: Page) {
+	return page.evaluate(() => {
+		const canvas = document.querySelector<HTMLCanvasElement>('#canvas')!;
+		const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')!;
+		const [, , width, height] = gl.getParameter(gl.VIEWPORT) as Int32Array;
+		return {
+			css: [canvas.clientWidth, canvas.clientHeight],
+			canvas: [canvas.width, canvas.height],
+			viewport: [width, height]
+		};
+	});
+}
+
+async function slowStart() {
+	const context = await browser.newContext({
+		viewport: LANDSCAPE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	await page.route('**/game/sandfight.wasm', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto(origin);
+	await page.waitForLoadState('networkidle');
+	await session.send('Emulation.setCPUThrottlingRate', { rate: SLOW_RATE });
+	await page.locator('a[href$="play"]:visible').first().tap();
+	await page.waitForFunction(() => document.fullscreenElement !== null, null, { timeout: 30000 });
+	release();
+	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
+		timeout: 90000
+	});
+	await page.waitForTimeout(3000);
+	const sizes = await drawnSizes(page);
+	expect(
+		'demarrage lent: viewport et canevas a la taille CSS',
+		[sizes.canvas, sizes.viewport].every((size) => size.join() === sizes.css.join()),
+		sizes
+	);
+	await session.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+	await page.waitForTimeout(1500);
+	const lit = await colored(page, PHONE_PLAY_AREA, 'yellow');
+	await capture(page, 'demarrage-lent');
+	await touch(page, session, PHONE_PLAY.x, PHONE_PLAY.y);
+	const left = await colored(page, PHONE_PLAY_AREA, 'yellow');
+	expect('demarrage lent: un appui sur Jouer agit', lit > 4000 && left < lit / 2, [lit, left]);
 	await context.close();
 }
 
