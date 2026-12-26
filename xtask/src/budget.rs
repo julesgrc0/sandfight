@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
@@ -11,6 +12,8 @@ pub const BUDGETS_FILE: &str = "docs/perf-budgets.json";
 #[derive(Deserialize)]
 pub struct Budgets {
     pub web_gzip_bytes: u64,
+    #[serde(default)]
+    pub instructions: BTreeMap<String, u64>,
 }
 
 pub fn read(path: &Path) -> Result<Budgets> {

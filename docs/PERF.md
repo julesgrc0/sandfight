@@ -8,7 +8,8 @@ Machine : Apple M4, release, exécution native pour la simulation et le réseau 
 
 Commandes :
 
-- `cargo run --release -p sf-game --example stress` : scénarios de stress de la simulation, tailles Moyenne et Immense (options `--size`, `--scenario`, `--ticks`, `--repeat`).
+- `cargo run --release -p sf-stress` : scénarios de stress de la simulation, tailles Moyenne et Immense (options `--size`, `--scenario`, `--ticks`, `--repeat`).
+- `cargo xtask perf check` : instructions de la préparation et de 240 ticks de chaque scénario, comparées à `docs/perf-budgets.json` (section "Instructions de la simulation").
 - `cargo xtask net-stress --real --repeat 4` : délais, blocages et débit d'une partie à 4 sous huit conditions réseau, sur le modèle en mémoire et sur la vraie pile WebRTC.
 - `cargo xtask site --release`, puis dans `web/` : `E2E_URL=<adresse du site construit> bun run test:draws` compte les appels WebGL de chaque image, et `bun run compare:images <site A> <site B>` compare deux dossiers `web/build` pixel par pixel. Vérifier que la taille de `/game/sandfight.wasm` servie est celle du dossier : le `bun run preview` de SvelteKit a déjà servi un ancien wasm.
 - Natif, à lancer par l'utilisateur (ouvre une fenêtre) : `cargo run --release -p sf-app -- --bench-graphics 20`. Il écrit `bench-graphics.json`, qui contient maintenant les appels de dessin par catégorie (monde, décor, unités, effets, particules, HUD, texte), les changements de texture et les flushs estimés, en moyenne et au maximum par variation. Les mêmes compteurs s'affichent dans l'overlay F3.
@@ -38,7 +39,7 @@ Constats : hors eau, la simulation coûte moins de 0,2 ms en moyenne même sur I
 
 ### Cellules au repos sautées
 
-Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, ancien (a2f633a) et nouveau binaire alternés 3 fois, meilleur des 3 passages, ms par tick (`stress --size <carte> --scenario <scénario> --repeat 1`). Les deux versions donnent la même somme de contrôle sur les douze lignes. Les lignes Apple M4 ci-dessus datent d'avant ce changement et restent à refaire.
+Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, ancien (a2f633a) et nouveau binaire alternés 3 fois, meilleur des 3 passages, ms par tick (`sf-stress --size <carte> --scenario <scénario> --repeat 1`). Les deux versions donnent la même somme de contrôle sur les douze lignes. Les lignes Apple M4 ci-dessus datent d'avant ce changement et restent à refaire.
 
 | Scénario | Carte | Moy. avant | Moy. après | Gain | p99 avant / après | Max avant / après |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -195,6 +196,30 @@ Travail du processeur par image, partie de 4 bots sur Immense pendant 12 s, grai
 
 Mesuré sur une machine virtuelle Linux avec `cargo run --release -p sf-profile --features profile --example cost` (compilé pour emscripten et lancé avec node pour la colonne Web) et des enregistrements de `cargo xtask profile record`. La version publiée ne contient aucun point de mesure.
 
+### Du geste à l'image
+
+`image.reaction` va de l'instant d'un appui (`event.timeStamp` de `keydown`, `mousedown`, `touchstart`) à la fin du dessin de la première image qui a joué un tick ensuite. `image.recul` est le retard que l'interpolation ajoute à l'écran : `(1 - alpha) x 16,7 ms`, nul sans interpolation. Les deux n'existent que dans les constructions de développement ou `--features profile` ; en natif, seul le recul est mesuré.
+
+Calage : un rythme exact (1/30, 1/60, 1/120 ou 1/240 s) est pris quand la durée moyenne des images en est à moins de 0,4 ms, et gardé tant qu'elle reste à moins de 1,2 ms : une image perdue ne le fait pas lâcher. Tant qu'il est pris, le temps avance par pas entiers de ce rythme, l'accumulateur est aligné sur un multiple du rythme (au plus un tick) et `alpha` vise le tick à venir, quelle que soit la phase à laquelle le rythme a été trouvé ; le reste est rendu plus tard par un pas de plus. Hors de ces rythmes, rien ne change.
+
+`cargo xtask profile record --web --size Moyenne --seconds 20 --preset <p>`, partie de bots, 3 passages alternés par version, construction avant contre construction après. Moyennes en ms, `réaction + recul` passage par passage.
+
+| écran du banc | préréglage | avant | après |
+|---|---|---|---|
+| 640x360, 60 images/s | Qualité | 21,6 ; 16,8 ; 23,4 (moyenne 20,6) | 11,1 ; 14,1 ; 11,4 (moyenne 12,2, soit -41 %) |
+| 640x360, 60 images/s | Équilibré | 10,3 ; 10,2 ; 10,3 | 10,7 ; 10,6 ; 9,9 |
+| 1280x720, 51 à 58 images/s | Qualité | 20,8 ; 18,8 ; 19,5 (moyenne 19,7) | 14,1 ; 13,4 ; 18,8 (moyenne 15,4, soit -22 %) |
+| 1280x720, 51 à 55 images/s | Équilibré | 10,2 ; 11,0 ; 11,4 | 11,3 ; 11,4 ; 11,6 |
+
+En 1280x720, le rendu logiciel du banc ne tient pas 60 images/s : le rythme n'est reconnu que par moments et le gain varie d'un passage à l'autre. En Qualité avant calage, le recul dépend de la phase de l'accumulateur au début de la partie, entre 0 et 16,7 ms (6,6 à 13,4 ms en 640x360 sur ces passages) ; après, il reste entre 0,9 et 1,8 ms en 640x360 et entre 2,8 et 7,4 ms en 1280x720. En Équilibré, sans interpolation, l'écart reste dans la dispersion du banc.
+
+La mesure s'arrête à la fin du dessin : elle ne voit ni la composition du navigateur, ni l'affichage, ni la dalle. Pour le mesurer sur un Mac ou un téléphone :
+
+1. choisir le préréglage, afficher F3 et noter les deux ;
+2. filmer à 240 images/s, l'écran et le doigt dans le cadre ;
+3. compter les images entre le contact et le premier changement à l'écran (1 image = 4,17 ms) ;
+4. refaire 10 essais et garder la médiane, avec le préréglage noté.
+
 ### Boucles de développement
 
 Machine virtuelle Linux à 4 coeurs de 2,3 GHz (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, compilation comprise. "Avant" est main à ab26746. Avant et après sont mesurés en alternance, la même nuit, médiane de 3 passages (un seul pour l'espace neuf d'avant). La modification est une ligne en tête de `battle_frame` (`sf-app`), `visit` (`sf-sim`) ou `Game::step` (`sf-game`), des fonctions au coeur de leur crate.
@@ -259,6 +284,25 @@ Relevé sur GitHub, dépôt public (Linux à 4 coeurs), caches chauds. "Avant" :
 - Caches froids, après un changement de dépendances ou de profil : `linux` 310 s, web 165 à 270 s.
 - Dépôt public : minutes gratuites. Dépôt privé : machines Linux à 2 coeurs, minute à 0,006 $ sous Linux, 0,010 $ sous Windows et 0,062 $ sous macOS. Les 12 $ mensuels du forfait Free couvrent alors une bonne centaine de poussées, passages du lundi compris, contre 21 avant.
 
+### Instructions de la simulation
+
+`cargo xtask perf check` compte sous cachegrind les instructions de `sf-stress` (release, compilation non incrémentale) : carte Moyenne, graine 1, un passage. `preparation` est la carte, le départ d'une partie de bots et son premier tick ; chaque scénario compte 240 ticks moins un passage d'un tick du même scénario. `GLIBC_TUNABLES` retire les variantes AVX-512, AVX2, ERMS, FSRM et BMI2 de la glibc, pour que le compte dépende peu du processeur. Linux et valgrind seulement. Ce sont des instructions, pas des temps : ni les défauts de cache ni le parallélisme ne se voient.
+
+| Compte | Budget (instructions) |
+| --- | --- |
+| preparation | 702 243 633 |
+| explosions | 541 931 996 |
+| deluge | 2 743 808 979 |
+| reactions | 57 731 518 |
+| avions | 98 975 207 |
+| partie | 41 628 342 |
+| tout | 3 309 901 113 |
+
+- La commande échoue au-delà de 2 % d'un budget et invite à le baisser en dessous de 2 % ; `--update` réécrit les budgets.
+- Quatre passages, dont un pendant une compilation : écart d'au plus 0,03 % (`partie`, le plus petit compte ; la mise en texte des temps mesurés par `sf-stress` varie), moins de 0,01 % pour les autres.
+- La même commande vérifie la taille gzip quand `target/web-dist` existe.
+- Durée sur la machine virtuelle Linux 4 coeurs, d'autres travaux en cours : 28 s à chaud, 99 s avec un dossier de compilation vide (compilation de xtask comprise, `CARGO_BUILD_JOBS=2`). La CI la lance dans le job `linux` après `cargo xtask ci`.
+
 ### Bots : coût d'un appel
 
 Machine : Intel Xeon 2,30 GHz, 4 coeurs, 16 Gio, Linux 6.18, natif en release, au repos (charge inférieure à 1). Scénario : 16 parties sur Immense, 4 joueurs de 4 unités, 40 tours au plus, caisses fréquentes, mort subite au tour 4 ou 20, eau, lave, acide, sable, clones, bombes atomiques, retraite de 10 s ; 323 963 appels de `Bot::input` par passe, deux passes.
@@ -300,8 +344,8 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | Report d'un tick, sans entrée / avec bouton et commande | 14 / 16 octets | indicatif |
 | Resync Immense, partie neuve / après 10 s de jeu | 125 / 1 555 octets (473 213 / 475 030 en entier) | indicatif |
 | Connexion d'un hôte et de deux joueurs en local | 1,26 s | indicatif |
-| sandfight.wasm | 2 205 523 octets | mesuré |
-| sandfight.js et sandfight.wasm, gzip | 970 698 octets | 980 404 octets (`docs/perf-budgets.json`, +1 % toléré) |
+| sandfight.wasm | 1 814 171 octets | mesuré |
+| sandfight.js et sandfight.wasm, gzip | 808 131 octets | 816 212 octets (`docs/perf-budgets.json`, +1 % toléré) |
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
 ### Réglages graphiques et banc natif
@@ -339,6 +383,33 @@ Mesures du 2026-12-15, après le ressort de suivi de la caméra et Animations ac
 Vérifications automatiques du même banc : la somme de contrôle du monde au tick 600 est identique pour toutes les parties du banc (préréglages, modes et variantes), et un test d'intégration (crates/sf-app/src/suite/determinism.rs) montre le même monde pour des pas d'image de 1/30 à 1/240 s. Les fondus et animations durent la même chose à 30 et 144 images/s à 1 % près (zoom de caméra 0,118 s contre 0,115 s, traînée de barre 1,661 s contre 1,669 s). Caméra : avec le ressort amorti et la vitesse plafonnée, le pas maximal par image tombe à 0,8 à 1,8 px en mode libre, 4,4 px à 111 images/s, 8,5 px à 57 images/s et 16,5 px à 29 images/s (contre 41 à 82 px avant). Le compteur de sauts (pas supérieur à 4 px et à 3 fois la vitesse médiane) monte à 97 à 286 en mode limite : la caméra est immobile la plupart du temps, la vitesse médiane est quasi nulle et le plancher de 4 px est franchi par tout déplacement normal à basse cadence ; seul le pas maximal reste significatif. Sans animations, la caméra se téléporte sur sa cible (184 px, comportement voulu).
 
 Sections détaillées de la version précédente, en résumé : génération de carte et lancement d'une partie (Immense 41,5 ms en moyenne, 46,3 ms au pire, budget 60 ms ; Moyenne 9,4 ms contre 20 ms), simulation au repos (0,006 à 0,017 ms par tick, aucun chunk éveillé), décor de l'île (Scenery::advance 0,0002 ms en moyenne ; paroi des grottes environ +0,46 ms par envoi entier), fond animé du menu (0,043 ms par tick en moyenne), bots en 1 contre 1 (morts de leur propre fait de 15 % à 1,6 %, bot_plan_turn Fort 4,92 ms), audit Lighthouse du site (scores de 100 hors performance mobile). Les détails complets sont dans l'historique git de ce fichier.
+
+### Taille du bundle web
+
+Machine virtuelle Linux à 4 coeurs. Taille : sandfight.js et sandfight.wasm en gzip. Ticks : moyenne géométrique des 12 scénarios de stress en wasm sous Node. Image : médiane d'une image de `partie` Moyenne dans Chromium. Sommes de contrôle identiques entre natif et wasm pour toutes les variantes.
+
+Variantes comparées, mesures du commit 840c4f9 :
+
+| Variante | gzip | Ticks | Carte Immense | Image |
+| --- | --- | --- | --- | --- |
+| départ (840c4f9) | 888 495 | référence | 152 ms | 0,57 à 0,66 ms |
+| tout en taille, sf-game en "s", LTO fat, lien -Oz | 620 818 | +4 à +20 % selon le scénario | 229 ms | non mesurée |
+| idem, simulation et dépendances en 3 | 659 218 | +5,7 % | 162 ms (sf-game en 3) | non mesurée |
+| LTO thin, simulation en 3, interface en "z", lien -O3 | 704 916 | +0,3 % | non mesurée | 0,66 à 0,74 ms |
+| retenue : idem, interface en "s" | 724 830 | +0,3 % | non mesurée | 0,66 à 0,78 ms (même série : départ 0,64 à 0,66 ms) |
+| tout en 3, raylib réduit, Closure | 794 535 | non mesurés | non mesurée | 0,58 ms |
+
+Variante retenue sur la base c16df83 (avec le tutoriel). La taille est celle de la version publiée ; l'image vient de `cargo xtask profile record --web --size moyenne --seconds 12` (construction avec mesures, préréglage Équilibré), 3 passages alternés.
+
+| Mesure | Avant | Après |
+| --- | --- | --- |
+| gzip | 970 698 octets | 807 644 octets |
+| sandfight.wasm | 2 205 523 octets | 1 813 835 octets |
+| image, médiane | 0,91 à 0,93 ms | 0,93 à 0,95 ms |
+
+Avec la mesure du geste, le calage, la lecture sur événement et les sons à la demande : 808 131 octets en gzip, 1 814 171 octets de wasm.
+
+Retraits essayés, chacun de moins de 5 Ko : emmalloc 2,7 Ko et réglages décodés par une seule voie serde 0,7 Ko, abandonnés ; options gestes, PNG et TTF 1,3 Ko, dont seuls PNG et TTF sont retirés.
 
 ## Objectifs d'amélioration
 

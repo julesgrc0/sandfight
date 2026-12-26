@@ -4,11 +4,12 @@ import { chromium, type CDPSession, type Page } from 'playwright';
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
 
 const groups = [
-	[desktopWheel, phoneKeyboard, phoneUpright, barsUpright],
+	[desktopWheel, phoneKeyboard, phoneUpright, barsUpright, gamepad],
 	[phoneLifts, padUpright, desktopRelease, desktop, nearlySquare],
 	[
 		diagnosticMode,
 		arrival,
+		arrivalMatch,
 		phone,
 		desktopFields,
 		leftFullscreen,
@@ -98,6 +99,10 @@ type Probe = Window & {
 	__resizes?: number;
 	__moves?: boolean[];
 	__lifted?: string[];
+	__viewport?: number[];
+	__padReads?: number;
+	__pad?: { buttons: { pressed: boolean; touched: boolean; value: number }[]; timestamp: number };
+	__plugged?: boolean;
 	__turnedAt?: number;
 	__metas?: { at: number; cover: boolean }[];
 };
@@ -168,6 +173,9 @@ const DESKTOP_PATH_TO_LESSON = [
 const LESSON_VIEWPORT = { width: 960, height: 600 };
 const TERRAIN_AREA = { x: 490, y: 230, width: 370, height: 250 };
 const DRAG_FROM = { x: 910, y: 350 };
+const MENU_PANEL = { x: 440, y: 230, width: 400, height: 260 };
+const PAD_CROSS = 0;
+const PAD_DOWN = 13;
 const DRAG_TO = { x: 910, y: 250 };
 const OUTSIDE = { x: 930, y: 560 };
 const MOVE_AFTER = { x: 910, y: 300 };
@@ -495,6 +503,104 @@ async function touch(page: Page, session: CDPSession, x: number, y: number) {
 	await settled(page, 150);
 	await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 	await settled(page, 900);
+}
+
+function fakeGamepad(plugged: boolean) {
+	const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+	const pad = {
+		id: 'manette e2e',
+		index: 0,
+		connected: true,
+		mapping: 'standard',
+		axes: [0, 0, 0, 0],
+		buttons,
+		timestamp: 0
+	};
+	const probe = window as Probe;
+	probe.__padReads = 0;
+	probe.__pad = pad;
+	probe.__plugged = plugged;
+	navigator.getGamepads = () => {
+		probe.__padReads = (probe.__padReads ?? 0) + 1;
+		return [probe.__plugged ? (pad as unknown as Gamepad) : null];
+	};
+}
+
+async function plugGamepad(page: Page, plugged: boolean) {
+	await page.evaluate((connected) => {
+		const probe = window as Probe;
+		probe.__plugged = connected;
+		const event = new Event(connected ? 'gamepadconnected' : 'gamepaddisconnected');
+		Object.defineProperty(event, 'gamepad', { value: probe.__pad });
+		window.dispatchEvent(event);
+	}, plugged);
+	await settled(page, 500);
+}
+
+async function padButton(page: Page, index: number, pressed: boolean) {
+	await page.evaluate(
+		([button, down]) => {
+			const pad = (window as Probe).__pad!;
+			const value = down ? 1 : 0;
+			pad.buttons[Number(button)] = { pressed: Boolean(down), touched: Boolean(down), value };
+			pad.timestamp += 1;
+		},
+		[index, pressed ? 1 : 0]
+	);
+	await settled(page, pressed ? 200 : 900);
+}
+
+async function padReadsOver(page: Page, frames: number): Promise<number> {
+	return page.evaluate(async (count) => {
+		const probe = window as Probe;
+		const before = probe.__padReads ?? 0;
+		for (let frame = 0; frame < count; frame += 1) {
+			await new Promise((resolve) => requestAnimationFrame(resolve));
+		}
+		return (probe.__padReads ?? 0) - before;
+	}, frames);
+}
+
+async function gamepad() {
+	for (const already of [false, true]) {
+		const label = already ? 'manette deja branchee' : 'manette';
+		const context = await browser.newContext({
+			viewport: { width: 1280, height: 720 },
+			serviceWorkers: 'block'
+		});
+		await context.addInitScript(fakeGamepad, already);
+		const page = await context.newPage();
+		const errors: string[] = [];
+		page.on('pageerror', (error) => errors.push(error.message));
+		await loaded(page);
+		if (!already) {
+			await padReadsOver(page, 60);
+			const idle = await page.evaluate(() => (window as Probe).__padReads ?? 0);
+			expect(`${label}: sans manette, 2 lectures au plus`, idle <= 2, idle);
+		}
+		const panel = () => page.screenshot({ clip: MENU_PANEL });
+		const menu = await panel();
+		await plugGamepad(page, true);
+		for (let press = 0; press < 2; press += 1) {
+			await padButton(page, PAD_CROSS, true);
+			await padButton(page, PAD_CROSS, false);
+		}
+		const opened = await differingPixels(page, menu, await panel());
+		expect(`${label}: Croix change l'ecran du menu`, opened > 5000, opened);
+		const rest = await panel();
+		await padButton(page, PAD_DOWN, true);
+		const moved = await differingPixels(page, rest, await panel());
+		expect(`${label}: la croix directionnelle deplace le choix`, moved > 1000, moved);
+		await plugGamepad(page, false);
+		const reads = await padReadsOver(page, 60);
+		expect(`${label}: debranchee, plus de lecture`, reads === 0, reads);
+		const released = await panel();
+		await settled(page, 900);
+		const repeated = await differingPixels(page, released, await panel());
+		expect(`${label}: debranchee, aucune touche tenue`, repeated === 0, repeated);
+		expect(`${label}: aucune erreur de page`, errors.length === 0, errors);
+		await context.close();
+	}
 }
 
 async function loaded(page: Page, path = '/play') {
@@ -836,10 +942,7 @@ async function padUpright() {
 	page.on('pageerror', (error) => errors.push(error.message));
 	const session = await context.newCDPSession(page);
 	await loaded(page);
-	for (const [x, y] of PHONE_PATH_TO_MATCH) {
-		const at = uprightPoint({ x, y });
-		await touch(page, session, at.x, at.y);
-	}
+	await startMatch(page, session, 'debout croix');
 	const dpad = uprightArea(DPAD_AREA);
 	const preciseArea = uprightArea(PRECISE_AREA);
 	const yellows = async () => [
@@ -847,11 +950,10 @@ async function padUpright() {
 		await colored(page, preciseArea, 'yellow')
 	];
 
-	expect('debout croix: manette affichee', await padShown(page, dpad));
 	await capture(page, 'portrait-partie');
 	const rest = await yellows();
 	const precise = await colored(page, preciseArea, 'white');
-	expect('debout: Precis affiche', precise > 40, precise);
+	expect('debout: Precis affiche', precise > 200, precise);
 	await hold(page, session, [uprightPoint(DPAD_UP), uprightPoint(PRECISE)]);
 	const both = await yellows();
 	expect('debout deux doigts: tenus', both[0] > 200 && both[1] > 200, both);
@@ -900,6 +1002,67 @@ async function arrival() {
 	}
 }
 
+function screenViewport() {
+	const draw = WebGL2RenderingContext.prototype.viewport;
+	WebGL2RenderingContext.prototype.viewport = function (x, y, width, height) {
+		if (!this.getParameter(this.FRAMEBUFFER_BINDING)) (window as Probe).__viewport = [width, height];
+		draw.call(this, x, y, width, height);
+	};
+}
+
+async function drawnSize(page: Page, width: number, height: number, label: string) {
+	await page
+		.waitForFunction(
+			([w, h]) => (window as Probe).__viewport?.join() === `${w},${h}`,
+			[width, height],
+			{ timeout: 10000 }
+		)
+		.catch(() => {});
+	const drawn = await page.evaluate(() => (window as Probe).__viewport);
+	expect(
+		`${label}: zone de dessin ${width}x${height}`,
+		drawn?.[0] === width && drawn[1] === height,
+		drawn
+	);
+}
+
+async function arrivalMatch() {
+	for (const [viewport, label] of [
+		[LANDSCAPE, 'lien couche'],
+		[PORTRAIT, 'lien debout']
+	] as const) {
+		const context = await browser.newContext({
+			viewport,
+			hasTouch: true,
+			isMobile: true,
+			serviceWorkers: 'block'
+		});
+		await context.addInitScript(screenViewport);
+		const page = await context.newPage();
+		const session = await context.newCDPSession(page);
+		await page.goto(origin);
+		await page.waitForLoadState('networkidle');
+		await page.locator('a[href$="play"]:visible').first().tap();
+		await page.waitForSelector('#canvas', { state: 'attached' });
+		await page.waitForFunction(() => document.querySelector('progress') === null, null, {
+			timeout: 90000
+		});
+		await settled(page, 1500);
+		const fullscreen = await page.evaluate(() => document.fullscreenElement !== null);
+		expect(`${label}: plein ecran`, fullscreen);
+		await drawnSize(page, 844, 390, label);
+		await startMatch(page, session, label);
+		if (viewport === LANDSCAPE) {
+			await resize(page, { width: 700, height: 390 });
+			await waitForCanvas(page, 700, 390);
+			const size = await canvasSize(page);
+			expect(`${label} sorti: canevas 700x390`, size[0] === 700 && size[1] === 390, size);
+			await drawnSize(page, 700, 390, `${label} sorti`);
+		}
+		await context.close();
+	}
+}
+
 function webKitTouchEvent() {
 	const Native = window.TouchEvent;
 	window.TouchEvent = class extends Native {
@@ -936,13 +1099,29 @@ async function colored(page: Page, area: Area, wanted: 'white' | 'yellow'): Prom
 	);
 }
 
-async function padShown(page: Page, area: Area) {
-	const until = Date.now() + 120000;
+async function matchStarted(page: Page, place = (area: Area) => area): Promise<boolean> {
+	const until = Date.now() + 60000;
 	while (Date.now() < until) {
-		if ((await colored(page, area, 'white')) > 600) return true;
-		await page.waitForTimeout(1000);
+		const pad = await colored(page, place(DPAD_AREA), 'white');
+		const precise = await colored(page, place(PRECISE_AREA), 'white');
+		if (pad > 600 && precise > 200) return true;
+		await settled(page, 1000);
 	}
 	return false;
+}
+
+async function startMatch(page: Page, session: CDPSession, label: string) {
+	const upright = await turned(page);
+	for (const [x, y] of PHONE_PATH_TO_MATCH) {
+		const at = upright ? uprightPoint({ x, y }) : { x, y };
+		await touch(page, session, at.x, at.y);
+	}
+	const started = await matchStarted(page, upright ? uprightArea : undefined);
+	expect(`${label}: partie demarree`, started);
+	if (!started) {
+		await capture(page, `${label}-sans-partie`);
+		throw new Error(`${label}: partie non demarree`);
+	}
 }
 
 async function hold(page: Page, session: CDPSession, points: { x: number; y: number }[]) {
@@ -993,9 +1172,7 @@ async function phoneLifts() {
 			);
 		}
 	});
-	for (const [x, y] of PHONE_PATH_TO_MATCH) await touch(page, session, x, y);
-
-	expect('croix: manette affichee', await padShown(page, DPAD_AREA));
+	await startMatch(page, session, 'croix');
 	const rest = [
 		await colored(page, DPAD_AREA, 'yellow'),
 		await colored(page, PRECISE_AREA, 'yellow')
@@ -1007,9 +1184,8 @@ async function phoneLifts() {
 	const cancelled = await colored(page, DPAD_AREA, 'yellow');
 	expect('croix: relachee apres touchcancel', cancelled - rest[0] < LIT, [rest[0], cancelled]);
 
-	expect('deux doigts: manette affichee', await padShown(page, DPAD_AREA));
 	const precise = await colored(page, PRECISE_AREA, 'white');
-	expect('deux doigts: Precis affiche', precise > 40, precise);
+	expect('deux doigts: Precis affiche', precise > 200, precise);
 	await hold(page, session, [DPAD_UP, PRECISE]);
 	const both = [
 		await colored(page, DPAD_AREA, 'yellow'),
@@ -1056,8 +1232,7 @@ async function diagnosticMode() {
 
 	await loaded(page, '/play?diag');
 	expect('diagnostic: calque present', (await page.locator('[data-diagnostic]').count()) === 1);
-	for (const [x, y] of PHONE_PATH_TO_MATCH) await touch(page, session, x, y);
-	expect('diagnostic: manette affichee', await padShown(page, DPAD_AREA));
+	await startMatch(page, session, 'diagnostic');
 	await hold(page, session, [JUMP]);
 	const pressed = await colored(page, JUMP_AREA, 'yellow');
 	await lift(page, session, 'touchEnd');
@@ -1479,7 +1654,14 @@ async function lostCover() {
 
 for (const scenario of selected) {
 	const start = Date.now();
-	await scenario();
+	try {
+		await scenario();
+	} catch (error) {
+		const message = error instanceof Error ? error.message : String(error);
+		failures.push(`${scenario.name}: ${message}`);
+		console.log(`ECHEC ${scenario.name}: ${message}`);
+		for (const context of browser.contexts()) await context.close();
+	}
 	console.log(`${scenario.name} : ${((Date.now() - start) / 1000).toFixed(1)} s`);
 }
 

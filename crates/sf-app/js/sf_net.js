@@ -445,6 +445,102 @@ addToLibrary({
     return taken.length;
   },
 
+  $SFGESTES: {
+    pending: [],
+    watched: false,
+    limit: 8,
+    remember(event) {
+      SFGESTES.pending.push(event.timeStamp);
+      SFGESTES.pending.splice(0, SFGESTES.pending.length - SFGESTES.limit);
+    },
+    watch() {
+      if (SFGESTES.watched) {
+        return;
+      }
+      SFGESTES.watched = true;
+      for (const type of ['keydown', 'mousedown', 'touchstart']) {
+        window.addEventListener(type, (event) => SFGESTES.remember(event), { capture: true, passive: true });
+      }
+    },
+  },
+
+  sf_input_ages__deps: ['$SFGESTES'],
+  sf_input_ages__sig: 'ipi',
+  sf_input_ages: (ages, capacity) => {
+    SFGESTES.watch();
+    const now = performance.now();
+    const taken = SFGESTES.pending.splice(0).slice(-capacity);
+    taken.forEach((stamp, index) => {
+      HEAPF64[(ages >> 3) + index] = now - stamp;
+    });
+    return taken.length;
+  },
+
+  $SFCANVAS: {
+    canvas: null,
+    size: null,
+    watch() {
+      const canvas = Module['canvas'];
+      if (!canvas || SFCANVAS.canvas === canvas) {
+        return;
+      }
+      SFCANVAS.canvas = canvas;
+      const bounds = canvas.getBoundingClientRect();
+      SFCANVAS.size = [bounds.width, bounds.height];
+      new ResizeObserver((entries) => {
+        const box = entries[entries.length - 1].contentRect;
+        SFCANVAS.size = [box.width, box.height];
+      }).observe(canvas);
+    },
+  },
+
+  sf_canvas_size__deps: ['$SFCANVAS'],
+  sf_canvas_size__sig: 'ip',
+  sf_canvas_size: (size) => {
+    SFCANVAS.watch();
+    if (!SFCANVAS.size) {
+      return 0;
+    }
+    HEAPF64.set(SFCANVAS.size, size >> 3);
+    return 1;
+  },
+
+  $SFPADS: {
+    known: new Set(),
+    watched: false,
+    watch() {
+      if (SFPADS.watched) {
+        return;
+      }
+      SFPADS.watched = true;
+      window.addEventListener('gamepadconnected', (event) => SFPADS.known.add(event.gamepad.index));
+      window.addEventListener('gamepaddisconnected', (event) => SFPADS.known.delete(event.gamepad.index));
+      try {
+        for (const pad of navigator.getGamepads()) {
+          if (pad) {
+            SFPADS.known.add(pad.index);
+          }
+        }
+      } catch (error) {
+        return;
+      }
+    },
+  },
+
+  emscripten_sample_gamepad_data__deps: ['$SFPADS', '$JSEvents'],
+  emscripten_sample_gamepad_data: () => {
+    SFPADS.watch();
+    try {
+      if (navigator.getGamepads) {
+        JSEvents.lastGamepadState = SFPADS.known.size ? navigator.getGamepads() : [];
+        return JSEvents.lastGamepadState ? 0 : -1;
+      }
+    } catch (error) {
+      navigator.getGamepads = null;
+    }
+    return -1;
+  },
+
   sf_safe_insets__sig: 'vp',
   sf_safe_insets: (sides) => {
     const measured = window.sandfightSafeArea ? window.sandfightSafeArea() : [];

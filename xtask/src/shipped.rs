@@ -13,8 +13,10 @@ const DEV_MARKS: [(&str, &str); 8] = [
     ("Fête nationale", "crates/sf-app/src/dev/playground.rs"),
     ("simulation.tick", "crates/sf-profile/src/catalogue.rs"),
     ("sandfight-profil", "crates/sf-profile/src/recording.rs"),
-    ("sf_profile_save", "crates/sf-app/js/sf_net.js"),
+    ("application/octet-stream", "crates/sf-app/js/sf_net.js"),
 ];
+
+const PAGE_BRIDGE: [&str; 3] = ["sandfightText", "sandfightSafeArea", "sandfightHardware"];
 
 fn refuse(name: &str, contents: &[u8]) -> Result<()> {
     let text = String::from_utf8_lossy(contents);
@@ -30,6 +32,26 @@ fn refuse(name: &str, contents: &[u8]) -> Result<()> {
         );
     }
     Ok(())
+}
+
+fn missing_bridge(name: &str, contents: &[u8]) -> Result<()> {
+    let text = String::from_utf8_lossy(contents);
+    let missing: Vec<&str> = PAGE_BRIDGE
+        .into_iter()
+        .filter(|shared| !text.contains(shared))
+        .collect();
+    if !missing.is_empty() {
+        bail!(
+            "{name} a perdu des noms partagés avec la page : {}",
+            missing.join(", ")
+        );
+    }
+    Ok(())
+}
+
+pub fn require_page_bridge(path: &Path) -> Result<()> {
+    let contents = std::fs::read(path).with_context(|| format!("lecture de {}", path.display()))?;
+    missing_bridge(&path.display().to_string(), &contents)
 }
 
 pub fn refuse_dev_tools(path: &Path) -> Result<()> {
@@ -62,6 +84,28 @@ mod tests {
         for (mark, source) in DEV_MARKS {
             let text = std::fs::read_to_string(workspace_root().join(source)).expect(source);
             assert!(text.contains(mark), "{source} no longer contains {mark}");
+        }
+    }
+
+    #[test]
+    fn a_page_bridge_with_every_shared_name_is_accepted() {
+        let contents = "window.sandfightText.show();window.sandfightSafeArea();window.sandfightHardware.keyboard";
+        assert!(missing_bridge("sandfight.js", contents.as_bytes()).is_ok());
+    }
+
+    #[test]
+    fn a_renamed_bridge_name_is_refused_by_name() {
+        for name in PAGE_BRIDGE {
+            let contents: String = PAGE_BRIDGE
+                .iter()
+                .filter(|other| **other != name)
+                .map(|other| format!("window.{other};"))
+                .collect();
+            let error = missing_bridge("sandfight.js", contents.as_bytes()).unwrap_err();
+            assert_eq!(
+                error.to_string(),
+                format!("sandfight.js a perdu des noms partagés avec la page : {name}")
+            );
         }
     }
 }

@@ -10,6 +10,8 @@ const IDLE: [&str; 2] = ["image.attente", "reseau.simules"];
 const VOLUME_UNITS: [&str; 3] = ["cellules", "colonnes", "octets"];
 const VOLUME_KEYS: [&str; 2] = ["image.ticks_joues", "simulation.ticks_prevus"];
 const TICK_MARK: &str = "simulation.numero";
+const REACTION: &str = "image.reaction";
+const LAG: &str = "image.recul";
 
 const WORST_CALLS: usize = 8;
 const WORST_FRAMES: usize = 5;
@@ -41,6 +43,14 @@ pub struct Report {
     pub findings: Vec<Finding>,
     pub intervals: Vec<IntervalRow>,
     pub levels: Vec<Level>,
+    pub gesture: Option<Gesture>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Gesture {
+    pub count: usize,
+    pub reaction: Stats,
+    pub lag_mean_ns: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
@@ -808,6 +818,29 @@ fn levels(recording: &Recording, timeline: &Timeline) -> Vec<Level> {
         .collect()
 }
 
+fn gesture(recording: &Recording, timeline: &Timeline) -> Option<Gesture> {
+    let durations: Vec<u64> = timeline
+        .intervals
+        .iter()
+        .filter(|interval| key_of(recording, interval.name) == REACTION)
+        .map(|interval| interval.duration_ns)
+        .collect();
+    if durations.is_empty() {
+        return None;
+    }
+    let lags: Vec<u64> = timeline
+        .samples
+        .iter()
+        .filter(|sample| key_of(recording, sample.name) == LAG)
+        .map(|sample| u64::from(sample.value) * 1_000)
+        .collect();
+    Some(Gesture {
+        count: durations.len(),
+        lag_mean_ns: Stats::of(lags).mean_ns,
+        reaction: Stats::of(durations),
+    })
+}
+
 impl Report {
     pub fn of(recording: &Recording, timeline: &Timeline) -> Report {
         let frames = timeline.frames.len();
@@ -852,6 +885,7 @@ impl Report {
         report.worst_frames = worst_frames(recording, timeline, &items);
         report.findings = findings(&items, frames, total_work_ns);
         report.items = items;
+        report.gesture = gesture(recording, timeline);
         report
     }
 }
