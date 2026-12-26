@@ -8,7 +8,8 @@ Machine : Apple M4, release, exécution native pour la simulation et le réseau 
 
 Commandes :
 
-- `cargo run --release -p sf-game --example stress` : scénarios de stress de la simulation, tailles Moyenne et Immense (options `--size`, `--scenario`, `--ticks`, `--repeat`).
+- `cargo run --release -p sf-stress` : scénarios de stress de la simulation, tailles Moyenne et Immense (options `--size`, `--scenario`, `--ticks`, `--repeat`).
+- `cargo xtask perf check` : instructions de la préparation et de 240 ticks de chaque scénario, comparées à `docs/perf-budgets.json` (section "Instructions de la simulation").
 - `cargo xtask net-stress --real --repeat 4` : délais, blocages et débit d'une partie à 4 sous huit conditions réseau, sur le modèle en mémoire et sur la vraie pile WebRTC.
 - `cargo xtask site --release`, puis dans `web/` : `E2E_URL=<adresse du site construit> bun run test:draws` compte les appels WebGL de chaque image, et `bun run compare:images <site A> <site B>` compare deux dossiers `web/build` pixel par pixel. Vérifier que la taille de `/game/sandfight.wasm` servie est celle du dossier : le `bun run preview` de SvelteKit a déjà servi un ancien wasm.
 - Natif, à lancer par l'utilisateur (ouvre une fenêtre) : `cargo run --release -p sf-app -- --bench-graphics 20`. Il écrit `bench-graphics.json`, qui contient maintenant les appels de dessin par catégorie (monde, décor, unités, effets, particules, HUD, texte), les changements de texture et les flushs estimés, en moyenne et au maximum par variation. Les mêmes compteurs s'affichent dans l'overlay F3.
@@ -38,7 +39,7 @@ Constats : hors eau, la simulation coûte moins de 0,2 ms en moyenne même sur I
 
 ### Cellules au repos sautées
 
-Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, ancien (a2f633a) et nouveau binaire alternés 3 fois, meilleur des 3 passages, ms par tick (`stress --size <carte> --scenario <scénario> --repeat 1`). Les deux versions donnent la même somme de contrôle sur les douze lignes. Les lignes Apple M4 ci-dessus datent d'avant ce changement et restent à refaire.
+Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, ancien (a2f633a) et nouveau binaire alternés 3 fois, meilleur des 3 passages, ms par tick (`sf-stress --size <carte> --scenario <scénario> --repeat 1`). Les deux versions donnent la même somme de contrôle sur les douze lignes. Les lignes Apple M4 ci-dessus datent d'avant ce changement et restent à refaire.
 
 | Scénario | Carte | Moy. avant | Moy. après | Gain | p99 avant / après | Max avant / après |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -258,6 +259,25 @@ Relevé sur GitHub, dépôt public (Linux à 4 coeurs), caches chauds. "Avant" :
 - Ce qui borne le web : 80 s de scénarios dans un vrai navigateur, répartis sur trois processus. Le plus long en prend 38 à lui seul.
 - Caches froids, après un changement de dépendances ou de profil : `linux` 310 s, web 165 à 270 s.
 - Dépôt public : minutes gratuites. Dépôt privé : machines Linux à 2 coeurs, minute à 0,006 $ sous Linux, 0,010 $ sous Windows et 0,062 $ sous macOS. Les 12 $ mensuels du forfait Free couvrent alors une bonne centaine de poussées, passages du lundi compris, contre 21 avant.
+
+### Instructions de la simulation
+
+`cargo xtask perf check` compte sous cachegrind les instructions de `sf-stress` (release, compilation non incrémentale) : carte Moyenne, graine 1, un passage. `preparation` est la carte, le départ d'une partie de bots et son premier tick ; chaque scénario compte 240 ticks moins un passage d'un tick du même scénario. `GLIBC_TUNABLES` retire les variantes AVX-512, AVX2, ERMS, FSRM et BMI2 de la glibc, pour que le compte dépende peu du processeur. Linux et valgrind seulement. Ce sont des instructions, pas des temps : ni les défauts de cache ni le parallélisme ne se voient.
+
+| Compte | Budget (instructions) |
+| --- | --- |
+| preparation | 702 243 633 |
+| explosions | 541 931 996 |
+| deluge | 2 743 808 979 |
+| reactions | 57 731 518 |
+| avions | 98 975 207 |
+| partie | 41 628 342 |
+| tout | 3 309 901 113 |
+
+- La commande échoue au-delà de 2 % d'un budget et invite à le baisser en dessous de 2 % ; `--update` réécrit les budgets.
+- Quatre passages, dont un pendant une compilation : écart d'au plus 0,03 % (`partie`, le plus petit compte ; la mise en texte des temps mesurés par `sf-stress` varie), moins de 0,01 % pour les autres.
+- La même commande vérifie la taille gzip quand `target/web-dist` existe.
+- Durée sur la machine virtuelle Linux 4 coeurs, d'autres travaux en cours : 28 s à chaud, 99 s avec un dossier de compilation vide (compilation de xtask comprise, `CARGO_BUILD_JOBS=2`). La CI la lance dans le job `linux` après `cargo xtask ci`.
 
 ### Bots : coût d'un appel
 

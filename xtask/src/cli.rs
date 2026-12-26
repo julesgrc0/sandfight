@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
-pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | resident <start | stop | status> | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--out <fichier>]>>";
+pub const USAGE: &str = "usage : cargo xtask <ci | test [--quick] [--no-cache] | resident <start | stop | status> | slot <open <branche> [base] | close <branche> | list | refresh> | web [--release | --watch] | bench-dev [--write] | net-stress [--profile <nom>] [--real] [--seconds <n>] [--repeat <n>] [--out <dossier>] | perf check [--update] | sheets | package | site [--release] | mobile android-libs [--release] | mobile android [--release] | mobile ios [--simulator] [--release] | profile <report <fichier> [--span <clé>] [--json] | frame <fichier> <numéro | pire> | diff <avant> <après> [--threshold <pourcentage>] | export <fichier> [--out <fichier.json>] | view <fichier> [<autre>] [--no-open] | record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--out <fichier>]>>";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Command {
@@ -14,6 +14,7 @@ pub enum Command {
     WebWatch,
     BenchDev { write: bool },
     NetStress { options: Vec<String> },
+    PerfCheck { update: bool },
     Sheets,
     Package,
     Site { release: bool },
@@ -126,6 +127,8 @@ pub fn parse(args: &[String]) -> Result<Command> {
         })),
         ["slot", "list"] => Ok(Command::Slot(SlotCommand::List)),
         ["slot", "refresh"] => Ok(Command::Slot(SlotCommand::Refresh)),
+        ["perf", "check"] => Ok(Command::PerfCheck { update: false }),
+        ["perf", "check", "--update"] => Ok(Command::PerfCheck { update: true }),
         ["sheets"] => Ok(Command::Sheets),
         ["package"] => Ok(Command::Package),
         ["site"] => Ok(Command::Site { release: false }),
@@ -361,6 +364,14 @@ mod tests {
                 "{line}"
             );
         }
+        assert_eq!(
+            parse(&args("perf check")).unwrap(),
+            Command::PerfCheck { update: false }
+        );
+        assert_eq!(
+            parse(&args("perf check --update")).unwrap(),
+            Command::PerfCheck { update: true }
+        );
         assert_eq!(parse(&args("sheets")).unwrap(), Command::Sheets);
         assert_eq!(parse(&args("package")).unwrap(), Command::Package);
         assert_eq!(
@@ -535,6 +546,8 @@ mod tests {
             "web --fast",
             "web --watch --release",
             "bench-dev --fast",
+            "perf",
+            "perf check --fast",
             "serve",
             "ci extra",
             "test --fast",

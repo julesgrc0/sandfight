@@ -1,3 +1,12 @@
 {
+  "instructions": {
+    "avions": 98975207,
+    "deluge": 2743808979,
+    "explosions": 541931996,
+    "partie": 41628342,
+    "preparation": 702243633,
+    "reactions": 57731518,
+    "tout": 3309901113
+  },
   "web_gzip_bytes": 807644
 }
