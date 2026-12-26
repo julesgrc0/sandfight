@@ -298,7 +298,7 @@ mod tests {
     }
 
     #[test]
-    fn a_row_is_awake_exactly_when_one_of_its_chunks_covers_it() {
+    fn a_row_covered_by_a_chunk_is_awake_and_an_empty_row_of_chunks_sleeps() {
         let mut grid = ChunkGrid::new(WIDTH, HEIGHT);
         for number in 0..400u32 {
             if number % 20 == 0 {
