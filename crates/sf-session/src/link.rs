@@ -7,6 +7,7 @@ const BENCH_MS: u64 = 10_000;
 const RETURN_LAG: u64 = 60;
 const KEPT_BEATS: u64 = 900;
 const KEPT_WHILE_RESTORING: u64 = 3_600;
+const RESTORE_EVERY_MS: u64 = 1_000;
 
 pub(crate) struct Link {
     epoch: u32,
@@ -14,6 +15,7 @@ pub(crate) struct Link {
     played: u64,
     heard_ms: u64,
     restoring: bool,
+    restored_ms: Option<u64>,
     kept_beats: u64,
     benched_until_ms: u64,
     sent_ms: Option<u64>,
@@ -31,6 +33,7 @@ impl Link {
             played: agreed,
             heard_ms: now_ms,
             restoring: false,
+            restored_ms: None,
             kept_beats: KEPT_BEATS,
             benched_until_ms: 0,
             sent_ms: None,
@@ -44,10 +47,16 @@ impl Link {
     pub(crate) fn restore(&mut self, from: u64, now_ms: u64) {
         *self = Link {
             restoring: true,
+            restored_ms: Some(now_ms),
             kept_beats: KEPT_WHILE_RESTORING,
             sent_ms: Some(now_ms),
             ..Link::new(self.epoch + 1, from, now_ms)
         };
+    }
+
+    pub(crate) fn may_restore(&self, now_ms: u64) -> bool {
+        self.restored_ms
+            .is_none_or(|at| now_ms.saturating_sub(at) >= RESTORE_EVERY_MS)
     }
 
     pub(crate) fn epoch(&self) -> u32 {
@@ -200,6 +209,15 @@ mod tests {
         link.follow(50, 60);
         assert!(link.is_reachable(1_200));
         assert!(link.can_lead(1_200, 60));
+    }
+
+    #[test]
+    fn repairs_wait_a_second() {
+        let mut link = new_link();
+        assert!(link.may_restore(0));
+        link.restore(10, 5_000);
+        assert!(!link.may_restore(5_999));
+        assert!(link.may_restore(6_000));
     }
 
     #[test]

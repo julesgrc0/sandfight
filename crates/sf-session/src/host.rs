@@ -285,6 +285,9 @@ impl<T: Transport> HostSession<T> {
         let (Some(timeline), Some(link)) = (&mut self.timeline, self.links.get_mut(&peer)) else {
             return;
         };
+        if !link.may_restore(self.now_ms) {
+            return;
+        }
         if timeline.writer() == index {
             timeline.seize();
         }

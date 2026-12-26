@@ -149,6 +149,18 @@ fn a_slightly_slow_writer_keeps_the_pen() {
 }
 
 #[test]
+fn repairs_are_spaced_out() {
+    let (mut rig, mut raw) = raw_room();
+    for _ in 0..600 {
+        raw.collect();
+        raw.report(&[Beat::Forfeit(9)]);
+        rig.tick();
+    }
+    let repairs = rig.host.repairs();
+    assert!((2..=11).contains(&repairs), "{repairs}");
+}
+
+#[test]
 fn a_cut_writer_comes_back_and_agrees() {
     let mut rig = Rig::new(settings());
     rig.start_match(2);
