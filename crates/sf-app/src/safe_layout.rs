@@ -10,14 +10,27 @@ pub struct SafeScreen {
     pub screen: (i32, i32),
     pub area: Rect,
     pub scale: i32,
+    head: i32,
+    foot: i32,
 }
 
 impl SafeScreen {
     pub fn new(screen: (i32, i32), insets: Insets, scale: i32) -> SafeScreen {
+        let area = safe_area(screen, insets);
         SafeScreen {
             screen,
-            area: safe_area(screen, insets),
+            area,
             scale,
+            head: hud_layout((area.w, area.h), scale).top_bar.h,
+            foot: weapon_card_band(scale),
+        }
+    }
+
+    pub fn under_panel(self, bottom: i32) -> SafeScreen {
+        SafeScreen {
+            head: bottom - self.area.y,
+            foot: 0,
+            ..self
         }
     }
 
@@ -29,10 +42,6 @@ impl SafeScreen {
         hud_layout(self.size(), self.scale)
     }
 
-    fn bar_height(&self) -> i32 {
-        self.local_hud().top_bar.h
-    }
-
     pub fn hud(&self) -> HudLayout {
         self.local_hud()
             .shifted(self.area.x, self.area.y)
@@ -40,8 +49,7 @@ impl SafeScreen {
     }
 
     pub fn pad(&self) -> PadLayout {
-        pad_layout(self.size(), self.bar_height(), weapon_card_band(self.scale))
-            .shifted(self.area.x, self.area.y)
+        pad_layout(self.size(), self.head, self.foot).shifted(self.area.x, self.area.y)
     }
 
     pub fn bar(&self, with_speeds: bool) -> BarLayout {
@@ -67,11 +75,11 @@ impl SafeScreen {
     }
 
     pub fn prompt(&self) -> Rect {
-        prompt_rect(self.size(), self.scale, self.bar_height()).shifted(self.area.x, self.area.y)
+        prompt_rect(self.size(), self.scale, self.head).shifted(self.area.x, self.area.y)
     }
 
     pub fn choices(&self) -> [Rect; 3] {
-        choice_buttons(self.size(), self.scale, self.bar_height())
+        choice_buttons(self.size(), self.scale, self.head)
             .map(|button| button.shifted(self.area.x, self.area.y))
     }
 
@@ -123,12 +131,14 @@ pub(crate) const NOTCHES: [Insets; 5] = [
 mod tests {
     use super::*;
     use crate::compact_plan::{compact_plan, is_compact};
-    use crate::layout::{PanelView, inset_layout, layout, sandbox_layout, ui_scale};
+    use crate::layout::{PanelView, inset_layout, layout, ui_scale};
     use crate::menu_plan::{
-        Item, MenuMetrics, MenuPlan, client_items, host_items, join_code_row, join_items,
-        result_items, setup_items, titled_items,
+        Item, MenuMetrics, MenuPlan, client_items, join_code_row, join_items, result_items,
+        titled_items,
     };
     use crate::settings_screen::{SETTINGS_TABS, settings_layout};
+    use crate::setup::SetupTab;
+    use crate::setup_layout::{SetupContent, setup_layout};
     use crate::skin_screen::skin_layout;
     use crate::touch::{PadControl, PadPart};
 
@@ -349,7 +359,7 @@ mod tests {
         }
     }
 
-    type Plan = (&'static str, Vec<Item>, Option<std::ops::Range<usize>>);
+    type Plan = (&'static str, Vec<Item>);
 
     fn menu_checks(screen: (i32, i32), insets: Insets) {
         let metrics = MenuMetrics {
@@ -359,12 +369,12 @@ mod tests {
         let area = safe_area(screen, insets.balanced());
         let size = (area.w, area.h);
         let compact = is_compact(size, metrics);
-        let mut plans: Vec<Plan> = vec![
-            ("main", titled_items(4), None),
-            ("short", titled_items(3), None),
-            ("join", join_items(), None),
-            ("result", result_items(4), None),
-            ("client", client_items(4, false), None),
+        let plans: Vec<Plan> = vec![
+            ("main", titled_items(4)),
+            ("short", titled_items(3)),
+            ("join", join_items()),
+            ("result", result_items(4)),
+            ("client", client_items(4, false)),
         ];
         if compact {
             let plan = compact_plan(size, metrics, true, true).shifted(area.x, area.y);
@@ -381,18 +391,30 @@ mod tests {
             {
                 assert!(within(&rect, &area), "{screen:?} {insets:?} {rect:?}");
             }
-        } else {
-            let (items, right) = setup_items();
-            plans.push(("setup", items, Some(right)));
-            let (items, right) = host_items(4);
-            plans.push(("host", items, Some(right)));
         }
-        for (name, items, right) in plans {
-            let plan = MenuPlan::new(size, &metrics, &items, right).shifted(area);
-            for (slot, item) in plan.slots().iter().zip(&items) {
-                if matches!(item, Item::Spacer | Item::Fill) {
-                    continue;
+        for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
+            for lobby in [None, Some(4)] {
+                for drawn in [false, true] {
+                    let tabs = [28, 41, 33].map(|width| width * metrics.scale);
+                    let content = SetupContent {
+                        tab,
+                        lobby,
+                        drawn,
+                        tabs,
+                    };
+                    let layout = setup_layout(size, metrics, &content).shifted(area.x, area.y);
+                    for rect in layout.zones() {
+                        assert!(
+                            within(&rect, &area),
+                            "{screen:?} {insets:?} {content:?} {rect:?}"
+                        );
+                    }
                 }
+            }
+        }
+        for (name, items) in plans {
+            let plan = MenuPlan::new(size, &metrics, &items).shifted(area);
+            for slot in plan.slots() {
                 let rect = slot.cell(&metrics, 1, 0, 1);
                 assert!(
                     within(&rect, &area),
@@ -449,7 +471,7 @@ mod tests {
                 coarse: true,
             };
             let items = titled_items(6);
-            let plain = MenuPlan::new(screen, &metrics, &items, None);
+            let plain = MenuPlan::new(screen, &metrics, &items);
             let moved = plain.clone().shifted(area);
             assert_eq!(plain.slots(), moved.slots());
             assert_eq!(plain.cards(&metrics, screen), moved.cards(&metrics, screen));
@@ -462,37 +484,31 @@ mod tests {
         for screen in SAFE_SCREENS {
             for insets in NOTCHES {
                 for collapsed in [false, true] {
-                    for with_back in [false, true] {
-                        let view = PanelView {
-                            collapsed,
-                            ..PanelView::default()
-                        };
-                        let area = safe_area(screen, insets);
-                        let l = inset_layout(screen, insets, count, true, view, with_back);
-                        let mut rects = vec![l.stats];
-                        rects.extend(l.fold);
-                        if with_back {
-                            rects.push(l.back);
-                        }
-                        if let Some(bar) = &l.floating {
-                            rects.extend([bar.group, bar.timer, bar.done, bar.pause]);
-                        }
-                        if !collapsed {
-                            rects.extend(l.materials.iter().copied());
-                            rects.extend(l.tools.iter().copied());
-                            rects.extend(l.controls.iter().copied());
-                        }
-                        for rect in rects {
-                            assert!(
-                                rect.x >= area.x && rect.x + rect.w <= area.x + area.w,
-                                "{screen:?} {insets:?} {collapsed} {rect:?}"
-                            );
-                            assert!(rect.y >= area.y, "{screen:?} {insets:?} {rect:?}");
-                        }
-                        assert_eq!(l.panel.x, 0);
-                        assert_eq!(l.panel.h, screen.1);
-                        assert_eq!(l.viewport.x + l.viewport.w, screen.0);
+                    let view = PanelView {
+                        collapsed,
+                        ..PanelView::default()
+                    };
+                    let area = safe_area(screen, insets);
+                    let l = inset_layout(screen, insets, count, true, view);
+                    let mut rects: Vec<_> = l.fold.into_iter().collect();
+                    if let Some(bar) = &l.floating {
+                        rects.extend([bar.group, bar.timer, bar.done, bar.pause]);
                     }
+                    if !collapsed {
+                        rects.extend(l.materials.iter().copied());
+                        rects.extend(l.tools.iter().copied());
+                        rects.push(l.done);
+                    }
+                    for rect in rects {
+                        assert!(
+                            rect.x >= area.x && rect.x + rect.w <= area.x + area.w,
+                            "{screen:?} {insets:?} {collapsed} {rect:?}"
+                        );
+                        assert!(rect.y >= area.y, "{screen:?} {insets:?} {rect:?}");
+                    }
+                    assert_eq!(l.panel.x, 0);
+                    assert_eq!(l.panel.h, screen.1);
+                    assert_eq!(l.viewport.x + l.viewport.w, screen.0);
                 }
             }
         }
@@ -508,18 +524,10 @@ mod tests {
                     ..PanelView::default()
                 };
                 let none = Insets::default();
-                for (moved, plain) in [
-                    (
-                        inset_layout(screen, none, count, true, view, false),
-                        layout(screen, count, true, view),
-                    ),
-                    (
-                        inset_layout(screen, none, count, true, view, true),
-                        sandbox_layout(screen, count, true, view),
-                    ),
-                ] {
-                    assert_eq!(moved, plain);
-                }
+                assert_eq!(
+                    inset_layout(screen, none, count, true, view),
+                    layout(screen, count, true, view)
+                );
             }
         }
     }

@@ -5,7 +5,7 @@ use sf_game::{
     TerrainMode, TickInput, TimeStage, Unit, WeaponKind, mapgen,
 };
 
-const SEEDS: [u64; 3] = [1, 2, 6];
+const SEEDS: [u64; 3] = [1, 9, 40];
 const LARGEST_MAP_SEED: u64 = 4;
 const PLAYERS: usize = 2;
 const AIM_DEGREES: i32 = 45;

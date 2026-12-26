@@ -396,6 +396,13 @@ impl<T: Transport> HostSession<T> {
         self.broadcast_lobby();
     }
 
+    pub fn set_seed(&mut self, seed: u64) {
+        if self.phase != HostPhase::Lobby {
+            return;
+        }
+        self.seed = seed;
+    }
+
     pub fn start_build(&mut self, now_ms: u64) {
         if self.phase != HostPhase::Lobby || self.players.len() < 2 {
             return;

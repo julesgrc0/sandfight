@@ -4,7 +4,7 @@ use sf_game::{GameSettings, ZoneData};
 use sf_net::PeerId;
 use sf_profile::Name;
 
-pub const PROTOCOL_VERSION: u16 = 12;
+pub const PROTOCOL_VERSION: u16 = 13;
 pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;
 pub const MAX_NAME_CHARS: usize = 16;
 pub const MAX_CHAT_CHARS: usize = 200;

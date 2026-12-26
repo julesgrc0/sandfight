@@ -27,7 +27,11 @@ type Point = { x: number; y: number };
 const PLAY_BUTTON = { x: 639, y: 343 };
 const SETTINGS_BUTTON = { x: 639, y: 393 };
 const LOCAL_BUTTON = { x: 640, y: 318 };
-const LAUNCH_BUTTON = { x: 378, y: 608 };
+const LAUNCH_BUTTON = { x: 1184, y: 34 };
+const TUTORIAL_BUTTON = { x: 640, y: 418 };
+const ELEMENTS_PAGE = { x: 794, y: 84 };
+const ROCKET_MISSION = { x: 285, y: 186 };
+const EARTH_LESSON = { x: 390, y: 314 };
 const SETTINGS_TABS: [string, Point][] = [
 	['general', { x: 307, y: 94 }],
 	['clavier', { x: 739, y: 94 }],
@@ -43,6 +47,7 @@ const PHONE_LAUNCH_BUTTON = { x: 748, y: 30 };
 const SHOT_FRAMES = 1;
 const HOME_FRAMES = 150;
 const LOBBY_FRAMES = 30;
+const EXERCISE_FRAMES = 120;
 const MATCH_START_FRAMES = 1010;
 const SCREEN_SHARE = 0.05;
 const MATCH_SHARE = 0.5;
@@ -216,6 +221,38 @@ export const scenes: Record<string, (run: SceneRun) => Promise<void>> = {
 			const shot = await page.shot(`temps-${turn}`);
 			if (turn === 1) expectNewScreen('temps', lobby, shot, MATCH_SHARE);
 			await run.keep(shot);
+		}
+	},
+	async tutoriel(run) {
+		const page = await run.open({ query: '?theme=ete' });
+		await page.step(HOME_FRAMES);
+		await click(page, PLAY_BUTTON);
+		const play = await page.shot('jouer');
+		await click(page, TUTORIAL_BUTTON);
+		const weapons = await page.shot('tutoriel-armes');
+		expectNewScreen('tutoriel', play, weapons);
+		await run.keep(weapons);
+		run.count(await page.step(60));
+		await click(page, ELEMENTS_PAGE);
+		const elements = await page.shot('tutoriel-elements');
+		expectNewScreen('tutoriel', weapons, elements);
+		await run.keep(elements);
+		run.count(await page.step(60));
+	},
+	async lecon(run) {
+		for (const [name, path] of [
+			['mission', [PLAY_BUTTON, TUTORIAL_BUTTON, ROCKET_MISSION]],
+			['lecon', [PLAY_BUTTON, TUTORIAL_BUTTON, ELEMENTS_PAGE, EARTH_LESSON]]
+		] as const) {
+			const page = await run.open({ query: '?theme=ete' });
+			await page.step(HOME_FRAMES);
+			const home = await page.shot('accueil');
+			for (const button of path) await click(page, button);
+			run.count(await page.step(EXERCISE_FRAMES));
+			const shot = await page.shot(`lecon-${name}`);
+			expectNewScreen('lecon', home, shot, MATCH_SHARE);
+			await run.keep(shot);
+			await page.close();
 		}
 	},
 	async tactile(run) {

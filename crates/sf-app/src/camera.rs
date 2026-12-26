@@ -112,6 +112,23 @@ impl Camera {
         }
     }
 
+    pub fn hold(&mut self, grid: (i32, i32), screen: (i32, i32)) {
+        let zoom = self.zoom;
+        let axis = |center: f32, cells: i32, pixels: i32| {
+            let half = pixels as f32 / (2.0 * zoom);
+            let size = cells as f32;
+            if size <= 2.0 * half {
+                size / 2.0
+            } else {
+                center.clamp(half, size - half)
+            }
+        };
+        self.center = (
+            axis(self.center.0, grid.0, screen.0),
+            axis(self.center.1, grid.1, screen.1),
+        );
+    }
+
     pub fn clamp_inside(&mut self, grid: (i32, i32), screen: (i32, i32)) {
         let half = (
             screen.0 as f32 / (2.0 * self.zoom),
@@ -359,6 +376,19 @@ mod tests {
             (origin.1 + screen.1) as f32 <= grid.1 as f32 * camera.zoom + 0.01,
             "bottom {context}"
         );
+    }
+
+    #[test]
+    fn a_held_scene_is_centred_when_it_fits_and_stops_at_its_edges_when_not() {
+        let mut camera = Camera::at(4.0, (500.0, -30.0));
+        camera.hold((180, 110), (800, 200));
+        assert_eq!(camera.center, (90.0, 25.0));
+        camera.center = (-10.0, 400.0);
+        camera.hold((180, 110), (400, 600));
+        assert_eq!(camera.center, (50.0, 55.0));
+        camera.center = (60.0, 400.0);
+        camera.hold((180, 110), (400, 200));
+        assert_eq!(camera.center, (60.0, 85.0));
     }
 
     #[test]

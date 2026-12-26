@@ -45,7 +45,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-core` | virgule fixe `Fx` 16.16, vecteurs, angles, `Rng` et `hash32`, rectangles, hasher d'état |
 | `sf-profile` | portées, compteurs, marques et intervalles, format `.sfprof`, reconstruction des images ; vide dans la version publiée |
 | `sf-sim` | `World` (grille 4 octets par cellule), 20 matières, chunks 64x64, explosions, particules, clusters, encodages, palette de rendu |
-| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), décor en sprites (`scene.rs`), sauvegarde |
+| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), missions et leçons du tutoriel (`tutorial/`), décor en sprites (`scene.rs`), sauvegarde |
 | `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur) à deux voies, fiable et rapide, fragmentation, LZ4, signalisation, codes et liens |
 | `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
 | `sf-session` | salon, construction, journal de partie écrit par le joueur actif, checksums, réparation par différence, protocole |
@@ -65,7 +65,18 @@ stateDiagram-v2
     Menu --> Dev : Développement (build debug natif uniquement)
     PlayMenu --> LocalSetup : Locale
     PlayMenu --> OnlineMenu : En ligne
-    PlayMenu --> Sandbox : Bac à sable
+    PlayMenu --> Tutorial : Tutoriel
+    Tutorial --> Mission : carte d'une arme
+    Mission --> MissionEnd : mission gagnée ou perdue
+    MissionEnd --> Mission : suivante ou rejouer
+    MissionEnd --> Tutorial : liste
+    Tutorial --> Lesson : carte d'un élément
+    Lesson --> LessonEnd : leçon réussie
+    LessonEnd --> Lesson : suivante ou expérimenter
+    LessonEnd --> Tutorial : liste
+    Mission --> Paused : Échap
+    Lesson --> Paused : Échap
+    Paused --> Tutorial : quitter la mission ou la leçon
     OnlineMenu --> HostLobby : Héberger
     OnlineMenu --> JoinForm : Rejoindre
     JoinForm --> ClientLobby : connexion
@@ -90,11 +101,11 @@ stateDiagram-v2
     Failed --> OnlineMenu
 ```
 
-- Menu principal : Jouer, Réglages, Quitter (plus Développement en natif debug). Sous-menu Jouer : Locale, En ligne, Bac à sable. Sous-menu En ligne : Héberger, Rejoindre.
+- Menu principal : Jouer, Réglages, Quitter (plus Développement en natif debug). Sous-menu Jouer : Locale, En ligne, Tutoriel. Sous-menu En ligne : Héberger, Rejoindre.
 - Réglages : quatre onglets Général (volume Coupe, 25, 50, 75, 100 pour cent, défaut 75), Graphismes (préréglages Économie, Équilibré, Qualité, Ultra puis options), Clavier, Manette. Fichier JSON versionné avec `#[serde(default)]` partout ; natif : écriture atomique dans le dossier de configuration ; web : `localStorage` clé `sandfight.settings`. Les réglages graphiques ne touchent jamais l'état de jeu : deux joueurs avec des réglages différents restent synchronisés.
-- Mise en page : `menu_plan.rs` (blocs Joueurs et Règles en deux colonnes quand deux colonnes de 208 unités tiennent en largeur), `compact_plan.rs` (écran compact : moins de 240 unités de haut ou 360 de large, barre du haut, onglets, grilles de deux colonnes), `fit.rs` (texte garde, coupe en deux lignes au dernier espace qui tient, sinon tronque avec "..." ; le test `every_static_label_fits_its_box` garantit que les libelles statiques tiennent à 800x600 ; les options à choix qui ne tiennent pas côte à côte deviennent un sélecteur à flèches).
+- Mise en page : `setup_layout.rs` place la page de création, commune à la partie locale et au salon : barre Retour, titre et Lancer, puis à gauche les joueurs et les règles, à droite la carte (mode, aperçu, options en deux colonnes) ; si les deux colonnes ne tiennent pas, trois onglets Carte, Joueurs et Règles avec une liste à défilement (`list_scroll.rs`). Chaque option est un champ (`SetupField`) : icône, nom, valeur et liste de choix, ou interrupteur. `map_preview.rs` calcule la carte de la graine affichée, celle qui sera jouée, dans un fil séparé en natif et après 350 ms sans changement sur le web ; l'image est recadrée sur l'île, la mer coupée ou prolongée sur les côtés pour remplir le cadre. Autres menus : `compact_plan.rs` (écran compact : moins de 240 unités de haut ou 360 de large, barre du haut, onglets), `fit.rs` (texte garde, coupe en deux lignes au dernier espace qui tient, sinon tronque avec "..." ; le test `every_static_label_fits_its_box` garantit que les libelles statiques tiennent à 800x600).
 - Tactile : boutons de menu de 22 unités (44 px CSS à l'échelle 2), écarts de 4 unités ; échelle d'interface 2 des 960 x 600 ; sur le web la taille vient de la page (voir Page de jeu). Les titres d'écran sont posés sur une plaque (carte) et le libellé de la courbe de tir est court.
-- Style : cartes avec bordure de 2 unités et ombre dure de 4, boutons dessinés par `widget_style.rs` (survol, appui, focus), absents quand ils n'auraient pas d'effet (siège à ajouter ou retirer, saisons, lancement ou connexion impossibles, remplacés au besoin par un texte discret), le focus suivant alors l'élément resté au plus près (`NavState`), icônes Lucide, police pixel en facteur entier. Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s.
+- Style : cartes avec bordure de 2 unités et ombre dure de 4, boutons dessinés par `widget_style.rs` (survol, appui, focus), absents quand ils n'auraient pas d'effet (siège à ajouter, lancement ou connexion impossibles, remplacés au besoin par un texte discret ; sur la page de création, une option fermée reste affichée en grisé avec la valeur Sans), le focus suivant alors l'élément resté au plus près (`NavState`), icônes Lucide, police pixel en facteur entier. Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s.
 
 ## Page de jeu (web)
 
@@ -142,7 +153,7 @@ En mode de commandes tactiles automatique, la manette à l'écran se cache devan
 
 ## Déroulé d'une partie
 
-`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 10).
+`Game` expose `Game::step(&TickInput)` à 60 ticks par seconde (`TICKS_PER_SECOND`). Seule l'intention du joueur actif entre dans `TickInput` (boutons maintenus, angle, arme, cible, mèche). Toute la partie, grille comprise, est sérialisable (`save.rs`, `SAVE_VERSION` 11).
 
 ```mermaid
 stateDiagram-v2
@@ -227,7 +238,7 @@ stateDiagram-v2
 - Spectateur (`spectator.rs`) : on regarde quand on n'a plus d'unité vivante ou pendant le tour d'un bot ou d'un joueur distant. Plus de menu d'armes ni de touche de jeu ; une barre en bas au centre (précédent, libelle Caméra auto ou Joueur n ou Caméra libre, suivant, oeil) ; Gauche et Droite changent de joueur ; le pavé tactile se réduit à Pause, Discussion et au zoom (au repos à sa borne). Les boutons de la barre sont ceux de la manette (`draw_raised` : contour, corps à l'opacité réglée, ombre, enfoncement et onde au clic, au doigt ou à la touche, `BarPresses`), la vitesse choisie est pleine, et le libellé garde le même corps sans ombre. Un bouton sans effet n'est ni dessiné ni actif (`BarLayout::offering`) : précédent et suivant demandent deux joueurs vivants, l'oeil une caméra qui n'est pas automatique ; sa zone ne déplace toujours pas la caméra. La vitesse x1 à x4 n'existe qu'en partie locale sans unité humaine vivante.
 - Cadrage des avions (`framing.rs`, `plane_framing`) : le transport pendant la phase Drop, sinon la frappe ou le bombardier encore chargés (le ravitaillement n'est pas cadré). La vue garde l'avion sous la barre du haut, anticipe la colonne visée d'un quart d'écran au plus et descend jusqu'au sol : pour le transport, le sol de la colonne du prochain largage et les unités en parachute à portée ; pour une attaque, 12 cases sous le sol visé (`TARGET_DEPTH`). Le niveau retenu est le plus grand, à partir de celui du joueur, qui fait tenir cet intervalle ; `AutoZoom` ne fait que dézoomer pendant un même cadrage puis rend le niveau du joueur. Un zoom à la main pendant le cadrage l'emporte, un déplacement à la main laisse la position au joueur. Limite : sur un petit écran et une grande carte (568x320 sur Immense au niveau 1), l'avion et le sol ne tiennent pas ensemble ; l'avion reste cadré pendant l'approche, puis dès qu'une unité est en parachute ou qu'une bombe ou un missile tombe, la vue suit le plus bas d'entre eux et le sol sous lui. Le spectateur en Caméra auto est cadré, la caméra d'un joueur choisi ne l'est pas, la caméra libre ne démarre pas de cadrage.
 - Accélération (`fast_forward.rs`) : proposée en partie locale quand plus aucune unité d'un humain n'est vivante (ou qu'il n'y a que des bots), jamais en ligne ni en fin de match. La barre du spectateur porte les boutons x1 à x4 (sur une seconde rangée au-dessus si l'écran est étroit) ; les touches 1 à 4 choisissent, Haut et Bas changent d'un cran. La vitesse multiplie les ticks simulés par image (`Timestep::advance_scaled`) ainsi que les effets, les particules, le suivi de caméra et le HUD ; la discussion, les réactions, la météo et le décor restent en temps réel. Une image accélérée s'arrête après 12 ms de simulation ou dès la phase `TimeChoice`, qui se joue à x1. La vitesse revient à x1 à chaque nouvelle manche et à chaque nouvelle partie.
-- Zoom entier de 1x à 6x au repos : le rendu reste pixel parfait. Le zoom affiché rejoint son niveau par un ressort critique sur le logarithme du zoom (`ZOOM_RATE`, `spring_axis` d'`anim.rs`) : départ et arrivée en douceur, environ une demi-seconde, sans dépassement, et la vitesse est conservée quand le niveau change en route. Il se cale sur l'entier sous 0,2 % d'écart et à faible vitesse ; l'ancre reste exacte pendant toute l'animation et un déplacement la décale d'autant. Sans animations l'arrivée est immédiate. La molette zoome sous le curseur et suspend le suivi. L'ancre de la molette et du pincement est calculée sans arrondi (centre plus décalage divisé par le zoom), si bien qu'un aller-retour de zoom ne fait pas glisser la vue. La sensibilité du zoom (onglet Général, `zoom_sensitivity.rs`, 25 à 300 % par pas de 25, 100 % par défaut) multiplie la molette dans un accumulateur qui n'émet que des niveaux entiers, ce qui évite qu'un pavé tactile saute un niveau à chaque événement. Sur le web, la GLFW d'emscripten arrondit chaque événement `wheel` à au moins un cran : le zoom lit donc le delta brut (`sf_wheel_delta`, `sf_net.js`, `deltaY` divisé par 100 pixels, 3 lignes ou 1 page, borné à un cran par événement), les menus et listes gardant la valeur de raylib ; l'accumulateur est vidé après 0,4 s sans molette, au changement de sens et à l'ouverture d'un menu. Le pincement est continu (`Camera::pinch`) : à chaque image le zoom est multiplié par le rapport d'écart des deux doigts élevé à la puissance sensibilité / 100, borné aux niveaux permis, la case sous le point milieu restant sous ce point après le déplacement à deux doigts. Le pincement a une zone morte : il ne s'engage que quand l'écart s'éloigne de celui de la pose d'un rapport d'au moins `PINCH_START` (1,05), si bien qu'un déplacement à deux doigts ou un tremblement ne zooment pas et ne comptent pas comme un zoom à la main ; l'image qui l'engage ne zoome pas non plus et sert de nouvelle référence, puis il reste engagé jusqu'à ce qu'un doigt se lève ou que la paire change. Tant que les doigts tiennent, le zoom peut rester entre deux niveaux (la texture du terrain est alors dimensionnée sur l'entier inférieur) ; au relâchement il rejoint l'entier le plus proche par le même ressort, ancré sur le dernier point du pincement. Sur l'interface il est ignoré comme la molette, et en bataille il compte comme un zoom à la main. En partie sur carte générée, la caméra reste dans la grille (`Camera::clamp_inside`) : le niveau minimal (`lowest_level`, recalculé à chaque image) garde la vue moins large que la grille, le bas de la vue ne dépasse jamais la dernière rangée et seul le ciel reste libre au-dessus, y compris pendant les secousses. Les cartes dessinées, la construction et le bac à sable gardent la caméra libre (`clamp_to`).
+- Zoom entier de 1x à 6x au repos : le rendu reste pixel parfait. Le zoom affiché rejoint son niveau par un ressort critique sur le logarithme du zoom (`ZOOM_RATE`, `spring_axis` d'`anim.rs`) : départ et arrivée en douceur, environ une demi-seconde, sans dépassement, et la vitesse est conservée quand le niveau change en route. Il se cale sur l'entier sous 0,2 % d'écart et à faible vitesse ; l'ancre reste exacte pendant toute l'animation et un déplacement la décale d'autant. Sans animations l'arrivée est immédiate. La molette zoome sous le curseur et suspend le suivi. L'ancre de la molette et du pincement est calculée sans arrondi (centre plus décalage divisé par le zoom), si bien qu'un aller-retour de zoom ne fait pas glisser la vue. La sensibilité du zoom (onglet Général, `zoom_sensitivity.rs`, 25 à 300 % par pas de 25, 100 % par défaut) multiplie la molette dans un accumulateur qui n'émet que des niveaux entiers, ce qui évite qu'un pavé tactile saute un niveau à chaque événement. Sur le web, la GLFW d'emscripten arrondit chaque événement `wheel` à au moins un cran : le zoom lit donc le delta brut (`sf_wheel_delta`, `sf_net.js`, `deltaY` divisé par 100 pixels, 3 lignes ou 1 page, borné à un cran par événement), les menus et listes gardant la valeur de raylib ; l'accumulateur est vidé après 0,4 s sans molette, au changement de sens et à l'ouverture d'un menu. Le pincement est continu (`Camera::pinch`) : à chaque image le zoom est multiplié par le rapport d'écart des deux doigts élevé à la puissance sensibilité / 100, borné aux niveaux permis, la case sous le point milieu restant sous ce point après le déplacement à deux doigts. Le pincement a une zone morte : il ne s'engage que quand l'écart s'éloigne de celui de la pose d'un rapport d'au moins `PINCH_START` (1,05), si bien qu'un déplacement à deux doigts ou un tremblement ne zooment pas et ne comptent pas comme un zoom à la main ; l'image qui l'engage ne zoome pas non plus et sert de nouvelle référence, puis il reste engagé jusqu'à ce qu'un doigt se lève ou que la paire change. Tant que les doigts tiennent, le zoom peut rester entre deux niveaux (la texture du terrain est alors dimensionnée sur l'entier inférieur) ; au relâchement il rejoint l'entier le plus proche par le même ressort, ancré sur le dernier point du pincement. Sur l'interface il est ignoré comme la molette, et en bataille il compte comme un zoom à la main. En partie sur carte générée, la caméra reste dans la grille (`Camera::clamp_inside`) : le niveau minimal (`lowest_level`, recalculé à chaque image) garde la vue moins large que la grille, le bas de la vue ne dépasse jamais la dernière rangée et seul le ciel reste libre au-dessus, y compris pendant les secousses. Les cartes dessinées et la construction gardent la caméra libre (`clamp_to`).
 - Toute animation avance avec le temps réel (plafonné à 0,1 s), jamais avec le nombre d'images ; la simulation garde son pas fixe (`timestep.rs`) et l'interpolation (`interp.rs`) n'est qu'un rendu.
 
 ### Caméra auto du spectateur
@@ -412,27 +423,39 @@ stateDiagram-v2
     Relief --> Ile : lacs, rives douces
     Ile --> Couches : mer, côte, fond marin
     Couches --> Cavernes : socle, roche, terre, peau
-    Cavernes --> Salles : bassins de lave
-    Salles --> Amenagements : grandes salles
-    Amenagements --> Tunnels : mines, sous-terrain aménagé
-    Tunnels --> Concretions : entrées, arbre couvrant
-    Concretions --> Structures : stalactites, stalagmites, poches
+    Cavernes --> Plan : bassins de lave
+    state Plan {
+        [*] --> Salles
+        Salles --> Amenagements : grandes salles
+        Amenagements --> Entrees : mines, sous-terrain aménagé
+        Entrees --> Liaisons : rampes, sols nivelés
+        Liaisons --> Concretions : galeries reliées entre elles
+        Concretions --> Pieges : stalactites, stalagmites
+        Pieges --> [*] : pièges comblés
+    }
+    Plan --> Plan : trop de sols fermés, 4 plans au plus
+    Plan --> Structures : plan le plus ouvert, poches
     Structures --> Decor : tours, escaliers, puits, plateformes, ponts
     Decor --> Clusters : herbe, arbres
     Clusters --> Caisses : prune_floating_clusters
     Caisses --> [*] : caisses oubliées
 ```
 
-- Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs.
+- Options de carte (`map_options.rs`, champ `map` de `GameSettings`) : climat (au hasard, tempéré, désert, glacé), relief (plat, vallonné, escarpé), grottes (sans, peu, partout), structures (sans, normal, beaucoup), lacs (sans, normal, beaucoup), lave (sans, au hasard, avec) et végétation (sans, normale, dense). Les valeurs par défaut suivent exactement le tirage de la graine. Une option fixe le résultat d'un tirage sans changer l'ordre des autres : la même graine garde donc la même silhouette d'une option à l'autre. Les options voyagent avec les réglages (salon, sauvegarde, manches suivantes).
+- Relief : fBm à `RELIEF_OCTAVES` = 3, périodes 105 à 180 colonnes, lissage par moyenne glissante de 4 colonnes de chaque côté ; surface entre 35 et 75 pour cent de la hauteur depuis le haut ; deux colonnes voisines différent d'au plus 2 cellules hors des berges de lacs. Plat garde 25 pour cent de l'amplitude ; Escarpé la multiplie par 2,4, borne la surface entre 22 et 75 pour cent de la hauteur et limite toujours la pente à 2.
 - Île : niveau de la mer à 80 pour cent de la hauteur (`SEA_PERCENT`), fond marin à 92 pour cent, mer ouverte de 6 à 9 pour cent de la largeur de chaque côté, côté de 12 pour cent de la largeur de pente 3 au plus par colonne. Trois biomes tirés par la graine : tempéré, désert, glace (couvercle de glace de 2 rangées sur la mer). Le sable n'est posé que où la surface varie d'une cellule par colonne au plus (angle de repos).
-- Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules, aucun dans le désert.
-- Cavernes (`caves.rs`) : bruit 2D, vide réduit aux zones praticables par une unité, jamais près de la surface, d'une eau ou d'une lave ; un à trois bassins de lave sur le plancher des cavernes profondes une carte sur deux. Les cavernes inutilisables sont comblées.
+- Lacs : creuses puis remplis jusqu'au bord le plus bas, rives adoucies (pente 3 sur 14 colonnes), aucun mur de plus de 6 cellules jusqu'au bout des rives, aucun dans le désert. L'option Beaucoup en ajoute deux, désert compris. En climat glacé, la glace couvre le lac d'une rive à l'autre dès deux rangées d'eau, ce qui laisse la carte au repos.
+- Cavernes (`caves.rs`) : elles remplissent toute l'île, de 8 rangées plus un soixantième de la hauteur sous la surface jusqu'au socle, et jamais près d'une eau ou d'une lave. Les galeries suivent les lignes de niveau d'un bruit 2D lu tous les 4 cellules et déformé par deux autres bruits : une boîte de 7 sur 11 cellules est creusée à chaque changement de signe. De grandes cavernes s'ouvrent là où un second bruit, de période 160, dépasse 22 pour cent. Près de 40 pour cent du sous-sol est creux, à toutes les profondeurs. Un à trois bassins de lave sur le plancher des cavernes profondes une carte sur deux. Les cavernes inutilisables sont comblées. L'option Peu passe la période des galeries à 160 et le seuil des grandes cavernes à 42 pour cent : un peu plus de 20 pour cent du sous-sol est creux. L'option Avec répartit 3 à 8 bassins de lave selon la largeur, sur trois profondeurs. Après le percement, un bassin éventré est vidé (`drain_leaks`) et le sable au-dessus d'un vide devient de la roche (`brace_sand`) : ni lave ni sable ne coulent au début de la partie.
 - Grandes salles (`chambers.rs`) : salles larges à voûte irrégulière et sol à peine ondulé, chacune reliée à la surface par sa propre descente ; aucune sur les cartes de moins de 320 colonnes.
 - Mines (`mines.rs`) : une mine à partir de 400 colonnes, deux à partir de 900. Un escalier descend de 14 à 30 lignes vers une galerie boisée de 36 à 100 colonnes, avec au plus une galerie secondaire au bout. A la bouche, une potence : un poteau de bois, une poutre au-dessus du passage et une poulie de roche. L'entrée se fait par le côté opposé au poteau.
-- Sous-terrain aménagé (`dwelling.rs`) : une pièce de 22 à 34 colonnes doublée de roche, à plancher de bois et piliers suspendus, au pied d'un escalier marqué par un pilier à la surface. Toujours tenté sur les cartes Petite et Moyenne, une fois sur deux à partir de 800 colonnes ; la place manque parfois.
-- Mines et sous-terrain aménagé (`excavation.rs`) sont creusés après les salles et avant les entrées et les tunnels. Ils n'entament ni salle, ni zone réservée, ni abord d'eau ou de lave ; leur coque de roche est ensuite évitée par les tunnels, le nivelage, le comblement et les concrétions.
-- Tunnels : toute galerie d'au moins 40 cellules est reliée par un arbre couvrant (Kruskal) de tunnels de 7 sur 11 cellules, rampes de pente 1 au plus ou puits d'escalade (9 colonnes, 20 rangées au plus) ; les galeries inaccessibles sont comblées, les sols nivelés (marche de 3 au plus) ; des entrées en rampe à 45 degrés relient la surface.
-- Concrétions : stalactites et stalagmites de roche dans les cavernes assez hautes.
+- Sous-terrain aménagé (`dwelling.rs`) : une pièce de 22 à 34 colonnes doublée de roche, à plancher de bois et piliers suspendus, au pied d'un escalier marqué par un pilier à la surface. Toujours tenté sur les cartes Petite et Moyenne, trois fois sur cinq à partir de 800 colonnes ; la place manque parfois.
+- Mines et sous-terrain aménagé (`excavation.rs`) sont creusés après les salles et avant les entrées et les tunnels. Ils n'entament ni salle, ni zone réservée, ni abord d'eau ou de lave ; leur coque de roche est ensuite évitée par les liaisons, le nivelage, le comblement et les concrétions.
+- Entrées : des rampes à 45 degrés relient la surface aux galeries, puis les sols sont nivelés (marche de 3 au plus).
+- Marcheur (`walk.rs`) : graphe des positions qu'une unité atteint depuis les entrées avec ses vrais mouvements (pas, saut, salto, escalade), calculés par `unit::fly_through`, la même physique que le jeu. Une position est sûre si une unité peut en ressortir sans dégât. Un test compare ce graphe à la physique réelle, un autre vérifie que personne ne reste piégé.
+- Liaisons (`depths.rs`) : deux balayages, vers la gauche et vers la droite, cherchent le tunnel le moins cher entre deux galeries voisines : pente de 1 au plus, descente ou puits d'escalade de 14 ou 20 rangées sur 9 colonnes. Une liaison n'est gardée que si le marcheur atteint la nouvelle galerie et en revient. Six passes au plus ; une passe qui ferme plus qu'elle n'ouvre est annulée et la suivante revérifie toute la carte à chaque liaison.
+- Pièges : une position atteinte dont on ne ressort pas est comblée, sans toucher aux trajets utiles. Les galeries que personne n'atteint restent creuses si une unité y tient debout (foreuse, téléporteur et explosions y mènent), sinon elles sont comblées.
+- Choix du plan (`open_caves`) : salles, aménagements, entrées, liaisons et concrétions forment un plan. S'il laisse plus de 12 pour cent des sols souterrains hors d'atteinte, un autre est tiré, 4 au plus, et le plus ouvert est gardé.
+- Concrétions : stalactites et stalagmites de roche dans les cavernes assez hautes, jamais en travers d'un trajet utile.
 - Caisses oubliées (`crates.rs`) : une à trois positions dans les galeries de mine, le sous-terrain aménagé et les tunnels, sur un sol ferme et à 30 colonnes au moins les unes des autres. `Game::with_buried_crates` les pose avec un contenu tiré comme celui des caisses larguées, à chaque manche, quel que soit le réglage des caisses. Un client reçoit la carte de l'hôte et retrouve les positions à partir de la graine du match.
 - Structures (`structures.rs`) : tours de roche (6 à 8 de large, 16 à 26 de haut, créneaux et encorbellement de bois, une sur trois en ruine), escaliers monumentaux (marches de 2 sur 2, palier, une ou deux rampes), puits (margelle, fût de 10 à 16 lignes avec de l'eau au fond, refusé près d'une grotte), plateformes et ponts de bois. Aucune ne forme une pièce fermée ; les sites mouillés sont refusés. La première structure est une tour ou un escalier. Décor (`decor.rs`) : touffes d'herbe, arbres, poches de poudre noire et d'huile (posées seulement loin des vides et liquides).
 - Mer : l'élargissement de la grille (`Canvas::with_sea`, `sea_margin()` colonnes de chaque côté) s'applique après toute la génération de l'île ; entrées, galeries, tunnels, sites et caisses oubliées sont décalés d'autant.
@@ -440,6 +463,21 @@ stateDiagram-v2
 - Largages, caisses et habitants restent sur l'île (`spawn::land_span`).
 
 Dessin des bots : en terrain Dessiné, les zones des bots sont tracées par `bot_zone` (`crates/sf-app/src/hotseat.rs`) avec `mapgen::smooth_profile` (fBm 1D à 3 octaves lissé sur un rayon de 4, déterministe selon la graine) : hauteur entre 30 et 60 pour cent, roche sur 40 pour cent du bas, terre au-dessus. Les colonnes partent toutes du bas, donc aucun amas flottant : le même assemblage (`assemble_world`) que les zones humaines n'a pas besoin du passage de clusters ni de bâtiments.
+
+## Tutoriel
+
+Une mission par arme, dans `crates/sf-game/src/tutorial/` : `weapons.rs` décrit les 20 missions en données (arme, titre, étapes, conseils, personnages, relief et blocs), `mission.rs` leurs types, `course.rs` la partie jouée.
+
+- Terrain : `mapgen::arena::build` pose le relief de la mission (quelques points reliés en ligne droite) dans l'île du générateur, avec ses couches, sa plage et sa mer, ajoute les blocs de matière (`Block`), puis laisse le monde se poser (600 ticks au plus). Carte Petite, sans vent, caisses ni mort subite, visée complète.
+- Étapes : `Goal::Destroy` (toutes les cibles à terre), `Reach` (l'élève dans une zone, debout ou en train de forer), `AtLeast` (assez de cellules d'une matière dans une zone), `See` (mine posée, pilule avalée, futurs joués). `Course::marks` rend les repères à dessiner, `progress` l'avancement de l'étape, `outcome` la fin : `Won`, ou `Lost` quand l'élève meurt, se blesse là où c'est interdit, ou ne peut plus gagner.
+- Tours : l'élève est le joueur 0 et ne dispose que de l'arme étudiée, en munitions infinies ; quand le jeu lui rend la roquette par défaut (après une corde), l'arme étudiée revient. Les cibles et l'instructeur n'agissent pas : leurs tours passent sans durer un tick. Seule la cible de la mission Mine marche (`Role::Walker`).
+- Tests (`crates/sf-game/tests/suite/tutorial.rs`) : chaque mission a une solution jouée aux commandes, ne se gagne pas sans agir, et commence au repos.
+
+Écran de mission (`app/mission.rs`, `mission_framing.rs`) : la caméra cadre la scène de la mission (`stage_camera.rs`, `StageCamera`), suit un tir qui en sort et se laisse déplacer à la main. Le panneau de mission (`mission_layout.rs`, `mission_panel`) porte le portrait, l'objectif, l'avancement et les étapes ; les puces de touches (`hints.rs`) suivent le dernier appareil utilisé (clavier et souris, tactile ou manette), et les boutons tactiles concernés sont signalés. `ui/tutorial.rs` dessine les repères de `Course::marks` en tirets, avec une flèche au bord de l'écran quand le repère en sort ; l'icône d'un repère passe sous sa zone plutôt que de recouvrir le panneau ou le bouton Pause tactile. La carte de fin propose la mission suivante, de rejouer ou de revenir à la liste.
+
+Leçons : `elements.rs` décrit une leçon par élément, `lesson.rs` ses types. Un `Effect` est le but d'une tâche (au moins ou au plus tant de cellules d'une matière dans une zone, matière qui traverse une zone, cellules disparues) ; une `Task` lui ajoute son texte, la zone de dessin, les éléments proposés et le droit à l'explosif ; `Workshop` joue la scène, limite le dessin à la zone de la tâche et passe à la suivante quand le but tient 20 pas (`HOLD_TICKS`). `Workshop::marks` rend la zone de dessin et la zone du but. `app/lesson.rs` et `lesson_layout.rs` montrent la scène, le panneau et la barre d'outils. La leçon réussie, le mode libre (`Workshop::free`) rend tous les éléments, la gomme et l'explosif dans la même scène.
+
+Page et progression : `tutorial_layout.rs` et `ui/tutorial.rs` présentent les missions par catégorie d'armes et les leçons sous l'onglet Bac à sable. `TutorialProgress` (`crates/sf-app/src/tutorial.rs`), enregistré dans les réglages, retient les armes et les éléments réussis ; `suggested` et `suggested_lesson` désignent la première mission et la première leçon non réussies, `next_after` et `next_lesson_after` celles que propose la carte de fin.
 
 ## Bots
 
@@ -468,6 +506,7 @@ stateDiagram-v2
 - Planification (`bot_planner.rs`) : pour chaque destination atteignable, les armes disponibles sont simulées sur une copie des unités ; le budget de ticks simulés est partagé entre les destinations et étalé sur les ticks de réflexion (`MAX_SIM_TICKS` = 240 par appel). Une replanification si la position réelle s'écarte de plus de 3 cases.
 - Terrain (`bot_terrain.rs`) : eau plus profonde que la tête, lave, acide, mines, bords et mer, chutes dangereuses, montée de la lave ; `Reach.safe` filtre les déplacements. Si aucun tir solide (score 12) n'existe et que l'ennemi est plus loin que la distance d'engagement, ou après 2 tours sans dégât, le bot avance. En infériorité il se couvre.
 - Demi-tour impossible (`unit::can_turn`, règle partagée avec le déplacement) : unité ensevelie, en feu ou contre la lave, ou tenue par une rive qui glisse. Le planificateur ne garde que le côté actuel et propose téléporteur et grappin, même en Faible pour le téléporteur. Un demi-tour sans effet pendant 30 ticks bannit (arme, côté) et replanifie.
+- Retranchement (`TUNNEL_TURNS` = 4) : après 4 tours sans dégât et sans ligne de vue, un tour sur deux, le bot creuse à la foreuse vers l'ennemi le plus proche, même en Faible. Il contourne lave, acide, feu et eau, et s'arrête à 24 cellules. Sans cela, des bots enfermés dans des grottes éloignées ne finissaient jamais la manche.
 - Charge ou corde héritée (bot neuf) : la charge est annulée, la corde lâchée.
 - Retraite : trajectoires en vol, bombe atomique larguée et clones sont prévus ; le bot s'en écarte.
 
@@ -522,7 +561,7 @@ La prévision est étalée : 40 ticks simulés au plus par appel, tir retardé d
 | Mur de roche | couvert face à un ennemi visible, surtout si blessé |
 | Lave, acide, sable, eau | score selon les ennemis touchés, loin de son camp |
 | Téléporteur, grappin | unité coincée, en danger, ou dernière chance devant la lave ; le grappin sert aussi à avancer |
-| Foreuse | unité coincée ; abri si blessée ou repérée (sauf tir qui tue), sans issue face à un danger, ou sans chemin pour avancer ; 3 tours de repos après un abri, pas de reprise si le forage n'a pas avancé |
+| Foreuse | unité coincée ; abri si blessée ou repérée (sauf tir qui tue), sans issue face à un danger, ou sans chemin pour avancer ; 3 tours de repos après un abri, pas de reprise si le forage n'a pas avancé ; tunnel vers l'ennemi en cas de retranchement |
 | Pilule temporelle | une chance sur 3, après 2 tours, sur un tir solide qui ne tue pas ; les deux futurs sont comparés (victoire, survie, PV pondérés) |
 
 ### Niveaux
@@ -535,7 +574,7 @@ La prévision est étalée : 40 ticks simulés au plus par appel, tir retardé d
 | Bruit de visée (degrés) | 10 | 3 | 0 |
 | Bruit de puissance (%) | 15 | 0 | 0 |
 | Vent | ignoré une fois sur deux | connu | connu |
-| Armes écartées | mine, foreuse, pilule ; téléporteur sauf lave montante ; grappin sauf dernière chance | aucune | aucune |
+| Armes écartées | mine, foreuse sauf retranchement, pilule ; téléporteur sauf lave montante ; grappin sauf dernière chance | aucune | aucune |
 | Divers | retraite simple | | prime à la hauteur |
 
 ### Réactions
@@ -548,11 +587,11 @@ Les répliques des personnages (`crates/sf-app/src/reactions.rs`) dépendent du 
 - Le planificateur et `shot_is_safe` n'appliquent pas la règle de survie de la prévision.
 - Une unité en feu qui ne peut pas sortir du feu peut mourir pendant qu'elle vise, alors que passer le tour aussitôt l'aurait sauvée.
 - Le bot peut déclencher une mine ennemie qui tue son propriétaire ; ce n'est pas compté comme un tir contre son camp.
-- En Faible, avec la mort subite désactivée, deux unités très éloignées peuvent ne jamais conclure.
+- En Faible, avec la mort subite désactivée, deux unités séparées par de l'eau ou de la lave peuvent ne jamais conclure.
 
 ## Réseau et session
 
-Modèle : lockstep déterministe, en étoile autour de l'hôte. Une partie est un journal : une suite de battements que chaque machine rejoue à l'identique. Un seul joueur l'écrit à la fois : le joueur actif, qui voit donc ses commandes sans délai, ou l'hôte quand personne n'a la main. L'hôte relaie le journal à tous et le reprend si celui qui écrit ne répond plus. La grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 12 (premier champ de `Hello`), refusée si elle diffère ; toute nouvelle variante de `Message` s'ajoute à la fin.
+Modèle : lockstep déterministe, en étoile autour de l'hôte. Une partie est un journal : une suite de battements que chaque machine rejoue à l'identique. Un seul joueur l'écrit à la fois : le joueur actif, qui voit donc ses commandes sans délai, ou l'hôte quand personne n'a la main. L'hôte relaie le journal à tous et le reprend si celui qui écrit ne répond plus. La grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 13 (premier champ de `Hello`), refusée si elle diffère ; toute nouvelle variante de `Message` s'ajoute à la fin.
 
 ```mermaid
 sequenceDiagram
@@ -596,7 +635,7 @@ sequenceDiagram
 - Après un `Resync`, ou un changement de futur reçu en pause, le client concerné reconstruit son affichage. Menu ouvert, une machine continue de jouer et d'écrire des entrées vides (`tick_idle`).
 - Terrain Généré en ligne : ni `StartBuild`, ni `ZoneSubmit`, ni carte dans `MatchStart` ; chaque machine construit le terrain depuis les réglages du dernier `LobbyState` et la graine, et régénère pareil les manches suivantes.
 - Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Departed`, `Leave`. Départ d'un joueur : l'hôte l'annonce (`Departed`) et celui qui écrit retire ses unités par un battement `Forfeit`, à nouveau à chaque manche suivante ; départ de l'hôte : fin de partie.
-- Versions : `PROTOCOL_VERSION` (12) pour les pairs, `SAVE_VERSION` (10) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+- Versions : `PROTOCOL_VERSION` (13) pour les pairs, `SAVE_VERSION` (11) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
 
 ### Réseau d'essai
 
@@ -666,7 +705,7 @@ flowchart TD
 
 ## Thèmes du jour
 
-Un thème (`Theme` dans `calendar.rs`) vaut une saison (Printemps, Été, Automne, Hiver) ou une fête (Noël, Nouvel An, Halloween, Pâques, Fête nationale, Saint-Valentin). En partie la saison vient de la partie, la fête toujours du calendrier ; sans saison de partie (accueil, bac à sable) tout vient de la date. Le paramètre `?theme=<nom>` (noms : `printemps`, `ete`, `automne`, `hiver`, `noel`, `nouvel-an`, `halloween`, `paques`, `fete-nationale`, `saint-valentin`) et l'argument de ligne de commande forcent un thème.
+Un thème (`Theme` dans `calendar.rs`) vaut une saison (Printemps, Été, Automne, Hiver) ou une fête (Noël, Nouvel An, Halloween, Pâques, Fête nationale, Saint-Valentin). En partie la saison vient de la partie, la fête toujours du calendrier ; sans saison de partie (accueil, leçons) tout vient de la date. Le paramètre `?theme=<nom>` (noms : `printemps`, `ete`, `automne`, `hiver`, `noel`, `nouvel-an`, `halloween`, `paques`, `fete-nationale`, `saint-valentin`) et l'argument de ligne de commande forcent un thème.
 
 ```mermaid
 stateDiagram-v2
@@ -868,7 +907,7 @@ En arrière-plan, la boucle de jeu s'arrête et le son est coupé, donc la sessi
 Un lien `sf://join/CODE` reçu par l'application mobile, au démarrage ou pendant qu'elle tourne, suit `links.rs` :
 
 - joueur dans un salon ou une partie, lien du même code et du même serveur : rien ;
-- joueur dans un salon, une partie, une construction ou un bac à sable avec partie, autre lien : une question propose "Rejoindre" ou "Rester" (Échap et Retour valent "Rester"). Rien n'est quitté avant la réponse, la session en ligne reste traitée et un nouveau lien remplace le précédent. Un salon invité ne passe à la partie lancée par l'hôte qu'après la réponse ;
+- joueur dans un salon, une partie, une construction, une mission ou une leçon, autre lien : une question propose "Rejoindre" ou "Rester" (Échap et Retour valent "Rester"). Rien n'est quitté avant la réponse, la session en ligne reste traitée et un nouveau lien remplace le précédent. Un salon invité ne passe à la partie lancée par l'hôte qu'après la réponse ;
 - serveur de signalisation différent du serveur par défaut : l'écran Rejoindre est prérempli sans connexion, qui demande un appui sur "Rejoindre" ;
 - sinon : le salon est rejoint directement.
 

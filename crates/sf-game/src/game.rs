@@ -444,7 +444,7 @@ impl Game {
         true
     }
 
-    fn select_weapon(&mut self, weapon: WeaponKind, buttons: Buttons) {
+    pub(crate) fn select_weapon(&mut self, weapon: WeaponKind, buttons: Buttons) {
         let unit = self.active_unit.unwrap_or(0);
         if self.ammo(unit, weapon) == 0 || buttons.contains(Buttons::FIRE) || self.shot_fired {
             return;
@@ -1036,7 +1036,7 @@ impl Game {
         self.launch_flyover(FlyoverKind::Transport, self.round % 2 == 1, cargo);
     }
 
-    fn start_turn(&mut self) {
+    pub(crate) fn start_turn(&mut self) {
         let Some(player) = self.next_player() else {
             self.finish_turn();
             return;

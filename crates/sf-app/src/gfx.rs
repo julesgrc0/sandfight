@@ -7,7 +7,7 @@ use crate::scenery::open_sea_level;
 use crate::scenery_view::SceneryMapping;
 use crate::upload::{DirtyBuffer, Upload, plan_upload};
 use raylib::prelude::*;
-use sf_assets::Rgba;
+use sf_assets::{Rgba, RgbaImage};
 use sf_core::{IRect, hash32};
 use sf_game::GameSettings;
 use sf_profile::Name;
@@ -305,6 +305,18 @@ fn point_filtered_texture(
     let image = Image::gen_image_color(size.0, size.1, Color::BLANK);
     let texture = rl.load_texture_from_image(thread, &image).expect("texture");
     texture.set_texture_filter(thread, TextureFilter::TEXTURE_FILTER_POINT);
+    texture
+}
+
+pub(crate) fn rgba_texture(
+    rl: &mut RaylibHandle,
+    thread: &RaylibThread,
+    image: &RgbaImage,
+) -> Texture2D {
+    let mut texture = point_filtered_texture(rl, thread, (image.width as i32, image.height as i32));
+    texture
+        .update_texture(&image.pixels)
+        .expect("update_texture");
     texture
 }
 

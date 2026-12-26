@@ -211,7 +211,7 @@ fn descend(
     base: i32,
     seed: u32,
     budget: &mut u32,
-) -> Option<(usize, (i32, i32))> {
+) -> Option<(i32, i32)> {
     let first_side = if hash32(seed, base as u32, shape.left as u32).is_multiple_of(2) {
         -1
     } else {
@@ -249,7 +249,7 @@ fn dig_in_sector(
     wet: &[bool],
     sector: (i32, i32),
     seed: u32,
-) -> Option<(usize, (i32, i32))> {
+) -> Option<(i32, i32)> {
     let shapes: Vec<Shape> = (0..COLUMN_TRIES)
         .filter_map(|pick| shape_for(canvas, sector, seed, pick))
         .collect();
@@ -285,7 +285,7 @@ pub(super) fn dig(
     terrain: &mut Terrain,
     wet: &[bool],
     seed: u32,
-) -> Vec<(usize, (i32, i32))> {
+) -> Vec<(i32, i32)> {
     let (first, last) = terrain.inland;
     let span = last - first + 1;
     let count = wanted_count(canvas.width());
@@ -304,16 +304,12 @@ pub(super) fn dig(
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::mapgen::caves::{speleothems, walkable_cells};
     use crate::mapgen::survey::{Map, Tally};
-    use crate::mapgen::{SEED_SPELEOTHEMS, Underground, dig_underground, stage_seed};
-    use crate::settings::GameSettings;
+    use crate::mapgen::walk::Walk;
 
     pub(in crate::mapgen) const SEEDS: u64 = 20;
     const MIN_MAPS_PERCENT: u64 = 90;
     const MIN_ROWS: i32 = 22;
-    const STALAGMITE_REACH: i32 = 4;
-    const STALACTITE_REACH: i32 = 8;
 
     fn open_rows(canvas: &Canvas, chamber: &Chamber, x: i32) -> i32 {
         (chamber.top..=chamber.bottom)
@@ -346,37 +342,14 @@ pub(super) mod tests {
         })
     }
 
-    fn growth(settings: &GameSettings, seed: u64, tally: &mut Tally) {
-        let Underground {
-            mut canvas,
-            mut terrain,
-            folded,
-            ..
-        } = dig_underground(settings, seed);
-        let bare = canvas.cells.clone();
-        speleothems(
-            &mut canvas,
-            &mut terrain,
-            stage_seed(folded, SEED_SPELEOTHEMS),
-        );
-        let width = canvas.width();
-        let was_solid = |x: i32, y: i32| bare[(y * width + x) as usize] != Material::Empty;
+    fn count_decorated(terrain: &Terrain, tally: &mut Tally) {
+        let holds = |chamber: &Chamber, grown: &[(i32, i32)]| {
+            usize::from(grown.iter().any(|&(x, y)| chamber.contains(x, y)))
+        };
         for chamber in &terrain.chambers {
-            let grown: Vec<(i32, i32)> = (chamber.left..=chamber.right)
-                .flat_map(|x| (chamber.top..=chamber.bottom).map(move |y| (x, y)))
-                .filter(|&(x, y)| !was_solid(x, y) && canvas.get(x, y) != Material::Empty)
-                .collect();
             tally.rooms += 1;
-            tally.hanging += usize::from(
-                grown
-                    .iter()
-                    .any(|&(x, y)| (1..=STALACTITE_REACH).any(|up| was_solid(x, y - up))),
-            );
-            tally.standing += usize::from(
-                grown
-                    .iter()
-                    .any(|&(x, y)| (1..=STALAGMITE_REACH).any(|down| was_solid(x, y + down))),
-            );
+            tally.hanging += holds(chamber, &terrain.stalactites);
+            tally.standing += holds(chamber, &terrain.stalagmites);
         }
     }
 
@@ -384,11 +357,11 @@ pub(super) mod tests {
         map: &Map,
         tally: &mut Tally,
     ) {
-        let walkable = walkable_cells(&map.island, &map.terrain);
+        let walkable = Walk::survey(&map.island, &map.terrain).safe;
         tally.maps += u64::from(map.terrain.chambers.iter().any(|chamber| {
             is_wide_and_tall(&map.island, chamber) && is_reached(&map.island, &walkable, chamber)
         }));
-        growth(&map.settings, map.seed, tally);
+        count_decorated(&map.terrain, tally);
     }
 
     pub(in crate::mapgen) fn wide_chambers_are_common_and_decorated(tally: &Tally) {

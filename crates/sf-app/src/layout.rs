@@ -7,6 +7,15 @@ pub struct Rect {
 }
 
 impl Rect {
+    pub fn scaled(self, factor: i32) -> Rect {
+        Rect {
+            x: self.x * factor,
+            y: self.y * factor,
+            w: self.w * factor,
+            h: self.h * factor,
+        }
+    }
+
     pub fn contains(&self, p: (f32, f32)) -> bool {
         p.0 >= self.x as f32
             && p.0 < (self.x + self.w) as f32
@@ -91,7 +100,6 @@ pub fn safe_area(screen: (i32, i32), insets: Insets) -> Rect {
 pub const PANEL_WIDTH: i32 = 176;
 pub const PAD: i32 = 4;
 pub const ROW: i32 = 14;
-pub const STATS_SIZE: (i32, i32) = (150, 76);
 
 pub const COARSE_MIN_SIDE: i32 = 340;
 pub const SCROLL_STEP: i32 = 2 * ROW;
@@ -101,6 +109,7 @@ pub const SCROLLBAR_HIT: i32 = 14;
 pub const SCROLLBAR_MIN_THUMB: i32 = 8;
 pub const TOUCH_ROW: i32 = 20;
 const TRACK_CLEARANCE: i32 = 10;
+const EMPTY_ROWS: i32 = 3;
 
 pub const FLOATING_TIMER_WIDTH: i32 = 88;
 pub const FLOATING_DONE_WIDTH: i32 = 48;
@@ -263,6 +272,22 @@ pub fn material_label_rect(button: &Rect, side: i32) -> Rect {
     }
 }
 
+pub fn shared_widths<const N: usize>(room: i32, wanted: [i32; N]) -> [i32; N] {
+    let filled = |mut widths: [i32; N]| {
+        let before: i32 = widths.iter().take(N - 1).sum();
+        widths[N - 1] = room - before;
+        widths
+    };
+    let equal = filled([room / N as i32; N]);
+    let total: i32 = wanted.iter().sum();
+    let fits = wanted.iter().zip(equal).all(|(&want, width)| want <= width);
+    if fits || total > room {
+        return equal;
+    }
+    let spare = (room - total) / N as i32;
+    filled(wanted.map(|want| want + spare))
+}
+
 pub fn wheel_scroll(wheel: f32, scale: i32) -> i32 {
     (-wheel * (SCROLL_STEP * scale) as f32).round() as i32
 }
@@ -299,19 +324,15 @@ pub struct Layout {
     pub materials: Vec<Rect>,
     pub tools: [Rect; 3],
     pub brush_slider: Rect,
-    pub explosion_slider: Rect,
-    pub scenes: [Rect; 4],
-    pub sizes: [Rect; 4],
-    pub controls: [Rect; 3],
-    pub stats: Rect,
+    pub budget: Rect,
+    pub timer: Rect,
+    pub done: Rect,
     pub content: i32,
     pub scroll: i32,
     pub max_scroll: i32,
     pub collapsed: bool,
     pub fold: Option<Rect>,
     pub floating: Option<FloatingBar>,
-    pub back: Rect,
-    pub header: i32,
     pub row: i32,
     pub track: (i32, i32),
 }
@@ -359,34 +380,13 @@ impl Layout {
         (self.track.1 - self.row * self.scale).max(1)
     }
 
-    pub fn has_back(&self) -> bool {
-        self.back.w > 0
-    }
-
-    pub fn header_band(&self) -> Rect {
-        Rect {
-            x: 0,
-            y: 0,
-            w: self.panel.w,
-            h: self.header,
-        }
-    }
-
     fn placed(mut self, screen: (i32, i32), area: Rect) -> Self {
         let (dx, dy) = (area.x, area.y);
         let mut rects: Vec<&mut Rect> = self.materials.iter_mut().collect();
         rects.extend(self.tools.iter_mut());
         rects.push(&mut self.brush_slider);
-        rects.push(&mut self.explosion_slider);
-        rects.extend(self.scenes.iter_mut());
-        rects.extend(self.sizes.iter_mut());
-        rects.extend(self.controls.iter_mut());
-        rects.push(&mut self.stats);
+        rects.extend([&mut self.budget, &mut self.timer, &mut self.done]);
         rects.extend(self.fold.iter_mut());
-        if self.back.w > 0 {
-            rects.push(&mut self.back);
-            self.header += dy;
-        }
         if let Some(bar) = self.floating.as_mut() {
             rects.extend([
                 &mut bar.group,
@@ -408,10 +408,6 @@ impl Layout {
             w: (screen.0 - self.panel.w).max(1),
             h: screen.1.max(1),
         };
-        let right = area.x + area.w;
-        if area.w < screen.0 {
-            self.stats.x = self.stats.x.min(right - self.stats.w).max(area.x);
-        }
         self.track = (area.y, area.h.max(1));
         self
     }
@@ -430,10 +426,7 @@ impl Layout {
         let mut rects: Vec<&mut Rect> = self.materials.iter_mut().collect();
         rects.extend(self.tools.iter_mut());
         rects.push(&mut self.brush_slider);
-        rects.push(&mut self.explosion_slider);
-        rects.extend(self.scenes.iter_mut());
-        rects.extend(self.sizes.iter_mut());
-        rects.extend(self.controls.iter_mut());
+        rects.extend([&mut self.budget, &mut self.timer, &mut self.done]);
         for rect in rects {
             rect.y -= shift;
         }
@@ -442,22 +435,12 @@ impl Layout {
         }
         self.viewport.x = self.panel.w;
         self.viewport.w = (screen.0 - self.panel.w).max(1);
-        self.stats.x = (screen.0 - STATS_SIZE.0 * scale - PAD * scale).max(self.panel.w);
         self.fold = coarse.then_some(Rect {
             x: self.panel.w,
             y: PAD * scale,
             w: row,
             h: row,
         });
-        if self.has_back() && self.collapsed {
-            let fold_edge = self.fold.map_or(0, |fold| fold.x + fold.w);
-            self.back = Rect {
-                x: fold_edge + PAD * scale,
-                y: PAD * scale,
-                w: row,
-                h: row,
-            };
-        }
         self.floating = self.collapsed.then(|| {
             let gap = PAD * scale;
             let done_w = FLOATING_DONE_WIDTH * scale;
@@ -501,18 +484,19 @@ impl Layout {
         let mut all = self.materials.clone();
         all.extend_from_slice(&self.tools);
         all.push(self.brush_slider);
-        all.push(self.explosion_slider);
-        all.extend_from_slice(&self.scenes);
-        all.extend_from_slice(&self.sizes);
-        all.extend_from_slice(&self.controls);
+        all.extend([self.budget, self.timer, self.done]);
         all
     }
 
-    pub fn over_ui(&self, p: (f32, f32), stats_visible: bool) -> bool {
-        self.panel.contains(p)
-            || self.fold.is_some_and(|fold| fold.contains(p))
-            || (self.has_back() && self.back.contains(p))
-            || (stats_visible && self.stats.contains(p))
+    pub fn over_ui(&self, p: (f32, f32)) -> bool {
+        self.panel.contains(p) || self.fold.is_some_and(|fold| fold.contains(p))
+    }
+}
+
+fn span(first: Rect, last: Rect) -> Rect {
+    Rect {
+        w: last.x + last.w - first.x,
+        ..first
     }
 }
 
@@ -553,30 +537,7 @@ impl Cursor {
 }
 
 pub fn layout(screen: (i32, i32), material_count: usize, coarse: bool, view: PanelView) -> Layout {
-    build_layout(
-        screen,
-        Insets::default(),
-        material_count,
-        coarse,
-        view,
-        false,
-    )
-}
-
-pub fn sandbox_layout(
-    screen: (i32, i32),
-    material_count: usize,
-    coarse: bool,
-    view: PanelView,
-) -> Layout {
-    build_layout(
-        screen,
-        Insets::default(),
-        material_count,
-        coarse,
-        view,
-        true,
-    )
+    inset_layout(screen, Insets::default(), material_count, coarse, view)
 }
 
 pub fn inset_layout(
@@ -585,39 +546,21 @@ pub fn inset_layout(
     material_count: usize,
     coarse: bool,
     view: PanelView,
-    with_back: bool,
-) -> Layout {
-    build_layout(screen, insets, material_count, coarse, view, with_back)
-}
-
-fn build_layout(
-    screen: (i32, i32),
-    insets: Insets,
-    material_count: usize,
-    coarse: bool,
-    view: PanelView,
-    with_back: bool,
 ) -> Layout {
     let area = safe_area(screen, insets);
     let size = (area.w, area.h);
     let wanted = ui_scale(screen, coarse);
-    let layout = layout_at(size, material_count, wanted, coarse, with_back);
+    let layout = layout_at(size, material_count, wanted, coarse);
     let shrinks = wanted > 1 && !coarse && layout.content_bottom() > size.1;
     let chosen = if shrinks {
-        layout_at(size, material_count, 1, coarse, with_back)
+        layout_at(size, material_count, 1, coarse)
     } else {
         layout
     };
     chosen.with_view(size, coarse, view).placed(screen, area)
 }
 
-fn layout_at(
-    screen: (i32, i32),
-    material_count: usize,
-    scale: i32,
-    coarse: bool,
-    with_back: bool,
-) -> Layout {
+fn layout_at(screen: (i32, i32), material_count: usize, scale: i32, coarse: bool) -> Layout {
     let row = if coarse { TOUCH_ROW } else { ROW };
     let mut cursor = Cursor {
         scale,
@@ -637,12 +580,6 @@ fn layout_at(
         w: (screen.0 - panel.w).max(1),
         h: screen.1.max(1),
     };
-    let (back, header) = if with_back {
-        let [back] = cursor.row::<1>(1);
-        (back, cursor.y)
-    } else {
-        (Rect::default(), 0)
-    };
     let material_rows = material_count.div_ceil(2) as i32;
     let materials = (0..material_count as i32)
         .map(|i| cursor.cell(2, i % 2, i / 2))
@@ -651,19 +588,15 @@ fn layout_at(
     cursor.gap();
     let tools = cursor.row::<3>(3);
     let [brush_slider] = cursor.row::<1>(1);
-    let [explosion_slider] = cursor.row::<1>(1);
+    let [budget] = cursor.row::<1>(1);
     cursor.gap();
-    let scenes = cursor.row::<4>(2);
-    let sizes = cursor.row::<4>(2);
+    let [first, second] = cursor.row::<2>(2);
+    let timer = span(first, second);
+    cursor.y += EMPTY_ROWS * (cursor.s(row) + cursor.s(PAD));
     cursor.gap();
-    let controls = cursor.row::<3>(3);
-    let content = controls.iter().map(|r| r.y + r.h).max().unwrap_or(0);
-    let stats = Rect {
-        x: (screen.0 - STATS_SIZE.0 * scale - PAD * scale).max(panel.w),
-        y: PAD * scale,
-        w: STATS_SIZE.0 * scale,
-        h: STATS_SIZE.1 * scale,
-    };
+    let [left, _, right] = cursor.row::<3>(3);
+    let done = span(left, right);
+    let content = done.y + done.h;
     Layout {
         scale,
         panel,
@@ -671,11 +604,9 @@ fn layout_at(
         materials,
         tools,
         brush_slider,
-        explosion_slider,
-        scenes,
-        sizes,
-        controls,
-        stats,
+        budget,
+        timer,
+        done,
         content,
         scroll: 0,
         max_scroll: 0,
@@ -683,8 +614,6 @@ fn layout_at(
         fold: None,
         floating: None,
         track: (0, screen.1.max(1)),
-        back,
-        header,
         row,
     }
 }
@@ -702,55 +631,12 @@ mod tests {
     }
 
     const PHONE_SCREENS: [(i32, i32); 3] = [(844, 390), (740, 360), (667, 375)];
-    const DESKTOP_SCREENS: [(i32, i32); 3] = [(640, 360), (800, 600), (1280, 720)];
-
-    fn sandbox_cases() -> Vec<((i32, i32), bool)> {
-        PHONE_SCREENS
-            .into_iter()
-            .map(|screen| (screen, true))
-            .chain(DESKTOP_SCREENS.into_iter().map(|screen| (screen, false)))
-            .collect()
-    }
-
-    #[test]
-    fn sandbox_back_button_is_on_screen_and_clear() {
-        for (screen, coarse) in sandbox_cases() {
-            for collapsed in [false, true] {
-                if collapsed && !coarse {
-                    continue;
-                }
-                let l = sandbox_layout(screen, 13, coarse, view(0, collapsed));
-                assert!(l.has_back(), "{screen:?}");
-                let back = l.back;
-                assert!(back.x >= 0 && back.y >= 0, "{screen:?} {back:?}");
-                assert!(back.x + back.w <= screen.0, "{screen:?} {back:?}");
-                assert!(back.y + back.h <= screen.1, "{screen:?} {back:?}");
-                assert!(back.h >= 20 * l.scale || !coarse, "{screen:?} {back:?}");
-                for widget in l.widgets() {
-                    assert!(!back.intersects(&widget), "{screen:?} {back:?} {widget:?}");
-                }
-                if let Some(fold) = l.fold {
-                    assert!(!back.intersects(&fold), "{screen:?} {back:?} {fold:?}");
-                }
-                assert!(!back.intersects(&l.stats), "{screen:?} {back:?}");
-                assert!(l.over_ui((back.x as f32 + 1.0, back.y as f32 + 1.0), false));
-            }
-        }
-    }
-
-    #[test]
-    fn build_layout_has_no_back_button() {
-        let l = layout((844, 390), 13, true, PanelView::default());
-        assert!(!l.has_back());
-        assert_eq!(l.header, 0);
-    }
 
     #[test]
     fn touch_panel_targets_are_at_least_twenty_units() {
         for screen in PHONE_SCREENS {
-            let l = sandbox_layout(screen, 13, true, PanelView::default());
+            let l = layout(screen, 13, true, PanelView::default());
             let mut targets = l.widgets();
-            targets.push(l.back);
             targets.extend(l.fold);
             for target in targets {
                 assert!(target.h >= 20 * l.scale, "{screen:?} {target:?}");
@@ -942,10 +828,10 @@ mod tests {
             assert_eq!(l.viewport.x, 0);
             assert_eq!(l.viewport.w, screen.0);
             assert_eq!(l.viewport.h, screen.1);
-            assert!(!l.over_ui((10.0, 100.0), false));
+            assert!(!l.over_ui((10.0, 100.0)));
             let fold = l.fold.unwrap();
             assert_eq!(fold.x, 0);
-            assert!(l.over_ui((fold.x as f32 + 1.0, fold.y as f32 + 1.0), false));
+            assert!(l.over_ui((fold.x as f32 + 1.0, fold.y as f32 + 1.0)));
             assert!(l.scrollbar().is_none());
         }
     }
@@ -979,16 +865,14 @@ mod tests {
             assert!(pause.y >= 0 && pause.y + pause.h <= screen.1, "{screen:?}");
             assert_eq!((pause.w, pause.h), (l.tools[0].w, l.tools[0].h));
             assert_eq!(pause.y, l.tools[0].y);
-            let others = l.materials.iter().chain([
-                &l.tools[0],
-                &l.tools[1],
-                &l.brush_slider,
-                &l.controls[0],
-            ]);
+            let others =
+                l.materials
+                    .iter()
+                    .chain([&l.tools[0], &l.tools[1], &l.brush_slider, &l.done]);
             for other in others {
                 assert!(!pause.intersects(other), "{screen:?} {other:?}");
             }
-            assert!(l.over_ui((pause.x as f32 + 1.0, pause.y as f32 + 1.0), false));
+            assert!(l.over_ui((pause.x as f32 + 1.0, pause.y as f32 + 1.0)));
         }
         assert_eq!(
             layout((1280, 720), 10, false, PanelView::default()).build_pause(),
@@ -1030,7 +914,7 @@ mod tests {
         let l = layout((844, 390), 13, true, PanelView::default());
         let fold = l.fold.unwrap();
         assert_eq!(fold.x, l.panel.w);
-        assert!(l.over_ui((fold.x as f32 + 1.0, fold.y as f32 + 1.0), false));
+        assert!(l.over_ui((fold.x as f32 + 1.0, fold.y as f32 + 1.0)));
     }
 
     #[test]
@@ -1154,7 +1038,7 @@ mod tests {
         for screen in [(800, 600), (1920, 1080)] {
             let l = layout(screen, 13, false, PanelView::default());
             let widgets = l.widgets();
-            assert_eq!(widgets.len(), 13 + 3 + 2 + 4 + 4 + 3);
+            assert_eq!(widgets.len(), 13 + 3 + 1 + 3);
             for (i, a) in widgets.iter().enumerate() {
                 assert!(a.x >= l.panel.x && a.x + a.w <= l.panel.x + l.panel.w);
                 assert!(a.y >= 0 && a.y + a.h <= l.panel.h);
@@ -1162,34 +1046,29 @@ mod tests {
                     assert!(!a.intersects(b), "{a:?} {b:?}");
                 }
             }
-            let last = l.controls.iter().map(|r| r.y + r.h).max().unwrap();
-            assert!(last <= screen.1);
+            assert!(l.done.y + l.done.h <= screen.1);
             assert_eq!(l.viewport.x, l.panel.x + l.panel.w);
         }
     }
 
     #[test]
-    fn sandbox_labels_fit_on_phones() {
+    fn material_labels_fit_on_phones() {
         use sf_assets::Font;
         use sf_sim::Material;
 
         let font = Font::load();
         let count = Material::paintable().count();
         for screen in PHONE_SCREENS.into_iter().chain([(844, 390), (932, 430)]) {
-            for l in [
-                sandbox_layout(screen, count, true, PanelView::default()),
-                layout(screen, count, true, PanelView::default()),
-            ] {
-                let scale = l.scale;
-                let width = |text: &str| font.measure(text).0 as i32 * scale;
-                let side = l.row * scale - 4;
-                for (rect, material) in l.materials.iter().zip(Material::paintable()) {
-                    let label = material_label_rect(rect, side);
-                    assert_eq!(label.x + label.w, rect.x + rect.w, "{screen:?}");
-                    let room = label.w - 2;
-                    let name = fitted_material_label(material, room, width);
-                    assert!(width(name) <= room, "{screen:?} {name} {}", width(name));
-                }
+            let l = layout(screen, count, true, PanelView::default());
+            let scale = l.scale;
+            let width = |text: &str| font.measure(text).0 as i32 * scale;
+            let side = l.row * scale - 4;
+            for (rect, material) in l.materials.iter().zip(Material::paintable()) {
+                let label = material_label_rect(rect, side);
+                assert_eq!(label.x + label.w, rect.x + rect.w, "{screen:?}");
+                let room = label.w - 2;
+                let name = fitted_material_label(material, room, width);
+                assert!(width(name) <= room, "{screen:?} {name} {}", width(name));
             }
         }
         let wide = |text: &str| text.len() as i32 * 6;
@@ -1201,7 +1080,6 @@ mod tests {
 
     #[test]
     fn labels_fit_their_buttons() {
-        use crate::sandbox::{SandboxSize, Scene};
         use sf_assets::Font;
         use sf_sim::Material;
 
@@ -1222,19 +1100,6 @@ mod tests {
                     rect.w
                 );
             }
-            for (rect, scene) in l.scenes.iter().zip(Scene::ALL) {
-                let needed = width(scene.label(), scale);
-                assert!(
-                    needed <= rect.w - 4,
-                    "{} {needed} {}",
-                    scene.label(),
-                    rect.w
-                );
-            }
-            for (rect, size) in l.sizes.iter().zip(SandboxSize::ALL) {
-                let needed = width(size.label(), scale);
-                assert!(needed <= rect.w - 4, "{} {needed} {}", size.label(), rect.w);
-            }
         }
     }
 
@@ -1248,12 +1113,9 @@ mod tests {
     }
 
     #[test]
-    fn over_ui_respects_stats_visibility() {
+    fn over_ui_stops_at_the_viewport() {
         let l = layout((1280, 720), 13, false, PanelView::default());
-        let in_stats = (l.stats.x as f32 + 1.0, l.stats.y as f32 + 1.0);
-        assert!(l.over_ui(in_stats, true));
-        assert!(!l.over_ui(in_stats, false));
-        assert!(l.over_ui((1.0, 1.0), false));
-        assert!(!l.over_ui((l.viewport.x as f32 + 1.0, 400.0), true));
+        assert!(l.over_ui((1.0, 1.0)));
+        assert!(!l.over_ui((l.viewport.x as f32 + 1.0, 400.0)));
     }
 }
