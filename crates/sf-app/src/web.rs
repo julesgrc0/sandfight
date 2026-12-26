@@ -247,3 +247,8 @@ pub fn start(app: App) {
     unsafe { emscripten_set_main_loop_arg(frame_trampoline, web as *mut c_void, 0, false) };
     unsafe { &mut *web }.app.apply_graphics();
 }
+
+#[unsafe(no_mangle)]
+extern "C" fn glfwGetProcAddress(_name: *const c_char) -> *const c_void {
+    std::ptr::null()
+}
