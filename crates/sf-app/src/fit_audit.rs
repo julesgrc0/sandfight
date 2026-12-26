@@ -405,17 +405,32 @@ fn every_tutorial_page_label_fits() {
         let scale = audit.scale;
         let metrics = MenuMetrics { scale, coarse };
         let weapons = TutorialTab::Weapons(WeaponCategory::Shots);
-        let layout = tutorial_layout(screen, &metrics, weapons);
-        let elements = tutorial_layout(screen, &metrics, TutorialTab::Elements);
+        let lessons = audit.width(ELEMENTS_TAB);
+        let layout = tutorial_layout(screen, &metrics, weapons, lessons);
+        let elements = tutorial_layout(screen, &metrics, TutorialTab::Elements, lessons);
         let what = format!("{screen:?}");
         let back = layout.back;
         audit.check(&what, "Retour", iconed_room(&back, &metrics), back.h);
         let count = layout.count;
         audit.check(&what, "30 / 30", count.w - 19 * scale, count.h);
-        if let [armes, sandbox] = layout.tabs[..] {
-            let room = iconed_room(&armes, &metrics);
-            audit.check(&what, &format!("{WEAPONS_TAB} 20/20"), room, armes.h);
-            audit.check(&what, &format!("{ELEMENTS_TAB} 10/10"), room, sandbox.h);
+        for page in [&layout, &elements] {
+            let Some(tab) = page.pages.last() else {
+                audit
+                    .failures
+                    .push(format!("{what}: {ELEMENTS_TAB} absent"));
+                continue;
+            };
+            let plain = tab.w - 2 * metrics.text_pad() * scale;
+            audit.check(&what, ELEMENTS_TAB, plain, tab.h);
+            if let [armes, sandbox] = page.pages[..] {
+                let plain = armes.w - 2 * metrics.text_pad() * scale;
+                audit.check(&what, WEAPONS_TAB, plain, armes.h);
+                if layout.shelves.len() == 4 {
+                    let room = iconed_room(&armes, &metrics);
+                    audit.check(&what, &format!("{WEAPONS_TAB} 20/20"), room, armes.h);
+                    audit.check(&what, &format!("{ELEMENTS_TAB} 10/10"), room, sandbox.h);
+                }
+            }
         }
         for (card, element) in elements.elements.iter().zip(Material::paintable()) {
             let width = card.w / scale;

@@ -2,11 +2,11 @@ use super::*;
 use crate::brush::BrushSize;
 use crate::hints::{Cap, Controls, Device, Hint, HintFade};
 use crate::lesson_layout::{
-    LessonScreen, LessonTools, SCENE_CENTER, lesson_hint, lesson_screen, opening_tool, shown_task,
-    shown_tools, stage_level, tool_text,
+    LessonScreen, LessonTools, SCENE_CENTER, free_objective, hint_place, lesson_hint,
+    lesson_screen, opening_tool, shown_task, shown_tools, stage_level, tool_text,
 };
 use crate::mission_framing::{chip_size, wrapped_size};
-use crate::mission_layout::{ChipSize, EndCard, HintChip, hint_chips};
+use crate::mission_layout::{ChipSize, EndCard, HintChip, hint_chips, mark_rect};
 use crate::tutorial::{Emblem, EndAction, EndContent, lesson_end_content};
 use crate::ui::{BarAction, BarView, MarkView, PanelView};
 use crate::widget_style::border;
@@ -521,15 +521,24 @@ impl App {
             tool,
             size: lesson.size,
         };
+        let marks = if ending {
+            Vec::new()
+        } else {
+            lesson.workshop.marks()
+        };
+        let zones: Vec<ViewRect> = marks
+            .iter()
+            .map(|mark| {
+                mark_rect(&lesson.camera, (stage.w, stage.h), mark.area, 0)
+                    .shifted(stage.x, stage.y)
+            })
+            .collect();
+        let top = stage.y + HINT_MARGIN * scale;
         LessonImage {
-            marks: if ending {
-                Vec::new()
-            } else {
-                lesson.workshop.marks()
-            },
+            marks,
             screen,
             bar,
-            chips: hint_chips(&zone, scale, &sizes),
+            chips: hint_place(hint_chips(&zone, scale, &sizes), top, &zones),
             hints,
             alpha,
             cursor,
@@ -548,7 +557,7 @@ impl App {
         let ending = image.end.is_some();
         let LessonScreen { panel, bar } = &image.screen;
         let stage = bar.stage;
-        let view = panel_view(lesson);
+        let view = panel_view(lesson, panel.title.is_some());
         let world = world_rect(&lesson.camera, &stage);
         let visible = visible_part((world.x, world.y, world.w, world.h), &stage);
         let lines = self.settings.graphics.show_stats.then(|| {
@@ -652,11 +661,12 @@ impl App {
     }
 }
 
-fn panel_view(lesson: &LessonRun) -> PanelView<'static> {
+fn panel_view(lesson: &LessonRun, titled: bool) -> PanelView<'static> {
     let flash = lesson.flash > 0.0;
     if lesson.free {
         let tool = lesson.brush.tool;
-        let (title, objective) = tool_text(tool);
+        let (title, _) = tool_text(tool);
+        let objective = free_objective(tool, titled);
         let (icon, emblem) = match tool {
             Tool::Paint(element) => (Icon::Paintbrush, Emblem::Element(element)),
             Tool::Erase => (Icon::Eraser, Emblem::Tool(Icon::Eraser)),

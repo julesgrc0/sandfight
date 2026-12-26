@@ -254,6 +254,16 @@ pub struct HintChip {
     pub label: Rect,
 }
 
+impl HintChip {
+    pub fn shifted(&self, dx: i32, dy: i32) -> HintChip {
+        HintChip {
+            frame: self.frame.shifted(dx, dy),
+            caps: self.caps.iter().map(|cap| cap.shifted(dx, dy)).collect(),
+            label: self.label.shifted(dx, dy),
+        }
+    }
+}
+
 pub fn cap_width(text: i32, scale: i32) -> i32 {
     (text + 6 * scale).max(CAP * scale)
 }

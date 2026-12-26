@@ -1,6 +1,6 @@
 use super::*;
 use crate::tutorial_layout::tutorial_layout;
-use crate::ui::{TutorialAction, TutorialView};
+use crate::ui::{ELEMENTS_TAB, TutorialAction, TutorialView};
 use sf_game::WeaponCategory;
 
 impl App {
@@ -21,7 +21,9 @@ impl App {
             }
         });
         self.tutorial_tab = Some(shown);
-        let layout = tutorial_layout((area.w, area.h), &metrics, shown).shifted(area.x, area.y);
+        let lessons = self.ui.text_width(ELEMENTS_TAB, scale);
+        let layout =
+            tutorial_layout((area.w, area.h), &metrics, shown, lessons).shifted(area.x, area.y);
         let view = TutorialView {
             progress,
             shown,

@@ -4,7 +4,7 @@ use crate::hints::Device;
 use crate::layout::Rect;
 use crate::menu_plan::MenuMetrics;
 use crate::mission_framing::TextMetrics;
-use crate::mission_layout::{MissionPanel, PanelContent, mission_panel};
+use crate::mission_layout::{HintChip, MissionPanel, PanelContent, mission_panel};
 use crate::safe_layout::SafeScreen;
 use sf_game::tutorial::{LESSONS, Lesson, Task, Workshop};
 use sf_sim::Material;
@@ -102,6 +102,43 @@ pub fn tool_text(tool: Tool) -> (&'static str, &'static str) {
         ),
         Tool::Erase => (ERASER_TITLE, ERASER_TEXT),
         Tool::Explode => (BLAST_TITLE, BLAST_TEXT),
+    }
+}
+
+pub fn free_objective(tool: Tool, titled: bool) -> &'static str {
+    let (name, fact) = tool_text(tool);
+    if titled { fact } else { name }
+}
+
+fn covered(chips: &[HintChip], marks: &[Rect]) -> i64 {
+    let shared = |from: i32, length: i32, other: i32, wide: i32| {
+        i64::from(((from + length).min(other + wide) - from.max(other)).max(0))
+    };
+    chips
+        .iter()
+        .flat_map(|chip| marks.iter().map(move |mark| (chip.frame, mark)))
+        .map(|(frame, mark)| {
+            shared(frame.x, frame.w, mark.x, mark.w) * shared(frame.y, frame.h, mark.y, mark.h)
+        })
+        .sum()
+}
+
+pub fn hint_place(chips: Vec<HintChip>, top: i32, marks: &[Rect]) -> Vec<HintChip> {
+    let low = covered(&chips, marks);
+    let Some(first) = chips.iter().map(|chip| chip.frame.y).min() else {
+        return chips;
+    };
+    if low == 0 {
+        return chips;
+    }
+    let raised: Vec<HintChip> = chips
+        .iter()
+        .map(|chip| chip.shifted(0, top - first))
+        .collect();
+    if covered(&raised, marks) < low {
+        raised
+    } else {
+        chips
     }
 }
 
@@ -460,5 +497,55 @@ mod tests {
                 vec![Paint(Acid)],
             ]
         );
+    }
+
+    fn chip_at(y: i32) -> HintChip {
+        let frame = Rect {
+            x: 100,
+            y,
+            w: 80,
+            h: 20,
+        };
+        HintChip {
+            frame,
+            caps: vec![frame.shifted(2, 2)],
+            label: frame.shifted(30, 0),
+        }
+    }
+
+    fn goal(y: i32, h: i32) -> Rect {
+        Rect {
+            x: 120,
+            y,
+            w: 20,
+            h,
+        }
+    }
+
+    #[test]
+    fn a_hint_stays_at_the_bottom_when_no_mark_is_under_it() {
+        let placed = hint_place(vec![chip_at(300)], 10, &[goal(100, 50)]);
+        assert_eq!(placed, [chip_at(300)]);
+    }
+
+    #[test]
+    fn a_hint_over_the_goal_moves_to_a_free_top() {
+        let placed = hint_place(vec![chip_at(300)], 10, &[goal(290, 30)]);
+        assert_eq!(placed, [chip_at(10)]);
+    }
+
+    #[test]
+    fn a_hint_covering_as_much_at_both_ends_stays_at_the_bottom() {
+        let placed = hint_place(vec![chip_at(300)], 10, &[goal(10, 20), goal(300, 20)]);
+        assert_eq!(placed, [chip_at(300)]);
+    }
+
+    #[test]
+    fn an_untitled_free_panel_names_the_tool_in_hand() {
+        let sand = Tool::Paint(Material::Sand);
+        assert_eq!(free_objective(sand, false), "Sable");
+        assert_eq!(free_objective(Tool::Erase, false), "Gomme");
+        assert_eq!(free_objective(Tool::Explode, false), "Explosif");
+        assert_eq!(free_objective(Tool::Erase, true), tool_text(Tool::Erase).1);
     }
 }

@@ -13,7 +13,7 @@ use crate::touch_view::draw_symbol;
 use crate::tutorial::{
     Emblem, EndAction, EndButton, EndContent, MISSIONS, TutorialProgress, lessons,
 };
-use crate::tutorial_layout::{CardFace, Shelf, TutorialLayout, TutorialTab};
+use crate::tutorial_layout::{CardFace, Shelf, TutorialLayout, TutorialTab, page_face};
 use sf_game::tutorial::{Mark, MarkKind};
 use sf_game::{WeaponCategory, WeaponKind};
 use sf_sim::Material;
@@ -41,6 +41,14 @@ pub enum TutorialAction {
     Show(TutorialTab),
     Start(WeaponKind),
     Learn(Material),
+}
+
+fn selection(shown: bool) -> Emphasis {
+    if shown {
+        Emphasis::Selected
+    } else {
+        Emphasis::Normal
+    }
 }
 
 struct PageCard {
@@ -567,10 +575,21 @@ impl UiResources {
         }
         let done = view.progress.done() + view.progress.lessons_done();
         self.draw_count(d, &layout.count, done, scale);
-        for (index, tab) in layout.tabs.iter().enumerate() {
-            let target = self.tab_target(layout.tabs.len(), index, view);
-            if self.draw_page_tab(d, tab, target, layout.tabs.len(), view, scale) {
+        let lone = layout.pages.len() == 1;
+        let suggested = view
+            .progress
+            .suggested()
+            .map_or(WeaponCategory::Shots, |weapon| weapon.category());
+        let targets = [TutorialTab::Weapons(suggested), TutorialTab::Elements];
+        let skipped = targets.len() - layout.pages.len();
+        for (tab, target) in layout.pages.iter().zip(targets.into_iter().skip(skipped)) {
+            if self.draw_page_tab(d, tab, target, lone, view, scale) {
                 chosen = Some(TutorialAction::Show(target));
+            }
+        }
+        for (tab, category) in layout.categories.iter().zip(WeaponCategory::ALL) {
+            if self.draw_category_tab(d, tab, category, view, scale) {
+                chosen = Some(TutorialAction::Show(TutorialTab::Weapons(category)));
             }
         }
         for shelf in &layout.shelves {
@@ -605,57 +624,60 @@ impl UiResources {
         self.draw_centered(d, &text, &room, scale, colors.text);
     }
 
-    fn tab_target(&self, tabs: usize, index: usize, view: &TutorialView) -> TutorialTab {
-        if tabs == 2 {
-            if index == 1 {
-                return TutorialTab::Elements;
-            }
-            return match view.shown {
-                TutorialTab::Weapons(category) => TutorialTab::Weapons(category),
-                TutorialTab::Elements => TutorialTab::Weapons(
-                    view.progress
-                        .suggested()
-                        .map_or(WeaponCategory::Shots, |weapon| weapon.category()),
-                ),
-            };
-        }
-        WeaponCategory::ALL
-            .get(index)
-            .map_or(TutorialTab::Elements, |category| {
-                TutorialTab::Weapons(*category)
-            })
-    }
-
     fn draw_page_tab(
         &self,
         d: &mut impl RaylibDraw,
         rect: &ViewRect,
         target: TutorialTab,
-        tabs: usize,
+        lone: bool,
         view: &TutorialView,
         scale: i32,
     ) -> bool {
-        let metrics = self.metrics(scale);
-        let (name, icon, done, total) = match target {
+        let (name, icon, done, total, shown) = match target {
             TutorialTab::Elements => (
                 ELEMENTS_TAB,
                 Icon::FlaskConical,
                 view.progress.lessons_done(),
                 lessons(),
+                view.shown == TutorialTab::Elements,
             ),
-            TutorialTab::Weapons(_) if tabs == 2 => {
-                (WEAPONS_TAB, Icon::Swords, view.progress.done(), MISSIONS)
-            }
-            TutorialTab::Weapons(category) => (
-                category.name_fr(),
-                category_icon(category),
-                view.progress.done_in(category),
-                SHELF_SIZE,
+            TutorialTab::Weapons(_) => (
+                WEAPONS_TAB,
+                Icon::Swords,
+                view.progress.done(),
+                MISSIONS,
+                view.shown != TutorialTab::Elements,
             ),
         };
+        let metrics = self.metrics(scale);
+        let (label, iconed) = if lone {
+            (name.to_string(), false)
+        } else {
+            page_face(
+                &|text| self.text_width(text, scale),
+                name,
+                &format!("{done}/{total}"),
+                iconed_room(rect, &metrics),
+            )
+        };
+        let face = (label.as_str(), iconed.then_some(icon));
+        self.press(d, bounds(rect), face, selection(shown), true)
+    }
+
+    fn draw_category_tab(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        category: WeaponCategory,
+        view: &TutorialView,
+        scale: i32,
+    ) -> bool {
+        let metrics = self.metrics(scale);
+        let name = category.name_fr();
+        let icon = category_icon(category);
         let iconed = iconed_room(rect, &metrics);
         let plain = rect.w - 2 * metrics.text_pad() * scale;
-        let count = format!("{done}/{total}");
+        let count = format!("{}/{SHELF_SIZE}", view.progress.done_in(category));
         let (label, icon, room) = if self.text_width(name, scale) <= iconed {
             (name, Some(icon), iconed)
         } else if self.text_width(name, scale) <= plain {
@@ -670,17 +692,8 @@ impl UiResources {
         } else {
             label
         };
-        let shown = match (target, view.shown) {
-            (TutorialTab::Elements, TutorialTab::Elements) => true,
-            (TutorialTab::Weapons(a), TutorialTab::Weapons(b)) => tabs == 2 || a == b,
-            _ => false,
-        };
-        let emphasis = if shown {
-            Emphasis::Selected
-        } else {
-            Emphasis::Normal
-        };
-        self.press(d, bounds(rect), (label, icon), emphasis, true)
+        let shown = view.shown == TutorialTab::Weapons(category);
+        self.press(d, bounds(rect), (label, icon), selection(shown), true)
     }
 
     fn draw_shelf(
