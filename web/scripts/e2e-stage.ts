@@ -88,13 +88,16 @@ const ISLAND_LOST = { width: 725, height: 331 };
 const ISLAND_COVERED = { width: 784, height: 331 };
 const ISLAND = { left: 59 };
 const SETTLE_MS = 400;
-const ISLAND_INSETS = { left: 59, bottom: 20 };
+const ISLAND_GAP = 59;
+const ISLAND_BOTTOM = 20;
 const LATE_INSETS_MS = 400;
-const BAND_PLAY = { x: 246, y: 139 };
-const BAND_PLAY_AREA = { x: 236, y: 129, width: 192, height: 20 };
-const BAND_ONLINE = { x: 333, y: 155 };
-const BAND_JOIN = { x: 333, y: 171 };
-const BAND_CODE_FIELD = { x: 333, y: 113 };
+const BAND_PLAY = { x: 305, y: 139 };
+const BAND_PLAY_AREA = { x: 295, y: 129, width: 192, height: 20 };
+const BAND_ONLINE = { x: 392, y: 155 };
+const BAND_JOIN = { x: 392, y: 171 };
+const BAND_CODE_FIELD = { x: 392, y: 113 };
+const BAND_BACKGROUND = { x: 119, y: 200 };
+const BAND_DRAG_Y = 280;
 const ASK = 'Tournez votre appareil';
 const LOADING = 'Chargement';
 
@@ -1494,12 +1497,56 @@ async function lostCover() {
 
 async function canvasSpan(page: Page) {
 	return page.evaluate(() => {
-		const { x, right } = document.querySelector('#canvas')!.getBoundingClientRect();
-		return { x, right };
+		const { x, y, right } = document.querySelector('#canvas')!.getBoundingClientRect();
+		return { x, y, right };
 	});
 }
 
+async function scrolled(page: Page) {
+	return page.evaluate(() => {
+		const root = document.documentElement;
+		const container = document.querySelector('#canvas')!.closest<HTMLElement>('[class~="inset-0"]')!;
+		return {
+			x: window.scrollX,
+			width: root.scrollWidth,
+			left: container.getBoundingClientRect().x + window.scrollX,
+			overflow: [root.style.overflow, document.body.style.overflow],
+			style: container.getAttribute('style') ?? ''
+		};
+	});
+}
+
+async function waitForScroll(page: Page, x: number) {
+	await page
+		.waitForFunction((wanted) => window.scrollX === wanted, x, { timeout: 10000 })
+		.catch(() => {});
+}
+
+async function drag(page: Page, session: CDPSession, from: number, to: number, y: number) {
+	await session.send('Input.dispatchTouchEvent', {
+		type: 'touchStart',
+		touchPoints: [{ x: from, y }]
+	});
+	for (let step = 1; step <= 10; step += 1) {
+		const x = from + ((to - from) * step) / 10;
+		await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+		await settled(page, 30);
+	}
+	await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+	await settled(page, 500);
+}
+
 async function islandGapShown() {
+	await islandBand('left');
+	await islandBand('right');
+}
+
+async function islandBand(side: 'left' | 'right') {
+	const insets = { [side]: ISLAND_GAP, bottom: ISLAND_BOTTOM };
+	const shift = side === 'left' ? ISLAND_GAP : 0;
+	const forced = ISLAND_GAP - shift;
+	const shown = ({ x, y }: { x: number; y: number }) => ({ x: x - shift, y });
+	const label = `bande ${side === 'left' ? 'a gauche' : 'a droite'}`;
 	const context = await uprightContext(ISLAND_UPRIGHT, ISLAND_SCREEN, 3);
 	const page = await context.newPage();
 	const session = await context.newCDPSession(page);
@@ -1518,71 +1565,101 @@ async function islandGapShown() {
 				{ once: true }
 			);
 		},
-		{ insets: ISLAND_INSETS, delay: LATE_INSETS_MS }
+		{ insets, delay: LATE_INSETS_MS }
 	);
 	await resize(page, ISLAND_LOST);
 	await waitForCanvas(page, ISLAND_COVERED.width, ISLAND_COVERED.height);
 	const size = await canvasSize(page);
 	expect(
-		'bande: canevas 784x331',
+		`${label}: canevas 784x331`,
 		size[0] === ISLAND_COVERED.width && size[1] === ISLAND_COVERED.height,
 		size
 	);
+	await waitForScroll(page, shift);
+	await settled(page, 700);
 	const span = await canvasSpan(page);
 	expect(
-		'bande: canevas de -59 a 725',
-		span.x === -ISLAND_INSETS.left && span.right === ISLAND_LOST.width,
+		`${label}: canevas de ${-shift} a ${ISLAND_COVERED.width - shift}`,
+		span.x === -shift && span.right === ISLAND_COVERED.width - shift && span.y === 0,
 		span
 	);
-	await settled(page, 700);
-	await capture(page, 'bande-menu');
-	const menu = await page.screenshot({ clip: BAND_PLAY_AREA });
-	await touch(page, session, BAND_PLAY.x, BAND_PLAY.y);
-	const acted = await differingPixels(page, menu, await page.screenshot({ clip: BAND_PLAY_AREA }));
-	expect('bande: Jouer agit a sa place affichee', acted > 1000, acted);
-	await touch(page, session, BAND_ONLINE.x, BAND_ONLINE.y);
-	await touch(page, session, BAND_JOIN.x, BAND_JOIN.y);
-	expect('bande: deux champs sur Rejoindre', (await inputCount(page)) === 2);
-	await touch(page, session, BAND_CODE_FIELD.x, BAND_CODE_FIELD.y);
-	const label = await focusedLabel(page);
-	expect('bande: le toucher donne le focus au champ', label === 'Code ou lien', label);
+	const wide = await scrolled(page);
+	expect(
+		`${label}: page defilee sur toute la largeur`,
+		wide.x === shift && wide.width === ISLAND_COVERED.width && wide.left === 0,
+		wide
+	);
+	await capture(page, `bande-menu-${side}`);
+	const play = shown(BAND_PLAY);
+	const area = { ...BAND_PLAY_AREA, ...shown(BAND_PLAY_AREA) };
+	const menu = await page.screenshot({ clip: area });
+	await touch(page, session, play.x, play.y);
+	const acted = await differingPixels(page, menu, await page.screenshot({ clip: area }));
+	expect(`${label}: Jouer agit a sa place affichee`, acted > 1000, acted);
+	for (const point of [BAND_ONLINE, BAND_JOIN]) {
+		const { x, y } = shown(point);
+		await touch(page, session, x, y);
+	}
+	expect(`${label}: deux champs sur Rejoindre`, (await inputCount(page)) === 2);
+	const code = shown(BAND_CODE_FIELD);
+	await touch(page, session, code.x, code.y);
+	const focused = await focusedLabel(page);
+	expect(`${label}: le toucher donne le focus au champ`, focused === 'Code ou lien', focused);
 	const field = await page.evaluate(() => {
 		const { x, y, width, height } = document.activeElement!.getBoundingClientRect();
 		return { x: x + width / 2, y: y + height / 2 };
 	});
 	expect(
-		'bande: champ au bon endroit',
-		Math.abs(field.x - BAND_CODE_FIELD.x) <= 1 && Math.abs(field.y - BAND_CODE_FIELD.y) <= 1,
+		`${label}: champ au bon endroit`,
+		Math.abs(field.x - code.x) <= 1 && Math.abs(field.y - code.y) <= 1,
 		field
 	);
-	await capture(page, 'bande-rejoindre');
+	await capture(page, `bande-rejoindre-${side}`);
 	const metas = await page.evaluate(() => (window as Probe).__metas!);
-	expect('bande: meta jamais modifiee', metas.length === 0, metas);
+	expect(`${label}: meta jamais modifiee`, metas.length === 0, metas);
 	await page.keyboard.press('Enter');
 	await settled(page, 300);
+
+	await drag(page, session, 600, 300, BAND_DRAG_Y);
+	const dragged = await scrolled(page);
+	expect(`${label}: un glisse ne defile pas la page`, dragged.x === shift, dragged.x);
+	await page.evaluate((x) => window.scrollTo(x, 0), forced);
+	const moved = await scrolled(page);
+	expect(`${label}: defilement force`, moved.x === forced, moved.x);
+	const background = shown(BAND_BACKGROUND);
+	await touch(page, session, background.x, background.y);
+	await waitForScroll(page, shift);
+	const back = await scrolled(page);
+	expect(`${label}: defilement repris apres un toucher`, back.x === shift, back.x);
 
 	await resize(page, ISLAND_COVERED);
 	await settled(page, 1500);
 	const covered = await canvasSize(page);
 	const flush = await canvasSpan(page);
 	expect(
-		'bande partie: canevas 784x331 a x = 0',
+		`${label} partie: canevas 784x331 a x = 0`,
 		covered[0] === ISLAND_COVERED.width && covered[1] === ISLAND_COVERED.height && flush.x === 0,
 		{ covered, flush }
 	);
+	const healthy = await scrolled(page);
+	expect(
+		`${label} partie: page verrouillee sans style`,
+		healthy.x === 0 && healthy.style === '' && healthy.overflow.join() === 'hidden,hidden',
+		healthy
+	);
 
 	await resize(page, ISLAND_UPRIGHT);
-	expect('retour debout: scene tournee', await waitTurned(page, true));
+	expect(`${label}, retour debout: scene tournee`, await waitTurned(page, true));
 	await settled(page, 700);
-	const box = await page.evaluate(() => {
-		const element = document.querySelector('#canvas')!.closest<HTMLElement>('.fixed')!;
-		const { x, width } = element.getBoundingClientRect();
-		return { x, width, left: element.style.left, right: element.style.right };
-	});
+	const upright = await scrolled(page);
 	expect(
-		'retour debout: conteneur sans debord',
-		box.x === 0 && box.width === ISLAND_UPRIGHT.width && box.left === '' && box.right === '',
-		box
+		`${label}, retour debout: conteneur sans debord`,
+		upright.x === 0 &&
+			upright.left === 0 &&
+			upright.width === ISLAND_UPRIGHT.width &&
+			upright.style === '' &&
+			upright.overflow.join() === 'hidden,hidden',
+		upright
 	);
 	await context.close();
 }

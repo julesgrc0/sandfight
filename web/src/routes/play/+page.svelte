@@ -80,7 +80,7 @@
 		const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
 		const unlockViewport = viewport ? lockViewport(viewport) : () => {};
 		const unblock = blockPageGestures(document);
-		const unscroll = lockScroll(document.documentElement, document.body);
+		const scrolling = lockScroll(document.documentElement, document.body);
 		const safeArea = probeSafeArea(document);
 		const orientation = window.matchMedia(PORTRAIT_QUERY);
 		const coarse = window.matchMedia('(pointer: coarse)');
@@ -97,11 +97,28 @@
 			insets: safeArea.read()
 		});
 		let band = { left: 0, right: 0 };
+		const banded = () => band.left + band.right > 0;
 		const spread = () => {
 			if (!coarse.matches) return;
-			band = islandGap(readView());
-			container.style.left = band.left ? `-${band.left}px` : '';
-			container.style.right = band.right ? `-${band.right}px` : '';
+			const seen = readView();
+			band = islandGap(seen);
+			const shifted = banded();
+			Object.assign(container.style, {
+				position: shifted ? 'absolute' : '',
+				left: shifted ? '0' : '',
+				right: shifted ? 'auto' : '',
+				width: shifted ? `${seen.innerWidth + band.left + band.right}px` : '',
+				height: shifted ? `${seen.innerHeight}px` : ''
+			});
+			scrolling.hold(shifted);
+		};
+		const aim = () => {
+			if (!activeField()) window.scrollTo(band.left, 0);
+		};
+		let aiming = 0;
+		const aimSoon = () => {
+			cancelAnimationFrame(aiming);
+			if (banded()) aiming = requestAnimationFrame(aim);
 		};
 		const cover = createCoverGuard({
 			read: () => {
@@ -109,6 +126,7 @@
 				const seen = readView();
 				const due = islandGap(seen);
 				if (due.left !== band.left || due.right !== band.right) measure();
+				if (banded()) aim();
 				return seen;
 			},
 			renew: () => {
@@ -133,10 +151,15 @@
 			const scale = stageScale(page, window.screen, portrait, window.devicePixelRatio);
 			size = stageSize(page, portrait, scale);
 			turn = portrait ? { across: page.width, scale } : undefined;
-			if (!field && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
+			if (window.scrollX !== band.left || window.scrollY) aim();
+			aimSoon();
 			cover.request();
 		};
-		const measureSoon = () => setTimeout(measure);
+		let deferred: ReturnType<typeof setTimeout> | undefined;
+		const measureSoon = () => {
+			clearTimeout(deferred);
+			deferred = setTimeout(measure);
+		};
 		let settling: ReturnType<typeof setTimeout> | undefined;
 		const reorient = () => {
 			cover.reset();
@@ -206,6 +229,7 @@
 			orientation.removeEventListener('change', reorient);
 			resized.disconnect();
 			clearTimeout(settling);
+			clearTimeout(deferred);
 			window.removeEventListener('resize', measure);
 			window.visualViewport?.removeEventListener('resize', measure);
 			window.removeEventListener('focusout', measureSoon);
@@ -213,9 +237,10 @@
 			unhold();
 			unturn();
 			cover.remove();
+			cancelAnimationFrame(aiming);
 			unlockViewport();
 			unblock();
-			unscroll();
+			scrolling.release();
 			audio.silence();
 			audio.restore();
 			delete window.sandfightQuit;
