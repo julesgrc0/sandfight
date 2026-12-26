@@ -105,3 +105,50 @@ debug = true
 
 [profile.web]
 inherits = "release"
+opt-level = "z"
+lto = "thin"
+
+[profile.web.package.bitflags]
+opt-level = 3
+
+[profile.web.package.cobs]
+opt-level = 3
+
+[profile.web.package.lz4_flex]
+opt-level = 3
+
+[profile.web.package.postcard]
+opt-level = 3
+
+[profile.web.package.serde]
+opt-level = 3
+
+[profile.web.package.serde_core]
+opt-level = 3
+
+[profile.web.package.sf-core]
+opt-level = 3
+
+[profile.web.package.sf-game]
+opt-level = 3
+
+[profile.web.package.sf-profile]
+opt-level = 3
+
+[profile.web.package.sf-sim]
+opt-level = 3
+
+[profile.web.package.thiserror]
+opt-level = 3
+
+[profile.web.package.twox-hash]
+opt-level = 3
+
+[profile.web.package.libm]
+opt-level = 3
+
+[profile.web.package.sf-app]
+opt-level = "s"
+
+[profile.web.package.raylib]
+opt-level = "s"
