@@ -1,8 +1,9 @@
+use serde::{Deserialize, Serialize};
 use sf_assets::Icon;
 use sf_game::{Phase, WeaponKind};
 use sf_sim::Material;
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SkinTarget {
     Seat(usize),
     Online,

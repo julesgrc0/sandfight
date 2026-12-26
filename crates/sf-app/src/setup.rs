@@ -1,4 +1,5 @@
 use crate::screens::{ScreenEvent, SkinTarget};
+use serde::{Deserialize, Serialize};
 use sf_assets::Icon;
 use sf_core::Rng;
 use sf_game::{
@@ -21,13 +22,13 @@ const SEAT_CHOICES: [Seat; 4] = [
 const REMOVE_LABEL: &str = "Retirer";
 const CLOSED_LABEL: &str = "Sans";
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Seat {
     Human,
     Bot(BotLevel),
 }
 
-#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SetupTab {
     #[default]
     Map,
@@ -47,7 +48,7 @@ impl SetupTab {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SetupField {
     Seat(usize),
     MapSize,
@@ -93,7 +94,7 @@ pub struct Choice {
     pub icon: Option<Icon>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LocalSetup {
     pub settings: GameSettings,
     pub seats: Vec<Seat>,

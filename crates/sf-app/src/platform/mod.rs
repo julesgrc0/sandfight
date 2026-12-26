@@ -30,6 +30,24 @@ pub use system::{
     take_touch_downs, text_fields_available, wheel_delta,
 };
 
+#[cfg(target_os = "emscripten")]
+pub use system::{keep_resume, resume_wanted, take_resume};
+
+#[cfg(not(target_os = "emscripten"))]
+pub fn resume_wanted() -> bool {
+    false
+}
+
+#[cfg(not(target_os = "emscripten"))]
+pub fn keep_resume(_bytes: &[u8]) -> bool {
+    false
+}
+
+#[cfg(not(target_os = "emscripten"))]
+pub fn take_resume() -> Option<Vec<u8>> {
+    None
+}
+
 #[cfg(target_os = "android")]
 pub use android::{gamepad_present, take_back_press, watch_window};
 

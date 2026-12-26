@@ -1,4 +1,5 @@
-use crate::setup::{LocalSetup, Seat};
+use crate::setup::{LocalSetup, MAX_SEATS, MIN_SEATS, Seat};
+use serde::{Deserialize, Serialize};
 use sf_core::{IRect, IVec2};
 use sf_game::launch::LaunchStep;
 use sf_game::mapgen::{generate_scene, smooth_profile};
@@ -48,6 +49,16 @@ fn bot_zone_data(settings: &GameSettings, count: usize, index: usize, seed: u64)
     }
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptBuild {
+    pub seed: u64,
+    pub zones: Vec<ZoneData>,
+    pub next_seat: usize,
+    pub current: Option<usize>,
+    pub ticks_left: u32,
+    pub drawing: Option<ZoneData>,
+}
+
 pub struct HotSeatBuild {
     setup: LocalSetup,
     seed: u64,
@@ -74,6 +85,71 @@ impl HotSeatBuild {
             TerrainMode::Generated => build.next_seat = setup.seats.len(),
         }
         build
+    }
+
+    pub fn keep(&self) -> KeptBuild {
+        KeptBuild {
+            seed: self.seed,
+            zones: self.zones.clone(),
+            next_seat: self.next_seat,
+            current: self.current,
+            ticks_left: self.ticks_left,
+            drawing: self.canvas.as_ref().map(BuildCanvas::submit),
+        }
+    }
+
+    pub fn resume(setup: &LocalSetup, kept: KeptBuild) -> Option<HotSeatBuild> {
+        let count = setup.seats.len();
+        if !(MIN_SEATS..=MAX_SEATS).contains(&count) {
+            return None;
+        }
+        let drawn = setup.settings.terrain == TerrainMode::Drawn;
+        let longest = setup.settings.sanitized().build_seconds * TICKS_PER_SECOND;
+        let finished = match kept.current {
+            Some(index) => {
+                let coherent = drawn
+                    && setup.seats.get(index) == Some(&Seat::Human)
+                    && kept.next_seat == index + 1
+                    && (1..=longest).contains(&kept.ticks_left);
+                if !coherent {
+                    return None;
+                }
+                index
+            }
+            None => {
+                if kept.next_seat != count || kept.ticks_left != 0 || kept.drawing.is_some() {
+                    return None;
+                }
+                if drawn { count } else { 0 }
+            }
+        };
+        let canvas_of = |index: usize, data: &ZoneData| {
+            let zone_seed = kept.seed ^ index as u64;
+            let mut canvas = BuildCanvas::new(&setup.settings, count, index, zone_seed);
+            canvas.redraw(data).then_some(canvas)
+        };
+        let zones_fit = kept.zones.len() == finished
+            && kept
+                .zones
+                .iter()
+                .enumerate()
+                .all(|(index, zone)| canvas_of(index, zone).is_some());
+        if !zones_fit {
+            return None;
+        }
+        let canvas = match kept.current {
+            Some(index) => Some(canvas_of(index, kept.drawing.as_ref()?)?),
+            None => None,
+        };
+        Some(HotSeatBuild {
+            setup: setup.clone(),
+            seed: kept.seed,
+            zones: kept.zones,
+            next_seat: kept.next_seat,
+            current: kept.current,
+            canvas,
+            ticks_left: kept.ticks_left,
+        })
     }
 
     fn advance(&mut self) {
@@ -175,14 +251,7 @@ impl HotSeatBuild {
         let ended = clock();
         record("Game::new", started, ended);
         let started = clock();
-        let bots = seats
-            .iter()
-            .enumerate()
-            .map(|(index, seat)| match seat {
-                Seat::Bot(level) => Some(Bot::new(index as u8, *level, self.seed ^ index as u64)),
-                Seat::Human => None,
-            })
-            .collect();
+        let bots = bots_of(&seats, self.seed);
         let ended = clock();
         record("bots", started, ended);
         let script = None;
@@ -196,6 +265,17 @@ impl HotSeatBuild {
     }
 }
 
+fn bots_of(seats: &[Seat], seed: u64) -> Vec<Option<Bot>> {
+    seats
+        .iter()
+        .enumerate()
+        .map(|(index, seat)| match seat {
+            Seat::Bot(level) => Some(Bot::new(index as u8, *level, seed ^ index as u64)),
+            Seat::Human => None,
+        })
+        .collect()
+}
+
 pub struct LocalMatch {
     game: Game,
     seats: Vec<Seat>,
@@ -204,6 +284,23 @@ pub struct LocalMatch {
 }
 
 impl LocalMatch {
+    pub fn resume(game: Game, seats: Vec<Seat>) -> Option<LocalMatch> {
+        if seats.len() != game.scores().len() {
+            return None;
+        }
+        let bots = bots_of(&seats, game.world().seed());
+        Some(LocalMatch {
+            game,
+            seats,
+            bots,
+            script: None,
+        })
+    }
+
+    pub fn seats(&self) -> &[Seat] {
+        &self.seats
+    }
+
     pub fn game(&self) -> &Game {
         &self.game
     }

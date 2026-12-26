@@ -1,10 +1,14 @@
 var localStorage;
+var sessionStorage;
 var Asyncify;
 window.sandfightText = {};
 window.sandfightText.show = function (fields) {};
 window.sandfightText.hide = function () {};
 window.sandfightText.read = function () {};
 window.sandfightSafeArea = function () {};
+window.sandfightResume = {};
+window.sandfightResume.wanted = function () {};
+window.sandfightResume.reload = function () {};
 window.sandfightHardware = {};
 window.sandfightHardware.keyboard;
 window.miniaudio = {};

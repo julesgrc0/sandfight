@@ -145,8 +145,8 @@ const MANUAL_PAN_SECONDS: f32 = 2.0;
 const GLIDE_ARRIVAL_CELLS: f32 = 1.5;
 const MAX_ANIMATION_STEP: f32 = 0.1;
 const LINK_COPIED_SECONDS: f64 = 2.0;
-const JOIN_TEXT_CAPACITY: usize = 160;
-const NAME_TEXT_CAPACITY: usize = 33;
+pub(crate) const JOIN_TEXT_CAPACITY: usize = 160;
+pub(crate) const NAME_TEXT_CAPACITY: usize = 33;
 const DEFAULT_PLAYER_NAME: &str = "Joueur";
 const NOTICE_SECONDS: f64 = 2.5;
 const PALETTE_MARGIN: i32 = 3;
@@ -594,6 +594,7 @@ fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
 
 mod lesson;
 mod mission;
+mod reload;
 mod tutorial_page;
 
 use mission::{CameraSigns, MissionRun, mission_pad};
@@ -669,6 +670,7 @@ pub struct App {
     key_names: KeyNames,
     images: u32,
     record: Option<Record>,
+    resume_refused: bool,
     #[cfg(any(debug_assertions, feature = "profile"))]
     simulated: Option<SimulatedRoom>,
     #[cfg(any(debug_assertions, feature = "profile"))]
@@ -794,6 +796,7 @@ impl App {
             key_names: KeyNames::default(),
             images: 0,
             record: None,
+            resume_refused: false,
             #[cfg(any(debug_assertions, feature = "profile"))]
             simulated: None,
             #[cfg(any(debug_assertions, feature = "profile"))]
@@ -1600,6 +1603,9 @@ impl App {
     }
 
     pub fn frame(&mut self) {
+        if self.keep_for_reload() {
+            return;
+        }
         if sf_profile::ENABLED {
             self.follow_recording();
         }
