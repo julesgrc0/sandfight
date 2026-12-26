@@ -304,14 +304,8 @@ impl UiResources {
         (area.w, area.h)
     }
 
-    fn menu_plan(
-        &self,
-        screen: (i32, i32),
-        metrics: &MenuMetrics,
-        items: &[Item],
-        right: Option<std::ops::Range<usize>>,
-    ) -> MenuPlan {
-        MenuPlan::new(self.menu_size(screen), metrics, items, right).shifted(self.menu_area(screen))
+    fn menu_plan(&self, screen: (i32, i32), metrics: &MenuMetrics, items: &[Item]) -> MenuPlan {
+        MenuPlan::new(self.menu_size(screen), metrics, items).shifted(self.menu_area(screen))
     }
 
     pub fn set_reveal(&mut self, reveal: Reveal) {
@@ -1248,7 +1242,7 @@ impl UiResources {
     ) -> Option<usize> {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = self.menu_plan(screen, &metrics, &titled_items(items.len()), None);
+        let mut plan = self.menu_plan(screen, &metrics, &titled_items(items.len()));
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1350,7 +1344,7 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = self.menu_plan(screen, &metrics, &result_items(card.lines.len()), None);
+        let mut plan = self.menu_plan(screen, &metrics, &result_items(card.lines.len()));
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1532,7 +1526,7 @@ impl UiResources {
         let colors = theme();
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = self.menu_plan(screen, &metrics, &join_items(), None);
+        let mut plan = self.menu_plan(screen, &metrics, &join_items());
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1621,7 +1615,7 @@ impl UiResources {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
         let items = client_items(view.rows.len(), view.connecting);
-        let mut plan = self.menu_plan(screen, &metrics, &items, None);
+        let mut plan = self.menu_plan(screen, &metrics, &items);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);

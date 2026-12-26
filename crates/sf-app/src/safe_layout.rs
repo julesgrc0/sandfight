@@ -351,7 +351,7 @@ mod tests {
         }
     }
 
-    type Plan = (&'static str, Vec<Item>, Option<std::ops::Range<usize>>);
+    type Plan = (&'static str, Vec<Item>);
 
     fn menu_checks(screen: (i32, i32), insets: Insets) {
         let metrics = MenuMetrics {
@@ -362,11 +362,11 @@ mod tests {
         let size = (area.w, area.h);
         let compact = is_compact(size, metrics);
         let plans: Vec<Plan> = vec![
-            ("main", titled_items(4), None),
-            ("short", titled_items(3), None),
-            ("join", join_items(), None),
-            ("result", result_items(4), None),
-            ("client", client_items(4, false), None),
+            ("main", titled_items(4)),
+            ("short", titled_items(3)),
+            ("join", join_items()),
+            ("result", result_items(4)),
+            ("client", client_items(4, false)),
         ];
         if compact {
             let plan = compact_plan(size, metrics, true, true).shifted(area.x, area.y);
@@ -398,12 +398,9 @@ mod tests {
                 }
             }
         }
-        for (name, items, right) in plans {
-            let plan = MenuPlan::new(size, &metrics, &items, right).shifted(area);
-            for (slot, item) in plan.slots().iter().zip(&items) {
-                if matches!(item, Item::Spacer | Item::Fill) {
-                    continue;
-                }
+        for (name, items) in plans {
+            let plan = MenuPlan::new(size, &metrics, &items).shifted(area);
+            for slot in plan.slots() {
                 let rect = slot.cell(&metrics, 1, 0, 1);
                 assert!(
                     within(&rect, &area),
@@ -460,7 +457,7 @@ mod tests {
                 coarse: true,
             };
             let items = titled_items(6);
-            let plain = MenuPlan::new(screen, &metrics, &items, None);
+            let plain = MenuPlan::new(screen, &metrics, &items);
             let moved = plain.clone().shifted(area);
             assert_eq!(plain.slots(), moved.slots());
             assert_eq!(plain.cards(&metrics, screen), moved.cards(&metrics, screen));

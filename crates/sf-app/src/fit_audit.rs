@@ -222,7 +222,7 @@ fn compact_screen_labels_fit_their_boxes() {
         let half = (MENU_WIDTH * scale - metrics.gap() * scale) / 2;
         let button = metrics.button() * scale;
         audit.check_hint(&at("join"), MISSING_CODE_HINT, half, button);
-        let mut join = MenuPlan::new(screen, &metrics, &join_items(), None);
+        let mut join = MenuPlan::new(screen, &metrics, &join_items());
         join.take();
         join.take();
         let (_, paste) = join_code_row(&join.take(), &metrics);
