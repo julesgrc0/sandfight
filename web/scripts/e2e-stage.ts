@@ -16,7 +16,8 @@ const groups = [
 		pinch,
 		servedViewport,
 		tutorial,
-		slowStart
+		slowStart,
+		lostCover
 	]
 ];
 
@@ -80,6 +81,12 @@ const WITH_BARS = { width: 390, height: 664 };
 const BARS_GAME = { width: 996, height: 585 };
 const BARS_SCALE = 2 / 3;
 const TURNED_WITH_BARS = { width: 784, height: 331 };
+const ISLAND_SCREEN = { width: 393, height: 852 };
+const ISLAND_UPRIGHT = { width: 393, height: 671 };
+const ISLAND_LOST = { width: 725, height: 331 };
+const ISLAND_COVERED = { width: 784, height: 331 };
+const ISLAND = { left: 59 };
+const SETTLE_MS = 400;
 const ASK = 'Tournez votre appareil';
 const LOADING = 'Chargement';
 
@@ -91,6 +98,8 @@ type Probe = Window & {
 	__resizes?: number;
 	__moves?: boolean[];
 	__lifted?: string[];
+	__turnedAt?: number;
+	__metas?: { at: number; cover: boolean }[];
 };
 
 type Area = { x: number; y: number; width: number; height: number };
@@ -631,6 +640,12 @@ async function uprightContext(viewport = PORTRAIT, screen = viewport, deviceScal
 	await context.addInitScript(() => {
 		delete (Element.prototype as { requestFullscreen?: unknown }).requestFullscreen;
 	});
+	await context.addInitScript(({ width, height }) => {
+		Object.defineProperties(window.screen, {
+			width: { get: () => width },
+			height: { get: () => height }
+		});
+	}, screen);
 	return context;
 }
 
@@ -795,6 +810,12 @@ async function barsUpright() {
 
 	await resize(page, WITH_BARS);
 	await waitForCanvas(page, BARS_GAME.width, BARS_GAME.height);
+	const before = await canvasSize(page);
+	expect(
+		'rotation avec barres: canevas 996x585 avant',
+		before[0] === BARS_GAME.width && before[1] === BARS_GAME.height,
+		before
+	);
 	await resize(page, TURNED_WITH_BARS);
 	expect('rotation avec barres: scene a plat', await waitTurned(page, false));
 	await waitForCanvas(page, TURNED_WITH_BARS.width, TURNED_WITH_BARS.height);
@@ -1402,6 +1423,57 @@ async function slowStart() {
 	await touch(page, session, PHONE_PLAY.x, PHONE_PLAY.y);
 	const left = await colored(page, PHONE_PLAY_AREA, 'yellow');
 	expect('demarrage lent: un appui sur Jouer agit', lit > 4000 && left < lit / 2, [lit, left]);
+	await context.close();
+}
+
+async function lostCover() {
+	const context = await uprightContext(ISLAND_UPRIGHT, ISLAND_SCREEN, 3);
+	const page = await context.newPage();
+	await loaded(page);
+	await page.evaluate(() => {
+		const probe = window as Probe;
+		probe.__marker = true;
+		probe.__metas = [];
+		window.addEventListener('resize', () => (probe.__turnedAt ??= performance.now()), true);
+		const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!;
+		new MutationObserver(() => {
+			probe.__metas!.push({
+				at: performance.now(),
+				cover: meta.content.includes('viewport-fit=cover')
+			});
+		}).observe(meta, { attributeFilter: ['content'] });
+	});
+	const metas = () => page.evaluate(() => (window as Probe).__metas!);
+	await resize(page, ISLAND_LOST);
+	await page.waitForFunction(() => (window as Probe).__metas!.length > 0, null, {
+		timeout: 30000,
+		polling: 20
+	});
+	await notch(page, ISLAND);
+	await resize(page, ISLAND_COVERED);
+	await waitForCanvas(page, ISLAND_COVERED.width, ISLAND_COVERED.height);
+	const size = await canvasSize(page);
+	expect(
+		'ilot: canevas 784x331',
+		size[0] === ISLAND_COVERED.width && size[1] === ISLAND_COVERED.height,
+		size
+	);
+	await settled(page, 1500);
+	const turnedAt = await page.evaluate(() => (window as Probe).__turnedAt ?? 0);
+	const [first, ...others] = await metas();
+	expect('ilot: cover retire', first.cover === false, first);
+	expect('ilot: retrait apres stabilisation', first.at - turnedAt >= SETTLE_MS, first.at - turnedAt);
+	expect('ilot: cover remis', others.at(-1)?.cover === true, others);
+	const state = await page.evaluate(() => ({
+		navigations: performance.getEntriesByType('navigation').length,
+		marker: (window as Probe).__marker === true,
+		content: document.querySelector<HTMLMetaElement>('meta[name="viewport"]')!.content
+	}));
+	expect(
+		'ilot: aucun rechargement et meta couvrante',
+		state.navigations === 1 && state.marker && state.content.includes('viewport-fit=cover'),
+		state
+	);
 	await context.close();
 }
 

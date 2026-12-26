@@ -88,21 +88,23 @@
 			enterFullscreen(document.documentElement, lockScreen);
 		}
 		const activeField = () => document.activeElement?.closest<HTMLElement>(TEXT_FIELDS);
-		const cover = createCoverGuard(() => {
-			if (!viewport) return;
-			repairs += 1;
-			renewCover(viewport, (run) => requestAnimationFrame(run));
+		const cover = createCoverGuard({
+			read: () => {
+				if (!coarse.matches || activeField()) return undefined;
+				return {
+					innerWidth: window.innerWidth,
+					innerHeight: window.innerHeight,
+					screenWidth: window.screen.width,
+					screenHeight: window.screen.height,
+					insets: safeArea.read()
+				};
+			},
+			renew: () => {
+				if (!viewport) return () => {};
+				repairs += 1;
+				return renewCover(viewport);
+			}
 		});
-		const checkCover = () => {
-			if (!coarse.matches || activeField()) return;
-			cover.check({
-				innerWidth: window.innerWidth,
-				innerHeight: window.innerHeight,
-				screenWidth: window.screen.width,
-				screenHeight: window.screen.height,
-				insets: safeArea.read()
-			});
-		};
 		let measured = { width: 0, height: 0 };
 		const measure = () => {
 			const field = activeField();
@@ -119,7 +121,7 @@
 			size = stageSize(page, portrait, scale);
 			turn = portrait ? { across: page.width, scale } : undefined;
 			if (!field && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
-			checkCover();
+			cover.request();
 		};
 		const measureSoon = () => setTimeout(measure);
 		let settling: ReturnType<typeof setTimeout> | undefined;
@@ -139,7 +141,7 @@
 		const unturn = turnInput(canvas, window, () => turn);
 		const onTouchEnd = createFullscreenKeeper(document, document.documentElement, lockScreen);
 		window.addEventListener('touchend', onTouchEnd, true);
-		window.addEventListener('touchend', checkCover);
+		window.addEventListener('touchend', cover.request);
 
 		const unsplit = splitLiftedTouches(canvas);
 		const unhold = releaseLostButtons(canvas, window);
@@ -187,7 +189,7 @@
 		return () => {
 			window.removeEventListener('keydown', onKeydown, true);
 			window.removeEventListener('touchend', onTouchEnd, true);
-			window.removeEventListener('touchend', checkCover);
+			window.removeEventListener('touchend', cover.request);
 			orientation.removeEventListener('change', reorient);
 			resized.disconnect();
 			clearTimeout(settling);
@@ -197,6 +199,7 @@
 			unsplit();
 			unhold();
 			unturn();
+			cover.remove();
 			unlockViewport();
 			unblock();
 			unscroll();
