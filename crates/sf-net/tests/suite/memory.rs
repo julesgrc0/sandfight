@@ -519,3 +519,73 @@ fn the_fast_lane_may_repeat_a_message() {
         vec![b"deux".to_vec(), b"deux".to_vec()]
     );
 }
+
+const STEADY: LinkProfile = LinkProfile {
+    latency_ms: 50.0,
+    jitter_ms: 0.0,
+    loss: 0.0,
+    burst: 0.0,
+    duplicate: 0.0,
+    reorder: 0.0,
+    bytes_per_second: None,
+};
+const CUT_AT_MS: u64 = 2_000;
+const CUT_MS: u64 = 3_200;
+
+fn first_arrival_after_a_cut(size: usize, every_ms: u64) -> u64 {
+    let network = MemoryNetwork::new(1);
+    let (mut host, mut client) = connected_pair(&network);
+    network.set_link(1, STEADY);
+    for now in 0..20_000u64 {
+        if now == CUT_AT_MS {
+            network.set_link(1, STEADY.cut());
+        }
+        if now == CUT_AT_MS + CUT_MS {
+            network.set_link(1, STEADY);
+        }
+        if now.is_multiple_of(every_ms) {
+            let mut payload = vec![0; size];
+            payload[..8].copy_from_slice(&now.to_le_bytes());
+            host.send_fast(1, &payload);
+        }
+        network.advance(1);
+        let sent_since_the_cut = messages(poll_all(&mut client)).iter().any(|payload| {
+            u64::from_le_bytes(payload[..8].try_into().expect("send time")) >= CUT_AT_MS
+        });
+        if sent_since_the_cut {
+            return now + 1 - CUT_AT_MS;
+        }
+    }
+    panic!("nothing arrived after the cut");
+}
+
+#[test]
+fn a_cut_fills_the_window_and_waits_for_the_timer() {
+    let resumed = first_arrival_after_a_cut(100, 45);
+    assert!((6_900..=7_300).contains(&resumed), "{resumed} ms");
+}
+
+#[test]
+fn small_rare_messages_keep_the_window_open() {
+    let resumed = first_arrival_after_a_cut(16, 150);
+    assert!(resumed < CUT_MS + 250, "{resumed} ms");
+}
+
+#[test]
+fn a_lost_reliable_message_is_repeated_while_the_fast_lane_flows() {
+    let network = MemoryNetwork::new(1);
+    let (mut host, mut client) = connected_pair(&network);
+    network.set_link(1, STEADY.cut());
+    host.send(1, b"fiable");
+    network.set_link(1, STEADY);
+    for now in 0..1_500u64 {
+        if now.is_multiple_of(45) {
+            host.send_fast(1, b"rapide");
+        }
+        network.advance(1);
+        if messages(poll_all(&mut client)).contains(&b"fiable".to_vec()) {
+            return;
+        }
+    }
+    panic!("the reliable message was never repeated");
+}

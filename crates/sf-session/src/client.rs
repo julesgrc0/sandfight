@@ -162,7 +162,7 @@ impl<T: Transport> ClientSession<T> {
         }
         self.link.mark_sent(self.now_ms, end);
         timeline.forget_before(self.link.agreed());
-        let report = timeline.report(&self.link, self.check.take());
+        let report = timeline.report(&self.link, self.check.take(), self.now_ms);
         self.send_fast(&Message::Report(report));
     }
 
@@ -369,6 +369,7 @@ impl<T: Transport> ClientSession<T> {
             return;
         }
         self.last_host_ms = self.now_ms;
+        self.link.hear(self.now_ms);
         match (&self.phase, message) {
             (ClientPhase::Connecting, Message::Welcome { index }) => {
                 self.index = Some(index);

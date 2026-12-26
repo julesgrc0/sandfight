@@ -34,6 +34,7 @@ const NEGLIGIBLE_BLOCKED_PERCENT: f64 = 1.0;
 const MAX_ACTIVE_DELAY_MS: u64 = 34;
 const MAX_BLOCKED_PERCENT: f64 = 5.0;
 const MAX_PACKETS_PER_SECOND: f64 = 150.0;
+const MAX_EXTRA_BLOCK_MS: u64 = 1_000;
 
 thread_local! {
     static VIRTUAL_NS: Cell<u64> = const { Cell::new(0) };
@@ -526,6 +527,15 @@ fn failures(scenario: &NetScenario, stack: &str, row: &Row) -> Vec<String> {
             "{name} ({stack}) : {} ms de délai pour le joueur actif, {MAX_ACTIVE_DELAY_MS} ms au plus",
             row.delay_max
         ));
+    }
+    for cut in scenario.cuts.iter().filter(|cut| cut.from_s > 0.0) {
+        let cut_ms = ((cut.to_s - cut.from_s) * 1000.0) as u64;
+        if row.longest_ms > cut_ms + MAX_EXTRA_BLOCK_MS {
+            failures.push(format!(
+                "{name} ({stack}) : {} ms de blocage pour une coupure de {} ms",
+                row.longest_ms, cut_ms
+            ));
+        }
     }
     if stack == MODEL_STACK && scenario.cuts.is_empty() {
         if row.blocked_percent > MAX_BLOCKED_PERCENT {

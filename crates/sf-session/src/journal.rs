@@ -106,8 +106,15 @@ impl Journal {
     }
 
     pub(crate) fn since(&self, from: u64) -> Vec<Run> {
+        self.runs(from, PACKET_ROOM)
+    }
+
+    pub(crate) fn first_since(&self, from: u64) -> Vec<Run> {
+        self.runs(from, 0)
+    }
+
+    fn runs(&self, from: u64, mut room: usize) -> Vec<Run> {
         let mut runs: Vec<Run> = Vec::new();
-        let mut room = PACKET_ROOM;
         for beat in self
             .beats
             .iter()
@@ -121,10 +128,10 @@ impl Journal {
                 continue;
             }
             let size = beat.wire_size();
-            if size > room {
+            if size > room && !runs.is_empty() {
                 break;
             }
-            room -= size;
+            room = room.saturating_sub(size);
             runs.push(Run {
                 count: 1,
                 beat: beat.clone(),
@@ -260,6 +267,26 @@ mod tests {
             check: Some((u64::MAX, u64::MAX)),
         }));
         assert!(bytes.len() <= 1_163, "{} bytes", bytes.len());
+    }
+
+    #[test]
+    fn a_sign_of_life_carries_a_single_run() {
+        let crowded = |commands: usize| {
+            Beat::Step(TickInput {
+                buttons: Buttons::all(),
+                commands: vec![Command::SkipTurn; commands],
+            })
+        };
+        let restless = || (0..100).map(|at| held(alternating(at)));
+        let journal = written([crowded(32)].into_iter().chain(restless()));
+        assert_eq!(journal.first_since(0), [run(1, crowded(32))]);
+        let runs = journal.since(0);
+        assert!(runs.len() > 1);
+        let bytes = postcard::to_allocvec(&runs).unwrap();
+        assert!(bytes.len() <= PACKET_ROOM, "{} bytes", bytes.len());
+        let oversized = written([crowded(100)].into_iter().chain(restless()));
+        assert_eq!(oversized.since(0), [run(1, crowded(100))]);
+        assert_eq!(oversized.first_since(0), [run(1, crowded(100))]);
     }
 
     #[test]

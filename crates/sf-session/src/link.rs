@@ -3,6 +3,7 @@ const ANSWER_EVERY_MS: u64 = 150;
 const KEEP_ALIVE_MS: u64 = 1_000;
 const SILENCE_MS: u64 = 2_000;
 const RECENT_MS: u64 = 500;
+const QUIET_AFTER_MS: u64 = 900;
 const BENCH_MS: u64 = 10_000;
 const RETURN_LAG: u64 = 60;
 const KEPT_BEATS: u64 = 900;
@@ -121,6 +122,10 @@ impl Link {
         !self.restoring && self.silent_for(now_ms) < SILENCE_MS
     }
 
+    pub(crate) fn is_quiet(&self, now_ms: u64) -> bool {
+        self.silent_for(now_ms) >= QUIET_AFTER_MS
+    }
+
     pub(crate) fn can_lead(&self, now_ms: u64, end: u64) -> bool {
         !self.restoring
             && self.silent_for(now_ms) < RECENT_MS
@@ -137,7 +142,7 @@ impl Link {
             return true;
         };
         let since = now_ms.saturating_sub(sent);
-        if self.restoring {
+        if self.restoring || self.is_quiet(now_ms) {
             return since >= ANSWER_EVERY_MS;
         }
         (self.urgent && end > self.sent_end)
@@ -174,10 +179,12 @@ mod tests {
     #[test]
     fn new_beats_wait_for_the_sending_interval() {
         let mut link = new_link();
+        link.hear(1_000);
         link.mark_sent(1_000, 5);
         assert!(!link.is_due(1_044, 6));
         assert!(link.is_due(1_045, 6));
         link.agree(6);
+        link.hear(1_500);
         assert!(!link.is_due(1_999, 6));
         assert!(link.is_due(2_000, 6));
     }
@@ -186,6 +193,7 @@ mod tests {
     fn an_answer_waits_a_little_longer() {
         let mut link = new_link();
         link.agree(5);
+        link.hear(1_000);
         link.mark_sent(1_000, 5);
         link.answer_soon();
         assert!(!link.is_due(1_149, 5));
@@ -197,6 +205,7 @@ mod tests {
     #[test]
     fn a_handover_leaves_at_once() {
         let mut link = new_link();
+        link.hear(1_000);
         link.mark_sent(1_000, 5);
         link.send_at_once();
         assert!(!link.is_due(1_001, 5));
@@ -247,6 +256,20 @@ mod tests {
         link.follow(0, 0);
         assert!(!link.can_lead(10_999, 0));
         assert!(link.can_lead(11_000, 0));
+    }
+
+    #[test]
+    fn a_silent_peer_gets_a_sign_of_life_at_the_answering_pace() {
+        let mut link = new_link();
+        link.hear(1_000);
+        link.mark_sent(1_900, 5);
+        assert!(!link.is_quiet(1_899));
+        assert!(link.is_quiet(1_900));
+        assert!(!link.is_due(2_049, 500));
+        assert!(link.is_due(2_050, 500));
+        link.hear(2_060);
+        assert!(link.is_due(2_060, 500));
+        assert!(!link.is_quiet(2_060));
     }
 
     #[test]

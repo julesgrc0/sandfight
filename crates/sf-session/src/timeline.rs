@@ -80,12 +80,17 @@ impl Timeline {
         self.journal.writer()
     }
 
-    pub(crate) fn report(&self, link: &Link, check: Option<(u64, u64)>) -> Report {
+    pub(crate) fn report(&self, link: &Link, check: Option<(u64, u64)>, now_ms: u64) -> Report {
+        let runs = if link.is_quiet(now_ms) {
+            self.journal.first_since(link.agreed())
+        } else {
+            self.journal.since(link.agreed())
+        };
         Report {
             epoch: link.epoch(),
             first: link.agreed(),
             played: self.played,
-            runs: self.journal.since(link.agreed()),
+            runs,
             check,
         }
     }

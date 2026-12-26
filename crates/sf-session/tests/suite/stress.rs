@@ -122,6 +122,7 @@ fn a_three_second_cut_is_recovered() {
     assert_in_sync("coupure", &measure);
     let cut = &measure.clients[0];
     assert!(cut.longest_block_ms >= 2_900, "{measure:?}");
+    assert!(cut.longest_block_ms <= 3_600, "{measure:?}");
     assert!(cut.worst_lag >= 170, "{measure:?}");
     assert!(
         cut.recovery_ms.is_some_and(|recovery| recovery < 1_500),

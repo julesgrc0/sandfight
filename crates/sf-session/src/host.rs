@@ -216,7 +216,7 @@ impl<T: Transport> HostSession<T> {
                 continue;
             }
             link.mark_sent(self.now_ms, end);
-            due.push((*peer, timeline.report(link, None)));
+            due.push((*peer, timeline.report(link, None, self.now_ms)));
         }
         for (peer, report) in due {
             self.send_fast(peer, &Message::Report(report));
@@ -248,7 +248,9 @@ impl<T: Transport> HostSession<T> {
         if !report.runs.is_empty() {
             link.answer_soon();
         }
-        if let Some((tick, checksum)) = report.check {
+        if let Some((tick, checksum)) = report.check
+            && link.agreed() >= report.played
+        {
             link.claim(tick, checksum);
         }
         if timeline.end() > known {

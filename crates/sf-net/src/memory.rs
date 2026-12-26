@@ -1,6 +1,6 @@
 use crate::conditions::{Conditions, LinkProfile};
 use crate::fast_lane::{ACK_SIZE, FastAcks, FastLane, FastPacket};
-use crate::sctp::{Acknowledgment, DELAYED_ACK_US, DataPacket, Receiver, Sack, Sender};
+use crate::sctp::{Acknowledgment, DELAYED_ACK_US, DataPacket, Outgoing, Receiver, Sack, Sender};
 use crate::splitmix::SplitMix64;
 use crate::transport::{HOST, PeerId, Transport, TransportEvent};
 use crate::wire::{Fragmenter, Reassembler};
@@ -28,7 +28,7 @@ enum Event {
     AckTimeout(u64, u64),
     Timeout(u64, u64),
     Fast(u64, FastPacket),
-    FastAck(u64, u64),
+    FastAck(u64, u64, u64),
     FastAckTimeout(u64, u64),
 }
 
@@ -41,7 +41,7 @@ impl Event {
             | Event::AckTimeout(epoch, _)
             | Event::Timeout(epoch, _)
             | Event::Fast(epoch, _)
-            | Event::FastAck(epoch, _)
+            | Event::FastAck(epoch, _, _)
             | Event::FastAckTimeout(epoch, _) => Some(*epoch),
         }
     }
@@ -220,9 +220,13 @@ impl State {
         self.schedule(first.max(opened_at), link, direction, event);
     }
 
-    fn emit(&mut self, link: usize, direction: usize, packets: Vec<DataPacket>) {
+    fn emit(&mut self, link: usize, direction: usize, outgoing: Outgoing) {
         let epoch = self.links[link].epoch;
-        for packet in packets {
+        for packet in outgoing.fast {
+            let size = packet.size();
+            self.transmit(link, direction, direction, size, Event::Fast(epoch, packet));
+        }
+        for packet in outgoing.data {
             let size = packet.size();
             self.transmit(link, direction, direction, size, Event::Data(epoch, packet));
         }
@@ -303,8 +307,8 @@ impl State {
                 }
             }
             Event::Sack(_, sack) => {
-                let packets = flow.sender.on_sack(now, &sack);
-                self.emit(index, direction, packets);
+                let outgoing = flow.sender.on_sack(now, &sack);
+                self.emit(index, direction, outgoing);
             }
             Event::AckTimeout(_, generation) => {
                 if let Some(sack) = flow.receiver.on_ack_timeout(generation) {
@@ -312,8 +316,8 @@ impl State {
                 }
             }
             Event::Timeout(_, generation) => {
-                let packets = flow.sender.on_timeout(now, generation);
-                self.emit(index, direction, packets);
+                let outgoing = flow.sender.on_timeout(now, generation);
+                self.emit(index, direction, outgoing);
             }
             Event::Fast(_, packet) => {
                 flow.in_flight += 1;
@@ -333,7 +337,10 @@ impl State {
                     ),
                 }
             }
-            Event::FastAck(_, newest) => flow.sender.observe_round_trip(now - newest),
+            Event::FastAck(_, newest, expected) => {
+                let outgoing = flow.sender.on_fast_ack(now, newest, expected);
+                self.emit(index, direction, outgoing);
+            }
             Event::FastAckTimeout(_, generation) => {
                 if flow.fast.on_ack_timeout(generation) {
                     self.acknowledge_fast(index, direction);
@@ -344,13 +351,14 @@ impl State {
 
     fn acknowledge_fast(&mut self, link: usize, direction: usize) {
         let epoch = self.links[link].epoch;
-        let newest = self.links[link].flows[direction].fast.newest();
+        let lane = &self.links[link].flows[direction].fast;
+        let (newest, expected) = (lane.newest(), lane.expected());
         self.transmit(
             link,
             reverse(direction),
             direction,
             ACK_SIZE,
-            Event::FastAck(epoch, newest),
+            Event::FastAck(epoch, newest, expected),
         );
     }
 
@@ -367,16 +375,10 @@ impl State {
             return;
         };
         let now = self.now;
-        let link = &mut self.links[index];
-        let packet = link.flows[direction].fast.packet(now, payload);
-        let (epoch, size) = (link.epoch, packet.size());
-        self.transmit(
-            index,
-            direction,
-            direction,
-            size,
-            Event::Fast(epoch, packet),
-        );
+        let outgoing = self.links[index].flows[direction]
+            .sender
+            .send_once(now, payload);
+        self.emit(index, direction, outgoing);
     }
 
     fn send(&mut self, client: PeerId, direction: usize, payload: &[u8]) {
@@ -387,11 +389,11 @@ impl State {
         let now = self.now;
         let flow = &mut self.links[index].flows[direction];
         flow.in_flight += 1;
-        let mut packets = Vec::new();
+        let mut outgoing = Outgoing::default();
         for message in flow.fragmenter.split(payload) {
-            packets.extend(flow.sender.send(now, &message));
+            outgoing.data.extend(flow.sender.send(now, &message).data);
         }
-        self.emit(index, direction, packets);
+        self.emit(index, direction, outgoing);
     }
 
     fn sever(&mut self, client: PeerId) {

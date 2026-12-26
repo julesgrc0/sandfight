@@ -4,7 +4,7 @@ use sf_game::{
     WeaponKind,
 };
 use sf_net::LinkProfile;
-use sf_session::{Beat, ClientPhase, HostPhase};
+use sf_session::{Beat, CHECKSUM_INTERVAL, ClientPhase, HostPhase, Message, Report, Run};
 
 fn settings() -> GameSettings {
     GameSettings {
@@ -247,6 +247,45 @@ fn a_worn_out_writer_gets_the_pen_back_at_its_next_turn() {
         following_tick(&mut rig, &mut raw);
     }
     panic!("the host never gave the pen back");
+}
+
+#[test]
+fn a_checksum_counts_only_when_everything_played_arrived() {
+    const CARRIED: u8 = 100;
+    let (mut rig, mut raw) = raw_room();
+    for _ in 0..WAIT_LIMIT {
+        if raw.leads(1) {
+            break;
+        }
+        following_tick(&mut rig, &mut raw);
+    }
+    assert!(raw.leads(1), "the raw player never led");
+    following_tick(&mut rig, &mut raw);
+    let first = raw.end();
+    let claimed = host_tick(&rig).next_multiple_of(CHECKSUM_INTERVAL);
+    let report = |played| {
+        Message::Report(Report {
+            epoch: 0,
+            first,
+            played,
+            runs: vec![Run {
+                count: CARRIED,
+                beat: Beat::Step(TickInput::default()),
+            }],
+            check: Some((claimed, 0)),
+        })
+    };
+    let carried = first + u64::from(CARRIED);
+    let repairs = rig.host.repairs();
+    raw.send_fast(&report(carried + 1));
+    rig.tick_n(90);
+    assert!(host_tick(&rig) > claimed, "{} {claimed}", host_tick(&rig));
+    assert_eq!(rig.host.desynced_peers(), 0);
+    assert_eq!(rig.host.repairs(), repairs);
+    raw.send_fast(&report(carried));
+    rig.tick_n(10);
+    assert_eq!(rig.host.desynced_peers(), 1);
+    assert_eq!(rig.host.repairs(), repairs + 1);
 }
 
 #[test]
