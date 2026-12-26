@@ -34,6 +34,8 @@ const BODY_LIFT: f32 = 0.15;
 const FILLED_REST_LIFT: f32 = 0.4;
 const FILLED_HELD_LIFT: f32 = 0.3;
 const RIPPLE_LIFT: f32 = 0.2;
+const BEACON_PERIOD: f32 = 1.2;
+const BEACON_REACH: i32 = 5;
 const CONTROL_SLOTS: usize = PadControl::Fuse as usize + 1;
 const ARM_SIDES: [DpadSide; 4] = [
     DpadSide::Left,
@@ -249,6 +251,12 @@ impl TouchRuntime {
 
     pub fn absorbing(&mut self, now: f64, shown: PadParts) -> PadParts {
         self.memory.absorbing(now, shown)
+    }
+
+    pub fn settle(&mut self, controls: TouchControls, now: f64) {
+        self.shown = self
+            .visibility
+            .update(controls, false, false, self.hardware, now);
     }
 
     pub fn shown(&self) -> bool {
@@ -618,7 +626,7 @@ fn glyph_stroke(radius: f32) -> f32 {
     (radius * 0.12).max(PIXEL_UNIT as f32)
 }
 
-fn draw_symbol(
+pub(crate) fn draw_symbol(
     d: &mut impl RaylibDraw,
     control: PadControl,
     center: Vector2,
@@ -926,6 +934,36 @@ impl PadView<'_> {
             Presence::Live => self.anim.tilt(self.scale),
             Presence::Idle => (0, 0),
         }
+    }
+}
+
+pub fn draw_beacons(
+    d: &mut impl RaylibDraw,
+    layout: &PadLayout,
+    parts: PadParts,
+    clock: f32,
+    animated: bool,
+    scale: i32,
+) {
+    let accent = theme().accent;
+    let thickness = border(scale);
+    for (part, rect) in layout.parts() {
+        if !parts.contains(part) {
+            continue;
+        }
+        outline(d, &rect, thickness, accent);
+        if !animated {
+            continue;
+        }
+        let phase = clock.rem_euclid(BEACON_PERIOD) / BEACON_PERIOD;
+        let grow = ((BEACON_REACH * scale) as f32 * phase).round() as i32;
+        let grown = ViewRect {
+            x: rect.x - grow,
+            y: rect.y - grow,
+            w: rect.w + 2 * grow,
+            h: rect.h + 2 * grow,
+        };
+        outline(d, &grown, thickness, faded(accent, 1.0 - phase));
     }
 }
 

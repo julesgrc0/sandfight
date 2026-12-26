@@ -3,7 +3,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use sf_assets::Icon;
 use sf_assets::Team;
 use sf_assets::skin::{Headgear, Outfit, Skin, Visor};
-use sf_game::tutorial::{Defeat, Goal, Role, Step};
+use sf_game::tutorial::{Defeat, Goal, Outcome, Role, Step};
 use sf_game::{WeaponCategory, WeaponKind};
 
 pub const MISSIONS: usize = WeaponKind::COUNT;
@@ -69,13 +69,14 @@ impl TutorialProgress {
         missions().find(|weapon| !self.is_done(*weapon))
     }
 
-    pub fn next_after(&self, weapon: WeaponKind) -> Option<WeaponKind> {
+    pub fn next_after(&self, weapon: WeaponKind) -> WeaponKind {
         let slot = menu_slot(weapon);
         missions()
             .skip(slot + 1)
             .chain(missions().take(slot))
             .find(|weapon| !self.is_done(*weapon))
-            .or_else(|| menu_weapon(slot + 1))
+            .or_else(|| menu_weapon((slot + 1) % MISSIONS))
+            .unwrap_or(weapon)
     }
 }
 
@@ -99,6 +100,72 @@ pub fn defeat_text(defeat: Defeat) -> &'static str {
         Defeat::Dead => "Vous n'avez pas survécu",
         Defeat::Hurt => "Vous avez été blessé",
         Defeat::Stuck => "Objectif hors d'atteinte",
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EndAction {
+    Next,
+    Replay,
+    Missions,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct EndButton {
+    pub action: EndAction,
+    pub label: &'static str,
+    pub icon: Icon,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EndContent {
+    pub won: bool,
+    pub title: &'static str,
+    pub name: &'static str,
+    pub note: String,
+    pub primary: EndButton,
+    pub others: [EndButton; 2],
+}
+
+const fn button(action: EndAction, label: &'static str, icon: Icon) -> EndButton {
+    EndButton {
+        action,
+        label,
+        icon,
+    }
+}
+
+const REPLAY: EndButton = button(EndAction::Replay, "Rejouer", Icon::Refresh);
+const MISSION_LIST: EndButton = button(EndAction::Missions, "Missions", Icon::GraduationCap);
+const SKIP: EndButton = button(EndAction::Next, "Suivante", Icon::ChevronRight);
+
+pub fn end_content(outcome: Outcome, done: usize, name: &'static str) -> EndContent {
+    let count = format!("{done} / {MISSIONS} missions");
+    match outcome {
+        Outcome::Won if done < MISSIONS => EndContent {
+            won: true,
+            title: "Mission réussie",
+            name,
+            note: count,
+            primary: button(EndAction::Next, "Mission suivante", Icon::ChevronRight),
+            others: [REPLAY, MISSION_LIST],
+        },
+        Outcome::Won => EndContent {
+            won: true,
+            title: "Tutoriel terminé",
+            name,
+            note: count,
+            primary: MISSION_LIST,
+            others: [REPLAY, SKIP],
+        },
+        Outcome::Lost(defeat) => EndContent {
+            won: false,
+            title: "Mission ratée",
+            name,
+            note: defeat_text(defeat).to_string(),
+            primary: button(EndAction::Replay, "Réessayer", Icon::Refresh),
+            others: [SKIP, MISSION_LIST],
+        },
     }
 }
 
@@ -145,15 +212,15 @@ mod tests {
     fn the_next_mission_skips_the_finished_ones_and_wraps() {
         let mut progress = TutorialProgress::default();
         let page: Vec<WeaponKind> = missions().collect();
-        assert_eq!(progress.next_after(page[0]), Some(page[1]));
+        assert_eq!(progress.next_after(page[0]), page[1]);
         progress.finish(page[1]);
-        assert_eq!(progress.next_after(page[0]), Some(page[2]));
-        assert_eq!(progress.next_after(page[19]), Some(page[0]));
+        assert_eq!(progress.next_after(page[0]), page[2]);
+        assert_eq!(progress.next_after(page[19]), page[0]);
         for weapon in &page {
             progress.finish(*weapon);
         }
-        assert_eq!(progress.next_after(page[4]), Some(page[5]));
-        assert_eq!(progress.next_after(page[19]), None);
+        assert_eq!(progress.next_after(page[4]), page[5]);
+        assert_eq!(progress.next_after(page[19]), page[0]);
     }
 
     #[test]
@@ -163,6 +230,32 @@ mod tests {
             cast_skin(Role::Walker { ticks: 30 })
         );
         assert_ne!(cast_skin(Role::Target), cast_skin(Role::Guide));
+    }
+
+    #[test]
+    fn the_end_card_offers_what_the_outcome_calls_for() {
+        let actions = |content: &EndContent| {
+            [content.primary, content.others[0], content.others[1]].map(|button| button.action)
+        };
+        let won = end_content(Outcome::Won, 7, "Tir en cloche");
+        assert_eq!(won.note, "7 / 20 missions");
+        assert_eq!(
+            actions(&won),
+            [EndAction::Next, EndAction::Replay, EndAction::Missions]
+        );
+        let all = end_content(Outcome::Won, MISSIONS, "Tir en cloche");
+        assert_eq!(all.title, "Tutoriel terminé");
+        assert_eq!(
+            actions(&all),
+            [EndAction::Missions, EndAction::Replay, EndAction::Next]
+        );
+        let lost = end_content(Outcome::Lost(Defeat::Hurt), 7, "Pose et cours");
+        assert!(!lost.won);
+        assert_eq!(lost.note, "Vous avez été blessé");
+        assert_eq!(
+            actions(&lost),
+            [EndAction::Replay, EndAction::Next, EndAction::Missions]
+        );
     }
 
     #[test]

@@ -1935,7 +1935,7 @@ impl BattleView {
         }
     }
 
-    fn draw_card(
+    pub(crate) fn draw_card(
         &self,
         d: &mut impl RaylibDraw,
         weapon: WeaponKind,

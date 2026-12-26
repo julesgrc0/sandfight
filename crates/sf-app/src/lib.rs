@@ -87,6 +87,7 @@ pub mod skin_screen;
 pub mod skins;
 pub mod spectator;
 pub mod sprites;
+pub mod stage_camera;
 pub mod stats;
 #[cfg(test)]
 mod suite;

@@ -41,6 +41,7 @@ use std::cell::{Cell, RefCell};
 
 mod setup;
 mod skins;
+mod tutorial;
 
 const BAR_HEIGHT: i32 = 24;
 const TIMELY_BAR: u32 = 0x338ced;
@@ -49,6 +50,7 @@ const LATE_BAR: u32 = 0xdc3c3d;
 pub use setup::{LobbyView, SetupView};
 use skins::SeatRow;
 pub use skins::{SkinAction, SkinView};
+pub use tutorial::{MarkView, PanelView};
 
 const SLIDER_GAP: i32 = 2;
 const FOCUS_THICKNESS: f32 = 2.0;

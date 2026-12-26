@@ -29,7 +29,7 @@ pub(crate) fn is_loaded_attacker(flyover: &Flyover) -> bool {
     ) && !flyover.cargo.is_empty()
 }
 
-fn target_of(game: &Game) -> ((f32, f32), f32) {
+pub fn followed_projectile(game: &Game) -> Option<(f32, f32)> {
     let shards: Vec<(f32, f32)> = game
         .projectiles()
         .iter()
@@ -40,11 +40,17 @@ fn target_of(game: &Game) -> ((f32, f32), f32) {
         })
         .collect();
     if !shards.is_empty() {
-        return (mean(&shards), PROJECTILE_RATE);
+        return Some(mean(&shards));
     }
-    if let Some(projectile) = game.projectiles().last() {
+    game.projectiles().last().map(|projectile| {
         let cell = projectile.pos.floor();
-        return ((cell.x as f32, cell.y as f32), PROJECTILE_RATE);
+        (cell.x as f32, cell.y as f32)
+    })
+}
+
+fn target_of(game: &Game) -> ((f32, f32), f32) {
+    if let Some(projectile) = followed_projectile(game) {
+        return (projectile, PROJECTILE_RATE);
     }
     if let Some(walker) = game.walkers().last() {
         let center = walker.body.center();

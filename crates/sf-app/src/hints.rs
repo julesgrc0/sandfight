@@ -28,6 +28,29 @@ pub struct Hint {
     pub label: &'static str,
 }
 
+pub const HINT_FADE_SECONDS: f32 = 0.15;
+
+#[derive(Debug, Default)]
+pub struct HintFade {
+    shown: Vec<Hint>,
+    alpha: f32,
+}
+
+impl HintFade {
+    pub fn update(&mut self, wanted: Vec<Hint>, dt: f32) -> (&[Hint], f32) {
+        let step = dt / HINT_FADE_SECONDS;
+        if self.shown != wanted {
+            self.alpha = (self.alpha - step).max(0.0);
+            if self.alpha == 0.0 {
+                self.shown = wanted;
+            }
+        } else {
+            self.alpha = (self.alpha + step).min(1.0);
+        }
+        (&self.shown, self.alpha)
+    }
+}
+
 pub struct Controls<'a> {
     pub device: Device,
     pub keys: &'a Bindings,
@@ -288,6 +311,21 @@ mod tests {
         let fire = controls.hint(Tip::Fire, WeaponKind::Rifle);
         let name = keys.slot(Action::Fire, 1).label_in(&KeyNames::default());
         assert_eq!(fire.caps, [Cap::Text(name)]);
+    }
+
+    #[test]
+    fn hints_fade_out_before_the_next_ones_fade_in() {
+        let fire = vec![hint(Device::Keyboard, Tip::Fire, WeaponKind::Rifle)];
+        let jump = vec![hint(Device::Keyboard, Tip::Jump, WeaponKind::Rifle)];
+        let mut fade = HintFade::default();
+        fade.update(fire.clone(), 1.0);
+        assert_eq!(fade.update(fire.clone(), 1.0), (&fire[..], 1.0));
+        assert_eq!(
+            fade.update(jump.clone(), HINT_FADE_SECONDS / 2.0),
+            (&fire[..], 0.5)
+        );
+        assert_eq!(fade.update(jump.clone(), 1.0), (&jump[..], 0.0));
+        assert_eq!(fade.update(jump.clone(), 1.0), (&jump[..], 1.0));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use crate::layout::safe_area;
 use crate::layout::{Rect, ui_scale};
 use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
+use crate::mission_layout::{end_card, iconed_room};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::safe_layout::NOTCHES;
 use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
@@ -23,9 +24,11 @@ use crate::setup_layout::{
     icons_fit, list_adornments, popup_layout, row_parts, seat_parts, setup_layout,
 };
 use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
+use crate::tutorial::{MISSIONS, end_content};
 use sf_assets::Font;
 use sf_assets::skin::Skin;
-use sf_game::{MapSize, TerrainMode};
+use sf_game::tutorial::{Defeat, Mission, Outcome};
+use sf_game::{MapSize, TerrainMode, WeaponKind};
 
 const SCREEN: (i32, i32) = (800, 600);
 const ICON_SLOT: i32 = 6 + 16;
@@ -112,6 +115,9 @@ fn every_static_label_fits_its_box() {
         .chain(DEV_ITEMS)
     {
         audit.check("menu", label, button_text, button_height);
+    }
+    for label in ["Recommencer", "Quitter la mission"] {
+        audit.check("mission pause", label, button_text, button_height);
     }
     let cell = MENU_WIDTH * scale;
     let settings = Settings::default();
@@ -307,6 +313,61 @@ fn compact_screen_labels_fit_their_boxes() {
             }
         }
     }
+    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+}
+
+#[test]
+fn every_end_card_label_fits() {
+    let outcomes = [
+        (Outcome::Won, 1),
+        (Outcome::Won, MISSIONS),
+        (Outcome::Lost(Defeat::Dead), 0),
+        (Outcome::Lost(Defeat::Hurt), 0),
+        (Outcome::Lost(Defeat::Stuck), 0),
+    ];
+    let mut audit = Audit::new();
+    for (screen, coarse) in TEST_SCREENS {
+        audit.screen = screen;
+        audit.scale = ui_scale(screen, coarse);
+        let scale = audit.scale;
+        let metrics = MenuMetrics { scale, coarse };
+        let area = Rect {
+            x: 0,
+            y: 0,
+            w: screen.0,
+            h: screen.1,
+        };
+        let card = end_card(&area, &metrics);
+        let plain = 2 * metrics.text_pad() * scale;
+        for weapon in WeaponKind::ALL {
+            let name = Mission::of(weapon).title;
+            audit.check(&format!("{screen:?} name"), name, card.name.w, card.name.h);
+        }
+        for (outcome, done) in outcomes {
+            let content = end_content(outcome, done, "");
+            let what = format!("{screen:?} end card");
+            audit.check(&what, &content.note, card.note.w, card.note.h);
+            audit.scale = 2 * scale;
+            audit.check_lines(&what, content.title, card.title.w, 1);
+            audit.scale = scale;
+            let buttons = [
+                (card.primary, content.primary),
+                (card.others[0], content.others[0]),
+                (card.others[1], content.others[1]),
+            ];
+            for (rect, button) in buttons {
+                let iconed = iconed_room(&rect, &metrics);
+                let room = if audit.width(button.label) <= iconed {
+                    iconed
+                } else {
+                    rect.w - plain
+                };
+                audit.check(&what, button.label, room, rect.h);
+            }
+        }
+    }
+    audit.failures.sort_unstable();
+    audit.failures.dedup();
     assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
 }
 

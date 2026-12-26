@@ -2,6 +2,7 @@ use crate::layout::Rect;
 use crate::menu_plan::MenuMetrics;
 use crate::safe_layout::SafeScreen;
 use crate::touch::{PadLayout, PadPart};
+use sf_assets::Icon;
 
 const MARGIN: i32 = 3;
 const PAD: i32 = 5;
@@ -14,13 +15,14 @@ const COMPACT_BELOW: i32 = 240;
 const PROGRESS: i32 = 34;
 const PIP: i32 = 6;
 const PIP_GAP: i32 = 3;
-const CAP: i32 = 15;
+const CAP: i32 = 17;
 const CAP_GAP: i32 = 2;
 const CHIP_PAD: i32 = 3;
 const CHIP_GAP: i32 = 4;
 const CARD_WIDTH: i32 = 224;
 const CARD_PORTRAIT: i32 = 36;
 const CARD_TITLE: i32 = 24;
+const ICON_SLOT: i32 = 6 + ICON;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PanelContent {
@@ -167,6 +169,41 @@ impl ChipSize {
     }
 }
 
+struct Gap {
+    left: i32,
+    right: i32,
+    top: i32,
+}
+
+fn pad_gap(safe: &SafeScreen, pad: &PadLayout) -> Gap {
+    let margin = MARGIN * safe.scale;
+    let start = safe.area.x + margin;
+    let end = safe.area.x + safe.area.w - margin;
+    let lower: Vec<(PadPart, Rect)> = pad
+        .parts()
+        .into_iter()
+        .filter(|(_, rect)| rect.y > safe.area.y + safe.area.h / 2)
+        .collect();
+    let half = start + (end - start) / 2;
+    let left = lower
+        .iter()
+        .filter(|(_, rect)| rect.x < half)
+        .map(|(_, rect)| rect.x + rect.w)
+        .fold(start, i32::max)
+        + margin;
+    let right = lower
+        .iter()
+        .filter(|(_, rect)| rect.x >= half)
+        .map(|(_, rect)| rect.x)
+        .fold(end, i32::min)
+        - margin;
+    let top = lower
+        .iter()
+        .map(|(_, rect)| rect.y)
+        .fold(safe.area.y + safe.area.h - margin, i32::min);
+    Gap { left, right, top }
+}
+
 pub fn hint_zone(safe: &SafeScreen, pad: Option<&PadLayout>, widest: i32) -> Rect {
     let margin = MARGIN * safe.scale;
     let area = Rect {
@@ -178,39 +215,73 @@ pub fn hint_zone(safe: &SafeScreen, pad: Option<&PadLayout>, widest: i32) -> Rec
     let Some(pad) = pad else {
         return area;
     };
-    let lower: Vec<(PadPart, Rect)> = pad
-        .parts()
-        .into_iter()
-        .filter(|(_, rect)| rect.y > safe.area.y + safe.area.h / 2)
-        .collect();
-    let half = area.x + area.w / 2;
-    let left = lower
-        .iter()
-        .filter(|(_, rect)| rect.x < half)
-        .map(|(_, rect)| rect.x + rect.w)
-        .fold(area.x, i32::max)
-        + margin;
-    let right = lower
-        .iter()
-        .filter(|(_, rect)| rect.x >= half)
-        .map(|(_, rect)| rect.x)
-        .fold(area.x + area.w, i32::min)
-        - margin;
-    if right - left >= widest {
+    let gap = pad_gap(safe, pad);
+    if gap.right - gap.left >= widest {
         return Rect {
-            x: left,
-            w: right - left,
+            x: gap.left,
+            w: gap.right - gap.left,
             ..area
         };
     }
-    let top = lower
-        .iter()
-        .map(|(_, rect)| rect.y)
-        .fold(area.y + area.h, i32::min);
     Rect {
-        h: top - margin - area.y,
+        h: gap.top - margin - area.y,
         ..area
     }
+}
+
+pub fn clear_rects(safe: &SafeScreen, pad: Option<&PadLayout>, top: i32, band: i32) -> Vec<Rect> {
+    let room = |x: i32, w: i32, bottom: i32| Rect {
+        x,
+        y: top,
+        w,
+        h: bottom - top,
+    };
+    let full = |bottom: i32| room(safe.area.x, safe.area.w, bottom);
+    let rooms = match pad.map(|pad| pad_gap(safe, pad)) {
+        None => vec![full(band)],
+        Some(gap) => vec![
+            room(gap.left, gap.right - gap.left, band),
+            full(gap.top.min(band)),
+        ],
+    };
+    rooms
+        .into_iter()
+        .filter(|room| room.w > 0 && room.h > 0)
+        .collect()
+}
+
+pub fn edge_arrow(
+    area: &Rect,
+    panel: &Rect,
+    target: (i32, i32),
+    side: i32,
+) -> Option<(Rect, Icon)> {
+    let beyond = |point: i32, start: i32, length: i32| {
+        (point - start).min(0) + (point - start - length + 1).max(0)
+    };
+    let off = (
+        beyond(target.0, area.x, area.w),
+        beyond(target.1, area.y, area.h),
+    );
+    if off == (0, 0) {
+        return None;
+    }
+    let icon = match off {
+        (x, y) if x.abs() >= y.abs() && x < 0 => Icon::ChevronLeft,
+        (x, y) if x.abs() >= y.abs() => Icon::ChevronRight,
+        (_, y) if y < 0 => Icon::ChevronUp,
+        _ => Icon::ChevronDown,
+    };
+    let mut card = Rect {
+        x: (target.0 - side / 2).clamp(area.x, area.x + area.w - side),
+        y: (target.1 - side / 2).clamp(area.y, area.y + area.h - side),
+        w: side,
+        h: side,
+    };
+    if card.intersects(panel) {
+        card.y = panel.y + panel.h;
+    }
+    Some((card, icon))
 }
 
 fn hint_rows(widths: &[i32], room: i32, gap: i32) -> Vec<Vec<usize>> {
@@ -299,6 +370,11 @@ pub struct EndCard {
     pub note: Rect,
     pub primary: Rect,
     pub others: [Rect; 2],
+}
+
+pub fn iconed_room(rect: &Rect, metrics: &MenuMetrics) -> i32 {
+    let inset = metrics.text_pad().max(ICON_SLOT) * metrics.scale;
+    rect.w - 2 * inset
 }
 
 pub fn end_card(area: &Rect, metrics: &MenuMetrics) -> EndCard {
@@ -496,5 +572,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_mark_out_of_sight_gets_an_arrow_on_the_edge() {
+        let area = Rect {
+            x: 10,
+            y: 0,
+            w: 400,
+            h: 300,
+        };
+        let panel = Rect {
+            x: 110,
+            y: 6,
+            w: 200,
+            h: 40,
+        };
+        assert_eq!(edge_arrow(&area, &panel, (200, 150), 20), None);
+        let cases = [
+            ((-40, 150), Icon::ChevronLeft),
+            ((900, 150), Icon::ChevronRight),
+            ((60, -90), Icon::ChevronUp),
+            ((200, 700), Icon::ChevronDown),
+        ];
+        for (target, icon) in cases {
+            let (card, chevron) = edge_arrow(&area, &panel, target, 20).unwrap();
+            assert_eq!(chevron, icon, "{target:?}");
+            assert!(within(&card, &area), "{card:?}");
+        }
+        let (under, _) = edge_arrow(&area, &panel, (210, -50), 20).unwrap();
+        assert_eq!(under.y, panel.y + panel.h);
+        assert!(!under.intersects(&panel));
     }
 }

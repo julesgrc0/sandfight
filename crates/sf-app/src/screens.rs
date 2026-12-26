@@ -1,5 +1,5 @@
 use sf_assets::Icon;
-use sf_game::Phase;
+use sf_game::{Phase, WeaponKind};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum SkinTarget {
@@ -18,6 +18,9 @@ pub enum Screen {
     RoundEnd,
     MatchEnd,
     Sandbox,
+    Tutorial,
+    Mission(WeaponKind),
+    MissionEnd(WeaponKind),
     Dev,
     DevSprites,
     DevSounds,
@@ -60,6 +63,8 @@ pub enum ScreenEvent {
     BuildDone,
     RoundOver,
     MatchOver,
+    StartMission(WeaponKind),
+    MissionOver,
     Continue,
     Pause,
     Resume,
@@ -174,11 +179,26 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::RoundEnd, ScreenEvent::Continue) => Some(Screen::Battle),
         (Screen::Battle | Screen::RoundEnd, ScreenEvent::MatchOver) => Some(Screen::MatchEnd),
         (Screen::MatchEnd, ScreenEvent::Continue) => Some(Screen::Menu),
-        (Screen::Build | Screen::Battle | Screen::RoundEnd, ScreenEvent::Pause) => {
-            Some(Screen::Paused(Box::new(current.clone())))
+        (Screen::Tutorial, ScreenEvent::Back) => Some(Screen::PlayMenu),
+        (Screen::Tutorial | Screen::MissionEnd(_), ScreenEvent::StartMission(weapon)) => {
+            Some(Screen::Mission(*weapon))
         }
+        (Screen::Paused(previous), ScreenEvent::StartMission(weapon))
+            if matches!(**previous, Screen::Mission(_)) =>
+        {
+            Some(Screen::Mission(*weapon))
+        }
+        (Screen::Mission(weapon), ScreenEvent::MissionOver) => Some(Screen::MissionEnd(*weapon)),
+        (Screen::MissionEnd(_), ScreenEvent::Back) => Some(Screen::Tutorial),
+        (
+            Screen::Build | Screen::Battle | Screen::RoundEnd | Screen::Mission(_),
+            ScreenEvent::Pause,
+        ) => Some(Screen::Paused(Box::new(current.clone()))),
         (Screen::Paused(previous), ScreenEvent::Resume) => Some((**previous).clone()),
-        (Screen::Paused(_), ScreenEvent::Abandon) => Some(Screen::Menu),
+        (Screen::Paused(previous), ScreenEvent::Abandon) => Some(match **previous {
+            Screen::Mission(_) => Screen::Tutorial,
+            _ => Screen::Menu,
+        }),
         _ => None,
     }
 }
@@ -399,6 +419,44 @@ mod tests {
                 Some(Screen::Menu)
             );
         }
+    }
+
+    #[test]
+    fn a_mission_starts_ends_and_returns_to_the_tutorial() {
+        let rocket = WeaponKind::Rocket;
+        let mine = WeaponKind::Mine;
+        let playing = Screen::Mission(rocket);
+        let ended = Screen::MissionEnd(rocket);
+        assert_eq!(
+            go(Screen::Tutorial, ScreenEvent::StartMission(rocket)),
+            Some(playing.clone())
+        );
+        assert_eq!(
+            go(playing.clone(), ScreenEvent::MissionOver),
+            Some(ended.clone())
+        );
+        assert_eq!(
+            go(ended.clone(), ScreenEvent::StartMission(mine)),
+            Some(Screen::Mission(mine))
+        );
+        assert_eq!(go(ended, ScreenEvent::Back), Some(Screen::Tutorial));
+        assert_eq!(
+            go(Screen::Tutorial, ScreenEvent::Back),
+            Some(Screen::PlayMenu)
+        );
+        let paused = go(playing.clone(), ScreenEvent::Pause).unwrap();
+        assert_eq!(paused, Screen::Paused(Box::new(playing.clone())));
+        assert_eq!(
+            go(paused.clone(), ScreenEvent::Resume),
+            Some(playing.clone())
+        );
+        assert_eq!(
+            go(paused.clone(), ScreenEvent::StartMission(rocket)),
+            Some(playing)
+        );
+        assert_eq!(go(paused, ScreenEvent::Abandon), Some(Screen::Tutorial));
+        let battle = Screen::Paused(Box::new(Screen::Battle));
+        assert_eq!(go(battle, ScreenEvent::StartMission(rocket)), None);
     }
 
     #[test]
