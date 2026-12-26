@@ -1,3 +1,5 @@
+use crate::graphics::Preset;
+use crate::timestep::TICK_SECONDS;
 use sf_game::stress::Scenario;
 use sf_game::{MapSize, Phase};
 use sf_net::{LinkProfile, NAMED_PROFILES};
@@ -37,6 +39,71 @@ pub struct RecordPlan {
     pub seed: u64,
     pub out: Option<PathBuf>,
     pub net: Option<NetPlan>,
+    pub preset: Preset,
+}
+
+#[cfg(any(debug_assertions, feature = "profile"))]
+#[derive(Debug, Default)]
+pub struct Gestures {
+    pending: Vec<u64>,
+}
+
+#[cfg(any(debug_assertions, feature = "profile"))]
+impl Gestures {
+    pub fn gather(&mut self, playing: bool, ages_ms: &[f64], now_ns: u64) {
+        if !playing {
+            self.pending.clear();
+            return;
+        }
+        let starts = ages_ms
+            .iter()
+            .map(|age| now_ns.saturating_sub((age.max(0.0) * 1e6) as u64));
+        self.pending.extend(starts);
+    }
+
+    pub fn answered(&mut self, ticks: u32) -> Vec<u64> {
+        if ticks == 0 {
+            return Vec::new();
+        }
+        std::mem::take(&mut self.pending)
+    }
+}
+
+#[cfg(all(target_os = "emscripten", any(debug_assertions, feature = "profile")))]
+pub fn input_ages() -> Vec<f64> {
+    crate::web::input_ages()
+}
+
+#[cfg(all(
+    not(target_os = "emscripten"),
+    any(debug_assertions, feature = "profile")
+))]
+pub fn input_ages() -> Vec<f64> {
+    Vec::new()
+}
+
+pub fn lag_us(alpha: f32, interpolated: bool) -> u32 {
+    if !interpolated {
+        return 0;
+    }
+    ((1.0 - alpha.clamp(0.0, 1.0)) * TICK_SECONDS * 1e6) as u32
+}
+
+fn preset_of(value: &str) -> Result<Preset, String> {
+    const NAMES: [(&str, Preset); 4] = [
+        ("economie", Preset::Economy),
+        ("equilibre", Preset::Balanced),
+        ("qualite", Preset::Quality),
+        ("ultra", Preset::Ultra),
+    ];
+    NAMES
+        .into_iter()
+        .find(|(name, _)| *name == value)
+        .map(|(_, preset)| preset)
+        .ok_or_else(|| {
+            let known = NAMES.map(|(name, _)| name).join(", ");
+            format!("préréglage inconnu \"{value}\" : {known}")
+        })
 }
 
 fn seconds_of(value: &str) -> Result<u32, String> {
@@ -126,6 +193,7 @@ impl RecordPlan {
             seed: get("seed").map_or(Ok(DEFAULT_SEED), seed_of)?,
             out: get("out").map(out_of).transpose()?,
             net: net_of(get("net"), get("role"))?,
+            preset: get("preset").map_or(Ok(Preset::Balanced), preset_of)?,
         };
         if plan.net.is_some() && plan.scenario != Scenario::FullMatch {
             return Err("net ne marche qu'avec le scénario partie".to_string());
@@ -242,6 +310,53 @@ mod tests {
     }
 
     #[test]
+    fn the_preset_is_balanced_unless_named() {
+        let preset = |search: &str| plan(search).expect("valid").expect("a plan").preset;
+        assert_eq!(preset("?profile=20"), Preset::Balanced);
+        for (name, expected) in [
+            ("economie", Preset::Economy),
+            ("equilibre", Preset::Balanced),
+            ("qualite", Preset::Quality),
+            ("ultra", Preset::Ultra),
+        ] {
+            assert_eq!(preset(&format!("?profile=20&preset={name}")), expected);
+        }
+        let error = plan("?profile=20&preset=max").expect_err("unknown preset");
+        assert_eq!(
+            error,
+            "préréglage inconnu \"max\" : economie, equilibre, qualite, ultra"
+        );
+    }
+
+    #[test]
+    fn a_gesture_waits_for_the_first_image_that_plays_a_tick() {
+        let mut gestures = Gestures::default();
+        gestures.gather(true, &[10.0], 20_000_000);
+        assert!(gestures.answered(0).is_empty());
+        gestures.gather(true, &[2.5], 36_000_000);
+        assert_eq!(gestures.answered(1), [10_000_000, 33_500_000]);
+        assert!(gestures.answered(1).is_empty());
+    }
+
+    #[test]
+    fn gestures_made_outside_the_battle_are_forgotten() {
+        let mut gestures = Gestures::default();
+        gestures.gather(true, &[1.0], 5_000_000);
+        gestures.gather(false, &[1.0], 6_000_000);
+        assert!(gestures.answered(1).is_empty());
+        gestures.gather(true, &[9.0, -1.0], 4_000_000);
+        assert_eq!(gestures.answered(2), [0, 4_000_000]);
+    }
+
+    #[test]
+    fn the_lag_is_what_interpolation_leaves_of_the_tick() {
+        assert_eq!(lag_us(1.0, true), 0);
+        assert_eq!(lag_us(0.5, true), 8_333);
+        assert_eq!(lag_us(0.0, true), 16_666);
+        assert_eq!(lag_us(0.25, false), 0);
+    }
+
+    #[test]
     fn a_recording_cut_short_says_where_it_stopped() {
         let plan = plan("?profile=20").expect("valid").expect("a plan");
         assert_eq!(
@@ -274,6 +389,7 @@ mod tests {
             seed: 5,
             out: None,
             net: None,
+            preset: Preset::Balanced,
         };
         assert_eq!(native, Ok(Some(expected)));
         let kept = RecordPlan::from_pairs(&pairs(&["--profile", "3", "--out", "a/b.sfprof"]))
@@ -292,6 +408,7 @@ mod tests {
             seed: 1,
             out: None,
             net: None,
+            preset: Preset::Balanced,
         };
         assert_eq!(plan("?theme=ete&profile=10"), Ok(Some(expected)));
     }
