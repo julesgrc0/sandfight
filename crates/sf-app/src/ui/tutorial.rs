@@ -5,8 +5,8 @@ use crate::hints::{Cap, Hint};
 use crate::layout::fitted_material_label;
 use crate::mission_framing::TextMetrics;
 use crate::mission_layout::{
-    EndCard, HintChip, MissionPanel, counter_text, edge_arrow, end_card, iconed_room, mark_rect,
-    mark_slot, title_scale,
+    BOB, EndCard, HintChip, MARK_GAP, MARK_ICON, MARK_MARGIN, MissionPanel, counter_text,
+    edge_arrow, end_card, iconed_room, mark_rect, mark_slot, target_frame, title_scale,
 };
 use crate::touch::{DpadState, PadControl};
 use crate::touch_view::draw_symbol;
@@ -19,15 +19,11 @@ use sf_game::{WeaponCategory, WeaponKind};
 use sf_sim::Material;
 
 const PORTRAIT_ALPHA: f32 = 1.0;
-const MARK_MARGIN: i32 = 2;
 const CORNER: i32 = 5;
 const DASH: i32 = 4;
 const DASH_SPEED: f32 = 16.0;
 const BOB_SPEED: f32 = 4.0;
-const BOB: f32 = 2.0;
 const ARROW_CARD: i32 = 20;
-const MARK_ICON: i32 = 16;
-const MARK_GAP: i32 = 3;
 const SPRITE: i32 = 24;
 const SMALL_SPRITE: i32 = 12;
 const ROOMY_CARD: i32 = 120;
@@ -78,6 +74,7 @@ pub struct PanelView<'a> {
 
 pub struct MarkView<'a> {
     pub marks: &'a [Mark],
+    pub labels: &'a [ViewRect],
     pub camera: &'a Camera,
     pub screen: (i32, i32),
     pub origin: (i32, i32),
@@ -327,7 +324,7 @@ impl UiResources {
         let colors = theme();
         let scale = view.scale;
         let clock = if view.animated { view.clock } else { 0.0 };
-        let bob = ((clock * BOB_SPEED).sin() * BOB * scale as f32).round() as i32;
+        let bob = ((clock * BOB_SPEED).sin() * (BOB * scale) as f32).round() as i32;
         let taken: Vec<ViewRect> = [Some(view.panel), view.pause]
             .into_iter()
             .flatten()
@@ -354,6 +351,11 @@ impl UiResources {
                 self.draw_glyph(d, &card, chevron, tint, scale);
                 continue;
             }
+            let rect = if mark.kind == MarkKind::Target {
+                target_frame(&rect, view.labels, border(scale))
+            } else {
+                rect
+            };
             if mark.kind == MarkKind::Target {
                 self.draw_corners(d, &rect, scale, tint);
             } else {

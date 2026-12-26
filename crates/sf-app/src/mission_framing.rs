@@ -159,15 +159,20 @@ pub fn mission_framing(
 mod tests {
     use super::*;
     use crate::app::keep_in_view;
+    use crate::battle_view::{hp_label_rect, outlined};
     use crate::bindings::Bindings;
     use crate::camera::Camera;
     use crate::gamepad::PadBindings;
     use crate::hints::Device;
     use crate::key_names::KeyNames;
     use crate::layout::{Insets, ui_scale};
+    use crate::mission_layout::{
+        BOB, MARK_GAP, MARK_ICON, MARK_MARGIN, mark_rect, mark_slot, target_frame,
+    };
     use crate::setup_layout::TEST_SCREENS;
     use crate::stage_camera::{chosen_room, core_of};
-    use sf_assets::Font;
+    use crate::widget_style::border;
+    use sf_assets::{Catalog, Font, SpriteId};
     use sf_game::WeaponKind;
 
     #[test]
@@ -231,5 +236,128 @@ mod tests {
         }
         assert!(checked > 300, "{checked}");
         assert!(hidden.is_empty(), "{}: {hidden:#?}", hidden.len());
+    }
+
+    #[test]
+    fn every_target_mark_leaves_the_health_of_its_target_readable() {
+        let font = Font::load();
+        let catalog = Catalog::load();
+        let sprite = catalog.sprite(SpriteId::UnitIdle);
+        let (sprite_width, sprite_height) = (sprite.width as i32, sprite.height as i32);
+        let canopy = catalog.sprite(SpriteId::Parachute).height as i32;
+        let (keys, names, pad) = (
+            Bindings::default(),
+            KeyNames::default(),
+            PadBindings::default(),
+        );
+        let mut checked = 0;
+        let mut crossed = Vec::new();
+        for (screen, coarse) in TEST_SCREENS {
+            let scale = ui_scale(screen, coarse);
+            let measure =
+                |line: &str| line.chars().map(|ch| font.advance(ch) as i32).sum::<i32>() * scale;
+            let text = TextMetrics {
+                scale,
+                line: font.height() as i32 * scale,
+                measure: &measure,
+            };
+            for touch in [None, Some(PadParts::ALL)] {
+                let controls = Controls {
+                    device: if touch.is_some() {
+                        Device::Touch
+                    } else {
+                        Device::Keyboard
+                    },
+                    keys: &keys,
+                    names: &names,
+                    pad: &pad,
+                };
+                for weapon in WeaponKind::ALL {
+                    let course = Course::new(weapon);
+                    if !course
+                        .mission()
+                        .steps
+                        .iter()
+                        .any(|step| matches!(step.goal, Goal::Destroy | Goal::See(_, None)))
+                    {
+                        continue;
+                    }
+                    let base = SafeScreen::new(screen, Insets::default(), scale);
+                    let framing = mission_framing(base, &course, touch, &controls, &text);
+                    let view = framing.view;
+                    let grid = course.game().settings().grid_size();
+                    let mut camera = Camera::at(view.level as f32, view.center);
+                    let reach = view.reach(grid, camera.zoom);
+                    keep_in_view(&mut camera, reach, screen, true);
+                    let zoom = camera.zoom;
+                    let gap = zoom.round() as i32;
+                    let taken: Vec<Rect> = [Some(framing.panel.frame), framing.panel.pause]
+                        .into_iter()
+                        .flatten()
+                        .collect();
+                    let pupil = course.pupil().id;
+                    for unit in course.game().units() {
+                        if unit.id == pupil || !unit.alive {
+                            continue;
+                        }
+                        let body = unit.rect();
+                        let center_x = (body.min_x + body.max_x + 1) / 2;
+                        let origin = camera.cell_to_screen(
+                            (center_x - sprite_width / 2, body.max_y + 1 - sprite_height),
+                            screen,
+                        );
+                        let number = unit.hp.to_string();
+                        let size = (measure(&number), font.height() as i32 * scale);
+                        let rect = mark_rect(&camera, screen, body, MARK_MARGIN);
+                        let canopy_top = origin.1 - (canopy as f32 * zoom).round() as i32;
+                        for lifted in [None, Some(canopy_top)] {
+                            let label = outlined(
+                                hp_label_rect(
+                                    origin,
+                                    (sprite_width as f32 * zoom).round() as i32,
+                                    lifted,
+                                    size,
+                                    gap,
+                                ),
+                                scale,
+                            );
+                            let framed = target_frame(&rect, &[label], border(scale));
+                            let inside = Rect {
+                                x: framed.x + border(scale),
+                                y: framed.y + border(scale),
+                                w: framed.w - 2 * border(scale),
+                                h: framed.h - 2 * border(scale),
+                            };
+                            let covered = label.x < inside.x
+                                || label.y < inside.y
+                                || label.x + label.w > inside.x + inside.w
+                                || label.y + label.h > inside.y + inside.h;
+                            let slot = mark_slot(
+                                &framed,
+                                &taken,
+                                &framing.safe.area,
+                                MARK_ICON * scale,
+                                MARK_GAP * scale,
+                            );
+                            let touched = (-BOB * scale..=BOB * scale)
+                                .any(|bob| slot.shifted(0, bob).intersects(&label));
+                            checked += 1;
+                            if covered || touched {
+                                crossed.push((
+                                    screen,
+                                    touch.is_some(),
+                                    weapon,
+                                    framed,
+                                    label,
+                                    slot,
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        assert!(checked > 300, "{checked}");
+        assert!(crossed.is_empty(), "{}: {crossed:#?}", crossed.len());
     }
 }

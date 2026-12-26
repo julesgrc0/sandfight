@@ -25,6 +25,10 @@ const CARD_WIDTH: i32 = 224;
 const CARD_PORTRAIT: i32 = 36;
 const CARD_TITLE: i32 = 24;
 const ICON_SLOT: i32 = 6 + ICON;
+pub const MARK_MARGIN: i32 = 2;
+pub const MARK_ICON: i32 = 16;
+pub const MARK_GAP: i32 = 3;
+pub const BOB: i32 = 2;
 
 #[derive(Clone, Copy, Debug)]
 pub struct PanelContent {
@@ -238,6 +242,38 @@ pub fn mark_slot(rect: &Rect, avoid: &[Rect], area: &Rect, side: i32, gap: i32) 
     Rect {
         y: rect.y + rect.h + gap,
         ..above
+    }
+}
+
+pub fn target_frame(rect: &Rect, labels: &[Rect], gap: i32) -> Rect {
+    let middle = 2 * rect.x + rect.w;
+    let own = labels
+        .iter()
+        .filter(|label| {
+            let center = 2 * label.x + label.w;
+            center >= 2 * rect.x
+                && center < 2 * (rect.x + rect.w)
+                && label.y + label.h >= rect.y - rect.h
+                && label.y < rect.y + rect.h
+        })
+        .min_by_key(|label| {
+            (
+                (2 * label.x + label.w - middle).abs(),
+                (label.y + label.h - rect.y).abs(),
+            )
+        });
+    let Some(label) = own else {
+        return *rect;
+    };
+    let left = rect.x.min(label.x - gap);
+    let top = rect.y.min(label.y - gap);
+    let right = (rect.x + rect.w).max(label.x + label.w + gap);
+    let bottom = (rect.y + rect.h).max(label.y + label.h + gap);
+    Rect {
+        x: left,
+        y: top,
+        w: right - left,
+        h: bottom - top,
     }
 }
 
@@ -581,6 +617,7 @@ mod tests {
     use crate::layout::{Insets, ui_scale};
     use crate::safe_layout::NOTCHES;
     use crate::setup_layout::TEST_SCREENS;
+    use crate::widget_style::border;
 
     fn within(rect: &Rect, area: &Rect) -> bool {
         rect.x >= area.x
@@ -852,5 +889,100 @@ mod tests {
         };
         assert_eq!(mark_slot(&low, &[panel], &area, 32, 6).y, 262);
         assert_eq!(mark_slot(&low, &[panel, pause], &area, 32, 6).y, 366);
+    }
+
+    const UNIT: Rect = Rect {
+        x: 100,
+        y: 200,
+        w: 36,
+        h: 52,
+    };
+
+    fn label(x: i32, y: i32, w: i32) -> Rect {
+        Rect { x, y, w, h: 20 }
+    }
+
+    #[test]
+    fn a_target_without_a_label_keeps_its_rect() {
+        assert_eq!(target_frame(&UNIT, &[], 4), UNIT);
+    }
+
+    #[test]
+    fn a_target_frame_takes_in_the_label_above_with_its_margin() {
+        let framed = target_frame(&UNIT, &[label(108, 184, 20)], 4);
+        assert_eq!(
+            framed,
+            Rect {
+                x: 100,
+                y: 180,
+                w: 36,
+                h: 72,
+            }
+        );
+    }
+
+    #[test]
+    fn a_target_frame_widens_to_a_label_broader_than_the_target() {
+        let framed = target_frame(&UNIT, &[label(88, 184, 60)], 4);
+        assert_eq!(
+            framed,
+            Rect {
+                x: 84,
+                y: 180,
+                w: 68,
+                h: 72,
+            }
+        );
+    }
+
+    #[test]
+    fn a_target_frame_ignores_the_label_of_a_neighbour() {
+        let own = label(108, 184, 20);
+        let beside = label(130, 184, 20);
+        let close = label(114, 184, 20);
+        let far_above = label(108, 120, 20);
+        let under = label(108, 260, 20);
+        assert_eq!(target_frame(&UNIT, &[beside], 4), UNIT);
+        assert_eq!(target_frame(&UNIT, &[far_above, under], 4), UNIT);
+        let alone = target_frame(&UNIT, &[own], 4);
+        assert_eq!(target_frame(&UNIT, &[close, own, beside], 4), alone);
+    }
+
+    #[test]
+    fn a_target_frame_follows_a_label_lifted_by_a_canopy() {
+        let framed = target_frame(&UNIT, &[label(108, 130, 20)], 4);
+        assert_eq!(
+            framed,
+            Rect {
+                x: 100,
+                y: 126,
+                w: 36,
+                h: 126,
+            }
+        );
+    }
+
+    #[test]
+    fn a_target_icon_never_touches_the_label_while_it_bobs() {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            w: 800,
+            h: 600,
+        };
+        for scale in [1, 2, 3] {
+            for top in [300, 30] {
+                let unit = Rect { y: top, ..UNIT };
+                let number = label(108, top - 16, 20);
+                let frame = target_frame(&unit, &[number], border(scale));
+                let slot = mark_slot(&frame, &[], &area, MARK_ICON * scale, MARK_GAP * scale);
+                assert_eq!(slot.y < frame.y, top == 300, "{scale} {slot:?}");
+                for bob in -BOB * scale..=BOB * scale {
+                    let icon = slot.shifted(0, bob);
+                    assert!(!icon.intersects(&number), "{scale} {icon:?}");
+                    assert!(!icon.intersects(&frame), "{scale} {icon:?}");
+                }
+            }
+        }
     }
 }
