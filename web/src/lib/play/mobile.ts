@@ -1,5 +1,5 @@
 export const GAME_VIEWPORT =
-	'width=device-width, initial-scale=1, minimum-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
+	'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover';
 
 export const PORTRAIT_QUERY = '(max-aspect-ratio: 4/5) and (pointer: coarse)';
 
@@ -144,21 +144,17 @@ export function blockPageGestures(target: EventTarget): () => void {
 	};
 }
 
-export function lockScroll(...elements: Scrollable[]) {
+export function lockScroll(...elements: Scrollable[]): () => void {
 	const previous = elements.map(({ style }) => ({
 		overflow: style.overflow,
 		overscrollBehavior: style.overscrollBehavior
 	}));
-	const hold = (free: boolean) => {
-		for (const { style } of elements) style.overflow = free ? 'visible' : 'hidden';
-	};
-	for (const { style } of elements) style.overscrollBehavior = 'none';
-	hold(false);
-	return {
-		hold,
-		release() {
-			elements.forEach(({ style }, index) => Object.assign(style, previous[index]));
-		}
+	for (const { style } of elements) {
+		style.overflow = 'hidden';
+		style.overscrollBehavior = 'none';
+	}
+	return () => {
+		elements.forEach(({ style }, index) => Object.assign(style, previous[index]));
 	};
 }
 

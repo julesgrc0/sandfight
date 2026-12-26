@@ -10,9 +10,14 @@
 	import { coverLost, islandGap } from './mobile.ts';
 	import { probeSafeArea } from './safe-area.ts';
 
-	type Props = { container: HTMLElement; canvas: HTMLCanvasElement; repairs: number };
+	type Props = {
+		container: HTMLElement;
+		canvas: HTMLCanvasElement;
+		repairs: number;
+		reloaded: boolean;
+	};
 
-	let { container, canvas, repairs }: Props = $props();
+	let { container, canvas, repairs, reloaded }: Props = $props();
 
 	const KEPT_TOUCHES = 30;
 
@@ -56,6 +61,7 @@
 				lost: coverLost(seen),
 				band: islandGap(seen),
 				repairs,
+				reloaded,
 				touch: marks.at(-1),
 				browser: browserVersions(navigator.userAgent)
 			});

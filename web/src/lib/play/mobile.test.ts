@@ -30,7 +30,7 @@ describe('lockViewport', () => {
 		expect(meta.content).toBe(GAME_VIEWPORT);
 		expect(meta.content).toContain('user-scalable=no');
 		expect(meta.content).toContain('maximum-scale=1');
-		expect(meta.content).toContain('minimum-scale=1');
+		expect(meta.content).not.toContain('minimum-scale');
 		expect(meta.content).toContain('viewport-fit=cover');
 		restore();
 		expect(meta.content).toBe('width=device-width, initial-scale=1');
@@ -418,28 +418,10 @@ describe('blockPageGestures', () => {
 describe('lockScroll', () => {
 	it('stops scrolling and restores the previous styles', () => {
 		const style = { overflow: 'auto', overscrollBehavior: '' };
-		const { release } = lockScroll({ style });
+		const release = lockScroll({ style });
 		expect(style).toEqual({ overflow: 'hidden', overscrollBehavior: 'none' });
 		release();
 		expect(style).toEqual({ overflow: 'auto', overscrollBehavior: '' });
-	});
-
-	it('frees every element while held, then locks them again', () => {
-		const html = { overflow: 'auto', overscrollBehavior: 'contain' };
-		const body = { overflow: '', overscrollBehavior: '' };
-		const { hold, release } = lockScroll({ style: html }, { style: body });
-		hold(true);
-		for (const style of [html, body]) {
-			expect(style).toEqual({ overflow: 'visible', overscrollBehavior: 'none' });
-		}
-		hold(false);
-		for (const style of [html, body]) {
-			expect(style).toEqual({ overflow: 'hidden', overscrollBehavior: 'none' });
-		}
-		hold(true);
-		release();
-		expect(html).toEqual({ overflow: 'auto', overscrollBehavior: 'contain' });
-		expect(body).toEqual({ overflow: '', overscrollBehavior: '' });
 	});
 });
 
