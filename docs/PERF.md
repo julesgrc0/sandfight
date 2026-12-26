@@ -200,7 +200,7 @@ Mesuré sur une machine virtuelle Linux avec `cargo run --release -p sf-profile 
 
 `image.reaction` va de l'instant d'un appui (`event.timeStamp` de `keydown`, `mousedown`, `touchstart`) à la fin du dessin de la première image qui a joué un tick ensuite. `image.recul` est le retard que l'interpolation ajoute à l'écran : `(1 - alpha) x 16,7 ms`, nul sans interpolation. Les deux n'existent que dans les constructions de développement ou `--features profile` ; en natif, seul le recul est mesuré.
 
-Calage : quand la durée moyenne des images est à moins de 0,4 ms d'un rythme exact (1/30, 1/60, 1/120 ou 1/240 s), le temps avance par pas entiers de ce rythme et `alpha` vise le tick à venir. Hors de ces rythmes, rien ne change.
+Calage : un rythme exact (1/30, 1/60, 1/120 ou 1/240 s) est pris quand la durée moyenne des images en est à moins de 0,4 ms, et gardé tant qu'elle reste à moins de 1,2 ms : une image perdue ne le fait pas lâcher. Tant qu'il est pris, le temps avance par pas entiers de ce rythme, l'accumulateur est aligné sur un multiple du rythme (au plus un tick) et `alpha` vise le tick à venir, quelle que soit la phase à laquelle le rythme a été trouvé ; le reste est rendu plus tard par un pas de plus. Hors de ces rythmes, rien ne change.
 
 `cargo xtask profile record --web --size Moyenne --seconds 20 --preset <p>`, partie de bots, 3 passages alternés par version, construction avant contre construction après. Moyennes en ms, `réaction + recul` passage par passage.
 

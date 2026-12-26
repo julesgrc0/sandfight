@@ -8,6 +8,8 @@ pub const PACES: [f32; 4] = [
     TICK_SECONDS / 4.0,
 ];
 pub const PACE_TOLERANCE: f32 = 0.0004;
+pub const PACE_RELEASE: f32 = 0.0012;
+const GRAIN_SLACK: f32 = 1e-3;
 const PACE_MEMORY: f32 = 32.0;
 
 #[derive(Clone, Debug, Default)]
@@ -16,6 +18,7 @@ pub struct Timestep {
     mean: f32,
     debt: f32,
     lead: f32,
+    locked: Option<f32>,
 }
 
 impl Timestep {
@@ -42,9 +45,10 @@ impl Timestep {
         } else {
             self.follow_pace(frame);
         }
-        let step = match self.pace() {
+        self.locked = self.pace();
+        let step = match self.locked {
             Some(pace) => {
-                self.lead = pace * rate as f32;
+                self.align(pace.min(TICK_SECONDS), rate);
                 self.paced_step(frame, pace)
             }
             None => {
@@ -67,6 +71,7 @@ impl Timestep {
         self.mean = 0.0;
         self.debt = 0.0;
         self.lead = 0.0;
+        self.locked = None;
     }
 
     fn follow_pace(&mut self, frame: f32) {
@@ -78,9 +83,17 @@ impl Timestep {
     }
 
     fn pace(&self) -> Option<f32> {
-        PACES
-            .into_iter()
-            .find(|pace| (self.mean - pace).abs() < PACE_TOLERANCE)
+        let near = |pace: f32, limit: f32| (self.mean - pace).abs() < limit;
+        self.locked
+            .filter(|&pace| near(pace, PACE_RELEASE))
+            .or_else(|| PACES.into_iter().find(|&pace| near(pace, PACE_TOLERANCE)))
+    }
+
+    fn align(&mut self, grain: f32, rate: u32) {
+        let kept = (self.accumulator / grain + GRAIN_SLACK).floor() * grain;
+        self.debt += (self.accumulator - kept) / rate as f32;
+        self.accumulator = kept;
+        self.lead = grain;
     }
 
     fn paced_step(&mut self, frame: f32, pace: f32) -> f32 {
@@ -273,6 +286,66 @@ mod tests {
                 (timestep.mean, timestep.debt, timestep.lead),
                 (0.0, 0.0, 0.0)
             );
+        }
+    }
+
+    fn shown_steps(
+        timestep: &mut Timestep,
+        hz: f32,
+        rate: u32,
+        frames: u32,
+    ) -> impl Iterator<Item = f64> {
+        let mut ticks = 0;
+        let mut shown = move |timestep: &mut Timestep| {
+            ticks += timestep.advance_scaled(1.0 / hz, rate);
+            f64::from(ticks) + f64::from(timestep.alpha())
+        };
+        let mut previous = shown(timestep);
+        (1..frames).map(move |_| {
+            let now = shown(timestep);
+            let step = now - previous;
+            previous = now;
+            step
+        })
+    }
+
+    #[test]
+    fn a_pace_found_at_any_phase_shows_an_even_motion() {
+        for hz in [120.0_f32, 240.0] {
+            let mut timestep = Timestep::new();
+            timestep.advance(0.0531, false);
+            let even = f64::from(60.0 / hz);
+            for (image, step) in shown_steps(&mut timestep, hz, 1, 900).enumerate().skip(300) {
+                assert!((step - even).abs() < 1e-3, "{hz} image {image} : {step}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_single_dropped_image_does_not_lose_the_pace() {
+        for hz in [60.0_f32, 120.0, 240.0] {
+            let mut timestep = Timestep::new();
+            let mut ticks = steady(&mut timestep, hz, 100);
+            ticks += timestep.advance(2.0 / hz, false);
+            assert!(timestep.lead > 0.0, "{hz} image double");
+            for image in 0..100 {
+                ticks += timestep.advance(1.0 / hz, false);
+                assert!(timestep.lead > 0.0, "{hz} image {image}");
+            }
+            let played = f64::from(ticks) * f64::from(TICK_SECONDS);
+            let elapsed = 202.0 / f64::from(hz);
+            assert!(
+                (played - elapsed).abs() < f64::from(TICK_SECONDS) + 1e-3,
+                "{hz} : {played} {elapsed}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_faster_game_on_a_paced_screen_moves_evenly() {
+        let mut timestep = Timestep::new();
+        for (image, step) in shown_steps(&mut timestep, 120.0, 3, 600).enumerate() {
+            assert!((step - 1.5).abs() < 1e-3, "image {image} : {step}");
         }
     }
 
