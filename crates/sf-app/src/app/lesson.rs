@@ -596,6 +596,7 @@ impl App {
                     origin: (stage.x, stage.y),
                     area: stage,
                     panel: panel.frame,
+                    pause: None,
                     clock: lesson.clock,
                     animated,
                     scale,

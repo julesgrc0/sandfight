@@ -223,7 +223,7 @@ fn strokes_stay_in_the_brush_area() {
         }
         assert_eq!(workshop.brush_area(), workshop.world().bounds());
         assert!(workshop.current().is_none());
-        assert!(workshop.progress().is_none() && workshop.goal_area().is_none());
+        assert!(workshop.progress().is_none() && workshop.marks().is_empty());
         assert!(workshop.paint((3, 2), (3, 2), 2, Material::Rock) > 0);
         assert!(workshop.blast((3, 2), 4) > 0);
     }
@@ -490,6 +490,10 @@ fn the_marks_show_where_to_draw_then_where_it_counts() {
             } else {
                 MarkKind::Brush
             };
+            let (Effect::AtLeast(work, ..)
+            | Effect::AtMost(work, ..)
+            | Effect::Span(work, _)
+            | Effect::Fewer(work, ..)) = task.goal;
             assert_eq!(
                 workshop.marks(),
                 [
@@ -498,7 +502,7 @@ fn the_marks_show_where_to_draw_then_where_it_counts() {
                         kind
                     },
                     Mark {
-                        area: workshop.goal_area().unwrap(),
+                        area: work,
                         kind: MarkKind::Work
                     },
                 ],

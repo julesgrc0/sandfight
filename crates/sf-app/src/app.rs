@@ -105,7 +105,7 @@ use crate::theme::theme;
 use crate::time_shader::{TimeFrame, TimeScreen, time_look};
 use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overlay, visible_from};
 use crate::timestep::Timestep;
-use crate::touch::pad_parts;
+use crate::touch::{PadControl, PadPart, pad_parts};
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_beacons, draw_pad};
 use crate::tutorial_layout::TutorialTab;
 use crate::ui::{
@@ -4358,6 +4358,14 @@ impl App {
         draw_stats::section(Category::Hud);
         let mut pause_clicked = false;
         if let Some(mission) = &mission {
+            let pause_button = (self.touch.shown() && !ending)
+                .then(|| {
+                    pad.parts()
+                        .into_iter()
+                        .find(|(part, _)| *part == PadPart::Button(PadControl::Options))
+                        .map(|(_, rect)| rect)
+                })
+                .flatten();
             self.ui.update_text_size(&mut d, scale);
             self.ui.draw_marks(
                 &mut d,
@@ -4368,6 +4376,7 @@ impl App {
                     screen: (viewport.w, viewport.h),
                     area: safe.area,
                     panel: hud.top_bar,
+                    pause: pause_button,
                     clock: run.clock,
                     animated: graphics.animations,
                     scale,

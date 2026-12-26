@@ -75,6 +75,7 @@ pub struct MarkView<'a> {
     pub origin: (i32, i32),
     pub area: ViewRect,
     pub panel: ViewRect,
+    pub pause: Option<ViewRect>,
     pub clock: f32,
     pub animated: bool,
     pub scale: i32,
@@ -319,6 +320,10 @@ impl UiResources {
         let scale = view.scale;
         let clock = if view.animated { view.clock } else { 0.0 };
         let bob = ((clock * BOB_SPEED).sin() * BOB * scale as f32).round() as i32;
+        let taken: Vec<ViewRect> = [Some(view.panel), view.pause]
+            .into_iter()
+            .flatten()
+            .collect();
         for mark in view.marks {
             let margin = if mark.kind == MarkKind::Target {
                 MARK_MARGIN
@@ -353,7 +358,7 @@ impl UiResources {
             };
             let side = MARK_ICON * scale;
             let slot =
-                mark_slot(&rect, &view.panel, &view.area, side, MARK_GAP * scale).shifted(0, lift);
+                mark_slot(&rect, &taken, &view.area, side, MARK_GAP * scale).shifted(0, lift);
             self.draw_glyph(d, &slot, icon, tint, scale);
         }
     }

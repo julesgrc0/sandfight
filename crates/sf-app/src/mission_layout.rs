@@ -224,7 +224,7 @@ pub fn mark_rect(camera: &Camera, screen: (i32, i32), area: IRect, margin: i32) 
     }
 }
 
-pub fn mark_slot(rect: &Rect, panel: &Rect, area: &Rect, side: i32, gap: i32) -> Rect {
+pub fn mark_slot(rect: &Rect, avoid: &[Rect], area: &Rect, side: i32, gap: i32) -> Rect {
     let above = Rect {
         x: rect.x + rect.w / 2 - side / 2,
         y: rect.y - gap - side,
@@ -232,7 +232,7 @@ pub fn mark_slot(rect: &Rect, panel: &Rect, area: &Rect, side: i32, gap: i32) ->
         h: side,
     };
     let seen = above.y >= area.y && above.y + above.h <= area.y + area.h;
-    if seen && !above.intersects(panel) {
+    if seen && !avoid.iter().any(|taken| above.intersects(taken)) {
         return above;
     }
     Rect {
@@ -807,10 +807,40 @@ mod tests {
             w: 40,
             h: 60,
         };
-        assert_eq!(mark_slot(&low, &panel, &area, 32, 6).y, 262);
+        assert_eq!(mark_slot(&low, &[panel], &area, 32, 6).y, 262);
         let tall = Rect { y: 100, ..low };
-        assert_eq!(mark_slot(&tall, &panel, &area, 32, 6).y, 166);
+        assert_eq!(mark_slot(&tall, &[panel], &area, 32, 6).y, 166);
         let top = Rect { x: 0, y: 10, ..low };
-        assert_eq!(mark_slot(&top, &panel, &area, 32, 6).y, 76);
+        assert_eq!(mark_slot(&top, &[panel], &area, 32, 6).y, 76);
+    }
+
+    #[test]
+    fn a_mark_icon_moves_under_a_zone_that_reaches_the_pause_button() {
+        let area = Rect {
+            x: 0,
+            y: 0,
+            w: 400,
+            h: 600,
+        };
+        let panel = Rect {
+            x: 0,
+            y: 0,
+            w: 100,
+            h: 40,
+        };
+        let pause = Rect {
+            x: 170,
+            y: 260,
+            w: 60,
+            h: 30,
+        };
+        let low = Rect {
+            x: 180,
+            y: 300,
+            w: 40,
+            h: 60,
+        };
+        assert_eq!(mark_slot(&low, &[panel], &area, 32, 6).y, 262);
+        assert_eq!(mark_slot(&low, &[panel, pause], &area, 32, 6).y, 366);
     }
 }

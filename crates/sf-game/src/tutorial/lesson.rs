@@ -210,10 +210,6 @@ impl Workshop {
             .map(|task| task.goal.progress(&self.world, self.start))
     }
 
-    pub fn goal_area(&self) -> Option<IRect> {
-        self.current().map(|task| task.goal.area())
-    }
-
     pub fn brush_area(&self) -> IRect {
         self.current()
             .map_or_else(|| self.world.bounds(), |task| task.brush)
