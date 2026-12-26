@@ -50,7 +50,7 @@ const LATE_BAR: u32 = 0xdc3c3d;
 pub use setup::{LobbyView, SetupView};
 use skins::SeatRow;
 pub use skins::{SkinAction, SkinView};
-pub use tutorial::{MarkView, PanelView};
+pub use tutorial::{MarkView, PanelView, TutorialAction, TutorialView};
 
 const SLIDER_GAP: i32 = 2;
 const FOCUS_THICKNESS: f32 = 2.0;

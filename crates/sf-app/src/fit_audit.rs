@@ -25,10 +25,11 @@ use crate::setup_layout::{
 };
 use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
 use crate::tutorial::{MISSIONS, end_content};
+use crate::tutorial_layout::tutorial_layout;
 use sf_assets::Font;
 use sf_assets::skin::Skin;
 use sf_game::tutorial::{Defeat, Mission, Outcome};
-use sf_game::{MapSize, TerrainMode, WeaponKind};
+use sf_game::{MapSize, TerrainMode, WeaponCategory, WeaponKind};
 
 const SCREEN: (i32, i32) = (800, 600);
 const ICON_SLOT: i32 = 6 + 16;
@@ -363,6 +364,32 @@ fn every_end_card_label_fits() {
                     rect.w - plain
                 };
                 audit.check(&what, button.label, room, rect.h);
+            }
+        }
+    }
+    audit.failures.sort_unstable();
+    audit.failures.dedup();
+    assert!(audit.failures.is_empty(), "{:#?}", audit.failures);
+}
+
+#[test]
+fn every_tutorial_page_label_fits() {
+    let mut audit = Audit::new();
+    for (screen, coarse) in TEST_SCREENS {
+        audit.screen = screen;
+        audit.scale = ui_scale(screen, coarse);
+        let scale = audit.scale;
+        let metrics = MenuMetrics { scale, coarse };
+        let layout = tutorial_layout(screen, &metrics, WeaponCategory::Shots);
+        let what = format!("{screen:?}");
+        let back = layout.back;
+        audit.check(&what, "Retour", iconed_room(&back, &metrics), back.h);
+        let count = layout.count;
+        audit.check(&what, "20 / 20", count.w - 19 * scale, count.h);
+        for (shelf, category) in layout.shelves.iter().zip(WeaponCategory::ALL) {
+            if let Some(heading) = shelf.heading {
+                let room = heading.w - 18 * scale;
+                audit.check(&what, category.name_fr(), room, heading.h);
             }
         }
     }

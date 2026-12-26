@@ -1,5 +1,5 @@
 use super::*;
-use crate::battle_view::BattleView;
+use crate::battle_view::{BattleView, category_icon};
 use crate::camera::Camera;
 use crate::hints::{Cap, Hint};
 use crate::mission_layout::{
@@ -7,9 +7,10 @@ use crate::mission_layout::{
 };
 use crate::touch::{DpadState, PadControl};
 use crate::touch_view::draw_symbol;
-use crate::tutorial::{EndAction, EndButton, EndContent};
-use sf_game::WeaponKind;
+use crate::tutorial::{EndAction, EndButton, EndContent, MISSIONS, TutorialProgress};
+use crate::tutorial_layout::{CardFace, Shelf, TutorialLayout};
 use sf_game::tutorial::{Mark, MarkKind};
+use sf_game::{WeaponCategory, WeaponKind};
 
 const PORTRAIT_ALPHA: f32 = 1.0;
 const MARK_MARGIN: i32 = 2;
@@ -20,6 +21,23 @@ const BOB_SPEED: f32 = 4.0;
 const BOB: f32 = 2.0;
 const ARROW_CARD: i32 = 20;
 const MARK_ICON: i32 = 16;
+const SPRITE: i32 = 24;
+const SMALL_SPRITE: i32 = 12;
+const ROOMY_CARD: i32 = 120;
+const SHELF_SIZE: usize = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TutorialAction {
+    Back,
+    Show(WeaponCategory),
+    Start(WeaponKind),
+}
+
+pub struct TutorialView<'a> {
+    pub progress: &'a TutorialProgress,
+    pub shown: WeaponCategory,
+    pub battle: &'a BattleView,
+}
 
 pub struct PanelView<'a> {
     pub title: &'a str,
@@ -443,5 +461,208 @@ impl UiResources {
         }
         self.end_reveal(d);
         chosen
+    }
+
+    pub fn draw_tutorial(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        layout: &TutorialLayout,
+        view: &TutorialView,
+    ) -> Option<TutorialAction> {
+        let scale = layout.scale;
+        self.update_text_size(d, scale);
+        let rise = self.begin_row(d, 0, scale);
+        let layout = layout.clone().shifted(0, rise);
+        let mut chosen = None;
+        let back = MenuButton::new("Retour").icon(Icon::ArrowLeft);
+        if self.menu_button(d, &layout.back, &back) {
+            chosen = Some(TutorialAction::Back);
+        }
+        if self.text_width("Tutoriel", scale) <= layout.title.w {
+            self.draw_title_plate(d, "Tutoriel", &layout.title, scale, theme().accent);
+        }
+        self.draw_count(d, &layout.count, view.progress.done(), scale);
+        for (tab, category) in layout.tabs.iter().zip(WeaponCategory::ALL) {
+            if self.draw_category_tab(d, tab, category, view, scale) {
+                chosen = Some(TutorialAction::Show(category));
+            }
+        }
+        for shelf in &layout.shelves {
+            if let Some(weapon) = self.draw_shelf(d, shelf, layout.face, view, scale) {
+                chosen = Some(TutorialAction::Start(weapon));
+            }
+        }
+        self.end_reveal(d);
+        chosen
+    }
+
+    fn draw_count(&self, d: &mut impl RaylibDraw, rect: &ViewRect, done: usize, scale: i32) {
+        let colors = theme();
+        self.draw_card(d, rect);
+        let slot = ViewRect {
+            x: rect.x + 3 * scale,
+            w: MARK_ICON * scale,
+            ..*rect
+        };
+        self.draw_glyph(d, &slot, Icon::GraduationCap, colors.accent, scale);
+        let text = format!("{done} / {MISSIONS}");
+        let room = ViewRect {
+            x: slot.x + slot.w,
+            w: rect.x + rect.w - slot.x - slot.w,
+            ..*rect
+        };
+        self.draw_centered(d, &text, &room, scale, colors.text);
+    }
+
+    fn draw_category_tab(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        category: WeaponCategory,
+        view: &TutorialView,
+        scale: i32,
+    ) -> bool {
+        let metrics = self.metrics(scale);
+        let name = category.name_fr();
+        let icon = category_icon(category);
+        let iconed = iconed_room(rect, &metrics);
+        let plain = rect.w - 2 * metrics.text_pad() * scale;
+        let count = format!("{}/{SHELF_SIZE}", view.progress.done_in(category));
+        let (label, icon, room) = if self.text_width(name, scale) <= iconed {
+            (name, Some(icon), iconed)
+        } else if self.text_width(name, scale) <= plain {
+            (name, None, plain)
+        } else {
+            ("", Some(icon), iconed)
+        };
+        let counted = format!("{label} {count}");
+        let counted = counted.trim_start();
+        let label = if self.text_width(counted, scale) <= room {
+            counted
+        } else {
+            label
+        };
+        let emphasis = if category == view.shown {
+            Emphasis::Selected
+        } else {
+            Emphasis::Normal
+        };
+        self.press(d, bounds(rect), (label, icon), emphasis, true)
+    }
+
+    fn draw_shelf(
+        &self,
+        d: &mut impl RaylibDraw,
+        shelf: &Shelf,
+        face: CardFace,
+        view: &TutorialView,
+        scale: i32,
+    ) -> Option<WeaponKind> {
+        if let Some(heading) = &shelf.heading {
+            let slot = ViewRect {
+                w: MARK_ICON * scale,
+                ..*heading
+            };
+            let tint = theme().accent;
+            self.draw_glyph(d, &slot, category_icon(shelf.category), tint, scale);
+            let name = ViewRect {
+                x: slot.x + slot.w + 2 * scale,
+                w: heading.w - slot.w - 2 * scale,
+                ..*heading
+            };
+            self.draw_label(d, shelf.category.name_fr(), &name, scale, theme().text);
+        }
+        let mut chosen = None;
+        for (card, weapon) in shelf.cards.iter().zip(shelf.category.weapons()) {
+            if self.draw_mission_card(d, card, weapon, face, view, scale) {
+                chosen = Some(weapon);
+            }
+        }
+        chosen
+    }
+
+    fn draw_mission_card(
+        &self,
+        d: &mut impl RaylibDraw,
+        card: &ViewRect,
+        weapon: WeaponKind,
+        face: CardFace,
+        view: &TutorialView,
+        scale: i32,
+    ) -> bool {
+        let emphasis = if view.progress.suggested() == Some(weapon) {
+            Emphasis::Primary
+        } else {
+            Emphasis::Normal
+        };
+        let (clicked, body, tint) = self.pressed_box(d, bounds(card), emphasis, true);
+        let name = weapon.spec().name_fr;
+        match face {
+            CardFace::Tall => {
+                let side = SPRITE * scale;
+                let sprite = ViewRect {
+                    x: body.x + (body.w - side) / 2,
+                    y: body.y + 3 * scale,
+                    w: side,
+                    h: side,
+                };
+                view.battle
+                    .draw_card(d, weapon, &sprite, false, self.alpha.get());
+                let under = ViewRect {
+                    x: body.x + 3 * scale,
+                    y: sprite.y + side,
+                    w: body.w - 6 * scale,
+                    h: body.y + body.h - sprite.y - side - scale,
+                };
+                let fitted = self.fit_label(name, under.w, scale);
+                self.draw_lines(d, &fitted, &under, scale, tint);
+            }
+            CardFace::Wide => {
+                let roomy = body.w >= ROOMY_CARD * scale;
+                let (side, start, taken) = if roomy {
+                    (SPRITE * scale, 40 * scale, 44 * scale)
+                } else {
+                    (SMALL_SPRITE * scale, 22 * scale, 28 * scale)
+                };
+                let sprite = ViewRect {
+                    x: body.x + 6 * scale,
+                    y: body.y + (body.h - side) / 2,
+                    w: side,
+                    h: side,
+                };
+                view.battle
+                    .draw_card(d, weapon, &sprite, false, self.alpha.get());
+                let beside = ViewRect {
+                    x: body.x + start,
+                    w: body.w - taken,
+                    ..body
+                };
+                let fitted = self.fit_label(name, beside.w, scale);
+                let size = self.text_size(scale);
+                let top = body.y + (body.h - size * fitted.line_count() as i32) / 2;
+                for (index, line) in fitted.lines().enumerate() {
+                    let at = (beside.x, top + index as i32 * size);
+                    self.draw_text(d, line, at, scale, tint);
+                }
+            }
+        }
+        if view.progress.is_done(weapon) {
+            self.draw_done_badge(d, &body, scale);
+        }
+        clicked
+    }
+
+    fn draw_done_badge(&self, d: &mut impl RaylibDraw, card: &ViewRect, scale: i32) {
+        let colors = theme();
+        let icon_scale = (scale - 1).max(1);
+        let side = MARK_ICON * icon_scale;
+        let badge = ViewRect {
+            x: card.x + card.w - side,
+            y: card.y,
+            w: side,
+            h: side,
+        };
+        self.block(d, &badge, colors.accent);
+        self.draw_glyph(d, &badge, Icon::Check, colors.background, icon_scale);
     }
 }

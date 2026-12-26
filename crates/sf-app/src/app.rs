@@ -583,6 +583,7 @@ fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
 }
 
 mod mission;
+mod tutorial_page;
 
 use mission::{CameraSigns, MissionRun, mission_pad};
 
@@ -594,6 +595,7 @@ struct MapPicture {
 }
 
 pub struct App {
+    tutorial_tab: Option<sf_game::WeaponCategory>,
     grid: GridView,
     sandbox: Sandbox,
     brush: Brush,
@@ -734,6 +736,7 @@ impl App {
             camera.target_size(viewport_screen(&ui)),
         );
         let app = Self {
+            tutorial_tab: None,
             grid,
             sandbox,
             brush: Brush::new(),
@@ -974,6 +977,9 @@ impl App {
         );
         if event == ScreenEvent::Menu(MenuItem::Local) {
             self.open_setup_page(SetupTab::Map);
+        }
+        if event == ScreenEvent::Menu(MenuItem::Tutorial) {
+            self.tutorial_tab = None;
         }
         if let Some(next) = next_screen(&self.screen, &event) {
             if next != self.screen {
@@ -1707,7 +1713,7 @@ impl App {
             Screen::Battle | Screen::Mission(_) | Screen::MissionEnd(_) => {
                 self.frame_run(Self::battle_frame)
             }
-            Screen::Tutorial => self.dispatch(ScreenEvent::Back),
+            Screen::Tutorial => self.frame_tutorial(),
             Screen::RoundEnd => self.frame_run(Self::round_end_frame),
             Screen::MatchEnd => self.frame_run(Self::match_end_frame),
             Screen::HostLobby => self.frame_host_lobby(),

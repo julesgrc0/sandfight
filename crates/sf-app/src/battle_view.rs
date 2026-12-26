@@ -2049,7 +2049,7 @@ impl BattleView {
     }
 }
 
-fn category_icon(category: WeaponCategory) -> Icon {
+pub(crate) fn category_icon(category: WeaponCategory) -> Icon {
     match category {
         WeaponCategory::Shots => Icon::Swords,
         WeaponCategory::Explosives => Icon::Alert,

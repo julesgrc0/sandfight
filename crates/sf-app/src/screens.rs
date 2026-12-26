@@ -39,7 +39,7 @@ pub enum MenuItem {
     Play,
     Local,
     Online,
-    Sandbox,
+    Tutorial,
     Host,
     Join,
     Settings,
@@ -96,7 +96,7 @@ pub fn menu_items(dev: bool, quit: bool) -> Vec<(MenuItem, &'static str)> {
 pub const PLAY_ITEMS: [(MenuItem, &str); 3] = [
     (MenuItem::Local, "Locale"),
     (MenuItem::Online, "En ligne"),
-    (MenuItem::Sandbox, "Bac à sable"),
+    (MenuItem::Tutorial, "Tutoriel"),
 ];
 
 pub const ONLINE_ITEMS: [(MenuItem, &str); 2] =
@@ -108,7 +108,7 @@ impl MenuItem {
             MenuItem::Play => Icon::Play,
             MenuItem::Local => Icon::Users,
             MenuItem::Online => Icon::Globe,
-            MenuItem::Sandbox => Icon::Paintbrush,
+            MenuItem::Tutorial => Icon::GraduationCap,
             MenuItem::Host => Icon::Server,
             MenuItem::Join => Icon::Wifi,
             MenuItem::Settings => Icon::Settings,
@@ -145,7 +145,7 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::DevChat, ScreenEvent::Back) => Some(Screen::Dev),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Local)) => Some(Screen::LocalSetup),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Online)) => Some(Screen::OnlineMenu),
-        (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)) => Some(Screen::Sandbox),
+        (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Tutorial)) => Some(Screen::Tutorial),
         (Screen::PlayMenu, ScreenEvent::Back) => Some(Screen::Menu),
         (Screen::OnlineMenu, ScreenEvent::Menu(MenuItem::Host)) => Some(Screen::HostLobby),
         (Screen::OnlineMenu, ScreenEvent::Menu(MenuItem::Join)) => Some(Screen::JoinForm),
@@ -218,8 +218,8 @@ mod tests {
             Some(Screen::LocalSetup)
         );
         assert_eq!(
-            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)),
-            Some(Screen::Sandbox)
+            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Tutorial)),
+            Some(Screen::Tutorial)
         );
         assert_eq!(
             go(Screen::Sandbox, ScreenEvent::Back),
@@ -517,14 +517,14 @@ mod tests {
     }
 
     #[test]
-    fn play_menu_offers_local_online_sandbox() {
+    fn play_menu_offers_local_online_tutorial() {
         let items: Vec<(MenuItem, &str)> = PLAY_ITEMS.to_vec();
         assert_eq!(
             items,
             vec![
                 (MenuItem::Local, "Locale"),
                 (MenuItem::Online, "En ligne"),
-                (MenuItem::Sandbox, "Bac à sable"),
+                (MenuItem::Tutorial, "Tutoriel"),
             ]
         );
     }
@@ -548,26 +548,32 @@ mod tests {
             Some(Screen::OnlineMenu)
         );
         assert_eq!(
-            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Sandbox)),
-            Some(Screen::Sandbox)
+            go(Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Tutorial)),
+            Some(Screen::Tutorial)
         );
+        assert_eq!(MenuItem::Tutorial.icon(), Icon::GraduationCap);
         assert_eq!(go(Screen::PlayMenu, ScreenEvent::Back), Some(Screen::Menu));
         assert_eq!(go(Screen::Menu, ScreenEvent::Menu(MenuItem::Local)), None);
     }
 
     #[test]
-    fn sandbox_back_returns_to_play_menu() {
-        let next = go(Screen::Sandbox, ScreenEvent::Back);
+    fn tutorial_back_returns_to_play_menu() {
+        let next = go(Screen::Tutorial, ScreenEvent::Back);
         assert_eq!(next, Some(Screen::PlayMenu));
         assert_eq!(
-            go(next.unwrap(), ScreenEvent::Menu(MenuItem::Sandbox)),
-            Some(Screen::Sandbox)
+            go(next.unwrap(), ScreenEvent::Menu(MenuItem::Tutorial)),
+            Some(Screen::Tutorial)
         );
     }
 
     #[test]
     fn back_from_play_children_returns_to_play_menu() {
-        for screen in [Screen::LocalSetup, Screen::OnlineMenu, Screen::Sandbox] {
+        for screen in [
+            Screen::LocalSetup,
+            Screen::OnlineMenu,
+            Screen::Sandbox,
+            Screen::Tutorial,
+        ] {
             assert_eq!(go(screen, ScreenEvent::Back), Some(Screen::PlayMenu));
         }
     }

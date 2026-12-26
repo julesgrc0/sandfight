@@ -1,0 +1,49 @@
+use super::*;
+use crate::tutorial_layout::tutorial_layout;
+use crate::ui::{TutorialAction, TutorialView};
+use sf_game::WeaponCategory;
+
+impl App {
+    pub(super) fn frame_tutorial(&mut self) {
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let area = self.ui.menu_area(screen);
+        let metrics = MenuMetrics {
+            scale,
+            coarse: self.coarse,
+        };
+        let progress = &self.settings.tutorial;
+        let shown = self.tutorial_tab.unwrap_or_else(|| {
+            progress
+                .suggested()
+                .map_or(WeaponCategory::Shots, |weapon| weapon.category())
+        });
+        self.tutorial_tab = Some(shown);
+        let layout = tutorial_layout((area.w, area.h), &metrics, shown).shifted(area.x, area.y);
+        let view = TutorialView {
+            progress,
+            shown,
+            battle: &self.battle,
+        };
+        let escape = self.escape_pressed;
+        let veil = self.veil();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        let action = self.ui.draw_tutorial(&mut d, &layout, &view);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        if escape {
+            self.dispatch(ScreenEvent::Back);
+            return;
+        }
+        let Some(action) = action else {
+            return;
+        };
+        self.play_click();
+        match action {
+            TutorialAction::Back => self.dispatch(ScreenEvent::Back),
+            TutorialAction::Show(category) => self.tutorial_tab = Some(category),
+            TutorialAction::Start(weapon) => self.dispatch(ScreenEvent::StartMission(weapon)),
+        }
+    }
+}
