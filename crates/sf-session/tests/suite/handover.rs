@@ -1,6 +1,7 @@
 use crate::support::{RawPeer, Rig};
 use sf_game::{
-    Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput, WeaponKind,
+    Buttons, Command, Game, GameEvent, GameSettings, MapSize, Phase, TerrainMode, TickInput,
+    WeaponKind,
 };
 use sf_net::LinkProfile;
 use sf_session::{Beat, ClientPhase, HostPhase};
@@ -211,13 +212,13 @@ fn give_and_tick(rig: &mut Rig, buttons: Buttons, commands: Vec<Command>) {
     rig.tick_n(2);
 }
 
-#[test]
-fn a_cut_writer_comes_back_in_the_next_round() {
+fn cut_after_a_deadly_shot(rounds_to_win: u8) -> Rig {
     let mut rig = Rig::new(GameSettings {
         terrain: TerrainMode::Generated,
         units_per_player: 1,
         unit_hp: 10,
         ammo: [-1; WeaponKind::COUNT],
+        rounds_to_win,
         ..settings()
     });
     rig.start_match(1);
@@ -236,6 +237,12 @@ fn a_cut_writer_comes_back_in_the_next_round() {
     give_and_tick(&mut rig, Buttons::empty(), Vec::new());
     rig.tick_n(20);
     rig.network.set_link(1, LinkProfile::default().cut());
+    rig
+}
+
+#[test]
+fn a_cut_writer_comes_back_in_the_next_round() {
+    let mut rig = cut_after_a_deadly_shot(GameSettings::default().rounds_to_win);
     for _ in 0..900 {
         if rig.game_of(0).round() == 2 {
             break;
@@ -255,4 +262,33 @@ fn a_cut_writer_comes_back_in_the_next_round() {
     let (host, client) = (rig.game_of(0), rig.game_of(1));
     assert_eq!(client.tick(), host.tick());
     assert_eq!(client.checksum(), host.checksum());
+}
+
+#[test]
+fn a_repair_after_the_end_carries_the_winner_without_events() {
+    let mut rig = cut_after_a_deadly_shot(1);
+    for _ in 0..900 {
+        if *rig.host.phase() == HostPhase::Over {
+            break;
+        }
+        rig.tick();
+    }
+    assert_eq!(*rig.host.phase(), HostPhase::Over);
+    rig.clients[0].drain_game_events();
+    rig.network.set_link(1, LinkProfile::default());
+    rig.pump(2000);
+    rig.tick();
+    assert!(rig.clients[0].take_resynced());
+    assert_eq!(*rig.clients[0].phase(), ClientPhase::Over);
+    let client = rig.game_of(1);
+    assert_eq!(client.phase(), Phase::MatchOver);
+    let winner = rig.game_of(0).winner();
+    assert_ne!(winner, None);
+    assert_eq!(client.winner(), winner);
+    let events = rig.clients[0].drain_game_events();
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, GameEvent::MatchOver { .. }))
+    );
 }

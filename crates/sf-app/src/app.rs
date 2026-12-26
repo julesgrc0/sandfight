@@ -3052,7 +3052,15 @@ impl App {
         };
         self.step_simulated_room(now_ms);
         online.update(now_ms);
-        run.stale_view |= online.take_resynced();
+        if online.take_resynced() {
+            run.stale_view = true;
+            if let Some(game) = online.game()
+                && game.phase() == Phase::MatchOver
+            {
+                run.match_winner = game.winner();
+                return Some(ScreenEvent::MatchOver);
+            }
+        }
         let local = online.local_index();
         for (from, text) in online.drain_chat() {
             if Some(from) != local
