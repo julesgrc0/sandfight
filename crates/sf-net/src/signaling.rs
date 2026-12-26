@@ -7,6 +7,7 @@ pub const HEARTBEAT_INTERVAL_MS: u64 = 5_000;
 pub const MAX_SIGNAL_FRAME: usize = 20_000;
 pub const SIGNAL_PROTOCOL_VERSION: u32 = 1;
 pub const CHANNEL_LABEL: &str = "sandfight";
+pub const FAST_CHANNEL_LABEL: &str = "sandfight-rapide";
 
 const SECURE_PORT: u16 = 443;
 const INSECURE_PORT: u16 = 80;

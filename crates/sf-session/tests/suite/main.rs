@@ -1,8 +1,9 @@
+mod chaos;
 mod chat;
 mod departures;
 mod failure;
 mod generated;
-mod latency;
+mod handover;
 mod lobby;
 mod lockstep;
 mod profile;

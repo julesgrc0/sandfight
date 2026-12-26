@@ -1,4 +1,5 @@
 use crate::cluster::{CLUSTER_DESTROY, CLUSTER_FALL, CLUSTER_REACH, Fate, Quadtree};
+use crate::material::UNBREAKABLE;
 use crate::particle::Particle;
 use crate::{Cell, Material, MaterialKind, SimEvent, World};
 use sf_core::{Fx, IRect, hash32};
@@ -7,7 +8,6 @@ use sf_profile::Name;
 pub(crate) const CHAIN_BLAST_RADIUS: i32 = 4;
 const RING_WIDTH: i32 = 2;
 const MAX_PARTICLES: usize = 8192;
-const UNBREAKABLE: u8 = 255;
 const DEBRIS_MASK: u32 = 3;
 const SMOKE_SHIFT: u32 = 2;
 const SMOKE_MASK: u32 = 7;

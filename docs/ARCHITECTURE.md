@@ -46,9 +46,9 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-profile` | portées, compteurs, marques et intervalles, format `.sfprof`, reconstruction des images ; vide dans la version publiée |
 | `sf-sim` | `World` (grille 4 octets par cellule), 20 matières, chunks 64x64, explosions, particules, clusters, encodages, palette de rendu |
 | `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), décor en sprites (`scene.rs`), sauvegarde |
-| `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur), fragmentation, LZ4, signalisation, codes et liens |
+| `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur) à deux voies, fiable et rapide, fragmentation, LZ4, signalisation, codes et liens |
 | `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
-| `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
+| `sf-session` | salon, construction, journal de partie écrit par le joueur actif, checksums, réparation par différence, protocole |
 | `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
 | `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |
 | `xtask` | `cargo xtask ci / test / resident / slot / web / site / bench-dev / net-stress / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec un verdict par test (`suite/`), résident qui vérifie chaque enregistrement (`resident.rs`), espaces de travail permanents (`slot/`, dont le `target` d'un emplacement neuf est une copie liée du plus proche), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), banc réseau (`net_stress.rs`), enregistrement et lecture des profils (`profile/`) |
@@ -193,7 +193,7 @@ La pilule sépare le tour en deux actions jouées depuis le même instant (`time
 - Somme : la somme d'état couvre `owner`, `stage`, `shown`, le masque des abandons et `sum`, la somme de l'état stocké ; les octets de `stored` n'en font pas partie.
 - Chargement : la taille annoncée est bornée par `MAX_FROZEN` = 16 Mio avant toute décompression, une séparation imbriquée est refusée, et l'état stocké doit être cohérent avec le présent (tick, manche, réglages, joueurs, unités, dimensions, unité active, somme).
 - Abandons : le départ du joueur propriétaire ferme la séparation et le futur affiché devient réel ; le départ d'un autre joueur est retenu dans un masque, réappliqué après chaque retour en arrière pour que ses unités restent mortes.
-- Taille : sur carte Immense (terrain généré, 4 joueurs, graine 7), la sauvegarde pendant la seconde action pèse 3,1 Mo et le message `Resync` 1,5 Mo, pour une limite `MAX_MESSAGE` de 8 Mio.
+- Taille : sur carte Immense (terrain généré, 4 joueurs, graine 7), la sauvegarde pendant la seconde action pèse 3,1 Mo et le message `Resync` 411 Ko, pour une limite `MAX_MESSAGE` de 8 Mio : l'autre instant est déjà compressé, la différence avec la carte ne le réduit pas.
 
 Affichage dans l'application :
 
@@ -350,7 +350,7 @@ sequenceDiagram
 
 - Explosion : disque à bord irrégulier (hash), dureté par matière, débris balistiques (au plus 8192 particules), bord enflamme, poudre noire détonée. `SimEvent::Explosion` remonte au jeu pour les dégâts.
 - Auteur des dégâts : `UnitDamaged` et `UnitDied` portent `by`, l'identifiant de l'unité responsable. Une explosion, un coup ou une bombe à matière écrit `Unit.last_attacker` ; la chute, la lave, l'étouffement et la mer l'utilisent ensuite. Il est effacé au début de chaque tour ; un abandon n'a pas d'auteur.
-- Clusters (`crates/sf-sim/src/cluster.rs`) : après chaque explosion, les amas non ancrés de la zone souffle + `CLUSTER_REACH` (24) sont détruits s'ils font au plus `CLUSTER_DESTROY` (12) cellules (débris visuels) ou tombent s'ils en font jusqu'à `CLUSTER_FALL` (160) ; au-delà ils restent. Ancrage : bord du rectangle analyse, cellule incassable ou corps d'unité ; connectivité à 4 voisins sur statiques et poudres. Structure : quadtree à feuilles 8x8, morceaux locaux par masque u64, union-find global, parcours en ordre fixe (z-order). Un amas qui tombe garde sa matière et sa nuance (`Cell::FLAG_FALLING`, bit 4) et redevient un solide statique quand il ne peut plus bouger. La génération de carte applique la même analyse à toute la carte (`World::prune_floating_clusters`).
+- Clusters (`crates/sf-sim/src/cluster.rs`) : après chaque explosion, les amas non ancrés de la zone souffle + `CLUSTER_REACH` (24) sont détruits s'ils font au plus `CLUSTER_DESTROY` (12) cellules (débris visuels) ou tombent s'ils en font jusqu'à `CLUSTER_FALL` (160) ; au-delà ils restent. Ancrage : bord du rectangle analyse, cellule incassable ou corps d'unité ; connectivité à 4 voisins sur statiques et poudres. Structure : quadtree à feuilles 8x8, chaque feuille lue par rangées de bits (matière solide, matière fixe), morceaux locaux par masque u64 dans les seules feuilles mixtes, union-find global, parcours en ordre fixe (z-order). Un amas qui tombe garde sa matière et sa nuance (`Cell::FLAG_FALLING`, bit 4) et redevient un solide statique quand il ne peut plus bouger. La génération de carte applique la même analyse à toute la carte (`World::prune_floating_clusters`).
 - Avions (`flyover.rs`) voir plus bas. Les largages ne tirent aucun nombre aléatoire de plus : les sens se déduisent de l'état.
 
 ## Simulation des cellules
@@ -372,7 +372,8 @@ stateDiagram-v2
     }
 ```
 
-- Chunks de `CHUNK_SIZE` = 64 avec un rectangle sale courant et un pour le tick suivant ; toute modification élargit le rectangle suivant (et celui des voisins au bord). Un chunk au repos ne coûte rien.
+- Chunks de `CHUNK_SIZE` = 64 avec un rectangle sale courant et un pour le tick suivant ; toute modification élargit le rectangle suivant (et celui des voisins au bord). Un chunk au repos ne coûte rien, et une ligne de la grille qu'aucun rectangle ne touche est sautée sans regarder ses chunks (`is_row_awake`).
+- Cellules : dans un rectangle sale, une cellule vide ou d'un solide inerte est passée sans appliquer de règle ; elle reste comptée dans `visited_cells`, qui mesure la surface balayée. Les règles de matière (qui déplace qui, qui est solide, qui est fixe) sont des masques d'un bit par matière, calculés à la compilation depuis la table `TABLE` (`material.rs`).
 - Un tick : lignes du bas vers le haut, sens gauche-droite alterne ; poudres (bas puis diagonales tirées au hash, échange avec un liquide ou un gaz moins dense), liquides (bas, diagonales, écoulement horizontal), gaz (haut, durée de vie), réactions avec les voisins (feu, lave, acide, glace, poudre noire) ; une cellule qui peut encore reagir garde son chunk éveillé.
 - Déterminisme : aucun état de RNG partage, seulement `hash32(x, y, tick ^ graine)` ; entiers et virgule fixe 16.16 uniquement. Invariant testé : réveiller tous les chunks à chaque tick donne exactement le même état. Somme de contrôle du monde et snapshot complet (compressé en LZ4 par le réseau) ; le natif et le wasm doivent donner les mêmes sommes (golden dans `crates/sf-game/tests/suite/mapgen.rs`, tests de déterminisme dans `sf-app`).
 - Corps : avant chaque tick la silhouette des unités est tamponnée en cellules Corps (le sable s'empile sur leurs têtes), retirée après.
@@ -551,7 +552,7 @@ Les répliques des personnages (`crates/sf-app/src/reactions.rs`) dépendent du 
 
 ## Réseau et session
 
-Modèle : lockstep déterministe, hôte autoritaire en étoile. Seules les entrées du joueur actif circulent ; la grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 11 (premier champ de `Hello`) ; toute nouvelle variante de `Message` s'ajoute à la fin.
+Modèle : lockstep déterministe, en étoile autour de l'hôte. Une partie est un journal : une suite de battements que chaque machine rejoue à l'identique. Un seul joueur l'écrit à la fois : le joueur actif, qui voit donc ses commandes sans délai, ou l'hôte quand personne n'a la main. L'hôte relaie le journal à tous et le reprend si celui qui écrit ne répond plus. La grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 12 (premier champ de `Hello`), refusée si elle diffère ; toute nouvelle variante de `Message` s'ajoute à la fin.
 
 ```mermaid
 sequenceDiagram
@@ -563,7 +564,7 @@ sequenceDiagram
     S->>H: OFFER
     H->>S: ANSWER
     S->>C: ANSWER
-    Note over C,H: DataChannel fiable et ordonne
+    Note over C,H: voie fiable et ordonnee
     C->>H: Hello (version, nom, apparence)
     H->>C: Welcome ou Reject
     H->>C: LobbyState
@@ -572,24 +573,30 @@ sequenceDiagram
         C->>H: ZoneSubmit (RLE)
         H->>C: MatchStart (carte, graine)
     else terrain Genere
-        H->>C: MatchStart (carte, graine)
+        H->>C: MatchStart (graine)
     end
-    loop chaque tick
-        C->>H: Input
-        H->>C: Frame (tick, entree)
+    Note over C,H: voie rapide, ni ordre ni renvoi
+    loop 20 fois par seconde pour qui a du nouveau
+        C->>H: Report (accuse, battements non confirmes, somme de controle)
+        H->>C: Report (accuse, battements non confirmes)
     end
-    C->>H: Checksum toutes les 60 ticks
-    H->>C: Resync (snapshot, 8 Mio au plus) si ecart
+    H->>C: Resync (difference avec la carte, voie fiable) si ecart
 ```
 
 - Code de salon : 6 caractères parmi `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. Identifiant PeerJS de l'hôte `sandfight-v1-<CODE>`, d'un joueur `sandfight-v1-<CODE>-<8 hex>`. Liens : `sf://join/CODE`, `sf://join/CODE?s=hote:port`, `https://<site>/play#join=CODE` ou le code seul.
 - Signalisation : le service public 0.peerjs.com valide strictement le format (OFFER et ANSWER, SDP réelle, données du jeu dans `metadata`, ICE sans trickle), n'a aucune file (offre vers un hôte absent : EXPIRE immédiat), limite les trames à 20000 octets et bannit après environ 180 connexions en 10 minutes (reconnexion avec attente exponentielle de 1 s à 60 s, arrêt sur HTTP 429). `sf-signal` reproduit ce comportement pour les tests et l'auto-hébergement. Détails mesures : `docs/research/webrtc.md`.
-- WebRTC : natif `webrtc` 0.21.3 dans un thread réseau avec runtime tokio ; web : `sf_net.js` ; même API d'événements dans `sf-net`. Un canal de données négocié (id 0, ordonné, fiable), messages fragmentés à 16 Kio, grands contenus compressés en LZ4. STUN publics, TURN optionnel configure par l'hôte.
-- Lockstep : l'hôte est l'horloge ; chaque pair applique les frames dans l'ordre, un client en retard enchaîne plusieurs ticks par image. Somme de contrôle toutes les `CHECKSUM_INTERVAL` = 60 ticks ; un écart déclenché `Resync` avec snapshot de l'hôte. L'hôte n'attend personne ; un client attend les trames de l'hôte, donc un paquet perdu arrête sa partie le temps du renvoi, puis elle rattrape son retard. Le banc réseau (section suivante, chiffres dans `docs/PERF.md`) ne montre jamais de désynchronisation, mais ces arrêts prennent un cinquième du temps dès 2 % de pertes.
-- Appuis brefs : l'hôte cumule les fronts reçus entre deux de ses ticks et les ajoute à la trame suivante, pour qu'un appui puis un relâchement rapprochés du client ne soient pas perdus. Après un `Resync`, ou un changement de futur reçu en pause, le client concerné reconstruit son affichage.
-- Terrain Généré en ligne : pas de `StartBuild` ni `ZoneSubmit` ; les clients reconstruisent le jeu depuis les réglages du dernier `LobbyState` et `MatchStart` ; chaque pair régénère pareil les manches suivantes.
-- Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Forfeit`, `RoundEnd`, `Leave`. Départ d'un joueur : ses unités sont retirées, à nouveau à chaque manche suivante (un `Forfeit` par manche) ; départ de l'hôte : fin de partie.
-- Versions : `PROTOCOL_VERSION` (11) pour les pairs, `SAVE_VERSION` (10) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
+- WebRTC : natif `webrtc` 0.21.3 dans un thread réseau avec runtime tokio ; web : `sf_net.js` ; même API d'événements dans `sf-net`. Deux canaux de données négociés : le fiable (id 0, ordonné ; messages fragmentés à 16 Kio, grands contenus compressés en LZ4) pour le salon, le départ, la discussion et les réparations ; le rapide (id 1, sans ordre ni renvoi, un message par paquet) pour le journal. La fermeture de l'un ferme le pair. STUN publics, TURN optionnel configure par l'hôte.
+- Journal (`journal.rs`) : un battement (`Beat`) est un tick de jeu avec son entrée (`Step`), le retrait des unités d'un joueur parti (`Forfeit`) ou le nom de celui qui écrit la suite (`Lead`). Un `Report` porte tout ce que l'autre n'a pas encore confirmé, les battements identiques regroupés, dans 1000 octets au plus. Un paquet perdu ne retient donc rien : le suivant, 45 ms plus tard, contient ce qu'il portait. Un battement déjà connu est ignoré ; un battement différent au même rang est un conflit.
+- Qui écrit (`timeline.rs`) : quand le tour change, celui qui écrit ajoute une avance de ticks vides puis `Lead`. Le suivant reçoit la main pendant que tous jouent cette avance, si bien que personne n'attend ; elle vaut 15 ticks la première fois, puis la durée du dernier passage plus 2, 36 au plus. L'entrée d'un battement ne compte que si son auteur est le joueur actif.
+- Garde de l'hôte (`host.rs`, `link.rs`) : il reprend l'écriture aussitôt si celui qui écrit est muet depuis 2 s, après 150 ticks s'il parle encore mais n'écrit rien, s'il garde la main plus de 60 ticks après son tour, ou si le tour a pris plus de 900 ticks (15 s) de retard en tout. Dans ces trois derniers cas il ne la lui rend pas avant 10 s, même après une réparation ; dans le dernier, il finit le tour lui-même, sans commande : un tour ne s'étire pas, même si le joueur rend la main puis la reprend. Il ne la donne qu'à un joueur entendu depuis moins de 500 ms, avec au plus 60 ticks de retard. Coupé, le joueur actif continue seul 120 battements au plus.
+- Cadence (`pace.rs`) : une machine qui n'écrit pas joue un tick par image et garde en réserve ce que la connexion a de variable, mesuré sur les 4 dernières secondes ; elle rend le surplus peu à peu. Au-delà de 60 battements de retard elle en joue jusqu'à 8 par image.
+- Rythme des envois (`link.rs`) : toutes les 45 ms tant qu'il reste des battements à confirmer, un accusé sous 150 ms, un signe de vie par seconde sinon. À un pair muet depuis 900 ms (`QUIET_AFTER_MS`), un seul petit message toutes les 150 ms, avec le premier groupe de battements qu'il n'a pas confirmé. Les deux voies partagent en effet une seule fenêtre d'envoi, que SCTP réduit à un paquet après une seconde sans accusé : des messages complets la rempliraient, et plus rien ne partirait avant l'échéance suivante (1, 3, 7 puis 15 s après le début de la coupure), même une fois la connexion revenue. Avec ce petit message, la partie reprend dès que la connexion revient. C'est la pile native (`rtc-sctp`) qui attend ainsi ; entre deux Chrome, la partie repartait déjà en moins de 0,2 s.
+- Réparation (`delta.rs`) : chaque client joint à ses messages sa somme de contrôle, prise tous les `CHECKSUM_INTERVAL` = 60 ticks. L'hôte n'en tient compte que s'il a reçu tout ce que ce client a joué : sinon il a pu remplacer la suite, et comparerait deux parties différentes. Un écart, un conflit ou un retard de plus de 900 battements (un client long à recevoir ou à construire sa carte, par exemple) déclenche un `Resync`, un par seconde et par joueur au plus : l'état de la partie, écrit comme une différence avec la carte de la manche que les deux machines connaissent déjà (la graine ou la carte dessinée). Après une somme fausse, il part en entier : la carte du client peut être en cause. Une coupure plus courte se répare sans lui, le client rejoue le journal.
+- Attente affichée : après 30 ticks sans rien à jouer, `waiting_for` nomme le joueur attendu et le jeu affiche "Attente de <nom>" en haut de l'écran (`waiting_view.rs`). Un client qui n'entend plus l'hôte pendant 15 s (`HOST_SILENCE_MS`) quitte la partie. Une machine qui dormait (téléphone verrouillé, processus gelé) ne compte que pour une seconde sa propre absence : au réveil, elle relève ses messages avant de juger les autres.
+- Après un `Resync`, ou un changement de futur reçu en pause, le client concerné reconstruit son affichage. Menu ouvert, une machine continue de jouer et d'écrire des entrées vides (`tick_idle`).
+- Terrain Généré en ligne : ni `StartBuild`, ni `ZoneSubmit`, ni carte dans `MatchStart` ; chaque machine construit le terrain depuis les réglages du dernier `LobbyState` et la graine, et régénère pareil les manches suivantes.
+- Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Departed`, `Leave`. Départ d'un joueur : l'hôte l'annonce (`Departed`) et celui qui écrit retire ses unités par un battement `Forfeit`, à nouveau à chaque manche suivante ; départ de l'hôte : fin de partie.
+- Versions : `PROTOCOL_VERSION` (12) pour les pairs, `SAVE_VERSION` (10) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue), réactions, décor et météo sont hors hachage.
 
 ### Réseau d'essai
 
@@ -605,10 +612,10 @@ Deux réseaux rejouent une mauvaise connexion sans quitter la machine. Ils parta
 
 Chaque sens d'un lien a son propre tirage, dérivé d'une graine : un essai se rejoue à l'identique. `cut()` coupe un lien.
 
-- **Réseau en mémoire** (`memory.rs`, `sctp.rs`) : temps virtuel avancé par `advance`, donc une minute de partie en une fraction de seconde. Les messages passent par un modèle de SCTP, le protocole qui porte les DataChannel de WebRTC : paquets de 1191 octets, accusés regroupés jusqu'à 200 ms, renvoi immédiat après trois accusés qui signalent le même trou, sinon à l'expiration d'un minuteur d'au moins 1 s qui double à chaque échec (60 s au plus), fenêtre de départ de 4380 octets. Une perte retient donc tous les messages suivants, comme sur la vraie connexion. Les tests s'en servent aussi.
+- **Réseau en mémoire** (`memory.rs`, `sctp.rs`) : temps virtuel avancé par `advance`, donc une minute de partie en une fraction de seconde. Les messages passent par un modèle de SCTP, le protocole qui porte les DataChannel de WebRTC : paquets de 1191 octets, accusés regroupés jusqu'à 200 ms, renvoi immédiat après trois accusés qui signalent le même trou, sinon à l'expiration d'un minuteur d'au moins 1 s qui double à chaque échec (60 s au plus), fenêtre de départ de 4380 octets. Une perte retient donc tous les messages suivants de la voie fiable, comme sur la vraie connexion. La voie rapide (`fast_lane.rs`) subit les mêmes pertes sans jamais renvoyer, et partage la fenêtre et le minuteur de la voie fiable, comme dans WebRTC : pendant une coupure, elle se bloque aussi. Ses accusés comptent dans les paquets. Les tests s'en servent aussi.
 - **Relais UDP** (`rtc/relay.rs`, feature `relay`, jamais dans le jeu) : deux prises locales par client entre les vraies piles WebRTC de l'hôte et du client. Il remplace l'adresse des candidats dans les SDP échangées, applique les mêmes conditions à chaque datagramme et compte paquets et octets (en-têtes IP et UDP compris). Il sert à vérifier que le modèle en mémoire dit vrai. Il ajoute environ 1 ms par sens, et les paquets que le système jette quand son tampon déborde n'apparaissent pas dans ses pertes.
 
-**Salon simulé** (`crates/sf-app/src/dev/room.rs`, builds de débogage et feature `profile`) : le jeu lui-même en ligne, à travers le réseau en mémoire, contre trois joueurs tenus par des bots qui ont chacun leur propre partie. Le panneau (`room_view.rs`) a un onglet par lien vers l'hôte ; "Moi" est celui du joueur local. Il règle latence, gigue, perte et rafale, coupe ou rétablit un joueur, et affiche l'aller-retour, le retard en images et le débit. `cargo xtask profile record --net <réseau>` enregistre la même partie sans personne au clavier.
+**Salon simulé** (`crates/sf-app/src/dev/room.rs`, builds de débogage et feature `profile`) : le jeu lui-même en ligne, à travers le réseau en mémoire, contre trois joueurs tenus par des bots qui ont chacun leur propre partie. Le panneau (`room_view.rs`) a un onglet par lien vers l'hôte ; "Moi" est celui du joueur local. Il règle latence, gigue, perte et rafale, coupe ou rétablit un joueur, et affiche l'aller-retour, le retard en images sur la machine la plus avancée et le débit. `cargo xtask profile record --net <réseau>` enregistre la même partie sans personne au clavier.
 
 `cargo xtask net-stress` joue la même partie (un hôte, trois clients, une entrée datée toutes les 10 images) sous huit conditions (`crates/sf-session/src/stress.rs`) et affiche délais, blocages, retards et débit ; `--real` ajoute la vraie pile, reliée par un relais UDP qui retarde et perd les paquets, et l'écart du modèle. Ce relais et ses joueurs n'utilisent que la boucle locale (`NativeBackend::loopback`) : avec une prise par interface, les règles de Docker ou d'un VPN feraient échouer la connexion. Chaque essai laisse aussi un enregistrement `.sfprof` par profil, à ouvrir avec `cargo xtask profile view`.
 
@@ -622,6 +629,12 @@ Chaque sens d'un lien a son propre tirage, dérivé d'une graine : un essai se r
 | `rafales` | comme `moyen`, les pertes venant par rafales de 5 paquets |
 | `coupure` | `bon`, un client coupé 3 s en pleine partie |
 | `arrivee` | `bon`, un client coupé pendant les 5 premières secondes |
+
+Trois contrôles gardent ce que le banc a montré :
+
+- les tests `stress` de `sf-session` rejouent les huit profils : aucun délai pour le joueur actif, 5 % de blocage au plus, 150 paquets par seconde au plus, aucun écart. `net-stress` échoue aussi quand un joueur reste bloqué une seconde de plus que sa coupure ;
+- les tests `chaos` jouent des parties entières avec des liens, des coupures, des pauses et des départs tirés au sort : l'hôte n'attend jamais plus de 2,5 s, et toutes les machines sont au même état 5 s au plus après la dernière perturbation ;
+- `bun run test:online` dans `web/` joue une partie entre deux navigateurs, seule vérification de `rtc/web.rs` et de `sf_net.js`. Playwright tient la place du serveur de signalisation ; le script lit les messages des deux canaux, leur nombre, leur taille et l'avance de chaque machine, et arrête l'hôte 3 s pour voir la partie repartir.
 
 ## Rendu
 
@@ -639,12 +652,15 @@ flowchart TD
     J --> K["Voile de transition"]
 ```
 
+- Page de textures (`sprite_atlas.rs`) : sprites, icônes, lettres et le pixel blanc des rectangles sont dans une seule texture de 2048x512, donc raylib les envoie dans le même lot. `Shelves` range chaque image sur une étagère de sa hauteur, entourée d'une copie de ses bords ; un changement de saison ou d'apparence réécrit les images à leur place (`store`). Seules la texture du monde et les cibles de rendu restent à part. Ce qui coupe un lot : changer de texture, de mélange, de shader ou de cible, et passer de rectangles à des lignes. D'où `draw_segment` (`gfx.rs`), qui trace un trait épais en deux triangles, et un mélange additif ouvert seulement quand une lumière brille.
+- Échantillonnage net (`sharp_shader.rs`) : sur le web et les mobiles, un shader en `highp` remplace celui de raylib, en `mediump` : sur une puce à demi-précision, celui-ci ne désigne plus un texel exact dans une page aussi large. Toute fin de mode shader remet celui de raylib : la faire suivre de `sharp_shader.apply()`.
 - Texture du monde (`gfx.rs`, `GridView`) : une texture de la taille de la grille (filtre point), mise à jour par rectangles sales (mise à jour à 30 Hz en Économie, tampon `DirtyBuffer`), cible de rendu qui couvre l'écran. Paroi de grotte : toute cellule vide sous la ligne de ciel de sa colonne est écrite en roche sombre (Rock à 40 pour cent) au moment de l'envoi ; la ligne de ciel ne compte une cellule que si elle est statique ou poudre et suivie d'au moins `SKYLINE_MIN_DEPTH` = 3 cellules du même genre. Eau : mêmes couleurs que la mer du décor (`water_colors(look)`), opacité 190 sur 255 (lave 220 ; mer opaque sur carte générée, voir ci-dessous), surface et fond peints à l'envoi.
 - Mer des cartes générées : aucune mer peinte derrière la grille (`painted_sea` à faux, les cartes dessinées la gardent). Sous le niveau de la mer l'eau de la grille est opaque, avec une couleur calculée d'avance (`WaterColors::over_deep_sea`) ; un trou dans la mer montre le ciel.
-- Décor (`scenery.rs`, `scenery_view.rs`) : modèle en f32 sans raylib, seedé à part, nourri par l'application (vent, avions, explosions, rectangle visible), non haché. Îles lointaines (parallaxe 0,2), nuages lointains (0,45), nuages proches qui dérivent avec le vent (0,8 cellule par seconde plus 5 fois le vent normalise), au plus 2 vols d'oiseaux (mouettes, oies, chauves-souris selon le look), bateaux et banquises sur la mer ouverte (`open_sea_runs`). Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées. Toute texture répétée à des côtés en puissance de deux (WebGL).
+- Décor (`scenery.rs`, `scenery_view.rs`) : modèle en f32 sans raylib, seedé à part, nourri par l'application (vent, avions, explosions, rectangle visible), non haché. Îles lointaines (parallaxe 0,2), nuages lointains (0,45), nuages proches qui dérivent avec le vent (0,8 cellule par seconde plus 5 fois le vent normalise), au plus 2 vols d'oiseaux (mouettes, oies, chauves-souris selon le look), bateaux et banquises sur la mer ouverte (`open_sea_runs`). Un nuage à 16 cellules ou moins d'un avion se disperse en 3 à 5 bouffées. Rien ne se répète par la carte graphique, la page contenant tout : une bande plus large que son image est dessinée en morceaux.
 - Météo saisonnière (`weather.rs`) : neige (Hiver, Noël, Nouvel An), feuilles (Automne), feuilles sombres (Halloween), pétales (Printemps, Pâques), coeurs (Saint-Valentin), lucioles (Été, Fête nationale). Plafond `WEATHER_MAX` = 160 ; en partie densité 50 pour cent, vent du jeu ; à l'accueil la météo est dessinée après le décor lointain ; coupée en Économie et sans animations.
 - Décor (`scene_view.rs`) : le décor en sprites (fleurs, buissons, galets, champignons, roseaux, cactus, herbe sèche, feuilles) est recalcule depuis la graine et n'est pas envoyé.
-- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture), Décor (décor lointain, décor riche, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Affichage dans F3 et dans le JSON du banc. Dans un enregistrement du profileur, chaque passe (décor, monde, interface) porte ses appels et le nombre de lots envoyés à la carte graphique, estimé d'après les changements de texture.
+- Draw calls (`draw_stats.rs`) : `DrawStats` compte les appels par catégorie, remis à zéro à chaque image. Monde (texture), Décor (décor lointain, décor riche, fond d'accueil), Unités, Effets, Particules (dont la météo et les grains du fond), Interface, Texte. Il en déduit les lots envoyés à la carte graphique avec les règles de rlgl ; ce nombre est celui que compte WebGL sur les écrans vérifiés. Affichage dans F3 et dans le JSON du banc. Dans un enregistrement du profileur, chaque passe (décor, monde, interface) porte ses appels et ses lots.
+- Contrôles du rendu : `bun run test:draws` dans `web/` compte les appels WebGL de chaque image de six scènes et échoue au-delà des plafonds (5 par image dans les menus ; 10 en moyenne et 15 au plus en partie). `bun run compare:images <site A> <site B>` joue huit scènes sur deux versions construites et compare les captures pixel par pixel. Les deux remplacent l'horloge de la page par une horloge virtuelle : une scène donne toujours les mêmes images.
 - Options graphiques : particules (plafond par explosion), interpolation, secousses, lumière des explosions (trois cercles additifs, la seule option coûteuse), brouillard anime, animations, limite d'images, synchro verticale.
 - Étiquettes de PV, nombres flottants et bulles : dessinés à l'échelle d'interface (au moins 1) avec contour d'un pixel de police ; couleur d'équipe mélangée à 35 pour cent de blanc.
 
@@ -758,6 +774,7 @@ flowchart LR
 
 - **Catalogue** (`catalogue.rs`) : la liste fermée des noms, avec leur clé (`simulation.monde`), leur piste (Image, Simulation, Rendu, Réseau, puis une par pair) et leur unité. Une nouvelle mesure s'ajoute là, puis s'appelle à l'endroit mesuré.
 - **Fichier `.sfprof`** : quelques lignes de texte (contexte, pistes, noms) puis un événement de 16 octets par mesure. Il se décrit lui-même : un enregistrement reste lisible quand le catalogue change.
+- **Réseau** : la piste Réseau porte le travail et les blocages de la machine ; chaque pair a la sienne, où l'hôte écrit une fois par seconde les paquets et les octets envoyés et le retard en ticks. Dans les enregistrements de `net-stress`, chaque commande y laisse deux intervalles de même départ : `reseau.trajet` jusqu'à son arrivée dans le journal du pair, `reseau.commande` jusqu'à son effet chez lui.
 - **Travail et attente** : `image.attente` (synchro verticale) et `reseau.simules` (pairs simulés d'un salon d'essai) ne comptent pas dans le temps de travail d'une image. Le budget est de 16,7 ms.
 - **Boîte noire** : le jeu de développement enregistre tout le temps, dans un tampon d'un million d'événements (16 Mo). Quand une partie saccade, F9 écrit ce qui vient de se passer dans `target/profils/jeu-<heure unix>.sfprof` (téléchargement sur le web). Le panneau F3 montre le temps de travail des 120 dernières images et, pour la dernière image en retard, le poste qui a pris le plus de temps.
 - **Lecture** : `report` pour un agent ou un terminal (100 lignes au plus : les postes, leur coût par cellule ou par colonne, les images et les ticks les plus chers), `view` pour explorer à la souris, `diff` pour prouver un gain (il échoue si un poste ralentit de plus de 10 %).

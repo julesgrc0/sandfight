@@ -2,8 +2,6 @@ use raylib::prelude::*;
 use sf_profile::Name;
 use std::cell::RefCell;
 
-const SHAPES_TEXTURE: u32 = u32::MAX;
-
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Category {
     World,
@@ -59,22 +57,34 @@ pub struct ReportMark {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Batch {
+    Texture(u32),
+    Lines,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct DrawStats {
     calls: [u32; Category::COUNT],
+    batches: u32,
     texture_switches: u32,
     state_changes: u32,
     last_texture: Option<u32>,
+    open_batch: Option<Batch>,
     category: Category,
+    shapes_texture: u32,
 }
 
 impl Default for DrawStats {
     fn default() -> Self {
         DrawStats {
             calls: [0; Category::COUNT],
+            batches: 0,
             texture_switches: 0,
             state_changes: 0,
             last_texture: None,
+            open_batch: None,
             category: Category::World,
+            shapes_texture: 0,
         }
     }
 }
@@ -85,7 +95,10 @@ impl DrawStats {
     }
 
     pub fn begin_frame(&mut self) {
-        *self = DrawStats::default();
+        *self = DrawStats {
+            shapes_texture: self.shapes_texture,
+            ..DrawStats::default()
+        };
     }
 
     pub fn set_category(&mut self, category: Category) {
@@ -93,7 +106,7 @@ impl DrawStats {
     }
 
     pub fn record_shape(&mut self) {
-        self.record(self.category, SHAPES_TEXTURE);
+        self.record(self.category, self.shapes_texture);
     }
 
     pub fn record_texture(&mut self, texture: u32) {
@@ -104,9 +117,14 @@ impl DrawStats {
         self.record(Category::Text, font_texture);
     }
 
+    pub fn record_lines(&mut self) {
+        self.calls[self.category as usize] += 1;
+        self.continue_batch(Batch::Lines);
+    }
+
     pub fn record_state_change(&mut self) {
         self.state_changes += 1;
-        self.last_texture = None;
+        self.open_batch = None;
     }
 
     fn record(&mut self, category: Category, texture: u32) {
@@ -114,6 +132,14 @@ impl DrawStats {
         if self.last_texture != Some(texture) {
             self.texture_switches += 1;
             self.last_texture = Some(texture);
+        }
+        self.continue_batch(Batch::Texture(texture));
+    }
+
+    fn continue_batch(&mut self, batch: Batch) {
+        if self.open_batch != Some(batch) {
+            self.batches += 1;
+            self.open_batch = Some(batch);
         }
     }
 
@@ -134,7 +160,7 @@ impl DrawStats {
     }
 
     pub fn estimated_flushes(&self) -> u32 {
-        self.texture_switches + self.state_changes
+        self.batches
     }
 
     pub fn since(&self, mark: &mut ReportMark) -> (u32, u32) {
@@ -201,8 +227,16 @@ pub fn section(category: Category) {
     FRAME.with(|frame| frame.borrow_mut().set_category(category));
 }
 
+pub fn set_shapes_texture(texture: u32) {
+    FRAME.with(|frame| frame.borrow_mut().shapes_texture = texture);
+}
+
 pub fn record_shape() {
     FRAME.with(|frame| frame.borrow_mut().record_shape());
+}
+
+fn record_lines() {
+    FRAME.with(|frame| frame.borrow_mut().record_lines());
 }
 
 pub fn record_state_change() {
@@ -246,7 +280,7 @@ impl<D: RaylibDraw> RaylibDraw for CountingDraw<'_, D> {
         radius: f32,
         color: impl Into<ffi::Color>,
     ) {
-        record_shape();
+        record_lines();
         self.inner
             .draw_circle_lines(center_x, center_y, radius, color);
     }
@@ -269,7 +303,7 @@ impl<D: RaylibDraw> RaylibDraw for CountingDraw<'_, D> {
         end_pos_y: i32,
         color: impl Into<ffi::Color>,
     ) {
-        record_shape();
+        record_lines();
         self.inner
             .draw_line(start_pos_x, start_pos_y, end_pos_x, end_pos_y, color);
     }
@@ -281,7 +315,7 @@ impl<D: RaylibDraw> RaylibDraw for CountingDraw<'_, D> {
         thick: f32,
         color: impl Into<ffi::Color>,
     ) {
-        record_shape();
+        record_lines();
         self.inner.draw_line_ex(start_pos, end_pos, thick, color);
     }
 
@@ -305,7 +339,7 @@ impl<D: RaylibDraw> RaylibDraw for CountingDraw<'_, D> {
         height: i32,
         color: impl Into<ffi::Color>,
     ) {
-        record_shape();
+        record_lines();
         self.inner.draw_rectangle_lines(x, y, width, height, color);
     }
 
@@ -337,7 +371,7 @@ impl<D: RaylibDraw> RaylibDraw for CountingDraw<'_, D> {
         v3: impl Into<Vector2>,
         color: impl Into<ffi::Color>,
     ) {
-        record_shape();
+        record_lines();
         self.inner.draw_triangle_lines(v1, v2, v3, color);
     }
 
@@ -458,8 +492,31 @@ mod tests {
         assert_eq!(stats.texture_switches(), 3);
         stats.record_state_change();
         stats.record_texture(1);
-        assert_eq!(stats.texture_switches(), 4);
+        assert_eq!(stats.texture_switches(), 3);
         assert_eq!(stats.state_changes(), 1);
+    }
+
+    #[test]
+    fn a_batch_ends_with_a_new_texture_a_line_or_a_state_change() {
+        let mut stats = DrawStats {
+            shapes_texture: 1,
+            ..DrawStats::new()
+        };
+        stats.record_state_change();
+        stats.record_texture(1);
+        stats.record_shape();
+        stats.record_text(1);
+        assert_eq!(stats.estimated_flushes(), 1);
+        stats.record_lines();
+        stats.record_lines();
+        assert_eq!(stats.estimated_flushes(), 2);
+        stats.record_shape();
+        stats.record_texture(2);
+        assert_eq!(stats.estimated_flushes(), 4);
+        stats.record_state_change();
+        stats.record_state_change();
+        assert_eq!(stats.estimated_flushes(), 4);
+        stats.record_texture(2);
         assert_eq!(stats.estimated_flushes(), 5);
     }
 
@@ -485,7 +542,7 @@ mod tests {
         stats.record_texture(1);
         stats.record_texture(1);
         stats.record_state_change();
-        assert_eq!(stats.since(&mut mark), (2, 2));
+        assert_eq!(stats.since(&mut mark), (2, 1));
         assert_eq!(stats.since(&mut mark), (0, 0));
         stats.record_texture(2);
         assert_eq!(stats.since(&mut mark), (1, 1));

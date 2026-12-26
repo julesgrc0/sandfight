@@ -91,12 +91,14 @@ use crate::settings_screen::{
     released_notice, scrolled, settings_layout, thumb_rect, zoom_slider_track,
 };
 use crate::setup::{LocalSetup, Seat};
+use crate::sharp_shader::SharpShader;
 use crate::skin_preview::SkinPreviews;
 use crate::skin_screen::{apply_edit, random_skin};
 use crate::skins::{player_color, resolved_skins, winner_color};
 use crate::spectator::{
     BarHit, BarView, CameraMode, DragTracker, Spectator, living_players, local_can_act, watching,
 };
+use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::UnitTracker;
 use crate::stats::{Census, FrameStats, battle_lines, frame_bars};
 use crate::text_bridge::{NativeField, encode_fields, merge};
@@ -112,6 +114,7 @@ use crate::ui::{
     SettingsAction, SettingsView, SkinAction, SkinView, UiResources, overlay_lines,
 };
 use crate::volume::Volume;
+use crate::waiting_view::draw_waiting;
 use crate::weather::{Weather, WeatherKind};
 use crate::widget_style::Emphasis;
 use crate::zoom_sensitivity::{ZoomAccumulator, zoom_amount};
@@ -397,7 +400,7 @@ fn chat_sender(run: &MatchRun) -> Option<u8> {
     }
 }
 
-fn chat_player_name(source: &MatchSource, teams: &[Team], player: u8) -> String {
+fn player_label(source: &MatchSource, teams: &[Team], player: u8) -> String {
     if let MatchSource::Online(online) = source
         && let Some(found) = online.players().iter().find(|found| found.index == player)
     {
@@ -591,6 +594,7 @@ pub struct App {
     native_focus: Option<usize>,
     native_fields: Option<String>,
     skin_previews: SkinPreviews,
+    atlas: SpriteAtlas,
     skin_draft: Skin,
     join_started_ms: u64,
     link_copied_until: f64,
@@ -599,6 +603,7 @@ pub struct App {
     battle: BattleView,
     scenery_view: SceneryView,
     time_screen: TimeScreen,
+    sharp_shader: SharpShader,
     quit_requested: bool,
     escape: EscapeLatch,
     escape_pressed: bool,
@@ -670,10 +675,12 @@ impl App {
         platform::watch_window();
         #[cfg(not(target_os = "emscripten"))]
         rl.set_window_min_size(640, 360);
-        let mut ui_resources = UiResources::load(&mut rl, &thread);
+        let sharp_shader = SharpShader::load(&mut rl, &thread);
+        let (mut atlas, font) = SpriteAtlas::load(&mut rl, &thread);
+        let mut ui_resources = UiResources::load(&mut rl, font, &mut atlas);
         let source = SpriteSource::new();
-        let battle = BattleView::load(&mut rl, &thread, source.catalog());
-        let scenery_view = SceneryView::load(&mut rl, &thread, source.catalog());
+        let battle = BattleView::load(&mut atlas, source.catalog());
+        let scenery_view = SceneryView::load(&mut atlas, source.catalog());
         let audio_pending = cfg!(target_os = "emscripten");
         let audio = if audio_pending {
             None
@@ -690,6 +697,7 @@ impl App {
         let backdrop = Backdrop::new(
             &mut rl,
             &thread,
+            &mut atlas,
             backdrop::launch_seed(),
             launch_theme,
             &source.catalog(),
@@ -740,6 +748,7 @@ impl App {
             battle,
             scenery_view,
             time_screen: TimeScreen::default(),
+            sharp_shader,
             quit_requested: false,
             escape: EscapeLatch::default(),
             escape_pressed: false,
@@ -757,6 +766,7 @@ impl App {
             settings_state: SettingsState::default(),
             audio,
             ui: ui_resources,
+            atlas,
             audio_pending,
             coarse,
             panel_view: PanelView::default(),
@@ -1464,7 +1474,7 @@ impl App {
         brush.tool = Tool::Paint(material);
         let skins = resolved_skins(&skins);
         let started = self.rl.get_time();
-        self.battle.set_skins(&mut self.rl, &self.thread, &skins);
+        self.battle.set_skins(&mut self.atlas, &skins);
         self.log_launch_since("set skins", started);
         self.run = Some(MatchRun {
             teams: skins.iter().map(|skin| skin.color).collect(),
@@ -1546,6 +1556,7 @@ impl App {
             self.backdrop.update(
                 &mut self.rl,
                 &self.thread,
+                &mut self.atlas,
                 frame_seconds,
                 graphics.animations,
                 graphics.preset == Preset::Economy,
@@ -1566,6 +1577,7 @@ impl App {
             self.follow_recording();
         }
         let _image = self.open_image();
+        self.sharp_shader.apply();
         let mut part = sf_profile::phase(Name::Inputs);
         if std::mem::take(&mut self.stress_pending) {
             self.start_stress_match();
@@ -2439,10 +2451,10 @@ impl App {
         if self.dev.save(&mut self.source, &sf_assets::source_dir()) {
             let catalog = self.source.catalog();
             self.scenery_view
-                .reload(&mut self.rl, &self.thread, self.source.catalog());
-            self.battle.reload(&mut self.rl, &self.thread, catalog);
+                .reload(&mut self.atlas, self.source.catalog());
+            self.battle.reload(&mut self.atlas, catalog);
             self.backdrop
-                .reload_sprites(&mut self.rl, &self.thread, &self.source.catalog());
+                .reload_sprites(&mut self.atlas, &self.source.catalog());
         }
     }
 
@@ -2485,8 +2497,8 @@ impl App {
         let seat_skins = self.seat_skins(self.setup.seats.len());
         let look = self.preview_look();
         self.skin_previews
-            .prepare(&mut self.rl, &self.thread, look, &seat_skins);
-        let previews: Vec<Option<&Texture2D>> = seat_skins
+            .prepare(&mut self.atlas, look, &seat_skins);
+        let previews: Vec<Option<&Sprite>> = seat_skins
             .iter()
             .map(|skin| {
                 self.skin_previews
@@ -2584,8 +2596,7 @@ impl App {
         let scale = ui_scale(screen, self.coarse);
         let draft = self.skin_draft;
         let look = self.preview_look();
-        self.skin_previews
-            .prepare(&mut self.rl, &self.thread, look, &[draft]);
+        self.skin_previews.prepare(&mut self.atlas, look, &[draft]);
         let frame = if self.settings.graphics.animations {
             (self.rl.get_time() * 2.0) as usize % 2
         } else {
@@ -2953,8 +2964,7 @@ impl App {
         self.census.advance(self.sandbox.world());
         let look = Look::resolve(None, self.launch_theme);
         self.grid.set_look(look);
-        self.battle
-            .set_look(&mut self.rl, &self.thread, look.sprites());
+        self.battle.set_look(&mut self.atlas, look.sprites());
         self.grid.sync(
             &mut self.rl,
             &self.thread,
@@ -3042,7 +3052,18 @@ impl App {
         };
         self.step_simulated_room(now_ms);
         online.update(now_ms);
-        run.stale_view |= online.take_resynced();
+        if online.take_resynced() {
+            run.stale_view = true;
+            if let Some(game) = online.game()
+                && game.phase() == Phase::MatchOver
+            {
+                run.match_winner = game.winner();
+                if let Some(audio) = &self.audio {
+                    audio.play(match_end_cue(run.match_winner, &run.seats));
+                }
+                return Some(ScreenEvent::MatchOver);
+            }
+        }
         let local = online.local_index();
         for (from, text) in online.drain_chat() {
             if Some(from) != local
@@ -3059,7 +3080,7 @@ impl App {
             return None;
         }
         for _ in 0..run.timestep.advance(frame_seconds, false) {
-            online.tick();
+            online.tick_idle();
         }
         let round = online.game()?.round();
         let mut outcome = None;
@@ -3709,8 +3730,7 @@ impl App {
             .game()
             .map_or(1, |game| run.fast_forward.rate(game.phase()));
         let ticks = run.timestep.advance_scaled(frame_seconds * speed, rate);
-        let steps = if source.is_remote_client() { 1 } else { ticks };
-        let interpolate = graphics.interpolation && !source.is_remote_client();
+        let interpolate = graphics.interpolation;
         let mut outcome = None;
         let mut sim_seconds = 0.0;
         let walking = human.buttons.intersects(Buttons::LEFT | Buttons::RIGHT);
@@ -3721,7 +3741,7 @@ impl App {
         part.next(Name::Ticks);
         let ticks_started = self.rl.get_time();
         let mut ran = 0;
-        for _ in 0..steps {
+        for _ in 0..ticks {
             let elapsed = self.rl.get_time() - ticks_started;
             if ran > 0 && out_of_budget(rate, elapsed, source.game()?.phase()) {
                 break;
@@ -3737,6 +3757,7 @@ impl App {
             if sf_profile::ENABLED {
                 given = self.simulated_input(source.game()?, given);
             }
+            let tick_before = source.game()?.tick();
             source.advance(given);
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
@@ -3744,7 +3765,8 @@ impl App {
             if let Some(probe) = self.probe.as_mut() {
                 probe.observe_tick(game.tick(), || game.world().checksum());
             }
-            if let Some(cue) = timer_cue(game.phase(), game.phase_ticks_left())
+            if game.tick() != tick_before
+                && let Some(cue) = timer_cue(game.phase(), game.phase_ticks_left())
                 && let Some(audio) = &self.audio
             {
                 audio.play(cue);
@@ -3876,7 +3898,7 @@ impl App {
             .chat
             .bubbles(game.units(), game.active_player().zip(game.active_unit()));
         let feed_lines = run.chat.feed(game.units(), |player| {
-            chat_player_name(source, &run.teams, player)
+            player_label(source, &run.teams, player)
         });
         let late_frames =
             (sf_profile::ENABLED && graphics.show_stats).then(|| frame_bars(&sf_profile::recent()));
@@ -4083,8 +4105,7 @@ impl App {
         part.next(Name::Scenery);
         let look = Look::resolve(game.season(), self.launch_theme);
         run.grid.set_look(look);
-        self.battle
-            .set_look(&mut self.rl, &self.thread, look.sprites());
+        self.battle.set_look(&mut self.atlas, look.sprites());
         self.battle.set_liquids(LiquidTints::of(look));
         let sky = look.sky();
         let screen_cells = (viewport.w, viewport.h);
@@ -4097,7 +4118,7 @@ impl App {
                 crate::launch_log::report("first upload", f64::from(upload_ms));
             }
             let started = self.rl.get_time();
-            self.scenery_view.set_seed(&mut self.rl, &self.thread, seed);
+            self.scenery_view.set_seed(&mut self.atlas, seed);
             self.log_launch_since("scenery set_seed", started);
             let started = self.rl.get_time();
             let config = SceneryConfig::of_map(game.settings(), seed);
@@ -4159,7 +4180,7 @@ impl App {
             0.0
         };
         self.scenery_view
-            .set_look(&mut self.rl, &self.thread, look.sprites(), look.water());
+            .set_look(&mut self.atlas, look.sprites(), look.water());
         let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
         let scenery_view = &self.scenery_view;
         let scenery = run.scenery.as_ref();
@@ -4177,7 +4198,6 @@ impl App {
             (
                 |mode, mapping| {
                     draw_stats::section(Category::Scenery);
-                    draw_stats::record_state_change();
                     let mut counted = CountingDraw::new(mode);
                     if let Some(scenery) = scenery {
                         let started = measure.then(std::time::Instant::now);
@@ -4193,11 +4213,9 @@ impl App {
                             draw_ms = started.elapsed().as_secs_f32() * 1000.0;
                         }
                     }
-                    draw_stats::record_state_change();
                 },
                 |mode, mapping| {
                     draw_stats::section(Category::Scenery);
-                    draw_stats::record_state_change();
                     let mut counted = CountingDraw::new(mode);
                     draw_decor(
                         &mut counted,
@@ -4206,7 +4224,6 @@ impl App {
                         map_scene,
                         match_season,
                     );
-                    draw_stats::record_state_change();
                 },
             ),
         );
@@ -4287,6 +4304,7 @@ impl App {
                         animated: graphics.animations,
                     },
                 );
+                self.sharp_shader.apply();
             }
         }
         draw_stats::report();
@@ -4367,35 +4385,45 @@ impl App {
                 scale,
             );
         }
-        if let Some(look) = future
-            && !run.controls.menu_open()
-            && !run.chat.is_open()
-        {
-            let overlay = match game.time_split() {
-                Some(split) if game.phase() == Phase::TimeChoice => {
-                    if local_turn {
-                        TimeOverlay::Choosing {
-                            shown: split.shown,
-                            seconds: timer_seconds(game.phase_ticks_left()),
+        if !run.controls.menu_open() && !run.chat.is_open() {
+            let time_overlay = future.map(|look| {
+                let overlay = match game.time_split() {
+                    Some(split) if game.phase() == Phase::TimeChoice => {
+                        if local_turn {
+                            TimeOverlay::Choosing {
+                                shown: split.shown,
+                                seconds: timer_seconds(game.phase_ticks_left()),
+                            }
+                        } else {
+                            TimeOverlay::Waiting
                         }
-                    } else {
-                        TimeOverlay::Waiting
                     }
-                }
-                _ => TimeOverlay::Playing,
+                    _ => TimeOverlay::Playing,
+                };
+                (look, overlay)
+            });
+            let choosing = matches!(time_overlay, Some((_, TimeOverlay::Choosing { .. })));
+            let awaited = match &*source {
+                MatchSource::Online(online) if !choosing => online.waiting_for(),
+                _ => None,
             };
-            draw_time_overlay(
-                &mut d,
-                &self.ui,
-                &TimeOverlayView {
-                    overlay,
-                    look,
-                    area: safe.area,
-                    prompt: safe.prompt(),
-                    choices: safe.choices(),
-                    scale,
-                },
-            );
+            if let Some(player) = awaited {
+                let name = player_label(source, &run.teams, player);
+                draw_waiting(&mut d, &self.ui, &safe.prompt(), &name, scale);
+            } else if let Some((look, overlay)) = time_overlay {
+                draw_time_overlay(
+                    &mut d,
+                    &self.ui,
+                    &TimeOverlayView {
+                        overlay,
+                        look,
+                        area: safe.area,
+                        prompt: safe.prompt(),
+                        choices: safe.choices(),
+                        scale,
+                    },
+                );
+            }
         }
         if self.touch.shown() {
             draw_pad(

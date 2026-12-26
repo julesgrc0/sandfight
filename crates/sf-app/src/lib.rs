@@ -77,10 +77,12 @@ pub mod season_view;
 pub mod settings;
 pub mod settings_screen;
 pub mod setup;
+pub mod sharp_shader;
 pub mod skin_preview;
 pub mod skin_screen;
 pub mod skins;
 pub mod spectator;
+pub mod sprite_atlas;
 pub mod sprites;
 pub mod stats;
 #[cfg(test)]
@@ -98,6 +100,7 @@ pub mod touch_view;
 pub mod ui;
 pub mod upload;
 pub mod volume;
+pub mod waiting_view;
 pub mod weather;
 #[cfg(target_os = "emscripten")]
 #[allow(unsafe_code)]

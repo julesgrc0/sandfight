@@ -1,20 +1,70 @@
 #![allow(dead_code)]
 
-use sf_game::{BuildCanvas, GameSettings, TickInput};
+use sf_game::{BuildCanvas, Game, GameSettings, TickInput};
 use sf_net::{HOST, MemoryNetwork, MemoryTransport, Transport, TransportEvent};
+use sf_session::stress::{NetScenario, Room};
 use sf_session::{
-    ClientSession, HostPhase, HostSession, Message, PROTOCOL_VERSION, decode, encode,
+    Beat, ClientSession, HostPhase, HostSession, Message, PROTOCOL_VERSION, Report, Run, decode,
+    encode,
 };
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 const NETWORK_SEED: u64 = 11;
 const HOST_SEED: u64 = 4242;
 const STEP_MS: u64 = 16;
 const LATENCY_MS: u32 = 30;
 const JITTER_MS: u32 = 20;
+const CONNECT_STEPS: u64 = 1200;
+
+pub struct Table {
+    pub network: MemoryNetwork,
+    pub room: Room<MemoryTransport>,
+    steps: u64,
+    pub now_ms: u64,
+}
+
+impl Table {
+    pub fn connected(scenario: NetScenario, seed: u64) -> Table {
+        let network = MemoryNetwork::new(seed);
+        let host = network.host();
+        let clients = (0..3).map(|_| network.join()).collect();
+        let mut room = Room::new(host, clients, seed);
+        room.follow(scenario);
+        let mut table = Table {
+            network,
+            room,
+            steps: 0,
+            now_ms: 0,
+        };
+        loop {
+            assert!(table.steps < CONNECT_STEPS, "{}: no match", scenario.name);
+            table.advance();
+            if table.room.connect(table.now_ms) {
+                return table;
+            }
+        }
+    }
+
+    pub fn advance(&mut self) {
+        self.steps += 1;
+        let now_ms = self.steps * 1000 / 60;
+        self.network.advance((now_ms - self.now_ms) as u32);
+        self.now_ms = now_ms;
+        if let Some(links) = self.room.links(now_ms) {
+            for (client, link) in (1..).zip(links) {
+                self.network.set_link(client, link);
+            }
+        }
+    }
+}
 
 pub struct RawPeer {
     pub transport: MemoryTransport,
     pub inbox: Vec<Message>,
+    pub epoch: u32,
+    pub journal: BTreeMap<u64, Beat>,
+    start: u64,
+    unconfirmed: BTreeSet<u64>,
 }
 
 impl RawPeer {
@@ -26,6 +76,14 @@ impl RawPeer {
         self.transport.send(HOST, bytes);
     }
 
+    pub fn send_fast(&mut self, message: &Message) {
+        self.transport.send_fast(HOST, &encode(message));
+    }
+
+    pub fn send_fast_bytes(&mut self, bytes: &[u8]) {
+        self.transport.send_fast(HOST, bytes);
+    }
+
     pub fn collect(&mut self) {
         let mut events = Vec::new();
         self.transport.poll(&mut events);
@@ -33,9 +91,134 @@ impl RawPeer {
             if let TransportEvent::Message(_, bytes) = event
                 && let Ok(message) = decode(&bytes)
             {
+                self.follow_journal(&message);
                 self.inbox.push(message);
             }
         }
+    }
+
+    fn follow_journal(&mut self, message: &Message) {
+        match message {
+            Message::Report(report) if report.epoch == self.epoch => {
+                if report.first > self.end() {
+                    return;
+                }
+                let beats = report
+                    .runs
+                    .iter()
+                    .flat_map(|run| std::iter::repeat_n(&run.beat, usize::from(run.count)));
+                for (at, beat) in (report.first..).zip(beats) {
+                    self.confirm(at, beat);
+                }
+            }
+            Message::Resync { epoch, seq, .. } => {
+                self.epoch = *epoch;
+                self.start = *seq;
+                self.journal.clear();
+                self.unconfirmed.clear();
+            }
+            _ => {}
+        }
+    }
+
+    fn confirm(&mut self, at: u64, beat: &Beat) {
+        if self.unconfirmed.remove(&at) && self.journal.get(&at) != Some(beat) {
+            self.journal.split_off(&at);
+            self.unconfirmed.clear();
+        }
+        let known = self.journal.entry(at).or_insert_with(|| beat.clone());
+        assert_eq!(known, beat, "beat {at}");
+    }
+
+    pub fn end(&self) -> u64 {
+        self.journal
+            .last_key_value()
+            .map_or(self.start, |(at, _)| at + 1)
+    }
+
+    pub fn acknowledge(&mut self) {
+        self.send_report(self.end(), 0, Vec::new());
+    }
+
+    pub fn follow(&mut self) {
+        self.send_report(self.end(), self.end(), Vec::new());
+    }
+
+    pub fn report(&mut self, beats: &[Beat]) {
+        let runs = beats
+            .iter()
+            .map(|beat| Run {
+                count: 1,
+                beat: beat.clone(),
+            })
+            .collect();
+        self.send_report(self.end(), 0, runs);
+    }
+
+    pub fn leads(&self, index: u8) -> bool {
+        self.last_lead().is_some_and(|(_, player)| player == index)
+    }
+
+    pub fn write(&mut self, beat: Beat) {
+        let at = self.end();
+        let first = self.last_lead().map_or(self.start, |(at, _)| at + 1);
+        self.journal.insert(at, beat);
+        self.unconfirmed.insert(at);
+        let mut runs: Vec<Run> = Vec::new();
+        for beat in self.journal.range(first..).map(|(_, beat)| beat) {
+            match runs.last_mut() {
+                Some(last) if last.beat == *beat && last.count < u8::MAX => last.count += 1,
+                _ => runs.push(Run {
+                    count: 1,
+                    beat: beat.clone(),
+                }),
+            }
+        }
+        self.send_report(first, self.end(), runs);
+    }
+
+    fn last_lead(&self) -> Option<(u64, u8)> {
+        self.journal.iter().rev().find_map(|(at, beat)| match beat {
+            Beat::Lead(player) => Some((*at, *player)),
+            _ => None,
+        })
+    }
+
+    fn send_report(&mut self, first: u64, played: u64, runs: Vec<Run>) {
+        let report = Report {
+            epoch: self.epoch,
+            first,
+            played,
+            runs,
+            check: None,
+        };
+        self.send_fast(&Message::Report(report));
+    }
+}
+
+#[derive(Default)]
+pub struct Checksums {
+    seen: HashMap<u64, u64>,
+}
+
+impl Checksums {
+    pub fn compare(&mut self, rig: &Rig, every: u64) -> u32 {
+        let mut compared = 0;
+        let games = std::iter::once(rig.host.game())
+            .chain(rig.clients.iter().map(ClientSession::game))
+            .flatten();
+        for game in games.filter(|game| game.tick().is_multiple_of(every)) {
+            match self.seen.get(&game.tick()) {
+                Some(expected) => {
+                    assert_eq!(game.checksum(), *expected, "tick {}", game.tick());
+                    compared += 1;
+                }
+                None => {
+                    self.seen.insert(game.tick(), game.checksum());
+                }
+            }
+        }
+        compared
     }
 }
 
@@ -49,9 +232,16 @@ pub struct Rig {
 
 impl Rig {
     pub fn new(settings: GameSettings) -> Rig {
-        let network = MemoryNetwork::new(NETWORK_SEED);
+        Rig::with(MemoryNetwork::new(NETWORK_SEED), settings, HOST_SEED)
+    }
+
+    pub fn seeded(settings: GameSettings, seed: u64) -> Rig {
+        Rig::with(MemoryNetwork::new(seed), settings, seed)
+    }
+
+    fn with(network: MemoryNetwork, settings: GameSettings, seed: u64) -> Rig {
         network.set_latency(LATENCY_MS, JITTER_MS);
-        let host = HostSession::new(network.host(), settings, "Hôte", HOST_SEED);
+        let host = HostSession::new(network.host(), settings, "Hôte", seed);
         Rig {
             network,
             host,
@@ -74,7 +264,33 @@ impl Rig {
         for (index, client) in self.clients.iter_mut().enumerate() {
             if !self.muted.contains(&index) {
                 client.update(self.now);
+                client.tick();
             }
+        }
+    }
+
+    pub fn controller(&self) -> Option<usize> {
+        if self.host.controls() {
+            return Some(0);
+        }
+        self.clients
+            .iter()
+            .position(ClientSession::controls)
+            .map(|index| index + 1)
+    }
+
+    pub fn game_of(&self, peer: usize) -> &Game {
+        let game = match peer {
+            0 => self.host.game(),
+            _ => self.clients[peer - 1].game(),
+        };
+        game.expect("game")
+    }
+
+    pub fn give(&mut self, peer: usize, input: TickInput) {
+        match peer {
+            0 => self.host.set_local_input(input),
+            _ => self.clients[peer - 1].set_local_input(input),
         }
     }
 
@@ -107,6 +323,10 @@ impl Rig {
         let mut raw = RawPeer {
             transport: self.network.join(),
             inbox: Vec::new(),
+            epoch: 0,
+            journal: BTreeMap::new(),
+            start: 0,
+            unconfirmed: BTreeSet::new(),
         };
         self.pump(200);
         raw.send(&Message::Hello {
@@ -139,15 +359,9 @@ impl Rig {
 
     pub fn play_scripted(&mut self, ticks: u32, mut script: impl FnMut(&Rig, u8) -> TickInput) {
         for _ in 0..ticks {
-            let Some(active) = self.host.game().and_then(|game| game.active_player()) else {
-                self.tick();
-                continue;
-            };
-            let input = script(self, active);
-            if active == 0 {
-                self.host.set_local_input(input);
-            } else if let Some(client) = self.clients.get_mut(usize::from(active) - 1) {
-                client.set_local_input(input);
+            if let Some(peer) = self.controller() {
+                let input = script(self, peer as u8);
+                self.give(peer, input);
             }
             self.tick();
         }
@@ -161,9 +375,15 @@ impl Rig {
             self.now += step;
             self.network.advance(step as u32);
             self.host.update(self.now);
+            if self.host.frames_behind() > 0 {
+                self.host.tick();
+            }
             for (index, client) in self.clients.iter_mut().enumerate() {
                 if !self.muted.contains(&index) {
                     client.update(self.now);
+                    if client.frames_behind() > 0 {
+                        client.tick();
+                    }
                 }
             }
         }

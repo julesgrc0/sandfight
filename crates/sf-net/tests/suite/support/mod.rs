@@ -117,6 +117,14 @@ impl Hub {
                     });
                 }
             }
+            BackendCommand::SendFast { conn, bytes } => {
+                if let Some(&(remote_node, remote_conn)) = self.links.get(&(node, conn)) {
+                    self.inboxes[remote_node].push(BackendEvent::FastBytes {
+                        conn: remote_conn,
+                        bytes,
+                    });
+                }
+            }
             BackendCommand::ClosePeer { conn } => {
                 if let Some((remote_node, remote_conn)) = self.links.remove(&(node, conn)) {
                     self.links.remove(&(remote_node, remote_conn));

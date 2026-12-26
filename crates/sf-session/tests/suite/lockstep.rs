@@ -1,12 +1,13 @@
-use crate::support::Rig;
+use crate::support::{Checksums, RawPeer, Rig};
 use sf_core::IVec2;
 use sf_game::{
     Aiming, Buttons, Command, Game, GameSettings, MapSize, Phase, TerrainMode, TickInput,
     TimeStage, WeaponKind, mapgen,
 };
-use sf_net::{MAX_REASSEMBLED, compress};
-use sf_session::{CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS, MAX_MESSAGE, Message, decode, encode};
-use std::collections::HashMap;
+use sf_net::{LinkProfile, MAX_REASSEMBLED, compress};
+use sf_session::{
+    Beat, CHECKSUM_INTERVAL, MAX_CATCH_UP_TICKS, MAX_MESSAGE, Message, decode, encode,
+};
 
 const SAMPLE_INTERVAL: u64 = 30;
 
@@ -41,41 +42,59 @@ fn client_tick(rig: &Rig, index: usize) -> u64 {
     rig.clients[index].game().unwrap().tick()
 }
 
-#[test]
-fn all_peers_stay_identical() {
-    let mut rig = Rig::new(settings());
-    rig.network.set_latency(50, 30);
-    rig.start_match(2);
-    let mut host_checksums: HashMap<u64, u64> = HashMap::new();
+fn run_scripted(rig: &mut Rig, ticks: u32) -> u32 {
+    let mut checksums = Checksums::default();
+    let mut compared = 0;
     let mut counter = 0u32;
-    for _ in 0..3000 {
+    for _ in 0..ticks {
         rig.play_scripted(1, |_, _| {
             counter += 1;
             scripted(counter)
         });
-        let game = rig.host.game().unwrap();
-        if game.tick().is_multiple_of(SAMPLE_INTERVAL) {
-            host_checksums.insert(game.tick(), game.checksum());
-        }
-        for client in &rig.clients {
-            let game = client.game().unwrap();
-            if game.tick().is_multiple_of(SAMPLE_INTERVAL)
-                && let Some(expected) = host_checksums.get(&game.tick())
-            {
-                assert_eq!(game.checksum(), *expected, "tick {}", game.tick());
-            }
-        }
+        compared += checksums.compare(rig, SAMPLE_INTERVAL);
     }
-    rig.pump(1000);
+    compared
+}
+
+fn assert_same_state(rig: &Rig) {
     let host = rig.host.game().unwrap();
     for client in &rig.clients {
         let game = client.game().unwrap();
         assert_eq!(game.tick(), host.tick());
         assert_eq!(game.checksum(), host.checksum());
     }
+}
+
+#[test]
+fn all_peers_stay_identical() {
+    let mut rig = Rig::new(settings());
+    rig.network.set_latency(50, 30);
+    rig.start_match(2);
+    let compared = run_scripted(&mut rig, 3000);
+    assert!(compared >= 20, "{compared}");
+    rig.pump(1000);
+    assert_same_state(&rig);
     for client in &mut rig.clients {
         assert!(!client.take_resynced());
     }
+}
+
+#[test]
+fn all_peers_stay_identical_over_a_bad_link() {
+    let mut rig = Rig::new(settings());
+    rig.start_match(2);
+    for peer in [1, 2] {
+        rig.network
+            .set_link(peer, LinkProfile::new(150.0, 30.0, 0.05));
+    }
+    let compared = run_scripted(&mut rig, 900);
+    assert!(compared >= 20, "{compared}");
+    for peer in [1, 2] {
+        rig.network.set_link(peer, LinkProfile::default());
+    }
+    rig.pump(3000);
+    assert_same_state(&rig);
+    assert_eq!(rig.host.desynced_peers(), 0);
 }
 
 #[test]
@@ -83,7 +102,7 @@ fn late_client_catches_up() {
     let mut rig = Rig::new(settings());
     rig.start_match(2);
     rig.muted.push(0);
-    rig.tick_n(60);
+    rig.tick_n(120);
     rig.muted.clear();
     let mut peak_behind = 0;
     let mut previous = client_tick(&rig, 0);
@@ -95,10 +114,17 @@ fn late_client_catches_up() {
         previous = now;
         peak_behind = peak_behind.max(rig.clients[0].frames_behind());
     }
-    assert!(peak_behind > MAX_CATCH_UP_TICKS);
+    assert!(peak_behind > MAX_CATCH_UP_TICKS, "{peak_behind}");
+    let behind = rig.clients[0].frames_behind();
+    assert!(behind <= 10, "{behind}");
     rig.pump(500);
     assert_eq!(client_tick(&rig, 0), rig.host.game().unwrap().tick());
     assert_eq!(rig.clients[0].frames_behind(), 0);
+}
+
+fn watch_and_acknowledge(raw: &mut RawPeer) {
+    raw.collect();
+    raw.acknowledge();
 }
 
 #[test]
@@ -106,20 +132,19 @@ fn inactive_client_inputs_are_ignored() {
     let settings = settings();
     let mut spammed = Rig::new(settings.clone());
     let mut control = Rig::new(settings.clone());
-    let mut raw = spammed.start_match_with_raw(0, &settings);
-    control.start_match_with_raw(0, &settings);
+    let mut hostile_raw = spammed.start_match_with_raw(0, &settings);
+    let mut quiet_raw = control.start_match_with_raw(0, &settings);
     let hostile = TickInput {
         buttons: Buttons::RIGHT | Buttons::FIRE,
         commands: vec![Command::SkipTurn, Command::SetFuse(5)],
     };
-    for _ in 0..600 {
-        let active = spammed.host.game().unwrap().active_player();
-        if active != Some(1) {
-            raw.send(&Message::Input {
-                tick: 0,
-                input: hostile.clone(),
-            });
+    for _ in 0..2000 {
+        if spammed.host.game().unwrap().active_player() == Some(1) {
+            break;
         }
+        watch_and_acknowledge(&mut hostile_raw);
+        watch_and_acknowledge(&mut quiet_raw);
+        hostile_raw.report(&[Beat::Step(hostile.clone())]);
         spammed.tick();
         control.tick();
     }
@@ -129,41 +154,70 @@ fn inactive_client_inputs_are_ignored() {
     let right = control.host.game().unwrap();
     assert_eq!(left.tick(), right.tick());
     assert_eq!(left.checksum(), right.checksum());
+    assert!(spammed.host.repairs() >= 2, "{}", spammed.host.repairs());
+    assert_eq!(control.host.repairs(), 0);
+}
+
+fn watched_client_turn() -> (Rig, RawPeer) {
+    let settings = settings();
+    let mut rig = Rig::new(settings.clone());
+    let mut spectator = rig.start_match_with_raw(1, &settings);
+    for _ in 0..4000 {
+        if rig.controller() == Some(1) && rig.game_of(1).phase() == Phase::Action {
+            return (rig, spectator);
+        }
+        watch_and_acknowledge(&mut spectator);
+        rig.tick();
+    }
+    panic!("the client never played");
+}
+
+fn watched_ticks(rig: &mut Rig, spectator: &mut RawPeer, ticks: u32) {
+    for _ in 0..ticks {
+        watch_and_acknowledge(spectator);
+        rig.tick();
+    }
+}
+
+fn steps_matching(spectator: &RawPeer, matches: impl Fn(&TickInput) -> bool) -> usize {
+    spectator
+        .journal
+        .values()
+        .filter(|beat| matches!(beat, Beat::Step(input) if matches(input)))
+        .count()
 }
 
 #[test]
 fn commands_apply_once() {
-    let settings = settings();
-    let mut rig = Rig::new(settings.clone());
-    let mut raw = rig.start_match_with_raw(0, &settings);
-    for _ in 0..4000 {
-        if rig.host.game().unwrap().active_player() == Some(1) {
-            break;
-        }
-        rig.tick();
-    }
-    assert_eq!(rig.host.game().unwrap().active_player(), Some(1));
-    raw.collect();
-    raw.inbox.clear();
-    raw.send(&Message::Input {
-        tick: 0,
-        input: TickInput {
+    let (mut rig, mut spectator) = watched_client_turn();
+    rig.give(
+        1,
+        TickInput {
             buttons: Buttons::empty(),
             commands: vec![Command::SetFuse(4)],
         },
+    );
+    watched_ticks(&mut rig, &mut spectator, 120);
+    let carrying = steps_matching(&spectator, |input| {
+        input.commands.contains(&Command::SetFuse(4))
     });
-    for _ in 0..120 {
-        rig.tick();
-        raw.collect();
-    }
-    let carrying = raw
-        .inbox
-        .iter()
-        .filter(|message| match message {
-            Message::Frame { input, .. } => input.commands.contains(&Command::SetFuse(4)),
-            _ => false,
-        })
-        .count();
+    assert_eq!(carrying, 1);
+}
+
+#[test]
+fn a_brief_remote_press_reaches_exactly_one_step() {
+    let (mut rig, mut spectator) = watched_client_turn();
+    rig.give(
+        1,
+        TickInput {
+            buttons: Buttons::LEFT,
+            commands: Vec::new(),
+        },
+    );
+    watched_ticks(&mut rig, &mut spectator, 1);
+    rig.give(1, TickInput::default());
+    watched_ticks(&mut rig, &mut spectator, 30);
+    let carrying = steps_matching(&spectator, |input| input.buttons.contains(Buttons::LEFT));
     assert_eq!(carrying, 1);
 }
 
@@ -190,46 +244,6 @@ fn desync_is_detected_and_repaired() {
     assert!(!rig.clients[1].take_resynced());
 }
 
-#[test]
-fn a_brief_remote_press_reaches_exactly_one_frame() {
-    let settings = settings();
-    let mut rig = Rig::new(settings.clone());
-    let mut raw = rig.start_match_with_raw(0, &settings);
-    for _ in 0..4000 {
-        if rig.host.game().unwrap().active_player() == Some(1) {
-            break;
-        }
-        rig.tick();
-    }
-    assert_eq!(rig.host.game().unwrap().active_player(), Some(1));
-    rig.pump(300);
-    rig.network.set_latency(0, 0);
-    raw.collect();
-    raw.inbox.clear();
-    for buttons in [Buttons::LEFT, Buttons::empty()] {
-        raw.send(&Message::Input {
-            tick: 0,
-            input: TickInput {
-                buttons,
-                commands: Vec::new(),
-            },
-        });
-    }
-    for _ in 0..30 {
-        rig.tick();
-        raw.collect();
-    }
-    let carrying = raw
-        .inbox
-        .iter()
-        .filter(|message| {
-            matches!(message, Message::Frame { input, .. }
-                if input.buttons.contains(Buttons::LEFT))
-        })
-        .count();
-    assert_eq!(carrying, 1);
-}
-
 const STAGE_LIMIT: u32 = 4000;
 const AFTERMATH_TICKS: u32 = 900;
 const AIM_UP_SENDS: u32 = 4;
@@ -247,7 +261,7 @@ const SYNCHRONISED_WEAPONS: [WeaponKind; 7] = [
 
 struct Watch {
     rig: Rig,
-    host_checksums: HashMap<u64, u64>,
+    checksums: Checksums,
     compared: u32,
 }
 
@@ -261,66 +275,48 @@ impl Watch {
         rig.start_match(2);
         let mut watch = Watch {
             rig,
-            host_checksums: HashMap::new(),
+            checksums: Checksums::default(),
             compared: 0,
         };
         watch.until(|game| game.phase() == Phase::Action);
         watch
     }
 
-    fn host(&self) -> &Game {
-        self.rig.host.game().unwrap()
+    fn front(&self) -> &Game {
+        (0..=self.rig.clients.len())
+            .map(|peer| self.rig.game_of(peer))
+            .max_by_key(|game| game.tick())
+            .unwrap()
     }
 
     fn stage(&self) -> Option<TimeStage> {
-        self.host().time_split().map(|split| split.stage)
+        self.front().time_split().map(|split| split.stage)
     }
 
     fn tick(&mut self) {
         self.rig.tick();
-        let game = self.rig.host.game().unwrap();
-        if game.tick().is_multiple_of(CHECKSUM_INTERVAL) {
-            self.host_checksums.insert(game.tick(), game.checksum());
-        }
-    }
-
-    fn compare(&mut self) {
-        for client in &self.rig.clients {
-            let game = client.game().unwrap();
-            if game.tick().is_multiple_of(CHECKSUM_INTERVAL)
-                && let Some(expected) = self.host_checksums.get(&game.tick())
-            {
-                assert_eq!(game.checksum(), *expected, "tick {}", game.tick());
-                self.compared += 1;
-            }
-        }
     }
 
     fn run(&mut self, ticks: u32) {
         for _ in 0..ticks {
             self.tick();
-            self.compare();
+            self.compared += self.checksums.compare(&self.rig, SAMPLE_INTERVAL);
         }
     }
 
     fn until(&mut self, done: impl Fn(&Game) -> bool) {
         for _ in 0..STAGE_LIMIT {
-            if done(self.host()) {
+            if done(self.front()) {
                 return;
             }
             self.tick();
         }
-        panic!("never reached: {:?}", self.host().phase());
+        panic!("never reached: {:?}", self.front().phase());
     }
 
     fn send(&mut self, buttons: Buttons, commands: Vec<Command>) {
-        let active = self.host().active_player().unwrap();
-        let input = TickInput { buttons, commands };
-        if active == 0 {
-            self.rig.host.set_local_input(input);
-        } else {
-            self.rig.clients[usize::from(active) - 1].set_local_input(input);
-        }
+        let controller = self.rig.controller().expect("controller");
+        self.rig.give(controller, TickInput { buttons, commands });
         self.run(10);
     }
 
@@ -348,12 +344,12 @@ impl Watch {
     }
 
     fn stock(&self, unit: u8, weapon: WeaponKind) -> i8 {
-        self.host().ammo(unit, weapon)
+        self.front().ammo(unit, weapon)
     }
 
     fn select(&mut self, weapon: WeaponKind) {
         self.send(Buttons::empty(), vec![Command::SelectWeapon(weapon)]);
-        assert_eq!(self.host().selected_weapon(), weapon);
+        assert_eq!(self.front().selected_weapon(), weapon);
     }
 
     fn aim(&mut self, button: Buttons, sends: u32) {
@@ -373,14 +369,14 @@ impl Watch {
             WeaponKind::Grapple => {
                 self.aim(Buttons::DOWN, AIM_DOWN_SENDS);
                 self.press(Buttons::FIRE);
-                assert!(self.host().rope().is_some());
+                assert!(self.front().rope().is_some());
                 self.send(Buttons::LEFT, Vec::new());
                 self.send(Buttons::RIGHT, Vec::new());
                 self.press(Buttons::JUMP);
             }
             WeaponKind::Drill => {
                 self.press(Buttons::FIRE);
-                assert!(self.host().drill().is_some());
+                assert!(self.front().drill().is_some());
                 for _ in 0..DRILL_SENDS {
                     self.send(Buttons::DOWN | Buttons::RIGHT, Vec::new());
                 }
@@ -388,9 +384,9 @@ impl Watch {
             }
             _ => {
                 if weapon.spec().aiming == Aiming::Target {
-                    let shooter = self.host().active_player().unwrap();
+                    let shooter = self.front().active_player().unwrap();
                     let x = self
-                        .host()
+                        .front()
                         .units()
                         .iter()
                         .find(|unit| unit.alive && unit.player != shooter)
@@ -439,16 +435,16 @@ fn peers_agree_through_a_time_split() {
     watch.end_action(TimeStage::Choice);
     watch.run(70);
     watch.press(Buttons::LEFT);
-    assert_eq!(watch.host().time_split().unwrap().shown, 0);
+    assert_eq!(watch.front().time_split().unwrap().shown, 0);
     watch.run(70);
     watch.press(Buttons::RIGHT);
-    assert_eq!(watch.host().time_split().unwrap().shown, 1);
+    assert_eq!(watch.front().time_split().unwrap().shown, 1);
     watch.run(70);
     watch.press(Buttons::FIRE);
     assert_eq!(watch.stage(), None);
     watch.run(130);
     watch.assert_identical();
-    assert!(watch.compared >= 10);
+    assert!(watch.compared >= 20);
     assert_eq!(watch.rig.host.desynced_peers(), 0);
 }
 
@@ -461,19 +457,22 @@ fn a_peer_resynchronises_during_a_time_split() {
         if stage == TimeStage::Choice {
             watch.end_action(TimeStage::Choice);
         }
-        watch.run(10);
+        watch.run(if stage == TimeStage::Choice { 70 } else { 10 });
+        let repairs = watch.rig.host.repairs();
         watch.rig.clients[0].corrupt_for_test();
         for _ in 0..2 * CHECKSUM_INTERVAL {
             watch.tick();
         }
         watch.rig.pump(500);
+        assert!(watch.rig.host.repairs() > repairs, "{stage:?}");
         assert_eq!(watch.rig.host.desynced_peers(), 1);
         assert_eq!(watch.stage(), Some(stage));
         watch.assert_identical();
-        watch.host_checksums.clear();
+        watch.checksums = Checksums::default();
         watch.run(130);
         watch.assert_identical();
     }
+    assert!(watch.compared >= 20, "{}", watch.compared);
 }
 
 #[test]
@@ -515,8 +514,11 @@ fn the_largest_split_fits_in_a_message() {
                 .is_some_and(|split| split.stage == TimeStage::Second)
     });
     let message = Message::Resync {
-        tick: game.tick(),
-        state: compress(&game.save()),
+        epoch: u32::MAX,
+        seq: game.tick(),
+        writer: 3,
+        seed: u64::MAX,
+        state: compress(&sf_session::delta::describe(&game.save(), &[])),
     };
     let bytes = encode(&message);
     assert_eq!(MAX_MESSAGE, MAX_REASSEMBLED);
@@ -531,7 +533,7 @@ fn peers_agree_with_every_new_weapon() {
             terrain: TerrainMode::Generated,
             ..settings()
         });
-        let unit = watch.host().active_unit().unwrap();
+        let unit = watch.front().active_unit().unwrap();
         let stock = watch.stock(unit, weapon);
         watch.use_weapon(weapon);
         let spent = if stock < 0 { stock } else { stock - 1 };

@@ -28,8 +28,7 @@ pub(super) fn burn(world: &mut World, x: i32, y: i32, cell: Cell, tick: &Tick) {
         ignite(world, nx, ny, neighbour, &mut dice, tick);
     }
     if dice.chance(1, 2) {
-        let side = tick.side(x, y, 1);
-        world.rise(x, y, side, tick);
+        world.rise(x, y, 1, tick);
     }
 }
 

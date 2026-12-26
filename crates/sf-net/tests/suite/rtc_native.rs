@@ -136,3 +136,20 @@ fn native_disconnect_is_seen_by_both() {
     assert!(host.peers().is_empty());
     assert!(joiner.peers().is_empty());
 }
+
+#[test]
+fn fast_messages_cross_native_channels() {
+    let port = start_signal();
+    let (mut host, mut joiner, mut seen) = connect_pair(port);
+    let up = TransportEvent::Message(1, b"fait".to_vec());
+    let down = TransportEvent::Message(HOST, b"vite".to_vec());
+    let started = Instant::now();
+    while !(has(&seen[0], &up) && has(&seen[1], &down)) {
+        assert!(started.elapsed() < DEADLINE, "timed out: {seen:?}");
+        host.send_fast(1, b"vite");
+        joiner.send_fast(HOST, b"fait");
+        host.poll(&mut seen[0]);
+        joiner.poll(&mut seen[1]);
+        thread::sleep(POLL_PAUSE);
+    }
+}

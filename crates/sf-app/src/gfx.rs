@@ -1,5 +1,6 @@
 use crate::anim::lerp;
 use crate::camera::Camera;
+use crate::draw_stats::{self, Category, CountingDraw};
 use crate::layout::Rect as ViewRect;
 use crate::look::{Look, WaterColors};
 use crate::scenery::open_sea_level;
@@ -261,6 +262,39 @@ pub fn refresh_skylines(world: &World, skylines: &mut Vec<i32>, dirty: &[IRect])
         }
     }
     rects
+}
+
+pub struct SharedState;
+
+impl RaylibDraw for SharedState {}
+
+fn segment_corners(from: Vector2, to: Vector2, thickness: f32) -> Option<[Vector2; 4]> {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let length = (dx * dx + dy * dy).sqrt();
+    if length <= 0.0 || thickness <= 0.0 {
+        return None;
+    }
+    let scale = thickness / (2.0 * length);
+    let side = Vector2::new(-scale * dy, scale * dx);
+    Some([
+        Vector2::new(from.x - side.x, from.y - side.y),
+        Vector2::new(from.x + side.x, from.y + side.y),
+        Vector2::new(to.x - side.x, to.y - side.y),
+        Vector2::new(to.x + side.x, to.y + side.y),
+    ])
+}
+
+pub fn draw_segment(
+    d: &mut impl RaylibDraw,
+    from: Vector2,
+    to: Vector2,
+    thickness: f32,
+    tint: Color,
+) {
+    if let Some(corners) = segment_corners(from, to, thickness) {
+        d.draw_triangle(corners[2], corners[0], corners[1], tint);
+        d.draw_triangle(corners[3], corners[2], corners[1], tint);
+    }
 }
 
 fn point_filtered_texture(
@@ -550,6 +584,7 @@ impl GridView {
         }
         let origin = camera.target_origin_cell(screen);
         let mut mode = rl.begin_texture_mode(thread, &mut self.target);
+        draw_stats::record_state_change();
         mode.clear_background(color(background));
         let mapping = SceneryMapping {
             origin_cell: origin,
@@ -558,10 +593,17 @@ impl GridView {
             offset_px: (0, 0),
         };
         under(&mut mode, mapping);
-        mode.draw_texture(&self.texture, -origin.0, -origin.1, Color::WHITE);
+        draw_stats::section(Category::World);
+        CountingDraw::new(&mut mode).draw_texture(
+            &self.texture,
+            -origin.0,
+            -origin.1,
+            Color::WHITE,
+        );
         over(&mut mode, mapping);
         let _batches = sf_profile::span(Name::Batches);
         drop(mode);
+        draw_stats::record_state_change();
     }
 
     pub fn draw_cover(&self, d: &mut impl RaylibDraw, screen: (i32, i32)) {
@@ -1263,5 +1305,17 @@ mod tests {
         assert!(!target_needs_reallocation((300, 200), (300, 200), false));
         assert!(target_needs_reallocation((300, 200), (250, 150), false));
         assert!(target_needs_reallocation((300, 200), (350, 200), false));
+    }
+
+    #[test]
+    fn a_segment_has_its_thickness_on_both_sides() {
+        let at = |x, y| Vector2::new(x, y);
+        let corners = segment_corners(at(2.0, 5.0), at(12.0, 5.0), 4.0).unwrap();
+        assert_eq!(
+            corners,
+            [at(2.0, 3.0), at(2.0, 7.0), at(12.0, 3.0), at(12.0, 7.0)]
+        );
+        assert_eq!(segment_corners(at(1.0, 1.0), at(1.0, 1.0), 4.0), None);
+        assert_eq!(segment_corners(at(1.0, 1.0), at(9.0, 1.0), 0.0), None);
     }
 }

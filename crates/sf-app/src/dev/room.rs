@@ -75,14 +75,14 @@ impl Peer {
         let events = self.online.drain_game_events();
         self.online.take_game_render_dirty();
         self.online.drain_chat();
-        let Some(game) = self.online.game() else {
-            return;
-        };
-        self.pilot.bot.observe(&events, game);
-        if game.active_player() == Some(self.pilot.player) {
-            let input = self.pilot.input(game);
-            self.online.set_local_input(input);
+        if let Some(game) = self.online.game() {
+            self.pilot.bot.observe(&events, game);
+            if game.active_player() == Some(self.pilot.player) {
+                let input = self.pilot.input(game);
+                self.online.set_local_input(input);
+            }
         }
+        self.online.tick();
     }
 }
 
@@ -308,13 +308,16 @@ impl SimulatedRoom {
         let Some(rate) = self.rates.get(index) else {
             return LinkMeasures::default();
         };
-        let (round_trip_ms, host_tick) = match &self.host {
-            Some(host) => (
-                host.online.round_trip_ms(peer_id(index)),
-                tick_of(&host.online),
-            ),
-            None => (local.round_trip_ms(peer_id(index)), tick_of(local)),
+        let round_trip_ms = match &self.host {
+            Some(host) => host.online.round_trip_ms(peer_id(index)),
+            None => local.round_trip_ms(peer_id(index)),
         };
+        let front_tick = self
+            .host
+            .iter()
+            .chain(&self.guests)
+            .map(|peer| tick_of(&peer.online))
+            .fold(tick_of(local), u64::max);
         let (tick, buffered) = if self.local_link() == Some(index) {
             (tick_of(local), local.frames_behind())
         } else {
@@ -325,7 +328,7 @@ impl SimulatedRoom {
         };
         LinkMeasures {
             round_trip_ms,
-            behind: host_tick.saturating_sub(tick),
+            behind: front_tick.saturating_sub(tick),
             buffered,
             packets_per_second: rate.packets,
             bytes_per_second: rate.bytes,
@@ -349,9 +352,6 @@ impl SimulatedRoom {
         }
         for guest in &mut self.guests {
             guest.step(now_ms);
-        }
-        if let Some(host) = &mut self.host {
-            host.online.tick();
         }
         self.measure_rates(now_ms);
     }
@@ -439,10 +439,16 @@ mod tests {
                 let network_ms = self.room.network.now_ms();
                 for peer in self.room.host.iter_mut().chain(&mut self.room.guests) {
                     peer.online.update(network_ms);
+                    if peer.online.frames_behind() > 0 {
+                        peer.online.tick();
+                    }
                 }
                 self.frames += 1;
                 let now_ms = self.now_ms();
                 self.local.update(now_ms);
+                if self.local.frames_behind() > 0 {
+                    self.local.tick();
+                }
             }
         }
 
@@ -477,7 +483,7 @@ mod tests {
         rig.play(600);
         assert!(rig.local.game().unwrap().tick() > 500);
         for measures in rig.measures() {
-            assert!(measures.behind <= 2, "{measures:?}");
+            assert!(measures.behind <= 6, "{measures:?}");
             assert!(measures.packets_per_second > 0, "{measures:?}");
             assert!(measures.bytes_per_second > 0, "{measures:?}");
         }
@@ -493,7 +499,7 @@ mod tests {
         rig.play(600);
         assert!(rig.local.game().unwrap().tick() > 500);
         for measures in rig.measures() {
-            assert!(measures.behind <= 2, "{measures:?}");
+            assert!(measures.behind <= 6, "{measures:?}");
             assert!(measures.round_trip_ms.is_some(), "{measures:?}");
         }
         rig.assert_everyone_agrees();
@@ -507,11 +513,19 @@ mod tests {
         assert_eq!(rig.room.link(1), bad);
         assert_eq!(rig.room.link(0), LinkProfile::default());
         rig.play(300);
+        let watched = rig.room.guests[0].online.local_index();
+        for _ in 0..6000 {
+            if rig.local.game().unwrap().active_player() != watched {
+                break;
+            }
+            rig.frame();
+        }
+        assert_ne!(rig.local.game().unwrap().active_player(), watched);
         let measures = rig.measures();
         assert!(measures[1].round_trip_ms.unwrap() > 250, "{measures:?}");
         for other in [measures[0], measures[2]] {
             assert!(other.round_trip_ms.unwrap() < 100, "{measures:?}");
-            assert!(other.behind <= 2, "{measures:?}");
+            assert!(other.behind <= 6, "{measures:?}");
             assert!(measures[1].behind > other.behind, "{measures:?}");
         }
     }

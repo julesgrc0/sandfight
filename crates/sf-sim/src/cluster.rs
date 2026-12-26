@@ -10,7 +10,6 @@ const LEAF_BITS: usize = 64;
 const LEAF_ROW: u32 = 8;
 const NO_PIECE: u8 = u8::MAX;
 const NONE: u32 = u32::MAX;
-const UNBREAKABLE: u8 = 255;
 const NOT_FIRST_COLUMN: u64 = 0xfefe_fefe_fefe_fefe;
 const NOT_LAST_COLUMN: u64 = 0x7f7f_7f7f_7f7f_7f7f;
 
@@ -111,8 +110,8 @@ impl Quadtree {
             region,
             columns,
             rows,
-            nodes: Vec::new(),
-            leaves: Vec::new(),
+            nodes: Vec::with_capacity(columns as usize * rows as usize * 2),
+            leaves: Vec::with_capacity(columns as usize * rows as usize),
             leaf_grid: vec![NONE; columns as usize * rows as usize],
             local: Vec::new(),
             pieces: Vec::new(),
@@ -178,22 +177,28 @@ impl Quadtree {
         );
         let mut solid = 0u64;
         let mut fixed = 0u64;
-        for y in rect.min_y..=rect.max_y {
+        let width = rect.width() as usize;
+        for (line, y) in (rect.min_y..=rect.max_y).enumerate() {
             let start = world.index(rect.min_x, y);
-            let on_edge_row = y == region.min_y || y == region.max_y;
-            for x in rect.min_x..=rect.max_x {
-                let mat = world.cells[start + (x - rect.min_x) as usize].mat;
-                if !matches!(mat.kind(), MaterialKind::Static | MaterialKind::Powder) {
-                    continue;
-                }
-                let bit = 1u64 << ((y - rect.min_y) as u32 * LEAF_ROW + (x - rect.min_x) as u32);
-                solid |= bit;
-                let on_edge = on_edge_row || x == region.min_x || x == region.max_x;
-                if on_edge || mat == Material::Body || mat.props().hardness == UNBREAKABLE {
-                    fixed |= bit;
-                }
+            let mut row_solid = 0u64;
+            let mut row_fixed = 0u64;
+            for (offset, cell) in world.cells[start..start + width].iter().enumerate() {
+                row_solid |= u64::from(cell.mat.solid_bit()) << offset;
+                row_fixed |= u64::from(cell.mat.fixed_bit()) << offset;
             }
+            if y == region.min_y || y == region.max_y {
+                row_fixed = u64::MAX;
+            }
+            solid |= row_solid << (line * LEAF_ROW as usize);
+            fixed |= (row_fixed & 0xff) << (line * LEAF_ROW as usize);
         }
+        if rect.min_x == region.min_x {
+            fixed |= !NOT_FIRST_COLUMN;
+        }
+        if rect.max_x == region.max_x {
+            fixed |= !NOT_FIRST_COLUMN << (width - 1);
+        }
+        fixed &= solid;
         let cell_count = (rect.width() * rect.height()) as u32;
         let class = if solid == 0 {
             NodeClass::Empty
@@ -221,6 +226,18 @@ impl Quadtree {
     }
 
     fn label_leaf(&mut self, rect: IRect, class: NodeClass, solid: u64, fixed: u64, base: u32) {
+        match class {
+            NodeClass::Empty => return,
+            NodeClass::Full => {
+                self.pieces.push(Piece {
+                    cells: solid.count_ones(),
+                    anchored: fixed != 0,
+                    bounds: rect,
+                });
+                return;
+            }
+            NodeClass::Mixed => {}
+        }
         let mut remaining = solid;
         let mut local_id = 0u8;
         while remaining != 0 {
@@ -242,9 +259,7 @@ impl Quadtree {
                     rect.min_x + (bit % LEAF_ROW) as i32,
                     rect.min_y + (bit / LEAF_ROW) as i32,
                 );
-                if class == NodeClass::Mixed {
-                    self.local[base as usize + bit as usize] = local_id;
-                }
+                self.local[base as usize + bit as usize] = local_id;
             }
             self.pieces.push(Piece {
                 cells: piece.count_ones(),
@@ -354,6 +369,13 @@ impl Quadtree {
         let components = self.components();
         let mut plan = Vec::new();
         for leaf in &self.leaves {
+            if leaf.class == NodeClass::Full {
+                let piece = leaf.piece_base as usize;
+                let cluster = components.clusters[components.cluster_of_piece[piece] as usize];
+                if cluster.anchored || cluster.cells > fall_limit {
+                    continue;
+                }
+            }
             let mut bits = leaf.solid;
             while bits != 0 {
                 let bit = bits.trailing_zeros();
