@@ -31,6 +31,7 @@ export const gameErrors: string[] = [];
 const DESKTOP = { width: 1280, height: 720 };
 const PHONE = { width: 844, height: 390 };
 const CLOCK_DATE = Date.UTC(2026, 4, 15, 12);
+const LOAD_TIMEOUT = 120000;
 
 export function serve(root: string): { origin: string; stop(): void } {
 	const folder = resolve(root);
@@ -164,12 +165,15 @@ export class GamePage {
 				JSON.stringify(options.settings)
 			);
 		}
-		await page.goto(address);
+		await page.goto(address, { timeout: LOAD_TIMEOUT });
 		await page.waitForFunction(() => document.querySelector('progress') === null, null, {
 			polling: 50,
-			timeout: 120000
+			timeout: LOAD_TIMEOUT
 		});
-		await page.waitForFunction(() => window.__clock.waiting() > 0, null, { polling: 20 });
+		await page.waitForFunction(() => window.__clock.waiting() > 0, null, {
+			polling: 20,
+			timeout: LOAD_TIMEOUT
+		});
 		const session = options.touch ? await page.context().newCDPSession(page) : undefined;
 		return new GamePage(page, session);
 	}
