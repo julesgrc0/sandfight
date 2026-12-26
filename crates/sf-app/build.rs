@@ -21,4 +21,16 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", out_dir.display());
     println!("cargo:rustc-link-arg-bins=-sMIN_WEBGL_VERSION=2");
     println!("cargo:rustc-link-arg-bins=-sMAX_WEBGL_VERSION=2");
+    let unoptimized = matches!(env::var("OPT_LEVEL").as_deref(), Ok("0" | "1"));
+    if !unoptimized {
+        let externs = manifest_dir.join("js").join("externs.js");
+        println!("cargo:rustc-link-arg-bins=-O3");
+        println!("cargo:rustc-link-arg-bins=--closure=1");
+        println!(
+            "cargo:rustc-link-arg-bins=--closure-args=--externs={}",
+            externs.display()
+        );
+        println!("cargo:rustc-link-arg-bins=-sENVIRONMENT=web");
+        println!("cargo:rerun-if-changed={}", externs.display());
+    }
 }

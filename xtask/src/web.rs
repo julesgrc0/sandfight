@@ -126,6 +126,7 @@ pub fn build(release: bool) -> Result<PathBuf> {
         for name in DIST_FILES {
             shipped::refuse_dev_tools(&dist.join(name))?;
         }
+        shipped::require_page_bridge(&dist.join("sandfight.js"))?;
     }
     Ok(dist)
 }
