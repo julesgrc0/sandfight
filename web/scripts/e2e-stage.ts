@@ -16,7 +16,8 @@ const groups = [
 		shrunkContainer,
 		pinch,
 		servedViewport,
-		tutorial
+		tutorial,
+		slowStart
 	]
 ];
 
@@ -113,6 +114,12 @@ const PHONE_PATH_TO_MATCH = [
 	[748, 30],
 	[420, 227]
 ];
+const PHONE_PLAY = { x: 422, y: 163 };
+const PHONE_PLAY_AREA = { x: 240, y: 166, width: 360, height: 20 };
+const SLOW_RATE = 6;
+const MAX_ANIMATION_STEP_MS = 100;
+const LEAST_FRAMES = 2;
+const DRAWING_PATIENCE_MS = 60_000;
 const LIT = 100;
 const DPAD_AREA = { x: 28, y: 166, width: 132, height: 134 };
 const DPAD_UP = { x: 94, y: 188 };
@@ -154,6 +161,34 @@ const DESKTOP_PATH_TO_MISSION = [
 	[285, 186]
 ];
 const MISSION_PANEL_AREA = { x: 384, y: 6, width: 510, height: 64 };
+
+async function settled(page: Page, ms: number) {
+	const frames = Math.max(LEAST_FRAMES, Math.ceil(ms / MAX_ANIMATION_STEP_MS));
+	const drawn = await page.evaluate(
+		([delay, wanted, patience]) =>
+			new Promise<boolean>((resolve) => {
+				const start = performance.now();
+				let left = wanted;
+				const giveUp = setTimeout(() => resolve(false), patience);
+				const next = () => {
+					left -= 1;
+					if (left > 0 || performance.now() - start < delay) {
+						requestAnimationFrame(next);
+						return;
+					}
+					clearTimeout(giveUp);
+					resolve(true);
+				};
+				requestAnimationFrame(next);
+			}),
+		[ms, frames, DRAWING_PATIENCE_MS]
+	);
+	if (!drawn) {
+		throw new Error(
+			`le jeu ne dessine plus : ${frames} images attendues en ${DRAWING_PATIENCE_MS / 1000} s`
+		);
+	}
+}
 
 async function resize(page: Page, size: { width: number; height: number }) {
 	await page.evaluate(async () => {
@@ -228,7 +263,7 @@ async function rotate(page: Page, label: string) {
 	await resize(page, LANDSCAPE);
 	const flat = await waitTurned(page, false);
 	expect(`${label}: scene a plat`, flat, Date.now() - start);
-	await page.waitForTimeout(700);
+	await settled(page, 700);
 	await waitForCanvas(page, 844, 390);
 	const size = await canvasSize(page);
 	expect(`${label}: canevas 844x390`, size[0] === 844 && size[1] === 390, size);
@@ -275,7 +310,7 @@ async function phone() {
 	const size = await canvasSize(page);
 	expect('portrait: canevas en 844x390', size[0] === 844 && size[1] === 390, size);
 	expect('portrait: scene tournee', await turned(page));
-	await page.waitForTimeout(1500);
+	await settled(page, 1500);
 	await capture(page, 'portrait-menu');
 	await page.evaluate(() => {
 		(window as Probe).__marker = true;
@@ -287,13 +322,13 @@ async function phone() {
 	await rotate(page, 'rotation');
 	await resize(page, PORTRAIT);
 	expect('retour en portrait: scene tournee', await waitTurned(page, true));
-	await page.waitForTimeout(700);
+	await settled(page, 700);
 	const upright = await canvasSize(page);
 	expect('retour en portrait: canevas garde', upright[0] === 844 && upright[1] === 390, upright);
 	await rotate(page, 'seconde rotation');
 
 	await resize(page, LANDSCAPE);
-	await page.waitForTimeout(700);
+	await settled(page, 700);
 	await page.evaluate(() => {
 		const field = document.createElement('input');
 		field.id = 'e2e-field';
@@ -303,7 +338,7 @@ async function phone() {
 	});
 	for (const height of [200, 300]) {
 		await resize(page, { width: LANDSCAPE.width, height });
-		await page.waitForTimeout(700);
+		await settled(page, 700);
 		const typing = await canvasSize(page);
 		expect(`saisie ${height}: canevas inchange`, typing[0] === 844 && typing[1] === 390, typing);
 		expect(`saisie ${height}: champ toujours actif`, (await activeId(page)) === 'e2e-field');
@@ -338,7 +373,7 @@ async function focusProbeField(page: Page, focused: boolean) {
 		if (focus) field.focus();
 		else field.blur();
 	}, focused);
-	await page.waitForTimeout(300);
+	await settled(page, 300);
 }
 
 async function nearlySquare() {
@@ -404,7 +439,7 @@ async function desktop() {
 	]) {
 		await resize(page, { width, height });
 		await waitForCanvas(page, width, height);
-		await page.waitForTimeout(700);
+		await settled(page, 700);
 		const size = await canvasSize(page);
 		expect(`bureau ${width}x${height}: canevas`, size[0] === width && size[1] === height, size);
 		const grey = await greyEdgePixels(page);
@@ -441,9 +476,9 @@ async function differingPixels(page: Page, before: Buffer, after: Buffer): Promi
 
 async function touch(page: Page, session: CDPSession, x: number, y: number) {
 	await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-	await page.waitForTimeout(150);
+	await settled(page, 150);
 	await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-	await page.waitForTimeout(900);
+	await settled(page, 900);
 }
 
 async function loaded(page: Page, path = '/play') {
@@ -451,16 +486,16 @@ async function loaded(page: Page, path = '/play') {
 	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
 		timeout: 90000
 	});
-	await page.waitForTimeout(1500);
+	await settled(page, 1500);
 }
 
 async function click(page: Page, x: number, y: number) {
 	await page.mouse.move(x, y);
-	await page.waitForTimeout(200);
+	await settled(page, 200);
 	await page.mouse.down();
-	await page.waitForTimeout(150);
+	await settled(page, 150);
 	await page.mouse.up();
-	await page.waitForTimeout(900);
+	await settled(page, 900);
 }
 
 async function inputCount(page: Page): Promise<number> {
@@ -520,7 +555,7 @@ async function phoneKeyboard() {
 	await page.keyboard.type('sable');
 	const typed = await gameValue(page, 0, 'sable');
 	expect('telephone: le jeu lit la saisie une seule fois', typed === 'sable', typed);
-	await page.waitForTimeout(300);
+	await settled(page, 300);
 	const filled = await page.screenshot({ clip: CODE_TEXT_AREA });
 	if (shots) await page.screenshot({ path: `${shots}/clavier-apres.png` });
 	const changed = await differingPixels(page, empty, filled);
@@ -534,7 +569,7 @@ async function phoneKeyboard() {
 	const pasted = await gameValue(page, 0, LINK);
 	expect('telephone: lien colle en entier', pasted === LINK, pasted);
 	await page.keyboard.press('Enter');
-	await page.waitForTimeout(300);
+	await settled(page, 300);
 	const holder = await page.evaluate(() => document.activeElement?.id ?? '');
 	expect('telephone: Entree rend le focus au canevas', holder === 'canvas', holder);
 	expect('telephone: valeur gardee apres Entree', (await gameValue(page, 0, LINK)) === LINK);
@@ -546,7 +581,7 @@ async function phoneKeyboard() {
 	expect('telephone: nom limite a 32 octets', name === 'é'.repeat(16), name);
 
 	await resize(page, { width: LANDSCAPE.width, height: 200 });
-	await page.waitForTimeout(700);
+	await settled(page, 700);
 	const size = await canvasSize(page);
 	expect('clavier ouvert: canevas inchange', size[0] === 844 && size[1] === 390, size);
 	const bottom = await page.evaluate(
@@ -555,11 +590,11 @@ async function phoneKeyboard() {
 	expect('clavier ouvert: champ visible', bottom <= 200, bottom);
 	expect('clavier ouvert: scene a plat', !(await turned(page)));
 	await resize(page, LANDSCAPE);
-	await page.waitForTimeout(700);
+	await settled(page, 700);
 	const rested = await page.evaluate(() => document.activeElement!.getBoundingClientRect().top);
 	expect('clavier ferme: scene revenue en place', rested === 171, rested);
 	await page.keyboard.press('Enter');
-	await page.waitForTimeout(300);
+	await settled(page, 300);
 
 	await touch(page, session, NAME_FIELD.x, NAME_FIELD.y);
 	const reopened = await focusedLabel(page);
@@ -622,7 +657,7 @@ async function phoneUpright() {
 	await page.keyboard.type('sable');
 	const typed = await gameValue(page, 0, 'sable');
 	expect('debout: la saisie arrive au jeu', typed === 'sable', typed);
-	await page.waitForTimeout(300);
+	await settled(page, 300);
 	const changed = await differingPixels(page, empty, await page.screenshot({ clip }));
 	expect('debout: la saisie est dessinee dans le champ', changed > 40, changed);
 
@@ -634,7 +669,7 @@ async function phoneUpright() {
 	const rest = await place();
 	for (const height of [500, 300]) {
 		await resize(page, { width: PORTRAIT.width, height });
-		await page.waitForTimeout(700);
+		await settled(page, 700);
 		const size = await canvasSize(page);
 		expect(`debout clavier ${height}: canevas inchange`, size[0] === 844 && size[1] === 390, size);
 		expect(`debout clavier ${height}: scene tournee`, await turned(page));
@@ -643,14 +678,14 @@ async function phoneUpright() {
 		if (height === 300) await capture(page, 'portrait-clavier');
 	}
 	await resize(page, PORTRAIT);
-	await page.waitForTimeout(700);
+	await settled(page, 700);
 	const back = await place();
 	expect('debout clavier ferme: scene revenue en place', back.x === rest.x && back.y === rest.y, [
 		rest,
 		back
 	]);
 	await page.keyboard.press('Enter');
-	await page.waitForTimeout(300);
+	await settled(page, 300);
 
 	await tap(PHONE_BACK);
 	expect('debout: champs retires en quittant', (await inputCount(page)) === 0);
@@ -708,7 +743,7 @@ async function barsUpright() {
 	expect('barres: la saisie arrive au jeu', typed === 'sable', typed);
 
 	await resize(page, { width: WITH_BARS.width, height: 300 });
-	await page.waitForTimeout(700);
+	await settled(page, 700);
 	const typing = await canvasSize(page);
 	expect('barres clavier: canevas inchange', typing[0] === 844 && typing[1] === 390, typing);
 	const bottom = await page.evaluate(
@@ -717,7 +752,7 @@ async function barsUpright() {
 	expect('barres clavier: champ visible', bottom <= 300, bottom);
 
 	await resize(page, PORTRAIT);
-	await page.waitForTimeout(700);
+	await settled(page, 700);
 	const full = await canvasSize(page);
 	expect('barres parties: canevas 844x390', full[0] === 844 && full[1] === 390, full);
 	const widths = await page.evaluate(() => (window as Probe).__widths);
@@ -838,7 +873,7 @@ async function arrivalMatch() {
 		await page.waitForFunction(() => document.querySelector('progress') === null, null, {
 			timeout: 90000
 		});
-		await page.waitForTimeout(1500);
+		await settled(page, 1500);
 		const fullscreen = await page.evaluate(() => document.fullscreenElement !== null);
 		expect(`${label}: plein ecran`, fullscreen);
 		await drawnSize(page, 844, 390, label);
@@ -896,7 +931,7 @@ async function matchStarted(page: Page, place = (area: Area) => area): Promise<b
 		const pad = await colored(page, place(DPAD_AREA), 'white');
 		const precise = await colored(page, place(PRECISE_AREA), 'white');
 		if (pad > 600 && precise > 200) return true;
-		await page.waitForTimeout(1000);
+		await settled(page, 1000);
 	}
 	return false;
 }
@@ -920,12 +955,12 @@ async function hold(page: Page, session: CDPSession, points: { x: number; y: num
 		type: 'touchStart',
 		touchPoints: points.map((point, id) => ({ ...point, id }))
 	});
-	await page.waitForTimeout(900);
+	await settled(page, 900);
 }
 
 async function lift(page: Page, session: CDPSession, type: 'touchEnd' | 'touchCancel') {
 	await session.send('Input.dispatchTouchEvent', { type, touchPoints: [] });
-	await page.waitForTimeout(900);
+	await settled(page, 900);
 }
 
 async function notch(page: Page, sides: Record<string, number>) {
@@ -934,7 +969,7 @@ async function notch(page: Page, sides: Record<string, number>) {
 			document.documentElement.style.setProperty(`--sf-safe-${side}`, `${value}px`);
 		}
 	}, sides);
-	await page.waitForTimeout(900);
+	await settled(page, 900);
 }
 
 async function phoneLifts() {
@@ -1054,7 +1089,7 @@ async function desktopRelease() {
 	await loaded(page);
 	for (const [x, y] of DESKTOP_PATH_TO_LESSON) await click(page, x, y);
 	const terrain = () => page.screenshot({ clip: TERRAIN_AREA });
-	const settle = () => page.waitForTimeout(900);
+	const settle = () => settled(page, 900);
 
 	await page.mouse.move(DRAG_FROM.x, DRAG_FROM.y);
 	await page.mouse.wheel(0, -100);
@@ -1099,7 +1134,7 @@ async function desktopFields() {
 	await click(page, DESKTOP_CODE_FIELD.x, DESKTOP_CODE_FIELD.y);
 	const empty = await page.screenshot({ clip: DESKTOP_TEXT_AREA });
 	await page.keyboard.type('sable', { delay: 80 });
-	await page.waitForTimeout(500);
+	await settled(page, 500);
 	const filled = await page.screenshot({ clip: DESKTOP_TEXT_AREA });
 	const changed = await differingPixels(page, empty, filled);
 	expect('bureau: raygui garde la saisie', changed > 40, changed);
@@ -1219,7 +1254,7 @@ const WHEEL_AT = { x: 910, y: 260 };
 
 async function wheeled(page: Page, delta: number, times: number): Promise<Buffer> {
 	for (let i = 0; i < times; i += 1) await page.mouse.wheel(0, delta);
-	await page.waitForTimeout(1200);
+	await settled(page, 1200);
 	return page.screenshot({ clip: TERRAIN_AREA });
 }
 
@@ -1277,7 +1312,7 @@ async function desktopWheel() {
 	const widest = async () => {
 		for (let i = 0; i < 8; i += 1) {
 			await page.mouse.wheel(0, 100);
-			await page.waitForTimeout(80);
+			await settled(page, 80);
 		}
 		return wheeled(page, 100, 1);
 	};
@@ -1319,18 +1354,76 @@ async function tutorial() {
 	const listed = await page.screenshot({ clip: MISSION_PANEL_AREA });
 	await capture(page, 'tutoriel-page');
 	await click(page, card[0], card[1]);
-	await page.waitForTimeout(1500);
+	await settled(page, 1500);
 	const playing = await page.screenshot({ clip: MISSION_PANEL_AREA });
 	await capture(page, 'tutoriel-mission');
 	const panel = await differingPixels(page, listed, playing);
 	expect('tutoriel: le panneau de mission est affiche', panel > 4000, panel);
 	const before = await page.screenshot();
-	await page.keyboard.press('Escape', { delay: 150 });
-	await page.waitForTimeout(900);
+	await page.keyboard.down('Escape');
+	await settled(page, 150);
+	await page.keyboard.up('Escape');
+	await settled(page, 900);
 	await capture(page, 'tutoriel-pause');
 	const paused = await differingPixels(page, before, await page.screenshot());
 	expect('tutoriel: Echap ouvre la pause', paused > 20000, paused);
 	expect('tutoriel: aucune erreur de page', errors.length === 0, errors);
+	await context.close();
+}
+
+async function drawnSizes(page: Page) {
+	return page.evaluate(() => {
+		const canvas = document.querySelector<HTMLCanvasElement>('#canvas')!;
+		const gl = canvas.getContext('webgl2') ?? canvas.getContext('webgl')!;
+		const [, , width, height] = gl.getParameter(gl.VIEWPORT) as Int32Array;
+		return {
+			css: [canvas.clientWidth, canvas.clientHeight],
+			canvas: [canvas.width, canvas.height],
+			viewport: [width, height]
+		};
+	});
+}
+
+async function slowStart() {
+	const context = await browser.newContext({
+		viewport: LANDSCAPE,
+		hasTouch: true,
+		isMobile: true,
+		serviceWorkers: 'block'
+	});
+	const page = await context.newPage();
+	const session = await context.newCDPSession(page);
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	await page.route('**/game/sandfight.wasm', async (route) => {
+		await held;
+		await route.continue();
+	});
+	await page.goto(origin);
+	await page.waitForLoadState('networkidle');
+	await session.send('Emulation.setCPUThrottlingRate', { rate: SLOW_RATE });
+	await page.locator('a[href$="play"]:visible').first().tap();
+	await page.waitForFunction(() => document.fullscreenElement !== null, null, { timeout: 30000 });
+	release();
+	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
+		timeout: 90000
+	});
+	await settled(page, 3000);
+	const sizes = await drawnSizes(page);
+	expect(
+		'demarrage lent: viewport et canevas a la taille CSS',
+		[sizes.canvas, sizes.viewport].every((size) => size.join() === sizes.css.join()),
+		sizes
+	);
+	await session.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+	await settled(page, 1500);
+	const lit = await colored(page, PHONE_PLAY_AREA, 'yellow');
+	await capture(page, 'demarrage-lent');
+	await touch(page, session, PHONE_PLAY.x, PHONE_PLAY.y);
+	const left = await colored(page, PHONE_PLAY_AREA, 'yellow');
+	expect('demarrage lent: un appui sur Jouer agit', lit > 4000 && left < lit / 2, [lit, left]);
 	await context.close();
 }
 

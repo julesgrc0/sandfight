@@ -600,6 +600,7 @@ impl App {
                 &mut clipped,
                 &MarkView {
                     marks: &image.marks,
+                    labels: &[],
                     camera: &lesson.camera,
                     screen: (stage.w, stage.h),
                     origin: (stage.x, stage.y),

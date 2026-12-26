@@ -4390,6 +4390,7 @@ impl App {
                 &mut d,
                 &MarkView {
                     marks: &mission.marks,
+                    labels: &self.battle.hp_labels(),
                     origin: (0, 0),
                     camera: &view_camera,
                     screen: (viewport.w, viewport.h),
