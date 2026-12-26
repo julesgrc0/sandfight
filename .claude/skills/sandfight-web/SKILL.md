@@ -10,13 +10,22 @@ Toutes les commandes se lancent depuis la racine du workspace.
 - emsdk doit se trouver dans `~/emsdk` ou dans le dossier indiqué par `EMSDK`.
 - `cargo xtask web --release` construit sandfight.js et sandfight.wasm dans `target/web-dist`.
 - `cargo xtask site --release` copie ce dossier dans `web/static/game/` et construit le site.
+- `cargo xtask web --watch` sert la page de jeu (http://localhost:5173/play) et reconstruit le wasm à chaque modification de `crates/`.
 - `bun run preview` dans `web/` sert le site (BASE_PATH vide en local) ; le jeu est sur /play.
+
+Essais automatiques, dans `web/`, sur le site servi (`E2E_URL=<adresse>`, http://localhost:4173 par défaut ; `CHROMIUM_PATH` choisit le navigateur) :
+
+- `bun run test:e2e` : quitter la page de jeu ; `bun run test:stage` : clavier, écran tactile, orientation et taille de la page de jeu ;
+- `bun run test:online` : une partie en ligne entre deux navigateurs ;
+- `bun run test:draws` : les appels de dessin de chaque écran.
+
+Avant un essai, vérifier que la taille de `/game/sandfight.wasm` servie est celle du fichier construit : `bun run preview` a déjà servi un ancien wasm.
 
 Vérification dans le navigateur avec le Playwright MCP :
 
 1. naviguer vers l'adresse affichée par `bun run preview` suivie de /play (http://localhost:4173/play par défaut ; vérifier qu'aucun autre serveur n'occupe le port) ;
 2. attendre que le menu du jeu soit rendu ;
-3. prendre une capture d'écran ;
+3. prendre une capture d'écran et la faire lire par un agent `explorateur` ;
 4. lire les messages de la console : aucune erreur.
 
 Pièges (docs/research/raylib-rs.md, section 10, points 1 à 8) :
