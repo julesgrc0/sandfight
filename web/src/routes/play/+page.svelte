@@ -27,7 +27,13 @@
 		turnTransform,
 		type Turn
 	} from '#lib/play/quarter-turn.ts';
-	import { keyboardOnly, lockLandscape, stageSize, type Phase } from '#lib/play/stage.ts';
+	import {
+		keyboardOnly,
+		lockLandscape,
+		stageScale,
+		stageSize,
+		type Phase
+	} from '#lib/play/stage.ts';
 	import { probeSafeArea } from '#lib/play/safe-area.ts';
 	import { createTextBridge } from '#lib/play/text.ts';
 
@@ -109,8 +115,9 @@
 			measured = view;
 			const portrait = orientation.matches;
 			const page = { width: container.clientWidth, height: container.clientHeight };
-			size = stageSize(page, window.screen, portrait);
-			turn = portrait ? { across: page.width, squash: page.height / size.width } : undefined;
+			const scale = stageScale(page, window.screen, portrait, window.devicePixelRatio);
+			size = stageSize(page, portrait, scale);
+			turn = portrait ? { across: page.width, scale } : undefined;
 			if (!field && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
 			checkCover();
 		};
@@ -148,7 +155,7 @@
 		});
 		window.sandfightText = text.bridge;
 		window.sandfightSafeArea = () =>
-			turn ? turnSafeArea(safeArea.read(), turn.squash) : safeArea.read();
+			turn ? turnSafeArea(safeArea.read(), turn.scale) : safeArea.read();
 		window.Module = {
 			canvas,
 			print: (text: string) => console.log(text),

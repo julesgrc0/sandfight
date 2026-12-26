@@ -1,47 +1,68 @@
 import { describe, expect, it, vi } from 'vitest';
-import { keyboardOnly, lockLandscape, stageSize } from './stage';
+import { keyboardOnly, lockLandscape, stageScale, stageSize } from './stage';
 
-describe('stageSize', () => {
+describe('stageScale', () => {
 	const phone = { width: 390, height: 844 };
 	const lying = { width: 844, height: 390 };
+	const bars = { width: 390, height: 664 };
 
-	it('keeps the landscape resolution of the screen behind the browser bars', () => {
-		expect(stageSize({ width: 390, height: 664 }, phone, true)).toEqual(lying);
+	it.each([
+		[3, 2 / 3],
+		[2, 1 / 2],
+		[2.625, 2 / 2.625],
+		[1, 1]
+	])('lands on whole screen pixels at density %d', (density, scale) => {
+		expect(stageScale(bars, phone, true, density)).toBe(scale);
+	});
+
+	it('keeps the full size without bars', () => {
+		expect(stageScale(phone, phone, true, 2.625)).toBe(1);
 	});
 
 	it('reads a screen given either way round', () => {
-		expect(stageSize({ width: 390, height: 664 }, lying, true)).toEqual(lying);
-	});
-
-	it('gives the coming landscape size without bars', () => {
-		expect(stageSize(phone, phone, true)).toEqual(lying);
+		expect(stageScale(bars, lying, true, 3)).toBe(2 / 3);
 	});
 
 	it('keeps the size of a window that shares the screen', () => {
 		const tablet = { width: 1366, height: 1024 };
-		expect(stageSize({ width: 500, height: 900 }, tablet, true)).toEqual({
-			width: 900,
-			height: 500
+		expect(stageScale({ width: 500, height: 900 }, tablet, true, 2)).toBe(1);
+	});
+
+	it('keeps the size on a flat stage', () => {
+		expect(stageScale(bars, phone, false, 3)).toBe(1);
+	});
+
+	it('ignores an unreadable density', () => {
+		expect(stageScale(bars, phone, true, Number.NaN)).toBe(1);
+	});
+});
+
+describe('stageSize', () => {
+	const lying = { width: 844, height: 390 };
+
+	it('gives a landscape game with the proportions of the page', () => {
+		expect(stageSize({ width: 390, height: 664 }, true, 2 / 3)).toEqual({
+			width: 996,
+			height: 585
 		});
 	});
 
-	it('never gets shorter than the page', () => {
-		expect(stageSize(phone, { width: 390, height: 700 }, true)).toEqual(lying);
+	it('gives the coming landscape size without bars', () => {
+		expect(stageSize({ width: 390, height: 844 }, true, 1)).toEqual(lying);
 	});
 
-	it('keeps the size in landscape and on a desktop', () => {
-		expect(stageSize(lying, lying, false)).toEqual(lying);
-		expect(stageSize({ width: 600, height: 900 }, phone, false)).toEqual({
+	it('keeps the size on a flat stage', () => {
+		expect(stageSize(lying, false, 1)).toEqual(lying);
+		expect(stageSize({ width: 600, height: 900 }, false, 1)).toEqual({
 			width: 600,
 			height: 900
 		});
-		expect(stageSize(lying, lying, true)).toEqual(lying);
 	});
 
 	it('keeps a square as it is', () => {
 		const square = { width: 500, height: 500 };
-		expect(stageSize(square, square, true)).toEqual(square);
-		expect(stageSize(square, square, false)).toEqual(square);
+		expect(stageSize(square, true, 1)).toEqual(square);
+		expect(stageSize(square, false, 1)).toEqual(square);
 	});
 });
 
