@@ -8,7 +8,7 @@ Machine : Apple M4, release, exécution native pour la simulation et le réseau 
 
 Commandes :
 
-- `cargo run --release -p sf-game --example stress` : scénarios de stress de la simulation, tailles Moyenne et Immense (options `--size`, `--scenario`, `--ticks`, `--repeat`).
+- `cargo run --release -p sf-stress` : scénarios de stress de la simulation, tailles Moyenne et Immense (options `--size`, `--scenario`, `--ticks`, `--repeat`).
 - `cargo xtask net-stress --real --repeat 4` : délais, blocages et débit d'une partie à 4 sous huit conditions réseau, sur le modèle en mémoire et sur la vraie pile WebRTC.
 - `cargo xtask site --release`, puis dans `web/` : `E2E_URL=<adresse du site construit> bun run test:draws` compte les appels WebGL de chaque image, et `bun run compare:images <site A> <site B>` compare deux dossiers `web/build` pixel par pixel. Vérifier que la taille de `/game/sandfight.wasm` servie est celle du dossier : le `bun run preview` de SvelteKit a déjà servi un ancien wasm.
 - Natif, à lancer par l'utilisateur (ouvre une fenêtre) : `cargo run --release -p sf-app -- --bench-graphics 20`. Il écrit `bench-graphics.json`, qui contient maintenant les appels de dessin par catégorie (monde, décor, unités, effets, particules, HUD, texte), les changements de texture et les flushs estimés, en moyenne et au maximum par variation. Les mêmes compteurs s'affichent dans l'overlay F3.
@@ -38,7 +38,7 @@ Constats : hors eau, la simulation coûte moins de 0,2 ms en moyenne même sur I
 
 ### Cellules au repos sautées
 
-Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, ancien (a2f633a) et nouveau binaire alternés 3 fois, meilleur des 3 passages, ms par tick (`stress --size <carte> --scenario <scénario> --repeat 1`). Les deux versions donnent la même somme de contrôle sur les douze lignes. Les lignes Apple M4 ci-dessus datent d'avant ce changement et restent à refaire.
+Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, ancien (a2f633a) et nouveau binaire alternés 3 fois, meilleur des 3 passages, ms par tick (`sf-stress --size <carte> --scenario <scénario> --repeat 1`). Les deux versions donnent la même somme de contrôle sur les douze lignes. Les lignes Apple M4 ci-dessus datent d'avant ce changement et restent à refaire.
 
 | Scénario | Carte | Moy. avant | Moy. après | Gain | p99 avant / après | Max avant / après |
 | --- | --- | --- | --- | --- | --- | --- |

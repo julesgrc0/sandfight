@@ -2697,7 +2697,6 @@ dependencies = [
  "postcard",
  "proptest",
  "serde",
- "serde_json",
  "sf-core",
  "sf-profile",
  "sf-sim",
@@ -2771,6 +2770,14 @@ dependencies = [
  "sf-core",
  "sf-profile",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf-stress"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "sf-game",
 ]
 
 [[package]]
