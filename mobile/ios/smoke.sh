@@ -15,6 +15,8 @@ READY_SECONDS=${SMOKE_READY_SECONDS:-240}
 ALIVE_SECONDS=${SMOKE_ALIVE_SECONDS:-20}
 SETTLE_SECONDS=${SMOKE_SETTLE_SECONDS:-5}
 LINK_SECONDS=${SMOKE_LINK_SECONDS:-30}
+OPEN_ATTEMPTS=3
+OPEN_PAUSE_SECONDS=10
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 app=${1:-"target/ios/iphonesimulator/Sand Fight.app"}
@@ -87,6 +89,17 @@ print(max(found)[2])
 pid() {
     xcrun simctl spawn "$udid" launchctl list |
         awk -v label="UIKitApplication:${PACKAGE}[" 'index($3, label) == 1 && $1 != "-" { print $1 }'
+}
+
+open_invitation() {
+    local attempt status
+    for ((attempt = 1; ; attempt++)); do
+        status=0
+        xcrun simctl openurl "$udid" "$INVITATION" || status=$?
+        ((status != 0)) || return 0
+        ((attempt < OPEN_ATTEMPTS)) || return "$status"
+        sleep "$OPEN_PAUSE_SECONDS"
+    done
 }
 
 alive() {
@@ -166,7 +179,7 @@ colourful 02-reprise
 
 step "invitation"
 xcrun simctl spawn "$udid" defaults write "$APPROVAL_DOMAIN" "$APPROVAL_KEY" -string "$PACKAGE"
-xcrun simctl openurl "$udid" "$INVITATION"
+open_invitation
 wait_until "$LINK_SECONDS" "le jeu n'a pas reçu le lien d'invitation" logged "$LINK_LINE"
 sleep "$SETTLE_SECONDS"
 alive "après le lien d'invitation"
@@ -178,7 +191,7 @@ xcrun simctl terminate "$udid" "$PACKAGE"
 kill "$console" 2>/dev/null || true
 wait "$console" 2>/dev/null || true
 console=""
-xcrun simctl openurl "$udid" "$INVITATION"
+open_invitation
 wait_until "$READY_SECONDS" "le lien n'a pas ouvert le jeu" running
 game=$(pid)
 wait_until "$READY_SECONDS" "$READY_LINE absent après l'ouverture par le lien" cold_logged "$READY_LINE"
