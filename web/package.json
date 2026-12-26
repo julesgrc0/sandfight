@@ -21,6 +21,8 @@
 		"test:stage": "bun scripts/e2e-stage.ts",
 		"test:online": "bun scripts/e2e-online.ts",
 		"test:viewer": "bun scripts/profile-viewer.ts",
+		"test:draws": "bun scripts/draw-calls.ts",
+		"compare:images": "bun scripts/compare-images.ts",
 		"profile:record": "bun scripts/profile-record.ts",
 		"verify": "bun run check:clean && bun run test && bun run build"
 	},

@@ -118,11 +118,14 @@ jobs:
           leave=$!
           bun run test:stage --parallel > "$RUNNER_TEMP/stage.log" 2>&1 &
           stage=$!
+          nice -n 19 bun run test:draws > "$RUNNER_TEMP/draws.log" 2>&1 &
+          draws=$!
           status=0
           wait "$leave" || status=1
           wait "$stage" || status=1
           bun run test:online > "$RUNNER_TEMP/online.log" 2>&1 || status=1
-          for log in leave stage online; do
+          wait "$draws" || status=1
+          for log in leave stage online draws; do
             echo "::group::$log"
             cat "$RUNNER_TEMP/$log.log"
             echo "::endgroup::"
