@@ -229,6 +229,7 @@ impl Sender {
         }
         bundle.flush(&mut out.data);
         self.release_fast(now, &mut out.fast);
+        self.send_pending(now, &mut out.data);
         if self.awaits_acks() && self.running.is_none() {
             self.start_timer(now);
         }

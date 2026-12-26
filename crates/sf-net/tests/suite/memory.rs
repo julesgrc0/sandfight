@@ -589,3 +589,17 @@ fn a_lost_reliable_message_is_repeated_while_the_fast_lane_flows() {
     }
     panic!("the reliable message was never repeated");
 }
+
+#[test]
+fn a_waiting_reliable_message_leaves_once_the_fast_lane_is_abandoned() {
+    let network = MemoryNetwork::new(1);
+    let (mut host, mut client) = connected_pair(&network);
+    network.set_link(1, STEADY.cut());
+    for _ in 0..4 {
+        host.send_fast(1, &[0; 1_090]);
+    }
+    host.send(1, &[7; 500]);
+    network.set_link(1, STEADY);
+    network.advance(1_500);
+    assert_eq!(messages(poll_all(&mut client)).len(), 1);
+}
