@@ -218,23 +218,7 @@ mod tests {
     const HEIGHT: i32 = 270;
 
     fn flat_terrain(biome: Biome, row: i32) -> Terrain {
-        let (left, right) = inland_span(WIDTH, 3);
-        Terrain {
-            biome,
-            surface: vec![row; WIDTH as usize],
-            lakes: Vec::new(),
-            occupied: Vec::new(),
-            inland: (left, right),
-            entrances: Vec::new(),
-            filled_caves: 0,
-            stalactites: Vec::new(),
-            stalagmites: Vec::new(),
-            anchors: Vec::new(),
-            routes: Vec::new(),
-            chambers: Vec::new(),
-            stairways: Vec::new(),
-            works: Vec::new(),
-        }
+        Terrain::bare(biome, vec![row; WIDTH as usize], inland_span(WIDTH, 3))
     }
 
     #[test]

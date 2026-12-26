@@ -1,3 +1,4 @@
+pub(crate) mod arena;
 mod caves;
 mod chambers;
 mod crates;
@@ -238,6 +239,25 @@ pub(crate) struct Terrain {
 }
 
 impl Terrain {
+    pub(crate) fn bare(biome: Biome, surface: Vec<i32>, inland: (i32, i32)) -> Terrain {
+        Terrain {
+            biome,
+            surface,
+            lakes: Vec::new(),
+            occupied: Vec::new(),
+            inland,
+            entrances: Vec::new(),
+            filled_caves: 0,
+            stalactites: Vec::new(),
+            stalagmites: Vec::new(),
+            anchors: Vec::new(),
+            routes: Vec::new(),
+            chambers: Vec::new(),
+            stairways: Vec::new(),
+            works: Vec::new(),
+        }
+    }
+
     pub(crate) fn surface_at(&self, x: i32) -> i32 {
         let last = self.surface.len() as i32 - 1;
         self.surface[x.clamp(0, last) as usize]

@@ -1,0 +1,420 @@
+use sf_core::IVec2;
+use sf_game::tutorial::{Course, Defeat, MarkKind, Mission, Outcome, PUPIL};
+use sf_game::{Buttons, Command, Phase, TickInput, WeaponKind};
+
+const PATIENCE: u32 = 3000;
+
+struct Pupil {
+    course: Course,
+}
+
+impl Pupil {
+    fn facing(weapon: WeaponKind) -> Pupil {
+        Pupil {
+            course: Course::new(weapon),
+        }
+    }
+
+    fn x(&self) -> i32 {
+        self.course.pupil().rect().min_x
+    }
+
+    fn hold(&mut self, buttons: Buttons, ticks: u32) {
+        for _ in 0..ticks {
+            self.course.tick(TickInput {
+                buttons,
+                commands: Vec::new(),
+            });
+        }
+    }
+
+    fn wait(&mut self, ticks: u32) {
+        self.hold(Buttons::empty(), ticks);
+    }
+
+    fn order(&mut self, command: Command) {
+        self.course.tick(TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![command],
+        });
+    }
+
+    fn until(&mut self, buttons: Buttons, done: impl Fn(&Course) -> bool) {
+        for _ in 0..PATIENCE {
+            if done(&self.course) {
+                return;
+            }
+            self.hold(buttons, 1);
+        }
+        panic!(
+            "{:?} waited too long at step {}, x {}, phase {:?}",
+            self.course.mission().weapon,
+            self.course.step(),
+            self.x(),
+            self.course.game().phase()
+        );
+    }
+
+    fn walk_to(&mut self, x: i32) {
+        let buttons = if self.x() < x {
+            Buttons::RIGHT
+        } else {
+            Buttons::LEFT
+        };
+        self.until(buttons, |course| {
+            let now = course.pupil().rect().min_x;
+            if buttons == Buttons::RIGHT {
+                now >= x
+            } else {
+                now <= x
+            }
+        });
+    }
+
+    fn aim(&mut self, degrees: i32) {
+        let buttons = if self.course.pupil().aim_degrees < degrees {
+            Buttons::UP
+        } else {
+            Buttons::DOWN
+        };
+        self.until(buttons, |course| course.pupil().aim_degrees == degrees);
+    }
+
+    fn fire(&mut self) {
+        self.hold(Buttons::FIRE, 1);
+        self.wait(1);
+    }
+
+    fn throw(&mut self, degrees: i32, power: u32) {
+        self.aim(degrees);
+        self.hold(Buttons::FIRE, power);
+        self.wait(1);
+    }
+
+    fn next_turn(&mut self) {
+        self.until(Buttons::empty(), |course| {
+            course.game().phase() != Phase::Action
+        });
+        self.until(Buttons::empty(), |course| {
+            course.game().phase() == Phase::Action && course.game().active_player() == Some(PUPIL)
+        });
+    }
+
+    fn reach(&mut self, step: usize) {
+        self.until(Buttons::empty(), |course| course.step() >= step);
+    }
+
+    fn wins(&mut self) {
+        self.until(Buttons::empty(), |course| course.outcome().is_some());
+        assert_eq!(self.course.outcome(), Some(Outcome::Won));
+    }
+}
+
+#[test]
+fn rockets_hit_both_targets() {
+    let mut pupil = Pupil::facing(WeaponKind::Rocket);
+    pupil.throw(45, 41);
+    pupil.next_turn();
+    pupil.throw(45, 76);
+    pupil.wins();
+}
+
+#[test]
+fn a_grenade_drops_in_the_hole() {
+    let mut pupil = Pupil::facing(WeaponKind::Grenade);
+    pupil.throw(40, 49);
+    pupil.wins();
+}
+
+#[test]
+fn one_turn_of_rifle_drops_both_targets() {
+    let mut pupil = Pupil::facing(WeaponKind::Rifle);
+    pupil.aim(16);
+    pupil.fire();
+    pupil.aim(19);
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn dynamite_needs_a_quick_retreat() {
+    let mut pupil = Pupil::facing(WeaponKind::Dynamite);
+    pupil.walk_to(328);
+    pupil.fire();
+    pupil.until(Buttons::LEFT, |course| {
+        course.game().phase() != Phase::Retreat
+    });
+    pupil.wins();
+}
+
+#[test]
+fn staying_next_to_the_dynamite_loses() {
+    let mut pupil = Pupil::facing(WeaponKind::Dynamite);
+    pupil.walk_to(328);
+    pupil.fire();
+    pupil.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Hurt)));
+}
+
+#[test]
+fn the_drill_opens_the_way_to_the_cave() {
+    let mut pupil = Pupil::facing(WeaponKind::Drill);
+    pupil.walk_to(340);
+    pupil.fire();
+    pupil.until(Buttons::DOWN, |course| course.outcome().is_some());
+    pupil.wins();
+}
+
+#[test]
+fn an_airstrike_reaches_behind_the_mountain() {
+    let mut pupil = Pupil::facing(WeaponKind::Airstrike);
+    pupil.order(Command::SetTarget(IVec2 { x: 440, y: 125 }));
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn sand_buries_the_target() {
+    let mut pupil = Pupil::facing(WeaponKind::SandBomb);
+    pupil.throw(45, 51);
+    pupil.wins();
+}
+
+#[test]
+fn water_builds_a_way_over_the_lava() {
+    let mut pupil = Pupil::facing(WeaponKind::WaterBomb);
+    pupil.throw(45, 49);
+    pupil.reach(1);
+    pupil.next_turn();
+    pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
+    pupil.wins();
+}
+
+#[test]
+fn lava_burns_the_hut_and_its_guest() {
+    let mut pupil = Pupil::facing(WeaponKind::LavaCocktail);
+    pupil.throw(50, 65);
+    pupil.wins();
+}
+
+#[test]
+fn acid_melts_the_bridge_away() {
+    let mut pupil = Pupil::facing(WeaponKind::AcidFlask);
+    pupil.throw(45, 56);
+    pupil.wins();
+}
+
+#[test]
+fn the_teleporter_enters_a_closed_room() {
+    let mut pupil = Pupil::facing(WeaponKind::Teleporter);
+    pupil.order(Command::SetTarget(IVec2 { x: 405, y: 124 }));
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn a_mine_waits_for_the_walker() {
+    let mut pupil = Pupil::facing(WeaponKind::Mine);
+    pupil.walk_to(372);
+    pupil.fire();
+    pupil.reach(1);
+    pupil.hold(Buttons::LEFT, 170);
+    pupil.wins();
+}
+
+#[test]
+fn a_wall_bridges_the_gap() {
+    let mut pupil = Pupil::facing(WeaponKind::RockWall);
+    pupil.walk_to(316);
+    pupil.fire();
+    pupil.reach(1);
+    pupil.next_turn();
+    pupil.hold(Buttons::RIGHT | Buttons::JUMP, 1);
+    pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
+    pupil.wins();
+}
+
+#[test]
+fn a_punch_sends_the_target_into_the_lava() {
+    let mut pupil = Pupil::facing(WeaponKind::Fist);
+    pupil.walk_to(338);
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn the_rope_swings_over_the_lava() {
+    let mut pupil = Pupil::facing(WeaponKind::Grapple);
+    pupil.walk_to(322);
+    pupil.aim(50);
+    pupil.fire();
+    pupil.hold(Buttons::RIGHT, 44);
+    pupil.hold(Buttons::JUMP, 1);
+    pupil.hold(Buttons::RIGHT, 40);
+    pupil.wins();
+}
+
+#[test]
+fn the_pill_offers_two_futures() {
+    let mut pupil = Pupil::facing(WeaponKind::TimePill);
+    pupil.fire();
+    pupil.reach(1);
+    pupil.throw(45, 40);
+    pupil.reach(2);
+    pupil.throw(45, 55);
+    pupil.reach(3);
+    pupil.wait(30);
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn one_atomic_bomb_razes_the_fortress() {
+    let mut pupil = Pupil::facing(WeaponKind::AtomicBomb);
+    pupil.order(Command::SetTarget(IVec2 { x: 442, y: 100 }));
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn one_ray_crosses_both_rooms() {
+    let mut pupil = Pupil::facing(WeaponKind::XRay);
+    pupil.aim(-22);
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn a_clone_walks_to_the_end_of_the_tunnel() {
+    let mut pupil = Pupil::facing(WeaponKind::Clone);
+    pupil.hold(Buttons::FIRE, 80);
+    pupil.wait(1);
+    pupil.wins();
+}
+
+#[test]
+fn one_frag_grenade_covers_the_three_targets() {
+    let mut pupil = Pupil::facing(WeaponKind::FragGrenade);
+    pupil.throw(26, 50);
+    pupil.wins();
+}
+
+#[test]
+fn every_weapon_has_its_mission() {
+    for weapon in WeaponKind::ALL {
+        let mission = Mission::of(weapon);
+        assert_eq!(mission.weapon, weapon);
+        assert!(!mission.title.is_empty());
+        assert!(!mission.steps.is_empty());
+        assert!(!mission.tips.is_empty());
+    }
+}
+
+#[test]
+fn missions_start_at_rest_on_the_pupils_turn() {
+    for weapon in WeaponKind::ALL {
+        let course = Course::new(weapon);
+        let game = course.game();
+        assert_eq!(game.phase(), Phase::Action, "{weapon:?}");
+        assert_eq!(game.active_player(), Some(PUPIL), "{weapon:?}");
+        assert_eq!(game.selected_weapon(), weapon);
+        assert!(game.world().is_settled(), "{weapon:?}");
+        for unit in game.units() {
+            assert!(!game.world().rect_blocked(unit.rect()), "{weapon:?}");
+            assert!(unit.is_grounded(game.world()), "{weapon:?}");
+        }
+        assert!(!course.marks().is_empty(), "{weapon:?}");
+    }
+}
+
+#[test]
+fn nothing_is_won_without_acting() {
+    for weapon in WeaponKind::ALL {
+        let mut pupil = Pupil::facing(weapon);
+        pupil.wait(300);
+        pupil.order(Command::SkipTurn);
+        pupil.next_turn();
+        assert_eq!(pupil.course.step(), 0, "{weapon:?}");
+        assert_eq!(pupil.course.outcome(), None, "{weapon:?}");
+    }
+}
+
+#[test]
+fn each_goal_shows_where_to_act() {
+    let kinds = |weapon| -> Vec<MarkKind> {
+        let course = Course::new(weapon);
+        course.marks().iter().map(|mark| mark.kind).collect()
+    };
+    assert_eq!(kinds(WeaponKind::Rocket), [MarkKind::Target; 2]);
+    assert_eq!(kinds(WeaponKind::Drill), [MarkKind::Zone]);
+    assert_eq!(kinds(WeaponKind::RockWall), [MarkKind::Work]);
+}
+
+#[test]
+fn a_fallen_target_counts_and_loses_its_mark() {
+    let mut pupil = Pupil::facing(WeaponKind::Rocket);
+    assert_eq!(pupil.course.progress(), Some((0, 2)));
+    pupil.throw(45, 41);
+    pupil.next_turn();
+    assert_eq!(pupil.course.progress(), Some((1, 2)));
+    assert_eq!(pupil.course.marks().len(), 1);
+}
+
+#[test]
+fn work_progresses_up_to_its_goal() {
+    let mut pupil = Pupil::facing(WeaponKind::RockWall);
+    let (done, wanted) = pupil.course.progress().expect("a wall to build");
+    assert_eq!(done, 0);
+    pupil.walk_to(316);
+    pupil.fire();
+    pupil.reach(1);
+    assert!(wanted > 0);
+    assert_eq!(pupil.course.progress(), None);
+}
+
+#[test]
+fn a_finished_mission_has_no_marks_left() {
+    let mut pupil = Pupil::facing(WeaponKind::Grenade);
+    pupil.throw(40, 49);
+    pupil.wins();
+    assert!(pupil.course.marks().is_empty());
+    assert_eq!(pupil.course.progress(), None);
+    assert_eq!(pupil.course.ended_ticks(), 0);
+    pupil.wait(500);
+    assert_eq!(pupil.course.ended_ticks(), 500);
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Won));
+}
+
+#[test]
+fn motionless_targets_never_take_a_turn() {
+    let mut pupil = Pupil::facing(WeaponKind::FragGrenade);
+    pupil.order(Command::SkipTurn);
+    for _ in 0..PATIENCE {
+        assert_eq!(pupil.course.game().active_player(), Some(PUPIL));
+        assert_ne!(pupil.course.game().phase(), Phase::TurnIntro);
+        pupil.wait(1);
+    }
+}
+
+#[test]
+fn the_grapple_comes_back_after_a_swing() {
+    let mut pupil = Pupil::facing(WeaponKind::Grapple);
+    pupil.walk_to(300);
+    pupil.aim(60);
+    pupil.fire();
+    assert_ne!(
+        pupil.course.game().selected_weapon(),
+        WeaponKind::Grapple,
+        "the rope is out"
+    );
+    pupil.hold(Buttons::JUMP, 1);
+    pupil.wait(1);
+    assert_eq!(pupil.course.game().selected_weapon(), WeaponKind::Grapple);
+}
+
+#[test]
+fn a_dead_pupil_loses() {
+    let mut pupil = Pupil::facing(WeaponKind::RockWall);
+    pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Dead)));
+}

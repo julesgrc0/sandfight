@@ -417,22 +417,11 @@ mod tests {
                 canvas.set(x, y, Material::Dirt);
             }
         }
-        let terrain = Terrain {
-            biome: Biome::Temperate,
-            surface: vec![GROUND; WIDTH as usize],
-            lakes: Vec::new(),
-            occupied: Vec::new(),
-            inland: (0, WIDTH - 1),
-            entrances: Vec::new(),
-            filled_caves: 0,
-            stalactites: Vec::new(),
-            stalagmites: Vec::new(),
-            anchors: Vec::new(),
-            routes: Vec::new(),
-            chambers: Vec::new(),
-            stairways: Vec::new(),
-            works: Vec::new(),
-        };
+        let terrain = Terrain::bare(
+            Biome::Temperate,
+            vec![GROUND; WIDTH as usize],
+            (0, WIDTH - 1),
+        );
         (canvas, terrain)
     }
 

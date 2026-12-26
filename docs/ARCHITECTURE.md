@@ -45,7 +45,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-core` | virgule fixe `Fx` 16.16, vecteurs, angles, `Rng` et `hash32`, rectangles, hasher d'état |
 | `sf-profile` | portées, compteurs, marques et intervalles, format `.sfprof`, reconstruction des images ; vide dans la version publiée |
 | `sf-sim` | `World` (grille 4 octets par cellule), 20 matières, chunks 64x64, explosions, particules, clusters, encodages, palette de rendu |
-| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), décor en sprites (`scene.rs`), sauvegarde |
+| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), missions du tutoriel (`tutorial/`), décor en sprites (`scene.rs`), sauvegarde |
 | `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur), fragmentation, LZ4, signalisation, codes et liens |
 | `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
@@ -451,6 +451,15 @@ stateDiagram-v2
 - Largages, caisses et habitants restent sur l'île (`spawn::land_span`).
 
 Dessin des bots : en terrain Dessiné, les zones des bots sont tracées par `bot_zone` (`crates/sf-app/src/hotseat.rs`) avec `mapgen::smooth_profile` (fBm 1D à 3 octaves lissé sur un rayon de 4, déterministe selon la graine) : hauteur entre 30 et 60 pour cent, roche sur 40 pour cent du bas, terre au-dessus. Les colonnes partent toutes du bas, donc aucun amas flottant : le même assemblage (`assemble_world`) que les zones humaines n'a pas besoin du passage de clusters ni de bâtiments.
+
+## Tutoriel
+
+Une mission par arme, dans `crates/sf-game/src/tutorial/` : `weapons.rs` décrit les 20 missions en données (arme, titre, étapes, conseils, personnages, relief et blocs), `mission.rs` leurs types, `course.rs` la partie jouée.
+
+- Terrain : `mapgen::arena::build` pose le relief de la mission (quelques points reliés en ligne droite) dans l'île du générateur, avec ses couches, sa plage et sa mer, ajoute les blocs de matière (`Block`), puis laisse le monde se poser (600 ticks au plus). Carte Petite, sans vent, caisses ni mort subite, visée complète.
+- Étapes : `Goal::Destroy` (toutes les cibles à terre), `Reach` (l'élève dans une zone, debout ou en train de forer), `AtLeast` (assez de cellules d'une matière dans une zone), `See` (mine posée, pilule avalée, futurs joués). `Course::marks` rend les repères à dessiner, `progress` l'avancement de l'étape, `outcome` la fin : `Won`, ou `Lost` quand l'élève meurt, se blesse là où c'est interdit, ou ne peut plus gagner.
+- Tours : l'élève est le joueur 0 et ne dispose que de l'arme étudiée, en munitions infinies ; quand le jeu lui rend la roquette par défaut (après une corde), l'arme étudiée revient. Les cibles et l'instructeur n'agissent pas : leurs tours passent sans durer un tick. Seule la cible de la mission Mine marche (`Role::Walker`).
+- Tests (`crates/sf-game/tests/suite/tutorial.rs`) : chaque mission a une solution jouée aux commandes, ne se gagne pas sans agir, et commence au repos.
 
 ## Bots
 

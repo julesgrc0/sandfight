@@ -78,22 +78,7 @@ pub(crate) fn shape(
         ease_slopes(&mut raw, (height * STEEP_TOP_PERCENT / 100, bottom));
     }
     let surface = smoothed(&raw);
-    let mut terrain = Terrain {
-        biome,
-        surface,
-        lakes: Vec::new(),
-        occupied: Vec::new(),
-        inland,
-        entrances: Vec::new(),
-        filled_caves: 0,
-        stalactites: Vec::new(),
-        stalagmites: Vec::new(),
-        anchors: Vec::new(),
-        routes: Vec::new(),
-        chambers: Vec::new(),
-        stairways: Vec::new(),
-        works: Vec::new(),
-    };
+    let mut terrain = Terrain::bare(biome, surface, inland);
     let drawn = match biome {
         Biome::Desert => 0,
         _ if width >= LARGE_WIDTH => rng.range_i32(1, 3),

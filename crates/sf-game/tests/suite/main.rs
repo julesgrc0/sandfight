@@ -31,5 +31,6 @@ mod sudden_death;
 mod support;
 mod time_split;
 mod trajectory;
+mod tutorial;
 mod unit;
 mod zones;

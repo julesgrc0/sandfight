@@ -33,6 +33,7 @@ pub mod stress;
 pub mod time_split;
 pub mod trajectory;
 pub mod tuning;
+pub mod tutorial;
 pub mod unit;
 pub mod walker;
 pub mod weapon;

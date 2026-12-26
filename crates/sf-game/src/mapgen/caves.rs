@@ -1714,22 +1714,11 @@ pub(super) mod tests {
     }
 
     fn flat_terrain(biome: Biome) -> Terrain {
-        Terrain {
+        Terrain::bare(
             biome,
-            surface: vec![FLAT_SURFACE; FLAT_WIDTH as usize],
-            lakes: Vec::new(),
-            occupied: Vec::new(),
-            inland: (0, FLAT_WIDTH - 1),
-            entrances: Vec::new(),
-            filled_caves: 0,
-            stalactites: Vec::new(),
-            stalagmites: Vec::new(),
-            anchors: Vec::new(),
-            routes: Vec::new(),
-            chambers: Vec::new(),
-            stairways: Vec::new(),
-            works: Vec::new(),
-        }
+            vec![FLAT_SURFACE; FLAT_WIDTH as usize],
+            (0, FLAT_WIDTH - 1),
+        )
     }
 
     fn flat_canvas(skin: Material) -> Canvas {
