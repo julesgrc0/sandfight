@@ -25,7 +25,7 @@ const PLAYED_FIELD = 3;
 const PLAY_BUTTON: Point = [639, 343];
 const ONLINE_BUTTON: Point = [640, 368];
 const HOST_BUTTON: Point = [640, 342];
-const LAUNCH_BUTTON: Point = [378, 608];
+const LAUNCH_BUTTON: Point = [1184, 34];
 
 const PATIENCE_MS = 30_000;
 const WARM_STEPS = 60;

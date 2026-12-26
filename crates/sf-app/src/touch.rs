@@ -140,6 +140,10 @@ impl PadParts {
         self.0 |= 1 << part.slot();
     }
 
+    pub fn without(self, part: PadPart) -> PadParts {
+        PadParts(self.0 & !(1 << part.slot()))
+    }
+
     pub fn intersection(self, other: PadParts) -> PadParts {
         PadParts(self.0 & other.0)
     }
@@ -933,6 +937,15 @@ mod tests {
         TouchTracker::default()
             .update(&[touch(1, point.0, point.1)], Some(context))
             .dpad
+    }
+
+    #[test]
+    fn a_part_can_be_taken_away() {
+        let arm = PadPart::Button(PadControl::Triangle);
+        let parts = PadParts::ALL.without(arm);
+        assert!(!parts.contains(arm));
+        assert!(parts.contains(PadPart::Dpad));
+        assert_eq!(parts.without(arm), parts);
     }
 
     #[test]

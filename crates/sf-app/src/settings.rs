@@ -2,6 +2,7 @@ use crate::bindings::Bindings;
 use crate::gamepad::PadBindings;
 use crate::graphics::GraphicsSettings;
 use crate::touch_settings::TouchSettings;
+use crate::tutorial::TutorialProgress;
 use crate::volume::Volume;
 use crate::zoom_sensitivity::ZoomSensitivity;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -28,6 +29,8 @@ pub struct Settings {
     pub zoom_sensitivity: ZoomSensitivity,
     #[serde(deserialize_with = "lenient_skins")]
     pub skins: SkinSettings,
+    #[serde(deserialize_with = "lenient_tutorial")]
+    pub tutorial: TutorialProgress,
     pub player_bubbles: bool,
 }
 
@@ -83,6 +86,13 @@ fn lenient_touch<'de, D: Deserializer<'de>>(deserializer: D) -> Result<TouchSett
     Ok(serde_json::from_value(value).unwrap_or_default())
 }
 
+fn lenient_tutorial<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<TutorialProgress, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(serde_json::from_value(value).unwrap_or_default())
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -94,6 +104,7 @@ impl Default for Settings {
             volume: Volume::default(),
             zoom_sensitivity: ZoomSensitivity::default(),
             skins: SkinSettings::default(),
+            tutorial: TutorialProgress::default(),
             player_bubbles: false,
         }
     }
@@ -278,6 +289,19 @@ mod tests {
         settings.skins.online = [6, 1, 4, 2];
         let loaded = Settings::parse(&settings.to_json()).unwrap();
         assert_eq!(loaded.skins, settings.skins);
+    }
+
+    #[test]
+    fn finished_missions_persist() {
+        let old = Settings::parse("{\"version\":1}").unwrap();
+        assert_eq!(old.tutorial.done(), 0);
+        let broken = Settings::parse("{\"tutorial\":[1,2]}").unwrap();
+        assert_eq!(broken.tutorial.done(), 0);
+        let mut settings = Settings::default();
+        settings.tutorial.finish(sf_game::WeaponKind::Drill);
+        let loaded = Settings::parse(&settings.to_json()).unwrap();
+        assert!(loaded.tutorial.is_done(sf_game::WeaponKind::Drill));
+        assert_eq!(loaded.tutorial.done(), 1);
     }
 
     #[test]

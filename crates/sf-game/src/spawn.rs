@@ -22,17 +22,17 @@ pub fn land_span(world: &World) -> (i32, i32) {
 
 fn is_land_column(world: &World, x: i32) -> bool {
     let level = sea_level(world.height());
+    let slab = |material: Material| matches!(material, Material::Ice | Material::Snow);
     (0..level)
         .map(|y| world.material(x, y))
         .find(|&material| {
-            !matches!(
-                material.kind(),
-                MaterialKind::Empty | MaterialKind::Gas | MaterialKind::Fire
-            )
+            !slab(material)
+                && !matches!(
+                    material.kind(),
+                    MaterialKind::Empty | MaterialKind::Gas | MaterialKind::Fire
+                )
         })
-        .is_some_and(|material| {
-            !matches!(material, Material::Water | Material::Ice | Material::Lava)
-        })
+        .is_some_and(|material| !matches!(material, Material::Water | Material::Lava))
 }
 
 pub(crate) fn land_bounds(world: &World, lowest: i32, highest: i32) -> (i32, i32) {

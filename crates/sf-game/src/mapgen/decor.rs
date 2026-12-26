@@ -4,6 +4,8 @@ use sf_sim::Material;
 
 const TUFT_GAP: (u32, u32) = (3, 9);
 const TUFT_GAP_FROZEN: (u32, u32) = (20, 45);
+const DENSE_TUFT_DIVISOR: i32 = 2;
+const DENSE_TREE_DIVISOR: i32 = 4;
 const TUFT_WIDTH_SPREAD: u32 = 3;
 const TUFT_HEIGHT_SPREAD: u32 = 2;
 const TUFT_HEIGHT_FROZEN: i32 = 2;
@@ -20,11 +22,16 @@ const BRANCH_LENGTH: i32 = 3;
 const SITE_SLOPE: i32 = 3;
 const CROWN_REACH: i32 = 8;
 
-fn tree_spacing(biome: Biome) -> (i32, i32) {
-    match biome {
+fn tree_spacing(biome: Biome, dense: bool) -> (i32, i32) {
+    let (least, most) = match biome {
         Biome::Temperate => (14, 28),
         Biome::Frozen => (24, 48),
         Biome::Desert => (70, 140),
+    };
+    if dense {
+        (least / DENSE_TREE_DIVISOR, most / DENSE_TREE_DIVISOR)
+    } else {
+        (least, most)
     }
 }
 
@@ -52,7 +59,7 @@ pub(crate) fn is_wet_column(canvas: &Canvas, terrain: &Terrain, x: i32) -> bool 
     flooded || in_lake || in_sea
 }
 
-pub(crate) fn tall_grass(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
+pub(crate) fn tall_grass(canvas: &mut Canvas, terrain: &Terrain, seed: u32, dense: bool) {
     let (gap, ground) = match terrain.biome {
         Biome::Temperate => (TUFT_GAP, Material::Grass),
         Biome::Frozen => (TUFT_GAP_FROZEN, Material::Ice),
@@ -82,12 +89,18 @@ pub(crate) fn tall_grass(canvas: &mut Canvas, terrain: &Terrain, seed: u32) {
             }
         }
         let span = gap.1 - gap.0 + 1;
-        x += width + (gap.0 + hash / 64 % span) as i32;
+        let bare = (gap.0 + hash / 64 % span) as i32;
+        x += width
+            + if dense {
+                bare / DENSE_TUFT_DIVISOR
+            } else {
+                bare
+            };
     }
 }
 
-pub(crate) fn trees(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng) {
-    let (gap_min, gap_max) = tree_spacing(terrain.biome);
+pub(crate) fn trees(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng, dense: bool) {
+    let (gap_min, gap_max) = tree_spacing(terrain.biome, dense);
     let ground = tree_ground(terrain.biome);
     let width = canvas.width();
     let mut x = rng.range_i32(EDGE_MARGIN, EDGE_MARGIN + gap_max / 2);

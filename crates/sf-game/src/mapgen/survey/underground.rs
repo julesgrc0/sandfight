@@ -1,10 +1,17 @@
 use super::{Map, Tally, first_solid, island_columns};
+use crate::MapSize;
+use crate::mapgen::BEDROCK_ROWS;
 use sf_sim::{Material, World};
 
 pub(super) const CAVE_SEEDS: u64 = 50;
 const SEALED_MAPS_PERCENT: usize = 90;
 const MAX_SEALED_PERCENT: usize = 10;
 const GALLERY_DEPTH: i32 = 12;
+const CRUST_ROWS: i32 = 20;
+const LAYERS: usize = 3;
+const LEAST_HOLLOW_PERCENT: usize = 20;
+const LEAST_HOLLOW_PERCENT_ON_SMALL_MAPS: usize = 4;
+const MOST_HOLLOW_PERCENT: usize = 65;
 
 fn soil_top(world: &World, x: i32) -> i32 {
     (0..world.height())
@@ -60,30 +67,37 @@ fn underground_cells(world: &World) -> impl Iterator<Item = (i32, i32)> + '_ {
     })
 }
 
-pub(super) fn caves_hollow_out_the_ground_without_swallowing_it(map: &Map, _: &mut Tally) {
-    let (seed, world) = (map.seed, map.world());
-    let height = world.height();
-    let mut underground = 0usize;
-    let mut hollow = 0usize;
+pub(super) fn caves_fill_every_depth_without_swallowing_the_ground(map: &Map, _: &mut Tally) {
+    let (size, seed, world) = (map.size, map.seed, map.world());
+    let floor = world.height() - BEDROCK_ROWS;
+    let mut ground = [0usize; LAYERS];
+    let mut hollow = [0usize; LAYERS];
     for x in island_columns(world) {
-        let Some((top, _)) = first_solid(world, x) else {
+        let Some((surface, _)) = first_solid(world, x) else {
             continue;
         };
-        for y in top + 20..height - 2 {
-            underground += 1;
-            if world.material(x, y) == Material::Empty {
-                hollow += 1;
-            }
+        let top = surface + CRUST_ROWS;
+        for y in top..floor {
+            let layer = (y - top) as usize * LAYERS / (floor - top) as usize;
+            ground[layer] += 1;
+            hollow[layer] += usize::from(world.material(x, y) == Material::Empty);
         }
     }
-    assert!(
-        hollow * 1000 >= underground * 2,
-        "{seed}: {hollow} of {underground}"
-    );
-    assert!(
-        hollow * 100 <= underground * 30,
-        "{seed}: {hollow} of {underground}"
-    );
+    let least = if size == MapSize::Small {
+        LEAST_HOLLOW_PERCENT_ON_SMALL_MAPS
+    } else {
+        LEAST_HOLLOW_PERCENT
+    };
+    for (layer, (&hollow, &ground)) in hollow.iter().zip(&ground).enumerate() {
+        assert!(
+            hollow * 100 >= ground * least,
+            "{size:?} {seed} layer {layer}: {hollow} of {ground}"
+        );
+        assert!(
+            hollow * 100 <= ground * MOST_HOLLOW_PERCENT,
+            "{size:?} {seed} layer {layer}: {hollow} of {ground}"
+        );
+    }
 }
 
 pub(super) fn lava_only_fills_local_basins(map: &Map, tally: &mut Tally) {

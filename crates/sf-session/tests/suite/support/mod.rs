@@ -1,13 +1,15 @@
 #![allow(dead_code)]
 
 use sf_game::{BuildCanvas, Game, GameSettings, TickInput};
-use sf_net::{HOST, MemoryNetwork, MemoryTransport, Transport, TransportEvent};
+use sf_net::{HOST, MemoryNetwork, MemoryTransport, PeerId, Transport, TransportEvent};
 use sf_session::stress::{NetScenario, Room};
 use sf_session::{
     Beat, ClientSession, HostPhase, HostSession, Message, PROTOCOL_VERSION, Report, Run, decode,
     encode,
 };
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::rc::Rc;
 
 const NETWORK_SEED: u64 = 11;
 const HOST_SEED: u64 = 4242;
@@ -16,9 +18,58 @@ const LATENCY_MS: u32 = 30;
 const JITTER_MS: u32 = 20;
 const CONNECT_STEPS: u64 = 1200;
 
+type Relayed = Rc<RefCell<BTreeMap<u64, Beat>>>;
+
+pub struct Tapped {
+    inner: MemoryTransport,
+    relayed: Option<Relayed>,
+}
+
+impl Tapped {
+    fn record(&self, payload: &[u8]) {
+        let Some(relayed) = &self.relayed else {
+            return;
+        };
+        if let Ok(Message::Report(report)) = decode(payload) {
+            let beats = report
+                .runs
+                .iter()
+                .flat_map(|run| std::iter::repeat_n(&run.beat, usize::from(run.count)));
+            relayed
+                .borrow_mut()
+                .extend((report.first..).zip(beats.cloned()));
+        }
+    }
+}
+
+impl Transport for Tapped {
+    fn poll(&mut self, out: &mut Vec<TransportEvent>) {
+        self.inner.poll(out);
+    }
+
+    fn send(&mut self, to: PeerId, payload: &[u8]) {
+        self.record(payload);
+        self.inner.send(to, payload);
+    }
+
+    fn send_fast(&mut self, to: PeerId, payload: &[u8]) {
+        self.record(payload);
+        self.inner.send_fast(to, payload);
+    }
+
+    fn disconnect(&mut self, peer: PeerId) {
+        self.inner.disconnect(peer);
+    }
+
+    fn peers(&self) -> Vec<PeerId> {
+        self.inner.peers()
+    }
+}
+
 pub struct Table {
     pub network: MemoryNetwork,
-    pub room: Room<MemoryTransport>,
+    pub room: Room<Tapped>,
+    relayed: Relayed,
     steps: u64,
     pub now_ms: u64,
 }
@@ -26,13 +77,23 @@ pub struct Table {
 impl Table {
     pub fn connected(scenario: NetScenario, seed: u64) -> Table {
         let network = MemoryNetwork::new(seed);
-        let host = network.host();
-        let clients = (0..3).map(|_| network.join()).collect();
+        let relayed = Relayed::default();
+        let host = Tapped {
+            inner: network.host(),
+            relayed: Some(relayed.clone()),
+        };
+        let clients = (0..3)
+            .map(|_| Tapped {
+                inner: network.join(),
+                relayed: None,
+            })
+            .collect();
         let mut room = Room::new(host, clients, seed);
         room.follow(scenario);
         let mut table = Table {
             network,
             room,
+            relayed,
             steps: 0,
             now_ms: 0,
         };
@@ -43,6 +104,18 @@ impl Table {
                 return table;
             }
         }
+    }
+
+    pub fn host_played(&self) -> bool {
+        let mut writer = 0;
+        self.relayed.borrow().values().any(|beat| match beat {
+            Beat::Lead(player) => {
+                writer = *player;
+                false
+            }
+            Beat::Step(input) => writer == 0 && *input != TickInput::default(),
+            Beat::Forfeit(_) => false,
+        })
     }
 
     pub fn advance(&mut self) {

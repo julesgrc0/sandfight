@@ -17,7 +17,7 @@ use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, POWER_TIC
 use crate::unit::{Facing, Motion, Unit};
 use crate::weapon::{Aiming, WeaponKind};
 use serde::{Deserialize, Serialize};
-use sf_core::{IVec2, Rng};
+use sf_core::{Fx, IVec2, Rng};
 use sf_profile::Name;
 
 pub const AIM_STEP: i32 = 5;
@@ -45,6 +45,7 @@ pub const DIVERGENCE_CELLS: i32 = 3;
 pub const DRILL_PROGRESS_CELLS: i32 = 8;
 pub const RECENT_SHOTS: usize = 4;
 pub const SHELTER_REST_TURNS: u32 = 3;
+pub const TUNNEL_REST_TICKS: u32 = 60;
 pub const FORECAST_RETRIES: u32 = 4;
 pub const FORECAST_DELAY_TICKS: u32 = 30;
 pub const FORECAST_STEPS_PER_TICK: u32 = 40;
@@ -295,6 +296,7 @@ struct TurnState {
     job: Option<PlanJob>,
     planned: bool,
     sheltering: bool,
+    tunneling: bool,
     plan: Option<TurnPlan>,
     move_index: usize,
     verified: bool,
@@ -362,6 +364,14 @@ fn buttons_input(buttons: Buttons) -> TickInput {
         buttons,
         commands: Vec::new(),
     }
+}
+
+fn heading_buttons((dx, dy): (i32, i32)) -> Buttons {
+    let pressed = |held: bool, button: Buttons| if held { button } else { Buttons::empty() };
+    pressed(dx < 0, Buttons::LEFT)
+        | pressed(dx > 0, Buttons::RIGHT)
+        | pressed(dy < 0, Buttons::UP)
+        | pressed(dy > 0, Buttons::DOWN)
 }
 
 fn fire_input(plan: &ShotPlan, step: u32) -> TickInput {
@@ -851,7 +861,8 @@ impl Bot {
         }
         if let Some(job) = self.turn.job.take() {
             self.simulated_ticks = job.simulated_ticks;
-            self.turn.sheltering = job.shelters();
+            self.turn.tunneling = job.tunnels();
+            self.turn.sheltering = !self.turn.tunneling && job.shelters();
             let plans = job.finish();
             self.turn.plan = self.choose(game, plans);
         }
@@ -989,12 +1000,7 @@ impl Bot {
         self.state = BotState::Retreat;
         if game.drill().is_some() {
             self.turn.drill_ticks += 1;
-            let button = if self.turn.drill_ticks <= BOT_DRILL_TICKS {
-                Buttons::DOWN
-            } else {
-                Buttons::FIRE
-            };
-            return buttons_input(button);
+            return buttons_input(self.drill_buttons(game));
         }
         self.turn.retreat_ticks += 1;
         if self.turn.retreat_moves.is_none() {
@@ -1010,6 +1016,28 @@ impl Bot {
             Some(&buttons) => buttons_input(buttons),
             None => TickInput::default(),
         }
+    }
+
+    fn drill_buttons(&self, game: &Game) -> Buttons {
+        if !self.turn.tunneling {
+            return if self.turn.drill_ticks <= BOT_DRILL_TICKS {
+                Buttons::DOWN
+            } else {
+                Buttons::FIRE
+            };
+        }
+        let Some(unit) = active_unit(game) else {
+            return Buttons::empty();
+        };
+        if unit.vel.y > Fx::ZERO {
+            return Buttons::empty();
+        }
+        if game.phase_ticks_left() <= TUNNEL_REST_TICKS {
+            return Buttons::FIRE;
+        }
+        Environment::new(game, game.world())
+            .tunnel_heading(unit)
+            .map_or(Buttons::FIRE, heading_buttons)
     }
 
     fn plan_retreat(&self, game: &Game) -> Vec<Buttons> {

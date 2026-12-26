@@ -221,30 +221,20 @@ pub struct FrameInput {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
-    TogglePause,
-    Step,
     ToggleStats,
     SaveProfile,
     Zoom(f32),
     Pinch(f32),
     PanScreen(f32, f32),
     PanCells(f32, f32),
-    BrushBigger,
-    BrushSmaller,
-    Clear,
 }
 
 pub const ARROW_PAN_CELLS: f32 = 4.0;
 pub const MAX_WHEEL: f32 = 3.0;
 
-const PRESSED_COMMANDS: [(Key, Command); 7] = [
+const PRESSED_COMMANDS: [(Key, Command); 2] = [
     (Key::F3, Command::ToggleStats),
     (Key::F9, Command::SaveProfile),
-    (Key::Space, Command::TogglePause),
-    (Key::Enter, Command::Step),
-    (Key::Delete, Command::Clear),
-    (Key::PageUp, Command::BrushBigger),
-    (Key::PageDown, Command::BrushSmaller),
 ];
 
 const HELD_PANS: [(Key, Command); 4] = [
@@ -342,19 +332,6 @@ mod tests {
     }
 
     #[test]
-    fn space_toggles_pause() {
-        assert_eq!(
-            commands(&pressed(&[Key::Space]), false),
-            [Command::TogglePause]
-        );
-    }
-
-    #[test]
-    fn enter_steps() {
-        assert_eq!(commands(&pressed(&[Key::Enter]), false), [Command::Step]);
-    }
-
-    #[test]
     fn arrows_pan_while_held() {
         let input = FrameInput {
             down: vec![Key::Left, Key::Down],
@@ -408,23 +385,10 @@ mod tests {
     }
 
     #[test]
-    fn page_keys_resize_brush() {
-        assert_eq!(
-            commands(&pressed(&[Key::PageUp, Key::PageDown]), false),
-            [Command::BrushBigger, Command::BrushSmaller]
-        );
-    }
-
-    #[test]
-    fn delete_clears() {
-        assert_eq!(commands(&pressed(&[Key::Delete]), false), [Command::Clear]);
-    }
-
-    #[test]
     fn command_order_is_stable() {
         assert_eq!(
-            commands(&pressed(&[Key::Delete, Key::F3, Key::Space]), false),
-            [Command::ToggleStats, Command::TogglePause, Command::Clear]
+            commands(&pressed(&[Key::F9, Key::F3]), false),
+            [Command::ToggleStats, Command::SaveProfile]
         );
     }
 }
