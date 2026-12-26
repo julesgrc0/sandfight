@@ -206,12 +206,12 @@ Calage : un rythme exact (1/30, 1/60, 1/120 ou 1/240 s) est pris quand la durée
 
 | écran du banc | préréglage | avant | après |
 |---|---|---|---|
-| 640x360, 60 images/s | Qualité | 21,2 ; 13,6 ; 12,4 (moyenne 15,7) | 10,7 ; 12,8 ; 11,9 (moyenne 11,8, soit -25 %) |
-| 640x360, 60 images/s | Équilibré | 10,7 ; 10,4 ; 10,7 | 10,3 ; 10,4 ; 9,6 |
-| 1280x720, 46 à 56 images/s | Qualité | 19,8 ; 20,1 ; 21,0 | 22,3 ; 21,5 ; 21,3 |
-| 1280x720, 49 à 53 images/s | Équilibré | 11,5 ; 12,5 ; 11,4 | 11,7 ; 12,6 ; 10,9 |
+| 640x360, 60 images/s | Qualité | 21,6 ; 16,8 ; 23,4 (moyenne 20,6) | 11,1 ; 14,1 ; 11,4 (moyenne 12,2, soit -41 %) |
+| 640x360, 60 images/s | Équilibré | 10,3 ; 10,2 ; 10,3 | 10,7 ; 10,6 ; 9,9 |
+| 1280x720, 51 à 58 images/s | Qualité | 20,8 ; 18,8 ; 19,5 (moyenne 19,7) | 14,1 ; 13,4 ; 18,8 (moyenne 15,4, soit -22 %) |
+| 1280x720, 51 à 55 images/s | Équilibré | 10,2 ; 11,0 ; 11,4 | 11,3 ; 11,4 ; 11,6 |
 
-En 1280x720, le rendu logiciel du banc ne tient pas 60 images/s : aucun rythme n'est reconnu et le calage reste inactif. En Qualité avant calage, le recul dépend de la phase de l'accumulateur au début de la partie, entre 0 et 16,7 ms (3,0 à 11,1 ms sur ces passages) ; après, il reste entre 0,7 et 2,6 ms.
+En 1280x720, le rendu logiciel du banc ne tient pas 60 images/s : le rythme n'est reconnu que par moments et le gain varie d'un passage à l'autre. En Qualité avant calage, le recul dépend de la phase de l'accumulateur au début de la partie, entre 0 et 16,7 ms (6,6 à 13,4 ms en 640x360 sur ces passages) ; après, il reste entre 0,9 et 1,8 ms en 640x360 et entre 2,8 et 7,4 ms en 1280x720. En Équilibré, sans interpolation, l'écart reste dans la dispersion du banc.
 
 La mesure s'arrête à la fin du dessin : elle ne voit ni la composition du navigateur, ni l'affichage, ni la dalle. Pour le mesurer sur un Mac ou un téléphone :
 
