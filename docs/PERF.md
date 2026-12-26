@@ -344,8 +344,8 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | Report d'un tick, sans entrée / avec bouton et commande | 14 / 16 octets | indicatif |
 | Resync Immense, partie neuve / après 10 s de jeu | 125 / 1 555 octets (473 213 / 475 030 en entier) | indicatif |
 | Connexion d'un hôte et de deux joueurs en local | 1,26 s | indicatif |
-| sandfight.wasm | 1 813 835 octets | mesuré |
-| sandfight.js et sandfight.wasm, gzip | 807 644 octets | 815 720 octets (`docs/perf-budgets.json`, +1 % toléré) |
+| sandfight.wasm | 1 814 136 octets | mesuré |
+| sandfight.js et sandfight.wasm, gzip | 808 123 octets | 816 204 octets (`docs/perf-budgets.json`, +1 % toléré) |
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
 ### Réglages graphiques et banc natif
@@ -406,6 +406,8 @@ Variante retenue sur la base c16df83 (avec le tutoriel). La taille est celle de 
 | gzip | 970 698 octets | 807 644 octets |
 | sandfight.wasm | 2 205 523 octets | 1 813 835 octets |
 | image, médiane | 0,91 à 0,93 ms | 0,93 à 0,95 ms |
+
+Avec la mesure du geste, le calage, la lecture sur événement et les sons à la demande : 808 123 octets en gzip, 1 814 136 octets de wasm.
 
 Retraits essayés, chacun de moins de 5 Ko : emmalloc 2,7 Ko et réglages décodés par une seule voie serde 0,7 Ko, abandonnés ; options gestes, PNG et TTF 1,3 Ko, dont seuls PNG et TTF sont retirés.
 
