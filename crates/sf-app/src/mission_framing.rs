@@ -173,8 +173,11 @@ mod tests {
     use crate::stage_camera::{chosen_room, core_of};
     use crate::widget_style::border;
     use sf_assets::{Catalog, Font, SpriteId};
+    use sf_game::Unit;
     use sf_game::WeaponKind;
     use sf_game::tutorial::MarkKind;
+
+    const LABEL_GAP: i32 = 2;
 
     #[test]
     fn every_mission_keeps_its_core_in_sight_when_it_fits() {
@@ -239,20 +242,56 @@ mod tests {
         assert!(hidden.is_empty(), "{}: {hidden:#?}", hidden.len());
     }
 
-    #[test]
-    fn target_marks_leave_the_health_of_every_target_readable() {
+    struct Framed<'a> {
+        screen: (i32, i32),
+        scale: i32,
+        touched: bool,
+        weapon: WeaponKind,
+        course: &'a Course,
+        framing: &'a MissionFraming,
+        camera: &'a Camera,
+        font: &'a Font,
+        catalog: &'a Catalog,
+    }
+
+    impl Framed<'_> {
+        fn health_label(&self, unit: &Unit, lifted: bool) -> Rect {
+            let sprite = self.catalog.sprite(SpriteId::UnitIdle);
+            let (width, height) = (sprite.width as i32, sprite.height as i32);
+            let canopy = self.catalog.sprite(SpriteId::Parachute).height as i32;
+            let zoom = self.camera.zoom;
+            let body = unit.rect();
+            let center_x = (body.min_x + body.max_x + 1) / 2;
+            let origin = self
+                .camera
+                .cell_to_screen((center_x - width / 2, body.max_y + 1 - height), self.screen);
+            let written = unit
+                .hp
+                .to_string()
+                .chars()
+                .map(|ch| self.font.advance(ch) as i32)
+                .sum::<i32>();
+            outlined(
+                hp_label_rect(
+                    origin,
+                    (width as f32 * zoom).round() as i32,
+                    lifted.then_some(origin.1 - (canopy as f32 * zoom).round() as i32),
+                    (written * self.scale, self.font.height() as i32 * self.scale),
+                    zoom.round() as i32,
+                ),
+                self.scale,
+            )
+        }
+    }
+
+    fn on_every_framed_mission(mut visit: impl FnMut(Framed)) {
         let font = Font::load();
         let catalog = Catalog::load();
-        let sprite = catalog.sprite(SpriteId::UnitIdle);
-        let (sprite_width, sprite_height) = (sprite.width as i32, sprite.height as i32);
-        let canopy = catalog.sprite(SpriteId::Parachute).height as i32;
         let (keys, names, pad) = (
             Bindings::default(),
             KeyNames::default(),
             PadBindings::default(),
         );
-        let mut checked = 0;
-        let mut crossed = Vec::new();
         for (screen, coarse) in TEST_SCREENS {
             let scale = ui_scale(screen, coarse);
             let measure =
@@ -275,14 +314,6 @@ mod tests {
                 };
                 for weapon in WeaponKind::ALL {
                     let course = Course::new(weapon);
-                    if !course
-                        .mission()
-                        .steps
-                        .iter()
-                        .any(|step| matches!(step.goal, Goal::Destroy | Goal::See(_, None)))
-                    {
-                        continue;
-                    }
                     let base = SafeScreen::new(screen, Insets::default(), scale);
                     let framing = mission_framing(base, &course, touch, &controls, &text);
                     let view = framing.view;
@@ -290,94 +321,137 @@ mod tests {
                     let mut camera = Camera::at(view.level as f32, view.center);
                     let reach = view.reach(grid, camera.zoom);
                     keep_in_view(&mut camera, reach, screen, true);
-                    let zoom = camera.zoom;
-                    let gap = zoom.round() as i32;
-                    let taken: Vec<Rect> = [Some(framing.panel.frame), framing.panel.pause]
-                        .into_iter()
-                        .flatten()
-                        .collect();
-                    let pupil = course.pupil().id;
-                    let marks = course.marks();
-                    let aimed: Vec<_> = course
-                        .game()
-                        .units()
-                        .iter()
-                        .filter(|unit| unit.id != pupil && unit.alive)
-                        .filter(|unit| {
-                            marks.is_empty()
-                                || marks.iter().any(|mark| {
-                                    mark.kind == MarkKind::Target && mark.area == unit.rect()
-                                })
-                        })
-                        .collect();
-                    let canopy_rise = (canopy as f32 * zoom).round() as i32;
-                    for lifted in [false, true] {
-                        let mut labels = Vec::new();
-                        let mut frames = Vec::new();
-                        for unit in &aimed {
-                            let body = unit.rect();
-                            let center_x = (body.min_x + body.max_x + 1) / 2;
-                            let origin = camera.cell_to_screen(
-                                (center_x - sprite_width / 2, body.max_y + 1 - sprite_height),
-                                screen,
-                            );
-                            let number = unit.hp.to_string();
-                            let size = (measure(&number), font.height() as i32 * scale);
-                            let label = outlined(
-                                hp_label_rect(
-                                    origin,
-                                    (sprite_width as f32 * zoom).round() as i32,
-                                    lifted.then_some(origin.1 - canopy_rise),
-                                    size,
-                                    gap,
-                                ),
-                                scale,
-                            );
-                            let rect = mark_rect(&camera, screen, body, MARK_MARGIN);
-                            labels.push(label);
-                            frames.push(target_frame(&rect, &[label], border(scale)));
-                        }
-                        let groups = shared_frames(frames, MARK_ICON * scale);
-                        for label in &labels {
-                            checked += 1;
-                            let holding = groups
-                                .iter()
-                                .filter(|group| {
-                                    label.x >= group.x + border(scale)
-                                        && label.y >= group.y + border(scale)
-                                        && label.x + label.w <= group.x + group.w - border(scale)
-                                        && label.y + label.h <= group.y + group.h - border(scale)
-                                })
-                                .count();
-                            let reaching = groups
-                                .iter()
-                                .filter(|group| group.intersects(label))
-                                .count();
-                            let touched = groups.iter().any(|group| {
-                                let slot = mark_slot(
-                                    group,
-                                    &taken,
-                                    &framing.safe.area,
-                                    MARK_ICON * scale,
-                                    MARK_GAP * scale,
-                                );
-                                (-BOB * scale..=BOB * scale)
-                                    .any(|bob| slot.shifted(0, bob).intersects(label))
-                            });
-                            if holding != 1 || reaching != 1 || touched {
-                                crossed.push((
-                                    screen,
-                                    touch.is_some(),
-                                    weapon,
-                                    *label,
-                                    groups.clone(),
-                                ));
-                            }
-                        }
-                    }
+                    visit(Framed {
+                        screen,
+                        scale,
+                        touched: touch.is_some(),
+                        weapon,
+                        course: &course,
+                        framing: &framing,
+                        camera: &camera,
+                        font: &font,
+                        catalog: &catalog,
+                    });
                 }
             }
         }
+    }
+
+    #[test]
+    fn health_labels_of_every_mission_read_apart() {
+        let mut checked = 0;
+        let mut joined = Vec::new();
+        on_every_framed_mission(|framed| {
+            let labels: Vec<Rect> = framed
+                .course
+                .game()
+                .units()
+                .iter()
+                .filter(|unit| unit.alive)
+                .map(|unit| framed.health_label(unit, false))
+                .collect();
+            for (index, label) in labels.iter().enumerate() {
+                for other in &labels[index + 1..] {
+                    checked += 1;
+                    if outlined(*label, LABEL_GAP * framed.scale).intersects(other) {
+                        joined.push((
+                            framed.screen,
+                            framed.touched,
+                            framed.weapon,
+                            framed.camera.zoom,
+                            *label,
+                            *other,
+                        ));
+                    }
+                }
+            }
+        });
+        assert!(checked > 300, "{checked}");
+        assert!(joined.is_empty(), "{}: {joined:?}", joined.len());
+    }
+
+    #[test]
+    fn target_marks_leave_the_health_of_every_target_readable() {
+        let mut checked = 0;
+        let mut crossed = Vec::new();
+        on_every_framed_mission(|framed| {
+            let (screen, scale, course, camera) =
+                (framed.screen, framed.scale, framed.course, framed.camera);
+            let framing = framed.framing;
+            if !course
+                .mission()
+                .steps
+                .iter()
+                .any(|step| matches!(step.goal, Goal::Destroy | Goal::See(_, None)))
+            {
+                return;
+            }
+            let taken: Vec<Rect> = [Some(framing.panel.frame), framing.panel.pause]
+                .into_iter()
+                .flatten()
+                .collect();
+            let pupil = course.pupil().id;
+            let marks = course.marks();
+            let aimed: Vec<_> = course
+                .game()
+                .units()
+                .iter()
+                .filter(|unit| unit.id != pupil && unit.alive)
+                .filter(|unit| {
+                    marks.is_empty()
+                        || marks
+                            .iter()
+                            .any(|mark| mark.kind == MarkKind::Target && mark.area == unit.rect())
+                })
+                .collect();
+            for lifted in [false, true] {
+                let mut labels = Vec::new();
+                let mut frames = Vec::new();
+                for unit in &aimed {
+                    let label = framed.health_label(unit, lifted);
+                    let rect = mark_rect(camera, screen, unit.rect(), MARK_MARGIN);
+                    labels.push(label);
+                    frames.push(target_frame(&rect, &[label], border(scale)));
+                }
+                let groups = shared_frames(frames, MARK_ICON * scale);
+                for label in &labels {
+                    checked += 1;
+                    let holding = groups
+                        .iter()
+                        .filter(|group| {
+                            label.x >= group.x + border(scale)
+                                && label.y >= group.y + border(scale)
+                                && label.x + label.w <= group.x + group.w - border(scale)
+                                && label.y + label.h <= group.y + group.h - border(scale)
+                        })
+                        .count();
+                    let reaching = groups
+                        .iter()
+                        .filter(|group| group.intersects(label))
+                        .count();
+                    let touched = groups.iter().any(|group| {
+                        let slot = mark_slot(
+                            group,
+                            &taken,
+                            &framing.safe.area,
+                            MARK_ICON * scale,
+                            MARK_GAP * scale,
+                        );
+                        (-BOB * scale..=BOB * scale)
+                            .any(|bob| slot.shifted(0, bob).intersects(label))
+                    });
+                    if holding != 1 || reaching != 1 || touched {
+                        crossed.push((
+                            screen,
+                            framed.touched,
+                            framed.weapon,
+                            *label,
+                            groups.clone(),
+                        ));
+                    }
+                }
+            }
+        });
         assert!(checked > 300, "{checked}");
         assert!(crossed.is_empty(), "{}: {crossed:#?}", crossed.len());
     }
