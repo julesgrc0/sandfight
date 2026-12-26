@@ -1,10 +1,11 @@
+use crate::fast_lane::{FastFlight, FastPacket};
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
 const MTU: usize = 1191;
-const PACKET_HEADER: usize = 12;
-const CHUNK_HEADER: usize = 16;
-const MAX_CHUNK: usize = MTU - PACKET_HEADER - CHUNK_HEADER;
+pub(crate) const PACKET_HEADER: usize = 12;
+pub(crate) const CHUNK_HEADER: usize = 16;
+pub(crate) const MAX_CHUNK: usize = MTU - PACKET_HEADER - CHUNK_HEADER;
 const GAP_SIZE: usize = 4;
 const MAX_GAPS: usize = (MTU - PACKET_HEADER - CHUNK_HEADER) / GAP_SIZE;
 const MIN_RTO_US: u64 = 1_000_000;
@@ -87,7 +88,14 @@ impl Bundle {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct Outgoing {
+    pub(crate) data: Vec<DataPacket>,
+    pub(crate) fast: Vec<FastPacket>,
+}
+
 pub(crate) struct Sender {
+    fast: FastFlight,
     pending: VecDeque<Fragment>,
     flight: VecDeque<Chunk>,
     acked_next: u64,
@@ -109,6 +117,7 @@ pub(crate) struct Sender {
 impl Sender {
     pub(crate) fn new() -> Sender {
         Sender {
+            fast: FastFlight::default(),
             pending: VecDeque::new(),
             flight: VecDeque::new(),
             acked_next: 0,
@@ -132,7 +141,7 @@ impl Sender {
         self.armed.take()
     }
 
-    pub(crate) fn send(&mut self, now: u64, message: &[u8]) -> Vec<DataPacket> {
+    pub(crate) fn send(&mut self, now: u64, message: &[u8]) -> Outgoing {
         let mut pieces = message.chunks(MAX_CHUNK).peekable();
         while let Some(piece) = pieces.next() {
             self.pending.push_back(Fragment {
@@ -140,20 +149,64 @@ impl Sender {
                 ends_message: pieces.peek().is_none(),
             });
         }
-        let mut out = Vec::new();
-        self.send_pending(now, &mut out);
+        let mut out = Outgoing::default();
+        self.send_pending(now, &mut out.data);
         out
     }
 
-    pub(crate) fn on_timeout(&mut self, now: u64, generation: u64) -> Vec<DataPacket> {
-        let mut out = Vec::new();
+    pub(crate) fn send_once(&mut self, now: u64, payload: &[u8]) -> Outgoing {
+        self.fast.queue(payload);
+        let mut out = Outgoing::default();
+        self.release_fast(now, &mut out.fast);
+        out
+    }
+
+    pub(crate) fn on_fast_ack(&mut self, now: u64, sent_at: u64, upto: u64) -> Outgoing {
+        let mut out = Outgoing::default();
+        self.observe_round_trip(now - sent_at);
+        let acked = self.fast.acknowledge(upto);
+        if acked == 0 {
+            return out;
+        }
+        if self.unacked == 0 {
+            self.restart_timer(now);
+        }
+        self.grow_window(acked);
+        self.release_fast(now, &mut out.fast);
+        self.send_pending(now, &mut out.data);
+        out
+    }
+
+    fn release_fast(&mut self, now: u64, out: &mut Vec<FastPacket>) {
+        while let Some(bytes) = self.fast.next_size()
+            && self.has_room(bytes)
+        {
+            out.extend(self.fast.launch(now));
+        }
+        if !self.fast.is_empty() && self.running.is_none() {
+            self.start_timer(now);
+        }
+    }
+
+    fn has_room(&self, bytes: usize) -> bool {
+        let in_flight = self.flight_bytes + self.fast.bytes();
+        in_flight == 0 || in_flight + bytes <= self.window
+    }
+
+    fn awaits_acks(&self) -> bool {
+        self.unacked > 0 || !self.fast.is_empty()
+    }
+
+    pub(crate) fn on_timeout(&mut self, now: u64, generation: u64) -> Outgoing {
+        let mut out = Outgoing::default();
         if self.running != Some(generation) {
             return out;
         }
         self.running = None;
-        if self.unacked == 0 {
+        if !self.awaits_acks() {
             return out;
         }
+        self.fast.abandon();
         self.timeout_us = (self.timeout_us * 2).min(MAX_RTO_US);
         self.slow_start_threshold = (self.window / 2).max(MIN_SSTHRESH);
         self.window = MTU;
@@ -174,13 +227,17 @@ impl Sender {
             self.marked -= 1;
             bundle.push(tsn, chunk.fragment.clone());
         }
-        bundle.flush(&mut out);
-        self.start_timer(now);
+        bundle.flush(&mut out.data);
+        self.release_fast(now, &mut out.fast);
+        self.send_pending(now, &mut out.data);
+        if self.awaits_acks() && self.running.is_none() {
+            self.start_timer(now);
+        }
         out
     }
 
-    pub(crate) fn on_sack(&mut self, now: u64, sack: &Sack) -> Vec<DataPacket> {
-        let mut out = Vec::new();
+    pub(crate) fn on_sack(&mut self, now: u64, sack: &Sack) -> Outgoing {
+        let mut out = Outgoing::default();
         if sack.next < self.acked_next {
             return out;
         }
@@ -221,20 +278,17 @@ impl Sender {
             }
         }
         if advanced {
-            if self.unacked == 0 {
-                self.stop_timer();
-            } else {
-                self.start_timer(now);
-            }
+            self.restart_timer(now);
             self.grow_window(acked_bytes);
         }
         let retransmit_fast = self.count_misses(advanced, highest, next_tsn);
-        self.send_marked(&mut out);
-        self.send_pending(now, &mut out);
+        self.send_marked(&mut out.data);
+        self.release_fast(now, &mut out.fast);
+        self.send_pending(now, &mut out.data);
         if retransmit_fast {
-            self.send_fast(&mut out);
+            self.send_fast(&mut out.data);
         }
-        if self.unacked > 0 && self.running.is_none() {
+        if self.awaits_acks() && self.running.is_none() {
             self.start_timer(now);
         }
         out
@@ -253,7 +307,11 @@ impl Sender {
             return;
         }
         self.measure_from = next_tsn;
-        let sample = (now - sent_at) as f64;
+        self.observe_round_trip(now - sent_at);
+    }
+
+    pub(crate) fn observe_round_trip(&mut self, elapsed: u64) {
+        let sample = elapsed as f64;
         let (smoothed, variation) = match self.round_trip {
             None => (sample, sample / 2.0),
             Some((smoothed, variation)) => (
@@ -271,13 +329,17 @@ impl Sender {
         self.armed = Some((now + self.timeout_us, self.generation));
     }
 
-    fn stop_timer(&mut self) {
-        self.running = None;
-        self.armed = None;
+    fn restart_timer(&mut self, now: u64) {
+        if self.awaits_acks() {
+            self.start_timer(now);
+        } else {
+            self.running = None;
+            self.armed = None;
+        }
     }
 
     fn grow_window(&mut self, acked_bytes: usize) {
-        let waiting = !self.pending.is_empty();
+        let waiting = !self.pending.is_empty() || self.fast.is_waiting();
         if self.window <= self.slow_start_threshold {
             if waiting && self.recovery_exit.is_none() {
                 self.window += acked_bytes.min(self.window);
@@ -349,7 +411,7 @@ impl Sender {
         }
         while let Some(fragment) = self.pending.front() {
             let bytes = fragment.data.len();
-            if self.flight_bytes > 0 && self.flight_bytes + bytes > self.window {
+            if !self.has_room(bytes) {
                 break;
             }
             let Some(fragment) = self.pending.pop_front() else {
@@ -488,6 +550,7 @@ mod tests {
             },
         );
         let numbers: Vec<u64> = sent
+            .data
             .iter()
             .flat_map(|packet| packet.chunks.iter().map(|(tsn, _)| *tsn))
             .collect();

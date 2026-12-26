@@ -1,8 +1,7 @@
-use crate::support::Rig;
+use crate::support::{Checksums, Rig};
 use sf_game::mapgen::generate_scene;
-use sf_game::{Buttons, GameSettings, MapSize, TerrainMode, TickInput};
+use sf_game::{Buttons, Command, GameSettings, MapSize, TerrainMode, TickInput};
 use sf_session::{ClientPhase, HostPhase};
-use std::collections::HashMap;
 
 const SAMPLE_INTERVAL: u64 = 30;
 
@@ -96,7 +95,8 @@ fn generated_matches_stay_in_lockstep() {
     rig.network.set_latency(40, 20);
     rig.host.start_build(rig.now);
     rig.pump(1000);
-    let mut host_checksums: HashMap<u64, u64> = HashMap::new();
+    let mut checksums = Checksums::default();
+    let mut compared = 0;
     let mut counter = 0u32;
     for _ in 0..1500 {
         rig.play_scripted(1, |_, _| {
@@ -111,19 +111,9 @@ fn generated_matches_stay_in_lockstep() {
                 commands: Vec::new(),
             }
         });
-        let game = rig.host.game().expect("host game");
-        if game.tick().is_multiple_of(SAMPLE_INTERVAL) {
-            host_checksums.insert(game.tick(), game.checksum());
-        }
-        for client in &rig.clients {
-            let game = client.game().expect("client game");
-            if game.tick().is_multiple_of(SAMPLE_INTERVAL)
-                && let Some(expected) = host_checksums.get(&game.tick())
-            {
-                assert_eq!(game.checksum(), *expected, "tick {}", game.tick());
-            }
-        }
+        compared += checksums.compare(&rig, SAMPLE_INTERVAL);
     }
+    assert!(compared >= 20, "{compared}");
     assert_eq!(rig.host.desynced_peers(), 0);
 }
 
@@ -146,4 +136,49 @@ fn the_lobby_seed_decides_the_map() {
     }
     let client = rig.clients[0].game().expect("client game");
     assert_eq!(client.world().checksum(), expected);
+}
+
+#[test]
+fn a_gap_left_in_the_lobby_does_not_shift_the_players() {
+    for terrain in [TerrainMode::Generated, TerrainMode::Drawn] {
+        let mut rig = Rig::new(GameSettings {
+            terrain,
+            ..settings()
+        });
+        for index in 0..3 {
+            rig.add_client(&format!("Joueur{index}"));
+            rig.pump(300);
+        }
+        rig.network.sever(1);
+        rig.pump(300);
+        rig.muted.push(0);
+        rig.host.start_build(rig.now);
+        rig.pump(200);
+        rig.host.submit_zone();
+        for client in &mut rig.clients[1..] {
+            client.submit_zone();
+        }
+        rig.pump(1000);
+        for (client, index) in rig.clients[1..].iter().zip(1u8..) {
+            assert_eq!(client.index(), Some(index), "{terrain:?}");
+            assert_eq!(client.players(), rig.host.players(), "{terrain:?}");
+        }
+        let mut controlled = [false; 2];
+        for _ in 0..6000 {
+            if let Some(peer) = rig.controller() {
+                rig.give(
+                    peer,
+                    TickInput {
+                        buttons: Buttons::empty(),
+                        commands: vec![Command::SkipTurn],
+                    },
+                );
+            }
+            rig.tick();
+            for (seen, client) in controlled.iter_mut().zip(&rig.clients[1..]) {
+                *seen |= client.controls();
+            }
+        }
+        assert_eq!(controlled, [true, true], "{terrain:?}");
+    }
 }

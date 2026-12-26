@@ -11,8 +11,8 @@ use crate::scenery::{
     PlaneSpot, Scenery, SceneryConfig, SceneryInput, open_sea_level, open_sea_runs,
 };
 use crate::scenery_view::{SceneryMapping, SceneryView};
+use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::theme::theme;
-use crate::ui::rgba_texture;
 use crate::weather::{Weather, WeatherKind};
 use raylib::prelude::*;
 use sf_assets::look::styled;
@@ -133,18 +133,19 @@ pub fn advance_home(
     events
 }
 
-struct HomeSprites {
-    textures: Vec<Vec<Vec<Texture2D>>>,
+#[derive(Default)]
+pub(crate) struct HomeSprites {
+    sprites: Vec<Vec<Vec<Sprite>>>,
 }
 
 impl HomeSprites {
-    fn load(
-        rl: &mut RaylibHandle,
-        thread: &RaylibThread,
+    pub(crate) fn load(
+        &self,
+        atlas: &mut SpriteAtlas,
         look: Look,
         catalog: &Catalog,
     ) -> HomeSprites {
-        let mut textures = Vec::new();
+        let mut sprites = Vec::new();
         for id in SpriteId::ALL {
             let mut per_team = Vec::new();
             if scene::SPRITES.contains(&id) {
@@ -154,46 +155,40 @@ impl HomeSprites {
                 } else {
                     &Team::ALL[..1]
                 };
-                for team in teams {
+                for (index, team) in teams.iter().enumerate() {
+                    let old = self
+                        .sprites
+                        .get(id as usize)
+                        .and_then(|per_team| per_team.get(index));
                     let frames = (0..sprite.frames.len())
                         .map(|frame| {
-                            rgba_texture(
-                                rl,
-                                thread,
-                                &styled(catalog, id, frame, *team, look.sprites()),
-                            )
+                            let image = styled(catalog, id, frame, *team, look.sprites());
+                            atlas.store(old.and_then(|frames| frames.get(frame)), &image)
                         })
                         .collect();
                     per_team.push(frames);
                 }
             }
-            textures.push(per_team);
+            sprites.push(per_team);
         }
-        HomeSprites { textures }
+        HomeSprites { sprites }
     }
 
     fn draw(&self, d: &mut impl RaylibDraw, cover: &Cover, item: &Placed) {
-        let per_team = &self.textures[item.id as usize];
+        let per_team = &self.sprites[item.id as usize];
         if per_team.is_empty() {
             return;
         }
         let frames = &per_team[item.team.min(per_team.len() - 1)];
-        let texture = &frames[item.frame % frames.len()];
-        let (width, height) = (texture.width as f32, texture.height as f32);
+        let sprite = &frames[item.frame % frames.len()];
         let at = cover.cell(item.x, item.y);
-        d.draw_texture_pro(
-            texture,
-            Rectangle::new(0.0, 0.0, if item.mirrored { -width } else { width }, height),
-            Rectangle::new(
-                at.0 as f32,
-                at.1 as f32,
-                width * cover.scale as f32,
-                height * cover.scale as f32,
-            ),
-            Vector2::zero(),
-            0.0,
-            Color::WHITE,
+        let dest = Rectangle::new(
+            at.0 as f32,
+            at.1 as f32,
+            (sprite.width() * cover.scale) as f32,
+            (sprite.height() * cover.scale) as f32,
         );
+        sprite.draw(d, dest, item.mirrored, Color::WHITE);
     }
 }
 
@@ -271,6 +266,7 @@ impl Backdrop {
     pub fn new(
         rl: &mut RaylibHandle,
         thread: &RaylibThread,
+        atlas: &mut SpriteAtlas,
         seed: u64,
         theme: Theme,
         catalog: &Catalog,
@@ -281,8 +277,8 @@ impl Backdrop {
         let decor = scene::decor_plan(home_look(theme).sprites(), seed, &home);
         let scenery_level = ParticleLevel::Normal;
         let scenery = home_scenery(&home, seed, theme, scenery_level);
-        let mut scenery_view = SceneryView::load(rl, thread, catalog.clone());
-        scenery_view.set_seed(rl, thread, seed);
+        let mut scenery_view = SceneryView::load(atlas, catalog.clone());
+        scenery_view.set_seed(atlas, seed);
         Backdrop {
             home,
             scenery,
@@ -293,7 +289,7 @@ impl Backdrop {
             weather_level: ParticleLevel::Normal,
             particles: Particles::new(seed as u32 | 1),
             view,
-            sprites: HomeSprites::load(rl, thread, home_look(theme), catalog),
+            sprites: HomeSprites::default().load(atlas, home_look(theme), catalog),
             theme,
             seed,
             accumulator: 0.0,
@@ -306,14 +302,9 @@ impl Backdrop {
         }
     }
 
-    pub fn reload_sprites(
-        &mut self,
-        rl: &mut RaylibHandle,
-        thread: &RaylibThread,
-        catalog: &Catalog,
-    ) {
-        self.sprites = HomeSprites::load(rl, thread, home_look(self.theme), catalog);
-        self.scenery_view.reload(rl, thread, catalog.clone());
+    pub fn reload_sprites(&mut self, atlas: &mut SpriteAtlas, catalog: &Catalog) {
+        self.sprites = self.sprites.load(atlas, home_look(self.theme), catalog);
+        self.scenery_view.reload(atlas, catalog.clone());
     }
 
     fn rebuild_home(&mut self, seed: u64, theme: Theme) {
@@ -353,6 +344,7 @@ impl Backdrop {
         &mut self,
         rl: &mut RaylibHandle,
         thread: &RaylibThread,
+        atlas: &mut SpriteAtlas,
         frame_seconds: f32,
         animated: bool,
         economy: bool,
@@ -396,7 +388,7 @@ impl Backdrop {
                 WEATHER_DENSITY,
             );
         }
-        self.advance_scenery(rl, thread, frame_seconds, level, &events);
+        self.advance_scenery(atlas, frame_seconds, level, &events);
         self.view
             .sync(rl, thread, &mut self.home.world, frame_seconds);
         if let Some(started) = started {
@@ -406,8 +398,7 @@ impl Backdrop {
 
     fn advance_scenery(
         &mut self,
-        rl: &mut RaylibHandle,
-        thread: &RaylibThread,
+        atlas: &mut SpriteAtlas,
         frame_seconds: f32,
         level: ParticleLevel,
         events: &Events,
@@ -415,7 +406,7 @@ impl Backdrop {
         let look = home_look(self.theme);
         self.scenery_level = level;
         self.scenery_view
-            .set_look(rl, thread, look.sprites(), look.water());
+            .set_look(atlas, look.sprites(), look.water());
         let blasts: Vec<(f32, f32)> = events
             .blasts
             .iter()

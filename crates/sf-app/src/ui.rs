@@ -1,4 +1,3 @@
-use crate::atlas::{ATLAS_KEY, FIRST_CHAR, font_atlas, to_png};
 use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_RADIUS, MIN_RADIUS};
 use crate::fit::{FittedText, fit_text};
@@ -24,6 +23,7 @@ use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_p
 use crate::setup::{
     LocalSetup, MISSING_CODE_HINT, RULE_FIELDS, SetupAction, SetupTab, WAITING_PLAYER_HINT,
 };
+use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::stats::{FrameBars, HISTORY};
 use crate::theme::{raygui_color, theme};
 use crate::widget_style::{
@@ -31,7 +31,7 @@ use crate::widget_style::{
 };
 use crate::zoom_sensitivity::{ZoomSensitivity, knob_side, slider_parts};
 use raylib::prelude::*;
-use sf_assets::{Font as PixelFont, Icon, IconSet, Rgba, RgbaImage};
+use sf_assets::{Icon, IconSet, Rgba, RgbaImage};
 use sf_game::TerrainMode;
 use sf_profile::Name;
 use sf_sim::{Material, World, cell_rgba};
@@ -61,9 +61,9 @@ const WIDEST_VALUE: &str = "88";
 
 pub struct UiResources {
     font: Font,
-    icons: Vec<Texture2D>,
+    icons: Vec<Sprite>,
     swatches: Vec<(Material, Color)>,
-    samples: Vec<(Material, Texture2D)>,
+    samples: Vec<(Material, Sprite)>,
     styled_scale: i32,
     coarse: bool,
     reveal: Reveal,
@@ -142,20 +142,6 @@ pub(crate) fn paint_card(d: &mut impl RaylibDraw, rect: &ViewRect, scale: i32, a
         (rect.h - 2 * edge).max(0),
         tint(colors.panel),
     );
-}
-
-pub(crate) fn rgba_texture(
-    rl: &mut RaylibHandle,
-    thread: &RaylibThread,
-    image: &RgbaImage,
-) -> Texture2D {
-    let blank = Image::gen_image_color(image.width as i32, image.height as i32, Color::BLANK);
-    let mut texture = rl.load_texture_from_image(thread, &blank).expect("texture");
-    texture
-        .update_texture(&image.pixels)
-        .expect("update_texture");
-    texture.set_texture_filter(thread, TextureFilter::TEXTURE_FILTER_POINT);
-    texture
 }
 
 fn material_swatch(material: Material) -> Color {
@@ -272,28 +258,30 @@ pub fn overlay_lines(
     lines
 }
 
+pub(crate) fn load_icons(atlas: &mut SpriteAtlas) -> Vec<Sprite> {
+    let white = Rgba::hex(0xffffff);
+    let set = IconSet::load();
+    Icon::ALL
+        .iter()
+        .map(|icon| atlas.insert(&set.render(*icon, white)))
+        .collect()
+}
+
+pub(crate) fn load_samples(atlas: &mut SpriteAtlas) -> Vec<(Material, Sprite)> {
+    Material::paintable()
+        .map(|element| (element, atlas.insert(&sample_image(element))))
+        .collect()
+}
+
 impl UiResources {
-    pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> Self {
-        let atlas = font_atlas(&PixelFont::load());
-        let image = Image::load_image_from_mem(".png", &to_png(&atlas.image)).expect("atlas png");
-        let font = rl
-            .load_font_from_image(thread, &image, color(ATLAS_KEY), FIRST_CHAR as i32)
-            .expect("pixel font");
-        font.texture()
-            .set_texture_filter(thread, TextureFilter::TEXTURE_FILTER_POINT);
+    pub fn load(rl: &mut RaylibHandle, font: Font, atlas: &mut SpriteAtlas) -> Self {
         apply_style(rl, &font);
-        let white = Rgba::hex(0xffffff);
-        let set = IconSet::load();
-        let icons = Icon::ALL
-            .iter()
-            .map(|icon| rgba_texture(rl, thread, &set.render(*icon, white)))
-            .collect();
+        atlas.share_with_shapes();
+        let icons = load_icons(atlas);
         let swatches = Material::paintable()
             .map(|material| (material, material_swatch(material)))
             .collect();
-        let samples = Material::paintable()
-            .map(|element| (element, rgba_texture(rl, thread, &sample_image(element))))
-            .collect();
+        let samples = load_samples(atlas);
         Self {
             font,
             icons,
@@ -396,7 +384,7 @@ impl UiResources {
     ) {
         let scale = self.scale();
         if let Some(icon) = icon {
-            let side = self.icons[icon as usize].width * scale;
+            let side = self.icons[icon as usize].width() * scale;
             let slot = if label.is_empty() {
                 *body
             } else {
@@ -412,7 +400,7 @@ impl UiResources {
         if !label.is_empty() {
             let mut inset = self.metrics(scale).text_pad() * scale;
             if let Some(icon) = icon {
-                inset = inset.max(6 * scale + self.icons[icon as usize].width * scale);
+                inset = inset.max(6 * scale + self.icons[icon as usize].width() * scale);
             }
             let text_area = ViewRect {
                 x: body.x + inset,
@@ -654,13 +642,12 @@ impl UiResources {
         tint: Rgba,
         scale: i32,
     ) {
-        let texture = &self.icons[icon as usize];
-        let side = texture.width * scale;
+        let sprite = &self.icons[icon as usize];
         let position = Vector2::new(
-            (rect.x + (rect.w - side) / 2) as f32,
-            (rect.y + (rect.h - texture.height * scale) / 2) as f32,
+            (rect.x + (rect.w - sprite.width() * scale) / 2) as f32,
+            (rect.y + (rect.h - sprite.height() * scale) / 2) as f32,
         );
-        d.draw_texture_ex(texture, position, 0.0, scale as f32, self.tint(tint));
+        sprite.draw_scaled(d, position, scale as f32, self.tint(tint));
     }
 
     fn slider(

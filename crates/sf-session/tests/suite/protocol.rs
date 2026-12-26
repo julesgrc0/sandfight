@@ -1,7 +1,8 @@
 use sf_game::{Buttons, Command, GameSettings, TickInput, ZoneData};
 use sf_session::{
-    LobbyPlayer, MAX_CHAT_CHARS, MAX_MESSAGE, MAX_NAME_CHARS, Message, PROTOCOL_VERSION,
-    ProtocolError, RejectReason, decode, encode, sanitize_chat, sanitize_name, unique_name,
+    Beat, LobbyPlayer, MAX_CHAT_CHARS, MAX_MESSAGE, MAX_NAME_CHARS, Message, PROTOCOL_VERSION,
+    ProtocolError, RejectReason, Report, Run, decode, encode, sanitize_chat, sanitize_name,
+    unique_name,
 };
 
 fn sample_input() -> TickInput {
@@ -56,37 +57,51 @@ fn one_of_each() -> Vec<Message> {
             encoded: vec![1, 2, 3],
         }),
         Message::MatchStart {
-            map: vec![9, 8, 7],
-            seed: 5,
+            index: 1,
             player_count: 3,
+            seed: 5,
+            map: Some(vec![9, 8, 7]),
         },
-        Message::Input {
-            tick: 12,
-            input: sample_input(),
+        Message::MatchStart {
+            index: 2,
+            player_count: 3,
+            seed: 5,
+            map: None,
         },
-        Message::Frame {
-            tick: 13,
-            input: sample_input(),
-        },
-        Message::Checksum {
-            tick: 60,
-            value: u64::MAX,
-        },
+        Message::Report(Report {
+            epoch: 1,
+            first: 12,
+            played: 10,
+            runs: vec![
+                Run {
+                    count: 3,
+                    beat: Beat::Step(sample_input()),
+                },
+                Run {
+                    count: 1,
+                    beat: Beat::Forfeit(2),
+                },
+                Run {
+                    count: 1,
+                    beat: Beat::Lead(1),
+                },
+            ],
+            check: Some((60, u64::MAX)),
+        }),
         Message::Resync {
-            tick: 120,
+            epoch: 2,
+            seq: 120,
+            writer: 1,
+            seed: u64::MAX,
             state: vec![4, 5, 6],
         },
-        Message::RoundEnd { round: 2 },
         Message::Ping { nonce: 42 },
         Message::Pong { nonce: 42 },
         Message::Chat {
             from: 1,
             text: "salut".to_string(),
         },
-        Message::Forfeit {
-            tick: 12,
-            player: 2,
-        },
+        Message::Departed { player: 2 },
         Message::Leave,
     ]
 }
@@ -96,6 +111,21 @@ fn every_message_round_trips() {
     for message in one_of_each() {
         assert_eq!(decode(&encode(&message)), Ok(message));
     }
+}
+
+#[test]
+fn the_first_messages_keep_their_place() {
+    let first = |message: Message| encode(&message)[0];
+    assert_eq!(
+        first(Message::Hello {
+            version: PROTOCOL_VERSION,
+            name: "Zoé".to_string(),
+            skin: [0; 4],
+        }),
+        0
+    );
+    assert_eq!(first(Message::Welcome { index: 1 }), 1);
+    assert_eq!(first(Message::Reject(RejectReason::BadVersion)), 2);
 }
 
 #[test]

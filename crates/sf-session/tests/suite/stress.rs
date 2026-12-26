@@ -1,67 +1,50 @@
 use std::thread;
 
-use sf_net::{LinkProfile, MemoryNetwork, MemoryTransport};
-use sf_session::stress::{Cut, NetScenario, Room, RoomMeasure, SCENARIOS};
+use crate::support::Table;
+use sf_net::LinkProfile;
+use sf_session::stress::{Cut, NetScenario, RoomMeasure, SCENARIOS};
 
-const SEED: u64 = 1;
+const CLIENTS_OPEN_SEED: u64 = 2;
+const HOST_LEADS_SEED: u64 = 1;
+const HEAD_START_BEATS: u64 = 15;
+const LAG_TOLERANCE: u64 = 5;
 const PLAYED_STEPS: u64 = 900;
 const SETTLE_STEPS: u64 = 600;
-const CONNECT_STEPS: u64 = 1200;
 const EARLY_CUT: [Cut; 1] = [Cut {
     client: 1,
     from_s: 5.0,
     to_s: 8.0,
 }];
 
-struct Table {
-    network: MemoryNetwork,
-    room: Room<MemoryTransport>,
-    steps: u64,
-    now_ms: u64,
+struct Played {
+    measure: RoomMeasure,
+    packets: u64,
+    host_played: bool,
 }
 
-impl Table {
-    fn advance(&mut self) {
-        self.steps += 1;
-        let now_ms = self.steps * 1000 / 60;
-        self.network.advance((now_ms - self.now_ms) as u32);
-        self.now_ms = now_ms;
-        if let Some(links) = self.room.links(now_ms) {
-            for (client, link) in (1..).zip(links) {
-                self.network.set_link(client, link);
-            }
-        }
-    }
+fn play(scenario: NetScenario) -> (RoomMeasure, u64) {
+    let played = play_seeded(scenario, CLIENTS_OPEN_SEED);
+    (played.measure, played.packets)
 }
 
-fn play(scenario: NetScenario) -> RoomMeasure {
-    let network = MemoryNetwork::new(SEED);
-    let host = network.host();
-    let clients = (0..3).map(|_| network.join()).collect();
-    let mut room = Room::new(host, clients, SEED);
-    room.follow(scenario);
-    let mut table = Table {
-        network,
-        room,
-        steps: 0,
-        now_ms: 0,
-    };
-    loop {
-        assert!(table.steps < CONNECT_STEPS, "{}: no match", scenario.name);
-        table.advance();
-        if table.room.connect(table.now_ms) {
-            break;
-        }
-    }
+fn play_seeded(scenario: NetScenario, seed: u64) -> Played {
+    let mut table = Table::connected(scenario, seed);
+    let before = table.network.traffic().packets;
     for _ in 0..PLAYED_STEPS {
         table.advance();
         table.room.step(table.now_ms);
     }
+    let packets = table.network.traffic().packets - before;
     for _ in 0..SETTLE_STEPS {
         table.advance();
         table.room.settle(table.now_ms);
     }
-    table.room.finish()
+    let host_played = table.host_played();
+    Played {
+        measure: table.room.finish(),
+        packets,
+        host_played,
+    }
 }
 
 fn scenario(name: &str) -> NetScenario {
@@ -75,34 +58,80 @@ fn assert_in_sync(name: &str, measure: &RoomMeasure) {
     assert_eq!(measure.samples, PLAYED_STEPS, "{name}");
     assert_eq!(measure.desynced, 0, "{name}");
     assert!(measure.same_state, "{name}: {measure:?}");
+    assert_eq!(measure.takeovers, 0, "{name}: {measure:?}");
     for client in &measure.clients {
         assert_eq!(client.unanswered, 0, "{name}: {measure:?}");
+        assert!(
+            client.delays_ms.iter().all(|&delay| delay == 0),
+            "{name}: {measure:?}"
+        );
     }
+}
+
+fn assert_never_blocks(measure: &RoomMeasure, max_lag: u64) {
+    assert_in_sync("local", measure);
+    for client in &measure.clients {
+        assert_eq!(client.blocked, 0, "{measure:?}");
+        assert!(client.longest_block_ms <= 17, "{measure:?}");
+        assert!(client.worst_lag <= max_lag, "{measure:?}");
+        assert_eq!(client.recovery_ms, None, "{measure:?}");
+    }
+    assert!(
+        measure
+            .clients
+            .iter()
+            .any(|client| !client.delays_ms.is_empty()),
+        "{measure:?}"
+    );
+    assert!(!measure.watch_ms.is_empty(), "{measure:?}");
+    assert!(
+        measure.watch_ms.iter().all(|&delay| delay <= 150),
+        "{measure:?}"
+    );
 }
 
 #[test]
 fn the_perfect_room_never_blocks() {
-    let measure = play(scenario("local"));
-    assert_in_sync("local", &measure);
-    for client in &measure.clients {
-        assert_eq!(client.blocked, 0, "{measure:?}");
-        assert_eq!(client.longest_block_ms, 0, "{measure:?}");
-        assert!(client.worst_lag <= 1, "{measure:?}");
-        assert_eq!(client.recovery_ms, None, "{measure:?}");
+    let played = play_seeded(scenario("local"), CLIENTS_OPEN_SEED);
+    assert!(
+        !played.host_played,
+        "the host took a turn with seed {CLIENTS_OPEN_SEED}"
+    );
+    assert_never_blocks(&played.measure, LAG_TOLERANCE);
+}
+
+#[test]
+fn the_perfect_room_never_blocks_when_the_host_leads() {
+    let played = play_seeded(scenario("local"), HOST_LEADS_SEED);
+    assert!(
+        played.host_played,
+        "the host never took a turn with seed {HOST_LEADS_SEED}"
+    );
+    assert_never_blocks(&played.measure, HEAD_START_BEATS + LAG_TOLERANCE);
+}
+
+#[test]
+fn a_rough_link_blocks_one_twentieth_of_the_time_at_most() {
+    for name in ["bon", "moyen", "mauvais", "un-lent", "rafales"] {
+        let (measure, packets) = play(scenario(name));
+        assert_in_sync(name, &measure);
+        let blocked: u64 = measure.clients.iter().map(|client| client.blocked).sum();
+        let steps = PLAYED_STEPS * measure.clients.len() as u64;
+        assert!(blocked * 20 <= steps, "{name}: {blocked} on {steps}");
+        assert!(
+            measure.host_blocked * 20 <= PLAYED_STEPS,
+            "{name}: {}",
+            measure.host_blocked
+        );
+        let per_second = packets * 60 / PLAYED_STEPS;
+        assert!(per_second <= 150, "{name}: {per_second} packets per second");
     }
-    let delays: Vec<u64> = measure
-        .clients
-        .iter()
-        .flat_map(|client| client.delays_ms.iter().copied())
-        .collect();
-    assert!(!delays.is_empty(), "{measure:?}");
-    assert!(delays.iter().all(|&delay| delay <= 34), "{delays:?}");
 }
 
 #[test]
 fn a_slow_client_does_not_slow_the_others() {
-    let uneven = play(scenario("un-lent"));
-    let even = play(scenario("bon"));
+    let (uneven, _) = play(scenario("un-lent"));
+    let (even, _) = play(scenario("bon"));
     assert_in_sync("un-lent", &uneven);
     for index in 0..2 {
         assert_eq!(
@@ -126,13 +155,14 @@ fn a_three_second_cut_is_recovered() {
         cuts: &EARLY_CUT,
         ..scenario("coupure")
     };
-    let measure = play(early);
+    let (measure, _) = play(early);
     assert_in_sync("coupure", &measure);
     let cut = &measure.clients[0];
     assert!(cut.longest_block_ms >= 2_900, "{measure:?}");
+    assert!(cut.longest_block_ms <= 3_600, "{measure:?}");
     assert!(cut.worst_lag >= 170, "{measure:?}");
     assert!(
-        cut.recovery_ms.is_some_and(|recovery| recovery < 4_000),
+        cut.recovery_ms.is_some_and(|recovery| recovery < 1_500),
         "{measure:?}"
     );
     for other in &measure.clients[1..] {
@@ -143,7 +173,7 @@ fn a_three_second_cut_is_recovered() {
 
 #[test]
 fn a_late_arrival_catches_up() {
-    let measure = play(scenario("arrivee"));
+    let (measure, _) = play(scenario("arrivee"));
     assert_in_sync("arrivee", &measure);
     let late = &measure.clients[2];
     assert!(late.longest_block_ms >= 4_900, "{measure:?}");
@@ -173,7 +203,7 @@ fn every_scenario_ends_in_sync() {
         .map(|scenario| (scenario.name, thread::spawn(move || play(scenario))))
         .collect();
     for (name, run) in runs {
-        assert_in_sync(name, &run.join().expect("scenario"));
+        assert_in_sync(name, &run.join().expect("scenario").0);
     }
 }
 

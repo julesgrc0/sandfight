@@ -50,10 +50,6 @@ impl MatchSource {
         }
     }
 
-    pub fn is_remote_client(&self) -> bool {
-        matches!(self, MatchSource::Online(online) if !online.is_host())
-    }
-
     pub fn advance(&mut self, human: TickInput) {
         match self {
             MatchSource::Local(local) => local.tick(human),

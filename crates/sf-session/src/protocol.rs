@@ -1,8 +1,10 @@
+use crate::journal::Run;
 use serde::{Deserialize, Serialize};
-use sf_game::{GameSettings, TickInput, ZoneData};
+use sf_game::{GameSettings, ZoneData};
 use sf_net::PeerId;
+use sf_profile::Name;
 
-pub const PROTOCOL_VERSION: u16 = 12;
+pub const PROTOCOL_VERSION: u16 = 13;
 pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;
 pub const MAX_NAME_CHARS: usize = 16;
 pub const MAX_CHAT_CHARS: usize = 200;
@@ -31,6 +33,15 @@ pub enum RejectReason {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Report {
+    pub epoch: u32,
+    pub first: u64,
+    pub played: u64,
+    pub runs: Vec<Run>,
+    pub check: Option<(u64, u64)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Message {
     Hello {
         version: u16,
@@ -54,28 +65,18 @@ pub enum Message {
     },
     ZoneSubmit(ZoneData),
     MatchStart {
-        map: Vec<u8>,
-        seed: u64,
+        index: u8,
         player_count: u8,
+        seed: u64,
+        map: Option<Vec<u8>>,
     },
-    Input {
-        tick: u64,
-        input: TickInput,
-    },
-    Frame {
-        tick: u64,
-        input: TickInput,
-    },
-    Checksum {
-        tick: u64,
-        value: u64,
-    },
+    Report(Report),
     Resync {
-        tick: u64,
+        epoch: u32,
+        seq: u64,
+        writer: u8,
+        seed: u64,
         state: Vec<u8>,
-    },
-    RoundEnd {
-        round: u32,
     },
     Ping {
         nonce: u32,
@@ -87,8 +88,7 @@ pub enum Message {
         from: u8,
         text: String,
     },
-    Forfeit {
-        tick: u64,
+    Departed {
         player: u8,
     },
     Leave,
@@ -107,6 +107,13 @@ pub enum ProtocolError {
 
 pub fn encode(message: &Message) -> Vec<u8> {
     postcard::to_allocvec(message).unwrap_or_default()
+}
+
+pub(crate) fn outgoing(message: &Message) -> Vec<u8> {
+    let bytes = encode(message);
+    sf_profile::counter(Name::Packets, 1);
+    sf_profile::counter(Name::Bytes, bytes.len() as u32);
+    bytes
 }
 
 pub fn decode(bytes: &[u8]) -> Result<Message, ProtocolError> {

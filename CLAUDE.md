@@ -1,11 +1,21 @@
 # SAND FIGHT
 
+## Déroulement d'une demande
+
+À chaque demande de l'utilisateur qui change le projet, la session principale joue le chef et suit ces étapes, sans attendre d'accord entre elles. Une simple question reçoit une réponse, sans plan.
+
+1. **Analyser** : confier la lecture du code, les recherches et les captures d'écran à des agents `explorateur`, avec des questions précises.
+2. **Planifier** : écrire tout de suite un plan avec la compétence `superpowers:writing-plans`, dans `.superpowers/plans/`. Ne demander une précision que si la réponse change ce qui sera construit et que ni la demande ni le code ne la donnent.
+3. **Réaliser** : exécuter le plan avec la compétence `superpowers:subagent-driven-development` ; des agents `commit` écrivent le code, lancent les commandes et committent.
+4. **Relire** : une fois le plan terminé, le chef relit lui-même le diff, en entier ou au moins ses parties critiques, et fait corriger les défauts par un agent `commit`. `cargo xtask ci` doit être vert.
+5. **Livrer** : dans une session cloud (`CLAUDE_CODE_REMOTE` vaut `true`), le chef pousse la branche et crée la pull request sans demander, ou met à jour celle qui est déjà ouverte pour cette branche. Ailleurs, il laisse la branche locale et le dit. Il ne fusionne jamais.
+
 Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + raylib), jouable en natif, dans le navigateur (wasm32-unknown-emscripten) et en ligne en pair à pair (WebRTC).
 
 ## Structure
 
 - `crates/` : workspace cargo. `sf-core` et `sf-sim` (simulation déterministe), `sf-game` (règles), `sf-net`, `sf-session`, `sf-signal` (réseau et signalisation), `sf-assets` (sprites, police, sons, icônes Lucide), `sf-app` (application raylib ; `crates/sf-app/js/sf_net.js` est la bibliothèque JS emscripten de la version web).
-- `xtask/` : outillage (`cargo xtask ci | test | slot | web | sheets | site | package | mobile`).
+- `xtask/` : outillage (`cargo xtask ci | test | resident | slot | web | bench-dev | net-stress | profile | sheets | site | package | mobile`).
 - `web/` : site SvelteKit (landing page, jeu plein écran sur `/play`, scripts d'installation `/sh` et `/ps`).
 - `docs/` : ARCHITECTURE (mécanismes et graphes d'état), PERF (rapport et objectifs), ASSETS, research.
 - Les plans, briefs et rapports de travail vont dans `.superpowers/` (non versionné) et ne sont jamais committés.
@@ -18,6 +28,8 @@ Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + ray
 - Espaces de travail : `cargo xtask slot open <branche> [base]` ouvre la branche dans un worktree permanent, qui garde son `target` d'une branche à l'autre (un emplacement neuf reçoit une copie liée du `target` le plus proche), et affiche son chemin ; `slot close <branche>` le libère, `slot refresh` place les emplacements libres sur `origin/main` et les compile, `slot list` les montre.
 - CI GitHub : une pull request ne lance que Linux et le web. Une étiquette `windows`, `macos`, `android` ou `ios` y lance un passage de ce système : en poser une quand le changement le touche. Sur main, tous les systèmes passent tant que le dépôt est public.
 - Web : `cargo xtask web --release` (sortie `target/web-dist` : sandfight.js et sandfight.wasm ; échoue si la taille gzip dépasse de plus de 1 % le budget de `docs/perf-budgets.json`), test manuel via `cargo xtask site` puis `bun run preview` dans `web/`.
+- Développement web : `cargo xtask web --watch` sert la page de jeu et reconstruit le wasm à chaque modification de `crates/`.
+- Mesures : `cargo xtask profile record [--web] [--net <réseau>]` enregistre une partie de bots, `profile report | frame | diff | view <fichier>` la lit, `cargo xtask net-stress [--real]` essaie le jeu en ligne sous huit conditions réseau, `cargo xtask bench-dev` mesure les boucles de développement. Détails dans la compétence `sandfight-perf`.
 - Site : toujours `bun` (jamais npm, pnpm ou yarn) dans `web/` : `bun install`, `bun run dev`, `bun run check`, `bun run build`, `bun run verify` (contrôle dans l'état de la CI, sans `static/game/` ; inclus dans `cargo xtask ci`). `cargo xtask site --release` construit le wasm, le copie dans `web/static/game/` et construit le site.
 
 ## Site web

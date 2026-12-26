@@ -13,6 +13,7 @@ pub enum TransportEvent {
 pub trait Transport {
     fn poll(&mut self, out: &mut Vec<TransportEvent>);
     fn send(&mut self, to: PeerId, payload: &[u8]);
+    fn send_fast(&mut self, to: PeerId, payload: &[u8]);
     fn disconnect(&mut self, peer: PeerId);
     fn peers(&self) -> Vec<PeerId>;
 }

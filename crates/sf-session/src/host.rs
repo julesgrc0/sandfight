@@ -1,23 +1,27 @@
+use crate::delta;
+use crate::journal::{HOST_INDEX, Merge};
+use crate::link::{Link, absence_ms};
 use crate::protocol::{
-    BUILD_GRACE_MS, CHECKSUM_INTERVAL, LobbyPlayer, Message, PING_INTERVAL_MS, PROTOCOL_VERSION,
-    RejectReason, decode, encode, sanitize_chat, sanitize_name, unique_name,
+    BUILD_GRACE_MS, LobbyPlayer, Message, PING_INTERVAL_MS, PROTOCOL_VERSION, RejectReason, Report,
+    decode, outgoing, sanitize_chat, sanitize_name, unique_name,
 };
+use crate::timeline::Timeline;
 use sf_core::IRect;
 use sf_game::mapgen::generate_scene;
 use sf_game::{
-    BuildCanvas, Buttons, Game, GameEvent, GameSettings, Phase, TerrainMode, TickInput, ZoneData,
-    assemble_world,
+    BuildCanvas, Game, GameEvent, GameSettings, TerrainMode, TickInput, ZoneData, assemble_world,
 };
 use sf_net::{HOST, PeerId, Transport, TransportEvent, compress};
 use sf_profile::{Name, Track};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 
 const REJECT_LINGER_MS: u64 = 1_000;
-const HOST_INDEX: u8 = 0;
 const DEFAULT_SKIN: [u8; 4] = [0; 4];
-const KEPT_CHECKSUMS: usize = 4;
-const MAX_PENDING_COMMANDS: usize = 32;
+const KEPT_CHECKSUMS: usize = 8;
+const PATIENCE_TICKS: u64 = 150;
 const KEPT_PINGS: usize = 64;
+const COUNT_EVERY_MS: u64 = 1_000;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HostPhase {
@@ -37,21 +41,20 @@ pub struct HostSession<T: Transport> {
     canvas: Option<BuildCanvas>,
     build_ends_ms: u64,
     zones: Vec<ZoneData>,
-    game: Option<Game>,
+    timeline: Option<Timeline>,
+    links: BTreeMap<PeerId, Link>,
+    takeovers: u32,
+    repairs: u32,
     lingering: Vec<(PeerId, u64)>,
     events: Vec<TransportEvent>,
-    local_input: TickInput,
-    remote_input: TickInput,
-    remote_pressed: Buttons,
-    remote_player: Option<u8>,
     checksums: VecDeque<(u64, u64)>,
     desynced: Vec<PeerId>,
-    resynced_at: Vec<(PeerId, u64)>,
-    announced_round: u32,
     next_ping_ms: u64,
     ping_nonce: u32,
     pings: VecDeque<(u32, u64)>,
     round_trips: BTreeMap<PeerId, u32>,
+    traffic: BTreeMap<PeerId, (u32, u32)>,
+    next_count_ms: u64,
     departed: Vec<u8>,
     chat: Vec<(u8, String)>,
 }
@@ -73,21 +76,20 @@ impl<T: Transport> HostSession<T> {
             canvas: None,
             build_ends_ms: 0,
             zones: Vec::new(),
-            game: None,
+            timeline: None,
+            links: BTreeMap::new(),
+            takeovers: 0,
+            repairs: 0,
             lingering: Vec::new(),
             events: Vec::new(),
-            local_input: TickInput::default(),
-            remote_input: TickInput::default(),
-            remote_pressed: Buttons::empty(),
-            remote_player: None,
             checksums: VecDeque::new(),
             desynced: Vec::new(),
-            resynced_at: Vec::new(),
-            announced_round: 0,
             next_ping_ms: 0,
             ping_nonce: 0,
             pings: VecDeque::new(),
             round_trips: BTreeMap::new(),
+            traffic: BTreeMap::new(),
+            next_count_ms: 0,
             departed: Vec::new(),
             chat: Vec::new(),
         }
@@ -95,6 +97,10 @@ impl<T: Transport> HostSession<T> {
 
     pub fn update(&mut self, now_ms: u64) {
         let _turn = sf_profile::span(Name::NetTurn);
+        let absence = absence_ms(self.now_ms, now_ms);
+        self.links
+            .values_mut()
+            .for_each(|link| link.excuse(absence));
         self.now_ms = now_ms;
         let mut events = std::mem::take(&mut self.events);
         events.clear();
@@ -109,6 +115,8 @@ impl<T: Transport> HostSession<T> {
         self.release_rejected();
         self.advance_build();
         self.ping_clients();
+        self.pump();
+        self.count_traffic();
     }
 
     pub fn tick(&mut self) {
@@ -119,52 +127,222 @@ impl<T: Transport> HostSession<T> {
             self.phase = HostPhase::Over;
             return;
         }
-        let Some(mut game) = self.game.take() else {
+        let Some(mut timeline) = self.timeline.take() else {
             return;
         };
-        let ready_forfeits: Vec<u8> = self
-            .departed
-            .iter()
-            .copied()
-            .filter(|&player| {
-                game.units()
-                    .iter()
-                    .any(|unit| unit.alive && unit.player == player)
-            })
-            .collect();
-        for player in ready_forfeits {
-            game.forfeit(player);
-            self.broadcast(&Message::Forfeit {
-                tick: game.tick(),
-                player,
-            });
-        }
-        let input = self.take_input(game.active_player());
-        game.step(&input);
-        let tick = game.tick() - 1;
-        self.broadcast(&Message::Frame { tick, input });
-        if tick.is_multiple_of(CHECKSUM_INTERVAL) {
-            self.checksums.push_back((tick, game.checksum()));
-            if self.checksums.len() > KEPT_CHECKSUMS {
-                self.checksums.pop_front();
+        timeline.count_tick();
+        if timeline.ready() > 0 {
+            timeline.play();
+            if timeline.overstays() {
+                self.dismiss(timeline.writer());
+                self.take_over(&mut timeline);
             }
+        } else {
+            self.conduct(&mut timeline);
         }
-        if game.round() > self.announced_round {
-            self.announced_round = game.round();
-            self.broadcast(&Message::RoundEnd {
-                round: self.announced_round,
-            });
+        self.checksums.extend(timeline.take_checks());
+        while self.checksums.len() > KEPT_CHECKSUMS {
+            self.checksums.pop_front();
         }
-        if game.phase() == Phase::MatchOver {
+        if timeline.is_over() {
+            self.links.values_mut().for_each(Link::send_at_once);
             self.phase = HostPhase::Over;
         }
-        self.game = Some(game);
+        self.timeline = Some(timeline);
+        self.settle_claims();
+        self.pump();
+    }
+
+    fn conduct(&mut self, timeline: &mut Timeline) {
+        let writer = timeline.writer();
+        if writer != HOST_INDEX {
+            if self.is_reachable(writer) {
+                if timeline.idle() < PATIENCE_TICKS && !timeline.overstays() {
+                    return;
+                }
+                self.dismiss(writer);
+            }
+            self.take_over(timeline);
+        }
+        let wanted = timeline.wanted_writer();
+        if wanted != HOST_INDEX && !timeline.is_worn_out() && self.can_lead(wanted, timeline.end())
+        {
+            timeline.hand_over(wanted);
+            self.links.values_mut().for_each(Link::send_at_once);
+        } else {
+            timeline.write_step();
+        }
+    }
+
+    fn take_over(&mut self, timeline: &mut Timeline) {
+        self.takeovers += 1;
+        timeline.seize();
+    }
+
+    fn dismiss(&mut self, index: u8) {
+        let now_ms = self.now_ms;
+        if let Some(link) = self.link_of(index) {
+            link.bench(now_ms);
+        }
+    }
+
+    fn is_reachable(&mut self, index: u8) -> bool {
+        let now_ms = self.now_ms;
+        self.link_of(index)
+            .is_some_and(|link| link.is_reachable(now_ms))
+    }
+
+    fn can_lead(&mut self, index: u8, end: u64) -> bool {
+        let now_ms = self.now_ms;
+        self.link_of(index)
+            .is_some_and(|link| link.can_lead(now_ms, end))
+    }
+
+    fn link_of(&mut self, index: u8) -> Option<&mut Link> {
+        let player = self.players.iter().find(|player| player.index == index)?;
+        self.links.get_mut(&player.peer)
+    }
+
+    fn pump(&mut self) {
+        let Some(timeline) = &mut self.timeline else {
+            return;
+        };
+        let end = timeline.end();
+        let needed = self.links.values().map(|link| link.needs_from(end)).min();
+        timeline.forget_before(needed.unwrap_or(end));
+        let mut due = Vec::new();
+        for (peer, link) in &mut self.links {
+            if link.agreed() < timeline.base() || !link.is_due(self.now_ms, end) {
+                continue;
+            }
+            link.mark_sent(self.now_ms, end);
+            due.push((*peer, timeline.report(link, None, self.now_ms)));
+        }
+        for (peer, report) in due {
+            self.send_fast(peer, &Message::Report(report));
+        }
+    }
+
+    fn handle_report(&mut self, peer: PeerId, report: &Report) {
+        let Some(index) = self.player_index(peer) else {
+            return;
+        };
+        let (Some(timeline), Some(link)) = (&mut self.timeline, self.links.get_mut(&peer)) else {
+            return;
+        };
+        link.hear(self.now_ms);
+        if report.epoch != link.epoch() {
+            return;
+        }
+        let known = timeline.end();
+        link.agree(report.first.min(known));
+        link.follow(report.played, known);
+        if link.agreed() < timeline.base() {
+            return self.repair(peer);
+        }
+        match timeline.merge_from(index, report.first, &report.runs) {
+            Merge::Agreed(upto) => link.agree(upto),
+            Merge::Conflict(_) => return self.repair(peer),
+            Merge::Gap => return,
+        }
+        if !report.runs.is_empty() {
+            link.answer_soon();
+        }
+        if let Some((tick, checksum)) = report.check
+            && link.agreed() >= report.played
+        {
+            link.claim(tick, checksum);
+        }
+        if timeline.end() > known {
+            for (other, link) in &mut self.links {
+                if *other != peer {
+                    link.send_at_once();
+                }
+            }
+        }
+    }
+
+    fn settle_claims(&mut self) {
+        let Some(tick) = self.game().map(Game::tick) else {
+            return;
+        };
+        let mut astray = Vec::new();
+        for (peer, link) in &mut self.links {
+            let Some((claimed, checksum)) = link.due_claim(tick) else {
+                continue;
+            };
+            let own = self.checksums.iter().find(|(tick, _)| *tick == claimed);
+            if own.is_some_and(|(_, own)| *own != checksum) {
+                log::warn!("désynchronisation de {peer} au tick {claimed}");
+                astray.push(*peer);
+            }
+        }
+        for peer in astray {
+            if !self.desynced.contains(&peer) {
+                self.desynced.push(peer);
+            }
+            self.repair(peer);
+        }
+    }
+
+    fn repair(&mut self, peer: PeerId) {
+        let Some(index) = self.player_index(peer) else {
+            return;
+        };
+        let (Some(timeline), Some(link)) = (&mut self.timeline, self.links.get_mut(&peer)) else {
+            return;
+        };
+        if !link.may_restore(self.now_ms) {
+            return;
+        }
+        if timeline.writer() == index {
+            timeline.seize();
+        }
+        link.restore(timeline.played(), self.now_ms);
+        self.repairs += 1;
+        let game = timeline.game();
+        let seed = game.world().seed();
+        let origin = if self.desynced.contains(&peer) {
+            Cow::default()
+        } else {
+            game.map_from(seed)
+        };
+        let message = Message::Resync {
+            epoch: link.epoch(),
+            seq: timeline.played(),
+            writer: timeline.conductor(),
+            seed,
+            state: compress(&delta::describe(&game.save(), &origin)),
+        };
+        self.send(peer, &message);
+    }
+
+    pub fn takeovers(&self) -> u32 {
+        self.takeovers
+    }
+
+    pub fn repairs(&self) -> u32 {
+        self.repairs
+    }
+
+    pub fn controls(&self) -> bool {
+        self.timeline.as_ref().is_some_and(Timeline::controls)
+    }
+
+    pub fn frames_behind(&self) -> u32 {
+        self.timeline
+            .as_ref()
+            .map_or(0, |timeline| timeline.ready() as u32)
+    }
+
+    pub fn waiting_for(&self) -> Option<u8> {
+        self.timeline.as_ref().and_then(Timeline::waiting_for)
     }
 
     pub fn set_local_input(&mut self, input: TickInput) {
-        self.local_input.buttons = input.buttons;
-        self.local_input.commands.extend(input.commands);
-        self.local_input.commands.truncate(MAX_PENDING_COMMANDS);
+        if let Some(timeline) = &mut self.timeline {
+            timeline.set_input(input);
+        }
     }
 
     pub fn leave(&mut self) {
@@ -174,6 +352,10 @@ impl<T: Transport> HostSession<T> {
             }
         }
         self.phase = HostPhase::Over;
+    }
+
+    pub fn journal_end(&self) -> u64 {
+        self.timeline.as_ref().map_or(0, Timeline::end)
     }
 
     pub fn desynced_peers(&self) -> u32 {
@@ -229,6 +411,7 @@ impl<T: Transport> HostSession<T> {
         for (index, player) in self.players.iter_mut().enumerate() {
             player.index = index as u8;
         }
+        self.broadcast_lobby();
         if self.settings.terrain == TerrainMode::Generated {
             self.zones.clear();
             self.departed.clear();
@@ -283,54 +466,25 @@ impl<T: Transport> HostSession<T> {
     }
 
     pub fn game(&self) -> Option<&Game> {
-        self.game.as_ref()
+        self.timeline.as_ref().map(Timeline::game)
     }
 
     pub fn drain_game_events(&mut self) -> Vec<GameEvent> {
-        self.game
+        self.timeline
             .as_mut()
-            .map(Game::drain_events)
+            .map(|timeline| timeline.game_mut().drain_events())
             .unwrap_or_default()
     }
 
     pub fn take_game_render_dirty(&mut self) -> Vec<IRect> {
-        self.game
+        self.timeline
             .as_mut()
-            .map(Game::take_render_dirty)
+            .map(|timeline| timeline.game_mut().take_render_dirty())
             .unwrap_or_default()
     }
 
     pub fn settings(&self) -> &GameSettings {
         &self.settings
-    }
-
-    fn take_input(&mut self, active: Option<u8>) -> TickInput {
-        let remote_pressed = std::mem::take(&mut self.remote_pressed);
-        let local_commands = std::mem::take(&mut self.local_input.commands);
-        let remote_commands = std::mem::take(&mut self.remote_input.commands);
-        match active {
-            Some(HOST_INDEX) => {
-                self.reset_remote_input();
-                TickInput {
-                    buttons: self.local_input.buttons,
-                    commands: local_commands,
-                }
-            }
-            Some(player) if self.remote_player == Some(player) => TickInput {
-                buttons: self.remote_input.buttons | remote_pressed,
-                commands: remote_commands,
-            },
-            _ => {
-                self.reset_remote_input();
-                TickInput::default()
-            }
-        }
-    }
-
-    fn reset_remote_input(&mut self) {
-        self.remote_input = TickInput::default();
-        self.remote_pressed = Buttons::empty();
-        self.remote_player = None;
     }
 
     fn player_index(&self, peer: PeerId) -> Option<u8> {
@@ -399,7 +553,11 @@ impl<T: Transport> HostSession<T> {
     }
 
     fn ping_clients(&mut self) {
-        let pinging = matches!(self.phase, HostPhase::Build { .. } | HostPhase::Playing);
+        let pinging = match self.phase {
+            HostPhase::Build { .. } => true,
+            HostPhase::Playing => sf_profile::ENABLED,
+            HostPhase::Lobby | HostPhase::Over => false,
+        };
         if !pinging || self.now_ms < self.next_ping_ms {
             return;
         }
@@ -408,9 +566,15 @@ impl<T: Transport> HostSession<T> {
         if sf_profile::ENABLED {
             self.remember_ping();
         }
-        self.broadcast(&Message::Ping {
+        let ping = Message::Ping {
             nonce: self.ping_nonce,
-        });
+        };
+        if self.phase != HostPhase::Playing {
+            return self.broadcast(&ping);
+        }
+        for peer in self.links.keys().copied().collect::<Vec<_>>() {
+            self.send_fast(peer, &ping);
+        }
     }
 
     fn remember_ping(&mut self) {
@@ -429,61 +593,38 @@ impl<T: Transport> HostSession<T> {
         sf_profile::counter_on(Track::peer(peer as u8), Name::RoundTrip, round_trip);
     }
 
-    fn handle_input(&mut self, peer: PeerId, input: TickInput) {
-        let Some(player) = self.player_index(peer) else {
-            log::warn!("entrée d'un pair inconnu {peer}");
-            return;
-        };
-        let active = self.game.as_ref().and_then(|game| game.active_player());
-        if self.phase != HostPhase::Playing || active != Some(player) {
-            log::warn!("entrée ignorée de {peer}: ce n'est pas son tour");
-            return;
+    fn count_sent(&mut self, peer: PeerId, bytes: usize) {
+        if sf_profile::ENABLED {
+            let (packets, total) = self.traffic.entry(peer).or_default();
+            *packets += 1;
+            *total += bytes as u32;
         }
-        if self.remote_player != Some(player) {
-            self.reset_remote_input();
-            self.remote_player = Some(player);
-        }
-        self.remote_pressed |= input.buttons.difference(self.remote_input.buttons);
-        self.remote_input.buttons = input.buttons;
-        self.remote_input.commands.extend(input.commands);
-        self.remote_input.commands.truncate(MAX_PENDING_COMMANDS);
     }
 
-    fn handle_checksum(&mut self, peer: PeerId, tick: u64, value: u64) {
-        if self.phase != HostPhase::Playing || self.player_index(peer).is_none() {
-            log::warn!("somme de contrôle inattendue de {peer}");
+    fn count_traffic(&mut self) {
+        if !sf_profile::ENABLED
+            || self.phase != HostPhase::Playing
+            || self.now_ms < self.next_count_ms
+        {
             return;
         }
-        let Some(expected) = self
-            .checksums
-            .iter()
-            .find(|(known, _)| *known == tick)
-            .map(|(_, checksum)| *checksum)
-        else {
+        self.next_count_ms = self.now_ms + COUNT_EVERY_MS;
+        let Some(end) = self.timeline.as_ref().map(Timeline::end) else {
             return;
         };
-        let already_repaired = self
-            .resynced_at
-            .iter()
-            .any(|(resynced, at)| *resynced == peer && tick < *at);
-        if value == expected || already_repaired {
-            return;
+        for (&peer, link) in &self.links {
+            let track = Track::peer(peer as u8);
+            let (packets, bytes) = self.traffic.remove(&peer).unwrap_or_default();
+            sf_profile::counter_on(track, Name::Packets, packets);
+            sf_profile::counter_on(track, Name::Bytes, bytes);
+            let behind = end.saturating_sub(link.played());
+            sf_profile::counter_on(
+                track,
+                Name::Behind,
+                u32::try_from(behind).unwrap_or(u32::MAX),
+            );
         }
-        let Some(game) = &self.game else {
-            return;
-        };
-        let at = game.tick();
-        let message = Message::Resync {
-            tick: at,
-            state: compress(&game.save()),
-        };
-        log::warn!("désynchronisation de {peer} au tick {tick}");
-        self.resynced_at.retain(|(resynced, _)| *resynced != peer);
-        self.resynced_at.push((peer, at));
-        if !self.desynced.contains(&peer) {
-            self.desynced.push(peer);
-        }
-        self.send(peer, &message);
+        self.traffic.clear();
     }
 
     fn has_zone(&self, index: u8) -> bool {
@@ -492,10 +633,16 @@ impl<T: Transport> HostSession<T> {
 
     fn send(&mut self, peer: PeerId, message: &Message) {
         let _send = sf_profile::span(Name::Send);
-        let bytes = encode(message);
-        sf_profile::counter(Name::Packets, 1);
-        sf_profile::counter(Name::Bytes, bytes.len() as u32);
+        let bytes = outgoing(message);
+        self.count_sent(peer, bytes.len());
         self.transport.send(peer, &bytes);
+    }
+
+    fn send_fast(&mut self, peer: PeerId, message: &Message) {
+        let _send = sf_profile::span(Name::Send);
+        let bytes = outgoing(message);
+        self.count_sent(peer, bytes.len());
+        self.transport.send_fast(peer, &bytes);
     }
 
     fn broadcast_lobby(&mut self) {
@@ -553,6 +700,11 @@ impl<T: Transport> HostSession<T> {
             }
             HostPhase::Playing if !self.departed.contains(&index) => {
                 self.departed.push(index);
+                self.links.remove(&peer);
+                if let Some(timeline) = &mut self.timeline {
+                    timeline.mark_departed(index);
+                }
+                self.broadcast(&Message::Departed { player: index });
             }
             _ => {}
         }
@@ -567,8 +719,7 @@ impl<T: Transport> HostSession<T> {
             } => self.handle_hello(peer, version, &name, skin),
             Message::SetSkin { skin } => self.update_skin(peer, skin),
             Message::ZoneSubmit(data) => self.handle_zone(peer, data),
-            Message::Input { input, .. } => self.handle_input(peer, input),
-            Message::Checksum { tick, value } => self.handle_checksum(peer, tick, value),
+            Message::Report(report) => self.handle_report(peer, &report),
             Message::Pong { nonce } if sf_profile::ENABLED => self.handle_pong(peer, nonce),
             Message::Pong { .. } => {}
             Message::Chat { text, .. } => self.handle_chat(peer, &text),
@@ -681,6 +832,8 @@ impl<T: Transport> HostSession<T> {
     }
 
     fn begin_match(&mut self) {
+        self.traffic.clear();
+        self.next_count_ms = self.now_ms + COUNT_EVERY_MS;
         let player_count = self.players.len();
         let (world, buried) = match self.settings.terrain {
             TerrainMode::Generated => generate_scene(&self.settings, player_count, self.seed),
@@ -691,13 +844,28 @@ impl<T: Transport> HostSession<T> {
         };
         let game = Game::new(self.settings.clone(), player_count, &world, self.seed)
             .with_buried_crates(buried);
-        let message = Message::MatchStart {
-            map: compress(&world.snapshot()),
-            seed: self.seed,
-            player_count: player_count as u8,
-        };
-        self.broadcast(&message);
-        self.game = Some(game);
+        let map = (self.settings.terrain == TerrainMode::Drawn)
+            .then(|| compress(&world.encode_materials(world.bounds())));
+        for player in self.players.clone() {
+            if player.peer == HOST || self.departed.contains(&player.index) {
+                continue;
+            }
+            let message = Message::MatchStart {
+                index: player.index,
+                player_count: player_count as u8,
+                seed: self.seed,
+                map: map.clone(),
+            };
+            self.send(player.peer, &message);
+            self.links.insert(player.peer, Link::new(0, 0, self.now_ms));
+        }
+        self.timeline = Some(Timeline::new(
+            game,
+            HOST_INDEX,
+            0,
+            HOST_INDEX,
+            self.departed.clone(),
+        ));
         self.canvas = None;
         self.zones.clear();
         self.phase = HostPhase::Playing;

@@ -8,14 +8,14 @@ use sf_assets::skin::Skin;
 
 pub struct SkinView<'a> {
     pub skin: Skin,
-    pub frames: &'a [Texture2D],
+    pub frames: &'a [Sprite],
     pub frame: usize,
 }
 
 pub(crate) struct SeatRow<'a> {
     pub value: &'a str,
     pub icon: Icon,
-    pub preview: Option<&'a Texture2D>,
+    pub preview: Option<&'a Sprite>,
     pub open: bool,
 }
 
@@ -41,20 +41,20 @@ impl UiResources {
     fn draw_unit_preview(
         &self,
         d: &mut impl RaylibDraw,
-        frames: &[Texture2D],
+        frames: &[Sprite],
         frame: usize,
         area: &ViewRect,
         zoom: i32,
     ) {
-        let Some(texture) = frames.get(frame % frames.len().max(1)) else {
+        let Some(sprite) = frames.get(frame % frames.len().max(1)) else {
             return;
         };
-        let size = (texture.width * zoom, texture.height * zoom);
+        let size = (sprite.width() * zoom, sprite.height() * zoom);
         let position = Vector2::new(
             (area.x + (area.w - size.0) / 2) as f32,
             (area.y + (area.h - size.1) / 2) as f32,
         );
-        d.draw_texture_ex(texture, position, 0.0, zoom as f32, self.tint(WHITE));
+        sprite.draw_scaled(d, position, zoom as f32, self.tint(WHITE));
     }
 
     pub(crate) fn draw_seat_row(
@@ -76,8 +76,8 @@ impl UiResources {
         let moved = |part: &ViewRect| part.shifted(body.x - label.x, body.y - label.y);
         let lead = moved(&parts.cell.preview);
         match row.preview {
-            Some(texture) => {
-                self.draw_unit_preview(d, std::slice::from_ref(texture), 0, &lead, scale);
+            Some(sprite) => {
+                self.draw_unit_preview(d, std::slice::from_ref(sprite), 0, &lead, scale);
             }
             None => self.draw_glyph(d, &lead, row.icon, text, scale),
         }

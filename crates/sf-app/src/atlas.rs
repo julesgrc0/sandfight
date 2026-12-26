@@ -9,7 +9,6 @@ pub const ATLAS_KEY: Rgba = Rgba {
 };
 pub const FIRST_CHAR: u32 = 32;
 pub const LAST_CHAR: u32 = 255;
-const ATLAS_WIDTH: i32 = 512;
 const BLANK: Rgba = Rgba {
     r: 0,
     g: 0,
@@ -36,7 +35,7 @@ fn cell_width(font: &Font, ch: char) -> i32 {
     }
 }
 
-pub fn font_atlas(font: &Font) -> FontAtlas {
+pub fn font_atlas(font: &Font, width: i32) -> FontAtlas {
     let height = font.height() as i32;
     let chars: Vec<char> = (FIRST_CHAR..=LAST_CHAR)
         .map(|code| char::from_u32(code).unwrap_or(' '))
@@ -45,7 +44,7 @@ pub fn font_atlas(font: &Font) -> FontAtlas {
     let (mut x, mut row) = (1, 0);
     for ch in &chars {
         let w = cell_width(font, *ch);
-        if x + w + 1 > ATLAS_WIDTH && x > 1 {
+        if x + w + 1 > width && x > 1 {
             x = 1;
             row += 1;
         }
@@ -58,11 +57,7 @@ pub fn font_atlas(font: &Font) -> FontAtlas {
         x += w + 1;
     }
     let rows = row + 1;
-    let mut image = RgbaImage::filled(
-        ATLAS_WIDTH as u32,
-        (rows * (height + 1) + 1) as u32,
-        ATLAS_KEY,
-    );
+    let mut image = RgbaImage::filled(width as u32, (rows * (height + 1) + 1) as u32, ATLAS_KEY);
     for (ch, cell) in chars.iter().zip(&cells) {
         for dy in 0..cell.h {
             for dx in 0..cell.w {
@@ -81,17 +76,6 @@ pub fn font_atlas(font: &Font) -> FontAtlas {
         }
     }
     FontAtlas { image, cells }
-}
-
-pub fn to_png(image: &RgbaImage) -> Vec<u8> {
-    let mut bytes = Vec::new();
-    let mut encoder = png::Encoder::new(&mut bytes, image.width, image.height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    let mut writer = encoder.write_header().expect("png header");
-    writer.write_image_data(&image.pixels).expect("png data");
-    writer.finish().expect("png end");
-    bytes
 }
 
 pub fn scan_cells(image: &RgbaImage, key: Rgba) -> Vec<Rect> {
@@ -132,6 +116,7 @@ pub fn scan_cells(image: &RgbaImage, key: Rgba) -> Vec<Rect> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sprite_atlas::PAGE_SIZE;
 
     fn index_of(ch: char) -> usize {
         (ch as u32 - FIRST_CHAR) as usize
@@ -139,7 +124,7 @@ mod tests {
 
     #[test]
     fn atlas_has_224_cells_in_order() {
-        let atlas = font_atlas(&Font::load());
+        let atlas = font_atlas(&Font::load(), PAGE_SIZE.0);
         assert_eq!(atlas.cells.len(), 224);
         for pair in atlas.cells.windows(2) {
             assert!((pair[0].y, pair[0].x) < (pair[1].y, pair[1].x));
@@ -147,31 +132,15 @@ mod tests {
     }
 
     #[test]
-    fn png_round_trips() {
-        let atlas = font_atlas(&Font::load());
-        let bytes = to_png(&atlas.image);
-        let mut reader = png::Decoder::new(std::io::Cursor::new(bytes))
-            .read_info()
-            .expect("decode header");
-        let mut pixels = vec![0; reader.output_buffer_size().expect("buffer size")];
-        let info = reader.next_frame(&mut pixels).expect("decode frame");
-        assert_eq!(
-            (info.width, info.height),
-            (atlas.image.width, atlas.image.height)
-        );
-        assert_eq!(&pixels[..info.buffer_size()], &atlas.image.pixels[..]);
-    }
-
-    #[test]
     fn scan_matches_cells() {
-        let atlas = font_atlas(&Font::load());
+        let atlas = font_atlas(&Font::load(), PAGE_SIZE.0);
         assert_eq!(scan_cells(&atlas.image, ATLAS_KEY), atlas.cells);
     }
 
     #[test]
     fn glyph_ink_is_white() {
         let font = Font::load();
-        let atlas = font_atlas(&font);
+        let atlas = font_atlas(&font, PAGE_SIZE.0);
         for ch in ['A', 'é'] {
             let cell = atlas.cells[index_of(ch)];
             let mask = font.glyph(ch);
@@ -187,7 +156,7 @@ mod tests {
 
     #[test]
     fn outside_cells_is_key() {
-        let atlas = font_atlas(&Font::load());
+        let atlas = font_atlas(&Font::load(), PAGE_SIZE.0);
         for y in 0..atlas.image.height as i32 {
             for x in 0..atlas.image.width as i32 {
                 let inside = atlas
@@ -202,7 +171,7 @@ mod tests {
 
     #[test]
     fn unsupported_codepoints_are_blank() {
-        let atlas = font_atlas(&Font::load());
+        let atlas = font_atlas(&Font::load(), PAGE_SIZE.0);
         let cell = atlas.cells[(0xA0 - FIRST_CHAR) as usize];
         for y in 0..cell.h {
             for x in 0..cell.w {

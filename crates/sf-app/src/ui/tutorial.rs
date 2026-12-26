@@ -481,18 +481,11 @@ impl UiResources {
         rect: &ViewRect,
         alpha: f32,
     ) {
-        let Some((_, texture)) = self.samples.iter().find(|(kind, _)| *kind == element) else {
+        let Some((_, sprite)) = self.samples.iter().find(|(kind, _)| *kind == element) else {
             return;
         };
-        let side = texture.width as f32;
-        d.draw_texture_pro(
-            texture,
-            Rectangle::new(0.0, 0.0, side, side),
-            bounds(rect),
-            Vector2::zero(),
-            0.0,
-            Color::new(255, 255, 255, (alpha.clamp(0.0, 1.0) * 255.0) as u8),
-        );
+        let tint = Color::new(255, 255, 255, (alpha.clamp(0.0, 1.0) * 255.0) as u8);
+        sprite.draw(d, bounds(rect), false, tint);
     }
 
     pub fn draw_end_card(

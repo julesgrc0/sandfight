@@ -1,6 +1,6 @@
 use crate::anim::{BounceSpring, clamp01, lerp};
 use crate::fast_forward::RATES;
-use crate::gfx::{color, faded, mixed};
+use crate::gfx::{color, draw_segment, faded, mixed};
 use crate::hardware::Hardware;
 use crate::input::FrameInput;
 use crate::layout::Rect as ViewRect;
@@ -637,13 +637,15 @@ pub(crate) fn draw_symbol(
     let tint = color(tint);
     match control {
         PadControl::Cross => {
-            d.draw_line_ex(
+            draw_segment(
+                d,
                 Vector2::new(center.x - reach, center.y - reach),
                 Vector2::new(center.x + reach, center.y + reach),
                 stroke,
                 tint,
             );
-            d.draw_line_ex(
+            draw_segment(
+                d,
                 Vector2::new(center.x - reach, center.y + reach),
                 Vector2::new(center.x + reach, center.y - reach),
                 stroke,
@@ -672,9 +674,9 @@ pub(crate) fn draw_symbol(
             let top = Vector2::new(center.x, center.y - reach);
             let right = Vector2::new(center.x + reach, center.y + reach * 0.8);
             let left = Vector2::new(center.x - reach, center.y + reach * 0.8);
-            d.draw_line_ex(top, right, stroke, tint);
-            d.draw_line_ex(right, left, stroke, tint);
-            d.draw_line_ex(left, top, stroke, tint);
+            draw_segment(d, top, right, stroke, tint);
+            draw_segment(d, right, left, stroke, tint);
+            draw_segment(d, left, top, stroke, tint);
         }
         _ => {}
     }

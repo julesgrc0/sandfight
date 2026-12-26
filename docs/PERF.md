@@ -10,7 +10,7 @@ Commandes :
 
 - `cargo run --release -p sf-game --example stress` : scénarios de stress de la simulation, tailles Moyenne et Immense (options `--size`, `--scenario`, `--ticks`, `--repeat`).
 - `cargo xtask net-stress --real --repeat 4` : délais, blocages et débit d'une partie à 4 sous huit conditions réseau, sur le modèle en mémoire et sur la vraie pile WebRTC.
-- `cargo xtask site --release`, puis servir le dossier `web/build` tel quel sur le port 4173 avec un serveur statique (le `bun run preview` de SvelteKit a servi un ancien wasm pendant ces mesures : vérifier que la taille de `/game/sandfight.wasm` servie est celle de `web/build/game/sandfight.wasm`), puis `bun scripts/draw-calls.ts` dans `web/` : draw calls WebGL réels par image (variables `STRESS_SECONDS`, `MENU_SECONDS`, `WARMUP_FRAMES`, `E2E_URL`, `SHOTS_DIR`). Le script enveloppe drawArrays, drawElements, bindTexture et useProgram avant le chargement du wasm.
+- `cargo xtask site --release`, puis dans `web/` : `E2E_URL=<adresse du site construit> bun run test:draws` compte les appels WebGL de chaque image, et `bun run compare:images <site A> <site B>` compare deux dossiers `web/build` pixel par pixel. Vérifier que la taille de `/game/sandfight.wasm` servie est celle du dossier : le `bun run preview` de SvelteKit a déjà servi un ancien wasm.
 - Natif, à lancer par l'utilisateur (ouvre une fenêtre) : `cargo run --release -p sf-app -- --bench-graphics 20`. Il écrit `bench-graphics.json`, qui contient maintenant les appels de dessin par catégorie (monde, décor, unités, effets, particules, HUD, texte), les changements de texture et les flushs estimés, en moyenne et au maximum par variation. Les mêmes compteurs s'affichent dans l'overlay F3.
 
 ### Scénarios de stress de la simulation
@@ -36,20 +36,35 @@ Les colonnes chunks actifs, cellules visitées et pixels sales atteignent la car
 
 Constats : hors eau, la simulation coûte moins de 0,2 ms en moyenne même sur Immense. Le déluge est le seul scénario qui approche le budget : 4,4 ms de p99 sur Immense, 8,0 ms avec tout le reste. La somme de contrôle (0,85 ms Immense) et le snapshot (2,5 ms Immense, 2,2 à 3,3 Mo) pèsent plus qu'un tick ordinaire : ils ne doivent jamais être calculés à chaque tick.
 
-### Mer simulée jusqu'aux bords
+### Cellules au repos sautées
 
-Carte Immense (île 1280x648, grille 1600x648 après le changement), machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, ancien et nouveau binaire alternés 3 fois. Le bassin, les explosions et les réactions du scénario se limitent à la zone jouable, pour une charge comparable à celle d'avant la mer.
+Machine virtuelle Linux 4 coeurs (non comparable au tableau Apple M4 ci-dessus), rien d'autre lancé, ancien (a2f633a) et nouveau binaire alternés 3 fois, meilleur des 3 passages, ms par tick (`stress --size <carte> --scenario <scénario> --repeat 1`). Les deux versions donnent la même somme de contrôle sur les douze lignes. Les lignes Apple M4 ci-dessus datent d'avant ce changement et restent à refaire.
 
-Scénario "tout" (`cargo build --release -p sf-game --example stress`, puis `target/release/examples/stress --size Immense --scenario tout --repeat 1`), ms par tick.
+| Scénario | Carte | Moy. avant | Moy. après | Gain | p99 avant / après | Max avant / après |
+| --- | --- | --- | --- | --- | --- | --- |
+| explosions | Moyenne | 0,239 | 0,138 | -42 % | 0,45 / 0,30 | 1,72 / 0,67 |
+| déluge | Moyenne | 0,483 | 0,335 | -31 % | 2,47 / 2,40 | 3,63 / 2,66 |
+| réactions | Moyenne | 0,099 | 0,063 | -36 % | 0,28 / 0,17 | 1,72 / 0,66 |
+| avions | Moyenne | 0,086 | 0,054 | -37 % | 0,28 / 0,20 | 1,77 / 0,72 |
+| partie de bots | Moyenne | 0,059 | 0,037 | -37 % | 0,24 / 0,15 | 29,98 / 29,41 |
+| tout | Moyenne | 1,402 | 0,625 | -55 % | 3,48 / 1,59 | 4,64 / 2,88 |
+| explosions | Immense | 0,266 | 0,108 | -59 % | 0,75 / 0,49 | 9,76 / 2,15 |
+| déluge | Immense | 2,464 | 1,375 | -44 % | 14,06 / 5,06 | 22,58 / 8,00 |
+| réactions | Immense | 0,138 | 0,097 | -30 % | 0,31 / 0,25 | 5,95 / 2,29 |
+| avions | Immense | 0,099 | 0,063 | -36 % | 0,47 / 0,35 | 6,18 / 2,29 |
+| partie de bots | Immense | 0,066 | 0,037 | -44 % | 0,18 / 0,11 | 18,47 / 17,32 |
+| tout | Immense | 4,083 | 2,286 | -44 % | 13,18 / 5,18 | 14,34 / 9,69 |
 
-| Version | Moy. par passe | Moy. médiane |
+| Banc criterion | Avant | Après |
 | --- | --- | --- |
-| avant (mer peinte) | 6,263 / 6,958 / 5,223 | 6,263 |
-| après (mer simulée) | 7,628 / 5,857 / 7,245 | 7,245 |
+| `step_idle_640x360` | 3,77 us | 0,46 us |
+| `cluster_analysis_r16` | 44 us | 17 us |
+| `explode_r16` | 84 us | 41 us |
 
-La médiane augmente de 16 % (12 % en moyenne des 3 passes) ; les passes se chevauchent, la machine est bruitée. Cellules bougées au maximum : 201 778 avant, 204 990 après ; cellules visitées : 829 440 puis 1 036 800 ; snapshot : 2,96 puis 3,31 Mo.
-
-Partie de bots sur Immense, 3 passes alternées, moyenne par tick : 0,169 ms avant, 0,221 ms après (+31 %).
+- Une cellule qui ne peut ni bouger, ni réagir, ni vieillir est sautée, et une rangée de blocs sans rectangle sale l'est d'un coup. Les règles de déplacement lisent des masques de matières calculés à la compilation au lieu de comparer les matières une à une.
+- Une explosion coûte deux fois moins : les feuilles du quadtree se lisent par rangées de 64 bits, plus cellule par cellule.
+- La somme de contrôle et le snapshot ne changent pas : le format de la partie est le même.
+- La mer simulée jusqu'aux bords avait ajouté 16 % au tick moyen de "tout" sur Immense (6,3 puis 7,2 ms, même type de machine) ; ce gain le reprend largement.
 
 ### Pic de placement, somme de contrôle et terrain calme
 
@@ -90,48 +105,75 @@ Le temps part ailleurs (médiane de 3 passes, mesurées séparément) : sauvegar
 
 ### Réseau avec latence
 
-Un hôte et trois clients, une entrée datée toutes les 10 images, quatre passages de 50 s par ligne (douze pour `moyen` et `un-lent`), sur une machine virtuelle Linux à 4 coeurs. Les conditions de chaque profil et les deux réseaux sont décrits dans `docs/ARCHITECTURE.md`, "Réseau d'essai". "Délai" : temps entre l'envoi d'une entrée et son application chez celui qui l'a envoyée. "> 6 s" : entrées encore sans effet après 6 s. "Bloqué" : part du temps où un client attend au moins 50 ms. "Plus long" : plus longue attente d'affilée. "Retard max" : images de retard d'un client sur l'hôte. "Reprise" : temps pour rattraper l'hôte après une coupure. Paquets et octets : tout ce que l'hôte échange.
+Un hôte et trois clients, une commande datée toutes les 10 images, quatre passages de 50 s par ligne (douze pour `moyen` et `un-lent`), sur une machine virtuelle Linux à 4 coeurs. Les conditions de chaque profil et les deux réseaux sont décrits dans `docs/ARCHITECTURE.md`, "Réseau d'essai". "Délai" : temps entre l'envoi d'une commande et son application chez le joueur actif qui l'a donnée. "> 6 s" : commandes encore sans effet après 6 s. "Bloqué" : part du temps où un client attend au moins 50 ms. "Plus long" : plus longue attente d'affilée. "Retard max" : ticks de retard d'un client sur l'hôte. "Reprise" : temps pour rattraper l'hôte après une coupure. "Vu par les autres" (médiane / p95 / max) : temps entre une commande et son application chez les autres joueurs. "Hôte bloqué" : même mesure que "Bloqué", chez l'hôte. "Reprises en main" : fois où l'hôte a remplacé celui qui écrivait. "À-coups/min" : images où un client n'a rien de nouveau à jouer, par minute. Paquets et octets : tout ce que l'hôte échange.
 
-| Profil | Pile | Délai moy / p95 / max | > 6 s | Bloqué | Plus long | Retard max | Reprise | Paquets/s | Octets/s | État |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| local | modèle | 0 / 0 / 0 ms | 0 | 0,0 % | 0 ms | 0 | - | 345 | 33440 | ok |
-| local | réelle | 31 / 34 / 34 ms | 0 | 0,0 % | 17 ms | 2 | - | 352 | 34854 | ok |
-| bon | modèle | 133 / 134 / 134 ms | 0 | 0,1 % | 50 ms | 4 | - | 345 | 33474 | ok |
-| bon | réelle | 133 / 134 / 134 ms | 0 | 0,2 % | 53 ms | 6 | - | 353 | 34896 | ok |
-| moyen | modèle | 285 / 800 / 5967 ms | 0 | 21,1 % | 3116 ms | 198 | - | 367 | 35781 | ok |
-| moyen | réelle | 264 / 833 / 5384 ms | 1 | 22,1 % | 1150 ms | 80 | - | 375 | 37198 | ok |
-| mauvais | modèle | 1444 / 4250 / 5983 ms | 17 | 72,5 % | 3350 ms | 229 | - | 428 | 43111 | ok |
-| mauvais | réelle | 1453 / 5600 / 5967 ms | 18 | 71,9 % | 5300 ms | 350 | - | 428 | 43718 | ok |
-| un-lent | modèle | 632 / 2016 / 5966 ms | 11 | 24,5 % | 3350 ms | 221 | - | 369 | 36323 | ok |
-| un-lent | réelle | 706 / 3434 / 6000 ms | 4 | 24,2 % | 3317 ms | 233 | - | 372 | 37324 | ok |
-| rafales | modèle | 179 / 400 / 1234 ms | 0 | 6,0 % | 1200 ms | 88 | - | 349 | 33978 | ok |
-| rafales | réelle | 176 / 300 / 5400 ms | 0 | 7,2 % | 1150 ms | 86 | - | 357 | 35461 | ok |
-| coupure | modèle | 133 / 134 / 134 ms | 0 | 2,1 % | 3050 ms | 187 | 533 ms | 344 | 33471 | ok |
-| coupure | réelle | 263 / 1417 / 3083 ms | 0 | 2,2 % | 3050 ms | 187 | 534 ms | 350 | 34828 | ok |
-| arrivee | modèle | 133 / 134 / 134 ms | 0 | 5,3 % | 7850 ms | 472 | 4483 ms | 347 | 35266 | ok |
-| arrivee | réelle | 134 / 134 / 200 ms | 0 | 5,1 % | 7607 ms | 458 | 4234 ms | 339 | 35463 | ok |
+| Profil | Pile | Délai moy / p95 / max | > 6 s | Bloqué | Plus long | Retard max | Reprise | Vu par les autres | Hôte bloqué | Reprises en main | À-coups/min | Paquets/s | Octets/s | État |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| local | modèle | 0 / 0 / 0 ms | 0 | 0,0 % | 17 ms | 15 | - | 67 / 100 / 117 ms | 0,0 % | 0 | 4 | 125 | 12654 | ok |
+| local | réelle | 0 / 0 / 0 ms | 0 | 0,1 % | 52 ms | 16 | - | 83 / 116 / 134 ms | 0,0 % | 0 | 6 | 133 | 13657 | ok |
+| bon | modèle | 0 / 0 / 0 ms | 0 | 0,2 % | 117 ms | 19 | - | 183 / 200 / 250 ms | 0,0 % | 0 | 15 | 125 | 12804 | ok |
+| bon | réelle | 0 / 0 / 0 ms | 0 | 0,3 % | 116 ms | 19 | - | 183 / 200 / 250 ms | 0,0 % | 0 | 17 | 133 | 13777 | ok |
+| moyen | modèle | 0 / 0 / 0 ms | 0 | 0,7 % | 167 ms | 22 | - | 184 / 250 / 300 ms | 0,3 % | 0 | 31 | 129 | 13219 | ok |
+| moyen | réelle | 0 / 0 / 0 ms | 0 | 0,6 % | 117 ms | 22 | - | 184 / 250 / 284 ms | 0,3 % | 0 | 30 | 141 | 14582 | ok |
+| mauvais | modèle | 0 / 0 / 0 ms | 0 | 1,9 % | 550 ms | 41 | - | 433 / 484 / 567 ms | 1,0 % | 0 | 91 | 142 | 14741 | ok |
+| mauvais | réelle | 0 / 0 / 0 ms | 0 | 2,0 % | 567 ms | 42 | - | 433 / 500 / 550 ms | 0,9 % | 0 | 93 | 206 | 21022 | ok |
+| un-lent | modèle | 0 / 0 / 0 ms | 0 | 0,8 % | 334 ms | 32 | - | 266 / 350 / 384 ms | 0,3 % | 0 | 44 | 130 | 13355 | ok |
+| un-lent | réelle | 0 / 0 / 0 ms | 0 | 1,0 % | 333 ms | 29 | - | 266 / 383 / 433 ms | 0,5 % | 0 | 47 | 153 | 15797 | ok |
+| rafales | modèle | 0 / 0 / 0 ms | 0 | 2,8 % | 1350 ms | 85 | - | 183 / 584 / 1067 ms | 1,4 % | 0 | 109 | 124 | 12731 | ok |
+| rafales | réelle | 0 / 0 / 0 ms | 0 | 2,3 % | 983 ms | 67 | - | 183 / 467 / 633 ms | 0,8 % | 0 | 88 | 134 | 13884 | ok |
+| coupure | modèle | 0 / 0 / 0 ms | 0 | 2,2 % | 3067 ms | 193 | 1750 ms | 183 / 250 / 3234 ms | 0,0 % | 0 | 86 | 123 | 12671 | ok |
+| coupure | réelle | 0 / 0 / 0 ms | 0 | 3,0 % | 3084 ms | 193 | 1767 ms | 183 / 234 / 3233 ms | 0,8 % | 1 | 112 | 130 | 13561 | ok |
+| arrivee | modèle | 0 / 0 / 0 ms | 0 | 4,9 % | 7000 ms | 422 | 3950 ms | 183 / 200 / 1050 ms | 0,0 % | 0 | 181 | 121 | 12397 | ok |
+| arrivee | réelle | 0 / 0 / 0 ms | 0 | 4,4 % | 6206 ms | 374 | 3467 ms | 183 / 200 / 383 ms | 0,0 % | 0 | 163 | 129 | 13432 | ok |
+
+Version précédente (protocole 11), même modèle :
+
+| Profil | Délai moy / p95 / max | > 6 s | Bloqué | Plus long | Paquets/s | Octets/s |
+| --- | --- | --- | --- | --- | --- | --- |
+| bon | 133 / 134 / 134 ms | 0 | 0,1 % | 50 ms | 345 | 33474 |
+| moyen | 257 / 400 / 5583 ms | 0 | 20,3 % | 1133 ms | 370 | 36074 |
+| mauvais | 1444 / 4250 / 5983 ms | 17 | 72,5 % | 3350 ms | 428 | 43111 |
+| un-lent | 625 / 1966 / 5900 ms | 0 | 24,7 % | 3350 ms | 371 | 36534 |
 
 Constats :
 
-- Sans perte, personne n'attend, mais le joueur actif qui n'est pas l'hôte voit ses commandes un aller-retour plus tard (133 ms à 50 ms de latence).
-- Les pertes font tout le blocage : le canal est fiable et ordonné, donc un paquet perdu retient les suivants, une seconde au moins quand la retransmission rapide ne suffit pas. Un client attend un cinquième du temps à 50 ms et 2 % de pertes, les trois quarts à 150 ms et 5 %.
-- Un joueur mal connecté ne ralentit que lui : avec un seul lien `mauvais` sur trois (`un-lent`), la part bloquée est le tiers de celle de `mauvais`.
-- Aucune désynchronisation. À 150 ms et 5 % de pertes, 17 ou 18 entrées dépassent 6 s.
-- Le modèle en mémoire suit la vraie pile à 3 % près sur les paquets et à 1,5 point près sur la part bloquée. Le délai moyen dépend de quelques longues attentes : il varie de plus de 50 % entre deux séries de quatre passages et concorde à 10 % près sur douze. Pour comparer deux versions du protocole, regarder d'abord "Bloqué".
+- Le joueur actif n'attend plus personne : sa commande agit dans l'image où il la donne, sur les huit profils et les deux réseaux. Avant, elle attendait l'accord de l'hôte : 133 ms sur `bon`, 1,4 s en moyenne sur `mauvais`.
+- Un paquet perdu ne retient plus les suivants : la partie passe par un canal sans retransmission, et chaque message répète ce qui n'est pas encore confirmé. Bloqué 1,9 à 2,0 % au lieu de 72,5 % sur `mauvais`, 0,6 à 0,7 % au lieu de 20,3 % sur `moyen`.
+- L'hôte échange 121 à 206 paquets par seconde au lieu de 345 à 428, et 12 397 à 21 022 octets au lieu de 33 474 à 43 111.
+- Les autres joueurs voient une commande 183 ms (médiane) après son auteur sur `bon`, 433 ms sur `mauvais`. Ils n'agissent pas pendant ce tour.
+- Après une coupure, un joueur rejoue dès que la connexion revient : 3067 à 3084 ms d'attente pour 3 s de coupure, puis 1,8 s pour rattraper l'hôte. Sur la vraie pile native, trois essais par durée, plus longue attente : 4,1 s pour 4 s de coupure et 9,1 s pour 9 s, au lieu de 7 s et d'une partie perdue avec le protocole 11.
+- S'il faut lui renvoyer l'état, c'est une différence avec la carte de la manche : 125 à 1 555 octets sur Immense au lieu de 473 à 475 Ko.
+- `arrivee` compte comme bloqué le temps avant que le retardataire ait la partie (4,4 à 4,9 %).
+- Entre le modèle et la vraie pile, la part bloquée diffère de 0,8 point au plus.
 
 ### Draw calls web mesurés
 
-Chromium headless, 1280x720, 120 images d'échauffement exclues. Compteurs : drawArrays, drawElements (et instanciés), bindTexture, useProgram, par image. L'accueil et le menu Jouer sont mesurés sur 6 s, la partie sur 30 s.
+`bun run test:draws` dans `web/` joue six scènes dans Chromium sans écran et compte les appels WebGL de chaque image. L'horloge de la page est simulée : les deux versions jouent exactement les mêmes images. "Avant" est main à a2f633a. Moyenne / maximum par image.
 
-| Scénario | Draw calls moy. / p95 / max | Changements de texture moy. / p95 / max | Programmes moy. / max |
-| --- | --- | --- | --- |
-| accueil | 38,7 / 39 / 39 | 39,7 / 40 / 40 | 2 / 2 |
-| menu Jouer | 43,5 / 46 / 46 | 44,5 / 47 / 47 | 2 / 2 |
-| partie de 4 bots (`?stress`, Immense, 4 unités chacun) | 202,1 / 212 / 214 | 204,1 / 214 / 216 | 5 / 5 |
+| Scène | Draw calls avant | Draw calls après | Changements de texture avant | Changements de texture après |
+| --- | --- | --- | --- | --- |
+| menus | 56,1 / 84 | 3,0 / 3 | 57,1 / 85 | 4,0 / 4 |
+| réglages | 103,3 / 114 | 3,0 / 3 | 104,3 / 115 | 4,0 / 4 |
+| partie de 4 bots | 195,8 / 213 | 5,0 / 5 | 199,0 / 968 | 7,2 / 134 |
+| tour d'un joueur, visée et inventaire | 69,4 / 75 | 5,1 / 8 | 73,4 / 83 | 8,0 / 22 |
+| séparation temporelle | 75,8 / 82 | 7,6 / 9 | 80,1 / 90 | 11,9 / 23 |
+| partie sur téléphone | 109,4 / 122 | 5,0 / 5 | 112,4 / 125 | 7,0 / 7 |
 
-Les captures sont dans `.superpowers/shots/PERF/` du worktree (non versionné). La partie `?stress` lance directement un match de 4 bots forts sur Immense, sans passer par les menus. Le détail par catégorie (monde, décor, unités, effets, particules, HUD, texte) n'est disponible que dans F3 et dans `--bench-graphics`.
+- Sprites, icônes, lettres et rectangles viennent de la même page de textures de 2048x512 : ils partent dans un seul lot au lieu d'un lot par changement d'image. Il reste la texture du monde, les cibles de rendu et les lumières.
+- Les pointes de changements de texture viennent de la première image d'une partie, qui envoie le terrain et les images : 134, contre 968 avant. Raylib lie la texture à chaque rectangle envoyé.
+- Le rendu n'a pas changé : 50 captures sur 50 identiques au pixel entre les deux versions (`bun run compare:images`, menus, saisons, réglages, parties, zooms, téléphone).
+- La CI échoue au-delà de 5 draw calls par image dans les menus, et de 10 en moyenne ou 15 au plus en partie.
 
-Constat : une image de menu coûte déjà 39 à 44 draw calls et autant de changements de texture, pour un écran presque statique ; en partie, il y a un peu plus de changements de texture (204) que de draw calls (202), signe que chaque appel change de texture et que le lot rlgl est vidé à chaque fois. La mesure précédente (61 en partie) datait d'avant le décor, les bâtiments et la météo.
+Travail du processeur par image, partie de 4 bots sur Immense pendant 12 s, graine 7, médiane de 3 enregistrements alternés (`cargo xtask profile record`), machine virtuelle Linux 4 coeurs, rien d'autre lancé. Avant / après, en ms ; simulation et dessin compris.
+
+| Cible | Moyenne | p95 | p99 | Max | Gain moyen |
+| --- | --- | --- | --- | --- | --- |
+| natif | 0,93 / 0,57 | 1,16 / 0,71 | 1,28 / 0,82 | 15,5 / 11,9 | -39 % |
+| web | 0,81 / 0,58 | 0,78 / 0,66 | 1,17 / 0,92 | 136,2 / 44,7 | -28 % |
+
+- En natif, la préparation des lots passe de 0,40 à 0,14 ms par image et un tick de simulation de 0,080 à 0,052 ms.
+- Le maximum est la première image de la partie : terrain simulé, peint et envoyé en entier. Sur le web, le chargement des sons (85 à 93 ms) y tombe dans deux passages sur trois avant et un sur trois après, d'où l'écart entre 136 et 45 ms. Sans lui, elle prend 51 puis 45 ms.
+- Le processus graphique de Chromium, en rendu logiciel, travaille 8 % de moins par image (19,8 puis 18,1 ms, 600 images, 4 passages alternés). Une vraie carte graphique n'a pas été mesurée.
 
 ### Mesures complémentaires (lot d'intégration)
 
@@ -254,9 +296,9 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | mapgen::generate Moyenne 640x324 (64 graines, 2 et 4 joueurs, release), même conteneur | 73 ms en moyenne (95 % des cartes sous 147 ms, maximum 188 ms, 190 ms avec Game::new) | < 300 ms au pire dans ce conteneur |
 | Game::new Moyenne / Immense | 0,30 / 1,2 ms | indicatif |
 | Game::save Immense | 1,111 ms, 888 281 octets | indicatif |
-| MatchStart Immense, terrain plein | 236 989 octets | indicatif |
-| Frame sans entrée / avec bouton et commande | 6 / 8 octets | indicatif |
-| Resync Immense, partie neuve avec poudre | 473 202 octets | indicatif |
+| MatchStart Immense, terrain généré / avec carte | 5 / 677 octets | indicatif |
+| Report d'un tick, sans entrée / avec bouton et commande | 14 / 16 octets | indicatif |
+| Resync Immense, partie neuve / après 10 s de jeu | 125 / 1 555 octets (473 213 / 475 030 en entier) | indicatif |
 | Connexion d'un hôte et de deux joueurs en local | 1,26 s | indicatif |
 | sandfight.wasm | 2 259 225 octets | mesuré |
 | sandfight.js et sandfight.wasm, gzip | 1 000 515 octets | 1 010 520 octets (`docs/perf-budgets.json`, +1 % toléré) |
@@ -308,30 +350,33 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 | --- | --- | --- | --- |
 | explosions, réactions, avions, partie de bots (Moyenne et Immense) | p99 < 0,5 ms | p99 0,10 à 0,19 ms | tenu |
 | déluge Moyenne | p99 < 2 ms | 1,18 ms | tenu |
-| déluge Immense | p99 < 3 ms, max < 6 ms | 4,45 ms, 5,66 ms | à améliorer |
-| tout Immense | p99 < 5 ms, max < 8 ms | 8,04 ms, 10,75 ms | à améliorer |
+| déluge Immense | p99 < 3 ms, max < 6 ms | 4,45 ms, 5,66 ms avant les cellules au repos sautées (-64 % et -65 % sur machine virtuelle) | à remesurer |
+| tout Immense | p99 < 5 ms, max < 8 ms | 8,04 ms, 10,75 ms avant le même changement (-61 % et -32 % sur machine virtuelle) | à remesurer |
 | snapshot Immense (hors tick) | < 1,5 ms | 2,4 à 2,7 ms | à améliorer |
 | somme de contrôle Immense | < 0,5 ms | 0,85 ms avant la lecture par 8 octets (-53 % sur machine virtuelle) | à remesurer |
 | image de rendu (natif, Équilibré) | < 8 ms | à mesurer par l'utilisateur avec `--bench-graphics` | ouvert |
-| réseau 150 ms, 5 % de perte | arrêts < 20 %, plus longue attente < 500 ms | 77 %, 1056 ms (le pair attend les entrées de tous avant d'avancer ; arrêts dès 50 ms) | à améliorer |
-| réseau, toutes lignes | aucune désynchronisation | 0 | tenu |
+| réseau 150 ms, 5 % de perte | arrêts < 20 %, plus longue attente < 500 ms | 1,9 à 2,0 %, 550 à 567 ms | arrêts tenus, attente au-dessus |
+| réseau, toutes lignes | aucune désynchronisation, aucune commande sans effet après 6 s, 150 paquets/s au plus sur `bon` | 0, 0, 125 à 133 | tenu |
 
 ### Cibles de draw calls par image (web)
 
-| Scénario | Draw calls | Changements de texture | Programmes |
-| --- | --- | --- | --- |
-| accueil | 39 -> 12 ou moins | 40 -> 6 ou moins | 2 |
-| partie de 4 bots | 202 -> 25 ou moins | 204 -> 10 ou moins | 5 -> 3 |
+Moyenne / maximum par image. Les deux premières lignes sont contrôlées par la CI.
+
+| Mesure | Départ | Cible | Mesuré | État |
+| --- | --- | --- | --- | --- |
+| draw calls, accueil et réglages | 56,1 à 103,3 / 84 à 114 | 5 / 5 | 3,0 / 3 | tenu |
+| draw calls, en partie | 69,4 à 195,8 / 75 à 213 | 10 / 15 | 5,0 à 7,6 / 5 à 9 | tenu |
+| changements de texture, accueil et réglages, moyenne | 57,1 à 104,3 | 6 | 4,0 | tenu |
+| changements de texture, partie de 4 bots, moyenne | 199,0 | 10 | 7,2 | tenu |
 
 ### Optimisations priorisées par gain estimé
 
-Les gains sont des estimations à vérifier avec `web/scripts/draw-calls.ts` après chaque étape.
+La page de textures unique, le regroupement de l'interface et du texte, les particules dans le même lot, l'eau au repos sautée et la voie rapide sans renvoi, proposés ici auparavant, sont faits ; leurs gains sont dans les sections ci-dessus. Ce qui reste, par gain estimé :
 
-1. Atlas unique pour les sprites, la police et les icônes : le plus gros poste. Il supprime la plupart des 204 changements de texture de la partie (cible 10) et permet au lot rlgl de regrouper les unités, les textes et le HUD. Calcul sur une capture des appels WebGL de la version précédente, pas encore essayé : dans le même ordre de dessin, la partie passerait de 188 à 5 draw calls et l'accueil de 37 à 3.
-2. Regroupement du HUD et du texte : dessiner tous les rectangles du HUD d'abord, puis tous les textes, au lieu de les entrelacer par panneau ; gain estimé de 8 à 12 draw calls par image, sans effet sur la simulation.
-3. Menu et fond : mettre le menu fixe dans une seule texture mise à jour seulement quand il change ; gain estimé de 15 à 20 draw calls par image sur l'accueil.
-4. Particules en un seul lot trié par texture : gain de 3 à 6 draw calls pendant les explosions, plus avec les préréglages Qualité et Ultra.
-5. Eau en simulation : le déluge Immense (202 604 cellules bougées au pire) est le seul scénario au-dessus du budget ; piste : sauter les passes sur les chunks d'eau déjà au niveau, et traiter l'eau par lignes plutôt que par cellule. Gain estimé de 30 à 50 % sur le p99 du déluge.
-6. Snapshot et somme de contrôle Immense : la somme lit maintenant 8 octets à la fois (-53 % sur machine virtuelle) ; si l'objectif de 0,5 ms n'est pas tenu sur l'Apple M4, la calculer sur les chunks marqués sales et la combiner. Ne produire le snapshot que sur demande de resynchronisation.
-7. Réseau : chaque paquet perdu retient tous les suivants sur le canal fiable et ordonné ; piste : un second canal sans retransmission pour les entrées et les ticks, chaque message répétant ce qui n'est pas encore confirmé. Cible : bloqué sous 5 % à 150 ms et 5 % de pertes, aucune entrée au-delà de 6 s.
-8. Envoi de texture du terrain : n'envoyer que les rectangles sales fusionnés (jusqu'à 114 rectangles en "tout" Immense) en un seul upload quand ils couvrent plus de la moitié de la carte.
+1. Sons sur le web : tous sont décodés d'un coup, 85 à 93 ms dans une seule image. Piste : en décoder quelques-uns par image, ou au moment où ils servent.
+2. Départ d'une partie : le terrain est peint deux fois, dans les deux premières images, 4 à 7 ms chacune en natif et 9 à 12 ms sur le web. Piste : garder la première peinture.
+3. Somme de contrôle et snapshot Immense : la somme lit 8 octets à la fois (-53 % sur machine virtuelle) ; si 0,5 ms n'est pas tenu sur l'Apple M4, la calculer par chunk modifié et combiner. En ligne, le snapshot (2,5 ms) n'est produit que pour une réparation.
+4. Bots : un appel de `Bot::input` sur mille dépasse 8 à 9 ms, 28 ms au pire (tableau "Bots : coût d'un appel"). Piste : étaler la prévision sur plusieurs ticks.
+5. Terrain : 10 chunks en moyenne restent actifs dans une partie où presque rien ne bouge. Piste : trouver ce qui les réveille.
+6. Envoi du terrain : fusionner les rectangles modifiés (114 au plus dans "tout" sur Immense) quand ils couvrent plus de la moitié de la carte.
+7. Connexion : 1,2 s sans aucune latence. Piste : mesurer chaque étape de la négociation WebRTC.

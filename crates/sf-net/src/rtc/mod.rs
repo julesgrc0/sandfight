@@ -10,11 +10,11 @@ mod web;
 
 pub use self::core::{
     BackendCommand, BackendEvent, CHANNEL_ID, CONNECT_TIMEOUT_MS, ConnId, DEFAULT_ICE,
-    GATHER_TIMEOUT_MS, MAX_REASSEMBLED, Role, RtcCore,
+    FAST_CHANNEL_ID, GATHER_TIMEOUT_MS, MAX_REASSEMBLED, Role, RtcCore,
 };
 #[cfg(feature = "native-rtc")]
 pub use self::native::NativeBackend;
-pub use self::records::{HandleTable, WebRecord, parse_record, translate_record};
+pub use self::records::{HandleTable, PeerHandles, WebRecord, parse_record, translate_record};
 #[cfg(feature = "relay")]
 pub use self::relay::{Relay, RelayTraffic, Relayed};
 pub use self::transport::{Backend, RtcTransport};

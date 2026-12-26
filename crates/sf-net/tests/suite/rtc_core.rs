@@ -291,3 +291,8 @@ fn custom_server_from_link() {
         other => panic!("unexpected command {other:?}"),
     }
 }
+
+#[test]
+fn a_fast_message_for_an_unknown_peer_is_dropped() {
+    assert_eq!(host_core().send_fast(1, b"x"), None);
+}

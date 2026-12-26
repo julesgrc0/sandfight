@@ -127,6 +127,7 @@ fn sever_disconnects_both_sides() {
     assert!(client.peers().is_empty());
     client.send(HOST, b"ignored");
     host.send(1, b"ignored");
+    client.send_fast(HOST, b"ignored");
     assert_eq!(network.in_flight(), 0);
 }
 
@@ -161,6 +162,8 @@ fn send_to_unknown_peer_is_ignored() {
     let (mut host, mut client) = connected_pair(&network);
     host.send(42, b"nobody");
     client.send(42, b"nobody");
+    host.send_fast(42, b"nobody");
+    client.send_fast(42, b"nobody");
     assert_eq!(network.in_flight(), 0);
     host.disconnect(42);
     network.advance(1000);
@@ -239,8 +242,9 @@ fn traffic_counts_payload_bytes_per_direction() {
     client.send(HOST, b"abc");
     host.send(1, b"hello");
     host.send(1, b"!");
+    client.send_fast(HOST, b"de");
     let traffic = network.traffic();
-    assert_eq!(traffic.sent_by_clients, 3);
+    assert_eq!(traffic.sent_by_clients, 5);
     assert_eq!(traffic.sent_by_host, 6);
 }
 
@@ -457,4 +461,145 @@ fn a_lossy_link_blocks_as_much_as_the_measured_stack() {
     assert!(clean < 0.5, "{clean}");
     assert!((18.4..=24.8).contains(&mild), "{mild}");
     assert!((62.7..=84.9).contains(&harsh), "{harsh}");
+}
+
+#[test]
+fn the_fast_lane_drops_a_lost_message_and_delivers_the_others() {
+    let network = MemoryNetwork::new(1);
+    network.set_latency(50, 0);
+    let (mut host, mut client) = connected_pair(&network);
+    let profile = LinkProfile::new(50.0, 0.0, 0.0);
+    for i in 0..10u16 {
+        network.set_link(1, if i == 3 { profile.cut() } else { profile });
+        host.send_fast(1, &i.to_le_bytes());
+        client.send_fast(HOST, &i.to_le_bytes());
+    }
+    network.set_link(1, profile);
+    network.advance(50);
+    let expected: Vec<Vec<u8>> = numbered(0..3).into_iter().chain(numbered(4..10)).collect();
+    assert_eq!(messages(poll_all(&mut client)), expected);
+    assert_eq!(messages(poll_all(&mut host)), expected);
+    network.advance(10_000);
+    assert!(poll_all(&mut client).is_empty());
+    assert!(poll_all(&mut host).is_empty());
+    assert_eq!(network.in_flight(), 0);
+}
+
+#[test]
+fn a_lost_reliable_message_does_not_hold_the_fast_lane() {
+    let network = MemoryNetwork::new(1);
+    network.set_latency(50, 0);
+    let (mut host, mut client) = connected_pair(&network);
+    let profile = LinkProfile::new(50.0, 0.0, 0.0);
+    network.set_link(1, profile.cut());
+    host.send(1, b"fiable");
+    network.set_link(1, profile);
+    host.send_fast(1, b"rapide");
+    network.advance(50);
+    assert_eq!(messages(poll_all(&mut client)), vec![b"rapide".to_vec()]);
+    network.advance(1200);
+    assert_eq!(messages(poll_all(&mut client)), vec![b"fiable".to_vec()]);
+}
+
+#[test]
+fn the_fast_lane_may_repeat_a_message() {
+    let network = MemoryNetwork::new(1);
+    let (mut host, mut client) = connected_pair(&network);
+    network.set_link(
+        1,
+        LinkProfile {
+            duplicate: 1.0,
+            ..LinkProfile::new(20.0, 0.0, 0.0)
+        },
+    );
+    host.send_fast(1, b"deux");
+    network.advance(100);
+    assert_eq!(
+        messages(poll_all(&mut client)),
+        vec![b"deux".to_vec(), b"deux".to_vec()]
+    );
+}
+
+const STEADY: LinkProfile = LinkProfile {
+    latency_ms: 50.0,
+    jitter_ms: 0.0,
+    loss: 0.0,
+    burst: 0.0,
+    duplicate: 0.0,
+    reorder: 0.0,
+    bytes_per_second: None,
+};
+const CUT_AT_MS: u64 = 2_000;
+const CUT_MS: u64 = 3_200;
+
+fn first_arrival_after_a_cut(size: usize, every_ms: u64) -> u64 {
+    let network = MemoryNetwork::new(1);
+    let (mut host, mut client) = connected_pair(&network);
+    network.set_link(1, STEADY);
+    for now in 0..20_000u64 {
+        if now == CUT_AT_MS {
+            network.set_link(1, STEADY.cut());
+        }
+        if now == CUT_AT_MS + CUT_MS {
+            network.set_link(1, STEADY);
+        }
+        if now.is_multiple_of(every_ms) {
+            let mut payload = vec![0; size];
+            payload[..8].copy_from_slice(&now.to_le_bytes());
+            host.send_fast(1, &payload);
+        }
+        network.advance(1);
+        let sent_since_the_cut = messages(poll_all(&mut client)).iter().any(|payload| {
+            u64::from_le_bytes(payload[..8].try_into().expect("send time")) >= CUT_AT_MS
+        });
+        if sent_since_the_cut {
+            return now + 1 - CUT_AT_MS;
+        }
+    }
+    panic!("nothing arrived after the cut");
+}
+
+#[test]
+fn a_cut_fills_the_window_and_waits_for_the_timer() {
+    let resumed = first_arrival_after_a_cut(100, 45);
+    assert!((6_900..=7_300).contains(&resumed), "{resumed} ms");
+}
+
+#[test]
+fn small_rare_messages_keep_the_window_open() {
+    let resumed = first_arrival_after_a_cut(16, 150);
+    assert!(resumed < CUT_MS + 250, "{resumed} ms");
+}
+
+#[test]
+fn a_lost_reliable_message_is_repeated_while_the_fast_lane_flows() {
+    let network = MemoryNetwork::new(1);
+    let (mut host, mut client) = connected_pair(&network);
+    network.set_link(1, STEADY.cut());
+    host.send(1, b"fiable");
+    network.set_link(1, STEADY);
+    for now in 0..1_500u64 {
+        if now.is_multiple_of(45) {
+            host.send_fast(1, b"rapide");
+        }
+        network.advance(1);
+        if messages(poll_all(&mut client)).contains(&b"fiable".to_vec()) {
+            return;
+        }
+    }
+    panic!("the reliable message was never repeated");
+}
+
+#[test]
+fn a_waiting_reliable_message_leaves_once_the_fast_lane_is_abandoned() {
+    let network = MemoryNetwork::new(1);
+    let (mut host, mut client) = connected_pair(&network);
+    network.set_link(1, STEADY.cut());
+    for _ in 0..4 {
+        host.send_fast(1, &[0; 1_090]);
+    }
+    host.send(1, &[7; 500]);
+    network.set_link(1, STEADY);
+    network.advance(1_500);
+    assert_eq!(messages(poll_all(&mut client)).len(), 1);
 }

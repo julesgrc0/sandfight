@@ -2,7 +2,7 @@ use sf_game::{
     Buttons, Command, Game, GameSettings, MapSize, Phase, TickInput, WeaponKind, assemble_world,
 };
 use sf_net::compress;
-use sf_session::{Message, encode};
+use sf_session::{Beat, Message, Report, Run, delta, encode};
 use sf_sim::scenes::idle_terrain;
 use sf_sim::{Material, World};
 use std::hint::black_box;
@@ -113,34 +113,41 @@ fn network() {
     let world = assemble_world(&settings, 4, &[], SEED);
     let terrain = idle_terrain(960, 540, SEED);
     for (label, map) in [("carte vide", &world), ("terrain", &terrain)] {
-        let raw = map.snapshot().len();
-        let message = Message::MatchStart {
-            map: compress(&map.snapshot()),
-            seed: SEED,
-            player_count: 4,
-        };
-        println!("match_start|{label}|{raw}|{}", encode(&message).len());
+        let materials = map.encode_materials(map.bounds());
+        let raw = materials.len();
+        for (suffix, carried) in [("", Some(compress(&materials))), (" sans carte", None)] {
+            let message = Message::MatchStart {
+                index: 1,
+                player_count: 4,
+                seed: SEED,
+                map: carried,
+            };
+            println!(
+                "match_start|{label}{suffix}|{raw}|{}",
+                encode(&message).len()
+            );
+        }
     }
-    let idle = Message::Frame {
-        tick: 100000,
-        input: TickInput::default(),
+    let report = |input: TickInput| {
+        encode(&Message::Report(Report {
+            epoch: 0,
+            first: 100000,
+            played: 100000,
+            runs: vec![Run {
+                count: 1,
+                beat: Beat::Step(input),
+            }],
+            check: None,
+        }))
     };
-    let busy = Message::Frame {
-        tick: 100000,
-        input: TickInput {
-            buttons: Buttons::LEFT | Buttons::FIRE,
-            commands: vec![Command::SelectWeapon(WeaponKind::Dynamite)],
-        },
+    let busy = TickInput {
+        buttons: Buttons::LEFT | Buttons::FIRE,
+        commands: vec![Command::SelectWeapon(WeaponKind::Dynamite)],
     };
-    println!("frame|vide|{}", encode(&idle).len());
-    println!("frame|charge|{}", encode(&busy).len());
+    println!("report|vide|{}", report(TickInput::default()).len());
+    println!("report|charge|{}", report(busy).len());
     let game = Game::new(settings, 4, &armed_map(960, 540), SEED);
-    let state = game.save();
-    let resync = Message::Resync {
-        tick: game.tick(),
-        state: compress(&state),
-    };
-    println!("resync|{}|{}", state.len(), encode(&resync).len());
+    resync("resync", &game);
     let mut ticking = Game::new(
         GameSettings {
             map_size: MapSize::Huge,
@@ -153,12 +160,23 @@ fn network() {
     for _ in 0..600 {
         ticking.step(&TickInput::default());
     }
-    let state = ticking.save();
-    let resync = Message::Resync {
-        tick: ticking.tick(),
-        state: compress(&state),
-    };
-    println!("resync_600|{}|{}", state.len(), encode(&resync).len());
+    resync("resync_600", &ticking);
+}
+
+fn resync(label: &str, game: &Game) {
+    let state = game.save();
+    let seed = game.world().seed();
+    let origin = game.map_from(seed);
+    for (suffix, origin) in [("", &*origin), ("_complet", &[][..])] {
+        let message = Message::Resync {
+            epoch: 1,
+            seq: game.tick(),
+            writer: 0,
+            seed,
+            state: compress(&delta::describe(&state, origin)),
+        };
+        println!("{label}{suffix}|{}|{}", state.len(), encode(&message).len());
+    }
 }
 
 fn main() {

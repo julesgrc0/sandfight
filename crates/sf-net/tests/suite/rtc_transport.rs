@@ -127,3 +127,24 @@ fn transport_peers_lists_connected_only() {
     assert_eq!(host.peers(), vec![1]);
     assert_eq!(joiner.peers(), vec![HOST]);
 }
+
+#[test]
+fn fast_messages_cross_both_ways() {
+    let hub = Rc::new(RefCell::new(Hub::new(2)));
+    let clock = Rc::new(Cell::new(0));
+    let mut host = host_transport(&hub, &clock);
+    let mut joiner = joiner_transport(&hub, &clock, 1);
+    settle(&mut [&mut host, &mut joiner]);
+
+    host.send_fast(1, b"fast down");
+    joiner.send_fast(HOST, b"fast up");
+    let events = settle(&mut [&mut host, &mut joiner]);
+    assert_eq!(
+        events[0],
+        vec![TransportEvent::Message(1, b"fast up".to_vec())]
+    );
+    assert_eq!(
+        events[1],
+        vec![TransportEvent::Message(HOST, b"fast down".to_vec())]
+    );
+}

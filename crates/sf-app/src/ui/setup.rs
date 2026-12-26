@@ -26,7 +26,7 @@ pub struct LobbyView<'a> {
 pub struct SetupView<'a> {
     pub setup: &'a LocalSetup,
     pub lobby: Option<LobbyView<'a>>,
-    pub previews: &'a [Option<&'a Texture2D>],
+    pub previews: &'a [Option<&'a Sprite>],
     pub map: Option<&'a Texture2D>,
     pub map_ready: bool,
     pub first_row: usize,

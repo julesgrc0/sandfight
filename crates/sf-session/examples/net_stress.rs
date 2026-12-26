@@ -28,8 +28,13 @@ const CONNECT_STEPS: u64 = 3600;
 const CAPACITY: usize = 1 << 16;
 const POLL_PAUSE: Duration = Duration::from_millis(1);
 const REGISTER_GUARD: Duration = Duration::from_secs(20);
+const MODEL_STACK: &str = "modèle";
 const DEFAULT_OUT: &str = "target/profils";
 const NEGLIGIBLE_BLOCKED_PERCENT: f64 = 1.0;
+const MAX_ACTIVE_DELAY_MS: u64 = 34;
+const MAX_BLOCKED_PERCENT: f64 = 5.0;
+const MAX_PACKETS_PER_SECOND: f64 = 150.0;
+const MAX_EXTRA_BLOCK_MS: u64 = 1_000;
 
 thread_local! {
     static VIRTUAL_NS: Cell<u64> = const { Cell::new(0) };
@@ -373,6 +378,12 @@ struct Row {
     worst_lag: u64,
     recovery_ms: Option<u64>,
     unrecovered: bool,
+    watch_median_ms: u64,
+    watch_p95_ms: u64,
+    watch_max_ms: u64,
+    host_blocked_percent: f64,
+    takeovers: u32,
+    jolts_per_minute: f64,
     packets_per_second: f64,
     bytes_per_second: f64,
     desynced: bool,
@@ -408,7 +419,25 @@ fn row(scenario: &NetScenario, games: &[Played], seconds: u64) -> Row {
         .map(|(_, client)| client.recovery_ms)
         .collect();
     let played = (seconds * games.len() as u64) as f64;
+    let mut watched: Vec<u64> = games
+        .iter()
+        .flat_map(|game| game.measure.watch_ms.iter().copied())
+        .collect();
+    watched.sort_unstable();
+    let host_samples: u64 = games.iter().map(|game| game.measure.samples).sum();
+    let host_blocked: u64 = games.iter().map(|game| game.measure.host_blocked).sum();
+    let client_seconds: u64 = games
+        .iter()
+        .map(|game| seconds * game.measure.clients.len() as u64)
+        .sum();
+    let jolts: u64 = games.iter().map(|game| game.measure.jolts).sum();
     Row {
+        watch_median_ms: percentile(&watched, 0.5),
+        watch_p95_ms: percentile(&watched, 0.95),
+        watch_max_ms: percentile(&watched, 1.0),
+        host_blocked_percent: host_blocked as f64 * 100.0 / host_samples.max(1) as f64,
+        takeovers: games.iter().map(|game| game.measure.takeovers).sum(),
+        jolts_per_minute: jolts as f64 * 60.0 / client_seconds.max(1) as f64,
         delay_mean: delays.iter().sum::<u64>() as f64 / delays.len().max(1) as f64,
         delay_p95: percentile(&delays, 0.95),
         delay_max: percentile(&delays, 1.0),
@@ -437,7 +466,7 @@ fn print_row(name: &str, stack: &str, row: &Row) {
         (false, None) => "-".to_string(),
     };
     println!(
-        "| {name} | {stack} | {:.0} / {} / {} ms | {} | {:.1} % | {} ms | {} | {recovery} | {:.0} | {:.0} | {} |",
+        "| {name} | {stack} | {:.0} / {} / {} ms | {} | {:.1} % | {} ms | {} | {recovery} | {} / {} / {} ms | {:.1} % | {} | {:.0} | {:.0} | {:.0} | {} |",
         row.delay_mean,
         row.delay_p95,
         row.delay_max,
@@ -445,6 +474,12 @@ fn print_row(name: &str, stack: &str, row: &Row) {
         row.blocked_percent,
         row.longest_ms,
         row.worst_lag,
+        row.watch_median_ms,
+        row.watch_p95_ms,
+        row.watch_max_ms,
+        row.host_blocked_percent,
+        row.takeovers,
+        row.jolts_per_minute,
         row.packets_per_second,
         row.bytes_per_second,
         if row.desynced { "DESYNC" } else { "ok" },
@@ -470,17 +505,13 @@ fn blocked_gap(model: f64, real: f64) -> String {
     }
 }
 
-fn must_answer_everything(scenario: &NetScenario) -> bool {
-    scenario.cuts.is_empty() && scenario.links.iter().all(|link| link.loss == 0.0)
-}
-
 fn failures(scenario: &NetScenario, stack: &str, row: &Row) -> Vec<String> {
     let name = scenario.name;
     let mut failures = Vec::new();
     if row.desynced {
         failures.push(format!("{name} ({stack}) : désynchronisation"));
     }
-    if row.unanswered > 0 && must_answer_everything(scenario) {
+    if row.unanswered > 0 {
         failures.push(format!(
             "{name} ({stack}) : {} commande(s) sans réponse en 6 s",
             row.unanswered
@@ -490,6 +521,35 @@ fn failures(scenario: &NetScenario, stack: &str, row: &Row) -> Vec<String> {
         failures.push(format!(
             "{name} ({stack}) : pas de reprise après la coupure"
         ));
+    }
+    if row.delay_max > MAX_ACTIVE_DELAY_MS {
+        failures.push(format!(
+            "{name} ({stack}) : {} ms de délai pour le joueur actif, {MAX_ACTIVE_DELAY_MS} ms au plus",
+            row.delay_max
+        ));
+    }
+    for cut in scenario.cuts.iter().filter(|cut| cut.from_s > 0.0) {
+        let cut_ms = ((cut.to_s - cut.from_s) * 1000.0) as u64;
+        if row.longest_ms > cut_ms + MAX_EXTRA_BLOCK_MS {
+            failures.push(format!(
+                "{name} ({stack}) : {} ms de blocage pour une coupure de {} ms",
+                row.longest_ms, cut_ms
+            ));
+        }
+    }
+    if stack == MODEL_STACK && scenario.cuts.is_empty() {
+        if row.blocked_percent > MAX_BLOCKED_PERCENT {
+            failures.push(format!(
+                "{name} ({stack}) : {:.1} % de temps bloqué, {MAX_BLOCKED_PERCENT} % au plus",
+                row.blocked_percent
+            ));
+        }
+        if row.packets_per_second > MAX_PACKETS_PER_SECOND {
+            failures.push(format!(
+                "{name} ({stack}) : {:.0} paquets par seconde, {MAX_PACKETS_PER_SECOND} au plus",
+                row.packets_per_second
+            ));
+        }
     }
     failures
 }
@@ -566,15 +626,17 @@ fn run() -> Result<(), String> {
         None
     };
     println!(
-        "| Profil | Pile | Délai moy / p95 / max | > 6 s | Bloqué | Plus long | Retard max | Reprise | Paquets/s | Octets/s | État |"
+        "| Profil | Pile | Délai moy / p95 / max | > 6 s | Bloqué | Plus long | Retard max | Reprise | Vu par les autres | Hôte bloqué | Reprises en main | À-coups/min | Paquets/s | Octets/s | État |"
     );
-    println!("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |");
+    println!(
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    );
     let mut errors = Vec::new();
     let mut gaps = Vec::new();
     for (index, scenario) in scenarios.iter().enumerate() {
         let modelled = row(scenario, &model[index], seconds);
-        print_row(scenario.name, "modèle", &modelled);
-        errors.extend(failures(scenario, "modèle", &modelled));
+        print_row(scenario.name, MODEL_STACK, &modelled);
+        errors.extend(failures(scenario, MODEL_STACK, &modelled));
         if let Some(real) = &real {
             let measured = row(scenario, &real[index], seconds);
             print_row(scenario.name, "réelle", &measured);

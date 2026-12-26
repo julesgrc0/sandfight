@@ -127,9 +127,15 @@ impl<T: Transport> OnlineMatch<T> {
     }
 
     pub fn tick(&mut self) {
-        if let Session::Host { session, .. } = &mut self.session {
-            session.tick();
+        match &mut self.session {
+            Session::Host { session, .. } => session.tick(),
+            Session::Client(session) => session.tick(),
         }
+    }
+
+    pub fn tick_idle(&mut self) {
+        self.set_local_input(TickInput::default());
+        self.tick();
     }
 
     pub fn round_trip_ms(&self, peer: PeerId) -> Option<u32> {
@@ -141,8 +147,15 @@ impl<T: Transport> OnlineMatch<T> {
 
     pub fn frames_behind(&self) -> u32 {
         match &self.session {
-            Session::Host { .. } => 0,
+            Session::Host { session, .. } => session.frames_behind(),
             Session::Client(session) => session.frames_behind(),
+        }
+    }
+
+    pub fn waiting_for(&self) -> Option<u8> {
+        match &self.session {
+            Session::Host { session, .. } => session.waiting_for(),
+            Session::Client(session) => session.waiting_for(),
         }
     }
 
@@ -321,7 +334,8 @@ pub fn paste_invitation(code_text: &mut String, clipboard: &str, max_length: usi
 mod tests {
     use super::*;
     use sf_assets::Team;
-    use sf_net::{MemoryNetwork, MemoryTransport, TransportEvent};
+    use sf_game::{Buttons, Phase};
+    use sf_net::{LinkProfile, MemoryNetwork, MemoryTransport, TransportEvent};
 
     struct FailingTransport {
         reason: String,
@@ -333,6 +347,8 @@ mod tests {
         }
 
         fn send(&mut self, _to: PeerId, _payload: &[u8]) {}
+
+        fn send_fast(&mut self, _to: PeerId, _payload: &[u8]) {}
 
         fn disconnect(&mut self, _peer: PeerId) {}
 
@@ -378,15 +394,14 @@ mod tests {
             self.pump(300);
         }
 
-        fn step(&mut self, tick_host: bool) {
+        fn step(&mut self, ticking: bool) {
             self.now += u64::from(STEP_MS);
             self.network.advance(STEP_MS);
-            self.host.update(self.now);
-            if tick_host {
-                self.host.tick();
-            }
-            for client in &mut self.clients {
-                client.update(self.now);
+            for peer in std::iter::once(&mut self.host).chain(&mut self.clients) {
+                peer.update(self.now);
+                if ticking || peer.frames_behind() > 0 {
+                    peer.tick();
+                }
             }
         }
 
@@ -459,6 +474,76 @@ mod tests {
         let client_game = rig.clients[0].game().unwrap();
         assert_eq!(host_game.tick(), client_game.tick());
         assert_eq!(host_game.checksum(), client_game.checksum());
+    }
+
+    fn controls_in_action(client: &OnlineMatch<MemoryTransport>) -> bool {
+        client.game().is_some_and(|game| {
+            game.phase() == Phase::Action && game.active_player() == client.local_index()
+        })
+    }
+
+    fn active_position(client: &OnlineMatch<MemoryTransport>) -> (i32, i32) {
+        let game = client.game().unwrap();
+        let unit = usize::from(game.active_unit().unwrap());
+        let center = game.units()[unit].center();
+        (center.x, center.y)
+    }
+
+    #[test]
+    fn a_paused_player_stops_moving() {
+        let mut rig = Rig::new();
+        rig.start_match(1);
+        for _ in 0..6000 {
+            if controls_in_action(&rig.clients[0]) {
+                break;
+            }
+            rig.play(1);
+        }
+        assert!(controls_in_action(&rig.clients[0]));
+        let start = active_position(&rig.clients[0]);
+        for _ in 0..20 {
+            rig.clients[0].set_local_input(TickInput {
+                buttons: Buttons::RIGHT,
+                commands: Vec::new(),
+            });
+            rig.play(1);
+        }
+        assert_ne!(active_position(&rig.clients[0]), start);
+        let mut positions = Vec::new();
+        for _ in 0..60 {
+            rig.clients[0].tick_idle();
+            positions.push(active_position(&rig.clients[0]));
+        }
+        assert_eq!(positions[19], positions[59]);
+    }
+
+    #[test]
+    fn a_silent_player_is_named_to_the_others() {
+        let mut rig = Rig::new();
+        rig.start_match(2);
+        for _ in 0..6000 {
+            if controls_in_action(&rig.clients[0]) {
+                break;
+            }
+            rig.play(1);
+        }
+        assert!(controls_in_action(&rig.clients[0]));
+        assert_eq!(rig.clients[0].local_index(), Some(1));
+        rig.network.set_link(1, LinkProfile::default().cut());
+        let mut seen_by_host = Vec::new();
+        let mut seen_by_bystander = Vec::new();
+        for _ in 0..90 {
+            rig.play(1);
+            seen_by_host.extend(rig.host.waiting_for());
+            seen_by_bystander.extend(rig.clients[1].waiting_for());
+        }
+        for seen in [seen_by_host, seen_by_bystander] {
+            assert!(!seen.is_empty());
+            assert!(seen.iter().all(|&player| player == 1), "{seen:?}");
+        }
+        rig.play(150);
+        assert_eq!(rig.host.waiting_for(), None);
+        assert_eq!(rig.clients[1].waiting_for(), None);
     }
 
     #[test]

@@ -13,6 +13,7 @@ use crate::time_shader::TimeLook;
 use crate::touch::options_rect;
 use crate::ui::UiResources;
 use raylib::prelude::*;
+use sf_assets::Rgba;
 use sf_game::GameEvent;
 
 const GAP: i32 = 4;
@@ -55,14 +56,14 @@ pub fn choice_buttons(screen: (i32, i32), scale: i32, top: i32) -> [Rect; 3] {
     })
 }
 
-fn draw_panel(d: &mut impl RaylibDraw, rect: &Rect, look: &TimeLook, scale: i32) {
+pub fn draw_panel(d: &mut impl RaylibDraw, rect: &Rect, edge: Rgba, scale: i32) {
     d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(theme().panel));
     d.draw_rectangle(
         rect.x,
         rect.y + rect.h - scale * 2,
         rect.w,
         scale * 2,
-        color(look.color()),
+        color(edge),
     );
 }
 
@@ -93,16 +94,16 @@ pub fn draw_time_overlay(d: &mut impl RaylibDraw, ui: &UiResources, view: &TimeO
                 w: width,
                 h: ui.text_size(scale * 2) + scale * 8,
             };
-            draw_panel(d, &banner, &look, scale);
+            draw_panel(d, &banner, look.color(), scale);
             ui.draw_centered(d, look.label, &banner, scale * 2, theme().text);
         }
         TimeOverlay::Waiting => {
-            draw_panel(d, &prompt, &look, scale);
+            draw_panel(d, &prompt, look.color(), scale);
             let text = format!("{WAITING} : {}", look.label);
             ui.draw_centered(d, &text, &prompt, scale, theme().text);
         }
         TimeOverlay::Choosing { shown, seconds } => {
-            draw_panel(d, &prompt, &look, scale);
+            draw_panel(d, &prompt, look.color(), scale);
             let text = format!("{PROMPT} ({seconds} s)");
             ui.draw_centered(d, &text, &prompt, scale, theme().text);
             let colors = theme();

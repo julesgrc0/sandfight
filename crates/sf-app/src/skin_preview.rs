@@ -1,17 +1,17 @@
 use std::collections::HashMap;
 
-use crate::ui::rgba_texture;
-use raylib::prelude::*;
+use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use sf_assets::look::Look;
 use sf_assets::skin::{Skin, compose};
 use sf_assets::{Catalog, SpriteId};
 
-const MAX_CACHED: usize = 128;
+const MAX_CACHED: usize = 32;
 
 pub struct SkinPreviews {
     catalog: Catalog,
     look: Option<Look>,
-    cache: HashMap<[u8; 4], Vec<Texture2D>>,
+    cache: HashMap<[u8; 4], Vec<Sprite>>,
+    spare: Vec<Vec<Sprite>>,
 }
 
 impl SkinPreviews {
@@ -20,36 +20,33 @@ impl SkinPreviews {
             catalog: Catalog::load(),
             look: None,
             cache: HashMap::new(),
+            spare: Vec::new(),
         }
     }
 
-    pub fn prepare(
-        &mut self,
-        rl: &mut RaylibHandle,
-        thread: &RaylibThread,
-        look: Option<Look>,
-        skins: &[Skin],
-    ) {
+    pub fn prepare(&mut self, atlas: &mut SpriteAtlas, look: Option<Look>, skins: &[Skin]) {
         if self.look != look || self.cache.len() + skins.len() > MAX_CACHED {
             self.look = look;
-            self.cache.clear();
+            self.spare
+                .extend(self.cache.drain().map(|(_, frames)| frames));
         }
         for skin in skins {
             let code = skin.to_code();
             if self.cache.contains_key(&code) {
                 continue;
             }
+            let old = self.spare.pop().unwrap_or_default();
             let frames = (0..self.catalog.sprite(SpriteId::UnitIdle).frames.len())
                 .map(|frame| {
                     let image = compose(&self.catalog, SpriteId::UnitIdle, frame, skin, look);
-                    rgba_texture(rl, thread, &image)
+                    atlas.store(old.get(frame), &image)
                 })
                 .collect();
             self.cache.insert(code, frames);
         }
     }
 
-    pub fn frames(&self, skin: &Skin) -> Option<&[Texture2D]> {
+    pub fn frames(&self, skin: &Skin) -> Option<&[Sprite]> {
         self.cache.get(&skin.to_code()).map(Vec::as_slice)
     }
 }

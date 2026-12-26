@@ -1,8 +1,8 @@
 use crate::support::{RawPeer, Rig};
 use proptest::prelude::*;
 use sf_core::IVec2;
-use sf_game::{Buttons, Command, GameSettings, MapSize, Phase, TickInput, zone_rect};
-use sf_session::{CHECKSUM_INTERVAL, ClientPhase, HostPhase, Message};
+use sf_game::{Buttons, Command, GameSettings, MapSize, Phase, TickInput, WeaponKind, zone_rect};
+use sf_session::{Beat, CHECKSUM_INTERVAL, ClientPhase, HostPhase, Message, Report, Run, encode};
 use sf_sim::Material;
 
 fn settings(max_players: u8) -> GameSettings {
@@ -52,6 +52,7 @@ fn client_leaving_forfeits() {
 }
 
 const ROUND_LIMIT: u32 = 100_000;
+const DETECTION_LIMIT: u32 = 20 * CHECKSUM_INTERVAL as u32;
 
 fn short_rounds() -> GameSettings {
     GameSettings {
@@ -62,37 +63,37 @@ fn short_rounds() -> GameSettings {
 
 #[derive(Default)]
 struct Turns {
-    last_active: Option<u8>,
+    last_controller: Option<usize>,
     action_ticks: u32,
 }
 
 impl Turns {
     fn tick(&mut self, rig: &mut Rig, raw: Option<&mut RawPeer>) {
-        let game = rig.host.game().unwrap();
-        let active = game.active_player();
-        if game.phase() == Phase::Action && active == self.last_active {
-            self.action_ticks += 1;
+        let controller = rig.controller();
+        if let Some(peer) = controller {
+            if rig.game_of(peer).phase() == Phase::Action && controller == self.last_controller {
+                self.action_ticks += 1;
+            } else {
+                self.action_ticks = 0;
+            }
+            rig.give(
+                peer,
+                TickInput {
+                    buttons: Buttons::empty(),
+                    commands: if self.action_ticks == 60 {
+                        vec![Command::SkipTurn]
+                    } else {
+                        Vec::new()
+                    },
+                },
+            );
         } else {
             self.action_ticks = 0;
         }
-        self.last_active = active;
-        let input = TickInput {
-            buttons: Buttons::empty(),
-            commands: if self.action_ticks == 60 {
-                vec![Command::SkipTurn]
-            } else {
-                Vec::new()
-            },
-        };
-        match (active, raw) {
-            (Some(0), _) => rig.host.set_local_input(input),
-            (Some(2), Some(raw)) => raw.send(&Message::Input { tick: 0, input }),
-            (Some(player), _) => {
-                if let Some(client) = rig.clients.get_mut(usize::from(player) - 1) {
-                    client.set_local_input(input);
-                }
-            }
-            (None, _) => {}
+        self.last_controller = controller;
+        if let Some(raw) = raw {
+            raw.collect();
+            raw.acknowledge();
         }
         rig.tick();
     }
@@ -154,7 +155,10 @@ fn a_departed_player_stays_out_of_the_next_round() {
 
 #[test]
 fn a_departure_is_sent_once_per_round() {
-    let settings = short_rounds();
+    let settings = GameSettings {
+        turn_seconds: 5,
+        ..short_rounds()
+    };
     let mut rig = Rig::new(settings.clone());
     let mut raw = rig.start_match_with_raw(1, &settings);
     wait_for_action_of(&mut rig, 1);
@@ -167,15 +171,16 @@ fn a_departure_is_sent_once_per_round() {
             break;
         }
         turns.tick(&mut rig, Some(&mut raw));
-        raw.collect();
     }
     assert!(second_round_turn(rig.host.game().unwrap()));
-    rig.tick_n(120);
+    for _ in 0..120 {
+        turns.tick(&mut rig, Some(&mut raw));
+    }
     raw.collect();
     let sent = raw
-        .inbox
-        .iter()
-        .filter(|message| matches!(message, Message::Forfeit { player: 1, .. }))
+        .journal
+        .values()
+        .filter(|beat| matches!(beat, Beat::Forfeit(1)))
         .count();
     assert_eq!(sent, 2);
 }
@@ -189,14 +194,21 @@ fn a_survivor_resynchronised_as_round_two_starts_stays_identical() {
     for _ in 0..ROUND_LIMIT {
         turns.tick(&mut rig, None);
         let survivor = rig.clients[1].game().unwrap();
-        if survivor.round() == 2 && alive_units(survivor, 1) > 0 {
+        if survivor.round() == 2 {
             rig.clients[1].corrupt_for_test();
             corrupted = true;
             break;
         }
     }
     assert!(corrupted);
-    assert_eq!(rig.host.game().unwrap().phase(), Phase::Drop);
+    let phase = rig.host.game().unwrap().phase();
+    assert!(matches!(phase, Phase::Settle | Phase::Drop), "{phase:?}");
+    for _ in 0..DETECTION_LIMIT {
+        if rig.host.desynced_peers() > 0 {
+            break;
+        }
+        turns.tick(&mut rig, None);
+    }
     for _ in 0..2 * CHECKSUM_INTERVAL {
         turns.tick(&mut rig, None);
     }
@@ -325,6 +337,8 @@ fn chat_sender_is_overwritten() {
     }));
 }
 
+const DATAGRAM_ROOM: usize = 1_163;
+
 fn random_strings() -> impl Strategy<Value = Vec<Vec<u8>>> {
     prop::collection::vec(prop::collection::vec(any::<u8>(), 0..2000), 64)
 }
@@ -339,10 +353,91 @@ proptest! {
         let mut raw = rig.start_match_with_raw(1, &settings);
         for bytes in &strings {
             raw.send_bytes(bytes);
+            raw.send_fast_bytes(&bytes[..bytes.len().min(DATAGRAM_ROOM)]);
             rig.tick();
         }
         rig.tick_n(300);
         rig.pump(500);
+        let host = rig.host.game().unwrap();
+        let client = rig.clients[0].game().unwrap();
+        prop_assert_eq!(client.tick(), host.tick());
+        prop_assert_eq!(client.checksum(), host.checksum());
+    }
+}
+
+fn any_command() -> impl Strategy<Value = Command> {
+    prop_oneof![
+        prop::sample::select(vec![
+            WeaponKind::Dynamite,
+            WeaponKind::TimePill,
+            WeaponKind::AtomicBomb,
+            WeaponKind::Grapple,
+            WeaponKind::Drill,
+        ])
+        .prop_map(Command::SelectWeapon),
+        any::<u8>().prop_map(Command::SetFuse),
+        (any::<i32>(), any::<i32>()).prop_map(|(x, y)| Command::SetTarget(IVec2 { x, y })),
+        Just(Command::SkipTurn),
+    ]
+}
+
+fn any_beat() -> impl Strategy<Value = Beat> {
+    prop_oneof![
+        (any::<u16>(), prop::collection::vec(any_command(), 0..=40)).prop_map(
+            |(buttons, commands)| {
+                Beat::Step(TickInput {
+                    buttons: Buttons::from_bits_truncate(buttons),
+                    commands,
+                })
+            }
+        ),
+        any::<u8>().prop_map(Beat::Forfeit),
+        any::<u8>().prop_map(Beat::Lead),
+    ]
+}
+
+fn any_position() -> impl Strategy<Value = u64> {
+    prop_oneof![0..=2000u64, any::<u64>(), Just(u64::MAX)]
+}
+
+fn any_report() -> impl Strategy<Value = Report> {
+    let epoch = prop_oneof![0..=3u32, any::<u32>()];
+    let runs = prop::collection::vec(
+        (any::<u8>(), any_beat()).prop_map(|(count, beat)| Run { count, beat }),
+        0..=20,
+    );
+    let check = prop::option::of((any::<u64>(), any::<u64>()));
+    (epoch, any_position(), any_position(), runs, check).prop_map(
+        |(epoch, first, played, runs, check)| Report {
+            epoch,
+            first,
+            played,
+            runs,
+            check,
+        },
+    )
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(6))]
+
+    #[test]
+    fn random_reports_never_break_the_host(
+        reports in prop::collection::vec(any_report(), 64)
+    ) {
+        let settings = settings(3);
+        let mut rig = Rig::new(settings.clone());
+        let mut raw = rig.start_match_with_raw(1, &settings);
+        for mut report in reports {
+            while encode(&Message::Report(report.clone())).len() > DATAGRAM_ROOM {
+                report.runs.pop();
+            }
+            raw.send_fast(&Message::Report(report));
+            rig.tick();
+        }
+        rig.tick_n(300);
+        rig.pump(500);
+        prop_assert_eq!(rig.clients[0].phase(), &ClientPhase::Playing);
         let host = rig.host.game().unwrap();
         let client = rig.clients[0].game().unwrap();
         prop_assert_eq!(client.tick(), host.tick());
@@ -363,33 +458,10 @@ fn endurance_match_terminates() {
     };
     let mut rig = Rig::new(settings);
     rig.start_match(3);
-    let mut last_active = None;
-    let mut action_ticks = 0u32;
+    let mut turns = Turns::default();
     let mut ticks = 0u32;
     while *rig.host.phase() == HostPhase::Playing && ticks < 200_000 {
-        let game = rig.host.game().unwrap();
-        let active = game.active_player();
-        if game.phase() == Phase::Action && active == last_active {
-            action_ticks += 1;
-        } else {
-            action_ticks = 0;
-        }
-        last_active = active;
-        let commands = if action_ticks == 60 {
-            vec![Command::SkipTurn]
-        } else {
-            Vec::new()
-        };
-        let input = TickInput {
-            buttons: Buttons::empty(),
-            commands,
-        };
-        match active {
-            Some(0) => rig.host.set_local_input(input),
-            Some(player) => rig.clients[usize::from(player) - 1].set_local_input(input),
-            None => {}
-        }
-        rig.tick();
+        turns.tick(&mut rig, None);
         ticks += 1;
     }
     assert_eq!(*rig.host.phase(), HostPhase::Over);

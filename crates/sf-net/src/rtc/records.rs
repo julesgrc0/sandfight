@@ -133,9 +133,16 @@ pub fn parse_record(bytes: &[u8]) -> Option<WebRecord> {
     Some(record)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PeerHandles {
+    pub pc: i32,
+    pub dc: i32,
+    pub fast: i32,
+}
+
 #[derive(Default)]
 pub struct HandleTable {
-    entries: Vec<(ConnId, i32, i32)>,
+    entries: Vec<(ConnId, PeerHandles)>,
 }
 
 impl HandleTable {
@@ -143,36 +150,40 @@ impl HandleTable {
         HandleTable::default()
     }
 
-    pub fn insert(&mut self, conn: ConnId, pc: i32, dc: i32) {
+    pub fn insert(&mut self, conn: ConnId, handles: PeerHandles) {
         self.release(conn);
-        self.entries.push((conn, pc, dc));
+        self.entries.push((conn, handles));
     }
 
-    pub fn release(&mut self, conn: ConnId) -> Option<(i32, i32)> {
+    pub fn release(&mut self, conn: ConnId) -> Option<PeerHandles> {
         let index = self.entries.iter().position(|entry| entry.0 == conn)?;
-        let (_, pc, dc) = self.entries.remove(index);
-        Some((pc, dc))
+        Some(self.entries.remove(index).1)
     }
 
-    pub fn handles(&self, conn: ConnId) -> Option<(i32, i32)> {
+    pub fn handles(&self, conn: ConnId) -> Option<PeerHandles> {
         self.entries
             .iter()
             .find(|entry| entry.0 == conn)
-            .map(|entry| (entry.1, entry.2))
+            .map(|entry| entry.1)
+    }
+
+    fn conn_where(&self, matches: impl Fn(PeerHandles) -> bool) -> Option<ConnId> {
+        self.entries
+            .iter()
+            .find(|entry| matches(entry.1))
+            .map(|entry| entry.0)
     }
 
     pub fn conn_of_pc(&self, pc: i32) -> Option<ConnId> {
-        self.entries
-            .iter()
-            .find(|entry| entry.1 == pc)
-            .map(|entry| entry.0)
+        self.conn_where(|handles| handles.pc == pc)
     }
 
     pub fn conn_of_dc(&self, dc: i32) -> Option<ConnId> {
-        self.entries
-            .iter()
-            .find(|entry| entry.2 == dc)
-            .map(|entry| entry.0)
+        self.conn_where(|handles| handles.dc == dc)
+    }
+
+    pub fn conn_of_fast(&self, dc: i32) -> Option<ConnId> {
+        self.conn_where(|handles| handles.fast == dc)
     }
 }
 
@@ -226,12 +237,15 @@ pub fn translate_record(
             dc,
             binary: true,
             bytes,
-        } => {
-            let conn = table.conn_of_dc(dc)?;
-            Some(BackendEvent::ChannelBytes { conn, bytes })
-        }
+        } => match table.conn_of_fast(dc) {
+            Some(conn) => Some(BackendEvent::FastBytes { conn, bytes }),
+            None => {
+                let conn = table.conn_of_dc(dc)?;
+                Some(BackendEvent::ChannelBytes { conn, bytes })
+            }
+        },
         WebRecord::DcClose { dc, .. } => {
-            let conn = table.conn_of_dc(dc)?;
+            let conn = table.conn_of_dc(dc).or_else(|| table.conn_of_fast(dc))?;
             Some(BackendEvent::ChannelClosed { conn })
         }
         _ => None,
@@ -345,7 +359,14 @@ mod tests {
     #[test]
     fn stale_web_events_are_ignored() {
         let mut table = HandleTable::new();
-        table.insert(7, 10, 11);
+        table.insert(
+            7,
+            PeerHandles {
+                pc: 10,
+                dc: 11,
+                fast: 12,
+            },
+        );
         assert_eq!(table.conn_of_pc(10), Some(7));
         assert_eq!(table.conn_of_dc(11), Some(7));
         assert_eq!(table.conn_of_pc(99), None);
@@ -356,7 +377,14 @@ mod tests {
             translate_record(open.clone(), None, &table),
             Some(BackendEvent::ChannelOpen { conn: 7 })
         );
-        assert_eq!(table.release(7), Some((10, 11)));
+        assert_eq!(
+            table.release(7),
+            Some(PeerHandles {
+                pc: 10,
+                dc: 11,
+                fast: 12
+            })
+        );
         assert_eq!(table.release(7), None);
         assert_eq!(table.conn_of_dc(11), None);
         assert_eq!(translate_record(open, None, &table), None);
@@ -390,9 +418,63 @@ mod tests {
     }
 
     #[test]
+    fn the_fast_channel_carries_bytes_and_never_announces_a_peer() {
+        let mut table = HandleTable::new();
+        table.insert(
+            7,
+            PeerHandles {
+                pc: 10,
+                dc: 11,
+                fast: 12,
+            },
+        );
+        let message = |dc| WebRecord::DcMessage {
+            dc,
+            binary: true,
+            bytes: vec![1],
+        };
+        let close = |dc| WebRecord::DcClose { dc, pc: 10 };
+        let open = WebRecord::DcOpen { dc: 12, pc: 10 };
+
+        assert_eq!(translate_record(open.clone(), None, &table), None);
+        assert_eq!(
+            translate_record(message(12), None, &table),
+            Some(BackendEvent::FastBytes {
+                conn: 7,
+                bytes: vec![1]
+            })
+        );
+        assert_eq!(
+            translate_record(message(11), None, &table),
+            Some(BackendEvent::ChannelBytes {
+                conn: 7,
+                bytes: vec![1]
+            })
+        );
+        for dc in [12, 11] {
+            assert_eq!(
+                translate_record(close(dc), None, &table),
+                Some(BackendEvent::ChannelClosed { conn: 7 })
+            );
+        }
+
+        table.release(7);
+        for record in [open, message(12), message(11), close(12), close(11)] {
+            assert_eq!(translate_record(record, None, &table), None);
+        }
+    }
+
+    #[test]
     fn descriptions_and_socket_text_are_translated() {
         let mut table = HandleTable::new();
-        table.insert(2, 10, 11);
+        table.insert(
+            2,
+            PeerHandles {
+                pc: 10,
+                dc: 11,
+                fast: 12,
+            },
+        );
         let json = r#"{"type":"offer","sdp":"v=0"}"#.to_owned();
         assert_eq!(
             translate_record(

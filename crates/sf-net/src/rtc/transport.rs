@@ -51,6 +51,12 @@ impl<B: Backend> Transport for RtcTransport<B> {
         self.execute_all(commands);
     }
 
+    fn send_fast(&mut self, to: PeerId, payload: &[u8]) {
+        if let Some(command) = self.core.send_fast(to, payload) {
+            self.backend.execute(command);
+        }
+    }
+
     fn disconnect(&mut self, peer: PeerId) {
         let commands = self.core.disconnect(peer);
         self.execute_all(commands);

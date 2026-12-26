@@ -2,10 +2,10 @@
 
 use std::ffi::{CString, c_char, c_int};
 
-use super::core::{BackendCommand, BackendEvent, CHANNEL_ID};
-use super::records::{HandleTable, WebRecord, parse_record, translate_record};
+use super::core::{BackendCommand, BackendEvent, CHANNEL_ID, FAST_CHANNEL_ID};
+use super::records::{HandleTable, PeerHandles, WebRecord, parse_record, translate_record};
 use super::transport::Backend;
-use crate::CHANNEL_LABEL;
+use crate::{CHANNEL_LABEL, FAST_CHANNEL_LABEL};
 
 unsafe extern "C" {
     fn sf_ws_open(url: *const c_char) -> c_int;
@@ -60,7 +60,11 @@ impl WebBackend {
             .map(|url| serde_json::json!({ "urls": url }))
             .collect();
         let config = serde_json::Value::Array(servers).to_string();
-        let (Ok(config), Ok(label)) = (CString::new(config), CString::new(CHANNEL_LABEL)) else {
+        let (Ok(config), Ok(label), Ok(fast_label)) = (
+            CString::new(config),
+            CString::new(CHANNEL_LABEL),
+            CString::new(FAST_CHANNEL_LABEL),
+        ) else {
             self.fail(conn, "configuration WebRTC invalide");
             return;
         };
@@ -70,16 +74,19 @@ impl WebBackend {
             return;
         }
         let dc = unsafe { sf_pc_create_channel(pc, label.as_ptr(), 1, -1, CHANNEL_ID as c_int) };
-        if dc <= 0 {
+        let fast = unsafe {
+            sf_pc_create_channel(pc, fast_label.as_ptr(), 0, 0, FAST_CHANNEL_ID as c_int)
+        };
+        if dc <= 0 || fast <= 0 {
             unsafe { sf_pc_close(pc) };
             self.fail(conn, "création du canal WebRTC impossible");
             return;
         }
-        self.table.insert(conn, pc, dc);
+        self.table.insert(conn, PeerHandles { pc, dc, fast });
     }
 
     fn with_peer(&mut self, conn: u32, action: impl FnOnce(c_int) -> c_int) {
-        let Some((pc, _)) = self.table.handles(conn) else {
+        let Some(PeerHandles { pc, .. }) = self.table.handles(conn) else {
             return;
         };
         if action(pc) < 0 {
@@ -149,12 +156,17 @@ impl Backend for WebBackend {
                 }
             }
             BackendCommand::SendBytes { conn, bytes } => {
-                if let Some((_, dc)) = self.table.handles(conn) {
+                if let Some(PeerHandles { dc, .. }) = self.table.handles(conn) {
                     unsafe { sf_dc_send(dc, bytes.as_ptr(), bytes.len() as c_int) };
                 }
             }
+            BackendCommand::SendFast { conn, bytes } => {
+                if let Some(PeerHandles { fast, .. }) = self.table.handles(conn) {
+                    unsafe { sf_dc_send(fast, bytes.as_ptr(), bytes.len() as c_int) };
+                }
+            }
             BackendCommand::ClosePeer { conn } => {
-                if let Some((pc, _)) = self.table.release(conn) {
+                if let Some(PeerHandles { pc, .. }) = self.table.release(conn) {
                     unsafe { sf_pc_close(pc) };
                 }
             }
