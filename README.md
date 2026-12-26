@@ -149,3 +149,5 @@ Les minutes sont gratuites tant que le dépôt est public. S'il redevient privé
 | Zoom | molette |
 | Pause | Échap |
 | Spectateur : vitesse x1 à x4 | touches 1 à 4, ou haut et bas (partie locale sans unité humaine vivante) |
+
+Le tutoriel (Jouer, puis Tutoriel) apprend chaque arme par une mission et chaque élément par une leçon de bac à sable.

@@ -45,7 +45,7 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-core` | virgule fixe `Fx` 16.16, vecteurs, angles, `Rng` et `hash32`, rectangles, hasher d'état |
 | `sf-profile` | portées, compteurs, marques et intervalles, format `.sfprof`, reconstruction des images ; vide dans la version publiée |
 | `sf-sim` | `World` (grille 4 octets par cellule), 20 matières, chunks 64x64, explosions, particules, clusters, encodages, palette de rendu |
-| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), missions du tutoriel (`tutorial/`), décor en sprites (`scene.rs`), sauvegarde |
+| `sf-game` | `Game::step`, unités, armes, projectiles, avions, caisses, bots, génération de carte (`mapgen/`), missions et leçons du tutoriel (`tutorial/`), décor en sprites (`scene.rs`), sauvegarde |
 | `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur), fragmentation, LZ4, signalisation, codes et liens |
 | `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
 | `sf-session` | salon, construction, lockstep, checksums, resynchronisation, protocole |
@@ -66,12 +66,17 @@ stateDiagram-v2
     PlayMenu --> LocalSetup : Locale
     PlayMenu --> OnlineMenu : En ligne
     PlayMenu --> Tutorial : Tutoriel
-    Tutorial --> Mission : carte d'arme
-    Mission --> MissionEnd : issue
-    Tutorial --> Lesson : carte d'élément
-    Lesson --> LessonEnd : objectif atteint
-    LessonEnd --> Lesson : Leçon suivante ou Expérimenter
-    LessonEnd --> Tutorial : Leçons
+    Tutorial --> Mission : carte d'une arme
+    Mission --> MissionEnd : mission gagnée ou perdue
+    MissionEnd --> Mission : suivante ou rejouer
+    MissionEnd --> Tutorial : liste
+    Tutorial --> Lesson : carte d'un élément
+    Lesson --> LessonEnd : leçon réussie
+    LessonEnd --> Lesson : suivante ou expérimenter
+    LessonEnd --> Tutorial : liste
+    Mission --> Paused : Échap
+    Lesson --> Paused : Échap
+    Paused --> Tutorial : quitter la mission ou la leçon
     OnlineMenu --> HostLobby : Héberger
     OnlineMenu --> JoinForm : Rejoindre
     JoinForm --> ClientLobby : connexion
@@ -467,7 +472,11 @@ Une mission par arme, dans `crates/sf-game/src/tutorial/` : `weapons.rs` décrit
 - Tours : l'élève est le joueur 0 et ne dispose que de l'arme étudiée, en munitions infinies ; quand le jeu lui rend la roquette par défaut (après une corde), l'arme étudiée revient. Les cibles et l'instructeur n'agissent pas : leurs tours passent sans durer un tick. Seule la cible de la mission Mine marche (`Role::Walker`).
 - Tests (`crates/sf-game/tests/suite/tutorial.rs`) : chaque mission a une solution jouée aux commandes, ne se gagne pas sans agir, et commence au repos.
 
-Une leçon de bac à sable par élément (`lesson.rs`, `elements.rs`) : une petite scène, des tâches successives, chacune avec ses outils et son but. L'application (`app/lesson.rs`, `lesson_layout.rs`) la montre seule à l'écran, et une fois réussie le mode libre rend tous les éléments, la gomme et l'explosif dans la même scène.
+Écran de mission (`app/mission.rs`, `mission_framing.rs`) : la caméra cadre la scène de la mission (`stage_camera.rs`, `StageCamera`), suit un tir qui en sort et se laisse déplacer à la main. Le panneau de mission (`mission_layout.rs`, `mission_panel`) porte le portrait, l'objectif, l'avancement et les étapes ; les puces de touches (`hints.rs`) suivent le dernier appareil utilisé (clavier et souris, tactile ou manette), et les boutons tactiles concernés sont signalés. `ui/tutorial.rs` dessine les repères de `Course::marks` en tirets, avec une flèche au bord de l'écran quand le repère en sort ; l'icône d'un repère passe sous sa zone plutôt que de recouvrir le panneau ou le bouton Pause tactile. La carte de fin propose la mission suivante, de rejouer ou de revenir à la liste.
+
+Leçons : `elements.rs` décrit une leçon par élément, `lesson.rs` ses types. Un `Effect` est le but d'une tâche (au moins ou au plus tant de cellules d'une matière dans une zone, matière qui traverse une zone, cellules disparues) ; une `Task` lui ajoute son texte, la zone de dessin, les éléments proposés et le droit à l'explosif ; `Workshop` joue la scène, limite le dessin à la zone de la tâche et passe à la suivante quand le but tient 20 pas (`HOLD_TICKS`). `Workshop::marks` rend la zone de dessin et la zone du but. `app/lesson.rs` et `lesson_layout.rs` montrent la scène, le panneau et la barre d'outils. La leçon réussie, le mode libre (`Workshop::free`) rend tous les éléments, la gomme et l'explosif dans la même scène.
+
+Page et progression : `tutorial_layout.rs` et `ui/tutorial.rs` présentent les missions par catégorie d'armes et les leçons sous l'onglet Bac à sable. `TutorialProgress` (`crates/sf-app/src/tutorial.rs`), enregistré dans les réglages, retient les armes et les éléments réussis ; `suggested` et `suggested_lesson` désignent la première mission et la première leçon non réussies, `next_after` et `next_lesson_after` celles que propose la carte de fin.
 
 ## Bots
 
