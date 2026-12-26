@@ -1023,7 +1023,10 @@ async function desktopRelease() {
 	await loaded(page);
 	for (const [x, y] of DESKTOP_PATH_TO_LESSON) await click(page, x, y);
 	const terrain = () => page.screenshot({ clip: TERRAIN_AREA });
-	const settle = () => page.waitForTimeout(900);
+	const settle = async () => {
+		await drawn(page);
+		await page.waitForTimeout(900);
+	};
 
 	await page.mouse.move(DRAG_FROM.x, DRAG_FROM.y);
 	await page.mouse.wheel(0, -100);
@@ -1047,6 +1050,7 @@ async function desktopRelease() {
 	await page.mouse.move(OUTSIDE.x, OUTSIDE.y);
 	await settle();
 	await page.mouse.up({ button: 'right' });
+	await drawn(page);
 	await page.evaluate(() => document.querySelector('#e2e-cover')!.remove());
 	await settle();
 	const released = await terrain();
