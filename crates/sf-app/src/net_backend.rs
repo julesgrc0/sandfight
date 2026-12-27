@@ -233,6 +233,21 @@ mod tests {
     }
 
     #[test]
+    fn the_typed_name_is_the_one_on_the_card() {
+        for (typed, shown) in [("  Camille ", "Camille"), ("   ", "Joueur")] {
+            let radios = MemoryRadios::new(2);
+            let name = crate::online::join_form_state("", typed).name;
+            let _host = nearby_host_transport(radios.radio("hôte"), &name);
+            let mut finder = Finder::new(radios.radio("chercheur"));
+            for _ in 0..30 {
+                radios.advance(100);
+                finder.poll();
+            }
+            assert_eq!(finder.places()[0].name, shown);
+        }
+    }
+
+    #[test]
     fn shared_link_carries_a_custom_server_only() {
         let code = RoomCode::parse("K7Q2PX").unwrap();
         let public = shared_link(code.clone(), &SignalingServer::public_cloud());

@@ -112,7 +112,7 @@ use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::UnitTracker;
 use crate::stage_camera::StageMode;
 use crate::stats::{Census, FrameStats, battle_lines, frame_bars};
-use crate::text_bridge::{NativeField, encode_fields, merge};
+use crate::text_bridge::{encode_fields, form_fields, merge_fields};
 use crate::theme::theme;
 use crate::time_shader::{TimeFrame, TimeScreen, time_look};
 use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overlay, visible_from};
@@ -123,7 +123,7 @@ use crate::tutorial_layout::TutorialTab;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, JoinFormAction, JoinFormView,
     LobbyView, MarkView, MenuButton, ResultCard, SettingsAction, SettingsView, SetupView,
-    SkinAction, SkinView, UiResources, overlay_lines,
+    SkinAction, SkinView, TextEntry, UiResources, overlay_lines,
 };
 #[cfg(not(target_os = "emscripten"))]
 use crate::ui::{NearbyListAction, NearbyListView};
@@ -978,6 +978,9 @@ impl App {
         }
         if let Some(next) = next_screen(&self.screen, &event) {
             if next != self.screen {
+                if next == Screen::OnlineMenu || self.screen == Screen::OnlineMenu {
+                    self.join_editing = None;
+                }
                 self.restart_screen_clock();
                 if next == Screen::PlayMenu {
                     self.access_watch.refresh(self.now_ms());
@@ -1879,7 +1882,7 @@ impl App {
             Screen::ClientLobby => self.frame_client_lobby(),
             Screen::Failed(reason) => self.frame_failed(&reason),
         }
-        if self.screen != Screen::JoinForm || self.link_question.is_some() {
+        if !self.shows_text_fields() || self.link_question.is_some() {
             self.hide_native_fields();
             platform::set_keyboard(None);
         }
@@ -1981,7 +1984,10 @@ impl App {
         let access = self.access_watch.access();
         if !watching
             || access == self.online_access
-            || (access == Access::Nothing && self.screen == Screen::OnlineMenu)
+            || (self.screen == Screen::OnlineMenu
+                && (access == Access::Nothing
+                    || self.join_editing.is_some()
+                    || self.native_focus.is_some()))
         {
             return;
         }
@@ -2329,39 +2335,55 @@ impl App {
         }
     }
 
+    fn shows_text_fields(&self) -> bool {
+        match self.screen {
+            Screen::JoinForm => true,
+            Screen::OnlineMenu => self.online_access == Access::Bluetooth,
+            _ => false,
+        }
+    }
+
+    fn follow_text_fields(&mut self) -> bool {
+        if platform::take_keyboard_dismissed() {
+            self.join_editing = None;
+        }
+        let native = self.coarse && platform::text_fields_available();
+        if native {
+            self.join_editing = None;
+            self.read_native_fields();
+        }
+        native
+    }
+
+    fn place_text_entry(&mut self, native: bool, rects: &[ViewRect]) {
+        if native {
+            self.publish_native_fields(rects);
+        }
+        platform::set_keyboard(
+            self.join_editing
+                .and_then(|index| rects.get(index).copied()),
+        );
+    }
+
     fn read_native_fields(&mut self) {
         let Some(text) = platform::read_text_fields() else {
             return;
         };
         let previous = std::mem::replace(&mut self.native_focus, text.focused);
-        let buffers = [
-            (&mut self.join_code, JOIN_TEXT_CAPACITY),
-            (&mut self.join_name, NAME_TEXT_CAPACITY),
-        ];
-        for (index, ((buffer, capacity), value)) in
-            buffers.into_iter().zip(&text.values).enumerate()
-        {
-            if text.focused == Some(index) || previous == Some(index) {
-                merge(buffer, value, capacity - 1);
-            }
-        }
+        merge_fields(
+            (&mut self.join_code, JOIN_TEXT_CAPACITY - 1),
+            (&mut self.join_name, NAME_TEXT_CAPACITY - 1),
+            &text,
+            previous,
+        );
     }
 
-    fn publish_native_fields(&mut self, rects: [ViewRect; 2]) {
-        let fields = [
-            NativeField {
-                rect: rects[0],
-                label: "Code ou lien",
-                value: &self.join_code,
-                max_length: JOIN_TEXT_CAPACITY - 1,
-            },
-            NativeField {
-                rect: rects[1],
-                label: "Votre nom",
-                value: &self.join_name,
-                max_length: NAME_TEXT_CAPACITY - 1,
-            },
-        ];
+    fn publish_native_fields(&mut self, rects: &[ViewRect]) {
+        let fields = form_fields(
+            rects,
+            (&self.join_code, JOIN_TEXT_CAPACITY - 1),
+            (&self.join_name, NAME_TEXT_CAPACITY - 1),
+        );
         let encoded = encode_fields(&fields);
         if self.native_fields.as_ref() != Some(&encoded) {
             platform::show_text_fields(&fields);
@@ -2377,14 +2399,7 @@ impl App {
     }
 
     fn frame_join_form(&mut self) {
-        if platform::take_keyboard_dismissed() {
-            self.join_editing = None;
-        }
-        let native = self.coarse && platform::text_fields_available();
-        if native {
-            self.join_editing = None;
-            self.read_native_fields();
-        }
+        let native = self.follow_text_fields();
         let escape = self.escape_pressed && self.join_editing.is_none();
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
@@ -2410,10 +2425,7 @@ impl App {
         );
         draw_veil(&mut d, screen, veil);
         drop(d);
-        if native {
-            self.publish_native_fields(drawn.fields);
-        }
-        platform::set_keyboard(self.join_editing.map(|index| drawn.fields[index]));
+        self.place_text_entry(native, &drawn.fields);
         if escape {
             self.dispatch(ScreenEvent::Back);
             return;
@@ -2858,25 +2870,44 @@ impl App {
     fn frame_online_menu(&mut self) {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
-        let escape = self.escape_pressed;
+        let nearby = self.online_access == Access::Bluetooth;
+        let native = nearby && self.follow_text_fields();
+        let editing = self.join_editing.is_some();
+        let escape = self.escape_pressed && !editing;
+        if self.escape_pressed && editing {
+            self.join_editing = None;
+        }
         let mut labels: Vec<MenuButton> = ONLINE_ITEMS
             .iter()
             .map(|(item, label)| MenuButton::new(label).icon(item.icon()))
             .collect();
         labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
-        let nearby = self.online_access == Access::Bluetooth;
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
-        let clicked = if nearby {
+        let (clicked, field) = if nearby {
             let title = ("Bluetooth", Icon::Bluetooth);
-            self.ui.draw_marked(&mut d, screen, scale, title, &labels)
+            let entry = TextEntry {
+                editing: &mut self.join_editing,
+                native,
+                native_focus: self.native_focus,
+            };
+            let name = (&mut self.join_name, entry);
+            let (clicked, field) = self
+                .ui
+                .draw_named_menu(&mut d, screen, scale, title, name, &labels);
+            (clicked, Some(field))
         } else {
-            self.ui
-                .draw_buttons(&mut d, screen, scale, "En ligne", &labels)
+            let clicked = self
+                .ui
+                .draw_buttons(&mut d, screen, scale, "En ligne", &labels);
+            (clicked, None)
         };
         draw_veil(&mut d, screen, veil);
         drop(d);
+        if let Some(field) = field {
+            self.place_text_entry(native, &[field]);
+        }
         if escape {
             self.dispatch(ScreenEvent::Back);
             return;

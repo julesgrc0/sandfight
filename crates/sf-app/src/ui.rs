@@ -12,7 +12,7 @@ use crate::layout::{
 };
 use crate::list_scroll::thumb_rect;
 use crate::menu_plan::{
-    Item, MenuMetrics, MenuPlan, card_within, client_items, join_code_row, join_items,
+    Item, MenuMetrics, MenuPlan, card_within, client_items, join_code_row, join_items, named_items,
     result_items, titled_items,
 };
 use crate::nav::{Dir, NavInput, NavState, ScrollWindow, Zone};
@@ -1082,19 +1082,21 @@ impl UiResources {
         title: (&str, Rgba),
         items: &[MenuButton],
     ) -> Option<usize> {
-        self.draw_headed(d, screen, scale, (title.0, title.1, None), items)
+        self.draw_headed(d, screen, scale, (title.0, title.1, None), None, items)
+            .0
     }
 
-    pub fn draw_marked(
+    pub fn draw_named_menu(
         &mut self,
         d: &mut impl RaylibDraw,
         screen: (i32, i32),
         scale: i32,
         title: (&str, Icon),
+        name: (&mut String, TextEntry),
         items: &[MenuButton],
-    ) -> Option<usize> {
+    ) -> (Option<usize>, ViewRect) {
         let heading = (title.0, theme().accent, Some(title.1));
-        self.draw_headed(d, screen, scale, heading, items)
+        self.draw_headed(d, screen, scale, heading, Some(name), items)
     }
 
     fn draw_headed(
@@ -1103,11 +1105,17 @@ impl UiResources {
         screen: (i32, i32),
         scale: i32,
         title: (&str, Rgba, Option<Icon>),
+        name: Option<(&mut String, TextEntry)>,
         items: &[MenuButton],
-    ) -> Option<usize> {
+    ) -> (Option<usize>, ViewRect) {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = self.menu_plan(screen, &metrics, &titled_items(items.len()));
+        let rows = if name.is_some() {
+            named_items(items.len())
+        } else {
+            titled_items(items.len())
+        };
+        let mut plan = self.menu_plan(screen, &metrics, &rows);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
@@ -1124,6 +1132,13 @@ impl UiResources {
             };
             self.draw_glyph(d, &mark, icon, title.1, scale * 2);
         }
+        let mut field = ViewRect::default();
+        if let Some((text, mut entry)) = name {
+            let label = plan.take().cell(&metrics, 1, 0, 1);
+            self.draw_centered(d, "Votre nom", &label, scale, theme().text_dim);
+            field = plan.take().cell(&metrics, 1, 0, 1);
+            self.text_field(d, &field, text, 0, &mut entry, scale);
+        }
         let mut clicked = None;
         for (index, button) in items.iter().enumerate() {
             plan.set_rise(self.begin_row(d, index + 1, scale));
@@ -1133,7 +1148,7 @@ impl UiResources {
             }
         }
         self.end_reveal(d);
-        clicked
+        (clicked, field)
     }
 
     pub fn draw_menu(
@@ -1336,6 +1351,12 @@ impl UiResources {
     }
 }
 
+pub struct TextEntry<'a> {
+    pub editing: &'a mut Option<usize>,
+    pub native: bool,
+    pub native_focus: Option<usize>,
+}
+
 pub struct JoinFormView<'a> {
     pub code: &'a mut String,
     pub name: &'a mut String,
@@ -1437,15 +1458,12 @@ impl UiResources {
                 }
             }
             field_rects[index] = rect;
-            if view.native {
-                let focused = view.native_focus == Some(index);
-                self.draw_native_field(d, &rect, text, focused, scale);
-                continue;
-            }
-            let editing = *view.editing == Some(index);
-            if d.gui_text_box(bounds(&rect), text, editing) {
-                *view.editing = if editing { None } else { Some(index) };
-            }
+            let mut entry = TextEntry {
+                editing: &mut *view.editing,
+                native: view.native,
+                native_focus: view.native_focus,
+            };
+            self.text_field(d, &rect, text, index, &mut entry, scale);
         }
         let skin = plan.take().cell(&metrics, 1, 0, 1);
         let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
@@ -1468,6 +1486,26 @@ impl UiResources {
         JoinFormDrawn {
             action,
             fields: field_rects,
+        }
+    }
+
+    fn text_field(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        text: &mut String,
+        index: usize,
+        entry: &mut TextEntry,
+        scale: i32,
+    ) {
+        if entry.native {
+            let focused = entry.native_focus == Some(index);
+            self.draw_native_field(d, rect, text, focused, scale);
+            return;
+        }
+        let editing = *entry.editing == Some(index);
+        if d.gui_text_box(bounds(rect), text, editing) {
+            *entry.editing = if editing { None } else { Some(index) };
         }
     }
 

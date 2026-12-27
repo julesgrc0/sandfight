@@ -317,6 +317,12 @@ pub fn nearby_items(places: usize) -> Vec<Item> {
     items
 }
 
+pub fn named_items(buttons: usize) -> Vec<Item> {
+    let mut items = titled_items(buttons);
+    items.splice(1..1, [Item::Label, Item::Button]);
+    items
+}
+
 pub fn titled_items(buttons: usize) -> Vec<Item> {
     let mut items = vec![Item::Big];
     items.extend(std::iter::repeat_n(Item::Button, buttons));
@@ -361,6 +367,7 @@ mod tests {
         }
         check(screen, metrics, &client_items(0, true));
         check(screen, metrics, &join_items());
+        check(screen, metrics, &named_items(3));
         for places in [0, 1, 8] {
             check(screen, metrics, &nearby_items(places));
         }
