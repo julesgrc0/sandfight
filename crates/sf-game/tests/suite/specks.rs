@@ -1,6 +1,9 @@
 use crate::support::{fill, held, idle, step_until, to_phase};
 use sf_core::{IRect, IVec2};
-use sf_game::{Buttons, Command, Game, GameSettings, Phase, TickInput, WeaponKind, mapgen};
+use sf_game::{
+    Buttons, Command, Game, GameSettings, Phase, TickInput, VehicleKind, VehicleMotion, WeaponKind,
+    mapgen,
+};
 use sf_sim::{Material, MaterialKind, World};
 use std::collections::HashSet;
 
@@ -158,4 +161,69 @@ fn blasts_on_units_leave_no_floating_speck() {
     }
     assert!(checked >= 20, "{checked}");
     assert!(failures.is_empty(), "{failures:?}");
+}
+
+fn landed_helicopter(map: &World) -> (Game, IRect) {
+    let settings = GameSettings {
+        units_per_player: 1,
+        wind: false,
+        vehicles: false,
+        sudden_death_turn: None,
+        ..GameSettings::default()
+    };
+    let spawns = [200, 420].map(|x| IVec2 { x, y: 0 });
+    let mut game = Game::with_spawns(settings, 2, map, 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    while game.active_unit() != Some(0) || game.phase() != Phase::Action {
+        game.step(&command(Command::SkipTurn));
+        to_phase(&mut game, Phase::Action);
+    }
+    let (_, height) = VehicleKind::Helicopter.size();
+    game.spawn_vehicle(
+        VehicleKind::Helicopter,
+        IVec2 {
+            x: 212,
+            y: 200 - height,
+        },
+    )
+    .expect("helicopter");
+    for _ in 0..3 {
+        game.step(&idle());
+    }
+    game.step(&held(Buttons::BACKFLIP));
+    game.step(&idle());
+    for (buttons, ticks) in [
+        (Buttons::UP, 120),
+        (Buttons::RIGHT, 90),
+        (Buttons::empty(), 60),
+    ] {
+        for _ in 0..ticks {
+            game.step(&held(buttons));
+        }
+    }
+    game.step(&held(Buttons::BACKFLIP));
+    let grounded = step_until(&mut game, 1000, |game| {
+        game.vehicles()[0].motion == VehicleMotion::Grounded
+    });
+    assert!(grounded);
+    for _ in 0..REST_TICKS {
+        game.step(&idle());
+    }
+    let rect = game.vehicles()[0].rect();
+    (game, rect)
+}
+
+#[test]
+fn vehicles_leave_no_floating_speck() {
+    let mut map = World::new(480, 270, 11);
+    fill(&mut map, IRect::new(0, 200, 479, 269), Material::Rock);
+    let (_, spot) = landed_helicopter(&map);
+    assert!(spot.min_x > 250, "{spot:?}");
+    let beam = IRect::new(spot.max_x - 4, 180, spot.max_x + 2, 180);
+    fill(&mut map, beam, Material::Wood);
+    let (game, rect) = landed_helicopter(&map);
+    assert_eq!(rect, spot);
+    assert_eq!(game.world().material(spot.max_x, 180), Material::Empty);
+    let specks = floating_specks(game.world(), game.world().bounds());
+    assert!(specks.is_empty(), "{specks:?}");
 }

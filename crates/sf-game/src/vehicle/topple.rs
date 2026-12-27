@@ -2,7 +2,7 @@ use crate::event::GameEvent;
 use crate::game::Game;
 use crate::tuning::{TANK_STEP_UP, TOPPLE_CELLS, TOPPLE_REACH, TOPPLE_THICKNESS};
 use sf_core::{IRect, IVec2};
-use sf_sim::{Cell, Material, World};
+use sf_sim::{Cell, Material, SPECK_SIZE, World};
 use std::collections::BTreeSet;
 
 fn rigid(material: Material) -> bool {
@@ -103,6 +103,13 @@ fn pivot(cells: &[IVec2], direction: i32) -> Option<i32> {
         .max_by_key(|&x| x * direction)
 }
 
+fn bounding(cells: &[IVec2]) -> Option<IRect> {
+    cells
+        .iter()
+        .map(|cell| IRect::new(cell.x, cell.y, cell.x, cell.y))
+        .reduce(|all, one| all.union(&one))
+}
+
 impl Game {
     fn vacant(&self, at: IVec2, moving: Material, taken: &[IRect]) -> bool {
         let held = self.world.material(at.x, at.y);
@@ -163,6 +170,10 @@ impl Game {
                 at.y += 1;
             }
             self.world.set(at.x, at.y, cell);
+        }
+        if let Some(felled) = bounding(&cells) {
+            self.world
+                .loosen_specks(felled.expand(SPECK_SIZE as i32 + 1));
         }
         self.events.push(GameEvent::Toppled {
             x: pivot_x,

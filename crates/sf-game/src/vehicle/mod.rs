@@ -18,7 +18,7 @@ use crate::tuning::{
 use crate::unit::{Facing, Motion};
 use serde::{Deserialize, Serialize};
 use sf_core::{Angle, Fx, FxVec2, IRect, IVec2};
-use sf_sim::{Material, MaterialKind, World};
+use sf_sim::{Material, MaterialKind, SPECK_SIZE, World};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum VehicleKind {
@@ -148,12 +148,17 @@ fn bobs_up(world: &World, rect: IRect, kind: VehicleKind) -> bool {
 }
 
 fn crush_leaves(world: &mut World, rect: IRect) {
+    let mut crushed = false;
     for y in rect.min_y..=rect.max_y {
         for x in rect.min_x..=rect.max_x {
             if world.material(x, y) == Material::Leaves {
                 world.place(x, y, Material::Empty);
+                crushed = true;
             }
         }
+    }
+    if crushed {
+        world.loosen_specks(rect.expand(SPECK_SIZE as i32 + 1));
     }
 }
 

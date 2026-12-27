@@ -12,7 +12,7 @@ use crate::unit::Facing;
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, obstructed, supported};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
-use sf_sim::{Material, World};
+use sf_sim::{Material, SPECK_SIZE, World};
 
 const BULLET_DRIFT_SHARE: i32 = 4;
 
@@ -78,12 +78,17 @@ fn crush_foliage(world: &mut World, rect: IRect) {
         x: (rect.min_x + rect.max_x) / 2,
         y: rect.min_y,
     };
+    let mut crushed = false;
     for y in rect.min_y..=rect.max_y {
         for x in rect.min_x..=rect.max_x {
             if matches!(world.material(x, y), Material::Leaves | Material::Wood) {
                 world.crumble(center.x, center.y, x, y);
+                crushed = true;
             }
         }
+    }
+    if crushed {
+        world.loosen_specks(rect.expand(SPECK_SIZE as i32 + 1));
     }
 }
 
