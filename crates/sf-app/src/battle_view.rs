@@ -666,7 +666,7 @@ pub fn thrown_rope(points: &[(f32, f32)], progress: f32) -> Vec<(f32, f32)> {
     drawn
 }
 
-fn team_of(teams: &[Team], player: u8) -> usize {
+pub(crate) fn team_of(teams: &[Team], player: u8) -> usize {
     teams
         .get(usize::from(player))
         .map_or(usize::from(player), |team| team.index())

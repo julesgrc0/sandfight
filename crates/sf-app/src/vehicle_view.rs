@@ -1,5 +1,5 @@
 use crate::battle_view::{
-    BattleView, Placement, WorldFrame, hp_label_rect, marker_points, outlined,
+    BattleView, Placement, WorldFrame, hp_label_rect, marker_points, outlined, team_of,
 };
 use crate::interp::pixel_offset;
 use crate::parachute::{sway, sway_ticks};
@@ -55,11 +55,7 @@ pub fn vehicle_team(vehicle: &Vehicle, units: &[Unit], teams: &[Team]) -> usize 
     vehicle
         .driver
         .and_then(|driver| units.get(usize::from(driver)))
-        .map_or(Team::ALL.len(), |unit| {
-            teams
-                .get(usize::from(unit.player))
-                .map_or(usize::from(unit.player), |team| team.index())
-        })
+        .map_or(Team::ALL.len(), |unit| team_of(teams, unit.player))
 }
 
 pub fn damage_anchor(game: &Game, events: &[GameEvent], vehicle: u8) -> Option<(i32, i32)> {
@@ -215,7 +211,7 @@ impl BattleView {
         kind: VehicleKind,
         rig: Rig,
         pose: &Pose,
-        teams: &[u8],
+        players: &[u8],
     ) {
         match kind {
             VehicleKind::Tank => {
@@ -223,7 +219,7 @@ impl BattleView {
                 rig.barrel(d, barrel, (0.0, -12.0), pose.aim_degrees);
                 let body = self.first_frame(SpriteId::TankBody, pose.tracks, pose.team);
                 rig.part(d, body, (-14.0, -12.0), body.height());
-                self.draw_rider(d, rig, pose, (-4.0, -20.0), teams);
+                self.draw_rider(d, rig, pose, (-4.0, -20.0), players);
                 let turret = self.first_frame(SpriteId::TankTurret, 0, pose.team);
                 rig.part(d, turret, (-7.0, -16.0), turret.height());
             }
@@ -240,7 +236,7 @@ impl BattleView {
                 };
                 let body = self.first_frame(SpriteId::HelicopterBody, light, pose.team);
                 rig.part(d, body, (-16.0, -7.0), body.height());
-                self.draw_rider(d, rig, pose, (5.0, -3.0), teams);
+                self.draw_rider(d, rig, pose, (5.0, -3.0), players);
                 let tail = self.first_frame(SpriteId::HelicopterTail, spin, 0);
                 rig.part(d, tail, (-15.0, -4.0), tail.height());
                 let rotor = self.first_frame(SpriteId::HelicopterRotor, spin, 0);
@@ -314,12 +310,9 @@ impl BattleView {
             let roof = origin.1 - (roof_rows(vehicle) as f32 * zoom).round() as i32;
             if vehicle.motion == VehicleMotion::Parachute {
                 let swing = sway(sway_ticks(tick, alpha), vehicle.id, 1.0, frame.animations);
-                let canopy = self.first_frame(SpriteId::ParachuteLarge, swing.frame, 0);
-                let at = (
-                    origin.0 + (width - (canopy.width() as f32 * zoom) as i32) / 2,
-                    roof,
-                );
                 let id = SpriteId::ParachuteLarge;
+                let canopy = self.sprite_size(id).0;
+                let at = (origin.0 + (width - (canopy as f32 * zoom) as i32) / 2, roof);
                 self.draw_sprite(d, id, &Placement::neutral(swing.frame, at, zoom));
             }
             self.draw_hull(d, vehicle.kind, rig, &pose, &players);
