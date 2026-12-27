@@ -7,7 +7,6 @@
 
 mod guest;
 mod host;
-#[cfg(any(target_os = "linux", test))]
 mod seats;
 #[allow(unsafe_code)]
 mod support;

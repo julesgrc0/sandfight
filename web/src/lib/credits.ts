@@ -98,6 +98,7 @@ export const creditSections: CreditSection[] = [
 		{ name: 'dbus', license: 'Apache-2.0 OR MIT', description: 'Liaison avec D-Bus, qui embarque libdbus (AFL-2.1) sur Linux', url: 'https://github.com/diwic/dbus-rs' },
 		{ name: 'windows', license: 'MIT OR Apache-2.0', description: 'Interfaces Windows, dont le Bluetooth', url: 'https://github.com/microsoft/windows-rs' },
 		{ name: 'objc2-core-bluetooth', license: 'Zlib OR Apache-2.0 OR MIT', description: 'Liaison du framework CoreBluetooth', url: 'https://crates.io/crates/objc2-core-bluetooth' },
+		{ name: 'dispatch2', license: 'Zlib OR Apache-2.0 OR MIT', description: 'Liaison de Grand Central Dispatch', url: 'https://crates.io/crates/dispatch2' },
 		{ name: 'jni', license: 'MIT OR Apache-2.0', description: 'Liaison avec Java sur Android', url: 'https://github.com/jni-rs/jni-rs' },
 		{ name: 'raylib-rs', license: 'Zlib', description: 'Liaison Rust de raylib, paquets raylib et raylib-sys', url: 'https://github.com/raylib-rs/raylib-rs', packages: ['raylib', 'raylib-sys'] },
 		{ name: 'sdl3-sys', license: 'Zlib', description: 'Liaison Rust de SDL3 sur iOS', url: 'https://codeberg.org/maia/sdl3-sys-rs' },

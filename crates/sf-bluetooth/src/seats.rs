@@ -10,10 +10,10 @@ pub(crate) struct Seats<D> {
     last: LinkId,
 }
 
-impl<D: Copy + PartialEq> Seats<D> {
+impl<D: Clone + PartialEq> Seats<D> {
     pub fn new() -> Seats<D> {
         Seats {
-            holders: [None; MAX_NEARBY_GUESTS],
+            holders: [const { None }; MAX_NEARBY_GUESTS],
             last: 0,
         }
     }
@@ -22,7 +22,7 @@ impl<D: Copy + PartialEq> Seats<D> {
         let held = self
             .holders
             .iter()
-            .position(|holder| holder.is_some_and(|(owner, _)| owner == device));
+            .position(|holder| holder.as_ref().is_some_and(|(owner, _)| *owner == device));
         let replaced = held.and_then(|seat| self.link_at(seat));
         let seat = held.or_else(|| self.holders.iter().position(Option::is_none));
         let taken = seat.map(|seat| {
@@ -42,7 +42,7 @@ impl<D: Copy + PartialEq> Seats<D> {
     }
 
     pub fn link_at(&self, seat: usize) -> Option<LinkId> {
-        self.holders.get(seat)?.map(|(_, link)| link)
+        self.holders.get(seat)?.as_ref().map(|&(_, link)| link)
     }
 
     pub fn seat_of(&self, link: LinkId) -> Option<usize> {
@@ -58,7 +58,7 @@ impl<D: Copy + PartialEq> Seats<D> {
     }
 
     pub fn clear(&mut self) {
-        self.holders = [None; MAX_NEARBY_GUESTS];
+        self.holders = [const { None }; MAX_NEARBY_GUESTS];
     }
 }
 

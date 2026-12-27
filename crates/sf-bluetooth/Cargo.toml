@@ -17,10 +17,42 @@ bluer = { version = "0.17.4", features = ["bluetoothd"] }
 dbus = { version = "0.9", features = ["vendored"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows = { version = "0.62", features = ["Devices_Bluetooth", "Foundation"] }
+windows = { version = "0.62", features = [
+    "Devices_Bluetooth",
+    "Devices_Bluetooth_GenericAttributeProfile",
+    "Devices_Radios",
+    "Foundation",
+    "Foundation_Collections",
+    "Storage_Streams",
+] }
 
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
-objc2-core-bluetooth = { version = "0.3", default-features = false, features = ["std", "CBManager"] }
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-core-bluetooth = { version = "0.3", default-features = false, features = [
+    "std",
+    "dispatch2",
+    "CBATTRequest",
+    "CBAdvertisementData",
+    "CBAttribute",
+    "CBCentral",
+    "CBCharacteristic",
+    "CBError",
+    "CBManager",
+    "CBPeer",
+    "CBPeripheralManager",
+    "CBService",
+    "CBUUID",
+] }
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSData",
+    "NSDictionary",
+    "NSError",
+    "NSObject",
+    "NSString",
+] }
 
 [lints]
 workspace = true
