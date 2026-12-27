@@ -11,12 +11,13 @@ mod landings;
 mod mines;
 pub mod noise;
 mod relief;
+mod strait;
 mod structures;
 #[cfg(test)]
 mod survey;
 mod walk;
 
-use crate::map_options::{Climate, LavaPools, MapOptions, Structures, Vegetation};
+use crate::map_options::{Climate, Landform, LavaPools, MapOptions, Structures, Vegetation};
 use crate::settings::GameSettings;
 pub use island::sea_level;
 use noise::fold_seed;
@@ -228,6 +229,7 @@ pub(crate) struct Terrain {
     pub lakes: Vec<Lake>,
     pub occupied: Vec<(i32, i32)>,
     pub inland: (i32, i32),
+    pub strait: Option<(i32, i32)>,
     pub entrances: Vec<Entrance>,
     pub filled_caves: usize,
     pub stalactites: Vec<(i32, i32)>,
@@ -247,6 +249,7 @@ impl Terrain {
             lakes: Vec::new(),
             occupied: Vec::new(),
             inland,
+            strait: None,
             entrances: Vec::new(),
             filled_caves: 0,
             stalactites: Vec::new(),
@@ -268,6 +271,11 @@ impl Terrain {
         self.occupied
             .iter()
             .any(|&(other_left, other_right)| left <= other_right && right >= other_left)
+    }
+
+    pub(crate) fn crosses_strait(&self, left: i32, right: i32) -> bool {
+        self.strait
+            .is_some_and(|(first, last)| left <= last && right >= first)
     }
 
     pub(crate) fn span_surface(&self, left: i32, right: i32) -> (i32, i32) {
@@ -450,15 +458,19 @@ fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
     let lava = rng.chance(LAVA_NUMERATOR, LAVA_DENOMINATOR);
     let mut canvas = Canvas::new(width, height);
     let sea_seed = stage_seed(folded, SEED_SEA);
+    let strait = (options.landform == Landform::Twins).then(|| strait::span(width, sea_seed));
     let mut terrain = relief::shape(
         &mut rng,
         biome,
         &options,
         stage_seed(folded, SEED_RELIEF),
         (width, height),
-        island::inland_span(width, sea_seed),
+        (island::inland_span(width, sea_seed), strait),
     );
     island::shape(&mut terrain, sea_seed, height);
+    if options.great_bridge {
+        strait::grade(&mut terrain, height);
+    }
     relief::lay_layers(
         &mut canvas,
         &terrain,
@@ -523,6 +535,9 @@ fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Te
         let decor_seed = stage_seed(folded, SEED_DECOR);
         decor::tall_grass(&mut canvas, &terrain, decor_seed, dense);
         decor::trees(&mut canvas, &mut terrain, &mut rng, dense);
+    }
+    if options.great_bridge {
+        strait::build_bridge(&mut canvas, &terrain);
     }
     (canvas, terrain)
 }

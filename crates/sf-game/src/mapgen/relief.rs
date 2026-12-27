@@ -1,5 +1,5 @@
 use super::noise::{self, ONE};
-use super::{BEDROCK_ROWS, Biome, Canvas, Lake, Terrain, soil_base};
+use super::{BEDROCK_ROWS, Biome, Canvas, Lake, Terrain, soil_base, strait};
 use crate::map_options::{Lakes, MapOptions, Relief};
 use sf_core::{Rng, hash32};
 use sf_sim::Material;
@@ -52,7 +52,7 @@ pub(crate) fn shape(
     options: &MapOptions,
     seed: u32,
     (width, height): (i32, i32),
-    inland: (i32, i32),
+    (inland, channel): ((i32, i32), Option<(i32, i32)>),
 ) -> Terrain {
     let top = height * TOP_PERCENT / 100;
     let bottom = height * BOTTOM_PERCENT / 100;
@@ -79,6 +79,8 @@ pub(crate) fn shape(
     }
     let surface = smoothed(&raw);
     let mut terrain = Terrain::bare(biome, surface, inland);
+    terrain.strait = channel;
+    strait::reserve(&mut terrain, options.great_bridge);
     let drawn = match biome {
         Biome::Desert => 0,
         _ if width >= LARGE_WIDTH => rng.range_i32(1, 3),
@@ -292,7 +294,14 @@ mod tests {
 
     fn shaped(seed: u64, biome: Biome, options: &MapOptions) -> Terrain {
         let mut rng = Rng::new(seed);
-        shape(&mut rng, biome, options, seed as u32, SIZE, (0, SIZE.0 - 1))
+        shape(
+            &mut rng,
+            biome,
+            options,
+            seed as u32,
+            SIZE,
+            ((0, SIZE.0 - 1), None),
+        )
     }
 
     fn near_lake_wall(terrain: &Terrain, x: i32) -> bool {

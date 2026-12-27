@@ -6,6 +6,7 @@ use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::input::{Buttons, Command, TickInput};
+use crate::map_options::Landform;
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
 use crate::projectile::{Projectile, ProjectileStep, step_projectile};
@@ -13,7 +14,7 @@ use crate::rope::Rope;
 use crate::scene::MapScene;
 use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
-use crate::spawn::drop_positions;
+use crate::spawn::{drop_positions, drop_positions_by_island, drop_positions_on_drawn};
 use crate::time_split::TimeSplit;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
@@ -1016,7 +1017,7 @@ impl Game {
         let per_player = usize::from(self.settings.units_per_player);
         let total = self.player_count * per_player;
         let random = if self.spawns.len() < total {
-            drop_positions(&self.world, total, &mut self.rng)
+            self.random_drops(total, per_player)
         } else {
             Vec::new()
         };
@@ -1034,6 +1035,17 @@ impl Game {
         }
         let cargo = (0..total).map(|id| Cargo::Unit(id as u8)).collect();
         self.launch_flyover(FlyoverKind::Transport, self.round % 2 == 1, cargo);
+    }
+
+    fn random_drops(&mut self, total: usize, per_player: usize) -> Vec<IVec2> {
+        if self.settings.terrain == TerrainMode::Drawn {
+            drop_positions_on_drawn(&self.world, total, &mut self.rng)
+        } else if self.settings.map.landform == Landform::Twins {
+            let sides = (0..total).map(|id| (id / per_player + id % per_player).is_multiple_of(2));
+            drop_positions_by_island(&self.world, sides, &mut self.rng)
+        } else {
+            drop_positions(&self.world, total, &mut self.rng)
+        }
     }
 
     pub(crate) fn start_turn(&mut self) {

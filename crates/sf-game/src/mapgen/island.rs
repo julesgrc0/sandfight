@@ -1,5 +1,5 @@
 use super::noise::{self, ONE};
-use super::{BEDROCK_ROWS, Biome, Canvas, Terrain};
+use super::{BEDROCK_ROWS, Biome, Canvas, Terrain, strait};
 use sf_core::hash32;
 use sf_sim::{Material, MaterialKind};
 
@@ -10,7 +10,7 @@ const SEABED_PERIOD: i64 = 40;
 const OPEN_SEA_BASE: i32 = 6;
 const OPEN_SEA_SPREAD: u32 = 4;
 const COAST_PERCENT: i32 = 12;
-const COAST_MAX_STEP: i32 = 3;
+pub(crate) const COAST_MAX_STEP: i32 = 3;
 const SHORE_SALT: u32 = 0x5E;
 const SHORE_BAND: i32 = 3;
 const BEACH_ROWS: i32 = 3;
@@ -64,13 +64,16 @@ fn blend(from: i32, to: i32, weight: i32) -> i32 {
 }
 
 pub(crate) fn is_inland(terrain: &Terrain, x: i32) -> bool {
-    x >= terrain.inland.0 && x <= terrain.inland.1
+    x >= terrain.inland.0 && x <= terrain.inland.1 && !terrain.crosses_strait(x, x)
 }
 
 pub(crate) fn shape(terrain: &mut Terrain, seed: u32, height: i32) {
     let width = terrain.surface.len() as i32;
     for x in 0..width {
-        let weight = inland_weight(x, width, seed);
+        let weight = terrain
+            .strait
+            .map_or(ONE, |channel| strait::weight(x, width, channel))
+            .min(inland_weight(x, width, seed));
         if weight < ONE {
             let relief = terrain.surface[x as usize];
             terrain.surface[x as usize] = blend(seabed(x, height, seed), relief, weight);
@@ -97,6 +100,11 @@ fn walkable_coast(terrain: &mut Terrain) {
     limit(&mut terrain.surface, 0, left - 1);
     limit(&mut terrain.surface, right, width - 1);
     limit(&mut terrain.surface, width - 1, right + 1);
+    if let Some((first, last)) = terrain.strait {
+        let middle = (first + last) / 2;
+        limit(&mut terrain.surface, first - 1, middle);
+        limit(&mut terrain.surface, last + 1, middle + 1);
+    }
 }
 
 fn mark_shore(terrain: &mut Terrain, height: i32) {

@@ -1,7 +1,8 @@
 use crate::event::GameEvent;
 use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::Game;
-use crate::spawn::land_bounds;
+use crate::settings::TerrainMode;
+use crate::spawn::{dry_column, land_bounds};
 use crate::tuning::{
     CRATE_AMMO, CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
     MINE_FUSE_TICKS, MINE_TRIGGER_RADIUS,
@@ -95,7 +96,11 @@ impl Game {
             first + CRATE_MARGIN,
             last - CRATE_MARGIN - CRATE_SIZE,
         );
-        let x = self.rng.range_i32(lowest, highest);
+        let x = if self.settings.terrain == TerrainMode::Drawn {
+            self.rng.range_i32(lowest, highest)
+        } else {
+            dry_column(&self.world, (lowest, highest), CRATE_SIZE, &mut self.rng)
+        };
         self.launch_from_nearest_edge(FlyoverKind::Supply, vec![Cargo::Crate { kind, x }]);
         let width = self.world.width();
         self.flyovers

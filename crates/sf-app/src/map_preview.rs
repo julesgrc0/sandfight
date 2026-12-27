@@ -296,7 +296,8 @@ mod tests {
     use crate::hotseat::HotSeatBuild;
     use crate::setup::LocalSetup;
     use sf_game::{
-        AimGuide, Caves, Climate, Lakes, LavaPools, Relief, SeasonMode, Structures, Vegetation,
+        AimGuide, Caves, Climate, Lakes, Landform, LavaPools, Relief, SeasonMode, Structures,
+        Vegetation,
     };
     use std::thread;
     use std::time::{Duration, Instant};
@@ -367,6 +368,8 @@ mod tests {
         assert_ne!(changed(|s| s.map.lakes = Lakes::None), key);
         assert_ne!(changed(|s| s.map.lava = LavaPools::None), key);
         assert_ne!(changed(|s| s.map.vegetation = Vegetation::None), key);
+        assert_ne!(changed(|s| s.map.landform = Landform::Twins), key);
+        assert_ne!(changed(|s| s.map.great_bridge = true), key);
         assert_ne!(key_of(&base, 3, 3), key);
         assert_ne!(key_of(&base, 2, 4), key);
     }

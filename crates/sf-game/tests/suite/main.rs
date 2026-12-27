@@ -33,5 +33,6 @@ mod support;
 mod time_split;
 mod trajectory;
 mod tutorial;
+mod twin_islands;
 mod unit;
 mod zones;

@@ -3,8 +3,8 @@ use serde::{Deserialize, Serialize};
 use sf_assets::Icon;
 use sf_core::Rng;
 use sf_game::{
-    AimGuide, BotLevel, Caves, Climate, GameSettings, Lakes, LavaPools, MapSize, Relief, Season,
-    SeasonMode, Structures, TerrainMode, Vegetation,
+    AimGuide, BotLevel, Caves, Climate, GameSettings, Lakes, Landform, LavaPools, MapSize, Relief,
+    Season, SeasonMode, Structures, TerrainMode, Vegetation,
 };
 
 pub const MIN_SEATS: usize = 2;
@@ -52,6 +52,8 @@ impl SetupTab {
 pub enum SetupField {
     Seat(usize),
     MapSize,
+    Landform,
+    GreatBridge,
     Climate,
     Relief,
     Caves,
@@ -68,8 +70,10 @@ pub enum SetupField {
     FallDamage,
 }
 
-pub const GENERATED_FIELDS: [SetupField; 8] = [
+pub const GENERATED_FIELDS: [SetupField; 10] = [
     SetupField::MapSize,
+    SetupField::Landform,
+    SetupField::GreatBridge,
     SetupField::Climate,
     SetupField::Relief,
     SetupField::Caves,
@@ -202,6 +206,8 @@ impl SetupField {
         match self {
             SetupField::Seat(_) => "",
             SetupField::MapSize => "Taille",
+            SetupField::Landform => "Terrain",
+            SetupField::GreatBridge => "Grand pont",
             SetupField::Climate => "Climat",
             SetupField::Relief => "Relief",
             SetupField::Caves => "Grottes",
@@ -220,7 +226,10 @@ impl SetupField {
     }
 
     pub fn is_switch(self) -> bool {
-        matches!(self, SetupField::Wind | SetupField::FallDamage)
+        matches!(
+            self,
+            SetupField::GreatBridge | SetupField::Wind | SetupField::FallDamage
+        )
     }
 }
 
@@ -264,6 +273,7 @@ impl LocalSetup {
 
     pub fn enabled(&self, field: SetupField) -> bool {
         match field {
+            SetupField::GreatBridge => self.settings.map.landform == Landform::Twins,
             SetupField::Lava => self.settings.map.caves != Caves::None,
             SetupField::Seasons => self.settings.terrain == TerrainMode::Generated,
             _ => true,
@@ -277,6 +287,8 @@ impl LocalSetup {
                 _ => Icon::User,
             },
             SetupField::MapSize => Icon::Maximize,
+            SetupField::Landform => Icon::Map,
+            SetupField::GreatBridge => Icon::Link,
             SetupField::Climate => climate_icon(self.settings.map.climate),
             SetupField::Relief => Icon::Mountain,
             SetupField::Caves => Icon::Pickaxe,
@@ -304,6 +316,7 @@ impl LocalSetup {
         let label = match field {
             SetupField::Seat(index) => self.seats.get(index).map_or("", |seat| seat_label(*seat)),
             SetupField::MapSize => settings.map_size.name_fr(),
+            SetupField::Landform => map.landform.name_fr(),
             SetupField::Climate => map.climate.name_fr(),
             SetupField::Relief => map.relief.name_fr(),
             SetupField::Caves => map.caves.name_fr(),
@@ -316,7 +329,7 @@ impl LocalSetup {
             SetupField::TurnTime => return seconds_label(settings.turn_seconds),
             SetupField::Seasons => season_label(settings.seasons),
             SetupField::AimGuide => aim_label(settings.aim_guide),
-            SetupField::Wind | SetupField::FallDamage => {
+            SetupField::GreatBridge | SetupField::Wind | SetupField::FallDamage => {
                 if self.switched_on(field) {
                     "Oui"
                 } else {
@@ -338,6 +351,7 @@ impl LocalSetup {
                 choices
             }
             SetupField::MapSize => plain(MapSize::ALL.map(|v| v.name_fr().to_string())),
+            SetupField::Landform => plain(Landform::ALL.map(|v| v.name_fr().to_string())),
             SetupField::Climate => with_icons(Climate::ALL.map(|v| v.name_fr()).into_iter().zip([
                 Icon::Dices,
                 Icon::CloudSun,
@@ -362,7 +376,7 @@ impl LocalSetup {
                 (season_label(mode), icon)
             })),
             SetupField::AimGuide => plain(AimGuide::ALL.map(|v| aim_label(v).to_string())),
-            SetupField::Wind | SetupField::FallDamage => Vec::new(),
+            SetupField::GreatBridge | SetupField::Wind | SetupField::FallDamage => Vec::new(),
         }
     }
 
@@ -372,6 +386,7 @@ impl LocalSetup {
         match field {
             SetupField::Seat(index) => position(&SEAT_CHOICES, *self.seats.get(index)?),
             SetupField::MapSize => position(&MapSize::ALL, settings.map_size),
+            SetupField::Landform => position(&Landform::ALL, map.landform),
             SetupField::Climate => position(&Climate::ALL, map.climate),
             SetupField::Relief => position(&Relief::ALL, map.relief),
             SetupField::Caves => position(&Caves::ALL, map.caves),
@@ -384,12 +399,13 @@ impl LocalSetup {
             SetupField::TurnTime => position(&TURN_SECONDS_CHOICES, settings.turn_seconds),
             SetupField::Seasons => position(&SeasonMode::ALL, settings.seasons),
             SetupField::AimGuide => position(&AimGuide::ALL, settings.aim_guide),
-            SetupField::Wind | SetupField::FallDamage => None,
+            SetupField::GreatBridge | SetupField::Wind | SetupField::FallDamage => None,
         }
     }
 
     pub fn switched_on(&self, field: SetupField) -> bool {
         match field {
+            SetupField::GreatBridge => self.enabled(field) && self.settings.map.great_bridge,
             SetupField::Wind => self.settings.wind,
             SetupField::FallDamage => self.settings.fall_damage,
             _ => false,
@@ -405,6 +421,7 @@ impl LocalSetup {
         match field {
             SetupField::Seat(seat) => self.choose_seat(seat, index),
             SetupField::MapSize => pick(&mut settings.map_size, &MapSize::ALL, index),
+            SetupField::Landform => pick(&mut map.landform, &Landform::ALL, index),
             SetupField::Climate => pick(&mut map.climate, &Climate::ALL, index),
             SetupField::Relief => pick(&mut map.relief, &Relief::ALL, index),
             SetupField::Caves => pick(&mut map.caves, &Caves::ALL, index),
@@ -419,7 +436,7 @@ impl LocalSetup {
             SetupField::TurnTime => pick(&mut settings.turn_seconds, &TURN_SECONDS_CHOICES, index),
             SetupField::Seasons => pick(&mut settings.seasons, &SeasonMode::ALL, index),
             SetupField::AimGuide => pick(&mut settings.aim_guide, &AimGuide::ALL, index),
-            SetupField::Wind | SetupField::FallDamage => {}
+            SetupField::GreatBridge | SetupField::Wind | SetupField::FallDamage => {}
         }
     }
 
@@ -459,6 +476,11 @@ impl LocalSetup {
             SetupAction::Choose(field, index) => {
                 self.choose(field, index);
                 self.open = None;
+            }
+            SetupAction::Switch(SetupField::GreatBridge) => {
+                if self.enabled(SetupField::GreatBridge) {
+                    self.settings.map.great_bridge = !self.settings.map.great_bridge;
+                }
             }
             SetupAction::Switch(SetupField::Wind) => self.settings.wind = !self.settings.wind,
             SetupAction::Switch(SetupField::FallDamage) => {
@@ -655,6 +677,44 @@ mod tests {
             setup.apply(SetupAction::Choose(field, 99));
             assert_eq!(setup, before, "{field:?}");
         }
+    }
+
+    #[test]
+    fn the_terrain_is_the_first_option_after_the_size() {
+        assert_eq!(
+            GENERATED_FIELDS[..3],
+            [
+                SetupField::MapSize,
+                SetupField::Landform,
+                SetupField::GreatBridge
+            ]
+        );
+        let setup = LocalSetup::new();
+        assert_eq!(SetupField::Landform.label(), "Terrain");
+        assert_eq!(SetupField::GreatBridge.label(), "Grand pont");
+        assert!(SetupField::GreatBridge.is_switch());
+        let labels: Vec<String> = setup
+            .choices(SetupField::Landform)
+            .into_iter()
+            .map(|choice| choice.label)
+            .collect();
+        assert_eq!(labels, ["Île", "Deux îles"]);
+    }
+
+    #[test]
+    fn the_great_bridge_needs_two_islands() {
+        let mut setup = LocalSetup::new();
+        assert!(!setup.enabled(SetupField::GreatBridge));
+        setup.apply(SetupAction::Switch(SetupField::GreatBridge));
+        assert!(!setup.settings.map.great_bridge);
+        setup.apply(SetupAction::Choose(SetupField::Landform, 1));
+        assert!(setup.enabled(SetupField::GreatBridge));
+        setup.apply(SetupAction::Switch(SetupField::GreatBridge));
+        assert!(setup.settings.map.great_bridge);
+        assert!(setup.switched_on(SetupField::GreatBridge));
+        assert_eq!(setup.value_label(SetupField::GreatBridge), "Oui");
+        setup.apply(SetupAction::Choose(SetupField::Landform, 0));
+        assert!(!setup.switched_on(SetupField::GreatBridge));
     }
 
     #[test]

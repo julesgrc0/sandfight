@@ -35,6 +35,55 @@ fn is_land_column(world: &World, x: i32) -> bool {
         .is_some_and(|material| !matches!(material, Material::Water | Material::Lava))
 }
 
+pub fn is_sea_column(world: &World, x: i32) -> bool {
+    (0..sea_level(world.height())).all(|y| {
+        matches!(
+            world.material(x, y).kind(),
+            MaterialKind::Empty | MaterialKind::Gas | MaterialKind::Fire
+        )
+    })
+}
+
+fn is_dry(world: &World, x: i32, width: i32) -> bool {
+    (x..x + width).all(|column| !is_sea_column(world, column))
+}
+
+fn is_over_water(world: &World, x: i32) -> bool {
+    let below = sea_level(world.height()) + 1;
+    (x..x + UNIT_WIDTH).any(|column| {
+        matches!(
+            world.material(column, below),
+            Material::Water | Material::Ice
+        )
+    })
+}
+
+fn nearest_dry_column(
+    (lowest, highest): (i32, i32),
+    from: i32,
+    accepts: impl Fn(i32) -> bool,
+) -> Option<i32> {
+    (lowest..=highest)
+        .filter(|&x| accepts(x))
+        .min_by_key(|&x| (x - from).abs())
+}
+
+pub(crate) fn dry_column(
+    world: &World,
+    (lowest, highest): (i32, i32),
+    width: i32,
+    rng: &mut Rng,
+) -> i32 {
+    let mut x = lowest;
+    for _ in 0..CANDIDATES_PER_UNIT {
+        x = rng.range_i32(lowest, highest);
+        if is_dry(world, x, width) {
+            return x;
+        }
+    }
+    nearest_dry_column((lowest, highest), x, |column| is_dry(world, column, width)).unwrap_or(x)
+}
+
 pub(crate) fn land_bounds(world: &World, lowest: i32, highest: i32) -> (i32, i32) {
     let (first, last) = land_span(world);
     let from = if first <= lowest {
@@ -55,20 +104,60 @@ pub(crate) fn land_bounds(world: &World, lowest: i32, highest: i32) -> (i32, i32
 }
 
 pub fn drop_positions(world: &World, count: usize, rng: &mut Rng) -> Vec<IVec2> {
+    drop_positions_where(world, count, rng, |x| is_dry(world, x, UNIT_WIDTH))
+}
+
+pub(crate) fn drop_positions_on_drawn(world: &World, count: usize, rng: &mut Rng) -> Vec<IVec2> {
+    drop_positions_where(world, count, rng, |_| true)
+}
+
+fn drop_positions_where(
+    world: &World,
+    count: usize,
+    rng: &mut Rng,
+    accepts: impl Fn(i32) -> bool,
+) -> Vec<IVec2> {
     let _placement = sf_profile::span(Name::Placement);
     let mut chosen: Vec<i32> = Vec::with_capacity(count);
     let span = land_bounds(world, MARGIN, world.width() - UNIT_WIDTH - MARGIN);
     for _ in 0..count {
-        chosen.push(pick_column(world, span, &chosen, rng));
+        chosen.push(pick_column(world, span, &chosen, rng, &accepts));
     }
     chosen.into_iter().map(|x| IVec2 { x, y: 0 }).collect()
 }
 
-fn pick_column(world: &World, (lowest, highest): (i32, i32), chosen: &[i32], rng: &mut Rng) -> i32 {
+pub(crate) fn drop_positions_by_island(
+    world: &World,
+    left_sides: impl IntoIterator<Item = bool>,
+    rng: &mut Rng,
+) -> Vec<IVec2> {
+    let _placement = sf_profile::span(Name::Placement);
+    let (lowest, highest) = land_bounds(world, MARGIN, world.width() - UNIT_WIDTH - MARGIN);
+    let middle = world.width() / 2;
+    let accepts = |x: i32| is_dry(world, x, UNIT_WIDTH) && !is_over_water(world, x);
+    let mut chosen: Vec<i32> = Vec::new();
+    for left in left_sides {
+        let span = if left {
+            (lowest, highest.min(middle - UNIT_WIDTH))
+        } else {
+            (lowest.max(middle), highest)
+        };
+        chosen.push(pick_column(world, span, &chosen, rng, accepts));
+    }
+    chosen.into_iter().map(|x| IVec2 { x, y: 0 }).collect()
+}
+
+fn pick_column(
+    world: &World,
+    (lowest, highest): (i32, i32),
+    chosen: &[i32],
+    rng: &mut Rng,
+    accepts: impl Fn(i32) -> bool,
+) -> i32 {
     let mut best: Option<(i32, i32)> = None;
     for _ in 0..CANDIDATES_PER_UNIT {
         let x = rng.range_i32(lowest, highest);
-        if world.rect_blocked(IRect::from_pos_size(x, 0, UNIT_WIDTH, UNIT_HEIGHT)) {
+        if world.rect_blocked(IRect::from_pos_size(x, 0, UNIT_WIDTH, UNIT_HEIGHT)) || !accepts(x) {
             continue;
         }
         let spacing = chosen
@@ -83,7 +172,9 @@ fn pick_column(world: &World, (lowest, highest): (i32, i32), chosen: &[i32], rng
             best = Some((x, spacing));
         }
     }
-    best.map_or(FALLBACK_X, |(x, _)| x)
+    best.map(|(x, _)| x)
+        .or_else(|| nearest_dry_column((lowest, highest), (lowest + highest) / 2, accepts))
+        .unwrap_or(FALLBACK_X)
 }
 
 #[cfg(test)]

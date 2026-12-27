@@ -55,7 +55,7 @@ pub use flyover::{Bay, Cargo, Emerging, Flyover, FlyoverKind};
 pub use game::{Game, Phase};
 pub use input::{Buttons, Command, TickInput};
 pub use map_options::{
-    Caves, Climate, Lakes, LavaPools, MapOptions, Relief, Structures, Vegetation,
+    Caves, Climate, Lakes, Landform, LavaPools, MapOptions, Relief, Structures, Vegetation,
 };
 pub use objects::{CrateKind, Mine, SupplyCrate};
 pub use projectile::{Projectile, ProjectileStep, step_projectile};

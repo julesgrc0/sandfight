@@ -18,7 +18,7 @@ const TAB_GAP: i32 = 2;
 const BACK: i32 = 80;
 const ACTION: i32 = 88;
 const SHUFFLE: i32 = 120;
-const MIN_PREVIEW: i32 = 90;
+const MIN_PREVIEW: i32 = 139;
 const LEFT_SURPLUS: i32 = 40;
 const MAX_EXTRA_GAP: i32 = 4;
 const WIDE_BODY: i32 = 300;
@@ -27,6 +27,7 @@ const NARROW_PREVIEW_PERCENT: i32 = 35;
 const PREVIEW_HEIGHT_PERCENT: i32 = 54;
 const SHOWN_SEATS: i32 = 4;
 const RULE_ROWS: i32 = 6;
+const MAP_COLUMNS: [usize; 2] = [2, 3];
 const BAR_WIDTH: i32 = 6;
 const COARSE_BAR_WIDTH: i32 = 8;
 
@@ -397,15 +398,17 @@ fn wide_layout(
     }
     let legend = LEGEND * scale;
     let fields = map_field_count(content.drawn);
-    let map_rows = column_rows(fields, 2);
     let attempts = [
         (metrics.button(), RULE_ROWS),
         (metrics.button(), RULE_ROWS - 1),
         (metrics.compact_button(), RULE_ROWS),
         (metrics.compact_button(), RULE_ROWS - 1),
     ];
-    let (sizes, rules_count, players, column, map_min, available) =
-        attempts.into_iter().find_map(|(button, rules_count)| {
+    let (sizes, rules_count, players, column, map_min, available, map_rows) = MAP_COLUMNS
+        .into_iter()
+        .flat_map(|columns| attempts.map(|attempt| (columns, attempt)))
+        .find_map(|(columns, (button, rules_count))| {
+            let map_rows = column_rows(fields, columns);
             let sizes = Sizes::new(metrics, button);
             let row = sizes.row;
             let available = size.1 - edge - shadow - (edge + row + 2 * gap);
@@ -427,6 +430,7 @@ fn wide_layout(
                 column,
                 map_min,
                 available,
+                map_rows,
             ))
         })?;
     let row = sizes.row;

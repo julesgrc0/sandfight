@@ -148,6 +148,26 @@ impl Vegetation {
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Landform {
+    #[default]
+    Island,
+    Twins,
+    Cavern,
+}
+
+impl Landform {
+    pub const ALL: [Landform; 2] = [Landform::Island, Landform::Twins];
+
+    pub fn name_fr(self) -> &'static str {
+        match self {
+            Landform::Island => "Île",
+            Landform::Twins => "Deux îles",
+            Landform::Cavern => "Caverne",
+        }
+    }
+}
+
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MapOptions {
     pub climate: Climate,
@@ -157,4 +177,6 @@ pub struct MapOptions {
     pub lakes: Lakes,
     pub lava: LavaPools,
     pub vegetation: Vegetation,
+    pub landform: Landform,
+    pub great_bridge: bool,
 }

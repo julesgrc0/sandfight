@@ -112,7 +112,10 @@ impl Excavation {
         };
         let right = left + spans.len() as i32 - 1;
         let deepest = ground.canvas.height() - BEDROCK_ROWS - CAVERN_FLOOR_MARGIN;
-        if left < EDGE_MARGIN || right >= ground.canvas.width() - EDGE_MARGIN {
+        if left < EDGE_MARGIN
+            || right >= ground.canvas.width() - EDGE_MARGIN
+            || ground.terrain.crosses_strait(left, right)
+        {
             return false;
         }
         (left..=right).zip(&spans).all(|(x, &(top, bottom))| {

@@ -948,6 +948,13 @@ fn entrance_route(
             let Some(plan) = plan_route(end, target, hash32(seed, x as u32, ENTRANCE_SALT)) else {
                 continue;
             };
+            let columns = ramp.iter().chain(&plan.points).map(|point| point.0);
+            let rooms = plan.rooms.iter().flat_map(|room| [room.left, room.right]);
+            if columns.chain(rooms).any(|column| {
+                terrain.crosses_strait(column - CAVE_BOX_WIDTH, column + CAVE_BOX_WIDTH)
+            }) {
+                continue;
+            }
             let ramp_points = ramp.len();
             let mut points = ramp.clone();
             points.extend(plan.points.iter().skip(1));
@@ -1698,7 +1705,7 @@ pub(super) mod tests {
             &MapOptions::default(),
             stage_seed(folded, SEED_RELIEF),
             (width, height),
-            island::inland_span(width, sea_seed),
+            (island::inland_span(width, sea_seed), None),
         );
         island::shape(&mut terrain, sea_seed, height);
         relief::lay_layers(

@@ -1,7 +1,7 @@
 use sf_app::map_preview::{CAVE, SKY, is_ground};
 use sf_assets::{Catalog, Rgba, RgbaImage, SpriteId, Team, compose_grid};
 use sf_game::mapgen::SiteKind;
-use sf_game::{GameSettings, MapScene, MapSize, mapgen};
+use sf_game::{GameSettings, Landform, MapOptions, MapScene, MapSize, mapgen};
 use sf_sim::{Material, RenderPalette, World};
 use std::error::Error;
 use std::fs::{self, File};
@@ -28,8 +28,8 @@ const UNDERGROUND_SPRITES: [SpriteId; 8] = [
 ];
 const ZOOM_OPTION: &str = "--zoom";
 const SIZE_OPTION: &str = "--taille";
-const USAGE: &str =
-    "usage: map_preview [--zoom] [--taille petite|moyenne|grande|immense] <dossier> <graine>...";
+const LANDFORM_OPTION: &str = "--relief-type";
+const USAGE: &str = "usage: map_preview [--zoom] [--taille petite|moyenne|grande|immense] [--relief-type ile|iles|pont|caverne] <dossier> <graine>...";
 const DECOR_MARK: [u8; 4] = [255, 0, 255, 255];
 const CRATE_MARK: [u8; 4] = [255, 220, 0, 255];
 const CRATE_MARK_SIZE: i32 = 5;
@@ -139,18 +139,37 @@ fn site_name(kind: SiteKind) -> &'static str {
     }
 }
 
-fn take_size(arguments: &mut Vec<String>) -> Result<MapSize, Box<dyn Error>> {
-    let Some(slot) = arguments
-        .iter()
-        .position(|argument| argument == SIZE_OPTION)
-    else {
-        return Ok(GameSettings::default().map_size);
+fn take_value(arguments: &mut Vec<String>, option: &str) -> Result<Option<String>, Box<dyn Error>> {
+    let Some(slot) = arguments.iter().position(|argument| argument == option) else {
+        return Ok(None);
     };
     if slot + 1 >= arguments.len() {
         return Err(USAGE.into());
     }
     let name = arguments.remove(slot + 1).to_lowercase();
     arguments.remove(slot);
+    Ok(Some(name))
+}
+
+fn take_landform(arguments: &mut Vec<String>) -> Result<MapOptions, Box<dyn Error>> {
+    let (landform, great_bridge) = match take_value(arguments, LANDFORM_OPTION)?.as_deref() {
+        None | Some("ile") => (Landform::Island, false),
+        Some("iles") => (Landform::Twins, false),
+        Some("pont") => (Landform::Twins, true),
+        Some("caverne") => (Landform::Cavern, false),
+        Some(_) => return Err(USAGE.into()),
+    };
+    Ok(MapOptions {
+        landform,
+        great_bridge,
+        ..MapOptions::default()
+    })
+}
+
+fn take_size(arguments: &mut Vec<String>) -> Result<MapSize, Box<dyn Error>> {
+    let Some(name) = take_value(arguments, SIZE_OPTION)? else {
+        return Ok(GameSettings::default().map_size);
+    };
     MapSize::ALL
         .into_iter()
         .find(|size| size.name_fr().to_lowercase() == name)
@@ -159,12 +178,13 @@ fn take_size(arguments: &mut Vec<String>) -> Result<MapSize, Box<dyn Error>> {
 
 fn write_map(
     folder: &Path,
-    map_size: MapSize,
+    (map_size, map): (MapSize, MapOptions),
     seed: u64,
     zoom: Option<&Path>,
 ) -> Result<(), Box<dyn Error>> {
     let settings = GameSettings {
         map_size,
+        map,
         ..GameSettings::default()
     };
     let (world, layout) = mapgen::generate_with_entrances(&settings, PLAYERS, seed);
@@ -223,6 +243,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let zoomed = arguments.iter().any(|argument| argument == ZOOM_OPTION);
     arguments.retain(|argument| argument != ZOOM_OPTION);
     let map_size = take_size(&mut arguments)?;
+    let map = take_landform(&mut arguments)?;
     let mut arguments = arguments.into_iter();
     let folder = arguments.next().ok_or(USAGE)?;
     let folder = Path::new(&folder);
@@ -239,7 +260,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     for seed in arguments {
         let zoom = zoomed.then_some(zoom.as_path());
-        write_map(folder, map_size, seed.parse()?, zoom)?;
+        write_map(folder, (map_size, map), seed.parse()?, zoom)?;
     }
     Ok(())
 }
