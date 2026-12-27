@@ -124,10 +124,26 @@ pub fn decor_look(sprite: &DecorSprite, season: Option<Season>) -> Option<DecorL
     }
 }
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BridgeMaterial {
+    Stone,
+    Timber,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct BridgePart {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub material: BridgeMaterial,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapScene {
     decor: Vec<DecorSprite>,
     alive: Vec<bool>,
+    bridge: Vec<BridgePart>,
 }
 
 fn solid(material: Material) -> bool {
@@ -363,7 +379,19 @@ impl MapScene {
         MapScene {
             alive: vec![true; decor.len()],
             decor,
+            bridge: Vec::new(),
         }
+    }
+
+    pub fn with_bridge(self, parts: Vec<BridgePart>) -> MapScene {
+        MapScene {
+            bridge: parts,
+            ..self
+        }
+    }
+
+    pub fn bridge(&self) -> &[BridgePart] {
+        &self.bridge
     }
 
     pub fn decor(&self) -> impl Iterator<Item = &DecorSprite> {
@@ -562,6 +590,20 @@ mod tests {
         assert!(scene.prune(&world, rect).is_empty());
         world.place(target.x, target.y - 1, Material::Water);
         assert_eq!(scene.prune(&world, rect), vec![target]);
+    }
+
+    #[test]
+    fn a_scene_keeps_the_bridge_it_is_given() {
+        let part = BridgePart {
+            x: 3,
+            y: 4,
+            w: 5,
+            h: 1,
+            material: BridgeMaterial::Timber,
+        };
+        let scene = MapScene::scan(&meadow(100), 5);
+        assert!(scene.bridge().is_empty());
+        assert_eq!(scene.with_bridge(vec![part]).bridge(), [part]);
     }
 
     #[test]

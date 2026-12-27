@@ -1,9 +1,10 @@
 use super::island::{COAST_MAX_STEP, sea_level};
 use super::noise::ONE;
 use super::{Canvas, Terrain};
-use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
+use crate::scene::{BridgeMaterial, BridgePart};
 use sf_core::hash32;
-use sf_sim::{Material, MaterialKind};
+use sf_sim::{Material, MaterialKind, World};
+use std::collections::BTreeMap;
 
 const STRAIT_PERCENT: i32 = 14;
 const STRAIT_COAST_PERCENT: i32 = 8;
@@ -17,10 +18,7 @@ const PIER_WIDTH: i32 = 4;
 const PIER_SPACING: i32 = 28;
 const TOWER_REACH: i32 = 2;
 const TOWER_HEIGHT: i32 = 24;
-const PASSAGE_HEIGHT: i32 = 12;
 const CABLE_SAG_HEIGHT: i32 = 15;
-const CABLE_CLEARANCE: i32 = UNIT_HEIGHT + 2;
-const CABLE_REACH: i32 = UNIT_WIDTH - 1;
 const SUSPENDER_SPACING: i32 = 6;
 
 fn coast_columns(width: i32) -> i32 {
@@ -92,10 +90,6 @@ impl Deck {
         let quarter = (self.right - self.left) / 4;
         [self.left + quarter, self.right - quarter]
     }
-
-    fn highest_row(self, from: i32, to: i32) -> i32 {
-        (from..=to).map(|x| self.row(x)).min().unwrap_or(self.level)
-    }
 }
 
 pub(crate) fn grade(terrain: &mut Terrain, height: i32) {
@@ -136,13 +130,7 @@ pub(crate) fn build_bridge(canvas: &mut Canvas, terrain: &Terrain) {
     let Some(strait) = terrain.strait else {
         return;
     };
-    let deck = Deck::over(strait, canvas.height());
-    lay_piers(canvas, terrain, deck);
-    hang_cables(canvas, terrain, deck);
-    for tower in deck.towers() {
-        raise_tower(canvas, deck, tower);
-    }
-    lay_deck(canvas, deck);
+    lay_deck(canvas, Deck::over(strait, canvas.height()));
 }
 
 fn lay_deck(canvas: &mut Canvas, deck: Deck) {
@@ -155,43 +143,32 @@ fn lay_deck(canvas: &mut Canvas, deck: Deck) {
     }
 }
 
-fn lay_piers(canvas: &mut Canvas, terrain: &Terrain, deck: Deck) {
-    let reach = (deck.half() - 1) / PIER_SPACING;
-    for index in -reach..=reach {
-        let left = deck.middle() + index * PIER_SPACING - PIER_WIDTH / 2;
-        for x in left..left + PIER_WIDTH {
-            let mut y = deck.row(x) + DECK_ROWS;
-            while y < canvas.height()
-                && (y < terrain.surface_at(x)
-                    || matches!(
-                        canvas.get(x, y).kind(),
-                        MaterialKind::Empty | MaterialKind::Liquid | MaterialKind::Gas
-                    ))
-            {
-                canvas.set(x, y, Material::Rock);
-                y += 1;
+type Cells = BTreeMap<(i32, i32), BridgeMaterial>;
+
+pub(crate) fn structure(strait: (i32, i32), world: &World, margin: i32) -> Vec<BridgePart> {
+    let deck = Deck::over(strait, world.height());
+    let mut cells = Cells::new();
+    raise_towers(&mut cells, deck);
+    hang_cables(&mut cells, deck);
+    sink_piers(&mut cells, deck, world, margin);
+    merged(&cells, margin)
+}
+
+fn raise_towers(cells: &mut Cells, deck: Deck) {
+    for tower in deck.towers() {
+        let top = deck.row(tower) - TOWER_HEIGHT;
+        for x in tower - TOWER_REACH..=tower + TOWER_REACH {
+            for y in top..deck.row(x) {
+                cells.entry((x, y)).or_insert(BridgeMaterial::Stone);
             }
         }
     }
 }
 
-fn walking_row(terrain: &Terrain, deck: Deck, x: i32) -> i32 {
-    deck.row(x).min(terrain.surface_at(x))
-}
-
-fn cable_row(terrain: &Terrain, deck: Deck, x: i32) -> i32 {
+fn cable_row(deck: Deck, x: i32) -> i32 {
     let [first, second] = deck.towers();
     let top_of = |tower: i32| deck.row(tower) - TOWER_HEIGHT;
-    let lowest = (x - CABLE_REACH..=x + CABLE_REACH)
-        .map(|column| walking_row(terrain, deck, column))
-        .min()
-        .unwrap_or(deck.level)
-        - CABLE_CLEARANCE;
-    let row = if (x - first).abs() <= TOWER_REACH {
-        top_of(first)
-    } else if (x - second).abs() <= TOWER_REACH {
-        top_of(second)
-    } else if x > first && x < second {
+    let row = if x >= first && x <= second {
         let middle = deck.middle();
         let low = deck.row(middle) - CABLE_SAG_HEIGHT;
         let (out, reach) = (x - middle, middle - first);
@@ -202,44 +179,83 @@ fn cable_row(terrain: &Terrain, deck: Deck, x: i32) -> i32 {
         } else {
             (deck.right, second)
         };
-        let foot = (bank - CABLE_REACH..=bank + CABLE_REACH)
-            .map(|column| walking_row(terrain, deck, column))
-            .min()
-            .unwrap_or(deck.level)
-            - CABLE_CLEARANCE;
+        let foot = deck.row(bank) - 1;
         let (out, reach) = ((x - bank).abs(), (tower - bank).abs() - TOWER_REACH);
         foot + (top_of(tower) - foot) * out * out / (reach * reach)
     };
-    row.min(lowest)
+    row.min(deck.row(x) - 1)
 }
 
-fn hang_cables(canvas: &mut Canvas, terrain: &Terrain, deck: Deck) {
-    let mut previous = cable_row(terrain, deck, deck.left);
+fn hang_cables(cells: &mut Cells, deck: Deck) {
+    let mut previous = cable_row(deck, deck.left);
+    let mut hangers = Vec::new();
     for x in deck.left..=deck.right {
-        let row = cable_row(terrain, deck, x);
-        for y in row.min(previous)..=row.max(previous) {
-            canvas.set(x, y, Material::Wood);
+        let row = cable_row(deck, x);
+        let (from, to) = if row < previous {
+            (row, previous - 1)
+        } else {
+            ((previous + 1).min(row), row)
+        };
+        for y in from..=to {
+            cells.entry((x, y)).or_insert(BridgeMaterial::Timber);
         }
         previous = row;
         if (x - deck.middle()) % SUSPENDER_SPACING == 0 {
-            let foot = walking_row(terrain, deck, x) - CABLE_CLEARANCE;
-            for y in row + 1..=foot {
-                canvas.set(x, y, Material::Wood);
+            hangers.push((x, row));
+        }
+    }
+    for (x, row) in hangers {
+        for y in row + 1..deck.row(x) {
+            cells.entry((x, y)).or_insert(BridgeMaterial::Timber);
+        }
+    }
+}
+
+fn sink_piers(cells: &mut Cells, deck: Deck, world: &World, margin: i32) {
+    let reach = (deck.half() - 1) / PIER_SPACING;
+    for index in -reach..=reach {
+        let left = deck.middle() + index * PIER_SPACING - PIER_WIDTH / 2;
+        for x in left..left + PIER_WIDTH {
+            let open = (deck.row(x) + DECK_ROWS..world.height()).take_while(|&y| {
+                !matches!(
+                    world.material(x + margin, y).kind(),
+                    MaterialKind::Static | MaterialKind::Powder
+                )
+            });
+            for y in open {
+                cells.entry((x, y)).or_insert(BridgeMaterial::Stone);
             }
         }
     }
 }
 
-fn raise_tower(canvas: &mut Canvas, deck: Deck, tower: i32) {
-    let (first, last) = (tower - TOWER_REACH, tower + TOWER_REACH);
-    let passage = deck.highest_row(first, last) - PASSAGE_HEIGHT;
-    let top = deck.row(tower) - TOWER_HEIGHT;
-    for x in first..=last {
-        for y in top..passage {
-            canvas.set(x, y, Material::Rock);
-        }
-        for y in passage..deck.row(x) {
-            canvas.set(x, y, Material::Empty);
+fn merged(cells: &Cells, margin: i32) -> Vec<BridgePart> {
+    let mut runs: Vec<BridgePart> = Vec::new();
+    for (&(x, y), &material) in cells {
+        let x = x + margin;
+        match runs.last_mut() {
+            Some(run) if run.x == x && run.y + run.h == y && run.material == material => run.h += 1,
+            _ => runs.push(BridgePart {
+                x,
+                y,
+                w: 1,
+                h: 1,
+                material,
+            }),
         }
     }
+    let mut parts: Vec<BridgePart> = Vec::new();
+    for run in runs {
+        let neighbour = parts.iter_mut().find(|part| {
+            part.x + part.w == run.x
+                && part.y == run.y
+                && part.h == run.h
+                && part.material == run.material
+        });
+        match neighbour {
+            Some(part) => part.w += 1,
+            None => parts.push(run),
+        }
+    }
+    parts
 }

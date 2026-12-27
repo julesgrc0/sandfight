@@ -215,7 +215,11 @@ impl Game {
             boarded: false,
             left: false,
             time_split: None,
-            scene: MapScene::scan(map, map.seed()),
+            scene: MapScene::scan(map, map.seed()).with_bridge(mapgen::bridge_parts(
+                &settings,
+                map,
+                map.seed(),
+            )),
             settings,
         };
         game.begin_season();
@@ -1287,7 +1291,11 @@ impl Game {
     pub(crate) fn restart_round(&mut self) {
         let (world, buried) = self.fresh_world();
         self.map_snapshot = world.snapshot();
-        self.scene = MapScene::scan(&world, world.seed());
+        self.scene = MapScene::scan(&world, world.seed()).with_bridge(mapgen::bridge_parts(
+            &self.settings,
+            &world,
+            world.seed(),
+        ));
         self.world = world;
         self.units.clear();
         self.projectiles.clear();
