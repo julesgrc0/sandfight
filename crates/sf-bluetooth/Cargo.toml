@@ -1,0 +1,26 @@
+[package]
+name = "sf-bluetooth"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[target.'cfg(any(target_os = "linux", target_os = "macos", target_os = "ios", target_os = "windows"))'.dependencies]
+sf-net.workspace = true
+log.workspace = true
+tokio.workspace = true
+futures-util.workspace = true
+bluest = "0.7"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+bluer = { version = "0.17.4", features = ["bluetoothd"] }
+dbus = { version = "0.9", features = ["vendored"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows = { version = "0.62", features = ["Devices_Bluetooth", "Foundation"] }
+
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+objc2-core-bluetooth = { version = "0.3", default-features = false, features = ["std", "CBManager"] }
+
+[lints]
+workspace = true
