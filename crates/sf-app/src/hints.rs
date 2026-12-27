@@ -85,6 +85,7 @@ fn verb(weapon: WeaponKind) -> &'static str {
         WeaponKind::Teleporter => "Se téléporter",
         WeaponKind::RockWall => "Dresser le mur",
         WeaponKind::Fist => "Frapper",
+        WeaponKind::Bubble => "Se protéger",
         WeaponKind::Grapple => "Accrocher",
         WeaponKind::TimePill => "Avaler",
         _ => "Tirer",

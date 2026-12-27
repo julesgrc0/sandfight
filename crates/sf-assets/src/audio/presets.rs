@@ -51,10 +51,12 @@ pub enum Sfx {
     CloneStep,
     AtomicBlast,
     FragBurst,
+    Bubble,
+    BubbleHit,
 }
 
 impl Sfx {
-    pub const ALL: [Sfx; 36] = [
+    pub const ALL: [Sfx; 38] = [
         Sfx::UiClick,
         Sfx::UiHover,
         Sfx::UiConfirm,
@@ -91,6 +93,8 @@ impl Sfx {
         Sfx::CloneStep,
         Sfx::AtomicBlast,
         Sfx::FragBurst,
+        Sfx::Bubble,
+        Sfx::BubbleHit,
     ];
 
     pub fn name(self) -> &'static str {
@@ -131,6 +135,8 @@ impl Sfx {
             Sfx::CloneStep => "clone_step",
             Sfx::AtomicBlast => "atomic_blast",
             Sfx::FragBurst => "frag_burst",
+            Sfx::Bubble => "bubble",
+            Sfx::BubbleHit => "bubble_hit",
         }
     }
 

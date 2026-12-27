@@ -26,6 +26,20 @@ const WARP_SPARK_REACH: (f32, f32) = (3.0, 9.0);
 const WARP_SPARK_RISE: f32 = 6.0;
 const BLIP_CELLS: f32 = 7.0;
 const TAU: f32 = std::f32::consts::TAU;
+pub const BUBBLE_FORM_SECONDS: f32 = 0.25;
+pub const BUBBLE_FLASH_SECONDS: f32 = 0.3;
+pub const BUBBLE_POP_SECONDS: f32 = 0.5;
+pub const BUBBLE_RADIUS: f32 = 8.5;
+const BUBBLE_EDGE_CELLS: f32 = 1.0;
+const BUBBLE_RIPPLE_CELLS: f32 = 0.8;
+const BUBBLE_RIPPLE_WAVES: f32 = 6.0;
+const BUBBLE_RIPPLE_SPEED: f32 = 30.0;
+const GLINT_TURN_SECONDS: f32 = 3.0;
+const GLINT_HALF_ARC: f32 = 0.4;
+const GLINT_DEPTH: (f32, f32) = (1.5, 2.5);
+const POP_DROPS: usize = 12;
+const POP_SPREAD: f32 = 0.5;
+const POP_FALL_CELLS: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RingPhase {
@@ -73,6 +87,76 @@ pub enum Warp {
         radius: f32,
         alpha: f32,
     },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shade {
+    Veil,
+    Edge,
+    Glint,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BubbleLook {
+    pub radius: f32,
+    pub flash: f32,
+    pub ripple: f32,
+    pub wave: f32,
+}
+
+impl BubbleLook {
+    pub const STILL: BubbleLook = BubbleLook {
+        radius: BUBBLE_RADIUS,
+        flash: 0.0,
+        ripple: 0.0,
+        wave: 0.0,
+    };
+
+    pub fn cells(&self, seconds: f32) -> impl Iterator<Item = ((i32, i32), Shade)> + '_ {
+        let reach = (BUBBLE_RADIUS + BUBBLE_RIPPLE_CELLS) as i32;
+        let glint = TAU * (seconds / GLINT_TURN_SECONDS).fract();
+        (-reach..=reach)
+            .flat_map(move |dy| (-reach..=reach).map(move |dx| (dx, dy)))
+            .filter_map(move |(dx, dy)| Some(((dx, dy), self.shade(dx, dy, glint)?)))
+    }
+
+    fn shade(&self, dx: i32, dy: i32, glint: f32) -> Option<Shade> {
+        let (dx, dy) = (dx as f32, dy as f32);
+        let distance = dx.hypot(dy);
+        let angle = dy.atan2(dx);
+        let rim = self.radius + self.ripple * (BUBBLE_RIPPLE_WAVES * angle + self.wave).sin();
+        if distance > rim {
+            return None;
+        }
+        if distance > rim - BUBBLE_EDGE_CELLS {
+            return Some(Shade::Edge);
+        }
+        let turn = (angle - glint + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
+        let depth = rim - distance;
+        let lit = turn.abs() <= GLINT_HALF_ARC && depth > GLINT_DEPTH.0 && depth <= GLINT_DEPTH.1;
+        Some(if lit { Shade::Glint } else { Shade::Veil })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Shell {
+    unit: u8,
+    age: f32,
+    struck: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Pop {
+    x: i32,
+    y: i32,
+    age: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drop {
+    pub x: f32,
+    pub y: f32,
+    pub alpha: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -179,6 +263,8 @@ pub struct Effects {
     arrivals: Vec<Arrival>,
     flash_age: f32,
     rope_age: f32,
+    shells: Vec<Shell>,
+    pops: Vec<Pop>,
 }
 
 impl Default for Effects {
@@ -198,6 +284,8 @@ impl Effects {
             arrivals: Vec::new(),
             flash_age: FLASH_SECONDS,
             rope_age: ROPE_THROW_SECONDS,
+            shells: Vec::new(),
+            pops: Vec::new(),
         }
     }
 
@@ -318,6 +406,60 @@ impl Effects {
         })
     }
 
+    pub fn raise_bubble(&mut self, unit: u8) {
+        self.shells.retain(|shell| shell.unit != unit);
+        self.shells.push(Shell {
+            unit,
+            age: 0.0,
+            struck: BUBBLE_FLASH_SECONDS,
+        });
+    }
+
+    pub fn strike_bubble(&mut self, unit: u8) {
+        match self.shells.iter_mut().find(|shell| shell.unit == unit) {
+            Some(shell) => shell.struck = 0.0,
+            None => self.shells.push(Shell {
+                unit,
+                age: BUBBLE_FORM_SECONDS,
+                struck: 0.0,
+            }),
+        }
+    }
+
+    pub fn pop_bubble(&mut self, unit: u8, x: i32, y: i32) {
+        self.shells.retain(|shell| shell.unit != unit);
+        self.pops.push(Pop { x, y, age: 0.0 });
+    }
+
+    pub fn bubble(&self, unit: u8) -> BubbleLook {
+        let Some(shell) = self.shells.iter().find(|shell| shell.unit == unit) else {
+            return BubbleLook::STILL;
+        };
+        let formed = (shell.age / BUBBLE_FORM_SECONDS).clamp(0.0, 1.0);
+        let flash = 1.0 - (shell.struck / BUBBLE_FLASH_SECONDS).clamp(0.0, 1.0);
+        BubbleLook {
+            radius: BUBBLE_RADIUS * ease_out_cubic(formed),
+            flash,
+            ripple: BUBBLE_RIPPLE_CELLS * flash,
+            wave: BUBBLE_RIPPLE_SPEED * shell.struck,
+        }
+    }
+
+    pub fn drops(&self) -> impl Iterator<Item = Drop> + '_ {
+        self.pops.iter().flat_map(|pop| {
+            let progress = (pop.age / BUBBLE_POP_SECONDS).clamp(0.0, 1.0);
+            let reach = BUBBLE_RADIUS * (1.0 + POP_SPREAD * ease_out_cubic(progress));
+            (0..POP_DROPS).map(move |index| {
+                let angle = TAU * index as f32 / POP_DROPS as f32;
+                Drop {
+                    x: pop.x as f32 + reach * angle.cos(),
+                    y: pop.y as f32 + reach * angle.sin() + POP_FALL_CELLS * progress * progress,
+                    alpha: 1.0 - progress,
+                }
+            })
+        })
+    }
+
     pub fn shake_magnitude(&self) -> f32 {
         if self.shake_age >= SHAKE_SECONDS {
             return 0.0;
@@ -349,6 +491,16 @@ impl Effects {
             .retain(|arrival| arrival.age < arrival.lifetime());
         self.flash_age = (self.flash_age + dt).min(FLASH_SECONDS);
         self.rope_age = (self.rope_age + dt).min(ROPE_THROW_SECONDS);
+        for shell in &mut self.shells {
+            shell.age += dt;
+            shell.struck += dt;
+        }
+        self.shells
+            .retain(|shell| shell.age < BUBBLE_FORM_SECONDS || shell.struck < BUBBLE_FLASH_SECONDS);
+        for pop in &mut self.pops {
+            pop.age += dt;
+        }
+        self.pops.retain(|pop| pop.age < BUBBLE_POP_SECONDS);
     }
 
     pub fn rings(&self) -> Vec<Ring> {
@@ -694,5 +846,67 @@ mod tests {
         effects.announce(4, 40, "+25 PV".to_string());
         let floater = effects.floaters().next().expect("floater");
         assert_eq!((floater.tone, floater.large), (Tone::Gain, false));
+    }
+
+    fn width(look: BubbleLook) -> i32 {
+        let columns: Vec<i32> = look.cells(0.0).map(|((dx, _), _)| dx).collect();
+        columns
+            .iter()
+            .max()
+            .zip(columns.iter().min())
+            .map_or(0, |(last, first)| last - first + 1)
+    }
+
+    #[test]
+    fn a_bubble_forms_in_a_quarter_second_to_seventeen_cells() {
+        let mut effects = Effects::new();
+        effects.raise_bubble(0);
+        assert!(width(effects.bubble(0)) <= 1);
+        run(&mut effects, 0.1, 100);
+        assert!((2..17).contains(&width(effects.bubble(0))));
+        run(&mut effects, 0.16, 100);
+        assert_eq!(effects.bubble(0), BubbleLook::STILL);
+        assert_eq!(width(effects.bubble(0)), 17);
+    }
+
+    #[test]
+    fn a_bubble_has_a_one_cell_edge_around_a_veil_and_a_turning_glint() {
+        let row: Vec<Shade> = BubbleLook::STILL
+            .cells(0.75)
+            .filter(|((_, dy), _)| *dy == 0)
+            .map(|(_, shade)| shade)
+            .collect();
+        assert_eq!(row.first(), Some(&Shade::Edge));
+        assert_eq!(row.last(), Some(&Shade::Edge));
+        assert_eq!(row[1], Shade::Veil);
+        let glints = |seconds| {
+            BubbleLook::STILL
+                .cells(seconds)
+                .filter(|(_, shade)| *shade == Shade::Glint)
+                .map(|(cell, _)| cell)
+                .collect::<Vec<_>>()
+        };
+        assert!(!glints(0.0).is_empty());
+        assert_ne!(glints(0.0), glints(1.5));
+    }
+
+    #[test]
+    fn a_struck_bubble_flashes_and_ripples_then_settles() {
+        let mut effects = Effects::new();
+        effects.strike_bubble(3);
+        assert_eq!(effects.bubble(3).flash, 1.0);
+        assert!(effects.bubble(3).ripple > 0.0);
+        assert_eq!(effects.bubble(2), BubbleLook::STILL);
+        run(&mut effects, 0.4, 100);
+        assert_eq!(effects.bubble(3), BubbleLook::STILL);
+    }
+
+    #[test]
+    fn a_fading_bubble_bursts_into_drops_that_vanish() {
+        let mut effects = Effects::new();
+        effects.pop_bubble(0, 40, 40);
+        assert_eq!(effects.drops().count(), 12);
+        run(&mut effects, 0.6, 100);
+        assert_eq!(effects.drops().count(), 0);
     }
 }

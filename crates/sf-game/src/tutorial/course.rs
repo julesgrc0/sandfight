@@ -2,6 +2,7 @@ use super::mission::{Goal, Mission, Role, Signal, Spot, Step, Tip};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
+use crate::objects::Mine;
 use crate::time_split::TimeStage;
 use crate::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
 use crate::unit::{Facing, Motion, Unit};
@@ -79,6 +80,19 @@ fn staged(mission: &Mission) -> Game {
                 unit.facing = Facing::Left;
             }
             unit
+        })
+        .collect();
+    game.mines = mission
+        .mines
+        .iter()
+        .map(|spot| Mine {
+            pos: IVec2 {
+                x: spot.x,
+                y: spot.y,
+            },
+            owner: PUPIL,
+            arm_ticks: 0,
+            fuse: None,
         })
         .collect();
     game.last_player = Some(players as u8 - 1);
@@ -376,6 +390,7 @@ fn seen(event: &GameEvent, signal: Signal, area: Option<IRect>) -> bool {
         (GameEvent::MinePlaced { x, y }, Signal::MinePlaced) => {
             area.is_none_or(|area| area.contains(*x, *y))
         }
+        (GameEvent::ShieldHit { unit }, Signal::ShieldHeld) => *unit == PUPIL,
         (GameEvent::TimePillTaken { .. }, Signal::PillTaken) => true,
         (GameEvent::TimeRewound { stage }, Signal::FirstFutureSeen) => *stage == TimeStage::Second,
         (GameEvent::TimeRewound { stage }, Signal::SecondFutureSeen) => *stage == TimeStage::Choice,

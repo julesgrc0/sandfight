@@ -581,13 +581,17 @@ impl<'a> Environment<'a> {
             .min_by_key(|other| distance(other.center(), from))
     }
 
+    pub(crate) fn sight_clear(&self, from: IVec2, to: IVec2) -> bool {
+        line_walk(from, to)
+            .filter(|cell| *cell != to)
+            .all(|cell| !self.world.is_blocking(cell.x, cell.y))
+    }
+
     pub fn tactics(&self, unit: &Unit) -> Option<Tactics> {
         let center = unit.center();
         let enemy = self.nearest_enemy(center)?;
         let target = enemy.center();
-        let clear = line_walk(center, target)
-            .filter(|cell| *cell != target)
-            .all(|cell| !self.world.is_blocking(cell.x, cell.y));
+        let clear = self.sight_clear(center, target);
         Some(Tactics {
             height_advantage: (target.y - center.y).clamp(-HEIGHT_CLAMP, HEIGHT_CLAMP),
             line_of_sight: clear,

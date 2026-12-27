@@ -710,7 +710,7 @@ impl UiResources {
             self.draw_label(d, shelf.category.name_fr(), &name, scale, theme().text);
         }
         let mut chosen = None;
-        for (card, weapon) in shelf.cards.iter().zip(shelf.category.weapons()) {
+        for (card, &weapon) in shelf.cards.iter().zip(shelf.category.weapons()) {
             if self.draw_mission_card(d, card, weapon, face, view, scale) {
                 chosen = Some(weapon);
             }

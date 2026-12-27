@@ -329,6 +329,7 @@ mod tests {
             WeaponKind::XRay,
             WeaponKind::Clone,
             WeaponKind::FragGrenade,
+            WeaponKind::Bubble,
         ] {
             assert!(drawn.contains(&weapon), "{weapon:?}");
         }

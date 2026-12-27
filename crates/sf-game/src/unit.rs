@@ -68,6 +68,7 @@ pub struct Unit {
     pub air_jumps: u8,
     pub last_attacker: Option<u8>,
     pub buried_ticks: u32,
+    pub shielded: bool,
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -110,6 +111,7 @@ impl Unit {
             air_jumps: 0,
             last_attacker: None,
             buried_ticks: 0,
+            shielded: false,
         }
     }
 
@@ -139,7 +141,7 @@ impl Unit {
     }
 
     pub fn apply_damage(&mut self, amount: i32) -> bool {
-        if amount <= 0 || !self.alive {
+        if amount <= 0 || !self.alive || self.shielded {
             return false;
         }
         self.hp = self.hp.saturating_sub(amount);
@@ -755,7 +757,7 @@ fn step_flying(
         unit.motion = Motion::Grounded;
         unit.vel = FxVec2::ZERO;
         step.landed = true;
-        if fall_damage && !parachute {
+        if fall_damage && !parachute && !unit.shielded {
             step.fall_damage = impact_damage(impact_speed);
             hurt(unit, step.fall_damage, step);
         }
@@ -825,7 +827,7 @@ fn fly(unit: &mut Unit, world: &World) -> bool {
 }
 
 fn hurt(unit: &mut Unit, amount: i32, step: &mut UnitStep) {
-    if amount <= 0 {
+    if amount <= 0 || unit.shielded {
         return;
     }
     step.damage += amount;
@@ -835,6 +837,10 @@ fn hurt(unit: &mut Unit, amount: i32, step: &mut UnitStep) {
 }
 
 fn apply_hazards(unit: &mut Unit, world: &World, step: &mut UnitStep) {
+    if unit.shielded {
+        unit.burning_ticks = 0;
+        return;
+    }
     let around = unit.rect().expand(1);
     let touching = |material: Material| world.count_in_rect(around, |m| m == material) > 0;
     if unit.burning_ticks > 0 {

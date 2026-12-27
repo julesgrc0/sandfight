@@ -496,6 +496,7 @@ impl Game {
             Behavior::Grapple => self.throw_hook(index),
             Behavior::Mine => self.lay_mine(index),
             Behavior::TimePill => self.swallow_time_pill(index),
+            Behavior::Shield => self.raise_bubble(index),
             Behavior::Teleport => {
                 if let Some(target) = target {
                     self.teleport(index, target);
@@ -545,18 +546,7 @@ impl Game {
             to,
         });
         for target in xray_targets(&self.units, shooter, from, to) {
-            let unit = &mut self.units[target];
-            let id = unit.id;
-            unit.last_attacker = by;
-            let died = unit.apply_damage(spec.damage);
-            self.events.push(GameEvent::UnitDamaged {
-                unit: id,
-                amount: spec.damage,
-                by,
-            });
-            if died {
-                self.events.push(GameEvent::UnitDied { unit: id, by });
-            }
+            self.strike(target, spec.damage, by);
         }
         self.finish_shot(index, self.selected_weapon);
     }
@@ -566,21 +556,31 @@ impl Game {
         let sign = self.units[index].facing.sign();
         let by = Some(self.units[index].id);
         for target in fist_targets(&self.units, &self.units[index]) {
-            let unit = &mut self.units[target];
-            let id = unit.id;
-            unit.last_attacker = by;
-            let died = unit.apply_damage(spec.damage);
-            unit.knock(FxVec2::new(spec.knockback * sign, -FIST_LIFT));
-            self.events.push(GameEvent::UnitDamaged {
-                unit: id,
-                amount: spec.damage,
-                by,
-            });
-            if died {
-                self.events.push(GameEvent::UnitDied { unit: id, by });
+            if self.strike(target, spec.damage, by) {
+                self.units[target].knock(FxVec2::new(spec.knockback * sign, -FIST_LIFT));
             }
         }
         self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn strike(&mut self, target: usize, amount: i32, by: Option<u8>) -> bool {
+        let unit = &mut self.units[target];
+        let id = unit.id;
+        if unit.shielded {
+            self.events.push(GameEvent::ShieldHit { unit: id });
+            return false;
+        }
+        unit.last_attacker = by;
+        let died = unit.apply_damage(amount);
+        self.events.push(GameEvent::UnitDamaged {
+            unit: id,
+            amount,
+            by,
+        });
+        if died {
+            self.events.push(GameEvent::UnitDied { unit: id, by });
+        }
+        true
     }
 
     fn build_wall(&mut self, index: usize) {
@@ -872,6 +872,7 @@ impl Game {
     fn kill_direct_hits(&mut self, at: IVec2, by: Option<u8>) {
         for unit in self.units.iter_mut().filter(|unit| {
             unit.alive
+                && !unit.shielded
                 && unit.motion != Motion::Aboard
                 && unit.rect().expand(1).contains(at.x, at.y)
         }) {
@@ -905,6 +906,9 @@ impl Game {
             y: at.y,
             radius,
         });
+        for &unit in &outcome.blocked {
+            self.events.push(GameEvent::ShieldHit { unit });
+        }
         for &(unit, amount) in &outcome.hits {
             self.events
                 .push(GameEvent::UnitDamaged { unit, amount, by });
@@ -1071,6 +1075,7 @@ impl Game {
         self.last_slots[player] = Some(unit % self.settings.units_per_player);
         self.active_player = Some(player as u8);
         self.active_unit = Some(unit);
+        self.fade_bubbles(player as u8);
         for unit in &mut self.units {
             unit.last_attacker = None;
         }
@@ -1255,6 +1260,7 @@ impl Game {
         if usize::from(player) >= self.player_count {
             return;
         }
+        self.fade_bubbles(player);
         for unit in self
             .units
             .iter_mut()

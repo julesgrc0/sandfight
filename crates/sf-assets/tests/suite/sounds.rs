@@ -5,7 +5,7 @@ use sf_assets::{
 
 const SOUNDS_FILE: &str = include_str!("../../data/sounds.sfx");
 
-const FINGERPRINTS: [(&str, u64); 36] = [
+const FINGERPRINTS: [(&str, u64); 38] = [
     ("ui_click", 0xd3183776a74c24aa),
     ("ui_hover", 0x855c50b0d17bb74c),
     ("ui_confirm", 0x38ecadd8f5f55c54),
@@ -42,6 +42,8 @@ const FINGERPRINTS: [(&str, u64); 36] = [
     ("clone_step", 0x399d7b13f844140e),
     ("atomic_blast", 0xff8c61398c25733a),
     ("frag_burst", 0xe5e3e0da2d45c9c1),
+    ("bubble", 0x25c515b7e06a0703),
+    ("bubble_hit", 0x81d96bfc5bf8e5fe),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {

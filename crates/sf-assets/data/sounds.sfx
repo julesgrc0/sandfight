@@ -327,3 +327,22 @@ sustain_s 0.03
 decay_s 0.12
 punch 0.6
 highpass_hz 2000
+
+sound bubble
+wave sine
+freq_hz 320
+slide 3
+vibrato_depth 0.2
+vibrato_hz 14
+attack_s 0.04
+sustain_s 0.12
+volume 0.45
+
+sound bubble_hit
+wave triangle
+freq_hz 900
+slide -4
+vibrato_depth 0.35
+vibrato_hz 22
+decay_s 0.18
+punch 0.4

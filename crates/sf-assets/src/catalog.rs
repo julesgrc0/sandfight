@@ -102,6 +102,7 @@ pub enum SpriteId {
     WeaponXray,
     WeaponClone,
     WeaponFragGrenade,
+    WeaponBubble,
     CardRocket,
     CardGrenade,
     CardRifle,
@@ -122,6 +123,7 @@ pub enum SpriteId {
     CardXray,
     CardClone,
     CardFragGrenade,
+    CardBubble,
     ProjRocket,
     ProjMissile,
     ProjDynamiteLit,
@@ -193,7 +195,7 @@ pub enum SpriteId {
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 116] = [
+    pub const ALL: [SpriteId; 118] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -222,6 +224,7 @@ impl SpriteId {
         SpriteId::WeaponXray,
         SpriteId::WeaponClone,
         SpriteId::WeaponFragGrenade,
+        SpriteId::WeaponBubble,
         SpriteId::CardRocket,
         SpriteId::CardGrenade,
         SpriteId::CardRifle,
@@ -242,6 +245,7 @@ impl SpriteId {
         SpriteId::CardXray,
         SpriteId::CardClone,
         SpriteId::CardFragGrenade,
+        SpriteId::CardBubble,
         SpriteId::ProjRocket,
         SpriteId::ProjMissile,
         SpriteId::ProjDynamiteLit,
@@ -352,6 +356,7 @@ impl SpriteId {
             SpriteId::WeaponXray => "weapon_xray",
             SpriteId::WeaponClone => "weapon_clone",
             SpriteId::WeaponFragGrenade => "weapon_frag_grenade",
+            SpriteId::WeaponBubble => "weapon_bubble",
             SpriteId::CardRocket => "card_rocket",
             SpriteId::CardGrenade => "card_grenade",
             SpriteId::CardRifle => "card_rifle",
@@ -372,6 +377,7 @@ impl SpriteId {
             SpriteId::CardXray => "card_xray",
             SpriteId::CardClone => "card_clone",
             SpriteId::CardFragGrenade => "card_frag_grenade",
+            SpriteId::CardBubble => "card_bubble",
             SpriteId::ProjRocket => "proj_rocket",
             SpriteId::ProjMissile => "proj_missile",
             SpriteId::ProjDynamiteLit => "proj_dynamite_lit",

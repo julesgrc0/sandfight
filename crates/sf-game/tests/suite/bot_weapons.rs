@@ -190,6 +190,7 @@ fn every_level_may_use_its_weapons() {
         WeaponKind::Drill,
         WeaponKind::Grapple,
         WeaponKind::TimePill,
+        WeaponKind::Bubble,
     ];
     for weapon in WeaponKind::ALL {
         assert_eq!(

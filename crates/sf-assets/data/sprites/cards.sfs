@@ -277,3 +277,17 @@ sprite card_frag_grenade 12 12 1
 .kGHHkHHkHHk
 ..kHHkHHkHk.
 ...kkkkkkk..
+
+sprite card_bubble 12 12 1
+....kkkk....
+..kkuuuukk..
+.kuwwuuuuvk.
+.kwwuuuuuvk.
+kuwuuuuuuvvk
+kuuuukkuuvvk
+kuuukyykuvvk
+kuuukyykvvvk
+.kuuvkkvvvk.
+.kvvvvvvxxk.
+..kkvvxxkk..
+....kkkk....

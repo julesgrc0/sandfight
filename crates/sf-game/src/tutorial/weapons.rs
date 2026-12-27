@@ -67,6 +67,7 @@ const PLAIN: Mission = Mission {
     others: &[],
     relief: FLAT,
     blocks: &[],
+    mines: &[],
 };
 
 pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
@@ -382,6 +383,20 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
         title: "Éclats",
         steps: &[step("Toucher les trois cibles", Goal::Destroy, THROW)],
         others: &[target(350, 0, 8), target(375, 0, 8), target(400, 0, 8)],
+        ..PLAIN
+    },
+    Mission {
+        weapon: WeaponKind::Bubble,
+        title: "À l'abri",
+        steps: &[step(
+            "Poser la bulle et marcher sur la mine",
+            Goal::See(Signal::ShieldHeld, Some(area(326, 122, 340, 131))),
+            APPROACH,
+        )],
+        unhurt: true,
+        start: spot(300, 0),
+        others: &[guide(440, 0)],
+        mines: &[spot(332, 129)],
         ..PLAIN
     },
 ];

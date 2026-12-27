@@ -139,4 +139,13 @@ pub enum GameEvent {
         y: i32,
         kind: CrateKind,
     },
+    ShieldRaised {
+        unit: u8,
+    },
+    ShieldHit {
+        unit: u8,
+    },
+    ShieldFaded {
+        unit: u8,
+    },
 }

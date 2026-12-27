@@ -329,12 +329,12 @@ mod tests {
         assert_eq!(progress.next_after(page[0]), page[1]);
         progress.finish(page[1]);
         assert_eq!(progress.next_after(page[0]), page[2]);
-        assert_eq!(progress.next_after(page[19]), page[0]);
+        assert_eq!(progress.next_after(page[MISSIONS - 1]), page[0]);
         for weapon in &page {
             progress.finish(*weapon);
         }
         assert_eq!(progress.next_after(page[4]), page[5]);
-        assert_eq!(progress.next_after(page[19]), page[0]);
+        assert_eq!(progress.next_after(page[MISSIONS - 1]), page[0]);
     }
 
     #[test]
@@ -352,7 +352,7 @@ mod tests {
             [content.primary, content.others[0], content.others[1]].map(|button| button.action)
         };
         let won = end_content(Outcome::Won, 7, "Tir en cloche");
-        assert_eq!(won.note, "7 / 20 missions");
+        assert_eq!(won.note, "7 / 21 missions");
         assert_eq!(
             actions(&won),
             [EndAction::Next, EndAction::Replay, EndAction::List]

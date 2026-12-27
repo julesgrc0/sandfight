@@ -3,7 +3,7 @@ use crate::aim_guide::{
 };
 use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
-use crate::effects::{Effects, RingPhase, Tone, Warp};
+use crate::effects::{Effects, RingPhase, Shade, Tone, Warp};
 use crate::fast_forward::RATES;
 use crate::gfx::{color, draw_segment, faded, mixed};
 use crate::hud::{
@@ -95,6 +95,11 @@ const CLONE_TINT: Rgba = Rgba {
     a: 255,
 };
 const CLONE_TICKS_PER_SECOND: u32 = 60;
+const BUBBLE_TINT: char = 'u';
+const BUBBLE_VEIL_ALPHA: f32 = 0.22;
+const BUBBLE_EDGE_ALPHA: f32 = 0.8;
+const BUBBLE_GLINT_ALPHA: f32 = 0.6;
+const BUBBLE_FLASH_ALPHA: f32 = 0.85;
 const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
 
 pub struct BubbleFace<'a> {
@@ -1154,6 +1159,7 @@ impl BattleView {
         }
         drop(units_draw);
         self.draw_walkers(d, ui, frame, &mut scratch.rows, &to_screen);
+        self.draw_shields(d, frame, &to_screen);
         for projectile in game.projectiles() {
             let id = projectile_sprite(projectile.weapon, projectile.shard);
             let (width, height) = self.sprite_size(id);
@@ -1550,6 +1556,51 @@ impl BattleView {
                 side,
                 color(faded(grain.tint, grain.alpha())),
             );
+        }
+    }
+
+    fn draw_shields(
+        &self,
+        d: &mut impl RaylibDraw,
+        frame: &WorldFrame,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let zoom = frame.camera.zoom;
+        let side = zoom.round().max(1.0) as i32;
+        let water = palette_color(BUBBLE_TINT).unwrap_or(theme().accent);
+        let seconds = if frame.animations { frame.seconds } else { 0.0 };
+        for unit in frame
+            .game
+            .units()
+            .iter()
+            .filter(|unit| unit.shielded && unit.motion != UnitMotion::Aboard)
+        {
+            let center = unit.center();
+            let lead = frame.blend.map_or((0, 0), |blend| {
+                pixel_offset(blend.motion.unit_lead(unit, blend.alpha), zoom)
+            });
+            let look = frame.effects.bubble(unit.id);
+            for ((dx, dy), shade) in look.cells(seconds) {
+                let at = to_screen((center.x + dx, center.y + dy));
+                let (tint, alpha) = match shade {
+                    Shade::Veil => (water, BUBBLE_VEIL_ALPHA),
+                    Shade::Edge => (theme().text, BUBBLE_EDGE_ALPHA),
+                    Shade::Glint => (theme().text, BUBBLE_GLINT_ALPHA),
+                };
+                let tint = mixed(tint, theme().text, look.flash);
+                let alpha = alpha + (BUBBLE_FLASH_ALPHA - alpha).max(0.0) * look.flash;
+                d.draw_rectangle(
+                    at.0 + lead.0,
+                    at.1 + lead.1,
+                    side,
+                    side,
+                    color(faded(tint, alpha)),
+                );
+            }
+        }
+        for drop in frame.effects.drops() {
+            let at = to_screen((drop.x.floor() as i32, drop.y.floor() as i32));
+            d.draw_rectangle(at.0, at.1, side, side, color(faded(water, drop.alpha)));
         }
     }
 

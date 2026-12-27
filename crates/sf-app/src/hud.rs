@@ -2,24 +2,40 @@ use crate::layout::{PAD, ROW, Rect};
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
 use sf_game::{GameSettings, Unit, WIND_MAX, WeaponCategory, WeaponKind};
 
-const MENU_COLUMNS: usize = 5;
+const MENU_COLUMNS: usize = 6;
 const MENU_LABEL_WIDTH: i32 = 45;
 const MENU_ICON_WIDTH: i32 = 16;
-const MENU_SIZES: [MenuSize; 3] = [
+const TIGHT_GAP: i32 = 1;
+const MENU_SIZES: [MenuSize; 5] = [
     MenuSize {
         cell: 28,
         label: MENU_LABEL_WIDTH,
         icons: false,
+        gap: PAD,
     },
     MenuSize {
         cell: 24,
         label: MENU_LABEL_WIDTH,
         icons: false,
+        gap: PAD,
+    },
+    MenuSize {
+        cell: 24,
+        label: MENU_LABEL_WIDTH,
+        icons: false,
+        gap: TIGHT_GAP,
     },
     MenuSize {
         cell: 24,
         label: MENU_ICON_WIDTH,
         icons: true,
+        gap: PAD,
+    },
+    MenuSize {
+        cell: 24,
+        label: MENU_ICON_WIDTH,
+        icons: true,
+        gap: TIGHT_GAP,
     },
 ];
 const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
@@ -45,6 +61,7 @@ struct MenuSize {
     cell: i32,
     label: i32,
     icons: bool,
+    gap: i32,
 }
 
 struct WeaponMenu {
@@ -54,19 +71,20 @@ struct WeaponMenu {
     icons: bool,
 }
 
+fn menu_weapons() -> impl Iterator<Item = WeaponKind> {
+    WeaponCategory::ALL
+        .into_iter()
+        .flat_map(|category| category.weapons().iter().copied())
+}
+
 pub fn menu_weapon(slot: usize) -> Option<WeaponKind> {
-    let category = WeaponCategory::ALL.get(slot / MENU_COLUMNS)?;
-    Some(category.weapons()[slot % MENU_COLUMNS])
+    menu_weapons().nth(slot)
 }
 
 pub fn menu_slot(weapon: WeaponKind) -> usize {
-    let category = weapon.category();
-    let column = category
-        .weapons()
-        .iter()
-        .position(|listed| *listed == weapon)
-        .unwrap_or(0);
-    category as usize * MENU_COLUMNS + column
+    menu_weapons()
+        .position(|listed| listed == weapon)
+        .unwrap_or(0)
 }
 
 impl HudLayout {
@@ -195,8 +213,8 @@ fn weapon_menu(screen: (i32, i32), scale: i32, top: i32) -> WeaponMenu {
         })
         .map(|(_, rect)| rect)
         .collect();
-    let [large, medium, small] = MENU_SIZES;
-    [large, medium]
+    let [preferred @ .., smallest] = MENU_SIZES;
+    preferred
         .into_iter()
         .map(|size| sized_menu(screen, scale, top, size))
         .find(|menu| {
@@ -204,16 +222,42 @@ fn weapon_menu(screen: (i32, i32), scale: i32, top: i32) -> WeaponMenu {
                 && menu.panel.x + menu.panel.w <= screen.0
                 && thumbs.iter().all(|thumb| !menu.panel.intersects(thumb))
         })
-        .unwrap_or_else(|| sized_menu(screen, scale, top, small))
+        .unwrap_or_else(|| {
+            between_thumbs(sized_menu(screen, scale, top, smallest), &thumbs, screen)
+        })
+}
+
+fn between_thumbs(menu: WeaponMenu, thumbs: &[Rect], screen: (i32, i32)) -> WeaponMenu {
+    let middle = screen.0 / 2;
+    let left = thumbs
+        .iter()
+        .filter(|thumb| thumb.x + thumb.w <= middle)
+        .map(|thumb| thumb.x + thumb.w)
+        .max()
+        .unwrap_or(0);
+    let right = thumbs
+        .iter()
+        .filter(|thumb| thumb.x >= middle)
+        .map(|thumb| thumb.x)
+        .min()
+        .unwrap_or(screen.0);
+    let shift = menu.panel.x.min(right - menu.panel.w).max(left) - menu.panel.x;
+    let moved = |rect: Rect| rect.shifted(shift, 0);
+    WeaponMenu {
+        panel: moved(menu.panel),
+        cells: menu.cells.into_iter().map(moved).collect(),
+        labels: menu.labels.into_iter().map(moved).collect(),
+        ..menu
+    }
 }
 
 fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> WeaponMenu {
-    let pad = PAD * scale;
+    let pad = size.gap * scale;
     let side = size.cell * scale;
-    let column = size.label * scale;
+    let column_width = size.label * scale;
     let rows = WeaponCategory::ALL.len() as i32;
     let columns = MENU_COLUMNS as i32;
-    let width = column + columns * side + (columns + 2) * pad;
+    let width = column_width + columns * side + (columns + 2) * pad;
     let height = rows * side + (rows + 1) * pad;
     let options = options_rect(screen, top);
     let clear_of_options = options.y + options.h + pad;
@@ -226,10 +270,15 @@ fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> Weapo
         h: height,
     };
     let row_y = |row: i32| panel.y + pad + row * (side + pad);
-    let cells = (0..WeaponKind::COUNT as i32)
-        .map(|slot| Rect {
-            x: panel.x + 2 * pad + column + (slot % columns) * (side + pad),
-            y: row_y(slot / columns),
+    let cells = WeaponCategory::ALL
+        .into_iter()
+        .zip(0..)
+        .flat_map(|(category, row)| {
+            (0..category.weapons().len() as i32).map(move |column| (row, column))
+        })
+        .map(|(row, column)| Rect {
+            x: panel.x + 2 * pad + column_width + column * (side + pad),
+            y: row_y(row),
             w: side,
             h: side,
         })
@@ -238,7 +287,7 @@ fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> Weapo
         .map(|row| Rect {
             x: panel.x + pad,
             y: row_y(row),
-            w: column,
+            w: column_width,
             h: side,
         })
         .collect();
@@ -448,8 +497,12 @@ mod tests {
         for weapon in WeaponKind::ALL {
             let slot = menu_slot(weapon);
             assert_eq!(menu_weapon(slot), Some(weapon));
-            assert_eq!(WeaponCategory::ALL[slot / MENU_COLUMNS], weapon.category());
         }
+        assert!(
+            WeaponKind::ALL
+                .into_iter()
+                .all(|weapon| menu_slot(weapon) < WeaponKind::COUNT)
+        );
         assert_eq!(menu_slot(WeaponKind::Rifle), 1);
         assert_eq!(menu_weapon(WeaponKind::COUNT), None);
     }
@@ -486,8 +539,8 @@ mod tests {
         for cell in &hud.weapon_cells {
             assert!(cell.w >= 24 * scale && cell.h >= 24 * scale, "{context}");
         }
-        for (row, label) in hud.weapon_labels.iter().enumerate() {
-            let first = hud.weapon_cells[row * MENU_COLUMNS];
+        for (category, label) in WeaponCategory::ALL.into_iter().zip(&hud.weapon_labels) {
+            let first = hud.weapon_cells[menu_slot(category.weapons()[0])];
             assert!(label.x + label.w <= first.x, "{context}");
             assert_eq!((label.y, label.h), (first.y, first.h), "{context}");
         }
@@ -564,17 +617,30 @@ mod tests {
         use crate::nav::{Dir, Zone, move_focus};
         let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
         let zones: Vec<Zone> = hud.weapon_cells.iter().map(Zone::from).collect();
-        for index in 0..WeaponKind::COUNT {
-            let (row, column) = (index / MENU_COLUMNS, index % MENU_COLUMNS);
-            let right = if column + 1 < MENU_COLUMNS {
-                index + 1
-            } else {
-                index
-            };
-            let down = if row < 3 { index + MENU_COLUMNS } else { index };
-            assert_eq!(move_focus(&zones, index, Dir::Right), right);
-            assert_eq!(move_focus(&zones, index, Dir::Down), down);
+        let sixth = menu_slot(WeaponKind::Bubble);
+        for (row, category) in WeaponCategory::ALL.into_iter().enumerate() {
+            let weapons = category.weapons();
+            for (column, &weapon) in weapons.iter().enumerate() {
+                let index = menu_slot(weapon);
+                let right = match weapons.get(column + 1) {
+                    Some(&next) => menu_slot(next),
+                    None => sixth,
+                };
+                assert_eq!(move_focus(&zones, index, Dir::Right), right, "{weapon:?}");
+                if let Some(below) = WeaponCategory::ALL.get(row + 1) {
+                    let down = menu_slot(below.weapons()[column]);
+                    assert_eq!(move_focus(&zones, index, Dir::Down), down, "{weapon:?}");
+                }
+            }
         }
+    }
+
+    #[test]
+    fn the_tools_row_holds_six_weapons() {
+        let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
+        let bottom = hud.weapon_cells[menu_slot(WeaponKind::Bubble)].y;
+        let row = hud.weapon_cells.iter().filter(|cell| cell.y == bottom);
+        assert_eq!(row.count(), MENU_COLUMNS);
     }
 
     #[test]

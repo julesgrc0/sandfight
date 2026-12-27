@@ -29,6 +29,7 @@ mod projectile;
 mod rope;
 mod seasons;
 mod settings;
+mod shield;
 mod sudden_death;
 mod support;
 mod time_split;

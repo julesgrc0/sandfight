@@ -303,6 +303,7 @@ impl Game {
                     .get(usize::from(walker.owner))
                     .is_some_and(|owner| body.player == owner.player)
                     && body.id == walker.owner
+                    && !body.shielded
                     && walker.ticks_left <= CLONE_MAX_TICKS
                     && walker.stuck <= CLONE_MAX_TICKS
                     && !matches!(
@@ -387,6 +388,7 @@ impl Game {
             && self.units.iter().all(|unit| {
                 unit.last_attacker
                     .is_none_or(|id| usize::from(id) < self.units.len())
+                    && (unit.alive || !unit.shielded)
             })
             && self.active_player.is_none_or(|p| usize::from(p) < players)
             && self.last_player.is_none_or(|p| usize::from(p) < players)
@@ -472,6 +474,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     hasher.write_u8(unit.air_jumps);
     write_option_u8(hasher, unit.last_attacker);
     hasher.write_u32(unit.buried_ticks);
+    hasher.write_u8(u8::from(unit.shielded));
 }
 
 fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
@@ -974,7 +977,7 @@ mod tests {
             stored: vec![1],
             sum: 2,
         });
-        let changes: [fn(&mut Game); 17] = [
+        let changes: [fn(&mut Game); 19] = [
             |game| game.time_split = None,
             |game| split(game).owner = 1,
             |game| split(game).stage = TimeStage::Second,
@@ -996,6 +999,8 @@ mod tests {
             },
             |game| game.units[0].last_attacker = Some(0),
             |game| game.units[0].buried_ticks = 1,
+            |game| game.units[0].shielded = true,
+            |game| game.walkers[0].body.shielded = true,
             |game| game.projectiles[0].shard = true,
             |game| game.flyovers[0].released_at = Some(0),
         ];

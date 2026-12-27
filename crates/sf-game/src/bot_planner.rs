@@ -43,6 +43,9 @@ pub const TELEPORT_MIN_ENEMY_GAP: i32 = 12;
 pub const TELEPORT_HEIGHT_DIVISOR: i32 = 2;
 pub const TELEPORT_HEIGHT_CLAMP: i32 = 30;
 pub const DRILL_PLAN_SCORE: i32 = 10;
+pub const BUBBLE_PLAN_SCORE: i32 = 30;
+pub const BUBBLE_WOUNDED_HP: i32 = 45;
+pub const BUBBLE_WATCHERS: usize = 2;
 pub const MINE_PLAN_SCORE: i32 = 2;
 pub const MINE_NEAR_ENEMY: i32 = 24;
 pub const DYNAMITE_SAFE_MARGIN: i32 = 2;
@@ -684,6 +687,7 @@ fn can_kill(weapon: WeaponKind) -> bool {
     !matches!(
         weapon.behavior(),
         Behavior::Teleport
+            | Behavior::Shield
             | Behavior::Drill
             | Behavior::Mine
             | Behavior::Wall
@@ -762,6 +766,28 @@ impl Planner<'_> {
                 _ => {}
             }
         }
+        self.plan_bubble(WeaponKind::Bubble);
+    }
+
+    fn plan_bubble(&mut self, weapon: WeaponKind) {
+        if self.ammo[weapon.index()] == 0 || !self.level.allows(weapon) {
+            return;
+        }
+        let at = self.shooter.center();
+        let watchers = self
+            .enemies()
+            .filter(|enemy| self.env.sight_clear(enemy.center(), at))
+            .count();
+        if self.shooter.hp > BUBBLE_WOUNDED_HP && watchers < BUBBLE_WATCHERS {
+            return;
+        }
+        let plan = self.shot(
+            weapon,
+            self.shooter.facing,
+            self.shooter.aim_degrees,
+            BUBBLE_PLAN_SCORE,
+        );
+        self.keep(plan);
     }
 
     fn usable(&self, weapon: WeaponKind) -> bool {
@@ -1007,7 +1033,7 @@ impl Planner<'_> {
             _ => return 0,
         };
         self.enemies()
-            .filter(|unit| distance(unit.center(), impact) <= reach)
+            .filter(|unit| !unit.shielded && distance(unit.center(), impact) <= reach)
             .map(|_| value)
             .sum()
     }
@@ -1249,7 +1275,7 @@ impl Planner<'_> {
         let center = self.shooter.center();
         let near = self
             .enemies()
-            .any(|enemy| distance(enemy.center(), center) <= MINE_NEAR_ENEMY);
+            .any(|enemy| !enemy.shielded && distance(enemy.center(), center) <= MINE_NEAR_ENEMY);
         let score = if near {
             MINE_PLAN_SCORE
         } else if standing && self.traps(weapon) {
@@ -1576,7 +1602,7 @@ pub(crate) fn kill_score(game: &Game, player: u8) -> i32 {
     let weakest = game
         .units()
         .iter()
-        .filter(|unit| unit.alive && unit.player != player)
+        .filter(|unit| unit.alive && !unit.shielded && unit.player != player)
         .map(|unit| unit.hp)
         .min()
         .unwrap_or(0);

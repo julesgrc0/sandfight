@@ -3874,6 +3874,14 @@ impl App {
                         run.effects.beam((from.x, from.y), (to.x, to.y));
                     }
                     GameEvent::AtomicImpact { .. } => run.effects.flash(),
+                    GameEvent::ShieldRaised { unit } => run.effects.raise_bubble(unit),
+                    GameEvent::ShieldHit { unit } => run.effects.strike_bubble(unit),
+                    GameEvent::ShieldFaded { unit } => {
+                        if let Some(faded) = source.game()?.units().get(usize::from(unit)) {
+                            let center = faded.center();
+                            run.effects.pop_bubble(unit, center.x, center.y);
+                        }
+                    }
                     GameEvent::Teleported { unit } | GameEvent::Arrived { unit } => {
                         if let Some(arrived) = source.game()?.units().get(usize::from(unit)) {
                             let rect = arrived.rect();

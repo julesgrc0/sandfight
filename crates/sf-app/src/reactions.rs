@@ -206,7 +206,8 @@ pub fn judged(weapon: WeaponKind) -> bool {
         | WeaponKind::Mine
         | WeaponKind::RockWall
         | WeaponKind::Grapple
-        | WeaponKind::TimePill => false,
+        | WeaponKind::TimePill
+        | WeaponKind::Bubble => false,
     }
 }
 

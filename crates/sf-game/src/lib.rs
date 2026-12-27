@@ -28,6 +28,7 @@ pub mod save;
 pub mod scene;
 pub mod season;
 pub mod settings;
+mod shield;
 pub mod spawn;
 pub mod stress;
 pub mod time_split;

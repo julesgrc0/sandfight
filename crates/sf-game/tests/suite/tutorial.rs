@@ -478,3 +478,21 @@ fn the_stage_shows_every_actor_and_every_goal() {
         assert!(stage.width() <= 216 && stage.height() <= 170, "{weapon:?}");
     }
 }
+
+#[test]
+fn the_bubble_holds_against_the_armed_mine() {
+    let mut pupil = Pupil::facing(WeaponKind::Bubble);
+    assert_eq!(pupil.course.game().mines().len(), 1);
+    pupil.fire();
+    assert_eq!(pupil.course.outcome(), None);
+    pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
+    pupil.wins();
+    assert!(pupil.course.game().mines().is_empty());
+}
+
+#[test]
+fn walking_on_the_mine_without_the_bubble_loses() {
+    let mut pupil = Pupil::facing(WeaponKind::Bubble);
+    pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
+    assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Hurt)));
+}

@@ -144,7 +144,8 @@ impl BotLevel {
             | WeaponKind::Teleporter
             | WeaponKind::Drill
             | WeaponKind::Grapple
-            | WeaponKind::TimePill => self != BotLevel::Faible,
+            | WeaponKind::TimePill
+            | WeaponKind::Bubble => self != BotLevel::Faible,
             _ => true,
         }
     }

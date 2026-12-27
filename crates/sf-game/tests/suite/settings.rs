@@ -24,13 +24,14 @@ fn extreme(low: bool) -> GameSettings {
     }
 }
 
-const NEW_WEAPONS: [WeaponKind; 6] = [
+const NEW_WEAPONS: [WeaponKind; 7] = [
     WeaponKind::Grapple,
     WeaponKind::TimePill,
     WeaponKind::AtomicBomb,
     WeaponKind::XRay,
     WeaponKind::Clone,
     WeaponKind::FragGrenade,
+    WeaponKind::Bubble,
 ];
 
 #[test]
@@ -190,7 +191,7 @@ fn weapon_table() {
         .map(|weapon| weapon.spec().name_fr)
         .collect();
     assert_eq!(names.len(), WeaponKind::COUNT);
-    assert_eq!(WeaponKind::COUNT, 20);
+    assert_eq!(WeaponKind::COUNT, 21);
     assert_eq!(WeaponKind::ALL[14..], NEW_WEAPONS);
     let rows = [
         (
@@ -240,6 +241,14 @@ fn weapon_table() {
             2,
             (6, 30, Fx::from_ratio(3, 2)),
             Behavior::Bouncing,
+        ),
+        (
+            "Bulle de protection",
+            Aiming::None,
+            false,
+            1,
+            (0, 0, Fx::ZERO),
+            Behavior::Shield,
         ),
     ];
     for (weapon, row) in NEW_WEAPONS.into_iter().zip(rows) {
@@ -311,10 +320,24 @@ fn every_weapon_belongs_to_exactly_one_category() {
     let listed: HashSet<WeaponKind> = WeaponCategory::ALL
         .into_iter()
         .flat_map(WeaponCategory::weapons)
+        .copied()
         .collect();
     assert_eq!(listed.len(), WeaponKind::COUNT);
     assert_eq!(
         WeaponCategory::ALL.map(WeaponCategory::name_fr),
         ["Tirs", "Explosifs", "Matières", "Outils"]
     );
+}
+
+#[test]
+fn settings_saved_before_the_bubble_still_read() {
+    let mut saved = serde_json::to_value(GameSettings::default()).expect("json");
+    let ammo = saved["ammo"].as_array_mut().expect("ammo");
+    ammo.truncate(20);
+    ammo[WeaponKind::Dynamite.index()] = 5.into();
+    let read: GameSettings = serde_json::from_value(saved.clone()).expect("old settings");
+    assert_eq!(read.ammo[WeaponKind::Dynamite.index()], 5);
+    assert_eq!(read.ammo[WeaponKind::Bubble.index()], 1);
+    saved["ammo"] = vec![1; WeaponKind::COUNT + 1].into();
+    assert!(serde_json::from_value::<GameSettings>(saved).is_err());
 }

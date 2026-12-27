@@ -2,6 +2,7 @@ use crate::bot::{KILL_BONUS, ShotPlan, TurnPlan};
 use crate::bot_planner::SOLID_SHOT_SCORE;
 use crate::game::Game;
 use crate::input::{Buttons, TickInput};
+use crate::weapon::WeaponKind;
 
 pub const CHOICE_DWELL_TICKS: u32 = 45;
 pub const PILL_PATIENCE_TURNS: u32 = 2;
@@ -20,7 +21,7 @@ pub(crate) enum PillStep {
 }
 
 pub(crate) fn pill_worthy(shot: &ShotPlan) -> bool {
-    (SOLID_SHOT_SCORE..KILL_BONUS).contains(&shot.score)
+    shot.weapon != WeaponKind::Bubble && (SOLID_SHOT_SCORE..KILL_BONUS).contains(&shot.score)
 }
 
 fn same_shot(shot: ShotPlan, other: ShotPlan) -> bool {

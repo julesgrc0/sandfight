@@ -13,7 +13,8 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             WeaponKind::Airstrike
             | WeaponKind::AtomicBomb
             | WeaponKind::XRay
-            | WeaponKind::Clone => None,
+            | WeaponKind::Clone
+            | WeaponKind::Bubble => None,
             WeaponKind::Rocket => Some(Sfx::RocketLaunch),
             _ => Some(Sfx::Shoot),
         },
@@ -49,6 +50,8 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::MineTriggered { .. } => Some(Sfx::MineBeep),
         GameEvent::CrateDropped { .. } => Some(Sfx::CrateDrop),
         GameEvent::CratePicked { .. } => Some(Sfx::Pickup),
+        GameEvent::ShieldRaised { .. } => Some(Sfx::Bubble),
+        GameEvent::ShieldHit { .. } => Some(Sfx::BubbleHit),
         GameEvent::TimePillTaken { .. }
         | GameEvent::TimeRewound { .. }
         | GameEvent::FutureShown { .. } => Some(Sfx::TimeShift),
@@ -101,6 +104,23 @@ mod tests {
         assert_eq!(cue_for(&fired(WeaponKind::Rocket)), Some(Sfx::RocketLaunch));
         assert_eq!(cue_for(&fired(WeaponKind::Rifle)), Some(Sfx::Shoot));
         assert_eq!(cue_for(&fired(WeaponKind::Grenade)), Some(Sfx::Shoot));
+    }
+
+    #[test]
+    fn the_bubble_rings_when_it_forms_and_when_it_holds() {
+        let fired = GameEvent::WeaponFired {
+            unit: 0,
+            weapon: WeaponKind::Bubble,
+        };
+        assert_eq!(cue_for(&fired), None);
+        assert_eq!(
+            cue_for(&GameEvent::ShieldRaised { unit: 0 }),
+            Some(Sfx::Bubble)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::ShieldHit { unit: 0 }),
+            Some(Sfx::BubbleHit)
+        );
     }
 
     #[test]

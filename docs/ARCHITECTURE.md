@@ -508,7 +508,7 @@ Dessin des bots : en terrain Dessiné, les zones des bots sont tracées par `bot
 
 ## Tutoriel
 
-Une mission par arme, dans `crates/sf-game/src/tutorial/` : `weapons.rs` décrit les 20 missions en données (arme, titre, étapes, conseils, personnages, relief et blocs), `mission.rs` leurs types, `course.rs` la partie jouée.
+Une mission par arme, dans `crates/sf-game/src/tutorial/` : `weapons.rs` décrit les 21 missions en données (arme, titre, étapes, conseils, personnages, relief, blocs et mines), `mission.rs` leurs types, `course.rs` la partie jouée.
 
 - Terrain : `mapgen::arena::build` pose le relief de la mission (quelques points reliés en ligne droite) dans l'île du générateur, avec ses couches, sa plage et sa mer, ajoute les blocs de matière (`Block`), puis laisse le monde se poser (600 ticks au plus). Carte Petite, sans vent, caisses ni mort subite, visée complète.
 - Étapes : `Goal::Destroy` (toutes les cibles à terre), `Reach` (l'élève dans une zone, debout ou en train de forer), `AtLeast` (assez de cellules d'une matière dans une zone), `See` (mine posée, pilule avalée, futurs joués). `Course::marks` rend les repères à dessiner, `progress` l'avancement de l'étape, `outcome` la fin : `Won`, ou `Lost` quand l'élève meurt, se blesse là où c'est interdit, ou ne peut plus gagner.

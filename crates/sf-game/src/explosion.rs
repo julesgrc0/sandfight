@@ -8,6 +8,7 @@ pub struct ExplosionOutcome {
     pub cells_removed: u32,
     pub hits: Vec<(u8, i32)>,
     pub kills: Vec<u8>,
+    pub blocked: Vec<u8>,
 }
 
 pub fn damage_units(
@@ -30,9 +31,15 @@ pub fn damage_units(
         if distance >= influence {
             continue;
         }
-        unit.last_attacker = by.or(unit.last_attacker);
         let factor = (influence - distance) / influence;
         let dealt = (Fx::from_int(damage) * factor).round();
+        if unit.shielded {
+            if dealt > 0 || knockback > Fx::ZERO {
+                outcome.blocked.push(unit.id);
+            }
+            continue;
+        }
+        unit.last_attacker = by.or(unit.last_attacker);
         if dealt > 0 {
             unit.apply_damage(dealt);
             outcome.hits.push((unit.id, dealt));

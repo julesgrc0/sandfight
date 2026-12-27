@@ -2,7 +2,8 @@ use crate::map_options::{Landform, MapOptions};
 use crate::season::SeasonMode;
 use crate::tuning::{CAVERN_MARGIN, MAX_HP, SEA_MARGIN, TICKS_PER_SECOND};
 use crate::weapon::{Behavior, WeaponKind};
-use serde::{Deserialize, Serialize};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use sf_sim::Material;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -129,6 +130,7 @@ pub struct GameSettings {
     pub build_budget: Option<u32>,
     pub sudden_death_turn: Option<u32>,
     pub materials: Vec<Material>,
+    #[serde(deserialize_with = "ammo_table")]
     pub ammo: [i8; WeaponKind::COUNT],
 }
 
@@ -138,6 +140,20 @@ fn default_materials() -> Vec<Material> {
 
 fn default_ammo() -> [i8; WeaponKind::COUNT] {
     WeaponKind::ALL.map(|weapon| weapon.spec().default_ammo)
+}
+
+fn ammo_table<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<[i8; WeaponKind::COUNT], D::Error> {
+    if !deserializer.is_human_readable() {
+        return Deserialize::deserialize(deserializer);
+    }
+    let listed = Vec::<i8>::deserialize(deserializer)?;
+    let mut ammo = default_ammo();
+    ammo.get_mut(..listed.len())
+        .ok_or_else(|| D::Error::invalid_length(listed.len(), &"one count per weapon"))?
+        .copy_from_slice(&listed);
+    Ok(ammo)
 }
 
 impl Default for GameSettings {
