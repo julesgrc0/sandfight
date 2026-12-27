@@ -4,8 +4,9 @@ use sf_assets::Rgba;
 use sf_core::IVec2;
 use sf_game::{
     AimGuide, Aiming, CRATE_AMMO, CRATE_HEAL, CrateKind, Game, POWER_TICKS, Phase, Trajectory,
-    VehicleKind, WeaponKind, aim_trajectory, sight_line,
+    VehicleKind, WeaponKind, aim_trajectory, sight_line, wall_preview,
 };
+use sf_sim::{Cell, Material, RenderPalette};
 
 pub const SHORT_TICKS: u32 = 25;
 pub const FULL_TICKS: u32 = 400;
@@ -14,6 +15,7 @@ pub const SHORT_SIGHT: i32 = 30;
 pub const DOT_SPACING_TICKS: usize = 3;
 pub const GAUGE_WIDTH: i32 = 20;
 pub const GAUGE_HEIGHT: i32 = 2;
+pub const WALL_PREVIEW_ALPHA: u8 = 130;
 const TINT_STEPS: f32 = 6.0;
 const CROSS_OFFSETS: [(i32, i32); 5] = [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)];
 
@@ -56,6 +58,9 @@ impl GuideKey {
             });
         }
         let weapon = game.selected_weapon();
+        if weapon == WeaponKind::RockWall {
+            return None;
+        }
         let power = match weapon.spec().aiming {
             Aiming::AngleAndPower if game.charging() => game.power().max(1),
             Aiming::AngleAndPower => REFERENCE_POWER,
@@ -118,6 +123,95 @@ impl AimGuideCache {
     pub fn computations(&self) -> u32 {
         self.computations
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct WallKey {
+    unit: u8,
+    at: IVec2,
+    aim_degrees: i32,
+    facing: i32,
+    weapon: WeaponKind,
+    ammo: i8,
+    tick: u64,
+}
+
+impl WallKey {
+    fn of(game: &Game) -> Option<WallKey> {
+        let weapon = game.selected_weapon();
+        if weapon != WeaponKind::RockWall {
+            return None;
+        }
+        let unit = game.units().get(usize::from(game.active_unit()?))?;
+        Some(WallKey {
+            unit: unit.id,
+            at: unit.center(),
+            aim_degrees: unit.aim_degrees,
+            facing: unit.facing.sign(),
+            weapon,
+            ammo: game.ammo(unit.id, weapon),
+            tick: game.tick(),
+        })
+    }
+}
+
+#[derive(Default)]
+pub struct WallPreviewCache {
+    key: Option<WallKey>,
+    cells: Option<Vec<IVec2>>,
+    computations: u32,
+}
+
+impl WallPreviewCache {
+    pub fn refresh(&mut self, game: &Game, local_turn: bool) -> Option<&[IVec2]> {
+        let key = WallKey::of(game).filter(|_| local_turn);
+        if key != self.key {
+            self.cells = key.and_then(|_| wall_preview(game));
+            self.key = key;
+            self.computations += 1;
+        }
+        self.cells.as_deref()
+    }
+
+    pub fn computations(&self) -> u32 {
+        self.computations
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WallStrip {
+    pub at: IVec2,
+    pub length: i32,
+    pub tint: Rgba,
+}
+
+pub fn wall_strips(cells: &[IVec2], seed: u64, palette: &RenderPalette) -> Vec<WallStrip> {
+    let mut cells = cells.to_vec();
+    cells.sort_unstable_by_key(|cell| (cell.y, cell.x));
+    let mut strips: Vec<WallStrip> = Vec::new();
+    for at in cells {
+        let rock = Cell::spawn(Material::Rock, at.x, at.y, seed);
+        let [r, g, b, _] = palette.rgba(rock, at.x, at.y);
+        let tint = Rgba {
+            r,
+            g,
+            b,
+            a: WALL_PREVIEW_ALPHA,
+        };
+        match strips.last_mut() {
+            Some(last)
+                if last.at.y == at.y && last.at.x + last.length == at.x && last.tint == tint =>
+            {
+                last.length += 1;
+            }
+            _ => strips.push(WallStrip {
+                at,
+                length: 1,
+                tint,
+            }),
+        }
+    }
+    strips
 }
 
 #[derive(Default)]
@@ -323,6 +417,81 @@ mod tests {
         press(&mut game, Buttons::UP);
         cache.refresh(&game, AimGuide::Full, true);
         assert_eq!(cache.computations(), first + 1);
+    }
+
+    fn holding_a_wall(aim_guide: AimGuide) -> Game {
+        let mut game = battle(aim_guide);
+        game.step(&TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![sf_game::Command::SelectWeapon(WeaponKind::RockWall)],
+        });
+        assert_eq!(game.selected_weapon(), WeaponKind::RockWall);
+        game
+    }
+
+    #[test]
+    fn the_wall_is_previewed_even_without_an_aim_guide() {
+        for mode in AimGuide::ALL {
+            let game = holding_a_wall(mode);
+            let mut cache = WallPreviewCache::default();
+            let cells = cache.refresh(&game, true).expect("preview").to_vec();
+            assert!(!cells.is_empty());
+            assert_eq!(Some(cells), wall_preview(&game));
+        }
+    }
+
+    #[test]
+    fn the_wall_is_previewed_only_on_a_local_turn() {
+        let game = holding_a_wall(AimGuide::Full);
+        let mut cache = WallPreviewCache::default();
+        assert_eq!(cache.refresh(&game, false), None);
+        assert!(cache.refresh(&game, true).is_some());
+        assert_eq!(cache.refresh(&game, false), None);
+    }
+
+    #[test]
+    fn the_wall_preview_replaces_the_dotted_line() {
+        let game = holding_a_wall(AimGuide::Full);
+        let mut cache = AimGuideCache::default();
+        assert_eq!(cache.refresh(&game, AimGuide::Full, true), None);
+    }
+
+    #[test]
+    fn the_wall_preview_is_computed_once_per_tick() {
+        let mut game = holding_a_wall(AimGuide::Off);
+        let mut cache = WallPreviewCache::default();
+        cache.refresh(&game, true);
+        cache.refresh(&game, true);
+        assert_eq!(cache.computations(), 1);
+        press(&mut game, Buttons::UP);
+        cache.refresh(&game, true);
+        assert_eq!(cache.computations(), 2);
+    }
+
+    #[test]
+    fn wall_strips_have_the_colors_of_the_built_rock() {
+        let mut game = holding_a_wall(AimGuide::Off);
+        let palette = RenderPalette::standard();
+        let cells = wall_preview(&game).expect("preview");
+        let strips = wall_strips(&cells, game.world().seed(), &palette);
+        press(&mut game, Buttons::FIRE);
+        let covered: i32 = strips.iter().map(|strip| strip.length).sum();
+        assert_eq!(covered as usize, cells.len());
+        assert!(strips.len() < cells.len());
+        for strip in &strips {
+            assert_eq!(strip.tint.a, WALL_PREVIEW_ALPHA);
+            for x in strip.at.x..strip.at.x + strip.length {
+                let built = game.world().get(x, strip.at.y);
+                assert_eq!(built.mat, Material::Rock);
+                let [r, g, b, _] = palette.rgba(built, x, strip.at.y);
+                assert_eq!((strip.tint.r, strip.tint.g, strip.tint.b), (r, g, b));
+            }
+        }
+        for pair in strips.windows(2) {
+            let touching =
+                pair[0].at.y == pair[1].at.y && pair[0].at.x + pair[0].length == pair[1].at.x;
+            assert!(!touching || pair[0].tint != pair[1].tint);
+        }
     }
 
     #[test]

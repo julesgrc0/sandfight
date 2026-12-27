@@ -3,9 +3,9 @@ use sf_core::{IRect, IVec2};
 use sf_game::tuning::MAX_HP;
 use sf_game::{
     Behavior, Buttons, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings, Motion, Phase,
-    TickInput, WeaponKind, teleport_rect,
+    TickInput, VehicleKind, WeaponKind, teleport_rect, wall_preview,
 };
-use sf_sim::Material;
+use sf_sim::{Material, World};
 
 const GROUND_OFFSET: i32 = 70;
 const SQUAD_SIZE: u8 = 4;
@@ -544,6 +544,141 @@ fn rock_wall_spares_unit_in_the_way() {
     for unit in game.units() {
         assert_eq!(rock_in(&game, unit.rect()), 0);
     }
+}
+
+fn wall_game(map: &World, second_x: i32) -> Game {
+    let spawns = [IVec2 { x: 225, y: 0 }, IVec2 { x: second_x, y: 0 }];
+    let mut game = Game::with_spawns(duel_settings(), 2, map, 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    face_other_unit(&mut game);
+    select(&mut game, WeaponKind::RockWall);
+    game
+}
+
+fn assert_preview_is_built(mut game: Game) -> usize {
+    let mut preview = wall_preview(&game).expect("preview");
+    let before = game.world().clone();
+    game.drain_events();
+    game.step(&held(Buttons::FIRE));
+    let count = preview.len() as u32;
+    assert!(
+        game.drain_events()
+            .contains(&GameEvent::WallBuilt { cells: count })
+    );
+    let bounds = before.bounds();
+    let mut built: Vec<IVec2> = (bounds.min_y..=bounds.max_y)
+        .flat_map(|y| (bounds.min_x..=bounds.max_x).map(move |x| IVec2 { x, y }))
+        .filter(|cell| {
+            before.material(cell.x, cell.y) != Material::Rock
+                && game.world().material(cell.x, cell.y) == Material::Rock
+        })
+        .collect();
+    preview.sort_unstable_by_key(|cell| (cell.y, cell.x));
+    built.sort_unstable_by_key(|cell| (cell.y, cell.x));
+    assert_eq!(preview, built);
+    preview.len()
+}
+
+#[test]
+fn the_wall_preview_matches_the_built_wall() {
+    let open = |tilt: Buttons, ticks: u32| {
+        let mut game = wall_game(&flat_map(), 315);
+        hold_for(&mut game, tilt, ticks);
+        assert_preview_is_built(game)
+    };
+    let whole = open(Buttons::UP, 0);
+    for (tilt, ticks) in [
+        (Buttons::UP, 30),
+        (Buttons::UP, 60),
+        (Buttons::UP, 180),
+        (Buttons::DOWN, 20),
+    ] {
+        assert!(open(tilt, ticks) > 0, "{tilt:?} {ticks}");
+    }
+
+    let mut cliff = flat_map();
+    let ground = cliff.height() - GROUND_OFFSET;
+    for x in [205, 236, 295, 326] {
+        fill(
+            &mut cliff,
+            IRect::new(x, ground - 40, x + 9, ground - 1),
+            Material::Dirt,
+        );
+    }
+    let against_cliff = assert_preview_is_built(wall_game(&cliff, 315));
+    assert!(against_cliff < whole, "{against_cliff} {whole}");
+
+    let near_enemy = assert_preview_is_built(wall_game(&flat_map(), 236));
+    assert!(near_enemy < whole, "{near_enemy} {whole}");
+}
+
+#[test]
+fn the_wall_preview_goes_through_a_parked_vehicle() {
+    let mut game = wall_game(&flat_map(), 315);
+    let unit = &game.units()[usize::from(active_unit(&game))];
+    let (width, height) = VehicleKind::Tank.size();
+    let gap = 6;
+    let x = if unit.facing.sign() > 0 {
+        unit.rect().max_x + gap
+    } else {
+        unit.rect().min_x - gap - width + 1
+    };
+    let y = ground_top(&game) - height;
+    game.spawn_vehicle(VehicleKind::Tank, IVec2 { x, y })
+        .expect("vehicle");
+    hold_for(&mut game, Buttons::empty(), 30);
+    let cells = wall_preview(&game).expect("preview");
+    assert!(
+        cells
+            .iter()
+            .any(|cell| game.world().material(cell.x, cell.y) == Material::Body)
+    );
+    assert_preview_is_built(game);
+}
+
+#[test]
+fn no_wall_preview_at_the_wheel() {
+    let mut game = wall_game(&flat_map(), 315);
+    let unit = active_unit(&game);
+    let rect = game.units()[usize::from(unit)].rect();
+    let top_left = IVec2 {
+        x: rect.max_x + 3,
+        y: ground_top(&game) - VehicleKind::Tank.size().1,
+    };
+    game.spawn_vehicle(VehicleKind::Tank, top_left)
+        .expect("vehicle");
+    assert!(step_until(&mut game, 120, |game| {
+        game.vehicle_in_reach(unit).is_some()
+    }));
+    assert!(wall_preview(&game).is_some());
+    game.step(&held(Buttons::BACKFLIP));
+    game.step(&idle());
+    assert!(game.vehicle_of(unit).is_some());
+    assert_eq!(game.selected_weapon(), WeaponKind::RockWall);
+    assert_eq!(wall_preview(&game), None);
+}
+
+#[test]
+fn no_preview_without_ammo_or_with_another_weapon() {
+    let mut game = wall_game(&flat_map(), 315);
+    assert!(wall_preview(&game).is_some());
+    select(&mut game, WeaponKind::Rocket);
+    assert_eq!(wall_preview(&game), None);
+    select(&mut game, WeaponKind::RockWall);
+    game.step(&held(Buttons::FIRE));
+    assert_eq!(wall_preview(&game), None);
+
+    let mut settings = duel_settings();
+    settings.ammo[WeaponKind::RockWall.index()] = 1;
+    let mut game = action_game(settings);
+    let unit = active_unit(&game);
+    select(&mut game, WeaponKind::RockWall);
+    game.step(&held(Buttons::FIRE));
+    assert_eq!(game.ammo(unit, WeaponKind::RockWall), 0);
+    assert!(step_until(&mut game, 20_000, |game| {
+        game.phase() == Phase::Action && game.active_unit() == Some(unit)
+    }));
+    assert_eq!(wall_preview(&game), None);
 }
 
 #[test]

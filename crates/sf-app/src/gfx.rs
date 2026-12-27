@@ -487,6 +487,10 @@ impl GridView {
         }
     }
 
+    pub fn palette(&self) -> &RenderPalette {
+        &self.palette
+    }
+
     pub fn set_look(&mut self, look: Look) {
         self.set_palette(look.palette());
         let water = Some(look.water());

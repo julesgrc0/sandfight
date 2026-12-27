@@ -1,5 +1,6 @@
 use crate::aim_guide::{
     GuideShape, PowerMarks, gauge_rects, gauge_tint, guide_dots, power_fraction, power_percent,
+    wall_strips,
 };
 use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
@@ -50,6 +51,7 @@ use sf_assets::skin::{HEAD_ROOM, Skin};
 use sf_assets::{
     Catalog, Icon, NEUTRAL_TEAM, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color,
 };
+use sf_core::IVec2;
 use sf_game::{
     Aiming, BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing,
     Flyover, FlyoverKind, Game, JET_HEIGHT, Load, Motion as UnitMotion, PARACHUTE_OPEN_TICKS,
@@ -57,7 +59,7 @@ use sf_game::{
     cargo_top, rope_center,
 };
 use sf_profile::Name;
-use sf_sim::Material;
+use sf_sim::{Material, RenderPalette};
 use std::cell::{Ref, RefCell};
 
 const FOG_SIZE: u32 = 64;
@@ -240,12 +242,33 @@ pub struct WorldFrame<'a> {
     pub light: bool,
     pub seconds: f32,
     pub guide: Option<&'a GuideShape>,
+    pub wall_preview: Option<&'a [IVec2]>,
+    pub palette: &'a RenderPalette,
     pub marks: &'a PowerMarks,
     pub reactions: &'a Reactions,
     pub chat_bubbles: &'a [BubbleSpec],
     pub animations: bool,
     pub ripples: &'a Ripples,
     pub scale: i32,
+}
+
+fn draw_wall_preview(
+    d: &mut impl RaylibDraw,
+    cells: &[IVec2],
+    frame: &WorldFrame,
+    to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+) {
+    for strip in wall_strips(cells, frame.game.world().seed(), frame.palette) {
+        let from = to_screen((strip.at.x, strip.at.y));
+        let to = to_screen((strip.at.x + strip.length, strip.at.y + 1));
+        d.draw_rectangle(
+            from.0,
+            from.1,
+            to.0 - from.0,
+            to.1 - from.1,
+            color(strip.tint),
+        );
+    }
 }
 
 struct OutlineStyle {
@@ -1329,6 +1352,9 @@ impl BattleView {
         self.draw_beams(d, frame.effects, zoom, &to_screen);
         if let Some(guide) = frame.guide {
             self.draw_guide(d, guide, zoom, &to_screen);
+        }
+        if let Some(cells) = frame.wall_preview {
+            draw_wall_preview(d, cells, frame, &to_screen);
         }
         self.draw_crosshair(d, game, zoom, &to_screen);
         draw_stats::section(Category::Particles);

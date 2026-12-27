@@ -43,7 +43,8 @@ pub mod weapon;
 pub mod zones;
 
 pub use arsenal::{
-    fist_targets, rifle_ray, teleport_rect, wall_cells, wall_line, xray_end, xray_targets,
+    fist_targets, rifle_ray, teleport_rect, wall_cells, wall_line, wall_preview, xray_end,
+    xray_targets,
 };
 pub use bot::{Bot, BotLevel, BotState, ShotPlan, TurnPlan, simulated_ticks_last_plan};
 pub use bot_grapple::Swing;
