@@ -8,8 +8,8 @@ use crate::effects::{Effects, RingPhase, Shade, Tone, Warp};
 use crate::fast_forward::RATES;
 use crate::gfx::{color, draw_segment, faded, mixed};
 use crate::held::{
-    HeldPose, Moment, carried_weapon, grip, grip_pixel, held_input, held_pose, passes_behind,
-    shoulder,
+    HELD_SCALE, HeldPose, Moment, carried_weapon, grip, grip_pixel, held_input, held_pose,
+    passes_behind, shoulder,
 };
 use crate::hud::{
     HudLayout, ammo_label, bar_width, cell_cover, locked_label, menu_weapon, team_bars,
@@ -84,8 +84,8 @@ const BURN_TINT: Rgba = Rgba {
 const BURN_TINT_AMOUNT: f32 = 0.25;
 const CARD_PIXELS: i32 = 24;
 const CARD_MAX_LOSS_PERCENT: i32 = 20;
-const ARM_OUTLINE_CELLS: f32 = 2.0;
-const ARM_SLEEVE_CELLS: f32 = 1.0;
+const ARM_OUTLINE_CELLS: f32 = 1.6;
+const ARM_SLEEVE_CELLS: f32 = 0.8;
 const RIPPLE_ARC_WIDTH: i32 = 3;
 const ROPE_SLACK: f32 = 0.5;
 const ROPE_SAG_STEPS: u32 = 8;
@@ -1046,7 +1046,7 @@ impl BattleView {
         let id = held_sprite(weapon);
         let frames = self.frames(id, body.team);
         let sprite = &frames[held.frame % frames.len()];
-        let scale = zoom / id.density() as f32;
+        let scale = zoom * HELD_SCALE / id.density() as f32;
         let (pixels_wide, pixels_high) = (sprite.width() as f32, sprite.height() as f32);
         let (grip_x, grip_y) = grip_pixel(weapon);
         let grip_x = if body.mirrored {
