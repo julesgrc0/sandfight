@@ -1877,6 +1877,7 @@ impl BattleView {
         }
         let Some(unit) = game
             .active_unit()
+            .filter(|&id| game.vehicle_of(id).is_none())
             .and_then(|id| game.units().get(usize::from(id)))
         else {
             return;

@@ -41,6 +41,7 @@ use crate::gamepad::{
 use crate::gfx::{GridView, battle_grid, color, faded, rgba_texture};
 use crate::graphics::{FpsLimit, GraphicsSettings, IS_WEB, ParticleLevel, Preset};
 use crate::hardware::{Hardware, KeyboardPresence};
+use crate::hints::{Controls, Device, hatch_action};
 use crate::hotseat::{HotSeatBuild, LocalMatch};
 use crate::hud::{
     player_name, round_title, score_lines, team_totals, timer_is_urgent, timer_seconds,
@@ -62,6 +63,8 @@ use crate::look::Look;
 use crate::map_preview::{MapPreview, PreviewKey, fitted, shown_columns};
 use crate::match_source::MatchSource;
 use crate::menu_plan::MenuMetrics;
+use crate::mission_framing::chip_size;
+use crate::mission_layout::hint_chips;
 use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
 use crate::online::{
@@ -4606,6 +4609,35 @@ impl App {
                 );
             }
         }
+        let hatch = hatch_action(game)
+            .filter(|_| local_turn && !ending && !run.controls.menu_open() && !run.chat.is_open());
+        if let Some(hatch) = hatch {
+            let device = if self.touch.shown() {
+                Device::Touch
+            } else if self.pad_state.connected {
+                Device::Gamepad
+            } else {
+                Device::Keyboard
+            };
+            let hint = Controls {
+                device,
+                keys: &self.settings.bindings,
+                names: &self.key_names,
+                pad: &self.settings.gamepad,
+            }
+            .hatch(hatch);
+            let top = hud.top_bar.y + hud.top_bar.h;
+            let zone = ViewRect {
+                x: safe.area.x,
+                y: top,
+                w: safe.area.w,
+                h: safe.notice(0, false).1 - top,
+            };
+            let measure = |line: &str| self.ui.text_width(line, scale);
+            let size = chip_size(&hint, None, &self.ui.text_metrics(scale, &measure));
+            let chips = hint_chips(&zone, scale, &[size]);
+            self.ui.draw_hints(&mut d, &[hint], &chips, 1.0, scale);
+        }
         if self.touch.shown() && !ending {
             draw_pad(
                 &mut d,
@@ -4616,6 +4648,7 @@ impl App {
                     blocked,
                     opacity: self.settings.touch.opacity,
                     fuse_seconds: game.fuse_seconds(),
+                    hatch,
                     scale,
                 },
             );

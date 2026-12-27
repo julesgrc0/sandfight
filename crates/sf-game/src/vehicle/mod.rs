@@ -282,8 +282,12 @@ impl Game {
         }
     }
 
+    pub fn can_board(&self) -> bool {
+        self.phase == Phase::Action && !self.shot_fired && !self.boarded
+    }
+
     fn board_vehicle(&mut self, unit: usize) -> bool {
-        if self.phase != Phase::Action || self.shot_fired || self.boarded {
+        if !self.can_board() {
             return false;
         }
         let id = self.units[unit].id;

@@ -274,13 +274,14 @@ fn seat_lines(content: &SetupContent) -> usize {
 }
 
 fn rule_rows(rows: i32) -> Vec<Vec<usize>> {
-    let mut all = column_rows(RULE_FIELDS.len(), 1);
-    if rows < RULE_ROWS {
-        let last = all.pop().unwrap_or_default();
-        if let Some(previous) = all.last_mut() {
-            previous.extend(last);
-        }
-    }
+    let paired = RULE_FIELDS.len() - rows as usize;
+    let alone = RULE_FIELDS.len() - 2 * paired;
+    let mut all = column_rows(alone, 1);
+    all.extend(
+        (alone..RULE_FIELDS.len())
+            .step_by(2)
+            .map(|first| vec![first, first + 1]),
+    );
     all
 }
 

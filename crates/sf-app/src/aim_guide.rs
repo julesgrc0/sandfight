@@ -4,7 +4,7 @@ use sf_assets::Rgba;
 use sf_core::IVec2;
 use sf_game::{
     AimGuide, Aiming, CRATE_AMMO, CRATE_HEAL, CrateKind, Game, POWER_TICKS, Phase, Trajectory,
-    WeaponKind, aim_trajectory, sight_line,
+    VehicleKind, WeaponKind, aim_trajectory, sight_line,
 };
 
 pub const SHORT_TICKS: u32 = 25;
@@ -42,6 +42,19 @@ impl GuideKey {
             return None;
         }
         let unit = game.units().get(usize::from(game.active_unit()?))?;
+        if let Some(vehicle) = game.vehicle_of(unit.id) {
+            return (vehicle.kind == VehicleKind::Tank).then(|| GuideKey {
+                unit: unit.id,
+                at: vehicle.muzzle(),
+                aim_degrees: vehicle.aim_degrees,
+                facing: vehicle.facing.sign(),
+                power: 0,
+                wind: game.wind(),
+                weapon: WeaponKind::Rocket,
+                fuse_seconds: game.fuse_seconds(),
+                mode,
+            });
+        }
         let weapon = game.selected_weapon();
         let power = match weapon.spec().aiming {
             Aiming::AngleAndPower if game.charging() => game.power().max(1),
@@ -383,5 +396,47 @@ mod tests {
         let message = crate_message(CrateKind::Ammo(WeaponKind::Rocket));
         assert_eq!(message, format!("+1 {}", WeaponKind::Rocket.spec().name_fr));
         assert!(message.starts_with("+1 "));
+    }
+
+    #[test]
+    fn a_tank_shows_the_path_of_its_shell() {
+        let mut game = crate::test_game::game_in_action();
+        crate::test_game::park_beside_active(&mut game, sf_game::VehicleKind::Tank);
+        crate::test_game::press(&mut game, sf_game::Buttons::BACKFLIP);
+        if game.vehicles()[0].center().x > game.world().width() / 2 {
+            crate::test_game::press(&mut game, sf_game::Buttons::LEFT);
+        }
+        for _ in 0..90 {
+            game.step(&sf_game::TickInput {
+                buttons: sf_game::Buttons::UP,
+                commands: Vec::new(),
+            });
+        }
+        let muzzle = game.vehicles()[0].muzzle();
+        let length = |mode| {
+            let mut cache = AimGuideCache::default();
+            match cache.refresh(&game, mode, true) {
+                Some(GuideShape::Arc(path)) => {
+                    let first = path.points[0];
+                    assert!((first.x - muzzle.x).abs() <= 10, "{first:?} {muzzle:?}");
+                    path.points.len()
+                }
+                other => panic!("{other:?}"),
+            }
+        };
+        let (short, full) = (length(AimGuide::Short), length(AimGuide::Full));
+        assert!(
+            short <= SHORT_TICKS as usize && full > short,
+            "{short} {full}"
+        );
+    }
+
+    #[test]
+    fn a_helicopter_has_no_aim_guide() {
+        let mut game = crate::test_game::game_in_action();
+        crate::test_game::park_beside_active(&mut game, sf_game::VehicleKind::Helicopter);
+        crate::test_game::press(&mut game, sf_game::Buttons::BACKFLIP);
+        let mut cache = AimGuideCache::default();
+        assert_eq!(cache.refresh(&game, AimGuide::Full, true), None);
     }
 }

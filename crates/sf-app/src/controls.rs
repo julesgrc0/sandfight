@@ -283,6 +283,12 @@ impl BattleControls {
         if matches!(game.phase(), Phase::Retreat | Phase::TimeChoice) {
             self.menu_open = false;
         }
+        let aboard = game
+            .active_unit()
+            .is_some_and(|unit| game.vehicle_of(unit).is_some());
+        if aboard {
+            self.menu_open = false;
+        }
         self.menu_open &= !self.menu_locked;
         self.pad_menu(frame, game, &mut commands);
         if frame.left_pressed && !stale_click {
@@ -381,9 +387,10 @@ mod tests {
     use super::*;
     use crate::hud::hud_layout;
     use crate::input::Key;
-    use crate::test_game::{game_in_action, game_in_time_choice};
+    use crate::test_game::{game_in_action, game_in_time_choice, park_beside_active, press};
     use crate::time_view::choice_buttons;
     use sf_game::GameEvent;
+    use sf_game::VehicleKind;
     use sf_game::WeaponKind;
 
     fn held(keys: &[Key]) -> FrameInput {
@@ -1224,5 +1231,21 @@ mod tests {
         controls.input(&virtual_held(&[Action::Precise]), None, &game);
         let input = controls.input(&virtual_held(&[Action::Precise]), None, &game);
         assert_eq!(input.buttons, Buttons::PRECISE);
+    }
+
+    #[test]
+    fn the_weapon_menu_stays_closed_aboard() {
+        let mut game = game_in_action();
+        let mut controls = BattleControls::new();
+        controls.input(&FrameInput::default(), None, &game);
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(controls.menu_open());
+        park_beside_active(&mut game, VehicleKind::Tank);
+        press(&mut game, Buttons::BACKFLIP);
+        assert!(game.vehicle_of(game.active_unit().unwrap()).is_some());
+        controls.input(&FrameInput::default(), None, &game);
+        assert!(!controls.menu_open());
+        controls.input(&virtual_pressed(&[Action::WeaponMenu]), None, &game);
+        assert!(!controls.menu_open());
     }
 }

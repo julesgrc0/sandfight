@@ -68,6 +68,7 @@ pub enum SetupField {
     AimGuide,
     Wind,
     FallDamage,
+    Vehicles,
 }
 
 pub const GENERATED_FIELDS: [SetupField; 10] = [
@@ -83,13 +84,14 @@ pub const GENERATED_FIELDS: [SetupField; 10] = [
     SetupField::Vegetation,
 ];
 pub const DRAWN_FIELDS: [SetupField; 2] = [SetupField::MapSize, SetupField::BuildTime];
-pub const RULE_FIELDS: [SetupField; 6] = [
+pub const RULE_FIELDS: [SetupField; 7] = [
     SetupField::Units,
     SetupField::TurnTime,
     SetupField::Seasons,
     SetupField::AimGuide,
     SetupField::Wind,
     SetupField::FallDamage,
+    SetupField::Vehicles,
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -222,13 +224,17 @@ impl SetupField {
             SetupField::AimGuide => "Visée",
             SetupField::Wind => "Vent",
             SetupField::FallDamage => "Chutes",
+            SetupField::Vehicles => "Engins",
         }
     }
 
     pub fn is_switch(self) -> bool {
         matches!(
             self,
-            SetupField::GreatBridge | SetupField::Wind | SetupField::FallDamage
+            SetupField::GreatBridge
+                | SetupField::Wind
+                | SetupField::FallDamage
+                | SetupField::Vehicles
         )
     }
 }
@@ -275,7 +281,7 @@ impl LocalSetup {
         let underground = self.settings.is_underground();
         match field {
             SetupField::GreatBridge => self.settings.map.landform == Landform::Twins,
-            SetupField::Caves | SetupField::Vegetation => !underground,
+            SetupField::Caves | SetupField::Vegetation | SetupField::Vehicles => !underground,
             SetupField::Lava => underground || self.settings.map.caves != Caves::None,
             SetupField::Seasons => self.settings.terrain == TerrainMode::Generated && !underground,
             _ => true,
@@ -306,6 +312,7 @@ impl LocalSetup {
             SetupField::AimGuide => Icon::Crosshair,
             SetupField::Wind => Icon::Wind,
             SetupField::FallDamage => Icon::HeartCrack,
+            SetupField::Vehicles => Icon::Truck,
         }
     }
 
@@ -331,7 +338,10 @@ impl LocalSetup {
             SetupField::TurnTime => return seconds_label(settings.turn_seconds),
             SetupField::Seasons => season_label(settings.seasons),
             SetupField::AimGuide => aim_label(settings.aim_guide),
-            SetupField::GreatBridge | SetupField::Wind | SetupField::FallDamage => {
+            SetupField::GreatBridge
+            | SetupField::Wind
+            | SetupField::FallDamage
+            | SetupField::Vehicles => {
                 if self.switched_on(field) {
                     "Oui"
                 } else {
@@ -378,7 +388,10 @@ impl LocalSetup {
                 (season_label(mode), icon)
             })),
             SetupField::AimGuide => plain(AimGuide::ALL.map(|v| aim_label(v).to_string())),
-            SetupField::GreatBridge | SetupField::Wind | SetupField::FallDamage => Vec::new(),
+            SetupField::GreatBridge
+            | SetupField::Wind
+            | SetupField::FallDamage
+            | SetupField::Vehicles => Vec::new(),
         }
     }
 
@@ -401,7 +414,10 @@ impl LocalSetup {
             SetupField::TurnTime => position(&TURN_SECONDS_CHOICES, settings.turn_seconds),
             SetupField::Seasons => position(&SeasonMode::ALL, settings.seasons),
             SetupField::AimGuide => position(&AimGuide::ALL, settings.aim_guide),
-            SetupField::GreatBridge | SetupField::Wind | SetupField::FallDamage => None,
+            SetupField::GreatBridge
+            | SetupField::Wind
+            | SetupField::FallDamage
+            | SetupField::Vehicles => None,
         }
     }
 
@@ -410,6 +426,7 @@ impl LocalSetup {
             SetupField::GreatBridge => self.enabled(field) && self.settings.map.great_bridge,
             SetupField::Wind => self.settings.wind,
             SetupField::FallDamage => self.settings.fall_damage,
+            SetupField::Vehicles => self.enabled(field) && self.settings.vehicles,
             _ => false,
         }
     }
@@ -438,7 +455,10 @@ impl LocalSetup {
             SetupField::TurnTime => pick(&mut settings.turn_seconds, &TURN_SECONDS_CHOICES, index),
             SetupField::Seasons => pick(&mut settings.seasons, &SeasonMode::ALL, index),
             SetupField::AimGuide => pick(&mut settings.aim_guide, &AimGuide::ALL, index),
-            SetupField::GreatBridge | SetupField::Wind | SetupField::FallDamage => {}
+            SetupField::GreatBridge
+            | SetupField::Wind
+            | SetupField::FallDamage
+            | SetupField::Vehicles => {}
         }
     }
 
@@ -487,6 +507,11 @@ impl LocalSetup {
             SetupAction::Switch(SetupField::Wind) => self.settings.wind = !self.settings.wind,
             SetupAction::Switch(SetupField::FallDamage) => {
                 self.settings.fall_damage = !self.settings.fall_damage;
+            }
+            SetupAction::Switch(SetupField::Vehicles) => {
+                if self.enabled(SetupField::Vehicles) {
+                    self.settings.vehicles = !self.settings.vehicles;
+                }
             }
             SetupAction::Switch(_) | SetupAction::CopyLink => {}
             SetupAction::Terrain(mode) => {
@@ -832,16 +857,40 @@ mod tests {
     }
 
     #[test]
+    fn vehicles_are_off_by_default_and_closed_underground() {
+        let mut setup = LocalSetup::new();
+        assert!(RULE_FIELDS.contains(&SetupField::Vehicles));
+        assert_eq!(SetupField::Vehicles.label(), "Engins");
+        assert!(SetupField::Vehicles.is_switch());
+        assert_eq!(setup.icon(SetupField::Vehicles), Icon::Truck);
+        assert_eq!(setup.value_label(SetupField::Vehicles), "Non");
+        setup.apply(SetupAction::Switch(SetupField::Vehicles));
+        assert!(setup.settings.vehicles);
+        assert_eq!(setup.value_label(SetupField::Vehicles), "Oui");
+        setup.settings.map.landform = Landform::Cavern;
+        assert_closed(&mut setup, SetupField::Vehicles);
+        setup.apply(SetupAction::Switch(SetupField::Vehicles));
+        setup.settings.map.landform = Landform::Island;
+        assert!(setup.switched_on(SetupField::Vehicles));
+        setup.settings.map.landform = Landform::Cavern;
+        setup.apply(SetupAction::Terrain(TerrainMode::Drawn));
+        assert!(setup.enabled(SetupField::Vehicles));
+        assert!(setup.switched_on(SetupField::Vehicles));
+    }
+
+    #[test]
     fn switches_flip_their_setting() {
         for field in RULE_FIELDS.into_iter().filter(|field| field.is_switch()) {
             let mut setup = LocalSetup::new();
-            assert!(setup.switched_on(field));
-            assert_eq!(setup.value_label(field), "Oui");
+            let starts_on = field != SetupField::Vehicles;
+            let shown = |on: bool| if on { "Oui" } else { "Non" };
+            assert_eq!(setup.switched_on(field), starts_on);
+            assert_eq!(setup.value_label(field), shown(starts_on));
             setup.apply(SetupAction::Open(field));
             assert_eq!(setup.open, None);
             setup.apply(SetupAction::Switch(field));
-            assert!(!setup.switched_on(field));
-            assert_eq!(setup.value_label(field), "Non");
+            assert_eq!(setup.switched_on(field), !starts_on);
+            assert_eq!(setup.value_label(field), shown(!starts_on));
             setup.apply(SetupAction::Switch(field));
             assert_eq!(setup, LocalSetup::new());
         }
