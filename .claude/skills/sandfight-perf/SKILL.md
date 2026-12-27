@@ -15,12 +15,18 @@ Toutes les commandes se lancent depuis la racine du workspace.
 
 ## Profileur
 
-- `cargo xtask profile record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--out <fichier>]` joue une partie de bots, enregistre où passe le temps et affiche le rapport.
+- `cargo xtask profile record [--scenario <nom>] [--size <taille>] [--seconds <n>] [--seed <n>] [--web] [--net <local|bon|moyen|mauvais>] [--role <hote|invite>] [--preset <economie|equilibre|qualite|ultra>] [--out <fichier>]` joue une partie de bots, enregistre où passe le temps et affiche le rapport. Avec `--web`, le rapport donne aussi le temps du geste à l'image.
 - `cargo xtask profile report <fichier> [--span <clé>] [--json]` : le rapport en texte ou en JSON, à lire en premier par un agent.
 - `cargo xtask profile frame <fichier> <numéro | pire>` : le détail d'une image.
 - `cargo xtask profile diff <avant> <après> [--threshold <pourcentage>]` : ce qui a changé entre deux enregistrements.
 - `cargo xtask profile view <fichier> [<autre>] [--no-open]` : la timeline dans le navigateur, pour un humain.
 - `cargo xtask profile export <fichier> [--out <fichier.json>]` : un fichier de trace à ouvrir dans Perfetto.
+
+## Coût de la simulation
+
+- `cargo xtask perf check [--update]` compte sous valgrind les instructions de `sf-stress` et les compare à `docs/perf-budgets.json`. Le compte ne dépend pas de la charge de la machine ; la CI le lance dans le job Linux.
+- Un dépassement de plus de 2 % échoue ; une baisse de plus de 2 % est seulement signalée. Dans les deux cas, trouver d'où vient l'écart, puis `--update` et committer les budgets avec le changement.
+- `cargo run --release -p sf-stress -- [--scenario <nom>] [--size <taille>] [--ticks <n>] [--repeat <n>] [--json]` joue les scénarios seuls. `--json` donne aussi la somme de contrôle : une somme différente entre natif et web est un défaut de déterminisme.
 
 ## Dessin
 
