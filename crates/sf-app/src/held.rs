@@ -102,7 +102,7 @@ pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
         WeaponKind::TimePill => (5.0, 13.0),
         WeaponKind::XRay => (5.0, 9.0),
         WeaponKind::Clone => (5.0, 13.0),
-        WeaponKind::Bubble => (5.0, 13.0),
+        WeaponKind::Bubble => (5.0, 14.0),
     }
 }
 

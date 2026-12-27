@@ -380,7 +380,7 @@ const EXPECTED: [ExpectedSprite; 153] = [
         3,
         false,
     ),
-    (SpriteId::HeldBubble, "held_bubble", (22, 16), 3, false),
+    (SpriteId::HeldBubble, "held_bubble", (24, 16), 3, false),
 ];
 
 const OUTLINED_PREFIXES: [&str; 5] = ["unit_", "weapon_", "proj_", "crate_", "held_"];
