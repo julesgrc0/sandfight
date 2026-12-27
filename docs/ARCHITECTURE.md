@@ -147,7 +147,7 @@ sequenceDiagram
     J->>J: au démarrage : lit et efface, revive()
 ```
 
-Contrat : `window.sandfightResume` porte `wanted()` et `reload()` ; `sf_resume_wanted`, `sf_resume_keep` et `sf_resume_take` (`sf_net.js`) le lient au jeu, et `externs.js` déclare ces noms. L'état porte la version du jeu et une somme de contrôle ; il est effacé dès sa lecture, et tout état illisible, d'une autre version ou incohérent donne le menu. La validation entière précède toute écriture dans `App`.
+Contrat : `window.sandfightResume` porte `wanted()` et `reload()`, qui rend vrai seulement si la page se recharge ; `sf_resume_keep` retire alors l'état qu'il vient d'écrire et rend 0, pour qu'un rechargement manuel ne ramène jamais une ancienne partie ; `sf_resume_wanted`, `sf_resume_keep` et `sf_resume_take` (`sf_net.js`) le lient au jeu, et `externs.js` déclare ces noms. L'état porte la version du jeu et une somme de contrôle ; il est effacé dès sa lecture, et tout état illisible, d'une autre version ou incohérent donne le menu. La validation entière précède toute écriture dans `App`.
 
 | Où | Repris |
 |---|---|
@@ -158,7 +158,7 @@ Contrat : `window.sandfightResume` porte `wanted()` et `reload()` ; `sf_resume_w
 | Écrans de développement | menu |
 | En ligne, terrain d'essai, enregistrement de profil | pas de rechargement : la demande reste levée et s'applique au retour |
 
-La page ne demande qu'une fois par rotation : le marqueur `sandfight.turned` empêche d'insister quand la bande survit au rechargement. Tant que le jeu ne tourne pas (chargement), elle se recharge sans l'attendre. En cas d'erreur du jeu ou de `sessionStorage` refusé, elle ne recharge pas. Une écriture refusée (stockage plein) n'est pas retentée tant que la demande reste levée.
+La page ne demande qu'une fois par rotation : le marqueur `sandfight.turned` empêche d'insister quand la bande survit au rechargement. Tant que le jeu ne tourne pas (chargement), elle se recharge sans l'attendre. En cas d'erreur du jeu ou de `sessionStorage` refusé, elle ne recharge pas. Une écriture refusée (stockage plein) n'est pas retentée tant que la demande reste levée. Pendant une bataille locale, tant qu'un tir est en charge, le jeu ne garde rien : la demande reste levée et s'applique après le tir, qui ne part donc jamais tout seul à la reprise ; en pause, la charge est gardée avec la partie.
 
 Limites : la mémoire des bots, l'onglet des Réglages, le pinceau et la caméra repartent de zéro ; le son et le plein écran reviennent au toucher suivant.
 

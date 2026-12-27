@@ -18,16 +18,17 @@ export function createTurnReload({ storage, reload, running }: TurnReload) {
 	let spent = repeated;
 	let asked = false;
 	const go = () => {
-		if (!usable || spent) return;
+		if (!usable || spent) return false;
 		asked = false;
 		try {
 			storage.setItem(TURNED_KEY, '1');
 		} catch {
 			usable = false;
-			return;
+			return false;
 		}
 		spent = true;
 		reload();
+		return true;
 	};
 	return {
 		repeated,

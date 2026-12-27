@@ -593,12 +593,20 @@ addToLibrary({
       parts.push(String.fromCharCode.apply(null, bytes.subarray(start, start + 0x8000)));
     }
     try {
+      sessionStorage.removeItem('sandfight.resume');
       sessionStorage.setItem('sandfight.resume', btoa(parts.join('')));
     } catch (error) {
       return 0;
     }
-    window.sandfightResume.reload();
-    return 1;
+    if (window.sandfightResume.reload()) {
+      return 1;
+    }
+    try {
+      sessionStorage.removeItem('sandfight.resume');
+    } catch (error) {
+      return 0;
+    }
+    return 0;
   },
 
   sf_resume_take__sig: 'ipi',

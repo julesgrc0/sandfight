@@ -97,4 +97,30 @@ describe('createTurnReload', () => {
 			expect(turn.bridge.wanted()).toBe(false);
 		}
 	);
+
+	it('tells that the page reloads', () => {
+		const { turn, reload } = page();
+		turn.check(true);
+		expect(turn.bridge.reload()).toBe(true);
+		expect(reload).toHaveBeenCalledTimes(1);
+	});
+
+	it('tells that nothing reloads when the marker cannot be written', () => {
+		const storage = memory();
+		storage.setItem = () => {
+			throw new Error('full');
+		};
+		const { turn, reload } = page(storage);
+		turn.check(true);
+		expect(turn.bridge.reload()).toBe(false);
+		expect(reload).not.toHaveBeenCalled();
+	});
+
+	it('tells that nothing reloads a second time', () => {
+		const { turn, reload } = page();
+		turn.check(true);
+		turn.bridge.reload();
+		expect(turn.bridge.reload()).toBe(false);
+		expect(reload).toHaveBeenCalledTimes(1);
+	});
 });

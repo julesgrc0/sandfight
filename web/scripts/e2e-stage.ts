@@ -22,6 +22,7 @@ const groups = [
 		bandReloadsMatch,
 		bandReloadsSetup,
 		bandWaitsOffline,
+		bandWithoutMarker,
 		bandAtArrival,
 		rotationWithoutBand
 	]
@@ -104,6 +105,7 @@ const LOADING = 'Chargement';
 
 type Probe = Window & {
 	__marker?: boolean;
+	__refused?: number;
 	__widths?: number;
 	__fields?: { value: string }[];
 	__keys?: number;
@@ -1826,6 +1828,38 @@ async function bandWaitsOffline() {
 	await escape(page);
 	await reloadedOnce(page, loads, 2, 'retour du salon');
 	await capture(page, 'reprise-retour');
+	await context.close();
+}
+
+function refuseMarker() {
+	const write = Storage.prototype.setItem;
+	Storage.prototype.setItem = function (key: string, value: string) {
+		if (key === 'sandfight.turned') {
+			const probe = window as Probe;
+			probe.__refused = (probe.__refused ?? 0) + 1;
+			throw new DOMException('refused', 'QuotaExceededError');
+		}
+		write.call(this, key, value);
+	};
+}
+
+async function bandWithoutMarker() {
+	const { context, page, session, loads } = await bandContext();
+	await context.addInitScript(refuseMarker);
+	await loaded(page);
+	await startMatch(page, session, 'marqueur refuse');
+	await resize(page, BAND_LOST);
+	await quietFor(page, loads, 1, 'marqueur refuse');
+	const state = await page.evaluate(() => ({
+		refused: (window as Probe).__refused ?? 0,
+		resume: sessionStorage.getItem('sandfight.resume')
+	}));
+	expect('marqueur refuse: une tentative', state.refused === 1, state.refused);
+	expect('marqueur refuse: aucun etat laisse', state.resume === null);
+	const before = await page.screenshot();
+	await settled(page, 2000);
+	const moving = await differingPixels(page, before, await page.screenshot());
+	expect('marqueur refuse: le jeu tourne', moving > 0, moving);
 	await context.close();
 }
 
