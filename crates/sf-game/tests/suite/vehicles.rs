@@ -1,10 +1,10 @@
 use crate::support::turns::{bot_input, bots_of};
-use crate::support::{calm_settings, fill, flat_map, idle, step_until, to_phase};
+use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
 use sf_core::{IRect, IVec2};
 use sf_game::tuning::MAX_VEHICLES;
 use sf_game::{
-    BotLevel, Buttons, Command, CrateRate, Game, GameEvent, GameSettings, Phase, TickInput,
-    VehicleMotion,
+    BotLevel, Buttons, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings, Motion, Phase,
+    TickInput, TimeStage, Unit, VehicleKind, VehicleMotion, WeaponKind,
 };
 use sf_sim::{Material, World};
 
@@ -121,4 +121,267 @@ fn nothing_is_dropped_underground() {
                 .any(|event| matches!(event, GameEvent::VehicleDropped { .. }))
         );
     }
+}
+
+fn parked(game: &mut Game, kind: VehicleKind, x: i32) -> u8 {
+    let top = 200 - kind.size().1;
+    let id = game
+        .spawn_vehicle(kind, IVec2 { x, y: top })
+        .expect("vehicle");
+    for _ in 0..3 {
+        game.step(&idle());
+    }
+    assert_eq!(vehicle(game, id).motion, VehicleMotion::Grounded);
+    id
+}
+
+fn vehicle(game: &Game, id: u8) -> &sf_game::Vehicle {
+    game.vehicles()
+        .iter()
+        .find(|vehicle| vehicle.id == id)
+        .expect("vehicle")
+}
+
+fn unit_of(game: &Game, id: u8) -> &Unit {
+    &game.units()[usize::from(id)]
+}
+
+fn skip_to_unit(game: &mut Game, unit: u8) {
+    for _ in 0..game.units().len() {
+        if game.active_unit() == Some(unit) && game.phase() == Phase::Action {
+            return;
+        }
+        next_turn(game);
+    }
+    assert_eq!(game.active_unit(), Some(unit));
+}
+
+fn duel(settings: GameSettings, map: &World, xs: [i32; 2]) -> Game {
+    let spawns = xs.map(|x| IVec2 { x, y: 0 });
+    let mut game = Game::with_spawns(settings, 2, map, 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    skip_to_unit(&mut game, 0);
+    game.drain_events();
+    game
+}
+
+fn tap(game: &mut Game, buttons: Buttons) -> Vec<GameEvent> {
+    game.step(&held(buttons));
+    let mut events = game.drain_events();
+    game.step(&idle());
+    events.extend(game.drain_events());
+    events
+}
+
+fn drive(game: &mut Game, buttons: Buttons, ticks: u32) -> Vec<GameEvent> {
+    let mut events = Vec::new();
+    for _ in 0..ticks {
+        game.step(&held(buttons));
+        events.extend(game.drain_events());
+    }
+    events
+}
+
+fn rest(game: &mut Game, ticks: u32) -> Vec<GameEvent> {
+    let mut events = Vec::new();
+    for _ in 0..ticks {
+        game.step(&idle());
+        events.extend(game.drain_events());
+    }
+    events
+}
+
+fn boarded(kind: VehicleKind) -> (Game, u8) {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 330]);
+    let id = parked(&mut game, kind, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    assert_eq!(unit_of(&game, 0).motion, Motion::Driving);
+    (game, id)
+}
+
+fn jumped(events: &[GameEvent]) -> bool {
+    events.contains(&GameEvent::UnitJumped { unit: 0 })
+}
+
+#[test]
+fn backflip_boards_a_near_vehicle() {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 330]);
+    let id = parked(&mut game, VehicleKind::Tank, 212);
+    assert_eq!(game.vehicle_in_reach(0).map(|vehicle| vehicle.id), Some(id));
+    assert!(game.vehicle_of(0).is_none());
+    let events = tap(&mut game, Buttons::BACKFLIP);
+    assert!(events.contains(&GameEvent::VehicleEntered {
+        vehicle: id,
+        unit: 0
+    }));
+    assert!(!jumped(&events));
+    assert_eq!(unit_of(&game, 0).motion, Motion::Driving);
+    assert_eq!(vehicle(&game, id).driver, Some(0));
+    assert_eq!(game.vehicle_of(0).map(|vehicle| vehicle.id), Some(id));
+    assert_eq!(unit_of(&game, 0).center(), vehicle(&game, id).center());
+    assert_eq!(game.phase(), Phase::Action);
+    assert!(game.vehicle_in_reach(0).is_none());
+}
+
+#[test]
+fn backflip_still_jumps_far_from_one() {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 330]);
+    let id = parked(&mut game, VehicleKind::Tank, 216);
+    assert!(game.vehicle_in_reach(0).is_none());
+    let events = tap(&mut game, Buttons::BACKFLIP);
+    assert!(jumped(&events));
+    assert_eq!(vehicle(&game, id).driver, None);
+}
+
+#[test]
+fn a_driver_leaves_beside_the_vehicle_and_boards_once_a_turn() {
+    let (mut game, id) = boarded(VehicleKind::Tank);
+    let events = tap(&mut game, Buttons::BACKFLIP);
+    assert!(events.contains(&GameEvent::VehicleLeft {
+        vehicle: id,
+        unit: 0
+    }));
+    assert!(!jumped(&events));
+    assert_eq!(vehicle(&game, id).driver, None);
+    let unit = unit_of(&game, 0);
+    assert_ne!(unit.motion, Motion::Driving);
+    assert!(unit.rect().max_x < vehicle(&game, id).rect().min_x);
+    assert_eq!(game.phase(), Phase::Action);
+    rest(&mut game, 60);
+    let events = tap(&mut game, Buttons::BACKFLIP);
+    assert!(jumped(&events));
+    assert_eq!(vehicle(&game, id).driver, None);
+}
+
+#[test]
+fn a_helicopter_is_boarded_and_left() {
+    let (mut game, id) = boarded(VehicleKind::Helicopter);
+    drive(&mut game, Buttons::RIGHT, 60);
+    assert_eq!(vehicle(&game, id).rect().min_x, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    assert!(game.vehicle_of(0).is_none());
+}
+
+#[test]
+fn boarding_throws_the_occupant_out() {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 245]);
+    let id = parked(&mut game, VehicleKind::Tank, 212);
+    skip_to_unit(&mut game, 1);
+    tap(&mut game, Buttons::BACKFLIP);
+    assert_eq!(vehicle(&game, id).driver, Some(1));
+    skip_to_unit(&mut game, 0);
+    game.drain_events();
+    let hp = unit_of(&game, 1).hp;
+    game.step(&held(Buttons::BACKFLIP));
+    let events = game.drain_events();
+    assert!(events.contains(&GameEvent::UnitEjected {
+        vehicle: id,
+        unit: 1
+    }));
+    assert_eq!(vehicle(&game, id).driver, Some(0));
+    let thrown = unit_of(&game, 1);
+    assert_eq!(thrown.motion, Motion::Airborne);
+    assert!(thrown.vel.x > sf_core::Fx::ZERO);
+    assert!(thrown.vel.y < sf_core::Fx::ZERO);
+    rest(&mut game, 120);
+    assert_eq!(unit_of(&game, 1).hp, hp);
+    assert_eq!(unit_of(&game, 1).motion, Motion::Grounded);
+}
+
+#[test]
+fn the_menu_is_ignored_aboard() {
+    let (mut game, _) = boarded(VehicleKind::Tank);
+    game.step(&command(Command::SelectWeapon(WeaponKind::Grenade)));
+    assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
+}
+
+#[test]
+fn only_the_vehicle_picks_up_crates_for_its_driver() {
+    let (mut game, id) = boarded(VehicleKind::Tank);
+    let rect = vehicle(&game, id).rect();
+    game.spawn_crate(
+        IVec2 {
+            x: rect.max_x - 4,
+            y: rect.min_y - 5,
+        },
+        CrateKind::Ammo(WeaponKind::Dynamite),
+    );
+    let ammo = game.ammo(0, WeaponKind::Dynamite);
+    let events = rest(&mut game, 60);
+    assert!(events.contains(&GameEvent::CratePicked {
+        unit: 0,
+        kind: CrateKind::Ammo(WeaponKind::Dynamite)
+    }));
+    assert_eq!(game.ammo(0, WeaponKind::Dynamite), ammo + 1);
+}
+
+#[test]
+fn a_turn_that_ends_aboard_goes_on() {
+    let (mut game, id) = boarded(VehicleKind::Tank);
+    let turn = game.turns_played();
+    next_turn(&mut game);
+    assert_eq!(game.turns_played(), turn + 1);
+    assert_eq!(game.active_unit(), Some(1));
+    skip_to_unit(&mut game, 0);
+    assert_eq!(vehicle(&game, id).driver, Some(0));
+    assert_eq!(unit_of(&game, 0).motion, Motion::Driving);
+    assert!(step_until(&mut game, 20_000, |game| game.turns_played() > turn + 3));
+}
+
+#[test]
+fn a_departed_driver_leaves_the_tank() {
+    let mut settings = vehicle_settings();
+    settings.units_per_player = 2;
+    let spawns = [200, 330, 360, 390].map(|x| IVec2 { x, y: 0 });
+    let mut game = Game::with_spawns(settings, 2, &flat_map(), 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    skip_to_unit(&mut game, 0);
+    let id = parked(&mut game, VehicleKind::Tank, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    game.forfeit(0);
+    assert_eq!(vehicle(&game, id).driver, None);
+    assert!(!unit_of(&game, 0).alive);
+    assert_ne!(unit_of(&game, 0).motion, Motion::Driving);
+    assert!(Game::load(&game.save()).is_ok());
+    assert!(step_until(&mut game, 20_000, |game| game.phase() == Phase::RoundOver));
+}
+
+#[test]
+fn a_boarded_vehicle_survives_a_save() {
+    let (mut game, id) = boarded(VehicleKind::Tank);
+    let mut loaded = Game::load(&game.save()).expect("load");
+    assert_eq!(loaded.checksum(), game.checksum());
+    assert_eq!(loaded.vehicles(), game.vehicles());
+    for side in [&mut game, &mut loaded] {
+        drive(side, Buttons::RIGHT, 90);
+        tap(side, Buttons::BACKFLIP);
+    }
+    assert_eq!(loaded.checksum(), game.checksum());
+    assert_eq!(vehicle(&loaded, id).driver, None);
+}
+
+#[test]
+fn the_time_pill_brings_vehicles_back() {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 330]);
+    let id = parked(&mut game, VehicleKind::Tank, 212);
+    game.step(&command(Command::SelectWeapon(WeaponKind::TimePill)));
+    game.step(&held(Buttons::FIRE));
+    game.step(&idle());
+    assert_eq!(
+        game.time_split().map(|split| split.stage),
+        Some(TimeStage::First)
+    );
+    let start = vehicle(&game, id).clone();
+    tap(&mut game, Buttons::BACKFLIP);
+    drive(&mut game, Buttons::RIGHT, 90);
+    assert_ne!(*vehicle(&game, id), start);
+    game.step(&command(Command::SkipTurn));
+    assert!(step_until(&mut game, 5000, |game| {
+        game.phase() == Phase::Action
+            && game
+                .time_split()
+                .is_some_and(|split| split.stage == TimeStage::Second)
+    }));
+    assert_eq!(*vehicle(&game, id), start);
+    assert_ne!(unit_of(&game, 0).motion, Motion::Driving);
 }

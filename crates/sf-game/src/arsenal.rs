@@ -3,7 +3,7 @@ use crate::path::line_walk;
 use crate::tuning::{
     FIST_REACH, LAUNCH_OFFSET, RIFLE_RANGE, UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS, XRAY_RANGE,
 };
-use crate::unit::{Motion, Unit};
+use crate::unit::Unit;
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::World;
@@ -28,9 +28,9 @@ pub fn rifle_ray(
 }
 
 fn inside_other_unit(units: &[Unit], shooter: u8, cell: IVec2) -> bool {
-    units
-        .iter()
-        .any(|unit| unit.alive && unit.id != shooter && unit.rect().contains(cell.x, cell.y))
+    units.iter().any(|unit| {
+        unit.alive && unit.exposed() && unit.id != shooter && unit.rect().contains(cell.x, cell.y)
+    })
 }
 
 pub fn xray_targets(units: &[Unit], shooter: u8, from: IVec2, to: IVec2) -> Vec<usize> {
@@ -40,7 +40,7 @@ pub fn xray_targets(units: &[Unit], shooter: u8, from: IVec2, to: IVec2) -> Vec<
         .enumerate()
         .filter(|(_, unit)| {
             unit.alive
-                && unit.motion != Motion::Aboard
+                && unit.exposed()
                 && unit.id != shooter
                 && cells
                     .iter()
@@ -69,7 +69,10 @@ pub fn fist_targets(units: &[Unit], puncher: &Unit) -> Vec<usize> {
         .iter()
         .enumerate()
         .filter(|(_, unit)| {
-            unit.alive && unit.id != puncher.id && !unit.rect().intersect(&reach).is_empty()
+            unit.alive
+                && unit.exposed()
+                && unit.id != puncher.id
+                && !unit.rect().intersect(&reach).is_empty()
         })
         .map(|(index, _)| index)
         .collect()
@@ -109,7 +112,7 @@ pub fn wall_cells(world: &World, units: &[Unit], from: IVec2, to: IVec2) -> Vec<
 fn inside_living_unit(units: &[Unit], cell: IVec2) -> bool {
     units
         .iter()
-        .any(|unit| unit.alive && unit.rect().contains(cell.x, cell.y))
+        .any(|unit| unit.alive && unit.exposed() && unit.rect().contains(cell.x, cell.y))
 }
 
 pub fn teleport_rect(world: &World, units: &[Unit], mover: u8, target: IVec2) -> Option<IVec2> {
@@ -121,7 +124,7 @@ pub fn teleport_rect(world: &World, units: &[Unit], mover: u8, target: IVec2) ->
     let free = !world.rect_blocked(rect)
         && units
             .iter()
-            .filter(|unit| unit.alive && unit.id != mover)
+            .filter(|unit| unit.alive && unit.exposed() && unit.id != mover)
             .all(|unit| unit.rect().intersect(&rect).is_empty());
     free.then_some(top_left)
 }

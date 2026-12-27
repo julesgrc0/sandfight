@@ -1040,7 +1040,7 @@ impl BattleView {
         scratch.labels.clear();
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
-            if unit.motion == UnitMotion::Aboard {
+            if !unit.exposed() {
                 continue;
             }
             let active = game.active_unit() == Some(unit.id) && game.phase() == Phase::Action;
@@ -1603,7 +1603,7 @@ impl BattleView {
             .game
             .units()
             .iter()
-            .filter(|unit| unit.shielded && unit.motion != UnitMotion::Aboard)
+            .filter(|unit| unit.shielded && unit.exposed())
         {
             let center = unit.center();
             let lead = frame.blend.map_or((0, 0), |blend| {

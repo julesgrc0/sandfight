@@ -97,6 +97,8 @@ pub struct Game {
     pub(crate) flyovers: Vec<Flyover>,
     pub(crate) walkers: Vec<Walker>,
     pub(crate) vehicles: Vec<Vehicle>,
+    pub(crate) boarded: bool,
+    pub(crate) left: bool,
     pub(crate) time_split: Option<TimeSplit>,
     #[serde(skip)]
     pub(crate) scene: MapScene,
@@ -209,6 +211,8 @@ impl Game {
             flyovers: Vec::new(),
             walkers: Vec::new(),
             vehicles: Vec::new(),
+            boarded: false,
+            left: false,
             time_split: None,
             scene: MapScene::scan(map, map.seed()),
             settings,
@@ -236,7 +240,12 @@ impl Game {
             self.run_phase_input(input);
             self.step_flyovers();
             self.step_arrivals();
-            self.step_units(input.buttons);
+            let walking = if self.use_hatch(input.buttons) {
+                input.buttons.difference(Buttons::BACKFLIP)
+            } else {
+                input.buttons
+            };
+            self.step_units(walking);
             self.step_vehicles();
             self.step_drill(input.buttons);
             self.step_ropes(input.buttons);
@@ -452,7 +461,8 @@ impl Game {
 
     pub(crate) fn select_weapon(&mut self, weapon: WeaponKind, buttons: Buttons) {
         let unit = self.active_unit.unwrap_or(0);
-        if !self.settings.allows(weapon)
+        if self.vehicle_of(unit).is_some()
+            || !self.settings.allows(weapon)
             || self.ammo(unit, weapon) == 0
             || buttons.contains(Buttons::FIRE)
             || self.shot_fired
@@ -476,6 +486,9 @@ impl Game {
         let Some(index) = self.active_unit.map(usize::from) else {
             return;
         };
+        if self.units[index].motion == Motion::Driving {
+            return;
+        }
         self.aim(index, buttons);
         if self.selected_weapon.spec().aiming.charges() {
             self.charge_and_fire(index, buttons);
@@ -832,7 +845,7 @@ impl Game {
             for unit in self
                 .units
                 .iter_mut()
-                .filter(|unit| unit.alive && unit.motion != Motion::Aboard)
+                .filter(|unit| unit.alive && unit.exposed())
             {
                 if unit.rect().expand(spec.radius).contains(at.x, at.y) {
                     unit.last_attacker = Some(projectile.owner);
@@ -877,7 +890,7 @@ impl Game {
         for unit in self.units.iter_mut().filter(|unit| {
             unit.alive
                 && !unit.shielded
-                && unit.motion != Motion::Aboard
+                && unit.exposed()
                 && unit.rect().expand(1).contains(at.x, at.y)
         }) {
             let amount = unit.hp;
@@ -927,7 +940,7 @@ impl Game {
             .units
             .iter()
             .chain(self.walkers.iter().map(|walker| &walker.body))
-            .filter(|unit| unit.alive && unit.motion != Motion::Aboard)
+            .filter(|unit| unit.alive && unit.exposed())
         {
             self.world.stamp_body(unit.rect());
         }
@@ -998,7 +1011,7 @@ impl Game {
         self.units
             .iter()
             .filter(|unit| unit.alive)
-            .all(|unit| unit.motion == Motion::Grounded)
+            .all(|unit| matches!(unit.motion, Motion::Grounded | Motion::Driving))
     }
 
     fn active_unit_dead(&self) -> bool {
@@ -1108,6 +1121,8 @@ impl Game {
         self.charging = false;
         self.target = None;
         self.shot_fired = false;
+        self.boarded = false;
+        self.left = false;
         self.shots_left = self.selected_weapon.spec().shots;
         self.fuse_seconds = DEFAULT_FUSE_SECONDS;
         self.enter(Phase::TurnIntro, intro.max(TURN_INTRO_TICKS));
@@ -1246,6 +1261,8 @@ impl Game {
         self.flyovers.clear();
         self.walkers.clear();
         self.vehicles.clear();
+        self.boarded = false;
+        self.left = false;
         self.time_split = None;
         self.turns_played = 0;
         self.lava_level = 0;
@@ -1285,6 +1302,7 @@ impl Game {
                 by: None,
             });
         }
+        self.release_dead_drivers();
         let turn_running = matches!(
             self.phase,
             Phase::TurnIntro | Phase::Action | Phase::Retreat

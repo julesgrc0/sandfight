@@ -178,6 +178,7 @@ pub const VEHICLE_HP: i32 = 120;
 pub const MAX_VEHICLES: usize = 3;
 pub const VEHICLE_DROP_ODDS: i32 = 5;
 pub const VEHICLE_REACH: i32 = 10;
+pub const EJECT_VELOCITY: FxVec2 = FxVec2::new(Fx::from_ratio(12, 10), Fx::from_int(-2));
 pub const TANK_WIDTH: i32 = 24;
 pub const TANK_HEIGHT: i32 = 13;
 pub const HELICOPTER_WIDTH: i32 = 28;

@@ -7,7 +7,6 @@ use crate::tuning::{
     CRATE_AMMO, CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
     MINE_FUSE_TICKS, MINE_TRIGGER_RADIUS,
 };
-use crate::unit::Motion;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 use sf_core::{IRect, IVec2};
@@ -234,9 +233,7 @@ impl Game {
 
     fn unit_near(&self, at: IVec2) -> bool {
         self.units.iter().any(|unit| {
-            unit.alive
-                && unit.motion != Motion::Aboard
-                && within(unit.center(), at, MINE_TRIGGER_RADIUS)
+            unit.alive && unit.exposed() && within(unit.center(), at, MINE_TRIGGER_RADIUS)
         })
     }
 
@@ -274,10 +271,31 @@ impl Game {
     fn pick_up(&mut self, supply: &SupplyCrate) -> bool {
         let rect = supply.rect();
         let Some(index) = self.units.iter().position(|unit| {
-            unit.alive && unit.motion != Motion::Aboard && !unit.rect().intersect(&rect).is_empty()
+            unit.alive && unit.exposed() && !unit.rect().intersect(&rect).is_empty()
         }) else {
             return false;
         };
+        self.give_crate(index, supply);
+        true
+    }
+
+    pub(crate) fn collect_crates_aboard(&mut self) {
+        let crates = std::mem::take(&mut self.crates);
+        for supply in crates {
+            let rect = supply.rect();
+            let rider = self
+                .vehicles
+                .iter()
+                .filter(|vehicle| !vehicle.rect().intersect(&rect).is_empty())
+                .find_map(|vehicle| vehicle.driver);
+            match rider {
+                Some(unit) => self.give_crate(usize::from(unit), &supply),
+                None => self.crates.push(supply),
+            }
+        }
+    }
+
+    fn give_crate(&mut self, index: usize, supply: &SupplyCrate) {
         let max_hp = self.settings.unit_hp;
         let unit = &mut self.units[index];
         let id = unit.id;
@@ -294,7 +312,6 @@ impl Game {
             unit: id,
             kind: supply.kind,
         });
-        true
     }
 }
 

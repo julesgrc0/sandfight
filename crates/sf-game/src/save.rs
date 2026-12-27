@@ -166,13 +166,15 @@ impl Game {
     }
 
     fn write_vehicles(&self, hasher: &mut StateHasher) {
-        if self.vehicles.is_empty() {
+        if self.vehicles.is_empty() && !self.boarded && !self.left {
             return;
         }
         hasher.write_u32(self.vehicles.len() as u32);
         for vehicle in &self.vehicles {
             write_vehicle(hasher, vehicle);
         }
+        hasher.write_u8(u8::from(self.boarded));
+        hasher.write_u8(u8::from(self.left));
     }
 
     fn write_time_split(&self, hasher: &mut StateHasher) {
@@ -321,7 +323,7 @@ impl Game {
                     && walker.stuck <= CLONE_MAX_TICKS
                     && !matches!(
                         body.motion,
-                        Motion::Aboard | Motion::Drilling | Motion::Roped
+                        Motion::Aboard | Motion::Drilling | Motion::Roped | Motion::Driving
                     )
                     && body.last_attacker.is_none_or(known)
             })
@@ -475,6 +477,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
         Motion::Aboard => 4,
         Motion::Drilling => 5,
         Motion::Roped => 6,
+        Motion::Driving => 7,
     });
     hasher.write_i32(unit.aim_degrees);
     hasher.write_u32(unit.walk_clock);

@@ -44,6 +44,7 @@ pub enum Motion {
     Aboard,
     Drilling,
     Roped,
+    Driving,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -113,6 +114,10 @@ impl Unit {
             buried_ticks: 0,
             shielded: false,
         }
+    }
+
+    pub fn exposed(&self) -> bool {
+        !matches!(self.motion, Motion::Aboard | Motion::Driving)
     }
 
     pub fn floating(&self) -> bool {
@@ -197,7 +202,7 @@ pub fn step_unit_within(
     bounds: (i32, i32),
 ) -> UnitStep {
     let mut step = UnitStep::default();
-    if !unit.alive || unit.motion == Motion::Aboard {
+    if !unit.alive || !unit.exposed() {
         return step;
     }
     if matches!(unit.motion, Motion::Drilling | Motion::Roped) {

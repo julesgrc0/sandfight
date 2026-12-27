@@ -1,11 +1,14 @@
+use crate::event::GameEvent;
 use crate::flyover::{Cargo, FlyoverKind};
-use crate::game::Game;
+use crate::game::{Game, Phase};
+use crate::input::Buttons;
 use crate::tuning::{
-    GRAVITY, HELICOPTER_HEIGHT, HELICOPTER_WIDTH, LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES,
-    PARACHUTE_FALL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_HEIGHT, TANK_WIDTH, VEHICLE_DROP_ODDS,
-    VEHICLE_HP, VEHICLE_MAX_SPEED, VERTICAL_DEGREES,
+    EJECT_VELOCITY, GRAVITY, HELICOPTER_HEIGHT, HELICOPTER_WIDTH, LIQUID_FALL_SPEED,
+    MAX_FALL_SPEED, MAX_VEHICLES, PARACHUTE_FALL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_HEIGHT,
+    TANK_WIDTH, UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_DROP_ODDS, VEHICLE_HP, VEHICLE_MAX_SPEED,
+    VEHICLE_REACH, VERTICAL_DEGREES,
 };
-use crate::unit::Facing;
+use crate::unit::{Facing, Motion};
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, MaterialKind, World};
@@ -64,6 +67,20 @@ impl Vehicle {
             x: rect.min_x + width / 2,
             y: rect.min_y + height / 2,
         }
+    }
+}
+
+fn gap(a: IRect, b: IRect) -> i32 {
+    let across = (b.min_x - a.max_x).max(a.min_x - b.max_x);
+    let down = (b.min_y - a.max_y).max(a.min_y - b.max_y);
+    across.max(down).max(0)
+}
+
+fn seat(vehicle: &Vehicle) -> IVec2 {
+    let center = vehicle.center();
+    IVec2 {
+        x: center.x - UNIT_WIDTH / 2,
+        y: center.y - UNIT_HEIGHT / 2,
     }
 }
 
@@ -157,6 +174,178 @@ impl Game {
         &self.vehicles
     }
 
+    pub fn vehicle_of(&self, unit: u8) -> Option<&Vehicle> {
+        self.vehicles
+            .iter()
+            .find(|vehicle| vehicle.driver == Some(unit))
+    }
+
+    pub fn vehicle_in_reach(&self, unit: u8) -> Option<&Vehicle> {
+        let unit = self.units.get(usize::from(unit))?;
+        if !unit.alive || !matches!(unit.motion, Motion::Grounded | Motion::Airborne) {
+            return None;
+        }
+        let rect = unit.rect();
+        self.vehicles
+            .iter()
+            .filter(|vehicle| vehicle.motion == VehicleMotion::Grounded)
+            .map(|vehicle| (gap(rect, vehicle.rect()), vehicle))
+            .filter(|&(gap, _)| gap <= VEHICLE_REACH)
+            .min_by_key(|&(gap, vehicle)| (gap, vehicle.id))
+            .map(|(_, vehicle)| vehicle)
+    }
+
+    pub(crate) fn use_hatch(&mut self, buttons: Buttons) -> bool {
+        if !self.pressed(buttons, Buttons::BACKFLIP) {
+            return false;
+        }
+        let Some(unit) = self.active_unit.map(usize::from) else {
+            return false;
+        };
+        let riding = self
+            .vehicles
+            .iter()
+            .position(|vehicle| vehicle.driver == self.active_unit);
+        match riding {
+            Some(vehicle) => self.leave_vehicle(unit, vehicle),
+            None => self.board_vehicle(unit),
+        }
+    }
+
+    fn board_vehicle(&mut self, unit: usize) -> bool {
+        if self.phase != Phase::Action || self.shot_fired || self.boarded {
+            return false;
+        }
+        let id = self.units[unit].id;
+        let Some(target) = self.vehicle_in_reach(id).map(|vehicle| vehicle.id) else {
+            return false;
+        };
+        let Some(vehicle) = self.vehicles.iter().position(|other| other.id == target) else {
+            return false;
+        };
+        let side = if self.units[unit].center().x <= self.vehicles[vehicle].center().x {
+            1
+        } else {
+            -1
+        };
+        self.eject_driver(vehicle, side);
+        let rider = &mut self.units[unit];
+        rider.motion = Motion::Driving;
+        rider.vel = FxVec2::ZERO;
+        rider.buried_ticks = 0;
+        rider.burning_ticks = 0;
+        rider.sink_ticks = 0;
+        rider.escape_clock = 0;
+        rider.at_surface = false;
+        self.vehicles[vehicle].driver = Some(id);
+        self.seat_drivers();
+        self.boarded = true;
+        self.charging = false;
+        self.power = 0;
+        self.events.push(GameEvent::VehicleEntered {
+            vehicle: target,
+            unit: id,
+        });
+        true
+    }
+
+    fn leave_vehicle(&mut self, unit: usize, vehicle: usize) -> bool {
+        let parked = &self.vehicles[vehicle];
+        if !matches!(self.phase, Phase::Action | Phase::Retreat)
+            || self.left
+            || parked.motion != VehicleMotion::Grounded
+        {
+            return false;
+        }
+        let Some(spot) = self.exit_spot(parked, -1) else {
+            return false;
+        };
+        let id = parked.id;
+        self.vehicles[vehicle].driver = None;
+        self.step_out(unit, spot, FxVec2::ZERO);
+        self.left = true;
+        self.events.push(GameEvent::VehicleLeft {
+            vehicle: id,
+            unit: self.units[unit].id,
+        });
+        true
+    }
+
+    fn eject_driver(&mut self, vehicle: usize, side: i32) {
+        let parked = &self.vehicles[vehicle];
+        let Some(unit) = parked.driver.map(usize::from) else {
+            return;
+        };
+        let spot = self.exit_spot(parked, side).unwrap_or_else(|| seat(parked));
+        let id = parked.id;
+        self.vehicles[vehicle].driver = None;
+        let throw = FxVec2::new(EJECT_VELOCITY.x * side, EJECT_VELOCITY.y);
+        self.step_out(unit, spot, throw);
+        self.events.push(GameEvent::UnitEjected {
+            vehicle: id,
+            unit: self.units[unit].id,
+        });
+    }
+
+    fn step_out(&mut self, unit: usize, spot: IVec2, vel: FxVec2) {
+        let rider = &mut self.units[unit];
+        rider.pos = FxVec2::from_ints(spot.x, spot.y);
+        rider.vel = vel;
+        rider.motion = Motion::Airborne;
+        rider.watched_hp = rider.hp;
+    }
+
+    fn exit_spot(&self, vehicle: &Vehicle, side: i32) -> Option<IVec2> {
+        let rect = vehicle.rect();
+        let floor = rect.max_y - UNIT_HEIGHT + 1;
+        let beside = |side: i32| IVec2 {
+            x: if side < 0 {
+                rect.min_x - UNIT_WIDTH - 1
+            } else {
+                rect.max_x + 2
+            },
+            y: floor,
+        };
+        let above = IVec2 {
+            x: seat(vehicle).x,
+            y: rect.min_y - UNIT_HEIGHT,
+        };
+        [beside(side), beside(-side), above]
+            .into_iter()
+            .find(|spot| {
+                let room = IRect::from_pos_size(spot.x, spot.y, UNIT_WIDTH, UNIT_HEIGHT);
+                !self.world.rect_blocked(room)
+            })
+    }
+
+    fn seat_drivers(&mut self) {
+        for vehicle in &self.vehicles {
+            if let Some(unit) = vehicle
+                .driver
+                .and_then(|id| self.units.get_mut(usize::from(id)))
+            {
+                let spot = seat(vehicle);
+                unit.pos = FxVec2::from_ints(spot.x, spot.y);
+                unit.vel = FxVec2::ZERO;
+            }
+        }
+    }
+
+    pub(crate) fn release_dead_drivers(&mut self) {
+        for vehicle in &mut self.vehicles {
+            let Some(unit) = vehicle
+                .driver
+                .and_then(|id| self.units.get_mut(usize::from(id)))
+            else {
+                continue;
+            };
+            if !unit.alive {
+                unit.motion = Motion::Airborne;
+                vehicle.driver = None;
+            }
+        }
+    }
+
     pub fn spawn_vehicle(&mut self, kind: VehicleKind, top_left: IVec2) -> Option<u8> {
         let (width, height) = kind.size();
         let inside = (0..=self.world.width() - width).contains(&top_left.x)
@@ -208,9 +397,12 @@ impl Game {
     }
 
     pub(crate) fn step_vehicles(&mut self) {
+        self.release_dead_drivers();
         for vehicle in &mut self.vehicles {
             vehicle.fall(&self.world);
         }
+        self.seat_drivers();
+        self.collect_crates_aboard();
     }
 
     pub(crate) fn vehicles_at_rest(&self) -> bool {
@@ -220,7 +412,24 @@ impl Game {
     }
 
     pub(crate) fn vehicles_consistent(&self) -> bool {
-        self.vehicles.len() <= MAX_VEHICLES
+        let seated = self.units.iter().all(|unit| {
+            let seats = self
+                .vehicles
+                .iter()
+                .filter(|vehicle| vehicle.driver == Some(unit.id))
+                .count();
+            seats == usize::from(unit.motion == Motion::Driving)
+        });
+        let manned = self.vehicles.iter().all(|vehicle| {
+            vehicle.driver.is_none_or(|id| {
+                self.units
+                    .get(usize::from(id))
+                    .is_some_and(|unit| unit.alive)
+            })
+        });
+        seated
+            && manned
+            && self.vehicles.len() <= MAX_VEHICLES
             && self.vehicles.iter().enumerate().all(|(index, vehicle)| {
                 self.vehicles[..index]
                     .iter()
