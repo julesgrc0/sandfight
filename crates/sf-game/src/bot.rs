@@ -46,6 +46,7 @@ pub const FORT_DESTINATIONS: usize = 16;
 pub const FLOOD_DESTINATIONS: usize = 6;
 pub const THINK_DELAY_TICKS: u32 = 30;
 pub const TURN_PATIENCE_TICKS: u32 = 30;
+pub const SALVO_PATIENCE_TICKS: u32 = 30;
 pub const DIVERGENCE_CELLS: i32 = 3;
 pub const DRILL_PROGRESS_CELLS: i32 = 8;
 pub const RECENT_SHOTS: usize = 4;
@@ -288,6 +289,7 @@ struct TurnState {
     clean_shot: Option<ShotPlan>,
     checked: Option<IVec2>,
     settle_ticks: u32,
+    blocked_ticks: u32,
     safety_replans: u32,
     fatal_replans: u32,
     turning: u32,
@@ -388,6 +390,10 @@ fn heading_buttons((dx, dy): (i32, i32)) -> Buttons {
         | pressed(dy > 0, Buttons::DOWN)
 }
 
+fn last_shot_step(plan: &ShotPlan) -> u32 {
+    2 * u32::from(plan.weapon.spec().shots).saturating_sub(1)
+}
+
 fn fire_input(plan: &ShotPlan, step: u32) -> TickInput {
     let spec = plan.weapon.spec();
     if spec.aiming.charges() {
@@ -397,7 +403,7 @@ fn fire_input(plan: &ShotPlan, step: u32) -> TickInput {
             TickInput::default()
         };
     }
-    let last_step = 2 * u32::from(spec.shots).saturating_sub(1);
+    let last_step = last_shot_step(plan);
     if step > last_step + 1 {
         return command_input(Command::SkipTurn);
     }
@@ -674,9 +680,16 @@ impl Bot {
             return TickInput::default();
         }
         let from = unit.center();
-        if self.turn.checked != Some(from) {
+        let salvo = shot.weapon.spec().shots > 1;
+        let due = salvo && self.next_shot_is_due(game, &shot);
+        if due || self.turn.checked != Some(from) {
             if !shot_is_safe(game, &shot) {
-                return self.abort_unsafe_shot(game);
+                if !salvo || self.turn.blocked_ticks >= SALVO_PATIENCE_TICKS {
+                    return self.abort_unsafe_shot(game);
+                }
+                self.turn.blocked_ticks += 1;
+                self.turn.judgement = None;
+                return TickInput::default();
             }
             self.turn.checked = Some(from);
         }
@@ -701,6 +714,7 @@ impl Bot {
             }
         }
         self.state = BotState::Fire;
+        self.turn.blocked_ticks = 0;
         let input = self.fire(&shot);
         if let Some(swing) = shot.swing {
             self.turn.grappled = true;
@@ -1090,6 +1104,18 @@ impl Bot {
             self.turn.plan = self.choose(game, plans);
         }
         self.turn.planned = true;
+    }
+
+    fn next_shot_is_due(&self, game: &Game, shot: &ShotPlan) -> bool {
+        let step = self.turn.fire_step;
+        if step == 0 {
+            return self
+                .turn
+                .judgement
+                .as_ref()
+                .is_none_or(|judgement| game.tick() >= judgement.fire_at);
+        }
+        step <= last_shot_step(shot) && step.is_multiple_of(2)
     }
 
     fn fire(&mut self, plan: &ShotPlan) -> TickInput {

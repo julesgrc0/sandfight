@@ -1,7 +1,7 @@
 use crate::bot::{
     Bot, BotLevel, BotState, FORECAST_MAX_DELAY_TICKS, FORECAST_STEPS_PER_TICK, MAX_SIM_TICKS,
-    PLAN_OVERRUN_TICKS, ShotPlan, TURN_PATIENCE_TICKS, TurnPlan, extended_delay,
-    simulated_ticks_last_plan,
+    PLAN_OVERRUN_TICKS, SALVO_PATIENCE_TICKS, ShotPlan, TURN_PATIENCE_TICKS, TurnPlan,
+    extended_delay, simulated_ticks_last_plan,
 };
 use crate::bot_forecast::FORECAST_MAX_TICKS;
 use crate::bot_memory::{BASE_PRIORITY, Memory, TRACKED_PLAYERS};
@@ -432,7 +432,7 @@ fn bot_repositions_when_no_shot_is_safe() {
                 x: 170,
                 y: FLOOR - 12,
             },
-            IVec2 { x: 325, y: 0 },
+            IVec2 { x: 330, y: 0 },
             basic_ammo(),
             100,
         );
@@ -1879,6 +1879,111 @@ fn a_lifted_bot_checks_its_shot_again() {
             assert_eq!(duel.hp(subject), before, "{level:?} {seed}");
         }
     }
+}
+
+struct Salvo {
+    before: usize,
+    during: usize,
+    after: usize,
+    lost: i32,
+    ended: bool,
+}
+
+fn play_blocked_salvo(first: usize, blocked_ticks: u32) -> Salvo {
+    let mut duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 290, y: 0 },
+        ammo_of(&[(WeaponKind::Rifle, -1)]),
+        200,
+    );
+    let subject = duel.subject;
+    let start = duel.hp(subject);
+    let mut bot = Bot::new(subject, BotLevel::Fort, 1).with_personality(Personality::Artilleur);
+    let turn = duel.game.turns_played();
+    let mut salvo = Salvo {
+        before: 0,
+        during: 0,
+        after: 0,
+        lost: 0,
+        ended: false,
+    };
+    let mut clear_world = None;
+    let mut waited = 0;
+    duel.game.drain_events();
+    for _ in 0..TURN_LIMIT {
+        if duel.game.turns_played() != turn {
+            salvo.ended = true;
+            break;
+        }
+        let ready = bot.state() == BotState::Aim || bot.state() == BotState::Fire;
+        if waited == 0 && salvo.before == first && ready {
+            clear_world = Some(duel.game.world.clone());
+            let unit = &duel.game.units[usize::from(duel.game.active_unit().expect("active"))];
+            let rect = unit.rect();
+            let near = unit.center().x + unit.facing.sign() * (UNIT_WIDTH / 2 + 2);
+            let wall = IRect::new(near, rect.min_y - 8, near + 1, rect.max_y);
+            fill(duel.game.world_mut(), wall, Material::Rock);
+            waited = 1;
+        }
+        let blocked = clear_world.is_some();
+        let input = match duel.game.active_player() {
+            Some(player) if player == subject => bot.input(&duel.game),
+            _ => TickInput::default(),
+        };
+        duel.game.step(&input);
+        let shots = duel
+            .game
+            .drain_events()
+            .iter()
+            .filter(|event| matches!(event, GameEvent::WeaponFired { .. }))
+            .count();
+        if blocked {
+            salvo.during += shots;
+        } else if waited == 0 {
+            salvo.before += shots;
+        } else {
+            salvo.after += shots;
+        }
+        if blocked {
+            waited += 1;
+        }
+        if waited > blocked_ticks
+            && let Some(world) = clear_world.take()
+        {
+            duel.game.world = world;
+        }
+    }
+    salvo.lost = start - duel.hp(subject);
+    salvo
+}
+
+#[test]
+fn a_salvo_waits_for_debris_to_clear() {
+    let shots = usize::from(WeaponKind::Rifle.spec().shots);
+    let cleared = play_blocked_salvo(1, SALVO_PATIENCE_TICKS / 2);
+    assert_eq!(cleared.before, 1);
+    assert_eq!(cleared.during, 0);
+    assert_eq!(cleared.after, shots - 1);
+    assert_eq!(cleared.lost, 0);
+    assert!(cleared.ended);
+}
+
+#[test]
+fn a_salvo_that_stays_blocked_ends_the_turn() {
+    let blocked = play_blocked_salvo(1, TURN_LIMIT);
+    assert_eq!(blocked.before, 1);
+    assert_eq!(blocked.during, 0);
+    assert_eq!(blocked.lost, 0);
+    assert!(blocked.ended);
+}
+
+#[test]
+fn a_salvo_blocked_before_its_first_shot_is_not_fired() {
+    let blocked = play_blocked_salvo(0, TURN_LIMIT);
+    assert_eq!(blocked.before, 0);
+    assert_eq!(blocked.lost, 0);
+    assert!(blocked.ended);
 }
 
 #[test]
