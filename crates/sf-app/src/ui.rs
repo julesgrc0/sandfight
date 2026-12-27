@@ -16,7 +16,7 @@ use crate::menu_plan::{
     result_items, titled_items,
 };
 use crate::nav::{Dir, NavInput, NavState, ScrollWindow, Zone};
-use crate::online::CONNECT_HINT_TEXT;
+use crate::online::{CONNECT_HINT_TEXT, NEARBY_HINT_TEXT};
 use crate::reveal::Reveal;
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset};
@@ -39,6 +39,8 @@ use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
 
 mod lesson;
+#[cfg(not(target_os = "emscripten"))]
+mod nearby;
 mod setup;
 mod skins;
 mod tutorial;
@@ -48,12 +50,16 @@ const TIMELY_BAR: u32 = 0x338ced;
 const LATE_BAR: u32 = 0xdc3c3d;
 
 pub use lesson::{BarAction, BarView};
+#[cfg(not(target_os = "emscripten"))]
+pub use nearby::{NearbyListAction, NearbyListView};
 pub use setup::{LobbyView, SetupView};
 use skins::SeatRow;
 pub use skins::{SkinAction, SkinView};
 pub use tutorial::{ELEMENTS_TAB, MarkView, PanelView, TutorialAction, TutorialView, WEAPONS_TAB};
 
 const SLIDER_GAP: i32 = 2;
+const TITLE_ICON: i32 = 16;
+const TITLE_ICON_GAP: i32 = 8;
 const FOCUS_THICKNESS: f32 = 2.0;
 const TOP_COUNTS: usize = 3;
 const LABEL_BRUSH: &str = "Pinceau";
@@ -1076,6 +1082,29 @@ impl UiResources {
         title: (&str, Rgba),
         items: &[MenuButton],
     ) -> Option<usize> {
+        self.draw_headed(d, screen, scale, (title.0, title.1, None), items)
+    }
+
+    pub fn draw_marked(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        title: (&str, Icon),
+        items: &[MenuButton],
+    ) -> Option<usize> {
+        let heading = (title.0, theme().accent, Some(title.1));
+        self.draw_headed(d, screen, scale, heading, items)
+    }
+
+    fn draw_headed(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        title: (&str, Rgba, Option<Icon>),
+        items: &[MenuButton],
+    ) -> Option<usize> {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
         let mut plan = self.menu_plan(screen, &metrics, &titled_items(items.len()));
@@ -1084,6 +1113,17 @@ impl UiResources {
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title_rect = plan.take().cell(&metrics, 1, 0, 1);
         self.draw_title(d, title.0, &title_rect, scale * 2, title.1);
+        if let Some(icon) = title.2 {
+            let side = TITLE_ICON * scale * 2;
+            let text = self.text_width(title.0, scale * 2);
+            let mark = ViewRect {
+                x: title_rect.x + (title_rect.w - text) / 2 - side - TITLE_ICON_GAP * scale,
+                y: title_rect.y + (title_rect.h - side) / 2,
+                w: side,
+                h: side,
+            };
+            self.draw_glyph(d, &mark, icon, title.1, scale * 2);
+        }
         let mut clicked = None;
         for (index, button) in items.iter().enumerate() {
             plan.set_rise(self.begin_row(d, index + 1, scale));
@@ -1328,6 +1368,7 @@ pub enum ClientLobbyAction {
 pub struct ClientLobbyView<'a> {
     pub connecting: bool,
     pub slow: bool,
+    pub nearby: bool,
     pub rows: &'a [(String, bool)],
     pub first_row: usize,
     pub dragged: bool,
@@ -1473,7 +1514,12 @@ impl UiResources {
             self.draw_centered(d, "Connexion...", &status, scale, colors.text);
             let hint = plan.take().cell(&metrics, 1, 0, 1);
             if view.slow {
-                self.draw_centered(d, CONNECT_HINT_TEXT, &hint, scale, colors.text_dim);
+                let text = if view.nearby {
+                    NEARBY_HINT_TEXT
+                } else {
+                    CONNECT_HINT_TEXT
+                };
+                self.draw_centered(d, text, &hint, scale, colors.text_dim);
             }
         } else {
             let players = plan.take().cell(&metrics, 1, 0, 1);

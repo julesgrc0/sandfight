@@ -57,6 +57,7 @@ pub struct HostSession<T: Transport> {
     next_count_ms: u64,
     departed: Vec<u8>,
     chat: Vec<(u8, String)>,
+    failure: Option<String>,
 }
 
 impl<T: Transport> HostSession<T> {
@@ -92,6 +93,7 @@ impl<T: Transport> HostSession<T> {
             next_count_ms: 0,
             departed: Vec::new(),
             chat: Vec::new(),
+            failure: None,
         }
     }
 
@@ -365,6 +367,10 @@ impl<T: Transport> HostSession<T> {
 
     pub fn round_trip_ms(&self, peer: PeerId) -> Option<u32> {
         self.round_trips.get(&peer).copied()
+    }
+
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
     }
 
     pub fn players(&self) -> &[LobbyPlayer] {
@@ -683,7 +689,10 @@ impl<T: Transport> HostSession<T> {
                     }
                 }
             }
-            TransportEvent::Failed(reason) => log::warn!("transport en échec: {reason}"),
+            TransportEvent::Failed(reason) => {
+                log::warn!("transport en échec: {reason}");
+                self.failure = Some(reason);
+            }
         }
     }
 

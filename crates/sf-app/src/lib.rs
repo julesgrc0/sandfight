@@ -61,6 +61,8 @@ pub mod menu_plan;
 pub mod mission_framing;
 pub mod mission_layout;
 pub mod nav;
+#[cfg(not(target_os = "emscripten"))]
+pub mod nearby;
 pub mod net_backend;
 pub mod online;
 pub mod pad_needs;

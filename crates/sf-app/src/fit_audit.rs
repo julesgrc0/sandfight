@@ -14,7 +14,9 @@ use crate::map_preview::fitted;
 use crate::menu_plan::{MENU_WIDTH, MenuMetrics, MenuPlan, join_code_row, join_items};
 use crate::mission_framing::{TextMetrics, panel_content};
 use crate::mission_layout::{counter_text, end_card, iconed_room, mission_panel, title_scale};
-use crate::online::CONNECT_HINT_TEXT;
+use crate::online::{
+    CONNECT_HINT_TEXT, NEARBY_HINT_TEXT, OTHER_VERSION, SEARCHING, VISIBLE_NEARBY,
+};
 use crate::safe_layout::{NOTCHES, SafeScreen};
 use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, menu_items, play_items};
 use crate::settings::Settings;
@@ -25,7 +27,8 @@ use crate::setup::{
 };
 use crate::setup_layout::{
     Adornments, FieldList, SWITCH_WIDTH, SetupContent, SetupLayout, TEST_SCREENS, choice_width,
-    icons_fit, list_adornments, popup_layout, row_parts, seat_parts, setup_layout,
+    icons_fit, incompatible_parts, list_adornments, popup_layout, row_parts, seat_parts,
+    setup_layout,
 };
 use crate::skin_screen::{SHUFFLE_LABEL, icon_side_label, option_captions, skin_layout};
 use crate::tutorial::{MISSIONS, end_content, lesson_end_content, lessons};
@@ -186,9 +189,21 @@ fn every_static_label_fits_its_box() {
         "Connexion...",
         "En attente de l'hôte",
         CONNECT_HINT_TEXT,
+        NEARBY_HINT_TEXT,
+        "À proximité",
+        SEARCHING,
     ] {
         audit.check("lobby", text, cell, button_height);
     }
+    let row = Rect {
+        x: 0,
+        y: 0,
+        w: cell,
+        h: button_height,
+    };
+    let (name, reason) = incompatible_parts(&row, audit.width(OTHER_VERSION), scale);
+    audit.check("nearby", OTHER_VERSION, reason.w, reason.h);
+    audit.check("nearby", "Joueur", name.w, name.h);
     let gap = metrics.gap() * scale;
     audit.check_hint("hint", MISSING_CODE_HINT, (cell - gap) / 2, button_height);
     let row = (cell, button_height);
@@ -712,6 +727,11 @@ impl Audit {
             self.check(what, text, legend.w, legend.h);
         }
         if lobby.is_some() {
+            let nearby = layout.clone().without_copy_link();
+            let looks = nearby.people.expect("people").skin.expect("skin");
+            self.face(metrics, what, "Apparence", &looks, true);
+            let code = people.code.expect("code");
+            self.check(what, VISIBLE_NEARBY, code.w, code.h);
             for label in ["Copier le lien", "Lien copié"] {
                 let copy = people.copy.expect("copy");
                 self.face(metrics, what, label, &copy, false);

@@ -28,6 +28,7 @@ pub enum Icon {
     VolumeOff,
     Wifi,
     WifiOff,
+    Bluetooth,
     Globe,
     Server,
     Crown,
@@ -85,7 +86,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub const ALL: [Icon; 75] = [
+    pub const ALL: [Icon; 76] = [
         Icon::Play,
         Icon::Pause,
         Icon::Settings,
@@ -107,6 +108,7 @@ impl Icon {
         Icon::VolumeOff,
         Icon::Wifi,
         Icon::WifiOff,
+        Icon::Bluetooth,
         Icon::Globe,
         Icon::Server,
         Icon::Crown,
@@ -186,6 +188,7 @@ impl Icon {
             Icon::VolumeOff => "volume-x",
             Icon::Wifi => "wifi",
             Icon::WifiOff => "wifi-off",
+            Icon::Bluetooth => "bluetooth",
             Icon::Globe => "globe",
             Icon::Server => "server",
             Icon::Crown => "crown",

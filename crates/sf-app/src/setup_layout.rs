@@ -187,6 +187,23 @@ pub struct SetupLayout {
 }
 
 impl SetupLayout {
+    pub fn without_copy_link(mut self) -> SetupLayout {
+        if let Some(people) = &mut self.people
+            && let Some(copy) = people.copy.take()
+            && let Some(skin) = people.skin
+        {
+            people.skin = Some(if copy.y == skin.y {
+                Rect {
+                    w: skin.x + skin.w - copy.x,
+                    ..copy
+                }
+            } else {
+                copy
+            });
+        }
+        self
+    }
+
     pub fn shifted(self, dx: i32, dy: i32) -> SetupLayout {
         let moved = |rect: Rect| rect.shifted(dx, dy);
         SetupLayout {
@@ -744,6 +761,30 @@ pub fn setup_layout(size: (i32, i32), metrics: MenuMetrics, content: &SetupConte
 pub fn client_names(mut plan: MenuPlan, metrics: &MenuMetrics, players: usize) -> FieldList {
     plan.take();
     plan.take();
+    name_list(plan, metrics, players)
+}
+
+pub fn nearby_names(mut plan: MenuPlan, metrics: &MenuMetrics, places: usize) -> FieldList {
+    plan.take();
+    name_list(plan, metrics, places)
+}
+
+pub fn incompatible_parts(rect: &Rect, reason_width: i32, scale: i32) -> (Rect, Rect) {
+    let pad = INNER_PAD * scale;
+    let reason = Rect {
+        x: rect.x + rect.w - pad - reason_width,
+        w: reason_width,
+        ..*rect
+    };
+    let name = Rect {
+        x: rect.x + pad,
+        w: (reason.x - rect.x - 2 * pad).max(0),
+        ..*rect
+    };
+    (name, reason)
+}
+
+fn name_list(mut plan: MenuPlan, metrics: &MenuMetrics, players: usize) -> FieldList {
     let shown = players.clamp(1, SHOWN_NAMES);
     let cells: Vec<Rect> = (0..shown)
         .map(|_| plan.take().cell(metrics, 1, 0, 1))
@@ -970,7 +1011,7 @@ mod tests {
     use super::*;
     use crate::layout::ui_scale;
     use crate::map_preview::{fitted, shown_columns};
-    use crate::menu_plan::client_items;
+    use crate::menu_plan::{client_items, nearby_items};
     use sf_game::MapSize;
 
     fn metrics_of(screen: (i32, i32), coarse: bool) -> MenuMetrics {
@@ -1186,6 +1227,45 @@ mod tests {
         let few = MenuPlan::new((667, 375), &metrics, &client_items(3, false));
         let list = client_names(few, &metrics, 3);
         assert_eq!((list.visible, list.bar), (3, None));
+    }
+
+    #[test]
+    fn a_nearby_room_gives_the_copy_link_room_to_the_looks_button() {
+        for case in cases() {
+            let layout = case.layout.clone().without_copy_link();
+            let (Some(before), Some(after)) = (&case.layout.people, &layout.people) else {
+                continue;
+            };
+            assert_eq!(after.copy, None, "{}", case.name());
+            let (Some(copy), Some(skin)) = (before.copy, before.skin) else {
+                assert_eq!(before, after, "{}", case.name());
+                continue;
+            };
+            let merged = after.skin.unwrap();
+            assert_eq!((merged.x, merged.y), (copy.x, copy.y), "{}", case.name());
+            assert_eq!(
+                merged.x + merged.w,
+                skin.x.max(copy.x) + skin.w,
+                "{}",
+                case.name()
+            );
+        }
+    }
+
+    #[test]
+    fn the_nearby_list_shows_four_games_and_scrolls_beyond() {
+        for (screen, coarse) in TEST_SCREENS {
+            let metrics = metrics_of(screen, coarse);
+            for (places, visible) in [(0, 1), (1, 1), (8, 4)] {
+                let plan = MenuPlan::new(screen, &metrics, &nearby_items(places));
+                let list = nearby_names(plan, &metrics, places);
+                assert_eq!(list.rows.len(), places, "{screen:?}");
+                if places > 0 {
+                    assert_eq!(list.visible, visible, "{screen:?} {places}");
+                }
+                assert_eq!(list.bar.is_some(), places > 4, "{screen:?} {places}");
+            }
+        }
     }
 
     #[test]

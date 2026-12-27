@@ -1,5 +1,6 @@
 use super::*;
 use crate::map_preview::{SKY, fitted};
+use crate::online::{Invite, VISIBLE_NEARBY};
 use crate::setup::{SetupField, offers_add_seat};
 use crate::setup_layout::{
     Adornments, FieldList, MapPanel, PeoplePanel, RulesPanel, SWITCH_WIDTH, SetupLayout,
@@ -17,7 +18,7 @@ const DRAW_TEXT: &str = "À vous de dessiner";
 const WHITE: Rgba = Rgba::hex(0xffffff);
 
 pub struct LobbyView<'a> {
-    pub code: &'a str,
+    pub invite: &'a Invite,
     pub rows: &'a [(String, bool)],
     pub can_start: bool,
     pub copied: bool,
@@ -347,7 +348,14 @@ impl UiResources {
             if tabbed {
                 self.draw_card(d, code);
             }
-            self.draw_title(d, lobby.code, code, scale * 2, colors.accent);
+            match lobby.invite {
+                Invite::Code(room) => {
+                    self.draw_title(d, room.as_str(), code, scale * 2, colors.accent);
+                }
+                Invite::Nearby => {
+                    self.draw_title(d, VISIBLE_NEARBY, code, scale, colors.accent);
+                }
+            }
         }
         if let Some(copy) = &panel.copy {
             let label = if lobby.copied {

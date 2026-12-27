@@ -306,6 +306,17 @@ pub fn client_items(players: usize, connecting: bool) -> Vec<Item> {
     items
 }
 
+pub fn nearby_items(places: usize) -> Vec<Item> {
+    let mut items = vec![Item::Label];
+    items.extend(std::iter::repeat_n(
+        Item::Button,
+        places.clamp(1, SHOWN_NAMES),
+    ));
+    items.push(Item::Button);
+    items.push(Item::Button);
+    items
+}
+
 pub fn titled_items(buttons: usize) -> Vec<Item> {
     let mut items = vec![Item::Big];
     items.extend(std::iter::repeat_n(Item::Button, buttons));
@@ -350,6 +361,9 @@ mod tests {
         }
         check(screen, metrics, &client_items(0, true));
         check(screen, metrics, &join_items());
+        for places in [0, 1, 8] {
+            check(screen, metrics, &nearby_items(places));
+        }
         for lines in [0, 2, 4, 8] {
             check(screen, metrics, &result_items(lines));
         }

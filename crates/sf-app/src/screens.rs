@@ -31,6 +31,7 @@ pub enum Screen {
     DevChat,
     HostLobby,
     JoinForm,
+    NearbyList,
     ClientLobby,
     Failed(String),
     Paused(Box<Screen>),
@@ -62,6 +63,7 @@ pub enum ScreenEvent {
     StartLocal,
     StartOnline,
     JoinOnline,
+    BrowseNearby,
     OnlineBuild,
     Failed(String),
     BuildDone,
@@ -173,6 +175,7 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::PlayMenu, ScreenEvent::Back) => Some(Screen::Menu),
         (Screen::OnlineMenu, ScreenEvent::Menu(MenuItem::Host)) => Some(Screen::HostLobby),
         (Screen::OnlineMenu, ScreenEvent::Menu(MenuItem::Join)) => Some(Screen::JoinForm),
+        (Screen::OnlineMenu, ScreenEvent::BrowseNearby) => Some(Screen::NearbyList),
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Settings)) => {
             Some(Screen::Settings(Box::new(Screen::Menu)))
         }
@@ -181,16 +184,23 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         }
         (Screen::Settings(previous), ScreenEvent::Back) => Some((**previous).clone()),
         (
-            Screen::LocalSetup | Screen::HostLobby | Screen::JoinForm | Screen::ClientLobby,
+            Screen::LocalSetup
+            | Screen::HostLobby
+            | Screen::JoinForm
+            | Screen::NearbyList
+            | Screen::ClientLobby,
             ScreenEvent::OpenSkins(target),
         ) => Some(Screen::Skins(*target, Box::new(current.clone()))),
         (Screen::Skins(_, origin), ScreenEvent::Back) => Some((**origin).clone()),
-        (Screen::HostLobby | Screen::JoinForm | Screen::ClientLobby, ScreenEvent::Back) => {
-            Some(Screen::OnlineMenu)
-        }
+        (
+            Screen::HostLobby | Screen::JoinForm | Screen::NearbyList | Screen::ClientLobby,
+            ScreenEvent::Back,
+        ) => Some(Screen::OnlineMenu),
         (Screen::LocalSetup | Screen::OnlineMenu, ScreenEvent::Back) => Some(Screen::PlayMenu),
         (Screen::Failed(_), ScreenEvent::Back) => Some(Screen::OnlineMenu),
-        (Screen::JoinForm, ScreenEvent::JoinOnline) => Some(Screen::ClientLobby),
+        (Screen::JoinForm | Screen::NearbyList, ScreenEvent::JoinOnline) => {
+            Some(Screen::ClientLobby)
+        }
         (Screen::HostLobby, ScreenEvent::StartOnline) => Some(Screen::Build),
         (Screen::ClientLobby, ScreenEvent::OnlineBuild) => Some(Screen::Build),
         (Screen::Menu | Screen::OnlineMenu | Screen::Failed(_), ScreenEvent::Failed(_)) => None,
@@ -382,6 +392,39 @@ mod tests {
             None
         );
         assert_eq!(go(Screen::Menu, ScreenEvent::JoinOnline), None);
+    }
+
+    #[test]
+    fn nearby_screen_transitions() {
+        assert_eq!(
+            go(Screen::OnlineMenu, ScreenEvent::BrowseNearby),
+            Some(Screen::NearbyList)
+        );
+        assert_eq!(go(Screen::Menu, ScreenEvent::BrowseNearby), None);
+        assert_eq!(
+            go(Screen::NearbyList, ScreenEvent::Back),
+            Some(Screen::OnlineMenu)
+        );
+        assert_eq!(
+            go(Screen::NearbyList, ScreenEvent::JoinOnline),
+            Some(Screen::ClientLobby)
+        );
+        let editor = Screen::Skins(SkinTarget::Online, Box::new(Screen::NearbyList));
+        assert_eq!(
+            go(
+                Screen::NearbyList,
+                ScreenEvent::OpenSkins(SkinTarget::Online)
+            ),
+            Some(editor.clone())
+        );
+        assert_eq!(go(editor, ScreenEvent::Back), Some(Screen::NearbyList));
+        assert_eq!(
+            go(
+                Screen::NearbyList,
+                ScreenEvent::Failed("Bluetooth indisponible".to_string())
+            ),
+            Some(Screen::Failed("Bluetooth indisponible".to_string()))
+        );
     }
 
     #[test]
