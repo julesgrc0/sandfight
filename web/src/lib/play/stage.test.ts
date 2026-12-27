@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { keyboardOnly, lockLandscape, stageScale, stageSize } from './stage';
+import { keyboardOnly, lockLandscape, stageScale, stageSize, visiblePage } from './stage';
 
 describe('stageScale', () => {
 	const phone = { width: 390, height: 844 };
@@ -103,5 +103,36 @@ describe('lockLandscape', () => {
 		const lock = vi.fn(() => Promise.reject(new Error('refused')));
 		await expect(lockLandscape({ lock })).resolves.toBe(false);
 		expect(lock).toHaveBeenCalledOnce();
+	});
+});
+
+describe('visiblePage', () => {
+	const page = { width: 390, height: 844 };
+
+	it('keeps the page without a visual viewport', () => {
+		expect(visiblePage(page, null)).toEqual(page);
+		expect(visiblePage(page, undefined)).toEqual(page);
+	});
+
+	it('stops at the browser bar', () => {
+		expect(visiblePage(page, { width: 390, height: 760.6, scale: 1 })).toEqual({
+			width: 390,
+			height: 760
+		});
+	});
+
+	it('keeps the page under a zoom', () => {
+		expect(visiblePage(page, { width: 195, height: 422, scale: 2 })).toEqual(page);
+	});
+
+	it('never grows past the page', () => {
+		expect(visiblePage(page, { width: 500, height: 900, scale: 1 })).toEqual(page);
+	});
+
+	it.each([
+		{ width: 390, height: 400 },
+		{ width: 190, height: 844 }
+	])('keeps the page when less than half of it is seen %o', (view) => {
+		expect(visiblePage(page, { ...view, scale: 1 })).toEqual(page);
 	});
 });
