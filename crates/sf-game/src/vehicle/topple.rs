@@ -67,8 +67,13 @@ fn carries(from: Material, to: Material) -> bool {
 
 fn connected(world: &World, tank: IRect, direction: i32, foot: &Foot) -> Option<Vec<IVec2>> {
     let front = front_column(tank, direction);
-    let mut seen: BTreeSet<(i32, i32)> = foot.seeds.iter().map(|cell| (cell.x, cell.y)).collect();
-    let mut open: Vec<(i32, i32)> = seen.iter().copied().collect();
+    let mut seen = BTreeSet::new();
+    let mut open = Vec::new();
+    for seed in &foot.seeds {
+        if seen.insert((seed.x, seed.y)) {
+            open.push((seed.x, seed.y));
+        }
+    }
     while let Some((x, y)) = open.pop() {
         let from = world.material(x, y);
         for (nx, ny) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (x + dx, y + dy))) {
@@ -142,7 +147,7 @@ impl Game {
                 (IVec2 { x, y }, cell)
             })
             .collect();
-        laid.sort_by_key(|&(at, _)| (at.x, -at.y));
+        laid.sort_unstable_by_key(|&(at, _)| (at.x, -at.y));
         for (mut at, cell) in laid {
             if !self.vacant(at, cell.mat, &taken) {
                 continue;
