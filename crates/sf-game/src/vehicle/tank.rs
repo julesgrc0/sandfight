@@ -69,6 +69,7 @@ impl Game {
             return;
         };
         if self.vehicles[index].kind != VehicleKind::Tank {
+            self.take_off_on_demand(index, buttons);
             return;
         }
         self.aim_barrel(index, buttons);
@@ -137,22 +138,7 @@ impl Game {
     }
 
     fn crush(&mut self, vehicle: u8, by: Option<u8>, unit: u8) {
-        let victim = &mut self.units[usize::from(unit)];
-        if victim.shielded {
-            self.events.push(GameEvent::ShieldHit { unit });
-        } else {
-            victim.last_attacker = by;
-            let died = victim.apply_damage(CRUSH_DAMAGE);
-            self.events.push(GameEvent::UnitDamaged {
-                unit,
-                amount: CRUSH_DAMAGE,
-                by,
-            });
-            self.events.push(GameEvent::UnitCrushed { vehicle, unit });
-            if died {
-                self.events.push(GameEvent::UnitDied { unit, by });
-            }
-        }
+        self.squash(vehicle, by, unit, CRUSH_DAMAGE);
         if self.phase == Phase::Action {
             self.shot_fired = true;
             self.shots_left = 0;

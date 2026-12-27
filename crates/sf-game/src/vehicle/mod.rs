@@ -1,3 +1,4 @@
+mod helicopter;
 pub(crate) mod tank;
 mod topple;
 
@@ -7,12 +8,12 @@ use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::{Game, Phase};
 use crate::input::Buttons;
 use crate::tuning::{
-    BARREL_LENGTH, EJECT_VELOCITY, GRAVITY, HAZARD_INTERVAL_TICKS, HELICOPTER_HEIGHT,
-    HELICOPTER_WIDTH, LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES, PARACHUTE_FALL_SPEED,
-    TANK_AIM_MAX, TANK_AIM_MIN, TANK_HEIGHT, TANK_WIDTH, TURRET_ROW, UNIT_HEIGHT, UNIT_WIDTH,
-    VEHICLE_CORROSION_DAMAGE, VEHICLE_DROP_ODDS, VEHICLE_DROWN_DAMAGE, VEHICLE_HP,
-    VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES, WRECK_DAMAGE, WRECK_KNOCKBACK,
-    WRECK_RADIUS,
+    BARREL_LENGTH, BULLET_TICKS, EJECT_VELOCITY, GRAVITY, HAZARD_INTERVAL_TICKS, HELICOPTER_HEIGHT,
+    HELICOPTER_ROUNDS, HELICOPTER_WIDTH, LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES,
+    PARACHUTE_FALL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_HEIGHT, TANK_TICKS_PER_CELL, TANK_WIDTH,
+    TURRET_ROW, UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_CORROSION_DAMAGE, VEHICLE_DROP_ODDS,
+    VEHICLE_DROWN_DAMAGE, VEHICLE_HP, VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES,
+    WRECK_DAMAGE, WRECK_KNOCKBACK, WRECK_RADIUS,
 };
 use crate::unit::{Facing, Motion};
 use serde::{Deserialize, Serialize};
@@ -128,9 +129,21 @@ pub(crate) fn obstructed(world: &World, rect: IRect, kind: VehicleKind) -> bool 
     }
 }
 
-fn supported(world: &World, rect: IRect, kind: VehicleKind) -> bool {
+fn afloat(world: &World, row: IRect) -> bool {
+    half_filled(world, row, |material| material == Material::Water)
+}
+
+pub(crate) fn supported(world: &World, rect: IRect, kind: VehicleKind) -> bool {
     let row = rect.max_y + 1;
-    row >= world.height() || obstructed(world, IRect::new(rect.min_x, row, rect.max_x, row), kind)
+    let beneath = IRect::new(rect.min_x, row, rect.max_x, row);
+    row >= world.height()
+        || obstructed(world, beneath, kind)
+        || (kind == VehicleKind::Helicopter && afloat(world, beneath))
+}
+
+fn bobs_up(world: &World, rect: IRect, kind: VehicleKind) -> bool {
+    let keel = IRect::new(rect.min_x, rect.max_y, rect.max_x, rect.max_y);
+    kind == VehicleKind::Helicopter && rect.min_y > 0 && afloat(world, keel)
 }
 
 fn crush_leaves(world: &mut World, rect: IRect) {
@@ -172,7 +185,10 @@ impl Vehicle {
     }
 
     fn fall(&mut self, world: &World) {
-        if obstructed(world, self.rect(), self.kind) && self.rect().min_y > 0 {
+        let buried = obstructed(world, self.rect(), self.kind) && self.rect().min_y > 0;
+        if buried
+            || (self.motion == VehicleMotion::Grounded && bobs_up(world, self.rect(), self.kind))
+        {
             self.pos.y -= Fx::from_int(1);
             self.vel = FxVec2::ZERO;
             return;
@@ -242,7 +258,7 @@ impl Game {
         let rect = unit.rect();
         self.vehicles
             .iter()
-            .filter(|vehicle| vehicle.motion == VehicleMotion::Grounded)
+            .filter(|vehicle| vehicle.motion == VehicleMotion::Grounded && vehicle.hp > 0)
             .map(|vehicle| (gap(rect, vehicle.rect()), vehicle))
             .filter(|&(gap, _)| gap <= VEHICLE_REACH)
             .min_by_key(|&(gap, vehicle)| (gap, vehicle.id))
@@ -300,6 +316,9 @@ impl Game {
             vehicle: target,
             unit: id,
         });
+        if self.vehicles[vehicle].kind == VehicleKind::Helicopter {
+            self.take_off(vehicle);
+        }
         true
     }
 
@@ -386,8 +405,8 @@ impl Game {
     }
 
     pub(crate) fn release_dead_drivers(&mut self) {
-        for vehicle in &mut self.vehicles {
-            let Some(unit) = vehicle
+        for index in 0..self.vehicles.len() {
+            let Some(unit) = self.vehicles[index]
                 .driver
                 .and_then(|id| self.units.get_mut(usize::from(id)))
             else {
@@ -395,7 +414,8 @@ impl Game {
             };
             if !unit.alive {
                 unit.motion = Motion::Airborne;
-                vehicle.driver = None;
+                self.vehicles[index].driver = None;
+                self.end_flight(index);
             }
         }
     }
@@ -454,7 +474,14 @@ impl Game {
         self.release_dead_drivers();
         for index in 0..self.vehicles.len() {
             let from = self.vehicles[index].pos.floor();
-            self.vehicles[index].fall(&self.world);
+            match self.vehicles[index].motion {
+                VehicleMotion::Landing => self.land(index),
+                VehicleMotion::Flying => {
+                    self.vehicles[index].fall(&self.world);
+                    self.fly(index, buttons);
+                }
+                _ => self.vehicles[index].fall(&self.world),
+            }
             let steered = self.steered(&self.vehicles[index]);
             if steered {
                 self.drive_tank(index, buttons);
@@ -463,8 +490,9 @@ impl Game {
             if moved && self.vehicles[index].kind == VehicleKind::Tank {
                 crush_leaves(&mut self.world, self.vehicles[index].rect());
             }
-            let rolled = steered && moved;
-            self.run_over(index, rolled);
+            if self.vehicles[index].kind == VehicleKind::Tank {
+                self.run_over(index, steered && moved);
+            }
             self.corrode(index);
         }
         self.seat_drivers();
@@ -491,6 +519,36 @@ impl Game {
             if hit(self.vehicles[index].rect()) {
                 self.damage_vehicle(index, amount);
             }
+        }
+    }
+
+    pub(crate) fn strike_vehicles_but(
+        &mut self,
+        gunner: u8,
+        amount: i32,
+        hit: impl Fn(IRect) -> bool,
+    ) {
+        for index in 0..self.vehicles.len() {
+            let vehicle = &self.vehicles[index];
+            if vehicle.driver != Some(gunner) && hit(vehicle.rect()) {
+                self.damage_vehicle(index, amount);
+            }
+        }
+    }
+
+    pub(crate) fn squash(&mut self, vehicle: u8, by: Option<u8>, unit: u8, amount: i32) {
+        let victim = &mut self.units[usize::from(unit)];
+        if victim.shielded {
+            self.events.push(GameEvent::ShieldHit { unit });
+            return;
+        }
+        victim.last_attacker = by;
+        let died = victim.apply_damage(amount);
+        self.events
+            .push(GameEvent::UnitDamaged { unit, amount, by });
+        self.events.push(GameEvent::UnitCrushed { vehicle, unit });
+        if died {
+            self.events.push(GameEvent::UnitDied { unit, by });
         }
     }
 
@@ -522,18 +580,66 @@ impl Game {
         }
     }
 
+    fn aloft(&self, vehicle: &Vehicle) -> bool {
+        vehicle.kind == VehicleKind::Helicopter
+            && !supported(&self.world, vehicle.rect(), vehicle.kind)
+    }
+
+    fn eject_pilot_of(&mut self, index: usize) {
+        let spot = seat(&self.vehicles[index]);
+        let vehicle = &mut self.vehicles[index];
+        let id = vehicle.id;
+        if let Some(unit) = vehicle.driver.take().map(usize::from) {
+            self.step_out(unit, spot, FxVec2::ZERO);
+            self.events.push(GameEvent::UnitEjected {
+                vehicle: id,
+                unit: self.units[unit].id,
+            });
+        }
+    }
+
+    fn abort_flight(&mut self, index: usize) {
+        let vehicle = &mut self.vehicles[index];
+        if vehicle.motion != VehicleMotion::Flying {
+            return;
+        }
+        vehicle.motion = VehicleMotion::Falling;
+        vehicle.vel = FxVec2::ZERO;
+        self.events.push(GameEvent::FlightEnded {
+            vehicle: vehicle.id,
+        });
+        if self.phase == Phase::Action {
+            self.enter_resolve();
+        }
+    }
+
+    fn drop_doomed(&mut self) {
+        for index in 0..self.vehicles.len() {
+            let vehicle = &self.vehicles[index];
+            if vehicle.hp > 0 || !self.aloft(vehicle) {
+                continue;
+            }
+            self.eject_pilot_of(index);
+            self.abort_flight(index);
+            let vehicle = &mut self.vehicles[index];
+            if vehicle.motion != VehicleMotion::Falling {
+                vehicle.motion = VehicleMotion::Falling;
+                vehicle.vel = FxVec2::ZERO;
+            }
+        }
+    }
+
     pub(crate) fn wreck_vehicles(&mut self) {
-        while let Some(index) = self.vehicles.iter().position(|vehicle| vehicle.hp <= 0) {
-            let spot = seat(&self.vehicles[index]);
+        self.drop_doomed();
+        while let Some(index) = self
+            .vehicles
+            .iter()
+            .position(|vehicle| vehicle.hp <= 0 && !self.aloft(vehicle))
+        {
+            self.eject_pilot_of(index);
+            self.abort_flight(index);
             let vehicle = self.vehicles.remove(index);
             let center = vehicle.center();
-            if let Some(unit) = vehicle.driver.map(usize::from) {
-                self.step_out(unit, spot, FxVec2::ZERO);
-                self.events.push(GameEvent::UnitEjected {
-                    vehicle: vehicle.id,
-                    unit: self.units[unit].id,
-                });
-            }
             self.events.push(GameEvent::VehicleDestroyed {
                 vehicle: vehicle.id,
                 x: center.x,
@@ -546,6 +652,7 @@ impl Game {
                 WRECK_KNOCKBACK,
                 self.active_unit,
             );
+            self.drop_doomed();
         }
     }
 
@@ -597,7 +704,22 @@ impl Game {
             VehicleKind::Helicopter => -VERTICAL_DEGREES..=VERTICAL_DEGREES,
         };
         let speed = -VEHICLE_MAX_SPEED..=VEHICLE_MAX_SPEED;
-        (0..=self.world.width() - width).contains(&cell.x)
+        let works = match vehicle.kind {
+            VehicleKind::Tank => {
+                !matches!(
+                    vehicle.motion,
+                    VehicleMotion::Flying | VehicleMotion::Landing
+                ) && vehicle.clock < TANK_TICKS_PER_CELL
+                    && vehicle.rounds == 0
+            }
+            VehicleKind::Helicopter => {
+                (vehicle.motion != VehicleMotion::Flying || vehicle.driver.is_some())
+                    && vehicle.clock <= BULLET_TICKS
+                    && vehicle.rounds <= HELICOPTER_ROUNDS
+            }
+        };
+        works
+            && (0..=self.world.width() - width).contains(&cell.x)
             && (0..=self.world.height() - height).contains(&cell.y)
             && speed.contains(&vehicle.vel.x)
             && speed.contains(&vehicle.vel.y)

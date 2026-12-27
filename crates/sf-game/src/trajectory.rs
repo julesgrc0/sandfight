@@ -36,6 +36,7 @@ pub fn aim_trajectory(
             game.world(),
             game.units(),
             game.vehicles(),
+            &[],
             game.wind(),
         ) {
             ProjectileStep::Flying => points.push(projectile.pos.floor()),

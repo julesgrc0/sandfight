@@ -5,6 +5,7 @@ use crate::tuning::{
 };
 use crate::unit::Unit;
 use crate::vehicle::Vehicle;
+use crate::walker::Walker;
 use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IVec2};
@@ -42,7 +43,7 @@ pub fn step_projectile(
     units: &[Unit],
     wind: i32,
 ) -> ProjectileStep {
-    step_projectile_among(projectile, world, units, &[], wind)
+    step_projectile_among(projectile, world, units, &[], &[], wind)
 }
 
 pub(crate) fn step_projectile_among(
@@ -50,6 +51,7 @@ pub(crate) fn step_projectile_among(
     world: &World,
     units: &[Unit],
     vehicles: &[Vehicle],
+    walkers: &[Walker],
     wind: i32,
 ) -> ProjectileStep {
     projectile.age += 1;
@@ -83,7 +85,8 @@ pub(crate) fn step_projectile_among(
             if cell.y >= 0
                 && !is_harmless(projectile)
                 && (hits_anything(projectile, world, units, cell)
-                    || hits_vehicle(projectile, units, vehicles, cell))
+                    || hits_vehicle(projectile, units, vehicles, cell)
+                    || hits_clone(projectile, walkers, cell))
             {
                 return ProjectileStep::Impact(cell);
             }
@@ -132,6 +135,9 @@ fn damped(speed: Fx, restitution: Fx) -> Fx {
 }
 
 fn accelerate(projectile: &mut Projectile, wind: i32) {
+    if projectile.load == Load::Bullet {
+        return;
+    }
     let (gravity, drift, limit) = if projectile.load == Load::Shell {
         (SHELL_GRAVITY, false, SHELL_SPEED)
     } else {
@@ -151,7 +157,8 @@ fn hits_anything(projectile: &Projectile, world: &World, units: &[Unit], cell: I
             unit.alive
                 && unit.exposed()
                 && unit.rect().contains(cell.x, cell.y)
-                && (unit.id != projectile.owner || projectile.age > OWNER_GRACE_TICKS)
+                && (unit.id != projectile.owner
+                    || (projectile.load != Load::Bullet && projectile.age > OWNER_GRACE_TICKS))
         })
 }
 
@@ -167,6 +174,14 @@ fn hits_vehicle(
         let rect = vehicle.rect();
         let launched_from = vehicle.driver == Some(projectile.owner)
             || owner.is_some_and(|unit| !unit.rect().intersect(&rect).is_empty());
-        rect.contains(cell.x, cell.y) && !(fresh && launched_from)
+        let own_fire = projectile.load == Load::Bullet && vehicle.driver == Some(projectile.owner);
+        rect.contains(cell.x, cell.y) && !own_fire && !(fresh && launched_from)
     })
+}
+
+fn hits_clone(projectile: &Projectile, walkers: &[Walker], cell: IVec2) -> bool {
+    projectile.load == Load::Bullet
+        && walkers
+            .iter()
+            .any(|walker| walker.body.rect().contains(cell.x, cell.y))
 }

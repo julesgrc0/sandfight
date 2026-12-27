@@ -248,7 +248,7 @@ impl Game {
                 input.buttons
             };
             self.step_units(walking);
-            self.step_vehicles(input.buttons);
+            self.step_vehicles(walking);
             self.step_drill(input.buttons);
             self.step_ropes(input.buttons);
             self.step_walkers();
@@ -400,7 +400,11 @@ impl Game {
     pub(crate) fn enter_resolve(&mut self) {
         self.release_rope();
         self.stop_drill();
-        let extra = self.strike_ticks_left().max(self.walker_ticks_left());
+        self.end_flights();
+        let extra = self
+            .strike_ticks_left()
+            .max(self.walker_ticks_left())
+            .max(self.landing_ticks_left());
         let limit = RESOLVE_MAX_TICKS + extra;
         self.enter(Phase::Resolve, limit);
     }
@@ -817,6 +821,7 @@ impl Game {
                 &self.world,
                 &self.units,
                 &self.vehicles,
+                &self.walkers,
                 self.wind,
             );
             match outcome {
@@ -865,7 +870,7 @@ impl Game {
                 return;
             }
             Load::Bullet => {
-                self.events.push(GameEvent::ProjectileLost);
+                self.detonate_bullet(at, projectile.owner);
                 return;
             }
         }
@@ -939,7 +944,7 @@ impl Game {
         self.projectiles.extend(shards(owner, at));
     }
 
-    fn report_explosion(
+    pub(crate) fn report_explosion(
         &mut self,
         at: IVec2,
         radius: i32,

@@ -178,6 +178,13 @@ pub enum GameEvent {
         x: i32,
         y: i32,
     },
+    FlightStarted {
+        vehicle: u8,
+        unit: u8,
+    },
+    FlightEnded {
+        vehicle: u8,
+    },
     UnitCrushed {
         vehicle: u8,
         unit: u8,

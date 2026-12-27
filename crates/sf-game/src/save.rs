@@ -597,11 +597,12 @@ mod tests {
     use crate::objects::CrateKind;
     use crate::projectile::{Load, Projectile};
     use crate::tuning::{
-        CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, VEHICLE_HP,
+        BULLET_TICKS, CLONE_MAX_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
+        ROPE_MAX_ANCHORS, TANK_TICKS_PER_CELL, VEHICLE_HP,
     };
     use crate::{
         Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
-        Unit, Vehicle, VehicleKind, Walker, WeaponKind,
+        Unit, Vehicle, VehicleKind, VehicleMotion, Walker, WeaponKind,
     };
     use sf_core::{Fx, IVec2};
     use sf_sim::World;
@@ -635,7 +636,7 @@ mod tests {
 
     #[test]
     fn load_rejects_broken_vehicles() {
-        let changes: [fn(&mut Game); 16] = [
+        let changes: [fn(&mut Game); 23] = [
             |game| game.vehicles[0].driver = Some(unknown_unit(game)),
             |game| game.units[0].alive = false,
             |game| game.vehicles[1].driver = Some(0),
@@ -651,6 +652,22 @@ mod tests {
             |game| game.vehicles[1].hp = -1,
             |game| game.vehicles[1].vel.y = Fx::from_raw(i32::MAX),
             |game| game.vehicles[1].id = game.vehicles[0].id,
+            |game| game.vehicles[0].motion = VehicleMotion::Flying,
+            |game| game.vehicles[0].motion = VehicleMotion::Landing,
+            |game| game.vehicles[1].clock = TANK_TICKS_PER_CELL,
+            |game| game.vehicles[1].rounds = 1,
+            |game| {
+                game.vehicles[1].kind = VehicleKind::Helicopter;
+                game.vehicles[1].motion = VehicleMotion::Flying;
+            },
+            |game| {
+                game.vehicles[1].kind = VehicleKind::Helicopter;
+                game.vehicles[1].clock = BULLET_TICKS + 1;
+            },
+            |game| {
+                game.vehicles[1].kind = VehicleKind::Helicopter;
+                game.vehicles[1].rounds = HELICOPTER_ROUNDS + 1;
+            },
             |game| {
                 let extra = game.vehicles[1].clone();
                 for id in [7, 8] {

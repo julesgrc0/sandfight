@@ -1,7 +1,7 @@
 use crate::support::turns::{bot_input, bots_of};
 use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
 use sf_core::{IRect, IVec2, Rng};
-use sf_game::tuning::MAX_VEHICLES;
+use sf_game::tuning::{FLIGHT_TICKS, HELICOPTER_ROUNDS, MAX_VEHICLES};
 use sf_game::{
     BotLevel, Buttons, Command, CrateKind, CrateRate, DevCommand, Game, GameEvent, GameSettings,
     Motion, Phase, TickInput, TimeStage, Unit, VehicleKind, VehicleMotion, WeaponKind,
@@ -261,7 +261,12 @@ fn a_driver_leaves_beside_the_vehicle_and_boards_once_a_turn() {
 fn a_helicopter_is_boarded_and_left() {
     let (mut game, id) = boarded(VehicleKind::Helicopter);
     drive(&mut game, Buttons::RIGHT, 60);
-    assert_eq!(vehicle(&game, id).rect().min_x, 212);
+    assert!(vehicle(&game, id).rect().min_x > 212);
+    let events = land(&mut game, id);
+    assert!(flight_ended(&events, id));
+    assert_eq!(vehicle(&game, id).driver, Some(0));
+    skip_to_unit(&mut game, 1);
+    skip_to_unit(&mut game, 0);
     tap(&mut game, Buttons::BACKFLIP);
     assert!(game.vehicle_of(0).is_none());
 }
@@ -951,4 +956,378 @@ fn a_felled_trunk_follows_the_ground_down() {
     assert_eq!(game.world().material(270, 203), Material::Wood);
     assert_eq!(game.world().material(270, 199), Material::Empty);
     assert!(tank_left(&game, id) > 300);
+}
+
+fn flying(map: &World, xs: [i32; 2]) -> (Game, u8) {
+    let mut game = duel(vehicle_settings(), map, xs);
+    let id = parked(&mut game, VehicleKind::Helicopter, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    assert_eq!(vehicle(&game, id).motion, VehicleMotion::Flying);
+    (game, id)
+}
+
+fn hover_over(game: &mut Game, id: u8, column: i32) {
+    drive(game, Buttons::UP, 120);
+    for _ in 0..400 {
+        let helicopter = vehicle(game, id);
+        let speed = helicopter.vel.x;
+        let glide = (speed * speed.abs() / sf_core::Fx::from_ratio(12, 100)).round();
+        let ahead = helicopter.center().x + glide - column;
+        if ahead.abs() <= 2 && speed.abs() < sf_core::Fx::from_ratio(7, 100) {
+            break;
+        }
+        let steer = match ahead {
+            ..-1 => Buttons::RIGHT,
+            2.. => Buttons::LEFT,
+            _ => Buttons::empty(),
+        };
+        drive(game, steer, 1);
+    }
+    drive(game, Buttons::empty(), 30);
+    assert!((vehicle(game, id).center().x - column).abs() <= 4);
+}
+
+fn settle(game: &mut Game, id: u8) -> Vec<GameEvent> {
+    let mut events = Vec::new();
+    for _ in 0..1000 {
+        events.extend(rest(game, 1));
+        if vehicle(game, id).motion == VehicleMotion::Grounded {
+            return events;
+        }
+    }
+    panic!("the helicopter never settled");
+}
+
+fn land(game: &mut Game, id: u8) -> Vec<GameEvent> {
+    let mut events = tap(game, Buttons::BACKFLIP);
+    events.extend(settle(game, id));
+    events
+}
+
+fn shots(events: &[GameEvent]) -> usize {
+    events
+        .iter()
+        .filter(|event| matches!(event, GameEvent::VehicleFired { .. }))
+        .count()
+}
+
+fn flight_ended(events: &[GameEvent], id: u8) -> bool {
+    events.contains(&GameEvent::FlightEnded { vehicle: id })
+}
+
+#[test]
+fn boarding_starts_a_fifteen_second_flight() {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 330]);
+    let id = parked(&mut game, VehicleKind::Helicopter, 212);
+    assert_eq!(game.flight_ticks_left(), None);
+    let events = tap(&mut game, Buttons::BACKFLIP);
+    assert!(events.contains(&GameEvent::FlightStarted {
+        vehicle: id,
+        unit: 0
+    }));
+    assert_eq!(FLIGHT_TICKS, 900);
+    assert_eq!(game.flight_ticks_left(), Some(FLIGHT_TICKS - 2));
+    assert_eq!(vehicle(&game, id).motion, VehicleMotion::Flying);
+    assert_eq!(vehicle(&game, id).rounds, HELICOPTER_ROUNDS);
+    let events = rest(&mut game, FLIGHT_TICKS - 3);
+    assert!(!flight_ended(&events, id));
+    assert_eq!(game.flight_ticks_left(), Some(1));
+    let events = rest(&mut game, 1);
+    assert!(flight_ended(&events, id));
+    assert_eq!(game.flight_ticks_left(), None);
+    assert_eq!(game.phase(), Phase::Resolve);
+}
+
+#[test]
+fn bullets_fall_and_hurt_what_moves_below() {
+    let (mut game, id) = flying(&flat_map(), [200, 300]);
+    hover_over(&mut game, id, 302);
+    let hp = unit_of(&game, 1).hp;
+    let own = unit_of(&game, 0).hp;
+    let events = drive(&mut game, Buttons::FIRE, 60);
+    assert!(events.contains(&GameEvent::UnitDamaged {
+        unit: 1,
+        amount: 5,
+        by: Some(0)
+    }));
+    assert!(unit_of(&game, 1).hp <= hp - 20, "{}", unit_of(&game, 1).hp);
+    assert_eq!(unit_of(&game, 0).hp, own);
+    assert_eq!(vehicle(&game, id).hp, 120);
+}
+
+#[test]
+fn bullets_spare_the_helicopter_that_fires_them() {
+    let (mut game, id) = flying(&flat_map(), [200, 420]);
+    drive(&mut game, Buttons::UP, 120);
+    let events = drive(&mut game, Buttons::DOWN | Buttons::FIRE, 90);
+    assert!(shots(&events) >= 12);
+    assert_eq!(vehicle(&game, id).hp, 120);
+    assert_eq!(unit_of(&game, 0).hp, game.settings().unit_hp);
+}
+
+#[test]
+fn bullets_hurt_an_empty_vehicle_and_barely_dig() {
+    let (mut game, id) = flying(&flat_map(), [200, 420]);
+    let tank = parked(&mut game, VehicleKind::Tank, 320);
+    hover_over(&mut game, id, 332);
+    drive(&mut game, Buttons::FIRE, 8);
+    rest(&mut game, 40);
+    assert!(vehicle(&game, tank).hp < 120);
+    assert_eq!((vehicle(&game, tank).hp % 5), 0);
+    let mut fresh = flying(&flat_map(), [200, 420]);
+    hover_over(&mut fresh.0, fresh.1, 332);
+    drive(&mut fresh.0, Buttons::FIRE, 1);
+    rest(&mut fresh.0, 40);
+    let dug = fresh
+        .0
+        .world()
+        .count_in_rect(IRect::new(300, 200, 360, 215), |mat| mat != Material::Rock);
+    assert!((1..=13).contains(&dug), "{dug}");
+}
+
+#[test]
+fn the_magazine_runs_dry() {
+    let (mut game, id) = flying(&flat_map(), [200, 420]);
+    drive(&mut game, Buttons::UP, 60);
+    let events = drive(&mut game, Buttons::FIRE, 7);
+    assert_eq!(shots(&events), 1);
+    let events = drive(&mut game, Buttons::FIRE, 600);
+    assert_eq!(shots(&events), usize::from(HELICOPTER_ROUNDS) - 1);
+    assert_eq!(vehicle(&game, id).rounds, 0);
+}
+
+#[test]
+fn the_helicopter_lands_by_itself() {
+    let (mut game, id) = flying(&flat_map(), [200, 420]);
+    drive(&mut game, Buttons::UP, 120);
+    drive(&mut game, Buttons::RIGHT, 60);
+    let events = rest(&mut game, FLIGHT_TICKS);
+    assert!(flight_ended(&events, id));
+    settle(&mut game, id);
+    assert_eq!(vehicle(&game, id).rect().max_y, 199);
+    assert_eq!(vehicle(&game, id).driver, Some(0));
+    assert_eq!(unit_of(&game, 0).motion, Motion::Driving);
+    assert!(step_until(&mut game, 2000, |game| game.active_unit()
+        == Some(1)
+        && game.phase() == Phase::Action));
+}
+
+fn tree_map() -> World {
+    let mut map = map_with(IRect::new(300, 150, 303, 199), Material::Wood);
+    fill(&mut map, IRect::new(292, 138, 312, 152), Material::Leaves);
+    map
+}
+
+#[test]
+fn the_landing_crushes_a_tree() {
+    let (mut game, id) = flying(&tree_map(), [200, 420]);
+    drive(&mut game, Buttons::UP, 120);
+    hover_over(&mut game, id, 302);
+    assert!(vehicle(&game, id).rect().max_y < 138);
+    land(&mut game, id);
+    let rect = vehicle(&game, id).rect();
+    assert!(rect.max_y >= 195, "{rect:?}");
+    let standing = game
+        .world()
+        .count_in_rect(IRect::new(292, 138, 312, 185), |mat| {
+            matches!(mat, Material::Wood | Material::Leaves)
+        });
+    assert_eq!(standing, 0);
+}
+
+#[test]
+fn the_landing_hurts_a_unit_once() {
+    let (mut game, id) = flying(&flat_map(), [200, 300]);
+    hover_over(&mut game, id, 302);
+    let hp = unit_of(&game, 1).hp;
+    let events = land(&mut game, id);
+    assert_eq!(crushes(&events), 1);
+    assert_eq!(unit_of(&game, 1).hp, hp - 25);
+    assert_eq!(vehicle(&game, id).rect().max_y, 199);
+    let events = rest(&mut game, 60);
+    assert_eq!(crushes(&events), 0);
+}
+
+#[test]
+fn a_bubble_stops_bullets_and_skids() {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 300]);
+    skip_to_unit(&mut game, 1);
+    game.step(&command(Command::SelectWeapon(WeaponKind::Bubble)));
+    game.step(&held(Buttons::FIRE));
+    assert!(step_until(&mut game, 5000, |game| {
+        game.phase() == Phase::Action && game.active_unit() == Some(0)
+    }));
+    let id = parked(&mut game, VehicleKind::Helicopter, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    hover_over(&mut game, id, 302);
+    let mut events = drive(&mut game, Buttons::FIRE, 60);
+    events.extend(land(&mut game, id));
+    assert!(events.contains(&GameEvent::ShieldHit { unit: 1 }));
+    assert_eq!(crushes(&events), 0);
+    assert_eq!(unit_of(&game, 1).hp, game.settings().unit_hp);
+}
+
+#[test]
+fn it_floats_on_the_sea() {
+    let (mut game, id) = flying(&pool(Material::Water), [200, 420]);
+    hover_over(&mut game, id, 330);
+    drive(&mut game, Buttons::DOWN, 300);
+    assert_eq!(vehicle(&game, id).rect().max_y, 199);
+    drive(&mut game, Buttons::UP, 60);
+    land(&mut game, id);
+    rest(&mut game, 300);
+    assert_eq!(vehicle(&game, id).motion, VehicleMotion::Grounded);
+    assert_eq!(vehicle(&game, id).rect().max_y, 199);
+    assert_eq!(vehicle(&game, id).hp, 120);
+}
+
+#[test]
+fn a_pilot_aboard_takes_off_with_a_direction() {
+    let (mut game, id) = flying(&flat_map(), [200, 420]);
+    land(&mut game, id);
+    for button in [
+        Buttons::LEFT,
+        Buttons::RIGHT,
+        Buttons::UP,
+        Buttons::DOWN,
+        Buttons::FIRE,
+    ] {
+        skip_to_unit(&mut game, 1);
+        skip_to_unit(&mut game, 0);
+        assert_eq!(vehicle(&game, id).motion, VehicleMotion::Grounded);
+        let events = tap(&mut game, button);
+        assert!(
+            events.contains(&GameEvent::FlightStarted {
+                vehicle: id,
+                unit: 0
+            }),
+            "{button:?}"
+        );
+        assert_eq!(game.flight_ticks_left(), Some(FLIGHT_TICKS - 2));
+        land(&mut game, id);
+    }
+    skip_to_unit(&mut game, 1);
+    skip_to_unit(&mut game, 0);
+    tap(&mut game, Buttons::BACKFLIP);
+    assert!(game.vehicle_of(0).is_none());
+    assert_eq!(game.flight_ticks_left(), None);
+}
+
+#[test]
+fn a_flight_survives_a_save() {
+    let (mut game, id) = flying(&flat_map(), [200, 300]);
+    drive(&mut game, Buttons::UP, 60);
+    drive(&mut game, Buttons::RIGHT | Buttons::FIRE, 40);
+    let mut loaded = Game::load(&game.save()).expect("load");
+    assert_eq!(loaded.checksum(), game.checksum());
+    assert_eq!(loaded.flight_ticks_left(), game.flight_ticks_left());
+    for side in [&mut game, &mut loaded] {
+        drive(side, Buttons::RIGHT | Buttons::FIRE, 100);
+        tap(side, Buttons::BACKFLIP);
+    }
+    assert_eq!(loaded.checksum(), game.checksum());
+    let mut again = Game::load(&game.save()).expect("load");
+    settle(&mut game, id);
+    settle(&mut again, id);
+    assert_eq!(again.checksum(), game.checksum());
+}
+
+#[test]
+fn the_turn_waits_for_the_landing() {
+    let (mut game, id) = flying(&flat_map(), [200, 420]);
+    drive(&mut game, Buttons::UP, 200);
+    assert_eq!(vehicle(&game, id).rect().min_y, 0);
+    let turn = game.turns_played();
+    tap(&mut game, Buttons::BACKFLIP);
+    assert_eq!(game.phase(), Phase::Resolve);
+    let mut waited = 0;
+    while vehicle(&game, id).motion != VehicleMotion::Grounded {
+        assert_eq!(game.phase(), Phase::Resolve);
+        game.step(&idle());
+        waited += 1;
+        assert!(waited < 1000);
+    }
+    assert!(waited > 200, "{waited}");
+    assert!(step_until(&mut game, 100, |game| game.turns_played() > turn));
+}
+
+#[test]
+fn the_flight_stays_inside_the_map() {
+    let (mut game, id) = flying(&flat_map(), [200, 420]);
+    drive(&mut game, Buttons::UP | Buttons::LEFT, 300);
+    assert_eq!(vehicle(&game, id).rect().min_x, 0);
+    assert_eq!(vehicle(&game, id).rect().min_y, 0);
+    assert!(Game::load(&game.save()).is_ok());
+    drive(&mut game, Buttons::RIGHT, 400);
+    assert_eq!(vehicle(&game, id).rect().max_x, 479);
+    assert!(Game::load(&game.save()).is_ok());
+}
+
+#[test]
+fn a_wreck_in_the_air_falls_before_it_explodes() {
+    let (mut game, id) = flying(&flat_map(), [200, 420]);
+    drive(&mut game, Buttons::UP, 140);
+    let center = vehicle(&game, id).center();
+    let events = blast(&mut game, center, 40);
+    assert!(events.contains(&GameEvent::UnitEjected {
+        vehicle: id,
+        unit: 0
+    }));
+    assert!(flight_ended(&events, id));
+    assert_eq!(destroyed(&events), 0);
+    assert_eq!(vehicle(&game, id).hp, 0);
+    assert_eq!(vehicle(&game, id).driver, None);
+    assert_ne!(unit_of(&game, 0).motion, Motion::Driving);
+    assert_eq!(game.phase(), Phase::Resolve);
+    assert!(Game::load(&game.save()).is_ok());
+    let turn = game.turns_played();
+    let events = rest(&mut game, 120);
+    assert_eq!(destroyed(&events), 1);
+    assert!(game.vehicles().is_empty());
+    assert!(step_until(&mut game, 5000, |game| game.turns_played() > turn));
+}
+
+#[test]
+fn a_wreck_on_the_ground_explodes_at_once() {
+    let ground = map_with(IRect::new(0, 200, 479, 269), Material::Bedrock);
+    let mut game = duel(vehicle_settings(), &ground, [200, 420]);
+    let id = parked(&mut game, VehicleKind::Helicopter, 260);
+    let center = vehicle(&game, id).center();
+    let events = blast(&mut game, center, 40);
+    assert_eq!(destroyed(&events), 1);
+}
+
+#[test]
+fn a_pilot_who_leaves_the_game_lets_the_helicopter_land() {
+    let (mut game, id) = flying(&flat_map(), [200, 420]);
+    drive(&mut game, Buttons::UP, 120);
+    game.drain_events();
+    game.forfeit(0);
+    assert!(flight_ended(&game.drain_events(), id));
+    assert_eq!(vehicle(&game, id).driver, None);
+    assert_eq!(vehicle(&game, id).motion, VehicleMotion::Landing);
+    assert!(Game::load(&game.save()).is_ok());
+    settle(&mut game, id);
+    assert!(step_until(&mut game, 5000, |game| game.phase() == Phase::RoundOver));
+}
+
+#[test]
+fn the_time_pill_brings_a_flown_helicopter_back() {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 420]);
+    let id = parked(&mut game, VehicleKind::Helicopter, 212);
+    game.step(&command(Command::SelectWeapon(WeaponKind::TimePill)));
+    game.step(&held(Buttons::FIRE));
+    game.step(&idle());
+    let start = vehicle(&game, id).clone();
+    tap(&mut game, Buttons::BACKFLIP);
+    drive(&mut game, Buttons::UP | Buttons::RIGHT, 90);
+    assert_ne!(*vehicle(&game, id), start);
+    assert!(step_until(&mut game, 5000, |game| {
+        game.phase() == Phase::Action
+            && game
+                .time_split()
+                .is_some_and(|split| split.stage == TimeStage::Second)
+    }));
+    assert_eq!(*vehicle(&game, id), start);
+    assert_eq!(game.flight_ticks_left(), None);
 }

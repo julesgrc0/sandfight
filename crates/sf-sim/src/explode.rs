@@ -114,6 +114,16 @@ impl World {
         self.place(x, y, Material::Empty);
     }
 
+    pub fn crumble(&mut self, from_x: i32, from_y: i32, x: i32, y: i32) {
+        let blast = Blast {
+            cx: from_x,
+            cy: from_y,
+            radius_squared: 0,
+            key: hash32(x as u32, y as u32, (self.seed ^ self.tick) as u32),
+        };
+        self.release_loose_cell(x, y, &blast);
+    }
+
     pub fn spawn_blob(&mut self, cx: i32, cy: i32, radius: i32, mat: Material) -> u32 {
         let radius = radius.max(0);
         let reach = i64::from(radius) * i64::from(radius) + i64::from(radius);
