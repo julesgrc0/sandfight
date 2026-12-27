@@ -153,6 +153,10 @@ fn nests(screen: &Screen) -> bool {
     }
 }
 
+pub fn waits_for_shot(screen: &Screen, charging: bool) -> bool {
+    charging && *screen == Screen::Battle
+}
+
 pub fn keepable(screen: &Screen) -> Option<Screen> {
     let wrapped = |previous: &Screen, wrap: &dyn Fn(Box<Screen>) -> Screen| {
         let kept = keepable(previous)?;

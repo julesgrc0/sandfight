@@ -1,5 +1,5 @@
 use super::*;
-use crate::resume::{Kept, KeptMatch, Play, base, keepable};
+use crate::resume::{Kept, KeptMatch, Play, base, keepable, waits_for_shot};
 
 impl App {
     pub(super) fn keep_for_reload(&mut self) -> bool {
@@ -25,6 +25,10 @@ impl App {
             || self.record.is_some()
             || matches!(source, Some(MatchSource::Online(_)))
         {
+            return None;
+        }
+        let charging = matches!(source, Some(MatchSource::Local(local)) if local.game().charging());
+        if waits_for_shot(&self.screen, charging) {
             return None;
         }
         let screen = keepable(&self.screen)?;

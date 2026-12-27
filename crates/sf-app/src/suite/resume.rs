@@ -1,5 +1,5 @@
 use crate::hotseat::{HotSeatBuild, LocalMatch};
-use crate::resume::{Kept, KeptMatch, Play, keepable};
+use crate::resume::{Kept, KeptMatch, Play, keepable, waits_for_shot};
 use crate::screens::{Screen, SkinTarget};
 use crate::setup::{LocalSetup, Seat, SetupTab};
 use crate::tutorial_layout::TutorialTab;
@@ -324,4 +324,14 @@ fn a_bot_match_resumed_mid_turn_reaches_its_end() {
         resumed.tick(TickInput::default());
     }
     assert_eq!(resumed.game().phase(), Phase::MatchOver);
+}
+
+#[test]
+fn only_a_running_battle_waits_for_the_charged_shot() {
+    assert!(waits_for_shot(&Screen::Battle, true));
+    assert!(!waits_for_shot(&Screen::Battle, false));
+    assert!(!waits_for_shot(
+        &Screen::Paused(Box::new(Screen::Battle)),
+        true
+    ));
 }
