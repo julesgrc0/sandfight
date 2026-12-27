@@ -3,9 +3,11 @@ use crate::bot_grapple::Swing;
 use crate::bot_memory::{Memory, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
 use crate::bot_pilot::{
-    Cockpit, Gunnery, Offer, Ride, cleared_terrain, flight_buttons, safe_exit, sortie_value, survey,
+    Cockpit, Gunnery, Offer, Ride, Survey, TankSearch, cleared_terrain, flight_buttons, safe_exit,
+    sortie_value,
 };
-use crate::bot_planner::{Banned, PlanJob, PlanOptions, kill_score, shot_is_safe};
+use crate::bot_planner::{Banned, PlanJob, PlanOptions, Scouting, kill_score, shot_is_safe};
+use crate::bot_reach::RetreatSearch;
 use crate::bot_terrain::{
     Environment, LANDING_MAX_TICKS, Threat, TimedBlast, distance, facing_button, flood_outlook,
 };
@@ -24,6 +26,7 @@ use crate::weapon::{Aiming, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, IVec2, Rng};
 use sf_profile::Name;
+use sf_sim::World;
 
 pub const AIM_STEP: i32 = 5;
 pub const COARSE_POWER_STEPS: [u32; 4] = [25, 45, 65, 90];
@@ -45,6 +48,10 @@ pub const MOYEN_DESTINATIONS: usize = 5;
 pub const FORT_DESTINATIONS: usize = 16;
 pub const FLOOD_DESTINATIONS: usize = 6;
 pub const THINK_DELAY_TICKS: u32 = 30;
+pub const THINK_STEPS_PER_TICK: u32 = 2_500;
+pub const COPY_TOLL: u32 = 1_000;
+pub const HURRY_FACTOR: u32 = 4;
+pub const HURRY_TICKS: u32 = 4 * THINK_DELAY_TICKS;
 pub const TURN_PATIENCE_TICKS: u32 = 30;
 pub const SALVO_PATIENCE_TICKS: u32 = 30;
 pub const DIVERGENCE_CELLS: i32 = 3;
@@ -55,6 +62,8 @@ pub const TUNNEL_REST_TICKS: u32 = 60;
 pub const FORECAST_RETRIES: u32 = 4;
 pub const FORECAST_DELAY_TICKS: u32 = 30;
 pub const FORECAST_STEPS_PER_TICK: u32 = 40;
+pub const RETREAT_STEPS_PER_FORECAST_STEP: u32 = 40;
+pub const FORECAST_COPY_TOLL: u32 = 20;
 pub const FORECAST_MAX_DELAY_TICKS: u32 = 2 * FORECAST_MAX_TICKS / FORECAST_STEPS_PER_TICK;
 pub const SHOT_SETTLE_TICKS: u32 = LANDING_MAX_TICKS;
 
@@ -195,6 +204,20 @@ pub enum BotState {
     EndTurn,
 }
 
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
+pub enum BotTask {
+    #[default]
+    Wait,
+    Survey,
+    Reach,
+    Weapons,
+    Check,
+    Copy,
+    Forecast,
+    Pilot,
+    Retreat,
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct ShotPlan {
     pub weapon: WeaponKind,
@@ -223,6 +246,8 @@ pub struct Bot {
     rng: Rng,
     simulated_ticks: u32,
     forecast_steps: u32,
+    task: BotTask,
+    thinking_ticks: u32,
     pill_chance: (u32, u32),
     state: BotState,
     log: TurnLog,
@@ -305,6 +330,8 @@ struct TurnState {
     thinking_since: u32,
     retreat_ticks: u32,
     drill_ticks: u32,
+    scouting: Option<Scouting>,
+    survey: Option<Survey>,
     job: Option<PlanJob>,
     planned: bool,
     sheltering: bool,
@@ -336,25 +363,32 @@ struct Judgement {
     shot: ShotPlan,
     delay: u32,
     fire_at: u64,
-    fired: Run,
+    fired: Option<Run>,
     idle: Option<Run>,
     start: Option<Game>,
     step: u32,
+    fleeing: Option<Fleeing>,
     moves: Option<Vec<Buttons>>,
     moved: usize,
 }
 
+struct Fleeing {
+    terrain: World,
+    search: RetreatSearch,
+}
+
 impl Judgement {
-    fn new(game: &Game, player: u8, shot: ShotPlan, delay: u32) -> Judgement {
+    fn new(game: &Game, shot: ShotPlan, delay: u32) -> Judgement {
         let _copy = sf_profile::span(Name::GameCopy);
         Judgement {
             shot,
             delay,
             fire_at: game.tick() + u64::from(delay),
-            fired: Run::new(game.clone(), player),
+            fired: None,
             idle: None,
             start: Some(game.clone()),
             step: 0,
+            fleeing: None,
             moves: None,
             moved: 0,
         }
@@ -450,6 +484,8 @@ impl Bot {
             rng: Rng::new(seed),
             simulated_ticks: 0,
             forecast_steps: 0,
+            task: BotTask::Wait,
+            thinking_ticks: 0,
             pill_chance: PILL_CHANCE,
             state: BotState::Assess,
             log: TurnLog::default(),
@@ -487,17 +523,20 @@ impl Bot {
     }
 
     #[cfg(test)]
+    pub(crate) fn current_plan(&self) -> Option<&TurnPlan> {
+        self.turn.plan.as_ref()
+    }
+
+    #[cfg(test)]
     pub(crate) fn planning_progress(&self) -> (bool, u32) {
-        let finished = if self.turn.planned {
+        let turn = &self.turn;
+        let ticks = if turn.planned {
             self.simulated_ticks
         } else {
-            0
+            turn.scouting.as_ref().map_or(0, Scouting::simulated_ticks)
+                + turn.survey.as_ref().map_or(0, Survey::spent)
+                + turn.job.as_ref().map_or(0, PlanJob::spent_ticks)
         };
-        let ticks = self
-            .turn
-            .job
-            .as_ref()
-            .map_or(finished, |job| job.simulated_ticks);
         (self.turn.planned, ticks)
     }
 
@@ -514,9 +553,18 @@ impl Bot {
         self.forecast_steps
     }
 
+    pub fn task(&self) -> BotTask {
+        self.task
+    }
+
+    pub fn thinking_ticks(&self) -> u32 {
+        self.thinking_ticks
+    }
+
     pub fn input(&mut self, game: &Game) -> TickInput {
         let _bots = sf_profile::span(Name::Bots);
         self.forecast_steps = 0;
+        self.task = BotTask::Wait;
         if game.active_player() != Some(self.player) {
             return TickInput::default();
         }
@@ -588,6 +636,15 @@ impl Bot {
         Environment::new(game, game.world()).touches_hazard(unit)
     }
 
+    fn think_share(game: &Game) -> u32 {
+        let alight = active_unit(game).is_some_and(|unit| unit.burning_ticks > 0);
+        if game.phase_ticks_left() < HURRY_TICKS || alight || Self::burning(game) {
+            HURRY_FACTOR * THINK_STEPS_PER_TICK
+        } else {
+            THINK_STEPS_PER_TICK
+        }
+    }
+
     fn end_turn(&mut self) -> TickInput {
         self.state = BotState::EndTurn;
         command_input(Command::SkipTurn)
@@ -597,6 +654,7 @@ impl Bot {
         self.turn.action_ticks += 1;
         self.ponder();
         if active_unit(game).is_some_and(|unit| unit.motion == Motion::Driving) {
+            self.task = BotTask::Pilot;
             return self.pilot(game);
         }
         if let Some(input) = self.disembark(game) {
@@ -605,13 +663,11 @@ impl Bot {
         if self.turn.swinging.is_some() {
             return self.swing(game);
         }
-        if self.turn.action_ticks - self.turn.thinking_since <= THINK_DELAY_TICKS
-            && !Self::burning(game)
-        {
-            self.advance_plan(game, false);
+        self.advance_plan(game, &mut Self::think_share(game));
+        let hasty = self.turn.action_ticks - self.turn.thinking_since <= THINK_DELAY_TICKS;
+        if !self.turn.planned || hasty && !Self::burning(game) {
             return TickInput::default();
         }
-        self.advance_plan(game, true);
         let Some(unit) = active_unit(game) else {
             return TickInput::default();
         };
@@ -683,6 +739,7 @@ impl Bot {
         let salvo = shot.weapon.spec().shots > 1;
         let due = salvo && self.next_shot_is_due(game, &shot);
         if due || self.turn.checked != Some(from) {
+            self.task = BotTask::Check;
             if !shot_is_safe(game, &shot) {
                 if !salvo || self.turn.blocked_ticks >= SALVO_PATIENCE_TICKS {
                     return self.abort_unsafe_shot(game);
@@ -735,17 +792,24 @@ impl Bot {
             && game.can_board()
     }
 
-    fn consider_vehicles(&mut self, game: &Game) -> bool {
+    fn consider_vehicles(&mut self, game: &Game, budget: &mut u32) -> bool {
         if self.turn.surveyed || !self.weighs_vehicles(game) {
+            return true;
+        }
+        self.task = BotTask::Survey;
+        let survey = match self.turn.survey.take() {
+            Some(survey) => Some(survey),
+            None => Survey::new(game, self.level, self.priorities(game)),
+        };
+        let (Some(mut survey), Some(job)) = (survey, self.turn.job.as_mut()) else {
+            return true;
+        };
+        if !survey.advance(game, &job.terrain, budget) {
+            self.turn.survey = Some(survey);
             return false;
         }
-        let priorities = self.priorities(game);
-        let Some(job) = self.turn.job.as_mut() else {
-            return false;
-        };
-        let (offer, spent) = survey(game, &job.terrain, self.level, priorities);
-        job.simulated_ticks += spent;
-        self.turn.offer = offer;
+        job.simulated_ticks += survey.spent();
+        self.turn.offer = survey.finish();
         self.turn.surveyed = true;
         true
     }
@@ -856,10 +920,22 @@ impl Bot {
         }
         let budget = self.level.tick_budget();
         if cockpit.aim.is_none() {
-            let terrain = cleared_terrain(game);
-            let mut gunnery = Gunnery::new(game, &terrain, unit, priorities, budget);
-            cockpit.aim = gunnery.best(game, tank, cockpit.turned);
-            self.simulated_ticks = gunnery.spent;
+            let mut search = cockpit.search.take().unwrap_or_else(|| {
+                Box::new(TankSearch::new(
+                    game,
+                    tank,
+                    unit,
+                    cockpit.turned,
+                    priorities,
+                    budget,
+                ))
+            });
+            if !search.advance(&mut Self::think_share(game)) {
+                cockpit.search = Some(search);
+                return TickInput::default();
+            }
+            cockpit.aim = search.best();
+            self.simulated_ticks = search.spent();
         }
         let Some(aim) = cockpit.aim.filter(|aim| aim.score > 0) else {
             return self.step_out(game, unit);
@@ -883,7 +959,7 @@ impl Bot {
             return buttons_input(turn);
         }
         let terrain = cleared_terrain(game);
-        if Gunnery::new(game, &terrain, unit, priorities, budget).score(game, tank) <= 0 {
+        if Gunnery::new(game, unit, priorities, budget).score(&terrain, tank) <= 0 {
             cockpit.turned = Some(tank.facing);
             cockpit.aim = None;
             return TickInput::default();
@@ -1004,6 +1080,8 @@ impl Bot {
     fn restart_planning(&mut self) {
         self.turn.planned = false;
         self.turn.plan = None;
+        self.turn.scouting = None;
+        self.turn.survey = None;
         self.turn.job = None;
         self.turn.move_index = 0;
         self.turn.verified = false;
@@ -1053,56 +1131,72 @@ impl Bot {
         TickInput::default()
     }
 
-    fn advance_plan(&mut self, game: &Game, to_end: bool) {
-        if self.turn.planned {
+    fn plan_options(&mut self, game: &Game) -> PlanOptions {
+        let wind_known =
+            self.turn.wind_forced || self.level != BotLevel::Faible || self.rng.chance(1, 2);
+        PlanOptions {
+            wind_known,
+            allow_moves: !self.turn.replanned,
+            grapple_allowed: !self.turn.grappled,
+            drill_allowed: !self.log.drill_barred,
+            stagnation: self.log.fruitless,
+            priorities: self.priorities(game),
+            spotted: self.opponents.spotted() && !self.turn.replanned && !self.turn.grappled,
+            posture: self
+                .opponents
+                .posture(self.personality.traits().cover, game),
+            recent: self.log.occurrences(),
+            banned: self.turn.banned,
+        }
+    }
+
+    fn scout(&mut self, game: &Game, budget: &mut u32) -> bool {
+        if self.turn.job.is_some() {
+            return true;
+        }
+        self.task = BotTask::Reach;
+        let mut scouting = match self.turn.scouting.take() {
+            Some(scouting) => scouting,
+            None => {
+                let options = self.plan_options(game);
+                *budget = budget.saturating_sub(COPY_TOLL);
+                match Scouting::new(game, self.level, self.personality, options) {
+                    Some(scouting) => scouting,
+                    None => {
+                        self.turn.planned = true;
+                        return false;
+                    }
+                }
+            }
+        };
+        if !scouting.advance(budget) {
+            self.turn.scouting = Some(scouting);
+            return false;
+        }
+        self.turn.job = Some(scouting.finish(game));
+        self.turn.surveyed = false;
+        true
+    }
+
+    fn advance_plan(&mut self, game: &Game, budget: &mut u32) {
+        if self.turn.planned || !self.scout(game, budget) || !self.consider_vehicles(game, budget) {
             return;
         }
-        if self.turn.job.is_none() {
-            let wind_known =
-                self.turn.wind_forced || self.level != BotLevel::Faible || self.rng.chance(1, 2);
-            let options = PlanOptions {
-                wind_known,
-                allow_moves: !self.turn.replanned,
-                grapple_allowed: !self.turn.grappled,
-                drill_allowed: !self.log.drill_barred,
-                stagnation: self.log.fruitless,
-                priorities: self.priorities(game),
-                spotted: self.opponents.spotted() && !self.turn.replanned && !self.turn.grappled,
-                posture: self
-                    .opponents
-                    .posture(self.personality.traits().cover, game),
-                recent: self.log.occurrences(),
-                banned: self.turn.banned,
-            };
-            self.turn.job = PlanJob::new(game, self.level, self.personality, options);
-            if self.turn.job.is_none() {
-                self.turn.planned = true;
-                return;
-            }
-            self.turn.surveyed = false;
-            if !to_end && self.weighs_vehicles(game) {
-                return;
-            }
-        }
-        if self.consider_vehicles(game) && !to_end {
-            return;
-        }
-        let Some(job) = self.turn.job.as_mut() else {
+        let Some(mut job) = self.turn.job.take() else {
             return;
         };
-        while !job.step(game) {
-            if !to_end {
-                return;
-            }
+        self.task = BotTask::Weapons;
+        if !job.advance(game, budget) {
+            self.turn.job = Some(job);
+            return;
         }
-        if let Some(job) = self.turn.job.take() {
-            self.simulated_ticks = job.simulated_ticks;
-            self.turn.tunneling = job.tunnels();
-            self.turn.sheltering = !self.turn.tunneling && job.shelters();
-            let plans = job.finish();
-            self.turn.best_score = plans.iter().map(|plan| plan.score).max().unwrap_or(0);
-            self.turn.plan = self.choose(game, plans);
-        }
+        self.thinking_ticks = self.turn.action_ticks - self.turn.thinking_since;
+        self.simulated_ticks = job.simulated_ticks;
+        self.turn.tunneling = job.tunnels();
+        self.turn.sheltering = !self.turn.tunneling && job.shelters();
+        let plans = job.finish();
+        self.turn.best_score = plans.iter().map(|plan| plan.score).max().unwrap_or(0);
+        self.turn.plan = self.choose(game, plans);
         self.turn.planned = true;
     }
 
@@ -1129,7 +1223,7 @@ impl Bot {
         if !endangers(shot.weapon) {
             return false;
         }
-        let mut judgement = Judgement::new(game, self.player, *shot, 0);
+        let mut judgement = Judgement::new(game, *shot, 0);
         let mut budget = u32::MAX;
         self.weigh(&mut judgement, &mut budget) == Some(true)
     }
@@ -1160,12 +1254,14 @@ impl Bot {
         let Some(delay) = delay else {
             return Some(true);
         };
-        self.turn.judgement = Some(Judgement::new(game, self.player, *shot, delay));
+        self.task = BotTask::Copy;
+        self.turn.judgement = Some(Judgement::new(game, *shot, delay));
         None
     }
 
     fn ponder(&mut self) {
         if let Some(mut judgement) = self.turn.judgement.take() {
+            self.task = BotTask::Forecast;
             let mut budget = FORECAST_STEPS_PER_TICK;
             self.weigh(&mut judgement, &mut budget);
             self.forecast_steps += FORECAST_STEPS_PER_TICK - budget;
@@ -1181,28 +1277,41 @@ impl Bot {
             idle,
             start,
             step,
+            fleeing,
             moves,
             moved,
             ..
         } = judgement;
-        fired.advance(budget, |sim| match sim.phase() {
-            Phase::Action => match active_unit(sim).and_then(|unit| aim_input(unit, shot)) {
-                Some(_) if sim.charging() => command_input(Command::SelectWeapon(shot.weapon)),
-                Some(input) => input,
-                None if sim.tick() < *fire_at => TickInput::default(),
-                None => {
-                    *step += 1;
-                    fire_input(shot, *step - 1)
-                }
-            },
+        if fired.is_none() && *budget > 0 {
+            *budget = budget.saturating_sub(FORECAST_COPY_TOLL);
+            *fired = start.clone().map(|game| Run::new(game, self.player));
+        }
+        let fired = fired.as_mut()?;
+        fired.advance(budget, |sim, budget| match sim.phase() {
+            Phase::Action => Some(
+                match active_unit(sim).and_then(|unit| aim_input(unit, shot)) {
+                    Some(_) if sim.charging() => command_input(Command::SelectWeapon(shot.weapon)),
+                    Some(input) => input,
+                    None if sim.tick() < *fire_at => TickInput::default(),
+                    None => {
+                        *step += 1;
+                        fire_input(shot, *step - 1)
+                    }
+                },
+            ),
             Phase::Retreat => {
-                let planned = moves.get_or_insert_with(|| self.plan_retreat(sim));
+                if moves.is_none() {
+                    *moves = self.flee(sim, fleeing, budget);
+                }
+                let planned = moves.as_ref()?;
                 *moved += 1;
-                planned
-                    .get(*moved - 1)
-                    .map_or_else(TickInput::default, |&buttons| buttons_input(buttons))
+                Some(
+                    planned
+                        .get(*moved - 1)
+                        .map_or_else(TickInput::default, |&buttons| buttons_input(buttons)),
+                )
             }
-            _ => TickInput::default(),
+            _ => Some(TickInput::default()),
         });
         if fired.finished()?.is_harmless(shot.weapon) {
             return Some(false);
@@ -1211,12 +1320,12 @@ impl Bot {
             *idle = Some(Run::new(game, self.player));
         }
         let idle = idle.as_mut()?;
-        idle.advance(budget, |sim| {
-            if sim.phase() == Phase::Action {
+        idle.advance(budget, |sim, _| {
+            Some(if sim.phase() == Phase::Action {
                 command_input(Command::SkipTurn)
             } else {
                 TickInput::default()
-            }
+            })
         });
         let idle = idle.finished()?;
         Some(fired.finished()?.is_worse_than(idle, shot.weapon))
@@ -1256,6 +1365,7 @@ impl Bot {
         }
         self.turn.retreat_ticks += 1;
         if self.turn.retreat_moves.is_none() {
+            self.task = BotTask::Retreat;
             self.turn.retreat_moves = Some(self.plan_retreat(game));
         }
         let index = self.turn.retreat_ticks as usize - 1;
@@ -1293,15 +1403,48 @@ impl Bot {
     }
 
     fn plan_retreat(&self, game: &Game) -> Vec<Buttons> {
-        let Some(unit) = active_unit(game) else {
-            return Vec::new();
+        let mut unlimited = u32::MAX;
+        self.flee(game, &mut None, &mut unlimited)
+            .unwrap_or_default()
+    }
+
+    fn flee(
+        &self,
+        game: &Game,
+        fleeing: &mut Option<Fleeing>,
+        budget: &mut u32,
+    ) -> Option<Vec<Buttons>> {
+        let mut current = match fleeing.take() {
+            Some(current) => current,
+            None => match self.start_fleeing(game) {
+                Some(current) => current,
+                None => return Some(Vec::new()),
+            },
         };
-        let mut terrain = game.world().clone();
-        terrain.clear_bodies();
-        let mut environment = Environment::new(game, &terrain);
+        let environment = self.retreat_environment(game, &current.terrain);
+        let steps = budget.saturating_mul(RETREAT_STEPS_PER_FORECAST_STEP);
+        let mut left = steps;
+        let done = current.search.advance(&environment, &mut left);
+        *budget = budget.saturating_sub((steps - left).div_ceil(RETREAT_STEPS_PER_FORECAST_STEP));
+        if done {
+            return Some(current.search.finish(&environment).reach.buttons);
+        }
+        *fleeing = Some(current);
+        None
+    }
+
+    fn retreat_environment<'a>(&self, game: &'a Game, terrain: &'a World) -> Environment<'a> {
+        let mut environment = Environment::new(game, terrain);
         environment.posture = self
             .opponents
             .posture(self.personality.traits().cover, game);
+        environment
+    }
+
+    fn start_fleeing(&self, game: &Game) -> Option<Fleeing> {
+        let unit = active_unit(game)?;
+        let terrain = cleared_terrain(game);
+        let environment = self.retreat_environment(game, &terrain);
         let mut threats = environment.predicted_threats(game.projectiles(), MAX_SIM_TICKS);
         threats.extend(self.bomb_threat(unit.center()));
         let clones = Self::clone_blasts(game, &environment);
@@ -1311,16 +1454,15 @@ impl Bot {
             .filter(|&&(player, _)| player == self.player)
             .map(|&(_, blast)| blast)
             .collect();
-        environment
-            .retreat_between_blasts(
-                unit,
-                game.phase_ticks_left(),
-                &threats,
-                self.level == BotLevel::Faible,
-                &own,
-            )
-            .reach
-            .buttons
+        let search = RetreatSearch::new(
+            &environment,
+            unit,
+            game.phase_ticks_left(),
+            threats,
+            self.level == BotLevel::Faible,
+            own,
+        );
+        Some(Fleeing { terrain, search })
     }
 
     fn clone_blasts(game: &Game, environment: &Environment) -> Vec<(u8, TimedBlast)> {
@@ -1358,10 +1500,13 @@ impl Bot {
 
     pub fn plan_turn(&mut self, game: &Game) -> Option<TurnPlan> {
         self.simulated_ticks = 0;
+        self.turn.scouting = None;
+        self.turn.survey = None;
         self.turn.job = None;
         self.turn.planned = false;
         self.turn.plan = None;
-        self.advance_plan(game, true);
+        let mut unlimited = u32::MAX;
+        self.advance_plan(game, &mut unlimited);
         self.turn.planned = false;
         self.turn.plan.take()
     }

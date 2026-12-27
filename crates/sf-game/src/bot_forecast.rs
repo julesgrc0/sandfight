@@ -9,6 +9,7 @@ use sf_profile::Name;
 pub const SURVIVAL_MARGIN: i32 = 2;
 pub const AFTERMATH_TICKS: u32 = 2 * BURN_TICKS;
 pub const FORECAST_MAX_TICKS: u32 = 3_000;
+pub const CELLS_PER_FORECAST_STEP: u32 = 4_000;
 
 #[derive(Debug, Default)]
 pub(crate) struct Forecast {
@@ -71,6 +72,7 @@ pub(crate) struct Run {
 impl Run {
     pub fn new(mut sim: Game, player: u8) -> Run {
         sim.drain_events();
+        sim.skip_rewind();
         Run {
             player,
             own: sim
@@ -90,14 +92,22 @@ impl Run {
         }
     }
 
-    pub fn advance(&mut self, budget: &mut u32, mut drive: impl FnMut(&Game) -> TickInput) {
+    pub fn advance(
+        &mut self,
+        budget: &mut u32,
+        mut drive: impl FnMut(&Game, &mut u32) -> Option<TickInput>,
+    ) {
         let _forecast = sf_profile::span(Name::Forecast);
         let ran_before = self.ran;
         {
             let _unrecorded = sf_profile::pause();
             while !self.done && *budget > 0 {
-                *budget -= 1;
-                self.step(&mut drive);
+                let Some(input) = self.next_input(budget, &mut drive) else {
+                    break;
+                };
+                self.step(&input);
+                let visited = self.sim.world().last_stats().visited_cells;
+                *budget = budget.saturating_sub(1 + visited / CELLS_PER_FORECAST_STEP);
             }
         }
         if sf_profile::ENABLED {
@@ -109,18 +119,26 @@ impl Run {
         self.done.then_some(&self.result)
     }
 
-    fn step(&mut self, drive: &mut impl FnMut(&Game) -> TickInput) {
-        let over = self.sim.turns_played() != self.turn
-            || matches!(self.sim.phase(), Phase::RoundOver | Phase::MatchOver);
-        if over {
-            self.after += 1;
-        }
-        let input = if over {
-            TickInput::default()
+    fn over(&self) -> bool {
+        self.sim.turns_played() != self.turn
+            || matches!(self.sim.phase(), Phase::RoundOver | Phase::MatchOver)
+    }
+
+    fn next_input(
+        &self,
+        budget: &mut u32,
+        drive: &mut impl FnMut(&Game, &mut u32) -> Option<TickInput>,
+    ) -> Option<TickInput> {
+        if self.over() {
+            Some(TickInput::default())
         } else {
-            drive(&self.sim)
-        };
-        self.sim.step(&input);
+            drive(&self.sim, budget)
+        }
+    }
+
+    fn step(&mut self, input: &TickInput) {
+        self.after += u32::from(self.over());
+        self.sim.step(input);
         self.ran += 1;
         for event in self.sim.drain_events() {
             match event {

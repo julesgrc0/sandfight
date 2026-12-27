@@ -25,6 +25,8 @@ pub const STRAFE_REACH: i32 = 6;
 pub const RETURN_MARGIN_TICKS: u32 = 150;
 pub const LANDING_CLEARANCE: i32 = 2;
 pub const CRUISE_SLACK: i32 = 2;
+pub const VEHICLE_WALK_TOLL: u32 = 800;
+const FINE_STEPS: usize = 9;
 
 #[derive(Default)]
 pub(crate) enum Ride {
@@ -46,6 +48,7 @@ pub(crate) enum Ride {
 #[derive(Default)]
 pub(crate) struct Cockpit {
     pub(crate) aim: Option<TankAim>,
+    pub(crate) search: Option<Box<TankSearch>>,
     pub(crate) turned: Option<Facing>,
     pub(crate) returning: bool,
 }
@@ -63,9 +66,46 @@ pub(crate) struct Offer {
     pub(crate) score: i32,
 }
 
-pub(crate) struct Gunnery<'a> {
-    terrain: &'a World,
+pub(crate) struct TankSearch {
+    terrain: World,
+    gunnery: Gunnery,
+    sweep: AimSweep,
+}
+
+impl TankSearch {
+    pub(crate) fn new(
+        game: &Game,
+        tank: &Vehicle,
+        gunner: u8,
+        held: Option<Facing>,
+        priorities: [i32; TRACKED_PLAYERS],
+        budget: u32,
+    ) -> TankSearch {
+        let gunnery = Gunnery::new(game, gunner, priorities, budget);
+        TankSearch {
+            terrain: cleared_terrain(game),
+            sweep: AimSweep::new(&gunnery, tank, held),
+            gunnery,
+        }
+    }
+
+    pub(crate) fn advance(&mut self, budget: &mut u32) -> bool {
+        self.sweep.advance(&mut self.gunnery, &self.terrain, budget)
+    }
+
+    pub(crate) fn best(&self) -> Option<TankAim> {
+        self.sweep.best
+    }
+
+    pub(crate) fn spent(&self) -> u32 {
+        self.gunnery.spent
+    }
+}
+
+pub(crate) struct Gunnery {
     units: Vec<Unit>,
+    vehicles: Vec<Vehicle>,
+    wind: i32,
     gunner: u8,
     player: u8,
     priorities: [i32; TRACKED_PLAYERS],
@@ -79,21 +119,21 @@ pub(crate) fn cleared_terrain(game: &Game) -> World {
     terrain
 }
 
-impl<'a> Gunnery<'a> {
+impl Gunnery {
     pub(crate) fn new(
         game: &Game,
-        terrain: &'a World,
         gunner: u8,
         priorities: [i32; TRACKED_PLAYERS],
         budget: u32,
-    ) -> Gunnery<'a> {
+    ) -> Gunnery {
         let mut units = game.units().to_vec();
         let shooter = &mut units[usize::from(gunner)];
         shooter.motion = Motion::Driving;
         let player = shooter.player;
         Gunnery {
-            terrain,
             units,
+            vehicles: game.vehicles().to_vec(),
+            wind: game.wind(),
             gunner,
             player,
             priorities,
@@ -102,21 +142,21 @@ impl<'a> Gunnery<'a> {
         }
     }
 
-    pub(crate) fn score(&mut self, game: &Game, tank: &Vehicle) -> i32 {
-        self.fire(game, tank).0
+    pub(crate) fn score(&mut self, terrain: &World, tank: &Vehicle) -> i32 {
+        self.fire(terrain, tank).0
     }
 
-    fn fire(&mut self, game: &Game, tank: &Vehicle) -> (i32, i32) {
-        let mut vehicles = game.vehicles().to_vec();
+    fn fire(&mut self, terrain: &World, tank: &Vehicle) -> (i32, i32) {
+        let mut vehicles = self.vehicles.clone();
         if let Some(mounted) = vehicles.iter_mut().find(|other| other.id == tank.id) {
             *mounted = tank.clone();
             mounted.driver = Some(self.gunner);
         }
         let flight = projectile_trajectory(
-            self.terrain,
+            terrain,
             &self.units,
             &vehicles,
-            game.wind(),
+            self.wind,
             shell(tank, self.gunner),
             u32::MAX,
         );
@@ -146,15 +186,39 @@ impl<'a> Gunnery<'a> {
         let score = damage_score(&self.units, &after, self.player, &self.priorities, hull);
         (score, landing)
     }
+}
 
-    pub(crate) fn best(
-        &mut self,
-        game: &Game,
-        tank: &Vehicle,
-        held: Option<Facing>,
-    ) -> Option<TankAim> {
+enum AimStage {
+    Coarse {
+        side: usize,
+        degrees: i32,
+        limit: u32,
+        previous: Option<i32>,
+    },
+    Fine {
+        step: usize,
+    },
+    Polish {
+        peak: TankAim,
+        tenths: i32,
+    },
+    Done,
+}
+
+struct AimSweep {
+    tank: Vehicle,
+    targets: Vec<i32>,
+    facings: Vec<Facing>,
+    share: u32,
+    brackets: Vec<(Facing, i32)>,
+    stage: AimStage,
+    best: Option<TankAim>,
+}
+
+impl AimSweep {
+    fn new(gunnery: &Gunnery, tank: &Vehicle, held: Option<Facing>) -> AimSweep {
         let column = tank.center().x;
-        let targets: Vec<i32> = targets(game, self.player)
+        let targets: Vec<i32> = exposed_enemies(&gunnery.units, gunnery.player)
             .map(|enemy| enemy.center().x)
             .collect();
         let facings: Vec<Facing> = [Facing::Right, Facing::Left]
@@ -168,63 +232,124 @@ impl<'a> Gunnery<'a> {
                     })
             })
             .collect();
-        let coarse = self.budget.saturating_sub(self.spent) / 4 * 3;
+        let coarse = gunnery.budget.saturating_sub(gunnery.spent) / 4 * 3;
         let share = coarse / facings.len().max(1) as u32;
-        let mut best = None;
-        let mut brackets = Vec::new();
-        for &facing in &facings {
-            let limit = self.spent + share;
-            let mut previous: Option<i32> = None;
-            for degrees in TANK_AIM_MIN..=TANK_AIM_MAX {
-                if self.spent >= limit {
-                    break;
+        AimSweep {
+            tank: tank.clone(),
+            targets,
+            facings,
+            share,
+            brackets: Vec::new(),
+            stage: AimStage::Coarse {
+                side: 0,
+                degrees: TANK_AIM_MIN,
+                limit: gunnery.spent + share,
+                previous: None,
+            },
+            best: None,
+        }
+    }
+
+    fn advance(&mut self, gunnery: &mut Gunnery, terrain: &World, budget: &mut u32) -> bool {
+        while *budget > 0 {
+            let before = gunnery.spent;
+            if self.step(gunnery, terrain) {
+                return true;
+            }
+            *budget = budget.saturating_sub(gunnery.spent - before);
+        }
+        false
+    }
+
+    fn step(&mut self, gunnery: &mut Gunnery, terrain: &World) -> bool {
+        match self.stage {
+            AimStage::Coarse {
+                side,
+                degrees,
+                limit,
+                previous,
+            } => {
+                let Some(&facing) = self.facings.get(side) else {
+                    self.stage = AimStage::Fine { step: 0 };
+                    return false;
+                };
+                if degrees > TANK_AIM_MAX || gunnery.spent >= limit {
+                    self.stage = AimStage::Coarse {
+                        side: side + 1,
+                        degrees: TANK_AIM_MIN,
+                        limit: gunnery.spent + self.share,
+                        previous: None,
+                    };
+                    return false;
                 }
-                let landing = self.weigh(game, tank, facing, degrees * 10, &mut best);
+                let landing = self.weigh(gunnery, terrain, facing, degrees * 10);
                 let bracketed = previous.is_some_and(|before| {
                     let span = before.min(landing)..=before.max(landing);
-                    targets.iter().any(|target| span.contains(target))
+                    self.targets.iter().any(|target| span.contains(target))
                 });
                 if bracketed {
-                    brackets.push((facing, (degrees - 1) * 10));
+                    self.brackets.push((facing, (degrees - 1) * 10));
                 }
-                previous = Some(landing);
+                self.stage = AimStage::Coarse {
+                    side,
+                    degrees: degrees + 1,
+                    limit,
+                    previous: Some(landing),
+                };
             }
-        }
-        for (facing, start) in brackets {
-            for tenths in start + 1..start + 10 {
-                if self.spent >= self.budget {
-                    return best;
+            AimStage::Fine { step } => {
+                let Some(&(facing, start)) = self.brackets.get(step / FINE_STEPS) else {
+                    self.stage = match self.best.filter(|aim| aim.score > 0) {
+                        Some(peak) => AimStage::Polish {
+                            peak,
+                            tenths: peak.tenths - 9,
+                        },
+                        None => AimStage::Done,
+                    };
+                    return false;
+                };
+                if gunnery.spent >= gunnery.budget {
+                    self.stage = AimStage::Done;
+                    return true;
                 }
-                self.weigh(game, tank, facing, tenths, &mut best);
+                self.weigh(
+                    gunnery,
+                    terrain,
+                    facing,
+                    start + 1 + (step % FINE_STEPS) as i32,
+                );
+                self.stage = AimStage::Fine { step: step + 1 };
             }
-        }
-        if let Some(peak) = best.filter(|aim| aim.score > 0) {
-            for tenths in peak.tenths - 9..=peak.tenths + 9 {
-                if self.spent >= self.budget {
-                    break;
+            AimStage::Polish { peak, tenths } => {
+                if tenths > peak.tenths + 9 || gunnery.spent >= gunnery.budget {
+                    self.stage = AimStage::Done;
+                    return true;
                 }
                 if (TANK_AIM_MIN * 10..=TANK_AIM_MAX * 10).contains(&tenths) {
-                    self.weigh(game, tank, peak.facing, tenths, &mut best);
+                    self.weigh(gunnery, terrain, peak.facing, tenths);
                 }
+                self.stage = AimStage::Polish {
+                    peak,
+                    tenths: tenths + 1,
+                };
             }
+            AimStage::Done => return true,
         }
-        best
+        false
     }
 
     fn weigh(
         &mut self,
-        game: &Game,
-        tank: &Vehicle,
+        gunnery: &mut Gunnery,
+        terrain: &World,
         facing: Facing,
         tenths: i32,
-        best: &mut Option<TankAim>,
     ) -> i32 {
-        let mut aimed = tank.clone();
-        aimed.facing = facing;
-        aimed.aim_tenths = tenths;
-        let (score, landing) = self.fire(game, &aimed);
-        if best.is_none_or(|held| score > held.score) {
-            *best = Some(TankAim {
+        self.tank.facing = facing;
+        self.tank.aim_tenths = tenths;
+        let (score, landing) = gunnery.fire(terrain, &self.tank);
+        if self.best.is_none_or(|held| score > held.score) {
+            self.best = Some(TankAim {
                 facing,
                 tenths,
                 score,
@@ -234,10 +359,14 @@ impl<'a> Gunnery<'a> {
     }
 }
 
-fn targets(game: &Game, player: u8) -> impl Iterator<Item = &Unit> {
-    game.units()
+fn exposed_enemies(units: &[Unit], player: u8) -> impl Iterator<Item = &Unit> {
+    units
         .iter()
         .filter(move |unit| unit.player != player && unit.alive && unit.exposed() && !unit.shielded)
+}
+
+fn targets(game: &Game, player: u8) -> impl Iterator<Item = &Unit> {
+    exposed_enemies(game.units(), player)
 }
 
 fn open_sky(terrain: &World, helicopter: &Vehicle) -> bool {
@@ -298,46 +427,99 @@ fn walk_to(
     })
 }
 
-pub(crate) fn survey(
-    game: &Game,
-    terrain: &World,
-    level: BotLevel,
-    priorities: [i32; TRACKED_PLAYERS],
-) -> (Option<Offer>, u32) {
-    let Some(unit) = game
-        .active_unit()
-        .and_then(|id| game.units().iter().find(|unit| unit.id == id))
-    else {
-        return (None, 0);
-    };
-    let mut gunnery = Gunnery::new(game, terrain, unit.id, priorities, level.tick_budget() / 2);
-    let mut walked = 0;
-    let mut best: Option<Offer> = None;
-    for vehicle in game.vehicles() {
-        let held_by_ally = vehicle.driver.is_some_and(|driver| {
-            game.units()
-                .iter()
-                .any(|other| other.id == driver && other.player == unit.player)
-        });
-        if vehicle.motion != VehicleMotion::Grounded || vehicle.hp <= 0 || held_by_ally {
-            continue;
+pub(crate) struct Survey {
+    unit: Unit,
+    gunnery: Gunnery,
+    vehicles: Vec<Vehicle>,
+    next: usize,
+    walked: u32,
+    aiming: Option<(Vec<Buttons>, AimSweep)>,
+    best: Option<Offer>,
+}
+
+impl Survey {
+    pub(crate) fn new(
+        game: &Game,
+        level: BotLevel,
+        priorities: [i32; TRACKED_PLAYERS],
+    ) -> Option<Survey> {
+        let active = game.active_unit()?;
+        let unit = game.units().iter().find(|unit| unit.id == active)?.clone();
+        let vehicles = game
+            .vehicles()
+            .iter()
+            .filter(|vehicle| {
+                let held_by_ally = vehicle.driver.is_some_and(|driver| {
+                    game.units()
+                        .iter()
+                        .any(|other| other.id == driver && other.player == unit.player)
+                });
+                vehicle.motion == VehicleMotion::Grounded && vehicle.hp > 0 && !held_by_ally
+            })
+            .cloned()
+            .collect();
+        Some(Survey {
+            gunnery: Gunnery::new(game, unit.id, priorities, level.tick_budget() / 2),
+            unit,
+            vehicles,
+            next: 0,
+            walked: 0,
+            aiming: None,
+            best: None,
+        })
+    }
+
+    pub(crate) fn spent(&self) -> u32 {
+        self.walked + self.gunnery.spent
+    }
+
+    pub(crate) fn finish(self) -> Option<Offer> {
+        self.best
+    }
+
+    pub(crate) fn advance(&mut self, game: &Game, terrain: &World, budget: &mut u32) -> bool {
+        loop {
+            if let Some((moves, mut sweep)) = self.aiming.take() {
+                if !sweep.advance(&mut self.gunnery, terrain, budget) {
+                    self.aiming = Some((moves, sweep));
+                    return false;
+                }
+                let score = sweep.best.map_or(0, |aim| aim.score);
+                self.offer(sweep.tank.id, moves, score);
+            }
+            if self.next >= self.vehicles.len() {
+                return true;
+            }
+            if *budget == 0 {
+                return false;
+            }
+            let vehicle = self.vehicles[self.next].clone();
+            self.next += 1;
+            *budget = budget.saturating_sub(VEHICLE_WALK_TOLL);
+            let Some(moves) = walk_to(game, terrain, &self.unit, &vehicle, &mut self.walked) else {
+                continue;
+            };
+            match vehicle.kind {
+                VehicleKind::Tank => {
+                    self.aiming = Some((moves, AimSweep::new(&self.gunnery, &vehicle, None)));
+                }
+                VehicleKind::Helicopter => {
+                    let score = sortie_value(game, terrain, &vehicle, self.unit.player);
+                    self.offer(vehicle.id, moves, score);
+                }
+            }
         }
-        let Some(moves) = walk_to(game, terrain, unit, vehicle, &mut walked) else {
-            continue;
-        };
-        let score = match vehicle.kind {
-            VehicleKind::Tank => gunnery.best(game, vehicle, None).map_or(0, |aim| aim.score),
-            VehicleKind::Helicopter => sortie_value(game, terrain, vehicle, unit.player),
-        };
-        if score > 0 && best.as_ref().is_none_or(|held| score > held.score) {
-            best = Some(Offer {
-                vehicle: vehicle.id,
+    }
+
+    fn offer(&mut self, vehicle: u8, moves: Vec<Buttons>, score: i32) {
+        if score > 0 && self.best.as_ref().is_none_or(|held| score > held.score) {
+            self.best = Some(Offer {
+                vehicle,
                 moves,
                 score,
             });
         }
     }
-    (best, walked + gunnery.spent)
 }
 
 pub(crate) fn safe_exit(game: &Game, unit: &Unit, spot: IVec2) -> bool {

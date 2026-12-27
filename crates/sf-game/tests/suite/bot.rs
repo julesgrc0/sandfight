@@ -6,9 +6,10 @@ use crate::support::{
 use sf_core::IVec2;
 use sf_game::bot::PLAN_OVERRUN_TICKS;
 use sf_game::{
-    Bot, BotLevel, Buttons, Command, Facing, Game, GameSettings, MapSize, Personality, Phase,
-    TickInput, TurnPlan, WeaponKind, simulated_ticks_last_plan,
+    Bot, BotLevel, BotTask, Buttons, Command, Facing, Game, GameSettings, MapSize, Personality,
+    Phase, TickInput, TurnPlan, VehicleKind, WeaponKind, simulated_ticks_last_plan,
 };
+use std::time::{Duration, Instant};
 use turns::{
     active_player, ammo_of, bot_input, bots_of, hp_of_player, run_turn, scenario, subject_first,
 };
@@ -750,4 +751,147 @@ fn fort_planning_time_on_a_large_map() {
         total / calls.max(1)
     );
     assert!(slowest.as_millis() < 8, "slowest {slowest:?}");
+}
+
+const HUGE_SEEDS: [u64; 3] = [1, 5, 9];
+const HUGE_TURNS: u32 = 12;
+const BEST_OF: usize = 3;
+const LONGEST_BOT_TICK: Duration = Duration::from_millis(5);
+const LONGEST_THINKING: u32 = 90;
+
+struct Sample {
+    time: Duration,
+    task: BotTask,
+    turn: u32,
+}
+
+fn huge_match(vehicles: bool, seed: u64) -> Game {
+    let settings = GameSettings {
+        units_per_player: 4,
+        map_size: MapSize::Huge,
+        terrain: sf_game::TerrainMode::Generated,
+        sudden_death_turn: Some(if seed == HUGE_SEEDS[0] { 4 } else { 20 }),
+        vehicles,
+        ammo: if vehicles && seed == HUGE_SEEDS[2] {
+            ammo_of(&[(WeaponKind::Fist, -1)])
+        } else {
+            GameSettings::default().ammo
+        },
+        ..GameSettings::default()
+    };
+    let map = sf_game::mapgen::generate(&settings, 4, seed);
+    let mut game = Game::new(settings, 4, &map, seed);
+    to_phase(&mut game, Phase::Action);
+    if vehicles {
+        for index in 0..game.units().len() {
+            let kind = if index % 2 == 0 {
+                VehicleKind::Tank
+            } else {
+                VehicleKind::Helicopter
+            };
+            let unit = game.units()[index].rect();
+            let x = unit.max_x + 2;
+            let y = unit.max_y + 1 - kind.size().1;
+            game.spawn_vehicle(kind, IVec2 { x, y });
+        }
+    }
+    game
+}
+
+fn timed_match(start: &Game, level: BotLevel, seed: u64) -> (Vec<Sample>, u32) {
+    let mut game = start.clone();
+    let mut bots: Vec<Bot> = (0..4)
+        .map(|player| Bot::new(player, level, seed + u64::from(player)))
+        .collect();
+    let mut samples = Vec::new();
+    let mut thinking = 0;
+    while game.phase() != Phase::MatchOver && game.turns_played() < HUGE_TURNS {
+        let input = match game.active_player() {
+            Some(player) => {
+                let bot = &mut bots[usize::from(player)];
+                let started = Instant::now();
+                let input = bot.input(&game);
+                samples.push(Sample {
+                    time: started.elapsed(),
+                    task: bot.task(),
+                    turn: game.turns_played(),
+                });
+                thinking = thinking.max(bot.thinking_ticks());
+                input
+            }
+            None => idle(),
+        };
+        game.step(&input);
+        let events = game.drain_events();
+        for bot in &mut bots {
+            bot.observe(&events, &game);
+        }
+    }
+    (samples, thinking)
+}
+
+fn best_of(passes: Vec<Vec<Sample>>) -> Vec<Sample> {
+    passes
+        .into_iter()
+        .reduce(|mut best, pass| {
+            assert_eq!(best.len(), pass.len());
+            for (held, sample) in best.iter_mut().zip(pass) {
+                held.time = held.time.min(sample.time);
+            }
+            best
+        })
+        .expect("a pass")
+}
+
+#[test]
+#[ignore]
+fn every_bot_tick_is_short_on_a_huge_map() {
+    let mut late = Vec::new();
+    for level in [BotLevel::Faible, BotLevel::Moyen, BotLevel::Fort] {
+        for vehicles in [false, true] {
+            let mut samples = Vec::new();
+            let mut thinking = 0;
+            for seed in HUGE_SEEDS {
+                let start = huge_match(vehicles, seed);
+                let mut passes = Vec::new();
+                for _ in 0..BEST_OF {
+                    let (pass, longest) = timed_match(&start, level, seed);
+                    passes.push(pass);
+                    thinking = thinking.max(longest);
+                }
+                samples.extend(best_of(passes));
+            }
+            samples.sort_by_key(|sample| sample.time);
+            let last = samples.len() - 1;
+            let worst = &samples[last];
+            println!(
+                "{level:?} vehicles {vehicles}: {} calls, p99 {:?}, p99.9 {:?}, max {:?} {:?} turn {}, thinking {thinking}",
+                samples.len(),
+                samples[last * 99 / 100].time,
+                samples[last * 999 / 1000].time,
+                worst.time,
+                worst.task,
+                worst.turn,
+            );
+            for task in [
+                BotTask::Wait,
+                BotTask::Survey,
+                BotTask::Reach,
+                BotTask::Weapons,
+                BotTask::Check,
+                BotTask::Copy,
+                BotTask::Forecast,
+                BotTask::Pilot,
+                BotTask::Retreat,
+            ] {
+                if let Some(slowest) = samples.iter().rfind(|sample| sample.task == task) {
+                    println!("    {task:?} {:?}", slowest.time);
+                }
+            }
+            if worst.time > LONGEST_BOT_TICK || thinking > LONGEST_THINKING {
+                late.push((level, vehicles, worst.time, thinking));
+            }
+        }
+    }
+    assert!(late.is_empty(), "{late:?}");
 }

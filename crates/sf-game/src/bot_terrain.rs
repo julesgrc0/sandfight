@@ -1,4 +1,4 @@
-use crate::bot_planner::OWN_SAFE_MARGIN;
+use crate::bot_reach::ReachSearch;
 use crate::bot_weapons::SHARD_PLAN_REACH;
 use crate::game::Game;
 use crate::input::Buttons;
@@ -488,50 +488,11 @@ impl<'a> Environment<'a> {
         lengths: &[u32],
         jumps: bool,
     ) -> (Vec<Reach>, u32) {
-        let mut found = vec![self.simulate(
-            start,
-            Walk {
-                facing: start.facing,
-                ticks: 0,
-                jump: false,
-            },
-        )];
-        let mut simulated_ticks = found[0].buttons.len() as u32;
-        let stay_safe = found[0].safe;
-        let stay_danger = self.danger(&found[0].unit);
-        for &ticks in lengths
-            .iter()
-            .filter(|&&ticks| ticks > 0 && ticks <= max_ticks)
-        {
-            for facing in [Facing::Left, Facing::Right] {
-                for jump in [false, true] {
-                    if jump && !jumps {
-                        continue;
-                    }
-                    let reach = self.simulate(
-                        start,
-                        Walk {
-                            facing,
-                            ticks,
-                            jump,
-                        },
-                    );
-                    simulated_ticks += reach.buttons.len() as u32;
-                    let spot = reach.unit.center();
-                    let distinct = found.iter().all(|other| {
-                        distance(other.unit.center(), spot) >= MIN_DESTINATION_SPACING
-                    });
-                    let escapes = !stay_safe
-                        && !reach.died
-                        && self.danger(&reach.unit) + ESCAPE_MARGIN < stay_danger;
-                    let inside = (self.bounds.0..=self.bounds.1).contains(&spot.x);
-                    if (reach.safe || escapes) && distinct && inside {
-                        found.push(reach);
-                    }
-                }
-            }
-        }
-        (found, simulated_ticks)
+        let mut search = ReachSearch::new(self, start, max_ticks, lengths, jumps);
+        let mut unlimited = u32::MAX;
+        search.advance(self, &mut unlimited);
+        let simulated_ticks = search.simulated_ticks;
+        (search.finish(), simulated_ticks)
     }
 
     pub fn danger(&self, unit: &Unit) -> i32 {
@@ -669,7 +630,7 @@ impl<'a> Environment<'a> {
             .clamp(SAFETY_CLAMP_MIN, SAFETY_CLAMP_MAX)
     }
 
-    fn retreat_value(&self, reach: &Reach, threats: &[Threat]) -> i32 {
+    pub(crate) fn retreat_value(&self, reach: &Reach, threats: &[Threat]) -> i32 {
         let gap = self
             .nearest_enemy(reach.unit.center())
             .map_or(ENEMY_GAP_CLAMP, |enemy| {
@@ -718,7 +679,12 @@ impl<'a> Environment<'a> {
         self.world.rect_blocked(above)
     }
 
-    fn position_after(&self, start: &Unit, buttons: &[Buttons], ticks: u32) -> (IVec2, u32) {
+    pub(crate) fn position_after(
+        &self,
+        start: &Unit,
+        buttons: &[Buttons],
+        ticks: u32,
+    ) -> (IVec2, u32) {
         let mut traveler = Traveler::new(start.clone(), self.touches_hazard(start));
         for &pressed in buttons.iter().take(ticks as usize) {
             traveler.advance(self, pressed);
@@ -733,59 +699,6 @@ impl<'a> Environment<'a> {
             &SHORT_WALK_LENGTHS
         } else {
             &WALK_LENGTHS
-        }
-    }
-
-    pub fn best_retreat(
-        &self,
-        start: &Unit,
-        ticks_available: u32,
-        threats: &[Threat],
-        simple: bool,
-    ) -> Retreat {
-        self.retreat_between_blasts(start, ticks_available, threats, simple, &[])
-    }
-
-    pub fn retreat_between_blasts(
-        &self,
-        start: &Unit,
-        ticks_available: u32,
-        threats: &[Threat],
-        simple: bool,
-        blasts: &[TimedBlast],
-    ) -> Retreat {
-        let mut lengths = self.retreat_lengths(simple).to_vec();
-        lengths.push(ticks_available);
-        let jumps = self.flood > 0 || !simple;
-        let (options, mut simulated_ticks) =
-            self.reachable(start, ticks_available, &lengths, jumps);
-        let mut clear = Vec::new();
-        let mut caught = Vec::new();
-        for reach in options {
-            let hit = blasts.iter().any(|blast| {
-                let (spot, ticks) = self.position_after(start, &reach.buttons, blast.tick);
-                simulated_ticks += ticks;
-                distance(spot, blast.threat.at) <= blast.threat.radius + OWN_SAFE_MARGIN
-            });
-            if hit {
-                caught.push(reach);
-            } else {
-                clear.push(reach);
-            }
-        }
-        let options = if clear.is_empty() { caught } else { clear };
-        let mut best: Option<(i32, Reach)> = None;
-        for reach in options {
-            let value = self.retreat_value(&reach, threats);
-            if best.as_ref().is_none_or(|(top, _)| value > *top) {
-                best = Some((value, reach));
-            }
-        }
-        let (_, reach) = best.expect("the standing position is always an option");
-        Retreat {
-            safety: self.safety(&reach.unit, threats),
-            reach,
-            simulated_ticks,
         }
     }
 }

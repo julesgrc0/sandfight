@@ -80,6 +80,14 @@ impl Game {
         }
     }
 
+    pub(crate) fn skip_rewind(&mut self) {
+        if let Some(split) = &mut self.time_split
+            && split.stage == TimeStage::First
+        {
+            split.stage = TimeStage::Second;
+        }
+    }
+
     pub(crate) fn finish_resolve(&mut self) {
         match self.time_split.as_ref().map(|split| split.stage) {
             None => self.finish_turn(),

@@ -1,6 +1,6 @@
 use crate::bot::ShotPlan;
 use crate::bot_planner::{
-    LAST_CALL_GAIN, Planner, TELEPORT_DANGER_THRESHOLD, TELEPORT_HEIGHT_CLAMP,
+    Held, LAST_CALL_GAIN, Planner, TELEPORT_DANGER_THRESHOLD, TELEPORT_HEIGHT_CLAMP,
     TELEPORT_HEIGHT_DIVISOR, TELEPORT_STUCK_SCORE,
 };
 use crate::bot_terrain::{DAMAGE_PENALTY, LANDING_MAX_TICKS, Reach, Walk, distance};
@@ -58,20 +58,30 @@ impl Planner<'_> {
         })
     }
 
-    pub(crate) fn plan_grapple(&mut self, weapon: WeaponKind) {
-        let Some(mut search) = self.grapple_search(weapon) else {
-            return;
+    pub(crate) fn plan_grapple(&mut self, weapon: WeaponKind) -> bool {
+        let mut search = match self.take_held() {
+            Held::Swings(search) => search,
+            _ => match self.grapple_search(weapon) {
+                Some(search) => search,
+                None => return true,
+            },
         };
         let trapped = self.last_call.is_some() && self.escape.is_none();
-        for facing in FACINGS {
-            for aim_degrees in GRAPPLE_AIMS {
-                let aimed = self.aimed(facing, aim_degrees);
-                if hook(self.env.world, &aimed).is_none() {
-                    continue;
-                }
-                for side in [Some(facing), None] {
-                    self.try_swing(&aimed, side, &mut search);
-                }
+        let swings: Vec<(Facing, i32, Option<Facing>)> = FACINGS
+            .into_iter()
+            .flat_map(|facing| {
+                GRAPPLE_AIMS
+                    .into_iter()
+                    .flat_map(move |aim| [Some(facing), None].map(|side| (facing, aim, side)))
+            })
+            .collect();
+        while let Some(step) = self.next_step(swings.len()) {
+            let (facing, aim_degrees, side) = swings[step];
+            let aimed = self.aimed(facing, aim_degrees);
+            self.try_swing(&aimed, side, &mut search);
+            if self.paused() {
+                self.hold(Held::Swings(search));
+                return false;
             }
         }
         if trapped && let Some(trial) = search.escape {
@@ -84,6 +94,7 @@ impl Planner<'_> {
             let plan = self.swing_shot(weapon, trial);
             self.keep(plan);
         }
+        true
     }
 
     fn swing_shot(&self, weapon: WeaponKind, trial: Trial) -> ShotPlan {
