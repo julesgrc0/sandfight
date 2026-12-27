@@ -9,7 +9,7 @@ use crate::tuning::{
     TRACK_DEPTH, TRACK_SHADES,
 };
 use crate::unit::Facing;
-use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, flooded};
+use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, flooded, obstructed};
 use crate::weapon::WeaponKind;
 use sf_core::{FxVec2, IRect, IVec2};
 use sf_sim::{Cell, Material, World};
@@ -21,12 +21,8 @@ fn climb(world: &World, rect: IRect, direction: i32) -> Option<IVec2> {
             y: rect.min_y - rise,
         })
         .find(|cell| {
-            !world.rect_blocked(IRect::from_pos_size(
-                cell.x,
-                cell.y,
-                rect.width(),
-                rect.height(),
-            ))
+            let room = IRect::from_pos_size(cell.x, cell.y, rect.width(), rect.height());
+            !obstructed(world, room, VehicleKind::Tank)
         })
 }
 
@@ -34,14 +30,14 @@ fn mark_tracks(world: &mut World, rect: IRect) {
     for x in rect.min_x..=rect.max_x {
         let surface = (1..=TRACK_DEPTH)
             .map(|depth| rect.max_y + depth)
-            .find(|&y| world.material(x, y) != Material::Empty);
+            .find(|&y| !matches!(world.material(x, y), Material::Empty | Material::Leaves));
         let Some(y) = surface else {
             continue;
         };
         let cell = world.get(x, y);
         let mat = match cell.mat {
             Material::Grass => Material::Dirt,
-            Material::Snow | Material::Sand => cell.mat,
+            Material::Snow | Material::Sand | Material::Dirt => cell.mat,
             _ => continue,
         };
         let shade = TRACK_SHADES[x.rem_euclid(TRACK_SHADES.len() as i32) as usize];

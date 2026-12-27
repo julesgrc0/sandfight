@@ -435,6 +435,7 @@ fn tracks_mark_the_ground() {
         (Material::Grass, Material::Dirt),
         (Material::Sand, Material::Sand),
         (Material::Snow, Material::Snow),
+        (Material::Dirt, Material::Dirt),
         (Material::Rock, Material::Rock),
     ] {
         let (mut game, _) = driving_on(&map_with(IRect::new(0, 200, 479, 200), ground));
@@ -458,7 +459,11 @@ fn the_tank_fells_a_tree_and_rolls_over_it() {
     fill(&mut map, IRect::new(248, 170, 255, 179), Material::Leaves);
     let (mut game, id) = driving_on(&map);
     let events = drive(&mut game, Buttons::RIGHT, 400);
-    assert!(toppled(&events));
+    let falls = events
+        .iter()
+        .filter(|event| matches!(event, GameEvent::Toppled { .. }))
+        .count();
+    assert_eq!(falls, 1);
     assert!(tank_left(&game, id) > 290, "{}", tank_left(&game, id));
     assert_eq!(game.world().material(251, 185), Material::Empty);
     assert_eq!(game.world().material(265, 199), Material::Wood);
@@ -876,4 +881,74 @@ fn random_inputs_with_vehicles_never_panic() {
             }
         }
     }
+}
+
+#[test]
+fn the_tank_crushes_leaves_instead_of_climbing_them() {
+    let (mut game, id) = driving_on(&map_with(IRect::new(250, 180, 270, 199), Material::Leaves));
+    let events = drive(&mut game, Buttons::RIGHT, 180);
+    assert!(!toppled(&events));
+    assert_eq!(tank_left(&game, id), 272);
+    assert_eq!(vehicle(&game, id).rect().max_y, 199);
+    assert_eq!(game.world().material(260, 190), Material::Empty);
+    assert_eq!(game.world().material(260, 180), Material::Leaves);
+}
+
+#[test]
+fn a_low_crown_does_not_stop_the_tank() {
+    let mut map = map_with(IRect::new(250, 188, 251, 199), Material::Wood);
+    fill(&mut map, IRect::new(244, 178, 259, 190), Material::Leaves);
+    fill(&mut map, IRect::new(250, 188, 251, 199), Material::Wood);
+    let (mut game, id) = driving_on(&map);
+    let events = drive(&mut game, Buttons::RIGHT, 300);
+    assert!(toppled(&events));
+    assert!(tank_left(&game, id) > 260);
+}
+
+#[test]
+fn a_tree_on_a_bank_falls_from_the_top_of_the_bank() {
+    let mut map = map_with(IRect::new(252, 196, 479, 199), Material::Dirt);
+    fill(&mut map, IRect::new(252, 180, 254, 195), Material::Wood);
+    let (mut game, id) = driving_on(&map);
+    let events = drive(&mut game, Buttons::RIGHT, 400);
+    assert!(events.iter().any(|event| matches!(
+        event,
+        GameEvent::Toppled {
+            y: 195,
+            cells: 48,
+            ..
+        }
+    )));
+    assert!(tank_left(&game, id) > 290);
+}
+
+#[test]
+fn a_crown_does_not_drag_the_neighbouring_trunk() {
+    let mut map = map_with(IRect::new(250, 180, 251, 199), Material::Wood);
+    fill(&mut map, IRect::new(248, 174, 290, 179), Material::Leaves);
+    fill(&mut map, IRect::new(280, 180, 281, 199), Material::Wood);
+    let (mut game, _) = driving_on(&map);
+    let mut events = Vec::new();
+    for _ in 0..60 {
+        events = drive(&mut game, Buttons::RIGHT, 3);
+        if toppled(&events) {
+            break;
+        }
+    }
+    assert!(toppled(&events));
+    assert_eq!(game.world().material(280, 190), Material::Wood);
+    assert_eq!(game.world().material(281, 182), Material::Wood);
+    assert_eq!(game.world().material(286, 176), Material::Leaves);
+}
+
+#[test]
+fn a_felled_trunk_follows_the_ground_down() {
+    let mut map = map_with(IRect::new(250, 180, 252, 199), Material::Wood);
+    fill(&mut map, IRect::new(256, 200, 300, 203), Material::Empty);
+    let (mut game, id) = driving_on(&map);
+    let events = drive(&mut game, Buttons::RIGHT, 400);
+    assert!(toppled(&events));
+    assert_eq!(game.world().material(270, 203), Material::Wood);
+    assert_eq!(game.world().material(270, 199), Material::Empty);
+    assert!(tank_left(&game, id) > 300);
 }

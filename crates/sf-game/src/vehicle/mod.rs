@@ -114,9 +114,33 @@ fn seat(vehicle: &Vehicle) -> IVec2 {
     }
 }
 
-fn supported(world: &World, rect: IRect) -> bool {
+pub(crate) fn obstructed(world: &World, rect: IRect, kind: VehicleKind) -> bool {
+    match kind {
+        VehicleKind::Helicopter => world.rect_blocked(rect),
+        VehicleKind::Tank => {
+            rect.intersect(&world.bounds()) != rect
+                || (rect.min_y..=rect.max_y).any(|y| {
+                    (rect.min_x..=rect.max_x).any(|x| {
+                        world.is_blocking(x, y) && world.material(x, y) != Material::Leaves
+                    })
+                })
+        }
+    }
+}
+
+fn supported(world: &World, rect: IRect, kind: VehicleKind) -> bool {
     let row = rect.max_y + 1;
-    row >= world.height() || world.rect_blocked(IRect::new(rect.min_x, row, rect.max_x, row))
+    row >= world.height() || obstructed(world, IRect::new(rect.min_x, row, rect.max_x, row), kind)
+}
+
+fn crush_leaves(world: &mut World, rect: IRect) {
+    for y in rect.min_y..=rect.max_y {
+        for x in rect.min_x..=rect.max_x {
+            if world.material(x, y) == Material::Leaves {
+                world.place(x, y, Material::Empty);
+            }
+        }
+    }
 }
 
 fn half_filled(world: &World, rect: IRect, matter: fn(Material) -> bool) -> bool {
@@ -148,14 +172,14 @@ impl Vehicle {
     }
 
     fn fall(&mut self, world: &World) {
-        if world.rect_blocked(self.rect()) && self.rect().min_y > 0 {
+        if obstructed(world, self.rect(), self.kind) && self.rect().min_y > 0 {
             self.pos.y -= Fx::from_int(1);
             self.vel = FxVec2::ZERO;
             return;
         }
         match self.motion {
             VehicleMotion::Grounded => {
-                if supported(world, self.rect()) {
+                if supported(world, self.rect(), self.kind) {
                     return;
                 }
                 self.motion = VehicleMotion::Falling;
@@ -186,10 +210,10 @@ impl Vehicle {
     fn descend(&mut self, world: &World) {
         let start = self.pos.y;
         let goal = FxVec2::new(self.pos.x, start + self.vel.y).floor().y;
-        while self.pos.floor().y < goal && !supported(world, self.rect()) {
+        while self.pos.floor().y < goal && !supported(world, self.rect(), self.kind) {
             self.pos.y += Fx::from_int(1);
         }
-        if supported(world, self.rect()) {
+        if supported(world, self.rect(), self.kind) {
             self.pos = FxVec2::from_ints(self.rect().min_x, self.rect().min_y);
             self.vel = FxVec2::ZERO;
             self.motion = VehicleMotion::Grounded;
@@ -435,7 +459,11 @@ impl Game {
             if steered {
                 self.drive_tank(index, buttons);
             }
-            let rolled = steered && self.vehicles[index].pos.floor() != from;
+            let moved = self.vehicles[index].pos.floor() != from;
+            if moved && self.vehicles[index].kind == VehicleKind::Tank {
+                crush_leaves(&mut self.world, self.vehicles[index].rect());
+            }
+            let rolled = steered && moved;
             self.run_over(index, rolled);
             self.corrode(index);
         }

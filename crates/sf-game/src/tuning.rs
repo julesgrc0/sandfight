@@ -190,6 +190,7 @@ pub const TRACK_DEPTH: i32 = 3;
 pub const TRACK_SHADES: [u8; 3] = [0, 0, 3];
 pub const TOPPLE_THICKNESS: i32 = 4;
 pub const TOPPLE_CELLS: usize = 700;
+pub const TOPPLE_REACH: i32 = 12;
 pub const SHELL_SPEED: Fx = Fx::from_int(9);
 pub const SHELL_GRAVITY: Fx = Fx::from_ratio(3, 100);
 pub const SHELL_RADIUS: i32 = 18;
