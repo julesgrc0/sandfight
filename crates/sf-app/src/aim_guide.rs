@@ -15,7 +15,7 @@ pub const SHORT_SIGHT: i32 = 30;
 pub const DOT_SPACING_TICKS: usize = 3;
 pub const GAUGE_WIDTH: i32 = 20;
 pub const GAUGE_HEIGHT: i32 = 2;
-pub const WALL_PREVIEW_ALPHA: u8 = 130;
+pub const WALL_PREVIEW_ALPHA: u8 = 180;
 const TINT_STEPS: f32 = 6.0;
 const CROSS_OFFSETS: [(i32, i32); 5] = [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)];
 
@@ -176,6 +176,10 @@ impl WallPreviewCache {
     pub fn computations(&self) -> u32 {
         self.computations
     }
+}
+
+pub fn shows_crosshair(wall_preview: Option<&[IVec2]>) -> bool {
+    wall_preview.is_none()
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -447,6 +451,20 @@ mod tests {
         assert_eq!(cache.refresh(&game, false), None);
         assert!(cache.refresh(&game, true).is_some());
         assert_eq!(cache.refresh(&game, false), None);
+    }
+
+    #[test]
+    fn the_crosshair_gives_way_to_the_wall_preview_only() {
+        let mut game = holding_a_wall(AimGuide::Full);
+        let mut cache = WallPreviewCache::default();
+        assert!(!shows_crosshair(cache.refresh(&game, true)));
+        assert!(shows_crosshair(cache.refresh(&game, false)));
+        game.step(&TickInput {
+            buttons: Buttons::empty(),
+            commands: vec![sf_game::Command::SelectWeapon(WeaponKind::Rocket)],
+        });
+        assert_eq!(game.selected_weapon(), WeaponKind::Rocket);
+        assert!(shows_crosshair(cache.refresh(&game, true)));
     }
 
     #[test]

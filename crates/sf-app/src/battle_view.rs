@@ -1,6 +1,6 @@
 use crate::aim_guide::{
     GuideShape, PowerMarks, gauge_rects, gauge_tint, guide_dots, power_fraction, power_percent,
-    wall_strips,
+    shows_crosshair, wall_strips,
 };
 use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
@@ -1356,7 +1356,9 @@ impl BattleView {
         if let Some(cells) = frame.wall_preview {
             draw_wall_preview(d, cells, frame, &to_screen);
         }
-        self.draw_crosshair(d, game, zoom, &to_screen);
+        if shows_crosshair(frame.wall_preview) {
+            self.draw_crosshair(d, game, zoom, &to_screen);
+        }
         draw_stats::section(Category::Particles);
         self.draw_grains(d, frame.particles, zoom, &to_screen);
         draw_stats::section(Category::Effects);
