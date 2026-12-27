@@ -202,7 +202,11 @@ pub fn step_unit_within(
     bounds: (i32, i32),
 ) -> UnitStep {
     let mut step = UnitStep::default();
-    if !unit.alive || !unit.exposed() {
+    if !unit.exposed() {
+        return step;
+    }
+    if !unit.alive {
+        step_grave(unit, world);
         return step;
     }
     if matches!(unit.motion, Motion::Drilling | Motion::Roped) {
@@ -257,6 +261,36 @@ fn step_exposed(unit: &mut Unit, world: &World, bounds: (i32, i32)) -> UnitStep 
     }
     unit.watched_hp = unit.hp;
     step
+}
+
+fn step_grave(unit: &mut Unit, world: &World) {
+    if grave_rests(world, unit.rect()) {
+        settle_grave(unit);
+        return;
+    }
+    let speed = (unit.vel.y.max(Fx::ZERO) + GRAVITY).min(MAX_FALL_SPEED);
+    unit.vel = FxVec2::new(Fx::ZERO, speed);
+    unit.motion = Motion::Airborne;
+    let goal = unit.pos.y + speed;
+    while unit.pos.y.floor() < goal.floor() {
+        unit.pos.y += Fx::from_int(1);
+        if grave_rests(world, unit.rect()) {
+            settle_grave(unit);
+            return;
+        }
+    }
+    unit.pos.y = goal;
+}
+
+fn grave_rests(world: &World, rect: IRect) -> bool {
+    let row = rect.max_y + 1;
+    row >= 0 && (rect.min_x + 1..rect.max_x).any(|x| world.is_blocking(x, row))
+}
+
+fn settle_grave(unit: &mut Unit) {
+    unit.pos.y = Fx::from_int(unit.pos.y.floor());
+    unit.vel = FxVec2::ZERO;
+    unit.motion = Motion::Grounded;
 }
 
 fn nudge_free(unit: &mut Unit, world: &World) -> bool {
