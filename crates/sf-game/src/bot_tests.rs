@@ -432,7 +432,7 @@ fn bot_repositions_when_no_shot_is_safe() {
                 x: 170,
                 y: FLOOR - 12,
             },
-            IVec2 { x: 330, y: 0 },
+            IVec2 { x: 325, y: 0 },
             basic_ammo(),
             100,
         );

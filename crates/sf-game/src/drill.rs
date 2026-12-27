@@ -6,7 +6,7 @@ use crate::tuning::{DRILL_GRIP, DRILL_MIN_TICKS, DRILL_TICKS_PER_CELL, GRAVITY, 
 use crate::unit::{Facing, Motion};
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IRect};
-use sf_sim::{Material, World};
+use sf_sim::{Material, SPECK_SIZE, World};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Drill {
@@ -219,13 +219,18 @@ impl Game {
     }
 
     fn dig(&mut self, rect: IRect) {
+        let mut dug = false;
         for (x, y) in cells(rect) {
             if self.world.in_bounds(x, y)
                 && self.world.is_blocking(x, y)
                 && self.world.material(x, y) != Material::Bedrock
             {
                 self.world.place(x, y, Material::Empty);
+                dug = true;
             }
+        }
+        if dug {
+            self.world.loosen_specks(rect.expand(SPECK_SIZE as i32 + 1));
         }
     }
 }

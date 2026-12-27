@@ -168,7 +168,7 @@ fn the_drill_opens_the_way_to_the_cave() {
 #[test]
 fn an_airstrike_reaches_behind_the_mountain() {
     let mut pupil = Pupil::facing(WeaponKind::Airstrike);
-    pupil.order(Command::SetTarget(IVec2 { x: 436, y: 125 }));
+    pupil.order(Command::SetTarget(IVec2 { x: 438, y: 125 }));
     pupil.fire();
     pupil.wins();
 }

@@ -4,8 +4,8 @@ mod powder;
 mod reaction;
 
 use crate::material::EMPTY_ONLY;
-use crate::{CHUNK_SIZE, Cell, Material, MaterialKind, StepStats, World};
-use sf_core::hash32;
+use crate::{CHUNK_SIZE, Cell, Material, MaterialKind, SPECK_SIZE, StepStats, World};
+use sf_core::{IRect, hash32};
 use sf_profile::Name;
 
 pub(crate) const STEP_FLAGS: u8 = Cell::FLAG_MOVED | Cell::FLAG_CLOCK;
@@ -184,9 +184,8 @@ impl World {
     }
 
     fn update_falling(&mut self, x: i32, y: i32, cell: Cell, tick: &Tick) {
-        if !self.fall(x, y, cell.mat, 1, tick) {
-            let index = self.index(x, y);
-            self.cells[index].flags &= !Cell::FLAG_FALLING;
+        if !self.fall(x, y, cell.mat, 1, tick) && cell.mat == Material::Ice {
+            reaction::thaw(self, x, y, tick);
         }
     }
 
@@ -268,7 +267,11 @@ impl World {
         } else {
             tick.stamp_moved(tick.spawn(product, x, y))
         };
+        let old = self.material(x, y);
         self.replace(x, y, cell);
+        if old.kind() == MaterialKind::Static && product.kind() != MaterialKind::Static {
+            self.loosen_specks(IRect::new(x, y, x, y).expand(SPECK_SIZE as i32));
+        }
     }
 
     fn move_cell(&mut self, x: i32, y: i32, to_x: i32, to_y: i32, tick: &Tick) {

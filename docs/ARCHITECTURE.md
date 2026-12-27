@@ -409,12 +409,14 @@ sequenceDiagram
     else amas plus gros ou ancre
         C->>W: reste en place
     end
+    C->>W: petits groupes fixes de 1 à 3 cellules rendus meubles
     J->>J: degats et reactions (GameEvent)
 ```
 
 - Explosion : disque à bord irrégulier (hash), dureté par matière, débris balistiques (au plus 8192 particules), bord enflamme, poudre noire détonée. `SimEvent::Explosion` remonte au jeu pour les dégâts.
 - Auteur des dégâts : `UnitDamaged` et `UnitDied` portent `by`, l'identifiant de l'unité responsable. Une explosion, un coup ou une bombe à matière écrit `Unit.last_attacker` ; la chute, la lave, l'étouffement et la mer l'utilisent ensuite. Il est effacé au début de chaque tour ; un abandon n'a pas d'auteur.
-- Clusters (`crates/sf-sim/src/cluster.rs`) : après chaque explosion, les amas non ancrés de la zone souffle + `CLUSTER_REACH` (24) sont détruits s'ils font au plus `CLUSTER_DESTROY` (12) cellules (débris visuels) ou tombent s'ils en font jusqu'à `CLUSTER_FALL` (160) ; au-delà ils restent. Ancrage : bord du rectangle analyse, cellule incassable ou corps d'unité ; connectivité à 4 voisins sur statiques et poudres. Structure : quadtree à feuilles 8x8, chaque feuille lue par rangées de bits (matière solide, matière fixe), morceaux locaux par masque u64 dans les seules feuilles mixtes, union-find global, parcours en ordre fixe (z-order). Un amas qui tombe garde sa matière et sa nuance (`Cell::FLAG_FALLING`, bit 4) et redevient un solide statique quand il ne peut plus bouger. La génération de carte applique la même analyse à toute la carte (`World::prune_floating_clusters`).
+- Clusters (`crates/sf-sim/src/cluster.rs`) : après chaque explosion, les amas non ancrés de la zone souffle + `CLUSTER_REACH` (24) sont détruits s'ils font au plus `CLUSTER_DESTROY` (12) cellules (débris visuels) ou tombent s'ils en font jusqu'à `CLUSTER_FALL` (160) ; au-delà ils restent. Ancrage : bord du rectangle analyse ou cellule incassable ; un corps d'unité n'est ni solide ni ancre ; connectivité à 4 voisins sur statiques et poudres. Structure : quadtree à feuilles 8x8, chaque feuille lue par rangées de bits (matière solide, matière fixe), morceaux locaux par masque u64 dans les seules feuilles mixtes, union-find global, parcours en ordre fixe (z-order). Une cellule détachée (`Cell::FLAG_FALLING`, bit 4) garde sa matière et sa nuance et reste meuble pour toujours : au repos elle ne réveille pas sa zone, et elle retombe dès que son appui part (une glace meuble immobile fond toujours près du feu). Les débris de matière fixe se posent meubles. La génération de carte applique la même analyse à toute la carte (`World::prune_floating_clusters`).
+- Petits groupes (`World::loosen_specks`) : toute composante à 4 voisins de cellules statiques fixes (hors corps), de `SPECK_SIZE` (3) cellules au plus et sans cellule incassable, devient meuble ; la poudre ne relie ni n'ancre. L'appel suit chaque analyse d'explosion (sa zone), chaque creusement de la foreuse (rectangle creusé élargi de 4) et chaque réaction qui remplace une cellule statique par une matière qui ne l'est pas (carré de rayon 3).
 - Avions (`flyover.rs`) voir plus bas. Les largages ne tirent aucun nombre aléatoire de plus : les sens se déduisent de l'état.
 
 ## Simulation des cellules
@@ -684,7 +686,7 @@ Les répliques des personnages (`crates/sf-app/src/reactions.rs`) dépendent du 
 
 ## Réseau et session
 
-Modèle : lockstep déterministe, en étoile autour de l'hôte. Une partie est un journal : une suite de battements que chaque machine rejoue à l'identique. Un seul joueur l'écrit à la fois : le joueur actif, qui voit donc ses commandes sans délai, ou l'hôte quand personne n'a la main. L'hôte relaie le journal à tous et le reprend si celui qui écrit ne répond plus. La grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 14 (premier champ de `Hello`), refusée si elle diffère ; toute nouvelle variante de `Message` s'ajoute à la fin.
+Modèle : lockstep déterministe, en étoile autour de l'hôte. Une partie est un journal : une suite de battements que chaque machine rejoue à l'identique. Un seul joueur l'écrit à la fois : le joueur actif, qui voit donc ses commandes sans délai, ou l'hôte quand personne n'a la main. L'hôte relaie le journal à tous et le reprend si celui qui écrit ne répond plus. La grille n'est jamais envoyée pendant le jeu. Version de protocole `PROTOCOL_VERSION` = 15 (premier champ de `Hello`), refusée si elle diffère ; toute nouvelle variante de `Message` s'ajoute à la fin.
 
 ```mermaid
 sequenceDiagram
@@ -729,7 +731,7 @@ sequenceDiagram
 - Après un `Resync`, ou un changement de futur reçu en pause, le client concerné reconstruit son affichage. Menu ouvert, une machine continue de jouer et d'écrire des entrées vides (`tick_idle`).
 - Terrain Généré en ligne : ni `StartBuild`, ni `ZoneSubmit`, ni carte dans `MatchStart` ; chaque machine construit le terrain depuis les réglages du dernier `LobbyState` et la graine, et régénère pareil les manches suivantes.
 - Autres messages : `Ping`, `Pong`, `Chat` (messages rapides : seuls les huit textes connus sont affiches), `SetSkin`, `Departed`, `Leave`. Départ d'un joueur : l'hôte l'annonce (`Departed`) et celui qui écrit retire ses unités par un battement `Forfeit`, à nouveau à chaque manche suivante ; départ de l'hôte : fin de partie.
-- Versions : `PROTOCOL_VERSION` (14) pour les pairs, `SAVE_VERSION` (12) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, engins, bulles, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue, parachute, 5 octets), réactions, décor et météo sont hors hachage.
+- Versions : `PROTOCOL_VERSION` (15) pour les pairs, `SAVE_VERSION` (12) pour les sauvegardes et snapshots de resynchronisation entre pairs de même version. Le hachage d'état inclut unités, survols, saisons, foreuse, corde, clones, engins, bulles, séparation temporelle, `outside_clock`, `last_attacker`, `buried_ticks` et l'inventaire de chaque unité ; les apparences (couleur, couvre-chef, visière, tenue, parachute, 5 octets), réactions, décor et météo sont hors hachage.
 
 ### Réseau d'essai
 

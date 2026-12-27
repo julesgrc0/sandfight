@@ -31,6 +31,7 @@ mod rope;
 mod seasons;
 mod settings;
 mod shield;
+mod specks;
 mod sudden_death;
 mod support;
 mod time_split;

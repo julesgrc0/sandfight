@@ -19,6 +19,7 @@ pub use cell::Cell;
 pub use chunk::CHUNK_SIZE;
 pub use cluster::{
     CLUSTER_DESTROY, CLUSTER_FALL, CLUSTER_REACH, Cluster, LEAF_SIZE, NodeClass, Quadtree,
+    SPECK_SIZE,
 };
 pub use encode::DecodeError;
 pub use event::SimEvent;

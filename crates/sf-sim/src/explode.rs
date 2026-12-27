@@ -101,6 +101,7 @@ impl World {
                 }
             }
         }
+        self.loosen_specks(region);
     }
 
     fn release_loose_cell(&mut self, x: i32, y: i32, blast: &Blast) {

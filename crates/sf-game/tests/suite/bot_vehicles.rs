@@ -371,7 +371,7 @@ fn bots_play_the_same_without_vehicles() {
         }
         sums.push(game.checksum());
     }
-    assert_eq!(sums, [18021791256999141176, 9745263820959778283]);
+    assert_eq!(sums, [7581690220578701375, 8593759119393392149]);
 }
 
 fn drop_in(game: &mut Game, seed: u64) {
