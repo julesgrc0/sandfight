@@ -38,7 +38,7 @@ const SETTINGS_TABS: [string, Point][] = [
 	['graphismes', { x: 538, y: 94 }],
 	['manette', { x: 940, y: 94 }]
 ];
-const TIME_WEAPON = { x: 817, y: 456 };
+const TIME_WEAPON = { x: 785, y: 456 };
 const ZOOM_POINT = { x: 640, y: 300 };
 const PHONE_PLAY_BUTTON = { x: 422, y: 163 };
 const PHONE_LOCAL_BUTTON = { x: 420, y: 131 };

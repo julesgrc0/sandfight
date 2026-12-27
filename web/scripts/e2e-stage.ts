@@ -148,6 +148,7 @@ const PHONE_PATH_TO_MATCH = [
 	[748, 30],
 	[420, 227]
 ];
+const PHONE_EMPTY = [420, 300];
 const PHONE_PLAY = { x: 422, y: 163 };
 const PHONE_PLAY_AREA = { x: 240, y: 166, width: 360, height: 20 };
 const SLOW_RATE = 6;
@@ -1797,7 +1798,7 @@ async function bandReloadsSetup() {
 	await resize(page, PORTRAIT);
 	await waitTurned(page, true);
 	await settled(page, 700);
-	await tapUpright(page, session, PHONE_PATH_TO_MATCH.slice(2, 5));
+	await tapUpright(page, session, [...PHONE_PATH_TO_MATCH.slice(2, 5), PHONE_EMPTY]);
 	await resize(page, LANDSCAPE);
 	await settled(page, 1500);
 	const chosen = await page.screenshot({ clip: SETUP_CHOICES_AREA });
