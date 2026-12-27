@@ -147,7 +147,7 @@ sequenceDiagram
     J->>J: au démarrage : lit et efface, revive()
 ```
 
-Contrat : `window.sandfightResume` porte `wanted()` et `reload()`, qui rend vrai seulement si la page se recharge ; `sf_resume_keep` retire alors l'état qu'il vient d'écrire et rend 0, pour qu'un rechargement manuel ne ramène jamais une ancienne partie ; `sf_resume_wanted`, `sf_resume_keep` et `sf_resume_take` (`sf_net.js`) le lient au jeu, et `externs.js` déclare ces noms. L'état porte la version du jeu et une somme de contrôle ; il est effacé dès sa lecture, et tout état illisible, d'une autre version ou incohérent donne le menu. La validation entière précède toute écriture dans `App`.
+Contrat : `window.sandfightResume` porte `wanted()` et `reload()`, qui rend vrai seulement si la page se recharge ; sinon, `sf_resume_keep` retire l'état qu'il vient d'écrire et rend 0, pour qu'un rechargement manuel ne ramène jamais une ancienne partie ; `sf_resume_wanted`, `sf_resume_keep` et `sf_resume_take` (`sf_net.js`) le lient au jeu, et `externs.js` déclare ces noms. L'état porte la version du jeu et une somme de contrôle ; il est effacé dès sa lecture, et tout état illisible, d'une autre version ou incohérent donne le menu. La validation entière précède toute écriture dans `App`.
 
 | Où | Repris |
 |---|---|
