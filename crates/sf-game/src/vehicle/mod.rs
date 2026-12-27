@@ -1,3 +1,6 @@
+mod tank;
+mod topple;
+
 use crate::event::GameEvent;
 use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::{Game, Phase};
@@ -68,6 +71,10 @@ impl Vehicle {
             y: rect.min_y + height / 2,
         }
     }
+}
+
+pub(crate) fn flooded(world: &World, rect: IRect) -> bool {
+    half_filled(world, rect, |material| material == Material::Water)
 }
 
 fn gap(a: IRect, b: IRect) -> i32 {
@@ -396,13 +403,23 @@ impl Game {
             .map(|plane| plane.release_tick(columns, x + width / 2) - plane.started)
     }
 
-    pub(crate) fn step_vehicles(&mut self) {
+    pub(crate) fn step_vehicles(&mut self, buttons: Buttons) {
         self.release_dead_drivers();
-        for vehicle in &mut self.vehicles {
-            vehicle.fall(&self.world);
+        for index in 0..self.vehicles.len() {
+            self.vehicles[index].fall(&self.world);
+            if self.steered(&self.vehicles[index]) {
+                self.drive_tank(index, buttons);
+            }
         }
         self.seat_drivers();
         self.collect_crates_aboard();
+    }
+
+    fn steered(&self, vehicle: &Vehicle) -> bool {
+        vehicle.kind == VehicleKind::Tank
+            && matches!(self.phase, Phase::Action | Phase::Retreat)
+            && vehicle.driver.is_some()
+            && vehicle.driver == self.active_unit
     }
 
     pub(crate) fn vehicles_at_rest(&self) -> bool {

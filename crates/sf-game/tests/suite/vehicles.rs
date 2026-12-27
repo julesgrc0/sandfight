@@ -385,3 +385,114 @@ fn the_time_pill_brings_vehicles_back() {
     assert_eq!(*vehicle(&game, id), start);
     assert_ne!(unit_of(&game, 0).motion, Motion::Driving);
 }
+
+fn driving_on(map: &World) -> (Game, u8) {
+    let mut game = duel(vehicle_settings(), map, [200, 420]);
+    let id = parked(&mut game, VehicleKind::Tank, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    assert_eq!(unit_of(&game, 0).motion, Motion::Driving);
+    (game, id)
+}
+
+fn map_with(rect: IRect, mat: Material) -> World {
+    let mut world = flat_map();
+    fill(&mut world, rect, mat);
+    world
+}
+
+fn tank_left(game: &Game, id: u8) -> i32 {
+    vehicle(game, id).rect().min_x
+}
+
+fn toppled(events: &[GameEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event, GameEvent::Toppled { .. }))
+}
+
+#[test]
+fn the_tank_rolls_and_climbs_small_steps() {
+    let (mut game, id) = driving_on(&map_with(IRect::new(250, 195, 479, 199), Material::Rock));
+    drive(&mut game, Buttons::RIGHT, 30);
+    assert_eq!(tank_left(&game, id), 222);
+    drive(&mut game, Buttons::RIGHT, 90);
+    assert_eq!(tank_left(&game, id), 252);
+    assert_eq!(vehicle(&game, id).rect().max_y, 194);
+    assert_eq!(unit_of(&game, 0).center(), vehicle(&game, id).center());
+    drive(&mut game, Buttons::LEFT, 200);
+    assert_eq!(vehicle(&game, id).rect().max_y, 199);
+    assert_eq!(vehicle(&game, id).motion, VehicleMotion::Grounded);
+}
+
+#[test]
+fn tracks_mark_the_ground() {
+    for (ground, after) in [
+        (Material::Grass, Material::Dirt),
+        (Material::Sand, Material::Sand),
+        (Material::Snow, Material::Snow),
+        (Material::Rock, Material::Rock),
+    ] {
+        let (mut game, _) = driving_on(&map_with(IRect::new(0, 200, 479, 200), ground));
+        let untouched: Vec<u8> = (260..290).map(|x| game.world().get(x, 200).shade).collect();
+        drive(&mut game, Buttons::RIGHT, 60);
+        let shades: Vec<u8> = (236..250).map(|x| game.world().get(x, 200).shade).collect();
+        assert!(
+            (236..250).all(|x| game.world().material(x, 200) == after),
+            "{ground:?}"
+        );
+        let ridged: Vec<u8> = (236..250).map(|x| [0, 0, 3][(x % 3) as usize]).collect();
+        assert_eq!(shades == ridged, ground != Material::Rock, "{ground:?}");
+        let ahead: Vec<u8> = (260..290).map(|x| game.world().get(x, 200).shade).collect();
+        assert_eq!(untouched, ahead, "{ground:?}");
+    }
+}
+
+#[test]
+fn the_tank_fells_a_tree_and_rolls_over_it() {
+    let mut map = map_with(IRect::new(250, 180, 252, 199), Material::Wood);
+    fill(&mut map, IRect::new(248, 170, 255, 179), Material::Leaves);
+    let (mut game, id) = driving_on(&map);
+    let events = drive(&mut game, Buttons::RIGHT, 400);
+    assert!(toppled(&events));
+    assert!(tank_left(&game, id) > 290, "{}", tank_left(&game, id));
+    assert_eq!(game.world().material(251, 185), Material::Empty);
+    assert_eq!(game.world().material(265, 199), Material::Wood);
+}
+
+#[test]
+fn the_tank_lays_a_thin_wall_down() {
+    let (mut game, id) = driving_on(&map_with(IRect::new(250, 180, 252, 199), Material::Rock));
+    let events = drive(&mut game, Buttons::RIGHT, 400);
+    assert!(events.contains(&GameEvent::Toppled {
+        x: 252,
+        y: 199,
+        cells: 60
+    }));
+    assert!(tank_left(&game, id) > 280);
+    assert_eq!(game.world().material(251, 185), Material::Empty);
+    assert_eq!(game.world().material(260, 198), Material::Rock);
+}
+
+#[test]
+fn the_tank_lays_walls_down_to_the_left_too() {
+    let (mut game, id) = driving_on(&map_with(IRect::new(180, 180, 182, 199), Material::Wood));
+    let events = drive(&mut game, Buttons::LEFT, 300);
+    assert!(toppled(&events));
+    assert!(tank_left(&game, id) < 150);
+    assert_eq!(game.world().material(170, 199), Material::Wood);
+}
+
+#[test]
+fn a_thick_wall_stops_the_tank() {
+    for (rect, mat) in [
+        (IRect::new(250, 180, 254, 199), Material::Rock),
+        (IRect::new(250, 20, 253, 199), Material::Wood),
+        (IRect::new(250, 180, 252, 199), Material::Bedrock),
+    ] {
+        let (mut game, id) = driving_on(&map_with(rect, mat));
+        let events = drive(&mut game, Buttons::RIGHT, 300);
+        assert!(!toppled(&events), "{mat:?} {rect:?}");
+        assert_eq!(vehicle(&game, id).rect().max_x, 249, "{mat:?} {rect:?}");
+        assert_eq!(game.world().material(250, 190), mat);
+    }
+}

@@ -246,7 +246,7 @@ impl Game {
                 input.buttons
             };
             self.step_units(walking);
-            self.step_vehicles();
+            self.step_vehicles(input.buttons);
             self.step_drill(input.buttons);
             self.step_ropes(input.buttons);
             self.step_walkers();
