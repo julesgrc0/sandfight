@@ -1133,6 +1133,7 @@ impl Game {
         self.last_slots[player] = Some(unit % self.settings.units_per_player);
         self.active_player = Some(player as u8);
         self.active_unit = Some(unit);
+        self.units[usize::from(unit)].aim_degrees = 0;
         self.fade_bubbles(player as u8);
         for unit in &mut self.units {
             unit.last_attacker = None;
