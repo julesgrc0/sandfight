@@ -1137,6 +1137,7 @@ impl App {
         let Some(link) = state.link else {
             return false;
         };
+        self.setup_scroll.reset();
         let server = link
             .signaling
             .as_deref()
@@ -1926,6 +1927,7 @@ impl App {
             lobby,
             drawn: self.setup.settings.terrain == TerrainMode::Drawn,
             tabs: SetupTab::ALL.map(|tab| self.ui.text_width(tab.label(), metrics.scale)),
+            seats: self.setup.seats.len(),
         };
         let area = self.ui.menu_area(screen);
         let layout = setup_layout((area.w, area.h), metrics, &content).shifted(area.x, area.y);
@@ -1935,18 +1937,24 @@ impl App {
     }
 
     fn scroll_setup_list(&mut self, layout: &SetupLayout) -> bool {
-        let Some(frame) = layout
+        let frame = layout
             .scrolling(self.setup.tab)
-            .and_then(|list| list.frame(layout.scale))
-        else {
+            .filter(|_| self.setup.open.is_none())
+            .and_then(|list| list.frame(layout.scale));
+        self.scroll_frame(frame)
+    }
+
+    fn scroll_frame(&mut self, frame: Option<ListFrame>) -> bool {
+        let focus_step = self.ui.take_nav_scroll();
+        let Some(frame) = frame else {
             return false;
         };
-        if self.setup.open.is_some() {
-            return false;
-        }
         let input = read_input(&self.rl);
         let pad_wheel = self.pad_wheel();
-        self.setup_scroll.step(
+        if let Some(direction) = focus_step {
+            self.setup_scroll.follow(&frame, direction);
+        }
+        let dragged = self.setup_scroll.step(
             &frame,
             &ScrollInput {
                 pointer: input.mouse,
@@ -1957,7 +1965,9 @@ impl App {
                 touch: self.coarse,
                 locked: false,
             },
-        )
+        );
+        self.ui.watch_scroll(self.setup_scroll.window(&frame));
+        dragged
     }
 
     fn pad_wheel(&self) -> f32 {
@@ -2234,10 +2244,14 @@ impl App {
             .as_ref()
             .map(|online| lobby_rows(online.players(), online.local_index()))
             .unwrap_or_default();
+        let list = self.ui.client_name_list(screen, scale, rows.len().max(1));
+        let dragged = self.scroll_frame(list.frame(scale));
         let view = ClientLobbyView {
             connecting: phase == OnlinePhase::Connecting,
             slow: connect_hint_due(self.join_started_ms, now_ms),
             rows: &rows,
+            first_row: self.setup_scroll.first_row,
+            dragged,
         };
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
@@ -3451,7 +3465,8 @@ impl App {
         let (safe, hud) = match &scene {
             Some(scene) => (scene.safe, scene.hud.clone()),
             None => {
-                let safe = SafeScreen::new(screen, self.insets, scale);
+                let safe =
+                    SafeScreen::new(screen, self.insets, scale).with_players(run.seats.len());
                 (safe, safe.hud())
             }
         };

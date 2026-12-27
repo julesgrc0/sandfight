@@ -57,7 +57,7 @@
 		{
 			icon: Bot,
 			title: 'Bots et partie locale',
-			text: 'Jouez seul contre des bots ou à tour de rôle sur le même écran, de 2 à 4 joueurs.'
+			text: 'Jouez seul contre des bots ou à tour de rôle sur le même écran, de 2 à 8 joueurs.'
 		}
 	];
 

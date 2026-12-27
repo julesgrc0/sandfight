@@ -1,6 +1,7 @@
 use crate::layout::Rect;
 
 pub const MENU_WIDTH: i32 = 200;
+pub const SHOWN_NAMES: usize = 4;
 pub const EDGE: i32 = 4;
 const COARSE_GAP: i32 = 4;
 const FINE_GAP: i32 = 3;
@@ -297,7 +298,7 @@ pub fn client_items(players: usize, connecting: bool) -> Vec<Item> {
         items.extend([Item::Label, Item::Label]);
     } else {
         items.push(Item::Label);
-        items.extend(std::iter::repeat_n(Item::Label, players));
+        items.extend(std::iter::repeat_n(Item::Label, players.min(SHOWN_NAMES)));
         items.push(Item::Label);
     }
     items.push(Item::Button);
@@ -344,12 +345,12 @@ mod tests {
     fn check_every_screen(metrics: &MenuMetrics, screen: (i32, i32)) {
         check(screen, metrics, &titled_items(6));
         check(screen, metrics, &titled_items(3));
-        for players in [1, 2, 3, 4] {
+        for players in [1, 2, 3, 4, 8] {
             check(screen, metrics, &client_items(players, false));
         }
         check(screen, metrics, &client_items(0, true));
         check(screen, metrics, &join_items());
-        for lines in [0, 2, 4] {
+        for lines in [0, 2, 4, 8] {
             check(screen, metrics, &result_items(lines));
         }
     }

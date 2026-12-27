@@ -8,7 +8,7 @@ use sf_session::{
     ClientPhase, ClientSession, HostPhase, HostSession, LobbyPlayer, RejectReason, sanitize_name,
 };
 
-pub const MAX_ONLINE_PLAYERS: usize = 4;
+pub const MAX_ONLINE_PLAYERS: usize = 8;
 pub const CONNECT_HINT_MS: u64 = 8_000;
 
 const MIN_ONLINE_PLAYERS: usize = 2;
@@ -79,7 +79,7 @@ pub fn rejection_text(reason: RejectReason) -> &'static str {
 }
 
 fn online_settings(mut settings: GameSettings) -> GameSettings {
-    settings.max_players = settings.max_players.min(MAX_ONLINE_PLAYERS as u8);
+    settings.max_players = MAX_ONLINE_PLAYERS as u8;
     settings
 }
 
@@ -606,19 +606,29 @@ mod tests {
     #[test]
     fn rejections_map_to_french_reasons() {
         let mut rig = Rig::new();
-        for _ in 0..4 {
+        for _ in 0..8 {
             rig.add_client();
         }
+        assert_eq!(MAX_ONLINE_PLAYERS, 8);
         assert_eq!(rig.host.players().len(), MAX_ONLINE_PLAYERS);
         assert_eq!(
-            rig.clients[3].phase(),
+            rig.clients[7].phase(),
             OnlinePhase::Failed("Salon plein".to_string())
         );
-        assert_eq!(rig.clients[2].phase(), OnlinePhase::Lobby);
+        assert_eq!(rig.clients[6].phase(), OnlinePhase::Lobby);
         assert_eq!(
             rejection_text(RejectReason::BadVersion),
             "Version différente"
         );
+    }
+
+    #[test]
+    fn an_online_lobby_has_room_for_eight_whatever_the_local_seats() {
+        let local = GameSettings {
+            max_players: 2,
+            ..GameSettings::default()
+        };
+        assert_eq!(online_settings(local).max_players, 8);
     }
 
     #[test]

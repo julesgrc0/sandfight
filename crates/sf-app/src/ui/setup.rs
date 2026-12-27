@@ -286,8 +286,14 @@ impl UiResources {
             self.draw_legend(d, text, legend, scale);
         }
         match &view.lobby {
-            Some(lobby) => self.draw_lobby_rows(d, panel, lobby, scale, actions),
+            Some(lobby) => {
+                self.draw_lobby_rows(d, panel, lobby, view.first_row, scale, actions);
+            }
             None => self.draw_seats(d, panel, view, scale, actions),
+        }
+        if let Some(bar) = &panel.list.bar {
+            let list = &panel.list;
+            self.paint_scroll_bar(d, bar, view.first_row, list.rows.len(), list.visible);
         }
     }
 
@@ -300,7 +306,7 @@ impl UiResources {
         actions: &mut Vec<SetupAction>,
     ) {
         let setup = view.setup;
-        for (index, rect) in panel.rows.iter().enumerate() {
+        for (index, rect) in panel.list.cells(view.first_row) {
             let field = SetupField::Seat(index);
             if index < setup.seats.len() {
                 let value = setup.value_label(field);
@@ -310,7 +316,7 @@ impl UiResources {
                     preview: view.previews.get(index).copied().flatten(),
                     open: setup.open == Some(field),
                 };
-                let (choose, skin) = self.draw_seat_row(d, rect, row, scale);
+                let (choose, skin) = self.draw_seat_row(d, &rect, row, scale);
                 if choose {
                     actions.push(SetupAction::Open(field));
                 }
@@ -319,7 +325,7 @@ impl UiResources {
                 }
             } else if offers_add_seat(setup.seats.len(), index) {
                 let free = MenuButton::new("Ajouter").icon(Icon::Plus);
-                if self.menu_button(d, rect, &free) {
+                if self.menu_button(d, &rect, &free) {
                     actions.push(SetupAction::AddSeat);
                 }
             }
@@ -331,6 +337,7 @@ impl UiResources {
         d: &mut impl RaylibDraw,
         panel: &PeoplePanel,
         lobby: &LobbyView,
+        first_row: usize,
         scale: i32,
         actions: &mut Vec<SetupAction>,
     ) {
@@ -358,12 +365,18 @@ impl UiResources {
                 actions.push(SetupAction::Skin(0));
             }
         }
-        for (rect, (name, is_you)) in panel.rows.iter().zip(lobby.rows) {
+        for (index, rect) in panel.list.cells(first_row) {
+            let Some((name, is_you)) = lobby.rows.get(index) else {
+                continue;
+            };
             if tabbed {
-                self.draw_card(d, rect);
+                self.draw_card(d, &rect);
+            }
+            if panel.list.bar.is_some() {
+                self.focusable_row(d, &rect);
             }
             let tint = if *is_you { colors.accent } else { colors.text };
-            self.draw_centered(d, name, rect, scale, tint);
+            self.draw_centered(d, name, &rect, scale, tint);
         }
     }
 
@@ -487,8 +500,12 @@ impl UiResources {
         let metrics = self.metrics(layout.scale);
         if let SetupField::Seat(index) = field {
             let people = layout.people.as_ref().filter(|_| view.lobby.is_none())?;
-            let row = people.rows.get(index)?;
-            return Some(seat_parts(row, metrics).cell.label);
+            let (_, row) = people
+                .list
+                .cells(view.first_row)
+                .into_iter()
+                .find(|(seat, _)| *seat == index)?;
+            return Some(seat_parts(&row, metrics).cell.label);
         }
         let find = |fields: &[SetupField], list: &FieldList| {
             list.cells(view.first_row)

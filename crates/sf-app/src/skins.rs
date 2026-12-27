@@ -4,7 +4,7 @@ use sf_assets::{Catalog, Rgba, RgbaImage, SpriteId, Team};
 
 use crate::theme::theme;
 
-pub const DISPLAYED_SEATS: usize = 4;
+pub const DISPLAYED_SEATS: usize = 8;
 
 pub fn is_unit_sprite(id: SpriteId) -> bool {
     id.name().starts_with("unit_")

@@ -122,6 +122,32 @@ impl NavInput {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScrollWindow {
+    pub area: Zone,
+    pub up: bool,
+    pub down: bool,
+}
+
+impl ScrollWindow {
+    fn contains(&self, zone: &Zone) -> bool {
+        let (x, y) = zone.center();
+        x >= self.area.x
+            && x < self.area.x + self.area.w
+            && y >= self.area.y
+            && y < self.area.y + self.area.h
+    }
+
+    fn holds(&self, direction: Dir, from: &Zone, to: Option<&Zone>) -> bool {
+        let hidden = match direction {
+            Dir::Up => self.up,
+            Dir::Down => self.down,
+            Dir::Left | Dir::Right => false,
+        };
+        hidden && self.contains(from) && to.is_none_or(|zone| !self.contains(zone))
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct NavState {
     previous: Vec<Zone>,
@@ -129,6 +155,8 @@ pub struct NavState {
     focus: usize,
     visible: bool,
     activate: bool,
+    window: Option<ScrollWindow>,
+    scroll: Option<Dir>,
 }
 
 impl NavState {
@@ -136,6 +164,8 @@ impl NavState {
         let older = std::mem::replace(&mut self.previous, std::mem::take(&mut self.current));
         self.follow_focus(&older);
         self.activate = false;
+        self.scroll = None;
+        let window = self.window.take();
         if input.mouse_active {
             self.visible = false;
             return;
@@ -149,9 +179,32 @@ impl NavState {
             return;
         }
         if let Some(direction) = input.direction {
-            self.focus = move_focus(&self.previous, self.focus, direction);
+            self.step_focus(window, direction);
         }
         self.activate = input.activate;
+    }
+
+    fn step_focus(&mut self, window: Option<ScrollWindow>, direction: Dir) {
+        let next = move_focus(&self.previous, self.focus, direction);
+        let held = window.is_some_and(|window| {
+            self.previous.get(self.focus).is_some_and(|from| {
+                let to = self.previous.get(next).filter(|_| next != self.focus);
+                window.holds(direction, from, to)
+            })
+        });
+        if held {
+            self.scroll = Some(direction);
+        } else {
+            self.focus = next;
+        }
+    }
+
+    pub fn watch(&mut self, window: ScrollWindow) {
+        self.window = Some(window);
+    }
+
+    pub fn take_scroll(&mut self) -> Option<Dir> {
+        self.scroll.take()
     }
 
     fn follow_focus(&mut self, older: &[Zone]) {
@@ -187,6 +240,8 @@ impl NavState {
         self.current.clear();
         self.focus = 0;
         self.activate = false;
+        self.window = None;
+        self.scroll = None;
     }
 }
 
@@ -249,6 +304,49 @@ mod tests {
         assert_eq!(stick_direction((-0.9, 0.2), 0.5), Some(Dir::Left));
         assert_eq!(stick_direction((0.1, -0.8), 0.5), Some(Dir::Up));
         assert_eq!(stick_direction((0.1, 0.8), 0.5), Some(Dir::Down));
+    }
+
+    #[test]
+    fn focus_scrolls_the_window_instead_of_leaving_it() {
+        let zones = vec![
+            zone(0.0, 0.0),
+            zone(0.0, 20.0),
+            zone(0.0, 40.0),
+            zone(0.0, 80.0),
+        ];
+        let window = ScrollWindow {
+            area: Zone {
+                x: 0.0,
+                y: 0.0,
+                w: 10.0,
+                h: 50.0,
+            },
+            up: false,
+            down: true,
+        };
+        let mut nav = NavState::default();
+        let step = |nav: &mut NavState, direction| {
+            nav.begin_frame(NavInput {
+                direction,
+                ..NavInput::default()
+            });
+            for zone in &zones {
+                nav.claim(*zone);
+            }
+        };
+        let pressed = |nav: &mut NavState, direction| {
+            nav.watch(window);
+            step(nav, Some(direction));
+            nav.take_scroll()
+        };
+        step(&mut nav, None);
+        assert_eq!(pressed(&mut nav, Dir::Down), None);
+        assert_eq!(pressed(&mut nav, Dir::Down), None);
+        assert_eq!(pressed(&mut nav, Dir::Down), None);
+        assert_eq!(pressed(&mut nav, Dir::Down), Some(Dir::Down));
+        assert_eq!(nav.focus, 2);
+        step(&mut nav, Some(Dir::Down));
+        assert_eq!((nav.take_scroll(), nav.focus), (None, 3));
     }
 
     #[test]

@@ -1,6 +1,6 @@
 use crate::follow::shot_in_flight;
 use crate::framing::Framing;
-use crate::hud::hud_layout;
+use crate::hud::hud_layout_for;
 use crate::layout::ui_scale;
 use sf_core::{IRect, IVec2};
 use sf_game::{Game, GameEvent, Motion, Unit};
@@ -200,7 +200,9 @@ impl Director {
                 .map(|unit| square(unit.center(), 0)),
         );
         let whole = enclosing(impacts.into_iter().chain(victims))?;
-        let bar = hud_layout(screen, ui_scale(screen, true)).top_bar.h;
+        let bar = hud_layout_for(screen, ui_scale(screen, true), game.scores().len())
+            .top_bar
+            .h;
         let lowest = lowest.max(1);
         let fits = |level: &i32| {
             (whole.max_x - whole.min_x + 2 * MARGIN_CELLS) * level <= screen.0
@@ -225,6 +227,7 @@ mod tests {
     use super::*;
     use crate::camera::Camera;
     use crate::framing::AutoZoom;
+    use crate::hud::hud_layout;
     use crate::test_game::{arena, game_in_action};
     use sf_game::{Buttons, Command, GameSettings, TickInput, WeaponKind};
 

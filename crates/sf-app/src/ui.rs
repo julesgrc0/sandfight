@@ -15,7 +15,7 @@ use crate::menu_plan::{
     Item, MenuMetrics, MenuPlan, card_within, client_items, join_code_row, join_items,
     result_items, titled_items,
 };
-use crate::nav::{NavInput, NavState, Zone};
+use crate::nav::{Dir, NavInput, NavState, ScrollWindow, Zone};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::reveal::Reveal;
 use crate::settings::Settings;
@@ -23,6 +23,7 @@ use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_p
 use crate::setup::{
     LocalSetup, MISSING_CODE_HINT, RULE_FIELDS, SetupAction, SetupTab, WAITING_PLAYER_HINT,
 };
+use crate::setup_layout::{FieldList, client_names};
 use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::stats::{FrameBars, HISTORY};
 use crate::theme::{raygui_color, theme};
@@ -324,6 +325,14 @@ impl UiResources {
         self.nav.borrow_mut().begin_frame(input);
     }
 
+    pub fn watch_scroll(&self, window: ScrollWindow) {
+        self.nav.borrow_mut().watch(window);
+    }
+
+    pub fn take_nav_scroll(&self) -> Option<Dir> {
+        self.nav.borrow_mut().take_scroll()
+    }
+
     pub fn reset_nav(&self) {
         self.nav.borrow_mut().reset();
     }
@@ -415,6 +424,12 @@ impl UiResources {
         let thickness = FOCUS_THICKNESS * self.scale() as f32;
         let rect = Rectangle::new(body.x as f32, body.y as f32, body.w as f32, body.h as f32);
         d.draw_rectangle_lines_ex(rect, thickness, self.tint(theme().accent));
+    }
+
+    fn focusable_row(&self, d: &mut impl RaylibDraw, rect: &ViewRect) {
+        if !self.inert.get() && self.nav_zone(bounds(rect)).0 {
+            self.focus_ring(d, rect);
+        }
     }
 
     pub(crate) fn press(
@@ -1302,21 +1317,37 @@ pub struct ClientLobbyView<'a> {
     pub connecting: bool,
     pub slow: bool,
     pub rows: &'a [(String, bool)],
+    pub first_row: usize,
+    pub dragged: bool,
 }
 
 impl UiResources {
+    pub fn client_name_list(&self, screen: (i32, i32), scale: i32, players: usize) -> FieldList {
+        let metrics = self.metrics(scale);
+        let plan = self.menu_plan(screen, &metrics, &client_items(players, false));
+        client_names(plan, &metrics, players)
+    }
+
     fn player_rows(
         &self,
         d: &mut impl RaylibDraw,
-        plan: &mut MenuPlan,
-        metrics: &MenuMetrics,
-        rows: &[(String, bool)],
+        list: &FieldList,
+        view: &ClientLobbyView,
+        scale: i32,
     ) {
         let colors = theme();
-        for (name, is_you) in rows {
-            let rect = plan.take().cell(metrics, 1, 0, 1);
+        for (index, rect) in list.cells(view.first_row) {
+            let Some((name, is_you)) = view.rows.get(index) else {
+                continue;
+            };
+            if list.bar.is_some() {
+                self.focusable_row(d, &rect);
+            }
             let tint = if *is_you { colors.accent } else { colors.text };
-            self.draw_centered(d, name, &rect, metrics.scale, tint);
+            self.draw_centered(d, name, &rect, scale, tint);
+        }
+        if let Some(bar) = &list.bar {
+            self.paint_scroll_bar(d, bar, view.first_row, list.rows.len(), list.visible);
         }
     }
 
@@ -1435,7 +1466,14 @@ impl UiResources {
         } else {
             let players = plan.take().cell(&metrics, 1, 0, 1);
             self.draw_centered(d, "Joueurs", &players, scale, colors.text);
-            self.player_rows(d, &mut plan, &metrics, view.rows);
+            let list = self
+                .client_name_list(screen, scale, view.rows.len())
+                .shifted(0, rise);
+            self.inert.set(view.dragged);
+            self.player_rows(d, &list, view, scale);
+            for _ in 0..list.visible {
+                plan.take();
+            }
             let waiting = plan.take().cell(&metrics, 1, 0, 1);
             self.draw_centered(d, "En attente de l'hôte", &waiting, scale, colors.text_dim);
         }
@@ -1449,6 +1487,7 @@ impl UiResources {
         if self.button(d, bounds(&back), "Retour") {
             action = Some(ClientLobbyAction::Back);
         }
+        self.inert.set(false);
         self.end_reveal(d);
         action
     }

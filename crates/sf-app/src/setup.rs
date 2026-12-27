@@ -8,7 +8,7 @@ use sf_game::{
 };
 
 pub const MIN_SEATS: usize = 2;
-pub const MAX_SEATS: usize = 4;
+pub const MAX_SEATS: usize = 8;
 pub const TURN_SECONDS_CHOICES: [u32; 9] = [10, 15, 20, 30, 45, 60, 90, 120, 180];
 pub const BUILD_SECONDS_CHOICES: [u32; 5] = [30, 60, 90, 120, 180];
 pub const UNIT_CHOICES: [u8; 4] = [1, 2, 3, 4];
@@ -587,8 +587,8 @@ mod tests {
     fn seat_count_is_clamped() {
         let mut setup = LocalSetup::new();
         setup.set_seat_count(9);
-        assert_eq!(setup.seats.len(), 4);
-        assert_eq!(setup.settings.max_players, 4);
+        assert_eq!(setup.seats.len(), 8);
+        assert_eq!(setup.settings.max_players, 8);
         assert_eq!(setup.seats[3], Seat::Bot(BotLevel::Moyen));
         setup.set_seat_count(0);
         assert_eq!(setup.seats.len(), 2);

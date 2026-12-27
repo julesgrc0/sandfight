@@ -1,7 +1,7 @@
 {
 	"name": "Sand Fight",
 	"short_name": "Sand Fight",
-	"description": "Artillerie sur terrain de sable destructible, de 2 à 4 joueurs.",
+	"description": "Artillerie sur terrain de sable destructible, de 2 à 8 joueurs.",
 	"lang": "fr",
 	"start_url": "./",
 	"scope": "./",

@@ -23,6 +23,7 @@ const MENU_SIZES: [MenuSize; 3] = [
     },
 ];
 const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
+const BARS_PER_ROW: usize = 4;
 
 #[derive(Clone, Debug)]
 pub struct HudLayout {
@@ -101,14 +102,40 @@ pub fn weapon_card_band(scale: i32) -> i32 {
     (ROW * 2 + PAD * 2) * scale
 }
 
+fn bar_rows(players: usize) -> i32 {
+    if players > BARS_PER_ROW { 2 } else { 1 }
+}
+
+pub fn team_bars(teams: &Rect, players: usize, scale: i32) -> Vec<Rect> {
+    let players = players.max(1);
+    let rows = bar_rows(players);
+    let columns = if rows == 1 { players } else { BARS_PER_ROW };
+    let gap = PAD * scale;
+    let width = (teams.w - gap * (columns as i32 - 1)) / columns as i32;
+    let height = (teams.h - gap * (rows - 1)) / rows;
+    (0..players)
+        .map(|player| Rect {
+            x: teams.x + (player % columns) as i32 * (width + gap),
+            y: teams.y + (player / columns) as i32 * (height + gap),
+            w: width,
+            h: height,
+        })
+        .collect()
+}
+
 pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
+    hud_layout_for(screen, scale, BARS_PER_ROW)
+}
+
+pub fn hud_layout_for(screen: (i32, i32), scale: i32, players: usize) -> HudLayout {
     let pad = PAD * scale;
     let row = ROW * scale;
+    let teams_height = bar_rows(players) * (row + pad) - pad;
     let top_bar = Rect {
         x: 0,
         y: 0,
         w: screen.0,
-        h: row + 2 * pad,
+        h: teams_height + 2 * pad,
     };
     let wind = Rect {
         x: screen.0 - pad - row * 8,
@@ -132,7 +159,7 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
         x: pad,
         y: pad,
         w: (screen.0 / 2 - pad).min(timer.x - 2 * pad).max(1),
-        h: row,
+        h: teams_height,
     };
     let band = weapon_card_band(scale);
     let weapon_card = Rect {
@@ -319,29 +346,73 @@ mod tests {
             ((740, 360), true),
             ((667, 375), true),
         ] {
-            let hud = hud_layout(screen, ui_scale(screen, coarse));
-            let window = Rect {
-                x: 0,
-                y: 0,
-                w: screen.0,
-                h: screen.1,
-            };
-            assert!(inside(&hud.top_bar, &window));
-            for part in [&hud.teams, &hud.timer, &hud.season, &hud.wind] {
-                assert!(inside(part, &hud.top_bar), "{part:?} {screen:?}");
-            }
-            assert!(!hud.teams.intersects(&hud.timer));
-            assert!(!hud.timer.intersects(&hud.season));
-            assert!(!hud.season.intersects(&hud.wind));
-            assert!(inside(&hud.weapon_menu, &window));
-            assert_eq!(hud.weapon_cells.len(), WeaponKind::COUNT);
-            for (i, a) in hud.weapon_cells.iter().enumerate() {
-                assert!(inside(a, &hud.weapon_menu));
-                for b in &hud.weapon_cells[i + 1..] {
-                    assert!(!a.intersects(b), "{a:?} {b:?}");
-                }
+            for players in [4, 8] {
+                fits(screen, ui_scale(screen, coarse), players);
             }
         }
+    }
+
+    fn fits(screen: (i32, i32), scale: i32, players: usize) {
+        let hud = hud_layout_for(screen, scale, players);
+        let window = Rect {
+            x: 0,
+            y: 0,
+            w: screen.0,
+            h: screen.1,
+        };
+        assert!(inside(&hud.top_bar, &window));
+        for part in [&hud.teams, &hud.timer, &hud.season, &hud.wind] {
+            assert!(inside(part, &hud.top_bar), "{part:?} {screen:?}");
+        }
+        assert!(!hud.teams.intersects(&hud.timer));
+        assert!(!hud.timer.intersects(&hud.season));
+        assert!(!hud.season.intersects(&hud.wind));
+        assert!(inside(&hud.weapon_menu, &window));
+        assert_eq!(hud.weapon_cells.len(), WeaponKind::COUNT);
+        for (i, a) in hud.weapon_cells.iter().enumerate() {
+            assert!(inside(a, &hud.weapon_menu));
+            for b in &hud.weapon_cells[i + 1..] {
+                assert!(!a.intersects(b), "{a:?} {b:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn eight_team_bars_stay_on_screen_and_readable() {
+        let screen = (568, 320);
+        let scale = ui_scale(screen, true);
+        let hud = hud_layout_for(screen, scale, 8);
+        let bars = team_bars(&hud.teams, 8, scale);
+        assert_eq!(bars.len(), 8);
+        for (index, bar) in bars.iter().enumerate() {
+            assert!(inside(bar, &hud.teams), "{bar:?}");
+            assert!(inside(bar, &hud.top_bar), "{bar:?}");
+            assert!(bar.w >= 28 * scale, "{bar:?}");
+            assert_eq!(bar.h, ROW * scale);
+            for other in &bars[index + 1..] {
+                assert!(!bar.intersects(other), "{bar:?} {other:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn four_players_keep_the_single_row_and_more_push_the_menus_down() {
+        let screen = (844, 390);
+        let scale = ui_scale(screen, true);
+        let few = hud_layout(screen, scale);
+        for players in 2..=4 {
+            let hud = hud_layout_for(screen, scale, players);
+            assert_eq!((hud.top_bar, hud.teams), (few.top_bar, few.teams));
+            assert_eq!(team_bars(&hud.teams, players, scale).len(), players);
+        }
+        let many = hud_layout_for(screen, scale, 5);
+        assert_eq!(many.teams.h, 2 * few.teams.h + PAD * scale);
+        assert_eq!(many.top_bar.h, few.top_bar.h + few.teams.h + PAD * scale);
+        assert_eq!((many.wind, many.timer), (few.wind, few.timer));
+        assert_eq!(
+            team_bars(&many.teams, 5, scale)[4].y,
+            few.teams.y + few.teams.h + PAD * scale
+        );
     }
 
     #[test]

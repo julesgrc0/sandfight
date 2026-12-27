@@ -7,7 +7,7 @@ use crate::effects::{Effects, RingPhase, Tone};
 use crate::fast_forward::RATES;
 use crate::gfx::{color, draw_segment, faded, mixed};
 use crate::hud::{
-    HudLayout, ammo_label, bar_width, menu_weapon, team_totals, timer_seconds, wind_bar,
+    HudLayout, ammo_label, bar_width, menu_weapon, team_bars, team_totals, timer_seconds, wind_bar,
 };
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
@@ -1896,15 +1896,12 @@ impl BattleView {
         let players = game.scores().len().max(1);
         let settings = game.settings();
         let maximum = i32::from(settings.units_per_player) * settings.unit_hp;
-        let gap = PAD * frame.scale;
-        let slot = (teams.w - gap * (players as i32 - 1)) / players as i32;
-        for (player, total) in team_totals(game.units(), players).into_iter().enumerate() {
-            let bar = ViewRect {
-                x: teams.x + player as i32 * (slot + gap),
-                y: teams.y,
-                w: slot,
-                h: teams.h,
-            };
+        let bars = team_bars(teams, players, frame.scale);
+        for ((player, total), bar) in team_totals(game.units(), players)
+            .into_iter()
+            .enumerate()
+            .zip(bars)
+        {
             d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, color(colors.button));
             let shown = frame.anim.bar(player).map_or(total as f32, BarAnim::shown);
             let trail = frame.anim.bar(player).map_or(total as f32, BarAnim::trail);

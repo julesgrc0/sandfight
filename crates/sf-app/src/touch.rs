@@ -1050,9 +1050,9 @@ mod tests {
 
     #[test]
     fn pad_parts_never_touch_the_hud() {
-        use crate::hud::{hud_layout, weapon_card_band};
+        use crate::hud::{hud_layout_for, weapon_card_band};
         use crate::layout::ui_scale;
-        for (screen, coarse) in [
+        for ((screen, coarse), players) in [
             ((640, 360), false),
             ((844, 390), false),
             ((844, 390), true),
@@ -1062,9 +1062,12 @@ mod tests {
             ((1280, 720), false),
             ((1024, 768), false),
             ((2048, 1536), false),
-        ] {
+        ]
+        .into_iter()
+        .flat_map(|screen| [(screen, 4), (screen, 8)])
+        {
             let scale = ui_scale(screen, coarse);
-            let hud = hud_layout(screen, scale);
+            let hud = hud_layout_for(screen, scale, players);
             let layout = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
             let mut hud_rects = vec![
                 hud.top_bar,

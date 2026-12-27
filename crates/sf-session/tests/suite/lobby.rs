@@ -111,6 +111,18 @@ fn full_lobby_rejects() {
 }
 
 #[test]
+fn a_ninth_player_is_refused() {
+    let mut rig = Rig::new(settings(8));
+    join_all(&mut rig, 8);
+    assert_eq!(rig.host.players().len(), 8);
+    assert_eq!(*rig.clients[6].phase(), ClientPhase::Lobby);
+    assert_eq!(
+        *rig.clients[7].phase(),
+        ClientPhase::Rejected(RejectReason::Full)
+    );
+}
+
+#[test]
 fn previous_protocol_version_rejects() {
     let mut rig = Rig::new(settings(4));
     let mut raw = rig.network.join();

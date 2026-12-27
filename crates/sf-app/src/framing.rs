@@ -1,5 +1,5 @@
 use crate::follow::is_loaded_attacker;
-use crate::hud::hud_layout;
+use crate::hud::hud_layout_for;
 use crate::layout::ui_scale;
 use sf_game::{Cargo, Flyover, FlyoverKind, Game, Motion, Phase, WeaponKind};
 
@@ -142,7 +142,9 @@ pub fn plane_framing(
     let plane_x = flyover.center_x(game.tick(), game.world().width());
     let top = flyover.top(game.world().height());
     let column = aimed_column(game, flyover, plane_x);
-    let bar = hud_layout(screen, ui_scale(screen, true)).top_bar.h;
+    let bar = hud_layout_for(screen, ui_scale(screen, true), game.scores().len())
+        .top_bar
+        .h;
     let lowest = lowest.max(1);
     let interval = |level: i32| {
         let margin = ((bar + level - 1) / level).max(SKY_MARGIN);
@@ -248,6 +250,7 @@ impl AutoZoom {
 mod tests {
     use super::*;
     use crate::camera::Camera;
+    use crate::hud::hud_layout;
     use crate::test_game::game_in_action;
     use sf_core::IVec2;
     use sf_game::mapgen::generate;

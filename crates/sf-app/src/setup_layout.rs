@@ -2,9 +2,9 @@ use crate::compact_plan::compact_button;
 use crate::layout::Rect;
 use crate::layout::shared_widths;
 use crate::list_scroll::{ListFrame, clamp_first_row};
-use crate::menu_plan::{EDGE, MenuMetrics};
+use crate::menu_plan::{EDGE, MenuMetrics, MenuPlan, SHOWN_NAMES};
 use crate::settings_screen::BAR_HIT_WIDTH;
-use crate::setup::{DRAWN_FIELDS, LocalSetup, RULE_FIELDS, SetupField, SetupTab};
+use crate::setup::{DRAWN_FIELDS, LocalSetup, MAX_SEATS, RULE_FIELDS, SetupField, SetupTab};
 use crate::skin_screen::{SeatCell, seat_cell};
 use crate::widget_style::card_shadow;
 
@@ -25,7 +25,7 @@ const WIDE_BODY: i32 = 300;
 const MAP_HALF_PERCENT: i32 = 46;
 const NARROW_PREVIEW_PERCENT: i32 = 35;
 const PREVIEW_HEIGHT_PERCENT: i32 = 54;
-const SEATS: i32 = 4;
+const SHOWN_SEATS: i32 = 4;
 const RULE_ROWS: i32 = 6;
 const BAR_WIDTH: i32 = 6;
 const COARSE_BAR_WIDTH: i32 = 8;
@@ -66,6 +66,7 @@ pub struct SetupContent {
     pub lobby: Option<usize>,
     pub drawn: bool,
     pub tabs: [i32; 3],
+    pub seats: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -138,7 +139,7 @@ impl FieldList {
         })
     }
 
-    fn shifted(mut self, dx: i32, dy: i32) -> FieldList {
+    pub fn shifted(mut self, dx: i32, dy: i32) -> FieldList {
         self.area = self.area.shifted(dx, dy);
         self.bar = self.bar.map(|bar| bar.shifted(dx, dy));
         self
@@ -161,7 +162,7 @@ pub struct PeoplePanel {
     pub code: Option<Rect>,
     pub copy: Option<Rect>,
     pub skin: Option<Rect>,
-    pub rows: Vec<Rect>,
+    pub list: FieldList,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -207,7 +208,7 @@ impl SetupLayout {
                 code: people.code.map(moved),
                 copy: people.copy.map(moved),
                 skin: people.skin.map(moved),
-                rows: people.rows.into_iter().map(moved).collect(),
+                list: people.list.shifted(dx, dy),
             }),
             rules: self.rules.map(|rules| RulesPanel {
                 card: rules.card.map(moved),
@@ -218,10 +219,14 @@ impl SetupLayout {
     }
 
     pub fn scrolling(&self, tab: SetupTab) -> Option<&FieldList> {
+        let people = self.people.as_ref().map(|people| &people.list);
+        if self.tabs.is_empty() {
+            return people;
+        }
         match tab {
             SetupTab::Map => self.map.as_ref().map(|map| &map.list),
             SetupTab::Rules => self.rules.as_ref().map(|rules| &rules.list),
-            SetupTab::Players => None,
+            SetupTab::Players => people,
         }
     }
 
@@ -243,7 +248,7 @@ impl SetupLayout {
                     .into_iter()
                     .flatten(),
             );
-            zones.extend(people.rows.iter().copied());
+            listed(&mut zones, &people.list);
         }
         if let Some(rules) = &self.rules {
             listed(&mut zones, &rules.list);
@@ -258,6 +263,13 @@ fn column_rows(count: usize, columns: usize) -> Vec<Vec<usize>> {
         .chunks(columns)
         .map(<[usize]>::to_vec)
         .collect()
+}
+
+fn seat_lines(content: &SetupContent) -> usize {
+    match content.lobby {
+        Some(players) => players.min(MAX_SEATS),
+        None => (content.seats + 1).min(MAX_SEATS),
+    }
 }
 
 fn rule_rows(rows: i32) -> Vec<Vec<usize>> {
@@ -309,9 +321,13 @@ impl Sizes {
     }
 
     fn list(&self, area: Rect, rows: Vec<Vec<usize>>, pitch: i32) -> FieldList {
-        let fitting = ((area.h + pitch - self.row) / pitch).max(1) as usize;
+        self.list_of(area, rows, self.row, pitch)
+    }
+
+    fn list_of(&self, area: Rect, rows: Vec<Vec<usize>>, row: i32, pitch: i32) -> FieldList {
+        let fitting = ((area.h + pitch - row) / pitch).max(1) as usize;
         let visible = rows.len().min(fitting).max(1);
-        let height = visible as i32 * pitch - (pitch - self.row);
+        let height = visible as i32 * pitch - (pitch - row);
         let area = Rect { h: height, ..area };
         let bar = (rows.len() > visible).then(|| Rect {
             x: area.x + area.w - self.bar,
@@ -323,7 +339,7 @@ impl Sizes {
             bar,
             rows,
             visible,
-            row: self.row,
+            row,
             pitch,
             gap: self.gap,
         }
@@ -396,9 +412,9 @@ fn wide_layout(
             let head = 2 * pad + legend + gap;
             let players = head
                 + if content.lobby.is_some() {
-                    row + gap + row + gap + SEATS * NAME * scale
+                    row + gap + row + gap + SHOWN_SEATS * NAME * scale
                 } else {
-                    sizes.stack(SEATS)
+                    sizes.stack(SHOWN_SEATS)
                 };
             let rules = head + sizes.stack(rules_count);
             let list = sizes.stack(map_rows.len() as i32);
@@ -426,7 +442,7 @@ fn wide_layout(
     let player_gaps = if content.lobby.is_some() {
         2
     } else {
-        SEATS - 1
+        SHOWN_SEATS - 1
     };
     let players_h = players + player_gaps * extra;
     let people_card = Rect {
@@ -448,32 +464,36 @@ fn wide_layout(
         w: content_w,
         h: row,
     };
+    let lines = column_rows(seat_lines(content), 1);
     let people = match content.lobby {
-        None => PeoplePanel {
-            card: Some(people_card),
-            legend: Some(legend_of(&people_card)),
-            code: None,
-            copy: None,
-            skin: None,
-            rows: (0..SEATS).map(line).collect(),
-        },
-        Some(count) => {
+        None => {
+            let area = Rect {
+                h: SHOWN_SEATS * row + (SHOWN_SEATS - 1) * (gap + extra),
+                ..line(0)
+            };
+            PeoplePanel {
+                card: Some(people_card),
+                legend: Some(legend_of(&people_card)),
+                code: None,
+                copy: None,
+                skin: None,
+                list: sizes.list(area, lines, row + gap + extra),
+            }
+        }
+        Some(_) => {
             let [copy, skin] = sizes.modes(content_x, line(1).y, content_w);
-            let names = line(2).y;
+            let name = NAME * scale;
+            let area = Rect {
+                h: SHOWN_SEATS * name,
+                ..line(2)
+            };
             PeoplePanel {
                 card: Some(people_card),
                 legend: Some(legend_of(&people_card)),
                 code: Some(line(0)),
                 copy: Some(copy),
                 skin: Some(skin),
-                rows: (0..count.min(SEATS as usize) as i32)
-                    .map(|index| Rect {
-                        x: content_x,
-                        y: names + index * NAME * scale,
-                        w: content_w,
-                        h: NAME * scale,
-                    })
-                    .collect(),
+                list: sizes.list_of(area, lines, name, name),
             }
         }
     };
@@ -602,29 +622,21 @@ fn map_tab(sizes: &Sizes, body: Rect, drawn: bool) -> MapPanel {
     }
 }
 
-fn people_tab(sizes: &Sizes, body: Rect, lobby: Option<usize>) -> PeoplePanel {
+fn people_tab(sizes: &Sizes, body: Rect, content: &SetupContent) -> PeoplePanel {
     let (gap, row) = (sizes.gap, sizes.row);
     let wide = body.w >= WIDE_BODY * sizes.scale;
-    let stacked_lobby = (3 + SEATS) * row + 3 * gap;
-    let Some(count) = lobby else {
+    let stacked_lobby = (3 + SHOWN_SEATS) * row + 3 * gap;
+    if content.lobby.is_none() {
         let columns = if wide { 2 } else { 1 };
-        let width = (body.w - gap * (columns - 1)) / columns;
         return PeoplePanel {
             card: None,
             legend: None,
             code: None,
             copy: None,
             skin: None,
-            rows: (0..SEATS)
-                .map(|index| Rect {
-                    x: body.x + index % columns * (width + gap),
-                    y: body.y + index / columns * (row + gap),
-                    w: width,
-                    h: row,
-                })
-                .collect(),
+            list: sizes.list(body, column_rows(seat_lines(content), columns), row + gap),
         };
-    };
+    }
     let wide = wide || body.h < stacked_lobby;
     let width = if wide { (body.w - 2 * gap) / 2 } else { body.w };
     let line = |index: i32| Rect {
@@ -638,20 +650,19 @@ fn people_tab(sizes: &Sizes, body: Rect, lobby: Option<usize>) -> PeoplePanel {
     } else {
         (body.x, line(3).y)
     };
+    let area = Rect {
+        x: names_x,
+        y: names_y,
+        w: width,
+        h: body.y + body.h - names_y,
+    };
     PeoplePanel {
         card: None,
         legend: None,
         code: Some(line(0)),
         copy: Some(line(1)),
         skin: Some(line(2)),
-        rows: (0..count.min(SEATS as usize) as i32)
-            .map(|index| Rect {
-                x: names_x,
-                y: names_y + index * row,
-                w: width,
-                h: row,
-            })
-            .collect(),
+        list: sizes.list(area, column_rows(seat_lines(content), 1), row),
     }
 }
 
@@ -716,13 +727,29 @@ fn tabbed_layout(size: (i32, i32), metrics: MenuMetrics, content: &SetupContent)
         action,
         tabs,
         map: shown(SetupTab::Map).then(|| map_tab(&sizes, body, content.drawn)),
-        people: shown(SetupTab::Players).then(|| people_tab(&sizes, body, content.lobby)),
+        people: shown(SetupTab::Players).then(|| people_tab(&sizes, body, content)),
         rules: shown(SetupTab::Rules).then(|| rules_tab(&sizes, body)),
     }
 }
 
 pub fn setup_layout(size: (i32, i32), metrics: MenuMetrics, content: &SetupContent) -> SetupLayout {
     wide_layout(size, metrics, content).unwrap_or_else(|| tabbed_layout(size, metrics, content))
+}
+
+pub fn client_names(mut plan: MenuPlan, metrics: &MenuMetrics, players: usize) -> FieldList {
+    plan.take();
+    plan.take();
+    let shown = players.clamp(1, SHOWN_NAMES);
+    let cells: Vec<Rect> = (0..shown)
+        .map(|_| plan.take().cell(metrics, 1, 0, 1))
+        .collect();
+    let first = cells[0];
+    let pitch = cells.get(1).map_or(first.h, |second| second.y - first.y);
+    let area = Rect {
+        h: (shown as i32 - 1) * pitch + first.h,
+        ..first
+    };
+    Sizes::new(*metrics, metrics.button()).list_of(area, column_rows(players, 1), first.h, pitch)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -938,6 +965,7 @@ mod tests {
     use super::*;
     use crate::layout::ui_scale;
     use crate::map_preview::{fitted, shown_columns};
+    use crate::menu_plan::client_items;
     use sf_game::MapSize;
 
     fn metrics_of(screen: (i32, i32), coarse: bool) -> MenuMetrics {
@@ -959,7 +987,14 @@ mod tests {
         for (screen, coarse) in TEST_SCREENS {
             for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
                 for drawn in [false, true] {
-                    for lobby in [None, Some(1), Some(4)] {
+                    for (lobby, seats) in [
+                        (None, 2),
+                        (None, 4),
+                        (None, 8),
+                        (Some(1), 2),
+                        (Some(4), 4),
+                        (Some(8), 8),
+                    ] {
                         let metrics = metrics_of(screen, coarse);
                         let tabs = [28, 41, 33].map(|width| width * metrics.scale);
                         let content = SetupContent {
@@ -967,6 +1002,7 @@ mod tests {
                             lobby,
                             drawn,
                             tabs,
+                            seats,
                         };
                         let layout = setup_layout(screen, metrics, &content);
                         cases.push(Case {
@@ -1033,7 +1069,7 @@ mod tests {
                 && case.content.lobby.is_some()
             {
                 passive.extend(people.code);
-                passive.extend(people.rows.iter().copied());
+                passive.extend(people.list.cells(0).into_iter().map(|(_, rect)| rect));
             }
             let least = case.metrics.compact_button() * case.metrics.scale;
             for zone in zones.iter().filter(|zone| !passive.contains(zone)) {
@@ -1072,6 +1108,79 @@ mod tests {
                 assert_eq!(seen, (0..count).collect::<Vec<_>>(), "{}", case.name());
             }
         }
+    }
+
+    #[test]
+    fn eight_seats_can_all_be_reached() {
+        for case in cases() {
+            let Some(people) = &case.layout.people else {
+                continue;
+            };
+            let lines = match case.content.lobby {
+                Some(count) => count,
+                None => (case.content.seats + 1).min(MAX_SEATS),
+            };
+            let list = &people.list;
+            let mut seen: Vec<usize> = (0..=list.rows.len())
+                .flat_map(|first| list.cells(first))
+                .map(|(index, _)| index)
+                .collect();
+            seen.sort_unstable();
+            seen.dedup();
+            assert_eq!(seen, (0..lines).collect::<Vec<_>>(), "{}", case.name());
+            assert_eq!(list.bar.is_some(), list.rows.len() > list.visible);
+            if case.layout.tabs.is_empty() {
+                assert!(list.visible <= 4, "{}", case.name());
+                assert_eq!(case.layout.scrolling(SetupTab::Map), Some(list));
+            }
+        }
+    }
+
+    #[test]
+    fn the_wide_players_card_keeps_its_height_with_eight_seats() {
+        let metrics = metrics_of((1280, 720), false);
+        let card = |seats| {
+            let content = SetupContent {
+                tab: SetupTab::Players,
+                lobby: None,
+                drawn: false,
+                tabs: [28, 41, 33],
+                seats,
+            };
+            let people = setup_layout((1280, 720), metrics, &content).people.unwrap();
+            (people.card, people.list.visible)
+        };
+        assert_eq!(card(2), (card(8).0, 3));
+        assert_eq!(card(8).1, 4);
+    }
+
+    #[test]
+    fn the_waiting_room_scrolls_through_eight_names() {
+        for (screen, coarse) in TEST_SCREENS {
+            let metrics = metrics_of(screen, coarse);
+            let plan = MenuPlan::new(screen, &metrics, &client_items(8, false));
+            let list = client_names(plan, &metrics, 8);
+            assert_eq!((list.visible, list.rows.len()), (4, 8), "{screen:?}");
+            assert!(list.bar.is_some(), "{screen:?}");
+            let mut seen: Vec<usize> = (0..=8)
+                .flat_map(|first| list.cells(first))
+                .map(|(index, _)| index)
+                .collect();
+            seen.sort_unstable();
+            seen.dedup();
+            assert_eq!(seen, (0..8).collect::<Vec<_>>(), "{screen:?}");
+            let window = Rect {
+                x: 0,
+                y: 0,
+                w: screen.0,
+                h: screen.1,
+            };
+            assert!(within(&list.area, &window), "{screen:?} {:?}", list.area);
+        }
+        let metrics = metrics_of((667, 375), true);
+        let few = MenuPlan::new((667, 375), &metrics, &client_items(3, false));
+        let list = client_names(few, &metrics, 3);
+        assert_eq!((list.visible, list.bar), (3, None));
     }
 
     #[test]
@@ -1149,7 +1258,13 @@ mod tests {
                 .map(|(_, rect)| rect)
                 .collect();
             if case.content.lobby.is_none() {
-                anchors.extend(layout.people.iter().flat_map(|people| people.rows.clone()));
+                anchors.extend(
+                    layout
+                        .people
+                        .iter()
+                        .flat_map(|people| people.list.cells(0))
+                        .map(|(_, rect)| rect),
+                );
             }
             let widest = 100 * case.metrics.scale;
             for anchor in &anchors {

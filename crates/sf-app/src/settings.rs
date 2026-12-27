@@ -34,11 +34,12 @@ pub struct Settings {
     pub player_bubbles: bool,
 }
 
-pub const SKIN_SEATS: usize = 4;
+pub const SKIN_SEATS: usize = 8;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SkinSettings {
+    #[serde(deserialize_with = "completed_seats")]
     pub seats: [[u8; 4]; SKIN_SEATS],
     pub online: [u8; 4],
 }
@@ -50,6 +51,17 @@ impl Default for SkinSettings {
             online: Skin::default_for(0).to_code(),
         }
     }
+}
+
+fn completed_seats<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<[[u8; 4]; SKIN_SEATS], D::Error> {
+    let stored = Vec::<[u8; 4]>::deserialize(deserializer)?;
+    let mut seats = SkinSettings::default().seats;
+    for (seat, code) in seats.iter_mut().zip(stored) {
+        *seat = code;
+    }
+    Ok(seats)
 }
 
 fn lenient_skins<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SkinSettings, D::Error> {
@@ -289,6 +301,18 @@ mod tests {
         settings.skins.online = [6, 1, 4, 2];
         let loaded = Settings::parse(&settings.to_json()).unwrap();
         assert_eq!(loaded.skins, settings.skins);
+    }
+
+    #[test]
+    fn settings_with_four_seats_keep_their_skins() {
+        let old = "{\"skins\":{\"seats\":[[1,1,1,1],[2,2,2,2],[3,3,3,3],[4,4,4,4]],\"online\":[5,3,2,4]}}";
+        let loaded = Settings::parse(old).unwrap().skins;
+        assert_eq!(loaded.seats[..4], [[1; 4], [2; 4], [3; 4], [4; 4]]);
+        for (seat, code) in loaded.seats.iter().enumerate().skip(4) {
+            assert_eq!(*code, Skin::default_for(seat).to_code());
+        }
+        assert_eq!(SKIN_SEATS, 8);
+        assert_eq!(loaded.online, [5, 3, 2, 4]);
     }
 
     #[test]
