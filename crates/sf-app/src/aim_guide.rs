@@ -27,7 +27,7 @@ pub enum GuideShape {
 struct GuideKey {
     unit: u8,
     at: IVec2,
-    aim_degrees: i32,
+    aim_tenths: i32,
     facing: i32,
     power: u32,
     wind: i32,
@@ -46,7 +46,7 @@ impl GuideKey {
             return (vehicle.kind == VehicleKind::Tank).then(|| GuideKey {
                 unit: unit.id,
                 at: vehicle.muzzle(),
-                aim_degrees: vehicle.aim_degrees,
+                aim_tenths: vehicle.aim_tenths,
                 facing: vehicle.facing.sign(),
                 power: 0,
                 wind: game.wind(),
@@ -65,7 +65,7 @@ impl GuideKey {
         Some(GuideKey {
             unit: unit.id,
             at: unit.center(),
-            aim_degrees: unit.aim_degrees,
+            aim_tenths: unit.aim_degrees * 10,
             facing: unit.facing.sign(),
             power,
             wind: game.wind(),

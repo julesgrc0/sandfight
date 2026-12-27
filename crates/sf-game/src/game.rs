@@ -1158,6 +1158,7 @@ impl Game {
         self.shot_fired = false;
         self.boarded = false;
         self.left = false;
+        self.release_barrels();
         self.shots_left = self.selected_weapon.spec().shots;
         self.fuse_seconds = DEFAULT_FUSE_SECONDS;
         self.enter(Phase::TurnIntro, intro.max(TURN_INTRO_TICKS));

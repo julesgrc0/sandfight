@@ -591,8 +591,10 @@ fn the_shell_flies_far_and_burns() {
     let mut game = duel(settings, &map, [200, 600]);
     let id = parked(&mut game, VehicleKind::Tank, 212);
     tap(&mut game, Buttons::BACKFLIP);
-    drive(&mut game, Buttons::UP, 20);
-    assert_eq!(vehicle(&game, id).aim_degrees, 20);
+    drive(&mut game, Buttons::UP, 33);
+    rest(&mut game, 1);
+    drive(&mut game, Buttons::UP, 5);
+    assert_eq!(vehicle(&game, id).aim_tenths, 200);
     let muzzle = vehicle(&game, id).muzzle();
     let predicted = sf_game::aim_trajectory(&game, unit_of(&game, 0), WeaponKind::Rocket, 1, 600)
         .impact
@@ -632,6 +634,38 @@ fn the_shell_flies_far_and_burns() {
 }
 
 #[test]
+fn a_tenth_of_a_degree_shifts_the_impact_by_few_columns() {
+    let mut map = World::new(900, 270, 11);
+    fill(&mut map, IRect::new(0, 200, 899, 269), Material::Rock);
+    let mut game = duel(vehicle_settings(), &map, [200, 800]);
+    let id = parked(&mut game, VehicleKind::Tank, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    let mut near_target = Vec::new();
+    for _ in 0..200 {
+        tap(&mut game, Buttons::UP);
+        let muzzle = vehicle(&game, id).muzzle();
+        let impact =
+            sf_game::aim_trajectory(&game, unit_of(&game, 0), WeaponKind::Rocket, 1, u32::MAX)
+                .impact
+                .expect("impact");
+        let range = impact.x - muzzle.x;
+        if (270..=330).contains(&range) {
+            near_target.push(range);
+        }
+        if range > 330 {
+            break;
+        }
+    }
+    assert!(near_target.len() >= 5, "{near_target:?}");
+    assert!(
+        near_target
+            .windows(2)
+            .all(|pair| (pair[1] - pair[0]).abs() <= 12),
+        "{near_target:?}"
+    );
+}
+
+#[test]
 fn the_tank_keeps_moving_after_its_shell() {
     let (mut game, id) = boarded(VehicleKind::Tank);
     let events = tap(&mut game, Buttons::FIRE);
@@ -644,12 +678,42 @@ fn the_tank_keeps_moving_after_its_shell() {
 }
 
 #[test]
+fn a_short_press_moves_the_barrel_by_a_tenth() {
+    let (mut game, id) = boarded(VehicleKind::Tank);
+    tap(&mut game, Buttons::UP);
+    assert_eq!(vehicle(&game, id).aim_tenths, 1);
+    tap(&mut game, Buttons::UP);
+    assert_eq!(vehicle(&game, id).aim_tenths, 2);
+    tap(&mut game, Buttons::DOWN);
+    assert_eq!(vehicle(&game, id).aim_tenths, 1);
+    drive(&mut game, Buttons::UP | Buttons::PRECISE, 12);
+    let moved = vehicle(&game, id).aim_tenths - 1;
+    assert!((3..=4).contains(&moved), "{moved}");
+}
+
+#[test]
+fn a_long_press_swings_the_barrel_fast() {
+    let (mut game, id) = boarded(VehicleKind::Tank);
+    drive(&mut game, Buttons::UP, 15);
+    assert_eq!(vehicle(&game, id).aim_tenths, 15);
+    drive(&mut game, Buttons::UP, 1);
+    assert_eq!(vehicle(&game, id).aim_tenths, 25);
+    drive(&mut game, Buttons::UP, 10);
+    assert_eq!(vehicle(&game, id).aim_tenths, 125);
+    drive(&mut game, Buttons::DOWN, 1);
+    assert_eq!(vehicle(&game, id).aim_tenths, 124);
+    rest(&mut game, 1);
+    drive(&mut game, Buttons::UP, 1);
+    assert_eq!(vehicle(&game, id).aim_tenths, 125);
+}
+
+#[test]
 fn the_barrel_stays_within_its_range() {
     let (mut game, id) = boarded(VehicleKind::Tank);
     drive(&mut game, Buttons::UP, 200);
-    assert_eq!(vehicle(&game, id).aim_degrees, 70);
+    assert_eq!(vehicle(&game, id).aim_tenths, 700);
     drive(&mut game, Buttons::DOWN, 200);
-    assert_eq!(vehicle(&game, id).aim_degrees, -10);
+    assert_eq!(vehicle(&game, id).aim_tenths, -100);
 }
 
 fn blast(game: &mut Game, at: IVec2, radius: i32) -> Vec<GameEvent> {

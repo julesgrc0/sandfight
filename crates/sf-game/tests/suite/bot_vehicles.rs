@@ -1,5 +1,5 @@
 use crate::support::turns::{ammo_of, bot_input, bots_of};
-use crate::support::{calm_settings, fill, flat_map, idle, step_until, to_phase};
+use crate::support::{calm_settings, fill, flat_map, flat_map_of, idle, step_until, to_phase};
 use sf_core::{IRect, IVec2};
 use sf_game::mapgen::generate;
 use sf_game::tuning::UNIT_WIDTH;
@@ -140,6 +140,20 @@ fn a_bot_fires_the_tank_at_an_enemy() {
 }
 
 #[test]
+fn a_bot_hits_an_enemy_across_a_flat_field() {
+    for level in [BotLevel::Moyen, BotLevel::Fort] {
+        for columns in [150, 250, 350] {
+            let mut game = field(&flat_map_of((640, 270)), 1, &[50, 74 + columns]);
+            parked(&mut game, VehicleKind::Tank, 62);
+            let mut bots = bots_of(&[level, level], 5);
+            let events = play_turn(&mut game, &mut bots);
+            assert_eq!(fired(&events), 1, "{level:?} {columns}");
+            assert!(hp(&game, 1) < 100, "{level:?} {columns}");
+        }
+    }
+}
+
+#[test]
 fn a_bot_walks_to_a_vehicle() {
     let mut game = field(&flat_map(), 1, &[60, 400]);
     parked(&mut game, VehicleKind::Tank, 100);
@@ -151,14 +165,15 @@ fn a_bot_walks_to_a_vehicle() {
 }
 
 #[test]
-fn a_bot_holds_its_shell_rather_than_hurt_an_ally() {
-    let mut game = field(&flat_map(), 2, &[100, 394, 402, 410]);
+fn a_bot_spares_its_allies_with_the_shell() {
+    let mut game = field(&flat_map(), 2, &[100, 300, 292, 450]);
     parked(&mut game, VehicleKind::Tank, 112);
     let mut bots = bots_of(&[BotLevel::Fort, BotLevel::Fort], 5);
     let events = play_turn(&mut game, &mut bots);
-    assert!(!entered(&events));
+    assert_eq!(fired(&events), 1);
     assert_eq!(hp(&game, 1), 100);
     assert_eq!(hp(&game, 0), 100);
+    assert!(hp(&game, 3) < 100);
 }
 
 #[test]

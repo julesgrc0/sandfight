@@ -147,15 +147,15 @@ impl Rig {
         sprite.draw_about(d, rows, dest, origin, self.lean, self.mirrored);
     }
 
-    fn barrel(&self, d: &mut impl RaylibDraw, sprite: &Sprite, mount: (f32, f32), aim: i32) {
+    fn barrel(&self, d: &mut impl RaylibDraw, sprite: &Sprite, mount: (f32, f32), aim: f32) {
         let at = self.point(mount);
         let (width, height) = (sprite.width() as f32, sprite.height() as f32);
         let half = height * self.zoom / 2.0;
         let dest = Rectangle::new(at.x, at.y, width * self.zoom, height * self.zoom);
         let (origin, turn) = if self.mirrored {
-            (Vector2::new(width * self.zoom, half), aim as f32)
+            (Vector2::new(width * self.zoom, half), aim)
         } else {
-            (Vector2::new(0.0, half), -(aim as f32))
+            (Vector2::new(0.0, half), -aim)
         };
         sprite.draw_about(
             d,
@@ -170,7 +170,7 @@ impl Rig {
 
 struct Pose {
     team: usize,
-    aim_degrees: i32,
+    aim_degrees: f32,
     tracks: usize,
     active: bool,
     tick: u64,
@@ -227,7 +227,7 @@ impl BattleView {
     ) {
         let pose = Pose {
             team: Team::ALL.len(),
-            aim_degrees: 0,
+            aim_degrees: 0.0,
             tracks: 0,
             active: false,
             tick: 0,
@@ -335,7 +335,7 @@ impl BattleView {
             rig.pivot.x += if mirrored { recoil } else { -recoil };
             let pose = Pose {
                 team: vehicle_team(vehicle, game.units(), self.teams()),
-                aim_degrees: vehicle.aim_degrees,
+                aim_degrees: vehicle.aim_tenths as f32 / 10.0,
                 tracks: vehicle.pos.x.floor().rem_euclid(4) as usize,
                 active: spinning(vehicle),
                 tick,

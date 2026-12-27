@@ -54,11 +54,19 @@ impl Angle {
     pub const DOWN: Angle = Angle(49152);
 
     pub fn from_degrees(deg: i32) -> Angle {
-        let scaled = deg as i64 * TURN;
+        Angle::from_fraction(deg as i64, 360)
+    }
+
+    pub fn from_tenths(tenths: i32) -> Angle {
+        Angle::from_fraction(tenths as i64, 3600)
+    }
+
+    fn from_fraction(parts: i64, whole: i64) -> Angle {
+        let scaled = parts * TURN;
         let rounded = if scaled >= 0 {
-            (scaled * 2 + 360) / 720
+            (scaled * 2 + whole) / (2 * whole)
         } else {
-            -((-scaled * 2 + 360) / 720)
+            -((-scaled * 2 + whole) / (2 * whole))
         };
         Angle(rounded.rem_euclid(TURN) as u16)
     }
@@ -116,6 +124,19 @@ mod tests {
             let c = Angle(a).cos().raw() as i64;
             assert!((((s * s + c * c) >> 16) - 65536).abs() <= 131);
         }
+    }
+
+    #[test]
+    fn tenths_of_a_degree() {
+        for degrees in -720..=720 {
+            assert_eq!(
+                Angle::from_tenths(degrees * 10),
+                Angle::from_degrees(degrees)
+            );
+        }
+        assert_eq!(Angle::from_tenths(1), Angle(18));
+        assert_eq!(Angle::from_tenths(-1), Angle(65518));
+        assert!(Angle::from_tenths(451).sin() > Angle::from_tenths(450).sin());
     }
 
     #[test]

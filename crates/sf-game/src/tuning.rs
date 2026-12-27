@@ -220,5 +220,7 @@ pub const TURRET_ROW: i32 = 1;
 pub const BARREL_LENGTH: i32 = 14;
 pub const TANK_AIM_MIN: i32 = -10;
 pub const TANK_AIM_MAX: i32 = 70;
+pub const TANK_FINE_TICKS: u8 = 15;
+pub const TANK_COARSE_TENTHS: i32 = 10;
 pub const VERTICAL_DEGREES: i32 = 90;
 pub const VEHICLE_MAX_SPEED: Fx = Fx::from_int(16);

@@ -10,10 +10,10 @@ use crate::input::Buttons;
 use crate::tuning::{
     BARREL_LENGTH, BULLET_TICKS, EJECT_VELOCITY, GRAVITY, HAZARD_INTERVAL_TICKS, HELICOPTER_HEIGHT,
     HELICOPTER_ROUNDS, HELICOPTER_WIDTH, LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES,
-    PARACHUTE_FALL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_HEIGHT, TANK_TICKS_PER_CELL, TANK_WIDTH,
-    TURRET_ROW, UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_CORROSION_DAMAGE, VEHICLE_DROP_ODDS,
-    VEHICLE_DROWN_DAMAGE, VEHICLE_HP, VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES,
-    WRECK_DAMAGE, WRECK_KNOCKBACK, WRECK_RADIUS,
+    PARACHUTE_FALL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_FINE_TICKS, TANK_HEIGHT,
+    TANK_TICKS_PER_CELL, TANK_WIDTH, TURRET_ROW, UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_CORROSION_DAMAGE,
+    VEHICLE_DROP_ODDS, VEHICLE_DROWN_DAMAGE, VEHICLE_HP, VEHICLE_MAX_SPEED, VEHICLE_REACH,
+    VERTICAL_DEGREES, WRECK_DAMAGE, WRECK_KNOCKBACK, WRECK_RADIUS,
 };
 use crate::unit::{Facing, Motion};
 use serde::{Deserialize, Serialize};
@@ -54,7 +54,8 @@ pub struct Vehicle {
     pub motion: VehicleMotion,
     pub hp: i32,
     pub driver: Option<u8>,
-    pub aim_degrees: i32,
+    pub aim_tenths: i32,
+    pub aim_held: u8,
     pub clock: u32,
     pub rounds: u8,
     pub under: Vec<u8>,
@@ -73,7 +74,7 @@ impl Vehicle {
     }
 
     pub(crate) fn aim_direction(&self) -> FxVec2 {
-        let aim = Angle::from_degrees(self.aim_degrees);
+        let aim = Angle::from_tenths(self.aim_tenths);
         let angle = match self.facing {
             Facing::Right => aim,
             Facing::Left => aim.mirrored(),
@@ -177,7 +178,8 @@ impl Vehicle {
             motion: VehicleMotion::Parachute,
             hp: VEHICLE_HP,
             driver: None,
-            aim_degrees: 0,
+            aim_tenths: 0,
+            aim_held: 0,
             clock: 0,
             rounds: 0,
             under: Vec::new(),
@@ -315,6 +317,7 @@ impl Game {
         rider.escape_clock = 0;
         rider.at_surface = false;
         self.vehicles[vehicle].driver = Some(id);
+        self.vehicles[vehicle].aim_held = 0;
         self.seat_drivers();
         self.boarded = true;
         self.charging = false;
@@ -404,6 +407,12 @@ impl Game {
                 let room = IRect::from_pos_size(spot.x, spot.y, UNIT_WIDTH, UNIT_HEIGHT);
                 !self.world.rect_blocked(room)
             })
+    }
+
+    pub(crate) fn release_barrels(&mut self) {
+        for vehicle in &mut self.vehicles {
+            vehicle.aim_held = 0;
+        }
     }
 
     fn seat_drivers(&mut self) {
@@ -715,8 +724,8 @@ impl Game {
         let (width, height) = vehicle.kind.size();
         let cell = vehicle.pos.floor();
         let aim = match vehicle.kind {
-            VehicleKind::Tank => TANK_AIM_MIN..=TANK_AIM_MAX,
-            VehicleKind::Helicopter => -VERTICAL_DEGREES..=VERTICAL_DEGREES,
+            VehicleKind::Tank => TANK_AIM_MIN * 10..=TANK_AIM_MAX * 10,
+            VehicleKind::Helicopter => -VERTICAL_DEGREES * 10..=VERTICAL_DEGREES * 10,
         };
         let speed = -VEHICLE_MAX_SPEED..=VEHICLE_MAX_SPEED;
         let works = match vehicle.kind {
@@ -726,11 +735,13 @@ impl Game {
                     VehicleMotion::Flying | VehicleMotion::Landing
                 ) && vehicle.clock < TANK_TICKS_PER_CELL
                     && vehicle.rounds == 0
+                    && vehicle.aim_held <= TANK_FINE_TICKS
             }
             VehicleKind::Helicopter => {
                 (vehicle.motion != VehicleMotion::Flying || vehicle.driver.is_some())
                     && vehicle.clock <= BULLET_TICKS
                     && vehicle.rounds <= HELICOPTER_ROUNDS
+                    && vehicle.aim_held == 0
             }
         };
         works
@@ -739,7 +750,7 @@ impl Game {
             && speed.contains(&vehicle.vel.x)
             && speed.contains(&vehicle.vel.y)
             && (0..=VEHICLE_HP).contains(&vehicle.hp)
-            && aim.contains(&vehicle.aim_degrees)
+            && aim.contains(&vehicle.aim_tenths)
             && vehicle.under.len() <= self.units.len()
             && vehicle.under.iter().enumerate().all(|(index, &unit)| {
                 usize::from(unit) < self.units.len() && !vehicle.under[..index].contains(&unit)

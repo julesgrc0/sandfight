@@ -511,7 +511,8 @@ fn write_vehicle(hasher: &mut StateHasher, vehicle: &Vehicle) {
     hasher.write_u8(vehicle.motion as u8);
     hasher.write_i32(vehicle.hp);
     write_option_u8(hasher, vehicle.driver);
-    hasher.write_i32(vehicle.aim_degrees);
+    hasher.write_i32(vehicle.aim_tenths);
+    hasher.write_u8(vehicle.aim_held);
     hasher.write_u32(vehicle.clock);
     hasher.write_u8(vehicle.rounds);
     hasher.write_u32(vehicle.under.len() as u32);
@@ -598,7 +599,7 @@ mod tests {
     use crate::projectile::{Load, Projectile};
     use crate::tuning::{
         BULLET_TICKS, CLONE_MAX_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
-        ROPE_MAX_ANCHORS, TANK_TICKS_PER_CELL, VEHICLE_HP,
+        ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS, TANK_TICKS_PER_CELL, VEHICLE_HP,
     };
     use crate::{
         Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
@@ -636,7 +637,7 @@ mod tests {
 
     #[test]
     fn load_rejects_broken_vehicles() {
-        let changes: [fn(&mut Game); 23] = [
+        let changes: [fn(&mut Game); 25] = [
             |game| game.vehicles[0].driver = Some(unknown_unit(game)),
             |game| game.units[0].alive = false,
             |game| game.vehicles[1].driver = Some(0),
@@ -645,7 +646,9 @@ mod tests {
             |game| game.vehicles[1].pos.x = Fx::from_int(-1),
             |game| game.vehicles[1].pos.x = Fx::from_raw(i32::MAX),
             |game| game.vehicles[1].pos.y = Fx::from_int(game.world.height()),
-            |game| game.vehicles[1].aim_degrees = i32::MAX,
+            |game| game.vehicles[1].aim_tenths = i32::MAX,
+            |game| game.vehicles[1].aim_tenths = TANK_AIM_MAX * 10 + 1,
+            |game| game.vehicles[1].aim_held = TANK_FINE_TICKS + 1,
             |game| game.vehicles[1].under = vec![unknown_unit(game)],
             |game| game.vehicles[1].under = vec![1, 1],
             |game| game.vehicles[1].hp = VEHICLE_HP + 1,

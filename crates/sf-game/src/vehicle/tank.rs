@@ -5,8 +5,8 @@ use crate::projectile::{Load, Projectile};
 use crate::settings::GameSettings;
 use crate::tuning::{
     CRUSH_DAMAGE, CRUSH_TICKS, PRECISE_AIM_TICKS, SHELL_DAMAGE, SHELL_FIRE_RADIUS, SHELL_KNOCKBACK,
-    SHELL_RADIUS, SHELL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_STEP_UP, TANK_TICKS_PER_CELL,
-    TRACK_DEPTH, TRACK_SHADES,
+    SHELL_RADIUS, SHELL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_COARSE_TENTHS, TANK_FINE_TICKS,
+    TANK_STEP_UP, TANK_TICKS_PER_CELL, TRACK_DEPTH, TRACK_SHADES,
 };
 use crate::unit::Facing;
 use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, flooded, obstructed};
@@ -45,6 +45,14 @@ fn mark_tracks(world: &mut World, rect: IRect) {
     }
 }
 
+pub(crate) fn barrel_step(held: u8) -> i32 {
+    if held < TANK_FINE_TICKS {
+        1
+    } else {
+        TANK_COARSE_TENTHS
+    }
+}
+
 pub(crate) fn shell(tank: &Vehicle, gunner: u8) -> Projectile {
     let muzzle = tank.muzzle();
     Projectile {
@@ -79,15 +87,28 @@ impl Game {
     }
 
     fn aim_barrel(&mut self, index: usize, buttons: Buttons) {
-        if buttons.contains(Buttons::PRECISE)
-            && !self.phase_elapsed.is_multiple_of(PRECISE_AIM_TICKS)
-        {
-            return;
-        }
         let delta =
             i32::from(buttons.contains(Buttons::UP)) - i32::from(buttons.contains(Buttons::DOWN));
+        let precise = buttons.contains(Buttons::PRECISE);
+        let same = match delta {
+            1 => self.previous_buttons.contains(Buttons::UP),
+            -1 => self.previous_buttons.contains(Buttons::DOWN),
+            _ => false,
+        };
+        let paced = !precise || self.phase_elapsed.is_multiple_of(PRECISE_AIM_TICKS);
         let tank = &mut self.vehicles[index];
-        tank.aim_degrees = (tank.aim_degrees + delta).clamp(TANK_AIM_MIN, TANK_AIM_MAX);
+        if !same || precise {
+            tank.aim_held = 0;
+        }
+        if delta == 0 || !paced {
+            return;
+        }
+        let step = barrel_step(tank.aim_held);
+        if !precise {
+            tank.aim_held = tank.aim_held.saturating_add(1).min(TANK_FINE_TICKS);
+        }
+        tank.aim_tenths =
+            (tank.aim_tenths + delta * step).clamp(TANK_AIM_MIN * 10, TANK_AIM_MAX * 10);
     }
 
     fn fire_shell(&mut self, index: usize, gunner: u8) {

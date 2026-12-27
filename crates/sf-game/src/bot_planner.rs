@@ -176,7 +176,7 @@ pub(crate) struct PlanJob {
     posture: Posture,
     personality: Personality,
     drill_allowed: bool,
-    terrain: World,
+    pub(crate) terrain: World,
     level: BotLevel,
     wind: i32,
     ammo: [i8; WeaponKind::COUNT],

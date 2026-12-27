@@ -3,7 +3,7 @@ use crate::bot_grapple::Swing;
 use crate::bot_memory::{Memory, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
 use crate::bot_pilot::{
-    Cockpit, Gunnery, Offer, Ride, flight_buttons, safe_exit, sortie_value, survey,
+    Cockpit, Gunnery, Offer, Ride, cleared_terrain, flight_buttons, safe_exit, sortie_value, survey,
 };
 use crate::bot_planner::{Banned, PlanJob, PlanOptions, kill_score, shot_is_safe};
 use crate::bot_terrain::{
@@ -18,6 +18,7 @@ use crate::input::{Buttons, Command, TickInput};
 use crate::time_split::TimeStage;
 use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, POWER_TICKS};
 use crate::unit::{Facing, Motion, Unit};
+use crate::vehicle::tank::barrel_step;
 use crate::vehicle::{VehicleKind, VehicleMotion};
 use crate::weapon::{Aiming, WeaponKind};
 use serde::{Deserialize, Serialize};
@@ -321,6 +322,7 @@ struct TurnState {
     ride: Ride,
     offer: Option<Offer>,
     best_score: i32,
+    surveyed: bool,
 }
 
 pub(crate) fn extended_delay(previous: u32, available: u32) -> Option<u32> {
@@ -712,16 +714,26 @@ impl Bot {
         input
     }
 
-    fn consider_vehicles(&mut self, game: &Game) {
-        let undecided = matches!(self.turn.ride, Ride::Undecided);
-        if !undecided || !self.level.drives() || game.vehicles().is_empty() || !game.can_board() {
-            return;
+    fn weighs_vehicles(&self, game: &Game) -> bool {
+        matches!(self.turn.ride, Ride::Undecided)
+            && self.level.drives()
+            && !game.vehicles().is_empty()
+            && game.can_board()
+    }
+
+    fn consider_vehicles(&mut self, game: &Game) -> bool {
+        if self.turn.surveyed || !self.weighs_vehicles(game) {
+            return false;
         }
-        let (offer, spent) = survey(game, self.level, self.priorities(game));
+        let priorities = self.priorities(game);
+        let Some(job) = self.turn.job.as_mut() else {
+            return false;
+        };
+        let (offer, spent) = survey(game, &job.terrain, self.level, priorities);
+        job.simulated_ticks += spent;
         self.turn.offer = offer;
-        if let Some(job) = self.turn.job.as_mut() {
-            job.simulated_ticks += spent;
-        }
+        self.turn.surveyed = true;
+        true
     }
 
     fn priorities(&self, game: &Game) -> [i32; TRACKED_PLAYERS] {
@@ -830,7 +842,8 @@ impl Bot {
         }
         let budget = self.level.tick_budget();
         if cockpit.aim.is_none() {
-            let mut gunnery = Gunnery::new(game, unit, priorities, budget);
+            let terrain = cleared_terrain(game);
+            let mut gunnery = Gunnery::new(game, &terrain, unit, priorities, budget);
             cockpit.aim = gunnery.best(game, tank, cockpit.turned);
             self.simulated_ticks = gunnery.spent;
         }
@@ -843,15 +856,20 @@ impl Bot {
             cockpit.aim = None;
             return buttons_input(facing_button(aim.facing));
         }
-        if tank.aim_degrees != aim.degrees {
-            let turn = if tank.aim_degrees < aim.degrees {
+        let remaining = aim.tenths - tank.aim_tenths;
+        if remaining != 0 {
+            if barrel_step(tank.aim_held) > remaining.abs() {
+                return TickInput::default();
+            }
+            let turn = if remaining > 0 {
                 Buttons::UP
             } else {
                 Buttons::DOWN
             };
             return buttons_input(turn);
         }
-        if Gunnery::new(game, unit, priorities, budget).score(game, tank) <= 0 {
+        let terrain = cleared_terrain(game);
+        if Gunnery::new(game, &terrain, unit, priorities, budget).score(game, tank) <= 0 {
             cockpit.turned = Some(tank.facing);
             cockpit.aim = None;
             return TickInput::default();
@@ -871,7 +889,7 @@ impl Bot {
         let stranded = game
             .hatch_exit(unit.id)
             .is_none_or(|spot| !safe_exit(game, unit, spot));
-        if !stranded && sortie_value(game, helicopter, unit.player) == 0 {
+        if !stranded && sortie_value(game, &cleared_terrain(game), helicopter, unit.player) == 0 {
             return self.step_out(game, unit.id);
         }
         self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
@@ -1047,7 +1065,13 @@ impl Bot {
                 self.turn.planned = true;
                 return;
             }
-            self.consider_vehicles(game);
+            self.turn.surveyed = false;
+            if !to_end && self.weighs_vehicles(game) {
+                return;
+            }
+        }
+        if self.consider_vehicles(game) && !to_end {
+            return;
         }
         let Some(job) = self.turn.job.as_mut() else {
             return;
