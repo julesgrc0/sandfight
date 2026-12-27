@@ -9,7 +9,9 @@ use raylib::prelude::*;
 use sf_assets::skin::HEAD_ROOM;
 use sf_assets::{SpriteId, Team};
 use sf_core::IRect;
-use sf_game::{Facing, Game, GameEvent, Phase, Unit, Vehicle, VehicleKind, VehicleMotion};
+use sf_game::{
+    Facing, Game, GameEvent, Phase, SHELL_RADIUS, Unit, Vehicle, VehicleKind, VehicleMotion,
+};
 use sf_sim::{Material, World};
 
 pub const LEAN_MAX_DEGREES: f32 = 25.0;
@@ -78,6 +80,13 @@ pub fn damage_anchor(game: &Game, events: &[GameEvent], vehicle: u8) -> Option<(
             })
         })
         .map(|(x, y)| (x, y - DAMAGE_RISE_CELLS))
+}
+
+pub fn shell_blast(event: &GameEvent, shelled: bool) -> Option<(i32, i32)> {
+    match *event {
+        GameEvent::Explosion { x, y, radius } if shelled && radius == SHELL_RADIUS => Some((x, y)),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -442,5 +451,16 @@ mod tests {
             vehicle_team(&vehicle, game.units(), &teams),
             teams[player].index()
         );
+    }
+
+    #[test]
+    fn only_a_shell_blast_burns_at_its_heart() {
+        let blast = |radius| GameEvent::Explosion { x: 7, y: 8, radius };
+        assert_eq!(
+            shell_blast(&blast(sf_game::SHELL_RADIUS), true),
+            Some((7, 8))
+        );
+        assert_eq!(shell_blast(&blast(sf_game::SHELL_RADIUS), false), None);
+        assert_eq!(shell_blast(&blast(sf_game::SHELL_RADIUS + 1), true), None);
     }
 }

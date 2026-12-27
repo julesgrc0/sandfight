@@ -158,7 +158,7 @@ impl Motion {
         if !shards.is_empty() {
             return mean(&shards);
         }
-        if let Some(projectile) = game.projectiles().last() {
+        if let Some(projectile) = crate::follow::watched_projectiles(game).next_back() {
             return self.projectile_lead(projectile, alpha);
         }
         if let Some((index, walker)) = game.walkers().iter().enumerate().next_back() {

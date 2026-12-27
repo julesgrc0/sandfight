@@ -11,7 +11,7 @@ use crate::camera::{Camera, PanMotion};
 use crate::camera_mode::{CameraIntent, PointerGesture, Tracking, TurnFacts};
 use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
-use crate::cues::{cues_for_tick, match_end_cue, timer_cue};
+use crate::cues::{VehicleHum, cues_for_tick, match_end_cue, timer_cue};
 use crate::dev::DEV_TOOLS;
 use crate::dev::chat_view::ChatEvent;
 use crate::dev::playground::Playground;
@@ -31,9 +31,10 @@ use crate::dialog::{
 use crate::director::Director;
 use crate::draw_stats::{self, Category, CountingDraw};
 use crate::effects::Effects;
+use crate::effects::WRECK_SHAKE;
 use crate::escape::EscapeLatch;
 use crate::fast_forward::{FastForward, out_of_budget};
-use crate::follow::{Follow, active_unit_center, shot_in_flight, transport_in_view};
+use crate::follow::{Follow, active_unit_center, on_the_move, shot_in_flight, transport_in_view};
 use crate::framing::{AutoZoom, plane_framing};
 use crate::gamepad::{
     Capture, Gamepad, PadFrame, PadState, PadTracker, captured_button, cursor_step, pause_requested,
@@ -72,6 +73,7 @@ use crate::online::{
     paste_invitation, paste_offered,
 };
 use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
+use crate::particles::{DUST_COLORS, FLAME_COLORS};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::platform::{self, IS_MOBILE};
 use crate::profile::{self, NetPlan, RecordPlan};
@@ -119,6 +121,7 @@ use crate::ui::{
     SkinAction, SkinView, UiResources, overlay_lines,
 };
 use crate::vehicle_view::damage_anchor;
+use crate::vehicle_view::shell_blast;
 use crate::volume::Volume;
 use crate::waiting_view::draw_waiting;
 use crate::weather::{Weather, WeatherKind};
@@ -135,6 +138,7 @@ use sf_game::{
     Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TerrainMode, TickInput,
     TimeStage, VehicleKind, WIND_MAX,
 };
+use sf_game::{Load, SHELL_FIRE_RADIUS};
 use sf_net::SignalingServer;
 use sf_profile::{Name, Recording};
 use sf_sim::{Material, World};
@@ -333,6 +337,7 @@ struct MatchRun {
     effects: Effects,
     aim_guide: AimGuideCache,
     power_marks: PowerMarks,
+    vehicle_hum: VehicleHum,
     particles: Particles,
     ripples: Ripples,
     season_banner: Option<(Season, f32)>,
@@ -1535,6 +1540,7 @@ impl App {
             effects: Effects::new(),
             aim_guide: AimGuideCache::default(),
             power_marks: PowerMarks::default(),
+            vehicle_hum: VehicleHum::default(),
             particles: Particles::default(),
             ripples: Ripples::new(),
             season_banner: None,
@@ -3838,6 +3844,11 @@ impl App {
                 given = TickInput::default();
             }
             let tick_before = source.game()?.tick();
+            let shelled = source
+                .game()?
+                .projectiles()
+                .iter()
+                .any(|projectile| projectile.load == Load::Shell);
             source.advance(given);
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
@@ -3858,8 +3869,12 @@ impl App {
             if sf_profile::ENABLED {
                 self.observe_simulated(&events, source.game()?);
             }
+            let hum = run.vehicle_hum.observe(source.game()?);
             if let Some(audio) = &self.audio {
-                for cue in cues_for_tick(&events) {
+                for cue in cues_for_tick(&events, source.game()?.vehicles())
+                    .into_iter()
+                    .chain(hum)
+                {
                     audio.play(cue);
                 }
             }
@@ -3874,7 +3889,17 @@ impl App {
             run.director.observe(&events[visible..], source.game()?);
             let events = &events[visible..];
             for event in events.iter().cloned() {
+                if let Some(at) = shell_blast(&event, shelled) {
+                    run.particles
+                        .burst(at, SHELL_FIRE_RADIUS, &FLAME_COLORS, graphics.particles);
+                }
                 match event {
+                    GameEvent::Toppled { x, y, cells } => {
+                        let radius = cells.isqrt().clamp(4, 14) as i32;
+                        run.particles
+                            .burst((x, y), radius, &DUST_COLORS, graphics.particles);
+                    }
+                    GameEvent::VehicleDestroyed { .. } => run.effects.jolt(WRECK_SHAKE),
                     GameEvent::VehicleDamaged { vehicle, amount } => {
                         if let Some((x, y)) = damage_anchor(source.game()?, events, vehicle) {
                             run.effects.hurt_vehicle(vehicle, x, y, amount);
@@ -4104,7 +4129,7 @@ impl App {
             recenter: recenter || rewound,
             settled: unit_center
                 .is_none_or(|center| run.follow.at_focus(center, GLIDE_ARRIVAL_CELLS)),
-            walking,
+            walking: on_the_move(game, walking),
             unit_at: unit_center.map(|(x, y)| (x as i32, y as i32)),
         };
         if let Some(view) = scene

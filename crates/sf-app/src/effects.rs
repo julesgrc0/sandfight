@@ -10,6 +10,7 @@ pub const DAMAGE_MERGE_SECONDS: f32 = 0.6;
 pub const LARGE_DAMAGE: i32 = 40;
 pub const RECOIL_SECONDS: f32 = 0.25;
 pub const RECOIL_CELLS: f32 = 2.0;
+pub const WRECK_SHAKE: f32 = 6.0;
 const FLOATER_FADE_START: f32 = 0.6;
 const SHAKE_HORIZONTAL_HZ: f32 = 30.0;
 const SHAKE_VERTICAL_HZ: f32 = 15.0;
@@ -315,7 +316,10 @@ impl Effects {
             radius,
             age: 0.0,
         });
-        let amplitude = (radius / 4) as f32;
+        self.jolt((radius / 4) as f32);
+    }
+
+    pub fn jolt(&mut self, amplitude: f32) {
         if amplitude >= self.shake_magnitude() {
             self.shake_amplitude = amplitude;
             self.shake_age = 0.0;
@@ -978,5 +982,14 @@ mod tests {
         assert_eq!(effects.drops().count(), 12);
         run(&mut effects, 0.6, 100);
         assert_eq!(effects.drops().count(), 0);
+    }
+
+    #[test]
+    fn a_wreck_jolts_the_screen_without_weakening_a_bigger_shake() {
+        let mut effects = Effects::new();
+        effects.jolt(WRECK_SHAKE);
+        assert_eq!(effects.shake_magnitude(), WRECK_SHAKE);
+        effects.jolt(1.0);
+        assert_eq!(effects.shake_magnitude(), WRECK_SHAKE);
     }
 }

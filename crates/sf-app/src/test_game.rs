@@ -1,5 +1,5 @@
 use sf_core::IVec2;
-use sf_game::{Buttons, Game, GameSettings, TickInput, VehicleKind};
+use sf_game::{Buttons, FlyoverKind, Game, GameSettings, TickInput, VehicleKind};
 use sf_sim::{Cell, Material, World};
 
 pub fn arena() -> World {
@@ -132,4 +132,27 @@ pub fn press(game: &mut Game, buttons: Buttons) {
         commands: Vec::new(),
     });
     game.step(&TickInput::default());
+}
+
+pub fn game_with_a_hauler() -> Game {
+    let settings = GameSettings {
+        vehicles: true,
+        ..GameSettings::default()
+    };
+    let mut game = Game::new(settings, 2, &arena(), 1);
+    for _ in 0..40_000 {
+        if game
+            .flyovers()
+            .iter()
+            .any(|flyover| flyover.kind == FlyoverKind::Hauler)
+        {
+            return game;
+        }
+        if game.phase() == sf_game::Phase::Action {
+            skip_action(&mut game);
+        } else {
+            game.step(&TickInput::default());
+        }
+    }
+    panic!("no hauler ever flew");
 }
