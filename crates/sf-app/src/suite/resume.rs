@@ -1,10 +1,10 @@
 use crate::hotseat::{HotSeatBuild, LocalMatch};
 use crate::resume::{Kept, KeptMatch, Play, keepable, waits_for_shot};
 use crate::screens::{Screen, SkinTarget};
-use crate::setup::{LocalSetup, Seat, SetupTab};
+use crate::setup::{LocalSetup, MAX_SEATS, Seat, SetupField, SetupTab};
 use crate::tutorial_layout::TutorialTab;
 use sf_core::IVec2;
-use sf_game::{BotLevel, MapSize, Phase, TerrainMode, TickInput, WeaponKind};
+use sf_game::{BotLevel, Landform, MapSize, Phase, TerrainMode, TickInput, WeaponKind};
 use sf_sim::Material;
 
 fn setup(seats: Vec<Seat>, terrain: TerrainMode) -> LocalSetup {
@@ -113,6 +113,22 @@ fn every_kept_screen_survives_the_round_trip() {
         assert_eq!(revival.join_name, "Zoé");
         assert_eq!(revival.tutorial_tab, Some(TutorialTab::Elements));
     }
+}
+
+#[test]
+fn the_local_setup_comes_back_with_every_choice() {
+    let mut state = kept(Screen::LocalSetup);
+    let mut seats = bots(BotLevel::Fort);
+    seats.resize(MAX_SEATS, Seat::Human);
+    state.setup = setup(seats, TerrainMode::Generated);
+    state.setup.settings.vehicles = true;
+    state.setup.settings.map.landform = Landform::Twins;
+    state.setup.settings.map.great_bridge = true;
+    state.setup.tab = SetupTab::Players;
+    state.setup.open = Some(SetupField::Seat(MAX_SEATS - 1));
+    let chosen = state.setup.clone();
+    let revived = Kept::decode(&state.encode()).and_then(Kept::revive);
+    assert_eq!(revived.map(|revival| revival.setup), Some(chosen));
 }
 
 #[test]
