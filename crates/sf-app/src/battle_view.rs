@@ -47,7 +47,8 @@ use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette
 use sf_game::{
     Aiming, BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing,
     Flyover, FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
-    Season, UNIT_HEIGHT, Unit, WeaponCategory, WeaponKind, cargo_bay_row, cargo_top, rope_center,
+    Season, UNIT_HEIGHT, Unit, VehicleKind, WeaponCategory, WeaponKind, cargo_bay_row, cargo_top,
+    rope_center,
 };
 use sf_profile::Name;
 use sf_sim::Material;
@@ -661,10 +662,38 @@ fn team_of(teams: &[Team], player: u8) -> usize {
 
 pub fn flyover_team(kind: FlyoverKind, units: &[Unit], teams: &[Team]) -> usize {
     match kind {
-        FlyoverKind::Transport | FlyoverKind::Supply => 0,
+        FlyoverKind::Transport | FlyoverKind::Supply | FlyoverKind::Hauler => 0,
         FlyoverKind::Strike { owner } | FlyoverKind::Bomber { owner } => units
             .get(usize::from(owner))
             .map_or(0, |unit| team_of(teams, unit.player)),
+    }
+}
+
+fn draw_vehicle_block(d: &mut impl RaylibDraw, kind: VehicleKind, at: (i32, i32), zoom: f32) {
+    let (width, height) = kind.size();
+    let tint = match kind {
+        VehicleKind::Tank => theme().danger,
+        VehicleKind::Helicopter => theme().accent,
+    };
+    draw_stats::record_shape();
+    d.draw_rectangle(
+        at.0,
+        at.1,
+        (width as f32 * zoom).round() as i32,
+        (height as f32 * zoom).round() as i32,
+        color(tint),
+    );
+}
+
+fn draw_vehicles(
+    d: &mut impl RaylibDraw,
+    game: &Game,
+    zoom: f32,
+    to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+) {
+    for vehicle in game.vehicles() {
+        let rect = vehicle.rect();
+        draw_vehicle_block(d, vehicle.kind, to_screen((rect.min_x, rect.min_y)), zoom);
     }
 }
 
@@ -699,7 +728,7 @@ pub fn plane_spots(
             let sprite_height = match flyover.kind {
                 FlyoverKind::Transport | FlyoverKind::Supply => CARGO_HEIGHT as f32,
                 FlyoverKind::Strike { .. } => JET_HEIGHT as f32,
-                FlyoverKind::Bomber { .. } => BOMBER_HEIGHT as f32,
+                FlyoverKind::Bomber { .. } | FlyoverKind::Hauler => BOMBER_HEIGHT as f32,
             };
             PlaneSpot {
                 x: plane_center_x(flyover, tick, width, alpha),
@@ -714,8 +743,8 @@ pub fn plane_sprite(kind: FlyoverKind, bay_open: bool) -> SpriteId {
         FlyoverKind::Transport | FlyoverKind::Supply if bay_open => SpriteId::PlaneCargoOpen,
         FlyoverKind::Transport | FlyoverKind::Supply => SpriteId::PlaneCargo,
         FlyoverKind::Strike { .. } => SpriteId::PlaneJet,
-        FlyoverKind::Bomber { .. } if bay_open => SpriteId::PlaneBomberOpen,
-        FlyoverKind::Bomber { .. } => SpriteId::PlaneBomber,
+        FlyoverKind::Bomber { .. } | FlyoverKind::Hauler if bay_open => SpriteId::PlaneBomberOpen,
+        FlyoverKind::Bomber { .. } | FlyoverKind::Hauler => SpriteId::PlaneBomber,
     }
 }
 
@@ -1004,6 +1033,7 @@ impl BattleView {
         draw_stats::section(Category::Units);
         let bay_row = cargo_bay_row(game.world().height());
         self.draw_crates(d, frame, &to_screen);
+        draw_vehicles(d, game, zoom, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         let mut overheads = Vec::new();
@@ -1706,6 +1736,12 @@ impl BattleView {
                 );
             }
             Cargo::Missile { .. } => {}
+            Cargo::Vehicle { kind, .. } => {
+                let (width, height) = kind.size();
+                let bottom = row + emerging.percent * height / 100;
+                let origin = to_screen((column - width / 2, bottom - height));
+                draw_vehicle_block(d, kind, origin, zoom);
+            }
             Cargo::Atomic { .. } => {
                 let sprite = SpriteId::ProjAtomic;
                 let (width, height) = self.sprite_size(sprite);

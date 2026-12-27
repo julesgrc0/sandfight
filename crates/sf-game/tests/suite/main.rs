@@ -37,4 +37,5 @@ mod trajectory;
 mod tutorial;
 mod twin_islands;
 mod unit;
+mod vehicles;
 mod zones;

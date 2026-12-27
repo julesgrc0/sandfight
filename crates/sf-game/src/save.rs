@@ -6,6 +6,7 @@ use crate::scene::MapScene;
 use crate::time_split::TimeStage;
 use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
 use crate::unit::{Facing, Motion, Unit};
+use crate::vehicle::Vehicle;
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
@@ -92,6 +93,7 @@ impl Game {
         hasher.write_u32(self.drawn_rounds);
         self.write_arsenal(&mut hasher);
         self.write_time_split(&mut hasher);
+        self.write_vehicles(&mut hasher);
         hasher.write_u64(self.world.checksum());
         hasher.finish()
     }
@@ -163,6 +165,16 @@ impl Game {
         }
     }
 
+    fn write_vehicles(&self, hasher: &mut StateHasher) {
+        if self.vehicles.is_empty() {
+            return;
+        }
+        hasher.write_u32(self.vehicles.len() as u32);
+        for vehicle in &self.vehicles {
+            write_vehicle(hasher, vehicle);
+        }
+    }
+
     fn write_time_split(&self, hasher: &mut StateHasher) {
         match &self.time_split {
             Some(split) => {
@@ -223,9 +235,10 @@ impl Game {
                     .is_none_or(|at| (flyover.started..=self.tick).contains(&at))
                 && flyover.cargo.iter().all(|item| match *item {
                     Cargo::Unit(id) => usize::from(id) < self.units.len(),
-                    Cargo::Crate { x, .. } | Cargo::Missile { x } | Cargo::Atomic { x } => {
-                        columns.contains(&x)
-                    }
+                    Cargo::Crate { x, .. }
+                    | Cargo::Missile { x }
+                    | Cargo::Atomic { x }
+                    | Cargo::Vehicle { x, .. } => columns.contains(&x),
                 })
         })
     }
@@ -239,7 +252,7 @@ impl Game {
                 .all(|projectile| known(projectile.owner))
             && self.flyovers.iter().all(|flyover| match flyover.kind {
                 FlyoverKind::Strike { owner } | FlyoverKind::Bomber { owner } => known(owner),
-                FlyoverKind::Transport | FlyoverKind::Supply => true,
+                FlyoverKind::Transport | FlyoverKind::Supply | FlyoverKind::Hauler => true,
             })
     }
 
@@ -399,6 +412,7 @@ impl Game {
             && self.drill_consistent()
             && self.rope_consistent()
             && self.walkers_consistent()
+            && self.vehicles_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -477,6 +491,27 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     hasher.write_u8(u8::from(unit.shielded));
 }
 
+fn write_vehicle(hasher: &mut StateHasher, vehicle: &Vehicle) {
+    hasher.write_u8(vehicle.id);
+    hasher.write_u8(vehicle.kind as u8);
+    write_vec(hasher, vehicle.pos);
+    write_vec(hasher, vehicle.vel);
+    hasher.write_u8(match vehicle.facing {
+        Facing::Left => 0,
+        Facing::Right => 1,
+    });
+    hasher.write_u8(vehicle.motion as u8);
+    hasher.write_i32(vehicle.hp);
+    write_option_u8(hasher, vehicle.driver);
+    hasher.write_i32(vehicle.aim_degrees);
+    hasher.write_u32(vehicle.clock);
+    hasher.write_u8(vehicle.rounds);
+    hasher.write_u32(vehicle.under.len() as u32);
+    for &unit in &vehicle.under {
+        hasher.write_u8(unit);
+    }
+}
+
 fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
     match flyover.kind {
         FlyoverKind::Transport => hasher.write_u8(0),
@@ -489,6 +524,7 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
             hasher.write_u8(3);
             hasher.write_u8(owner);
         }
+        FlyoverKind::Hauler => hasher.write_u8(4),
     }
     hasher.write_u64(flyover.started);
     hasher.write_u8(u8::from(flyover.from_left));
@@ -513,6 +549,11 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
             }
             Cargo::Atomic { x } => {
                 hasher.write_u8(3);
+                hasher.write_i32(x);
+            }
+            Cargo::Vehicle { kind, x } => {
+                hasher.write_u8(4);
+                hasher.write_u8(kind as u8);
                 hasher.write_i32(x);
             }
         }

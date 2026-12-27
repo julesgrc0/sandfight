@@ -19,9 +19,10 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             _ => Some(Sfx::Shoot),
         },
         GameEvent::FlyoverStarted { kind } => Some(match kind {
-            FlyoverKind::Transport | FlyoverKind::Supply | FlyoverKind::Bomber { .. } => {
-                Sfx::PlaneDrone
-            }
+            FlyoverKind::Transport
+            | FlyoverKind::Supply
+            | FlyoverKind::Bomber { .. }
+            | FlyoverKind::Hauler => Sfx::PlaneDrone,
             FlyoverKind::Strike { .. } => Sfx::JetPass,
         }),
         GameEvent::Explosion { radius, .. } => (*radius != WeaponKind::AtomicBomb.spec().radius)

@@ -94,22 +94,22 @@ impl Game {
             self.teleport_crate(kind);
             return None;
         }
-        let (first, last) = self.play_bounds();
-        let (lowest, highest) = land_bounds(
-            &self.world,
-            first + CRATE_MARGIN,
-            last - CRATE_MARGIN - CRATE_SIZE,
-        );
-        let x = if self.settings.terrain == TerrainMode::Drawn {
-            self.rng.range_i32(lowest, highest)
-        } else {
-            dry_column(&self.world, (lowest, highest), CRATE_SIZE, &mut self.rng)
-        };
+        let x = self.supply_column(CRATE_MARGIN, CRATE_SIZE);
         self.launch_from_nearest_edge(FlyoverKind::Supply, vec![Cargo::Crate { kind, x }]);
         let width = self.world.width();
         self.flyovers
             .last()
             .map(|plane| plane.release_tick(width, x + CRATE_SIZE / 2) - plane.started)
+    }
+
+    pub(crate) fn supply_column(&mut self, margin: i32, width: i32) -> i32 {
+        let (first, last) = self.play_bounds();
+        let (lowest, highest) = land_bounds(&self.world, first + margin, last - margin - width);
+        if self.settings.terrain == TerrainMode::Drawn {
+            self.rng.range_i32(lowest, highest)
+        } else {
+            dry_column(&self.world, (lowest, highest), width, &mut self.rng)
+        }
     }
 
     fn teleport_crate(&mut self, kind: CrateKind) {

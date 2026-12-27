@@ -26,6 +26,7 @@ use crate::tuning::{
     SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
+use crate::vehicle::Vehicle;
 use crate::walker::Walker;
 use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
@@ -95,6 +96,7 @@ pub struct Game {
     pub(crate) season: Option<Season>,
     pub(crate) flyovers: Vec<Flyover>,
     pub(crate) walkers: Vec<Walker>,
+    pub(crate) vehicles: Vec<Vehicle>,
     pub(crate) time_split: Option<TimeSplit>,
     #[serde(skip)]
     pub(crate) scene: MapScene,
@@ -206,6 +208,7 @@ impl Game {
             season: None,
             flyovers: Vec::new(),
             walkers: Vec::new(),
+            vehicles: Vec::new(),
             time_split: None,
             scene: MapScene::scan(map, map.seed()),
             settings,
@@ -234,6 +237,7 @@ impl Game {
             self.step_flyovers();
             self.step_arrivals();
             self.step_units(input.buttons);
+            self.step_vehicles();
             self.step_drill(input.buttons);
             self.step_ropes(input.buttons);
             self.step_walkers();
@@ -927,6 +931,9 @@ impl Game {
         {
             self.world.stamp_body(unit.rect());
         }
+        for vehicle in &self.vehicles {
+            self.world.stamp_body(vehicle.rect());
+        }
     }
 
     fn lost_hold(&self, id: u8, motion: Motion) -> bool {
@@ -1008,6 +1015,7 @@ impl Game {
             && self.mines.iter().all(|mine| mine.fuse.is_none())
             && self.crates.iter().all(|supply| supply.grounded)
             && self.all_grounded()
+            && self.vehicles_at_rest()
     }
 
     fn has_living_unit(&self, player: usize) -> bool {
@@ -1087,9 +1095,12 @@ impl Game {
         } else {
             0
         };
-        let intro = self.drop_crate().map_or(TURN_INTRO_TICKS, |delay| {
-            delay.min(u64::from(SUPPLY_INTRO_TICKS)) as u32
-        });
+        let intro = self
+            .drop_vehicle()
+            .or_else(|| self.drop_crate())
+            .map_or(TURN_INTRO_TICKS, |delay| {
+                delay.min(u64::from(SUPPLY_INTRO_TICKS)) as u32
+            });
         self.update_season(self.turns_played);
         self.turns_played += 1;
         self.rise_lava();
@@ -1234,6 +1245,7 @@ impl Game {
         self.bury_crates(&buried);
         self.flyovers.clear();
         self.walkers.clear();
+        self.vehicles.clear();
         self.time_split = None;
         self.turns_played = 0;
         self.lava_level = 0;

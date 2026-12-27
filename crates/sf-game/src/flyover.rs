@@ -3,7 +3,7 @@ use crate::game::Game;
 use crate::objects::CrateKind;
 use crate::projectile::Projectile;
 use crate::tuning::{
-    AIRSTRIKE_SPEED, ATOMIC_FALL_SPEED, BOMBER_HEIGHT, BOMBER_SPEED, CRATE_SIZE,
+    AIRSTRIKE_SPEED, ATOMIC_FALL_SPEED, BOMBER_HEIGHT, BOMBER_SPEED, CRATE_SIZE, HAULER_SPEED,
     RELEASE_OPEN_TICKS, UNIT_HEIGHT, UNIT_WIDTH, airstrike_start_y, cargo_bay_row, cargo_top,
     jet_top,
 };
@@ -11,6 +11,7 @@ use crate::tuning::{
     PLANE_APPROACH_MIN, PLANE_MARGIN, STRIKE_SPEED, SUPPLY_SPEED, TRANSPORT_SPEED,
 };
 use crate::unit::Motion;
+use crate::vehicle::VehicleKind;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IRect, IVec2};
@@ -21,6 +22,7 @@ pub enum FlyoverKind {
     Supply,
     Strike { owner: u8 },
     Bomber { owner: u8 },
+    Hauler,
 }
 
 impl FlyoverKind {
@@ -30,6 +32,7 @@ impl FlyoverKind {
             FlyoverKind::Supply => SUPPLY_SPEED,
             FlyoverKind::Strike { .. } => STRIKE_SPEED,
             FlyoverKind::Bomber { .. } => BOMBER_SPEED,
+            FlyoverKind::Hauler => HAULER_SPEED,
         }
     }
 }
@@ -51,6 +54,7 @@ pub enum Cargo {
     Crate { kind: CrateKind, x: i32 },
     Missile { x: i32 },
     Atomic { x: i32 },
+    Vehicle { kind: VehicleKind, x: i32 },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -97,9 +101,10 @@ impl Flyover {
 
     pub fn top(&self, world_height: i32) -> i32 {
         match self.kind {
-            FlyoverKind::Transport | FlyoverKind::Supply | FlyoverKind::Bomber { .. } => {
-                cargo_top(world_height)
-            }
+            FlyoverKind::Transport
+            | FlyoverKind::Supply
+            | FlyoverKind::Bomber { .. }
+            | FlyoverKind::Hauler => cargo_top(world_height),
             FlyoverKind::Strike { .. } => jet_top(world_height),
         }
     }
@@ -219,6 +224,7 @@ impl Game {
                 .map_or(0, |unit| unit.pos.floor().x + UNIT_WIDTH / 2),
             Cargo::Crate { x, .. } => x + CRATE_SIZE / 2,
             Cargo::Missile { x } | Cargo::Atomic { x } => x,
+            Cargo::Vehicle { kind, x } => x + kind.size().0 / 2,
         }
     }
 
@@ -306,6 +312,13 @@ impl Game {
                     fuse: None,
                     shard: false,
                 });
+            }
+            Cargo::Vehicle { kind, x } => {
+                let center = self.cargo_x(&cargo);
+                let at = self.release_cell(center, row, kind.size());
+                if self.add_vehicle(kind, at).is_some() {
+                    self.events.push(GameEvent::VehicleDropped { x, kind });
+                }
             }
             Cargo::Atomic { x } => {
                 let FlyoverKind::Bomber { owner } = kind else {
