@@ -1,13 +1,14 @@
 use crate::arsenal::{rifle_ray_among, xray_end};
 use crate::game::{Game, aim_direction, launch_projectile};
-use crate::projectile::{ProjectileStep, step_projectile_among};
+use crate::projectile::{Projectile, ProjectileStep, step_projectile_among};
 use crate::rope::hook_point;
 use crate::tuning::{GRAPPLE_RANGE, RIFLE_RANGE};
 use crate::unit::Unit;
-use crate::vehicle::VehicleKind;
 use crate::vehicle::tank::shell;
+use crate::vehicle::{Vehicle, VehicleKind};
 use crate::weapon::{Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2};
+use sf_sim::World;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Trajectory {
@@ -25,20 +26,31 @@ pub fn aim_trajectory(
     let tank = game
         .vehicle_of(shooter.id)
         .filter(|vehicle| vehicle.kind == VehicleKind::Tank);
-    let mut projectile = tank.map_or_else(
+    let projectile = tank.map_or_else(
         || launch_projectile(shooter, weapon, power, game.fuse_seconds()),
         |tank| shell(tank, shooter.id),
     );
+    projectile_trajectory(
+        game.world(),
+        game.units(),
+        game.vehicles(),
+        game.wind(),
+        projectile,
+        max_ticks,
+    )
+}
+
+pub(crate) fn projectile_trajectory(
+    world: &World,
+    units: &[Unit],
+    vehicles: &[Vehicle],
+    wind: i32,
+    mut projectile: Projectile,
+    max_ticks: u32,
+) -> Trajectory {
     let mut points = Vec::new();
     for _ in 0..max_ticks {
-        match step_projectile_among(
-            &mut projectile,
-            game.world(),
-            game.units(),
-            game.vehicles(),
-            &[],
-            game.wind(),
-        ) {
+        match step_projectile_among(&mut projectile, world, units, vehicles, &[], wind) {
             ProjectileStep::Flying => points.push(projectile.pos.floor()),
             ProjectileStep::Impact(at) => {
                 points.push(at);

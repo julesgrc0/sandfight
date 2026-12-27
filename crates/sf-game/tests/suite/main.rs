@@ -8,6 +8,7 @@ mod bot_memory;
 mod bot_persona;
 mod bot_terrain;
 mod bot_time;
+mod bot_vehicles;
 mod bot_weapons;
 mod burial;
 mod cavern;

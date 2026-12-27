@@ -256,24 +256,55 @@ impl<'a> Environment<'a> {
         let mut traveler = Traveler::new(start.clone(), self.touches_hazard(start));
         let mut stalled = 0;
         for _ in 0..walk.ticks {
-            let mut pressed = facing_button(walk.facing);
-            let grounded = traveler.unit.motion == Motion::Grounded;
-            let jumpable =
-                stalled >= STALL_TICKS_BEFORE_JUMP || self.wall_ahead(&traveler.unit, walk.facing);
-            if walk.jump && grounded && jumpable {
-                pressed |= Buttons::JUMP;
-                stalled = 0;
-            }
-            let before = traveler.unit.pos.floor();
-            traveler.advance(self, pressed);
-            let blocked = grounded && traveler.unit.pos.floor() == before;
-            stalled = if blocked { stalled + 1 } else { 0 };
+            self.stride(&mut traveler, walk, &mut stalled);
             if traveler.died {
                 return traveler.into_reach(self);
             }
         }
+        self.settle(traveler, walk.ticks > 0)
+    }
+
+    pub(crate) fn approach(
+        &self,
+        start: &Unit,
+        walk: Walk,
+        max_columns: i32,
+        arrived: impl Fn(&Unit) -> bool,
+    ) -> Option<Reach> {
+        let mut traveler = Traveler::new(start.clone(), self.touches_hazard(start));
+        let mut stalled = 0;
+        for _ in 0..walk.ticks {
+            if traveler.unit.motion == Motion::Grounded && arrived(&traveler.unit) {
+                break;
+            }
+            self.stride(&mut traveler, walk, &mut stalled);
+            let strayed = (traveler.unit.center().x - start.center().x).abs() > max_columns;
+            if traveler.died || strayed {
+                return None;
+            }
+        }
+        let reach = self.settle(traveler, true);
+        (reach.safe && arrived(&reach.unit)).then_some(reach)
+    }
+
+    fn stride(&self, traveler: &mut Traveler, walk: Walk, stalled: &mut u32) {
+        let mut pressed = facing_button(walk.facing);
+        let grounded = traveler.unit.motion == Motion::Grounded;
+        let jumpable =
+            *stalled >= STALL_TICKS_BEFORE_JUMP || self.wall_ahead(&traveler.unit, walk.facing);
+        if walk.jump && grounded && jumpable {
+            pressed |= Buttons::JUMP;
+            *stalled = 0;
+        }
+        let before = traveler.unit.pos.floor();
+        traveler.advance(self, pressed);
+        let blocked = grounded && traveler.unit.pos.floor() == before;
+        *stalled = if blocked { *stalled + 1 } else { 0 };
+    }
+
+    fn settle(&self, mut traveler: Traveler, moved: bool) -> Reach {
         let mut waited = 0;
-        while (walk.ticks > 0 && waited == 0 || !traveler.landed()) && waited < LANDING_MAX_TICKS {
+        while (moved && waited == 0 || !traveler.landed()) && waited < LANDING_MAX_TICKS {
             traveler.advance(self, Buttons::empty());
             waited += 1;
         }

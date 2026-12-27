@@ -4,6 +4,7 @@ mod bot_forecast;
 mod bot_grapple;
 pub mod bot_memory;
 pub mod bot_persona;
+mod bot_pilot;
 pub mod bot_planner;
 pub mod bot_terrain;
 #[cfg(test)]

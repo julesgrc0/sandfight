@@ -101,7 +101,7 @@ fn gap(a: IRect, b: IRect) -> i32 {
     across.max(down).max(0)
 }
 
-fn hull_distance(rect: IRect, at: IVec2) -> Fx {
+pub(crate) fn hull_distance(rect: IRect, at: IVec2) -> Fx {
     let x = at.x.clamp(rect.min_x, rect.max_x);
     let y = at.y.clamp(rect.min_y, rect.max_y);
     FxVec2::from_ints(x - at.x, y - at.y).length()
@@ -255,7 +255,10 @@ impl Game {
         if !unit.alive || !matches!(unit.motion, Motion::Grounded | Motion::Airborne) {
             return None;
         }
-        let rect = unit.rect();
+        self.vehicle_reached_by(unit.rect())
+    }
+
+    pub(crate) fn vehicle_reached_by(&self, rect: IRect) -> Option<&Vehicle> {
         self.vehicles
             .iter()
             .filter(|vehicle| vehicle.motion == VehicleMotion::Grounded && vehicle.hp > 0)
@@ -346,6 +349,14 @@ impl Game {
             unit: self.units[unit].id,
         });
         true
+    }
+
+    pub(crate) fn hatch_exit(&self, unit: u8) -> Option<IVec2> {
+        let parked = self.vehicle_of(unit)?;
+        let open = matches!(self.phase, Phase::Action | Phase::Retreat)
+            && !self.left
+            && parked.motion == VehicleMotion::Grounded;
+        open.then(|| self.exit_spot(parked, -1)).flatten()
     }
 
     fn eject_driver(&mut self, vehicle: usize, side: i32) {

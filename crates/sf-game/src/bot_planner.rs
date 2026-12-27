@@ -1467,37 +1467,7 @@ impl Planner<'_> {
     }
 
     fn assess(&self, after: &[Unit]) -> Outcome {
-        let player = self.shooter.player;
-        let mut outcome = Outcome {
-            score: 0,
-            own_loss: 0,
-            enemy_loss: 0,
-            own_killed: false,
-        };
-        for (before, after) in self.units.iter().zip(after) {
-            let dealt = before.hp - after.hp;
-            let killed = before.alive && !after.alive;
-            if before.player == player {
-                outcome.score -= SELF_DAMAGE_WEIGHT * dealt;
-                outcome.own_loss += dealt;
-                if killed {
-                    outcome.score -= KILL_BONUS * SELF_DAMAGE_WEIGHT;
-                    outcome.own_killed = true;
-                }
-            } else {
-                let priority = self
-                    .priorities
-                    .get(usize::from(before.player))
-                    .copied()
-                    .unwrap_or(BASE_PRIORITY);
-                outcome.score += dealt * priority / BASE_PRIORITY;
-                outcome.enemy_loss += dealt;
-                if killed {
-                    outcome.score += KILL_BONUS;
-                }
-            }
-        }
-        outcome
+        assess(&self.units, after, self.shooter.player, &self.priorities)
     }
 
     fn blasts_of(&mut self, plan: &ShotPlan) -> Vec<Blast> {
@@ -1596,6 +1566,53 @@ impl Planner<'_> {
         }
         bonus
     }
+}
+
+fn assess(
+    units: &[Unit],
+    after: &[Unit],
+    player: u8,
+    priorities: &[i32; TRACKED_PLAYERS],
+) -> Outcome {
+    let mut outcome = Outcome {
+        score: 0,
+        own_loss: 0,
+        enemy_loss: 0,
+        own_killed: false,
+    };
+    for (before, after) in units.iter().zip(after) {
+        let dealt = before.hp - after.hp;
+        let killed = before.alive && !after.alive;
+        if before.player == player {
+            outcome.score -= SELF_DAMAGE_WEIGHT * dealt;
+            outcome.own_loss += dealt;
+            if killed {
+                outcome.score -= KILL_BONUS * SELF_DAMAGE_WEIGHT;
+                outcome.own_killed = true;
+            }
+        } else {
+            let priority = priorities
+                .get(usize::from(before.player))
+                .copied()
+                .unwrap_or(BASE_PRIORITY);
+            outcome.score += dealt * priority / BASE_PRIORITY;
+            outcome.enemy_loss += dealt;
+            if killed {
+                outcome.score += KILL_BONUS;
+            }
+        }
+    }
+    outcome
+}
+
+pub(crate) fn damage_score(
+    before: &[Unit],
+    after: &[Unit],
+    player: u8,
+    priorities: &[i32; TRACKED_PLAYERS],
+    own_hull_loss: i32,
+) -> i32 {
+    assess(before, after, player, priorities).score - SELF_DAMAGE_WEIGHT * own_hull_loss
 }
 
 pub(crate) fn kill_score(game: &Game, player: u8) -> i32 {
