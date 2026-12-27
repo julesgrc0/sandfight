@@ -7,7 +7,8 @@ use crate::effects::{Effects, RingPhase, Shade, Tone, Warp};
 use crate::fast_forward::RATES;
 use crate::gfx::{color, draw_segment, faded, mixed};
 use crate::held::{
-    HeldPose, Moment, carried_weapon, grip, grip_pixel, held_input, held_pose, shoulder,
+    HeldPose, Moment, carried_weapon, grip, grip_pixel, held_input, held_pose, passes_behind,
+    shoulder,
 };
 use crate::hud::{
     HudLayout, ammo_label, bar_width, locked_label, menu_weapon, team_bars, team_totals,
@@ -1212,8 +1213,14 @@ impl BattleView {
                 tint: burn_tint(unit.alive && unit.burning()),
                 veil: &scratch.veil,
             };
+            let in_hand = held.filter(|(_, held)| held.visible);
+            let behind =
+                in_hand.is_some_and(|(weapon, held)| passes_behind(weapon, &held, unit.facing));
+            if let Some((weapon, held)) = in_hand.filter(|_| behind) {
+                self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
+            }
             self.draw_unit(d, id, unit.player, &placement, &look);
-            if let Some((weapon, held)) = held.filter(|(_, held)| held.visible) {
+            if let Some((weapon, held)) = in_hand.filter(|_| !behind) {
                 self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
             }
             if active && game.charging() && game.selected_weapon().spec().aiming.charges() {

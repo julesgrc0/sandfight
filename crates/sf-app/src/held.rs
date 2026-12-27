@@ -1,5 +1,5 @@
 use crate::aim_guide::power_fraction;
-use crate::sprites::UnitTracker;
+use crate::sprites::{UnitTracker, held_sprite};
 use sf_assets::SpriteId;
 use sf_game::{Facing, Game, Motion, Phase, Unit, WeaponKind};
 
@@ -40,6 +40,11 @@ pub struct HeldPose {
 
 const HALF_WIDTH: f32 = 4.0;
 const STANDING_SHOULDER: (f32, f32) = (3.5, 6.5);
+const AIMING_SHOULDER: (f32, f32) = (5.5, 7.0);
+const THROWING_ARM: (f32, f32) = (6.5, -2.0);
+const DRAWN_BACK_ARM: (f32, f32) = (-3.0, -3.0);
+const PILL_ARM: (f32, f32) = (6.0, 2.0);
+const MOUTH_ARM: (f32, f32) = (1.0, 0.5);
 const CROUCHING_SHOULDER: (f32, f32) = (3.5, 7.5);
 const DRAW_SECONDS: f32 = 0.2;
 const DRAW_DROP_CELLS: f32 = 3.0;
@@ -104,6 +109,7 @@ pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
 fn joint(grip: Grip) -> (f32, f32) {
     let (x, y) = match grip {
         Grip::Place => CROUCHING_SHOULDER,
+        Grip::Shoulder | Grip::TwoHands | Grip::Drill => AIMING_SHOULDER,
         _ => STANDING_SHOULDER,
     };
     (x - HALF_WIDTH, y)
@@ -114,19 +120,43 @@ pub fn shoulder(grip: Grip, facing: Facing) -> (f32, f32) {
     (x * facing.sign() as f32, y)
 }
 
-fn arm(weapon: WeaponKind, struck: bool) -> (f32, f32) {
-    match grip(weapon) {
-        Grip::Shoulder => (1.5, 0.5),
-        Grip::TwoHands => (1.0, 0.5),
-        Grip::Drill => (1.5, 1.0),
-        Grip::Throw => (1.5, -2.0),
-        Grip::Place => (2.0, 0.0),
-        Grip::Remote => (2.0, -1.5),
-        Grip::Device if weapon == WeaponKind::TimePill => (1.5, 0.0),
-        Grip::Device => (2.0, -2.5),
-        Grip::Fist if struck => (3.0, 0.0),
-        Grip::Fist => (-2.0, 0.0),
+fn between(from: (f32, f32), to: (f32, f32), progress: f32) -> (f32, f32) {
+    let progress = progress.clamp(0.0, 1.0);
+    (
+        from.0 + (to.0 - from.0) * progress,
+        from.1 + (to.1 - from.1) * progress,
+    )
+}
+
+fn placing_arm(weapon: WeaponKind, set_down: bool) -> (f32, f32) {
+    let (held_up, grounded) = match weapon {
+        WeaponKind::Dynamite => (-1.5, -0.5),
+        WeaponKind::Mine => (-1.0, -0.5),
+        _ => (-0.5, 0.0),
+    };
+    (2.5, if set_down { grounded } else { held_up })
+}
+
+fn arm(input: &HeldInput, since_shot: Option<f32>) -> (f32, f32) {
+    let firing = since_shot.is_some_and(|since| since < FIRE_SECONDS);
+    match grip(input.weapon) {
+        Grip::Shoulder | Grip::TwoHands | Grip::Drill => (1.75, 1.5),
+        Grip::Throw if firing || !input.animated => THROWING_ARM,
+        Grip::Throw => between(THROWING_ARM, DRAWN_BACK_ARM, input.charge),
+        Grip::Place => placing_arm(input.weapon, firing),
+        Grip::Remote => (6.0, -0.5),
+        Grip::Device if input.weapon == WeaponKind::TimePill => {
+            let swallowed = since_shot.map_or(0.0, |since| since / FIRE_SECONDS);
+            between(PILL_ARM, MOUTH_ARM, swallowed)
+        }
+        Grip::Device => (6.0, -1.0),
+        Grip::Fist if firing => (3.0, 0.5),
+        Grip::Fist => (-2.0, 0.5),
     }
+}
+
+pub fn passes_behind(weapon: WeaponKind, pose: &HeldPose, facing: Facing) -> bool {
+    grip(weapon) == Grip::Throw && pose.angle * (facing.sign() as f32) < 0.0
 }
 
 fn leaves_the_hand(grip: Grip) -> bool {
@@ -135,6 +165,10 @@ fn leaves_the_hand(grip: Grip) -> bool {
 
 fn alternating(seconds: f32, frames_per_second: f32) -> usize {
     (seconds.max(0.0) * frames_per_second) as usize % 2
+}
+
+fn has_gauge(weapon: WeaponKind) -> bool {
+    weapon != WeaponKind::Clone && weapon.spec().aiming.charges()
 }
 
 fn held_frame(grip: Grip, input: &HeldInput, firing: bool) -> usize {
@@ -157,6 +191,12 @@ fn held_frame(grip: Grip, input: &HeldInput, firing: bool) -> usize {
         Grip::Drill if charged => alternating(input.seconds, BIT_FRAMES_PER_SECOND),
         Grip::Drill => 0,
         _ if charged => READY_FRAME,
+        _ if !has_gauge(input.weapon)
+            && input.since_fired.is_none()
+            && input.since_selected >= DRAW_SECONDS =>
+        {
+            READY_FRAME
+        }
         _ => 0,
     }
 }
@@ -197,9 +237,13 @@ pub fn held_pose(input: &HeldInput) -> HeldPose {
         Grip::Throw if input.animated => -DRAW_BACK_DEGREES * input.charge.clamp(0.0, 1.0),
         _ => 0.0,
     };
-    let struck = grip == Grip::Fist && firing;
-    let (reach_x, reach_y) = arm(input.weapon, struck);
-    let (sin, cos) = angle.to_radians().sin_cos();
+    let (reach_x, reach_y) = arm(input, since_shot);
+    let turned = if grip == Grip::Throw && !firing {
+        0.0
+    } else {
+        angle
+    };
+    let (sin, cos) = turned.to_radians().sin_cos();
     let pivot = joint(grip);
     let raised = if input.animated {
         1.0 - (input.since_selected / DRAW_SECONDS).clamp(0.0, 1.0)
@@ -236,6 +280,23 @@ pub fn held_pose(input: &HeldInput) -> HeldPose {
         kick: (kick.0 * sign, kick.1),
         visible,
     }
+}
+
+pub fn weapon_point(
+    weapon: WeaponKind,
+    pose: &HeldPose,
+    facing: Facing,
+    (x, y): (f32, f32),
+) -> (f32, f32) {
+    let (grip_x, grip_y) = grip_pixel(weapon);
+    let density = held_sprite(weapon).density() as f32;
+    let across = (x - grip_x) * facing.sign() as f32 / density;
+    let down = (y - grip_y) / density;
+    let (sin, cos) = pose.angle.to_radians().sin_cos();
+    (
+        pose.hand.0 + pose.kick.0 + across * cos - down * sin,
+        pose.hand.1 + pose.kick.1 + across * sin + down * cos,
+    )
 }
 
 pub fn carried_weapon(game: &Game, unit: &Unit, floating: bool) -> Option<WeaponKind> {
@@ -291,6 +352,7 @@ pub fn held_input(game: &Game, unit: &Unit, weapon: WeaponKind, moment: &Moment)
 mod tests {
     use super::*;
     use crate::test_game::game_in_action;
+    use sf_assets::{Catalog, Pixel, palette_color};
 
     fn input(weapon: WeaponKind) -> HeldInput {
         HeldInput {
@@ -397,6 +459,12 @@ mod tests {
         assert_eq!(full.body_frame, 0);
         let thrown = held_pose(&fired(WeaponKind::Grenade, 0.0));
         assert!(thrown.angle > 0.0 && thrown.hand.0 > full.hand.0);
+        for (pose, behind) in [(rest, false), (half, true), (full, true), (thrown, false)] {
+            assert_eq!(
+                passes_behind(WeaponKind::Grenade, &pose, Facing::Right),
+                behind
+            );
+        }
         assert_eq!((thrown.body_frame, thrown.frame), (1, 2));
     }
 
@@ -569,6 +637,211 @@ mod tests {
                     (left.body, left.body_frame, left.frame, left.visible),
                     (right.body, right.body_frame, right.frame, right.visible)
                 );
+            }
+        }
+    }
+
+    const GLOVE_KEYS: [char; 3] = ['B', 'C', 'D'];
+
+    fn shade(key: char) -> Pixel {
+        Pixel::Color(palette_color(key).expect("palette key"))
+    }
+
+    fn cells(catalog: &Catalog, id: SpriteId, frame: usize) -> Vec<(i32, i32, Pixel)> {
+        let sprite = catalog.sprite(id);
+        sprite.frames[frame]
+            .iter()
+            .enumerate()
+            .filter(|(_, pixel)| **pixel != Pixel::Clear)
+            .map(|(index, pixel)| {
+                let index = index as i32;
+                let width = sprite.width as i32;
+                (index % width, index / width, *pixel)
+            })
+            .collect()
+    }
+
+    fn drawn(catalog: &Catalog, input: &HeldInput) -> Vec<((f32, f32), Pixel)> {
+        let pose = held_pose(input);
+        cells(catalog, held_sprite(input.weapon), pose.frame)
+            .into_iter()
+            .map(|(x, y, pixel)| {
+                let centre = (x as f32 + 0.5, y as f32 + 0.5);
+                (
+                    weapon_point(input.weapon, &pose, input.facing, centre),
+                    pixel,
+                )
+            })
+            .collect()
+    }
+
+    fn object(catalog: &Catalog, input: &HeldInput) -> Vec<(f32, f32)> {
+        drawn(catalog, input)
+            .into_iter()
+            .filter(|(_, pixel)| {
+                *pixel != shade('k') && GLOVE_KEYS.iter().all(|&key| *pixel != shade(key))
+            })
+            .map(|(point, _)| point)
+            .collect()
+    }
+
+    fn weapons_of(wanted: Grip) -> impl Iterator<Item = WeaponKind> {
+        WeaponKind::ALL
+            .into_iter()
+            .filter(move |&weapon| grip(weapon) == wanted)
+    }
+
+    #[test]
+    fn a_weapon_without_gauge_shows_its_ready_frame() {
+        use WeaponKind as W;
+        let frame = |weapon, since_selected, animated| {
+            held_pose(&HeldInput {
+                since_selected,
+                animated,
+                ..input(weapon)
+            })
+            .frame
+        };
+        for weapon in [
+            W::Rifle,
+            W::XRay,
+            W::Dynamite,
+            W::Mine,
+            W::RockWall,
+            W::Clone,
+            W::Teleporter,
+            W::Bubble,
+            W::TimePill,
+            W::Grapple,
+            W::Fist,
+        ] {
+            assert_eq!(frame(weapon, 0.1, true), 0, "{weapon:?}");
+            assert_eq!(frame(weapon, 0.3, true), 1, "{weapon:?}");
+            assert_eq!(frame(weapon, 0.3, false), 0, "{weapon:?}");
+            let spent = held_pose(&fired(weapon, 1.0));
+            assert_ne!(spent.frame, 1, "{weapon:?}");
+        }
+        for weapon in [W::Rocket, W::Grenade, W::FragGrenade, W::AcidFlask] {
+            assert_eq!(frame(weapon, 10.0, true), 0, "{weapon:?}");
+        }
+    }
+
+    #[test]
+    fn the_pill_reaches_the_mouth() {
+        let catalog = Catalog::load();
+        for facing in [Facing::Right, Facing::Left] {
+            let at = |since| HeldInput {
+                facing,
+                ..fired(WeaponKind::TimePill, since)
+            };
+            let in_mouth = |since| {
+                object(&catalog, &at(since)).into_iter().any(|(x, y)| {
+                    let ahead = x * facing.sign() as f32;
+                    (1.0..3.0).contains(&ahead) && (3.0..5.0).contains(&y)
+                })
+            };
+            assert!(!in_mouth(0.0), "{facing:?}");
+            assert!(in_mouth(0.149), "{facing:?}");
+            let height = |since| held_pose(&at(since)).hand.1;
+            assert!(height(0.0) > height(0.07) && height(0.07) > height(0.14));
+            assert!(!held_pose(&at(0.16)).visible);
+        }
+    }
+
+    #[test]
+    fn placed_objects_stay_off_the_ground_until_the_shot() {
+        let catalog = Catalog::load();
+        let lowest = |input: &HeldInput| {
+            drawn(&catalog, input)
+                .into_iter()
+                .map(|((_, y), _)| y + 0.25)
+                .fold(f32::MIN, f32::max)
+        };
+        for weapon in weapons_of(Grip::Place) {
+            for since_selected in [0.3, 10.0] {
+                let held = HeldInput {
+                    since_selected,
+                    ..input(weapon)
+                };
+                assert!(lowest(&held) <= 9.0, "{weapon:?} {}", lowest(&held));
+                let nearest = object(&catalog, &held)
+                    .into_iter()
+                    .map(|(x, _)| x - 0.25)
+                    .fold(f32::MAX, f32::min);
+                assert!(nearest <= 4.0, "{weapon:?} {nearest}");
+            }
+            let down = lowest(&fired(weapon, 0.0));
+            assert!((down - 10.0).abs() <= 0.25, "{weapon:?} {down}");
+        }
+    }
+
+    #[test]
+    fn the_arm_reaches_the_thrown_object() {
+        let catalog = Catalog::load();
+        for weapon in weapons_of(Grip::Throw) {
+            let pose = held_pose(&input(weapon));
+            let grip_at = weapon_point(weapon, &pose, Facing::Right, grip_pixel(weapon));
+            assert_eq!(
+                length((grip_at.0 - pose.hand.0, grip_at.1 - pose.hand.1)),
+                0.0
+            );
+            assert!(pose.hand.1 > 1.0, "{weapon:?}");
+            assert!((5.0..=6.0).contains(&pose.hand.0), "{weapon:?}");
+            let (grip_x, grip_y) = grip_pixel(weapon);
+            for frame in 0..3 {
+                let opaque: std::collections::HashSet<(i32, i32)> =
+                    cells(&catalog, held_sprite(weapon), frame)
+                        .into_iter()
+                        .map(|(x, y, _)| (x, y))
+                        .collect();
+                let start = (grip_x as i32, grip_y as i32);
+                assert!(opaque.contains(&start), "{weapon:?} {frame}");
+                let mut joined = std::collections::HashSet::from([start]);
+                let mut open = vec![start];
+                while let Some((x, y)) = open.pop() {
+                    for next in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy))) {
+                        if opaque.contains(&next) && joined.insert(next) {
+                            open.push(next);
+                        }
+                    }
+                }
+                assert!(joined.len() * 4 >= opaque.len() * 3, "{weapon:?} {frame}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_eye_stays_visible() {
+        let catalog = Catalog::load();
+        for weapon in WeaponKind::ALL {
+            for facing in [Facing::Right, Facing::Left] {
+                for (aim_degrees, seconds) in [(0, 0.0), (0, 0.14), (45, 0.0), (45, 0.14)] {
+                    let held = HeldInput {
+                        facing,
+                        aim_degrees,
+                        seconds,
+                        ..input(weapon)
+                    };
+                    let pose = held_pose(&held);
+                    let eye: Vec<(f32, f32)> = cells(&catalog, pose.body, pose.body_frame)
+                        .into_iter()
+                        .filter(|(_, _, pixel)| *pixel == shade('w') || *pixel == shade('u'))
+                        .map(|(x, y, _)| {
+                            let left = match facing {
+                                Facing::Right => x - 4,
+                                Facing::Left => 3 - x,
+                            };
+                            (left as f32, y as f32)
+                        })
+                        .collect();
+                    assert_eq!(eye.len(), 2);
+                    for ((x, y), _) in drawn(&catalog, &held) {
+                        let hides = eye.iter().any(|&(left, top)| {
+                            x > left - 0.25 && x < left + 1.25 && y > top - 0.25 && y < top + 1.25
+                        });
+                        assert!(!hides, "{weapon:?} {facing:?} {aim_degrees} at {x} {y}");
+                    }
+                }
             }
         }
     }
