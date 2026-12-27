@@ -14,8 +14,8 @@ Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + ray
 
 ## Structure
 
-- `crates/` : workspace cargo. `sf-core` et `sf-sim` (simulation déterministe), `sf-game` (règles), `sf-net`, `sf-session`, `sf-signal` (réseau et signalisation), `sf-assets` (sprites, police, sons, icônes Lucide), `sf-app` (application raylib ; `crates/sf-app/js/sf_net.js` est la bibliothèque JS emscripten de la version web).
-- `xtask/` : outillage (`cargo xtask ci | test | resident | slot | web | bench-dev | net-stress | profile | sheets | site | package | mobile`).
+- `crates/` : workspace cargo. `sf-core` et `sf-sim` (simulation déterministe), `sf-game` (règles), `sf-net`, `sf-session`, `sf-signal` (réseau et signalisation), `sf-assets` (sprites, police, sons, icônes Lucide), `sf-app` (application raylib ; `crates/sf-app/js/sf_net.js` est la bibliothèque JS emscripten de la version web), `sf-stress` (scénarios de charge sans fenêtre, lus par `perf check`).
+- `xtask/` : outillage (`cargo xtask ci | test | resident | slot | web | bench-dev | net-stress | perf | profile | sheets | site | package | mobile`).
 - `web/` : site SvelteKit (landing page, jeu plein écran sur `/play`, scripts d'installation `/sh` et `/ps`).
 - `docs/` : ARCHITECTURE (mécanismes et graphes d'état), PERF (rapport et objectifs), ASSETS, research.
 - Les plans, briefs et rapports de travail vont dans `.superpowers/` (non versionné) et ne sont jamais committés.
@@ -29,7 +29,7 @@ Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + ray
 - CI GitHub : une pull request ne lance que Linux et le web. Une étiquette `windows`, `macos`, `android` ou `ios` y lance un passage de ce système : en poser une quand le changement le touche. Sur main, tous les systèmes passent tant que le dépôt est public.
 - Web : `cargo xtask web --release` (sortie `target/web-dist` : sandfight.js et sandfight.wasm ; échoue si la taille gzip dépasse de plus de 1 % le budget de `docs/perf-budgets.json`), test manuel via `cargo xtask site` puis `bun run preview` dans `web/`.
 - Développement web : `cargo xtask web --watch` sert la page de jeu et reconstruit le wasm à chaque modification de `crates/`.
-- Mesures : `cargo xtask profile record [--web] [--net <réseau>]` enregistre une partie de bots, `profile report | frame | diff | view <fichier>` la lit, `cargo xtask net-stress [--real]` essaie le jeu en ligne sous huit conditions réseau, `cargo xtask bench-dev` mesure les boucles de développement. Détails dans la compétence `sandfight-perf`.
+- Mesures : `cargo xtask profile record [--web] [--net <réseau>]` enregistre une partie de bots, `profile report | frame | diff | view <fichier>` la lit, `cargo xtask net-stress [--real]` essaie le jeu en ligne sous huit conditions réseau, `cargo xtask bench-dev` mesure les boucles de développement. `cargo xtask perf check` (valgrind requis) compare les instructions de la simulation à `docs/perf-budgets.json` et échoue si l'une dépasse son budget de plus de 2 % ; `--update` réécrit les budgets, à committer avec le changement qui les justifie. Détails dans la compétence `sandfight-perf`.
 - Site : toujours `bun` (jamais npm, pnpm ou yarn) dans `web/` : `bun install`, `bun run dev`, `bun run check`, `bun run build`, `bun run verify` (contrôle dans l'état de la CI, sans `static/game/` ; inclus dans `cargo xtask ci`). `cargo xtask site --release` construit le wasm, le copie dans `web/static/game/` et construit le site.
 
 ## Site web
