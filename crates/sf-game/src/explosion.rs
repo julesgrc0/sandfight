@@ -1,5 +1,5 @@
 use crate::tuning::{EXPLOSION_FALLOFF_MARGIN, MIN_KNOCKBACK_LIFT};
-use crate::unit::{Motion, Unit};
+use crate::unit::Unit;
 use sf_core::{Fx, FxVec2, IVec2};
 use sf_sim::World;
 
@@ -8,6 +8,16 @@ pub struct ExplosionOutcome {
     pub cells_removed: u32,
     pub hits: Vec<(u8, i32)>,
     pub kills: Vec<u8>,
+    pub blocked: Vec<u8>,
+}
+
+pub(crate) fn falloff(distance: Fx, radius: i32, damage: i32) -> Option<(Fx, i32)> {
+    let influence = Fx::from_int(radius.saturating_add(EXPLOSION_FALLOFF_MARGIN));
+    if distance >= influence {
+        return None;
+    }
+    let factor = (influence - distance) / influence;
+    Some((factor, (Fx::from_int(damage) * factor).round()))
 }
 
 pub fn damage_units(
@@ -19,20 +29,20 @@ pub fn damage_units(
     by: Option<u8>,
 ) -> ExplosionOutcome {
     let mut outcome = ExplosionOutcome::default();
-    let influence = Fx::from_int(radius.saturating_add(EXPLOSION_FALLOFF_MARGIN));
-    for unit in units
-        .iter_mut()
-        .filter(|unit| unit.alive && unit.motion != Motion::Aboard)
-    {
+    for unit in units.iter_mut().filter(|unit| unit.alive && unit.exposed()) {
         let center = unit.center();
         let offset = FxVec2::from_ints(center.x - at.x, center.y - at.y);
         let distance = offset.length();
-        if distance >= influence {
+        let Some((factor, dealt)) = falloff(distance, radius, damage) else {
+            continue;
+        };
+        if unit.shielded {
+            if dealt > 0 || knockback > Fx::ZERO {
+                outcome.blocked.push(unit.id);
+            }
             continue;
         }
         unit.last_attacker = by.or(unit.last_attacker);
-        let factor = (influence - distance) / influence;
-        let dealt = (Fx::from_int(damage) * factor).round();
         if dealt > 0 {
             unit.apply_damage(dealt);
             outcome.hits.push((unit.id, dealt));

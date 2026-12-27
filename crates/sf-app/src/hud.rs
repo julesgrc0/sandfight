@@ -1,29 +1,50 @@
 use crate::layout::{PAD, ROW, Rect};
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
-use sf_game::{Unit, WIND_MAX, WeaponCategory, WeaponKind};
+use sf_assets::Icon;
+use sf_game::{
+    GameSettings, HELICOPTER_ROUNDS, Unit, VehicleKind, WIND_MAX, WeaponCategory, WeaponKind,
+};
 
-const MENU_COLUMNS: usize = 5;
+const MENU_COLUMNS: usize = 6;
 const MENU_LABEL_WIDTH: i32 = 45;
 const MENU_ICON_WIDTH: i32 = 16;
-const MENU_SIZES: [MenuSize; 3] = [
+const TIGHT_GAP: i32 = 1;
+const MENU_SIZES: [MenuSize; 5] = [
     MenuSize {
         cell: 28,
         label: MENU_LABEL_WIDTH,
         icons: false,
+        gap: PAD,
     },
     MenuSize {
         cell: 24,
         label: MENU_LABEL_WIDTH,
         icons: false,
+        gap: PAD,
+    },
+    MenuSize {
+        cell: 24,
+        label: MENU_LABEL_WIDTH,
+        icons: false,
+        gap: TIGHT_GAP,
     },
     MenuSize {
         cell: 24,
         label: MENU_ICON_WIDTH,
         icons: true,
+        gap: PAD,
+    },
+    MenuSize {
+        cell: 24,
+        label: MENU_ICON_WIDTH,
+        icons: true,
+        gap: TIGHT_GAP,
     },
 ];
 const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
+const BARS_PER_ROW: usize = 4;
 
+const NO_PLANE_UNDERGROUND: &str = "Pas d'avion sous terre";
 #[derive(Clone, Debug)]
 pub struct HudLayout {
     pub top_bar: Rect,
@@ -43,6 +64,7 @@ struct MenuSize {
     cell: i32,
     label: i32,
     icons: bool,
+    gap: i32,
 }
 
 struct WeaponMenu {
@@ -52,19 +74,20 @@ struct WeaponMenu {
     icons: bool,
 }
 
+fn menu_weapons() -> impl Iterator<Item = WeaponKind> {
+    WeaponCategory::ALL
+        .into_iter()
+        .flat_map(|category| category.weapons().iter().copied())
+}
+
 pub fn menu_weapon(slot: usize) -> Option<WeaponKind> {
-    let category = WeaponCategory::ALL.get(slot / MENU_COLUMNS)?;
-    Some(category.weapons()[slot % MENU_COLUMNS])
+    menu_weapons().nth(slot)
 }
 
 pub fn menu_slot(weapon: WeaponKind) -> usize {
-    let category = weapon.category();
-    let column = category
-        .weapons()
-        .iter()
-        .position(|listed| *listed == weapon)
-        .unwrap_or(0);
-    category as usize * MENU_COLUMNS + column
+    menu_weapons()
+        .position(|listed| listed == weapon)
+        .unwrap_or(0)
 }
 
 impl HudLayout {
@@ -101,14 +124,40 @@ pub fn weapon_card_band(scale: i32) -> i32 {
     (ROW * 2 + PAD * 2) * scale
 }
 
+fn bar_rows(players: usize) -> i32 {
+    if players > BARS_PER_ROW { 2 } else { 1 }
+}
+
+pub fn team_bars(teams: &Rect, players: usize, scale: i32) -> Vec<Rect> {
+    let players = players.max(1);
+    let rows = bar_rows(players);
+    let columns = if rows == 1 { players } else { BARS_PER_ROW };
+    let gap = PAD * scale;
+    let width = (teams.w - gap * (columns as i32 - 1)) / columns as i32;
+    let height = (teams.h - gap * (rows - 1)) / rows;
+    (0..players)
+        .map(|player| Rect {
+            x: teams.x + (player % columns) as i32 * (width + gap),
+            y: teams.y + (player / columns) as i32 * (height + gap),
+            w: width,
+            h: height,
+        })
+        .collect()
+}
+
 pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
+    hud_layout_for(screen, scale, BARS_PER_ROW)
+}
+
+pub fn hud_layout_for(screen: (i32, i32), scale: i32, players: usize) -> HudLayout {
     let pad = PAD * scale;
     let row = ROW * scale;
+    let teams_height = bar_rows(players) * (row + pad) - pad;
     let top_bar = Rect {
         x: 0,
         y: 0,
         w: screen.0,
-        h: row + 2 * pad,
+        h: teams_height + 2 * pad,
     };
     let wind = Rect {
         x: screen.0 - pad - row * 8,
@@ -132,7 +181,7 @@ pub fn hud_layout(screen: (i32, i32), scale: i32) -> HudLayout {
         x: pad,
         y: pad,
         w: (screen.0 / 2 - pad).min(timer.x - 2 * pad).max(1),
-        h: row,
+        h: teams_height,
     };
     let band = weapon_card_band(scale);
     let weapon_card = Rect {
@@ -167,8 +216,8 @@ fn weapon_menu(screen: (i32, i32), scale: i32, top: i32) -> WeaponMenu {
         })
         .map(|(_, rect)| rect)
         .collect();
-    let [large, medium, small] = MENU_SIZES;
-    [large, medium]
+    let [preferred @ .., smallest] = MENU_SIZES;
+    preferred
         .into_iter()
         .map(|size| sized_menu(screen, scale, top, size))
         .find(|menu| {
@@ -176,16 +225,42 @@ fn weapon_menu(screen: (i32, i32), scale: i32, top: i32) -> WeaponMenu {
                 && menu.panel.x + menu.panel.w <= screen.0
                 && thumbs.iter().all(|thumb| !menu.panel.intersects(thumb))
         })
-        .unwrap_or_else(|| sized_menu(screen, scale, top, small))
+        .unwrap_or_else(|| {
+            between_thumbs(sized_menu(screen, scale, top, smallest), &thumbs, screen)
+        })
+}
+
+fn between_thumbs(menu: WeaponMenu, thumbs: &[Rect], screen: (i32, i32)) -> WeaponMenu {
+    let middle = screen.0 / 2;
+    let left = thumbs
+        .iter()
+        .filter(|thumb| thumb.x + thumb.w <= middle)
+        .map(|thumb| thumb.x + thumb.w)
+        .max()
+        .unwrap_or(0);
+    let right = thumbs
+        .iter()
+        .filter(|thumb| thumb.x >= middle)
+        .map(|thumb| thumb.x)
+        .min()
+        .unwrap_or(screen.0);
+    let shift = menu.panel.x.min(right - menu.panel.w).max(left) - menu.panel.x;
+    let moved = |rect: Rect| rect.shifted(shift, 0);
+    WeaponMenu {
+        panel: moved(menu.panel),
+        cells: menu.cells.into_iter().map(moved).collect(),
+        labels: menu.labels.into_iter().map(moved).collect(),
+        ..menu
+    }
 }
 
 fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> WeaponMenu {
-    let pad = PAD * scale;
+    let pad = size.gap * scale;
     let side = size.cell * scale;
-    let column = size.label * scale;
+    let column_width = size.label * scale;
     let rows = WeaponCategory::ALL.len() as i32;
     let columns = MENU_COLUMNS as i32;
-    let width = column + columns * side + (columns + 2) * pad;
+    let width = column_width + columns * side + (columns + 2) * pad;
     let height = rows * side + (rows + 1) * pad;
     let options = options_rect(screen, top);
     let clear_of_options = options.y + options.h + pad;
@@ -198,10 +273,15 @@ fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> Weapo
         h: height,
     };
     let row_y = |row: i32| panel.y + pad + row * (side + pad);
-    let cells = (0..WeaponKind::COUNT as i32)
-        .map(|slot| Rect {
-            x: panel.x + 2 * pad + column + (slot % columns) * (side + pad),
-            y: row_y(slot / columns),
+    let cells = WeaponCategory::ALL
+        .into_iter()
+        .zip(0..)
+        .flat_map(|(category, row)| {
+            (0..category.weapons().len() as i32).map(move |column| (row, column))
+        })
+        .map(|(row, column)| Rect {
+            x: panel.x + 2 * pad + column_width + column * (side + pad),
+            y: row_y(row),
             w: side,
             h: side,
         })
@@ -210,7 +290,7 @@ fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> Weapo
         .map(|row| Rect {
             x: panel.x + pad,
             y: row_y(row),
-            w: column,
+            w: column_width,
             h: side,
         })
         .collect();
@@ -247,6 +327,58 @@ pub fn wind_bar(wind: f32, gauge: &Rect) -> Rect {
         y: gauge.y,
         w: length,
         h: gauge.h,
+    }
+}
+
+pub fn locked_label(settings: &GameSettings, weapon: WeaponKind) -> Option<&'static str> {
+    (!settings.allows(weapon)).then_some(NO_PLANE_UNDERGROUND)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VehicleReadout {
+    pub name: &'static str,
+    pub stock: String,
+}
+
+pub fn vehicle_readout(kind: VehicleKind, shot_fired: bool, rounds: u8) -> VehicleReadout {
+    match kind {
+        VehicleKind::Tank => VehicleReadout {
+            name: "Char",
+            stock: format!("Obus : {}", u8::from(!shot_fired)),
+        },
+        VehicleKind::Helicopter => {
+            let bullets = if shot_fired {
+                rounds
+            } else {
+                HELICOPTER_ROUNDS
+            };
+            VehicleReadout {
+                name: "Hélicoptère",
+                stock: format!("Balles : {bullets}"),
+            }
+        }
+    }
+}
+
+pub const EMPTY_SHADE: u8 = 150;
+pub const LOCKED_SHADE: u8 = 60;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellCover {
+    pub shade: Option<u8>,
+    pub icon: Option<Icon>,
+}
+
+pub fn cell_cover(empty: bool, locked: bool) -> CellCover {
+    if locked {
+        return CellCover {
+            shade: Some(LOCKED_SHADE),
+            icon: Some(Icon::Lock),
+        };
+    }
+    CellCover {
+        shade: empty.then_some(EMPTY_SHADE),
+        icon: None,
     }
 }
 
@@ -301,12 +433,45 @@ mod tests {
     use crate::layout::{Insets, ui_scale};
     use crate::safe_layout::{NOTCHES, SAFE_SCREENS, SafeScreen};
     use crate::touch::{PadControl, PadPart};
+    use sf_game::{Landform, TerrainMode};
 
     fn inside(inner: &Rect, outer: &Rect) -> bool {
         inner.x >= outer.x
             && inner.y >= outer.y
             && inner.x + inner.w <= outer.x + outer.w
             && inner.y + inner.h <= outer.y + outer.h
+    }
+
+    #[test]
+    fn aboard_a_tank_the_card_counts_its_only_shell() {
+        let ready = vehicle_readout(VehicleKind::Tank, false, 0);
+        assert_eq!((ready.name, ready.stock.as_str()), ("Char", "Obus : 1"));
+        let spent = vehicle_readout(VehicleKind::Tank, true, 0);
+        assert_eq!(spent.stock, "Obus : 0");
+    }
+
+    #[test]
+    fn aboard_a_helicopter_the_card_counts_its_bullets() {
+        let flying = vehicle_readout(VehicleKind::Helicopter, true, 7);
+        assert_eq!(
+            (flying.name, flying.stock.as_str()),
+            ("Hélicoptère", "Balles : 7")
+        );
+        let waiting = vehicle_readout(VehicleKind::Helicopter, false, 0);
+        assert_eq!(
+            waiting.stock,
+            format!("Balles : {}", sf_game::HELICOPTER_ROUNDS)
+        );
+    }
+
+    #[test]
+    fn a_forbidden_weapon_stays_readable_under_a_lock() {
+        let locked = cell_cover(true, true);
+        assert_eq!(locked.icon, Some(Icon::Lock));
+        assert!(locked.shade.is_some_and(|shade| shade < EMPTY_SHADE / 2));
+        let empty = cell_cover(true, false);
+        assert_eq!((empty.shade, empty.icon), (Some(EMPTY_SHADE), None));
+        assert_eq!(cell_cover(false, false).shade, None);
     }
 
     #[test]
@@ -319,28 +484,94 @@ mod tests {
             ((740, 360), true),
             ((667, 375), true),
         ] {
-            let hud = hud_layout(screen, ui_scale(screen, coarse));
-            let window = Rect {
-                x: 0,
-                y: 0,
-                w: screen.0,
-                h: screen.1,
-            };
-            assert!(inside(&hud.top_bar, &window));
-            for part in [&hud.teams, &hud.timer, &hud.season, &hud.wind] {
-                assert!(inside(part, &hud.top_bar), "{part:?} {screen:?}");
+            for players in [4, 8] {
+                fits(screen, ui_scale(screen, coarse), players);
             }
-            assert!(!hud.teams.intersects(&hud.timer));
-            assert!(!hud.timer.intersects(&hud.season));
-            assert!(!hud.season.intersects(&hud.wind));
-            assert!(inside(&hud.weapon_menu, &window));
-            assert_eq!(hud.weapon_cells.len(), WeaponKind::COUNT);
-            for (i, a) in hud.weapon_cells.iter().enumerate() {
-                assert!(inside(a, &hud.weapon_menu));
-                for b in &hud.weapon_cells[i + 1..] {
-                    assert!(!a.intersects(b), "{a:?} {b:?}");
-                }
+        }
+    }
+
+    fn fits(screen: (i32, i32), scale: i32, players: usize) {
+        let hud = hud_layout_for(screen, scale, players);
+        let window = Rect {
+            x: 0,
+            y: 0,
+            w: screen.0,
+            h: screen.1,
+        };
+        assert!(inside(&hud.top_bar, &window));
+        for part in [&hud.teams, &hud.timer, &hud.season, &hud.wind] {
+            assert!(inside(part, &hud.top_bar), "{part:?} {screen:?}");
+        }
+        assert!(!hud.teams.intersects(&hud.timer));
+        assert!(!hud.timer.intersects(&hud.season));
+        assert!(!hud.season.intersects(&hud.wind));
+        assert!(inside(&hud.weapon_menu, &window));
+        assert_eq!(hud.weapon_cells.len(), WeaponKind::COUNT);
+        for (i, a) in hud.weapon_cells.iter().enumerate() {
+            assert!(inside(a, &hud.weapon_menu));
+            for b in &hud.weapon_cells[i + 1..] {
+                assert!(!a.intersects(b), "{a:?} {b:?}");
             }
+        }
+    }
+
+    #[test]
+    fn eight_team_bars_stay_on_screen_and_readable() {
+        let screen = (568, 320);
+        let scale = ui_scale(screen, true);
+        let hud = hud_layout_for(screen, scale, 8);
+        let bars = team_bars(&hud.teams, 8, scale);
+        assert_eq!(bars.len(), 8);
+        for (index, bar) in bars.iter().enumerate() {
+            assert!(inside(bar, &hud.teams), "{bar:?}");
+            assert!(inside(bar, &hud.top_bar), "{bar:?}");
+            assert!(bar.w >= 28 * scale, "{bar:?}");
+            assert_eq!(bar.h, ROW * scale);
+            for other in &bars[index + 1..] {
+                assert!(!bar.intersects(other), "{bar:?} {other:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn four_players_keep_the_single_row_and_more_push_the_menus_down() {
+        let screen = (844, 390);
+        let scale = ui_scale(screen, true);
+        let few = hud_layout(screen, scale);
+        for players in 2..=4 {
+            let hud = hud_layout_for(screen, scale, players);
+            assert_eq!((hud.top_bar, hud.teams), (few.top_bar, few.teams));
+            assert_eq!(team_bars(&hud.teams, players, scale).len(), players);
+        }
+        let many = hud_layout_for(screen, scale, 5);
+        assert_eq!(many.teams.h, 2 * few.teams.h + PAD * scale);
+        assert_eq!(many.top_bar.h, few.top_bar.h + few.teams.h + PAD * scale);
+        assert_eq!((many.wind, many.timer), (few.wind, few.timer));
+        assert_eq!(
+            team_bars(&many.teams, 5, scale)[4].y,
+            few.teams.y + few.teams.h + PAD * scale
+        );
+    }
+
+    #[test]
+    fn only_locked_weapons_say_there_is_no_plane_underground() {
+        let mut settings = GameSettings {
+            terrain: TerrainMode::Generated,
+            ..GameSettings::default()
+        };
+        assert!(
+            WeaponKind::ALL
+                .into_iter()
+                .all(|weapon| locked_label(&settings, weapon).is_none())
+        );
+        settings.map.landform = Landform::Cavern;
+        for weapon in WeaponKind::ALL {
+            let plane = matches!(weapon, WeaponKind::Airstrike | WeaponKind::AtomicBomb);
+            assert_eq!(
+                locked_label(&settings, weapon),
+                plane.then_some("Pas d'avion sous terre"),
+                "{weapon:?}"
+            );
         }
     }
 
@@ -349,8 +580,12 @@ mod tests {
         for weapon in WeaponKind::ALL {
             let slot = menu_slot(weapon);
             assert_eq!(menu_weapon(slot), Some(weapon));
-            assert_eq!(WeaponCategory::ALL[slot / MENU_COLUMNS], weapon.category());
         }
+        assert!(
+            WeaponKind::ALL
+                .into_iter()
+                .all(|weapon| menu_slot(weapon) < WeaponKind::COUNT)
+        );
         assert_eq!(menu_slot(WeaponKind::Rifle), 1);
         assert_eq!(menu_weapon(WeaponKind::COUNT), None);
     }
@@ -387,8 +622,8 @@ mod tests {
         for cell in &hud.weapon_cells {
             assert!(cell.w >= 24 * scale && cell.h >= 24 * scale, "{context}");
         }
-        for (row, label) in hud.weapon_labels.iter().enumerate() {
-            let first = hud.weapon_cells[row * MENU_COLUMNS];
+        for (category, label) in WeaponCategory::ALL.into_iter().zip(&hud.weapon_labels) {
+            let first = hud.weapon_cells[menu_slot(category.weapons()[0])];
             assert!(label.x + label.w <= first.x, "{context}");
             assert_eq!((label.y, label.h), (first.y, first.h), "{context}");
         }
@@ -465,17 +700,30 @@ mod tests {
         use crate::nav::{Dir, Zone, move_focus};
         let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
         let zones: Vec<Zone> = hud.weapon_cells.iter().map(Zone::from).collect();
-        for index in 0..WeaponKind::COUNT {
-            let (row, column) = (index / MENU_COLUMNS, index % MENU_COLUMNS);
-            let right = if column + 1 < MENU_COLUMNS {
-                index + 1
-            } else {
-                index
-            };
-            let down = if row < 3 { index + MENU_COLUMNS } else { index };
-            assert_eq!(move_focus(&zones, index, Dir::Right), right);
-            assert_eq!(move_focus(&zones, index, Dir::Down), down);
+        let sixth = menu_slot(WeaponKind::Bubble);
+        for (row, category) in WeaponCategory::ALL.into_iter().enumerate() {
+            let weapons = category.weapons();
+            for (column, &weapon) in weapons.iter().enumerate() {
+                let index = menu_slot(weapon);
+                let right = match weapons.get(column + 1) {
+                    Some(&next) => menu_slot(next),
+                    None => sixth,
+                };
+                assert_eq!(move_focus(&zones, index, Dir::Right), right, "{weapon:?}");
+                if let Some(below) = WeaponCategory::ALL.get(row + 1) {
+                    let down = menu_slot(below.weapons()[column]);
+                    assert_eq!(move_focus(&zones, index, Dir::Down), down, "{weapon:?}");
+                }
+            }
         }
+    }
+
+    #[test]
+    fn the_tools_row_holds_six_weapons() {
+        let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
+        let bottom = hud.weapon_cells[menu_slot(WeaponKind::Bubble)].y;
+        let row = hud.weapon_cells.iter().filter(|cell| cell.y == bottom);
+        assert_eq!(row.count(), MENU_COLUMNS);
     }
 
     #[test]

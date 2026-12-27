@@ -4,7 +4,7 @@ use crate::game::Game;
 use crate::input::Buttons;
 use crate::objects::{Mine, SupplyCrate};
 use crate::path::line_walk;
-use crate::projectile::{Projectile, ProjectileStep, step_projectile};
+use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
 use crate::tuning::{
     BOT_DRILL_DEPTH, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND,
 };
@@ -256,24 +256,55 @@ impl<'a> Environment<'a> {
         let mut traveler = Traveler::new(start.clone(), self.touches_hazard(start));
         let mut stalled = 0;
         for _ in 0..walk.ticks {
-            let mut pressed = facing_button(walk.facing);
-            let grounded = traveler.unit.motion == Motion::Grounded;
-            let jumpable =
-                stalled >= STALL_TICKS_BEFORE_JUMP || self.wall_ahead(&traveler.unit, walk.facing);
-            if walk.jump && grounded && jumpable {
-                pressed |= Buttons::JUMP;
-                stalled = 0;
-            }
-            let before = traveler.unit.pos.floor();
-            traveler.advance(self, pressed);
-            let blocked = grounded && traveler.unit.pos.floor() == before;
-            stalled = if blocked { stalled + 1 } else { 0 };
+            self.stride(&mut traveler, walk, &mut stalled);
             if traveler.died {
                 return traveler.into_reach(self);
             }
         }
+        self.settle(traveler, walk.ticks > 0)
+    }
+
+    pub(crate) fn approach(
+        &self,
+        start: &Unit,
+        walk: Walk,
+        max_columns: i32,
+        arrived: impl Fn(&Unit) -> bool,
+    ) -> Option<Reach> {
+        let mut traveler = Traveler::new(start.clone(), self.touches_hazard(start));
+        let mut stalled = 0;
+        for _ in 0..walk.ticks {
+            if traveler.unit.motion == Motion::Grounded && arrived(&traveler.unit) {
+                break;
+            }
+            self.stride(&mut traveler, walk, &mut stalled);
+            let strayed = (traveler.unit.center().x - start.center().x).abs() > max_columns;
+            if traveler.died || strayed {
+                return None;
+            }
+        }
+        let reach = self.settle(traveler, true);
+        (reach.safe && arrived(&reach.unit)).then_some(reach)
+    }
+
+    fn stride(&self, traveler: &mut Traveler, walk: Walk, stalled: &mut u32) {
+        let mut pressed = facing_button(walk.facing);
+        let grounded = traveler.unit.motion == Motion::Grounded;
+        let jumpable =
+            *stalled >= STALL_TICKS_BEFORE_JUMP || self.wall_ahead(&traveler.unit, walk.facing);
+        if walk.jump && grounded && jumpable {
+            pressed |= Buttons::JUMP;
+            *stalled = 0;
+        }
+        let before = traveler.unit.pos.floor();
+        traveler.advance(self, pressed);
+        let blocked = grounded && traveler.unit.pos.floor() == before;
+        *stalled = if blocked { *stalled + 1 } else { 0 };
+    }
+
+    fn settle(&self, mut traveler: Traveler, moved: bool) -> Reach {
         let mut waited = 0;
-        while (walk.ticks > 0 && waited == 0 || !traveler.landed()) && waited < LANDING_MAX_TICKS {
+        while (moved && waited == 0 || !traveler.landed()) && waited < LANDING_MAX_TICKS {
             traveler.advance(self, Buttons::empty());
             waited += 1;
         }
@@ -398,7 +429,7 @@ impl<'a> Environment<'a> {
             .filter_map(|projectile| {
                 let mut flying = projectile.clone();
                 let mut radius = projectile.weapon.spec().radius;
-                if projectile.weapon == WeaponKind::FragGrenade && !projectile.shard {
+                if projectile.weapon == WeaponKind::FragGrenade && projectile.load != Load::Shard {
                     radius = radius.max(SHARD_PLAN_REACH);
                 }
                 for _ in 0..max_ticks {
@@ -581,13 +612,17 @@ impl<'a> Environment<'a> {
             .min_by_key(|other| distance(other.center(), from))
     }
 
+    pub(crate) fn sight_clear(&self, from: IVec2, to: IVec2) -> bool {
+        line_walk(from, to)
+            .filter(|cell| *cell != to)
+            .all(|cell| !self.world.is_blocking(cell.x, cell.y))
+    }
+
     pub fn tactics(&self, unit: &Unit) -> Option<Tactics> {
         let center = unit.center();
         let enemy = self.nearest_enemy(center)?;
         let target = enemy.center();
-        let clear = line_walk(center, target)
-            .filter(|cell| *cell != target)
-            .all(|cell| !self.world.is_blocking(cell.x, cell.y));
+        let clear = self.sight_clear(center, target);
         Some(Tactics {
             height_advantage: (target.y - center.y).clamp(-HEIGHT_CLAMP, HEIGHT_CLAMP),
             line_of_sight: clear,

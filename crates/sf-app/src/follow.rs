@@ -1,7 +1,7 @@
 use crate::anim::Spring;
 use crate::framing::Framing;
 use crate::interp::mean;
-use sf_game::{Flyover, FlyoverKind, Game, Phase};
+use sf_game::{Flyover, FlyoverKind, Game, Load, Phase, Projectile};
 
 const PROJECTILE_RATE: f32 = 20.0;
 const UNIT_RATE: f32 = 12.0;
@@ -29,11 +29,24 @@ pub(crate) fn is_loaded_attacker(flyover: &Flyover) -> bool {
     ) && !flyover.cargo.is_empty()
 }
 
+pub(crate) fn watched_projectiles(game: &Game) -> impl DoubleEndedIterator<Item = &Projectile> {
+    game.projectiles()
+        .iter()
+        .filter(|projectile| projectile.load != Load::Bullet)
+}
+
+pub fn on_the_move(game: &Game, walking: bool) -> bool {
+    walking
+        || game
+            .active_unit()
+            .is_some_and(|unit| game.vehicle_of(unit).is_some())
+}
+
 pub fn followed_projectile(game: &Game) -> Option<(f32, f32)> {
     let shards: Vec<(f32, f32)> = game
         .projectiles()
         .iter()
-        .filter(|projectile| projectile.shard)
+        .filter(|projectile| projectile.load == Load::Shard)
         .map(|projectile| {
             let cell = projectile.pos.floor();
             (cell.x as f32, cell.y as f32)
@@ -42,7 +55,7 @@ pub fn followed_projectile(game: &Game) -> Option<(f32, f32)> {
     if !shards.is_empty() {
         return Some(mean(&shards));
     }
-    game.projectiles().last().map(|projectile| {
+    watched_projectiles(game).last().map(|projectile| {
         let cell = projectile.pos.floor();
         (cell.x as f32, cell.y as f32)
     })
@@ -73,17 +86,17 @@ fn target_of(game: &Game) -> ((f32, f32), f32) {
 }
 
 pub fn shot_in_flight(game: &Game) -> bool {
-    !game.projectiles().is_empty()
+    watched_projectiles(game).next().is_some()
         || !game.walkers().is_empty()
         || game.flyovers().iter().any(is_loaded_attacker)
 }
 
 pub fn transport_in_view(game: &Game) -> bool {
-    game.phase() == Phase::Drop
-        && game
-            .flyovers()
-            .iter()
-            .any(|flyover| flyover.kind == FlyoverKind::Transport)
+    game.flyovers().iter().any(|flyover| match flyover.kind {
+        FlyoverKind::Transport => game.phase() == Phase::Drop,
+        FlyoverKind::Hauler => !flyover.cargo.is_empty(),
+        _ => false,
+    })
 }
 
 pub fn active_unit_center(game: &Game) -> Option<(f32, f32)> {
@@ -163,6 +176,7 @@ impl Follow {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera_mode::{CameraIntent, Tracking, TurnFacts};
     use crate::framing::plane_framing;
     use crate::test_game::game_in_action;
     use sf_core::IVec2;
@@ -520,7 +534,11 @@ mod tests {
         let mut game = game_in_action();
         charge_and_release(&mut game, WeaponKind::FragGrenade);
         for _ in 0..600 {
-            if game.projectiles().iter().any(|projectile| projectile.shard) {
+            if game
+                .projectiles()
+                .iter()
+                .any(|projectile| projectile.load == Load::Shard)
+            {
                 break;
             }
             game.step(&TickInput::default());
@@ -531,7 +549,7 @@ mod tests {
         let cells: Vec<IVec2> = game
             .projectiles()
             .iter()
-            .filter(|projectile| projectile.shard)
+            .filter(|projectile| projectile.load == Load::Shard)
             .map(|projectile| projectile.pos.floor())
             .collect();
         assert!(cells.len() > 1, "{}", cells.len());
@@ -541,5 +559,49 @@ mod tests {
             cells.iter().map(|cell| cell.y as f32).sum::<f32>() / count,
         );
         assert_eq!(settled_focus(&game), middle);
+    }
+
+    #[test]
+    fn the_camera_follows_a_driven_vehicle() {
+        let mut game = game_in_action();
+        assert!(!on_the_move(&game, false));
+        assert!(on_the_move(&game, true));
+        crate::test_game::park_beside_active(&mut game, sf_game::VehicleKind::Helicopter);
+        crate::test_game::press(&mut game, Buttons::BACKFLIP);
+        assert!(on_the_move(&game, false));
+        let mut follow = Follow::new();
+        let mut intent = CameraIntent::default();
+        let start = game.vehicles()[0].center();
+        for _ in 0..90 {
+            game.step(&TickInput {
+                buttons: Buttons::UP | Buttons::FIRE,
+                commands: Vec::new(),
+            });
+            let at = active_unit_center(&game).expect("pilot");
+            intent.update(
+                TurnFacts {
+                    own_turn: true,
+                    active: game.active_player().zip(game.active_unit()),
+                    walking: on_the_move(&game, false),
+                    settled: true,
+                    unit_at: Some((at.0 as i32, at.1 as i32)),
+                    shot_in_flight: shot_in_flight(&game),
+                    ..TurnFacts::default()
+                },
+                FRAME,
+            );
+            follow.update(&game, FRAME, false, at, (0.0, 0.0));
+        }
+        let end = game.vehicles()[0].center();
+        assert!(start.y - end.y > 20, "{start:?} {end:?}");
+        assert!(!game.projectiles().is_empty());
+        assert_eq!(followed_projectile(&game), None);
+        assert!(!shot_in_flight(&game));
+        assert_eq!(intent.tracking(), Tracking::Walk);
+        assert!(
+            follow.at_focus((end.x as f32, end.y as f32), 20.0),
+            "{:?} {end:?}",
+            follow.focus
+        );
     }
 }

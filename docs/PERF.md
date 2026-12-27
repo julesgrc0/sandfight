@@ -361,8 +361,8 @@ Derniers chiffres connus sur la machine de référence. Une nouvelle mesure remp
 | Report d'un tick, sans entrée / avec bouton et commande | 14 / 16 octets | indicatif |
 | Resync Immense, partie neuve / après 10 s de jeu | 125 / 1 555 octets (473 213 / 475 030 en entier) | indicatif |
 | Connexion d'un hôte et de deux joueurs en local | 1,26 s | indicatif |
-| sandfight.wasm | 1 816 922 octets | mesuré |
-| sandfight.js et sandfight.wasm, gzip | 809 506 octets | 817 601 octets (`docs/perf-budgets.json`, +1 % toléré) |
+| sandfight.wasm | 2 032 264 octets | mesuré |
+| sandfight.js et sandfight.wasm, gzip | 887 849 octets | 887 849 octets (`docs/perf-budgets.json`, +1 % toléré) |
 | Build web, cible nettoyée / cache partiel | 10,6 / 17,0 s | mesuré |
 
 ### Réglages graphiques et banc natif

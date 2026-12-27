@@ -1,16 +1,17 @@
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::game::{Game, Phase};
 use crate::objects::CrateKind;
-use crate::projectile::Projectile;
+use crate::projectile::{Load, Projectile};
 use crate::scene::MapScene;
 use crate::time_split::TimeStage;
 use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
 use crate::unit::{Facing, Motion, Unit};
+use crate::vehicle::Vehicle;
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
 
-const SAVE_VERSION: u8 = 11;
+const SAVE_VERSION: u8 = 12;
 const HEALTH_CRATE_CODE: u8 = 255;
 pub(crate) const MAX_FROZEN: usize = 16 * 1024 * 1024;
 const MAX_TICK: u64 = 1 << 48;
@@ -92,6 +93,7 @@ impl Game {
         hasher.write_u32(self.drawn_rounds);
         self.write_arsenal(&mut hasher);
         self.write_time_split(&mut hasher);
+        self.write_vehicles(&mut hasher);
         hasher.write_u64(self.world.checksum());
         hasher.finish()
     }
@@ -163,6 +165,18 @@ impl Game {
         }
     }
 
+    fn write_vehicles(&self, hasher: &mut StateHasher) {
+        if self.vehicles.is_empty() && !self.boarded && !self.left {
+            return;
+        }
+        hasher.write_u32(self.vehicles.len() as u32);
+        for vehicle in &self.vehicles {
+            write_vehicle(hasher, vehicle);
+        }
+        hasher.write_u8(u8::from(self.boarded));
+        hasher.write_u8(u8::from(self.left));
+    }
+
     fn write_time_split(&self, hasher: &mut StateHasher) {
         match &self.time_split {
             Some(split) => {
@@ -226,6 +240,9 @@ impl Game {
                     Cargo::Crate { x, .. } | Cargo::Missile { x } | Cargo::Atomic { x } => {
                         columns.contains(&x)
                     }
+                    Cargo::Vehicle { kind, x } => {
+                        (0..=self.world.width() - kind.size().0).contains(&x)
+                    }
                 })
         })
     }
@@ -239,16 +256,19 @@ impl Game {
                 .all(|projectile| known(projectile.owner))
             && self.flyovers.iter().all(|flyover| match flyover.kind {
                 FlyoverKind::Strike { owner } | FlyoverKind::Bomber { owner } => known(owner),
-                FlyoverKind::Transport | FlyoverKind::Supply => true,
+                FlyoverKind::Transport | FlyoverKind::Supply | FlyoverKind::Hauler => true,
             })
     }
 
     fn shards_consistent(&self) -> bool {
         self.projectiles
             .iter()
-            .filter(|projectile| projectile.shard)
-            .all(|projectile| {
-                projectile.weapon == WeaponKind::FragGrenade && projectile.fuse.is_none()
+            .all(|projectile| match projectile.load {
+                Load::Weapon => true,
+                Load::Shard => {
+                    projectile.weapon == WeaponKind::FragGrenade && projectile.fuse.is_none()
+                }
+                Load::Shell | Load::Bullet => projectile.fuse.is_none(),
             })
     }
 
@@ -303,11 +323,12 @@ impl Game {
                     .get(usize::from(walker.owner))
                     .is_some_and(|owner| body.player == owner.player)
                     && body.id == walker.owner
+                    && !body.shielded
                     && walker.ticks_left <= CLONE_MAX_TICKS
                     && walker.stuck <= CLONE_MAX_TICKS
                     && !matches!(
                         body.motion,
-                        Motion::Aboard | Motion::Drilling | Motion::Roped
+                        Motion::Aboard | Motion::Drilling | Motion::Roped | Motion::Driving
                     )
                     && body.last_attacker.is_none_or(known)
             })
@@ -387,6 +408,7 @@ impl Game {
             && self.units.iter().all(|unit| {
                 unit.last_attacker
                     .is_none_or(|id| usize::from(id) < self.units.len())
+                    && (unit.alive || !unit.shielded)
             })
             && self.active_player.is_none_or(|p| usize::from(p) < players)
             && self.last_player.is_none_or(|p| usize::from(p) < players)
@@ -397,6 +419,7 @@ impl Game {
             && self.drill_consistent()
             && self.rope_consistent()
             && self.walkers_consistent()
+            && self.vehicles_consistent()
             && self
                 .active_unit
                 .is_none_or(|id| usize::from(id) < self.units.len())
@@ -459,6 +482,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
         Motion::Aboard => 4,
         Motion::Drilling => 5,
         Motion::Roped => 6,
+        Motion::Driving => 7,
     });
     hasher.write_i32(unit.aim_degrees);
     hasher.write_u32(unit.walk_clock);
@@ -472,6 +496,29 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     hasher.write_u8(unit.air_jumps);
     write_option_u8(hasher, unit.last_attacker);
     hasher.write_u32(unit.buried_ticks);
+    hasher.write_u8(u8::from(unit.shielded));
+}
+
+fn write_vehicle(hasher: &mut StateHasher, vehicle: &Vehicle) {
+    hasher.write_u8(vehicle.id);
+    hasher.write_u8(vehicle.kind as u8);
+    write_vec(hasher, vehicle.pos);
+    write_vec(hasher, vehicle.vel);
+    hasher.write_u8(match vehicle.facing {
+        Facing::Left => 0,
+        Facing::Right => 1,
+    });
+    hasher.write_u8(vehicle.motion as u8);
+    hasher.write_i32(vehicle.hp);
+    write_option_u8(hasher, vehicle.driver);
+    hasher.write_i32(vehicle.aim_tenths);
+    hasher.write_u8(vehicle.aim_held);
+    hasher.write_u32(vehicle.clock);
+    hasher.write_u8(vehicle.rounds);
+    hasher.write_u32(vehicle.under.len() as u32);
+    for &unit in &vehicle.under {
+        hasher.write_u8(unit);
+    }
 }
 
 fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
@@ -486,6 +533,7 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
             hasher.write_u8(3);
             hasher.write_u8(owner);
         }
+        FlyoverKind::Hauler => hasher.write_u8(4),
     }
     hasher.write_u64(flyover.started);
     hasher.write_u8(u8::from(flyover.from_left));
@@ -512,6 +560,11 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
                 hasher.write_u8(3);
                 hasher.write_i32(x);
             }
+            Cargo::Vehicle { kind, x } => {
+                hasher.write_u8(4);
+                hasher.write_u8(kind as u8);
+                hasher.write_i32(x);
+            }
         }
     }
     match flyover.released_at {
@@ -536,18 +589,21 @@ fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
         }
         None => hasher.write_u8(0),
     }
-    hasher.write_u8(u8::from(projectile.shard));
+    hasher.write_u8(projectile.load as u8);
 }
 
 #[cfg(test)]
 mod tests {
     use crate::flyover::{Cargo, FlyoverKind};
     use crate::objects::CrateKind;
-    use crate::projectile::Projectile;
-    use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
+    use crate::projectile::{Load, Projectile};
+    use crate::tuning::{
+        BULLET_TICKS, CLONE_MAX_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
+        ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS, TANK_TICKS_PER_CELL, VEHICLE_HP,
+    };
     use crate::{
         Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
-        Unit, Walker, WeaponKind,
+        Unit, Vehicle, VehicleKind, VehicleMotion, Walker, WeaponKind,
     };
     use sf_core::{Fx, IVec2};
     use sf_sim::World;
@@ -567,6 +623,87 @@ mod tests {
 
     fn assert_corrupt(game: &Game) {
         assert_eq!(Game::load(&game.save()).err(), Some(LoadError::Corrupt));
+    }
+
+    fn parked_game() -> Game {
+        let mut game = manned_game();
+        for x in [100, 200] {
+            game.spawn_vehicle(VehicleKind::Tank, IVec2 { x, y: 100 });
+        }
+        game.units[0].motion = Motion::Driving;
+        game.vehicles[0].driver = Some(0);
+        game
+    }
+
+    #[test]
+    fn load_rejects_broken_vehicles() {
+        let changes: [fn(&mut Game); 25] = [
+            |game| game.vehicles[0].driver = Some(unknown_unit(game)),
+            |game| game.units[0].alive = false,
+            |game| game.vehicles[1].driver = Some(0),
+            |game| game.units[1].motion = Motion::Driving,
+            |game| game.vehicles[0].driver = None,
+            |game| game.vehicles[1].pos.x = Fx::from_int(-1),
+            |game| game.vehicles[1].pos.x = Fx::from_raw(i32::MAX),
+            |game| game.vehicles[1].pos.y = Fx::from_int(game.world.height()),
+            |game| game.vehicles[1].aim_tenths = i32::MAX,
+            |game| game.vehicles[1].aim_tenths = TANK_AIM_MAX * 10 + 1,
+            |game| game.vehicles[1].aim_held = TANK_FINE_TICKS + 1,
+            |game| game.vehicles[1].under = vec![unknown_unit(game)],
+            |game| game.vehicles[1].under = vec![1, 1],
+            |game| game.vehicles[1].hp = VEHICLE_HP + 1,
+            |game| game.vehicles[1].hp = -1,
+            |game| game.vehicles[1].vel.y = Fx::from_raw(i32::MAX),
+            |game| game.vehicles[1].id = game.vehicles[0].id,
+            |game| game.vehicles[0].motion = VehicleMotion::Flying,
+            |game| game.vehicles[0].motion = VehicleMotion::Landing,
+            |game| game.vehicles[1].clock = TANK_TICKS_PER_CELL,
+            |game| game.vehicles[1].rounds = 1,
+            |game| {
+                game.vehicles[1].kind = VehicleKind::Helicopter;
+                game.vehicles[1].motion = VehicleMotion::Flying;
+            },
+            |game| {
+                game.vehicles[1].kind = VehicleKind::Helicopter;
+                game.vehicles[1].clock = BULLET_TICKS + 1;
+            },
+            |game| {
+                game.vehicles[1].kind = VehicleKind::Helicopter;
+                game.vehicles[1].rounds = HELICOPTER_ROUNDS + 1;
+            },
+            |game| {
+                let extra = game.vehicles[1].clone();
+                for id in [7, 8] {
+                    game.vehicles.push(Vehicle {
+                        id,
+                        ..extra.clone()
+                    });
+                }
+            },
+        ];
+        let game = parked_game();
+        assert!(Game::load(&game.save()).is_ok());
+        for change in changes {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_corrupt(&changed);
+        }
+    }
+
+    #[test]
+    fn load_rejects_a_hauler_heading_off_the_map() {
+        let mut game = manned_game();
+        let kind = VehicleKind::Tank;
+        game.launch_flyover(
+            FlyoverKind::Hauler,
+            true,
+            vec![Cargo::Vehicle { kind, x: 50 }],
+        );
+        assert!(Game::load(&game.save()).is_ok());
+        for x in [-1, game.world.width() - 10, i32::MAX] {
+            game.flyovers[0].cargo = vec![Cargo::Vehicle { kind, x }];
+            assert_corrupt(&game);
+        }
     }
 
     #[test]
@@ -626,7 +763,7 @@ mod tests {
             vel: Default::default(),
             age: 0,
             fuse: None,
-            shard: false,
+            load: Load::Weapon,
         });
         assert!(Game::load(&game.save()).is_ok());
         game.projectiles[0].owner = unknown_unit(&game);
@@ -643,7 +780,7 @@ mod tests {
             vel: Default::default(),
             age: 0,
             fuse: None,
-            shard: true,
+            load: Load::Shard,
         });
         assert!(Game::load(&game.save()).is_ok());
         let mut armed = game.clone();
@@ -962,7 +1099,7 @@ mod tests {
             vel: Default::default(),
             age: 0,
             fuse: None,
-            shard: false,
+            load: Load::Weapon,
         });
         game.launch_flyover(FlyoverKind::Supply, true, Vec::new());
         game.walkers.push(walker());
@@ -974,7 +1111,7 @@ mod tests {
             stored: vec![1],
             sum: 2,
         });
-        let changes: [fn(&mut Game); 17] = [
+        let changes: [fn(&mut Game); 19] = [
             |game| game.time_split = None,
             |game| split(game).owner = 1,
             |game| split(game).stage = TimeStage::Second,
@@ -996,7 +1133,9 @@ mod tests {
             },
             |game| game.units[0].last_attacker = Some(0),
             |game| game.units[0].buried_ticks = 1,
-            |game| game.projectiles[0].shard = true,
+            |game| game.units[0].shielded = true,
+            |game| game.walkers[0].body.shielded = true,
+            |game| game.projectiles[0].load = Load::Shard,
             |game| game.flyovers[0].released_at = Some(0),
         ];
         for change in changes {

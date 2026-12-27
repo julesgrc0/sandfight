@@ -1,5 +1,5 @@
 use sf_core::IVec2;
-use sf_game::{Game, GameSettings, TickInput};
+use sf_game::{Buttons, FlyoverKind, Game, GameSettings, TickInput, VehicleKind};
 use sf_sim::{Cell, Material, World};
 
 pub fn arena() -> World {
@@ -98,4 +98,61 @@ pub fn game_in_time_choice() -> Game {
     skip_action(&mut game);
     step_to(&mut game, |game| game.phase() == sf_game::Phase::TimeChoice);
     game
+}
+
+pub fn park_beside_active(game: &mut Game, kind: VehicleKind) {
+    let unit = game.active_unit().expect("active unit");
+    let rect = game.units()[usize::from(unit)].rect();
+    let (width, height) = kind.size();
+    let x = if rect.max_x + 3 + width < game.world().width() {
+        rect.max_x + 3
+    } else {
+        rect.min_x - 3 - width
+    };
+    game.spawn_vehicle(
+        kind,
+        IVec2 {
+            x,
+            y: rect.max_y + 1 - height,
+        },
+    )
+    .expect("room for the vehicle");
+    for _ in 0..120 {
+        game.step(&TickInput::default());
+        if game.vehicle_in_reach(unit).is_some() {
+            return;
+        }
+    }
+    panic!("the vehicle never landed in reach");
+}
+
+pub fn press(game: &mut Game, buttons: Buttons) {
+    game.step(&TickInput {
+        buttons,
+        commands: Vec::new(),
+    });
+    game.step(&TickInput::default());
+}
+
+pub fn game_with_a_hauler() -> Game {
+    let settings = GameSettings {
+        vehicles: true,
+        ..GameSettings::default()
+    };
+    let mut game = Game::new(settings, 2, &arena(), 1);
+    for _ in 0..40_000 {
+        if game
+            .flyovers()
+            .iter()
+            .any(|flyover| flyover.kind == FlyoverKind::Hauler)
+        {
+            return game;
+        }
+        if game.phase() == sf_game::Phase::Action {
+            skip_action(&mut game);
+        } else {
+            game.step(&TickInput::default());
+        }
+    }
+    panic!("no hauler ever flew");
 }

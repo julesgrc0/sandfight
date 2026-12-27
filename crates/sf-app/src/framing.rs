@@ -1,7 +1,7 @@
 use crate::follow::is_loaded_attacker;
-use crate::hud::hud_layout;
+use crate::hud::hud_layout_for;
 use crate::layout::ui_scale;
-use sf_game::{Cargo, Flyover, FlyoverKind, Game, Motion, Phase, WeaponKind};
+use sf_game::{Cargo, Flyover, FlyoverKind, Game, Load, Motion, Phase, VehicleMotion, WeaponKind};
 
 const SKY_MARGIN: i32 = 6;
 const TARGET_DEPTH: i32 = 12;
@@ -14,11 +14,11 @@ pub struct Framing {
 }
 
 fn framed_plane(game: &Game) -> Option<&Flyover> {
-    let transport = game
-        .flyovers()
-        .iter()
-        .find(|flyover| flyover.kind == FlyoverKind::Transport)
-        .filter(|_| game.phase() == Phase::Drop);
+    let transport = game.flyovers().iter().find(|flyover| match flyover.kind {
+        FlyoverKind::Transport => game.phase() == Phase::Drop,
+        FlyoverKind::Hauler => !flyover.cargo.is_empty(),
+        _ => false,
+    });
     transport.or_else(|| {
         game.flyovers()
             .iter()
@@ -46,13 +46,24 @@ fn falling_payload(game: &Game) -> Option<Falling> {
                 underside: unit.rect().max_y + 1,
             });
     }
+    if let Some(vehicle) = game
+        .vehicles()
+        .iter()
+        .find(|vehicle| vehicle.motion == VehicleMotion::Parachute)
+    {
+        return Some(Falling {
+            column: vehicle.center().x,
+            row: vehicle.center().y,
+            underside: vehicle.rect().max_y + 1,
+        });
+    }
     game.projectiles()
         .iter()
         .filter(|projectile| {
             matches!(
                 projectile.weapon,
                 WeaponKind::Airstrike | WeaponKind::AtomicBomb
-            ) && !projectile.shard
+            ) && projectile.load != Load::Shard
         })
         .map(|projectile| projectile.pos.floor())
         .max_by_key(|at| at.y)
@@ -67,7 +78,7 @@ fn spent_attacker(game: &Game) -> Option<&Flyover> {
     game.flyovers().iter().find(|flyover| {
         matches!(
             flyover.kind,
-            FlyoverKind::Strike { .. } | FlyoverKind::Bomber { .. }
+            FlyoverKind::Strike { .. } | FlyoverKind::Bomber { .. } | FlyoverKind::Hauler
         )
     })
 }
@@ -124,6 +135,12 @@ fn drop_bottom(game: &Game, flyover: &Flyover, plane_x: i32, top: i32, reach: f3
         .filter(|unit| unit.alive && unit.motion == Motion::Parachute)
         .filter(|unit| ((unit.center().x - plane_x).abs() as f32) < reach)
         .map(|unit| below(unit.center().x).max(unit.rect().max_y + 1))
+        .chain(
+            game.vehicles()
+                .iter()
+                .filter(|vehicle| vehicle.motion == VehicleMotion::Parachute)
+                .map(|vehicle| below(vehicle.center().x)),
+        )
         .chain(landing)
         .max()
         .unwrap_or(top + TARGET_DEPTH)
@@ -138,11 +155,13 @@ pub fn plane_framing(
     let falling = falling_payload(game);
     let loaded = framed_plane(game);
     let flyover = loaded.or_else(|| falling.and_then(|_| spent_attacker(game)))?;
-    let transport = flyover.kind == FlyoverKind::Transport;
+    let transport = matches!(flyover.kind, FlyoverKind::Transport | FlyoverKind::Hauler);
     let plane_x = flyover.center_x(game.tick(), game.world().width());
     let top = flyover.top(game.world().height());
     let column = aimed_column(game, flyover, plane_x);
-    let bar = hud_layout(screen, ui_scale(screen, true)).top_bar.h;
+    let bar = hud_layout_for(screen, ui_scale(screen, true), game.scores().len())
+        .top_bar
+        .h;
     let lowest = lowest.max(1);
     let interval = |level: i32| {
         let margin = ((bar + level - 1) / level).max(SKY_MARGIN);
@@ -248,6 +267,7 @@ impl AutoZoom {
 mod tests {
     use super::*;
     use crate::camera::Camera;
+    use crate::hud::hud_layout;
     use crate::test_game::game_in_action;
     use sf_core::IVec2;
     use sf_game::mapgen::generate;
@@ -569,5 +589,18 @@ mod tests {
         assert_eq!(zoom.preferred(3), 3);
         assert_eq!(zoom.update(None, 3, false), None);
         assert_eq!(zoom.update(Some(2), 3, false), Some(2));
+    }
+
+    #[test]
+    fn the_hauler_is_framed_like_the_transport() {
+        let game = crate::test_game::game_with_a_hauler();
+        assert!(crate::follow::transport_in_view(&game));
+        let framing = plane_framing(&game, (1280, 720), 4, 1).expect("framing");
+        let plane = game.flyovers()[0].center_x(game.tick(), game.world().width()) as f32;
+        let reach = 1280.0 / framing.level as f32 * LOOKAHEAD_SHARE;
+        assert!(
+            (framing.focus.0 - plane).abs() <= reach,
+            "{framing:?} {plane}"
+        );
     }
 }

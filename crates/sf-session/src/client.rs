@@ -2,8 +2,8 @@ use crate::delta;
 use crate::journal::{HOST_INDEX, Merge};
 use crate::link::{Link, absence_ms};
 use crate::protocol::{
-    HOST_SILENCE_MS, LobbyPlayer, Message, PROTOCOL_VERSION, RejectReason, Report, decode,
-    outgoing, sanitize_chat, sanitize_name,
+    HOST_SILENCE_MS, LobbyPlayer, Message, PROTOCOL_VERSION, RejectReason, Report, SKIN_BYTES,
+    SkinCode, decode, outgoing, sanitize_chat, sanitize_name,
 };
 use crate::timeline::Timeline;
 use sf_core::IRect;
@@ -41,7 +41,7 @@ pub enum ClientPhase {
 pub struct ClientSession<T: Transport> {
     transport: T,
     name: String,
-    skin: [u8; 4],
+    skin: SkinCode,
     now_ms: u64,
     last_host_ms: u64,
     phase: ClientPhase,
@@ -66,7 +66,7 @@ impl<T: Transport> ClientSession<T> {
         ClientSession {
             transport,
             name: sanitize_name(name),
-            skin: [0; 4],
+            skin: [0; SKIN_BYTES],
             now_ms: 0,
             last_host_ms: 0,
             phase: ClientPhase::Connecting,
@@ -206,7 +206,7 @@ impl<T: Transport> ClientSession<T> {
         self.timeline.as_ref().and_then(Timeline::waiting_for)
     }
 
-    pub fn set_skin(&mut self, skin: [u8; 4]) {
+    pub fn set_skin(&mut self, skin: SkinCode) {
         if self.skin == skin {
             return;
         }

@@ -4,8 +4,8 @@ use crate::input::Key;
 use crate::key_names::KeyNames;
 use crate::touch::{DpadState, PadControl, PadPart, PadParts};
 use sf_assets::Icon;
-use sf_game::WeaponKind;
 use sf_game::tutorial::Tip;
+use sf_game::{Game, Phase, VehicleMotion, WeaponKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Device {
@@ -29,6 +29,36 @@ pub struct Hint {
 }
 
 pub const HINT_FADE_SECONDS: f32 = 0.15;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hatch {
+    Board,
+    Leave,
+    Land,
+}
+
+impl Hatch {
+    pub fn label(self) -> &'static str {
+        match self {
+            Hatch::Board => "Monter",
+            Hatch::Leave => "Descendre",
+            Hatch::Land => "Se poser",
+        }
+    }
+}
+
+pub fn hatch_action(game: &Game) -> Option<Hatch> {
+    let unit = game.active_unit()?;
+    if let Some(vehicle) = game.vehicle_of(unit) {
+        let manoeuvring = matches!(game.phase(), Phase::Action | Phase::Retreat);
+        return match vehicle.motion {
+            VehicleMotion::Flying => Some(Hatch::Land),
+            VehicleMotion::Grounded if manoeuvring => Some(Hatch::Leave),
+            _ => None,
+        };
+    }
+    (game.can_board() && game.vehicle_in_reach(unit).is_some()).then_some(Hatch::Board)
+}
 
 #[derive(Debug, Default)]
 pub struct HintFade {
@@ -85,6 +115,7 @@ fn verb(weapon: WeaponKind) -> &'static str {
         WeaponKind::Teleporter => "Se téléporter",
         WeaponKind::RockWall => "Dresser le mur",
         WeaponKind::Fist => "Frapper",
+        WeaponKind::Bubble => "Se protéger",
         WeaponKind::Grapple => "Accrocher",
         WeaponKind::TimePill => "Avaler",
         _ => "Tirer",
@@ -153,6 +184,7 @@ fn touch_control(action: Action) -> Option<PadControl> {
     match action {
         Action::Fire => Some(PadControl::Cross),
         Action::Jump => Some(PadControl::Circle),
+        Action::Backflip => Some(PadControl::Square),
         Action::Fuse1 | Action::Fuse2 | Action::Fuse3 | Action::Fuse4 | Action::Fuse5 => {
             Some(PadControl::Fuse)
         }
@@ -173,6 +205,18 @@ impl Controls<'_> {
         Hint {
             caps: self.caps(tip),
             label: label(tip, weapon),
+        }
+    }
+
+    pub fn hatch(&self, action: Hatch) -> Hint {
+        let cap = match self.device {
+            Device::Keyboard => self.key_cap(Action::Backflip),
+            Device::Gamepad => self.pad.buttons(Action::Backflip).next().map(face),
+            Device::Touch => touch_control(Action::Backflip).map(Cap::Button),
+        };
+        Hint {
+            caps: cap.into_iter().collect(),
+            label: action.label(),
         }
     }
 
@@ -245,6 +289,8 @@ pub fn touch_parts(tips: &[Tip]) -> PadParts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_game::{game_in_action, park_beside_active, press};
+    use sf_game::{Buttons, VehicleKind};
 
     fn hint(device: Device, tip: Tip, weapon: WeaponKind) -> Hint {
         Controls {
@@ -374,5 +420,52 @@ mod tests {
         assert!(!parts.contains(PadPart::Button(PadControl::Circle)));
         assert_eq!(touch_parts(&[Tip::Point]), PadParts::default());
         assert_eq!(touch_parts(&[Tip::Compare]), PadParts::default());
+    }
+
+    #[test]
+    fn the_help_offers_to_board_a_near_vehicle() {
+        let mut game = game_in_action();
+        assert_eq!(hatch_action(&game), None);
+        park_beside_active(&mut game, VehicleKind::Tank);
+        let board = hatch_action(&game).expect("a vehicle in reach");
+        assert_eq!((board, board.label()), (Hatch::Board, "Monter"));
+        press(&mut game, Buttons::BACKFLIP);
+        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Descendre"));
+        press(&mut game, Buttons::BACKFLIP);
+        assert_eq!(hatch_action(&game), None);
+    }
+
+    #[test]
+    fn a_helicopter_in_flight_offers_to_land() {
+        let mut game = game_in_action();
+        park_beside_active(&mut game, VehicleKind::Helicopter);
+        press(&mut game, Buttons::BACKFLIP);
+        assert_eq!(hatch_action(&game).map(Hatch::label), Some("Se poser"));
+    }
+
+    #[test]
+    fn the_hatch_hint_names_the_backflip_control() {
+        let pressed = |device| {
+            Controls {
+                device,
+                keys: &Bindings::default(),
+                names: &KeyNames::default(),
+                pad: &PadBindings::default(),
+            }
+            .hatch(Hatch::Board)
+        };
+        assert_eq!(pressed(Device::Keyboard).label, "Monter");
+        let name = Bindings::default()
+            .slot(Action::Backflip, 0)
+            .label_in(&KeyNames::default());
+        assert_eq!(pressed(Device::Keyboard).caps, [Cap::Text(name)]);
+        assert_eq!(
+            pressed(Device::Gamepad).caps,
+            [Cap::Button(PadControl::Square)]
+        );
+        assert_eq!(
+            pressed(Device::Touch).caps,
+            [Cap::Button(PadControl::Square)]
+        );
     }
 }

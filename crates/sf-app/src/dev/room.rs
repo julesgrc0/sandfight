@@ -131,7 +131,7 @@ impl Opening {
                     HOST_NAME,
                     plan.seed,
                     code,
-                    [0; 4],
+                    [0; 5],
                 );
                 (local, None)
             }
@@ -142,18 +142,18 @@ impl Opening {
                     HOST_NAME,
                     plan.seed,
                     code,
-                    [0; 4],
+                    [0; 5],
                 );
                 let transport = AppTransport::Simulated(network.join());
                 (
-                    OnlineMatch::join(transport, &guest_name(1), [0; 4]),
+                    OnlineMatch::join(transport, &guest_name(1), [0; 5]),
                     Some(host),
                 )
             }
         };
         let first = if host.is_some() { 2 } else { 1 };
         let guests = (first..players)
-            .map(|number| OnlineMatch::join(network.join(), &guest_name(number), [0; 4]))
+            .map(|number| OnlineMatch::join(network.join(), &guest_name(number), [0; 5]))
             .collect();
         Opening {
             network,

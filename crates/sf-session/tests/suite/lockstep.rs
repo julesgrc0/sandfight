@@ -80,6 +80,23 @@ fn all_peers_stay_identical() {
 }
 
 #[test]
+fn eight_players_play_in_step() {
+    let mut rig = Rig::new(GameSettings {
+        max_players: 8,
+        ..settings()
+    });
+    rig.start_match(7);
+    assert_eq!(rig.host.players().len(), 8);
+    let compared = run_scripted(&mut rig, 1200);
+    assert!(compared >= 8 * 7, "{compared}");
+    rig.pump(1000);
+    assert_same_state(&rig);
+    for client in &mut rig.clients {
+        assert!(!client.take_resynced());
+    }
+}
+
+#[test]
 fn all_peers_stay_identical_over_a_bad_link() {
     let mut rig = Rig::new(settings());
     rig.start_match(2);

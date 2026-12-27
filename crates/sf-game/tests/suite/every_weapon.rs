@@ -21,13 +21,14 @@ const RANDOM_TICKS: u32 = 40_000;
 const SAVE_EVERY_TICKS: u32 = 500;
 const SAVE_DELAYS: [u32; 3] = [5, 40, 150];
 const REPLAY_TICKS: u32 = 300;
-const NEW_WEAPONS: [WeaponKind; 6] = [
+const NEW_WEAPONS: [WeaponKind; 7] = [
     WeaponKind::Grapple,
     WeaponKind::TimePill,
     WeaponKind::AtomicBomb,
     WeaponKind::XRay,
     WeaponKind::Clone,
     WeaponKind::FragGrenade,
+    WeaponKind::Bubble,
 ];
 
 fn settings(map_size: MapSize) -> GameSettings {

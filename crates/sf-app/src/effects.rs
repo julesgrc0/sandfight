@@ -1,4 +1,5 @@
 use crate::anim::ease_out_cubic;
+use sf_game::{UNIT_HEIGHT, UNIT_WIDTH};
 
 pub const RING_SECONDS: f32 = 0.2;
 pub const SHAKE_SECONDS: f32 = 1.0 / 6.0;
@@ -6,6 +7,11 @@ pub const WHITE_SECONDS: f32 = 0.1;
 pub const LIGHT_SECONDS: f32 = 0.2;
 pub const FLOATER_SECONDS: f32 = 1.5;
 pub const FLOATER_RISE_CELLS: f32 = 12.0;
+pub const DAMAGE_MERGE_SECONDS: f32 = 0.6;
+pub const LARGE_DAMAGE: i32 = 40;
+pub const RECOIL_SECONDS: f32 = 0.25;
+pub const RECOIL_CELLS: f32 = 2.0;
+pub const WRECK_SHAKE: f32 = 6.0;
 const FLOATER_FADE_START: f32 = 0.6;
 const SHAKE_HORIZONTAL_HZ: f32 = 30.0;
 const SHAKE_VERTICAL_HZ: f32 = 15.0;
@@ -13,7 +19,37 @@ pub const BEAM_SECONDS: f32 = 0.4;
 pub const FLASH_SECONDS: f32 = 0.15;
 pub const ROPE_THROW_SECONDS: f32 = 8.0 / 60.0;
 const SOFT_FLASH: f32 = 0.4;
+pub const WARP_SECONDS: f32 = 0.7;
+pub const BLIP_SECONDS: f32 = 0.2;
+const WARP_COLUMN_CELLS: f32 = (UNIT_WIDTH + 6) as f32;
+const WARP_COLUMN_END_CELLS: f32 = 2.0;
+const WARP_HEIGHT_CELLS: f32 = 40.0;
+const WARP_RING_STARTS: [f32; WARP_RINGS] = [0.0, 0.18, 0.36];
+const WARP_RING_CLIMB_CELLS: f32 = (UNIT_HEIGHT * 2) as f32;
+const WARP_RING_CELLS: f32 = (UNIT_WIDTH / 2 + 5) as f32;
+const WARP_RING_END_CELLS: f32 = (UNIT_WIDTH / 2 + 2) as f32;
+const WARP_FILL_SHARE: f32 = 0.8;
+const WARP_FADE_SHARE: f32 = 0.4;
+pub const WARP_RINGS: usize = 3;
+const WARP_SPARKS: usize = 8;
+const WARP_SPARK_REACH: (f32, f32) = (3.0, 9.0);
+const WARP_SPARK_RISE: f32 = 6.0;
+const BLIP_CELLS: f32 = 7.0;
 const TAU: f32 = std::f32::consts::TAU;
+pub const BUBBLE_FORM_SECONDS: f32 = 0.25;
+pub const BUBBLE_FLASH_SECONDS: f32 = 0.3;
+pub const BUBBLE_POP_SECONDS: f32 = 0.5;
+pub const BUBBLE_RADIUS: f32 = 8.5;
+const BUBBLE_EDGE_CELLS: f32 = 1.0;
+const BUBBLE_RIPPLE_CELLS: f32 = 0.8;
+const BUBBLE_RIPPLE_WAVES: f32 = 6.0;
+const BUBBLE_RIPPLE_SPEED: f32 = 30.0;
+const GLINT_TURN_SECONDS: f32 = 3.0;
+const GLINT_HALF_ARC: f32 = 0.4;
+const GLINT_DEPTH: (f32, f32) = (1.5, 2.5);
+const POP_DROPS: usize = 12;
+const POP_SPREAD: f32 = 0.5;
+const POP_FALL_CELLS: f32 = 10.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RingPhase {
@@ -44,6 +80,168 @@ pub struct Beam {
     pub alpha: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WarpRing {
+    pub lift: f32,
+    pub radius: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Warp {
+    Beam {
+        x: i32,
+        y: i32,
+        width: f32,
+        height: f32,
+        rings: [Option<WarpRing>; WARP_RINGS],
+        sparks: [(f32, f32); WARP_SPARKS],
+        alpha: f32,
+    },
+    Blip {
+        x: i32,
+        y: i32,
+        radius: f32,
+        alpha: f32,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shade {
+    Veil,
+    Edge,
+    Glint,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BubbleLook {
+    pub radius: f32,
+    pub flash: f32,
+    pub ripple: f32,
+    pub wave: f32,
+}
+
+impl BubbleLook {
+    pub const STILL: BubbleLook = BubbleLook {
+        radius: BUBBLE_RADIUS,
+        flash: 0.0,
+        ripple: 0.0,
+        wave: 0.0,
+    };
+
+    pub fn cells(&self, seconds: f32) -> impl Iterator<Item = ((i32, i32), Shade)> + '_ {
+        let reach = (BUBBLE_RADIUS + BUBBLE_RIPPLE_CELLS) as i32;
+        let glint = TAU * (seconds / GLINT_TURN_SECONDS).fract();
+        (-reach..=reach)
+            .flat_map(move |dy| (-reach..=reach).map(move |dx| (dx, dy)))
+            .filter_map(move |(dx, dy)| Some(((dx, dy), self.shade(dx, dy, glint)?)))
+    }
+
+    fn shade(&self, dx: i32, dy: i32, glint: f32) -> Option<Shade> {
+        let (dx, dy) = (dx as f32, dy as f32);
+        let distance = dx.hypot(dy);
+        let angle = dy.atan2(dx);
+        let rim = self.radius + self.ripple * (BUBBLE_RIPPLE_WAVES * angle + self.wave).sin();
+        if distance > rim {
+            return None;
+        }
+        if distance > rim - BUBBLE_EDGE_CELLS {
+            return Some(Shade::Edge);
+        }
+        let turn = (angle - glint + TAU / 2.0).rem_euclid(TAU) - TAU / 2.0;
+        let depth = rim - distance;
+        let lit = turn.abs() <= GLINT_HALF_ARC && depth > GLINT_DEPTH.0 && depth <= GLINT_DEPTH.1;
+        Some(if lit { Shade::Glint } else { Shade::Veil })
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Shell {
+    unit: u8,
+    age: f32,
+    struck: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Pop {
+    x: i32,
+    y: i32,
+    age: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drop {
+    pub x: f32,
+    pub y: f32,
+    pub alpha: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Arrival {
+    unit: Option<u8>,
+    x: i32,
+    y: i32,
+    animated: bool,
+    age: f32,
+}
+
+impl Arrival {
+    fn lifetime(&self) -> f32 {
+        if self.animated {
+            WARP_SECONDS
+        } else {
+            BLIP_SECONDS
+        }
+    }
+
+    fn warp(&self) -> Warp {
+        let &Arrival { x, y, .. } = self;
+        let progress = self.progress();
+        if !self.animated {
+            return Warp::Blip {
+                x,
+                y,
+                radius: BLIP_CELLS,
+                alpha: 1.0 - progress,
+            };
+        }
+        let eased = ease_out_cubic(progress);
+        let reach = WARP_SPARK_REACH.0 + (WARP_SPARK_REACH.1 - WARP_SPARK_REACH.0) * eased;
+        let sparks = std::array::from_fn(|index| {
+            let angle = TAU * index as f32 / WARP_SPARKS as f32;
+            (
+                reach * angle.cos(),
+                reach * angle.sin() * 0.5 - WARP_SPARK_RISE * eased,
+            )
+        });
+        Warp::Beam {
+            x,
+            y,
+            width: WARP_COLUMN_CELLS + (WARP_COLUMN_END_CELLS - WARP_COLUMN_CELLS) * eased,
+            height: WARP_HEIGHT_CELLS,
+            rings: self.rings(),
+            sparks,
+            alpha: ((1.0 - progress) / WARP_FADE_SHARE).min(1.0),
+        }
+    }
+
+    fn progress(&self) -> f32 {
+        (self.age / self.lifetime()).clamp(0.0, 1.0)
+    }
+
+    fn rings(&self) -> [Option<WarpRing>; WARP_RINGS] {
+        let progress = self.progress();
+        WARP_RING_STARTS.map(|start| {
+            (progress > start).then(|| {
+                let climbed = progress - start;
+                WarpRing {
+                    lift: WARP_RING_CLIMB_CELLS * climbed,
+                    radius: WARP_RING_CELLS + (WARP_RING_END_CELLS - WARP_RING_CELLS) * climbed,
+                }
+            })
+        })
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Ray {
     from: (i32, i32),
@@ -59,12 +257,37 @@ struct Burst {
     age: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Gain,
+    Damage,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Floater<'a> {
     pub x: i32,
     pub y: f32,
     pub text: &'a str,
     pub alpha: f32,
+    pub tone: Tone,
+    pub large: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Struck {
+    Unit(u8),
+    Vehicle(u8),
+}
+
+#[derive(Clone, Copy)]
+struct Damage {
+    target: Struck,
+    total: i32,
+}
+
+struct Recoil {
+    vehicle: u8,
+    age: f32,
 }
 
 struct Announcement {
@@ -72,6 +295,7 @@ struct Announcement {
     y: i32,
     text: String,
     age: f32,
+    damage: Option<Damage>,
 }
 
 pub struct Effects {
@@ -80,8 +304,12 @@ pub struct Effects {
     shake_amplitude: f32,
     shake_age: f32,
     rays: Vec<Ray>,
+    arrivals: Vec<Arrival>,
     flash_age: f32,
     rope_age: f32,
+    shells: Vec<Shell>,
+    pops: Vec<Pop>,
+    recoils: Vec<Recoil>,
 }
 
 impl Default for Effects {
@@ -98,8 +326,12 @@ impl Effects {
             shake_amplitude: 0.0,
             shake_age: SHAKE_SECONDS,
             rays: Vec::new(),
+            arrivals: Vec::new(),
             flash_age: FLASH_SECONDS,
             rope_age: ROPE_THROW_SECONDS,
+            shells: Vec::new(),
+            pops: Vec::new(),
+            recoils: Vec::new(),
         }
     }
 
@@ -114,7 +346,10 @@ impl Effects {
             radius,
             age: 0.0,
         });
-        let amplitude = (radius / 4) as f32;
+        self.jolt((radius / 4) as f32);
+    }
+
+    pub fn jolt(&mut self, amplitude: f32) {
         if amplitude >= self.shake_magnitude() {
             self.shake_amplitude = amplitude;
             self.shake_age = 0.0;
@@ -134,6 +369,28 @@ impl Effects {
                 alpha: 1.0 - ray.age / BEAM_SECONDS,
             })
             .collect()
+    }
+
+    pub fn teleport(&mut self, unit: Option<u8>, x: i32, y: i32, animated: bool) {
+        self.arrivals.push(Arrival {
+            unit,
+            x,
+            y,
+            animated,
+            age: 0.0,
+        });
+    }
+
+    pub fn materialising(&self, unit: u8) -> Option<f32> {
+        self.arrivals
+            .iter()
+            .rev()
+            .find(|arrival| arrival.animated && arrival.unit == Some(unit))
+            .map(|arrival| (arrival.progress() / WARP_FILL_SHARE).min(1.0))
+    }
+
+    pub fn warps(&self) -> impl Iterator<Item = Warp> + '_ {
+        self.arrivals.iter().map(Arrival::warp)
     }
 
     pub fn flash(&mut self) {
@@ -159,6 +416,52 @@ impl Effects {
             y,
             text,
             age: 0.0,
+            damage: None,
+        });
+    }
+
+    pub fn hurt(&mut self, unit: u8, x: i32, y: i32, amount: i32) {
+        self.show_damage(Struck::Unit(unit), x, y, amount);
+    }
+
+    pub fn hurt_vehicle(&mut self, vehicle: u8, x: i32, y: i32, amount: i32) {
+        self.show_damage(Struck::Vehicle(vehicle), x, y, amount);
+    }
+
+    pub fn recoil(&mut self, vehicle: u8) {
+        self.recoils.retain(|recoil| recoil.vehicle != vehicle);
+        self.recoils.push(Recoil { vehicle, age: 0.0 });
+    }
+
+    pub fn recoil_of(&self, vehicle: u8) -> f32 {
+        self.recoils
+            .iter()
+            .find(|recoil| recoil.vehicle == vehicle)
+            .map_or(0.0, |recoil| {
+                RECOIL_CELLS * (1.0 - recoil.age / RECOIL_SECONDS).max(0.0)
+            })
+    }
+
+    fn show_damage(&mut self, target: Struck, x: i32, y: i32, amount: i32) {
+        if amount <= 0 {
+            return;
+        }
+        let merged = self.announcements.iter().position(|announcement| {
+            announcement.age < DAMAGE_MERGE_SECONDS
+                && announcement
+                    .damage
+                    .is_some_and(|damage| damage.target == target)
+        });
+        let earlier = merged
+            .and_then(|index| self.announcements.remove(index).damage)
+            .map_or(0, |damage| damage.total);
+        let total = earlier.saturating_add(amount);
+        self.announcements.push(Announcement {
+            x,
+            y,
+            text: format!("-{total}"),
+            age: 0.0,
+            damage: Some(Damage { target, total }),
         });
     }
 
@@ -172,7 +475,68 @@ impl Effects {
                 y: announcement.y as f32 - FLOATER_RISE_CELLS * ease_out_cubic(progress),
                 text: &announcement.text,
                 alpha: 1.0 - fading,
+                tone: match announcement.damage {
+                    Some(_) => Tone::Damage,
+                    None => Tone::Gain,
+                },
+                large: announcement
+                    .damage
+                    .is_some_and(|damage| damage.total >= LARGE_DAMAGE),
             }
+        })
+    }
+
+    pub fn raise_bubble(&mut self, unit: u8) {
+        self.shells.retain(|shell| shell.unit != unit);
+        self.shells.push(Shell {
+            unit,
+            age: 0.0,
+            struck: BUBBLE_FLASH_SECONDS,
+        });
+    }
+
+    pub fn strike_bubble(&mut self, unit: u8) {
+        match self.shells.iter_mut().find(|shell| shell.unit == unit) {
+            Some(shell) => shell.struck = 0.0,
+            None => self.shells.push(Shell {
+                unit,
+                age: BUBBLE_FORM_SECONDS,
+                struck: 0.0,
+            }),
+        }
+    }
+
+    pub fn pop_bubble(&mut self, unit: u8, x: i32, y: i32) {
+        self.shells.retain(|shell| shell.unit != unit);
+        self.pops.push(Pop { x, y, age: 0.0 });
+    }
+
+    pub fn bubble(&self, unit: u8) -> BubbleLook {
+        let Some(shell) = self.shells.iter().find(|shell| shell.unit == unit) else {
+            return BubbleLook::STILL;
+        };
+        let formed = (shell.age / BUBBLE_FORM_SECONDS).clamp(0.0, 1.0);
+        let flash = 1.0 - (shell.struck / BUBBLE_FLASH_SECONDS).clamp(0.0, 1.0);
+        BubbleLook {
+            radius: BUBBLE_RADIUS * ease_out_cubic(formed),
+            flash,
+            ripple: BUBBLE_RIPPLE_CELLS * flash,
+            wave: BUBBLE_RIPPLE_SPEED * shell.struck,
+        }
+    }
+
+    pub fn drops(&self) -> impl Iterator<Item = Drop> + '_ {
+        self.pops.iter().flat_map(|pop| {
+            let progress = (pop.age / BUBBLE_POP_SECONDS).clamp(0.0, 1.0);
+            let reach = BUBBLE_RADIUS * (1.0 + POP_SPREAD * ease_out_cubic(progress));
+            (0..POP_DROPS).map(move |index| {
+                let angle = TAU * index as f32 / POP_DROPS as f32;
+                Drop {
+                    x: pop.x as f32 + reach * angle.cos(),
+                    y: pop.y as f32 + reach * angle.sin() + POP_FALL_CELLS * progress * progress,
+                    alpha: 1.0 - progress,
+                }
+            })
         })
     }
 
@@ -190,6 +554,10 @@ impl Effects {
             burst.age += dt;
         }
         self.bursts.retain(|burst| burst.age < RING_SECONDS);
+        for recoil in &mut self.recoils {
+            recoil.age += dt;
+        }
+        self.recoils.retain(|recoil| recoil.age < RECOIL_SECONDS);
         for announcement in &mut self.announcements {
             announcement.age += dt;
         }
@@ -200,8 +568,23 @@ impl Effects {
             ray.age += dt;
         }
         self.rays.retain(|ray| ray.age < BEAM_SECONDS);
+        for arrival in &mut self.arrivals {
+            arrival.age += dt;
+        }
+        self.arrivals
+            .retain(|arrival| arrival.age < arrival.lifetime());
         self.flash_age = (self.flash_age + dt).min(FLASH_SECONDS);
         self.rope_age = (self.rope_age + dt).min(ROPE_THROW_SECONDS);
+        for shell in &mut self.shells {
+            shell.age += dt;
+            shell.struck += dt;
+        }
+        self.shells
+            .retain(|shell| shell.age < BUBBLE_FORM_SECONDS || shell.struck < BUBBLE_FLASH_SECONDS);
+        for pop in &mut self.pops {
+            pop.age += dt;
+        }
+        self.pops.retain(|pop| pop.age < BUBBLE_POP_SECONDS);
     }
 
     pub fn rings(&self) -> Vec<Ring> {
@@ -400,6 +783,80 @@ mod tests {
         }
     }
 
+    fn column(effects: &Effects) -> (f32, Vec<f32>, f32) {
+        let Some(Warp::Beam {
+            width,
+            rings,
+            alpha,
+            ..
+        }) = effects.warps().next()
+        else {
+            panic!("no column");
+        };
+        let lifts = rings.iter().flatten().map(|ring| ring.lift).collect();
+        (width, lifts, alpha)
+    }
+
+    #[test]
+    fn the_teleport_column_is_wide_then_narrows_over_seven_tenths_of_a_second() {
+        for rate in [30, 60, 144] {
+            let mut effects = Effects::new();
+            effects.teleport(Some(2), 4, 40, true);
+            let (first, _, alpha) = column(&effects);
+            assert!(first >= (sf_game::UNIT_WIDTH + 4) as f32, "{rate}");
+            assert_eq!(alpha, 1.0, "{rate}");
+            run(&mut effects, 0.35, rate);
+            let (middle, _, _) = column(&effects);
+            assert!(middle < first, "{rate}");
+            run(&mut effects, 0.25, rate);
+            assert_eq!(effects.warps().count(), 1, "{rate}");
+            run(&mut effects, 0.15, rate);
+            assert_eq!(effects.warps().count(), 0, "{rate}");
+        }
+    }
+
+    #[test]
+    fn rings_climb_the_teleport_column_one_after_the_other() {
+        let mut effects = Effects::new();
+        effects.teleport(Some(2), 4, 40, true);
+        run(&mut effects, 0.1, 60);
+        let early = column(&effects).1;
+        run(&mut effects, 0.2, 60);
+        let later = column(&effects).1;
+        assert!((1..later.len() + 1).contains(&early.len()), "{early:?}");
+        assert!((2..=3).contains(&later.len()), "{later:?}");
+        assert!(later[0] > early[0], "{early:?} {later:?}");
+        assert!(later.windows(2).all(|pair| pair[0] > pair[1]), "{later:?}");
+    }
+
+    #[test]
+    fn the_arriving_unit_fills_from_the_feet_up() {
+        let mut effects = Effects::new();
+        effects.teleport(Some(2), 4, 40, true);
+        assert_eq!(effects.materialising(2), Some(0.0));
+        assert_eq!(effects.materialising(3), None);
+        run(&mut effects, 0.3, 60);
+        let half = effects.materialising(2).unwrap_or(0.0);
+        assert!(half > 0.2 && half < 0.9, "{half}");
+        run(&mut effects, 0.3, 60);
+        assert_eq!(effects.materialising(2), Some(1.0));
+        run(&mut effects, 0.15, 60);
+        assert_eq!(effects.materialising(2), None);
+    }
+
+    #[test]
+    fn without_animations_a_teleport_is_a_single_blip() {
+        let mut effects = Effects::new();
+        effects.teleport(Some(2), 4, 40, false);
+        assert_eq!(effects.materialising(2), None);
+        assert!(matches!(
+            effects.warps().next(),
+            Some(Warp::Blip { x: 4, y: 40, .. })
+        ));
+        run(&mut effects, BLIP_SECONDS + 0.05, 60);
+        assert_eq!(effects.warps().count(), 0);
+    }
+
     #[test]
     fn the_flash_is_softer_without_shake() {
         let mut effects = Effects::new();
@@ -445,5 +902,173 @@ mod tests {
         assert!((effects.rope_progress() - 0.5).abs() < 1e-4);
         run(&mut effects, 5.0 / 60.0, 60);
         assert_eq!(effects.rope_progress(), 1.0);
+    }
+
+    #[test]
+    fn damage_shows_as_a_negative_number() {
+        let mut effects = Effects::new();
+        effects.hurt(3, 10, 20, 45);
+        let floaters: Vec<_> = effects.floaters().collect();
+        assert_eq!(floaters.len(), 1);
+        let number = &floaters[0];
+        assert_eq!((number.x, number.y, number.text), (10, 20.0, "-45"));
+        assert_eq!((number.tone, number.large), (Tone::Damage, true));
+    }
+
+    #[test]
+    fn close_hits_on_one_unit_add_up() {
+        let mut effects = Effects::new();
+        effects.hurt(1, 10, 20, 5);
+        run(&mut effects, 0.3, 100);
+        effects.hurt(1, 14, 22, 7);
+        let floaters: Vec<_> = effects.floaters().collect();
+        assert_eq!(floaters.len(), 1);
+        let number = &floaters[0];
+        assert_eq!((number.x, number.y, number.text), (14, 22.0, "-12"));
+        assert_eq!((number.alpha, number.large), (1.0, false));
+    }
+
+    #[test]
+    fn added_hits_turn_large_at_the_threshold() {
+        let mut effects = Effects::new();
+        effects.hurt(1, 0, 0, LARGE_DAMAGE - 1);
+        assert!(!effects.floaters().next().expect("floater").large);
+        effects.hurt(1, 0, 0, 1);
+        assert!(effects.floaters().next().expect("floater").large);
+    }
+
+    #[test]
+    fn hits_on_two_units_stay_apart() {
+        let mut effects = Effects::new();
+        effects.hurt(1, 10, 20, 5);
+        effects.hurt(2, 30, 20, 7);
+        let texts: Vec<_> = effects.floaters().map(|floater| floater.text).collect();
+        assert_eq!(texts, ["-5", "-7"]);
+    }
+
+    #[test]
+    fn a_late_hit_starts_a_new_number() {
+        let mut effects = Effects::new();
+        effects.hurt(1, 10, 20, 5);
+        run(&mut effects, 0.7, 100);
+        effects.hurt(1, 10, 20, 7);
+        let texts: Vec<_> = effects.floaters().map(|floater| floater.text).collect();
+        assert_eq!(texts, ["-5", "-7"]);
+    }
+
+    #[test]
+    fn no_number_without_damage() {
+        let mut effects = Effects::new();
+        effects.hurt(1, 10, 20, 0);
+        effects.hurt(1, 10, 20, -4);
+        assert_eq!(effects.floaters().count(), 0);
+    }
+
+    #[test]
+    fn vehicle_damage_reads_like_unit_damage_but_stays_apart() {
+        let mut effects = Effects::new();
+        effects.hurt(0, 10, 10, 5);
+        effects.hurt_vehicle(0, 20, 10, 22);
+        effects.hurt_vehicle(0, 20, 10, 22);
+        let shown: Vec<(&str, Tone, bool)> = effects
+            .floaters()
+            .map(|floater| (floater.text, floater.tone, floater.large))
+            .collect();
+        assert_eq!(
+            shown,
+            [("-5", Tone::Damage, false), ("-44", Tone::Damage, true)]
+        );
+    }
+
+    #[test]
+    fn a_fired_tank_recoils_two_cells_then_settles() {
+        let mut effects = Effects::new();
+        assert_eq!(effects.recoil_of(1), 0.0);
+        effects.recoil(1);
+        assert_eq!(effects.recoil_of(1), RECOIL_CELLS);
+        assert_eq!(effects.recoil_of(0), 0.0);
+        effects.advance(RECOIL_SECONDS / 2.0);
+        assert!(effects.recoil_of(1) > 0.0 && effects.recoil_of(1) < RECOIL_CELLS);
+        effects.advance(RECOIL_SECONDS);
+        assert_eq!(effects.recoil_of(1), 0.0);
+    }
+
+    #[test]
+    fn picked_crates_keep_the_gain_tone() {
+        let mut effects = Effects::new();
+        effects.announce(4, 40, "+25 PV".to_string());
+        let floater = effects.floaters().next().expect("floater");
+        assert_eq!((floater.tone, floater.large), (Tone::Gain, false));
+    }
+
+    fn width(look: BubbleLook) -> i32 {
+        let columns: Vec<i32> = look.cells(0.0).map(|((dx, _), _)| dx).collect();
+        columns
+            .iter()
+            .max()
+            .zip(columns.iter().min())
+            .map_or(0, |(last, first)| last - first + 1)
+    }
+
+    #[test]
+    fn a_bubble_forms_in_a_quarter_second_to_seventeen_cells() {
+        let mut effects = Effects::new();
+        effects.raise_bubble(0);
+        assert!(width(effects.bubble(0)) <= 1);
+        run(&mut effects, 0.1, 100);
+        assert!((2..17).contains(&width(effects.bubble(0))));
+        run(&mut effects, 0.16, 100);
+        assert_eq!(effects.bubble(0), BubbleLook::STILL);
+        assert_eq!(width(effects.bubble(0)), 17);
+    }
+
+    #[test]
+    fn a_bubble_has_a_one_cell_edge_around_a_veil_and_a_turning_glint() {
+        let row: Vec<Shade> = BubbleLook::STILL
+            .cells(0.75)
+            .filter(|((_, dy), _)| *dy == 0)
+            .map(|(_, shade)| shade)
+            .collect();
+        assert_eq!(row.first(), Some(&Shade::Edge));
+        assert_eq!(row.last(), Some(&Shade::Edge));
+        assert_eq!(row[1], Shade::Veil);
+        let glints = |seconds| {
+            BubbleLook::STILL
+                .cells(seconds)
+                .filter(|(_, shade)| *shade == Shade::Glint)
+                .map(|(cell, _)| cell)
+                .collect::<Vec<_>>()
+        };
+        assert!(!glints(0.0).is_empty());
+        assert_ne!(glints(0.0), glints(1.5));
+    }
+
+    #[test]
+    fn a_struck_bubble_flashes_and_ripples_then_settles() {
+        let mut effects = Effects::new();
+        effects.strike_bubble(3);
+        assert_eq!(effects.bubble(3).flash, 1.0);
+        assert!(effects.bubble(3).ripple > 0.0);
+        assert_eq!(effects.bubble(2), BubbleLook::STILL);
+        run(&mut effects, 0.4, 100);
+        assert_eq!(effects.bubble(3), BubbleLook::STILL);
+    }
+
+    #[test]
+    fn a_fading_bubble_bursts_into_drops_that_vanish() {
+        let mut effects = Effects::new();
+        effects.pop_bubble(0, 40, 40);
+        assert_eq!(effects.drops().count(), 12);
+        run(&mut effects, 0.6, 100);
+        assert_eq!(effects.drops().count(), 0);
+    }
+
+    #[test]
+    fn a_wreck_jolts_the_screen_without_weakening_a_bigger_shake() {
+        let mut effects = Effects::new();
+        effects.jolt(WRECK_SHAKE);
+        assert_eq!(effects.shake_magnitude(), WRECK_SHAKE);
+        effects.jolt(1.0);
+        assert_eq!(effects.shake_magnitude(), WRECK_SHAKE);
     }
 }

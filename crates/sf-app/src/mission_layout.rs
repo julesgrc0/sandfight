@@ -506,6 +506,40 @@ pub fn hint_chips(zone: &Rect, scale: i32, sizes: &[ChipSize]) -> Vec<HintChip> 
     chips
 }
 
+pub fn hatch_chip(
+    zone: &Rect,
+    scale: i32,
+    size: ChipSize,
+    bodies: &[Rect],
+    raised_top: i32,
+    buttons: &[Rect],
+) -> Vec<HintChip> {
+    let sizes = [size];
+    let low = hint_chips(zone, scale, &sizes);
+    let hides = |chip: &HintChip| bodies.iter().any(|body| chip.frame.intersects(body));
+    if !low.iter().any(hides) {
+        return low;
+    }
+    let raised = |top: i32| {
+        let band = Rect {
+            y: top,
+            h: low[0].frame.h,
+            ..*zone
+        };
+        hint_chips(&band, scale, &sizes)
+    };
+    let mut ordered = buttons.to_vec();
+    ordered.sort_by_key(|button| button.y);
+    let top = ordered.iter().fold(raised_top, |top, button| {
+        if raised(top)[0].frame.intersects(button) {
+            button.y + button.h + CHIP_GAP * scale
+        } else {
+            top
+        }
+    });
+    raised(top)
+}
+
 fn chip(size: &ChipSize, (x, y): (i32, i32), inner: i32, scale: i32) -> HintChip {
     let top = y + CHIP_PAD * scale;
     let tall = CAP * scale;
@@ -685,6 +719,53 @@ mod tests {
             measured,
             pausable: true,
         }
+    }
+
+    fn hatch(bodies: &[Rect], buttons: &[Rect]) -> Rect {
+        let zone = Rect {
+            x: 0,
+            y: 50,
+            w: 640,
+            h: 270,
+        };
+        let size = ChipSize {
+            caps: vec![16],
+            label: (40, 8),
+        };
+        hatch_chip(&zone, 1, size, bodies, 52, buttons)[0].frame
+    }
+
+    #[test]
+    fn the_hatch_help_stays_at_the_bottom_while_it_hides_nothing() {
+        let free = hatch(&[], &[]);
+        assert_eq!(free.y + free.h, 320);
+        let aside = Rect {
+            x: 0,
+            y: 290,
+            w: 40,
+            h: 40,
+        };
+        assert_eq!(hatch(&[aside], &[]), free);
+    }
+
+    #[test]
+    fn the_hatch_help_climbs_under_the_health_bars_when_it_would_hide_a_body() {
+        let free = hatch(&[], &[]);
+        let body = Rect {
+            x: free.x + 4,
+            y: free.y + 4,
+            w: 8,
+            h: 8,
+        };
+        let raised = hatch(&[body], &[]);
+        assert_eq!((raised.x, raised.y), (free.x, 52));
+        let button = Rect {
+            x: raised.x,
+            y: 51,
+            w: 30,
+            h: 25,
+        };
+        assert_eq!(hatch(&[body], &[button]).y, button.y + button.h + CHIP_GAP);
     }
 
     #[test]

@@ -20,13 +20,13 @@ fn sample_lobby() -> Message {
                 peer: 0,
                 index: 0,
                 name: "Hôte".to_string(),
-                skin: [0, 0, 0, 0],
+                skin: [0, 0, 0, 0, 0],
             },
             LobbyPlayer {
                 peer: 3,
                 index: 1,
                 name: "Zoé".to_string(),
-                skin: [3, 2, 1, 4],
+                skin: [3, 2, 1, 4, 5],
             },
         ],
     }
@@ -37,9 +37,11 @@ fn one_of_each() -> Vec<Message> {
         Message::Hello {
             version: PROTOCOL_VERSION,
             name: "Zoé".to_string(),
-            skin: [3, 2, 1, 4],
+            skin: [3, 2, 1, 4, 5],
         },
-        Message::SetSkin { skin: [7, 7, 4, 5] },
+        Message::SetSkin {
+            skin: [7, 7, 4, 5, 2],
+        },
         Message::Welcome { index: 2 },
         Message::Reject(RejectReason::Full),
         Message::Reject(RejectReason::BadVersion),
@@ -120,7 +122,7 @@ fn the_first_messages_keep_their_place() {
         first(Message::Hello {
             version: PROTOCOL_VERSION,
             name: "Zoé".to_string(),
-            skin: [0; 4],
+            skin: [0; 5],
         }),
         0
     );

@@ -1,19 +1,22 @@
 use crate::arsenal::{
-    fist_targets, rifle_ray, teleport_rect, wall_cells, wall_line, xray_end, xray_targets,
+    fist_reach, fist_targets, rifle_ray_among, teleport_rect, wall_cells, wall_line, xray_end,
+    xray_targets,
 };
 use crate::drill::Drill;
 use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, apply_explosion, damage_units};
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::input::{Buttons, Command, TickInput};
+use crate::map_options::Landform;
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
-use crate::projectile::{Projectile, ProjectileStep, step_projectile};
+use crate::path::line_walk;
+use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile_among};
 use crate::rope::Rope;
 use crate::scene::MapScene;
 use crate::season::Season;
 use crate::settings::{GameSettings, TerrainMode};
-use crate::spawn::drop_positions;
+use crate::spawn::{drop_positions, drop_positions_by_island, drop_positions_on_drawn};
 use crate::time_split::TimeSplit;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
@@ -25,6 +28,7 @@ use crate::tuning::{
     SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
+use crate::vehicle::Vehicle;
 use crate::walker::Walker;
 use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
@@ -94,6 +98,9 @@ pub struct Game {
     pub(crate) season: Option<Season>,
     pub(crate) flyovers: Vec<Flyover>,
     pub(crate) walkers: Vec<Walker>,
+    pub(crate) vehicles: Vec<Vehicle>,
+    pub(crate) boarded: bool,
+    pub(crate) left: bool,
     pub(crate) time_split: Option<TimeSplit>,
     #[serde(skip)]
     pub(crate) scene: MapScene,
@@ -128,7 +135,7 @@ pub(crate) fn launch_projectile(
         vel: direction.scale(speed),
         age: 0,
         fuse,
-        shard: false,
+        load: Load::Weapon,
     }
 }
 
@@ -140,7 +147,7 @@ pub(crate) fn shards(owner: u8, at: IVec2) -> impl Iterator<Item = Projectile> {
         vel: FxVec2::new(Fx::from_ratio(x, 100), Fx::from_ratio(y, 100)),
         age: 0,
         fuse: None,
-        shard: true,
+        load: Load::Shard,
     })
 }
 
@@ -164,7 +171,7 @@ impl Game {
         let settings = settings.sanitized();
         let player_count = player_count.clamp(2, usize::from(settings.max_players));
         let map_snapshot = map.snapshot();
-        let ammo = vec![settings.ammo; player_count * usize::from(settings.units_per_player)];
+        let ammo = vec![settings.stock(); player_count * usize::from(settings.units_per_player)];
         let mut game = Game {
             player_count,
             world: map.clone(),
@@ -205,6 +212,9 @@ impl Game {
             season: None,
             flyovers: Vec::new(),
             walkers: Vec::new(),
+            vehicles: Vec::new(),
+            boarded: false,
+            left: false,
             time_split: None,
             scene: MapScene::scan(map, map.seed()),
             settings,
@@ -231,7 +241,14 @@ impl Game {
             let mut part = sf_profile::phase(Name::Units);
             self.run_phase_input(input);
             self.step_flyovers();
-            self.step_units(input.buttons);
+            self.step_arrivals();
+            let walking = if self.use_hatch(input.buttons) {
+                input.buttons.difference(Buttons::BACKFLIP)
+            } else {
+                input.buttons
+            };
+            self.step_units(walking);
+            self.step_vehicles(walking);
             self.step_drill(input.buttons);
             self.step_ropes(input.buttons);
             self.step_walkers();
@@ -243,6 +260,7 @@ impl Game {
         self.step_seasons_in_turn();
         self.stamp_units();
         self.step_world();
+        self.wreck_vehicles();
         self.drop_broken_holds();
         self.advance_phase();
         self.open_time_split();
@@ -315,6 +333,10 @@ impl Game {
             .map_or(0, |table| table[weapon.index()])
     }
 
+    pub fn shot_fired(&self) -> bool {
+        self.shot_fired
+    }
+
     pub fn charging(&self) -> bool {
         self.charging
     }
@@ -382,7 +404,11 @@ impl Game {
     pub(crate) fn enter_resolve(&mut self) {
         self.release_rope();
         self.stop_drill();
-        let extra = self.strike_ticks_left().max(self.walker_ticks_left());
+        self.end_flights();
+        let extra = self
+            .strike_ticks_left()
+            .max(self.walker_ticks_left())
+            .max(self.landing_ticks_left());
         let limit = RESOLVE_MAX_TICKS + extra;
         self.enter(Phase::Resolve, limit);
     }
@@ -446,7 +472,12 @@ impl Game {
 
     pub(crate) fn select_weapon(&mut self, weapon: WeaponKind, buttons: Buttons) {
         let unit = self.active_unit.unwrap_or(0);
-        if self.ammo(unit, weapon) == 0 || buttons.contains(Buttons::FIRE) || self.shot_fired {
+        if self.vehicle_of(unit).is_some()
+            || !self.settings.allows(weapon)
+            || self.ammo(unit, weapon) == 0
+            || buttons.contains(Buttons::FIRE)
+            || self.shot_fired
+        {
             return;
         }
         self.selected_weapon = weapon;
@@ -466,6 +497,10 @@ impl Game {
         let Some(index) = self.active_unit.map(usize::from) else {
             return;
         };
+        if self.units[index].motion == Motion::Driving {
+            self.run_vehicle_input(index, buttons);
+            return;
+        }
         self.aim(index, buttons);
         if self.selected_weapon.spec().aiming.charges() {
             self.charge_and_fire(index, buttons);
@@ -490,6 +525,7 @@ impl Game {
             Behavior::Grapple => self.throw_hook(index),
             Behavior::Mine => self.lay_mine(index),
             Behavior::TimePill => self.swallow_time_pill(index),
+            Behavior::Shield => self.raise_bubble(index),
             Behavior::Teleport => {
                 if let Some(target) = target {
                     self.teleport(index, target);
@@ -512,9 +548,10 @@ impl Game {
     fn fire_rifle(&mut self, index: usize) {
         let unit = &self.units[index];
         let spec = self.selected_weapon.spec();
-        let hit = rifle_ray(
+        let hit = rifle_ray_among(
             &self.world,
             &self.units,
+            &self.vehicles,
             unit.id,
             unit.center(),
             aim_direction(unit),
@@ -539,19 +576,12 @@ impl Game {
             to,
         });
         for target in xray_targets(&self.units, shooter, from, to) {
-            let unit = &mut self.units[target];
-            let id = unit.id;
-            unit.last_attacker = by;
-            let died = unit.apply_damage(spec.damage);
-            self.events.push(GameEvent::UnitDamaged {
-                unit: id,
-                amount: spec.damage,
-                by,
-            });
-            if died {
-                self.events.push(GameEvent::UnitDied { unit: id, by });
-            }
+            self.strike(target, spec.damage, by);
         }
+        let ray: Vec<IVec2> = line_walk(from, to).collect();
+        self.strike_vehicles(spec.damage, |rect| {
+            ray.iter().any(|cell| rect.contains(cell.x, cell.y))
+        });
         self.finish_shot(index, self.selected_weapon);
     }
 
@@ -559,22 +589,34 @@ impl Game {
         let spec = self.selected_weapon.spec();
         let sign = self.units[index].facing.sign();
         let by = Some(self.units[index].id);
+        let reach = fist_reach(&self.units[index]);
+        self.strike_vehicles(spec.damage, |rect| !rect.intersect(&reach).is_empty());
         for target in fist_targets(&self.units, &self.units[index]) {
-            let unit = &mut self.units[target];
-            let id = unit.id;
-            unit.last_attacker = by;
-            let died = unit.apply_damage(spec.damage);
-            unit.knock(FxVec2::new(spec.knockback * sign, -FIST_LIFT));
-            self.events.push(GameEvent::UnitDamaged {
-                unit: id,
-                amount: spec.damage,
-                by,
-            });
-            if died {
-                self.events.push(GameEvent::UnitDied { unit: id, by });
+            if self.strike(target, spec.damage, by) {
+                self.units[target].knock(FxVec2::new(spec.knockback * sign, -FIST_LIFT));
             }
         }
         self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn strike(&mut self, target: usize, amount: i32, by: Option<u8>) -> bool {
+        let unit = &mut self.units[target];
+        let id = unit.id;
+        if unit.shielded {
+            self.events.push(GameEvent::ShieldHit { unit: id });
+            return false;
+        }
+        unit.last_attacker = by;
+        let died = unit.apply_damage(amount);
+        self.events.push(GameEvent::UnitDamaged {
+            unit: id,
+            amount,
+            by,
+        });
+        if died {
+            self.events.push(GameEvent::UnitDied { unit: id, by });
+        }
+        true
     }
 
     fn build_wall(&mut self, index: usize) {
@@ -648,7 +690,7 @@ impl Game {
             vel: FxVec2::ZERO,
             age: 0,
             fuse: Some(DYNAMITE_FUSE_TICKS),
-            shard: false,
+            load: Load::Weapon,
         });
         self.finish_shot(index, self.selected_weapon);
     }
@@ -778,7 +820,14 @@ impl Game {
     fn step_projectiles(&mut self) {
         let flying = std::mem::take(&mut self.projectiles);
         for mut projectile in flying {
-            let outcome = step_projectile(&mut projectile, &self.world, &self.units, self.wind);
+            let outcome = step_projectile_among(
+                &mut projectile,
+                &self.world,
+                &self.units,
+                &self.vehicles,
+                &self.walkers,
+                self.wind,
+            );
             match outcome {
                 ProjectileStep::Flying => self.projectiles.push(projectile),
                 ProjectileStep::Lost => self.events.push(GameEvent::ProjectileLost),
@@ -807,22 +856,34 @@ impl Game {
         self.hurt_walkers(at, radius, damage, knockback, by);
         self.world.drain_events();
         self.report_explosion(at, radius, &outcome, by);
+        self.hurt_vehicles(at, radius, damage);
     }
 
     fn detonate(&mut self, projectile: &Projectile, at: IVec2) {
         let weapon = projectile.weapon;
         let spec = weapon.spec();
         let by = Some(projectile.owner);
-        if projectile.shard {
-            self.explode_at(at, SHARD_RADIUS, SHARD_DAMAGE, SHARD_KNOCKBACK, by);
-            return;
+        match projectile.load {
+            Load::Weapon => {}
+            Load::Shard => {
+                self.explode_at(at, SHARD_RADIUS, SHARD_DAMAGE, SHARD_KNOCKBACK, by);
+                return;
+            }
+            Load::Shell => {
+                self.detonate_shell(at, by);
+                return;
+            }
+            Load::Bullet => {
+                self.detonate_bullet(at, projectile.owner);
+                return;
+            }
         }
         if let Behavior::Payload(material) = weapon.behavior() {
             self.world.spawn_blob(at.x, at.y, spec.radius, material);
             for unit in self
                 .units
                 .iter_mut()
-                .filter(|unit| unit.alive && unit.motion != Motion::Aboard)
+                .filter(|unit| unit.alive && unit.exposed())
             {
                 if unit.rect().expand(spec.radius).contains(at.x, at.y) {
                     unit.last_attacker = Some(projectile.owner);
@@ -866,7 +927,8 @@ impl Game {
     fn kill_direct_hits(&mut self, at: IVec2, by: Option<u8>) {
         for unit in self.units.iter_mut().filter(|unit| {
             unit.alive
-                && unit.motion != Motion::Aboard
+                && !unit.shielded
+                && unit.exposed()
                 && unit.rect().expand(1).contains(at.x, at.y)
         }) {
             let amount = unit.hp;
@@ -886,7 +948,7 @@ impl Game {
         self.projectiles.extend(shards(owner, at));
     }
 
-    fn report_explosion(
+    pub(crate) fn report_explosion(
         &mut self,
         at: IVec2,
         radius: i32,
@@ -899,6 +961,9 @@ impl Game {
             y: at.y,
             radius,
         });
+        for &unit in &outcome.blocked {
+            self.events.push(GameEvent::ShieldHit { unit });
+        }
         for &(unit, amount) in &outcome.hits {
             self.events
                 .push(GameEvent::UnitDamaged { unit, amount, by });
@@ -913,9 +978,12 @@ impl Game {
             .units
             .iter()
             .chain(self.walkers.iter().map(|walker| &walker.body))
-            .filter(|unit| unit.alive && unit.motion != Motion::Aboard)
+            .filter(|unit| unit.alive && unit.exposed())
         {
             self.world.stamp_body(unit.rect());
+        }
+        for vehicle in &self.vehicles {
+            self.world.stamp_body(vehicle.rect());
         }
     }
 
@@ -951,6 +1019,7 @@ impl Game {
             let outcome = damage_units(&mut self.units, at, radius, damage, knockback, by);
             self.hurt_walkers(at, radius, damage, knockback, by);
             self.report_explosion(at, radius, &outcome, by);
+            self.hurt_vehicles(at, radius, damage);
         }
     }
 
@@ -962,7 +1031,7 @@ impl Game {
                 self.enter(Phase::Drop, DROP_MAX_TICKS);
             }
             Phase::Drop if expired => {
-                self.release_aboard_units();
+                self.land_everyone();
                 self.start_turn();
             }
             Phase::Drop if self.all_grounded() => self.start_turn(),
@@ -981,7 +1050,7 @@ impl Game {
         self.units
             .iter()
             .filter(|unit| unit.alive)
-            .all(|unit| unit.motion == Motion::Grounded)
+            .all(|unit| matches!(unit.motion, Motion::Grounded | Motion::Driving))
     }
 
     fn active_unit_dead(&self) -> bool {
@@ -998,6 +1067,7 @@ impl Game {
             && self.mines.iter().all(|mine| mine.fuse.is_none())
             && self.crates.iter().all(|supply| supply.grounded)
             && self.all_grounded()
+            && self.vehicles_at_rest()
     }
 
     fn has_living_unit(&self, player: usize) -> bool {
@@ -1015,8 +1085,9 @@ impl Game {
     fn create_units(&mut self) {
         let per_player = usize::from(self.settings.units_per_player);
         let total = self.player_count * per_player;
-        let random = if self.spawns.len() < total {
-            drop_positions(&self.world, total, &mut self.rng)
+        let underground = self.settings.is_underground();
+        let random = if !underground && self.spawns.len() < total {
+            self.random_drops(total, per_player)
         } else {
             Vec::new()
         };
@@ -1032,8 +1103,22 @@ impl Game {
             unit.motion = Motion::Aboard;
             self.units.push(unit);
         }
+        if underground {
+            return;
+        }
         let cargo = (0..total).map(|id| Cargo::Unit(id as u8)).collect();
         self.launch_flyover(FlyoverKind::Transport, self.round % 2 == 1, cargo);
+    }
+
+    fn random_drops(&mut self, total: usize, per_player: usize) -> Vec<IVec2> {
+        if self.settings.terrain == TerrainMode::Drawn {
+            drop_positions_on_drawn(&self.world, total, &mut self.rng)
+        } else if self.settings.map.landform == Landform::Twins {
+            let sides = (0..total).map(|id| (id / per_player + id % per_player).is_multiple_of(2));
+            drop_positions_by_island(&self.world, sides, &mut self.rng)
+        } else {
+            drop_positions(&self.world, total, &mut self.rng)
+        }
     }
 
     pub(crate) fn start_turn(&mut self) {
@@ -1050,6 +1135,7 @@ impl Game {
         self.last_slots[player] = Some(unit % self.settings.units_per_player);
         self.active_player = Some(player as u8);
         self.active_unit = Some(unit);
+        self.fade_bubbles(player as u8);
         for unit in &mut self.units {
             unit.last_attacker = None;
         }
@@ -1061,9 +1147,12 @@ impl Game {
         } else {
             0
         };
-        let intro = self.drop_crate().map_or(TURN_INTRO_TICKS, |delay| {
-            delay.min(u64::from(SUPPLY_INTRO_TICKS)) as u32
-        });
+        let intro = self
+            .drop_vehicle()
+            .or_else(|| self.drop_crate())
+            .map_or(TURN_INTRO_TICKS, |delay| {
+                delay.min(u64::from(SUPPLY_INTRO_TICKS)) as u32
+            });
         self.update_season(self.turns_played);
         self.turns_played += 1;
         self.rise_lava();
@@ -1071,6 +1160,9 @@ impl Game {
         self.charging = false;
         self.target = None;
         self.shot_fired = false;
+        self.boarded = false;
+        self.left = false;
+        self.release_barrels();
         self.shots_left = self.selected_weapon.spec().shots;
         self.fuse_seconds = DEFAULT_FUSE_SECONDS;
         self.enter(Phase::TurnIntro, intro.max(TURN_INTRO_TICKS));
@@ -1208,12 +1300,15 @@ impl Game {
         self.bury_crates(&buried);
         self.flyovers.clear();
         self.walkers.clear();
+        self.vehicles.clear();
+        self.boarded = false;
+        self.left = false;
         self.time_split = None;
         self.turns_played = 0;
         self.lava_level = 0;
         self.begin_season();
         let units = self.player_count * usize::from(self.settings.units_per_player);
-        self.ammo = vec![self.settings.ammo; units];
+        self.ammo = vec![self.settings.stock(); units];
         self.round += 1;
         self.wind = 0;
         self.last_player = None;
@@ -1234,6 +1329,7 @@ impl Game {
         if usize::from(player) >= self.player_count {
             return;
         }
+        self.fade_bubbles(player);
         for unit in self
             .units
             .iter_mut()
@@ -1246,6 +1342,7 @@ impl Game {
                 by: None,
             });
         }
+        self.release_dead_drivers();
         let turn_running = matches!(
             self.phase,
             Phase::TurnIntro | Phase::Action | Phase::Retreat
@@ -1407,7 +1504,7 @@ mod tests {
             vel: FxVec2::ZERO,
             age: 0,
             fuse: None,
-            shard: false,
+            load: Load::Weapon,
         };
         game.world.clear_bodies();
         game.detonate(&bomb, at);

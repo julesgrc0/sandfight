@@ -313,7 +313,7 @@ fn bot_respects_ammo_and_phases() {
 
 #[test]
 fn bot_matches_terminate() {
-    for players in 2..=4usize {
+    for players in 2..=8usize {
         let mut game = Game::new(bot_match_settings(2), players, &busy_small_map(), 11);
         let mut bots = bots_for(players, SEED);
         let finished = play_match(&mut game, &mut bots, |_, _| {});
@@ -326,6 +326,28 @@ fn bot_matches_terminate() {
             game.units().iter().map(|unit| unit.hp).collect::<Vec<_>>(),
             game.lava_level()
         );
+    }
+}
+
+#[test]
+fn thirty_two_units_land_on_a_small_map() {
+    let settings = GameSettings {
+        terrain: sf_game::TerrainMode::Generated,
+        map_size: MapSize::Small,
+        max_players: 8,
+        units_per_player: 4,
+        ..calm_settings()
+    };
+    let map = sf_game::mapgen::generate(&settings, 8, SEED);
+    let mut game = Game::new(settings, 8, &map, SEED);
+    to_phase(&mut game, Phase::TurnIntro);
+    assert_eq!(game.units().len(), 32);
+    for unit in game.units() {
+        assert!(unit.alive && unit.hp > 0, "{unit:?}");
+        let buried_in = game.world().count_in_rect(unit.rect(), |material| {
+            !matches!(material, sf_sim::Material::Empty | sf_sim::Material::Body)
+        });
+        assert_eq!(buried_in, 0, "{unit:?}");
     }
 }
 

@@ -3,6 +3,7 @@ use crate::game::Phase;
 use crate::objects::CrateKind;
 use crate::season::Season;
 use crate::time_split::TimeStage;
+use crate::vehicle::VehicleKind;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 use sf_core::IVec2;
@@ -130,5 +131,67 @@ pub enum GameEvent {
     },
     MatchOver {
         winner: Option<u8>,
+    },
+    Arrived {
+        unit: u8,
+    },
+    CrateArrived {
+        x: i32,
+        y: i32,
+        kind: CrateKind,
+    },
+    ShieldRaised {
+        unit: u8,
+    },
+    ShieldHit {
+        unit: u8,
+    },
+    ShieldFaded {
+        unit: u8,
+    },
+    VehicleDropped {
+        x: i32,
+        kind: VehicleKind,
+    },
+    VehicleEntered {
+        vehicle: u8,
+        unit: u8,
+    },
+    VehicleLeft {
+        vehicle: u8,
+        unit: u8,
+    },
+    UnitEjected {
+        vehicle: u8,
+        unit: u8,
+    },
+    VehicleFired {
+        vehicle: u8,
+        unit: u8,
+    },
+    VehicleDamaged {
+        vehicle: u8,
+        amount: i32,
+    },
+    VehicleDestroyed {
+        vehicle: u8,
+        x: i32,
+        y: i32,
+    },
+    FlightStarted {
+        vehicle: u8,
+        unit: u8,
+    },
+    FlightEnded {
+        vehicle: u8,
+    },
+    UnitCrushed {
+        vehicle: u8,
+        unit: u8,
+    },
+    Toppled {
+        x: i32,
+        y: i32,
+        cells: u32,
     },
 }

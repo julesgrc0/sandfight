@@ -101,11 +101,13 @@ fn useful_parts(needs: &PadNeeds) -> PadParts {
         .is_some_and(|motion| !matches!(motion, Motion::Aboard | Motion::Parachute));
     let drilling = needs.motion == Some(Motion::Drilling);
     let roped = needs.motion == Some(Motion::Roped);
+    let driving = needs.motion == Some(Motion::Driving);
     let aimed = matches!(spec.aiming, Aiming::Angle | Aiming::AngleAndPower);
     let loaded = needs.salvo_started || needs.has_ammo;
-    let can_fire = action && loaded && (spec.aiming != Aiming::Target || needs.target_set);
+    let can_fire =
+        action && (driving || (loaded && (spec.aiming != Aiming::Target || needs.target_set)));
     let confirms = moment.menu_open && (action || intro);
-    let can_switch = (action && !needs.salvo_started) || intro;
+    let can_switch = !driving && ((action && !needs.salvo_started) || intro);
     let (lowest, highest) = moment.zoom_range;
     let rules = [
         (PadPart::Dpad, acting && mobile),
@@ -122,10 +124,13 @@ fn useful_parts(needs: &PadNeeds) -> PadParts {
             PadPart::Button(PadControl::Triangle),
             can_switch || (turn && moment.menu_open),
         ),
-        (PadPart::Button(PadControl::L2), action && aimed),
+        (
+            PadPart::Button(PadControl::L2),
+            action && (aimed || driving),
+        ),
         (
             PadPart::Button(PadControl::Fuse),
-            (action || intro) && spec.uses_fuse,
+            (action || intro) && spec.uses_fuse && !driving,
         ),
         (PadPart::Button(PadControl::Options), true),
         (PadPart::Button(PadControl::Chat), moment.chat_available),
@@ -400,5 +405,21 @@ mod tests {
                 .all(|part| show.shown.contains(part) == (part != FUSE))
         );
         assert_eq!(show.idle, PadParts::default());
+    }
+
+    #[test]
+    fn aboard_the_pad_drives_and_fires_but_keeps_the_weapon_button_idle() {
+        let driving = PadNeeds {
+            target_set: false,
+            has_ammo: false,
+            ..needs(Phase::Action, WeaponKind::Airstrike, Motion::Driving)
+        };
+        let useful = useful_parts(&driving);
+        for part in [DPAD, FIRE, JUMP, FLIP, PRECISE] {
+            assert!(useful.contains(part), "{part:?}");
+        }
+        for part in [WEAPON, FUSE] {
+            assert!(!useful.contains(part), "{part:?}");
+        }
     }
 }

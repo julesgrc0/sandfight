@@ -43,7 +43,7 @@
 			</h1>
 			<p class="min-h-8 text-xl font-bold text-primary sm:text-2xl">{tagline}</p>
 			<p class="max-w-xl bg-base-100/70 px-3 py-2 text-xl sm:text-2xl">
-				Artillerie sur terrain de sable destructible. De 2 à 4 joueurs, en ligne ou contre des
+				Artillerie sur terrain de sable destructible. De 2 à 8 joueurs, en ligne ou contre des
 				bots.
 			</p>
 			<div class="flex flex-col gap-4 sm:flex-row">

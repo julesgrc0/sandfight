@@ -1,8 +1,9 @@
-use crate::map_options::MapOptions;
+use crate::map_options::{Landform, MapOptions};
 use crate::season::SeasonMode;
-use crate::tuning::{MAX_HP, SEA_MARGIN, TICKS_PER_SECOND};
-use crate::weapon::WeaponKind;
-use serde::{Deserialize, Serialize};
+use crate::tuning::{CAVERN_MARGIN, MAX_HP, SEA_MARGIN, TICKS_PER_SECOND};
+use crate::weapon::{Behavior, WeaponKind};
+use serde::de::Error;
+use serde::{Deserialize, Deserializer, Serialize};
 use sf_sim::Material;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -126,9 +127,12 @@ pub struct GameSettings {
     pub fall_damage: bool,
     pub rounds_to_win: u8,
     pub crates: CrateRate,
+    #[serde(default)]
+    pub vehicles: bool,
     pub build_budget: Option<u32>,
     pub sudden_death_turn: Option<u32>,
     pub materials: Vec<Material>,
+    #[serde(deserialize_with = "ammo_table")]
     pub ammo: [i8; WeaponKind::COUNT],
 }
 
@@ -138,6 +142,20 @@ fn default_materials() -> Vec<Material> {
 
 fn default_ammo() -> [i8; WeaponKind::COUNT] {
     WeaponKind::ALL.map(|weapon| weapon.spec().default_ammo)
+}
+
+fn ammo_table<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<[i8; WeaponKind::COUNT], D::Error> {
+    if !deserializer.is_human_readable() {
+        return Deserialize::deserialize(deserializer);
+    }
+    let listed = Vec::<i8>::deserialize(deserializer)?;
+    let mut ammo = default_ammo();
+    ammo.get_mut(..listed.len())
+        .ok_or_else(|| D::Error::invalid_length(listed.len(), &"one count per weapon"))?
+        .copy_from_slice(&listed);
+    Ok(ammo)
 }
 
 impl Default for GameSettings {
@@ -158,6 +176,7 @@ impl Default for GameSettings {
             fall_damage: true,
             rounds_to_win: 2,
             crates: CrateRate::Normal,
+            vehicles: false,
             build_budget: None,
             sudden_death_turn: Some(20),
             materials: default_materials(),
@@ -186,8 +205,8 @@ impl GameSettings {
             terrain: self.terrain,
             map: self.map,
             seasons: match self.terrain {
-                TerrainMode::Generated => self.seasons,
-                TerrainMode::Drawn => SeasonMode::Off,
+                TerrainMode::Generated if !self.is_underground() => self.seasons,
+                _ => SeasonMode::Off,
             },
             aim_guide: self.aim_guide,
             max_players: self.max_players.clamp(2, 8),
@@ -200,6 +219,7 @@ impl GameSettings {
             fall_damage: self.fall_damage,
             rounds_to_win: self.rounds_to_win.clamp(1, 9),
             crates: self.crates,
+            vehicles: self.vehicles,
             build_budget: self.build_budget.map(|budget| budget.clamp(50, 1_000_000)),
             sudden_death_turn: self.sudden_death_turn.map(|turn| turn.clamp(1, 999)),
             materials,
@@ -207,8 +227,28 @@ impl GameSettings {
         }
     }
 
+    pub fn is_underground(&self) -> bool {
+        self.terrain == TerrainMode::Generated && self.map.landform == Landform::Cavern
+    }
+
+    pub fn allows(&self, weapon: WeaponKind) -> bool {
+        !(self.is_underground()
+            && matches!(weapon.behavior(), Behavior::Airstrike | Behavior::Atomic))
+    }
+
+    pub(crate) fn stock(&self) -> [i8; WeaponKind::COUNT] {
+        WeaponKind::ALL.map(|weapon| {
+            if self.allows(weapon) {
+                self.ammo[weapon.index()]
+            } else {
+                0
+            }
+        })
+    }
+
     pub fn sea_margin(&self) -> i32 {
         match self.terrain {
+            TerrainMode::Generated if self.is_underground() => CAVERN_MARGIN,
             TerrainMode::Generated => SEA_MARGIN,
             TerrainMode::Drawn => 0,
         }

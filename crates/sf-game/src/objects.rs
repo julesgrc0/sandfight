@@ -1,12 +1,12 @@
 use crate::event::GameEvent;
 use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::Game;
-use crate::spawn::land_bounds;
+use crate::settings::TerrainMode;
+use crate::spawn::{dry_column, hall_spots, land_bounds};
 use crate::tuning::{
     CRATE_AMMO, CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
     MINE_FUSE_TICKS, MINE_TRIGGER_RADIUS,
 };
-use crate::unit::Motion;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 use sf_core::{IRect, IVec2};
@@ -89,18 +89,60 @@ impl Game {
             return None;
         }
         let kind = self.draw_crate_kind();
-        let (first, last) = self.play_bounds();
-        let (lowest, highest) = land_bounds(
-            &self.world,
-            first + CRATE_MARGIN,
-            last - CRATE_MARGIN - CRATE_SIZE,
-        );
-        let x = self.rng.range_i32(lowest, highest);
+        if self.settings.is_underground() {
+            self.teleport_crate(kind);
+            return None;
+        }
+        let x = self.supply_column(CRATE_MARGIN, CRATE_SIZE);
         self.launch_from_nearest_edge(FlyoverKind::Supply, vec![Cargo::Crate { kind, x }]);
         let width = self.world.width();
         self.flyovers
             .last()
             .map(|plane| plane.release_tick(width, x + CRATE_SIZE / 2) - plane.started)
+    }
+
+    pub(crate) fn supply_column(&mut self, margin: i32, width: i32) -> i32 {
+        let (first, last) = self.play_bounds();
+        let (lowest, highest) = land_bounds(&self.world, first + margin, last - margin - width);
+        if self.settings.terrain == TerrainMode::Drawn {
+            self.rng.range_i32(lowest, highest)
+        } else {
+            dry_column(&self.world, (lowest, highest), width, &mut self.rng)
+        }
+    }
+
+    fn teleport_crate(&mut self, kind: CrateKind) {
+        let mut spots = hall_spots(&self.world, self.play_bounds(), (CRATE_SIZE, CRATE_SIZE));
+        spots.retain(|spot| {
+            let rect = IRect::from_pos_size(spot.x, spot.y, CRATE_SIZE, CRATE_SIZE);
+            self.units
+                .iter()
+                .filter(|unit| unit.alive)
+                .all(|unit| unit.rect().intersect(&rect).is_empty())
+                && self
+                    .crates
+                    .iter()
+                    .all(|supply| supply.rect().intersect(&rect).is_empty())
+        });
+        if spots.is_empty() {
+            return;
+        }
+        let spot = spots[self.rng.range_i32(0, spots.len() as i32 - 1) as usize];
+        self.crates.push(SupplyCrate {
+            pos: spot,
+            kind,
+            fall_clock: 0,
+            grounded: true,
+        });
+        let center = IVec2 {
+            x: spot.x + CRATE_SIZE / 2,
+            y: spot.y + CRATE_SIZE / 2,
+        };
+        self.events.push(GameEvent::CrateArrived {
+            x: center.x,
+            y: center.y,
+            kind,
+        });
     }
 
     fn draw_crate_kind(&mut self) -> CrateKind {
@@ -121,7 +163,9 @@ impl Game {
     fn draw_ammo_kind(&mut self) -> CrateKind {
         let stocked: Vec<WeaponKind> = WeaponKind::ALL
             .into_iter()
-            .filter(|weapon| self.settings.ammo[weapon.index()] >= 0)
+            .filter(|&weapon| {
+                self.settings.allows(weapon) && self.settings.ammo[weapon.index()] >= 0
+            })
             .collect();
         if stocked.is_empty() {
             return CrateKind::Health;
@@ -169,7 +213,10 @@ impl Game {
                 Some(fuse) => mine.fuse = Some(fuse - 1),
                 None => {
                     mine.arm_ticks = mine.arm_ticks.saturating_sub(1);
-                    if mine.arm_ticks == 0 && self.unit_near(mine.pos) {
+                    if mine.arm_ticks == 0
+                        && (self.unit_near(mine.pos)
+                            || self.vehicle_near(mine.pos, MINE_TRIGGER_RADIUS))
+                    {
                         mine.fuse = Some(MINE_FUSE_TICKS);
                         self.events.push(GameEvent::MineTriggered {
                             x: mine.pos.x,
@@ -189,9 +236,7 @@ impl Game {
 
     fn unit_near(&self, at: IVec2) -> bool {
         self.units.iter().any(|unit| {
-            unit.alive
-                && unit.motion != Motion::Aboard
-                && within(unit.center(), at, MINE_TRIGGER_RADIUS)
+            unit.alive && unit.exposed() && within(unit.center(), at, MINE_TRIGGER_RADIUS)
         })
     }
 
@@ -229,10 +274,31 @@ impl Game {
     fn pick_up(&mut self, supply: &SupplyCrate) -> bool {
         let rect = supply.rect();
         let Some(index) = self.units.iter().position(|unit| {
-            unit.alive && unit.motion != Motion::Aboard && !unit.rect().intersect(&rect).is_empty()
+            unit.alive && unit.exposed() && !unit.rect().intersect(&rect).is_empty()
         }) else {
             return false;
         };
+        self.give_crate(index, supply);
+        true
+    }
+
+    pub(crate) fn collect_crates_aboard(&mut self) {
+        let crates = std::mem::take(&mut self.crates);
+        for supply in crates {
+            let rect = supply.rect();
+            let rider = self
+                .vehicles
+                .iter()
+                .filter(|vehicle| !vehicle.rect().intersect(&rect).is_empty())
+                .find_map(|vehicle| vehicle.driver);
+            match rider {
+                Some(unit) => self.give_crate(usize::from(unit), &supply),
+                None => self.crates.push(supply),
+            }
+        }
+    }
+
+    fn give_crate(&mut self, index: usize, supply: &SupplyCrate) {
         let max_hp = self.settings.unit_hp;
         let unit = &mut self.units[index];
         let id = unit.id;
@@ -249,7 +315,6 @@ impl Game {
             unit: id,
             kind: supply.kind,
         });
-        true
     }
 }
 
@@ -284,6 +349,7 @@ mod tests {
             WeaponKind::XRay,
             WeaponKind::Clone,
             WeaponKind::FragGrenade,
+            WeaponKind::Bubble,
         ] {
             assert!(drawn.contains(&weapon), "{weapon:?}");
         }

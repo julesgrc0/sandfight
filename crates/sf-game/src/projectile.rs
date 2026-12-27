@@ -1,9 +1,11 @@
 use crate::path::line_walk;
 use crate::tuning::{
     GRAVITY, GRENADE_RESTITUTION, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS,
-    REST_SPEED, SHARD_GRACE_TICKS, WIND_ACCEL_PER_UNIT,
+    REST_SPEED, SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED, WIND_ACCEL_PER_UNIT,
 };
-use crate::unit::{Motion, Unit};
+use crate::unit::Unit;
+use crate::vehicle::Vehicle;
+use crate::walker::Walker;
 use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IVec2};
@@ -17,7 +19,15 @@ pub struct Projectile {
     pub vel: FxVec2,
     pub age: u32,
     pub fuse: Option<u32>,
-    pub shard: bool,
+    pub load: Load,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Load {
+    Weapon,
+    Shard,
+    Shell,
+    Bullet,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -31,6 +41,17 @@ pub fn step_projectile(
     projectile: &mut Projectile,
     world: &World,
     units: &[Unit],
+    wind: i32,
+) -> ProjectileStep {
+    step_projectile_among(projectile, world, units, &[], &[], wind)
+}
+
+pub(crate) fn step_projectile_among(
+    projectile: &mut Projectile,
+    world: &World,
+    units: &[Unit],
+    vehicles: &[Vehicle],
+    walkers: &[Walker],
     wind: i32,
 ) -> ProjectileStep {
     projectile.age += 1;
@@ -63,7 +84,9 @@ pub fn step_projectile(
             }
             if cell.y >= 0
                 && !is_harmless(projectile)
-                && hits_anything(projectile, world, units, cell)
+                && (hits_anything(projectile, world, units, cell)
+                    || hits_vehicle(projectile, units, vehicles, cell)
+                    || hits_clone(projectile, walkers, cell))
             {
                 return ProjectileStep::Impact(cell);
             }
@@ -75,7 +98,7 @@ pub fn step_projectile(
 }
 
 fn is_harmless(projectile: &Projectile) -> bool {
-    projectile.shard && projectile.age <= SHARD_GRACE_TICKS
+    projectile.load == Load::Shard && projectile.age <= SHARD_GRACE_TICKS
 }
 
 fn is_blocked(world: &World, x: i32, y: i32) -> bool {
@@ -112,26 +135,53 @@ fn damped(speed: Fx, restitution: Fx) -> Fx {
 }
 
 fn accelerate(projectile: &mut Projectile, wind: i32) {
-    projectile.vel.y += GRAVITY;
-    if projectile.weapon.spec().wind {
+    if projectile.load == Load::Bullet {
+        return;
+    }
+    let (gravity, drift, limit) = if projectile.load == Load::Shell {
+        (SHELL_GRAVITY, false, SHELL_SPEED)
+    } else {
+        (GRAVITY, projectile.weapon.spec().wind, PROJECTILE_MAX_SPEED)
+    };
+    projectile.vel.y += gravity;
+    if drift {
         projectile.vel.x += WIND_ACCEL_PER_UNIT * wind;
     }
-    projectile.vel.x = projectile
-        .vel
-        .x
-        .clamp(-PROJECTILE_MAX_SPEED, PROJECTILE_MAX_SPEED);
-    projectile.vel.y = projectile
-        .vel
-        .y
-        .clamp(-PROJECTILE_MAX_SPEED, PROJECTILE_MAX_SPEED);
+    projectile.vel.x = projectile.vel.x.clamp(-limit, limit);
+    projectile.vel.y = projectile.vel.y.clamp(-limit, limit);
 }
 
 fn hits_anything(projectile: &Projectile, world: &World, units: &[Unit], cell: IVec2) -> bool {
     world.is_blocking(cell.x, cell.y)
         || units.iter().any(|unit| {
             unit.alive
-                && unit.motion != Motion::Aboard
+                && unit.exposed()
                 && unit.rect().contains(cell.x, cell.y)
-                && (unit.id != projectile.owner || projectile.age > OWNER_GRACE_TICKS)
+                && (unit.id != projectile.owner
+                    || (projectile.load != Load::Bullet && projectile.age > OWNER_GRACE_TICKS))
         })
+}
+
+fn hits_vehicle(
+    projectile: &Projectile,
+    units: &[Unit],
+    vehicles: &[Vehicle],
+    cell: IVec2,
+) -> bool {
+    let owner = units.iter().find(|unit| unit.id == projectile.owner);
+    let fresh = projectile.age <= OWNER_GRACE_TICKS;
+    vehicles.iter().any(|vehicle| {
+        let rect = vehicle.rect();
+        let launched_from = vehicle.driver == Some(projectile.owner)
+            || owner.is_some_and(|unit| !unit.rect().intersect(&rect).is_empty());
+        let own_fire = projectile.load == Load::Bullet && vehicle.driver == Some(projectile.owner);
+        rect.contains(cell.x, cell.y) && !own_fire && !(fresh && launched_from)
+    })
+}
+
+fn hits_clone(projectile: &Projectile, walkers: &[Walker], cell: IVec2) -> bool {
+    projectile.load == Load::Bullet
+        && walkers
+            .iter()
+            .any(|walker| walker.body.rect().contains(cell.x, cell.y))
 }

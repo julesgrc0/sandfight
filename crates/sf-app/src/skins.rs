@@ -4,7 +4,7 @@ use sf_assets::{Catalog, Rgba, RgbaImage, SpriteId, Team};
 
 use crate::theme::theme;
 
-pub const DISPLAYED_SEATS: usize = 4;
+pub const DISPLAYED_SEATS: usize = 8;
 
 pub fn is_unit_sprite(id: SpriteId) -> bool {
     id.name().starts_with("unit_")
@@ -63,7 +63,7 @@ pub fn skin_images(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_assets::skin::{Headgear, Outfit, Visor};
+    use sf_assets::skin::{Canopy, Headgear, Outfit, Visor};
 
     #[test]
     fn player_colors_follow_the_resolved_table() {
@@ -100,6 +100,7 @@ mod tests {
                 headgear: Headgear::Couronne,
                 visor: Visor::Or,
                 outfit: Outfit::Acier,
+                canopy: Canopy::Classique,
             },
         ];
         let images = skin_images(&catalog, &skins, None, &[SpriteId::UnitIdle]);

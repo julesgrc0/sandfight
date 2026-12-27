@@ -2,6 +2,7 @@ use crate::anim::{BounceSpring, clamp01, lerp};
 use crate::fast_forward::RATES;
 use crate::gfx::{color, draw_segment, faded, mixed};
 use crate::hardware::Hardware;
+use crate::hints::Hatch;
 use crate::input::FrameInput;
 use crate::layout::Rect as ViewRect;
 use crate::spectator::BarHit;
@@ -682,14 +683,21 @@ pub(crate) fn draw_symbol(
     }
 }
 
-fn face_legend(control: PadControl) -> Option<&'static str> {
+fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
     match control {
+        PadControl::Square if hatch.is_some() => hatch.map(Hatch::label),
         PadControl::Cross => Some("Tir"),
         PadControl::Circle => Some("Saut"),
         PadControl::Square => Some("Salto"),
         PadControl::Triangle => Some("Arme"),
         _ => None,
     }
+}
+
+fn hatch_fit(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
+    (control == PadControl::Square)
+        .then(|| hatch.map(Hatch::label))
+        .flatten()
 }
 
 fn body_radius(radius: f32) -> f32 {
@@ -700,7 +708,7 @@ fn legend_scale(radius: f32, scale: i32, width_of: impl Fn(&str, i32) -> i32) ->
     (1..=scale).rev().find(|size| {
         FACE_CONTROLS
             .iter()
-            .filter_map(|control| face_legend(*control))
+            .filter_map(|control| face_legend(*control, None))
             .all(|text| width_of(text, *size) as f32 <= radius * LEGEND_WIDTH)
     })
 }
@@ -744,11 +752,22 @@ fn draw_face_button(
     disc.shadow(d, shadow - offset, look.shadow);
     disc.ring(d, border(view.scale), look.edge);
     disc.body(d, border(view.scale), look.body);
-    let legend = face_legend(control).zip(size).map(|(text, size)| {
-        let extent = (ui.text_width(text, size), ui.text_size(size));
-        let top = legend_top(&disc, border(view.scale), view.scale, extent);
-        (text, size, extent.0, top)
-    });
+    let size = match hatch_fit(control, view.hatch) {
+        Some(label) => Some(
+            (1..=view.scale)
+                .rev()
+                .find(|size| ui.text_width(label, *size) as f32 <= rest_radius * LEGEND_WIDTH)
+                .unwrap_or(1),
+        ),
+        None => size,
+    };
+    let legend = face_legend(control, view.hatch)
+        .zip(size)
+        .map(|(text, size)| {
+            let extent = (ui.text_width(text, size), ui.text_size(size));
+            let top = legend_top(&disc, border(view.scale), view.scale, extent);
+            (text, size, extent.0, top)
+        });
     let (symbol_y, reach) = match legend {
         Some((_, _, _, top)) => {
             let reach = radius * 0.32;
@@ -905,6 +924,7 @@ pub struct PadView<'a> {
     pub blocked: Option<ViewRect>,
     pub opacity: PadOpacity,
     pub fuse_seconds: u8,
+    pub hatch: Option<Hatch>,
     pub scale: i32,
 }
 
@@ -1040,6 +1060,7 @@ mod tests {
                 blocked: None,
                 opacity: PadOpacity::Medium,
                 fuse_seconds: 3,
+                hatch: None,
                 scale: 2,
             };
             (
@@ -1080,6 +1101,19 @@ mod tests {
             _ => 22,
         };
         width * size
+    }
+
+    #[test]
+    fn the_backflip_button_says_what_the_hatch_does() {
+        assert_eq!(face_legend(PadControl::Square, None), Some("Salto"));
+        assert_eq!(
+            face_legend(PadControl::Square, Some(Hatch::Land)),
+            Some("Se poser")
+        );
+        assert_eq!(
+            face_legend(PadControl::Circle, Some(Hatch::Land)),
+            Some("Saut")
+        );
     }
 
     #[test]

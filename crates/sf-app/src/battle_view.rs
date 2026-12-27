@@ -3,11 +3,16 @@ use crate::aim_guide::{
 };
 use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
-use crate::effects::{Effects, RingPhase};
+use crate::effects::{Effects, RingPhase, Shade, Tone, Warp};
 use crate::fast_forward::RATES;
 use crate::gfx::{color, draw_segment, faded, mixed};
+use crate::held::{
+    HeldPose, Moment, carried_weapon, grip, grip_pixel, held_input, held_pose, passes_behind,
+    shoulder,
+};
 use crate::hud::{
-    HudLayout, ammo_label, bar_width, menu_weapon, team_totals, timer_seconds, wind_bar,
+    HudLayout, ammo_label, bar_width, cell_cover, locked_label, menu_weapon, team_bars,
+    team_totals, timer_seconds, vehicle_readout, wind_bar,
 };
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
@@ -32,7 +37,7 @@ use crate::skins::{
 use crate::spectator::{BarHit, BarView, CameraMode, camera_label};
 use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::{
-    UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
+    UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell, held_sprite,
     projectile_sprite, unit_sprite,
 };
 use crate::theme::theme;
@@ -42,11 +47,14 @@ use crate::widget_style::{Emphasis, WidgetState, border, button_look};
 use raylib::prelude::*;
 use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
 use sf_assets::skin::{HEAD_ROOM, Skin};
-use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
+use sf_assets::{
+    Catalog, Icon, NEUTRAL_TEAM, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color,
+};
 use sf_game::{
     Aiming, BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing,
-    Flyover, FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
-    Season, UNIT_HEIGHT, Unit, WeaponCategory, WeaponKind, cargo_bay_row, cargo_top, rope_center,
+    Flyover, FlyoverKind, Game, JET_HEIGHT, Load, Motion as UnitMotion, PARACHUTE_OPEN_TICKS,
+    Phase, Season, UNIT_HEIGHT, Unit, Vehicle, WeaponCategory, WeaponKind, cargo_bay_row,
+    cargo_top, rope_center,
 };
 use sf_profile::Name;
 use sf_sim::Material;
@@ -58,11 +66,11 @@ const FOG_SCROLL_CELLS_PER_SECOND: f32 = 15.0;
 const MARKER_HALF_WIDTH: i32 = 3;
 const MARKER_HEIGHT: i32 = 4;
 const MARKER_BOB_SECONDS: f32 = 1.0;
-const WEAPON_MENU_DIM: Color = Color::new(0, 0, 0, 150);
 const MENU_RISE: i32 = 6;
 const BADGE_PADDING: i32 = 1;
 const TRAIL_LIGHTEN: f32 = 0.55;
 pub(crate) const PLANE_FRAME_SECONDS: f32 = 0.1;
+const HAULER_SPRITE_HEIGHT: f32 = 24.0;
 const ATOMIC_BAY_DEPTH: i32 = 16;
 const ATOMIC_BAY_DROP: i32 = 13;
 const BURN_TINT: Rgba = Rgba {
@@ -72,6 +80,10 @@ const BURN_TINT: Rgba = Rgba {
     a: 255,
 };
 const BURN_TINT_AMOUNT: f32 = 0.25;
+const CARD_PIXELS: i32 = 24;
+const CARD_MAX_LOSS_PERCENT: i32 = 20;
+const ARM_OUTLINE_CELLS: f32 = 2.0;
+const ARM_SLEEVE_CELLS: f32 = 1.0;
 const RIPPLE_ARC_WIDTH: i32 = 3;
 const ROPE_SLACK: f32 = 0.5;
 const ROPE_SAG_STEPS: u32 = 8;
@@ -94,6 +106,18 @@ const CLONE_TINT: Rgba = Rgba {
     a: 255,
 };
 const CLONE_TICKS_PER_SECOND: u32 = 60;
+const BUBBLE_TINT: char = 'u';
+const TELEPORT_LIGHT: char = 'u';
+const TELEPORT_DEEP: char = 'v';
+const WARP_HALO_ALPHA: f32 = 0.45;
+const WARP_CORE_ALPHA: f32 = 0.55;
+const WARP_GHOST_ALPHA: f32 = 0.35;
+const WARP_RING_FLATNESS: f32 = 0.35;
+const HATCH_ROOF_ROWS: i32 = 9;
+const BUBBLE_VEIL_ALPHA: f32 = 0.22;
+const BUBBLE_EDGE_ALPHA: f32 = 0.8;
+const BUBBLE_GLINT_ALPHA: f32 = 0.6;
+const BUBBLE_FLASH_ALPHA: f32 = 0.85;
 const LIGHT_LAYERS: [(f32, f32); 3] = [(1.8, 0.1), (1.2, 0.14), (0.7, 0.2)];
 
 pub struct BubbleFace<'a> {
@@ -103,16 +127,16 @@ pub struct BubbleFace<'a> {
 }
 
 #[derive(Clone, Copy)]
-struct Placement {
-    team: usize,
-    frame: usize,
-    at: (i32, i32),
-    zoom: f32,
-    mirrored: bool,
+pub(crate) struct Placement {
+    pub(crate) team: usize,
+    pub(crate) frame: usize,
+    pub(crate) at: (i32, i32),
+    pub(crate) zoom: f32,
+    pub(crate) mirrored: bool,
 }
 
 impl Placement {
-    fn neutral(frame: usize, at: (i32, i32), zoom: f32) -> Placement {
+    pub(crate) fn neutral(frame: usize, at: (i32, i32), zoom: f32) -> Placement {
         Placement {
             team: 0,
             frame,
@@ -150,6 +174,10 @@ pub fn burn_tint(burning: bool) -> Color {
     }
 }
 
+fn teleport_light() -> Rgba {
+    palette_color(TELEPORT_LIGHT).unwrap_or(theme().text)
+}
+
 struct UnitLook<'a> {
     tint: Color,
     veil: &'a [(i32, Color)],
@@ -163,11 +191,12 @@ fn render_sprite(
     old: &[Vec<Sprite>],
 ) -> Vec<Vec<Sprite>> {
     let sprite = catalog.sprite(id);
-    let teams = if sprite.uses_team() {
-        &Team::ALL[..]
-    } else {
-        &Team::ALL[..1]
-    };
+    let mut teams: Vec<Option<Team>> = Team::ALL.into_iter().map(Some).collect();
+    if !sprite.uses_team() {
+        teams.truncate(1);
+    } else if is_vehicle_sprite(id) {
+        teams.push(None);
+    }
     teams
         .iter()
         .enumerate()
@@ -175,15 +204,23 @@ fn render_sprite(
             let old = old.get(index);
             (0..sprite.frames.len())
                 .map(|frame| {
-                    let image = match look {
-                        Some(look) => styled(catalog, id, frame, team, look),
-                        None => catalog.render(id, frame, team),
+                    let image = match (team, look) {
+                        (Some(team), Some(look)) => styled(catalog, id, frame, team, look),
+                        (Some(team), None) => catalog.render(id, frame, team),
+                        (None, _) => sprite.render_in(frame, NEUTRAL_TEAM),
                     };
                     atlas.store(old.and_then(|frames| frames.get(frame)), &image)
                 })
                 .collect()
         })
         .collect()
+}
+
+fn is_vehicle_sprite(id: SpriteId) -> bool {
+    matches!(
+        id,
+        SpriteId::TankBody | SpriteId::TankTurret | SpriteId::HelicopterBody
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -231,7 +268,7 @@ fn hp_label_style(team: Rgba, scale: i32) -> OutlineStyle {
     }
 }
 
-fn world_text_scale(interface_scale: i32) -> i32 {
+pub(crate) fn world_text_scale(interface_scale: i32) -> i32 {
     interface_scale.max(1)
 }
 
@@ -647,7 +684,7 @@ pub fn thrown_rope(points: &[(f32, f32)], progress: f32) -> Vec<(f32, f32)> {
     drawn
 }
 
-fn team_of(teams: &[Team], player: u8) -> usize {
+pub(crate) fn team_of(teams: &[Team], player: u8) -> usize {
     teams
         .get(usize::from(player))
         .map_or(usize::from(player), |team| team.index())
@@ -655,7 +692,7 @@ fn team_of(teams: &[Team], player: u8) -> usize {
 
 pub fn flyover_team(kind: FlyoverKind, units: &[Unit], teams: &[Team]) -> usize {
     match kind {
-        FlyoverKind::Transport | FlyoverKind::Supply => 0,
+        FlyoverKind::Transport | FlyoverKind::Supply | FlyoverKind::Hauler => 0,
         FlyoverKind::Strike { owner } | FlyoverKind::Bomber { owner } => units
             .get(usize::from(owner))
             .map_or(0, |unit| team_of(teams, unit.player)),
@@ -694,6 +731,7 @@ pub fn plane_spots(
                 FlyoverKind::Transport | FlyoverKind::Supply => CARGO_HEIGHT as f32,
                 FlyoverKind::Strike { .. } => JET_HEIGHT as f32,
                 FlyoverKind::Bomber { .. } => BOMBER_HEIGHT as f32,
+                FlyoverKind::Hauler => HAULER_SPRITE_HEIGHT,
             };
             PlaneSpot {
                 x: plane_center_x(flyover, tick, width, alpha),
@@ -710,6 +748,8 @@ pub fn plane_sprite(kind: FlyoverKind, bay_open: bool) -> SpriteId {
         FlyoverKind::Strike { .. } => SpriteId::PlaneJet,
         FlyoverKind::Bomber { .. } if bay_open => SpriteId::PlaneBomberOpen,
         FlyoverKind::Bomber { .. } => SpriteId::PlaneBomber,
+        FlyoverKind::Hauler if bay_open => SpriteId::PlaneHaulerOpen,
+        FlyoverKind::Hauler => SpriteId::PlaneHauler,
     }
 }
 
@@ -803,11 +843,27 @@ impl BattleView {
         }
     }
 
-    fn team_color(&self, player: u8) -> Rgba {
+    pub(crate) fn teams(&self) -> &[Team] {
+        &self.teams
+    }
+
+    pub(crate) fn draw_tag(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        text: &str,
+        at: (i32, i32),
+        tint: Rgba,
+        scale: i32,
+    ) {
+        draw_outlined(d, ui, text, at, hp_label_style(tint, scale));
+    }
+
+    pub(crate) fn team_color(&self, player: u8) -> Rgba {
         player_color(&self.teams, player)
     }
 
-    fn team_index(&self, player: u8) -> usize {
+    pub(crate) fn team_index(&self, player: u8) -> usize {
         team_of(&self.teams, player)
     }
 
@@ -830,12 +886,12 @@ impl BattleView {
         self.rebuild_unit_sprites(atlas, &unit_ids);
     }
 
-    fn frames(&self, id: SpriteId, team: usize) -> &[Sprite] {
+    pub(crate) fn frames(&self, id: SpriteId, team: usize) -> &[Sprite] {
         let per_team = &self.sprites[id as usize];
         &per_team[team.min(per_team.len() - 1)]
     }
 
-    fn draw_sprite(&self, d: &mut impl RaylibDraw, id: SpriteId, placement: &Placement) {
+    pub(crate) fn draw_sprite(&self, d: &mut impl RaylibDraw, id: SpriteId, placement: &Placement) {
         self.draw_tinted(d, id, placement, Color::WHITE);
     }
 
@@ -853,6 +909,7 @@ impl BattleView {
             zoom,
             mirrored,
         } = *placement;
+        let zoom = zoom / id.density() as f32;
         self.draw_frames(d, self.frames(id, team), frame, (at, zoom, mirrored), tint);
     }
 
@@ -897,7 +954,7 @@ impl BattleView {
         }
     }
 
-    fn skinned_frames(&self, player: u8, id: SpriteId) -> Option<&[Sprite]> {
+    pub(crate) fn skinned_frames(&self, player: u8, id: SpriteId) -> Option<&[Sprite]> {
         self.unit_sprites
             .get(..self.skins.len())
             .and_then(|seats| seats.get(usize::from(player)))
@@ -932,6 +989,60 @@ impl BattleView {
         Self::draw_veil(d, frames, placement.frame, shape, look.veil);
     }
 
+    fn draw_held(
+        &self,
+        d: &mut impl RaylibDraw,
+        (player, weapon): (u8, WeaponKind),
+        held: &HeldPose,
+        body: &Placement,
+        tint: Color,
+    ) {
+        let zoom = body.zoom;
+        let (width, _) = self.sprite_size(SpriteId::UnitHold);
+        let center = body.at.0 as f32 + width as f32 * zoom / 2.0;
+        let on_screen =
+            |(x, y): (f32, f32)| Vector2::new(center + x * zoom, body.at.1 as f32 + y * zoom);
+        let facing = if body.mirrored {
+            Facing::Left
+        } else {
+            Facing::Right
+        };
+        let joint = on_screen(shoulder(grip(weapon), facing));
+        let hand = on_screen((held.hand.0 + held.kick.0, held.hand.1 + held.kick.1));
+        let sleeve = self
+            .skins
+            .get(usize::from(player))
+            .map(|skin| skin.sleeve());
+        if let Some(sleeve) = sleeve {
+            let outline = color(theme().background);
+            draw_stats::record_shape();
+            draw_segment(d, joint, hand, ARM_OUTLINE_CELLS * zoom, outline);
+            draw_stats::record_shape();
+            draw_segment(d, joint, hand, ARM_SLEEVE_CELLS * zoom, color(sleeve));
+        }
+        let id = held_sprite(weapon);
+        let frames = self.frames(id, body.team);
+        let sprite = &frames[held.frame % frames.len()];
+        let scale = zoom / id.density() as f32;
+        let (pixels_wide, pixels_high) = (sprite.width() as f32, sprite.height() as f32);
+        let (grip_x, grip_y) = grip_pixel(weapon);
+        let grip_x = if body.mirrored {
+            pixels_wide - grip_x
+        } else {
+            grip_x
+        };
+        let dest = Rectangle::new(hand.x, hand.y, pixels_wide * scale, pixels_high * scale);
+        let pivot = Vector2::new(grip_x * scale, grip_y * scale);
+        sprite.draw_about(
+            d,
+            sprite.height(),
+            dest,
+            (pivot, held.angle),
+            body.mirrored,
+            tint,
+        );
+    }
+
     fn draw_ripples(
         &self,
         d: &mut impl RaylibDraw,
@@ -950,12 +1061,15 @@ impl BattleView {
         }
     }
 
-    fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
+    pub(crate) fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
         let sprite = &self.frames(id, 0)[0];
-        (sprite.width(), sprite.height())
+        (
+            sprite.width() / id.density(),
+            sprite.height() / id.density(),
+        )
     }
 
-    fn animation(&self, id: SpriteId, tick: u64) -> usize {
+    pub(crate) fn animation(&self, id: SpriteId, tick: u64) -> usize {
         animation_frame(tick, self.frames(id, 0).len())
     }
 
@@ -998,13 +1112,15 @@ impl BattleView {
         draw_stats::section(Category::Units);
         let bay_row = cargo_bay_row(game.world().height());
         self.draw_crates(d, frame, &to_screen);
+        self.draw_vehicles(d, ui, frame, &mut scratch.labels, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
+        self.draw_warps(d, frame.effects, zoom, &to_screen);
         let mut overheads = Vec::new();
         scratch.labels.clear();
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
-            if unit.motion == UnitMotion::Aboard {
+            if !unit.exposed() {
                 continue;
             }
             let active = game.active_unit() == Some(unit.id) && game.phase() == Phase::Action;
@@ -1024,10 +1140,24 @@ impl BattleView {
                 floating: buoy.is_some(),
                 mood,
             };
-            let id = unit_sprite(&pose);
+            let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
+            let moment = Moment {
+                tracker: frame.tracker,
+                alpha,
+                seconds: frame.seconds,
+                animated: frame.animations,
+            };
+            let held = carried_weapon(game, unit, buoy.is_some())
+                .map(|weapon| (weapon, held_pose(&held_input(game, unit, weapon, &moment))));
+            let mut id = unit_sprite(&pose);
+            let body_frame = held
+                .filter(|_| matches!(id, SpriteId::UnitIdle | SpriteId::UnitAim))
+                .map(|(_, held)| {
+                    id = held.body;
+                    held.body_frame
+                });
             let (width, height) = self.sprite_size(id);
             let center_x = (rect.min_x + rect.max_x + 1) / 2;
-            let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
             let lead = frame.blend.map_or((0.0, 0.0), |blend| {
                 blend.motion.unit_lead(unit, blend.alpha)
             });
@@ -1067,7 +1197,7 @@ impl BattleView {
             let mirrored = unit.facing == Facing::Left;
             let pose_frame = match swing {
                 Some(swing) if id == SpriteId::UnitFall => load_frame(swing.frame, mirrored),
-                _ => self.animation(id, tick),
+                _ => body_frame.unwrap_or_else(|| self.animation(id, tick)),
             };
             let placement = Placement {
                 team,
@@ -1079,8 +1209,9 @@ impl BattleView {
                 zoom,
                 mirrored,
             };
-            let canopy_top =
-                swing.map(|swing| self.draw_canopy(d, swing.frame, placement.at, width, zoom));
+            let canopy_top = swing.map(|swing| {
+                self.draw_canopy(d, swing.frame, placement.at, width, zoom, Some(unit.player))
+            });
             let bottom_row = rect.max_y + 1 + lift;
             scratch.veil.clear();
             scratch.veil.extend(
@@ -1089,11 +1220,36 @@ impl BattleView {
                     .iter()
                     .map(|&(row, liquid)| (bottom_row - row, color(self.liquids.veil(liquid)))),
             );
+            let arriving = frame.effects.materialising(unit.id);
+            if let Some(fill) = arriving {
+                let rows = self
+                    .skinned_frames(unit.player, id)
+                    .unwrap_or_else(|| self.frames(id, team))[0]
+                    .height();
+                let filled = (fill * rows as f32).ceil() as i32;
+                let tint = teleport_light();
+                scratch.veil.clear();
+                scratch
+                    .veil
+                    .extend((1..=filled).map(|row| (row, color(tint))));
+            }
             let look = UnitLook {
-                tint: burn_tint(unit.alive && unit.burning()),
+                tint: match arriving {
+                    Some(_) => color(faded(teleport_light(), WARP_GHOST_ALPHA)),
+                    None => burn_tint(unit.alive && unit.burning()),
+                },
                 veil: &scratch.veil,
             };
+            let in_hand = held.filter(|(_, held)| held.visible && arriving.is_none());
+            let behind =
+                in_hand.is_some_and(|(weapon, held)| passes_behind(weapon, &held, unit.facing));
+            if let Some((weapon, held)) = in_hand.filter(|_| behind) {
+                self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
+            }
             self.draw_unit(d, id, unit.player, &placement, &look);
+            if let Some((weapon, held)) = in_hand.filter(|_| !behind) {
+                self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
+            }
             if active && game.charging() && game.selected_weapon().spec().aiming.charges() {
                 let center = origin.0 + (width as f32 * zoom / 2.0).round() as i32;
                 let top = origin.1 + (height as f32 * zoom).round() as i32 + gap;
@@ -1152,8 +1308,9 @@ impl BattleView {
         }
         drop(units_draw);
         self.draw_walkers(d, ui, frame, &mut scratch.rows, &to_screen);
+        self.draw_shields(d, frame, &to_screen);
         for projectile in game.projectiles() {
-            let id = projectile_sprite(projectile.weapon, projectile.shard);
+            let id = projectile_sprite(projectile.weapon, projectile.load);
             let (width, height) = self.sprite_size(id);
             let cell = projectile.pos.floor();
             let ahead = frame.blend.map_or((0, 0), |blend| {
@@ -1161,11 +1318,11 @@ impl BattleView {
             });
             let base = to_screen((cell.x - width / 2, cell.y - height / 2));
             let origin = (base.0 + ahead.0, base.1 + ahead.1);
-            self.draw_sprite(
-                d,
-                id,
-                &Placement::neutral(self.animation(id, tick), origin, zoom),
-            );
+            let placement = Placement {
+                mirrored: projectile.load == Load::Shell && projectile.vel.x.signum() < 0,
+                ..Placement::neutral(self.animation(id, tick), origin, zoom)
+            };
+            self.draw_sprite(d, id, &placement);
         }
         self.draw_flyovers(d, frame, &to_screen);
         draw_stats::section(Category::Effects);
@@ -1180,24 +1337,29 @@ impl BattleView {
         if frame.light {
             self.draw_lights(d, frame.effects, zoom, &to_screen);
         }
+        self.draw_bubbles(d, ui, frame, &overheads, &to_screen);
         for floater in frame.effects.floaters() {
             let (x, y) = to_screen((floater.x, floater.y.round() as i32));
-            let size = ui.text_width(floater.text, label_scale);
-            let at = (x - size / 2, y - ui.text_size(label_scale));
+            let scale = label_scale + i32::from(floater.large);
+            let size = ui.text_width(floater.text, scale);
+            let at = (x - size / 2, y - ui.text_size(scale));
+            let tint = match floater.tone {
+                Tone::Gain => theme().accent,
+                Tone::Damage => theme().danger,
+            };
             draw_outlined(
                 d,
                 ui,
                 floater.text,
                 at,
                 OutlineStyle {
-                    scale: label_scale,
-                    gap: label_scale,
-                    tint: faded(theme().accent, floater.alpha),
+                    scale,
+                    gap: scale,
+                    tint: faded(tint, floater.alpha),
                     outline: faded(theme().background, floater.alpha),
                 },
             );
         }
-        self.draw_bubbles(d, ui, frame, &overheads, &to_screen);
         for ring in frame.effects.rings() {
             let center = to_screen((ring.x, ring.y));
             let tint = match ring.phase {
@@ -1367,6 +1529,66 @@ impl BattleView {
         }
     }
 
+    fn draw_warps(
+        &self,
+        d: &mut impl RaylibDraw,
+        effects: &Effects,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        for warp in effects.warps() {
+            match warp {
+                Warp::Beam {
+                    x,
+                    y,
+                    width,
+                    height,
+                    rings,
+                    sparks,
+                    alpha,
+                } => {
+                    let foot = screen_point((x as f32 + 0.5, y as f32 + 1.0), zoom, to_screen);
+                    let top = Vector2::new(foot.x, foot.y - height * zoom);
+                    let light = teleport_light();
+                    let deep = palette_color(TELEPORT_DEEP).unwrap_or(theme().accent);
+                    let halo = faded(deep, alpha * WARP_HALO_ALPHA);
+                    draw_segment(d, top, foot, width * zoom, color(halo));
+                    let core = faded(light, alpha * WARP_CORE_ALPHA);
+                    draw_segment(d, top, foot, width * zoom / 2.0, color(core));
+                    for ring in rings.into_iter().flatten() {
+                        let center = (foot.x as i32, (foot.y - ring.lift * zoom) as i32);
+                        let radius = ring.radius * zoom;
+                        for (inset, tint) in [(0.0, theme().text), (1.0, light), (2.0, deep)] {
+                            d.draw_ellipse_lines(
+                                center.0,
+                                center.1,
+                                radius - inset,
+                                radius * WARP_RING_FLATNESS - inset,
+                                color(faded(tint, alpha)),
+                            );
+                        }
+                    }
+                    let side = zoom.round().max(1.0) as i32;
+                    for (dx, dy) in sparks {
+                        let at = (foot.x + dx * zoom, foot.y + dy * zoom);
+                        let tint = color(faded(theme().text, alpha));
+                        d.draw_rectangle(at.0 as i32, at.1 as i32, side, side, tint);
+                    }
+                }
+                Warp::Blip {
+                    x,
+                    y,
+                    radius,
+                    alpha,
+                } => {
+                    let center = to_screen((x, y));
+                    let tint = faded(theme().text, alpha);
+                    d.draw_circle(center.0, center.1, radius * zoom, color(tint));
+                }
+            }
+        }
+    }
+
     fn draw_bubbles(
         &self,
         d: &mut impl RaylibDraw,
@@ -1495,6 +1717,51 @@ impl BattleView {
         }
     }
 
+    fn draw_shields(
+        &self,
+        d: &mut impl RaylibDraw,
+        frame: &WorldFrame,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let zoom = frame.camera.zoom;
+        let side = zoom.round().max(1.0) as i32;
+        let water = palette_color(BUBBLE_TINT).unwrap_or(theme().accent);
+        let seconds = if frame.animations { frame.seconds } else { 0.0 };
+        for unit in frame
+            .game
+            .units()
+            .iter()
+            .filter(|unit| unit.shielded && unit.exposed())
+        {
+            let center = unit.center();
+            let lead = frame.blend.map_or((0, 0), |blend| {
+                pixel_offset(blend.motion.unit_lead(unit, blend.alpha), zoom)
+            });
+            let look = frame.effects.bubble(unit.id);
+            for ((dx, dy), shade) in look.cells(seconds) {
+                let at = to_screen((center.x + dx, center.y + dy));
+                let (tint, alpha) = match shade {
+                    Shade::Veil => (water, BUBBLE_VEIL_ALPHA),
+                    Shade::Edge => (theme().text, BUBBLE_EDGE_ALPHA),
+                    Shade::Glint => (theme().text, BUBBLE_GLINT_ALPHA),
+                };
+                let tint = mixed(tint, theme().text, look.flash);
+                let alpha = alpha + (BUBBLE_FLASH_ALPHA - alpha).max(0.0) * look.flash;
+                d.draw_rectangle(
+                    at.0 + lead.0,
+                    at.1 + lead.1,
+                    side,
+                    side,
+                    color(faded(tint, alpha)),
+                );
+            }
+        }
+        for drop in frame.effects.drops() {
+            let at = to_screen((drop.x.floor() as i32, drop.y.floor() as i32));
+            d.draw_rectangle(at.0, at.1, side, side, color(faded(water, drop.alpha)));
+        }
+    }
+
     fn draw_lights(
         &self,
         d: &mut impl RaylibDraw,
@@ -1597,6 +1864,12 @@ impl BattleView {
                 );
             }
             Cargo::Missile { .. } => {}
+            Cargo::Vehicle { kind, .. } => {
+                let (width, height) = kind.size();
+                let bottom = row + emerging.percent * height / 100;
+                let top_left = (column - width / 2, bottom - height);
+                self.draw_dropped_vehicle(d, kind, to_screen(top_left), zoom);
+            }
             Cargo::Atomic { .. } => {
                 let sprite = SpriteId::ProjAtomic;
                 let (width, height) = self.sprite_size(sprite);
@@ -1613,6 +1886,12 @@ impl BattleView {
         }
     }
 
+    fn canopy_sprite(&self, player: Option<u8>) -> SpriteId {
+        player
+            .and_then(|player| self.skins.get(usize::from(player)))
+            .map_or(SpriteId::Parachute, |skin| skin.canopy.sprite())
+    }
+
     fn draw_canopy(
         &self,
         d: &mut impl RaylibDraw,
@@ -1620,14 +1899,17 @@ impl BattleView {
         load: (i32, i32),
         load_width: i32,
         zoom: f32,
+        player: Option<u8>,
     ) -> i32 {
-        let size = self.sprite_size(SpriteId::Parachute);
+        let id = self.canopy_sprite(player);
+        let size = self.sprite_size(id);
         let origin = canopy_origin(load, load_width, size, zoom);
-        self.draw_sprite(
-            d,
-            SpriteId::Parachute,
-            &Placement::neutral(frame, origin, zoom),
-        );
+        let team = player.map_or(0, |player| self.team_index(player));
+        let placement = Placement {
+            team,
+            ..Placement::neutral(frame, origin, zoom)
+        };
+        self.draw_sprite(d, id, &placement);
         origin.1
     }
 
@@ -1668,7 +1950,7 @@ impl BattleView {
                 &Placement::neutral(self.animation(id, tick), origin, zoom),
             );
             if let Some(swing) = swing {
-                self.draw_canopy(d, swing.frame, origin, width, zoom);
+                self.draw_canopy(d, swing.frame, origin, width, zoom, None);
             }
         }
     }
@@ -1720,6 +2002,7 @@ impl BattleView {
         }
         let Some(unit) = game
             .active_unit()
+            .filter(|&id| game.vehicle_of(id).is_none())
             .and_then(|id| game.units().get(usize::from(id)))
         else {
             return;
@@ -1891,15 +2174,12 @@ impl BattleView {
         let players = game.scores().len().max(1);
         let settings = game.settings();
         let maximum = i32::from(settings.units_per_player) * settings.unit_hp;
-        let gap = PAD * frame.scale;
-        let slot = (teams.w - gap * (players as i32 - 1)) / players as i32;
-        for (player, total) in team_totals(game.units(), players).into_iter().enumerate() {
-            let bar = ViewRect {
-                x: teams.x + player as i32 * (slot + gap),
-                y: teams.y,
-                w: slot,
-                h: teams.h,
-            };
+        let bars = team_bars(teams, players, frame.scale);
+        for ((player, total), bar) in team_totals(game.units(), players)
+            .into_iter()
+            .enumerate()
+            .zip(bars)
+        {
             d.draw_rectangle(bar.x, bar.y, bar.w, bar.h, color(colors.button));
             let shown = frame.anim.bar(player).map_or(total as f32, BarAnim::shown);
             let trail = frame.anim.bar(player).map_or(total as f32, BarAnim::trail);
@@ -1936,7 +2216,11 @@ impl BattleView {
             w: side,
             h: side,
         };
-        self.draw_card(d, weapon, &card, false, 1.0);
+        if let Some(vehicle) = game.vehicle_of(unit) {
+            self.draw_ridden_vehicle(d, ui, frame, vehicle, &card);
+            return;
+        }
+        self.draw_card(d, weapon, &card, None, 1.0);
         let text_x = card.x + side + pad;
         ui.draw_text(
             d,
@@ -1966,25 +2250,97 @@ impl BattleView {
         }
     }
 
+    fn draw_ridden_vehicle(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        frame: &HudFrame,
+        vehicle: &Vehicle,
+        card: &ViewRect,
+    ) {
+        let colors = theme();
+        let scale = frame.scale;
+        let (width, height) = vehicle.kind.size();
+        let origin = (
+            card.x + (card.w - width * scale) / 2,
+            card.y + (card.h - height * scale) / 2,
+        );
+        self.draw_dropped_vehicle(d, vehicle.kind, origin, scale as f32);
+        let readout = vehicle_readout(vehicle.kind, frame.game.shot_fired(), vehicle.rounds);
+        let text_x = card.x + card.w + PAD * scale;
+        ui.draw_text(d, readout.name, (text_x, card.y), scale, colors.text);
+        ui.draw_text(
+            d,
+            &readout.stock,
+            (text_x, card.y + ui.text_size(scale)),
+            scale,
+            colors.text_dim,
+        );
+    }
+
+    pub fn hatch_bodies(
+        &self,
+        game: &Game,
+        camera: &Camera,
+        viewport: &ViewRect,
+        label_height: i32,
+    ) -> Vec<ViewRect> {
+        let Some(unit) = game.active_unit() else {
+            return Vec::new();
+        };
+        let on_screen = |left: i32, top: i32, right: i32, bottom: i32| {
+            let size = (viewport.w, viewport.h);
+            let from = camera.cell_to_screen((left, top), size);
+            let to = camera.cell_to_screen((right, bottom), size);
+            ViewRect {
+                x: from.0 + viewport.x,
+                y: from.1 + viewport.y - label_height,
+                w: to.0 - from.0,
+                h: to.1 - from.1 + label_height,
+            }
+        };
+        let body = game.units().get(usize::from(unit)).map(|unit| {
+            let rect = unit.rect();
+            let (width, height) = self.sprite_size(SpriteId::UnitIdle);
+            let left = (rect.min_x + rect.max_x + 1) / 2 - width / 2;
+            let bottom = rect.max_y + 1;
+            on_screen(left, bottom - height, left + width, bottom)
+        });
+        let engine = game
+            .vehicle_of(unit)
+            .or_else(|| game.vehicle_in_reach(unit))
+            .map(|vehicle| {
+                let rect = vehicle.rect();
+                on_screen(
+                    rect.min_x,
+                    rect.min_y - HATCH_ROOF_ROWS,
+                    rect.max_x + 1,
+                    rect.max_y + 1,
+                )
+            });
+        body.into_iter().chain(engine).collect()
+    }
+
     pub(crate) fn draw_card(
         &self,
         d: &mut impl RaylibDraw,
         weapon: WeaponKind,
         rect: &ViewRect,
-        dim: bool,
+        shade: Option<u8>,
         alpha: f32,
     ) {
-        let target = Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32);
+        let card = card_rect(rect);
+        let target = Rectangle::new(card.x as f32, card.y as f32, card.w as f32, card.h as f32);
         let tint = color(faded(Rgba::hex(0xffffff), alpha));
         self.frames(card_sprite(weapon), 0)[0].draw(d, target, false, tint);
-        if dim {
-            let shade = Rgba {
+        if let Some(strength) = shade {
+            let veil = Rgba {
                 r: 0,
                 g: 0,
                 b: 0,
-                a: WEAPON_MENU_DIM.a,
+                a: strength,
             };
-            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(faded(shade, alpha)));
+            d.draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(faded(veil, alpha)));
         }
     }
 
@@ -2007,6 +2363,57 @@ impl BattleView {
                 self.draw_menu_cell(d, ui, frame, (slot, weapon), &slide(cell));
             }
         }
+        Self::draw_locked_label(d, ui, frame, &slide);
+    }
+
+    fn draw_locked_label(
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        frame: &HudFrame,
+        slide: &impl Fn(&ViewRect) -> ViewRect,
+    ) {
+        let cells = &frame.layout.weapon_cells;
+        let pointed = cells
+            .iter()
+            .position(|cell| cell.contains(frame.pointer))
+            .or(frame.menu_cursor);
+        let Some((cell, label)) = pointed.and_then(|slot| {
+            let weapon = menu_weapon(slot)?;
+            let label = locked_label(frame.game.settings(), weapon)?;
+            Some((slide(&cells[slot]), label))
+        }) else {
+            return;
+        };
+        let scale = frame.scale;
+        let pad = scale * BADGE_PADDING;
+        let width = ui.text_width(label, scale) + 2 * pad;
+        let height = ui.text_size(scale) + 2 * pad;
+        let panel = slide(&frame.layout.weapon_menu);
+        let x = (cell.x + cell.w / 2 - width / 2).clamp(panel.x, panel.x + panel.w - width);
+        let y = cell.y - height;
+        let progress = frame.anim.menu_progress();
+        let edge = border(scale);
+        d.draw_rectangle(
+            x - edge,
+            y - edge,
+            width + 2 * edge,
+            height + 2 * edge,
+            color(faded(theme().danger, progress)),
+        );
+        d.draw_rectangle(
+            x,
+            y,
+            width,
+            height,
+            color(faded(theme().background, progress)),
+        );
+        ui.draw_text(
+            d,
+            label,
+            (x + pad, y + pad),
+            scale,
+            faded(theme().text, progress),
+        );
     }
 
     fn draw_category(
@@ -2060,8 +2467,20 @@ impl BattleView {
             w: body.w - 2 * edge,
             h: body.h - 2 * edge,
         };
-        self.draw_card(d, weapon, &inner, ammo == 0, progress);
-        if ammo >= 0 {
+        let locked = locked_label(game.settings(), weapon).is_some();
+        let cover = cell_cover(ammo == 0, locked);
+        self.draw_card(d, weapon, &inner, cover.shade, progress);
+        if let Some(icon) = cover.icon {
+            let shadow = ViewRect {
+                x: inner.x + scale,
+                y: inner.y + scale,
+                ..inner
+            };
+            let ink = faded(colors.background, progress);
+            ui.draw_glyph(d, &shadow, icon, ink, scale);
+            ui.draw_glyph(d, &inner, icon, faded(colors.danger, progress), scale);
+        }
+        if ammo >= 0 && !locked {
             let label = ammo.to_string();
             let badge = ammo_badge(
                 &inner,
@@ -2074,6 +2493,20 @@ impl BattleView {
             let position = (badge.x + scale * BADGE_PADDING, badge.y);
             ui.draw_text(d, &label, position, scale, faded(colors.text, progress));
         }
+    }
+}
+
+fn card_rect(rect: &ViewRect) -> ViewRect {
+    let room = rect.w.min(rect.h);
+    let side = room / CARD_PIXELS * CARD_PIXELS;
+    if side == 0 || (room - side) * 100 > room * CARD_MAX_LOSS_PERCENT {
+        return *rect;
+    }
+    ViewRect {
+        x: rect.x + (rect.w - side) / 2,
+        y: rect.y + (rect.h - side) / 2,
+        w: side,
+        h: side,
     }
 }
 
@@ -2117,6 +2550,7 @@ fn ammo_badge(inner: &ViewRect, text_width: i32, text_size: i32, scale: i32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_assets::skin::Canopy;
     use sf_core::{Fx, IRect, IVec2};
     use sf_game::tuning::{BOMBER_HEIGHT, cargo_top, jet_top};
     use sf_game::{Anchor, Cargo, Rope, RopeControl, step_rope};
@@ -2132,6 +2566,45 @@ mod tests {
         assert!(view.skinned_frames(1, SpriteId::UnitIdle).is_some());
         assert!(view.skinned_frames(2, SpriteId::UnitIdle).is_none());
         assert!(view.skinned_frames(3, SpriteId::UnitIdle).is_none());
+    }
+
+    #[test]
+    fn crates_keep_the_classic_canopy() {
+        let mut atlas = SpriteAtlas::without_window();
+        let mut view = BattleView::load(&mut atlas, Catalog::load());
+        let mut skins = default_skins(2);
+        skins[0].canopy = Canopy::Requin;
+        view.set_skins(&mut atlas, &skins);
+        assert_eq!(view.canopy_sprite(Some(0)), SpriteId::CanopyRequin);
+        assert_eq!(view.canopy_sprite(Some(1)), SpriteId::Parachute);
+        assert_eq!(view.canopy_sprite(None), SpriteId::Parachute);
+    }
+
+    #[test]
+    fn detailed_sprites_keep_their_size_on_the_battlefield() {
+        let mut atlas = SpriteAtlas::without_window();
+        let view = BattleView::load(&mut atlas, Catalog::load());
+        assert_eq!(view.sprite_size(SpriteId::ProjRocket), (6, 3));
+        assert_eq!(view.sprite_size(SpriteId::ProjAtomic), (5, 9));
+        assert_eq!(view.sprite_size(SpriteId::WeaponGrenade), (4, 4));
+        assert_eq!(view.sprite_size(SpriteId::ProjShell), (6, 3));
+        assert_eq!(view.sprite_size(SpriteId::Crosshair), (7, 7));
+    }
+
+    #[test]
+    fn a_card_sits_on_a_whole_multiple_of_its_pixels() {
+        let square = |side| ViewRect {
+            x: 10,
+            y: 20,
+            w: side,
+            h: side,
+        };
+        for (side, drawn) in [(28, 24), (56, 48), (60, 48), (40, 40), (20, 20), (48, 48)] {
+            let card = card_rect(&square(side));
+            assert_eq!((card.w, card.h), (drawn, drawn), "{side}");
+            let inset = (side - drawn) / 2;
+            assert_eq!((card.x, card.y), (10 + inset, 20 + inset), "{side}");
+        }
     }
 
     #[test]
@@ -2260,6 +2733,14 @@ mod tests {
         assert_eq!(
             plane_sprite(FlyoverKind::Bomber { owner: 0 }, true),
             SpriteId::PlaneBomberOpen
+        );
+        assert_eq!(
+            plane_sprite(FlyoverKind::Hauler, false),
+            SpriteId::PlaneHauler
+        );
+        assert_eq!(
+            plane_sprite(FlyoverKind::Hauler, true),
+            SpriteId::PlaneHaulerOpen
         );
     }
 

@@ -24,6 +24,7 @@ pub enum WeaponKind {
     XRay,
     Clone,
     FragGrenade,
+    Bubble,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -51,21 +52,28 @@ impl WeaponCategory {
         }
     }
 
-    pub fn weapons(self) -> [WeaponKind; 5] {
+    pub fn weapons(self) -> &'static [WeaponKind] {
         use WeaponKind as W;
         match self {
-            WeaponCategory::Shots => [W::Rocket, W::Rifle, W::XRay, W::Airstrike, W::AtomicBomb],
+            WeaponCategory::Shots => &[W::Rocket, W::Rifle, W::XRay, W::Airstrike, W::AtomicBomb],
             WeaponCategory::Explosives => {
-                [W::Grenade, W::FragGrenade, W::Dynamite, W::Mine, W::Clone]
+                &[W::Grenade, W::FragGrenade, W::Dynamite, W::Mine, W::Clone]
             }
-            WeaponCategory::Materials => [
+            WeaponCategory::Materials => &[
                 W::SandBomb,
                 W::WaterBomb,
                 W::LavaCocktail,
                 W::AcidFlask,
                 W::RockWall,
             ],
-            WeaponCategory::Tools => [W::Fist, W::Drill, W::Grapple, W::Teleporter, W::TimePill],
+            WeaponCategory::Tools => &[
+                W::Fist,
+                W::Drill,
+                W::Grapple,
+                W::Teleporter,
+                W::TimePill,
+                W::Bubble,
+            ],
         }
     }
 }
@@ -88,6 +96,7 @@ pub enum Behavior {
     Atomic,
     Beam,
     Clone,
+    Shield,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -321,11 +330,20 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         (6, 30, Fx::from_ratio(3, 2)),
         false,
     ),
+    spec(
+        "Bulle de protection",
+        Aiming::None,
+        false,
+        1,
+        1,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 20;
-    pub const ALL: [WeaponKind; 20] = [
+    pub const COUNT: usize = 21;
+    pub const ALL: [WeaponKind; 21] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -346,6 +364,7 @@ impl WeaponKind {
         WeaponKind::XRay,
         WeaponKind::Clone,
         WeaponKind::FragGrenade,
+        WeaponKind::Bubble,
     ];
 
     pub fn index(self) -> usize {
@@ -377,7 +396,8 @@ impl WeaponKind {
             | WeaponKind::Drill
             | WeaponKind::Grapple
             | WeaponKind::Teleporter
-            | WeaponKind::TimePill => WeaponCategory::Tools,
+            | WeaponKind::TimePill
+            | WeaponKind::Bubble => WeaponCategory::Tools,
         }
     }
 
@@ -407,6 +427,7 @@ impl WeaponKind {
             WeaponKind::XRay => Behavior::Beam,
             WeaponKind::Clone => Behavior::Clone,
             WeaponKind::FragGrenade => Behavior::Bouncing,
+            WeaponKind::Bubble => Behavior::Shield,
         }
     }
 }

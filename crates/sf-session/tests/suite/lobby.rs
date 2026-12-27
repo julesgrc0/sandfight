@@ -111,6 +111,18 @@ fn full_lobby_rejects() {
 }
 
 #[test]
+fn a_ninth_player_is_refused() {
+    let mut rig = Rig::new(settings(8));
+    join_all(&mut rig, 8);
+    assert_eq!(rig.host.players().len(), 8);
+    assert_eq!(*rig.clients[6].phase(), ClientPhase::Lobby);
+    assert_eq!(
+        *rig.clients[7].phase(),
+        ClientPhase::Rejected(RejectReason::Full)
+    );
+}
+
+#[test]
 fn previous_protocol_version_rejects() {
     let mut rig = Rig::new(settings(4));
     let mut raw = rig.network.join();
@@ -118,7 +130,7 @@ fn previous_protocol_version_rejects() {
     let hello = Message::Hello {
         version: PROTOCOL_VERSION - 1,
         name: "Ancien".to_string(),
-        skin: [0; 4],
+        skin: [0; 5],
     };
     raw.send(HOST, &encode(&hello));
     rig.pump(500);
@@ -133,7 +145,7 @@ fn bad_version_rejects() {
     let hello = Message::Hello {
         version: PROTOCOL_VERSION + 98,
         name: "Vieux".to_string(),
-        skin: [0; 4],
+        skin: [0; 5],
     };
     raw.send(HOST, &encode(&hello));
     rig.pump(500);
@@ -248,7 +260,7 @@ fn forged_zone_index_is_ignored() {
     let hello = Message::Hello {
         version: PROTOCOL_VERSION,
         name: "Faux".to_string(),
-        skin: [0; 4],
+        skin: [0; 5],
     };
     raw.send(HOST, &encode(&hello));
     rig.pump(300);
@@ -280,26 +292,36 @@ fn hello_carries_the_skin() {
     let hello = Message::Hello {
         version: PROTOCOL_VERSION,
         name: "Zoe".to_string(),
-        skin: [3, 2, 1, 4],
+        skin: [3, 2, 1, 4, 5],
     };
     raw.send(HOST, &encode(&hello));
     rig.pump(300);
-    assert_eq!(rig.host.players()[1].skin, [3, 2, 1, 4]);
-    assert_eq!(rig.host.players()[0].skin, [0; 4]);
+    assert_eq!(rig.host.players()[1].skin, [3, 2, 1, 4, 5]);
+    assert_eq!(rig.host.players()[0].skin, [0; 5]);
+}
+
+#[test]
+fn the_canopy_travels_with_the_lobby() {
+    let mut rig = Rig::new(settings(4));
+    join_all(&mut rig, 2);
+    rig.clients[0].set_skin([0, 0, 0, 0, 5]);
+    rig.pump(300);
+    assert_eq!(rig.host.players()[1].skin[4], 5);
+    assert_eq!(rig.clients[1].players()[1].skin[4], 5);
 }
 
 #[test]
 fn set_skin_updates_the_lobby() {
     let mut rig = Rig::new(settings(4));
     join_all(&mut rig, 2);
-    rig.clients[0].set_skin([5, 1, 2, 3]);
+    rig.clients[0].set_skin([5, 1, 2, 3, 6]);
     rig.pump(300);
-    assert_eq!(rig.host.players()[1].skin, [5, 1, 2, 3]);
-    assert_eq!(rig.clients[1].players()[1].skin, [5, 1, 2, 3]);
-    rig.host.set_skin([2, 4, 3, 1]);
+    assert_eq!(rig.host.players()[1].skin, [5, 1, 2, 3, 6]);
+    assert_eq!(rig.clients[1].players()[1].skin, [5, 1, 2, 3, 6]);
+    rig.host.set_skin([2, 4, 3, 1, 7]);
     rig.pump(300);
-    assert_eq!(rig.clients[0].players()[0].skin, [2, 4, 3, 1]);
-    assert_eq!(rig.clients[1].players()[0].skin, [2, 4, 3, 1]);
+    assert_eq!(rig.clients[0].players()[0].skin, [2, 4, 3, 1, 7]);
+    assert_eq!(rig.clients[1].players()[0].skin, [2, 4, 3, 1, 7]);
 }
 
 #[test]
@@ -308,12 +330,17 @@ fn set_skin_is_ignored_after_start() {
     join_all(&mut rig, 1);
     start_build(&mut rig);
     let before = rig.host.players().to_vec();
-    rig.clients[0].set_skin([5, 1, 2, 3]);
+    rig.clients[0].set_skin([5, 1, 2, 3, 6]);
     let mut raw = rig.network.join();
     rig.pump(300);
-    raw.send(HOST, &encode(&Message::SetSkin { skin: [7, 7, 4, 5] }));
+    raw.send(
+        HOST,
+        &encode(&Message::SetSkin {
+            skin: [7, 7, 4, 5, 2],
+        }),
+    );
     rig.pump(300);
-    rig.host.set_skin([4, 4, 4, 4]);
+    rig.host.set_skin([4, 4, 4, 4, 4]);
     assert_eq!(rig.host.players(), before.as_slice());
 }
 
@@ -335,7 +362,7 @@ fn existing_message_indices_are_unchanged() {
     let hello = Message::Hello {
         version: PROTOCOL_VERSION,
         name: "Zoe".to_string(),
-        skin: [0; 4],
+        skin: [0; 5],
     };
     assert_eq!(encode(&hello)[0], 0);
     assert_eq!(encode(&Message::Welcome { index: 1 })[0], 1);

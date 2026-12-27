@@ -1,7 +1,7 @@
 use sf_game::mapgen::generate;
 use sf_game::{
-    Caves, Climate, Game, GameSettings, Lakes, LavaPools, MapOptions, MapSize, Relief, SEA_MARGIN,
-    Structures, TerrainMode, TickInput, Vegetation,
+    Caves, Climate, Game, GameSettings, Lakes, Landform, LavaPools, MapOptions, MapSize, Relief,
+    SEA_MARGIN, Structures, TerrainMode, TickInput, Vegetation,
 };
 use sf_sim::{Material, World};
 
@@ -17,6 +17,8 @@ const BARE: MapOptions = MapOptions {
     lakes: Lakes::None,
     lava: LavaPools::None,
     vegetation: Vegetation::None,
+    landform: Landform::Island,
+    great_bridge: false,
 };
 
 fn settings(map_size: MapSize, map: MapOptions) -> GameSettings {
@@ -288,4 +290,14 @@ fn sanitizing_keeps_the_map_options() {
     for map in extremes() {
         assert_eq!(settings(MapSize::Small, map).sanitized().map, map);
     }
+}
+
+#[test]
+fn old_map_options_still_load() {
+    let old = r#"{"climate":"Desert","relief":"Steep","caves":"Few","structures":"Many",
+        "lakes":"None","lava":"Always","vegetation":"Dense"}"#;
+    let loaded: MapOptions = serde_json::from_str(old).expect("old map options");
+    assert_eq!(loaded.relief, Relief::Steep);
+    assert_eq!(loaded.landform, Landform::Island);
+    assert!(!loaded.great_bridge);
 }

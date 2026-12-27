@@ -25,6 +25,7 @@ pub enum Signal {
     PillTaken,
     FirstFutureSeen,
     SecondFutureSeen,
+    ShieldHeld,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -83,6 +84,7 @@ pub struct Mission {
     pub(crate) others: &'static [Actor],
     pub(crate) relief: &'static [(i32, i32)],
     pub(crate) blocks: &'static [Block],
+    pub(crate) mines: &'static [Spot],
 }
 
 impl Mission {

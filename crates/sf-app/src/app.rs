@@ -2,7 +2,9 @@ use crate::aim_guide::{AimGuideCache, PowerMarks, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
 use crate::backdrop::{self, Backdrop};
-use crate::battle_view::{BattleView, Blend, ChatMenuView, HudFrame, WorldFrame, plane_spots};
+use crate::battle_view::{
+    BattleView, Blend, ChatMenuView, HudFrame, WorldFrame, plane_spots, world_text_scale,
+};
 use crate::battle_zoom::{ZoomSource, zoom_camera};
 use crate::bench::{BenchProbe, FrameSample, MenuProbe};
 use crate::bindings::Action;
@@ -11,7 +13,7 @@ use crate::camera::{Camera, PanMotion};
 use crate::camera_mode::{CameraIntent, PointerGesture, Tracking, TurnFacts};
 use crate::chat_table::QuickMessage;
 use crate::controls::BattleControls;
-use crate::cues::{cues_for_tick, match_end_cue, timer_cue};
+use crate::cues::{VehicleHum, cues_for_tick, match_end_cue, timer_cue};
 use crate::dev::DEV_TOOLS;
 use crate::dev::chat_view::ChatEvent;
 use crate::dev::playground::Playground;
@@ -31,9 +33,10 @@ use crate::dialog::{
 use crate::director::Director;
 use crate::draw_stats::{self, Category, CountingDraw};
 use crate::effects::Effects;
+use crate::effects::WRECK_SHAKE;
 use crate::escape::EscapeLatch;
 use crate::fast_forward::{FastForward, out_of_budget};
-use crate::follow::{Follow, active_unit_center, shot_in_flight, transport_in_view};
+use crate::follow::{Follow, active_unit_center, on_the_move, shot_in_flight, transport_in_view};
 use crate::framing::{AutoZoom, plane_framing};
 use crate::gamepad::{
     Capture, Gamepad, PadFrame, PadState, PadTracker, captured_button, cursor_step, pause_requested,
@@ -41,6 +44,7 @@ use crate::gamepad::{
 use crate::gfx::{GridView, battle_grid, color, faded, rgba_texture};
 use crate::graphics::{FpsLimit, GraphicsSettings, IS_WEB, ParticleLevel, Preset};
 use crate::hardware::{Hardware, KeyboardPresence};
+use crate::hints::{Controls, Device, hatch_action};
 use crate::hotseat::{HotSeatBuild, LocalMatch};
 use crate::hud::{
     player_name, round_title, score_lines, team_totals, timer_is_urgent, timer_seconds,
@@ -62,6 +66,8 @@ use crate::look::Look;
 use crate::map_preview::{MapPreview, PreviewKey, fitted, shown_columns};
 use crate::match_source::MatchSource;
 use crate::menu_plan::MenuMetrics;
+use crate::mission_framing::chip_size;
+use crate::mission_layout::hatch_chip;
 use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
 use crate::online::{
@@ -69,6 +75,7 @@ use crate::online::{
     paste_invitation, paste_offered,
 };
 use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
+use crate::particles::{DUST_COLORS, FLAME_COLORS};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::platform::{self, IS_MOBILE};
 use crate::profile::{self, NetPlan, RecordPlan};
@@ -92,8 +99,8 @@ use crate::settings_screen::{
 use crate::setup::{LocalSetup, Seat, SetupAction, SetupTab};
 use crate::setup_layout::{SetupContent, SetupLayout, setup_layout};
 use crate::sharp_shader::SharpShader;
-use crate::skin_preview::SkinPreviews;
-use crate::skin_screen::{apply_edit, random_skin};
+use crate::skin_preview::{Pose, SkinPreviews};
+use crate::skin_screen::{apply_edit, random_skin, shows_canopy};
 use crate::skins::{player_color, resolved_skins, winner_color};
 use crate::spectator::{
     BarHit, BarView, CameraMode, DragTracker, Spectator, living_players, local_can_act, watching,
@@ -115,13 +122,15 @@ use crate::ui::{
     LobbyView, MarkView, MenuButton, ResultCard, SettingsAction, SettingsView, SetupView,
     SkinAction, SkinView, UiResources, overlay_lines,
 };
+use crate::vehicle_view::damage_anchor;
+use crate::vehicle_view::shell_blast;
 use crate::volume::Volume;
 use crate::waiting_view::draw_waiting;
 use crate::weather::{Weather, WeatherKind};
 use crate::widget_style::Emphasis;
 use crate::zoom_sensitivity::{ZoomAccumulator, zoom_amount};
 use raylib::prelude::*;
-use sf_assets::skin::Skin;
+use sf_assets::skin::{Skin, SkinCode};
 use sf_assets::{Icon, Rgba, RgbaImage, Sfx, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
@@ -129,8 +138,9 @@ use sf_game::stress::{self, Script};
 use sf_game::tutorial::PUPIL;
 use sf_game::{
     Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TerrainMode, TickInput,
-    TimeStage, WIND_MAX,
+    TimeStage, VehicleKind, WIND_MAX,
 };
+use sf_game::{Load, SHELL_FIRE_RADIUS};
 use sf_net::SignalingServer;
 use sf_profile::{Name, Recording};
 use sf_sim::{Material, World};
@@ -329,6 +339,7 @@ struct MatchRun {
     effects: Effects,
     aim_guide: AimGuideCache,
     power_marks: PowerMarks,
+    vehicle_hum: VehicleHum,
     particles: Particles,
     ripples: Ripples,
     season_banner: Option<(Season, f32)>,
@@ -361,6 +372,18 @@ struct MatchRun {
 
 const ANNOUNCE_LIFT: i32 = 6;
 const DECOR_DUST_RADIUS: i32 = 2;
+
+fn backdrop_color(look: Look, underground: bool) -> Rgba {
+    if underground {
+        theme().background
+    } else {
+        look.sky()
+    }
+}
+
+fn announce_anchor(rect: IRect) -> (i32, i32) {
+    ((rect.min_x + rect.max_x) / 2, rect.min_y - ANNOUNCE_LIFT)
+}
 
 fn starts_second_action(events: &[GameEvent]) -> bool {
     events.iter().any(|event| {
@@ -627,6 +650,7 @@ pub struct App {
     setup_scroll: ListScroll,
     atlas: SpriteAtlas,
     skin_draft: Skin,
+    skin_pose: Pose,
     join_started_ms: u64,
     link_copied_until: f64,
     screen_entered_at: f64,
@@ -752,6 +776,7 @@ impl App {
             map_picture: None,
             setup_scroll: ListScroll::default(),
             skin_draft: Skin::default_for(0),
+            skin_pose: Pose::Standing,
             join_started_ms: 0,
             link_copied_until: 0.0,
             screen_entered_at: 0.0,
@@ -1133,6 +1158,7 @@ impl App {
         let Some(link) = state.link else {
             return false;
         };
+        self.setup_scroll.reset();
         let server = link
             .signaling
             .as_deref()
@@ -1516,6 +1542,7 @@ impl App {
             effects: Effects::new(),
             aim_guide: AimGuideCache::default(),
             power_marks: PowerMarks::default(),
+            vehicle_hum: VehicleHum::default(),
             particles: Particles::default(),
             ripples: Ripples::new(),
             season_banner: None,
@@ -1922,6 +1949,7 @@ impl App {
             lobby,
             drawn: self.setup.settings.terrain == TerrainMode::Drawn,
             tabs: SetupTab::ALL.map(|tab| self.ui.text_width(tab.label(), metrics.scale)),
+            seats: self.setup.seats.len(),
         };
         let area = self.ui.menu_area(screen);
         let layout = setup_layout((area.w, area.h), metrics, &content).shifted(area.x, area.y);
@@ -1931,18 +1959,24 @@ impl App {
     }
 
     fn scroll_setup_list(&mut self, layout: &SetupLayout) -> bool {
-        let Some(frame) = layout
+        let frame = layout
             .scrolling(self.setup.tab)
-            .and_then(|list| list.frame(layout.scale))
-        else {
+            .filter(|_| self.setup.open.is_none())
+            .and_then(|list| list.frame(layout.scale));
+        self.scroll_frame(frame)
+    }
+
+    fn scroll_frame(&mut self, frame: Option<ListFrame>) -> bool {
+        let focus_step = self.ui.take_nav_scroll();
+        let Some(frame) = frame else {
             return false;
         };
-        if self.setup.open.is_some() {
-            return false;
-        }
         let input = read_input(&self.rl);
         let pad_wheel = self.pad_wheel();
-        self.setup_scroll.step(
+        if let Some(direction) = focus_step {
+            self.setup_scroll.follow(&frame, direction);
+        }
+        let dragged = self.setup_scroll.step(
             &frame,
             &ScrollInput {
                 pointer: input.mouse,
@@ -1953,7 +1987,9 @@ impl App {
                 touch: self.coarse,
                 locked: false,
             },
-        )
+        );
+        self.ui.watch_scroll(self.setup_scroll.window(&frame));
+        dragged
     }
 
     fn pad_wheel(&self) -> f32 {
@@ -2230,10 +2266,14 @@ impl App {
             .as_ref()
             .map(|online| lobby_rows(online.players(), online.local_index()))
             .unwrap_or_default();
+        let list = self.ui.client_name_list(screen, scale, rows.len().max(1));
+        let dragged = self.scroll_frame(list.frame(scale));
         let view = ClientLobbyView {
             connecting: phase == OnlinePhase::Connecting,
             slow: connect_hint_due(self.join_started_ms, now_ms),
             rows: &rows,
+            first_row: self.setup_scroll.first_row,
+            dragged,
         };
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
@@ -2708,7 +2748,7 @@ impl App {
         Some(Look::resolve(None, self.launch_theme).sprites())
     }
 
-    fn skin_code_of(&self, target: SkinTarget) -> [u8; 4] {
+    fn skin_code_of(&self, target: SkinTarget) -> SkinCode {
         match target {
             SkinTarget::Seat(seat) => self
                 .settings
@@ -2723,6 +2763,7 @@ impl App {
 
     fn begin_skin_edit(&mut self, target: SkinTarget) {
         self.skin_draft = Skin::from_code(self.skin_code_of(target));
+        self.skin_pose = Pose::Standing;
     }
 
     fn commit_skin(&mut self, target: SkinTarget) {
@@ -2760,14 +2801,16 @@ impl App {
         let scale = ui_scale(screen, self.coarse);
         let draft = self.skin_draft;
         let look = self.preview_look();
-        self.skin_previews.prepare(&mut self.atlas, look, &[draft]);
+        let pose = self.skin_pose;
+        self.skin_previews
+            .prepare_pose(&mut self.atlas, look, &[draft], pose);
         let frame = if self.settings.graphics.animations {
             (self.rl.get_time() * 2.0) as usize % 2
         } else {
             0
         };
         let veil = self.veil();
-        let frames = self.skin_previews.frames(&draft).unwrap_or(&[]);
+        let frames = self.skin_previews.pose_frames(&draft, pose).unwrap_or(&[]);
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
         let view = SkinView {
@@ -2785,10 +2828,18 @@ impl App {
         for action in actions {
             self.play_click();
             match action {
-                SkinAction::Edit(edit) => self.skin_draft = apply_edit(self.skin_draft, edit),
+                SkinAction::Edit(edit) => {
+                    self.skin_draft = apply_edit(self.skin_draft, edit);
+                    self.skin_pose = if shows_canopy(edit) {
+                        Pose::Falling
+                    } else {
+                        Pose::Standing
+                    };
+                }
                 SkinAction::Shuffle => {
                     let mut rng = XorShift::new((self.rl.get_time() * 1000.0) as u32);
                     self.skin_draft = random_skin(self.skin_draft, &mut rng);
+                    self.skin_pose = Pose::Standing;
                 }
                 SkinAction::Confirm => {
                     self.commit_skin(target);
@@ -3447,7 +3498,8 @@ impl App {
         let (safe, hud) = match &scene {
             Some(scene) => (scene.safe, scene.hud.clone()),
             None => {
-                let safe = SafeScreen::new(screen, self.insets, scale);
+                let safe =
+                    SafeScreen::new(screen, self.insets, scale).with_players(run.seats.len());
                 (safe, safe.hud())
             }
         };
@@ -3794,6 +3846,11 @@ impl App {
                 given = TickInput::default();
             }
             let tick_before = source.game()?.tick();
+            let shelled = source
+                .game()?
+                .projectiles()
+                .iter()
+                .any(|projectile| projectile.load == Load::Shell);
             source.advance(given);
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
@@ -3814,8 +3871,12 @@ impl App {
             if sf_profile::ENABLED {
                 self.observe_simulated(&events, source.game()?);
             }
+            let hum = run.vehicle_hum.observe(source.game()?);
             if let Some(audio) = &self.audio {
-                for cue in cues_for_tick(&events) {
+                for cue in cues_for_tick(&events, source.game()?.vehicles())
+                    .into_iter()
+                    .chain(hum)
+                {
                     audio.play(cue);
                 }
             }
@@ -3828,12 +3889,58 @@ impl App {
             }
             run.reactions.observe(&events[visible..], source.game()?);
             run.director.observe(&events[visible..], source.game()?);
-            for event in events.into_iter().skip(visible) {
+            let events = &events[visible..];
+            for event in events.iter().cloned() {
+                if let Some(at) = shell_blast(&event, shelled) {
+                    run.particles
+                        .burst(at, SHELL_FIRE_RADIUS, &FLAME_COLORS, graphics.particles);
+                }
                 match event {
+                    GameEvent::Toppled { x, y, cells } => {
+                        let radius = cells.isqrt().clamp(4, 14) as i32;
+                        run.particles
+                            .burst((x, y), radius, &DUST_COLORS, graphics.particles);
+                    }
+                    GameEvent::VehicleDestroyed { .. } => run.effects.jolt(WRECK_SHAKE),
+                    GameEvent::VehicleDamaged { vehicle, amount } => {
+                        if let Some((x, y)) = damage_anchor(source.game()?, events, vehicle) {
+                            run.effects.hurt_vehicle(vehicle, x, y, amount);
+                        }
+                    }
+                    GameEvent::VehicleFired { vehicle, .. } => {
+                        let fired = source.game()?.vehicles().iter().find(|v| v.id == vehicle);
+                        if fired.is_some_and(|v| v.kind == VehicleKind::Tank) {
+                            run.effects.recoil(vehicle);
+                        }
+                    }
                     GameEvent::Beam { from, to, .. } => {
                         run.effects.beam((from.x, from.y), (to.x, to.y));
                     }
                     GameEvent::AtomicImpact { .. } => run.effects.flash(),
+                    GameEvent::ShieldRaised { unit } => run.effects.raise_bubble(unit),
+                    GameEvent::ShieldHit { unit } => run.effects.strike_bubble(unit),
+                    GameEvent::ShieldFaded { unit } => {
+                        if let Some(faded) = source.game()?.units().get(usize::from(unit)) {
+                            let center = faded.center();
+                            run.effects.pop_bubble(unit, center.x, center.y);
+                        }
+                    }
+                    GameEvent::Teleported { unit } | GameEvent::Arrived { unit } => {
+                        if let Some(arrived) = source.game()?.units().get(usize::from(unit)) {
+                            let rect = arrived.rect();
+                            let x = (rect.min_x + rect.max_x) / 2;
+                            run.effects
+                                .teleport(Some(unit), x, rect.max_y, graphics.animations);
+                        }
+                    }
+                    GameEvent::CrateArrived { x, y, .. } => {
+                        run.effects.teleport(
+                            None,
+                            x,
+                            y + sf_game::CRATE_SIZE / 2,
+                            graphics.animations,
+                        );
+                    }
                     GameEvent::RopeHooked { .. } if graphics.animations => {
                         run.effects.throw_rope();
                     }
@@ -3856,11 +3963,21 @@ impl App {
                                 .burst((x, y), radius, &palette, graphics.particles);
                         }
                     }
-                    GameEvent::UnitDamaged { unit, .. } => run.tracker.mark_hurt(unit, tick),
+                    GameEvent::UnitDamaged { unit, amount, .. } => {
+                        run.tracker.mark_hurt(unit, tick);
+                        if let Some(hurt) = source.game()?.units().get(usize::from(unit)) {
+                            let (x, y) = announce_anchor(hurt.rect());
+                            run.effects.hurt(unit, x, y, amount);
+                        }
+                    }
                     GameEvent::SeasonChanged { season } => {
                         run.season_banner = Some((season, BANNER_SECONDS));
                     }
+                    GameEvent::WeaponSelected { .. } | GameEvent::TurnStarted { .. } => {
+                        run.tracker.mark_drawn(tick);
+                    }
                     GameEvent::WeaponFired { unit, weapon } => {
+                        run.tracker.mark_fired(unit, tick);
                         if weapon.spec().aiming.charges()
                             && let Some(shooter) = source.game()?.units().get(usize::from(unit))
                         {
@@ -3869,12 +3986,8 @@ impl App {
                     }
                     GameEvent::CratePicked { unit, kind } => {
                         if let Some(picker) = source.game()?.units().get(usize::from(unit)) {
-                            let rect = picker.rect();
-                            run.effects.announce(
-                                (rect.min_x + rect.max_x) / 2,
-                                rect.min_y - ANNOUNCE_LIFT,
-                                crate_message(kind),
-                            );
+                            let (x, y) = announce_anchor(picker.rect());
+                            run.effects.announce(x, y, crate_message(kind));
                         }
                     }
                     GameEvent::RoundOver { winner } => {
@@ -4027,7 +4140,7 @@ impl App {
             recenter: recenter || rewound,
             settled: unit_center
                 .is_none_or(|center| run.follow.at_focus(center, GLIDE_ARRIVAL_CELLS)),
-            walking,
+            walking: on_the_move(game, walking),
             unit_at: unit_center.map(|(x, y)| (x as i32, y as i32)),
         };
         if let Some(view) = scene
@@ -4179,12 +4292,13 @@ impl App {
         run.grid.set_look(look);
         self.battle.set_look(&mut self.atlas, look.sprites());
         self.battle.set_liquids(LiquidTints::of(look));
-        let sky = look.sky();
+        let underground = game.settings().is_underground();
+        let sky = backdrop_color(look, underground);
         let screen_cells = (viewport.w, viewport.h);
         let view_origin = view_camera.target_origin_cell(screen_cells);
         let view_size = view_camera.covering_size(screen_cells);
         let (world_width, world_height) = world_size;
-        if self.bench_scenery && run.scenery.is_none() {
+        if self.bench_scenery && !underground && run.scenery.is_none() {
             let seed = game.world().seed() ^ u64::from(game.round());
             if self.logs_launch() {
                 crate::launch_log::report("first upload", f64::from(upload_ms));
@@ -4531,6 +4645,49 @@ impl App {
                 );
             }
         }
+        let hatch = hatch_action(game)
+            .filter(|_| local_turn && !ending && !run.controls.menu_open() && !run.chat.is_open());
+        if let Some(hatch) = hatch {
+            let device = if self.touch.shown() {
+                Device::Touch
+            } else if self.pad_state.connected {
+                Device::Gamepad
+            } else {
+                Device::Keyboard
+            };
+            let hint = Controls {
+                device,
+                keys: &self.settings.bindings,
+                names: &self.key_names,
+                pad: &self.settings.gamepad,
+            }
+            .hatch(hatch);
+            let top = hud.top_bar.y + hud.top_bar.h;
+            let zone = ViewRect {
+                x: safe.area.x,
+                y: top,
+                w: safe.area.w,
+                h: safe.notice(0, false).1 - top,
+            };
+            let measure = |line: &str| self.ui.text_width(line, scale);
+            let size = chip_size(&hint, None, &self.ui.text_metrics(scale, &measure));
+            let label_height = 2 * self.ui.text_size(world_text_scale(scale));
+            let bodies = self
+                .battle
+                .hatch_bodies(game, &view_camera, &viewport, label_height);
+            let buttons: Vec<ViewRect> = self
+                .touch
+                .shown()
+                .then(|| pad.parts())
+                .into_iter()
+                .flatten()
+                .filter(|(part, _)| matches!(part, PadPart::Button(_)))
+                .map(|(_, rect)| rect)
+                .collect();
+            let raised_top = top + 2 * scale;
+            let chips = hatch_chip(&zone, scale, size, &bodies, raised_top, &buttons);
+            self.ui.draw_hints(&mut d, &[hint], &chips, 1.0, scale);
+        }
         if self.touch.shown() && !ending {
             draw_pad(
                 &mut d,
@@ -4541,6 +4698,7 @@ impl App {
                     blocked,
                     opacity: self.settings.touch.opacity,
                     fuse_seconds: game.fuse_seconds(),
+                    hatch,
                     scale,
                 },
             );

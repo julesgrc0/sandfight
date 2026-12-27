@@ -185,8 +185,8 @@ impl HomeSprites {
         let dest = Rectangle::new(
             at.0 as f32,
             at.1 as f32,
-            (sprite.width() * cover.scale) as f32,
-            (sprite.height() * cover.scale) as f32,
+            (sprite.width() / item.id.density() * cover.scale) as f32,
+            (sprite.height() / item.id.density() * cover.scale) as f32,
         );
         sprite.draw(d, dest, item.mirrored, Color::WHITE);
     }

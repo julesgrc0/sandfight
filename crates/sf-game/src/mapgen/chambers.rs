@@ -252,6 +252,9 @@ fn dig_in_sector(
 ) -> Option<(i32, i32)> {
     let shapes: Vec<Shape> = (0..COLUMN_TRIES)
         .filter_map(|pick| shape_for(canvas, sector, seed, pick))
+        .filter(|shape| {
+            !terrain.crosses_strait(shape.left - SITE_MARGIN, shape.right() + SITE_MARGIN)
+        })
         .collect();
     let mut budget = DESCENT_BUDGET;
     for (solid_only, step) in [true, false]

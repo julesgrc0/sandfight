@@ -3,7 +3,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use sf_assets::Icon;
 use sf_assets::Team;
-use sf_assets::skin::{Headgear, Outfit, Skin, Visor};
+use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
 use sf_game::tutorial::{Defeat, Goal, Lesson, Outcome, Role, Step};
 use sf_game::{WeaponCategory, WeaponKind};
 use sf_sim::Material;
@@ -15,6 +15,7 @@ const TARGET_SKIN: Skin = Skin {
     headgear: Headgear::Casque,
     visor: Visor::Rubis,
     outfit: Outfit::Acier,
+    canopy: Canopy::Classique,
 };
 
 const GUIDE_SKIN: Skin = Skin {
@@ -22,6 +23,7 @@ const GUIDE_SKIN: Skin = Skin {
     headgear: Headgear::Chantier,
     visor: Visor::Lunettes,
     outfit: Outfit::Neige,
+    canopy: Canopy::Classique,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -327,12 +329,12 @@ mod tests {
         assert_eq!(progress.next_after(page[0]), page[1]);
         progress.finish(page[1]);
         assert_eq!(progress.next_after(page[0]), page[2]);
-        assert_eq!(progress.next_after(page[19]), page[0]);
+        assert_eq!(progress.next_after(page[MISSIONS - 1]), page[0]);
         for weapon in &page {
             progress.finish(*weapon);
         }
         assert_eq!(progress.next_after(page[4]), page[5]);
-        assert_eq!(progress.next_after(page[19]), page[0]);
+        assert_eq!(progress.next_after(page[MISSIONS - 1]), page[0]);
     }
 
     #[test]
@@ -350,7 +352,7 @@ mod tests {
             [content.primary, content.others[0], content.others[1]].map(|button| button.action)
         };
         let won = end_content(Outcome::Won, 7, "Tir en cloche");
-        assert_eq!(won.note, "7 / 20 missions");
+        assert_eq!(won.note, "7 / 21 missions");
         assert_eq!(
             actions(&won),
             [EndAction::Next, EndAction::Replay, EndAction::List]

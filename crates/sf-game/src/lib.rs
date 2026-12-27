@@ -4,6 +4,7 @@ mod bot_forecast;
 mod bot_grapple;
 pub mod bot_memory;
 pub mod bot_persona;
+mod bot_pilot;
 pub mod bot_planner;
 pub mod bot_terrain;
 #[cfg(test)]
@@ -28,6 +29,7 @@ pub mod save;
 pub mod scene;
 pub mod season;
 pub mod settings;
+mod shield;
 pub mod spawn;
 pub mod stress;
 pub mod time_split;
@@ -35,6 +37,7 @@ pub mod trajectory;
 pub mod tuning;
 pub mod tutorial;
 pub mod unit;
+pub mod vehicle;
 pub mod walker;
 pub mod weapon;
 pub mod zones;
@@ -55,10 +58,10 @@ pub use flyover::{Bay, Cargo, Emerging, Flyover, FlyoverKind};
 pub use game::{Game, Phase};
 pub use input::{Buttons, Command, TickInput};
 pub use map_options::{
-    Caves, Climate, Lakes, LavaPools, MapOptions, Relief, Structures, Vegetation,
+    Caves, Climate, Lakes, Landform, LavaPools, MapOptions, Relief, Structures, Vegetation,
 };
 pub use objects::{CrateKind, Mine, SupplyCrate};
-pub use projectile::{Projectile, ProjectileStep, step_projectile};
+pub use projectile::{Load, Projectile, ProjectileStep, step_projectile};
 pub use rope::{Anchor, Rope, RopeControl, hook_point, rope_center, step_rope};
 pub use save::LoadError;
 pub use scene::{DecorForm, DecorKind, DecorLook, DecorSprite, MapScene, decor_look};
@@ -71,6 +74,7 @@ pub use tuning::*;
 pub use unit::{
     Facing, Motion, Unit, UnitControl, UnitStep, escape_direction, step_unit, step_unit_within,
 };
+pub use vehicle::{Vehicle, VehicleKind, VehicleMotion};
 pub use walker::{Walker, clone_ticks};
 pub use weapon::{Aiming, Behavior, WeaponCategory, WeaponKind, WeaponSpec};
 pub use zones::{BuildCanvas, ZoneData, assemble_world, zone_rect};

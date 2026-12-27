@@ -115,6 +115,25 @@ impl Sprite {
         self.draw_part(d, whole, dest, mirrored, tint);
     }
 
+    pub fn draw_about(
+        &self,
+        d: &mut impl RaylibDraw,
+        rows: i32,
+        dest: Rectangle,
+        (pivot, degrees): (Vector2, f32),
+        mirrored: bool,
+        tint: Color,
+    ) {
+        let width = self.area.w as f32;
+        let source = Rectangle::new(
+            self.area.x as f32,
+            self.area.y as f32,
+            if mirrored { -width } else { width },
+            rows as f32,
+        );
+        d.draw_texture_pro(self.page, source, dest, pivot, degrees, tint);
+    }
+
     pub fn draw_scaled(&self, d: &mut impl RaylibDraw, at: Vector2, scale: f32, tint: Color) {
         let size = (self.area.w as f32 * scale, self.area.h as f32 * scale);
         self.draw(d, Rectangle::new(at.x, at.y, size.0, size.1), false, tint);

@@ -5,7 +5,7 @@ use sf_assets::{
 
 const SOUNDS_FILE: &str = include_str!("../../data/sounds.sfx");
 
-const FINGERPRINTS: [(&str, u64); 36] = [
+const FINGERPRINTS: [(&str, u64); 44] = [
     ("ui_click", 0xd3183776a74c24aa),
     ("ui_hover", 0x855c50b0d17bb74c),
     ("ui_confirm", 0x38ecadd8f5f55c54),
@@ -42,6 +42,14 @@ const FINGERPRINTS: [(&str, u64); 36] = [
     ("clone_step", 0x399d7b13f844140e),
     ("atomic_blast", 0xff8c61398c25733a),
     ("frag_burst", 0xe5e3e0da2d45c9c1),
+    ("bubble", 0x25c515b7e06a0703),
+    ("bubble_hit", 0x81d96bfc5bf8e5fe),
+    ("tank_engine", 0x0b0909d6ea7645f1),
+    ("cannon", 0x5ec5a6256882cbc6),
+    ("rotor", 0x792c7425d9de2ee6),
+    ("machine_gun", 0x54d65716796f3a90),
+    ("tree_fall", 0x5364be16210d5ddd),
+    ("wreck", 0xde8427d8fa433b1d),
 ];
 
 fn fnv1a(bytes: &[u8]) -> u64 {
@@ -166,6 +174,12 @@ fn new_sounds_stay_short() {
         (Sfx::CloneStep, 0.3),
         (Sfx::AtomicBlast, 1.5),
         (Sfx::FragBurst, 0.2),
+        (Sfx::TankEngine, 0.3),
+        (Sfx::Cannon, 0.8),
+        (Sfx::Rotor, 0.3),
+        (Sfx::MachineGun, 0.1),
+        (Sfx::TreeFall, 0.6),
+        (Sfx::Wreck, 1.0),
     ];
     for (sfx, limit) in limits {
         let seconds = duration_s(&sfx.params());

@@ -10,7 +10,12 @@ const SPEED_PER_RADIUS: f32 = 2.4;
 const SAMPLE_COLORS: usize = 8;
 pub const FLAME_INTERVAL_SECONDS: f32 = 0.1;
 pub const FLAME_LIFE_SECONDS: f32 = 0.4;
-const FLAME_COLORS: [Rgba; 2] = [
+pub const DUST_COLORS: [Rgba; 3] = [
+    Rgba::hex(0xd9b46c),
+    Rgba::hex(0xb38a4a),
+    Rgba::hex(0xb4b0b0),
+];
+pub const FLAME_COLORS: [Rgba; 2] = [
     Rgba {
         r: 255,
         g: 140,

@@ -1,7 +1,8 @@
 use crate::reactions::Mood;
 use sf_assets::SpriteId;
 use sf_core::{Angle, Fx, IVec2};
-use sf_game::{CrateKind, Facing, Motion, Unit, WeaponKind};
+use sf_game::tuning::TICKS_PER_SECOND;
+use sf_game::{CrateKind, Facing, Load, Motion, Unit, WeaponKind};
 
 pub const ANIMATION_TICKS: u64 = 8;
 pub const HURT_TICKS: u64 = 6;
@@ -26,6 +27,12 @@ pub struct UnitTracker {
     hurt_until: Vec<u64>,
     moving_until: Vec<u64>,
     last_x: Vec<Option<i32>>,
+    drawn_at: Option<u64>,
+    fired: Option<(u8, u64)>,
+}
+
+fn seconds_since(at: u64, tick: u64, alpha: f32) -> f32 {
+    (tick.saturating_sub(at) as f32 + alpha) / TICKS_PER_SECOND as f32
 }
 
 pub fn animation_frame(tick: u64, frames: usize) -> usize {
@@ -49,7 +56,7 @@ pub fn unit_sprite(pose: &UnitPose) -> SpriteId {
     match pose.motion {
         Motion::Parachute | Motion::Aboard => SpriteId::UnitFall,
         Motion::Climbing => SpriteId::UnitWalk,
-        Motion::Drilling | Motion::Roped => SpriteId::UnitAim,
+        Motion::Drilling | Motion::Roped | Motion::Driving => SpriteId::UnitAim,
         Motion::Airborne if pose.rising => SpriteId::UnitJump,
         Motion::Airborne => SpriteId::UnitFall,
         Motion::Grounded => grounded_sprite(pose),
@@ -100,12 +107,39 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Mine => SpriteId::CardMine,
         WeaponKind::RockWall => SpriteId::CardRockWall,
         WeaponKind::Fist => SpriteId::CardFist,
+        WeaponKind::Bubble => SpriteId::CardBubble,
         WeaponKind::Grapple => SpriteId::CardGrapple,
         WeaponKind::TimePill => SpriteId::CardTimePill,
         WeaponKind::AtomicBomb => SpriteId::CardAtomicBomb,
         WeaponKind::XRay => SpriteId::CardXray,
         WeaponKind::Clone => SpriteId::CardClone,
         WeaponKind::FragGrenade => SpriteId::CardFragGrenade,
+    }
+}
+
+pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
+    match weapon {
+        WeaponKind::Rocket => SpriteId::HeldRocket,
+        WeaponKind::Grenade => SpriteId::HeldGrenade,
+        WeaponKind::Rifle => SpriteId::HeldRifle,
+        WeaponKind::Dynamite => SpriteId::HeldDynamite,
+        WeaponKind::Drill => SpriteId::HeldDrill,
+        WeaponKind::Airstrike => SpriteId::HeldAirstrike,
+        WeaponKind::SandBomb => SpriteId::HeldSandBomb,
+        WeaponKind::WaterBomb => SpriteId::HeldWaterBomb,
+        WeaponKind::LavaCocktail => SpriteId::HeldLavaCocktail,
+        WeaponKind::AcidFlask => SpriteId::HeldAcidFlask,
+        WeaponKind::Teleporter => SpriteId::HeldTeleporter,
+        WeaponKind::Mine => SpriteId::HeldMine,
+        WeaponKind::RockWall => SpriteId::HeldRockWall,
+        WeaponKind::Fist => SpriteId::HeldFist,
+        WeaponKind::Grapple => SpriteId::HeldGrapple,
+        WeaponKind::TimePill => SpriteId::HeldTimePill,
+        WeaponKind::AtomicBomb => SpriteId::HeldAtomicBomb,
+        WeaponKind::XRay => SpriteId::HeldXray,
+        WeaponKind::Clone => SpriteId::HeldClone,
+        WeaponKind::FragGrenade => SpriteId::HeldFragGrenade,
+        WeaponKind::Bubble => SpriteId::HeldBubble,
     }
 }
 
@@ -125,6 +159,7 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Mine => SpriteId::WeaponMine,
         WeaponKind::RockWall => SpriteId::WeaponRockWall,
         WeaponKind::Fist => SpriteId::WeaponFist,
+        WeaponKind::Bubble => SpriteId::WeaponBubble,
         WeaponKind::Grapple => SpriteId::WeaponGrapple,
         WeaponKind::TimePill => SpriteId::WeaponTimePill,
         WeaponKind::AtomicBomb => SpriteId::WeaponAtomicBomb,
@@ -134,9 +169,12 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
     }
 }
 
-pub fn projectile_sprite(weapon: WeaponKind, shard: bool) -> SpriteId {
-    if shard {
-        return SpriteId::ProjShard;
+pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
+    match load {
+        Load::Shard => return SpriteId::ProjShard,
+        Load::Shell => return SpriteId::ProjShell,
+        Load::Bullet => return SpriteId::ProjBullet,
+        Load::Weapon => {}
     }
     match weapon {
         WeaponKind::Rocket => SpriteId::ProjRocket,
@@ -183,6 +221,26 @@ impl UnitTracker {
             self.moving_until.resize(len, 0);
             self.last_x.resize(len, None);
         }
+    }
+
+    pub fn mark_drawn(&mut self, tick: u64) {
+        self.drawn_at = Some(tick);
+        self.fired = None;
+    }
+
+    pub fn mark_fired(&mut self, unit: u8, tick: u64) {
+        self.fired = Some((unit, tick));
+    }
+
+    pub fn since_drawn(&self, tick: u64, alpha: f32) -> f32 {
+        self.drawn_at
+            .map_or(f32::MAX, |at| seconds_since(at, tick, alpha))
+    }
+
+    pub fn since_fired(&self, unit: u8, tick: u64, alpha: f32) -> Option<f32> {
+        self.fired
+            .filter(|&(shooter, _)| shooter == unit)
+            .map(|(_, at)| seconds_since(at, tick, alpha))
     }
 
     pub fn mark_hurt(&mut self, unit: u8, tick: u64) {
@@ -437,23 +495,23 @@ mod tests {
         assert_eq!(card_sprite(WeaponKind::Airstrike), SpriteId::CardAirstrike);
         assert_eq!(card_sprite(WeaponKind::Fist), SpriteId::CardFist);
         assert_eq!(
-            projectile_sprite(WeaponKind::Rocket, false),
+            projectile_sprite(WeaponKind::Rocket, Load::Weapon),
             SpriteId::ProjRocket
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::Airstrike, false),
+            projectile_sprite(WeaponKind::Airstrike, Load::Weapon),
             SpriteId::ProjMissile
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::Dynamite, false),
+            projectile_sprite(WeaponKind::Dynamite, Load::Weapon),
             SpriteId::ProjDynamiteLit
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::Grenade, false),
+            projectile_sprite(WeaponKind::Grenade, Load::Weapon),
             SpriteId::WeaponGrenade
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::WaterBomb, false),
+            projectile_sprite(WeaponKind::WaterBomb, Load::Weapon),
             SpriteId::WeaponWaterBomb
         );
         let distinct: std::collections::HashSet<SpriteId> = WeaponKind::ALL
@@ -462,17 +520,34 @@ mod tests {
             .collect();
         assert_eq!(distinct.len(), WeaponKind::COUNT);
         assert_eq!(
-            projectile_sprite(WeaponKind::AtomicBomb, false),
+            projectile_sprite(WeaponKind::AtomicBomb, Load::Weapon),
             SpriteId::ProjAtomic
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::FragGrenade, false),
+            projectile_sprite(WeaponKind::FragGrenade, Load::Weapon),
             SpriteId::WeaponFragGrenade
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::FragGrenade, true),
+            projectile_sprite(WeaponKind::FragGrenade, Load::Shard),
             SpriteId::ProjShard
         );
+        assert_eq!(
+            projectile_sprite(WeaponKind::Rocket, Load::Shell),
+            SpriteId::ProjShell
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::Rifle, Load::Bullet),
+            SpriteId::ProjBullet
+        );
+    }
+
+    #[test]
+    fn every_weapon_has_a_held_sprite() {
+        for kind in WeaponKind::ALL {
+            let card = card_sprite(kind).name();
+            let held = held_sprite(kind).name();
+            assert_eq!(held.strip_prefix("held_"), card.strip_prefix("card_"));
+        }
     }
 
     #[test]
@@ -505,6 +580,21 @@ mod tests {
         let cell = crosshair_cell(&up);
         assert!((cell.x - up.center().x).abs() <= 1);
         assert!((cell.y - (up.center().y - 16)).abs() <= 1);
+    }
+
+    #[test]
+    fn tracker_times_the_drawn_and_fired_weapon() {
+        let mut tracker = UnitTracker::new();
+        assert_eq!(tracker.since_drawn(100, 0.0), f32::MAX);
+        assert_eq!(tracker.since_fired(1, 100, 0.0), None);
+        tracker.mark_drawn(100);
+        tracker.mark_fired(1, 130);
+        assert_eq!(tracker.since_drawn(160, 0.0), 1.0);
+        assert_eq!(tracker.since_fired(1, 160, 0.0), Some(0.5));
+        assert_eq!(tracker.since_fired(0, 160, 0.0), None);
+        assert_eq!(tracker.since_drawn(90, 0.0), 0.0);
+        tracker.mark_drawn(200);
+        assert_eq!(tracker.since_fired(1, 200, 0.0), None);
     }
 
     #[test]

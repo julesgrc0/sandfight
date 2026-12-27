@@ -439,6 +439,7 @@ fn a_repair_on_a_map_with_chosen_options_matches_the_host() {
             lakes: Lakes::Many,
             lava: LavaPools::None,
             vegetation: Vegetation::None,
+            ..MapOptions::default()
         },
         ..deadly_settings(GameSettings::default().rounds_to_win)
     };

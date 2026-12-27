@@ -170,13 +170,13 @@ fn save_load_continues_identically() {
 fn load_rejects_garbage() {
     assert!(matches!(Game::load(&[]), Err(LoadError::Corrupt)));
     assert!(matches!(
-        Game::load(&[12, 0, 0]),
-        Err(LoadError::BadVersion(12))
+        Game::load(&[13, 0, 0]),
+        Err(LoadError::BadVersion(13))
     ));
     let mut rng = Rng::new(21);
     for length in [1usize, 2, 17, 64, 500] {
         let mut bytes: Vec<u8> = (0..length).map(|_| rng.next_u32() as u8).collect();
-        bytes[0] = 11;
+        bytes[0] = 12;
         assert!(matches!(Game::load(&bytes), Err(LoadError::Corrupt)));
     }
     let mut truncated = Game::new(calm_settings(), 2, &flat_map(), 1).save();

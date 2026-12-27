@@ -129,8 +129,12 @@ impl UiResources {
         actions: &mut Vec<SkinAction>,
     ) {
         let captions = option_captions(skin);
-        let edits: [fn(i32) -> SkinEdit; 3] =
-            [SkinEdit::Headgear, SkinEdit::Visor, SkinEdit::Outfit];
+        let edits: [fn(i32) -> SkinEdit; 4] = [
+            SkinEdit::Headgear,
+            SkinEdit::Visor,
+            SkinEdit::Outfit,
+            SkinEdit::Canopy,
+        ];
         for ((row, caption), edit) in layout.rows.iter().zip(&captions).zip(edits) {
             let OptionRow {
                 previous,

@@ -2719,3 +2719,82 @@ fn a_tunnel_goes_around_lava() {
     );
     assert_eq!(heading(&map), Some((0, -1)));
 }
+
+fn bubble_duel(subject_hp: i32, enemy_hp: i32) -> Duel {
+    let ammo = ammo_of(&[(WeaponKind::Rifle, -1), (WeaponKind::Bubble, 1)]);
+    let mut duel = duel(
+        &flat(),
+        IVec2 { x: 100, y: 0 },
+        IVec2 { x: 320, y: 0 },
+        ammo,
+        100,
+    );
+    let subject = duel.subject;
+    for unit in &mut duel.game.units {
+        unit.hp = if unit.player == subject {
+            subject_hp
+        } else {
+            enemy_hp
+        };
+    }
+    duel
+}
+
+fn planned_weapon(duel: &Duel, level: BotLevel) -> Option<WeaponKind> {
+    duel.plan(level, 1)
+        .and_then(|plan| plan.shot)
+        .map(|shot| shot.weapon)
+}
+
+#[test]
+fn a_wounded_bot_takes_cover_under_its_bubble() {
+    for level in [BotLevel::Moyen, BotLevel::Fort] {
+        assert_eq!(
+            planned_weapon(&bubble_duel(45, 100), level),
+            Some(WeaponKind::Bubble),
+            "{level:?}"
+        );
+        assert_eq!(
+            planned_weapon(&bubble_duel(46, 100), level),
+            Some(WeaponKind::Rifle),
+            "{level:?}"
+        );
+    }
+}
+
+#[test]
+fn a_bot_prefers_the_kill_to_the_bubble() {
+    for level in [BotLevel::Moyen, BotLevel::Fort] {
+        assert_eq!(
+            planned_weapon(&bubble_duel(30, 10), level),
+            Some(WeaponKind::Rifle),
+            "{level:?}"
+        );
+    }
+}
+
+#[test]
+fn a_weak_bot_never_raises_a_bubble() {
+    assert_ne!(
+        planned_weapon(&bubble_duel(30, 100), BotLevel::Faible),
+        Some(WeaponKind::Bubble)
+    );
+}
+
+#[test]
+fn a_bot_watched_by_two_enemies_raises_its_bubble() {
+    let ammo = ammo_of(&[(WeaponKind::Bubble, 1)]);
+    let armed = GameSettings {
+        units_per_player: 2,
+        ..settings(ammo, 100)
+    };
+    let spawns = [60, 100, 300, 340].map(|x| IVec2 { x, y: 0 });
+    let mut game = Game::with_spawns(armed, 2, &flat(), 1, &spawns);
+    to_action(&mut game);
+    let subject = active(&game);
+    let plan = Bot::new(subject, BotLevel::Fort, 1).plan_turn(&game);
+    assert_eq!(
+        plan.and_then(|plan| plan.shot).map(|shot| shot.weapon),
+        Some(WeaponKind::Bubble)
+    );
+}

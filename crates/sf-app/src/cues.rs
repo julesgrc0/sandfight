@@ -1,10 +1,16 @@
 use crate::setup::Seat;
 use sf_assets::Sfx;
-use sf_game::{FlyoverKind, GameEvent, Phase, WeaponKind};
+use sf_core::IVec2;
+use sf_game::{
+    FlyoverKind, Game, GameEvent, Phase, Vehicle, VehicleKind, VehicleMotion, WeaponKind,
+};
 
 pub const LARGE_EXPLOSION_RADIUS: i32 = 14;
 pub const WARNING_SECONDS: u32 = 5;
 const TICKS_PER_SECOND: u32 = 60;
+const ENGINE_TICKS: u64 = 12;
+const ROLLING_TICKS: u64 = 6;
+const ROTOR_TICKS: u64 = 15;
 
 pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
     match event {
@@ -13,14 +19,16 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             WeaponKind::Airstrike
             | WeaponKind::AtomicBomb
             | WeaponKind::XRay
-            | WeaponKind::Clone => None,
+            | WeaponKind::Clone
+            | WeaponKind::Bubble => None,
             WeaponKind::Rocket => Some(Sfx::RocketLaunch),
             _ => Some(Sfx::Shoot),
         },
         GameEvent::FlyoverStarted { kind } => Some(match kind {
-            FlyoverKind::Transport | FlyoverKind::Supply | FlyoverKind::Bomber { .. } => {
-                Sfx::PlaneDrone
-            }
+            FlyoverKind::Transport
+            | FlyoverKind::Supply
+            | FlyoverKind::Bomber { .. }
+            | FlyoverKind::Hauler => Sfx::PlaneDrone,
             FlyoverKind::Strike { .. } => Sfx::JetPass,
         }),
         GameEvent::Explosion { radius, .. } => (*radius != WeaponKind::AtomicBomb.spec().radius)
@@ -42,27 +50,100 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::Payload { weapon, .. } => {
             (*weapon == WeaponKind::WaterBomb).then_some(Sfx::Splash)
         }
-        GameEvent::Teleported { .. } => Some(Sfx::Teleport),
+        GameEvent::Teleported { .. }
+        | GameEvent::Arrived { .. }
+        | GameEvent::CrateArrived { .. } => Some(Sfx::Teleport),
         GameEvent::MinePlaced { .. } => Some(Sfx::MinePlace),
         GameEvent::MineTriggered { .. } => Some(Sfx::MineBeep),
         GameEvent::CrateDropped { .. } => Some(Sfx::CrateDrop),
         GameEvent::CratePicked { .. } => Some(Sfx::Pickup),
+        GameEvent::ShieldRaised { .. } => Some(Sfx::Bubble),
+        GameEvent::ShieldHit { .. } => Some(Sfx::BubbleHit),
         GameEvent::TimePillTaken { .. }
         | GameEvent::TimeRewound { .. }
         | GameEvent::FutureShown { .. } => Some(Sfx::TimeShift),
         GameEvent::FutureChosen { .. } => Some(Sfx::UiConfirm),
+        GameEvent::VehicleDropped { .. } => Some(Sfx::CrateDrop),
+        GameEvent::VehicleEntered { .. } => Some(Sfx::Pickup),
+        GameEvent::VehicleLeft { .. } | GameEvent::UnitCrushed { .. } => Some(Sfx::Land),
+        GameEvent::UnitEjected { .. } => Some(Sfx::Jump),
+        GameEvent::VehicleDamaged { .. } => Some(Sfx::GrenadeBounce),
+        GameEvent::VehicleDestroyed { .. } => Some(Sfx::Wreck),
+        GameEvent::FlightStarted { .. } | GameEvent::FlightEnded { .. } => Some(Sfx::Rotor),
+        GameEvent::Toppled { .. } => Some(Sfx::TreeFall),
         _ => None,
     }
 }
 
-pub fn cues_for_tick(events: &[GameEvent]) -> Vec<Sfx> {
+fn shot_cue(vehicles: &[Vehicle], id: u8) -> Option<Sfx> {
+    let vehicle = vehicles.iter().find(|vehicle| vehicle.id == id)?;
+    Some(match vehicle.kind {
+        VehicleKind::Tank => Sfx::Cannon,
+        VehicleKind::Helicopter => Sfx::MachineGun,
+    })
+}
+
+pub fn cues_for_tick(events: &[GameEvent], vehicles: &[Vehicle]) -> Vec<Sfx> {
     let mut cues: Vec<Sfx> = Vec::new();
-    for cue in events.iter().filter_map(cue_for) {
+    let voiced = events.iter().filter_map(|event| match *event {
+        GameEvent::VehicleFired { vehicle, .. } => shot_cue(vehicles, vehicle),
+        _ => cue_for(event),
+    });
+    for cue in voiced {
         if cue != Sfx::TimeShift || !cues.contains(&cue) {
             cues.push(cue);
         }
     }
     cues
+}
+
+#[derive(Default)]
+pub struct VehicleHum {
+    spots: Vec<(u8, IVec2)>,
+    rolling_until: u64,
+    engine_at: u64,
+    rotor_at: u64,
+}
+
+fn beat(next: &mut u64, tick: u64, period: u64) -> bool {
+    let due = tick >= *next || *next > tick + period;
+    if due {
+        *next = tick + period;
+    }
+    due
+}
+
+impl VehicleHum {
+    pub fn observe(&mut self, game: &Game) -> Vec<Sfx> {
+        let tick = game.tick();
+        let mut airborne = false;
+        let mut spots = Vec::new();
+        for vehicle in game.vehicles() {
+            let at = vehicle.pos.floor();
+            let moved = self
+                .spots
+                .iter()
+                .any(|&(id, before)| id == vehicle.id && before.x != at.x);
+            if moved && vehicle.kind == VehicleKind::Tank {
+                self.rolling_until = tick + ROLLING_TICKS;
+            }
+            airborne |= matches!(
+                vehicle.motion,
+                VehicleMotion::Flying | VehicleMotion::Landing
+            );
+            spots.push((vehicle.id, at));
+        }
+        self.spots = spots;
+        let rolling = tick < self.rolling_until && self.rolling_until <= tick + ROLLING_TICKS;
+        let mut cues = Vec::new();
+        if rolling && beat(&mut self.engine_at, tick, ENGINE_TICKS) {
+            cues.push(Sfx::TankEngine);
+        }
+        if airborne && beat(&mut self.rotor_at, tick, ROTOR_TICKS) {
+            cues.push(Sfx::Rotor);
+        }
+        cues
+    }
 }
 
 pub fn timer_cue(phase: Phase, ticks_left: u32) -> Option<Sfx> {
@@ -81,7 +162,9 @@ pub fn match_end_cue(winner: Option<u8>, seats: &[Seat]) -> Sfx {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_game::{game_in_action, park_beside_active, press};
     use sf_game::{BotLevel, CrateKind, TimeStage};
+    use sf_game::{Buttons, TickInput};
 
     #[test]
     fn turn_start_plays_the_jingle() {
@@ -99,6 +182,23 @@ mod tests {
         assert_eq!(cue_for(&fired(WeaponKind::Rocket)), Some(Sfx::RocketLaunch));
         assert_eq!(cue_for(&fired(WeaponKind::Rifle)), Some(Sfx::Shoot));
         assert_eq!(cue_for(&fired(WeaponKind::Grenade)), Some(Sfx::Shoot));
+    }
+
+    #[test]
+    fn the_bubble_rings_when_it_forms_and_when_it_holds() {
+        let fired = GameEvent::WeaponFired {
+            unit: 0,
+            weapon: WeaponKind::Bubble,
+        };
+        assert_eq!(cue_for(&fired), None);
+        assert_eq!(
+            cue_for(&GameEvent::ShieldRaised { unit: 0 }),
+            Some(Sfx::Bubble)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::ShieldHit { unit: 0 }),
+            Some(Sfx::BubbleHit)
+        );
     }
 
     #[test]
@@ -126,6 +226,18 @@ mod tests {
         assert_eq!(cue_for(&GameEvent::UnitLanded { unit: 0 }), Some(Sfx::Land));
         assert_eq!(
             cue_for(&GameEvent::Teleported { unit: 0 }),
+            Some(Sfx::Teleport)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::Arrived { unit: 0 }),
+            Some(Sfx::Teleport)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::CrateArrived {
+                x: 0,
+                y: 0,
+                kind: CrateKind::Health
+            }),
             Some(Sfx::Teleport)
         );
     }
@@ -270,7 +382,7 @@ mod tests {
             },
             GameEvent::FutureShown { index: 1 },
         ];
-        assert_eq!(cues_for_tick(&events), [Sfx::TimeShift]);
+        assert_eq!(cues_for_tick(&events, &[]), [Sfx::TimeShift]);
         assert_eq!(
             cue_for(&GameEvent::TimePillTaken { unit: 0 }),
             Some(Sfx::TimeShift)
@@ -280,6 +392,107 @@ mod tests {
             Some(Sfx::UiConfirm)
         );
         let hurt = GameEvent::UnitJumped { unit: 0 };
-        assert_eq!(cues_for_tick(&[hurt.clone(), hurt]), [Sfx::Jump, Sfx::Jump]);
+        assert_eq!(
+            cues_for_tick(&[hurt.clone(), hurt], &[]),
+            [Sfx::Jump, Sfx::Jump]
+        );
+    }
+
+    #[test]
+    fn every_vehicle_event_has_its_cue() {
+        let mut game = game_in_action();
+        game.spawn_vehicle(VehicleKind::Tank, sf_core::IVec2 { x: 10, y: 10 });
+        game.spawn_vehicle(VehicleKind::Helicopter, sf_core::IVec2 { x: 60, y: 10 });
+        let cue = |event: GameEvent| cues_for_tick(&[event], game.vehicles());
+        let (vehicle, unit) = (0, 0);
+        let cases = [
+            (
+                GameEvent::VehicleDropped {
+                    x: 0,
+                    kind: VehicleKind::Tank,
+                },
+                Sfx::CrateDrop,
+            ),
+            (GameEvent::VehicleEntered { vehicle, unit }, Sfx::Pickup),
+            (GameEvent::VehicleLeft { vehicle, unit }, Sfx::Land),
+            (GameEvent::UnitEjected { vehicle, unit }, Sfx::Jump),
+            (GameEvent::VehicleFired { vehicle: 0, unit }, Sfx::Cannon),
+            (
+                GameEvent::VehicleFired { vehicle: 1, unit },
+                Sfx::MachineGun,
+            ),
+            (
+                GameEvent::VehicleDamaged { vehicle, amount: 5 },
+                Sfx::GrenadeBounce,
+            ),
+            (
+                GameEvent::VehicleDestroyed {
+                    vehicle,
+                    x: 0,
+                    y: 0,
+                },
+                Sfx::Wreck,
+            ),
+            (GameEvent::FlightStarted { vehicle, unit }, Sfx::Rotor),
+            (GameEvent::FlightEnded { vehicle }, Sfx::Rotor),
+            (GameEvent::UnitCrushed { vehicle, unit }, Sfx::Land),
+            (
+                GameEvent::Toppled {
+                    x: 0,
+                    y: 0,
+                    cells: 12,
+                },
+                Sfx::TreeFall,
+            ),
+        ];
+        for (event, expected) in cases {
+            assert_eq!(cue(event.clone()), [expected], "{event:?}");
+        }
+    }
+
+    #[test]
+    fn the_engine_hums_only_while_the_tank_rolls() {
+        let mut game = game_in_action();
+        park_beside_active(&mut game, VehicleKind::Tank);
+        press(&mut game, Buttons::BACKFLIP);
+        let mut hum = VehicleHum::default();
+        let mut heard = |game: &mut Game, buttons| {
+            (0..90)
+                .flat_map(|_| {
+                    game.step(&TickInput {
+                        buttons,
+                        commands: Vec::new(),
+                    });
+                    hum.observe(game)
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(heard(&mut game, Buttons::empty()), []);
+        let away = if game.vehicles()[0].center().x > game.world().width() / 2 {
+            Buttons::LEFT
+        } else {
+            Buttons::RIGHT
+        };
+        let rolling = heard(&mut game, away);
+        assert!((3..=10).contains(&rolling.len()), "{rolling:?}");
+        assert!(rolling.iter().all(|&sfx| sfx == Sfx::TankEngine));
+        heard(&mut game, Buttons::empty());
+        assert_eq!(heard(&mut game, Buttons::empty()), []);
+    }
+
+    #[test]
+    fn the_rotor_loops_while_the_helicopter_flies() {
+        let mut game = game_in_action();
+        park_beside_active(&mut game, VehicleKind::Helicopter);
+        press(&mut game, Buttons::BACKFLIP);
+        let mut hum = VehicleHum::default();
+        let heard: Vec<Sfx> = (0..90)
+            .flat_map(|_| {
+                game.step(&TickInput::default());
+                hum.observe(&game)
+            })
+            .collect();
+        assert_eq!(heard.len(), 6);
+        assert!(heard.iter().all(|&sfx| sfx == Sfx::Rotor));
     }
 }

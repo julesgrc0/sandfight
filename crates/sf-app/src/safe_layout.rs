@@ -1,4 +1,4 @@
-use crate::hud::{HudLayout, hud_layout, weapon_card_band};
+use crate::hud::{HudLayout, hud_layout, hud_layout_for, weapon_card_band};
 use crate::layout::{Insets, Rect, safe_area};
 use crate::quick_chat::{ChatMenuLayout, menu_layout};
 use crate::spectator::{BarLayout, bar_layout, speed_bar_layout};
@@ -12,6 +12,7 @@ pub struct SafeScreen {
     pub scale: i32,
     head: i32,
     foot: i32,
+    players: usize,
 }
 
 impl SafeScreen {
@@ -23,6 +24,15 @@ impl SafeScreen {
             scale,
             head: hud_layout((area.w, area.h), scale).top_bar.h,
             foot: weapon_card_band(scale),
+            players: 0,
+        }
+    }
+
+    pub fn with_players(self, players: usize) -> SafeScreen {
+        SafeScreen {
+            head: hud_layout_for(self.size(), self.scale, players).top_bar.h,
+            players,
+            ..self
         }
     }
 
@@ -39,7 +49,7 @@ impl SafeScreen {
     }
 
     fn local_hud(&self) -> HudLayout {
-        hud_layout(self.size(), self.scale)
+        hud_layout_for(self.size(), self.scale, self.players)
     }
 
     pub fn hud(&self) -> HudLayout {
@@ -373,8 +383,8 @@ mod tests {
             ("main", titled_items(4)),
             ("short", titled_items(3)),
             ("join", join_items()),
-            ("result", result_items(4)),
-            ("client", client_items(4, false)),
+            ("result", result_items(8)),
+            ("client", client_items(8, false)),
         ];
         if compact {
             let plan = compact_plan(size, metrics, true, true).shifted(area.x, area.y);
@@ -393,7 +403,7 @@ mod tests {
             }
         }
         for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
-            for lobby in [None, Some(4)] {
+            for lobby in [None, Some(4), Some(8)] {
                 for drawn in [false, true] {
                     let tabs = [28, 41, 33].map(|width| width * metrics.scale);
                     let content = SetupContent {
@@ -401,6 +411,7 @@ mod tests {
                         lobby,
                         drawn,
                         tabs,
+                        seats: 8,
                     };
                     let layout = setup_layout(size, metrics, &content).shifted(area.x, area.y);
                     for rect in layout.zones() {
@@ -449,6 +460,13 @@ mod tests {
             skin.shuffle,
             skin.confirm,
         ] {
+            assert!(within(&rect, &area), "{screen:?} {insets:?} skin {rect:?}");
+        }
+        for rect in skin
+            .swatches
+            .into_iter()
+            .chain(skin.rows.iter().flat_map(|row| [row.previous, row.next]))
+        {
             assert!(within(&rect, &area), "{screen:?} {insets:?} skin {rect:?}");
         }
     }

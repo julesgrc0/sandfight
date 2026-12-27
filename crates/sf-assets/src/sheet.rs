@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
 use crate::image::{Mask, Rgba, RgbaImage};
-use crate::palette::{Team, palette_color, palette_key};
+use crate::palette::{Team, TeamColors, palette_color, palette_key};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Pixel {
@@ -23,7 +23,10 @@ pub struct SheetSprite {
 
 impl SheetSprite {
     pub fn render(&self, frame: usize, team: Team) -> RgbaImage {
-        let colors = team.colors();
+        self.render_in(frame, team.colors())
+    }
+
+    pub fn render_in(&self, frame: usize, colors: TeamColors) -> RgbaImage {
         let pixels = &self.frames[frame % self.frames.len()];
         let mut image = RgbaImage::new(self.width, self.height);
         for (index, pixel) in pixels.iter().enumerate() {

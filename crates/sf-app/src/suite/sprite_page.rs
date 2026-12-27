@@ -7,7 +7,7 @@ use crate::sprite_atlas::SpriteAtlas;
 use crate::ui::{load_icons, load_samples};
 use sf_assets::Catalog;
 use sf_assets::look::Look as SpriteLook;
-use sf_assets::skin::{Headgear, Outfit, Skin, Visor};
+use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
 use sf_game::Season;
 
 const SPARE_ROWS: i32 = 128;
@@ -38,6 +38,7 @@ fn skins() -> Vec<Skin> {
                     headgear,
                     visor,
                     outfit,
+                    canopy: Canopy::ALL[skins.len() % Canopy::ALL.len()],
                 });
             }
         }

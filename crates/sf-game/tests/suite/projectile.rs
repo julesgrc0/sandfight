@@ -1,7 +1,7 @@
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_game::tuning::{OWNER_GRACE_TICKS, TICKS_PER_SECOND};
 use sf_game::{
-    Motion, Projectile, ProjectileStep, Unit, WeaponKind, apply_explosion, damage_units,
+    Load, Motion, Projectile, ProjectileStep, Unit, WeaponKind, apply_explosion, damage_units,
     step_projectile,
 };
 use sf_sim::{Material, World};
@@ -26,7 +26,7 @@ fn shot(weapon: WeaponKind, x: i32, y: i32, vx: i32, vy: i32) -> Projectile {
         vel: FxVec2::from_ints(vx, vy),
         age: 0,
         fuse: None,
-        shard: false,
+        load: Load::Weapon,
     }
 }
 

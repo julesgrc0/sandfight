@@ -4,7 +4,9 @@ use sf_game::{GameSettings, ZoneData};
 use sf_net::PeerId;
 use sf_profile::Name;
 
-pub const PROTOCOL_VERSION: u16 = 13;
+pub const PROTOCOL_VERSION: u16 = 14;
+pub const SKIN_BYTES: usize = 5;
+pub type SkinCode = [u8; SKIN_BYTES];
 pub const MAX_MESSAGE: usize = 8 * 1024 * 1024;
 pub const MAX_NAME_CHARS: usize = 16;
 pub const MAX_CHAT_CHARS: usize = 200;
@@ -22,7 +24,7 @@ pub struct LobbyPlayer {
     pub peer: PeerId,
     pub index: u8,
     pub name: String,
-    pub skin: [u8; 4],
+    pub skin: SkinCode,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -46,7 +48,7 @@ pub enum Message {
     Hello {
         version: u16,
         name: String,
-        skin: [u8; 4],
+        skin: SkinCode,
     },
     Welcome {
         index: u8,
@@ -93,7 +95,7 @@ pub enum Message {
     },
     Leave,
     SetSkin {
-        skin: [u8; 4],
+        skin: SkinCode,
     },
 }
 

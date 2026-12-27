@@ -69,7 +69,11 @@ impl SpriteSizes {
                 .iter()
                 .map(|id| {
                     let sprite = catalog.sprite(*id);
-                    (sprite.width as i32, sprite.height as i32)
+                    let density = id.density();
+                    (
+                        sprite.width as i32 / density,
+                        sprite.height as i32 / density,
+                    )
                 })
                 .collect(),
         }
@@ -435,6 +439,14 @@ mod tests {
             .filter(|spot| (spot.0 - column).abs() <= reach)
             .count();
         assert_eq!(decor_items(&home, &plan).count(), before - unsupported);
+    }
+
+    #[test]
+    fn detailed_sprites_keep_their_size_in_cells() {
+        let sizes = SpriteSizes::load();
+        assert_eq!(sizes.of(SpriteId::ProjMissile), (3, 6));
+        assert_eq!(sizes.of(SpriteId::WeaponRockWall), (6, 5));
+        assert_eq!(sizes.of(SpriteId::PlaneJet), (32, 12));
     }
 
     #[test]

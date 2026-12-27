@@ -1,7 +1,10 @@
 use crate::bot_forecast::{FORECAST_MAX_TICKS, Run, endangers};
 use crate::bot_grapple::Swing;
-use crate::bot_memory::Memory;
+use crate::bot_memory::{Memory, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
+use crate::bot_pilot::{
+    Cockpit, Gunnery, Offer, Ride, cleared_terrain, flight_buttons, safe_exit, sortie_value, survey,
+};
 use crate::bot_planner::{Banned, PlanJob, PlanOptions, kill_score, shot_is_safe};
 use crate::bot_terrain::{
     Environment, LANDING_MAX_TICKS, Threat, TimedBlast, distance, facing_button, flood_outlook,
@@ -15,6 +18,8 @@ use crate::input::{Buttons, Command, TickInput};
 use crate::time_split::TimeStage;
 use crate::tuning::{AIM_MAX_DEGREES, AIM_MIN_DEGREES, BOT_DRILL_TICKS, POWER_TICKS};
 use crate::unit::{Facing, Motion, Unit};
+use crate::vehicle::tank::barrel_step;
+use crate::vehicle::{VehicleKind, VehicleMotion};
 use crate::weapon::{Aiming, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, IVec2, Rng};
@@ -144,9 +149,14 @@ impl BotLevel {
             | WeaponKind::Teleporter
             | WeaponKind::Drill
             | WeaponKind::Grapple
-            | WeaponKind::TimePill => self != BotLevel::Faible,
+            | WeaponKind::TimePill
+            | WeaponKind::Bubble => self != BotLevel::Faible,
             _ => true,
         }
+    }
+
+    fn drives(self) -> bool {
+        self != BotLevel::Faible
     }
 
     fn top(self) -> usize {
@@ -309,6 +319,10 @@ struct TurnState {
     swinging: Option<Swinging>,
     grappled: bool,
     whim: Option<bool>,
+    ride: Ride,
+    offer: Option<Offer>,
+    best_score: i32,
+    surveyed: bool,
 }
 
 pub(crate) fn extended_delay(previous: u32, available: u32) -> Option<u32> {
@@ -576,6 +590,12 @@ impl Bot {
     fn act(&mut self, game: &Game) -> TickInput {
         self.turn.action_ticks += 1;
         self.ponder();
+        if active_unit(game).is_some_and(|unit| unit.motion == Motion::Driving) {
+            return self.pilot(game);
+        }
+        if let Some(input) = self.disembark(game) {
+            return input;
+        }
         if self.turn.swinging.is_some() {
             return self.swing(game);
         }
@@ -590,6 +610,9 @@ impl Bot {
             return TickInput::default();
         };
         if let Some(input) = self.take_pill(game, unit.id) {
+            return input;
+        }
+        if let Some(input) = self.head_for_vehicle(game, unit.id) {
             return input;
         }
         let (destination, shot) = match &self.turn.plan {
@@ -689,6 +712,202 @@ impl Bot {
             });
         }
         input
+    }
+
+    fn weighs_vehicles(&self, game: &Game) -> bool {
+        matches!(self.turn.ride, Ride::Undecided)
+            && self.level.drives()
+            && !game.vehicles().is_empty()
+            && game.can_board()
+    }
+
+    fn consider_vehicles(&mut self, game: &Game) -> bool {
+        if self.turn.surveyed || !self.weighs_vehicles(game) {
+            return false;
+        }
+        let priorities = self.priorities(game);
+        let Some(job) = self.turn.job.as_mut() else {
+            return false;
+        };
+        let (offer, spent) = survey(game, &job.terrain, self.level, priorities);
+        job.simulated_ticks += spent;
+        self.turn.offer = offer;
+        self.turn.surveyed = true;
+        true
+    }
+
+    fn priorities(&self, game: &Game) -> [i32; TRACKED_PLAYERS] {
+        self.opponents
+            .priorities(self.player, game, self.personality.traits().grudge_percent)
+    }
+
+    fn head_for_vehicle(&mut self, game: &Game, unit: u8) -> Option<TickInput> {
+        if matches!(self.turn.ride, Ride::Undecided) {
+            self.turn.ride = match self.turn.offer.take() {
+                Some(offer) if offer.score > self.turn.best_score => Ride::Walking {
+                    vehicle: offer.vehicle,
+                    moves: offer.moves,
+                    next: 0,
+                },
+                _ => Ride::Declined,
+            };
+        }
+        match &mut self.turn.ride {
+            Ride::Walking {
+                vehicle,
+                moves,
+                next,
+            } => {
+                if let Some(&buttons) = moves.get(*next) {
+                    *next += 1;
+                    self.state = BotState::Reposition;
+                    return Some(buttons_input(buttons));
+                }
+                let reached = game.can_board()
+                    && game
+                        .vehicle_in_reach(unit)
+                        .is_some_and(|near| near.id == *vehicle);
+                if reached {
+                    self.turn.ride = Ride::Entering;
+                    Some(buttons_input(Buttons::BACKFLIP))
+                } else {
+                    Some(self.walk_away())
+                }
+            }
+            Ride::Entering => Some(self.walk_away()),
+            _ => None,
+        }
+    }
+
+    fn walk_away(&mut self) -> TickInput {
+        self.turn.ride = Ride::Declined;
+        self.restart_planning();
+        self.turn.thinking_since = self.turn.action_ticks;
+        self.turn.replanned = false;
+        self.state = BotState::Assess;
+        TickInput::default()
+    }
+
+    fn disembark(&mut self, game: &Game) -> Option<TickInput> {
+        let Ride::Leaving { waited } = &mut self.turn.ride else {
+            return None;
+        };
+        let landed = active_unit(game).is_some_and(|unit| unit.motion == Motion::Grounded);
+        if !landed && *waited < LANDING_MAX_TICKS {
+            *waited += 1;
+            return Some(TickInput::default());
+        }
+        Some(self.walk_away())
+    }
+
+    fn pilot(&mut self, game: &Game) -> TickInput {
+        let Some(unit) = active_unit(game) else {
+            return TickInput::default();
+        };
+        let Some(vehicle) = game.vehicle_of(unit.id) else {
+            return self.end_turn();
+        };
+        if matches!(self.turn.ride, Ride::Leaving { .. }) {
+            return self.end_turn();
+        }
+        if !matches!(self.turn.ride, Ride::Aboard(_)) {
+            self.turn.ride = Ride::Aboard(Cockpit::default());
+        }
+        if vehicle.motion == VehicleMotion::Flying {
+            self.state = BotState::Fire;
+            let Ride::Aboard(cockpit) = &mut self.turn.ride else {
+                return TickInput::default();
+            };
+            return buttons_input(flight_buttons(game, vehicle, unit.player, cockpit));
+        }
+        if self.turn.action_ticks - self.turn.thinking_since <= THINK_DELAY_TICKS
+            || vehicle.motion != VehicleMotion::Grounded
+        {
+            return TickInput::default();
+        }
+        match vehicle.kind {
+            VehicleKind::Tank => self.man_the_tank(game, unit.id),
+            VehicleKind::Helicopter => self.man_the_helicopter(game, unit),
+        }
+    }
+
+    fn man_the_tank(&mut self, game: &Game, unit: u8) -> TickInput {
+        let priorities = self.priorities(game);
+        let (Some(tank), Ride::Aboard(cockpit)) = (game.vehicle_of(unit), &mut self.turn.ride)
+        else {
+            return TickInput::default();
+        };
+        if !self.level.drives() {
+            return self.step_out(game, unit);
+        }
+        let budget = self.level.tick_budget();
+        if cockpit.aim.is_none() {
+            let terrain = cleared_terrain(game);
+            let mut gunnery = Gunnery::new(game, &terrain, unit, priorities, budget);
+            cockpit.aim = gunnery.best(game, tank, cockpit.turned);
+            self.simulated_ticks = gunnery.spent;
+        }
+        let Some(aim) = cockpit.aim.filter(|aim| aim.score > 0) else {
+            return self.step_out(game, unit);
+        };
+        self.state = BotState::Aim;
+        if tank.facing != aim.facing {
+            cockpit.turned = Some(aim.facing);
+            cockpit.aim = None;
+            return buttons_input(facing_button(aim.facing));
+        }
+        let remaining = aim.tenths - tank.aim_tenths;
+        if remaining != 0 {
+            if barrel_step(tank.aim_held) > remaining.abs() {
+                return TickInput::default();
+            }
+            let turn = if remaining > 0 {
+                Buttons::UP
+            } else {
+                Buttons::DOWN
+            };
+            return buttons_input(turn);
+        }
+        let terrain = cleared_terrain(game);
+        if Gunnery::new(game, &terrain, unit, priorities, budget).score(game, tank) <= 0 {
+            cockpit.turned = Some(tank.facing);
+            cockpit.aim = None;
+            return TickInput::default();
+        }
+        self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
+        self.state = BotState::Fire;
+        buttons_input(Buttons::FIRE)
+    }
+
+    fn man_the_helicopter(&mut self, game: &Game, unit: &Unit) -> TickInput {
+        let Some(helicopter) = game.vehicle_of(unit.id) else {
+            return TickInput::default();
+        };
+        if !self.level.drives() {
+            return self.step_out(game, unit.id);
+        }
+        let stranded = game
+            .hatch_exit(unit.id)
+            .is_none_or(|spot| !safe_exit(game, unit, spot));
+        if !stranded && sortie_value(game, &cleared_terrain(game), helicopter, unit.player) == 0 {
+            return self.step_out(game, unit.id);
+        }
+        self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
+        self.state = BotState::Fire;
+        buttons_input(Buttons::UP)
+    }
+
+    fn step_out(&mut self, game: &Game, unit: u8) -> TickInput {
+        let exit = game.hatch_exit(unit).filter(|&spot| {
+            !self.level.drives()
+                || active_unit(game).is_some_and(|rider| safe_exit(game, rider, spot))
+        });
+        if exit.is_none() {
+            return self.end_turn();
+        }
+        self.turn.ride = Ride::Leaving { waited: 0 };
+        self.state = BotState::Reposition;
+        buttons_input(Buttons::BACKFLIP)
     }
 
     fn take_pill(&mut self, game: &Game, unit: u8) -> Option<TickInput> {
@@ -833,11 +1052,7 @@ impl Bot {
                 grapple_allowed: !self.turn.grappled,
                 drill_allowed: !self.log.drill_barred,
                 stagnation: self.log.fruitless,
-                priorities: self.opponents.priorities(
-                    self.player,
-                    game,
-                    self.personality.traits().grudge_percent,
-                ),
+                priorities: self.priorities(game),
                 spotted: self.opponents.spotted() && !self.turn.replanned && !self.turn.grappled,
                 posture: self
                     .opponents
@@ -850,6 +1065,13 @@ impl Bot {
                 self.turn.planned = true;
                 return;
             }
+            self.turn.surveyed = false;
+            if !to_end && self.weighs_vehicles(game) {
+                return;
+            }
+        }
+        if self.consider_vehicles(game) && !to_end {
+            return;
         }
         let Some(job) = self.turn.job.as_mut() else {
             return;
@@ -864,6 +1086,7 @@ impl Bot {
             self.turn.tunneling = job.tunnels();
             self.turn.sheltering = !self.turn.tunneling && job.shelters();
             let plans = job.finish();
+            self.turn.best_score = plans.iter().map(|plan| plan.score).max().unwrap_or(0);
             self.turn.plan = self.choose(game, plans);
         }
         self.turn.planned = true;
@@ -998,6 +1221,9 @@ impl Bot {
 
     fn retreat(&mut self, game: &Game) -> TickInput {
         self.state = BotState::Retreat;
+        if active_unit(game).is_some_and(|unit| unit.motion == Motion::Driving) {
+            return TickInput::default();
+        }
         if game.drill().is_some() {
             self.turn.drill_ticks += 1;
             return buttons_input(self.drill_buttons(game));

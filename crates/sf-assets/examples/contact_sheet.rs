@@ -4,7 +4,7 @@ use std::io::BufWriter;
 use std::path::Path;
 
 use sf_assets::look::{Look, styled};
-use sf_assets::skin::{HEAD_ROOM, Headgear, Outfit, Skin, Visor, compose};
+use sf_assets::skin::{Canopy, HEAD_ROOM, Headgear, Outfit, Skin, Visor, compose};
 use sf_assets::{
     Catalog, FONT_CHARS, Font, Icon, IconSet, PALETTE, Rgba, RgbaImage, SpriteId, Team,
     compose_grid,
@@ -174,6 +174,53 @@ fn reference_rows(catalog: &Catalog) -> Vec<RgbaImage> {
     rows
 }
 
+fn sprite_named(name: &str) -> Option<SpriteId> {
+    SpriteId::ALL.into_iter().find(|id| id.name() == name)
+}
+
+fn weapons_sheet() -> RgbaImage {
+    let catalog = Catalog::load();
+    let cell_size = (28 * REFERENCE_SCALE, 24 * REFERENCE_SCALE);
+    let mut rows: Vec<RgbaImage> = SpriteId::ALL
+        .into_iter()
+        .filter_map(|card| {
+            let weapon = card.name().strip_prefix("card_")?;
+            let carried = if weapon == "airstrike" {
+                "radio"
+            } else {
+                weapon
+            };
+            let ids: Vec<SpriteId> = [
+                Some(card),
+                sprite_named(&format!("weapon_{carried}")),
+                sprite_named(&format!("held_{weapon}")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            Some(sprite_row(
+                &catalog,
+                &ids,
+                Team::Red,
+                cell_size,
+                REFERENCE_SCALE,
+            ))
+        })
+        .collect();
+    let projectiles: Vec<SpriteId> = SpriteId::ALL
+        .into_iter()
+        .filter(|&id| sprite_category(id) == "proj")
+        .collect();
+    rows.push(sprite_row(
+        &catalog,
+        &projectiles,
+        Team::Red,
+        cell_size,
+        REFERENCE_SCALE,
+    ));
+    compose_grid(&rows, 1, SPRITE_GAP, SHEET_BACKGROUND)
+}
+
 fn looks_sheet() -> RgbaImage {
     let catalog = Catalog::load();
     let cell_size = LOOK_SPRITES.iter().fold((0, 0), |(width, height), &id| {
@@ -222,6 +269,7 @@ fn skins_sheet() -> RgbaImage {
                         headgear,
                         visor: Visor::Lunettes,
                         outfit,
+                        canopy: Canopy::Classique,
                     };
                     let image =
                         compose(&catalog, SpriteId::UnitIdle, 0, &skin, look).scaled(SKIN_SCALE);
@@ -292,6 +340,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     write_png(&out_dir.join("palette.png"), &palette_sheet())?;
     write_png(&out_dir.join("sprites.png"), &sprite_sheet())?;
     write_png(&out_dir.join("looks.png"), &looks_sheet())?;
+    write_png(&out_dir.join("weapons.png"), &weapons_sheet())?;
     write_png(&out_dir.join("skins.png"), &skins_sheet())?;
     write_png(&out_dir.join("font.png"), &font_sheet())?;
     write_png(&out_dir.join("icons.png"), &icon_sheet())?;

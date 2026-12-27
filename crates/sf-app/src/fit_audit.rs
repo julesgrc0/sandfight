@@ -31,7 +31,7 @@ use crate::tutorial::{MISSIONS, end_content, lesson_end_content, lessons};
 use crate::tutorial_layout::{CardFace, TutorialTab, tutorial_layout};
 use crate::ui::{ELEMENTS_TAB, WEAPONS_TAB};
 use sf_assets::Font;
-use sf_assets::skin::Skin;
+use sf_assets::skin::{Canopy, Skin};
 use sf_game::tutorial::{Defeat, Mission, Outcome};
 use sf_game::tutorial::{LESSONS, Workshop};
 use sf_game::{MapSize, TerrainMode, WeaponCategory, WeaponKind};
@@ -288,9 +288,14 @@ fn compact_screen_labels_fit_their_boxes() {
             let cramped = [(640, 360), (667, 375)].contains(&screen);
             assert_eq!(shuffle.is_empty(), cramped, "{screen:?}");
         }
-        for caption in option_captions(&Skin::default_for(0)) {
-            let label = skin.rows[0].label;
-            audit.check(&at("skin"), &caption, label.w, label.h);
+        for canopy in Canopy::ALL {
+            let worn = Skin {
+                canopy,
+                ..Skin::default_for(0)
+            };
+            for (caption, row) in option_captions(&worn).iter().zip(&skin.rows) {
+                audit.check(&at("skin"), caption, row.label.w, row.label.h);
+            }
         }
         for web in [false, true] {
             for tab in SETTINGS_TABS {
@@ -647,20 +652,27 @@ impl Audit {
         }
     }
 
-    fn setup_page(&mut self, metrics: MenuMetrics, what: &str, setup: &LocalSetup, lobby: bool) {
+    fn setup_page(
+        &mut self,
+        metrics: MenuMetrics,
+        what: &str,
+        setup: &LocalSetup,
+        lobby: Option<usize>,
+    ) {
         let screen = self.screen;
         let scale = metrics.scale;
         let drawn = setup.settings.terrain == TerrainMode::Drawn;
         let content = SetupContent {
             tab: setup.tab,
-            lobby: lobby.then_some(4),
+            lobby,
             drawn,
             tabs: SetupTab::ALL.map(|tab| self.width(tab.label())),
+            seats: setup.seats.len(),
         };
         let layout = setup_layout(screen, metrics, &content);
         self.face(metrics, what, "Retour", &layout.back, true);
         self.face(metrics, what, "Lancer", &layout.action, true);
-        if lobby {
+        if lobby.is_some() {
             let action = layout.action;
             self.check_lines(what, WAITING_PLAYER_HINT, action.w, 2);
         }
@@ -695,10 +707,10 @@ impl Audit {
             return;
         };
         if let Some(legend) = people.legend {
-            let text = if lobby { "Salon" } else { "Joueurs" };
+            let text = if lobby.is_some() { "Salon" } else { "Joueurs" };
             self.check(what, text, legend.w, legend.h);
         }
-        if lobby {
+        if lobby.is_some() {
             for label in ["Copier le lien", "Lien copié"] {
                 let copy = people.copy.expect("copy");
                 self.face(metrics, what, label, &copy, false);
@@ -707,7 +719,10 @@ impl Audit {
             self.face(metrics, what, "Apparence", &skin, true);
             return;
         }
-        for (index, row) in people.rows.iter().enumerate() {
+        let shown: Vec<(usize, Rect)> = (0..people.list.rows.len())
+            .flat_map(|first| people.list.cells(first))
+            .collect();
+        for (index, row) in &shown {
             self.face(metrics, what, "Ajouter", row, true);
             let field = SetupField::Seat(0);
             let parts = seat_parts(row, metrics);
@@ -719,7 +734,7 @@ impl Audit {
                 self.check(&what, &value, parts.value.w, parts.value.h);
             }
             let mut full = setup.clone();
-            full.set_seat_count(4);
+            full.set_seat_count(setup.seats.len());
             self.choices(metrics, what, &layout, &parts.cell.label, &full, field);
         }
     }
@@ -737,11 +752,12 @@ fn every_option_fits_its_row() {
         };
         for tab in [SetupTab::Map, SetupTab::Players, SetupTab::Rules] {
             for terrain in TerrainMode::ALL {
-                for lobby in [false, true] {
+                for (seats, lobby) in [(2, None), (4, Some(4)), (8, None), (8, Some(8))] {
                     let mut setup = LocalSetup::new();
+                    setup.set_seat_count(seats);
                     setup.tab = tab;
                     setup.settings.terrain = terrain;
-                    let what = format!("{screen:?} {tab:?} {terrain:?} {lobby}");
+                    let what = format!("{screen:?} {tab:?} {terrain:?} {seats} {lobby:?}");
                     audit.setup_page(metrics, &what, &setup, lobby);
                 }
             }

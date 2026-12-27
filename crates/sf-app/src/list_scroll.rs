@@ -1,4 +1,5 @@
 use crate::layout::Rect;
+use crate::nav::{Dir, ScrollWindow, Zone};
 
 const MIN_THUMB: i32 = 8;
 pub const WHEEL_ROWS: usize = 2;
@@ -82,6 +83,23 @@ impl ListScroll {
         }
         self.first_row = clamp_first_row(first_row, total, visible);
         list_dragged
+    }
+
+    pub fn follow(&mut self, frame: &ListFrame, direction: Dir) {
+        let next = match direction {
+            Dir::Up => self.first_row.saturating_sub(1),
+            Dir::Down => self.first_row + 1,
+            Dir::Left | Dir::Right => self.first_row,
+        };
+        self.first_row = clamp_first_row(next, frame.total, frame.visible);
+    }
+
+    pub fn window(&self, frame: &ListFrame) -> ScrollWindow {
+        ScrollWindow {
+            area: Zone::from(&frame.list),
+            up: self.first_row > 0,
+            down: self.first_row + frame.visible < frame.total,
+        }
     }
 
     pub fn reset(&mut self) {
