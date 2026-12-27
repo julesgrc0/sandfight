@@ -97,6 +97,14 @@ impl BuildCanvas {
         }
     }
 
+    pub fn redraw(&mut self, drawing: &ZoneData) -> bool {
+        drawing.index == self.index
+            && self
+                .world
+                .decode_materials(self.zone, &drawing.encoded)
+                .is_ok()
+    }
+
     pub fn submit(&self) -> ZoneData {
         ZoneData {
             index: self.index,

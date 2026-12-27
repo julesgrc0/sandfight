@@ -1,5 +1,6 @@
 use crate::layout::Rect;
 use crate::menu_plan::{EDGE, MenuMetrics};
+use serde::{Deserialize, Serialize};
 use sf_game::WeaponCategory;
 
 const PAGE_WIDTH: i32 = 620;
@@ -13,7 +14,7 @@ const SHELVES: i32 = 4;
 const ELEMENTS: i32 = 10;
 const PAGE_TAB: i32 = 150;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TutorialTab {
     Weapons(WeaponCategory),
     Elements,

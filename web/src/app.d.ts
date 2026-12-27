@@ -6,6 +6,7 @@ declare global {
 	interface Window {
 		Module?: Record<string, unknown>;
 		sandfightQuit?: () => void;
+		sandfightResume?: { wanted(): boolean; reload(): boolean };
 		sandfightText?: TextBridge;
 		sandfightSafeArea?: () => SafeArea;
 		sandfightHardware?: { keyboard: boolean };

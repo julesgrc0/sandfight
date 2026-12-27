@@ -70,6 +70,7 @@ pub mod quick_chat;
 pub mod reactions;
 pub mod reactions_view;
 pub mod resize;
+pub mod resume;
 pub mod reveal;
 pub mod ripples;
 pub mod safe_layout;
@@ -144,7 +145,11 @@ pub fn run() {
         let mut app = app::App::new();
         match plan {
             Some(plan) => app.start_recording(plan),
-            None => app.follow_launch_link(),
+            None => {
+                if !app.resume() {
+                    app.follow_launch_link();
+                }
+            }
         }
         while !app.rl.window_should_close() && !app.quit_requested() {
             if platform::begin_frame() {
@@ -160,7 +165,10 @@ pub fn run() {
     #[cfg(target_os = "emscripten")]
     {
         let mut app = app::App::new();
-        app.follow_launch_link();
+        web::take_canvas_size(&mut app.rl);
+        if !app.resume() {
+            app.follow_launch_link();
+        }
         web::start(app);
     }
 }

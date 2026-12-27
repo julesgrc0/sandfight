@@ -25,6 +25,7 @@ const STATE: DiagnosticState = {
 	lost: false,
 	band: { left: 59, right: 0 },
 	repairs: 2,
+	reloaded: true,
 	touch: { x: 700, y: 300, target: 'CANVAS' },
 	browser: 'iOS 18.1.1 CriOS 131.0.6778.73'
 };
@@ -63,6 +64,7 @@ describe('diagnosticLines', () => {
 			'couvre oui',
 			'îlot perdu non, réparations 2',
 			'bande 59,0',
+			'recharge oui',
 			'dernier toucher 700,300',
 			'cible CANVAS',
 			'navigateur iOS 18.1.1 CriOS 131.0.6778.73'

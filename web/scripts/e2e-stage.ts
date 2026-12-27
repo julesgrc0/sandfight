@@ -19,7 +19,12 @@ const groups = [
 		tutorial,
 		slowStart,
 		lostCover,
-		islandGapShown
+		bandReloadsMatch,
+		bandReloadsSetup,
+		bandWaitsOffline,
+		bandWithoutMarker,
+		bandAtArrival,
+		rotationWithoutBand
 	]
 ];
 
@@ -92,18 +97,15 @@ const SETTLE_MS = 400;
 const ISLAND_GAP = 59;
 const ISLAND_BOTTOM = 20;
 const LATE_INSETS_MS = 400;
-const BAND_PLAY = { x: 305, y: 139 };
-const BAND_PLAY_AREA = { x: 295, y: 129, width: 192, height: 20 };
-const BAND_ONLINE = { x: 392, y: 155 };
-const BAND_JOIN = { x: 392, y: 171 };
-const BAND_CODE_FIELD = { x: 392, y: 113 };
-const BAND_BACKGROUND = { x: 119, y: 200 };
-const BAND_DRAG_Y = 280;
+const BAND_LOST = { width: 725, height: 331 };
+const BAND_INSETS = { left: ISLAND_GAP, bottom: ISLAND_BOTTOM };
+const RELOAD_QUIET_MS = 3000;
 const ASK = 'Tournez votre appareil';
 const LOADING = 'Chargement';
 
 type Probe = Window & {
 	__marker?: boolean;
+	__refused?: number;
 	__widths?: number;
 	__fields?: { value: string }[];
 	__keys?: number;
@@ -131,6 +133,12 @@ const NAME_FIELD = { x: 422, y: 199 };
 const PHONE_BACK = { x: 522, y: 327 };
 const BACKGROUND = { x: 60, y: 200 };
 const CODE_TEXT_AREA = { x: 230, y: 91, width: 384, height: 40 };
+const PHONE_PATH_TO_HOST = [
+	[420, 163],
+	[420, 195],
+	[420, 163]
+];
+const SETUP_CHOICES_AREA = { x: 0, y: 60, width: 844, height: 160 };
 const PHONE_PATH_TO_MATCH = [
 	[420, 163],
 	[420, 131],
@@ -1642,8 +1650,8 @@ async function lostCover() {
 		timeout: 30000,
 		polling: 20
 	});
-	await notch(page, ISLAND);
 	await resize(page, ISLAND_COVERED);
+	await notch(page, ISLAND);
 	await waitForCanvas(page, ISLAND_COVERED.width, ISLAND_COVERED.height);
 	const size = await canvasSize(page);
 	expect(
@@ -1670,172 +1678,204 @@ async function lostCover() {
 	await context.close();
 }
 
-async function canvasSpan(page: Page) {
-	return page.evaluate(() => {
-		const { x, y, right } = document.querySelector('#canvas')!.getBoundingClientRect();
-		return { x, y, right };
+function bandInsets({
+	width,
+	delay,
+	insets
+}: {
+	width: number;
+	delay: number;
+	insets: Record<string, number>;
+}) {
+	const apply = () => {
+		for (const [side, value] of Object.entries(insets)) {
+			const name = `--sf-safe-${side}`;
+			if (window.innerWidth === width) {
+				document.documentElement.style.setProperty(name, `${value}px`);
+			} else {
+				document.documentElement.style.removeProperty(name);
+			}
+		}
+	};
+	const applyLate = () => setTimeout(apply, delay);
+	document.addEventListener('DOMContentLoaded', apply);
+	window.addEventListener('resize', applyLate);
+}
+
+async function bandContext() {
+	const context = await uprightContext();
+	await context.addInitScript(bandInsets, {
+		width: BAND_LOST.width,
+		delay: LATE_INSETS_MS,
+		insets: BAND_INSETS
 	});
-}
-
-async function scrolled(page: Page) {
-	return page.evaluate(() => {
-		const root = document.documentElement;
-		const container = document.querySelector('#canvas')!.closest<HTMLElement>('[class~="inset-0"]')!;
-		return {
-			x: window.scrollX,
-			width: root.scrollWidth,
-			left: container.getBoundingClientRect().x + window.scrollX,
-			overflow: [root.style.overflow, document.body.style.overflow],
-			style: container.getAttribute('style') ?? ''
-		};
-	});
-}
-
-async function waitForScroll(page: Page, x: number) {
-	await page
-		.waitForFunction((wanted) => window.scrollX === wanted, x, { timeout: 10000 })
-		.catch(() => {});
-}
-
-async function drag(page: Page, session: CDPSession, from: number, to: number, y: number) {
-	await session.send('Input.dispatchTouchEvent', {
-		type: 'touchStart',
-		touchPoints: [{ x: from, y }]
-	});
-	for (let step = 1; step <= 10; step += 1) {
-		const x = from + ((to - from) * step) / 10;
-		await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
-		await settled(page, 30);
-	}
-	await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-	await settled(page, 500);
-}
-
-async function islandGapShown() {
-	await islandBand('left');
-	await islandBand('right');
-}
-
-async function islandBand(side: 'left' | 'right') {
-	const insets = { [side]: ISLAND_GAP, bottom: ISLAND_BOTTOM };
-	const shift = side === 'left' ? ISLAND_GAP : 0;
-	const forced = ISLAND_GAP - shift;
-	const shown = ({ x, y }: { x: number; y: number }) => ({ x: x - shift, y });
-	const label = `bande ${side === 'left' ? 'a gauche' : 'a droite'}`;
-	const context = await uprightContext(ISLAND_UPRIGHT, ISLAND_SCREEN, 3);
 	const page = await context.newPage();
 	const session = await context.newCDPSession(page);
-	await loaded(page);
-	await watchMeta(page);
-	await page.evaluate(
-		({ insets, delay }) => {
-			window.matchMedia('(orientation: portrait)').addEventListener(
-				'change',
-				() =>
-					setTimeout(() => {
-						for (const [side, value] of Object.entries(insets)) {
-							document.documentElement.style.setProperty(`--sf-safe-${side}`, `${value}px`);
-						}
-					}, delay),
-				{ once: true }
-			);
-		},
-		{ insets, delay: LATE_INSETS_MS }
-	);
-	await resize(page, ISLAND_LOST);
-	await waitForCanvas(page, ISLAND_COVERED.width, ISLAND_COVERED.height);
+	const loads = { count: 0 };
+	page.on('load', () => (loads.count += 1));
+	return { context, page, session, loads };
+}
+
+async function started(page: Page) {
+	await page.waitForFunction(() => document.querySelector('progress') === null, null, {
+		timeout: 90000
+	});
+	await settled(page, 1500);
+}
+
+async function reloadedOnce(
+	page: Page,
+	loads: { count: number },
+	wanted: number,
+	label: string
+) {
+	const until = Date.now() + 30000;
+	while (loads.count < wanted && Date.now() < until) await page.waitForTimeout(100);
+	await started(page);
+	await settled(page, RELOAD_QUIET_MS);
+	expect(`${label}: un seul rechargement`, loads.count === wanted, loads.count);
+	const left = await page.evaluate(() => sessionStorage.getItem('sandfight.resume'));
+	expect(`${label}: etat consomme`, left === null);
+}
+
+async function quietFor(page: Page, loads: { count: number }, wanted: number, label: string) {
+	await settled(page, RELOAD_QUIET_MS);
+	expect(`${label}: aucun rechargement`, loads.count === wanted, loads.count);
+}
+
+async function canvasFills(page: Page, label: string) {
+	await waitForCanvas(page, BAND_LOST.width, BAND_LOST.height);
 	const size = await canvasSize(page);
 	expect(
-		`${label}: canevas 784x331`,
-		size[0] === ISLAND_COVERED.width && size[1] === ISLAND_COVERED.height,
+		`${label}: canevas a la taille de la fenetre`,
+		size[0] === BAND_LOST.width && size[1] === BAND_LOST.height,
 		size
 	);
-	await waitForScroll(page, shift);
-	await settled(page, 700);
-	const span = await canvasSpan(page);
-	expect(
-		`${label}: canevas de ${-shift} a ${ISLAND_COVERED.width - shift}`,
-		span.x === -shift && span.right === ISLAND_COVERED.width - shift && span.y === 0,
-		span
-	);
-	const wide = await scrolled(page);
-	expect(
-		`${label}: page defilee sur toute la largeur`,
-		wide.x === shift && wide.width === ISLAND_COVERED.width && wide.left === 0,
-		wide
-	);
-	await capture(page, `bande-menu-${side}`);
-	const play = shown(BAND_PLAY);
-	const area = { ...BAND_PLAY_AREA, ...shown(BAND_PLAY_AREA) };
-	const menu = await page.screenshot({ clip: area });
-	await touch(page, session, play.x, play.y);
-	const acted = await differingPixels(page, menu, await page.screenshot({ clip: area }));
-	expect(`${label}: Jouer agit a sa place affichee`, acted > 1000, acted);
-	for (const point of [BAND_ONLINE, BAND_JOIN]) {
-		const { x, y } = shown(point);
-		await touch(page, session, x, y);
+}
+
+async function escape(page: Page) {
+	await page.keyboard.press('Escape', { delay: 200 });
+}
+
+async function tapUpright(page: Page, session: CDPSession, points: number[][]) {
+	for (const [x, y] of points) {
+		const at = uprightPoint({ x, y });
+		await touch(page, session, at.x, at.y);
 	}
-	expect(`${label}: deux champs sur Rejoindre`, (await inputCount(page)) === 2);
-	const code = shown(BAND_CODE_FIELD);
-	await touch(page, session, code.x, code.y);
-	const focused = await focusedLabel(page);
-	expect(`${label}: le toucher donne le focus au champ`, focused === 'Code ou lien', focused);
-	const field = await page.evaluate(() => {
-		const { x, y, width, height } = document.activeElement!.getBoundingClientRect();
-		return { x: x + width / 2, y: y + height / 2 };
-	});
-	expect(
-		`${label}: champ au bon endroit`,
-		Math.abs(field.x - code.x) <= 1 && Math.abs(field.y - code.y) <= 1,
-		field
-	);
-	await capture(page, `bande-rejoindre-${side}`);
-	const metas = await page.evaluate(() => (window as Probe).__metas!);
-	expect(`${label}: meta jamais modifiee`, metas.length === 0, metas);
-	await page.keyboard.press('Enter');
-	await settled(page, 300);
+}
 
-	await drag(page, session, 600, 300, BAND_DRAG_Y);
-	const dragged = await scrolled(page);
-	expect(`${label}: un glisse ne defile pas la page`, dragged.x === shift, dragged.x);
-	await page.evaluate((x) => window.scrollTo(x, 0), forced);
-	const moved = await scrolled(page);
-	expect(`${label}: defilement force`, moved.x === forced, moved.x);
-	const background = shown(BAND_BACKGROUND);
-	await touch(page, session, background.x, background.y);
-	await waitForScroll(page, shift);
-	const back = await scrolled(page);
-	expect(`${label}: defilement repris apres un toucher`, back.x === shift, back.x);
+async function bandReloadsMatch() {
+	const { context, page, session, loads } = await bandContext();
+	await loaded(page);
+	await startMatch(page, session, 'reprise partie');
+	expect('reprise partie: un seul chargement au depart', loads.count === 1, loads.count);
+	await resize(page, BAND_LOST);
+	await reloadedOnce(page, loads, 2, 'reprise partie');
+	await canvasFills(page, 'reprise partie');
+	await capture(page, 'reprise-bande');
+	await quietFor(page, loads, 2, 'bande persistante');
+	await resize(page, PORTRAIT);
+	expect('retour debout: scene tournee', await waitTurned(page, true));
+	await quietFor(page, loads, 2, 'retour debout');
+	await resize(page, BAND_LOST);
+	await reloadedOnce(page, loads, 3, 'rotation suivante');
+	await resize(page, LANDSCAPE);
+	expect('reprise partie: toujours en partie', await matchStarted(page));
+	await capture(page, 'reprise-partie');
+	await quietFor(page, loads, 3, 'vue saine');
+	await context.close();
+}
 
-	await resize(page, ISLAND_COVERED);
+async function bandReloadsSetup() {
+	const { context, page, session, loads } = await bandContext();
+	await loaded(page);
+	await tapUpright(page, session, PHONE_PATH_TO_MATCH.slice(0, 2));
+	await resize(page, LANDSCAPE);
 	await settled(page, 1500);
-	const covered = await canvasSize(page);
-	const flush = await canvasSpan(page);
-	expect(
-		`${label} partie: canevas 784x331 a x = 0`,
-		covered[0] === ISLAND_COVERED.width && covered[1] === ISLAND_COVERED.height && flush.x === 0,
-		{ covered, flush }
-	);
-	const healthy = await scrolled(page);
-	expect(
-		`${label} partie: page verrouillee sans style`,
-		healthy.x === 0 && healthy.style === '' && healthy.overflow.join() === 'hidden,hidden',
-		healthy
-	);
-
-	await resize(page, ISLAND_UPRIGHT);
-	expect(`${label}, retour debout: scene tournee`, await waitTurned(page, true));
+	const untouched = await page.screenshot({ clip: SETUP_CHOICES_AREA });
+	await capture(page, 'locale-defaut');
+	await resize(page, PORTRAIT);
+	await waitTurned(page, true);
 	await settled(page, 700);
-	const upright = await scrolled(page);
-	expect(
-		`${label}, retour debout: conteneur sans debord`,
-		upright.x === 0 &&
-			upright.left === 0 &&
-			upright.width === ISLAND_UPRIGHT.width &&
-			upright.style === '' &&
-			upright.overflow.join() === 'hidden,hidden',
-		upright
-	);
+	await tapUpright(page, session, PHONE_PATH_TO_MATCH.slice(2, 5));
+	await resize(page, LANDSCAPE);
+	await settled(page, 1500);
+	const chosen = await page.screenshot({ clip: SETUP_CHOICES_AREA });
+	await capture(page, 'locale-avant');
+	await resize(page, PORTRAIT);
+	await waitTurned(page, true);
+	await settled(page, 700);
+	await resize(page, BAND_LOST);
+	await reloadedOnce(page, loads, 2, 'reprise locale');
+	await resize(page, LANDSCAPE);
+	await settled(page, 1500);
+	const resumed = await page.screenshot({ clip: SETUP_CHOICES_AREA });
+	await capture(page, 'reprise-locale');
+	const changed = await differingPixels(page, untouched, chosen);
+	const lost = await differingPixels(page, chosen, resumed);
+	expect('reprise locale: les choix sont la', lost * 4 < changed, { changed, lost });
+	await context.close();
+}
+
+async function bandWaitsOffline() {
+	const { context, page, session, loads } = await bandContext();
+	await loaded(page);
+	await tapUpright(page, session, PHONE_PATH_TO_HOST);
+	await capture(page, 'salon-avant');
+	await resize(page, BAND_LOST);
+	await quietFor(page, loads, 1, 'salon hote');
+	await capture(page, 'reprise-salon');
+	await escape(page);
+	await reloadedOnce(page, loads, 2, 'retour du salon');
+	await capture(page, 'reprise-retour');
+	await context.close();
+}
+
+function refuseMarker() {
+	const write = Storage.prototype.setItem;
+	Storage.prototype.setItem = function (key: string, value: string) {
+		if (key === 'sandfight.turned') {
+			const probe = window as Probe;
+			probe.__refused = (probe.__refused ?? 0) + 1;
+			throw new DOMException('refused', 'QuotaExceededError');
+		}
+		write.call(this, key, value);
+	};
+}
+
+async function bandWithoutMarker() {
+	const { context, page, session, loads } = await bandContext();
+	await context.addInitScript(refuseMarker);
+	await loaded(page);
+	await startMatch(page, session, 'marqueur refuse');
+	await resize(page, BAND_LOST);
+	await quietFor(page, loads, 1, 'marqueur refuse');
+	const state = await page.evaluate(() => ({
+		refused: (window as Probe).__refused ?? 0,
+		resume: sessionStorage.getItem('sandfight.resume')
+	}));
+	expect('marqueur refuse: une tentative', state.refused === 1, state.refused);
+	expect('marqueur refuse: aucun etat laisse', state.resume === null);
+	const before = await page.screenshot();
+	await settled(page, 2000);
+	const moving = await differingPixels(page, before, await page.screenshot());
+	expect('marqueur refuse: le jeu tourne', moving > 0, moving);
+	await context.close();
+}
+
+async function bandAtArrival() {
+	const { context, page, loads } = await bandContext();
+	await page.setViewportSize(BAND_LOST);
+	await page.goto(`${origin}/play`);
+	await reloadedOnce(page, loads, 2, 'arrivee avec bande');
+	await context.close();
+}
+
+async function rotationWithoutBand() {
+	const { context, page, loads } = await bandContext();
+	await loaded(page);
+	await resize(page, LANDSCAPE);
+	await quietFor(page, loads, 1, 'rotation sans bande');
 	await context.close();
 }
 

@@ -35,6 +35,7 @@
 		stageSize,
 		type Phase
 	} from '#lib/play/stage.ts';
+	import { createTurnReload } from '#lib/play/resume.ts';
 	import { probeSafeArea } from '#lib/play/safe-area.ts';
 	import { createTextBridge } from '#lib/play/text.ts';
 
@@ -47,6 +48,7 @@
 	let size = $state<{ width: number; height: number }>();
 	let diagnostic = $state(false);
 	let repairs = $state(0);
+	let reloaded = $state(false);
 	let turn = $state<Turn>();
 
 	const quit = () => {
@@ -80,7 +82,7 @@
 		const viewport = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
 		const unlockViewport = viewport ? lockViewport(viewport) : () => {};
 		const unblock = blockPageGestures(document);
-		const scrolling = lockScroll(document.documentElement, document.body);
+		const unscroll = lockScroll(document.documentElement, document.body);
 		const safeArea = probeSafeArea(document);
 		const orientation = window.matchMedia(PORTRAIT_QUERY);
 		const coarse = window.matchMedia('(pointer: coarse)');
@@ -96,37 +98,23 @@
 			screenHeight: window.screen.height,
 			insets: safeArea.read()
 		});
-		let band = { left: 0, right: 0 };
-		const banded = () => band.left + band.right > 0;
-		const spread = () => {
-			if (!coarse.matches) return;
-			const seen = readView();
-			band = islandGap(seen);
-			const shifted = banded();
-			Object.assign(container.style, {
-				position: shifted ? 'absolute' : '',
-				left: shifted ? '0' : '',
-				right: shifted ? 'auto' : '',
-				width: shifted ? `${seen.innerWidth + band.left + band.right}px` : '',
-				height: shifted ? `${seen.innerHeight}px` : ''
-			});
-			scrolling.hold(shifted);
-		};
-		const aim = () => {
-			if (!activeField()) window.scrollTo(band.left, 0);
-		};
-		let aiming = 0;
-		const aimSoon = () => {
-			cancelAnimationFrame(aiming);
-			if (banded()) aiming = requestAnimationFrame(aim);
-		};
+		const turnReload = createTurnReload({
+			storage: {
+				getItem: (key) => sessionStorage.getItem(key),
+				setItem: (key, value) => sessionStorage.setItem(key, value),
+				removeItem: (key) => sessionStorage.removeItem(key)
+			},
+			reload: () => location.reload(),
+			running: () => phase === 'playing'
+		});
+		reloaded = turnReload.repeated;
+		window.sandfightResume = turnReload.bridge;
 		const cover = createCoverGuard({
 			read: () => {
 				if (!coarse.matches || activeField()) return undefined;
 				const seen = readView();
-				const due = islandGap(seen);
-				if (due.left !== band.left || due.right !== band.right) measure();
-				if (banded()) aim();
+				const gap = islandGap(seen);
+				turnReload.check(phase !== 'error' && gap.left + gap.right > 0);
 				return seen;
 			},
 			renew: () => {
@@ -137,7 +125,6 @@
 		});
 		let measured = { width: 0, height: 0 };
 		const measure = () => {
-			spread();
 			const field = activeField();
 			const view = {
 				width: container.clientWidth,
@@ -151,8 +138,7 @@
 			const scale = stageScale(page, window.screen, portrait, window.devicePixelRatio);
 			size = stageSize(page, portrait, scale);
 			turn = portrait ? { across: page.width, scale } : undefined;
-			if (window.scrollX !== band.left || window.scrollY) aim();
-			aimSoon();
+			if (!field && (window.scrollX || window.scrollY)) window.scrollTo(0, 0);
 			cover.request();
 		};
 		let deferred: ReturnType<typeof setTimeout> | undefined;
@@ -163,6 +149,7 @@
 		let settling: ReturnType<typeof setTimeout> | undefined;
 		const reorient = () => {
 			cover.reset();
+			turnReload.turned();
 			measure();
 			clearTimeout(settling);
 			settling = setTimeout(measure, 300);
@@ -237,13 +224,13 @@
 			unhold();
 			unturn();
 			cover.remove();
-			cancelAnimationFrame(aiming);
 			unlockViewport();
 			unblock();
-			scrolling.release();
+			unscroll();
 			audio.silence();
 			audio.restore();
 			delete window.sandfightQuit;
+			delete window.sandfightResume;
 			text.remove();
 			delete window.sandfightText;
 			safeArea.remove();
@@ -273,7 +260,7 @@
 		</div>
 
 		{#if diagnostic}
-			<Diagnostic {container} {canvas} {repairs} />
+			<Diagnostic {container} {canvas} {repairs} {reloaded} />
 		{/if}
 
 		{#if phase === 'loading' || phase === 'error'}

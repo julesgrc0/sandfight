@@ -26,7 +26,7 @@ pub enum WeaponKind {
     FragGrenade,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum WeaponCategory {
     Shots,
     Explosives,

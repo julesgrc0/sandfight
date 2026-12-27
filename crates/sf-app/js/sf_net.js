@@ -579,6 +579,63 @@ addToLibrary({
     }
   },
 
+  sf_resume_wanted__sig: 'i',
+  sf_resume_wanted: () => (window.sandfightResume && window.sandfightResume.wanted() ? 1 : 0),
+
+  sf_resume_keep__sig: 'ipi',
+  sf_resume_keep: (pointer, length) => {
+    if (!window.sandfightResume) {
+      return 0;
+    }
+    const bytes = HEAPU8.subarray(pointer, pointer + length);
+    const parts = [];
+    for (let start = 0; start < bytes.length; start += 0x8000) {
+      parts.push(String.fromCharCode.apply(null, bytes.subarray(start, start + 0x8000)));
+    }
+    try {
+      sessionStorage.removeItem('sandfight.resume');
+      sessionStorage.setItem('sandfight.resume', btoa(parts.join('')));
+    } catch (error) {
+      return 0;
+    }
+    if (window.sandfightResume.reload()) {
+      return 1;
+    }
+    try {
+      sessionStorage.removeItem('sandfight.resume');
+    } catch (error) {
+      return 0;
+    }
+    return 0;
+  },
+
+  sf_resume_take__sig: 'ipi',
+  sf_resume_take: (buffer, capacity) => {
+    let binary = '';
+    try {
+      const text = sessionStorage.getItem('sandfight.resume');
+      if (!text) {
+        return 0;
+      }
+      try {
+        binary = atob(text);
+      } catch (error) {
+        sessionStorage.removeItem('sandfight.resume');
+        return 0;
+      }
+      if (binary.length > capacity) {
+        return binary.length;
+      }
+      sessionStorage.removeItem('sandfight.resume');
+    } catch (error) {
+      return 0;
+    }
+    for (let index = 0; index < binary.length; index += 1) {
+      HEAPU8[buffer + index] = binary.charCodeAt(index);
+    }
+    return binary.length;
+  },
+
   sf_profile_save__deps: ['$UTF8ToString'],
   sf_profile_save__sig: 'vpip',
   sf_profile_save: (pointer, length, name) => {

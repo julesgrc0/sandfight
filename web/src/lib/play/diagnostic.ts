@@ -25,6 +25,7 @@ export type DiagnosticState = {
 	lost: boolean;
 	band: { left: number; right: number };
 	repairs: number;
+	reloaded: boolean;
 	touch: { x: number; y: number; target: string } | undefined;
 	browser: string;
 };
@@ -65,6 +66,7 @@ export function diagnosticLines(state: DiagnosticState): string[] {
 		`couvre ${yesNo(state.covers)}`,
 		`îlot perdu ${yesNo(state.lost)}, réparations ${state.repairs}`,
 		`bande ${state.band.left},${state.band.right}`,
+		`recharge ${yesNo(state.reloaded)}`,
 		`dernier toucher ${state.touch ? point(state.touch) : 'aucun'}`,
 		`cible ${state.touch?.target ?? 'aucune'}`,
 		`navigateur ${state.browser}`
