@@ -355,7 +355,7 @@ const EXPECTED: [ExpectedSprite; 153] = [
     (
         SpriteId::HeldTeleporter,
         "held_teleporter",
-        (18, 14),
+        (22, 16),
         3,
         false,
     ),
@@ -363,7 +363,7 @@ const EXPECTED: [ExpectedSprite; 153] = [
     (SpriteId::HeldRockWall, "held_rock_wall", (20, 16), 3, false),
     (SpriteId::HeldFist, "held_fist", (18, 14), 3, false),
     (SpriteId::HeldGrapple, "held_grapple", (24, 14), 3, false),
-    (SpriteId::HeldTimePill, "held_time_pill", (16, 14), 3, false),
+    (SpriteId::HeldTimePill, "held_time_pill", (20, 16), 3, false),
     (
         SpriteId::HeldAtomicBomb,
         "held_atomic_bomb",
@@ -371,8 +371,8 @@ const EXPECTED: [ExpectedSprite; 153] = [
         3,
         false,
     ),
-    (SpriteId::HeldXray, "held_xray", (28, 14), 3, false),
-    (SpriteId::HeldClone, "held_clone", (16, 16), 3, false),
+    (SpriteId::HeldXray, "held_xray", (28, 16), 3, false),
+    (SpriteId::HeldClone, "held_clone", (18, 16), 3, false),
     (
         SpriteId::HeldFragGrenade,
         "held_frag_grenade",
@@ -380,7 +380,7 @@ const EXPECTED: [ExpectedSprite; 153] = [
         3,
         false,
     ),
-    (SpriteId::HeldBubble, "held_bubble", (18, 16), 3, false),
+    (SpriteId::HeldBubble, "held_bubble", (22, 16), 3, false),
 ];
 
 const OUTLINED_PREFIXES: [&str; 5] = ["unit_", "weapon_", "proj_", "crate_", "held_"];

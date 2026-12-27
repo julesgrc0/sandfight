@@ -94,14 +94,14 @@ pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
         WeaponKind::Dynamite => (5.0, 8.0),
         WeaponKind::Drill => (7.0, 10.0),
         WeaponKind::Airstrike | WeaponKind::AtomicBomb => (4.0, 13.0),
-        WeaponKind::Teleporter => (5.0, 10.0),
+        WeaponKind::Teleporter => (5.0, 13.0),
         WeaponKind::Mine => (5.0, 6.0),
         WeaponKind::RockWall => (4.0, 11.0),
         WeaponKind::Fist => (3.0, 7.0),
         WeaponKind::Grapple => (6.0, 9.0),
-        WeaponKind::TimePill => (6.0, 10.0),
-        WeaponKind::XRay => (8.0, 10.0),
-        WeaponKind::Clone => (5.0, 12.0),
+        WeaponKind::TimePill => (5.0, 13.0),
+        WeaponKind::XRay => (5.0, 9.0),
+        WeaponKind::Clone => (5.0, 13.0),
         WeaponKind::Bubble => (5.0, 13.0),
     }
 }
