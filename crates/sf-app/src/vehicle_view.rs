@@ -1,6 +1,7 @@
 use crate::battle_view::{
     BattleView, Placement, WorldFrame, hp_label_rect, marker_points, outlined, team_of,
 };
+use crate::draw_stats;
 use crate::interp::pixel_offset;
 use crate::parachute::{sway, sway_ticks};
 use crate::sprite_atlas::Sprite;
@@ -22,7 +23,18 @@ const LEAN_END_COLUMNS: i32 = 4;
 const LEAN_REACH: i32 = 12;
 const ROTOR_TICKS: u64 = 3;
 const LIGHT_TICKS: u64 = 24;
-const HEAD_ROWS: i32 = 6;
+const TANK_TURRET_TOP: i32 = -16;
+const TANK_RIDER: Rider = Rider {
+    left: -4,
+    top: -21,
+    rows: 5,
+};
+const PILOT: Rider = Rider {
+    left: 4,
+    top: -4,
+    rows: 7,
+};
+const COCKPIT_GLINT: [(i32, i32); 3] = [(9, -3), (10, -2), (11, -1)];
 const SMOKE_PUFFS: u64 = 3;
 const SMOKE_TICKS: u64 = 36;
 const SMOKE_RISE_CELLS: f32 = 10.0;
@@ -86,6 +98,13 @@ pub fn shell_blast(event: &GameEvent, shelled: bool) -> Option<(i32, i32)> {
 }
 
 #[derive(Clone, Copy)]
+struct Rider {
+    left: i32,
+    top: i32,
+    rows: i32,
+}
+
+#[derive(Clone, Copy)]
 struct Rig {
     pivot: Vector2,
     zoom: f32,
@@ -101,6 +120,18 @@ impl Rig {
             self.pivot.x + (x * cos - y * sin) * self.zoom,
             self.pivot.y + (x * sin + y * cos) * self.zoom,
         )
+    }
+
+    fn glint(&self, d: &mut impl RaylibDraw, (x, y): (i32, i32)) {
+        let left = if self.mirrored { x + 1 } else { x };
+        let at = self.point((left as f32, y as f32));
+        draw_stats::record_shape();
+        d.draw_rectangle_pro(
+            Rectangle::new(at.x, at.y, self.zoom, self.zoom),
+            Vector2::zero(),
+            self.lean,
+            crate::gfx::color(crate::theme::theme().text),
+        );
     }
 
     fn part(&self, d: &mut impl RaylibDraw, sprite: &Sprite, (left, top): (f32, f32), rows: i32) {
@@ -219,9 +250,9 @@ impl BattleView {
                 rig.barrel(d, barrel, (0.0, -12.0), pose.aim_degrees);
                 let body = self.first_frame(SpriteId::TankBody, pose.tracks, pose.team);
                 rig.part(d, body, (-14.0, -12.0), body.height());
-                self.draw_rider(d, rig, pose, (-4.0, -20.0), players);
+                self.draw_rider(d, rig, pose, TANK_RIDER, players);
                 let turret = self.first_frame(SpriteId::TankTurret, 0, pose.team);
-                rig.part(d, turret, (-7.0, -16.0), turret.height());
+                rig.part(d, turret, (-7.0, TANK_TURRET_TOP as f32), turret.height());
             }
             VehicleKind::Helicopter => {
                 let spin = if pose.active {
@@ -236,7 +267,11 @@ impl BattleView {
                 };
                 let body = self.first_frame(SpriteId::HelicopterBody, light, pose.team);
                 rig.part(d, body, (-16.0, -7.0), body.height());
-                self.draw_rider(d, rig, pose, (5.0, -3.0), players);
+                if self.draw_rider(d, rig, pose, PILOT, players) {
+                    for cell in COCKPIT_GLINT {
+                        rig.glint(d, cell);
+                    }
+                }
                 let tail = self.first_frame(SpriteId::HelicopterTail, spin, 0);
                 rig.part(d, tail, (-15.0, -4.0), tail.height());
                 let rotor = self.first_frame(SpriteId::HelicopterRotor, spin, 0);
@@ -250,19 +285,19 @@ impl BattleView {
         d: &mut impl RaylibDraw,
         rig: Rig,
         pose: &Pose,
-        at: (f32, f32),
+        rider: Rider,
         players: &[u8],
-    ) {
+    ) -> bool {
         let Some(&player) = pose.rider.and_then(|unit| players.get(usize::from(unit))) else {
-            return;
+            return false;
         };
         let (frames, lift) = match self.skinned_frames(player, SpriteId::UnitAim) {
             Some(frames) => (frames, HEAD_ROOM as i32),
             None => (self.frames(SpriteId::UnitAim, pose.team), 0),
         };
-        let head = &frames[0];
-        let top = at.1 - lift as f32;
-        rig.part(d, head, (at.0, top), lift + HEAD_ROWS);
+        let at = (rider.left as f32, (rider.top - lift) as f32);
+        rig.part(d, &frames[0], at, lift + rider.rows);
+        true
     }
 
     pub(crate) fn draw_vehicles(
@@ -426,6 +461,12 @@ mod tests {
         };
         assert_eq!(damage_anchor(&game, &[wreck], 9), Some((50, 50)));
         assert_eq!(damage_anchor(&game, &[], 9), None);
+    }
+
+    #[test]
+    fn only_the_helmet_of_the_driver_shows_above_the_turret() {
+        assert_eq!(TANK_RIDER.top + TANK_RIDER.rows, TANK_TURRET_TOP);
+        assert_eq!(TANK_RIDER.rows, 5);
     }
 
     #[test]
