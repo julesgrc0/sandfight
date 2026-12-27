@@ -2,8 +2,8 @@ use sf_core::{IRect, IVec2};
 use sf_game::mapgen::generate;
 use sf_game::{
     Bot, BotLevel, CAVERN_MARGIN, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings,
-    Lakes, Landform, MapOptions, MapSize, Motion, Phase, Projectile, ProjectileStep, SeasonMode,
-    Structures, TerrainMode, TickInput, WeaponKind, step_projectile,
+    Lakes, Landform, Load, MapOptions, MapSize, Motion, Phase, Projectile, ProjectileStep,
+    SeasonMode, Structures, TerrainMode, TickInput, WeaponKind, step_projectile,
 };
 use sf_sim::{Material, MaterialKind, World};
 
@@ -506,7 +506,7 @@ fn shots_stop_at_the_ceiling() {
             vel: sf_core::FxVec2::from_ints(0, -6),
             age: 0,
             fuse: None,
-            shard: false,
+            load: Load::Weapon,
         };
         let outcome = (0..200)
             .map(|_| step_projectile(&mut shot, &world, &[], 0))

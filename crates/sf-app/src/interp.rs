@@ -1,4 +1,4 @@
-use sf_game::{Game, Projectile, Unit, WeaponKind};
+use sf_game::{Game, Load, Projectile, Unit, WeaponKind};
 
 pub const TELEPORT_CELLS: f32 = 24.0;
 const WALKER_TELEPORT_CELLS: f32 = 8.0;
@@ -131,7 +131,7 @@ impl Motion {
         let shards: Vec<(f32, f32)> = game
             .projectiles()
             .iter()
-            .filter(|projectile| projectile.shard)
+            .filter(|projectile| projectile.load == Load::Shard)
             .map(|projectile| self.projectile_lead(projectile, alpha))
             .collect();
         if !shards.is_empty() {
@@ -234,7 +234,7 @@ mod tests {
             vel: FxVec2::from_ints(vx, 0),
             age: 2,
             fuse: None,
-            shard: true,
+            load: Load::Shard,
         }
     }
 

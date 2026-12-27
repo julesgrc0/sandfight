@@ -1,7 +1,7 @@
 use crate::event::GameEvent;
 use crate::game::Game;
 use crate::objects::CrateKind;
-use crate::projectile::Projectile;
+use crate::projectile::{Load, Projectile};
 use crate::tuning::{
     AIRSTRIKE_SPEED, ATOMIC_FALL_SPEED, BOMBER_HEIGHT, BOMBER_SPEED, CRATE_SIZE, HAULER_SPEED,
     RELEASE_OPEN_TICKS, UNIT_HEIGHT, UNIT_WIDTH, airstrike_start_y, cargo_bay_row, cargo_top,
@@ -310,7 +310,7 @@ impl Game {
                     vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
                     age: 0,
                     fuse: None,
-                    shard: false,
+                    load: Load::Weapon,
                 });
             }
             Cargo::Vehicle { kind, x } => {
@@ -332,7 +332,7 @@ impl Game {
                     vel: FxVec2::new(Fx::ZERO, ATOMIC_FALL_SPEED),
                     age: 0,
                     fuse: None,
-                    shard: false,
+                    load: Load::Weapon,
                 });
             }
         }

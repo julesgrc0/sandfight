@@ -1,8 +1,16 @@
-use crate::game::Game;
+use crate::event::GameEvent;
+use crate::game::{Game, Phase};
 use crate::input::Buttons;
-use crate::tuning::{TANK_STEP_UP, TANK_TICKS_PER_CELL, TRACK_DEPTH, TRACK_SHADES};
+use crate::projectile::{Load, Projectile};
+use crate::settings::GameSettings;
+use crate::tuning::{
+    CRUSH_DAMAGE, CRUSH_TICKS, PRECISE_AIM_TICKS, SHELL_DAMAGE, SHELL_FIRE_RADIUS, SHELL_KNOCKBACK,
+    SHELL_RADIUS, SHELL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_STEP_UP, TANK_TICKS_PER_CELL,
+    TRACK_DEPTH, TRACK_SHADES,
+};
 use crate::unit::Facing;
-use crate::vehicle::{VehicleMotion, flooded};
+use crate::vehicle::{Vehicle, VehicleKind, VehicleMotion, flooded};
+use crate::weapon::WeaponKind;
 use sf_core::{FxVec2, IRect, IVec2};
 use sf_sim::{Cell, Material, World};
 
@@ -41,7 +49,123 @@ fn mark_tracks(world: &mut World, rect: IRect) {
     }
 }
 
+pub(crate) fn shell(tank: &Vehicle, gunner: u8) -> Projectile {
+    let muzzle = tank.muzzle();
+    Projectile {
+        weapon: WeaponKind::Rocket,
+        owner: gunner,
+        pos: FxVec2::from_ints(muzzle.x, muzzle.y),
+        vel: tank.aim_direction().scale(SHELL_SPEED),
+        age: 0,
+        fuse: None,
+        load: Load::Shell,
+    }
+}
+
 impl Game {
+    pub(crate) fn run_vehicle_input(&mut self, unit: usize, buttons: Buttons) {
+        let gunner = self.units[unit].id;
+        let Some(index) = self
+            .vehicles
+            .iter()
+            .position(|vehicle| vehicle.driver == Some(gunner))
+        else {
+            return;
+        };
+        if self.vehicles[index].kind != VehicleKind::Tank {
+            return;
+        }
+        self.aim_barrel(index, buttons);
+        if self.pressed(buttons, Buttons::FIRE) && !self.shot_fired {
+            self.fire_shell(index, gunner);
+        }
+    }
+
+    fn aim_barrel(&mut self, index: usize, buttons: Buttons) {
+        if buttons.contains(Buttons::PRECISE)
+            && !self.phase_elapsed.is_multiple_of(PRECISE_AIM_TICKS)
+        {
+            return;
+        }
+        let delta =
+            i32::from(buttons.contains(Buttons::UP)) - i32::from(buttons.contains(Buttons::DOWN));
+        let tank = &mut self.vehicles[index];
+        tank.aim_degrees = (tank.aim_degrees + delta).clamp(TANK_AIM_MIN, TANK_AIM_MAX);
+    }
+
+    fn fire_shell(&mut self, index: usize, gunner: u8) {
+        let tank = &self.vehicles[index];
+        let vehicle = tank.id;
+        self.projectiles.push(shell(tank, gunner));
+        self.events.push(GameEvent::VehicleFired {
+            vehicle,
+            unit: gunner,
+        });
+        self.shot_fired = true;
+        self.shots_left = 0;
+        self.power = 0;
+        self.charging = false;
+        let limit = GameSettings::ticks(self.settings.retreat_seconds);
+        self.enter(Phase::Retreat, limit);
+    }
+
+    pub(crate) fn detonate_shell(&mut self, at: IVec2, by: Option<u8>) {
+        self.explode_at(at, SHELL_RADIUS, SHELL_DAMAGE, SHELL_KNOCKBACK, by);
+        self.world
+            .spawn_blob(at.x, at.y, SHELL_FIRE_RADIUS, Material::Fire);
+    }
+
+    pub(crate) fn run_over(&mut self, index: usize, rolled: bool) {
+        let tank = &self.vehicles[index];
+        let rect = tank.rect();
+        let (vehicle, driver) = (tank.id, tank.driver);
+        let beneath: Vec<u8> = self
+            .units
+            .iter()
+            .filter(|unit| unit.alive && unit.exposed() && !unit.rect().intersect(&rect).is_empty())
+            .map(|unit| unit.id)
+            .collect();
+        let before = std::mem::replace(&mut self.vehicles[index].under, beneath);
+        if !rolled {
+            return;
+        }
+        let fresh: Vec<u8> = self.vehicles[index]
+            .under
+            .iter()
+            .copied()
+            .filter(|id| !before.contains(id))
+            .collect();
+        for unit in fresh {
+            self.crush(vehicle, driver, unit);
+        }
+    }
+
+    fn crush(&mut self, vehicle: u8, by: Option<u8>, unit: u8) {
+        let victim = &mut self.units[usize::from(unit)];
+        if victim.shielded {
+            self.events.push(GameEvent::ShieldHit { unit });
+        } else {
+            victim.last_attacker = by;
+            let died = victim.apply_damage(CRUSH_DAMAGE);
+            self.events.push(GameEvent::UnitDamaged {
+                unit,
+                amount: CRUSH_DAMAGE,
+                by,
+            });
+            self.events.push(GameEvent::UnitCrushed { vehicle, unit });
+            if died {
+                self.events.push(GameEvent::UnitDied { unit, by });
+            }
+        }
+        if self.phase == Phase::Action {
+            self.shot_fired = true;
+            self.shots_left = 0;
+            self.power = 0;
+            self.charging = false;
+            self.enter(Phase::Retreat, CRUSH_TICKS);
+        }
+    }
+
     pub(crate) fn drive_tank(&mut self, index: usize, buttons: Buttons) {
         let direction = i32::from(buttons.contains(Buttons::RIGHT))
             - i32::from(buttons.contains(Buttons::LEFT));

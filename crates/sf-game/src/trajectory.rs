@@ -4,6 +4,8 @@ use crate::projectile::{ProjectileStep, step_projectile};
 use crate::rope::hook_point;
 use crate::tuning::{GRAPPLE_RANGE, RIFLE_RANGE};
 use crate::unit::Unit;
+use crate::vehicle::VehicleKind;
+use crate::vehicle::tank::shell;
 use crate::weapon::{Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2};
 
@@ -20,7 +22,13 @@ pub fn aim_trajectory(
     power: u32,
     max_ticks: u32,
 ) -> Trajectory {
-    let mut projectile = launch_projectile(shooter, weapon, power, game.fuse_seconds());
+    let tank = game
+        .vehicle_of(shooter.id)
+        .filter(|vehicle| vehicle.kind == VehicleKind::Tank);
+    let mut projectile = tank.map_or_else(
+        || launch_projectile(shooter, weapon, power, game.fuse_seconds()),
+        |tank| shell(tank, shooter.id),
+    );
     let mut points = Vec::new();
     for _ in 0..max_ticks {
         match step_projectile(&mut projectile, game.world(), game.units(), game.wind()) {

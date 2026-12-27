@@ -234,7 +234,7 @@ impl Game {
 mod tests {
     use crate::event::GameEvent;
     use crate::input::{Buttons, Command, TickInput};
-    use crate::projectile::Projectile;
+    use crate::projectile::{Load, Projectile};
     use crate::{DevCommand, Game, GameSettings, Motion, Phase, WeaponKind};
     use sf_core::{FxVec2, IVec2};
     use sf_sim::{Material, World};
@@ -290,7 +290,7 @@ mod tests {
             vel: FxVec2::ZERO,
             age: 0,
             fuse: Some(1),
-            shard: false,
+            load: Load::Weapon,
         });
         game.drain_events();
         for _ in 0..5 {

@@ -1,4 +1,4 @@
-mod tank;
+pub(crate) mod tank;
 mod topple;
 
 use crate::event::GameEvent;
@@ -6,14 +6,14 @@ use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::{Game, Phase};
 use crate::input::Buttons;
 use crate::tuning::{
-    EJECT_VELOCITY, GRAVITY, HELICOPTER_HEIGHT, HELICOPTER_WIDTH, LIQUID_FALL_SPEED,
+    BARREL_LENGTH, EJECT_VELOCITY, GRAVITY, HELICOPTER_HEIGHT, HELICOPTER_WIDTH, LIQUID_FALL_SPEED,
     MAX_FALL_SPEED, MAX_VEHICLES, PARACHUTE_FALL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_HEIGHT,
-    TANK_WIDTH, UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_DROP_ODDS, VEHICLE_HP, VEHICLE_MAX_SPEED,
-    VEHICLE_REACH, VERTICAL_DEGREES,
+    TANK_WIDTH, TURRET_ROW, UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_DROP_ODDS, VEHICLE_HP,
+    VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES,
 };
 use crate::unit::{Facing, Motion};
 use serde::{Deserialize, Serialize};
-use sf_core::{Fx, FxVec2, IRect, IVec2};
+use sf_core::{Angle, Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, MaterialKind, World};
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -61,6 +61,20 @@ impl Vehicle {
         let cell = self.pos.floor();
         let (width, height) = self.kind.size();
         IRect::from_pos_size(cell.x, cell.y, width, height)
+    }
+
+    pub fn muzzle(&self) -> IVec2 {
+        let turret = FxVec2::from_ints(self.center().x, self.rect().min_y + TURRET_ROW);
+        (turret + self.aim_direction().scale(Fx::from_int(BARREL_LENGTH))).floor()
+    }
+
+    pub(crate) fn aim_direction(&self) -> FxVec2 {
+        let aim = Angle::from_degrees(self.aim_degrees);
+        let angle = match self.facing {
+            Facing::Right => aim,
+            Facing::Left => aim.mirrored(),
+        };
+        angle.dir()
     }
 
     pub fn center(&self) -> IVec2 {
@@ -406,10 +420,14 @@ impl Game {
     pub(crate) fn step_vehicles(&mut self, buttons: Buttons) {
         self.release_dead_drivers();
         for index in 0..self.vehicles.len() {
+            let from = self.vehicles[index].pos.floor();
             self.vehicles[index].fall(&self.world);
-            if self.steered(&self.vehicles[index]) {
+            let steered = self.steered(&self.vehicles[index]);
+            if steered {
                 self.drive_tank(index, buttons);
             }
+            let rolled = steered && self.vehicles[index].pos.floor() != from;
+            self.run_over(index, rolled);
         }
         self.seat_drivers();
         self.collect_crates_aboard();

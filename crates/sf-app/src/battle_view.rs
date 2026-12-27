@@ -46,9 +46,9 @@ use sf_assets::skin::{HEAD_ROOM, Skin};
 use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
 use sf_game::{
     Aiming, BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing,
-    Flyover, FlyoverKind, Game, JET_HEIGHT, Motion as UnitMotion, PARACHUTE_OPEN_TICKS, Phase,
-    Season, UNIT_HEIGHT, Unit, VehicleKind, WeaponCategory, WeaponKind, cargo_bay_row, cargo_top,
-    rope_center,
+    Flyover, FlyoverKind, Game, JET_HEIGHT, Load, Motion as UnitMotion, PARACHUTE_OPEN_TICKS,
+    Phase, Season, UNIT_HEIGHT, Unit, VehicleKind, WeaponCategory, WeaponKind, cargo_bay_row,
+    cargo_top, rope_center,
 };
 use sf_profile::Name;
 use sf_sim::Material;
@@ -1191,7 +1191,7 @@ impl BattleView {
         self.draw_walkers(d, ui, frame, &mut scratch.rows, &to_screen);
         self.draw_shields(d, frame, &to_screen);
         for projectile in game.projectiles() {
-            let id = projectile_sprite(projectile.weapon, projectile.shard);
+            let id = projectile_sprite(projectile.weapon, projectile.load == Load::Shard);
             let (width, height) = self.sprite_size(id);
             let cell = projectile.pos.floor();
             let ahead = frame.blend.map_or((0, 0), |blend| {

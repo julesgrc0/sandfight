@@ -14,7 +14,7 @@ use crate::bot_weapons::{
 };
 use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
-use crate::projectile::{Projectile, ProjectileStep, step_projectile};
+use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
 use crate::tuning::{
     AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, AIRSTRIKE_SPEED, CLONE_MAX_TICKS, PLACE_OFFSET,
     airstrike_start_y,
@@ -1213,7 +1213,7 @@ impl Planner<'_> {
                 vel: FxVec2::new(Fx::ZERO, AIRSTRIKE_SPEED),
                 age: 0,
                 fuse: None,
-                shard: false,
+                load: Load::Weapon,
             };
             if let Some(at) = self.land(falling) {
                 blasts.push(Blast::of(WeaponKind::Airstrike, at));

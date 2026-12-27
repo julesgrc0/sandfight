@@ -1,7 +1,7 @@
 use crate::follow::is_loaded_attacker;
 use crate::hud::hud_layout_for;
 use crate::layout::ui_scale;
-use sf_game::{Cargo, Flyover, FlyoverKind, Game, Motion, Phase, WeaponKind};
+use sf_game::{Cargo, Flyover, FlyoverKind, Game, Load, Motion, Phase, WeaponKind};
 
 const SKY_MARGIN: i32 = 6;
 const TARGET_DEPTH: i32 = 12;
@@ -52,7 +52,7 @@ fn falling_payload(game: &Game) -> Option<Falling> {
             matches!(
                 projectile.weapon,
                 WeaponKind::Airstrike | WeaponKind::AtomicBomb
-            ) && !projectile.shard
+            ) && projectile.load != Load::Shard
         })
         .map(|projectile| projectile.pos.floor())
         .max_by_key(|at| at.y)

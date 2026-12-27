@@ -9,7 +9,7 @@ use crate::input::{Buttons, Command, TickInput};
 use crate::map_options::Landform;
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
-use crate::projectile::{Projectile, ProjectileStep, step_projectile};
+use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
 use crate::rope::Rope;
 use crate::scene::MapScene;
 use crate::season::Season;
@@ -133,7 +133,7 @@ pub(crate) fn launch_projectile(
         vel: direction.scale(speed),
         age: 0,
         fuse,
-        shard: false,
+        load: Load::Weapon,
     }
 }
 
@@ -145,7 +145,7 @@ pub(crate) fn shards(owner: u8, at: IVec2) -> impl Iterator<Item = Projectile> {
         vel: FxVec2::new(Fx::from_ratio(x, 100), Fx::from_ratio(y, 100)),
         age: 0,
         fuse: None,
-        shard: true,
+        load: Load::Shard,
     })
 }
 
@@ -487,6 +487,7 @@ impl Game {
             return;
         };
         if self.units[index].motion == Motion::Driving {
+            self.run_vehicle_input(index, buttons);
             return;
         }
         self.aim(index, buttons);
@@ -671,7 +672,7 @@ impl Game {
             vel: FxVec2::ZERO,
             age: 0,
             fuse: Some(DYNAMITE_FUSE_TICKS),
-            shard: false,
+            load: Load::Weapon,
         });
         self.finish_shot(index, self.selected_weapon);
     }
@@ -836,9 +837,20 @@ impl Game {
         let weapon = projectile.weapon;
         let spec = weapon.spec();
         let by = Some(projectile.owner);
-        if projectile.shard {
-            self.explode_at(at, SHARD_RADIUS, SHARD_DAMAGE, SHARD_KNOCKBACK, by);
-            return;
+        match projectile.load {
+            Load::Weapon => {}
+            Load::Shard => {
+                self.explode_at(at, SHARD_RADIUS, SHARD_DAMAGE, SHARD_KNOCKBACK, by);
+                return;
+            }
+            Load::Shell => {
+                self.detonate_shell(at, by);
+                return;
+            }
+            Load::Bullet => {
+                self.events.push(GameEvent::ProjectileLost);
+                return;
+            }
         }
         if let Behavior::Payload(material) = weapon.behavior() {
             self.world.spawn_blob(at.x, at.y, spec.radius, material);
@@ -1464,7 +1476,7 @@ mod tests {
             vel: FxVec2::ZERO,
             age: 0,
             fuse: None,
-            shard: false,
+            load: Load::Weapon,
         };
         game.world.clear_bodies();
         game.detonate(&bomb, at);

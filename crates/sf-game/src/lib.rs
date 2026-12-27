@@ -60,7 +60,7 @@ pub use map_options::{
     Caves, Climate, Lakes, Landform, LavaPools, MapOptions, Relief, Structures, Vegetation,
 };
 pub use objects::{CrateKind, Mine, SupplyCrate};
-pub use projectile::{Projectile, ProjectileStep, step_projectile};
+pub use projectile::{Load, Projectile, ProjectileStep, step_projectile};
 pub use rope::{Anchor, Rope, RopeControl, hook_point, rope_center, step_rope};
 pub use save::LoadError;
 pub use scene::{DecorForm, DecorKind, DecorLook, DecorSprite, MapScene, decor_look};

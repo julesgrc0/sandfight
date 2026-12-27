@@ -1,7 +1,7 @@
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::game::{Game, Phase};
 use crate::objects::CrateKind;
-use crate::projectile::Projectile;
+use crate::projectile::{Load, Projectile};
 use crate::scene::MapScene;
 use crate::time_split::TimeStage;
 use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
@@ -261,9 +261,12 @@ impl Game {
     fn shards_consistent(&self) -> bool {
         self.projectiles
             .iter()
-            .filter(|projectile| projectile.shard)
-            .all(|projectile| {
-                projectile.weapon == WeaponKind::FragGrenade && projectile.fuse.is_none()
+            .all(|projectile| match projectile.load {
+                Load::Weapon => true,
+                Load::Shard => {
+                    projectile.weapon == WeaponKind::FragGrenade && projectile.fuse.is_none()
+                }
+                Load::Shell | Load::Bullet => projectile.fuse.is_none(),
             })
     }
 
@@ -583,14 +586,14 @@ fn write_projectile(hasher: &mut StateHasher, projectile: &Projectile) {
         }
         None => hasher.write_u8(0),
     }
-    hasher.write_u8(u8::from(projectile.shard));
+    hasher.write_u8(projectile.load as u8);
 }
 
 #[cfg(test)]
 mod tests {
     use crate::flyover::{Cargo, FlyoverKind};
     use crate::objects::CrateKind;
-    use crate::projectile::Projectile;
+    use crate::projectile::{Load, Projectile};
     use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
     use crate::{
         Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
@@ -673,7 +676,7 @@ mod tests {
             vel: Default::default(),
             age: 0,
             fuse: None,
-            shard: false,
+            load: Load::Weapon,
         });
         assert!(Game::load(&game.save()).is_ok());
         game.projectiles[0].owner = unknown_unit(&game);
@@ -690,7 +693,7 @@ mod tests {
             vel: Default::default(),
             age: 0,
             fuse: None,
-            shard: true,
+            load: Load::Shard,
         });
         assert!(Game::load(&game.save()).is_ok());
         let mut armed = game.clone();
@@ -1009,7 +1012,7 @@ mod tests {
             vel: Default::default(),
             age: 0,
             fuse: None,
-            shard: false,
+            load: Load::Weapon,
         });
         game.launch_flyover(FlyoverKind::Supply, true, Vec::new());
         game.walkers.push(walker());
@@ -1045,7 +1048,7 @@ mod tests {
             |game| game.units[0].buried_ticks = 1,
             |game| game.units[0].shielded = true,
             |game| game.walkers[0].body.shielded = true,
-            |game| game.projectiles[0].shard = true,
+            |game| game.projectiles[0].load = Load::Shard,
             |game| game.flyovers[0].released_at = Some(0),
         ];
         for change in changes {

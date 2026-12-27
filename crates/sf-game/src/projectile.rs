@@ -1,7 +1,7 @@
 use crate::path::line_walk;
 use crate::tuning::{
     GRAVITY, GRENADE_RESTITUTION, OWNER_GRACE_TICKS, PROJECTILE_MAX_SPEED, PROJECTILE_MAX_TICKS,
-    REST_SPEED, SHARD_GRACE_TICKS, WIND_ACCEL_PER_UNIT,
+    REST_SPEED, SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED, WIND_ACCEL_PER_UNIT,
 };
 use crate::unit::Unit;
 use crate::weapon::{Behavior, WeaponKind};
@@ -17,7 +17,15 @@ pub struct Projectile {
     pub vel: FxVec2,
     pub age: u32,
     pub fuse: Option<u32>,
-    pub shard: bool,
+    pub load: Load,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum Load {
+    Weapon,
+    Shard,
+    Shell,
+    Bullet,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -75,7 +83,7 @@ pub fn step_projectile(
 }
 
 fn is_harmless(projectile: &Projectile) -> bool {
-    projectile.shard && projectile.age <= SHARD_GRACE_TICKS
+    projectile.load == Load::Shard && projectile.age <= SHARD_GRACE_TICKS
 }
 
 fn is_blocked(world: &World, x: i32, y: i32) -> bool {
@@ -112,18 +120,17 @@ fn damped(speed: Fx, restitution: Fx) -> Fx {
 }
 
 fn accelerate(projectile: &mut Projectile, wind: i32) {
-    projectile.vel.y += GRAVITY;
-    if projectile.weapon.spec().wind {
+    let (gravity, drift, limit) = if projectile.load == Load::Shell {
+        (SHELL_GRAVITY, false, SHELL_SPEED)
+    } else {
+        (GRAVITY, projectile.weapon.spec().wind, PROJECTILE_MAX_SPEED)
+    };
+    projectile.vel.y += gravity;
+    if drift {
         projectile.vel.x += WIND_ACCEL_PER_UNIT * wind;
     }
-    projectile.vel.x = projectile
-        .vel
-        .x
-        .clamp(-PROJECTILE_MAX_SPEED, PROJECTILE_MAX_SPEED);
-    projectile.vel.y = projectile
-        .vel
-        .y
-        .clamp(-PROJECTILE_MAX_SPEED, PROJECTILE_MAX_SPEED);
+    projectile.vel.x = projectile.vel.x.clamp(-limit, limit);
+    projectile.vel.y = projectile.vel.y.clamp(-limit, limit);
 }
 
 fn hits_anything(projectile: &Projectile, world: &World, units: &[Unit], cell: IVec2) -> bool {

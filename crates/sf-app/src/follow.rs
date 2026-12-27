@@ -1,7 +1,7 @@
 use crate::anim::Spring;
 use crate::framing::Framing;
 use crate::interp::mean;
-use sf_game::{Flyover, FlyoverKind, Game, Phase};
+use sf_game::{Flyover, FlyoverKind, Game, Load, Phase};
 
 const PROJECTILE_RATE: f32 = 20.0;
 const UNIT_RATE: f32 = 12.0;
@@ -33,7 +33,7 @@ pub fn followed_projectile(game: &Game) -> Option<(f32, f32)> {
     let shards: Vec<(f32, f32)> = game
         .projectiles()
         .iter()
-        .filter(|projectile| projectile.shard)
+        .filter(|projectile| projectile.load == Load::Shard)
         .map(|projectile| {
             let cell = projectile.pos.floor();
             (cell.x as f32, cell.y as f32)
@@ -520,7 +520,11 @@ mod tests {
         let mut game = game_in_action();
         charge_and_release(&mut game, WeaponKind::FragGrenade);
         for _ in 0..600 {
-            if game.projectiles().iter().any(|projectile| projectile.shard) {
+            if game
+                .projectiles()
+                .iter()
+                .any(|projectile| projectile.load == Load::Shard)
+            {
                 break;
             }
             game.step(&TickInput::default());
@@ -531,7 +535,7 @@ mod tests {
         let cells: Vec<IVec2> = game
             .projectiles()
             .iter()
-            .filter(|projectile| projectile.shard)
+            .filter(|projectile| projectile.load == Load::Shard)
             .map(|projectile| projectile.pos.floor())
             .collect();
         assert!(cells.len() > 1, "{}", cells.len());

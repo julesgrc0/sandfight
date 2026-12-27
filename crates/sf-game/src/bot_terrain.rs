@@ -4,7 +4,7 @@ use crate::game::Game;
 use crate::input::Buttons;
 use crate::objects::{Mine, SupplyCrate};
 use crate::path::line_walk;
-use crate::projectile::{Projectile, ProjectileStep, step_projectile};
+use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
 use crate::tuning::{
     BOT_DRILL_DEPTH, MAX_STEP_UP, MINE_TRIGGER_RADIUS, SUDDEN_DEATH_RISE, TICKS_PER_SECOND,
 };
@@ -398,7 +398,7 @@ impl<'a> Environment<'a> {
             .filter_map(|projectile| {
                 let mut flying = projectile.clone();
                 let mut radius = projectile.weapon.spec().radius;
-                if projectile.weapon == WeaponKind::FragGrenade && !projectile.shard {
+                if projectile.weapon == WeaponKind::FragGrenade && projectile.load != Load::Shard {
                     radius = radius.max(SHARD_PLAN_REACH);
                 }
                 for _ in 0..max_ticks {

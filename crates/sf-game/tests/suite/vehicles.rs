@@ -158,6 +158,10 @@ fn skip_to_unit(game: &mut Game, unit: u8) {
 
 fn duel(settings: GameSettings, map: &World, xs: [i32; 2]) -> Game {
     let spawns = xs.map(|x| IVec2 { x, y: 0 });
+    let settings = GameSettings {
+        vehicles: false,
+        ..settings
+    };
     let mut game = Game::with_spawns(settings, 2, map, 1, &spawns);
     to_phase(&mut game, Phase::Action);
     skip_to_unit(&mut game, 0);
@@ -332,6 +336,7 @@ fn a_turn_that_ends_aboard_goes_on() {
 fn a_departed_driver_leaves_the_tank() {
     let mut settings = vehicle_settings();
     settings.units_per_player = 2;
+    settings.vehicles = false;
     let spawns = [200, 330, 360, 390].map(|x| IVec2 { x, y: 0 });
     let mut game = Game::with_spawns(settings, 2, &flat_map(), 1, &spawns);
     to_phase(&mut game, Phase::Action);
@@ -495,4 +500,144 @@ fn a_thick_wall_stops_the_tank() {
         assert_eq!(vehicle(&game, id).rect().max_x, 249, "{mat:?} {rect:?}");
         assert_eq!(game.world().material(250, 190), mat);
     }
+}
+
+fn crushes(events: &[GameEvent]) -> usize {
+    events
+        .iter()
+        .filter(|event| matches!(event, GameEvent::UnitCrushed { unit: 1, .. }))
+        .count()
+}
+
+fn fired(events: &[GameEvent]) -> bool {
+    events
+        .iter()
+        .any(|event| matches!(event, GameEvent::VehicleFired { .. }))
+}
+
+#[test]
+fn each_pass_over_a_unit_hurts_a_little() {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 245]);
+    let id = parked(&mut game, VehicleKind::Tank, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    let hp = unit_of(&game, 1).hp;
+    let events = drive(&mut game, Buttons::RIGHT, 135);
+    assert_eq!(crushes(&events), 1);
+    assert_eq!(unit_of(&game, 1).hp, hp - 8);
+    assert_eq!(game.phase(), Phase::Retreat);
+    assert!(tank_left(&game, id) > 249);
+    let events = drive(&mut game, Buttons::LEFT, 90);
+    assert_eq!(crushes(&events), 1);
+    assert_eq!(unit_of(&game, 1).hp, hp - 16);
+    let events = tap(&mut game, Buttons::FIRE);
+    assert!(!fired(&events));
+    assert!(game.projectiles().is_empty());
+}
+
+#[test]
+fn a_crush_opens_a_long_retreat() {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 245]);
+    parked(&mut game, VehicleKind::Tank, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    drive(&mut game, Buttons::RIGHT, 31);
+    assert_eq!(game.phase(), Phase::Retreat);
+    assert!(game.phase_ticks_left() > 340);
+}
+
+#[test]
+fn standing_still_over_a_unit_does_not_hurt() {
+    let (mut game, id) = boarded(VehicleKind::Tank);
+    let events = rest(&mut game, 60);
+    assert_eq!(crushes(&events), 0);
+    assert_eq!(tank_left(&game, id), 212);
+}
+
+#[test]
+fn a_bubble_stops_the_tracks() {
+    let mut game = duel(vehicle_settings(), &flat_map(), [200, 245]);
+    skip_to_unit(&mut game, 1);
+    game.step(&command(Command::SelectWeapon(WeaponKind::Bubble)));
+    game.step(&held(Buttons::FIRE));
+    assert!(unit_of(&game, 1).shielded);
+    assert!(step_until(&mut game, 5000, |game| {
+        game.phase() == Phase::Action && game.active_unit() == Some(0)
+    }));
+    let id = parked(&mut game, VehicleKind::Tank, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    let events = drive(&mut game, Buttons::RIGHT, 60);
+    assert!(events.contains(&GameEvent::ShieldHit { unit: 1 }));
+    assert_eq!(crushes(&events), 0);
+    assert_eq!(unit_of(&game, 1).hp, game.settings().unit_hp);
+    assert_eq!(vehicle(&game, id).driver, Some(0));
+}
+
+#[test]
+fn the_shell_flies_far_and_burns() {
+    let mut map = World::new(900, 270, 11);
+    fill(&mut map, IRect::new(0, 200, 899, 269), Material::Rock);
+    fill(&mut map, IRect::new(720, 0, 740, 199), Material::Rock);
+    let mut settings = vehicle_settings();
+    settings.wind = true;
+    let mut game = duel(settings, &map, [200, 600]);
+    let id = parked(&mut game, VehicleKind::Tank, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    drive(&mut game, Buttons::UP, 20);
+    assert_eq!(vehicle(&game, id).aim_degrees, 20);
+    let muzzle = vehicle(&game, id).muzzle();
+    let predicted = sf_game::aim_trajectory(&game, unit_of(&game, 0), WeaponKind::Rocket, 1, 600)
+        .impact
+        .expect("impact");
+    let ammo = game.ammo(0, WeaponKind::Rocket);
+    let events = tap(&mut game, Buttons::FIRE);
+    assert!(events.contains(&GameEvent::VehicleFired {
+        vehicle: id,
+        unit: 0
+    }));
+    assert_eq!(game.ammo(0, WeaponKind::Rocket), ammo);
+    assert_eq!(game.phase(), Phase::Retreat);
+    let mut blast = None;
+    for _ in 0..200 {
+        game.step(&idle());
+        blast = game
+            .drain_events()
+            .into_iter()
+            .find_map(|event| match event {
+                GameEvent::Explosion { x, y, radius } => Some((IVec2 { x, y }, radius)),
+                _ => None,
+            });
+        if blast.is_some() {
+            break;
+        }
+    }
+    let (at, radius) = blast.expect("explosion");
+    assert_eq!(radius, 18);
+    assert_eq!(at, predicted);
+    assert!(at.x - muzzle.x >= 400, "{at:?} {muzzle:?}");
+    let fire = game
+        .world()
+        .count_in_rect(IRect::new(at.x - 6, at.y - 6, at.x + 6, at.y + 6), |mat| {
+            mat == Material::Fire
+        });
+    assert!(fire > 20, "{fire}");
+}
+
+#[test]
+fn the_tank_keeps_moving_after_its_shell() {
+    let (mut game, id) = boarded(VehicleKind::Tank);
+    let events = tap(&mut game, Buttons::FIRE);
+    assert!(fired(&events));
+    let events = tap(&mut game, Buttons::FIRE);
+    assert!(!fired(&events));
+    let before = tank_left(&game, id);
+    drive(&mut game, Buttons::LEFT, 30);
+    assert!(tank_left(&game, id) < before);
+}
+
+#[test]
+fn the_barrel_stays_within_its_range() {
+    let (mut game, id) = boarded(VehicleKind::Tank);
+    drive(&mut game, Buttons::UP, 200);
+    assert_eq!(vehicle(&game, id).aim_degrees, 70);
+    drive(&mut game, Buttons::DOWN, 200);
+    assert_eq!(vehicle(&game, id).aim_degrees, -10);
 }
