@@ -156,7 +156,7 @@ pub enum Landform {
 }
 
 impl Landform {
-    pub const ALL: [Landform; 2] = [Landform::Island, Landform::Twins];
+    pub const ALL: [Landform; 3] = [Landform::Island, Landform::Twins, Landform::Cavern];
 
     pub fn name_fr(self) -> &'static str {
         match self {

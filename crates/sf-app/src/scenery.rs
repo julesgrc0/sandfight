@@ -101,7 +101,8 @@ pub struct SceneryConfig {
 }
 
 pub fn open_sea_level(settings: &GameSettings) -> Option<i32> {
-    (settings.sea_margin() > 0).then(|| sea_level(settings.grid_size().1))
+    (settings.sea_margin() > 0 && !settings.is_underground())
+        .then(|| sea_level(settings.grid_size().1))
 }
 
 impl SceneryConfig {
@@ -110,7 +111,7 @@ impl SceneryConfig {
         SceneryConfig {
             world,
             sea_level: sea_level(world.1),
-            painted_sea: open_sea_level(settings).is_none(),
+            painted_sea: settings.sea_margin() == 0,
             seed,
         }
     }

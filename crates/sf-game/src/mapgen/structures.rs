@@ -53,6 +53,21 @@ pub(crate) fn build(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng, c
     if !terrain.lakes.is_empty() {
         kinds.push(Kind::Bridge);
     }
+    build_from(kinds, canvas, terrain, rng, count);
+}
+
+pub(crate) fn build_indoors(canvas: &mut Canvas, terrain: &mut Terrain, rng: &mut Rng, count: i32) {
+    let kinds = vec![Kind::Tower, Kind::Stairs, Kind::Platform];
+    build_from(kinds, canvas, terrain, rng, count);
+}
+
+fn build_from(
+    mut kinds: Vec<Kind>,
+    canvas: &mut Canvas,
+    terrain: &mut Terrain,
+    rng: &mut Rng,
+    count: i32,
+) {
     let mut placed = 0;
     if count > 0 {
         let order = if rng.chance(1, 2) {

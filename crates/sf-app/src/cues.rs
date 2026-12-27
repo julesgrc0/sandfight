@@ -42,7 +42,9 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
         GameEvent::Payload { weapon, .. } => {
             (*weapon == WeaponKind::WaterBomb).then_some(Sfx::Splash)
         }
-        GameEvent::Teleported { .. } => Some(Sfx::Teleport),
+        GameEvent::Teleported { .. }
+        | GameEvent::Arrived { .. }
+        | GameEvent::CrateArrived { .. } => Some(Sfx::Teleport),
         GameEvent::MinePlaced { .. } => Some(Sfx::MinePlace),
         GameEvent::MineTriggered { .. } => Some(Sfx::MineBeep),
         GameEvent::CrateDropped { .. } => Some(Sfx::CrateDrop),
@@ -126,6 +128,18 @@ mod tests {
         assert_eq!(cue_for(&GameEvent::UnitLanded { unit: 0 }), Some(Sfx::Land));
         assert_eq!(
             cue_for(&GameEvent::Teleported { unit: 0 }),
+            Some(Sfx::Teleport)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::Arrived { unit: 0 }),
+            Some(Sfx::Teleport)
+        );
+        assert_eq!(
+            cue_for(&GameEvent::CrateArrived {
+                x: 0,
+                y: 0,
+                kind: CrateKind::Health
+            }),
             Some(Sfx::Teleport)
         );
     }

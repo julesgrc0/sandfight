@@ -131,4 +131,12 @@ pub enum GameEvent {
     MatchOver {
         winner: Option<u8>,
     },
+    Arrived {
+        unit: u8,
+    },
+    CrateArrived {
+        x: i32,
+        y: i32,
+        kind: CrateKind,
+    },
 }

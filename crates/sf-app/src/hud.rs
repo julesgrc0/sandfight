@@ -1,6 +1,6 @@
 use crate::layout::{PAD, ROW, Rect};
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
-use sf_game::{Unit, WIND_MAX, WeaponCategory, WeaponKind};
+use sf_game::{GameSettings, Unit, WIND_MAX, WeaponCategory, WeaponKind};
 
 const MENU_COLUMNS: usize = 5;
 const MENU_LABEL_WIDTH: i32 = 45;
@@ -25,6 +25,7 @@ const MENU_SIZES: [MenuSize; 3] = [
 const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
 const BARS_PER_ROW: usize = 4;
 
+const NO_PLANE_UNDERGROUND: &str = "Pas d'avion sous terre";
 #[derive(Clone, Debug)]
 pub struct HudLayout {
     pub top_bar: Rect,
@@ -277,6 +278,10 @@ pub fn wind_bar(wind: f32, gauge: &Rect) -> Rect {
     }
 }
 
+pub fn locked_label(settings: &GameSettings, weapon: WeaponKind) -> Option<&'static str> {
+    (!settings.allows(weapon)).then_some(NO_PLANE_UNDERGROUND)
+}
+
 pub fn ammo_label(ammo: i8) -> String {
     if ammo < 0 {
         "illimité".to_string()
@@ -328,6 +333,7 @@ mod tests {
     use crate::layout::{Insets, ui_scale};
     use crate::safe_layout::{NOTCHES, SAFE_SCREENS, SafeScreen};
     use crate::touch::{PadControl, PadPart};
+    use sf_game::{Landform, TerrainMode};
 
     fn inside(inner: &Rect, outer: &Rect) -> bool {
         inner.x >= outer.x
@@ -413,6 +419,28 @@ mod tests {
             team_bars(&many.teams, 5, scale)[4].y,
             few.teams.y + few.teams.h + PAD * scale
         );
+    }
+
+    #[test]
+    fn only_locked_weapons_say_there_is_no_plane_underground() {
+        let mut settings = GameSettings {
+            terrain: TerrainMode::Generated,
+            ..GameSettings::default()
+        };
+        assert!(
+            WeaponKind::ALL
+                .into_iter()
+                .all(|weapon| locked_label(&settings, weapon).is_none())
+        );
+        settings.map.landform = Landform::Cavern;
+        for weapon in WeaponKind::ALL {
+            let plane = matches!(weapon, WeaponKind::Airstrike | WeaponKind::AtomicBomb);
+            assert_eq!(
+                locked_label(&settings, weapon),
+                plane.then_some("Pas d'avion sous terre"),
+                "{weapon:?}"
+            );
+        }
     }
 
     #[test]

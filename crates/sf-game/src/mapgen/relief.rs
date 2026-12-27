@@ -4,11 +4,8 @@ use crate::map_options::{Lakes, MapOptions, Relief};
 use sf_core::{Rng, hash32};
 use sf_sim::Material;
 
-const TOP_PERCENT: i32 = 35;
-const BOTTOM_PERCENT: i32 = 75;
 const FLAT_PERCENT: i32 = 25;
 const STEEP_PERCENT: i32 = 240;
-const STEEP_TOP_PERCENT: i32 = 22;
 const STEEP_SLOPE: i32 = 2;
 const EXTRA_LAKES: i32 = 2;
 const RELIEF_PERIOD: (i32, i32) = (105, 180);
@@ -46,7 +43,38 @@ fn scaled(value: i32, factor: i32) -> i32 {
     ((i64::from(value) * i64::from(factor)) >> 16) as i32
 }
 
+#[derive(Copy, Clone)]
+pub(crate) struct Band {
+    top: i32,
+    bottom: i32,
+    steep_top: i32,
+}
+
+const SURFACE_BAND: Band = Band {
+    top: 35,
+    bottom: 75,
+    steep_top: 22,
+};
+
+pub(crate) const HALL_BAND: Band = Band {
+    top: 55,
+    bottom: 85,
+    steep_top: 55,
+};
+
 pub(crate) fn shape(
+    rng: &mut Rng,
+    biome: Biome,
+    options: &MapOptions,
+    seed: u32,
+    size: (i32, i32),
+    spans: ((i32, i32), Option<(i32, i32)>),
+) -> Terrain {
+    shape_within(SURFACE_BAND, rng, biome, options, seed, size, spans)
+}
+
+pub(crate) fn shape_within(
+    band: Band,
     rng: &mut Rng,
     biome: Biome,
     options: &MapOptions,
@@ -54,8 +82,8 @@ pub(crate) fn shape(
     (width, height): (i32, i32),
     (inland, channel): ((i32, i32), Option<(i32, i32)>),
 ) -> Terrain {
-    let top = height * TOP_PERCENT / 100;
-    let bottom = height * BOTTOM_PERCENT / 100;
+    let top = height * band.top / 100;
+    let bottom = height * band.bottom / 100;
     let middle = (top + bottom) / 2;
     let amplitude = match options.relief {
         Relief::Flat => (bottom - top) / 2 * FLAT_PERCENT / 100,
@@ -75,7 +103,7 @@ pub(crate) fn shape(
         })
         .collect();
     if options.relief == Relief::Steep {
-        ease_slopes(&mut raw, (height * STEEP_TOP_PERCENT / 100, bottom));
+        ease_slopes(&mut raw, (height * band.steep_top / 100, bottom));
     }
     let surface = smoothed(&raw);
     let mut terrain = Terrain::bare(biome, surface, inland);

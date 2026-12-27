@@ -1,7 +1,7 @@
-use crate::map_options::MapOptions;
+use crate::map_options::{Landform, MapOptions};
 use crate::season::SeasonMode;
-use crate::tuning::{MAX_HP, SEA_MARGIN, TICKS_PER_SECOND};
-use crate::weapon::WeaponKind;
+use crate::tuning::{CAVERN_MARGIN, MAX_HP, SEA_MARGIN, TICKS_PER_SECOND};
+use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_sim::Material;
 
@@ -186,8 +186,8 @@ impl GameSettings {
             terrain: self.terrain,
             map: self.map,
             seasons: match self.terrain {
-                TerrainMode::Generated => self.seasons,
-                TerrainMode::Drawn => SeasonMode::Off,
+                TerrainMode::Generated if !self.is_underground() => self.seasons,
+                _ => SeasonMode::Off,
             },
             aim_guide: self.aim_guide,
             max_players: self.max_players.clamp(2, 8),
@@ -207,8 +207,28 @@ impl GameSettings {
         }
     }
 
+    pub fn is_underground(&self) -> bool {
+        self.terrain == TerrainMode::Generated && self.map.landform == Landform::Cavern
+    }
+
+    pub fn allows(&self, weapon: WeaponKind) -> bool {
+        !(self.is_underground()
+            && matches!(weapon.behavior(), Behavior::Airstrike | Behavior::Atomic))
+    }
+
+    pub(crate) fn stock(&self) -> [i8; WeaponKind::COUNT] {
+        WeaponKind::ALL.map(|weapon| {
+            if self.allows(weapon) {
+                self.ammo[weapon.index()]
+            } else {
+                0
+            }
+        })
+    }
+
     pub fn sea_margin(&self) -> i32 {
         match self.terrain {
+            TerrainMode::Generated if self.is_underground() => CAVERN_MARGIN,
             TerrainMode::Generated => SEA_MARGIN,
             TerrainMode::Drawn => 0,
         }

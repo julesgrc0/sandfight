@@ -362,6 +362,14 @@ struct MatchRun {
 const ANNOUNCE_LIFT: i32 = 6;
 const DECOR_DUST_RADIUS: i32 = 2;
 
+fn backdrop_color(look: Look, underground: bool) -> Rgba {
+    if underground {
+        theme().background
+    } else {
+        look.sky()
+    }
+}
+
 fn announce_anchor(rect: IRect) -> (i32, i32) {
     ((rect.min_x + rect.max_x) / 2, rect.min_y - ANNOUNCE_LIFT)
 }
@@ -3866,6 +3874,17 @@ impl App {
                         run.effects.beam((from.x, from.y), (to.x, to.y));
                     }
                     GameEvent::AtomicImpact { .. } => run.effects.flash(),
+                    GameEvent::Teleported { unit } | GameEvent::Arrived { unit } => {
+                        if let Some(arrived) = source.game()?.units().get(usize::from(unit)) {
+                            let rect = arrived.rect();
+                            let x = (rect.min_x + rect.max_x) / 2;
+                            run.effects.teleport(x, rect.max_y, graphics.animations);
+                        }
+                    }
+                    GameEvent::CrateArrived { x, y, .. } => {
+                        run.effects
+                            .teleport(x, y + sf_game::CRATE_SIZE / 2, graphics.animations);
+                    }
                     GameEvent::RopeHooked { .. } if graphics.animations => {
                         run.effects.throw_rope();
                     }
@@ -4213,12 +4232,13 @@ impl App {
         run.grid.set_look(look);
         self.battle.set_look(&mut self.atlas, look.sprites());
         self.battle.set_liquids(LiquidTints::of(look));
-        let sky = look.sky();
+        let underground = game.settings().is_underground();
+        let sky = backdrop_color(look, underground);
         let screen_cells = (viewport.w, viewport.h);
         let view_origin = view_camera.target_origin_cell(screen_cells);
         let view_size = view_camera.covering_size(screen_cells);
         let (world_width, world_height) = world_size;
-        if self.bench_scenery && run.scenery.is_none() {
+        if self.bench_scenery && !underground && run.scenery.is_none() {
             let seed = game.world().seed() ^ u64::from(game.round());
             if self.logs_launch() {
                 crate::launch_log::report("first upload", f64::from(upload_ms));

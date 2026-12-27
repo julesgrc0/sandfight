@@ -1,4 +1,5 @@
 pub(crate) mod arena;
+mod cavern;
 mod caves;
 mod chambers;
 mod crates;
@@ -19,6 +20,7 @@ mod walk;
 
 use crate::map_options::{Climate, Landform, LavaPools, MapOptions, Structures, Vegetation};
 use crate::settings::GameSettings;
+pub(crate) use cavern::WALL_REACH;
 pub use island::sea_level;
 use noise::fold_seed;
 pub use relief::smooth_profile;
@@ -303,8 +305,14 @@ struct Widened {
 
 fn widen(settings: &GameSettings, island: &Canvas, terrain: &Terrain, seed: u64) -> Widened {
     let folded = fold_seed(seed);
-    let margin = settings.sanitized().sea_margin();
-    let canvas = island.with_sea(margin, terrain, stage_seed(folded, SEED_SEA));
+    let settings = settings.sanitized();
+    let margin = settings.sea_margin();
+    let edge_seed = stage_seed(folded, SEED_SEA);
+    let canvas = if settings.is_underground() {
+        cavern::wall_in(island, margin, edge_seed)
+    } else {
+        island.with_sea(margin, terrain, edge_seed)
+    };
     let world = into_world(&canvas, seed);
     let buried_crates = crates::bury(&world, terrain, margin, stage_seed(folded, SEED_CRATES));
     Widened {
@@ -513,7 +521,18 @@ fn dig_underground(settings: &GameSettings, seed: u64) -> Underground {
     }
 }
 
+fn structure_plan(structures: Structures, player_count: usize) -> (i32, i32) {
+    match structures {
+        Structures::None => (0, 0),
+        Structures::Normal => (1, (player_count as i32 / 2 + 1).clamp(1, STRUCTURE_CAP)),
+        Structures::Many => (MANY_STRUCTURE_ROUNDS, MANY_STRUCTURES),
+    }
+}
+
 fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Terrain) {
+    if settings.is_underground() {
+        return cavern::draft(settings, player_count, seed);
+    }
     let Underground {
         mut canvas,
         mut terrain,
@@ -522,11 +541,7 @@ fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Te
         options,
     } = dig_underground(settings, seed);
     caves::pockets(&mut canvas, &terrain, &mut rng);
-    let (rounds, count) = match options.structures {
-        Structures::None => (0, 0),
-        Structures::Normal => (1, (player_count as i32 / 2 + 1).clamp(1, STRUCTURE_CAP)),
-        Structures::Many => (MANY_STRUCTURE_ROUNDS, MANY_STRUCTURES),
-    };
+    let (rounds, count) = structure_plan(options.structures, player_count);
     for _ in 0..rounds {
         structures::build(&mut canvas, &mut terrain, &mut rng, count);
     }

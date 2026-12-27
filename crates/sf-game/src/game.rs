@@ -165,7 +165,7 @@ impl Game {
         let settings = settings.sanitized();
         let player_count = player_count.clamp(2, usize::from(settings.max_players));
         let map_snapshot = map.snapshot();
-        let ammo = vec![settings.ammo; player_count * usize::from(settings.units_per_player)];
+        let ammo = vec![settings.stock(); player_count * usize::from(settings.units_per_player)];
         let mut game = Game {
             player_count,
             world: map.clone(),
@@ -232,6 +232,7 @@ impl Game {
             let mut part = sf_profile::phase(Name::Units);
             self.run_phase_input(input);
             self.step_flyovers();
+            self.step_arrivals();
             self.step_units(input.buttons);
             self.step_drill(input.buttons);
             self.step_ropes(input.buttons);
@@ -447,7 +448,11 @@ impl Game {
 
     pub(crate) fn select_weapon(&mut self, weapon: WeaponKind, buttons: Buttons) {
         let unit = self.active_unit.unwrap_or(0);
-        if self.ammo(unit, weapon) == 0 || buttons.contains(Buttons::FIRE) || self.shot_fired {
+        if !self.settings.allows(weapon)
+            || self.ammo(unit, weapon) == 0
+            || buttons.contains(Buttons::FIRE)
+            || self.shot_fired
+        {
             return;
         }
         self.selected_weapon = weapon;
@@ -963,7 +968,7 @@ impl Game {
                 self.enter(Phase::Drop, DROP_MAX_TICKS);
             }
             Phase::Drop if expired => {
-                self.release_aboard_units();
+                self.land_everyone();
                 self.start_turn();
             }
             Phase::Drop if self.all_grounded() => self.start_turn(),
@@ -1016,7 +1021,8 @@ impl Game {
     fn create_units(&mut self) {
         let per_player = usize::from(self.settings.units_per_player);
         let total = self.player_count * per_player;
-        let random = if self.spawns.len() < total {
+        let underground = self.settings.is_underground();
+        let random = if !underground && self.spawns.len() < total {
             self.random_drops(total, per_player)
         } else {
             Vec::new()
@@ -1032,6 +1038,9 @@ impl Game {
             let mut unit = Unit::new(id as u8, player as u8, position, self.settings.unit_hp);
             unit.motion = Motion::Aboard;
             self.units.push(unit);
+        }
+        if underground {
+            return;
         }
         let cargo = (0..total).map(|id| Cargo::Unit(id as u8)).collect();
         self.launch_flyover(FlyoverKind::Transport, self.round % 2 == 1, cargo);
@@ -1225,7 +1234,7 @@ impl Game {
         self.lava_level = 0;
         self.begin_season();
         let units = self.player_count * usize::from(self.settings.units_per_player);
-        self.ammo = vec![self.settings.ammo; units];
+        self.ammo = vec![self.settings.stock(); units];
         self.round += 1;
         self.wind = 0;
         self.last_player = None;

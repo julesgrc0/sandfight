@@ -2,7 +2,7 @@ use crate::event::GameEvent;
 use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::Game;
 use crate::settings::TerrainMode;
-use crate::spawn::{dry_column, land_bounds};
+use crate::spawn::{dry_column, hall_spots, land_bounds};
 use crate::tuning::{
     CRATE_AMMO, CRATE_FALL_TICKS, CRATE_HEAL, CRATE_MARGIN, CRATE_SIZE, MAX_AMMO, MINE_ARM_TICKS,
     MINE_FUSE_TICKS, MINE_TRIGGER_RADIUS,
@@ -90,6 +90,10 @@ impl Game {
             return None;
         }
         let kind = self.draw_crate_kind();
+        if self.settings.is_underground() {
+            self.teleport_crate(kind);
+            return None;
+        }
         let (first, last) = self.play_bounds();
         let (lowest, highest) = land_bounds(
             &self.world,
@@ -106,6 +110,40 @@ impl Game {
         self.flyovers
             .last()
             .map(|plane| plane.release_tick(width, x + CRATE_SIZE / 2) - plane.started)
+    }
+
+    fn teleport_crate(&mut self, kind: CrateKind) {
+        let mut spots = hall_spots(&self.world, self.play_bounds(), (CRATE_SIZE, CRATE_SIZE));
+        spots.retain(|spot| {
+            let rect = IRect::from_pos_size(spot.x, spot.y, CRATE_SIZE, CRATE_SIZE);
+            self.units
+                .iter()
+                .filter(|unit| unit.alive)
+                .all(|unit| unit.rect().intersect(&rect).is_empty())
+                && self
+                    .crates
+                    .iter()
+                    .all(|supply| supply.rect().intersect(&rect).is_empty())
+        });
+        if spots.is_empty() {
+            return;
+        }
+        let spot = spots[self.rng.range_i32(0, spots.len() as i32 - 1) as usize];
+        self.crates.push(SupplyCrate {
+            pos: spot,
+            kind,
+            fall_clock: 0,
+            grounded: true,
+        });
+        let center = IVec2 {
+            x: spot.x + CRATE_SIZE / 2,
+            y: spot.y + CRATE_SIZE / 2,
+        };
+        self.events.push(GameEvent::CrateArrived {
+            x: center.x,
+            y: center.y,
+            kind,
+        });
     }
 
     fn draw_crate_kind(&mut self) -> CrateKind {
@@ -126,7 +164,9 @@ impl Game {
     fn draw_ammo_kind(&mut self) -> CrateKind {
         let stocked: Vec<WeaponKind> = WeaponKind::ALL
             .into_iter()
-            .filter(|weapon| self.settings.ammo[weapon.index()] >= 0)
+            .filter(|&weapon| {
+                self.settings.allows(weapon) && self.settings.ammo[weapon.index()] >= 0
+            })
             .collect();
         if stocked.is_empty() {
             return CrateKind::Health;

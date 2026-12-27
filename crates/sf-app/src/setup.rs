@@ -272,10 +272,12 @@ impl LocalSetup {
     }
 
     pub fn enabled(&self, field: SetupField) -> bool {
+        let underground = self.settings.is_underground();
         match field {
             SetupField::GreatBridge => self.settings.map.landform == Landform::Twins,
-            SetupField::Lava => self.settings.map.caves != Caves::None,
-            SetupField::Seasons => self.settings.terrain == TerrainMode::Generated,
+            SetupField::Caves | SetupField::Vegetation => !underground,
+            SetupField::Lava => underground || self.settings.map.caves != Caves::None,
+            SetupField::Seasons => self.settings.terrain == TerrainMode::Generated && !underground,
             _ => true,
         }
     }
@@ -528,6 +530,7 @@ pub fn offers_remove_seat(seats: usize) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_game::WeaponKind;
 
     #[test]
     fn skin_action_opens_the_editor_for_its_seat() {
@@ -698,7 +701,7 @@ mod tests {
             .into_iter()
             .map(|choice| choice.label)
             .collect();
-        assert_eq!(labels, ["Île", "Deux îles"]);
+        assert_eq!(labels, ["Île", "Deux îles", "Caverne"]);
     }
 
     #[test]
@@ -801,6 +804,31 @@ mod tests {
         setup.apply(SetupAction::Choose(SetupField::Seasons, 0));
         assert_eq!(setup.settings.seasons, SeasonMode::Auto);
         assert_eq!(setup.settings.sanitized().seasons, SeasonMode::Off);
+    }
+
+    #[test]
+    fn the_plane_weapons_come_back_with_the_island() {
+        let mut setup = LocalSetup::new();
+        setup.apply(SetupAction::Choose(SetupField::Seasons, 1));
+        let before = setup.settings.clone();
+        setup.apply(SetupAction::Choose(SetupField::Landform, 2));
+        assert_eq!(setup.settings.map.landform, Landform::Cavern);
+        for field in [
+            SetupField::Caves,
+            SetupField::Vegetation,
+            SetupField::Seasons,
+        ] {
+            assert_closed(&mut setup, field);
+        }
+        assert!(setup.enabled(SetupField::Lava));
+        assert!(setup.enabled(SetupField::Structures));
+        assert!(!setup.settings.allows(WeaponKind::Airstrike));
+        assert_eq!(setup.settings.sanitized().ammo, before.ammo);
+        setup.apply(SetupAction::Choose(SetupField::Landform, 0));
+        assert!(setup.settings.allows(WeaponKind::Airstrike));
+        assert_eq!(setup.settings, before);
+        assert!(setup.enabled(SetupField::Caves));
+        assert!(setup.enabled(SetupField::Seasons));
     }
 
     #[test]

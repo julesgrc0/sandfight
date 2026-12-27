@@ -3,11 +3,12 @@ use crate::aim_guide::{
 };
 use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
-use crate::effects::{Effects, RingPhase, Tone};
+use crate::effects::{Effects, RingPhase, Tone, Warp};
 use crate::fast_forward::RATES;
 use crate::gfx::{color, draw_segment, faded, mixed};
 use crate::hud::{
-    HudLayout, ammo_label, bar_width, menu_weapon, team_bars, team_totals, timer_seconds, wind_bar,
+    HudLayout, ammo_label, bar_width, locked_label, menu_weapon, team_bars, team_totals,
+    timer_seconds, wind_bar,
 };
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
@@ -1204,6 +1205,7 @@ impl BattleView {
             );
         }
         self.draw_bubbles(d, ui, frame, &overheads, &to_screen);
+        self.draw_warps(d, frame.effects, zoom, &to_screen);
         for ring in frame.effects.rings() {
             let center = to_screen((ring.x, ring.y));
             let tint = match ring.phase {
@@ -1370,6 +1372,56 @@ impl BattleView {
             let halo = faded(theme().accent, beam.alpha * BEAM_HALO_ALPHA);
             draw_segment(d, from, to, BEAM_HALO_CELLS * zoom, color(halo));
             draw_segment(d, from, to, zoom, color(faded(theme().text, beam.alpha)));
+        }
+    }
+
+    fn draw_warps(
+        &self,
+        d: &mut impl RaylibDraw,
+        effects: &Effects,
+        zoom: f32,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        for warp in effects.warps() {
+            match warp {
+                Warp::Beam {
+                    x,
+                    y,
+                    width,
+                    height,
+                    ring,
+                    sparks,
+                    alpha,
+                } => {
+                    let foot = screen_point((x as f32 + 0.5, y as f32 + 1.0), zoom, to_screen);
+                    let top = Vector2::new(foot.x, foot.y - height * zoom);
+                    let halo = faded(theme().accent, alpha * BEAM_HALO_ALPHA);
+                    draw_segment(d, top, foot, width * zoom, color(halo));
+                    let core = faded(theme().text, alpha);
+                    draw_segment(d, top, foot, width * zoom / 3.0, color(core));
+                    d.draw_circle_lines(
+                        foot.x as i32,
+                        foot.y as i32,
+                        ring * zoom,
+                        color(faded(theme().accent, alpha)),
+                    );
+                    let side = zoom.round().max(1.0) as i32;
+                    for (dx, dy) in sparks {
+                        let at = (foot.x + dx * zoom, foot.y + dy * zoom);
+                        d.draw_rectangle(at.0 as i32, at.1 as i32, side, side, color(core));
+                    }
+                }
+                Warp::Blip {
+                    x,
+                    y,
+                    radius,
+                    alpha,
+                } => {
+                    let center = to_screen((x, y));
+                    let tint = faded(theme().text, alpha);
+                    d.draw_circle(center.0, center.1, radius * zoom, color(tint));
+                }
+            }
         }
     }
 
@@ -2019,6 +2071,57 @@ impl BattleView {
                 self.draw_menu_cell(d, ui, frame, (slot, weapon), &slide(cell));
             }
         }
+        Self::draw_locked_label(d, ui, frame, &slide);
+    }
+
+    fn draw_locked_label(
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        frame: &HudFrame,
+        slide: &impl Fn(&ViewRect) -> ViewRect,
+    ) {
+        let cells = &frame.layout.weapon_cells;
+        let pointed = cells
+            .iter()
+            .position(|cell| cell.contains(frame.pointer))
+            .or(frame.menu_cursor);
+        let Some((cell, label)) = pointed.and_then(|slot| {
+            let weapon = menu_weapon(slot)?;
+            let label = locked_label(frame.game.settings(), weapon)?;
+            Some((slide(&cells[slot]), label))
+        }) else {
+            return;
+        };
+        let scale = frame.scale;
+        let pad = scale * BADGE_PADDING;
+        let width = ui.text_width(label, scale) + 2 * pad;
+        let height = ui.text_size(scale) + 2 * pad;
+        let panel = slide(&frame.layout.weapon_menu);
+        let x = (cell.x + cell.w / 2 - width / 2).clamp(panel.x, panel.x + panel.w - width);
+        let y = cell.y - height;
+        let progress = frame.anim.menu_progress();
+        let edge = border(scale);
+        d.draw_rectangle(
+            x - edge,
+            y - edge,
+            width + 2 * edge,
+            height + 2 * edge,
+            color(faded(theme().danger, progress)),
+        );
+        d.draw_rectangle(
+            x,
+            y,
+            width,
+            height,
+            color(faded(theme().background, progress)),
+        );
+        ui.draw_text(
+            d,
+            label,
+            (x + pad, y + pad),
+            scale,
+            faded(theme().text, progress),
+        );
     }
 
     fn draw_category(
@@ -2073,7 +2176,7 @@ impl BattleView {
             h: body.h - 2 * edge,
         };
         self.draw_card(d, weapon, &inner, ammo == 0, progress);
-        if ammo >= 0 {
+        if ammo >= 0 && locked_label(game.settings(), weapon).is_none() {
             let label = ammo.to_string();
             let badge = ammo_badge(
                 &inner,

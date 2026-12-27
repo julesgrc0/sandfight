@@ -15,6 +15,16 @@ pub const BEAM_SECONDS: f32 = 0.4;
 pub const FLASH_SECONDS: f32 = 0.15;
 pub const ROPE_THROW_SECONDS: f32 = 8.0 / 60.0;
 const SOFT_FLASH: f32 = 0.4;
+pub const WARP_SECONDS: f32 = 0.5;
+pub const BLIP_SECONDS: f32 = 0.2;
+const WARP_COLUMN_CELLS: f32 = 9.0;
+const WARP_COLUMN_END_CELLS: f32 = 1.0;
+const WARP_HEIGHT_CELLS: f32 = 40.0;
+const WARP_RING_CELLS: f32 = 11.0;
+const WARP_SPARKS: usize = 8;
+const WARP_SPARK_REACH: (f32, f32) = (3.0, 9.0);
+const WARP_SPARK_RISE: f32 = 6.0;
+const BLIP_CELLS: f32 = 7.0;
 const TAU: f32 = std::f32::consts::TAU;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +54,75 @@ pub struct Beam {
     pub from: (i32, i32),
     pub to: (i32, i32),
     pub alpha: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Warp {
+    Beam {
+        x: i32,
+        y: i32,
+        width: f32,
+        height: f32,
+        ring: f32,
+        sparks: [(f32, f32); WARP_SPARKS],
+        alpha: f32,
+    },
+    Blip {
+        x: i32,
+        y: i32,
+        radius: f32,
+        alpha: f32,
+    },
+}
+
+#[derive(Clone, Copy)]
+struct Arrival {
+    x: i32,
+    y: i32,
+    animated: bool,
+    age: f32,
+}
+
+impl Arrival {
+    fn lifetime(&self) -> f32 {
+        if self.animated {
+            WARP_SECONDS
+        } else {
+            BLIP_SECONDS
+        }
+    }
+
+    fn warp(&self) -> Warp {
+        let &Arrival { x, y, age, .. } = self;
+        let progress = (age / self.lifetime()).clamp(0.0, 1.0);
+        let alpha = 1.0 - progress;
+        if !self.animated {
+            return Warp::Blip {
+                x,
+                y,
+                radius: BLIP_CELLS,
+                alpha,
+            };
+        }
+        let eased = ease_out_cubic(progress);
+        let reach = WARP_SPARK_REACH.0 + (WARP_SPARK_REACH.1 - WARP_SPARK_REACH.0) * eased;
+        let sparks = std::array::from_fn(|index| {
+            let angle = TAU * index as f32 / WARP_SPARKS as f32;
+            (
+                reach * angle.cos(),
+                reach * angle.sin() * 0.5 - WARP_SPARK_RISE * eased,
+            )
+        });
+        Warp::Beam {
+            x,
+            y,
+            width: WARP_COLUMN_CELLS + (WARP_COLUMN_END_CELLS - WARP_COLUMN_CELLS) * eased,
+            height: WARP_HEIGHT_CELLS,
+            ring: WARP_RING_CELLS * eased,
+            sparks,
+            alpha,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -97,6 +176,7 @@ pub struct Effects {
     shake_amplitude: f32,
     shake_age: f32,
     rays: Vec<Ray>,
+    arrivals: Vec<Arrival>,
     flash_age: f32,
     rope_age: f32,
 }
@@ -115,6 +195,7 @@ impl Effects {
             shake_amplitude: 0.0,
             shake_age: SHAKE_SECONDS,
             rays: Vec::new(),
+            arrivals: Vec::new(),
             flash_age: FLASH_SECONDS,
             rope_age: ROPE_THROW_SECONDS,
         }
@@ -151,6 +232,19 @@ impl Effects {
                 alpha: 1.0 - ray.age / BEAM_SECONDS,
             })
             .collect()
+    }
+
+    pub fn teleport(&mut self, x: i32, y: i32, animated: bool) {
+        self.arrivals.push(Arrival {
+            x,
+            y,
+            animated,
+            age: 0.0,
+        });
+    }
+
+    pub fn warps(&self) -> impl Iterator<Item = Warp> + '_ {
+        self.arrivals.iter().map(Arrival::warp)
     }
 
     pub fn flash(&mut self) {
@@ -248,6 +342,11 @@ impl Effects {
             ray.age += dt;
         }
         self.rays.retain(|ray| ray.age < BEAM_SECONDS);
+        for arrival in &mut self.arrivals {
+            arrival.age += dt;
+        }
+        self.arrivals
+            .retain(|arrival| arrival.age < arrival.lifetime());
         self.flash_age = (self.flash_age + dt).min(FLASH_SECONDS);
         self.rope_age = (self.rope_age + dt).min(ROPE_THROW_SECONDS);
     }
@@ -446,6 +545,40 @@ mod tests {
             run(&mut effects, BEAM_SECONDS / 2.0 + 0.05, rate);
             assert!(effects.beams().is_empty(), "{rate}");
         }
+    }
+
+    #[test]
+    fn the_teleport_column_narrows_and_vanishes_in_half_a_second() {
+        for rate in [30, 60, 144] {
+            let mut effects = Effects::new();
+            effects.teleport(4, 40, true);
+            let Some(Warp::Beam {
+                width: first, ring, ..
+            }) = effects.warps().next()
+            else {
+                panic!("no column");
+            };
+            assert_eq!(ring, 0.0, "{rate}");
+            run(&mut effects, WARP_SECONDS / 2.0, rate);
+            let Some(Warp::Beam { width, ring, .. }) = effects.warps().next() else {
+                panic!("no column");
+            };
+            assert!(width < first && ring > 0.0, "{rate}");
+            run(&mut effects, WARP_SECONDS / 2.0 + 0.05, rate);
+            assert_eq!(effects.warps().count(), 0, "{rate}");
+        }
+    }
+
+    #[test]
+    fn without_animations_a_teleport_is_a_single_blip() {
+        let mut effects = Effects::new();
+        effects.teleport(4, 40, false);
+        assert!(matches!(
+            effects.warps().next(),
+            Some(Warp::Blip { x: 4, y: 40, .. })
+        ));
+        run(&mut effects, BLIP_SECONDS + 0.05, 60);
+        assert_eq!(effects.warps().count(), 0);
     }
 
     #[test]
