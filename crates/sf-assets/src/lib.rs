@@ -24,7 +24,7 @@ pub use chat::{
 pub use font::{FONT_CHARS, Font, GlyphPlacement};
 pub use icons::{Icon, IconSet};
 pub use image::{Mask, Rgba, RgbaImage, compose_grid};
-pub use palette::{PALETTE, Team, TeamColors, palette_color, palette_key};
+pub use palette::{NEUTRAL_TEAM, PALETTE, Team, TeamColors, palette_color, palette_key};
 pub use sheet::{
     FontSheet, IconSheet, Pixel, SheetError, SheetErrorKind, SheetSprite, SheetWriteError,
     parse_font, parse_icons, parse_sprites, write_sprites,

@@ -71,6 +71,12 @@ impl Team {
     }
 }
 
+pub const NEUTRAL_TEAM: TeamColors = TeamColors {
+    light: Rgba::hex(0xb4b0b0),
+    base: Rgba::hex(0x82808a),
+    dark: Rgba::hex(0x56545f),
+};
+
 pub const PALETTE: [(char, Rgba); 32] = [
     ('k', Rgba::hex(0x16121c)),
     ('w', Rgba::hex(0xfffaf0)),

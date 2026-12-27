@@ -5,7 +5,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 118] = [
+const EXPECTED: [ExpectedSprite; 129] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -262,6 +262,47 @@ const EXPECTED: [ExpectedSprite; 118] = [
     (SpriteId::DecorPumpkin, "decor_pumpkin", (9, 8), 1, false),
     (SpriteId::DecorFlowers, "decor_flowers", (9, 5), 1, false),
     (SpriteId::SkySun, "sky_sun", (13, 13), 1, false),
+    (SpriteId::TankBody, "tank_body", (28, 12), 4, true),
+    (SpriteId::TankTurret, "tank_turret", (14, 7), 1, true),
+    (SpriteId::TankBarrel, "tank_barrel", (14, 3), 1, false),
+    (
+        SpriteId::HelicopterBody,
+        "helicopter_body",
+        (32, 14),
+        2,
+        true,
+    ),
+    (
+        SpriteId::HelicopterRotor,
+        "helicopter_rotor",
+        (34, 3),
+        4,
+        false,
+    ),
+    (
+        SpriteId::HelicopterTail,
+        "helicopter_tail",
+        (5, 5),
+        2,
+        false,
+    ),
+    (SpriteId::PlaneHauler, "plane_hauler", (64, 24), 2, false),
+    (
+        SpriteId::PlaneHaulerOpen,
+        "plane_hauler_open",
+        (64, 24),
+        2,
+        false,
+    ),
+    (SpriteId::ProjShell, "proj_shell", (6, 3), 2, false),
+    (SpriteId::ProjBullet, "proj_bullet", (2, 3), 1, false),
+    (
+        SpriteId::ParachuteLarge,
+        "parachute_large",
+        (28, 12),
+        4,
+        false,
+    ),
 ];
 
 const OUTLINED_PREFIXES: [&str; 4] = ["unit_", "weapon_", "proj_", "crate_"];
@@ -312,7 +353,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 118);
+    assert_eq!(file_names.len(), 129);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED
@@ -332,6 +373,8 @@ fn planes_dwarf_the_units() {
         SpriteId::PlaneJet,
         SpriteId::PlaneBomber,
         SpriteId::PlaneBomberOpen,
+        SpriteId::PlaneHauler,
+        SpriteId::PlaneHaulerOpen,
     ] {
         let plane = catalog.sprite(id);
         assert!(plane.height as f32 > unit_height, "{}", id.name());

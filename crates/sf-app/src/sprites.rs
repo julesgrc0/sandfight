@@ -1,7 +1,7 @@
 use crate::reactions::Mood;
 use sf_assets::SpriteId;
 use sf_core::{Angle, Fx, IVec2};
-use sf_game::{CrateKind, Facing, Motion, Unit, WeaponKind};
+use sf_game::{CrateKind, Facing, Load, Motion, Unit, WeaponKind};
 
 pub const ANIMATION_TICKS: u64 = 8;
 pub const HURT_TICKS: u64 = 6;
@@ -136,9 +136,12 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
     }
 }
 
-pub fn projectile_sprite(weapon: WeaponKind, shard: bool) -> SpriteId {
-    if shard {
-        return SpriteId::ProjShard;
+pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
+    match load {
+        Load::Shard => return SpriteId::ProjShard,
+        Load::Shell => return SpriteId::ProjShell,
+        Load::Bullet => return SpriteId::ProjBullet,
+        Load::Weapon => {}
     }
     match weapon {
         WeaponKind::Rocket => SpriteId::ProjRocket,
@@ -439,23 +442,23 @@ mod tests {
         assert_eq!(card_sprite(WeaponKind::Airstrike), SpriteId::CardAirstrike);
         assert_eq!(card_sprite(WeaponKind::Fist), SpriteId::CardFist);
         assert_eq!(
-            projectile_sprite(WeaponKind::Rocket, false),
+            projectile_sprite(WeaponKind::Rocket, Load::Weapon),
             SpriteId::ProjRocket
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::Airstrike, false),
+            projectile_sprite(WeaponKind::Airstrike, Load::Weapon),
             SpriteId::ProjMissile
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::Dynamite, false),
+            projectile_sprite(WeaponKind::Dynamite, Load::Weapon),
             SpriteId::ProjDynamiteLit
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::Grenade, false),
+            projectile_sprite(WeaponKind::Grenade, Load::Weapon),
             SpriteId::WeaponGrenade
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::WaterBomb, false),
+            projectile_sprite(WeaponKind::WaterBomb, Load::Weapon),
             SpriteId::WeaponWaterBomb
         );
         let distinct: std::collections::HashSet<SpriteId> = WeaponKind::ALL
@@ -464,16 +467,24 @@ mod tests {
             .collect();
         assert_eq!(distinct.len(), WeaponKind::COUNT);
         assert_eq!(
-            projectile_sprite(WeaponKind::AtomicBomb, false),
+            projectile_sprite(WeaponKind::AtomicBomb, Load::Weapon),
             SpriteId::ProjAtomic
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::FragGrenade, false),
+            projectile_sprite(WeaponKind::FragGrenade, Load::Weapon),
             SpriteId::WeaponFragGrenade
         );
         assert_eq!(
-            projectile_sprite(WeaponKind::FragGrenade, true),
+            projectile_sprite(WeaponKind::FragGrenade, Load::Shard),
             SpriteId::ProjShard
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::Rocket, Load::Shell),
+            SpriteId::ProjShell
+        );
+        assert_eq!(
+            projectile_sprite(WeaponKind::Rifle, Load::Bullet),
+            SpriteId::ProjBullet
         );
     }
 

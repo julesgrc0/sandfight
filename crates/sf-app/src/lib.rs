@@ -108,6 +108,7 @@ pub mod tutorial;
 pub mod tutorial_layout;
 pub mod ui;
 pub mod upload;
+pub mod vehicle_view;
 pub mod volume;
 pub mod waiting_view;
 pub mod weather;

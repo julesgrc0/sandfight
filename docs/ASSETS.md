@@ -8,7 +8,7 @@ Pour tous les formats : les espaces et le retour chariot de fin de ligne sont ig
 
 | Fichier | Format | Contenu |
 |---|---|---|
-| `data/sprites/*.sfs` (12 fichiers : units, weapons, cards, projectiles, props, ui, emotes, planes, looks, skins, sky, décor) | `sprite <nom> <largeur> <hauteur> <images>` puis `hauteur x images` lignes de `largeur` caractères | sprites ; nom `[a-z0-9_]+`, largeur et hauteur de 1 à 64, 1 à 16 images empilées de haut en bas |
+| `data/sprites/*.sfs` (13 fichiers : units, weapons, cards, projectiles, props, ui, emotes, planes, looks, skins, sky, décor, vehicles) | `sprite <nom> <largeur> <hauteur> <images>` puis `hauteur x images` lignes de `largeur` caractères | sprites ; nom `[a-z0-9_]+`, largeur et hauteur de 1 à 64, 1 à 16 images empilées de haut en bas |
 | `data/font.sfs` | `font <hauteur> <ligne de base>` puis `glyph <nom> <largeur>` et `hauteur` lignes de `#` (encre) et `.` | police bitmap, hauteur 11, ASCII imprimable et accents français ; `?` sert de glyphe de repli |
 | `data/icons16.sfs` | `icons <taille>` puis `icon <nom>` et `taille` lignes de `#` et `.` | 74 icônes Lucide 16x16, fichier généré |
 | `data/sounds.sfx` | blocs `sound <nom>` puis une ligne par paramètre (`wave`, `freq_hz`, `sustain_s`, `decay_s`, `volume`...) | 36 presets de synthèse de type sfxr |
@@ -22,7 +22,7 @@ Dans un sprite : `.` transparent, `1`, `2`, `3` couleur d'équipe claire, de bas
 
 ## Catalogue
 
-`Catalog::load()` parse les 12 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (116 identifiants dans `SpriteId::ALL` ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`, et `skins.sfs` les toiles `canopy_*`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/suite/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
+`Catalog::load()` parse les 13 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (129 identifiants dans `SpriteId::ALL` ; `vehicles.sfs` porte les engins, le gros avion, leurs projectiles et le grand parachute ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`, et `skins.sfs` les toiles `canopy_*`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/suite/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
 
 ## Intégration statique
 

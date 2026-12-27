@@ -8,6 +8,8 @@ pub const FLOATER_SECONDS: f32 = 1.5;
 pub const FLOATER_RISE_CELLS: f32 = 12.0;
 pub const DAMAGE_MERGE_SECONDS: f32 = 0.6;
 pub const LARGE_DAMAGE: i32 = 40;
+pub const RECOIL_SECONDS: f32 = 0.25;
+pub const RECOIL_CELLS: f32 = 2.0;
 const FLOATER_FADE_START: f32 = 0.6;
 const SHAKE_HORIZONTAL_HZ: f32 = 30.0;
 const SHAKE_VERTICAL_HZ: f32 = 15.0;
@@ -240,10 +242,21 @@ pub struct Floater<'a> {
     pub large: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Struck {
+    Unit(u8),
+    Vehicle(u8),
+}
+
 #[derive(Clone, Copy)]
 struct Damage {
-    unit: u8,
+    target: Struck,
     total: i32,
+}
+
+struct Recoil {
+    vehicle: u8,
+    age: f32,
 }
 
 struct Announcement {
@@ -265,6 +278,7 @@ pub struct Effects {
     rope_age: f32,
     shells: Vec<Shell>,
     pops: Vec<Pop>,
+    recoils: Vec<Recoil>,
 }
 
 impl Default for Effects {
@@ -286,6 +300,7 @@ impl Effects {
             rope_age: ROPE_THROW_SECONDS,
             shells: Vec::new(),
             pops: Vec::new(),
+            recoils: Vec::new(),
         }
     }
 
@@ -363,6 +378,28 @@ impl Effects {
     }
 
     pub fn hurt(&mut self, unit: u8, x: i32, y: i32, amount: i32) {
+        self.show_damage(Struck::Unit(unit), x, y, amount);
+    }
+
+    pub fn hurt_vehicle(&mut self, vehicle: u8, x: i32, y: i32, amount: i32) {
+        self.show_damage(Struck::Vehicle(vehicle), x, y, amount);
+    }
+
+    pub fn recoil(&mut self, vehicle: u8) {
+        self.recoils.retain(|recoil| recoil.vehicle != vehicle);
+        self.recoils.push(Recoil { vehicle, age: 0.0 });
+    }
+
+    pub fn recoil_of(&self, vehicle: u8) -> f32 {
+        self.recoils
+            .iter()
+            .find(|recoil| recoil.vehicle == vehicle)
+            .map_or(0.0, |recoil| {
+                RECOIL_CELLS * (1.0 - recoil.age / RECOIL_SECONDS).max(0.0)
+            })
+    }
+
+    fn show_damage(&mut self, target: Struck, x: i32, y: i32, amount: i32) {
         if amount <= 0 {
             return;
         }
@@ -370,7 +407,7 @@ impl Effects {
             announcement.age < DAMAGE_MERGE_SECONDS
                 && announcement
                     .damage
-                    .is_some_and(|damage| damage.unit == unit)
+                    .is_some_and(|damage| damage.target == target)
         });
         let earlier = merged
             .and_then(|index| self.announcements.remove(index).damage)
@@ -381,7 +418,7 @@ impl Effects {
             y,
             text: format!("-{total}"),
             age: 0.0,
-            damage: Some(Damage { unit, total }),
+            damage: Some(Damage { target, total }),
         });
     }
 
@@ -474,6 +511,10 @@ impl Effects {
             burst.age += dt;
         }
         self.bursts.retain(|burst| burst.age < RING_SECONDS);
+        for recoil in &mut self.recoils {
+            recoil.age += dt;
+        }
+        self.recoils.retain(|recoil| recoil.age < RECOIL_SECONDS);
         for announcement in &mut self.announcements {
             announcement.age += dt;
         }
@@ -838,6 +879,35 @@ mod tests {
         effects.hurt(1, 10, 20, 0);
         effects.hurt(1, 10, 20, -4);
         assert_eq!(effects.floaters().count(), 0);
+    }
+
+    #[test]
+    fn vehicle_damage_reads_like_unit_damage_but_stays_apart() {
+        let mut effects = Effects::new();
+        effects.hurt(0, 10, 10, 5);
+        effects.hurt_vehicle(0, 20, 10, 22);
+        effects.hurt_vehicle(0, 20, 10, 22);
+        let shown: Vec<(&str, Tone, bool)> = effects
+            .floaters()
+            .map(|floater| (floater.text, floater.tone, floater.large))
+            .collect();
+        assert_eq!(
+            shown,
+            [("-5", Tone::Damage, false), ("-44", Tone::Damage, true)]
+        );
+    }
+
+    #[test]
+    fn a_fired_tank_recoils_two_cells_then_settles() {
+        let mut effects = Effects::new();
+        assert_eq!(effects.recoil_of(1), 0.0);
+        effects.recoil(1);
+        assert_eq!(effects.recoil_of(1), RECOIL_CELLS);
+        assert_eq!(effects.recoil_of(0), 0.0);
+        effects.advance(RECOIL_SECONDS / 2.0);
+        assert!(effects.recoil_of(1) > 0.0 && effects.recoil_of(1) < RECOIL_CELLS);
+        effects.advance(RECOIL_SECONDS);
+        assert_eq!(effects.recoil_of(1), 0.0);
     }
 
     #[test]

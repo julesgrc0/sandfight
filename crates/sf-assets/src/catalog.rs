@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 12] = [
+const SPRITE_FILES: [(&str, &str); 13] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -52,6 +52,10 @@ const SPRITE_FILES: [(&str, &str); 12] = [
     (
         "data/sprites/decor.sfs",
         include_str!("../data/sprites/decor.sfs"),
+    ),
+    (
+        "data/sprites/vehicles.sfs",
+        include_str!("../data/sprites/vehicles.sfs"),
     ),
 ];
 
@@ -192,10 +196,21 @@ pub enum SpriteId {
     DecorPumpkin,
     DecorFlowers,
     SkySun,
+    TankBody,
+    TankTurret,
+    TankBarrel,
+    HelicopterBody,
+    HelicopterRotor,
+    HelicopterTail,
+    PlaneHauler,
+    PlaneHaulerOpen,
+    ProjShell,
+    ProjBullet,
+    ParachuteLarge,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 118] = [
+    pub const ALL: [SpriteId; 129] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -314,6 +329,17 @@ impl SpriteId {
         SpriteId::DecorPumpkin,
         SpriteId::DecorFlowers,
         SpriteId::SkySun,
+        SpriteId::TankBody,
+        SpriteId::TankTurret,
+        SpriteId::TankBarrel,
+        SpriteId::HelicopterBody,
+        SpriteId::HelicopterRotor,
+        SpriteId::HelicopterTail,
+        SpriteId::PlaneHauler,
+        SpriteId::PlaneHaulerOpen,
+        SpriteId::ProjShell,
+        SpriteId::ProjBullet,
+        SpriteId::ParachuteLarge,
     ];
 
     pub fn name(self) -> &'static str {
@@ -436,6 +462,17 @@ impl SpriteId {
             SpriteId::DecorPumpkin => "decor_pumpkin",
             SpriteId::DecorFlowers => "decor_flowers",
             SpriteId::SkySun => "sky_sun",
+            SpriteId::TankBody => "tank_body",
+            SpriteId::TankTurret => "tank_turret",
+            SpriteId::TankBarrel => "tank_barrel",
+            SpriteId::HelicopterBody => "helicopter_body",
+            SpriteId::HelicopterRotor => "helicopter_rotor",
+            SpriteId::HelicopterTail => "helicopter_tail",
+            SpriteId::PlaneHauler => "plane_hauler",
+            SpriteId::PlaneHaulerOpen => "plane_hauler_open",
+            SpriteId::ProjShell => "proj_shell",
+            SpriteId::ProjBullet => "proj_bullet",
+            SpriteId::ParachuteLarge => "parachute_large",
         }
     }
 }

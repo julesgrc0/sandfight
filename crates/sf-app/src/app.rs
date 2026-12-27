@@ -115,6 +115,7 @@ use crate::ui::{
     LobbyView, MarkView, MenuButton, ResultCard, SettingsAction, SettingsView, SetupView,
     SkinAction, SkinView, UiResources, overlay_lines,
 };
+use crate::vehicle_view::damage_anchor;
 use crate::volume::Volume;
 use crate::waiting_view::draw_waiting;
 use crate::weather::{Weather, WeatherKind};
@@ -129,7 +130,7 @@ use sf_game::stress::{self, Script};
 use sf_game::tutorial::PUPIL;
 use sf_game::{
     Buttons, Game, GameEvent, GameSettings, MapScene, Phase, Season, TerrainMode, TickInput,
-    TimeStage, WIND_MAX,
+    TimeStage, VehicleKind, WIND_MAX,
 };
 use sf_net::SignalingServer;
 use sf_profile::{Name, Recording};
@@ -3868,8 +3869,20 @@ impl App {
             }
             run.reactions.observe(&events[visible..], source.game()?);
             run.director.observe(&events[visible..], source.game()?);
-            for event in events.into_iter().skip(visible) {
+            let events = &events[visible..];
+            for event in events.iter().cloned() {
                 match event {
+                    GameEvent::VehicleDamaged { vehicle, amount } => {
+                        if let Some((x, y)) = damage_anchor(source.game()?, events, vehicle) {
+                            run.effects.hurt_vehicle(vehicle, x, y, amount);
+                        }
+                    }
+                    GameEvent::VehicleFired { vehicle, .. } => {
+                        let fired = source.game()?.vehicles().iter().find(|v| v.id == vehicle);
+                        if fired.is_some_and(|v| v.kind == VehicleKind::Tank) {
+                            run.effects.recoil(vehicle);
+                        }
+                    }
                     GameEvent::Beam { from, to, .. } => {
                         run.effects.beam((from.x, from.y), (to.x, to.y));
                     }

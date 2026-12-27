@@ -43,12 +43,14 @@ use crate::widget_style::{Emphasis, WidgetState, border, button_look};
 use raylib::prelude::*;
 use sf_assets::look::{Look as SpriteLook, changed_sprites, styled};
 use sf_assets::skin::{HEAD_ROOM, Skin};
-use sf_assets::{Catalog, Icon, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color};
+use sf_assets::{
+    Catalog, Icon, NEUTRAL_TEAM, PALETTE, Rgba, RgbaImage, SpriteId, Team, palette_color,
+};
 use sf_game::{
     Aiming, BOMBER_HEIGHT, CARGO_HEIGHT, CRATE_FALL_TICKS, CRATE_SIZE, Cargo, Emerging, Facing,
     Flyover, FlyoverKind, Game, JET_HEIGHT, Load, Motion as UnitMotion, PARACHUTE_OPEN_TICKS,
-    Phase, Season, UNIT_HEIGHT, Unit, VehicleKind, WeaponCategory, WeaponKind, cargo_bay_row,
-    cargo_top, rope_center,
+    Phase, Season, UNIT_HEIGHT, Unit, WeaponCategory, WeaponKind, cargo_bay_row, cargo_top,
+    rope_center,
 };
 use sf_profile::Name;
 use sf_sim::Material;
@@ -65,6 +67,7 @@ const MENU_RISE: i32 = 6;
 const BADGE_PADDING: i32 = 1;
 const TRAIL_LIGHTEN: f32 = 0.55;
 pub(crate) const PLANE_FRAME_SECONDS: f32 = 0.1;
+const HAULER_SPRITE_HEIGHT: f32 = 24.0;
 const ATOMIC_BAY_DEPTH: i32 = 16;
 const ATOMIC_BAY_DROP: i32 = 13;
 const BURN_TINT: Rgba = Rgba {
@@ -110,16 +113,16 @@ pub struct BubbleFace<'a> {
 }
 
 #[derive(Clone, Copy)]
-struct Placement {
-    team: usize,
-    frame: usize,
-    at: (i32, i32),
-    zoom: f32,
-    mirrored: bool,
+pub(crate) struct Placement {
+    pub(crate) team: usize,
+    pub(crate) frame: usize,
+    pub(crate) at: (i32, i32),
+    pub(crate) zoom: f32,
+    pub(crate) mirrored: bool,
 }
 
 impl Placement {
-    fn neutral(frame: usize, at: (i32, i32), zoom: f32) -> Placement {
+    pub(crate) fn neutral(frame: usize, at: (i32, i32), zoom: f32) -> Placement {
         Placement {
             team: 0,
             frame,
@@ -170,11 +173,12 @@ fn render_sprite(
     old: &[Vec<Sprite>],
 ) -> Vec<Vec<Sprite>> {
     let sprite = catalog.sprite(id);
-    let teams = if sprite.uses_team() {
-        &Team::ALL[..]
-    } else {
-        &Team::ALL[..1]
-    };
+    let mut teams: Vec<Option<Team>> = Team::ALL.into_iter().map(Some).collect();
+    if !sprite.uses_team() {
+        teams.truncate(1);
+    } else if is_vehicle_sprite(id) {
+        teams.push(None);
+    }
     teams
         .iter()
         .enumerate()
@@ -182,15 +186,23 @@ fn render_sprite(
             let old = old.get(index);
             (0..sprite.frames.len())
                 .map(|frame| {
-                    let image = match look {
-                        Some(look) => styled(catalog, id, frame, team, look),
-                        None => catalog.render(id, frame, team),
+                    let image = match (team, look) {
+                        (Some(team), Some(look)) => styled(catalog, id, frame, team, look),
+                        (Some(team), None) => catalog.render(id, frame, team),
+                        (None, _) => sprite.render_in(frame, NEUTRAL_TEAM),
                     };
                     atlas.store(old.and_then(|frames| frames.get(frame)), &image)
                 })
                 .collect()
         })
         .collect()
+}
+
+fn is_vehicle_sprite(id: SpriteId) -> bool {
+    matches!(
+        id,
+        SpriteId::TankBody | SpriteId::TankTurret | SpriteId::HelicopterBody
+    )
 }
 
 #[derive(Clone, Copy)]
@@ -669,34 +681,6 @@ pub fn flyover_team(kind: FlyoverKind, units: &[Unit], teams: &[Team]) -> usize 
     }
 }
 
-fn draw_vehicle_block(d: &mut impl RaylibDraw, kind: VehicleKind, at: (i32, i32), zoom: f32) {
-    let (width, height) = kind.size();
-    let tint = match kind {
-        VehicleKind::Tank => theme().danger,
-        VehicleKind::Helicopter => theme().accent,
-    };
-    draw_stats::record_shape();
-    d.draw_rectangle(
-        at.0,
-        at.1,
-        (width as f32 * zoom).round() as i32,
-        (height as f32 * zoom).round() as i32,
-        color(tint),
-    );
-}
-
-fn draw_vehicles(
-    d: &mut impl RaylibDraw,
-    game: &Game,
-    zoom: f32,
-    to_screen: &impl Fn((i32, i32)) -> (i32, i32),
-) {
-    for vehicle in game.vehicles() {
-        let rect = vehicle.rect();
-        draw_vehicle_block(d, vehicle.kind, to_screen((rect.min_x, rect.min_y)), zoom);
-    }
-}
-
 fn screen_point(
     point: (f32, f32),
     zoom: f32,
@@ -728,7 +712,8 @@ pub fn plane_spots(
             let sprite_height = match flyover.kind {
                 FlyoverKind::Transport | FlyoverKind::Supply => CARGO_HEIGHT as f32,
                 FlyoverKind::Strike { .. } => JET_HEIGHT as f32,
-                FlyoverKind::Bomber { .. } | FlyoverKind::Hauler => BOMBER_HEIGHT as f32,
+                FlyoverKind::Bomber { .. } => BOMBER_HEIGHT as f32,
+                FlyoverKind::Hauler => HAULER_SPRITE_HEIGHT,
             };
             PlaneSpot {
                 x: plane_center_x(flyover, tick, width, alpha),
@@ -743,8 +728,10 @@ pub fn plane_sprite(kind: FlyoverKind, bay_open: bool) -> SpriteId {
         FlyoverKind::Transport | FlyoverKind::Supply if bay_open => SpriteId::PlaneCargoOpen,
         FlyoverKind::Transport | FlyoverKind::Supply => SpriteId::PlaneCargo,
         FlyoverKind::Strike { .. } => SpriteId::PlaneJet,
-        FlyoverKind::Bomber { .. } | FlyoverKind::Hauler if bay_open => SpriteId::PlaneBomberOpen,
-        FlyoverKind::Bomber { .. } | FlyoverKind::Hauler => SpriteId::PlaneBomber,
+        FlyoverKind::Bomber { .. } if bay_open => SpriteId::PlaneBomberOpen,
+        FlyoverKind::Bomber { .. } => SpriteId::PlaneBomber,
+        FlyoverKind::Hauler if bay_open => SpriteId::PlaneHaulerOpen,
+        FlyoverKind::Hauler => SpriteId::PlaneHauler,
     }
 }
 
@@ -838,11 +825,27 @@ impl BattleView {
         }
     }
 
-    fn team_color(&self, player: u8) -> Rgba {
+    pub(crate) fn teams(&self) -> &[Team] {
+        &self.teams
+    }
+
+    pub(crate) fn draw_tag(
+        &self,
+        d: &mut impl RaylibDraw,
+        ui: &UiResources,
+        text: &str,
+        at: (i32, i32),
+        tint: Rgba,
+        scale: i32,
+    ) {
+        draw_outlined(d, ui, text, at, hp_label_style(tint, scale));
+    }
+
+    pub(crate) fn team_color(&self, player: u8) -> Rgba {
         player_color(&self.teams, player)
     }
 
-    fn team_index(&self, player: u8) -> usize {
+    pub(crate) fn team_index(&self, player: u8) -> usize {
         team_of(&self.teams, player)
     }
 
@@ -865,12 +868,12 @@ impl BattleView {
         self.rebuild_unit_sprites(atlas, &unit_ids);
     }
 
-    fn frames(&self, id: SpriteId, team: usize) -> &[Sprite] {
+    pub(crate) fn frames(&self, id: SpriteId, team: usize) -> &[Sprite] {
         let per_team = &self.sprites[id as usize];
         &per_team[team.min(per_team.len() - 1)]
     }
 
-    fn draw_sprite(&self, d: &mut impl RaylibDraw, id: SpriteId, placement: &Placement) {
+    pub(crate) fn draw_sprite(&self, d: &mut impl RaylibDraw, id: SpriteId, placement: &Placement) {
         self.draw_tinted(d, id, placement, Color::WHITE);
     }
 
@@ -932,7 +935,7 @@ impl BattleView {
         }
     }
 
-    fn skinned_frames(&self, player: u8, id: SpriteId) -> Option<&[Sprite]> {
+    pub(crate) fn skinned_frames(&self, player: u8, id: SpriteId) -> Option<&[Sprite]> {
         self.unit_sprites
             .get(..self.skins.len())
             .and_then(|seats| seats.get(usize::from(player)))
@@ -985,12 +988,12 @@ impl BattleView {
         }
     }
 
-    fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
+    pub(crate) fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
         let sprite = &self.frames(id, 0)[0];
         (sprite.width(), sprite.height())
     }
 
-    fn animation(&self, id: SpriteId, tick: u64) -> usize {
+    pub(crate) fn animation(&self, id: SpriteId, tick: u64) -> usize {
         animation_frame(tick, self.frames(id, 0).len())
     }
 
@@ -1033,7 +1036,7 @@ impl BattleView {
         draw_stats::section(Category::Units);
         let bay_row = cargo_bay_row(game.world().height());
         self.draw_crates(d, frame, &to_screen);
-        draw_vehicles(d, game, zoom, &to_screen);
+        self.draw_vehicles(d, ui, frame, &mut scratch.labels, &to_screen);
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         let mut overheads = Vec::new();
@@ -1191,7 +1194,7 @@ impl BattleView {
         self.draw_walkers(d, ui, frame, &mut scratch.rows, &to_screen);
         self.draw_shields(d, frame, &to_screen);
         for projectile in game.projectiles() {
-            let id = projectile_sprite(projectile.weapon, projectile.load == Load::Shard);
+            let id = projectile_sprite(projectile.weapon, projectile.load);
             let (width, height) = self.sprite_size(id);
             let cell = projectile.pos.floor();
             let ahead = frame.blend.map_or((0, 0), |blend| {
@@ -1199,11 +1202,11 @@ impl BattleView {
             });
             let base = to_screen((cell.x - width / 2, cell.y - height / 2));
             let origin = (base.0 + ahead.0, base.1 + ahead.1);
-            self.draw_sprite(
-                d,
-                id,
-                &Placement::neutral(self.animation(id, tick), origin, zoom),
-            );
+            let placement = Placement {
+                mirrored: projectile.load == Load::Shell && projectile.vel.x.signum() < 0,
+                ..Placement::neutral(self.animation(id, tick), origin, zoom)
+            };
+            self.draw_sprite(d, id, &placement);
         }
         self.draw_flyovers(d, frame, &to_screen);
         draw_stats::section(Category::Effects);
@@ -1739,8 +1742,8 @@ impl BattleView {
             Cargo::Vehicle { kind, .. } => {
                 let (width, height) = kind.size();
                 let bottom = row + emerging.percent * height / 100;
-                let origin = to_screen((column - width / 2, bottom - height));
-                draw_vehicle_block(d, kind, origin, zoom);
+                let top_left = (column - width / 2, bottom - height);
+                self.draw_dropped_vehicle(d, kind, to_screen(top_left), zoom);
             }
             Cargo::Atomic { .. } => {
                 let sprite = SpriteId::ProjAtomic;
@@ -2475,6 +2478,14 @@ mod tests {
         assert_eq!(
             plane_sprite(FlyoverKind::Bomber { owner: 0 }, true),
             SpriteId::PlaneBomberOpen
+        );
+        assert_eq!(
+            plane_sprite(FlyoverKind::Hauler, false),
+            SpriteId::PlaneHauler
+        );
+        assert_eq!(
+            plane_sprite(FlyoverKind::Hauler, true),
+            SpriteId::PlaneHaulerOpen
         );
     }
 

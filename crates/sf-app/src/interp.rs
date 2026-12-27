@@ -1,4 +1,4 @@
-use sf_game::{Game, Load, Projectile, Unit, WeaponKind};
+use sf_game::{Game, Load, Projectile, Unit, Vehicle, WeaponKind};
 
 pub const TELEPORT_CELLS: f32 = 24.0;
 const WALKER_TELEPORT_CELLS: f32 = 8.0;
@@ -41,10 +41,15 @@ pub struct Motion {
     units: Vec<(f32, f32)>,
     flights: Vec<Flight>,
     walkers: Vec<(f32, f32)>,
+    vehicles: Vec<(u8, (f32, f32))>,
 }
 
 fn unit_position(unit: &Unit) -> (f32, f32) {
     (unit.pos.x.to_f32(), unit.pos.y.to_f32())
+}
+
+fn vehicle_position(vehicle: &Vehicle) -> (f32, f32) {
+    (vehicle.pos.x.to_f32(), vehicle.pos.y.to_f32())
 }
 
 fn flight_of(projectile: &Projectile) -> Flight {
@@ -66,6 +71,7 @@ impl Motion {
         self.units.clear();
         self.flights.clear();
         self.walkers.clear();
+        self.vehicles.clear();
     }
 
     pub fn capture(&mut self, game: &Game) {
@@ -80,6 +86,21 @@ impl Motion {
                 .iter()
                 .map(|walker| unit_position(&walker.body)),
         );
+        self.vehicles.clear();
+        self.vehicles.extend(
+            game.vehicles()
+                .iter()
+                .map(|vehicle| (vehicle.id, vehicle_position(vehicle))),
+        );
+    }
+
+    pub fn vehicle_lead(&self, vehicle: &Vehicle, alpha: f32) -> (f32, f32) {
+        self.vehicles
+            .iter()
+            .find(|(id, _)| *id == vehicle.id)
+            .map_or((0.0, 0.0), |&(_, previous)| {
+                lead(previous, vehicle_position(vehicle), alpha)
+            })
     }
 
     pub fn settle(&mut self, game: &Game) {
@@ -157,8 +178,8 @@ impl Motion {
 mod tests {
     use super::*;
     use crate::test_game::game_in_action;
-    use sf_core::FxVec2;
-    use sf_game::{Buttons, TickInput};
+    use sf_core::{FxVec2, IVec2};
+    use sf_game::{Buttons, TickInput, VehicleKind};
 
     #[test]
     fn lead_goes_from_previous_to_current() {
@@ -277,6 +298,20 @@ mod tests {
         game.step(&TickInput::default());
         assert_eq!(game.walkers().len(), 1);
         game
+    }
+
+    #[test]
+    fn a_vehicle_is_drawn_between_its_two_positions() {
+        let mut game = game_in_action();
+        game.spawn_vehicle(VehicleKind::Tank, IVec2 { x: 40, y: 10 });
+        let mut motion = Motion::new();
+        let vehicle = game.vehicles()[0].clone();
+        assert_eq!(motion.vehicle_lead(&vehicle, 0.0), (0.0, 0.0));
+        motion.capture(&game);
+        let mut moved = vehicle.clone();
+        moved.pos.x += sf_core::Fx::from_int(2);
+        assert_eq!(motion.vehicle_lead(&moved, 0.0), (-2.0, 0.0));
+        assert_eq!(motion.vehicle_lead(&moved, 0.5), (-1.0, 0.0));
     }
 
     #[test]
