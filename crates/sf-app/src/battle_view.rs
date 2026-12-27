@@ -3,7 +3,7 @@ use crate::aim_guide::{
 };
 use crate::camera::Camera;
 use crate::draw_stats::{self, Category};
-use crate::effects::{Effects, RingPhase};
+use crate::effects::{Effects, RingPhase, Tone};
 use crate::fast_forward::RATES;
 use crate::gfx::{color, draw_segment, faded, mixed};
 use crate::hud::{
@@ -1182,17 +1182,22 @@ impl BattleView {
         }
         for floater in frame.effects.floaters() {
             let (x, y) = to_screen((floater.x, floater.y.round() as i32));
-            let size = ui.text_width(floater.text, label_scale);
-            let at = (x - size / 2, y - ui.text_size(label_scale));
+            let scale = label_scale + i32::from(floater.large);
+            let size = ui.text_width(floater.text, scale);
+            let at = (x - size / 2, y - ui.text_size(scale));
+            let tint = match floater.tone {
+                Tone::Gain => theme().accent,
+                Tone::Damage => theme().danger,
+            };
             draw_outlined(
                 d,
                 ui,
                 floater.text,
                 at,
                 OutlineStyle {
-                    scale: label_scale,
-                    gap: label_scale,
-                    tint: faded(theme().accent, floater.alpha),
+                    scale,
+                    gap: scale,
+                    tint: faded(tint, floater.alpha),
                     outline: faded(theme().background, floater.alpha),
                 },
             );

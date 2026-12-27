@@ -362,6 +362,10 @@ struct MatchRun {
 const ANNOUNCE_LIFT: i32 = 6;
 const DECOR_DUST_RADIUS: i32 = 2;
 
+fn announce_anchor(rect: IRect) -> (i32, i32) {
+    ((rect.min_x + rect.max_x) / 2, rect.min_y - ANNOUNCE_LIFT)
+}
+
 fn starts_second_action(events: &[GameEvent]) -> bool {
     events.iter().any(|event| {
         matches!(
@@ -3856,7 +3860,13 @@ impl App {
                                 .burst((x, y), radius, &palette, graphics.particles);
                         }
                     }
-                    GameEvent::UnitDamaged { unit, .. } => run.tracker.mark_hurt(unit, tick),
+                    GameEvent::UnitDamaged { unit, amount, .. } => {
+                        run.tracker.mark_hurt(unit, tick);
+                        if let Some(hurt) = source.game()?.units().get(usize::from(unit)) {
+                            let (x, y) = announce_anchor(hurt.rect());
+                            run.effects.hurt(unit, x, y, amount);
+                        }
+                    }
                     GameEvent::SeasonChanged { season } => {
                         run.season_banner = Some((season, BANNER_SECONDS));
                     }
@@ -3869,12 +3879,8 @@ impl App {
                     }
                     GameEvent::CratePicked { unit, kind } => {
                         if let Some(picker) = source.game()?.units().get(usize::from(unit)) {
-                            let rect = picker.rect();
-                            run.effects.announce(
-                                (rect.min_x + rect.max_x) / 2,
-                                rect.min_y - ANNOUNCE_LIFT,
-                                crate_message(kind),
-                            );
+                            let (x, y) = announce_anchor(picker.rect());
+                            run.effects.announce(x, y, crate_message(kind));
                         }
                     }
                     GameEvent::RoundOver { winner } => {

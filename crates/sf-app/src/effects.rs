@@ -6,6 +6,8 @@ pub const WHITE_SECONDS: f32 = 0.1;
 pub const LIGHT_SECONDS: f32 = 0.2;
 pub const FLOATER_SECONDS: f32 = 1.5;
 pub const FLOATER_RISE_CELLS: f32 = 12.0;
+pub const DAMAGE_MERGE_SECONDS: f32 = 0.6;
+pub const LARGE_DAMAGE: i32 = 40;
 const FLOATER_FADE_START: f32 = 0.6;
 const SHAKE_HORIZONTAL_HZ: f32 = 30.0;
 const SHAKE_VERTICAL_HZ: f32 = 15.0;
@@ -59,12 +61,26 @@ struct Burst {
     age: f32,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Gain,
+    Damage,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Floater<'a> {
     pub x: i32,
     pub y: f32,
     pub text: &'a str,
     pub alpha: f32,
+    pub tone: Tone,
+    pub large: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Damage {
+    unit: u8,
+    total: i32,
 }
 
 struct Announcement {
@@ -72,6 +88,7 @@ struct Announcement {
     y: i32,
     text: String,
     age: f32,
+    damage: Option<Damage>,
 }
 
 pub struct Effects {
@@ -159,6 +176,30 @@ impl Effects {
             y,
             text,
             age: 0.0,
+            damage: None,
+        });
+    }
+
+    pub fn hurt(&mut self, unit: u8, x: i32, y: i32, amount: i32) {
+        if amount <= 0 {
+            return;
+        }
+        let merged = self.announcements.iter().position(|announcement| {
+            announcement.age < DAMAGE_MERGE_SECONDS
+                && announcement
+                    .damage
+                    .is_some_and(|damage| damage.unit == unit)
+        });
+        let earlier = merged
+            .and_then(|index| self.announcements.remove(index).damage)
+            .map_or(0, |damage| damage.total);
+        let total = earlier.saturating_add(amount);
+        self.announcements.push(Announcement {
+            x,
+            y,
+            text: format!("-{total}"),
+            age: 0.0,
+            damage: Some(Damage { unit, total }),
         });
     }
 
@@ -172,6 +213,13 @@ impl Effects {
                 y: announcement.y as f32 - FLOATER_RISE_CELLS * ease_out_cubic(progress),
                 text: &announcement.text,
                 alpha: 1.0 - fading,
+                tone: match announcement.damage {
+                    Some(_) => Tone::Damage,
+                    None => Tone::Gain,
+                },
+                large: announcement
+                    .damage
+                    .is_some_and(|damage| damage.total >= LARGE_DAMAGE),
             }
         })
     }
@@ -445,5 +493,73 @@ mod tests {
         assert!((effects.rope_progress() - 0.5).abs() < 1e-4);
         run(&mut effects, 5.0 / 60.0, 60);
         assert_eq!(effects.rope_progress(), 1.0);
+    }
+
+    #[test]
+    fn damage_shows_as_a_negative_number() {
+        let mut effects = Effects::new();
+        effects.hurt(3, 10, 20, 45);
+        let floaters: Vec<_> = effects.floaters().collect();
+        assert_eq!(floaters.len(), 1);
+        let number = &floaters[0];
+        assert_eq!((number.x, number.y, number.text), (10, 20.0, "-45"));
+        assert_eq!((number.tone, number.large), (Tone::Damage, true));
+    }
+
+    #[test]
+    fn close_hits_on_one_unit_add_up() {
+        let mut effects = Effects::new();
+        effects.hurt(1, 10, 20, 5);
+        run(&mut effects, 0.3, 100);
+        effects.hurt(1, 14, 22, 7);
+        let floaters: Vec<_> = effects.floaters().collect();
+        assert_eq!(floaters.len(), 1);
+        let number = &floaters[0];
+        assert_eq!((number.x, number.y, number.text), (14, 22.0, "-12"));
+        assert_eq!((number.alpha, number.large), (1.0, false));
+    }
+
+    #[test]
+    fn added_hits_turn_large_at_the_threshold() {
+        let mut effects = Effects::new();
+        effects.hurt(1, 0, 0, LARGE_DAMAGE - 1);
+        assert!(!effects.floaters().next().expect("floater").large);
+        effects.hurt(1, 0, 0, 1);
+        assert!(effects.floaters().next().expect("floater").large);
+    }
+
+    #[test]
+    fn hits_on_two_units_stay_apart() {
+        let mut effects = Effects::new();
+        effects.hurt(1, 10, 20, 5);
+        effects.hurt(2, 30, 20, 7);
+        let texts: Vec<_> = effects.floaters().map(|floater| floater.text).collect();
+        assert_eq!(texts, ["-5", "-7"]);
+    }
+
+    #[test]
+    fn a_late_hit_starts_a_new_number() {
+        let mut effects = Effects::new();
+        effects.hurt(1, 10, 20, 5);
+        run(&mut effects, 0.7, 100);
+        effects.hurt(1, 10, 20, 7);
+        let texts: Vec<_> = effects.floaters().map(|floater| floater.text).collect();
+        assert_eq!(texts, ["-5", "-7"]);
+    }
+
+    #[test]
+    fn no_number_without_damage() {
+        let mut effects = Effects::new();
+        effects.hurt(1, 10, 20, 0);
+        effects.hurt(1, 10, 20, -4);
+        assert_eq!(effects.floaters().count(), 0);
+    }
+
+    #[test]
+    fn picked_crates_keep_the_gain_tone() {
+        let mut effects = Effects::new();
+        effects.announce(4, 40, "+25 PV".to_string());
+        let floater = effects.floaters().next().expect("floater");
+        assert_eq!((floater.tone, floater.large), (Tone::Gain, false));
     }
 }
