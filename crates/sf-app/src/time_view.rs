@@ -1,4 +1,4 @@
-use crate::aim_guide::{AimGuideCache, PowerMarks};
+use crate::aim_guide::{AimGuideCache, PowerMarks, WallPreviewCache};
 use crate::effects::Effects;
 use crate::gfx::color;
 use crate::hud_anim::HudAnim;
@@ -154,6 +154,7 @@ pub struct Transients<'a> {
     pub effects: &'a mut Effects,
     pub tracker: &'a mut UnitTracker,
     pub aim_guide: &'a mut AimGuideCache,
+    pub wall_preview: &'a mut WallPreviewCache,
     pub power_marks: &'a mut PowerMarks,
     pub hud_anim: &'a mut HudAnim,
 }
@@ -167,6 +168,7 @@ impl Transients<'_> {
         self.effects.clear();
         self.tracker.clear();
         *self.aim_guide = AimGuideCache::default();
+        *self.wall_preview = WallPreviewCache::default();
         *self.power_marks = PowerMarks::default();
         self.hud_anim.snap();
     }
@@ -175,7 +177,7 @@ impl Transients<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::aim_guide::{AimGuideCache, PowerMarks};
+    use crate::aim_guide::{AimGuideCache, PowerMarks, WallPreviewCache};
     use crate::effects::Effects;
     use crate::graphics::ParticleLevel;
     use crate::hud::{hud_layout, weapon_card_band};
@@ -277,6 +279,15 @@ mod tests {
         tracker.mark_hurt(0, 11);
         let mut aim_guide = AimGuideCache::default();
         aim_guide.refresh(&game, AimGuide::Short, true);
+        let mut arsenal = crate::test_game::game_in_action();
+        arsenal.step(&sf_game::TickInput {
+            buttons: sf_game::Buttons::empty(),
+            commands: vec![sf_game::Command::SelectWeapon(
+                sf_game::WeaponKind::RockWall,
+            )],
+        });
+        let mut wall_preview = WallPreviewCache::default();
+        assert!(wall_preview.refresh(&arsenal, true).is_some());
         let mut power_marks = PowerMarks::default();
         power_marks.fired(0);
         let mut hud_anim = HudAnim::new();
@@ -303,6 +314,7 @@ mod tests {
             effects: &mut effects,
             tracker: &mut tracker,
             aim_guide: &mut aim_guide,
+            wall_preview: &mut wall_preview,
             power_marks: &mut power_marks,
             hud_anim: &mut hud_anim,
         }
@@ -319,6 +331,7 @@ mod tests {
         assert_eq!(effects.shake(), (0.0, 0.0));
         assert!(!tracker.is_hurt(0, 11) && !tracker.is_moving(0, 11));
         assert_eq!(aim_guide.computations(), 0);
+        assert_eq!(wall_preview.computations(), 0);
         assert_eq!(power_marks.mark(0), None);
         hud_anim.update(0.016, &[55], 0, false, false);
         assert_eq!(hud_anim.bar(0).map(|bar| bar.shown()), Some(55.0));

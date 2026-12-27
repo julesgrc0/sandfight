@@ -10,7 +10,7 @@
 4. **Relire** : une fois le plan terminé, le chef relit lui-même le diff, en entier ou au moins ses parties critiques, et fait corriger les défauts par un agent `commit`. `cargo xtask ci` doit être vert.
 5. **Livrer** : dans une session cloud (`CLAUDE_CODE_REMOTE` vaut `true`), le chef pousse la branche et crée la pull request sans demander, ou met à jour celle qui est déjà ouverte pour cette branche. Ailleurs, il laisse la branche locale et le dit. Il ne fusionne jamais.
 
-Jeu d'artillerie 2 à 4 joueurs sur un terrain de sable destructible (Rust + raylib), jouable en natif, dans le navigateur (wasm32-unknown-emscripten) et en ligne en pair à pair (WebRTC).
+Jeu d'artillerie 2 à 8 joueurs sur un terrain de sable destructible (Rust + raylib), jouable en natif, dans le navigateur (wasm32-unknown-emscripten) et en ligne en pair à pair (WebRTC).
 
 ## Structure
 

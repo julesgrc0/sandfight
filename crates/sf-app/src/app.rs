@@ -1,4 +1,4 @@
-use crate::aim_guide::{AimGuideCache, PowerMarks, crate_message};
+use crate::aim_guide::{AimGuideCache, PowerMarks, WallPreviewCache, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
 use crate::backdrop::{self, Backdrop};
@@ -338,6 +338,7 @@ struct MatchRun {
     follow: Follow,
     effects: Effects,
     aim_guide: AimGuideCache,
+    wall_preview: WallPreviewCache,
     power_marks: PowerMarks,
     vehicle_hum: VehicleHum,
     particles: Particles,
@@ -537,6 +538,7 @@ impl MatchRun {
             effects: &mut self.effects,
             tracker: &mut self.tracker,
             aim_guide: &mut self.aim_guide,
+            wall_preview: &mut self.wall_preview,
             power_marks: &mut self.power_marks,
             hud_anim: &mut self.hud_anim,
         }
@@ -1541,6 +1543,7 @@ impl App {
             follow: Follow::new(),
             effects: Effects::new(),
             aim_guide: AimGuideCache::default(),
+            wall_preview: WallPreviewCache::default(),
             power_marks: PowerMarks::default(),
             vehicle_hum: VehicleHum::default(),
             particles: Particles::default(),
@@ -4437,6 +4440,7 @@ impl App {
         let guide = run
             .aim_guide
             .refresh(game, game.settings().aim_guide, local_turn);
+        let wall_preview = run.wall_preview.refresh(game, local_turn);
         let veil = self.veil();
         let future = time_look(game.time_split());
         self.time_screen.advance(future.is_some(), dt);
@@ -4459,6 +4463,8 @@ impl App {
                 light: graphics.explosion_light,
                 seconds: run.clock,
                 guide,
+                wall_preview,
+                palette: run.grid.palette(),
                 marks: &run.power_marks,
                 reactions: &run.reactions,
                 chat_bubbles: &chat_bubbles,

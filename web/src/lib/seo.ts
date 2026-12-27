@@ -56,7 +56,7 @@ export const gameJsonLd = (site: string): Record<string, unknown> => ({
 	operatingSystem: 'Windows, macOS, Linux, Android, iOS, Web browser',
 	applicationCategory: 'Game',
 	playMode: 'MultiPlayer',
-	numberOfPlayers: { '@type': 'QuantitativeValue', minValue: 2, maxValue: 4 },
+	numberOfPlayers: { '@type': 'QuantitativeValue', minValue: 2, maxValue: 8 },
 	offers: { '@type': 'Offer', price: '0', priceCurrency: 'EUR', availability: 'https://schema.org/InStock' }
 });
 

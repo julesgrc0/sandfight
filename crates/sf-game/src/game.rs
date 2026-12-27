@@ -1,6 +1,5 @@
 use crate::arsenal::{
-    fist_reach, fist_targets, rifle_ray_among, teleport_rect, wall_cells, wall_line, xray_end,
-    xray_targets,
+    fist_reach, fist_targets, rifle_ray_among, teleport_rect, wall_of, xray_end, xray_targets,
 };
 use crate::drill::Drill;
 use crate::event::GameEvent;
@@ -487,7 +486,7 @@ impl Game {
         self.events.push(GameEvent::WeaponSelected { weapon });
     }
 
-    fn may_shoot(&self, unit: u8) -> bool {
+    pub(crate) fn may_shoot(&self, unit: u8) -> bool {
         let shots = self.selected_weapon.spec().shots;
         let salvo_started = self.shots_left > 0 && self.shots_left < shots;
         salvo_started || self.ammo(unit, self.selected_weapon) != 0
@@ -620,8 +619,7 @@ impl Game {
     }
 
     fn build_wall(&mut self, index: usize) {
-        let (from, to) = wall_line(&self.units[index]);
-        let cells = wall_cells(&self.world, &self.units, from, to);
+        let cells = wall_of(&self.world, &self.units, &self.units[index]);
         for cell in &cells {
             self.world.place(cell.x, cell.y, Material::Rock);
         }

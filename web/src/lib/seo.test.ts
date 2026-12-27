@@ -46,6 +46,13 @@ describe('gameJsonLd', () => {
 		expect(seoFor('/').description).toContain('Android');
 	});
 
+	it('announces 2 to 8 players', () => {
+		const data = gameJsonLd(site) as Record<string, any>;
+		expect(data.numberOfPlayers.minValue).toBe(2);
+		expect(data.numberOfPlayers.maxValue).toBe(8);
+		expect(data.description).toContain('2 à 8 joueurs');
+	});
+
 	it('cannot close its script tag', () => {
 		const script = jsonLdScript({ name: '</script><b>' });
 		expect(script.slice(1, -9)).not.toContain('</script');
