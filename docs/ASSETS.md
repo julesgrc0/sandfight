@@ -22,7 +22,7 @@ Dans un sprite : `.` transparent, `1`, `2`, `3` couleur d'équipe claire, de bas
 
 ## Catalogue
 
-`Catalog::load()` parse les 12 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (109 identifiants dans `SpriteId::ALL` ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/suite/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
+`Catalog::load()` parse les 12 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (116 identifiants dans `SpriteId::ALL` ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`, et `skins.sfs` les toiles `canopy_*`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/suite/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
 
 ## Intégration statique
 
@@ -54,7 +54,11 @@ Regarder la planche concernée après chaque modification d'un sprite, d'un glyp
 
 ## Apparences saisonnières
 
-Les sprites ne sont pas dupliqués par saison : `look.rs` calcule le sprite d'un `Look` (quatre saisons et six fêtes) a partir du sprite de base, dans cet ordre : recoloration par paires de clés de palette (caisses, parachute, avions) ; calque `look_<apparence>_<sprite>` de `looks.sfs` (même taille, `.` garde le pixel de base) ; chapeau de neige en hiver, à Noël et au Nouvel An (premier pixel opaque de chaque colonne en `w`, le suivant en `m` si la colonne est paire et qu'il n'est pas `k`). Les soldats ne reçoivent aucun accessoire saisonnier (test `seasonal_looks_leave_the_unit_body_untouched`) ; leur apparence personnalisée (couleur, couvre-chef, visière, tenue) vient de `skins.sfs` et `skin.rs`. `changed_sprites(look)` liste les sprites touches ; `BattleView::set_look` ne re-rend que ceux-la. Le ciel (4 bandes par look), l'eau (`water_colors`) et la palette du terrain (`RenderPalette` de sf-sim) suivent le même look. Détails : `docs/ARCHITECTURE.md`, section Thèmes du jour.
+Les sprites ne sont pas dupliqués par saison : `look.rs` calcule le sprite d'un `Look` (quatre saisons et six fêtes) a partir du sprite de base, dans cet ordre : recoloration par paires de clés de palette (caisses, parachute, avions) ; calque `look_<apparence>_<sprite>` de `looks.sfs` (même taille, `.` garde le pixel de base) ; chapeau de neige en hiver, à Noël et au Nouvel An (premier pixel opaque de chaque colonne en `w`, le suivant en `m` si la colonne est paire et qu'il n'est pas `k`). Les soldats ne reçoivent aucun accessoire saisonnier (test `seasonal_looks_leave_the_unit_body_untouched`) ; leur apparence personnalisée (couleur, couvre-chef, visière, tenue, parachute) vient de `skins.sfs` et `skin.rs`. `changed_sprites(look)` liste les sprites touches ; `BattleView::set_look` ne re-rend que ceux-la. Le ciel (4 bandes par look), l'eau (`water_colors`) et la palette du terrain (`RenderPalette` de sf-sim) suivent le même look. Détails : `docs/ARCHITECTURE.md`, section Thèmes du jour.
+
+## Toiles de parachute
+
+`Canopy` (`skin.rs`) propose huit toiles : Classique est le sprite `parachute` de `props.sfs`, les sept autres sont les sprites `canopy_*` de `skins.sfs`. Chaque toile garde image par image les cordes (`i`), le contour (`k`) et la transparence de `parachute` : seul l'intérieur change (test `every_canopy_keeps_the_strings_and_outline`). Équipe, Rayures et Damier prennent la couleur d'équipe. Les caisses gardent `parachute`, et les teintes saisonnières et la neige ne s'appliquent qu'à Classique.
 
 ## Régénérer les icônes
 

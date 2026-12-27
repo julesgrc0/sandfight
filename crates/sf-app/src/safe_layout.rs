@@ -462,6 +462,13 @@ mod tests {
         ] {
             assert!(within(&rect, &area), "{screen:?} {insets:?} skin {rect:?}");
         }
+        for rect in skin
+            .swatches
+            .into_iter()
+            .chain(skin.rows.iter().flat_map(|row| [row.previous, row.next]))
+        {
+            assert!(within(&rect, &area), "{screen:?} {insets:?} skin {rect:?}");
+        }
     }
 
     #[test]

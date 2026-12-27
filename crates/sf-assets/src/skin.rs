@@ -14,6 +14,13 @@ const VISOR_KEY: char = 'j';
 const GLASSES_NAME: &str = "face_glasses";
 
 pub const HEAD_ROOM: u32 = 4;
+pub const SKIN_BYTES: usize = 5;
+pub const FALL_WIDTH: u32 = 14;
+pub const FALL_HEIGHT: u32 = 18;
+const LEGACY_SKIN_BYTES: usize = 4;
+const CANOPY_HEIGHT: u32 = 8;
+
+pub type SkinCode = [u8; SKIN_BYTES];
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Headgear {
@@ -47,11 +54,24 @@ pub enum Outfit {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Canopy {
+    Classique,
+    Equipe,
+    Rayures,
+    Damier,
+    Etoile,
+    Requin,
+    Arc,
+    Fantome,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Skin {
     pub color: Team,
     pub headgear: Headgear,
     pub visor: Visor,
     pub outfit: Outfit,
+    pub canopy: Canopy,
 }
 
 impl Headgear {
@@ -179,6 +199,53 @@ impl Outfit {
     }
 }
 
+impl Canopy {
+    pub const ALL: [Canopy; 8] = [
+        Canopy::Classique,
+        Canopy::Equipe,
+        Canopy::Rayures,
+        Canopy::Damier,
+        Canopy::Etoile,
+        Canopy::Requin,
+        Canopy::Arc,
+        Canopy::Fantome,
+    ];
+
+    pub fn index(self) -> usize {
+        self as usize
+    }
+
+    pub fn from_index(index: usize) -> Option<Canopy> {
+        Canopy::ALL.get(index).copied()
+    }
+
+    pub fn name_fr(self) -> &'static str {
+        match self {
+            Canopy::Classique => "Classique",
+            Canopy::Equipe => "Équipe",
+            Canopy::Rayures => "Rayures",
+            Canopy::Damier => "Damier",
+            Canopy::Etoile => "Étoile",
+            Canopy::Requin => "Requin",
+            Canopy::Arc => "Arc-en-ciel",
+            Canopy::Fantome => "Fantôme",
+        }
+    }
+
+    pub fn sprite(self) -> SpriteId {
+        match self {
+            Canopy::Classique => SpriteId::Parachute,
+            Canopy::Equipe => SpriteId::CanopyEquipe,
+            Canopy::Rayures => SpriteId::CanopyRayures,
+            Canopy::Damier => SpriteId::CanopyDamier,
+            Canopy::Etoile => SpriteId::CanopyEtoile,
+            Canopy::Requin => SpriteId::CanopyRequin,
+            Canopy::Arc => SpriteId::CanopyArc,
+            Canopy::Fantome => SpriteId::CanopyFantome,
+        }
+    }
+}
+
 impl Skin {
     pub fn default_for(seat: usize) -> Skin {
         Skin {
@@ -186,25 +253,37 @@ impl Skin {
             headgear: Headgear::Casque,
             visor: Visor::Fumee,
             outfit: Outfit::Sable,
+            canopy: Canopy::Classique,
         }
     }
 
-    pub fn to_code(self) -> [u8; 4] {
+    pub fn to_code(self) -> SkinCode {
         [
             self.color.index() as u8,
             self.headgear.index() as u8,
             self.visor.index() as u8,
             self.outfit.index() as u8,
+            self.canopy.index() as u8,
         ]
     }
 
-    pub fn from_code(code: [u8; 4]) -> Skin {
+    pub fn upgraded_code(stored: &[u8]) -> Option<SkinCode> {
+        if !(LEGACY_SKIN_BYTES..=SKIN_BYTES).contains(&stored.len()) {
+            return None;
+        }
+        let mut code = [Canopy::Classique.index() as u8; SKIN_BYTES];
+        code[..stored.len()].copy_from_slice(stored);
+        Some(code)
+    }
+
+    pub fn from_code(code: SkinCode) -> Skin {
         let fallback = Skin::default_for(0);
         Skin {
             color: Team::from_index(usize::from(code[0])).unwrap_or(fallback.color),
             headgear: Headgear::from_index(usize::from(code[1])).unwrap_or(fallback.headgear),
             visor: Visor::from_index(usize::from(code[2])).unwrap_or(fallback.visor),
             outfit: Outfit::from_index(usize::from(code[3])).unwrap_or(fallback.outfit),
+            canopy: Canopy::from_index(usize::from(code[4])).unwrap_or(fallback.canopy),
         }
     }
 }
@@ -276,6 +355,25 @@ pub fn compose(
         composed.blit(&hat.render(0, skin.color), x, y);
     }
     composed
+}
+
+pub fn compose_falling(
+    catalog: &Catalog,
+    frame: usize,
+    skin: &Skin,
+    look: Option<Look>,
+) -> RgbaImage {
+    let id = skin.canopy.sprite();
+    let mut canopy = catalog.render(id, frame, skin.color);
+    if let Some(look) = look {
+        apply_look(&mut canopy, id, frame, look);
+    }
+    let unit = compose(catalog, SpriteId::UnitFall, frame, skin, look);
+    let mut image = RgbaImage::new(FALL_WIDTH, FALL_HEIGHT);
+    image.blit(&canopy, 0, 0);
+    let x = (FALL_WIDTH - unit.width) / 2;
+    image.blit(&unit, x as i32, (CANOPY_HEIGHT - HEAD_ROOM) as i32);
+    image
 }
 
 pub fn resolve_colors(wanted: &[Team]) -> Vec<Team> {

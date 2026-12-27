@@ -31,7 +31,7 @@ use crate::tutorial::{MISSIONS, end_content, lesson_end_content, lessons};
 use crate::tutorial_layout::{CardFace, TutorialTab, tutorial_layout};
 use crate::ui::{ELEMENTS_TAB, WEAPONS_TAB};
 use sf_assets::Font;
-use sf_assets::skin::Skin;
+use sf_assets::skin::{Canopy, Skin};
 use sf_game::tutorial::{Defeat, Mission, Outcome};
 use sf_game::tutorial::{LESSONS, Workshop};
 use sf_game::{MapSize, TerrainMode, WeaponCategory, WeaponKind};
@@ -288,9 +288,14 @@ fn compact_screen_labels_fit_their_boxes() {
             let cramped = [(640, 360), (667, 375)].contains(&screen);
             assert_eq!(shuffle.is_empty(), cramped, "{screen:?}");
         }
-        for caption in option_captions(&Skin::default_for(0)) {
-            let label = skin.rows[0].label;
-            audit.check(&at("skin"), &caption, label.w, label.h);
+        for canopy in Canopy::ALL {
+            let worn = Skin {
+                canopy,
+                ..Skin::default_for(0)
+            };
+            for (caption, row) in option_captions(&worn).iter().zip(&skin.rows) {
+                audit.check(&at("skin"), caption, row.label.w, row.label.h);
+            }
         }
         for web in [false, true] {
             for tab in SETTINGS_TABS {

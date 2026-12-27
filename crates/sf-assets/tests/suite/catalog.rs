@@ -5,7 +5,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 109] = [
+const EXPECTED: [ExpectedSprite; 116] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -171,6 +171,13 @@ const EXPECTED: [ExpectedSprite; 109] = [
     (SpriteId::CrateWeapon, "crate_weapon", (9, 9), 1, false),
     (SpriteId::CrateHealth, "crate_health", (9, 9), 1, false),
     (SpriteId::Parachute, "parachute", (14, 8), 4, false),
+    (SpriteId::CanopyEquipe, "canopy_equipe", (14, 8), 4, true),
+    (SpriteId::CanopyRayures, "canopy_rayures", (14, 8), 4, true),
+    (SpriteId::CanopyDamier, "canopy_damier", (14, 8), 4, true),
+    (SpriteId::CanopyEtoile, "canopy_etoile", (14, 8), 4, false),
+    (SpriteId::CanopyRequin, "canopy_requin", (14, 8), 4, false),
+    (SpriteId::CanopyArc, "canopy_arc", (14, 8), 4, false),
+    (SpriteId::CanopyFantome, "canopy_fantome", (14, 8), 4, false),
     (SpriteId::Crosshair, "crosshair", (7, 7), 1, true),
     (SpriteId::Smoke, "smoke", (7, 7), 4, false),
     (SpriteId::Spark, "spark", (3, 3), 2, false),
@@ -264,16 +271,14 @@ fn sprite_files_names() -> Vec<String> {
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| path.extension().is_some_and(|extension| extension == "sfs"))
-        .filter(|path| {
-            path.file_name()
-                .is_some_and(|name| name != "looks.sfs" && name != "skins.sfs")
-        })
+        .filter(|path| path.file_name().is_some_and(|name| name != "looks.sfs"))
         .collect();
     paths.sort();
     paths
         .iter()
         .flat_map(|path| parse_sprites(&fs::read_to_string(path).unwrap()).unwrap())
         .map(|sprite| sprite.name)
+        .filter(|name| !name.starts_with("hat_") && !name.starts_with("face_"))
         .collect()
 }
 
@@ -305,7 +310,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 109);
+    assert_eq!(file_names.len(), 116);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED
@@ -503,6 +508,51 @@ fn characters_are_outlined() {
     for id in outlined {
         for (frame, pixels) in catalog.sprite(id).frames.iter().enumerate() {
             assert!(pixels.contains(&outline), "{} {frame}", id.name());
+        }
+    }
+}
+
+const CANOPIES: [SpriteId; 7] = [
+    SpriteId::CanopyEquipe,
+    SpriteId::CanopyRayures,
+    SpriteId::CanopyDamier,
+    SpriteId::CanopyEtoile,
+    SpriteId::CanopyRequin,
+    SpriteId::CanopyArc,
+    SpriteId::CanopyFantome,
+];
+
+#[test]
+fn every_canopy_keeps_the_strings_and_outline() {
+    let catalog = Catalog::load();
+    let fixed = |key: char| Pixel::Color(sf_assets::palette_color(key).unwrap());
+    let shape = |pixel: &Pixel| match pixel {
+        Pixel::Clear => Some('.'),
+        _ if *pixel == fixed('k') => Some('k'),
+        _ if *pixel == fixed('i') => Some('i'),
+        _ => None,
+    };
+    let reference = catalog.sprite(SpriteId::Parachute);
+    for id in CANOPIES {
+        let canopy = catalog.sprite(id);
+        for (frame, pixels) in reference.frames.iter().enumerate() {
+            let expected: Vec<Option<char>> = pixels.iter().map(shape).collect();
+            let drawn: Vec<Option<char>> = canopy.frames[frame].iter().map(shape).collect();
+            assert_eq!(drawn, expected, "{} {frame}", id.name());
+        }
+    }
+}
+
+#[test]
+fn canopies_are_distinct() {
+    let catalog = Catalog::load();
+    for frame in 0..4 {
+        let images: Vec<_> = std::iter::once(SpriteId::Parachute)
+            .chain(CANOPIES)
+            .map(|id| catalog.render(id, frame, Team::Red))
+            .collect();
+        for (index, image) in images.iter().enumerate() {
+            assert!(!images[index + 1..].contains(image), "{index} {frame}");
         }
     }
 }

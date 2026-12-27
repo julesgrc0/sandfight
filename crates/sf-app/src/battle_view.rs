@@ -1079,8 +1079,9 @@ impl BattleView {
                 zoom,
                 mirrored,
             };
-            let canopy_top =
-                swing.map(|swing| self.draw_canopy(d, swing.frame, placement.at, width, zoom));
+            let canopy_top = swing.map(|swing| {
+                self.draw_canopy(d, swing.frame, placement.at, width, zoom, Some(unit.player))
+            });
             let bottom_row = rect.max_y + 1 + lift;
             scratch.veil.clear();
             scratch.veil.extend(
@@ -1618,6 +1619,12 @@ impl BattleView {
         }
     }
 
+    fn canopy_sprite(&self, player: Option<u8>) -> SpriteId {
+        player
+            .and_then(|player| self.skins.get(usize::from(player)))
+            .map_or(SpriteId::Parachute, |skin| skin.canopy.sprite())
+    }
+
     fn draw_canopy(
         &self,
         d: &mut impl RaylibDraw,
@@ -1625,14 +1632,17 @@ impl BattleView {
         load: (i32, i32),
         load_width: i32,
         zoom: f32,
+        player: Option<u8>,
     ) -> i32 {
-        let size = self.sprite_size(SpriteId::Parachute);
+        let id = self.canopy_sprite(player);
+        let size = self.sprite_size(id);
         let origin = canopy_origin(load, load_width, size, zoom);
-        self.draw_sprite(
-            d,
-            SpriteId::Parachute,
-            &Placement::neutral(frame, origin, zoom),
-        );
+        let team = player.map_or(0, |player| self.team_index(player));
+        let placement = Placement {
+            team,
+            ..Placement::neutral(frame, origin, zoom)
+        };
+        self.draw_sprite(d, id, &placement);
         origin.1
     }
 
@@ -1673,7 +1683,7 @@ impl BattleView {
                 &Placement::neutral(self.animation(id, tick), origin, zoom),
             );
             if let Some(swing) = swing {
-                self.draw_canopy(d, swing.frame, origin, width, zoom);
+                self.draw_canopy(d, swing.frame, origin, width, zoom, None);
             }
         }
     }
@@ -2119,6 +2129,7 @@ fn ammo_badge(inner: &ViewRect, text_width: i32, text_size: i32, scale: i32) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_assets::skin::Canopy;
     use sf_core::{Fx, IRect, IVec2};
     use sf_game::tuning::{BOMBER_HEIGHT, cargo_top, jet_top};
     use sf_game::{Anchor, Cargo, Rope, RopeControl, step_rope};
@@ -2134,6 +2145,18 @@ mod tests {
         assert!(view.skinned_frames(1, SpriteId::UnitIdle).is_some());
         assert!(view.skinned_frames(2, SpriteId::UnitIdle).is_none());
         assert!(view.skinned_frames(3, SpriteId::UnitIdle).is_none());
+    }
+
+    #[test]
+    fn crates_keep_the_classic_canopy() {
+        let mut atlas = SpriteAtlas::without_window();
+        let mut view = BattleView::load(&mut atlas, Catalog::load());
+        let mut skins = default_skins(2);
+        skins[0].canopy = Canopy::Requin;
+        view.set_skins(&mut atlas, &skins);
+        assert_eq!(view.canopy_sprite(Some(0)), SpriteId::CanopyRequin);
+        assert_eq!(view.canopy_sprite(Some(1)), SpriteId::Parachute);
+        assert_eq!(view.canopy_sprite(None), SpriteId::Parachute);
     }
 
     #[test]

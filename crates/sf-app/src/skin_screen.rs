@@ -3,7 +3,7 @@ use crate::layout::Rect;
 use crate::menu_plan::{EDGE, MenuMetrics};
 use crate::particles::XorShift;
 use sf_assets::Team;
-use sf_assets::skin::{Headgear, Outfit, Skin, Visor};
+use sf_assets::skin::{Canopy, FALL_HEIGHT, FALL_WIDTH, Headgear, Outfit, Skin, Visor};
 
 pub const WIDE_ZOOM: i32 = 3;
 const ICON_SLOT: i32 = 6 + 16;
@@ -14,9 +14,12 @@ const COMPACT_ZOOM: i32 = 2;
 const CARD_WIDTH: i32 = 380;
 const PREVIEW_COLUMN: i32 = 64;
 const CARD_PAD: i32 = 8;
-const COMPACT_SWATCH_COLUMNS: i32 = 4;
+const SWATCH_COLUMNS: i32 = 8;
 pub const SPRITE_COLUMNS: i32 = 8;
 pub const SPRITE_ROWS: i32 = 14;
+pub const FALL_COLUMNS: i32 = FALL_WIDTH as i32;
+pub const FALL_ROWS: i32 = FALL_HEIGHT as i32;
+const OPTION_ROWS: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OptionRow {
@@ -34,7 +37,7 @@ pub struct SkinLayout {
     pub preview: Rect,
     pub zoom: i32,
     pub swatches: [Rect; 8],
-    pub rows: [OptionRow; 3],
+    pub rows: [OptionRow; OPTION_ROWS],
     pub shuffle: Rect,
     pub confirm: Rect,
 }
@@ -86,7 +89,13 @@ pub fn seat_cell(cell: Rect, metrics: &MenuMetrics) -> SeatCell {
     }
 }
 
-fn option_rows(x: i32, width: i32, top: i32, button: i32, metrics: &MenuMetrics) -> [OptionRow; 3] {
+fn option_rows(
+    x: i32,
+    width: i32,
+    top: i32,
+    button: i32,
+    metrics: &MenuMetrics,
+) -> [OptionRow; OPTION_ROWS] {
     let scale = metrics.scale;
     let gap = metrics.gap() * scale;
     std::array::from_fn(|index| {
@@ -114,22 +123,14 @@ fn option_rows(x: i32, width: i32, top: i32, button: i32, metrics: &MenuMetrics)
     })
 }
 
-fn swatch_row(
-    x: i32,
-    width: i32,
-    y: i32,
-    columns: i32,
-    row: i32,
-    button: i32,
-    metrics: &MenuMetrics,
-) -> Vec<Rect> {
+fn swatch_row(x: i32, width: i32, y: i32, button: i32, metrics: &MenuMetrics) -> Vec<Rect> {
     let scale = metrics.scale;
     let gap = metrics.gap() * scale;
-    let each = (width - gap * (columns - 1)) / columns;
-    (0..columns)
+    let each = (width - gap * (SWATCH_COLUMNS - 1)) / SWATCH_COLUMNS;
+    (0..SWATCH_COLUMNS)
         .map(|column| Rect {
             x: x + column * (each + gap),
-            y: y + row * (button + gap),
+            y,
             w: each,
             h: button,
         })
@@ -146,18 +147,7 @@ fn compact_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
     let left = (body.w / 4).max((COMPACT_SHUFFLE_WIDTH * scale).min(body.w - 2 * gap - options));
     let right_x = body.x + left + 2 * gap;
     let right_width = body.w - left - 2 * gap;
-    let mut swatches = Vec::new();
-    for row in 0..2 {
-        swatches.extend(swatch_row(
-            right_x,
-            right_width,
-            body.y,
-            COMPACT_SWATCH_COLUMNS,
-            row,
-            button,
-            &metrics,
-        ));
-    }
+    let swatches = swatch_row(right_x, right_width, body.y, button, &metrics);
     SkinLayout {
         compact: true,
         card: None,
@@ -174,7 +164,7 @@ fn compact_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
         rows: option_rows(
             right_x,
             right_width,
-            body.y + 2 * (button + gap),
+            body.y + button + gap,
             button,
             &metrics,
         ),
@@ -193,13 +183,13 @@ fn wide_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
     let gap = metrics.gap() * scale;
     let pad = CARD_PAD * scale;
     let roomy = metrics.button() * scale;
-    let button = if 6 * (roomy + gap) + 2 * pad <= screen.1 {
+    let button = if 7 * (roomy + gap) + 2 * pad <= screen.1 {
         roomy
     } else {
         metrics.compact_button() * scale
     };
     let width = (CARD_WIDTH * scale).min(screen.0 - 2 * EDGE * scale);
-    let height = 6 * button + 6 * gap + 2 * pad;
+    let height = 7 * button + 7 * gap + 2 * pad;
     let card = Rect {
         x: (screen.0 - width) / 2,
         y: ((screen.1 - height) / 2).max(0),
@@ -213,8 +203,8 @@ fn wide_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
     let right_width = inner_width - preview_width - gap;
     let title_y = card.y + pad;
     let first_y = title_y + button + 2 * gap;
-    let buttons_y = first_y + 4 * (button + gap);
-    let swatches = swatch_row(right_x, right_width, first_y, 8, 0, button, &metrics);
+    let buttons_y = first_y + 5 * (button + gap);
+    let swatches = swatch_row(right_x, right_width, first_y, button, &metrics);
     let buttons_each = (inner_width - 2 * gap) / 3;
     let bottom = |column: i32| Rect {
         x: inner_x + column * (buttons_each + gap),
@@ -240,7 +230,7 @@ fn wide_layout(screen: (i32, i32), metrics: MenuMetrics) -> SkinLayout {
             x: inner_x,
             y: first_y,
             w: preview_width,
-            h: 4 * (button + gap) - gap,
+            h: 5 * (button + gap) - gap,
         },
         zoom: WIDE_ZOOM * scale,
         swatches: std::array::from_fn(|index| swatches[index]),
@@ -303,6 +293,11 @@ pub enum SkinEdit {
     Headgear(i32),
     Visor(i32),
     Outfit(i32),
+    Canopy(i32),
+}
+
+pub fn shows_canopy(edit: SkinEdit) -> bool {
+    matches!(edit, SkinEdit::Canopy(_))
 }
 
 fn stepped<T: Copy + PartialEq>(all: &[T], current: T, delta: i32) -> T {
@@ -326,6 +321,10 @@ pub fn apply_edit(skin: Skin, edit: SkinEdit) -> Skin {
             outfit: stepped(&Outfit::ALL, skin.outfit, delta),
             ..skin
         },
+        SkinEdit::Canopy(delta) => Skin {
+            canopy: stepped(&Canopy::ALL, skin.canopy, delta),
+            ..skin
+        },
     }
 }
 
@@ -339,6 +338,7 @@ pub fn random_skin(current: Skin, rng: &mut XorShift) -> Skin {
         headgear: pick(&Headgear::ALL, rng),
         visor: pick(&Visor::ALL, rng),
         outfit: pick(&Outfit::ALL, rng),
+        canopy: pick(&Canopy::ALL, rng),
     };
     if candidate == current {
         apply_edit(candidate, SkinEdit::Headgear(1))
@@ -347,11 +347,12 @@ pub fn random_skin(current: Skin, rng: &mut XorShift) -> Skin {
     }
 }
 
-pub fn option_captions(skin: &Skin) -> [String; 3] {
+pub fn option_captions(skin: &Skin) -> [String; OPTION_ROWS] {
     [
         format!("Couvre-chef : {}", skin.headgear.name_fr()),
         format!("Visière : {}", skin.visor.name_fr()),
         format!("Tenue : {}", skin.outfit.name_fr()),
+        format!("Parachute : {}", skin.canopy.name_fr()),
     ]
 }
 
@@ -409,9 +410,10 @@ mod tests {
                 assert!(inside(&layout.preview, screen), "{screen:?}");
                 assert!(inside(&layout.title, screen), "{screen:?}");
                 assert!(layout.zoom >= 2 * metrics.scale);
+                assert_eq!(layout.rows.len(), 4);
                 assert!(
-                    SPRITE_COLUMNS * layout.zoom <= layout.preview.w
-                        && SPRITE_ROWS * layout.zoom <= layout.preview.h,
+                    FALL_COLUMNS * layout.zoom <= layout.preview.w
+                        && FALL_ROWS * layout.zoom <= layout.preview.h,
                     "{screen:?} {coarse} {:?}",
                     layout.preview
                 );
@@ -442,19 +444,23 @@ mod tests {
                 for headgear in Headgear::ALL {
                     for visor in Visor::ALL {
                         for outfit in Outfit::ALL {
-                            let skin = Skin {
-                                color: Team::Red,
-                                headgear,
-                                visor,
-                                outfit,
-                            };
-                            for (caption, row) in option_captions(&skin).iter().zip(&layout.rows) {
-                                let (width, _) = font.measure(caption);
-                                assert!(
-                                    width as i32 * metrics.scale <= row.label.w,
-                                    "{screen:?} {coarse} {caption} {width} {}",
-                                    row.label.w
-                                );
+                            for canopy in Canopy::ALL {
+                                let skin = Skin {
+                                    color: Team::Red,
+                                    headgear,
+                                    visor,
+                                    outfit,
+                                    canopy,
+                                };
+                                let captions = option_captions(&skin);
+                                for (caption, row) in captions.iter().zip(&layout.rows) {
+                                    let (width, _) = font.measure(caption);
+                                    assert!(
+                                        width as i32 * metrics.scale <= row.label.w,
+                                        "{screen:?} {coarse} {caption} {width} {}",
+                                        row.label.w
+                                    );
+                                }
                             }
                         }
                     }
@@ -497,9 +503,42 @@ mod tests {
         assert_eq!(apply_edit(skin, SkinEdit::Visor(1)).visor, Visor::Azur);
         assert_eq!(apply_edit(skin, SkinEdit::Outfit(-1)).outfit, Outfit::Acier);
         assert_eq!(
+            apply_edit(skin, SkinEdit::Canopy(-1)).canopy,
+            Canopy::Fantome
+        );
+        assert_eq!(apply_edit(skin, SkinEdit::Canopy(1)).canopy, Canopy::Equipe);
+        assert_eq!(
             apply_edit(skin, SkinEdit::Color(Team::Pink)).color,
             Team::Pink
         );
+    }
+
+    #[test]
+    fn the_fourth_row_names_the_canopy() {
+        let skin = Skin::default_for(0);
+        assert_eq!(option_captions(&skin)[3], "Parachute : Classique");
+    }
+
+    #[test]
+    fn only_a_canopy_edit_shows_the_canopy() {
+        assert!(shows_canopy(SkinEdit::Canopy(1)));
+        for edit in [
+            SkinEdit::Color(Team::Red),
+            SkinEdit::Headgear(1),
+            SkinEdit::Visor(1),
+            SkinEdit::Outfit(1),
+        ] {
+            assert!(!shows_canopy(edit), "{edit:?}");
+        }
+    }
+
+    #[test]
+    fn random_skin_draws_the_canopy() {
+        let start = Skin::default_for(0);
+        let drawn: std::collections::HashSet<Canopy> = (0..200)
+            .map(|seed| random_skin(start, &mut XorShift::new(seed)).canopy)
+            .collect();
+        assert_eq!(drawn.len(), Canopy::ALL.len());
     }
 
     #[test]

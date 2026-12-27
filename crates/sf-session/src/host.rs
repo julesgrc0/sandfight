@@ -3,7 +3,7 @@ use crate::journal::{HOST_INDEX, Merge};
 use crate::link::{Link, absence_ms};
 use crate::protocol::{
     BUILD_GRACE_MS, LobbyPlayer, Message, PING_INTERVAL_MS, PROTOCOL_VERSION, RejectReason, Report,
-    decode, outgoing, sanitize_chat, sanitize_name, unique_name,
+    SKIN_BYTES, SkinCode, decode, outgoing, sanitize_chat, sanitize_name, unique_name,
 };
 use crate::timeline::Timeline;
 use sf_core::IRect;
@@ -17,7 +17,7 @@ use std::borrow::Cow;
 use std::collections::{BTreeMap, VecDeque};
 
 const REJECT_LINGER_MS: u64 = 1_000;
-const DEFAULT_SKIN: [u8; 4] = [0; 4];
+const DEFAULT_SKIN: SkinCode = [0; SKIN_BYTES];
 const KEPT_CHECKSUMS: usize = 8;
 const PATIENCE_TICKS: u64 = 150;
 const KEPT_PINGS: usize = 64;
@@ -370,11 +370,11 @@ impl<T: Transport> HostSession<T> {
         &self.players
     }
 
-    pub fn set_skin(&mut self, skin: [u8; 4]) {
+    pub fn set_skin(&mut self, skin: SkinCode) {
         self.update_skin(HOST, skin);
     }
 
-    fn update_skin(&mut self, peer: PeerId, skin: [u8; 4]) {
+    fn update_skin(&mut self, peer: PeerId, skin: SkinCode) {
         if self.phase != HostPhase::Lobby {
             return;
         }
@@ -728,7 +728,7 @@ impl<T: Transport> HostSession<T> {
         }
     }
 
-    fn handle_hello(&mut self, peer: PeerId, version: u16, name: &str, skin: [u8; 4]) {
+    fn handle_hello(&mut self, peer: PeerId, version: u16, name: &str, skin: SkinCode) {
         if self.players.iter().any(|player| player.peer == peer) {
             log::warn!("hello en double de {peer}");
             return;

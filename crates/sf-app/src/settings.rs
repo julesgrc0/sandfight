@@ -6,7 +6,7 @@ use crate::tutorial::TutorialProgress;
 use crate::volume::Volume;
 use crate::zoom_sensitivity::ZoomSensitivity;
 use serde::{Deserialize, Deserializer, Serialize};
-use sf_assets::skin::Skin;
+use sf_assets::skin::{Skin, SkinCode};
 #[cfg(not(target_os = "emscripten"))]
 use std::path::{Path, PathBuf};
 
@@ -40,8 +40,9 @@ pub const SKIN_SEATS: usize = 8;
 #[serde(default)]
 pub struct SkinSettings {
     #[serde(deserialize_with = "completed_seats")]
-    pub seats: [[u8; 4]; SKIN_SEATS],
-    pub online: [u8; 4],
+    pub seats: [SkinCode; SKIN_SEATS],
+    #[serde(deserialize_with = "upgraded_skin")]
+    pub online: SkinCode,
 }
 
 impl Default for SkinSettings {
@@ -55,13 +56,21 @@ impl Default for SkinSettings {
 
 fn completed_seats<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<[[u8; 4]; SKIN_SEATS], D::Error> {
-    let stored = Vec::<[u8; 4]>::deserialize(deserializer)?;
+) -> Result<[SkinCode; SKIN_SEATS], D::Error> {
+    let stored = Vec::<Vec<u8>>::deserialize(deserializer)?;
     let mut seats = SkinSettings::default().seats;
     for (seat, code) in seats.iter_mut().zip(stored) {
-        *seat = code;
+        *seat = upgraded(&code)?;
     }
     Ok(seats)
+}
+
+fn upgraded<E: serde::de::Error>(stored: &[u8]) -> Result<SkinCode, E> {
+    Skin::upgraded_code(stored).ok_or_else(|| E::custom("invalid skin code"))
+}
+
+fn upgraded_skin<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SkinCode, D::Error> {
+    upgraded(&Vec::<u8>::deserialize(deserializer)?)
 }
 
 fn lenient_skins<'de, D: Deserializer<'de>>(deserializer: D) -> Result<SkinSettings, D::Error> {
@@ -297,8 +306,8 @@ mod tests {
         let broken = Settings::parse("{\"skins\":{\"seats\":\"x\"}}").unwrap();
         assert_eq!(broken.skins, SkinSettings::default());
         let mut settings = Settings::default();
-        settings.skins.seats[1] = [5, 3, 2, 4];
-        settings.skins.online = [6, 1, 4, 2];
+        settings.skins.seats[1] = [5, 3, 2, 4, 6];
+        settings.skins.online = [6, 1, 4, 2, 7];
         let loaded = Settings::parse(&settings.to_json()).unwrap();
         assert_eq!(loaded.skins, settings.skins);
     }
@@ -307,12 +316,26 @@ mod tests {
     fn settings_with_four_seats_keep_their_skins() {
         let old = "{\"skins\":{\"seats\":[[1,1,1,1],[2,2,2,2],[3,3,3,3],[4,4,4,4]],\"online\":[5,3,2,4]}}";
         let loaded = Settings::parse(old).unwrap().skins;
-        assert_eq!(loaded.seats[..4], [[1; 4], [2; 4], [3; 4], [4; 4]]);
+        assert_eq!(
+            loaded.seats[..4],
+            [
+                [1, 1, 1, 1, 0],
+                [2, 2, 2, 2, 0],
+                [3, 3, 3, 3, 0],
+                [4, 4, 4, 4, 0]
+            ]
+        );
         for (seat, code) in loaded.seats.iter().enumerate().skip(4) {
             assert_eq!(*code, Skin::default_for(seat).to_code());
         }
         assert_eq!(SKIN_SEATS, 8);
-        assert_eq!(loaded.online, [5, 3, 2, 4]);
+        assert_eq!(loaded.online, [5, 3, 2, 4, 0]);
+    }
+
+    #[test]
+    fn a_code_of_a_wrong_length_gives_the_default_skins() {
+        let broken = Settings::parse(r#"{"skins":{"online":[1,2,3]}}"#).unwrap();
+        assert_eq!(broken.skins, SkinSettings::default());
     }
 
     #[test]

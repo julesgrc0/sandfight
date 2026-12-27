@@ -3,7 +3,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use sf_assets::Icon;
 use sf_assets::Team;
-use sf_assets::skin::{Headgear, Outfit, Skin, Visor};
+use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
 use sf_game::tutorial::{Defeat, Goal, Lesson, Outcome, Role, Step};
 use sf_game::{WeaponCategory, WeaponKind};
 use sf_sim::Material;
@@ -15,6 +15,7 @@ const TARGET_SKIN: Skin = Skin {
     headgear: Headgear::Casque,
     visor: Visor::Rubis,
     outfit: Outfit::Acier,
+    canopy: Canopy::Classique,
 };
 
 const GUIDE_SKIN: Skin = Skin {
@@ -22,6 +23,7 @@ const GUIDE_SKIN: Skin = Skin {
     headgear: Headgear::Chantier,
     visor: Visor::Lunettes,
     outfit: Outfit::Neige,
+    canopy: Canopy::Classique,
 };
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

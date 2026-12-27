@@ -1,6 +1,6 @@
 use crate::skins::resolved_skins;
 use crate::text_bridge::merge;
-use sf_assets::skin::Skin;
+use sf_assets::skin::{Skin, SkinCode};
 use sf_core::IRect;
 use sf_game::{BuildCanvas, Game, GameEvent, GameSettings, TickInput};
 use sf_net::{JoinLink, PeerId, RoomCode, Transport};
@@ -90,7 +90,7 @@ impl<T: Transport> OnlineMatch<T> {
         name: &str,
         seed: u64,
         code: RoomCode,
-        skin: [u8; 4],
+        skin: SkinCode,
     ) -> Self {
         let mut session = HostSession::new(transport, online_settings(settings), name, seed);
         session.set_skin(skin);
@@ -103,7 +103,7 @@ impl<T: Transport> OnlineMatch<T> {
         }
     }
 
-    pub fn join(transport: T, name: &str, skin: [u8; 4]) -> Self {
+    pub fn join(transport: T, name: &str, skin: SkinCode) -> Self {
         let mut session = ClientSession::new(transport, name);
         session.set_skin(skin);
         OnlineMatch {
@@ -112,7 +112,7 @@ impl<T: Transport> OnlineMatch<T> {
         }
     }
 
-    pub fn set_skin(&mut self, skin: [u8; 4]) {
+    pub fn set_skin(&mut self, skin: SkinCode) {
         match &mut self.session {
             Session::Host { session, .. } => session.set_skin(skin),
             Session::Client(session) => session.set_skin(skin),
@@ -377,7 +377,7 @@ mod tests {
                 "Hôte",
                 99,
                 code,
-                [0; 4],
+                [0; 5],
             );
             Rig {
                 network,
@@ -389,7 +389,7 @@ mod tests {
 
         fn add_client(&mut self) {
             let name = format!("Joueur{}", self.clients.len());
-            let client = OnlineMatch::join(self.network.join(), &name, [0; 4]);
+            let client = OnlineMatch::join(self.network.join(), &name, [0; 5]);
             self.clients.push(client);
             self.pump(300);
         }
@@ -678,13 +678,13 @@ mod tests {
                 peer: 0,
                 index: 0,
                 name: "Hôte".to_string(),
-                skin: [0; 4],
+                skin: [0; 5],
             },
             LobbyPlayer {
                 peer: 1,
                 index: 1,
                 name: "Zoé".to_string(),
-                skin: [0; 4],
+                skin: [0; 5],
             },
         ];
         assert_eq!(
@@ -702,8 +702,8 @@ mod tests {
         let mut rig = Rig::new();
         rig.add_client();
         rig.add_client();
-        rig.clients[0].set_skin([0, 3, 2, 1]);
-        rig.clients[1].set_skin([1, 5, 4, 2]);
+        rig.clients[0].set_skin([0, 3, 2, 1, 0]);
+        rig.clients[1].set_skin([1, 5, 4, 2, 0]);
         rig.pump(300);
         let teams = |online: &OnlineMatch<MemoryTransport>| -> Vec<Team> {
             lobby_skins(online.players())
@@ -729,7 +729,7 @@ mod tests {
         let transport = FailingTransport {
             reason: "salon introuvable".to_string(),
         };
-        let mut online = OnlineMatch::join(transport, "Joueur", [0; 4]);
+        let mut online = OnlineMatch::join(transport, "Joueur", [0; 5]);
         assert_eq!(online.phase(), OnlinePhase::Connecting);
         online.update(16);
         assert_eq!(

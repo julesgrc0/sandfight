@@ -1,5 +1,7 @@
 use sf_assets::look::{Look, head_top, styled};
-use sf_assets::skin::{HEAD_ROOM, Headgear, Outfit, Skin, Visor, compose, resolve_colors};
+use sf_assets::skin::{
+    Canopy, HEAD_ROOM, Headgear, Outfit, Skin, Visor, compose, compose_falling, resolve_colors,
+};
 use sf_assets::{Catalog, RgbaImage, SpriteId, Team};
 
 fn unit_ids() -> Vec<SpriteId> {
@@ -21,6 +23,7 @@ fn skin(color: Team, headgear: Headgear, visor: Visor, outfit: Outfit) -> Skin {
         headgear,
         visor,
         outfit,
+        canopy: Canopy::Classique,
     }
 }
 
@@ -167,8 +170,14 @@ fn codes_round_trip() {
         for headgear in Headgear::ALL {
             for visor in Visor::ALL {
                 for outfit in Outfit::ALL {
-                    let original = skin(color, headgear, visor, outfit);
-                    assert_eq!(Skin::from_code(original.to_code()), original);
+                    for canopy in Canopy::ALL {
+                        let original = Skin {
+                            canopy,
+                            ..skin(color, headgear, visor, outfit)
+                        };
+                        assert_eq!(original.to_code().len(), 5);
+                        assert_eq!(Skin::from_code(original.to_code()), original);
+                    }
                 }
             }
         }
@@ -178,12 +187,49 @@ fn codes_round_trip() {
 #[test]
 fn unknown_codes_fall_back_to_defaults() {
     let fallback = Skin::default_for(0);
-    assert_eq!(Skin::from_code([200, 200, 200, 200]), fallback);
-    let partial = Skin::from_code([3, 200, 2, 200]);
+    assert_eq!(Skin::from_code([200; 5]), fallback);
+    let partial = Skin::from_code([3, 200, 2, 200, 200]);
     assert_eq!(partial.color, Team::Yellow);
     assert_eq!(partial.headgear, fallback.headgear);
     assert_eq!(partial.visor, Visor::Or);
     assert_eq!(partial.outfit, fallback.outfit);
+    assert_eq!(partial.canopy, Canopy::Classique);
+}
+
+#[test]
+fn an_old_four_byte_code_keeps_its_choices() {
+    let old = Skin::upgraded_code(&[3, 1, 2, 4]).unwrap();
+    assert_eq!(old, [3, 1, 2, 4, 0]);
+    let loaded = Skin::from_code(old);
+    assert_eq!(loaded.color, Team::Yellow);
+    assert_eq!(loaded.headgear, Headgear::Casquette);
+    assert_eq!(loaded.visor, Visor::Or);
+    assert_eq!(loaded.outfit, Outfit::Brique);
+    assert_eq!(loaded.canopy, Canopy::Classique);
+    assert_eq!(Skin::upgraded_code(&[3, 1, 2, 4, 5]), Some([3, 1, 2, 4, 5]));
+    assert_eq!(Skin::upgraded_code(&[1, 2, 3]), None);
+    assert_eq!(Skin::upgraded_code(&[1, 2, 3, 4, 5, 6]), None);
+}
+
+#[test]
+fn a_falling_preview_hangs_under_its_canopy() {
+    let catalog = Catalog::load();
+    let worn = Skin {
+        canopy: Canopy::Requin,
+        ..default_skin()
+    };
+    let image = compose_falling(&catalog, 0, &worn, None);
+    assert_eq!((image.width, image.height), (14, 18));
+    let canopy = catalog.render(SpriteId::CanopyRequin, 0, Team::Blue);
+    for y in 0..HEAD_ROOM {
+        for x in 0..canopy.width {
+            assert_eq!(image.get(x, y), canopy.get(x, y), "{x} {y}");
+        }
+    }
+    let unit = compose(&catalog, SpriteId::UnitFall, 0, &worn, None);
+    for x in 0..unit.width {
+        assert_eq!(image.get(x + 3, 17), unit.get(x, unit.height - 1), "{x}");
+    }
 }
 
 #[test]
@@ -194,6 +240,7 @@ fn default_skin_follows_the_seat() {
         assert_eq!(default.headgear, Headgear::Casque);
         assert_eq!(default.visor, Visor::Fumee);
         assert_eq!(default.outfit, Outfit::Sable);
+        assert_eq!(default.canopy, Canopy::Classique);
     }
 }
 
@@ -204,6 +251,20 @@ fn labels_are_in_french() {
     assert_eq!(Headgear::Chantier.name_fr(), "Casque de chantier");
     assert_eq!(Visor::Fumee.name_fr(), "Fumée");
     assert_eq!(Outfit::Foret.name_fr(), "Forêt");
+    let canopies: Vec<&str> = Canopy::ALL.into_iter().map(Canopy::name_fr).collect();
+    assert_eq!(
+        canopies,
+        [
+            "Classique",
+            "Équipe",
+            "Rayures",
+            "Damier",
+            "Étoile",
+            "Requin",
+            "Arc-en-ciel",
+            "Fantôme"
+        ]
+    );
 }
 
 #[test]

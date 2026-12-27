@@ -92,8 +92,8 @@ use crate::settings_screen::{
 use crate::setup::{LocalSetup, Seat, SetupAction, SetupTab};
 use crate::setup_layout::{SetupContent, SetupLayout, setup_layout};
 use crate::sharp_shader::SharpShader;
-use crate::skin_preview::SkinPreviews;
-use crate::skin_screen::{apply_edit, random_skin};
+use crate::skin_preview::{Pose, SkinPreviews};
+use crate::skin_screen::{apply_edit, random_skin, shows_canopy};
 use crate::skins::{player_color, resolved_skins, winner_color};
 use crate::spectator::{
     BarHit, BarView, CameraMode, DragTracker, Spectator, living_players, local_can_act, watching,
@@ -121,7 +121,7 @@ use crate::weather::{Weather, WeatherKind};
 use crate::widget_style::Emphasis;
 use crate::zoom_sensitivity::{ZoomAccumulator, zoom_amount};
 use raylib::prelude::*;
-use sf_assets::skin::Skin;
+use sf_assets::skin::{Skin, SkinCode};
 use sf_assets::{Icon, Rgba, RgbaImage, Sfx, Team};
 use sf_core::{IRect, IVec2};
 use sf_game::BuildCanvas;
@@ -631,6 +631,7 @@ pub struct App {
     setup_scroll: ListScroll,
     atlas: SpriteAtlas,
     skin_draft: Skin,
+    skin_pose: Pose,
     join_started_ms: u64,
     link_copied_until: f64,
     screen_entered_at: f64,
@@ -756,6 +757,7 @@ impl App {
             map_picture: None,
             setup_scroll: ListScroll::default(),
             skin_draft: Skin::default_for(0),
+            skin_pose: Pose::Standing,
             join_started_ms: 0,
             link_copied_until: 0.0,
             screen_entered_at: 0.0,
@@ -2726,7 +2728,7 @@ impl App {
         Some(Look::resolve(None, self.launch_theme).sprites())
     }
 
-    fn skin_code_of(&self, target: SkinTarget) -> [u8; 4] {
+    fn skin_code_of(&self, target: SkinTarget) -> SkinCode {
         match target {
             SkinTarget::Seat(seat) => self
                 .settings
@@ -2741,6 +2743,7 @@ impl App {
 
     fn begin_skin_edit(&mut self, target: SkinTarget) {
         self.skin_draft = Skin::from_code(self.skin_code_of(target));
+        self.skin_pose = Pose::Standing;
     }
 
     fn commit_skin(&mut self, target: SkinTarget) {
@@ -2778,14 +2781,16 @@ impl App {
         let scale = ui_scale(screen, self.coarse);
         let draft = self.skin_draft;
         let look = self.preview_look();
-        self.skin_previews.prepare(&mut self.atlas, look, &[draft]);
+        let pose = self.skin_pose;
+        self.skin_previews
+            .prepare_pose(&mut self.atlas, look, &[draft], pose);
         let frame = if self.settings.graphics.animations {
             (self.rl.get_time() * 2.0) as usize % 2
         } else {
             0
         };
         let veil = self.veil();
-        let frames = self.skin_previews.frames(&draft).unwrap_or(&[]);
+        let frames = self.skin_previews.pose_frames(&draft, pose).unwrap_or(&[]);
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
         let view = SkinView {
@@ -2803,10 +2808,18 @@ impl App {
         for action in actions {
             self.play_click();
             match action {
-                SkinAction::Edit(edit) => self.skin_draft = apply_edit(self.skin_draft, edit),
+                SkinAction::Edit(edit) => {
+                    self.skin_draft = apply_edit(self.skin_draft, edit);
+                    self.skin_pose = if shows_canopy(edit) {
+                        Pose::Falling
+                    } else {
+                        Pose::Standing
+                    };
+                }
                 SkinAction::Shuffle => {
                     let mut rng = XorShift::new((self.rl.get_time() * 1000.0) as u32);
                     self.skin_draft = random_skin(self.skin_draft, &mut rng);
+                    self.skin_pose = Pose::Standing;
                 }
                 SkinAction::Confirm => {
                     self.commit_skin(target);

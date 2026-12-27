@@ -4,7 +4,7 @@ use std::io::BufWriter;
 use std::path::Path;
 
 use sf_assets::look::{Look, styled};
-use sf_assets::skin::{HEAD_ROOM, Headgear, Outfit, Skin, Visor, compose};
+use sf_assets::skin::{Canopy, HEAD_ROOM, Headgear, Outfit, Skin, Visor, compose};
 use sf_assets::{
     Catalog, FONT_CHARS, Font, Icon, IconSet, PALETTE, Rgba, RgbaImage, SpriteId, Team,
     compose_grid,
@@ -222,6 +222,7 @@ fn skins_sheet() -> RgbaImage {
                         headgear,
                         visor: Visor::Lunettes,
                         outfit,
+                        canopy: Canopy::Classique,
                     };
                     let image =
                         compose(&catalog, SpriteId::UnitIdle, 0, &skin, look).scaled(SKIN_SCALE);
