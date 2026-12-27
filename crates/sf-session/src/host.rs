@@ -351,6 +351,7 @@ impl<T: Transport> HostSession<T> {
                 self.transport.disconnect(player.peer);
             }
         }
+        self.transport.set_open(false);
         self.phase = HostPhase::Over;
     }
 
@@ -407,6 +408,7 @@ impl<T: Transport> HostSession<T> {
         if self.phase != HostPhase::Lobby || self.players.len() < 2 {
             return;
         }
+        self.transport.set_open(false);
         let player_count = self.players.len();
         for (index, player) in self.players.iter_mut().enumerate() {
             player.index = index as u8;
