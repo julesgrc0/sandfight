@@ -466,7 +466,7 @@ impl UiResources {
         alpha: f32,
     ) {
         match emblem {
-            Emblem::Weapon(weapon) => battle.draw_card(d, weapon, rect, false, alpha),
+            Emblem::Weapon(weapon) => battle.draw_card(d, weapon, rect, None, alpha),
             Emblem::Element(element) => self.draw_sample(d, element, rect, alpha),
             Emblem::Tool(icon) => self.draw_glyph(d, rect, icon, theme().text, scale),
         }

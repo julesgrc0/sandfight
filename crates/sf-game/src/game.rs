@@ -333,6 +333,10 @@ impl Game {
             .map_or(0, |table| table[weapon.index()])
     }
 
+    pub fn shot_fired(&self) -> bool {
+        self.shot_fired
+    }
+
     pub fn charging(&self) -> bool {
         self.charging
     }

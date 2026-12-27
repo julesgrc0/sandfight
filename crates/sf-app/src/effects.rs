@@ -1,4 +1,5 @@
 use crate::anim::ease_out_cubic;
+use sf_game::{UNIT_HEIGHT, UNIT_WIDTH};
 
 pub const RING_SECONDS: f32 = 0.2;
 pub const SHAKE_SECONDS: f32 = 1.0 / 6.0;
@@ -18,12 +19,18 @@ pub const BEAM_SECONDS: f32 = 0.4;
 pub const FLASH_SECONDS: f32 = 0.15;
 pub const ROPE_THROW_SECONDS: f32 = 8.0 / 60.0;
 const SOFT_FLASH: f32 = 0.4;
-pub const WARP_SECONDS: f32 = 0.5;
+pub const WARP_SECONDS: f32 = 0.7;
 pub const BLIP_SECONDS: f32 = 0.2;
-const WARP_COLUMN_CELLS: f32 = 9.0;
-const WARP_COLUMN_END_CELLS: f32 = 1.0;
+const WARP_COLUMN_CELLS: f32 = (UNIT_WIDTH + 6) as f32;
+const WARP_COLUMN_END_CELLS: f32 = 2.0;
 const WARP_HEIGHT_CELLS: f32 = 40.0;
-const WARP_RING_CELLS: f32 = 11.0;
+const WARP_RING_STARTS: [f32; WARP_RINGS] = [0.0, 0.18, 0.36];
+const WARP_RING_CLIMB_CELLS: f32 = (UNIT_HEIGHT * 2) as f32;
+const WARP_RING_CELLS: f32 = (UNIT_WIDTH / 2 + 5) as f32;
+const WARP_RING_END_CELLS: f32 = (UNIT_WIDTH / 2 + 2) as f32;
+const WARP_FILL_SHARE: f32 = 0.8;
+const WARP_FADE_SHARE: f32 = 0.4;
+pub const WARP_RINGS: usize = 3;
 const WARP_SPARKS: usize = 8;
 const WARP_SPARK_REACH: (f32, f32) = (3.0, 9.0);
 const WARP_SPARK_RISE: f32 = 6.0;
@@ -74,13 +81,19 @@ pub struct Beam {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WarpRing {
+    pub lift: f32,
+    pub radius: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Warp {
     Beam {
         x: i32,
         y: i32,
         width: f32,
         height: f32,
-        ring: f32,
+        rings: [Option<WarpRing>; WARP_RINGS],
         sparks: [(f32, f32); WARP_SPARKS],
         alpha: f32,
     },
@@ -164,6 +177,7 @@ pub struct Drop {
 
 #[derive(Clone, Copy)]
 struct Arrival {
+    unit: Option<u8>,
     x: i32,
     y: i32,
     animated: bool,
@@ -180,15 +194,14 @@ impl Arrival {
     }
 
     fn warp(&self) -> Warp {
-        let &Arrival { x, y, age, .. } = self;
-        let progress = (age / self.lifetime()).clamp(0.0, 1.0);
-        let alpha = 1.0 - progress;
+        let &Arrival { x, y, .. } = self;
+        let progress = self.progress();
         if !self.animated {
             return Warp::Blip {
                 x,
                 y,
                 radius: BLIP_CELLS,
-                alpha,
+                alpha: 1.0 - progress,
             };
         }
         let eased = ease_out_cubic(progress);
@@ -205,10 +218,27 @@ impl Arrival {
             y,
             width: WARP_COLUMN_CELLS + (WARP_COLUMN_END_CELLS - WARP_COLUMN_CELLS) * eased,
             height: WARP_HEIGHT_CELLS,
-            ring: WARP_RING_CELLS * eased,
+            rings: self.rings(),
             sparks,
-            alpha,
+            alpha: ((1.0 - progress) / WARP_FADE_SHARE).min(1.0),
         }
+    }
+
+    fn progress(&self) -> f32 {
+        (self.age / self.lifetime()).clamp(0.0, 1.0)
+    }
+
+    fn rings(&self) -> [Option<WarpRing>; WARP_RINGS] {
+        let progress = self.progress();
+        WARP_RING_STARTS.map(|start| {
+            (progress > start).then(|| {
+                let climbed = progress - start;
+                WarpRing {
+                    lift: WARP_RING_CLIMB_CELLS * climbed,
+                    radius: WARP_RING_CELLS + (WARP_RING_END_CELLS - WARP_RING_CELLS) * climbed,
+                }
+            })
+        })
     }
 }
 
@@ -341,13 +371,22 @@ impl Effects {
             .collect()
     }
 
-    pub fn teleport(&mut self, x: i32, y: i32, animated: bool) {
+    pub fn teleport(&mut self, unit: Option<u8>, x: i32, y: i32, animated: bool) {
         self.arrivals.push(Arrival {
+            unit,
             x,
             y,
             animated,
             age: 0.0,
         });
+    }
+
+    pub fn materialising(&self, unit: u8) -> Option<f32> {
+        self.arrivals
+            .iter()
+            .rev()
+            .find(|arrival| arrival.animated && arrival.unit == Some(unit))
+            .map(|arrival| (arrival.progress() / WARP_FILL_SHARE).min(1.0))
     }
 
     pub fn warps(&self) -> impl Iterator<Item = Warp> + '_ {
@@ -744,32 +783,72 @@ mod tests {
         }
     }
 
+    fn column(effects: &Effects) -> (f32, Vec<f32>, f32) {
+        let Some(Warp::Beam {
+            width,
+            rings,
+            alpha,
+            ..
+        }) = effects.warps().next()
+        else {
+            panic!("no column");
+        };
+        let lifts = rings.iter().flatten().map(|ring| ring.lift).collect();
+        (width, lifts, alpha)
+    }
+
     #[test]
-    fn the_teleport_column_narrows_and_vanishes_in_half_a_second() {
+    fn the_teleport_column_is_wide_then_narrows_over_seven_tenths_of_a_second() {
         for rate in [30, 60, 144] {
             let mut effects = Effects::new();
-            effects.teleport(4, 40, true);
-            let Some(Warp::Beam {
-                width: first, ring, ..
-            }) = effects.warps().next()
-            else {
-                panic!("no column");
-            };
-            assert_eq!(ring, 0.0, "{rate}");
-            run(&mut effects, WARP_SECONDS / 2.0, rate);
-            let Some(Warp::Beam { width, ring, .. }) = effects.warps().next() else {
-                panic!("no column");
-            };
-            assert!(width < first && ring > 0.0, "{rate}");
-            run(&mut effects, WARP_SECONDS / 2.0 + 0.05, rate);
+            effects.teleport(Some(2), 4, 40, true);
+            let (first, _, alpha) = column(&effects);
+            assert!(first >= (sf_game::UNIT_WIDTH + 4) as f32, "{rate}");
+            assert_eq!(alpha, 1.0, "{rate}");
+            run(&mut effects, 0.35, rate);
+            let (middle, _, _) = column(&effects);
+            assert!(middle < first, "{rate}");
+            run(&mut effects, 0.25, rate);
+            assert_eq!(effects.warps().count(), 1, "{rate}");
+            run(&mut effects, 0.15, rate);
             assert_eq!(effects.warps().count(), 0, "{rate}");
         }
     }
 
     #[test]
+    fn rings_climb_the_teleport_column_one_after_the_other() {
+        let mut effects = Effects::new();
+        effects.teleport(Some(2), 4, 40, true);
+        run(&mut effects, 0.1, 60);
+        let early = column(&effects).1;
+        run(&mut effects, 0.2, 60);
+        let later = column(&effects).1;
+        assert!((1..later.len() + 1).contains(&early.len()), "{early:?}");
+        assert!((2..=3).contains(&later.len()), "{later:?}");
+        assert!(later[0] > early[0], "{early:?} {later:?}");
+        assert!(later.windows(2).all(|pair| pair[0] > pair[1]), "{later:?}");
+    }
+
+    #[test]
+    fn the_arriving_unit_fills_from_the_feet_up() {
+        let mut effects = Effects::new();
+        effects.teleport(Some(2), 4, 40, true);
+        assert_eq!(effects.materialising(2), Some(0.0));
+        assert_eq!(effects.materialising(3), None);
+        run(&mut effects, 0.3, 60);
+        let half = effects.materialising(2).unwrap_or(0.0);
+        assert!(half > 0.2 && half < 0.9, "{half}");
+        run(&mut effects, 0.3, 60);
+        assert_eq!(effects.materialising(2), Some(1.0));
+        run(&mut effects, 0.15, 60);
+        assert_eq!(effects.materialising(2), None);
+    }
+
+    #[test]
     fn without_animations_a_teleport_is_a_single_blip() {
         let mut effects = Effects::new();
-        effects.teleport(4, 40, false);
+        effects.teleport(Some(2), 4, 40, false);
+        assert_eq!(effects.materialising(2), None);
         assert!(matches!(
             effects.warps().next(),
             Some(Warp::Blip { x: 4, y: 40, .. })

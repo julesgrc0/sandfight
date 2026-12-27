@@ -2,7 +2,9 @@ use crate::aim_guide::{AimGuideCache, PowerMarks, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
 use crate::backdrop::{self, Backdrop};
-use crate::battle_view::{BattleView, Blend, ChatMenuView, HudFrame, WorldFrame, plane_spots};
+use crate::battle_view::{
+    BattleView, Blend, ChatMenuView, HudFrame, WorldFrame, plane_spots, world_text_scale,
+};
 use crate::battle_zoom::{ZoomSource, zoom_camera};
 use crate::bench::{BenchProbe, FrameSample, MenuProbe};
 use crate::bindings::Action;
@@ -65,7 +67,7 @@ use crate::map_preview::{MapPreview, PreviewKey, fitted, shown_columns};
 use crate::match_source::MatchSource;
 use crate::menu_plan::MenuMetrics;
 use crate::mission_framing::chip_size;
-use crate::mission_layout::hint_chips;
+use crate::mission_layout::hatch_chip;
 use crate::nav::{Dir, NavInput};
 use crate::net_backend::{self, AppTransport};
 use crate::online::{
@@ -3927,12 +3929,17 @@ impl App {
                         if let Some(arrived) = source.game()?.units().get(usize::from(unit)) {
                             let rect = arrived.rect();
                             let x = (rect.min_x + rect.max_x) / 2;
-                            run.effects.teleport(x, rect.max_y, graphics.animations);
+                            run.effects
+                                .teleport(Some(unit), x, rect.max_y, graphics.animations);
                         }
                     }
                     GameEvent::CrateArrived { x, y, .. } => {
-                        run.effects
-                            .teleport(x, y + sf_game::CRATE_SIZE / 2, graphics.animations);
+                        run.effects.teleport(
+                            None,
+                            x,
+                            y + sf_game::CRATE_SIZE / 2,
+                            graphics.animations,
+                        );
                     }
                     GameEvent::RopeHooked { .. } if graphics.animations => {
                         run.effects.throw_rope();
@@ -4664,7 +4671,21 @@ impl App {
             };
             let measure = |line: &str| self.ui.text_width(line, scale);
             let size = chip_size(&hint, None, &self.ui.text_metrics(scale, &measure));
-            let chips = hint_chips(&zone, scale, &[size]);
+            let label_height = 2 * self.ui.text_size(world_text_scale(scale));
+            let bodies = self
+                .battle
+                .hatch_bodies(game, &view_camera, &viewport, label_height);
+            let buttons: Vec<ViewRect> = self
+                .touch
+                .shown()
+                .then(|| pad.parts())
+                .into_iter()
+                .flatten()
+                .filter(|(part, _)| matches!(part, PadPart::Button(_)))
+                .map(|(_, rect)| rect)
+                .collect();
+            let raised_top = top + 2 * scale;
+            let chips = hatch_chip(&zone, scale, size, &bodies, raised_top, &buttons);
             self.ui.draw_hints(&mut d, &[hint], &chips, 1.0, scale);
         }
         if self.touch.shown() && !ending {

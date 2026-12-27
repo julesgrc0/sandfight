@@ -1,6 +1,9 @@
 use crate::layout::{PAD, ROW, Rect};
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
-use sf_game::{GameSettings, Unit, WIND_MAX, WeaponCategory, WeaponKind};
+use sf_assets::Icon;
+use sf_game::{
+    GameSettings, HELICOPTER_ROUNDS, Unit, VehicleKind, WIND_MAX, WeaponCategory, WeaponKind,
+};
 
 const MENU_COLUMNS: usize = 6;
 const MENU_LABEL_WIDTH: i32 = 45;
@@ -331,6 +334,54 @@ pub fn locked_label(settings: &GameSettings, weapon: WeaponKind) -> Option<&'sta
     (!settings.allows(weapon)).then_some(NO_PLANE_UNDERGROUND)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VehicleReadout {
+    pub name: &'static str,
+    pub stock: String,
+}
+
+pub fn vehicle_readout(kind: VehicleKind, shot_fired: bool, rounds: u8) -> VehicleReadout {
+    match kind {
+        VehicleKind::Tank => VehicleReadout {
+            name: "Char",
+            stock: format!("Obus : {}", u8::from(!shot_fired)),
+        },
+        VehicleKind::Helicopter => {
+            let bullets = if shot_fired {
+                rounds
+            } else {
+                HELICOPTER_ROUNDS
+            };
+            VehicleReadout {
+                name: "Hélicoptère",
+                stock: format!("Balles : {bullets}"),
+            }
+        }
+    }
+}
+
+pub const EMPTY_SHADE: u8 = 150;
+pub const LOCKED_SHADE: u8 = 60;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CellCover {
+    pub shade: Option<u8>,
+    pub icon: Option<Icon>,
+}
+
+pub fn cell_cover(empty: bool, locked: bool) -> CellCover {
+    if locked {
+        return CellCover {
+            shade: Some(LOCKED_SHADE),
+            icon: Some(Icon::Lock),
+        };
+    }
+    CellCover {
+        shade: empty.then_some(EMPTY_SHADE),
+        icon: None,
+    }
+}
+
 pub fn ammo_label(ammo: i8) -> String {
     if ammo < 0 {
         "illimité".to_string()
@@ -389,6 +440,38 @@ mod tests {
             && inner.y >= outer.y
             && inner.x + inner.w <= outer.x + outer.w
             && inner.y + inner.h <= outer.y + outer.h
+    }
+
+    #[test]
+    fn aboard_a_tank_the_card_counts_its_only_shell() {
+        let ready = vehicle_readout(VehicleKind::Tank, false, 0);
+        assert_eq!((ready.name, ready.stock.as_str()), ("Char", "Obus : 1"));
+        let spent = vehicle_readout(VehicleKind::Tank, true, 0);
+        assert_eq!(spent.stock, "Obus : 0");
+    }
+
+    #[test]
+    fn aboard_a_helicopter_the_card_counts_its_bullets() {
+        let flying = vehicle_readout(VehicleKind::Helicopter, true, 7);
+        assert_eq!(
+            (flying.name, flying.stock.as_str()),
+            ("Hélicoptère", "Balles : 7")
+        );
+        let waiting = vehicle_readout(VehicleKind::Helicopter, false, 0);
+        assert_eq!(
+            waiting.stock,
+            format!("Balles : {}", sf_game::HELICOPTER_ROUNDS)
+        );
+    }
+
+    #[test]
+    fn a_forbidden_weapon_stays_readable_under_a_lock() {
+        let locked = cell_cover(true, true);
+        assert_eq!(locked.icon, Some(Icon::Lock));
+        assert!(locked.shade.is_some_and(|shade| shade < EMPTY_SHADE / 2));
+        let empty = cell_cover(true, false);
+        assert_eq!((empty.shade, empty.icon), (Some(EMPTY_SHADE), None));
+        assert_eq!(cell_cover(false, false).shade, None);
     }
 
     #[test]

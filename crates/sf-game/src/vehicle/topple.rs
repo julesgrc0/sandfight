@@ -304,7 +304,6 @@ mod tests {
                 }
             }
         }
-        println!("trees reached {reached}, crossed {crossed}, stuck falls {stuck_falls}");
         assert!(reached >= 100, "{reached}");
         assert!(crossed * 10 >= reached * 9, "{crossed} of {reached}");
         assert_eq!(stuck_falls, 0);
