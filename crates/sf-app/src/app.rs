@@ -1,3 +1,4 @@
+use crate::access::{Access, AccessWatch};
 use crate::aim_guide::{AimGuideCache, PowerMarks, WallPreviewCache, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
@@ -88,8 +89,8 @@ use crate::scene_view::{draw_decor, dust_palette};
 use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::SceneryView;
 use crate::screens::{
-    DEV_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, SkinTarget, menu_items,
-    next_screen, resume_event,
+    DEV_ITEMS, MenuItem, ONLINE_ITEMS, Screen, ScreenEvent, SkinTarget, menu_items, next_screen,
+    play_focus, play_items, resume_event,
 };
 use crate::season_view::{BANNER_SECONDS, draw_banner};
 use crate::settings::{self, Settings};
@@ -669,6 +670,8 @@ pub struct App {
     pad_state: PadState,
     pad_frame: PadFrame,
     nav_screen: Option<std::mem::Discriminant<Screen>>,
+    access_watch: AccessWatch,
+    online_access: Access,
     touch: TouchRuntime,
     keyboard: KeyboardPresence,
     zoom_wheel: ZoomAccumulator,
@@ -795,6 +798,8 @@ impl App {
             pad_state: PadState::default(),
             pad_frame: PadFrame::default(),
             nav_screen: None,
+            access_watch: AccessWatch::new(),
+            online_access: Access::Internet,
             touch: TouchRuntime::new(coarse),
             keyboard: KeyboardPresence::default(),
             zoom_wheel: ZoomAccumulator::default(),
@@ -964,6 +969,9 @@ impl App {
         if let Some(next) = next_screen(&self.screen, &event) {
             if next != self.screen {
                 self.restart_screen_clock();
+                if next == Screen::PlayMenu {
+                    self.access_watch.refresh(self.now_ms());
+                }
             }
             self.screen = next;
         }
@@ -1675,6 +1683,7 @@ impl App {
             .update(self.rl.is_key_down(KeyboardKey::KEY_ESCAPE))
             || back;
         self.poll_pad();
+        self.follow_access();
         self.detect_hardware();
         self.touch.gather_taps(platform::take_touch_downs());
         self.touch
@@ -1811,6 +1820,38 @@ impl App {
         );
         self.pad_state = state;
         self.pad_frame = frame;
+    }
+
+    fn follow_access(&mut self) {
+        let watching = matches!(
+            self.screen,
+            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu
+        ) && self.record.is_none()
+            && self.probe.is_none()
+            && self.menu_probe.is_none();
+        self.access_watch.update(self.now_ms(), watching);
+        let access = self.access_watch.access();
+        if !watching
+            || access == self.online_access
+            || (access == Access::Nothing && self.screen == Screen::OnlineMenu)
+        {
+            return;
+        }
+        if self.screen == Screen::PlayMenu && self.link_question.is_none() {
+            let pressing = self.ui.nav_activating()
+                || self.rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT)
+                || self
+                    .rl
+                    .is_mouse_button_released(MouseButton::MOUSE_BUTTON_LEFT);
+            if pressing {
+                return;
+            }
+            let before = play_items(self.online_access);
+            let after = play_items(access);
+            self.ui
+                .refocus(play_focus(&before, &after, self.ui.nav_focus()));
+        }
+        self.online_access = access;
     }
 
     fn detect_hardware(&mut self) {
@@ -2356,7 +2397,8 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let escape = self.escape_pressed;
-        let mut labels: Vec<MenuButton> = PLAY_ITEMS
+        let items = play_items(self.online_access);
+        let mut labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label)| {
                 let button = MenuButton::new(label).icon(item.icon());
@@ -2384,7 +2426,7 @@ impl App {
             return;
         };
         self.play_click();
-        match PLAY_ITEMS.get(index) {
+        match items.get(index) {
             Some((item, _)) => self.dispatch(ScreenEvent::Menu(*item)),
             None => self.dispatch(ScreenEvent::Back),
         }

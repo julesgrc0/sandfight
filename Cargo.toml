@@ -15,6 +15,7 @@ sf-core = { path = "crates/sf-core" }
 sf-sim = { path = "crates/sf-sim" }
 sf-game = { path = "crates/sf-game" }
 sf-net = { path = "crates/sf-net" }
+sf-bluetooth = { path = "crates/sf-bluetooth" }
 sf-session = { path = "crates/sf-session" }
 sf-assets = { path = "crates/sf-assets" }
 sf-signal = { path = "crates/sf-signal" }

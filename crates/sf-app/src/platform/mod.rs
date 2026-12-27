@@ -113,6 +113,7 @@ pub fn gamepad_present(detected: bool) -> bool {
     detected
 }
 
+use crate::access::Nearby;
 #[cfg(not(target_os = "ios"))]
 use crate::layout::Rect;
 use sf_net::JoinLink;
@@ -128,6 +129,29 @@ pub const PUBLIC_PLAY_URL: &str = match option_env!("SANDFIGHT_PLAY_URL") {
 
 pub const READY_LINE: &str = "sandfight:ready";
 pub const LINK_LINE: &str = "sandfight:link";
+
+#[cfg(any(
+    target_os = "linux",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "ios"
+))]
+pub fn nearby() -> Nearby {
+    match sf_bluetooth::support() {
+        sf_bluetooth::Support::Present => Nearby::Present,
+        sf_bluetooth::Support::Absent => Nearby::Absent,
+    }
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "ios"
+)))]
+pub fn nearby() -> Nearby {
+    Nearby::Absent
+}
 
 pub fn report_link() {
     if IS_MOBILE {

@@ -235,6 +235,19 @@ impl NavState {
         self.visible
     }
 
+    pub fn activating(&self) -> bool {
+        self.activate
+    }
+
+    pub fn focus(&self) -> usize {
+        self.focus
+    }
+
+    pub fn refocus(&mut self, index: usize) {
+        self.focus = index;
+        self.previous.clear();
+    }
+
     pub fn reset(&mut self) {
         self.previous.clear();
         self.current.clear();
@@ -260,6 +273,29 @@ mod tests {
 
     fn column() -> Vec<Zone> {
         vec![zone(0.0, 0.0), zone(0.0, 20.0), zone(0.0, 40.0)]
+    }
+
+    #[test]
+    fn a_refocus_survives_a_shorter_menu() {
+        let mut nav = NavState::default();
+        let press = NavInput {
+            direction: Some(Dir::Down),
+            activate: false,
+            mouse_active: false,
+        };
+        for _ in 0..3 {
+            nav.begin_frame(press);
+            for zone in column() {
+                nav.claim(zone);
+            }
+        }
+        assert_eq!(nav.focus(), 2);
+        nav.begin_frame(NavInput::default());
+        nav.refocus(1);
+        let shorter = [zone(0.0, 10.0), zone(0.0, 30.0)];
+        assert_eq!(shorter.map(|zone| nav.claim(zone).0), [false, true]);
+        nav.begin_frame(NavInput::default());
+        assert_eq!(nav.focus(), 1);
     }
 
     #[test]

@@ -23,6 +23,7 @@ unsafe extern "C" {
     fn sf_profile_save(bytes: *const u8, length: c_int, name: *const c_char);
     fn sf_pointer_coarse() -> c_int;
     fn sf_user_gestured() -> c_int;
+    fn sf_online() -> c_int;
     fn sf_keyboard_declared() -> c_int;
     fn sf_wheel_delta() -> f32;
     fn sf_touch_downs(ids: *mut i32, positions: *mut f32, capacity: c_int) -> c_int;
@@ -241,6 +242,10 @@ pub fn share_base() -> Option<String> {
 
 pub fn pointer_coarse() -> bool {
     unsafe { sf_pointer_coarse() != 0 }
+}
+
+pub fn online() -> bool {
+    unsafe { sf_online() != 0 }
 }
 
 pub fn user_has_gestured() -> bool {

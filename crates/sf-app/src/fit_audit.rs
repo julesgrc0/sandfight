@@ -1,3 +1,4 @@
+use crate::access::Access;
 use crate::bindings::ALL_ACTIONS;
 use crate::brush::Tool;
 use crate::chat_table::table;
@@ -15,7 +16,7 @@ use crate::mission_framing::{TextMetrics, panel_content};
 use crate::mission_layout::{counter_text, end_card, iconed_room, mission_panel, title_scale};
 use crate::online::CONNECT_HINT_TEXT;
 use crate::safe_layout::{NOTCHES, SafeScreen};
-use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
+use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, menu_items, play_items};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsTab, settings_layout};
 use crate::setup::{
@@ -117,7 +118,7 @@ fn every_static_label_fits_its_box() {
     let button_text = MENU_WIDTH * scale - 2 * inset.max(ICON_SLOT * scale);
     for (_, label) in menu_items(true, true)
         .into_iter()
-        .chain(PLAY_ITEMS)
+        .chain(play_items(Access::Internet))
         .chain(ONLINE_ITEMS)
         .chain(DEV_ITEMS)
     {

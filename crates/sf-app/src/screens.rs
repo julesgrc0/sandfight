@@ -1,3 +1,4 @@
+use crate::access::Access;
 use serde::{Deserialize, Serialize};
 use sf_assets::Icon;
 use sf_game::{Phase, WeaponKind};
@@ -99,11 +100,28 @@ pub fn menu_items(dev: bool, quit: bool) -> Vec<(MenuItem, &'static str)> {
     items
 }
 
-pub const PLAY_ITEMS: [(MenuItem, &str); 3] = [
+const PLAY_ITEMS: [(MenuItem, &str); 3] = [
     (MenuItem::Local, "Locale"),
     (MenuItem::Online, "En ligne"),
     (MenuItem::Tutorial, "Tutoriel"),
 ];
+
+pub fn play_items(access: Access) -> Vec<(MenuItem, &'static str)> {
+    PLAY_ITEMS
+        .into_iter()
+        .filter(|(item, _)| *item != MenuItem::Online || access != Access::Nothing)
+        .collect()
+}
+
+pub fn play_focus(before: &[(MenuItem, &str)], after: &[(MenuItem, &str)], focus: usize) -> usize {
+    match before.get(focus) {
+        Some((item, _)) => after
+            .iter()
+            .position(|(other, _)| other == item)
+            .unwrap_or_default(),
+        None => after.len(),
+    }
+}
 
 pub const ONLINE_ITEMS: [(MenuItem, &str); 2] =
     [(MenuItem::Host, "Héberger"), (MenuItem::Join, "Rejoindre")];
@@ -558,6 +576,31 @@ mod tests {
         assert_eq!(MenuItem::DevRoom.icon(), Icon::Wifi);
         assert_eq!(go(Screen::DevSounds, ScreenEvent::Back), Some(Screen::Dev));
         assert_eq!(go(Screen::Dev, ScreenEvent::Back), Some(Screen::Menu));
+    }
+
+    #[test]
+    fn the_online_button_only_disappears_without_any_access() {
+        let without: Vec<MenuItem> = play_items(Access::Nothing)
+            .into_iter()
+            .map(|(item, _)| item)
+            .collect();
+        assert_eq!(without, vec![MenuItem::Local, MenuItem::Tutorial]);
+        for access in [Access::Internet, Access::Bluetooth] {
+            assert_eq!(play_items(access), PLAY_ITEMS.to_vec());
+        }
+    }
+
+    #[test]
+    fn the_focus_stays_on_its_button_when_the_online_button_changes() {
+        let all = play_items(Access::Internet);
+        let without = play_items(Access::Nothing);
+        assert_eq!(play_focus(&all, &without, 0), 0);
+        assert_eq!(play_focus(&all, &without, 1), 0);
+        assert_eq!(play_focus(&all, &without, 2), 1);
+        assert_eq!(play_focus(&all, &without, 3), 2);
+        assert_eq!(play_focus(&without, &all, 0), 0);
+        assert_eq!(play_focus(&without, &all, 1), 2);
+        assert_eq!(play_focus(&without, &all, 2), 3);
     }
 
     #[test]

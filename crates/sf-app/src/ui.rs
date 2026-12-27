@@ -341,6 +341,18 @@ impl UiResources {
         self.nav.borrow().visible()
     }
 
+    pub fn nav_activating(&self) -> bool {
+        self.nav.borrow().activating()
+    }
+
+    pub fn nav_focus(&self) -> usize {
+        self.nav.borrow().focus()
+    }
+
+    pub fn refocus(&self, index: usize) {
+        self.nav.borrow_mut().refocus(index);
+    }
+
     pub fn set_pointer(&self, position: (f32, f32), down: bool) {
         self.pointer.set((position.0, position.1, down));
     }

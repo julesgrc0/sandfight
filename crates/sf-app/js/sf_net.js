@@ -373,6 +373,9 @@ addToLibrary({
   sf_pointer_coarse__sig: 'i',
   sf_pointer_coarse: () => (window.matchMedia('(pointer: coarse)').matches ? 1 : 0),
 
+  sf_online__sig: 'i',
+  sf_online: () => (navigator.onLine ? 1 : 0),
+
   sf_user_gestured__sig: 'i',
   sf_user_gestured: () => (!navigator.userActivation || navigator.userActivation.hasBeenActive ? 1 : 0),
 
