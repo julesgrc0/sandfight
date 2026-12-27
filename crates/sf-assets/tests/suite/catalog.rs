@@ -5,7 +5,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 129] = [
+const EXPECTED: [ExpectedSprite; 150] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -14,162 +14,174 @@ const EXPECTED: [ExpectedSprite; 129] = [
     (SpriteId::UnitHurt, "unit_hurt", (8, 10), 1, true),
     (SpriteId::UnitVictory, "unit_victory", (8, 10), 2, true),
     (SpriteId::UnitGrave, "unit_grave", (7, 9), 1, true),
-    (SpriteId::WeaponRocket, "weapon_rocket", (9, 4), 1, false),
-    (SpriteId::WeaponRifle, "weapon_rifle", (9, 3), 1, false),
-    (SpriteId::WeaponGrenade, "weapon_grenade", (4, 4), 1, false),
-    (SpriteId::WeaponFist, "weapon_fist", (5, 4), 1, false),
+    (SpriteId::WeaponRocket, "weapon_rocket", (18, 8), 1, false),
+    (SpriteId::WeaponRifle, "weapon_rifle", (18, 6), 1, false),
+    (SpriteId::WeaponGrenade, "weapon_grenade", (8, 8), 1, false),
+    (SpriteId::WeaponFist, "weapon_fist", (10, 8), 1, false),
     (
         SpriteId::WeaponDynamite,
         "weapon_dynamite",
-        (3, 6),
+        (6, 12),
         1,
         false,
     ),
-    (SpriteId::WeaponDrill, "weapon_drill", (7, 4), 1, false),
-    (SpriteId::WeaponMine, "weapon_mine", (6, 3), 1, false),
-    (SpriteId::WeaponRadio, "weapon_radio", (4, 6), 1, false),
+    (SpriteId::WeaponDrill, "weapon_drill", (14, 8), 1, false),
+    (SpriteId::WeaponMine, "weapon_mine", (12, 6), 1, false),
+    (SpriteId::WeaponRadio, "weapon_radio", (8, 12), 1, false),
     (
         SpriteId::WeaponSandBomb,
         "weapon_sand_bomb",
-        (5, 5),
+        (10, 10),
         1,
         false,
     ),
     (
         SpriteId::WeaponWaterBomb,
         "weapon_water_bomb",
-        (5, 5),
+        (10, 10),
         1,
         false,
     ),
     (
         SpriteId::WeaponTeleporter,
         "weapon_teleporter",
-        (5, 5),
+        (10, 10),
         1,
         false,
     ),
     (
         SpriteId::WeaponLavaCocktail,
         "weapon_lava_cocktail",
-        (4, 6),
+        (8, 12),
         1,
         false,
     ),
     (
         SpriteId::WeaponAcidFlask,
         "weapon_acid_flask",
-        (4, 6),
+        (8, 12),
         1,
         false,
     ),
     (
         SpriteId::WeaponRockWall,
         "weapon_rock_wall",
-        (6, 5),
+        (12, 10),
         1,
         false,
     ),
-    (SpriteId::WeaponGrapple, "weapon_grapple", (7, 5), 1, false),
+    (
+        SpriteId::WeaponGrapple,
+        "weapon_grapple",
+        (14, 10),
+        1,
+        false,
+    ),
     (
         SpriteId::WeaponTimePill,
         "weapon_time_pill",
-        (6, 4),
+        (12, 8),
         1,
         false,
     ),
     (
         SpriteId::WeaponAtomicBomb,
         "weapon_atomic_bomb",
-        (5, 8),
+        (10, 16),
         1,
         false,
     ),
-    (SpriteId::WeaponXray, "weapon_xray", (9, 4), 1, false),
-    (SpriteId::WeaponClone, "weapon_clone", (5, 6), 1, false),
+    (SpriteId::WeaponXray, "weapon_xray", (18, 8), 1, false),
+    (SpriteId::WeaponClone, "weapon_clone", (10, 12), 1, false),
     (
         SpriteId::WeaponFragGrenade,
         "weapon_frag_grenade",
-        (5, 5),
+        (10, 10),
         1,
         false,
     ),
-    (SpriteId::WeaponBubble, "weapon_bubble", (6, 6), 1, false),
-    (SpriteId::CardRocket, "card_rocket", (12, 12), 1, false),
-    (SpriteId::CardGrenade, "card_grenade", (12, 12), 1, false),
-    (SpriteId::CardRifle, "card_rifle", (12, 12), 1, false),
-    (SpriteId::CardDynamite, "card_dynamite", (12, 12), 1, false),
-    (SpriteId::CardDrill, "card_drill", (12, 12), 1, false),
+    (SpriteId::WeaponBubble, "weapon_bubble", (12, 12), 1, false),
+    (SpriteId::CardRocket, "card_rocket", (24, 24), 1, false),
+    (SpriteId::CardGrenade, "card_grenade", (24, 24), 1, false),
+    (SpriteId::CardRifle, "card_rifle", (24, 24), 1, false),
+    (SpriteId::CardDynamite, "card_dynamite", (24, 24), 1, false),
+    (SpriteId::CardDrill, "card_drill", (24, 24), 1, false),
     (
         SpriteId::CardAirstrike,
         "card_airstrike",
-        (12, 12),
+        (24, 24),
         1,
         false,
     ),
-    (SpriteId::CardSandBomb, "card_sand_bomb", (12, 12), 1, false),
+    (SpriteId::CardSandBomb, "card_sand_bomb", (24, 24), 1, false),
     (
         SpriteId::CardWaterBomb,
         "card_water_bomb",
-        (12, 12),
+        (24, 24),
         1,
         false,
     ),
     (
         SpriteId::CardLavaCocktail,
         "card_lava_cocktail",
-        (12, 12),
+        (24, 24),
         1,
         false,
     ),
     (
         SpriteId::CardAcidFlask,
         "card_acid_flask",
-        (12, 12),
+        (24, 24),
         1,
         false,
     ),
     (
         SpriteId::CardTeleporter,
         "card_teleporter",
-        (12, 12),
+        (24, 24),
         1,
         false,
     ),
-    (SpriteId::CardMine, "card_mine", (12, 12), 1, false),
-    (SpriteId::CardRockWall, "card_rock_wall", (12, 12), 1, false),
-    (SpriteId::CardFist, "card_fist", (12, 12), 1, false),
-    (SpriteId::CardGrapple, "card_grapple", (12, 12), 1, false),
-    (SpriteId::CardTimePill, "card_time_pill", (12, 12), 1, false),
+    (SpriteId::CardMine, "card_mine", (24, 24), 1, false),
+    (SpriteId::CardRockWall, "card_rock_wall", (24, 24), 1, false),
+    (SpriteId::CardFist, "card_fist", (24, 24), 1, false),
+    (SpriteId::CardGrapple, "card_grapple", (24, 24), 1, false),
+    (SpriteId::CardTimePill, "card_time_pill", (24, 24), 1, false),
     (
         SpriteId::CardAtomicBomb,
         "card_atomic_bomb",
-        (12, 12),
+        (24, 24),
         1,
         false,
     ),
-    (SpriteId::CardXray, "card_xray", (12, 12), 1, false),
-    (SpriteId::CardClone, "card_clone", (12, 12), 1, false),
+    (SpriteId::CardXray, "card_xray", (24, 24), 1, false),
+    (SpriteId::CardClone, "card_clone", (24, 24), 1, false),
     (
         SpriteId::CardFragGrenade,
         "card_frag_grenade",
-        (12, 12),
+        (24, 24),
         1,
         false,
     ),
-    (SpriteId::CardBubble, "card_bubble", (12, 12), 1, false),
-    (SpriteId::ProjRocket, "proj_rocket", (6, 3), 2, false),
-    (SpriteId::ProjMissile, "proj_missile", (3, 6), 2, false),
+    (SpriteId::CardBubble, "card_bubble", (24, 24), 1, false),
+    (SpriteId::ProjRocket, "proj_rocket", (12, 6), 2, false),
+    (SpriteId::ProjMissile, "proj_missile", (6, 12), 2, false),
     (
         SpriteId::ProjDynamiteLit,
         "proj_dynamite_lit",
-        (3, 6),
+        (6, 12),
         2,
         false,
     ),
-    (SpriteId::ProjMineArmed, "proj_mine_armed", (6, 3), 2, false),
-    (SpriteId::ProjAtomic, "proj_atomic", (5, 9), 2, false),
-    (SpriteId::ProjShard, "proj_shard", (2, 2), 1, false),
+    (
+        SpriteId::ProjMineArmed,
+        "proj_mine_armed",
+        (12, 6),
+        2,
+        false,
+    ),
+    (SpriteId::ProjAtomic, "proj_atomic", (10, 18), 2, false),
+    (SpriteId::ProjShard, "proj_shard", (4, 4), 1, false),
     (SpriteId::CrateWeapon, "crate_weapon", (9, 9), 1, false),
     (SpriteId::CrateHealth, "crate_health", (9, 9), 1, false),
     (SpriteId::Parachute, "parachute", (14, 8), 4, false),
@@ -264,7 +276,7 @@ const EXPECTED: [ExpectedSprite; 129] = [
     (SpriteId::SkySun, "sky_sun", (13, 13), 1, false),
     (SpriteId::TankBody, "tank_body", (28, 12), 4, true),
     (SpriteId::TankTurret, "tank_turret", (14, 7), 1, true),
-    (SpriteId::TankBarrel, "tank_barrel", (14, 3), 1, false),
+    (SpriteId::TankBarrel, "tank_barrel", (14, 5), 1, false),
     (
         SpriteId::HelicopterBody,
         "helicopter_body",
@@ -294,8 +306,8 @@ const EXPECTED: [ExpectedSprite; 129] = [
         2,
         false,
     ),
-    (SpriteId::ProjShell, "proj_shell", (6, 3), 2, false),
-    (SpriteId::ProjBullet, "proj_bullet", (2, 3), 1, false),
+    (SpriteId::ProjShell, "proj_shell", (12, 6), 2, false),
+    (SpriteId::ProjBullet, "proj_bullet", (4, 6), 1, false),
     (
         SpriteId::ParachuteLarge,
         "parachute_large",
@@ -303,9 +315,73 @@ const EXPECTED: [ExpectedSprite; 129] = [
         4,
         false,
     ),
+    (SpriteId::HeldRocket, "held_rocket", (28, 14), 3, false),
+    (SpriteId::HeldGrenade, "held_grenade", (16, 16), 3, false),
+    (SpriteId::HeldRifle, "held_rifle", (28, 14), 3, false),
+    (SpriteId::HeldDynamite, "held_dynamite", (20, 14), 3, false),
+    (SpriteId::HeldDrill, "held_drill", (28, 14), 3, false),
+    (
+        SpriteId::HeldAirstrike,
+        "held_airstrike",
+        (16, 16),
+        3,
+        false,
+    ),
+    (SpriteId::HeldSandBomb, "held_sand_bomb", (16, 16), 3, false),
+    (
+        SpriteId::HeldWaterBomb,
+        "held_water_bomb",
+        (16, 16),
+        3,
+        false,
+    ),
+    (
+        SpriteId::HeldLavaCocktail,
+        "held_lava_cocktail",
+        (16, 16),
+        3,
+        false,
+    ),
+    (
+        SpriteId::HeldAcidFlask,
+        "held_acid_flask",
+        (16, 16),
+        3,
+        false,
+    ),
+    (
+        SpriteId::HeldTeleporter,
+        "held_teleporter",
+        (18, 14),
+        3,
+        false,
+    ),
+    (SpriteId::HeldMine, "held_mine", (22, 12), 3, false),
+    (SpriteId::HeldRockWall, "held_rock_wall", (20, 16), 3, false),
+    (SpriteId::HeldFist, "held_fist", (18, 14), 3, false),
+    (SpriteId::HeldGrapple, "held_grapple", (24, 14), 3, false),
+    (SpriteId::HeldTimePill, "held_time_pill", (16, 14), 3, false),
+    (
+        SpriteId::HeldAtomicBomb,
+        "held_atomic_bomb",
+        (16, 16),
+        3,
+        false,
+    ),
+    (SpriteId::HeldXray, "held_xray", (28, 14), 3, false),
+    (SpriteId::HeldClone, "held_clone", (16, 16), 3, false),
+    (
+        SpriteId::HeldFragGrenade,
+        "held_frag_grenade",
+        (16, 16),
+        3,
+        false,
+    ),
+    (SpriteId::HeldBubble, "held_bubble", (18, 16), 3, false),
 ];
 
-const OUTLINED_PREFIXES: [&str; 4] = ["unit_", "weapon_", "proj_", "crate_"];
+const OUTLINED_PREFIXES: [&str; 5] = ["unit_", "weapon_", "proj_", "crate_", "held_"];
+const DOUBLE_DENSITY_PREFIXES: [&str; 4] = ["card_", "weapon_", "proj_", "held_"];
 
 fn sprite_files_names() -> Vec<String> {
     let directory =
@@ -353,7 +429,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 129);
+    assert_eq!(file_names.len(), 150);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED
@@ -598,6 +674,94 @@ fn canopies_are_distinct() {
             .collect();
         for (index, image) in images.iter().enumerate() {
             assert!(!images[index + 1..].contains(image), "{index} {frame}");
+        }
+    }
+}
+
+fn double_density_sprites() -> impl Iterator<Item = SpriteId> {
+    SpriteId::ALL.into_iter().filter(|id| {
+        DOUBLE_DENSITY_PREFIXES
+            .iter()
+            .any(|prefix| id.name().starts_with(prefix))
+    })
+}
+
+#[test]
+fn only_weapons_cards_projectiles_and_held_sprites_are_double_density() {
+    for id in SpriteId::ALL {
+        let fine = double_density_sprites().any(|other| other == id);
+        assert_eq!(id.density(), if fine { 2 } else { 1 }, "{}", id.name());
+    }
+}
+
+#[test]
+fn double_density_sprites_have_whole_cell_sizes() {
+    let catalog = Catalog::load();
+    for id in double_density_sprites() {
+        let sprite = catalog.sprite(id);
+        assert_eq!(
+            (sprite.width % 2, sprite.height % 2),
+            (0, 0),
+            "{}",
+            id.name()
+        );
+    }
+}
+
+#[test]
+fn no_double_density_sprite_is_a_plain_upscale() {
+    let catalog = Catalog::load();
+    for id in double_density_sprites() {
+        let sprite = catalog.sprite(id);
+        let width = sprite.width as usize;
+        for (frame, pixels) in sprite.frames.iter().enumerate() {
+            let different = pixels
+                .iter()
+                .enumerate()
+                .filter(|&(index, pixel)| {
+                    let (x, y) = (index % width, index / width);
+                    *pixel != pixels[(y - y % 2) * width + (x - x % 2)]
+                })
+                .count();
+            assert!(
+                different * 100 >= pixels.len() * 15,
+                "{} {frame} : {different} sur {}",
+                id.name(),
+                pixels.len()
+            );
+        }
+    }
+}
+
+#[test]
+fn held_frames_differ() {
+    let catalog = Catalog::load();
+    let held: Vec<SpriteId> = double_density_sprites()
+        .filter(|id| id.name().starts_with("held_"))
+        .collect();
+    assert_eq!(held.len(), 21);
+    for id in held {
+        let frames: Vec<_> = (0..3)
+            .map(|frame| catalog.render(id, frame, Team::Red))
+            .collect();
+        assert_eq!(catalog.sprite(id).frames.len(), 3, "{}", id.name());
+        assert_ne!(frames[0], frames[1], "{}", id.name());
+        assert_ne!(frames[1], frames[2], "{}", id.name());
+        assert_ne!(frames[0], frames[2], "{}", id.name());
+    }
+}
+
+#[test]
+fn held_sprites_fit_in_the_hands() {
+    let catalog = Catalog::load();
+    for id in double_density_sprites().filter(|id| id.name().starts_with("held_")) {
+        let sprite = catalog.sprite(id);
+        assert!(sprite.width <= 28 && sprite.height <= 16, "{}", id.name());
+        for (frame, pixels) in sprite.frames.iter().enumerate() {
+            let gloved = ['B', 'C']
+                .into_iter()
+                .all(|key| pixels.contains(&Pixel::Color(palette_color(key).unwrap())));
+            assert!(gloved, "{} {frame}", id.name());
         }
     }
 }

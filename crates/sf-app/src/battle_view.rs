@@ -891,6 +891,7 @@ impl BattleView {
             zoom,
             mirrored,
         } = *placement;
+        let zoom = zoom / id.density() as f32;
         self.draw_frames(d, self.frames(id, team), frame, (at, zoom, mirrored), tint);
     }
 
@@ -990,7 +991,10 @@ impl BattleView {
 
     pub(crate) fn sprite_size(&self, id: SpriteId) -> (i32, i32) {
         let sprite = &self.frames(id, 0)[0];
-        (sprite.width(), sprite.height())
+        (
+            sprite.width() / id.density(),
+            sprite.height() / id.density(),
+        )
     }
 
     pub(crate) fn animation(&self, id: SpriteId, tick: u64) -> usize {
@@ -2351,6 +2355,17 @@ mod tests {
         assert_eq!(view.canopy_sprite(Some(0)), SpriteId::CanopyRequin);
         assert_eq!(view.canopy_sprite(Some(1)), SpriteId::Parachute);
         assert_eq!(view.canopy_sprite(None), SpriteId::Parachute);
+    }
+
+    #[test]
+    fn detailed_sprites_keep_their_size_on_the_battlefield() {
+        let mut atlas = SpriteAtlas::without_window();
+        let view = BattleView::load(&mut atlas, Catalog::load());
+        assert_eq!(view.sprite_size(SpriteId::ProjRocket), (6, 3));
+        assert_eq!(view.sprite_size(SpriteId::ProjAtomic), (5, 9));
+        assert_eq!(view.sprite_size(SpriteId::WeaponGrenade), (4, 4));
+        assert_eq!(view.sprite_size(SpriteId::ProjShell), (6, 3));
+        assert_eq!(view.sprite_size(SpriteId::Crosshair), (7, 7));
     }
 
     #[test]

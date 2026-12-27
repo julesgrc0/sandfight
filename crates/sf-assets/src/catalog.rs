@@ -4,7 +4,7 @@ use crate::image::RgbaImage;
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
 
-const SPRITE_FILES: [(&str, &str); 13] = [
+const SPRITE_FILES: [(&str, &str); 14] = [
     (
         "data/sprites/units.sfs",
         include_str!("../data/sprites/units.sfs"),
@@ -12,6 +12,10 @@ const SPRITE_FILES: [(&str, &str); 13] = [
     (
         "data/sprites/weapons.sfs",
         include_str!("../data/sprites/weapons.sfs"),
+    ),
+    (
+        "data/sprites/held.sfs",
+        include_str!("../data/sprites/held.sfs"),
     ),
     (
         "data/sprites/cards.sfs",
@@ -58,6 +62,8 @@ const SPRITE_FILES: [(&str, &str); 13] = [
         include_str!("../data/sprites/vehicles.sfs"),
     ),
 ];
+
+const DOUBLE_DENSITY_PREFIXES: [&str; 4] = ["card_", "weapon_", "proj_", "held_"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SpriteFile {
@@ -207,10 +213,31 @@ pub enum SpriteId {
     ProjShell,
     ProjBullet,
     ParachuteLarge,
+    HeldRocket,
+    HeldGrenade,
+    HeldRifle,
+    HeldDynamite,
+    HeldDrill,
+    HeldAirstrike,
+    HeldSandBomb,
+    HeldWaterBomb,
+    HeldLavaCocktail,
+    HeldAcidFlask,
+    HeldTeleporter,
+    HeldMine,
+    HeldRockWall,
+    HeldFist,
+    HeldGrapple,
+    HeldTimePill,
+    HeldAtomicBomb,
+    HeldXray,
+    HeldClone,
+    HeldFragGrenade,
+    HeldBubble,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 129] = [
+    pub const ALL: [SpriteId; 150] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -340,7 +367,36 @@ impl SpriteId {
         SpriteId::ProjShell,
         SpriteId::ProjBullet,
         SpriteId::ParachuteLarge,
+        SpriteId::HeldRocket,
+        SpriteId::HeldGrenade,
+        SpriteId::HeldRifle,
+        SpriteId::HeldDynamite,
+        SpriteId::HeldDrill,
+        SpriteId::HeldAirstrike,
+        SpriteId::HeldSandBomb,
+        SpriteId::HeldWaterBomb,
+        SpriteId::HeldLavaCocktail,
+        SpriteId::HeldAcidFlask,
+        SpriteId::HeldTeleporter,
+        SpriteId::HeldMine,
+        SpriteId::HeldRockWall,
+        SpriteId::HeldFist,
+        SpriteId::HeldGrapple,
+        SpriteId::HeldTimePill,
+        SpriteId::HeldAtomicBomb,
+        SpriteId::HeldXray,
+        SpriteId::HeldClone,
+        SpriteId::HeldFragGrenade,
+        SpriteId::HeldBubble,
     ];
+
+    pub fn density(self) -> i32 {
+        let name = self.name();
+        let fine = DOUBLE_DENSITY_PREFIXES
+            .iter()
+            .any(|prefix| name.starts_with(prefix));
+        if fine { 2 } else { 1 }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -473,6 +529,27 @@ impl SpriteId {
             SpriteId::ProjShell => "proj_shell",
             SpriteId::ProjBullet => "proj_bullet",
             SpriteId::ParachuteLarge => "parachute_large",
+            SpriteId::HeldRocket => "held_rocket",
+            SpriteId::HeldGrenade => "held_grenade",
+            SpriteId::HeldRifle => "held_rifle",
+            SpriteId::HeldDynamite => "held_dynamite",
+            SpriteId::HeldDrill => "held_drill",
+            SpriteId::HeldAirstrike => "held_airstrike",
+            SpriteId::HeldSandBomb => "held_sand_bomb",
+            SpriteId::HeldWaterBomb => "held_water_bomb",
+            SpriteId::HeldLavaCocktail => "held_lava_cocktail",
+            SpriteId::HeldAcidFlask => "held_acid_flask",
+            SpriteId::HeldTeleporter => "held_teleporter",
+            SpriteId::HeldMine => "held_mine",
+            SpriteId::HeldRockWall => "held_rock_wall",
+            SpriteId::HeldFist => "held_fist",
+            SpriteId::HeldGrapple => "held_grapple",
+            SpriteId::HeldTimePill => "held_time_pill",
+            SpriteId::HeldAtomicBomb => "held_atomic_bomb",
+            SpriteId::HeldXray => "held_xray",
+            SpriteId::HeldClone => "held_clone",
+            SpriteId::HeldFragGrenade => "held_frag_grenade",
+            SpriteId::HeldBubble => "held_bubble",
         }
     }
 }

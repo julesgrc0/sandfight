@@ -8,7 +8,7 @@ Pour tous les formats : les espaces et le retour chariot de fin de ligne sont ig
 
 | Fichier | Format | Contenu |
 |---|---|---|
-| `data/sprites/*.sfs` (13 fichiers : units, weapons, cards, projectiles, props, ui, emotes, planes, looks, skins, sky, décor, vehicles) | `sprite <nom> <largeur> <hauteur> <images>` puis `hauteur x images` lignes de `largeur` caractères | sprites ; nom `[a-z0-9_]+`, largeur et hauteur de 1 à 64, 1 à 16 images empilées de haut en bas |
+| `data/sprites/*.sfs` (14 fichiers : units, weapons, held, cards, projectiles, props, ui, emotes, planes, looks, skins, sky, décor, vehicles) | `sprite <nom> <largeur> <hauteur> <images>` puis `hauteur x images` lignes de `largeur` caractères | sprites ; nom `[a-z0-9_]+`, largeur et hauteur de 1 à 64, 1 à 16 images empilées de haut en bas |
 | `data/font.sfs` | `font <hauteur> <ligne de base>` puis `glyph <nom> <largeur>` et `hauteur` lignes de `#` (encre) et `.` | police bitmap, hauteur 11, ASCII imprimable et accents français ; `?` sert de glyphe de repli |
 | `data/icons16.sfs` | `icons <taille>` puis `icon <nom>` et `taille` lignes de `#` et `.` | 75 icônes Lucide 16x16, fichier généré |
 | `data/sounds.sfx` | blocs `sound <nom>` puis une ligne par paramètre (`wave`, `freq_hz`, `sustain_s`, `decay_s`, `volume`...) | 44 presets de synthèse de type sfxr |
@@ -22,7 +22,13 @@ Dans un sprite : `.` transparent, `1`, `2`, `3` couleur d'équipe claire, de bas
 
 ## Catalogue
 
-`Catalog::load()` parse les 13 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (129 identifiants dans `SpriteId::ALL` ; `vehicles.sfs` porte les engins, le gros avion, leurs projectiles et le grand parachute ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`, et `skins.sfs` les toiles `canopy_*`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/suite/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
+`Catalog::load()` parse les 14 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (150 identifiants dans `SpriteId::ALL` ; `held.sfs` porte les armes tenues en main ; `vehicles.sfs` porte les engins, le gros avion, leurs projectiles et le grand parachute ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`, et `skins.sfs` les toiles `canopy_*`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/suite/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
+
+## Densité double
+
+`SpriteId::density()` vaut 2 pour les sprites `card_*`, `weapon_*`, `proj_*` et `held_*`, 1 pour les autres : deux pixels de dessin par case, donc la même taille à l'écran avec deux fois plus de détails. Tout ce qui dessine ou place l'un de ces sprites en cases divise sa taille et son zoom par la densité (`BattleView::sprite_size`, `SpriteSizes`, l'accueil) ; les cartes sont étirées à leur rectangle. Ces sprites ont des dimensions paires, sont vraiment redessinés (test `no_double_density_sprite_is_a_plain_upscale` : au moins 15 pour cent des pixels diffèrent de la moitié agrandie) et ne sont pas des doublements.
+
+Un sprite `held_*` montre l'arme telle qu'on la tient, gants compris (`B`, `C`), tournée vers la droite, 28x16 au plus, en trois images : repos, prête à tirer, tir. La main principale reste dans la même case sur les trois images.
 
 ## Intégration statique
 
@@ -41,6 +47,7 @@ Le menu Développement (build debug natif uniquement) propose l'éditeur de spri
 - `font.png` : chaque glyphe à l'échelle 3 avec sa largeur, puis des phrases d'exemple ;
 - `icons.png` : chaque icône à l'échelle 4 avec son nom Lucide ;
 - `looks.png` : une ligne par apparence (quatre saisons, six fêtes) ;
+- `weapons.png` : une ligne par arme (carte, objet lancé ou posé, trois images en main) puis les projectiles, à l'échelle 6 ;
 - `seasons.png` : par saison et fête, les nuances et accents de la palette de rendu du terrain. La planche des apparences (`contact_sheet`) montre aussi l'herbe de chaque look ; l'herbe d'été est vert vif, celle du printemps et de la Saint-Valentin est tendre.
 
 Regarder la planche concernée après chaque modification d'un sprite, d'un glyphe ou d'une icône.

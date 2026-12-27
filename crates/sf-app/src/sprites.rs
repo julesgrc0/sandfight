@@ -110,6 +110,32 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
     }
 }
 
+pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
+    match weapon {
+        WeaponKind::Rocket => SpriteId::HeldRocket,
+        WeaponKind::Grenade => SpriteId::HeldGrenade,
+        WeaponKind::Rifle => SpriteId::HeldRifle,
+        WeaponKind::Dynamite => SpriteId::HeldDynamite,
+        WeaponKind::Drill => SpriteId::HeldDrill,
+        WeaponKind::Airstrike => SpriteId::HeldAirstrike,
+        WeaponKind::SandBomb => SpriteId::HeldSandBomb,
+        WeaponKind::WaterBomb => SpriteId::HeldWaterBomb,
+        WeaponKind::LavaCocktail => SpriteId::HeldLavaCocktail,
+        WeaponKind::AcidFlask => SpriteId::HeldAcidFlask,
+        WeaponKind::Teleporter => SpriteId::HeldTeleporter,
+        WeaponKind::Mine => SpriteId::HeldMine,
+        WeaponKind::RockWall => SpriteId::HeldRockWall,
+        WeaponKind::Fist => SpriteId::HeldFist,
+        WeaponKind::Grapple => SpriteId::HeldGrapple,
+        WeaponKind::TimePill => SpriteId::HeldTimePill,
+        WeaponKind::AtomicBomb => SpriteId::HeldAtomicBomb,
+        WeaponKind::XRay => SpriteId::HeldXray,
+        WeaponKind::Clone => SpriteId::HeldClone,
+        WeaponKind::FragGrenade => SpriteId::HeldFragGrenade,
+        WeaponKind::Bubble => SpriteId::HeldBubble,
+    }
+}
+
 fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
     match weapon {
         WeaponKind::Rocket => SpriteId::WeaponRocket,
@@ -486,6 +512,15 @@ mod tests {
             projectile_sprite(WeaponKind::Rifle, Load::Bullet),
             SpriteId::ProjBullet
         );
+    }
+
+    #[test]
+    fn every_weapon_has_a_held_sprite() {
+        for kind in WeaponKind::ALL {
+            let card = card_sprite(kind).name();
+            let held = held_sprite(kind).name();
+            assert_eq!(held.strip_prefix("held_"), card.strip_prefix("card_"));
+        }
     }
 
     #[test]

@@ -1,145 +1,249 @@
-sprite weapon_rocket 9 4 1
-kkkkkkkkk
-knGGyGGmk
-koHHzHHnk
-kkkkkkkkk
+sprite weapon_rocket 18 8 1
+.kkk.........kkkk.
+kmnokkkkkkkkkmnnok
+kmnokwbbbyybkmnjok
+kmnokGGGGyyGkmnjok
+kmnokGGGGyyGkmnjok
+kmnokHHHHyzHkmnjok
+kmnokkkkkkkkkmnnok
+.kkk.........kkkk.
 
-sprite weapon_rifle 9 3 1
-.kkkkkk..
-kppqnmkkk
-kkk.kk...
+sprite weapon_rifle 18 6 1
+..................
+.kkkkkkkkukkkkkki.
+kccckmwwmkmmmmmmmk
+kpppknnnkkoooooook
+kqqqkookiikkkkkkk.
+kqqqkkkkkkk.......
 
-sprite weapon_grenade 4 4 1
-.kmk
-kbGk
-kGHk
-.kk.
+sprite weapon_grenade 8 8 1
+.kmwmmk.
+.knnnnm.
+.koooom.
+kbkkkkmk
+kbGGHGmk
+kGHHHHHk
+.kGHHHk.
+..kHHk..
 
-sprite weapon_fist 5 4 1
-.kkk.
-kwzlk
-kwltk
-.kkk.
+sprite weapon_fist 10 8 1
+....kkkk..
+.kkkyyyyk.
+kwkywwzzzk
+kwkykkkllk
+kwkkyyzklk
+kwkkzzlklk
+.kkkklklk.
+....kkkk..
 
-sprite weapon_dynamite 3 6 1
-e..
-.e.
-kkk
-klk
-ktk
-kkk
-
-sprite weapon_drill 7 4 1
-kkkkk..
-kyyzkmk
-kzzzkk.
-.kqk...
-
-sprite weapon_mine 6 3 1
-..kt..
-knmmok
-kkkkkk
-
-sprite weapon_radio 4 6 1
-..k.
-..k.
-kkkk
-kHyk
-kHok
-kkkk
-
-sprite weapon_sand_bomb 5 5 1
-.kqk.
-.kdk.
-ksdek
-kdeek
-.kkk.
-
-sprite weapon_water_bomb 5 5 1
-.kkk.
-kwuvk
-kuvxk
-.kxk.
-..k..
-
-sprite weapon_teleporter 5 5 1
-.kkk.
-knunk
-kuwuk
-knunk
-.kkk.
-
-sprite weapon_lava_cocktail 4 6 1
-.pk.
-.kk.
-kyzk
-kzlk
-kltk
-.kk.
-
-sprite weapon_acid_flask 4 6 1
-.qk.
-.mk.
-kbGk
-kbGk
-kGHk
-.kk.
-
-sprite weapon_rock_wall 6 5 1
-kkkkkk
-kghigk
-kiiiik
-kgighk
-kkkkkk
-
-sprite weapon_grapple 7 5 1
-...kkkm
-...kmk.
-pqpmmmm
-...knk.
-...kkkn
-
-sprite weapon_time_pill 6 4 1
-.kkkk.
-kuuyyk
-kvvzzk
+sprite weapon_dynamite 6 12 1
+....k.
+...kek
+...kek
+.kkek.
+kssksk
+kcwltk
+kclltk
+keeeek
+kclltk
+kclltk
+kclltk
 .kkkk.
 
-sprite weapon_atomic_bomb 5 8 1
-k.k.k
-kkkkk
-.kik.
-kmnok
-kyyzk
-kmnok
-knook
-.kkk.
+sprite weapon_drill 14 8 1
+.kkkkkk.......
+kywwyyykkkk...
+kzwzzzkmkmokk.
+kzzzzzkmknmonk
+krrrrrkmkonkk.
+.kkkkkkkkkk...
+.khjk.........
+..kk..........
 
-sprite weapon_xray 9 4 1
-......kkk
-kkkkkkkwk
-kghhiikuk
-kkkkkkkkk
+sprite weapon_mine 12 6 1
+...kkttkk...
+.kkgkttkhkk.
+kmkghkkhikmk
+knykkyykkynk
+knnkiiiiknnk
+koookkkkoook
 
-sprite weapon_clone 5 6 1
-.kkk.
-kGGGk
-kwGwk
-kGGHk
-.kHk.
-.kkk.
+sprite weapon_radio 8 12 1
+..k.....
+.kmk....
+.kmk....
+.kmk....
+.kkkkkk.
+kmmmmmmk
+knbbnwnk
+knnnnnnk
+knknknnk
+koooolok
+kooooook
+.kkkkkk.
 
-sprite weapon_frag_grenade 5 5 1
-.kmky
-kGkHk
-kkkkk
-kHkHk
-.kkk.
+sprite weapon_sand_bomb 10 10 1
+..kskkdk..
+...ksdk...
+..kqqqqk..
+.ksskkdBk.
+ksBssfdddk
+ksssddddfk
+ksdBfddeek
+kddddeefek
+.kdfeeeek.
+..kkeekk..
 
-sprite weapon_bubble 6 6 1
-.kkkk.
-kwwuvk
-kwuuvk
-kuuvvk
-kvvvxk
-.kkkk.
+sprite weapon_water_bomb 10 10 1
+..kkkkkk..
+.kuuuuuvk.
+.kuwwvvvk.
+kuuuvvvvvk
+kuuvvvvxxk
+kuuvvvuxxk
+kvvuvxxxxk
+.kvvkkxxk.
+..kkvxkk..
+...kxkxk..
+
+sprite weapon_teleporter 10 10 1
+..........
+.kkkuukkk.
+kmmkkkkmmk
+knkwwwuknk
+knkwwuxknk
+kkwwuxvvkk
+knkuuvvknk
+koyuvvvlok
+kookkkkook
+.kkkkkkkk.
+
+sprite weapon_lava_cocktail 8 12 1
+.....l..
+..kkkz..
+.kwuzwz.
+.kwuzyz.
+.kwuvk..
+.kkkkk..
+.kwwwuk.
+.kwyyyk.
+.kyzzlk.
+.kzzwlk.
+..kkkk..
+........
+
+sprite weapon_acid_flask 8 12 1
+...kk...
+..kcck..
+...kk...
+..kwnk..
+..kkkk..
+.kwmmnk.
+.kbbGGk.
+kbbGGGHk
+kbGwGHHk
+kGGGHHHk
+.kGHHHk.
+..kkkk..
+
+sprite weapon_rock_wall 12 10 1
+.kkkkkkkkkk.
+kjggggggjggk
+kjwhhghhjwhk
+kjhhihhhjhhi
+kjiiiiiijiik
+kgggjggggggk
+khhhjwhhghhk
+khhhjhhihhhk
+kiiijiiiiiik
+.kkkkkkkkkk.
+
+sprite weapon_grapple 14 10 1
+............k.
+...........kmk
+.kkkkkkkk.kmkn
+kmwwmmywmkmkkk
+knnnnnynkmmmmw
+koooooyooknkkk
+.kkkkkkkk.knko
+..kcqk.....knk
+..kcqk......k.
+...kk.........
+
+sprite weapon_time_pill 12 8 1
+..kkkkkkkk..
+.kyyyyuuuuk.
+kywywyuwwuuk
+kyyyyyvvvvvk
+kyyyyyvvvvvk
+kzzzzzxxxxxk
+.kzzzzxxxxk.
+..kkkkkkkk..
+
+sprite weapon_atomic_bomb 10 16 1
+..kkkkk...
+.kkkmkkk..
+.kmkkkkk..
+.kkkkkkk..
+.kkggggk..
+.kgggghhk.
+.kgwwhhhk.
+kgggghhhhk
+kykkyykkyk
+kkkyykkyyk
+kghhhhiiik
+khhhhiiiik
+.khhlliik.
+.khhiiiik.
+..kiiiik..
+...kkkk...
+
+sprite weapon_xray 18 8 1
+.........kk.k.kk..
+.lkkkkkkkyrkykwwk.
+kmwwmmmwkyrkkwwuuk
+knnunbnnkyrkkwuuvk
+koooooookyrkkuuvvk
+.kkkkkkkkyrkykvvk.
+..kctk...kk.k.kk..
+...kk.............
+
+sprite weapon_clone 10 12 1
+..kkkkkk..
+.kkkkkkkk.
+kwwkkkkwwk
+kukbbbGkuk
+kkbwbHGGkk
+kkbbGHGHkk
+kkGHGHHHkk
+kukGGHHkuk
+kvvkHHkvvk
+kkkkkkkkkk
+kmmmmmmmmk
+.kkkkkkkk.
+
+sprite weapon_frag_grenade 10 10 1
+..kyyyyyk.
+..kzzzzzm.
+.kkrrrrrm.
+.kGkkkkkm.
+kGGGkHHHmk
+kGkkkkkkik
+kGHHkbiiik
+.kHHkiiik.
+.kHHkiiik.
+..kkiikk..
+
+sprite weapon_bubble 12 12 1
+...kkkkkk...
+..kuuuuuuk..
+.kuuwkukuuk.
+kuuwkukukvvk
+kuuwuk.kukvk
+kukuk...kuvk
+kuuk...kuxvk
+kukuk.kuxxvk
+kuukukuwxvvk
+.kvvkxxxvvk.
+..kvvvvvvk..
+...kkkkkk...
