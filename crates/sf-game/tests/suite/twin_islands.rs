@@ -15,6 +15,7 @@ const GAME_SEEDS: std::ops::RangeInclusive<u64> = 1..=4;
 const MIN_LAND: i32 = 40;
 const DECK_SCAN: i32 = 14;
 const DECK_END: i32 = 4;
+const CABLE_ROWS: (i32, i32) = (40, 24);
 const WALK_LIMIT: u32 = 6000;
 const STUCK_TICKS: u32 = 30;
 const STAND_TICKS: u32 = 300;
@@ -185,6 +186,13 @@ fn wood_cells(world: &World) -> u32 {
 #[test]
 fn the_great_bridge_stands_still() {
     each_map(true, |size, seed, world| {
+        let level = sea_level(world.height());
+        let middle = world.width() / 2;
+        assert!(
+            (level - CABLE_ROWS.0..level - CABLE_ROWS.1)
+                .any(|y| world.material(middle, y) == Material::Wood),
+            "{size:?} {seed}: no cable"
+        );
         let mut moving = world.clone();
         let before = wood_cells(&moving);
         assert_eq!(moving.prune_floating_clusters(), 0, "{size:?} {seed}");
