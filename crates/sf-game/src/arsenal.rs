@@ -4,6 +4,7 @@ use crate::tuning::{
     FIST_REACH, LAUNCH_OFFSET, RIFLE_RANGE, UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS, XRAY_RANGE,
 };
 use crate::unit::Unit;
+use crate::vehicle::Vehicle;
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::World;
@@ -15,12 +16,26 @@ pub fn rifle_ray(
     from: IVec2,
     dir: FxVec2,
 ) -> Option<IVec2> {
+    rifle_ray_among(world, units, &[], shooter, from, dir)
+}
+
+pub(crate) fn rifle_ray_among(
+    world: &World,
+    units: &[Unit],
+    vehicles: &[Vehicle],
+    shooter: u8,
+    from: IVec2,
+    dir: FxVec2,
+) -> Option<IVec2> {
     let end = (FxVec2::from_ints(from.x, from.y) + dir.scale(Fx::from_int(RIFLE_RANGE))).floor();
     for cell in line_walk(from, end) {
         if !world.in_bounds(cell.x, cell.y) {
             return None;
         }
-        if world.is_blocking(cell.x, cell.y) || inside_other_unit(units, shooter, cell) {
+        if world.is_blocking(cell.x, cell.y)
+            || inside_other_unit(units, shooter, cell)
+            || inside_vehicle(vehicles, from, cell)
+        {
             return Some(cell);
         }
     }
@@ -31,6 +46,13 @@ fn inside_other_unit(units: &[Unit], shooter: u8, cell: IVec2) -> bool {
     units.iter().any(|unit| {
         unit.alive && unit.exposed() && unit.id != shooter && unit.rect().contains(cell.x, cell.y)
     })
+}
+
+fn inside_vehicle(vehicles: &[Vehicle], from: IVec2, cell: IVec2) -> bool {
+    vehicles
+        .iter()
+        .map(Vehicle::rect)
+        .any(|rect| !rect.contains(from.x, from.y) && rect.contains(cell.x, cell.y))
 }
 
 pub fn xray_targets(units: &[Unit], shooter: u8, from: IVec2, to: IVec2) -> Vec<usize> {
@@ -58,13 +80,17 @@ pub fn xray_end(world: &World, from: IVec2, dir: FxVec2) -> IVec2 {
         .unwrap_or(from)
 }
 
-pub fn fist_targets(units: &[Unit], puncher: &Unit) -> Vec<usize> {
+pub(crate) fn fist_reach(puncher: &Unit) -> IRect {
     let sign = puncher.facing.sign();
     let center = puncher.center();
     let near = center.x + sign;
     let far = center.x + sign * FIST_REACH;
     let rect = puncher.rect();
-    let reach = IRect::new(near.min(far), rect.min_y, near.max(far), rect.max_y);
+    IRect::new(near.min(far), rect.min_y, near.max(far), rect.max_y)
+}
+
+pub fn fist_targets(units: &[Unit], puncher: &Unit) -> Vec<usize> {
+    let reach = fist_reach(puncher);
     units
         .iter()
         .enumerate()

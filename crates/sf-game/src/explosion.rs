@@ -11,6 +11,15 @@ pub struct ExplosionOutcome {
     pub blocked: Vec<u8>,
 }
 
+pub(crate) fn falloff(distance: Fx, radius: i32, damage: i32) -> Option<(Fx, i32)> {
+    let influence = Fx::from_int(radius.saturating_add(EXPLOSION_FALLOFF_MARGIN));
+    if distance >= influence {
+        return None;
+    }
+    let factor = (influence - distance) / influence;
+    Some((factor, (Fx::from_int(damage) * factor).round()))
+}
+
 pub fn damage_units(
     units: &mut [Unit],
     at: IVec2,
@@ -20,16 +29,13 @@ pub fn damage_units(
     by: Option<u8>,
 ) -> ExplosionOutcome {
     let mut outcome = ExplosionOutcome::default();
-    let influence = Fx::from_int(radius.saturating_add(EXPLOSION_FALLOFF_MARGIN));
     for unit in units.iter_mut().filter(|unit| unit.alive && unit.exposed()) {
         let center = unit.center();
         let offset = FxVec2::from_ints(center.x - at.x, center.y - at.y);
         let distance = offset.length();
-        if distance >= influence {
+        let Some((factor, dealt)) = falloff(distance, radius, damage) else {
             continue;
-        }
-        let factor = (influence - distance) / influence;
-        let dealt = (Fx::from_int(damage) * factor).round();
+        };
         if unit.shielded {
             if dealt > 0 || knockback > Fx::ZERO {
                 outcome.blocked.push(unit.id);

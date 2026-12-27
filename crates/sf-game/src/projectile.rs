@@ -4,6 +4,7 @@ use crate::tuning::{
     REST_SPEED, SHARD_GRACE_TICKS, SHELL_GRAVITY, SHELL_SPEED, WIND_ACCEL_PER_UNIT,
 };
 use crate::unit::Unit;
+use crate::vehicle::Vehicle;
 use crate::weapon::{Behavior, WeaponKind};
 use serde::{Deserialize, Serialize};
 use sf_core::{Fx, FxVec2, IVec2};
@@ -41,6 +42,16 @@ pub fn step_projectile(
     units: &[Unit],
     wind: i32,
 ) -> ProjectileStep {
+    step_projectile_among(projectile, world, units, &[], wind)
+}
+
+pub(crate) fn step_projectile_among(
+    projectile: &mut Projectile,
+    world: &World,
+    units: &[Unit],
+    vehicles: &[Vehicle],
+    wind: i32,
+) -> ProjectileStep {
     projectile.age += 1;
     if projectile.age > PROJECTILE_MAX_TICKS {
         return ProjectileStep::Lost;
@@ -71,7 +82,8 @@ pub fn step_projectile(
             }
             if cell.y >= 0
                 && !is_harmless(projectile)
-                && hits_anything(projectile, world, units, cell)
+                && (hits_anything(projectile, world, units, cell)
+                    || hits_vehicle(projectile, units, vehicles, cell))
             {
                 return ProjectileStep::Impact(cell);
             }
@@ -141,4 +153,20 @@ fn hits_anything(projectile: &Projectile, world: &World, units: &[Unit], cell: I
                 && unit.rect().contains(cell.x, cell.y)
                 && (unit.id != projectile.owner || projectile.age > OWNER_GRACE_TICKS)
         })
+}
+
+fn hits_vehicle(
+    projectile: &Projectile,
+    units: &[Unit],
+    vehicles: &[Vehicle],
+    cell: IVec2,
+) -> bool {
+    let owner = units.iter().find(|unit| unit.id == projectile.owner);
+    let fresh = projectile.age <= OWNER_GRACE_TICKS;
+    vehicles.iter().any(|vehicle| {
+        let rect = vehicle.rect();
+        let launched_from = vehicle.driver == Some(projectile.owner)
+            || owner.is_some_and(|unit| !unit.rect().intersect(&rect).is_empty());
+        rect.contains(cell.x, cell.y) && !(fresh && launched_from)
+    })
 }

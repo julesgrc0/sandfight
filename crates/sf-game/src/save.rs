@@ -237,10 +237,12 @@ impl Game {
                     .is_none_or(|at| (flyover.started..=self.tick).contains(&at))
                 && flyover.cargo.iter().all(|item| match *item {
                     Cargo::Unit(id) => usize::from(id) < self.units.len(),
-                    Cargo::Crate { x, .. }
-                    | Cargo::Missile { x }
-                    | Cargo::Atomic { x }
-                    | Cargo::Vehicle { x, .. } => columns.contains(&x),
+                    Cargo::Crate { x, .. } | Cargo::Missile { x } | Cargo::Atomic { x } => {
+                        columns.contains(&x)
+                    }
+                    Cargo::Vehicle { kind, x } => {
+                        (0..=self.world.width() - kind.size().0).contains(&x)
+                    }
                 })
         })
     }
@@ -594,10 +596,12 @@ mod tests {
     use crate::flyover::{Cargo, FlyoverKind};
     use crate::objects::CrateKind;
     use crate::projectile::{Load, Projectile};
-    use crate::tuning::{CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS};
+    use crate::tuning::{
+        CLONE_MAX_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, VEHICLE_HP,
+    };
     use crate::{
         Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
-        Unit, Walker, WeaponKind,
+        Unit, Vehicle, VehicleKind, Walker, WeaponKind,
     };
     use sf_core::{Fx, IVec2};
     use sf_sim::World;
@@ -617,6 +621,69 @@ mod tests {
 
     fn assert_corrupt(game: &Game) {
         assert_eq!(Game::load(&game.save()).err(), Some(LoadError::Corrupt));
+    }
+
+    fn parked_game() -> Game {
+        let mut game = manned_game();
+        for x in [100, 200] {
+            game.spawn_vehicle(VehicleKind::Tank, IVec2 { x, y: 100 });
+        }
+        game.units[0].motion = Motion::Driving;
+        game.vehicles[0].driver = Some(0);
+        game
+    }
+
+    #[test]
+    fn load_rejects_broken_vehicles() {
+        let changes: [fn(&mut Game); 16] = [
+            |game| game.vehicles[0].driver = Some(unknown_unit(game)),
+            |game| game.units[0].alive = false,
+            |game| game.vehicles[1].driver = Some(0),
+            |game| game.units[1].motion = Motion::Driving,
+            |game| game.vehicles[0].driver = None,
+            |game| game.vehicles[1].pos.x = Fx::from_int(-1),
+            |game| game.vehicles[1].pos.x = Fx::from_raw(i32::MAX),
+            |game| game.vehicles[1].pos.y = Fx::from_int(game.world.height()),
+            |game| game.vehicles[1].aim_degrees = i32::MAX,
+            |game| game.vehicles[1].under = vec![unknown_unit(game)],
+            |game| game.vehicles[1].under = vec![1, 1],
+            |game| game.vehicles[1].hp = VEHICLE_HP + 1,
+            |game| game.vehicles[1].hp = -1,
+            |game| game.vehicles[1].vel.y = Fx::from_raw(i32::MAX),
+            |game| game.vehicles[1].id = game.vehicles[0].id,
+            |game| {
+                let extra = game.vehicles[1].clone();
+                for id in [7, 8] {
+                    game.vehicles.push(Vehicle {
+                        id,
+                        ..extra.clone()
+                    });
+                }
+            },
+        ];
+        let game = parked_game();
+        assert!(Game::load(&game.save()).is_ok());
+        for change in changes {
+            let mut changed = game.clone();
+            change(&mut changed);
+            assert_corrupt(&changed);
+        }
+    }
+
+    #[test]
+    fn load_rejects_a_hauler_heading_off_the_map() {
+        let mut game = manned_game();
+        let kind = VehicleKind::Tank;
+        game.launch_flyover(
+            FlyoverKind::Hauler,
+            true,
+            vec![Cargo::Vehicle { kind, x: 50 }],
+        );
+        assert!(Game::load(&game.save()).is_ok());
+        for x in [-1, game.world.width() - 10, i32::MAX] {
+            game.flyovers[0].cargo = vec![Cargo::Vehicle { kind, x }];
+            assert_corrupt(&game);
+        }
     }
 
     #[test]

@@ -213,7 +213,10 @@ impl Game {
                 Some(fuse) => mine.fuse = Some(fuse - 1),
                 None => {
                     mine.arm_ticks = mine.arm_ticks.saturating_sub(1);
-                    if mine.arm_ticks == 0 && self.unit_near(mine.pos) {
+                    if mine.arm_ticks == 0
+                        && (self.unit_near(mine.pos)
+                            || self.vehicle_near(mine.pos, MINE_TRIGGER_RADIUS))
+                    {
                         mine.fuse = Some(MINE_FUSE_TICKS);
                         self.events.push(GameEvent::MineTriggered {
                             x: mine.pos.x,

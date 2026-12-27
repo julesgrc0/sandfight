@@ -2,14 +2,17 @@ pub(crate) mod tank;
 mod topple;
 
 use crate::event::GameEvent;
+use crate::explosion::falloff;
 use crate::flyover::{Cargo, FlyoverKind};
 use crate::game::{Game, Phase};
 use crate::input::Buttons;
 use crate::tuning::{
-    BARREL_LENGTH, EJECT_VELOCITY, GRAVITY, HELICOPTER_HEIGHT, HELICOPTER_WIDTH, LIQUID_FALL_SPEED,
-    MAX_FALL_SPEED, MAX_VEHICLES, PARACHUTE_FALL_SPEED, TANK_AIM_MAX, TANK_AIM_MIN, TANK_HEIGHT,
-    TANK_WIDTH, TURRET_ROW, UNIT_HEIGHT, UNIT_WIDTH, VEHICLE_DROP_ODDS, VEHICLE_HP,
-    VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES,
+    BARREL_LENGTH, EJECT_VELOCITY, GRAVITY, HAZARD_INTERVAL_TICKS, HELICOPTER_HEIGHT,
+    HELICOPTER_WIDTH, LIQUID_FALL_SPEED, MAX_FALL_SPEED, MAX_VEHICLES, PARACHUTE_FALL_SPEED,
+    TANK_AIM_MAX, TANK_AIM_MIN, TANK_HEIGHT, TANK_WIDTH, TURRET_ROW, UNIT_HEIGHT, UNIT_WIDTH,
+    VEHICLE_CORROSION_DAMAGE, VEHICLE_DROP_ODDS, VEHICLE_DROWN_DAMAGE, VEHICLE_HP,
+    VEHICLE_MAX_SPEED, VEHICLE_REACH, VERTICAL_DEGREES, WRECK_DAMAGE, WRECK_KNOCKBACK,
+    WRECK_RADIUS,
 };
 use crate::unit::{Facing, Motion};
 use serde::{Deserialize, Serialize};
@@ -95,6 +98,12 @@ fn gap(a: IRect, b: IRect) -> i32 {
     let across = (b.min_x - a.max_x).max(a.min_x - b.max_x);
     let down = (b.min_y - a.max_y).max(a.min_y - b.max_y);
     across.max(down).max(0)
+}
+
+fn hull_distance(rect: IRect, at: IVec2) -> Fx {
+    let x = at.x.clamp(rect.min_x, rect.max_x);
+    let y = at.y.clamp(rect.min_y, rect.max_y);
+    FxVec2::from_ints(x - at.x, y - at.y).length()
 }
 
 fn seat(vehicle: &Vehicle) -> IVec2 {
@@ -428,9 +437,88 @@ impl Game {
             }
             let rolled = steered && self.vehicles[index].pos.floor() != from;
             self.run_over(index, rolled);
+            self.corrode(index);
         }
         self.seat_drivers();
         self.collect_crates_aboard();
+    }
+
+    pub(crate) fn vehicle_near(&self, at: IVec2, radius: i32) -> bool {
+        self.vehicles.iter().any(|vehicle| {
+            vehicle.driver.is_some() && hull_distance(vehicle.rect(), at) <= Fx::from_int(radius)
+        })
+    }
+
+    pub(crate) fn hurt_vehicles(&mut self, at: IVec2, radius: i32, damage: i32) {
+        for index in 0..self.vehicles.len() {
+            let distance = hull_distance(self.vehicles[index].rect(), at);
+            if let Some((_, dealt)) = falloff(distance, radius, damage) {
+                self.damage_vehicle(index, dealt);
+            }
+        }
+    }
+
+    pub(crate) fn strike_vehicles(&mut self, amount: i32, hit: impl Fn(IRect) -> bool) {
+        for index in 0..self.vehicles.len() {
+            if hit(self.vehicles[index].rect()) {
+                self.damage_vehicle(index, amount);
+            }
+        }
+    }
+
+    fn damage_vehicle(&mut self, index: usize, amount: i32) {
+        let vehicle = &mut self.vehicles[index];
+        if amount <= 0 || vehicle.hp <= 0 {
+            return;
+        }
+        vehicle.hp = vehicle.hp.saturating_sub(amount).max(0);
+        self.events.push(GameEvent::VehicleDamaged {
+            vehicle: vehicle.id,
+            amount,
+        });
+    }
+
+    fn corrode(&mut self, index: usize) {
+        if !self.tick.is_multiple_of(u64::from(HAZARD_INTERVAL_TICKS)) {
+            return;
+        }
+        let rect = self.vehicles[index].rect();
+        if flooded(&self.world, rect) {
+            self.damage_vehicle(index, VEHICLE_DROWN_DAMAGE);
+        }
+        let caustic = self.world.count_in_rect(rect.expand(1), |material| {
+            matches!(material, Material::Lava | Material::Acid)
+        });
+        if caustic > 0 {
+            self.damage_vehicle(index, VEHICLE_CORROSION_DAMAGE);
+        }
+    }
+
+    pub(crate) fn wreck_vehicles(&mut self) {
+        while let Some(index) = self.vehicles.iter().position(|vehicle| vehicle.hp <= 0) {
+            let spot = seat(&self.vehicles[index]);
+            let vehicle = self.vehicles.remove(index);
+            let center = vehicle.center();
+            if let Some(unit) = vehicle.driver.map(usize::from) {
+                self.step_out(unit, spot, FxVec2::ZERO);
+                self.events.push(GameEvent::UnitEjected {
+                    vehicle: vehicle.id,
+                    unit: self.units[unit].id,
+                });
+            }
+            self.events.push(GameEvent::VehicleDestroyed {
+                vehicle: vehicle.id,
+                x: center.x,
+                y: center.y,
+            });
+            self.explode_at(
+                center,
+                WRECK_RADIUS,
+                WRECK_DAMAGE,
+                WRECK_KNOCKBACK,
+                self.active_unit,
+            );
+        }
     }
 
     fn steered(&self, vehicle: &Vehicle) -> bool {

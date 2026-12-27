@@ -1,10 +1,10 @@
 use crate::support::turns::{bot_input, bots_of};
 use crate::support::{calm_settings, fill, flat_map, held, idle, step_until, to_phase};
-use sf_core::{IRect, IVec2};
+use sf_core::{IRect, IVec2, Rng};
 use sf_game::tuning::MAX_VEHICLES;
 use sf_game::{
-    BotLevel, Buttons, Command, CrateKind, CrateRate, Game, GameEvent, GameSettings, Motion, Phase,
-    TickInput, TimeStage, Unit, VehicleKind, VehicleMotion, WeaponKind,
+    BotLevel, Buttons, Command, CrateKind, CrateRate, DevCommand, Game, GameEvent, GameSettings,
+    Motion, Phase, TickInput, TimeStage, Unit, VehicleKind, VehicleMotion, WeaponKind,
 };
 use sf_sim::{Material, World};
 
@@ -640,4 +640,240 @@ fn the_barrel_stays_within_its_range() {
     assert_eq!(vehicle(&game, id).aim_degrees, 70);
     drive(&mut game, Buttons::DOWN, 200);
     assert_eq!(vehicle(&game, id).aim_degrees, -10);
+}
+
+fn blast(game: &mut Game, at: IVec2, radius: i32) -> Vec<GameEvent> {
+    game.apply_dev(DevCommand::Explode { at, radius });
+    rest(game, 1)
+}
+
+fn destroyed(events: &[GameEvent]) -> usize {
+    events
+        .iter()
+        .filter(|event| matches!(event, GameEvent::VehicleDestroyed { .. }))
+        .count()
+}
+
+#[test]
+fn the_driver_is_safe_until_the_wreck() {
+    let (mut game, id) = boarded(VehicleKind::Tank);
+    let hp = game.settings().unit_hp;
+    let center = vehicle(&game, id).center();
+    let events = blast(&mut game, center, 10);
+    assert!(events.contains(&GameEvent::VehicleDamaged {
+        vehicle: id,
+        amount: 30
+    }));
+    assert_eq!(vehicle(&game, id).hp, 90);
+    assert_eq!(unit_of(&game, 0).hp, hp);
+    assert_eq!(unit_of(&game, 0).motion, Motion::Driving);
+    let events = blast(&mut game, center, 40);
+    assert_eq!(destroyed(&events), 1);
+    assert!(events.contains(&GameEvent::UnitEjected {
+        vehicle: id,
+        unit: 0
+    }));
+    assert!(game.vehicles().is_empty());
+    assert_ne!(unit_of(&game, 0).motion, Motion::Driving);
+    assert_eq!(unit_of(&game, 0).hp, hp - 30);
+    assert!(Game::load(&game.save()).is_ok());
+    assert!(step_until(&mut game, 5000, |game| game.phase() == Phase::Action));
+}
+
+#[test]
+fn a_driver_who_dies_in_the_wreck_ends_the_turn() {
+    let mut settings = vehicle_settings();
+    settings.unit_hp = 20;
+    settings.units_per_player = 2;
+    settings.vehicles = false;
+    let spawns = [200, 330, 360, 390].map(|x| IVec2 { x, y: 0 });
+    let mut game = Game::with_spawns(settings, 2, &flat_map(), 1, &spawns);
+    to_phase(&mut game, Phase::Action);
+    skip_to_unit(&mut game, 0);
+    let id = parked(&mut game, VehicleKind::Tank, 212);
+    tap(&mut game, Buttons::BACKFLIP);
+    let center = vehicle(&game, id).center();
+    blast(&mut game, center, 40);
+    assert!(!unit_of(&game, 0).alive);
+    assert_eq!(game.phase(), Phase::Resolve);
+    assert!(step_until(&mut game, 5000, |game| game.phase() == Phase::Action));
+    assert_ne!(game.active_unit(), Some(0));
+}
+
+#[test]
+fn weapons_hurt_an_empty_vehicle() {
+    for weapon in [
+        WeaponKind::Rifle,
+        WeaponKind::Fist,
+        WeaponKind::XRay,
+        WeaponKind::Rocket,
+    ] {
+        let mut game = duel(vehicle_settings(), &flat_map(), [200, 420]);
+        let id = parked(&mut game, VehicleKind::Tank, 207);
+        game.step(&command(Command::SelectWeapon(weapon)));
+        game.step(&held(Buttons::FIRE));
+        let events = rest(&mut game, 30);
+        assert!(vehicle(&game, id).hp < 120, "{weapon:?} {events:?}");
+    }
+}
+
+#[test]
+fn one_wreck_sets_off_the_next() {
+    let ground = map_with(IRect::new(0, 200, 479, 269), Material::Bedrock);
+    let mut game = duel(vehicle_settings(), &ground, [200, 420]);
+    let first = parked(&mut game, VehicleKind::Tank, 260);
+    let second = parked(&mut game, VehicleKind::Tank, 285);
+    let left = vehicle(&game, first).rect();
+    let right = vehicle(&game, second).rect();
+    let beside_first = IVec2 {
+        x: left.min_x - 1,
+        y: left.min_y + 6,
+    };
+    let beside_second = IVec2 {
+        x: right.max_x + 1,
+        y: right.min_y + 6,
+    };
+    for _ in 0..4 {
+        blast(&mut game, beside_first, 10);
+        blast(&mut game, beside_second, 10);
+    }
+    assert_eq!(vehicle(&game, first).hp, 8);
+    assert_eq!(vehicle(&game, second).hp, 8);
+    let events = blast(&mut game, beside_first, 10);
+    assert_eq!(destroyed(&events), 2);
+    assert!(game.vehicles().is_empty());
+}
+
+fn pool(mat: Material) -> World {
+    map_with(IRect::new(260, 200, 400, 260), mat)
+}
+
+#[test]
+fn a_flooded_tank_gives_its_driver_back() {
+    let (mut game, id) = driving_on(&pool(Material::Water));
+    drive(&mut game, Buttons::RIGHT, 300);
+    assert!(vehicle(&game, id).rect().min_y > 220);
+    let stuck = tank_left(&game, id);
+    drive(&mut game, Buttons::LEFT, 30);
+    assert_eq!(tank_left(&game, id), stuck);
+    let hp = vehicle(&game, id).hp;
+    rest(&mut game, 30);
+    assert_eq!(vehicle(&game, id).hp, hp - 4);
+    let events = rest(&mut game, 1200);
+    assert_eq!(destroyed(&events), 1);
+    assert!(game.vehicle_of(0).is_none());
+    assert_ne!(unit_of(&game, 0).motion, Motion::Driving);
+}
+
+#[test]
+fn lava_and_acid_eat_a_vehicle() {
+    for mat in [Material::Lava, Material::Acid] {
+        let mut game = duel(vehicle_settings(), &flat_map(), [200, 420]);
+        let id = parked(&mut game, VehicleKind::Tank, 260);
+        let rect = vehicle(&game, id).rect();
+        game.apply_dev(DevCommand::Pour {
+            at: IVec2 {
+                x: rect.max_x + 3,
+                y: rect.max_y - 2,
+            },
+            radius: 3,
+            lava: mat == Material::Lava,
+        });
+        if mat == Material::Acid {
+            continue;
+        }
+        rest(&mut game, 60);
+        assert!(vehicle(&game, id).hp <= 115, "{}", vehicle(&game, id).hp);
+    }
+    let (mut game, id) = driving_on(&pool(Material::Acid));
+    drive(&mut game, Buttons::RIGHT, 300);
+    let hp = vehicle(&game, id).hp;
+    rest(&mut game, 30);
+    assert_eq!(vehicle(&game, id).hp, hp - 10);
+}
+
+#[test]
+fn a_mine_only_answers_the_manned_vehicle() {
+    for manned in [false, true] {
+        let mut game = duel(vehicle_settings(), &flat_map(), [200, 420]);
+        let id = parked(&mut game, VehicleKind::Tank, 212);
+        if manned {
+            tap(&mut game, Buttons::BACKFLIP);
+        }
+        let rect = vehicle(&game, id).rect();
+        game.place_mine(
+            IVec2 {
+                x: rect.max_x + 3,
+                y: rect.max_y,
+            },
+            1,
+        );
+        let events = rest(&mut game, 200);
+        let triggered = events
+            .iter()
+            .any(|event| matches!(event, GameEvent::MineTriggered { .. }));
+        assert_eq!(triggered, manned);
+        assert_eq!(vehicle(&game, id).hp < 120, manned);
+        assert_eq!(unit_of(&game, 0).hp, game.settings().unit_hp);
+    }
+}
+
+fn random_input(rng: &mut Rng) -> TickInput {
+    let commands = match rng.range_i32(0, 30) {
+        0 => vec![Command::SelectWeapon(
+            WeaponKind::ALL[rng.range_i32(0, WeaponKind::COUNT as i32 - 1) as usize],
+        )],
+        1 => vec![Command::SetTarget(IVec2 {
+            x: rng.range_i32(0, 479),
+            y: rng.range_i32(0, 269),
+        })],
+        _ => Vec::new(),
+    };
+    TickInput {
+        buttons: Buttons::from_bits_truncate(rng.next_u32() as u16),
+        commands,
+    }
+}
+
+#[test]
+fn random_inputs_with_vehicles_never_panic() {
+    for seed in 0..20 {
+        let mut rng = Rng::new(seed);
+        let spawns = [100, 180, 260, 340].map(|x| IVec2 { x, y: 0 });
+        let settings = GameSettings {
+            units_per_player: 2,
+            vehicles: true,
+            ..GameSettings::default()
+        };
+        let mut game = Game::with_spawns(settings, 2, &island_map(), seed, &spawns);
+        let mut buttons = TickInput::default();
+        for tick in 0..4000 {
+            if tick % 8 == 0 {
+                buttons = random_input(&mut rng);
+            }
+            if tick % 200 == 0 {
+                let kind = if rng.range_i32(0, 3) == 0 {
+                    VehicleKind::Helicopter
+                } else {
+                    VehicleKind::Tank
+                };
+                if let Some(unit) = game.active_unit() {
+                    let center = unit_of(&game, unit).center();
+                    game.spawn_vehicle(
+                        kind,
+                        IVec2 {
+                            x: center.x + 6,
+                            y: center.y - 30,
+                        },
+                    );
+                }
+            }
+            game.step(&buttons);
+            buttons.commands.clear();
+            if tick % 500 == 499 {
+                let loaded = Game::load(&game.save()).expect("load");
+                assert_eq!(loaded.checksum(), game.checksum(), "seed {seed}");
+            }
+        }
+    }
 }

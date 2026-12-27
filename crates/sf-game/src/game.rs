@@ -1,5 +1,6 @@
 use crate::arsenal::{
-    fist_targets, rifle_ray, teleport_rect, wall_cells, wall_line, xray_end, xray_targets,
+    fist_reach, fist_targets, rifle_ray_among, teleport_rect, wall_cells, wall_line, xray_end,
+    xray_targets,
 };
 use crate::drill::Drill;
 use crate::event::GameEvent;
@@ -9,7 +10,8 @@ use crate::input::{Buttons, Command, TickInput};
 use crate::map_options::Landform;
 use crate::mapgen;
 use crate::objects::{Mine, SupplyCrate};
-use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
+use crate::path::line_walk;
+use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile_among};
 use crate::rope::Rope;
 use crate::scene::MapScene;
 use crate::season::Season;
@@ -258,6 +260,7 @@ impl Game {
         self.step_seasons_in_turn();
         self.stamp_units();
         self.step_world();
+        self.wreck_vehicles();
         self.drop_broken_holds();
         self.advance_phase();
         self.open_time_split();
@@ -537,9 +540,10 @@ impl Game {
     fn fire_rifle(&mut self, index: usize) {
         let unit = &self.units[index];
         let spec = self.selected_weapon.spec();
-        let hit = rifle_ray(
+        let hit = rifle_ray_among(
             &self.world,
             &self.units,
+            &self.vehicles,
             unit.id,
             unit.center(),
             aim_direction(unit),
@@ -566,6 +570,10 @@ impl Game {
         for target in xray_targets(&self.units, shooter, from, to) {
             self.strike(target, spec.damage, by);
         }
+        let ray: Vec<IVec2> = line_walk(from, to).collect();
+        self.strike_vehicles(spec.damage, |rect| {
+            ray.iter().any(|cell| rect.contains(cell.x, cell.y))
+        });
         self.finish_shot(index, self.selected_weapon);
     }
 
@@ -573,6 +581,8 @@ impl Game {
         let spec = self.selected_weapon.spec();
         let sign = self.units[index].facing.sign();
         let by = Some(self.units[index].id);
+        let reach = fist_reach(&self.units[index]);
+        self.strike_vehicles(spec.damage, |rect| !rect.intersect(&reach).is_empty());
         for target in fist_targets(&self.units, &self.units[index]) {
             if self.strike(target, spec.damage, by) {
                 self.units[target].knock(FxVec2::new(spec.knockback * sign, -FIST_LIFT));
@@ -802,7 +812,13 @@ impl Game {
     fn step_projectiles(&mut self) {
         let flying = std::mem::take(&mut self.projectiles);
         for mut projectile in flying {
-            let outcome = step_projectile(&mut projectile, &self.world, &self.units, self.wind);
+            let outcome = step_projectile_among(
+                &mut projectile,
+                &self.world,
+                &self.units,
+                &self.vehicles,
+                self.wind,
+            );
             match outcome {
                 ProjectileStep::Flying => self.projectiles.push(projectile),
                 ProjectileStep::Lost => self.events.push(GameEvent::ProjectileLost),
@@ -831,6 +847,7 @@ impl Game {
         self.hurt_walkers(at, radius, damage, knockback, by);
         self.world.drain_events();
         self.report_explosion(at, radius, &outcome, by);
+        self.hurt_vehicles(at, radius, damage);
     }
 
     fn detonate(&mut self, projectile: &Projectile, at: IVec2) {
@@ -993,6 +1010,7 @@ impl Game {
             let outcome = damage_units(&mut self.units, at, radius, damage, knockback, by);
             self.hurt_walkers(at, radius, damage, knockback, by);
             self.report_explosion(at, radius, &outcome, by);
+            self.hurt_vehicles(at, radius, damage);
         }
     }
 
