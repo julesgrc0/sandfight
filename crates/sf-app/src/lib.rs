@@ -37,6 +37,7 @@ pub mod general_settings;
 pub mod gfx;
 pub mod graphics;
 pub mod hardware;
+pub mod held;
 pub mod hints;
 pub mod home;
 pub mod hotseat;

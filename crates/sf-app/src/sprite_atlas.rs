@@ -120,9 +120,9 @@ impl Sprite {
         d: &mut impl RaylibDraw,
         rows: i32,
         dest: Rectangle,
-        pivot: Vector2,
-        degrees: f32,
+        (pivot, degrees): (Vector2, f32),
         mirrored: bool,
+        tint: Color,
     ) {
         let width = self.area.w as f32;
         let source = Rectangle::new(
@@ -131,7 +131,7 @@ impl Sprite {
             if mirrored { -width } else { width },
             rows as f32,
         );
-        d.draw_texture_pro(self.page, source, dest, pivot, degrees, Color::WHITE);
+        d.draw_texture_pro(self.page, source, dest, pivot, degrees, tint);
     }
 
     pub fn draw_scaled(&self, d: &mut impl RaylibDraw, at: Vector2, scale: f32, tint: Color) {

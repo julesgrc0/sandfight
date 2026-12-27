@@ -2,7 +2,7 @@ use std::ops::RangeInclusive;
 use std::sync::OnceLock;
 
 use crate::catalog::{Catalog, SpriteId};
-use crate::image::RgbaImage;
+use crate::image::{Rgba, RgbaImage};
 use crate::look::{Look, apply_look, head_top, key_color, recolor};
 use crate::palette::Team;
 use crate::sheet::{SheetSprite, parse_sprites};
@@ -247,6 +247,10 @@ impl Canopy {
 }
 
 impl Skin {
+    pub fn sleeve(self) -> Rgba {
+        key_color(self.outfit.shades()[1])
+    }
+
     pub fn default_for(seat: usize) -> Skin {
         Skin {
             color: Team::ALL[seat % Team::ALL.len()],

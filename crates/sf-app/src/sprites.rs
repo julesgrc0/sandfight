@@ -1,6 +1,7 @@
 use crate::reactions::Mood;
 use sf_assets::SpriteId;
 use sf_core::{Angle, Fx, IVec2};
+use sf_game::tuning::TICKS_PER_SECOND;
 use sf_game::{CrateKind, Facing, Load, Motion, Unit, WeaponKind};
 
 pub const ANIMATION_TICKS: u64 = 8;
@@ -26,6 +27,12 @@ pub struct UnitTracker {
     hurt_until: Vec<u64>,
     moving_until: Vec<u64>,
     last_x: Vec<Option<i32>>,
+    drawn_at: Option<u64>,
+    fired: Option<(u8, u64)>,
+}
+
+fn seconds_since(at: u64, tick: u64, alpha: f32) -> f32 {
+    (tick.saturating_sub(at) as f32 + alpha) / TICKS_PER_SECOND as f32
 }
 
 pub fn animation_frame(tick: u64, frames: usize) -> usize {
@@ -214,6 +221,26 @@ impl UnitTracker {
             self.moving_until.resize(len, 0);
             self.last_x.resize(len, None);
         }
+    }
+
+    pub fn mark_drawn(&mut self, tick: u64) {
+        self.drawn_at = Some(tick);
+        self.fired = None;
+    }
+
+    pub fn mark_fired(&mut self, unit: u8, tick: u64) {
+        self.fired = Some((unit, tick));
+    }
+
+    pub fn since_drawn(&self, tick: u64, alpha: f32) -> f32 {
+        self.drawn_at
+            .map_or(f32::MAX, |at| seconds_since(at, tick, alpha))
+    }
+
+    pub fn since_fired(&self, unit: u8, tick: u64, alpha: f32) -> Option<f32> {
+        self.fired
+            .filter(|&(shooter, _)| shooter == unit)
+            .map(|(_, at)| seconds_since(at, tick, alpha))
     }
 
     pub fn mark_hurt(&mut self, unit: u8, tick: u64) {
@@ -553,6 +580,21 @@ mod tests {
         let cell = crosshair_cell(&up);
         assert!((cell.x - up.center().x).abs() <= 1);
         assert!((cell.y - (up.center().y - 16)).abs() <= 1);
+    }
+
+    #[test]
+    fn tracker_times_the_drawn_and_fired_weapon() {
+        let mut tracker = UnitTracker::new();
+        assert_eq!(tracker.since_drawn(100, 0.0), f32::MAX);
+        assert_eq!(tracker.since_fired(1, 100, 0.0), None);
+        tracker.mark_drawn(100);
+        tracker.mark_fired(1, 130);
+        assert_eq!(tracker.since_drawn(160, 0.0), 1.0);
+        assert_eq!(tracker.since_fired(1, 160, 0.0), Some(0.5));
+        assert_eq!(tracker.since_fired(0, 160, 0.0), None);
+        assert_eq!(tracker.since_drawn(90, 0.0), 0.0);
+        tracker.mark_drawn(200);
+        assert_eq!(tracker.since_fired(1, 200, 0.0), None);
     }
 
     #[test]

@@ -165,6 +165,9 @@ pub enum SpriteId {
     UnitSwim,
     UnitBuoy,
     UnitBuoySwim,
+    UnitHold,
+    UnitThrow,
+    UnitCrouch,
     EmoteBubble,
     EmoteIcon,
     PlaneCargo,
@@ -237,7 +240,7 @@ pub enum SpriteId {
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 150] = [
+    pub const ALL: [SpriteId; 153] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -319,6 +322,9 @@ impl SpriteId {
         SpriteId::UnitSwim,
         SpriteId::UnitBuoy,
         SpriteId::UnitBuoySwim,
+        SpriteId::UnitHold,
+        SpriteId::UnitThrow,
+        SpriteId::UnitCrouch,
         SpriteId::EmoteBubble,
         SpriteId::EmoteIcon,
         SpriteId::PlaneCargo,
@@ -409,6 +415,9 @@ impl SpriteId {
             SpriteId::UnitSwim => "unit_swim",
             SpriteId::UnitBuoy => "unit_buoy",
             SpriteId::UnitBuoySwim => "unit_buoy_swim",
+            SpriteId::UnitHold => "unit_hold",
+            SpriteId::UnitThrow => "unit_throw",
+            SpriteId::UnitCrouch => "unit_crouch",
             SpriteId::EmoteBubble => "emote_bubble",
             SpriteId::EmoteIcon => "emote_icon",
             SpriteId::UnitWalk => "unit_walk",

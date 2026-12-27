@@ -1,0 +1,575 @@
+use crate::aim_guide::power_fraction;
+use crate::sprites::UnitTracker;
+use sf_assets::SpriteId;
+use sf_game::{Facing, Game, Motion, Phase, Unit, WeaponKind};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grip {
+    Shoulder,
+    TwoHands,
+    Throw,
+    Place,
+    Remote,
+    Device,
+    Fist,
+    Drill,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeldInput {
+    pub weapon: WeaponKind,
+    pub aim_degrees: i32,
+    pub facing: Facing,
+    pub charge: f32,
+    pub since_selected: f32,
+    pub since_fired: Option<f32>,
+    pub seconds: f32,
+    pub animated: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct HeldPose {
+    pub body: SpriteId,
+    pub body_frame: usize,
+    pub frame: usize,
+    pub hand: (f32, f32),
+    pub angle: f32,
+    pub kick: (f32, f32),
+    pub visible: bool,
+}
+
+const HALF_WIDTH: f32 = 4.0;
+const STANDING_SHOULDER: (f32, f32) = (3.5, 6.5);
+const CROUCHING_SHOULDER: (f32, f32) = (3.5, 7.5);
+const DRAW_SECONDS: f32 = 0.2;
+const DRAW_DROP_CELLS: f32 = 3.0;
+const FIRE_SECONDS: f32 = 0.15;
+const RETURN_SECONDS: f32 = 0.35;
+const DRAW_BACK_DEGREES: f32 = 60.0;
+const RELEASE_DEGREES: f32 = 30.0;
+const SHOULDER_KICK_CELLS: f32 = 2.0;
+const TWO_HANDS_KICK_CELLS: f32 = 1.5;
+const BREATH_FRAMES_PER_SECOND: f32 = 7.5;
+const IDLE_BLINKS_PER_SECOND: f32 = 2.0;
+const TARGETED_BLINKS_PER_SECOND: f32 = 8.0;
+const BIT_FRAMES_PER_SECOND: f32 = 15.0;
+const READY_FRAME: usize = 1;
+const FIRE_FRAME: usize = 2;
+
+pub fn grip(weapon: WeaponKind) -> Grip {
+    match weapon {
+        WeaponKind::Rocket => Grip::Shoulder,
+        WeaponKind::Rifle | WeaponKind::XRay | WeaponKind::Grapple => Grip::TwoHands,
+        WeaponKind::Grenade
+        | WeaponKind::FragGrenade
+        | WeaponKind::SandBomb
+        | WeaponKind::WaterBomb
+        | WeaponKind::LavaCocktail
+        | WeaponKind::AcidFlask => Grip::Throw,
+        WeaponKind::Dynamite | WeaponKind::Mine | WeaponKind::RockWall => Grip::Place,
+        WeaponKind::Airstrike | WeaponKind::AtomicBomb => Grip::Remote,
+        WeaponKind::Teleporter | WeaponKind::Clone | WeaponKind::Bubble | WeaponKind::TimePill => {
+            Grip::Device
+        }
+        WeaponKind::Fist => Grip::Fist,
+        WeaponKind::Drill => Grip::Drill,
+    }
+}
+
+pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
+    match weapon {
+        WeaponKind::Rocket => (13.0, 10.0),
+        WeaponKind::Grenade
+        | WeaponKind::SandBomb
+        | WeaponKind::WaterBomb
+        | WeaponKind::LavaCocktail
+        | WeaponKind::AcidFlask
+        | WeaponKind::FragGrenade => (6.0, 12.0),
+        WeaponKind::Rifle => (9.0, 9.0),
+        WeaponKind::Dynamite => (5.0, 8.0),
+        WeaponKind::Drill => (7.0, 10.0),
+        WeaponKind::Airstrike | WeaponKind::AtomicBomb => (4.0, 13.0),
+        WeaponKind::Teleporter => (5.0, 10.0),
+        WeaponKind::Mine => (5.0, 6.0),
+        WeaponKind::RockWall => (4.0, 11.0),
+        WeaponKind::Fist => (3.0, 7.0),
+        WeaponKind::Grapple => (6.0, 9.0),
+        WeaponKind::TimePill => (6.0, 10.0),
+        WeaponKind::XRay => (8.0, 10.0),
+        WeaponKind::Clone => (5.0, 12.0),
+        WeaponKind::Bubble => (5.0, 13.0),
+    }
+}
+
+fn joint(grip: Grip) -> (f32, f32) {
+    let (x, y) = match grip {
+        Grip::Place => CROUCHING_SHOULDER,
+        _ => STANDING_SHOULDER,
+    };
+    (x - HALF_WIDTH, y)
+}
+
+pub fn shoulder(grip: Grip, facing: Facing) -> (f32, f32) {
+    let (x, y) = joint(grip);
+    (x * facing.sign() as f32, y)
+}
+
+fn arm(weapon: WeaponKind, struck: bool) -> (f32, f32) {
+    match grip(weapon) {
+        Grip::Shoulder => (1.5, 0.5),
+        Grip::TwoHands => (1.0, 0.5),
+        Grip::Drill => (1.5, 1.0),
+        Grip::Throw => (1.5, -2.0),
+        Grip::Place => (2.0, 0.0),
+        Grip::Remote => (2.0, -1.5),
+        Grip::Device if weapon == WeaponKind::TimePill => (1.5, 0.0),
+        Grip::Device => (2.0, -2.5),
+        Grip::Fist if struck => (3.0, 0.0),
+        Grip::Fist => (-2.0, 0.0),
+    }
+}
+
+fn leaves_the_hand(grip: Grip) -> bool {
+    matches!(grip, Grip::Throw | Grip::Place | Grip::Device)
+}
+
+fn alternating(seconds: f32, frames_per_second: f32) -> usize {
+    (seconds.max(0.0) * frames_per_second) as usize % 2
+}
+
+fn held_frame(grip: Grip, input: &HeldInput, firing: bool) -> usize {
+    if !input.animated {
+        return 0;
+    }
+    if firing {
+        return FIRE_FRAME;
+    }
+    let charged = input.charge > 0.0;
+    match grip {
+        Grip::Remote => {
+            let blinks = if charged {
+                TARGETED_BLINKS_PER_SECOND
+            } else {
+                IDLE_BLINKS_PER_SECOND
+            };
+            alternating(input.seconds, 2.0 * blinks)
+        }
+        Grip::Drill if charged => alternating(input.seconds, BIT_FRAMES_PER_SECOND),
+        Grip::Drill => 0,
+        _ if charged => READY_FRAME,
+        _ => 0,
+    }
+}
+
+fn body(grip: Grip, input: &HeldInput) -> (SpriteId, usize) {
+    let breath = if input.animated {
+        alternating(input.seconds, BREATH_FRAMES_PER_SECOND)
+    } else {
+        0
+    };
+    if let Some(since) = input.since_fired
+        && leaves_the_hand(grip)
+    {
+        let shown = if input.animated { since } else { f32::MAX };
+        return match grip {
+            Grip::Throw if shown < FIRE_SECONDS => (SpriteId::UnitThrow, 1),
+            Grip::Throw if shown < RETURN_SECONDS => (SpriteId::UnitThrow, 2),
+            Grip::Place if shown < RETURN_SECONDS => (SpriteId::UnitCrouch, 0),
+            Grip::Device if shown < FIRE_SECONDS => (SpriteId::UnitHold, breath),
+            _ => (SpriteId::UnitIdle, breath),
+        };
+    }
+    match grip {
+        Grip::Throw => (SpriteId::UnitThrow, 0),
+        Grip::Place => (SpriteId::UnitCrouch, 0),
+        _ => (SpriteId::UnitHold, breath),
+    }
+}
+
+pub fn held_pose(input: &HeldInput) -> HeldPose {
+    let grip = grip(input.weapon);
+    let since_shot = input.since_fired.filter(|_| input.animated);
+    let firing = since_shot.is_some_and(|since| since < FIRE_SECONDS);
+    let aim = input.aim_degrees as f32;
+    let angle = match grip {
+        Grip::Shoulder | Grip::TwoHands | Grip::Drill => -aim,
+        Grip::Throw if firing => RELEASE_DEGREES,
+        Grip::Throw if input.animated => -DRAW_BACK_DEGREES * input.charge.clamp(0.0, 1.0),
+        _ => 0.0,
+    };
+    let struck = grip == Grip::Fist && firing;
+    let (reach_x, reach_y) = arm(input.weapon, struck);
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let pivot = joint(grip);
+    let raised = if input.animated {
+        1.0 - (input.since_selected / DRAW_SECONDS).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let hand = (
+        pivot.0 + reach_x * cos - reach_y * sin,
+        pivot.1 + reach_x * sin + reach_y * cos + raised * DRAW_DROP_CELLS,
+    );
+    let recoil = match (grip, since_shot) {
+        (Grip::Shoulder, Some(since)) if firing => {
+            SHOULDER_KICK_CELLS * (1.0 - since / FIRE_SECONDS)
+        }
+        (Grip::TwoHands, Some(since)) if firing => {
+            TWO_HANDS_KICK_CELLS * (1.0 - since / FIRE_SECONDS)
+        }
+        _ => 0.0,
+    };
+    let kick = if recoil > 0.0 {
+        (-recoil * cos, -recoil * sin)
+    } else {
+        (0.0, 0.0)
+    };
+    let visible = !(leaves_the_hand(grip) && input.since_fired.is_some() && !firing);
+    let sign = input.facing.sign() as f32;
+    let (body, body_frame) = body(grip, input);
+    HeldPose {
+        body,
+        body_frame,
+        frame: held_frame(grip, input, firing),
+        hand: (hand.0 * sign, hand.1),
+        angle: angle * sign,
+        kick: (kick.0 * sign, kick.1),
+        visible,
+    }
+}
+
+pub fn carried_weapon(game: &Game, unit: &Unit, floating: bool) -> Option<WeaponKind> {
+    let turn = matches!(
+        game.phase(),
+        Phase::TurnIntro | Phase::Action | Phase::Retreat
+    );
+    if !turn || !unit.alive || floating || game.active_unit() != Some(unit.id) {
+        return None;
+    }
+    match unit.motion {
+        Motion::Parachute | Motion::Aboard | Motion::Driving => None,
+        Motion::Drilling => Some(WeaponKind::Drill),
+        Motion::Grounded | Motion::Airborne | Motion::Climbing | Motion::Roped => {
+            Some(game.selected_weapon())
+        }
+    }
+}
+
+pub struct Moment<'a> {
+    pub tracker: &'a UnitTracker,
+    pub alpha: f32,
+    pub seconds: f32,
+    pub animated: bool,
+}
+
+pub fn held_input(game: &Game, unit: &Unit, weapon: WeaponKind, moment: &Moment) -> HeldInput {
+    let tick = game.tick();
+    let charge = match grip(weapon) {
+        Grip::Remote if game.target().is_some() => 1.0,
+        Grip::Drill if unit.motion == Motion::Drilling => 1.0,
+        Grip::Remote | Grip::Drill => 0.0,
+        _ if game.charging() => power_fraction(game.power()),
+        _ => 0.0,
+    };
+    let unrecorded = (game.phase() == Phase::Retreat).then_some(f32::MAX);
+    HeldInput {
+        weapon,
+        aim_degrees: unit.aim_degrees,
+        facing: unit.facing,
+        charge,
+        since_selected: moment.tracker.since_drawn(tick, moment.alpha),
+        since_fired: moment
+            .tracker
+            .since_fired(unit.id, tick, moment.alpha)
+            .or(unrecorded),
+        seconds: moment.seconds,
+        animated: moment.animated,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_game::game_in_action;
+
+    fn input(weapon: WeaponKind) -> HeldInput {
+        HeldInput {
+            weapon,
+            aim_degrees: 0,
+            facing: Facing::Right,
+            charge: 0.0,
+            since_selected: 10.0,
+            since_fired: None,
+            seconds: 0.0,
+            animated: true,
+        }
+    }
+
+    fn fired(weapon: WeaponKind, since: f32) -> HeldInput {
+        HeldInput {
+            since_fired: Some(since),
+            ..input(weapon)
+        }
+    }
+
+    fn length((x, y): (f32, f32)) -> f32 {
+        x.hypot(y)
+    }
+
+    #[test]
+    fn every_weapon_has_its_grip() {
+        use Grip::*;
+        use WeaponKind as W;
+        let expected = [
+            (W::Rocket, Shoulder),
+            (W::Grenade, Throw),
+            (W::Rifle, TwoHands),
+            (W::Dynamite, Place),
+            (W::Drill, Drill),
+            (W::Airstrike, Remote),
+            (W::SandBomb, Throw),
+            (W::WaterBomb, Throw),
+            (W::LavaCocktail, Throw),
+            (W::AcidFlask, Throw),
+            (W::Teleporter, Device),
+            (W::Mine, Place),
+            (W::RockWall, Place),
+            (W::Fist, Fist),
+            (W::Grapple, TwoHands),
+            (W::TimePill, Device),
+            (W::AtomicBomb, Remote),
+            (W::XRay, TwoHands),
+            (W::Clone, Device),
+            (W::FragGrenade, Throw),
+            (W::Bubble, Device),
+        ];
+        assert_eq!(expected.len(), W::COUNT);
+        for (weapon, held) in expected {
+            assert_eq!(grip(weapon), held, "{weapon:?}");
+            let body = match held {
+                Throw => SpriteId::UnitThrow,
+                Place => SpriteId::UnitCrouch,
+                _ => SpriteId::UnitHold,
+            };
+            assert_eq!(held_pose(&input(weapon)).body, body, "{weapon:?}");
+        }
+    }
+
+    #[test]
+    fn the_gun_follows_the_aim() {
+        for weapon in [
+            WeaponKind::Rocket,
+            WeaponKind::Rifle,
+            WeaponKind::Grapple,
+            WeaponKind::Drill,
+        ] {
+            let flat = held_pose(&input(weapon));
+            let up = held_pose(&HeldInput {
+                aim_degrees: 90,
+                ..input(weapon)
+            });
+            let down = held_pose(&HeldInput {
+                aim_degrees: -90,
+                ..input(weapon)
+            });
+            assert_eq!((flat.angle, up.angle, down.angle), (0.0, -90.0, 90.0));
+            assert!(up.hand.1 < flat.hand.1, "{weapon:?}");
+            assert!(down.hand.1 > flat.hand.1, "{weapon:?}");
+            let joint = shoulder(grip(weapon), Facing::Right);
+            let reach = |pose: HeldPose| length((pose.hand.0 - joint.0, pose.hand.1 - joint.1));
+            assert!((reach(up) - reach(flat)).abs() < 0.01);
+            assert!(reach(flat) < 2.5);
+        }
+    }
+
+    #[test]
+    fn the_throwing_hand_draws_back_with_the_power() {
+        let at = |charge| {
+            held_pose(&HeldInput {
+                charge,
+                ..input(WeaponKind::Grenade)
+            })
+        };
+        let (rest, half, full) = (at(0.0), at(0.5), at(1.0));
+        assert_eq!((rest.angle, half.angle, full.angle), (0.0, -30.0, -60.0));
+        assert!(half.hand.0 < rest.hand.0);
+        assert!(full.hand.0 < half.hand.0);
+        assert_eq!(full.body_frame, 0);
+        let thrown = held_pose(&fired(WeaponKind::Grenade, 0.0));
+        assert!(thrown.angle > 0.0 && thrown.hand.0 > full.hand.0);
+        assert_eq!((thrown.body_frame, thrown.frame), (1, 2));
+    }
+
+    #[test]
+    fn a_thrown_object_leaves_the_hand() {
+        for weapon in [
+            WeaponKind::Grenade,
+            WeaponKind::Dynamite,
+            WeaponKind::Mine,
+            WeaponKind::RockWall,
+            WeaponKind::TimePill,
+            WeaponKind::Clone,
+            WeaponKind::Bubble,
+            WeaponKind::Teleporter,
+        ] {
+            assert!(held_pose(&input(weapon)).visible);
+            let leaving = held_pose(&fired(weapon, 0.1));
+            assert!(leaving.visible && leaving.frame == 2, "{weapon:?}");
+            assert!(!held_pose(&fired(weapon, 0.16)).visible, "{weapon:?}");
+            assert!(!held_pose(&fired(weapon, 30.0)).visible, "{weapon:?}");
+        }
+        let back = held_pose(&fired(WeaponKind::Grenade, 0.2));
+        assert_eq!((back.body, back.body_frame), (SpriteId::UnitThrow, 2));
+        let done = held_pose(&fired(WeaponKind::Grenade, 1.0));
+        assert_eq!(done.body, SpriteId::UnitIdle);
+    }
+
+    #[test]
+    fn a_gun_stays_in_hand_after_the_shot() {
+        for (weapon, cells) in [
+            (WeaponKind::Rocket, 2.0),
+            (WeaponKind::Rifle, 1.5),
+            (WeaponKind::XRay, 1.5),
+        ] {
+            let shot = held_pose(&fired(weapon, 0.0));
+            assert!(shot.visible && shot.frame == 2);
+            assert_eq!(shot.kick, (-cells, 0.0), "{weapon:?}");
+            let later = held_pose(&fired(weapon, 0.2));
+            assert!(later.visible && later.frame == 0);
+            assert_eq!(later.kick, (0.0, 0.0));
+        }
+        for weapon in [WeaponKind::Drill, WeaponKind::Fist, WeaponKind::Airstrike] {
+            assert!(held_pose(&fired(weapon, 30.0)).visible, "{weapon:?}");
+        }
+        let armed = held_pose(&input(WeaponKind::Fist));
+        let struck = held_pose(&fired(WeaponKind::Fist, 0.0));
+        assert!(armed.hand.0 < 0.0 && struck.hand.0 > 2.0);
+    }
+
+    #[test]
+    fn strikes_use_the_remote() {
+        for weapon in [WeaponKind::Airstrike, WeaponKind::AtomicBomb] {
+            assert_eq!(grip(weapon), Grip::Remote);
+            let lamp = |charge, seconds| {
+                held_pose(&HeldInput {
+                    charge,
+                    seconds,
+                    ..input(weapon)
+                })
+                .frame
+            };
+            let changes = |charge| {
+                (1..200)
+                    .filter(|&step| {
+                        lamp(charge, step as f32 * 0.01) != lamp(charge, (step - 1) as f32 * 0.01)
+                    })
+                    .count()
+            };
+            assert!(changes(0.0) > 0);
+            assert!(changes(1.0) > 2 * changes(0.0), "{weapon:?}");
+            assert_eq!(held_pose(&fired(weapon, 0.05)).frame, 2);
+        }
+    }
+
+    #[test]
+    fn no_weapon_in_hand_under_a_parachute() {
+        let game = game_in_action();
+        let active = game.active_unit().expect("active unit");
+        let unit = game.units()[usize::from(active)].clone();
+        assert_eq!(
+            carried_weapon(&game, &unit, false),
+            Some(game.selected_weapon())
+        );
+        for motion in [Motion::Parachute, Motion::Aboard, Motion::Driving] {
+            let mut moved = unit.clone();
+            moved.motion = motion;
+            assert_eq!(carried_weapon(&game, &moved, false), None, "{motion:?}");
+        }
+        let mut drilling = unit.clone();
+        drilling.motion = Motion::Drilling;
+        assert_eq!(
+            carried_weapon(&game, &drilling, false),
+            Some(WeaponKind::Drill)
+        );
+        for motion in [Motion::Airborne, Motion::Climbing, Motion::Roped] {
+            let mut moved = unit.clone();
+            moved.motion = motion;
+            assert!(carried_weapon(&game, &moved, false).is_some(), "{motion:?}");
+        }
+        assert_eq!(carried_weapon(&game, &unit, true), None);
+        let mut dead = unit.clone();
+        dead.alive = false;
+        assert_eq!(carried_weapon(&game, &dead, false), None);
+        let mut other = unit.clone();
+        other.id = active + 1;
+        assert_eq!(carried_weapon(&game, &other, false), None);
+    }
+
+    #[test]
+    fn a_weapon_is_drawn_from_the_hip() {
+        let at = |since_selected| {
+            held_pose(&HeldInput {
+                since_selected,
+                ..input(WeaponKind::Rifle)
+            })
+            .hand
+            .1
+        };
+        assert!(at(0.0) > at(0.1) && at(0.1) > at(0.2));
+        assert_eq!(at(0.2), at(10.0));
+    }
+
+    #[test]
+    fn without_animations_the_pose_is_still() {
+        for weapon in WeaponKind::ALL {
+            let still = HeldInput {
+                animated: false,
+                aim_degrees: 30,
+                ..input(weapon)
+            };
+            let busy = HeldInput {
+                charge: 1.0,
+                since_selected: 0.0,
+                seconds: 7.3,
+                ..still
+            };
+            assert_eq!(held_pose(&busy), held_pose(&still), "{weapon:?}");
+            let shot = held_pose(&HeldInput {
+                since_fired: Some(0.0),
+                ..still
+            });
+            assert_eq!((shot.frame, shot.kick), (0, (0.0, 0.0)));
+            let kept = matches!(
+                grip(weapon),
+                Grip::Shoulder | Grip::TwoHands | Grip::Drill | Grip::Fist | Grip::Remote
+            );
+            assert_eq!(shot.visible, kept, "{weapon:?}");
+        }
+    }
+
+    #[test]
+    fn poses_mirror_on_the_left() {
+        for weapon in WeaponKind::ALL {
+            for since_fired in [None, Some(0.0)] {
+                let right = HeldInput {
+                    aim_degrees: 45,
+                    charge: 0.5,
+                    since_fired,
+                    ..input(weapon)
+                };
+                let left = held_pose(&HeldInput {
+                    facing: Facing::Left,
+                    ..right
+                });
+                let right = held_pose(&right);
+                assert_eq!(left.hand, (-right.hand.0, right.hand.1), "{weapon:?}");
+                assert_eq!(left.kick, (-right.kick.0, right.kick.1));
+                assert_eq!(left.angle, -right.angle);
+                assert_eq!(
+                    (left.body, left.body_frame, left.frame, left.visible),
+                    (right.body, right.body_frame, right.frame, right.visible)
+                );
+            }
+        }
+    }
+}

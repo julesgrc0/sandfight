@@ -6,6 +6,9 @@ use crate::draw_stats::{self, Category};
 use crate::effects::{Effects, RingPhase, Shade, Tone, Warp};
 use crate::fast_forward::RATES;
 use crate::gfx::{color, draw_segment, faded, mixed};
+use crate::held::{
+    HeldPose, Moment, carried_weapon, grip, grip_pixel, held_input, held_pose, shoulder,
+};
 use crate::hud::{
     HudLayout, ammo_label, bar_width, locked_label, menu_weapon, team_bars, team_totals,
     timer_seconds, wind_bar,
@@ -33,7 +36,7 @@ use crate::skins::{
 use crate::spectator::{BarHit, BarView, CameraMode, camera_label};
 use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::{
-    UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell,
+    UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell, held_sprite,
     projectile_sprite, unit_sprite,
 };
 use crate::theme::theme;
@@ -77,6 +80,10 @@ const BURN_TINT: Rgba = Rgba {
     a: 255,
 };
 const BURN_TINT_AMOUNT: f32 = 0.25;
+const CARD_PIXELS: i32 = 24;
+const CARD_MAX_LOSS_PERCENT: i32 = 20;
+const ARM_OUTLINE_CELLS: f32 = 2.0;
+const ARM_SLEEVE_CELLS: f32 = 1.0;
 const RIPPLE_ARC_WIDTH: i32 = 3;
 const ROPE_SLACK: f32 = 0.5;
 const ROPE_SAG_STEPS: u32 = 8;
@@ -971,6 +978,60 @@ impl BattleView {
         Self::draw_veil(d, frames, placement.frame, shape, look.veil);
     }
 
+    fn draw_held(
+        &self,
+        d: &mut impl RaylibDraw,
+        (player, weapon): (u8, WeaponKind),
+        held: &HeldPose,
+        body: &Placement,
+        tint: Color,
+    ) {
+        let zoom = body.zoom;
+        let (width, _) = self.sprite_size(SpriteId::UnitHold);
+        let center = body.at.0 as f32 + width as f32 * zoom / 2.0;
+        let on_screen =
+            |(x, y): (f32, f32)| Vector2::new(center + x * zoom, body.at.1 as f32 + y * zoom);
+        let facing = if body.mirrored {
+            Facing::Left
+        } else {
+            Facing::Right
+        };
+        let joint = on_screen(shoulder(grip(weapon), facing));
+        let hand = on_screen((held.hand.0 + held.kick.0, held.hand.1 + held.kick.1));
+        let sleeve = self
+            .skins
+            .get(usize::from(player))
+            .map(|skin| skin.sleeve());
+        if let Some(sleeve) = sleeve {
+            let outline = color(theme().background);
+            draw_stats::record_shape();
+            draw_segment(d, joint, hand, ARM_OUTLINE_CELLS * zoom, outline);
+            draw_stats::record_shape();
+            draw_segment(d, joint, hand, ARM_SLEEVE_CELLS * zoom, color(sleeve));
+        }
+        let id = held_sprite(weapon);
+        let frames = self.frames(id, body.team);
+        let sprite = &frames[held.frame % frames.len()];
+        let scale = zoom / id.density() as f32;
+        let (pixels_wide, pixels_high) = (sprite.width() as f32, sprite.height() as f32);
+        let (grip_x, grip_y) = grip_pixel(weapon);
+        let grip_x = if body.mirrored {
+            pixels_wide - grip_x
+        } else {
+            grip_x
+        };
+        let dest = Rectangle::new(hand.x, hand.y, pixels_wide * scale, pixels_high * scale);
+        let pivot = Vector2::new(grip_x * scale, grip_y * scale);
+        sprite.draw_about(
+            d,
+            sprite.height(),
+            dest,
+            (pivot, held.angle),
+            body.mirrored,
+            tint,
+        );
+    }
+
     fn draw_ripples(
         &self,
         d: &mut impl RaylibDraw,
@@ -1067,10 +1128,24 @@ impl BattleView {
                 floating: buoy.is_some(),
                 mood,
             };
-            let id = unit_sprite(&pose);
+            let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
+            let moment = Moment {
+                tracker: frame.tracker,
+                alpha,
+                seconds: frame.seconds,
+                animated: frame.animations,
+            };
+            let held = carried_weapon(game, unit, buoy.is_some())
+                .map(|weapon| (weapon, held_pose(&held_input(game, unit, weapon, &moment))));
+            let mut id = unit_sprite(&pose);
+            let body_frame = held
+                .filter(|_| matches!(id, SpriteId::UnitIdle | SpriteId::UnitAim))
+                .map(|(_, held)| {
+                    id = held.body;
+                    held.body_frame
+                });
             let (width, height) = self.sprite_size(id);
             let center_x = (rect.min_x + rect.max_x + 1) / 2;
-            let alpha = frame.blend.map_or(0.0, |blend| blend.alpha);
             let lead = frame.blend.map_or((0.0, 0.0), |blend| {
                 blend.motion.unit_lead(unit, blend.alpha)
             });
@@ -1110,7 +1185,7 @@ impl BattleView {
             let mirrored = unit.facing == Facing::Left;
             let pose_frame = match swing {
                 Some(swing) if id == SpriteId::UnitFall => load_frame(swing.frame, mirrored),
-                _ => self.animation(id, tick),
+                _ => body_frame.unwrap_or_else(|| self.animation(id, tick)),
             };
             let placement = Placement {
                 team,
@@ -1138,6 +1213,9 @@ impl BattleView {
                 veil: &scratch.veil,
             };
             self.draw_unit(d, id, unit.player, &placement, &look);
+            if let Some((weapon, held)) = held.filter(|(_, held)| held.visible) {
+                self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
+            }
             if active && game.charging() && game.selected_weapon().spec().aiming.charges() {
                 let center = origin.0 + (width as f32 * zoom / 2.0).round() as i32;
                 let top = origin.1 + (height as f32 * zoom).round() as i32 + gap;
@@ -2133,7 +2211,8 @@ impl BattleView {
         dim: bool,
         alpha: f32,
     ) {
-        let target = Rectangle::new(rect.x as f32, rect.y as f32, rect.w as f32, rect.h as f32);
+        let card = card_rect(rect);
+        let target = Rectangle::new(card.x as f32, card.y as f32, card.w as f32, card.h as f32);
         let tint = color(faded(Rgba::hex(0xffffff), alpha));
         self.frames(card_sprite(weapon), 0)[0].draw(d, target, false, tint);
         if dim {
@@ -2287,6 +2366,20 @@ impl BattleView {
     }
 }
 
+fn card_rect(rect: &ViewRect) -> ViewRect {
+    let room = rect.w.min(rect.h);
+    let side = room / CARD_PIXELS * CARD_PIXELS;
+    if side == 0 || (room - side) * 100 > room * CARD_MAX_LOSS_PERCENT {
+        return *rect;
+    }
+    ViewRect {
+        x: rect.x + (rect.w - side) / 2,
+        y: rect.y + (rect.h - side) / 2,
+        w: side,
+        h: side,
+    }
+}
+
 pub(crate) fn category_icon(category: WeaponCategory) -> Icon {
     match category {
         WeaponCategory::Shots => Icon::Swords,
@@ -2366,6 +2459,22 @@ mod tests {
         assert_eq!(view.sprite_size(SpriteId::WeaponGrenade), (4, 4));
         assert_eq!(view.sprite_size(SpriteId::ProjShell), (6, 3));
         assert_eq!(view.sprite_size(SpriteId::Crosshair), (7, 7));
+    }
+
+    #[test]
+    fn a_card_sits_on_a_whole_multiple_of_its_pixels() {
+        let square = |side| ViewRect {
+            x: 10,
+            y: 20,
+            w: side,
+            h: side,
+        };
+        for (side, drawn) in [(28, 24), (56, 48), (60, 48), (40, 40), (20, 20), (48, 48)] {
+            let card = card_rect(&square(side));
+            assert_eq!((card.w, card.h), (drawn, drawn), "{side}");
+            let inset = (side - drawn) / 2;
+            assert_eq!((card.x, card.y), (10 + inset, 20 + inset), "{side}");
+        }
     }
 
     #[test]

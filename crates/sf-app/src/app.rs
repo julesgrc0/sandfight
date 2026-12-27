@@ -3966,7 +3966,11 @@ impl App {
                     GameEvent::SeasonChanged { season } => {
                         run.season_banner = Some((season, BANNER_SECONDS));
                     }
+                    GameEvent::WeaponSelected { .. } | GameEvent::TurnStarted { .. } => {
+                        run.tracker.mark_drawn(tick);
+                    }
                     GameEvent::WeaponFired { unit, weapon } => {
+                        run.tracker.mark_fired(unit, tick);
                         if weapon.spec().aiming.charges()
                             && let Some(shooter) = source.game()?.units().get(usize::from(unit))
                         {

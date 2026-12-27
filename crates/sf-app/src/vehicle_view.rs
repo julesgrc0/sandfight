@@ -144,7 +144,14 @@ impl Rig {
             rows as f32 * self.zoom,
         );
         let origin = Vector2::new(-left * self.zoom, -top * self.zoom);
-        sprite.draw_about(d, rows, dest, origin, self.lean, self.mirrored);
+        sprite.draw_about(
+            d,
+            rows,
+            dest,
+            (origin, self.lean),
+            self.mirrored,
+            Color::WHITE,
+        );
     }
 
     fn barrel(&self, d: &mut impl RaylibDraw, sprite: &Sprite, mount: (f32, f32), aim: f32) {
@@ -161,9 +168,9 @@ impl Rig {
             d,
             sprite.height(),
             dest,
-            origin,
-            turn + self.lean,
+            (origin, turn + self.lean),
             self.mirrored,
+            Color::WHITE,
         );
     }
 }
