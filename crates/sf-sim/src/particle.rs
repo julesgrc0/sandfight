@@ -57,14 +57,22 @@ impl World {
 
     fn deposit(&mut self, mat: Material, last_free: Option<(i32, i32)>, start: (i32, i32)) {
         if let Some((x, y)) = last_free {
-            self.place(x, y, mat);
+            self.settle_debris(x, y, mat);
             return;
         }
         let spot = (1..=DEPOSIT_SEARCH_HEIGHT)
             .map(|lift| (start.0, start.1 - lift))
             .find(|&(x, y)| self.in_bounds(x, y) && self.get(x, y) == Cell::EMPTY);
         if let Some((x, y)) = spot {
-            self.place(x, y, mat);
+            self.settle_debris(x, y, mat);
         }
+    }
+
+    fn settle_debris(&mut self, x: i32, y: i32, mat: Material) {
+        let mut cell = Cell::spawn(mat, x, y, self.seed);
+        if mat.kind() == MaterialKind::Static {
+            cell.flags |= Cell::FLAG_FALLING;
+        }
+        self.set(x, y, cell);
     }
 }

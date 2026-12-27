@@ -2,11 +2,13 @@ use crate::arsenal::{fist_targets, rifle_ray, teleport_rect};
 use crate::bot::{
     AIM_STEP, BotLevel, BotState, KILL_BONUS, MAX_SIM_TICKS, SELF_DAMAGE_WEIGHT, ShotPlan, TurnPlan,
 };
+use crate::bot_grapple::Search;
 use crate::bot_memory::{BASE_PRIORITY, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
+use crate::bot_reach::{ReachSearch, RetreatSearch, Scene};
 use crate::bot_terrain::{
     DAMAGE_PENALTY, Environment, FLOOD_COMFORT_GAP, LANDING_MAX_TICKS, LAVA_SAFE_GAP, Posture,
-    Reach, Threat, Walk, distance,
+    Reach, Retreat, Threat, Walk, distance,
 };
 use crate::bot_weapons::{
     Blast, SAND_PAYLOAD_REACH, SAND_PAYLOAD_VALUE, SHARD_SIM_RESERVE, SOFT_PAYLOAD_MARGIN,
@@ -24,8 +26,10 @@ use crate::walker::clone_ticks;
 use crate::weapon::{Aiming, Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2};
 use sf_sim::{Material, World};
+use std::ops::{Deref, DerefMut};
 
 pub const KEPT_PER_DESTINATION: usize = 12;
+pub const DESTINATION_TOLL: u32 = 500;
 pub const COMMAND_TICKS: u32 = 4;
 pub const TURN_MARGIN_TICKS: u32 = 90;
 pub const SWING_SPARE_TICKS: u32 = 600;
@@ -113,6 +117,12 @@ struct Destination {
     top: Option<ShotPlan>,
 }
 
+enum Flight {
+    Unfinished,
+    TooLong,
+    Found(Retreat),
+}
+
 struct Outcome {
     score: i32,
     own_loss: i32,
@@ -164,19 +174,26 @@ pub(crate) struct PlanOptions {
     pub banned: Banned,
 }
 
+pub(crate) struct Scouting {
+    options: PlanOptions,
+    level: BotLevel,
+    personality: Personality,
+    terrain: World,
+    scene: Scene,
+    shooter: Unit,
+    time_left: u32,
+    reach: ReachSearch,
+}
+
 pub(crate) struct PlanJob {
-    banned: Banned,
-    recent: [u32; WeaponKind::COUNT],
+    options: PlanOptions,
     wounded: bool,
     burrow: Option<TurnPlan>,
     tunnel: Option<TurnPlan>,
     kill_score: i32,
-    priorities: [i32; TRACKED_PLAYERS],
-    spotted: bool,
-    posture: Posture,
     personality: Personality,
-    drill_allowed: bool,
     pub(crate) terrain: World,
+    scene: Scene,
     level: BotLevel,
     wind: i32,
     ammo: [i8; WeaponKind::COUNT],
@@ -191,13 +208,12 @@ pub(crate) struct PlanJob {
     finisher: Option<TurnPlan>,
     stay_gap: i32,
     outmatched: bool,
-    stagnation: u32,
     advancing: bool,
-    grapple_allowed: bool,
     opening: bool,
     stay_flood_gap: Option<i32>,
     destinations: Vec<Destination>,
     next: usize,
+    draft: Option<Draft>,
     plans: Vec<TurnPlan>,
     pub simulated_ticks: u32,
 }
@@ -215,41 +231,65 @@ fn with_shooter(units: &[Unit], shooter: &Unit) -> Vec<Unit> {
         .collect()
 }
 
-impl PlanJob {
+impl Scouting {
     pub fn new(
         game: &Game,
         level: BotLevel,
         personality: Personality,
         options: PlanOptions,
-    ) -> Option<PlanJob> {
-        let PlanOptions {
-            wind_known,
-            allow_moves,
-            grapple_allowed,
-            drill_allowed,
-            stagnation,
-            priorities,
-            spotted,
-            posture,
-            recent,
-            banned,
-        } = options;
-        let traits = personality.traits();
+    ) -> Option<Scouting> {
         let active = game.active_unit()?;
         let shooter = game.units().iter().find(|unit| unit.id == active)?.clone();
-        let player = shooter.player;
         let mut terrain = game.world().clone();
         terrain.clear_bodies();
         let time_left = game.phase_ticks_left();
-        let environment = Environment::new(game, &terrain);
-        let lengths: &[u32] = if allow_moves {
+        let scene = Scene::new(game, options.posture);
+        let environment = scene.environment(&terrain);
+        let lengths: &[u32] = if options.allow_moves {
             level.walk_lengths(environment.flood)
         } else {
             &[0]
         };
-        let (mut reaches, simulated_ticks) =
-            environment.reachable(&shooter, time_left / 2, lengths, true);
-        let stuck = reaches.len() == 1 && allow_moves;
+        let reach = ReachSearch::new(&environment, &shooter, time_left / 2, lengths, true);
+        Some(Scouting {
+            options,
+            level,
+            personality,
+            terrain,
+            scene,
+            shooter,
+            time_left,
+            reach,
+        })
+    }
+
+    #[cfg(test)]
+    pub fn simulated_ticks(&self) -> u32 {
+        self.reach.simulated_ticks
+    }
+
+    pub fn advance(&mut self, budget: &mut u32) -> bool {
+        self.reach
+            .advance(&self.scene.environment(&self.terrain), budget)
+    }
+
+    pub fn finish(self, game: &Game) -> PlanJob {
+        let Scouting {
+            options,
+            level,
+            personality,
+            terrain,
+            scene,
+            shooter,
+            time_left,
+            reach,
+        } = self;
+        let traits = personality.traits();
+        let player = shooter.player;
+        let environment = scene.environment(&terrain);
+        let simulated_ticks = reach.simulated_ticks;
+        let mut reaches = reach.finish();
+        let stuck = reaches.len() == 1 && options.allow_moves;
         let stay = reaches.remove(0);
         let highest = reaches
             .iter()
@@ -261,8 +301,8 @@ impl PlanJob {
         let last_call = (environment.flood > 0
             && environment.world.height() - environment.flood - highest <= LAST_CALL_GAP)
             .then_some(highest);
-        let mut enemies = game
-            .units()
+        let mut enemies = environment
+            .units
             .iter()
             .filter(|unit| unit.alive && unit.player != player);
         let last_enemy_hp = match (enemies.next(), enemies.next()) {
@@ -270,8 +310,8 @@ impl PlanJob {
             _ => None,
         };
         let outmatched = environment.nearest_enemy(shooter.center()).is_some()
-            && game
-                .units()
+            && environment
+                .units
                 .iter()
                 .filter(|unit| unit.alive && unit.player != player)
                 .any(|unit| unit.hp > shooter.hp)
@@ -279,7 +319,7 @@ impl PlanJob {
         let stay_gap = environment
             .nearest_enemy(stay.unit.center())
             .map_or(0, |enemy| distance(enemy.center(), stay.unit.center()));
-        let advancing = stagnation >= STAGNATION_TURNS || stay_gap > traits.engage_gap;
+        let advancing = options.stagnation >= STAGNATION_TURNS || stay_gap > traits.engage_gap;
         let pull = advancing.then_some(stay_gap);
         let mut others: Vec<Destination> = reaches
             .into_iter()
@@ -291,7 +331,7 @@ impl PlanJob {
         let stay_flood_gap = (environment.flood > 0).then(|| environment.flood_gap(&stay.unit));
         let cornered = environment.flood_gap(&stay.unit) <= FLOOD_ESCAPE_MAX_GAP;
         let mut standing = destination_of(&environment, stay, outmatched, pull);
-        if spotted {
+        if options.spotted {
             standing.rank -= SPOTTED_STAY_PENALTY;
         }
         let mut destinations = vec![standing];
@@ -309,22 +349,19 @@ impl PlanJob {
             });
         let mut ammo = [0; WeaponKind::COUNT];
         for weapon in WeaponKind::ALL {
-            ammo[weapon.index()] = game.ammo(active, weapon);
+            ammo[weapon.index()] = game.ammo(shooter.id, weapon);
         }
-        Some(PlanJob {
-            banned,
-            recent,
-            wounded: shooter.hp * 100 < environment.unit_hp * traits.low_health_percent,
+        let wounded = shooter.hp * 100 < environment.unit_hp * traits.low_health_percent;
+        PlanJob {
+            options,
+            wounded,
             burrow: None,
             tunnel: None,
             kill_score: kill_score(game, player),
-            priorities,
-            spotted,
-            posture,
             personality,
-            drill_allowed,
-            wind: if wind_known { game.wind() } else { 0 },
+            wind: if options.wind_known { game.wind() } else { 0 },
             terrain,
+            scene,
             level,
             ammo,
             time_left,
@@ -338,38 +375,46 @@ impl PlanJob {
             finisher: None,
             stay_gap,
             outmatched,
-            stagnation,
             advancing,
-            grapple_allowed,
             opening: game.turns_played() <= traits.patience * game.player_count as u32,
             stay_flood_gap,
             destinations,
             next: 0,
+            draft: None,
             plans: Vec::new(),
             simulated_ticks,
-        })
+        }
+    }
+}
+
+impl PlanJob {
+    #[cfg(test)]
+    pub fn spent_ticks(&self) -> u32 {
+        let drafted = self.draft.as_ref().map_or(0, |draft| draft.simulated_ticks);
+        self.simulated_ticks + drafted
     }
 
-    pub fn step(&mut self, game: &Game) -> bool {
-        let remaining = self.destinations.len().saturating_sub(self.next) as u32;
-        let Some(destination) = self.destinations.get_mut(self.next) else {
-            return true;
-        };
-        self.next += 1;
+    pub fn advance(&mut self, game: &Game, budget: &mut u32) -> bool {
+        while self.next < self.destinations.len() {
+            if *budget == 0 {
+                return false;
+            }
+            self.explore(game, budget);
+        }
+        true
+    }
+
+    fn sketch(&self, game: &Game, destination: &Destination) -> Draft {
+        let remaining = (self.destinations.len() - self.next) as u32;
         let share = self
             .level
             .tick_budget()
             .saturating_sub(self.simulated_ticks)
             / remaining;
-        let mut environment = Environment::new(game, &self.terrain);
-        environment.posture = self.posture;
         let moves = destination.reach.buttons.len() as u32;
-        let mut planner = Planner {
-            env: &environment,
-            shooter: destination.reach.unit.clone(),
-            units: with_shooter(game.units(), &destination.reach.unit),
+        let shooter = destination.reach.unit.clone();
+        Draft {
             wind: self.wind,
-            level: self.level,
             ammo: self.ammo,
             limit: share,
             weapon_limit: share,
@@ -377,28 +422,50 @@ impl PlanJob {
             stuck: self.stuck,
             stay_danger: self.stay_danger,
             last_call: self.last_call,
-            escape: None,
             advancing: self.advancing,
-            grapple_allowed: self.grapple_allowed,
+            grapple_allowed: self.options.grapple_allowed,
             opening: self.opening,
-            personality: self.personality,
-            stagnation: self.stagnation,
-            drill_allowed: self.drill_allowed,
-            priorities: self.priorities,
-            simulated_ticks: 0,
-            candidates: Vec::new(),
-            best_any: None,
-            burrow: None,
-            tunnel: None,
-            banned: self.banned,
+            stagnation: self.options.stagnation,
+            drill_allowed: self.options.drill_allowed,
+            priorities: self.options.priorities,
+            banned: self.options.banned,
+            ..Draft::new(
+                with_shooter(game.units(), &shooter),
+                shooter,
+                self.level,
+                self.personality,
+            )
+        }
+    }
+
+    fn explore(&mut self, game: &Game, budget: &mut u32) {
+        let draft = match self.draft.take() {
+            Some(draft) => draft,
+            None => {
+                *budget = budget.saturating_sub(DESTINATION_TOLL);
+                self.scene = Scene::new(game, self.options.posture);
+                self.sketch(game, &self.destinations[self.next])
+            }
+        };
+        let destination = &mut self.destinations[self.next];
+        let environment = self.scene.environment(&self.terrain);
+        let mut planner = Planner {
+            env: &environment,
+            draft,
         };
         let waiting = destination
             .reach
             .buttons
             .iter()
             .all(|pressed| pressed.is_empty());
-        planner.collect(moves == 0 || environment.flood > 0 && waiting);
+        let standing = destination.reach.buttons.is_empty() || environment.flood > 0 && waiting;
+        if !planner.advance(standing, budget) {
+            self.draft = Some(planner.draft);
+            return;
+        }
+        self.next += 1;
         let (shots, fallback) = planner.finish();
+        let planner = planner.draft;
         self.simulated_ticks += planner.simulated_ticks;
         destination.fallback = fallback;
         if let Some(burrow) = planner.burrow {
@@ -459,13 +526,13 @@ impl PlanJob {
                 100
             };
             let freshness = if shot.score < self.kill_score {
-                freshness(self.level, shot.weapon, self.recent)
+                freshness(self.level, shot.weapon, self.options.recent)
             } else {
                 100
             };
             let liked = shot.score * taste / 100 * freshness / 100;
             let mut score = liked - penalty + height_bonus + collect_bonus;
-            if self.spotted && waiting && shot.score < KILL_BONUS {
+            if self.options.spotted && waiting && shot.score < KILL_BONUS {
                 score -= SPOTTED_STAY_PENALTY;
             }
             if score <= 0 {
@@ -484,7 +551,6 @@ impl PlanJob {
             }
         }
         destination.top = best.map(|(_, shot)| shot);
-        self.next >= self.destinations.len()
     }
 
     fn solid(&self) -> bool {
@@ -494,7 +560,8 @@ impl PlanJob {
     }
 
     fn pressing(&self) -> bool {
-        self.stagnation >= STAGNATION_TURNS || self.stay_gap > self.personality.traits().engage_gap
+        self.options.stagnation >= STAGNATION_TURNS
+            || self.stay_gap > self.personality.traits().engage_gap
     }
 
     fn killing(&self) -> bool {
@@ -511,7 +578,7 @@ impl PlanJob {
             return self.plans.is_empty() && self.refuge_plan().is_none();
         }
         self.wounded
-            || self.spotted
+            || self.options.spotted
             || self.advancing && !self.solid() && self.advance_plan().is_none()
     }
 
@@ -699,8 +766,42 @@ fn is_unaimed(weapon: WeaponKind) -> bool {
     weapon.spec().aiming == Aiming::None
 }
 
-pub(crate) struct Planner<'a> {
-    pub(crate) env: &'a Environment<'a>,
+#[derive(Default)]
+pub(crate) enum Held {
+    #[default]
+    Nothing,
+    Retreat(RetreatSearch),
+    Teleport(TeleportSweep),
+    Swings(Search),
+}
+
+#[derive(Default)]
+pub(crate) struct Progress {
+    weapon: usize,
+    started: bool,
+    collected: bool,
+    refined: bool,
+    cursor: usize,
+    held: Held,
+    pause_at: Option<u32>,
+}
+
+impl Progress {
+    fn next_weapon(&mut self) {
+        self.weapon += 1;
+        self.started = false;
+        self.cursor = 0;
+        self.held = Held::Nothing;
+    }
+}
+
+pub(crate) struct TeleportSweep {
+    columns: Vec<(i32, i32)>,
+    best: Option<(i32, i32, IVec2)>,
+    escape: Option<(i32, i32, IVec2)>,
+}
+
+pub(crate) struct Draft {
     pub(crate) shooter: Unit,
     pub(crate) units: Vec<Unit>,
     pub(crate) wind: i32,
@@ -726,47 +827,163 @@ pub(crate) struct Planner<'a> {
     pub(crate) burrow: Option<ShotPlan>,
     pub(crate) tunnel: Option<ShotPlan>,
     pub(crate) banned: Banned,
+    pub(crate) progress: Progress,
+}
+
+impl Draft {
+    pub(crate) fn new(
+        units: Vec<Unit>,
+        shooter: Unit,
+        level: BotLevel,
+        personality: Personality,
+    ) -> Draft {
+        Draft {
+            shooter,
+            units,
+            wind: 0,
+            level,
+            ammo: [0; WeaponKind::COUNT],
+            limit: u32::MAX,
+            weapon_limit: u32::MAX,
+            time_left: 0,
+            stuck: false,
+            stay_danger: 0,
+            last_call: None,
+            escape: None,
+            advancing: false,
+            grapple_allowed: false,
+            opening: false,
+            personality,
+            stagnation: 0,
+            drill_allowed: false,
+            priorities: [BASE_PRIORITY; TRACKED_PLAYERS],
+            simulated_ticks: 0,
+            candidates: Vec::new(),
+            best_any: None,
+            burrow: None,
+            tunnel: None,
+            banned: Banned::default(),
+            progress: Progress::default(),
+        }
+    }
+
+    pub(crate) fn paused(&self) -> bool {
+        self.progress
+            .pause_at
+            .is_some_and(|limit| self.simulated_ticks >= limit)
+    }
+
+    fn slice_left(&self) -> u32 {
+        self.progress
+            .pause_at
+            .map_or(u32::MAX, |limit| limit.saturating_sub(self.simulated_ticks))
+    }
+
+    pub(crate) fn next_step(&mut self, count: usize) -> Option<usize> {
+        let step = self.progress.cursor;
+        (step < count).then(|| {
+            self.progress.cursor += 1;
+            step
+        })
+    }
+
+    pub(crate) fn hold(&mut self, held: Held) {
+        self.progress.held = held;
+    }
+
+    pub(crate) fn take_held(&mut self) -> Held {
+        std::mem::take(&mut self.progress.held)
+    }
+}
+
+pub(crate) struct Planner<'a> {
+    pub(crate) env: &'a Environment<'a>,
+    pub(crate) draft: Draft,
+}
+
+impl Deref for Planner<'_> {
+    type Target = Draft;
+
+    fn deref(&self) -> &Draft {
+        &self.draft
+    }
+}
+
+impl DerefMut for Planner<'_> {
+    fn deref_mut(&mut self) -> &mut Draft {
+        &mut self.draft
+    }
 }
 
 impl Planner<'_> {
-    pub(crate) fn collect(&mut self, standing: bool) {
+    fn advance(&mut self, standing: bool, budget: &mut u32) -> bool {
+        let before = self.simulated_ticks;
+        self.progress.pause_at = Some(before.saturating_add(*budget));
+        let done = self.collect(standing) && self.refine();
+        *budget = budget.saturating_sub(self.simulated_ticks - before);
+        done
+    }
+
+    pub(crate) fn collect(&mut self, standing: bool) -> bool {
+        if self.progress.collected {
+            return true;
+        }
         let usable: Vec<WeaponKind> = PLAN_ORDER
             .into_iter()
             .filter(|&weapon| self.ammo[weapon.index()] != 0 && self.usable(weapon))
             .collect();
-        for (index, weapon) in usable.iter().copied().enumerate() {
-            let remaining = usable[index..]
-                .iter()
-                .filter(|&&weapon| {
-                    weapon.behavior() != Behavior::Grapple
-                        || standing && self.grapple_search(weapon).is_some()
-                })
-                .count()
-                .max(1) as u32;
-            let left = self.limit.saturating_sub(self.simulated_ticks);
-            self.weapon_limit = self.simulated_ticks + left / remaining;
-            match weapon.behavior() {
-                Behavior::Explosive | Behavior::Bouncing | Behavior::Payload(_) => {
-                    self.plan_power_weapon(weapon)
-                }
-                Behavior::Hitscan => self.plan_rifle(weapon),
-                Behavior::Beam => self.plan_xray(weapon),
-                Behavior::Atomic => self.plan_atomic(weapon),
-                Behavior::Melee => self.plan_fist(weapon),
-                Behavior::Airstrike => self.plan_airstrike(weapon),
-                Behavior::Placed => self.plan_dynamite(weapon),
-                Behavior::Mine => self.plan_mine(weapon, standing),
-                Behavior::Wall => self.plan_wall(weapon),
-                Behavior::Clone => self.plan_clone(weapon),
-                Behavior::Teleport if standing => self.plan_teleport(weapon),
-                Behavior::Grapple if standing => self.plan_grapple(weapon),
-                Behavior::Drill if standing && self.drill_allowed && self.env.flood == 0 => {
-                    self.plan_drill(weapon)
-                }
-                _ => {}
+        while let Some(&weapon) = usable.get(self.progress.weapon) {
+            if self.paused() {
+                return false;
             }
+            if !self.progress.started {
+                self.progress.started = true;
+                self.weapon_limit = self.weapon_share(&usable[self.progress.weapon..], standing);
+            }
+            if !self.plan_weapon(weapon, standing) {
+                return false;
+            }
+            self.progress.next_weapon();
         }
         self.plan_bubble(WeaponKind::Bubble);
+        self.progress.collected = true;
+        true
+    }
+
+    fn weapon_share(&self, waiting: &[WeaponKind], standing: bool) -> u32 {
+        let remaining = waiting
+            .iter()
+            .filter(|&&weapon| {
+                weapon.behavior() != Behavior::Grapple
+                    || standing && self.grapple_search(weapon).is_some()
+            })
+            .count()
+            .max(1) as u32;
+        let left = self.limit.saturating_sub(self.simulated_ticks);
+        self.simulated_ticks + left / remaining
+    }
+
+    fn plan_weapon(&mut self, weapon: WeaponKind, standing: bool) -> bool {
+        match weapon.behavior() {
+            Behavior::Explosive | Behavior::Bouncing | Behavior::Payload(_) => {
+                self.plan_power_weapon(weapon)
+            }
+            Behavior::Hitscan => self.plan_rifle(weapon),
+            Behavior::Beam => self.plan_xray(weapon),
+            Behavior::Atomic => self.plan_atomic(weapon),
+            Behavior::Melee => self.plan_fist(weapon),
+            Behavior::Airstrike => self.plan_airstrike(weapon),
+            Behavior::Placed => self.plan_dynamite(weapon),
+            Behavior::Mine => self.plan_mine(weapon, standing),
+            Behavior::Wall => self.plan_wall(weapon),
+            Behavior::Clone => self.plan_clone(weapon),
+            Behavior::Teleport if standing => self.plan_teleport(weapon),
+            Behavior::Grapple if standing => self.plan_grapple(weapon),
+            Behavior::Drill if standing && self.drill_allowed && self.env.flood == 0 => {
+                self.plan_drill(weapon)
+            }
+            _ => true,
+        }
     }
 
     fn plan_bubble(&mut self, weapon: WeaponKind) {
@@ -809,7 +1026,7 @@ impl Planner<'_> {
                 .is_some_and(|tactics| !tactics.line_of_sight)
     }
 
-    pub(crate) fn finish(&mut self) -> (Vec<ShotPlan>, Option<ShotPlan>) {
+    fn shortlist(&mut self) {
         self.weapon_limit = self.limit;
         let mut shots = std::mem::take(&mut self.candidates);
         shots.sort_by_key(|plan| std::cmp::Reverse(self.worth(plan)));
@@ -819,12 +1036,38 @@ impl Planner<'_> {
                 shots.push(plan);
             }
         }
-        if self.level == BotLevel::Fort {
-            for shot in &mut shots {
-                if self.can_fly(shot.weapon) {
-                    shot.score += self.knock_bonus(shot);
-                }
+        self.candidates = shots;
+    }
+
+    fn refine(&mut self) -> bool {
+        if !self.progress.refined {
+            self.progress.refined = true;
+            self.progress.cursor = 0;
+            self.shortlist();
+        }
+        if self.level != BotLevel::Fort {
+            return true;
+        }
+        while self.progress.cursor < self.candidates.len() {
+            if self.paused() {
+                return false;
             }
+            let shot = self.candidates[self.progress.cursor];
+            if self.can_fly(shot.weapon) {
+                let bonus = self.knock_bonus(&shot);
+                let index = self.progress.cursor;
+                self.candidates[index].score += bonus;
+            }
+            self.progress.cursor += 1;
+        }
+        true
+    }
+
+    pub(crate) fn finish(&mut self) -> (Vec<ShotPlan>, Option<ShotPlan>) {
+        self.progress.pause_at = None;
+        self.refine();
+        let mut shots = std::mem::take(&mut self.candidates);
+        if self.level == BotLevel::Fort {
             shots.sort_by_key(|plan| std::cmp::Reverse(self.worth(plan)));
         }
         (shots, self.best_any)
@@ -985,8 +1228,9 @@ impl Planner<'_> {
         self.keep(plan);
     }
 
-    pub(crate) fn plan_power_weapon(&mut self, weapon: WeaponKind) {
+    fn throws(&self, weapon: WeaponKind) -> Vec<(Facing, i32, u32)> {
         let facings = self.facings();
+        let mut throws = Vec::new();
         for sweep in self.level.sweeps() {
             let mut aimings: Vec<(Facing, i32)> = facings
                 .iter()
@@ -995,15 +1239,26 @@ impl Planner<'_> {
             if weapon.behavior() == Behavior::Bouncing && self.level != BotLevel::Fort {
                 aimings.sort_by_key(|&(_, aim)| spread_order(aim));
             }
-            for (facing, aim_degrees) in aimings {
-                for &power_ticks in sweep.powers {
-                    if !self.can_fly(weapon) {
-                        return;
-                    }
-                    self.try_throw(weapon, facing, aim_degrees, power_ticks);
-                }
+            for (facing, aim) in aimings {
+                throws.extend(sweep.powers.iter().map(|&power| (facing, aim, power)));
             }
         }
+        throws
+    }
+
+    pub(crate) fn plan_power_weapon(&mut self, weapon: WeaponKind) -> bool {
+        let throws = self.throws(weapon);
+        while self.can_fly(weapon) {
+            if self.paused() {
+                return false;
+            }
+            let Some(step) = self.next_step(throws.len()) else {
+                break;
+            };
+            let (facing, aim_degrees, power_ticks) = throws[step];
+            self.try_throw(weapon, facing, aim_degrees, power_ticks);
+        }
+        true
     }
 
     fn fly(&mut self, unit: &Unit, weapon: WeaponKind, power_ticks: u32) -> Option<IVec2> {
@@ -1135,7 +1390,7 @@ impl Planner<'_> {
         blasts.is_empty() || self.safe_score(plan.weapon, &blasts).is_some()
     }
 
-    fn plan_rifle(&mut self, weapon: WeaponKind) {
+    fn plan_rifle(&mut self, weapon: WeaponKind) -> bool {
         let from = self.shooter.center();
         let offsets: Vec<usize> = self
             .level
@@ -1165,9 +1420,10 @@ impl Planner<'_> {
                 }
             }
         }
+        true
     }
 
-    fn plan_fist(&mut self, weapon: WeaponKind) {
+    fn plan_fist(&mut self, weapon: WeaponKind) -> bool {
         let damage = weapon.spec().damage;
         for facing in FACINGS {
             let puncher = self.aimed(facing, self.shooter.aim_degrees);
@@ -1183,14 +1439,19 @@ impl Planner<'_> {
             let plan = self.shot(weapon, facing, self.shooter.aim_degrees, score);
             self.keep(plan);
         }
+        true
     }
 
-    fn plan_airstrike(&mut self, weapon: WeaponKind) {
+    fn plan_airstrike(&mut self, weapon: WeaponKind) -> bool {
         let targets: Vec<IVec2> = self.enemies().map(Unit::center).collect();
-        for target in targets {
-            if !self.can_spend(AIRSTRIKE_MISSILES as u32 * MAX_SIM_TICKS) {
-                return;
+        while self.can_spend(AIRSTRIKE_MISSILES as u32 * MAX_SIM_TICKS) {
+            if self.paused() {
+                return false;
             }
+            let Some(step) = self.next_step(targets.len()) else {
+                break;
+            };
+            let target = targets[step];
             let blasts = self.missile_blasts(target.x);
             let Some(score) = self.safe_score(weapon, &blasts) else {
                 continue;
@@ -1199,6 +1460,7 @@ impl Planner<'_> {
             plan.target = Some(target);
             self.keep(plan);
         }
+        true
     }
 
     pub(crate) fn missile_blasts(&mut self, center_x: i32) -> Vec<Blast> {
@@ -1222,7 +1484,7 @@ impl Planner<'_> {
         blasts
     }
 
-    pub(crate) fn plan_dynamite(&mut self, weapon: WeaponKind) {
+    pub(crate) fn plan_dynamite(&mut self, weapon: WeaponKind) -> bool {
         let facing = self.facing_toward_enemy();
         let center = self.shooter.center();
         let at = IVec2 {
@@ -1243,45 +1505,45 @@ impl Planner<'_> {
             *own = self.shooter.clone();
         }
         let outcome = self.assess(&units);
-        if !Self::is_harmless_to_own(&outcome) {
-            return;
-        }
         let score = outcome.score;
-        let lengths = self.env.retreat_lengths(false);
-        let walkable: u32 = lengths
-            .iter()
-            .filter(|&&ticks| ticks <= self.env.retreat_ticks)
-            .sum();
-        let escape_cost = 4 * (walkable + self.env.retreat_ticks) + 400;
-        if score <= 0 || !self.can_spend(escape_cost) {
-            return;
+        if !Self::is_harmless_to_own(&outcome) || score <= 0 {
+            return true;
         }
         let threat = Threat {
             at,
             radius: spec.radius,
         };
-        let retreat =
-            self.env
-                .best_retreat(&self.shooter, self.env.retreat_ticks, &[threat], false);
-        self.simulated_ticks += retreat.simulated_ticks;
-        if retreat.safety < DYNAMITE_SAFE_MARGIN || retreat.reach.died {
-            return;
+        match self.flee(threat) {
+            Flight::Unfinished => return false,
+            Flight::TooLong => return true,
+            Flight::Found(retreat) => {
+                if retreat.safety >= DYNAMITE_SAFE_MARGIN && !retreat.reach.died {
+                    let plan = self.shot(weapon, facing, self.shooter.aim_degrees, score);
+                    self.keep(plan);
+                }
+            }
         }
-        let plan = self.shot(weapon, facing, self.shooter.aim_degrees, score);
-        self.keep(plan);
+        true
     }
 
-    fn plan_mine(&mut self, weapon: WeaponKind, standing: bool) {
+    fn plan_mine(&mut self, weapon: WeaponKind, standing: bool) -> bool {
         let center = self.shooter.center();
         let near = self
             .enemies()
             .any(|enemy| !enemy.shielded && distance(enemy.center(), center) <= MINE_NEAR_ENEMY);
         let score = if near {
             MINE_PLAN_SCORE
-        } else if standing && self.traps(weapon) {
-            MINE_TRAP_SCORE
         } else {
-            return;
+            let Some(threat) = self.trap(weapon).filter(|_| standing) else {
+                return true;
+            };
+            match self.flee(threat) {
+                Flight::Unfinished => return false,
+                Flight::Found(retreat) if retreat.safety > 0 && !retreat.reach.died => {
+                    MINE_TRAP_SCORE
+                }
+                _ => return true,
+            }
         };
         let plan = self.shot(
             weapon,
@@ -1290,18 +1552,19 @@ impl Planner<'_> {
             score,
         );
         self.keep(plan);
+        true
     }
 
-    fn traps(&mut self, weapon: WeaponKind) -> bool {
+    fn trap(&self, weapon: WeaponKind) -> Option<Threat> {
         if self.shooter.motion != Motion::Grounded {
-            return false;
+            return None;
         }
         let center = self.shooter.center();
         let coming = self.enemies().any(|enemy| {
             (MINE_NEAR_ENEMY..=MINE_TRAP_MAX_GAP).contains(&distance(enemy.center(), center))
         });
         if !coming {
-            return false;
+            return None;
         }
         let at = IVec2 {
             x: center.x + self.facing_toward_enemy().sign() * PLACE_OFFSET,
@@ -1322,29 +1585,46 @@ impl Planner<'_> {
                 && unit.id != self.shooter.id
                 && distance(unit.center(), at) <= radius
         });
-        if crowded || exposed {
-            return false;
-        }
-        self.escapes(Threat { at, radius })
+        (!crowded && !exposed).then_some(Threat { at, radius })
     }
 
-    fn escapes(&mut self, threat: Threat) -> bool {
-        let lengths = self.env.retreat_lengths(false);
-        let walkable: u32 = lengths
-            .iter()
-            .filter(|&&ticks| ticks <= self.env.retreat_ticks)
-            .sum();
-        if !self.can_spend(4 * (walkable + self.env.retreat_ticks) + 400) {
-            return false;
+    fn flee(&mut self, threat: Threat) -> Flight {
+        let mut search = match self.take_held() {
+            Held::Retreat(search) => search,
+            _ => {
+                let lengths = self.env.retreat_lengths(false);
+                let walkable: u32 = lengths
+                    .iter()
+                    .filter(|&&ticks| ticks <= self.env.retreat_ticks)
+                    .sum();
+                if !self.can_spend(4 * (walkable + self.env.retreat_ticks) + 400) {
+                    return Flight::TooLong;
+                }
+                let search = RetreatSearch::new(
+                    self.env,
+                    &self.shooter,
+                    self.env.retreat_ticks,
+                    vec![threat],
+                    false,
+                    Vec::new(),
+                );
+                self.simulated_ticks += search.simulated_ticks();
+                search
+            }
+        };
+        let before = search.simulated_ticks();
+        let mut left = self.slice_left();
+        let done = search.advance(self.env, &mut left);
+        self.simulated_ticks += search.simulated_ticks() - before;
+        if done {
+            Flight::Found(search.finish(self.env))
+        } else {
+            self.hold(Held::Retreat(search));
+            Flight::Unfinished
         }
-        let retreat =
-            self.env
-                .best_retreat(&self.shooter, self.env.retreat_ticks, &[threat], false);
-        self.simulated_ticks += retreat.simulated_ticks;
-        retreat.safety > 0 && !retreat.reach.died
     }
 
-    fn plan_drill(&mut self, weapon: WeaponKind) {
+    fn plan_drill(&mut self, weapon: WeaponKind) -> bool {
         let plan = self.shot(
             weapon,
             self.shooter.facing,
@@ -1355,42 +1635,42 @@ impl Planner<'_> {
             self.tunnel = Some(plan);
         }
         if !self.level.allows(weapon) || !self.env.drill_is_safe(&self.shooter) {
-            return;
+            return true;
         }
         if self.stuck {
             self.keep(plan);
         } else if self.fits(&plan) {
             self.burrow = Some(plan);
         }
+        true
     }
 
-    pub(crate) fn plan_teleport(&mut self, weapon: WeaponKind) {
+    pub(crate) fn plan_teleport(&mut self, weapon: WeaponKind) -> bool {
         let stay_danger = self.stay_danger - self.env.comfort_danger(&self.shooter);
         let trapped = self.trapped();
         let usual = (self.level.allows(weapon) || trapped)
             && (self.stuck || trapped || stay_danger >= TELEPORT_DANGER_THRESHOLD);
         if !usual && self.last_call.is_none() {
-            return;
+            return true;
         }
         let world = self.env.world;
-        let mut best: Option<(i32, i32, IVec2)> = None;
-        let mut escape: Option<(i32, i32, IVec2)> = None;
-        let (first, last) = self.env.bounds;
-        let mut columns: Vec<(i32, i32)> = (first + TELEPORT_MARGIN..last + 1 - TELEPORT_MARGIN)
-            .step_by(TELEPORT_COLUMN_STEP)
-            .filter_map(|x| {
-                (0..world.height())
-                    .find(|&y| world.is_blocking(x, y))
-                    .map(|surface| (x, surface))
-            })
-            .collect();
-        if self.last_call.is_some() {
-            columns.sort_by_key(|&(_, surface)| surface);
-        }
-        for (x, surface) in columns {
-            if self.simulated_ticks > self.limit {
-                break;
+        let mut sweep = match self.take_held() {
+            Held::Teleport(sweep) => sweep,
+            _ => TeleportSweep {
+                columns: self.teleport_columns(),
+                best: None,
+                escape: None,
+            },
+        };
+        while self.simulated_ticks <= self.limit {
+            if self.paused() {
+                self.hold(Held::Teleport(sweep));
+                return false;
             }
+            let Some(step) = self.next_step(sweep.columns.len()) else {
+                break;
+            };
+            let (x, surface) = sweep.columns[step];
             let target = IVec2 { x, y: surface - 1 };
             let Some(top_left) = teleport_rect(world, &self.units, self.shooter.id, target) else {
                 continue;
@@ -1428,26 +1708,44 @@ impl Planner<'_> {
             } else {
                 value
             };
-            if best.is_none_or(|(top, _, _)| preference > top) {
-                best = Some((preference, value, target));
+            if sweep.best.is_none_or(|(top, _, _)| preference > top) {
+                sweep.best = Some((preference, value, target));
             }
             let saves = self
                 .last_call
                 .is_some_and(|highest| highest - landing.unit.rect().max_y >= LAST_CALL_GAIN);
-            if saves && escape.is_none_or(|(top, _, _)| preference > top) {
-                escape = Some((preference, value, target));
+            if saves && sweep.escape.is_none_or(|(top, _, _)| preference > top) {
+                sweep.escape = Some((preference, value, target));
             }
         }
-        if let Some((_, value, target)) = escape {
+        if let Some((_, value, target)) = sweep.escape {
             let plan = self.teleport_shot(weapon, value, target);
             if self.fits(&plan) {
                 self.escape = Some(plan);
             }
         }
-        if usual && let Some((_, value, target)) = best {
+        if usual && let Some((_, value, target)) = sweep.best {
             let plan = self.teleport_shot(weapon, value, target);
             self.keep(plan);
         }
+        true
+    }
+
+    fn teleport_columns(&self) -> Vec<(i32, i32)> {
+        let world = self.env.world;
+        let (first, last) = self.env.bounds;
+        let mut columns: Vec<(i32, i32)> = (first + TELEPORT_MARGIN..last + 1 - TELEPORT_MARGIN)
+            .step_by(TELEPORT_COLUMN_STEP)
+            .filter_map(|x| {
+                (0..world.height())
+                    .find(|&y| world.is_blocking(x, y))
+                    .map(|surface| (x, surface))
+            })
+            .collect();
+        if self.last_call.is_some() {
+            columns.sort_by_key(|&(_, surface)| surface);
+        }
+        columns
     }
 
     fn teleport_shot(&self, weapon: WeaponKind, value: i32, target: IVec2) -> ShotPlan {
@@ -1522,6 +1820,7 @@ impl Planner<'_> {
         let mut after = self.blasted(&blasts);
         let player = self.shooter.player;
         let mut bonus = 0;
+        let mut flown = 0;
         for (before, unit) in self.units.iter().zip(after.iter_mut()) {
             if !unit.alive
                 || unit.buried_ticks > 0
@@ -1532,7 +1831,7 @@ impl Planner<'_> {
             }
             let hp = unit.hp;
             for _ in 0..KNOCK_SIM_TICKS {
-                self.simulated_ticks += 1;
+                flown += 1;
                 step_unit_within(
                     unit,
                     self.env.world,
@@ -1564,6 +1863,7 @@ impl Planner<'_> {
                 bonus += value;
             }
         }
+        self.simulated_ticks += flown;
         bonus
     }
 }
@@ -1638,31 +1938,15 @@ pub(crate) fn shot_is_safe(game: &Game, shot: &ShotPlan) -> bool {
     let environment = Environment::new(game, &terrain);
     let mut planner = Planner {
         env: &environment,
-        shooter: shooter.clone(),
-        units: game.units().to_vec(),
-        wind: game.wind(),
-        level: BotLevel::Fort,
-        ammo: [0; WeaponKind::COUNT],
-        limit: u32::MAX,
-        weapon_limit: u32::MAX,
-        time_left: 0,
-        stuck: false,
-        stay_danger: 0,
-        last_call: None,
-        escape: None,
-        advancing: false,
-        grapple_allowed: false,
-        opening: false,
-        personality: Personality::Artilleur,
-        stagnation: 0,
-        drill_allowed: false,
-        priorities: [BASE_PRIORITY; TRACKED_PLAYERS],
-        simulated_ticks: 0,
-        candidates: Vec::new(),
-        best_any: None,
-        burrow: None,
-        tunnel: None,
-        banned: Banned::default(),
+        draft: Draft {
+            wind: game.wind(),
+            ..Draft::new(
+                game.units().to_vec(),
+                shooter.clone(),
+                BotLevel::Fort,
+                Personality::Artilleur,
+            )
+        },
     };
     planner.is_safe_shot(shot)
 }

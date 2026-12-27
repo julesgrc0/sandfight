@@ -1,10 +1,12 @@
-use crate::{Material, MaterialKind, World};
+use crate::material::UNBREAKABLE;
+use crate::{Cell, Material, MaterialKind, World};
 use sf_core::IRect;
 
 pub const LEAF_SIZE: i32 = 8;
 pub const CLUSTER_REACH: i32 = 24;
 pub const CLUSTER_DESTROY: usize = 12;
 pub const CLUSTER_FALL: usize = 160;
+pub const SPECK_SIZE: usize = 3;
 
 const LEAF_BITS: usize = 64;
 const LEAF_ROW: u32 = 8;
@@ -434,5 +436,55 @@ impl World {
             self.place(x, y, Material::Empty);
         }
         plan.len() as u32
+    }
+
+    pub fn loosen_specks(&mut self, region: IRect) {
+        let region = region.intersect(&self.bounds());
+        for y in region.min_y..=region.max_y {
+            for x in region.min_x..=region.max_x {
+                if self.holds_fast(x, y) && !self.holds_fast(x - 1, y) && !self.holds_fast(x, y - 1)
+                {
+                    self.loosen_speck(x, y);
+                }
+            }
+        }
+    }
+
+    fn holds_fast(&self, x: i32, y: i32) -> bool {
+        if !self.in_bounds(x, y) {
+            return false;
+        }
+        let cell = self.cells[self.index(x, y)];
+        cell.mat.kind() == MaterialKind::Static
+            && cell.mat != Material::Body
+            && cell.flags & Cell::FLAG_FALLING == 0
+    }
+
+    fn loosen_speck(&mut self, x: i32, y: i32) {
+        let mut speck = [(x, y); SPECK_SIZE];
+        let mut count = 1;
+        let mut next = 0;
+        while next < count {
+            let (cx, cy) = speck[next];
+            next += 1;
+            if self.material(cx, cy).props().hardness == UNBREAKABLE {
+                return;
+            }
+            for (nx, ny) in [(cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)] {
+                if !self.holds_fast(nx, ny) || speck[..count].contains(&(nx, ny)) {
+                    continue;
+                }
+                if count == SPECK_SIZE {
+                    return;
+                }
+                speck[count] = (nx, ny);
+                count += 1;
+            }
+        }
+        for &(cx, cy) in &speck[..count] {
+            let cell = self.get(cx, cy);
+            let flags = cell.flags | Cell::FLAG_FALLING;
+            self.replace(cx, cy, Cell { flags, ..cell });
+        }
     }
 }

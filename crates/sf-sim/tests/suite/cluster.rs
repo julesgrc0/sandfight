@@ -108,7 +108,7 @@ fn flood_fill(world: &World, region: IRect) -> Vec<Cluster> {
                     || y == region.max_y;
                 cluster.cells += 1;
                 cluster.bounds.include(x, y);
-                cluster.anchored |= on_edge || mat == Material::Body || mat.props().hardness == 255;
+                cluster.anchored |= on_edge || mat.props().hardness == 255;
                 for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
                     if !region.contains(nx, ny) {
                         continue;
@@ -274,9 +274,9 @@ fn medium_floating_clusters_fall_as_grains() {
     assert_eq!(world.count(Material::Sand), 0);
     assert_eq!(solid_count(&world, slab), 0);
     assert!(world.is_settled());
-    for y in 0..world.height() {
-        for x in 0..world.width() {
-            assert_eq!(world.get(x, y).flags & Cell::FLAG_FALLING, 0, "({x}, {y})");
+    for (x, y) in cells_of(&world, Material::Dirt) {
+        if y < world.height() - 6 {
+            assert!(loose(&world, x, y), "({x}, {y})");
         }
     }
     assert!(
@@ -301,7 +301,7 @@ fn large_overhangs_stay() {
 }
 
 #[test]
-fn unbreakable_cells_anchor_their_cluster() {
+fn unbreakable_cells_anchor_their_cluster_but_bodies_do_not() {
     let mut world = World::new(96, 64, 9);
     ground(&mut world);
     fill(&mut world, IRect::new(40, 20, 44, 22), Material::Dirt);
@@ -310,7 +310,8 @@ fn unbreakable_cells_anchor_their_cluster() {
     world.place(61, 23, Material::Body);
     world.explode(50, 44, 5);
     assert_eq!(solid_count(&world, IRect::new(40, 20, 44, 23)), 16);
-    assert_eq!(solid_count(&world, IRect::new(60, 20, 62, 23)), 10);
+    assert_eq!(solid_count(&world, IRect::new(60, 20, 62, 23)), 1);
+    assert_eq!(world.material(61, 23), Material::Body);
 }
 
 #[test]
@@ -365,4 +366,150 @@ fn pruning_removes_every_small_floating_cluster() {
             .iter()
             .all(|cluster| cluster.anchored)
     );
+}
+
+fn settle(world: &mut World) {
+    for _ in 0..600 {
+        world.step();
+    }
+    assert!(world.is_settled());
+}
+
+fn loose(world: &World, x: i32, y: i32) -> bool {
+    world.get(x, y).flags & Cell::FLAG_FALLING != 0
+}
+
+fn cells_of(world: &World, mat: Material) -> Vec<(i32, i32)> {
+    (0..world.height())
+        .flat_map(|y| (0..world.width()).map(move |x| (x, y)))
+        .filter(|&(x, y)| world.material(x, y) == mat)
+        .collect()
+}
+
+fn drop_debris(world: &mut World, x: i32, y: i32) {
+    world.place(x, y, Material::Dirt);
+    world.crumble(x, y - 5, x, y);
+}
+
+#[test]
+fn debris_on_a_body_falls_when_the_body_leaves() {
+    let mut world = World::new(48, 48, 14);
+    ground(&mut world);
+    world.stamp_body(IRect::new(20, 33, 24, 41));
+    drop_debris(&mut world, 22, 24);
+    for _ in 0..200 {
+        world.step();
+    }
+    assert_eq!(cells_of(&world, Material::Dirt), [(22, 32)]);
+    world.clear_bodies();
+    world.stamp_body(IRect::new(30, 33, 34, 41));
+    settle(&mut world);
+    assert_eq!(cells_of(&world, Material::Dirt), [(22, 41)]);
+}
+
+#[test]
+fn debris_on_flowing_sand_never_floats() {
+    let mut world = World::new(48, 48, 15);
+    ground(&mut world);
+    let sand = IRect::new(16, 36, 28, 41);
+    fill(&mut world, IRect::new(15, 36, 15, 41), Material::Rock);
+    fill(&mut world, IRect::new(29, 36, 29, 41), Material::Rock);
+    fill(&mut world, sand, Material::Sand);
+    drop_debris(&mut world, 22, 24);
+    settle(&mut world);
+    assert_eq!(cells_of(&world, Material::Dirt), [(22, 35)]);
+    fill(&mut world, sand, Material::Empty);
+    settle(&mut world);
+    assert_eq!(cells_of(&world, Material::Dirt), [(22, 41)]);
+}
+
+#[test]
+fn a_body_never_anchors_a_cluster() {
+    let mut world = World::new(96, 64, 16);
+    ground(&mut world);
+    world.stamp_body(IRect::new(40, 49, 44, 57));
+    fill(&mut world, IRect::new(41, 46, 43, 48), Material::Dirt);
+    let clusters = world.clusters(world.bounds());
+    assert!(
+        clusters
+            .iter()
+            .any(|cluster| !cluster.anchored && cluster.cells == 9)
+    );
+    assert_eq!(clusters.len(), 2);
+    world.explode(60, 50, 3);
+    assert!(cells_of(&world, Material::Dirt).is_empty());
+    assert_eq!(world.count(Material::Body), 45);
+}
+
+#[test]
+fn specks_held_by_sand_are_loosened() {
+    let mut world = World::new(64, 32, 17);
+    fill(&mut world, IRect::new(0, 12, 63, 31), Material::Sand);
+    let specks: [&[(i32, i32)]; 3] = [
+        &[(5, 20)],
+        &[(12, 20), (13, 20)],
+        &[(20, 20), (20, 21), (19, 21)],
+    ];
+    let four = [(28, 20), (29, 20), (30, 20), (31, 20)];
+    let sealed = [(40, 20), (41, 20)];
+    for &(x, y) in specks.iter().copied().flatten().chain(&four) {
+        world.place(x, y, Material::Rock);
+    }
+    world.place(sealed[0].0, sealed[0].1, Material::Rock);
+    world.place(sealed[1].0, sealed[1].1, Material::Bedrock);
+    world.loosen_specks(world.bounds());
+    for &(x, y) in specks.iter().copied().flatten() {
+        assert!(loose(&world, x, y), "({x}, {y})");
+    }
+    for &(x, y) in four.iter().chain(&sealed) {
+        assert!(!loose(&world, x, y), "({x}, {y})");
+    }
+}
+
+#[test]
+fn loose_ice_still_thaws() {
+    let mut world = World::new(32, 32, 18);
+    ground(&mut world);
+    let flags = Cell::FLAG_FALLING;
+    let ice = Cell::spawn(Material::Ice, 10, 25, 18);
+    world.set(10, 25, Cell { flags, ..ice });
+    for _ in 0..200 {
+        if world.material(10, 25) != Material::Ice {
+            break;
+        }
+        world.place(11, 25, Material::Fire);
+        world.step();
+    }
+    assert_ne!(world.material(10, 25), Material::Ice);
+}
+
+#[test]
+fn loose_cells_let_the_world_settle() {
+    let mut world = World::new(32, 32, 19);
+    ground(&mut world);
+    for (x, mat) in [(8, Material::Rock), (16, Material::Ice)] {
+        let flags = Cell::FLAG_FALLING;
+        let cell = Cell::spawn(mat, x, 10, 19);
+        world.set(x, 10, Cell { flags, ..cell });
+    }
+    settle(&mut world);
+    assert!(loose(&world, 8, 25) && loose(&world, 16, 25));
+}
+
+#[test]
+fn a_burnt_support_drops_the_speck_it_held() {
+    let mut world = World::new(32, 32, 20);
+    ground(&mut world);
+    fill(&mut world, IRect::new(10, 22, 10, 25), Material::Wood);
+    world.place(10, 21, Material::Rock);
+    for _ in 0..600 {
+        for y in 22..=25 {
+            if world.material(10, y) == Material::Wood {
+                world.place(11, y, Material::Fire);
+            }
+        }
+        world.step();
+    }
+    assert_eq!(world.count(Material::Wood), 0);
+    assert_eq!(world.material(10, 21), Material::Empty);
 }

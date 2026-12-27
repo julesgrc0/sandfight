@@ -1,25 +1,32 @@
 use crate::bot::{
-    Bot, BotLevel, BotState, FORECAST_MAX_DELAY_TICKS, FORECAST_STEPS_PER_TICK, MAX_SIM_TICKS,
-    PLAN_OVERRUN_TICKS, ShotPlan, TURN_PATIENCE_TICKS, TurnPlan, extended_delay,
+    Bot, BotLevel, BotState, FORECAST_MAX_DELAY_TICKS, FORECAST_STEPS_PER_TICK, HURRY_FACTOR,
+    HURRY_TICKS, MAX_SIM_TICKS, PLAN_OVERRUN_TICKS, SALVO_PATIENCE_TICKS, ShotPlan,
+    THINK_DELAY_TICKS, THINK_STEPS_PER_TICK, TURN_PATIENCE_TICKS, TurnPlan, extended_delay,
     simulated_ticks_last_plan,
 };
-use crate::bot_forecast::FORECAST_MAX_TICKS;
+use crate::bot_forecast::{FORECAST_MAX_TICKS, Run};
 use crate::bot_memory::{BASE_PRIORITY, Memory, TRACKED_PLAYERS};
 use crate::bot_persona::Personality;
+use crate::bot_pilot::Survey;
 use crate::bot_planner::{
-    KEPT_PER_DESTINATION, PlanJob, PlanOptions, Planner, lowest_danger, shot_is_safe,
+    Draft, KEPT_PER_DESTINATION, PlanJob, PlanOptions, Planner, Scouting, lowest_danger,
+    shot_is_safe,
 };
-use crate::bot_terrain::{Environment, Posture, distance, flood_outlook};
+use crate::bot_reach::RetreatSearch;
+use crate::bot_terrain::{Environment, Posture, Threat, distance, flood_outlook};
 use crate::bot_time::{avoid_repeat, future_value, outlook};
 use crate::bot_weapons::{Blast, SHARD_PLAN_REACH};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase, launch_projectile};
-use crate::input::{Command, TickInput};
-use crate::settings::{CrateRate, GameSettings, TerrainMode};
+use crate::input::{Buttons, Command, TickInput};
+use crate::mapgen::generate;
+use crate::settings::{CrateRate, GameSettings, MapSize, TerrainMode};
+use crate::time_split::TimeStage;
 use crate::tuning::{
     BURN_TICKS, CLONE_MAX_TICKS, EXPLOSION_FALLOFF_MARGIN, UNIT_HEIGHT, UNIT_WIDTH, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit};
+use crate::vehicle::{VehicleKind, VehicleMotion};
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_sim::{Material, World};
@@ -180,8 +187,8 @@ impl Duel {
     }
 }
 
-fn artillery_job(game: &Game, level: BotLevel) -> Option<PlanJob> {
-    let options = PlanOptions {
+fn artillery_options() -> PlanOptions {
+    PlanOptions {
         wind_known: true,
         allow_moves: true,
         grapple_allowed: true,
@@ -192,8 +199,15 @@ fn artillery_job(game: &Game, level: BotLevel) -> Option<PlanJob> {
         posture: Posture::default(),
         recent: [0; WeaponKind::COUNT],
         banned: Default::default(),
-    };
-    PlanJob::new(game, level, Personality::Artilleur, options)
+    }
+}
+
+fn artillery_job(game: &Game, level: BotLevel) -> Option<PlanJob> {
+    let options = artillery_options();
+    let mut scouting = Scouting::new(game, level, Personality::Artilleur, options)?;
+    let mut unlimited = u32::MAX;
+    assert!(scouting.advance(&mut unlimited));
+    Some(scouting.finish(game))
 }
 
 fn submerged(game: &Game, unit_player: u8) -> bool {
@@ -1189,31 +1203,20 @@ fn planner_for<'a>(
     }
     Planner {
         env,
-        shooter,
-        units: duel.game.units().to_vec(),
-        wind: 0,
-        level: BotLevel::Faible,
-        ammo,
-        limit,
-        weapon_limit: limit,
-        time_left: duel.game.phase_ticks_left(),
-        stuck: false,
-        stay_danger: 0,
-        last_call,
-        escape: None,
-        advancing: false,
-        grapple_allowed: false,
-        opening: false,
-        personality: Personality::Artilleur,
-        stagnation: 0,
-        drill_allowed: true,
-        priorities: [BASE_PRIORITY; TRACKED_PLAYERS],
-        simulated_ticks: 0,
-        candidates: Vec::new(),
-        best_any: None,
-        burrow: None,
-        tunnel: None,
-        banned: Default::default(),
+        draft: Draft {
+            ammo,
+            limit,
+            weapon_limit: limit,
+            time_left: duel.game.phase_ticks_left(),
+            last_call,
+            drill_allowed: true,
+            ..Draft::new(
+                duel.game.units().to_vec(),
+                shooter,
+                BotLevel::Faible,
+                Personality::Artilleur,
+            )
+        },
     }
 }
 
@@ -1565,7 +1568,8 @@ fn rare_weapons_survive_the_shortlist() {
     );
     for level in [BotLevel::Moyen, BotLevel::Fort] {
         let mut job = artillery_job(&duel.game, level).expect("a job");
-        while !job.step(&duel.game) {}
+        let mut unlimited = u32::MAX;
+        assert!(job.advance(&duel.game, &mut unlimited));
         let weapons: Vec<WeaponKind> = job
             .finish()
             .iter()
@@ -1879,6 +1883,111 @@ fn a_lifted_bot_checks_its_shot_again() {
             assert_eq!(duel.hp(subject), before, "{level:?} {seed}");
         }
     }
+}
+
+struct Salvo {
+    before: usize,
+    during: usize,
+    after: usize,
+    lost: i32,
+    ended: bool,
+}
+
+fn play_blocked_salvo(first: usize, blocked_ticks: u32) -> Salvo {
+    let mut duel = duel(
+        &flat(),
+        IVec2 { x: 150, y: 0 },
+        IVec2 { x: 290, y: 0 },
+        ammo_of(&[(WeaponKind::Rifle, -1)]),
+        200,
+    );
+    let subject = duel.subject;
+    let start = duel.hp(subject);
+    let mut bot = Bot::new(subject, BotLevel::Fort, 1).with_personality(Personality::Artilleur);
+    let turn = duel.game.turns_played();
+    let mut salvo = Salvo {
+        before: 0,
+        during: 0,
+        after: 0,
+        lost: 0,
+        ended: false,
+    };
+    let mut clear_world = None;
+    let mut waited = 0;
+    duel.game.drain_events();
+    for _ in 0..TURN_LIMIT {
+        if duel.game.turns_played() != turn {
+            salvo.ended = true;
+            break;
+        }
+        let ready = bot.state() == BotState::Aim || bot.state() == BotState::Fire;
+        if waited == 0 && salvo.before == first && ready {
+            clear_world = Some(duel.game.world.clone());
+            let unit = &duel.game.units[usize::from(duel.game.active_unit().expect("active"))];
+            let rect = unit.rect();
+            let near = unit.center().x + unit.facing.sign() * (UNIT_WIDTH / 2 + 2);
+            let wall = IRect::new(near, rect.min_y - 8, near + 1, rect.max_y);
+            fill(duel.game.world_mut(), wall, Material::Rock);
+            waited = 1;
+        }
+        let blocked = clear_world.is_some();
+        let input = match duel.game.active_player() {
+            Some(player) if player == subject => bot.input(&duel.game),
+            _ => TickInput::default(),
+        };
+        duel.game.step(&input);
+        let shots = duel
+            .game
+            .drain_events()
+            .iter()
+            .filter(|event| matches!(event, GameEvent::WeaponFired { .. }))
+            .count();
+        if blocked {
+            salvo.during += shots;
+        } else if waited == 0 {
+            salvo.before += shots;
+        } else {
+            salvo.after += shots;
+        }
+        if blocked {
+            waited += 1;
+        }
+        if waited > blocked_ticks
+            && let Some(world) = clear_world.take()
+        {
+            duel.game.world = world;
+        }
+    }
+    salvo.lost = start - duel.hp(subject);
+    salvo
+}
+
+#[test]
+fn a_salvo_waits_for_debris_to_clear() {
+    let shots = usize::from(WeaponKind::Rifle.spec().shots);
+    let cleared = play_blocked_salvo(1, SALVO_PATIENCE_TICKS / 2);
+    assert_eq!(cleared.before, 1);
+    assert_eq!(cleared.during, 0);
+    assert_eq!(cleared.after, shots - 1);
+    assert_eq!(cleared.lost, 0);
+    assert!(cleared.ended);
+}
+
+#[test]
+fn a_salvo_that_stays_blocked_ends_the_turn() {
+    let blocked = play_blocked_salvo(1, TURN_LIMIT);
+    assert_eq!(blocked.before, 1);
+    assert_eq!(blocked.during, 0);
+    assert_eq!(blocked.lost, 0);
+    assert!(blocked.ended);
+}
+
+#[test]
+fn a_salvo_blocked_before_its_first_shot_is_not_fired() {
+    let blocked = play_blocked_salvo(0, TURN_LIMIT);
+    assert_eq!(blocked.before, 0);
+    assert_eq!(blocked.lost, 0);
+    assert!(blocked.ended);
 }
 
 #[test]
@@ -2797,4 +2906,229 @@ fn a_bot_watched_by_two_enemies_raises_its_bubble() {
         plan.and_then(|plan| plan.shot).map(|shot| shot.weapon),
         Some(WeaponKind::Bubble)
     );
+}
+
+const LONGEST_STEP: u32 = 1_500;
+
+fn varied_games() -> Vec<Game> {
+    let mut games = Vec::new();
+    for seed in SEEDS {
+        for sudden_death_turn in [None, Some(1)] {
+            let settings = GameSettings {
+                map_size: MapSize::Small,
+                terrain: TerrainMode::Generated,
+                vehicles: true,
+                sudden_death_turn,
+                ammo: [3; WeaponKind::COUNT],
+                ..GameSettings::default()
+            };
+            let map = generate(&settings, 3, seed);
+            let mut game = Game::new(settings, 3, &map, seed);
+            to_action(&mut game);
+            let unit = game.units()[usize::from(game.active_unit().expect("active unit"))].rect();
+            let kind = VehicleKind::Tank;
+            let x = (unit.max_x + 2).min(game.world().width() - kind.size().0);
+            let y = unit.max_y + 1 - kind.size().1;
+            game.spawn_vehicle(kind, IVec2 { x, y }).expect("a tank");
+            game.vehicles[0].motion = VehicleMotion::Grounded;
+            games.push(game);
+        }
+    }
+    games
+}
+
+#[test]
+fn a_sliced_plan_matches_a_whole_plan() {
+    for game in varied_games() {
+        for level in LEVELS {
+            for seed in [1, 2] {
+                let mut whole = Bot::new(active(&game), level, seed);
+                let expected = whole.plan_turn(&game).expect("a plan");
+                let mut sliced = Bot::new(active(&game), level, seed);
+                let mut ticks = 0;
+                while !sliced.planning_progress().0 {
+                    sliced.input(&game);
+                    ticks += 1;
+                }
+                assert!(ticks > 1, "{level:?} planned in one tick");
+                assert_eq!(sliced.current_plan(), Some(&expected), "{level:?} {seed}");
+                assert_eq!(
+                    simulated_ticks_last_plan(&sliced),
+                    simulated_ticks_last_plan(&whole),
+                    "{level:?} {seed}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn the_size_of_the_slices_does_not_change_the_plans() {
+    for game in varied_games() {
+        for level in LEVELS {
+            let plans = |slice: u32| {
+                let options = artillery_options();
+                let mut scouting =
+                    Scouting::new(&game, level, Personality::Artilleur, options).expect("a unit");
+                while !scouting.advance(&mut slice.clone()) {}
+                let mut job = scouting.finish(&game);
+                while !job.advance(&game, &mut slice.clone()) {}
+                let spent = job.simulated_ticks;
+                (job.finish(), spent)
+            };
+            let whole = plans(u32::MAX);
+            for slice in [1, 700, THINK_STEPS_PER_TICK] {
+                assert_eq!(plans(slice), whole, "{level:?} slices of {slice}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_sliced_survey_and_a_sliced_retreat_match_whole_ones() {
+    let mut offers = 0;
+    for game in varied_games() {
+        let mut terrain = game.world().clone();
+        terrain.clear_bodies();
+        let priorities = [BASE_PRIORITY; TRACKED_PLAYERS];
+        let surveyed = |slice: u32| {
+            let mut survey = Survey::new(&game, BotLevel::Fort, priorities).expect("a unit");
+            while !survey.advance(&game, &terrain, &mut slice.clone()) {}
+            let spent = survey.spent();
+            let offer = survey.finish();
+            (spent, offer.map(|offer| (offer.vehicle, offer.score)))
+        };
+        let whole = surveyed(u32::MAX);
+        offers += u32::from(whole.1.is_some());
+        assert_eq!(surveyed(1), whole);
+        let env = Environment::new(&game, &terrain);
+        let unit = &game.units()[usize::from(game.active_unit().expect("active unit"))];
+        let threat = Threat {
+            at: unit.center(),
+            radius: 12,
+        };
+        let fled = |slice: u32| {
+            let mut search = RetreatSearch::new(&env, unit, 180, vec![threat], false, Vec::new());
+            while !search.advance(&env, &mut slice.clone()) {}
+            let retreat = search.finish(&env);
+            (
+                retreat.reach.buttons,
+                retreat.safety,
+                retreat.simulated_ticks,
+            )
+        };
+        assert_eq!(fled(1), fled(u32::MAX));
+    }
+    assert!(offers > 0, "no vehicle was worth taking");
+}
+
+#[test]
+fn no_tick_simulates_more_than_its_share() {
+    for game in varied_games() {
+        for level in LEVELS {
+            for hurried in [false, true] {
+                let mut game = game.clone();
+                let share = if hurried {
+                    game.phase_elapsed = game.phase_limit + 1 - HURRY_TICKS;
+                    HURRY_FACTOR * THINK_STEPS_PER_TICK
+                } else {
+                    THINK_STEPS_PER_TICK
+                };
+                let mut bot = Bot::new(active(&game), level, 1);
+                let mut before = 0;
+                let mut planned = false;
+                while !planned {
+                    bot.input(&game);
+                    let (finished, spent) = bot.planning_progress();
+                    assert!(
+                        spent <= before + share + LONGEST_STEP,
+                        "{level:?} {hurried} {before} {spent}"
+                    );
+                    before = spent;
+                    planned = finished;
+                }
+                assert!(bot.thinking_ticks() <= 90, "{}", bot.thinking_ticks());
+            }
+        }
+    }
+}
+
+#[test]
+fn a_short_turn_still_gets_a_shot() {
+    for level in LEVELS {
+        for seed in SEEDS {
+            let mut duel = duel_with(
+                &flat(),
+                IVec2 { x: 150, y: 0 },
+                IVec2 { x: 270, y: 0 },
+                GameSettings {
+                    turn_seconds: 5,
+                    ..settings(GameSettings::default().ammo, 100)
+                },
+            );
+            let turn = duel.game.turns_played();
+            let mut bot = Bot::new(duel.subject, level, seed);
+            let mut fired = false;
+            duel.game.drain_events();
+            while duel.game.turns_played() == turn && !fired {
+                let input = bot.input(&duel.game);
+                duel.game.step(&input);
+                fired = duel
+                    .game
+                    .drain_events()
+                    .iter()
+                    .any(|event| matches!(event, GameEvent::WeaponFired { .. }));
+            }
+            assert!(fired, "{level:?} {seed}");
+        }
+    }
+}
+
+#[test]
+fn a_burning_bot_moves_quickly() {
+    for level in LEVELS {
+        let mut duel = duel_with(
+            &flat(),
+            IVec2 { x: 150, y: 0 },
+            IVec2 { x: 270, y: 0 },
+            settings([3; WeaponKind::COUNT], 100),
+        );
+        let feet = duel.subject_unit().rect();
+        fill(
+            duel.game.world_mut(),
+            IRect::new(feet.min_x - 6, feet.max_y - 1, feet.min_x - 1, feet.max_y),
+            Material::Lava,
+        );
+        let mut bot = Bot::new(duel.subject, level, 1);
+        let mut waited = 0;
+        while bot.input(&duel.game) == TickInput::default() {
+            waited += 1;
+            assert!(waited < THINK_DELAY_TICKS, "{level:?} still waiting");
+        }
+    }
+}
+
+#[test]
+fn a_forecast_of_the_first_future_does_not_rewind() {
+    let mut duel = armed_duel(WeaponKind::TimePill, 1);
+    duel.game.step(&TickInput {
+        commands: vec![Command::SelectWeapon(WeaponKind::TimePill)],
+        ..TickInput::default()
+    });
+    duel.game.step(&TickInput {
+        buttons: Buttons::FIRE,
+        ..TickInput::default()
+    });
+    let split = duel.game.time_split().expect("two futures");
+    assert_eq!(split.stage, TimeStage::First);
+    let mut run = Run::new(duel.game.clone(), duel.subject);
+    let mut unlimited = u32::MAX;
+    run.advance(&mut unlimited, |_, _| {
+        Some(TickInput {
+            commands: vec![Command::SkipTurn],
+            ..TickInput::default()
+        })
+    });
+    assert!(run.finished().is_some());
+    assert_eq!(run.sim.phase(), Phase::TimeChoice);
 }

@@ -2,7 +2,10 @@ use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_game::tuning::{
     AIR_JUMP, AIR_JUMPS, CLIMB_TICKS_PER_CELL, GRAVITY, LIQUID_FALL_SPEED, PARACHUTE_FALL_SPEED,
 };
-use sf_game::{Motion, Unit, UnitControl, UnitStep, step_unit};
+use sf_game::{
+    Game, GameSettings, Load, Motion, Projectile, ProjectileStep, TickInput, Unit, UnitControl,
+    UnitStep, WeaponKind, step_projectile, step_unit,
+};
 use sf_sim::{Material, World};
 
 const GROUND_TOP: i32 = 91;
@@ -378,14 +381,136 @@ fn buried_unit_ignores_controls_and_can_be_dug_out() {
 }
 
 #[test]
-fn dead_units_do_not_move() {
+fn dead_units_ignore_their_controls() {
     let world = flat_world();
-    let mut unit = airborne_unit(50, 40);
-    unit.alive = false;
+    let mut unit = grave(50, GROUND_TOP);
     let before = unit.clone();
     let step = step_unit(&mut unit, &world, right(), 0, true);
     assert_eq!(unit, before);
     assert_eq!(step, UnitStep::default());
+}
+
+fn grave(x: i32, y: i32) -> Unit {
+    let mut unit = grounded_unit(x, y);
+    unit.hp = 0;
+    unit.alive = false;
+    unit
+}
+
+fn assert_at_rest(unit: &Unit, x: i32, y: i32) {
+    assert_eq!(unit.pos, FxVec2::from_ints(x, y));
+    assert_eq!(unit.vel, FxVec2::ZERO);
+    assert_eq!(unit.motion, Motion::Grounded);
+}
+
+#[test]
+fn a_grave_falls_when_its_ground_is_blown_away() {
+    let mut world = flat_world();
+    let mut unit = grave(50, GROUND_TOP);
+    fill(&mut world, IRect::new(40, 100, 70, 109), Material::Empty);
+    fill(&mut world, IRect::new(50, 100, 50, 109), Material::Rock);
+    let step = run(&mut unit, &world, right(), 100, 0, true);
+    assert_eq!(step, UnitStep::default());
+    assert_at_rest(&unit, 50, GROUND_TOP + 10);
+}
+
+#[test]
+fn a_unit_killed_in_the_air_lands() {
+    let world = flat_world();
+    for (motion, y) in [
+        (Motion::Airborne, 40),
+        (Motion::Parachute, -30),
+        (Motion::Climbing, 40),
+        (Motion::Roped, 40),
+        (Motion::Drilling, 40),
+    ] {
+        let mut unit = grave(50, y);
+        unit.motion = motion;
+        unit.vel = FxVec2::from_ints(3, -4);
+        let mut last = y;
+        for _ in 0..200 {
+            step_unit(&mut unit, &world, UnitControl::default(), 3, true);
+            assert!(unit.pos.floor().y >= last, "{motion:?}");
+            last = unit.pos.floor().y;
+        }
+        assert_at_rest(&unit, 50, GROUND_TOP);
+    }
+}
+
+#[test]
+fn a_grave_stops_at_the_bottom_of_the_world() {
+    let world = World::new(200, 120, 7);
+    let mut unit = grave(50, 40);
+    run(&mut unit, &world, UnitControl::default(), 200, 0, true);
+    assert_at_rest(&unit, 50, 111);
+    assert_eq!(unit.rect().max_y, world.height() - 1);
+}
+
+#[test]
+fn a_grave_sinks_through_water() {
+    let mut world = flat_world();
+    fill(&mut world, IRect::new(0, 60, 199, 99), Material::Water);
+    let mut unit = grave(50, 60);
+    run(&mut unit, &world, UnitControl::default(), 200, 0, true);
+    assert_at_rest(&unit, 50, GROUND_TOP);
+}
+
+#[test]
+fn a_resting_grave_does_not_change() {
+    let mut world = flat_world();
+    fill(&mut world, IRect::new(51, 100, 53, 119), Material::Empty);
+    let mut unit = grave(50, GROUND_TOP);
+    fill(&mut world, IRect::new(53, 100, 53, 119), Material::Rock);
+    let before = unit.clone();
+    run(&mut unit, &world, UnitControl::default(), 120, 0, true);
+    assert_eq!(unit, before);
+}
+
+#[test]
+fn a_grave_needs_ground_under_its_middle() {
+    let mut world = flat_world();
+    fill(&mut world, IRect::new(51, 100, 53, 109), Material::Empty);
+    let mut unit = grave(50, GROUND_TOP);
+    run(&mut unit, &world, UnitControl::default(), 120, 0, true);
+    assert_at_rest(&unit, 50, GROUND_TOP + 10);
+}
+
+#[test]
+fn a_grave_never_blocks_units_or_shots() {
+    let settings = GameSettings {
+        units_per_player: 1,
+        wind: false,
+        ..GameSettings::default()
+    };
+    let spawns = [50, 70, 150].map(|x| IVec2 { x, y: 0 });
+    let mut game = Game::with_spawns(settings, 3, &flat_world(), 1, &spawns);
+    for _ in 0..600 {
+        game.step(&TickInput::default());
+    }
+    game.forfeit(1);
+    game.step(&TickInput::default());
+    let fallen = game.units()[1].clone();
+    assert!(!fallen.alive);
+    assert!(!game.world().rect_blocked(fallen.rect()));
+    let mut walker = game.units()[0].clone();
+    let mut terrain = game.world().clone();
+    terrain.clear_bodies();
+    run(&mut walker, &terrain, right(), 200, 0, true);
+    assert!(walker.rect().min_x > fallen.rect().max_x);
+    let mut shot = Projectile {
+        weapon: WeaponKind::Rifle,
+        owner: 0,
+        pos: FxVec2::from_ints(fallen.rect().min_x - 3, fallen.center().y),
+        vel: FxVec2::from_ints(3, 0),
+        age: 30,
+        fuse: None,
+        load: Load::Bullet,
+    };
+    for _ in 0..4 {
+        let step = step_projectile(&mut shot, &terrain, game.units(), 0);
+        assert_eq!(step, ProjectileStep::Flying);
+    }
+    assert!(shot.pos.floor().x > fallen.rect().max_x);
 }
 
 #[test]

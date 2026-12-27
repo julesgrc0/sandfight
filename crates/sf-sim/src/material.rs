@@ -467,7 +467,8 @@ const fn solid() -> u32 {
         if matches!(
             TABLE[index].kind,
             MaterialKind::Static | MaterialKind::Powder
-        ) {
+        ) && index != Material::Body as usize
+        {
             mask |= 1 << index;
         }
         index += 1;
@@ -476,7 +477,7 @@ const fn solid() -> u32 {
 }
 
 const fn fixed() -> u32 {
-    let mut mask = 1 << Material::Body as u32;
+    let mut mask = 0;
     let mut index = 0;
     while index < Material::COUNT {
         if TABLE[index].hardness == UNBREAKABLE {
@@ -678,8 +679,9 @@ mod tests {
     fn compact_tables_match_the_property_table() {
         for mat in Material::ALL {
             let props = mat.props();
-            let solid = matches!(props.kind, MaterialKind::Static | MaterialKind::Powder);
-            let fixed = solid && (props.hardness == UNBREAKABLE || mat == Material::Body);
+            let solid = matches!(props.kind, MaterialKind::Static | MaterialKind::Powder)
+                && mat != Material::Body;
+            let fixed = solid && props.hardness == UNBREAKABLE;
             let idle = matches!(props.kind, MaterialKind::Empty | MaterialKind::Static)
                 && mat != Material::Ice;
             assert_eq!(mat.kind(), props.kind, "{mat:?}");

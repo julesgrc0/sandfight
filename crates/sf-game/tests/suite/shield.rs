@@ -147,7 +147,7 @@ fn attacks() -> [Attack; 8] {
         attack(WeaponKind::Fist, 200, 208, 1, press_fire),
         attack(WeaponKind::Rifle, 200, 260, 2, shoot_twice),
         attack(WeaponKind::XRay, 200, 260, 1, press_fire),
-        attack(WeaponKind::AtomicBomb, 100, 320, 1, drop_on_victim),
+        attack(WeaponKind::AtomicBomb, 100, 319, 1, drop_on_victim),
         attack(WeaponKind::Clone, 200, 214, 1, send_clone),
         attack(WeaponKind::Mine, 100, 320, 1, lay_mine_under_victim),
     ]

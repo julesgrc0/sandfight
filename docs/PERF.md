@@ -322,15 +322,20 @@ Relevé sur GitHub, dépôt public (Linux à 4 coeurs), caches chauds. "Avant" :
 
 ### Bots : coût d'un appel
 
-Machine : Intel Xeon 2,30 GHz, 4 coeurs, 16 Gio, Linux 6.18, natif en release, au repos (charge inférieure à 1). Scénario : 16 parties sur Immense, 4 joueurs de 4 unités, 40 tours au plus, caisses fréquentes, mort subite au tour 4 ou 20, eau, lave, acide, sable, clones, bombes atomiques, retraite de 10 s ; 323 963 appels de `Bot::input` par passe, deux passes.
+Mesure : `cargo test --release -p sf-game --test suite -- --ignored --nocapture every_bot_tick`, machine virtuelle Linux 4 coeurs, natif. Pour chaque ligne, 3 parties sur Immense (graines 1, 5 et 9), 4 joueurs de 4 unités, 12 tours, 18 000 à 21 000 appels de `Bot::input` ; temps d'un appel, meilleur de trois passages du même tick. Réflexion : ticks entre le début du tour et le plan, au pire. "Avant" : une destination entière par tick, le reste en un seul tick.
 
-| Mesure | p99 | p99,9 | max | Limite |
-| --- | --- | --- | --- | --- |
-| `Bot::input`, passe 1 | 3,2 ms | 9,1 ms | 25,1 ms | 40 ms |
-| `Bot::input`, passe 2 | 2,5 ms | 8,1 ms | 28,4 ms | 40 ms |
-| Copie de `Game` (la prévision en fait deux au départ) | 1,5 ms | 1,9 ms | 2,0 ms | indicatif |
+| Niveau, engins | p99 avant / après | p99,9 avant / après | max avant / après | Pire étape avant / après | Réflexion avant / après |
+| --- | --- | --- | --- | --- | --- |
+| Faible, sans | 1,2 / 1,5 ms | 3,2 / 2,4 ms | 6,5 / 3,0 ms | prévision / prévision | 6 / 10 |
+| Faible, avec | 1,4 / 1,3 ms | 3,3 / 1,8 ms | 4,7 / 2,7 ms | prévision / copie de la partie | 6 / 10 |
+| Moyen, sans | 1,7 / 1,3 ms | 3,7 / 1,9 ms | 4,7 / 2,6 ms | armes / prévision | 6 / 25 |
+| Moyen, avec | 1,8 / 1,2 ms | 3,4 / 1,8 ms | 4,9 / 2,6 ms | engins / copie de la partie | 8 / 26 |
+| Fort, sans | 2,3 / 1,4 ms | 4,0 / 2,1 ms | 12,5 / 3,3 ms | prévision / prévision | 16 / 62 |
+| Fort, avec | 3,2 / 1,8 ms | 5,0 / 2,7 ms | 12,8 / 3,4 ms | prévision / prévision | 18 / 63 |
 
-La prévision simule 40 ticks au plus par appel. Sur le web (2 à 3 fois plus lent) le pire cas est estimé à 50 à 85 ms ; il n'est pas mesuré dans un navigateur.
+Objectif : aucun appel au-dessus de 5 ms, réflexion de 90 ticks au plus ; tenu. La réflexion pressée (moins de 2 s de tour, unité en feu) simule quatre fois plus par tick : en l'imposant à tous les tours, le pire appel va de 4,6 à 7,8 ms.
+
+Ce qui coûtait : retour en arrière de la pilule temporelle rejoué dans la prévision (13 à 20 ms), recherche de fuite entière dans la prévision (3 à 5 ms), choix d'un engin (5 à 11 ms), armes d'une destination (3 à 7 ms). Sur le web (2 à 3 fois plus lent), non mesuré.
 
 ### Référence précédente
 
@@ -464,7 +469,7 @@ La page de textures unique, le regroupement de l'interface et du texte, les part
 1. Sons sur le web : tous sont décodés d'un coup, 85 à 93 ms dans une seule image. Piste : en décoder quelques-uns par image, ou au moment où ils servent.
 2. Départ d'une partie : le terrain est peint deux fois, dans les deux premières images, 4 à 7 ms chacune en natif et 9 à 12 ms sur le web. Piste : garder la première peinture.
 3. Somme de contrôle et snapshot Immense : la somme lit 8 octets à la fois (-53 % sur machine virtuelle) ; si 0,5 ms n'est pas tenu sur l'Apple M4, la calculer par chunk modifié et combiner. En ligne, le snapshot (2,5 ms) n'est produit que pour une réparation.
-4. Bots : un appel de `Bot::input` sur mille dépasse 8 à 9 ms, 28 ms au pire (tableau "Bots : coût d'un appel"). Piste : étaler la prévision sur plusieurs ticks.
+4. Bots : la réflexion est étalée, 3,4 ms au pire sur Immense (tableau "Bots : coût d'un appel"). Reste la copie de `Game` en un seul appel, 1 à 2,5 ms.
 5. Terrain : 10 chunks en moyenne restent actifs dans une partie où presque rien ne bouge. Piste : trouver ce qui les réveille.
 6. Envoi du terrain : fusionner les rectangles modifiés (114 au plus dans "tout" sur Immense) quand ils couvrent plus de la moitié de la carte.
 7. Connexion : 1,2 s sans aucune latence. Piste : mesurer chaque étape de la négociation WebRTC.

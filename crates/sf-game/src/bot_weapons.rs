@@ -140,10 +140,10 @@ impl Planner<'_> {
             .any(|&index| self.units[index].player == self.shooter.player)
     }
 
-    pub(crate) fn plan_xray(&mut self, weapon: WeaponKind) {
+    pub(crate) fn plan_xray(&mut self, weapon: WeaponKind) -> bool {
         let marks: Vec<IVec2> = self.enemies().map(Unit::center).collect();
-        for mark in marks {
-            let (facing, aim) = self.aim_toward(mark);
+        while let Some(step) = self.next_step(marks.len()) {
+            let (facing, aim) = self.aim_toward(marks[step]);
             let mut best: Option<ShotPlan> = None;
             let spread = (1..=XRAY_AIM_SPREAD).flat_map(|step| [-step, step]);
             for offset in std::iter::once(0).chain(spread) {
@@ -158,15 +158,16 @@ impl Planner<'_> {
                 }
                 let score = self.score_against(&units);
                 let plan = self.shot(weapon, facing, aim_degrees, score);
-                self.hold(&mut best, plan);
+                self.prefer(&mut best, plan);
             }
             if let Some(plan) = best {
                 self.keep(plan);
             }
         }
+        true
     }
 
-    fn hold(&self, best: &mut Option<ShotPlan>, plan: ShotPlan) {
+    fn prefer(&self, best: &mut Option<ShotPlan>, plan: ShotPlan) {
         if self.fits(&plan) && best.is_none_or(|held| plan.score > held.score) {
             *best = Some(plan);
         }
@@ -189,10 +190,11 @@ impl Planner<'_> {
         self.column_impact(x, cargo_top(self.env.world.height()) + BOMBER_HEIGHT)
     }
 
-    pub(crate) fn plan_atomic(&mut self, weapon: WeaponKind) {
+    pub(crate) fn plan_atomic(&mut self, weapon: WeaponKind) -> bool {
         let (first, last) = self.env.bounds;
         let marks: Vec<i32> = self.enemies().map(|enemy| enemy.center().x).collect();
-        for mark in marks {
+        while let Some(step) = self.next_step(marks.len()) {
+            let mark = marks[step];
             let mut best: Option<ShotPlan> = None;
             for offset in ATOMIC_COLUMN_OFFSETS {
                 let x = mark + offset;
@@ -208,12 +210,13 @@ impl Planner<'_> {
                 let mut plan =
                     self.shot(weapon, self.shooter.facing, self.shooter.aim_degrees, score);
                 plan.target = Some(IVec2 { x, y: impact.y });
-                self.hold(&mut best, plan);
+                self.prefer(&mut best, plan);
             }
             if let Some(plan) = best {
                 self.keep(plan);
             }
         }
+        true
     }
 
     pub(crate) fn clone_path(&mut self, facing: Facing, ticks: u32) -> Vec<IVec2> {
@@ -236,12 +239,17 @@ impl Planner<'_> {
         }
     }
 
-    pub(crate) fn plan_clone(&mut self, weapon: WeaponKind) {
+    pub(crate) fn plan_clone(&mut self, weapon: WeaponKind) -> bool {
         let reach = weapon.spec().radius + EXPLOSION_FALLOFF_MARGIN;
-        for facing in [Facing::Right, Facing::Left] {
-            if !self.can_spend(CLONE_MAX_TICKS) {
-                return;
+        let facings = [Facing::Right, Facing::Left];
+        while self.can_spend(CLONE_MAX_TICKS) {
+            if self.paused() {
+                return false;
             }
+            let Some(step) = self.next_step(facings.len()) else {
+                break;
+            };
+            let facing = facings[step];
             let path = self.clone_path(facing, CLONE_MAX_TICKS);
             let mut best: Option<ShotPlan> = None;
             for power_ticks in (1..POWER_TICKS).step_by(2).chain([POWER_TICKS]) {
@@ -258,32 +266,33 @@ impl Planner<'_> {
                 };
                 let mut plan = self.shot(weapon, facing, self.shooter.aim_degrees, score);
                 plan.power_ticks = power_ticks;
-                self.hold(&mut best, plan);
+                self.prefer(&mut best, plan);
             }
             if let Some(plan) = best {
                 self.keep(plan);
             }
         }
+        true
     }
 
-    pub(crate) fn plan_wall(&mut self, weapon: WeaponKind) {
+    pub(crate) fn plan_wall(&mut self, weapon: WeaponKind) -> bool {
         let center = self.shooter.center();
         let Some(enemy) = self
             .enemies()
             .map(Unit::center)
             .min_by_key(|&enemy| distance(enemy, center))
         else {
-            return;
+            return true;
         };
         if self.stagnation > 0 && self.shooter.hp >= self.env.unit_hp {
-            return;
+            return true;
         }
         let visible = self
             .env
             .tactics(&self.shooter)
             .is_some_and(|tactics| tactics.line_of_sight);
         if !visible || distance(enemy, center) < WALL_MIN_ENEMY_GAP {
-            return;
+            return true;
         }
         let facing = if enemy.x < center.x {
             Facing::Left
@@ -292,7 +301,7 @@ impl Planner<'_> {
         };
         let (from, to) = wall_line(&self.aimed(facing, WALL_AIM_DEGREES));
         if wall_cells(self.env.world, &self.units, from, to).len() < WALL_MIN_CELLS {
-            return;
+            return true;
         }
         let wounded =
             self.shooter.hp * 100 < self.env.unit_hp * self.personality.traits().low_health_percent;
@@ -303,5 +312,6 @@ impl Planner<'_> {
         };
         let plan = self.shot(weapon, facing, WALL_AIM_DEGREES, score);
         self.keep(plan);
+        true
     }
 }

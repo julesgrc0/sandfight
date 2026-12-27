@@ -57,6 +57,8 @@ pub fn sky_blocking(material: Material) -> bool {
 }
 
 pub const SKYLINE_MIN_DEPTH: i32 = 3;
+pub const SKYLINE_MIN_STATIC_DEPTH: i32 = 2;
+pub const SHADE_MIN_RUN: i32 = 6;
 
 fn skyline_solid(material: Material) -> bool {
     sky_blocking(material) && matches!(material.kind(), MaterialKind::Static | MaterialKind::Powder)
@@ -69,14 +71,22 @@ pub fn skyline(world: &World, x: i32) -> i32 {
 fn skyline_after(world: &World, x: i32, changed: IRect, before: i32) -> i32 {
     let top = (changed.min_y + 1 - SKYLINE_MIN_DEPTH).max(0);
     let mut run = 0;
+    let mut static_run = 0;
     for y in top..world.height() {
-        if skyline_solid(world.material(x, y)) {
+        let material = world.material(x, y);
+        if skyline_solid(material) {
             run += 1;
-            if run == SKYLINE_MIN_DEPTH {
-                return y + 1 - SKYLINE_MIN_DEPTH;
+            static_run = if material.kind() == MaterialKind::Static {
+                static_run + 1
+            } else {
+                0
+            };
+            if run == SKYLINE_MIN_DEPTH || static_run == SKYLINE_MIN_STATIC_DEPTH {
+                return y + 1 - run;
             }
         } else {
             run = 0;
+            static_run = 0;
             if y > changed.max_y && before > y {
                 return before;
             }
@@ -105,14 +115,62 @@ pub fn paint_cave_wall(
         return;
     }
     let width = rect.width() as usize;
-    for y in rect.min_y..=rect.max_y {
-        for x in rect.min_x..=rect.max_x {
-            let under_sky = skylines.get(x as usize).is_some_and(|&line| y > line);
-            if under_sky && world.material(x, y).is_see_through() {
-                let index = ((y - rect.min_y) as usize * width + (x - rect.min_x) as usize) * 4;
-                pixels[index..index + 4].copy_from_slice(&cave_wall_rgba(palette, x, y));
+    let highest = (rect.min_x..=rect.max_x)
+        .filter_map(|x| skylines.get(x as usize).copied())
+        .min()
+        .unwrap_or(rect.max_y);
+    for y in rect.min_y.max(highest + 1)..=rect.max_y {
+        let row = ShadeRow { world, skylines, y };
+        let mut x = rect.min_x;
+        while x <= rect.max_x {
+            if !row.is_shaded(x) {
+                x += 1;
+                continue;
             }
+            let end = row.run_end(x, rect.max_x);
+            if row.is_grouped(x, end) {
+                for x in
+                    (x..end.min(rect.max_x + 1)).filter(|&x| world.material(x, y).is_see_through())
+                {
+                    let index = ((y - rect.min_y) as usize * width + (x - rect.min_x) as usize) * 4;
+                    pixels[index..index + 4].copy_from_slice(&cave_wall_rgba(palette, x, y));
+                }
+            }
+            x = end;
         }
+    }
+}
+
+struct ShadeRow<'a> {
+    world: &'a World,
+    skylines: &'a [i32],
+    y: i32,
+}
+
+impl ShadeRow<'_> {
+    fn is_shaded(&self, x: i32) -> bool {
+        let line = usize::try_from(x).ok().and_then(|x| self.skylines.get(x));
+        line.is_some_and(|&line| self.y > line) && !skyline_solid(self.world.material(x, self.y))
+    }
+
+    fn is_closed(&self, x: i32) -> bool {
+        !self.world.in_bounds(x, self.y) || skyline_solid(self.world.material(x, self.y))
+    }
+
+    fn run_end(&self, start: i32, last: i32) -> i32 {
+        let mut end = start + 1;
+        while (end <= last || end - start < SHADE_MIN_RUN) && self.is_shaded(end) {
+            end += 1;
+        }
+        end
+    }
+
+    fn is_grouped(&self, from: i32, end: i32) -> bool {
+        let mut start = from;
+        while end - start < SHADE_MIN_RUN && self.is_shaded(start - 1) {
+            start -= 1;
+        }
+        end - start >= SHADE_MIN_RUN || (self.is_closed(start - 1) && self.is_closed(end))
     }
 }
 
@@ -120,6 +178,17 @@ fn water_cells_above(world: &World, x: i32, y: i32) -> i32 {
     (1..=DEEP_WATER_DEPTH)
         .take_while(|&rise| y - rise >= 0 && world.material(x, y - rise) == Material::Water)
         .count() as i32
+}
+
+fn with_shade_reach(world: &World, rect: IRect) -> IRect {
+    let reach = SHADE_MIN_RUN - 1;
+    IRect::new(
+        rect.min_x - reach,
+        rect.min_y,
+        rect.max_x + reach,
+        rect.max_y,
+    )
+    .intersect(&world.bounds())
 }
 
 fn with_water_reach(world: &World, rect: IRect) -> IRect {
@@ -418,6 +487,10 @@ impl GridView {
         }
     }
 
+    pub fn palette(&self) -> &RenderPalette {
+        &self.palette
+    }
+
     pub fn set_look(&mut self, look: Look) {
         self.set_palette(look.palette());
         let water = Some(look.water());
@@ -477,6 +550,9 @@ impl GridView {
                 &mut self.cave_wall.skylines,
                 &ready,
             ));
+            for rect in ready.iter_mut().filter(|rect| !rect.is_empty()) {
+                *rect = with_shade_reach(world, *rect);
+            }
         }
         if self.water.is_some() {
             for rect in ready.iter_mut().filter(|rect| !rect.is_empty()) {
@@ -969,13 +1045,211 @@ mod tests {
 
     #[test]
     fn a_thick_overhang_still_shades_the_cave() {
-        let world = world_with(&[
-            (3, 2, Material::Dirt),
-            (3, 3, Material::Dirt),
-            (3, 4, Material::Rock),
-        ]);
+        let cells: Vec<_> = (1..7)
+            .flat_map(|x| {
+                [
+                    (x, 2, Material::Dirt),
+                    (x, 3, Material::Dirt),
+                    (x, 4, Material::Rock),
+                ]
+            })
+            .collect();
+        let world = world_with(&cells);
         assert_eq!(skyline(&world, 3), 2);
-        assert_eq!(painted_wall_cells(&world), 7);
+        assert_eq!(painted_wall_cells(&world), 6 * 7);
+    }
+
+    fn rock_world(size: (i32, i32), rects: &[IRect]) -> World {
+        let mut world = World::new(size.0, size.1, 1);
+        for rect in rects {
+            for y in rect.min_y..=rect.max_y {
+                for x in rect.min_x..=rect.max_x {
+                    world.set(x, y, Cell::spawn(Material::Rock, x, y, 1));
+                }
+            }
+        }
+        world
+    }
+
+    fn painted_mask(world: &World) -> Vec<bool> {
+        let palette = RenderPalette::standard();
+        let skylines: Vec<i32> = (0..world.width()).map(|x| skyline(world, x)).collect();
+        let mut pixels = vec![0; (world.width() * world.height() * 4) as usize];
+        paint_cave_wall(&mut pixels, world.bounds(), world, &skylines, &palette);
+        pixels.chunks(4).map(|pixel| pixel[3] != 0).collect()
+    }
+
+    #[test]
+    fn a_flat_wall_of_two_cells_casts_a_shadow() {
+        let world = rock_world((40, 20), &[IRect::new(10, 5, 29, 6)]);
+        let mask = painted_mask(&world);
+        for y in 0..20 {
+            for x in 0..40 {
+                let below = (10..30).contains(&x) && y > 6;
+                assert_eq!(mask[(y * 40 + x) as usize], below, "{x} {y}");
+            }
+        }
+    }
+
+    #[test]
+    fn two_cells_of_sand_cast_no_shadow() {
+        let world = world_with(&[
+            (2, 3, Material::Sand),
+            (2, 4, Material::Rock),
+            (4, 3, Material::Sand),
+            (4, 4, Material::Sand),
+            (5, 3, Material::Sand),
+            (5, 4, Material::Rock),
+            (5, 5, Material::Rock),
+        ]);
+        assert_eq!(skyline(&world, 2), world.height());
+        assert_eq!(skyline(&world, 4), world.height());
+        assert_eq!(skyline(&world, 5), 3);
+    }
+
+    #[test]
+    fn a_short_overhang_casts_no_shadow() {
+        for length in 1..=SHADE_MIN_RUN {
+            let ledge = IRect::new(10, 5, 9 + length, 7);
+            let world = rock_world((30, 20), &[IRect::new(0, 5, 9, 19), ledge]);
+            let painted = painted_mask(&world).iter().filter(|&&cell| cell).count() as i32;
+            let expected = if length < SHADE_MIN_RUN {
+                0
+            } else {
+                length * 12
+            };
+            assert_eq!(painted, expected, "{length}");
+        }
+    }
+
+    #[test]
+    fn a_closed_narrow_gap_stays_dark() {
+        for width in 1..SHADE_MIN_RUN {
+            let right = 10 + width;
+            let world = rock_world(
+                (30, 20),
+                &[
+                    IRect::new(0, 5, 9, 19),
+                    IRect::new(10, 5, right - 1, 7),
+                    IRect::new(right, 5, 29, 19),
+                ],
+            );
+            let painted = painted_mask(&world).iter().filter(|&&cell| cell).count() as i32;
+            assert_eq!(painted, width * 12, "{width}");
+        }
+        let edge = rock_world(
+            (12, 20),
+            &[IRect::new(0, 5, 2, 7), IRect::new(3, 5, 11, 19)],
+        );
+        let painted = painted_mask(&edge).iter().filter(|&&cell| cell).count();
+        assert_eq!(painted, 3 * 12);
+    }
+
+    fn scattered_world(rng: &mut sf_core::Rng) -> World {
+        let materials = [
+            Material::Empty,
+            Material::Rock,
+            Material::Sand,
+            Material::Water,
+            Material::Body,
+            Material::Leaves,
+            Material::Empty,
+        ];
+        let mut world = World::new(64, 48, 5);
+        for _ in 0..40 {
+            let x = (rng.next_u32() % 64) as i32;
+            let y = (rng.next_u32() % 48) as i32;
+            let w = 1 + (rng.next_u32() % 14) as i32;
+            let h = 1 + (rng.next_u32() % 5) as i32;
+            let material = materials[(rng.next_u32() % 7) as usize];
+            let rect = IRect::from_pos_size(x, y, w, h).intersect(&world.bounds());
+            for cy in rect.min_y..=rect.max_y {
+                for cx in rect.min_x..=rect.max_x {
+                    world.set(cx, cy, Cell::spawn(material, cx, cy, 0));
+                }
+            }
+        }
+        world
+    }
+
+    #[test]
+    fn every_open_shadow_run_is_long_enough() {
+        let mut rng = sf_core::Rng::new(23);
+        let mut open_runs = 0;
+        for _ in 0..200 {
+            let world = scattered_world(&mut rng);
+            let mask = painted_mask(&world);
+            let width = world.width();
+            let lines: Vec<i32> = (0..width).map(|x| skyline(&world, x)).collect();
+            for y in 0..world.height() {
+                let solid = |x: i32| skyline_solid(world.material(x, y));
+                let dark = |x: i32| (0..width).contains(&x) && !solid(x) && y > lines[x as usize];
+                let sky = |x: i32| (0..width).contains(&x) && !solid(x) && !dark(x);
+                let mut x = 0;
+                while x < width {
+                    let start = x;
+                    while dark(x) {
+                        x += 1;
+                    }
+                    let short = x - start < SHADE_MIN_RUN;
+                    let open = sky(start - 1) || sky(x);
+                    for cell in start..x {
+                        let wanted = !(short && open) && world.material(cell, y).is_see_through();
+                        assert_eq!(mask[(y * width + cell) as usize], wanted, "{cell} {y}");
+                    }
+                    open_runs += i32::from(open && x > start && !short);
+                    x = x.max(start + 1);
+                }
+            }
+        }
+        assert!(open_runs > 1000, "{open_runs}");
+    }
+
+    #[test]
+    fn repainting_the_reach_of_a_change_matches_a_full_repaint() {
+        let palette = RenderPalette::standard();
+        let mut rng = sf_core::Rng::new(41);
+        let mut world = scattered_world(&mut rng);
+        let mut skylines = Vec::new();
+        refresh_skylines(&world, &mut skylines, &[]);
+        let width = world.width();
+        let paint = |world: &World, rect: IRect, skylines: &[i32]| {
+            let mut pixels = Vec::new();
+            world.write_rgba_with(rect, &mut pixels, &palette);
+            paint_cave_wall(&mut pixels, rect, world, skylines, &palette);
+            pixels
+        };
+        let mut canvas = paint(&world, world.bounds(), &skylines);
+        let materials = [Material::Empty, Material::Rock, Material::Sand];
+        for round in 0..3000 {
+            let x = (rng.next_u32() % 64) as i32;
+            let y = (rng.next_u32() % 48) as i32;
+            let size = (
+                1 + (rng.next_u32() % 4) as i32,
+                1 + (rng.next_u32() % 3) as i32,
+            );
+            let material = materials[(rng.next_u32() % 3) as usize];
+            let rect = IRect::from_pos_size(x, y, size.0, size.1).intersect(&world.bounds());
+            for cy in rect.min_y..=rect.max_y {
+                for cx in rect.min_x..=rect.max_x {
+                    world.set(cx, cy, Cell::spawn(material, cx, cy, 0));
+                }
+            }
+            let mut ready = vec![rect];
+            ready.extend(refresh_skylines(&world, &mut skylines, &ready));
+            for rect in ready {
+                let rect = with_shade_reach(&world, rect);
+                let row_bytes = rect.width() as usize * 4;
+                for (row, line) in paint(&world, rect, &skylines).chunks(row_bytes).enumerate() {
+                    let at = ((rect.min_y + row as i32) * width + rect.min_x) as usize * 4;
+                    canvas[at..at + row_bytes].copy_from_slice(line);
+                }
+            }
+            assert!(
+                canvas == paint(&world, world.bounds(), &skylines),
+                "{round}"
+            );
+        }
     }
 
     fn painted_rect(
@@ -1021,7 +1295,7 @@ mod tests {
                 canvas = painted_rect(world, world.bounds(), &skylines, &palette);
             }
             for rect in ready.iter().filter(|rect| !rect.is_empty()) {
-                let rect = with_water_reach(world, *rect);
+                let rect = with_water_reach(world, with_shade_reach(world, *rect));
                 let row_bytes = rect.width() as usize * 4;
                 let pixels = painted_rect(world, rect, &skylines, &palette);
                 for (row, line) in pixels.chunks(row_bytes).enumerate() {
@@ -1066,7 +1340,7 @@ mod tests {
     #[test]
     fn a_unit_does_not_change_the_wall_or_the_water_around_it() {
         let build = || {
-            let mut cells = slab(1, 2, Material::Rock);
+            let mut cells: Vec<_> = (0..7).flat_map(|x| slab(x, 2, Material::Rock)).collect();
             cells.extend((0..8).flat_map(|x| slab(x, 9, Material::Rock)));
             cells.extend((4..7).map(|x| (x, 8, Material::Water)));
             world_with(&cells)
@@ -1113,6 +1387,19 @@ mod tests {
                 }
                 rects.push(rect);
             }
+            let flat = IRect::from_pos_size(
+                (rng.next_u32() % 96) as i32,
+                (rng.next_u32() % 80) as i32,
+                20,
+                2,
+            )
+            .intersect(&world.bounds());
+            for cy in flat.min_y..=flat.max_y {
+                for cx in flat.min_x..=flat.max_x {
+                    world.set(cx, cy, Cell::spawn(Material::Rock, cx, cy, 0));
+                }
+            }
+            rects.push(flat);
             refresh_skylines(&world, &mut skylines, &rects);
             let full: Vec<i32> = (0..world.width()).map(|x| skyline(&world, x)).collect();
             assert_eq!(skylines, full);
@@ -1136,7 +1423,7 @@ mod tests {
 
     #[test]
     fn cave_cells_get_the_wall_color() {
-        let mut cells = slab(1, 3, Material::Dirt);
+        let mut cells: Vec<_> = (0..6).flat_map(|x| slab(x, 3, Material::Dirt)).collect();
         cells.extend(slab(1, 8, Material::Rock));
         let world = world_with(&cells);
         let palette = RenderPalette::standard();
@@ -1164,8 +1451,8 @@ mod tests {
             before[at(1, 8)..at(1, 8) + 4]
         );
         assert_eq!(
-            pixels[at(4, 10)..at(4, 10) + 4],
-            before[at(4, 10)..at(4, 10) + 4]
+            pixels[at(7, 10)..at(7, 10) + 4],
+            before[at(7, 10)..at(7, 10) + 4]
         );
         let rock = palette.colors(Material::Rock)[0];
         let wall = cave_wall_rgba(&palette, 0, 0);
