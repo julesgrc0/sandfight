@@ -6,6 +6,19 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 - Performances (rapport et objectifs) : [docs/PERF.md](docs/PERF.md)
 - Assets : [docs/ASSETS.md](docs/ASSETS.md)
 
+## Installer et lancer
+
+- Navigateur : [la page du jeu](https://julesgrc0.github.io/sandfight/play), sans rien installer.
+- Téléchargements par système : [la page d'accueil](https://julesgrc0.github.io/sandfight/) propose les archives de la dernière publication (`sandfight-macos-arm64.tar.gz`, `sandfight-macos-x64.tar.gz`, `sandfight-linux-x64.tar.gz`, `sandfight-windows-x64.zip`) et, sur téléphone, `sandfight-android.apk`.
+- macOS et Linux : `curl -fsSL https://julesgrc0.github.io/sandfight/sh | sh`
+- Windows : `irm https://julesgrc0.github.io/sandfight/ps.txt | iex`
+- Android et iOS : voir [Android et iOS](#android-et-ios).
+- Depuis les sources : Rust (version de `rust-toolchain.toml`), puis `cargo run -p sf-app --release`.
+
+## Contribuer
+
+Règles de travail, de commentaires et de caractères : [CLAUDE.md](CLAUDE.md). Avant un commit : `cargo fmt --all` puis `cargo xtask ci`. Un nouveau test d'intégration est un module de `tests/suite/` de sa crate (`crates/sf-app/src/suite/` pour `sf-app`). Une pull request lance Linux et le web ; une étiquette (`linux`, `windows`, `macos`, `android`, `ios`) lance un passage de ce système.
+
 ## Structure
 
 | Dossier | Contenu |
@@ -22,6 +35,8 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `crates/sf-mobile` | points d'entrée mobiles : bibliothèque de l'application Android, exécutable de l'application iOS |
 | `mobile/android`, `mobile/ios` | projet Gradle, ressources iOS et scénarios de démarrage |
 | `tools/xtask` | tâches de développement |
+| `tools/sf-stress` | scénarios de charge de la simulation, sans fenêtre |
+| `tools/sf-fuzz` | fuzzer par mutation des entrées non fiables (`cargo run -p sf-fuzz`) |
 
 ## Commandes
 
@@ -94,7 +109,7 @@ Le site est publié sur GitHub Pages : `https://julesgrc0.github.io/sandfight/`.
 - Crédits des ressources open source : page `https://julesgrc0.github.io/sandfight/credits`, données dans `web/src/lib/credits.ts`.
 - La section d'installation propose l'APK et le navigateur sur téléphone ; le site lit la dernière publication au moment de sa construction et n'affiche un lien mobile que si le fichier y figure.
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
-- Sur téléphone, la page de jeu s'affiche toujours en paysage (verrouillage si le navigateur le permet, sinon scène tournée), ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir ARCHITECTURE).
+- Sur téléphone, la page de jeu s'affiche toujours en paysage (verrouillage si le navigateur le permet, sinon scène tournée), ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir la section "Page de jeu (web)" de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 - Contrôle de la page avec le vrai jeu : `cargo xtask site --release`, puis dans web/ `bun run preview`, `bun run test:e2e`, `bun run test:stage` et `bun run test:bluetooth` (faux `navigator.bluetooth`, page hors ligne) (la CI les lance ; navigateur : `bunx playwright install --with-deps chromium`).
 
 ## Environnement cloud

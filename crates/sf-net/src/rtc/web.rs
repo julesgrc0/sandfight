@@ -5,7 +5,7 @@ use std::ffi::{CString, c_char, c_int};
 use super::core::{BackendCommand, BackendEvent, CHANNEL_ID, FAST_CHANNEL_ID};
 use super::records::{HandleTable, PeerHandles, WebRecord, parse_record, translate_record};
 use super::transport::Backend;
-use crate::{CHANNEL_LABEL, FAST_CHANNEL_LABEL};
+use crate::signaling::{CHANNEL_LABEL, FAST_CHANNEL_LABEL};
 
 unsafe extern "C" {
     fn sf_ws_open(url: *const c_char) -> c_int;

@@ -3032,7 +3032,6 @@ dependencies = [
  "env_logger",
  "futures-util",
  "log",
- "serde",
  "serde_json",
  "sf-net",
  "tokio",

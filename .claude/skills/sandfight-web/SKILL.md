@@ -16,7 +16,7 @@ Toutes les commandes se lancent depuis la racine du workspace.
 Essais automatiques, dans `web/`, sur le site servi (`E2E_URL=<adresse>`, http://localhost:4173 par défaut ; `CHROMIUM_PATH` choisit le navigateur) :
 
 - `bun run test:e2e` : quitter la page de jeu ; `bun run test:stage` : clavier, écran tactile, orientation et taille de la page de jeu ;
-- `bun run test:online` : une partie en ligne entre deux navigateurs ;
+- `bun run test:online` : une partie en ligne entre deux navigateurs ; `bun run test:bluetooth` : le Bluetooth Web avec un faux `navigator.bluetooth` ;
 - `bun run test:draws` : les appels de dessin de chaque écran.
 
 Avant un essai, vérifier que la taille de `/game/sandfight.wasm` servie est celle du fichier construit : `bun run preview` a déjà servi un ancien wasm.
@@ -28,7 +28,7 @@ Vérification dans le navigateur avec le Playwright MCP :
 3. prendre une capture d'écran et la faire lire par un agent `explorateur` ;
 4. lire les messages de la console : aucune erreur.
 
-Pièges (docs/research/raylib-rs.md, section 10, points 1 à 8) :
+Pièges (docs/research/raylib-rs.md, section 10, points 1 à 8). Les points 1 à 3 sont réglés par `cargo xtask web` et `.cargo/config.toml` : ne lancer cargo à la main pour le web que dans le même environnement.
 
 1. `EMCC_CFLAGS` doit être défini, même vide, sinon build.rs panique sur la cible emscripten.
 2. Définir `BINDGEN_EXTRA_CLANG_ARGS_wasm32_unknown_emscripten` vers le sysroot emscripten, sinon bindgen ne trouve pas `math.h`.
