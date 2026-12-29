@@ -1,7 +1,8 @@
+use crate::access::Access;
 use crate::layout::{Insets, Rect, safe_area, ui_scale};
 use crate::menu_plan::{Item, MenuMetrics, MenuPlan, join_items, titled_items};
 use crate::platform::{LINK_LINE, READY_LINE, window_size};
-use crate::screens::{MenuItem, ONLINE_ITEMS, PLAY_ITEMS, menu_items};
+use crate::screens::{MenuItem, menu_items, online_items, play_items};
 
 const SCRIPT: &str = include_str!("../../../../mobile/android/smoke.sh");
 const BASE_DENSITY: f32 = 160.0;
@@ -77,10 +78,12 @@ fn the_smoke_test_touches_the_buttons_where_the_game_draws_them() {
     let home = menu_items(false, true);
     let home_plan = screen.typical(&titled_items(home.len()));
     let play = screen.center(&home_plan, button_slot(&home, MenuItem::Play));
-    let play_plan = screen.typical(&titled_items(PLAY_ITEMS.len() + 1));
-    let online = screen.center(&play_plan, button_slot(&PLAY_ITEMS, MenuItem::Online));
-    let online_plan = screen.typical(&titled_items(ONLINE_ITEMS.len() + 1));
-    let join = screen.center(&online_plan, button_slot(&ONLINE_ITEMS, MenuItem::Join));
+    let play_items = play_items(Access::Internet);
+    let play_plan = screen.typical(&titled_items(play_items.len() + 1));
+    let online = screen.center(&play_plan, button_slot(&play_items, MenuItem::Online));
+    let online_items = online_items(Access::Internet, true);
+    let online_plan = screen.typical(&titled_items(online_items.len() + 1));
+    let join = screen.center(&online_plan, button_slot(&online_items, MenuItem::Join));
     let form = screen.typical(&join_items());
     let field = screen.center(&form, CODE_FIELD_SLOT);
     let title = home_plan.slots()[0].cell(&screen.metrics, 1, 0, 1);
@@ -124,13 +127,13 @@ fn the_touches_reach_their_buttons_whatever_the_bottom_margin() {
         ),
         (
             "ONLINE_BUTTON",
-            titled_items(PLAY_ITEMS.len() + 1),
-            button_slot(&PLAY_ITEMS, MenuItem::Online),
+            titled_items(play_items(Access::Internet).len() + 1),
+            button_slot(&play_items(Access::Internet), MenuItem::Online),
         ),
         (
             "JOIN_BUTTON",
-            titled_items(ONLINE_ITEMS.len() + 1),
-            button_slot(&ONLINE_ITEMS, MenuItem::Join),
+            titled_items(online_items(Access::Internet, true).len() + 1),
+            button_slot(&online_items(Access::Internet, true), MenuItem::Join),
         ),
         ("CODE_FIELD", join_items(), CODE_FIELD_SLOT),
     ];

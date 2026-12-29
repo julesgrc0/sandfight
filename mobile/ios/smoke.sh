@@ -118,6 +118,16 @@ wait_until() {
     done
 }
 
+open_invitation() {
+    local attempt
+    for attempt in 1 2 3; do
+        xcrun simctl openurl "$udid" "$INVITATION" && return 0
+        echo "simctl a abandonné le lien d'invitation (essai $attempt sur 3)" >&2
+        ((attempt == 3)) || sleep "$SETTLE_SECONDS"
+    done
+    fail "simctl n'a pas ouvert le lien d'invitation"
+}
+
 ready() {
     if ! logged "$READY_LINE"; then
         kill -0 "$console" 2>/dev/null || fail "le jeu s'est arrêté avant sa première image"
@@ -166,7 +176,7 @@ colourful 02-reprise
 
 step "invitation"
 xcrun simctl spawn "$udid" defaults write "$APPROVAL_DOMAIN" "$APPROVAL_KEY" -string "$PACKAGE"
-xcrun simctl openurl "$udid" "$INVITATION"
+open_invitation
 wait_until "$LINK_SECONDS" "le jeu n'a pas reçu le lien d'invitation" logged "$LINK_LINE"
 sleep "$SETTLE_SECONDS"
 alive "après le lien d'invitation"
@@ -178,7 +188,7 @@ xcrun simctl terminate "$udid" "$PACKAGE"
 kill "$console" 2>/dev/null || true
 wait "$console" 2>/dev/null || true
 console=""
-xcrun simctl openurl "$udid" "$INVITATION"
+open_invitation
 wait_until "$READY_SECONDS" "le lien n'a pas ouvert le jeu" running
 game=$(pid)
 wait_until "$READY_SECONDS" "$READY_LINE absent après l'ouverture par le lien" cold_logged "$READY_LINE"

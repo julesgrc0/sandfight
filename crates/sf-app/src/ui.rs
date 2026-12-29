@@ -12,11 +12,11 @@ use crate::layout::{
 };
 use crate::list_scroll::thumb_rect;
 use crate::menu_plan::{
-    Item, MenuMetrics, MenuPlan, card_within, client_items, join_code_row, join_items,
+    Item, MenuMetrics, MenuPlan, card_within, client_items, join_code_row, join_items, named_items,
     result_items, titled_items,
 };
 use crate::nav::{Dir, NavInput, NavState, ScrollWindow, Zone};
-use crate::online::CONNECT_HINT_TEXT;
+use crate::online::{CONNECT_HINT_TEXT, NEARBY_HINT_TEXT};
 use crate::reveal::Reveal;
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsLayout, SettingsTab, cycle_preset};
@@ -39,6 +39,8 @@ use sf_sim::{Material, World, cell_rgba};
 use std::cell::{Cell, RefCell};
 
 mod lesson;
+#[cfg(not(target_os = "emscripten"))]
+mod nearby;
 mod setup;
 mod skins;
 mod tutorial;
@@ -48,12 +50,16 @@ const TIMELY_BAR: u32 = 0x338ced;
 const LATE_BAR: u32 = 0xdc3c3d;
 
 pub use lesson::{BarAction, BarView};
+#[cfg(not(target_os = "emscripten"))]
+pub use nearby::{NearbyListAction, NearbyListView};
 pub use setup::{LobbyView, SetupView};
 use skins::SeatRow;
 pub use skins::{SkinAction, SkinView};
 pub use tutorial::{ELEMENTS_TAB, MarkView, PanelView, TutorialAction, TutorialView, WEAPONS_TAB};
 
 const SLIDER_GAP: i32 = 2;
+const TITLE_ICON: i32 = 16;
+const TITLE_ICON_GAP: i32 = 8;
 const FOCUS_THICKNESS: f32 = 2.0;
 const TOP_COUNTS: usize = 3;
 const LABEL_BRUSH: &str = "Pinceau";
@@ -339,6 +345,18 @@ impl UiResources {
 
     pub fn nav_visible(&self) -> bool {
         self.nav.borrow().visible()
+    }
+
+    pub fn nav_activating(&self) -> bool {
+        self.nav.borrow().activating()
+    }
+
+    pub fn nav_focus(&self) -> usize {
+        self.nav.borrow().focus()
+    }
+
+    pub fn refocus(&self, index: usize) {
+        self.nav.borrow_mut().refocus(index);
     }
 
     pub fn set_pointer(&self, position: (f32, f32), down: bool) {
@@ -1064,14 +1082,63 @@ impl UiResources {
         title: (&str, Rgba),
         items: &[MenuButton],
     ) -> Option<usize> {
+        self.draw_headed(d, screen, scale, (title.0, title.1, None), None, items)
+            .0
+    }
+
+    pub fn draw_named_menu(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        title: (&str, Icon),
+        name: (&mut String, TextEntry),
+        items: &[MenuButton],
+    ) -> (Option<usize>, ViewRect) {
+        let heading = (title.0, theme().accent, Some(title.1));
+        self.draw_headed(d, screen, scale, heading, Some(name), items)
+    }
+
+    fn draw_headed(
+        &mut self,
+        d: &mut impl RaylibDraw,
+        screen: (i32, i32),
+        scale: i32,
+        title: (&str, Rgba, Option<Icon>),
+        name: Option<(&mut String, TextEntry)>,
+        items: &[MenuButton],
+    ) -> (Option<usize>, ViewRect) {
         self.update_text_size(d, scale);
         let metrics = self.metrics(scale);
-        let mut plan = self.menu_plan(screen, &metrics, &titled_items(items.len()));
+        let rows = if name.is_some() {
+            named_items(items.len())
+        } else {
+            titled_items(items.len())
+        };
+        let mut plan = self.menu_plan(screen, &metrics, &rows);
         let rise = self.begin_row(d, 0, scale);
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title_rect = plan.take().cell(&metrics, 1, 0, 1);
         self.draw_title(d, title.0, &title_rect, scale * 2, title.1);
+        if let Some(icon) = title.2 {
+            let side = TITLE_ICON * scale * 2;
+            let text = self.text_width(title.0, scale * 2);
+            let mark = ViewRect {
+                x: title_rect.x + (title_rect.w - text) / 2 - side - TITLE_ICON_GAP * scale,
+                y: title_rect.y + (title_rect.h - side) / 2,
+                w: side,
+                h: side,
+            };
+            self.draw_glyph(d, &mark, icon, title.1, scale * 2);
+        }
+        let mut field = ViewRect::default();
+        if let Some((text, mut entry)) = name {
+            let label = plan.take().cell(&metrics, 1, 0, 1);
+            self.draw_centered(d, "Votre nom", &label, scale, theme().text_dim);
+            field = plan.take().cell(&metrics, 1, 0, 1);
+            self.text_field(d, &field, text, 0, &mut entry, scale);
+        }
         let mut clicked = None;
         for (index, button) in items.iter().enumerate() {
             plan.set_rise(self.begin_row(d, index + 1, scale));
@@ -1081,7 +1148,7 @@ impl UiResources {
             }
         }
         self.end_reveal(d);
-        clicked
+        (clicked, field)
     }
 
     pub fn draw_menu(
@@ -1284,6 +1351,12 @@ impl UiResources {
     }
 }
 
+pub struct TextEntry<'a> {
+    pub editing: &'a mut Option<usize>,
+    pub native: bool,
+    pub native_focus: Option<usize>,
+}
+
 pub struct JoinFormView<'a> {
     pub code: &'a mut String,
     pub name: &'a mut String,
@@ -1316,6 +1389,7 @@ pub enum ClientLobbyAction {
 pub struct ClientLobbyView<'a> {
     pub connecting: bool,
     pub slow: bool,
+    pub nearby: bool,
     pub rows: &'a [(String, bool)],
     pub first_row: usize,
     pub dragged: bool,
@@ -1384,15 +1458,12 @@ impl UiResources {
                 }
             }
             field_rects[index] = rect;
-            if view.native {
-                let focused = view.native_focus == Some(index);
-                self.draw_native_field(d, &rect, text, focused, scale);
-                continue;
-            }
-            let editing = *view.editing == Some(index);
-            if d.gui_text_box(bounds(&rect), text, editing) {
-                *view.editing = if editing { None } else { Some(index) };
-            }
+            let mut entry = TextEntry {
+                editing: &mut *view.editing,
+                native: view.native,
+                native_focus: view.native_focus,
+            };
+            self.text_field(d, &rect, text, index, &mut entry, scale);
         }
         let skin = plan.take().cell(&metrics, 1, 0, 1);
         let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
@@ -1415,6 +1486,26 @@ impl UiResources {
         JoinFormDrawn {
             action,
             fields: field_rects,
+        }
+    }
+
+    fn text_field(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        text: &mut String,
+        index: usize,
+        entry: &mut TextEntry,
+        scale: i32,
+    ) {
+        if entry.native {
+            let focused = entry.native_focus == Some(index);
+            self.draw_native_field(d, rect, text, focused, scale);
+            return;
+        }
+        let editing = *entry.editing == Some(index);
+        if d.gui_text_box(bounds(rect), text, editing) {
+            *entry.editing = if editing { None } else { Some(index) };
         }
     }
 
@@ -1461,7 +1552,12 @@ impl UiResources {
             self.draw_centered(d, "Connexion...", &status, scale, colors.text);
             let hint = plan.take().cell(&metrics, 1, 0, 1);
             if view.slow {
-                self.draw_centered(d, CONNECT_HINT_TEXT, &hint, scale, colors.text_dim);
+                let text = if view.nearby {
+                    NEARBY_HINT_TEXT
+                } else {
+                    CONNECT_HINT_TEXT
+                };
+                self.draw_centered(d, text, &hint, scale, colors.text_dim);
             }
         } else {
             let players = plan.take().cell(&metrics, 1, 0, 1);

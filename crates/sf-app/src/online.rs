@@ -9,11 +9,31 @@ use sf_session::{
 };
 
 pub const MAX_ONLINE_PLAYERS: usize = 8;
+pub const MAX_NEARBY_PLAYERS: usize = 4;
 pub const CONNECT_HINT_MS: u64 = 8_000;
 
 const MIN_ONLINE_PLAYERS: usize = 2;
 const HOST_LEFT_TEXT: &str = "L'hôte a quitté la partie";
 pub const CONNECT_HINT_TEXT: &str = "Connexion lente : vérifiez le code";
+pub const SEARCHING: &str = "Recherche...";
+pub const OTHER_VERSION: &str = "Version différente";
+pub const VISIBLE_NEARBY: &str = "Visible à proximité";
+pub const NEARBY_HINT_TEXT: &str = "Connexion lente : rapprochez-vous";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Invite {
+    Code(RoomCode),
+    Nearby,
+}
+
+impl Invite {
+    fn seats(&self) -> usize {
+        match self {
+            Invite::Code(_) => MAX_ONLINE_PLAYERS,
+            Invite::Nearby => MAX_NEARBY_PLAYERS,
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JoinFormState {
@@ -60,9 +80,12 @@ pub enum OnlinePhase {
 enum Session<T: Transport> {
     Host {
         session: Box<HostSession<T>>,
-        code: RoomCode,
+        invite: Invite,
     },
-    Client(Box<ClientSession<T>>),
+    Client {
+        session: Box<ClientSession<T>>,
+        nearby: bool,
+    },
 }
 
 pub struct OnlineMatch<T: Transport> {
@@ -78,8 +101,8 @@ pub fn rejection_text(reason: RejectReason) -> &'static str {
     }
 }
 
-fn online_settings(mut settings: GameSettings) -> GameSettings {
-    settings.max_players = MAX_ONLINE_PLAYERS as u8;
+fn online_settings(mut settings: GameSettings, invite: &Invite) -> GameSettings {
+    settings.max_players = invite.seats() as u8;
     settings
 }
 
@@ -92,22 +115,55 @@ impl<T: Transport> OnlineMatch<T> {
         code: RoomCode,
         skin: SkinCode,
     ) -> Self {
-        let mut session = HostSession::new(transport, online_settings(settings), name, seed);
+        Self::open_room(transport, settings, name, seed, Invite::Code(code), skin)
+    }
+
+    pub fn host_nearby(
+        transport: T,
+        settings: GameSettings,
+        name: &str,
+        seed: u64,
+        skin: SkinCode,
+    ) -> Self {
+        Self::open_room(transport, settings, name, seed, Invite::Nearby, skin)
+    }
+
+    fn open_room(
+        transport: T,
+        settings: GameSettings,
+        name: &str,
+        seed: u64,
+        invite: Invite,
+        skin: SkinCode,
+    ) -> Self {
+        let settings = online_settings(settings, &invite);
+        let mut session = HostSession::new(transport, settings, name, seed);
         session.set_skin(skin);
         OnlineMatch {
             session: Session::Host {
                 session: Box::new(session),
-                code,
+                invite,
             },
             left: false,
         }
     }
 
     pub fn join(transport: T, name: &str, skin: SkinCode) -> Self {
+        Self::enter_room(transport, name, skin, false)
+    }
+
+    pub fn join_nearby(transport: T, name: &str, skin: SkinCode) -> Self {
+        Self::enter_room(transport, name, skin, true)
+    }
+
+    fn enter_room(transport: T, name: &str, skin: SkinCode, nearby: bool) -> Self {
         let mut session = ClientSession::new(transport, name);
         session.set_skin(skin);
         OnlineMatch {
-            session: Session::Client(Box::new(session)),
+            session: Session::Client {
+                session: Box::new(session),
+                nearby,
+            },
             left: false,
         }
     }
@@ -115,21 +171,21 @@ impl<T: Transport> OnlineMatch<T> {
     pub fn set_skin(&mut self, skin: SkinCode) {
         match &mut self.session {
             Session::Host { session, .. } => session.set_skin(skin),
-            Session::Client(session) => session.set_skin(skin),
+            Session::Client { session, .. } => session.set_skin(skin),
         }
     }
 
     pub fn update(&mut self, now_ms: u64) {
         match &mut self.session {
             Session::Host { session, .. } => session.update(now_ms),
-            Session::Client(session) => session.update(now_ms),
+            Session::Client { session, .. } => session.update(now_ms),
         }
     }
 
     pub fn tick(&mut self) {
         match &mut self.session {
             Session::Host { session, .. } => session.tick(),
-            Session::Client(session) => session.tick(),
+            Session::Client { session, .. } => session.tick(),
         }
     }
 
@@ -141,47 +197,52 @@ impl<T: Transport> OnlineMatch<T> {
     pub fn round_trip_ms(&self, peer: PeerId) -> Option<u32> {
         match &self.session {
             Session::Host { session, .. } => session.round_trip_ms(peer),
-            Session::Client(_) => None,
+            Session::Client { .. } => None,
         }
     }
 
     pub fn frames_behind(&self) -> u32 {
         match &self.session {
             Session::Host { session, .. } => session.frames_behind(),
-            Session::Client(session) => session.frames_behind(),
+            Session::Client { session, .. } => session.frames_behind(),
         }
     }
 
     pub fn waiting_for(&self) -> Option<u8> {
         match &self.session {
             Session::Host { session, .. } => session.waiting_for(),
-            Session::Client(session) => session.waiting_for(),
+            Session::Client { session, .. } => session.waiting_for(),
         }
     }
 
     pub fn take_resynced(&mut self) -> bool {
         match &mut self.session {
             Session::Host { .. } => false,
-            Session::Client(session) => session.take_resynced(),
+            Session::Client { session, .. } => session.take_resynced(),
         }
     }
 
     pub fn set_local_input(&mut self, input: TickInput) {
         match &mut self.session {
             Session::Host { session, .. } => session.set_local_input(input),
-            Session::Client(session) => session.set_local_input(input),
+            Session::Client { session, .. } => session.set_local_input(input),
         }
     }
 
     pub fn phase(&self) -> OnlinePhase {
         match &self.session {
-            Session::Host { session, .. } => match session.phase() {
-                HostPhase::Lobby => OnlinePhase::Lobby,
+            Session::Host { session, invite } => match session.phase() {
+                HostPhase::Lobby => match session.failure() {
+                    Some(reason) if *invite == Invite::Nearby => {
+                        OnlinePhase::Failed(reason.to_string())
+                    }
+                    _ => OnlinePhase::Lobby,
+                },
                 HostPhase::Build { .. } => OnlinePhase::Build,
                 HostPhase::Playing => OnlinePhase::Playing,
                 HostPhase::Over => OnlinePhase::Over,
             },
-            Session::Client(session) => match session.phase() {
+            Session::Client { session, .. } => match session.phase() {
                 ClientPhase::Connecting => OnlinePhase::Connecting,
                 ClientPhase::Lobby => OnlinePhase::Lobby,
                 ClientPhase::Build => OnlinePhase::Build,
@@ -208,24 +269,38 @@ impl<T: Transport> OnlineMatch<T> {
         matches!(self.session, Session::Host { .. })
     }
 
-    pub fn code(&self) -> Option<RoomCode> {
+    pub fn invite(&self) -> Option<&Invite> {
         match &self.session {
-            Session::Host { code, .. } => Some(code.clone()),
-            Session::Client(_) => None,
+            Session::Host { invite, .. } => Some(invite),
+            Session::Client { .. } => None,
+        }
+    }
+
+    pub fn code(&self) -> Option<RoomCode> {
+        match self.invite()? {
+            Invite::Code(code) => Some(code.clone()),
+            Invite::Nearby => None,
+        }
+    }
+
+    pub fn is_nearby(&self) -> bool {
+        match &self.session {
+            Session::Host { invite, .. } => *invite == Invite::Nearby,
+            Session::Client { nearby, .. } => *nearby,
         }
     }
 
     pub fn players(&self) -> &[LobbyPlayer] {
         match &self.session {
             Session::Host { session, .. } => session.players(),
-            Session::Client(session) => session.players(),
+            Session::Client { session, .. } => session.players(),
         }
     }
 
     pub fn local_index(&self) -> Option<u8> {
         match &self.session {
             Session::Host { .. } => Some(0),
-            Session::Client(session) => session.index(),
+            Session::Client { session, .. } => session.index(),
         }
     }
 
@@ -245,8 +320,8 @@ impl<T: Transport> OnlineMatch<T> {
     }
 
     pub fn set_settings(&mut self, settings: GameSettings) {
-        if let Session::Host { session, .. } = &mut self.session {
-            session.set_settings(online_settings(settings));
+        if let Session::Host { session, invite } = &mut self.session {
+            session.set_settings(online_settings(settings, invite));
         }
     }
 
@@ -259,56 +334,56 @@ impl<T: Transport> OnlineMatch<T> {
     pub fn canvas_mut(&mut self) -> Option<&mut BuildCanvas> {
         match &mut self.session {
             Session::Host { session, .. } => session.canvas_mut(),
-            Session::Client(session) => session.canvas_mut(),
+            Session::Client { session, .. } => session.canvas_mut(),
         }
     }
 
     pub fn submit_zone(&mut self) {
         match &mut self.session {
             Session::Host { session, .. } => session.submit_zone(),
-            Session::Client(session) => session.submit_zone(),
+            Session::Client { session, .. } => session.submit_zone(),
         }
     }
 
     pub fn game(&self) -> Option<&Game> {
         match &self.session {
             Session::Host { session, .. } => session.game(),
-            Session::Client(session) => session.game(),
+            Session::Client { session, .. } => session.game(),
         }
     }
 
     pub fn send_chat(&mut self, text: &str) {
         match &mut self.session {
             Session::Host { session, .. } => session.send_chat(text),
-            Session::Client(session) => session.send_chat(text),
+            Session::Client { session, .. } => session.send_chat(text),
         }
     }
 
     pub fn drain_chat(&mut self) -> Vec<(u8, String)> {
         match &mut self.session {
             Session::Host { session, .. } => session.drain_chat(),
-            Session::Client(session) => session.drain_chat(),
+            Session::Client { session, .. } => session.drain_chat(),
         }
     }
 
     pub fn drain_game_events(&mut self) -> Vec<GameEvent> {
         match &mut self.session {
             Session::Host { session, .. } => session.drain_game_events(),
-            Session::Client(session) => session.drain_game_events(),
+            Session::Client { session, .. } => session.drain_game_events(),
         }
     }
 
     pub fn take_game_render_dirty(&mut self) -> Vec<IRect> {
         match &mut self.session {
             Session::Host { session, .. } => session.take_game_render_dirty(),
-            Session::Client(session) => session.take_game_render_dirty(),
+            Session::Client { session, .. } => session.take_game_render_dirty(),
         }
     }
 
     pub fn settings(&self) -> Option<GameSettings> {
         match &self.session {
             Session::Host { session, .. } => Some(session.settings().clone()),
-            Session::Client(session) => session.settings().cloned(),
+            Session::Client { session, .. } => session.settings().cloned(),
         }
     }
 
@@ -316,7 +391,7 @@ impl<T: Transport> OnlineMatch<T> {
         self.left = true;
         match &mut self.session {
             Session::Host { session, .. } => session.leave(),
-            Session::Client(session) => session.leave(),
+            Session::Client { session, .. } => session.leave(),
         }
     }
 }
@@ -335,7 +410,10 @@ mod tests {
     use super::*;
     use sf_assets::Team;
     use sf_game::{Buttons, Phase};
-    use sf_net::{LinkProfile, MemoryNetwork, MemoryTransport, TransportEvent};
+    use sf_net::{
+        Card, LinkProfile, MemoryNetwork, MemoryRadio, MemoryRadios, MemoryTransport,
+        NEARBY_VERSION, NearbyTransport, TransportEvent,
+    };
 
     struct FailingTransport {
         reason: String,
@@ -628,7 +706,9 @@ mod tests {
             max_players: 2,
             ..GameSettings::default()
         };
-        assert_eq!(online_settings(local).max_players, 8);
+        let code = RoomCode::parse("K7Q2PX").unwrap();
+        let invite = Invite::Code(code);
+        assert_eq!(online_settings(local, &invite).max_players, 8);
     }
 
     #[test]
@@ -736,6 +816,128 @@ mod tests {
             online.phase(),
             OnlinePhase::Failed("salon introuvable".to_string())
         );
+    }
+
+    struct NearbyRig {
+        radios: MemoryRadios,
+        host: OnlineMatch<NearbyTransport<MemoryRadio>>,
+        clients: Vec<OnlineMatch<NearbyTransport<MemoryRadio>>>,
+        now: u64,
+    }
+
+    impl NearbyRig {
+        fn new() -> NearbyRig {
+            let radios = MemoryRadios::new(5);
+            let card = Card {
+                version: NEARBY_VERSION,
+                name: "Hôte".to_string(),
+            };
+            let transport = NearbyTransport::host(radios.radio("hôte"), &card);
+            let host =
+                OnlineMatch::host_nearby(transport, GameSettings::default(), "Hôte", 99, [0; 5]);
+            NearbyRig {
+                radios,
+                host,
+                clients: Vec::new(),
+                now: 0,
+            }
+        }
+
+        fn add_client(&mut self) {
+            let name = format!("Joueur{}", self.clients.len());
+            let transport = NearbyTransport::join(self.radios.radio(&name), "hôte");
+            self.clients
+                .push(OnlineMatch::join_nearby(transport, &name, [0; 5]));
+            self.pump(1500);
+        }
+
+        fn pump(&mut self, ms: u64) {
+            for _ in 0..ms.div_ceil(u64::from(STEP_MS)) {
+                self.now += u64::from(STEP_MS);
+                self.radios.advance(STEP_MS);
+                for peer in std::iter::once(&mut self.host).chain(&mut self.clients) {
+                    peer.update(self.now);
+                    if peer.frames_behind() > 0 {
+                        peer.tick();
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_nearby_host_and_guest_reach_playing_without_a_code() {
+        let mut rig = NearbyRig::new();
+        rig.add_client();
+        assert_eq!(rig.host.phase(), OnlinePhase::Lobby);
+        assert_eq!(rig.clients[0].phase(), OnlinePhase::Lobby);
+        assert_eq!(rig.host.invite(), Some(&Invite::Nearby));
+        assert_eq!(rig.host.code(), None);
+        assert_eq!(rig.clients[0].invite(), None);
+        assert!(rig.host.is_nearby() && rig.clients[0].is_nearby());
+        assert!(rig.host.can_start());
+        rig.host.start_build(rig.now);
+        rig.pump(1000);
+        rig.host.submit_zone();
+        rig.clients[0].submit_zone();
+        rig.pump(3000);
+        assert_eq!(rig.host.phase(), OnlinePhase::Playing);
+        assert_eq!(rig.clients[0].phase(), OnlinePhase::Playing);
+    }
+
+    #[test]
+    fn a_nearby_lobby_holds_four_players_even_after_a_setting_change() {
+        let mut rig = NearbyRig::new();
+        assert_eq!(rig.host.settings().unwrap().max_players, 4);
+        rig.host.set_settings(GameSettings {
+            max_players: 8,
+            ..GameSettings::default()
+        });
+        assert_eq!(rig.host.settings().unwrap().max_players, 4);
+        for _ in 0..4 {
+            rig.add_client();
+        }
+        assert_eq!(rig.host.players().len(), MAX_NEARBY_PLAYERS);
+        assert_eq!(rig.clients[2].phase(), OnlinePhase::Lobby);
+        assert_eq!(
+            rig.clients[3].phase(),
+            OnlinePhase::Failed("Salon plein".to_string())
+        );
+    }
+
+    #[test]
+    fn a_nearby_host_that_cannot_be_seen_fails_in_the_lobby() {
+        let transport = FailingTransport {
+            reason: "Bluetooth indisponible".to_string(),
+        };
+        let mut online =
+            OnlineMatch::host_nearby(transport, GameSettings::default(), "Hôte", 1, [0; 5]);
+        assert_eq!(online.phase(), OnlinePhase::Lobby);
+        online.update(16);
+        assert_eq!(
+            online.phase(),
+            OnlinePhase::Failed("Bluetooth indisponible".to_string())
+        );
+    }
+
+    #[test]
+    fn an_internet_host_stays_in_its_lobby_when_signaling_fails() {
+        let transport = FailingTransport {
+            reason: "serveur perdu".to_string(),
+        };
+        let code = RoomCode::parse("K7Q2PX").unwrap();
+        let mut online = OnlineMatch::host(
+            transport,
+            GameSettings::default(),
+            "Hôte",
+            1,
+            code.clone(),
+            [0; 5],
+        );
+        online.update(16);
+        assert_eq!(online.phase(), OnlinePhase::Lobby);
+        assert_eq!(online.invite(), Some(&Invite::Code(code)));
+        assert!(!online.is_nearby());
     }
 
     #[test]

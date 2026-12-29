@@ -33,6 +33,43 @@ struct Reply {
     values: Vec<String>,
 }
 
+pub fn form_fields<'a>(
+    rects: &[Rect],
+    code: (&'a str, usize),
+    name: (&'a str, usize),
+) -> Vec<NativeField<'a>> {
+    let texts = [("Code ou lien", code), ("Votre nom", name)];
+    let first = texts.len().saturating_sub(rects.len());
+    texts
+        .into_iter()
+        .skip(first)
+        .zip(rects)
+        .map(|((label, (value, max_length)), &rect)| NativeField {
+            rect,
+            label,
+            value,
+            max_length,
+        })
+        .collect()
+}
+
+pub fn merge_fields(
+    code: (&mut String, usize),
+    name: (&mut String, usize),
+    text: &NativeText,
+    previous: Option<usize>,
+) {
+    let mut buffers = [code, name];
+    let first = buffers.len().saturating_sub(text.values.len());
+    for (index, ((buffer, max_length), value)) in
+        buffers[first..].iter_mut().zip(&text.values).enumerate()
+    {
+        if text.focused == Some(index) || previous == Some(index) {
+            merge(buffer, value, *max_length);
+        }
+    }
+}
+
 pub fn encode_fields(fields: &[NativeField]) -> String {
     serde_json::to_string(fields).unwrap_or_default()
 }
@@ -93,6 +130,53 @@ mod tests {
                 "maxLength": 159
             }])
         );
+    }
+
+    fn boxed(x: i32) -> Rect {
+        Rect {
+            x,
+            y: 0,
+            w: 10,
+            h: 4,
+        }
+    }
+
+    #[test]
+    fn a_lone_field_is_the_player_name() {
+        let fields = form_fields(&[boxed(5)], ("ABC", 159), ("Zoé", 32));
+        assert_eq!(fields.len(), 1);
+        assert_eq!(
+            (fields[0].label, fields[0].value, fields[0].max_length),
+            ("Votre nom", "Zoé", 32)
+        );
+        assert_eq!(fields[0].rect, boxed(5));
+        let both = form_fields(&[boxed(1), boxed(2)], ("ABC", 159), ("Zoé", 32));
+        let shown: Vec<(&str, &str)> = both.iter().map(|f| (f.label, f.value)).collect();
+        assert_eq!(shown, [("Code ou lien", "ABC"), ("Votre nom", "Zoé")]);
+    }
+
+    fn merged(
+        focused: Option<usize>,
+        previous: Option<usize>,
+        values: &[&str],
+    ) -> (String, String) {
+        let (mut code, mut name) = ("code".to_string(), "nom".to_string());
+        let text = NativeText {
+            focused,
+            values: values.iter().map(|value| value.to_string()).collect(),
+        };
+        merge_fields((&mut code, 8), (&mut name, 8), &text, previous);
+        (code, name)
+    }
+
+    #[test]
+    fn a_lone_reply_is_read_into_the_name_while_it_has_the_focus() {
+        let pair = |code: &str, name: &str| (code.to_string(), name.to_string());
+        assert_eq!(merged(Some(0), None, &["Ana"]), pair("code", "Ana"));
+        assert_eq!(merged(None, Some(0), &["Ana"]), pair("code", "Ana"));
+        assert_eq!(merged(None, None, &["Ana"]), pair("code", "nom"));
+        assert_eq!(merged(Some(0), None, &["K7", "Ana"]), pair("K7", "nom"));
+        assert_eq!(merged(Some(1), None, &["K7", "Ana"]), pair("code", "Ana"));
     }
 
     #[test]

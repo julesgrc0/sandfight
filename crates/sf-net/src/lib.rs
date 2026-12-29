@@ -3,6 +3,7 @@ mod conditions;
 mod fast_lane;
 mod link;
 mod memory;
+mod nearby;
 mod rtc;
 mod sctp;
 mod signaling;
@@ -14,6 +15,12 @@ pub use code::{CODE_ALPHABET, CODE_LEN, CodeError, PEER_PREFIX, RoomCode};
 pub use conditions::{Conditions, LinkProfile, NAMED_PROFILES};
 pub use link::{JoinLink, LinkError};
 pub use memory::{MemoryNetwork, MemoryTransport, Traffic};
+pub use nearby::{
+    Card, LinkId, MAX_NEARBY_GUESTS, NEARBY_VERSION, NearbyTransport, Radio, RadioCommand,
+    RadioEvent,
+};
+#[cfg(not(target_os = "emscripten"))]
+pub use nearby::{Finder, MemoryRadio, MemoryRadios, Place};
 #[cfg(feature = "native-rtc")]
 pub use rtc::NativeBackend;
 #[cfg(target_os = "emscripten")]

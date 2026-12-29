@@ -6,7 +6,7 @@ use crate::layout::Insets;
 use crate::text_bridge::{decode_text, encode_fields};
 use crate::touch::{TouchPoint, remember_tap};
 use jni::errors::Result as JniResult;
-use jni::objects::{JFloatArray, JObject, JString, JValue};
+use jni::objects::{JByteArray, JFloatArray, JObject, JString, JValue};
 use jni::{JNIEnv, JavaVM};
 use raylib::ffi;
 use std::ffi::{CStr, CString, OsStr, c_char, c_void};
@@ -298,6 +298,32 @@ pub fn hide_text_fields() {
 
 pub fn read_text_fields() -> Option<NativeText> {
     decode_text(&call_text("readFields")?)
+}
+
+pub(super) fn radio_supported() -> bool {
+    call(|env, activity| env.call_method(activity, "radioSupported", "()Z", &[])?.z())
+        .unwrap_or(false)
+}
+
+pub(super) fn radio_execute(commands: &[u8]) -> bool {
+    call(|env, activity| {
+        let commands = env.byte_array_from_slice(commands)?;
+        env.call_method(
+            activity,
+            "radioExecute",
+            "([B)V",
+            &[JValue::Object(&commands)],
+        )?
+        .v()
+    })
+    .is_some()
+}
+
+pub(super) fn radio_poll() -> Option<Vec<u8>> {
+    call(|env, activity| {
+        let value = env.call_method(activity, "radioPoll", "()[B", &[])?.l()?;
+        env.convert_byte_array(JByteArray::from(value))
+    })
 }
 
 pub(super) fn write_line(line: &str) {

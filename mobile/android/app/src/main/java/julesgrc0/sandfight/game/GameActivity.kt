@@ -85,6 +85,7 @@ class GameActivity : NativeActivity() {
     private val fields = TextFields(this, hardware)
     private val launchLink = AtomicReference<String?>(null)
     private var clipboard: ClipboardManager? = null
+    private val radio = lazy { BluetoothRadio(this) }
     private val insets = AtomicReference(FloatArray(4))
     private val rotation = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
@@ -138,6 +139,7 @@ class GameActivity : NativeActivity() {
     override fun onDestroy() {
         getSystemService(DisplayManager::class.java)?.unregisterDisplayListener(rotation)
         hardware.stop()
+        if (radio.isInitialized()) radio.value.close()
         Process.killProcess(Process.myPid())
         super.onDestroy()
     }
@@ -166,6 +168,29 @@ class GameActivity : NativeActivity() {
     }
 
     fun safeInsets(): FloatArray = insets.get()
+
+    fun radioSupported(): Boolean = radioSupported(this)
+
+    fun radioExecute(commands: ByteArray) {
+        runCatching { radio.value.execute(commands) }
+    }
+
+    fun radioPoll(): ByteArray =
+        if (radio.isInitialized()) radio.value.poll() else ByteArray(0)
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (radio.isInitialized()) radio.value.permissionAnswered(requestCode)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (radio.isInitialized()) radio.value.enableAnswered(requestCode)
+    }
 
     private fun watchInsets() {
         window.decorView.setOnApplyWindowInsetsListener { view, applied ->
