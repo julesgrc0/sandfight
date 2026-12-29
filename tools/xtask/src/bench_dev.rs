@@ -27,7 +27,7 @@ const PREPARED: (&str, &str) = (
 
 type Marker = (&'static str, &'static str);
 
-const APP: Marker = ("crates/sf-app/src/app.rs", "fn battle_frame(");
+const APP: Marker = ("crates/sf-app/src/app/battle_frame.rs", "fn battle_frame(");
 const SIM: Marker = ("crates/sf-sim/src/step/mod.rs", "fn visit(");
 const GAME: Marker = ("crates/sf-game/src/game.rs", "pub fn step(&mut self");
 
@@ -446,6 +446,17 @@ pub fn run(write: bool) -> Result<()> {
 mod tests {
     use super::*;
     use crate::state::Outcome;
+
+    #[test]
+    fn every_marker_is_in_the_sources() {
+        for (path, marker) in [APP, SIM, GAME] {
+            let source = fs::read_to_string(workspace_root().join(path))
+                .unwrap_or_else(|error| panic!("{path} : {error}"));
+            if let Err(error) = edited(&source, marker, 0) {
+                panic!("{path} : {error}");
+            }
+        }
+    }
 
     const PERF: &str = "### Boucles de développement
 
