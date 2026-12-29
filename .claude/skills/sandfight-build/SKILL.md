@@ -1,21 +1,26 @@
 ---
 name: sandfight-build
-description: Construire, tester et vérifier Sand Fight en local (fmt, clippy, tests, CI locale).
+description: Construire, tester, fuzzer et vérifier Sand Fight en local (fmt, clippy, tests, CI locale, fuzzing).
 ---
 
 # Construire et vérifier Sand Fight
 
-Toutes les commandes se lancent depuis la racine du workspace.
+Toutes les commandes se lancent depuis la racine du workspace. Les règles générales (résident, espaces de travail, étiquettes de CI) sont dans CLAUDE.md.
 
-- `cargo xtask ci` : vérification du formatage, clippy avec `-D warnings`, tests du workspace et contrôle du site, en parallèle.
-- `cargo xtask test` : tests du workspace qu'une modification peut toucher (`--quick` saute les tests de plus d'une seconde, `--no-cache` relance tout).
-- Le résident vérifie chaque enregistrement en arrière-plan : modifier le fichier, puis lancer la commande dans un second temps, elle lit le verdict déjà prêt.
-- `cargo xtask slot open <branche>` : ouvre la branche dans un espace de travail permanent, qui garde sa compilation d'une branche à l'autre, et affiche son chemin.
-- `cargo xtask slot close <branche>` libère l'espace de travail ; `slot list` les montre.
+- `cargo xtask ci` : formatage, clippy avec `-D warnings`, tests du workspace et contrôle du site, en parallèle. Un commit l'exige au vert, après `cargo fmt --all`.
+- `cargo xtask test` : tests qu'une modification peut toucher ; `--quick` saute ceux de plus d'une seconde, `--no-cache` relance tout. Lancer la commande à part de la modification : le résident a déjà le verdict.
+- `cargo xtask slot open <branche> [base]` ouvre un espace de travail permanent et affiche son chemin ; `slot close <branche>`, `slot list` et `slot refresh` le gèrent.
 - Un nouveau test d'intégration est un module de `tests/suite/` de sa crate (`crates/sf-app/src/suite/` pour `sf-app`), jamais un fichier à côté.
 - `cargo test -p <crate>` : tests d'une seule crate.
-- `cargo run -p sf-app` : lance l'application native.
+- `cargo run -p sf-app` : lance l'application native (ouvre une fenêtre : jamais depuis un agent).
 
 Pour mesurer, voir la compétence `sandfight-perf` ; pour la version web, `sandfight-web`.
 
-Un commit exige `cargo xtask ci` au vert.
+## Fuzzing
+
+`cargo run -p sf-fuzz -- [--target <nom>] [--seconds <n>] [--seed <n>] [--replay <fichier>]` mute des entrées valides et vérifie que chaque décodeur de données non fiables rend une erreur au lieu de paniquer, de boucler ou d'allouer sans borne.
+
+- Cibles (`tools/sf-fuzz/src/targets/`) : `fil`, `webrtc`, `proximite`, `signal_client`, `signal_serveur`, `message`, `hote`, `invite`, `sauvegarde`, `carte`, `delta`, `liens`. Sans `--target`, toutes passent, et `--seconds` (10 par défaut) est partagé entre elles ; `--seed` vaut 1 par défaut.
+- Un échec écrit l'entrée fautive dans `target/fuzz/<cible>/<empreinte>.bin` et fait échouer la commande.
+- Rejouer : `cargo run -p sf-fuzz -- --replay target/fuzz/<cible>/<empreinte>.bin` (la cible se lit dans le nom du dossier, sinon ajouter `--target`). Corriger le décodeur, rejouer jusqu'à "l'entree passe", puis ajouter un test de régression dans la `tests/suite/` de la crate concernée.
+- Ajouter une cible quand le code lit de nouveaux octets venus d'ailleurs (message réseau, signalisation, sauvegarde, enregistrement, lien) : un fichier dans `targets/`, déclaré dans `targets/mod.rs` (`mod` et `all()`), avec un corpus d'entrées valides.
