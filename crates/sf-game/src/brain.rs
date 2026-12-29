@@ -95,6 +95,9 @@ pub struct PersonaBrain {
 }
 
 impl PersonaBrain {
+    pub const USUAL_TASTE: i32 = USUAL_TASTE;
+    pub const TASTES: RangeInclusive<i64> = POINTS;
+
     pub fn taste(&self, weapon: WeaponKind) -> i32 {
         self.tastes.get(&weapon).copied().unwrap_or(USUAL_TASTE)
     }
@@ -139,10 +142,10 @@ impl Tuning {
         !self.forbidden.contains(&weapon)
     }
 
-    fn check(&self, level: &str) -> Result<(), BrainError> {
+    pub fn ranged(&self) -> [(&'static str, i64, RangeInclusive<i64>); 19] {
         let (won, drawn) = self.wind_known;
         let sweeps = 1..=SWEEPS.len() as i64;
-        let fields = [
+        [
             ("tick_budget", i64::from(self.tick_budget), TICK_BUDGETS),
             ("destinations", self.destinations as i64, CHOICES),
             (
@@ -158,8 +161,8 @@ impl Tuning {
                 i64::from(self.power_noise_percent),
                 PERCENT,
             ),
-            ("wind_known", i64::from(drawn), ODDS),
-            ("wind_known", i64::from(won), 0..=i64::from(drawn)),
+            ("wind_known.1", i64::from(drawn), ODDS),
+            ("wind_known.0", i64::from(won), 0..=i64::from(drawn)),
             (
                 "weariness_percent",
                 i64::from(self.weariness_percent),
@@ -190,8 +193,33 @@ impl Tuning {
                 POINTS,
             ),
             ("lava_push_bonus", i64::from(self.lava_push_bonus), POINTS),
-        ];
+        ]
+    }
+
+    fn check(&self, level: &str) -> Result<(), BrainError> {
+        let fields = self.ranged().map(|(name, value, range)| {
+            let field = name.split_once('.').map_or(name, |(field, _)| field);
+            (field, value, range)
+        });
         bounded(&format!("{level}.tuning"), fields)
+    }
+}
+
+impl Traits {
+    pub fn ranged(&self) -> [(&'static str, i64, RangeInclusive<i64>); 7] {
+        [
+            (
+                "low_health_percent",
+                i64::from(self.low_health_percent),
+                PERCENT,
+            ),
+            ("engage_gap", i64::from(self.engage_gap), CELLS),
+            ("danger_percent", i64::from(self.danger_percent), POINTS),
+            ("whim_percent", i64::from(self.whim_percent), PERCENT),
+            ("patience", i64::from(self.patience), POINTS),
+            ("grudge_percent", i64::from(self.grudge_percent), POINTS),
+            ("cover", i64::from(self.cover), POINTS),
+        ]
     }
 }
 
@@ -270,25 +298,17 @@ impl Brains {
             ("farceur", &self.personalities.farceur),
             ("rancunier", &self.personalities.rancunier),
         ] {
-            let traits = &persona.traits;
-            let fields = [
+            bounded(
+                &format!("personalities.{name}.traits"),
+                persona.traits.ranged(),
+            )?;
+            let tastes = persona.tastes.iter().map(|(weapon, &taste)| {
                 (
-                    "low_health_percent",
-                    i64::from(traits.low_health_percent),
-                    PERCENT,
-                ),
-                ("engage_gap", i64::from(traits.engage_gap), CELLS),
-                ("danger_percent", i64::from(traits.danger_percent), POINTS),
-                ("whim_percent", i64::from(traits.whim_percent), PERCENT),
-                ("patience", i64::from(traits.patience), POINTS),
-                ("grudge_percent", i64::from(traits.grudge_percent), POINTS),
-                ("cover", i64::from(traits.cover), POINTS),
-            ];
-            bounded(&format!("personalities.{name}.traits"), fields)?;
-            let tastes = persona
-                .tastes
-                .iter()
-                .map(|(weapon, &taste)| (format!("{weapon:?}"), i64::from(taste), POINTS));
+                    format!("{weapon:?}"),
+                    i64::from(taste),
+                    PersonaBrain::TASTES,
+                )
+            });
             bounded(&format!("personalities.{name}.tastes"), tastes)?;
         }
         Ok(())

@@ -1,3 +1,4 @@
+pub mod brain_editor;
 pub mod chat_editor;
 pub mod chat_view;
 pub mod playground;
@@ -11,6 +12,7 @@ pub mod shortcuts;
 pub mod sound_editor;
 pub mod sound_view;
 pub mod source;
+pub mod source_link;
 pub mod sprite_editor;
 pub mod sprite_view;
 

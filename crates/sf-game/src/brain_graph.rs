@@ -8,7 +8,7 @@ pub const MAX_PERCENT: i32 = 400;
 const NEUTRAL: i32 = 100;
 const PLAIN_DIALS: usize = 9;
 const DIALS: usize = PLAIN_DIALS + WeaponKind::COUNT;
-const OPEN_SECTIONS: [CodeStep; 3] = [CodeStep::Assess, CodeStep::Vehicles, CodeStep::Plan];
+pub const OPEN_SECTIONS: [CodeStep; 3] = [CodeStep::Assess, CodeStep::Vehicles, CodeStep::Plan];
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CodeStep {
@@ -103,6 +103,27 @@ impl Fact {
     }
 }
 
+impl Fact {
+    pub fn all() -> Vec<Fact> {
+        [
+            Fact::OwnHealthPercent,
+            Fact::UnitsLeft,
+            Fact::EnemyCount,
+            Fact::NearestEnemy,
+            Fact::NearestCrate,
+            Fact::Danger,
+            Fact::Flood,
+            Fact::FruitlessTurns,
+            Fact::HealthLead,
+            Fact::BestScore,
+            Fact::KillAvailable,
+        ]
+        .into_iter()
+        .chain(WeaponKind::ALL.into_iter().map(Fact::Ammo))
+        .collect()
+    }
+}
+
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Compare {
     Below,
@@ -143,7 +164,24 @@ impl Dial {
         }
     }
 
-    fn spent_by_planning(self) -> bool {
+    pub fn all() -> Vec<Dial> {
+        [
+            Dial::Danger,
+            Dial::Engage,
+            Dial::Crates,
+            Dial::Cover,
+            Dial::Whim,
+            Dial::Attack,
+            Dial::Collect,
+            Dial::Reposition,
+            Dial::Retreat,
+        ]
+        .into_iter()
+        .chain(WeaponKind::ALL.into_iter().map(Dial::Weapon))
+        .collect()
+    }
+
+    pub fn spent_by_planning(self) -> bool {
         matches!(
             self,
             Dial::Danger | Dial::Engage | Dial::Crates | Dial::Weapon(_)
