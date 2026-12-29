@@ -369,9 +369,72 @@ pub fn palette_changed(old: &RenderPalette, new: &RenderPalette) -> bool {
 
 #[derive(Default)]
 struct CaveWall {
-    enabled: bool,
     skylines: Vec<i32>,
     shade: ShadeField,
+}
+
+struct TerrainSettings {
+    palette: RenderPalette,
+    water: Option<WaterColors>,
+    cave_wall: bool,
+    open_water: Option<WaterColors>,
+    open_sea_level: Option<i32>,
+    needs_whole_upload: bool,
+}
+
+impl TerrainSettings {
+    fn new() -> Self {
+        Self {
+            palette: RenderPalette::standard(),
+            water: None,
+            cave_wall: false,
+            open_water: None,
+            open_sea_level: None,
+            needs_whole_upload: true,
+        }
+    }
+
+    fn set_open_sea(&mut self, level: Option<i32>) {
+        if self.open_sea_level != level {
+            self.open_sea_level = level;
+            self.needs_whole_upload = true;
+        }
+    }
+
+    fn set_cave_wall(&mut self, enabled: bool) {
+        if self.cave_wall != enabled {
+            self.cave_wall = enabled;
+            self.needs_whole_upload = true;
+        }
+    }
+
+    fn set_palette(&mut self, palette: RenderPalette) {
+        if palette_changed(&self.palette, &palette) {
+            self.palette = palette;
+            self.needs_whole_upload = true;
+        }
+    }
+
+    fn set_look(&mut self, look: Look) {
+        self.set_palette(look.palette());
+        let water = Some(look.water());
+        let open_water = Some(look.water().over_deep_sea(look.sky()));
+        if self.water != water || self.open_water != open_water {
+            self.water = water;
+            self.open_water = open_water;
+            self.needs_whole_upload = true;
+        }
+    }
+
+    fn prepare_battle(&mut self, setup: BattleGrid, look: Look) {
+        self.set_cave_wall(setup.cave_wall);
+        self.set_open_sea(setup.open_sea);
+        self.set_look(look);
+    }
+
+    fn take_whole_upload(&mut self) -> bool {
+        std::mem::take(&mut self.needs_whole_upload)
+    }
 }
 
 pub struct GridView {
@@ -380,14 +443,10 @@ pub struct GridView {
     staging: Vec<u8>,
     grid_size: (i32, i32),
     target_size: (i32, i32),
-    needs_whole_upload: bool,
     pending: DirtyBuffer,
     upload_interval: Option<f32>,
-    palette: RenderPalette,
-    water: Option<WaterColors>,
+    settings: TerrainSettings,
     cave_wall: CaveWall,
-    open_water: Option<WaterColors>,
-    open_sea_level: Option<i32>,
 }
 
 impl GridView {
@@ -403,56 +462,35 @@ impl GridView {
             staging: Vec::new(),
             grid_size,
             target_size,
-            needs_whole_upload: true,
             pending: DirtyBuffer::new(),
             upload_interval: None,
-            palette: RenderPalette::standard(),
-            water: None,
+            settings: TerrainSettings::new(),
             cave_wall: CaveWall::default(),
-            open_water: None,
-            open_sea_level: None,
         }
     }
 
-    pub fn prepare_battle(&mut self, setup: BattleGrid) {
-        self.set_cave_wall(setup.cave_wall);
-        self.set_open_sea(setup.open_sea);
+    pub fn prepare_battle(&mut self, setup: BattleGrid, look: Look) {
+        self.settings.prepare_battle(setup, look);
     }
 
     pub fn set_open_sea(&mut self, level: Option<i32>) {
-        if self.open_sea_level != level {
-            self.open_sea_level = level;
-            self.needs_whole_upload = true;
-        }
+        self.settings.set_open_sea(level);
     }
 
     pub fn set_cave_wall(&mut self, enabled: bool) {
-        if self.cave_wall.enabled != enabled {
-            self.cave_wall.enabled = enabled;
-            self.needs_whole_upload = true;
-        }
+        self.settings.set_cave_wall(enabled);
     }
 
     pub fn set_palette(&mut self, palette: RenderPalette) {
-        if palette_changed(&self.palette, &palette) {
-            self.palette = palette;
-            self.needs_whole_upload = true;
-        }
+        self.settings.set_palette(palette);
     }
 
     pub fn palette(&self) -> &RenderPalette {
-        &self.palette
+        &self.settings.palette
     }
 
     pub fn set_look(&mut self, look: Look) {
-        self.set_palette(look.palette());
-        let water = Some(look.water());
-        let open_water = Some(look.water().over_deep_sea(look.sky()));
-        if self.water != water || self.open_water != open_water {
-            self.water = water;
-            self.open_water = open_water;
-            self.needs_whole_upload = true;
-        }
+        self.settings.set_look(look);
     }
 
     pub fn set_upload_interval(&mut self, interval: Option<f32>) {
@@ -460,7 +498,7 @@ impl GridView {
     }
 
     pub fn invalidate(&mut self) {
-        self.needs_whole_upload = true;
+        self.settings.needs_whole_upload = true;
     }
 
     pub fn sync(
@@ -490,11 +528,11 @@ impl GridView {
         if size != self.grid_size {
             self.texture = point_filtered_texture(rl, thread, size);
             self.grid_size = size;
-            self.needs_whole_upload = true;
+            self.settings.needs_whole_upload = true;
         }
         let mut ready = self.pending.collect(dirty, dt, self.upload_interval);
-        let whole = std::mem::take(&mut self.needs_whole_upload);
-        if self.cave_wall.enabled {
+        let whole = self.settings.take_whole_upload();
+        if self.settings.cave_wall {
             if whole {
                 self.cave_wall.skylines.clear();
             }
@@ -507,7 +545,7 @@ impl GridView {
                 *rect = with_shade_reach(world, *rect);
             }
         }
-        if self.water.is_some() {
+        if self.settings.water.is_some() {
             for rect in ready.iter_mut().filter(|rect| !rect.is_empty()) {
                 *rect = with_water_reach(world, *rect);
             }
@@ -537,23 +575,24 @@ impl GridView {
     }
 
     fn paint_cave_wall(&mut self, world: &World, rect: IRect) {
-        if self.cave_wall.enabled {
+        if self.settings.cave_wall {
             paint_cave_wall(
                 &mut self.staging,
                 rect,
                 world,
                 &self.cave_wall.skylines,
-                &self.palette,
+                &self.settings.palette,
                 &mut self.cave_wall.shade,
             );
         }
     }
 
     fn paint_water(&mut self, world: &World, rect: IRect) {
-        if let Some(water) = self.water {
+        if let Some(water) = self.settings.water {
             let sea = self
+                .settings
                 .open_sea_level
-                .zip(self.open_water)
+                .zip(self.settings.open_water)
                 .map(|(level, colors)| OpenSea { level, colors });
             paint_water(&mut self.staging, rect, world, water, sea.as_ref());
         }
@@ -561,7 +600,7 @@ impl GridView {
 
     fn paint(&mut self, world: &World, rect: IRect) {
         let _colors = sf_profile::span(Name::Colors);
-        world.write_rgba_with(rect, &mut self.staging, &self.palette);
+        world.write_rgba_with(rect, &mut self.staging, &self.settings.palette);
         self.paint_cave_wall(world, rect);
         self.paint_water(world, rect);
     }
@@ -1534,8 +1573,27 @@ mod tests {
     #[test]
     fn cave_wall_is_off_by_default() {
         let cave_wall = CaveWall::default();
-        assert!(!cave_wall.enabled);
+        assert!(!TerrainSettings::new().cave_wall);
         assert!(cave_wall.skylines.is_empty());
+    }
+
+    #[test]
+    fn a_match_start_paints_the_terrain_once() {
+        let look = Look::resolve(
+            None,
+            crate::calendar::Theme::Season(sf_game::Season::Automne),
+        );
+        let setup = || BattleGrid {
+            cave_wall: true,
+            open_sea: Some(40),
+        };
+        let mut settings = TerrainSettings::new();
+        let mut paints = 0;
+        for _ in 0..3 {
+            settings.prepare_battle(setup(), look);
+            paints += usize::from(settings.take_whole_upload());
+        }
+        assert_eq!(paints, 1);
     }
 
     #[test]
