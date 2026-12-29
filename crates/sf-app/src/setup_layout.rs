@@ -7,6 +7,7 @@ use crate::settings_screen::BAR_HIT_WIDTH;
 use crate::setup::{DRAWN_FIELDS, LocalSetup, MAX_SEATS, RULE_FIELDS, SetupField, SetupTab};
 use crate::skin_screen::{SeatCell, seat_cell};
 use crate::widget_style::card_shadow;
+use sf_lang::tr;
 
 const CONTENT_WIDTH: i32 = 658;
 const LEFT_CARD: i32 = 208;
@@ -877,7 +878,7 @@ pub fn list_adornments(
             } else {
                 measure(&setup.value_label(field))
             };
-            let text = measure(field.label()) + NAME_VALUE_GAP * scale + value;
+            let text = measure(tr(field.label())) + NAME_VALUE_GAP * scale + value;
             Some((field.is_switch(), width, text))
         })
         .collect();

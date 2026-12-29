@@ -1,6 +1,7 @@
 use crate::input::Key;
 use crate::key_names::KeyNames;
 use serde::{Deserialize, Serialize};
+use sf_lang::tr;
 use std::collections::BTreeMap;
 
 pub const SLOTS: usize = 2;
@@ -157,14 +158,14 @@ impl Slot {
 
     pub fn label_in(&self, names: &KeyNames) -> String {
         let Some(key) = self.key else {
-            return "Aucune".to_string();
+            return tr("Aucune").to_string();
         };
         let glyph = match self.glyph {
             Some(glyph) if key.types_a_character() => Some(glyph),
             Some(_) => None,
             None => names.glyph(key),
         };
-        glyph.map_or_else(|| key.label().to_string(), |glyph| glyph.to_string())
+        glyph.map_or_else(|| tr(key.label()).to_string(), |glyph| glyph.to_string())
     }
 }
 
@@ -216,7 +217,7 @@ impl Bindings {
             .map(Slot::label)
             .collect();
         if labels.is_empty() {
-            "Aucune".to_string()
+            tr("Aucune").to_string()
         } else {
             labels.join(" / ")
         }

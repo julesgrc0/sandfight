@@ -4,6 +4,7 @@ use crate::layout::{DRAG_THRESHOLD, PAD, Rect};
 use crate::touch_settings::PadOpacity;
 use crate::touch_view::BarPresses;
 use sf_game::{Game, Phase};
+use sf_lang::tr;
 
 const TARGET: i32 = 22;
 const LABEL_TARGETS: i32 = 4;
@@ -142,9 +143,9 @@ impl Spectator {
 
 pub fn camera_label(mode: CameraMode) -> String {
     match mode {
-        CameraMode::Auto => "Caméra auto".to_string(),
+        CameraMode::Auto => tr("Caméra auto").to_string(),
         CameraMode::Player(player) => player_name(player),
-        CameraMode::Free => "Caméra libre".to_string(),
+        CameraMode::Free => tr("Caméra libre").to_string(),
     }
 }
 

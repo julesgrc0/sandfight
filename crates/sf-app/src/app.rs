@@ -149,6 +149,7 @@ use sf_game::{
     TimeStage, VehicleKind, WIND_MAX,
 };
 use sf_game::{Load, SHELL_FIRE_RADIUS};
+use sf_lang::tr;
 use sf_net::SignalingServer;
 use sf_profile::{Name, Recording};
 use sf_sim::{Material, World};
@@ -187,7 +188,7 @@ const DECOR_DUST_RADIUS: i32 = 2;
 
 fn player_name_buffer() -> String {
     let mut name = String::with_capacity(NAME_TEXT_CAPACITY);
-    name.push_str(DEFAULT_PLAYER_NAME);
+    name.push_str(tr(DEFAULT_PLAYER_NAME));
     name
 }
 

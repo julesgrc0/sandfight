@@ -6,6 +6,7 @@ use sf_game::{
     AimGuide, Aiming, CRATE_AMMO, CRATE_HEAL, CrateKind, Game, POWER_TICKS, Phase, Trajectory,
     VehicleKind, WeaponKind, aim_trajectory, sight_line, wall_preview,
 };
+use sf_lang::{fill, tr};
 use sf_sim::{Cell, Material, RenderPalette};
 
 pub const SHORT_TICKS: u32 = 25;
@@ -346,8 +347,8 @@ pub fn gauge_rects(
 
 pub fn crate_message(kind: CrateKind) -> String {
     match kind {
-        CrateKind::Health => format!("+{CRATE_HEAL} PV"),
-        CrateKind::Ammo(weapon) => format!("+{CRATE_AMMO} {}", weapon.spec().name_fr),
+        CrateKind::Health => fill(tr("+{0} PV"), &[&CRATE_HEAL]),
+        CrateKind::Ammo(weapon) => fill(tr("+{0} {1}"), &[&CRATE_AMMO, &tr(weapon.spec().name_fr)]),
     }
 }
 

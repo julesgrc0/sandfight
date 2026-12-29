@@ -1,41 +1,2042 @@
-Jouer
-Play
+{0} : {1}
+{0}: {1}
 
-Retour
-Back
+{0} : {1} s
+{0}: {1} s
 
-Quitter
-Quit
+{0} ({1} s)
+{0} ({1} s)
 
-Réglages
-Settings
+{0} / {1} missions
+{0} / {1} missions
 
-En ligne
-Online
+{0} min
+{0} min
 
-Rejoindre
-Join
+{0} min {1}
+{0} min {1}
 
-Héberger
-Host
+{0} s
+{0} s
 
-Tutoriel
-Tutorial
+{rival} devient dangereux.
+{rival} is getting dangerous.
 
-Apparence
-Appearance
+{rival} ne m'aura pas.
+{rival} won't get me.
+
+{rival}, c'est fini pour toi !
+{rival}, it's over for you!
+
+{rival}, tu vas le payer !
+{rival}, you'll pay for that!
+
++{0} {1}
++{0} {1}
+
++{0} PV
++{0} HP
+
+30 Hz
+30 Hz
+
+30 Hz allège le dessin du terrain sur les machines lentes
+30 Hz lightens terrain drawing on slow machines
+
+À côté !
+Wide!
+
+À l'abri
+Sheltered
+
+À mon tour, {rival} !
+My turn, {rival}!
+
+À proximité
+Nearby
+
+À travers la roche
+Through the rock
+
+À vous de dessiner
+Your turn to draw
+
+Abandonner
+Forfeit
+
+Abattre les deux cibles
+Take down both targets
+
+Accrocher
+Hook
+
+Acide
+Acid
+
+Acier
+Steel
+
+Activez la localisation
+Turn on location
+
+Activez le Bluetooth
+Turn on Bluetooth
+
+Adieu, {rival} !
+Bye bye, {rival}!
+
+Adieu, l'ami...
+Farewell, friend...
+
+adresse invalide
+invalid address
+
+Affiche les images par seconde et le coût de la simulation (F3)
+Shows frames per second and simulation cost (F3)
+
+Afficher les performances
+Show performance
+
+Aïe !
+Ouch!
+
+Aïe, le feu !
+Ow, fire!
+
+Ajouter
+Add
+
+Aléatoire
+Random
+
+Alt droit
+Right Alt
+
+Alt gauche
+Left Alt
+
+Animations
+Animations
 
 Annuler
 Cancel
 
-Valider
-Confirm
+Apparence
+Appearance
+
+Appeler l'avion
+Call the plane
+
+Appels de dessin : {0} ({1} lots estimés)
+Draw calls: {0} ({1} estimated batches)
+
+Appuyer pour exploser
+Press to blow up
+
+Appuyez sur un bouton
+Press a button
+
+Appuyez sur un bouton (Options annule)
+Press a button (Options cancels)
+
+Appuyez sur une touche
+Press a key
+
+Arc-en-ciel
+Rainbow
+
+Arme
+Weapon
+
+Armes
+Weapons
+
+Attends un peu, {rival} !
+Just you wait, {rival}!
+
+Attente de {0}
+Waiting for {0}
+
+Au feu
+Fire!
+
+Au fil de la partie
+As the match goes
+
+Au fil du jeu
+As you play
+
+Au fond du trou
+Rock bottom
+
+Au hasard
+Random
+
+Au secours !
+Help!
+
+Au suivant !
+Next!
+
+Au tour de {0}
+{0}'s turn
+
+Au-dessus de la lave
+Over the lava
+
+Aucune
+None
+
+Aucune manette détectée
+No gamepad detected
+
+Auto
+Auto
+
+Auto : cachée si une manette ou un clavier est branché
+Auto: hidden if a gamepad or keyboard is plugged in
+
+Automne
+Autumn
+
+Autorisez le Bluetooth dans les réglages
+Allow Bluetooth in your settings
+
+Avaler
+Swallow
+
+Avaler la pilule
+Swallow the pill
+
+Avec
+With
+
+Azur
+Sky blue
+
+Bac à sable
+Sandbox
+
+Bain d'acide
+Acid bath
+
+Balancier
+Pendulum
+
+Balles : {0}
+Bullets: {0}
+
+Bandeau
+Headband
+
+Beaucoup
+Lots
+
+Béret
+Beret
+
+Bien joué !
+Well played!
+
+Bien visé !
+Nice aim!
+
+Blessé
+Hurt
+
+Bleu
+Blue
+
+Bloup !
+Blub!
+
+Bluetooth
+Bluetooth
+
+Bluetooth indisponible
+Bluetooth unavailable
+
+Bois
+Wood
+
+Bombe atomique
+Nuke
+
+Bombe d'eau
+Water bomb
+
+Bombe de sable
+Sand bomb
+
+Bon débarras, {rival} !
+Good riddance, {rival}!
+
+Bonne chance !
+Good luck!
+
+Bonnet
+Beanie
+
+Bot faible
+Easy bot
+
+Bot fort
+Hard bot
+
+Bot moyen
+Medium bot
+
+Bravo !
+Bravo!
+
+Bravo, moi...
+Smooth, me...
+
+Brique
+Brick
+
+Brouillard animé
+Animated fog
+
+Brr...
+Brr...
+
+Brrr...
+Brrr...
+
+Brûler la cabane
+Burn the hut
+
+Brûler la cabane et son occupant
+Burn the hut and whoever's in it
+
+Bulle de protection
+Shield bubble
+
+Bulles des joueurs
+Player bubbles
+
+C'est tout ?
+That's it?
+
+C'était moins une !
+That was close!
+
+C'était pas pour toi !
+That wasn't for you!
+
+Ça brûle !
+It burns!
+
+Ça fait mal !
+That stings!
+
+Ça mouille !
+I'm soaked!
+
+Ça passe !
+Made it!
+
+Ça pique !
+That smarts!
+
+Ça va exploser !
+It's gonna blow!
+
+Ça va se payer !
+This won't go unpaid!
+
+Caméra auto
+Auto camera
+
+Caméra libre
+Free camera
+
+Carré
+Square
+
+Carte
+Map
+
+Casque
+Helmet
+
+Casque de chantier
+Hard hat
+
+Casquette
+Cap
+
+Caverne
+Cavern
+
+Ce n'était pas prévu.
+Not the plan.
+
+Centrer sur l'unité
+Center on unit
+
+Cet appareil ne peut pas héberger en Bluetooth
+This device can't host over Bluetooth
+
+Changements de texture : {0}
+Texture switches: {0}
+
+Chaque image
+Every frame
+
+Char
+Tank
+
+Chat et réactions
+Chat and reactions
+
+Chaud
+Heat
+
+Chaud chaud !
+Hot hot!
+
+Chaud devant !
+Hot stuff!
+
+Choisir le futur gagnant
+Pick the winning future
+
+Choisir un futur
+Pick a future
+
+Choisissez le futur : gauche ou droite, feu pour valider
+Pick the future: left or right, fire to confirm
+
+Chunks actifs : {0}
+Active chunks: {0}
+
+Chutes
+Fall damage
+
+Classique
+Classic
+
+Clavier
+Keyboard
+
+Climat
+Climate
+
+Cliquer pour exploser
+Click to blow up
+
+Clone zombie
+Zombie clone
+
+Cmd droit
+Right Cmd
+
+Cmd gauche
+Left Cmd
+
+Cocktail de lave
+Lava cocktail
+
+Code ou lien
+Code or link
+
+Colis piégé
+Booby trap
+
+Coller
+Paste
+
+Combler le bassin
+Fill in the basin
+
+Combler le fossé
+Fill the ditch
+
+Commandes tactiles
+Touch controls
+
+Complète
+Full
+
+configuration WebRTC invalide
+invalid WebRTC configuration
+
+connexion au salon impossible
+couldn't connect to the room
+
+connexion au serveur de mise en relation perdue
+lost connection to the matchmaking server
+
+connexion fermée
+connection closed
+
+Connexion lente : rapprochez-vous
+Slow connection: move closer
+
+Connexion lente : vérifiez le code
+Slow connection: check the code
+
+connexion perdue
+connection lost
+
+connexion WebRTC échouée
+WebRTC connection failed
+
+Connexion...
+Connecting...
+
+Construire une passerelle
+Build a walkway
 
 Continuer
 Continue
 
-Reprendre
-Resume
+Copier le lien
+Copy link
+
+Corps
+Body
+
+Coup de poing
+Punch
+
+Coupé
+Off
+
+Courez !
+Run!
+
+Couronne
+Crown
+
+Courte
+Short
+
+Couvre-chef : {0}
+Hat: {0}
+
+Couvrir l'eau d'huile
+Cover the water with oil
+
+création de la connexion WebRTC impossible
+couldn't create the WebRTC connection
+
+création du canal WebRTC impossible
+couldn't create the WebRTC channel
+
+Creuse un cratère
+Digs a crater
+
+Creuser
+Dig
+
+Creuser jusqu'à la grotte
+Dig down to the cave
+
+Croix
+Cross
+
+Croix directionnelle bas
+D-pad down
+
+Croix directionnelle droite
+D-pad right
+
+Croix directionnelle gauche
+D-pad left
+
+Croix directionnelle haut
+D-pad up
+
+Ctrl droit
+Right Ctrl
+
+Ctrl gauche
+Left Ctrl
+
+Cyan
+Cyan
+
+Damier
+Checkers
+
+Dans le mille !
+Bullseye!
+
+De l'eau, vite !
+Water, quick!
+
+De quel côté es-tu ?
+Whose side are you on?
+
+Début
+Home
+
+Début de courbe
+Arc start
+
+Décor
+Scenery
+
+délai de connexion dépassé
+connection timed out
+
+Dense
+Dense
+
+Derrière la montagne
+Behind the mountain
+
+Désactivée
+Off
+
+Désactivées
+Off
+
+Descendre
+Get out
+
+description de connexion trop grosse
+connection description too large
+
+description locale absente
+missing local description
+
+Désert
+Desert
+
+Désigner les trois cibles
+Mark all three targets
+
+Désigner un point
+Pick a spot
+
+Désolé, collègue !
+Sorry, buddy!
+
+Dessiné
+Drawn
+
+Dessinée
+Drawn
+
+Détruire la cible sans se blesser
+Destroy the target without getting hurt
+
+Deuil
+Mourning
+
+Deux balles
+Two bullets
+
+Deux futurs
+Two futures
+
+Deux îles
+Two islands
+
+Développement
+Development
+
+Diriger la foreuse
+Steer the drill
+
+Dresser le mur
+Raise the wall
+
+Dresser un bloc de glace
+Raise a block of ice
+
+Droite
+Right
+
+Du balai
+Clear off
+
+Dynamite
+Dynamite
+
+Eau
+Water
+
+Échap
+Esc
+
+Éclats
+Shrapnel
+
+Économie
+Economy
+
+Écran
+Display
+
+Efface les éléments
+Erases elements
+
+Effets
+Effects
+
+Égalité
+Draw
+
+Élimination
+Takedown
+
+Elle brûle et devient obsidienne
+It burns and turns to obsidian
+
+Elle éteint et refroidit
+It puts out and cools
+
+Elle flotte et s'enflamme
+It floats and catches fire
+
+Elle fond près de la chaleur
+It melts near heat
+
+En attente d'un joueur
+Waiting for a player
+
+En attente de l'hôte
+Waiting for the host
+
+En ligne
+Online
+
+En plein dans le mille !
+Dead center!
+
+Encore en vie !
+Still alive!
+
+Encore raté !
+Missed again!
+
+Engins
+Vehicles
+
+Enseveli
+Buried
+
+Enterrer la cible dans le puits
+Bury the target in the pit
+
+Entrée
+Enter
+
+Entrez un code
+Enter a code
+
+Envoyer le clone au bout du tunnel
+Send the clone to the end of the tunnel
+
+Équilibré
+Balanced
+
+Équipe
+Team
+
+Erreur
+Error
+
+erreur inconnue
+unknown error
+
+Escarpé
+Rugged
+
+Espace
+Space
+
+Et voilà le travail !
+And that's that!
+
+Été
+Summer
+
+Étoile
+Star
+
+Expérimenter
+Experiment
+
+Explosif
+Explosive
+
+Explosifs
+Explosives
+
+Explosion
+Explosion
+
+Faible
+Low
+
+Fait défiler le brouillard autour de la zone de construction
+Scrolls the fog around the build zone
+
+Fantôme
+Ghost
+
+Feu
+Fire
+
+Feu et pierre
+Fire and stone
+
+Feuillage
+Foliage
+
+Feuilles
+Leaves
+
+Fin
+End
+
+Fin de la partie
+Game over
+
+Fiole d'acide
+Acid flask
+
+Flèche bas
+Down arrow
+
+Flèche droite
+Right arrow
+
+Flèche gauche
+Left arrow
+
+Flèche haut
+Up arrow
+
+Forêt
+Forest
+
+Foreuse
+Drill
+
+Forte
+High
+
+Frappe aérienne
+Air strike
+
+Frapper
+Punch
+
+Froid
+Cold
+
+Fumée
+Smoke
+
+Fusil
+Shotgun
+
+Futur 1
+Future 1
+
+Futur 2
+Future 2
+
+Galerie
+Tunnel
+
+Garder
+Keep
+
+Gauche
+Left
+
+Général
+General
+
+Génération...
+Generating...
+
+Généré
+Generated
+
+Générée
+Generated
+
+Glace
+Ice
+
+Glacé
+Frozen
+
+Glagla !
+Freezing!
+
+Glisser pour dessiner
+Drag to draw
+
+Glou glou...
+Glug glug...
+
+Glouglou !
+Gurgle!
+
+Gomme
+Eraser
+
+Graine
+Seed
+
+Grains de terrain projetés par les explosions
+Terrain grains thrown by explosions
+
+Grand ménage
+Spring cleaning
+
+Grand pont
+Great bridge
+
+Grande
+Large
+
+Graphismes
+Graphics
+
+Grappin
+Grapple
+
+Grenade
+Grenade
+
+Grenade à fragmentation
+Frag grenade
+
+Grottes
+Caves
+
+Ha ha !
+Ha ha!
+
+Halo lumineux bref autour des explosions
+Brief glow around explosions
+
+Haut-de-forme
+Top hat
+
+Hé, doucement !
+Hey, easy!
+
+Hé, je suis avec toi !
+Hey, I'm with you!
+
+Héberger
+Host
+
+Hélicoptère
+Helicopter
+
+Herbe
+Grass
+
+Hiver
+Winter
+
+Huile
+Oil
+
+Humain
+Human
+
+identifiant déjà utilisé
+ID already in use
+
+Il coule et forme des talus
+It flows and forms slopes
+
+Il était si jeune...
+So young...
+
+Il fait froid !
+It's cold!
+
+Il ronge tout, sauf le socle
+It eats everything but bedrock
+
+Île
+Island
+
+illimité
+unlimited
+
+Illimitée
+Unlimited
+
+Image : {0} ms
+Frame: {0} ms
+
+Images/s : {0}
+FPS: {0}
+
+Immense
+Huge
+
+Inser
+Ins
+
+Interface
+Interface
+
+Interpolation
+Interpolation
+
+J'ai glissé !
+I slipped!
+
+J'ai les pieds gelés !
+My feet are frozen!
+
+J'ai mal !
+That hurts!
+
+J{0} {1}
+P{0} {1}
+
+Jamais
+Never
+
+Jaune
+Yellow
+
+Je fonds !
+I'm melting!
+
+Je m'en souviendrai, {rival} !
+I'll remember this, {rival}!
+
+Je me méfie de {rival}.
+I don't trust {rival}.
+
+Je me suis eu tout seul.
+I got myself.
+
+Je recommencerai pas !
+Never again!
+
+Je sais pas nager !
+I can't swim!
+
+Joli coup !
+Nice shot!
+
+Joli feu d'artifice !
+Pretty fireworks!
+
+Jouer
+Play
+
+Joueur
+Player
+
+Joueur {0}
+Player {0}
+
+Joueurs
+Players
+
+L'allumer avec de la lave
+Light it with lava
+
+L'enflammer avec de la lave
+Set it ablaze with lava
+
+L'entonnoir
+The funnel
+
+L'hôte a quitté la partie
+The host left the game
+
+La brèche
+The breach
+
+La brûler avec de la lave
+Burn it with lava
+
+La figer avec de l'eau
+Freeze it with water
+
+La fonte
+The melt
+
+La nappe
+The slick
+
+La passerelle
+The walkway
+
+La prochaine fois !
+Next time!
+
+La prochaine sera la bonne !
+Next one's a hit!
+
+Lâcher la corde
+Let go of the rope
+
+Lacs
+Lakes
+
+Laisser venir la cible
+Let the target come
+
+Lancer
+Start
+
+Lancer la grenade dans le trou
+Lob the grenade into the hole
+
+Lave
+Lava
+
+Le faire fondre avec de la lave
+Melt it with lava
+
+Le perçage
+The piercing
+
+Le piège
+The trap
+
+Le pont
+The bridge
+
+Le refroidissement
+Cooling down
+
+Le remblai
+The embankment
+
+Le vent, sûrement.
+The wind, surely.
+
+Leçon réussie
+Lesson cleared
+
+Leçon suivante
+Next lesson
+
+Leçons
+Lessons
+
+Leçons terminées
+Lessons complete
+
+Lien copié
+Link copied
+
+Limite d'images
+Frame limit
+
+Lisse la caméra, les fondus et les barres de l'interface
+Smooths the camera, fades and interface bars
+
+Lisse les mouvements au-delà de 60 images par seconde
+Smooths motion beyond 60 frames per second
+
+Locale
+Local
+
+Loupé !
+Whiff!
+
+Lumière explosions
+Blast light
+
+Lunettes
+Glasses
+
+Maintenir pour dessiner
+Hold to draw
+
+Maintenir puis lâcher
+Hold, then release
+
+Maj droite
+Right Shift
+
+Maj gauche
+Left Shift
+
+Maladresse
+Clumsiness
+
+Manche {0}
+Round {0}
+
+Manette
+Gamepad
+
+Marine
+Navy
+
+Matière : {0}
+Material: {0}
+
+Matières
+Materials
+
+Mauvaise cible !
+Wrong target!
+
+Mauvaise idée...
+Bad idea...
+
+Mèche 1
+Fuse 1
+
+Mèche 2
+Fuse 2
+
+Mèche 3
+Fuse 3
+
+Mèche 4
+Fuse 4
+
+Mèche 5
+Fuse 5
+
+Méfiance
+Distrust
+
+Même pas mal !
+Didn't even hurt!
+
+Même pas peur !
+Not even scared!
+
+Même pas proche !
+Not even close!
+
+Menu des armes
+Weapon menu
+
+Menu principal
+Main menu
+
+Merci !
+Thanks!
+
+Merci pour le spectacle !
+Thanks for the show!
+
+Merci, collègue...
+Thanks, buddy...
+
+Mes excuses !
+My apologies!
+
+Messages rapides
+Quick messages
+
+Mince !
+Darn!
+
+Mine
+Mine
+
+Mise à jour terrain
+Terrain refresh
+
+Mission ratée
+Mission failed
+
+Mission réussie
+Mission cleared
+
+Mission suivante
+Next mission
 
 Missions
 Missions
+
+Monde
+World
+
+Monter
+Get in
+
+Monter, descendre
+Climb up, down
+
+Moquerie
+Mockery
+
+Moyenne
+Medium
+
+Munitions : {0}
+Ammo: {0}
+
+Mur de roche
+Rock wall
+
+négociation WebRTC impossible
+WebRTC negotiation failed
+
+Neige
+Snow
+
+Niveau sonore de tous les effets
+Volume of all sound effects
+
+Nombre maximal d'images affichées par seconde
+Most frames shown per second
+
+Nombreuses
+Many
+
+Non
+No
+
+Non !
+No!
+
+Normal
+Normal
+
+Normale
+Normal
+
+Normales
+Normal
+
+Nouvelle carte
+New map
+
+Noyade
+Drowning
+
+Objectif hors d'atteinte
+Goal out of reach
+
+Obsid.
+Obsid.
+
+Obsidienne
+Obsidian
+
+Obus : {0}
+Shells: {0}
+
+offre WebRTC invalide
+invalid WebRTC offer
+
+On est dans la même équipe !
+We're on the same team!
+
+On se calme, {rival}.
+Easy now, {rival}.
+
+On te vengera !
+We'll avenge you!
+
+Opacité
+Opacity
+
+Options
+Options
+
+Or
+Gold
+
+Orange
+Orange
+
+Ouf !
+Phew!
+
+Oui
+Yes
+
+Ouille !
+Yow!
+
+Oups !
+Oops!
+
+Outch !
+Oof!
+
+Outils
+Tools
+
+Pad bas
+Pad down
+
+Pad droite
+Pad right
+
+Pad gauche
+Pad left
+
+Pad haut
+Pad up
+
+Page préc.
+Page Up
+
+Page suiv.
+Page Down
+
+Panique
+Panic
+
+Par défaut
+Defaults
+
+Parachute : {0}
+Parachute: {0}
+
+Pardon !
+Pardon!
+
+Particules
+Particles
+
+Particules : {0}
+Particles: {0}
+
+Partie déjà commencée
+Game already started
+
+Partie locale
+Local game
+
+Partout
+Everywhere
+
+Pas cette fois !
+Not this time!
+
+Pas d'avion sous terre
+No plane underground
+
+Pas de panique !
+Don't panic!
+
+Pas la tête !
+Not the head!
+
+Pas lui !
+Not him!
+
+Passe-muraille
+Through the wall
+
+Pause
+Pause
+
+Pavé -
+Num -
+
+Pavé .
+Num .
+
+Pavé *
+Num *
+
+Pavé /
+Num /
+
+Pavé +
+Num +
+
+Pavé =
+Num =
+
+Pavé 0
+Num 0
+
+Pavé 1
+Num 1
+
+Pavé 2
+Num 2
+
+Pavé 3
+Num 3
+
+Pavé 4
+Num 4
+
+Pavé 5
+Num 5
+
+Pavé 6
+Num 6
+
+Pavé 7
+Num 7
+
+Pavé 8
+Num 8
+
+Pavé 9
+Num 9
+
+Pavé Entrée
+Num Enter
+
+Percer la butte à l'explosif
+Blast through the mound
+
+Percer la dalle
+Break through the slab
+
+Personnalisé
+Custom
+
+Personne n'a rien vu ?
+Nobody saw that?
+
+Petite
+Small
+
+Peu
+Few
+
+Pilule temporelle
+Time pill
+
+Pinceau
+Brush
+
+Plat
+Flat
+
+Pose et cours
+Drop and run
+
+Poser
+Place
+
+Poser la bulle et marcher sur la mine
+Raise the bubble and step on the mine
+
+Poser un mur au-dessus du vide
+Lay a wall across the gap
+
+Poser une mine sur son chemin
+Place a mine in its path
+
+Poudre
+Powder
+
+Poudre noire
+Gunpowder
+
+Pousser la cible dans la lave
+Knock the target into the lava
+
+Précis
+Aim
+
+Prends ça !
+Take that!
+
+Préréglage
+Preset
+
+Presque !
+Almost!
+
+Prêt
+Ready
+
+Printemps
+Spring
+
+Puissance : {0} %
+Power: {0}%
+
+Qualité
+Quality
+
+Qui est le prochain ?
+Who's next?
+
+Quitter
+Quit
+
+Quitter la leçon
+Leave lesson
+
+Quitter la mission
+Leave mission
+
+Raser la forteresse
+Flatten the fortress
+
+Raté !
+Missed!
+
+Raté...
+Missed...
+
+Rayon X
+X-ray
+
+Rayures
+Stripes
+
+Recherche...
+Searching...
+
+Recommencer
+Restart
+
+Réduites
+Reduced
+
+Réessayer
+Retry
+
+Refroidir la lave
+Cool the lava
+
+Regarde où tu tires !
+Watch where you shoot!
+
+Réglages
+Settings
+
+Régler la mèche
+Set the fuse
+
+Règles
+Rules
+
+Rejoindre
+Join
+
+Rejoindre l'autre bord
+Reach the other side
+
+Rejoindre l'instructeur
+Reach the instructor
+
+Rejoindre l'instructeur enfermé
+Reach the trapped instructor
+
+Rejoindre un autre salon ? Vous quitterez la partie en cours.
+Join another room? You'll leave the current game.
+
+Rejouer
+Replay
+
+Rejouer le même tour
+Replay the same turn
+
+Relief
+Relief
+
+Relier les deux rives
+Link the two banks
+
+Remplir le bac par l'entonnoir
+Fill the tub through the funnel
+
+Remplir le bassin
+Fill the basin
+
+Répliques au-dessus des joueurs humains. Les bots parlent toujours.
+Lines above human players. Bots always talk.
+
+réponse WebRTC invalide
+invalid WebRTC answer
+
+Repose en paix...
+Rest in peace...
+
+Reprendre
+Resume
+
+Requin
+Shark
+
+réseau indisponible
+network unavailable
+
+Rester
+Stay
+
+Restons prudents.
+Stay sharp.
+
+Retard : image {0}, {1} ms
+Late: frame {0}, {1} ms
+
+Retirer
+Remove
+
+Retour
+Back
+
+Retour arrière
+Backspace
+
+Roche
+Rock
+
+Rond
+Circle
+
+Roquette
+Rocket
+
+Rose
+Pink
+
+Rouge
+Red
+
+Rubis
+Ruby
+
+Sable
+Sand
+
+Saisons
+Seasons
+
+Salon
+Lobby
+
+salon introuvable : vérifiez le code
+room not found: check the code
+
+Salon plein
+Room full
+
+Salon simulé
+Simulated lobby
+
+Salto
+Flip
+
+Sand Fight n'a pas pu ouvrir sa fenêtre ({0}). Vérifiez qu'un écran est disponible et que les pilotes graphiques sont à jour.
+Sand Fight couldn't open its window ({0}). Check that a display is available and your graphics drivers are up to date.
+
+Sang-froid
+Cold blood
+
+Sans
+None
+
+Saut
+Jump
+
+Saut arrière
+Backflip
+
+Sauter
+Jump
+
+Sauve qui peut !
+Every man for himself!
+
+Se balancer
+Swing
+
+Se déplacer
+Move
+
+Se poser
+Land
+
+Se protéger
+Shield
+
+Se téléporter
+Teleport
+
+Secoue l'écran lors des grosses explosions
+Shakes the screen on big explosions
+
+Secousses
+Screen shake
+
+Sensibilité du zoom
+Zoom sensitivity
+
+Share
+Share
+
+Simulation : {0} ms
+Simulation: {0} ms
+
+Socle
+Bedrock
+
+Solide, elle ne brûle pas
+Solid, it doesn't burn
+
+Solide, mais facile à creuser
+Solid, but easy to dig
+
+Solide, mais il brûle
+Solid, but it burns
+
+Sons
+Sounds
+
+Soulagé
+Relief
+
+Sprites et animations
+Sprites and animations
+
+Stick droit (clic)
+Right stick (click)
+
+Stick gauche : se déplacer et viser
+Left stick: move and aim
+
+Stick gauche (clic)
+Left stick (click)
+
+Structures
+Structures
+
+Suivante
+Next
+
+Suppr
+Del
+
+Synchro verticale
+Vsync
+
+Synchronise l'affichage sur l'écran et évite le déchirement
+Syncs with the display and prevents tearing
+
+Tab
+Tab
+
+Taille
+Size
+
+Tasser la poudre contre le mur
+Pack powder against the wall
+
+Téléporteur
+Teleporter
+
+Tempéré
+Temperate
+
+Temps de dessin
+Drawing time
+
+Temps par tour
+Turn time
+
+Tenue : {0}
+Outfit: {0}
+
+Terminé
+Done
+
+Terrain
+Terrain
+
+Terrain d'essai
+Test field
+
+Terre
+Dirt
+
+Texte
+Text
+
+Tir
+Fire
+
+Tir ami
+Friendly fire
+
+Tir en cloche
+Lob shot
+
+Tir raté
+Missed shot
+
+Tir réussi
+Hit
+
+Tirer
+Fire
+
+Tirer une première roquette
+Fire a first rocket
+
+Tirs
+Shots
+
+Touché !
+Got 'em!
+
+Touche retirée de {0}
+Key removed from {0}
+
+Toucher les deux cibles
+Hit both targets
+
+Toucher les deux cibles cachées
+Hit both hidden targets
+
+Toucher les trois cibles
+Hit all three targets
+
+Toucher pour exploser
+Tap to blow up
+
+Toujours
+Always
+
+Tous aux abris !
+Take cover!
+
+Trahison
+Betrayal
+
+Transparence de la manette virtuelle
+Virtual gamepad transparency
+
+Triangle
+Triangle
+
+Tu l'auras voulu, {rival} !
+You asked for it, {rival}!
+
+Tu vises où ?
+Where are you aiming?
+
+Tutoriel
+Tutorial
+
+Tutoriel terminé
+Tutorial complete
+
+Ultra
+Ultra
+
+Un de moins !
+One down!
+
+Un joueur choisit son futur
+A player is picking a future
+
+Une bouée !
+A float!
+
+Une étincelle et tout saute
+One spark and it all blows
+
+Unités
+Units
+
+Unités par joueur
+Units per player
+
+Valider
+Confirm
+
+Vallonné
+Hilly
+
+Vapeur
+Steam
+
+Végétation
+Vegetation
+
+Vengeance
+Revenge
+
+Vent
+Wind
+
+Verser l'acide sur le pont
+Pour acid on the bridge
+
+Version différente
+Different version
+
+Vert
+Green
+
+Vide
+Empty
+
+Violet
+Purple
+
+Vise l'ennemi, pas moi !
+Aim at them, not me!
+
+Visée
+Aim guide
+
+Visée à revoir...
+My aim needs work...
+
+Visée précise
+Precise aim
+
+Viser
+Aim
+
+Viser plus bas
+Aim lower
+
+Viser plus haut
+Aim higher
+
+Visible à proximité
+Visible nearby
+
+Visière : {0}
+Visor: {0}
+
+Vitesse du zoom à la molette et au pincement
+Wheel and pinch zoom speed
+
+Vivement l'été !
+Bring on summer!
+
+Volume
+Volume
+
+Votre nom
+Your name
+
+Vous avez été blessé
+You got hurt
+
+Vous n'avez pas survécu
+You didn't make it
+
+Yes !
+Yes!
+
+Zoom arrière
+Zoom out
+
+Zoom avant
+Zoom in
+
+Zut !
+Shoot!

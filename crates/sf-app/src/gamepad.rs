@@ -2,6 +2,7 @@ use crate::bindings::{ALL_ACTIONS, Action, SLOTS};
 use crate::nav::{Dir, Repeater, stick_direction};
 use raylib::prelude::{GamepadAxis, GamepadButton, RaylibHandle};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use sf_lang::tr;
 use std::collections::BTreeMap;
 
 pub const DEADZONE: f32 = 0.25;
@@ -197,15 +198,19 @@ impl PadBindings {
     }
 
     pub fn slot_label(&self, action: Action, slot: usize) -> String {
-        self.slot(action, slot)
-            .map_or("Aucune", Button::short_label)
-            .to_string()
+        tr(self
+            .slot(action, slot)
+            .map_or("Aucune", Button::short_label))
+        .to_string()
     }
 
     pub fn label(&self, action: Action) -> String {
-        let labels: Vec<&str> = self.buttons(action).map(Button::label).collect();
+        let labels: Vec<&str> = self
+            .buttons(action)
+            .map(|button| tr(button.label()))
+            .collect();
         if labels.is_empty() {
-            "Aucune".to_string()
+            tr("Aucune").to_string()
         } else {
             labels.join(" / ")
         }

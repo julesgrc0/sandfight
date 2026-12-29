@@ -1,4 +1,5 @@
 use super::*;
+use sf_lang::{fill, tr};
 
 pub(super) fn terrain_palette(world: &World, center: (i32, i32), radius: i32) -> Vec<Rgba> {
     let reach = radius + PALETTE_MARGIN;
@@ -83,8 +84,8 @@ pub(super) fn player_label(source: &MatchSource, teams: &[Team], player: u8) -> 
         return found.name.clone();
     }
     teams.get(usize::from(player)).map_or_else(
-        || format!("Joueur {}", u32::from(player) + 1),
-        |team| team.name().to_string(),
+        || fill(tr("Joueur {0}"), &[&(u32::from(player) + 1)]),
+        |team| tr(team.name()).to_string(),
     )
 }
 
@@ -252,7 +253,7 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let tint = player_color(teams, player as u8);
-        let title = format!("Au tour de {}", player_name(player as u8));
+        let title = fill(tr("Au tour de {0}"), &[&player_name(player as u8)]);
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
@@ -261,7 +262,7 @@ impl App {
             screen,
             scale,
             (&title, tint),
-            &[MenuButton::new("Prêt").primary()],
+            &[MenuButton::new(tr("Prêt")).primary()],
         );
         draw_veil(&mut d, screen, veil);
         drop(d);
@@ -542,7 +543,7 @@ impl App {
             title: &round_title(round),
             headline: (&headline, winner_color(&run.teams, winner)),
             lines: &lines,
-            button: "Continuer",
+            button: tr("Continuer"),
         };
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
@@ -565,10 +566,10 @@ impl App {
         let lines = score_lines(&run.scores());
         let headline = winner_label(run.match_winner);
         let card = ResultCard {
-            title: "Fin de la partie",
+            title: tr("Fin de la partie"),
             headline: (&headline, winner_color(&run.teams, run.match_winner)),
             lines: &lines,
-            button: "Menu principal",
+            button: tr("Menu principal"),
         };
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);

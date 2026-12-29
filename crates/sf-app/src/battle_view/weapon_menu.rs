@@ -1,4 +1,5 @@
 use super::*;
+use sf_lang::tr;
 
 impl BattleView {
     pub(crate) fn draw_card(
@@ -113,7 +114,7 @@ impl BattleView {
             ui.draw_glyph(d, label, category_icon(category), tint, frame.scale);
         } else {
             let top = label.y + (label.h - ui.text_size(frame.scale)) / 2;
-            ui.draw_text(d, category.name_fr(), (label.x, top), frame.scale, tint);
+            ui.draw_text(d, tr(category.name_fr()), (label.x, top), frame.scale, tint);
         }
     }
 

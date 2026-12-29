@@ -20,6 +20,7 @@ sf-game.workspace = true
 sf-session.workspace = true
 sf-profile.workspace = true
 sf-assets.workspace = true
+sf-lang.workspace = true
 raylib.workspace = true
 log.workspace = true
 serde.workspace = true

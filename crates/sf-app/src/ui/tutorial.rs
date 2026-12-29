@@ -17,6 +17,7 @@ use crate::tutorial::{
 use crate::tutorial_layout::{CardFace, Shelf, TutorialLayout, TutorialTab, page_face};
 use sf_game::tutorial::{Mark, MarkKind};
 use sf_game::{WeaponCategory, WeaponKind};
+use sf_lang::tr;
 use sf_sim::Material;
 
 const PORTRAIT_ALPHA: f32 = 1.0;
@@ -557,12 +558,12 @@ impl UiResources {
         let rise = self.begin_row(d, 0, scale);
         let layout = layout.clone().shifted(0, rise);
         let mut chosen = None;
-        let back = MenuButton::new("Retour").icon(Icon::ArrowLeft);
+        let back = MenuButton::new(tr("Retour")).icon(Icon::ArrowLeft);
         if self.menu_button(d, &layout.back, &back) {
             chosen = Some(TutorialAction::Back);
         }
-        if self.text_width("Tutoriel", scale) <= layout.title.w {
-            self.draw_title_plate(d, "Tutoriel", &layout.title, scale, theme().accent);
+        if self.text_width(tr("Tutoriel"), scale) <= layout.title.w {
+            self.draw_title_plate(d, tr("Tutoriel"), &layout.title, scale, theme().accent);
         }
         let done = view.progress.done() + view.progress.lessons_done();
         self.draw_count(d, &layout.count, done, scale);
@@ -626,14 +627,14 @@ impl UiResources {
     ) -> bool {
         let (name, icon, done, total, shown) = match target {
             TutorialTab::Elements => (
-                ELEMENTS_TAB,
+                tr(ELEMENTS_TAB),
                 Icon::FlaskConical,
                 view.progress.lessons_done(),
                 lessons(),
                 view.shown == TutorialTab::Elements,
             ),
             TutorialTab::Weapons(_) => (
-                WEAPONS_TAB,
+                tr(WEAPONS_TAB),
                 Icon::Swords,
                 view.progress.done(),
                 MISSIONS,
@@ -664,7 +665,7 @@ impl UiResources {
         scale: i32,
     ) -> bool {
         let metrics = self.metrics(scale);
-        let name = category.name_fr();
+        let name = tr(category.name_fr());
         let icon = category_icon(category);
         let iconed = iconed_room(rect, &metrics);
         let plain = rect.w - 2 * metrics.text_pad() * scale;
@@ -707,7 +708,7 @@ impl UiResources {
                 w: heading.w - slot.w - 2 * scale,
                 ..*heading
             };
-            self.draw_label(d, shelf.category.name_fr(), &name, scale, theme().text);
+            self.draw_label(d, tr(shelf.category.name_fr()), &name, scale, theme().text);
         }
         let mut chosen = None;
         for (card, &weapon) in shelf.cards.iter().zip(shelf.category.weapons()) {
@@ -729,7 +730,7 @@ impl UiResources {
     ) -> bool {
         let shown = PageCard {
             emblem: Emblem::Weapon(weapon),
-            name: weapon.spec().name_fr,
+            name: tr(weapon.spec().name_fr),
             suggested: view.progress.suggested() == Some(weapon),
             done: view.progress.is_done(weapon),
         };

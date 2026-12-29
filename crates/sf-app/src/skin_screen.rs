@@ -4,6 +4,7 @@ use crate::menu_plan::{EDGE, MenuMetrics};
 use crate::particles::XorShift;
 use sf_assets::Team;
 use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
+use sf_lang::{fill, tr};
 
 pub const WIDE_ZOOM: i32 = 3;
 const ICON_SLOT: i32 = 6 + 16;
@@ -347,10 +348,10 @@ pub fn random_skin(current: Skin, rng: &mut XorShift) -> Skin {
 
 pub fn option_captions(skin: &Skin) -> [String; OPTION_ROWS] {
     [
-        format!("Couvre-chef : {}", skin.headgear.name_fr()),
-        format!("Visière : {}", skin.visor.name_fr()),
-        format!("Tenue : {}", skin.outfit.name_fr()),
-        format!("Parachute : {}", skin.canopy.name_fr()),
+        fill(tr("Couvre-chef : {0}"), &[&tr(skin.headgear.name_fr())]),
+        fill(tr("Visière : {0}"), &[&tr(skin.visor.name_fr())]),
+        fill(tr("Tenue : {0}"), &[&tr(skin.outfit.name_fr())]),
+        fill(tr("Parachute : {0}"), &[&tr(skin.canopy.name_fr())]),
     ]
 }
 

@@ -18,6 +18,7 @@ use crate::widget_style::{SHADOW, border, button_shadow};
 use crate::zoom_sensitivity::ZoomSensitivity;
 use raylib::prelude::*;
 use sf_assets::{Icon, Rgba};
+use sf_lang::tr;
 
 const PRESS_STIFFNESS: f32 = 900.0;
 const PRESS_DAMPING: f32 = 28.0;
@@ -685,18 +686,18 @@ pub(crate) fn draw_symbol(
 
 fn face_legend(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
     match control {
-        PadControl::Square if hatch.is_some() => hatch.map(Hatch::label),
-        PadControl::Cross => Some("Tir"),
-        PadControl::Circle => Some("Saut"),
-        PadControl::Square => Some("Salto"),
-        PadControl::Triangle => Some("Arme"),
+        PadControl::Square if hatch.is_some() => hatch.map(|found| tr(found.label())),
+        PadControl::Cross => Some(tr("Tir")),
+        PadControl::Circle => Some(tr("Saut")),
+        PadControl::Square => Some(tr("Salto")),
+        PadControl::Triangle => Some(tr("Arme")),
         _ => None,
     }
 }
 
 fn hatch_fit(control: PadControl, hatch: Option<Hatch>) -> Option<&'static str> {
     (control == PadControl::Square)
-        .then(|| hatch.map(Hatch::label))
+        .then(|| hatch.map(|found| tr(found.label())))
         .flatten()
 }
 
@@ -821,8 +822,8 @@ fn draw_content(
         PadControl::Options => icon(d, body, Icon::Pause),
         PadControl::Chat => icon(d, body, Icon::MessageCircle),
         PadControl::L2 => {
-            let text = if ui.text_width("Précis", view.scale) < body.w {
-                "Précis"
+            let text = if ui.text_width(tr("Précis"), view.scale) < body.w {
+                tr("Précis")
             } else {
                 "L2"
             };

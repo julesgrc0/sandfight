@@ -13,6 +13,7 @@ use crate::tutorial_layout::TutorialTab;
 use crate::ui::PanelView;
 use sf_game::tutorial::{Course, Goal, Mark, Outcome, PUPIL};
 use sf_game::{BotLevel, WeaponKind};
+use sf_lang::tr;
 
 const MISSION_OVER_TICKS: u32 = 60;
 const STEP_FLASH_SECONDS: f32 = 0.6;
@@ -315,8 +316,8 @@ impl App {
         });
         Some(MissionFrame {
             weapon,
-            title: course.mission().title,
-            objective: step.text,
+            title: tr(course.mission().title),
+            objective: tr(step.text),
             icon: goal_icon(step),
             progress: course.progress(),
             gauge: matches!(step.goal, Goal::AtLeast(..)),

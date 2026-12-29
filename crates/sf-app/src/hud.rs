@@ -4,6 +4,7 @@ use sf_assets::Icon;
 use sf_game::{
     GameSettings, HELICOPTER_ROUNDS, Unit, VehicleKind, WIND_MAX, WeaponCategory, WeaponKind,
 };
+use sf_lang::{fill, tr};
 
 const MENU_COLUMNS: usize = 6;
 const MENU_LABEL_WIDTH: i32 = 45;
@@ -331,7 +332,7 @@ pub fn wind_bar(wind: f32, gauge: &Rect) -> Rect {
 }
 
 pub fn locked_label(settings: &GameSettings, weapon: WeaponKind) -> Option<&'static str> {
-    (!settings.allows(weapon)).then_some(NO_PLANE_UNDERGROUND)
+    (!settings.allows(weapon)).then_some(tr(NO_PLANE_UNDERGROUND))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -343,8 +344,8 @@ pub struct VehicleReadout {
 pub fn vehicle_readout(kind: VehicleKind, shot_fired: bool, rounds: u8) -> VehicleReadout {
     match kind {
         VehicleKind::Tank => VehicleReadout {
-            name: "Char",
-            stock: format!("Obus : {}", u8::from(!shot_fired)),
+            name: tr("Char"),
+            stock: fill(tr("Obus : {0}"), &[&u8::from(!shot_fired)]),
         },
         VehicleKind::Helicopter => {
             let bullets = if shot_fired {
@@ -353,8 +354,8 @@ pub fn vehicle_readout(kind: VehicleKind, shot_fired: bool, rounds: u8) -> Vehic
                 HELICOPTER_ROUNDS
             };
             VehicleReadout {
-                name: "Hélicoptère",
-                stock: format!("Balles : {bullets}"),
+                name: tr("Hélicoptère"),
+                stock: fill(tr("Balles : {0}"), &[&bullets]),
             }
         }
     }
@@ -387,7 +388,7 @@ pub struct AmmoLabel(pub i8);
 impl std::fmt::Display for AmmoLabel {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.0 < 0 {
-            out.write_str("illimité")
+            out.write_str(tr("illimité"))
         } else {
             write!(out, "{}", self.0)
         }
@@ -412,22 +413,22 @@ pub fn bar_width(total: f32, maximum: i32, full: i32) -> i32 {
 }
 
 pub fn player_name(player: u8) -> String {
-    format!("Joueur {}", u32::from(player) + 1)
+    fill(tr("Joueur {0}"), &[&(u32::from(player) + 1)])
 }
 
 pub fn winner_label(winner: Option<u8>) -> String {
-    winner.map_or_else(|| "Égalité".to_string(), player_name)
+    winner.map_or_else(|| tr("Égalité").to_string(), player_name)
 }
 
 pub fn round_title(round: u32) -> String {
-    format!("Manche {round}")
+    fill(tr("Manche {0}"), &[&round])
 }
 
 pub fn score_lines(scores: &[u8]) -> Vec<String> {
     scores
         .iter()
         .enumerate()
-        .map(|(player, score)| format!("{} : {score}", player_name(player as u8)))
+        .map(|(player, score)| fill(tr("{0} : {1}"), &[&player_name(player as u8), score]))
         .collect()
 }
 
@@ -593,7 +594,7 @@ mod tests {
         let font = sf_assets::Font::load();
         let longest = WeaponCategory::ALL
             .into_iter()
-            .map(|category| font.measure(category.name_fr()).0 as i32)
+            .map(|category| font.measure(tr(category.name_fr())).0 as i32)
             .max();
         assert_eq!(longest, Some(MENU_LABEL_WIDTH));
     }

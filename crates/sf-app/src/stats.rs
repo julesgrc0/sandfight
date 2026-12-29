@@ -1,3 +1,4 @@
+use sf_lang::{fill, tr};
 use sf_profile::{FRAME_BUDGET_NS, Recent};
 use sf_sim::{Material, World};
 use std::collections::VecDeque;
@@ -59,10 +60,10 @@ impl FrameStats {
 
 pub fn battle_lines(fps: f32, frame_ms: f32, sim_ms: f32, grains: usize) -> Vec<String> {
     vec![
-        format!("Images/s : {fps:.0}"),
-        format!("Image : {frame_ms:.2} ms"),
-        format!("Simulation : {sim_ms:.2} ms"),
-        format!("Particules : {grains}"),
+        fill(tr("Images/s : {0}"), &[&format_args!("{fps:.0}")]),
+        fill(tr("Image : {0} ms"), &[&format_args!("{frame_ms:.2}")]),
+        fill(tr("Simulation : {0} ms"), &[&format_args!("{sim_ms:.2}")]),
+        fill(tr("Particules : {0}"), &[&grains]),
     ]
 }
 
@@ -97,10 +98,9 @@ pub fn frame_bars(recent: &Recent) -> FrameBars {
         .collect();
     let note = recent.late.map(|late| {
         [
-            format!(
-                "Retard : image {}, {} ms",
-                late.number,
-                millis(late.work_ns)
+            fill(
+                tr("Retard : image {0}, {1} ms"),
+                &[&late.number, &millis(late.work_ns)],
             ),
             format!("{} {} ms", late.name.entry().key, millis(late.own_ns)),
         ]

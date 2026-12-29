@@ -1,6 +1,7 @@
 use crate::layout::Rect;
 use serde::ser::{SerializeMap, Serializer};
 use serde::{Deserialize, Serialize};
+use sf_lang::tr;
 
 #[derive(Serialize)]
 pub struct NativeField<'a> {
@@ -38,7 +39,7 @@ pub fn form_fields<'a>(
     code: (&'a str, usize),
     name: (&'a str, usize),
 ) -> Vec<NativeField<'a>> {
-    let texts = [("Code ou lien", code), ("Votre nom", name)];
+    let texts = [(tr("Code ou lien"), code), (tr("Votre nom"), name)];
     let first = texts.len().saturating_sub(rects.len());
     texts
         .into_iter()

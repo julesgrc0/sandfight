@@ -1,5 +1,6 @@
 use crate::settings::Settings;
 use crate::touch_settings::TouchOption;
+use sf_lang::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GeneralOption {
@@ -46,15 +47,15 @@ impl GeneralOption {
 }
 
 fn yes_no(value: bool) -> String {
-    if value { "Oui" } else { "Non" }.to_string()
+    tr(if value { "Oui" } else { "Non" }).to_string()
 }
 
 impl Settings {
     pub fn general_value(&self, option: GeneralOption) -> String {
         match option {
-            GeneralOption::Volume => self.volume.label().to_string(),
+            GeneralOption::Volume => tr(self.volume.label()).to_string(),
             GeneralOption::ZoomSensitivity => self.zoom_sensitivity.label(),
-            GeneralOption::Touch(option) => self.touch.value_label(option).to_string(),
+            GeneralOption::Touch(option) => tr(self.touch.value_label(option)).to_string(),
             GeneralOption::PlayerBubbles => yes_no(self.player_bubbles),
             GeneralOption::ShowStats => yes_no(self.graphics.show_stats),
         }

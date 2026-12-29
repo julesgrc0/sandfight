@@ -1,4 +1,5 @@
 use super::*;
+use sf_lang::tr;
 
 impl App {
     pub(super) fn online_resume_event(&self) -> Option<ScreenEvent> {
@@ -352,10 +353,10 @@ impl App {
             screen,
             scale,
             &layout,
-            LINK_QUESTION,
+            tr(LINK_QUESTION),
             &[
-                (LINK_QUESTION_JOIN, true, Emphasis::Primary),
-                (LINK_QUESTION_STAY, false, Emphasis::Normal),
+                (tr(LINK_QUESTION_JOIN), true, Emphasis::Primary),
+                (tr(LINK_QUESTION_STAY), false, Emphasis::Normal),
             ],
         );
         drop(d);
@@ -647,12 +648,12 @@ impl App {
         let escape = self.escape_pressed;
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
-        let lines = [reason.to_string()];
+        let lines = [tr(reason).to_string()];
         let card = ResultCard {
-            title: "Erreur",
+            title: tr("Erreur"),
             headline: ("", theme().text),
             lines: &lines,
-            button: "Retour",
+            button: tr("Retour"),
         };
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
@@ -679,9 +680,9 @@ impl App {
         let items = online_items(self.online_access, platform::CAN_HOST_NEARBY);
         let mut labels: Vec<MenuButton> = items
             .iter()
-            .map(|(item, label)| MenuButton::new(label).icon(item.icon()))
+            .map(|(item, label)| MenuButton::new(tr(label)).icon(item.icon()))
             .collect();
-        labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
+        labels.push(MenuButton::new(tr("Retour")).icon(Icon::ArrowLeft));
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
@@ -700,7 +701,7 @@ impl App {
         } else {
             let clicked = self
                 .ui
-                .draw_buttons(&mut d, screen, scale, "En ligne", &labels);
+                .draw_buttons(&mut d, screen, scale, tr("En ligne"), &labels);
             (clicked, None)
         };
         draw_veil(&mut d, screen, veil);

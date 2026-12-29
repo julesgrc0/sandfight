@@ -4,6 +4,7 @@ use crate::theme::theme;
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_game::Season;
+use sf_lang::tr;
 
 pub const BANNER_SECONDS: f32 = 2.5;
 const BANNER_FADE_SECONDS: f32 = 0.5;
@@ -38,7 +39,7 @@ pub fn draw_indicator(
         w: rect.w - swatch,
         ..*rect
     };
-    ui.draw_centered(d, season.name_fr(), &inner, scale, theme().text);
+    ui.draw_centered(d, tr(season.name_fr()), &inner, scale, theme().text);
 }
 
 pub fn draw_banner(
@@ -51,7 +52,7 @@ pub fn draw_banner(
     scale: i32,
 ) {
     let alpha = banner_alpha(left);
-    let width = ui.text_width(season.name_fr(), scale * 2) + scale * 16;
+    let width = ui.text_width(tr(season.name_fr()), scale * 2) + scale * 16;
     let height = ui.text_size(scale * 2) + scale * 8;
     let rect = Rect {
         x: (screen.0 - width) / 2,
@@ -75,7 +76,7 @@ pub fn draw_banner(
     );
     ui.draw_centered(
         d,
-        season.name_fr(),
+        tr(season.name_fr()),
         &rect,
         scale * 2,
         faded(theme().text, alpha),

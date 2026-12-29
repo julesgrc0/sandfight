@@ -1,4 +1,5 @@
 use super::*;
+use sf_lang::{fill, tr};
 
 pub(super) struct Overhead {
     pub(super) unit: u8,
@@ -197,10 +198,10 @@ impl BattleView {
                 bar.h,
                 color(mixed(tint, colors.text, TRAIL_LIGHTEN)),
             );
-            let fill = bar_width(shown, maximum, bar.w);
-            d.draw_rectangle(bar.x, bar.y, fill, bar.h, color(tint));
-            let label = StackText::<32>::of(format_args!("J{} {total}", player + 1));
-            ui.draw_centered(d, label.as_str(), &bar, frame.scale, colors.text);
+            let filled = bar_width(shown, maximum, bar.w);
+            d.draw_rectangle(bar.x, bar.y, filled, bar.h, color(tint));
+            let label = fill(tr("J{0} {1}"), &[&(player + 1), &total]);
+            ui.draw_centered(d, &label, &bar, frame.scale, colors.text);
         }
     }
 
@@ -229,31 +230,28 @@ impl BattleView {
         let text_x = card.x + side + pad;
         ui.draw_text(
             d,
-            weapon.spec().name_fr,
+            tr(weapon.spec().name_fr),
             (text_x, card.y),
             scale,
             colors.text,
         );
-        let ammo = StackText::<40>::of(format_args!(
-            "Munitions : {}",
-            AmmoLabel(game.ammo(unit, weapon))
-        ));
+        let ammo = fill(
+            tr("Munitions : {0}"),
+            &[&AmmoLabel(game.ammo(unit, weapon))],
+        );
         ui.draw_text(
             d,
-            ammo.as_str(),
+            &ammo,
             (text_x, card.y + ui.text_size(scale)),
             scale,
             colors.text_dim,
         );
         if game.charging() && weapon.spec().aiming.charges() {
-            let percent = StackText::<32>::of(format_args!(
-                "Puissance : {} %",
-                power_percent(game.power())
-            ));
+            let percent = fill(tr("Puissance : {0} %"), &[&power_percent(game.power())]);
             let tint = gauge_tint(power_fraction(game.power()));
             ui.draw_text(
                 d,
-                percent.as_str(),
+                &percent,
                 (text_x, card.y + 2 * ui.text_size(scale)),
                 scale,
                 tint,

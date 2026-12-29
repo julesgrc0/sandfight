@@ -1,13 +1,16 @@
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::fmt::{self, Display, Write};
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{PoisonError, RwLock};
 
 use crate::Lang;
 
 type Catalog<'a> = HashMap<&'a str, &'a str>;
 
-static CURRENT: AtomicU8 = AtomicU8::new(Lang::Fr as u8);
+thread_local! {
+    static CURRENT: Cell<Lang> = const { Cell::new(Lang::Fr) };
+}
+
 static INSTALLED: [RwLock<Option<&'static Catalog<'static>>>; Lang::ALL.len()] =
     [const { RwLock::new(None) }; Lang::ALL.len()];
 
@@ -38,14 +41,14 @@ impl Display for CatalogError {
 impl std::error::Error for CatalogError {}
 
 pub fn set(lang: Lang) {
-    CURRENT.store(lang as u8, Ordering::Relaxed);
+    CURRENT.set(lang);
 }
 
 pub fn current() -> Lang {
-    Lang::ALL[usize::from(CURRENT.load(Ordering::Relaxed))]
+    CURRENT.get()
 }
 
-pub fn tr(key: &'static str) -> &'static str {
+pub fn tr(key: &str) -> &str {
     let lang = current();
     if lang == Lang::Fr {
         return key;

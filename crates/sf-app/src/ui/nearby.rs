@@ -2,6 +2,7 @@ use super::*;
 use crate::menu_plan::nearby_items;
 use crate::online::{OTHER_VERSION, SEARCHING};
 use crate::setup_layout::{incompatible_parts, nearby_names};
+use sf_lang::tr;
 use sf_net::Place;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -39,7 +40,7 @@ impl UiResources {
         plan.set_rise(rise);
         self.draw_cards(d, &plan, &metrics, screen, rise);
         let title = plan.take().cell(&metrics, 1, 0, 1);
-        self.draw_title(d, "À proximité", &title, scale, colors.accent);
+        self.draw_title(d, tr("À proximité"), &title, scale, colors.accent);
         let list = self
             .nearby_name_list(screen, scale, view.places.len())
             .shifted(0, rise);
@@ -58,18 +59,18 @@ impl UiResources {
         self.inert.set(false);
         let first = plan.take().cell(&metrics, 1, 0, 1);
         if view.places.is_empty() {
-            self.draw_centered(d, SEARCHING, &first, scale, colors.text_dim);
+            self.draw_centered(d, tr(SEARCHING), &first, scale, colors.text_dim);
         }
         for _ in 1..view.places.len().min(list.visible) {
             plan.take();
         }
         let skin = plan.take().cell(&metrics, 1, 0, 1);
-        let skin_button = MenuButton::new("Apparence").icon(Icon::Shirt);
+        let skin_button = MenuButton::new(tr("Apparence")).icon(Icon::Shirt);
         if self.menu_button(d, &skin, &skin_button) {
             action = Some(NearbyListAction::Skin);
         }
         let back = plan.take().cell(&metrics, 1, 0, 1);
-        if self.button(d, bounds(&back), "Retour") {
+        if self.button(d, bounds(&back), tr("Retour")) {
             action = Some(NearbyListAction::Back);
         }
         self.end_reveal(d);
@@ -89,9 +90,10 @@ impl UiResources {
         let colors = theme();
         self.press(d, bounds(rect), ("", None), Emphasis::Normal, false);
         self.focusable_row(d, rect);
-        let (name, reason) = incompatible_parts(rect, self.text_width(OTHER_VERSION, scale), scale);
+        let (name, reason) =
+            incompatible_parts(rect, self.text_width(tr(OTHER_VERSION), scale), scale);
         self.draw_centered(d, &place.name, &name, scale, colors.text_dim);
-        self.draw_centered(d, OTHER_VERSION, &reason, scale, colors.text_dim);
+        self.draw_centered(d, tr(OTHER_VERSION), &reason, scale, colors.text_dim);
         false
     }
 }

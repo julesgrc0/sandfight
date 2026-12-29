@@ -1,4 +1,5 @@
 use raylib::prelude::*;
+use sf_lang::{fill, tr};
 use sf_profile::Name;
 use std::cell::RefCell;
 
@@ -174,18 +175,21 @@ impl DrawStats {
 
     pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![
-            format!(
-                "Appels de dessin : {} ({} lots estimés)",
-                self.total_calls(),
-                self.estimated_flushes()
+            fill(
+                tr("Appels de dessin : {0} ({1} lots estimés)"),
+                &[&self.total_calls(), &self.estimated_flushes()],
             ),
-            format!("Changements de texture : {}", self.texture_switches),
+            fill(
+                tr("Changements de texture : {0}"),
+                &[&self.texture_switches],
+            ),
         ];
-        lines.extend(
-            Category::ALL
-                .iter()
-                .map(|&category| format!("{} : {}", category.name_fr(), self.calls(category))),
-        );
+        lines.extend(Category::ALL.iter().map(|&category| {
+            fill(
+                tr("{0} : {1}"),
+                &[&tr(category.name_fr()), &self.calls(category)],
+            )
+        }));
         lines
     }
 }

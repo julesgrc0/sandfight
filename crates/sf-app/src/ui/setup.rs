@@ -6,6 +6,7 @@ use crate::setup_layout::{
     Adornments, FieldList, MapPanel, PeoplePanel, RulesPanel, SWITCH_WIDTH, SetupLayout,
     choice_width, icons_fit, list_adornments, popup_layout, row_parts, seat_parts,
 };
+use sf_lang::tr;
 
 const PREVIEW_FRAME: i32 = 2;
 const STALE_ALPHA: f32 = 0.35;
@@ -92,23 +93,23 @@ impl UiResources {
         actions: &mut Vec<SetupAction>,
     ) {
         let scale = layout.scale;
-        let back = MenuButton::new("Retour").icon(Icon::ArrowLeft);
+        let back = MenuButton::new(tr("Retour")).icon(Icon::ArrowLeft);
         if self.menu_button(d, &layout.back, &back) {
             actions.push(SetupAction::Back);
         }
         let title = if view.lobby.is_some() {
-            "Salon"
+            tr("Salon")
         } else {
-            "Partie locale"
+            tr("Partie locale")
         };
         if self.text_width(title, scale) <= layout.title.w {
             self.draw_title_plate(d, title, &layout.title, scale, theme().accent);
         }
         if view.lobby.as_ref().is_some_and(|lobby| !lobby.can_start) {
-            self.draw_hint(d, WAITING_PLAYER_HINT, &layout.action, scale);
+            self.draw_hint(d, tr(WAITING_PLAYER_HINT), &layout.action, scale);
             return;
         }
-        let launch = MenuButton::new("Lancer").icon(Icon::Play).primary();
+        let launch = MenuButton::new(tr("Lancer")).icon(Icon::Play).primary();
         if self.menu_button(d, &layout.action, &launch) {
             actions.push(SetupAction::Start);
         }
@@ -127,7 +128,7 @@ impl UiResources {
                 SetupTab::Players => Icon::Users,
                 SetupTab::Rules => Icon::Settings,
             };
-            (tab, tab.label(), icon)
+            (tab, tr(tab.label()), icon)
         });
         let widths = faces.map(|(_, label, _)| self.text_width(label, layout.scale));
         let iconed = icons_fit(&layout.tabs, &widths, self.metrics(layout.scale));
@@ -158,8 +159,8 @@ impl UiResources {
         }
         let terrain = view.setup.settings.terrain;
         let modes = [
-            (TerrainMode::Generated, "Générée", Icon::Map),
-            (TerrainMode::Drawn, "Dessinée", Icon::Paintbrush),
+            (TerrainMode::Generated, tr("Générée"), Icon::Map),
+            (TerrainMode::Drawn, tr("Dessinée"), Icon::Paintbrush),
         ];
         for (rect, (mode, label, icon)) in panel.modes.iter().zip(modes) {
             let emphasis = if mode == terrain {
@@ -173,7 +174,7 @@ impl UiResources {
             }
         }
         if terrain == TerrainMode::Generated {
-            let shuffle = MenuButton::new("Nouvelle carte").icon(Icon::Dices);
+            let shuffle = MenuButton::new(tr("Nouvelle carte")).icon(Icon::Dices);
             if self.menu_button(d, &panel.shuffle, &shuffle) {
                 actions.push(SetupAction::NewMap);
             }
@@ -221,7 +222,7 @@ impl UiResources {
             d.draw_texture(texture, shown.x, shown.y, tint);
         }
         if !view.map_ready {
-            self.draw_centered(d, GENERATING_TEXT, &shown, scale, colors.text);
+            self.draw_centered(d, tr(GENERATING_TEXT), &shown, scale, colors.text);
         }
     }
 
@@ -264,7 +265,7 @@ impl UiResources {
             h: shown.h - upper.h,
             ..shown
         };
-        self.draw_centered(d, DRAW_TEXT, &lower, scale, colors.background);
+        self.draw_centered(d, tr(DRAW_TEXT), &lower, scale, colors.background);
     }
 
     fn draw_people_panel(
@@ -280,9 +281,9 @@ impl UiResources {
         }
         if let Some(legend) = &panel.legend {
             let text = if view.lobby.is_some() {
-                "Salon"
+                tr("Salon")
             } else {
-                "Joueurs"
+                tr("Joueurs")
             };
             self.draw_legend(d, text, legend, scale);
         }
@@ -325,7 +326,7 @@ impl UiResources {
                     actions.push(SetupAction::Skin(index));
                 }
             } else if offers_add_seat(setup.seats.len(), index) {
-                let free = MenuButton::new("Ajouter").icon(Icon::Plus);
+                let free = MenuButton::new(tr("Ajouter")).icon(Icon::Plus);
                 if self.menu_button(d, &rect, &free) {
                     actions.push(SetupAction::AddSeat);
                 }
@@ -353,22 +354,22 @@ impl UiResources {
                     self.draw_title(d, room.as_str(), code, scale * 2, colors.accent);
                 }
                 Invite::Nearby => {
-                    self.draw_title(d, VISIBLE_NEARBY, code, scale, colors.accent);
+                    self.draw_title(d, tr(VISIBLE_NEARBY), code, scale, colors.accent);
                 }
             }
         }
         if let Some(copy) = &panel.copy {
             let label = if lobby.copied {
-                "Lien copié"
+                tr("Lien copié")
             } else {
-                "Copier le lien"
+                tr("Copier le lien")
             };
             if self.button(d, bounds(copy), label) {
                 actions.push(SetupAction::CopyLink);
             }
         }
         if let Some(skin) = &panel.skin {
-            let button = MenuButton::new("Apparence").icon(Icon::Shirt);
+            let button = MenuButton::new(tr("Apparence")).icon(Icon::Shirt);
             if self.menu_button(d, skin, &button) {
                 actions.push(SetupAction::Skin(0));
             }
@@ -400,7 +401,7 @@ impl UiResources {
             self.draw_card(d, card);
         }
         if let Some(legend) = &panel.legend {
-            self.draw_legend(d, "Règles", legend, scale);
+            self.draw_legend(d, tr("Règles"), legend, scale);
         }
         self.draw_field_list(d, &RULE_FIELDS, &panel.list, view, scale, actions);
     }
@@ -465,7 +466,7 @@ impl UiResources {
         if let Some(icon) = &parts.icon {
             self.draw_glyph(d, icon, setup.icon(field), text, scale);
         }
-        self.draw_label(d, field.label(), &parts.label, scale, text);
+        self.draw_label(d, tr(field.label()), &parts.label, scale, text);
         if field.is_switch() {
             self.draw_rail(d, &parts.value, setup.switched_on(field), scale);
             return clicked;

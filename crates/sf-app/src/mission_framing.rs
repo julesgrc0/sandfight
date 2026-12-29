@@ -9,6 +9,7 @@ use crate::safe_layout::SafeScreen;
 use crate::stage_camera::{StageView, stage_view};
 use crate::touch::{PadControl, PadLayout, PadPart, PadParts};
 use sf_game::tutorial::{Course, Goal, Mission};
+use sf_lang::tr;
 
 const HIGHEST_LOWEST_LEVEL: i32 = 3;
 const LABEL_LINES: usize = 2;
@@ -43,10 +44,10 @@ pub fn panel_content(mission: &Mission, pausable: bool, text: &TextMetrics) -> P
         widest_objective: mission
             .steps
             .iter()
-            .map(|step| (text.measure)(step.text))
+            .map(|step| (text.measure)(tr(step.text)))
             .max()
             .unwrap_or(0),
-        title_width: (text.measure)(mission.title),
+        title_width: (text.measure)(tr(mission.title)),
         steps: mission.steps.len(),
         measured: mission
             .steps

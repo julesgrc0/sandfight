@@ -7,6 +7,7 @@ use crate::layout::Rect;
 use crate::list_scroll::ListScroll;
 use crate::menu_plan::MenuMetrics;
 use crate::zoom_sensitivity::{SliderDrag, slider_parts};
+use sf_lang::{fill, tr};
 
 pub const PANEL_WIDTH: i32 = 400;
 const MARGIN_TOP: i32 = 6;
@@ -540,7 +541,7 @@ pub fn captured(pressed: &[Key], typed: &[char]) -> Option<(Key, Option<char>)> 
 pub fn released_notice(released: &[Action]) -> Option<String> {
     released
         .first()
-        .map(|action| format!("Touche retirée de {}", action.label()))
+        .map(|action| fill(tr("Touche retirée de {0}"), &[&tr(action.label())]))
 }
 
 #[cfg(test)]

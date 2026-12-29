@@ -15,13 +15,14 @@ use crate::ui::UiResources;
 use raylib::prelude::*;
 use sf_assets::Rgba;
 use sf_game::GameEvent;
+use sf_lang::{fill, tr};
 
 const GAP: i32 = 4;
 const PROMPT_WIDTH: i32 = 228;
 const PROMPT_HEIGHT: i32 = 24;
 const BUTTON_WIDTH: i32 = 52;
 const BUTTON_HEIGHT: i32 = 22;
-const BUTTON_LABELS: [&str; 3] = ["Futur 1", "Futur 2", "Garder"];
+pub(crate) const BUTTON_LABELS: [&str; 3] = ["Futur 1", "Futur 2", "Garder"];
 const PROMPT: &str = "Choisissez le futur : gauche ou droite, feu pour valider";
 const WAITING: &str = "Un joueur choisit son futur";
 
@@ -87,7 +88,7 @@ pub fn draw_time_overlay(d: &mut impl RaylibDraw, ui: &UiResources, view: &TimeO
     } = *view;
     match overlay {
         TimeOverlay::Playing => {
-            let width = ui.text_width(look.label, scale * 2) + scale * 16;
+            let width = ui.text_width(tr(look.label), scale * 2) + scale * 16;
             let banner = Rect {
                 x: area.x + (area.w - width) / 2,
                 y: prompt.y,
@@ -95,16 +96,16 @@ pub fn draw_time_overlay(d: &mut impl RaylibDraw, ui: &UiResources, view: &TimeO
                 h: ui.text_size(scale * 2) + scale * 8,
             };
             draw_panel(d, &banner, look.color(), scale);
-            ui.draw_centered(d, look.label, &banner, scale * 2, theme().text);
+            ui.draw_centered(d, tr(look.label), &banner, scale * 2, theme().text);
         }
         TimeOverlay::Waiting => {
             draw_panel(d, &prompt, look.color(), scale);
-            let text = format!("{WAITING} : {}", look.label);
+            let text = fill(tr("{0} : {1}"), &[&tr(WAITING), &tr(look.label)]);
             ui.draw_centered(d, &text, &prompt, scale, theme().text);
         }
         TimeOverlay::Choosing { shown, seconds } => {
             draw_panel(d, &prompt, look.color(), scale);
-            let text = format!("{PROMPT} ({seconds} s)");
+            let text = fill(tr("{0} ({1} s)"), &[&tr(PROMPT), &seconds]);
             ui.draw_centered(d, &text, &prompt, scale, theme().text);
             let colors = theme();
             for (index, button) in choices.iter().enumerate() {
@@ -124,7 +125,7 @@ pub fn draw_time_overlay(d: &mut impl RaylibDraw, ui: &UiResources, view: &TimeO
                         color(colors.accent),
                     );
                 }
-                ui.draw_centered(d, BUTTON_LABELS[index], button, scale, colors.text);
+                ui.draw_centered(d, tr(BUTTON_LABELS[index]), button, scale, colors.text);
             }
         }
     }

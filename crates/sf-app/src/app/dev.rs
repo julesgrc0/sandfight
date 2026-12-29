@@ -1,4 +1,5 @@
 use super::*;
+use sf_lang::tr;
 
 impl App {
     pub(super) fn frame_dev(&mut self) {
@@ -7,15 +8,15 @@ impl App {
         let escape = self.escape_pressed;
         let mut labels: Vec<MenuButton> = DEV_ITEMS
             .iter()
-            .map(|(item, label)| MenuButton::new(label).icon(item.icon()))
+            .map(|(item, label)| MenuButton::new(tr(label)).icon(item.icon()))
             .collect();
-        labels.push(MenuButton::new("Retour").icon(Icon::ArrowLeft));
+        labels.push(MenuButton::new(tr("Retour")).icon(Icon::ArrowLeft));
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
         let clicked = self
             .ui
-            .draw_buttons(&mut d, screen, scale, "Développement", &labels);
+            .draw_buttons(&mut d, screen, scale, tr("Développement"), &labels);
         draw_veil(&mut d, screen, veil);
         drop(d);
         if escape {

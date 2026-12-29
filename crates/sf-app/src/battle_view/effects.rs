@@ -1,4 +1,5 @@
 use super::*;
+use crate::chat_table::table;
 
 pub struct BubbleFace<'a> {
     pub emote: Emote,
@@ -250,6 +251,7 @@ impl BattleView {
             tint,
         );
         if let Some(line) = spec.line {
+            let line = &table().shown(line);
             let text_width = ui.text_width(line, label_scale);
             let text_height = ui.text_size(label_scale);
             let pad = gap * 2;

@@ -1,14 +1,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
-use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use sf_lang::{CatalogError, CatalogErrorKind, Lang, current, fill, install, set, tr};
-
-static LANGUAGE: Mutex<()> = Mutex::new(());
-
-fn language() -> MutexGuard<'static, ()> {
-    LANGUAGE.lock().unwrap_or_else(PoisonError::into_inner)
-}
 
 fn catalog_files() -> Vec<(Lang, String)> {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("data");
@@ -38,7 +31,6 @@ fn keys(text: &str) -> BTreeSet<&str> {
 
 #[test]
 fn the_game_starts_in_french_and_a_missing_key_stays_french() {
-    let _guard = language();
     assert_eq!(current(), Lang::Fr);
     assert_eq!(tr("Jouer"), "Jouer");
     set(Lang::En);
@@ -50,12 +42,28 @@ fn the_game_starts_in_french_and_a_missing_key_stays_french() {
 
 #[test]
 fn an_installed_file_is_used() {
-    let _guard = language();
     install(Lang::Id, "Jouer\r\nMain\r\n\r\n\r\nRetour\r\nKembali\r\n").unwrap();
     set(Lang::Id);
     assert_eq!(tr("Jouer"), "Main");
     assert_eq!(tr("Retour"), "Kembali");
     assert_eq!(tr("Quitter"), "Quitter");
+    set(Lang::Fr);
+}
+
+#[test]
+fn the_current_language_belongs_to_its_thread() {
+    set(Lang::En);
+    let elsewhere = std::thread::spawn(current).join().unwrap();
+    assert_eq!(elsewhere, Lang::Fr);
+    assert_eq!(current(), Lang::En);
+    set(Lang::Fr);
+}
+
+#[test]
+fn a_composed_key_is_found() {
+    set(Lang::En);
+    let composed = String::from("Jou") + "er";
+    assert_eq!(tr(&composed), "Play");
     set(Lang::Fr);
 }
 

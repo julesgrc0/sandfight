@@ -6,6 +6,7 @@ use crate::touch::{DpadState, PadControl, PadPart, PadParts};
 use sf_assets::Icon;
 use sf_game::tutorial::Tip;
 use sf_game::{Game, Phase, VehicleMotion, WeaponKind};
+use sf_lang::tr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Device {
@@ -176,7 +177,7 @@ fn face(button: Button) -> Cap {
         Button::Circle => Cap::Button(PadControl::Circle),
         Button::Square => Cap::Button(PadControl::Square),
         Button::Triangle => Cap::Button(PadControl::Triangle),
-        _ => Cap::Text(button.short_label().to_string()),
+        _ => Cap::Text(tr(button.short_label()).to_string()),
     }
 }
 
@@ -204,7 +205,7 @@ impl Controls<'_> {
     pub fn hint(&self, tip: Tip, weapon: WeaponKind) -> Hint {
         Hint {
             caps: self.caps(tip),
-            label: label(tip, weapon),
+            label: tr(label(tip, weapon)),
         }
     }
 
@@ -216,7 +217,7 @@ impl Controls<'_> {
         };
         Hint {
             caps: cap.into_iter().collect(),
-            label: action.label(),
+            label: tr(action.label()),
         }
     }
 
