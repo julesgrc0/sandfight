@@ -64,6 +64,7 @@ pub enum ScreenEvent {
     StartOnline,
     JoinOnline,
     BrowseNearby,
+    PickFailed(String),
     OnlineBuild,
     Failed(String),
     BuildDone,
@@ -125,8 +126,15 @@ pub fn play_focus(before: &[(MenuItem, &str)], after: &[(MenuItem, &str)], focus
     }
 }
 
-pub const ONLINE_ITEMS: [(MenuItem, &str); 2] =
+const ONLINE_ITEMS: [(MenuItem, &str); 2] =
     [(MenuItem::Host, "Héberger"), (MenuItem::Join, "Rejoindre")];
+
+pub fn online_items(access: Access, can_host: bool) -> Vec<(MenuItem, &'static str)> {
+    ONLINE_ITEMS
+        .into_iter()
+        .filter(|(item, _)| can_host || access != Access::Bluetooth || *item != MenuItem::Host)
+        .collect()
+}
 
 impl MenuItem {
     pub fn icon(self) -> Icon {
@@ -198,8 +206,11 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         ) => Some(Screen::OnlineMenu),
         (Screen::LocalSetup | Screen::OnlineMenu, ScreenEvent::Back) => Some(Screen::PlayMenu),
         (Screen::Failed(_), ScreenEvent::Back) => Some(Screen::OnlineMenu),
-        (Screen::JoinForm | Screen::NearbyList, ScreenEvent::JoinOnline) => {
+        (Screen::OnlineMenu | Screen::JoinForm | Screen::NearbyList, ScreenEvent::JoinOnline) => {
             Some(Screen::ClientLobby)
+        }
+        (Screen::OnlineMenu, ScreenEvent::PickFailed(reason)) => {
+            Some(Screen::Failed(reason.clone()))
         }
         (Screen::HostLobby, ScreenEvent::StartOnline) => Some(Screen::Build),
         (Screen::ClientLobby, ScreenEvent::OnlineBuild) => Some(Screen::Build),
@@ -718,11 +729,39 @@ mod tests {
     }
 
     #[test]
-    fn menu_items_order_and_availability() {
-        let online: Vec<(MenuItem, &str)> = ONLINE_ITEMS.to_vec();
+    fn online_items_hide_hosting_where_only_joining_is_possible() {
+        let both = vec![(MenuItem::Host, "Héberger"), (MenuItem::Join, "Rejoindre")];
+        let joining = vec![(MenuItem::Join, "Rejoindre")];
+        for (access, can_host, expected) in [
+            (Access::Internet, true, &both),
+            (Access::Internet, false, &both),
+            (Access::Bluetooth, true, &both),
+            (Access::Bluetooth, false, &joining),
+        ] {
+            assert_eq!(
+                &online_items(access, can_host),
+                expected,
+                "{access:?} {can_host}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_game_picked_in_the_browser_leads_to_the_lobby_or_to_an_error() {
         assert_eq!(
-            online,
-            vec![(MenuItem::Host, "Héberger"), (MenuItem::Join, "Rejoindre"),]
+            go(Screen::OnlineMenu, ScreenEvent::JoinOnline),
+            Some(Screen::ClientLobby)
+        );
+        assert_eq!(
+            go(
+                Screen::OnlineMenu,
+                ScreenEvent::PickFailed("Zut".to_string())
+            ),
+            Some(Screen::Failed("Zut".to_string()))
+        );
+        assert_eq!(
+            go(Screen::Menu, ScreenEvent::PickFailed("Zut".to_string())),
+            None
         );
     }
 }

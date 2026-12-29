@@ -13,8 +13,10 @@ mod desktop;
 mod ios;
 #[cfg(any(test, target_os = "ios"))]
 mod ios_rules;
-#[cfg(any(test, target_os = "android"))]
+#[cfg(any(test, target_os = "android", target_os = "emscripten"))]
 mod radio_bytes;
+#[cfg(target_os = "emscripten")]
+mod web_radio;
 
 #[cfg(target_os = "android")]
 use android as system;
@@ -54,6 +56,8 @@ pub fn take_resume() -> Option<Vec<u8>> {
 
 #[cfg(target_os = "android")]
 pub use android_radio::AndroidRadio;
+#[cfg(target_os = "emscripten")]
+pub use web_radio::WebRadio;
 
 #[cfg(target_os = "android")]
 pub use android::{gamepad_present, take_back_press, watch_window};
@@ -128,6 +132,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const CAN_QUIT: bool = !cfg!(target_os = "ios");
 pub const IS_MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+pub const CAN_HOST_NEARBY: bool = !cfg!(target_os = "emscripten");
 
 pub const PUBLIC_PLAY_URL: &str = match option_env!("SANDFIGHT_PLAY_URL") {
     Some(url) => url,
@@ -164,10 +169,20 @@ pub fn nearby() -> Nearby {
     target_os = "windows",
     target_os = "macos",
     target_os = "ios",
-    target_os = "android"
+    target_os = "android",
+    target_os = "emscripten"
 )))]
 pub fn nearby() -> Nearby {
     Nearby::Absent
+}
+
+#[cfg(target_os = "emscripten")]
+pub fn nearby() -> Nearby {
+    match crate::web::radio_available() {
+        Some(true) => Nearby::Present,
+        Some(false) => Nearby::Absent,
+        None => Nearby::Unknown,
+    }
 }
 
 pub fn report_link() {

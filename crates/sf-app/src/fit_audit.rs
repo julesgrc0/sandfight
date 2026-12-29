@@ -18,7 +18,7 @@ use crate::online::{
     CONNECT_HINT_TEXT, NEARBY_HINT_TEXT, OTHER_VERSION, SEARCHING, VISIBLE_NEARBY,
 };
 use crate::safe_layout::{NOTCHES, SafeScreen};
-use crate::screens::{DEV_ITEMS, ONLINE_ITEMS, menu_items, play_items};
+use crate::screens::{DEV_ITEMS, menu_items, online_items, play_items};
 use crate::settings::Settings;
 use crate::settings_screen::{SETTINGS_TABS, SettingsTab, settings_layout};
 use crate::setup::{
@@ -122,7 +122,7 @@ fn every_static_label_fits_its_box() {
     for (_, label) in menu_items(true, true)
         .into_iter()
         .chain(play_items(Access::Internet))
-        .chain(ONLINE_ITEMS)
+        .chain(online_items(Access::Internet, true))
         .chain(DEV_ITEMS)
     {
         audit.check("menu", label, button_text, button_height);

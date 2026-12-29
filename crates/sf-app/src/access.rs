@@ -39,6 +39,15 @@ pub fn access(reach: Reach, nearby: Nearby) -> Access {
     }
 }
 
+#[cfg(any(test, target_os = "emscripten"))]
+fn settled(pending: &mut bool, answer: Nearby) -> Option<Nearby> {
+    if !*pending || answer == Nearby::Unknown {
+        return None;
+    }
+    *pending = false;
+    Some(answer)
+}
+
 pub trait Probe {
     fn ask_reach(&mut self);
     fn reach_answer(&mut self) -> Option<bool>;
@@ -244,12 +253,12 @@ mod system {
 
 #[cfg(target_os = "emscripten")]
 mod system {
-    use super::{Nearby, Probe, platform};
+    use super::{Nearby, Probe, platform, settled};
 
     #[derive(Default)]
     pub struct SystemProbe {
         reach: Option<bool>,
-        nearby: Option<Nearby>,
+        nearby_pending: bool,
     }
 
     impl Probe for SystemProbe {
@@ -262,11 +271,11 @@ mod system {
         }
 
         fn ask_nearby(&mut self) {
-            self.nearby = Some(platform::nearby());
+            self.nearby_pending = true;
         }
 
         fn nearby_answer(&mut self) -> Option<Nearby> {
-            self.nearby.take()
+            settled(&mut self.nearby_pending, platform::nearby())
         }
     }
 }
@@ -360,6 +369,17 @@ mod tests {
         ] {
             assert_eq!(access(reach, nearby), expected, "{reach:?} {nearby:?}");
         }
+    }
+
+    #[test]
+    fn a_pending_question_is_answered_as_soon_as_the_answer_is_known() {
+        let mut pending = false;
+        assert_eq!(settled(&mut pending, Nearby::Present), None);
+        pending = true;
+        assert_eq!(settled(&mut pending, Nearby::Unknown), None);
+        assert!(pending);
+        assert_eq!(settled(&mut pending, Nearby::Absent), Some(Nearby::Absent));
+        assert!(!pending);
     }
 
     #[test]

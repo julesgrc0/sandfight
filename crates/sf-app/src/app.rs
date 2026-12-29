@@ -70,8 +70,9 @@ use crate::menu_plan::MenuMetrics;
 use crate::mission_framing::chip_size;
 use crate::mission_layout::hatch_chip;
 use crate::nav::{Dir, NavInput};
+use crate::nearby;
 #[cfg(not(target_os = "emscripten"))]
-use crate::nearby::{self, NearbyBrowser};
+use crate::nearby::NearbyBrowser;
 use crate::net_backend::{self, AppTransport};
 use crate::online::{
     Invite, OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows, lobby_skins,
@@ -91,7 +92,7 @@ use crate::scene_view::{draw_decor, dust_palette};
 use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::SceneryView;
 use crate::screens::{
-    DEV_ITEMS, MenuItem, ONLINE_ITEMS, Screen, ScreenEvent, SkinTarget, menu_items, next_screen,
+    DEV_ITEMS, MenuItem, Screen, ScreenEvent, SkinTarget, menu_items, next_screen, online_items,
     play_focus, play_items, resume_event,
 };
 use crate::season_view::{BANNER_SECONDS, draw_banner};
@@ -132,6 +133,8 @@ use crate::vehicle_view::shell_blast;
 use crate::volume::Volume;
 use crate::waiting_view::draw_waiting;
 use crate::weather::{Weather, WeatherKind};
+#[cfg(target_os = "emscripten")]
+use crate::web::Picked;
 use crate::widget_style::Emphasis;
 use crate::zoom_sensitivity::{ZoomAccumulator, zoom_amount};
 use raylib::prelude::*;
@@ -150,7 +153,6 @@ use sf_net::SignalingServer;
 use sf_profile::{Name, Recording};
 use sf_sim::{Material, World};
 
-#[cfg(not(target_os = "emscripten"))]
 const NO_BLUETOOTH: &str = "Bluetooth indisponible";
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
 const SEED: u64 = 1;
@@ -680,6 +682,8 @@ pub struct App {
     nav_screen: Option<std::mem::Discriminant<Screen>>,
     access_watch: AccessWatch,
     online_access: Access,
+    #[cfg(target_os = "emscripten")]
+    picking: bool,
     touch: TouchRuntime,
     keyboard: KeyboardPresence,
     zoom_wheel: ZoomAccumulator,
@@ -810,6 +814,8 @@ impl App {
             nav_screen: None,
             access_watch: AccessWatch::new(),
             online_access: Access::Internet,
+            #[cfg(target_os = "emscripten")]
+            picking: false,
             touch: TouchRuntime::new(coarse),
             keyboard: KeyboardPresence::default(),
             zoom_wheel: ZoomAccumulator::default(),
@@ -1118,7 +1124,19 @@ impl App {
         let Some(browser) = self.browser.take() else {
             return;
         };
-        let transport = net_backend::nearby_join_transport(browser.into_radio(), place);
+        self.enter_nearby(browser.into_radio(), place);
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn join_nearby(&mut self, place: &str) {
+        match nearby::new_radio() {
+            Some(radio) => self.enter_nearby(radio, place),
+            None => self.dispatch(ScreenEvent::PickFailed(NO_BLUETOOTH.to_string())),
+        }
+    }
+
+    fn enter_nearby(&mut self, radio: nearby::AppRadio, place: &str) {
+        let transport = net_backend::nearby_join_transport(radio, place);
         self.online = Some(OnlineMatch::join_nearby(
             transport,
             &self.player_name(),
@@ -1184,6 +1202,58 @@ impl App {
             self.play_click();
             self.join_nearby(&place.id);
         }
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn choose_nearby(&mut self) {
+        self.dispatch(ScreenEvent::BrowseNearby);
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn follow_pick(&mut self) {}
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn forget_pick(&mut self) {}
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn awaits_pick(&self) -> bool {
+        false
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn choose_nearby(&mut self) {
+        if !self.picking {
+            self.picking = true;
+            crate::web::radio_pick();
+        }
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn follow_pick(&mut self) {
+        if !self.picking {
+            return;
+        }
+        match crate::web::radio_picked() {
+            Picked::Waiting => {}
+            Picked::Chosen => {
+                self.picking = false;
+                self.join_nearby("");
+            }
+            Picked::Abandoned | Picked::Nothing => self.picking = false,
+            Picked::Refused => {
+                self.dispatch(ScreenEvent::PickFailed(NO_BLUETOOTH.to_string()));
+            }
+        }
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn forget_pick(&mut self) {
+        self.picking = false;
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn awaits_pick(&self) -> bool {
+        self.picking
     }
 
     #[cfg(target_os = "emscripten")]
@@ -1974,6 +2044,9 @@ impl App {
     }
 
     fn follow_access(&mut self) {
+        if self.screen != Screen::OnlineMenu {
+            self.forget_pick();
+        }
         let watching = matches!(
             self.screen,
             Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu
@@ -1983,6 +2056,7 @@ impl App {
         self.access_watch.update(self.now_ms(), watching);
         let access = self.access_watch.access();
         if !watching
+            || self.awaits_pick()
             || access == self.online_access
             || (self.screen == Screen::OnlineMenu
                 && (access == Access::Nothing
@@ -2002,6 +2076,12 @@ impl App {
             }
             let before = play_items(self.online_access);
             let after = play_items(access);
+            self.ui
+                .refocus(play_focus(&before, &after, self.ui.nav_focus()));
+        }
+        if self.screen == Screen::OnlineMenu {
+            let before = online_items(self.online_access, platform::CAN_HOST_NEARBY);
+            let after = online_items(access, platform::CAN_HOST_NEARBY);
             self.ui
                 .refocus(play_focus(&before, &after, self.ui.nav_focus()));
         }
@@ -2877,7 +2957,8 @@ impl App {
         if self.escape_pressed && editing {
             self.join_editing = None;
         }
-        let mut labels: Vec<MenuButton> = ONLINE_ITEMS
+        let items = online_items(self.online_access, platform::CAN_HOST_NEARBY);
+        let mut labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label)| MenuButton::new(label).icon(item.icon()))
             .collect();
@@ -2913,11 +2994,12 @@ impl App {
             return;
         }
         let Some(index) = clicked else {
+            self.follow_pick();
             return;
         };
         self.play_click();
-        match ONLINE_ITEMS.get(index) {
-            Some((MenuItem::Join, _)) if nearby => self.dispatch(ScreenEvent::BrowseNearby),
+        match items.get(index) {
+            Some((MenuItem::Join, _)) if nearby => self.choose_nearby(),
             Some((item, _)) => self.dispatch(ScreenEvent::Menu(*item)),
             None => self.dispatch(ScreenEvent::Back),
         }

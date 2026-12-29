@@ -1,14 +1,13 @@
-#[cfg(not(target_os = "emscripten"))]
 use crate::nearby::AppRadio;
 #[cfg(any(debug_assertions, feature = "profile"))]
 use sf_net::MemoryTransport;
 #[cfg(target_os = "emscripten")]
 use sf_net::WebBackend;
 #[cfg(not(target_os = "emscripten"))]
-use sf_net::{Card, NEARBY_VERSION, NativeBackend, NearbyTransport};
+use sf_net::{Card, NEARBY_VERSION, NativeBackend};
 use sf_net::{
-    DEFAULT_ICE, JoinLink, PeerId, Role, RoomCode, RtcCore, RtcTransport, SignalingServer,
-    Transport, TransportEvent,
+    DEFAULT_ICE, JoinLink, NearbyTransport, PeerId, Role, RoomCode, RtcCore, RtcTransport,
+    SignalingServer, Transport, TransportEvent,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -20,7 +19,6 @@ pub type RealTransport = RtcTransport<WebBackend>;
 
 pub enum AppTransport {
     Real(Box<RealTransport>),
-    #[cfg(not(target_os = "emscripten"))]
     Nearby(Box<NearbyTransport<AppRadio>>),
     #[cfg(any(debug_assertions, feature = "profile"))]
     Simulated(MemoryTransport),
@@ -30,7 +28,6 @@ impl Transport for AppTransport {
     fn poll(&mut self, out: &mut Vec<TransportEvent>) {
         match self {
             AppTransport::Real(transport) => transport.poll(out),
-            #[cfg(not(target_os = "emscripten"))]
             AppTransport::Nearby(transport) => transport.poll(out),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.poll(out),
@@ -40,7 +37,6 @@ impl Transport for AppTransport {
     fn send(&mut self, to: PeerId, payload: &[u8]) {
         match self {
             AppTransport::Real(transport) => transport.send(to, payload),
-            #[cfg(not(target_os = "emscripten"))]
             AppTransport::Nearby(transport) => transport.send(to, payload),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.send(to, payload),
@@ -50,7 +46,6 @@ impl Transport for AppTransport {
     fn send_fast(&mut self, to: PeerId, payload: &[u8]) {
         match self {
             AppTransport::Real(transport) => transport.send_fast(to, payload),
-            #[cfg(not(target_os = "emscripten"))]
             AppTransport::Nearby(transport) => transport.send_fast(to, payload),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.send_fast(to, payload),
@@ -60,7 +55,6 @@ impl Transport for AppTransport {
     fn disconnect(&mut self, peer: PeerId) {
         match self {
             AppTransport::Real(transport) => transport.disconnect(peer),
-            #[cfg(not(target_os = "emscripten"))]
             AppTransport::Nearby(transport) => transport.disconnect(peer),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.disconnect(peer),
@@ -70,7 +64,6 @@ impl Transport for AppTransport {
     fn peers(&self) -> Vec<PeerId> {
         match self {
             AppTransport::Real(transport) => transport.peers(),
-            #[cfg(not(target_os = "emscripten"))]
             AppTransport::Nearby(transport) => transport.peers(),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.peers(),
@@ -80,7 +73,6 @@ impl Transport for AppTransport {
     fn set_open(&mut self, open: bool) {
         match self {
             AppTransport::Real(transport) => transport.set_open(open),
-            #[cfg(not(target_os = "emscripten"))]
             AppTransport::Nearby(transport) => transport.set_open(open),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.set_open(open),
@@ -159,7 +151,6 @@ pub fn nearby_host_transport(radio: AppRadio, name: &str) -> AppTransport {
     AppTransport::Nearby(Box::new(NearbyTransport::host(radio, &card)))
 }
 
-#[cfg(not(target_os = "emscripten"))]
 pub fn nearby_join_transport(radio: AppRadio, place: &str) -> AppTransport {
     AppTransport::Nearby(Box::new(NearbyTransport::join(radio, place)))
 }

@@ -41,7 +41,7 @@ flowchart TD
     app -.->|"sandfight.wasm et sandfight.js"| web
 ```
 
-Règle d'or : seuls sf-app, sf-bluetooth et les backends de sf-net touchent à la plateforme. Simulation, jeu et session tournent sans fenêtre ni réseau et se testent en CI. La seule exception en JavaScript est `crates/sf-app/js/sf_net.js` (WebSocket, RTCPeerConnection, localStorage, gestes utilisateur) pour la cible `wasm32-unknown-emscripten`.
+Règle d'or : seuls sf-app, sf-bluetooth et les backends de sf-net touchent à la plateforme. Simulation, jeu et session tournent sans fenêtre ni réseau et se testent en CI. La seule exception en JavaScript est `crates/sf-app/js/sf_net.js` (WebSocket, RTCPeerConnection, Web Bluetooth, localStorage, gestes utilisateur) pour la cible `wasm32-unknown-emscripten`.
 
 | Crate | Rôle |
 |---|---|
@@ -86,6 +86,7 @@ stateDiagram-v2
     OnlineMenu --> JoinForm : Rejoindre
     JoinForm --> ClientLobby : connexion
     OnlineMenu --> NearbyList : Rejoindre (Bluetooth)
+    OnlineMenu --> ClientLobby : partie choisie dans le navigateur
     NearbyList --> ClientLobby : partie choisie
     LocalSetup --> Build : Lancer, terrain Dessiné
     LocalSetup --> Battle : Lancer, terrain Généré
@@ -785,7 +786,7 @@ Sans accès en ligne, "En ligne" passe par le Bluetooth Low Energy. La session (
 
 ### Quand le mode apparaît
 
-`AccessWatch` (`crates/sf-app/src/access.rs`) pose deux questions depuis un fil à part : le serveur de signalisation répond-il en TCP, et l'appareil sait-il faire du Bluetooth.
+`AccessWatch` (`crates/sf-app/src/access.rs`) pose deux questions depuis un fil à part : le serveur de signalisation répond-il en TCP, et l'appareil sait-il faire du Bluetooth. Dans le navigateur, sans fil : `navigator.onLine`, et `getAvailability` de Web Bluetooth, dont la réponse est prise dès qu'elle arrive et suivie par `availabilitychanged`.
 
 | Serveur | Bluetooth | Accès | Sous-menu Jouer |
 |---|---|---|---|
@@ -797,7 +798,7 @@ Sans accès en ligne, "En ligne" passe par le Bluetooth Low Energy. La session (
 - Injoignable : deux échecs de suite, à 1 s d'écart ; une réponse attendue plus de 5 s compte comme un échec. La question est reposée toutes les 60 s quand le serveur répond, toutes les 10 s sinon, et à l'entrée dans le sous-menu Jouer si la dernière a plus de 5 s.
 - Les sondes ne tournent que dans le menu principal, le sous-menu Jouer et le sous-menu En ligne : un salon ou une partie garde son mode quand le réseau revient ou tombe.
 - Bluetooth présent : sous Linux, un adaptateur visible par D-Bus ; sous Windows, Low Energy et rôle périphérique ; sur macOS et iOS, autorisation ni refusée ni restreinte (le simulateur iOS n'en a pas) ; sur Android, Low Energy et annonce (un adaptateur éteint ne masque pas le bouton). La question n'allume rien et ne demande aucune permission.
-- Navigateur : jamais, Web Bluetooth n'a pas de rôle hôte. Hors ligne, En ligne disparaît, et le code du mode proche n'est pas dans le wasm.
+- Navigateur : invité seulement, Web Bluetooth n'a pas de rôle hôte. Présent avec les navigateurs Chromium (Chrome, Edge) dont l'adaptateur est disponible ; ailleurs, En ligne disparaît hors ligne. L'hôte, la recherche et `MemoryRadios` ne sont pas dans le wasm.
 
 ### Rôles GATT
 
@@ -840,6 +841,7 @@ Le contrat `Radio` (`radio.rs`) tient en des commandes (héberger, chercher, con
 
 - Linux, Windows, macOS, iOS : `sf-bluetooth`, dans un fil avec son runtime tokio. L'invité passe par `bluest` ; l'hôte par `bluer` (BlueZ), `windows` ou CoreBluetooth.
 - Android : `Bluetooth.kt`, dont un `HandlerThread` possède tout l'état. `platform/android_radio.rs` l'appelle par JNI sur l'activité (`radioSupported`, `radioExecute`, `radioPoll`) ; commandes et événements voyagent en octets (`radio_bytes.rs`, mêmes vecteurs vérifiés en Rust et en Kotlin). La première demande d'héberger ou de chercher obtient les permissions puis propose d'activer le Bluetooth, et reprend après accord. Une connexion jamais établie est retentée deux fois.
+- Navigateur : `WebRadio` (`platform/web_radio.rs`) et `$SFRADIO` dans `sf_net.js`, avec les mêmes octets qu'Android ; seules `Connect`, `Send` et `Close` ont un effet. Connexion en 12 s au plus, deux reprises à 600 ms, lecture de la place puis abonnement ; taille annoncée 512, que `NearbyTransport` mesure. Les envois passent un à un par `writeValueWithoutResponse`, 64 trames en file au plus, un envoi refusé est une trame perdue. À la fermeture, la file se vide 500 ms au plus, puis 100 ms avant la déconnexion.
 - Jusqu'à Android 11, la recherche exige la localisation du système ("Activez la localisation" sinon).
 - Un Bluetooth éteint ou une permission refusée mènent à l'écran Erreur avec le motif.
 
@@ -847,6 +849,7 @@ Le contrat `Radio` (`radio.rs`) tient en des commandes (héberger, chercher, con
 
 - Sous-menu En ligne, titré "Bluetooth", avec le champ du nom du joueur ; Héberger ouvre un salon de 4 places titré "Visible à proximité", sans code ni lien à copier.
 - Rejoindre ouvre la liste "À proximité" ; choisir une partie mène au salon.
+- Navigateur : le sous-menu n'a pas Héberger. Rejoindre ouvre la fenêtre de choix du navigateur (`requestDevice`) au lieu de la liste, sous l'activation du clic (à la manette elle peut manquer : écran Erreur). Choisir mène au salon, fermer la fenêtre ne change rien ; pendant qu'elle est ouverte, un second appui est sans effet et l'accès reste figé ; quitter le sous-menu oublie le choix.
 
 ### Limites connues
 

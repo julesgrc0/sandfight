@@ -95,7 +95,7 @@ Le site est publié sur GitHub Pages : `https://julesgrc0.github.io/sandfight/`.
 - La section d'installation propose l'APK et le navigateur sur téléphone ; le site lit la dernière publication au moment de sa construction et n'affiche un lien mobile que si le fichier y figure.
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
 - Sur téléphone, la page de jeu s'affiche toujours en paysage (verrouillage si le navigateur le permet, sinon scène tournée), ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir ARCHITECTURE).
-- Contrôle de la page avec le vrai jeu : `cargo xtask site --release`, puis dans web/ `bun run preview`, `bun run test:e2e` et `bun run test:stage` (la CI les lance ; navigateur : `bunx playwright install --with-deps chromium`).
+- Contrôle de la page avec le vrai jeu : `cargo xtask site --release`, puis dans web/ `bun run preview`, `bun run test:e2e`, `bun run test:stage` et `bun run test:bluetooth` (faux `navigator.bluetooth`, page hors ligne) (la CI les lance ; navigateur : `bunx playwright install --with-deps chromium`).
 
 ## Environnement cloud
 
@@ -127,7 +127,7 @@ Les minutes sont gratuites tant que le dépôt est public. S'il redevient privé
 
 ## Rejoindre une partie
 
-- Sans internet : En ligne passe par le Bluetooth (4 joueurs, sans code, la partie se choisit dans la liste "À proximité") ; le navigateur et les appareils sans Bluetooth compatible masquent alors le bouton.
+- Sans internet : En ligne passe par le Bluetooth (4 joueurs, sans code, la partie se choisit dans la liste "À proximité") ; les appareils sans Bluetooth compatible masquent alors le bouton. Un navigateur qui a Web Bluetooth (Chromium : Chrome, Edge ; ni Firefox ni Safari) peut seulement rejoindre, la partie se choisissant dans la fenêtre du navigateur ; l'hôte reste l'application.
 - Code : l'hôte affiche un code de six caractères ; dans En ligne puis "Rejoindre", saisissez-le (minuscules et espaces acceptés).
 - Lien : "Copier le lien" donne `sf://join/CODE` sur ordinateur et `#join=CODE` sur le web ; le coller dans "Rejoindre" fonctionne, et ouvrir le lien lance le jeu et rejoint directement. Un second lancement démarre une nouvelle instance qui rejoint.
 - Application mobile : un lien reçu pendant une partie demande confirmation avant de la quitter, et un lien qui désigne un autre serveur de signalisation remplit seulement l'écran Rejoindre.

@@ -1,6 +1,9 @@
+#[cfg(not(target_os = "emscripten"))]
 use sf_net::{Finder, Place};
 
+#[cfg(not(target_os = "emscripten"))]
 use crate::list_scroll::clamp_first_row;
+#[cfg(not(target_os = "emscripten"))]
 use crate::menu_plan::SHOWN_NAMES;
 
 #[cfg(test)]
@@ -24,13 +27,17 @@ pub type AppRadio = sf_bluetooth::BluetoothRadio;
         target_os = "windows",
         target_os = "macos",
         target_os = "ios",
-        target_os = "android"
+        target_os = "android",
+        target_os = "emscripten"
     ))
 ))]
 pub type AppRadio = no_radio::NoRadio;
 
 #[cfg(all(not(test), target_os = "android"))]
 pub type AppRadio = crate::platform::AndroidRadio;
+
+#[cfg(all(not(test), target_os = "emscripten"))]
+pub type AppRadio = crate::platform::WebRadio;
 
 #[cfg(all(
     not(test),
@@ -39,7 +46,8 @@ pub type AppRadio = crate::platform::AndroidRadio;
         target_os = "windows",
         target_os = "macos",
         target_os = "ios",
-        target_os = "android"
+        target_os = "android",
+        target_os = "emscripten"
     ))
 ))]
 mod no_radio {
@@ -85,6 +93,11 @@ pub fn new_radio() -> Option<AppRadio> {
     Some(crate::platform::AndroidRadio::new())
 }
 
+#[cfg(all(not(test), target_os = "emscripten"))]
+pub fn new_radio() -> Option<AppRadio> {
+    Some(crate::platform::WebRadio::new())
+}
+
 #[cfg(all(
     not(test),
     not(any(
@@ -92,18 +105,21 @@ pub fn new_radio() -> Option<AppRadio> {
         target_os = "windows",
         target_os = "macos",
         target_os = "ios",
-        target_os = "android"
+        target_os = "android",
+        target_os = "emscripten"
     ))
 ))]
 pub fn new_radio() -> Option<AppRadio> {
     None
 }
 
+#[cfg(not(target_os = "emscripten"))]
 pub struct NearbyBrowser {
     finder: Finder<AppRadio>,
     places: Vec<Place>,
 }
 
+#[cfg(not(target_os = "emscripten"))]
 impl NearbyBrowser {
     pub fn new(radio: AppRadio) -> NearbyBrowser {
         NearbyBrowser {
@@ -136,6 +152,7 @@ impl NearbyBrowser {
     }
 }
 
+#[cfg(not(target_os = "emscripten"))]
 pub fn follow_place(
     before: &[Place],
     after: &[Place],
@@ -160,7 +177,7 @@ pub fn follow_place(
     (row, position - row)
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "emscripten")))]
 mod tests {
     use super::*;
     use crate::online::MAX_NEARBY_PLAYERS;

@@ -130,8 +130,9 @@ jobs:
           wait "$leave" || status=1
           wait "$stage" || status=1
           bun run test:online > "$RUNNER_TEMP/online.log" 2>&1 || status=1
+          bun run test:bluetooth > "$RUNNER_TEMP/bluetooth.log" 2>&1 || status=1
           wait "$draws" || status=1
-          for log in leave stage online draws; do
+          for log in leave stage online bluetooth draws; do
             echo "::group::$log"
             cat "$RUNNER_TEMP/$log.log"
             echo "::endgroup::"
