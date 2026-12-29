@@ -16,6 +16,37 @@ pub const CLEARED_VARS: [&str; 3] = [
 ];
 pub const DIST_FILES: [&str; 2] = ["sandfight.js", "sandfight.wasm"];
 
+pub fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+}
+
+pub fn remap_config(roots: &[(PathBuf, &str)]) -> String {
+    let flags: Vec<String> = roots
+        .iter()
+        .map(|(path, name)| format!("'--remap-path-prefix={}={name}'", path.display()))
+        .collect();
+    format!("target.{WEB_TARGET}.rustflags=[{}]", flags.join(", "))
+}
+
+fn local_roots() -> Vec<(PathBuf, &'static str)> {
+    let mut roots = Vec::new();
+    if let Some(home) = home_dir() {
+        let cargo_home = std::env::var_os("CARGO_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".cargo"));
+        let rustup_home = std::env::var_os("RUSTUP_HOME")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| home.join(".rustup"));
+        roots.push((home, "home"));
+        roots.push((cargo_home, "cargo"));
+        roots.push((rustup_home, "rustup"));
+    }
+    roots.push((workspace_root(), "sandfight"));
+    roots
+}
+
 pub fn cargo_profile(release: bool) -> &'static str {
     if release { "web" } else { "dev" }
 }
@@ -112,7 +143,11 @@ fn build_command(env: &HashMap<String, String>, cache: &str, args: &[String]) ->
     for var in CLEARED_VARS.iter().chain(PACKAGE_VARIABLES.iter()) {
         command.env_remove(var);
     }
-    command.env(BINDGEN_VAR, sysroot_arg(cache)).args(args);
+    command
+        .env(BINDGEN_VAR, sysroot_arg(cache))
+        .args(args)
+        .arg("--config")
+        .arg(remap_config(&local_roots()));
     command
 }
 
@@ -121,6 +156,7 @@ pub fn build(release: bool) -> Result<PathBuf> {
     if release {
         for name in DIST_FILES {
             shipped::refuse_dev_tools(&dist.join(name))?;
+            shipped::refuse_local_paths(&dist.join(name))?;
         }
         shipped::require_page_bridge(&dist.join("sandfight.js"))?;
     }
@@ -271,6 +307,36 @@ mod tests {
             assert_eq!(value(name), Some(None), "{name}");
         }
         assert_eq!(value("EMSDK"), Some(Some("value".as_ref())));
+    }
+
+    #[test]
+    fn local_paths_are_remapped_to_short_names() {
+        let roots = [
+            (PathBuf::from("/home/u"), "home"),
+            (PathBuf::from("/home/u/.cargo"), "cargo"),
+            (PathBuf::from("/home/u/dev/sandfight"), "sandfight"),
+        ];
+        assert_eq!(
+            remap_config(&roots),
+            "target.wasm32-unknown-emscripten.rustflags=['--remap-path-prefix=/home/u=home', '--remap-path-prefix=/home/u/.cargo=cargo', '--remap-path-prefix=/home/u/dev/sandfight=sandfight']"
+        );
+    }
+
+    #[test]
+    fn the_repository_root_is_remapped_last() {
+        let roots = local_roots();
+        assert_eq!(roots.last().map(|(_, name)| *name), Some("sandfight"));
+    }
+
+    #[test]
+    fn the_web_build_carries_the_remapping() {
+        let command = build_command(&HashMap::new(), "/cache", &build_args("web", &[]));
+        let args: Vec<String> = command
+            .get_args()
+            .map(|arg| arg.to_string_lossy().into_owned())
+            .collect();
+        let at = args.iter().position(|arg| arg == "--config").unwrap();
+        assert_eq!(args[at + 1], remap_config(&local_roots()));
     }
 
     #[test]

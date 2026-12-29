@@ -55,6 +55,26 @@ pub fn require_page_bridge(path: &Path) -> Result<()> {
     missing_bridge(&path.display().to_string(), &contents)
 }
 
+pub fn refuse_local_paths(path: &Path) -> Result<()> {
+    let Some(home) = crate::web::home_dir() else {
+        return Ok(());
+    };
+    let contents = std::fs::read(path).with_context(|| format!("lecture de {}", path.display()))?;
+    leaked_home(
+        &path.display().to_string(),
+        &contents,
+        &home.display().to_string(),
+    )
+}
+
+fn leaked_home(name: &str, contents: &[u8], home: &str) -> Result<()> {
+    let text = String::from_utf8_lossy(contents);
+    if !home.is_empty() && text.contains(home) {
+        bail!("{name} contient le dossier personnel {home}");
+    }
+    Ok(())
+}
+
 pub fn refuse_dev_tools(path: &Path) -> Result<()> {
     let contents = std::fs::read(path).with_context(|| format!("lecture de {}", path.display()))?;
     refuse(&path.display().to_string(), &contents)
@@ -86,6 +106,21 @@ mod tests {
             let text = std::fs::read_to_string(workspace_root().join(source)).expect(source);
             assert!(text.contains(mark), "{source} no longer contains {mark}");
         }
+    }
+
+    #[test]
+    fn a_build_without_the_home_folder_is_accepted() {
+        assert!(leaked_home("sandfight.wasm", b"/cargo/registry/src/x", "/home/u").is_ok());
+    }
+
+    #[test]
+    fn a_home_folder_in_the_bundle_is_refused() {
+        let error =
+            leaked_home("sandfight.wasm", b"\0/home/u/.cargo/registry\0", "/home/u").unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "sandfight.wasm contient le dossier personnel /home/u"
+        );
     }
 
     #[test]
