@@ -480,13 +480,6 @@ impl LocalSetup {
         self.settings.max_players = count as u8;
     }
 
-    pub fn human_count(&self) -> usize {
-        self.seats
-            .iter()
-            .filter(|seat| matches!(seat, Seat::Human))
-            .count()
-    }
-
     pub fn apply(&mut self, action: SetupAction) -> Option<ScreenEvent> {
         match action {
             SetupAction::Open(field) => {
@@ -571,7 +564,6 @@ mod tests {
         let setup = LocalSetup::new();
         assert_eq!(setup.seats, vec![Seat::Human, Seat::Bot(BotLevel::Moyen)]);
         assert_eq!(setup.settings.max_players, 4);
-        assert_eq!(setup.human_count(), 1);
     }
 
     #[test]
