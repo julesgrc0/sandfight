@@ -28,10 +28,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.location.LocationManager
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.ParcelUuid
+import android.provider.Settings
 import android.os.SystemClock
 import java.io.ByteArrayOutputStream
 import java.nio.BufferUnderflowException
@@ -52,6 +54,7 @@ private val DOWN = listOf(gameUuid("010"), gameUuid("011"), gameUuid("012"))
 private val SUBSCRIPTION: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
 private const val OFF = "Activez le Bluetooth"
+private const val NO_LOCATION = "Activez la localisation"
 private const val FORBIDDEN = "Autorisez le Bluetooth dans les réglages"
 private const val UNAVAILABLE = "Bluetooth indisponible"
 private const val CANNOT_HOST = "Cet appareil ne peut pas héberger en Bluetooth"
@@ -72,6 +75,8 @@ private const val SEARCH_SPACING_MS = 6_000L
 private const val PROBE_PATIENCE_MS = 8_000L
 private const val PROBE_RETRY_MS = 5_000L
 private const val CONNECT_PATIENCE_MS = 12_000L
+private const val CONNECT_RETRY_MS = 600L
+private const val CONNECT_RETRIES = 2
 private const val SEND_PATIENCE_MS = 500L
 private const val LAST_WRITES_PAUSE_MS = 100L
 private const val LEAVE_PATIENCE_MS = 500L
@@ -260,6 +265,14 @@ internal fun permissionsFor(sdk: Int): Array<String> =
     } else {
         arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
     }
+
+internal fun searchIsBlind(sdk: Int, locationOn: Boolean): Boolean =
+    sdk <= Build.VERSION_CODES.R && !locationOn
+
+internal fun triesAgain(established: Boolean, retries: Int, elapsedMs: Long): Boolean =
+    !established &&
+        retries < CONNECT_RETRIES &&
+        elapsedMs + CONNECT_RETRY_MS < CONNECT_PATIENCE_MS
 
 internal fun supportOf(lowEnergy: Boolean, enabled: Boolean, advertises: Boolean): Boolean =
     lowEnergy && (!enabled || advertises)
@@ -452,9 +465,25 @@ internal class BluetoothRadio(private val activity: Activity) {
         }
         if (scanPending) {
             scanPending = false
-            guest.search(adapter)
+            if (searchIsBlind(Build.VERSION.SDK_INT, locationOn())) {
+                emit(RadioEvent.Failed(NO_LOCATION))
+            } else {
+                guest.search(adapter)
+            }
         }
     }
+
+    private fun locationOn(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            activity.getSystemService(LocationManager::class.java)?.isLocationEnabled == true
+        } else {
+            @Suppress("DEPRECATION")
+            Settings.Secure.getInt(
+                activity.contentResolver,
+                Settings.Secure.LOCATION_MODE,
+                Settings.Secure.LOCATION_MODE_OFF
+            ) != Settings.Secure.LOCATION_MODE_OFF
+        }
 
     private fun ask(request: () -> Unit) {
         asking = true
@@ -830,6 +859,10 @@ internal class BluetoothRadio(private val activity: Activity) {
 
         open fun shut() {
             closed = true
+            drop()
+        }
+
+        protected fun drop() {
             val current = gatt ?: return
             gatt = null
             runCatching { current.disconnect() }
@@ -982,17 +1015,24 @@ internal class BluetoothRadio(private val activity: Activity) {
 
     private inner class Joined(val link: Int) : Connection() {
         private val frames = FrameQueue<ByteArray>()
+        private var target: BluetoothDevice? = null
         private var alive = true
         private var ready = false
         private var leaving = false
         private var mtu = DEFAULT_MTU
         private var discovering = false
+        private var established = false
+        private var retries = 0
+        private var startedMs = 0L
+        private var retrying: Runnable? = null
         private var seat = NO_SEAT
         private var patience: Runnable? = null
         private var writing: Runnable? = null
         private var departure: Runnable? = null
 
         fun start(device: BluetoothDevice) {
+            target = device
+            startedMs = SystemClock.elapsedRealtime()
             patience = later(CONNECT_PATIENCE_MS) { lost() }
             open(device)
         }
@@ -1016,6 +1056,7 @@ internal class BluetoothRadio(private val activity: Activity) {
             cancel(patience)
             cancel(writing)
             cancel(departure)
+            cancel(retrying)
             super.shut()
         }
 
@@ -1029,9 +1070,20 @@ internal class BluetoothRadio(private val activity: Activity) {
             finish()
         }
 
-        override fun lost() = end(RadioEvent.Closed(link))
+        override fun lost() {
+            val device = target
+            val elapsed = SystemClock.elapsedRealtime() - startedMs
+            if (device == null || !triesAgain(established, retries, elapsed)) {
+                return end(RadioEvent.Closed(link))
+            }
+            retries += 1
+            drop()
+            cancel(retrying)
+            retrying = later(CONNECT_RETRY_MS) { open(device) }
+        }
 
         override fun connected(current: BluetoothGatt) {
+            established = true
             current.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
             if (!current.requestMtu(PREFERRED_MTU)) negotiated(current, DEFAULT_MTU)
         }

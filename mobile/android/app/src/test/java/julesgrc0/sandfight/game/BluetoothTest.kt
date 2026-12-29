@@ -150,4 +150,24 @@ class BluetoothTest {
         assertTrue(supportOf(true, true, true))
         assertFalse(supportOf(true, true, false))
     }
+
+    @Test
+    fun aSearchNeedsTheSystemLocationUpToAndroidEleven() {
+        assertTrue(searchIsBlind(26, false))
+        assertTrue(searchIsBlind(30, false))
+        assertFalse(searchIsBlind(30, true))
+        assertFalse(searchIsBlind(31, false))
+        assertFalse(searchIsBlind(36, false))
+    }
+
+    @Test
+    fun aConnectionNeverEstablishedIsTriedTwiceMore() {
+        assertTrue(triesAgain(false, 0, 100L))
+        assertTrue(triesAgain(false, 1, 5_000L))
+        assertFalse(triesAgain(false, 2, 5_000L))
+        assertFalse(triesAgain(true, 0, 100L))
+        assertTrue(triesAgain(false, 0, 11_399L))
+        assertFalse(triesAgain(false, 0, 11_400L))
+        assertFalse(triesAgain(false, 0, 12_000L))
+    }
 }
