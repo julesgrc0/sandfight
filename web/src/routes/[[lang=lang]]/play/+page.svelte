@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { beforeNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { page } from '$app/state';
 	import ArrowLeft from '@lucide/svelte/icons/arrow-left';
 	import { trackAudioContexts } from '#lib/play/audio.ts';
 	import Diagnostic from '#lib/play/Diagnostic.svelte';
@@ -39,6 +40,9 @@
 	import { createTurnReload } from '#lib/play/resume.ts';
 	import { probeSafeArea } from '#lib/play/safe-area.ts';
 	import { createTextBridge } from '#lib/play/text.ts';
+	import { pageOfRoute, paramOf } from '#lib/i18n/lang.ts';
+
+	const t = $derived(page.data.t.play);
 
 	let container = $state() as HTMLDivElement;
 	let canvas = $state() as HTMLCanvasElement;
@@ -53,11 +57,11 @@
 	let turn = $state<Turn>();
 
 	const quit = () => {
-		location.href = resolve('/');
+		location.href = resolve('/[[lang=lang]]', { lang: paramOf(page.data.lang) });
 	};
 
 	beforeNavigate(({ type, to, cancel }) => {
-		const action = leaveAction(type, to?.route.id ?? null);
+		const action = leaveAction(type, pageOfRoute(to?.route.id ?? null));
 		if (!to || action === 'none') return;
 		if (action === 'assign') {
 			cancel();
@@ -207,9 +211,9 @@
 
 		if (!document.querySelector('script[data-sandfight]')) {
 			const script = document.createElement('script');
-			script.src = `${resolve('/')}game/sandfight.js`;
+			script.src = `${resolve('/[[lang=lang]]', {})}game/sandfight.js`;
 			script.dataset.sandfight = '';
-			script.onerror = () => fail('Impossible de charger le jeu.');
+			script.onerror = () => fail(t.loadFailed);
 			document.body.appendChild(script);
 		}
 
@@ -253,7 +257,7 @@
 		style:height={size && `${size.height}px`}
 		style:transform={turn && turnTransform(turn)}
 	>
-		<div bind:this={surface} class="relative h-full w-full">
+		<div bind:this={surface} dir="ltr" class="relative h-full w-full">
 			<canvas
 				id="canvas"
 				bind:this={canvas}
@@ -273,18 +277,18 @@
 			>
 				{#if phase === 'loading'}
 					<div class="flex w-full max-w-md flex-col gap-4 text-center">
-						<p class="text-2xl">Chargement...</p>
+						<p class="text-2xl">{t.loading}</p>
 						<progress class="progress progress-primary w-full" value={progress} max="100"
 						></progress>
 					</div>
 				{:else}
 					<div class="card card-border pixel-shadow bg-base-200">
 						<div class="card-body items-center text-center">
-							<h2 class="card-title text-error">Erreur</h2>
+							<h2 class="card-title text-error">{t.error}</h2>
 							<p>{message}</p>
 							<button class="btn btn-secondary pixel-shadow" onclick={quit}>
-								<ArrowLeft />
-								Retour
+								<ArrowLeft class="rtl:-scale-x-100" />
+								{t.back}
 							</button>
 						</div>
 					</div>

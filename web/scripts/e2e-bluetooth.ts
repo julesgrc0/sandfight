@@ -228,6 +228,7 @@ const browser = await chromium.launch({
 
 async function offlinePlayMenu(present: boolean): Promise<{ context: BrowserContext; page: Page }> {
 	const context = await browser.newContext({
+		locale: 'fr-FR',
 		viewport: { width: 1280, height: 720 },
 		serviceWorkers: 'block'
 	});

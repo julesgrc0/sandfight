@@ -11,7 +11,9 @@
 	import Smartphone from '@lucide/svelte/icons/smartphone';
 	import TabletSmartphone from '@lucide/svelte/icons/tablet-smartphone';
 	import Terminal from '@lucide/svelte/icons/terminal';
+	import { page } from '$app/state';
 	import { githubRepo, SITE_URL } from '#lib/config.ts';
+	import { paramOf } from '#lib/i18n/lang.ts';
 	import {
 		detectOs,
 		formatSize,
@@ -27,6 +29,8 @@
 	type CardKey = 'windows' | 'macos' | 'linux' | 'android' | 'ios';
 
 	let { downloads }: { downloads: Downloads } = $props();
+
+	const t = $derived(page.data.t.install);
 
 	const platforms: { key: Platform; label: string }[] = [
 		{ key: 'unix', label: 'macOS / Linux' },
@@ -46,7 +50,7 @@
 	};
 
 	const command = $derived(commands[platform](origin));
-	const version = $derived(versionLabel(downloads));
+	const version = $derived(versionLabel(downloads, t));
 	const releases = releasesPage(githubRepo());
 	const orderedCards = $derived([
 		...cardKeys.filter((key) => key === detected),
@@ -89,7 +93,7 @@
 	}
 
 	onMount(() => {
-		origin = location.origin + resolve('/').replace(/\/$/, '');
+		origin = location.origin + resolve('/[[lang=lang]]', {}).replace(/\/$/, '');
 		const userAgentData = (navigator as Navigator & { userAgentData?: { platform?: string } })
 			.userAgentData;
 		detected = detectOs(
@@ -107,15 +111,15 @@
 		<Download size={16} />
 		{label}
 		{#if entry.size !== null}
-			<span class="opacity-70">{formatSize(entry.size)}</span>
+			<span class="opacity-70">{formatSize(entry.size, t)}</span>
 		{/if}
 	</a>
 {/snippet}
 
 {#snippet browser(primary: boolean)}
-	<a class="btn pixel-shadow {primary ? 'btn-primary' : 'btn-outline'}" href={resolve('/play')}>
+	<a class="btn pixel-shadow {primary ? 'btn-primary' : 'btn-outline'}" href={resolve('/[[lang=lang]]/play', { lang: paramOf(page.data.lang) })}>
 		<Play size={16} />
-		Jouer dans le navigateur
+		{t.browser}
 	</a>
 {/snippet}
 
@@ -139,46 +143,44 @@
 					<TabletSmartphone class="text-primary" size={32} />
 				{/if}
 				{#if mine}
-					<span class="badge badge-primary">Votre appareil</span>
+					<span class="badge badge-primary">{t.yourDevice}</span>
 				{/if}
 			</div>
 			{#if key === 'windows'}
 				<h3 class="card-title">Windows</h3>
-				<p>Archive zip à décompresser, puis lancez sandfight.exe.</p>
-				<div class="card-actions">{@render button(item('windows'), 'Télécharger', mine)}</div>
+				<p>{t.windowsText}</p>
+				<div class="card-actions">{@render button(item('windows'), t.download, mine)}</div>
 			{:else if key === 'macos'}
 				<h3 class="card-title">macOS</h3>
-				<p>Choisissez la version qui correspond à votre processeur.</p>
+				<p>{t.macosText}</p>
 				<div class="card-actions">
 					{@render button(item('macos-arm64'), 'Apple Silicon', mine)}
 					{@render button(item('macos-x64'), 'Intel', false)}
 				</div>
 			{:else if key === 'linux'}
 				<h3 class="card-title">Linux</h3>
-				<p>Archive tar.gz pour processeurs x86_64.</p>
-				<div class="card-actions">{@render button(item('linux'), 'Télécharger', mine)}</div>
+				<p>{t.linuxText}</p>
+				<div class="card-actions">{@render button(item('linux'), t.download, mine)}</div>
 			{:else if key === 'android'}
 				{@const file = downloads.mobile.android}
 				<h3 class="card-title">Android</h3>
 				<p>
-					{file
-						? "Autorisez l'installation depuis le navigateur quand Android le demande."
-						: "L'application n'est pas encore publiée : jouez dans le navigateur."}
+					{file ? t.androidReady : t.androidMissing}
 				</p>
 				<div class="card-actions">
 					{#if file}
-						{@render button(file, "Télécharger l'APK", mine)}
+						{@render button(file, t.apk, mine)}
 					{:else}
 						{@render browser(mine)}
 					{/if}
 				</div>
 			{:else}
 				{@const file = downloads.mobile.ios}
-				<h3 class="card-title">iPhone et iPad</h3>
-				<p>Jouez dans le navigateur, sans rien installer.</p>
+				<h3 class="card-title">{t.iosTitle}</h3>
+				<p>{t.iosText}</p>
 				<div class="card-actions">{@render browser(mine)}</div>
 				{#if file}
-					<a class="link text-sm opacity-70" href={file.url}>Paquet non signé, à signer vous-même</a>
+					<a class="link text-sm opacity-70" href={file.url}>{t.unsigned}</a>
 				{/if}
 			{/if}
 		</div>
@@ -188,7 +190,7 @@
 <section id="installer" class="bg-base-200 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] pt-20 pb-[max(5rem,env(safe-area-inset-bottom))]">
 	<div class="mx-auto flex max-w-4xl flex-col gap-8">
 		<div class="flex flex-col gap-2">
-			<h2 class="text-4xl font-bold text-primary">Installer Sand Fight</h2>
+			<h2 class="text-4xl font-bold text-primary">{t.title}</h2>
 			{#if version}
 				<p class="text-sm opacity-70">{version}</p>
 			{/if}
@@ -199,8 +201,8 @@
 			{/each}
 		</div>
 		<div class="flex flex-col gap-4">
-			<h3 class="text-2xl font-bold text-primary">En ligne de commande</h3>
-			<div role="tablist" aria-label="Système" class="tabs tabs-lift">
+			<h3 class="text-2xl font-bold text-primary">{t.commandLine}</h3>
+			<div role="tablist" aria-label={t.system} class="tabs tabs-lift">
 				{#each platforms as entry (entry.key)}
 					<button
 						role="tab"
@@ -221,7 +223,7 @@
 				aria-labelledby="tab-{platform}"
 				class="flex flex-col gap-4 sm:flex-row sm:items-stretch"
 			>
-				<div class="mockup-code pixel-shadow min-w-0 flex-1 bg-base-100">
+				<div class="mockup-code pixel-shadow min-w-0 flex-1 bg-base-100" dir="ltr">
 					<pre class="w-full pl-[calc(2rem+2ch)] indent-[calc(-2rem-2ch)] whitespace-pre-wrap [overflow-wrap:anywhere]" data-prefix={platform === 'unix' ? '$' : '>'}><code>{command}</code></pre>
 				</div>
 				<button class="btn btn-secondary pixel-shadow h-auto sm:w-40" onclick={copy}>
@@ -230,21 +232,21 @@
 					{:else}
 						<Copy />
 					{/if}
-					Copier
+					{t.copy}
 				</button>
 			</div>
 		</div>
 		<a class="link link-hover inline-flex items-center gap-2" href={releases}>
 			<ExternalLink size={16} />
-			Toutes les versions
+			{t.allVersions}
 		</a>
 	</div>
 </section>
 
 {#if copied}
-	<div class="toast toast-end right-[max(1rem,env(safe-area-inset-right))] bottom-[max(1rem,env(safe-area-inset-bottom))]">
+	<div class="toast toast-end end-[max(1rem,env(safe-area-inset-right))] bottom-[max(1rem,env(safe-area-inset-bottom))]">
 		<div class="alert alert-success pixel-shadow">
-			<span>Commande copiée</span>
+			<span>{t.copied}</span>
 		</div>
 	</div>
 {/if}

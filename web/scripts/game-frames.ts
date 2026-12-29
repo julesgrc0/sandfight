@@ -144,8 +144,8 @@ export class GamePage {
 	static async open(browser: Browser, origin: string, options: OpenOptions): Promise<GamePage> {
 		const page = await browser.newPage(
 			options.touch
-				? { viewport: PHONE, hasTouch: true, isMobile: true }
-				: { viewport: DESKTOP }
+				? { locale: 'fr-FR', viewport: PHONE, hasTouch: true, isMobile: true }
+				: { locale: 'fr-FR', viewport: DESKTOP }
 		);
 		const address = `${origin}/play${options.query}`;
 		page.on('pageerror', (error) => gameErrors.push(`${address} : ${error.message}`));
