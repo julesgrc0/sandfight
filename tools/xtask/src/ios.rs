@@ -584,7 +584,7 @@ pub fn ios(simulator: bool, release: bool) -> Result<()> {
 mod tests {
     use super::*;
 
-    const TEMPLATE: &str = include_str!("../../mobile/ios/Info.plist");
+    const TEMPLATE: &str = include_str!("../../../mobile/ios/Info.plist");
 
     fn metadata() -> String {
         r#"{
@@ -764,7 +764,7 @@ mod tests {
     #[test]
     fn apple_is_told_why_the_game_uses_bluetooth() {
         let reason = "<key>NSBluetoothAlwaysUsageDescription</key>\n\t<string>Sand Fight utilise le Bluetooth pour jouer avec les appareils proches sans internet.</string>";
-        let desktop = include_str!("../../crates/sf-app/macos/Info.plist");
+        let desktop = include_str!("../../../crates/sf-app/macos/Info.plist");
         for plist in [TEMPLATE, desktop] {
             assert!(plist.contains(reason));
             assert!(plist.contains("<key>CFBundleIdentifier</key>"));
@@ -775,7 +775,7 @@ mod tests {
 
     #[test]
     fn the_names_apple_leaves_out_are_defined() {
-        let shim = include_str!("../../mobile/ios/include/GLES2/gl2ext.h");
+        let shim = include_str!("../../../mobile/ios/include/GLES2/gl2ext.h");
         for (name, value) in [
             ("GL_DEPTH_COMPONENT24_OES", "0x81A6"),
             ("GL_DEPTH_COMPONENT32_OES", "0x81A7"),

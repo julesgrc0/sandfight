@@ -99,7 +99,7 @@ pub fn serve<T: Trade>(desk: &Desk, idle: Duration, mut trade: impl FnMut() -> T
     };
     let stop = desk.folder().join(STOP);
     let _ = fs::remove_file(&stop);
-    let own_code = desk.scan()?.part("xtask");
+    let own_code = desk.scan()?.part("tools/xtask");
     let mut handled: Option<(u64, Option<String>)> = None;
     let mut started: Option<String> = None;
     let mut seen = None;
@@ -113,7 +113,7 @@ pub fn serve<T: Trade>(desk: &Desk, idle: Duration, mut trade: impl FnMut() -> T
             changed = Instant::now();
         }
         let request = desk.latest_request();
-        if tree.part("xtask") != own_code || foreign(desk, request.as_deref()) {
+        if tree.part("tools/xtask") != own_code || foreign(desk, request.as_deref()) {
             break;
         }
         let wanted = Some((fingerprint, request.clone()));
@@ -417,7 +417,7 @@ mod tests {
                 let resident = scope.spawn(|| serve(&desk, FOREVER, Fake::green).unwrap());
                 wait_until(|| answered(&desk));
                 if name == "resident-code" {
-                    folder.write("xtask/main.rs", "22");
+                    folder.write("tools/xtask/main.rs", "22");
                 } else {
                     let other = Desk {
                         setting: 8,

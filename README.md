@@ -21,7 +21,7 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `crates/sf-signal` | serveur de signalisation compatible PeerJS |
 | `crates/sf-android` | bibliothèque chargée par l'application Android |
 | `mobile/android`, `mobile/ios` | projet Gradle, ressources iOS et scénarios de démarrage |
-| `xtask` | tâches de développement |
+| `tools/xtask` | tâches de développement |
 
 ## Commandes
 
@@ -99,12 +99,12 @@ Le site est publié sur GitHub Pages : `https://julesgrc0.github.io/sandfight/`.
 
 ## Environnement cloud
 
-`xtask/cloud.sh` prépare une session cloud déjà compilée : il installe emsdk (dans la version de la CI) et les paquets du site s'ils manquent, télécharge les crates, lance `cargo xtask ci` (tests compilés, clippy, contrôle du site, verdicts enregistrés) puis `cargo xtask web`. Le tout tient dans un budget de 240 s (`SANDFIGHT_CLOUD_BUDGET`) : une étape qui n'a plus de temps est sautée et annoncée, et le script ne fait jamais échouer la session.
+`tools/xtask/cloud.sh` prépare une session cloud déjà compilée : il installe emsdk (dans la version de la CI) et les paquets du site s'ils manquent, télécharge les crates, lance `cargo xtask ci` (tests compilés, clippy, contrôle du site, verdicts enregistrés) puis `cargo xtask web`. Le tout tient dans un budget de 240 s (`SANDFIGHT_CLOUD_BUDGET`) : une étape qui n'a plus de temps est sautée et annoncée, et le script ne fait jamais échouer la session.
 
 Le disque laissé par le script d'installation de l'environnement est photographié puis repris par les sessions suivantes. Ligne à y mettre :
 
 ```sh
-if [ -f sandfight/xtask/cloud.sh ]; then bash sandfight/xtask/cloud.sh; fi
+if [ -f sandfight/tools/xtask/cloud.sh ]; then bash sandfight/tools/xtask/cloud.sh; fi
 ```
 
 ## Intégration continue

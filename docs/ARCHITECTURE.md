@@ -52,11 +52,11 @@ Règle d'or : seuls sf-app, sf-bluetooth et les backends de sf-net touchent à l
 | `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur) à deux voies, fiable et rapide, fragmentation, LZ4, signalisation, codes et liens ; transport à proximité sans entrées ni sorties (`nearby/`) |
 | `sf-bluetooth` | radio BLE de Linux, Windows, macOS et iOS derrière le contrat `Radio` de `sf-net` ; vide sur les autres cibles |
 | `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
-| `sf-stress` | scénarios de stress de la simulation en ligne de commande, comptés par `cargo xtask perf check` |
+| `tools/sf-stress` | scénarios de stress de la simulation en ligne de commande, comptés par `cargo xtask perf check` |
 | `sf-session` | salon, construction, journal de partie écrit par le joueur actif, checksums, réparation par différence, protocole |
 | `sf-assets` | données texte embarquées (`.sfs`, `.sfx`, `chat.sft`), police, icônes Lucide, looks saisonniers |
 | `sf-app` | écrans, rendu, entrées, audio, mode dev, banc de mesure |
-| `xtask` | `cargo xtask ci / test / resident / slot / web / site / bench-dev / net-stress / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec un verdict par test (`suite/`), résident qui vérifie chaque enregistrement (`resident.rs`), espaces de travail permanents (`slot/`, dont le `target` d'un emplacement neuf est une copie liée du plus proche), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), banc réseau (`net_stress.rs`), enregistrement et lecture des profils (`profile/`) |
+| `tools/xtask` | `cargo xtask ci / test / resident / slot / web / site / bench-dev / net-stress / profile / sheets / package / mobile` : CI locale en parallèle, lanceur de tests avec un verdict par test (`suite/`), résident qui vérifie chaque enregistrement (`resident.rs`), espaces de travail permanents (`slot/`, dont le `target` d'un emplacement neuf est une copie liée du plus proche), budget de taille du bundle (`budget.rs`), surveillance des sources (`watch.rs`), banc réseau (`net_stress.rs`), enregistrement et lecture des profils (`profile/`) |
 
 ## Cycle de vie de l'application et des écrans
 
@@ -423,7 +423,7 @@ sequenceDiagram
 
 - Explosion : disque à bord irrégulier (hash), dureté par matière, débris balistiques (au plus 8192 particules), bord enflamme, poudre noire détonée. `SimEvent::Explosion` remonte au jeu pour les dégâts.
 - Auteur des dégâts : `UnitDamaged` et `UnitDied` portent `by`, l'identifiant de l'unité responsable. Une explosion, un coup ou une bombe à matière écrit `Unit.last_attacker` ; la chute, la lave, l'étouffement et la mer l'utilisent ensuite. Il est effacé au début de chaque tour ; un abandon n'a pas d'auteur.
-- Clusters (`crates/sf-sim/src/cluster.rs`) : après chaque explosion, les amas non ancrés de la zone souffle + `CLUSTER_REACH` (24) sont détruits s'ils font au plus `CLUSTER_DESTROY` (12) cellules (débris visuels) ou tombent s'ils en font jusqu'à `CLUSTER_FALL` (160) ; au-delà ils restent. Ancrage : bord du rectangle analyse ou cellule incassable ; un corps d'unité n'est ni solide ni ancre ; connectivité à 4 voisins sur statiques et poudres. Structure : quadtree à feuilles 8x8, chaque feuille lue par rangées de bits (matière solide, matière fixe), morceaux locaux par masque u64 dans les seules feuilles mixtes, union-find global, parcours en ordre fixe (z-order). Une cellule détachée (`Cell::FLAG_FALLING`, bit 4) garde sa matière et sa nuance et reste meuble pour toujours : au repos elle ne réveille pas sa zone, et elle retombe dès que son appui part (une glace meuble immobile fond toujours près du feu). Les débris de matière fixe se posent meubles. La génération de carte applique la même analyse à toute la carte (`World::prune_floating_clusters`).
+- Clusters (`tools/sf-sim/src/cluster.rs`) : après chaque explosion, les amas non ancrés de la zone souffle + `CLUSTER_REACH` (24) sont détruits s'ils font au plus `CLUSTER_DESTROY` (12) cellules (débris visuels) ou tombent s'ils en font jusqu'à `CLUSTER_FALL` (160) ; au-delà ils restent. Ancrage : bord du rectangle analyse ou cellule incassable ; un corps d'unité n'est ni solide ni ancre ; connectivité à 4 voisins sur statiques et poudres. Structure : quadtree à feuilles 8x8, chaque feuille lue par rangées de bits (matière solide, matière fixe), morceaux locaux par masque u64 dans les seules feuilles mixtes, union-find global, parcours en ordre fixe (z-order). Une cellule détachée (`Cell::FLAG_FALLING`, bit 4) garde sa matière et sa nuance et reste meuble pour toujours : au repos elle ne réveille pas sa zone, et elle retombe dès que son appui part (une glace meuble immobile fond toujours près du feu). Les débris de matière fixe se posent meubles. La génération de carte applique la même analyse à toute la carte (`World::prune_floating_clusters`).
 - Petits groupes (`World::loosen_specks`) : toute composante à 4 voisins de cellules statiques fixes (hors corps), de `SPECK_SIZE` (3) cellules au plus et sans cellule incassable, devient meuble ; la poudre ne relie ni n'ancre. L'appel suit chaque analyse d'explosion (sa zone), chaque creusement de la foreuse et chaque lot de cellules retiré par un engin (rotor, chenilles, obstacle basculé ; rectangle concerné élargi de 4) et chaque réaction qui remplace une cellule statique par une matière qui ne l'est pas (carré de rayon 3).
 - Avions (`flyover.rs`) voir plus bas. Les largages ne tirent aucun nombre aléatoire de plus : les sens se déduisent de l'état.
 
@@ -763,7 +763,7 @@ Chaque sens d'un lien a son propre tirage, dérivé d'une graine : un essai se r
 
 **Salon simulé** (`crates/sf-app/src/dev/room.rs`, builds de débogage et feature `profile`) : le jeu lui-même en ligne, à travers le réseau en mémoire, contre trois joueurs tenus par des bots qui ont chacun leur propre partie. Le panneau (`room_view.rs`) a un onglet par lien vers l'hôte ; "Moi" est celui du joueur local. Il règle latence, gigue, perte et rafale, coupe ou rétablit un joueur, et affiche l'aller-retour, le retard en images sur la machine la plus avancée et le débit. `cargo xtask profile record --net <réseau>` enregistre la même partie sans personne au clavier.
 
-`cargo xtask net-stress` joue la même partie (un hôte, trois clients, une entrée datée toutes les 10 images) sous huit conditions (`crates/sf-session/src/stress.rs`) et affiche délais, blocages, retards et débit ; `--real` ajoute la vraie pile, reliée par un relais UDP qui retarde et perd les paquets, et l'écart du modèle. Ce relais et ses joueurs n'utilisent que la boucle locale (`NativeBackend::loopback`) : avec une prise par interface, les règles de Docker ou d'un VPN feraient échouer la connexion. Chaque essai laisse aussi un enregistrement `.sfprof` par profil, à ouvrir avec `cargo xtask profile view`.
+`cargo xtask net-stress` joue la même partie (un hôte, trois clients, une entrée datée toutes les 10 images) sous huit conditions (`tools/sf-session/src/stress.rs`) et affiche délais, blocages, retards et débit ; `--real` ajoute la vraie pile, reliée par un relais UDP qui retarde et perd les paquets, et l'écart du modèle. Ce relais et ses joueurs n'utilisent que la boucle locale (`NativeBackend::loopback`) : avec une prise par interface, les règles de Docker ou d'un VPN feraient échouer la connexion. Chaque essai laisse aussi un enregistrement `.sfprof` par profil, à ouvrir avec `cargo xtask profile view`.
 
 | Profil | Conditions des trois liens |
 |---|---|
@@ -947,7 +947,7 @@ stateDiagram-v2
 
 `cargo xtask test` et `cargo xtask ci` ne refont que ce qu'une modification peut toucher, et le résident fait ce travail dès l'enregistrement.
 
-### Un verdict par test (`xtask/src/suite/`)
+### Un verdict par test (`tools/xtask/src/suite/`)
 
 - Chaque crate a un seul binaire de tests d'intégration, `tests/suite/main.rs`, avec un module par sujet : une édition de liens au lieu d'une par fichier.
 - La clé d'un test est l'empreinte de tout ce qu'il peut atteindre : les fonctions et les données accessibles depuis lui, lues dans les fichiers objets que rustc garde pour la compilation incrémentale (`objects.rs`) et reliées en graphe (`graph.rs`), l'environnement de compilation, les fichiers de sa crate s'il peut lire le disque (`scope.rs`), les variables `PROPTEST_`. Les numéros de ligne et les chemins absolus sont masqués : un commentaire ajouté ne relance rien.
@@ -1014,7 +1014,7 @@ flowchart LR
 - `--net local`, `bon`, `moyen` ou `mauvais` joue la `partie` dans le salon simulé, en invité, ou en hôte avec `--role hote`. Le travail des trois autres joueurs (`reseau.simules`) est compté hors de l'image. Les entrées arrivent alors selon l'horloge : deux enregistrements en ligne ne sont pas identiques tick par tick.
 - Le jeu lui-même reçoit `--profile <secondes>` en natif et `?profile=<secondes>` sur le web, et finit par une ligne `profil : <chemin>` ou `profil : erreur : <raison>`. La version publiée ignore ces options.
 
-### Page de lecture (`xtask/assets/profile-viewer.html`)
+### Page de lecture (`tools/xtask/assets/profile-viewer.html`)
 
 `cargo xtask profile view <fichier> [<second fichier>]` écrit une page HTML autonome dans `target/profils/` et l'ouvre dans le navigateur (`--no-open` pour l'écrire seulement). Un enregistrement d'une minute donne une page de 17 Mo, prête en moins d'une seconde.
 

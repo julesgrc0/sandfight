@@ -668,7 +668,7 @@ pub mod fake {
             fs::create_dir_all(&path).unwrap();
             let folder = Folder(path);
             folder.write("crates/a.rs", "1");
-            folder.write("xtask/main.rs", "1");
+            folder.write("tools/xtask/main.rs", "1");
             folder
         }
 

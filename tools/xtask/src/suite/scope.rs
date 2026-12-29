@@ -16,7 +16,7 @@ pub type Contents = Vec<(PathBuf, Vec<u8>)>;
 
 pub fn files(root: &Path, directory: &Path) -> Result<Contents> {
     let mut found = read_all(directory, collect(directory)?)?;
-    if directory == root.join("xtask") {
+    if directory == root.join("tools/xtask") {
         let mut shared: Vec<PathBuf> = WORKSPACE_FILES
             .iter()
             .map(|file| root.join(file))
@@ -101,14 +101,14 @@ mod tests {
             "Cargo.toml",
             "Cargo.lock",
             "docs/PERF.md",
-            "xtask/src/main.rs",
-            "xtask/target/built",
-            "xtask/node_modules/module",
-            "xtask/proptest-regressions/a.txt",
+            "tools/xtask/src/main.rs",
+            "tools/xtask/target/built",
+            "tools/xtask/node_modules/module",
+            "tools/xtask/proptest-regressions/a.txt",
         ] {
             write(&root, path);
         }
-        let xtask = root.join("xtask");
+        let xtask = root.join("tools/xtask");
         assert_eq!(
             names(files(&root, &xtask).unwrap()),
             [
