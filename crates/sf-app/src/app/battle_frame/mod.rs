@@ -1,8 +1,34 @@
 use super::*;
+use crate::app::mission::MissionScene;
+use crate::dev::playground_view::PlaygroundLayout;
+use crate::hud::HudLayout;
+use crate::quick_chat::ChatMenuLayout;
+use crate::safe_layout::SafeScreen;
+use crate::spectator::BarLayout;
+use crate::touch::PadLayout;
 
 mod events;
+mod hud;
 
 use events::{EventMoment, EventSinks, apply_event};
+use hud::{HudCtx, HudOutcome, draw_hud_layer};
+
+pub(super) struct FramePlan {
+    pub(super) screen: (i32, i32),
+    pub(super) scale: i32,
+    pub(super) viewport: ViewRect,
+    pub(super) safe: SafeScreen,
+    pub(super) hud: HudLayout,
+    pub(super) bar: BarLayout,
+    pub(super) pad: PadLayout,
+    pub(super) blocked: Option<ViewRect>,
+    pub(super) chat_layout: ChatMenuLayout,
+    pub(super) playground_layout: Option<PlaygroundLayout>,
+    pub(super) ending: bool,
+    pub(super) watching: bool,
+    pub(super) speed_offered: bool,
+    pub(super) scene: Option<MissionScene>,
+}
 
 impl App {
     pub(super) fn battle_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
@@ -370,6 +396,22 @@ impl App {
         let mut rewound = std::mem::take(&mut run.rewound);
         run.controls
             .queue_commands(std::mem::take(&mut human.commands));
+        let plan = FramePlan {
+            screen,
+            scale,
+            viewport,
+            safe,
+            hud,
+            bar,
+            pad,
+            blocked,
+            chat_layout,
+            playground_layout,
+            ending,
+            watching,
+            speed_offered,
+            scene,
+        };
         part.next(Name::Ticks);
         let ticks_started = self.rl.get_time();
         let mut ran = 0;
@@ -582,7 +624,8 @@ impl App {
                 recenter: recenter || rewound,
             },
         );
-        let mission = scene
+        let mission = plan
+            .scene
             .as_ref()
             .and_then(|scene| self.mission_frame(run, scene, dt));
         let source = run.source.as_ref()?;
@@ -601,7 +644,8 @@ impl App {
             walking: on_the_move(game, walking),
             unit_at: unit_center.map(|(x, y)| (x as i32, y as i32)),
         };
-        if let Some(view) = scene
+        if let Some(view) = plan
+            .scene
             .as_ref()
             .map(|scene| scene.view)
             .filter(|_| stage == Some(StageMode::Stage))
@@ -702,7 +746,7 @@ impl App {
                 run.camera.center = focus;
             }
         }
-        let limits = scene.as_ref().map_or(world_size, |scene| {
+        let limits = plan.scene.as_ref().map_or(world_size, |scene| {
             scene.view.reach(world_size, run.camera.zoom)
         });
         keep_in_view(&mut run.camera, limits, screen, bounded);
@@ -831,7 +875,7 @@ impl App {
         let match_season = game.season();
         let weather = &run.weather;
         let mut draw_ms = 0.0;
-        let base_row = scene.is_some().then_some(world_height);
+        let base_row = plan.scene.is_some().then_some(world_height);
         draw_stats::begin_frame();
         run.grid.render_with(
             &mut self.rl,
@@ -962,249 +1006,40 @@ impl App {
         }
         draw_stats::report();
         part.next(Name::Hud);
-        draw_stats::section(Category::Effects);
-        let flash = run
-            .effects
-            .flash_alpha(graphics.screen_shake && graphics.animations);
-        if flash > 0.0 {
-            let white = Color::new(255, 255, 255, (flash * 255.0).round() as u8);
-            d.draw_rectangle(0, 0, screen.0, screen.1, white);
-        }
-        draw_stats::section(Category::Hud);
-        let mut pause_clicked = false;
-        if let Some(mission) = &mission {
-            let pause_button = (self.touch.shown() && !ending)
-                .then(|| {
-                    pad.parts()
-                        .into_iter()
-                        .find(|(part, _)| *part == PadPart::Button(PadControl::Options))
-                        .map(|(_, rect)| rect)
-                })
-                .flatten();
-            self.ui.update_text_size(&mut d, scale);
-            self.ui.draw_marks(
-                &mut d,
-                &MarkView {
-                    marks: &mission.marks,
-                    labels: &self.battle.hp_labels(),
-                    origin: (0, 0),
-                    camera: &view_camera,
-                    screen: (viewport.w, viewport.h),
-                    area: safe.area,
-                    panel: hud.top_bar,
-                    pause: pause_button,
-                    clock: run.clock,
-                    animated: graphics.animations,
-                    scale,
-                },
-            );
-            pause_clicked = mission.draw_overlay(&mut d, &self.ui, &self.battle, scale);
-        } else {
-            self.battle.draw_hud(
-                &mut d,
-                &self.ui,
-                &HudFrame {
-                    game,
-                    layout: &hud,
-                    screen,
-                    scale,
-                    anim: &run.hud_anim,
-                    menu_cursor: run.controls.menu_cursor(),
-                    pointer: input.mouse,
-                    pointer_down: input.left_down,
-                    spectator: watching.then(|| BarView {
-                        layout: bar.offering(living_players(game).len(), run.spectator.mode()),
-                        mode: run.spectator.mode(),
-                        speed: run.fast_forward.chosen(),
-                        presses: run.bar_presses,
-                        opacity: self.settings.touch.opacity,
-                    }),
-                    chat: run.chat.is_open().then(|| ChatMenuView {
-                        layout: &chat_layout,
-                        cursor: run.chat.cursor(),
-                    }),
-                    feed: &feed_lines,
-                    feed_origin: (
-                        safe.area.x + scale * 2,
-                        hud.top_bar.y + hud.top_bar.h + scale * 2 + feed_rise,
-                    ),
-                },
-            );
-        }
-        if let Some(play) = self.playground.as_mut().filter(|_| DEV_TOOLS) {
-            draw_overlays(
-                &mut d,
-                play.overlays,
-                &OverlayFrame {
-                    game,
-                    camera: &view_camera,
-                    viewport: (viewport.w, viewport.h),
-                    origin: (viewport.x, viewport.y),
-                    dirty: &dirty_overlay,
-                },
-            );
-            if let Some(layout) = playground_layout.as_ref() {
-                draw_panel(&mut d, &self.ui, play, layout, scale);
-            }
-        }
-        #[cfg(any(debug_assertions, feature = "profile"))]
-        if DEV_TOOLS
-            && self.record.is_none()
-            && let Some(room) = self.simulated.as_mut()
-            && let MatchSource::Online(online) = source
-        {
-            let text = self.ui.text_size(scale);
-            let layout = room_layout(screen, scale, text, room.links(), below_top_bar);
-            draw_room_panel(&mut d, &self.ui, room, online, &layout, scale);
-        }
-        if let Some((season, left)) = run.season_banner {
-            draw_banner(
-                &mut d,
-                &self.ui,
-                screen,
-                hud.top_bar.y + hud.top_bar.h,
-                season,
-                left,
-                scale,
-            );
-        }
-        if !run.controls.menu_open() && !run.chat.is_open() {
-            let time_overlay = future.map(|look| {
-                let overlay = match game.time_split() {
-                    Some(split) if game.phase() == Phase::TimeChoice => {
-                        if local_turn {
-                            TimeOverlay::Choosing {
-                                shown: split.shown,
-                                seconds: timer_seconds(game.phase_ticks_left()),
-                            }
-                        } else {
-                            TimeOverlay::Waiting
-                        }
-                    }
-                    _ => TimeOverlay::Playing,
-                };
-                (look, overlay)
-            });
-            let choosing = matches!(time_overlay, Some((_, TimeOverlay::Choosing { .. })));
-            let awaited = match source {
-                MatchSource::Online(online) if !choosing => online.waiting_for(),
-                _ => None,
-            };
-            if let Some(player) = awaited {
-                let name = player_label(source, &run.teams, player);
-                draw_waiting(&mut d, &self.ui, &safe.prompt(), &name, scale);
-            } else if let Some((look, overlay)) = time_overlay {
-                draw_time_overlay(
-                    &mut d,
-                    &self.ui,
-                    &TimeOverlayView {
-                        overlay,
-                        look,
-                        area: safe.area,
-                        prompt: safe.prompt(),
-                        choices: safe.choices(),
-                        scale,
-                    },
-                );
-            }
-        }
-        let hatch = hatch_action(game)
-            .filter(|_| local_turn && !ending && !run.controls.menu_open() && !run.chat.is_open());
-        if let Some(hatch) = hatch {
-            let device = if self.touch.shown() {
-                Device::Touch
-            } else if self.pad_state.connected {
-                Device::Gamepad
-            } else {
-                Device::Keyboard
-            };
-            let hint = Controls {
-                device,
-                keys: &self.settings.bindings,
-                names: &self.key_names,
-                pad: &self.settings.gamepad,
-            }
-            .hatch(hatch);
-            let top = hud.top_bar.y + hud.top_bar.h;
-            let zone = ViewRect {
-                x: safe.area.x,
-                y: top,
-                w: safe.area.w,
-                h: safe.notice(0, false).1 - top,
-            };
-            let measure = |line: &str| self.ui.text_width(line, scale);
-            let size = chip_size(&hint, None, &self.ui.text_metrics(scale, &measure));
-            let label_height = 2 * self.ui.text_size(world_text_scale(scale));
-            let bodies = self
-                .battle
-                .hatch_bodies(game, &view_camera, &viewport, label_height);
-            let buttons: Vec<ViewRect> = self
-                .touch
-                .shown()
-                .then(|| pad.parts())
-                .into_iter()
-                .flatten()
-                .filter(|(part, _)| matches!(part, PadPart::Button(_)))
-                .map(|(_, rect)| rect)
-                .collect();
-            let raised_top = top + 2 * scale;
-            let chips = hatch_chip(&zone, scale, size, &bodies, raised_top, &buttons);
-            self.ui.draw_hints(&mut d, &[hint], &chips, 1.0, scale);
-        }
-        if self.touch.shown() && !ending {
-            draw_pad(
-                &mut d,
-                &self.ui,
-                &PadView {
-                    layout: &pad,
-                    anim: self.touch.anim(),
-                    blocked,
-                    opacity: self.settings.touch.opacity,
-                    fuse_seconds: game.fuse_seconds(),
-                    hatch,
-                    scale,
-                },
-            );
-            if let Some(mission) = &mission {
-                draw_beacons(
-                    &mut d,
-                    &pad,
-                    mission.beacons,
-                    run.clock,
-                    graphics.animations,
-                    scale,
-                );
-            }
-        }
-        if graphics.show_stats {
-            let mut lines = battle_lines(
-                self.stats.fps(),
-                self.stats.frame_ms(),
-                self.stats.sim_ms(),
-                run.particles.len(),
-            );
-            lines.extend(draw_stats::last_frame().lines());
-            let origin = (
-                safe.area.x + scale * 2,
-                hud.top_bar.y + hud.top_bar.h + scale * 2,
-            );
-            self.ui.draw_overlay(&mut d, origin, scale, &lines);
-            if let Some(bars) = &late_frames {
-                let panel = self.ui.overlay_height(lines.len(), scale);
-                let below = (origin.0, origin.1 + panel + 2 * scale);
-                self.ui.draw_frame_bars(&mut d, below, scale, bars);
-            }
-        }
-        if let Some(text) = &notice {
-            let origin = safe.notice(self.ui.overlay_height(1, scale), speed_offered);
-            self.ui
-                .draw_overlay(&mut d, origin, scale, std::slice::from_ref(text));
-        }
-        let end_action = mission
-            .as_ref()
-            .and_then(|mission| mission.draw_end(&mut d, &mut self.ui, &self.battle, scale));
-        draw_veil(&mut d, screen, veil);
-        draw_stats::report();
+        let mut hud_ctx = HudCtx {
+            ui: &mut self.ui,
+            battle: &self.battle,
+            touch: &self.touch,
+            settings: &self.settings,
+            key_names: &self.key_names,
+            stats: &self.stats,
+            playground: self.playground.as_mut(),
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            simulated: &mut self.simulated,
+            gamepad_connected: self.pad_state.connected,
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            record_idle: self.record.is_none(),
+            plan: &plan,
+            run: &*run,
+            source,
+            game,
+            camera: &view_camera,
+            mission: mission.as_ref(),
+            local_turn,
+            future,
+            dirty_overlay: &dirty_overlay,
+            feed_lines: &feed_lines,
+            feed_rise,
+            late_frames: late_frames.as_ref(),
+            notice,
+            mouse: input.mouse,
+            mouse_down: input.left_down,
+            veil,
+        };
+        let HudOutcome {
+            pause_clicked,
+            end_action,
+        } = draw_hud_layer(&mut d, &mut hud_ctx);
         part.next(Name::Batches);
         if sf_profile::ENABLED {
             drop(raw.begin_scissor_mode(0, 0, screen.0, screen.1));
