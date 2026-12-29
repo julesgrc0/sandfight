@@ -5,11 +5,32 @@
 	import CloudCheck from '@lucide/svelte/icons/cloud-check';
 	import Download from '@lucide/svelte/icons/download';
 	import Play from '@lucide/svelte/icons/play';
+	import Bot from '@lucide/svelte/icons/bot';
+	import Globe from '@lucide/svelte/icons/globe';
+	import Mountain from '@lucide/svelte/icons/mountain';
 	import SandCanvas from '#lib/sand/SandCanvas.svelte';
 	import { downloads } from 'virtual:release';
 	import InstallSection from '#lib/install/InstallSection.svelte';
 	import { currentTheme, taglineOf } from '#lib/season.ts';
 	const year = new Date().getFullYear();
+
+	const features = [
+		{
+			icon: Mountain,
+			title: 'Sable destructible',
+			text: 'Chaque tir creuse le terrain. Le sable s\'effondre, les liquides coulent, rien n\'est garanti.'
+		},
+		{
+			icon: Globe,
+			title: 'En ligne, pair à pair',
+			text: 'Hébergez avec un code ou un lien, vos amis rejoignent directement depuis le navigateur ou l\'application.'
+		},
+		{
+			icon: Bot,
+			title: 'Bots et partie locale',
+			text: 'Jouez seul contre des bots ou à tour de rôle sur le même écran, de 2 à 8 joueurs.'
+		}
+	];
 
 	let offlineReady = $state(false);
 	let tagline = $state('');
@@ -59,6 +80,20 @@
 					Disponible hors ligne
 				</span>
 			{/if}
+		</div>
+	</section>
+
+	<section class="bg-base-100 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] py-16">
+		<div class="mx-auto grid max-w-4xl gap-6 md:grid-cols-3">
+			{#each features as feature (feature.title)}
+				<div class="card card-border pixel-shadow bg-base-100">
+					<div class="card-body">
+						<feature.icon class="text-primary" size={32} />
+						<h3 class="card-title">{feature.title}</h3>
+						<p>{feature.text}</p>
+					</div>
+				</div>
+			{/each}
 		</div>
 	</section>
 

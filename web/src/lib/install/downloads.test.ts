@@ -4,8 +4,6 @@ import {
 	fetchDownloads,
 	formatDate,
 	formatSize,
-	isHighlighted,
-	mobileOrder,
 	releasesPage,
 	toDownloads,
 	versionLabel
@@ -153,11 +151,6 @@ describe('mobile packages', () => {
 		}
 	});
 
-	it('shows the row of the visitor first', () => {
-		expect(mobileOrder('android')).toEqual(['android', 'ios']);
-		expect(mobileOrder('ios')).toEqual(['ios', 'android']);
-		expect(mobileOrder('windows')).toEqual(['android', 'ios']);
-	});
 });
 
 describe('detectOs', () => {
@@ -181,11 +174,4 @@ describe('detectOs', () => {
 		expect(detectOs('', 'Mozilla/5.0 (Windows NT 10.0)', 10)).toBe('windows');
 	});
 
-	it('highlights Apple Silicon on mac', () => {
-		expect(isHighlighted('macos-arm64', 'macos')).toBe(true);
-		expect(isHighlighted('macos-x64', 'macos')).toBe(false);
-		expect(isHighlighted('linux', 'linux')).toBe(true);
-		expect(isHighlighted('windows', 'linux')).toBe(false);
-		expect(isHighlighted('windows', 'other')).toBe(false);
-	});
 });

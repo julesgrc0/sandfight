@@ -123,9 +123,3 @@ export const detectOs = (platform: string, userAgent: string, touchPoints = 0): 
 	if (/linux|x11|cros/.test(text)) return 'linux';
 	return 'other';
 };
-
-export const isHighlighted = (os: OsKey, detected: DetectedOs): boolean =>
-	detected === 'macos' ? os === 'macos-arm64' : os === detected;
-
-export const mobileOrder = (detected: DetectedOs): MobileKey[] =>
-	detected === 'ios' ? ['ios', 'android'] : ['android', 'ios'];
