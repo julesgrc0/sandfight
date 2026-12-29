@@ -133,7 +133,7 @@ async function frames(page: Page, count: number) {
 }
 
 async function open(name: string, hash: string): Promise<Page> {
-	const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+	const context = await browser.newContext({ locale: 'fr-FR', viewport: { width: 1280, height: 720 } });
 	await context.routeWebSocket((url) => url.pathname.endsWith('/peerjs'), takeSeat);
 	const page = await context.newPage();
 	page.on('pageerror', (error) => failures.push(`${name} : ${error.message}`));

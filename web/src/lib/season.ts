@@ -121,14 +121,3 @@ export const naturalSeason = (name: ThemeName): Season => {
 export const THEME_ATTRIBUTE_PREFIX = 'sandfight-';
 
 export const daisyThemeName = (name: ThemeName): string => THEME_ATTRIBUTE_PREFIX + name;
-
-export const TAGLINES: Partial<Record<ThemeName, string>> = {
-	noel: 'Joyeux Noël !',
-	'nouvel-an': 'Bonne année !',
-	halloween: 'Joyeux Halloween !',
-	paques: 'Joyeuses Pâques !',
-	'fete-nationale': 'Bonne fête nationale !',
-	'saint-valentin': 'Joyeuse Saint-Valentin !'
-};
-
-export const taglineOf = (name: ThemeName): string => TAGLINES[name] ?? '';

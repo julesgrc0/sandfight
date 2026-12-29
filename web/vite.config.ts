@@ -5,8 +5,13 @@ import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { releasePlugin } from './release-plugin.ts';
+import { LANGS, PAGE_PATHS, SOURCE_LANG, localizedPath } from './src/lib/i18n/lang.ts';
 
 const base = (process.env.BASE_PATH ?? '') as '' | `/${string}`;
+
+const translatedPages = LANGS.filter((lang) => lang !== SOURCE_LANG).flatMap((lang) =>
+	PAGE_PATHS.map((page) => localizedPath(page, lang) as `/${string}`)
+);
 
 const reloadGame: Plugin = {
 	name: 'reload-game',
@@ -37,6 +42,7 @@ export default defineConfig(({ mode }) => {
 				},
 				adapter: adapter(),
 				paths: { base },
+				prerender: { entries: ['*', ...translatedPages] },
 				inlineStyleThreshold: 80000
 			})
 		],

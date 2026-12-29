@@ -5,15 +5,16 @@ import {
 	currentTheme,
 	daisyThemeName,
 	daysFromCivil,
+	isHoliday,
 	easterSunday,
 	seasonOf,
-	taglineOf,
 	themeFromName,
 	themeFromQuery,
 	themeOf,
 	type CivilDate,
 	type ThemeName
 } from './season';
+import { fr } from './i18n/messages/fr';
 
 const date = (year: number, month: number, day: number): CivilDate => ({ year, month, day });
 
@@ -125,7 +126,6 @@ describe('theme names', () => {
 
 	it('prefixes daisyui names and gives taglines to holidays only', () => {
 		expect(daisyThemeName('noel')).toBe('sandfight-noel');
-		expect(taglineOf('noel')).toBe('Joyeux Noël !');
-		expect(taglineOf('hiver')).toBe('');
+		expect(Object.keys(fr.taglines)).toEqual(THEME_NAMES.filter(isHoliday));
 	});
 });

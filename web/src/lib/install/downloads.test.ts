@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { fr } from '../i18n/messages/fr';
+import { en } from '../i18n/messages/en';
 import {
 	detectOs,
 	fetchDownloads,
@@ -91,18 +93,20 @@ describe('fetchDownloads', () => {
 
 describe('formatting', () => {
 	it('formats sizes in Mo', () => {
-		expect(formatSize(5242880)).toBe('5,0 Mo');
+		expect(formatSize(5242880, fr.install)).toBe('5,0 Mo');
 	});
 
 	it('formats dates', () => {
-		expect(formatDate('2026-12-15T10:00:00Z')).toBe('15/12/2026');
-		expect(formatDate('nope')).toBe('');
+		expect(formatDate('2026-12-15T10:00:00Z', fr.install)).toBe('15/12/2026');
+		expect(formatDate('nope', fr.install)).toBe('');
 	});
 
 	it('builds the version label', () => {
-		expect(versionLabel(toDownloads('x/y', release))).toBe('Version v0.1.0 du 15/12/2026');
-		expect(versionLabel(toDownloads('x/y', null))).toBeNull();
-		expect(versionLabel({ ...toDownloads('x/y', null), tag: 'v1' })).toBe('Version v1');
+		expect(versionLabel(toDownloads('x/y', release), fr.install)).toBe('Version v0.1.0 du 15/12/2026');
+		expect(versionLabel(toDownloads('x/y', null), fr.install)).toBeNull();
+		expect(versionLabel(toDownloads('x/y', release), en.install)).toBe('Version v0.1.0 of 2026-12-15');
+		expect(formatSize(5242880, en.install)).toBe('5.0 MB');
+		expect(versionLabel({ ...toDownloads('x/y', null), tag: 'v1' }, fr.install)).toBe('Version v1');
 	});
 });
 

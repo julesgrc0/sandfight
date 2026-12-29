@@ -88,7 +88,7 @@ try {
 		executablePath: process.env.CHROMIUM_PATH || undefined,
 		args: ['--autoplay-policy=no-user-gesture-required', '--use-gl=angle', '--use-angle=swiftshader']
 	});
-	const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+	const page = await browser.newPage({ locale: 'fr-FR', viewport: { width: 1280, height: 720 } });
 	const failed = new Promise<never>((_, reject) => {
 		page.on('console', (message) => {
 			const text = message.text();
