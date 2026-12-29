@@ -235,23 +235,23 @@ kk.kqk.kk
 ...kpk...
 ...kqk...
 ...kkk...
-.........
-.........
-.........
-.........
-.........
-.kk......
-kmkkkkkkk
-knpqpqpqk
-kokkkkkkk
+......kk.
+.....kpk.
+.k..kqk..
+kmkkpk...
+kmkqk....
+kmnk.....
+.knnk....
+..knnok..
+...kkkk..
 
 sprite decor_shovel 5 9 1
-.kkk.
+kkkkk
+kpppk
+.kqk.
 .kpk.
-..q..
-..p..
-..q..
-.kkk.
+.kqk.
+kkpkk
 kmmnk
 kmnok
 .kkk.
@@ -272,13 +272,14 @@ kpkkqk
 knnook
 .kkkk.
 
-sprite decor_crate 7 6 1
-kk...kk
-kpk.kqk
-kppkpqk
-kqqqqqk
-kpppppk
-kkkkkkk
+sprite decor_crate 8 7 1
+kkkkkkkk
+kppkkppk
+kqkpqkqk
+kkpqpqkk
+kqkpqk.k
+kppkk.k.
+kkkkkk..
 
 sprite decor_urn 5 6 2
 kkkkk
@@ -300,10 +301,12 @@ sprite decor_helmet 7 4 1
 kyyyzkw
 kkkkkkk
 
-sprite decor_campfire 7 3 1
-.q...q.
-.kqgqk.
-khgqghk
+sprite decor_campfire 9 5 1
+....y....
+...yzy...
+.k.zyz.k.
+kpkqzqkpk
+khgkhkghk
 
 sprite decor_fossil 6 5 1
 .kkkk.
