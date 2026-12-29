@@ -6,12 +6,9 @@
 	import Download from '@lucide/svelte/icons/download';
 	import Play from '@lucide/svelte/icons/play';
 	import SandCanvas from '#lib/sand/SandCanvas.svelte';
+	import { downloads } from 'virtual:release';
 	import InstallSection from '#lib/install/InstallSection.svelte';
 	import { currentTheme, taglineOf } from '#lib/season.ts';
-	import type { PageProps } from './$types';
-
-	let { data }: PageProps = $props();
-
 	const year = new Date().getFullYear();
 
 	let offlineReady = $state(false);
@@ -65,7 +62,7 @@
 		</div>
 	</section>
 
-	<InstallSection downloads={data.downloads} />
+	<InstallSection {downloads} />
 </main>
 
 <footer class="footer footer-center bg-base-300 pt-6 pl-[max(1.5rem,env(safe-area-inset-left))] pr-[max(1.5rem,env(safe-area-inset-right))] pb-[max(1.5rem,env(safe-area-inset-bottom))]">

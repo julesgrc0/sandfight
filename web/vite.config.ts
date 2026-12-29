@@ -3,8 +3,10 @@ import { defineConfig } from 'vitest/config';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { releasePlugin } from './release-plugin.ts';
 
 const base = (process.env.BASE_PATH ?? '') as '' | `/${string}`;
+const repo = process.env.PUBLIC_GITHUB_REPO || 'julesgrc0/sandfight';
 
 const reloadGame: Plugin = {
 	name: 'reload-game',
@@ -23,6 +25,7 @@ const reloadGame: Plugin = {
 export default defineConfig({
 	plugins: [
 		reloadGame,
+		releasePlugin(repo, process.env.GITHUB_TOKEN),
 		tailwindcss(),
 		sveltekit({
 			compilerOptions: {

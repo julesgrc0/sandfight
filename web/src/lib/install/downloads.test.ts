@@ -134,11 +134,23 @@ describe('mobile packages', () => {
 		expect(toDownloads('x/y', published).items).toHaveLength(4);
 	});
 
-	it('offers no direct link to a package that is not published', () => {
-		for (const input of [release, null]) {
+	it('reports a package as missing when the api answered without it', () => {
+		for (const input of [release, {}]) {
 			expect(toDownloads('x/y', input).mobile).toEqual({ android: null, ios: null });
 		}
 		expect(releasesPage('x/y')).toBe('https://github.com/x/y/releases/latest');
+	});
+
+	it('keeps the latest download link of the apk when the api did not answer', () => {
+		for (const input of [null, undefined, 'oops']) {
+			expect(toDownloads('x/y', input).mobile).toEqual({
+				android: {
+					url: 'https://github.com/x/y/releases/latest/download/sandfight-android.apk',
+					size: null
+				},
+				ios: null
+			});
+		}
 	});
 
 	it('shows the row of the visitor first', () => {

@@ -46,6 +46,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export const toDownloads = (repo: string, release: unknown): Downloads => {
 	const fallback = (archive: string) => `${releasesPage(repo)}/download/${archive}`;
+	const answered = isRecord(release);
 	const body = isRecord(release) ? release : {};
 	const assets: ReleaseAsset[] = Array.isArray(body.assets) ? body.assets.filter(isRecord) : [];
 	const tag = typeof body.tag_name === 'string' ? body.tag_name : null;
@@ -68,7 +69,9 @@ export const toDownloads = (repo: string, release: unknown): Downloads => {
 		};
 	};
 	const mobile = {
-		android: published(mobileArchives.android),
+		android:
+			published(mobileArchives.android) ??
+			(answered ? null : { url: fallback(mobileArchives.android), size: null }),
 		ios: published(mobileArchives.ios)
 	};
 	return { tag, publishedAt, items, mobile };
