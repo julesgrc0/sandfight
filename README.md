@@ -19,7 +19,7 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `crates/sf-assets` | sprites, sons, polices |
 | `crates/sf-app` | le jeu (raylib) |
 | `crates/sf-signal` | serveur de signalisation compatible PeerJS |
-| `crates/sf-android` | bibliothèque chargée par l'application Android |
+| `crates/sf-mobile` | points d'entrée mobiles : bibliothèque de l'application Android, exécutable de l'application iOS |
 | `mobile/android`, `mobile/ios` | projet Gradle, ressources iOS et scénarios de démarrage |
 | `tools/xtask` | tâches de développement |
 

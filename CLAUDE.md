@@ -14,7 +14,7 @@ Jeu d'artillerie 2 à 8 joueurs sur un terrain de sable destructible (Rust + ray
 
 ## Structure
 
-- `crates/` : workspace cargo. `sf-core` et `sf-sim` (simulation déterministe), `sf-game` (règles), `sf-net`, `sf-session`, `sf-signal` (réseau et signalisation), `sf-bluetooth` (radio BLE de bureau et d'iOS), `sf-assets` (sprites, police, sons, icônes Lucide), `sf-app` (application raylib ; `crates/sf-app/js/sf_net.js` est la bibliothèque JS emscripten de la version web).
+- `crates/` : workspace cargo. `sf-core` et `sf-sim` (simulation déterministe), `sf-game` (règles), `sf-net`, `sf-session`, `sf-signal` (réseau et signalisation), `sf-bluetooth` (radio BLE de bureau et d'iOS), `sf-assets` (sprites, police, sons, icônes Lucide), `sf-mobile` (points d'entrée Android, bibliothèque, et iOS, exécutable), `sf-app` (application raylib ; `crates/sf-app/js/sf_net.js` est la bibliothèque JS emscripten de la version web).
 - `tools/` : outillage, `tools/xtask` (`cargo xtask ci | test | resident | slot | web | bench-dev | net-stress | perf | profile | sheets | site | package | mobile`), `tools/sf-stress` (scénarios de charge sans fenêtre, lus par `perf check`).
 - `web/` : site SvelteKit (landing page, jeu plein écran sur `/play`, scripts d'installation `/sh` et `/ps`).
 - `docs/` : ARCHITECTURE (mécanismes et graphes d'état), PERF (rapport et objectifs), ASSETS, research.

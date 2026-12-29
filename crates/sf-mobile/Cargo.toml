@@ -1,5 +1,5 @@
 [package]
-name = "sf-android"
+name = "sf-mobile"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,7 +9,12 @@ publish.workspace = true
 name = "sandfight_android"
 crate-type = ["cdylib"]
 
-[target.'cfg(target_os = "android")'.dependencies]
+[[bin]]
+name = "sandfight-mobile"
+path = "src/main.rs"
+test = false
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 sf-app = { path = "../sf-app" }
 
 [lints]

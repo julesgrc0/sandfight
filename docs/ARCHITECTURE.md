@@ -1052,7 +1052,7 @@ Les deux applications exécutent le même `sf_app::run` que le bureau. Ce qui d�
 ```mermaid
 flowchart LR
     subgraph Android
-        A[GameActivity, NativeActivity en Kotlin] --> L[libsandfight.so, crate sf-android]
+        A[GameActivity, NativeActivity en Kotlin] --> L[libsandfight.so, crate sf-mobile]
         L --> RA[raylib Android, EGL et OpenGL ES 3]
         A <-->|JNI| P1[platform/android.rs]
     end
@@ -1067,7 +1067,7 @@ flowchart LR
 
 ### Android
 
-- Construction : `xtask` compile `sf-android` pour arm64-v8a, armeabi-v7a et x86_64 avec le NDK, copie les bibliothèques dans `jniLibs`, puis Gradle assemble l'APK (`minSdk` 26). La version vient du workspace cargo.
+- Construction : `xtask` compile `sf-mobile` pour arm64-v8a, armeabi-v7a et x86_64 avec le NDK, copie les bibliothèques dans `jniLibs`, puis Gradle assemble l'APK (`minSdk` 26). La version vient du workspace cargo.
 - `GameActivity` garde l'écran allumé, impose le paysage, pose de vrais champs de saisie (`EditText`, clavier avec "Terminé" et collage du système) par-dessus les champs dessinés, et fournit presse-papiers, matériel et liens `sf://`.
 - Le bouton Retour est traduit pour le jeu ; au menu principal il ferme l'application.
 

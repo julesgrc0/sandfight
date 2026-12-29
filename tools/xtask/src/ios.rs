@@ -223,9 +223,9 @@ pub fn build_args(sdk: &Sdk, release: bool) -> Vec<String> {
     let mut args = strings(&[
         "build",
         "-p",
-        "sf-app",
+        "sf-mobile",
         "--bin",
-        "sandfight",
+        "sandfight-mobile",
         "--target",
         sdk.target,
     ]);
@@ -465,7 +465,7 @@ fn binary(
     let binary = target_dir()
         .join(sdk.target)
         .join(profile)
-        .join("sandfight");
+        .join("sandfight-mobile");
     if release {
         shipped::refuse_dev_tools(&binary)?;
     }
@@ -830,9 +830,9 @@ mod tests {
             [
                 "build",
                 "-p",
-                "sf-app",
+                "sf-mobile",
                 "--bin",
-                "sandfight",
+                "sandfight-mobile",
                 "--target",
                 "aarch64-apple-ios",
                 "--release"

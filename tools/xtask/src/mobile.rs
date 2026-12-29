@@ -71,7 +71,7 @@ pub fn target_env(tools: &Path, abi: &Abi, windows: bool) -> Vec<(String, String
 }
 
 pub fn build_args(abi: &Abi, release: bool) -> Vec<&'static str> {
-    let mut args = vec!["build", "-p", "sf-android", "--target", abi.target];
+    let mut args = vec!["build", "-p", "sf-mobile", "--lib", "--target", abi.target];
     if release {
         args.push("--release");
     }
@@ -335,7 +335,8 @@ mod tests {
             [
                 "build",
                 "-p",
-                "sf-android",
+                "sf-mobile",
+                "--lib",
                 "--target",
                 "x86_64-linux-android",
                 "--release"
