@@ -72,12 +72,14 @@ pub fn grip(weapon: WeaponKind) -> Grip {
         | WeaponKind::MachineGun => Grip::TwoHands,
         WeaponKind::Grenade
         | WeaponKind::FragGrenade
+        | WeaponKind::BlessedGrenade
+        | WeaponKind::Banana
         | WeaponKind::SandBomb
         | WeaponKind::WaterBomb
         | WeaponKind::LavaCocktail
         | WeaponKind::AcidFlask => Grip::Throw,
         WeaponKind::Dynamite | WeaponKind::Mine | WeaponKind::RockWall => Grip::Place,
-        WeaponKind::Airstrike | WeaponKind::AtomicBomb => Grip::Remote,
+        WeaponKind::Airstrike | WeaponKind::AtomicBomb | WeaponKind::Napalm => Grip::Remote,
         WeaponKind::Teleporter
         | WeaponKind::Clone
         | WeaponKind::Bubble
@@ -96,11 +98,13 @@ pub fn grip_pixel(weapon: WeaponKind) -> (f32, f32) {
         | WeaponKind::WaterBomb
         | WeaponKind::LavaCocktail
         | WeaponKind::AcidFlask
-        | WeaponKind::FragGrenade => (6.0, 12.0),
+        | WeaponKind::FragGrenade
+        | WeaponKind::BlessedGrenade
+        | WeaponKind::Banana => (6.0, 12.0),
         WeaponKind::Rifle => (9.0, 9.0),
         WeaponKind::Dynamite => (5.0, 8.0),
         WeaponKind::Drill => (7.0, 10.0),
-        WeaponKind::Airstrike | WeaponKind::AtomicBomb => (4.0, 13.0),
+        WeaponKind::Airstrike | WeaponKind::AtomicBomb | WeaponKind::Napalm => (4.0, 13.0),
         WeaponKind::Teleporter => (5.0, 13.0),
         WeaponKind::Mine => (5.0, 6.0),
         WeaponKind::RockWall => (4.0, 11.0),
@@ -417,6 +421,9 @@ mod tests {
             (W::Bat, TwoHands),
             (W::MachineGun, TwoHands),
             (W::Girder, Device),
+            (W::BlessedGrenade, Throw),
+            (W::Banana, Throw),
+            (W::Napalm, Remote),
         ];
         assert_eq!(expected.len(), W::COUNT);
         for (weapon, held) in expected {

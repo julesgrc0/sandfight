@@ -523,3 +523,25 @@ fn walking_on_the_mine_without_the_bubble_loses() {
     pupil.until(Buttons::RIGHT, |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Hurt)));
 }
+
+#[test]
+fn a_blessed_grenade_sweeps_the_three_targets() {
+    let mut pupil = Pupil::facing(WeaponKind::BlessedGrenade);
+    pupil.throw(45, 51);
+    pupil.wins();
+}
+
+#[test]
+fn a_bunch_of_bananas_reaches_both_targets() {
+    let mut pupil = Pupil::facing(WeaponKind::Banana);
+    pupil.throw(45, 45);
+    pupil.wins();
+}
+
+#[test]
+fn napalm_scorches_the_three_targets() {
+    let mut pupil = Pupil::facing(WeaponKind::Napalm);
+    pupil.order(Command::SetTarget(IVec2 { x: 380, y: 128 }));
+    pupil.fire();
+    pupil.wins();
+}

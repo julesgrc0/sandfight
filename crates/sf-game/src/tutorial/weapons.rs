@@ -450,4 +450,25 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
         blocks: &[rock(322, 166, 347, 180), lava(322, 160, 347, 165)],
         ..PLAIN
     },
+    Mission {
+        weapon: WeaponKind::BlessedGrenade,
+        title: "Bénédiction",
+        steps: &[step("Balayer les trois cibles", Goal::Destroy, THROW)],
+        others: &[target(372, 0, 30), target(390, 0, 30), target(408, 0, 30)],
+        ..PLAIN
+    },
+    Mission {
+        weapon: WeaponKind::Banana,
+        title: "Le régime",
+        steps: &[step("Toucher les deux cibles", Goal::Destroy, THROW)],
+        others: &[target(372, 0, 10), target(408, 0, 10)],
+        ..PLAIN
+    },
+    Mission {
+        weapon: WeaponKind::Napalm,
+        title: "Terre brûlée",
+        steps: &[step("Arroser les trois cibles", Goal::Destroy, POINT)],
+        others: &[target(368, 0, 8), target(380, 0, 8), target(392, 0, 8)],
+        ..PLAIN
+    },
 ];

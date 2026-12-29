@@ -432,3 +432,21 @@ arp_ratio 1.5
 arp_time_s 0.04
 lowpass_hz 2400
 volume 0.45
+
+sound blessing
+freq_hz 523
+sustain_s 0.35
+decay_s 0.5
+arp_ratio 1.5
+arp_time_s 0.18
+lowpass_hz 4000
+volume 0.6
+
+sound napalm
+wave noise
+freq_hz 900
+slide -0.6
+sustain_s 0.15
+decay_s 0.4
+punch 0.4
+lowpass_hz 1800

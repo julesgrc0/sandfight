@@ -354,7 +354,11 @@ fn no_plane_ever_flies_underground() {
     }
 }
 
-const PLANE_WEAPONS: [WeaponKind; 2] = [WeaponKind::Airstrike, WeaponKind::AtomicBomb];
+const PLANE_WEAPONS: [WeaponKind; 3] = [
+    WeaponKind::Airstrike,
+    WeaponKind::AtomicBomb,
+    WeaponKind::Napalm,
+];
 
 #[test]
 fn plane_weapons_are_locked_underground() {

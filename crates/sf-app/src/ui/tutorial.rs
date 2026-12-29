@@ -749,7 +749,7 @@ impl UiResources {
         scale: i32,
     ) -> bool {
         let room = match face {
-            CardFace::Tall => card.w - 4 * scale,
+            CardFace::Tall => card.w - 6 * scale,
             CardFace::Wide if card.w >= ROOMY_CARD * scale => card.w - 44 * scale,
             CardFace::Wide => card.w - 28 * scale,
         };
@@ -788,9 +788,9 @@ impl UiResources {
                 };
                 self.draw_emblem(d, shown.emblem, &sprite, battle, scale, self.alpha.get());
                 let under = ViewRect {
-                    x: body.x + 2 * scale,
+                    x: body.x + 3 * scale,
                     y: sprite.y + side,
-                    w: body.w - 4 * scale,
+                    w: body.w - 6 * scale,
                     h: body.y + body.h - sprite.y - side - scale,
                 };
                 let fitted = self.fit_label(shown.name, under.w, scale);

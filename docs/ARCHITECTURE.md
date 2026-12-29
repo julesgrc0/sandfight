@@ -200,7 +200,7 @@ flowchart LR
 
 ## Projectiles, explosions et clusters
 
-`WeaponKind` compte 21 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+`WeaponKind` compte 27 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
 
 ```mermaid
 sequenceDiagram

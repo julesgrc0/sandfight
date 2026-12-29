@@ -64,6 +64,19 @@ pub const TURN_INTRO_TICKS: u32 = 90;
 pub const SUPPLY_INTRO_TICKS: u32 = 300;
 pub const RESOLVE_MIN_TICKS: u32 = 30;
 pub const RESOLVE_MAX_TICKS: u32 = 360;
+pub const BLESSING_TICKS: u32 = 60;
+pub const BANANA_PIECES: [(i32, i32); 5] = [
+    (-170, -260),
+    (-85, -340),
+    (0, -380),
+    (85, -340),
+    (170, -260),
+];
+pub const BANANA_PIECE_RADIUS: i32 = 9;
+pub const BANANA_PIECE_DAMAGE: i32 = 35;
+pub const BANANA_PIECE_KNOCKBACK: Fx = Fx::from_int(2);
+pub const NAPALM_OIL_RADIUS: i32 = 4;
+pub const NAPALM_FIRE_RADIUS: i32 = 2;
 pub const SETTLE_MAX_TICKS: u32 = 300;
 pub const DROP_MAX_TICKS: u32 = 1500;
 pub const ROUND_OVER_TICKS: u32 = 240;

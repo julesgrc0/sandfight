@@ -287,9 +287,10 @@ impl Game {
                     .is_none_or(|at| (flyover.started..=self.tick).contains(&at))
                 && flyover.cargo.iter().all(|item| match *item {
                     Cargo::Unit(id) => usize::from(id) < self.units.len(),
-                    Cargo::Crate { x, .. } | Cargo::Missile { x } | Cargo::Atomic { x } => {
-                        columns.contains(&x)
-                    }
+                    Cargo::Crate { x, .. }
+                    | Cargo::Missile { x }
+                    | Cargo::Atomic { x }
+                    | Cargo::Napalm { x } => columns.contains(&x),
                     Cargo::Vehicle { kind, x } => {
                         (0..=self.world.width() - kind.size().0).contains(&x)
                     }
@@ -317,6 +318,9 @@ impl Game {
                 Load::Weapon => true,
                 Load::Shard => {
                     projectile.weapon == WeaponKind::FragGrenade && projectile.fuse.is_none()
+                }
+                Load::Banana => {
+                    projectile.weapon == WeaponKind::Banana && projectile.fuse.is_none()
                 }
                 Load::Shell | Load::Bullet => projectile.fuse.is_none(),
             })
@@ -604,6 +608,10 @@ fn write_flyover(hasher: &mut StateHasher, flyover: &Flyover) {
             }
             Cargo::Missile { x } => {
                 hasher.write_u8(2);
+                hasher.write_i32(x);
+            }
+            Cargo::Napalm { x } => {
+                hasher.write_u8(5);
                 hasher.write_i32(x);
             }
             Cargo::Atomic { x } => {

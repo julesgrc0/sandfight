@@ -312,7 +312,7 @@ impl BattleView {
                     &Placement::neutral(self.animation(sprite, tick), origin, zoom),
                 );
             }
-            Cargo::Missile { .. } => {}
+            Cargo::Missile { .. } | Cargo::Napalm { .. } => {}
             Cargo::Vehicle { kind, .. } => {
                 let (width, height) = kind.size();
                 let bottom = row + emerging.percent * height / 100;

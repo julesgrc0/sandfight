@@ -277,3 +277,45 @@ mkgkkgkmmkgkkgkm
 mgkkkkgmmgkkkkgm
 mmmmmmmmmmmmmmmm
 .kkkkkkkkkkkkkk.
+
+sprite weapon_blessed_grenade 12 12 1
+.....kk.....
+....kwwk....
+...kwwwwk...
+....kwwk....
+...kyyyzk...
+..kywyyyzk..
+..kywyyyzk..
+.kzeeeeeezk.
+..kyyyyyzk..
+..kzzyzzzk..
+...kzzzzk...
+....kkkk....
+
+sprite weapon_banana 12 12 1
+............
+.........k..
+........kzk.
+.........kqk
+........kyqk
+........kyyk
+........kyyk
+.kkk.kkkyyzk
+kqyykyyyyyk.
+.kzzyyyyzzk.
+..kkzzzzkk..
+....kkkk....
+
+sprite weapon_napalm 12 12 1
+...k....k...
+..knkkkknk..
+..knmmmmnk..
+..kzlllltk..
+..kzlllltk..
+..kyyyyyyk..
+..kzlllltk..
+..kzlllltk..
+..kyyyyyyk..
+..kzlllltk..
+..kzlllltk..
+...kkkkkk...

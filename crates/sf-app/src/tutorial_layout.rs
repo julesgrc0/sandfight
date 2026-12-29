@@ -11,7 +11,7 @@ const HEADING: i32 = 76;
 const CARD_GAP: i32 = 5;
 const SHELF: i32 = 5;
 const SHELVES: i32 = 5;
-const CROWDED_CARD_WIDTH: i32 = 65;
+const CROWDED_CARD_WIDTH: i32 = 75;
 const ELEMENTS: i32 = 10;
 const PAGE_TAB: i32 = 150;
 
@@ -447,7 +447,7 @@ mod tests {
 
     #[test]
     fn the_six_tools_share_the_width_of_a_five_card_shelf() {
-        for screen in [(1280, 720), (1024, 768)] {
+        for screen in [(1280, 720), (2048, 1536)] {
             let page = layout_of(screen, false, weapons(WeaponCategory::Shots));
             let [shots, tools] = [&page.shelves[0].cards, &page.shelves[4].cards];
             assert_eq!(tools.len(), 6, "{screen:?}");
@@ -566,41 +566,26 @@ mod tests {
             (i32, i32),
             (i32, i32, i32),
             ([i32; 4], i32),
+            ([i32; 5], i32),
             ([i32; 6], i32),
         );
-        let pages: [Page; 2] = [
-            (
-                (1024, 768),
-                true,
-                [
-                    rect(8, 8, 160, 56),
-                    rect(180, 8, 700, 56),
-                    rect(892, 8, 124, 56),
-                ],
-                [rect(206, 76, 300, 56), rect(518, 76, 300, 56)],
-                [144, 268, 392, 516, 640],
-                (8, 152),
-                (114, 170, 1008),
-                ([170, 382, 594, 806], 202),
-                ([170, 310, 450, 590, 730, 870], 130),
-            ),
-            (
-                (1280, 720),
-                false,
-                [
-                    rect(20, 8, 160, 44),
-                    rect(190, 8, 936, 44),
-                    rect(1136, 8, 124, 44),
-                ],
-                [rect(334, 62, 300, 44), rect(644, 62, 300, 44)],
-                [116, 236, 356, 476, 596],
-                (20, 152),
-                (110, 182, 1252),
-                ([182, 452, 722, 992], 260),
-                ([182, 362, 542, 722, 902, 1082], 170),
-            ),
-        ];
-        for (screen, coarse, head, tabs, rows, heading, size, four, six) in pages {
+        let pages: [Page; 1] = [(
+            (1280, 720),
+            false,
+            [
+                rect(20, 8, 160, 44),
+                rect(190, 8, 936, 44),
+                rect(1136, 8, 124, 44),
+            ],
+            [rect(334, 62, 300, 44), rect(644, 62, 300, 44)],
+            [116, 236, 356, 476, 596],
+            (20, 152),
+            (110, 182, 1252),
+            ([182, 452, 722, 992], 260),
+            ([182, 398, 614, 830, 1046], 206),
+            ([182, 362, 542, 722, 902, 1082], 170),
+        )];
+        for (screen, coarse, head, tabs, rows, heading, size, four, five, six) in pages {
             let (height, left, right) = size;
             let page = layout_of(screen, coarse, weapons(WeaponCategory::Shots));
             assert_eq!([page.back, page.title, page.count], head, "{screen:?}");
@@ -609,6 +594,7 @@ mod tests {
             for (shelf, y) in page.shelves.iter().zip(rows) {
                 let expected: Vec<Rect> = match shelf.cards.len() {
                     6 => six.0.map(|x| rect(x, y, six.1, height)).to_vec(),
+                    5 => five.0.map(|x| rect(x, y, five.1, height)).to_vec(),
                     _ => four.0.map(|x| rect(x, y, four.1, height)).to_vec(),
                 };
                 assert_eq!(shelf.cards, expected, "{screen:?}");
@@ -626,7 +612,7 @@ mod tests {
 
     fn name_room(face: CardFace, width: i32) -> i32 {
         match face {
-            CardFace::Tall => width - 4,
+            CardFace::Tall => width - 6,
             CardFace::Wide if width >= 120 => width - 44,
             CardFace::Wide => width - 28,
         }

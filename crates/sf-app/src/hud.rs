@@ -572,7 +572,10 @@ mod tests {
         );
         settings.map.landform = Landform::Cavern;
         for weapon in WeaponKind::ALL {
-            let plane = matches!(weapon, WeaponKind::Airstrike | WeaponKind::AtomicBomb);
+            let plane = matches!(
+                weapon,
+                WeaponKind::Airstrike | WeaponKind::AtomicBomb | WeaponKind::Napalm
+            );
             assert_eq!(
                 locked_label(&settings, weapon),
                 plane.then_some("Pas d'avion sous terre"),

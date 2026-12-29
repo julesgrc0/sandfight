@@ -61,6 +61,10 @@ pub enum GameEvent {
         x: i32,
         y: i32,
     },
+    Blessing {
+        x: i32,
+        y: i32,
+    },
     Teleported {
         unit: u8,
     },

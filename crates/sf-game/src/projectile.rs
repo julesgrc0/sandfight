@@ -28,6 +28,13 @@ pub enum Load {
     Shard,
     Shell,
     Bullet,
+    Banana,
+}
+
+impl Load {
+    pub fn is_fragment(self) -> bool {
+        matches!(self, Load::Shard | Load::Banana)
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -98,7 +105,7 @@ pub(crate) fn step_projectile_among(
 }
 
 fn is_harmless(projectile: &Projectile) -> bool {
-    projectile.load == Load::Shard && projectile.age <= SHARD_GRACE_TICKS
+    projectile.load.is_fragment() && projectile.age <= SHARD_GRACE_TICKS
 }
 
 fn is_blocked(world: &World, x: i32, y: i32) -> bool {

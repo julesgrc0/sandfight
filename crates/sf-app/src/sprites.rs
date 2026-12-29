@@ -117,6 +117,9 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Bat => SpriteId::CardBat,
         WeaponKind::MachineGun => SpriteId::CardMachineGun,
         WeaponKind::Girder => SpriteId::CardGirder,
+        WeaponKind::BlessedGrenade => SpriteId::CardBlessedGrenade,
+        WeaponKind::Banana => SpriteId::CardBanana,
+        WeaponKind::Napalm => SpriteId::CardNapalm,
     }
 }
 
@@ -146,6 +149,9 @@ pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Bat => SpriteId::HeldBat,
         WeaponKind::MachineGun => SpriteId::HeldMachineGun,
         WeaponKind::Girder => SpriteId::HeldGirder,
+        WeaponKind::BlessedGrenade => SpriteId::HeldBlessedGrenade,
+        WeaponKind::Banana => SpriteId::HeldBanana,
+        WeaponKind::Napalm => SpriteId::HeldNapalm,
     }
 }
 
@@ -175,6 +181,9 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Bat => SpriteId::WeaponBat,
         WeaponKind::MachineGun => SpriteId::WeaponMachineGun,
         WeaponKind::Girder => SpriteId::WeaponGirder,
+        WeaponKind::BlessedGrenade => SpriteId::WeaponBlessedGrenade,
+        WeaponKind::Banana => SpriteId::WeaponBanana,
+        WeaponKind::Napalm => SpriteId::WeaponNapalm,
     }
 }
 
@@ -183,6 +192,7 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         Load::Shard => return SpriteId::ProjShard,
         Load::Shell => return SpriteId::ProjShell,
         Load::Bullet => return SpriteId::ProjBullet,
+        Load::Banana => return SpriteId::ProjBanana,
         Load::Weapon => {}
     }
     match weapon {
@@ -190,6 +200,9 @@ pub fn projectile_sprite(weapon: WeaponKind, load: Load) -> SpriteId {
         WeaponKind::Airstrike => SpriteId::ProjMissile,
         WeaponKind::Dynamite => SpriteId::ProjDynamiteLit,
         WeaponKind::AtomicBomb => SpriteId::ProjAtomic,
+        WeaponKind::BlessedGrenade => SpriteId::ProjBlessedGrenade,
+        WeaponKind::Banana => SpriteId::ProjBanana,
+        WeaponKind::Napalm => SpriteId::ProjNapalm,
         other => weapon_sprite(other),
     }
 }

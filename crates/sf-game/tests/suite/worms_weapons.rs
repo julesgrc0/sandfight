@@ -2,7 +2,8 @@ use crate::support::{calm_settings, fill, flat_map, held, idle, to_phase};
 use sf_core::{Fx, IRect, IVec2};
 use sf_game::{
     Behavior, Bot, BotLevel, Buttons, Command, CrateKind, CrateRate, DevCommand, Facing, Game,
-    GameEvent, GameSettings, Motion, Phase, TickInput, VehicleKind, WeaponKind, wall_preview,
+    GameEvent, GameSettings, Landform, Load, Motion, Phase, RESOLVE_MAX_TICKS, TickInput,
+    VehicleKind, WeaponKind, aim_trajectory, wall_preview,
 };
 use sf_sim::{Material, World};
 
@@ -199,7 +200,14 @@ fn bots_leave_the_new_weapons_alone() {
         assert!(
             !matches!(
                 chosen,
-                Some(WeaponKind::Bat | WeaponKind::MachineGun | WeaponKind::Girder)
+                Some(
+                    WeaponKind::Bat
+                        | WeaponKind::MachineGun
+                        | WeaponKind::Girder
+                        | WeaponKind::BlessedGrenade
+                        | WeaponKind::Banana
+                        | WeaponKind::Napalm
+                )
             ),
             "{level:?} {chosen:?}"
         );
@@ -390,4 +398,262 @@ fn a_girder_only_replaces_air_and_liquids() {
         assert_eq!(game.world().material(cell.x, cell.y), Material::Rock);
     }
     assert_eq!(game.world().material(255, 199), Material::Sand);
+}
+
+const SKY_ANGLE: u32 = 60;
+const THROW_POWER: u32 = 40;
+const LONG_WAIT: u32 = 6000;
+
+#[test]
+fn the_second_worms_weapons_match_the_design() {
+    let rows = [
+        (
+            WeaponKind::BlessedGrenade,
+            "Grenade bénie",
+            ("AngleAndPower", true, 1, false),
+            (26, 90, Fx::from_int(4)),
+            Behavior::Bouncing,
+        ),
+        (
+            WeaponKind::Banana,
+            "Banane explosive",
+            ("AngleAndPower", true, 1, false),
+            (9, 45, Fx::from_ratio(5, 2)),
+            Behavior::Bouncing,
+        ),
+        (
+            WeaponKind::Napalm,
+            "Frappe au napalm",
+            ("Target", false, 1, true),
+            (6, 10, Fx::HALF),
+            Behavior::Napalm,
+        ),
+    ];
+    for (index, (weapon, name, shape, blast, behavior)) in rows.into_iter().enumerate() {
+        let spec = weapon.spec();
+        let (aiming, uses_fuse, ammo, wind) = shape;
+        assert_eq!(weapon.index(), 24 + index);
+        assert_eq!(spec.name_fr, name);
+        assert_eq!(format!("{:?}", spec.aiming), aiming);
+        assert_eq!((spec.uses_fuse, spec.wind), (uses_fuse, wind));
+        assert_eq!((spec.shots, spec.default_ammo), (1, ammo));
+        assert_eq!((spec.radius, spec.damage, spec.knockback), blast);
+        assert_eq!(weapon.behavior(), behavior);
+    }
+}
+
+fn armed(map: &World, weapon: WeaponKind) -> Game {
+    let mut game = game_on(map, FAR_X);
+    face_victim(&mut game);
+    select(&mut game, weapon);
+    game
+}
+
+fn lob(game: &mut Game) {
+    aim_up(game, SKY_ANGLE);
+    game.drain_events();
+    for _ in 0..THROW_POWER {
+        game.step(&held(Buttons::FIRE));
+    }
+    game.step(&idle());
+    assert!(!game.projectiles().is_empty());
+}
+
+#[test]
+fn the_blessed_grenade_sings_one_second_before_it_blows() {
+    for seconds in [1, 3, 5] {
+        let mut game = armed(&flat_map(), WeaponKind::BlessedGrenade);
+        game.step(&command(Command::SetFuse(seconds)));
+        lob(&mut game);
+        let mut sung = Vec::new();
+        let mut blown = Vec::new();
+        for tick in 0..600 {
+            game.step(&idle());
+            for event in game.drain_events() {
+                match event {
+                    GameEvent::Blessing { .. } => sung.push(tick),
+                    GameEvent::Explosion { radius, .. } => {
+                        assert_eq!(radius, 26);
+                        blown.push(tick);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        assert_eq!((sung.len(), blown.len()), (1, 1), "{seconds}");
+        let lead = blown[0] - sung[0];
+        assert!((57..=60).contains(&lead), "{seconds} {lead}");
+    }
+}
+
+#[test]
+fn the_sight_accepts_the_blessed_radius() {
+    let mut game = armed(&flat_map(), WeaponKind::BlessedGrenade);
+    aim_up(&mut game, SKY_ANGLE);
+    let shooter = game.units()[0].clone();
+    let path = aim_trajectory(
+        &game,
+        &shooter,
+        WeaponKind::BlessedGrenade,
+        THROW_POWER,
+        600,
+    );
+    assert!(!path.points.is_empty());
+}
+
+fn pieces(game: &Game) -> usize {
+    game.projectiles()
+        .iter()
+        .filter(|projectile| projectile.load == Load::Banana)
+        .count()
+}
+
+#[test]
+fn a_banana_splits_into_five() {
+    let mut game = armed(&flat_map(), WeaponKind::Banana);
+    lob(&mut game);
+    let mut most = 0;
+    let mut radii = Vec::new();
+    for _ in 0..900 {
+        game.step(&idle());
+        most = most.max(pieces(&game));
+        for event in game.drain_events() {
+            if let GameEvent::Explosion { radius, .. } = event {
+                radii.push(radius);
+            }
+        }
+    }
+    assert_eq!(most, 5);
+    assert_eq!(radii, [9; 6]);
+    assert_eq!(pieces(&game), 0);
+}
+
+#[test]
+fn banana_pieces_leave_the_blast_upwards() {
+    let mut game = armed(&flat_map(), WeaponKind::Banana);
+    lob(&mut game);
+    for _ in 0..600 {
+        game.step(&idle());
+        if pieces(&game) > 0 {
+            break;
+        }
+    }
+    let flying: Vec<_> = game
+        .projectiles()
+        .iter()
+        .filter(|projectile| projectile.load == Load::Banana)
+        .collect();
+    assert_eq!(flying.len(), 5);
+    assert!(
+        flying
+            .iter()
+            .all(|piece| piece.vel.y < Fx::ZERO && piece.owner == 0)
+    );
+    assert!(flying.windows(2).all(|pair| pair[0].vel.x < pair[1].vel.x));
+    for _ in 0..4 {
+        game.step(&idle());
+    }
+    assert_eq!(pieces(&game), 5);
+}
+
+#[test]
+fn the_banana_and_the_napalm_are_saved_in_flight() {
+    let mut game = armed(&flat_map(), WeaponKind::Banana);
+    lob(&mut game);
+    for _ in 0..600 {
+        game.step(&idle());
+        if pieces(&game) > 0 {
+            break;
+        }
+    }
+    let restored = Game::load(&game.save()).expect("banana save");
+    assert_eq!(pieces(&restored), 5);
+    let mut game = armed(&flat_map(), WeaponKind::Napalm);
+    strike(&mut game);
+    let restored = Game::load(&game.save()).expect("napalm save");
+    assert_eq!(restored.checksum(), game.checksum());
+}
+
+fn strike(game: &mut Game) {
+    let victim = game.units()[1].center();
+    game.step(&command(Command::SetTarget(victim)));
+    let fired = fire(game);
+    assert!(
+        fired
+            .iter()
+            .any(|event| matches!(event, GameEvent::WeaponFired { .. }))
+    );
+}
+
+fn burning(game: &Game) -> usize {
+    cells_of(game, Material::Fire).len()
+}
+
+fn forest_map() -> World {
+    let mut map = flat_map();
+    for x in (300..500).step_by(20) {
+        fill(&mut map, IRect::new(x, 100, x + 3, 129), Material::Wood);
+        fill(&mut map, IRect::new(x - 6, 88, x + 9, 99), Material::Leaves);
+    }
+    map
+}
+
+fn water_map() -> World {
+    let mut map = flat_map();
+    fill(&mut map, IRect::new(360, 120, 440, 129), Material::Water);
+    map
+}
+
+#[test]
+fn napalm_sets_the_ground_on_fire() {
+    let mut game = armed(&flat_map(), WeaponKind::Napalm);
+    strike(&mut game);
+    let (mut fire, mut oil, mut blasts) = (0, 0, 0);
+    for _ in 0..600 {
+        game.step(&idle());
+        fire = fire.max(burning(&game));
+        oil = oil.max(cells_of(&game, Material::Oil).len());
+        blasts += game
+            .drain_events()
+            .iter()
+            .filter(|event| matches!(event, GameEvent::Explosion { radius: 6, .. }))
+            .count();
+    }
+    assert_eq!(blasts, 5);
+    assert!(fire > 0 && oil > 0, "{fire} {oil}");
+}
+
+#[test]
+fn napalm_burns_out_and_the_turn_ends() {
+    for (name, map) in [
+        ("flat", flat_map()),
+        ("forest", forest_map()),
+        ("water", water_map()),
+    ] {
+        let mut game = armed(&map, WeaponKind::Napalm);
+        strike(&mut game);
+        let turn = game.turns_played();
+        let (mut resolving, mut waited) = (0, 0);
+        while game.turns_played() == turn && game.phase() != Phase::RoundOver {
+            game.step(&idle());
+            resolving += u32::from(game.phase() == Phase::Resolve);
+            waited += 1;
+            assert!(waited < LONG_WAIT, "{name}");
+        }
+        assert!(resolving <= RESOLVE_MAX_TICKS, "{name} {resolving}");
+        for _ in 0..LONG_WAIT {
+            game.step(&idle());
+        }
+        assert_eq!(burning(&game), 0, "{name}");
+    }
+}
+
+#[test]
+fn napalm_needs_the_open_sky() {
+    let mut cavern = settings();
+    cavern.terrain = sf_game::TerrainMode::Generated;
+    cavern.map.landform = Landform::Cavern;
+    assert!(!cavern.allows(WeaponKind::Napalm));
+    assert!(cavern.allows(WeaponKind::Banana));
+    assert!(settings().allows(WeaponKind::Napalm));
 }

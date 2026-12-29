@@ -20,12 +20,14 @@ use crate::spawn::{drop_positions, drop_positions_by_island, drop_positions_on_d
 use crate::time_split::TimeSplit;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
-    ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, BURST_FAN_TENTHS, DROP_MAX_TICKS,
-    DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GRAPPLE_RETREAT_TICKS, LAUNCH_OFFSET,
-    MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
-    RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE,
-    SHARD_KNOCKBACK, SHARD_RADIUS, SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE,
-    SUPPLY_INTRO_TICKS, TICKS_PER_SECOND, TURN_INTRO_TICKS, WIND_MAX,
+    ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, BANANA_PIECE_DAMAGE,
+    BANANA_PIECE_KNOCKBACK, BANANA_PIECE_RADIUS, BANANA_PIECES, BLESSING_TICKS, BURST_FAN_TENTHS,
+    DROP_MAX_TICKS, DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GRAPPLE_RETREAT_TICKS,
+    LAUNCH_OFFSET, MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, NAPALM_FIRE_RADIUS, NAPALM_OIL_RADIUS,
+    PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS, RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS,
+    ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE, SHARD_KNOCKBACK, SHARD_RADIUS,
+    SIM_EXPLOSION_DAMAGE_PER_RADIUS, SUDDEN_DEATH_RISE, SUPPLY_INTRO_TICKS, TICKS_PER_SECOND,
+    TURN_INTRO_TICKS, WIND_MAX,
 };
 use crate::unit::{Facing, Motion, Unit, UnitControl, step_unit_within};
 use crate::vehicle::Vehicle;
@@ -142,6 +144,18 @@ pub(crate) fn launch_projectile(
         fuse,
         load: Load::Weapon,
     }
+}
+
+pub(crate) fn banana_pieces(owner: u8, at: IVec2) -> impl Iterator<Item = Projectile> {
+    BANANA_PIECES.iter().map(move |&(x, y)| Projectile {
+        weapon: WeaponKind::Banana,
+        owner,
+        pos: FxVec2::from_ints(at.x, at.y),
+        vel: FxVec2::new(Fx::from_ratio(x, 100), Fx::from_ratio(y, 100)),
+        age: 0,
+        fuse: None,
+        load: Load::Banana,
+    })
 }
 
 pub(crate) fn shards(owner: u8, at: IVec2) -> impl Iterator<Item = Projectile> {
@@ -557,6 +571,11 @@ impl Game {
                     self.call_bomber(index, target);
                 }
             }
+            Behavior::Napalm => {
+                if let Some(target) = target {
+                    self.call_napalm(index, target);
+                }
+            }
             _ => {}
         }
     }
@@ -705,10 +724,18 @@ impl Game {
     }
 
     fn call_airstrike(&mut self, index: usize, target: IVec2) {
+        self.call_strike(index, target, |x| Cargo::Missile { x });
+    }
+
+    fn call_napalm(&mut self, index: usize, target: IVec2) {
+        self.call_strike(index, target, |x| Cargo::Napalm { x });
+    }
+
+    fn call_strike(&mut self, index: usize, target: IVec2, charge: fn(i32) -> Cargo) {
         let owner = self.units[index].id;
         let cargo = (0..AIRSTRIKE_MISSILES)
-            .map(|missile| Cargo::Missile {
-                x: target.x + (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING,
+            .map(|missile| {
+                charge(target.x + (missile - AIRSTRIKE_MISSILES / 2) * AIRSTRIKE_SPACING)
             })
             .collect();
         self.launch_from_nearest_edge(FlyoverKind::Strike { owner }, cargo);
@@ -867,6 +894,7 @@ impl Game {
     fn step_projectiles(&mut self) {
         let flying = std::mem::take(&mut self.projectiles);
         for mut projectile in flying {
+            self.announce_blessing(&projectile);
             let outcome = step_projectile_among(
                 &mut projectile,
                 &self.world,
@@ -880,6 +908,15 @@ impl Game {
                 ProjectileStep::Lost => self.events.push(GameEvent::ProjectileLost),
                 ProjectileStep::Impact(at) => self.detonate(&projectile, at),
             }
+        }
+    }
+
+    fn announce_blessing(&mut self, projectile: &Projectile) {
+        if projectile.weapon == WeaponKind::BlessedGrenade
+            && projectile.fuse == Some(BLESSING_TICKS)
+        {
+            let at = projectile.pos.floor();
+            self.events.push(GameEvent::Blessing { x: at.x, y: at.y });
         }
     }
 
@@ -916,6 +953,16 @@ impl Game {
                 self.explode_at(at, SHARD_RADIUS, SHARD_DAMAGE, SHARD_KNOCKBACK, by);
                 return;
             }
+            Load::Banana => {
+                self.explode_at(
+                    at,
+                    BANANA_PIECE_RADIUS,
+                    BANANA_PIECE_DAMAGE,
+                    BANANA_PIECE_KNOCKBACK,
+                    by,
+                );
+                return;
+            }
             Load::Shell => {
                 self.detonate_shell(at, by);
                 return;
@@ -927,15 +974,7 @@ impl Game {
         }
         if let Behavior::Payload(material) = weapon.behavior() {
             self.world.spawn_blob(at.x, at.y, spec.radius, material);
-            for unit in self
-                .units
-                .iter_mut()
-                .filter(|unit| unit.alive && unit.exposed())
-            {
-                if unit.rect().expand(spec.radius).contains(at.x, at.y) {
-                    unit.last_attacker = Some(projectile.owner);
-                }
-            }
+            self.mark_attacked(at, spec.radius, projectile.owner);
             self.events.push(GameEvent::Payload {
                 x: at.x,
                 y: at.y,
@@ -948,9 +987,37 @@ impl Game {
             return;
         }
         self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);
-        if weapon == WeaponKind::FragGrenade {
-            self.scatter_shards(projectile.owner, at);
+        match weapon {
+            WeaponKind::FragGrenade => self.scatter_shards(projectile.owner, at),
+            WeaponKind::Banana => self.split_banana(projectile.owner, at),
+            WeaponKind::Napalm => self.spill_napalm(projectile.owner, at),
+            _ => {}
         }
+    }
+
+    fn mark_attacked(&mut self, at: IVec2, reach: i32, attacker: u8) {
+        for unit in self
+            .units
+            .iter_mut()
+            .filter(|unit| unit.alive && unit.exposed())
+        {
+            if unit.rect().expand(reach).contains(at.x, at.y) {
+                unit.last_attacker = Some(attacker);
+            }
+        }
+    }
+
+    fn split_banana(&mut self, owner: u8, at: IVec2) {
+        self.events.push(GameEvent::Fragmented { x: at.x, y: at.y });
+        self.projectiles.extend(banana_pieces(owner, at));
+    }
+
+    fn spill_napalm(&mut self, owner: u8, at: IVec2) {
+        self.world
+            .spawn_blob(at.x, at.y, NAPALM_FIRE_RADIUS, Material::Fire);
+        self.world
+            .spawn_blob(at.x, at.y, NAPALM_OIL_RADIUS, Material::Oil);
+        self.mark_attacked(at, NAPALM_OIL_RADIUS, owner);
     }
 
     fn detonate_atomic(&mut self, owner: u8, at: IVec2) {
