@@ -193,6 +193,16 @@ fn sprite_ids() -> impl Iterator<Item = SpriteId> {
         SpriteId::DecorLantern,
         SpriteId::DecorMineCart,
         SpriteId::DecorRails,
+        SpriteId::DecorSkull,
+        SpriteId::DecorRibs,
+        SpriteId::DecorPickaxe,
+        SpriteId::DecorShovel,
+        SpriteId::DecorBarrel,
+        SpriteId::DecorBrokenCrate,
+        SpriteId::DecorUrn,
+        SpriteId::DecorHelmet,
+        SpriteId::DecorCampfire,
+        SpriteId::DecorFossil,
     ]
     .into_iter()
 }

@@ -52,6 +52,16 @@ pub enum DecorKind {
     Lantern,
     MineCart,
     Rails,
+    Skull,
+    Ribs,
+    Pickaxe,
+    Shovel,
+    Barrel,
+    BrokenCrate,
+    Urn,
+    Helmet,
+    Campfire,
+    Fossil,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -72,6 +82,16 @@ pub enum DecorForm {
     Lantern,
     MineCart,
     Rails,
+    Skull,
+    Ribs,
+    Pickaxe,
+    Shovel,
+    Barrel,
+    BrokenCrate,
+    Urn,
+    Helmet,
+    Campfire,
+    Fossil,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -125,6 +145,16 @@ pub fn decor_look(sprite: &DecorSprite, season: Option<Season>) -> Option<DecorL
         DecorKind::Lantern => look(DecorForm::Lantern, variant % TWO_VARIANTS),
         DecorKind::MineCart => look(DecorForm::MineCart, 0),
         DecorKind::Rails => look(DecorForm::Rails, 0),
+        DecorKind::Skull => look(DecorForm::Skull, variant % TWO_VARIANTS),
+        DecorKind::Ribs => look(DecorForm::Ribs, 0),
+        DecorKind::Pickaxe => look(DecorForm::Pickaxe, variant % TWO_VARIANTS),
+        DecorKind::Shovel => look(DecorForm::Shovel, 0),
+        DecorKind::Barrel => look(DecorForm::Barrel, variant % TWO_VARIANTS),
+        DecorKind::BrokenCrate => look(DecorForm::BrokenCrate, 0),
+        DecorKind::Urn => look(DecorForm::Urn, variant % TWO_VARIANTS),
+        DecorKind::Helmet => look(DecorForm::Helmet, 0),
+        DecorKind::Campfire => look(DecorForm::Campfire, 0),
+        DecorKind::Fossil => look(DecorForm::Fossil, 0),
     }
 }
 
@@ -212,14 +242,30 @@ fn cave_kind(material: Material, roll: u32) -> Option<DecorKind> {
     let percent = roll % 100;
     match material {
         Material::Rock | Material::Obsidian => match percent {
-            0..40 => Some(DecorKind::Crystal),
-            40..80 => Some(DecorKind::Stalagmite),
+            0..18 => Some(DecorKind::Crystal),
+            18..34 => Some(DecorKind::Stalagmite),
+            34..44 => Some(DecorKind::Fossil),
+            44..52 => Some(DecorKind::Skull),
+            52..60 => Some(DecorKind::Pickaxe),
+            60..66 => Some(DecorKind::Helmet),
+            66..74 => Some(DecorKind::Barrel),
+            74..80 => Some(DecorKind::Urn),
+            80..86 => Some(DecorKind::Campfire),
+            86..91 => Some(DecorKind::Shovel),
             _ => None,
         },
         Material::Dirt => match percent {
-            0..45 => Some(DecorKind::CaveMushroom),
-            45..70 => Some(DecorKind::Bones),
-            70..85 => Some(DecorKind::Stalagmite),
+            0..18 => Some(DecorKind::CaveMushroom),
+            18..29 => Some(DecorKind::Bones),
+            29..38 => Some(DecorKind::Skull),
+            38..46 => Some(DecorKind::Ribs),
+            46..54 => Some(DecorKind::Pickaxe),
+            54..60 => Some(DecorKind::Shovel),
+            60..68 => Some(DecorKind::Barrel),
+            68..76 => Some(DecorKind::BrokenCrate),
+            76..83 => Some(DecorKind::Urn),
+            83..88 => Some(DecorKind::Campfire),
+            88..94 => Some(DecorKind::Stalagmite),
             _ => None,
         },
         _ => None,
@@ -277,9 +323,14 @@ fn is_timbered(world: &World, x: i32, y: i32) -> bool {
 
 fn furnishing(roll: u32) -> Option<DecorKind> {
     match roll % 100 {
-        0..50 => Some(DecorKind::Rails),
-        50..70 => Some(DecorKind::Lantern),
-        70..80 => Some(DecorKind::MineCart),
+        0..30 => Some(DecorKind::Rails),
+        30..45 => Some(DecorKind::Lantern),
+        45..55 => Some(DecorKind::MineCart),
+        55..65 => Some(DecorKind::Barrel),
+        65..75 => Some(DecorKind::BrokenCrate),
+        75..83 => Some(DecorKind::Pickaxe),
+        83..88 => Some(DecorKind::Helmet),
+        88..93 => Some(DecorKind::Shovel),
         _ => None,
     }
 }
@@ -531,7 +582,14 @@ mod tests {
         let furnished = sprites.iter().filter(|sprite| {
             matches!(
                 sprite.kind,
-                DecorKind::Rails | DecorKind::Lantern | DecorKind::MineCart
+                DecorKind::Rails
+                    | DecorKind::Lantern
+                    | DecorKind::MineCart
+                    | DecorKind::Barrel
+                    | DecorKind::BrokenCrate
+                    | DecorKind::Pickaxe
+                    | DecorKind::Helmet
+                    | DecorKind::Shovel
             )
         });
         for sprite in furnished {
@@ -762,6 +820,56 @@ mod tests {
         assert!(underground(&sprites).all(|sprite| sprite.y == 36));
     }
 
+    const ROCK_KINDS: [DecorKind; 10] = [
+        DecorKind::Crystal,
+        DecorKind::Stalagmite,
+        DecorKind::Fossil,
+        DecorKind::Skull,
+        DecorKind::Pickaxe,
+        DecorKind::Helmet,
+        DecorKind::Barrel,
+        DecorKind::Urn,
+        DecorKind::Campfire,
+        DecorKind::Shovel,
+    ];
+    const DIRT_KINDS: [DecorKind; 11] = [
+        DecorKind::CaveMushroom,
+        DecorKind::Bones,
+        DecorKind::Skull,
+        DecorKind::Ribs,
+        DecorKind::Pickaxe,
+        DecorKind::Shovel,
+        DecorKind::Barrel,
+        DecorKind::BrokenCrate,
+        DecorKind::Urn,
+        DecorKind::Campfire,
+        DecorKind::Stalagmite,
+    ];
+
+    #[test]
+    fn caves_hold_many_kinds_of_decor() {
+        let mut world = gallery(1000);
+        for x in 500..1000 {
+            world.place(x, 36, Material::Rock);
+        }
+        let found: Vec<DecorKind> = (1..=10)
+            .flat_map(|seed| {
+                underground(&scatter(&world, seed))
+                    .map(|sprite| sprite.kind)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for kind in ROCK_KINDS.into_iter().chain(DIRT_KINDS) {
+            let count = found.iter().filter(|&&other| other == kind).count();
+            assert!(count > 0, "{kind:?} is missing");
+            assert!(
+                count * 4 <= found.len(),
+                "{kind:?}: {count}/{}",
+                found.len()
+            );
+        }
+    }
+
     #[test]
     fn cave_decor_follows_the_floor_material() {
         let mut world = gallery(1000);
@@ -770,13 +878,9 @@ mod tests {
         }
         for sprite in underground(&scatter(&world, 11)) {
             let expected: &[DecorKind] = if sprite.x < 500 {
-                &[
-                    DecorKind::CaveMushroom,
-                    DecorKind::Bones,
-                    DecorKind::Stalagmite,
-                ]
+                &DIRT_KINDS
             } else {
-                &[DecorKind::Crystal, DecorKind::Stalagmite]
+                &ROCK_KINDS
             };
             assert!(expected.contains(&sprite.kind), "{sprite:?}");
         }
@@ -802,12 +906,7 @@ mod tests {
             Some(Season::Automne),
             Some(Season::Hiver),
         ];
-        for kind in [
-            DecorKind::Crystal,
-            DecorKind::Bones,
-            DecorKind::CaveMushroom,
-            DecorKind::Stalagmite,
-        ] {
+        for kind in ROCK_KINDS.into_iter().chain(DIRT_KINDS) {
             for variant in 0..4 {
                 let sprite = DecorSprite {
                     x: 0,

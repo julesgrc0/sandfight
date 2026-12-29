@@ -73,6 +73,16 @@ pub fn sprite_for(form: DecorForm) -> SpriteId {
         DecorForm::Lantern => SpriteId::DecorLantern,
         DecorForm::MineCart => SpriteId::DecorMineCart,
         DecorForm::Rails => SpriteId::DecorRails,
+        DecorForm::Skull => SpriteId::DecorSkull,
+        DecorForm::Ribs => SpriteId::DecorRibs,
+        DecorForm::Pickaxe => SpriteId::DecorPickaxe,
+        DecorForm::Shovel => SpriteId::DecorShovel,
+        DecorForm::Barrel => SpriteId::DecorBarrel,
+        DecorForm::BrokenCrate => SpriteId::DecorBrokenCrate,
+        DecorForm::Urn => SpriteId::DecorUrn,
+        DecorForm::Helmet => SpriteId::DecorHelmet,
+        DecorForm::Campfire => SpriteId::DecorCampfire,
+        DecorForm::Fossil => SpriteId::DecorFossil,
     }
 }
 
@@ -84,7 +94,12 @@ pub fn dust_palette(sprite: &DecorSprite, season: Option<Season>) -> Vec<Rgba> {
         Some(DecorForm::LeafPile) => &['z', 'y', 't'],
         Some(DecorForm::DryGrass) => &['d', 'e'],
         Some(DecorForm::Crystal) => &['u', 'v', 'b'],
-        Some(DecorForm::Bones) => &['B', 'C'],
+        Some(DecorForm::Bones | DecorForm::Skull | DecorForm::Ribs) => &['B', 'C'],
+        Some(DecorForm::Pickaxe | DecorForm::Shovel | DecorForm::Helmet) => &['n', 'p'],
+        Some(DecorForm::Barrel | DecorForm::BrokenCrate) => &['p', 'q'],
+        Some(DecorForm::Urn) => &['c', 'r'],
+        Some(DecorForm::Campfire) => &['g', 'q'],
+        Some(DecorForm::Fossil) => &['d', 'e'],
         Some(DecorForm::CaveMushroom) => &['b', 'w'],
         Some(DecorForm::MineSupport) => &['p', 'q'],
         Some(DecorForm::Lantern) => &['n', 'y', 'z'],
@@ -170,6 +185,16 @@ mod tests {
             DecorForm::Lantern,
             DecorForm::MineCart,
             DecorForm::Rails,
+            DecorForm::Skull,
+            DecorForm::Ribs,
+            DecorForm::Pickaxe,
+            DecorForm::Shovel,
+            DecorForm::Barrel,
+            DecorForm::BrokenCrate,
+            DecorForm::Urn,
+            DecorForm::Helmet,
+            DecorForm::Campfire,
+            DecorForm::Fossil,
         ] {
             assert!(sprite_for(form).name().starts_with("decor_"));
         }

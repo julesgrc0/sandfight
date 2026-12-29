@@ -16,7 +16,7 @@ const SHEET_SCALE: u32 = 8;
 const SHEET_GAP: u32 = 8;
 const SHEET_BACKDROP: Rgba = Rgba::hex(0x28201c);
 const SHEET_BORDER: Rgba = Rgba::hex(0x303038);
-const UNDERGROUND_SPRITES: [SpriteId; 8] = [
+const UNDERGROUND_SPRITES: [SpriteId; 18] = [
     SpriteId::DecorCrystal,
     SpriteId::DecorStalagmite,
     SpriteId::DecorCaveMushroom,
@@ -25,6 +25,16 @@ const UNDERGROUND_SPRITES: [SpriteId; 8] = [
     SpriteId::DecorLantern,
     SpriteId::DecorMineCart,
     SpriteId::DecorRails,
+    SpriteId::DecorSkull,
+    SpriteId::DecorRibs,
+    SpriteId::DecorPickaxe,
+    SpriteId::DecorShovel,
+    SpriteId::DecorBarrel,
+    SpriteId::DecorBrokenCrate,
+    SpriteId::DecorUrn,
+    SpriteId::DecorHelmet,
+    SpriteId::DecorCampfire,
+    SpriteId::DecorFossil,
 ];
 const ZOOM_OPTION: &str = "--zoom";
 const SIZE_OPTION: &str = "--taille";
