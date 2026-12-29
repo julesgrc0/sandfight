@@ -9,10 +9,12 @@ use crate::touch::PadLayout;
 
 mod events;
 mod hud;
+mod scenery;
 mod world;
 
 use events::{EventMoment, EventSinks, apply_event};
 use hud::{HudCtx, HudOutcome, draw_hud_layer};
+use scenery::SceneryFrame;
 use world::{Presentation, WorldInputs, present_world, render_time_texture, stage_world};
 
 pub(super) struct FramePlan {
@@ -785,159 +787,23 @@ impl App {
             run.controls.menu_open(),
         );
         part.next(Name::Terrain);
-        let upload_started = self.rl.get_time();
-        let look = Look::resolve(game.season(), self.launch_theme);
-        run.grid
-            .prepare_battle(battle_grid(game.settings(), self.bench_scenery), look);
-        run.grid
-            .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
-        let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
+        let terrain = self.prepare_terrain(run, dirty, dt)?;
         part.next(Name::Scenery);
-        self.battle.set_look(&mut self.atlas, look.sprites());
-        self.battle.set_liquids(LiquidTints::of(look));
-        let underground = game.settings().is_underground();
-        let sky = backdrop_color(look, underground);
-        let screen_cells = (viewport.w, viewport.h);
-        let view_origin = view_camera.target_origin_cell(screen_cells);
-        let view_size = view_camera.covering_size(screen_cells);
-        let (world_width, world_height) = world_size;
-        if self.bench_scenery && !underground && run.scenery.is_none() {
-            let seed = game.world().seed() ^ u64::from(game.round());
-            if self.logs_launch() {
-                crate::launch_log::report("first upload", f64::from(upload_ms));
-            }
-            let started = self.rl.get_time();
-            self.scenery_view.set_seed(&mut self.atlas, seed);
-            self.log_launch_since("scenery set_seed", started);
-            let started = self.rl.get_time();
-            let config = SceneryConfig::of_map(game.settings(), seed);
-            let mut scenery = Scenery::new(config, look.sprites(), graphics.particles);
-            self.log_launch_since("scenery new", started);
-            let started = self.rl.get_time();
-            let runs = open_sea_runs(game.world(), config.sea_level);
-            self.log_launch_since("open_sea_runs", started);
-            let started = self.rl.get_time();
-            scenery.place_floaters(&runs);
-            self.log_launch_since("place_floaters", started);
-            run.scenery = Some(scenery);
-        }
-        if run.scenery.is_some() {
-            run.weather.set_kind(WeatherKind::of_look(look));
-            run.weather.advance(
-                dt,
-                game.wind() as f32 / WIND_MAX as f32 * WEATHER_WIND,
-                (view_size.0 as f32, view_size.1 as f32),
-                if graphics.animations {
-                    graphics.particles
-                } else {
-                    ParticleLevel::None
-                },
-                WEATHER_GAME_DENSITY,
-            );
-        }
-        let measure = crate::bench::measures_scenery(self.probe.is_some());
-        let mut advance = || {
-            let Some(scenery) = run.scenery.as_mut() else {
-                return;
-            };
-            scenery.advance(&SceneryInput {
-                dt,
-                wind: game.wind() as f32 / WIND_MAX as f32,
-                planes: &plane_spots(
-                    game.flyovers(),
-                    game.tick(),
-                    world_width,
-                    world_height,
-                    if interpolate { alpha } else { 0.0 },
-                ),
+        let sky = self.stage_scenery(
+            run,
+            &SceneryFrame {
+                terrain: &terrain,
+                camera: &view_camera,
+                plan: &plan,
                 blasts: &blasts,
-                view: (
-                    view_origin.0 as f32,
-                    view_origin.1 as f32,
-                    view_size.0 as f32,
-                    view_size.1 as f32,
-                ),
-                look: look.sprites(),
-                level: graphics.particles,
-                animated: graphics.animations,
-            });
-        };
-        let advance_ms = if measure {
-            timed(&self.rl, advance).1
-        } else {
-            advance();
-            0.0
-        };
-        self.scenery_view
-            .set_look(&mut self.atlas, look.sprites(), look.water());
-        let scenery_seconds = if graphics.animations { run.clock } else { 0.0 };
-        let scenery_view = &self.scenery_view;
-        let scenery = run.scenery.as_ref();
-        let map_scene = &run.scene;
-        let match_season = game.season();
-        let weather = &run.weather;
-        let mut draw_ms = 0.0;
-        let base_row = plan.scene.is_some().then_some(world_height);
-        draw_stats::begin_frame();
-        run.grid.render_with(
-            &mut self.rl,
-            &self.thread,
-            &view_camera,
-            &viewport,
-            sky,
-            (
-                |mode, mapping| {
-                    draw_stats::section(Category::Scenery);
-                    let mut counted = CountingDraw::new(mode);
-                    if let Some(scenery) = scenery {
-                        let started = measure.then(std::time::Instant::now);
-                        scenery_view.draw(&mut counted, scenery, &mapping, scenery_seconds);
-                        draw_stats::section(Category::Particles);
-                        weather.draw(
-                            &mut counted,
-                            &|x, y| (x - mapping.origin_cell.0, y - mapping.origin_cell.1),
-                            1,
-                        );
-                        draw_stats::section(Category::Scenery);
-                        if let Some(started) = started {
-                            draw_ms = started.elapsed().as_secs_f32() * 1000.0;
-                        }
-                    }
-                    let mut blended = mode.begin_blend_mode(BlendMode::BLEND_ALPHA_PREMULTIPLY);
-                    draw_bridge(&mut CountingDraw::new(&mut blended), &mapping, map_scene);
-                },
-                |mode, mapping| {
-                    draw_stats::section(Category::Scenery);
-                    let mut counted = CountingDraw::new(mode);
-                    if let Some(row) = base_row {
-                        scenery_view.draw_base(&mut counted, &mapping, row);
-                    }
-                    let mut blended = mode.begin_blend_mode(BlendMode::BLEND_ALPHA_PREMULTIPLY);
-                    draw_decor(
-                        &mut CountingDraw::new(&mut blended),
-                        scenery_view,
-                        &mapping,
-                        map_scene,
-                        match_season,
-                    );
-                },
-            ),
-        );
-        if let Some(probe) = self.probe.as_mut() {
-            probe.record(FrameSample {
-                seconds: frame_seconds,
+                interpolate,
+                alpha,
+                graphics,
+                dt,
+                frame_seconds,
                 sim_ms: (ran > 0).then(|| sim_seconds as f32 * 1000.0 / ran as f32),
-                upload_ms,
-                scenery_ms: advance_ms + draw_ms,
-                particles: run.particles.len(),
-                camera_px: (
-                    run.camera.center.0 * run.camera.zoom,
-                    run.camera.center.1 * run.camera.zoom,
-                ),
-                draw: draw_stats::last_frame(),
-            });
-        }
-        draw_stats::report();
+            },
+        )?;
         part.next(Name::WorldDraw);
         let veil = self.veil();
         let stage = stage_world(WorldInputs {
