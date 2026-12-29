@@ -151,6 +151,10 @@ fn embedded(lang: Lang) -> Option<&'static Catalog<'static>> {
         [const { OnceLock::new() }; Lang::ALL.len()];
     let text = match lang {
         Lang::En => include_str!("../data/en.lang"),
+        Lang::Es => include_str!("../data/es.lang"),
+        Lang::Pt => include_str!("../data/pt.lang"),
+        Lang::Ru => include_str!("../data/ru.lang"),
+        Lang::Id => include_str!("../data/id.lang"),
         _ => return None,
     };
     Some(EMBEDDED[lang as usize].get_or_init(|| parse(text).unwrap_or_default()))

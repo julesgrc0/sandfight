@@ -387,6 +387,17 @@ flowchart LR
 - Un changement repeint son rectangle élargi de `SHADE_FADE` (`with_shade_reach`) ; le résultat égale un repeint complet (`partial_repaints_match_a_full_paint`).
 - Web et mobile : `sharp_shader.rs` remplace le shader `mediump` de raylib par un `highp` (texel exact) ; finir un mode shader par `apply()`.
 
+## Langues
+
+`sf-lang` porte la langue courante (une par fil, français au départ) et un catalogue par langue ; la clé est le texte français du code.
+
+- Format de `crates/sf-lang/data/<code>.lang` : blocs de deux lignes, la clé puis la traduction, séparés par une ligne vide ; les repères `{0}`, `{1}` et `{rival}` restent, dans l'ordre voulu.
+- `tr` rend la clé si la traduction manque ; `install` refuse un fichier incomplet, à clé en double ou aux repères `{0}` différents.
+- Natif : les fichiers sont embarqués dans le binaire. Web : rien n'est embarqué, la page ne télécharge que la langue choisie et la passe à `install` ; en cas d'échec le jeu reste en français.
+- Ajouter une langue : écrire son fichier avec les mêmes clés que `en.lang`, l'ajouter à `embedded` (`catalog.rs`), et pour une langue neuve à `Lang` et `languages.txt`.
+- La police ne couvre que le latin et le cyrillique : une autre écriture reste hors de `Lang::drawable`.
+- Contrôles : `every_catalog_has_the_same_keys`, `every_translation_can_be_drawn` et les audits de largeur de `fit_audit.rs`, joués pour chaque langue affichable.
+
 ## Thèmes du jour
 
 Un `Theme` (`calendar.rs`) est une saison ou une fête ; en partie la saison vient de la partie, la fête du calendrier. `?theme=<nom>` ou l'argument de ligne de commande le force.

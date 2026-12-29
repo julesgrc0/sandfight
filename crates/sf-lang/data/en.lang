@@ -131,7 +131,7 @@ Annuler
 Cancel
 
 Apparence
-Appearance
+Style
 
 Appeler l'avion
 Call the plane
@@ -776,7 +776,7 @@ Explosif
 Explosive
 
 Explosifs
-Explosives
+Bombs
 
 Explosion
 Explosion
@@ -869,10 +869,10 @@ Génération...
 Generating...
 
 Généré
-Generated
+Random
 
 Générée
-Generated
+Random
 
 Glace
 Ice
@@ -1655,7 +1655,7 @@ Relier les deux rives
 Link the two banks
 
 Remplir le bac par l'entonnoir
-Fill the tub through the funnel
+Fill the tub via the funnel
 
 Remplir le bassin
 Fill the basin

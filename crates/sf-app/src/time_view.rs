@@ -23,8 +23,8 @@ const PROMPT_HEIGHT: i32 = 24;
 const BUTTON_WIDTH: i32 = 52;
 const BUTTON_HEIGHT: i32 = 22;
 pub(crate) const BUTTON_LABELS: [&str; 3] = ["Futur 1", "Futur 2", "Garder"];
-const PROMPT: &str = "Choisissez le futur : gauche ou droite, feu pour valider";
-const WAITING: &str = "Un joueur choisit son futur";
+pub(crate) const PROMPT: &str = "Choisissez le futur : gauche ou droite, feu pour valider";
+pub(crate) const WAITING: &str = "Un joueur choisit son futur";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TimeOverlay {
