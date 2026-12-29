@@ -793,3 +793,354 @@ pub fn faulty_block(problem: &str) -> Option<(BotLevel, u16)> {
     })?;
     Some((level, id))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dev::brain_editor::BrainEditor;
+    use crate::layout::ui_scale;
+    use sf_assets::Font;
+    use sf_game::{Brains, Compare, Dial, Fact};
+
+    const SCREENS: [(i32, i32); 6] = [
+        (960, 540),
+        (1280, 720),
+        (1366, 768),
+        (1600, 900),
+        (1920, 1080),
+        (2560, 1440),
+    ];
+    const LEVELS: [BotLevel; 3] = [BotLevel::Faible, BotLevel::Moyen, BotLevel::Fort];
+
+    fn panels() -> [Panels; 4] {
+        [(false, false), (true, false), (false, true), (true, true)]
+            .map(|(trial, duel)| Panels { trial, duel })
+    }
+
+    fn measure(font: &Font) -> impl Fn(&str) -> i32 + '_ {
+        |text| text.chars().map(|ch| font.advance(ch)).sum::<u32>() as i32
+    }
+
+    fn editor() -> BrainEditor {
+        BrainEditor::new(Brains::shipped().as_ref().clone())
+    }
+
+    fn grown() -> BrainEditor {
+        let mut editor = editor();
+        let first = editor.add_test((110, 70)).unwrap();
+        assert!(editor.insert_on_link(1, 0, first));
+        let second = editor.add_test((110, 210)).unwrap();
+        assert!(editor.insert_on_link(3, 0, second));
+        for (at, from, outlet) in [
+            ((330, 70), first, 1),
+            ((330, 210), 2, 0),
+            ((550, 70), second, 1),
+        ] {
+            let id = editor.add_adjust(at).unwrap();
+            assert!(editor.insert_on_link(from, outlet, id));
+        }
+        assert_eq!(editor.problem(), None);
+        editor
+    }
+
+    fn inside(rect: &Rect, screen: (i32, i32)) -> bool {
+        rect.w > 0
+            && rect.h > 0
+            && rect.x >= 0
+            && rect.y >= 0
+            && rect.x + rect.w <= screen.0
+            && rect.y + rect.h <= screen.1
+    }
+
+    #[test]
+    fn the_page_fits_every_screen_without_overlap() {
+        for screen in SCREENS {
+            for panels in panels() {
+                let scale = ui_scale(screen, false);
+                let layout = brain_layout(screen, scale, 11 * scale, panels);
+                let rects = layout.rects();
+                for (index, rect) in rects.iter().enumerate() {
+                    assert!(
+                        inside(rect, screen),
+                        "{screen:?} {panels:?} {index} {rect:?}"
+                    );
+                    for other in &rects[index + 1..] {
+                        assert!(!rect.intersects(other), "{screen:?} {rect:?} {other:?}");
+                    }
+                }
+                assert!(inside(&layout.content, screen));
+                let wide = if panels.trial { 160 } else { 500 };
+                assert!(
+                    layout.canvas.w >= wide && layout.canvas.h >= 300,
+                    "{screen:?} {panels:?}"
+                );
+                assert_eq!(layout.duel.is_some(), panels.duel);
+                assert_eq!(layout.trial.is_some(), panels.trial);
+            }
+        }
+    }
+
+    #[test]
+    fn top_and_tool_labels_fit_their_buttons() {
+        let font = Font::load();
+        for screen in SCREENS {
+            let scale = ui_scale(screen, false);
+            let layout = brain_layout(screen, scale, 11 * scale, Panels::default());
+            let cells = layout.tabs.into_iter().chain([
+                layout.undo,
+                layout.redo,
+                layout.save,
+                layout.trial_buttons[0],
+                layout.trial_buttons[1],
+                layout.add_test,
+                layout.add_adjust,
+                layout.fit,
+            ]);
+            let labels = [
+                "Faible",
+                "Moyen",
+                "Fort",
+                "Caractères",
+                "Annuler",
+                "Rétablir",
+                "Enregistrer",
+                "Essayer",
+                "Duel",
+                "Test",
+                "Réglage",
+                "Tout voir",
+            ];
+            for (cell, label) in cells.zip(labels) {
+                assert!(
+                    measure(&font)(label) * scale <= cell.w - 4 * scale,
+                    "{screen:?} {label}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_block_text_is_whole() {
+        let font = Font::load();
+        let measure = measure(&font);
+        let mut blocks: Vec<Block> = editor().nodes().iter().map(|node| node.block).collect();
+        for fact in Fact::all() {
+            for compare in [Compare::Below, Compare::AtLeast] {
+                for value in [-1000, 0, 1, 5000] {
+                    blocks.push(Block::Test {
+                        fact,
+                        compare,
+                        value,
+                    });
+                }
+            }
+        }
+        for dial in Dial::all() {
+            blocks.push(Block::Adjust { dial, percent: 400 });
+        }
+        for block in blocks {
+            let node = EditorNode {
+                id: 0,
+                at: (0, 0),
+                block,
+                next: Vec::new(),
+            };
+            for line in block_text(&node, &measure) {
+                assert!(line.whole, "{block:?} {}", line.text);
+            }
+        }
+    }
+
+    #[test]
+    fn the_camera_converts_both_ways_and_zooms_around_the_pointer() {
+        let camera = Camera {
+            zoom: 1.0,
+            pan: (40.0, 20.0),
+        };
+        for scale in [1, 2] {
+            let graph = (123.0, -45.0);
+            let back = camera.to_graph(camera.to_screen(graph, scale), scale);
+            assert!((back.0 - graph.0).abs() < 0.01 && (back.1 - graph.1).abs() < 0.01);
+            let pointer = (300.0, 200.0);
+            let held = camera.to_graph(pointer, scale);
+            for factor in [1.1, 0.5, 10.0, 0.01] {
+                let zoomed = camera.zoomed(pointer, factor, scale);
+                assert!((MIN_ZOOM..=MAX_ZOOM).contains(&zoomed.zoom));
+                let now = zoomed.to_graph(pointer, scale);
+                assert!((now.0 - held.0).abs() < 0.01 && (now.1 - held.1).abs() < 0.01);
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_view_shows_the_whole_graph() {
+        for screen in SCREENS {
+            let scale = ui_scale(screen, false);
+            let canvas = brain_layout(screen, scale, 11 * scale, Panels::default()).canvas;
+            for editor in [editor(), grown()] {
+                let all = bounding(editor.nodes(), &wiring(editor.nodes()));
+                let camera = Camera::fitting(all, &canvas, scale);
+                for corner in [(all.x, all.y), (all.x + all.w, all.y + all.h)] {
+                    let p = camera.to_screen(corner, scale);
+                    assert!(
+                        canvas.contains(p),
+                        "{screen:?} {all:?} zoom {} {p:?}",
+                        camera.zoom
+                    );
+                }
+            }
+        }
+    }
+
+    fn assert_clean(nodes: &[EditorNode]) {
+        for (index, node) in nodes.iter().enumerate() {
+            for other in &nodes[index + 1..] {
+                let (a, b) = (area_of(node), area_of(other));
+                assert!(
+                    !a.crossed_by((b.x, b.y), (b.x + b.w, b.y + b.h)),
+                    "{} {}",
+                    node.id,
+                    other.id
+                );
+            }
+        }
+        let wiring = wiring(nodes);
+        let linked = nodes
+            .iter()
+            .flat_map(|node| node.next.iter().flatten())
+            .count();
+        assert_eq!(wiring.links.len(), linked);
+        for link in &wiring.links {
+            for pair in link.points.windows(2) {
+                assert!(pair[0].0 == pair[1].0 || pair[0].1 == pair[1].1, "{link:?}");
+                for node in nodes {
+                    assert!(
+                        !area_of(node).crossed_by(pair[0], pair[1]),
+                        "{link:?} crosses {}",
+                        node.id
+                    );
+                }
+            }
+            let target = nodes.iter().find(|node| node.id == link.to).unwrap();
+            let end = *link.points.last().unwrap();
+            assert!(area_of(target).contains(end), "{link:?}");
+        }
+    }
+
+    #[test]
+    fn blocks_do_not_overlap_and_links_go_around_them() {
+        for level in LEVELS {
+            let mut editor = editor();
+            editor.set_level(level);
+            assert_clean(editor.nodes());
+            for link in wiring(editor.nodes()).links {
+                assert_eq!(link.editable, link.from <= 3, "{link:?}");
+            }
+        }
+        assert_clean(grown().nodes());
+    }
+
+    #[test]
+    fn a_test_has_two_distinct_labelled_outlets() {
+        let editor = grown();
+        let wiring = wiring(editor.nodes());
+        for node in editor.nodes() {
+            if shape(node.block) != Shape::Test {
+                continue;
+            }
+            let outlets: Vec<&Outlet> = wiring
+                .outlets
+                .iter()
+                .filter(|outlet| outlet.from == node.id)
+                .collect();
+            assert_eq!(outlets.len(), 2);
+            assert_ne!(outlets[0].at, outlets[1].at);
+            assert_eq!(outlets[0].label.unwrap().0, "oui");
+            assert_eq!(outlets[1].label.unwrap().0, "non");
+        }
+    }
+
+    #[test]
+    fn an_unlinked_outlet_keeps_a_handle() {
+        let mut editor = editor();
+        let id = editor.add_test((300, 500)).unwrap();
+        let wiring = wiring(editor.nodes());
+        let loose: Vec<&Outlet> = wiring
+            .outlets
+            .iter()
+            .filter(|outlet| !outlet.linked)
+            .collect();
+        assert_eq!(loose.len(), 2);
+        for outlet in loose {
+            assert_eq!(
+                outlet_at(&wiring.outlets, outlet.at, HANDLE_REACH),
+                Some((id, outlet.outlet))
+            );
+        }
+    }
+
+    #[test]
+    fn pointing_finds_blocks_and_editable_links_only() {
+        let editor = grown();
+        let nodes = editor.nodes();
+        let wiring = wiring(nodes);
+        for node in nodes {
+            assert_eq!(block_at(nodes, center_of(node)), Some(node.id));
+            if shape(node.block) == Shape::Test {
+                let area = area_of(node);
+                assert!(!covers(node, (area.x + 2.0, area.y + 2.0)));
+            }
+        }
+        assert_eq!(block_at(nodes, (-500.0, -500.0)), None);
+        for link in &wiring.links {
+            let middle = link
+                .points
+                .windows(2)
+                .max_by(|a, b| length(a[0], a[1]).total_cmp(&length(b[0], b[1])))
+                .map(|pair| ((pair[0].0 + pair[1].0) / 2.0, (pair[0].1 + pair[1].1) / 2.0))
+                .unwrap();
+            match link_at(&wiring.links, middle, 1.0, None) {
+                Some((from, outlet)) => assert!(
+                    wiring
+                        .links
+                        .iter()
+                        .any(|held| held.from == from && held.outlet == outlet && held.editable)
+                ),
+                None => assert!(!link.editable, "{link:?}"),
+            }
+            if let Some((from, _)) = link_at(&wiring.links, middle, 1.0, Some(link.from)) {
+                assert_ne!(from, link.from);
+            }
+        }
+    }
+
+    #[test]
+    fn the_faulty_block_is_read_from_every_message() {
+        for (message, expected) in [
+            (
+                "Faible : bloc 12 : sortie non reliée",
+                (BotLevel::Faible, 12),
+            ),
+            (
+                "Moyen : boucle sans bloc de code au bloc 5",
+                (BotLevel::Moyen, 5),
+            ),
+            (
+                "Fort : bloc 7 relié à aucun bloc de code",
+                (BotLevel::Fort, 7),
+            ),
+            (
+                "Fort : bloc 9 : la sortie doit mener au bloc de code Plan",
+                (BotLevel::Fort, 9),
+            ),
+            (
+                "Faible : bloc 4 : ce fait n'est connu qu'entre Plan et Choose",
+                (BotLevel::Faible, 4),
+            ),
+        ] {
+            assert_eq!(faulty_block(message), Some(expected), "{message}");
+        }
+        assert_eq!(faulty_block("Faible : 70 blocs, 64 au plus"), None);
+        assert_eq!(faulty_block("Rien"), None);
+    }
+}
