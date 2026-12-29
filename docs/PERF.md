@@ -192,7 +192,7 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 | déluge Moyenne | p99 < 2 ms | 1,18 ms | tenu |
 | déluge Immense | p99 < 3 ms, max < 6 ms | 2,16 à 2,26 / 2,98 à 3,08 ms (M4, 2026-12-29, 5 passages) | tenu |
 | tout Immense | p99 < 5 ms, max < 8 ms | 2,27 à 2,35 / 2,75 à 2,83 ms (M4, 2026-12-29, 5 passages) | tenu |
-| snapshot Immense (hors tick) | < 1,5 ms | 2,81 à 3,00 ms (M4, 2026-12-29) ; 2,64 ms en criterion | au-dessus |
+| snapshot Immense (hors tick) | < 1,5 ms | 1,20 ms en criterion (2,42 avant), 1,23 ms avec `sf-stress` (2,75 avant) ; 1,29 ms en wasm sous Node (3,3 avant) (M4, 2026-12-29) | tenu |
 | somme de contrôle Immense | < 0,5 ms | 0,47 à 0,57 ms, médiane 0,49 à 0,51 ; 0,47 ms en criterion (M4, 2026-12-29) | tenu, à la limite |
 | image de rendu (natif, Équilibré) | < 8 ms | 0,65 ms en mode libre (2026-12-15) | tenu |
 | réseau 150 ms, 5 % de perte | arrêts < 20 %, plus longue attente < 500 ms | 1,9 %, 550 ms (M4, modèle en mémoire, 2026-12-29) | attente au-dessus |
@@ -204,7 +204,7 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 
 Pistes restantes, par gain estimé :
 
-1. Snapshot Immense : 2,64 ms pour `Game::save` (criterion, M4, partie après 600 ticks), dont 2,01 ms pour `World::snapshot` (codage par plages de `write_runs`, `crates/sf-sim/src/encode.rs` lignes 102 à 123 et 210 à 227, cellule par cellule sur 4 octets), 0,63 ms pour le reste de l'état et sa sérialisation postcard (`crates/sf-game/src/save.rs` ligne 195, copie des octets du monde : 13 us). Aucune compression dans `save`. Le monde pèse 970 579 octets et la sauvegarde 1 938 468 : le monde y figure deux fois, à vérifier. La somme de contrôle (0,47 ms) est à la limite de son budget ; si elle dépasse, la calculer par chunk modifié. En ligne, le snapshot n'est produit que pour une réparation.
+1. Snapshot Immense, tenu : `Game::save` passe de 2,42 à 1,20 ms (criterion `save_huge`, partie après 600 ticks) et `Game::load` de 3,82 à 2,98 ms. Gains : octets de la carte de départ et de l'état figé écrits en bloc (-11 % sur save, -20 % sur load) ; plages écrites depuis la tranche de cellules (-44 %). Le monde (970 579 octets) figure deux fois dans la sauvegarde (1 934 246 octets) : la seconde copie est la carte de départ, relue à chaque nouvelle manche. Restent la lecture des plages au chargement (`read_runs`) et la somme de contrôle (0,47 ms, à la limite de son budget : la calculer par chunk modifié si elle dépasse). En ligne, le snapshot n'est produit que pour une réparation.
 2. Sons sur le web : 85 à 93 ms dans une seule image dans l'ancien texte ; la synthèse natif est à 0,9 ms au plus. Les deux mesures ne sont pas comparables : rien n'est conclu.
 
 ## Leçons
