@@ -1,3 +1,4 @@
+use super::decimal::parse_decimal;
 use super::presets::Sfx;
 use super::synth::{PARAM_FIELDS, SynthParams, Wave};
 
@@ -102,7 +103,7 @@ fn read_field(
     } else if key == SEED_FIELD {
         params.seed = value.parse().map_err(|_| invalid())?;
     } else if PARAM_FIELDS.iter().any(|field| field.name == key) {
-        let number: f32 = value.parse().map_err(|_| invalid())?;
+        let number = parse_decimal(value).ok_or_else(invalid)?;
         if !number.is_finite() {
             return Err(invalid());
         }
