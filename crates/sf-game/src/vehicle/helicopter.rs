@@ -2,6 +2,7 @@ use crate::event::GameEvent;
 use crate::explosion::{ExplosionOutcome, damage_units};
 use crate::game::{Game, Phase};
 use crate::input::Buttons;
+use crate::path::offset;
 use crate::projectile::{Load, Projectile};
 use crate::tuning::{
     BULLET_DAMAGE, BULLET_KNOCKBACK, BULLET_RADIUS, BULLET_SPEED, BULLET_TICKS, FLIGHT_TICKS,
@@ -32,21 +33,12 @@ fn approach(speed: Fx, goal: Fx) -> Fx {
     }
 }
 
-fn shifted(rect: IRect, dx: i32, dy: i32) -> IRect {
-    IRect::new(
-        rect.min_x + dx,
-        rect.min_y + dy,
-        rect.max_x + dx,
-        rect.max_y + dy,
-    )
-}
-
 fn glide_across(helicopter: &mut Vehicle, world: &World) {
     let goal = helicopter.pos.x + helicopter.vel.x;
     let column = goal.floor();
     while helicopter.pos.x.floor() != column {
         let step = (column - helicopter.pos.x.floor()).signum();
-        if obstructed(world, shifted(helicopter.rect(), step, 0), helicopter.kind) {
+        if obstructed(world, offset(helicopter.rect(), step, 0), helicopter.kind) {
             helicopter.pos.x = Fx::from_int(helicopter.pos.x.floor());
             helicopter.vel.x = Fx::ZERO;
             return;
@@ -63,7 +55,7 @@ fn glide_along(helicopter: &mut Vehicle, world: &World) {
         let step = (row - helicopter.pos.y.floor()).signum();
         let rect = helicopter.rect();
         let landed = step > 0 && supported(world, rect, helicopter.kind);
-        if landed || obstructed(world, shifted(rect, 0, step), helicopter.kind) {
+        if landed || obstructed(world, offset(rect, 0, step), helicopter.kind) {
             helicopter.pos.y = Fx::from_int(helicopter.pos.y.floor());
             helicopter.vel.y = Fx::ZERO;
             return;

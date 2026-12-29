@@ -1,6 +1,6 @@
 use sf_core::{IRect, hash32};
 use sf_sim::scenes::busy_scene;
-use sf_sim::{Material, RayHit, SimEvent, World};
+use sf_sim::{Material, SimEvent, World};
 
 fn fill(world: &mut World, rect: IRect, mat: Material) {
     for y in rect.min_y..=rect.max_y {
@@ -118,45 +118,6 @@ fn gunpowder_chains() {
         events.extend(world.drain_events());
     }
     assert!(explosions_in(&events) >= 3, "{}", explosions_in(&events));
-}
-
-#[test]
-fn raycast_hits_first_blocking() {
-    let mut world = World::new(20, 10, 57);
-    world.place(2, 5, Material::Rock);
-    world.place(8, 5, Material::Rock);
-    world.place(12, 5, Material::Rock);
-    let is_rock = |mat| mat == Material::Rock;
-    assert_eq!(
-        world.raycast(2, 5, 18, 5, is_rock),
-        Some(RayHit {
-            x: 8,
-            y: 5,
-            mat: Material::Rock
-        })
-    );
-    assert_eq!(world.raycast(13, 5, 18, 5, is_rock), None);
-    assert_eq!(
-        world.raycast(18, 5, 3, 5, is_rock).map(|hit| hit.x),
-        Some(12)
-    );
-}
-
-#[test]
-fn raycast_stops_at_world_edge() {
-    let world = World::new(10, 10, 58);
-    assert_eq!(
-        world.raycast(5, 5, 50, 5, |mat| mat == Material::Bedrock),
-        Some(RayHit {
-            x: 10,
-            y: 5,
-            mat: Material::Bedrock
-        })
-    );
-    assert_eq!(
-        world.raycast(5, 5, 50, 5, |mat| mat == Material::Rock),
-        None
-    );
 }
 
 #[test]

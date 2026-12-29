@@ -1,4 +1,13 @@
-use sf_core::IVec2;
+use sf_core::{IRect, IVec2};
+
+pub(crate) fn offset(rect: IRect, dx: i32, dy: i32) -> IRect {
+    IRect::new(
+        rect.min_x + dx,
+        rect.min_y + dy,
+        rect.max_x + dx,
+        rect.max_y + dy,
+    )
+}
 
 pub struct LineWalk {
     x: i32,
