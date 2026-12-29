@@ -3,7 +3,7 @@ use crate::layout::Rect;
 use crate::menu_plan::{EDGE, MenuMetrics};
 use crate::particles::XorShift;
 use sf_assets::Team;
-use sf_assets::skin::{Canopy, FALL_HEIGHT, FALL_WIDTH, Headgear, Outfit, Skin, Visor};
+use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
 
 pub const WIDE_ZOOM: i32 = 3;
 const ICON_SLOT: i32 = 6 + 16;
@@ -17,8 +17,6 @@ const CARD_PAD: i32 = 8;
 const SWATCH_COLUMNS: i32 = 8;
 pub const SPRITE_COLUMNS: i32 = 8;
 pub const SPRITE_ROWS: i32 = 14;
-pub const FALL_COLUMNS: i32 = FALL_WIDTH as i32;
-pub const FALL_ROWS: i32 = FALL_HEIGHT as i32;
 const OPTION_ROWS: usize = 4;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -359,7 +357,8 @@ pub fn option_captions(skin: &Skin) -> [String; OPTION_ROWS] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::ui_scale;
+    use crate::safe_layout::menu_metrics;
+    use sf_assets::skin::{FALL_HEIGHT, FALL_WIDTH};
 
     const SCREENS: [(i32, i32); 6] = [
         (844, 390),
@@ -374,18 +373,11 @@ mod tests {
         rect.x >= 0 && rect.y >= 0 && rect.x + rect.w <= screen.0 && rect.y + rect.h <= screen.1
     }
 
-    fn metrics_for(screen: (i32, i32), coarse: bool) -> MenuMetrics {
-        MenuMetrics {
-            scale: ui_scale(screen, coarse),
-            coarse,
-        }
-    }
-
     #[test]
     fn skins_editor_fits_every_screen() {
         for screen in SCREENS {
             for coarse in [false, true] {
-                let metrics = metrics_for(screen, coarse);
+                let metrics = menu_metrics(screen, coarse);
                 let layout = skin_layout(screen, metrics);
                 let targets = layout.targets();
                 for target in &targets {
@@ -412,8 +404,8 @@ mod tests {
                 assert!(layout.zoom >= 2 * metrics.scale);
                 assert_eq!(layout.rows.len(), 4);
                 assert!(
-                    FALL_COLUMNS * layout.zoom <= layout.preview.w
-                        && FALL_ROWS * layout.zoom <= layout.preview.h,
+                    FALL_WIDTH as i32 * layout.zoom <= layout.preview.w
+                        && FALL_HEIGHT as i32 * layout.zoom <= layout.preview.h,
                     "{screen:?} {coarse} {:?}",
                     layout.preview
                 );
@@ -424,7 +416,7 @@ mod tests {
     #[test]
     fn compact_editor_is_a_bar_with_a_left_preview() {
         for screen in [(844, 390), (740, 360), (667, 375)] {
-            let metrics = metrics_for(screen, true);
+            let metrics = menu_metrics(screen, true);
             let layout = skin_layout(screen, metrics);
             assert!(layout.compact, "{screen:?}");
             assert!(layout.back.x < screen.0 / 2);
@@ -439,7 +431,7 @@ mod tests {
         let font = sf_assets::Font::load();
         for screen in SCREENS {
             for coarse in [false, true] {
-                let metrics = metrics_for(screen, coarse);
+                let metrics = menu_metrics(screen, coarse);
                 let layout = skin_layout(screen, metrics);
                 for headgear in Headgear::ALL {
                     for visor in Visor::ALL {
@@ -473,7 +465,7 @@ mod tests {
     fn seat_cells_keep_label_preview_and_button_apart() {
         for screen in SCREENS {
             for coarse in [false, true] {
-                let metrics = metrics_for(screen, coarse);
+                let metrics = menu_metrics(screen, coarse);
                 let scale = metrics.scale;
                 let cell = Rect {
                     x: 10,

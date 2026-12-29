@@ -1009,17 +1009,10 @@ pub fn popup_layout(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::layout::ui_scale;
     use crate::map_preview::{fitted, shown_columns};
     use crate::menu_plan::{client_items, nearby_items};
+    use crate::safe_layout::{menu_metrics, within};
     use sf_game::MapSize;
-
-    fn metrics_of(screen: (i32, i32), coarse: bool) -> MenuMetrics {
-        MenuMetrics {
-            scale: ui_scale(screen, coarse),
-            coarse,
-        }
-    }
 
     struct Case {
         screen: (i32, i32),
@@ -1041,7 +1034,7 @@ mod tests {
                         (Some(4), 4),
                         (Some(8), 8),
                     ] {
-                        let metrics = metrics_of(screen, coarse);
+                        let metrics = menu_metrics(screen, coarse);
                         let tabs = [28, 41, 33].map(|width| width * metrics.scale);
                         let content = SetupContent {
                             tab,
@@ -1077,13 +1070,6 @@ mod tests {
                 .chain(rules.map(|rules| (&rules.list, RULE_FIELDS.len())))
                 .collect()
         }
-    }
-
-    fn within(rect: &Rect, area: &Rect) -> bool {
-        rect.x >= area.x
-            && rect.y >= area.y
-            && rect.x + rect.w <= area.x + area.w
-            && rect.y + rect.h <= area.y + area.h
     }
 
     #[test]
@@ -1184,7 +1170,7 @@ mod tests {
 
     #[test]
     fn the_wide_players_card_keeps_its_height_with_eight_seats() {
-        let metrics = metrics_of((1280, 720), false);
+        let metrics = menu_metrics((1280, 720), false);
         let card = |seats| {
             let content = SetupContent {
                 tab: SetupTab::Players,
@@ -1203,7 +1189,7 @@ mod tests {
     #[test]
     fn the_waiting_room_scrolls_through_eight_names() {
         for (screen, coarse) in TEST_SCREENS {
-            let metrics = metrics_of(screen, coarse);
+            let metrics = menu_metrics(screen, coarse);
             let plan = MenuPlan::new(screen, &metrics, &client_items(8, false));
             let list = client_names(plan, &metrics, 8);
             assert_eq!((list.visible, list.rows.len()), (4, 8), "{screen:?}");
@@ -1223,7 +1209,7 @@ mod tests {
             };
             assert!(within(&list.area, &window), "{screen:?} {:?}", list.area);
         }
-        let metrics = metrics_of((667, 375), true);
+        let metrics = menu_metrics((667, 375), true);
         let few = MenuPlan::new((667, 375), &metrics, &client_items(3, false));
         let list = client_names(few, &metrics, 3);
         assert_eq!((list.visible, list.bar), (3, None));
@@ -1255,7 +1241,7 @@ mod tests {
     #[test]
     fn the_nearby_list_shows_four_games_and_scrolls_beyond() {
         for (screen, coarse) in TEST_SCREENS {
-            let metrics = metrics_of(screen, coarse);
+            let metrics = menu_metrics(screen, coarse);
             for (places, visible) in [(0, 1), (1, 1), (8, 4)] {
                 let plan = MenuPlan::new(screen, &metrics, &nearby_items(places));
                 let list = nearby_names(plan, &metrics, places);
