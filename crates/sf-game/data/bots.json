@@ -1,0 +1,202 @@
+{
+  "version": 1,
+  "faible": {
+    "tuning": {
+      "tick_budget": 20000,
+      "destinations": 2,
+      "flood_destinations": 6,
+      "long_walks": false,
+      "sweeps": 1,
+      "top": 6,
+      "aim_noise": 10,
+      "power_noise_percent": 15,
+      "drives": false,
+      "wind_known": [
+        1,
+        2
+      ],
+      "height_sense": false,
+      "weariness_percent": 18,
+      "simple_retreat": true,
+      "forbidden": [
+        "Mine",
+        "Teleporter",
+        "Drill",
+        "Grapple",
+        "TimePill",
+        "Bubble"
+      ],
+      "weighs_knockback": false,
+      "reranks_shots": false,
+      "spreads_bouncing_aims": true,
+      "self_damage_weight": 2,
+      "kill_bonus": 50,
+      "crate_plan_bonus": 15,
+      "crate_rank_bonus": 30,
+      "approach_danger_weight": 2,
+      "solid_shot_score": 12,
+      "unsafe_stay_penalty": 100,
+      "spotted_stay_penalty": 15,
+      "lava_push_bonus": 25
+    }
+  },
+  "moyen": {
+    "tuning": {
+      "tick_budget": 60000,
+      "destinations": 5,
+      "flood_destinations": 6,
+      "long_walks": true,
+      "sweeps": 2,
+      "top": 3,
+      "aim_noise": 3,
+      "power_noise_percent": 0,
+      "drives": true,
+      "wind_known": [
+        1,
+        1
+      ],
+      "height_sense": false,
+      "weariness_percent": 18,
+      "simple_retreat": false,
+      "forbidden": [],
+      "weighs_knockback": false,
+      "reranks_shots": false,
+      "spreads_bouncing_aims": true,
+      "self_damage_weight": 2,
+      "kill_bonus": 50,
+      "crate_plan_bonus": 15,
+      "crate_rank_bonus": 30,
+      "approach_danger_weight": 2,
+      "solid_shot_score": 12,
+      "unsafe_stay_penalty": 100,
+      "spotted_stay_penalty": 15,
+      "lava_push_bonus": 25
+    }
+  },
+  "fort": {
+    "tuning": {
+      "tick_budget": 150000,
+      "destinations": 16,
+      "flood_destinations": 6,
+      "long_walks": true,
+      "sweeps": 4,
+      "top": 1,
+      "aim_noise": 0,
+      "power_noise_percent": 0,
+      "drives": true,
+      "wind_known": [
+        1,
+        1
+      ],
+      "height_sense": true,
+      "weariness_percent": 9,
+      "simple_retreat": false,
+      "forbidden": [],
+      "weighs_knockback": true,
+      "reranks_shots": true,
+      "spreads_bouncing_aims": false,
+      "self_damage_weight": 2,
+      "kill_bonus": 50,
+      "crate_plan_bonus": 15,
+      "crate_rank_bonus": 30,
+      "approach_danger_weight": 2,
+      "solid_shot_score": 12,
+      "unsafe_stay_penalty": 100,
+      "spotted_stay_penalty": 15,
+      "lava_push_bonus": 25
+    }
+  },
+  "personalities": {
+    "fonceur": {
+      "traits": {
+        "low_health_percent": 10,
+        "engage_gap": 60,
+        "danger_percent": 60,
+        "whim_percent": 15,
+        "patience": 1,
+        "grudge_percent": 20,
+        "cover": 0
+      },
+      "tastes": {
+        "Rifle": 130,
+        "Dynamite": 140,
+        "RockWall": 60,
+        "Fist": 140,
+        "Grapple": 140,
+        "Clone": 140
+      }
+    },
+    "prudent": {
+      "traits": {
+        "low_health_percent": 45,
+        "engage_gap": 170,
+        "danger_percent": 150,
+        "whim_percent": 10,
+        "patience": 5,
+        "grudge_percent": 10,
+        "cover": 20
+      },
+      "tastes": {
+        "Dynamite": 60,
+        "Drill": 130,
+        "Teleporter": 130,
+        "Mine": 150,
+        "RockWall": 150,
+        "Fist": 60,
+        "XRay": 120
+      }
+    },
+    "artilleur": {
+      "traits": {
+        "low_health_percent": 25,
+        "engage_gap": 120,
+        "danger_percent": 100,
+        "whim_percent": 10,
+        "patience": 3,
+        "grudge_percent": 10,
+        "cover": 0
+      },
+      "tastes": {
+        "Rocket": 115,
+        "Grenade": 125,
+        "Airstrike": 130,
+        "Fist": 80,
+        "AtomicBomb": 130,
+        "FragGrenade": 130
+      }
+    },
+    "farceur": {
+      "traits": {
+        "low_health_percent": 25,
+        "engage_gap": 110,
+        "danger_percent": 90,
+        "whim_percent": 60,
+        "patience": 2,
+        "grudge_percent": 10,
+        "cover": 0
+      },
+      "tastes": {
+        "Rocket": 80,
+        "SandBomb": 160,
+        "WaterBomb": 160,
+        "LavaCocktail": 150,
+        "AcidFlask": 150,
+        "Mine": 150,
+        "Grapple": 160,
+        "Clone": 160
+      }
+    },
+    "rancunier": {
+      "traits": {
+        "low_health_percent": 20,
+        "engage_gap": 110,
+        "danger_percent": 90,
+        "whim_percent": 15,
+        "patience": 4,
+        "grudge_percent": 60,
+        "cover": 0
+      },
+      "tastes": {}
+    }
+  }
+}

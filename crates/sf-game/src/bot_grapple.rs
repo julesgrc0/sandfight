@@ -46,7 +46,7 @@ impl Planner<'_> {
             return None;
         }
         let stay_danger = self.stay_danger - self.env.comfort_danger(&self.shooter);
-        let usual = self.level.allows(weapon)
+        let usual = self.tuning().allows(weapon)
             && (self.stuck
                 || self.advancing
                 || self.trapped()
