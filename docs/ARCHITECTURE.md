@@ -10,8 +10,8 @@ Une flèche va d'une crate vers celle dont elle dépend (d'après les `Cargo.tom
 flowchart LR
     sim[sf-sim] --> core[sf-core] & profile[sf-profile]
     game[sf-game] --> sim & core & profile
-    session[sf-session] --> game & net[sf-net] & profile
-    signal[sf-signal] --> net
+    session[sf-session] --> game & sim & core & net[sf-net] & profile
+    signal[sf-signal]
     bluetooth[sf-bluetooth] --> net
     app[sf-app] --> session & game & sim & core & profile & assets[sf-assets]
     app -->|"natif, mobile, web"| net
@@ -341,7 +341,7 @@ sequenceDiagram
     S->>C: ANSWER
     C->>H: Hello (version, nom, apparence)
     H->>C: Welcome ou Reject, LobbyState, MatchStart
-    loop 20 fois par seconde
+    loop toutes les 45 ms
         C->>H: Report (accusé, battements, somme)
         H->>C: Report
     end
@@ -349,10 +349,10 @@ sequenceDiagram
 ```
 
 - `PROTOCOL_VERSION` vaut 16 (premier champ de `Hello`), refusée si différente ; une nouvelle variante de `Message` s'ajoute à la fin.
-- Deux canaux : fiable (id 0, fragments de 16 Kio, LZ4) pour salon et réparations ; rapide (id 1, sans ordre) pour le journal.
+- Deux canaux : fiable (id 0, fragments de 16 000 octets, LZ4) pour salon et réparations ; rapide (id 1, sans ordre) pour le journal.
 - L'hôte reprend l'écriture si celui qui écrit est muet 2 s ou en retard de 900 ticks, et ne la rend pas avant 10 s ; un client sans nouvelle de l'hôte 15 s quitte.
 - Pair muet 900 ms : un seul petit message toutes les 150 ms, car SCTP réduit la fenêtre à un paquet et bloquerait la reprise jusqu'à 15 s.
-- Réparation : somme toutes les 60 ticks ; écart, conflit ou 900 battements de retard donnent un `Resync` (différence avec la carte de la manche).
+- Réparation : somme toutes les 60 ticks ; somme fausse, conflit ou retard au-delà du journal gardé donnent un `Resync`, un par seconde et par joueur.
 
 ### Réseau d'essai
 
@@ -383,6 +383,8 @@ flowchart LR
 ```
 
 - Un trait passe par `draw_segment` (`gfx.rs`) pour rester dans un seul lot ; un mélange additif ne s'ouvre que pour une lumière.
+- Ombre des grottes (`shade.rs`, `ShadeField`) : opacité en `SHADE_LEVELS` paliers selon la distance au ciel ouvert, un mur plein arrête la propagation.
+- Un changement repeint son rectangle élargi de `SHADE_FADE` (`with_shade_reach`) ; le résultat égale un repeint complet (`partial_repaints_match_a_full_paint`).
 - Web et mobile : `sharp_shader.rs` remplace le shader `mediump` de raylib par un `highp` (texel exact) ; finir un mode shader par `apply()`.
 
 ## Thèmes du jour
@@ -442,6 +444,6 @@ stateDiagram-v2
 Les deux applications exécutent `sf_app::run` via `sf-mobile` ; ce qui dépend du système est dans `crates/sf-app/src/platform/` (règles pures testées sur l'hôte).
 
 - iOS : sans projet Xcode ; `xtask` télécharge SDL3 (version et SHA-256 fixés), compile les sources C de raylib avec `xcrun clang` et assemble l'ipa.
-- En arrière-plan la boucle et le son s'arrêtent : l'hôte suspend la partie pour tous, un invité muet 15 s quitte.
+- En arrière-plan la boucle et le son s'arrêtent : l'hôte suspend la partie pour tous, un invité qui n'entend plus l'hôte 15 s quitte.
 - Android coupe la boucle à la perte du focus, le son à la pause ; iOS ignore une simple inactivité (centre de contrôle).
 - Limites : raylib ne recrée pas le contexte GL perdu sur Android ; iOS non signé ; aucun essai sur appareil réel.
