@@ -2912,6 +2912,7 @@ dependencies = [
  "objc2-foundation",
  "png",
  "postcard",
+ "proptest",
  "raylib",
  "raylib-sys",
  "sdl3-sys",
@@ -2963,6 +2964,22 @@ version = "0.1.0"
 dependencies = [
  "proptest",
  "serde",
+]
+
+[[package]]
+name = "sf-fuzz"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde_json",
+ "sf-core",
+ "sf-game",
+ "sf-net",
+ "sf-session",
+ "sf-signal",
+ "sf-sim",
+ "tokio",
+ "tokio-tungstenite",
 ]
 
 [[package]]
