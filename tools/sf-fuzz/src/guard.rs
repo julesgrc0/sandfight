@@ -15,12 +15,11 @@ pub struct Counting;
 
 fn admit(growth: usize) {
     let live = LIVE.fetch_add(growth as isize, Ordering::Relaxed) + growth as isize;
-    if ARMED.load(Ordering::Relaxed) && live - BASE.load(Ordering::Relaxed) > MEMORY_LIMIT as isize
-    {
-        if !TRIPPED.swap(true, Ordering::Relaxed) {
-            loop {
-                std::thread::sleep(Duration::from_secs(3600));
-            }
+    let exceeded = ARMED.load(Ordering::Relaxed)
+        && live - BASE.load(Ordering::Relaxed) > MEMORY_LIMIT as isize;
+    if exceeded && !TRIPPED.swap(true, Ordering::Relaxed) {
+        loop {
+            std::thread::sleep(Duration::from_secs(3600));
         }
     }
 }
