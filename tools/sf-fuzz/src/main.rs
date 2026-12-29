@@ -57,19 +57,19 @@ fn output_root() -> PathBuf {
     target.join("fuzz")
 }
 
-fn save_failure(name: &str, input: &[u8]) -> PathBuf {
+fn save_failure(name: &str, input: &[u8]) -> Result<PathBuf, String> {
     let folder = output_root().join(name);
     let path = folder.join(format!("{:016x}.bin", fingerprint(input)));
-    if std::fs::create_dir_all(&folder).is_ok() {
-        let _ = std::fs::write(&path, input);
-    }
-    path
+    std::fs::create_dir_all(&folder)
+        .and_then(|()| std::fs::write(&path, input))
+        .map_err(|error| format!("{} : {error}", path.display()))?;
+    Ok(path)
 }
 
 fn print_report(report: &Report, seed: u64) {
     let seconds = report.elapsed.as_secs_f64().max(0.001);
     println!(
-        "{} : {} essais, {:.0}/s, corpus {}, {} issues, {} echec(s)",
+        "{} : {} essais, {:.0}/s, corpus {}, {} issues, {} échec(s)",
         report.name,
         report.trials,
         report.trials as f64 / seconds,
@@ -78,12 +78,14 @@ fn print_report(report: &Report, seed: u64) {
         report.failures.len()
     );
     for failure in &report.failures {
-        let path = save_failure(report.name, &failure.input);
+        let saved = match save_failure(report.name, &failure.input) {
+            Ok(path) => format!("-> {}", path.display()),
+            Err(error) => format!("entrée non enregistrée ({error})"),
+        };
         println!(
-            "  ECHEC graine {seed} : {} ({} octets) -> {}",
+            "  ÉCHEC graine {seed} : {} ({} octets) {saved}",
             failure.fault,
-            failure.input.len(),
-            path.display()
+            failure.input.len()
         );
     }
 }
@@ -98,12 +100,12 @@ fn replay_file(all: &[Target], arguments: &Arguments, path: &PathBuf) -> Result<
             .file_name()
             .map(|folder| folder.to_string_lossy().into_owned())
     });
-    let name = name.ok_or("cible inconnue : precisez --target")?;
+    let name = name.ok_or("cible inconnue : précisez --target")?;
     let target = find_target(all, &name).ok_or_else(|| format!("cible inconnue : {name}"))?;
     let input = std::fs::read(path).map_err(|error| format!("lecture impossible : {error}"))?;
     match replay(target, &input, TRIAL_LIMIT) {
         None => {
-            println!("{name} : l'entree passe");
+            println!("{name} : l'entrée passe");
             Ok(true)
         }
         Some(fault) => {

@@ -138,8 +138,7 @@ fn trial(worker: &Worker, input: &[u8], limit: Duration) -> Trial {
             });
         }
         match worker.receive.recv_timeout(POLL) {
-            Ok(Reply::Done(outcome)) if started.elapsed() > limit => {
-                let _ = outcome;
+            Ok(Reply::Done(_)) if started.elapsed() > limit => {
                 break Trial::Fault(Fault::Timeout);
             }
             Ok(Reply::Done(outcome)) => break Trial::Done(outcome),
@@ -164,9 +163,10 @@ fn trial(worker: &Worker, input: &[u8], limit: Duration) -> Trial {
     result
 }
 
-fn same_location(first: &Fault, second: &Fault) -> bool {
+fn same_fault(first: &Fault, second: &Fault) -> bool {
     match (first, second) {
         (Fault::Panic { location: a, .. }, Fault::Panic { location: b, .. }) => a == b,
+        (Fault::Timeout, Fault::Timeout) | (Fault::Memory, Fault::Memory) => true,
         _ => false,
     }
 }
@@ -182,7 +182,7 @@ fn shrink(worker: &Worker, input: &[u8], fault: &Fault, limit: Duration) -> Vec<
             let mut candidate = best[..at].to_vec();
             candidate.extend_from_slice(&best[(at + chunk).min(best.len())..]);
             match trial(worker, &candidate, limit) {
-                Trial::Fault(found) if same_location(&found, fault) => best = candidate,
+                Trial::Fault(found) if same_fault(&found, fault) => best = candidate,
                 _ => at += chunk,
             }
         }
@@ -232,7 +232,7 @@ pub fn run_target(target: &Target, config: &Config) -> Report {
                 let fatal = !matches!(fault, Fault::Panic { .. });
                 let known = failures
                     .iter()
-                    .any(|found| same_location(&found.fault, &fault));
+                    .any(|found| same_fault(&found.fault, &fault));
                 if !known {
                     let input = if fatal {
                         input
@@ -345,6 +345,20 @@ mod tests {
         let failure = report.failures.first().expect("timeout found");
         assert_eq!(failure.fault, Fault::Timeout);
         assert_eq!(failure.input.first(), Some(&0x80));
+    }
+
+    #[test]
+    fn faults_of_the_same_kind_are_the_same_fault() {
+        let panic = |location: &str| Fault::Panic {
+            location: location.to_string(),
+            message: String::new(),
+        };
+        assert!(same_fault(&Fault::Timeout, &Fault::Timeout));
+        assert!(same_fault(&Fault::Memory, &Fault::Memory));
+        assert!(!same_fault(&Fault::Timeout, &Fault::Memory));
+        assert!(same_fault(&panic("a.rs:1"), &panic("a.rs:1")));
+        assert!(!same_fault(&panic("a.rs:1"), &panic("a.rs:2")));
+        assert!(!same_fault(&panic("a.rs:1"), &Fault::Timeout));
     }
 
     #[test]

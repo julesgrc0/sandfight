@@ -160,7 +160,7 @@ async fn probe(harness: &Harness, slot: &mut Option<Socket>) -> Result<(), Strin
         let (mut socket, _) = timeout(HEALTHY_WAIT, connect_async(url(harness.address, "sain")))
             .await
             .map_err(|_| "connexion trop lente".to_string())?
-            .map_err(|error| format!("connexion refusee : {error}"))?;
+            .map_err(|error| format!("connexion refusée : {error}"))?;
         let opened = timeout(HEALTHY_WAIT, socket.next()).await;
         if !matches!(opened, Ok(Some(Ok(_)))) {
             return Err(format!("pas de OPEN : {opened:?}"));
@@ -171,10 +171,10 @@ async fn probe(harness: &Harness, slot: &mut Option<Socket>) -> Result<(), Strin
     timeout(HEALTHY_WAIT, socket.send(Message::text(PROBE)))
         .await
         .map_err(|_| "envoi trop lent".to_string())?
-        .map_err(|error| format!("envoi refuse : {error}"))?;
+        .map_err(|error| format!("envoi refusé : {error}"))?;
     match timeout(HEALTHY_WAIT, socket.next()).await {
         Ok(Some(Ok(Message::Text(text)))) if text.contains("CANDIDATE") => Ok(()),
-        other => Err(format!("reponse inattendue : {other:?}")),
+        other => Err(format!("réponse inattendue : {other:?}")),
     }
 }
 
