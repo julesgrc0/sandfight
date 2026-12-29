@@ -74,17 +74,20 @@ jobs:
           timeout 60 sh -c 'until curl -sf -o /dev/null http://localhost:4173/play; do sleep 1; done'
           bun run test:e2e > "$RUNNER_TEMP/leave.log" 2>&1 &
           leave=$!
+          bun run test:audio > "$RUNNER_TEMP/audio.log" 2>&1 &
+          audio=$!
           bun run test:stage --parallel > "$RUNNER_TEMP/stage.log" 2>&1 &
           stage=$!
           nice -n 19 bun run test:draws > "$RUNNER_TEMP/draws.log" 2>&1 &
           draws=$!
           status=0
           wait "$leave" || status=1
+          wait "$audio" || status=1
           wait "$stage" || status=1
           bun run test:online > "$RUNNER_TEMP/online.log" 2>&1 || status=1
           bun run test:bluetooth > "$RUNNER_TEMP/bluetooth.log" 2>&1 || status=1
           wait "$draws" || status=1
-          for log in leave stage online bluetooth draws; do
+          for log in leave audio stage online bluetooth draws; do
             echo "::group::$log"
             cat "$RUNNER_TEMP/$log.log"
             echo "::endgroup::"
