@@ -373,6 +373,9 @@ addToLibrary({
   sf_pointer_coarse__sig: 'i',
   sf_pointer_coarse: () => (window.matchMedia('(pointer: coarse)').matches ? 1 : 0),
 
+  sf_online__sig: 'i',
+  sf_online: () => (navigator.onLine ? 1 : 0),
+
   sf_user_gestured__sig: 'i',
   sf_user_gestured: () => (!navigator.userActivation || navigator.userActivation.hasBeenActive ? 1 : 0),
 
@@ -657,6 +660,276 @@ addToLibrary({
       return length + 1;
     }
     stringToUTF8(text, buffer, length + 1);
+    return length;
+  },
+
+  $SFRADIO: {
+    service: '5af1d000-7c2e-4b6a-9d3e-2f0c8a51b601',
+    seat: '5af1d002-7c2e-4b6a-9d3e-2f0c8a51b601',
+    up: '5af1d003-7c2e-4b6a-9d3e-2f0c8a51b601',
+    down: [
+      '5af1d010-7c2e-4b6a-9d3e-2f0c8a51b601',
+      '5af1d011-7c2e-4b6a-9d3e-2f0c8a51b601',
+      '5af1d012-7c2e-4b6a-9d3e-2f0c8a51b601',
+    ],
+    noSeat: 255,
+    room: 512,
+    connectPatienceMs: 12000,
+    retryMs: 600,
+    retries: 2,
+    queueLimit: 64,
+    flushPatienceMs: 500,
+    lastWritesMs: 100,
+    kinds: { opened: 2, frame: 3, full: 4, closed: 5 },
+    commands: { connect: 4, send: 5, close: 6 },
+    watched: false,
+    available: -1,
+    choice: 0,
+    round: 0,
+    device: null,
+    current: null,
+    ending: null,
+    events: [],
+    sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+    watch: () => {
+      if (SFRADIO.watched) {
+        return;
+      }
+      SFRADIO.watched = true;
+      const radio = navigator.bluetooth;
+      if (!radio) {
+        SFRADIO.available = 0;
+        return;
+      }
+      const answer = (value) => (SFRADIO.available = value ? 1 : 0);
+      try {
+        radio.getAvailability().then(answer, () => answer(false));
+        radio.addEventListener('availabilitychanged', (event) => answer(event.value));
+      } catch (error) {
+        answer(false);
+      }
+    },
+    push: (kind, link, extra) => {
+      const body = extra || [];
+      const record = new Uint8Array(9 + body.length);
+      const view = new DataView(record.buffer);
+      view.setUint32(0, 5 + body.length, true);
+      record[4] = kind;
+      view.setUint32(5, link, true);
+      record.set(body, 9);
+      SFRADIO.events.push(record);
+    },
+    short: (value) => [value & 255, value >> 8],
+    connect: (link) => {
+      SFRADIO.leave();
+      if (!SFRADIO.device) {
+        SFRADIO.push(SFRADIO.kinds.closed, link);
+        return;
+      }
+      const session = {
+        link,
+        device: SFRADIO.device,
+        alive: true,
+        ready: false,
+        queue: [],
+        pumping: null,
+        up: null,
+        down: null,
+        timer: 0,
+        lost: null,
+        heard: null,
+      };
+      SFRADIO.current = session;
+      (SFRADIO.ending || Promise.resolve()).then(() => SFRADIO.open(session));
+    },
+    open: (session) => {
+      if (!session.alive) {
+        return;
+      }
+      session.lost = () => SFRADIO.end(session, SFRADIO.kinds.closed);
+      session.timer = setTimeout(session.lost, SFRADIO.connectPatienceMs);
+      SFRADIO.join(session).catch(session.lost);
+    },
+    join: async (session) => {
+      const alive = (value) => {
+        if (!session.alive) {
+          throw new Error('abandon');
+        }
+        return value;
+      };
+      const gatt = session.device.gatt;
+      let server = null;
+      for (let attempt = 0; !server; attempt += 1) {
+        try {
+          server = await gatt.connect();
+        } catch (error) {
+          if (attempt >= SFRADIO.retries) {
+            throw error;
+          }
+          await SFRADIO.sleep(SFRADIO.retryMs);
+        }
+        alive();
+      }
+      session.device.addEventListener('gattserverdisconnected', session.lost);
+      const service = alive(await server.getPrimaryService(SFRADIO.service));
+      const place = alive(await service.getCharacteristic(SFRADIO.seat));
+      const seat = alive(await place.readValue()).getUint8(0);
+      if (seat === SFRADIO.noSeat) {
+        SFRADIO.end(session, SFRADIO.kinds.full);
+        return;
+      }
+      const up = alive(await service.getCharacteristic(SFRADIO.up));
+      const down = alive(await service.getCharacteristic(SFRADIO.down[seat]));
+      session.heard = () => {
+        const value = down.value;
+        if (!session.alive || !value) {
+          return;
+        }
+        const frame = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+        const body = new Uint8Array(2 + frame.length);
+        body.set(SFRADIO.short(frame.length));
+        body.set(frame, 2);
+        SFRADIO.push(SFRADIO.kinds.frame, session.link, body);
+      };
+      session.down = down;
+      down.addEventListener('characteristicvaluechanged', session.heard);
+      alive(await down.startNotifications());
+      clearTimeout(session.timer);
+      session.up = up;
+      session.ready = true;
+      SFRADIO.push(SFRADIO.kinds.opened, session.link, SFRADIO.short(SFRADIO.room));
+    },
+    drop: (session) => {
+      session.alive = false;
+      session.queue.length = 0;
+      clearTimeout(session.timer);
+      session.device.removeEventListener('gattserverdisconnected', session.lost);
+      if (session.down) {
+        session.down.removeEventListener('characteristicvaluechanged', session.heard);
+      }
+      session.device.gatt.disconnect();
+    },
+    end: (session, kind) => {
+      if (!session.alive || SFRADIO.current !== session) {
+        return;
+      }
+      SFRADIO.current = null;
+      SFRADIO.drop(session);
+      SFRADIO.push(kind, session.link);
+    },
+    leave: () => {
+      const session = SFRADIO.current;
+      if (!session) {
+        return;
+      }
+      SFRADIO.current = null;
+      session.alive = false;
+      clearTimeout(session.timer);
+      if (!session.ready) {
+        SFRADIO.drop(session);
+        return;
+      }
+      const flushed = Promise.race([session.pumping, SFRADIO.sleep(SFRADIO.flushPatienceMs)]);
+      SFRADIO.ending = flushed.then(() => SFRADIO.sleep(SFRADIO.lastWritesMs)).then(() => SFRADIO.drop(session));
+    },
+    send: (link, frame) => {
+      const session = SFRADIO.current;
+      if (!session || session.link !== link || !session.ready || session.queue.length >= SFRADIO.queueLimit) {
+        return;
+      }
+      session.queue.push(frame);
+      if (!session.pumping) {
+        session.pumping = SFRADIO.pump(session);
+      }
+    },
+    pump: async (session) => {
+      await null;
+      while (session.queue.length) {
+        try {
+          await session.up.writeValueWithoutResponse(session.queue.shift());
+        } catch (error) {
+          continue;
+        }
+      }
+      session.pumping = null;
+    },
+    execute: (bytes) => {
+      const view = new DataView(bytes.buffer);
+      let start = 0;
+      while (start + 4 <= bytes.length) {
+        const body = start + 4;
+        const kind = bytes[body];
+        const link = body + 5 <= bytes.length ? view.getUint32(body + 1, true) : 0;
+        if (kind === SFRADIO.commands.connect) {
+          SFRADIO.connect(link);
+        } else if (kind === SFRADIO.commands.send) {
+          SFRADIO.send(link, bytes.slice(body + 7, body + 7 + view.getUint16(body + 5, true)));
+        } else if (kind === SFRADIO.commands.close && SFRADIO.current && SFRADIO.current.link === link) {
+          SFRADIO.leave();
+        }
+        start = body + view.getUint32(start, true);
+      }
+    },
+  },
+
+  sf_radio_available__deps: ['$SFRADIO'],
+  sf_radio_available__sig: 'i',
+  sf_radio_available: () => {
+    SFRADIO.watch();
+    return SFRADIO.available;
+  },
+
+  sf_radio_pick__deps: ['$SFRADIO'],
+  sf_radio_pick__sig: 'v',
+  sf_radio_pick: () => {
+    const round = ++SFRADIO.round;
+    const settle = (choice, device) => {
+      if (round !== SFRADIO.round) {
+        return;
+      }
+      SFRADIO.choice = choice;
+      if (device) {
+        SFRADIO.device = device;
+      }
+    };
+    const refused = (error) => settle(error && error.name === 'NotFoundError' ? 3 : 4);
+    SFRADIO.choice = 1;
+    try {
+      navigator.bluetooth
+        .requestDevice({ filters: [{ services: [SFRADIO.service] }] })
+        .then((device) => settle(2, device), refused);
+    } catch (error) {
+      refused(error);
+    }
+  },
+
+  sf_radio_picked__deps: ['$SFRADIO'],
+  sf_radio_picked__sig: 'i',
+  sf_radio_picked: () => {
+    const choice = SFRADIO.choice;
+    if (choice > 1) {
+      SFRADIO.choice = 0;
+    }
+    return choice;
+  },
+
+  sf_radio_execute__deps: ['$SFRADIO'],
+  sf_radio_execute__sig: 'vpi',
+  sf_radio_execute: (data, length) => SFRADIO.execute(HEAPU8.slice(data, data + length)),
+
+  sf_radio_poll__deps: ['$SFRADIO'],
+  sf_radio_poll__sig: 'ipi',
+  sf_radio_poll: (buffer, capacity) => {
+    const length = SFRADIO.events.reduce((total, record) => total + record.length, 0);
+    if (length > capacity) {
+      return length;
+    }
+    let offset = buffer;
+    for (const record of SFRADIO.events) {
+      HEAPU8.set(record, offset);
+      offset += record.length;
+    }
+    SFRADIO.events.length = 0;
     return length;
   },
 

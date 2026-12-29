@@ -1,3 +1,4 @@
+use crate::access::{Access, AccessWatch};
 use crate::aim_guide::{AimGuideCache, PowerMarks, WallPreviewCache, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
 use crate::audio::SoundBank;
@@ -69,9 +70,12 @@ use crate::menu_plan::MenuMetrics;
 use crate::mission_framing::chip_size;
 use crate::mission_layout::hatch_chip;
 use crate::nav::{Dir, NavInput};
+use crate::nearby;
+#[cfg(not(target_os = "emscripten"))]
+use crate::nearby::NearbyBrowser;
 use crate::net_backend::{self, AppTransport};
 use crate::online::{
-    OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows, lobby_skins,
+    Invite, OnlineMatch, OnlinePhase, connect_hint_due, join_form_state, lobby_rows, lobby_skins,
     paste_invitation, paste_offered,
 };
 use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
@@ -88,8 +92,8 @@ use crate::scene_view::{draw_bridge, draw_decor, dust_palette};
 use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::SceneryView;
 use crate::screens::{
-    DEV_ITEMS, MenuItem, ONLINE_ITEMS, PLAY_ITEMS, Screen, ScreenEvent, SkinTarget, menu_items,
-    next_screen, resume_event,
+    DEV_ITEMS, MenuItem, Screen, ScreenEvent, SkinTarget, menu_items, next_screen, online_items,
+    play_focus, play_items, resume_event,
 };
 use crate::season_view::{BANNER_SECONDS, draw_banner};
 use crate::settings::{self, Settings};
@@ -109,7 +113,7 @@ use crate::sprite_atlas::{Sprite, SpriteAtlas};
 use crate::sprites::UnitTracker;
 use crate::stage_camera::StageMode;
 use crate::stats::{Census, FrameStats, battle_lines, frame_bars};
-use crate::text_bridge::{NativeField, encode_fields, merge};
+use crate::text_bridge::{encode_fields, form_fields, merge_fields};
 use crate::theme::theme;
 use crate::time_shader::{TimeFrame, TimeScreen, time_look};
 use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overlay, visible_from};
@@ -120,13 +124,17 @@ use crate::tutorial_layout::TutorialTab;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, JoinFormAction, JoinFormView,
     LobbyView, MarkView, MenuButton, ResultCard, SettingsAction, SettingsView, SetupView,
-    SkinAction, SkinView, UiResources, overlay_lines,
+    SkinAction, SkinView, TextEntry, UiResources, overlay_lines,
 };
+#[cfg(not(target_os = "emscripten"))]
+use crate::ui::{NearbyListAction, NearbyListView};
 use crate::vehicle_view::damage_anchor;
 use crate::vehicle_view::shell_blast;
 use crate::volume::Volume;
 use crate::waiting_view::draw_waiting;
 use crate::weather::{Weather, WeatherKind};
+#[cfg(target_os = "emscripten")]
+use crate::web::Picked;
 use crate::widget_style::Emphasis;
 use crate::zoom_sensitivity::{ZoomAccumulator, zoom_amount};
 use raylib::prelude::*;
@@ -145,6 +153,7 @@ use sf_net::SignalingServer;
 use sf_profile::{Name, Recording};
 use sf_sim::{Material, World};
 
+const NO_BLUETOOTH: &str = "Bluetooth indisponible";
 const WINDOW_SIZE: (i32, i32) = (1280, 720);
 const SEED: u64 = 1;
 const STATS_HEIGHT: i32 = 76;
@@ -643,6 +652,8 @@ pub struct App {
     join_name: String,
     join_editing: Option<usize>,
     room: Option<Room>,
+    #[cfg(not(target_os = "emscripten"))]
+    browser: Option<NearbyBrowser>,
     link_question: Option<sf_net::JoinLink>,
     native_focus: Option<usize>,
     native_fields: Option<String>,
@@ -669,6 +680,10 @@ pub struct App {
     pad_state: PadState,
     pad_frame: PadFrame,
     nav_screen: Option<std::mem::Discriminant<Screen>>,
+    access_watch: AccessWatch,
+    online_access: Access,
+    #[cfg(target_os = "emscripten")]
+    picking: bool,
     touch: TouchRuntime,
     keyboard: KeyboardPresence,
     zoom_wheel: ZoomAccumulator,
@@ -770,6 +785,8 @@ impl App {
             join_name: player_name_buffer(),
             join_editing: None,
             room: None,
+            #[cfg(not(target_os = "emscripten"))]
+            browser: None,
             link_question: None,
             native_focus: None,
             native_fields: None,
@@ -795,6 +812,10 @@ impl App {
             pad_state: PadState::default(),
             pad_frame: PadFrame::default(),
             nav_screen: None,
+            access_watch: AccessWatch::new(),
+            online_access: Access::Internet,
+            #[cfg(target_os = "emscripten")]
+            picking: false,
             touch: TouchRuntime::new(coarse),
             keyboard: KeyboardPresence::default(),
             zoom_wheel: ZoomAccumulator::default(),
@@ -963,7 +984,13 @@ impl App {
         }
         if let Some(next) = next_screen(&self.screen, &event) {
             if next != self.screen {
+                if next == Screen::OnlineMenu || self.screen == Screen::OnlineMenu {
+                    self.join_editing = None;
+                }
                 self.restart_screen_clock();
+                if next == Screen::PlayMenu {
+                    self.access_watch.refresh(self.now_ms());
+                }
             }
             self.screen = next;
         }
@@ -987,7 +1014,11 @@ impl App {
             Screen::Build if starting_online => self.start_online_match(),
             Screen::HostLobby if opening_host => self.open_host_lobby(),
             Screen::JoinForm => self.join_editing = None,
-            Screen::Failed(_) => self.close_simulated_room(),
+            Screen::NearbyList => self.open_nearby_list(),
+            Screen::Failed(_) => {
+                self.close_simulated_room();
+                self.close_nearby_list();
+            }
             Screen::DevSprites if DEV_TOOLS => self.dev.open(&self.source),
             Screen::DevSounds if DEV_TOOLS => self.dev.open_sounds(),
             Screen::DevChat if DEV_TOOLS => self.dev.open_chat(),
@@ -1017,6 +1048,7 @@ impl App {
 
     fn leave_online(&mut self) {
         self.close_simulated_room();
+        self.close_nearby_list();
         self.room = None;
         if let Some(mut online) = self.online.take() {
             online.leave();
@@ -1027,12 +1059,16 @@ impl App {
     }
 
     fn open_host_lobby(&mut self) {
+        if self.online_access == Access::Bluetooth {
+            self.open_nearby_lobby();
+            return;
+        }
         let code = net_backend::new_room_code();
         let server = net_backend::default_server();
         self.room = Some((code.clone(), server.clone()));
         let transport = net_backend::host_transport(code.clone(), server);
         let seed = self.open_setup_page(SetupTab::Players);
-        let name = join_form_state("", &self.join_name).name;
+        let name = self.player_name();
         self.online = Some(OnlineMatch::host(
             transport,
             self.setup.settings.clone(),
@@ -1041,6 +1077,197 @@ impl App {
             code,
             self.settings.skins.online,
         ));
+    }
+
+    fn player_name(&self) -> String {
+        join_form_state("", &self.join_name).name
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn open_nearby_lobby(&mut self) {
+        let Some(radio) = nearby::new_radio() else {
+            self.dispatch(ScreenEvent::Failed(NO_BLUETOOTH.to_string()));
+            return;
+        };
+        let name = self.player_name();
+        let transport = net_backend::nearby_host_transport(radio, &name);
+        let seed = self.open_setup_page(SetupTab::Players);
+        self.online = Some(OnlineMatch::host_nearby(
+            transport,
+            self.setup.settings.clone(),
+            &name,
+            seed,
+            self.settings.skins.online,
+        ));
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn open_nearby_list(&mut self) {
+        if self.browser.is_some() {
+            return;
+        }
+        let Some(radio) = nearby::new_radio() else {
+            self.dispatch(ScreenEvent::Failed(NO_BLUETOOTH.to_string()));
+            return;
+        };
+        self.browser = Some(NearbyBrowser::new(radio));
+        self.setup_scroll.reset();
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn close_nearby_list(&mut self) {
+        self.browser = None;
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn join_nearby(&mut self, place: &str) {
+        let Some(browser) = self.browser.take() else {
+            return;
+        };
+        self.enter_nearby(browser.into_radio(), place);
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn join_nearby(&mut self, place: &str) {
+        match nearby::new_radio() {
+            Some(radio) => self.enter_nearby(radio, place),
+            None => self.dispatch(ScreenEvent::PickFailed(NO_BLUETOOTH.to_string())),
+        }
+    }
+
+    fn enter_nearby(&mut self, radio: nearby::AppRadio, place: &str) {
+        let transport = net_backend::nearby_join_transport(radio, place);
+        self.online = Some(OnlineMatch::join_nearby(
+            transport,
+            &self.player_name(),
+            self.settings.skins.online,
+        ));
+        self.join_started_ms = self.now_ms();
+        self.setup_scroll.reset();
+        self.dispatch(ScreenEvent::JoinOnline);
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn frame_nearby_list(&mut self) {
+        let Some(browser) = self.browser.as_mut() else {
+            self.blank_frame();
+            self.dispatch(ScreenEvent::Back);
+            return;
+        };
+        let before = browser.poll();
+        if let Some(reason) = browser.failure() {
+            let reason = reason.to_string();
+            self.blank_frame();
+            self.dispatch(ScreenEvent::Failed(reason));
+            return;
+        }
+        let places = browser.places().to_vec();
+        if let Some(before) = before
+            && self.ui.nav_visible()
+        {
+            let (first_row, focus) = nearby::follow_place(
+                &before,
+                &places,
+                self.setup_scroll.first_row,
+                self.ui.nav_focus(),
+            );
+            self.setup_scroll.first_row = first_row;
+            self.ui.refocus(focus);
+        }
+        let escape = self.escape_pressed;
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let list = self.ui.nearby_name_list(screen, scale, places.len());
+        let dragged = self.scroll_frame(list.frame(scale));
+        let view = NearbyListView {
+            places: &places,
+            first_row: self.setup_scroll.first_row,
+            dragged,
+        };
+        let veil = self.veil();
+        let mut d = self.rl.begin_drawing(&self.thread);
+        self.backdrop.draw(&mut d, screen);
+        let action = self.ui.draw_nearby_list(&mut d, screen, scale, &view);
+        draw_veil(&mut d, screen, veil);
+        drop(d);
+        if escape || action == Some(NearbyListAction::Back) {
+            self.play_click();
+            self.dispatch(ScreenEvent::Back);
+        } else if action == Some(NearbyListAction::Skin) {
+            self.play_click();
+            self.dispatch(ScreenEvent::OpenSkins(SkinTarget::Online));
+        } else if let Some(NearbyListAction::Choose(index)) = action
+            && let Some(place) = places.get(index)
+        {
+            self.play_click();
+            self.join_nearby(&place.id);
+        }
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn choose_nearby(&mut self) {
+        self.dispatch(ScreenEvent::BrowseNearby);
+    }
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn follow_pick(&mut self) {}
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn forget_pick(&mut self) {}
+
+    #[cfg(not(target_os = "emscripten"))]
+    fn awaits_pick(&self) -> bool {
+        false
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn choose_nearby(&mut self) {
+        if !self.picking {
+            self.picking = true;
+            crate::web::radio_pick();
+        }
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn follow_pick(&mut self) {
+        if !self.picking {
+            return;
+        }
+        match crate::web::radio_picked() {
+            Picked::Waiting => {}
+            Picked::Chosen => {
+                self.picking = false;
+                self.join_nearby("");
+            }
+            Picked::Abandoned | Picked::Nothing => self.picking = false,
+            Picked::Refused => {
+                self.dispatch(ScreenEvent::PickFailed(NO_BLUETOOTH.to_string()));
+            }
+        }
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn forget_pick(&mut self) {
+        self.picking = false;
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn awaits_pick(&self) -> bool {
+        self.picking
+    }
+
+    #[cfg(target_os = "emscripten")]
+    fn open_nearby_lobby(&mut self) {}
+
+    #[cfg(target_os = "emscripten")]
+    fn open_nearby_list(&mut self) {}
+
+    #[cfg(target_os = "emscripten")]
+    fn close_nearby_list(&mut self) {}
+
+    #[cfg(target_os = "emscripten")]
+    fn frame_nearby_list(&mut self) {
+        self.screen = Screen::OnlineMenu;
     }
 
     fn fresh_seed(&self) -> u64 {
@@ -1675,6 +1902,7 @@ impl App {
             .update(self.rl.is_key_down(KeyboardKey::KEY_ESCAPE))
             || back;
         self.poll_pad();
+        self.follow_access();
         self.detect_hardware();
         self.touch.gather_taps(platform::take_touch_downs());
         self.touch
@@ -1720,10 +1948,11 @@ impl App {
             Screen::MatchEnd => self.frame_run(Self::match_end_frame),
             Screen::HostLobby => self.frame_host_lobby(),
             Screen::JoinForm => self.frame_join_form(),
+            Screen::NearbyList => self.frame_nearby_list(),
             Screen::ClientLobby => self.frame_client_lobby(),
             Screen::Failed(reason) => self.frame_failed(&reason),
         }
-        if self.screen != Screen::JoinForm || self.link_question.is_some() {
+        if !self.shows_text_fields() || self.link_question.is_some() {
             self.hide_native_fields();
             platform::set_keyboard(None);
         }
@@ -1767,6 +1996,7 @@ impl App {
                 | Screen::Skins(..)
                 | Screen::HostLobby
                 | Screen::JoinForm
+                | Screen::NearbyList
                 | Screen::ClientLobby
                 | Screen::Failed(_)
         );
@@ -1811,6 +2041,51 @@ impl App {
         );
         self.pad_state = state;
         self.pad_frame = frame;
+    }
+
+    fn follow_access(&mut self) {
+        if self.screen != Screen::OnlineMenu {
+            self.forget_pick();
+        }
+        let watching = matches!(
+            self.screen,
+            Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu
+        ) && self.record.is_none()
+            && self.probe.is_none()
+            && self.menu_probe.is_none();
+        self.access_watch.update(self.now_ms(), watching);
+        let access = self.access_watch.access();
+        if !watching
+            || self.awaits_pick()
+            || access == self.online_access
+            || (self.screen == Screen::OnlineMenu
+                && (access == Access::Nothing
+                    || self.join_editing.is_some()
+                    || self.native_focus.is_some()))
+        {
+            return;
+        }
+        if self.screen == Screen::PlayMenu && self.link_question.is_none() {
+            let pressing = self.ui.nav_activating()
+                || self.rl.is_mouse_button_down(MouseButton::MOUSE_BUTTON_LEFT)
+                || self
+                    .rl
+                    .is_mouse_button_released(MouseButton::MOUSE_BUTTON_LEFT);
+            if pressing {
+                return;
+            }
+            let before = play_items(self.online_access);
+            let after = play_items(access);
+            self.ui
+                .refocus(play_focus(&before, &after, self.ui.nav_focus()));
+        }
+        if self.screen == Screen::OnlineMenu {
+            let before = online_items(self.online_access, platform::CAN_HOST_NEARBY);
+            let after = online_items(access, platform::CAN_HOST_NEARBY);
+            self.ui
+                .refocus(play_focus(&before, &after, self.ui.nav_focus()));
+        }
+        self.online_access = access;
     }
 
     fn detect_hardware(&mut self) {
@@ -2059,18 +2334,22 @@ impl App {
             return;
         };
         let rows = lobby_rows(online.players(), online.local_index());
-        let code = online
-            .code()
-            .map(|code| code.as_str().to_string())
-            .unwrap_or_default();
+        let Some(invite) = online.invite().cloned() else {
+            self.blank_frame();
+            return;
+        };
         let can_start = online.can_start();
         let players = online.players().len().max(2);
         let (layout, dragged) = self.prepare_setup_page(players, Some(rows.len()));
+        let layout = match invite {
+            Invite::Code(_) => layout,
+            Invite::Nearby => layout.without_copy_link(),
+        };
         let veil = self.veil();
         let view = SetupView {
             setup: &self.setup,
             lobby: Some(LobbyView {
-                code: &code,
+                invite: &invite,
                 rows: &rows,
                 can_start,
                 copied,
@@ -2095,7 +2374,11 @@ impl App {
         for action in actions {
             self.play_click();
             match action {
-                SetupAction::CopyLink => self.copy_link(&code),
+                SetupAction::CopyLink => {
+                    if let Invite::Code(code) = &invite {
+                        self.copy_link(code.as_str());
+                    }
+                }
                 SetupAction::Skin(_) => {
                     self.dispatch(ScreenEvent::OpenSkins(SkinTarget::Online));
                     return;
@@ -2132,39 +2415,55 @@ impl App {
         }
     }
 
+    fn shows_text_fields(&self) -> bool {
+        match self.screen {
+            Screen::JoinForm => true,
+            Screen::OnlineMenu => self.online_access == Access::Bluetooth,
+            _ => false,
+        }
+    }
+
+    fn follow_text_fields(&mut self) -> bool {
+        if platform::take_keyboard_dismissed() {
+            self.join_editing = None;
+        }
+        let native = self.coarse && platform::text_fields_available();
+        if native {
+            self.join_editing = None;
+            self.read_native_fields();
+        }
+        native
+    }
+
+    fn place_text_entry(&mut self, native: bool, rects: &[ViewRect]) {
+        if native {
+            self.publish_native_fields(rects);
+        }
+        platform::set_keyboard(
+            self.join_editing
+                .and_then(|index| rects.get(index).copied()),
+        );
+    }
+
     fn read_native_fields(&mut self) {
         let Some(text) = platform::read_text_fields() else {
             return;
         };
         let previous = std::mem::replace(&mut self.native_focus, text.focused);
-        let buffers = [
-            (&mut self.join_code, JOIN_TEXT_CAPACITY),
-            (&mut self.join_name, NAME_TEXT_CAPACITY),
-        ];
-        for (index, ((buffer, capacity), value)) in
-            buffers.into_iter().zip(&text.values).enumerate()
-        {
-            if text.focused == Some(index) || previous == Some(index) {
-                merge(buffer, value, capacity - 1);
-            }
-        }
+        merge_fields(
+            (&mut self.join_code, JOIN_TEXT_CAPACITY - 1),
+            (&mut self.join_name, NAME_TEXT_CAPACITY - 1),
+            &text,
+            previous,
+        );
     }
 
-    fn publish_native_fields(&mut self, rects: [ViewRect; 2]) {
-        let fields = [
-            NativeField {
-                rect: rects[0],
-                label: "Code ou lien",
-                value: &self.join_code,
-                max_length: JOIN_TEXT_CAPACITY - 1,
-            },
-            NativeField {
-                rect: rects[1],
-                label: "Votre nom",
-                value: &self.join_name,
-                max_length: NAME_TEXT_CAPACITY - 1,
-            },
-        ];
+    fn publish_native_fields(&mut self, rects: &[ViewRect]) {
+        let fields = form_fields(
+            rects,
+            (&self.join_code, JOIN_TEXT_CAPACITY - 1),
+            (&self.join_name, NAME_TEXT_CAPACITY - 1),
+        );
         let encoded = encode_fields(&fields);
         if self.native_fields.as_ref() != Some(&encoded) {
             platform::show_text_fields(&fields);
@@ -2180,14 +2479,7 @@ impl App {
     }
 
     fn frame_join_form(&mut self) {
-        if platform::take_keyboard_dismissed() {
-            self.join_editing = None;
-        }
-        let native = self.coarse && platform::text_fields_available();
-        if native {
-            self.join_editing = None;
-            self.read_native_fields();
-        }
+        let native = self.follow_text_fields();
         let escape = self.escape_pressed && self.join_editing.is_none();
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
@@ -2213,10 +2505,7 @@ impl App {
         );
         draw_veil(&mut d, screen, veil);
         drop(d);
-        if native {
-            self.publish_native_fields(drawn.fields);
-        }
-        platform::set_keyboard(self.join_editing.map(|index| drawn.fields[index]));
+        self.place_text_entry(native, &drawn.fields);
         if escape {
             self.dispatch(ScreenEvent::Back);
             return;
@@ -2274,6 +2563,7 @@ impl App {
         let view = ClientLobbyView {
             connecting: phase == OnlinePhase::Connecting,
             slow: connect_hint_due(self.join_started_ms, now_ms),
+            nearby: self.online.as_ref().is_some_and(OnlineMatch::is_nearby),
             rows: &rows,
             first_row: self.setup_scroll.first_row,
             dragged,
@@ -2356,7 +2646,8 @@ impl App {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
         let escape = self.escape_pressed;
-        let mut labels: Vec<MenuButton> = PLAY_ITEMS
+        let items = play_items(self.online_access);
+        let mut labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label)| {
                 let button = MenuButton::new(label).icon(item.icon());
@@ -2384,7 +2675,7 @@ impl App {
             return;
         };
         self.play_click();
-        match PLAY_ITEMS.get(index) {
+        match items.get(index) {
             Some((item, _)) => self.dispatch(ScreenEvent::Menu(*item)),
             None => self.dispatch(ScreenEvent::Back),
         }
@@ -2659,8 +2950,15 @@ impl App {
     fn frame_online_menu(&mut self) {
         let screen = screen_size(&self.rl);
         let scale = ui_scale(screen, self.coarse);
-        let escape = self.escape_pressed;
-        let mut labels: Vec<MenuButton> = ONLINE_ITEMS
+        let nearby = self.online_access == Access::Bluetooth;
+        let native = nearby && self.follow_text_fields();
+        let editing = self.join_editing.is_some();
+        let escape = self.escape_pressed && !editing;
+        if self.escape_pressed && editing {
+            self.join_editing = None;
+        }
+        let items = online_items(self.online_access, platform::CAN_HOST_NEARBY);
+        let mut labels: Vec<MenuButton> = items
             .iter()
             .map(|(item, label)| MenuButton::new(label).icon(item.icon()))
             .collect();
@@ -2668,20 +2966,40 @@ impl App {
         let veil = self.veil();
         let mut d = self.rl.begin_drawing(&self.thread);
         self.backdrop.draw(&mut d, screen);
-        let clicked = self
-            .ui
-            .draw_buttons(&mut d, screen, scale, "En ligne", &labels);
+        let (clicked, field) = if nearby {
+            let title = ("Bluetooth", Icon::Bluetooth);
+            let entry = TextEntry {
+                editing: &mut self.join_editing,
+                native,
+                native_focus: self.native_focus,
+            };
+            let name = (&mut self.join_name, entry);
+            let (clicked, field) = self
+                .ui
+                .draw_named_menu(&mut d, screen, scale, title, name, &labels);
+            (clicked, Some(field))
+        } else {
+            let clicked = self
+                .ui
+                .draw_buttons(&mut d, screen, scale, "En ligne", &labels);
+            (clicked, None)
+        };
         draw_veil(&mut d, screen, veil);
         drop(d);
+        if let Some(field) = field {
+            self.place_text_entry(native, &[field]);
+        }
         if escape {
             self.dispatch(ScreenEvent::Back);
             return;
         }
         let Some(index) = clicked else {
+            self.follow_pick();
             return;
         };
         self.play_click();
-        match ONLINE_ITEMS.get(index) {
+        match items.get(index) {
+            Some((MenuItem::Join, _)) if nearby => self.choose_nearby(),
             Some((item, _)) => self.dispatch(ScreenEvent::Menu(*item)),
             None => self.dispatch(ScreenEvent::Back),
         }

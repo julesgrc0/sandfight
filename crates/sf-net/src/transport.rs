@@ -16,4 +16,5 @@ pub trait Transport {
     fn send_fast(&mut self, to: PeerId, payload: &[u8]);
     fn disconnect(&mut self, peer: PeerId);
     fn peers(&self) -> Vec<PeerId>;
+    fn set_open(&mut self, _open: bool) {}
 }

@@ -23,6 +23,12 @@ unsafe extern "C" {
     fn sf_profile_save(bytes: *const u8, length: c_int, name: *const c_char);
     fn sf_pointer_coarse() -> c_int;
     fn sf_user_gestured() -> c_int;
+    fn sf_online() -> c_int;
+    fn sf_radio_available() -> c_int;
+    fn sf_radio_pick();
+    fn sf_radio_picked() -> c_int;
+    fn sf_radio_execute(data: *const u8, length: c_int);
+    fn sf_radio_poll(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_keyboard_declared() -> c_int;
     fn sf_wheel_delta() -> f32;
     fn sf_touch_downs(ids: *mut i32, positions: *mut f32, capacity: c_int) -> c_int;
@@ -60,6 +66,7 @@ unsafe extern "C" fn frame_trampoline(arg: *mut c_void) {
 const INITIAL_PAGE_STRING: usize = 256;
 const TEXT_REPLY_CAPACITY: usize = 4096;
 const INITIAL_RESUME: usize = 1 << 16;
+const INITIAL_RADIO: usize = 1 << 12;
 
 pub fn page_base() -> String {
     let pointer =
@@ -241,6 +248,57 @@ pub fn share_base() -> Option<String> {
 
 pub fn pointer_coarse() -> bool {
     unsafe { sf_pointer_coarse() != 0 }
+}
+
+pub fn online() -> bool {
+    unsafe { sf_online() != 0 }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Picked {
+    Nothing,
+    Waiting,
+    Chosen,
+    Abandoned,
+    Refused,
+}
+
+pub fn radio_available() -> Option<bool> {
+    let answer = unsafe { sf_radio_available() };
+    (answer >= 0).then_some(answer > 0)
+}
+
+pub fn radio_pick() {
+    unsafe { sf_radio_pick() };
+}
+
+pub fn radio_picked() -> Picked {
+    match unsafe { sf_radio_picked() } {
+        1 => Picked::Waiting,
+        2 => Picked::Chosen,
+        3 => Picked::Abandoned,
+        4 => Picked::Refused,
+        _ => Picked::Nothing,
+    }
+}
+
+pub fn radio_execute(record: &[u8]) {
+    let Ok(length) = c_int::try_from(record.len()) else {
+        return;
+    };
+    unsafe { sf_radio_execute(record.as_ptr(), length) };
+}
+
+pub fn radio_poll() -> Option<Vec<u8>> {
+    let mut buffer = vec![0u8; INITIAL_RADIO];
+    let mut written = unsafe { sf_radio_poll(buffer.as_mut_ptr(), buffer.len() as c_int) };
+    if written as usize > buffer.len() {
+        buffer.resize(written as usize, 0);
+        written = unsafe { sf_radio_poll(buffer.as_mut_ptr(), buffer.len() as c_int) };
+    }
+    let length = (written.max(0) as usize).min(buffer.len());
+    buffer.truncate(length);
+    (!buffer.is_empty()).then_some(buffer)
 }
 
 pub fn user_has_gestured() -> bool {

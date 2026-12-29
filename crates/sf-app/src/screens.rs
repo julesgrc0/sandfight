@@ -1,3 +1,4 @@
+use crate::access::Access;
 use serde::{Deserialize, Serialize};
 use sf_assets::Icon;
 use sf_game::{Phase, WeaponKind};
@@ -30,6 +31,7 @@ pub enum Screen {
     DevChat,
     HostLobby,
     JoinForm,
+    NearbyList,
     ClientLobby,
     Failed(String),
     Paused(Box<Screen>),
@@ -61,6 +63,8 @@ pub enum ScreenEvent {
     StartLocal,
     StartOnline,
     JoinOnline,
+    BrowseNearby,
+    PickFailed(String),
     OnlineBuild,
     Failed(String),
     BuildDone,
@@ -99,14 +103,38 @@ pub fn menu_items(dev: bool, quit: bool) -> Vec<(MenuItem, &'static str)> {
     items
 }
 
-pub const PLAY_ITEMS: [(MenuItem, &str); 3] = [
+const PLAY_ITEMS: [(MenuItem, &str); 3] = [
     (MenuItem::Local, "Locale"),
     (MenuItem::Online, "En ligne"),
     (MenuItem::Tutorial, "Tutoriel"),
 ];
 
-pub const ONLINE_ITEMS: [(MenuItem, &str); 2] =
+pub fn play_items(access: Access) -> Vec<(MenuItem, &'static str)> {
+    PLAY_ITEMS
+        .into_iter()
+        .filter(|(item, _)| *item != MenuItem::Online || access != Access::Nothing)
+        .collect()
+}
+
+pub fn play_focus(before: &[(MenuItem, &str)], after: &[(MenuItem, &str)], focus: usize) -> usize {
+    match before.get(focus) {
+        Some((item, _)) => after
+            .iter()
+            .position(|(other, _)| other == item)
+            .unwrap_or_default(),
+        None => after.len(),
+    }
+}
+
+const ONLINE_ITEMS: [(MenuItem, &str); 2] =
     [(MenuItem::Host, "Héberger"), (MenuItem::Join, "Rejoindre")];
+
+pub fn online_items(access: Access, can_host: bool) -> Vec<(MenuItem, &'static str)> {
+    ONLINE_ITEMS
+        .into_iter()
+        .filter(|(item, _)| can_host || access != Access::Bluetooth || *item != MenuItem::Host)
+        .collect()
+}
 
 impl MenuItem {
     pub fn icon(self) -> Icon {
@@ -155,6 +183,7 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::PlayMenu, ScreenEvent::Back) => Some(Screen::Menu),
         (Screen::OnlineMenu, ScreenEvent::Menu(MenuItem::Host)) => Some(Screen::HostLobby),
         (Screen::OnlineMenu, ScreenEvent::Menu(MenuItem::Join)) => Some(Screen::JoinForm),
+        (Screen::OnlineMenu, ScreenEvent::BrowseNearby) => Some(Screen::NearbyList),
         (Screen::Menu, ScreenEvent::Menu(MenuItem::Settings)) => {
             Some(Screen::Settings(Box::new(Screen::Menu)))
         }
@@ -163,16 +192,26 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         }
         (Screen::Settings(previous), ScreenEvent::Back) => Some((**previous).clone()),
         (
-            Screen::LocalSetup | Screen::HostLobby | Screen::JoinForm | Screen::ClientLobby,
+            Screen::LocalSetup
+            | Screen::HostLobby
+            | Screen::JoinForm
+            | Screen::NearbyList
+            | Screen::ClientLobby,
             ScreenEvent::OpenSkins(target),
         ) => Some(Screen::Skins(*target, Box::new(current.clone()))),
         (Screen::Skins(_, origin), ScreenEvent::Back) => Some((**origin).clone()),
-        (Screen::HostLobby | Screen::JoinForm | Screen::ClientLobby, ScreenEvent::Back) => {
-            Some(Screen::OnlineMenu)
-        }
+        (
+            Screen::HostLobby | Screen::JoinForm | Screen::NearbyList | Screen::ClientLobby,
+            ScreenEvent::Back,
+        ) => Some(Screen::OnlineMenu),
         (Screen::LocalSetup | Screen::OnlineMenu, ScreenEvent::Back) => Some(Screen::PlayMenu),
         (Screen::Failed(_), ScreenEvent::Back) => Some(Screen::OnlineMenu),
-        (Screen::JoinForm, ScreenEvent::JoinOnline) => Some(Screen::ClientLobby),
+        (Screen::OnlineMenu | Screen::JoinForm | Screen::NearbyList, ScreenEvent::JoinOnline) => {
+            Some(Screen::ClientLobby)
+        }
+        (Screen::OnlineMenu, ScreenEvent::PickFailed(reason)) => {
+            Some(Screen::Failed(reason.clone()))
+        }
         (Screen::HostLobby, ScreenEvent::StartOnline) => Some(Screen::Build),
         (Screen::ClientLobby, ScreenEvent::OnlineBuild) => Some(Screen::Build),
         (Screen::Menu | Screen::OnlineMenu | Screen::Failed(_), ScreenEvent::Failed(_)) => None,
@@ -364,6 +403,39 @@ mod tests {
             None
         );
         assert_eq!(go(Screen::Menu, ScreenEvent::JoinOnline), None);
+    }
+
+    #[test]
+    fn nearby_screen_transitions() {
+        assert_eq!(
+            go(Screen::OnlineMenu, ScreenEvent::BrowseNearby),
+            Some(Screen::NearbyList)
+        );
+        assert_eq!(go(Screen::Menu, ScreenEvent::BrowseNearby), None);
+        assert_eq!(
+            go(Screen::NearbyList, ScreenEvent::Back),
+            Some(Screen::OnlineMenu)
+        );
+        assert_eq!(
+            go(Screen::NearbyList, ScreenEvent::JoinOnline),
+            Some(Screen::ClientLobby)
+        );
+        let editor = Screen::Skins(SkinTarget::Online, Box::new(Screen::NearbyList));
+        assert_eq!(
+            go(
+                Screen::NearbyList,
+                ScreenEvent::OpenSkins(SkinTarget::Online)
+            ),
+            Some(editor.clone())
+        );
+        assert_eq!(go(editor, ScreenEvent::Back), Some(Screen::NearbyList));
+        assert_eq!(
+            go(
+                Screen::NearbyList,
+                ScreenEvent::Failed("Bluetooth indisponible".to_string())
+            ),
+            Some(Screen::Failed("Bluetooth indisponible".to_string()))
+        );
     }
 
     #[test]
@@ -561,6 +633,31 @@ mod tests {
     }
 
     #[test]
+    fn the_online_button_only_disappears_without_any_access() {
+        let without: Vec<MenuItem> = play_items(Access::Nothing)
+            .into_iter()
+            .map(|(item, _)| item)
+            .collect();
+        assert_eq!(without, vec![MenuItem::Local, MenuItem::Tutorial]);
+        for access in [Access::Internet, Access::Bluetooth] {
+            assert_eq!(play_items(access), PLAY_ITEMS.to_vec());
+        }
+    }
+
+    #[test]
+    fn the_focus_stays_on_its_button_when_the_online_button_changes() {
+        let all = play_items(Access::Internet);
+        let without = play_items(Access::Nothing);
+        assert_eq!(play_focus(&all, &without, 0), 0);
+        assert_eq!(play_focus(&all, &without, 1), 0);
+        assert_eq!(play_focus(&all, &without, 2), 1);
+        assert_eq!(play_focus(&all, &without, 3), 2);
+        assert_eq!(play_focus(&without, &all, 0), 0);
+        assert_eq!(play_focus(&without, &all, 1), 2);
+        assert_eq!(play_focus(&without, &all, 2), 3);
+    }
+
+    #[test]
     fn play_menu_offers_local_online_tutorial() {
         let items: Vec<(MenuItem, &str)> = PLAY_ITEMS.to_vec();
         assert_eq!(
@@ -632,11 +729,39 @@ mod tests {
     }
 
     #[test]
-    fn menu_items_order_and_availability() {
-        let online: Vec<(MenuItem, &str)> = ONLINE_ITEMS.to_vec();
+    fn online_items_hide_hosting_where_only_joining_is_possible() {
+        let both = vec![(MenuItem::Host, "Héberger"), (MenuItem::Join, "Rejoindre")];
+        let joining = vec![(MenuItem::Join, "Rejoindre")];
+        for (access, can_host, expected) in [
+            (Access::Internet, true, &both),
+            (Access::Internet, false, &both),
+            (Access::Bluetooth, true, &both),
+            (Access::Bluetooth, false, &joining),
+        ] {
+            assert_eq!(
+                &online_items(access, can_host),
+                expected,
+                "{access:?} {can_host}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_game_picked_in_the_browser_leads_to_the_lobby_or_to_an_error() {
         assert_eq!(
-            online,
-            vec![(MenuItem::Host, "Héberger"), (MenuItem::Join, "Rejoindre"),]
+            go(Screen::OnlineMenu, ScreenEvent::JoinOnline),
+            Some(Screen::ClientLobby)
+        );
+        assert_eq!(
+            go(
+                Screen::OnlineMenu,
+                ScreenEvent::PickFailed("Zut".to_string())
+            ),
+            Some(Screen::Failed("Zut".to_string()))
+        );
+        assert_eq!(
+            go(Screen::Menu, ScreenEvent::PickFailed("Zut".to_string())),
+            None
         );
     }
 }

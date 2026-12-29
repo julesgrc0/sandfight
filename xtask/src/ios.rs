@@ -31,10 +31,11 @@ const RAYLIB_DEFINES: [&str; 6] = [
     "-DglBindFramebuffer=sf_bind_framebuffer",
     "-DglBindRenderbuffer=sf_bind_renderbuffer",
 ];
-const FRAMEWORKS: [&str; 9] = [
+const FRAMEWORKS: [&str; 10] = [
     "AVFoundation",
     "AudioToolbox",
     "CoreAudio",
+    "CoreBluetooth",
     "CoreFoundation",
     "CoreGraphics",
     "Foundation",
@@ -758,6 +759,18 @@ mod tests {
             let args = compile_args(&raylib, source, &[], Path::new("/o/x.o"));
             assert!(args.contains(&"-ferror-limit=0".to_string()), "{source}");
         }
+    }
+
+    #[test]
+    fn apple_is_told_why_the_game_uses_bluetooth() {
+        let reason = "<key>NSBluetoothAlwaysUsageDescription</key>\n\t<string>Sand Fight utilise le Bluetooth pour jouer avec les appareils proches sans internet.</string>";
+        let desktop = include_str!("../../crates/sf-app/macos/Info.plist");
+        for plist in [TEMPLATE, desktop] {
+            assert!(plist.contains(reason));
+            assert!(plist.contains("<key>CFBundleIdentifier</key>"));
+            assert!(plist.contains("<key>CFBundleName</key>"));
+        }
+        assert!(FRAMEWORKS.contains(&"CoreBluetooth"));
     }
 
     #[test]

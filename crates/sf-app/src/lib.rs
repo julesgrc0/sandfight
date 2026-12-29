@@ -1,3 +1,4 @@
+pub mod access;
 pub mod aim_guide;
 pub mod anim;
 pub mod app;
@@ -60,6 +61,7 @@ pub mod menu_plan;
 pub mod mission_framing;
 pub mod mission_layout;
 pub mod nav;
+pub mod nearby;
 pub mod net_backend;
 pub mod online;
 pub mod pad_needs;

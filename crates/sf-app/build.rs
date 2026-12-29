@@ -6,10 +6,19 @@ const EMPTY_ARCHIVE: &[u8] = b"!<arch>\n";
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("emscripten") {
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
+    let target = env::var("CARGO_CFG_TARGET_OS");
+    if target.as_deref() == Ok("macos") {
+        let plist = manifest_dir.join("macos").join("Info.plist");
+        println!(
+            "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}",
+            plist.display()
+        );
+        println!("cargo:rerun-if-changed={}", plist.display());
+    }
+    if target.as_deref() != Ok("emscripten") {
         return;
     }
-    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     let library = manifest_dir.join("js").join("sf_net.js");
     println!(

@@ -1,6 +1,8 @@
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 mod android;
+#[cfg(target_os = "android")]
+mod android_radio;
 #[cfg(any(test, target_os = "android"))]
 mod android_rules;
 #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "emscripten")))]
@@ -11,6 +13,10 @@ mod desktop;
 mod ios;
 #[cfg(any(test, target_os = "ios"))]
 mod ios_rules;
+#[cfg(any(test, target_os = "android", target_os = "emscripten"))]
+mod radio_bytes;
+#[cfg(target_os = "emscripten")]
+mod web_radio;
 
 #[cfg(target_os = "android")]
 use android as system;
@@ -47,6 +53,11 @@ pub fn keep_resume(_bytes: &[u8]) -> bool {
 pub fn take_resume() -> Option<Vec<u8>> {
     None
 }
+
+#[cfg(target_os = "android")]
+pub use android_radio::AndroidRadio;
+#[cfg(target_os = "emscripten")]
+pub use web_radio::WebRadio;
 
 #[cfg(target_os = "android")]
 pub use android::{gamepad_present, take_back_press, watch_window};
@@ -113,6 +124,7 @@ pub fn gamepad_present(detected: bool) -> bool {
     detected
 }
 
+use crate::access::Nearby;
 #[cfg(not(target_os = "ios"))]
 use crate::layout::Rect;
 use sf_net::JoinLink;
@@ -120,6 +132,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub const CAN_QUIT: bool = !cfg!(target_os = "ios");
 pub const IS_MOBILE: bool = cfg!(any(target_os = "android", target_os = "ios"));
+pub const CAN_HOST_NEARBY: bool = !cfg!(target_os = "emscripten");
 
 pub const PUBLIC_PLAY_URL: &str = match option_env!("SANDFIGHT_PLAY_URL") {
     Some(url) => url,
@@ -128,6 +141,49 @@ pub const PUBLIC_PLAY_URL: &str = match option_env!("SANDFIGHT_PLAY_URL") {
 
 pub const READY_LINE: &str = "sandfight:ready";
 pub const LINK_LINE: &str = "sandfight:link";
+
+#[cfg(any(
+    target_os = "linux",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "ios"
+))]
+pub fn nearby() -> Nearby {
+    match sf_bluetooth::support() {
+        sf_bluetooth::Support::Present => Nearby::Present,
+        sf_bluetooth::Support::Absent => Nearby::Absent,
+    }
+}
+
+#[cfg(target_os = "android")]
+pub fn nearby() -> Nearby {
+    if android::radio_supported() {
+        Nearby::Present
+    } else {
+        Nearby::Absent
+    }
+}
+
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "windows",
+    target_os = "macos",
+    target_os = "ios",
+    target_os = "android",
+    target_os = "emscripten"
+)))]
+pub fn nearby() -> Nearby {
+    Nearby::Absent
+}
+
+#[cfg(target_os = "emscripten")]
+pub fn nearby() -> Nearby {
+    match crate::web::radio_available() {
+        Some(true) => Nearby::Present,
+        Some(false) => Nearby::Absent,
+        None => Nearby::Unknown,
+    }
+}
 
 pub fn report_link() {
     if IS_MOBILE {

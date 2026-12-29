@@ -166,7 +166,7 @@ pub fn keepable(screen: &Screen) -> Option<Screen> {
         Some(wrap(Box::new(kept)))
     };
     match screen {
-        Screen::HostLobby | Screen::ClientLobby | Screen::Failed(_) => None,
+        Screen::HostLobby | Screen::NearbyList | Screen::ClientLobby | Screen::Failed(_) => None,
         Screen::Dev | Screen::DevSprites | Screen::DevSounds | Screen::DevChat => {
             Some(Screen::Menu)
         }
@@ -267,5 +267,18 @@ mod flat_screen {
                 Layer::Skins(target) => Screen::Skins(target, inner),
             }
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::screens::SkinTarget;
+
+    #[test]
+    fn the_nearby_list_is_not_kept() {
+        assert_eq!(keepable(&Screen::NearbyList), None);
+        let editor = Screen::Skins(SkinTarget::Online, Box::new(Screen::NearbyList));
+        assert_eq!(keepable(&editor), None);
     }
 }

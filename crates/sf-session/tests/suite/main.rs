@@ -6,6 +6,7 @@ mod generated;
 mod handover;
 mod lobby;
 mod lockstep;
+mod nearby;
 mod profile;
 mod protocol;
 mod silence;

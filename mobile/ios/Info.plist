@@ -39,6 +39,8 @@
 	<true/>
 	<key>MinimumOSVersion</key>
 	<string>16.0</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Sand Fight utilise le Bluetooth pour jouer avec les appareils proches sans internet.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Sand Fight utilise le réseau local pour jouer avec les appareils proches.</string>
 	<key>UIApplicationSupportsIndirectInputEvents</key>

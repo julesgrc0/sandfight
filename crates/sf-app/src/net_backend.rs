@@ -1,12 +1,13 @@
+use crate::nearby::AppRadio;
 #[cfg(any(debug_assertions, feature = "profile"))]
 use sf_net::MemoryTransport;
-#[cfg(not(target_os = "emscripten"))]
-use sf_net::NativeBackend;
 #[cfg(target_os = "emscripten")]
 use sf_net::WebBackend;
+#[cfg(not(target_os = "emscripten"))]
+use sf_net::{Card, NEARBY_VERSION, NativeBackend};
 use sf_net::{
-    DEFAULT_ICE, JoinLink, PeerId, Role, RoomCode, RtcCore, RtcTransport, SignalingServer,
-    Transport, TransportEvent,
+    DEFAULT_ICE, JoinLink, NearbyTransport, PeerId, Role, RoomCode, RtcCore, RtcTransport,
+    SignalingServer, Transport, TransportEvent,
 };
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,6 +19,7 @@ pub type RealTransport = RtcTransport<WebBackend>;
 
 pub enum AppTransport {
     Real(Box<RealTransport>),
+    Nearby(Box<NearbyTransport<AppRadio>>),
     #[cfg(any(debug_assertions, feature = "profile"))]
     Simulated(MemoryTransport),
 }
@@ -26,6 +28,7 @@ impl Transport for AppTransport {
     fn poll(&mut self, out: &mut Vec<TransportEvent>) {
         match self {
             AppTransport::Real(transport) => transport.poll(out),
+            AppTransport::Nearby(transport) => transport.poll(out),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.poll(out),
         }
@@ -34,6 +37,7 @@ impl Transport for AppTransport {
     fn send(&mut self, to: PeerId, payload: &[u8]) {
         match self {
             AppTransport::Real(transport) => transport.send(to, payload),
+            AppTransport::Nearby(transport) => transport.send(to, payload),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.send(to, payload),
         }
@@ -42,6 +46,7 @@ impl Transport for AppTransport {
     fn send_fast(&mut self, to: PeerId, payload: &[u8]) {
         match self {
             AppTransport::Real(transport) => transport.send_fast(to, payload),
+            AppTransport::Nearby(transport) => transport.send_fast(to, payload),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.send_fast(to, payload),
         }
@@ -50,6 +55,7 @@ impl Transport for AppTransport {
     fn disconnect(&mut self, peer: PeerId) {
         match self {
             AppTransport::Real(transport) => transport.disconnect(peer),
+            AppTransport::Nearby(transport) => transport.disconnect(peer),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.disconnect(peer),
         }
@@ -58,8 +64,18 @@ impl Transport for AppTransport {
     fn peers(&self) -> Vec<PeerId> {
         match self {
             AppTransport::Real(transport) => transport.peers(),
+            AppTransport::Nearby(transport) => transport.peers(),
             #[cfg(any(debug_assertions, feature = "profile"))]
             AppTransport::Simulated(transport) => transport.peers(),
+        }
+    }
+
+    fn set_open(&mut self, open: bool) {
+        match self {
+            AppTransport::Real(transport) => transport.set_open(open),
+            AppTransport::Nearby(transport) => transport.set_open(open),
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            AppTransport::Simulated(transport) => transport.set_open(open),
         }
     }
 }
@@ -126,6 +142,19 @@ pub fn host_transport(code: RoomCode, server: SignalingServer) -> AppTransport {
     ))
 }
 
+#[cfg(not(target_os = "emscripten"))]
+pub fn nearby_host_transport(radio: AppRadio, name: &str) -> AppTransport {
+    let card = Card {
+        version: NEARBY_VERSION,
+        name: name.to_string(),
+    };
+    AppTransport::Nearby(Box::new(NearbyTransport::host(radio, &card)))
+}
+
+pub fn nearby_join_transport(radio: AppRadio, place: &str) -> AppTransport {
+    AppTransport::Nearby(Box::new(NearbyTransport::join(radio, place)))
+}
+
 pub fn new_room_code() -> RoomCode {
     RoomCode::generate(entropy())
 }
@@ -150,6 +179,7 @@ pub fn join_transport(link: &JoinLink, name: &str) -> AppTransport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sf_net::{Finder, MemoryRadios};
 
     #[test]
     fn signal_query_reads_the_signal_parameter() {
@@ -169,6 +199,43 @@ mod tests {
         assert!(signal_from_query("?a=1").is_none());
         assert!(signal_from_query("?signal=").is_none());
         assert!(signal_from_query("?signal=bad host").is_none());
+    }
+
+    #[test]
+    fn a_nearby_transport_stops_being_visible_once_closed() {
+        let radios = MemoryRadios::new(1);
+        let mut host = nearby_host_transport(radios.radio("hôte"), "Zoé");
+        let seen = |host: &mut AppTransport, name: &str| {
+            let mut finder = Finder::new(radios.radio(name));
+            for _ in 0..30 {
+                radios.advance(100);
+                host.poll(&mut Vec::new());
+                finder.poll();
+            }
+            finder
+                .places()
+                .iter()
+                .map(|place| place.name.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(seen(&mut host, "avant"), ["Zoé"]);
+        host.set_open(false);
+        assert!(seen(&mut host, "après").is_empty());
+    }
+
+    #[test]
+    fn the_typed_name_is_the_one_on_the_card() {
+        for (typed, shown) in [("  Camille ", "Camille"), ("   ", "Joueur")] {
+            let radios = MemoryRadios::new(2);
+            let name = crate::online::join_form_state("", typed).name;
+            let _host = nearby_host_transport(radios.radio("hôte"), &name);
+            let mut finder = Finder::new(radios.radio("chercheur"));
+            for _ in 0..30 {
+                radios.advance(100);
+                finder.poll();
+            }
+            assert_eq!(finder.places()[0].name, shown);
+        }
     }
 
     #[test]
