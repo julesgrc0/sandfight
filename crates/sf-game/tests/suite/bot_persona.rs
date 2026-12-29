@@ -8,7 +8,7 @@ use sf_sim::{Material, World};
 use std::collections::BTreeSet;
 
 const SEED: u64 = 7;
-const MATCHES: u64 = 8;
+const MATCHES: u64 = 16;
 const MATCH_TURNS: u32 = 40;
 const MATCH_TICKS: u32 = 200_000;
 const PLAYED_TURNS_EACH: u32 = 3;

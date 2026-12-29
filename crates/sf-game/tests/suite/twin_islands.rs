@@ -1,11 +1,11 @@
 use crate::mapgen::SEA_CHECKSUM;
 use sf_core::{IRect, IVec2};
-use sf_game::mapgen::{generate, sea_level};
+use sf_game::mapgen::{bridge_parts, generate, sea_level};
 use sf_game::spawn::is_sea_column;
 use sf_game::{
-    CRATE_SIZE, Cargo, Command, CrateRate, Game, GameEvent, GameSettings, Landform, MapOptions,
-    MapSize, Motion, Phase, TerrainMode, TickInput, UNIT_HEIGHT, UNIT_WIDTH, Unit, UnitControl,
-    step_unit,
+    BridgeMaterial, BridgePart, CRATE_SIZE, Cargo, Command, CrateRate, Game, GameEvent,
+    GameSettings, Landform, MapOptions, MapSize, Motion, Phase, TerrainMode, TickInput,
+    UNIT_HEIGHT, UNIT_WIDTH, Unit, UnitControl, step_unit,
 };
 use sf_sim::{Material, World};
 use std::collections::HashSet;
@@ -15,7 +15,7 @@ const GAME_SEEDS: std::ops::RangeInclusive<u64> = 1..=4;
 const MIN_LAND: i32 = 40;
 const DECK_SCAN: i32 = 14;
 const DECK_END: i32 = 4;
-const CABLE_ROWS: (i32, i32) = (40, 24);
+const TOWER_COLUMNS: usize = 5;
 const WALK_LIMIT: u32 = 6000;
 const STUCK_TICKS: u32 = 30;
 const STAND_TICKS: u32 = 300;
@@ -186,13 +186,6 @@ fn wood_cells(world: &World) -> u32 {
 #[test]
 fn the_great_bridge_stands_still() {
     each_map(true, |size, seed, world| {
-        let level = sea_level(world.height());
-        let middle = world.width() / 2;
-        assert!(
-            (level - CABLE_ROWS.0..level - CABLE_ROWS.1)
-                .any(|y| world.material(middle, y) == Material::Wood),
-            "{size:?} {seed}: no cable"
-        );
         let mut moving = world.clone();
         let before = wood_cells(&moving);
         assert_eq!(moving.prune_floating_clusters(), 0, "{size:?} {seed}");
@@ -201,6 +194,98 @@ fn the_great_bridge_stands_still() {
         }
         assert_eq!(wood_cells(&moving), before, "{size:?} {seed}");
     });
+}
+
+fn part_cells(part: &BridgePart) -> impl Iterator<Item = (i32, i32)> {
+    let part = *part;
+    (part.x..part.x + part.w).flat_map(move |x| (part.y..part.y + part.h).map(move |y| (x, y)))
+}
+
+fn deck_rows(world: &World) -> Option<std::collections::HashMap<i32, i32>> {
+    let ((left, left_row), (right, _)) = deck_ends(world)?;
+    let mut row = left_row;
+    let mut rows = std::collections::HashMap::from([(left, row)]);
+    for x in left + 1..=right {
+        row = deck_row(world, x, row)?;
+        rows.insert(x, row);
+    }
+    Some(rows)
+}
+
+#[test]
+fn only_the_deck_of_the_great_bridge_is_solid() {
+    each_map(true, |size, seed, world| {
+        let rows = deck_rows(world).unwrap_or_else(|| panic!("{size:?} {seed}: no deck"));
+        for part in bridge_parts(&settings(size, true), world, seed) {
+            for (x, y) in part_cells(&part) {
+                if rows.get(&x).is_some_and(|&row| y < row) {
+                    assert!(!world.is_blocking(x, y), "{size:?} {seed}: {x} {y}");
+                }
+            }
+        }
+        let ((left, _), (right, _)) = deck_ends(world).expect("deck");
+        let third = (right - left) / 3;
+        let level = sea_level(world.height());
+        for x in left + third..=right - third {
+            for y in rows[&x] + 2..level {
+                assert!(!world.is_blocking(x, y), "{size:?} {seed}: under {x} {y}");
+            }
+        }
+    });
+}
+
+#[test]
+fn the_bridge_structure_is_drawn_without_overlap() {
+    each_map(true, |size, seed, world| {
+        let rows = deck_rows(world).unwrap_or_else(|| panic!("{size:?} {seed}: no deck"));
+        let parts = bridge_parts(&settings(size, true), world, seed);
+        assert!(!parts.is_empty(), "{size:?} {seed}");
+        assert!(parts.len() < 600, "{size:?} {seed}: {}", parts.len());
+        let mut covered = HashSet::new();
+        let mut towers = std::collections::BTreeSet::new();
+        let mut piers = 0;
+        for part in &parts {
+            for (x, y) in part_cells(part) {
+                assert!(covered.insert((x, y)), "{size:?} {seed}: {x} {y} twice");
+                if part.material == BridgeMaterial::Stone {
+                    match rows.get(&x) {
+                        Some(&row) if y < row => {
+                            towers.insert(x);
+                        }
+                        Some(&row) if y >= row + 2 => piers += 1,
+                        _ => panic!("{size:?} {seed}: stone off the bridge at {x} {y}"),
+                    }
+                }
+            }
+        }
+        let towers: Vec<i32> = towers.into_iter().collect();
+        assert_eq!(
+            towers.len(),
+            2 * TOWER_COLUMNS,
+            "{size:?} {seed}: {towers:?}"
+        );
+        for tower in towers.chunks(TOWER_COLUMNS) {
+            assert_eq!(tower[TOWER_COLUMNS - 1] - tower[0], 4, "{size:?} {seed}");
+        }
+        assert!(piers > 0, "{size:?} {seed}: no pier");
+    });
+}
+
+#[test]
+fn no_bridge_parts_without_a_great_bridge() {
+    each_map(false, |size, seed, world| {
+        assert!(bridge_parts(&settings(size, false), world, seed).is_empty());
+    });
+}
+
+#[test]
+fn a_loaded_game_keeps_its_bridge() {
+    let config = settings(MapSize::Small, true);
+    let world = generate(&config, 2, 3);
+    let game = Game::new(config, 2, &world, 3);
+    assert!(!game.scene().bridge().is_empty());
+    let loaded = Game::load(&game.save()).expect("save");
+    assert_eq!(loaded.scene().bridge(), game.scene().bridge());
 }
 
 fn landed(config: GameSettings, players: usize, seed: u64) -> Game {

@@ -88,7 +88,7 @@ use crate::reactions::{Reactions, surroundings};
 use crate::reveal::{MENU_STAGGER_SECONDS, Reveal, RevealStyle, screen_fade_alpha};
 use crate::ripples::{RippleMode, Ripples, Swimmer, blast_surface, surface_row};
 use crate::safe_layout::SafeScreen;
-use crate::scene_view::{draw_decor, dust_palette};
+use crate::scene_view::{draw_bridge, draw_decor, dust_palette};
 use crate::scenery::{Scenery, SceneryConfig, SceneryInput, open_sea_runs};
 use crate::scenery_view::SceneryView;
 use crate::screens::{
@@ -4721,6 +4721,8 @@ impl App {
                             draw_ms = started.elapsed().as_secs_f32() * 1000.0;
                         }
                     }
+                    let mut blended = mode.begin_blend_mode(BlendMode::BLEND_ALPHA_PREMULTIPLY);
+                    draw_bridge(&mut CountingDraw::new(&mut blended), &mapping, map_scene);
                 },
                 |mode, mapping| {
                     draw_stats::section(Category::Scenery);
@@ -4728,8 +4730,9 @@ impl App {
                     if let Some(row) = base_row {
                         scenery_view.draw_base(&mut counted, &mapping, row);
                     }
+                    let mut blended = mode.begin_blend_mode(BlendMode::BLEND_ALPHA_PREMULTIPLY);
                     draw_decor(
-                        &mut counted,
+                        &mut CountingDraw::new(&mut blended),
                         scenery_view,
                         &mapping,
                         map_scene,

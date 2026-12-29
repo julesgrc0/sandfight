@@ -5,7 +5,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 153] = [
+const EXPECTED: [ExpectedSprite; 163] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -272,6 +272,16 @@ const EXPECTED: [ExpectedSprite; 153] = [
     (SpriteId::DecorLantern, "decor_lantern", (3, 6), 2, false),
     (SpriteId::DecorMineCart, "decor_mine_cart", (9, 6), 1, false),
     (SpriteId::DecorRails, "decor_rails", (8, 2), 1, false),
+    (SpriteId::DecorSkull, "decor_skull", (7, 6), 2, false),
+    (SpriteId::DecorRibs, "decor_ribs", (9, 5), 1, false),
+    (SpriteId::DecorPickaxe, "decor_pickaxe", (9, 9), 2, false),
+    (SpriteId::DecorShovel, "decor_shovel", (5, 9), 1, false),
+    (SpriteId::DecorBarrel, "decor_barrel", (6, 7), 2, false),
+    (SpriteId::DecorBrokenCrate, "decor_crate", (8, 7), 1, false),
+    (SpriteId::DecorUrn, "decor_urn", (5, 6), 2, false),
+    (SpriteId::DecorHelmet, "decor_helmet", (7, 4), 1, false),
+    (SpriteId::DecorCampfire, "decor_campfire", (9, 5), 1, false),
+    (SpriteId::DecorFossil, "decor_fossil", (6, 5), 1, false),
     (SpriteId::DecorFir, "decor_fir", (9, 14), 1, false),
     (SpriteId::DecorTree, "decor_tree", (11, 12), 1, false),
     (SpriteId::DecorPumpkin, "decor_pumpkin", (9, 8), 1, false),
@@ -432,7 +442,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 153);
+    assert_eq!(file_names.len(), 163);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED

@@ -28,6 +28,9 @@ const SUPPORT_SALT: u32 = 0xDEC7;
 const FURNISH_SALT: u32 = 0xDEC8;
 const SUPPORT_GAP: (i32, u32) = (8, 3);
 const SUPPORT_INSET: i32 = 2;
+const TILT_REACH: i32 = 3;
+const TILT_MAX: f64 = 45.0;
+const TILT_ROWS: [i32; 5] = [0, -1, 1, -2, 2];
 const FLOWER_VARIANTS: u8 = 4;
 const BUSH_VARIANTS: u8 = 2;
 const TWO_VARIANTS: u8 = 2;
@@ -49,6 +52,16 @@ pub enum DecorKind {
     Lantern,
     MineCart,
     Rails,
+    Skull,
+    Ribs,
+    Pickaxe,
+    Shovel,
+    Barrel,
+    BrokenCrate,
+    Urn,
+    Helmet,
+    Campfire,
+    Fossil,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -69,6 +82,16 @@ pub enum DecorForm {
     Lantern,
     MineCart,
     Rails,
+    Skull,
+    Ribs,
+    Pickaxe,
+    Shovel,
+    Barrel,
+    BrokenCrate,
+    Urn,
+    Helmet,
+    Campfire,
+    Fossil,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -83,6 +106,7 @@ pub struct DecorSprite {
     pub y: i32,
     pub kind: DecorKind,
     pub variant: u8,
+    pub tilt: i8,
 }
 
 pub fn decor_look(sprite: &DecorSprite, season: Option<Season>) -> Option<DecorLook> {
@@ -121,13 +145,39 @@ pub fn decor_look(sprite: &DecorSprite, season: Option<Season>) -> Option<DecorL
         DecorKind::Lantern => look(DecorForm::Lantern, variant % TWO_VARIANTS),
         DecorKind::MineCart => look(DecorForm::MineCart, 0),
         DecorKind::Rails => look(DecorForm::Rails, 0),
+        DecorKind::Skull => look(DecorForm::Skull, variant % TWO_VARIANTS),
+        DecorKind::Ribs => look(DecorForm::Ribs, 0),
+        DecorKind::Pickaxe => look(DecorForm::Pickaxe, variant % TWO_VARIANTS),
+        DecorKind::Shovel => look(DecorForm::Shovel, 0),
+        DecorKind::Barrel => look(DecorForm::Barrel, variant % TWO_VARIANTS),
+        DecorKind::BrokenCrate => look(DecorForm::BrokenCrate, 0),
+        DecorKind::Urn => look(DecorForm::Urn, variant % TWO_VARIANTS),
+        DecorKind::Helmet => look(DecorForm::Helmet, 0),
+        DecorKind::Campfire => look(DecorForm::Campfire, 0),
+        DecorKind::Fossil => look(DecorForm::Fossil, 0),
     }
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BridgeMaterial {
+    Stone,
+    Timber,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct BridgePart {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub material: BridgeMaterial,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MapScene {
     decor: Vec<DecorSprite>,
     alive: Vec<bool>,
+    bridge: Vec<BridgePart>,
 }
 
 fn solid(material: Material) -> bool {
@@ -192,14 +242,30 @@ fn cave_kind(material: Material, roll: u32) -> Option<DecorKind> {
     let percent = roll % 100;
     match material {
         Material::Rock | Material::Obsidian => match percent {
-            0..40 => Some(DecorKind::Crystal),
-            40..80 => Some(DecorKind::Stalagmite),
+            0..18 => Some(DecorKind::Crystal),
+            18..34 => Some(DecorKind::Stalagmite),
+            34..44 => Some(DecorKind::Fossil),
+            44..52 => Some(DecorKind::Skull),
+            52..60 => Some(DecorKind::Pickaxe),
+            60..66 => Some(DecorKind::Helmet),
+            66..74 => Some(DecorKind::Barrel),
+            74..80 => Some(DecorKind::Urn),
+            80..86 => Some(DecorKind::Campfire),
+            86..91 => Some(DecorKind::Shovel),
             _ => None,
         },
         Material::Dirt => match percent {
-            0..45 => Some(DecorKind::CaveMushroom),
-            45..70 => Some(DecorKind::Bones),
-            70..85 => Some(DecorKind::Stalagmite),
+            0..18 => Some(DecorKind::CaveMushroom),
+            18..29 => Some(DecorKind::Bones),
+            29..38 => Some(DecorKind::Skull),
+            38..46 => Some(DecorKind::Ribs),
+            46..54 => Some(DecorKind::Pickaxe),
+            54..60 => Some(DecorKind::Shovel),
+            60..68 => Some(DecorKind::Barrel),
+            68..76 => Some(DecorKind::BrokenCrate),
+            76..83 => Some(DecorKind::Urn),
+            83..88 => Some(DecorKind::Campfire),
+            88..94 => Some(DecorKind::Stalagmite),
             _ => None,
         },
         _ => None,
@@ -238,6 +304,7 @@ fn scatter_underground(world: &World, seed: u32, sprites: &mut Vec<DecorSprite>)
                         y,
                         kind,
                         variant: (hash32(seed ^ VARIANT_SALT, x as u32, y as u32) % 256) as u8,
+                        tilt: 0,
                     });
                 }
             }
@@ -256,9 +323,14 @@ fn is_timbered(world: &World, x: i32, y: i32) -> bool {
 
 fn furnishing(roll: u32) -> Option<DecorKind> {
     match roll % 100 {
-        0..50 => Some(DecorKind::Rails),
-        50..70 => Some(DecorKind::Lantern),
-        70..80 => Some(DecorKind::MineCart),
+        0..30 => Some(DecorKind::Rails),
+        30..45 => Some(DecorKind::Lantern),
+        45..55 => Some(DecorKind::MineCart),
+        55..65 => Some(DecorKind::Barrel),
+        65..75 => Some(DecorKind::BrokenCrate),
+        75..83 => Some(DecorKind::Pickaxe),
+        83..88 => Some(DecorKind::Helmet),
+        88..93 => Some(DecorKind::Shovel),
         _ => None,
     }
 }
@@ -269,6 +341,7 @@ fn furnish(seed: u32, (left, right): (i32, i32), y: i32, sprites: &mut Vec<Decor
         y,
         kind,
         variant: (hash32(seed ^ VARIANT_SALT, x as u32, y as u32) % 256) as u8,
+        tilt: 0,
     };
     let mut x = left + SUPPORT_INSET;
     let mut previous = None;
@@ -305,6 +378,38 @@ fn scatter_timbered(world: &World, seed: u32, sprites: &mut Vec<DecorSprite>) {
     }
 }
 
+fn is_floor(world: &World, x: i32, y: i32) -> bool {
+    solid(world.material(x, y)) && !solid(world.material(x, y - 1))
+}
+
+fn floor_end(world: &World, (x, y): (i32, i32), step: i32) -> (i32, i32) {
+    let mut end = (x, y);
+    for _ in 0..TILT_REACH {
+        let column = end.0 + step;
+        let Some(row) = TILT_ROWS
+            .iter()
+            .map(|offset| end.1 + offset)
+            .find(|&row| (0..world.width()).contains(&column) && is_floor(world, column, row))
+        else {
+            break;
+        };
+        end = (column, row);
+    }
+    end
+}
+
+fn tilt_at(world: &World, x: i32, y: i32) -> i8 {
+    let left = floor_end(world, (x, y), -1);
+    let right = floor_end(world, (x, y), 1);
+    if left.0 == right.0 {
+        return 0;
+    }
+    let degrees = f64::from(right.1 - left.1)
+        .atan2(f64::from(right.0 - left.0))
+        .to_degrees();
+    degrees.round().clamp(-TILT_MAX, TILT_MAX) as i8
+}
+
 pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
     let mut sprites = Vec::new();
     let width = world.width();
@@ -322,6 +427,7 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
                 y,
                 kind,
                 variant: (hash32(seed, x as u32, VARIANT_SALT) % 256) as u8,
+                tilt: 0,
             });
         }
         x += (GAP_MIN + roll % (GAP_MAX - GAP_MIN + 1)) as i32;
@@ -348,12 +454,16 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
                 y,
                 kind: DecorKind::Reed,
                 variant: (hash32(seed, column as u32, VARIANT_SALT) % 256) as u8,
+                tilt: 0,
             });
         }
     }
     scatter_underground(world, seed, &mut sprites);
     scatter_timbered(world, seed, &mut sprites);
     sprites.sort_by_key(|sprite| (sprite.x, sprite.y));
+    for sprite in &mut sprites {
+        sprite.tilt = tilt_at(world, sprite.x, sprite.y);
+    }
     sprites
 }
 
@@ -363,7 +473,19 @@ impl MapScene {
         MapScene {
             alive: vec![true; decor.len()],
             decor,
+            bridge: Vec::new(),
         }
+    }
+
+    pub fn with_bridge(self, parts: Vec<BridgePart>) -> MapScene {
+        MapScene {
+            bridge: parts,
+            ..self
+        }
+    }
+
+    pub fn bridge(&self) -> &[BridgePart] {
+        &self.bridge
     }
 
     pub fn decor(&self) -> impl Iterator<Item = &DecorSprite> {
@@ -460,7 +582,14 @@ mod tests {
         let furnished = sprites.iter().filter(|sprite| {
             matches!(
                 sprite.kind,
-                DecorKind::Rails | DecorKind::Lantern | DecorKind::MineCart
+                DecorKind::Rails
+                    | DecorKind::Lantern
+                    | DecorKind::MineCart
+                    | DecorKind::Barrel
+                    | DecorKind::BrokenCrate
+                    | DecorKind::Pickaxe
+                    | DecorKind::Helmet
+                    | DecorKind::Shovel
             )
         });
         for sprite in furnished {
@@ -564,6 +693,82 @@ mod tests {
         assert_eq!(scene.prune(&world, rect), vec![target]);
     }
 
+    fn ground_following(width: i32, row: impl Fn(i32) -> Option<i32>) -> World {
+        let mut world = World::new(width, 80, 1);
+        for x in 0..width {
+            if let Some(top) = row(x) {
+                for y in top..80 {
+                    world.place(x, y, Material::Dirt);
+                }
+            }
+        }
+        world
+    }
+
+    #[test]
+    fn flat_ground_keeps_decor_upright() {
+        let world = ground_following(40, |_| Some(30));
+        assert_eq!(tilt_at(&world, 20, 30), 0);
+    }
+
+    #[test]
+    fn decor_leans_with_the_slope() {
+        let right = ground_following(40, |x| Some(20 + x));
+        assert!((40..=45).contains(&tilt_at(&right, 20, 40)));
+        let left = ground_following(40, |x| Some(60 - x));
+        assert!((-45..=-40).contains(&tilt_at(&left, 20, 40)));
+        let gentle = ground_following(40, |x| Some(20 + x / 2));
+        for x in [20, 21] {
+            let tilt = tilt_at(&gentle, x, 20 + x / 2);
+            assert!((20..=33).contains(&tilt), "{x}: {tilt}");
+        }
+    }
+
+    #[test]
+    fn decor_at_a_cliff_edge_stays_upright() {
+        let world = ground_following(40, |x| (x <= 20).then_some(30));
+        assert_eq!(tilt_at(&world, 20, 30), 0);
+    }
+
+    #[test]
+    fn decor_leans_on_a_cave_slope() {
+        let mut world = ground_following(40, |_| Some(10));
+        for x in 0..40 {
+            for y in 20..30 + x / 2 {
+                world.place(x, y, Material::Empty);
+            }
+        }
+        assert!(tilt_at(&world, 20, 40) > 0);
+    }
+
+    #[test]
+    fn scattered_decor_carries_its_tilt() {
+        let slope = |x: i32| 20 + (x % 40).min(40 - x % 40) / 2;
+        let mut world = ground_following(300, |x| Some(slope(x)));
+        for x in 0..300 {
+            world.place(x, slope(x), Material::Grass);
+        }
+        let sprites = scatter(&world, 7);
+        assert!(sprites.iter().any(|sprite| sprite.tilt != 0));
+        for sprite in &sprites {
+            assert_eq!(sprite.tilt, tilt_at(&world, sprite.x, sprite.y));
+        }
+    }
+
+    #[test]
+    fn a_scene_keeps_the_bridge_it_is_given() {
+        let part = BridgePart {
+            x: 3,
+            y: 4,
+            w: 5,
+            h: 1,
+            material: BridgeMaterial::Timber,
+        };
+        let scene = MapScene::scan(&meadow(100), 5);
+        assert!(scene.bridge().is_empty());
+        assert_eq!(scene.with_bridge(vec![part]).bridge(), [part]);
+    }
+
     #[test]
     fn seasonal_decor_follows_the_match_season() {
         let flower = DecorSprite {
@@ -571,6 +776,7 @@ mod tests {
             y: 0,
             kind: DecorKind::Flower,
             variant: 2,
+            tilt: 0,
         };
         let bush = DecorSprite {
             kind: DecorKind::Bush,
@@ -614,6 +820,56 @@ mod tests {
         assert!(underground(&sprites).all(|sprite| sprite.y == 36));
     }
 
+    const ROCK_KINDS: [DecorKind; 10] = [
+        DecorKind::Crystal,
+        DecorKind::Stalagmite,
+        DecorKind::Fossil,
+        DecorKind::Skull,
+        DecorKind::Pickaxe,
+        DecorKind::Helmet,
+        DecorKind::Barrel,
+        DecorKind::Urn,
+        DecorKind::Campfire,
+        DecorKind::Shovel,
+    ];
+    const DIRT_KINDS: [DecorKind; 11] = [
+        DecorKind::CaveMushroom,
+        DecorKind::Bones,
+        DecorKind::Skull,
+        DecorKind::Ribs,
+        DecorKind::Pickaxe,
+        DecorKind::Shovel,
+        DecorKind::Barrel,
+        DecorKind::BrokenCrate,
+        DecorKind::Urn,
+        DecorKind::Campfire,
+        DecorKind::Stalagmite,
+    ];
+
+    #[test]
+    fn caves_hold_many_kinds_of_decor() {
+        let mut world = gallery(1000);
+        for x in 500..1000 {
+            world.place(x, 36, Material::Rock);
+        }
+        let found: Vec<DecorKind> = (1..=10)
+            .flat_map(|seed| {
+                underground(&scatter(&world, seed))
+                    .map(|sprite| sprite.kind)
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        for kind in ROCK_KINDS.into_iter().chain(DIRT_KINDS) {
+            let count = found.iter().filter(|&&other| other == kind).count();
+            assert!(count > 0, "{kind:?} is missing");
+            assert!(
+                count * 4 <= found.len(),
+                "{kind:?}: {count}/{}",
+                found.len()
+            );
+        }
+    }
+
     #[test]
     fn cave_decor_follows_the_floor_material() {
         let mut world = gallery(1000);
@@ -622,13 +878,9 @@ mod tests {
         }
         for sprite in underground(&scatter(&world, 11)) {
             let expected: &[DecorKind] = if sprite.x < 500 {
-                &[
-                    DecorKind::CaveMushroom,
-                    DecorKind::Bones,
-                    DecorKind::Stalagmite,
-                ]
+                &DIRT_KINDS
             } else {
-                &[DecorKind::Crystal, DecorKind::Stalagmite]
+                &ROCK_KINDS
             };
             assert!(expected.contains(&sprite.kind), "{sprite:?}");
         }
@@ -654,18 +906,14 @@ mod tests {
             Some(Season::Automne),
             Some(Season::Hiver),
         ];
-        for kind in [
-            DecorKind::Crystal,
-            DecorKind::Bones,
-            DecorKind::CaveMushroom,
-            DecorKind::Stalagmite,
-        ] {
+        for kind in ROCK_KINDS.into_iter().chain(DIRT_KINDS) {
             for variant in 0..4 {
                 let sprite = DecorSprite {
                     x: 0,
                     y: 0,
                     kind,
                     variant,
+                    tilt: 0,
                 };
                 let first = decor_look(&sprite, None);
                 assert!(first.is_some());

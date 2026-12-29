@@ -1,5 +1,6 @@
 use crate::flyover::{Cargo, Flyover, FlyoverKind};
 use crate::game::{Game, Phase};
+use crate::mapgen;
 use crate::objects::CrateKind;
 use crate::projectile::{Load, Projectile};
 use crate::scene::MapScene;
@@ -213,7 +214,12 @@ impl Game {
         let _load = sf_profile::span(Name::Load);
         sf_profile::counter(Name::SavedBytes, data.len() as u32);
         let (mut game, rest) = Game::parse(data)?;
-        game.scene = MapScene::scan(&game.world, game.world.seed());
+        let seed = game.world.seed();
+        game.scene = MapScene::scan(&game.world, seed).with_bridge(mapgen::bridge_parts(
+            &game.settings,
+            &game.world,
+            seed,
+        ));
         if !rest.is_empty() || !game.is_consistent() {
             return Err(LoadError::Corrupt);
         }

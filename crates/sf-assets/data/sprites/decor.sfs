@@ -204,6 +204,117 @@ sprite decor_rails 8 2 1
 mmmmmmmm
 .qq..qq.
 
+sprite decor_skull 7 6 2
+.kkkkk.
+kwBBBCk
+kBkBkCk
+kBkBkCk
+.kBBCk.
+.kCkCk.
+.......
+.kkkkk.
+kwBBBCk
+kBBBkCk
+kCCBBkk
+.kkkkk.
+
+sprite decor_ribs 9 5 1
+.BB.BC.CC
+B..B..C..
+B..B..C..
+.B..C..D.
+kDDDDDDDk
+
+sprite decor_pickaxe 9 9 2
+..kkkkk..
+.kmnnnok.
+kmkkpkkok
+kk.kqk.kk
+...kpk...
+...kqk...
+...kpk...
+...kqk...
+...kkk...
+......kk.
+.....kpk.
+.k..kqk..
+kmkkpk...
+kmkqk....
+kmnk.....
+.knnk....
+..knnok..
+...kkkk..
+
+sprite decor_shovel 5 9 1
+kkkkk
+kpppk
+.kqk.
+.kpk.
+.kqk.
+kkpkk
+kmmnk
+kmnok
+.kkk.
+
+sprite decor_barrel 6 7 2
+.kkkk.
+kpppqk
+knnnok
+kppqqk
+kpppqk
+knnook
+.kkkk.
+......
+.k..k.
+kpk.qk
+knnkok
+kpkkqk
+knnook
+.kkkk.
+
+sprite decor_crate 8 7 1
+kkkkkkkk
+kppkkppk
+kqkpqkqk
+kkpqpqkk
+kqkpqk.k
+kppkk.k.
+kkkkkk..
+
+sprite decor_urn 5 6 2
+kkkkk
+.kck.
+kccrk
+kcrrk
+.krtk
+.kkk.
+.....
+k..k.
+kk.kk
+kcrrk
+.krtk
+.kkk.
+
+sprite decor_helmet 7 4 1
+..kkk..
+.kyyzkk
+kyyyzkw
+kkkkkkk
+
+sprite decor_campfire 9 5 1
+....y....
+...yzy...
+.k.zyz.k.
+kpkqzqkpk
+khgkhkghk
+
+sprite decor_fossil 6 5 1
+.kkkk.
+kddddk
+kdkkek
+kekgek
+.kkkk.
+
 sprite decor_fir 9 14 1
 ....k....
 ...kGk...

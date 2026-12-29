@@ -3,6 +3,8 @@ use super::walk::{self, Sweep, Walk};
 use super::{BEDROCK_ROWS, Canvas, Entrance, Terrain, soil_base};
 use super::{chambers, depths, dwelling, mines};
 use crate::map_options::{Caves, MapOptions, Structures};
+use crate::settings::MapSize;
+use crate::tuning::UNIT_HEIGHT;
 use sf_core::{Rng, hash32};
 use sf_sim::{CLUSTER_FALL, Material, MaterialKind};
 
@@ -58,6 +60,8 @@ const VERTICAL_WEIGHT: i64 = 4;
 const ENTRANCE_PER_WIDTH: i32 = 240;
 const ENTRANCE_COUNT: (i32, i32) = (2, 4);
 const ENTRANCE_ATTEMPTS: u32 = 12;
+const ISLAND_SECTORS: i32 = 2;
+const LARGE_ISLAND_SECTORS: i32 = 4;
 const ENTRANCE_SLOPE_SPAN: i32 = 3;
 const ENTRANCE_MAX_SLOPE: i32 = 4;
 const ENTRANCE_LAKE_GAP: i32 = 12;
@@ -69,7 +73,7 @@ pub(super) const WALL_SKIP: usize = 3;
 const LEVEL_SWEEPS: usize = 8;
 const LEVEL_STEP: i32 = 4;
 const FLOAT_TOLERANCE: i32 = 3;
-const MOUTH_MARGIN: i32 = 8;
+pub(super) const MOUTH_MARGIN: i32 = 8;
 const SAND_REACH: i32 = 2;
 const CHAMBER_SALT: u32 = 0xCB;
 const WORKS_SALT: u32 = 0x3F;
@@ -1010,6 +1014,33 @@ pub(super) fn open_entrance(
     Some(target)
 }
 
+fn open_in_sector(
+    canvas: &mut Canvas,
+    terrain: &mut Terrain,
+    wet: &[bool],
+    anchors: &[(i32, i32)],
+    (from, to): (i32, i32),
+    (sector, seed): (i32, u32),
+) -> bool {
+    let mut columns = (0..ENTRANCE_ATTEMPTS).map(|attempt| {
+        let pick = hash32(
+            seed,
+            sector as u32 * ENTRANCE_ATTEMPTS + attempt,
+            ENTRANCE_SALT,
+        );
+        from + (pick % (to - from + 1).max(1) as u32) as i32
+    });
+    columns.any(|x| open_entrance(canvas, terrain, wet, anchors, x, seed).is_some())
+}
+
+fn sector_span((first, last): (i32, i32), sector: i32, count: i32) -> (i32, i32) {
+    let span = last - first + 1;
+    (
+        first + span * sector / count,
+        first + span * (sector + 1) / count - 1,
+    )
+}
+
 fn open_entrances(
     canvas: &mut Canvas,
     terrain: &mut Terrain,
@@ -1018,27 +1049,52 @@ fn open_entrances(
     seed: u32,
     taken: usize,
 ) {
+    if let Some(strait) = terrain.strait {
+        open_island_entrances(canvas, terrain, wet, anchors, strait, seed);
+        return;
+    }
     let mut opened = 0;
-    let (first, last) = terrain.inland;
-    let span = last - first + 1;
     let count = (canvas.width() / ENTRANCE_PER_WIDTH).clamp(ENTRANCE_COUNT.0, ENTRANCE_COUNT.1);
     let kept = (count - taken as i32).max(1) as usize;
     for sector in 0..count {
         if opened >= kept {
             break;
         }
-        let from = first + span * sector / count;
-        let to = first + span * (sector + 1) / count - 1;
-        let mut columns = (0..ENTRANCE_ATTEMPTS).map(|attempt| {
-            let pick = hash32(
-                seed,
-                sector as u32 * ENTRANCE_ATTEMPTS + attempt,
-                ENTRANCE_SALT,
-            );
-            from + (pick % (to - from + 1).max(1) as u32) as i32
-        });
-        if columns.any(|x| open_entrance(canvas, terrain, wet, anchors, x, seed).is_some()) {
+        let range = sector_span(terrain.inland, sector, count);
+        if open_in_sector(canvas, terrain, wet, anchors, range, (sector, seed)) {
             opened += 1;
+        }
+    }
+}
+
+fn open_island_entrances(
+    canvas: &mut Canvas,
+    terrain: &mut Terrain,
+    wet: &[bool],
+    anchors: &[(i32, i32)],
+    (left, right): (i32, i32),
+    seed: u32,
+) {
+    let count = if canvas.width() >= MapSize::Large.dimensions().0 {
+        LARGE_ISLAND_SECTORS
+    } else {
+        ISLAND_SECTORS
+    };
+    let (first, last) = terrain.inland;
+    let islands = [
+        ((first, left - 1), (0, left - 1)),
+        ((right + 1, last), (right + 1, canvas.width() - 1)),
+    ];
+    for (island, (inland, shores)) in (0..).zip(islands) {
+        let own: Vec<(i32, i32)> = anchors
+            .iter()
+            .copied()
+            .filter(|&(x, _)| (shores.0..=shores.1).contains(&x))
+            .collect();
+        for sector in 0..count {
+            let range = sector_span(inland, sector, count);
+            let draw = (island * count + sector, seed);
+            open_in_sector(canvas, terrain, wet, &own, range, draw);
         }
     }
 }
@@ -1049,7 +1105,7 @@ fn columns_of(cells: &[(i32, i32)]) -> Option<(i32, i32)> {
     Some((left, right))
 }
 
-fn harden_sand(canvas: &mut Canvas, carved: &[(i32, i32)]) {
+pub(super) fn harden_sand(canvas: &mut Canvas, carved: &[(i32, i32)]) {
     for &(x, y) in carved {
         for dy in -SAND_REACH..=SAND_REACH {
             for dx in -SAND_REACH..=SAND_REACH {
@@ -1301,7 +1357,7 @@ pub(super) fn fill_isolated(canvas: &mut Canvas, terrain: &Terrain, walk: &Walk)
                     }
                 }
             }
-            let rows = crate::tuning::UNIT_HEIGHT - 1;
+            let rows = UNIT_HEIGHT - 1;
             if cells
                 .iter()
                 .any(|&(cx, cy)| cy + rows < height && walk.stands(canvas, (cx, cy)))
