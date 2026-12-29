@@ -25,6 +25,9 @@ pub enum WeaponKind {
     Clone,
     FragGrenade,
     Bubble,
+    Bat,
+    MachineGun,
+    Girder,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -55,7 +58,14 @@ impl WeaponCategory {
     pub fn weapons(self) -> &'static [WeaponKind] {
         use WeaponKind as W;
         match self {
-            WeaponCategory::Shots => &[W::Rocket, W::Rifle, W::XRay, W::Airstrike, W::AtomicBomb],
+            WeaponCategory::Shots => &[
+                W::Rocket,
+                W::Rifle,
+                W::XRay,
+                W::Airstrike,
+                W::AtomicBomb,
+                W::MachineGun,
+            ],
             WeaponCategory::Explosives => {
                 &[W::Grenade, W::FragGrenade, W::Dynamite, W::Mine, W::Clone]
             }
@@ -65,9 +75,11 @@ impl WeaponCategory {
                 W::LavaCocktail,
                 W::AcidFlask,
                 W::RockWall,
+                W::Girder,
             ],
             WeaponCategory::Tools => &[
                 W::Fist,
+                W::Bat,
                 W::Drill,
                 W::Grapple,
                 W::Teleporter,
@@ -97,6 +109,9 @@ pub enum Behavior {
     Beam,
     Clone,
     Shield,
+    Bat,
+    Burst,
+    Girder,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -339,11 +354,38 @@ static SPECS: [WeaponSpec; WeaponKind::COUNT] = [
         (0, 0, Fx::ZERO),
         false,
     ),
+    spec(
+        "Batte",
+        Aiming::Angle,
+        false,
+        1,
+        2,
+        (0, 20, Fx::from_int(7)),
+        false,
+    ),
+    spec(
+        "Mitraillette",
+        Aiming::Angle,
+        false,
+        1,
+        3,
+        (1, 6, Fx::HALF),
+        false,
+    ),
+    spec(
+        "Poutre",
+        Aiming::Target,
+        false,
+        1,
+        2,
+        (0, 0, Fx::ZERO),
+        false,
+    ),
 ];
 
 impl WeaponKind {
-    pub const COUNT: usize = 21;
-    pub const ALL: [WeaponKind; 21] = [
+    pub const COUNT: usize = 24;
+    pub const ALL: [WeaponKind; 24] = [
         WeaponKind::Rocket,
         WeaponKind::Grenade,
         WeaponKind::Rifle,
@@ -365,6 +407,9 @@ impl WeaponKind {
         WeaponKind::Clone,
         WeaponKind::FragGrenade,
         WeaponKind::Bubble,
+        WeaponKind::Bat,
+        WeaponKind::MachineGun,
+        WeaponKind::Girder,
     ];
 
     pub fn index(self) -> usize {
@@ -381,7 +426,8 @@ impl WeaponKind {
             | WeaponKind::Rifle
             | WeaponKind::XRay
             | WeaponKind::Airstrike
-            | WeaponKind::AtomicBomb => WeaponCategory::Shots,
+            | WeaponKind::AtomicBomb
+            | WeaponKind::MachineGun => WeaponCategory::Shots,
             WeaponKind::Grenade
             | WeaponKind::FragGrenade
             | WeaponKind::Dynamite
@@ -391,13 +437,15 @@ impl WeaponKind {
             | WeaponKind::WaterBomb
             | WeaponKind::LavaCocktail
             | WeaponKind::AcidFlask
-            | WeaponKind::RockWall => WeaponCategory::Materials,
+            | WeaponKind::RockWall
+            | WeaponKind::Girder => WeaponCategory::Materials,
             WeaponKind::Fist
             | WeaponKind::Drill
             | WeaponKind::Grapple
             | WeaponKind::Teleporter
             | WeaponKind::TimePill
-            | WeaponKind::Bubble => WeaponCategory::Tools,
+            | WeaponKind::Bubble
+            | WeaponKind::Bat => WeaponCategory::Tools,
         }
     }
 
@@ -428,6 +476,9 @@ impl WeaponKind {
             WeaponKind::Clone => Behavior::Clone,
             WeaponKind::FragGrenade => Behavior::Bouncing,
             WeaponKind::Bubble => Behavior::Shield,
+            WeaponKind::Bat => Behavior::Bat,
+            WeaponKind::MachineGun => Behavior::Burst,
+            WeaponKind::Girder => Behavior::Girder,
         }
     }
 }

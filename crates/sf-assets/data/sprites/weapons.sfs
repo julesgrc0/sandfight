@@ -247,3 +247,31 @@ kuukukuwxvvk
 .kvvkxxxvvk.
 ..kvvvvvvk..
 ...kkkkkk...
+
+sprite weapon_bat 16 6 1
+............kkkk
+.k.....kkkkkcccB
+kqkkkkkppccBwwBc
+kqqqqqppcccccccc
+kqkkkkkqrrrrrrrr
+.k.....kkkkkkkkk
+
+sprite weapon_machine_gun 18 8 1
+....kk.......k....
+..kkiikkkkkkkhkkk.
+.kmmmmmmmmmmmmmggk
+kqpnnnnwnnnnnooook
+kqpnnnnnnnnoookkk.
+kqqkkojjokojkk....
+.kk.kjhhjkjk......
+.....kkkk.k.......
+
+sprite weapon_girder 16 8 1
+.kkkkkkkkkkkkkk.
+kzzzzzzzzzzzzzzk
+klwlllwlllwllwlk
+.kktlkktlkktlkk.
+.kkltkkltkkltkk.
+kllwlllwlllwlllk
+kttttttttttttttk
+.kkkkkkkkkkkkkk.

@@ -216,18 +216,33 @@ fn weapon_menu(screen: (i32, i32), scale: i32, top: i32) -> WeaponMenu {
         })
         .map(|(_, rect)| rect)
         .collect();
-    let [preferred @ .., smallest] = MENU_SIZES;
-    preferred
+    let options = options_rect(screen, top);
+    let [.., smallest] = MENU_SIZES;
+    MENU_SIZES
         .into_iter()
-        .map(|size| sized_menu(screen, scale, top, size))
+        .flat_map(|size| [longest_category(), MENU_COLUMNS].map(|columns| (size, columns)))
+        .map(|(size, columns)| sized_menu(screen, scale, top, size, columns))
         .find(|menu| {
             menu.panel.x >= 0
                 && menu.panel.x + menu.panel.w <= screen.0
+                && menu.panel.y >= options.y + options.h
                 && thumbs.iter().all(|thumb| !menu.panel.intersects(thumb))
         })
         .unwrap_or_else(|| {
-            between_thumbs(sized_menu(screen, scale, top, smallest), &thumbs, screen)
+            between_thumbs(
+                sized_menu(screen, scale, top, smallest, MENU_COLUMNS),
+                &thumbs,
+                screen,
+            )
         })
+}
+
+fn longest_category() -> usize {
+    WeaponCategory::ALL
+        .into_iter()
+        .map(|category| category.weapons().len())
+        .max()
+        .unwrap_or(MENU_COLUMNS)
 }
 
 fn between_thumbs(menu: WeaponMenu, thumbs: &[Rect], screen: (i32, i32)) -> WeaponMenu {
@@ -254,12 +269,20 @@ fn between_thumbs(menu: WeaponMenu, thumbs: &[Rect], screen: (i32, i32)) -> Weap
     }
 }
 
-fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> WeaponMenu {
+fn sized_menu(
+    screen: (i32, i32),
+    scale: i32,
+    top: i32,
+    size: MenuSize,
+    columns: usize,
+) -> WeaponMenu {
     let pad = size.gap * scale;
     let side = size.cell * scale;
     let column_width = size.label * scale;
-    let rows = WeaponCategory::ALL.len() as i32;
-    let columns = MENU_COLUMNS as i32;
+    let lines = WeaponCategory::ALL.map(|category| category.weapons().len().div_ceil(columns));
+    let first_line = |category: usize| -> i32 { lines[..category].iter().sum::<usize>() as i32 };
+    let rows = first_line(lines.len());
+    let columns = columns as i32;
     let width = column_width + columns * side + (columns + 2) * pad;
     let height = rows * side + (rows + 1) * pad;
     let options = options_rect(screen, top);
@@ -275,9 +298,11 @@ fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> Weapo
     let row_y = |row: i32| panel.y + pad + row * (side + pad);
     let cells = WeaponCategory::ALL
         .into_iter()
-        .zip(0..)
-        .flat_map(|(category, row)| {
-            (0..category.weapons().len() as i32).map(move |column| (row, column))
+        .enumerate()
+        .flat_map(|(index, category)| {
+            let row = first_line(index);
+            (0..category.weapons().len() as i32)
+                .map(move |slot| (row + slot / columns, slot % columns))
         })
         .map(|(row, column)| Rect {
             x: panel.x + 2 * pad + column_width + column * (side + pad),
@@ -286,10 +311,10 @@ fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> Weapo
             h: side,
         })
         .collect();
-    let labels = (0..rows)
-        .map(|row| Rect {
+    let labels = (0..lines.len())
+        .map(|category| Rect {
             x: panel.x + pad,
-            y: row_y(row),
+            y: row_y(first_line(category)),
             w: column_width,
             h: side,
         })
@@ -698,18 +723,19 @@ mod tests {
         use crate::nav::{Dir, Zone, move_focus};
         let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
         let zones: Vec<Zone> = hud.weapon_cells.iter().map(Zone::from).collect();
-        let sixth = menu_slot(WeaponKind::Bubble);
         for (row, category) in WeaponCategory::ALL.into_iter().enumerate() {
             let weapons = category.weapons();
             for (column, &weapon) in weapons.iter().enumerate() {
                 let index = menu_slot(weapon);
-                let right = match weapons.get(column + 1) {
-                    Some(&next) => menu_slot(next),
-                    None => sixth,
-                };
-                assert_eq!(move_focus(&zones, index, Dir::Right), right, "{weapon:?}");
-                if let Some(below) = WeaponCategory::ALL.get(row + 1) {
-                    let down = menu_slot(below.weapons()[column]);
+                if let Some(&next) = weapons.get(column + 1) {
+                    let right = menu_slot(next);
+                    assert_eq!(move_focus(&zones, index, Dir::Right), right, "{weapon:?}");
+                }
+                let under = WeaponCategory::ALL
+                    .get(row + 1)
+                    .and_then(|below| below.weapons().get(column));
+                if let Some(&below) = under {
+                    let down = menu_slot(below);
                     assert_eq!(move_focus(&zones, index, Dir::Down), down, "{weapon:?}");
                 }
             }
@@ -717,11 +743,21 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_row_holds_six_weapons() {
+    fn the_tools_row_holds_every_tool_on_a_desktop() {
         let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
         let bottom = hud.weapon_cells[menu_slot(WeaponKind::Bubble)].y;
         let row = hud.weapon_cells.iter().filter(|cell| cell.y == bottom);
-        assert_eq!(row.count(), MENU_COLUMNS);
+        assert_eq!(row.count(), WeaponCategory::Tools.weapons().len());
+    }
+
+    #[test]
+    fn a_crowded_category_wraps_on_a_small_phone() {
+        let scale = ui_scale((667, 375), true);
+        let hud = hud_layout((667, 375), scale);
+        let rows: std::collections::HashSet<i32> =
+            hud.weapon_cells.iter().map(|cell| cell.y).collect();
+        assert_eq!(rows.len(), 5);
+        assert_menu_is_tidy(&hud, scale, "small phone");
     }
 
     #[test]

@@ -114,6 +114,9 @@ pub fn card_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::XRay => SpriteId::CardXray,
         WeaponKind::Clone => SpriteId::CardClone,
         WeaponKind::FragGrenade => SpriteId::CardFragGrenade,
+        WeaponKind::Bat => SpriteId::CardBat,
+        WeaponKind::MachineGun => SpriteId::CardMachineGun,
+        WeaponKind::Girder => SpriteId::CardGirder,
     }
 }
 
@@ -140,6 +143,9 @@ pub fn held_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::Clone => SpriteId::HeldClone,
         WeaponKind::FragGrenade => SpriteId::HeldFragGrenade,
         WeaponKind::Bubble => SpriteId::HeldBubble,
+        WeaponKind::Bat => SpriteId::HeldBat,
+        WeaponKind::MachineGun => SpriteId::HeldMachineGun,
+        WeaponKind::Girder => SpriteId::HeldGirder,
     }
 }
 
@@ -166,6 +172,9 @@ fn weapon_sprite(weapon: WeaponKind) -> SpriteId {
         WeaponKind::XRay => SpriteId::WeaponXray,
         WeaponKind::Clone => SpriteId::WeaponClone,
         WeaponKind::FragGrenade => SpriteId::WeaponFragGrenade,
+        WeaponKind::Bat => SpriteId::WeaponBat,
+        WeaponKind::MachineGun => SpriteId::WeaponMachineGun,
+        WeaponKind::Girder => SpriteId::WeaponGirder,
     }
 }
 

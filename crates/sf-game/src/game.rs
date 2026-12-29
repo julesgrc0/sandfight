@@ -1,5 +1,6 @@
 use crate::arsenal::{
-    fist_reach, fist_targets, rifle_ray_among, teleport_rect, wall_of, xray_end, xray_targets,
+    fist_reach, fist_targets, girder_of, rifle_ray_among, teleport_rect, wall_of, xray_end,
+    xray_targets,
 };
 use crate::drill::Drill;
 use crate::event::GameEvent;
@@ -19,7 +20,7 @@ use crate::spawn::{drop_positions, drop_positions_by_island, drop_positions_on_d
 use crate::time_split::TimeSplit;
 use crate::tuning::{
     AIM_MAX_DEGREES, AIM_MIN_DEGREES, AIRSTRIKE_MISSILES, AIRSTRIKE_SPACING, ATOMIC_ACID_RADIUS,
-    ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, DROP_MAX_TICKS,
+    ATOMIC_FALLOUT, ATOMIC_FALLOUT_RADIUS, ATOMIC_FALLOUT_RISE, BURST_FAN_TENTHS, DROP_MAX_TICKS,
     DYNAMITE_FUSE_TICKS, FIST_LIFT, FRAGMENTS, GRAPPLE_RETREAT_TICKS, LAUNCH_OFFSET,
     MAX_DRAWN_ROUNDS, MAX_LAUNCH_SPEED, PLACE_OFFSET, POWER_TICKS, PRECISE_AIM_TICKS,
     RESOLVE_MAX_TICKS, RESOLVE_MIN_TICKS, ROUND_OVER_TICKS, SETTLE_MAX_TICKS, SHARD_DAMAGE,
@@ -107,7 +108,11 @@ pub struct Game {
 }
 
 pub(crate) fn aim_direction(unit: &Unit) -> FxVec2 {
-    let aim = Angle::from_degrees(unit.aim_degrees);
+    aim_direction_off(unit, 0)
+}
+
+fn aim_direction_off(unit: &Unit, offset_tenths: i32) -> FxVec2 {
+    let aim = Angle::from_tenths(unit.aim_degrees * 10 + offset_tenths);
     let angle = match unit.facing {
         Facing::Right => aim,
         Facing::Left => aim.mirrored(),
@@ -530,6 +535,13 @@ impl Game {
             Behavior::Mine => self.lay_mine(index),
             Behavior::TimePill => self.swallow_time_pill(index),
             Behavior::Shield => self.raise_bubble(index),
+            Behavior::Bat => self.swing_bat(index),
+            Behavior::Burst => self.fire_burst(index),
+            Behavior::Girder => {
+                if let Some(target) = target {
+                    self.drop_girder(index, target);
+                }
+            }
             Behavior::Teleport => {
                 if let Some(target) = target {
                     self.teleport(index, target);
@@ -550,6 +562,18 @@ impl Game {
     }
 
     fn fire_rifle(&mut self, index: usize) {
+        self.shoot_ray(index, aim_direction(&self.units[index]));
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn fire_burst(&mut self, index: usize) {
+        for offset in BURST_FAN_TENTHS {
+            self.shoot_ray(index, aim_direction_off(&self.units[index], offset));
+        }
+        self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn shoot_ray(&mut self, index: usize, direction: FxVec2) {
         let unit = &self.units[index];
         let spec = self.selected_weapon.spec();
         let hit = rifle_ray_among(
@@ -558,13 +582,12 @@ impl Game {
             &self.vehicles,
             unit.id,
             unit.center(),
-            aim_direction(unit),
+            direction,
         );
         if let Some(at) = hit {
             let by = Some(self.units[index].id);
             self.explode_at(at, spec.radius, spec.damage, spec.knockback, by);
         }
-        self.finish_shot(index, self.selected_weapon);
     }
 
     fn fire_beam(&mut self, index: usize) {
@@ -592,12 +615,22 @@ impl Game {
     fn punch(&mut self, index: usize) {
         let spec = self.selected_weapon.spec();
         let sign = self.units[index].facing.sign();
+        self.strike_in_reach(index, FxVec2::new(spec.knockback * sign, -FIST_LIFT));
+    }
+
+    fn swing_bat(&mut self, index: usize) {
+        let speed = self.selected_weapon.spec().knockback;
+        self.strike_in_reach(index, aim_direction(&self.units[index]).scale(speed));
+    }
+
+    fn strike_in_reach(&mut self, index: usize, launch: FxVec2) {
+        let spec = self.selected_weapon.spec();
         let by = Some(self.units[index].id);
         let reach = fist_reach(&self.units[index]);
         self.strike_vehicles(spec.damage, |rect| !rect.intersect(&reach).is_empty());
         for target in fist_targets(&self.units, &self.units[index]) {
             if self.strike(target, spec.damage, by) {
-                self.units[target].knock(FxVec2::new(spec.knockback * sign, -FIST_LIFT));
+                self.units[target].knock(launch);
             }
         }
         self.finish_shot(index, self.selected_weapon);
@@ -625,13 +658,24 @@ impl Game {
 
     fn build_wall(&mut self, index: usize) {
         let cells = wall_of(&self.world, &self.units, &self.units[index]);
-        for cell in &cells {
+        self.raise_rock(index, &cells);
+    }
+
+    fn raise_rock(&mut self, index: usize, cells: &[IVec2]) {
+        for cell in cells {
             self.world.place(cell.x, cell.y, Material::Rock);
         }
         self.events.push(GameEvent::WallBuilt {
             cells: cells.len() as u32,
         });
         self.finish_shot(index, self.selected_weapon);
+    }
+
+    fn drop_girder(&mut self, index: usize, target: IVec2) {
+        let Some(cells) = girder_of(self, &self.units[index], target) else {
+            return;
+        };
+        self.raise_rock(index, &cells);
     }
 
     fn lay_mine(&mut self, index: usize) {

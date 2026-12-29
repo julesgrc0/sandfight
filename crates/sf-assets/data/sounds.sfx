@@ -411,3 +411,24 @@ lowpass_hz 2200
 resonance 0.4
 phaser_ms 2
 volume 0.75
+
+sound bat_swing
+wave noise
+freq_hz 500
+slide -2.5
+sustain_s 0.03
+decay_s 0.12
+punch 0.7
+lowpass_hz 2600
+volume 0.55
+
+sound girder
+freq_hz 240
+slide -0.4
+sustain_s 0.05
+decay_s 0.25
+punch 0.5
+arp_ratio 1.5
+arp_time_s 0.04
+lowpass_hz 2400
+volume 0.45

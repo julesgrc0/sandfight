@@ -1,13 +1,14 @@
 use crate::game::{Game, Phase, aim_direction};
 use crate::path::line_walk;
 use crate::tuning::{
-    FIST_REACH, LAUNCH_OFFSET, RIFLE_RANGE, UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS, XRAY_RANGE,
+    FIST_REACH, GIRDER_LENGTH, GIRDER_RANGE, GIRDER_THICKNESS, LAUNCH_OFFSET, RIFLE_RANGE,
+    UNIT_HEIGHT, UNIT_WIDTH, WALL_THICKNESS, XRAY_RANGE,
 };
-use crate::unit::Unit;
+use crate::unit::{Facing, Unit};
 use crate::vehicle::Vehicle;
 use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IRect, IVec2};
-use sf_sim::{Material, World};
+use sf_sim::{Material, MaterialKind, World};
 
 pub fn rifle_ray(
     world: &World,
@@ -119,12 +120,86 @@ pub(crate) fn wall_of(world: &World, units: &[Unit], builder: &Unit) -> Vec<IVec
 }
 
 pub fn wall_preview(game: &Game) -> Option<Vec<IVec2>> {
-    if game.phase() != Phase::Action || game.selected_weapon() != WeaponKind::RockWall {
+    if game.phase() != Phase::Action {
         return None;
     }
     let unit = game.units().get(usize::from(game.active_unit()?))?;
     let ready = unit.alive && game.vehicle_of(unit.id).is_none() && game.may_shoot(unit.id);
-    ready.then(|| wall_of(game.world(), game.units(), unit))
+    if !ready {
+        return None;
+    }
+    match game.selected_weapon() {
+        WeaponKind::RockWall => Some(wall_of(game.world(), game.units(), unit)),
+        WeaponKind::Girder => girder_of(game, unit, game.target()?),
+        _ => None,
+    }
+}
+
+pub(crate) fn girder_of(game: &Game, builder: &Unit, target: IVec2) -> Option<Vec<IVec2>> {
+    let from = builder.center();
+    let (dx, dy) = (target.x - from.x, target.y - from.y);
+    if i64::from(dx).pow(2) + i64::from(dy).pow(2) > i64::from(GIRDER_RANGE).pow(2) {
+        return None;
+    }
+    let bar = girder_bar(girder_lean(builder), target);
+    let covers = |rect: IRect| bar.iter().any(|cell| rect.contains(cell.x, cell.y));
+    let occupied = game
+        .units()
+        .iter()
+        .filter(|unit| unit.alive && unit.exposed())
+        .any(|unit| covers(unit.rect()))
+        || game.vehicles().iter().any(|vehicle| covers(vehicle.rect()))
+        || game.crates().iter().any(|supply| covers(supply.rect()));
+    if occupied {
+        return None;
+    }
+    let cells: Vec<IVec2> = bar
+        .into_iter()
+        .filter(|cell| is_open_to_a_girder(game.world(), *cell))
+        .collect();
+    (!cells.is_empty()).then_some(cells)
+}
+
+fn girder_lean(builder: &Unit) -> (i32, i32) {
+    let steps = (builder.aim_degrees * 2 + 45).div_euclid(90);
+    let sign = match builder.facing {
+        Facing::Right => 1,
+        Facing::Left => -1,
+    };
+    match steps {
+        0 => (1, 0),
+        1 => (sign, -1),
+        -1 => (sign, 1),
+        _ => (0, 1),
+    }
+}
+
+fn girder_bar((along_x, along_y): (i32, i32), center: IVec2) -> Vec<IVec2> {
+    let squared_length = along_x * along_x + along_y * along_y;
+    let max_along = GIRDER_LENGTH * GIRDER_LENGTH * squared_length;
+    let max_across = GIRDER_THICKNESS * GIRDER_THICKNESS * squared_length;
+    let span = -GIRDER_LENGTH / 2 - 1..=GIRDER_LENGTH / 2;
+    span.clone()
+        .flat_map(|dy| span.clone().map(move |dx| (dx, dy)))
+        .filter(|&(dx, dy)| {
+            let (x, y) = (2 * dx + 1, 2 * dy + 1);
+            let along = x * along_x + y * along_y;
+            let across = x * along_y - y * along_x;
+            along * along < max_along && across * across < max_across
+        })
+        .map(|(dx, dy)| IVec2 {
+            x: center.x + dx,
+            y: center.y + dy,
+        })
+        .collect()
+}
+
+fn is_open_to_a_girder(world: &World, cell: IVec2) -> bool {
+    world.in_bounds(cell.x, cell.y)
+        && matches!(
+            world.material(cell.x, cell.y).kind(),
+            MaterialKind::Empty | MaterialKind::Liquid
+        )
 }
 
 pub fn wall_cells(world: &World, units: &[Unit], from: IVec2, to: IVec2) -> Vec<IVec2> {

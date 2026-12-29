@@ -243,6 +243,33 @@ fn a_punch_sends_the_target_into_the_lava() {
 }
 
 #[test]
+fn a_bat_swing_sends_the_target_into_the_lava() {
+    let mut pupil = Pupil::facing(WeaponKind::Bat);
+    pupil.walk_to(338);
+    pupil.aim(20);
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn a_burst_riddles_the_target() {
+    let mut pupil = Pupil::facing(WeaponKind::MachineGun);
+    pupil.fire();
+    pupil.wins();
+}
+
+#[test]
+fn a_girder_bridges_the_gap() {
+    let mut pupil = Pupil::facing(WeaponKind::Girder);
+    pupil.order(Command::SetTarget(IVec2 { x: 335, y: 132 }));
+    pupil.fire();
+    pupil.reach(1);
+    pupil.next_turn();
+    pupil.walk_to(366);
+    pupil.wins();
+}
+
+#[test]
 fn the_rope_swings_over_the_lava() {
     let mut pupil = Pupil::facing(WeaponKind::Grapple);
     pupil.walk_to(322);

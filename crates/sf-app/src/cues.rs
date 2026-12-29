@@ -22,6 +22,9 @@ pub fn cue_for(event: &GameEvent) -> Option<Sfx> {
             | WeaponKind::Clone
             | WeaponKind::Bubble => None,
             WeaponKind::Rocket => Some(Sfx::RocketLaunch),
+            WeaponKind::Bat => Some(Sfx::BatSwing),
+            WeaponKind::MachineGun => Some(Sfx::MachineGun),
+            WeaponKind::Girder => Some(Sfx::Girder),
             _ => Some(Sfx::Shoot),
         },
         GameEvent::FlyoverStarted { kind } => Some(match kind {
@@ -182,6 +185,12 @@ mod tests {
         assert_eq!(cue_for(&fired(WeaponKind::Rocket)), Some(Sfx::RocketLaunch));
         assert_eq!(cue_for(&fired(WeaponKind::Rifle)), Some(Sfx::Shoot));
         assert_eq!(cue_for(&fired(WeaponKind::Grenade)), Some(Sfx::Shoot));
+        assert_eq!(cue_for(&fired(WeaponKind::Bat)), Some(Sfx::BatSwing));
+        assert_eq!(
+            cue_for(&fired(WeaponKind::MachineGun)),
+            Some(Sfx::MachineGun)
+        );
+        assert_eq!(cue_for(&fired(WeaponKind::Girder)), Some(Sfx::Girder));
     }
 
     #[test]

@@ -41,4 +41,5 @@ mod tutorial;
 mod twin_islands;
 mod unit;
 mod vehicles;
+mod worms_weapons;
 mod zones;

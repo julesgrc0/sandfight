@@ -21,6 +21,7 @@ const RANDOM_TICKS: u32 = 40_000;
 const SAVE_EVERY_TICKS: u32 = 500;
 const SAVE_DELAYS: [u32; 3] = [5, 40, 150];
 const REPLAY_TICKS: u32 = 300;
+const GIRDER_HEADROOM: i32 = 30;
 const NEW_WEAPONS: [WeaponKind; 7] = [
     WeaponKind::Grapple,
     WeaponKind::TimePill,
@@ -243,15 +244,19 @@ impl<'a, F: FnMut(&Game, &TickInput, &[GameEvent])> Play<'a, F> {
         self.face(toward);
         self.aim();
         if spec.aiming == Aiming::Target {
-            let height = if self.game.selected_weapon() == WeaponKind::Teleporter {
-                enemy.y - 2 * UNIT_HEIGHT
-            } else {
-                enemy.y
+            let above = active(self.game).center();
+            let target = match self.game.selected_weapon() {
+                WeaponKind::Teleporter => IVec2 {
+                    x: enemy.x,
+                    y: enemy.y - 2 * UNIT_HEIGHT,
+                },
+                WeaponKind::Girder => IVec2 {
+                    x: above.x,
+                    y: above.y - GIRDER_HEADROOM,
+                },
+                _ => enemy,
             };
-            self.step(command(Command::SetTarget(IVec2 {
-                x: enemy.x,
-                y: height,
-            })));
+            self.step(command(Command::SetTarget(target)));
         }
         for _ in 0..spec.shots {
             if self.game.phase() == Phase::Action {

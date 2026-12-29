@@ -191,8 +191,8 @@ fn weapon_table() {
         .map(|weapon| weapon.spec().name_fr)
         .collect();
     assert_eq!(names.len(), WeaponKind::COUNT);
-    assert_eq!(WeaponKind::COUNT, 21);
-    assert_eq!(WeaponKind::ALL[14..], NEW_WEAPONS);
+    assert_eq!(WeaponKind::COUNT, 24);
+    assert_eq!(WeaponKind::ALL[14..21], NEW_WEAPONS);
     let rows = [
         (
             "Grappin",

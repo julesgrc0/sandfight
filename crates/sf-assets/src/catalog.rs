@@ -113,6 +113,9 @@ pub enum SpriteId {
     WeaponClone,
     WeaponFragGrenade,
     WeaponBubble,
+    WeaponBat,
+    WeaponMachineGun,
+    WeaponGirder,
     CardRocket,
     CardGrenade,
     CardRifle,
@@ -134,6 +137,9 @@ pub enum SpriteId {
     CardClone,
     CardFragGrenade,
     CardBubble,
+    CardBat,
+    CardMachineGun,
+    CardGirder,
     ProjRocket,
     ProjMissile,
     ProjDynamiteLit,
@@ -247,10 +253,13 @@ pub enum SpriteId {
     HeldClone,
     HeldFragGrenade,
     HeldBubble,
+    HeldBat,
+    HeldMachineGun,
+    HeldGirder,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 163] = [
+    pub const ALL: [SpriteId; 172] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -280,6 +289,9 @@ impl SpriteId {
         SpriteId::WeaponClone,
         SpriteId::WeaponFragGrenade,
         SpriteId::WeaponBubble,
+        SpriteId::WeaponBat,
+        SpriteId::WeaponMachineGun,
+        SpriteId::WeaponGirder,
         SpriteId::CardRocket,
         SpriteId::CardGrenade,
         SpriteId::CardRifle,
@@ -301,6 +313,9 @@ impl SpriteId {
         SpriteId::CardClone,
         SpriteId::CardFragGrenade,
         SpriteId::CardBubble,
+        SpriteId::CardBat,
+        SpriteId::CardMachineGun,
+        SpriteId::CardGirder,
         SpriteId::ProjRocket,
         SpriteId::ProjMissile,
         SpriteId::ProjDynamiteLit,
@@ -414,6 +429,9 @@ impl SpriteId {
         SpriteId::HeldClone,
         SpriteId::HeldFragGrenade,
         SpriteId::HeldBubble,
+        SpriteId::HeldBat,
+        SpriteId::HeldMachineGun,
+        SpriteId::HeldGirder,
     ];
 
     pub fn density(self) -> i32 {
@@ -468,6 +486,9 @@ impl SpriteId {
             SpriteId::WeaponClone => "weapon_clone",
             SpriteId::WeaponFragGrenade => "weapon_frag_grenade",
             SpriteId::WeaponBubble => "weapon_bubble",
+            SpriteId::WeaponBat => "weapon_bat",
+            SpriteId::WeaponMachineGun => "weapon_machine_gun",
+            SpriteId::WeaponGirder => "weapon_girder",
             SpriteId::CardRocket => "card_rocket",
             SpriteId::CardGrenade => "card_grenade",
             SpriteId::CardRifle => "card_rifle",
@@ -489,6 +510,9 @@ impl SpriteId {
             SpriteId::CardClone => "card_clone",
             SpriteId::CardFragGrenade => "card_frag_grenade",
             SpriteId::CardBubble => "card_bubble",
+            SpriteId::CardBat => "card_bat",
+            SpriteId::CardMachineGun => "card_machine_gun",
+            SpriteId::CardGirder => "card_girder",
             SpriteId::ProjRocket => "proj_rocket",
             SpriteId::ProjMissile => "proj_missile",
             SpriteId::ProjDynamiteLit => "proj_dynamite_lit",
@@ -589,6 +613,9 @@ impl SpriteId {
             SpriteId::HeldClone => "held_clone",
             SpriteId::HeldFragGrenade => "held_frag_grenade",
             SpriteId::HeldBubble => "held_bubble",
+            SpriteId::HeldBat => "held_bat",
+            SpriteId::HeldMachineGun => "held_machine_gun",
+            SpriteId::HeldGirder => "held_girder",
         }
     }
 }

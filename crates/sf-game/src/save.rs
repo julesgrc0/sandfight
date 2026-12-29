@@ -12,7 +12,7 @@ use crate::weapon::WeaponKind;
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
 
-const SAVE_VERSION: u8 = 12;
+const SAVE_VERSION: u8 = 13;
 const HEALTH_CRATE_CODE: u8 = 255;
 pub(crate) const MAX_FROZEN: usize = 16 * 1024 * 1024;
 const MAX_TICK: u64 = 1 << 48;

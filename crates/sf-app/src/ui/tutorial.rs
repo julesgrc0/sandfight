@@ -27,6 +27,7 @@ const BOB_SPEED: f32 = 4.0;
 const ARROW_CARD: i32 = 20;
 const SPRITE: i32 = 24;
 const SMALL_SPRITE: i32 = 12;
+const SMALL_NAME_INSET: i32 = 25;
 const ROOMY_CARD: i32 = 120;
 const SHELF_SIZE: usize = 5;
 pub const WEAPONS_TAB: &str = "Armes";
@@ -748,7 +749,7 @@ impl UiResources {
         let room = match face {
             CardFace::Tall => card.w - 6 * scale,
             CardFace::Wide if card.w >= ROOMY_CARD * scale => card.w - 44 * scale,
-            CardFace::Wide => card.w - 28 * scale,
+            CardFace::Wide => card.w - SMALL_NAME_INSET * scale,
         };
         let shown = PageCard {
             emblem: Emblem::Element(element),
@@ -798,7 +799,7 @@ impl UiResources {
                 let (side, start, taken) = if roomy {
                     (SPRITE * scale, 40 * scale, 44 * scale)
                 } else {
-                    (SMALL_SPRITE * scale, 22 * scale, 28 * scale)
+                    (SMALL_SPRITE * scale, 22 * scale, SMALL_NAME_INSET * scale)
                 };
                 let sprite = ViewRect {
                     x: body.x + 6 * scale,

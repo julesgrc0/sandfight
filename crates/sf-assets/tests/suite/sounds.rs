@@ -180,6 +180,8 @@ fn new_sounds_stay_short() {
         (Sfx::MachineGun, 0.1),
         (Sfx::TreeFall, 0.6),
         (Sfx::Wreck, 1.0),
+        (Sfx::BatSwing, 0.2),
+        (Sfx::Girder, 0.4),
     ];
     for (sfx, limit) in limits {
         let seconds = duration_s(&sfx.params());

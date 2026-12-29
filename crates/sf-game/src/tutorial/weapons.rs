@@ -399,4 +399,55 @@ pub static MISSIONS: [Mission; WeaponKind::COUNT] = [
         mines: &[spot(332, 129)],
         ..PLAIN
     },
+    Mission {
+        weapon: WeaponKind::Bat,
+        landmark: area(350, 130, 400, 167),
+        title: "Coup de circuit",
+        steps: &[step(
+            "Envoyer la cible dans la lave",
+            Goal::Destroy,
+            &[Tip::Move, Tip::Aim, Tip::Fire],
+        )],
+        start: spot(300, 0),
+        others: &[target(344, 0, 60)],
+        relief: &[
+            (349, 130),
+            (350, 168),
+            (400, 168),
+            (401, 96),
+            (440, 96),
+            (470, 130),
+        ],
+        blocks: &[rock(350, 168, 400, 184), lava(350, 161, 400, 167)],
+        ..PLAIN
+    },
+    Mission {
+        weapon: WeaponKind::MachineGun,
+        title: "Rafale",
+        steps: &[step("Cribler la cible", Goal::Destroy, AIM_AND_FIRE)],
+        others: &[target(330, 0, 20)],
+        ..PLAIN
+    },
+    Mission {
+        weapon: WeaponKind::Girder,
+        landmark: area(322, 130, 347, 165),
+        title: "La poutre",
+        steps: &[
+            step(
+                "Poser une poutre au-dessus du vide",
+                Goal::AtLeast(area(322, 128, 347, 135), Material::Rock, 60),
+                &[Tip::Point, Tip::Aim, Tip::Fire],
+            ),
+            step(
+                "Rejoindre l'instructeur",
+                Goal::Reach(area(362, 112, 386, 131)),
+                TRAVEL,
+            ),
+        ],
+        start: spot(290, 0),
+        others: &[guide(372, 0)],
+        relief: &[(321, 130), (322, 166), (347, 166), (348, 130)],
+        blocks: &[rock(322, 166, 347, 180), lava(322, 160, 347, 165)],
+        ..PLAIN
+    },
 ];
