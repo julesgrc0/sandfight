@@ -94,6 +94,7 @@ pub mod skins;
 pub mod spectator;
 pub mod sprite_atlas;
 pub mod sprites;
+pub mod stack_text;
 pub mod stage_camera;
 pub mod stats;
 #[cfg(test)]

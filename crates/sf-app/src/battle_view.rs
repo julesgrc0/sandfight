@@ -12,8 +12,8 @@ use crate::held::{
     passes_behind, shoulder,
 };
 use crate::hud::{
-    HudLayout, ammo_label, bar_width, cell_cover, locked_label, menu_weapon, team_bars,
-    team_totals, timer_seconds, vehicle_readout, wind_bar,
+    AmmoLabel, HudLayout, bar_width, cell_cover, locked_label, menu_weapon, team_bars, team_totals,
+    timer_seconds, vehicle_readout, wind_bar,
 };
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
@@ -41,6 +41,7 @@ use crate::sprites::{
     UnitPose, UnitTracker, animation_frame, card_sprite, crate_sprite, crosshair_cell, held_sprite,
     projectile_sprite, unit_sprite,
 };
+use crate::stack_text::StackText;
 use crate::theme::theme;
 use crate::touch_view::{ButtonStyle, Presence, draw_plate, draw_raised};
 use crate::ui::{UiResources, paint_button_body, paint_card};
@@ -166,6 +167,7 @@ struct Scratch {
     rows: Vec<(i32, crate::liquids::Liquid)>,
     veil: Vec<(i32, Color)>,
     labels: Vec<ViewRect>,
+    overheads: Vec<Overhead>,
 }
 
 pub fn burn_tint(burning: bool) -> Color {
@@ -1139,7 +1141,7 @@ impl BattleView {
         self.draw_mines(d, game, tick, zoom, &to_screen);
         self.draw_rope(d, frame, &to_screen);
         self.draw_warps(d, frame.effects, zoom, &to_screen);
-        let mut overheads = Vec::new();
+        scratch.overheads.clear();
         scratch.labels.clear();
         let units_draw = sf_profile::span(Name::UnitsDraw);
         for unit in game.units() {
@@ -1297,8 +1299,9 @@ impl BattleView {
             let marked = game.active_unit() == Some(unit.id)
                 && matches!(game.phase(), Phase::TurnIntro | Phase::Action);
             if unit.alive {
-                let label = unit.hp.to_string();
-                let label_width = ui.text_width(&label, label_scale);
+                let label = StackText::<12>::of(format_args!("{}", unit.hp));
+                let label = label.as_str();
+                let label_width = ui.text_width(label, label_scale);
                 let hp_label = hp_label_rect(
                     origin,
                     (width as f32 * zoom).round() as i32,
@@ -1309,8 +1312,8 @@ impl BattleView {
                 let position = (hp_label.x, hp_label.y);
                 let style = hp_label_style(self.team_color(unit.player), label_scale);
                 scratch.labels.push(outlined(hp_label, style.gap));
-                draw_outlined(d, ui, &label, position, style);
-                overheads.push(Overhead {
+                draw_outlined(d, ui, label, position, style);
+                scratch.overheads.push(Overhead {
                     unit: unit.id,
                     ahead,
                     hp_label,
@@ -1365,7 +1368,7 @@ impl BattleView {
         if frame.light {
             self.draw_lights(d, frame.effects, zoom, &to_screen);
         }
-        self.draw_bubbles(d, ui, frame, &overheads, &to_screen);
+        self.draw_bubbles(d, ui, frame, &scratch.overheads, &to_screen);
         for floater in frame.effects.floaters() {
             let (x, y) = to_screen((floater.x, floater.y.round() as i32));
             let scale = label_scale + i32::from(floater.large);
@@ -1516,19 +1519,20 @@ impl BattleView {
                 veil: &[],
             };
             self.draw_unit(d, id, body.player, &placement, &look);
-            let label = walker
-                .ticks_left
-                .div_ceil(CLONE_TICKS_PER_SECOND)
-                .to_string();
+            let label = StackText::<12>::of(format_args!(
+                "{}",
+                walker.ticks_left.div_ceil(CLONE_TICKS_PER_SECOND)
+            ));
+            let label = label.as_str();
             let position = (
                 origin.0 + (width as f32 * zoom).round() as i32 / 2
-                    - ui.text_width(&label, label_scale) / 2,
+                    - ui.text_width(label, label_scale) / 2,
                 origin.1 - 2 * (ui.text_size(label_scale) + gap),
             );
             draw_outlined(
                 d,
                 ui,
-                &label,
+                label,
                 position,
                 OutlineStyle {
                     scale: label_scale,
@@ -2068,7 +2072,7 @@ impl BattleView {
         let timer_tint = mixed(colors.text, colors.danger, frame.anim.urgency());
         ui.draw_centered(
             d,
-            &timer_seconds(ticks_left).to_string(),
+            StackText::<12>::of(format_args!("{}", timer_seconds(ticks_left))).as_str(),
             &layout.timer,
             scale,
             timer_tint,
@@ -2190,7 +2194,8 @@ impl BattleView {
             let press = bar.presses.press(BarHit::Speed(rate));
             let chosen = rate == bar.speed;
             draw_raised(d, *rect, press, chosen, style, |d, body, glyph| {
-                ui.draw_centered(d, &format!("x{rate}"), body, scale, glyph);
+                let label = StackText::<12>::of(format_args!("x{rate}"));
+                ui.draw_centered(d, label.as_str(), body, scale, glyph);
             });
         }
     }
@@ -2222,8 +2227,8 @@ impl BattleView {
             );
             let fill = bar_width(shown, maximum, bar.w);
             d.draw_rectangle(bar.x, bar.y, fill, bar.h, color(tint));
-            let label = format!("J{} {total}", player + 1);
-            ui.draw_centered(d, &label, &bar, frame.scale, colors.text);
+            let label = StackText::<32>::of(format_args!("J{} {total}", player + 1));
+            ui.draw_centered(d, label.as_str(), &bar, frame.scale, colors.text);
         }
     }
 
@@ -2257,20 +2262,26 @@ impl BattleView {
             scale,
             colors.text,
         );
-        let ammo = format!("Munitions : {}", ammo_label(game.ammo(unit, weapon)));
+        let ammo = StackText::<40>::of(format_args!(
+            "Munitions : {}",
+            AmmoLabel(game.ammo(unit, weapon))
+        ));
         ui.draw_text(
             d,
-            &ammo,
+            ammo.as_str(),
             (text_x, card.y + ui.text_size(scale)),
             scale,
             colors.text_dim,
         );
         if game.charging() && weapon.spec().aiming.charges() {
-            let percent = format!("Puissance : {} %", power_percent(game.power()));
+            let percent = StackText::<32>::of(format_args!(
+                "Puissance : {} %",
+                power_percent(game.power())
+            ));
             let tint = gauge_tint(power_fraction(game.power()));
             ui.draw_text(
                 d,
-                &percent,
+                percent.as_str(),
                 (text_x, card.y + 2 * ui.text_size(scale)),
                 scale,
                 tint,
@@ -2509,17 +2520,18 @@ impl BattleView {
             ui.draw_glyph(d, &inner, icon, faded(colors.danger, progress), scale);
         }
         if ammo >= 0 && !locked {
-            let label = ammo.to_string();
+            let label = StackText::<12>::of(format_args!("{ammo}"));
+            let label = label.as_str();
             let badge = ammo_badge(
                 &inner,
-                ui.text_width(&label, scale),
+                ui.text_width(label, scale),
                 ui.text_size(scale),
                 scale,
             );
             let fill = color(faded(colors.background, progress));
             d.draw_rectangle(badge.x, badge.y, badge.w, badge.h, fill);
             let position = (badge.x + scale * BADGE_PADDING, badge.y);
-            ui.draw_text(d, &label, position, scale, faded(colors.text, progress));
+            ui.draw_text(d, label, position, scale, faded(colors.text, progress));
         }
     }
 }
