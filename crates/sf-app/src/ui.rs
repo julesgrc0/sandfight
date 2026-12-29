@@ -2,7 +2,7 @@ use crate::bindings::{ALL_ACTIONS, Action, Bindings};
 use crate::brush::{MAX_RADIUS, MIN_RADIUS};
 use crate::fit::{FittedText, fit_text};
 use crate::gamepad::{NO_PAD_HINT, PadBindings, STICK_HINT};
-use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
+use crate::general_settings::{GENERAL_OPTIONS, GeneralOption, value_room};
 use crate::gfx::{color, faded};
 use crate::graphics::{GraphicsOption, PRESETS, Preset, options};
 use crate::key_names::KeyNames;
@@ -1927,7 +1927,11 @@ impl UiResources {
             .skip(view.first_row)
             .take(view.layout.visible_rows);
         for (visible_index, option) in rows.enumerate() {
-            let value = view.settings.general_value(*option);
+            let rects = view.layout.option_rects(visible_index);
+            let room = value_room(&rects.value, self.metrics(scale));
+            let value = view
+                .settings
+                .shown_general_value(*option, room, |text| self.text_width(text, scale));
             let row = OptionRow {
                 visible_index,
                 label: tr(option.label()),

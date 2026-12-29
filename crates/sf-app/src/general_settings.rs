@@ -1,7 +1,9 @@
 use crate::language::{self, LanguageChoice};
+use crate::layout::Rect;
+use crate::menu_plan::MenuMetrics;
 use crate::settings::Settings;
 use crate::touch_settings::TouchOption;
-use sf_lang::{fill, tr};
+use sf_lang::{Lang, fill, tr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GeneralOption {
@@ -51,11 +53,37 @@ impl GeneralOption {
     }
 }
 
-fn language_value(choice: LanguageChoice) -> String {
+fn language_value(choice: LanguageChoice, system: Lang) -> String {
     match choice {
-        LanguageChoice::Auto => fill(tr("Système ({0})"), &[&language::system().native_name()]),
+        LanguageChoice::Auto => fill(tr("Système ({0})"), &[&system.native_name()]),
         LanguageChoice::Fixed(lang) => lang.native_name().to_string(),
     }
+}
+
+fn short_language_value(choice: LanguageChoice) -> &'static str {
+    match choice {
+        LanguageChoice::Auto => tr("Système"),
+        LanguageChoice::Fixed(Lang::Id) => "Indonesia",
+        LanguageChoice::Fixed(lang) => lang.native_name(),
+    }
+}
+
+pub fn fitted_language_value(
+    choice: LanguageChoice,
+    system: Lang,
+    room: i32,
+    width: impl Fn(&str) -> i32,
+) -> String {
+    let long = language_value(choice, system);
+    if width(&long) <= room {
+        long
+    } else {
+        short_language_value(choice).to_string()
+    }
+}
+
+pub fn value_room(value: &Rect, metrics: MenuMetrics) -> i32 {
+    value.w - 2 * metrics.text_pad() * metrics.scale
 }
 
 fn yes_no(value: bool) -> String {
@@ -65,12 +93,26 @@ fn yes_no(value: bool) -> String {
 impl Settings {
     pub fn general_value(&self, option: GeneralOption) -> String {
         match option {
-            GeneralOption::Language => language_value(self.language),
+            GeneralOption::Language => language_value(self.language, language::system()),
             GeneralOption::Volume => tr(self.volume.label()).to_string(),
             GeneralOption::ZoomSensitivity => self.zoom_sensitivity.label(),
             GeneralOption::Touch(option) => tr(self.touch.value_label(option)).to_string(),
             GeneralOption::PlayerBubbles => yes_no(self.player_bubbles),
             GeneralOption::ShowStats => yes_no(self.graphics.show_stats),
+        }
+    }
+
+    pub fn shown_general_value(
+        &self,
+        option: GeneralOption,
+        room: i32,
+        width: impl Fn(&str) -> i32,
+    ) -> String {
+        match option {
+            GeneralOption::Language => {
+                fitted_language_value(self.language, language::system(), room, width)
+            }
+            _ => self.general_value(option),
         }
     }
 
@@ -109,7 +151,6 @@ mod tests {
     use crate::language::LanguageChoice;
     use crate::touch_settings::TouchControls;
     use crate::volume::Volume;
-    use sf_lang::Lang;
 
     #[test]
     fn general_options_follow_the_menu_order() {
@@ -185,6 +226,30 @@ mod tests {
         );
         settings.reset_general();
         assert_eq!(settings.language, LanguageChoice::Auto);
+    }
+
+    #[test]
+    fn the_language_value_shortens_when_it_does_not_fit() {
+        let width = |text: &str| text.chars().count() as i32;
+        let option = GeneralOption::Language;
+        let mut settings = Settings::default();
+        assert_eq!(
+            settings.shown_general_value(option, 18, width),
+            "Système (Français)"
+        );
+        assert_eq!(settings.shown_general_value(option, 17, width), "Système");
+        settings.language = LanguageChoice::Fixed(Lang::Id);
+        assert_eq!(
+            settings.shown_general_value(option, 16, width),
+            "Bahasa Indonesia"
+        );
+        assert_eq!(settings.shown_general_value(option, 15, width), "Indonesia");
+        settings.language = LanguageChoice::Fixed(Lang::Pt);
+        assert_eq!(settings.shown_general_value(option, 1, width), "Português");
+        assert_eq!(
+            settings.shown_general_value(GeneralOption::Volume, 1, width),
+            "75 %"
+        );
     }
 
     #[test]

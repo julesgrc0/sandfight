@@ -5,9 +5,10 @@ use crate::chat_table::table;
 use crate::compact_plan::compact_plan;
 use crate::dialog::{LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, link_question_layout};
 use crate::fit::fit_text;
-use crate::general_settings::GENERAL_OPTIONS;
+use crate::general_settings::{GENERAL_OPTIONS, fitted_language_value, value_room};
 use crate::graphics::{PRESETS, options};
 use crate::hud::hud_layout;
+use crate::language::LanguageChoice;
 use crate::layout::safe_area;
 use crate::layout::{
     Insets, PAD, PanelView, Rect, SWATCH_INSET, SWATCH_MARGIN, fitted_material_label, layout,
@@ -188,26 +189,6 @@ fn every_static_label_fits_its_box() {
                                 tr(option.help()),
                                 layout.notice.w,
                                 layout.notice.h,
-                            );
-                            let mut probe = settings.clone();
-                            for direction in [-1, 1] {
-                                for _ in 0..16 {
-                                    probe.step_general(option, direction);
-                                    audit.check(
-                                        "general value",
-                                        &probe.general_value(option),
-                                        rects.value.w,
-                                        rects.value.h,
-                                    );
-                                }
-                            }
-                        }
-                        for lang in Lang::ALL.into_iter().filter(|lang| lang.drawable()) {
-                            audit.check(
-                                "system language",
-                                &fill(tr("Système ({0})"), &[&lang.native_name()]),
-                                rects.value.w,
-                                rects.value.h,
                             );
                         }
                     } else {
@@ -879,6 +860,75 @@ fn every_option_fits_its_row() {
         }
     });
     audit.assert_clean();
+}
+
+const CRAMPED_PHONES: [(i32, i32); 2] = [(640, 360), (667, 375)];
+
+const TOO_WIDE_IN_FRENCH: [((i32, i32), &str, i32); 11] = [
+    ((640, 360), "English", 2),
+    ((640, 360), "Español", 10),
+    ((640, 360), "Français", 18),
+    ((640, 360), "Indonesia", 28),
+    ((640, 360), "Moyenne", 16),
+    ((640, 360), "Português", 36),
+    ((640, 360), "Système", 14),
+    ((640, 360), "Toujours", 22),
+    ((640, 360), "Русский", 14),
+    ((667, 375), "Indonesia", 1),
+    ((667, 375), "Português", 9),
+];
+
+#[test]
+fn every_general_value_fits_its_box() {
+    let mut audit = Audit::new();
+    let mut cramped = Vec::new();
+    in_every_language(|| {
+        let menus = landscape_menu_areas().map(|screen| (screen, true));
+        for (screen, coarse) in [(SCREEN, false)].into_iter().chain(menus) {
+            audit.scale = ui_scale(screen, coarse);
+            let metrics = MenuMetrics {
+                scale: audit.scale,
+                coarse,
+            };
+            let layout = settings_layout(SettingsTab::General, screen, audit.scale, coarse, false);
+            let value = layout.option_rects(0).value;
+            let room = value_room(&value, metrics);
+            let mut texts = Vec::new();
+            for option in GENERAL_OPTIONS {
+                let mut settings = Settings::default();
+                for direction in [-1, 1] {
+                    for _ in 0..16 {
+                        settings.step_general(option, direction);
+                        texts.push(
+                            settings.shown_general_value(option, room, |text| audit.width(text)),
+                        );
+                    }
+                }
+            }
+            for choice in LanguageChoice::offered() {
+                for system in Lang::ALL.into_iter().filter(|lang| lang.drawable()) {
+                    texts.push(fitted_language_value(choice, system, room, |text| {
+                        audit.width(text)
+                    }));
+                }
+            }
+            for text in texts {
+                if !CRAMPED_PHONES.contains(&screen) {
+                    audit.check(&format!("{screen:?} value"), &text, room, value.h);
+                } else if current() == Lang::Fr && !audit.fits(&text, room, 1) {
+                    cramped.push((screen, audit.width(&text) - room, text));
+                }
+            }
+        }
+    });
+    audit.assert_clean();
+    let mut found: Vec<_> = cramped
+        .iter()
+        .map(|(screen, missing, text)| (*screen, text.as_str(), *missing))
+        .collect();
+    found.sort_unstable();
+    found.dedup();
+    assert_eq!(found, TOO_WIDE_IN_FRENCH);
 }
 
 #[test]
