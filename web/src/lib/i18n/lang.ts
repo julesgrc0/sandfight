@@ -73,6 +73,9 @@ export const localizedPath = (path: string, lang: Lang): string => {
 export const pageOfRoute = (routeId: string | null): string | null =>
 	routeId === null ? null : routeId.replace(LOCALIZED_ROUTE, '') || '/';
 
+export const isCrawler = (userAgent: string): boolean =>
+	/bot|crawl|spider|slurp|facebookexternalhit|preview|lighthouse/i.test(userAgent);
+
 export const redirectTarget = (
 	address: { pathname: string; search: string; hash: string },
 	base: string,
