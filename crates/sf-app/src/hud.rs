@@ -1,4 +1,5 @@
 use crate::layout::{PAD, ROW, Rect};
+use crate::stack_text::StackText;
 use crate::touch::{FACE_CONTROLS, PadPart, options_rect, pad_layout};
 use sf_assets::Icon;
 use sf_game::{
@@ -412,6 +413,22 @@ pub fn bar_width(total: f32, maximum: i32, full: i32) -> i32 {
     (full as f32 * total.clamp(0.0, maximum as f32) / maximum as f32).round() as i32
 }
 
+pub const HUD_TEXT_CAPACITY: usize = 96;
+
+pub type HudText = StackText<HUD_TEXT_CAPACITY>;
+
+pub fn health_label(player: usize, total: i32) -> HudText {
+    StackText::filled(tr("J{0} {1}"), &[&(player + 1), &total])
+}
+
+pub fn ammo_label(ammo: i8) -> HudText {
+    StackText::filled(tr("Munitions : {0}"), &[&AmmoLabel(ammo)])
+}
+
+pub fn power_label(percent: u32) -> HudText {
+    StackText::filled(tr("Puissance : {0} %"), &[&percent])
+}
+
 pub fn player_name(player: u8) -> String {
     fill(tr("Joueur {0}"), &[&(u32::from(player) + 1)])
 }
@@ -434,6 +451,29 @@ pub fn score_lines(scores: &[u8]) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn hud_labels_hold_every_translation() {
+        use sf_lang::{Lang, set};
+
+        for lang in Lang::ALL.into_iter().filter(|lang| lang.drawable()) {
+            set(lang);
+            assert_eq!(
+                health_label(7, 99_999).as_str(),
+                fill(tr("J{0} {1}"), &[&8, &99_999])
+            );
+            for ammo in [-1, i8::MAX] {
+                assert_eq!(
+                    ammo_label(ammo).as_str(),
+                    fill(tr("Munitions : {0}"), &[&AmmoLabel(ammo)])
+                );
+            }
+            assert_eq!(
+                power_label(100).as_str(),
+                fill(tr("Puissance : {0} %"), &[&100])
+            );
+        }
+        set(Lang::Fr);
+    }
     use super::*;
     use crate::layout::{Insets, ui_scale};
     use crate::safe_layout::within;

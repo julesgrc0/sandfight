@@ -73,26 +73,30 @@ pub fn install(lang: Lang, text: &str) -> Result<(), CatalogError> {
 
 pub fn fill(pattern: &str, values: &[&dyn Display]) -> String {
     let mut filled = String::with_capacity(pattern.len());
+    let _ = fill_into(&mut filled, pattern, values);
+    filled
+}
+
+pub fn fill_into(out: &mut dyn Write, pattern: &str, values: &[&dyn Display]) -> fmt::Result {
     let mut rest = pattern;
     while let Some(open) = rest.find('{') {
-        filled.push_str(&rest[..open]);
+        out.write_str(&rest[..open])?;
         rest = &rest[open..];
         let found = placeholder(rest)
             .and_then(|(index, length)| values.get(index).map(|value| (value, length)));
         let length = match found {
             Some((value, length)) => {
-                let _ = write!(filled, "{value}");
+                write!(out, "{value}")?;
                 length
             }
             None => {
-                filled.push('{');
+                out.write_char('{')?;
                 1
             }
         };
         rest = &rest[length..];
     }
-    filled.push_str(rest);
-    filled
+    out.write_str(rest)
 }
 
 fn placeholder(text: &str) -> Option<(usize, usize)> {

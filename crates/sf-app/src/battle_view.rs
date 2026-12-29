@@ -12,8 +12,8 @@ use crate::held::{
     passes_behind, shoulder,
 };
 use crate::hud::{
-    AmmoLabel, HudLayout, bar_width, cell_cover, locked_label, menu_weapon, team_bars, team_totals,
-    timer_seconds, vehicle_readout, wind_bar,
+    HudLayout, ammo_label, bar_width, cell_cover, health_label, locked_label, menu_weapon,
+    power_label, team_bars, team_totals, timer_seconds, vehicle_readout, wind_bar,
 };
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};

@@ -1,5 +1,5 @@
 use super::*;
-use sf_lang::{fill, tr};
+use sf_lang::tr;
 
 pub(super) struct Overhead {
     pub(super) unit: u8,
@@ -200,8 +200,8 @@ impl BattleView {
             );
             let filled = bar_width(shown, maximum, bar.w);
             d.draw_rectangle(bar.x, bar.y, filled, bar.h, color(tint));
-            let label = fill(tr("J{0} {1}"), &[&(player + 1), &total]);
-            ui.draw_centered(d, &label, &bar, frame.scale, colors.text);
+            let label = health_label(player, total);
+            ui.draw_centered(d, label.as_str(), &bar, frame.scale, colors.text);
         }
     }
 
@@ -235,23 +235,20 @@ impl BattleView {
             scale,
             colors.text,
         );
-        let ammo = fill(
-            tr("Munitions : {0}"),
-            &[&AmmoLabel(game.ammo(unit, weapon))],
-        );
+        let ammo = ammo_label(game.ammo(unit, weapon));
         ui.draw_text(
             d,
-            &ammo,
+            ammo.as_str(),
             (text_x, card.y + ui.text_size(scale)),
             scale,
             colors.text_dim,
         );
         if game.charging() && weapon.spec().aiming.charges() {
-            let percent = fill(tr("Puissance : {0} %"), &[&power_percent(game.power())]);
+            let percent = power_label(power_percent(game.power()));
             let tint = gauge_tint(power_fraction(game.power()));
             ui.draw_text(
                 d,
-                &percent,
+                percent.as_str(),
                 (text_x, card.y + 2 * ui.text_size(scale)),
                 scale,
                 tint,
