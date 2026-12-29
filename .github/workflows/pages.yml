@@ -32,11 +32,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: Swatinem/rust-cache@v2
       - uses: oven-sh/setup-bun@v2
-      - name: emsdk
-        run: |
-          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
-          "$HOME/emsdk/emsdk" install 7.0.5
-          "$HOME/emsdk/emsdk" activate 7.0.5
+      - uses: ./.github/actions/emsdk
       - uses: actions/configure-pages@v6
         id: pages
       - name: site build

@@ -18,48 +18,10 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      CARGO_INCREMENTAL: "1"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-      - uses: ./.github/actions/warm-target
-        id: warm
-        with:
-          name: linux
-          paths: |
-            target/debug
-            target/outillage
-            target/release
-      - name: raylib system packages
-        if: steps.warm.outputs.cold == 'true'
-        run: sudo apt-get update && sudo apt-get install -y cmake clang libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libwayland-dev libxkbcommon-dev
-      - name: X11 link library
-        if: steps.warm.outputs.cold != 'true'
-        run: |
-          folder=/usr/lib/x86_64-linux-gnu
-          if [ -e "$folder/libX11.so.6" ]; then
-            sudo ln -sf libX11.so.6 "$folder/libX11.so"
-          else
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev
-          fi
-      - name: cargo xtask ci
-        run: cargo xtask ci
-      - name: valgrind
-        run: command -v valgrind || { sudo apt-get update && sudo apt-get install -y valgrind; }
-      - name: cargo xtask perf check
-        run: cargo xtask perf check
-      - uses: ./.github/actions/keep-target
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.warm.outputs.cold == 'true'
-        with:
-          name: linux
-          paths: |
-            target/debug
-            target/outillage
-            target/release
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+    with:
+      systems: ${{ github.event_name == 'push' && !github.event.repository.private && 'linux windows macos' || 'linux' }}
 
   web-known:
     runs-on: ubuntu-24.04
@@ -88,17 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/cache@v5
-        id: emsdk
-        with:
-          path: ~/emsdk
-          key: emsdk-7.0.5-${{ runner.os }}
-      - name: emsdk
-        if: steps.emsdk.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
-          "$HOME/emsdk/emsdk" install 7.0.5
-          "$HOME/emsdk/emsdk" activate 7.0.5
+      - uses: ./.github/actions/emsdk
       - uses: ./.github/actions/warm-target
         id: warm
         with:
@@ -155,10 +107,6 @@ jobs:
         with:
           path: web-green.txt
           key: ${{ needs.web-known.outputs.key }}
-
-  desktop:
-    if: github.event_name == 'push' && !github.event.repository.private
-    uses: ./.github/workflows/desktop.yml
 
   mobile:
     if: github.event_name == 'push' && !github.event.repository.private

@@ -114,16 +114,16 @@ Une pull request ne lance que l'essentiel, sous Linux. Les autres systèmes pass
 | Workflow | Quand | Contenu |
 |---|---|---|
 | `ci` | chaque poussée sur main ou sur une pull request, sauf si tout ce qu'elle change est en Markdown ou dans `.claude/` | `cargo xtask ci` ; jeu web, budget de taille et page de jeu dans un navigateur |
-| `desktop` | main, chaque lundi, avant chaque publication, à la demande | tests sous Windows et macOS |
+| `desktop` | chaque poussée et pull request (Linux), main (les trois systèmes), chaque lundi, avant chaque publication, à la demande | tests sous Linux, Windows et macOS |
 | `mobile` | main, à la demande | applications Android et iOS |
 | `pages` | main, quand le jeu ou le site change | publication du site |
 | `release` | tag `v*` | tests `desktop`, puis paquets et publication du site |
 
-À la demande : poser l'étiquette `windows`, `macos`, `android` ou `ios` sur une pull request lance un passage de ce système, un seul. Pour recommencer, retirer l'étiquette et la remettre. Sans pull request : Actions > `desktop` ou `mobile` > Run workflow.
+À la demande : poser l'étiquette `linux`, `windows`, `macos`, `android` ou `ios` sur une pull request lance un passage de ce système, un seul. Pour recommencer, retirer l'étiquette et la remettre. Sans pull request : Actions > `desktop` ou `mobile` > Run workflow.
 
-Le travail Linux de `ci` et le travail web reprennent la compilation du passage précédent : seuls les crates modifiés sont recompilés. Une pull request ne relance que les tests et les contrôles qu'elle peut toucher ; main relance tout. Le travail web est sauté sur une pull request dont le contenu utile au jeu web et au site est déjà passé au vert ; sur main il passe toujours.
+Le travail Linux de `desktop` et le travail web reprennent la compilation du passage précédent : seuls les crates modifiés sont recompilés. Une pull request ne relance que les tests et les contrôles qu'elle peut toucher ; main relance tout. Le travail web est sauté sur une pull request dont le contenu utile au jeu web et au site est déjà passé au vert ; sur main il passe toujours.
 
-Les minutes sont gratuites tant que le dépôt est public. S'il redevient privé, GitHub les compte et une minute de macOS en vaut dix de Linux : `desktop` et `mobile` ne passent alors plus d'eux-mêmes sur main. Durées et coûts : [docs/PERF.md](docs/PERF.md).
+Les minutes sont gratuites tant que le dépôt est public. S'il redevient privé, GitHub les compte et une minute de macOS en vaut dix de Linux : `desktop` (Windows et macOS) et `mobile` ne passent alors plus d'eux-mêmes sur main. Durées et coûts : [docs/PERF.md](docs/PERF.md).
 
 ## Rejoindre une partie
 
