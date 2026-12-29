@@ -143,6 +143,13 @@ impl Dial {
         }
     }
 
+    fn spent_by_planning(self) -> bool {
+        matches!(
+            self,
+            Dial::Danger | Dial::Engage | Dial::Crates | Dial::Weapon(_)
+        )
+    }
+
     fn index(self) -> usize {
         match self {
             Dial::Danger => 0,
@@ -179,6 +186,15 @@ impl Policy {
 
     pub(crate) fn scale(&self, dial: Dial, value: i32) -> i32 {
         scaled(value, self.percent(dial))
+    }
+
+    pub fn weigh_plan(&self, dial: Dial, score: i32) -> i32 {
+        let percent = self.percent(dial);
+        if score < 0 {
+            scaled(score, (2 * NEUTRAL - percent).max(0))
+        } else {
+            scaled(score, percent)
+        }
     }
 
     fn turn(&mut self, dial: Dial, percent: i32) {
@@ -272,6 +288,8 @@ pub enum GraphError {
     Misplaced(u16),
     #[error("bloc {0} : ce fait n'est connu qu'entre Plan et Choose")]
     LateFact(u16),
+    #[error("bloc {0} : ce cadran n'agit plus entre Plan et Choose")]
+    LateDial(u16),
     #[error("bloc {node} : la sortie doit mener au bloc de code {expected:?}")]
     Target { node: u16, expected: CodeStep },
     #[error("bloc {0} relié à aucun bloc de code")]
@@ -453,6 +471,12 @@ impl Graph {
                 && source != CodeStep::Plan
             {
                 return Err(GraphError::LateFact(id));
+            }
+            if let Block::Adjust { dial, .. } = node.block
+                && dial.spent_by_planning()
+                && source == CodeStep::Plan
+            {
+                return Err(GraphError::LateDial(id));
             }
             if seen.insert(id) {
                 linked.insert(id);

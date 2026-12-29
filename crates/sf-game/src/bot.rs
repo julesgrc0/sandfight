@@ -1560,7 +1560,7 @@ impl Bot {
         }
         for plan in &mut plans {
             if let Some(dial) = Dial::of_state(plan.state) {
-                plan.score = self.turn.policy.scale(dial, plan.score);
+                plan.score = self.turn.policy.weigh_plan(dial, plan.score);
             }
         }
         sf_core::sort_by_rank(&mut plans, |plan| [-i64::from(plan.score), 0, 0, 0]);

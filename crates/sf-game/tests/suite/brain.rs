@@ -17,6 +17,12 @@ const BLOCK_WIDTH: i32 = 160;
 const BLOCK_HEIGHT: i32 = 48;
 const BLOCK_GAP: i32 = 40;
 
+const PLANNING_DIALS: [Dial; 4] = [
+    Dial::Danger,
+    Dial::Engage,
+    Dial::Crates,
+    Dial::Weapon(WeaponKind::Rocket),
+];
 const SEED: u64 = 7;
 const PLAYERS: u8 = 4;
 const TICKS: u32 = 3_000;
@@ -363,6 +369,56 @@ fn a_late_fact_is_refused_before_planning() {
 }
 
 #[test]
+fn a_late_dial_is_refused_after_planning() {
+    for dial in PLANNING_DIALS {
+        for step in [CodeStep::Assess, CodeStep::Vehicles] {
+            let mut graph = shipped_graph();
+            inserted(&mut graph, step, adjust(dial, 50));
+            assert_eq!(graph.validate(), Ok(()), "{dial:?}");
+        }
+        let mut graph = shipped_graph();
+        let id = inserted(&mut graph, CodeStep::Plan, adjust(dial, 50));
+        assert_eq!(graph.validate(), Err(GraphError::LateDial(id)), "{dial:?}");
+        let mut brains = reference();
+        brains.moyen.graph = graph;
+        let message = refusal(&brains.to_json());
+        assert!(message.contains("moyen.graph"), "{message}");
+    }
+    for dial in [
+        Dial::Cover,
+        Dial::Whim,
+        Dial::Attack,
+        Dial::Collect,
+        Dial::Reposition,
+        Dial::Retreat,
+    ] {
+        let mut graph = shipped_graph();
+        inserted(&mut graph, CodeStep::Plan, adjust(dial, 50));
+        assert_eq!(graph.validate(), Ok(()), "{dial:?}");
+    }
+}
+
+#[test]
+fn raising_a_state_dial_never_lowers_a_plan() {
+    let dials = [Dial::Attack, Dial::Collect, Dial::Reposition, Dial::Retreat];
+    for dial in dials {
+        for score in [-300, -1, 0, 1, 300] {
+            let weighed: Vec<i32> = [0, 50, 100, 150, 200, 400]
+                .into_iter()
+                .map(|percent| {
+                    let mut graph = shipped_graph();
+                    inserted(&mut graph, CodeStep::Plan, adjust(dial, percent));
+                    let policy = graph.walk(CodeStep::Plan, &|_| 0).policy;
+                    policy.weigh_plan(dial, score)
+                })
+                .collect();
+            assert!(weighed.is_sorted(), "{dial:?} {score}: {weighed:?}");
+            assert_eq!(weighed[2], score, "{dial:?} {score}");
+        }
+    }
+}
+
+#[test]
 fn the_shipped_diagram_reads_left_to_right() {
     let graph = shipped_graph();
     assert_eq!(graph.validate(), Ok(()));
@@ -417,7 +473,10 @@ fn a_neutral_policy_changes_no_score() {
             break;
         }
     }
-    for dial in dials {
+    for dial in dials
+        .into_iter()
+        .filter(|dial| !PLANNING_DIALS.contains(dial))
+    {
         inserted(&mut graph, CodeStep::Plan, adjust(dial, 100));
     }
     assert_eq!(match_checksums(&thinking_with(&graph)), REFERENCE_CHECKSUMS);
