@@ -2894,13 +2894,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sf-android"
-version = "0.1.0"
-dependencies = [
- "sf-app",
-]
-
-[[package]]
 name = "sf-app"
 version = "0.1.0"
 dependencies = [
@@ -2980,6 +2973,13 @@ dependencies = [
  "sf-profile",
  "sf-sim",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sf-mobile"
+version = "0.1.0"
+dependencies = [
+ "sf-app",
 ]
 
 [[package]]

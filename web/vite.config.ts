@@ -1,8 +1,10 @@
 import type { Plugin } from 'vite';
+import { loadEnv } from 'vite';
 import { defineConfig } from 'vitest/config';
 import tailwindcss from '@tailwindcss/vite';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { releasePlugin } from './release-plugin.ts';
 
 const base = (process.env.BASE_PATH ?? '') as '' | `/${string}`;
 
@@ -20,23 +22,28 @@ const reloadGame: Plugin = {
 	}
 };
 
-export default defineConfig({
-	plugins: [
-		reloadGame,
-		tailwindcss(),
-		sveltekit({
-			compilerOptions: {
-				runes: ({ filename }) =>
-					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
-			},
-			adapter: adapter(),
-			paths: { base },
-			inlineStyleThreshold: 80000
-		})
-	],
-	test: {
-		expect: { requireAssertions: true },
-		include: ['src/**/*.{test,spec}.{js,ts}'],
-		environment: 'node'
-	}
+export default defineConfig(({ mode }) => {
+	const env = loadEnv(mode, process.cwd(), '');
+	const repo = env.PUBLIC_GITHUB_REPO || 'julesgrc0/sandfight';
+	return {
+		plugins: [
+			reloadGame,
+			releasePlugin(repo, env.GITHUB_TOKEN || undefined),
+			tailwindcss(),
+			sveltekit({
+				compilerOptions: {
+					runes: ({ filename }) =>
+						filename.split(/[/\\]/).includes('node_modules') ? undefined : true
+				},
+				adapter: adapter(),
+				paths: { base },
+				inlineStyleThreshold: 80000
+			})
+		],
+		test: {
+			expect: { requireAssertions: true },
+			include: ['src/**/*.{test,spec}.{js,ts}'],
+			environment: 'node'
+		}
+	};
 });

@@ -36,12 +36,6 @@ pub(crate) enum Fate {
 }
 
 #[derive(Copy, Clone)]
-struct Node {
-    class: NodeClass,
-    children: [u32; 4],
-}
-
-#[derive(Copy, Clone)]
 struct Leaf {
     rect: IRect,
     class: NodeClass,
@@ -61,7 +55,6 @@ pub struct Quadtree {
     region: IRect,
     columns: i32,
     rows: i32,
-    nodes: Vec<Node>,
     leaves: Vec<Leaf>,
     leaf_grid: Vec<u32>,
     local: Vec<u8>,
@@ -112,7 +105,6 @@ impl Quadtree {
             region,
             columns,
             rows,
-            nodes: Vec::with_capacity(columns as usize * rows as usize * 2),
             leaves: Vec::with_capacity(columns as usize * rows as usize),
             leaf_grid: vec![NONE; columns as usize * rows as usize],
             local: Vec::new(),
@@ -128,12 +120,6 @@ impl Quadtree {
         self.region
     }
 
-    pub fn root_class(&self) -> NodeClass {
-        self.nodes
-            .first()
-            .map_or(NodeClass::Empty, |node| node.class)
-    }
-
     pub fn leaf_classes(&self) -> Vec<(IRect, NodeClass)> {
         self.leaves
             .iter()
@@ -141,35 +127,21 @@ impl Quadtree {
             .collect()
     }
 
-    fn split(&mut self, world: &World, xs: (i32, i32), ys: (i32, i32)) -> u32 {
-        let index = self.nodes.len() as u32;
-        self.nodes.push(Node {
-            class: NodeClass::Empty,
-            children: [NONE; 4],
-        });
+    fn split(&mut self, world: &World, xs: (i32, i32), ys: (i32, i32)) {
         if xs.1 - xs.0 == 1 && ys.1 - ys.0 == 1 {
-            let leaf = self.scan_leaf(world, xs.0, ys.0);
-            self.nodes[index as usize].class = self.leaves[leaf as usize].class;
-            return index;
+            self.scan_leaf(world, xs.0, ys.0);
+            return;
         }
         let (columns, column_count) = halves(xs.0, xs.1);
         let (rows, row_count) = halves(ys.0, ys.1);
-        let mut children = [NONE; 4];
-        let mut count = 0;
         for &row in &rows[..row_count] {
             for &column in &columns[..column_count] {
-                children[count] = self.split(world, column, row);
-                count += 1;
+                self.split(world, column, row);
             }
         }
-        let classes = merged_class(&children[..count], &self.nodes);
-        let node = &mut self.nodes[index as usize];
-        node.children = children;
-        node.class = classes;
-        index
     }
 
-    fn scan_leaf(&mut self, world: &World, column: i32, row: i32) -> u32 {
+    fn scan_leaf(&mut self, world: &World, column: i32, row: i32) {
         let region = self.region;
         let rect = IRect::new(
             region.min_x + column * LEAF_SIZE,
@@ -224,7 +196,6 @@ impl Quadtree {
             local_base,
         });
         self.leaf_grid[(row * self.columns + column) as usize] = leaf_index;
-        leaf_index
     }
 
     fn label_leaf(&mut self, rect: IRect, class: NodeClass, solid: u64, fixed: u64, base: u32) {
@@ -306,25 +277,26 @@ impl Quadtree {
         }
     }
 
+    fn leaf_at(&self, column: i32, row: i32) -> Leaf {
+        self.leaves[self.leaf_grid[(row * self.columns + column) as usize] as usize]
+    }
+
     fn components(&self) -> Components {
         let mut parent: Vec<u32> = (0..self.pieces.len() as u32).collect();
         for row in 0..self.rows {
             for column in 0..self.columns {
-                let a =
-                    self.leaves[self.leaf_grid[(row * self.columns + column) as usize] as usize];
+                let a = self.leaf_at(column, row);
                 if a.class == NodeClass::Empty {
                     continue;
                 }
                 if column + 1 < self.columns {
-                    let b = self.leaves
-                        [self.leaf_grid[(row * self.columns + column + 1) as usize] as usize];
+                    let b = self.leaf_at(column + 1, row);
                     if b.class != NodeClass::Empty {
                         self.join_leaves(&mut parent, &a, &b, true);
                     }
                 }
                 if row + 1 < self.rows {
-                    let b = self.leaves
-                        [self.leaf_grid[((row + 1) * self.columns + column) as usize] as usize];
+                    let b = self.leaf_at(column, row + 1);
                     if b.class != NodeClass::Empty {
                         self.join_leaves(&mut parent, &a, &b, false);
                     }
@@ -369,12 +341,16 @@ impl Quadtree {
         include_powder: bool,
     ) -> Vec<(i32, i32, Fate)> {
         let components = self.components();
+        let falls = |cluster: &Cluster| !cluster.anchored && cluster.cells <= fall_limit;
+        if !components.clusters.iter().any(falls) {
+            return Vec::new();
+        }
         let mut plan = Vec::new();
         for leaf in &self.leaves {
             if leaf.class == NodeClass::Full {
                 let piece = leaf.piece_base as usize;
                 let cluster = components.clusters[components.cluster_of_piece[piece] as usize];
-                if cluster.anchored || cluster.cells > fall_limit {
+                if !falls(&cluster) {
                     continue;
                 }
             }
@@ -384,7 +360,7 @@ impl Quadtree {
                 bits &= bits - 1;
                 let piece = self.piece_at(leaf, bit) as usize;
                 let cluster = components.clusters[components.cluster_of_piece[piece] as usize];
-                if cluster.anchored || cluster.cells > fall_limit {
+                if !falls(&cluster) {
                     continue;
                 }
                 let x = leaf.rect.min_x + (bit % LEAF_ROW) as i32;
@@ -401,21 +377,6 @@ impl Quadtree {
             }
         }
         plan
-    }
-}
-
-fn merged_class(children: &[u32], nodes: &[Node]) -> NodeClass {
-    let all = |wanted: NodeClass| {
-        children
-            .iter()
-            .all(|&child| nodes[child as usize].class == wanted)
-    };
-    if all(NodeClass::Empty) {
-        NodeClass::Empty
-    } else if all(NodeClass::Full) {
-        NodeClass::Full
-    } else {
-        NodeClass::Mixed
     }
 }
 

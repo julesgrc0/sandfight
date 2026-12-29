@@ -1,4 +1,5 @@
-use sf_core::IRect;
+use sf_core::{IRect, hash32};
+use sf_sim::scenes::busy_scene;
 use sf_sim::{Material, RayHit, SimEvent, World};
 
 fn fill(world: &mut World, rect: IRect, mat: Material) {
@@ -280,4 +281,20 @@ fn loose_specks_become_debris_particles() {
     world.place(37, 32, Material::Dirt);
     world.explode(32, 32, 4);
     assert_eq!(world.particle_count(), 1);
+}
+
+#[test]
+fn explosions_keep_their_exact_result() {
+    let mut world = busy_scene(7);
+    let (width, height) = (world.width() as u32, world.height() as u32);
+    for shot in 0..40u32 {
+        let x = (hash32(shot, 1, 0x51ed) % width) as i32;
+        let y = (hash32(shot, 2, 0x51ed) % height) as i32;
+        let radius = 6 + (hash32(shot, 3, 0x51ed) % 14) as i32;
+        world.explode(x, y, radius);
+        for _ in 0..3 {
+            world.step();
+        }
+    }
+    assert_eq!(world.checksum(), 5556115548400637517);
 }
