@@ -350,8 +350,12 @@ mod tests {
     }
 
     fn fingerprint(game: &Game) -> (u64, u64) {
+        let mut canonical = game.clone();
+        if let Some(split) = &mut canonical.time_split {
+            split.stored = lz4_flex::decompress_size_prepended(&split.stored).expect("stored");
+        }
         let mut hasher = sf_core::StateHasher::new();
-        hasher.write_bytes(&game.save());
+        hasher.write_bytes(&canonical.save());
         (game.checksum(), hasher.finish())
     }
 
@@ -385,11 +389,11 @@ mod tests {
         assert_eq!(
             seen,
             [
-                (3593517271595907812, 9473259519736473550),
-                (11949327585580526144, 3183119506252507133),
-                (9211543630704035775, 189503623270062545),
-                (13136607602946272920, 10367237807224005081),
-                (4635095572217719185, 16135582807039996266),
+                (3593517271595907812, 17227604638956771492),
+                (11949327585580526144, 2829060812437520821),
+                (9211543630704035775, 17282724119811924968),
+                (13136607602946272920, 16901469443163052945),
+                (4635095572217719185, 17078346530598673368),
             ]
         );
     }
