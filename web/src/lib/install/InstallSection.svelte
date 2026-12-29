@@ -53,6 +53,14 @@
 		...cardKeys.filter((key) => key !== detected)
 	]);
 
+	const positions = [
+		'sm:col-span-2 lg:col-span-2',
+		'lg:col-span-2',
+		'lg:col-span-2',
+		'lg:col-span-3',
+		'lg:col-span-3'
+	];
+
 	const item = (os: OsKey) =>
 		downloads.items.find((candidate) => candidate.os === os) as Downloads['items'][number];
 
@@ -111,10 +119,10 @@
 	</a>
 {/snippet}
 
-{#snippet card(key: CardKey)}
+{#snippet card(key: CardKey, position: string)}
 	{@const mine = detected === key}
 	<div
-		class="card card-border pixel-shadow bg-base-100 {mine ? 'border-primary' : ''}"
+		class="card card-border pixel-shadow bg-base-100 {position} {mine ? 'border-primary' : ''}"
 		data-card={key}
 	>
 		<div class="card-body">
@@ -185,9 +193,9 @@
 				<p class="text-sm opacity-70">{version}</p>
 			{/if}
 		</div>
-		<div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-			{#each orderedCards as key (key)}
-				{@render card(key)}
+		<div class="grid gap-6 sm:grid-cols-2 lg:grid-cols-6">
+			{#each orderedCards as key, index (key)}
+				{@render card(key, positions[index])}
 			{/each}
 		</div>
 		<div class="flex flex-col gap-4">
@@ -200,7 +208,7 @@
 						class="tab"
 						class:tab-active={platform === entry.key}
 						aria-selected={platform === entry.key}
-						aria-controls="panel-{entry.key}"
+						aria-controls="install-command"
 						tabindex={platform === entry.key ? 0 : -1}
 						onclick={() => (platform = entry.key)}
 						onkeydown={onTabKey}>{entry.label}</button
@@ -209,12 +217,12 @@
 			</div>
 			<div
 				role="tabpanel"
-				id="panel-{platform}"
+				id="install-command"
 				aria-labelledby="tab-{platform}"
 				class="flex flex-col gap-4 sm:flex-row sm:items-stretch"
 			>
 				<div class="mockup-code pixel-shadow min-w-0 flex-1 bg-base-100">
-					<pre class="w-full break-all whitespace-pre-wrap" data-prefix={platform === 'unix' ? '$' : '>'}><code>{command}</code></pre>
+					<pre class="w-full pl-[calc(2rem+2ch)] indent-[calc(-2rem-2ch)] whitespace-pre-wrap [overflow-wrap:anywhere]" data-prefix={platform === 'unix' ? '$' : '>'}><code>{command}</code></pre>
 				</div>
 				<button class="btn btn-secondary pixel-shadow h-auto sm:w-40" onclick={copy}>
 					{#if copied}

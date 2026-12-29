@@ -33,6 +33,18 @@ describe('releasePlugin', () => {
 		expect(code).not.toContain('v9.9.9');
 	});
 
+	it('fetches the release once for several loads', async () => {
+		const fetcher = vi.fn(async () => Response.json(release));
+		const hooks = hooksOf(releasePlugin('x/y', undefined, fetcher as unknown as typeof fetch));
+		hooks.configResolved({ command: 'build' } as ResolvedConfig);
+		const [first, second] = await Promise.all([
+			hooks.load('\0virtual:release'),
+			hooks.load('\0virtual:release')
+		]);
+		expect(fetcher).toHaveBeenCalledTimes(1);
+		expect(first).toBe(second);
+	});
+
 	it('bakes the release into the module without the token', async () => {
 		const fetcher = vi.fn(async () => Response.json(release));
 		const hooks = hooksOf(releasePlugin('x/y', 'secret-token', fetcher as unknown as typeof fetch));

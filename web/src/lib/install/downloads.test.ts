@@ -150,7 +150,6 @@ describe('mobile packages', () => {
 			});
 		}
 	});
-
 });
 
 describe('detectOs', () => {
@@ -173,5 +172,4 @@ describe('detectOs', () => {
 		expect(detectOs('', desktopSafari, 0)).toBe('macos');
 		expect(detectOs('', 'Mozilla/5.0 (Windows NT 10.0)', 10)).toBe('windows');
 	});
-
 });

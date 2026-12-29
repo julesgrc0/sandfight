@@ -10,6 +10,13 @@ export const releasePlugin = (
 	fetcher: typeof fetch = fetch
 ): Plugin => {
 	let building = false;
+	let module: Promise<string> | undefined;
+	const render = async () => {
+		const downloads = building
+			? await fetchDownloads(repo, token, fetcher)
+			: toDownloads(repo, null);
+		return `export const downloads = ${JSON.stringify(downloads)};`;
+	};
 	return {
 		name: 'release',
 		configResolved(config) {
@@ -18,12 +25,10 @@ export const releasePlugin = (
 		resolveId(id) {
 			return id === moduleId ? resolvedId : undefined;
 		},
-		async load(id) {
+		load(id) {
 			if (id !== resolvedId) return undefined;
-			const downloads = building
-				? await fetchDownloads(repo, token, fetcher)
-				: toDownloads(repo, null);
-			return `export const downloads = ${JSON.stringify(downloads)};`;
+			module ??= render();
+			return module;
 		}
 	};
 };
