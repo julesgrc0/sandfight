@@ -148,18 +148,22 @@ GitHub, dépôt public, Linux à 4 coeurs, caches chauds ; "Avant" : ab26746, m�
 
 ## Taille du bundle web
 
-VM. Taille : sandfight.js et sandfight.wasm en gzip. Ticks : moyenne géométrique des 12 scénarios de stress en wasm sous Node. Image : médiane d'une image de `partie` Moyenne dans Chromium. Sommes de contrôle identiques entre natif et wasm pour toutes les variantes. Mesures du commit 840c4f9.
+Machine : M4, 2026-12-29. Taille : sandfight.js et sandfight.wasm en gzip (`cargo xtask web --release`). Ticks : sf-stress construit en wasm avec le profil web, `node sf-stress.js --size moyenne --json`, base et nouveau alternés, 5 passages, minimum par scénario, somme des 6 scénarios. Carte Immense : durée totale de `node sf-stress.js --size immense --scenario partie --ticks 1`, 7 passages alternés, minimum. Sommes de contrôle de la simulation identiques avant et après chaque étape.
 
-| Variante | gzip | Ticks | Carte Immense | Image |
-| --- | --- | --- | --- | --- |
-| départ (840c4f9) | 888 495 | référence | 152 ms | 0,57 à 0,66 ms |
-| tout en taille, sf-game en "s", LTO fat, lien -Oz | 620 818 | +4 à +20 % selon le scénario | 229 ms | non mesurée |
-| idem, simulation et dépendances en 3 | 659 218 | +5,7 % | 162 ms (sf-game en 3) | non mesurée |
-| LTO thin, simulation en 3, interface en "z", lien -O3 | 704 916 | +0,3 % | non mesurée | 0,66 à 0,74 ms |
-| retenue : idem, interface en "s" | 724 830 | +0,3 % | non mesurée | 0,66 à 0,78 ms (même série : départ 0,64 à 0,66 ms) |
-| tout en 3, raylib réduit, Closure | 794 535 | non mesurés | non mesurée | 0,58 ms |
+| Variante | gzip | Ticks wasm | Carte Immense |
+| --- | --- | --- | --- |
+| départ | 930 004 | référence | 705 ms |
+| lto = "fat" seul | 888 342 | -0,8 % | non mesurée |
+| fat, sf-app et raylib en "z", sf-game en 2 | 836 954 | -1,0 % | non mesurée |
+| idem, lien -Oz et -sFILESYSTEM=0 (étape 1) | 831 823 | -0,35 % | 722 ms |
+| une seule routine de tri pour les chemins froids (étape 2) | 807 062 | 0,0 % | 725 ms |
+| chemins locaux remappés (étape 3, retenue) | 807 039 | 0,0 % | 725 ms |
 
-- Retenue sur la base c16df83 (avec le tutoriel), image par `cargo xtask profile record --web --size moyenne --seconds 12`, 3 passages alternés : gzip 970 698 -> 807 644 octets, wasm 2 205 523 -> 1 813 835 octets, image 0,91-0,93 -> 0,93-0,95 ms. Derniers relevés : 809 506 octets en gzip, 1 816 922 octets de wasm.
+- Écartés : sf-game en "s" (793 916, mais carte Immense 634 -> 902 ms et partie +8 %) ; seuil d'inlining global à 40, 20 ou 5 (806 706 à 787 735, mais ticks +9 à +17 %) ; serde et compagnie en "s" (+0,2 %) ; emmalloc (gain 0,1 %).
+- Les tris : chaque `sort_by_key` sur un type différent recopiait l'algorithme de la bibliothèque standard. `sf_core::sort_by_rank` trie un `Vec<([i64; 4], u32)>` avec une fonction non générique, donc en une seule copie ; la position de départ rend le résultat identique à un tri stable. Gain : 24 761 octets en gzip.
+- Les chemins du dossier personnel, de `CARGO_HOME`, de `RUSTUP_HOME` et du dépôt sont remplacés par `home`, `cargo`, `rustup` et `sandfight` (`--remap-path-prefix`) : le bundle ne publie plus le nom de la machine, et `cargo xtask web --release` le vérifie.
+- Image de `partie` Moyenne (3 passages alternés) : 0,37 -> 0,40 ms en moyenne.
+- Dernier relevé : 807 039 octets en gzip, 1 798 729 octets de wasm.
 
 ## Instructions de la simulation
 
@@ -193,7 +197,7 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 | draw calls web, menus et réglages | 5 / 5 par image (CI) | 3,0 / 3 | tenu |
 | draw calls web, en partie | 10 / 15 par image (CI) | 5,0 à 7,6 / 5 à 9 | tenu |
 | bots | aucun appel > 5 ms, réflexion <= 90 ticks | 3,4 ms, 63 ticks | tenu |
-| bundle web, gzip | 950 000 octets (`docs/perf-budgets.json`, +1 % toléré) | 809 506 octets | tenu |
+| bundle web, gzip | 808 000 octets (`docs/perf-budgets.json`, +1 % toléré) | 807 039 octets | tenu |
 
 Pistes restantes, par gain estimé :
 
