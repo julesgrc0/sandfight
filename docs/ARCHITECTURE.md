@@ -51,7 +51,7 @@ flowchart LR
 ```
 
 - Hors du graphe : Settings, Skins et Failed s'ouvrent depuis plusieurs écrans ; Retour revient à l'origine ou remonte d'un niveau.
-- Le terrain Généré passe aussi par Build : l'écran lance la partie au premier tick faute de zone à dessiner (`app.rs`).
+- Le terrain Généré passe aussi par Build : l'écran lance la partie au premier tick faute de zone à dessiner (`app/battle.rs`).
 - Une manche suivante rentre directement en Battle ; seul un terrain Dessiné reconstruit son monde depuis le snapshot.
 
 ## Page de jeu (web)
