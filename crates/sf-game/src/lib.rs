@@ -1,5 +1,6 @@
 pub mod arsenal;
 pub mod bot;
+mod bot_facts;
 mod bot_forecast;
 mod bot_grapple;
 pub mod bot_memory;
@@ -13,6 +14,7 @@ mod bot_tests;
 pub mod bot_time;
 mod bot_weapons;
 pub mod brain;
+pub mod brain_graph;
 pub mod devtools;
 pub mod drill;
 pub mod event;
@@ -54,6 +56,9 @@ pub use bot_memory::{Memory, Rival};
 pub use bot_persona::{Personality, Traits};
 pub use bot_terrain::Posture;
 pub use brain::{BrainError, Brains, LevelBrain, PersonaBrain, PersonalityTable, Tuning};
+pub use brain_graph::{
+    Block, CodeStep, Compare, Dial, Fact, Graph, GraphError, Node, Policy, SourceRef, Walked,
+};
 pub use devtools::{DEV_MAX_BLAST_RADIUS, DEV_MAX_POUR_RADIUS, DevCommand, DevPlane};
 pub use drill::Drill;
 pub use event::GameEvent;

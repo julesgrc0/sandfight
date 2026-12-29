@@ -1,3 +1,4 @@
+use crate::bot_facts::Facts;
 use crate::bot_forecast::{FORECAST_MAX_TICKS, Run, endangers};
 use crate::bot_grapple::Swing;
 use crate::bot_memory::{Memory, TRACKED_PLAYERS};
@@ -15,6 +16,7 @@ use crate::bot_time::{
     FutureChooser, PILL_CHANCE, PILL_PATIENCE_TURNS, PillStep, avoid_repeat, pill_worthy,
 };
 use crate::brain::{Brains, Tuning};
+use crate::brain_graph::{Block, CodeStep, Dial, Policy, Walked};
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::{Buttons, Command, TickInput};
@@ -28,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use sf_core::{Fx, IVec2, Rng};
 use sf_profile::Name;
 use sf_sim::World;
+use std::cell::RefCell;
 use std::sync::Arc;
 
 pub const AIM_STEP: i32 = 5;
@@ -165,6 +168,7 @@ pub struct Bot {
     thinking_ticks: u32,
     pill_chance: (u32, u32),
     state: BotState,
+    step: CodeStep,
     log: TurnLog,
     opponents: Memory,
     turn: TurnState,
@@ -226,6 +230,9 @@ impl TurnLog {
 
 #[derive(Default)]
 struct TurnState {
+    policy: Policy,
+    path: Vec<u16>,
+    readings: Vec<(u16, i32)>,
     clean_shot: Option<ShotPlan>,
     checked: Option<IVec2>,
     settle_ticks: u32,
@@ -404,6 +411,7 @@ impl Bot {
             thinking_ticks: 0,
             pill_chance: PILL_CHANCE,
             state: BotState::Assess,
+            step: CodeStep::Assess,
             log: TurnLog::default(),
             opponents: Memory::default(),
             turn: TurnState::default(),
@@ -439,6 +447,18 @@ impl Bot {
 
     pub fn state(&self) -> BotState {
         self.state
+    }
+
+    pub fn step(&self) -> CodeStep {
+        self.step
+    }
+
+    pub fn path(&self) -> &[u16] {
+        &self.turn.path
+    }
+
+    pub fn readings(&self) -> &[(u16, i32)] {
+        &self.turn.readings
     }
 
     #[cfg(test)]
@@ -516,6 +536,7 @@ impl Bot {
         }
         if new_turn || self.turn.stage != stage {
             self.state = BotState::Assess;
+            self.step = CodeStep::Assess;
             self.turn = TurnState {
                 stage,
                 ..TurnState::default()
@@ -576,6 +597,7 @@ impl Bot {
 
     fn end_turn(&mut self) -> TickInput {
         self.state = BotState::EndTurn;
+        self.step = CodeStep::EndTurn;
         command_input(Command::SkipTurn)
     }
 
@@ -611,6 +633,7 @@ impl Bot {
                 if let Some(&buttons) = plan.moves.get(self.turn.move_index) {
                     self.turn.move_index += 1;
                     self.state = plan.state;
+                    self.step = CodeStep::Move;
                     return buttons_input(buttons);
                 }
                 (plan.destination, plan.shot)
@@ -622,6 +645,7 @@ impl Bot {
             if distance(unit.center(), destination) > DIVERGENCE_CELLS && !self.turn.replanned {
                 self.restart_planning();
                 self.turn.replanned = true;
+                self.step = CodeStep::Assess;
                 return TickInput::default();
             }
         }
@@ -629,6 +653,7 @@ impl Bot {
             return self.end_turn();
         };
         self.state = BotState::Aim;
+        self.step = CodeStep::Aim;
         if !self.turn.selected {
             self.turn.selected = true;
             return command_input(Command::SelectWeapon(shot.weapon));
@@ -669,6 +694,7 @@ impl Bot {
         let due = salvo && self.next_shot_is_due(game, &shot);
         if due || self.turn.checked != Some(from) {
             self.task = BotTask::Check;
+            self.step = CodeStep::Check;
             if !shot_is_safe_for(game, &shot, &self.brains, self.level) {
                 if !salvo || self.turn.blocked_ticks >= SALVO_PATIENCE_TICKS {
                     return self.abort_unsafe_shot(game);
@@ -681,7 +707,10 @@ impl Bot {
         }
         if self.turn.fire_step == 0 {
             match self.judge(game, &shot) {
-                None => return TickInput::default(),
+                None => {
+                    self.step = CodeStep::Forecast;
+                    return TickInput::default();
+                }
                 Some(true) => return self.reject_fatal_shot(&shot),
                 Some(false) => {}
             }
@@ -700,6 +729,7 @@ impl Bot {
             }
         }
         self.state = BotState::Fire;
+        self.step = CodeStep::Fire;
         self.turn.blocked_ticks = 0;
         let input = self.fire(&shot);
         if let Some(swing) = shot.swing {
@@ -726,6 +756,7 @@ impl Bot {
             return true;
         }
         self.task = BotTask::Survey;
+        self.step = CodeStep::Vehicles;
         let survey = match self.turn.survey.take() {
             Some(survey) => Some(survey),
             None => Survey::informed(
@@ -773,6 +804,7 @@ impl Bot {
                 if let Some(&buttons) = moves.get(*next) {
                     *next += 1;
                     self.state = BotState::Reposition;
+                    self.step = CodeStep::Move;
                     return Some(buttons_input(buttons));
                 }
                 let reached = game.can_board()
@@ -781,6 +813,7 @@ impl Bot {
                         .is_some_and(|near| near.id == *vehicle);
                 if reached {
                     self.turn.ride = Ride::Entering;
+                    self.step = CodeStep::Move;
                     Some(buttons_input(Buttons::BACKFLIP))
                 } else {
                     Some(self.walk_away())
@@ -797,6 +830,7 @@ impl Bot {
         self.turn.thinking_since = self.turn.action_ticks;
         self.turn.replanned = false;
         self.state = BotState::Assess;
+        self.step = CodeStep::Assess;
         TickInput::default()
     }
 
@@ -827,6 +861,7 @@ impl Bot {
         }
         if vehicle.motion == VehicleMotion::Flying {
             self.state = BotState::Fire;
+            self.step = CodeStep::Fire;
             let Ride::Aboard(cockpit) = &mut self.turn.ride else {
                 return TickInput::default();
             };
@@ -856,6 +891,7 @@ impl Bot {
             return self.step_out(game, unit);
         }
         if cockpit.aim.is_none() {
+            self.step = CodeStep::Aim;
             let mut search = cockpit.search.take().unwrap_or_else(|| {
                 Box::new(TankSearch::new(
                     game,
@@ -878,6 +914,7 @@ impl Bot {
             return self.step_out(game, unit);
         };
         self.state = BotState::Aim;
+        self.step = CodeStep::Aim;
         if tank.facing != aim.facing {
             cockpit.turned = Some(aim.facing);
             cockpit.aim = None;
@@ -903,6 +940,7 @@ impl Bot {
         }
         self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
         self.state = BotState::Fire;
+        self.step = CodeStep::Fire;
         buttons_input(Buttons::FIRE)
     }
 
@@ -921,6 +959,7 @@ impl Bot {
         }
         self.log.enemy_hp_at_fire = Some(enemy_hp(game, self.player));
         self.state = BotState::Fire;
+        self.step = CodeStep::Fire;
         buttons_input(Buttons::UP)
     }
 
@@ -934,6 +973,7 @@ impl Bot {
         }
         self.turn.ride = Ride::Leaving { waited: 0 };
         self.state = BotState::Reposition;
+        self.step = CodeStep::Move;
         buttons_input(Buttons::BACKFLIP)
     }
 
@@ -945,6 +985,7 @@ impl Bot {
                     return None;
                 }
                 self.turn.pill = PillStep::Selected;
+                self.step = CodeStep::Fire;
                 Some(command_input(Command::SelectWeapon(WeaponKind::TimePill)))
             }
             PillStep::Selected if game.selected_weapon() != WeaponKind::TimePill => {
@@ -954,6 +995,7 @@ impl Bot {
             PillStep::Selected => {
                 self.turn.pill = PillStep::Fired;
                 self.state = BotState::Fire;
+                self.step = CodeStep::Fire;
                 Some(buttons_input(Buttons::FIRE))
             }
             PillStep::Fired => {
@@ -978,6 +1020,7 @@ impl Bot {
 
     fn swing(&mut self, game: &Game) -> TickInput {
         self.state = BotState::Reposition;
+        self.step = CodeStep::Move;
         let grounded = active_unit(game).is_some_and(|unit| unit.motion == Motion::Grounded);
         let Some(swinging) = self.turn.swinging.as_mut() else {
             return TickInput::default();
@@ -1014,6 +1057,7 @@ impl Bot {
         self.turn.thinking_since = self.turn.action_ticks;
         self.turn.replanned = false;
         self.state = BotState::Assess;
+        self.step = CodeStep::Assess;
     }
 
     fn restart_planning(&mut self) {
@@ -1057,6 +1101,7 @@ impl Bot {
         {
             *shot = clean;
             self.turn.checked = None;
+            self.step = CodeStep::Aim;
             return TickInput::default();
         }
         if self.turn.safety_replans > 0 {
@@ -1067,13 +1112,62 @@ impl Bot {
         self.turn.replanned = true;
         self.restart_planning();
         self.state = BotState::Assess;
+        self.step = CodeStep::Assess;
         TickInput::default()
+    }
+
+    fn consult(&mut self, game: &Game, from: CodeStep, plans: &[TurnPlan]) -> Walked {
+        let brains = self.brains.clone();
+        let brain = brains.level(self.level);
+        let facts = Facts {
+            game,
+            player: self.player,
+            fruitless: self.log.fruitless,
+            kill_bonus: brain.tuning.kill_bonus,
+            plans,
+        };
+        let read = RefCell::new(Vec::new());
+        let walked = brain.graph.walk(from, &|fact| {
+            let value = facts.read(fact);
+            read.borrow_mut().push(value);
+            value
+        });
+        let mut read = read.into_inner().into_iter();
+        for &id in &walked.path {
+            if let Some(Block::Test { .. }) = brain.graph.node(id).map(|node| node.block)
+                && let Some(value) = read.next()
+            {
+                self.turn.readings.push((id, value));
+            }
+            if self.turn.path.last() != Some(&id) {
+                self.turn.path.push(id);
+            }
+        }
+        walked
+    }
+
+    fn opening_policy(&mut self, game: &Game) -> Policy {
+        self.turn.path.clear();
+        self.turn.readings.clear();
+        let first = self.consult(game, CodeStep::Assess, &[]);
+        if first.reached != CodeStep::Vehicles {
+            return first.policy;
+        }
+        first
+            .policy
+            .then(&self.consult(game, CodeStep::Vehicles, &[]).policy)
+    }
+
+    fn cover(&self) -> i32 {
+        self.turn.policy.scale(Dial::Cover, self.traits().cover)
     }
 
     fn plan_options(&mut self, game: &Game) -> PlanOptions {
         let (won, drawn) = self.tuning().wind_known;
         let wind_known = self.turn.wind_forced || won >= drawn || self.rng.chance(won, drawn);
+        self.turn.policy = self.opening_policy(game);
         PlanOptions {
+            policy: self.turn.policy,
             wind_known,
             allow_moves: !self.turn.replanned,
             grapple_allowed: !self.turn.grappled,
@@ -1081,7 +1175,7 @@ impl Bot {
             stagnation: self.log.fruitless,
             priorities: self.priorities(game),
             spotted: self.opponents.spotted() && !self.turn.replanned && !self.turn.grappled,
-            posture: self.opponents.posture(self.traits().cover, game),
+            posture: self.opponents.posture(self.cover(), game),
             recent: self.log.occurrences(),
             banned: self.turn.banned,
         }
@@ -1092,6 +1186,7 @@ impl Bot {
             return true;
         }
         self.task = BotTask::Reach;
+        self.step = CodeStep::Assess;
         let mut scouting = match self.turn.scouting.take() {
             Some(scouting) => scouting,
             None => {
@@ -1124,6 +1219,7 @@ impl Bot {
             return;
         };
         self.task = BotTask::Weapons;
+        self.step = CodeStep::Plan;
         if !job.advance(game, budget) {
             self.turn.job = Some(job);
             return;
@@ -1134,6 +1230,9 @@ impl Bot {
         self.turn.sheltering = !self.turn.tunneling && job.shelters();
         let plans = job.finish();
         self.turn.best_score = plans.iter().map(|plan| plan.score).max().unwrap_or(0);
+        let late = self.consult(game, CodeStep::Plan, &plans);
+        self.turn.policy = self.turn.policy.then(&late.policy);
+        self.step = CodeStep::Choose;
         self.turn.plan = self.choose(game, plans);
         self.turn.planned = true;
     }
@@ -1280,6 +1379,7 @@ impl Bot {
         self.restart_planning();
         self.turn.thinking_since = self.turn.action_ticks;
         self.state = BotState::Assess;
+        self.step = CodeStep::Assess;
         TickInput::default()
     }
 
@@ -1289,11 +1389,13 @@ impl Bot {
         self.restart_planning();
         self.turn.thinking_since = self.turn.action_ticks;
         self.state = BotState::Assess;
+        self.step = CodeStep::Assess;
         TickInput::default()
     }
 
     fn retreat(&mut self, game: &Game) -> TickInput {
         self.state = BotState::Retreat;
+        self.step = CodeStep::Retreat;
         if active_unit(game).is_some_and(|unit| unit.motion == Motion::Driving) {
             return TickInput::default();
         }
@@ -1373,7 +1475,7 @@ impl Bot {
 
     fn retreat_environment<'a>(&self, game: &'a Game, terrain: &'a World) -> Environment<'a> {
         let mut environment = Environment::new(game, terrain);
-        environment.posture = self.opponents.posture(self.traits().cover, game);
+        environment.posture = self.opponents.posture(self.cover(), game);
         environment
     }
 
@@ -1456,6 +1558,11 @@ impl Bot {
         if plans.is_empty() {
             return None;
         }
+        for plan in &mut plans {
+            if let Some(dial) = Dial::of_state(plan.state) {
+                plan.score = self.turn.policy.scale(dial, plan.score);
+            }
+        }
         sf_core::sort_by_rank(&mut plans, |plan| [-i64::from(plan.score), 0, 0, 0]);
         let index = match self.whim(game, &plans) {
             Some(index) => index,
@@ -1480,7 +1587,8 @@ impl Bot {
         if killing || retreating || flood_outlook(game) > 0 {
             return None;
         }
-        let percent = self.traits().whim_percent;
+        let usual = i32::try_from(self.traits().whim_percent).unwrap_or(i32::MAX);
+        let percent = self.turn.policy.scale(Dial::Whim, usual).clamp(0, 100) as u32;
         let tempted = *self
             .turn
             .whim

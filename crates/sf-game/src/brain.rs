@@ -1,6 +1,7 @@
 use crate::bot::{BotLevel, SWEEPS, Sweep};
 use crate::bot_persona::{Personality, Traits};
 use crate::bot_terrain::{FLOOD_WALK_LENGTHS, SHORT_WALK_LENGTHS, WALK_LENGTHS};
+use crate::brain_graph::Graph;
 use crate::weapon::WeaponKind;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -42,6 +43,7 @@ pub struct Brains {
 #[serde(deny_unknown_fields)]
 pub struct LevelBrain {
     pub tuning: Tuning,
+    pub graph: Graph,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -256,6 +258,10 @@ impl Brains {
             ("fort", &self.fort),
         ] {
             level.tuning.check(name)?;
+            level.graph.validate().map_err(|error| BrainError::Field {
+                field: format!("{name}.graph"),
+                reason: error.to_string(),
+            })?;
         }
         for (name, persona) in [
             ("fonceur", &self.personalities.fonceur),

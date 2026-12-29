@@ -16,6 +16,7 @@ use crate::bot_reach::RetreatSearch;
 use crate::bot_terrain::{Environment, Posture, Threat, distance, flood_outlook};
 use crate::bot_time::{avoid_repeat, future_value, outlook};
 use crate::bot_weapons::{Blast, SHARD_PLAN_REACH};
+use crate::brain_graph::Policy;
 use crate::event::GameEvent;
 use crate::game::{Game, Phase, launch_projectile};
 use crate::input::{Buttons, Command, TickInput};
@@ -189,6 +190,7 @@ impl Duel {
 
 fn artillery_options() -> PlanOptions {
     PlanOptions {
+        policy: Policy::default(),
         wind_known: true,
         allow_moves: true,
         grapple_allowed: true,

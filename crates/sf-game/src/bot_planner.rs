@@ -14,6 +14,7 @@ use crate::bot_weapons::{
     WATER_PAYLOAD_VALUE, thrift,
 };
 use crate::brain::{Brains, Tuning};
+use crate::brain_graph::{Dial, Policy};
 use crate::explosion::damage_units;
 use crate::game::{Game, aim_direction, launch_projectile};
 use crate::projectile::{Load, Projectile, ProjectileStep, step_projectile};
@@ -154,6 +155,7 @@ pub(crate) type Banned = [[bool; 2]; WeaponKind::COUNT];
 
 #[derive(Copy, Clone)]
 pub(crate) struct PlanOptions {
+    pub policy: Policy,
     pub wind_known: bool,
     pub allow_moves: bool,
     pub grapple_allowed: bool,
@@ -328,11 +330,13 @@ impl Scouting {
         let stay_gap = environment
             .nearest_enemy(stay.unit.center())
             .map_or(0, |enemy| distance(enemy.center(), stay.unit.center()));
-        let advancing = options.stagnation >= STAGNATION_TURNS || stay_gap > traits.engage_gap;
+        let engage_gap = options.policy.scale(Dial::Engage, traits.engage_gap);
+        let advancing = options.stagnation >= STAGNATION_TURNS || stay_gap > engage_gap;
+        let crate_bonus = options.policy.scale(Dial::Crates, tuning.crate_rank_bonus);
         let pull = advancing.then_some(stay_gap);
         let mut others: Vec<Destination> = reaches
             .into_iter()
-            .map(|reach| destination_of(&environment, reach, outmatched, pull, tuning))
+            .map(|reach| destination_of(&environment, reach, outmatched, pull, tuning, crate_bonus))
             .collect();
         sf_core::sort_by_rank(&mut others, |destination| {
             [-i64::from(destination.rank), 0, 0, 0]
@@ -341,7 +345,8 @@ impl Scouting {
         let stay_danger = environment.danger(&stay.unit);
         let stay_flood_gap = (environment.flood > 0).then(|| environment.flood_gap(&stay.unit));
         let cornered = environment.flood_gap(&stay.unit) <= FLOOD_ESCAPE_MAX_GAP;
-        let mut standing = destination_of(&environment, stay, outmatched, pull, tuning);
+        let mut standing =
+            destination_of(&environment, stay, outmatched, pull, tuning, crate_bonus);
         if options.spotted {
             standing.rank -= tuning.spotted_stay_penalty;
         }
@@ -529,17 +534,14 @@ impl PlanJob {
             tuning.unsafe_stay_penalty
         };
         let relative_danger = (destination.danger - self.lowest_danger).max(0);
-        let travel_penalty = relative_danger
-            * brains
-                .personalities
-                .of(self.personality)
-                .traits
-                .danger_percent
-            / 100
+        let policy = self.options.policy;
+        let traits = &brains.personalities.of(self.personality).traits;
+        let danger_percent = policy.scale(Dial::Danger, traits.danger_percent);
+        let travel_penalty = relative_danger * danger_percent / 100
             + destination.reach.damage * DAMAGE_PENALTY
             + unsafe_penalty;
         let collect_bonus = if destination.reach.collects {
-            tuning.crate_plan_bonus
+            policy.scale(Dial::Crates, tuning.crate_plan_bonus)
         } else {
             0
         };
@@ -550,7 +552,8 @@ impl PlanJob {
                 _ => travel_penalty,
             };
             let taste = if shot.score < tuning.kill_bonus {
-                brains.personalities.of(self.personality).taste(shot.weapon)
+                let usual = brains.personalities.of(self.personality).taste(shot.weapon);
+                policy.scale(Dial::Weapon(shot.weapon), usual)
             } else {
                 100
             };
@@ -592,12 +595,14 @@ impl PlanJob {
     fn pressing(&self) -> bool {
         self.options.stagnation >= STAGNATION_TURNS
             || self.stay_gap
-                > self
-                    .brains
-                    .personalities
-                    .of(self.personality)
-                    .traits
-                    .engage_gap
+                > self.options.policy.scale(
+                    Dial::Engage,
+                    self.brains
+                        .personalities
+                        .of(self.personality)
+                        .traits
+                        .engage_gap,
+                )
     }
 
     fn killing(&self) -> bool {
@@ -732,6 +737,7 @@ fn destination_of(
     outmatched: bool,
     pull: Option<i32>,
     tuning: &Tuning,
+    crate_bonus: i32,
 ) -> Destination {
     let danger = environment.danger(&reach.unit);
     let gap = environment
@@ -742,11 +748,7 @@ fn destination_of(
     } else {
         tuning.unsafe_stay_penalty
     };
-    let collect_bonus = if reach.collects {
-        tuning.crate_rank_bonus
-    } else {
-        0
-    };
+    let collect_bonus = if reach.collects { crate_bonus } else { 0 };
     let cover = environment.cover_value(&reach.unit);
     let advance = pull.map_or(0, |from| {
         (from - gap).clamp(-ADVANCE_RANK_CLAMP, ADVANCE_RANK_CLAMP) * ADVANCE_RANK_WEIGHT

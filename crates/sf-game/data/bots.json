@@ -38,6 +38,175 @@
       "unsafe_stay_penalty": 100,
       "spotted_stay_penalty": 15,
       "lava_push_bonus": 25
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": 1,
+          "at": [
+            0,
+            200
+          ],
+          "block": {
+            "code": "Assess"
+          },
+          "next": [
+            2
+          ]
+        },
+        {
+          "id": 2,
+          "at": [
+            200,
+            200
+          ],
+          "block": {
+            "code": "Vehicles"
+          },
+          "next": [
+            3
+          ]
+        },
+        {
+          "id": 3,
+          "at": [
+            400,
+            200
+          ],
+          "block": {
+            "code": "Plan"
+          },
+          "next": [
+            4
+          ]
+        },
+        {
+          "id": 4,
+          "at": [
+            600,
+            200
+          ],
+          "block": {
+            "code": "Choose"
+          },
+          "next": [
+            5,
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 5,
+          "at": [
+            800,
+            80
+          ],
+          "block": {
+            "code": "Move"
+          },
+          "next": [
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 6,
+          "at": [
+            1000,
+            200
+          ],
+          "block": {
+            "code": "Aim"
+          },
+          "next": [
+            7,
+            9,
+            5,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 7,
+          "at": [
+            1200,
+            80
+          ],
+          "block": {
+            "code": "Check"
+          },
+          "next": [
+            8,
+            9,
+            6,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 8,
+          "at": [
+            1400,
+            80
+          ],
+          "block": {
+            "code": "Forecast"
+          },
+          "next": [
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 9,
+          "at": [
+            1600,
+            200
+          ],
+          "block": {
+            "code": "Fire"
+          },
+          "next": [
+            7,
+            5,
+            6,
+            10,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 10,
+          "at": [
+            1800,
+            80
+          ],
+          "block": {
+            "code": "Retreat"
+          },
+          "next": [
+            1
+          ]
+        },
+        {
+          "id": 11,
+          "at": [
+            1800,
+            320
+          ],
+          "block": {
+            "code": "EndTurn"
+          },
+          "next": [
+            1
+          ]
+        }
+      ]
     }
   },
   "moyen": {
@@ -71,6 +240,175 @@
       "unsafe_stay_penalty": 100,
       "spotted_stay_penalty": 15,
       "lava_push_bonus": 25
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": 1,
+          "at": [
+            0,
+            200
+          ],
+          "block": {
+            "code": "Assess"
+          },
+          "next": [
+            2
+          ]
+        },
+        {
+          "id": 2,
+          "at": [
+            200,
+            200
+          ],
+          "block": {
+            "code": "Vehicles"
+          },
+          "next": [
+            3
+          ]
+        },
+        {
+          "id": 3,
+          "at": [
+            400,
+            200
+          ],
+          "block": {
+            "code": "Plan"
+          },
+          "next": [
+            4
+          ]
+        },
+        {
+          "id": 4,
+          "at": [
+            600,
+            200
+          ],
+          "block": {
+            "code": "Choose"
+          },
+          "next": [
+            5,
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 5,
+          "at": [
+            800,
+            80
+          ],
+          "block": {
+            "code": "Move"
+          },
+          "next": [
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 6,
+          "at": [
+            1000,
+            200
+          ],
+          "block": {
+            "code": "Aim"
+          },
+          "next": [
+            7,
+            9,
+            5,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 7,
+          "at": [
+            1200,
+            80
+          ],
+          "block": {
+            "code": "Check"
+          },
+          "next": [
+            8,
+            9,
+            6,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 8,
+          "at": [
+            1400,
+            80
+          ],
+          "block": {
+            "code": "Forecast"
+          },
+          "next": [
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 9,
+          "at": [
+            1600,
+            200
+          ],
+          "block": {
+            "code": "Fire"
+          },
+          "next": [
+            7,
+            5,
+            6,
+            10,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 10,
+          "at": [
+            1800,
+            80
+          ],
+          "block": {
+            "code": "Retreat"
+          },
+          "next": [
+            1
+          ]
+        },
+        {
+          "id": 11,
+          "at": [
+            1800,
+            320
+          ],
+          "block": {
+            "code": "EndTurn"
+          },
+          "next": [
+            1
+          ]
+        }
+      ]
     }
   },
   "fort": {
@@ -104,6 +442,175 @@
       "unsafe_stay_penalty": 100,
       "spotted_stay_penalty": 15,
       "lava_push_bonus": 25
+    },
+    "graph": {
+      "nodes": [
+        {
+          "id": 1,
+          "at": [
+            0,
+            200
+          ],
+          "block": {
+            "code": "Assess"
+          },
+          "next": [
+            2
+          ]
+        },
+        {
+          "id": 2,
+          "at": [
+            200,
+            200
+          ],
+          "block": {
+            "code": "Vehicles"
+          },
+          "next": [
+            3
+          ]
+        },
+        {
+          "id": 3,
+          "at": [
+            400,
+            200
+          ],
+          "block": {
+            "code": "Plan"
+          },
+          "next": [
+            4
+          ]
+        },
+        {
+          "id": 4,
+          "at": [
+            600,
+            200
+          ],
+          "block": {
+            "code": "Choose"
+          },
+          "next": [
+            5,
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 5,
+          "at": [
+            800,
+            80
+          ],
+          "block": {
+            "code": "Move"
+          },
+          "next": [
+            6,
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 6,
+          "at": [
+            1000,
+            200
+          ],
+          "block": {
+            "code": "Aim"
+          },
+          "next": [
+            7,
+            9,
+            5,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 7,
+          "at": [
+            1200,
+            80
+          ],
+          "block": {
+            "code": "Check"
+          },
+          "next": [
+            8,
+            9,
+            6,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 8,
+          "at": [
+            1400,
+            80
+          ],
+          "block": {
+            "code": "Forecast"
+          },
+          "next": [
+            9,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 9,
+          "at": [
+            1600,
+            200
+          ],
+          "block": {
+            "code": "Fire"
+          },
+          "next": [
+            7,
+            5,
+            6,
+            10,
+            1,
+            11
+          ]
+        },
+        {
+          "id": 10,
+          "at": [
+            1800,
+            80
+          ],
+          "block": {
+            "code": "Retreat"
+          },
+          "next": [
+            1
+          ]
+        },
+        {
+          "id": 11,
+          "at": [
+            1800,
+            320
+          ],
+          "block": {
+            "code": "EndTurn"
+          },
+          "next": [
+            1
+          ]
+        }
+      ]
     }
   },
   "personalities": {
