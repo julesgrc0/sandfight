@@ -308,7 +308,10 @@ mod tests {
     fn served(folder: &Folder, fake: &Fake, act: impl FnOnce(&Desk)) {
         let desk = folder.desk();
         thread::scope(|scope| {
-            let resident = scope.spawn(|| serve(&desk, FOREVER, || Borrowed(fake)).unwrap());
+            let resident = scope.spawn(|| {
+                while !serve(&desk, FOREVER, || Borrowed(fake)).unwrap() {}
+                true
+            });
             wait_until(|| desk.lock().unwrap().is_none());
             let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| act(&desk)));
             fs::create_dir_all(desk.folder()).unwrap();
