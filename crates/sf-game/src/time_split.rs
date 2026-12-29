@@ -22,6 +22,7 @@ pub struct TimeSplit {
     pub stage: TimeStage,
     pub shown: u8,
     pub(crate) forfeited: u8,
+    #[serde(with = "crate::save::raw_bytes")]
     pub(crate) stored: Vec<u8>,
     pub(crate) sum: u64,
 }

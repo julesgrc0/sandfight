@@ -26,18 +26,64 @@ pub enum LoadError {
     BadVersion(u8),
 }
 
+pub(crate) mod raw_bytes {
+    use serde::de::{Error, Visitor};
+    use serde::{Deserializer, Serializer};
+    use std::fmt;
+
+    struct BlockVisitor;
+
+    impl Visitor<'_> for BlockVisitor {
+        type Value = Vec<u8>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("a block of bytes")
+        }
+
+        fn visit_bytes<E: Error>(self, bytes: &[u8]) -> Result<Vec<u8>, E> {
+            Ok(bytes.to_vec())
+        }
+
+        fn visit_byte_buf<E: Error>(self, bytes: Vec<u8>) -> Result<Vec<u8>, E> {
+            Ok(bytes)
+        }
+    }
+
+    pub fn serialize<S: Serializer>(bytes: &[u8], serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_bytes(bytes)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+        deserializer.deserialize_bytes(BlockVisitor)
+    }
+}
+
 pub(crate) mod world_bytes {
-    use serde::de::Error;
-    use serde::{Deserialize, Deserializer, Serializer};
+    use serde::de::{Error, Visitor};
+    use serde::{Deserializer, Serializer};
     use sf_sim::World;
+    use std::fmt;
+
+    struct WorldVisitor;
+
+    impl Visitor<'_> for WorldVisitor {
+        type Value = World;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+            formatter.write_str("a world snapshot")
+        }
+
+        fn visit_bytes<E: Error>(self, bytes: &[u8]) -> Result<World, E> {
+            World::from_snapshot(bytes).map_err(E::custom)
+        }
+    }
 
     pub fn serialize<S: Serializer>(world: &World, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_bytes(&world.snapshot())
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<World, D::Error> {
-        let bytes = Vec::<u8>::deserialize(deserializer)?;
-        World::from_snapshot(&bytes).map_err(D::Error::custom)
+        deserializer.deserialize_bytes(WorldVisitor)
     }
 }
 
@@ -194,10 +240,8 @@ impl Game {
 
     pub fn save(&self) -> Vec<u8> {
         let _save = sf_profile::span(Name::Save);
-        let mut bytes = vec![SAVE_VERSION];
-        if let Ok(body) = postcard::to_allocvec(self) {
-            bytes.extend_from_slice(&body);
-        }
+        let bytes =
+            postcard::to_extend(self, vec![SAVE_VERSION]).unwrap_or_else(|_| vec![SAVE_VERSION]);
         sf_profile::counter(Name::SavedBytes, bytes.len() as u32);
         bytes
     }
