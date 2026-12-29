@@ -107,7 +107,7 @@ debug = true
 [profile.web]
 inherits = "release"
 opt-level = "z"
-lto = "thin"
+lto = "fat"
 
 [profile.web.package.bitflags]
 opt-level = 3
@@ -131,7 +131,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.web.package.sf-game]
-opt-level = 3
+opt-level = 2
 
 [profile.web.package.sf-profile]
 opt-level = 3
@@ -149,7 +149,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.web.package.sf-app]
-opt-level = "s"
+opt-level = "z"
 
 [profile.web.package.raylib]
-opt-level = "s"
+opt-level = "z"
