@@ -330,29 +330,9 @@ pub fn stage_level(stage: &Rect) -> i32 {
 mod tests {
     use super::*;
     use crate::layout::{Insets, Rect, ui_scale};
-    use crate::safe_layout::{NOTCHES, SAFE_SCREENS, SafeScreen};
-    use crate::setup_layout::TEST_SCREENS;
+    use crate::safe_layout::{SafeScreen, layout_cases as cases, within};
     use sf_assets::Font;
     use sf_game::tutorial::{LESSONS, Lesson, Workshop};
-
-    fn cases() -> Vec<((i32, i32), Insets, bool)> {
-        TEST_SCREENS
-            .into_iter()
-            .map(|(screen, coarse)| (screen, Insets::default(), coarse))
-            .chain(
-                SAFE_SCREENS
-                    .into_iter()
-                    .flat_map(|screen| NOTCHES.into_iter().map(move |notch| (screen, notch, true))),
-            )
-            .collect()
-    }
-
-    fn within(rect: &Rect, area: &Rect) -> bool {
-        rect.x >= area.x
-            && rect.y >= area.y
-            && rect.x + rect.w <= area.x + area.w
-            && rect.y + rect.h <= area.y + area.h
-    }
 
     fn screens_of(
         screen: (i32, i32),

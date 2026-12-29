@@ -1,6 +1,6 @@
 # Assets
 
-Tous les assets sont du texte versionné dans `crates/sf-assets/data/`, compile dans le binaire (natif et wasm) : aucun fichier n'est lu à l'exécution hors des éditeurs du mode dev, des réglages, du lien profond et du banc de mesuré. Sources : CC0, OFL, ISC ou créées pour le projet ; les crédits sont affiches par la page `/credits` du site (`web/src/lib/credits.ts`, un test exige d'y lister toute dépendance directe ajoutée).
+Tous les assets sont du texte versionné dans `crates/sf-assets/data/`, compilé dans le binaire (natif et wasm) : aucun fichier n'est lu à l'exécution hors des éditeurs du mode dev, des réglages, du lien profond et du banc de mesure. Sources : CC0, OFL, ISC ou créées pour le projet ; les crédits sont affichés par la page `/credits` du site (`web/src/lib/credits.ts`, un test exige d'y lister toute dépendance directe ajoutée).
 
 ## Formats
 
@@ -12,6 +12,7 @@ Pour tous les formats : les espaces et le retour chariot de fin de ligne sont ig
 | `data/font.sfs` | `font <hauteur> <ligne de base>` puis `glyph <nom> <largeur>` et `hauteur` lignes de `#` (encre) et `.` | police bitmap, hauteur 11, ASCII imprimable et accents français ; `?` sert de glyphe de repli |
 | `data/icons16.sfs` | `icons <taille>` puis `icon <nom>` et `taille` lignes de `#` et `.` | 76 icônes Lucide 16x16, fichier généré |
 | `data/sounds.sfx` | blocs `sound <nom>` puis une ligne par paramètre (`wave`, `freq_hz`, `sustain_s`, `decay_s`, `volume`...) | 44 presets de synthèse de type sfxr |
+| `data/shaders/time.fs` | GLSL, embarqué par `TIME_SHADER` (`lib.rs`) | shader de la pilule temporelle |
 | `data/chat.sft` | `quick <id> <Emote> <texte>` (8, 16 au plus), puis blocs `pool <nom>` de lignes `line [w=N] [c=N] <texte>` | messages rapides et répliques par situation |
 
 Dans un sprite : `.` transparent, `1`, `2`, `3` couleur d'équipe claire, de base et sombre, sinon une clé de la palette. Le pool de `chat.sft` doit exister, non vide, pour les 11 situations (hurt, relief, miss, mock, hit, friendly, mourn, panic, drown, hot, cold) ; `w` est le poids et `c` le délai de répétition.
@@ -22,7 +23,7 @@ Dans un sprite : `.` transparent, `1`, `2`, `3` couleur d'équipe claire, de bas
 
 ## Catalogue
 
-`Catalog::load()` parse les 14 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (163 identifiants dans `SpriteId::ALL` ; `held.sfs` porte les armes tenues en main ; `vehicles.sfs` porte les engins, le gros avion, leurs projectiles et le grand parachute ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`, et `skins.sfs` les toiles `canopy_*`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrêté le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/suite/catalog.rs` (tableau `EXPECTED`) verrouillé nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la presence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
+`Catalog::load()` parse les 14 fichiers de `SPRITE_FILES` (`catalog.rs`) et range chaque sprite sous son `SpriteId` (163 identifiants dans `SpriteId::ALL` ; `held.sfs` porte les armes tenues en main ; `vehicles.sfs` porte les engins, le gros avion, leurs projectiles et le grand parachute ; `looks.sfs` et `skins.sfs` portent aussi des calques lus par `look.rs` et `skin.rs`, et `skins.sfs` les toiles `canopy_*`). `Catalog::render(id, image, equipe)` renvoie l'image RGBA. Un fichier invalide ou un sprite absent arrête le chargement avec un message qui nomme le fichier ou le sprite. Le test `tests/suite/catalog.rs` (tableau `EXPECTED`) verrouille nom, taille, nombre d'images et usage d'équipe de chaque identifiant, l'unicité des noms et la présence d'encre dans chaque image. Les cadres `ui_panel`, `ui_button`, `ui_field` se découpent en 9 parties (coins de 3x3).
 
 ## Densité double
 
@@ -32,7 +33,7 @@ Un sprite `held_*` montre l'arme telle qu'on la tient, gants compris (`B`, `C`),
 
 ## Intégration statique
 
-Chaque fichier de `data/` est inclus par `include_str!` ou `include_bytes!` (`SPRITE_FILES`, `look.rs`, `font.rs`, `icons.rs`, `audio/`, `chat.rs`). Le test `crates/sf-assets/tests/suite/static_data.rs` (`every_data_file_is_compiled_in`) parcourt `data/` et échoue si un fichier n'est référence par aucun `include_*!` de `src/` : ajouter un fichier sans l'embarquer casse la CI. Les parseurs paniquent avec un message clair au premier chargement si un fichier embarqué est invalide, et les tests de chaque format le chargent.
+Chaque fichier de `data/` est inclus par `include_str!` ou `include_bytes!` (`SPRITE_FILES`, `look.rs`, `font.rs`, `icons.rs`, `audio/`, `chat.rs`). Le test `crates/sf-assets/tests/suite/static_data.rs` (`every_data_file_is_compiled_in`) parcourt `data/` et échoue si un fichier n'est référencé par aucun `include_*!` de `src/` : ajouter un fichier sans l'embarquer casse la CI. Les parseurs paniquent avec un message clair au premier chargement si un fichier embarqué est invalide, et les tests de chaque format le chargent.
 
 ## Mode dev : éditeurs et rechargement
 
@@ -61,7 +62,7 @@ Regarder la planche concernée après chaque modification d'un sprite, d'un glyp
 
 ## Apparences saisonnières
 
-Les sprites ne sont pas dupliqués par saison : `look.rs` calcule le sprite d'un `Look` (quatre saisons et six fêtes) a partir du sprite de base, dans cet ordre : recoloration par paires de clés de palette (caisses, parachute, avions) ; calque `look_<apparence>_<sprite>` de `looks.sfs` (même taille, `.` garde le pixel de base) ; chapeau de neige en hiver, à Noël et au Nouvel An (premier pixel opaque de chaque colonne en `w`, le suivant en `m` si la colonne est paire et qu'il n'est pas `k`). Les soldats ne reçoivent aucun accessoire saisonnier (test `seasonal_looks_leave_the_unit_body_untouched`) ; leur apparence personnalisée (couleur, couvre-chef, visière, tenue, parachute) vient de `skins.sfs` et `skin.rs`. `changed_sprites(look)` liste les sprites touches ; `BattleView::set_look` ne re-rend que ceux-la. Le ciel (4 bandes par look), l'eau (`water_colors`) et la palette du terrain (`RenderPalette` de sf-sim) suivent le même look. Détails : `docs/ARCHITECTURE.md`, section Thèmes du jour.
+Les sprites ne sont pas dupliqués par saison : `look.rs` calcule le sprite d'un `Look` (quatre saisons et six fêtes) à partir du sprite de base, dans cet ordre : recoloration par paires de clés de palette (caisses, parachute, avions) ; calque `look_<apparence>_<sprite>` de `looks.sfs` (même taille, `.` garde le pixel de base) ; chapeau de neige en hiver, à Noël et au Nouvel An (premier pixel opaque de chaque colonne en `w`, le suivant en `m` si la colonne est paire et qu'il n'est pas `k`). Les soldats ne reçoivent aucun accessoire saisonnier (test `seasonal_looks_leave_the_unit_body_untouched`) ; leur apparence personnalisée (couleur, couvre-chef, visière, tenue, parachute) vient de `skins.sfs` et `skin.rs`. `changed_sprites(look)` liste les sprites touchés ; `BattleView::set_look` ne re-rend que ceux-là. Le ciel (4 bandes par look), l'eau (`water_colors`) et la palette du terrain (`RenderPalette` de sf-sim) suivent le même look. Détails : `docs/ARCHITECTURE.md`, section Thèmes du jour.
 
 ## Toiles de parachute
 

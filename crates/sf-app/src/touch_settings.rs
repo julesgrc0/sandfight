@@ -66,8 +66,6 @@ pub enum TouchOption {
     Opacity,
 }
 
-pub const TOUCH_OPTIONS: [TouchOption; 2] = [TouchOption::Controls, TouchOption::Opacity];
-
 impl TouchOption {
     pub fn label(self) -> &'static str {
         match self {

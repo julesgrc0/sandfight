@@ -10,7 +10,7 @@ mod web;
 
 pub use self::core::{
     BackendCommand, BackendEvent, CHANNEL_ID, CONNECT_TIMEOUT_MS, ConnId, DEFAULT_ICE,
-    FAST_CHANNEL_ID, GATHER_TIMEOUT_MS, MAX_REASSEMBLED, Role, RtcCore,
+    FAST_CHANNEL_ID, MAX_REASSEMBLED, Role, RtcCore,
 };
 #[cfg(feature = "native-rtc")]
 pub use self::native::NativeBackend;

@@ -14,7 +14,7 @@ mod ios;
 #[cfg(any(test, target_os = "ios"))]
 mod ios_rules;
 #[cfg(any(test, target_os = "android", target_os = "emscripten"))]
-mod radio_bytes;
+pub(crate) mod radio_bytes;
 #[cfg(target_os = "emscripten")]
 mod web_radio;
 

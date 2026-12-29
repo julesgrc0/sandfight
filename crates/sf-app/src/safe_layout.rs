@@ -100,6 +100,35 @@ impl SafeScreen {
 }
 
 #[cfg(test)]
+pub(crate) fn within(inner: &Rect, outer: &Rect) -> bool {
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.x + inner.w <= outer.x + outer.w
+        && inner.y + inner.h <= outer.y + outer.h
+}
+
+#[cfg(test)]
+pub(crate) fn menu_metrics(screen: (i32, i32), coarse: bool) -> crate::menu_plan::MenuMetrics {
+    crate::menu_plan::MenuMetrics {
+        scale: crate::layout::ui_scale(screen, coarse),
+        coarse,
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn layout_cases() -> Vec<((i32, i32), Insets, bool)> {
+    crate::setup_layout::TEST_SCREENS
+        .into_iter()
+        .map(|(screen, coarse)| (screen, Insets::default(), coarse))
+        .chain(
+            SAFE_SCREENS
+                .into_iter()
+                .flat_map(|screen| NOTCHES.into_iter().map(move |notch| (screen, notch, true))),
+        )
+        .collect()
+}
+
+#[cfg(test)]
 pub(crate) const SAFE_SCREENS: [(i32, i32); 5] =
     [(568, 320), (667, 375), (844, 390), (932, 430), (1024, 768)];
 
@@ -151,13 +180,6 @@ mod tests {
     use crate::setup_layout::{SetupContent, setup_layout};
     use crate::skin_screen::skin_layout;
     use crate::touch::{PadControl, PadPart};
-
-    fn within(rect: &Rect, area: &Rect) -> bool {
-        rect.x >= area.x
-            && rect.y >= area.y
-            && rect.x + rect.w <= area.x + area.w
-            && rect.y + rect.h <= area.y + area.h
-    }
 
     fn safe(screen: (i32, i32), insets: Insets) -> SafeScreen {
         SafeScreen::new(screen, insets, ui_scale(screen, true))

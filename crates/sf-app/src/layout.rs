@@ -298,8 +298,6 @@ pub fn ui_scale(screen: (i32, i32), coarse: bool) -> i32 {
     if large || touch { 2 } else { 1 }
 }
 
-pub const CANVAS_PIXEL_RATIO: f32 = 1.0;
-
 pub fn touch_ui_scale(screen_px: (i32, i32), device_pixel_ratio: f32, touch: bool) -> i32 {
     if !touch {
         return ui_scale(screen_px, false);

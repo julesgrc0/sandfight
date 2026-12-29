@@ -1,3 +1,4 @@
+mod decimal;
 mod presets;
 mod sound_file;
 mod synth;

@@ -86,6 +86,7 @@ pub mod settings;
 pub mod settings_screen;
 pub mod setup;
 pub mod setup_layout;
+pub mod shade;
 pub mod sharp_shader;
 pub mod skin_preview;
 pub mod skin_screen;
@@ -93,6 +94,7 @@ pub mod skins;
 pub mod spectator;
 pub mod sprite_atlas;
 pub mod sprites;
+pub mod stack_text;
 pub mod stage_camera;
 pub mod stats;
 #[cfg(test)]

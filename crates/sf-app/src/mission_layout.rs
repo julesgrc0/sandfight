@@ -529,7 +529,7 @@ pub fn hatch_chip(
         hint_chips(&band, scale, &sizes)
     };
     let mut ordered = buttons.to_vec();
-    ordered.sort_by_key(|button| button.y);
+    sf_core::sort_by_rank(&mut ordered, |button| [i64::from(button.y), 0, 0, 0]);
     let top = ordered.iter().fold(raised_top, |top, button| {
         if raised(top)[0].frame.intersects(button) {
             button.y + button.h + CHIP_GAP * scale
@@ -687,16 +687,9 @@ pub fn end_card(area: &Rect, metrics: &MenuMetrics, note_lines: usize) -> EndCar
 mod tests {
     use super::*;
     use crate::layout::{Insets, ui_scale};
-    use crate::safe_layout::NOTCHES;
+    use crate::safe_layout::{NOTCHES, within};
     use crate::setup_layout::TEST_SCREENS;
     use crate::widget_style::border;
-
-    fn within(rect: &Rect, area: &Rect) -> bool {
-        rect.x >= area.x
-            && rect.y >= area.y
-            && rect.x + rect.w <= area.x + area.w
-            && rect.y + rect.h <= area.y + area.h
-    }
 
     fn safes() -> Vec<(SafeScreen, bool)> {
         TEST_SCREENS

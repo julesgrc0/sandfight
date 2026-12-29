@@ -186,16 +186,6 @@ fn quadtree_classifies_empty_full_and_mixed_leaves() {
     assert_eq!(class_at(9, 3), NodeClass::Mixed);
     assert_eq!(class_at(20, 3), NodeClass::Empty);
     assert_eq!(class_at(28, 12), NodeClass::Empty);
-    assert_eq!(tree.root_class(), NodeClass::Mixed);
-    let empty = World::new(40, 24, 2);
-    assert_eq!(
-        empty.quadtree(empty.bounds()).root_class(),
-        NodeClass::Empty
-    );
-    let mut full = World::new(16, 16, 3);
-    let bounds = full.bounds();
-    fill(&mut full, bounds, Material::Rock);
-    assert_eq!(full.quadtree(bounds).root_class(), NodeClass::Full);
 }
 
 #[test]

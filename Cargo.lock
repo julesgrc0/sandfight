@@ -2894,13 +2894,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sf-android"
-version = "0.1.0"
-dependencies = [
- "sf-app",
-]
-
-[[package]]
 name = "sf-app"
 version = "0.1.0"
 dependencies = [
@@ -2912,6 +2905,7 @@ dependencies = [
  "objc2-foundation",
  "png",
  "postcard",
+ "proptest",
  "raylib",
  "raylib-sys",
  "sdl3-sys",
@@ -2966,6 +2960,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf-fuzz"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "serde_json",
+ "sf-core",
+ "sf-game",
+ "sf-net",
+ "sf-session",
+ "sf-signal",
+ "sf-sim",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
 name = "sf-game"
 version = "0.1.0"
 dependencies = [
@@ -2983,6 +2993,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sf-mobile"
+version = "0.1.0"
+dependencies = [
+ "sf-app",
+]
+
+[[package]]
 name = "sf-net"
 version = "0.1.0"
 dependencies = [
@@ -2990,7 +3007,6 @@ dependencies = [
  "bytes",
  "crossbeam-channel",
  "futures-util",
- "log",
  "lz4_flex",
  "proptest",
  "serde",
@@ -3032,7 +3048,6 @@ dependencies = [
  "env_logger",
  "futures-util",
  "log",
- "serde",
  "serde_json",
  "sf-net",
  "tokio",

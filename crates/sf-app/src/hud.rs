@@ -382,11 +382,15 @@ pub fn cell_cover(empty: bool, locked: bool) -> CellCover {
     }
 }
 
-pub fn ammo_label(ammo: i8) -> String {
-    if ammo < 0 {
-        "illimité".to_string()
-    } else {
-        ammo.to_string()
+pub struct AmmoLabel(pub i8);
+
+impl std::fmt::Display for AmmoLabel {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0 < 0 {
+            out.write_str("illimité")
+        } else {
+            write!(out, "{}", self.0)
+        }
     }
 }
 
@@ -431,16 +435,10 @@ pub fn score_lines(scores: &[u8]) -> Vec<String> {
 mod tests {
     use super::*;
     use crate::layout::{Insets, ui_scale};
+    use crate::safe_layout::within;
     use crate::safe_layout::{NOTCHES, SAFE_SCREENS, SafeScreen};
     use crate::touch::{PadControl, PadPart};
     use sf_game::{Landform, TerrainMode};
-
-    fn inside(inner: &Rect, outer: &Rect) -> bool {
-        inner.x >= outer.x
-            && inner.y >= outer.y
-            && inner.x + inner.w <= outer.x + outer.w
-            && inner.y + inner.h <= outer.y + outer.h
-    }
 
     #[test]
     fn aboard_a_tank_the_card_counts_its_only_shell() {
@@ -498,17 +496,17 @@ mod tests {
             w: screen.0,
             h: screen.1,
         };
-        assert!(inside(&hud.top_bar, &window));
+        assert!(within(&hud.top_bar, &window));
         for part in [&hud.teams, &hud.timer, &hud.season, &hud.wind] {
-            assert!(inside(part, &hud.top_bar), "{part:?} {screen:?}");
+            assert!(within(part, &hud.top_bar), "{part:?} {screen:?}");
         }
         assert!(!hud.teams.intersects(&hud.timer));
         assert!(!hud.timer.intersects(&hud.season));
         assert!(!hud.season.intersects(&hud.wind));
-        assert!(inside(&hud.weapon_menu, &window));
+        assert!(within(&hud.weapon_menu, &window));
         assert_eq!(hud.weapon_cells.len(), WeaponKind::COUNT);
         for (i, a) in hud.weapon_cells.iter().enumerate() {
-            assert!(inside(a, &hud.weapon_menu));
+            assert!(within(a, &hud.weapon_menu));
             for b in &hud.weapon_cells[i + 1..] {
                 assert!(!a.intersects(b), "{a:?} {b:?}");
             }
@@ -523,8 +521,8 @@ mod tests {
         let bars = team_bars(&hud.teams, 8, scale);
         assert_eq!(bars.len(), 8);
         for (index, bar) in bars.iter().enumerate() {
-            assert!(inside(bar, &hud.teams), "{bar:?}");
-            assert!(inside(bar, &hud.top_bar), "{bar:?}");
+            assert!(within(bar, &hud.teams), "{bar:?}");
+            assert!(within(bar, &hud.top_bar), "{bar:?}");
             assert!(bar.w >= 28 * scale, "{bar:?}");
             assert_eq!(bar.h, ROW * scale);
             for other in &bars[index + 1..] {
@@ -614,7 +612,7 @@ mod tests {
             .copied()
             .collect();
         for (i, a) in parts.iter().enumerate() {
-            assert!(inside(a, &hud.weapon_menu), "{context} {a:?}");
+            assert!(within(a, &hud.weapon_menu), "{context} {a:?}");
             for b in &parts[i + 1..] {
                 assert!(!a.intersects(b), "{context} {a:?} {b:?}");
             }
@@ -637,7 +635,7 @@ mod tests {
                 let safe = SafeScreen::new(screen, insets, scale);
                 let hud = safe.hud();
                 let context = format!("{screen:?} {insets:?}");
-                assert!(inside(&hud.weapon_menu, &safe.area), "{context}");
+                assert!(within(&hud.weapon_menu, &safe.area), "{context}");
                 assert_menu_is_tidy(&hud, scale, &context);
             }
         }
@@ -757,9 +755,9 @@ mod tests {
 
     #[test]
     fn unlimited_ammo_reads_illimite() {
-        assert_eq!(ammo_label(-1), "illimité");
-        assert_eq!(ammo_label(0), "0");
-        assert_eq!(ammo_label(3), "3");
+        assert_eq!(AmmoLabel(-1).to_string(), "illimité");
+        assert_eq!(AmmoLabel(0).to_string(), "0");
+        assert_eq!(AmmoLabel(3).to_string(), "3");
     }
 
     #[test]

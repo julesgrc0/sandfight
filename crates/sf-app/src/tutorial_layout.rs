@@ -348,9 +348,8 @@ pub fn tutorial_layout(
 mod tests {
     use super::*;
     use crate::fit::fit_text;
-    use crate::layout::{Insets, safe_area, ui_scale};
-    use crate::safe_layout::{NOTCHES, SAFE_SCREENS};
-    use crate::setup_layout::TEST_SCREENS;
+    use crate::layout::{safe_area, ui_scale};
+    use crate::safe_layout::layout_cases as cases;
     use sf_assets::Font;
     use sf_game::WeaponKind;
 
@@ -370,18 +369,6 @@ mod tests {
 
     fn weapons(category: WeaponCategory) -> TutorialTab {
         TutorialTab::Weapons(category)
-    }
-
-    fn cases() -> Vec<((i32, i32), Insets, bool)> {
-        TEST_SCREENS
-            .into_iter()
-            .map(|(screen, coarse)| (screen, Insets::default(), coarse))
-            .chain(
-                SAFE_SCREENS
-                    .into_iter()
-                    .flat_map(|screen| NOTCHES.into_iter().map(move |notch| (screen, notch, true))),
-            )
-            .collect()
     }
 
     fn rects(layout: &TutorialLayout) -> Vec<Rect> {

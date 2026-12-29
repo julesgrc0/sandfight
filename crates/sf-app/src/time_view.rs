@@ -187,19 +187,13 @@ mod tests {
     use crate::particles::Particles;
     use crate::reactions::{Mood, Reactions};
     use crate::ripples::{RippleMode, Ripples};
+    use crate::safe_layout::within;
     use crate::sprites::UnitTracker;
     use crate::test_game::game_in_action;
     use crate::touch::pad_layout;
     use sf_assets::Rgba;
     use sf_core::Fx;
     use sf_game::{AimGuide, GameEvent, TimeStage};
-
-    fn inside(inner: &Rect, outer: &Rect) -> bool {
-        inner.x >= outer.x
-            && inner.y >= outer.y
-            && inner.x + inner.w <= outer.x + outer.w
-            && inner.y + inner.h <= outer.y + outer.h
-    }
 
     #[test]
     fn choice_buttons_fit_every_screen() {
@@ -224,11 +218,11 @@ mod tests {
             };
             let layout = pad_layout(screen, hud.top_bar.h, weapon_card_band(scale));
             let pad = layout.parts();
-            assert!(inside(&prompt, &window), "{screen:?}");
+            assert!(within(&prompt, &window), "{screen:?}");
             assert!(!prompt.intersects(&hud.top_bar), "{screen:?}");
             for (index, button) in buttons.iter().enumerate() {
                 assert!(button.h >= 22 * scale, "{screen:?}");
-                assert!(inside(button, &window), "{screen:?}");
+                assert!(within(button, &window), "{screen:?}");
                 assert!(!button.intersects(&hud.top_bar), "{screen:?}");
                 assert!(!button.intersects(&prompt), "{screen:?}");
                 for other in &buttons[index + 1..] {

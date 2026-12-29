@@ -6,8 +6,8 @@ const CHAT_TEXT: &str = include_str!("../data/chat.sft");
 
 pub const MAX_QUICK_MESSAGES: usize = 16;
 pub const MAX_LINES_PER_POOL: usize = 32;
-pub const MAX_TEXT_CHARS: usize = 40;
-pub const MAX_ID_CHARS: usize = 24;
+const MAX_TEXT_CHARS: usize = 40;
+const MAX_ID_CHARS: usize = 24;
 pub const MAX_WEIGHT: u8 = 9;
 pub const MAX_COOLDOWN: u8 = 60;
 
@@ -111,7 +111,7 @@ pub fn valid_text(text: &str) -> bool {
         && text.chars().all(|ch| FONT_CHARS.contains(ch))
 }
 
-pub fn valid_id(id: &str) -> bool {
+fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_ID_CHARS
         && id

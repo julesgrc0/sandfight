@@ -140,9 +140,9 @@ impl Game {
         from_left: bool,
         mut cargo: Vec<Cargo>,
     ) {
-        cargo.sort_by_key(|item| {
-            let x = self.cargo_x(item);
-            if from_left { x } else { -x }
+        sf_core::sort_by_rank(&mut cargo, |item| {
+            let x = i64::from(self.cargo_x(item));
+            [if from_left { x } else { -x }, 0, 0, 0]
         });
         self.flyovers.push(Flyover {
             kind,

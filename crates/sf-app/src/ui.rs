@@ -255,7 +255,7 @@ pub fn overlay_lines(
         .map(|material| (*material, counts[*material as usize]))
         .filter(|(_, count)| *count > 0)
         .collect();
-    present.sort_by_key(|entry| std::cmp::Reverse(entry.1));
+    sf_core::sort_by_rank(&mut present, |entry| [-i64::from(entry.1), 0, 0, 0]);
     lines.extend(
         present
             .iter()

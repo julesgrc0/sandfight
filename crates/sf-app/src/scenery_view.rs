@@ -48,10 +48,6 @@ impl SceneryMapping {
         let origin = self.origin_cell.0 as f32 * parallax;
         ((column - origin).round() as i32) * self.scale + self.offset_px.0
     }
-
-    pub fn width_px(&self) -> i32 {
-        self.size_cells.0 * self.scale
-    }
 }
 
 fn base_tint() -> Rgba {

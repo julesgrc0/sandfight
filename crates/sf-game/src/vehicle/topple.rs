@@ -154,7 +154,9 @@ impl Game {
                 (IVec2 { x, y }, cell)
             })
             .collect();
-        laid.sort_unstable_by_key(|&(at, _)| (at.x, -at.y));
+        sf_core::sort_by_rank(&mut laid, |&(at, _)| {
+            [i64::from(at.x), -i64::from(at.y), 0, 0]
+        });
         for (mut at, cell) in laid {
             if !self.vacant(at, cell.mat, &taken) {
                 continue;

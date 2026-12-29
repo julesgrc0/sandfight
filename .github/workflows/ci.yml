@@ -18,48 +18,10 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  linux:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      CARGO_INCREMENTAL: "1"
-    steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
-      - uses: ./.github/actions/warm-target
-        id: warm
-        with:
-          name: linux
-          paths: |
-            target/debug
-            target/outillage
-            target/release
-      - name: raylib system packages
-        if: steps.warm.outputs.cold == 'true'
-        run: sudo apt-get update && sudo apt-get install -y cmake clang libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libwayland-dev libxkbcommon-dev
-      - name: X11 link library
-        if: steps.warm.outputs.cold != 'true'
-        run: |
-          folder=/usr/lib/x86_64-linux-gnu
-          if [ -e "$folder/libX11.so.6" ]; then
-            sudo ln -sf libX11.so.6 "$folder/libX11.so"
-          else
-            sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev
-          fi
-      - name: cargo xtask ci
-        run: cargo xtask ci
-      - name: valgrind
-        run: command -v valgrind || { sudo apt-get update && sudo apt-get install -y valgrind; }
-      - name: cargo xtask perf check
-        run: cargo xtask perf check
-      - uses: ./.github/actions/keep-target
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.warm.outputs.cold == 'true'
-        with:
-          name: linux
-          paths: |
-            target/debug
-            target/outillage
-            target/release
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+    with:
+      systems: ${{ github.event_name == 'push' && !github.event.repository.private && 'linux windows macos' || 'linux' }}
 
   web-known:
     runs-on: ubuntu-24.04
@@ -71,7 +33,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: content key
         id: content
-        run: echo "key=web-green-${{ hashFiles('crates/**', '!crates/*/tests/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml', 'web/**', 'xtask/**', 'docs/perf-budgets.json', '.github/**') }}" >> "$GITHUB_OUTPUT"
+        run: echo "key=web-green-${{ hashFiles('crates/**', '!crates/*/tests/**', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml', 'web/**', 'tools/xtask/**', 'docs/perf-budgets.json', '.github/**') }}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v5
         if: github.event_name == 'pull_request'
         id: seen
@@ -88,17 +50,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
-      - uses: actions/cache@v5
-        id: emsdk
-        with:
-          path: ~/emsdk
-          key: emsdk-7.0.5-${{ runner.os }}
-      - name: emsdk
-        if: steps.emsdk.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$HOME/emsdk"
-          "$HOME/emsdk/emsdk" install 7.0.5
-          "$HOME/emsdk/emsdk" activate 7.0.5
+      - uses: ./.github/actions/emsdk
       - uses: ./.github/actions/warm-target
         id: warm
         with:
@@ -122,17 +74,20 @@ jobs:
           timeout 60 sh -c 'until curl -sf -o /dev/null http://localhost:4173/play; do sleep 1; done'
           bun run test:e2e > "$RUNNER_TEMP/leave.log" 2>&1 &
           leave=$!
+          bun run test:audio > "$RUNNER_TEMP/audio.log" 2>&1 &
+          audio=$!
           bun run test:stage --parallel > "$RUNNER_TEMP/stage.log" 2>&1 &
           stage=$!
           nice -n 19 bun run test:draws > "$RUNNER_TEMP/draws.log" 2>&1 &
           draws=$!
           status=0
           wait "$leave" || status=1
+          wait "$audio" || status=1
           wait "$stage" || status=1
           bun run test:online > "$RUNNER_TEMP/online.log" 2>&1 || status=1
           bun run test:bluetooth > "$RUNNER_TEMP/bluetooth.log" 2>&1 || status=1
           wait "$draws" || status=1
-          for log in leave stage online bluetooth draws; do
+          for log in leave audio stage online bluetooth draws; do
             echo "::group::$log"
             cat "$RUNNER_TEMP/$log.log"
             echo "::endgroup::"
@@ -155,10 +110,6 @@ jobs:
         with:
           path: web-green.txt
           key: ${{ needs.web-known.outputs.key }}
-
-  desktop:
-    if: github.event_name == 'push' && !github.event.repository.private
-    uses: ./.github/workflows/desktop.yml
 
   mobile:
     if: github.event_name == 'push' && !github.event.repository.private

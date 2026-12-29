@@ -481,7 +481,14 @@ impl Linker<'_> {
         );
         let mut links = Vec::new();
         let sweeps = [0, 1].map(|number| ground.sweep(number, &mut links));
-        links.sort_by_key(|link| (link.cost, link.sweep, link.from, link.to));
+        sf_core::sort_by_rank(&mut links, |link| {
+            [
+                i64::from(link.cost),
+                link.sweep as i64,
+                i64::from(link.from),
+                i64::from(link.to),
+            ]
+        });
         let mut joined = false;
         let mut at = 0;
         while at < links.len() {

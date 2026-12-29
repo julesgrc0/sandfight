@@ -6,6 +6,19 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 - Performances (rapport et objectifs) : [docs/PERF.md](docs/PERF.md)
 - Assets : [docs/ASSETS.md](docs/ASSETS.md)
 
+## Installer et lancer
+
+- Navigateur : [la page du jeu](https://julesgrc0.github.io/sandfight/play), sans rien installer.
+- Téléchargements par système : [la page d'accueil](https://julesgrc0.github.io/sandfight/) propose les archives de la dernière publication (`sandfight-macos-arm64.tar.gz`, `sandfight-macos-x64.tar.gz`, `sandfight-linux-x64.tar.gz`, `sandfight-windows-x64.zip`) et, sur téléphone, `sandfight-android.apk`.
+- macOS et Linux : `curl -fsSL https://julesgrc0.github.io/sandfight/sh | sh`
+- Windows : `irm https://julesgrc0.github.io/sandfight/ps.txt | iex`
+- Android et iOS : voir [Android et iOS](#android-et-ios).
+- Depuis les sources : Rust (version de `rust-toolchain.toml`), puis `cargo run -p sf-app --release`.
+
+## Contribuer
+
+Règles de travail, de commentaires et de caractères : [CLAUDE.md](CLAUDE.md). Avant un commit : `cargo fmt --all` puis `cargo xtask ci`. Un nouveau test d'intégration est un module de `tests/suite/` de sa crate (`crates/sf-app/src/suite/` pour `sf-app`). Une pull request lance Linux et le web ; une étiquette (`linux`, `windows`, `macos`, `android`, `ios`) lance un passage de ce système.
+
 ## Structure
 
 | Dossier | Contenu |
@@ -19,9 +32,11 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 | `crates/sf-assets` | sprites, sons, polices |
 | `crates/sf-app` | le jeu (raylib) |
 | `crates/sf-signal` | serveur de signalisation compatible PeerJS |
-| `crates/sf-android` | bibliothèque chargée par l'application Android |
+| `crates/sf-mobile` | points d'entrée mobiles : bibliothèque de l'application Android, exécutable de l'application iOS |
 | `mobile/android`, `mobile/ios` | projet Gradle, ressources iOS et scénarios de démarrage |
-| `xtask` | tâches de développement |
+| `tools/xtask` | tâches de développement |
+| `tools/sf-stress` | scénarios de charge de la simulation, sans fenêtre |
+| `tools/sf-fuzz` | fuzzer par mutation des entrées non fiables (`cargo run -p sf-fuzz`) |
 
 ## Commandes
 
@@ -94,17 +109,17 @@ Le site est publié sur GitHub Pages : `https://julesgrc0.github.io/sandfight/`.
 - Crédits des ressources open source : page `https://julesgrc0.github.io/sandfight/credits`, données dans `web/src/lib/credits.ts`.
 - La section d'installation propose l'APK et le navigateur sur téléphone ; le site lit la dernière publication au moment de sa construction et n'affiche un lien mobile que si le fichier y figure.
 - Réglage à faire par le propriétaire : Settings > Pages > Source = GitHub Actions.
-- Sur téléphone, la page de jeu s'affiche toujours en paysage (verrouillage si le navigateur le permet, sinon scène tournée), ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir ARCHITECTURE).
+- Sur téléphone, la page de jeu s'affiche toujours en paysage (verrouillage si le navigateur le permet, sinon scène tournée), ouvre le clavier dans les champs de texte et cache la manette à l'écran devant une manette ou un clavier (voir la section "Page de jeu (web)" de [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)).
 - Contrôle de la page avec le vrai jeu : `cargo xtask site --release`, puis dans web/ `bun run preview`, `bun run test:e2e`, `bun run test:stage` et `bun run test:bluetooth` (faux `navigator.bluetooth`, page hors ligne) (la CI les lance ; navigateur : `bunx playwright install --with-deps chromium`).
 
 ## Environnement cloud
 
-`xtask/cloud.sh` prépare une session cloud déjà compilée : il installe emsdk (dans la version de la CI) et les paquets du site s'ils manquent, télécharge les crates, lance `cargo xtask ci` (tests compilés, clippy, contrôle du site, verdicts enregistrés) puis `cargo xtask web`. Le tout tient dans un budget de 240 s (`SANDFIGHT_CLOUD_BUDGET`) : une étape qui n'a plus de temps est sautée et annoncée, et le script ne fait jamais échouer la session.
+`tools/xtask/cloud.sh` prépare une session cloud déjà compilée : il installe emsdk (dans la version de la CI) et les paquets du site s'ils manquent, télécharge les crates, lance `cargo xtask ci` (tests compilés, clippy, contrôle du site, verdicts enregistrés) puis `cargo xtask web`. Le tout tient dans un budget de 240 s (`SANDFIGHT_CLOUD_BUDGET`) : une étape qui n'a plus de temps est sautée et annoncée, et le script ne fait jamais échouer la session.
 
 Le disque laissé par le script d'installation de l'environnement est photographié puis repris par les sessions suivantes. Ligne à y mettre :
 
 ```sh
-if [ -f sandfight/xtask/cloud.sh ]; then bash sandfight/xtask/cloud.sh; fi
+if [ -f sandfight/tools/xtask/cloud.sh ]; then bash sandfight/tools/xtask/cloud.sh; fi
 ```
 
 ## Intégration continue
@@ -114,16 +129,16 @@ Une pull request ne lance que l'essentiel, sous Linux. Les autres systèmes pass
 | Workflow | Quand | Contenu |
 |---|---|---|
 | `ci` | chaque poussée sur main ou sur une pull request, sauf si tout ce qu'elle change est en Markdown ou dans `.claude/` | `cargo xtask ci` ; jeu web, budget de taille et page de jeu dans un navigateur |
-| `desktop` | main, chaque lundi, avant chaque publication, à la demande | tests sous Windows et macOS |
+| `desktop` | chaque poussée et pull request (Linux), main (les trois systèmes), chaque lundi, avant chaque publication, à la demande | tests sous Linux, Windows et macOS |
 | `mobile` | main, à la demande | applications Android et iOS |
 | `pages` | main, quand le jeu ou le site change | publication du site |
 | `release` | tag `v*` | tests `desktop`, puis paquets et publication du site |
 
-À la demande : poser l'étiquette `windows`, `macos`, `android` ou `ios` sur une pull request lance un passage de ce système, un seul. Pour recommencer, retirer l'étiquette et la remettre. Sans pull request : Actions > `desktop` ou `mobile` > Run workflow.
+À la demande : poser l'étiquette `linux`, `windows`, `macos`, `android` ou `ios` sur une pull request lance un passage de ce système, un seul. Pour recommencer, retirer l'étiquette et la remettre. Sans pull request : Actions > `desktop` ou `mobile` > Run workflow.
 
-Le travail Linux de `ci` et le travail web reprennent la compilation du passage précédent : seuls les crates modifiés sont recompilés. Une pull request ne relance que les tests et les contrôles qu'elle peut toucher ; main relance tout. Le travail web est sauté sur une pull request dont le contenu utile au jeu web et au site est déjà passé au vert ; sur main il passe toujours.
+Le travail Linux de `desktop` et le travail web reprennent la compilation du passage précédent : seuls les crates modifiés sont recompilés. Une pull request ne relance que les tests et les contrôles qu'elle peut toucher ; main relance tout. Le travail web est sauté sur une pull request dont le contenu utile au jeu web et au site est déjà passé au vert ; sur main il passe toujours.
 
-Les minutes sont gratuites tant que le dépôt est public. S'il redevient privé, GitHub les compte et une minute de macOS en vaut dix de Linux : `desktop` et `mobile` ne passent alors plus d'eux-mêmes sur main. Durées et coûts : [docs/PERF.md](docs/PERF.md).
+Les minutes sont gratuites tant que le dépôt est public. S'il redevient privé, GitHub les compte et une minute de macOS en vaut dix de Linux : `desktop` (Windows et macOS) et `mobile` ne passent alors plus d'eux-mêmes sur main. Durées et coûts : [docs/PERF.md](docs/PERF.md).
 
 ## Rejoindre une partie
 

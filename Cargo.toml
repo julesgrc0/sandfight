@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "xtask"]
+members = ["crates/*", "tools/*"]
 default-members = ["crates/sf-app"]
 
 [workspace.package]
@@ -100,6 +100,12 @@ lto = "thin"
 codegen-units = 1
 panic = "abort"
 
+[profile.fuzz]
+inherits = "release"
+panic = "unwind"
+overflow-checks = true
+debug-assertions = true
+
 [profile.profiling]
 inherits = "release"
 debug = true
@@ -107,7 +113,7 @@ debug = true
 [profile.web]
 inherits = "release"
 opt-level = "z"
-lto = "thin"
+lto = "fat"
 
 [profile.web.package.bitflags]
 opt-level = 3
@@ -131,7 +137,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.web.package.sf-game]
-opt-level = 3
+opt-level = 2
 
 [profile.web.package.sf-profile]
 opt-level = 3
@@ -149,7 +155,7 @@ opt-level = 3
 opt-level = 3
 
 [profile.web.package.sf-app]
-opt-level = "s"
+opt-level = "z"
 
 [profile.web.package.raylib]
-opt-level = "s"
+opt-level = "z"

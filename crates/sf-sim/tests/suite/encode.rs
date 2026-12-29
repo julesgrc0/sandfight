@@ -1,6 +1,6 @@
 use proptest::prelude::*;
-use sf_core::IRect;
-use sf_sim::scenes::busy_scene;
+use sf_core::{IRect, StateHasher};
+use sf_sim::scenes::{busy_scene, idle_terrain, water_pool};
 use sf_sim::{DecodeError, Material, World};
 
 const PALETTE: [Material; 8] = [
@@ -153,4 +153,111 @@ fn layered_map_encodes_small() {
         }
     }
     assert!(world.encode_materials(bounds).len() < 4096);
+}
+
+fn fingerprint(bytes: &[u8]) -> u64 {
+    let mut hasher = StateHasher::new();
+    hasher.write_bytes(bytes);
+    hasher.finish()
+}
+
+fn advanced(mut world: World, steps: u32) -> World {
+    for _ in 0..steps {
+        world.step();
+    }
+    world
+}
+
+#[test]
+fn snapshots_keep_their_reference_bytes() {
+    let cases = [
+        ("busy", advanced(busy_scene(1), 50)),
+        ("idle", idle_terrain(640, 360, 1)),
+        ("pool", advanced(water_pool(320, 180, 3), 80)),
+    ];
+    let seen: Vec<(&str, usize, u64)> = cases
+        .iter()
+        .map(|(name, world)| {
+            let bytes = world.snapshot();
+            (*name, bytes.len(), fingerprint(&bytes))
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            ("busy", 80422, 17605482870254993584),
+            ("idle", 240684, 16587030284511175854),
+            ("pool", 54829, 13848087171397908963),
+        ]
+    );
+}
+
+#[test]
+fn encoded_materials_keep_their_reference_bytes() {
+    let world = advanced(busy_scene(1), 50);
+    let rects = [world.bounds(), IRect::from_pos_size(100, 100, 200, 150)];
+    let seen: Vec<(usize, u64)> = rects
+        .iter()
+        .map(|rect| {
+            let bytes = world.encode_materials(*rect);
+            (bytes.len(), fingerprint(&bytes))
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        vec![(1067, 10318529575739770890), (244, 3073726599485310322),]
+    );
+}
+
+const RUN_WIDTH: i32 = 4096;
+const SNAPSHOT_VERSION: u8 = 1;
+const RUN_LENGTHS: [u32; 8] = [1, 2, 127, 128, 129, 16383, 16384, 20000];
+
+fn write_varint(out: &mut Vec<u8>, mut value: u32) {
+    while value >= 0x80 {
+        out.push((value & 0x7f) as u8 | 0x80);
+        value >>= 7;
+    }
+    out.push(value as u8);
+}
+
+fn naive_snapshot(seed: u64, runs: &[(u32, [u8; 4])]) -> (Vec<u8>, i32) {
+    let total: u32 = runs.iter().map(|run| run.0).sum();
+    let height = total.div_ceil(RUN_WIDTH as u32);
+    let padding = height * RUN_WIDTH as u32 - total;
+    let mut bytes = vec![SNAPSHOT_VERSION];
+    bytes.extend_from_slice(&RUN_WIDTH.to_le_bytes());
+    bytes.extend_from_slice(&(height as i32).to_le_bytes());
+    bytes.extend_from_slice(&seed.to_le_bytes());
+    bytes.extend_from_slice(&0u64.to_le_bytes());
+    for (index, (length, cell)) in runs.iter().enumerate() {
+        let extra = if index + 1 == runs.len() { padding } else { 0 };
+        write_varint(&mut bytes, length + extra);
+        bytes.extend_from_slice(cell);
+    }
+    write_varint(&mut bytes, 0);
+    write_varint(&mut bytes, 0);
+    (bytes, height as i32)
+}
+
+proptest! {
+    #[test]
+    fn snapshot_runs_match_a_naive_writer(
+        lengths in proptest::collection::vec(0usize..8, 1..6),
+        materials in proptest::collection::vec(0usize..8, 6),
+        seed in any::<u64>(),
+    ) {
+        let runs: Vec<(u32, [u8; 4])> = lengths
+            .iter()
+            .enumerate()
+            .map(|(index, pick)| {
+                let cell = [PALETTE[materials[index]] as u8, 7, index as u8, 0];
+                (RUN_LENGTHS[*pick], cell)
+            })
+            .collect();
+        let (bytes, height) = naive_snapshot(seed, &runs);
+        let world = World::from_snapshot(&bytes).unwrap();
+        prop_assert_eq!(world.height(), height);
+        prop_assert_eq!(world.snapshot(), bytes);
+    }
 }

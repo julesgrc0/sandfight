@@ -33,7 +33,8 @@ fn main() {
     let unoptimized = matches!(env::var("OPT_LEVEL").as_deref(), Ok("0" | "1"));
     if !unoptimized {
         let externs = manifest_dir.join("js").join("externs.js");
-        println!("cargo:rustc-link-arg-bins=-O3");
+        println!("cargo:rustc-link-arg-bins=-Oz");
+        println!("cargo:rustc-link-arg-bins=-sFILESYSTEM=0");
         println!("cargo:rustc-link-arg-bins=--closure=1");
         println!(
             "cargo:rustc-link-arg-bins=--closure-args=--externs={}",

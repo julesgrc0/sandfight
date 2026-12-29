@@ -191,7 +191,9 @@ pub struct WallStrip {
 
 pub fn wall_strips(cells: &[IVec2], seed: u64, palette: &RenderPalette) -> Vec<WallStrip> {
     let mut cells = cells.to_vec();
-    cells.sort_unstable_by_key(|cell| (cell.y, cell.x));
+    sf_core::sort_by_rank(&mut cells, |cell| {
+        [i64::from(cell.y), i64::from(cell.x), 0, 0]
+    });
     let mut strips: Vec<WallStrip> = Vec::new();
     for at in cells {
         let rock = Cell::spawn(Material::Rock, at.x, at.y, seed);

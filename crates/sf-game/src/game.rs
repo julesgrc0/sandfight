@@ -57,6 +57,7 @@ pub enum Phase {
 pub struct Game {
     pub(crate) settings: GameSettings,
     pub(crate) player_count: usize,
+    #[serde(with = "crate::save::raw_bytes")]
     pub(crate) map_snapshot: Vec<u8>,
     pub(crate) spawns: Vec<IVec2>,
     #[serde(with = "crate::save::world_bytes")]

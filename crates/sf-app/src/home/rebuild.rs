@@ -52,7 +52,9 @@ pub fn differences(world: &World, plan: &World) -> Vec<Fix> {
             }
         }
     }
-    fixes.sort_by_key(|fix| (-fix.y, fix.x));
+    sf_core::sort_by_rank(&mut fixes, |fix| {
+        [-i64::from(fix.y), i64::from(fix.x), 0, 0]
+    });
     fixes
 }
 

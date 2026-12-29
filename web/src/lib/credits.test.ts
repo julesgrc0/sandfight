@@ -14,7 +14,7 @@ const webDependencies = (): string[] => {
 const rustDependencies = (): string[] => {
 	const manifests = [
 		...readdirSync(join(repoRoot, 'crates')).map((name) => join(repoRoot, 'crates', name, 'Cargo.toml')),
-		join(repoRoot, 'xtask', 'Cargo.toml')
+		join(repoRoot, 'tools', 'xtask', 'Cargo.toml')
 	];
 	const names = new Set<string>();
 	for (const manifest of manifests) {
