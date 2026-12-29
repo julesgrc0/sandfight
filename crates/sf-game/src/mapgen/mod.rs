@@ -1,4 +1,5 @@
 pub(crate) mod arena;
+mod breakthrough;
 mod cavern;
 mod caves;
 mod chambers;
@@ -547,6 +548,14 @@ fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Te
     if settings.is_underground() {
         return cavern::draft(settings, player_count, seed);
     }
+    let (mut canvas, terrain) = drafted(settings, player_count, seed);
+    if terrain.strait.is_some() {
+        breakthrough::fill_unreachable(&mut canvas, &terrain);
+    }
+    (canvas, terrain)
+}
+
+fn drafted(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Terrain) {
     let Underground {
         mut canvas,
         mut terrain,
@@ -554,6 +563,9 @@ fn draft(settings: &GameSettings, player_count: usize, seed: u64) -> (Canvas, Te
         folded,
         options,
     } = dig_underground(settings, seed);
+    if terrain.strait.is_some() {
+        breakthrough::open_sealed(&mut canvas, &mut terrain);
+    }
     caves::pockets(&mut canvas, &terrain, &mut rng);
     let (rounds, count) = structure_plan(options.structures, player_count);
     for _ in 0..rounds {
