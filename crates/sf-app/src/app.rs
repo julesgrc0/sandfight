@@ -4603,14 +4603,13 @@ impl App {
         );
         part.next(Name::Terrain);
         let upload_started = self.rl.get_time();
+        let look = Look::resolve(game.season(), self.launch_theme);
         run.grid
-            .prepare_battle(battle_grid(game.settings(), self.bench_scenery));
+            .prepare_battle(battle_grid(game.settings(), self.bench_scenery), look);
         run.grid
             .sync_dirty(&mut self.rl, &self.thread, game.world(), dirty, dt);
         let upload_ms = ((self.rl.get_time() - upload_started) * 1000.0) as f32;
         part.next(Name::Scenery);
-        let look = Look::resolve(game.season(), self.launch_theme);
-        run.grid.set_look(look);
         self.battle.set_look(&mut self.atlas, look.sprites());
         self.battle.set_liquids(LiquidTints::of(look));
         let underground = game.settings().is_underground();

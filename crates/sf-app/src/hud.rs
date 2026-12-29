@@ -382,12 +382,20 @@ pub fn cell_cover(empty: bool, locked: bool) -> CellCover {
     }
 }
 
-pub fn ammo_label(ammo: i8) -> String {
-    if ammo < 0 {
-        "illimité".to_string()
-    } else {
-        ammo.to_string()
+pub struct AmmoLabel(pub i8);
+
+impl std::fmt::Display for AmmoLabel {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.0 < 0 {
+            out.write_str("illimité")
+        } else {
+            write!(out, "{}", self.0)
+        }
     }
+}
+
+pub fn ammo_label(ammo: i8) -> String {
+    AmmoLabel(ammo).to_string()
 }
 
 pub fn team_totals(units: &[Unit], players: usize) -> Vec<i32> {
