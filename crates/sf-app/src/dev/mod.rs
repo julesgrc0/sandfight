@@ -1,4 +1,6 @@
 pub mod brain_editor;
+pub mod brain_layout;
+pub mod brain_text;
 pub mod chat_editor;
 pub mod chat_view;
 pub mod playground;

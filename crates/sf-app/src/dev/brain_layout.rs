@@ -1,0 +1,795 @@
+use sf_game::brain_graph::OPEN_SECTIONS;
+use sf_game::{Block, BotLevel, CodeStep};
+
+use crate::dev::brain_editor::EditorNode;
+use crate::dev::brain_text::{self, NO, YES};
+use crate::fit::fit_text;
+use crate::layout::Rect;
+
+pub const MIN_ZOOM: f32 = 0.5;
+pub const MAX_ZOOM: f32 = 2.0;
+pub const FONT_UNITS: f32 = 11.0;
+pub const LINK_REACH: f32 = 8.0;
+pub const HANDLE_REACH: f32 = 8.0;
+const PANEL_WIDTH: i32 = 180;
+const MARGIN: i32 = 4;
+const GAP: i32 = 2;
+const FIT_PADDING: f32 = 16.0;
+const STUB: f32 = 14.0;
+const LANE: f32 = 12.0;
+const BEND_COST: f32 = 30.0;
+const HIT_COST: f32 = 100_000.0;
+const OVERLAP_COST: f32 = 2.0;
+const PORT_SPREAD: f32 = 7.0;
+const LABEL_SIZE: f32 = 10.0;
+const NAME_SIZE: f32 = 11.0;
+const DETAIL_SIZE: f32 = 8.0;
+const CODE_SIZE: (f32, f32) = (140.0, 50.0);
+const TEST_SIZE: (f32, f32) = (196.0, 80.0);
+const ADJUST_SIZE: (f32, f32) = (156.0, 40.0);
+const TEST_TEXT_WIDTH: f32 = 128.0;
+const ADJUST_TEXT_WIDTH: f32 = 144.0;
+const ICON_UNITS: f32 = 16.0;
+const TOP_WEIGHTS: [i32; 9] = [9, 8, 7, 13, 10, 11, 14, 10, 7];
+
+pub type Point = (f32, f32);
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Panels {
+    pub trial: bool,
+    pub duel: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BrainLayout {
+    pub back: Rect,
+    pub tabs: [Rect; 4],
+    pub undo: Rect,
+    pub redo: Rect,
+    pub save: Rect,
+    pub trial_buttons: [Rect; 2],
+    pub duel: Option<Rect>,
+    pub trial: Option<Rect>,
+    pub canvas: Rect,
+    pub panel: Rect,
+    pub content: Rect,
+    pub add_test: Rect,
+    pub add_adjust: Rect,
+    pub fit: Rect,
+    pub problem: Rect,
+    pub status: Rect,
+}
+
+impl BrainLayout {
+    pub fn rects(&self) -> Vec<Rect> {
+        let mut rects = vec![
+            self.back,
+            self.undo,
+            self.redo,
+            self.save,
+            self.canvas,
+            self.panel,
+            self.add_test,
+            self.add_adjust,
+            self.fit,
+            self.problem,
+            self.status,
+        ];
+        rects.extend(self.tabs);
+        rects.extend(self.trial_buttons);
+        rects.extend(self.duel);
+        rects.extend(self.trial);
+        rects
+    }
+}
+
+pub fn row_height(scale: i32, text: i32) -> i32 {
+    text + 8 * scale
+}
+
+pub fn brain_layout(screen: (i32, i32), scale: i32, text: i32, panels: Panels) -> BrainLayout {
+    let margin = MARGIN * scale;
+    let gap = GAP * scale;
+    let row = row_height(scale, text);
+    let width = screen.0 - 2 * margin;
+    let back = Rect {
+        x: margin,
+        y: margin,
+        w: row,
+        h: row,
+    };
+    let room = width - row - gap * TOP_WEIGHTS.len() as i32;
+    let total: i32 = TOP_WEIGHTS.iter().sum();
+    let mut x = back.x + back.w + gap;
+    let cells = TOP_WEIGHTS.map(|weight| {
+        let cell = Rect {
+            x,
+            y: margin,
+            w: room * weight / total,
+            h: row,
+        };
+        x += cell.w + gap;
+        cell
+    });
+    let mut top = margin + row + gap;
+    let duel = panels.duel.then(|| {
+        let line = Rect {
+            x: margin,
+            y: top,
+            w: width,
+            h: row,
+        };
+        top += row + gap;
+        line
+    });
+    let foot = 2 * text + 4 * scale;
+    let foot_y = screen.1 - margin - foot;
+    let tool = 62 * scale;
+    let tools = [0, 1, 2].map(|index| Rect {
+        x: margin + index * (tool + gap),
+        y: foot_y + (foot - row) / 2,
+        w: tool,
+        h: row,
+    });
+    let info_x = tools[2].x + tool + 2 * gap;
+    let info = screen.0 - margin - info_x;
+    let problem = Rect {
+        x: info_x,
+        y: foot_y,
+        w: info,
+        h: foot / 2,
+    };
+    let status = Rect {
+        y: foot_y + foot / 2,
+        ..problem
+    };
+    let bottom = foot_y - gap;
+    let panel_width = PANEL_WIDTH * scale;
+    let panel = Rect {
+        x: screen.0 - margin - panel_width,
+        y: top,
+        w: panel_width,
+        h: bottom - top,
+    };
+    let free = panel.x - gap - margin;
+    let trial = panels.trial.then(|| Rect {
+        x: margin,
+        y: top,
+        w: free * 2 / 5,
+        h: bottom - top,
+    });
+    let canvas_x = trial.map_or(margin, |band| band.x + band.w + gap);
+    let canvas = Rect {
+        x: canvas_x,
+        y: top,
+        w: panel.x - gap - canvas_x,
+        h: bottom - top,
+    };
+    let content = Rect {
+        w: panel.x + panel.w - canvas.x,
+        ..canvas
+    };
+    BrainLayout {
+        back,
+        tabs: [cells[0], cells[1], cells[2], cells[3]],
+        undo: cells[4],
+        redo: cells[5],
+        save: cells[6],
+        trial_buttons: [cells[7], cells[8]],
+        duel,
+        trial,
+        canvas,
+        panel,
+        content,
+        add_test: tools[0],
+        add_adjust: tools[1],
+        fit: tools[2],
+        problem,
+        status,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Area {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Area {
+    pub fn around(center: Point, size: (f32, f32)) -> Area {
+        Area {
+            x: center.0 - size.0 / 2.0,
+            y: center.1 - size.1 / 2.0,
+            w: size.0,
+            h: size.1,
+        }
+    }
+
+    pub fn center(&self) -> Point {
+        (self.x + self.w / 2.0, self.y + self.h / 2.0)
+    }
+
+    pub fn contains(&self, p: Point) -> bool {
+        p.0 >= self.x && p.0 <= self.x + self.w && p.1 >= self.y && p.1 <= self.y + self.h
+    }
+
+    pub fn union(&self, other: &Area) -> Area {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Area {
+            x,
+            y,
+            w: (self.x + self.w).max(other.x + other.w) - x,
+            h: (self.y + self.h).max(other.y + other.h) - y,
+        }
+    }
+
+    fn crossed_by(&self, a: Point, b: Point) -> bool {
+        let inner = 1.0;
+        a.0.min(b.0) < self.x + self.w - inner
+            && a.0.max(b.0) > self.x + inner
+            && a.1.min(b.1) < self.y + self.h - inner
+            && a.1.max(b.1) > self.y + inner
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shape {
+    Code,
+    Test,
+    Adjust,
+}
+
+pub fn shape(block: Block) -> Shape {
+    match block {
+        Block::Code(_) => Shape::Code,
+        Block::Test { .. } => Shape::Test,
+        Block::Adjust { .. } => Shape::Adjust,
+    }
+}
+
+pub fn block_size(block: Block) -> (f32, f32) {
+    match shape(block) {
+        Shape::Code => CODE_SIZE,
+        Shape::Test => TEST_SIZE,
+        Shape::Adjust => ADJUST_SIZE,
+    }
+}
+
+pub fn center_of(node: &EditorNode) -> Point {
+    (node.at.0 as f32, node.at.1 as f32)
+}
+
+pub fn area_of(node: &EditorNode) -> Area {
+    Area::around(center_of(node), block_size(node.block))
+}
+
+pub fn covers(node: &EditorNode, p: Point) -> bool {
+    let area = area_of(node);
+    if shape(node.block) != Shape::Test {
+        return area.contains(p);
+    }
+    let center = area.center();
+    (p.0 - center.0).abs() / (area.w / 2.0) + (p.1 - center.1).abs() / (area.h / 2.0) <= 1.0
+}
+
+pub fn block_at(nodes: &[EditorNode], p: Point) -> Option<u16> {
+    nodes
+        .iter()
+        .rev()
+        .find(|node| covers(node, p))
+        .map(|node| node.id)
+}
+
+pub fn editable_source(block: Block) -> bool {
+    match block {
+        Block::Code(step) => OPEN_SECTIONS.contains(&step),
+        _ => true,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Link {
+    pub from: u16,
+    pub outlet: usize,
+    pub to: u16,
+    pub points: Vec<Point>,
+    pub editable: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Outlet {
+    pub from: u16,
+    pub outlet: usize,
+    pub at: Point,
+    pub linked: bool,
+    pub label: Option<(&'static str, Point)>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    Left,
+    Right,
+    Top,
+    Bottom,
+}
+
+impl Side {
+    const ALL: [Side; 4] = [Side::Right, Side::Bottom, Side::Left, Side::Top];
+
+    fn heading(self) -> Point {
+        match self {
+            Side::Left => (-1.0, 0.0),
+            Side::Right => (1.0, 0.0),
+            Side::Top => (0.0, -1.0),
+            Side::Bottom => (0.0, 1.0),
+        }
+    }
+
+    fn anchor(self, area: &Area, slide: f32) -> Point {
+        let center = area.center();
+        match self {
+            Side::Left => (area.x, center.1 + slide),
+            Side::Right => (area.x + area.w, center.1 + slide),
+            Side::Top => (center.0 + slide, area.y),
+            Side::Bottom => (center.0 + slide, area.y + area.h),
+        }
+    }
+}
+
+fn ahead(p: Point, side: Side, length: f32) -> Point {
+    let heading = side.heading();
+    (p.0 + heading.0 * length, p.1 + heading.1 * length)
+}
+
+fn simplified(points: Vec<Point>) -> Vec<Point> {
+    let mut kept: Vec<Point> = Vec::with_capacity(points.len());
+    for point in points {
+        if kept.last() == Some(&point) {
+            continue;
+        }
+        if let [.., before, last] = kept[..] {
+            let straight = (before.0 == last.0 && last.0 == point.0)
+                || (before.1 == last.1 && last.1 == point.1);
+            let onward =
+                (last.0 - before.0) * (point.0 - last.0) + (last.1 - before.1) * (point.1 - last.1);
+            if straight && onward >= 0.0 {
+                kept.pop();
+            }
+        }
+        kept.push(point);
+    }
+    kept
+}
+
+fn length(a: Point, b: Point) -> f32 {
+    (a.0 - b.0).abs() + (a.1 - b.1).abs()
+}
+
+fn shared(a: (Point, Point), b: (Point, Point)) -> f32 {
+    let along = |from: f32, to: f32, other_from: f32, other_to: f32| {
+        (from.max(to).min(other_from.max(other_to)) - from.min(to).max(other_from.min(other_to)))
+            .max(0.0)
+    };
+    if a.0.1 == a.1.1 && b.0.1 == b.1.1 && (a.0.1 - b.0.1).abs() < 3.0 {
+        along(a.0.0, a.1.0, b.0.0, b.1.0)
+    } else if a.0.0 == a.1.0 && b.0.0 == b.1.0 && (a.0.0 - b.0.0).abs() < 3.0 {
+        along(a.0.1, a.1.1, b.0.1, b.1.1)
+    } else {
+        0.0
+    }
+}
+
+fn cost(points: &[Point], areas: &[Area]) -> f32 {
+    let mut total = BEND_COST * points.len().saturating_sub(2) as f32;
+    for pair in points.windows(2) {
+        total += length(pair[0], pair[1]);
+        total += HIT_COST
+            * areas
+                .iter()
+                .filter(|area| area.crossed_by(pair[0], pair[1]))
+                .count() as f32;
+    }
+    for triple in points.windows(3) {
+        let onward = (triple[1].0 - triple[0].0) * (triple[2].0 - triple[1].0)
+            + (triple[1].1 - triple[0].1) * (triple[2].1 - triple[1].1);
+        if onward < 0.0 {
+            total += HIT_COST;
+        }
+    }
+    total
+}
+
+fn overlap(points: &[Point], to: u16, routed: &[Link]) -> f32 {
+    let mut total = 0.0;
+    for other in routed.iter().filter(|other| other.to != to) {
+        for pair in points.windows(2) {
+            for held in other.points.windows(2) {
+                total += shared((pair[0], pair[1]), (held[0], held[1]));
+            }
+        }
+    }
+    total * OVERLAP_COST
+}
+
+fn lanes(areas: &[Area], a: Point, b: Point) -> (Vec<f32>, Vec<f32>) {
+    let mut xs = vec![(a.0 + b.0) / 2.0];
+    let mut ys = vec![(a.1 + b.1) / 2.0];
+    let Some(all) = areas.iter().copied().reduce(|all, area| all.union(&area)) else {
+        return (xs, ys);
+    };
+    let reach = 240.0;
+    for area in areas {
+        for x in [area.x - LANE, area.x + area.w + LANE] {
+            if x > a.0.min(b.0) - reach && x < a.0.max(b.0) + reach {
+                xs.push(x);
+            }
+        }
+        for y in [area.y - LANE, area.y + area.h + LANE] {
+            if y > a.1.min(b.1) - reach && y < a.1.max(b.1) + reach {
+                ys.push(y);
+            }
+        }
+    }
+    xs.extend([all.x - LANE, all.x + all.w + LANE]);
+    ys.extend([all.y - LANE, all.y + all.h + LANE]);
+    for values in [&mut xs, &mut ys] {
+        values.sort_by(f32::total_cmp);
+        values.dedup();
+    }
+    (xs, ys)
+}
+
+fn connections(a: Point, b: Point, areas: &[Area]) -> Vec<Vec<Point>> {
+    let (xs, ys) = lanes(areas, a, b);
+    let mut found = vec![vec![a, (b.0, a.1), b], vec![a, (a.0, b.1), b]];
+    found.extend(xs.into_iter().map(|x| vec![a, (x, a.1), (x, b.1), b]));
+    found.extend(ys.into_iter().map(|y| vec![a, (a.0, y), (b.0, y), b]));
+    found
+}
+
+struct Route<'a> {
+    areas: &'a [Area],
+    routed: &'a [Link],
+    from: Area,
+    to: Area,
+    slide: f32,
+    target: u16,
+}
+
+impl Route<'_> {
+    fn best(&self, exits: &[Side]) -> (Side, Vec<Point>) {
+        let mut best = (f32::INFINITY, Side::Right, Vec::new());
+        for &exit in exits {
+            let start = exit.anchor(&self.from, self.slide);
+            for entry in Side::ALL {
+                let end = entry.anchor(&self.to, 0.0);
+                let a = ahead(start, exit, STUB);
+                let b = ahead(end, entry, STUB);
+                for middle in connections(a, b, self.areas) {
+                    let mut points = vec![start];
+                    points.extend(middle);
+                    points.push(end);
+                    let points = simplified(points);
+                    let base = cost(&points, self.areas);
+                    if base >= best.0 {
+                        continue;
+                    }
+                    let total = base + overlap(&points, self.target, self.routed);
+                    if total < best.0 {
+                        best = (total, exit, points);
+                    }
+                }
+            }
+        }
+        (best.1, best.2)
+    }
+}
+
+fn outlet_label(
+    node: &EditorNode,
+    outlet: usize,
+    at: Point,
+    side: Side,
+) -> Option<(&'static str, Point)> {
+    if shape(node.block) != Shape::Test {
+        return None;
+    }
+    let text = if outlet == 0 { YES } else { NO };
+    let out = ahead(at, side, 11.0);
+    let aside = match side {
+        Side::Left | Side::Right => (out.0, out.1 - 8.0),
+        Side::Top | Side::Bottom => (out.0 + 13.0, out.1),
+    };
+    Some((text, aside))
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Wiring {
+    pub links: Vec<Link>,
+    pub outlets: Vec<Outlet>,
+}
+
+pub fn wiring(nodes: &[EditorNode]) -> Wiring {
+    let areas: Vec<Area> = nodes.iter().map(area_of).collect();
+    let mut links: Vec<Link> = Vec::new();
+    let mut outlets = Vec::new();
+    let mut order: Vec<&EditorNode> = nodes.iter().collect();
+    order.sort_by_key(|node| editable_source(node.block));
+    for node in order {
+        let from = area_of(node);
+        let test = shape(node.block) == Shape::Test;
+        let mut taken: Vec<Side> = Vec::new();
+        for (outlet, next) in node.next.iter().enumerate() {
+            let slide = if shape(node.block) == Shape::Code {
+                (outlet as f32 - (node.next.len() as f32 - 1.0) / 2.0) * PORT_SPREAD
+            } else {
+                0.0
+            };
+            let free: Vec<Side> = Side::ALL
+                .into_iter()
+                .filter(|side| !(test && taken.contains(side)))
+                .collect();
+            let target = next.and_then(|id| nodes.iter().find(|held| held.id == id));
+            let (side, at) = match target {
+                Some(target) => {
+                    let route = Route {
+                        areas: &areas,
+                        routed: &links,
+                        from,
+                        to: area_of(target),
+                        slide,
+                        target: target.id,
+                    };
+                    let (side, points) = route.best(&free);
+                    let at = points.first().copied().unwrap_or_else(|| from.center());
+                    links.push(Link {
+                        from: node.id,
+                        outlet,
+                        to: target.id,
+                        points,
+                        editable: editable_source(node.block),
+                    });
+                    (side, at)
+                }
+                None => {
+                    let side = free.first().copied().unwrap_or(Side::Right);
+                    (side, side.anchor(&from, slide))
+                }
+            };
+            taken.push(side);
+            if editable_source(node.block) {
+                outlets.push(Outlet {
+                    from: node.id,
+                    outlet,
+                    at,
+                    linked: target.is_some(),
+                    label: outlet_label(node, outlet, at, side),
+                });
+            }
+        }
+    }
+    Wiring { links, outlets }
+}
+
+fn distance_to_segment(p: Point, a: Point, b: Point) -> f32 {
+    let along = (b.0 - a.0, b.1 - a.1);
+    let squared = along.0 * along.0 + along.1 * along.1;
+    let ratio = if squared == 0.0 {
+        0.0
+    } else {
+        (((p.0 - a.0) * along.0 + (p.1 - a.1) * along.1) / squared).clamp(0.0, 1.0)
+    };
+    let near = (a.0 + along.0 * ratio, a.1 + along.1 * ratio);
+    ((p.0 - near.0).powi(2) + (p.1 - near.1).powi(2)).sqrt()
+}
+
+pub fn link_at(links: &[Link], p: Point, reach: f32, without: Option<u16>) -> Option<(u16, usize)> {
+    links
+        .iter()
+        .filter(|link| link.editable && without != Some(link.from) && without != Some(link.to))
+        .filter_map(|link| {
+            link.points
+                .windows(2)
+                .map(|pair| distance_to_segment(p, pair[0], pair[1]))
+                .min_by(f32::total_cmp)
+                .filter(|&distance| distance <= reach)
+                .map(|distance| (distance, link))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, link)| (link.from, link.outlet))
+}
+
+pub fn outlet_at(outlets: &[Outlet], p: Point, reach: f32) -> Option<(u16, usize)> {
+    outlets
+        .iter()
+        .find(|outlet| length(outlet.at, p) <= reach * 1.5)
+        .map(|outlet| (outlet.from, outlet.outlet))
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextLine {
+    pub text: String,
+    pub center: Point,
+    pub size: f32,
+    pub width: f32,
+    pub dim: bool,
+    pub whole: bool,
+}
+
+pub struct CodeBadge {
+    pub icon: Point,
+    pub side: f32,
+}
+
+pub fn code_badge(node: &EditorNode) -> CodeBadge {
+    let area = area_of(node);
+    CodeBadge {
+        icon: (area.x + 12.0, area.y + 12.0),
+        side: ICON_UNITS,
+    }
+}
+
+pub fn units_wide(measured: i32, size: f32) -> f32 {
+    measured as f32 * size / FONT_UNITS
+}
+
+fn wrapped(
+    text: &str,
+    size: f32,
+    width: f32,
+    measure: &impl Fn(&str) -> i32,
+) -> (Vec<String>, bool) {
+    let limit = (width * FONT_UNITS / size) as i32;
+    let fitted = fit_text(text, limit, 2, measure);
+    let whole = fitted.is_whole();
+    (fitted.lines().map(str::to_string).collect(), whole)
+}
+
+pub fn block_text(node: &EditorNode, measure: &impl Fn(&str) -> i32) -> Vec<TextLine> {
+    let center = center_of(node);
+    let line = |text: String, offset: Point, size: f32, width: f32, dim: bool| {
+        let whole = units_wide(measure(&text), size) <= width;
+        TextLine {
+            text,
+            center: (center.0 + offset.0, center.1 + offset.1),
+            size,
+            width,
+            dim,
+            whole,
+        }
+    };
+    let stacked = |text: String, width: f32| {
+        let (lines, whole) = wrapped(&text, LABEL_SIZE, width, measure);
+        let count = lines.len() as f32;
+        lines
+            .into_iter()
+            .enumerate()
+            .map(|(index, part)| {
+                let y = (index as f32 - (count - 1.0) / 2.0) * (LABEL_SIZE + 2.0);
+                let mut shown = line(part, (0.0, y), LABEL_SIZE, width, false);
+                shown.whole &= whole;
+                shown
+            })
+            .collect::<Vec<_>>()
+    };
+    match node.block {
+        Block::Code(step) => code_lines(step, line),
+        Block::Test {
+            fact,
+            compare,
+            value,
+        } => stacked(brain_text::sentence(fact, compare, value), TEST_TEXT_WIDTH),
+        Block::Adjust { dial, percent } => stacked(
+            brain_text::adjust_sentence(dial, percent),
+            ADJUST_TEXT_WIDTH,
+        ),
+    }
+}
+
+fn code_lines(
+    step: CodeStep,
+    line: impl Fn(String, Point, f32, f32, bool) -> TextLine,
+) -> Vec<TextLine> {
+    let source = step.source();
+    let wide = CODE_SIZE.0 - 8.0;
+    vec![
+        line(
+            brain_text::code_name(step).to_string(),
+            (8.0, -13.0),
+            NAME_SIZE,
+            wide - 2.0 * ICON_UNITS,
+            false,
+        ),
+        line(source.file.to_string(), (0.0, 3.0), DETAIL_SIZE, wide, true),
+        line(
+            source.item.to_string(),
+            (0.0, 15.0),
+            DETAIL_SIZE,
+            wide,
+            true,
+        ),
+    ]
+}
+
+pub fn bounding(nodes: &[EditorNode], wiring: &Wiring) -> Area {
+    let blocks = nodes.iter().map(area_of);
+    let points = wiring
+        .links
+        .iter()
+        .flat_map(|link| link.points.iter())
+        .map(|&point| Area::around(point, (0.0, 0.0)));
+    blocks
+        .chain(points)
+        .reduce(|all, area| all.union(&area))
+        .unwrap_or_else(|| Area::around((0.0, 0.0), CODE_SIZE))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Camera {
+    pub zoom: f32,
+    pub pan: Point,
+}
+
+impl Camera {
+    pub fn to_screen(&self, p: Point, scale: i32) -> Point {
+        let unit = self.unit(scale);
+        (p.0 * unit + self.pan.0, p.1 * unit + self.pan.1)
+    }
+
+    pub fn to_graph(&self, p: Point, scale: i32) -> Point {
+        let unit = self.unit(scale);
+        ((p.0 - self.pan.0) / unit, (p.1 - self.pan.1) / unit)
+    }
+
+    pub fn unit(&self, scale: i32) -> f32 {
+        self.zoom * scale as f32
+    }
+
+    pub fn zoomed(&self, pointer: Point, factor: f32, scale: i32) -> Camera {
+        let held = self.to_graph(pointer, scale);
+        let zoom = (self.zoom * factor).clamp(MIN_ZOOM, MAX_ZOOM);
+        let unit = zoom * scale as f32;
+        Camera {
+            zoom,
+            pan: (pointer.0 - held.0 * unit, pointer.1 - held.1 * unit),
+        }
+    }
+
+    pub fn centered(zoom: f32, target: Point, canvas: &Rect, scale: i32) -> Camera {
+        let unit = zoom * scale as f32;
+        let middle = (
+            canvas.x as f32 + canvas.w as f32 / 2.0,
+            canvas.y as f32 + canvas.h as f32 / 2.0,
+        );
+        Camera {
+            zoom,
+            pan: (middle.0 - target.0 * unit, middle.1 - target.1 * unit),
+        }
+    }
+
+    pub fn fitting(all: Area, canvas: &Rect, scale: i32) -> Camera {
+        let wanted = (all.w + 2.0 * FIT_PADDING, all.h + 2.0 * FIT_PADDING);
+        let zoom = (canvas.w as f32 / (wanted.0 * scale as f32))
+            .min(canvas.h as f32 / (wanted.1 * scale as f32))
+            .clamp(MIN_ZOOM, MAX_ZOOM);
+        Camera::centered(zoom, all.center(), canvas, scale)
+    }
+}
+
+pub fn faulty_block(problem: &str) -> Option<(BotLevel, u16)> {
+    let (level, rest) = problem.split_once(" : ")?;
+    let level = [BotLevel::Faible, BotLevel::Moyen, BotLevel::Fort]
+        .into_iter()
+        .find(|held| format!("{held:?}") == level)?;
+    let id = rest.match_indices("bloc ").find_map(|(start, found)| {
+        let digits: String = rest[start + found.len()..]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        digits.parse().ok()
+    })?;
+    Some((level, id))
+}
