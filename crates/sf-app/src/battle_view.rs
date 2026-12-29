@@ -299,7 +299,7 @@ impl BattleView {
         if let Some(previous) = self.look {
             ids.extend(changed_sprites(previous));
         }
-        ids.sort_by_key(|id| *id as usize);
+        sf_core::sort_by_rank(&mut ids, |id| [*id as i64, 0, 0, 0]);
         ids.dedup();
         for &id in &ids {
             let old = std::mem::take(&mut self.sprites[id as usize]);

@@ -529,7 +529,7 @@ pub fn hatch_chip(
         hint_chips(&band, scale, &sizes)
     };
     let mut ordered = buttons.to_vec();
-    ordered.sort_by_key(|button| button.y);
+    sf_core::sort_by_rank(&mut ordered, |button| [i64::from(button.y), 0, 0, 0]);
     let top = ordered.iter().fold(raised_top, |top, button| {
         if raised(top)[0].frame.intersects(button) {
             button.y + button.h + CHIP_GAP * scale

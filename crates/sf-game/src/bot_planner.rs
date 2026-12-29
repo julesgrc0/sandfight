@@ -325,7 +325,9 @@ impl Scouting {
             .into_iter()
             .map(|reach| destination_of(&environment, reach, outmatched, pull))
             .collect();
-        others.sort_by_key(|destination| std::cmp::Reverse(destination.rank));
+        sf_core::sort_by_rank(&mut others, |destination| {
+            [-i64::from(destination.rank), 0, 0, 0]
+        });
         others.truncate(level.max_destinations(environment.flood).saturating_sub(1));
         let stay_danger = environment.danger(&stay.unit);
         let stay_flood_gap = (environment.flood > 0).then(|| environment.flood_gap(&stay.unit));
@@ -336,7 +338,9 @@ impl Scouting {
         }
         let mut destinations = vec![standing];
         destinations.extend(others);
-        destinations.sort_by_key(|destination| std::cmp::Reverse(destination.rank));
+        sf_core::sort_by_rank(&mut destinations, |destination| {
+            [-i64::from(destination.rank), 0, 0, 0]
+        });
         let lowest_danger = lowest_danger(
             destinations
                 .iter()
@@ -1029,7 +1033,7 @@ impl Planner<'_> {
     fn shortlist(&mut self) {
         self.weapon_limit = self.limit;
         let mut shots = std::mem::take(&mut self.candidates);
-        shots.sort_by_key(|plan| std::cmp::Reverse(self.worth(plan)));
+        sf_core::sort_by_rank(&mut shots, |plan| [-i64::from(self.worth(plan)), 0, 0, 0]);
         let rest = shots.split_off(shots.len().min(KEPT_PER_DESTINATION));
         for plan in rest {
             if shots.iter().all(|kept| kept.weapon != plan.weapon) {
@@ -1068,7 +1072,7 @@ impl Planner<'_> {
         self.refine();
         let mut shots = std::mem::take(&mut self.candidates);
         if self.level == BotLevel::Fort {
-            shots.sort_by_key(|plan| std::cmp::Reverse(self.worth(plan)));
+            sf_core::sort_by_rank(&mut shots, |plan| [-i64::from(self.worth(plan)), 0, 0, 0]);
         }
         (shots, self.best_any)
     }
@@ -1237,7 +1241,10 @@ impl Planner<'_> {
                 .flat_map(|&facing| Self::aims(sweep.aim_offset).map(move |aim| (facing, aim)))
                 .collect();
             if weapon.behavior() == Behavior::Bouncing && self.level != BotLevel::Fort {
-                aimings.sort_by_key(|&(_, aim)| spread_order(aim));
+                sf_core::sort_by_rank(&mut aimings, |&(_, aim)| {
+                    let (parity, offset) = spread_order(aim);
+                    [i64::from(parity), i64::from(offset), 0, 0]
+                });
             }
             for (facing, aim) in aimings {
                 throws.extend(sweep.powers.iter().map(|&power| (facing, aim, power)));
@@ -1743,7 +1750,7 @@ impl Planner<'_> {
             })
             .collect();
         if self.last_call.is_some() {
-            columns.sort_by_key(|&(_, surface)| surface);
+            sf_core::sort_by_rank(&mut columns, |&(_, surface)| [i64::from(surface), 0, 0, 0]);
         }
         columns
     }

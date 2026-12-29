@@ -31,7 +31,7 @@ pub(super) fn fog_image() -> RgbaImage {
         .map(|(_, shade)| *shade)
         .filter(|shade| shade.a == 255)
         .collect();
-    shades.sort_by_key(|shade| shade.luma());
+    sf_core::sort_by_rank(&mut shades, |shade| [i64::from(shade.luma()), 0, 0, 0]);
     shades.truncate(FOG_SHADES);
     let mut image = RgbaImage::new(FOG_SIZE, FOG_SIZE);
     for y in 0..FOG_SIZE {

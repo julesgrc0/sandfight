@@ -460,7 +460,9 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
     }
     scatter_underground(world, seed, &mut sprites);
     scatter_timbered(world, seed, &mut sprites);
-    sprites.sort_by_key(|sprite| (sprite.x, sprite.y));
+    sf_core::sort_by_rank(&mut sprites, |sprite| {
+        [i64::from(sprite.x), i64::from(sprite.y), 0, 0]
+    });
     for sprite in &mut sprites {
         sprite.tilt = tilt_at(world, sprite.x, sprite.y);
     }

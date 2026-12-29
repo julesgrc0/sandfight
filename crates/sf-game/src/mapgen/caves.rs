@@ -514,7 +514,9 @@ impl Dig {
             .iter()
             .map(|dug| ((dug.x, dug.y), dug.before))
             .collect();
-        changes.sort_by_key(|&(cell, _)| cell);
+        sf_core::sort_by_rank(&mut changes, |&(cell, _)| {
+            [i64::from(cell.0), i64::from(cell.1), 0, 0]
+        });
         changes.dedup_by_key(|&mut (cell, _)| cell);
         changes.into_iter()
     }
@@ -947,7 +949,14 @@ fn entrance_route(
             .copied()
             .filter(|anchor| (anchor.0 - end.0) * direction >= 0)
             .collect();
-        targets.sort_by_key(|&anchor| (link_cost(end, anchor), anchor));
+        sf_core::sort_by_rank(&mut targets, |&anchor| {
+            [
+                link_cost(end, anchor),
+                i64::from(anchor.0),
+                i64::from(anchor.1),
+                0,
+            ]
+        });
         for target in targets {
             let Some(plan) = plan_route(end, target, hash32(seed, x as u32, ENTRANCE_SALT)) else {
                 continue;

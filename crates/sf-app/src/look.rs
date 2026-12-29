@@ -112,7 +112,7 @@ pub fn water_colors(look: Look) -> WaterColors {
         .iter()
         .map(|&[r, g, b, a]| Rgba { r, g, b, a })
         .collect();
-    shades.sort_by_key(|shade| shade.luma());
+    sf_core::sort_by_rank(&mut shades, |shade| [i64::from(shade.luma()), 0, 0, 0]);
     let sky = look.sky();
     let white = palette_color('w').unwrap_or(sky);
     let translucent = |color: Rgba| Rgba {

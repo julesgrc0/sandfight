@@ -1520,7 +1520,7 @@ impl Bot {
         if plans.is_empty() {
             return None;
         }
-        plans.sort_by_key(|plan| std::cmp::Reverse(plan.score));
+        sf_core::sort_by_rank(&mut plans, |plan| [-i64::from(plan.score), 0, 0, 0]);
         let index = match self.whim(game, &plans) {
             Some(index) => index,
             None => self.pick(plans.len().min(self.level.top())),
