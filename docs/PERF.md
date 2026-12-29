@@ -157,13 +157,15 @@ Machine : M4, 2026-12-29. Taille : sandfight.js et sandfight.wasm en gzip (`carg
 | fat, sf-app et raylib en "z", sf-game en 2 | 836 954 | -1,0 % | non mesurée |
 | idem, lien -Oz et -sFILESYSTEM=0 (étape 1) | 831 823 | -0,35 % | 722 ms |
 | une seule routine de tri pour les chemins froids (étape 2) | 807 062 | 0,0 % | 725 ms |
-| chemins locaux remappés (étape 3, retenue) | 807 039 | 0,0 % | 725 ms |
+| chemins locaux remappés (étape 3) | 807 039 | 0,0 % | 725 ms |
+| lecteur de décimaux simple pour les sons, sans dec2flt (étape 5, retenue) | 791 862 | non remesurés | non mesurée |
 
 - Écartés : sf-game en "s" (793 916, mais carte Immense 634 -> 902 ms et partie +8 %) ; seuil d'inlining global à 40, 20 ou 5 (806 706 à 787 735, mais ticks +9 à +17 %) ; serde et compagnie en "s" (+0,2 %) ; emmalloc (gain 0,1 %).
 - Les tris : chaque `sort_by_key` sur un type différent recopiait l'algorithme de la bibliothèque standard. `sf_core::sort_by_rank` trie un `Vec<([i64; 4], u32)>` avec une fonction non générique, donc en une seule copie ; la position de départ rend le résultat identique à un tri stable. Gain : 24 761 octets en gzip.
 - Les chemins du dossier personnel, de `CARGO_HOME`, de `RUSTUP_HOME` et du dépôt sont remplacés par `home`, `cargo`, `rustup` et `sandfight` (`--remap-path-prefix`) : le bundle ne publie plus le nom de la machine, et `cargo xtask web --release` le vérifie.
 - Image de `partie` Moyenne (3 passages alternés) : 0,37 -> 0,40 ms en moyenne.
-- Dernier relevé : 807 039 octets en gzip, 1 798 729 octets de wasm.
+- Le parseur de flottants de la bibliothèque standard (dec2flt : table et code) disparaît du wasm (vérifié avec `--profiling-funcs`). Le formateur flt2dec (grisu, dragon) reste : un `<f32 as Debug>::fmt` est appelé par la table des fonctions, sans appelant direct. Remplacer les `{:.N}` de ui.rs, stats.rs et launch_log.rs ne l'a pas retiré, ce changement a donc été abandonné.
+- Dernier relevé : 791 862 octets en gzip, 1 781 799 octets de wasm.
 
 ## Instructions de la simulation
 
@@ -197,7 +199,7 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 | draw calls web, menus et réglages | 5 / 5 par image (CI) | 3,0 / 3 | tenu |
 | draw calls web, en partie | 10 / 15 par image (CI) | 5,0 à 7,6 / 5 à 9 | tenu |
 | bots | aucun appel > 5 ms, réflexion <= 90 ticks | 3,4 ms, 63 ticks | tenu |
-| bundle web, gzip | 808 000 octets (`docs/perf-budgets.json`, +1 % toléré) | 807 039 octets | tenu |
+| bundle web, gzip | 792 000 octets (`docs/perf-budgets.json`, +1 % toléré) | 791 862 octets | tenu |
 
 Pistes restantes, par gain estimé :
 
