@@ -26,16 +26,16 @@ pub use rtc::NativeBackend;
 #[cfg(target_os = "emscripten")]
 pub use rtc::WebBackend;
 pub use rtc::{
-    Backend, BackendCommand, BackendEvent, CONNECT_TIMEOUT_MS, ConnId, DEFAULT_ICE, HandleTable,
-    MAX_REASSEMBLED, PeerHandles, Role, RtcCore, RtcTransport, WebRecord, parse_record,
-    translate_record,
+    Backend, BackendCommand, BackendEvent, CHANNEL_ID, CONNECT_TIMEOUT_MS, ConnId, DEFAULT_ICE,
+    FAST_CHANNEL_ID, HandleTable, MAX_REASSEMBLED, PeerHandles, Role, RtcCore, RtcTransport,
+    WebRecord, parse_record, translate_record,
 };
 #[cfg(feature = "relay")]
 pub use rtc::{Relay, RelayTraffic, Relayed};
 pub use signaling::{
-    HEARTBEAT_INTERVAL_MS, RelayKind, ServerMessage, SignalError, SignalEvent, SignalMetadata,
-    SignalPayload, SignalState, SignalingClient, SignalingServer, encode_heartbeat, encode_relay,
-    parse_server_message, reconnect_delay_ms,
+    CHANNEL_LABEL, FAST_CHANNEL_LABEL, HEARTBEAT_INTERVAL_MS, RelayKind, ServerMessage,
+    SignalError, SignalEvent, SignalMetadata, SignalPayload, SignalState, SignalingClient,
+    SignalingServer, encode_heartbeat, encode_relay, parse_server_message, reconnect_delay_ms,
 };
 pub use transport::{HOST, PeerId, Transport, TransportEvent};
 pub use wire::{
