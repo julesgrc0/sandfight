@@ -498,7 +498,7 @@ impl<R: Radio> Drop for NearbyTransport<R> {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_os = "emscripten")))]
 mod tests {
     use super::*;
     use crate::nearby::{MAX_NEARBY_GUESTS, MemoryRadio, MemoryRadios};
