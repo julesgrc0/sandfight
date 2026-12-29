@@ -21,6 +21,18 @@ export function stageSize(page: Size, portrait: boolean, scale: number): Size {
 	};
 }
 
+export function visiblePage(
+	page: Size,
+	view: (Size & { scale: number }) | null | undefined
+): Size {
+	if (!view || Math.abs(view.scale - 1) >= 0.01) return page;
+	if (view.width < page.width / 2 || view.height < page.height / 2) return page;
+	return {
+		width: Math.min(page.width, Math.floor(view.width)),
+		height: Math.min(page.height, Math.floor(view.height))
+	};
+}
+
 export function keyboardOnly(fieldActive: boolean, before: Size, now: Size): boolean {
 	return fieldActive && now.width === before.width && now.height < before.height;
 }

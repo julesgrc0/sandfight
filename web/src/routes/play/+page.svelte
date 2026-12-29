@@ -33,6 +33,7 @@
 		lockLandscape,
 		stageScale,
 		stageSize,
+		visiblePage,
 		type Phase
 	} from '#lib/play/stage.ts';
 	import { createTurnReload } from '#lib/play/resume.ts';
@@ -134,7 +135,10 @@
 			if (field && view.width !== measured.width) field.blur();
 			measured = view;
 			const portrait = orientation.matches;
-			const page = { width: container.clientWidth, height: container.clientHeight };
+			const page = visiblePage(
+				{ width: container.clientWidth, height: container.clientHeight },
+				window.visualViewport
+			);
 			const scale = stageScale(page, window.screen, portrait, window.devicePixelRatio);
 			size = stageSize(page, portrait, scale);
 			turn = portrait ? { across: page.width, scale } : undefined;

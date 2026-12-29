@@ -4,7 +4,7 @@ import { chromium, type CDPSession, type Page } from 'playwright';
 const origin = process.env.E2E_URL ?? 'http://localhost:4173';
 
 const groups = [
-	[desktopWheel, phoneKeyboard, phoneUpright, barsUpright, gamepad],
+	[desktopWheel, phoneKeyboard, phoneUpright, barsUpright, hiddenBarUpright, gamepad],
 	[phoneLifts, padUpright, desktopRelease, desktop, nearlySquare],
 	[
 		diagnosticMode,
@@ -158,8 +158,8 @@ const DRAWING_PATIENCE_MS = 60_000;
 const LIT = 100;
 const DPAD_AREA = { x: 28, y: 166, width: 132, height: 134 };
 const DPAD_UP = { x: 94, y: 188 };
-const JUMP = { x: 787, y: 280 };
-const JUMP_AREA = { x: 763, y: 271, width: 48, height: 48 };
+const JUMP = { x: 698, y: 296 };
+const JUMP_AREA = { x: 674, y: 272, width: 48, height: 48 };
 const PRECISE = { x: 65, y: 112 };
 const PRECISE_AREA = { x: 27, y: 95, width: 78, height: 36 };
 const BARS_PATH_TO_JOIN = [
@@ -838,6 +838,31 @@ async function phoneUpright() {
 
 	await tap(PHONE_BACK);
 	expect('debout: champs retires en quittant', (await inputCount(page)) === 0);
+	await context.close();
+}
+
+async function hiddenBarUpright() {
+	const context = await uprightContext();
+	await context.addInitScript(() => {
+		Object.defineProperty(window.visualViewport!, 'height', { get: () => 760 });
+	});
+	const page = await context.newPage();
+	await loaded(page);
+	await waitForCanvas(page, 760, 390);
+	const size = await canvasSize(page);
+	const box = await page.evaluate(() => {
+		const canvas = document.querySelector('#canvas')!;
+		const { left, top, right, bottom } = Element.prototype.getBoundingClientRect.call(canvas);
+		return { left, top, right, bottom };
+	});
+	expect('barre cachee: canevas en 760x390', size[0] === 760 && size[1] === 390, size);
+	expect('barre cachee: scene tournee', await turned(page));
+	expect(
+		'barre cachee: canevas dans 390x760',
+		box.left >= 0 && box.top >= 0 && box.right <= 390 && box.bottom <= 760,
+		box
+	);
+	await capture(page, 'portrait-barre-cachee');
 	await context.close();
 }
 

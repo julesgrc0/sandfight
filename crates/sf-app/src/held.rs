@@ -38,12 +38,13 @@ pub struct HeldPose {
     pub visible: bool,
 }
 
+pub const HELD_SCALE: f32 = 0.7;
 const HALF_WIDTH: f32 = 4.0;
 const STANDING_SHOULDER: (f32, f32) = (3.5, 6.5);
 const AIMING_SHOULDER: (f32, f32) = (5.5, 7.0);
-const THROWING_ARM: (f32, f32) = (6.5, -2.0);
-const DRAWN_BACK_ARM: (f32, f32) = (-3.0, -3.0);
-const PILL_ARM: (f32, f32) = (6.0, 2.0);
+const THROWING_ARM: (f32, f32) = (3.5, 1.0);
+const DRAWN_BACK_ARM: (f32, f32) = (-2.5, -2.0);
+const PILL_ARM: (f32, f32) = (3.0, 2.0);
 const MOUTH_ARM: (f32, f32) = (1.0, 0.5);
 const CROUCHING_SHOULDER: (f32, f32) = (3.5, 7.5);
 const DRAW_SECONDS: f32 = 0.2;
@@ -129,27 +130,27 @@ fn between(from: (f32, f32), to: (f32, f32), progress: f32) -> (f32, f32) {
 }
 
 fn placing_arm(weapon: WeaponKind, set_down: bool) -> (f32, f32) {
-    let (held_up, grounded) = match weapon {
-        WeaponKind::Dynamite => (-1.5, -0.5),
-        WeaponKind::Mine => (-1.0, -0.5),
-        _ => (-0.5, 0.0),
+    let (forward, held_up, grounded) = match weapon {
+        WeaponKind::Dynamite => (1.75, -1.0, 0.5),
+        WeaponKind::Mine => (1.75, -1.0, 0.5),
+        _ => (2.75, -0.5, 1.0),
     };
-    (2.5, if set_down { grounded } else { held_up })
+    (forward, if set_down { grounded } else { held_up })
 }
 
 fn arm(input: &HeldInput, since_shot: Option<f32>) -> (f32, f32) {
     let firing = since_shot.is_some_and(|since| since < FIRE_SECONDS);
     match grip(input.weapon) {
-        Grip::Shoulder | Grip::TwoHands | Grip::Drill => (1.75, 1.5),
+        Grip::Shoulder | Grip::TwoHands | Grip::Drill => (1.5, 1.25),
         Grip::Throw if firing || !input.animated => THROWING_ARM,
         Grip::Throw => between(THROWING_ARM, DRAWN_BACK_ARM, input.charge),
         Grip::Place => placing_arm(input.weapon, firing),
-        Grip::Remote => (6.0, -0.5),
+        Grip::Remote => (3.5, 0.0),
         Grip::Device if input.weapon == WeaponKind::TimePill => {
             let swallowed = since_shot.map_or(0.0, |since| since / FIRE_SECONDS);
             between(PILL_ARM, MOUTH_ARM, swallowed)
         }
-        Grip::Device => (6.0, -1.0),
+        Grip::Device => (2.75, 2.25),
         Grip::Fist if firing => (3.0, 0.5),
         Grip::Fist => (-2.0, 0.5),
     }
@@ -289,7 +290,7 @@ pub fn weapon_point(
     (x, y): (f32, f32),
 ) -> (f32, f32) {
     let (grip_x, grip_y) = grip_pixel(weapon);
-    let density = held_sprite(weapon).density() as f32;
+    let density = held_sprite(weapon).density() as f32 / HELD_SCALE;
     let across = (x - grip_x) * facing.sign() as f32 / density;
     let down = (y - grip_y) / density;
     let (sin, cos) = pose.angle.to_radians().sin_cos();
@@ -641,6 +642,12 @@ mod tests {
         }
     }
 
+    const BODY_CENTRE_ROW: f32 = 5.0;
+
+    fn half_texel(weapon: WeaponKind) -> f32 {
+        0.5 * HELD_SCALE / held_sprite(weapon).density() as f32
+    }
+
     const GLOVE_KEYS: [char; 3] = ['B', 'C', 'D'];
 
     fn shade(key: char) -> Pixel {
@@ -735,10 +742,11 @@ mod tests {
                 ..fired(WeaponKind::TimePill, since)
             };
             let in_mouth = |since| {
-                object(&catalog, &at(since)).into_iter().any(|(x, y)| {
-                    let ahead = x * facing.sign() as f32;
-                    (1.0..3.0).contains(&ahead) && (3.0..5.0).contains(&y)
-                })
+                let points = object(&catalog, &at(since));
+                let count = points.len() as f32;
+                let ahead = points.iter().map(|&(x, _)| x).sum::<f32>() / count;
+                let height = points.iter().map(|&(_, y)| y).sum::<f32>() / count;
+                (1.0..3.0).contains(&(ahead * facing.sign() as f32)) && (3.0..5.0).contains(&height)
             };
             assert!(!in_mouth(0.0), "{facing:?}");
             assert!(in_mouth(0.149), "{facing:?}");
@@ -754,7 +762,7 @@ mod tests {
         let lowest = |input: &HeldInput| {
             drawn(&catalog, input)
                 .into_iter()
-                .map(|((_, y), _)| y + 0.25)
+                .map(|((_, y), _)| y + half_texel(input.weapon))
                 .fold(f32::MIN, f32::max)
         };
         for weapon in weapons_of(Grip::Place) {
@@ -766,7 +774,7 @@ mod tests {
                 assert!(lowest(&held) <= 9.0, "{weapon:?} {}", lowest(&held));
                 let nearest = object(&catalog, &held)
                     .into_iter()
-                    .map(|(x, _)| x - 0.25)
+                    .map(|(x, _)| x - half_texel(weapon))
                     .fold(f32::MAX, f32::min);
                 assert!(nearest <= 4.0, "{weapon:?} {nearest}");
             }
@@ -786,7 +794,7 @@ mod tests {
                 0.0
             );
             assert!(pose.hand.1 > 1.0, "{weapon:?}");
-            assert!((5.0..=6.0).contains(&pose.hand.0), "{weapon:?}");
+            assert!((2.5..=3.5).contains(&pose.hand.0), "{weapon:?}");
             let (grip_x, grip_y) = grip_pixel(weapon);
             for frame in 0..3 {
                 let opaque: std::collections::HashSet<(i32, i32)> =
@@ -807,6 +815,33 @@ mod tests {
                 }
                 assert!(joined.len() * 4 >= opaque.len() * 3, "{weapon:?} {frame}");
             }
+        }
+    }
+
+    #[test]
+    fn the_arm_stays_close_to_the_body() {
+        for weapon in WeaponKind::ALL {
+            let pose = held_pose(&input(weapon));
+            let joint = shoulder(grip(weapon), Facing::Right);
+            let reach = length((pose.hand.0 - joint.0, pose.hand.1 - joint.1));
+            assert!(reach <= 3.75, "{weapon:?} {reach}");
+            let away = length((pose.hand.0, pose.hand.1 - BODY_CENTRE_ROW));
+            assert!(away <= 6.0, "{weapon:?} {away}");
+        }
+    }
+
+    #[test]
+    fn a_held_weapon_is_no_bigger_than_its_owner() {
+        let catalog = Catalog::load();
+        for weapon in WeaponKind::ALL {
+            let columns: Vec<f32> = drawn(&catalog, &input(weapon))
+                .into_iter()
+                .map(|((x, _), _)| x)
+                .collect();
+            let left = columns.iter().copied().fold(f32::MAX, f32::min);
+            let right = columns.iter().copied().fold(f32::MIN, f32::max);
+            let width = right - left + 2.0 * half_texel(weapon);
+            assert!(width <= 10.0, "{weapon:?} {width}");
         }
     }
 

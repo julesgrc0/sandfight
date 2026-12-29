@@ -222,8 +222,8 @@ impl Face {
         let (dx, dy) = match control {
             PadControl::Triangle => (0.0, -self.offset),
             PadControl::Cross => (0.0, self.offset),
-            PadControl::Square => (-self.offset, 0.0),
-            PadControl::Circle => (self.offset, 0.0),
+            PadControl::Circle => (-self.offset, 0.0),
+            PadControl::Square => (self.offset, 0.0),
             _ => return None,
         };
         Some((self.center.0 + dx, self.center.1 + dy))
@@ -1349,6 +1349,17 @@ mod tests {
         assert!(held.actions_pressed.is_empty());
         let released = run(&mut tracker, &layout, &[]);
         assert!(released.actions_down.is_empty());
+    }
+
+    #[test]
+    fn jump_stays_away_from_the_screen_edge() {
+        for screen in [(844, 390), (667, 375), (740, 360), (932, 430), (1180, 820)] {
+            let layout = pad_layout(screen, TOP, BOTTOM_LEFT);
+            let jump = layout.face.button_bounds(PadControl::Circle).unwrap();
+            let clearance = (screen.0 - jump.x - jump.w) as f32;
+            let small = screen.0.min(screen.1) as f32;
+            assert!(clearance >= 0.25 * small, "{screen:?} {clearance}");
+        }
     }
 
     #[test]

@@ -388,3 +388,20 @@ fn active_unit_death_ends_turn() {
     to_phase(&mut game, Phase::RoundOver);
     assert_eq!(game.scores()[usize::from(1 - player)], 1);
 }
+
+#[test]
+fn the_aim_points_straight_ahead_at_the_start_of_a_turn() {
+    let mut game = action_game();
+    let first = game.active_unit().expect("active unit");
+    hold_for(&mut game, Buttons::UP, 20);
+    assert!(game.units()[usize::from(first)].aim_degrees > 0);
+    for _ in 0..2 * game.units().len() {
+        game.step(&skip());
+        to_phase(&mut game, Phase::Action);
+        if game.active_unit() == Some(first) {
+            break;
+        }
+    }
+    assert_eq!(game.active_unit(), Some(first));
+    assert_eq!(game.units()[usize::from(first)].aim_degrees, 0);
+}
