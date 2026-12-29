@@ -1,6 +1,8 @@
 #[cfg(target_os = "android")]
 #[allow(unsafe_code)]
 mod android;
+#[cfg(target_os = "android")]
+mod android_radio;
 #[cfg(any(test, target_os = "android"))]
 mod android_rules;
 #[cfg(not(any(target_os = "android", target_os = "ios", target_os = "emscripten")))]
@@ -11,6 +13,8 @@ mod desktop;
 mod ios;
 #[cfg(any(test, target_os = "ios"))]
 mod ios_rules;
+#[cfg(any(test, target_os = "android"))]
+mod radio_bytes;
 
 #[cfg(target_os = "android")]
 use android as system;
@@ -47,6 +51,9 @@ pub fn keep_resume(_bytes: &[u8]) -> bool {
 pub fn take_resume() -> Option<Vec<u8>> {
     None
 }
+
+#[cfg(target_os = "android")]
+pub use android_radio::AndroidRadio;
 
 #[cfg(target_os = "android")]
 pub use android::{gamepad_present, take_back_press, watch_window};
@@ -143,11 +150,21 @@ pub fn nearby() -> Nearby {
     }
 }
 
+#[cfg(target_os = "android")]
+pub fn nearby() -> Nearby {
+    if android::radio_supported() {
+        Nearby::Present
+    } else {
+        Nearby::Absent
+    }
+}
+
 #[cfg(not(any(
     target_os = "linux",
     target_os = "windows",
     target_os = "macos",
-    target_os = "ios"
+    target_os = "ios",
+    target_os = "android"
 )))]
 pub fn nearby() -> Nearby {
     Nearby::Absent

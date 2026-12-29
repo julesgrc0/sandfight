@@ -23,10 +23,14 @@ pub type AppRadio = sf_bluetooth::BluetoothRadio;
         target_os = "linux",
         target_os = "windows",
         target_os = "macos",
-        target_os = "ios"
+        target_os = "ios",
+        target_os = "android"
     ))
 ))]
 pub type AppRadio = no_radio::NoRadio;
+
+#[cfg(all(not(test), target_os = "android"))]
+pub type AppRadio = crate::platform::AndroidRadio;
 
 #[cfg(all(
     not(test),
@@ -34,7 +38,8 @@ pub type AppRadio = no_radio::NoRadio;
         target_os = "linux",
         target_os = "windows",
         target_os = "macos",
-        target_os = "ios"
+        target_os = "ios",
+        target_os = "android"
     ))
 ))]
 mod no_radio {
@@ -75,13 +80,19 @@ pub fn new_radio() -> Option<AppRadio> {
     Some(sf_bluetooth::BluetoothRadio::new())
 }
 
+#[cfg(all(not(test), target_os = "android"))]
+pub fn new_radio() -> Option<AppRadio> {
+    Some(crate::platform::AndroidRadio::new())
+}
+
 #[cfg(all(
     not(test),
     not(any(
         target_os = "linux",
         target_os = "windows",
         target_os = "macos",
-        target_os = "ios"
+        target_os = "ios",
+        target_os = "android"
     ))
 ))]
 pub fn new_radio() -> Option<AppRadio> {
