@@ -1,0 +1,10 @@
+en English
+zh 中文
+hi हिन्दी
+es Español
+ar العربية
+fr Français
+bn বাংলা
+pt Português
+ru Русский
+id Bahasa Indonesia

@@ -3,8 +3,35 @@ use std::collections::HashSet;
 use sf_assets::{FONT_CHARS, Font, GlyphPlacement, Mask, Rgba, parse_font};
 
 const FONT_FILE: &str = include_str!("../../data/font.sfs");
-const CAPITALS_WITH_MARK: &str = "ÉÈÊËÀÂÄÙÛÜÎÏÔÖ";
-const LOWERCASE_WITH_MARK: &str = "éèêëàâäùûüîïôö";
+const CAPITALS_WITH_MARK: &str =
+    "ÉÈÊËÀÂÄÙÛÜÎÏÔÖ\u{d1}\u{c3}\u{d5}\u{c1}\u{cd}\u{d3}\u{da}\u{401}\u{419}";
+const LOWERCASE_WITH_MARK: &str =
+    "éèêëàâäùûüîïôö\u{f1}\u{e3}\u{f5}\u{e1}\u{ed}\u{f3}\u{fa}\u{451}\u{439}";
+const SPANISH_AND_PORTUGUESE: &str = "\u{f1}\u{d1}\u{bf}\u{a1}\u{e3}\u{c3}\u{f5}\u{d5}\u{e1}\u{c1}\u{ed}\u{cd}\u{f3}\u{d3}\u{fa}\u{da}";
+const RUSSIAN_LOWERCASE: &str = "\u{430}\u{431}\u{432}\u{433}\u{434}\u{435}\u{436}\u{437}\u{438}\u{439}\u{43a}\u{43b}\u{43c}\u{43d}\u{43e}\u{43f}\u{440}\u{441}\u{442}\u{443}\u{444}\u{445}\u{446}\u{447}\u{448}\u{449}\u{44a}\u{44b}\u{44c}\u{44d}\u{44e}\u{44f}\u{451}";
+const RUSSIAN_CAPITALS: &str = "\u{410}\u{411}\u{412}\u{413}\u{414}\u{415}\u{416}\u{417}\u{418}\u{419}\u{41a}\u{41b}\u{41c}\u{41d}\u{41e}\u{41f}\u{420}\u{421}\u{422}\u{423}\u{424}\u{425}\u{426}\u{427}\u{428}\u{429}\u{42a}\u{42b}\u{42c}\u{42d}\u{42e}\u{42f}\u{401}";
+const TWINS: [&str; 20] = [
+    "A\u{410}",
+    "B\u{412}",
+    "E\u{415}",
+    "Ë\u{401}",
+    "K\u{41a}",
+    "M\u{41c}",
+    "H\u{41d}",
+    "O\u{41e}",
+    "P\u{420}",
+    "C\u{421}",
+    "T\u{422}",
+    "X\u{425}",
+    "a\u{430}",
+    "e\u{435}",
+    "ë\u{451}",
+    "o\u{43e}",
+    "p\u{440}",
+    "c\u{441}",
+    "y\u{443}",
+    "x\u{445}",
+];
 const UNKNOWN_CHARS: [&str; 4] = ["\u{20ac}", "\t", "\u{6f22}", "\u{1f600}"];
 
 fn ink_rows(mask: &Mask) -> Vec<u32> {
@@ -114,6 +141,36 @@ fn vertical_zones() {
     for ch in unmarked {
         let inked = ink_rows(font.glyph(ch));
         assert!(inked.iter().all(|&row| row >= 2), "{ch}");
+    }
+}
+
+#[test]
+fn latin_and_russian_letters_are_drawn() {
+    assert_eq!(RUSSIAN_LOWERCASE.chars().count(), 33);
+    assert_eq!(RUSSIAN_CAPITALS.chars().count(), 33);
+    for ch in [SPANISH_AND_PORTUGUESE, RUSSIAN_LOWERCASE, RUSSIAN_CAPITALS]
+        .concat()
+        .chars()
+    {
+        assert!(FONT_CHARS.contains(ch), "{ch}");
+    }
+}
+
+#[test]
+fn glyphs_differ_except_latin_and_cyrillic_twins() {
+    let font = Font::load();
+    let chars: Vec<char> = FONT_CHARS.chars().collect();
+    for (index, &first) in chars.iter().enumerate() {
+        for &second in &chars[index + 1..] {
+            let twins = TWINS
+                .iter()
+                .any(|pair| pair.contains(first) && pair.contains(second));
+            assert_eq!(
+                font.glyph(first) == font.glyph(second),
+                twins,
+                "{first} {second}"
+            );
+        }
     }
 }
 

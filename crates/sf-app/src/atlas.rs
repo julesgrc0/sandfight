@@ -7,8 +7,6 @@ pub const ATLAS_KEY: Rgba = Rgba {
     b: 255,
     a: 255,
 };
-pub const FIRST_CHAR: u32 = 32;
-pub const LAST_CHAR: u32 = 255;
 const BLANK: Rgba = Rgba {
     r: 0,
     g: 0,
@@ -25,21 +23,17 @@ const INK: Rgba = Rgba {
 pub struct FontAtlas {
     pub image: RgbaImage,
     pub cells: Vec<Rect>,
+    pub chars: Vec<char>,
 }
 
 fn cell_width(font: &Font, ch: char) -> i32 {
-    if FONT_CHARS.contains(ch) {
-        font.advance(ch).max(font.glyph(ch).width).max(1) as i32
-    } else {
-        font.advance(' ').max(1) as i32
-    }
+    font.advance(ch).max(font.glyph(ch).width).max(1) as i32
 }
 
 pub fn font_atlas(font: &Font, width: i32) -> FontAtlas {
     let height = font.height() as i32;
-    let chars: Vec<char> = (FIRST_CHAR..=LAST_CHAR)
-        .map(|code| char::from_u32(code).unwrap_or(' '))
-        .collect();
+    let mut chars: Vec<char> = FONT_CHARS.chars().collect();
+    chars.sort_unstable();
     let mut cells = Vec::with_capacity(chars.len());
     let (mut x, mut row) = (1, 0);
     for ch in &chars {
@@ -64,18 +58,20 @@ pub fn font_atlas(font: &Font, width: i32) -> FontAtlas {
                 image.set((cell.x + dx) as u32, (cell.y + dy) as u32, BLANK);
             }
         }
-        if FONT_CHARS.contains(*ch) {
-            let mask = font.glyph(*ch);
-            for my in 0..mask.height.min(cell.h as u32) {
-                for mx in 0..mask.width.min(cell.w as u32) {
-                    if mask.get(mx, my) {
-                        image.set(cell.x as u32 + mx, cell.y as u32 + my, INK);
-                    }
+        let mask = font.glyph(*ch);
+        for my in 0..mask.height.min(cell.h as u32) {
+            for mx in 0..mask.width.min(cell.w as u32) {
+                if mask.get(mx, my) {
+                    image.set(cell.x as u32 + mx, cell.y as u32 + my, INK);
                 }
             }
         }
     }
-    FontAtlas { image, cells }
+    FontAtlas {
+        image,
+        cells,
+        chars,
+    }
 }
 
 pub fn scan_cells(image: &RgbaImage, key: Rgba) -> Vec<Rect> {
@@ -118,14 +114,20 @@ mod tests {
     use super::*;
     use crate::sprite_atlas::PAGE_SIZE;
 
-    fn index_of(ch: char) -> usize {
-        (ch as u32 - FIRST_CHAR) as usize
+    const SCAN_LIMIT: usize = 256;
+
+    fn index_of(atlas: &FontAtlas, ch: char) -> usize {
+        atlas.chars.binary_search(&ch).expect("letter in the atlas")
     }
 
     #[test]
-    fn atlas_has_224_cells_in_order() {
+    fn atlas_has_one_cell_per_font_char_in_order() {
         let atlas = font_atlas(&Font::load(), PAGE_SIZE.0);
-        assert_eq!(atlas.cells.len(), 224);
+        assert_eq!(atlas.cells.len(), FONT_CHARS.chars().count());
+        assert_eq!(atlas.chars.len(), atlas.cells.len());
+        assert!(atlas.cells.len() <= SCAN_LIMIT);
+        assert_eq!(atlas.chars.first(), Some(&' '));
+        assert!(atlas.chars.is_sorted());
         for pair in atlas.cells.windows(2) {
             assert!((pair[0].y, pair[0].x) < (pair[1].y, pair[1].x));
         }
@@ -142,7 +144,7 @@ mod tests {
         let font = Font::load();
         let atlas = font_atlas(&font, PAGE_SIZE.0);
         for ch in ['A', 'é'] {
-            let cell = atlas.cells[index_of(ch)];
+            let cell = atlas.cells[index_of(&atlas, ch)];
             let mask = font.glyph(ch);
             for y in 0..mask.height {
                 for x in 0..mask.width {
@@ -170,14 +172,17 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_codepoints_are_blank() {
-        let atlas = font_atlas(&Font::load(), PAGE_SIZE.0);
-        let cell = atlas.cells[(0xA0 - FIRST_CHAR) as usize];
-        for y in 0..cell.h {
-            for x in 0..cell.w {
-                let pixel = atlas.image.get((cell.x + x) as u32, (cell.y + y) as u32);
-                assert_eq!(pixel, BLANK);
-            }
+    fn cyrillic_letters_reach_the_atlas() {
+        let font = Font::load();
+        let atlas = font_atlas(&font, PAGE_SIZE.0);
+        for ch in ('\u{410}'..='\u{44f}').chain(['\u{401}', '\u{451}']) {
+            let cell = atlas.cells[index_of(&atlas, ch)];
+            let inked = (0..cell.h)
+                .flat_map(|y| (0..cell.w).map(move |x| (x, y)))
+                .filter(|&(x, y)| atlas.image.get((cell.x + x) as u32, (cell.y + y) as u32) == INK)
+                .count();
+            assert_eq!(inked, font.glyph(ch).ink_count(), "{ch}");
+            assert!(inked > 0, "{ch}");
         }
     }
 }

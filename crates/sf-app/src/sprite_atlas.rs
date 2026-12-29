@@ -1,4 +1,4 @@
-use crate::atlas::{ATLAS_KEY, FIRST_CHAR, FontAtlas, font_atlas};
+use crate::atlas::{ATLAS_KEY, FontAtlas, font_atlas};
 use crate::draw_stats;
 use crate::gfx::{SharedState, color};
 use raylib::ffi;
@@ -191,17 +191,23 @@ fn page_image(font: &FontAtlas) -> Image {
     page
 }
 
+#[allow(unsafe_code)]
+fn assign_codes(font: &mut Font, chars: &[char]) {
+    let raw: &ffi::Font = font.as_ref();
+    assert_eq!(raw.glyphCount as usize, chars.len(), "pixel font");
+    let glyphs = unsafe { std::slice::from_raw_parts_mut(raw.glyphs, chars.len()) };
+    for (glyph, &ch) in glyphs.iter_mut().zip(chars) {
+        glyph.value = ch as i32;
+    }
+}
+
 impl SpriteAtlas {
     pub fn load(rl: &mut RaylibHandle, thread: &RaylibThread) -> (SpriteAtlas, Font) {
         let letters = font_atlas(&PixelFont::load(), PAGE_SIZE.0);
-        let font = rl
-            .load_font_from_image(
-                thread,
-                &page_image(&letters),
-                color(ATLAS_KEY),
-                FIRST_CHAR as i32,
-            )
+        let mut font = rl
+            .load_font_from_image(thread, &page_image(&letters), color(ATLAS_KEY), 0)
             .expect("pixel font");
+        assign_codes(&mut font, &letters.chars);
         font.texture()
             .set_texture_filter(thread, TextureFilter::TEXTURE_FILTER_POINT);
         let atlas = SpriteAtlas::on(Page(*font.as_ref()), letters.image.height as i32);

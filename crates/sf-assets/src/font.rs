@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crate::image::{Mask, Rgba, RgbaImage};
 use crate::sheet::parse_font;
 
-pub const FONT_CHARS: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~éèêëàâäùûüîïôöçÉÈÊËÀÂÄÙÛÜÎÏÔÖÇ";
+pub const FONT_CHARS: &str = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~éèêëàâäùûüîïôöçÉÈÊËÀÂÄÙÛÜÎÏÔÖÇñÑ¿¡ãÃõÕáÁíÍóÓúÚабвгдежзийклмнопрстуфхцчшщъыьэюяёАБВГДЕЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯЁ";
 
 const FONT_FILE: &str = include_str!("../data/font.sfs");
 const FALLBACK: char = '?';
