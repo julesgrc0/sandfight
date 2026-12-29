@@ -266,6 +266,25 @@ pub fn share_base() -> Option<String> {
     Some(PUBLIC_PLAY_URL.to_string())
 }
 
+pub fn system_languages() -> Vec<String> {
+    call(|env, _| {
+        let locale = env
+            .call_static_method(
+                "java/util/Locale",
+                "getDefault",
+                "()Ljava/util/Locale;",
+                &[],
+            )?
+            .l()?;
+        let tag = env
+            .call_method(&locale, "toLanguageTag", "()Ljava/lang/String;", &[])?
+            .l()?;
+        Ok(env.get_string(&JString::from(tag))?.into())
+    })
+    .into_iter()
+    .collect()
+}
+
 pub fn take_launch_link() -> Option<String> {
     call_text("takeLaunchLink")
 }

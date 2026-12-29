@@ -40,7 +40,17 @@
 	import { createTurnReload } from '#lib/play/resume.ts';
 	import { probeSafeArea } from '#lib/play/safe-area.ts';
 	import { createTextBridge } from '#lib/play/text.ts';
-	import { pageOfRoute, paramOf } from '#lib/i18n/lang.ts';
+	import { STORAGE_KEY, pageOfRoute, paramOf } from '#lib/i18n/lang.ts';
+	import { storedChoice } from '#lib/i18n/choice.ts';
+	import {
+		GAME_SETTINGS_KEY,
+		LANGUAGE_PATIENCE_MS,
+		createLanguageLoader,
+		gameChoice,
+		pageLanguage,
+		readLanguageFile,
+		withinPatience
+	} from '#lib/play/language.ts';
 
 	const t = $derived(page.data.t.play);
 
@@ -209,13 +219,25 @@
 			onAbort: (what: string) => fail(String(what))
 		};
 
-		if (!document.querySelector('script[data-sandfight]')) {
+		const site = resolve('/[[lang=lang]]', {});
+		const address = page.data.lang;
+		const loadLanguage = createLanguageLoader({
+			system: () => pageLanguage(storedChoice(STORAGE_KEY), address, navigator.languages),
+			read: (code) => readLanguageFile(`${site}game/lang/${code}.lang`),
+			post: (arrival) => (window.sandfightLanguage = arrival)
+		});
+		window.sandfightLoadLanguage = (choice) => void loadLanguage(choice);
+		let left = false;
+		const startGame = () => {
+			if (left || document.querySelector('script[data-sandfight]')) return;
 			const script = document.createElement('script');
-			script.src = `${resolve('/[[lang=lang]]', {})}game/sandfight.js`;
+			script.src = `${site}game/sandfight.js`;
 			script.dataset.sandfight = '';
 			script.onerror = () => fail(t.loadFailed);
 			document.body.appendChild(script);
-		}
+		};
+		const language = loadLanguage(gameChoice(storedChoice(GAME_SETTINGS_KEY)));
+		void withinPatience(language, LANGUAGE_PATIENCE_MS).then(startGame);
 
 		return () => {
 			window.removeEventListener('keydown', onKeydown, true);
@@ -238,6 +260,9 @@
 			audio.silence();
 			audio.restore();
 			delete window.sandfightQuit;
+			left = true;
+			delete window.sandfightLoadLanguage;
+			delete window.sandfightLanguage;
 			delete window.sandfightResume;
 			text.remove();
 			delete window.sandfightText;

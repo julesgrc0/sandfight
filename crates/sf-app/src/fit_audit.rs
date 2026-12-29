@@ -5,8 +5,9 @@ use crate::chat_table::table;
 use crate::compact_plan::compact_plan;
 use crate::dialog::{LINK_QUESTION, LINK_QUESTION_JOIN, LINK_QUESTION_STAY, link_question_layout};
 use crate::fit::fit_text;
-use crate::general_settings::GENERAL_OPTIONS;
+use crate::general_settings::{GENERAL_OPTIONS, GeneralOption};
 use crate::graphics::{PRESETS, options};
+use crate::language::LanguageChoice;
 use crate::layout::safe_area;
 use crate::layout::{Insets, Rect, fitted_material_label, ui_scale};
 use crate::lesson_layout::{LessonTools, SAMPLE, lesson_screen, tool_text};
@@ -39,6 +40,7 @@ use sf_assets::skin::{Canopy, Skin};
 use sf_game::tutorial::{Defeat, Mission, Outcome};
 use sf_game::tutorial::{LESSONS, Workshop};
 use sf_game::{MapSize, TerrainMode, WeaponCategory, WeaponKind};
+use sf_lang::{Lang, fill, tr};
 use sf_sim::Material;
 
 const SCREEN: (i32, i32) = (800, 600);
@@ -152,6 +154,26 @@ fn every_static_label_fits_its_box() {
                         audit.check(
                             "general value",
                             &settings.general_value(option),
+                            rects.value.w,
+                            rects.value.h,
+                        );
+                    }
+                    for choice in LanguageChoice::offered() {
+                        let chosen = Settings {
+                            language: choice,
+                            ..Settings::default()
+                        };
+                        audit.check(
+                            "language",
+                            &chosen.general_value(GeneralOption::Language),
+                            rects.value.w,
+                            rects.value.h,
+                        );
+                    }
+                    for lang in Lang::ALL.into_iter().filter(|lang| lang.drawable()) {
+                        audit.check(
+                            "system language",
+                            &fill(tr("Système ({0})"), &[&lang.native_name()]),
                             rects.value.w,
                             rects.value.h,
                         );

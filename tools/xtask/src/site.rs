@@ -40,6 +40,7 @@ fn bun(args: &[&str], dir: &Path, label: &str) -> Result<()> {
 pub fn install_game(dist: &Path, site: &Path) -> Result<()> {
     let game = game_dir(site);
     std::fs::create_dir_all(&game).with_context(|| format!("création de {}", game.display()))?;
+    web::copy_languages(&dist.join(web::LANGUAGE_DIR), &game.join(web::LANGUAGE_DIR))?;
     for name in INSTALL_ORDER {
         std::fs::copy(dist.join(name), game.join(name))
             .with_context(|| format!("copie de {name} vers {}", game.display()))?;

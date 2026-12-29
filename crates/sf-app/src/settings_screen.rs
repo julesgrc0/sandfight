@@ -799,7 +799,7 @@ mod tests {
         let general = settings_layout(SettingsTab::General, (1280, 720), 2, false, false);
         let keyboard = settings_layout(SettingsTab::Keyboard, (1280, 720), 2, false, false);
         assert_eq!(general.content(), keyboard.content());
-        assert!(general.list.h + 4 * general.row_pitch <= keyboard.list.h);
+        assert!(general.list.h + 3 * general.row_pitch <= keyboard.list.h);
     }
 
     #[test]
@@ -829,7 +829,7 @@ mod tests {
     fn every_tab_has_a_label_and_rows() {
         let labels: Vec<_> = SETTINGS_TABS.iter().map(|tab| tab.label()).collect();
         assert_eq!(labels, ["Général", "Graphismes", "Clavier", "Manette"]);
-        assert_eq!(SettingsTab::General.row_count(false), 6);
+        assert_eq!(SettingsTab::General.row_count(false), 7);
         assert_eq!(SettingsTab::Graphics.row_count(false), 9);
         assert_eq!(SettingsTab::Graphics.row_count(true), 8);
         assert_eq!(SettingsTab::Keyboard.row_count(false), ALL_ACTIONS.len());
@@ -849,10 +849,10 @@ mod tests {
     fn the_zoom_slider_follows_its_row() {
         let layout = settings_layout(SettingsTab::General, (1280, 720), 2, false, false);
         let track = zoom_slider_track(SettingsTab::General, &layout, 0).unwrap();
-        assert_eq!(track.y, layout.option_rects(1).value.y);
+        assert_eq!(track.y, layout.option_rects(2).value.y);
         let scrolled = zoom_slider_track(SettingsTab::General, &layout, 1).unwrap();
-        assert_eq!(scrolled.y, layout.option_rects(0).value.y);
-        assert_eq!(zoom_slider_track(SettingsTab::General, &layout, 2), None);
+        assert_eq!(scrolled.y, layout.option_rects(1).value.y);
+        assert_eq!(zoom_slider_track(SettingsTab::General, &layout, 3), None);
         assert_eq!(zoom_slider_track(SettingsTab::Graphics, &layout, 0), None);
     }
 

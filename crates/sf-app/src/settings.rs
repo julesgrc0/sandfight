@@ -1,6 +1,7 @@
 use crate::bindings::Bindings;
 use crate::gamepad::PadBindings;
 use crate::graphics::GraphicsSettings;
+use crate::language::LanguageChoice;
 use crate::touch_settings::TouchSettings;
 use crate::tutorial::TutorialProgress;
 use crate::volume::Volume;
@@ -32,6 +33,7 @@ pub struct Settings {
     #[serde(deserialize_with = "lenient_tutorial")]
     pub tutorial: TutorialProgress,
     pub player_bubbles: bool,
+    pub language: LanguageChoice,
 }
 
 pub const SKIN_SEATS: usize = 8;
@@ -127,6 +129,7 @@ impl Default for Settings {
             skins: SkinSettings::default(),
             tutorial: TutorialProgress::default(),
             player_bubbles: false,
+            language: LanguageChoice::default(),
         }
     }
 }
@@ -296,6 +299,32 @@ mod tests {
     use crate::bindings::Action;
     use crate::graphics::Preset;
     use crate::input::Key;
+    use sf_lang::Lang;
+
+    #[test]
+    fn old_settings_follow_the_system() {
+        let old = Settings::parse(r#"{"version":1,"player_bubbles":true}"#).unwrap();
+        assert_eq!(old.language, LanguageChoice::Auto);
+        assert!(old.player_bubbles);
+        assert!(old.to_json().contains(r#""language": "auto""#));
+        let settings = Settings {
+            language: LanguageChoice::Fixed(Lang::Pt),
+            ..Settings::default()
+        };
+        assert!(settings.to_json().contains(r#""language": "pt""#));
+        let loaded = Settings::parse(&settings.to_json()).unwrap();
+        assert_eq!(loaded.language, settings.language);
+    }
+
+    #[test]
+    fn an_unknown_language_keeps_the_other_settings() {
+        for stored in [r#""xx""#, r#""zh""#, "7", "null", "[1]"] {
+            let text = format!(r#"{{"language":{stored},"player_bubbles":true}}"#);
+            let loaded = Settings::parse(&text).unwrap();
+            assert_eq!(loaded.language, LanguageChoice::Auto, "{stored}");
+            assert!(loaded.player_bubbles, "{stored}");
+        }
+    }
 
     #[test]
     fn seat_skins_persist() {

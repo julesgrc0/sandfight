@@ -24,6 +24,8 @@ unsafe extern "C" {
     fn sf_pointer_coarse() -> c_int;
     fn sf_user_gestured() -> c_int;
     fn sf_online() -> c_int;
+    fn sf_language_request(choice: *const c_char);
+    fn sf_language_take(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_radio_available() -> c_int;
     fn sf_radio_pick();
     fn sf_radio_picked() -> c_int;
@@ -68,15 +70,41 @@ const TEXT_REPLY_CAPACITY: usize = 4096;
 const INITIAL_RESUME: usize = 1 << 16;
 const INITIAL_RADIO: usize = 1 << 12;
 
-pub fn page_base() -> String {
-    let pointer =
-        unsafe { emscripten_run_script_string(c"location.origin + location.pathname".as_ptr()) };
+fn script_string(script: &CStr) -> String {
+    let pointer = unsafe { emscripten_run_script_string(script.as_ptr()) };
     if pointer.is_null() {
         return String::new();
     }
     unsafe { CStr::from_ptr(pointer) }
         .to_string_lossy()
         .into_owned()
+}
+
+pub fn page_base() -> String {
+    script_string(c"location.origin + location.pathname")
+}
+
+pub fn system_languages() -> Vec<String> {
+    script_string(c"(navigator.languages || []).join(' ')")
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+pub fn request_language(choice: &str) {
+    let Ok(choice) = CString::new(choice) else {
+        return;
+    };
+    unsafe { sf_language_request(choice.as_ptr()) };
+}
+
+pub fn take_language() -> Option<String> {
+    let needed = unsafe { sf_language_take(std::ptr::null_mut(), 0) };
+    let capacity = usize::try_from(needed).ok().filter(|&needed| needed > 0)?;
+    let mut buffer = vec![0u8; capacity];
+    let written = unsafe { sf_language_take(buffer.as_mut_ptr(), needed) };
+    buffer.truncate(usize::try_from(written).unwrap_or(0).min(capacity));
+    String::from_utf8(buffer).ok()
 }
 
 fn page_string(read: unsafe extern "C" fn(*mut u8, c_int) -> c_int) -> String {

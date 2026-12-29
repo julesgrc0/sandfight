@@ -48,6 +48,7 @@ pub mod input;
 pub mod interp;
 pub mod key_names;
 pub mod keymap;
+pub mod language;
 pub mod launch_log;
 pub mod layout;
 pub mod lesson_layout;

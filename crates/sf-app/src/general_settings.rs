@@ -1,9 +1,11 @@
+use crate::language::{self, LanguageChoice};
 use crate::settings::Settings;
 use crate::touch_settings::TouchOption;
-use sf_lang::tr;
+use sf_lang::{fill, tr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GeneralOption {
+    Language,
     Volume,
     ZoomSensitivity,
     Touch(TouchOption),
@@ -11,7 +13,8 @@ pub enum GeneralOption {
     ShowStats,
 }
 
-pub const GENERAL_OPTIONS: [GeneralOption; 6] = [
+pub const GENERAL_OPTIONS: [GeneralOption; 7] = [
+    GeneralOption::Language,
     GeneralOption::Volume,
     GeneralOption::ZoomSensitivity,
     GeneralOption::Touch(TouchOption::Controls),
@@ -23,6 +26,7 @@ pub const GENERAL_OPTIONS: [GeneralOption; 6] = [
 impl GeneralOption {
     pub fn label(self) -> &'static str {
         match self {
+            GeneralOption::Language => "Langue",
             GeneralOption::Volume => "Volume",
             GeneralOption::ZoomSensitivity => "Sensibilité du zoom",
             GeneralOption::Touch(option) => option.label(),
@@ -33,6 +37,7 @@ impl GeneralOption {
 
     pub fn help(self) -> &'static str {
         match self {
+            GeneralOption::Language => "Langue des menus et des messages",
             GeneralOption::Volume => "Niveau sonore de tous les effets",
             GeneralOption::ZoomSensitivity => "Vitesse du zoom à la molette et au pincement",
             GeneralOption::Touch(option) => option.help(),
@@ -46,6 +51,13 @@ impl GeneralOption {
     }
 }
 
+fn language_value(choice: LanguageChoice) -> String {
+    match choice {
+        LanguageChoice::Auto => fill(tr("Système ({0})"), &[&language::system().native_name()]),
+        LanguageChoice::Fixed(lang) => lang.native_name().to_string(),
+    }
+}
+
 fn yes_no(value: bool) -> String {
     tr(if value { "Oui" } else { "Non" }).to_string()
 }
@@ -53,6 +65,7 @@ fn yes_no(value: bool) -> String {
 impl Settings {
     pub fn general_value(&self, option: GeneralOption) -> String {
         match option {
+            GeneralOption::Language => language_value(self.language),
             GeneralOption::Volume => tr(self.volume.label()).to_string(),
             GeneralOption::ZoomSensitivity => self.zoom_sensitivity.label(),
             GeneralOption::Touch(option) => tr(self.touch.value_label(option)).to_string(),
@@ -63,6 +76,7 @@ impl Settings {
 
     pub fn step_general(&mut self, option: GeneralOption, direction: i32) {
         match option {
+            GeneralOption::Language => self.language = self.language.stepped(direction),
             GeneralOption::Volume => self.volume = self.volume.stepped(direction),
             GeneralOption::ZoomSensitivity => {
                 self.zoom_sensitivity = self.zoom_sensitivity.stepped(direction);
@@ -74,6 +88,7 @@ impl Settings {
     }
 
     pub fn reset_general(&mut self) {
+        self.language = Default::default();
         self.volume = Default::default();
         self.zoom_sensitivity = Default::default();
         self.touch = Default::default();
@@ -91,8 +106,10 @@ impl Settings {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::LanguageChoice;
     use crate::touch_settings::TouchControls;
     use crate::volume::Volume;
+    use sf_lang::Lang;
 
     #[test]
     fn general_options_follow_the_menu_order() {
@@ -103,6 +120,7 @@ mod tests {
         assert_eq!(
             labels,
             [
+                "Langue",
                 "Volume",
                 "Sensibilité du zoom",
                 "Commandes tactiles",
@@ -141,6 +159,32 @@ mod tests {
             let (width, _) = font.measure(option.label());
             assert!(width as i32 + 4 <= crate::settings_screen::OPTION_LABEL_WIDTH);
         }
+    }
+
+    #[test]
+    fn the_language_option_only_offers_drawable_languages() {
+        let option = GeneralOption::Language;
+        assert_eq!(GENERAL_OPTIONS[0], option);
+        let mut settings = Settings::default();
+        assert_eq!(settings.general_value(option), "Système (Français)");
+        let mut seen = Vec::new();
+        loop {
+            settings.step_general(option, 1);
+            let LanguageChoice::Fixed(lang) = settings.language else {
+                break;
+            };
+            assert_eq!(settings.general_value(option), lang.native_name());
+            seen.push(lang);
+        }
+        let drawable: Vec<Lang> = Lang::ALL.into_iter().filter(|l| l.drawable()).collect();
+        assert_eq!(seen, drawable);
+        settings.step_general(option, -1);
+        assert_eq!(
+            settings.language,
+            LanguageChoice::Fixed(*drawable.last().unwrap())
+        );
+        settings.reset_general();
+        assert_eq!(settings.language, LanguageChoice::Auto);
     }
 
     #[test]

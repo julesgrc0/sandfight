@@ -437,6 +437,7 @@ impl App {
 
     pub(super) fn commit_settings(&mut self) {
         self.save_settings();
+        crate::language::apply(self.settings.language);
         if let Some(run) = self.run.as_mut() {
             run.controls.set_bindings(self.settings.bindings.clone());
         }
