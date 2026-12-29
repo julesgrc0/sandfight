@@ -357,6 +357,7 @@ mod tests {
         command
     }
 
+    #[cfg(target_os = "linux")]
     fn alive(pid: &str) -> bool {
         fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| !stat.contains(") Z "))
     }
