@@ -706,8 +706,8 @@ async function phoneKeyboard() {
 	expect('telephone: aucune touche ne passe au jeu', keys === 0, keys);
 
 	await page.evaluate((link) => navigator.clipboard.writeText(link), LINK);
-	await page.keyboard.press('Control+A');
-	await page.keyboard.press('Control+V');
+	await page.keyboard.press('ControlOrMeta+A');
+	await page.keyboard.press('ControlOrMeta+V');
 	const pasted = await gameValue(page, 0, LINK);
 	expect('telephone: lien colle en entier', pasted === LINK, pasted);
 	await page.keyboard.press('Enter');
@@ -717,7 +717,7 @@ async function phoneKeyboard() {
 	expect('telephone: valeur gardee apres Entree', (await gameValue(page, 0, LINK)) === LINK);
 
 	await touch(page, session, NAME_FIELD.x, NAME_FIELD.y);
-	await page.keyboard.press('Control+A');
+	await page.keyboard.press('ControlOrMeta+A');
 	await page.keyboard.type('é'.repeat(20));
 	const name = await gameValue(page, 1, 'é'.repeat(16));
 	expect('telephone: nom limite a 32 octets', name === 'é'.repeat(16), name);
