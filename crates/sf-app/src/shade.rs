@@ -300,4 +300,62 @@ mod tests {
         assert_eq!(pinched_opacity(false), 255);
         assert!(pinched_opacity(true) < 255);
     }
+    fn random_world(rng: &mut sf_core::Rng) -> World {
+        let materials = [
+            Material::Empty,
+            Material::Rock,
+            Material::Sand,
+            Material::Water,
+            Material::Leaves,
+            Material::Empty,
+        ];
+        let mut world = World::new(64, 48, 5);
+        for _ in 0..40 {
+            let rect = IRect::from_pos_size(
+                (rng.next_u32() % 64) as i32,
+                (rng.next_u32() % 48) as i32,
+                1 + (rng.next_u32() % 14) as i32,
+                1 + (rng.next_u32() % 5) as i32,
+            )
+            .intersect(&world.bounds());
+            let material = materials[(rng.next_u32() % 6) as usize];
+            for y in rect.min_y..=rect.max_y {
+                for x in rect.min_x..=rect.max_x {
+                    world.set(x, y, Cell::spawn(material, x, y, 0));
+                }
+            }
+        }
+        world
+    }
+
+    #[test]
+    fn shade_never_touches_the_open_sky_abruptly() {
+        let mut rng = sf_core::Rng::new(19);
+        let mut touching = 0;
+        for _ in 0..200 {
+            let world = random_world(&mut rng);
+            let skylines: Vec<i32> = (0..world.width()).map(|x| skyline(&world, x)).collect();
+            let mut field = ShadeField::default();
+            field.compute(&world, &skylines, world.bounds());
+            let open = |x: i32, y: i32| {
+                world.in_bounds(x, y)
+                    && !skyline_solid(world.material(x, y))
+                    && y <= skylines[x as usize]
+            };
+            for y in 0..world.height() {
+                for x in 0..world.width() {
+                    let shaded = !skyline_solid(world.material(x, y)) && y > skylines[x as usize];
+                    let beside_sky = [(-1, 0), (1, 0), (0, -1), (0, 1)]
+                        .into_iter()
+                        .any(|(dx, dy)| open(x + dx, y + dy));
+                    if shaded && beside_sky {
+                        touching += 1;
+                        let opacity = field.opacity(x, y);
+                        assert!(opacity <= (255 / SHADE_LEVELS) as u8, "{x} {y} {opacity}");
+                    }
+                }
+            }
+        }
+        assert!(touching > 500, "{touching}");
+    }
 }
