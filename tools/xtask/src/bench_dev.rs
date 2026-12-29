@@ -448,6 +448,23 @@ mod tests {
     use crate::state::Outcome;
 
     #[test]
+    fn the_real_performance_report_accepts_every_measured_loop() {
+        let markdown = fs::read_to_string(workspace_root().join(PERF_FILE)).unwrap();
+        let results: Vec<Cells> = LOOPS
+            .iter()
+            .chain([&WEB])
+            .map(|measured| Cells {
+                situation: measured.situation.to_string(),
+                saved: Some("9,9 s".to_string()),
+                asked: Some("8,8 s".to_string()),
+            })
+            .collect();
+        let rewritten = update_table(&markdown, &results).unwrap();
+        assert!(rewritten.contains("| 9,9 s | 8,8 s |"));
+        assert_eq!(rewritten.lines().count(), markdown.lines().count());
+    }
+
+    #[test]
     fn every_marker_is_in_the_sources() {
         for (path, marker) in [APP, SIM, GAME] {
             let source = fs::read_to_string(workspace_root().join(path))
