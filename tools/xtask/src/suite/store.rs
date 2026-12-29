@@ -134,8 +134,7 @@ mod tests {
 
     impl Root {
         fn new(name: &str) -> Root {
-            let root =
-                std::env::temp_dir().join(format!("xtask-store-{name}-{}", std::process::id()));
+            let root = crate::test_dir(&format!("xtask-store-{name}"));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(&root).unwrap();
             Root(root)

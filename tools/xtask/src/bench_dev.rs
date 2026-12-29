@@ -534,7 +534,7 @@ Machine virtuelle Linux 4 coeurs.
 
     #[test]
     fn the_wait_ends_when_the_resident_has_every_stage_of_the_tree() {
-        let root = std::env::temp_dir().join(format!("xtask-bench-wait-{}", std::process::id()));
+        let root = crate::test_dir("xtask-bench-wait");
         let _ = fs::remove_dir_all(&root);
         let desk = Desk {
             root: root.clone(),

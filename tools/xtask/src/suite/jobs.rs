@@ -144,8 +144,7 @@ mod tests {
 
     impl Fake {
         fn new(name: &str) -> Fake {
-            let root =
-                std::env::temp_dir().join(format!("xtask-jobs-{name}-{}", std::process::id()));
+            let root = crate::test_dir(&format!("xtask-jobs-{name}"));
             let _ = fs::remove_dir_all(&root);
             let binaries = ["sf-game::suite", "sf-net::suite"]
                 .map(|name| TestBinary {

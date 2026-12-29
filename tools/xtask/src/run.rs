@@ -84,12 +84,15 @@ pub fn cargo() -> Command {
     command
 }
 
-pub fn bun() -> Result<Command> {
-    let available = Command::new("bun")
-        .arg("--version")
+pub fn responds(program: &str, argument: &str) -> bool {
+    Command::new(program)
+        .arg(argument)
         .output()
-        .is_ok_and(|output| output.status.success());
-    if !available {
+        .is_ok_and(|output| output.status.success())
+}
+
+pub fn bun() -> Result<Command> {
+    if !responds("bun", "--version") {
         bail!("bun est introuvable : installez-le (https://bun.sh) pour vérifier le site");
     }
     let mut command = Command::new("bun");
@@ -187,7 +190,7 @@ mod tests {
 
     #[test]
     fn the_root_is_the_closest_folder_that_holds_xtask() {
-        let tree = std::env::temp_dir().join(format!("xtask-root-{}", std::process::id()));
+        let tree = crate::test_dir("xtask-root");
         let slot = tree.join(".worktrees").join("slot-1");
         let sources = tree.join("crates").join("x").join("src");
         for folder in [

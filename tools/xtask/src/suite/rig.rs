@@ -78,7 +78,7 @@ struct Rig(PathBuf);
 
 impl Rig {
     fn new(name: &str) -> Rig {
-        let folder = std::env::temp_dir().join(format!("xtask-keys-{name}-{}", std::process::id()));
+        let folder = crate::test_dir(&format!("xtask-keys-{name}"));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(&folder).unwrap();
         Rig(folder)

@@ -3,7 +3,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::run::{run_step, workspace_root};
+use crate::run::{responds, run_step, workspace_root};
 use crate::web;
 
 const INSTALL_ORDER: [&str; 2] = ["sandfight.wasm", "sandfight.js"];
@@ -27,11 +27,7 @@ pub fn game_dir(site: &Path) -> PathBuf {
 }
 
 pub fn ensure_bun() -> Result<()> {
-    let ready = Command::new("bun")
-        .arg("--version")
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if !ready {
+    if !responds("bun", "--version") {
         bail!("bun introuvable : installez-le depuis https://bun.sh");
     }
     Ok(())
@@ -75,7 +71,7 @@ mod tests {
 
     #[test]
     fn existing_site_is_accepted() {
-        let dir = std::env::temp_dir().join(format!("sf-xtask-site-test-{}", std::process::id()));
+        let dir = crate::test_dir("sf-xtask-site-test");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("package.json"), "{}").unwrap();
         assert!(ensure_site(&dir).is_ok());

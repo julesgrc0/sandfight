@@ -282,7 +282,7 @@ mod tests {
 
     #[test]
     fn a_red_stage_is_forgotten_once_told() {
-        let folder = std::env::temp_dir().join(format!("xtask-state-{}", std::process::id()));
+        let folder = crate::test_dir("xtask-state");
         let _ = fs::remove_dir_all(&folder);
         assert_eq!(State::load(&folder), State::default());
         State::record(&folder, 1, 2, Stage::Build, outcome(true)).unwrap();

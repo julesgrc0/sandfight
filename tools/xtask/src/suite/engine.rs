@@ -82,13 +82,7 @@ pub fn threads() -> usize {
 
 fn nice_found() -> bool {
     static FOUND: OnceLock<bool> = OnceLock::new();
-    *FOUND.get_or_init(|| {
-        cfg!(unix)
-            && Command::new("nice")
-                .arg("true")
-                .output()
-                .is_ok_and(|output| output.status.success())
-    })
+    *FOUND.get_or_init(|| cfg!(unix) && crate::run::responds("nice", "true"))
 }
 
 pub fn niced(command: Command, niceness: &str) -> Command {
@@ -531,8 +525,7 @@ esac
 
     impl Fake {
         fn new(name: &str) -> Fake {
-            let root =
-                std::env::temp_dir().join(format!("xtask-engine-{name}-{}", std::process::id()));
+            let root = crate::test_dir(&format!("xtask-engine-{name}"));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(root.join("sf-net")).unwrap();
             Fake(root)
