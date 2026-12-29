@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
+use crate::signaling::SIGNAL_PROTOCOL_VERSION;
 use crate::splitmix::SplitMix64;
 use crate::{
-    Fragmenter, HOST, JoinLink, PeerId, Reassembler, RelayKind, RoomCode, SIGNAL_PROTOCOL_VERSION,
-    SignalEvent, SignalMetadata, SignalPayload, SignalingClient, SignalingServer, TransportEvent,
+    Fragmenter, HOST, JoinLink, PeerId, Reassembler, RelayKind, RoomCode, SignalEvent,
+    SignalMetadata, SignalPayload, SignalingClient, SignalingServer, TransportEvent,
 };
 
 pub const GATHER_TIMEOUT_MS: u32 = 2_000;

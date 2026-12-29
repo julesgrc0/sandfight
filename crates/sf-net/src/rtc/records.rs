@@ -174,15 +174,15 @@ impl HandleTable {
             .map(|entry| entry.0)
     }
 
-    pub fn conn_of_pc(&self, pc: i32) -> Option<ConnId> {
+    fn conn_of_pc(&self, pc: i32) -> Option<ConnId> {
         self.conn_where(|handles| handles.pc == pc)
     }
 
-    pub fn conn_of_dc(&self, dc: i32) -> Option<ConnId> {
+    fn conn_of_dc(&self, dc: i32) -> Option<ConnId> {
         self.conn_where(|handles| handles.dc == dc)
     }
 
-    pub fn conn_of_fast(&self, dc: i32) -> Option<ConnId> {
+    fn conn_of_fast(&self, dc: i32) -> Option<ConnId> {
         self.conn_where(|handles| handles.fast == dc)
     }
 }
