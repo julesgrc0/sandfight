@@ -16,6 +16,7 @@ Toutes les commandes se lancent depuis la racine du workspace.
 Essais automatiques, dans `web/`, sur le site servi (`E2E_URL=<adresse>`, http://localhost:4173 par défaut ; `CHROMIUM_PATH` choisit le navigateur) :
 
 - `bun run test:e2e` : quitter la page de jeu ; `bun run test:stage` : clavier, écran tactile, orientation et taille de la page de jeu ;
+- `bun run test:audio` : le son repart après une interruption, pas après un toucher annulé ;
 - `bun run test:online` : une partie en ligne entre deux navigateurs ; `bun run test:bluetooth` : le Bluetooth Web avec un faux `navigator.bluetooth` ;
 - `bun run test:draws` : les appels de dessin de chaque écran.
 
