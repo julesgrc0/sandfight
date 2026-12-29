@@ -124,14 +124,17 @@ impl App {
                 break;
             }
         }
-        sf_profile::counter(Name::TicksPerFrame, ran);
-
-        Some(TickResult {
+        let result = TickResult {
             ran,
             sim_seconds,
             blasts,
             rewound,
             outcome,
-        })
+        };
+        if let Some(sim_ms) = result.sim_ms() {
+            self.stats.push_sim(sim_ms);
+        }
+        sf_profile::counter(Name::TicksPerFrame, ran);
+        Some(result)
     }
 }
