@@ -64,6 +64,7 @@ fn short_language_value(choice: LanguageChoice) -> &'static str {
     match choice {
         LanguageChoice::Auto => tr("Système"),
         LanguageChoice::Fixed(Lang::Id) => "Indonesia",
+        LanguageChoice::Fixed(Lang::Pt) => "Portug.",
         LanguageChoice::Fixed(lang) => lang.native_name(),
     }
 }
@@ -82,8 +83,15 @@ pub fn fitted_language_value(
     }
 }
 
-pub fn value_room(value: &Rect, metrics: MenuMetrics) -> i32 {
-    value.w - 2 * metrics.text_pad() * metrics.scale
+const NARROW_TEXT_PAD: i32 = 2;
+
+pub fn value_room(value: &Rect, metrics: MenuMetrics, text_width: i32) -> i32 {
+    let usual = value.w - 2 * metrics.text_pad() * metrics.scale;
+    if text_width <= usual {
+        usual
+    } else {
+        value.w - 2 * NARROW_TEXT_PAD * metrics.scale
+    }
 }
 
 fn yes_no(value: bool) -> String {
@@ -245,11 +253,31 @@ mod tests {
         );
         assert_eq!(settings.shown_general_value(option, 15, width), "Indonesia");
         settings.language = LanguageChoice::Fixed(Lang::Pt);
-        assert_eq!(settings.shown_general_value(option, 1, width), "Português");
+        assert_eq!(settings.shown_general_value(option, 9, width), "Português");
+        assert_eq!(settings.shown_general_value(option, 8, width), "Portug.");
+        settings.language = LanguageChoice::Fixed(Lang::Es);
+        assert_eq!(settings.shown_general_value(option, 1, width), "Español");
         assert_eq!(
             settings.shown_general_value(GeneralOption::Volume, 1, width),
             "75 %"
         );
+    }
+
+    #[test]
+    fn a_value_box_narrows_its_margin_only_for_text_that_needs_it() {
+        let value = Rect {
+            x: 0,
+            y: 0,
+            w: 108,
+            h: 40,
+        };
+        let metrics = MenuMetrics {
+            scale: 2,
+            coarse: true,
+        };
+        assert_eq!(value_room(&value, metrics, 68), 68);
+        assert_eq!(value_room(&value, metrics, 69), 100);
+        assert_eq!(value_room(&value, metrics, 500), 100);
     }
 
     #[test]

@@ -1694,6 +1694,7 @@ struct OptionRow<'a> {
     visible_index: usize,
     label: &'a str,
     value: &'a str,
+    room: Option<i32>,
     slider: Option<ZoomSensitivity>,
     previous: SettingsAction,
     next: SettingsAction,
@@ -1804,6 +1805,23 @@ impl UiResources {
         actions
     }
 
+    fn value_button(
+        &self,
+        d: &mut impl RaylibDraw,
+        rect: &ViewRect,
+        label: &str,
+        room: i32,
+    ) -> bool {
+        let (clicked, body, tint) = self.pressed_box(d, bounds(rect), Emphasis::Normal, true);
+        let text_area = ViewRect {
+            x: body.x + (body.w - room) / 2,
+            w: room.max(0),
+            ..body
+        };
+        self.draw_centered(d, label, &text_area, self.scale(), tint);
+        clicked
+    }
+
     fn option_row(
         &self,
         d: &mut impl RaylibDraw,
@@ -1817,6 +1835,7 @@ impl UiResources {
             visible_index,
             label: label_text,
             value: value_text,
+            room,
             slider,
             previous,
             next,
@@ -1838,7 +1857,10 @@ impl UiResources {
         }
         let activated = match slider {
             Some(sensitivity) => self.zoom_slider(d, &value, sensitivity, scale),
-            None => self.button(d, bounds(&value), value_text),
+            None => match room {
+                Some(room) => self.value_button(d, &value, value_text, room),
+                None => self.button(d, bounds(&value), value_text),
+            },
         };
         if activated {
             actions.push(next);
@@ -1928,14 +1950,17 @@ impl UiResources {
             .take(view.layout.visible_rows);
         for (visible_index, option) in rows.enumerate() {
             let rects = view.layout.option_rects(visible_index);
-            let room = value_room(&rects.value, self.metrics(scale));
+            let metrics = self.metrics(scale);
+            let widest = value_room(&rects.value, metrics, i32::MAX);
             let value = view
                 .settings
-                .shown_general_value(*option, room, |text| self.text_width(text, scale));
+                .shown_general_value(*option, widest, |text| self.text_width(text, scale));
+            let room = value_room(&rects.value, metrics, self.text_width(&value, scale));
             let row = OptionRow {
                 visible_index,
                 label: tr(option.label()),
                 value: value.as_str(),
+                room: Some(room),
                 slider: (*option == GeneralOption::ZoomSensitivity)
                     .then_some(view.settings.zoom_sensitivity),
                 previous: SettingsAction::StepGeneral(*option, -1),
@@ -1976,6 +2001,7 @@ impl UiResources {
                     visible_index,
                     label: tr("Préréglage"),
                     value: tr(current.label()),
+                    room: None,
                     slider: None,
                     previous: SettingsAction::ChoosePreset(cycle_preset(current, -1)),
                     next: SettingsAction::ChoosePreset(cycle_preset(current, 1)),
@@ -1991,6 +2017,7 @@ impl UiResources {
                 visible_index,
                 label: tr(option.label()),
                 value: value.as_str(),
+                room: None,
                 slider: None,
                 previous: SettingsAction::StepOption(*option, -1),
                 next: SettingsAction::StepOption(*option, 1),
