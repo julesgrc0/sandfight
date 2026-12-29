@@ -11,7 +11,7 @@ pub const MAX_ZOOM: f32 = 2.0;
 pub const FONT_UNITS: f32 = 11.0;
 pub const LINK_REACH: f32 = 8.0;
 pub const HANDLE_REACH: f32 = 8.0;
-const PANEL_WIDTH: i32 = 180;
+pub const PANEL_WIDTH: i32 = 180;
 const MARGIN: i32 = 4;
 const GAP: i32 = 2;
 const FIT_PADDING: f32 = 16.0;
@@ -124,7 +124,7 @@ pub fn brain_layout(screen: (i32, i32), scale: i32, text: i32, panels: Panels) -
     });
     let foot = 2 * text + 4 * scale;
     let foot_y = screen.1 - margin - foot;
-    let tool = 62 * scale;
+    let tool = 74 * scale;
     let tools = [0, 1, 2].map(|index| Rect {
         x: margin + index * (tool + gap),
         y: foot_y + (foot - row) / 2,
@@ -912,7 +912,7 @@ mod tests {
             ];
             for (cell, label) in cells.zip(labels) {
                 assert!(
-                    measure(&font)(label) * scale <= cell.w - 4 * scale,
+                    measure(&font)(label) * scale <= cell.w - 16 * scale,
                     "{screen:?} {label}"
                 );
             }

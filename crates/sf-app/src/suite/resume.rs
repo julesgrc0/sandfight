@@ -160,6 +160,7 @@ fn screens_that_cannot_come_back_are_refused_or_reduced_to_the_menu() {
         Screen::DevSprites,
         Screen::DevSounds,
         Screen::DevChat,
+        Screen::DevBots,
         nested(Screen::Dev),
     ] {
         assert_eq!(keepable(&screen), Some(Screen::Menu), "{screen:?}");

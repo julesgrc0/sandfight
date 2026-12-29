@@ -5,6 +5,7 @@ use sf_game::{BrainError, Brains, SourceRef};
 
 use crate::chat_table;
 use crate::dev::brain_editor::BrainEditor;
+use crate::dev::brain_input::BrainView;
 use crate::dev::chat_editor::ChatEditor;
 use crate::dev::chat_view::ChatView;
 
@@ -123,6 +124,7 @@ pub fn save_brains(editor: &mut BrainEditor, assets: &Path) -> Result<(), String
 #[derive(Default)]
 pub struct DevSession {
     pub brains: Option<BrainEditor>,
+    pub brain_view: BrainView,
     pub chat: Option<ChatEditor>,
     pub chat_view: ChatView,
     pub chat_saved: bool,
@@ -224,6 +226,7 @@ impl DevSession {
             ),
         };
         self.brains = Some(BrainEditor::new(brains));
+        self.brain_view = BrainView::default();
         self.status = notice;
     }
 

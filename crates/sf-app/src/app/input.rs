@@ -79,6 +79,7 @@ impl App {
                 | Screen::DevSprites
                 | Screen::DevSounds
                 | Screen::DevChat
+                | Screen::DevBots
                 | Screen::Paused(_)
                 | Screen::Settings(_)
                 | Screen::Skins(..)
@@ -107,7 +108,7 @@ impl App {
                 && !capturing
                 && !matches!(
                     self.screen,
-                    Screen::DevSprites | Screen::DevSounds | Screen::DevChat
+                    Screen::DevSprites | Screen::DevSounds | Screen::DevChat | Screen::DevBots
                 ));
         let pointer = self.rl.get_mouse_position();
         self.ui.set_pointer(

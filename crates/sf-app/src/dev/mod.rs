@@ -3,6 +3,7 @@ pub mod brain_input;
 pub mod brain_layout;
 pub mod brain_panel;
 pub mod brain_text;
+pub mod brain_view;
 pub mod chat_editor;
 pub mod chat_view;
 pub mod playground;

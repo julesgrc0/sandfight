@@ -86,7 +86,7 @@ pub fn fact_name(fact: Fact) -> String {
         Fact::HealthLead => "Avance de vie",
         Fact::BestScore => "Meilleur tir",
         Fact::KillAvailable => "Élimination possible",
-        Fact::Ammo(weapon) => return format!("Munitions : {}", weapon_name(weapon)),
+        Fact::Ammo(weapon) => weapon_name(weapon),
     };
     plain.to_string()
 }

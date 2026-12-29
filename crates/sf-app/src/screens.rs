@@ -29,6 +29,7 @@ pub enum Screen {
     DevSprites,
     DevSounds,
     DevChat,
+    DevBots,
     HostLobby,
     JoinForm,
     NearbyList,
@@ -52,6 +53,7 @@ pub enum MenuItem {
     DevSprites,
     DevSounds,
     DevChat,
+    DevBots,
     DevPlayground,
     DevRoom,
     Quit,
@@ -84,10 +86,11 @@ pub enum ScreenEvent {
     Back,
 }
 
-pub const DEV_ITEMS: [(MenuItem, &str); 5] = [
+pub const DEV_ITEMS: [(MenuItem, &str); 6] = [
     (MenuItem::DevSprites, "Sprites et animations"),
     (MenuItem::DevSounds, "Sons"),
     (MenuItem::DevChat, "Chat et réactions"),
+    (MenuItem::DevBots, "Intelligence des bots"),
     (MenuItem::DevPlayground, "Terrain d'essai"),
     (MenuItem::DevRoom, "Salon simulé"),
 ];
@@ -149,6 +152,7 @@ impl MenuItem {
             MenuItem::Dev | MenuItem::DevSprites => Icon::Paintbrush,
             MenuItem::DevSounds => Icon::Volume,
             MenuItem::DevChat => Icon::MessageCircle,
+            MenuItem::DevBots => Icon::Bot,
             MenuItem::DevPlayground => Icon::Map,
             MenuItem::DevRoom => Icon::Wifi,
             MenuItem::Quit => Icon::LogOut,
@@ -171,12 +175,14 @@ pub fn next_screen(current: &Screen, event: &ScreenEvent) -> Option<Screen> {
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevSprites)) => Some(Screen::DevSprites),
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevSounds)) => Some(Screen::DevSounds),
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevChat)) => Some(Screen::DevChat),
+        (Screen::Dev, ScreenEvent::Menu(MenuItem::DevBots)) => Some(Screen::DevBots),
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevPlayground)) => Some(Screen::Build),
         (Screen::Dev, ScreenEvent::Menu(MenuItem::DevRoom)) => Some(Screen::Build),
         (Screen::Dev, ScreenEvent::Back) => Some(Screen::Menu),
         (Screen::DevSprites, ScreenEvent::Back) => Some(Screen::Dev),
         (Screen::DevSounds, ScreenEvent::Back) => Some(Screen::Dev),
         (Screen::DevChat, ScreenEvent::Back) => Some(Screen::Dev),
+        (Screen::DevBots, ScreenEvent::Back) => Some(Screen::Dev),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Local)) => Some(Screen::LocalSetup),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Online)) => Some(Screen::OnlineMenu),
         (Screen::PlayMenu, ScreenEvent::Menu(MenuItem::Tutorial)) => Some(Screen::Tutorial),
@@ -628,6 +634,12 @@ mod tests {
             Some(Screen::Build)
         );
         assert_eq!(MenuItem::DevRoom.icon(), Icon::Wifi);
+        assert_eq!(
+            go(Screen::Dev, ScreenEvent::Menu(MenuItem::DevBots)),
+            Some(Screen::DevBots)
+        );
+        assert_eq!(MenuItem::DevBots.icon(), Icon::Bot);
+        assert_eq!(go(Screen::DevBots, ScreenEvent::Back), Some(Screen::Dev));
         assert_eq!(go(Screen::DevSounds, ScreenEvent::Back), Some(Screen::Dev));
         assert_eq!(go(Screen::Dev, ScreenEvent::Back), Some(Screen::Menu));
     }

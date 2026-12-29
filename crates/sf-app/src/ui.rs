@@ -607,6 +607,46 @@ impl UiResources {
         );
     }
 
+    pub(crate) fn text_width_sized(&self, text: &str, size: f32) -> f32 {
+        self.font.measure_text(text, size, 0.0).x
+    }
+
+    pub(crate) fn draw_text_sized(
+        &self,
+        d: &mut impl RaylibDraw,
+        text: &str,
+        position: (f32, f32),
+        size: f32,
+        tint: Rgba,
+    ) {
+        let _text = sf_profile::span(Name::Text);
+        d.draw_text_ex(
+            &self.font,
+            text,
+            Vector2::new(position.0.round(), position.1.round()),
+            size,
+            0.0,
+            self.tint(tint),
+        );
+    }
+
+    pub(crate) fn draw_glyph_sized(
+        &self,
+        d: &mut impl RaylibDraw,
+        center: (f32, f32),
+        side: f32,
+        icon: Icon,
+        tint: Rgba,
+    ) {
+        let sprite = &self.icons[icon as usize];
+        let scale = side / sprite.width() as f32;
+        let position = Vector2::new(
+            (center.0 - side / 2.0).round(),
+            (center.1 - sprite.height() as f32 * scale / 2.0).round(),
+        );
+        sprite.draw_scaled(d, position, scale, self.tint(tint));
+    }
+
     pub(crate) fn fit_label<'a>(
         &self,
         text: &'a str,

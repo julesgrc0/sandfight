@@ -233,6 +233,80 @@ impl App {
         }
     }
 
+    pub(super) fn frame_dev_bots(&mut self) {
+        let assets = sf_assets::source_dir();
+        self.dev.open_brains(&assets);
+        let screen = screen_size(&self.rl);
+        let scale = ui_scale(screen, self.coarse);
+        let input = read_input(&self.rl);
+        let seconds = self.rl.get_frame_time();
+        let escape = self.escape_pressed;
+        let confirming = self.dev.confirm_leave;
+        let (events, choice) = {
+            let DevSession {
+                brains,
+                brain_view,
+                status,
+                ..
+            } = &mut self.dev;
+            let Some(editor) = brains.as_mut() else {
+                return;
+            };
+            let context = FrameContext {
+                input: &input,
+                screen,
+                scale,
+                seconds,
+                status,
+                locked: confirming,
+            };
+            let mut d = self.rl.begin_drawing(&self.thread);
+            let mut events =
+                crate::dev::brain_view::frame(&mut d, &mut self.ui, brain_view, editor, &context);
+            if escape && !confirming && !brain_view.escape(editor) {
+                events.push(BrainEvent::Back);
+            }
+            let choice = if confirming {
+                draw_leave_dialog(&mut d, &mut self.ui, screen, scale)
+            } else {
+                None
+            };
+            (events, choice)
+        };
+        let mut leave = false;
+        if confirming {
+            match choice {
+                Some(LeaveChoice::Save) => {
+                    self.dev.save_brains(&assets);
+                    leave = !self.dev.is_dirty();
+                    self.dev.confirm_leave = false;
+                }
+                Some(LeaveChoice::Discard) => leave = true,
+                Some(LeaveChoice::Cancel) => self.dev.confirm_leave = false,
+                None if escape => self.dev.confirm_leave = false,
+                None => {}
+            }
+        } else {
+            let mut back = false;
+            for event in events {
+                match event {
+                    BrainEvent::Save => {
+                        self.dev.save_brains(&assets);
+                    }
+                    BrainEvent::OpenSource(source) => self.dev.open_source(&assets, source),
+                    BrainEvent::Back => back = true,
+                }
+            }
+            if back {
+                leave = self.dev.request_leave();
+            }
+        }
+        if leave {
+            self.dev.close();
+            self.dispatch(ScreenEvent::Back);
+        }
+    }
+
     fn preview_sound(&mut self) {
         let Some(params) = self
             .dev

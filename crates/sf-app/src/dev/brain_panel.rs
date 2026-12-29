@@ -1,4 +1,4 @@
-use sf_game::{Block, Compare, Personality, SourceRef};
+use sf_game::{Block, Compare, Fact, Personality, SourceRef};
 
 use crate::dev::brain_editor::{BrainEditor, Field};
 use crate::dev::brain_text;
@@ -186,15 +186,18 @@ pub fn block_sheet(editor: &BrainEditor, width: &Width) -> Sheet {
                 up: stepped(value.saturating_add(step)),
             });
             width.header(&mut sheet.list, "Fait");
-            sheet
-                .list
-                .extend(editor.allowed_facts(id).into_iter().map(|held| {
-                    Row::Choices(vec![Choice {
-                        label: brain_text::fact_name(held),
-                        selected: held == fact,
-                        op: test(held, compare, value),
-                    }])
-                }));
+            let mut ammunition = false;
+            for held in editor.allowed_facts(id) {
+                if !ammunition && matches!(held, Fact::Ammo(_)) {
+                    ammunition = true;
+                    width.header(&mut sheet.list, "Munitions");
+                }
+                sheet.list.push(Row::Choices(vec![Choice {
+                    label: brain_text::fact_name(held),
+                    selected: held == fact,
+                    op: test(held, compare, value),
+                }]));
+            }
         }
         Block::Adjust { dial, percent } => {
             let adjust = |dial, percent| Op::Block(id, Block::Adjust { dial, percent });
@@ -242,7 +245,7 @@ pub fn apply(editor: &mut BrainEditor, op: &Op) -> Option<SourceRef> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sf_game::{Brains, CodeStep, Fact};
+    use sf_game::{Brains, CodeStep};
 
     fn measure(text: &str) -> i32 {
         text.chars().count() as i32 * 6
