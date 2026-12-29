@@ -22,6 +22,15 @@ fn leaning_place(at: Vector2, (width, height): (i32, i32), sink: i32) -> (Rectan
     (dest, pivot)
 }
 
+pub fn bridge_rgb(material: BridgeMaterial) -> [u8; 3] {
+    let cells = match material {
+        BridgeMaterial::Stone => Material::Rock,
+        BridgeMaterial::Timber => Material::Wood,
+    };
+    let [red, green, blue, _] = cells.props().colors[0];
+    [red, green, blue]
+}
+
 pub fn draw_bridge(d: &mut impl RaylibDraw, mapping: &SceneryMapping, scene: &MapScene) {
     let (left, top) = mapping.origin_cell;
     let (right, bottom) = (left + mapping.size_cells.0, top + mapping.size_cells.1);
@@ -33,11 +42,7 @@ pub fn draw_bridge(d: &mut impl RaylibDraw, mapping: &SceneryMapping, scene: &Ma
         if outside {
             continue;
         }
-        let material = match part.material {
-            BridgeMaterial::Stone => Material::Rock,
-            BridgeMaterial::Timber => Material::Wood,
-        };
-        let [red, green, blue, _] = material.props().colors[0];
+        let [red, green, blue] = bridge_rgb(part.material);
         let from = (
             mapping.column_px(part.x as f32, 1.0),
             mapping.row_px(part.y),

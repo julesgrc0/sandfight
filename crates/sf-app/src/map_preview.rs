@@ -1,5 +1,6 @@
-use sf_game::mapgen::generate_scene;
-use sf_game::{GameSettings, MapOptions, MapSize, TerrainMode};
+use crate::scene_view::{DECOR_ALPHA, bridge_rgb};
+use sf_game::mapgen::{bridge_parts, generate_scene};
+use sf_game::{BridgePart, GameSettings, MapOptions, MapSize, TerrainMode};
 use sf_sim::{Material, RenderPalette, World};
 #[cfg(not(target_os = "emscripten"))]
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -49,14 +50,23 @@ impl PreviewKey {
         })
     }
 
-    pub fn world(&self) -> World {
-        let settings = GameSettings {
+    fn settings(&self) -> GameSettings {
+        GameSettings {
             map_size: self.size,
             map: self.options,
             terrain: TerrainMode::Generated,
             ..GameSettings::default()
-        };
-        generate_scene(&settings, self.players, self.seed).0
+        }
+    }
+
+    pub fn world(&self) -> World {
+        generate_scene(&self.settings(), self.players, self.seed).0
+    }
+
+    pub fn image(&self) -> MapImage {
+        let world = self.world();
+        let parts = bridge_parts(&self.settings(), &world, self.seed);
+        MapImage::of(&world).with_bridge(&parts)
     }
 }
 
@@ -92,6 +102,22 @@ impl MapImage {
             height: height as u32,
             rgba,
         }
+    }
+
+    pub fn with_bridge(mut self, parts: &[BridgePart]) -> MapImage {
+        let (width, height) = (self.width as i32, self.height as i32);
+        for part in parts {
+            let over = bridge_rgb(part.material);
+            for y in part.y.max(0)..(part.y + part.h).min(height) {
+                for x in part.x.max(0)..(part.x + part.w).min(width) {
+                    let index = (y * width + x) as usize * CHANNELS;
+                    for (channel, &shade) in self.rgba[index..].iter_mut().zip(&over) {
+                        *channel = blended(*channel, shade);
+                    }
+                }
+            }
+        }
+        self
     }
 
     pub fn middle(&self, columns: u32) -> MapImage {
@@ -141,6 +167,10 @@ impl MapImage {
             rgba,
         }
     }
+}
+
+fn blended(under: u8, over: u8) -> u8 {
+    (f32::from(under) * (1.0 - DECOR_ALPHA) + f32::from(over) * DECOR_ALPHA).round() as u8
 }
 
 fn averaged(
@@ -273,7 +303,7 @@ impl MapPreview {
         let spawned = thread::Builder::new()
             .name("map-preview".into())
             .spawn(move || {
-                let _ = sender.send(MapImage::of(&key.world()));
+                let _ = sender.send(key.image());
             });
         match spawned {
             Ok(_) => self.worker = Some((key, receiver)),
@@ -286,7 +316,7 @@ impl MapPreview {
 
     #[cfg(target_os = "emscripten")]
     fn draw(&mut self, key: PreviewKey) {
-        self.ready = Some((key, MapImage::of(&key.world())));
+        self.ready = Some((key, key.image()));
     }
 }
 
@@ -296,8 +326,8 @@ mod tests {
     use crate::hotseat::HotSeatBuild;
     use crate::setup::LocalSetup;
     use sf_game::{
-        AimGuide, Caves, Climate, Lakes, Landform, LavaPools, Relief, SeasonMode, Structures,
-        Vegetation,
+        AimGuide, BridgeMaterial, Caves, Climate, Lakes, Landform, LavaPools, Relief, SeasonMode,
+        Structures, Vegetation,
     };
     use std::thread;
     use std::time::{Duration, Instant};
@@ -389,6 +419,33 @@ mod tests {
     }
 
     #[test]
+    fn the_great_bridge_shows_faded_over_the_sky() {
+        let part = BridgePart {
+            x: 2,
+            y: 1,
+            w: 3,
+            h: 2,
+            material: BridgeMaterial::Stone,
+        };
+        let image = MapImage::of(&World::new(8, 8, 1)).with_bridge(&[part]);
+        let rock = bridge_rgb(BridgeMaterial::Stone);
+        let faded = [0, 1, 2].map(|channel| blended(SKY[channel], rock[channel]));
+        assert_eq!(pixel(&image, 2, 1), [faded[0], faded[1], faded[2], 255]);
+        assert_eq!(pixel(&image, 4, 2), pixel(&image, 2, 1));
+        assert_eq!(pixel(&image, 5, 1), SKY);
+        assert_ne!(pixel(&image, 2, 1), SKY);
+    }
+
+    #[test]
+    fn the_preview_of_a_bridged_map_draws_the_structure() {
+        let mut settings = small_setup().settings;
+        settings.map.landform = Landform::Twins;
+        settings.map.great_bridge = true;
+        let key = key_of(&settings, 2, 3);
+        assert_ne!(key.image(), MapImage::of(&key.world()));
+    }
+
+    #[test]
     fn resizing_keeps_the_average_color() {
         let image = halves();
         let narrow = image.resized(2, 1);
@@ -475,7 +532,7 @@ mod tests {
             preview.update(2.0);
             thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(preview.image(), Some(&MapImage::of(&second.world())));
+        assert_eq!(preview.image(), Some(&second.image()));
         preview.request(None, 3.0);
         assert_eq!(preview.image(), None);
         assert!(preview.is_current());
