@@ -226,9 +226,6 @@ use battle::{
 };
 use input::{any_key_used, read_input, screen_size, user_has_gestured};
 use launch::record_setup;
-#[cfg(not(target_os = "emscripten"))]
-use launch::{launch_record_plan, launch_stress_requested, launch_timings_requested, timed};
-#[cfg(target_os = "emscripten")]
 use launch::{launch_record_plan, launch_stress_requested, launch_timings_requested, timed};
 pub(crate) use match_run::keep_in_view;
 use match_run::{MatchRun, WorldPass, canvas_of, visible_part, zone_camera};
