@@ -98,6 +98,14 @@ describe('isCrawler', () => {
 		expect(isCrawler('facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)')).toBe(true);
 	});
 
+	it('leaves the Cubot phones of players alone', () => {
+		expect(
+			isCrawler(
+				'Mozilla/5.0 (Linux; Android 11; CUBOT X50) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Mobile Safari/537.36'
+			)
+		).toBe(false);
+	});
+
 	it('leaves the browsers of players alone', () => {
 		expect(
 			isCrawler(
