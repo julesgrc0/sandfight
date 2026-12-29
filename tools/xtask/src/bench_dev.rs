@@ -27,7 +27,10 @@ const PREPARED: (&str, &str) = (
 
 type Marker = (&'static str, &'static str);
 
-const APP: Marker = ("crates/sf-app/src/app/battle_frame.rs", "fn battle_frame(");
+const APP: Marker = (
+    "crates/sf-app/src/app/battle_frame/mod.rs",
+    "fn battle_frame(",
+);
 const SIM: Marker = ("crates/sf-sim/src/step/mod.rs", "fn visit(");
 const GAME: Marker = ("crates/sf-game/src/game.rs", "pub fn step(&mut self");
 

@@ -1,5 +1,9 @@
 use super::*;
 
+mod events;
+
+use events::{EventMoment, EventSinks, apply_event};
+
 impl App {
     pub(super) fn battle_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
         let mut part = sf_profile::phase(Name::Inputs);
@@ -433,120 +437,31 @@ impl App {
             run.reactions.observe(&events[visible..], source.game()?);
             run.director.observe(&events[visible..], source.game()?);
             let events = &events[visible..];
+            let moment = EventMoment {
+                game: source.game()?,
+                events,
+                tick,
+                round,
+                shelled,
+                round_ends_screen: !sf_profile::ENABLED || self.record.is_none(),
+            };
+            let mut sinks = EventSinks {
+                particles: &mut run.particles,
+                effects: &mut run.effects,
+                ripples: &mut run.ripples,
+                tracker: &mut run.tracker,
+                power_marks: &mut run.power_marks,
+                season_banner: &mut run.season_banner,
+                round_summary: &mut run.round_summary,
+                match_winner: &mut run.match_winner,
+                blasts: &mut blasts,
+                audio: self.audio.as_ref(),
+                seats: &run.seats,
+                graphics,
+            };
             for event in events.iter().cloned() {
-                if let Some(at) = shell_blast(&event, shelled) {
-                    run.particles
-                        .burst(at, SHELL_FIRE_RADIUS, &FLAME_COLORS, graphics.particles);
-                }
-                match event {
-                    GameEvent::Toppled { x, y, cells } => {
-                        let radius = cells.isqrt().clamp(4, 14) as i32;
-                        run.particles
-                            .burst((x, y), radius, &DUST_COLORS, graphics.particles);
-                    }
-                    GameEvent::VehicleDestroyed { .. } => run.effects.jolt(WRECK_SHAKE),
-                    GameEvent::VehicleDamaged { vehicle, amount } => {
-                        if let Some((x, y)) = damage_anchor(source.game()?, events, vehicle) {
-                            run.effects.hurt_vehicle(vehicle, x, y, amount);
-                        }
-                    }
-                    GameEvent::VehicleFired { vehicle, .. } => {
-                        let fired = source.game()?.vehicles().iter().find(|v| v.id == vehicle);
-                        if fired.is_some_and(|v| v.kind == VehicleKind::Tank) {
-                            run.effects.recoil(vehicle);
-                        }
-                    }
-                    GameEvent::Beam { from, to, .. } => {
-                        run.effects.beam((from.x, from.y), (to.x, to.y));
-                    }
-                    GameEvent::AtomicImpact { .. } => run.effects.flash(),
-                    GameEvent::ShieldRaised { unit } => run.effects.raise_bubble(unit),
-                    GameEvent::ShieldHit { unit } => run.effects.strike_bubble(unit),
-                    GameEvent::ShieldFaded { unit } => {
-                        if let Some(faded) = source.game()?.units().get(usize::from(unit)) {
-                            let center = faded.center();
-                            run.effects.pop_bubble(unit, center.x, center.y);
-                        }
-                    }
-                    GameEvent::Teleported { unit } | GameEvent::Arrived { unit } => {
-                        if let Some(arrived) = source.game()?.units().get(usize::from(unit)) {
-                            let rect = arrived.rect();
-                            let x = (rect.min_x + rect.max_x) / 2;
-                            run.effects
-                                .teleport(Some(unit), x, rect.max_y, graphics.animations);
-                        }
-                    }
-                    GameEvent::CrateArrived { x, y, .. } => {
-                        run.effects.teleport(
-                            None,
-                            x,
-                            y + sf_game::CRATE_SIZE / 2,
-                            graphics.animations,
-                        );
-                    }
-                    GameEvent::RopeHooked { .. } if graphics.animations => {
-                        run.effects.throw_rope();
-                    }
-                    GameEvent::Explosion { x, y, radius } => {
-                        blasts.push((x as f32, y as f32));
-                        run.effects.explode(x, y, radius);
-                        if let Some(row) = blast_surface(source.game()?.world(), x, y, radius) {
-                            run.ripples.splash(
-                                x as f32,
-                                row as f32,
-                                RippleMode {
-                                    animated: graphics.animations,
-                                    level: graphics.particles,
-                                },
-                            );
-                        }
-                        if graphics.particles != ParticleLevel::None {
-                            let palette = terrain_palette(source.game()?.world(), (x, y), radius);
-                            run.particles
-                                .burst((x, y), radius, &palette, graphics.particles);
-                        }
-                    }
-                    GameEvent::UnitDamaged { unit, amount, .. } => {
-                        run.tracker.mark_hurt(unit, tick);
-                        if let Some(hurt) = source.game()?.units().get(usize::from(unit)) {
-                            let (x, y) = announce_anchor(hurt.rect());
-                            run.effects.hurt(unit, x, y, amount);
-                        }
-                    }
-                    GameEvent::SeasonChanged { season } => {
-                        run.season_banner = Some((season, BANNER_SECONDS));
-                    }
-                    GameEvent::WeaponSelected { .. } | GameEvent::TurnStarted { .. } => {
-                        run.tracker.mark_drawn(tick);
-                    }
-                    GameEvent::WeaponFired { unit, weapon } => {
-                        run.tracker.mark_fired(unit, tick);
-                        if weapon.spec().aiming.charges()
-                            && let Some(shooter) = source.game()?.units().get(usize::from(unit))
-                        {
-                            run.power_marks.fired(shooter.player);
-                        }
-                    }
-                    GameEvent::CratePicked { unit, kind } => {
-                        if let Some(picker) = source.game()?.units().get(usize::from(unit)) {
-                            let (x, y) = announce_anchor(picker.rect());
-                            run.effects.announce(x, y, crate_message(kind));
-                        }
-                    }
-                    GameEvent::RoundOver { winner } => {
-                        run.round_summary = Some((round, winner));
-                        if !sf_profile::ENABLED || self.record.is_none() {
-                            outcome = Some(ScreenEvent::RoundOver);
-                        }
-                    }
-                    GameEvent::MatchOver { winner } => {
-                        run.match_winner = winner;
-                        if let Some(audio) = &self.audio {
-                            audio.play(match_end_cue(winner, &run.seats));
-                        }
-                        outcome = Some(ScreenEvent::MatchOver);
-                    }
-                    _ => {}
+                if let Some(ended) = apply_event(&mut sinks, &moment, event) {
+                    outcome = Some(ended);
                 }
             }
             if outcome.is_some() {
