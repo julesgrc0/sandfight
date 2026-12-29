@@ -7,15 +7,34 @@ use crate::safe_layout::SafeScreen;
 use crate::spectator::BarLayout;
 use crate::touch::PadLayout;
 
+mod effects;
 mod events;
 mod hud;
 mod scenery;
 mod world;
 
+use effects::{EffectsFrame, EffectsOut};
 use events::{EventMoment, EventSinks, apply_event};
 use hud::{HudCtx, HudOutcome, draw_hud_layer};
 use scenery::SceneryFrame;
 use world::{Presentation, WorldInputs, present_world, render_time_texture, stage_world};
+
+pub(super) struct FrameClock {
+    pub(super) frame_seconds: f32,
+    pub(super) dt: f32,
+    pub(super) anim_dt: f32,
+    pub(super) rate: u32,
+}
+
+impl FrameClock {
+    pub(super) fn world_dt(&self) -> f32 {
+        self.dt * self.rate as f32
+    }
+
+    pub(super) fn follow_dt(&self) -> f32 {
+        self.anim_dt * self.rate as f32
+    }
+}
 
 pub(super) struct FramePlan {
     pub(super) screen: (i32, i32),
@@ -392,6 +411,12 @@ impl App {
             .game()
             .map_or(1, |game| run.fast_forward.rate(game.phase()));
         let ticks = run.timestep.advance_scaled(frame_seconds * speed, rate);
+        let clock = FrameClock {
+            frame_seconds,
+            dt,
+            anim_dt,
+            rate,
+        };
         let interpolate = graphics.interpolation;
         let mut outcome = None;
         let mut sim_seconds = 0.0;
@@ -520,94 +545,24 @@ impl App {
         }
         sf_profile::counter(Name::TicksPerFrame, ran);
         part.next(Name::Effects);
-        let dirty = source.take_render_dirty();
-        let dirty_overlay = self
-            .playground
-            .as_ref()
-            .filter(|play| DEV_TOOLS && play.overlays.dirty_rects)
-            .map(|_| dirty.clone())
-            .unwrap_or_default();
-        let game = source.game()?;
-        if run.scene_round != game.round() {
-            run.scene_round = game.round();
-            run.whole_scene = game.scene().clone();
-            run.scene = run.whole_scene.clone();
-        }
-        for rect in &dirty {
-            for sprite in run.scene.prune(game.world(), *rect) {
-                if graphics.particles != ParticleLevel::None {
-                    run.particles.burst(
-                        (sprite.x, sprite.y - 1),
-                        DECOR_DUST_RADIUS,
-                        &dust_palette(&sprite, game.season()),
-                        graphics.particles,
-                    );
-                }
-            }
-        }
-        run.tracker.observe(game.units(), game.tick());
-        run.reactions.sense(game, frame_seconds);
-        let chat_bubbles = run
-            .chat
-            .bubbles(game.units(), game.active_player().zip(game.active_unit()));
-        let feed_lines = run.chat.feed(game.units(), |player| {
-            player_label(source, &run.teams, player)
-        });
-        let late_frames =
-            (sf_profile::ENABLED && graphics.show_stats).then(|| frame_bars(&sf_profile::recent()));
-        let feed_rise = if graphics.show_stats {
-            let bars_rise = late_frames
-                .as_ref()
-                .map_or(0, |bars| self.ui.frame_bars_height(bars, scale) + 2 * scale);
-            (STATS_HEIGHT + 2) * scale + bars_rise
-        } else {
-            0
-        };
-        let world_dt = dt * rate as f32;
-        let follow_dt = anim_dt * rate as f32;
-        run.effects.advance(world_dt);
-        run.particles.advance(world_dt);
-        run.ripples.advance(world_dt);
-        let ripple_mode = RippleMode {
-            animated: graphics.animations,
-            level: graphics.particles,
-        };
-        for unit in game.units() {
-            let rect = unit.rect();
-            let center_x = (rect.min_x + rect.max_x + 1) / 2;
-            let surface = surface_row(game.world(), center_x, rect.max_y);
-            let wet = unit.alive && surroundings(game.world(), rect).in_water;
-            run.ripples.observe(
-                Swimmer {
-                    unit: unit.id,
-                    wet,
-                    floating: unit.floating(),
-                    moving: run.tracker.is_moving(unit.id, game.tick()),
-                    x: center_x as f32,
-                    surface: surface.unwrap_or(rect.max_y) as f32,
-                },
-                ripple_mode,
-                world_dt,
-            );
-        }
-        run.particles.ignite(
-            world_dt,
-            graphics.particles,
-            game.units()
-                .iter()
-                .filter(|unit| unit.alive && unit.burning())
-                .map(|unit| {
-                    let rect = unit.rect();
-                    (
-                        ((rect.min_x + rect.max_x + 1) / 2) as f32,
-                        rect.min_y as f32 - 1.0,
-                    )
-                }),
-        );
-        run.season_banner = run
-            .season_banner
-            .map(|(season, left)| (season, left - dt))
-            .filter(|&(_, left)| left > 0.0);
+        let EffectsOut {
+            dirty,
+            dirty_overlay,
+            chat_bubbles,
+            feed_lines,
+            late_frames,
+            feed_rise,
+        } = self.advance_effects(
+            run,
+            &EffectsFrame {
+                clock: &clock,
+                graphics,
+                scale,
+            },
+        )?;
+        let world_dt = clock.world_dt();
+        let follow_dt = clock.follow_dt();
+        let game = run.source.as_ref()?.game()?;
         part.next(Name::Camera);
         let alpha = if game.phase() == Phase::TimeChoice {
             0.0
