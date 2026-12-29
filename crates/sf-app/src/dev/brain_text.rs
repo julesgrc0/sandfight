@@ -1,7 +1,41 @@
-use sf_game::{CodeStep, Compare, Dial, Fact, WeaponKind};
+use sf_game::{CodeStep, Compare, Dial, Fact, Personality, WeaponKind};
 
 pub const YES: &str = "oui";
 pub const NO: &str = "non";
+pub const OPEN_SOURCE: &str = "Ouvrir la source";
+
+pub fn switch_name(on: bool) -> &'static str {
+    if on { "Oui" } else { "Non" }
+}
+
+pub fn personality_name(personality: Personality) -> &'static str {
+    match personality {
+        Personality::Fonceur => "Fonceur",
+        Personality::Prudent => "Prudent",
+        Personality::Artilleur => "Artilleur",
+        Personality::Farceur => "Farceur",
+        Personality::Rancunier => "Rancunier",
+    }
+}
+
+pub fn group_name(field: &str) -> &'static str {
+    match field {
+        "tick_budget" | "destinations" | "flood_destinations" | "sweeps" | "top" => "Recherche",
+        "aim_noise" | "power_noise_percent" | "wind_known.0" | "wind_known.1" => "Précision",
+        "long_walks"
+        | "drives"
+        | "height_sense"
+        | "simple_retreat"
+        | "weighs_knockback"
+        | "reranks_shots"
+        | "spreads_bouncing_aims" => "Capacités",
+        "low_health_percent" | "engage_gap" | "danger_percent" | "whim_percent" | "patience"
+        | "grudge_percent" | "cover" => "Tempérament",
+        _ if field.starts_with("forbidden.") => "Armes interdites",
+        _ if field.starts_with("tastes.") => "Goûts",
+        _ => "Jugement",
+    }
+}
 
 pub fn code_name(step: CodeStep) -> &'static str {
     match step {
