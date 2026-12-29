@@ -9,9 +9,11 @@ use crate::touch::PadLayout;
 
 mod events;
 mod hud;
+mod world;
 
 use events::{EventMoment, EventSinks, apply_event};
 use hud::{HudCtx, HudOutcome, draw_hud_layer};
+use world::{Presentation, WorldInputs, present_world, render_time_texture, stage_world};
 
 pub(super) struct FramePlan {
     pub(super) screen: (i32, i32),
@@ -937,48 +939,29 @@ impl App {
         }
         draw_stats::report();
         part.next(Name::WorldDraw);
-        let local_turn = local_human_turn(&run.seats, source, game);
-        let guide = run
-            .aim_guide
-            .refresh(game, game.settings().aim_guide, local_turn);
-        let wall_preview = run.wall_preview.refresh(game, local_turn);
         let veil = self.veil();
-        let future = time_look(game.time_split());
-        self.time_screen.advance(future.is_some(), dt);
-        let world = WorldPass {
-            sky,
-            grid: &run.grid,
+        let stage = stage_world(WorldInputs {
+            run: &mut *run,
             battle: &self.battle,
             ui: &self.ui,
-            frame: WorldFrame {
-                game,
-                camera: &view_camera,
-                viewport,
-                effects: &run.effects,
-                tracker: &run.tracker,
-                particles: &run.particles,
-                blend: interpolate.then_some(Blend {
-                    motion: &run.motion,
-                    alpha,
-                }),
-                light: graphics.explosion_light,
-                seconds: run.clock,
-                guide,
-                wall_preview,
-                palette: run.grid.palette(),
-                marks: &run.power_marks,
-                reactions: &run.reactions,
-                chat_bubbles: &chat_bubbles,
-                animations: graphics.animations,
-                ripples: &run.ripples,
-                scale,
-            },
-            scenery: scenery.map(|scenery| (scenery_view, scenery)),
-        };
-        if future.is_some() {
-            let target = self.time_screen.prepare(&mut self.rl, &self.thread, screen);
-            let mut texture = self.rl.begin_texture_mode(&self.thread, target);
-            world.draw(&mut CountingDraw::new(&mut texture));
+            scenery_view: &self.scenery_view,
+            camera: &view_camera,
+            plan: &plan,
+            chat_bubbles: &chat_bubbles,
+            sky,
+            interpolate,
+            alpha,
+            graphics,
+        })?;
+        self.time_screen.advance(stage.future.is_some(), dt);
+        if stage.future.is_some() {
+            render_time_texture(
+                &mut self.rl,
+                &self.thread,
+                &mut self.time_screen,
+                &stage.pass,
+                screen,
+            );
         }
         let notice = if sf_profile::ENABLED {
             self.live_notice()
@@ -987,24 +970,22 @@ impl App {
         };
         let mut raw = self.rl.begin_drawing(&self.thread);
         let mut d = CountingDraw::new(&mut raw);
-        match future {
-            None => world.draw(&mut d),
-            Some(look) => {
-                d.clear_background(color(sky));
-                self.time_screen.present(
-                    &mut d,
-                    &TimeFrame {
-                        look,
-                        screen,
-                        scale,
-                        clock: run.clock,
-                        animated: graphics.animations,
-                    },
-                );
-                self.sharp_shader.apply();
-            }
-        }
+        present_world(
+            &mut d,
+            Presentation {
+                time_screen: &mut self.time_screen,
+                sharp_shader: &mut self.sharp_shader,
+                screen,
+                scale,
+                animated: graphics.animations,
+            },
+            &stage,
+        );
+        let local_turn = stage.local_turn;
+        let future = stage.future;
         draw_stats::report();
+        let source = run.source.as_ref()?;
+        let game = source.game()?;
         part.next(Name::Hud);
         let mut hud_ctx = HudCtx {
             ui: &mut self.ui,
