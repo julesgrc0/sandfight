@@ -1,6 +1,6 @@
 # Architecture
 
-Sand Fight est un jeu d'artillerie 2 à 8 joueurs sur un terrain de sable destructible : simulation de cellules déterministe (sf-sim), règles de jeu (sf-game), réseau pair à pair en lockstep (sf-net, sf-session), application raylib native et web (sf-app). Ce document décrit l'état actuel du code, mécanisme par mécanisme. Les valeurs chiffrées viennent du code (fichiers cités) ; les réglages par défaut sont dans `crates/sf-game/src/settings.rs` et `crates/sf-game/src/tuning.rs`.
+Sand Fight est un jeu d'artillerie 2 à 8 joueurs sur un terrain de sable destructible : simulation de cellules déterministe (sf-sim), règles de jeu (sf-game), réseau pair à pair en lockstep (sf-net, sf-session), jeu à proximité en Bluetooth (sf-bluetooth), application raylib native et web (sf-app). Ce document décrit l'état actuel du code, mécanisme par mécanisme. Les valeurs chiffrées viennent du code (fichiers cités) ; les réglages par défaut sont dans `crates/sf-game/src/settings.rs` et `crates/sf-game/src/tuning.rs`.
 
 ## Vue d'ensemble des crates
 
@@ -12,6 +12,7 @@ flowchart TD
     game["sf-game : règles, unités, armes, avions, bots, mapgen"]
     net["sf-net : transport, signalisation PeerJS"]
     signal["sf-signal : serveur de signalisation"]
+    bluetooth["sf-bluetooth : radio BLE, bureau et iOS"]
     session["sf-session : lobby, lockstep, checksums, protocole"]
     assets["sf-assets : sprites, police, icônes, sons, looks"]
     app["sf-app : application raylib native et web"]
@@ -28,6 +29,8 @@ flowchart TD
     game --> session
     net --> session
     net --> signal
+    net --> bluetooth
+    bluetooth --> app
     session --> app
     game --> app
     sim --> app
@@ -38,7 +41,7 @@ flowchart TD
     app -.->|"sandfight.wasm et sandfight.js"| web
 ```
 
-Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. Simulation, jeu et session tournent sans fenêtre ni réseau et se testent en CI. La seule exception en JavaScript est `crates/sf-app/js/sf_net.js` (WebSocket, RTCPeerConnection, localStorage, gestes utilisateur) pour la cible `wasm32-unknown-emscripten`.
+Règle d'or : seuls sf-app, sf-bluetooth et les backends de sf-net touchent à la plateforme. Simulation, jeu et session tournent sans fenêtre ni réseau et se testent en CI. La seule exception en JavaScript est `crates/sf-app/js/sf_net.js` (WebSocket, RTCPeerConnection, localStorage, gestes utilisateur) pour la cible `wasm32-unknown-emscripten`.
 
 | Crate | Rôle |
 |---|---|
@@ -46,7 +49,8 @@ Règle d'or : seuls sf-app et les backends de sf-net touchent à la plateforme. 
 | `sf-profile` | portées, compteurs, marques et intervalles, format `.sfprof`, reconstruction des images ; vide dans la version publiée |
 | `sf-sim` | `World` (grille 4 octets par cellule), 20 matières, chunks 64x64, explosions, particules, clusters, encodages, palette de rendu |
 | `sf-game` | `Game::step`, unités, armes, projectiles, engins (`vehicle/`), avions, caisses, bots, génération de carte (`mapgen/`), missions et leçons du tutoriel (`tutorial/`), décor en sprites (`scene.rs`), sauvegarde |
-| `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur) à deux voies, fiable et rapide, fragmentation, LZ4, signalisation, codes et liens |
+| `sf-net` | transports (mémoire, WebRTC natif, WebRTC navigateur) à deux voies, fiable et rapide, fragmentation, LZ4, signalisation, codes et liens ; transport à proximité sans entrées ni sorties (`nearby/`) |
+| `sf-bluetooth` | radio BLE de Linux, Windows, macOS et iOS derrière le contrat `Radio` de `sf-net` ; vide sur les autres cibles |
 | `sf-signal` | serveur de signalisation compatible PeerJS (CI, dev hors ligne, auto-hébergement) |
 | `sf-stress` | scénarios de stress de la simulation en ligne de commande, comptés par `cargo xtask perf check` |
 | `sf-session` | salon, construction, journal de partie écrit par le joueur actif, checksums, réparation par différence, protocole |
@@ -65,7 +69,7 @@ stateDiagram-v2
     Menu --> Settings : Réglages
     Menu --> Dev : Développement (build debug natif uniquement)
     PlayMenu --> LocalSetup : Locale
-    PlayMenu --> OnlineMenu : En ligne
+    PlayMenu --> OnlineMenu : En ligne (internet ou Bluetooth)
     PlayMenu --> Tutorial : Tutoriel
     Tutorial --> Mission : carte d'une arme
     Mission --> MissionEnd : mission gagnée ou perdue
@@ -81,6 +85,8 @@ stateDiagram-v2
     OnlineMenu --> HostLobby : Héberger
     OnlineMenu --> JoinForm : Rejoindre
     JoinForm --> ClientLobby : connexion
+    OnlineMenu --> NearbyList : Rejoindre (Bluetooth)
+    NearbyList --> ClientLobby : partie choisie
     LocalSetup --> Build : Lancer, terrain Dessiné
     LocalSetup --> Battle : Lancer, terrain Généré
     HostLobby --> Build : terrain Dessiné
@@ -102,10 +108,10 @@ stateDiagram-v2
     Failed --> OnlineMenu
 ```
 
-- Menu principal : Jouer, Réglages, Quitter (plus Développement en natif debug). Sous-menu Jouer : Locale, En ligne, Tutoriel. Sous-menu En ligne : Héberger, Rejoindre.
+- Menu principal : Jouer, Réglages, Quitter (plus Développement en natif debug). Sous-menu Jouer : Locale, En ligne, Tutoriel (En ligne disparaît sans internet ni Bluetooth, voir Jeu à proximité). Sous-menu En ligne : Héberger, Rejoindre.
 - Réglages : quatre onglets Général (volume Coupe, 25, 50, 75, 100 pour cent, défaut 75), Graphismes (préréglages Économie, Équilibré, Qualité, Ultra puis options), Clavier, Manette. Fichier JSON versionné avec `#[serde(default)]` partout ; natif : écriture atomique dans le dossier de configuration ; web : `localStorage` clé `sandfight.settings`. Les réglages graphiques ne touchent jamais l'état de jeu : deux joueurs avec des réglages différents restent synchronisés.
 - Mise en page : `setup_layout.rs` place la page de création, commune à la partie locale et au salon : barre Retour, titre et Lancer, puis à gauche les joueurs et les règles, à droite la carte (mode, aperçu, options en deux colonnes) ; si les deux colonnes ne tiennent pas, trois onglets Carte, Joueurs et Règles avec une liste à défilement (`list_scroll.rs`). Chaque option est un champ (`SetupField`) : icône, nom, valeur et liste de choix, ou interrupteur. `map_preview.rs` calcule la carte de la graine affichée, celle qui sera jouée, dans un fil séparé en natif et après 350 ms sans changement sur le web ; l'image est recadrée sur l'île, la mer coupée ou prolongée sur les côtés pour remplir le cadre. Autres menus : `compact_plan.rs` (écran compact : moins de 240 unités de haut ou 360 de large, barre du haut, onglets), `fit.rs` (texte garde, coupe en deux lignes au dernier espace qui tient, sinon tronque avec "..." ; le test `every_static_label_fits_its_box` garantit que les libelles statiques tiennent à 800x600).
-- De 2 à 8 joueurs : la carte Joueurs montre 4 lignes et défile (`list_scroll.rs`) quand les places, plus la ligne Ajouter, ou les noms du salon ne tiennent pas ; le focus clavier ou manette au bord de la liste la fait défiler. Une partie en ligne a toujours 8 places et se lance dès 2 joueurs. Au-delà de 4 joueurs, la barre du haut porte deux rangées de 4 barres de vie et ce qui est placé dessous descend d'autant.
+- De 2 à 8 joueurs : la carte Joueurs montre 4 lignes et défile (`list_scroll.rs`) quand les places, plus la ligne Ajouter, ou les noms du salon ne tiennent pas ; le focus clavier ou manette au bord de la liste la fait défiler. Une partie en ligne a 8 places par internet, 4 en Bluetooth, et se lance dès 2 joueurs. Au-delà de 4 joueurs, la barre du haut porte deux rangées de 4 barres de vie et ce qui est placé dessous descend d'autant.
 - Tactile : boutons de menu de 22 unités (44 px CSS à l'échelle 2), écarts de 4 unités ; échelle d'interface 2 des 960 x 600 ; sur le web la taille vient de la page (voir Page de jeu). Les titres d'écran sont posés sur une plaque (carte) et le libellé de la courbe de tir est court.
 - Style : cartes avec bordure de 2 unités et ombre dure de 4, boutons dessinés par `widget_style.rs` (survol, appui, focus), absents quand ils n'auraient pas d'effet (siège à ajouter, lancement ou connexion impossibles, remplacés au besoin par un texte discret ; sur la page de création, une option fermée reste affichée en grisé avec la valeur Sans), le focus suivant alors l'élément resté au plus près (`NavState`), icônes Lucide, police pixel en facteur entier. Chaque changement d'écran lance un voile de la couleur du fond qui s'efface en 0,25 s.
 
@@ -719,7 +725,7 @@ sequenceDiagram
     H->>C: Resync (difference avec la carte, voie fiable) si ecart
 ```
 
-- Un salon a 8 places et se lance dès 2 joueurs ; les réglages, engins et forme de carte compris, voyagent dans `GameSettings` avec le `LobbyState`, sans message nouveau.
+- Un salon par internet a 8 places (4 en Bluetooth) et se lance dès 2 joueurs ; les réglages, engins et forme de carte compris, voyagent dans `GameSettings` avec le `LobbyState`, sans message nouveau.
 - Code de salon : 6 caractères parmi `ABCDEFGHJKLMNPQRSTUVWXYZ23456789`. Identifiant PeerJS de l'hôte `sandfight-v1-<CODE>`, d'un joueur `sandfight-v1-<CODE>-<8 hex>`. Liens : `sf://join/CODE`, `sf://join/CODE?s=hote:port`, `https://<site>/play#join=CODE` ou le code seul.
 - Signalisation : le service public 0.peerjs.com valide strictement le format (OFFER et ANSWER, SDP réelle, données du jeu dans `metadata`, ICE sans trickle), n'a aucune file (offre vers un hôte absent : EXPIRE immédiat), limite les trames à 20000 octets et bannit après environ 180 connexions en 10 minutes (reconnexion avec attente exponentielle de 1 s à 60 s, arrêt sur HTTP 429). `sf-signal` reproduit ce comportement pour les tests et l'auto-hébergement. Détails mesures : `docs/research/webrtc.md`.
 - WebRTC : natif `webrtc` 0.21.3 dans un thread réseau avec runtime tokio ; web : `sf_net.js` ; même API d'événements dans `sf-net`. Deux canaux de données négociés : le fiable (id 0, ordonné ; messages fragmentés à 16 Kio, grands contenus compressés en LZ4) pour le salon, le départ, la discussion et les réparations ; le rapide (id 1, sans ordre ni renvoi, un message par paquet) pour le journal. La fermeture de l'un ferme le pair. STUN publics, TURN optionnel configure par l'hôte.
@@ -772,6 +778,78 @@ Trois contrôles gardent ce que le banc a montré :
 - les tests `stress` de `sf-session` rejouent les huit profils : aucun délai pour le joueur actif, 5 % de blocage au plus, 150 paquets par seconde au plus, aucun écart. `net-stress` échoue aussi quand un joueur reste bloqué une seconde de plus que sa coupure ;
 - les tests `chaos` jouent des parties entières avec des liens, des coupures, des pauses et des départs tirés au sort : l'hôte n'attend jamais plus de 2,5 s, et toutes les machines sont au même état 5 s au plus après la dernière perturbation ;
 - `bun run test:online` dans `web/` joue une partie entre deux navigateurs, seule vérification de `rtc/web.rs` et de `sf_net.js`. Playwright tient la place du serveur de signalisation ; le script lit les messages des deux canaux, leur nombre, leur taille et l'avance de chaque machine, et arrête l'hôte 3 s pour voir la partie repartir.
+
+## Jeu à proximité (Bluetooth)
+
+Sans accès en ligne, "En ligne" passe par le Bluetooth Low Energy. La session (`sf-session`) ne change pas : `NearbyTransport` (`crates/sf-net/src/nearby/`) implémente le même trait `Transport` que WebRTC. Il n'y a ni code, ni lien, ni serveur.
+
+### Quand le mode apparaît
+
+`AccessWatch` (`crates/sf-app/src/access.rs`) pose deux questions depuis un fil à part : le serveur de signalisation répond-il en TCP, et l'appareil sait-il faire du Bluetooth.
+
+| Serveur | Bluetooth | Accès | Sous-menu Jouer |
+|---|---|---|---|
+| pas encore connu | indifférent | internet | En ligne affiché |
+| joignable | indifférent | internet | En ligne affiché |
+| injoignable | présent | Bluetooth | En ligne affiché |
+| injoignable | absent ou inconnu | rien | En ligne masqué |
+
+- Injoignable : deux échecs de suite, à 1 s d'écart ; une réponse attendue plus de 5 s compte comme un échec. La question est reposée toutes les 60 s quand le serveur répond, toutes les 10 s sinon, et à l'entrée dans le sous-menu Jouer si la dernière a plus de 5 s.
+- Les sondes ne tournent que dans le menu principal, le sous-menu Jouer et le sous-menu En ligne : un salon ou une partie garde son mode quand le réseau revient ou tombe.
+- Bluetooth présent : sous Linux, un adaptateur visible par D-Bus ; sous Windows, Low Energy et rôle périphérique ; sur macOS et iOS, autorisation ni refusée ni restreinte (le simulateur iOS n'en a pas) ; sur Android, Low Energy et annonce (un adaptateur éteint ne masque pas le bouton). La question n'allume rien et ne demande aucune permission.
+- Navigateur : jamais, Web Bluetooth n'a pas de rôle hôte. Hors ligne, En ligne disparaît, et le code du mode proche n'est pas dans le wasm.
+
+### Rôles GATT
+
+L'hôte est périphérique (serveur GATT, il s'annonce avec l'UUID du service), l'invité est central (il cherche, se connecte). Les UUID sont `5af1dNNN-7c2e-4b6a-9d3e-2f0c8a51b601`.
+
+| NNN | Caractéristique | Accès | Contenu |
+|---|---|---|---|
+| `000` | service | annoncé | |
+| `001` | carte | lecture | un octet de version (`NEARBY_VERSION` = 1) puis le nom de l'hôte, 21 octets UTF-8 au plus |
+| `002` | place | lecture | numéro de 0 à 2, ou 255 si le salon est plein ou fermé |
+| `003` | montée | écriture sans réponse | trames de l'invité |
+| `010`, `011`, `012` | descentes | notification | trames de l'hôte, une descente par place |
+
+- La recherche lit la carte de chaque hôte par une connexion brève, puis se déconnecte. Une partie disparaît de la liste 12 s après sa dernière annonce ; une autre version est grisée avec "Version différente".
+- Rejoindre : connexion, lecture de la place, abonnement à la descente de cette place. La lecture de la place réserve celle-ci chez l'hôte. La taille utile des trames est la plus longue écriture de la liaison moins 2, entre 20 et 512 octets.
+- La liaison n'est pas chiffrée : le système n'ouvre aucune fenêtre d'association, et l'appareillage est le choix d'une partie dans la liste. N'importe quel appareil à portée peut donc lire la carte ou prendre une place.
+- Une fois la partie lancée, l'hôte cesse de s'annoncer ; les liaisons restent.
+
+### Trames et retransmission
+
+La radio peut perdre et désordonner des trames. `NearbyTransport` reconstruit les deux voies du trait `Transport` :
+
+| Trame | Rôle |
+|---|---|
+| `Knock`, `Open`, `Refuse` | l'invité frappe toutes les 500 ms jusqu'à la réponse ; chacun annonce version et taille utile ; une autre version est refusée |
+| `Data` | morceau de la voie fiable : rang sur 16 bits et accusé |
+| `Ack` | rang attendu et masque des 32 suivants déjà reçus |
+| `Fast` | fragment de la voie rapide : ni accusé ni renvoi, seul le message le plus récent est reconstitué |
+| `Bye` | départ |
+
+- Voie fiable : messages précédés de leur longueur (8 Mio au plus), 16 morceaux en vol, renvoi après 300 ms puis délai doublé jusqu'à 2 s, renvoi immédiat d'un trou quand trois morceaux plus loin sont accusés.
+- Un accusé part sous 20 ms, un signe de vie après 1 s sans envoi. Un pair muet 10 s est retiré ; l'invité abandonne après 15 s sans réponse.
+- Une trame illisible ou tronquée est ignorée.
+
+### Radios
+
+Le contrat `Radio` (`radio.rs`) tient en des commandes (héberger, chercher, connecter, envoyer, fermer) et des événements (trouvé, ouvert, trame, plein, fermé, échec). `MemoryRadios` le simule en temps virtuel pour les tests, avec perte, latence et coupure.
+
+- Linux, Windows, macOS, iOS : `sf-bluetooth`, dans un fil avec son runtime tokio. L'invité passe par `bluest` ; l'hôte par `bluer` (BlueZ), `windows` ou CoreBluetooth.
+- Android : `Bluetooth.kt`, dont un `HandlerThread` possède tout l'état. `platform/android_radio.rs` l'appelle par JNI sur l'activité (`radioSupported`, `radioExecute`, `radioPoll`) ; commandes et événements voyagent en octets (`radio_bytes.rs`, mêmes vecteurs vérifiés en Rust et en Kotlin). La première demande d'héberger ou de chercher obtient les permissions puis propose d'activer le Bluetooth, et reprend après accord. Une connexion jamais établie est retentée deux fois.
+- Jusqu'à Android 11, la recherche exige la localisation du système ("Activez la localisation" sinon).
+- Un Bluetooth éteint ou une permission refusée mènent à l'écran Erreur avec le motif.
+
+### Écrans
+
+- Sous-menu En ligne, titré "Bluetooth", avec le champ du nom du joueur ; Héberger ouvre un salon de 4 places titré "Visible à proximité", sans code ni lien à copier.
+- Rejoindre ouvre la liste "À proximité" ; choisir une partie mène au salon.
+
+### Limites connues
+
+- 4 joueurs au plus (`MAX_NEARBY_PLAYERS`, un hôte et 3 invités).
+- Les radios réelles n'ont pas été essayées entre deux appareils ; les tests passent par `MemoryRadios`.
 
 ## Rendu
 
@@ -962,7 +1040,7 @@ Pendant le Raid les habitants courent à 20 à 40 colonnes du dernier impact ; e
 
 ## Applications mobiles
 
-Les deux applications exécutent le même `sf_app::run` que le bureau. Ce qui dépend du système est dans `crates/sf-app/src/platform/` (`android.rs`, `ios.rs`, et leurs règles pures testées sur l'hôte dans `android_rules.rs` et `ios_rules.rs`). Le réseau est le WebRTC natif de `sf-net`.
+Les deux applications exécutent le même `sf_app::run` que le bureau. Ce qui dépend du système est dans `crates/sf-app/src/platform/` (`android.rs`, `ios.rs`, et leurs règles pures testées sur l'hôte dans `android_rules.rs` et `ios_rules.rs`). Le réseau est le WebRTC natif de `sf-net`, ou le Bluetooth sans internet (voir Jeu à proximité).
 
 ```mermaid
 flowchart LR
