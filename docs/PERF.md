@@ -159,12 +159,12 @@ Machine : M4, 2026-12-29. Taille : sandfight.js et sandfight.wasm en gzip (`carg
 | une seule routine de tri pour les chemins froids (étape 2) | 807 062 | 0,0 % | 725 ms |
 | chemins locaux remappés (étape 3) | 807 039 | 0,0 % | 725 ms |
 | lecteur de décimaux simple pour les sons, sans dec2flt (étape 5) | 791 862 | voir ci-dessous | voir ci-dessous |
-| après fusion de chore/refonte (retenue) | 793 514 | -0,1 % (0,8037 contre 0,8048 ms, minimum de 3) | 692 ms contre 657 ms pour la base (+5 %, minimum de 5, même série) |
+| version retenue | 793 514 | -0,1 % (0,8037 contre 0,8048 ms, minimum de 3) | 692 ms contre 657 ms pour la base (+5 %, minimum de 5, même série) |
 
 - Écartés : sf-game en "s" (793 916, mais carte Immense 634 -> 902 ms et partie +8 %) ; seuil d'inlining global à 40, 20 ou 5 (806 706 à 787 735, mais ticks +9 à +17 %) ; serde et compagnie en "s" (+0,2 %) ; emmalloc (gain 0,1 %).
 - Les tris : chaque `sort_by_key` sur un type différent recopiait l'algorithme de la bibliothèque standard. `sf_core::sort_by_rank` trie un `Vec<([i64; 4], u32)>` avec une fonction non générique, donc en une seule copie ; la position de départ rend le résultat identique à un tri stable. Gain : 24 761 octets en gzip.
 - Les chemins du dossier personnel, de `CARGO_HOME`, de `RUSTUP_HOME` et du dépôt sont remplacés par `home`, `cargo`, `rustup` et `sandfight` (`--remap-path-prefix`) : le bundle ne publie plus le nom de la machine, et `cargo xtask web --release` le vérifie.
-- Image de `partie` Moyenne dans Chromium, 3 passages alternés (`cargo xtask profile record --web --size moyenne --seconds 12`), avant (slot-2) contre après fusion : moyenne par image 0,36 à 0,37 ms (minimum 0,36, moyenne 0,37) -> 0,39 ms (minimum 0,39, moyenne 0,39) ; image 1 : 18,1 à 18,3 ms (minimum 18,14, moyenne 18,26) -> 15,0 à 15,3 ms (minimum 14,99, moyenne 15,17), la première image ne joue plus les sons.
+- Image de `partie` Moyenne dans Chromium, 3 passages alternés (`cargo xtask profile record --web --size moyenne --seconds 12`), avant contre après : moyenne par image 0,36 à 0,37 ms (minimum 0,36, moyenne 0,37) -> 0,39 ms (minimum 0,39, moyenne 0,39) ; image 1 : 18,1 à 18,3 ms (minimum 18,14, moyenne 18,26) -> 15,0 à 15,3 ms (minimum 14,99, moyenne 15,17), la première image ne joue plus les sons.
 - Le parseur de flottants (dec2flt) a disparu du wasm ; le formateur flt2dec reste, retenu par un `<f32 as Debug>::fmt` que la table des fonctions appelle sans appelant direct, et que le remplacement des `{:.N}` de ui.rs, stats.rs et launch_log.rs n'a pas retiré (changement abandonné).
 - Dernier relevé, après `cargo xtask site --release` : 793 514 octets en gzip, 1 783 487 octets de wasm.
 
@@ -190,12 +190,12 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 | --- | --- | --- | --- |
 | explosions, réactions, avions, partie de bots | p99 < 0,5 ms par tick | 0,10 à 0,19 ms | tenu |
 | déluge Moyenne | p99 < 2 ms | 1,18 ms | tenu |
-| déluge Immense | p99 < 3 ms, max < 6 ms | 4,45 / 5,66 ms avant les cellules au repos sautées (-64 % et -65 % sur VM) | à remesurer |
-| tout Immense | p99 < 5 ms, max < 8 ms | 8,04 / 10,75 ms avant le même changement (-61 % et -32 % sur VM) | à remesurer |
-| snapshot Immense (hors tick) | < 1,5 ms | 2,4 à 2,7 ms | à améliorer |
-| somme de contrôle Immense | < 0,5 ms | 0,85 ms avant la lecture par 8 octets (-53 % sur VM) | à remesurer |
+| déluge Immense | p99 < 3 ms, max < 6 ms | 2,16 à 2,26 / 2,98 à 3,08 ms (M4, 2026-12-29, 5 passages) | tenu |
+| tout Immense | p99 < 5 ms, max < 8 ms | 2,27 à 2,35 / 2,75 à 2,83 ms (M4, 2026-12-29, 5 passages) | tenu |
+| snapshot Immense (hors tick) | < 1,5 ms | 2,81 à 3,00 ms (M4, 2026-12-29) ; 2,64 ms en criterion | au-dessus |
+| somme de contrôle Immense | < 0,5 ms | 0,47 à 0,57 ms, médiane 0,49 à 0,51 ; 0,47 ms en criterion (M4, 2026-12-29) | tenu, à la limite |
 | image de rendu (natif, Équilibré) | < 8 ms | 0,65 ms en mode libre (2026-12-15) | tenu |
-| réseau 150 ms, 5 % de perte | arrêts < 20 %, plus longue attente < 500 ms | 2,0 %, 567 ms | attente au-dessus |
+| réseau 150 ms, 5 % de perte | arrêts < 20 %, plus longue attente < 500 ms | 1,9 %, 550 ms (M4, modèle en mémoire, 2026-12-29) | attente au-dessus |
 | réseau, toutes lignes | aucune désynchronisation, aucune commande sans effet après 6 s, 150 paquets/s au plus sur `bon` | 0, 0, 133 | tenu |
 | draw calls web, menus et réglages | 5 / 5 par image (CI) | 3,0 / 3 | tenu |
 | draw calls web, en partie | 10 / 15 par image (CI) | 5,0 à 7,6 / 5 à 9 | tenu |
@@ -204,7 +204,7 @@ Budgets natifs sur la machine de référence ; les budgets web sont le double.
 
 Pistes restantes, par gain estimé :
 
-1. Somme de contrôle et snapshot Immense : si 0,5 ms n'est pas tenu sur l'M4, calculer la somme par chunk modifié et combiner. En ligne, le snapshot n'est produit que pour une réparation.
+1. Snapshot Immense : 2,64 ms pour `Game::save` (criterion, M4, partie après 600 ticks), dont 2,01 ms pour `World::snapshot` (codage par plages de `write_runs`, `crates/sf-sim/src/encode.rs` lignes 102 à 123 et 210 à 227, cellule par cellule sur 4 octets), 0,63 ms pour le reste de l'état et sa sérialisation postcard (`crates/sf-game/src/save.rs` ligne 195, copie des octets du monde : 13 us). Aucune compression dans `save`. Le monde pèse 970 579 octets et la sauvegarde 1 938 468 : le monde y figure deux fois, à vérifier. La somme de contrôle (0,47 ms) est à la limite de son budget ; si elle dépasse, la calculer par chunk modifié. En ligne, le snapshot n'est produit que pour une réparation.
 2. Sons sur le web : 85 à 93 ms dans une seule image dans l'ancien texte ; la synthèse natif est à 0,9 ms au plus. Les deux mesures ne sont pas comparables : rien n'est conclu.
 
 ## Leçons
