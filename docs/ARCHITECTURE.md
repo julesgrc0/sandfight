@@ -393,7 +393,13 @@ flowchart LR
 
 - Format de `crates/sf-lang/data/<code>.lang` : blocs de deux lignes, la clé puis la traduction, séparés par une ligne vide ; les repères `{0}`, `{1}` et `{rival}` restent, dans l'ordre voulu.
 - `tr` rend la clé si la traduction manque ; `install` refuse un fichier incomplet, à clé en double ou aux repères `{0}` différents.
-- Natif : les fichiers sont embarqués dans le binaire. Web : rien n'est embarqué, la page ne télécharge que la langue choisie et la passe à `install` ; en cas d'échec le jeu reste en français.
+- Réglage "Langue" (`language.rs`) : "auto" (Système) ou un code, enregistré sous `language` ; seules les langues `Lang::drawable` sont proposées, un code inconnu se lit "auto". Le changement s'applique sans redémarrer, sur le fil de l'interface.
+- Natif : les fichiers sont embarqués dans le binaire. "auto" suit `platform::system_languages` ; une langue inconnue ou non affichable donne l'anglais.
+- Web : rien n'est embarqué ; `cargo xtask web` et `site` copient les fichiers dans `game/lang/`, mis en cache par le service worker.
+- Ordre de choix sur le web (`web/src/lib/play/language.ts`) : réglage du jeu s'il n'est pas "auto", sinon `localStorage["sandfight-language"]`, sinon la langue de l'adresse (`/ru/play` ; `/play` ne compte pas), sinon `navigator.languages` ; une langue non affichable donne l'anglais.
+- La page pose `window.sandfightLanguage = { code, system, text }` ; le jeu la lit à chaque image (`sf_language_take`) et n'installe une langue qu'une fois par exécution. `system` est le choix "auto" de la page, affiché dans le réglage.
+- La page lance le jeu au bout de 3 s au plus : un fichier en retard est installé à son arrivée, un fichier introuvable laisse le français.
+- Au changement de réglage, le jeu demande le fichier par `sf_language_request` ; seule la réponse à la dernière demande est posée.
 - Ajouter une langue : écrire son fichier avec les mêmes clés que `en.lang`, l'ajouter à `embedded` (`catalog.rs`), et pour une langue neuve à `Lang` et `languages.txt`.
 - La police ne couvre que le latin et le cyrillique : une autre écriture reste hors de `Lang::drawable`.
 - Contrôles : `every_catalog_has_the_same_keys`, `every_translation_can_be_drawn` et les audits de largeur de `fit_audit.rs`, joués pour chaque langue affichable.
