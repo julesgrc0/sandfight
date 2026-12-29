@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use sf_assets::skin::{Canopy, Headgear, Outfit, Visor};
-use sf_assets::{Team, chat_data};
+use sf_assets::{FONT_CHARS, Team, chat_data};
 use sf_game::tutorial::{Defeat, LESSONS, Mission, Tip};
 use sf_game::{AimGuide, MapSize, TerrainMode, WeaponCategory, WeaponKind};
 use sf_lang::{Lang, set, tr};
@@ -442,6 +442,24 @@ fn an_addressed_line_is_read_in_the_current_language() {
 #[test]
 fn player_errors_are_in_the_catalogue() {
     assert_translated(PLAYER_ERRORS);
+}
+
+#[test]
+fn every_translation_can_be_drawn() {
+    let translations = Lang::ALL
+        .into_iter()
+        .filter(|&lang| lang.drawable() && lang != Lang::Fr);
+    for lang in translations {
+        set(lang);
+        assert_ne!(tr("Jouer"), "Jouer", "{lang:?}");
+        let unknown: BTreeSet<char> = keys()
+            .into_iter()
+            .flat_map(|key| tr(key).chars())
+            .filter(|&letter| !FONT_CHARS.contains(letter))
+            .collect();
+        assert!(unknown.is_empty(), "{lang:?} {unknown:?}");
+    }
+    set(Lang::Fr);
 }
 
 #[test]
