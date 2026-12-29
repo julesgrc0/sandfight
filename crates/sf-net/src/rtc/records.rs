@@ -72,10 +72,11 @@ pub fn parse_record(bytes: &[u8]) -> Option<WebRecord> {
     let handle = read_u32(bytes, 4) as i32;
     let value = read_u32(bytes, 8) as i32;
     let length = read_u32(bytes, 12) as usize;
-    if bytes.len() != HEADER_LEN + length + 1 {
+    let payload_end = HEADER_LEN.checked_add(length)?;
+    if payload_end.checked_add(1)? != bytes.len() {
         return None;
     }
-    let payload = &bytes[HEADER_LEN..HEADER_LEN + length];
+    let payload = &bytes[HEADER_LEN..payload_end];
     let text = || String::from_utf8_lossy(payload).into_owned();
     let record = match kind {
         1 => WebRecord::WsOpen { ws: handle },
@@ -504,5 +505,14 @@ mod tests {
             ),
             Some(BackendEvent::SocketText("[]".to_owned()))
         );
+    }
+
+    #[test]
+    fn a_length_that_overflows_the_record_is_refused() {
+        for length in [u32::MAX, u32::MAX - 16, u32::MAX - 17, i32::MAX as u32] {
+            let mut bytes = record(2, 1, 1, b"abc");
+            bytes[12..16].copy_from_slice(&length.to_le_bytes());
+            assert_eq!(parse_record(&bytes), None);
+        }
     }
 }
