@@ -822,14 +822,16 @@ La radio peut perdre et désordonner des trames. `NearbyTransport` reconstruit l
 
 | Trame | Rôle |
 |---|---|
-| `Knock`, `Open`, `Refuse` | l'invité frappe toutes les 500 ms jusqu'à la réponse ; chacun annonce version et taille utile ; une autre version est refusée |
+| `Knock`, `Open`, `Refuse` | l'invité frappe toutes les 500 ms jusqu'à la réponse ; `Knock` et `Open` annoncent version et taille utile et sont complétées par des zéros jusqu'à cette taille ; une autre version est refusée |
 | `Data` | morceau de la voie fiable : rang sur 16 bits et accusé |
 | `Ack` | rang attendu et masque des 32 suivants déjà reçus |
 | `Fast` | fragment de la voie rapide : ni accusé ni renvoi, seul le message le plus récent est reconstitué |
 | `Bye` | départ |
 
+- Taille des trames : celle qu'annonce une radio n'est qu'un essai, car chaque sens peut perdre ou tronquer une trame plus longue. L'invité frappe deux fois à la taille annoncée, puis descend à 244, 182, 100 et 20 octets (deux fois chacune) et reste à la dernière. Une `Knock` ou une `Open` dont la longueur diffère de la taille annoncée est ignorée. L'hôte répond `Open` à la plus petite taille reçue ; l'invité retient le minimum de sa taille courante et de celle d'`Open`.
+- Confirmation : l'invité envoie un `Ack` dès l'`Open`. L'hôte ne l'annonce connecté qu'à sa première trame `Ack`, `Data` ou `Fast`, sans quoi la voie fiable pourrait renvoyer sans fin des trames trop longues. Une `Knock` tardive reçoit encore `Open` sans rien changer.
 - Voie fiable : messages précédés de leur longueur (8 Mio au plus), 16 morceaux en vol, renvoi après 300 ms puis délai doublé jusqu'à 2 s, renvoi immédiat d'un trou quand trois morceaux plus loin sont accusés.
-- Un accusé part sous 20 ms, un signe de vie après 1 s sans envoi. Un pair muet 10 s est retiré ; l'invité abandonne après 15 s sans réponse.
+- Un accusé part sous 20 ms, un signe de vie après 1 s sans envoi. Un pair muet 10 s est retiré ; l'invité abandonne après 20 s sans réponse.
 - Une trame illisible ou tronquée est ignorée.
 
 ### Radios

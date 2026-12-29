@@ -75,12 +75,13 @@ impl Frame {
 
     pub(crate) fn decode(frame: &[u8]) -> Option<Frame> {
         let (&tag, body) = frame.split_first()?;
+        let fills = |low, high| usize::from(u16::from_le_bytes([low, high])) == frame.len();
         match (tag, body) {
-            (KNOCK, &[version, low, high, ..]) => Some(Frame::Knock {
+            (KNOCK, &[version, low, high, ..]) if fills(low, high) => Some(Frame::Knock {
                 version,
                 room: u16::from_le_bytes([low, high]),
             }),
-            (OPEN, &[version, low, high, ..]) => Some(Frame::Open {
+            (OPEN, &[version, low, high, ..]) if fills(low, high) => Some(Frame::Open {
                 version,
                 room: u16::from_le_bytes([low, high]),
             }),
@@ -108,7 +109,9 @@ impl Frame {
 
 fn greeting(tag: u8, version: u8, room: u16) -> Vec<u8> {
     let [low, high] = room.to_le_bytes();
-    vec![tag, version, low, high]
+    let mut frame = vec![tag, version, low, high];
+    frame.resize(frame.len().max(usize::from(room)), 0);
+    frame
 }
 
 #[cfg(test)]
@@ -169,7 +172,32 @@ mod tests {
         assert_eq!(Frame::decode(&[4, 0, 0, 2, 2]), None);
     }
 
+    #[test]
+    fn a_greeting_cut_or_stretched_is_ignored() {
+        let mut bytes = samples()[1].encode();
+        assert_eq!(bytes.len(), 512);
+        assert_eq!(Frame::decode(&bytes[..511]), None);
+        bytes.push(0);
+        assert_eq!(Frame::decode(&bytes), None);
+    }
+
     proptest! {
+        #[test]
+        fn a_greeting_is_padded_to_the_size_it_announces(
+            version in any::<u8>(),
+            room in 4..600u16,
+            opening in any::<bool>(),
+        ) {
+            let frame = if opening {
+                Frame::Open { version, room }
+            } else {
+                Frame::Knock { version, room }
+            };
+            let bytes = frame.encode();
+            prop_assert_eq!(bytes.len(), usize::from(room));
+            prop_assert_eq!(Frame::decode(&bytes), Some(frame));
+        }
+
         #[test]
         fn decoding_any_bytes_never_panics(bytes in proptest::collection::vec(any::<u8>(), 0..600)) {
             if let Some(frame) = Frame::decode(&bytes) {

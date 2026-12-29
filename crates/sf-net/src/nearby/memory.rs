@@ -53,6 +53,8 @@ struct World {
     latency: u64,
     jitter: u64,
     room: usize,
+    limits: Option<(usize, usize)>,
+    cut: bool,
     nodes: Vec<Node>,
     links: Vec<Link>,
     queue: BTreeMap<(u64, u64), Action>,
@@ -262,13 +264,21 @@ impl World {
         }
     }
 
-    fn send(&mut self, node: usize, id: LinkId, frame: Vec<u8>) {
+    fn send(&mut self, node: usize, id: LinkId, mut frame: Vec<u8>) {
         let Some((link, side)) = self.find(node, id) else {
             return;
         };
         let lost = self.random.next_u64() % 100 < self.loss;
-        if lost || self.links[link].cut || frame.len() > self.room {
+        if lost || self.links[link].cut {
             return;
+        }
+        let (up, down) = self.limits.unwrap_or((self.room, self.room));
+        let limit = if side == GUEST_SIDE { up } else { down };
+        if frame.len() > limit {
+            if !self.cut {
+                return;
+            }
+            frame.truncate(limit);
         }
         let other = 1 - side;
         let event = RadioEvent::Frame {
@@ -310,6 +320,8 @@ impl MemoryRadios {
                 latency: 0,
                 jitter: 0,
                 room: DEFAULT_ROOM,
+                limits: None,
+                cut: false,
                 nodes: Vec::new(),
                 links: Vec::new(),
                 queue: BTreeMap::new(),
@@ -342,6 +354,12 @@ impl MemoryRadios {
 
     pub fn set_room(&self, room: usize) {
         self.world.borrow_mut().room = room;
+    }
+
+    pub fn set_limits(&self, up: usize, down: usize, cut: bool) {
+        let mut world = self.world.borrow_mut();
+        world.limits = Some((up, down));
+        world.cut = cut;
     }
 
     pub fn advance(&self, ms: u32) {

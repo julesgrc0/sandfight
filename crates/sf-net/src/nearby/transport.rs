@@ -6,12 +6,14 @@ use crate::transport::{HOST, PeerId, Transport, TransportEvent};
 
 const GUEST_LINK: LinkId = 1;
 const KNOCK_EVERY_MS: u64 = 500;
-const CONNECT_PATIENCE_MS: u64 = 15_000;
+const CONNECT_PATIENCE_MS: u64 = 20_000;
 const SILENCE_MS: u64 = 10_000;
 const KEEP_ALIVE_MS: u64 = 1_000;
 const ACK_DELAY_MS: u64 = 20;
 const MIN_ROOM: usize = 20;
 const MAX_ROOM: usize = 512;
+const SMALLER_ROOMS: [usize; 4] = [244, 182, 100, MIN_ROOM];
+const KNOCKS_PER_ROOM: u32 = 2;
 
 const WRONG_VERSION: &str = "Version différente";
 const ROOM_FULL: &str = "Salon plein";
@@ -22,10 +24,18 @@ fn bounded(room: usize) -> usize {
     room.clamp(MIN_ROOM, MAX_ROOM)
 }
 
+fn smaller(room: usize) -> usize {
+    SMALLER_ROOMS
+        .into_iter()
+        .find(|&next| next < room)
+        .unwrap_or(room)
+}
+
 struct Channel {
     link: LinkId,
     peer: Option<PeerId>,
     room: usize,
+    greeted: bool,
     heard_ms: u64,
     sent_ms: u64,
     ack_due: Option<u64>,
@@ -41,6 +51,7 @@ impl Channel {
             link,
             peer: None,
             room: bounded(room),
+            greeted: false,
             heard_ms: now,
             sent_ms: now,
             ack_due: None,
@@ -59,6 +70,13 @@ impl Channel {
         });
     }
 
+    fn acknowledgment(&self) -> Frame {
+        Frame::Ack {
+            ack: self.receiver.ack(),
+            received: self.receiver.received(),
+        }
+    }
+
     fn flush<R: Radio>(&mut self, radio: &mut R, now: u64) {
         if self.peer.is_none() {
             return;
@@ -74,10 +92,7 @@ impl Channel {
         }
         let owed = self.ack_due.is_some_and(|due| due <= now);
         if owed || now.saturating_sub(self.sent_ms) >= KEEP_ALIVE_MS {
-            let frame = Frame::Ack {
-                ack: self.receiver.ack(),
-                received: self.receiver.received(),
-            };
+            let frame = self.acknowledgment();
             self.emit(radio, &frame, now);
             self.ack_due = None;
         }
@@ -93,6 +108,7 @@ enum Side {
     Guest {
         joined_ms: u64,
         knock_ms: Option<u64>,
+        knocks: u32,
         over: bool,
     },
 }
@@ -129,6 +145,7 @@ impl<R: Radio> NearbyTransport<R> {
             Side::Guest {
                 joined_ms,
                 knock_ms: None,
+                knocks: 0,
                 over: false,
             },
         )
@@ -242,22 +259,44 @@ impl<R: Radio> NearbyTransport<R> {
         }
     }
 
+    fn confirm(&mut self, index: usize) {
+        let channel = &mut self.channels[index];
+        let Side::Host { last_peer, .. } = &mut self.side else {
+            return;
+        };
+        if channel.peer.is_some() || !channel.greeted {
+            return;
+        }
+        let Some(peer) = last_peer.checked_add(1) else {
+            return;
+        };
+        *last_peer = peer;
+        channel.peer = Some(peer);
+        self.events.push(TransportEvent::Connected(peer));
+    }
+
     fn receive(&mut self, index: usize, frame: Frame, now: u64) {
+        if matches!(
+            frame,
+            Frame::Data { .. } | Frame::Ack { .. } | Frame::Fast { .. }
+        ) {
+            self.confirm(index);
+        }
         let channel = &mut self.channels[index];
         channel.heard_ms = now;
         match (frame, &mut self.side) {
             (Frame::Knock { version, .. }, Side::Host { .. }) if version != NEARBY_VERSION => {
                 channel.emit(&mut self.radio, &Frame::Refuse, now);
             }
-            (Frame::Knock { room, .. }, Side::Host { last_peer, .. }) => {
+            (Frame::Knock { room, .. }, Side::Host { .. }) => {
                 if channel.peer.is_none() {
-                    let Some(peer) = last_peer.checked_add(1) else {
-                        return;
+                    let announced = bounded(usize::from(room));
+                    channel.room = if channel.greeted {
+                        channel.room.min(announced)
+                    } else {
+                        announced
                     };
-                    *last_peer = peer;
-                    channel.peer = Some(peer);
-                    channel.room = bounded(usize::from(room));
-                    self.events.push(TransportEvent::Connected(peer));
+                    channel.greeted = true;
                 }
                 let open = Frame::Open {
                     version: NEARBY_VERSION,
@@ -272,6 +311,8 @@ impl<R: Radio> NearbyTransport<R> {
                 channel.room = channel.room.min(bounded(usize::from(room)));
                 channel.peer = Some(HOST);
                 self.events.push(TransportEvent::Connected(HOST));
+                let confirmation = channel.acknowledgment();
+                channel.emit(&mut self.radio, &confirmation, now);
             }
             (Frame::Refuse, Side::Guest { .. }) if channel.peer.is_none() => {
                 self.give_up(WRONG_VERSION);
@@ -340,10 +381,16 @@ impl<R: Radio> NearbyTransport<R> {
                 continue;
             }
             if waiting
-                && let Side::Guest { knock_ms, .. } = &mut self.side
+                && let Side::Guest {
+                    knock_ms, knocks, ..
+                } = &mut self.side
                 && knock_ms.is_none_or(|at| now.saturating_sub(at) >= KNOCK_EVERY_MS)
             {
                 *knock_ms = Some(now);
+                if *knocks > 0 && knocks.is_multiple_of(KNOCKS_PER_ROOM) {
+                    channel.room = smaller(channel.room);
+                }
+                *knocks += 1;
                 let knock = Frame::Knock {
                     version: NEARBY_VERSION,
                     room: channel.room as u16,
@@ -600,6 +647,209 @@ mod tests {
         reliable_both_ways(182);
     }
 
+    fn rooms(table: &Table) -> (usize, usize) {
+        (
+            table.host.channels[0].room,
+            table.guests[0].channels[0].room,
+        )
+    }
+
+    fn carries_both_ways(table: &mut Table) {
+        table.seen.iter_mut().for_each(Vec::clear);
+        let down: Vec<u8> = (0..20 * 1024u32).map(|at| at as u8).collect();
+        let up: Vec<u8> = down.iter().rev().copied().collect();
+        table.host.send(1, &down);
+        table.guests[0].send(HOST, &up);
+        for _ in 0..20_000 {
+            table.step();
+            if !table.messages(0).is_empty() && !table.messages(1).is_empty() {
+                break;
+            }
+        }
+        assert_eq!(table.messages(1), [&down[..]]);
+        assert_eq!(table.messages(0), [&up[..]]);
+    }
+
+    fn joins_through_limits(up: usize, down: usize, expected: usize) {
+        for cut in [false, true] {
+            let radios = MemoryRadios::new(3);
+            radios.set_room(512);
+            radios.set_limits(up, down, cut);
+            let mut table = Table::new(radios);
+            table.join();
+            table.run(6000);
+            assert_eq!(table.seen[0], [TransportEvent::Connected(1)], "{cut}");
+            assert_eq!(table.seen[1], [TransportEvent::Connected(HOST)], "{cut}");
+            assert_eq!(rooms(&table), (expected, expected), "{cut}");
+            carries_both_ways(&mut table);
+            table.seen.iter_mut().for_each(Vec::clear);
+            table.host.send_fast(1, &[7; 1000]);
+            table.guests[0].send_fast(HOST, &[8; 1000]);
+            table.run(200);
+            assert_eq!(table.messages(1), [&[7; 1000][..]], "{cut}");
+            assert_eq!(table.messages(0), [&[8; 1000][..]], "{cut}");
+        }
+    }
+
+    #[test]
+    fn the_whole_announced_size_is_kept_when_it_passes() {
+        joins_through_limits(512, 512, 512);
+    }
+
+    #[test]
+    fn a_short_way_up_shrinks_the_frames() {
+        joins_through_limits(182, 512, 182);
+    }
+
+    #[test]
+    fn a_short_way_down_shrinks_the_frames() {
+        joins_through_limits(512, 182, 182);
+    }
+
+    #[test]
+    fn the_smallest_frames_still_connect() {
+        joins_through_limits(20, 20, 20);
+    }
+
+    #[test]
+    fn the_size_is_found_through_a_lossy_link() {
+        for seed in 0..20 {
+            for cut in [false, true] {
+                let radios = MemoryRadios::new(seed);
+                radios.set_room(512);
+                radios.set_limits(182, 182, cut);
+                radios.set_loss(20);
+                let mut table = Table::new(radios);
+                table.join();
+                table.run(15_000);
+                assert_eq!(table.seen[0], [TransportEvent::Connected(1)], "{seed}");
+                assert_eq!(table.seen[1], [TransportEvent::Connected(HOST)], "{seed}");
+                let (host, guest) = rooms(&table);
+                assert!(host <= 182 && guest <= host, "{seed}: {host} {guest}");
+                if seed == 0 {
+                    carries_both_ways(&mut table);
+                }
+            }
+        }
+    }
+
+    fn raw_guest(table: &mut Table) -> MemoryRadio {
+        let mut raw = table.radios.radio("brut");
+        raw.execute(RadioCommand::Connect {
+            link: 1,
+            place: "hôte".to_string(),
+        });
+        table.run(100);
+        raw
+    }
+
+    fn says(table: &mut Table, raw: &mut MemoryRadio, frame: Frame) -> Vec<Frame> {
+        raw.execute(RadioCommand::Send {
+            link: 1,
+            frame: frame.encode(),
+        });
+        table.run(100);
+        answer_frames(raw)
+            .iter()
+            .filter_map(|(_, bytes)| Frame::decode(bytes))
+            .collect()
+    }
+
+    fn knock(room: u16) -> Frame {
+        Frame::Knock {
+            version: NEARBY_VERSION,
+            room,
+        }
+    }
+
+    fn open(room: u16) -> Frame {
+        Frame::Open {
+            version: NEARBY_VERSION,
+            room,
+        }
+    }
+
+    const NOTHING_YET: Frame = Frame::Ack {
+        ack: 0,
+        received: 0,
+    };
+
+    #[test]
+    fn a_guest_that_never_confirms_is_never_announced_and_fades_away() {
+        let mut table = Table::new(MemoryRadios::new(1));
+        let mut raw = raw_guest(&mut table);
+        assert_eq!(says(&mut table, &mut raw, knock(182)), [open(182)]);
+        table.run(9000);
+        assert!(table.seen[0].is_empty());
+        assert!(table.host.peers().is_empty());
+        assert_eq!(table.host.channels.len(), 1);
+        table.run(1000);
+        assert!(table.host.channels.is_empty());
+        assert!(table.seen[0].is_empty());
+    }
+
+    #[test]
+    fn an_unconfirmed_guest_keeps_the_smallest_size_it_knocked_with() {
+        let mut table = Table::new(MemoryRadios::new(1));
+        let mut raw = raw_guest(&mut table);
+        assert_eq!(says(&mut table, &mut raw, knock(182)), [open(182)]);
+        assert_eq!(says(&mut table, &mut raw, knock(100)), [open(100)]);
+        assert_eq!(says(&mut table, &mut raw, knock(182)), [open(100)]);
+        assert!(table.seen[0].is_empty());
+    }
+
+    #[test]
+    fn a_late_knock_changes_nothing_but_is_answered() {
+        let mut table = Table::new(MemoryRadios::new(1));
+        let mut raw = raw_guest(&mut table);
+        says(&mut table, &mut raw, knock(182));
+        says(&mut table, &mut raw, NOTHING_YET);
+        assert_eq!(table.seen[0], [TransportEvent::Connected(1)]);
+        assert!(says(&mut table, &mut raw, knock(100)).contains(&open(182)));
+        assert_eq!(table.seen[0], [TransportEvent::Connected(1)]);
+        assert_eq!(table.host.peers(), [1]);
+        assert_eq!(table.host.channels[0].room, 182);
+    }
+
+    #[test]
+    fn a_first_data_or_fast_frame_confirms_and_is_delivered() {
+        let frames = [
+            Frame::Data {
+                seq: 0,
+                ack: 0,
+                bytes: vec![1, 0, 0, 0, 9],
+            },
+            Frame::Fast {
+                id: 0,
+                index: 0,
+                count: 1,
+                bytes: vec![9],
+            },
+        ];
+        for frame in frames {
+            let mut table = Table::new(MemoryRadios::new(1));
+            let mut raw = raw_guest(&mut table);
+            says(&mut table, &mut raw, knock(182));
+            says(&mut table, &mut raw, frame);
+            assert_eq!(
+                table.seen[0],
+                [
+                    TransportEvent::Connected(1),
+                    TransportEvent::Message(1, vec![9])
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn frames_without_a_knock_confirm_nothing() {
+        let mut table = Table::new(MemoryRadios::new(1));
+        let mut raw = raw_guest(&mut table);
+        says(&mut table, &mut raw, NOTHING_YET);
+        assert!(table.seen[0].is_empty());
+        assert!(table.host.peers().is_empty());
+    }
+
     #[test]
     fn a_fast_message_of_a_thousand_bytes_arrives_before_the_reliable_one() {
         let mut table = Table::with_guests(1);
@@ -754,23 +1004,23 @@ mod tests {
     }
 
     #[test]
-    fn an_unanswered_knock_gives_up_after_fifteen_seconds() {
+    fn an_unanswered_knock_gives_up_after_twenty_seconds() {
         let radios = MemoryRadios::new(1);
         let mut raw = radios.radio("hôte");
         raw.execute(RadioCommand::Host { card: Vec::new() });
         let mut guest = NearbyTransport::join(radios.radio("invité"), "hôte");
         let mut events = Vec::new();
         let mut knocks = 0;
-        for step in 0..1000 {
+        for step in 0..1300 {
             radios.advance(16);
             guest.poll(&mut events);
             knocks += answer_frames(&mut raw)
                 .iter()
                 .filter(|(_, frame)| matches!(Frame::decode(frame), Some(Frame::Knock { .. })))
                 .count();
-            assert_eq!(events.is_empty(), (step + 1) * 16 < 15_000, "{step}");
+            assert_eq!(events.is_empty(), (step + 1) * 16 < 20_000, "{step}");
         }
-        assert_eq!(knocks, 30);
+        assert_eq!(knocks, 40);
         assert_eq!(
             events,
             [TransportEvent::Failed(
