@@ -23,6 +23,11 @@ mod web;
 
 use cli::Command;
 
+#[cfg(test)]
+fn test_dir(label: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("{label}-{}", std::process::id()))
+}
+
 fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match cli::parse(&args)? {

@@ -359,7 +359,7 @@ mod tests {
     }
 
     fn pair(name: &str) -> (PathBuf, PathBuf, PathBuf) {
-        let root = std::env::temp_dir().join(format!("sf-clone-{name}-{}", std::process::id()));
+        let root = crate::test_dir(&format!("sf-clone-{name}"));
         let _ = fs::remove_dir_all(&root);
         let (source, destination) = (root.join("source"), root.join("destination"));
         fs::create_dir_all(&source).unwrap();

@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn lines_arrive_while_the_process_still_runs() {
-        let file = std::env::temp_dir().join(format!("xtask-lines-{}", std::process::id()));
+        let file = crate::test_dir("xtask-lines");
         let _ = fs::remove_file(&file);
         let script = format!(
             "echo un; for i in $(seq 500); do [ -f {0} ] && break; sleep 0.01; done; [ -f {0} ] && echo vu",
@@ -438,7 +438,7 @@ mod tests {
     #[test]
     #[cfg(target_os = "linux")]
     fn cancelling_also_kills_the_grandchild() {
-        let file = std::env::temp_dir().join(format!("xtask-children-{}", std::process::id()));
+        let file = crate::test_dir("xtask-children");
         let _ = fs::remove_file(&file);
         let cancel = Cancel::new();
         let script = format!("sleep 30 & echo $! > {}; wait", file.display());
@@ -474,7 +474,7 @@ mod windows_tests {
 
     #[test]
     fn cancelling_also_kills_the_grandchild() {
-        let folder = std::env::temp_dir().join(format!("xtask-children-{}", std::process::id()));
+        let folder = crate::test_dir("xtask-children");
         fs::create_dir_all(&folder).unwrap();
         fs::write(
             folder.join("parent.cmd"),

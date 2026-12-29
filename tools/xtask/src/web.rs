@@ -4,7 +4,7 @@ use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 
-use crate::run::{PACKAGE_VARIABLES, cargo, run_step, workspace_root};
+use crate::run::{PACKAGE_VARIABLES, cargo, responds, run_step, workspace_root};
 use crate::{budget, shipped};
 
 pub const WEB_TARGET: &str = "wasm32-unknown-emscripten";
@@ -56,11 +56,7 @@ pub enum Emsdk {
 }
 
 pub fn find_emsdk() -> Result<Emsdk> {
-    let emcc_ready = Command::new("emcc")
-        .arg("--version")
-        .output()
-        .is_ok_and(|out| out.status.success());
-    if emcc_ready {
+    if responds("emcc", "--version") {
         return Ok(Emsdk::OnPath);
     }
     let emsdk = std::env::var_os("EMSDK")

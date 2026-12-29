@@ -471,8 +471,7 @@ mod tests {
 
     impl Fake {
         fn new(name: &str, source: &str) -> Fake {
-            let root =
-                std::env::temp_dir().join(format!("xtask-binary-{name}-{}", std::process::id()));
+            let root = crate::test_dir(&format!("xtask-binary-{name}"));
             let fake = Fake(root);
             fake.write("target/binary", "one");
             fake.write("src/lib.rs", source);

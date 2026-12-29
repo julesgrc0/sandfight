@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn the_survey_skips_build_folders() {
-        let root = std::env::temp_dir().join(format!("sf-watch-{}", std::process::id()));
+        let root = crate::test_dir("sf-watch");
         let _ = fs::remove_dir_all(&root);
         for file in [
             "crates/a/src/x.rs",

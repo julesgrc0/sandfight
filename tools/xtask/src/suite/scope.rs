@@ -95,7 +95,7 @@ mod tests {
 
     #[test]
     fn built_folders_are_skipped_and_xtask_also_reads_the_workspace() {
-        let root = std::env::temp_dir().join(format!("xtask-scope-{}", std::process::id()));
+        let root = crate::test_dir("xtask-scope");
         let _ = fs::remove_dir_all(&root);
         for path in [
             "Cargo.toml",

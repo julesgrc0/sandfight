@@ -488,7 +488,7 @@ mod tests {
     fn a_test_that_never_ends_is_stopped_and_named() {
         use std::os::unix::fs::PermissionsExt;
 
-        let folder = std::env::temp_dir().join(format!("xtask-endless-{}", std::process::id()));
+        let folder = crate::test_dir("xtask-endless");
         std::fs::create_dir_all(&folder).unwrap();
         let executable = folder.join("endless");
         let script = r#"#!/bin/sh

@@ -7,7 +7,7 @@ use std::thread;
 use anyhow::{Context, Result, bail};
 
 use crate::budget;
-use crate::run::{cargo, run_step, workspace_root};
+use crate::run::{cargo, responds, run_step, workspace_root};
 use crate::web::{self, CLEARED_VARS};
 
 const TOLERANCE_PERCENT: u64 = 2;
@@ -148,11 +148,7 @@ fn build_command() -> Command {
 }
 
 fn require_valgrind() -> Result<()> {
-    let available = Command::new("valgrind")
-        .arg("--version")
-        .output()
-        .is_ok_and(|output| output.status.success());
-    if !available {
+    if !responds("valgrind", "--version") {
         bail!(
             "valgrind est introuvable : installez-le (sudo apt-get install valgrind, Linux seulement) pour compter les instructions"
         );
