@@ -172,7 +172,7 @@
 
 		const unsplit = splitLiftedTouches(canvas);
 		const unhold = releaseLostButtons(canvas, window);
-		const audio = trackAudioContexts(window);
+		const audio = trackAudioContexts(window, window);
 		window.sandfightQuit = quit;
 		const text = createTextBridge({
 			canvas,
