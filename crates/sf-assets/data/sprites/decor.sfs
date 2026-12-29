@@ -204,15 +204,19 @@ sprite decor_rails 8 2 1
 mmmmmmmm
 .qq..qq.
 
-sprite decor_skull 5 4 2
-.kkk.
-kBBCk
-BkBkC
-kCkDk
-.....
-.kkk.
-kBBCk
-BkCDk
+sprite decor_skull 7 6 2
+.kkkkk.
+kwBBBCk
+kBkBkCk
+kBkBkCk
+.kBBCk.
+.kCkCk.
+.......
+.kkkkk.
+kwBBBCk
+kBBBkCk
+kCCBBkk
+.kkkkk.
 
 sprite decor_ribs 9 5 1
 .BB.BC.CC
@@ -221,34 +225,36 @@ B..B..C..
 .B..C..D.
 kDDDDDDDk
 
-sprite decor_pickaxe 7 8 2
-.....kk
-....kpk
-....kqk
-...kpk.
-...kqk.
-.kkpkk.
-kmmnnnk
-ko..kok
-.......
-.......
-.......
-.......
-km.....
-.kmkkkk
-.knppqk
-kokkkk.
+sprite decor_pickaxe 9 9 2
+..kkkkk..
+.kmnnnok.
+kmkkpkkok
+kk.kqk.kk
+...kpk...
+...kqk...
+...kpk...
+...kqk...
+...kkk...
+.........
+.........
+.........
+.........
+.........
+.kk......
+kmkkkkkkk
+knpqpqpqk
+kokkkkkkk
 
-sprite decor_shovel 4 9 1
-kkkk
-kpqk
-.pq.
-.pq.
-.pq.
-kkkk
-kmnk
-kmnk
-knok
+sprite decor_shovel 5 9 1
+.kkk.
+.kpk.
+..q..
+..p..
+..q..
+.kkk.
+kmmnk
+kmnok
+.kkk.
 
 sprite decor_barrel 6 7 2
 .kkkk.
@@ -267,11 +273,11 @@ knnook
 .kkkk.
 
 sprite decor_crate 7 6 1
-.....kk
-....kpk
-kk.kpkk
-kqkpkqk
-kppppqk
+kk...kk
+kpk.kqk
+kppkpqk
+kqqqqqk
+kpppppk
 kkkkkkk
 
 sprite decor_urn 5 6 2
@@ -288,10 +294,11 @@ kcrrk
 .krtk
 .kkk.
 
-sprite decor_helmet 5 3 1
-.kkk.
-kmnyk
-kkkkk
+sprite decor_helmet 7 4 1
+..kkk..
+.kyyzkk
+kyyyzkw
+kkkkkkk
 
 sprite decor_campfire 7 3 1
 .q...q.
