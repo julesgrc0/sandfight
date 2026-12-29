@@ -4,6 +4,8 @@ use sf_core::{Fx, IRect};
 
 const FORMAT_VERSION: u8 = 1;
 const MAX_DIMENSION: i32 = 4096;
+const SNAPSHOT_HEADER_BYTES: usize = 25;
+const CELLS_PER_BYTE: usize = 4;
 const VARINT_PAYLOAD_BITS: u32 = 7;
 const VARINT_CONTINUE: u8 = 0x80;
 const VARINT_MAX_SHIFT: u32 = 28;
@@ -101,24 +103,19 @@ fn write_varint(out: &mut Vec<u8>, mut value: u32) {
 
 fn write_runs<T: Copy + PartialEq>(
     out: &mut Vec<u8>,
-    items: impl Iterator<Item = T>,
+    items: &[T],
     write_item: impl Fn(&mut Vec<u8>, T),
 ) {
-    let mut run: Option<(T, u32)> = None;
-    for item in items {
-        run = match run {
-            Some((current, length)) if current == item => Some((current, length + 1)),
-            Some((current, length)) => {
-                write_varint(out, length);
-                write_item(out, current);
-                Some((item, 1))
-            }
-            None => Some((item, 1)),
-        };
-    }
-    if let Some((current, length)) = run {
-        write_varint(out, length);
-        write_item(out, current);
+    let mut start = 0;
+    while start < items.len() {
+        let item = items[start];
+        let length = items[start..]
+            .iter()
+            .take_while(|other| **other == item)
+            .count();
+        write_varint(out, length as u32);
+        write_item(out, item);
+        start += length;
     }
 }
 
@@ -187,8 +184,8 @@ impl World {
     pub fn encode_materials(&self, rect: IRect) -> Vec<u8> {
         let rect = rect.intersect(&self.bounds());
         let mut out = vec![FORMAT_VERSION];
-        let materials = rows_of(rect).map(|(x, y)| self.material(x, y));
-        write_runs(&mut out, materials, |out, mat| out.push(mat as u8));
+        let materials: Vec<Material> = rows_of(rect).map(|(x, y)| self.material(x, y)).collect();
+        write_runs(&mut out, &materials, |out, mat| out.push(mat as u8));
         out
     }
 
@@ -208,12 +205,13 @@ impl World {
     }
 
     pub fn snapshot(&self) -> Vec<u8> {
-        let mut out = vec![FORMAT_VERSION];
+        let mut out = Vec::with_capacity(SNAPSHOT_HEADER_BYTES + self.cells.len() / CELLS_PER_BYTE);
+        out.push(FORMAT_VERSION);
         out.extend_from_slice(&self.width().to_le_bytes());
         out.extend_from_slice(&self.height().to_le_bytes());
         out.extend_from_slice(&self.seed.to_le_bytes());
         out.extend_from_slice(&self.tick.to_le_bytes());
-        write_runs(&mut out, self.cells.iter().copied(), write_cell);
+        write_runs(&mut out, &self.cells, write_cell);
         write_varint(&mut out, self.particles.len() as u32);
         for particle in &self.particles {
             write_particle(&mut out, particle);
