@@ -36,9 +36,9 @@ install_emsdk() {
 		echo "cloud.sh : emsdk : déjà installé"
 		return 0
 	fi
-	version=$(grep -o 'emsdk" install [0-9.]*' .github/workflows/ci.yml | head -n 1 | awk '{ print $NF }')
+	version=$(awk '/default:/ { gsub(/"/, "", $2); print $2; exit }' .github/actions/emsdk/action.yml)
 	if [[ -z $version ]]; then
-		echo "cloud.sh : emsdk : version introuvable dans .github/workflows/ci.yml"
+		echo "cloud.sh : emsdk : version introuvable dans .github/actions/emsdk/action.yml"
 		return 1
 	fi
 	step "emsdk" bash -c '

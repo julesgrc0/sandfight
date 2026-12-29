@@ -291,7 +291,7 @@ fn keyed(
     let mut scopes = Scopes::new(root);
     let proptest = proptest_setting(std::env::vars_os());
     for (number, (binary, listing)) in built.binaries.iter().zip(listings).enumerate() {
-        let own_crate = binary.directory == root.join("xtask");
+        let own_crate = binary.directory == root.join("tools/xtask");
         let mut fallback = None;
         let unit = unit_name(&binary.executable);
         for test in listing {

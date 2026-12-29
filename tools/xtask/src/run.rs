@@ -55,7 +55,13 @@ pub fn format_args(terminal: bool) -> Vec<&'static str> {
 fn enclosing_workspace(start: &Path) -> PathBuf {
     start
         .ancestors()
-        .find(|folder| folder.join("xtask").join("Cargo.toml").is_file())
+        .find(|folder| {
+            folder
+                .join("tools")
+                .join("xtask")
+                .join("Cargo.toml")
+                .is_file()
+        })
         .unwrap_or(start)
         .to_path_buf()
 }
@@ -185,16 +191,16 @@ mod tests {
         let slot = tree.join(".worktrees").join("slot-1");
         let sources = tree.join("crates").join("x").join("src");
         for folder in [
-            tree.join("xtask"),
-            slot.join("xtask"),
+            tree.join("tools").join("xtask"),
+            slot.join("tools").join("xtask"),
             slot.join("crates"),
             sources.clone(),
         ] {
             std::fs::create_dir_all(folder).unwrap();
         }
-        std::fs::write(tree.join("xtask").join("Cargo.toml"), "").unwrap();
-        std::fs::write(slot.join("xtask").join("Cargo.toml"), "").unwrap();
-        assert_eq!(enclosing_workspace(&tree.join("xtask")), tree);
+        std::fs::write(tree.join("tools").join("xtask").join("Cargo.toml"), "").unwrap();
+        std::fs::write(slot.join("tools").join("xtask").join("Cargo.toml"), "").unwrap();
+        assert_eq!(enclosing_workspace(&tree.join("tools").join("xtask")), tree);
         assert_eq!(enclosing_workspace(&sources), tree);
         assert_eq!(enclosing_workspace(&slot.join("crates")), slot);
         assert_eq!(enclosing_workspace(&slot), slot);

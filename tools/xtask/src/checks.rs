@@ -22,7 +22,7 @@ const SCHEMA: u32 = 1;
 const MEMO: &str = "contents.json";
 const MOST_SINGLE_FILES: usize = 24;
 const FORMAT_SETTINGS: [&str; 3] = ["rust-toolchain.toml", "rustfmt.toml", ".rustfmt.toml"];
-const RUST_FOLDERS: [&str; 2] = ["crates", "xtask"];
+const RUST_FOLDERS: [&str; 2] = ["crates", "tools"];
 
 #[derive(Default, Serialize, Deserialize)]
 pub struct Contents {
@@ -245,7 +245,7 @@ impl Checks<'_> {
             .tree
             .under("web")
             .chain(manifests)
-            .chain(self.tree.under("xtask/Cargo.toml"));
+            .chain(self.tree.under("tools/xtask/Cargo.toml"));
         let digests = self.digests(files)?;
         let bun = executable_stamp("bun", std::env::var_os("PATH").as_deref());
         Ok(hash_of((SCHEMA, "site", self.setting, bun, digests)))
@@ -367,7 +367,7 @@ mod tests {
     fn project(name: &str) -> Folder {
         let folder = Folder::new(name);
         folder.write("crates/a.rs", TIDY);
-        folder.write("xtask/main.rs", "mod absent;\n\nfn main() {}\n");
+        folder.write("tools/xtask/main.rs", "mod absent;\n\nfn main() {}\n");
         folder.write("web/src/app.css", "a");
         folder.write("crates/x/Cargo.toml", "");
         folder
@@ -384,7 +384,11 @@ mod tests {
         let red = with(&folder, |checks| checks.format(&Cancel::never())).unwrap();
         assert!(!red.green);
         assert!(red.report.contains("crates/a.rs :"), "{}", red.report);
-        assert!(!red.report.contains("xtask/main.rs"), "{}", red.report);
+        assert!(
+            !red.report.contains("tools/xtask/main.rs"),
+            "{}",
+            red.report
+        );
     }
 
     #[test]
