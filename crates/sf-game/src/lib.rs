@@ -17,6 +17,7 @@ pub mod brain;
 pub mod brain_graph;
 pub mod devtools;
 pub mod drill;
+pub mod duel;
 pub mod event;
 pub mod explosion;
 pub mod flyover;
@@ -88,4 +89,4 @@ pub use unit::{
 pub use vehicle::{Vehicle, VehicleKind, VehicleMotion};
 pub use walker::{Walker, clone_ticks};
 pub use weapon::{Aiming, Behavior, WeaponCategory, WeaponKind, WeaponSpec};
-pub use zones::{BuildCanvas, ZoneData, assemble_world, zone_rect};
+pub use zones::{BuildCanvas, ZoneData, assemble_world, bot_zone, bot_zone_data, zone_rect};

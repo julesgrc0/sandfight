@@ -1,53 +1,15 @@
 use crate::setup::{LocalSetup, MAX_SEATS, MIN_SEATS, Seat};
 use serde::{Deserialize, Serialize};
-use sf_core::{IRect, IVec2};
+use sf_core::IRect;
 use sf_game::launch::LaunchStep;
-use sf_game::mapgen::{generate_scene, smooth_profile};
+use sf_game::mapgen::generate_scene;
 use sf_game::stress::Script;
 use sf_game::{
-    Bot, BuildCanvas, Game, GameSettings, Personality, Phase, TerrainMode, TickInput, ZoneData,
-    assemble_world, zone_rect,
+    Bot, BuildCanvas, Game, Personality, Phase, TerrainMode, TickInput, ZoneData, assemble_world,
+    bot_zone_data,
 };
-use sf_sim::{Material, World};
 
 const TICKS_PER_SECOND: u32 = 60;
-const MIN_HEIGHT_PERCENT: i32 = 30;
-const MAX_HEIGHT_PERCENT: i32 = 60;
-const ROCK_PERCENT: i32 = 40;
-pub fn bot_zone(rect: IRect, map_height: i32, seed: u64) -> Vec<(IVec2, Material)> {
-    let lowest = map_height * MIN_HEIGHT_PERCENT / 100;
-    let highest = map_height * MAX_HEIGHT_PERCENT / 100;
-    let profile = smooth_profile(seed, rect.max_x - rect.min_x + 1, lowest, highest);
-    let mut cells = Vec::new();
-    for x in rect.min_x..=rect.max_x {
-        let height = profile[(x - rect.min_x) as usize];
-        let top = map_height - height;
-        let rock_top = map_height - height * ROCK_PERCENT / 100;
-        for y in top.max(rect.min_y)..=(map_height - 1).min(rect.max_y) {
-            let material = if y >= rock_top {
-                Material::Rock
-            } else {
-                Material::Dirt
-            };
-            cells.push((IVec2 { x, y }, material));
-        }
-    }
-    cells
-}
-
-fn bot_zone_data(settings: &GameSettings, count: usize, index: usize, seed: u64) -> ZoneData {
-    let settings = settings.sanitized();
-    let (width, height) = settings.map_size.dimensions();
-    let rect = zone_rect(width, height, count, index);
-    let mut world = World::new(width, height, seed);
-    for (position, material) in bot_zone(rect, height, seed) {
-        world.place(position.x, position.y, material);
-    }
-    ZoneData {
-        index: index as u8,
-        encoded: world.encode_materials(rect),
-    }
-}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KeptBuild {
@@ -370,6 +332,8 @@ mod tests {
     use sf_game::mapgen::generate;
     use sf_game::stress::{self, PLAYERS, Scenario, StressConfig, observe};
     use sf_game::{BotLevel, Buttons, Command, GameEvent, MapSize, WeaponKind};
+    use sf_game::{bot_zone, zone_rect};
+    use sf_sim::Material;
 
     fn setup(seats: Vec<Seat>) -> LocalSetup {
         let mut setup = LocalSetup::new();

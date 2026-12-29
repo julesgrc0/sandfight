@@ -14,6 +14,7 @@ mod brain;
 mod burial;
 mod cavern;
 mod common;
+mod duel;
 mod every_weapon;
 mod flyover;
 mod forfeit;
