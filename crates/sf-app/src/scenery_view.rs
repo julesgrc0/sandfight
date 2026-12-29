@@ -471,6 +471,26 @@ impl SceneryView {
 mod tests {
     use super::*;
 
+    #[test]
+    fn clear_pixels_of_decor_sprites_carry_no_color() {
+        let catalog = Catalog::load();
+        let decor = sprite_ids().filter(|id| id.name().starts_with("decor_"));
+        for id in decor {
+            for frame in 0..catalog.sprite(id).frames.len() {
+                for look in Look::ALL {
+                    let image = styled(&catalog, id, frame, Team::Red, look);
+                    let tinted = image
+                        .pixels
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .any(|pixel| pixel[3] == 0 && *pixel != [0; 4]);
+                    assert!(!tinted, "{} {frame} {}", id.name(), look.name());
+                }
+            }
+        }
+    }
+
     fn water() -> WaterColors {
         GameLook {
             season: Season::Printemps,

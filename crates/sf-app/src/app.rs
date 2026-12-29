@@ -4403,7 +4403,8 @@ impl App {
                             draw_ms = started.elapsed().as_secs_f32() * 1000.0;
                         }
                     }
-                    draw_bridge(&mut counted, &mapping, map_scene);
+                    let mut blended = mode.begin_blend_mode(BlendMode::BLEND_ALPHA_PREMULTIPLY);
+                    draw_bridge(&mut CountingDraw::new(&mut blended), &mapping, map_scene);
                 },
                 |mode, mapping| {
                     draw_stats::section(Category::Scenery);
@@ -4411,8 +4412,9 @@ impl App {
                     if let Some(row) = base_row {
                         scenery_view.draw_base(&mut counted, &mapping, row);
                     }
+                    let mut blended = mode.begin_blend_mode(BlendMode::BLEND_ALPHA_PREMULTIPLY);
                     draw_decor(
-                        &mut counted,
+                        &mut CountingDraw::new(&mut blended),
                         scenery_view,
                         &mapping,
                         map_scene,

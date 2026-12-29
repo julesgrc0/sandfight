@@ -5,10 +5,12 @@ use sf_game::{BridgeMaterial, DecorForm, DecorSprite, MapScene, Season, decor_lo
 use sf_sim::Material;
 
 const VIEW_MARGIN: i32 = 8;
-pub const DECOR_ALPHA: f32 = 0.55;
+pub const DECOR_ALPHA: f32 = 0.6;
 
-fn faded_alpha() -> u8 {
-    (DECOR_ALPHA * 255.0).round() as u8
+fn faded_tint(channels: [u8; 3]) -> Color {
+    let [red, green, blue] =
+        channels.map(|channel| (f32::from(channel) * DECOR_ALPHA).round() as u8);
+    Color::new(red, green, blue, (DECOR_ALPHA * 255.0).round() as u8)
 }
 
 fn leaning_place(at: Vector2, (width, height): (i32, i32), sink: i32) -> (Rectangle, Vector2) {
@@ -42,7 +44,6 @@ pub fn draw_bridge(d: &mut impl RaylibDraw, mapping: &SceneryMapping, scene: &Ma
         if outside {
             continue;
         }
-        let [red, green, blue] = bridge_rgb(part.material);
         let from = (
             mapping.column_px(part.x as f32, 1.0),
             mapping.row_px(part.y),
@@ -56,7 +57,7 @@ pub fn draw_bridge(d: &mut impl RaylibDraw, mapping: &SceneryMapping, scene: &Ma
             from.1,
             to.0 - from.0,
             to.1 - from.1,
-            Color::new(red, green, blue, faded_alpha()),
+            faded_tint(bridge_rgb(part.material)),
         );
     }
 }
@@ -145,7 +146,7 @@ pub fn draw_decor(
             mapping.column_px((sprite.x - image.width() / 2) as f32, 1.0) as f32,
             mapping.row_px(sprite.y - image.height()) as f32,
         );
-        let tint = Color::new(255, 255, 255, faded_alpha());
+        let tint = faded_tint([u8::MAX; 3]);
         if sprite.tilt == 0 {
             image.draw_scaled(d, at, 1.0, tint);
         } else {
@@ -160,6 +161,20 @@ pub fn draw_decor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn faded_tint_is_premultiplied() {
+        assert_eq!(faded_tint([255, 255, 255]), Color::new(153, 153, 153, 153));
+        assert_eq!(faded_tint([100, 50, 0]), Color::new(60, 30, 0, 153));
+    }
+
+    #[test]
+    fn faded_scenery_keeps_an_opaque_target_opaque() {
+        let source = faded_tint([255, 255, 255]).a;
+        let kept = u32::from(u8::MAX) * u32::from(u8::MAX - source);
+        let alpha = u32::from(source) + (kept + 127) / u32::from(u8::MAX);
+        assert_eq!(alpha, u32::from(u8::MAX));
+    }
 
     #[test]
     fn leaning_decor_pivots_on_its_base_and_sinks_one_cell() {
