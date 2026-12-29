@@ -3007,7 +3007,6 @@ dependencies = [
  "bytes",
  "crossbeam-channel",
  "futures-util",
- "log",
  "lz4_flex",
  "proptest",
  "serde",
