@@ -1,14 +1,5 @@
 use super::*;
 
-pub(super) struct TickFrame<'a> {
-    pub(super) clock: &'a FrameClock,
-    pub(super) ticks: u32,
-    pub(super) buttons: Buttons,
-    pub(super) ending: bool,
-    pub(super) graphics: GraphicsSettings,
-    pub(super) rewound: bool,
-}
-
 pub(super) struct TickResult {
     pub(super) ran: u32,
     pub(super) sim_seconds: f64,
@@ -27,11 +18,11 @@ impl App {
     pub(super) fn run_ticks(
         &mut self,
         run: &mut MatchRun,
-        frame: &TickFrame<'_>,
+        inputs: &FrameInputs,
     ) -> Option<TickResult> {
-        let (ticks, ending, graphics) = (frame.ticks, frame.ending, frame.graphics);
-        let rate = frame.clock.rate;
-        let mut rewound = frame.rewound;
+        let (ticks, ending, graphics) = (inputs.pace.ticks, inputs.plan.ending, inputs.graphics);
+        let rate = inputs.clock.rate;
+        let mut rewound = inputs.pace.rewound;
         let mut outcome = None;
         let mut sim_seconds = 0.0;
         let mut blasts: Vec<(f32, f32)> = Vec::new();
@@ -48,7 +39,7 @@ impl App {
             run.motion.capture(source.game()?);
             let started = self.rl.get_time();
             let mut given = TickInput {
-                buttons: run.controls.tick_buttons(frame.buttons),
+                buttons: run.controls.tick_buttons(inputs.pace.buttons),
                 commands,
             };
             if sf_profile::ENABLED {

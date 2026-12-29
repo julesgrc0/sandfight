@@ -7,15 +7,10 @@ pub(super) struct Terrain {
 }
 
 pub(super) struct SceneryFrame<'a> {
+    pub(super) inputs: &'a FrameInputs,
     pub(super) terrain: &'a Terrain,
-    pub(super) camera: &'a Camera,
-    pub(super) plan: &'a FramePlan,
+    pub(super) camera: &'a CameraOut,
     pub(super) blasts: &'a [(f32, f32)],
-    pub(super) interpolate: bool,
-    pub(super) alpha: f32,
-    pub(super) graphics: GraphicsSettings,
-    pub(super) dt: f32,
-    pub(super) frame_seconds: f32,
     pub(super) sim_ms: Option<f32>,
 }
 
@@ -60,7 +55,7 @@ impl App {
         let game = run.source.as_ref()?.game()?;
         let look = frame.terrain.look;
         let upload_ms = frame.terrain.upload_ms;
-        let graphics = frame.graphics;
+        let graphics = frame.inputs.graphics;
         self.battle.set_look(&mut self.atlas, look.sprites());
         self.battle.set_liquids(LiquidTints::of(look));
         if self.bench_scenery && !underground && run.scenery.is_none() {
@@ -94,13 +89,17 @@ impl App {
     ) -> Option<f32> {
         let game = run.source.as_ref()?.game()?;
         let look = frame.terrain.look;
-        let graphics = frame.graphics;
-        let (dt, blasts, interpolate, alpha) =
-            (frame.dt, frame.blasts, frame.interpolate, frame.alpha);
-        let viewport = frame.plan.viewport;
+        let graphics = frame.inputs.graphics;
+        let (dt, blasts, interpolate, alpha) = (
+            frame.inputs.clock.dt,
+            frame.blasts,
+            frame.inputs.graphics.interpolation,
+            frame.camera.alpha,
+        );
+        let viewport = frame.inputs.plan.viewport;
         let screen_cells = (viewport.w, viewport.h);
-        let view_origin = frame.camera.target_origin_cell(screen_cells);
-        let view_size = frame.camera.covering_size(screen_cells);
+        let view_origin = frame.camera.view_camera.target_origin_cell(screen_cells);
+        let view_size = frame.camera.view_camera.covering_size(screen_cells);
         let (world_width, world_height) = (game.world().width(), game.world().height());
         if run.scenery.is_some() {
             run.weather.set_kind(WeatherKind::of_look(look));
@@ -162,10 +161,10 @@ impl App {
         let game = run.source.as_ref()?.game()?;
         let look = frame.terrain.look;
         let upload_ms = frame.terrain.upload_ms;
-        let graphics = frame.graphics;
-        let view_camera = frame.camera;
-        let viewport = frame.plan.viewport;
-        let frame_seconds = frame.frame_seconds;
+        let graphics = frame.inputs.graphics;
+        let view_camera = &frame.camera.view_camera;
+        let viewport = frame.inputs.plan.viewport;
+        let frame_seconds = frame.inputs.clock.frame_seconds;
         let world_height = game.world().height();
         self.scenery_view
             .set_look(&mut self.atlas, look.sprites(), look.water());
@@ -176,7 +175,7 @@ impl App {
         let match_season = game.season();
         let weather = &run.weather;
         let mut draw_ms = 0.0;
-        let base_row = frame.plan.scene.is_some().then_some(world_height);
+        let base_row = frame.inputs.plan.scene.is_some().then_some(world_height);
         draw_stats::begin_frame();
         run.grid.render_with(
             &mut self.rl,

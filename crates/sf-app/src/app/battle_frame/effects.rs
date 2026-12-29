@@ -3,12 +3,6 @@ use crate::quick_chat::FeedLine;
 use crate::reactions_view::BubbleSpec;
 use crate::stats::FrameBars;
 
-pub(super) struct EffectsFrame<'a> {
-    pub(super) clock: &'a FrameClock,
-    pub(super) graphics: GraphicsSettings,
-    pub(super) scale: i32,
-}
-
 pub(super) struct EffectsOut {
     pub(super) dirty: Vec<IRect>,
     pub(super) dirty_overlay: Vec<IRect>,
@@ -22,13 +16,13 @@ impl App {
     pub(super) fn advance_effects(
         &self,
         run: &mut MatchRun,
-        frame: &EffectsFrame<'_>,
+        inputs: &FrameInputs,
     ) -> Option<EffectsOut> {
-        let graphics = frame.graphics;
-        let scale = frame.scale;
-        let frame_seconds = frame.clock.frame_seconds;
-        let dt = frame.clock.dt;
-        let world_dt = frame.clock.world_dt();
+        let graphics = inputs.graphics;
+        let scale = inputs.plan.scale;
+        let frame_seconds = inputs.clock.frame_seconds;
+        let dt = inputs.clock.dt;
+        let world_dt = inputs.clock.world_dt();
         let source = run.source.as_mut()?;
         let dirty = source.take_render_dirty();
         let dirty_overlay = self

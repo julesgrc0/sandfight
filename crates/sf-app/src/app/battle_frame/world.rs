@@ -2,18 +2,15 @@ use super::*;
 use crate::reactions_view::BubbleSpec;
 use crate::time_shader::TimeLook;
 
-pub(super) struct WorldInputs<'a> {
-    pub(super) run: &'a mut MatchRun,
-    pub(super) battle: &'a BattleView,
-    pub(super) ui: &'a UiResources,
-    pub(super) scenery_view: &'a SceneryView,
-    pub(super) camera: &'a Camera,
-    pub(super) plan: &'a FramePlan,
-    pub(super) chat_bubbles: &'a [BubbleSpec],
-    pub(super) sky: Rgba,
-    pub(super) interpolate: bool,
-    pub(super) alpha: f32,
-    pub(super) graphics: GraphicsSettings,
+struct WorldInputs<'a> {
+    run: &'a mut MatchRun,
+    battle: &'a BattleView,
+    ui: &'a UiResources,
+    scenery_view: &'a SceneryView,
+    inputs: &'a FrameInputs,
+    camera: &'a CameraOut,
+    chat_bubbles: &'a [BubbleSpec],
+    sky: Rgba,
 }
 
 pub(super) struct WorldStage<'a> {
@@ -23,20 +20,18 @@ pub(super) struct WorldStage<'a> {
     pub(super) clock: f32,
 }
 
-pub(super) fn stage_world(inputs: WorldInputs<'_>) -> Option<WorldStage<'_>> {
+fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
     let WorldInputs {
         run,
         battle,
         ui,
         scenery_view,
+        inputs,
         camera,
-        plan,
         chat_bubbles,
         sky,
-        interpolate,
-        alpha,
-        graphics,
-    } = inputs;
+    } = world;
+    let graphics = inputs.graphics;
     let source = run.source.as_ref()?;
     let game = source.game()?;
     let local_turn = local_human_turn(&run.seats, source, game);
@@ -52,14 +47,14 @@ pub(super) fn stage_world(inputs: WorldInputs<'_>) -> Option<WorldStage<'_>> {
         ui,
         frame: WorldFrame {
             game,
-            camera,
-            viewport: plan.viewport,
+            camera: &camera.view_camera,
+            viewport: inputs.plan.viewport,
             effects: &run.effects,
             tracker: &run.tracker,
             particles: &run.particles,
-            blend: interpolate.then_some(Blend {
+            blend: graphics.interpolation.then_some(Blend {
                 motion: &run.motion,
-                alpha,
+                alpha: camera.alpha,
             }),
             light: graphics.explosion_light,
             seconds: run.clock,
@@ -71,7 +66,7 @@ pub(super) fn stage_world(inputs: WorldInputs<'_>) -> Option<WorldStage<'_>> {
             chat_bubbles,
             animations: graphics.animations,
             ripples: &run.ripples,
-            scale: plan.scale,
+            scale: inputs.plan.scale,
         },
         scenery: run.scenery.as_ref().map(|scenery| (scenery_view, scenery)),
     };
@@ -83,7 +78,7 @@ pub(super) fn stage_world(inputs: WorldInputs<'_>) -> Option<WorldStage<'_>> {
     })
 }
 
-pub(super) fn render_time_texture(
+fn render_time_texture(
     rl: &mut RaylibHandle,
     thread: &RaylibThread,
     time_screen: &mut TimeScreen,
@@ -95,34 +90,90 @@ pub(super) fn render_time_texture(
     pass.draw(&mut CountingDraw::new(&mut texture));
 }
 
-pub(super) struct Presentation<'a> {
-    pub(super) time_screen: &'a mut TimeScreen,
-    pub(super) sharp_shader: &'a mut SharpShader,
-    pub(super) screen: (i32, i32),
-    pub(super) scale: i32,
-    pub(super) animated: bool,
-}
-
-pub(super) fn present_world(
+fn present_world(
     d: &mut impl RaylibDraw,
-    presentation: Presentation<'_>,
+    time_screen: &mut TimeScreen,
+    sharp_shader: &mut SharpShader,
     stage: &WorldStage<'_>,
+    inputs: &FrameInputs,
 ) {
     match stage.future {
         None => stage.pass.draw(d),
         Some(look) => {
             d.clear_background(color(stage.pass.sky));
-            presentation.time_screen.present(
+            time_screen.present(
                 d,
                 &TimeFrame {
                     look,
-                    screen: presentation.screen,
-                    scale: presentation.scale,
+                    screen: inputs.plan.screen,
+                    scale: inputs.plan.scale,
                     clock: stage.clock,
-                    animated: presentation.animated,
+                    animated: inputs.graphics.animations,
                 },
             );
-            presentation.sharp_shader.apply();
+            sharp_shader.apply();
         }
     }
+}
+
+pub(super) struct WorldSurface<'a, 'b> {
+    pub(super) rl: &'a mut RaylibHandle,
+    pub(super) thread: &'b RaylibThread,
+    pub(super) time_screen: &'b mut TimeScreen,
+    pub(super) sharp_shader: &'b mut SharpShader,
+    pub(super) battle: &'b BattleView,
+    pub(super) ui: &'b UiResources,
+    pub(super) scenery_view: &'b SceneryView,
+}
+
+pub(super) struct DrawnWorld<'a> {
+    pub(super) raw: RaylibDrawHandle<'a>,
+    pub(super) local_turn: bool,
+    pub(super) future: Option<TimeLook>,
+}
+
+pub(super) fn draw_world<'a>(
+    surface: WorldSurface<'a, '_>,
+    run: &mut MatchRun,
+    inputs: &FrameInputs,
+    camera: &CameraOut,
+    sky: Rgba,
+    chat_bubbles: &[BubbleSpec],
+) -> Option<DrawnWorld<'a>> {
+    let WorldSurface {
+        rl,
+        thread,
+        time_screen,
+        sharp_shader,
+        battle,
+        ui,
+        scenery_view,
+    } = surface;
+    let stage = stage_world(WorldInputs {
+        run,
+        battle,
+        ui,
+        scenery_view,
+        inputs,
+        camera,
+        chat_bubbles,
+        sky,
+    })?;
+    time_screen.advance(stage.future.is_some(), inputs.clock.dt);
+    if stage.future.is_some() {
+        render_time_texture(rl, thread, time_screen, &stage.pass, inputs.plan.screen);
+    }
+    let mut raw = rl.begin_drawing(thread);
+    present_world(
+        &mut CountingDraw::new(&mut raw),
+        time_screen,
+        sharp_shader,
+        &stage,
+        inputs,
+    );
+    Some(DrawnWorld {
+        raw,
+        local_turn: stage.local_turn,
+        future: stage.future,
+    })
 }

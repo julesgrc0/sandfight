@@ -8,14 +8,9 @@ pub(super) struct ViewGestures {
     pub(super) recenter: bool,
 }
 
-pub(super) struct CameraFrame<'a> {
-    pub(super) plan: &'a FramePlan,
-    pub(super) clock: &'a FrameClock,
-    pub(super) graphics: GraphicsSettings,
-    pub(super) interpolate: bool,
-    pub(super) gestures: ViewGestures,
-    pub(super) rewound: bool,
-    pub(super) walking: bool,
+struct CameraFrame<'a> {
+    inputs: &'a FrameInputs,
+    rewound: bool,
 }
 
 pub(super) struct CameraOut {
@@ -35,13 +30,15 @@ impl App {
     pub(super) fn move_camera(
         &mut self,
         run: &mut MatchRun,
-        frame: &CameraFrame<'_>,
+        inputs: &FrameInputs,
+        rewound: bool,
         outcome: Option<ScreenEvent>,
     ) -> Option<CameraOut> {
-        let plan = frame.plan;
+        let frame = &CameraFrame { inputs, rewound };
+        let plan = &frame.inputs.plan;
         let screen = plan.screen;
-        let dt = frame.clock.dt;
-        let interpolate = frame.interpolate;
+        let dt = frame.inputs.clock.dt;
+        let interpolate = frame.inputs.graphics.interpolation;
         let game = run.source.as_ref()?.game()?;
         let alpha = if game.phase() == Phase::TimeChoice {
             0.0
@@ -63,8 +60,8 @@ impl App {
             run,
             screen,
             CameraSigns {
-                by_hand: frame.gestures.zoomed || frame.gestures.panned,
-                recenter: frame.gestures.recenter || frame.rewound,
+                by_hand: frame.inputs.gestures.zoomed || frame.inputs.gestures.panned,
+                recenter: frame.inputs.gestures.recenter || frame.rewound,
             },
         );
         let mission = plan
@@ -94,11 +91,11 @@ fn turn_facts(
     frame: &CameraFrame<'_>,
     unit_center: Option<(f32, f32)>,
 ) -> TurnFacts {
-    let panned = frame.gestures.panned;
-    let recenter = frame.gestures.recenter;
+    let panned = frame.inputs.gestures.panned;
+    let recenter = frame.inputs.gestures.recenter;
     let rewound = frame.rewound;
-    let walking = frame.walking;
-    let own_turn = !frame.plan.watching && game.active_player().is_some();
+    let walking = frame.inputs.pace.walking;
+    let own_turn = !frame.inputs.plan.watching && game.active_player().is_some();
     TurnFacts {
         own_turn,
         active: game.active_player().zip(game.active_unit()),
@@ -118,14 +115,14 @@ fn follow_view(
     view: &ViewFacts,
     staged: Option<StageView>,
 ) -> Option<()> {
-    let watching = frame.plan.watching;
-    let screen = frame.plan.screen;
-    let graphics = frame.graphics;
-    let interpolate = frame.interpolate;
-    let dt = frame.clock.dt;
-    let world_dt = frame.clock.world_dt();
-    let follow_dt = frame.clock.follow_dt();
-    let zoomed = frame.gestures.zoomed;
+    let watching = frame.inputs.plan.watching;
+    let screen = frame.inputs.plan.screen;
+    let graphics = frame.inputs.graphics;
+    let interpolate = frame.inputs.graphics.interpolation;
+    let dt = frame.inputs.clock.dt;
+    let world_dt = frame.inputs.clock.world_dt();
+    let follow_dt = frame.inputs.clock.follow_dt();
+    let zoomed = frame.inputs.gestures.zoomed;
     let alpha = view.alpha;
     let world_size = view.world_size;
     let bounded = view.bounded;
@@ -235,9 +232,9 @@ fn follow_view(
 }
 
 fn frame_view(run: &mut MatchRun, frame: &CameraFrame<'_>, view: &ViewFacts) -> Camera {
-    let plan = frame.plan;
+    let plan = &frame.inputs.plan;
     let screen = plan.screen;
-    let graphics = frame.graphics;
+    let graphics = frame.inputs.graphics;
     let world_size = view.world_size;
     let bounded = view.bounded;
     let limits = plan.scene.as_ref().map_or(world_size, |scene| {
@@ -260,8 +257,8 @@ fn frame_view(run: &mut MatchRun, frame: &CameraFrame<'_>, view: &ViewFacts) -> 
 }
 
 fn settle_round(run: &mut MatchRun, frame: &CameraFrame<'_>) -> Option<()> {
-    let graphics = frame.graphics;
-    let world_dt = frame.clock.world_dt();
+    let graphics = frame.inputs.graphics;
+    let world_dt = frame.inputs.clock.world_dt();
     let game = run.source.as_ref()?.game()?;
     if game.round() != run.seen_round {
         run.seen_round = game.round();

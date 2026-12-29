@@ -11,17 +11,17 @@ mod camera;
 mod effects;
 mod events;
 mod hud;
+mod inputs;
 mod scenery;
 mod ticks;
 mod world;
 
-use camera::{CameraFrame, CameraOut, ViewGestures};
-use effects::{EffectsFrame, EffectsOut};
+use camera::{CameraOut, ViewGestures};
 use events::{EventMoment, EventSinks, apply_event};
 use hud::{HudCtx, HudOutcome, draw_hud_layer};
+use inputs::FrameInputs;
 use scenery::SceneryFrame;
-use ticks::{TickFrame, TickResult};
-use world::{Presentation, WorldInputs, present_world, render_time_texture, stage_world};
+use world::{DrawnWorld, WorldSurface, draw_world};
 
 pub(super) struct FrameClock {
     pub(super) frame_seconds: f32,
@@ -60,513 +60,60 @@ pub(super) struct FramePlan {
 impl App {
     pub(super) fn battle_frame(&mut self, run: &mut MatchRun) -> Option<ScreenEvent> {
         let mut part = sf_profile::phase(Name::Inputs);
-        let ending = matches!(self.screen, Screen::MissionEnd(_));
-        if self.escape_pressed && !run.chat.is_open() {
-            run.controls.forget_taps();
-            self.blank_frame();
-            return Some(if ending {
-                ScreenEvent::Back
-            } else {
-                ScreenEvent::Pause
-            });
-        }
-        let screen = screen_size(&self.rl);
-        let scale = ui_scale(screen, self.coarse);
-        let viewport = ViewRect {
-            x: 0,
-            y: 0,
-            w: screen.0,
-            h: screen.1,
+        let inputs = match self.read_inputs(run)? {
+            Ok(inputs) => inputs,
+            Err(event) => return Some(event),
         };
-        let watching = watching_now(run);
-        run.spectator.update_watching(watching);
-        run.controls.set_watching(watching);
-        let bots: Vec<_> = match run.source.as_ref() {
-            Some(MatchSource::Local(local)) => (0..run.seats.len() as u8)
-                .filter_map(|player| Some((player, local.personality(player)?)))
-                .collect(),
-            _ => Vec::new(),
-        };
-        run.reactions.set_bots(&bots);
-        run.reactions.set_teams(&run.teams);
-        run.reactions.set_player_bubbles(
-            self.settings.player_bubbles || (DEV_TOOLS && self.playground.is_some()),
-        );
-        let mut input = self.read_frame_input();
-        self.note_device(run);
-        let scene = self.mission_scene(run, screen);
-        let (safe, hud) = match &scene {
-            Some(scene) => (scene.safe, scene.hud.clone()),
-            None => {
-                let safe =
-                    SafeScreen::new(screen, self.insets, scale).with_players(run.seats.len());
-                (safe, safe.hud())
-            }
-        };
-        let speed_offered = run.source.as_ref().is_some_and(|source| {
-            let online = matches!(source, MatchSource::Online(_));
-            source.course().is_none()
-                && source
-                    .game()
-                    .is_some_and(|game| FastForward::offered(game, &run.seats, online))
-        });
-        run.fast_forward.update(speed_offered);
-        let bar = safe.bar(speed_offered);
-        let mut playground_click = None;
-        let playground_layout = self.playground.as_ref().filter(|_| DEV_TOOLS).map(|play| {
-            playground_layout(
-                screen,
-                scale,
-                self.ui.text_size(scale),
-                play.tab,
-                hud.top_bar.y + hud.top_bar.h,
-            )
-        });
-        if let (Some(play), Some(layout)) = (self.playground.as_ref(), playground_layout.as_ref()) {
-            if layout.panel.contains(input.mouse) {
-                input.left_pressed = false;
-                input.left_down = false;
-                input.wheel = 0.0;
-            } else if play.tool.is_some()
-                && input.left_pressed
-                && !hud.top_bar.contains(input.mouse)
-            {
-                playground_click = Some(run.camera.cell_at(input.mouse, screen));
-                input.left_pressed = false;
-                input.left_down = false;
-            }
-        }
-        let below_top_bar = hud.top_bar.y + hud.top_bar.h;
-        let over_room = self.shield_room_panel(&mut input, screen, scale, below_top_bar);
-        run.controls.set_layout(hud.clone());
-        let choosing = run
-            .source
-            .as_ref()
-            .and_then(|source| Some((source, source.game()?)))
-            .filter(|(source, game)| {
-                game.phase() == Phase::TimeChoice && local_human_turn(&run.seats, source, game)
-            })
-            .map(|_| safe.choices());
-        run.controls.set_choice_buttons(choosing);
-        run.controls.pad_menu_step(self.pad_frame.step);
-        let mut pad = safe.pad();
-        if let Some(source) = run.source.as_ref()
-            && let Some(game) = source.game()
-        {
-            let show = pad_show(&PadNeeds::of(
-                game,
-                PadMoment {
-                    local_turn: local_human_turn(&run.seats, source, game),
-                    menu_open: run.controls.menu_open(),
-                    chat_available: chat_sender(run).is_some(),
-                    zoom: run.camera.level,
-                    zoom_range: run.camera.levels(),
-                    choosing: choosing.is_some(),
-                },
-            ));
-            pad.shown = show.shown;
-            pad.idle = show.idle;
-        }
-        let allowed = pad_parts(self.settings.touch.controls);
-        pad.shown = pad.shown.intersection(allowed);
-        pad.idle = pad.idle.intersection(allowed);
-        if scene.is_some() {
-            mission_pad(&mut pad);
-        }
-        pad.absorbing = self.touch.absorbing(self.rl.get_time(), pad.shown);
-        let label_width = (0..message_count())
-            .map(|index| self.ui.text_width(&row_text(index), scale))
-            .max()
-            .unwrap_or(0);
-        let chat_layout = safe.chat(self.coarse, label_width);
-        let blocked = if run.chat.is_open() {
-            Some(chat_layout.panel)
-        } else {
-            run.controls.menu_open().then_some(hud.weapon_menu)
-        };
-        let fuse_seconds = run
-            .source
-            .as_ref()
-            .and_then(|source| source.game())
-            .map_or(3, |game| game.fuse_seconds());
-        let digging = run.source.as_ref().is_some_and(|source| {
-            source.game().is_some_and(|game| {
-                game.drill().is_some() && local_human_turn(&run.seats, source, game)
-            })
-        });
-        let pause_touched = self
-            .touch
-            .read(
-                &self.rl,
-                &mut input,
-                self.settings.touch.controls,
-                (!ending).then_some(PadSpec {
-                    layout: &pad,
-                    blocked,
-                    fuse_seconds,
-                    digging,
-                }),
-            )
-            .pause_requested();
-        if ending {
-            input = FrameInput::default();
-        }
-        if pause_touched {
-            run.controls.forget_taps();
-            self.blank_frame();
-            return Some(ScreenEvent::Pause);
-        }
-        let sender = chat_sender(run);
-        let chat_was_open = run.chat.is_open();
-        let picked = run.chat.update(
-            &MenuInput {
-                frame: &input,
-                bindings: &self.settings.bindings,
-                step: self.pad_frame.step,
-                escape: self.escape_pressed,
-                rows: &chat_layout.rows,
-            },
-            sender.is_some(),
-        );
-        if let (Some(message), Some(player)) = (picked, sender)
-            && run.chat.post(player, message)
-            && let Some(MatchSource::Online(online)) = run.source.as_mut()
-        {
-            online.send_chat(message.text);
-        }
-        run.controls.set_chat_open(run.chat.is_open());
-        let graphics = self.settings.graphics;
-        let frame_seconds = self.rl.get_frame_time();
-        let dt = frame_seconds.min(MAX_ANIMATION_STEP);
-        run.chat.advance(dt);
-        let anim_dt = motion_dt(dt, graphics.animations);
-        self.touch.animate(anim_dt);
-        self.stats.push_frame(frame_seconds);
-        run.clock += dt;
-        run.pan_idle += dt;
-        let mut panned = false;
-        let mut wheel = 0.0;
-        let mut pinch = None;
-        self.zoom_wheel
-            .follow_menu(run.controls.menu_open() || run.chat.is_open());
-        for command in commands(&input, false) {
-            match command {
-                Command::Zoom(amount) => wheel = amount,
-                Command::Pinch(ratio) => pinch = Some(ratio),
-                Command::PanScreen(dx, dy) => {
-                    run.camera.pan_screen((dx, dy));
-                    run.pan_idle = 0.0;
-                    panned = true;
-                    if watching {
-                        run.spectator.free();
-                    }
-                }
-                Command::ToggleStats => self.toggle_stats(),
-                Command::SaveProfile => self.save_black_box(run),
-                _ => {}
-            }
-        }
-        let wheel_steps = self.wheel_steps(wheel, dt);
-        let mut zoomed = wheel_steps != 0;
-        let source = ZoomSource::Wheel;
-        if zoom_camera(&mut run.camera, wheel_steps, source, input.mouse, screen) {
-            run.pan_idle = 0.0;
-        }
-        let over_playground = playground_layout
-            .as_ref()
-            .is_some_and(|layout| layout.panel.contains(input.mouse));
-        if let Some(ratio) = pinch.filter(|_| !over_playground && !over_room) {
-            run.camera.pinch(ratio, input.mouse, screen);
-            zoomed = true;
-            run.pan_idle = 0.0;
-        }
-        let over_bar = bar.contains(input.mouse) || chat_was_open;
-        let drag = run
-            .drag
-            .update(input.left_pressed, input.left_down, input.mouse, over_bar);
-        let living_count = run
-            .source
-            .as_ref()
-            .and_then(MatchSource::game)
-            .map_or(0, |game| living_players(game).len());
-        let offered_bar = bar.offering(living_count, run.spectator.mode());
-        if watching && !chat_was_open {
-            let clicked = offered_bar.hit(input.mouse).filter(|_| input.left_pressed);
-            let keys = run
-                .controls
-                .held_bar_buttons(&input, run.fast_forward.chosen());
-            run.bar_presses
-                .update(clicked, input.left_down, &keys, anim_dt);
-        } else {
-            run.bar_presses = BarPresses::default();
-        }
-        if watching
-            && !chat_was_open
-            && let Some(game) = run.source.as_ref().and_then(MatchSource::game)
-        {
-            let living = living_players(game);
-            run.spectator.drop_dead(&living);
-            let mut step = run.controls.spectator_step(&input);
-            let mut auto = run.controls.spectator_auto(&input);
-            if let Some(rate) = run.controls.speed_choice(&input) {
-                run.fast_forward.choose(rate);
-            }
-            run.fast_forward.step(run.controls.speed_step(&input));
-            if input.left_pressed {
-                match offered_bar.hit(input.mouse) {
-                    Some(BarHit::Previous) => step = -1,
-                    Some(BarHit::Next) => step = 1,
-                    Some(BarHit::Auto) => auto = true,
-                    Some(BarHit::Speed(rate)) => run.fast_forward.choose(rate),
-                    None => {}
-                }
-            }
-            if step != 0 {
-                run.spectator
-                    .cycle(&living, game.active_player(), step.signum());
-            }
-            if auto {
-                run.spectator.auto();
-            }
-            if let Some(delta) = drag {
-                run.camera.pan_screen(delta);
-                run.spectator.free();
-                run.pan_idle = 0.0;
-            }
-        }
-        let mut control_input = input.clone();
-        if watching {
-            run.pointer = PointerGesture::default();
-        } else {
-            let over_hud = chat_was_open
-                || choosing.is_some_and(|buttons| {
-                    buttons.iter().any(|button| button.contains(input.mouse))
-                })
-                || run.controls.menu_open()
-                || hud.top_bar.contains(input.mouse)
-                || hud.weapon_card.contains(input.mouse);
-            let gesture =
-                run.pointer
-                    .update(input.left_down, input.mouse, over_hud, input.right_down);
-            if let Some(delta) = gesture.pan {
-                run.camera.pan_screen(delta);
-                panned = true;
-            }
-            control_input.left_pressed = gesture.click.is_some();
-            if let Some(point) = gesture.click {
-                control_input.mouse = point;
-            }
-        }
-        let recenter = run.controls.center_requested(&input);
-        let key_zoom = run.controls.zoom_steps(&input);
-        zoomed |= key_zoom != 0;
-        zoom_camera(
-            &mut run.camera,
-            key_zoom,
-            ZoomSource::Keys,
-            input.mouse,
-            screen,
-        );
-        run.camera.step(anim_dt, screen);
-        if std::mem::take(&mut run.stale_view) {
-            run.reset_view();
-        }
-        let source = run.source.as_mut()?;
-        let cell = run.camera.cell_at(control_input.mouse, screen);
-        let mouse_cell = Some(IVec2 {
-            x: cell.0,
-            y: cell.1,
-        });
-        let mut human = run
-            .controls
-            .input(&control_input, mouse_cell, source.game()?);
-
-        if DEV_TOOLS
-            && let (Some(play), MatchSource::Local(local)) =
-                (self.playground.as_mut(), &mut *source)
-        {
-            if let Some(cell) = playground_click {
-                play.click(cell);
-            }
-            for command in play.take_commands() {
-                local.game_mut().apply_dev(command);
-            }
-            if let Some(mood) = play.take_mood() {
-                let game = local.game();
-                let target = game
-                    .active_unit()
-                    .and_then(|id| game.units().get(usize::from(id)))
-                    .filter(|unit| unit.alive)
-                    .or_else(|| game.units().iter().find(|unit| unit.alive));
-                if let Some(unit) = target {
-                    run.reactions.trigger(unit, mood);
-                }
-            }
-            if let Some(theme) = play.take_theme() {
-                self.launch_theme = theme;
-            }
-        }
-        let speed = self
-            .playground
-            .as_ref()
-            .filter(|_| DEV_TOOLS)
-            .map_or(1.0, Playground::speed);
-        let rate = source
-            .game()
-            .map_or(1, |game| run.fast_forward.rate(game.phase()));
-        let ticks = run.timestep.advance_scaled(frame_seconds * speed, rate);
-        let clock = FrameClock {
-            frame_seconds,
-            dt,
-            anim_dt,
-            rate,
-        };
-        let interpolate = graphics.interpolation;
-        let walking = human.buttons.intersects(Buttons::LEFT | Buttons::RIGHT);
-        let rewound = std::mem::take(&mut run.rewound);
-        run.controls
-            .queue_commands(std::mem::take(&mut human.commands));
-        let plan = FramePlan {
-            screen,
-            scale,
-            viewport,
-            safe,
-            hud,
-            bar,
-            pad,
-            blocked,
-            chat_layout,
-            playground_layout,
-            ending,
-            watching,
-            speed_offered,
-            scene,
-        };
+        let plan = &inputs.plan;
         part.next(Name::Ticks);
-        let ticked = self.run_ticks(
-            run,
-            &TickFrame {
-                clock: &clock,
-                ticks,
-                buttons: human.buttons,
-                ending,
-                graphics,
-                rewound,
-            },
-        )?;
-        let sim_ms = ticked.sim_ms();
-        let TickResult {
-            ran,
-            blasts,
-            rewound,
-            outcome,
-            ..
-        } = ticked;
+        let mut ticked = self.run_ticks(run, &inputs)?;
         part.next(Name::Effects);
-        let EffectsOut {
-            dirty,
-            dirty_overlay,
-            chat_bubbles,
-            feed_lines,
-            late_frames,
-            feed_rise,
-        } = self.advance_effects(
-            run,
-            &EffectsFrame {
-                clock: &clock,
-                graphics,
-                scale,
-            },
-        )?;
+        let effects = self.advance_effects(run, &inputs)?;
         part.next(Name::Camera);
-        let CameraOut {
-            view_camera,
-            alpha,
-            mission,
-            mut outcome,
-        } = self.move_camera(
-            run,
-            &CameraFrame {
-                plan: &plan,
-                clock: &clock,
-                graphics,
-                interpolate,
-                gestures: ViewGestures {
-                    zoomed,
-                    panned,
-                    recenter,
-                },
-                rewound,
-                walking,
-            },
-            outcome,
-        )?;
+        let camera = self.move_camera(run, &inputs, ticked.rewound, ticked.outcome.take())?;
         part.next(Name::Terrain);
-        let terrain = self.prepare_terrain(run, dirty, dt)?;
+        let terrain = self.prepare_terrain(run, effects.dirty, inputs.clock.dt)?;
         part.next(Name::Scenery);
         let sky = self.stage_scenery(
             run,
             &SceneryFrame {
+                inputs: &inputs,
                 terrain: &terrain,
-                camera: &view_camera,
-                plan: &plan,
-                blasts: &blasts,
-                interpolate,
-                alpha,
-                graphics,
-                dt,
-                frame_seconds,
-                sim_ms,
+                camera: &camera,
+                blasts: &ticked.blasts,
+                sim_ms: ticked.sim_ms(),
             },
         )?;
         part.next(Name::WorldDraw);
         let veil = self.veil();
-        let stage = stage_world(WorldInputs {
-            run: &mut *run,
-            battle: &self.battle,
-            ui: &self.ui,
-            scenery_view: &self.scenery_view,
-            camera: &view_camera,
-            plan: &plan,
-            chat_bubbles: &chat_bubbles,
-            sky,
-            interpolate,
-            alpha,
-            graphics,
-        })?;
-        self.time_screen.advance(stage.future.is_some(), dt);
-        if stage.future.is_some() {
-            render_time_texture(
-                &mut self.rl,
-                &self.thread,
-                &mut self.time_screen,
-                &stage.pass,
-                screen,
-            );
-        }
         let notice = if sf_profile::ENABLED {
             self.live_notice()
         } else {
             None
         };
-        let mut raw = self.rl.begin_drawing(&self.thread);
-        let mut d = CountingDraw::new(&mut raw);
-        present_world(
-            &mut d,
-            Presentation {
+        let DrawnWorld {
+            mut raw,
+            local_turn,
+            future,
+        } = draw_world(
+            WorldSurface {
+                rl: &mut self.rl,
+                thread: &self.thread,
                 time_screen: &mut self.time_screen,
                 sharp_shader: &mut self.sharp_shader,
-                screen,
-                scale,
-                animated: graphics.animations,
+                battle: &self.battle,
+                ui: &self.ui,
+                scenery_view: &self.scenery_view,
             },
-            &stage,
-        );
-        let local_turn = stage.local_turn;
-        let future = stage.future;
+            run,
+            &inputs,
+            &camera,
+            sky,
+            &effects.chat_bubbles,
+        )?;
+        let mut d = CountingDraw::new(&mut raw);
         draw_stats::report();
         let source = run.source.as_ref()?;
-        let game = source.game()?;
         part.next(Name::Hud);
         let mut hud_ctx = HudCtx {
             ui: &mut self.ui,
@@ -581,21 +128,21 @@ impl App {
             gamepad_connected: self.pad_state.connected,
             #[cfg(any(debug_assertions, feature = "profile"))]
             record_idle: self.record.is_none(),
-            plan: &plan,
+            plan,
             run: &*run,
             source,
-            game,
-            camera: &view_camera,
-            mission: mission.as_ref(),
+            game: source.game()?,
+            camera: &camera.view_camera,
+            mission: camera.mission.as_ref(),
             local_turn,
             future,
-            dirty_overlay: &dirty_overlay,
-            feed_lines: &feed_lines,
-            feed_rise,
-            late_frames: late_frames.as_ref(),
+            dirty_overlay: &effects.dirty_overlay,
+            feed_lines: &effects.feed_lines,
+            feed_rise: effects.feed_rise,
+            late_frames: effects.late_frames.as_ref(),
             notice,
-            mouse: input.mouse,
-            mouse_down: input.left_down,
+            mouse: inputs.mouse,
+            mouse_down: inputs.mouse_down,
             veil,
         };
         let HudOutcome {
@@ -604,11 +151,12 @@ impl App {
         } = draw_hud_layer(&mut d, &mut hud_ctx);
         part.next(Name::Batches);
         if sf_profile::ENABLED {
-            drop(raw.begin_scissor_mode(0, 0, screen.0, screen.1));
+            drop(raw.begin_scissor_mode(0, 0, plan.screen.0, plan.screen.1));
         }
         part.next(END_OF_IMAGE);
         drop(raw);
-        self.close_gestures(ran);
+        self.close_gestures(ticked.ran);
+        let mut outcome = camera.outcome;
         if pause_clicked {
             self.play_click();
             run.controls.forget_taps();
