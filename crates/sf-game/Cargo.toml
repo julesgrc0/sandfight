@@ -21,6 +21,10 @@ criterion.workspace = true
 serde_json.workspace = true
 
 [[bench]]
+name = "save"
+harness = false
+
+[[bench]]
 name = "bot"
 harness = false
 

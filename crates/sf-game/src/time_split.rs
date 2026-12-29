@@ -359,6 +359,21 @@ mod tests {
         (game.checksum(), hasher.finish())
     }
 
+    #[test]
+    fn a_split_game_keeps_its_reference_bytes() {
+        let seen: Vec<(u64, u64)> = [first_action(), second_action()]
+            .iter()
+            .map(fingerprint)
+            .collect();
+        assert_eq!(
+            seen,
+            vec![
+                (822680679216722809, 12397788911115629449),
+                (3593517271595907812, 17227604638956771492),
+            ]
+        );
+    }
+
     fn assert_same_state(game: &Game, loaded: &Game) {
         assert_eq!(game.checksum(), loaded.checksum());
         assert_eq!(game.save(), loaded.save());
