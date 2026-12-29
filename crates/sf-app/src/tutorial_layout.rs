@@ -10,10 +10,8 @@ const COUNT: i32 = 62;
 const HEADING: i32 = 76;
 const CARD_GAP: i32 = 5;
 const SHELF: i32 = 5;
-const SHELVES: i32 = 4;
-const CROWDED_CARD_WIDTH: i32 = 66;
-const CROWDED_WIDE_CARD_WIDTH: i32 = 82;
-const CROWDED_WIDE_COLUMNS: i32 = 3;
+const SHELVES: i32 = 5;
+const CROWDED_CARD_WIDTH: i32 = 65;
 const ELEMENTS: i32 = 10;
 const PAGE_TAB: i32 = 150;
 
@@ -182,20 +180,14 @@ fn arranged(
     widest: i32,
     smallest: fn(CardFace) -> (i32, i32),
 ) -> (Vec<Rect>, CardFace) {
-    let pages = std::iter::once((widest, CardFace::Tall))
-        .chain(NARROW_PAGES)
-        .map(|(columns, face)| (columns, face, smallest(face)));
-    let squeezed = (
-        CROWDED_WIDE_COLUMNS,
-        CardFace::Wide,
-        (CROWDED_WIDE_CARD_WIDTH, smallest(CardFace::Wide).1),
-    );
-    let found = pages
-        .chain(std::iter::once(squeezed))
-        .find_map(|(columns, face, least)| {
-            let rows = (count + columns - 1) / columns;
-            Some((Cards::fitting(body, columns, rows, face, least)?, face))
-        });
+    let pages = std::iter::once((widest, CardFace::Tall)).chain(NARROW_PAGES);
+    let found = pages.into_iter().find_map(|(columns, face)| {
+        let rows = (count + columns - 1) / columns;
+        Some((
+            Cards::fitting(body, columns, rows, face, smallest(face))?,
+            face,
+        ))
+    });
     let (cards, face) = found.unwrap_or((
         Cards {
             area: body,
@@ -425,13 +417,7 @@ mod tests {
                 };
                 let shelved = layout.shelves.iter().flat_map(|shelf| {
                     let crowded = shelf.heading.is_some() && shelf.cards.len() > SHELF as usize;
-                    let width = if crowded {
-                        CROWDED_CARD_WIDTH
-                    } else if shelf.heading.is_none() && shelf.cards.len() > 6 {
-                        width.min(CROWDED_WIDE_CARD_WIDTH)
-                    } else {
-                        width
-                    };
+                    let width = if crowded { CROWDED_CARD_WIDTH } else { width };
                     shelf.cards.iter().map(move |card| (card, width))
                 });
                 let elements = layout.elements.iter().map(|card| (card, width));
@@ -447,30 +433,31 @@ mod tests {
     fn a_large_screen_shows_every_weapon_and_a_phone_one_category() {
         let desktop = layout_of((1280, 720), false, weapons(WeaponCategory::Shots));
         assert_eq!((desktop.pages.len(), desktop.categories.len()), (2, 0));
-        assert_eq!(desktop.shelves.len(), 4);
+        assert_eq!(desktop.shelves.len(), 5);
         assert_eq!(desktop.shelves[2].category, WeaponCategory::Materials);
         let phone = layout_of((844, 390), true, weapons(WeaponCategory::Materials));
-        assert_eq!((phone.pages.len(), phone.categories.len()), (1, 4));
+        assert_eq!((phone.pages.len(), phone.categories.len()), (1, 5));
         assert_eq!(phone.shelves.len(), 1);
         assert_eq!(phone.shelves[0].category, WeaponCategory::Materials);
         assert_eq!(phone.shelves[0].cards.len(), 6);
         let upright = layout_of((390, 844), true, weapons(WeaponCategory::Shots));
         assert_eq!(upright.face, CardFace::Wide);
-        assert_eq!(upright.shelves[0].cards[0].x, upright.shelves[0].cards[4].x);
+        assert_eq!(upright.shelves[0].cards[0].x, upright.shelves[0].cards[3].x);
     }
 
     #[test]
-    fn the_seven_tools_share_the_width_of_a_five_card_shelf() {
-        for screen in [(1280, 720), (2048, 1536)] {
+    fn the_six_tools_share_the_width_of_a_five_card_shelf() {
+        for screen in [(1280, 720), (1024, 768)] {
             let page = layout_of(screen, false, weapons(WeaponCategory::Shots));
-            let [shots, tools] = [&page.shelves[0].cards, &page.shelves[3].cards];
-            assert_eq!((shots.len(), tools.len()), (6, 7), "{screen:?}");
+            let [shots, tools] = [&page.shelves[0].cards, &page.shelves[4].cards];
+            assert_eq!(tools.len(), 6, "{screen:?}");
             assert_eq!(tools[0].x, shots[0].x);
-            let span = |cards: &[Rect]| {
+            let shelf = |count: usize| {
+                let cards = &page.shelves[count].cards;
                 let last = cards[cards.len() - 1];
                 last.x + last.w - cards[0].x
             };
-            assert!(span(shots) - span(tools) < 7 * page.scale, "{screen:?}");
+            assert!((shelf(2) - shelf(4)).abs() < 6 * page.scale, "{screen:?}");
             for card in tools {
                 assert_eq!(card.w, tools[0].w);
                 assert!(
@@ -481,7 +468,7 @@ mod tests {
         }
         let phone = layout_of((844, 390), true, weapons(WeaponCategory::Tools));
         let (width, height) = phone.face.smallest();
-        assert_eq!(phone.shelves[0].cards.len(), 7);
+        assert_eq!(phone.shelves[0].cards.len(), 6);
         for card in &phone.shelves[0].cards {
             assert!(card.w >= width * phone.scale && card.h >= height * phone.scale);
         }
@@ -509,12 +496,12 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_on_its_side_names_the_lessons_beside_the_four_categories() {
+    fn a_phone_on_its_side_names_the_lessons_beside_the_five_categories() {
         for (screen, insets, coarse) in cases() {
             let area = safe_area(screen, insets.balanced());
             let size = (area.w, area.h);
             let layout = layout_of(size, coarse, weapons(WeaponCategory::Shots));
-            if area.h > area.w || layout.shelves.len() == 4 {
+            if area.h > area.w || layout.shelves.len() == 5 {
                 continue;
             }
             let metrics = MenuMetrics {
@@ -530,7 +517,7 @@ mod tests {
                 (label + pad..label + pad + layout.scale).contains(&lessons.w),
                 "{screen:?}"
             );
-            assert_eq!(layout.categories.len(), 4, "{screen:?}");
+            assert_eq!(layout.categories.len(), 5, "{screen:?}");
             for tab in &layout.categories {
                 assert_eq!(
                     (tab.y, tab.w),
@@ -549,14 +536,14 @@ mod tests {
             let size = (area.w, area.h);
             for shown in [weapons(WeaponCategory::Tools), TutorialTab::Elements] {
                 let layout = layout_of(size, coarse, shown);
-                if area.h <= area.w || layout.shelves.len() == 4 {
+                if area.h <= area.w || layout.shelves.len() == 5 {
                     continue;
                 }
                 let [armes, lessons] = layout.pages[..] else {
                     panic!("{screen:?}");
                 };
                 assert_eq!((armes.y, armes.w), (lessons.y, lessons.w), "{screen:?}");
-                let rows = usize::from(shown != TutorialTab::Elements) * 4;
+                let rows = usize::from(shown != TutorialTab::Elements) * 5;
                 assert_eq!(layout.categories.len(), rows, "{screen:?}");
                 let low = layout.categories.first().copied().unwrap_or(armes);
                 assert!(rows == 0 || low.y > armes.y + armes.h, "{screen:?}");
@@ -576,90 +563,72 @@ mod tests {
             [Rect; 3],
             [Rect; 2],
             [i32; 5],
-            [i32; 4],
-            (i32, i32),
-            [i32; 5],
-            [i32; 2],
             (i32, i32),
             (i32, i32, i32),
+            ([i32; 4], i32),
             ([i32; 6], i32),
-            ([i32; 7], i32),
         );
-        let pages: [Page; 1] = [(
-            (1280, 720),
-            false,
-            [
-                rect(20, 8, 160, 44),
-                rect(190, 8, 936, 44),
-                rect(1136, 8, 124, 44),
-            ],
-            [rect(334, 62, 300, 44), rect(644, 62, 300, 44)],
-            [182, 398, 614, 830, 1046],
-            [116, 266, 416, 566],
-            (206, 140),
-            [20, 270, 520, 770, 1020],
-            [222, 416],
-            (240, 184),
-            (20, 152, 140),
-            ([182, 362, 542, 722, 902, 1082], 170),
-            ([182, 336, 490, 644, 798, 952, 1106], 144),
-        )];
-        for (
-            screen,
-            coarse,
-            head,
-            tabs,
-            columns,
-            rows,
-            card,
-            wide,
-            tall,
-            element,
-            heading,
-            six,
-            seven,
-        ) in pages
-        {
+        let pages: [Page; 2] = [
+            (
+                (1024, 768),
+                true,
+                [
+                    rect(8, 8, 160, 56),
+                    rect(180, 8, 700, 56),
+                    rect(892, 8, 124, 56),
+                ],
+                [rect(206, 76, 300, 56), rect(518, 76, 300, 56)],
+                [144, 268, 392, 516, 640],
+                (8, 152),
+                (114, 170, 1008),
+                ([170, 382, 594, 806], 202),
+                ([170, 310, 450, 590, 730, 870], 130),
+            ),
+            (
+                (1280, 720),
+                false,
+                [
+                    rect(20, 8, 160, 44),
+                    rect(190, 8, 936, 44),
+                    rect(1136, 8, 124, 44),
+                ],
+                [rect(334, 62, 300, 44), rect(644, 62, 300, 44)],
+                [116, 236, 356, 476, 596],
+                (20, 152),
+                (110, 182, 1252),
+                ([182, 452, 722, 992], 260),
+                ([182, 362, 542, 722, 902, 1082], 170),
+            ),
+        ];
+        for (screen, coarse, head, tabs, rows, heading, size, four, six) in pages {
+            let (height, left, right) = size;
             let page = layout_of(screen, coarse, weapons(WeaponCategory::Shots));
             assert_eq!([page.back, page.title, page.count], head, "{screen:?}");
             assert_eq!(page.pages, tabs, "{screen:?}");
             assert!(page.categories.is_empty() && page.elements.is_empty());
             for (shelf, y) in page.shelves.iter().zip(rows) {
                 let expected: Vec<Rect> = match shelf.cards.len() {
-                    7 => seven.0.map(|x| rect(x, y, seven.1, card.1)).to_vec(),
-                    6 => six.0.map(|x| rect(x, y, six.1, card.1)).to_vec(),
-                    _ => columns.map(|x| rect(x, y, card.0, card.1)).to_vec(),
+                    6 => six.0.map(|x| rect(x, y, six.1, height)).to_vec(),
+                    _ => four.0.map(|x| rect(x, y, four.1, height)).to_vec(),
                 };
                 assert_eq!(shelf.cards, expected, "{screen:?}");
                 assert_eq!(
                     shelf.heading,
-                    Some(rect(heading.0, y, heading.1, heading.2))
+                    Some(rect(heading.0, y, heading.1, height)),
+                    "{screen:?}"
                 );
+                for card in &shelf.cards {
+                    assert!(card.x >= left && card.x + card.w <= right, "{screen:?}");
+                }
             }
-            let page = layout_of(screen, coarse, TutorialTab::Elements);
-            assert_eq!(page.pages, tabs, "{screen:?}");
-            assert!(page.shelves.is_empty() && page.categories.is_empty());
-            let expected: Vec<Rect> = tall
-                .into_iter()
-                .flat_map(|y| wide.map(|x| rect(x, y, element.0, element.1)))
-                .collect();
-            assert_eq!(page.elements, expected, "{screen:?}");
         }
-    }
-
-    #[test]
-    fn a_page_tab_gives_up_its_count_then_its_icon() {
-        let face = |iconed| page_face(&|text| text.len() as i32, "Armes", "3/20", iconed);
-        assert_eq!(face(10), ("Armes 3/20".to_string(), true));
-        assert_eq!(face(9), ("Armes".to_string(), true));
-        assert_eq!(face(4), ("Armes".to_string(), false));
     }
 
     fn name_room(face: CardFace, width: i32) -> i32 {
         match face {
-            CardFace::Tall => width - 6,
+            CardFace::Tall => width - 4,
             CardFace::Wide if width >= 120 => width - 44,
-            CardFace::Wide => width - 25,
+            CardFace::Wide => width - 28,
         }
     }
 

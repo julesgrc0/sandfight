@@ -325,7 +325,12 @@ fn every_weapon_belongs_to_exactly_one_category() {
     assert_eq!(listed.len(), WeaponKind::COUNT);
     assert_eq!(
         WeaponCategory::ALL.map(WeaponCategory::name_fr),
-        ["Tirs", "Explosifs", "Matières", "Outils"]
+        ["Tirs", "Explosifs", "Matières", "Renforts", "Outils"]
+    );
+    assert!(
+        WeaponCategory::ALL
+            .into_iter()
+            .all(|category| category.weapons().len() <= 6)
     );
 }
 

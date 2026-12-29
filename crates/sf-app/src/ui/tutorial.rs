@@ -27,9 +27,7 @@ const BOB_SPEED: f32 = 4.0;
 const ARROW_CARD: i32 = 20;
 const SPRITE: i32 = 24;
 const SMALL_SPRITE: i32 = 12;
-const SMALL_NAME_INSET: i32 = 25;
 const ROOMY_CARD: i32 = 120;
-const SHELF_SIZE: usize = 5;
 pub const WEAPONS_TAB: &str = "Armes";
 pub const ELEMENTS_TAB: &str = "Bac à sable";
 
@@ -669,7 +667,11 @@ impl UiResources {
         let icon = category_icon(category);
         let iconed = iconed_room(rect, &metrics);
         let plain = rect.w - 2 * metrics.text_pad() * scale;
-        let count = format!("{}/{SHELF_SIZE}", view.progress.done_in(category));
+        let count = format!(
+            "{}/{}",
+            view.progress.done_in(category),
+            category.weapons().len()
+        );
         let (label, icon, room) = if self.text_width(name, scale) <= iconed {
             (name, Some(icon), iconed)
         } else if self.text_width(name, scale) <= plain {
@@ -747,9 +749,9 @@ impl UiResources {
         scale: i32,
     ) -> bool {
         let room = match face {
-            CardFace::Tall => card.w - 6 * scale,
+            CardFace::Tall => card.w - 4 * scale,
             CardFace::Wide if card.w >= ROOMY_CARD * scale => card.w - 44 * scale,
-            CardFace::Wide => card.w - SMALL_NAME_INSET * scale,
+            CardFace::Wide => card.w - 28 * scale,
         };
         let shown = PageCard {
             emblem: Emblem::Element(element),
@@ -786,9 +788,9 @@ impl UiResources {
                 };
                 self.draw_emblem(d, shown.emblem, &sprite, battle, scale, self.alpha.get());
                 let under = ViewRect {
-                    x: body.x + 3 * scale,
+                    x: body.x + 2 * scale,
                     y: sprite.y + side,
-                    w: body.w - 6 * scale,
+                    w: body.w - 4 * scale,
                     h: body.y + body.h - sprite.y - side - scale,
                 };
                 let fitted = self.fit_label(shown.name, under.w, scale);
@@ -799,7 +801,7 @@ impl UiResources {
                 let (side, start, taken) = if roomy {
                     (SPRITE * scale, 40 * scale, 44 * scale)
                 } else {
-                    (SMALL_SPRITE * scale, 22 * scale, SMALL_NAME_INSET * scale)
+                    (SMALL_SPRITE * scale, 22 * scale, 28 * scale)
                 };
                 let sprite = ViewRect {
                     x: body.x + 6 * scale,

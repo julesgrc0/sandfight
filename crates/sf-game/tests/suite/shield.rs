@@ -364,12 +364,11 @@ fn raising_the_bubble_uses_the_shot() {
 }
 
 #[test]
-fn the_bubble_is_the_last_tool() {
+fn the_bubble_closes_the_reinforcements() {
     assert_eq!(WeaponKind::ALL[20], WeaponKind::Bubble);
     assert_eq!(WeaponKind::Bubble.spec().name_fr, "Bulle de protection");
-    assert_eq!(WeaponCategory::Tools.weapons().len(), 7);
     assert_eq!(
-        WeaponCategory::Tools.weapons().last(),
+        WeaponCategory::Support.weapons().last(),
         Some(&WeaponKind::Bubble)
     );
 }

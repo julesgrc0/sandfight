@@ -35,14 +35,16 @@ pub enum WeaponCategory {
     Shots,
     Explosives,
     Materials,
+    Support,
     Tools,
 }
 
 impl WeaponCategory {
-    pub const ALL: [WeaponCategory; 4] = [
+    pub const ALL: [WeaponCategory; 5] = [
         WeaponCategory::Shots,
         WeaponCategory::Explosives,
         WeaponCategory::Materials,
+        WeaponCategory::Support,
         WeaponCategory::Tools,
     ];
 
@@ -51,6 +53,7 @@ impl WeaponCategory {
             WeaponCategory::Shots => "Tirs",
             WeaponCategory::Explosives => "Explosifs",
             WeaponCategory::Materials => "Matières",
+            WeaponCategory::Support => "Renforts",
             WeaponCategory::Tools => "Outils",
         }
     }
@@ -58,17 +61,8 @@ impl WeaponCategory {
     pub fn weapons(self) -> &'static [WeaponKind] {
         use WeaponKind as W;
         match self {
-            WeaponCategory::Shots => &[
-                W::Rocket,
-                W::Rifle,
-                W::XRay,
-                W::Airstrike,
-                W::AtomicBomb,
-                W::MachineGun,
-            ],
-            WeaponCategory::Explosives => {
-                &[W::Grenade, W::FragGrenade, W::Dynamite, W::Mine, W::Clone]
-            }
+            WeaponCategory::Shots => &[W::Rocket, W::Rifle, W::MachineGun, W::XRay],
+            WeaponCategory::Explosives => &[W::Grenade, W::FragGrenade, W::Dynamite, W::Mine],
             WeaponCategory::Materials => &[
                 W::SandBomb,
                 W::WaterBomb,
@@ -77,6 +71,7 @@ impl WeaponCategory {
                 W::RockWall,
                 W::Girder,
             ],
+            WeaponCategory::Support => &[W::Airstrike, W::AtomicBomb, W::Clone, W::Bubble],
             WeaponCategory::Tools => &[
                 W::Fist,
                 W::Bat,
@@ -84,7 +79,6 @@ impl WeaponCategory {
                 W::Grapple,
                 W::Teleporter,
                 W::TimePill,
-                W::Bubble,
             ],
         }
     }
@@ -422,30 +416,29 @@ impl WeaponKind {
 
     pub fn category(self) -> WeaponCategory {
         match self {
-            WeaponKind::Rocket
-            | WeaponKind::Rifle
-            | WeaponKind::XRay
-            | WeaponKind::Airstrike
-            | WeaponKind::AtomicBomb
-            | WeaponKind::MachineGun => WeaponCategory::Shots,
+            WeaponKind::Rocket | WeaponKind::Rifle | WeaponKind::MachineGun | WeaponKind::XRay => {
+                WeaponCategory::Shots
+            }
             WeaponKind::Grenade
             | WeaponKind::FragGrenade
             | WeaponKind::Dynamite
-            | WeaponKind::Mine
-            | WeaponKind::Clone => WeaponCategory::Explosives,
+            | WeaponKind::Mine => WeaponCategory::Explosives,
             WeaponKind::SandBomb
             | WeaponKind::WaterBomb
             | WeaponKind::LavaCocktail
             | WeaponKind::AcidFlask
             | WeaponKind::RockWall
             | WeaponKind::Girder => WeaponCategory::Materials,
+            WeaponKind::Airstrike
+            | WeaponKind::AtomicBomb
+            | WeaponKind::Clone
+            | WeaponKind::Bubble => WeaponCategory::Support,
             WeaponKind::Fist
+            | WeaponKind::Bat
             | WeaponKind::Drill
             | WeaponKind::Grapple
             | WeaponKind::Teleporter
-            | WeaponKind::TimePill
-            | WeaponKind::Bubble
-            | WeaponKind::Bat => WeaponCategory::Tools,
+            | WeaponKind::TimePill => WeaponCategory::Tools,
         }
     }
 

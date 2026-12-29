@@ -456,9 +456,9 @@ fn every_tutorial_page_label_fits() {
         for (card, element) in elements.elements.iter().zip(Material::paintable()) {
             let width = card.w / scale;
             let room = match elements.face {
-                CardFace::Tall => width - 6,
+                CardFace::Tall => width - 4,
                 CardFace::Wide if width >= 120 => width - 44,
-                CardFace::Wide => width - 25,
+                CardFace::Wide => width - 28,
             } * scale;
             let name = fitted_material_label(element, room, |text| audit.width(text));
             audit.check_lines(&what, name, room, 1);

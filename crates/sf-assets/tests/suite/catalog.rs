@@ -109,7 +109,7 @@ const EXPECTED: [ExpectedSprite; 172] = [
         1,
         false,
     ),
-    (SpriteId::WeaponGirder, "weapon_girder", (16, 8), 1, false),
+    (SpriteId::WeaponGirder, "weapon_girder", (16, 10), 1, false),
     (SpriteId::CardRocket, "card_rocket", (24, 24), 1, false),
     (SpriteId::CardGrenade, "card_grenade", (24, 24), 1, false),
     (SpriteId::CardRifle, "card_rifle", (24, 24), 1, false),

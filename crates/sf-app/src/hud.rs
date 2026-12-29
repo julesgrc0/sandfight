@@ -9,7 +9,7 @@ const MENU_COLUMNS: usize = 6;
 const MENU_LABEL_WIDTH: i32 = 45;
 const MENU_ICON_WIDTH: i32 = 16;
 const TIGHT_GAP: i32 = 1;
-const MENU_SIZES: [MenuSize; 5] = [
+const MENU_SIZES: [MenuSize; 6] = [
     MenuSize {
         cell: 28,
         label: MENU_LABEL_WIDTH,
@@ -39,6 +39,12 @@ const MENU_SIZES: [MenuSize; 5] = [
         label: MENU_ICON_WIDTH,
         icons: true,
         gap: TIGHT_GAP,
+    },
+    MenuSize {
+        cell: 24,
+        label: MENU_ICON_WIDTH,
+        icons: true,
+        gap: 0,
     },
 ];
 const WEAPON_CARD_BAND_WIDTHS: i32 = 5;
@@ -220,8 +226,7 @@ fn weapon_menu(screen: (i32, i32), scale: i32, top: i32) -> WeaponMenu {
     let [.., smallest] = MENU_SIZES;
     MENU_SIZES
         .into_iter()
-        .flat_map(|size| [longest_category(), MENU_COLUMNS].map(|columns| (size, columns)))
-        .map(|(size, columns)| sized_menu(screen, scale, top, size, columns))
+        .map(|size| sized_menu(screen, scale, top, size))
         .find(|menu| {
             menu.panel.x >= 0
                 && menu.panel.x + menu.panel.w <= screen.0
@@ -229,20 +234,8 @@ fn weapon_menu(screen: (i32, i32), scale: i32, top: i32) -> WeaponMenu {
                 && thumbs.iter().all(|thumb| !menu.panel.intersects(thumb))
         })
         .unwrap_or_else(|| {
-            between_thumbs(
-                sized_menu(screen, scale, top, smallest, MENU_COLUMNS),
-                &thumbs,
-                screen,
-            )
+            between_thumbs(sized_menu(screen, scale, top, smallest), &thumbs, screen)
         })
-}
-
-fn longest_category() -> usize {
-    WeaponCategory::ALL
-        .into_iter()
-        .map(|category| category.weapons().len())
-        .max()
-        .unwrap_or(MENU_COLUMNS)
 }
 
 fn between_thumbs(menu: WeaponMenu, thumbs: &[Rect], screen: (i32, i32)) -> WeaponMenu {
@@ -269,20 +262,12 @@ fn between_thumbs(menu: WeaponMenu, thumbs: &[Rect], screen: (i32, i32)) -> Weap
     }
 }
 
-fn sized_menu(
-    screen: (i32, i32),
-    scale: i32,
-    top: i32,
-    size: MenuSize,
-    columns: usize,
-) -> WeaponMenu {
+fn sized_menu(screen: (i32, i32), scale: i32, top: i32, size: MenuSize) -> WeaponMenu {
     let pad = size.gap * scale;
     let side = size.cell * scale;
     let column_width = size.label * scale;
-    let lines = WeaponCategory::ALL.map(|category| category.weapons().len().div_ceil(columns));
-    let first_line = |category: usize| -> i32 { lines[..category].iter().sum::<usize>() as i32 };
-    let rows = first_line(lines.len());
-    let columns = columns as i32;
+    let rows = WeaponCategory::ALL.len() as i32;
+    let columns = MENU_COLUMNS as i32;
     let width = column_width + columns * side + (columns + 2) * pad;
     let height = rows * side + (rows + 1) * pad;
     let options = options_rect(screen, top);
@@ -298,11 +283,9 @@ fn sized_menu(
     let row_y = |row: i32| panel.y + pad + row * (side + pad);
     let cells = WeaponCategory::ALL
         .into_iter()
-        .enumerate()
-        .flat_map(|(index, category)| {
-            let row = first_line(index);
-            (0..category.weapons().len() as i32)
-                .map(move |slot| (row + slot / columns, slot % columns))
+        .zip(0..)
+        .flat_map(|(category, row)| {
+            (0..category.weapons().len() as i32).map(move |column| (row, column))
         })
         .map(|(row, column)| Rect {
             x: panel.x + 2 * pad + column_width + column * (side + pad),
@@ -311,10 +294,10 @@ fn sized_menu(
             h: side,
         })
         .collect();
-    let labels = (0..lines.len())
-        .map(|category| Rect {
+    let labels = (0..rows)
+        .map(|row| Rect {
             x: panel.x + pad,
-            y: row_y(first_line(category)),
+            y: row_y(row),
             w: column_width,
             h: side,
         })
@@ -711,11 +694,11 @@ mod tests {
     }
 
     #[test]
-    fn the_weapon_menu_has_four_rows() {
+    fn the_weapon_menu_has_five_rows() {
         let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
         let rows: std::collections::HashSet<i32> =
             hud.weapon_cells.iter().map(|cell| cell.y).collect();
-        assert_eq!(rows.len(), 4);
+        assert_eq!(rows.len(), 5);
     }
 
     #[test]
@@ -743,21 +726,34 @@ mod tests {
     }
 
     #[test]
-    fn the_tools_row_holds_every_tool_on_a_desktop() {
+    fn the_tools_row_holds_every_tool() {
         let hud = hud_layout((1280, 720), ui_scale((1280, 720), false));
-        let bottom = hud.weapon_cells[menu_slot(WeaponKind::Bubble)].y;
+        let bottom = hud.weapon_cells[menu_slot(WeaponKind::Fist)].y;
         let row = hud.weapon_cells.iter().filter(|cell| cell.y == bottom);
         assert_eq!(row.count(), WeaponCategory::Tools.weapons().len());
     }
 
     #[test]
-    fn a_crowded_category_wraps_on_a_small_phone() {
-        let scale = ui_scale((667, 375), true);
-        let hud = hud_layout((667, 375), scale);
-        let rows: std::collections::HashSet<i32> =
-            hud.weapon_cells.iter().map(|cell| cell.y).collect();
-        assert_eq!(rows.len(), 5);
-        assert_menu_is_tidy(&hud, scale, "small phone");
+    fn five_rows_stay_clear_of_the_controls_on_touch_phones() {
+        for screen in [(667, 375), (844, 390)] {
+            let scale = ui_scale(screen, true);
+            let hud = hud_layout(screen, scale);
+            assert_menu_is_tidy(&hud, scale, "touch phone");
+            let menu = hud.weapon_menu;
+            assert!(menu.x >= 0 && menu.y >= 0, "{screen:?} {menu:?}");
+            assert!(menu.x + menu.w <= screen.0, "{screen:?} {menu:?}");
+            assert!(menu.y + menu.h <= screen.1, "{screen:?} {menu:?}");
+            let options = options_rect(screen, hud.top_bar.h);
+            assert!(!menu.intersects(&options), "{screen:?} {menu:?}");
+            let pad = pad_layout(screen, hud.top_bar.h, hud.weapon_card.h);
+            for (part, rect) in pad.parts() {
+                let held = match part {
+                    PadPart::Dpad => true,
+                    PadPart::Button(control) => FACE_CONTROLS.contains(&control),
+                };
+                assert!(!held || !menu.intersects(&rect), "{screen:?} {part:?}");
+            }
+        }
     }
 
     #[test]

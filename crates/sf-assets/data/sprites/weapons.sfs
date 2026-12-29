@@ -257,21 +257,23 @@ kqkkkkkqrrrrrrrr
 .k.....kkkkkkkkk
 
 sprite weapon_machine_gun 18 8 1
-....kk.......k....
-..kkiikkkkkkkhkkk.
-.kmmmmmmmmmmmmmggk
-kqpnnnnwnnnnnooook
-kqpnnnnnnnnoookkk.
-kqqkkojjokojkk....
-.kk.kjhhjkjk......
-.....kkkk.k.......
+..................
+...kkkkkkkkkkkkkk.
+.kkqqmmmmmmmhihiok
+kppqqnnkkknnhihiok
+kqqkkkkhgnkkkqqkk.
+kqqk..khknk.kqqk..
+.kk...knnnk..kk...
+.......kkk........
 
-sprite weapon_girder 16 8 1
+sprite weapon_girder 16 10 1
 .kkkkkkkkkkkkkk.
-kzzzzzzzzzzzzzzk
-klwlllwlllwllwlk
-.kktlkktlkktlkk.
-.kkltkkltkkltkk.
-kllwlllwlllwlllk
-kttttttttttttttk
+wwwwwwwwwwwwwwww
+mgkkkkgmmgkkkkgm
+mkgkkgkmmkgkkgkm
+mkkggkkmmkkggkkm
+mkkggkkmmkkggkkm
+mkgkkgkmmkgkkgkm
+mgkkkkgmmgkkkkgm
+mmmmmmmmmmmmmmmm
 .kkkkkkkkkkkkkk.
