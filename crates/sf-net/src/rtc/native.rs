@@ -17,7 +17,7 @@ use webrtc::peer_connection::{
 
 use super::core::{BackendCommand, BackendEvent, CHANNEL_ID, ConnId, FAST_CHANNEL_ID};
 use super::transport::Backend;
-use crate::{CHANNEL_LABEL, FAST_CHANNEL_LABEL};
+use crate::signaling::{CHANNEL_LABEL, FAST_CHANNEL_LABEL};
 
 const SHUTDOWN_WAIT: Duration = Duration::from_secs(2);
 const RUNTIME_GRACE: Duration = Duration::from_millis(500);

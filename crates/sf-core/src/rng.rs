@@ -48,10 +48,6 @@ impl Rng {
         den != 0 && self.next_u32() % den < num
     }
 
-    pub fn fork(&mut self) -> Rng {
-        Rng::new(self.next_u64())
-    }
-
     pub fn state(&self) -> u64 {
         self.state
     }

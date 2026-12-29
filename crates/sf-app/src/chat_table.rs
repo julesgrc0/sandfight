@@ -195,10 +195,6 @@ impl ChatTable {
         &self.texts[pool as usize]
     }
 
-    pub fn pool_lines(&self, pool: ChatPool) -> &[PoolLine] {
-        &self.lines[pool as usize]
-    }
-
     pub fn addressed(&self, line: &'static str, team: Team) -> &'static str {
         self.addressed
             .iter()

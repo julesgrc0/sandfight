@@ -4,8 +4,6 @@ import {
 	fetchDownloads,
 	formatDate,
 	formatSize,
-	isHighlighted,
-	mobileOrder,
 	releasesPage,
 	toDownloads,
 	versionLabel
@@ -134,17 +132,23 @@ describe('mobile packages', () => {
 		expect(toDownloads('x/y', published).items).toHaveLength(4);
 	});
 
-	it('offers no direct link to a package that is not published', () => {
-		for (const input of [release, null]) {
+	it('reports a package as missing when the api answered without it', () => {
+		for (const input of [release, {}]) {
 			expect(toDownloads('x/y', input).mobile).toEqual({ android: null, ios: null });
 		}
 		expect(releasesPage('x/y')).toBe('https://github.com/x/y/releases/latest');
 	});
 
-	it('shows the row of the visitor first', () => {
-		expect(mobileOrder('android')).toEqual(['android', 'ios']);
-		expect(mobileOrder('ios')).toEqual(['ios', 'android']);
-		expect(mobileOrder('windows')).toEqual(['android', 'ios']);
+	it('keeps the latest download link of the apk when the api did not answer', () => {
+		for (const input of [null, undefined, 'oops']) {
+			expect(toDownloads('x/y', input).mobile).toEqual({
+				android: {
+					url: 'https://github.com/x/y/releases/latest/download/sandfight-android.apk',
+					size: null
+				},
+				ios: null
+			});
+		}
 	});
 });
 
@@ -167,13 +171,5 @@ describe('detectOs', () => {
 		expect(detectOs('', desktopSafari, 5)).toBe('ios');
 		expect(detectOs('', desktopSafari, 0)).toBe('macos');
 		expect(detectOs('', 'Mozilla/5.0 (Windows NT 10.0)', 10)).toBe('windows');
-	});
-
-	it('highlights Apple Silicon on mac', () => {
-		expect(isHighlighted('macos-arm64', 'macos')).toBe(true);
-		expect(isHighlighted('macos-x64', 'macos')).toBe(false);
-		expect(isHighlighted('linux', 'linux')).toBe(true);
-		expect(isHighlighted('windows', 'linux')).toBe(false);
-		expect(isHighlighted('windows', 'other')).toBe(false);
 	});
 });

@@ -28,8 +28,8 @@ runs:
           target/xtask/seconds.json
           target/xtask/dates.json
           ${{ inputs.paths }}
-        key: dev-${{ inputs.name }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'xtask/Cargo.toml', '.cargo/config.toml') }}-${{ github.sha }}
+        key: dev-${{ inputs.name }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'tools/*/Cargo.toml', '.cargo/config.toml') }}-${{ github.sha }}
         restore-keys: |
-          dev-${{ inputs.name }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'xtask/Cargo.toml', '.cargo/config.toml') }}-
+          dev-${{ inputs.name }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'tools/*/Cargo.toml', '.cargo/config.toml') }}-
     - shell: bash
       run: python3 "$GITHUB_ACTION_PATH/dates.py" restore

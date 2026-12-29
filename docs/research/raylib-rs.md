@@ -4,10 +4,10 @@ Scope: the Rust bindings of raylib (crates `raylib` 6.0.0 and `raylib-sys` 6.0.0
 
 ## 0. Key facts
 
-- Dependency: `raylib = { version = "6.0.0", features = ["raygui", "SUPPORT_IMAGE_GENERATION"] }`, default features kept.
+- Dependency: `raylib = { version = "6.0.0", features = ["raygui", "SUPPORT_IMAGE_GENERATION"] }`, default features kept on desktop (the project's web and mobile builds list their features, section 2.4).
 - Web build works with emsdk (emcc 7.0.5 tested). Required: `EMCC_CFLAGS` defined (empty is fine), the bindgen sysroot variable, and the link argument `-sUSE_GLFW=3`. Recommended: `-sALLOW_MEMORY_GROWTH=1` and `-sSTACK_SIZE=1048576`.
 - Web main loop: `emscripten_set_main_loop_arg(callback, leaked_box_ptr, 0, false)`. Never loop on `window_should_close()` and never call `set_target_fps` on the web. `simulate_infinite_loop` must be `false`: `true` corrupted the app state in release builds with `panic = "unwind"`.
-- Web renderer: OpenGL ES 2 over WebGL 1, so shaders are GLSL 100 and non power of two textures have no mipmaps and no repeat wrap.
+- Web renderer: OpenGL ES 2 over WebGL 1 with the default features, so shaders are GLSL 100 and non power of two textures have no mipmaps and no repeat wrap. The project enables `opengl_es_30` (WebGL 2) instead.
 - `get_clipboard_text()` aborts the app on the web (observed, section 9). `set_clipboard_text` works.
 - Web audio starts suspended and is unlocked only by a `click` or `touchend` on the page.
 - `Color::DARKGRAY`, `Color::RED` and most other inherent color constants are CSS colors, not the raylib palette (section 7.11).
@@ -47,13 +47,13 @@ The raylib-sys defaults switch on the C code, but some Rust methods also need th
 
 ### 2.4 Recommended dependency line
 
-The workspace declares `raylib = "6.0.0"` and `crates/sf-app/Cargo.toml` uses `raylib.workspace = true` without features. Change it to:
+The workspace declares `raylib = { version = "6.0.0", default-features = false }` and `crates/sf-app/Cargo.toml` picks the features per target. Native desktop keeps the defaults:
 
 ```toml
-raylib = { workspace = true, features = ["raygui", "SUPPORT_IMAGE_GENERATION"] }
+raylib = { workspace = true, features = ["default", "raygui", "SUPPORT_IMAGE_GENERATION"] }
 ```
 
-Keep the default features: `default-features = false` would drop the C modules and file formats listed in 2.2. Optional: sf-app already depends on `log`; the raylib `log` feature plus `.log_to_rust()` on the builder routes raylib's TraceLog into it (not tested).
+The web and the mobile targets list only the C modules and file formats the game calls (`opengl_es_30` plus the `SUPPORT_*` modules), which is what trims the wasm. Optional: sf-app already depends on `log`; the raylib `log` feature plus `.log_to_rust()` on the builder routes raylib's TraceLog into it (not tested).
 
 ## 3. Native build (desktop)
 
@@ -79,7 +79,7 @@ Keep the default features: `default-features = false` would drop the C modules a
 export BINDGEN_EXTRA_CLANG_ARGS_wasm32_unknown_emscripten="--sysroot=$(em-config CACHE)/sysroot"
 ```
 
-`em-config CACHE` printed `~/emsdk/upstream/emscripten/cache`. The path is machine specific: set it in the shell or compute it in the xtask, not in a committed file.
+`em-config CACHE` printed `~/emsdk/upstream/emscripten/cache`. The path is machine specific: `cargo xtask web` computes it from `EMSDK` or `~/emsdk` (`tools/xtask/src/web.rs`); by hand, set it in the shell.
 
 ### 4.3 .cargo/config.toml
 
@@ -98,7 +98,7 @@ rustflags = [
 - `-sUSE_GLFW=3` is required. Without it the final link fails: "wasm-ld: error: ... libraylib_sys-*.rlib(rcore.c.o): undefined symbol: glfwSetWindowSize" (then glfwCreateWindow, glfwWindowHint, ...). raylib's CMake has `target_link_options(-sUSE_GLFW=3 -sEXPORTED_RUNTIME_METHODS=ccall)` for PLATFORM=Web, but the final link is done by rustc calling emcc, so these options never reach it.
 - Emscripten defaults otherwise: STACK_SIZE 64 KiB, INITIAL_HEAP 16 MiB, ALLOW_MEMORY_GROWTH false. A 64 KiB stack is small for Rust; a sand grid plus pixel buffers can outgrow 16 MiB. rustc passes `-sABORTING_MALLOC=0`, so an exhausted heap makes the Rust allocator abort the app.
 - The `RUSTFLAGS` environment variable replaces `target.<triple>.rustflags` from the config entirely. A script that sets `RUSTFLAGS` silently drops `-sUSE_GLFW=3` (this is how the failure above was reproduced).
-- The project `.cargo/config.toml` currently holds only the `xtask` alias; the two sections above can be added to it.
+- The project `.cargo/config.toml` holds the `xtask` alias and both sections above.
 
 ### 4.4 What the build does for the web
 

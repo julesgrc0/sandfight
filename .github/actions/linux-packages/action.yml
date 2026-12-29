@@ -1,0 +1,26 @@
+name: linux-packages
+description: Installe les paquets système de raylib sur Linux
+
+inputs:
+  cold:
+    description: true pour installer tous les paquets, sinon seul le lien de libX11 est refait
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: raylib system packages
+      if: inputs.cold == 'true'
+      shell: bash
+      run: sudo apt-get update && sudo apt-get install -y cmake clang libasound2-dev libx11-dev libxrandr-dev libxi-dev libxcursor-dev libxinerama-dev libgl1-mesa-dev libglu1-mesa-dev libwayland-dev libxkbcommon-dev
+    - name: X11 link library
+      if: inputs.cold != 'true'
+      shell: bash
+      run: |
+        folder=/usr/lib/x86_64-linux-gnu
+        if [ -e "$folder/libX11.so.6" ]; then
+          sudo ln -sf libX11.so.6 "$folder/libX11.so"
+        else
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends libx11-dev
+        fi

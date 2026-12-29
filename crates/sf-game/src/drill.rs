@@ -1,6 +1,7 @@
 use crate::event::GameEvent;
 use crate::game::{Game, Phase};
 use crate::input::Buttons;
+use crate::path::offset;
 use crate::settings::GameSettings;
 use crate::tuning::{DRILL_GRIP, DRILL_MIN_TICKS, DRILL_TICKS_PER_CELL, GRAVITY, MAX_FALL_SPEED};
 use crate::unit::{Facing, Motion};
@@ -17,15 +18,6 @@ pub struct Drill {
 
 fn cells(rect: IRect) -> impl Iterator<Item = (i32, i32)> {
     (rect.min_y..=rect.max_y).flat_map(move |y| (rect.min_x..=rect.max_x).map(move |x| (x, y)))
-}
-
-fn offset(rect: IRect, dx: i32, dy: i32) -> IRect {
-    IRect::new(
-        rect.min_x + dx,
-        rect.min_y + dy,
-        rect.max_x + dx,
-        rect.max_y + dy,
-    )
 }
 
 #[derive(Copy, Clone)]
@@ -357,7 +349,8 @@ mod tests {
         assert_released(&game, id);
     }
 
-    use super::{DRILL_GRIP, offset};
+    use super::DRILL_GRIP;
+    use crate::path::offset;
     use crate::tuning::{DRILL_MIN_TICKS, DRILL_TICKS_PER_CELL};
     use sf_core::{Fx, IRect};
 

@@ -24,4 +24,4 @@ runs:
           target/xtask/seconds.json
           target/xtask/dates.json
           ${{ inputs.paths }}
-        key: dev-${{ inputs.name }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'xtask/Cargo.toml', '.cargo/config.toml') }}-${{ github.sha }}
+        key: dev-${{ inputs.name }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'tools/*/Cargo.toml', '.cargo/config.toml') }}-${{ github.sha }}

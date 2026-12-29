@@ -1,13 +1,5 @@
-use crate::line::line_points;
 use crate::{Material, MaterialKind, World};
 use sf_core::IRect;
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub struct RayHit {
-    pub x: i32,
-    pub y: i32,
-    pub mat: Material,
-}
 
 impl World {
     pub fn is_blocking(&self, x: i32, y: i32) -> bool {
@@ -41,26 +33,5 @@ impl World {
             }
         }
         count
-    }
-
-    pub fn raycast(
-        &self,
-        x0: i32,
-        y0: i32,
-        x1: i32,
-        y1: i32,
-        stop: impl Fn(Material) -> bool,
-    ) -> Option<RayHit> {
-        let started_inside = self.in_bounds(x0, y0);
-        for (x, y) in line_points(x0, y0, x1, y1).skip(1) {
-            let mat = self.material(x, y);
-            if stop(mat) {
-                return Some(RayHit { x, y, mat });
-            }
-            if started_inside && !self.in_bounds(x, y) {
-                return None;
-            }
-        }
-        None
     }
 }
