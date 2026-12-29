@@ -27,11 +27,13 @@ M4, 4 joueurs de 4 unités, 3 répétitions, ticks de simulation seuls ; relevé
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | explosions | Moyenne | 1200 | 0,063 | 0,091 | 0,100 | 0,450 | 1 441 | 432 612 o / 0,57 ms | 0,21 ms |
 | déluge | Moyenne | 1200 | 0,177 | 0,943 | 1,182 | 1,502 | 54 448 | 757 490 o / 0,65 ms | 0,21 ms |
+| réactions | Moyenne | 1200 | 0,042 | 0,086 | 0,099 | 0,703 | 1 244 | 540 863 o / 0,58 ms | 0,21 ms |
 | avions | Moyenne | 1800 | 0,034 | 0,047 | 0,066 | 0,701 | 1 734 | 523 061 o / 0,59 ms | 0,21 ms |
 | partie de bots | Moyenne | 20000 | 0,028 | 0,043 | 0,065 | 0,702 | 3 042 | 546 264 o / 0,60 ms | 0,21 ms |
 | tout | Moyenne | 1200 | 0,437 | 0,913 | 1,142 | 1,408 | 47 191 | 532 771 o / 0,60 ms | 0,21 ms |
 | explosions | Immense | 1200 | 0,073 | 0,152 | 0,191 | 1,782 | 4 881 | 2 220 960 o / 2,52 ms | 0,85 ms |
 | déluge | Immense | 1200 | 1,015 | 4,046 | 4,448 | 5,658 | 202 604 | 3 250 739 o / 2,63 ms | 0,85 ms |
+| réactions | Immense | 1200 | 0,058 | 0,105 | 0,117 | 1,745 | 1 798 | 2 349 907 o / 2,40 ms | 0,85 ms |
 | avions | Immense | 1800 | 0,040 | 0,053 | 0,070 | 1,786 | 4 254 | 2 331 954 o / 2,44 ms | 0,85 ms |
 | partie de bots | Immense | 20000 | 0,028 | 0,035 | 0,040 | 1,848 | 335 | 2 327 490 o / 2,73 ms | 0,85 ms |
 | tout | Immense | 1200 | 1,657 | 4,295 | 8,035 | 10,753 | 199 755 | 2 958 721 o / 2,57 ms | 0,85 ms |
@@ -42,7 +44,7 @@ Changements ultérieurs, VM, ancien et nouveau binaire alternés, meilleur des p
 
 - Cellules au repos sautées (ancien a2f633a, 3 passages) : tick moyen -31 à -55 % sur Moyenne, -30 à -59 % sur Immense ; `step_idle_640x360` 3,77 -> 0,46 us, `cluster_analysis_r16` 44 -> 17 us, `explode_r16` 84 -> 41 us. Les feuilles du quadtree se lisent par rangées de 64 bits.
 - Pic de placement : pire tick de "tout" 117,9 -> 2,6 ms (Moyenne) et 247,6 -> 8,0 ms (Immense), le relief n'étant plus recalculé par position candidate. Somme de contrôle lue 8 octets à la fois : `checksum_640x360` 455 -> 121 us, 2,56 -> 1,19 ms sur Immense. Une unité immobile ne marque plus son rectangle sale (0,002 rectangle sale par tick en partie calme).
-- Quadtree (2026-12-29, criterion, 3 passages alternés, minimums, machine partagée) : les noeuds inutiles et les allocations par appel sont retirés, sans gain mesurable. Une explosion coûte environ 27 us (`explode_r16` 27,66 -> 27,36 us), l'analyse 5 à 6 us (`cluster_analysis_r16` 5,74 -> 5,39 us).
+- Quadtree (2026-12-29, criterion, 3 passages alternés, minimums, machine partagée) : seuls les noeuds inutiles sont retirés et le calcul s'arrête plus tôt quand rien ne peut tomber ; les allocations par appel existent toujours. `cluster_analysis_r16` 5,88 -> 5,73 us, `explode_r16` 28,07 -> 28,30 us : dans le bruit. Une explosion coûte environ 28 us, l'analyse un peu moins de 6.
 
 ## Réseau
 
@@ -50,9 +52,12 @@ Relevé sur VM : un hôte et trois clients, une commande datée toutes les 10 im
 
 | Profil | Bloqué | Plus long | Retard max | Reprise | Vu par les autres | Paquets/s | Octets/s |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| local | 0,1 % | 52 ms | 16 | - | 83 / 116 / 134 ms | 133 | 13657 |
 | bon | 0,3 % | 116 ms | 19 | - | 183 / 200 / 250 ms | 133 | 13777 |
 | moyen | 0,6 % | 117 ms | 22 | - | 184 / 250 / 284 ms | 141 | 14582 |
 | mauvais | 2,0 % | 567 ms | 42 | - | 433 / 500 / 550 ms | 206 | 21022 |
+| un-lent | 1,0 % | 333 ms | 29 | - | 266 / 383 / 433 ms | 153 | 15797 |
+| rafales | 2,3 % | 983 ms | 67 | - | 183 / 467 / 633 ms | 134 | 13884 |
 | coupure | 3,0 % | 3084 ms | 193 | 1767 ms | 183 / 234 / 3233 ms | 130 | 13561 |
 | arrivee | 4,4 % | 6206 ms | 374 | 3467 ms | 183 / 200 / 383 ms | 129 | 13432 |
 
@@ -68,7 +73,10 @@ Relevé sur VM : un hôte et trois clients, une commande datée toutes les 10 im
 | Scène | Draw calls avant | Draw calls après | Changements de texture après |
 | --- | --- | --- | --- |
 | menus | 56,1 / 84 | 3,0 / 3 | 4,0 / 4 |
+| réglages | 103,3 / 114 | 3,0 / 3 | 4,0 / 4 |
 | partie de 4 bots | 195,8 / 213 | 5,0 / 5 | 7,2 / 134 |
+| tour d'un joueur, visée et inventaire | 69,4 / 75 | 5,1 / 8 | 8,0 / 22 |
+| séparation temporelle | 75,8 / 82 | 7,6 / 9 | 11,9 / 23 |
 | partie sur téléphone | 109,4 / 122 | 5,0 / 5 | 7,0 / 7 |
 
 - Sprites, icônes, lettres et rectangles viennent d'une page de textures de 2048x512 et partent en un lot. Il reste la texture du monde, les cibles de rendu et les lumières. Raylib lie la texture à chaque rectangle envoyé : la pointe de 134 changements est la première image d'une partie.

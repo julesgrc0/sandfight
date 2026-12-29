@@ -20,7 +20,7 @@ Pour mesurer, voir la compétence `sandfight-perf` ; pour la version web, `sandf
 
 `cargo run -p sf-fuzz -- [--target <nom>] [--seconds <n>] [--seed <n>] [--replay <fichier>]` mute des entrées valides et vérifie que chaque décodeur de données non fiables rend une erreur au lieu de paniquer, de boucler ou d'allouer sans borne.
 
-- Cibles (`tools/sf-fuzz/src/targets/`) : `fil`, `webrtc`, `proximite`, `signal_client`, `signal_serveur`, `message`, `hote`, `invite`, `sauvegarde`, `carte`, `delta`, `liens`. Sans `--target`, toutes passent, et `--seconds` (10 par défaut) est partagé entre elles ; `--seed` vaut 1 par défaut.
+- Cibles (`tools/sf-fuzz/src/targets/`) : `fil`, `webrtc`, `proximite`, `signal-client`, `signal-serveur`, `message`, `hote`, `invite`, `sauvegarde`, `carte`, `delta`, `liens`. Sans `--target`, toutes passent, et `--seconds` (10 par défaut) est partagé entre elles ; `--seed` vaut 1 par défaut.
 - Un échec écrit l'entrée fautive dans `target/fuzz/<cible>/<empreinte>.bin` et fait échouer la commande.
-- Rejouer : `cargo run -p sf-fuzz -- --replay target/fuzz/<cible>/<empreinte>.bin` (la cible se lit dans le nom du dossier, sinon ajouter `--target`). Corriger le décodeur, rejouer jusqu'à "l'entree passe", puis ajouter un test de régression dans la `tests/suite/` de la crate concernée.
+- Rejouer : `cargo run -p sf-fuzz -- --replay target/fuzz/<cible>/<empreinte>.bin` (la cible se lit dans le nom du dossier, sinon ajouter `--target`). Corriger le décodeur, rejouer jusqu'à "l'entrée passe", puis ajouter un test de régression dans la `tests/suite/` de la crate concernée.
 - Ajouter une cible quand le code lit de nouveaux octets venus d'ailleurs (message réseau, signalisation, sauvegarde, enregistrement, lien) : un fichier dans `targets/`, déclaré dans `targets/mod.rs` (`mod` et `all()`), avec un corpus d'entrées valides.

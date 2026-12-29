@@ -8,7 +8,8 @@ Jeu d'artillerie 2D au tour par tour sur une simulation de sable, en pixel art e
 
 ## Installer et lancer
 
-- Navigateur : le jeu est sur la page du site, section [Site web](#site-web), sans rien installer.
+- Navigateur : [la page du jeu](https://julesgrc0.github.io/sandfight/play), sans rien installer.
+- Téléchargements par système : [la page d'accueil](https://julesgrc0.github.io/sandfight/) propose les archives de la dernière publication (`sandfight-macos-arm64.tar.gz`, `sandfight-macos-x64.tar.gz`, `sandfight-linux-x64.tar.gz`, `sandfight-windows-x64.zip`) et, sur téléphone, `sandfight-android.apk`.
 - macOS et Linux : `curl -fsSL https://julesgrc0.github.io/sandfight/sh | sh`
 - Windows : `irm https://julesgrc0.github.io/sandfight/ps.txt | iex`
 - Android et iOS : voir [Android et iOS](#android-et-ios).
@@ -35,6 +36,7 @@ Règles de travail, de commentaires et de caractères : [CLAUDE.md](CLAUDE.md). 
 | `mobile/android`, `mobile/ios` | projet Gradle, ressources iOS et scénarios de démarrage |
 | `tools/xtask` | tâches de développement |
 | `tools/sf-stress` | scénarios de charge de la simulation, sans fenêtre |
+| `tools/sf-fuzz` | fuzzer par mutation des entrées non fiables (`cargo run -p sf-fuzz`) |
 
 ## Commandes
 

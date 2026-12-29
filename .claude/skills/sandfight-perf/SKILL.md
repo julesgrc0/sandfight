@@ -11,7 +11,7 @@ Toutes les commandes se lancent depuis la racine du workspace.
 - Comparer les résultats avec les mesures et les objectifs de docs/PERF.md.
 - F3 dans l'application affiche les fps, les ms de simulation par tick, les chunks actifs et les appels de dessin.
 - F9, dans le jeu de développement, écrit les dernières secondes dans `target/profils/` : à utiliser juste après une saccade, puis lire le fichier avec le profileur.
-- Chaque nouvelle mesure remplace la ligne correspondante de docs/PERF.md, avec sa date et sa machine ; l'historique reste dans git, pas de récit ni de ligne en double. Le fichier tient en 200 lignes.
+- Chaque nouvelle mesure remplace la ligne correspondante de docs/PERF.md, avec sa date et sa machine ; l'historique reste dans git, pas de récit ni de ligne en double. Le fichier tient en 220 lignes.
 - Un changement dont le gain n'est pas mesuré est retiré.
 - Sur une machine chargée, mesurer en passages alternés de l'ancien et du nouveau binaire, et comparer les minimums.
 - Le nombre de dessins est déjà bas (voir les objectifs de docs/PERF.md) : ne pas y chercher de gain.
