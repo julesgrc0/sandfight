@@ -497,6 +497,10 @@ impl GridView {
         self.upload_interval = interval;
     }
 
+    pub fn upload_pending(&self) -> bool {
+        self.settings.needs_whole_upload
+    }
+
     pub fn invalidate(&mut self) {
         self.settings.needs_whole_upload = true;
     }

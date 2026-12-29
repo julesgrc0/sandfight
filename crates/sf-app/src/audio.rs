@@ -96,6 +96,10 @@ fn index_of(sfx: Sfx) -> Option<usize> {
     Sfx::ALL.iter().position(|candidate| *candidate == sfx)
 }
 
+pub fn sounds_wait_for_terrain(in_battle: bool, terrain_upload_pending: bool) -> bool {
+    in_battle && terrain_upload_pending
+}
+
 impl SoundBank {
     pub fn new() -> Option<Self> {
         let device = match RaylibAudio::init_audio_device() {
@@ -215,6 +219,14 @@ mod tests {
         assert_eq!(filled(&mut shelf, 2, 4), (vec![1, 3], false));
         assert_eq!(filled(&mut shelf, 2, 4), (vec![4], true));
         assert_eq!(filled(&mut shelf, 2, 4), (vec![], true));
+    }
+
+    #[test]
+    fn sounds_wait_only_for_a_terrain_about_to_be_painted_in_battle() {
+        assert!(sounds_wait_for_terrain(true, true));
+        assert!(!sounds_wait_for_terrain(true, false));
+        assert!(!sounds_wait_for_terrain(false, true));
+        assert!(!sounds_wait_for_terrain(false, false));
     }
 
     #[test]

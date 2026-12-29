@@ -1,7 +1,7 @@
 use crate::access::{Access, AccessWatch};
 use crate::aim_guide::{AimGuideCache, PowerMarks, WallPreviewCache, crate_message};
 use crate::anim::{INSTANT_SECONDS, motion_dt};
-use crate::audio::SoundBank;
+use crate::audio::{SoundBank, sounds_wait_for_terrain};
 use crate::backdrop::{self, Backdrop};
 use crate::battle_view::{
     BattleView, Blend, ChatMenuView, HudFrame, WorldFrame, plane_spots, world_text_scale,
@@ -572,7 +572,19 @@ impl App {
             let _sounds = sf_profile::span(Name::Sounds);
             self.audio = sound_bank(self.settings.volume);
         }
-        if let Some(bank) = self.audio.as_mut().filter(|bank| !bank.ready()) {
+        let in_battle = matches!(
+            self.screen,
+            Screen::Battle | Screen::Mission(_) | Screen::MissionEnd(_)
+        );
+        let terrain_pending = self
+            .run
+            .as_ref()
+            .is_some_and(|run| run.grid.upload_pending());
+        if let Some(bank) = self
+            .audio
+            .as_mut()
+            .filter(|bank| !bank.ready() && !sounds_wait_for_terrain(in_battle, terrain_pending))
+        {
             let _sounds = sf_profile::span(Name::Sounds);
             bank.prepare(SOUND_BUDGET);
         }
