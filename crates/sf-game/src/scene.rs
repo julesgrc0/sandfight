@@ -28,6 +28,9 @@ const SUPPORT_SALT: u32 = 0xDEC7;
 const FURNISH_SALT: u32 = 0xDEC8;
 const SUPPORT_GAP: (i32, u32) = (8, 3);
 const SUPPORT_INSET: i32 = 2;
+const TILT_REACH: i32 = 3;
+const TILT_MAX: f64 = 45.0;
+const TILT_ROWS: [i32; 5] = [0, -1, 1, -2, 2];
 const FLOWER_VARIANTS: u8 = 4;
 const BUSH_VARIANTS: u8 = 2;
 const TWO_VARIANTS: u8 = 2;
@@ -83,6 +86,7 @@ pub struct DecorSprite {
     pub y: i32,
     pub kind: DecorKind,
     pub variant: u8,
+    pub tilt: i8,
 }
 
 pub fn decor_look(sprite: &DecorSprite, season: Option<Season>) -> Option<DecorLook> {
@@ -254,6 +258,7 @@ fn scatter_underground(world: &World, seed: u32, sprites: &mut Vec<DecorSprite>)
                         y,
                         kind,
                         variant: (hash32(seed ^ VARIANT_SALT, x as u32, y as u32) % 256) as u8,
+                        tilt: 0,
                     });
                 }
             }
@@ -285,6 +290,7 @@ fn furnish(seed: u32, (left, right): (i32, i32), y: i32, sprites: &mut Vec<Decor
         y,
         kind,
         variant: (hash32(seed ^ VARIANT_SALT, x as u32, y as u32) % 256) as u8,
+        tilt: 0,
     };
     let mut x = left + SUPPORT_INSET;
     let mut previous = None;
@@ -321,6 +327,38 @@ fn scatter_timbered(world: &World, seed: u32, sprites: &mut Vec<DecorSprite>) {
     }
 }
 
+fn is_floor(world: &World, x: i32, y: i32) -> bool {
+    solid(world.material(x, y)) && !solid(world.material(x, y - 1))
+}
+
+fn floor_end(world: &World, (x, y): (i32, i32), step: i32) -> (i32, i32) {
+    let mut end = (x, y);
+    for _ in 0..TILT_REACH {
+        let column = end.0 + step;
+        let Some(row) = TILT_ROWS
+            .iter()
+            .map(|offset| end.1 + offset)
+            .find(|&row| (0..world.width()).contains(&column) && is_floor(world, column, row))
+        else {
+            break;
+        };
+        end = (column, row);
+    }
+    end
+}
+
+fn tilt_at(world: &World, x: i32, y: i32) -> i8 {
+    let left = floor_end(world, (x, y), -1);
+    let right = floor_end(world, (x, y), 1);
+    if left.0 == right.0 {
+        return 0;
+    }
+    let degrees = f64::from(right.1 - left.1)
+        .atan2(f64::from(right.0 - left.0))
+        .to_degrees();
+    degrees.round().clamp(-TILT_MAX, TILT_MAX) as i8
+}
+
 pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
     let mut sprites = Vec::new();
     let width = world.width();
@@ -338,6 +376,7 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
                 y,
                 kind,
                 variant: (hash32(seed, x as u32, VARIANT_SALT) % 256) as u8,
+                tilt: 0,
             });
         }
         x += (GAP_MIN + roll % (GAP_MAX - GAP_MIN + 1)) as i32;
@@ -364,12 +403,16 @@ pub fn scatter(world: &World, seed: u32) -> Vec<DecorSprite> {
                 y,
                 kind: DecorKind::Reed,
                 variant: (hash32(seed, column as u32, VARIANT_SALT) % 256) as u8,
+                tilt: 0,
             });
         }
     }
     scatter_underground(world, seed, &mut sprites);
     scatter_timbered(world, seed, &mut sprites);
     sprites.sort_by_key(|sprite| (sprite.x, sprite.y));
+    for sprite in &mut sprites {
+        sprite.tilt = tilt_at(world, sprite.x, sprite.y);
+    }
     sprites
 }
 
@@ -592,6 +635,68 @@ mod tests {
         assert_eq!(scene.prune(&world, rect), vec![target]);
     }
 
+    fn ground_following(width: i32, row: impl Fn(i32) -> Option<i32>) -> World {
+        let mut world = World::new(width, 80, 1);
+        for x in 0..width {
+            if let Some(top) = row(x) {
+                for y in top..80 {
+                    world.place(x, y, Material::Dirt);
+                }
+            }
+        }
+        world
+    }
+
+    #[test]
+    fn flat_ground_keeps_decor_upright() {
+        let world = ground_following(40, |_| Some(30));
+        assert_eq!(tilt_at(&world, 20, 30), 0);
+    }
+
+    #[test]
+    fn decor_leans_with_the_slope() {
+        let right = ground_following(40, |x| Some(20 + x));
+        assert!((40..=45).contains(&tilt_at(&right, 20, 40)));
+        let left = ground_following(40, |x| Some(60 - x));
+        assert!((-45..=-40).contains(&tilt_at(&left, 20, 40)));
+        let gentle = ground_following(40, |x| Some(20 + x / 2));
+        for x in [20, 21] {
+            let tilt = tilt_at(&gentle, x, 20 + x / 2);
+            assert!((20..=33).contains(&tilt), "{x}: {tilt}");
+        }
+    }
+
+    #[test]
+    fn decor_at_a_cliff_edge_stays_upright() {
+        let world = ground_following(40, |x| (x <= 20).then_some(30));
+        assert_eq!(tilt_at(&world, 20, 30), 0);
+    }
+
+    #[test]
+    fn decor_leans_on_a_cave_slope() {
+        let mut world = ground_following(40, |_| Some(10));
+        for x in 0..40 {
+            for y in 20..30 + x / 2 {
+                world.place(x, y, Material::Empty);
+            }
+        }
+        assert!(tilt_at(&world, 20, 40) > 0);
+    }
+
+    #[test]
+    fn scattered_decor_carries_its_tilt() {
+        let slope = |x: i32| 20 + (x % 40).min(40 - x % 40) / 2;
+        let mut world = ground_following(300, |x| Some(slope(x)));
+        for x in 0..300 {
+            world.place(x, slope(x), Material::Grass);
+        }
+        let sprites = scatter(&world, 7);
+        assert!(sprites.iter().any(|sprite| sprite.tilt != 0));
+        for sprite in &sprites {
+            assert_eq!(sprite.tilt, tilt_at(&world, sprite.x, sprite.y));
+        }
+    }
+
     #[test]
     fn a_scene_keeps_the_bridge_it_is_given() {
         let part = BridgePart {
@@ -613,6 +718,7 @@ mod tests {
             y: 0,
             kind: DecorKind::Flower,
             variant: 2,
+            tilt: 0,
         };
         let bush = DecorSprite {
             kind: DecorKind::Bush,
@@ -708,6 +814,7 @@ mod tests {
                     y: 0,
                     kind,
                     variant,
+                    tilt: 0,
                 };
                 let first = decor_look(&sprite, None);
                 assert!(first.is_some());

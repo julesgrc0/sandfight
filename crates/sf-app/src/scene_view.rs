@@ -1,9 +1,60 @@
 use crate::scenery_view::{SceneryMapping, SceneryView};
 use raylib::prelude::*;
 use sf_assets::{Rgba, SpriteId, palette_color};
-use sf_game::{DecorForm, DecorSprite, MapScene, Season, decor_look};
+use sf_game::{BridgeMaterial, DecorForm, DecorSprite, MapScene, Season, decor_look};
+use sf_sim::Material;
 
 const VIEW_MARGIN: i32 = 8;
+pub const DECOR_ALPHA: f32 = 0.55;
+
+fn faded_alpha() -> u8 {
+    (DECOR_ALPHA * 255.0).round() as u8
+}
+
+fn leaning_place(at: Vector2, (width, height): (i32, i32), sink: i32) -> (Rectangle, Vector2) {
+    let pivot = Vector2::new(width as f32 / 2.0, height as f32);
+    let dest = Rectangle::new(
+        at.x + pivot.x,
+        at.y + pivot.y + sink as f32,
+        width as f32,
+        height as f32,
+    );
+    (dest, pivot)
+}
+
+pub fn draw_bridge(d: &mut impl RaylibDraw, mapping: &SceneryMapping, scene: &MapScene) {
+    let (left, top) = mapping.origin_cell;
+    let (right, bottom) = (left + mapping.size_cells.0, top + mapping.size_cells.1);
+    for part in scene.bridge() {
+        let outside = part.x > right + VIEW_MARGIN
+            || part.x + part.w < left - VIEW_MARGIN
+            || part.y > bottom + VIEW_MARGIN
+            || part.y + part.h < top - VIEW_MARGIN;
+        if outside {
+            continue;
+        }
+        let material = match part.material {
+            BridgeMaterial::Stone => Material::Rock,
+            BridgeMaterial::Timber => Material::Wood,
+        };
+        let [red, green, blue, _] = material.props().colors[0];
+        let from = (
+            mapping.column_px(part.x as f32, 1.0),
+            mapping.row_px(part.y),
+        );
+        let to = (
+            mapping.column_px((part.x + part.w) as f32, 1.0),
+            mapping.row_px(part.y + part.h),
+        );
+        d.draw_rectangle(
+            from.0,
+            from.1,
+            to.0 - from.0,
+            to.1 - from.1,
+            Color::new(red, green, blue, faded_alpha()),
+        );
+    }
+}
 pub fn sprite_for(form: DecorForm) -> SpriteId {
     match form {
         DecorForm::Flower => SpriteId::DecorFlower,
@@ -74,13 +125,32 @@ pub fn draw_decor(
             mapping.column_px((sprite.x - image.width() / 2) as f32, 1.0) as f32,
             mapping.row_px(sprite.y - image.height()) as f32,
         );
-        image.draw_scaled(d, at, 1.0, Color::WHITE);
+        let tint = Color::new(255, 255, 255, faded_alpha());
+        if sprite.tilt == 0 {
+            image.draw_scaled(d, at, 1.0, tint);
+        } else {
+            let size = (image.width(), image.height());
+            let (dest, pivot) = leaning_place(at, size, mapping.scale);
+            let lean = (pivot, f32::from(sprite.tilt));
+            image.draw_about(d, size.1, dest, lean, false, tint);
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn leaning_decor_pivots_on_its_base_and_sinks_one_cell() {
+        let (dest, pivot) = leaning_place(Vector2::new(10.0, 20.0), (7, 8), 1);
+        assert_eq!((pivot.x, pivot.y), (3.5, 8.0));
+        assert_eq!(
+            (dest.x, dest.y, dest.width, dest.height),
+            (13.5, 29.0, 7.0, 8.0)
+        );
+    }
+
     #[test]
     fn every_decor_form_has_a_sprite() {
         for form in [
