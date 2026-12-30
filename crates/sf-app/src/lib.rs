@@ -1,5 +1,6 @@
 pub mod access;
 pub mod aim_guide;
+pub mod ambience;
 pub mod anim;
 pub mod app;
 pub mod atlas;
@@ -48,6 +49,7 @@ pub mod home;
 pub mod hotseat;
 pub mod hud;
 pub mod hud_anim;
+pub mod idle;
 pub mod input;
 pub mod interp;
 pub mod key_names;

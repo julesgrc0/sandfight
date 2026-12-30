@@ -168,6 +168,10 @@ impl BattleView {
                 id,
                 &Placement::neutral(self.animation(id, tick), origin, zoom),
             );
+            let phase = idle::phase_of(supply.pos.x.rem_euclid(256) as u8);
+            if let Some(progress) = idle::glint(phase, frame.seconds, animations) {
+                draw_glint(d, origin, (width, height), zoom, progress);
+            }
             if let Some(swing) = swing {
                 self.draw_canopy(d, swing.frame, origin, width, zoom, None);
             }

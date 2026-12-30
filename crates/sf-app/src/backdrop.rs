@@ -1,3 +1,4 @@
+use crate::ambience::{Air, Ambience};
 use crate::calendar::Theme;
 use crate::draw_stats::{self, Category, CountingDraw};
 use crate::gfx::{GridView, color, faded};
@@ -31,6 +32,7 @@ const FLASH_STEP: f32 = 0.03;
 const FLASH_MAX: f32 = 0.07;
 const FLASH_DECAY_PER_SECOND: f32 = 0.4;
 const BENCH_SEED: u64 = 0xBE_4C;
+const AMBIENCE_SEED_SALT: u32 = 0xA1B1_E4CE;
 const BURST_COLORS: [u32; 7] = [
     0xc2a060, 0x82808a, 0x7a3a2a, 0xd9b46c, 0x4a4a52, 0xffd23f, 0xff8a1f,
 ];
@@ -249,6 +251,7 @@ fn palette_view(
 pub struct Backdrop {
     home: Home,
     particles: Particles,
+    ambience: Ambience,
     view: GridView,
     sprites: HomeSprites,
     scenery: Scenery,
@@ -294,6 +297,7 @@ impl Backdrop {
             decor,
             weather_level: ParticleLevel::Normal,
             particles: Particles::new(seed as u32 | 1),
+            ambience: Ambience::new(seed as u32 ^ AMBIENCE_SEED_SALT),
             view,
             sprites: HomeSprites::default().load(atlas, home_look(theme), catalog),
             theme,
@@ -317,6 +321,7 @@ impl Backdrop {
         self.home = Home::new_for(seed, theme);
         self.scenery = home_scenery(&self.home, seed, theme, self.scenery_level);
         self.particles.clear();
+        self.ambience.clear();
         self.view.invalidate();
         self.accumulator = 0.0;
         self.flash = 0.0;
@@ -395,11 +400,24 @@ impl Backdrop {
             );
         }
         self.advance_scenery(atlas, frame_seconds, level, &events);
+        self.advance_ambience(frame_seconds, level);
         self.view
             .sync(rl, thread, &mut self.home.world, frame_seconds);
         if let Some(started) = started {
             self.update_ms = started.elapsed().as_secs_f32() * 1000.0;
         }
+    }
+
+    fn advance_ambience(&mut self, dt: f32, level: ParticleLevel) {
+        self.ambience.advance(&Air {
+            world: &self.home.world,
+            view: self.home.world.bounds(),
+            wind: 0.0,
+            season: Some(home_look(self.theme).season),
+            level,
+            animated: self.animated,
+            dt,
+        });
     }
 
     fn advance_scenery(
@@ -502,13 +520,14 @@ impl Backdrop {
             self.sprites.draw(&mut counted, &cover, &item);
         }
         draw_stats::section(Category::Particles);
-        for grain in self.particles.grains() {
+        for grain in self.ambience.grains().iter().chain(self.particles.grains()) {
             let at = cover.cell(grain.x.floor() as i32, grain.y.floor() as i32);
+            let side = cover.scale * i32::from(grain.size);
             counted.draw_rectangle(
                 at.0,
                 at.1,
-                cover.scale,
-                cover.scale,
+                side,
+                side,
                 color(faded(grain.tint, grain.alpha())),
             );
         }
