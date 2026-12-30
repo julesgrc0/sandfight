@@ -27,7 +27,7 @@ fn a_generated_medium_match_saves_the_same_bytes() {
     let bytes = game.save();
     assert_eq!(
         (bytes.len(), fingerprint(&bytes)),
-        (565070, 8704572634497991502)
+        (565070, 18013981137795303801)
     );
 }
 
@@ -37,6 +37,6 @@ fn a_flat_two_player_match_saves_the_same_bytes() {
     let bytes = game.save();
     assert_eq!(
         (bytes.len(), fingerprint(&bytes)),
-        (254260, 15745821473502556835)
+        (254260, 6407405836136238048)
     );
 }

@@ -169,6 +169,7 @@ pub fn airstrike_start_y(world_height: i32) -> i32 {
 pub const DRILL_MIN_TICKS: u32 = 600;
 pub const DRILL_TICKS_PER_CELL: u32 = 4;
 pub const DRILL_GRIP: i32 = 2;
+pub const DRILL_IDLE_TICKS: u32 = 180;
 pub const BOT_DRILL_DEPTH: i32 = 30;
 pub const BOT_DRILL_TICKS: u32 = 120;
 pub const MINE_ARM_TICKS: u32 = 120;

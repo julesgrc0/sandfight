@@ -7,8 +7,8 @@ use crate::projectile::{Load, Projectile};
 use crate::scene::MapScene;
 use crate::time_split::TimeStage;
 use crate::tuning::{
-    GIRDER_MAX_FLIGHT_TICKS, GIRDER_UNFOLD_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
-    ROPE_MAX_ANCHORS, SHOCK_TICKS, STAIRS_UNFOLD_TICKS,
+    DRILL_IDLE_TICKS, GIRDER_MAX_FLIGHT_TICKS, GIRDER_UNFOLD_TICKS, MAX_WALKERS, PLANE_MARGIN,
+    ROPE_MAX, ROPE_MAX_ANCHORS, SHOCK_TICKS, STAIRS_UNFOLD_TICKS,
 };
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::Vehicle;
@@ -16,7 +16,7 @@ use crate::weapon::{Behavior, WeaponKind};
 use sf_core::{Fx, FxVec2, IVec2, StateHasher};
 use sf_profile::Name;
 
-const SAVE_VERSION: u8 = 15;
+const SAVE_VERSION: u8 = 16;
 const HEALTH_CRATE_CODE: u8 = 255;
 const GIRDER_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + GIRDER_UNFOLD_TICKS;
 const STAIRS_LAST_FUSE: u32 = GIRDER_MAX_FLIGHT_TICKS + STAIRS_UNFOLD_TICKS;
@@ -159,6 +159,7 @@ impl Game {
                 hasher.write_u8(drill.unit);
                 hasher.write_u8(drill.dx as u8);
                 hasher.write_u8(drill.dy as u8);
+                hasher.write_u32(drill.idle);
             }
             None => hasher.write_u8(0),
         }
@@ -384,6 +385,15 @@ impl Game {
             .filter(|unit| unit.motion == Motion::Drilling)
             .map(|unit| unit.id);
         match self.drill {
+            Some(drill) if drill.idle > 0 => {
+                self.phase == Phase::Retreat
+                    && self.active_unit == Some(drill.unit)
+                    && usize::from(drill.unit) < self.units.len()
+                    && (-1..=1).contains(&drill.dx)
+                    && (-1..=1).contains(&drill.dy)
+                    && drill.idle <= DRILL_IDLE_TICKS
+                    && drilling.next().is_none()
+            }
             Some(drill) => {
                 self.phase == Phase::Retreat
                     && self.active_unit == Some(drill.unit)
@@ -777,8 +787,9 @@ mod tests {
     use crate::objects::CrateKind;
     use crate::projectile::{GirderLean, Load, Projectile};
     use crate::tuning::{
-        BULLET_TICKS, CLONE_MAX_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
-        ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS, TANK_TICKS_PER_CELL, VEHICLE_HP,
+        BULLET_TICKS, CLONE_MAX_TICKS, DRILL_IDLE_TICKS, HELICOPTER_ROUNDS, MAX_WALKERS,
+        PLANE_MARGIN, ROPE_MAX, ROPE_MAX_ANCHORS, TANK_AIM_MAX, TANK_FINE_TICKS,
+        TANK_TICKS_PER_CELL, VEHICLE_HP,
     };
     use crate::{
         Anchor, Drill, Game, GameSettings, LoadError, Motion, Phase, Rope, TimeSplit, TimeStage,
@@ -1091,6 +1102,7 @@ mod tests {
             unit: 0,
             dx: 1,
             dy: -1,
+            idle: 0,
         });
         game.units[0].motion = Motion::Drilling;
         assert!(Game::load(&game.save()).is_ok());
@@ -1100,9 +1112,18 @@ mod tests {
     #[test]
     fn load_rejects_a_drill_without_a_drilling_unit() {
         let game = drilling_game();
-        let changes: [fn(&mut Game); 6] = [
+        let changes: [fn(&mut Game); 7] = [
             |game| game.units[0].motion = Motion::Airborne,
             |game| game.units[1].motion = Motion::Drilling,
+            |game| {
+                game.units[0].motion = Motion::Airborne;
+                game.drill = Some(Drill {
+                    unit: 0,
+                    dx: 0,
+                    dy: 0,
+                    idle: DRILL_IDLE_TICKS + 1,
+                })
+            },
             |game| game.phase = Phase::Action,
             |game| game.active_unit = Some(1),
             |game| {
@@ -1110,6 +1131,7 @@ mod tests {
                     unit: 0,
                     dx: 2,
                     dy: 0,
+                    idle: 0,
                 })
             },
             |game| {
@@ -1117,6 +1139,7 @@ mod tests {
                     unit: 0,
                     dx: 0,
                     dy: -2,
+                    idle: 0,
                 })
             },
         ];

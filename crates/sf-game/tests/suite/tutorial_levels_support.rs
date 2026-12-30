@@ -60,8 +60,8 @@ fn face_and_swing(pupil: &mut Pupil, x: i32, degrees: i32) {
 fn dig_down_then(pupil: &mut Pupil, x: i32, depth: u32, side: Buttons) {
     pupil.walk_to(x);
     pupil.fire();
-    pupil.hold(Buttons::DOWN, depth);
-    pupil.until(side, |course| course.outcome().is_some());
+    pupil.hold(Buttons::FIRE | Buttons::DOWN, depth);
+    pupil.until(Buttons::FIRE | side, |course| course.outcome().is_some());
 }
 
 fn release_and_fly(pupil: &mut Pupil) {
@@ -322,7 +322,7 @@ fn the_easy_shaft_does_not_reach_the_cave() {
     let mut pupil = Pupil::hard(WeaponKind::Drill);
     pupil.walk_to(340);
     pupil.fire();
-    pupil.hold(Buttons::DOWN, 600);
+    pupil.hold(Buttons::FIRE | Buttons::DOWN, 600);
     pupil.is_not_won();
 }
 
