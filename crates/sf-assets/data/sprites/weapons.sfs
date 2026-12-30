@@ -28,12 +28,12 @@ kGHHHHHk
 
 sprite weapon_fist 10 8 1
 ....kkkk..
-.kkkyyyyk.
-kwkywwzzzk
-kwkykkkllk
-kwkkyyzklk
-kwkkzzlklk
-.kkkklklk.
+.kkkRRRRk.
+kwkRwwlllk
+kwkRkkkTTk
+kwkkRRlkTk
+kwkkllTkTk
+.kkkkTkTk.
 ....kkkk..
 
 sprite weapon_dynamite 6 12 1
