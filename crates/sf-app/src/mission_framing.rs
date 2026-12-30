@@ -48,7 +48,7 @@ pub fn panel_content(
 ) -> PanelContent {
     let ammo = u8::try_from(mission.ammo).ok();
     PanelContent {
-        status_width: (text.measure)(&mission_status(level, ammo)),
+        status_width: (text.measure)(&mission_status(level, ammo, mission.turns)),
         widest_objective: mission
             .steps
             .iter()

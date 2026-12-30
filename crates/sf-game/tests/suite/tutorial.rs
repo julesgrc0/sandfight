@@ -618,7 +618,11 @@ fn every_subject_has_three_levels() {
             assert!(!mission.steps.is_empty());
             mission.ammo
         });
-        assert_eq!(ammo, [-1, 3, 2], "{subject:?}");
+        let expected = match subject {
+            Subject::Weapon(_) => [-1, 3, 2],
+            Subject::Vehicle(_) => [-1; 3],
+        };
+        assert_eq!(ammo, expected, "{subject:?}");
     }
 }
 

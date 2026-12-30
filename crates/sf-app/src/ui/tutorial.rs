@@ -675,7 +675,7 @@ impl UiResources {
                 ..inner
             };
             self.draw_centered(d, tr(level.name_fr()), &title, scale, tint);
-            let limits = constraints(mission.ammo, mission.wind, mission.seconds);
+            let limits = constraints(mission.ammo, mission.turns, mission.wind, mission.seconds);
             self.draw_centered(d, &limits, &rest, scale, tint);
             if view.progress.is_done(subject, level) {
                 self.draw_done_badge(d, &body, scale);

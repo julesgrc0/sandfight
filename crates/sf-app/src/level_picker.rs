@@ -120,13 +120,21 @@ pub fn level_squares(body: &Rect, face: CardFace, scale: i32) -> [Rect; 3] {
     })
 }
 
-pub fn constraints(ammo: i8, wind: i32, seconds: u32) -> String {
+pub fn turns_text(turns: u8) -> String {
+    match turns {
+        1 => tr("1 tour").to_string(),
+        _ => fill(tr("{0} tours"), &[&turns]),
+    }
+}
+
+pub fn constraints(ammo: i8, turns: Option<u8>, wind: i32, seconds: u32) -> String {
     let mut parts = Vec::new();
     match ammo {
         1 => parts.push(tr("1 munition").to_string()),
         2.. => parts.push(fill(tr("{0} munitions"), &[&ammo])),
         _ => {}
     }
+    parts.extend(turns.map(turns_text));
     if wind != 0 {
         parts.push(tr("Vent").to_string());
     }
@@ -213,8 +221,10 @@ mod tests {
 
     #[test]
     fn each_constraint_of_a_mission_is_named() {
-        assert_eq!(constraints(-1, 0, 180), "Sans contrainte");
-        assert_eq!(constraints(1, 0, 180), "1 munition");
-        assert_eq!(constraints(2, -3, 60), "2 munitions, Vent, 60 s");
+        assert_eq!(constraints(-1, None, 0, 180), "Sans contrainte");
+        assert_eq!(constraints(1, None, 0, 180), "1 munition");
+        assert_eq!(constraints(-1, Some(3), -5, 180), "3 tours, Vent");
+        assert_eq!(constraints(-1, Some(1), 0, 180), "1 tour");
+        assert_eq!(constraints(2, None, -3, 60), "2 munitions, Vent, 60 s");
     }
 }

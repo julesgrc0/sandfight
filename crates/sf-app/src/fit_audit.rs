@@ -431,6 +431,7 @@ fn every_end_card_label_fits() {
         (Outcome::Lost(Defeat::Hurt), 0),
         (Outcome::Lost(Defeat::Stuck), 0),
         (Outcome::Lost(Defeat::Empty), 0),
+        (Outcome::Lost(Defeat::Wrecked), 0),
     ];
     let mut audit = Audit::new();
     in_every_language(|| {
@@ -522,8 +523,12 @@ fn every_tutorial_page_label_fits() {
             let picker = picker_layout(screen, &metrics);
             let room = |rect: Rect| rect.w - 4 * scale;
             for level in Level::ALL {
-                for (button, limits) in picker.levels.iter().zip([(-1, 0, 180), (2, -3, 60)]) {
-                    let text = constraints(limits.0, limits.1, limits.2);
+                for (button, limits) in picker.levels.iter().zip([
+                    (-1, None, 0, 180),
+                    (2, None, -3, 60),
+                    (-1, Some(3), -5, 180),
+                ]) {
+                    let text = constraints(limits.0, limits.1, limits.2, limits.3);
                     audit.check(&what, &text, room(*button), button.h / 2);
                     audit.check(&what, tr(level.name_fr()), room(*button), button.h / 2);
                 }
@@ -668,8 +673,13 @@ fn every_mission_text_fits_its_panel() {
             let scale = audit.scale;
             let safe = SafeScreen::new(screen, Insets::default(), scale);
             let line = audit.font.height() as i32 * scale;
-            for weapon in WeaponKind::ALL {
-                let mission = Mission::of(Subject::Weapon(weapon), Level::Hard);
+            let vehicles = VEHICLES.map(Subject::Vehicle);
+            for subject in WeaponKind::ALL
+                .map(Subject::Weapon)
+                .into_iter()
+                .chain(vehicles)
+            {
+                let mission = Mission::of(subject, Level::Hard);
                 let content = {
                     let measure = |text: &str| audit.width(text);
                     let text = TextMetrics {
@@ -680,9 +690,11 @@ fn every_mission_text_fits_its_panel() {
                     panel_content(mission, Level::Hard, !coarse, &text)
                 };
                 let panel = mission_panel(&safe, content);
-                let what = format!("{screen:?} {weapon:?}");
+                let what = format!("{screen:?} {subject:?}");
                 if let Some(status) = panel.status {
-                    let text = mission_status(Level::Hard, Some(2));
+                    let turns = mission.turns;
+                    let ammo = turns.is_none().then_some(2);
+                    let text = mission_status(Level::Hard, ammo, turns);
                     audit.check_lines(&what, &text, status.w, 1);
                 }
                 if let Some(title) = panel.title {

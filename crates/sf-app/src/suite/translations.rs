@@ -307,6 +307,10 @@ fn every_game_table_is_in_the_catalogue() {
             Tip::Reel,
             Tip::Release,
             Tip::Compare,
+            Tip::Board,
+            Tip::Drive,
+            Tip::Fly,
+            Tip::Leave,
         ] {
             texts.push(label(tip, weapon));
         }
@@ -396,7 +400,16 @@ fn every_screen_label_is_in_the_catalogue() {
             .map(|(_, label)| label),
     );
     texts.extend(DEV_ITEMS.map(|(_, label)| label));
-    texts.extend([Defeat::Dead, Defeat::Hurt, Defeat::Stuck, Defeat::Empty].map(defeat_text));
+    texts.extend(
+        [
+            Defeat::Dead,
+            Defeat::Hurt,
+            Defeat::Stuck,
+            Defeat::Empty,
+            Defeat::Wrecked,
+        ]
+        .map(defeat_text),
+    );
     texts.extend(BUTTON_LABELS.iter().copied().filter(|text| worded(text)));
     texts.extend(["Futur 1", "Futur 2"]);
     texts.extend(Level::ALL.map(Level::name_fr));
@@ -407,6 +420,8 @@ fn every_screen_label_is_in_the_catalogue() {
         "Sans contrainte",
         "1 munition",
         "{0} munitions",
+        "1 tour",
+        "{0} tours",
     ]);
     for material in Material::paintable() {
         let (title, fact) = tool_text(Tool::Paint(material));

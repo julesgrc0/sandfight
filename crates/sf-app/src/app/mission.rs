@@ -166,11 +166,10 @@ impl App {
         let measure = |line: &str| self.ui.text_width(line, scale);
         let text = self.ui.text_metrics(scale, &measure);
         let framing = mission_framing(base, course, touch, &controls, &text);
-        let weapon = course.game().selected_weapon();
         let hints = course
             .tips()
             .into_iter()
-            .map(|tip| controls.hint(tip, weapon))
+            .map(|tip| controls.mission_hint(tip, course.game()))
             .collect();
         let empty = ViewRect {
             x: 0,
@@ -326,7 +325,7 @@ impl App {
         Some(MissionFrame {
             emblem: Emblem::from(subject),
             title: tr(course.mission().title),
-            status: mission_status(course.level(), course.ammo_left()),
+            status: mission_status(course.level(), course.ammo_left(), course.turns_left()),
             objective: tr(step.text),
             icon: goal_icon(step),
             progress: course.progress(),

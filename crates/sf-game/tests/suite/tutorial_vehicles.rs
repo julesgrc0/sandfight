@@ -1,0 +1,341 @@
+use sf_game::tutorial::{Course, Defeat, Level, Mission, Outcome, PUPIL, Subject, Tip};
+use sf_game::{Buttons, Command, Phase, TickInput, Vehicle, VehicleKind};
+
+const PATIENCE: u32 = 20000;
+const KINDS: [VehicleKind; 2] = [VehicleKind::Tank, VehicleKind::Helicopter];
+
+struct Driver {
+    course: Course,
+}
+
+impl Driver {
+    fn new(kind: VehicleKind, level: Level) -> Driver {
+        Driver {
+            course: Course::new(Subject::Vehicle(kind), level),
+        }
+    }
+
+    fn vehicle(&self) -> &Vehicle {
+        &self.course.game().vehicles()[0]
+    }
+
+    fn at(&self) -> i32 {
+        self.vehicle().rect().min_x
+    }
+
+    fn hold(&mut self, buttons: Buttons, ticks: u32) {
+        for _ in 0..ticks {
+            self.course.tick(TickInput {
+                buttons,
+                commands: Vec::new(),
+            });
+        }
+    }
+
+    fn press(&mut self, buttons: Buttons) {
+        self.hold(buttons, 1);
+        self.hold(Buttons::empty(), 1);
+    }
+
+    fn until(&mut self, buttons: Buttons, done: impl Fn(&Course) -> bool) {
+        for _ in 0..PATIENCE {
+            if done(&self.course) {
+                return;
+            }
+            self.hold(buttons, 1);
+        }
+        panic!(
+            "waited too long at step {}, outcome {:?}, phase {:?}, vehicles {:?}, pupil {:?}",
+            self.course.step(),
+            self.course.outcome(),
+            self.course.game().phase(),
+            self.course.game().vehicles(),
+            self.course.pupil().rect()
+        );
+    }
+
+    fn board(&mut self) {
+        self.until(Buttons::LEFT, |course| {
+            course.game().vehicle_in_reach(PUPIL).is_some()
+        });
+        self.press(Buttons::BACKFLIP);
+        assert!(self.course.game().vehicle_of(PUPIL).is_some());
+        assert_eq!(self.course.step(), 1);
+    }
+
+    fn walk_and_board_from_the_left(&mut self) {
+        self.until(Buttons::RIGHT, |course| {
+            course.game().vehicle_in_reach(PUPIL).is_some()
+        });
+        self.press(Buttons::BACKFLIP);
+        assert_eq!(self.course.step(), 1);
+    }
+
+    fn roll_to(&mut self, x: i32) {
+        self.until(Buttons::RIGHT, |course| {
+            course.game().vehicles()[0].rect().min_x >= x
+        });
+    }
+
+    fn aim(&mut self, tenths: i32) {
+        for _ in 0..PATIENCE {
+            let now = self.vehicle().aim_tenths;
+            if now == tenths {
+                return;
+            }
+            let buttons = if now < tenths {
+                Buttons::UP
+            } else {
+                Buttons::DOWN
+            };
+            self.press(buttons);
+        }
+        panic!("the barrel never reached {tenths}");
+    }
+
+    fn shell(&mut self, tenths: i32) {
+        self.aim(tenths);
+        self.press(Buttons::FIRE);
+    }
+
+    fn next_turn(&mut self) {
+        self.until(Buttons::empty(), |course| {
+            course.game().phase() != Phase::Action || course.outcome().is_some()
+        });
+        self.until(Buttons::empty(), |course| {
+            course.outcome().is_some()
+                || (course.game().phase() == Phase::Action
+                    && course.game().active_player() == Some(PUPIL))
+        });
+    }
+
+    fn climb_to(&mut self, row: i32) {
+        self.until(Buttons::UP, |course| {
+            course.game().vehicles()[0].rect().min_y <= row
+        });
+    }
+
+    fn cross_to(&mut self, x: i32) {
+        let buttons = if self.at() < x {
+            Buttons::RIGHT
+        } else {
+            Buttons::LEFT
+        };
+        self.until(buttons, |course| {
+            let now = course.game().vehicles()[0].rect().min_x;
+            if buttons == Buttons::RIGHT {
+                now >= x
+            } else {
+                now <= x
+            }
+        });
+    }
+
+    fn strafe(&mut self, target: usize) {
+        let under = self.course.game().units()[target].center().x;
+        self.cross_to(under - 14);
+        for _ in 0..PATIENCE {
+            let unit = &self.course.game().units()[target];
+            if !unit.alive {
+                return;
+            }
+            let gap = unit.center().x - self.vehicle().center().x;
+            let buttons = match gap {
+                4.. => Buttons::RIGHT | Buttons::FIRE,
+                ..=-4 => Buttons::LEFT | Buttons::FIRE,
+                _ => Buttons::FIRE,
+            };
+            self.hold(buttons, 1);
+        }
+        panic!("the target {target} survived the strafing");
+    }
+
+    fn land(&mut self) {
+        self.press(Buttons::BACKFLIP);
+    }
+
+    fn wins(&mut self) {
+        self.until(Buttons::empty(), |course| course.outcome().is_some());
+        assert_eq!(self.course.outcome(), Some(Outcome::Won));
+    }
+}
+
+#[test]
+fn the_tank_shells_its_first_target() {
+    let mut driver = Driver::new(VehicleKind::Tank, Level::Easy);
+    driver.board();
+    driver.shell(-30);
+    driver.wins();
+}
+
+#[test]
+fn the_tank_climbs_the_low_wall_then_shells_two_targets() {
+    let mut driver = Driver::new(VehicleKind::Tank, Level::Medium);
+    driver.board();
+    driver.roll_to(316);
+    driver.until(Buttons::empty(), |course| course.step() >= 2);
+    driver.shell(-40);
+    driver.next_turn();
+    driver.hold(Buttons::empty(), 5);
+    driver.shell(-60);
+    driver.next_turn();
+    driver.wins();
+}
+
+#[test]
+fn the_tank_tops_the_hill_to_reach_the_hidden_target() {
+    let mut driver = Driver::new(VehicleKind::Tank, Level::Hard);
+    driver.board();
+    driver.roll_to(295);
+    driver.shell(-100);
+    driver.wins();
+    assert_eq!(driver.course.pupil().hp, 100);
+}
+
+#[test]
+fn the_helicopter_reaches_the_zone_in_flight() {
+    let mut driver = Driver::new(VehicleKind::Helicopter, Level::Easy);
+    driver.board();
+    driver.climb_to(70);
+    driver.until(Buttons::RIGHT, |course| course.outcome().is_some());
+    driver.wins();
+}
+
+#[test]
+fn the_helicopter_threads_the_pass_and_strafes_the_target() {
+    let mut driver = Driver::new(VehicleKind::Helicopter, Level::Medium);
+    driver.board();
+    driver.climb_to(92);
+    driver.until(Buttons::RIGHT, |course| course.step() >= 2);
+    driver.strafe(1);
+    driver.wins();
+}
+
+#[test]
+fn one_flight_strafes_both_sides_of_the_mountain_and_lands() {
+    let mut driver = Driver::new(VehicleKind::Helicopter, Level::Hard);
+    driver.board();
+    driver.climb_to(80);
+    driver.strafe(1);
+    driver.climb_to(50);
+    driver.strafe(2);
+    driver.climb_to(70);
+    driver.cross_to(360);
+    driver.land();
+    driver.wins();
+}
+
+#[test]
+fn a_drowned_tank_is_a_defeat() {
+    let mut driver = Driver::new(VehicleKind::Tank, Level::Easy);
+    driver.board();
+    driver.until(Buttons::LEFT, |course| course.outcome().is_some());
+    assert_eq!(
+        driver.course.outcome(),
+        Some(Outcome::Lost(Defeat::Wrecked))
+    );
+}
+
+#[test]
+fn a_helicopter_landed_in_lava_is_a_defeat() {
+    let mut driver = Driver::new(VehicleKind::Helicopter, Level::Easy);
+    driver.board();
+    driver.climb_to(100);
+    driver.cross_to(304);
+    driver.land();
+    driver.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(
+        driver.course.outcome(),
+        Some(Outcome::Lost(Defeat::Wrecked))
+    );
+}
+
+#[test]
+fn the_third_shell_is_the_last_turn() {
+    let mut driver = Driver::new(VehicleKind::Tank, Level::Hard);
+    assert_eq!(driver.course.turns_left(), Some(3));
+    assert_eq!(driver.course.ammo_left(), None);
+    driver.board();
+    for left in [2, 1] {
+        driver.shell(400);
+        driver.next_turn();
+        assert_eq!(driver.course.outcome(), None);
+        assert_eq!(driver.course.turns_left(), Some(left));
+    }
+    driver.shell(400);
+    driver.next_turn();
+    assert_eq!(driver.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+    assert_eq!(driver.course.turns_left(), Some(0));
+}
+
+#[test]
+fn vehicle_missions_never_claim_to_limit_the_rocket() {
+    for kind in KINDS {
+        for level in Level::ALL {
+            let course = Course::new(Subject::Vehicle(kind), level);
+            assert_eq!(Mission::of(Subject::Vehicle(kind), level).ammo, -1);
+            assert_eq!(course.ammo_left(), None);
+        }
+    }
+}
+
+#[test]
+fn the_hard_helicopter_gets_a_single_flight() {
+    let mut driver = Driver::new(VehicleKind::Helicopter, Level::Hard);
+    driver.walk_and_board_from_the_left();
+    driver.land();
+    driver.until(Buttons::empty(), |course| course.outcome().is_some());
+    assert_eq!(driver.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));
+}
+
+#[test]
+fn only_the_hard_levels_count_turns() {
+    let turns = |kind| Level::ALL.map(|level| Mission::of(Subject::Vehicle(kind), level).turns);
+    assert_eq!(turns(VehicleKind::Tank), [None, None, Some(3)]);
+    assert_eq!(turns(VehicleKind::Helicopter), [None, None, Some(1)]);
+}
+
+#[test]
+fn vehicle_stages_stay_small_and_show_the_vehicle() {
+    for kind in KINDS {
+        for level in Level::ALL {
+            let course = Course::new(Subject::Vehicle(kind), level);
+            let stage = course.stage();
+            let parked = course.game().vehicles()[0].rect();
+            assert_eq!(stage.union(&parked), stage, "{kind:?} {level:?}");
+            assert!(
+                stage.width() <= 216 && stage.height() <= 170,
+                "{kind:?} {level:?} {stage:?}"
+            );
+            for mark in course.marks() {
+                assert_eq!(stage.union(&mark.area), stage, "{kind:?} {level:?}");
+            }
+            assert!(!course.marks().is_empty(), "{kind:?} {level:?}");
+        }
+    }
+}
+
+#[test]
+fn hints_follow_the_driver() {
+    let mut driver = Driver::new(VehicleKind::Tank, Level::Easy);
+    assert_eq!(driver.course.tips(), [Tip::Move, Tip::Board]);
+    driver.board();
+    assert_eq!(driver.course.tips(), [Tip::Aim, Tip::Fire, Tip::Drive]);
+    let mut pilot = Driver::new(VehicleKind::Helicopter, Level::Hard);
+    pilot.walk_and_board_from_the_left();
+    assert_eq!(pilot.course.tips(), [Tip::Fly, Tip::Fire]);
+}
+
+#[test]
+fn a_pupil_who_leaves_the_tank_is_told_to_board_again() {
+    let mut driver = Driver::new(VehicleKind::Tank, Level::Easy);
+    driver.board();
+    driver.press(Buttons::BACKFLIP);
+    assert!(driver.course.game().vehicle_of(PUPIL).is_none());
+    driver.course.tick(TickInput {
+        buttons: Buttons::empty(),
+        commands: vec![Command::SkipTurn],
+    });
+    driver.next_turn();
+    assert_eq!(driver.course.tips(), [Tip::Move, Tip::Board]);
+}

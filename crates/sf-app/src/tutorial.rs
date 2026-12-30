@@ -1,10 +1,11 @@
 use crate::hud::menu_weapon;
+use crate::level_picker::turns_text;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use sf_assets::Icon;
 use sf_assets::Team;
 use sf_assets::skin::{Canopy, Headgear, Outfit, Skin, Visor};
-use sf_game::tutorial::{Defeat, Goal, Lesson, Level, Outcome, Role, Step, Subject};
+use sf_game::tutorial::{Defeat, Goal, Lesson, Level, Outcome, Role, Signal, Step, Subject};
 use sf_game::{VehicleKind, WeaponCategory, WeaponKind};
 use sf_lang::{fill, tr};
 use sf_sim::Material;
@@ -95,12 +96,14 @@ pub fn vehicle_name(kind: VehicleKind) -> &'static str {
     }
 }
 
-pub fn mission_status(level: Level, ammo: Option<u8>) -> String {
+pub fn mission_status(level: Level, ammo: Option<u8>, turns: Option<u8>) -> String {
     let name = tr(level.name_fr());
-    match ammo {
-        Some(ammo) => format!("{name} - {}", fill(tr("Munitions : {0}"), &[&ammo])),
-        None => name.to_string(),
-    }
+    let limit = match (turns, ammo) {
+        (Some(turns), _) => turns_text(turns),
+        (None, Some(ammo)) => fill(tr("Munitions : {0}"), &[&ammo]),
+        (None, None) => return name.to_string(),
+    };
+    format!("{name} - {limit}")
 }
 
 impl TutorialProgress {
@@ -228,8 +231,9 @@ pub fn cast_skin(role: Role) -> Skin {
 
 pub fn goal_icon(step: &Step) -> Icon {
     match step.goal {
-        Goal::Destroy | Goal::See(_, None) => Icon::Target,
-        Goal::Reach(_) => Icon::Flag,
+        Goal::Destroy => Icon::Target,
+        Goal::Reach(_) | Goal::See(Signal::Boarded | Signal::Landed, _) => Icon::Flag,
+        Goal::See(_, None) => Icon::Target,
         Goal::AtLeast(..) | Goal::See(_, Some(_)) => Icon::Crosshair,
     }
 }
@@ -240,6 +244,7 @@ pub fn defeat_text(defeat: Defeat) -> &'static str {
         Defeat::Hurt => "Vous avez été blessé",
         Defeat::Stuck => "Objectif hors d'atteinte",
         Defeat::Empty => "Plus de munitions",
+        Defeat::Wrecked => "Véhicule détruit",
     }
 }
 
@@ -467,10 +472,18 @@ mod tests {
 
     #[test]
     fn the_mission_status_names_the_level_and_the_limited_ammo() {
-        assert_eq!(mission_status(Level::Easy, None), "Facile");
+        assert_eq!(mission_status(Level::Easy, None, None), "Facile");
         assert_eq!(
-            mission_status(Level::Hard, Some(2)),
+            mission_status(Level::Hard, Some(2), None),
             "Difficile - Munitions : 2"
+        );
+        assert_eq!(
+            mission_status(Level::Hard, None, Some(3)),
+            "Difficile - 3 tours"
+        );
+        assert_eq!(
+            mission_status(Level::Hard, None, Some(1)),
+            "Difficile - 1 tour"
         );
     }
 

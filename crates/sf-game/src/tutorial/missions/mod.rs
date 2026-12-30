@@ -71,6 +71,7 @@ const PLAIN: Mission = Mission {
     unhurt: false,
     landmark: IRect::EMPTY,
     ammo: -1,
+    turns: None,
     wind: 0,
     seconds: 180,
     vehicle: None,
