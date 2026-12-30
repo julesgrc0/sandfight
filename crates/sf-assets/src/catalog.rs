@@ -299,10 +299,15 @@ pub enum SpriteId {
     HeldInterceptor,
     BuildingTurret,
     BuildingInterceptor,
+    WeaponTesla,
+    CardTesla,
+    HeldTesla,
+    BuildingTesla,
+    UnitShocked,
 }
 
 impl SpriteId {
-    pub const ALL: [SpriteId; 211] = [
+    pub const ALL: [SpriteId; 216] = [
         SpriteId::UnitIdle,
         SpriteId::UnitWalk,
         SpriteId::UnitJump,
@@ -514,6 +519,11 @@ impl SpriteId {
         SpriteId::HeldInterceptor,
         SpriteId::BuildingTurret,
         SpriteId::BuildingInterceptor,
+        SpriteId::WeaponTesla,
+        SpriteId::CardTesla,
+        SpriteId::HeldTesla,
+        SpriteId::BuildingTesla,
+        SpriteId::UnitShocked,
     ];
 
     pub fn density(self) -> i32 {
@@ -737,6 +747,11 @@ impl SpriteId {
             SpriteId::HeldInterceptor => "held_interceptor",
             SpriteId::BuildingTurret => "building_turret",
             SpriteId::BuildingInterceptor => "building_interceptor",
+            SpriteId::WeaponTesla => "weapon_tesla",
+            SpriteId::CardTesla => "card_tesla",
+            SpriteId::HeldTesla => "held_tesla",
+            SpriteId::BuildingTesla => "building_tesla",
+            SpriteId::UnitShocked => "unit_shocked",
         }
     }
 }

@@ -187,6 +187,9 @@ pub(in crate::app) fn apply_event(
                 graphics.particles,
             );
         }
+        GameEvent::WaterCharged { cells } if graphics.animations => {
+            sinks.effects.charge_water(&cells);
+        }
         GameEvent::BuildingDestroyed { x, y, .. } => {
             sinks.particles.burst(
                 (x, y),

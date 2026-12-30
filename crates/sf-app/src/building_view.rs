@@ -3,13 +3,15 @@ use crate::battle_view::{
 };
 use crate::gfx::{color, draw_segment};
 use crate::layout::Rect as ViewRect;
+use crate::lightning::{arc_points, arc_seed};
 use crate::sprites::building_sprite;
 use crate::theme::theme;
 use crate::ui::UiResources;
 use raylib::prelude::*;
-use sf_core::IVec2;
+use sf_assets::palette_color;
+use sf_core::{IVec2, hash32};
 use sf_game::tuning::INTERCEPT_TICKS;
-use sf_game::{Building, BuildingKind, Facing, Hunt};
+use sf_game::{Building, BuildingKind, Facing, Game, Hunt, Phase};
 
 const BARREL_CELLS: f32 = 6.0;
 const BARREL_THICKNESS: f32 = 1.6;
@@ -19,6 +21,13 @@ const TRAIL_THICKNESS: f32 = 0.8;
 const MISSILE_THICKNESS: f32 = 2.0;
 const MISSILE_LENGTH: f32 = 4.0;
 const STOCK_GAP_CELLS: f32 = 0.6;
+const BALL_ROW: f32 = 3.0;
+const ARC_HALO: f32 = 1.4;
+const ARC_CORE: f32 = 0.5;
+const SPARK_RARITY: u32 = 4;
+const SPARK_REACH: f32 = 2.0;
+const GROUND_STRIKE_TICKS: u64 = 24;
+const GROUND_STRIKE_RARITY: u32 = 3;
 
 pub(crate) struct Flight {
     pub(crate) launch: (f32, f32),
@@ -125,12 +134,20 @@ impl BattleView {
             let filled = width * building.hp.max(0) / building.kind.max_hp().max(1);
             d.draw_rectangle(origin.0, top, filled, bar, color(self.team_color(player)));
             let mut roof = top;
+            if building.kind == BuildingKind::Tesla {
+                draw_range_ring(d, (building.center(), building.radius()), zoom, to_screen);
+            }
             let stocked = building.kind == BuildingKind::Interceptor;
             if stocked {
                 draw_range_ring(d, (building.center(), building.radius()), zoom, to_screen);
                 roof = draw_stock(d, building, (origin.0, top), width, zoom);
             }
-            let counter = (!stocked).then(|| (building.charges.to_string(), theme().text));
+            let count = if building.kind == BuildingKind::Tesla {
+                u16::from(building.turns_left)
+            } else {
+                building.charges
+            };
+            let counter = (!stocked).then(|| (count.to_string(), theme().text));
             for (text, tint) in
                 std::iter::once((building.hp.to_string(), self.team_color(player))).chain(counter)
             {
@@ -141,6 +158,7 @@ impl BattleView {
                 roof = label.y;
             }
         }
+        self.draw_currents(d, frame, &on_screen);
         for projectile in game.projectiles() {
             let Some(hunt) = projectile.hunted else {
                 continue;
@@ -179,6 +197,95 @@ impl BattleView {
                 body,
                 fire,
             );
+        }
+    }
+}
+
+impl BattleView {
+    fn draw_currents(
+        &self,
+        d: &mut impl RaylibDraw,
+        frame: &WorldFrame,
+        on_screen: &impl Fn((f32, f32)) -> Vector2,
+    ) {
+        let game = frame.game;
+        let zoom = frame.camera.zoom;
+        let seed = arc_seed(game.tick(), frame.animations);
+        for tower in game.buildings() {
+            if tower.kind != BuildingKind::Tesla {
+                continue;
+            }
+            let ball = tesla_ball(tower);
+            let victims = game
+                .units()
+                .iter()
+                .filter(|unit| unit.alive && unit.shocked() && tower.struck.contains(&unit.id));
+            for unit in victims {
+                let center = unit.center();
+                let to = (center.x as f32 + 0.5, center.y as f32 + 0.5);
+                let arc = arc_points(ball, to, seed ^ u32::from(unit.id));
+                draw_arc(d, &arc, zoom, on_screen);
+            }
+            if let Some(to) = ground_strike(game, tower).filter(|_| frame.animations) {
+                draw_arc(d, &arc_points(ball, to, seed), zoom, on_screen);
+            }
+        }
+        for cells in frame.effects.live_water() {
+            for (index, cell) in cells.iter().enumerate() {
+                let draw = hash32(seed, index as u32, 0);
+                if !draw.is_multiple_of(SPARK_RARITY) {
+                    continue;
+                }
+                let from = (cell.x as f32 + 0.5, cell.y as f32);
+                let lean = if draw & 4 == 0 {
+                    -SPARK_REACH
+                } else {
+                    SPARK_REACH
+                };
+                let to = (from.0 + lean, from.1 - 1.0);
+                draw_arc(
+                    d,
+                    &[from, (from.0, from.1 - SPARK_REACH), to],
+                    zoom,
+                    on_screen,
+                );
+            }
+        }
+    }
+}
+
+fn tesla_ball(tower: &Building) -> (f32, f32) {
+    (tower.center().x as f32 + 0.5, tower.pos.y as f32 + BALL_ROW)
+}
+
+fn ground_strike(game: &Game, tower: &Building) -> Option<(f32, f32)> {
+    let fighting = matches!(game.phase(), Phase::Action | Phase::Retreat);
+    let beat = (game.tick() / GROUND_STRIKE_TICKS) as u32;
+    let id = u32::from(tower.id);
+    if !fighting || !hash32(beat, id, 1).is_multiple_of(GROUND_STRIKE_RARITY) {
+        return None;
+    }
+    let reach = tower.radius();
+    let x = tower.center().x - reach + (hash32(beat, id, 2) % (2 * reach as u32 + 1)) as i32;
+    let world = game.world();
+    (tower.pos.y..=tower.center().y + reach)
+        .find(|&y| world.in_bounds(x, y) && world.is_blocking(x, y))
+        .map(|y| (x as f32 + 0.5, y as f32))
+}
+
+fn draw_arc(
+    d: &mut impl RaylibDraw,
+    points: &[(f32, f32)],
+    zoom: f32,
+    on_screen: &impl Fn((f32, f32)) -> Vector2,
+) {
+    for (key, thickness) in [('v', ARC_HALO), ('w', ARC_CORE)] {
+        let Some(tint) = palette_color(key) else {
+            continue;
+        };
+        for pair in points.windows(2) {
+            let (from, to) = (on_screen(pair[0]), on_screen(pair[1]));
+            draw_segment(d, from, to, (thickness * zoom).max(1.0), color(tint));
         }
     }
 }

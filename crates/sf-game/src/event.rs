@@ -250,4 +250,12 @@ pub enum GameEvent {
     FortRaised {
         unit: u8,
     },
+    Electrified {
+        building: u8,
+        unit: u8,
+        through_water: bool,
+    },
+    WaterCharged {
+        cells: Vec<IVec2>,
+    },
 }

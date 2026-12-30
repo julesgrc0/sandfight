@@ -308,19 +308,20 @@ impl Game {
         self.world.clear_bodies();
         {
             let mut part = sf_profile::phase(Name::Units);
-            self.run_phase_input(input);
+            let buttons = self.obeyed(input.buttons);
+            self.run_phase_input(&input.commands, buttons);
             self.step_flyovers();
             self.step_arrivals();
-            let walking = if self.use_hatch(input.buttons) {
-                input.buttons.difference(Buttons::BACKFLIP)
+            let walking = if self.use_hatch(buttons) {
+                buttons.difference(Buttons::BACKFLIP)
             } else {
-                input.buttons
+                buttons
             };
             let sightings = self.sightings();
             self.step_units(walking);
             self.step_vehicles(walking);
-            self.step_drill(input.buttons);
-            self.step_ropes(input.buttons);
+            self.step_drill(buttons);
+            self.step_ropes(buttons);
             self.step_walkers();
             part.next(Name::Projectiles);
             self.step_projectiles();
@@ -506,26 +507,32 @@ impl Game {
         matches!(self.phase, Phase::TurnIntro | Phase::Action)
     }
 
-    fn run_phase_input(&mut self, input: &TickInput) {
+    fn obeyed(&self, buttons: Buttons) -> Buttons {
+        let shocked = self
+            .active_unit
+            .is_some_and(|id| self.units[usize::from(id)].shocked());
+        if shocked { Buttons::empty() } else { buttons }
+    }
+
+    fn run_phase_input(&mut self, commands: &[Command], buttons: Buttons) {
         if self.phase == Phase::Drop && self.units.is_empty() {
             self.create_units();
         }
         if self.accepts_commands() {
-            for command in &input.commands {
-                if !self.apply_command(command, input.buttons) {
+            for command in commands {
+                if !self.apply_command(command, buttons) {
                     return;
                 }
             }
         }
-        if self.phase == Phase::Retreat && self.pressed(input.buttons, Buttons::FIRE) {
+        if self.phase == Phase::Retreat && self.pressed(buttons, Buttons::FIRE) {
             self.detonate_sheep();
         }
         if self.phase == Phase::Action {
-            let selecting = input
-                .commands
+            let selecting = commands
                 .iter()
                 .any(|command| matches!(command, Command::SelectWeapon(_)));
-            self.run_action_input(input.buttons, !selecting);
+            self.run_action_input(buttons, !selecting);
         }
     }
 
@@ -994,6 +1001,12 @@ impl Game {
     }
 
     fn unit_control(&self, id: u8, buttons: Buttons) -> UnitControl {
+        if self.units[usize::from(id)].shocked() {
+            return UnitControl {
+                steered: true,
+                ..UnitControl::default()
+            };
+        }
         let controlled =
             matches!(self.phase, Phase::Action | Phase::Retreat) && self.active_unit == Some(id);
         if !controlled {
@@ -1016,6 +1029,8 @@ impl Game {
         for index in 0..self.units.len() {
             let id = self.units[index].id;
             let control = self.unit_control(id, buttons);
+            let unit = &mut self.units[index];
+            unit.shocked_ticks = unit.shocked_ticks.saturating_sub(1);
             let step = step_unit_within(
                 &mut self.units[index],
                 &self.world,
@@ -1433,6 +1448,7 @@ impl Game {
         self.active_unit = Some(unit);
         self.units[usize::from(unit)].aim_degrees = 0;
         self.fade_bubbles(player as u8);
+        self.age_buildings();
         for unit in &mut self.units {
             unit.last_attacker = None;
         }

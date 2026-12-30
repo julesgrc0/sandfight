@@ -220,7 +220,8 @@ pub fn judged(weapon: WeaponKind) -> bool {
         | WeaponKind::Turret
         | WeaponKind::Stairs
         | WeaponKind::Fort
-        | WeaponKind::Interceptor => false,
+        | WeaponKind::Interceptor
+        | WeaponKind::Tesla => false,
     }
 }
 

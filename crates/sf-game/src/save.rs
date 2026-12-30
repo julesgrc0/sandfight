@@ -8,7 +8,7 @@ use crate::scene::MapScene;
 use crate::time_split::TimeStage;
 use crate::tuning::{
     GIRDER_MAX_FLIGHT_TICKS, GIRDER_UNFOLD_TICKS, MAX_WALKERS, PLANE_MARGIN, ROPE_MAX,
-    ROPE_MAX_ANCHORS, STAIRS_UNFOLD_TICKS,
+    ROPE_MAX_ANCHORS, SHOCK_TICKS, STAIRS_UNFOLD_TICKS,
 };
 use crate::unit::{Facing, Motion, Unit};
 use crate::vehicle::Vehicle;
@@ -452,6 +452,10 @@ impl Game {
             .into_iter()
             .all(|counter| counter <= MAX_COUNTER)
             && (0..=self.world.height()).contains(&self.lava_level)
+            && self
+                .units
+                .iter()
+                .all(|unit| unit.shocked_ticks <= SHOCK_TICKS)
     }
 
     fn time_split_consistent(&self) -> bool {
@@ -605,6 +609,7 @@ fn write_unit(hasher: &mut StateHasher, unit: &Unit) {
     write_option_u8(hasher, unit.last_attacker);
     hasher.write_u32(unit.buried_ticks);
     hasher.write_u8(u8::from(unit.shielded));
+    hasher.write_u32(unit.shocked_ticks);
 }
 
 fn write_vehicle(hasher: &mut StateHasher, vehicle: &Vehicle) {

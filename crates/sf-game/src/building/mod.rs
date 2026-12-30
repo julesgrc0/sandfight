@@ -1,6 +1,7 @@
 mod interceptor;
 mod kit;
 mod structure;
+mod tesla;
 mod turret;
 
 pub use interceptor::Hunt;
@@ -13,9 +14,9 @@ use crate::game::Game;
 use crate::tuning::{
     BUILDING_CORROSION_DAMAGE, BUILDING_FALL_TICKS, HAZARD_INTERVAL_TICKS, INTERCEPTOR_HP,
     INTERCEPTOR_MISSILES, INTERCEPTOR_RADIUS, INTERCEPTOR_SIZE, MAX_BUILDINGS, TESLA_HP,
-    TESLA_RADIUS, TESLA_SIZE, TESLA_TURNS, TURRET_ALERT_TICKS, TURRET_HP, TURRET_INTERVAL_TICKS,
-    TURRET_MUZZLE, TURRET_RANGE, TURRET_ROUNDS, TURRET_SIZE, WIND_MACHINE_HP, WIND_MACHINE_REACH,
-    WIND_MACHINE_SIZE, WIND_MACHINE_TURNS,
+    TESLA_INTERVAL_TICKS, TESLA_RADIUS, TESLA_SIZE, TESLA_TURNS, TURRET_ALERT_TICKS, TURRET_HP,
+    TURRET_INTERVAL_TICKS, TURRET_MUZZLE, TURRET_RANGE, TURRET_ROUNDS, TURRET_SIZE,
+    WIND_MACHINE_HP, WIND_MACHINE_REACH, WIND_MACHINE_SIZE, WIND_MACHINE_TURNS,
 };
 use crate::unit::Facing;
 use crate::vehicle::{Vehicle, hull_distance};
@@ -63,6 +64,14 @@ impl BuildingKind {
             BuildingKind::Turret | BuildingKind::Interceptor => 0,
             BuildingKind::Tesla => TESLA_TURNS,
             BuildingKind::Fan => WIND_MACHINE_TURNS,
+        }
+    }
+
+    pub fn cadence(self) -> u32 {
+        match self {
+            BuildingKind::Turret => TURRET_INTERVAL_TICKS,
+            BuildingKind::Tesla => TESLA_INTERVAL_TICKS,
+            BuildingKind::Interceptor | BuildingKind::Fan => 0,
         }
     }
 
@@ -212,6 +221,7 @@ impl Game {
             self.step_turrets(&before);
         }
         self.step_interceptors();
+        self.step_teslas();
         self.expire_spent_buildings();
         self.wreck_buildings();
     }
@@ -314,6 +324,27 @@ impl Game {
         });
     }
 
+    pub(crate) fn age_buildings(&mut self) {
+        let events = &mut self.events;
+        self.buildings.retain_mut(|building| {
+            building.struck.clear();
+            if building.kind.lifetime() == 0 {
+                return true;
+            }
+            building.turns_left = building.turns_left.saturating_sub(1);
+            if building.turns_left > 0 {
+                return true;
+            }
+            let at = building.center();
+            events.push(GameEvent::BuildingExpired {
+                x: at.x,
+                y: at.y,
+                kind: building.kind,
+            });
+            false
+        });
+    }
+
     pub(crate) fn buildings_at_rest(&self) -> bool {
         self.buildings.iter().all(|building| building.grounded)
     }
@@ -332,7 +363,7 @@ impl Game {
                     && (0..=kind.max_hp()).contains(&building.hp)
                     && building.charges <= kind.max_charges()
                     && building.turns_left <= kind.lifetime()
-                    && building.clock <= TURRET_INTERVAL_TICKS
+                    && building.clock <= kind.cadence()
                     && building.alert <= TURRET_ALERT_TICKS
                     && building.struck.len() <= self.units.len()
                     && building

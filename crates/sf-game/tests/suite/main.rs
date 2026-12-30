@@ -42,6 +42,7 @@ mod specks;
 mod structures;
 mod sudden_death;
 mod support;
+mod tesla;
 mod time_split;
 mod trajectory;
 mod tutorial;

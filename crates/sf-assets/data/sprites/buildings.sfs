@@ -26,3 +26,25 @@ sprite building_interceptor 11 13 1
 ...kmknk...
 ..kmmmnnk..
 .kkkkkkkkk.
+
+sprite building_tesla 9 20 1
+...kkk...
+..kwwuk..
+.kwwuuuk.
+.kwuuuvk.
+.kuuuvvk.
+..kvvvk..
+...kkk...
+.kcccrrk.
+..kkmkk..
+.kcccrrk.
+..kkmkk..
+.kcccrrk.
+..kkmkk..
+...kmk...
+...kmk...
+..kkmkk..
+..k112k..
+.k1w222k.
+.k22233k.
+kkkkkkkkk

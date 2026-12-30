@@ -70,6 +70,7 @@ pub struct Unit {
     pub last_attacker: Option<u8>,
     pub buried_ticks: u32,
     pub shielded: bool,
+    pub shocked_ticks: u32,
 }
 
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
@@ -120,6 +121,7 @@ impl Unit {
             last_attacker: None,
             buried_ticks: 0,
             shielded: false,
+            shocked_ticks: 0,
         }
     }
 
@@ -129,6 +131,10 @@ impl Unit {
 
     pub fn floating(&self) -> bool {
         self.at_surface
+    }
+
+    pub fn shocked(&self) -> bool {
+        self.shocked_ticks > 0
     }
 
     pub fn burning(&self) -> bool {

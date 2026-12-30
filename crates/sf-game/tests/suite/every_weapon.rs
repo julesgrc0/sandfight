@@ -253,7 +253,8 @@ impl<'a, F: FnMut(&Game, &TickInput, &[GameEvent])> Play<'a, F> {
                 WeaponKind::Girder
                 | WeaponKind::Turret
                 | WeaponKind::Stairs
-                | WeaponKind::Interceptor => IVec2 {
+                | WeaponKind::Interceptor
+                | WeaponKind::Tesla => IVec2 {
                     x: above.x,
                     y: above.y - GIRDER_HEADROOM,
                 },

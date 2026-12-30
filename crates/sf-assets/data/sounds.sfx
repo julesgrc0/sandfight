@@ -471,3 +471,14 @@ punch 0.6
 lowpass_hz 1200
 repeat_s 0.035
 volume 0.55
+
+sound electric
+wave saw
+freq_hz 110
+vibrato_depth 0.6
+vibrato_hz 45
+sustain_s 0.12
+punch 0.4
+lowpass_hz 5000
+repeat_s 0.03
+volume 0.45

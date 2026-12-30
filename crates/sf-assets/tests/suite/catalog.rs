@@ -5,7 +5,7 @@ use sf_assets::{Catalog, Pixel, SpriteId, Team, palette_color, parse_sprites};
 
 type ExpectedSprite = (SpriteId, &'static str, (u32, u32), usize, bool);
 
-const EXPECTED: [ExpectedSprite; 211] = [
+const EXPECTED: [ExpectedSprite; 216] = [
     (SpriteId::UnitIdle, "unit_idle", (8, 10), 2, true),
     (SpriteId::UnitWalk, "unit_walk", (8, 10), 4, true),
     (SpriteId::UnitJump, "unit_jump", (8, 10), 1, true),
@@ -559,6 +559,11 @@ const EXPECTED: [ExpectedSprite; 211] = [
         1,
         true,
     ),
+    (SpriteId::WeaponTesla, "weapon_tesla", (14, 10), 1, false),
+    (SpriteId::CardTesla, "card_tesla", (24, 24), 1, false),
+    (SpriteId::HeldTesla, "held_tesla", (24, 16), 3, false),
+    (SpriteId::BuildingTesla, "building_tesla", (9, 20), 1, true),
+    (SpriteId::UnitShocked, "unit_shocked", (8, 10), 2, false),
 ];
 
 const OUTLINED_PREFIXES: [&str; 5] = ["unit_", "weapon_", "proj_", "crate_", "held_"];
@@ -610,7 +615,7 @@ fn catalog_is_complete() {
         assert_eq!(sprite.uses_team(), uses_team, "{name}");
     }
     let file_names = sprite_files_names();
-    assert_eq!(file_names.len(), 211);
+    assert_eq!(file_names.len(), 216);
     let unique: HashSet<String> = file_names.iter().cloned().collect();
     assert_eq!(unique.len(), file_names.len());
     let expected: HashSet<String> = EXPECTED
@@ -952,7 +957,7 @@ fn held_frames_differ() {
     let held: Vec<SpriteId> = double_density_sprites()
         .filter(|id| id.name().starts_with("held_"))
         .collect();
-    assert_eq!(held.len(), 34);
+    assert_eq!(held.len(), 35);
     for id in held {
         let frames: Vec<_> = (0..3)
             .map(|frame| catalog.render(id, frame, Team::Red))

@@ -1,5 +1,5 @@
 use super::{
-    AIM_AND_FIRE, PLAIN, POINT, TRAVEL, area, guide, lava, levels, rock, spot, step, target,
+    AIM_AND_FIRE, PLAIN, POINT, TRAVEL, area, guide, lava, levels, rock, spot, step, target, water,
 };
 use crate::building::BuildingKind;
 use crate::tutorial::level::Subject;
@@ -39,6 +39,12 @@ const DEFENCE: Mission = Mission {
     ..PLAIN
 };
 
+const TESLA: Mission = Mission {
+    subject: Subject::Weapon(WeaponKind::Tesla),
+    title: "La tesla",
+    ..PLAIN
+};
+
 const fn gunner(x: i32, salvo: Salvo) -> Actor {
     Actor {
         spot: spot(x, 0),
@@ -49,7 +55,7 @@ const fn gunner(x: i32, salvo: Salvo) -> Actor {
 
 const RAISE_FORT: &[Tip] = &[Tip::Fire];
 
-pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 4] = [
+pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 5] = [
     (
         Subject::Weapon(WeaponKind::Turret),
         [
@@ -268,6 +274,51 @@ pub(super) static BUILDINGS: [(Subject, [Mission; 3]); 4] = [
                 gunner(372, Salvo::Strike),
             ],
             ..DEFENCE
+        },
+    ),
+    levels(
+        Mission {
+            landmark: area(286, 100, 396, 129),
+            steps: &[step(
+                "Attirer le marcheur près de la tesla",
+                Goal::Destroy,
+                POINT,
+            )],
+            others: &[walker(390, 12)],
+            ..TESLA
+        },
+        Mission {
+            landmark: area(286, 100, 420, 133),
+            steps: &[step(
+                "Électrocuter la cible par l'eau",
+                Goal::Destroy,
+                POINT,
+            )],
+            others: &[target(400, 0, 12)],
+            relief: &[(0, 130), (299, 130), (300, 134), (420, 134), (421, 130)],
+            blocks: &[water(300, 130, 420, 133)],
+            ..TESLA
+        },
+        Mission {
+            landmark: area(225, 100, 420, 133),
+            steps: &[
+                step(
+                    "Sortir de l'eau",
+                    Goal::Reach(area(225, 110, 250, 129)),
+                    TRAVEL,
+                ),
+                step(
+                    "Électrocuter la cible sans se mouiller",
+                    Goal::Destroy,
+                    POINT,
+                ),
+            ],
+            unhurt: true,
+            ammo: 1,
+            others: &[target(400, 0, 12)],
+            relief: &[(0, 130), (259, 130), (260, 132), (420, 132), (421, 130)],
+            blocks: &[water(260, 130, 420, 131)],
+            ..TESLA
         },
     ),
 ];

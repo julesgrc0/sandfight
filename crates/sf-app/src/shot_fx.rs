@@ -85,7 +85,8 @@ pub fn shot_fx(weapon: WeaponKind) -> ShotFx {
         | WeaponKind::Turret
         | WeaponKind::Stairs
         | WeaponKind::Fort
-        | WeaponKind::Interceptor => ShotFx::Dust,
+        | WeaponKind::Interceptor
+        | WeaponKind::Tesla => ShotFx::Dust,
         WeaponKind::Airstrike | WeaponKind::Napalm | WeaponKind::AtomicBomb => ShotFx::Flare,
         WeaponKind::Grapple => ShotFx::Quiet,
     }

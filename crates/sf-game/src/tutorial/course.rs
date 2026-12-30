@@ -448,7 +448,12 @@ impl Course {
 
     fn sentry_on_watch(&self) -> bool {
         self.game.buildings().iter().any(|building| {
-            building.kind == BuildingKind::Turret && building.owner == PUPIL && building.charges > 0
+            let armed = match building.kind {
+                BuildingKind::Turret => building.charges > 0,
+                BuildingKind::Tesla => building.turns_left > 0,
+                BuildingKind::Interceptor | BuildingKind::Fan => false,
+            };
+            building.owner == PUPIL && armed
         })
     }
 

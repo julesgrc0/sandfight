@@ -203,7 +203,7 @@ flowchart LR
 
 ## Projectiles, explosions et clusters
 
-`WeaponKind` compte 34 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
+`WeaponKind` compte 35 armes, ajoutées à la fin pour ne pas casser sauvegardes et réseau ; les valeurs sont dans `weapon.rs` et `tuning.rs`.
 
 - Lance-grenades (`Behavior::Launcher`) : un tir lâche six petites grenades dans la même image (`LAUNCHER_SALVO`, écarts d'angle et de vitesse) qui explosent au contact, sans vent ; la visée montre la trajectoire centrale.
 - Poutre : le tir lance une boule (`Load::Girder`) qui vole jusqu'à la cible sans collision ni vent puis déploie la barre depuis son centre en 8 tics, autour des unités, caisses et engins présents.
@@ -212,6 +212,7 @@ flowchart LR
 - Fort (`Behavior::Fort`) : posé d'un coup autour d'une unité au sol, 27 x 22 en roche et bois, murs prolongés de 12 cellules au plus ; l'unité est portée 19 cellules plus haut. Refusé sans perte si la place d'arrivée n'est pas libre ou si l'emprise est occupée.
 - Tourelle : en Action et Retreat, un ennemi visible qui bouge à 110 cellules l'alerte 30 images ; elle tire alors sur l'ennemi visible le plus proche une balle de 2 PV toutes les 5 images, jusqu'à épuiser ses 80 balles. Les positions comparées avant et après les unités et les véhicules ne sont pas sauvegardées.
 - Missile de défense (`building/interceptor.rs`) : dans un rayon de 80, chaque gros projectile d'un autre camp (roquettes, grenades, bananes, frappe, napalm, bombe atomique, obus) coûte un de ses 5 missiles et reçoit `Projectile::hunted` ; 6 images plus tard il est retiré sans dégât ni trou, sauf s'il a touché avant ou si la défense est détruite. Il agit dans toutes les phases et disparaît après sa dernière interception.
+- Tesla (`building/tesla.rs`) : 9 x 20, 50 points de vie, 6 tours. En Action et Retreat, toutes les 15 images, chaque unité exposée d'un autre camp à 45 cellules ou moins et pas encore frappée ce tour perd 12 points et reste électrisée 120 images (`Unit::shocked_ticks`) : ni marche, ni saut, ni visée, ni tir, charge annulée, la gravité agit toujours ; la bulle protège. Si une unité non frappée touche de l'eau, un parcours en largeur des cellules d'eau reliées à celles du rayon (6000 au plus) frappe toutes les unités au contact, camp du propriétaire compris.
 - Mouton explosif : un marcheur (`walker.rs`, `WalkerKind::Sheep`) qui avance, saute s'il est bloqué 12 ticks et explose sur un second appui sur Tir pendant le repli, après 600 ticks, ou au contact de l'eau profonde, de la lave ou de l'acide. Le repli dure jusqu'à 600 ticks tant que le mouton du tireur est dehors.
 - Missile guidé (`projectile.rs`) : 30 ticks de vol libre, 150 ticks de guidage à vitesse constante 4 et 4 degrés par tick au plus, puis chute ; le vent n'agit qu'hors guidage.
 - Armes à cible à la manette : le stick déplace le réticule, Croix pose la cible (puis charge le missile), la croix directionnelle garde marche et visée.

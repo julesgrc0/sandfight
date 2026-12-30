@@ -795,3 +795,70 @@ fn the_easy_site_is_taken_on_the_hard_lesson() {
     sit_out(&mut pupil);
     pupil.is_not_won();
 }
+
+fn raise_tesla(pupil: &mut Pupil, x: i32) {
+    lay_stairs(pupil, x, 129);
+}
+
+fn walk_left_jumping_to(pupil: &mut Pupil, x: i32) {
+    for tick in 0..600 {
+        if pupil.x() <= x {
+            break;
+        }
+        let jump = if tick % 45 == 0 {
+            Buttons::JUMP
+        } else {
+            Buttons::empty()
+        };
+        pupil.hold(Buttons::LEFT | jump, 1);
+    }
+    pupil.wait(60);
+}
+
+fn skip_until_judged(pupil: &mut Pupil) {
+    for _ in 0..6 {
+        pupil.until(Buttons::empty(), |course| {
+            course.outcome().is_some() || course.game().phase() == Phase::Action
+        });
+        if pupil.course.outcome().is_some() {
+            return;
+        }
+        pupil.order(Command::SkipTurn);
+        pupil.until(Buttons::empty(), |course| {
+            course.outcome().is_some() || course.game().phase() != Phase::Action
+        });
+    }
+}
+
+#[test]
+fn the_walker_is_caught_by_the_tesla() {
+    let mut pupil = Pupil::at(WeaponKind::Tesla, Level::Easy);
+    raise_tesla(&mut pupil, 330);
+    skip_until_judged(&mut pupil);
+    pupil.wins();
+}
+
+#[test]
+fn the_water_carries_the_current_to_the_far_target() {
+    let mut pupil = Pupil::at(WeaponKind::Tesla, Level::Medium);
+    raise_tesla(&mut pupil, 292);
+    skip_until_judged(&mut pupil);
+    pupil.wins();
+}
+
+#[test]
+fn the_target_is_shocked_while_the_pupil_stays_dry() {
+    let mut pupil = Pupil::at(WeaponKind::Tesla, Level::Hard);
+    walk_left_jumping_to(&mut pupil, 240);
+    raise_tesla(&mut pupil, 256);
+    skip_until_judged(&mut pupil);
+    pupil.wins();
+}
+
+#[test]
+fn the_easy_tesla_shocks_a_wading_pupil() {
+    let mut pupil = Pupil::at(WeaponKind::Tesla, Level::Hard);
+    raise_tesla(&mut pupil, 330);
+    skip_until_judged(&mut pupil);
+    pupil.is_not_won();
+}

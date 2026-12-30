@@ -18,6 +18,7 @@ use crate::hud::{
 use crate::hud_anim::{BarAnim, HudAnim};
 use crate::interp::{Motion, pixel_offset};
 use crate::layout::{PAD, Rect as ViewRect};
+use crate::lightning::shock_look;
 use crate::liquids::{LiquidTints, buoy_lift, buoy_row, liquid_rows_into};
 use crate::look::Look;
 use crate::parachute::{
@@ -406,7 +407,9 @@ impl BattleView {
                 seconds: frame.seconds,
                 animated: frame.animations,
             };
+            let shock = (unit.alive && unit.shocked()).then(|| shock_look(tick, frame.animations));
             let held = carried_weapon(game, unit, buoy.is_some())
+                .filter(|_| shock.is_none())
                 .map(|weapon| (weapon, held_pose(&held_input(game, unit, weapon, &moment))));
             let mut id = unit_sprite(&pose);
             let body_frame = held
@@ -415,6 +418,10 @@ impl BattleView {
                     id = held.body;
                     held.body_frame
                 });
+            let skeleton = shock.and_then(|shock| shock.skeleton);
+            if skeleton.is_some() {
+                id = SpriteId::UnitShocked;
+            }
             let (width, height) = self.sprite_size(id);
             let center_x = (rect.min_x + rect.max_x + 1) / 2;
             let lead = frame.blend.map_or((0.0, 0.0), |blend| {
@@ -456,13 +463,16 @@ impl BattleView {
             let mirrored = unit.facing == Facing::Left;
             let pose_frame = match swing {
                 Some(swing) if id == SpriteId::UnitFall => load_frame(swing.frame, mirrored),
-                _ => body_frame.unwrap_or_else(|| self.animation(id, tick)),
+                _ => skeleton
+                    .or(body_frame)
+                    .unwrap_or_else(|| self.animation(id, tick)),
             };
+            let tremor = shock.map_or(0, |shock| shock.jitter) * zoom.round() as i32;
             let placement = Placement {
                 team,
                 frame: pose_frame,
                 at: (
-                    origin.0 + (shake.0 * zoom).round() as i32,
+                    origin.0 + (shake.0 * zoom).round() as i32 + tremor,
                     origin.1 + (shake.1 * zoom).round() as i32,
                 ),
                 zoom,
@@ -505,7 +515,11 @@ impl BattleView {
             if let Some((weapon, held)) = in_hand.filter(|_| behind) {
                 self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
             }
-            self.draw_unit(d, id, unit.player, &placement, &look);
+            if shock.is_some() {
+                self.draw_tinted(d, id, &placement, look.tint);
+            } else {
+                self.draw_unit(d, id, unit.player, &placement, &look);
+            }
             if let Some((weapon, held)) = in_hand.filter(|_| !behind) {
                 self.draw_held(d, (unit.player, weapon), &held, &placement, look.tint);
             }

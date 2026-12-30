@@ -77,7 +77,7 @@ const PLAN_AIM_MAX: i32 = 80;
 const PLANNED_FUSE_SECONDS: u8 = 3;
 const BOUNCING_MIDDLE_AIM: i32 = 40;
 const FACINGS: [Facing; 2] = [Facing::Right, Facing::Left];
-const PLAN_ORDER: [WeaponKind; 32] = [
+const PLAN_ORDER: [WeaponKind; 33] = [
     WeaponKind::Fist,
     WeaponKind::Rifle,
     WeaponKind::XRay,
@@ -110,6 +110,7 @@ const PLAN_ORDER: [WeaponKind; 32] = [
     WeaponKind::Stairs,
     WeaponKind::Fort,
     WeaponKind::Interceptor,
+    WeaponKind::Tesla,
 ];
 
 struct Destination {

@@ -1,4 +1,6 @@
 use crate::anim::ease_out_cubic;
+use sf_core::IVec2;
+use sf_game::tuning::SHOCK_TICKS;
 use sf_game::{UNIT_HEIGHT, UNIT_WIDTH};
 
 pub const RING_SECONDS: f32 = 0.2;
@@ -11,6 +13,7 @@ pub const DAMAGE_MERGE_SECONDS: f32 = 0.6;
 pub const LARGE_DAMAGE: i32 = 40;
 pub const RECOIL_SECONDS: f32 = 0.25;
 pub const RECOIL_CELLS: f32 = 2.0;
+const LIVE_WATER_SECONDS: f32 = SHOCK_TICKS as f32 / 60.0;
 pub const WRECK_SHAKE: f32 = 6.0;
 const FLOATER_FADE_START: f32 = 0.6;
 const AIR_TRAIL_SECONDS: f32 = 0.5;
@@ -337,6 +340,7 @@ pub struct Effects {
     pops: Vec<Pop>,
     recoils: Vec<Recoil>,
     turret_aims: Vec<(u8, (i32, i32))>,
+    live_water: Vec<(Vec<IVec2>, f32)>,
 }
 
 impl Default for Effects {
@@ -361,6 +365,7 @@ impl Effects {
             pops: Vec::new(),
             recoils: Vec::new(),
             turret_aims: Vec::new(),
+            live_water: Vec::new(),
         }
     }
 
@@ -493,6 +498,14 @@ impl Effects {
             .iter()
             .find(|&&(known, _)| known == id)
             .map(|&(_, target)| target)
+    }
+
+    pub fn charge_water(&mut self, cells: &[IVec2]) {
+        self.live_water.push((cells.to_vec(), 0.0));
+    }
+
+    pub fn live_water(&self) -> impl Iterator<Item = &[IVec2]> {
+        self.live_water.iter().map(|(cells, _)| cells.as_slice())
     }
 
     pub fn recoil_of(&self, vehicle: u8) -> f32 {
@@ -651,6 +664,10 @@ impl Effects {
             pop.age += dt;
         }
         self.pops.retain(|pop| pop.age < BUBBLE_POP_SECONDS);
+        for (_, age) in &mut self.live_water {
+            *age += dt;
+        }
+        self.live_water.retain(|&(_, age)| age < LIVE_WATER_SECONDS);
     }
 
     pub fn rings(&self) -> Vec<Ring> {
@@ -941,6 +958,16 @@ mod tests {
         assert_eq!(effects.materialising(2), Some(1.0));
         run(&mut effects, 0.15, 60);
         assert_eq!(effects.materialising(2), None);
+    }
+
+    #[test]
+    fn electrified_water_sparks_for_as_long_as_a_shock() {
+        let mut effects = Effects::new();
+        effects.charge_water(&[IVec2 { x: 3, y: 4 }]);
+        effects.advance(LIVE_WATER_SECONDS - 0.1);
+        assert_eq!(effects.live_water().count(), 1);
+        effects.advance(0.2);
+        assert_eq!(effects.live_water().count(), 0);
     }
 
     #[test]
