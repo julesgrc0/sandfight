@@ -26,6 +26,16 @@ const SEED: u64 = 7;
 const PLAYERS: u8 = 4;
 const TICKS: u32 = 3_000;
 
+const PACKED: &[u8] = include_bytes!("../../data/bots.bin");
+
+#[test]
+fn the_packed_brains_match_the_json() {
+    let parsed = Brains::parse(SHIPPED).expect("shipped bots.json");
+    let stale = "data/bots.bin is stale: run cargo run -p sf-game --example pack_brains";
+    assert_eq!(&parsed, Brains::shipped().as_ref(), "{stale}");
+    assert_eq!(PACKED, parsed.packed().as_slice(), "{stale}");
+}
+
 fn reference() -> Brains {
     Brains::parse(REFERENCE).expect("reference brains")
 }
