@@ -892,6 +892,7 @@ impl Game {
             right: buttons.contains(Buttons::RIGHT) && !charging_power_weapon,
             jump: self.pressed(buttons, Buttons::JUMP),
             backflip: self.pressed(buttons, Buttons::BACKFLIP),
+            steered: true,
         }
     }
 
@@ -1547,6 +1548,23 @@ mod tests {
                 game.world.place(x, y, Material::Rock);
             }
         }
+    }
+
+    #[test]
+    fn the_active_unit_stays_under_control_while_burning() {
+        let mut calm = standing_duel();
+        let active = usize::from(calm.active_unit.expect("active unit"));
+        let mut burning = calm.clone();
+        burning.units[active].burning_ticks = crate::tuning::BURN_TICKS;
+        for _ in 0..30 {
+            let input = TickInput {
+                buttons: Buttons::LEFT,
+                ..TickInput::default()
+            };
+            calm.step(&input);
+            burning.step(&input);
+        }
+        assert_eq!(burning.units[active].pos, calm.units[active].pos);
     }
 
     #[test]

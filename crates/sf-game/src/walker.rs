@@ -91,6 +91,7 @@ impl Walker {
             right: facing == Facing::Right,
             jump: self.stuck >= self.kind.jumps_after(),
             backflip: false,
+            steered: true,
         };
         let before = self.body.pos;
         let step = step_unit_within(&mut self.body, world, control, wind, fall_damage, bounds);

@@ -1,6 +1,7 @@
 use sf_core::{Fx, FxVec2, IRect, IVec2};
 use sf_game::tuning::{
-    AIR_JUMP, AIR_JUMPS, CLIMB_TICKS_PER_CELL, GRAVITY, LIQUID_FALL_SPEED, PARACHUTE_FALL_SPEED,
+    AIR_JUMP, AIR_JUMPS, BURN_TICKS, CLIMB_TICKS_PER_CELL, ESCAPE_HOP_TICKS, GRAVITY,
+    LIQUID_FALL_SPEED, PARACHUTE_FALL_SPEED,
 };
 use sf_game::{
     Game, GameSettings, Load, Motion, Projectile, ProjectileStep, TickInput, Unit, UnitControl,
@@ -762,4 +763,116 @@ fn parachute_cannot_air_jump() {
     assert_eq!(unit.motion, Motion::Parachute);
     assert!(unit.vel.y > Fx::ZERO);
     assert_eq!(unit.air_jumps, AIR_JUMPS);
+}
+
+fn steered(control: UnitControl) -> UnitControl {
+    UnitControl {
+        steered: true,
+        ..control
+    }
+}
+
+fn burning_unit(x: i32, y: i32) -> Unit {
+    let mut unit = grounded_unit(x, y);
+    unit.burning_ticks = BURN_TICKS;
+    unit
+}
+
+fn assert_same_path(script: &[(u32, UnitControl)]) {
+    let world = flat_world();
+    let mut calm = grounded_unit(50, GROUND_TOP);
+    let mut burning = burning_unit(50, GROUND_TOP);
+    for &(ticks, control) in script {
+        for tick in 0..ticks {
+            let control = if tick == 0 {
+                steered(control)
+            } else {
+                steered(UnitControl::default())
+            };
+            step_unit(&mut calm, &world, control, 0, false);
+            step_unit(&mut burning, &world, control, 0, false);
+            assert_eq!(
+                (burning.pos, burning.vel, burning.motion, burning.facing),
+                (calm.pos, calm.vel, calm.motion, calm.facing),
+            );
+        }
+    }
+}
+
+#[test]
+fn a_burning_unit_walks_like_any_other() {
+    let world = flat_world();
+    let mut calm = grounded_unit(50, GROUND_TOP);
+    let mut burning = burning_unit(50, GROUND_TOP);
+    run(&mut calm, &world, steered(right()), 30, 0, true);
+    run(&mut burning, &world, steered(right()), 30, 0, true);
+    assert!(calm.pos.floor().x > 50);
+    assert_eq!(burning.pos, calm.pos);
+    assert_eq!(burning.facing, calm.facing);
+}
+
+#[test]
+fn a_burning_unit_jumps_and_flips_on_command() {
+    assert_same_path(&[(60, jump())]);
+    assert_same_path(&[(60, backflip())]);
+    assert_same_path(&[(10, jump()), (60, jump())]);
+}
+
+#[test]
+fn a_burning_unit_that_aims_stays_put() {
+    let world = flat_world();
+    let mut unit = burning_unit(50, GROUND_TOP);
+    run(
+        &mut unit,
+        &world,
+        steered(UnitControl::default()),
+        BURN_TICKS,
+        0,
+        true,
+    );
+    assert_eq!(unit.pos, FxVec2::from_ints(50, GROUND_TOP));
+    assert_eq!(unit.motion, Motion::Grounded);
+}
+
+fn lava_floor_world() -> World {
+    let mut world = flat_world();
+    fill(&mut world, IRect::new(46, 99, 57, 99), Material::Lava);
+    world
+}
+
+#[test]
+fn an_idle_unit_in_lava_still_hops_out() {
+    let world = lava_floor_world();
+    let mut unit = grounded_unit(50, GROUND_TOP);
+    let mut hopped = false;
+    for _ in 0..2 * ESCAPE_HOP_TICKS {
+        step_unit(&mut unit, &world, steered(UnitControl::default()), 0, true);
+        hopped |= unit.motion == Motion::Airborne;
+    }
+    assert!(hopped);
+}
+
+#[test]
+fn a_commanded_unit_in_lava_never_hops_on_its_own() {
+    let world = lava_floor_world();
+    let mut unit = grounded_unit(50, GROUND_TOP);
+    for _ in 0..ESCAPE_HOP_TICKS - 1 {
+        step_unit(&mut unit, &world, steered(UnitControl::default()), 0, true);
+    }
+    step_unit(&mut unit, &world, steered(left()), 0, true);
+    assert_eq!(unit.escape_clock, 0);
+    assert_eq!(unit.facing, sf_game::Facing::Left);
+    assert_eq!(unit.motion, Motion::Grounded);
+}
+
+#[test]
+fn a_unit_out_of_its_turn_still_flees_the_fire() {
+    let world = flat_world();
+    let mut unit = burning_unit(50, GROUND_TOP);
+    let mut hopped = false;
+    for _ in 0..2 * ESCAPE_HOP_TICKS {
+        step_unit(&mut unit, &world, UnitControl::default(), 0, true);
+        hopped |= unit.motion == Motion::Airborne;
+    }
+    assert!(hopped);
 }

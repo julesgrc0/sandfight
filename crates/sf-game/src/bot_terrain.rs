@@ -162,6 +162,7 @@ fn control_of(buttons: Buttons, previous: Buttons) -> UnitControl {
         right: buttons.contains(Buttons::RIGHT),
         jump: buttons.contains(Buttons::JUMP) && !previous.contains(Buttons::JUMP),
         backflip: buttons.contains(Buttons::BACKFLIP) && !previous.contains(Buttons::BACKFLIP),
+        steered: true,
     }
 }
 

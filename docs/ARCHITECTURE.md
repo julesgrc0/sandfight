@@ -178,6 +178,8 @@ La manette à l'écran garde ses boutons ; ceux sans effet sont au repos (45 % d
 
 `Motion` (`unit.rs`) donne le mouvement ; feu, noyade, ensevelissement et mort sont des horloges et le drapeau `alive`, pas des états.
 
+Le feu et la lave n'effacent jamais les commandes (`UnitControl.steered`) : l'unité dirigée ne saute seule qu'au contact de la lave et sans commande, les autres sautent dès qu'elles brûlent ou touchent la lave.
+
 ```mermaid
 flowchart LR
     Aboard -->|largage| Parachute
