@@ -694,7 +694,7 @@ fn every_mission_text_fits_its_panel() {
                 let what = format!("{screen:?} {subject:?}");
                 if let Some(status) = panel.status {
                     let turns = mission.turns;
-                    let ammo = turns.is_none().then_some(2);
+                    let ammo = (turns.is_none() && mission.ammo >= 0).then_some(mission.ammo as u8);
                     let text = mission_status(Level::Hard, ammo, turns);
                     audit.check_lines(&what, &text, status.w, 1);
                 }

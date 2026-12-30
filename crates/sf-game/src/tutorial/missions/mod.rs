@@ -60,6 +60,10 @@ const fn wood(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> Block {
     Block::new(area(min_x, min_y, max_x, max_y), Material::Wood)
 }
 
+const fn bedrock(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> Block {
+    Block::new(area(min_x, min_y, max_x, max_y), Material::Bedrock)
+}
+
 const fn lava(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> Block {
     Block::new(area(min_x, min_y, max_x, max_y), Material::Lava)
 }

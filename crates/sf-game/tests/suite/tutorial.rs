@@ -683,17 +683,12 @@ fn a_walking_sheep_is_waited_for_before_losing() {
     let mut pupil = Pupil::at(WeaponKind::Sheep, Level::Hard);
     pupil.hold(Buttons::LEFT, 30);
     pupil.wait(1);
-    for turn in 0..2 {
-        if turn > 0 {
-            pupil.next_turn();
-        }
+    assert_eq!(pupil.course.outcome(), None);
+    pupil.fire();
+    assert!(!pupil.course.game().walkers().is_empty());
+    while !pupil.course.game().walkers().is_empty() {
         assert_eq!(pupil.course.outcome(), None);
-        pupil.fire();
-        assert!(!pupil.course.game().walkers().is_empty());
-        while !pupil.course.game().walkers().is_empty() {
-            assert_eq!(pupil.course.outcome(), None);
-            pupil.wait(1);
-        }
+        pupil.wait(1);
     }
     pupil.until(Buttons::empty(), |course| course.outcome().is_some());
     assert_eq!(pupil.course.outcome(), Some(Outcome::Lost(Defeat::Empty)));

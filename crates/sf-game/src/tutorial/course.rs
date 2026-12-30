@@ -376,8 +376,10 @@ impl Course {
             .is_some_and(|step| step.goal == Goal::Destroy || step.tips.contains(&Tip::Fire));
         let striker = self.striker();
         let trap_armed = striker == WeaponKind::Mine && !self.game.mines().is_empty();
+        let guarded = striker == WeaponKind::Bubble && self.pupil().shielded;
         let idle = needs_a_shot
             && !trap_armed
+            && !guarded
             && self.game.ammo(PUPIL, striker) == 0
             && self.game.time_split().is_none()
             && !self.game.in_motion()

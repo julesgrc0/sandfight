@@ -304,10 +304,15 @@ flowchart LR
 
 ## Tutoriel
 
-Une mission par arme (`crates/sf-game/src/tutorial/`) et une leçon par élément ; données dans `weapons.rs` et `elements.rs`.
+Trois missions par sujet et une leçon par élément (`crates/sf-game/src/tutorial/`) ; données dans `missions/` (un fichier par catégorie d'armes, plus `vehicles.rs`) et dans `elements.rs`.
 
-- `Course` joue la mission : `Goal` (Destroy, Reach, AtLeast, See) puis `Won` ou `Lost` ; l'élève est le joueur 0, munitions infinies.
-- `Workshop` joue une leçon (le but doit tenir 20 pas) ; chaque mission a une solution jouée aux commandes dans les tests.
+- Sujet (`Subject`) : une arme ou un véhicule (Tank, Helicopter). Niveau (`Level`) : Facile, Moyen, Difficile, tous ouverts d'emblée. `Mission::of(sujet, niveau)` désigne la mission.
+- `Course` joue la mission : `Goal` (Destroy, Reach, AtLeast, See) puis `Won` ou `Lost` ; l'élève est le joueur 0.
+- Une mission fixe au besoin les munitions (sinon infinies), le vent, la durée du tour, un nombre de tours, et l'obligation de rester indemne.
+- Défaites : élève mort ou blessé, instructeur perdu, munitions épuisées une fois les effets du dernier tir finis (une mine posée ou la bulle levée font patienter), véhicule détruit, tours écoulés.
+- Véhicules : à pied, l'élève ne peut ni tirer ni changer d'arme ; le véhicule est le seul moyen de finir la mission.
+- Progression (réglages, `tutorial`) : `levels`, liste de couples sujet et niveau terminés, et `elements`, les leçons finies. L'ancienne liste `weapons` est relue comme des niveaux Facile ; une entrée inconnue est ignorée sans perdre le reste.
+- `Workshop` joue une leçon (le but doit tenir 20 pas) ; chaque mission a une solution jouée aux commandes dans les tests (`tests/suite/tutorial*.rs`).
 
 ## Bots
 

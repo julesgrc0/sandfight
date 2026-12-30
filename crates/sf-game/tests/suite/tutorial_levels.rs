@@ -4,48 +4,48 @@ use sf_game::{Buttons, Command, Phase, TickInput, WeaponCategory, WeaponKind};
 
 const PATIENCE: u32 = 3000;
 
-struct Pupil {
-    course: Course,
+pub(crate) struct Pupil {
+    pub(crate) course: Course,
 }
 
 impl Pupil {
-    fn at(weapon: WeaponKind, level: Level) -> Pupil {
+    pub(crate) fn at(weapon: WeaponKind, level: Level) -> Pupil {
         Pupil {
             course: Course::new(Subject::Weapon(weapon), level),
         }
     }
 
-    fn medium(weapon: WeaponKind) -> Pupil {
+    pub(crate) fn medium(weapon: WeaponKind) -> Pupil {
         Pupil::at(weapon, Level::Medium)
     }
 
-    fn hard(weapon: WeaponKind) -> Pupil {
+    pub(crate) fn hard(weapon: WeaponKind) -> Pupil {
         Pupil::at(weapon, Level::Hard)
     }
 
-    fn x(&self) -> i32 {
+    pub(crate) fn x(&self) -> i32 {
         self.course.pupil().rect().min_x
     }
 
-    fn step(&mut self, buttons: Buttons, commands: Vec<Command>) {
+    pub(crate) fn step(&mut self, buttons: Buttons, commands: Vec<Command>) {
         self.course.tick(TickInput { buttons, commands });
     }
 
-    fn hold(&mut self, buttons: Buttons, ticks: u32) {
+    pub(crate) fn hold(&mut self, buttons: Buttons, ticks: u32) {
         for _ in 0..ticks {
             self.step(buttons, Vec::new());
         }
     }
 
-    fn wait(&mut self, ticks: u32) {
+    pub(crate) fn wait(&mut self, ticks: u32) {
         self.hold(Buttons::empty(), ticks);
     }
 
-    fn order(&mut self, command: Command) {
+    pub(crate) fn order(&mut self, command: Command) {
         self.step(Buttons::empty(), vec![command]);
     }
 
-    fn until(&mut self, buttons: Buttons, done: impl Fn(&Course) -> bool) {
+    pub(crate) fn until(&mut self, buttons: Buttons, done: impl Fn(&Course) -> bool) {
         for _ in 0..PATIENCE {
             if done(&self.course) {
                 return;
@@ -61,7 +61,7 @@ impl Pupil {
         );
     }
 
-    fn walk_to(&mut self, x: i32) {
+    pub(crate) fn walk_to(&mut self, x: i32) {
         let right = self.x() < x;
         let buttons = if right { Buttons::RIGHT } else { Buttons::LEFT };
         self.until(buttons, |course| {
@@ -70,7 +70,7 @@ impl Pupil {
         });
     }
 
-    fn aim(&mut self, degrees: i32) {
+    pub(crate) fn aim(&mut self, degrees: i32) {
         let buttons = if self.course.pupil().aim_degrees < degrees {
             Buttons::UP
         } else {
@@ -79,33 +79,33 @@ impl Pupil {
         self.until(buttons, |course| course.pupil().aim_degrees == degrees);
     }
 
-    fn fire(&mut self) {
+    pub(crate) fn fire(&mut self) {
         self.hold(Buttons::FIRE, 1);
         self.wait(1);
     }
 
-    fn shoot(&mut self, degrees: i32) {
+    pub(crate) fn shoot(&mut self, degrees: i32) {
         self.aim(degrees);
         self.fire();
     }
 
-    fn throw(&mut self, degrees: i32, power: u32) {
+    pub(crate) fn throw(&mut self, degrees: i32, power: u32) {
         self.aim(degrees);
         self.hold(Buttons::FIRE, power);
         self.wait(1);
     }
 
-    fn fused(&mut self, seconds: u8, degrees: i32, power: u32) {
+    pub(crate) fn fused(&mut self, seconds: u8, degrees: i32, power: u32) {
         self.order(Command::SetFuse(seconds));
         self.throw(degrees, power);
     }
 
-    fn mark_first_target(&mut self) {
+    pub(crate) fn mark_first_target(&mut self) {
         let target: IVec2 = self.course.game().units()[1].center();
         self.order(Command::SetTarget(target));
     }
 
-    fn next_turn(&mut self) {
+    pub(crate) fn next_turn(&mut self) {
         self.until(Buttons::empty(), |course| {
             course.game().phase() != Phase::Action
         });
@@ -114,11 +114,11 @@ impl Pupil {
         });
     }
 
-    fn retreat(&mut self, buttons: Buttons) {
+    pub(crate) fn retreat(&mut self, buttons: Buttons) {
         self.until(buttons, |course| course.game().phase() != Phase::Retreat);
     }
 
-    fn leap_away(&mut self) {
+    pub(crate) fn leap_away(&mut self) {
         for tick in 0..PATIENCE {
             if self.course.game().phase() != Phase::Retreat {
                 return;
@@ -132,22 +132,22 @@ impl Pupil {
         }
     }
 
-    fn reach_the_wait(&mut self) {
+    pub(crate) fn reach_the_wait(&mut self) {
         self.until(Buttons::empty(), |course| course.step() >= 1);
     }
 
-    fn wins(&mut self) {
+    pub(crate) fn wins(&mut self) {
         self.until(Buttons::empty(), |course| course.outcome().is_some());
         assert_eq!(self.course.outcome(), Some(Outcome::Won));
     }
 
-    fn is_not_won(&mut self) {
+    pub(crate) fn is_not_won(&mut self) {
         self.wait(900);
         assert_ne!(self.course.outcome(), Some(Outcome::Won));
     }
 }
 
-fn fits_the_frame(weapons: &[WeaponKind]) {
+pub(crate) fn fits_the_frame(weapons: &[WeaponKind]) {
     for &weapon in weapons {
         for level in [Level::Medium, Level::Hard] {
             let course = Course::new(Subject::Weapon(weapon), level);

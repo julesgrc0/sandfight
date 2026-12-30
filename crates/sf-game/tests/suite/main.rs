@@ -42,6 +42,7 @@ mod time_split;
 mod trajectory;
 mod tutorial;
 mod tutorial_levels;
+mod tutorial_levels_support;
 mod tutorial_vehicles;
 mod twin_islands;
 mod unit;
