@@ -81,6 +81,7 @@ use crate::online::{
     paste_invitation, paste_offered,
 };
 use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
+use crate::page_scroll::{PageFrame, PageScroll};
 use crate::particles::{DUST_COLORS, FLAME_COLORS};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::platform::{self, IS_MOBILE};
@@ -122,7 +123,7 @@ use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overl
 use crate::timestep::Timestep;
 use crate::touch::{PadControl, PadPart, pad_parts};
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_beacons, draw_pad};
-use crate::tutorial_layout::TutorialTab;
+use crate::tutorial_layout::Entry;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, JoinFormAction, JoinFormView,
     LobbyView, MarkView, MenuButton, ResultCard, SettingsAction, SettingsView, SetupView,
@@ -248,10 +249,9 @@ struct MapPicture {
 }
 
 pub struct App {
-    tutorial_tab: Option<TutorialTab>,
-    tutorial_picker: Option<sf_game::tutorial::Subject>,
-    tutorial_refocus: Option<usize>,
-    tutorial_opener: usize,
+    tutorial_scroll: PageScroll,
+    tutorial_target: Option<Entry>,
+    tutorial_focus: usize,
     lesson: Option<Box<lesson::LessonRun>>,
     stats: FrameStats,
     screen: Screen,
@@ -389,10 +389,9 @@ impl App {
             &source.catalog(),
         );
         let app = Self {
-            tutorial_tab: None,
-            tutorial_picker: None,
-            tutorial_refocus: None,
-            tutorial_opener: 0,
+            tutorial_scroll: PageScroll::default(),
+            tutorial_target: None,
+            tutorial_focus: 0,
             lesson: None,
             stats: FrameStats::new(),
             screen: Screen::Menu,

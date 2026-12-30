@@ -1,4 +1,4 @@
-use super::{PLAIN, area, guide, lava, rock, spot, step, target};
+use super::{PLAIN, area, guide, lava, rock, seconds, spot, step, target};
 use crate::tutorial::level::Subject;
 use crate::tutorial::mission::{Goal, Mission, Signal, Step, Tip};
 use crate::vehicle::VehicleKind;
@@ -37,6 +37,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
             Mission {
                 steps: &[board(), step("Détruire la cible", Goal::Destroy, SHELL)],
                 others: &[target(356, 0, 15)],
+                par: seconds(15),
                 ..TANK
             },
             Mission {
@@ -52,6 +53,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
                 others: &[target(376, 0, 15), target(396, 0, 15)],
                 blocks: &[rock(290, 126, 295, 129)],
                 landmark: area(290, 126, 295, 129),
+                par: seconds(15),
                 ..TANK
             },
             Mission {
@@ -62,6 +64,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
                 wind: -5,
                 turns: Some(3),
                 unhurt: true,
+                par: seconds(15),
                 ..TANK
             },
         ],
@@ -81,6 +84,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
                 others: &[guide(390, 0)],
                 blocks: &[rock(300, 130, 336, 140), lava(304, 130, 332, 136)],
                 landmark: area(304, 130, 332, 136),
+                par: seconds(15),
                 ..HELICOPTER
             },
             Mission {
@@ -96,6 +100,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
                 others: &[target(376, 0, 15)],
                 blocks: &[rock(308, 48, 320, 72), rock(308, 108, 320, 129)],
                 landmark: area(308, 48, 320, 129),
+                par: seconds(15),
                 ..HELICOPTER
             },
             Mission {
@@ -113,6 +118,7 @@ pub(super) static VEHICLES: [(Subject, [Mission; 3]); 2] = [
                 blocks: &[rock(304, 80, 316, 129)],
                 landmark: area(304, 80, 316, 129),
                 turns: Some(1),
+                par: seconds(15),
                 ..HELICOPTER
             },
         ],
