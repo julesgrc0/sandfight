@@ -5,15 +5,16 @@ use crate::interp::Motion;
 use crate::particles::{DUST_COLORS, FLAME_COLORS, Grain, Particles};
 use crate::reactions::surroundings;
 use crate::shot_fx::{ENERGY_COLORS, SMOKE_COLORS, scaled, unit_muzzle};
-use crate::staging::{Cue, Wave};
-use sf_assets::Rgba;
+use crate::skins::player_color;
+use crate::staging::{Cue, LEAP_FRAMES, Wave};
+use sf_assets::{NEUTRAL_TEAM, Rgba, Team};
 use sf_core::IRect;
 use sf_game::tuning::GRAPPLE_RANGE;
 use sf_game::{Game, GameEvent, Unit, WeaponKind, rope_center};
 use sf_sim::World;
 
 const SAND: [Rgba; 2] = [Rgba::hex(0xd9b46c), Rgba::hex(0xb38a4a)];
-const WATER: [Rgba; 2] = [Rgba::hex(0x3fa0e0), Rgba::hex(0x7fd0e8)];
+pub(super) const WATER: [Rgba; 2] = [Rgba::hex(0x3fa0e0), Rgba::hex(0x7fd0e8)];
 const ACID: [Rgba; 1] = [Rgba::hex(0x78c832)];
 const ACID_FUMES: [Rgba; 1] = [Rgba::hex(0xb4e08c)];
 const GOLD: [Rgba; 2] = [Rgba::hex(0xffd23f), Rgba::hex(0xfff0a0)];
@@ -31,15 +32,35 @@ const FRAGMENT_TINT: Rgba = Rgba::hex(0xfffaf0);
 const WALL_COLUMNS_PER_PAIR: i32 = 3;
 const WALL_SHAKE: f32 = 2.0;
 const LANDING_PALETTE_RADIUS: i32 = 2;
+const HULL_DARK: Rgba = Rgba::hex(0x4a4a52);
+const HULL_METAL: Rgba = Rgba::hex(0x82808a);
+const WRECK_DEBRIS: usize = 14;
+const WRECK_SMOKE_FRAMES: u32 = 150;
+const RUIN_SMOKE_FRAMES: u32 = 90;
+const FLARE: Fling = Fling {
+    across: (-25.0, 25.0),
+    rise: (-70.0, -30.0),
+    life: (0.25, 0.55),
+    weight: -0.05,
+    drag: 2.0,
+    size: 2,
+};
 
 #[derive(Clone, Copy)]
-struct Fling {
-    across: (f32, f32),
-    rise: (f32, f32),
-    life: (f32, f32),
-    weight: f32,
-    drag: f32,
-    size: u8,
+pub(super) struct Fling {
+    pub(super) across: (f32, f32),
+    pub(super) rise: (f32, f32),
+    pub(super) life: (f32, f32),
+    pub(super) weight: f32,
+    pub(super) drag: f32,
+    pub(super) size: u8,
+}
+
+pub(super) struct Stage<'a> {
+    pub(super) game: &'a Game,
+    pub(super) motion: &'a Motion,
+    pub(super) teams: &'a [Team],
+    pub(super) graphics: GraphicsSettings,
 }
 
 const PLUME: Fling = Fling {
@@ -50,7 +71,7 @@ const PLUME: Fling = Fling {
     drag: 0.0,
     size: 1,
 };
-const DROPS: Fling = Fling {
+pub(super) const DROPS: Fling = Fling {
     across: (-12.0, 12.0),
     rise: (-60.0, -30.0),
     life: (0.4, 0.8),
@@ -58,7 +79,7 @@ const DROPS: Fling = Fling {
     drag: 0.0,
     size: 1,
 };
-const FUMES: Fling = Fling {
+pub(super) const FUMES: Fling = Fling {
     across: (-10.0, 10.0),
     rise: (-24.0, -10.0),
     life: (0.6, 1.4),
@@ -75,7 +96,7 @@ const MOTES: Fling = Fling {
     drag: 1.0,
     size: 1,
 };
-const PUFF: Fling = Fling {
+pub(super) const PUFF: Fling = Fling {
     across: (-18.0, 18.0),
     rise: (-22.0, -6.0),
     life: (0.25, 0.5),
@@ -101,7 +122,7 @@ const SPARKLE: Fling = Fling {
     size: 1,
 };
 
-fn fling(
+pub(super) fn fling(
     particles: &mut Particles,
     (x, y): (f32, f32),
     normal: usize,
@@ -126,7 +147,7 @@ fn fling(
     }
 }
 
-fn point(x: i32, y: i32) -> (f32, f32) {
+pub(super) fn point(x: i32, y: i32) -> (f32, f32) {
     (x as f32 + 0.5, y as f32 + 0.5)
 }
 
@@ -186,17 +207,79 @@ fn unit_of(game: &Game, id: u8) -> Option<&Unit> {
     game.units().get(usize::from(id))
 }
 
+pub(super) fn ground_tints(world: &World, at: (i32, i32)) -> Vec<Rgba> {
+    let tints = terrain_palette(world, at, LANDING_PALETTE_RADIUS);
+    if tints.is_empty() {
+        DUST_COLORS.to_vec()
+    } else {
+        tints
+    }
+}
+
+fn wreck(
+    particles: &mut Particles,
+    effects: &mut Effects,
+    stage: &Stage,
+    vehicle: u8,
+    at: (i32, i32),
+) {
+    let graphics = stage.graphics;
+    let paint = stage
+        .motion
+        .previous_vehicle(vehicle)
+        .and_then(|hull| hull.driver)
+        .and_then(|driver| stage.game.units().get(usize::from(driver)))
+        .map_or(NEUTRAL_TEAM.light, |unit| {
+            player_color(stage.teams, unit.player)
+        });
+    let tints = [paint, HULL_DARK, HULL_METAL];
+    let middle = point(at.0, at.1);
+    fling(
+        particles,
+        middle,
+        WRECK_DEBRIS,
+        &tints,
+        CHIPS,
+        graphics.particles,
+    );
+    fling(
+        particles,
+        middle,
+        10,
+        &FLAME_COLORS,
+        FLARE,
+        graphics.particles,
+    );
+    if graphics.animations {
+        effects.staging_mut().cue(Cue::Smoke {
+            at,
+            frames: WRECK_SMOKE_FRAMES,
+        });
+    }
+}
+
+fn board(effects: &mut Effects, motion: &Motion, unit: u8, vehicle: u8) {
+    let Some((left, top)) = motion.previous_unit(unit) else {
+        return;
+    };
+    let staging = effects.staging_mut();
+    staging.cue(Cue::Leap {
+        unit,
+        vehicle,
+        left: left.floor() as i32,
+        top: top.floor() as i32,
+    });
+    staging.cue(Cue::Spring {
+        vehicle,
+        delay: LEAP_FRAMES,
+    });
+}
+
 fn land(particles: &mut Particles, world: &World, rect: IRect, level: ParticleLevel) {
     if surroundings(world, rect).in_water {
         return;
     }
-    let center = ((rect.min_x + rect.max_x + 1) / 2, rect.max_y + 1);
-    let tints = terrain_palette(world, center, LANDING_PALETTE_RADIUS);
-    let tints = if tints.is_empty() {
-        DUST_COLORS.to_vec()
-    } else {
-        tints
-    };
+    let tints = ground_tints(world, ((rect.min_x + rect.max_x + 1) / 2, rect.max_y + 1));
     let ground = rect.max_y as f32 + 0.5;
     for (column, side) in [(rect.min_x, -1.0), (rect.max_x + 1, 1.0)] {
         let skid = Fling {
@@ -252,11 +335,15 @@ fn wave(effects: &mut Effects, at: (i32, i32), reach: f32, tint: Rgba, delay: u3
 pub(super) fn show(
     particles: &mut Particles,
     effects: &mut Effects,
-    game: &Game,
-    motion: &Motion,
-    graphics: GraphicsSettings,
+    stage: &Stage,
     event: &GameEvent,
 ) {
+    let Stage {
+        game,
+        motion,
+        graphics,
+        ..
+    } = *stage;
     let level = graphics.particles;
     let moving = graphics.animations;
     match *event {
@@ -359,6 +446,30 @@ pub(super) fn show(
         GameEvent::BuildingPlaced { id, .. } if moving => {
             effects.staging_mut().cue(Cue::Unfolding { building: id });
         }
+        GameEvent::VehicleEntered { vehicle, unit } if moving => {
+            board(effects, motion, unit, vehicle);
+        }
+        GameEvent::VehicleLeft { vehicle, unit } => {
+            if let Some(left) = unit_of(game, unit) {
+                fling(particles, feet(left), 4, &DUST_COLORS, PUFF, level);
+            }
+            if moving {
+                effects.staging_mut().cue(Cue::Spring { vehicle, delay: 0 });
+            }
+        }
+        GameEvent::VehicleDestroyed { vehicle, x, y } => {
+            wreck(particles, effects, stage, vehicle, (x, y));
+        }
+        GameEvent::BuildingDestroyed { x, y, .. } => {
+            let tints = [HULL_DARK, HULL_METAL];
+            fling(particles, point(x, y), 8, &tints, CHIPS, level);
+            if moving {
+                effects.staging_mut().cue(Cue::Smoke {
+                    at: (x, y),
+                    frames: RUIN_SMOKE_FRAMES,
+                });
+            }
+        }
         GameEvent::CratePicked { unit, .. } => {
             if let Some(picker) = game.units().get(usize::from(unit)) {
                 let center = picker.center();
@@ -385,14 +496,13 @@ mod tests {
             ..GraphicsSettings::default()
         };
         let motion = Motion::new();
-        show(
-            &mut particles,
-            &mut effects,
-            &game,
-            &motion,
+        let stage = Stage {
+            game: &game,
+            motion: &motion,
+            teams: &[],
             graphics,
-            event,
-        );
+        };
+        show(&mut particles, &mut effects, &stage, event);
         (particles, effects)
     }
 
@@ -500,14 +610,13 @@ mod tests {
                 particles: level,
                 ..GraphicsSettings::default()
             };
-            show(
-                &mut particles,
-                &mut effects,
-                &game,
-                &motion,
+            let stage = Stage {
+                game: &game,
+                motion: &motion,
+                teams: &[],
                 graphics,
-                &event,
-            );
+            };
+            show(&mut particles, &mut effects, &stage, &event);
             assert_eq!(particles.len(), grains);
             assert!(matches!(
                 effects.staging().cues().next(),
@@ -527,6 +636,50 @@ mod tests {
             let still = shown(&event, ParticleLevel::Normal, false).1;
             assert_eq!(still.staging().cues().count(), 0, "{event:?}");
         }
+    }
+
+    #[test]
+    fn a_wreck_scatters_debris_and_flames_then_smokes() {
+        let wreck = GameEvent::VehicleDestroyed {
+            vehicle: 0,
+            x: 40,
+            y: 40,
+        };
+        assert_eq!(grains(wreck.clone()), 24);
+        let ruin = GameEvent::BuildingDestroyed {
+            x: 40,
+            y: 40,
+            kind: sf_game::BuildingKind::Turret,
+        };
+        assert_eq!(grains(ruin.clone()), 8);
+        for (event, frames) in [(wreck, 150), (ruin, 90)] {
+            let effects = shown(&event, ParticleLevel::Normal, true).1;
+            assert_eq!(
+                effects.staging().cues().next(),
+                Some((
+                    Cue::Smoke {
+                        at: (40, 40),
+                        frames,
+                    },
+                    0.0
+                ))
+            );
+        }
+    }
+
+    #[test]
+    fn getting_in_leaps_and_getting_out_kicks_dust() {
+        let left = GameEvent::VehicleLeft {
+            vehicle: 0,
+            unit: 0,
+        };
+        assert_eq!(grains(left), 4);
+        let game = game_in_action();
+        let mut motion = Motion::new();
+        motion.capture(&game);
+        let mut effects = Effects::new();
+        board(&mut effects, &motion, 0, 3);
+        assert_eq!(effects.staging().cues().count(), 2);
     }
 
     #[test]

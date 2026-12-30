@@ -1,5 +1,5 @@
 use super::*;
-use crate::staging::{Cue, Staging, cast_reach, departure_column};
+use crate::staging::{Cue, Staging, cast_reach, departure_column, leap};
 
 const SILHOUETTE_ALPHA: f32 = 0.8;
 
@@ -41,6 +41,59 @@ impl BattleView {
                 veil: &[],
             };
             self.draw_unit(d, SpriteId::UnitIdle, gone.player, &placement, &look);
+        }
+    }
+
+    pub(super) fn draw_leaps(
+        &self,
+        d: &mut impl RaylibDraw,
+        frame: &WorldFrame,
+        to_screen: &impl Fn((i32, i32)) -> (i32, i32),
+    ) {
+        let zoom = frame.camera.zoom;
+        for (cue, progress) in frame.effects.staging().cues() {
+            let Cue::Leap {
+                unit,
+                vehicle,
+                left,
+                top,
+            } = cue
+            else {
+                continue;
+            };
+            let game = frame.game;
+            let seat = game.vehicles().iter().find(|other| other.id == vehicle);
+            let Some((leaper, seat)) = game.units().get(usize::from(unit)).zip(seat) else {
+                continue;
+            };
+            let hop = leap(progress);
+            let from = (
+                (left + (UNIT_WIDTH + 1) / 2) as f32,
+                (top + UNIT_HEIGHT) as f32,
+            );
+            let roof = (seat.center().x as f32, seat.rect().min_y as f32);
+            let foot = (
+                from.0 + (roof.0 - from.0) * hop.share,
+                from.1 + (roof.1 - from.1) * hop.share - hop.lift,
+            );
+            let (width, height) = self.sprite_size(SpriteId::UnitFall);
+            let corner = screen_point(
+                (foot.0 - width as f32 / 2.0, foot.1 - height as f32),
+                zoom,
+                to_screen,
+            );
+            let placement = Placement {
+                team: self.team_index(leaper.player),
+                frame: 0,
+                at: (corner.x.round() as i32, corner.y.round() as i32),
+                zoom,
+                mirrored: roof.0 < from.0,
+            };
+            let look = UnitLook {
+                tint: color(faded(Rgba::hex(0xffffff), hop.alpha)),
+                veil: &[],
+            };
+            self.draw_unit(d, SpriteId::UnitFall, leaper.player, &placement, &look);
         }
     }
 

@@ -407,6 +407,7 @@ impl BattleView {
                 rest,
                 frame.effects.recoil_of(vehicle.id),
             );
+            rig.pivot.y += frame.effects.staging().sinking(vehicle.id) * zoom;
             let origin = (level.0, level.1 + (rest.sink * zoom).round() as i32);
             let idling = idle_engine(vehicle);
             let running = idling && vehicle.kind == VehicleKind::Tank;

@@ -39,10 +39,35 @@ impl Wave {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cue {
-    Departed { unit: u8, left: i32, top: i32 },
-    Split { owner: u8 },
-    Cast { from: (f32, f32), to: (f32, f32) },
-    Unfolding { building: u8 },
+    Departed {
+        unit: u8,
+        left: i32,
+        top: i32,
+    },
+    Split {
+        owner: u8,
+    },
+    Cast {
+        from: (f32, f32),
+        to: (f32, f32),
+    },
+    Unfolding {
+        building: u8,
+    },
+    Leap {
+        unit: u8,
+        vehicle: u8,
+        left: i32,
+        top: i32,
+    },
+    Spring {
+        vehicle: u8,
+        delay: u32,
+    },
+    Smoke {
+        at: (i32, i32),
+        frames: u32,
+    },
 }
 
 impl Cue {
@@ -52,6 +77,9 @@ impl Cue {
             Cue::Split { .. } => SPLIT_FRAMES,
             Cue::Cast { .. } => CAST_FRAMES,
             Cue::Unfolding { .. } => UNFOLD_FRAMES,
+            Cue::Leap { .. } => LEAP_FRAMES,
+            Cue::Spring { delay, .. } => delay + SPRING_FRAMES,
+            Cue::Smoke { frames, .. } => *frames,
         }
     }
 }
@@ -64,6 +92,40 @@ const DEPARTURE_WIDTH: (f32, f32) = (UNIT_WIDTH as f32, 1.0);
 const DEPARTURE_HEIGHT: f32 = 24.0;
 const UNFOLD_FROM: f32 = 0.3;
 const UNFOLD_OVERSHOOT: f32 = 1.2;
+pub const LEAP_FRAMES: u32 = 10;
+const SPRING_FRAMES: u32 = 10;
+const SPRING_CELLS: f32 = 1.0;
+const LEAP_ARC_CELLS: f32 = 6.0;
+const LEAP_FADE_FRAMES: f32 = 3.0;
+const PUFF_FRAMES: u32 = 6;
+const PUFF_BACKLOG: usize = 32;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hop {
+    pub share: f32,
+    pub lift: f32,
+    pub alpha: f32,
+}
+
+pub fn leap(progress: f32) -> Hop {
+    let share = progress.clamp(0.0, 1.0);
+    let left = (1.0 - share) * LEAP_FRAMES as f32;
+    Hop {
+        share,
+        lift: 4.0 * LEAP_ARC_CELLS * share * (1.0 - share),
+        alpha: (left / LEAP_FADE_FRAMES).min(1.0),
+    }
+}
+
+pub fn spring_sink(progress: f32, delay: u32) -> f32 {
+    let frames = progress.clamp(0.0, 1.0) * (delay + SPRING_FRAMES) as f32;
+    let share = ((frames - delay as f32) / SPRING_FRAMES as f32).max(0.0);
+    SPRING_CELLS * (std::f32::consts::PI * share).sin().max(0.0)
+}
+
+fn puffs_by(age: f32) -> u32 {
+    (age / (PUFF_FRAMES as f32 * FRAME_SECONDS)).floor() as u32
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Column {
@@ -100,6 +162,7 @@ pub fn unfold_height(progress: f32) -> f32 {
 pub struct Staging {
     waves: Vec<(Wave, f32)>,
     cues: Vec<(Cue, f32)>,
+    puffs: Vec<(i32, i32)>,
 }
 
 impl Staging {
@@ -135,9 +198,32 @@ impl Staging {
             .find_map(|(cue, progress)| (cue == Cue::Unfolding { building }).then_some(progress))
     }
 
+    pub fn sinking(&self, id: u8) -> f32 {
+        self.cues()
+            .filter_map(|(cue, progress)| match cue {
+                Cue::Spring { vehicle, delay } if vehicle == id => {
+                    Some(spring_sink(progress, delay))
+                }
+                _ => None,
+            })
+            .fold(0.0, f32::max)
+    }
+
+    pub fn take_puffs(&mut self) -> Vec<(i32, i32)> {
+        std::mem::take(&mut self.puffs)
+    }
+
     pub fn advance(&mut self, dt: f32) {
-        for (_, age) in &mut self.cues {
+        for (cue, age) in &mut self.cues {
+            let before = *age;
             *age += dt;
+            if let Cue::Smoke { at, frames } = *cue {
+                let end = frames as f32 * FRAME_SECONDS;
+                let due = puffs_by(age.min(end)) - puffs_by(before.min(end));
+                let room = PUFF_BACKLOG.saturating_sub(self.puffs.len());
+                self.puffs
+                    .extend(std::iter::repeat_n(at, room.min(due as usize)));
+            }
         }
         self.cues
             .retain(|&(cue, age)| progress(age, cue.frames()) < 1.0);
@@ -218,6 +304,39 @@ mod tests {
         assert!(staging.splitting(1).is_some());
         staging.advance(2.0 * FRAME_SECONDS);
         assert_eq!(staging.splitting(1), None);
+    }
+
+    #[test]
+    fn a_leap_arcs_and_fades_at_the_end() {
+        assert_eq!((leap(0.0).lift, leap(0.0).alpha), (0.0, 1.0));
+        assert_eq!((leap(0.5).lift, leap(0.5).alpha), (6.0, 1.0));
+        assert_eq!((leap(1.0).share, leap(1.0).alpha), (1.0, 0.0));
+        assert!(leap(0.8).alpha < 1.0);
+    }
+
+    #[test]
+    fn a_hull_sinks_one_cell_after_its_delay_and_comes_back() {
+        assert_eq!(spring_sink(0.0, 0), 0.0);
+        assert!((spring_sink(0.5, 0) - 1.0).abs() < 1e-5);
+        assert!(spring_sink(1.0, 0).abs() < 1e-5);
+        assert_eq!(spring_sink(0.4, 10), 0.0);
+        assert!((spring_sink(0.75, 10) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_wreck_smokes_for_its_duration_then_stops() {
+        let mut staging = Staging::default();
+        staging.cue(Cue::Smoke {
+            at: (3, 4),
+            frames: 150,
+        });
+        let mut puffs = 0;
+        for _ in 0..200 {
+            staging.advance(FRAME_SECONDS);
+            puffs += staging.take_puffs().len();
+        }
+        assert!((24..=25).contains(&puffs), "{puffs}");
+        assert_eq!(staging.cues().count(), 0);
     }
 
     #[test]

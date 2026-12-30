@@ -1,3 +1,4 @@
+use super::engine_fx;
 use super::*;
 
 pub(super) struct TickResult {
@@ -58,6 +59,16 @@ impl App {
             sim_seconds += self.rl.get_time() - started;
             let game = source.game()?;
             run.motion.settle(game);
+            if game.tick() != tick_before {
+                engine_fx::after_tick(
+                    game,
+                    &run.motion,
+                    &mut run.particles,
+                    &mut run.effects,
+                    &mut run.ripples,
+                    graphics,
+                );
+            }
             if let Some(probe) = self.probe.as_mut() {
                 probe.observe_tick(game.tick(), || game.world().checksum());
             }
@@ -98,6 +109,7 @@ impl App {
                 game: source.game()?,
                 events,
                 motion: &run.motion,
+                teams: &run.teams,
                 tick,
                 round,
                 shelled,

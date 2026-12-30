@@ -1,4 +1,4 @@
-use sf_game::{Game, Projectile, Unit, Vehicle, WeaponKind};
+use sf_game::{Game, Projectile, Unit, Vehicle, VehicleMotion, WeaponKind};
 
 pub const TELEPORT_CELLS: f32 = 24.0;
 const WALKER_TELEPORT_CELLS: f32 = 8.0;
@@ -36,12 +36,20 @@ struct Flight {
     vel: (f32, f32),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hull {
+    pub id: u8,
+    pub at: (f32, f32),
+    pub motion: VehicleMotion,
+    pub driver: Option<u8>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Motion {
     units: Vec<(f32, f32)>,
     flights: Vec<Flight>,
     walkers: Vec<(f32, f32)>,
-    vehicles: Vec<(u8, (f32, f32))>,
+    vehicles: Vec<Hull>,
 }
 
 fn unit_position(unit: &Unit) -> (f32, f32) {
@@ -87,11 +95,13 @@ impl Motion {
                 .map(|walker| unit_position(&walker.body)),
         );
         self.vehicles.clear();
-        self.vehicles.extend(
-            game.vehicles()
-                .iter()
-                .map(|vehicle| (vehicle.id, vehicle_position(vehicle))),
-        );
+        self.vehicles
+            .extend(game.vehicles().iter().map(|vehicle| Hull {
+                id: vehicle.id,
+                at: vehicle_position(vehicle),
+                motion: vehicle.motion,
+                driver: vehicle.driver,
+            }));
     }
 
     pub fn previous_unit(&self, id: u8) -> Option<(f32, f32)> {
@@ -99,12 +109,14 @@ impl Motion {
     }
 
     pub fn vehicle_lead(&self, vehicle: &Vehicle, alpha: f32) -> (f32, f32) {
-        self.vehicles
-            .iter()
-            .find(|(id, _)| *id == vehicle.id)
-            .map_or((0.0, 0.0), |&(_, previous)| {
-                lead(previous, vehicle_position(vehicle), alpha)
+        self.previous_vehicle(vehicle.id)
+            .map_or((0.0, 0.0), |previous| {
+                lead(previous.at, vehicle_position(vehicle), alpha)
             })
+    }
+
+    pub fn previous_vehicle(&self, id: u8) -> Option<Hull> {
+        self.vehicles.iter().find(|hull| hull.id == id).copied()
     }
 
     pub fn settle(&mut self, game: &Game) {

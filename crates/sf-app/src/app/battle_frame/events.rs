@@ -4,6 +4,7 @@ use crate::cloud::{BULLET_WAKE_RADIUS, Wake};
 use crate::interp::Motion;
 use crate::shot_fx::{Muzzle, ShotFx, muzzle_toward, unit_muzzle, vehicle_muzzle};
 use crate::vehicle_view::{resting_target, shown_muzzle};
+use sf_assets::Team;
 use sf_core::IVec2;
 use sf_game::tuning::{FORT_LIFT, FORT_WIDTH, GIRDER_LENGTH};
 use sf_game::{Building, Load, WeaponKind};
@@ -114,6 +115,7 @@ pub(in crate::app) struct EventMoment<'a> {
     pub(in crate::app) game: &'a Game,
     pub(in crate::app) events: &'a [GameEvent],
     pub(in crate::app) motion: &'a Motion,
+    pub(in crate::app) teams: &'a [Team],
     pub(in crate::app) tick: u64,
     pub(in crate::app) round: u32,
     pub(in crate::app) shelled: bool,
@@ -134,14 +136,13 @@ pub(in crate::app) fn apply_event(
             .particles
             .burst(at, SHELL_FIRE_RADIUS, &FLAME_COLORS, graphics.particles);
     }
-    event_fx::show(
-        sinks.particles,
-        sinks.effects,
+    let stage = event_fx::Stage {
         game,
-        moment.motion,
+        motion: moment.motion,
+        teams: moment.teams,
         graphics,
-        &event,
-    );
+    };
+    event_fx::show(sinks.particles, sinks.effects, &stage, &event);
     match event {
         GameEvent::Drilled { x, y, dx, dy, .. } if graphics.particles != ParticleLevel::None => {
             let away = (-f32::from(dx), -f32::from(dy));
@@ -440,6 +441,7 @@ mod tests {
             game,
             events: &events,
             motion: &Motion::new(),
+            teams: &[],
             tick: game.tick(),
             round: game.round(),
             shelled: false,

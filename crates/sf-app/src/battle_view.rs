@@ -384,6 +384,7 @@ impl BattleView {
         self.draw_rope(d, frame, &to_screen);
         self.draw_warps(d, frame.effects, zoom, &to_screen);
         self.draw_departures(d, frame, &to_screen);
+        self.draw_leaps(d, frame, &to_screen);
         self.draw_casts(d, frame.effects.staging(), zoom, &to_screen);
         scratch.overheads.clear();
         scratch.labels.clear();
