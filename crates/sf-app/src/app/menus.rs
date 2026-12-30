@@ -40,6 +40,10 @@ impl App {
             }
             self.screen = next;
         }
+        if self.screen != Screen::DevBots {
+            self.dev.end_brain_runs();
+            self.trial_stage = None;
+        }
         match self.screen {
             Screen::Menu | Screen::PlayMenu | Screen::OnlineMenu => {
                 self.lesson = None;

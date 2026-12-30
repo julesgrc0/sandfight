@@ -601,3 +601,54 @@ fn a_bot_keeps_the_path_and_the_facts_of_its_turn() {
         assert!(seen.contains(&step), "{step:?}: {seen:?}");
     }
 }
+
+#[test]
+fn a_new_brain_waits_for_the_next_turn_of_the_bot() {
+    let mut graph = shipped_graph();
+    let health = inserted(
+        &mut graph,
+        CodeStep::Assess,
+        test_of(Fact::OwnHealthPercent),
+    );
+    let edited = thinking_with(&graph);
+    let shipped = thinking_with(&shipped_graph());
+    let settings = GameSettings::default();
+    let mut game = Game::new(settings, 2, &flat_map(), SEED);
+    to_phase(&mut game, Phase::Action);
+    let player = game.active_player().expect("a player");
+    let mut bot = Bot::new(player, BotLevel::Fort, SEED).with_brains(shipped.clone());
+    assert!(!bot.follows_turn(&game));
+    for _ in 0..3_000 {
+        if !bot.path().is_empty() {
+            break;
+        }
+        let input = bot.input(&game);
+        game.step(&input);
+    }
+    assert!(bot.follows_turn(&game));
+    bot.set_brains(edited.clone());
+    let turn = game.turns_played();
+    for _ in 0..20_000 {
+        if game.active_player() == Some(player) && game.turns_played() != turn {
+            break;
+        }
+        if game.active_player() == Some(player) {
+            assert!(Arc::ptr_eq(bot.brains(), &shipped));
+            assert!(!bot.path().contains(&health));
+            let input = bot.input(&game);
+            game.step(&input);
+        } else {
+            game.step(&TickInput::default());
+        }
+    }
+    assert!(!bot.follows_turn(&game));
+    for _ in 0..3_000 {
+        if !bot.path().is_empty() && bot.follows_turn(&game) {
+            break;
+        }
+        let input = bot.input(&game);
+        game.step(&input);
+    }
+    assert!(Arc::ptr_eq(bot.brains(), &edited));
+    assert!(bot.path().contains(&health));
+}

@@ -6,6 +6,7 @@ use sf_game::{BrainError, Brains, SourceRef};
 use crate::chat_table;
 use crate::dev::brain_editor::BrainEditor;
 use crate::dev::brain_input::BrainView;
+use crate::dev::brain_trial::BrainTrial;
 use crate::dev::chat_editor::ChatEditor;
 use crate::dev::chat_view::ChatView;
 
@@ -16,6 +17,7 @@ use crate::dev::source_link;
 use crate::dev::sprite_editor::SpriteEditor;
 use crate::dev::sprite_view::SpriteView;
 
+const TRIAL_SEED: u64 = 1;
 const SPRITES_DIR: &str = "data/sprites";
 const BOTS_FILE: &str = "crates/sf-game/data/bots.json";
 
@@ -123,6 +125,7 @@ pub fn save_brains(editor: &mut BrainEditor, assets: &Path) -> Result<(), String
 
 #[derive(Default)]
 pub struct DevSession {
+    pub trial: Option<BrainTrial>,
     pub brains: Option<BrainEditor>,
     pub brain_view: BrainView,
     pub chat: Option<ChatEditor>,
@@ -262,7 +265,22 @@ impl DevSession {
         }
     }
 
+    pub fn toggle_trial(&mut self) {
+        self.trial = match (self.trial.take(), self.brains.as_ref()) {
+            (None, Some(editor)) => editor
+                .brains()
+                .map(|brains| BrainTrial::new(editor.level(), brains, TRIAL_SEED)),
+            _ => None,
+        };
+        self.brain_view.refit();
+    }
+
+    pub fn end_brain_runs(&mut self) {
+        self.trial = None;
+    }
+
     pub fn close(&mut self) {
+        self.end_brain_runs();
         self.brains = None;
         self.chat = None;
         self.editor = None;
@@ -447,6 +465,26 @@ mod tests {
         let root = scratch(name);
         std::fs::create_dir_all(root.join("crates/sf-game/data")).unwrap();
         (root.join("crates/sf-assets"), root.join(BOTS_FILE))
+    }
+
+    #[test]
+    fn the_trial_opens_and_closes_with_the_page() {
+        let (assets, file) = scratch_repository("trial");
+        std::fs::write(&file, Brains::shipped().to_json()).unwrap();
+        let mut session = DevSession::default();
+        session.toggle_trial();
+        assert!(session.trial.is_none());
+        session.open_brains(&assets);
+        session.toggle_trial();
+        assert_eq!(
+            session.trial.as_ref().map(|trial| trial.level()),
+            Some(sf_game::BotLevel::Faible)
+        );
+        session.toggle_trial();
+        assert!(session.trial.is_none());
+        session.toggle_trial();
+        session.close();
+        assert!(session.trial.is_none());
     }
 
     #[test]

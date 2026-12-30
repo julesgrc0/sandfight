@@ -1,16 +1,17 @@
 use raylib::prelude::*;
 use sf_assets::{Icon, Rgba};
-use sf_game::Personality;
+use sf_game::{BotLevel, Personality};
 
 use crate::dev::brain_editor::{BrainEditor, EditorNode};
 use crate::dev::brain_input::{Added, BrainEvent, BrainView, Drag, Tab};
 use crate::dev::brain_layout::{
     Area, BrainLayout, Camera, FONT_UNITS, Link, LinkAspect, Outlet, PANEL_WIDTH, Panels, Point,
     Shape, TextLine, area_of, block_size, block_text, brain_layout, code_badge, faulty_block,
-    link_aspect, pixel_size, row_height, shape,
+    link_aspect, pixel_size, row_height, shape, trial_layout,
 };
 use crate::dev::brain_panel::{Row, Sheet, Width, apply, block_sheet, character_sheet};
 use crate::dev::brain_text;
+use crate::dev::brain_trial::{BrainTrial, Speed, Trace};
 use crate::dev::sprite_view::{FrameContext, bounds, split_row, stepper};
 use crate::gfx::{color, faded};
 use crate::input::FrameInput;
@@ -28,6 +29,8 @@ const HANDLE: f32 = 3.5;
 const EDGE: f32 = 2.0;
 const QUIET_ALPHA: f32 = 0.45;
 const FADED_ALPHA: f32 = 0.18;
+const CURRENT_FRAME: f32 = 7.0;
+const VALUE_SIZE: f32 = 10.0;
 
 pub fn panel_text_width(scale: i32) -> i32 {
     (PANEL_WIDTH - 2 * PANEL_PAD - 2 * BUTTON_PAD) * scale
@@ -117,6 +120,8 @@ impl Canvas<'_> {
         let colors = theme();
         let (tint, thick) = if target {
             (colors.accent, 3.0 * EDGE)
+        } else if aspect == LinkAspect::Trail {
+            (colors.accent, 2.0 * EDGE)
         } else if aspect == LinkAspect::Lit {
             (colors.text, 1.5 * EDGE)
         } else if aspect == LinkAspect::Faded {
@@ -191,6 +196,31 @@ impl Canvas<'_> {
         }
     }
 
+    fn walked(&self, d: &mut impl RaylibDraw, node: &EditorNode, trace: &Trace) {
+        let colors = theme();
+        let kind = shape(node.block);
+        let area = area_of(node);
+        let thick = EDGE * self.scale as f32 / 2.0;
+        if trace.blocks.contains(&node.id) {
+            let corners = self.corners(area, kind);
+            self.outline(d, &corners, 2.0 * thick, colors.accent);
+        }
+        if trace.current == Some(node.id) {
+            let around = Area::around(
+                area.center(),
+                (area.w + 2.0 * CURRENT_FRAME, area.h + 2.0 * CURRENT_FRAME),
+            );
+            let corners = self.corners(around, kind);
+            self.outline(d, &corners, 2.0 * thick, colors.text);
+        }
+        if let Some(&(_, value)) = trace.values.iter().find(|(id, _)| *id == node.id) {
+            let text = brain_text::read_value(value);
+            let size = (VALUE_SIZE * self.unit()).max(FONT_UNITS);
+            let at = self.point((area.x + area.w * 0.68, area.y));
+            self.ui.draw_text_sized(d, &text, at, size, colors.accent);
+        }
+    }
+
     fn line(&self, d: &mut impl RaylibDraw, line: &TextLine) {
         let measured = self.ui.text_width_sized(&line.text, FONT_UNITS);
         let size = pixel_size(line, self.unit(), measured);
@@ -248,6 +278,7 @@ fn draw_diagram(
     view: &mut BrainView,
     editor: &BrainEditor,
     layout: &BrainLayout,
+    trace: &Trace,
     scale: i32,
 ) {
     view.sync(editor);
@@ -266,10 +297,11 @@ fn draw_diagram(
         .map(|(_, id)| id);
     let mut clip = d.begin_scissor_mode(area.x, area.y, area.w, area.h);
     let mut links: Vec<&Link> = view.wiring().links.iter().collect();
-    links.sort_by_key(|link| (link_aspect(link, focus), link.editable));
+    links.sort_by_key(|link| (link_aspect(link, focus, &trace.links), link.editable));
     for link in links {
         let dropping = target == Some((link.from, link.outlet));
-        canvas.link(&mut clip, link, dropping, link_aspect(link, focus));
+        let aspect = link_aspect(link, focus, &trace.links);
+        canvas.link(&mut clip, link, dropping, aspect);
     }
     for node in editor.nodes() {
         let mark = if editor.selected() == Some(node.id) {
@@ -280,6 +312,7 @@ fn draw_diagram(
             None
         };
         canvas.block(&mut clip, node, mark);
+        canvas.walked(&mut clip, node, trace);
     }
     for outlet in &view.wiring().outlets {
         canvas.outlet(&mut clip, outlet);
@@ -419,6 +452,79 @@ fn draw_sheet(
     picked
 }
 
+fn trial_lines(editor: &BrainEditor, trial: &BrainTrial, level: Option<BotLevel>) -> [String; 4] {
+    let player = if trial.is_over() {
+        brain_text::MATCH_OVER.to_string()
+    } else {
+        trial
+            .player()
+            .map(|(player, personality, step)| brain_text::trial_player(player, personality, step))
+            .unwrap_or_default()
+    };
+    let [first, second] = if editor.problem().is_some() {
+        brain_text::STALE_BRAIN.map(str::to_string)
+    } else if level != Some(trial.level()) {
+        [brain_text::follow_hint(trial.level()), String::new()]
+    } else {
+        [String::new(), String::new()]
+    };
+    [
+        brain_text::trial_title(trial.level(), trial.turn()),
+        player,
+        first,
+        second,
+    ]
+}
+
+fn draw_trial(
+    d: &mut impl RaylibDraw,
+    ui: &UiResources,
+    editor: &BrainEditor,
+    trial: &mut BrainTrial,
+    shown: Option<BotLevel>,
+    band: Rect,
+    scale: i32,
+) {
+    let layout = trial_layout(band, scale, ui.text_size(scale));
+    let normal = Emphasis::Normal;
+    let pause = if trial.paused { "Reprendre" } else { "Pause" };
+    if ui.press(d, bounds(&layout.pause), (pause, None), normal, true) {
+        trial.paused = !trial.paused;
+    }
+    if ui.press(
+        d,
+        bounds(&layout.restart),
+        ("Recommencer", None),
+        normal,
+        true,
+    ) {
+        trial.restart(shown.unwrap_or(editor.level()));
+    }
+    for (speed, cell) in Speed::ALL.into_iter().zip(layout.speeds) {
+        let emphasis = if trial.speed == speed {
+            Emphasis::Selected
+        } else {
+            normal
+        };
+        if ui.press(d, bounds(&cell), (speed.label(), None), emphasis, true) {
+            trial.speed = speed;
+        }
+    }
+    if ui.press(
+        d,
+        bounds(&layout.next),
+        ("Tour suivant", None),
+        normal,
+        true,
+    ) {
+        trial.next_turn();
+    }
+    let colors = theme();
+    for (line, cell) in trial_lines(editor, trial, shown).iter().zip(layout.info) {
+        ui.draw_text(d, line, (cell.x, cell.y), scale, colors.text);
+    }
+}
+
 fn draw_top(
     d: &mut impl RaylibDraw,
     ui: &UiResources,
@@ -447,6 +553,15 @@ fn draw_top(
     }
     if ui.press(d, bounds(&layout.redo), ("Rétablir", None), normal, true) {
         view.redo(editor);
+    }
+    let trying = if layout.trial.is_some() {
+        Emphasis::Selected
+    } else {
+        normal
+    };
+    let cell = bounds(&layout.trial_buttons[0]);
+    if ui.press(d, cell, ("Essayer", None), trying, true) {
+        event = Some(BrainEvent::ToggleTrial);
     }
     let save = if editor.is_dirty() {
         Emphasis::Primary
@@ -502,6 +617,7 @@ pub fn frame(
     ui: &mut UiResources,
     view: &mut BrainView,
     editor: &mut BrainEditor,
+    mut trial: Option<&mut BrainTrial>,
     context: &FrameContext,
 ) -> Vec<BrainEvent> {
     let idle = FrameInput::default();
@@ -509,7 +625,11 @@ pub fn frame(
     let scale = context.scale;
     ui.update_text_size(d, scale);
     let text = ui.text_size(scale);
-    let layout = brain_layout(context.screen, scale, text, Panels::default());
+    let panels = Panels {
+        trial: trial.is_some(),
+        duel: false,
+    };
+    let layout = brain_layout(context.screen, scale, text, panels);
     let mut events = Vec::new();
     d.clear_background(color(theme().background));
     if context.locked {
@@ -537,8 +657,14 @@ pub fn frame(
         let fields = character_layout(layout.content, scale, row_height(scale, text)).fields;
         (character_sheet(editor, view.personality, &width), fields)
     };
+    let shown = view.tab.level();
+    let trace = trial
+        .as_deref()
+        .filter(|trial| shown == Some(trial.level()))
+        .map(|trial| trial.trace(editor.nodes()))
+        .unwrap_or_default();
     if level {
-        draw_diagram(d, ui, view, editor, &layout, scale);
+        draw_diagram(d, ui, view, editor, &layout, &trace, scale);
     } else {
         let names = character_layout(layout.content, scale, row_height(scale, text)).names;
         for (personality, cell) in Personality::ALL.into_iter().zip(names) {
@@ -559,6 +685,9 @@ pub fn frame(
         events.push(BrainEvent::OpenSource(source));
     }
     events.extend(draw_top(d, ui, view, editor, &layout, scale));
+    if let Some((trial, band)) = trial.take().zip(layout.trial) {
+        draw_trial(d, ui, editor, trial, shown, band, scale);
+    }
     draw_foot(d, ui, view, editor, &layout, context.status, scale);
     d.gui_unlock();
     events

@@ -30,6 +30,7 @@ const ADJUST_SIZE: (f32, f32) = (156.0, 40.0);
 const TEST_TEXT_WIDTH: f32 = 128.0;
 const ADJUST_TEXT_WIDTH: f32 = 144.0;
 const ICON_UNITS: f32 = 16.0;
+const MAP_SHAPE: (i32, i32) = (416, 216);
 const TOP_WEIGHTS: [i32; 9] = [9, 8, 7, 13, 10, 11, 14, 10, 7];
 
 pub type Point = (f32, f32);
@@ -578,14 +579,76 @@ pub fn wiring(nodes: &[EditorNode]) -> Wiring {
 pub enum LinkAspect {
     Faded,
     Usual,
+    Trail,
     Lit,
 }
 
-pub fn link_aspect(link: &Link, focus: Option<u16>) -> LinkAspect {
-    match focus {
-        None => LinkAspect::Usual,
-        Some(id) if link.from == id || link.to == id => LinkAspect::Lit,
-        Some(_) => LinkAspect::Faded,
+pub fn link_aspect(link: &Link, focus: Option<u16>, trail: &[(u16, usize)]) -> LinkAspect {
+    if focus.is_some_and(|id| link.from == id || link.to == id) {
+        LinkAspect::Lit
+    } else if trail.contains(&(link.from, link.outlet)) {
+        LinkAspect::Trail
+    } else if focus.is_some() {
+        LinkAspect::Faded
+    } else {
+        LinkAspect::Usual
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TrialLayout {
+    pub pause: Rect,
+    pub restart: Rect,
+    pub speeds: [Rect; 3],
+    pub next: Rect,
+    pub view: Rect,
+    pub info: [Rect; 4],
+}
+
+impl TrialLayout {
+    pub fn rects(&self) -> Vec<Rect> {
+        let mut rects = vec![self.pause, self.restart, self.next, self.view];
+        rects.extend(self.speeds);
+        rects.extend(self.info);
+        rects
+    }
+}
+
+pub fn trial_layout(band: Rect, scale: i32, text: i32) -> TrialLayout {
+    let gap = GAP * scale;
+    let row = row_height(scale, text);
+    let line = text + 2 * scale;
+    let cell = |line_index: i32, column: i32, columns: i32| {
+        let width = (band.w - (columns - 1) * gap) / columns;
+        Rect {
+            x: band.x + column * (width + gap),
+            y: band.y + line_index * (row + gap),
+            w: width,
+            h: row,
+        }
+    };
+    let top = band.y + 3 * (row + gap);
+    let room = band.y + band.h - top - gap - 4 * line;
+    let height = (band.w * MAP_SHAPE.1 / MAP_SHAPE.0).min(room);
+    let view = Rect {
+        x: band.x,
+        y: top,
+        w: band.w,
+        h: height,
+    };
+    let info = [0, 1, 2, 3].map(|index| Rect {
+        x: band.x,
+        y: view.y + view.h + gap + index * line,
+        w: band.w,
+        h: line,
+    });
+    TrialLayout {
+        pause: cell(0, 0, 2),
+        restart: cell(0, 1, 2),
+        speeds: [cell(1, 0, 3), cell(1, 1, 3), cell(1, 2, 3)],
+        next: cell(2, 0, 1),
+        view,
+        info,
     }
 }
 
@@ -885,10 +948,64 @@ mod tests {
             points: Vec::new(),
             editable: false,
         };
-        assert_eq!(link_aspect(&link, None), LinkAspect::Usual);
-        assert_eq!(link_aspect(&link, Some(1)), LinkAspect::Lit);
-        assert_eq!(link_aspect(&link, Some(2)), LinkAspect::Lit);
-        assert_eq!(link_aspect(&link, Some(3)), LinkAspect::Faded);
+        assert_eq!(link_aspect(&link, None, &[]), LinkAspect::Usual);
+        assert_eq!(link_aspect(&link, Some(1), &[]), LinkAspect::Lit);
+        assert_eq!(link_aspect(&link, Some(2), &[]), LinkAspect::Lit);
+        assert_eq!(link_aspect(&link, Some(3), &[]), LinkAspect::Faded);
+        assert_eq!(link_aspect(&link, None, &[(1, 0)]), LinkAspect::Trail);
+        assert_eq!(link_aspect(&link, Some(3), &[(1, 0)]), LinkAspect::Trail);
+        assert_eq!(link_aspect(&link, Some(2), &[(1, 0)]), LinkAspect::Lit);
+    }
+
+    #[test]
+    fn the_trial_band_holds_its_controls_and_the_match() {
+        let (width, height) = sf_game::MapSize::Small.dimensions();
+        assert_eq!(MAP_SHAPE, (width, height));
+        let font = Font::load();
+        for screen in SCREENS {
+            for panels in panels().into_iter().filter(|panels| panels.trial) {
+                let scale = ui_scale(screen, false);
+                let band = brain_layout(screen, scale, 11 * scale, panels)
+                    .trial
+                    .unwrap();
+                let layout = trial_layout(band, scale, 11 * scale);
+                let rects = layout.rects();
+                for (index, rect) in rects.iter().enumerate() {
+                    assert!(
+                        rect.x >= band.x
+                            && rect.y >= band.y
+                            && rect.x + rect.w <= band.x + band.w
+                            && rect.y + rect.h <= band.y + band.h,
+                        "{screen:?} {rect:?} {band:?}"
+                    );
+                    for other in &rects[index + 1..] {
+                        assert!(!rect.intersects(other), "{screen:?} {rect:?} {other:?}");
+                    }
+                }
+                assert_eq!(layout.view.h, band.w * 216 / 416, "{screen:?}");
+                for (rect, label) in [
+                    (layout.pause, "Pause"),
+                    (layout.pause, "Reprendre"),
+                    (layout.restart, "Recommencer"),
+                    (layout.next, "Tour suivant"),
+                    (layout.speeds[0], "x1"),
+                    (layout.speeds[1], "x4"),
+                    (layout.speeds[2], "x16"),
+                ] {
+                    assert!(
+                        measure(&font)(label) * scale <= rect.w - 16 * scale,
+                        "{screen:?} {label} {}",
+                        rect.w
+                    );
+                }
+                for text in brain_text::trial_longest_lines() {
+                    assert!(
+                        measure(&font)(&text) * scale <= layout.info[0].w,
+                        "{screen:?} {text}"
+                    );
+                }
+            }
+        }
     }
 
     #[test]

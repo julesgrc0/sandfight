@@ -86,6 +86,7 @@ pub enum BrainEvent {
     Save,
     Back,
     OpenSource(SourceRef),
+    ToggleTrial,
 }
 
 pub struct BrainView {
@@ -180,6 +181,10 @@ impl BrainView {
         *self.cameras[slot].get_or_insert_with(|| {
             Camera::fitting(bounding(&self.wired, &self.wiring), &layout.canvas, scale)
         })
+    }
+
+    pub fn refit(&mut self) {
+        self.cameras = [None; 3];
     }
 
     pub fn show_all(&mut self) {

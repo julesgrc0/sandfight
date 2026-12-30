@@ -131,7 +131,7 @@ pub enum Compare {
 }
 
 impl Compare {
-    fn holds(self, read: i32, value: i32) -> bool {
+    pub fn holds(self, read: i32, value: i32) -> bool {
         match self {
             Compare::Below => read < value,
             Compare::AtLeast => read >= value,

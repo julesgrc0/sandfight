@@ -160,6 +160,7 @@ pub struct Bot {
     pub player: u8,
     pub level: BotLevel,
     brains: Arc<Brains>,
+    next_brains: Option<Arc<Brains>>,
     personality: Personality,
     rng: Rng,
     simulated_ticks: u32,
@@ -403,6 +404,7 @@ impl Bot {
             player,
             level,
             brains: Brains::shipped().clone(),
+            next_brains: None,
             personality: Personality::for_seat(player, seed),
             rng: Rng::new(seed),
             simulated_ticks: 0,
@@ -435,6 +437,20 @@ impl Bot {
     pub fn with_brains(mut self, brains: Arc<Brains>) -> Bot {
         self.brains = brains;
         self
+    }
+
+    pub fn set_brains(&mut self, brains: Arc<Brains>) {
+        self.next_brains = Some(brains);
+    }
+
+    pub fn brains(&self) -> &Arc<Brains> {
+        &self.brains
+    }
+
+    pub fn follows_turn(&self, game: &Game) -> bool {
+        self.log.turns > 0
+            && self.log.round == game.round()
+            && self.log.number == game.turns_played()
     }
 
     fn tuning(&self) -> &Tuning {
@@ -528,6 +544,9 @@ impl Bot {
         }
         let new_turn = new_round || self.log.number != game.turns_played();
         if new_turn {
+            if let Some(brains) = self.next_brains.take() {
+                self.brains = brains;
+            }
             self.observe_results(game);
             self.log.number = game.turns_played();
             self.log.turns += 1;

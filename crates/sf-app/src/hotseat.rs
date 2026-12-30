@@ -5,9 +5,10 @@ use sf_game::launch::LaunchStep;
 use sf_game::mapgen::generate_scene;
 use sf_game::stress::Script;
 use sf_game::{
-    Bot, BuildCanvas, Game, Personality, Phase, TerrainMode, TickInput, ZoneData, assemble_world,
-    bot_zone_data,
+    Bot, Brains, BuildCanvas, Game, Personality, Phase, TerrainMode, TickInput, ZoneData,
+    assemble_world, bot_zone_data,
 };
+use std::sync::Arc;
 
 const TICKS_PER_SECOND: u32 = 60;
 
@@ -276,6 +277,16 @@ impl LocalMatch {
             .get(usize::from(player))
             .and_then(Option::as_ref)
             .map(Bot::personality)
+    }
+
+    pub fn bot(&self, player: u8) -> Option<&Bot> {
+        self.bots.get(usize::from(player)).and_then(Option::as_ref)
+    }
+
+    pub fn set_brains(&mut self, brains: Arc<Brains>) {
+        for bot in self.bots.iter_mut().flatten() {
+            bot.set_brains(brains.clone());
+        }
     }
 
     pub fn active_seat(&self) -> Option<Seat> {

@@ -242,11 +242,14 @@ impl App {
         let seconds = self.rl.get_frame_time();
         let escape = self.escape_pressed;
         let confirming = self.dev.confirm_leave;
+        self.stage_trial(screen, scale, confirming);
+        let animations = self.settings.graphics.animations;
         let (events, choice) = {
             let DevSession {
                 brains,
                 brain_view,
                 status,
+                trial,
                 ..
             } = &mut self.dev;
             let Some(editor) = brains.as_mut() else {
@@ -261,8 +264,17 @@ impl App {
                 locked: confirming,
             };
             let mut d = self.rl.begin_drawing(&self.thread);
-            let mut events =
-                crate::dev::brain_view::frame(&mut d, &mut self.ui, brain_view, editor, &context);
+            let mut events = crate::dev::brain_view::frame(
+                &mut d,
+                &mut self.ui,
+                brain_view,
+                editor,
+                trial.as_mut(),
+                &context,
+            );
+            if let Some((stage, trial)) = self.trial_stage.as_ref().zip(trial.as_ref()) {
+                stage.draw(&mut d, trial, &self.battle, &self.ui, (scale, animations));
+            }
             if escape && !confirming && !brain_view.escape(editor) {
                 events.push(BrainEvent::Back);
             }
@@ -296,6 +308,7 @@ impl App {
                     }
                     BrainEvent::OpenSource(source) => self.dev.open_source(&assets, source),
                     BrainEvent::Back => back = true,
+                    BrainEvent::ToggleTrial => self.dev.toggle_trial(),
                 }
             }
             if back {

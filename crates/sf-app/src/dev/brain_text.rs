@@ -1,8 +1,50 @@
-use sf_game::{CodeStep, Compare, Dial, Fact, Personality, WeaponKind};
+use sf_game::{BotLevel, CodeStep, Compare, Dial, Fact, Personality, WeaponKind};
 
 pub const YES: &str = "oui";
 pub const NO: &str = "non";
 pub const OPEN_SOURCE: &str = "Ouvrir la source";
+
+pub const MATCH_OVER: &str = "Partie terminée";
+pub const STALE_BRAIN: [&str; 2] = ["Diagramme en erreur :", "dernier cerveau valide"];
+
+pub fn trial_title(level: BotLevel, turn: u32) -> String {
+    format!("Essai {level:?} : tour {turn}")
+}
+
+pub fn trial_player(player: u8, personality: Personality, step: CodeStep) -> String {
+    format!(
+        "Joueur {} : {}, {}",
+        player + 1,
+        personality_name(personality),
+        code_name(step)
+    )
+}
+
+pub fn follow_hint(level: BotLevel) -> String {
+    format!("Onglet {level:?} pour suivre")
+}
+
+pub fn read_value(value: i32) -> String {
+    format!("= {value}")
+}
+
+#[cfg(test)]
+pub fn trial_longest_lines() -> Vec<String> {
+    let mut lines = vec![
+        trial_title(BotLevel::Faible, 999),
+        follow_hint(BotLevel::Faible),
+        MATCH_OVER.to_string(),
+    ];
+    lines.extend(STALE_BRAIN.map(str::to_string));
+    for personality in Personality::ALL {
+        lines.extend(
+            CodeStep::ALL
+                .into_iter()
+                .map(|step| trial_player(3, personality, step)),
+        );
+    }
+    lines
+}
 
 pub fn switch_name(on: bool) -> &'static str {
     if on { "Oui" } else { "Non" }

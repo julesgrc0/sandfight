@@ -208,6 +208,7 @@ fn draw_veil(d: &mut impl RaylibDraw, screen: (i32, i32), veil: Color) {
 
 mod battle;
 mod battle_frame;
+mod brain_stage;
 mod dev;
 mod input;
 mod launch;
@@ -300,6 +301,7 @@ pub struct App {
     backdrop: Backdrop,
     source: SpriteSource,
     dev: DevSession,
+    trial_stage: Option<brain_stage::TrialStage>,
     playground: Option<Playground>,
     launch_theme: crate::calendar::Theme,
     ui: UiResources,
@@ -434,6 +436,7 @@ impl App {
             backdrop,
             source,
             dev: DevSession::default(),
+            trial_stage: None,
             playground: None,
             launch_theme,
             probe: None,
