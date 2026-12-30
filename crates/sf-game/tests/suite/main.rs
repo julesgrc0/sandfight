@@ -39,6 +39,7 @@ mod save_reference;
 mod seasons;
 mod settings;
 mod shield;
+mod showcase;
 mod skyline;
 mod specks;
 mod structures;

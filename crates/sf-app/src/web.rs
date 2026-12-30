@@ -3,6 +3,8 @@ use crate::deeplink::link_from_hash;
 use crate::hardware::Hardware;
 use crate::layout::Insets;
 use crate::resize::{ResizeGate, SizedWindow, apply_size, resize_target};
+#[cfg(any(debug_assertions, feature = "profile"))]
+use crate::showcase_scene::SceneState;
 use crate::text_bridge::{NativeField, NativeText, decode_text, encode_fields};
 use crate::touch::{MAX_TOUCH_DOWNS, TouchPoint};
 use raylib::RaylibHandle;
@@ -13,6 +15,8 @@ use std::path::PathBuf;
 unsafe extern "C" {
     fn emscripten_run_script_string(script: *const c_char) -> *const c_char;
     fn emscripten_run_script(script: *const c_char);
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    fn sf_scene_publish(frame: c_int, x: c_int, y: c_int, start: c_int, done: c_int);
     fn sf_location_hash(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_location_search(buffer: *mut u8, capacity: c_int) -> c_int;
     fn sf_storage_get(buffer: *mut u8, capacity: c_int) -> c_int;
@@ -171,6 +175,20 @@ pub fn leave() {
 
 pub fn page_hash() -> String {
     page_string(sf_location_hash)
+}
+
+#[cfg(any(debug_assertions, feature = "profile"))]
+pub fn publish_scene(state: &SceneState, at: (i32, i32)) {
+    let start = state.start.map_or(-1, |frame| frame as c_int);
+    unsafe {
+        sf_scene_publish(
+            state.frame as c_int,
+            at.0,
+            at.1,
+            start,
+            c_int::from(state.done),
+        )
+    };
 }
 
 pub fn page_search() -> String {

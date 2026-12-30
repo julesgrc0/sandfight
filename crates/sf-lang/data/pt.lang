@@ -28,9 +28,6 @@ Levante um muro para subir
 {0} ({1} s)
 {0} ({1} s)
 
-{0} / {1} missions
-{0} / {1} missões
-
 {0} min
 {0} min
 
@@ -267,9 +264,6 @@ Arco-íris
 
 Arme
 Arma
-
-Armes
-Armas
 
 Attends un peu, {rival} !
 Espera só, {rival}!
@@ -658,8 +652,8 @@ falha ao criar o canal WebRTC
 Creuse un cratère
 Abre uma cratera
 
-Creuser
-Cavar
+Maintenir pour creuser
+Segure para cavar
 
 Creuser jusqu'à la grotte
 Cave até a caverna
@@ -787,8 +781,8 @@ Duas ilhas
 Développement
 Desenvolvimento
 
-Diriger la foreuse
-Guie a broca
+Diriger la perceuse
+Guie a furadeira
 
 Dresser le mur
 Erga o muro
@@ -964,8 +958,8 @@ Seta para cima
 Forêt
 Floresta
 
-Foreuse
-Broca
+Perceuse
+Furadeira
 
 Forte
 Alta
@@ -2251,15 +2245,6 @@ Veículos
 Niveau suivant
 Próximo nível
 
-Sans contrainte
-Sem restrições
-
-1 munition
-1 munição
-
-{0} munitions
-{0} munições
-
 Monter à bord
 Embarque
 
@@ -2388,3 +2373,18 @@ Atravesse o fosso com o vento
 
 Détourner la roquette
 Desvie o foguete
+
+Une étoile en {0} ouvre ce niveau
+Uma estrela em {0} abre este nível
+
+Trois étoiles !
+Três estrelas!
+
+{0} étoiles : en {1} tirs
+{0} estrelas: em {1} tiros
+
+{0} étoiles : en 1 tir
+{0} estrelas: em 1 tiro
+
+{0} étoiles : en {1} s
+{0} estrelas: em {1} s

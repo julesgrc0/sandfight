@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 
 const BRAINS_VERSION: u32 = 1;
 const SHIPPED_JSON: &str = include_str!("../data/bots.json");
+const SHIPPED_PACKED: &[u8] = include_bytes!("../data/bots.bin");
 const USUAL_TASTE: i32 = 100;
 const TICK_BUDGETS: RangeInclusive<i64> = 1..=1_000_000;
 const CHOICES: RangeInclusive<i64> = 1..=64;
@@ -255,7 +256,7 @@ impl Brains {
     pub fn shipped() -> &'static Arc<Brains> {
         static SHIPPED: OnceLock<Arc<Brains>> = OnceLock::new();
         SHIPPED.get_or_init(|| {
-            Arc::new(Brains::parse(SHIPPED_JSON).expect("the shipped bots.json is valid"))
+            Arc::new(postcard::from_bytes(SHIPPED_PACKED).expect("the shipped bots.bin is valid"))
         })
     }
 
@@ -265,6 +266,10 @@ impl Brains {
             Brains::deserialize(&document).map_err(|error| faulty_field(&document, error))?;
         brains.check()?;
         Ok(brains)
+    }
+
+    pub fn packed(&self) -> Vec<u8> {
+        postcard::to_allocvec(self).expect("brains serialize to postcard")
     }
 
     pub fn to_json(&self) -> String {

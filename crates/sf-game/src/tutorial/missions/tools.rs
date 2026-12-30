@@ -1,6 +1,6 @@
 use super::{
-    AIM_AND_FIRE, APPROACH, PLAIN, POINT, area, bedrock, guide, hole, lava, levels, rock, spot,
-    step, target,
+    AIM_AND_FIRE, APPROACH, PLAIN, POINT, area, bedrock, guide, hole, lava, levels, rock, seconds,
+    shots, spot, step, target,
 };
 use crate::tutorial::level::Subject;
 use crate::tutorial::mission::{Goal, Mission, Signal, Step, Tip};
@@ -36,6 +36,7 @@ const FIST: Mission = Mission {
     others: &[target(344, 0, 60)],
     relief: LAVA_EDGE,
     blocks: LAVA_PIT,
+    par: shots(1),
     ..PLAIN
 };
 
@@ -48,6 +49,7 @@ const BAT: Mission = Mission {
     others: &[target(344, 0, 60)],
     relief: LAVA_EDGE,
     blocks: LAVA_PIT,
+    par: shots(1),
     ..PLAIN
 };
 
@@ -62,6 +64,7 @@ const DRILL: Mission = Mission {
     start: spot(300, 0),
     others: &[guide(360, 162)],
     blocks: &[hole(330, 158, 376, 174)],
+    par: seconds(15),
     ..PLAIN
 };
 
@@ -84,6 +87,7 @@ const GRAPPLE: Mission = Mission {
         rock(330, 167, 391, 180),
         lava(330, 160, 391, 166),
     ],
+    par: seconds(15),
     ..PLAIN
 };
 
@@ -99,6 +103,7 @@ const TELEPORTER: Mission = Mission {
     others: &[guide(418, 110)],
     relief: &[(340, 130), (385, 80), (440, 80), (470, 130)],
     blocks: &[hole(394, 106, 430, 126)],
+    par: seconds(15),
     ..PLAIN
 };
 
@@ -125,6 +130,7 @@ const TIME_PILL: Mission = Mission {
     ],
     also: Some(WeaponKind::Rocket),
     others: &[target(375, 0, 25)],
+    par: shots(2),
     ..PLAIN
 };
 
@@ -143,6 +149,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 (440, 96),
                 (470, 130),
             ],
+            par: shots(1),
             ..FIST
         },
         Mission {
@@ -159,6 +166,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 rock(352, 167, 416, 180),
                 lava(352, 160, 416, 166),
             ],
+            par: shots(2),
             ..FIST
         },
     ),
@@ -172,6 +180,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 lava(350, 161, 400, 167),
                 rock(336, 114, 339, 131),
             ],
+            par: shots(1),
             ..BAT
         },
         Mission {
@@ -184,6 +193,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 rock(356, 167, 368, 180),
                 lava(356, 160, 368, 166),
             ],
+            par: seconds(15),
             ..BAT
         },
     ),
@@ -198,6 +208,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
             )],
             others: &[guide(360, 168)],
             blocks: &[hole(330, 164, 376, 180), bedrock(318, 148, 400, 151)],
+            par: seconds(15),
             ..DRILL
         },
         Mission {
@@ -215,6 +226,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 rock(354, 142, 412, 158),
                 lava(357, 145, 409, 155),
             ],
+            par: seconds(15),
             ..DRILL
         },
     ),
@@ -236,6 +248,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 rock(330, 167, 429, 180),
                 lava(330, 160, 429, 166),
             ],
+            par: seconds(15),
             ..GRAPPLE
         },
         Mission {
@@ -249,6 +262,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
                 rock(330, 167, 391, 180),
                 lava(330, 160, 391, 166),
             ],
+            par: seconds(15),
             ..GRAPPLE
         },
     ),
@@ -262,6 +276,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
             )],
             others: &[guide(414, 110)],
             blocks: &[hole(406, 110, 420, 122)],
+            par: seconds(15),
             ..TELEPORTER
         },
         Mission {
@@ -281,6 +296,7 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
             ],
             others: &[guide(414, 110), guide(346, 148)],
             blocks: &[hole(406, 110, 420, 122), hole(338, 146, 352, 158)],
+            par: seconds(15),
             ..TELEPORTER
         },
     ),
@@ -290,12 +306,14 @@ pub(super) static TOOLS: [(Subject, [Mission; 3]); 6] = [
             landmark: area(330, 100, 370, 130),
             others: &[target(400, 0, 25)],
             relief: &[(322, 130), (340, 100), (352, 100), (370, 130)],
+            par: shots(2),
             ..TIME_PILL
         },
         Mission {
             ammo: 1,
             wind: 5,
             others: &[target(400, 0, 25)],
+            par: seconds(15),
             ..TIME_PILL
         },
     ),

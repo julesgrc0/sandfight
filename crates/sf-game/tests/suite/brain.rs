@@ -26,6 +26,16 @@ const SEED: u64 = 7;
 const PLAYERS: u8 = 4;
 const TICKS: u32 = 3_000;
 
+const PACKED: &[u8] = include_bytes!("../../data/bots.bin");
+
+#[test]
+fn the_packed_brains_match_the_json() {
+    let parsed = Brains::parse(SHIPPED).expect("shipped bots.json");
+    let stale = "data/bots.bin is stale: run cargo run -p sf-game --example pack_brains";
+    assert_eq!(&parsed, Brains::shipped().as_ref(), "{stale}");
+    assert_eq!(PACKED, parsed.packed().as_slice(), "{stale}");
+}
+
 fn reference() -> Brains {
     Brains::parse(REFERENCE).expect("reference brains")
 }
@@ -93,15 +103,15 @@ fn the_stronger_levels_stop_hiding_tame_whims_and_favour_lava() {
 }
 
 const REFERENCE_CHECKSUMS: [u64; 3] = [
-    10735235851462445497,
-    11650430097057217483,
-    9770295578874563928,
+    3233683554746797117,
+    4804991419180497052,
+    4889554841305175662,
 ];
 
 const SHIPPED_CHECKSUMS: [u64; 3] = [
-    10735235851462445497,
-    4484899142837809814,
-    9770295578874563928,
+    3233683554746797117,
+    17028258576439935571,
+    4889554841305175662,
 ];
 
 fn match_checksums(brains: &Arc<Brains>) -> [u64; 3] {

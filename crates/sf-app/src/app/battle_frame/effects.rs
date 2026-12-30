@@ -74,6 +74,8 @@ impl App {
             0
         };
         run.effects.advance(world_dt);
+        run.effects
+            .settle_vehicles(game, world_dt, graphics.animations);
         let elapsed = run.effects.watch_barrels(game, graphics.animations);
         if graphics.animations {
             smoke_missiles(game, elapsed, &mut run.particles, graphics.particles);

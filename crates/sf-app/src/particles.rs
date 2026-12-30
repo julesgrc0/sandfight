@@ -155,6 +155,10 @@ impl Particles {
         self.grains.clear();
     }
 
+    pub(crate) fn retain_mut(&mut self, keep: impl FnMut(&mut Grain) -> bool) {
+        self.grains.retain_mut(keep);
+    }
+
     pub fn burst(
         &mut self,
         center: (i32, i32),

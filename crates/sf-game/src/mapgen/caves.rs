@@ -105,16 +105,19 @@ impl Coarse {
         let field = Fbm2::new(seed, period, octaves, width + reach, height + reach);
         let columns = width / COARSE_STEP + 2;
         let rows = height / COARSE_STEP + 2;
-        let values = (0..rows)
-            .flat_map(|row| (0..columns).map(move |column| (column, row)))
-            .map(|(column, row)| field.sample(column * COARSE_STEP, row * COARSE_STEP))
-            .collect();
+        let mut values = Vec::with_capacity((columns * rows) as usize);
+        for row in 0..rows {
+            for column in 0..columns {
+                values.push(field.sample(column * COARSE_STEP, row * COARSE_STEP));
+            }
+        }
         Coarse {
             values,
             columns: columns as usize,
         }
     }
 
+    #[inline(always)]
     fn sample(&self, x: i32, y: i32) -> i32 {
         let index = (y / COARSE_STEP) as usize * self.columns + (x / COARSE_STEP) as usize;
         let (right, down) = (x % COARSE_STEP, y % COARSE_STEP);
@@ -255,6 +258,7 @@ fn fill_prefix(prefix: &mut [u32], flags: impl Iterator<Item = bool>) {
     }
 }
 
+#[inline(always)]
 fn window_has_flag(prefix: &[u32], index: usize, length: usize) -> bool {
     prefix[(index + WET_REACH + 1).min(length)] > prefix[index.saturating_sub(WET_REACH)]
 }
@@ -303,7 +307,7 @@ fn gallery_anchors(canvas: &Canvas, terrain: &Terrain) -> Vec<(i32, i32)> {
             let mut size = (0usize, 0i64, 0i64);
             while let Some((cx, cy)) = stack.pop() {
                 size = (size.0 + 1, size.1 + i64::from(cx), size.2 + i64::from(cy));
-                for (nx, ny) in [(cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)] {
+                for &(nx, ny) in [(cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)].iter() {
                     if underground(nx, ny) && labels[index(nx, ny)] == 0 {
                         labels[index(nx, ny)] = label;
                         stack.push((nx, ny));
@@ -838,9 +842,14 @@ fn sunk_below_cover(canvas: &Canvas, terrain: &Terrain, point: (i32, i32)) -> (i
 }
 
 fn is_free_box(canvas: &Canvas, point: (i32, i32)) -> bool {
-    (point.0 - CAVE_BOX_WIDTH / 2..=point.0 + CAVE_BOX_WIDTH / 2).all(|x| {
-        (point.1 - CAVE_BOX_HEIGHT + 1..=point.1).all(|y| canvas.get(x, y) == Material::Empty)
-    })
+    for x in point.0 - CAVE_BOX_WIDTH / 2..=point.0 + CAVE_BOX_WIDTH / 2 {
+        for y in point.1 - CAVE_BOX_HEIGHT + 1..=point.1 {
+            if canvas.get(x, y) != Material::Empty {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 pub(super) fn undo(canvas: &mut Canvas, dug: &Dig) {
@@ -865,7 +874,7 @@ pub(super) fn reaches(canvas: &Canvas, from: (i32, i32), to: (i32, i32)) -> bool
         if (x, y) == to {
             return true;
         }
-        for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+        for &(nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)].iter() {
             if canvas.get(nx, ny) == Material::Empty && !seen[index(nx, ny)] {
                 seen[index(nx, ny)] = true;
                 stack.push((nx, ny));
@@ -1205,7 +1214,7 @@ impl Crumbs {
         while head < cluster.len() {
             let (x, y) = cluster[head];
             head += 1;
-            for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+            for &(nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)].iter() {
                 let Some(next) = canvas.index(nx, ny) else {
                     return Vec::new();
                 };
@@ -1257,7 +1266,7 @@ impl Crumbs {
             if is_firm(canvas.get(x, y)) {
                 continue;
             }
-            for (nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+            for &(nx, ny) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)].iter() {
                 let Some(next) = canvas.index(nx, ny) else {
                     continue;
                 };
@@ -1359,7 +1368,7 @@ pub(super) fn fill_isolated(canvas: &mut Canvas, terrain: &Terrain, walk: &Walk)
             let mut cells = Vec::new();
             while let Some((cx, cy)) = stack.pop() {
                 cells.push((cx, cy));
-                for (nx, ny) in [(cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)] {
+                for &(nx, ny) in [(cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)].iter() {
                     if underground(canvas, nx, ny) && !marked[index(nx, ny)] {
                         marked[index(nx, ny)] = true;
                         stack.push((nx, ny));

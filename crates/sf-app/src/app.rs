@@ -81,6 +81,7 @@ use crate::online::{
     paste_invitation, paste_offered,
 };
 use crate::pad_needs::{PadMoment, PadNeeds, pad_show};
+use crate::page_scroll::{PageFrame, PageScroll};
 use crate::particles::{DUST_COLORS, FLAME_COLORS};
 use crate::particles::{Particles, XorShift, palette_from_rgba};
 use crate::platform::{self, IS_MOBILE};
@@ -122,7 +123,7 @@ use crate::time_view::{TimeOverlay, TimeOverlayView, Transients, draw_time_overl
 use crate::timestep::Timestep;
 use crate::touch::{PadControl, PadPart, pad_parts};
 use crate::touch_view::{BarPresses, PadSpec, PadView, TouchRuntime, draw_beacons, draw_pad};
-use crate::tutorial_layout::TutorialTab;
+use crate::tutorial_layout::Entry;
 use crate::ui::{
     BuildAction, BuildPanelState, ClientLobbyAction, ClientLobbyView, JoinFormAction, JoinFormView,
     LobbyView, MarkView, MenuButton, ResultCard, SettingsAction, SettingsView, SetupView,
@@ -225,11 +226,15 @@ mod recording;
 mod reload;
 mod tutorial_page;
 
+#[cfg(any(debug_assertions, feature = "profile"))]
+use crate::showcase_scene::SceneRequest;
 use battle::{
     announce_anchor, backdrop_color, chat_sender, local_human_turn, player_label,
     starts_second_action, terrain_palette, watching_now,
 };
 use input::{any_key_used, read_input, screen_size, user_has_gestured};
+#[cfg(any(debug_assertions, feature = "profile"))]
+use launch::launch_scene_request;
 use launch::record_setup;
 use launch::{launch_record_plan, launch_stress_requested, launch_timings_requested, timed};
 pub(crate) use match_run::keep_in_view;
@@ -245,10 +250,9 @@ struct MapPicture {
 }
 
 pub struct App {
-    tutorial_tab: Option<TutorialTab>,
-    tutorial_picker: Option<sf_game::tutorial::Subject>,
-    tutorial_refocus: Option<usize>,
-    tutorial_opener: usize,
+    tutorial_scroll: PageScroll,
+    tutorial_target: Option<Entry>,
+    tutorial_focus: usize,
     lesson: Option<Box<lesson::LessonRun>>,
     stats: FrameStats,
     screen: Screen,
@@ -315,6 +319,8 @@ pub struct App {
     probe: Option<BenchProbe>,
     launch_timings: bool,
     stress_pending: bool,
+    #[cfg(any(debug_assertions, feature = "profile"))]
+    scene_pending: Option<SceneRequest>,
     bench_scenery: bool,
     menu_probe: Option<MenuProbe>,
     key_names: KeyNames,
@@ -384,10 +390,9 @@ impl App {
             &source.catalog(),
         );
         let app = Self {
-            tutorial_tab: None,
-            tutorial_picker: None,
-            tutorial_refocus: None,
-            tutorial_opener: 0,
+            tutorial_scroll: PageScroll::default(),
+            tutorial_target: None,
+            tutorial_focus: 0,
             lesson: None,
             stats: FrameStats::new(),
             screen: Screen::Menu,
@@ -454,6 +459,8 @@ impl App {
             probe: None,
             launch_timings: launch_timings_requested(),
             stress_pending: launch_stress_requested(),
+            #[cfg(any(debug_assertions, feature = "profile"))]
+            scene_pending: launch_scene_request(),
             bench_scenery: true,
             menu_probe: None,
             key_names: KeyNames::default(),
@@ -666,6 +673,10 @@ impl App {
         let mut part = sf_profile::phase(Name::Inputs);
         if std::mem::take(&mut self.stress_pending) {
             self.start_stress_match();
+        }
+        #[cfg(any(debug_assertions, feature = "profile"))]
+        if let Some(request) = self.scene_pending.take() {
+            self.start_showcase(request);
         }
         if sf_profile::ENABLED {
             match std::mem::replace(&mut self.record_pending, Ok(None)) {

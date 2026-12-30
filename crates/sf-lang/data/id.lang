@@ -28,9 +28,6 @@ Pasang tembok untuk naik
 {0} ({1} s)
 {0} ({1} dtk)
 
-{0} / {1} missions
-{0} / {1} misi
-
 {0} min
 {0} mnt
 
@@ -266,9 +263,6 @@ Arc-en-ciel
 Pelangi
 
 Arme
-Senjata
-
-Armes
 Senjata
 
 Attends un peu, {rival} !
@@ -658,8 +652,8 @@ gagal membuat kanal WebRTC
 Creuse un cratère
 Membuat kawah
 
-Creuser
-Gali
+Maintenir pour creuser
+Tahan untuk menggali
 
 Creuser jusqu'à la grotte
 Gali sampai ke gua
@@ -787,7 +781,7 @@ Dua pulau
 Développement
 Pengembangan
 
-Diriger la foreuse
+Diriger la perceuse
 Arahkan bor
 
 Dresser le mur
@@ -964,7 +958,7 @@ Panah atas
 Forêt
 Hutan
 
-Foreuse
+Perceuse
 Bor
 
 Forte
@@ -2251,15 +2245,6 @@ Kendaraan
 Niveau suivant
 Level berikutnya
 
-Sans contrainte
-Tanpa batasan
-
-1 munition
-1 amunisi
-
-{0} munitions
-{0} amunisi
-
 Monter à bord
 Naik ke kendaraan
 
@@ -2388,3 +2373,18 @@ Seberangi lubang dengan bantuan angin
 
 Détourner la roquette
 Belokkan roket
+
+Une étoile en {0} ouvre ce niveau
+Satu bintang di {0} membuka level ini
+
+Trois étoiles !
+Tiga bintang!
+
+{0} étoiles : en {1} tirs
+{0} bintang: {1} tembakan
+
+{0} étoiles : en 1 tir
+{0} bintang: 1 tembakan
+
+{0} étoiles : en {1} s
+{0} bintang: {1} d

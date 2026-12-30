@@ -2,7 +2,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
-const DEV_MARKS: [(&str, &str); 11] = [
+const DEV_MARKS: [(&str, &str); 13] = [
     ("Sprites et animations", "crates/sf-app/src/screens.rs"),
     ("Terrain d'essai", "crates/sf-app/src/screens.rs"),
     ("Salon simulé", "crates/sf-app/src/screens.rs"),
@@ -11,6 +11,8 @@ const DEV_MARKS: [(&str, &str); 11] = [
         "Modifications non enregistrées",
         "crates/sf-app/src/dev/sprite_view/mod.rs",
     ),
+    ("vitrine", "crates/sf-app/src/showcase_scene.rs"),
+    ("sandfightScene", "crates/sf-app/js/sf_net.js"),
     ("Cerveaux identiques", "crates/sf-app/src/dev/brain_duel.rs"),
     ("Fête nationale", "crates/sf-app/src/dev/playground.rs"),
     ("simulation.tick", "crates/sf-profile/src/catalogue.rs"),

@@ -119,7 +119,7 @@ fn actions(tip: Tip) -> &'static [Action] {
 fn verb(weapon: WeaponKind) -> &'static str {
     match weapon {
         WeaponKind::Dynamite | WeaponKind::Mine => "Poser",
-        WeaponKind::Drill => "Creuser",
+        WeaponKind::Drill => "Maintenir pour creuser",
         WeaponKind::Airstrike | WeaponKind::AtomicBomb => "Appeler l'avion",
         WeaponKind::Teleporter => "Se téléporter",
         WeaponKind::RockWall => "Dresser le mur",
@@ -141,7 +141,7 @@ pub fn label(tip: Tip, weapon: WeaponKind) -> &'static str {
         Tip::Fire => verb(weapon),
         Tip::Fuse => "Régler la mèche",
         Tip::Point => "Désigner un point",
-        Tip::Dig => "Diriger la foreuse",
+        Tip::Dig => "Diriger la perceuse",
         Tip::Swing => "Se balancer",
         Tip::Reel => "Monter, descendre",
         Tip::Release => "Lâcher la corde",

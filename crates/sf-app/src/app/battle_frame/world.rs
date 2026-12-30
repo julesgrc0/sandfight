@@ -54,6 +54,7 @@ fn stage_world(world: WorldInputs<'_>) -> Option<WorldStage<'_>> {
             effects: &run.effects,
             tracker: &run.tracker,
             particles: &run.particles,
+            ambience: run.ambience.grains(),
             blend: graphics.interpolation.then_some(Blend {
                 motion: &run.motion,
                 alpha: camera.alpha,

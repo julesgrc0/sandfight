@@ -27,10 +27,9 @@ impl App {
             self.open_setup_page(SetupTab::Map);
         }
         if event == ScreenEvent::Menu(MenuItem::Tutorial) {
-            self.tutorial_tab = None;
+            self.tutorial_scroll = PageScroll::default();
+            self.tutorial_target = None;
         }
-        self.tutorial_picker = None;
-        self.tutorial_refocus = None;
         if let Some(next) = next_screen(&self.screen, &event) {
             if next != self.screen {
                 if next == Screen::OnlineMenu || self.screen == Screen::OnlineMenu {

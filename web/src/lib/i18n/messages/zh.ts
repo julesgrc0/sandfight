@@ -70,7 +70,8 @@ export const zh: Messages = {
 		loading: '加载中...',
 		error: '错误',
 		back: '返回',
-		loadFailed: '无法加载游戏。'
+		loadFailed: '无法加载游戏。',
+		crashed: '游戏已停止。请刷新页面后重新游玩。'
 	},
 	credits: {
 		home: '首页',

@@ -1,6 +1,6 @@
-use crate::support::{calm_settings, fill, flat_map, held, to_phase};
+use crate::support::{calm_settings, fill, flat_map, held, idle, to_phase};
 use sf_core::{FxVec2, IRect, IVec2};
-use sf_game::tuning::{UNIT_HEIGHT, UNIT_WIDTH};
+use sf_game::tuning::{DRILL_IDLE_TICKS, UNIT_HEIGHT, UNIT_WIDTH};
 use sf_game::{
     Buttons, Command, Game, GameSettings, Motion, Phase, TickInput, Unit, UnitControl, WeaponKind,
     step_unit,
@@ -114,12 +114,14 @@ fn drilling_through_sand_never_suffocates() {
     game.step(&held(Buttons::FIRE));
     assert!(game.drill().is_some());
     for elapsed in 0..120 {
-        game.step(&held(Buttons::DOWN));
+        game.step(&held(Buttons::FIRE | Buttons::DOWN));
         let unit = &game.units()[id];
         assert_eq!(unit.buried_ticks, 0, "buried at tick {elapsed}");
         assert_eq!(unit.hp, hp, "hurt at tick {elapsed}");
     }
-    game.step(&held(Buttons::FIRE));
+    for _ in 0..DRILL_IDLE_TICKS {
+        game.step(&idle());
+    }
     assert!(game.drill().is_none());
     assert!(game.units()[id].rect().max_y >= depth + 10);
 }
